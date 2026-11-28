@@ -1,0 +1,2 @@
+[doors.api]
+allowed_origins = ["https://ceyx.example", 7]
