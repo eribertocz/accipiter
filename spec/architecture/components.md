@@ -15,7 +15,7 @@ they may depend on each other.
 - **ENG-1.2.** Each module and each file has one responsibility, stated in its first documentation comment. A file whose description needs "and" MUST be split.
 - **ENG-1.3.** Data types live apart from the logic that transforms them.
 - **ENG-1.4.** **Sensitive things live in one place.** Only `accipiter-identity` reads access tokens. Only `accipiter-receipt` uses the receipt signing key. Only `accipiter-session` uses the session ticket key. Only `accipiter-audit` uses the audit log and seal keys. Only the executor crates talk to data stores. Only `accipiter-semantic` calls Menura.
-- **ENG-1.5.** Engine-specific code (DuckDB, ClickHouse) exists only in that engine's executor crate. No other crate names an engine.
+- **ENG-1.5.** Engine-specific code (DuckDB, ClickHouse) exists only in that engine's executor crate. No other crate names an engine, with one exception: a type of `accipiter-contracts` MAY name an engine when the name is a value that a contract defines, such as the `engine.dialect` of a receipt. It holds no engine-specific code. Each file with such a type is listed, one by one, in the allowed places of the `boundaries` check.
 - **ENG-1.6.** Protocol-specific code (HTTP, MCP, Arrow Flight SQL) exists only in that protocol's door crate.
 
 ## ENG-2 Crates and dependency direction
