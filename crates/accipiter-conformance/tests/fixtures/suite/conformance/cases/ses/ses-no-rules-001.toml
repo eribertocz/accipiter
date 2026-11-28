@@ -1,0 +1,8 @@
+id = "ses-no-rules-001"
+rules = []
+since = "0.1.0"
+clock = "2026-03-01T12:00:00Z"
+doors = "all"
+
+[[steps]]
+call = "open_session"

@@ -33,6 +33,10 @@ dependencies = [
 [[package]]
 name = "accipiter-conformance"
 version = "0.1.0"
+dependencies = [
+ "accipiter-contracts",
+ "toml",
+]
 
 [[package]]
 name = "accipiter-contracts"
