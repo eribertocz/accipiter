@@ -140,10 +140,10 @@ agent's goodwill:
 | Every gate of a version passes | Tells the maintainer the version is ready to tag, with the release notes prepared |
 
 - **FLU-12.3.** Follow-up does not change who merges or who tags: the specification author prepares and notifies; **only the maintainer merges and tags** (FLU-2).
-- **FLU-12.4.** If event subscription is not available in the session, the specification author checks the state of the repository periodically, with a scheduled task, and acts the same way. **[To verify]**
+- **FLU-12.4.** The specification author subscribes to every open pull request with the session tool `subscribe_pr_activity`, which delivers its comments, reviews and CI results into the session. That subscription is per pull request: it does not cover new issues or issue comments. For those, and as a safety net, the specification author checks the state of the repository periodically, with a scheduled task of the session (`create_trigger`, at most hourly), and acts the same way. Creating that scheduled task needs the maintainer's explicit permission in the session; without it, the specification author sweeps the repository at the start of every turn and tells the maintainer that follow-up is not automatic. [Verified: tools of the Claude Code cloud session, 2026-11-28]
 - **FLU-12.5.** The specification author keeps a short, current status of the project (what is in progress, what waits for the maintainer, what is blocked), so the maintainer sees it at a glance on request.
-- **FLU-12.6.** **One session per issue.** The specification author starts a new implementation session for each implementation issue, when the issues it depends on are merged. The session receives only the issue number and the instruction to follow `AGENTS.md`; the maintainer does not start it or converse with it. **[To verify]**
-- **FLU-12.7.** When the pull request of an issue is merged, or the issue is closed without one, the specification author archives the session of that issue. A session is never reused for another issue (FLU-5.5). **[To verify]**
+- **FLU-12.6.** **One session per issue.** The specification author starts a new implementation session for each implementation issue, when the issues it depends on are merged. The session receives only the issue number and the instruction to follow `AGENTS.md`; the maintainer does not start it or converse with it. The tool is `create_session` of the cloud session, with this repository as `source_url`; the new session inherits the environment and records the specification author's session as its parent. [Verified: tools of the Claude Code cloud session, 2026-11-28]
+- **FLU-12.7.** When the pull request of an issue is merged, or the issue is closed without one, the specification author archives the session of that issue. A session is never reused for another issue (FLU-5.5). The tool is `archive_session`; `list_sessions` with `children` lists the sessions the specification author started. [Verified: tools of the Claude Code cloud session, 2026-11-28]
 - **FLU-12.8.** If the specification author cannot start or archive a session with the tools it has, it does not look for another way: it tells the maintainer, with the exact steps to do it by hand.
 
 ## FLU-13 Economy of implementation sessions
@@ -201,8 +201,3 @@ calling the GitHub API directly for any of those actions.
 | 14 | An implementation session ends | Its final message has at most five lines; decisions are in the pull request | FLU-13.2, FLU-13.3 |
 | 15 | Two issues are ready to implement | Two sessions, one per issue, started by the specification author | FLU-12.6 |
 | 16 | The pull request of an issue is merged | The specification author archives the session of that issue | FLU-12.7 |
-
-## Open verification
-
-- FLU-12.4: the exact subscription mechanism of the cloud session.
-- FLU-12.6, FLU-12.7: the tools with which a cloud session starts and archives another session.
