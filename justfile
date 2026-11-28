@@ -7,7 +7,7 @@ run := "python3 scripts/ci/run.py"
 check:
     #!/usr/bin/env bash
     status=0
-    for name in format lint unsafe size test dependencies dependency-graph spec-structure; do
+    for name in format lint unsafe size test dependencies dependency-graph contracts spec-structure; do
         just "$name" || status=1
     done
     exit "$status"
@@ -39,6 +39,11 @@ dependencies:
 # Dependency direction between crates (ENG-2.1 to ENG-2.5).
 dependency-graph:
     @{{run}} dependency-graph "python3 scripts/ci/check_dependency_graph.py"
+
+# Contract schemas, examples, types and versions (CON-1.1 to CON-1.5, TEC-4). Changed schemas are
+# compared with the merge base of `HEAD` and `CONTRACTS_BASE` (default `origin/main`).
+contracts:
+    @{{run}} contracts "python3 scripts/check_examples.py" "cargo test --locked -p accipiter-contracts" "python3 scripts/ci/check_contract_versions.py --base {{env_var_or_default("CONTRACTS_BASE", "origin/main")}}"
 
 # Structure of the specification: index, examples, template, size, references, coverage (CNV).
 spec-structure:
