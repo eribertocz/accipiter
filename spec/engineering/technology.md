@@ -90,6 +90,7 @@ lock file of the repository is the source of truth.
 - **TEC-5.1.** Tools are pinned by version too, in the repository or in CI.
 - **TEC-5.2.** **API description.** The OpenAPI 3.1 file is written by hand as a contract, and a test checks that every route of the code is in it and the reverse (API-8, decision 0027).
 - **TEC-5.3.** **Nightly compiler.** Only the `fuzz` job of CI uses a nightly compiler, pinned to an exact date, on Linux x86-64. Building, testing and releasing MUST use the stable compiler of TEC-1.1 (decision 0037).
+- **TEC-5.4.** **Check scripts.** The checks under `scripts/ci/` and the specification programs are Python 3 with its standard library. They MAY use only `jsonschema` and `PyYAML` besides it, pinned to exact versions where CI installs them. They are never part of a release (decision 0041).
 
 ## TEC-6 Licenses
 
