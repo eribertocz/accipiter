@@ -7,7 +7,7 @@ run := "python3 scripts/ci/run.py"
 check:
     #!/usr/bin/env bash
     status=0
-    for name in format lint unsafe size test dependencies dependency-graph contracts spec-structure; do
+    for name in format lint unsafe size test dependencies dependency-graph contracts spec-structure rule-coverage error-registry; do
         just "$name" || status=1
     done
     exit "$status"
@@ -48,3 +48,24 @@ contracts:
 # Structure of the specification: index, examples, template, size, references, coverage (CNV).
 spec-structure:
     @{{run}} spec-structure "python3 scripts/build_index.py --check" "python3 scripts/check_examples.py" "python3 scripts/ci/check_spec_structure.py"
+
+# Every rule of the coverage scope has a case or a test (CFS-4, TST-1.4). In a pull request the
+# uncovered rules of the version in progress are listed as pending; `--release` fails on them.
+rule-coverage *mode:
+    @python3 scripts/ci/check_rule_coverage.py {{mode}}
+
+# The source code emits no error code outside the registry (ERR-1.2).
+error-registry:
+    @{{run}} error-registry "python3 scripts/ci/check_error_registry.py"
+
+# The conformance suite (CFS-6): every case, or the one whose `id` is given (CFS-6.2). The test
+# manifests are checked for provenance first (CFS-2.2). One line per case and a count line; only
+# failures print detail.
+conformance *id:
+    @{{run}} manifest-provenance "python3 scripts/ci/check_manifest_provenance.py"
+    @cargo run --quiet --locked -p accipiter-conformance -- {{id}}
+
+# The traceability table of the version in progress, in `target/traceability.md`, never
+# committed (TST-1.4, CFS-6.3).
+traceability:
+    @python3 scripts/ci/check_rule_coverage.py --traceability target/traceability.md
