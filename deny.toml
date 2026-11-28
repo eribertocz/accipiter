@@ -61,5 +61,7 @@ allow-git = []
 # The list holds only the crates the workspace uses.
 #
 # approved-direct-dependencies-begin
+# - serde: TEC-3: serialization
+# - serde_json: TEC-3: serialization
 # - toml: TEC-3: configuration files of accipiter-program (ADM-2.1)
 # approved-direct-dependencies-end
