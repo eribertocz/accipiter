@@ -1,0 +1,8 @@
+id = "ses-action-only-001"
+rules = ["SES-6.5"]
+since = "0.1.0"
+clock = "2026-03-01T12:00:00Z"
+doors = ["api", "mcp", "sql"]
+
+[[steps]]
+do = "advance_clock"

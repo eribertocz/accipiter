@@ -1,0 +1,18 @@
+id = "ses-due-001"
+rules = ["SES-1.3", "SES-6.5"]
+since = "0.1.0"
+config = "default"
+model = "readings"
+data = "readings-v1"
+clock = "2026-03-01T12:00:00Z"
+doors = ["api"]
+
+[[steps]]
+id = "publish"
+do = "publish_manifest"
+
+[[steps]]
+id = "open"
+as = "analyst-north"
+call = "open_session"
+expect = { status = "ok" }
