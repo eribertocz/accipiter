@@ -1,0 +1,70 @@
+# The `contracts` check of CIN-1: the schemas and their examples, the contract tests of
+# `accipiter-contracts`, and the version rules of changed schemas (CON-1.1, CON-1.4, CON-1.5).
+# The job calls `just contracts`; this file holds no check logic. Actions are pinned by full
+# commit hash and the workflow reads the repository only (CIN-1.3). No secret is used (CIN-3.4)
+# and nothing is retried (CIN-3.3).
+name: contracts
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  # Exact versions of the tools the check runs (TEC-5.1). The Rust toolchain comes from
+  # `rust-toolchain.toml`.
+  JUST_VERSION: 1.59.0
+  JSONSCHEMA_VERSION: 4.26.0
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  contracts:
+    name: contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The version check compares the schemas with those of the base branch.
+          fetch-depth: 0
+      - name: Install the pinned Rust toolchain
+        run: cargo --version
+      - name: Cache just
+        id: tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/just
+          key: tools-${{ runner.os }}-${{ runner.arch }}-just-${{ env.JUST_VERSION }}-${{ hashFiles('rust-toolchain.toml') }}
+      - name: Install just
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: cargo install --locked "just@${JUST_VERSION}"
+      - name: Install jsonschema
+        run: |
+          python3 -m venv "${RUNNER_TEMP}/venv"
+          "${RUNNER_TEMP}/venv/bin/pip" install --quiet "jsonschema==${JSONSCHEMA_VERSION}"
+          echo "${RUNNER_TEMP}/venv/bin" >> "${GITHUB_PATH}"
+      - name: Cache the cargo registry and the build directory
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: build-${{ runner.os }}-${{ runner.arch }}-contracts-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      - name: Run the check
+        env:
+          # A pull request is compared with its base branch; a push to main with the commit
+          # before it.
+          CONTRACTS_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+        run: just contracts
