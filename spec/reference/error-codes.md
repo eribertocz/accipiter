@@ -16,6 +16,7 @@ status (ERR-3). Menura codes are delivered unchanged and are not listed here (ER
 | `ACC_ADM_NO_PREVIOUS_MODEL` | `conflict` | ADM-3.7 | [`behavior/admin/models.md`](../behavior/admin/models.md) |
 | `ACC_ADM_REPEAT_NOT_FOUND` | `not_found` | ADM-5.1 | [`behavior/admin/repeat.md`](../behavior/admin/repeat.md) |
 | `ACC_ADM_SECOND_APPROVER_REQUIRED` | `conflict` | ADM-3.4 | [`behavior/admin/models.md`](../behavior/admin/models.md) |
+| `ACC_ADM_USAGE_INVALID` | `invalid_request` | ADM-2.13 | [`behavior/admin/configuration.md`](../behavior/admin/configuration.md) |
 | `ACC_ADM_WARM_PLAN_INVALID` | `invalid_request` | ADM-7.2 | [`behavior/admin/operations.md`](../behavior/admin/operations.md) |
 | `ACC_API_BATCH_SESSION_REQUIRED` | `invalid_request` | API-5.1 | [`doors/api/batch.md`](../doors/api/batch.md) |
 | `ACC_API_BATCH_TOO_LARGE` | `invalid_request` | API-5.1 | [`doors/api/batch.md`](../doors/api/batch.md) |
