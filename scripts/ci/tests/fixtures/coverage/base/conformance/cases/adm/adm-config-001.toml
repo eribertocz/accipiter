@@ -1,0 +1,3 @@
+id = "adm-config-001"
+rules = ["ADM-2.4"]
+since = "0.1.0"

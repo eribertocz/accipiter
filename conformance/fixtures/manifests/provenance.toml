@@ -1,0 +1,10 @@
+# Provenance of the test manifests (CFS-2.2, TST-3.5). Every file of this directory is a copy of
+# an example manifest that Mergus publishes, never written or corrected here. Each file has one
+# entry, checked by `scripts/ci/check_manifest_provenance.py`:
+#
+#     [[manifest]]
+#     file = "<path under conformance/fixtures/manifests/>"
+#     mergus_release = "<the published Mergus release, x.y.z>"
+#     sha256 = "<SHA-256 of the file, 64 lower-case hexadecimal digits>"
+#
+# No manifest is needed in 0.1.0.
