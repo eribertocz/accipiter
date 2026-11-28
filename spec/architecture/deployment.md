@@ -1,0 +1,25 @@
+# Deployment
+
+## Purpose
+
+How Accipiter is shipped and run, and what a deployment depends on.
+
+## Depends on
+
+[`storage.md`](storage.md), [`../behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) (IDN-3.8).
+
+## OPS-1 Deployment
+
+- **OPS-1.1.** Accipiter ships as a single binary that contains the main process, the worker processes and the command line.
+- **OPS-1.2.** A replica of Accipiter keeps nothing irreplaceable on its disk or in its memory. Any replica can be stopped at any time, losing only the requests it was serving.
+- **OPS-1.3.** Several replicas MAY serve at once behind a load balancer without affinity: any replica serves any request.
+- **OPS-1.4.** The clock of every machine MUST be synchronized. At start-up, Accipiter compares its clock with the time in the responses of the issuers; with a difference above the clock tolerance (IDN-3.8) it raises an alarm.
+- **OPS-1.5.** Accipiter runs as an unprivileged system user and needs no privilege.
+- **OPS-1.6.** The external dependencies of a deployment are a closed list: one or more identity issuers; the data stores; an object store; a secret store. No other server.
+
+## Test cases
+
+| # | Case | Expected result | Rule |
+|---|---|---|---|
+| 1 | One of two replicas is killed under load | Only its in-flight requests fail; nothing is lost | OPS-1.2 |
+| 2 | Requests alternated between two replicas, with a session | Same figures | OPS-1.3 |

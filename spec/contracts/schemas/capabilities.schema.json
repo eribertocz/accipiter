@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://accipiter.example/contracts/capabilities/1.0.0",
+  "title": "Capabilities (DIS-7.1)",
+  "type": "object",
+  "required": [
+    "contract",
+    "contract_version",
+    "accipiter_version",
+    "contracts",
+    "menura_version",
+    "doors",
+    "functions",
+    "lane",
+    "limits",
+    "result_formats",
+    "business_time_zone",
+    "client_time_zone_allowed",
+    "max_session_seconds"
+  ],
+  "properties": {
+    "contract": {
+      "const": "accipiter.capabilities"
+    },
+    "contract_version": {
+      "type": "string",
+      "pattern": "^1\\.\\d+\\.\\d+$"
+    },
+    "accipiter_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "contracts": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "menura_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "doors": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "api",
+          "mcp",
+          "sql"
+        ]
+      }
+    },
+    "functions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "lane": {
+      "enum": [
+        "emergency",
+        "screen",
+        "external",
+        "agents",
+        "background",
+        "warm"
+      ]
+    },
+    "limits": {
+      "type": "object"
+    },
+    "result_formats": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "arrow",
+          "json"
+        ]
+      }
+    },
+    "business_time_zone": {
+      "type": "string",
+      "minLength": 1
+    },
+    "client_time_zone_allowed": {
+      "type": "boolean"
+    },
+    "max_session_seconds": {
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}

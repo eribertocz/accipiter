@@ -1,0 +1,181 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://accipiter.example/contracts/audit_record/1.0.0",
+  "title": "Audit record (AUD-3)",
+  "type": "object",
+  "required": [
+    "contract",
+    "contract_version",
+    "chain_id",
+    "seq",
+    "prev_hash",
+    "hash",
+    "kind",
+    "time"
+  ],
+  "properties": {
+    "contract": {
+      "const": "accipiter.audit_record"
+    },
+    "contract_version": {
+      "type": "string",
+      "pattern": "^1\\.\\d+\\.\\d+$"
+    },
+    "chain_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "prev_hash": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "hash": {
+      "type": "string",
+      "pattern": "^sha256:"
+    },
+    "kind": {
+      "enum": [
+        "request",
+        "admin",
+        "audit_read",
+        "security",
+        "system"
+      ]
+    },
+    "phase": {
+      "enum": [
+        "start",
+        "end"
+      ]
+    },
+    "purpose": {
+      "enum": [
+        "query",
+        "discover",
+        "warm",
+        "rehearsal",
+        "repeat",
+        "export_download"
+      ]
+    },
+    "time": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "request_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "door": {
+      "enum": [
+        "api",
+        "mcp",
+        "sql"
+      ]
+    },
+    "lane": {
+      "enum": [
+        "emergency",
+        "screen",
+        "external",
+        "agents",
+        "background",
+        "warm"
+      ]
+    },
+    "identity": {
+      "type": "object"
+    },
+    "scopes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "roles": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "attribute_names": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "session_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "pinned": {
+      "type": "object"
+    },
+    "asked": {
+      "type": "object"
+    },
+    "plan": {
+      "type": "object"
+    },
+    "outcome": {
+      "type": "object"
+    },
+    "timings_ms": {
+      "type": "object"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "sealed": {
+      "type": "object",
+      "required": [
+        "period",
+        "nonce",
+        "ciphertext"
+      ],
+      "properties": {
+        "period": {
+          "type": "string",
+          "minLength": 1
+        },
+        "nonce": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ciphertext": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "kind": {
+        "const": "request"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "phase",
+      "purpose",
+      "request_id"
+    ]
+  }
+}

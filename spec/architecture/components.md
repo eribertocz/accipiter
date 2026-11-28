@@ -1,0 +1,70 @@
+# Components
+
+## Purpose
+
+The crates of Accipiter, the single responsibility of each one, and the only direction in which
+they may depend on each other.
+
+## Depends on
+
+[`../02-principles.md`](../02-principles.md) (PRI-11), [`../engineering/standards.md`](../engineering/standards.md).
+
+## ENG-1 One responsibility per component
+
+- **ENG-1.1.** Each crate has one responsibility, listed in ENG-2.
+- **ENG-1.2.** Each module and each file has one responsibility, stated in its first documentation comment. A file whose description needs "and" MUST be split.
+- **ENG-1.3.** Data types live apart from the logic that transforms them.
+- **ENG-1.4.** **Sensitive things live in one place.** Only `accipiter-identity` reads access tokens. Only `accipiter-receipt` uses the receipt signing key. Only `accipiter-session` uses the session ticket key. Only `accipiter-audit` uses the audit log and seal keys. Only the executor crates talk to data stores. Only `accipiter-semantic` calls Menura.
+- **ENG-1.5.** Engine-specific code (DuckDB, ClickHouse) exists only in that engine's executor crate. No other crate names an engine.
+- **ENG-1.6.** Protocol-specific code (HTTP, MCP, Arrow Flight SQL) exists only in that protocol's door crate.
+
+## ENG-2 Crates and dependency direction
+
+```
+contracts ← ports ← { identity, session, semantic, limits, cache, receipt, audit,
+                      catalog, jobs, storage, executor-duckdb, executor-clickhouse }
+contracts ← ports ← core
+core ← { door-api, door-mcp, door-sql }
+{ all } ← program
+worker  (binary of the worker processes) ← executor-duckdb
+```
+
+| Crate | Single responsibility |
+|---|---|
+| `accipiter-contracts` | Types and schemas of the `accipiter.*` contracts (CON-1.2) |
+| `accipiter-ports` | The interfaces between the core and each component, plus the clock and randomness |
+| `accipiter-identity` | Validate access tokens and produce the identity |
+| `accipiter-session` | Session tickets and adoption of publications |
+| `accipiter-semantic` | Call Menura through its public functions |
+| `accipiter-limits` | Lanes, queues, quotas and circuit breakers |
+| `accipiter-cache` | The two cache tiers |
+| `accipiter-receipt` | Build, sign and verify receipts; the result fingerprint |
+| `accipiter-audit` | Record, chain, seal and verify the audit log |
+| `accipiter-catalog` | Discover |
+| `accipiter-jobs` | Jobs |
+| `accipiter-storage` | Storage places (OPS-2) |
+| `accipiter-executor-duckdb` | DuckDB executor and its worker processes |
+| `accipiter-executor-clickhouse` | ClickHouse executor |
+| `accipiter-core` | The request path, using only the interfaces of `ports` |
+| `accipiter-door-api`, `accipiter-door-mcp`, `accipiter-door-sql` | One door each |
+| `accipiter-program` | Configuration, start-up and command line (binary `accipiter`) |
+| `accipiter-worker` | Binary of one worker process |
+| `accipiter-conformance`, `accipiter-benchmarks` | Test tooling; never shipped |
+
+- **ENG-2.1.** Dependencies point in one direction only, as in the diagram. Cycles are forbidden. A test of the workspace dependency graph checks it.
+- **ENG-2.2.** `accipiter-core` depends only on `contracts` and `ports`. It knows no concrete component: the program wires the components into it at start-up.
+- **ENG-2.3.** A door depends only on `core` and `contracts`. No door calls a data store, the cache or the audit log.
+- **ENG-2.4.** Components do not depend on each other: each depends only on `contracts` and `ports`. What one needs from another, the core requests.
+- **ENG-2.5.** Only `accipiter-semantic` depends on `menura-core`, and only on its public functions. A change of Menura version touches one crate.
+- **ENG-2.6.** The internals of each crate are private (`pub(crate)`); a crate exports only what its interface needs.
+- **ENG-2.7.** No interface is added without a second real implementation, except at the boundaries this specification defines: each component of the core, each executor, each door, the clock, randomness and storage. Those have an interface from the start.
+
+## Test cases
+
+| # | Case | Expected result | Rule |
+|---|---|---|---|
+| 1 | A door that imports `accipiter-cache` | The graph test fails | ENG-2.3 |
+| 2 | `accipiter-core` importing `accipiter-executor-duckdb` | The graph test fails | ENG-2.2 |
+| 3 | A crate other than `accipiter-semantic` importing `menura-core` | The graph test fails | ENG-2.5 |
+| 4 | A cycle between two crates | The graph test fails | ENG-2.1 |
+| 5 | A crate outside the executors that names `duckdb` or `clickhouse` | The check fails | ENG-1.5 |

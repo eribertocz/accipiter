@@ -1,0 +1,59 @@
+# Testing
+
+## Purpose
+
+The rules every test follows, the twelve kinds of test, and the real systems tests run against.
+
+## Depends on
+
+[`conformance-suite.md`](conformance-suite.md), [`performance.md`](performance.md), [`../behavior/identity/attack-catalog.md`](../behavior/identity/attack-catalog.md), [`../behavior/admin/operations.md`](../behavior/admin/operations.md) (ADM-8.3).
+
+## TST-1 Rules of the tests
+
+- **TST-1.1.** Every rule of this specification has at least one test whose name contains its identifier (CNV-2.2). The test is written before the code and fails first.
+- **TST-1.2.** Every row of a "Test cases" table is a mandatory test.
+- **TST-1.3.** No test is weakened, skipped or disabled to make it pass.
+- **TST-1.4.** A version is released only with every test green, and it publishes its traceability table: each rule with the tests that cover it. A CI check fails when a rule has no test or a test cites a rule that does not exist.
+- **TST-1.5.** Test data is invented. Real company data and personal data are never used.
+- **TST-1.6.** Changes to identity, permissions, audit log, signing and encryption are reviewed by someone other than their author.
+
+## TST-2 The twelve kinds
+
+| # | Kind | Rule |
+|---|---|---|
+| 1 | By rule | **TST-2.1.** TST-1.1 |
+| 2 | Contracts | **TST-2.2.** Every example document meets its schema, and every schema rejects an example made invalid field by field |
+| 3 | Security | **TST-2.3.** The whole attack catalog |
+| 4 | Isolation | **TST-2.4.** For every pair of permission profiles of the suite: neither receives a result, a cache entry, a job, a page or a receipt of the other |
+| 5 | Silence | **TST-2.5.** For every function that returns an object by identifier: the response to "someone else's" and to "nonexistent" is byte-identical, except for the `request_id` |
+| 6 | Parity | **TST-2.6.** The parity requests give, through the three doors, the same values, the same fingerprint and the same rejection code |
+| 7 | Fidelity | **TST-2.7.** EXD-8 and EXC-7.2 |
+| 8 | Consistency | **TST-2.8.** Publications during sessions, a withdrawn publication and a defective publication (SES-6) |
+| 9 | Reproduction | **TST-2.9.** A repeat gives the same fingerprint; a receipt verifies with third-party tools; an altered audit log is detected |
+| 10 | Limits and fairness | **TST-2.10.** Every limit is exceeded on purpose; a full lane does not delay another |
+| 11 | Injected failures | **TST-2.11.** One at a time and under load, these are interrupted: a worker process, the audit log, the seals place, each data store, the work storage, an issuer and a whole replica. Accipiter reacts as the corresponding rule states |
+| 12 | Performance | **TST-2.12.** OPS-7.1 |
+
+- **TST-2.13.** **Garbage requests.** Every door receives randomly generated, malformed requests, continuously in CI. None may stop a process, produce `ACC_INTERNAL`, or return anything beyond an error with a code.
+- **TST-2.14.** **Coexistence of versions.** Before version N+1 is released, the test of ADM-8.3 runs with replicas of N and N+1 at once.
+
+## TST-3 What tests run against
+
+- **TST-3.1.** Real DuckDB and ClickHouse, at the exact pinned versions.
+- **TST-3.2.** Identity: Accipiter's own test issuer and two real providers. The first is Keycloak. The second MUST be of another product family, so tests do not depend on the particularities of one. **[To verify]**
+- **TST-3.3.** SQL door: the official ADBC Flight SQL driver, from Python. MCP door: a client built with a tier 1 official SDK, and the whole official MCP server conformance suite.
+- **TST-3.4.** Menura: every version Accipiter declares it supports.
+- **TST-3.5.** Mergus: the example manifests Mergus itself publishes. Accipiter writes no manifest examples of its own, so a format change in Mergus fails Accipiter's tests.
+- **TST-3.6.** Object storage: a real S3-compatible implementation, not an in-memory fake, for the conditional-write and lock tests.
+
+## Test cases
+
+| # | Case | Expected result | Rule |
+|---|---|---|---|
+| 13 | A rule with no test | CI fails | TST-1.4 |
+| 14 | One million garbage requests per door | No crash, no `ACC_INTERNAL` | TST-2.13 |
+
+## Open verification
+
+- TST-3.2: the second identity provider.
+- TST-3.3: how the official MCP conformance suite is run.

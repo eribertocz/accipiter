@@ -1,0 +1,44 @@
+{
+  "contract": "accipiter.receipt",
+  "contract_version": "1.0.0",
+  "receipt_id": "0193a1b2-7c3d-7e4f-8a5b-6c7d8e9f0a1b",
+  "session_id": "0193a1b0-1111-7222-8333-444455556666",
+  "computed_at": "2026-11-28T12:00:03.120000Z",
+  "delivered_at": "2026-11-28T12:07:41.002000Z",
+  "cache": true,
+  "model": "mh-4f2a",
+  "manifest_id": "m-2026-11-28-01",
+  "data_versions_hash": "sha256:abababababababababababababababababababababababababababababababab",
+  "reference_time": "2026-11-28T08:00:00.000000-04:00",
+  "time_zone": "America/La_Paz",
+  "confidence": "verifiable",
+  "notices": [],
+  "freshness": {
+    "published_at": "2026-11-28T06:00:00Z",
+    "data_as_of": "2026-11-28T05:40:00Z"
+  },
+  "repeatable_until": "2026-12-05T06:00:00Z",
+  "columns": [
+    {
+      "name": "energy_kwh",
+      "label": "Billed energy",
+      "description": "Energy billed in the period",
+      "unit": "kWh"
+    }
+  ],
+  "permissions_notice": "This result reflects your access permissions.",
+  "result": {
+    "rows": 12,
+    "fingerprint": "acc-fp1:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+    "page_fingerprint": null
+  },
+  "engine": {
+    "dialect": "duckdb",
+    "version": "2.0.0"
+  },
+  "audit_link": {
+    "chain_id": "c-01",
+    "seq": 48213,
+    "hash": "sha256:abababababababababababababababababababababababababababababababab"
+  }
+}

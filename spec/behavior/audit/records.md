@@ -1,0 +1,69 @@
+# Audit log: principles and records
+
+## Purpose
+
+What the audit log is for, what is recorded in it and what an audit record of a request holds.
+The chain, the seals, the encrypted part, reading and expiry are in the other files of this
+folder.
+
+## Depends on
+
+[`../request-path.md`](../request-path.md) (REC-11), [`personal-data.md`](personal-data.md) (AUD-4), [`chain-and-seals.md`](chain-and-seals.md) (AUD-5), [`reading-and-expiry.md`](reading-and-expiry.md) (AUD-9), [`../../contracts/audit-record.md`](../../contracts/audit-record.md).
+
+Standards this folder relies on:
+
+| Standard | For |
+|---|---|
+| RFC 8785 (canonical JSON) | Single form of each record before its hash is computed |
+| SHA-256 (FIPS 180-4) | Hash of each record and chaining |
+| Ed25519 (RFC 8032) | Signature of the seals |
+| RFC 3161 (optional) | Third-party timestamp over each seal |
+
+## AUD-1 Principles
+
+- **AUD-1.1.** No record, no response. No data leaves Accipiter before its start record is confirmed by the durable store (REC-11.2).
+- **AUD-1.2.** If the durable store of the audit log is unavailable, Accipiter stops serving data and administration requests, answers `ACC_AUD_UNAVAILABLE` and declares itself not ready at `/readyz`. There is no mode that keeps serving without the audit log.
+- **AUD-1.3.** The audit log is append-only. No operation modifies a record. The only removal is deletion by expiry (AUD-9).
+- **AUD-1.4.** The audit log MUST NOT contain: result values, access tokens, whole session tickets, credentials, keys, or the SQL in clear text.
+- **AUD-1.5.** Only the audit component writes and reads the store of the audit log. The other components hand it events.
+- **AUD-1.6.** The audit log lives outside the processes and local disks of Accipiter. Reinstalling or restarting Accipiter does not affect it.
+
+## AUD-2 What is recorded
+
+- **AUD-2.1.** Five kinds of event are recorded:
+
+| Kind (`kind`) | When |
+|---|---|
+| `request` | Every data request: start and end (REC-11) |
+| `admin` | Every administration action, with its outcome |
+| `audit_read` | Every read of a full receipt, of the technical detail or of the audit log itself |
+| `security` | Invalid token, scope above the ceiling, brake on failed attempts, invalid ticket |
+| `system` | Publication adopted, rejected or withdrawn; model activated or withdrawn; start-up and shutdown; worker process lost; repeat that does not match; seal issued |
+
+- **AUD-2.1a.** **Purpose.** Every `request` record carries the field `purpose`, with a value of this closed list: `query` (a query, in any mode), `discover` (the functions of `behavior/discover/`), `warm` (warming, JOB-8), `rehearsal` (rehearsal of a model, ADM-4), `repeat` (a repeat, ADM-5) and `export_download` (download of an exported file, JOB-5.4).
+- **AUD-2.2.** A request rejected at any stage has a single record, an end record, with its exact code.
+- **AUD-2.3.** **Floods.** Requests rejected by the brake of IDN-11.7 and by the per-minute limits are not recorded one by one: they are grouped in one record per origin and per minute, with the count. An attack therefore cannot fill the audit log.
+- **AUD-2.4.** Reading the audit log produces an `audit_read` record with who read and which filter was used, written before the read is delivered.
+
+## AUD-3 Content of a request record
+
+- **AUD-3.1.** **In clear text** (`contracts/audit-record.md`): identifier and kind; instant; `request_id`; door and lane; identity (`issuer_id`, `subject`, user type, actor, `token_id`); effective scopes; names of the roles used; session; what was pinned (model, `manifest_id`, `reference_time`, `time_zone`); names of the metrics and dimensions requested; filters with values according to AUD-4; `plan_hash`, `cache_key.key` and compiler version; executor; outcome (status, error code, rows, bytes, whether it came from the cache, result fingerprint, receipt identifier); times per stage; Menura warnings.
+- **AUD-3.2.** **Encrypted** (AUD-5): the complete original request, with the values of its filters, and the security context handed to Menura, with the values of its attributes.
+- **AUD-3.3.** The SQL and its parameters are not stored. `plan_hash`, which covers them, is stored. The SQL is regenerated on a repeat (`admin/repeat.md`) and checked against that hash.
+- **AUD-3.4.** The instant of each record comes from the injected clock, in UTC with microseconds.
+
+## Fields, configuration and codes
+
+| Code | Rule | Class |
+|---|---|---|
+| `ACC_AUD_UNAVAILABLE` | AUD-1.2 | `unavailable` |
+
+## Test cases
+
+| # | Case | Expected result | Rule |
+|---|---|---|---|
+| 1 | The store of the audit log is down | No data leaves; `/readyz` not ready | AUD-1.2 |
+| 2 | A search for tokens, figures and SQL in the audit log after a thousand requests | None appears | AUD-1.4 |
+| 3 | A request rejected for an invalid token | One record with the exact code | AUD-2.2 |
+| 4 | Ten thousand requests braked from one origin in one minute | One record with the count | AUD-2.3 |
+| 5 | An auditor reads the audit log | An `audit_read` record remains | AUD-2.4 |

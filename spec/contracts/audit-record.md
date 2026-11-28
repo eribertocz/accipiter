@@ -1,0 +1,28 @@
+# Contract: `accipiter.audit_record`
+
+## Purpose
+
+One record of the audit log: its clear-text part and the envelope of its encrypted part.
+
+## Depends on
+
+[`README.md`](README.md) (CON-1), [`../behavior/audit/records.md`](../behavior/audit/records.md) (AUD-2, AUD-3), [`../behavior/audit/personal-data.md`](../behavior/audit/personal-data.md) (AUD-4), [`../behavior/audit/chain-and-seals.md`](../behavior/audit/chain-and-seals.md) (AUD-5, AUD-6).
+
+## Fields, configuration and codes
+
+| Field | Content |
+|---|---|
+| `contract`, `contract_version` | `accipiter.audit_record` |
+| `chain_id`, `seq`, `prev_hash`, `hash` | Chain (AUD-6) |
+| `kind`, `phase`, `purpose` | Kind; `start` or `end` in requests; purpose (AUD-2.1a) |
+| `time` | RFC 3339, UTC, microseconds |
+| `request_id`, `door`, `lane` | — |
+| `identity` | `issuer_id`, `subject`, `user_type`, `actor`, `token_id` |
+| `scopes`, `roles`, `attribute_names` | — |
+| `session_id`, `pinned` | `model`, `manifest_id`, `reference_time`, `time_zone` |
+| `asked` | `metrics`, `dimensions`, `filters` (AUD-4), `form` (`query` or `sql`) |
+| `plan` | `plan_hash`, `cache_key`, `producer`, `dialect`, `data_source` |
+| `outcome` | `status`, `code`, `rows`, `bytes`, `cache`, `result_fingerprint`, `receipt_id`, `shared_execution` |
+| `timings_ms` | Per stage |
+| `warnings` | Codes of the Menura warnings |
+| `sealed` | Encrypted sealed part: `period`, `nonce`, `ciphertext` |

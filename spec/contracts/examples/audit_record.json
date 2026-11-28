@@ -1,0 +1,47 @@
+{
+  "contract": "accipiter.audit_record",
+  "contract_version": "1.0.0",
+  "chain_id": "c-01",
+  "seq": 48213,
+  "prev_hash": "sha256:abababababababababababababababababababababababababababababababab",
+  "hash": "sha256:abababababababababababababababababababababababababababababababab",
+  "kind": "request",
+  "phase": "start",
+  "purpose": "query",
+  "time": "2026-11-28T12:00:03.100000Z",
+  "request_id": "0193a1b2-7c3d-7e4f-8a5b-6c7d8e9f0a1b",
+  "door": "api",
+  "lane": "screen",
+  "identity": {
+    "issuer_id": "company",
+    "subject": "u-123",
+    "user_type": "internal",
+    "actor": "ceyx",
+    "token_id": null
+  },
+  "scopes": [
+    "accipiter:query"
+  ],
+  "roles": [
+    "zone_analyst"
+  ],
+  "attribute_names": [
+    "zone"
+  ],
+  "session_id": "0193a1b0-1111-7222-8333-444455556666",
+  "asked": {
+    "metrics": [
+      "energy"
+    ],
+    "dimensions": [
+      "zone.name"
+    ],
+    "filters": [],
+    "form": "query"
+  },
+  "sealed": {
+    "period": "2026-11-28",
+    "nonce": "AAAAAAAAAAAAAAAA",
+    "ciphertext": "AAAA"
+  }
+}

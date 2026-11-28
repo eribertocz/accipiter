@@ -1,0 +1,34 @@
+{
+  "contract": "accipiter.catalog",
+  "contract_version": "1.0.0",
+  "catalog_version": "cv-91be",
+  "model": "mh-4f2a",
+  "language": "en",
+  "datasets": [
+    {
+      "reference": "distribution.zone",
+      "label": "Zone",
+      "description": "Distribution zones",
+      "fields": [
+        {
+          "reference": "name",
+          "label": "Name",
+          "description": "Name of the zone",
+          "type": "string",
+          "is_time": false
+        }
+      ]
+    }
+  ],
+  "metrics": [
+    {
+      "reference": "energy",
+      "description": "Billed energy",
+      "type": "decimal",
+      "class": "additive",
+      "reachable_datasets": [
+        "distribution.zone"
+      ]
+    }
+  ]
+}

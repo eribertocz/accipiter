@@ -1,0 +1,69 @@
+# Errors
+
+## Purpose
+
+How every failure is reported: one registry of codes, one error document, and one translation
+of each error class to the protocol of each door.
+
+## Depends on
+
+[`../contracts/error.md`](../contracts/error.md), [`identity/responses.md`](identity/responses.md) (IDN-11), [`../roadmap.md`](../roadmap.md) (RDM-4.1), [`../doors/mcp.md`](../doors/mcp.md), [`../doors/sql.md`](../doors/sql.md).
+
+## ERR-1 Principles
+
+- **ERR-1.1.** Every failure produces an error with a code. There are no errors without a code and no free-text errors.
+- **ERR-1.2.** There is a single registry of Accipiter codes, kept in this specification (`reference/error-codes.md`, generated). Each code appears once, with its class, and an automatic check MUST verify that the source code emits no code outside the registry.
+- **ERR-1.3.** Menura codes (compilation and `REXE`) are delivered with their original code and `source = "menura"`. Accipiter MUST NOT rename them or group them under a code of its own.
+- **ERR-1.4.** A published code never changes meaning and is never reused.
+- **ERR-1.5.** The message of an Accipiter error is a fixed English text per code. It MUST NOT contain: data values, filter values, SQL, physical names of tables or columns, internal addresses, file paths or the original message of the data store.
+- **ERR-1.6.** The original message of the data store and the internal detail are written only to the technical log, tied to the `request_id`. Whoever has `accipiter:operate` reads them by that identifier.
+- **ERR-1.7.** Requesting something that does not exist and requesting something that belongs to another user MUST give the same response (`not_found`), with the same body. This applies to jobs, receipts, sessions, pages and exported files.
+- **ERR-1.8.** The three doors deliver the same code and the same class for the same failure, each in the format of its protocol (ERR-3).
+- **ERR-1.9.** An unexpected failure MUST become `ACC_INTERNAL`, with `request_id` and without detail. The main process MUST NOT stop because one request failed.
+
+## ERR-2 The error document
+
+- **ERR-2.1.** Every error is represented as an `accipiter.error` document (`contracts/error.md`), with: `code`, `class`, `source`, `message`, `request_id` and, when they apply, `location`, `retry_after_seconds` and `diagnostics`.
+- **ERR-2.2.** `location` is a JSON Pointer (RFC 6901) into the request. For Menura diagnostics, the location Menura gives is delivered.
+- **ERR-2.3.** `diagnostics` contains every diagnostic of a Menura compilation error, in the order Menura delivers them. `code` and `message` of the document repeat those of the first.
+- **ERR-2.4.** `retry_after_seconds` is mandatory in the classes `rate_limited` and `unavailable`.
+
+## ERR-3 Classes and their translation per door
+
+| Class | Meaning | API (HTTP) | SQL (gRPC) |
+|---|---|---|---|
+| `invalid_request` | The request is malformed | 400 | `INVALID_ARGUMENT` |
+| `unauthenticated` | No token or an invalid token | 401 | `UNAUTHENTICATED` |
+| `forbidden` | Insufficient scope | 403 | `PERMISSION_DENIED` |
+| `not_found` | Does not exist or belongs to another user | 404 | `NOT_FOUND` |
+| `conflict` | Clashes with the current state | 409 | `ABORTED` |
+| `gone` | Existed and is no longer available (expired, version outside the window) | 410 | `FAILED_PRECONDITION` |
+| `too_large` | The request exceeds the maximum size | 413 | `RESOURCE_EXHAUSTED` |
+| `invalid_query` | Menura rejected the question | 422 | `INVALID_ARGUMENT` |
+| `result_limit` | The result exceeds a maximum (rows, format) | 422 | `OUT_OF_RANGE` |
+| `rate_limited` | Too many requests or a full queue | 429 | `RESOURCE_EXHAUSTED` |
+| `cancelled` | Cancelled by the client or an operator | 409 | `CANCELLED` |
+| `timeout` | Exceeded the timeout | 504 | `DEADLINE_EXCEEDED` |
+| `unavailable` | Something needed to serve is missing: data store, model, publication, audit log | 503 | `UNAVAILABLE` |
+| `not_implemented` | The function does not exist yet in this version (RDM-4.1) | 501 | `UNIMPLEMENTED` |
+| `internal` | Unexpected failure | 500 | `INTERNAL` |
+
+- **ERR-3.1.** In the API door, the error body uses RFC 9457 (`application/problem+json`): `type` is a stable address per code, `title` is the fixed message, `status` is that of the table, and the fields of `accipiter.error` go as extension members.
+- **ERR-3.2.** In the MCP door, the error is delivered as a tool result marked as an error, with the `accipiter.error` document as structured content (`doors/mcp.md`).
+- **ERR-3.3.** In the SQL door, the `accipiter.error` document travels in the detail of the gRPC status (`doors/sql.md`).
+- **ERR-3.4.** The `unauthenticated` and `forbidden` responses also follow IDN-11.
+
+## Fields, configuration and codes
+
+| Code | Rule | Class |
+|---|---|---|
+| `ACC_INTERNAL` | ERR-1.9 | `internal` |
+
+## Test cases
+
+| # | Case | Expected result | Rule |
+|---|---|---|---|
+| 1 | A data store error with table names in its message | The client does not see them; they are in the technical log | ERR-1.5, ERR-1.6 |
+| 2 | A job of another user and a nonexistent job | Identical responses | ERR-1.7 |
+| 3 | An unexpected failure injected in a stage | `ACC_INTERNAL`; the process keeps serving | ERR-1.9 |
+| 4 | A search for codes in the source code | None outside the registry | ERR-1.2 |

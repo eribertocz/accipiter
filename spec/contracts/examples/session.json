@@ -1,0 +1,14 @@
+{
+  "contract": "accipiter.session",
+  "contract_version": "1.0.0",
+  "session_id": "0193a1b0-1111-7222-8333-444455556666",
+  "kind": "current",
+  "model": "mh-4f2a",
+  "manifest_id": "m-2026-11-28-01",
+  "published_at": "2026-11-28T06:00:00Z",
+  "reference_time": "2026-11-28T08:00:00.000000-04:00",
+  "time_zone": "America/La_Paz",
+  "expires_at": "2026-11-28T20:00:00Z",
+  "expiry_shortened": false,
+  "has_live_tables": false
+}

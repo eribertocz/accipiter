@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://accipiter.example/contracts/session/1.0.0",
+  "title": "Description of a session (SES-5.1)",
+  "type": "object",
+  "required": [
+    "contract",
+    "contract_version",
+    "session_id",
+    "kind",
+    "model",
+    "manifest_id",
+    "published_at",
+    "reference_time",
+    "time_zone",
+    "expires_at",
+    "expiry_shortened",
+    "has_live_tables"
+  ],
+  "properties": {
+    "contract": {
+      "const": "accipiter.session"
+    },
+    "contract_version": {
+      "type": "string",
+      "pattern": "^1\\.\\d+\\.\\d+$"
+    },
+    "session_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "kind": {
+      "enum": [
+        "current",
+        "past"
+      ]
+    },
+    "model": {
+      "type": "string",
+      "minLength": 1
+    },
+    "manifest_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "published_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "reference_time": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "time_zone": {
+      "type": "string",
+      "minLength": 1
+    },
+    "expires_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "expiry_shortened": {
+      "type": "boolean"
+    },
+    "has_live_tables": {
+      "type": "boolean"
+    },
+    "ticket": {
+      "type": "string",
+      "minLength": 1
+    },
+    "changed": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "data",
+          "model"
+        ]
+      }
+    }
+  }
+}

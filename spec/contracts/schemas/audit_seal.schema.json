@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://accipiter.example/contracts/audit_seal/1.0.0",
+  "title": "Audit seal (AUD-7.1)",
+  "type": "object",
+  "required": [
+    "contract",
+    "contract_version",
+    "seal_seq",
+    "prev_seal_hash",
+    "time",
+    "chains",
+    "kid",
+    "signature"
+  ],
+  "properties": {
+    "contract": {
+      "const": "accipiter.audit_seal"
+    },
+    "contract_version": {
+      "type": "string",
+      "pattern": "^1\\.\\d+\\.\\d+$"
+    },
+    "seal_seq": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "prev_seal_hash": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "time": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "chains": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "chain_id",
+          "seq",
+          "hash"
+        ],
+        "properties": {
+          "chain_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "hash": {
+            "type": "string",
+            "pattern": "^sha256:"
+          }
+        }
+      }
+    },
+    "kid": {
+      "type": "string",
+      "minLength": 1
+    },
+    "signature": {
+      "type": "string",
+      "minLength": 1
+    },
+    "tsa_token": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

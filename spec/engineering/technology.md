@@ -1,0 +1,146 @@
+# Technology
+
+## Purpose
+
+The language, the dependencies and the tools of Accipiter, and the rule a dependency must meet.
+Versions named here are those current on 2026-11-28; each is pinned exactly when adopted, and the
+lock file of the repository is the source of truth.
+
+## Depends on
+
+[`../architecture/secrets-and-keys.md`](../architecture/secrets-and-keys.md), [`testing.md`](testing.md) (TST-3), [`../doors/api/endpoints.md`](../doors/api/endpoints.md) (API-8).
+
+## TEC-1 Language and build
+
+- **TEC-1.1.** Language: Rust, edition 2024. Compiler: the stable release current when 0.1.0 starts (today Rust 1.100), pinned in `rust-toolchain.toml`.
+- **TEC-1.2.** Raising the compiler version is a change of its own, in its own pull request, with the whole CI green.
+- **TEC-1.3.** No unsafe code: `#![forbid(unsafe_code)]` in every Accipiter crate. Unsafe code of dependencies (DuckDB, cryptography) stays inside them.
+- **TEC-1.4.** No `unwrap`, `expect` or `panic!` outside tests, checked by the linter.
+- **TEC-1.5.** **Platforms.** The same as Menura: Linux x86-64, macOS x86-64, macOS ARM64 and Windows x86-64. One binary per platform.
+- **TEC-1.6.** **Same results.** For the same input, Accipiter gives byte-identical results on every platform: the same values, the same result fingerprint and the same receipt except for its instants and its signature. A test compares the fingerprints of the conformance suite across platforms.
+- **TEC-1.7.** **What depends on the platform** is handled inside one component, never spread through the code: checking that the secrets directory and the temporary directory are not readable by other users (permissions on Linux and macOS, access control lists on Windows); starting and stopping worker processes; and the signals of an orderly shutdown.
+- **TEC-1.8.** Text files of the repository use LF line endings on every platform, and no repository path uses a name Windows reserves.
+
+## TEC-2 Rule for every dependency
+
+- **TEC-2.1.** A direct dependency is adopted only if it meets **all** of:
+  1. it is maintained by the project that owns the technology, by a recognized foundation or by an organization with a dedicated team; or it is so widely used in Rust that abandoning it would affect the whole ecosystem;
+  2. it has published releases in the last 12 months and fixes security defects;
+  3. its license is on the allowed list (TEC-6.2);
+  4. it does not declare itself passively maintained or abandoned;
+  5. the maintainer approves it in `deny.toml`.
+- **TEC-2.2.** If no dependency meets TEC-2.1, the function is implemented inside Accipiter, with tests against vectors published by the standard or by the reference implementation. **Cryptographic primitives are never implemented:** only formats around them.
+- **TEC-2.3.** Indirect dependencies are checked with the same tools (TEC-5), and a known vulnerability in any of them blocks CI.
+
+## TEC-3 Direct dependencies
+
+| For | Crate | Version today | Maintained by | Meets TEC-2.1 |
+|---|---|---|---|---|
+| Async runtime | `tokio` | 1.x | Tokio project | Yes |
+| API door | `axum` | 0.8 | Tokio project | Yes |
+| TLS | `rustls` with the `aws-lc-rs` provider | 0.23 | rustls organization; AWS | Yes |
+| Cryptography (Ed25519, AES-256-GCM, SHA-256, RSA and ECDSA to verify tokens) | `aws-lc-rs` | 1.17 | AWS, dedicated team | Yes |
+| gRPC (SQL door) | `tonic` | 0.14 | Hyperium project | Yes, with a note (TEC-3.2) |
+| Arrow | `arrow` | 59 | Apache Arrow | Yes |
+| SQL door | `arrow-flight` (`flight-sql`) | 59 | Apache Arrow | Yes |
+| MCP door | `rmcp` | 3.x | MCP project (official SDK) | Yes, with a risk (TEC-3.3) |
+| DuckDB | `duckdb` (`bundled`) | The one Menura pins | DuckDB project | Yes |
+| ClickHouse | `clickhouse` | 0.15 | ClickHouse | Yes |
+| Object storage | `object_store` | 0.12 | Apache Arrow | Yes |
+| Semantic compiler | `menura-core` | 1.2.0 onward | Own project | — |
+| In-memory cache | `moka` | 0.12 | moka-rs organization; used by crates.io | Yes, by wide use |
+| Observability | `tracing` | 0.1 | Tokio project | Yes |
+| Observability | `opentelemetry`, `opentelemetry_sdk`, `opentelemetry-otlp` | 0.32 | OpenTelemetry (CNCF) | Yes, with a note (TEC-3.4) |
+| Serialization and configuration | `serde`, `serde_json`, `toml` | 1.x | Long-standing ecosystem maintainers | Yes, by wide use |
+| Identifiers | `uuid` (version 7) | 1.x | uuid-rs organization | Yes, by wide use |
+
+- **TEC-3.1.** All cryptography goes through `aws-lc-rs`, TLS included. Two cryptographic libraries are never mixed.
+- **TEC-3.2.** **`tonic`.** Its project accepts no new features in its core while it prepares an official gRPC implementation for Rust, and keeps fixing security defects. Accipiter uses it because `arrow-flight` depends on it, and follows `arrow-flight` when that changes.
+- **TEC-3.3.** **`rmcp`.** The MCP project classifies it at conformance tier 3. Accipiter MUST pass the official MCP server conformance suite in its CI (TST-3.3).
+- **TEC-3.4.** **OpenTelemetry.** Its Rust crates are still 0.x and may break compatibility between minor versions. Traces are beta; metrics and logs are stable. Accipiter isolates their use in one component.
+
+## TEC-4 What is implemented inside (TEC-2.2)
+
+| What | Why there is no dependency | Tested against |
+|---|---|---|
+| Access token validation and JWS signing | The most used Rust crate declares itself passively maintained (decision 0026) | Examples of RFC 7515 and RFC 8037; the attack catalog |
+| Canonical JSON (RFC 8785) | No crate found that meets TEC-2.1 **[To verify]** | Examples of RFC 8785 |
+| LtHash32 (result fingerprint) | No official Rust crate | Test vectors of the reference implementation (Folly) |
+| Typo-tolerant search (discover) | An edit distance over short texts | Own cases |
+
+- **TEC-4.1.** **Token validation.** A thin layer splits the three parts of the token, decodes them and verifies the signature with `aws-lc-rs`. The checks of IDN-3 are written one by one, and the attack catalog tests them. The same layer signs session tickets and receipts.
+- **TEC-4.2.** The expansion function of LtHash32 follows the reference implementation (BLAKE2xb). **[To verify]**
+
+## TEC-5 Tools
+
+| Tool | For | Maintained by |
+|---|---|---|
+| `rustfmt` | Code format | Rust project |
+| `clippy` | Static analysis, warnings as errors | Rust project |
+| `cargo-deny` | Licenses, sources, duplicate versions and security advisories | Embark Studios |
+| `just` | Repository tasks | Community; also used by Menura |
+| `cargo-fuzz` | Garbage requests (TST-2.13) **[To verify]** | rust-fuzz organization |
+| CycloneDX generator | Bill of materials of each release **[To verify]** | OWASP CycloneDX |
+| GitHub artifact attestations | Signature and provenance of each release (SLSA level 2, Sigstore) | GitHub |
+| Keycloak and a second provider | Identity in tests (TST-3.2) | Keycloak (CNCF) |
+| An MCP client of a tier 1 official SDK, and the MCP conformance suite | Tests of the MCP door | MCP project |
+| ADBC Flight SQL driver, from Python | Tests of the SQL door | Apache Arrow |
+| An S3-compatible object store | Storage tests (TST-3.6) | **[To verify]** |
+
+- **TEC-5.1.** Tools are pinned by version too, in the repository or in CI.
+- **TEC-5.2.** **API description.** The OpenAPI 3.1 file is written by hand as a contract, and a test checks that every route of the code is in it and the reverse (API-8, decision 0027).
+
+## TEC-6 Licenses
+
+- **TEC-6.1.** License of Accipiter: Apache-2.0, the same as Menura.
+- **TEC-6.2.** Licenses allowed in dependencies: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0 and those of OpenSSL or ISC used by `aws-lc-rs` **[Default]**. None that obliges the user's code to be released (copyleft).
+- **TEC-6.3.** The list is kept in `deny.toml`, and widening it needs the maintainer's approval.
+
+## TEC-7 What is not used
+
+| Not used | Reason |
+|---|---|
+| JDBC, ODBC, PostgreSQL or MySQL wire protocols | Row-based |
+| Python, Java or Go inside Accipiter | One language |
+| Additional servers (Redis, PostgreSQL, queues) | OPS-2, OPS-3: object storage only |
+| Artificial intelligence | It belongs to Nucifraga |
+| A second cryptographic library | TEC-3.1 |
+| Third-party services outside the company | OPS-2.7 |
+
+## OPS-6 Dependencies
+
+- **OPS-6.1.** A dependency is adopted only under TEC-2.1 and with the maintainer's approval in `deny.toml`.
+- **OPS-6.2.** Every direct dependency is listed in TEC-3 with its reason and its maintainer. Adding one requires changing that table.
+- **OPS-6.3.** Versions are pinned exactly. DuckDB and the ClickHouse dialect follow the versions Menura pins (EXD-2.1, EXC-2.1).
+- **OPS-6.4.** No unsafe code in Accipiter, and no `unwrap`, `expect` or `panic!` outside tests. The code rules are those of Menura and Mergus.
+- **OPS-6.5.** Every release is signed, carries its bill of materials, and its dependencies are checked against security advisories on every change and every day.
+
+## Repository files that pin the technology
+
+| File | Content |
+|---|---|
+| `rust-toolchain.toml` | Exact Rust version and components (`rustfmt`, `clippy`) |
+| `Cargo.toml` (root) | Workspace dependency versions, edition 2024, `unsafe_code = "forbid"` and `clippy` lints |
+| `Cargo.lock` | Exact versions, committed |
+| `deny.toml` | Allowed licenses, sources and dependencies, approved by the maintainer |
+| `justfile` | Tasks: format, lint, tests, conformance, specification checks |
+
+## Test cases
+
+| # | Case | Expected result | Rule |
+|---|---|---|---|
+| 1 | A crate with `unsafe` | Does not compile | TEC-1.3 |
+| 2 | An `unwrap` outside tests | CI fails | TEC-1.4 |
+| 3 | A dependency not approved in `deny.toml` | CI fails | TEC-2.1 |
+| 4 | A dependency with a license that is not allowed | CI fails | TEC-6.2 |
+| 5 | A known vulnerability in an indirect dependency | CI fails | TEC-2.3 |
+| 6 | Two cryptographic libraries in the dependency tree | CI fails | TEC-3.1 |
+| 7 | Examples of RFC 7515, 8037 and 8785 | Pass | TEC-4 |
+| 8 | The conformance suite on the four platforms | Same fingerprints | TEC-1.6 |
+| 9 | Secrets directory readable by another user, on Linux, macOS and Windows | Accipiter does not start | TEC-1.7 |
+| 10 | A dependency missing from `deny.toml` | CI fails | OPS-6.1 |
+
+## Open verification
+
+- TEC-4: a canonical JSON crate that meets TEC-2.1; whether `aws-lc-rs` offers BLAKE2xb.
+- TEC-5: `cargo-fuzz`, the official CycloneDX generator for Rust, and the object store used in tests.

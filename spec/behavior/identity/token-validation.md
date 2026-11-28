@@ -1,0 +1,177 @@
+# Identity: access token validation
+
+## Purpose
+
+How Accipiter decides who is calling: which issuers it trusts, the checks an access token must
+pass and their order, how issuer keys are obtained, and the identity that results.
+
+## Depends on
+
+[`scopes-and-claims.md`](scopes-and-claims.md), [`responses.md`](responses.md), [`optional.md`](optional.md), [`dev-and-simulator.md`](dev-and-simulator.md), [`../../engineering/standards.md`](../../engineering/standards.md) (ENG-4.2).
+
+Standards this file relies on:
+
+| Standard | For |
+|---|---|
+| OAuth 2.1 (IETF draft) and RFC 6750 | Use of the access token as a bearer token |
+| RFC 7519 (JWT), RFC 7515 (JWS), RFC 7517 (JWK) | Format and signature of the token |
+| RFC 8725 | Best practices for JWT validation |
+| RFC 8414 and OpenID Connect Discovery 1.0 | Discovering the keys of the issuer |
+| RFC 8707 | Audience: the token is for this service |
+| RFC 9728 | Protected resource metadata |
+| RFC 9068 | JWT profile for access tokens (`client_id`, `scope`) |
+| RFC 8693 | Delegation (`act`) |
+| RFC 7662 | Introspection (immediate cut-off, optional) |
+| RFC 9449 (DPoP) and RFC 8705 (mTLS) | Tokens bound to their presenter (optional) |
+| MCP 2026-07-28, authorization | Requirements of an MCP server as a resource server |
+
+**[Verified: MCP 2026-07-28 authorization specification, 2026-11-28]** A protected MCP server:
+MUST implement RFC 9728; MUST validate that the token was issued for it as audience (RFC 8707);
+MUST answer 401 to an invalid or expired token; MUST NOT accept or forward other tokens; receives
+the token in the `Authorization` header of every request and MUST NOT accept it in the query
+string; SHOULD include `scope` and `resource_metadata` in the `WWW-Authenticate` header; SHOULD
+answer 403 with `error="insufficient_scope"` when the scope is insufficient; SHOULD NOT advertise
+`offline_access`. The base specification does not mention DPoP or mTLS.
+
+## IDN-1 Principles
+
+- **IDN-1.1.** Every request, through any door, MUST carry a valid access token. The only exceptions are, and the list is closed: (a) the protected resource metadata document; (b) the health checks `/healthz` and `/readyz`; (c) the public keys that sign receipts.
+- **IDN-1.2.** Token validation MUST happen before any other stage. Before validating it, Accipiter MUST NOT compile, read the catalog, read the data store, or return any information about the model or the data.
+- **IDN-1.3.** On any doubt or failure during validation, the request MUST be rejected. No internal failure of the identity component can result in an accepted request.
+- **IDN-1.4.** Accipiter MUST NOT store passwords or manage users, and MUST NOT issue access tokens, except the test issuer of development mode (IDN-12).
+- **IDN-1.5.** The token MUST arrive in the header `Authorization: Bearer <token>` (or `Authorization: DPoP <token>`, IDN-10.3); in Flight SQL, in the equivalent header of the call. Accipiter MUST NOT accept a token in the query string, in the body, or in a cookie.
+- **IDN-1.6.** Accipiter MUST NOT use cookies for any purpose.
+- **IDN-1.7.** The token MUST NOT be written, whole or in a reversible form, to the audit log, the technical logs, the traces, the error messages or any store. To correlate, the value of the `jti` claim MAY be kept, if present.
+- **IDN-1.8.** Accipiter MUST NOT forward the received token to any other service (data store, Mergus, another server).
+
+## IDN-2 Issuers
+
+- **IDN-2.1.** Accipiter trusts only the issuers declared in its configuration. A token from an undeclared issuer MUST be rejected.
+- **IDN-2.2.** Each issuer declares: its internal identifier (`id`), its issuer address (`issuer`), the user type (`user_type`: `internal`, `external` or `machine`), the default lane (`lane`), the scope ceiling (`max_scopes`), the allowed algorithms (`algorithms`), the expected audience if it differs from the general one, and its mapping table (IDN-7).
+- **IDN-2.3.** The issuer of a token is chosen by comparing its `iss` claim with the `issuer` address of each declared issuer, by **exact string equality**, without normalizing case, trailing slashes, ports or encoding.
+- **IDN-2.4.** The keys of an issuer are obtained from its discovery document (OpenID Connect Discovery or RFC 8414) or from a declared `jwks_uri` address. All those addresses MUST use HTTPS, except in development mode.
+- **IDN-2.5.** The identity of a user is the pair (issuer `id`, `sub`). The same `sub` in two different issuers is two different users.
+- **IDN-2.6.** An issuer with `user_type = external` MUST NOT have in its `max_scopes` the scopes `accipiter:audit`, `accipiter:operate` or `accipiter:admin`. A configuration that tries is invalid, and Accipiter MUST NOT start with it.
+- **IDN-2.7.** Two declared issuers MUST NOT share the same `issuer` address. It is a configuration error.
+
+## IDN-3 Token validation
+
+The checks run **in this order**, and the first one that fails stops validation.
+
+- **IDN-3.1.** **Size.** A token larger than 16 KiB **[Default]** MUST be rejected before it is parsed.
+- **IDN-3.2.** **Format.** The token MUST be a signed JWT (JWS compact serialization, three parts). Any other format is rejected. Encrypted JWTs without a signature are not accepted.
+- **IDN-3.3.** **Issuer.** `iss` is read without trusting it yet, only to choose the issuer (IDN-2.3). If it matches none, the token is rejected.
+- **IDN-3.4.** **Algorithm.** The algorithm of the header (`alg`) MUST be in the `algorithms` list of the issuer. Accipiter MUST NOT accept `none` or symmetric algorithms (`HS256`, `HS384`, `HS512`), and MUST NOT allow them to be configured. Allowed list by default **[Default]**: `RS256`, `PS256`, `ES256`, `EdDSA`.
+- **IDN-3.5.** **Key.** The key is looked up by `kid` among the keys of the chosen issuer. A key carried by the token itself (`jwk`, `jku`, `x5u`, `x5c`) is never used; those headers MUST be ignored. If the `kid` is not found, IDN-4.3 applies and, if it is still not found, the token is rejected.
+- **IDN-3.6.** **Signature.** The signature MUST be verified with that key, and the key type MUST correspond to the algorithm.
+- **IDN-3.7.** **Audience.** The `aud` claim MUST contain the resource identifier of this Accipiter (`resource`, IDN-11.2). If `aud` is a list, containing it is enough. If it is missing or does not contain it, the token is rejected.
+- **IDN-3.8.** **Validity.** `exp` is mandatory; `now < exp + tolerance` MUST hold. If `nbf` is present, `now ≥ nbf − tolerance` MUST hold. If `iat` is present, `iat ≤ now + tolerance` MUST hold. The clock tolerance is configurable per issuer: 60 seconds by default and 300 at most **[Default]**.
+- **IDN-3.9.** **Maximum lifetime.** If `iat` is present and `exp − iat` exceeds the maximum lifetime accepted from the issuer (1 hour by default **[Default]**), the token MUST be rejected.
+- **IDN-3.10.** **Subject.** `sub` is mandatory, of 1 to 200 characters. (Menura limits its `subject` to 256; room is reserved for the issuer prefix, IDN-7.6.)
+- **IDN-3.11.** **Type.** If the issuer declares `require_at_jwt = true`, the `typ` header MUST be `at+jwt` (RFC 9068). The default is `false`, because some issuers do not send it **[To verify]**. The main defense against an identity token used as an access token is the audience (IDN-3.7).
+- **IDN-3.12.** The "now" of these rules comes from the injected clock (ENG-4.2), in UTC.
+
+## IDN-4 Issuer keys
+
+- **IDN-4.1.** The keys of each issuer are kept in memory and refreshed according to the cache headers of its response, with a minimum of 5 minutes and a maximum of 24 hours **[Default]**.
+- **IDN-4.2.** If a refresh fails, the stored keys stay in use while they do not exceed the maximum of IDN-4.1. Past that maximum without a successful refresh, every token of that issuer MUST be rejected.
+- **IDN-4.3.** On an unknown `kid`, Accipiter MAY refresh the keys of that issuer once, but not more than once every 30 seconds per issuer **[Default]**. A flood of tokens with false `kid` values therefore does not become a flood of requests to the issuer.
+- **IDN-4.4.** Requests to the issuer have a maximum time and a maximum response size, and MUST NOT follow redirects to another server.
+- **IDN-4.5.** Only keys whose declared use is signing (`use = sig`, or no `use`) and whose type is compatible with `algorithms` are accepted.
+
+## IDN-5 The resulting identity
+
+- **IDN-5.1.** A valid token yields an identity with these fields:
+
+| Field | Content |
+|---|---|
+| `issuer_id` | Internal identifier of the issuer |
+| `subject` | The `sub` of the token |
+| `user_type` | `internal`, `external` or `machine` |
+| `lane` | Default lane of the issuer (the limits rules may assign a more restrictive one) |
+| `scopes` | Effective scopes (IDN-6.3) |
+| `roles`, `attributes` | According to the mapping table (IDN-7) |
+| `actor` | Who acts for the user, if any (IDN-8) |
+| `token_id` | `jti`, if present |
+| `expires_at` | `exp` |
+
+- **IDN-5.2.** The identity is valid only for the request in which it was validated. Accipiter MUST NOT reuse an identity for another request without validating the token again. The result of verifying the signature of an identical token MAY be kept in memory until its `exp`, provided the immediate cut-off (IDN-9) is not active for that issuer.
+- **IDN-5.3.** No other component of Accipiter reads the token. The other components receive only the identity.
+
+## Fields, configuration and codes
+
+```toml
+environment = "production"            # "production" | "test" | "development"
+
+[identity]
+resource = "https://accipiter.company.example"   # canonical identifier (IDN-11.2)
+dev_issuer = false                               # IDN-12
+
+[[identity.issuers]]
+id = "company"                        # at most 32 characters
+issuer = "https://login.company.example/realms/internal"
+user_type = "internal"                # internal | external | machine
+lane = "screen"
+advertise = true                      # listed in authorization_servers
+algorithms = ["RS256", "ES256"]
+max_scopes = ["accipiter:discover", "accipiter:query", "accipiter:background",
+              "accipiter:export", "accipiter:audit", "accipiter:operate", "accipiter:admin"]
+clock_tolerance_seconds = 60
+max_token_lifetime_seconds = 3600
+require_at_jwt = false
+scope_claim = "scope"
+roles_claim = "realm_access.roles"
+roles_allow = ["zone_analyst", "management", "auditor"]
+machine_clients = ["weekly-report"]
+sender_constraint = "none"            # none | dpop | mtls
+
+[identity.issuers.roles_map]
+"bi-analyst" = "zone_analyst"
+
+[identity.issuers.attributes]
+zone = "zone"                         # model attribute = claim path
+
+[identity.issuers.introspection]      # optional (IDN-9)
+endpoint = "https://login.company.example/realms/internal/protocol/openid-connect/token/introspect"
+client_secret = "secret:accipiter_introspection"
+cache_seconds = 0
+
+[[identity.issuers]]
+id = "partners"
+issuer = "https://login.company.example/realms/partners"
+user_type = "external"
+lane = "external"
+advertise = false
+algorithms = ["RS256"]
+max_scopes = ["accipiter:discover", "accipiter:query"]
+```
+
+An unknown key or an invalid value prevents start-up, with an error that names the key.
+
+Exact codes, for the audit log and the simulator. The client receives only the class.
+
+| Code | Rule | Class the client sees |
+|---|---|---|
+| `ACC_IDN_TOKEN_MISSING` | IDN-1.1 | 401, without `error` |
+| `ACC_IDN_TOKEN_LOCATION` | IDN-1.5 | 401 `invalid_token` |
+| `ACC_IDN_TOKEN_TOO_LARGE` | IDN-3.1 | 401 `invalid_token` |
+| `ACC_IDN_TOKEN_MALFORMED` | IDN-3.2 | 401 `invalid_token` |
+| `ACC_IDN_ISSUER_UNKNOWN` | IDN-3.3 | 401 `invalid_token` |
+| `ACC_IDN_ALGORITHM_NOT_ALLOWED` | IDN-3.4 | 401 `invalid_token` |
+| `ACC_IDN_KEY_UNKNOWN` | IDN-3.5 | 401 `invalid_token` |
+| `ACC_IDN_SIGNATURE_INVALID` | IDN-3.6 | 401 `invalid_token` |
+| `ACC_IDN_AUDIENCE_MISMATCH` | IDN-3.7 | 401 `invalid_token` |
+| `ACC_IDN_TOKEN_EXPIRED` | IDN-3.8 | 401 `invalid_token` |
+| `ACC_IDN_TOKEN_NOT_YET_VALID` | IDN-3.8 | 401 `invalid_token` |
+| `ACC_IDN_TOKEN_LIFETIME_TOO_LONG` | IDN-3.9 | 401 `invalid_token` |
+| `ACC_IDN_SUBJECT_INVALID` | IDN-3.10 | 401 `invalid_token` |
+| `ACC_IDN_TOKEN_TYPE` | IDN-3.11 | 401 `invalid_token` |
+| `ACC_IDN_KEYS_UNAVAILABLE` | IDN-4.2 | 401 `invalid_token` |
+
+## Test cases
+
+The cases of these rules are the attack catalog: [`attack-catalog.md`](attack-catalog.md).
+
+## Open verification
+
+- IDN-3.11: whether each reference identity provider sends `typ: at+jwt`.

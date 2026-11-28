@@ -1,0 +1,219 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://accipiter.example/contracts/receipt/1.0.0",
+  "title": "User-level receipt (RCP-2)",
+  "type": "object",
+  "required": [
+    "contract",
+    "contract_version",
+    "receipt_id",
+    "computed_at",
+    "delivered_at",
+    "cache",
+    "model",
+    "manifest_id",
+    "data_versions_hash",
+    "reference_time",
+    "time_zone",
+    "confidence",
+    "notices",
+    "freshness",
+    "repeatable_until",
+    "columns",
+    "permissions_notice",
+    "result",
+    "engine",
+    "audit_link"
+  ],
+  "properties": {
+    "contract": {
+      "const": "accipiter.receipt"
+    },
+    "contract_version": {
+      "type": "string",
+      "pattern": "^1\\.\\d+\\.\\d+$"
+    },
+    "receipt_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "session_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "computed_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "delivered_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "cache": {
+      "type": "boolean"
+    },
+    "model": {
+      "type": "string",
+      "minLength": 1
+    },
+    "manifest_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "data_versions_hash": {
+      "type": "string",
+      "pattern": "^sha256:"
+    },
+    "reference_time": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "time_zone": {
+      "type": "string",
+      "minLength": 1
+    },
+    "confidence": {
+      "enum": [
+        "verifiable",
+        "verifiable_with_warnings",
+        "not_reproducible"
+      ]
+    },
+    "notices": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "data_stale",
+          "engine_untested_version",
+          "past_session",
+          "live_tables"
+        ]
+      }
+    },
+    "freshness": {
+      "type": "object",
+      "required": [
+        "published_at",
+        "data_as_of"
+      ],
+      "properties": {
+        "published_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "data_as_of": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
+      }
+    },
+    "repeatable_until": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "columns": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "label",
+          "description"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "label": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "permissions_notice": {
+      "type": "string",
+      "minLength": 1
+    },
+    "result": {
+      "type": "object",
+      "required": [
+        "rows",
+        "fingerprint"
+      ],
+      "properties": {
+        "rows": {
+          "type": "integer",
+          "minimum": 0,
+          "exclusiveMaximum": 4294967296
+        },
+        "fingerprint": {
+          "type": "string",
+          "pattern": "^acc-fp1:"
+        },
+        "page_fingerprint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "engine": {
+      "type": "object",
+      "required": [
+        "dialect",
+        "version"
+      ],
+      "properties": {
+        "dialect": {
+          "enum": [
+            "duckdb",
+            "clickhouse"
+          ]
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "audit_link": {
+      "type": "object",
+      "required": [
+        "chain_id",
+        "seq",
+        "hash"
+      ],
+      "properties": {
+        "chain_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "hash": {
+          "type": "string",
+          "pattern": "^sha256:"
+        }
+      }
+    }
+  }
+}

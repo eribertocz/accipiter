@@ -1,0 +1,152 @@
+# DuckDB executor
+
+## Purpose
+
+How Accipiter runs a compiled plan on DuckDB: which engine and extensions, how the engine is
+prepared and locked, how sources are attached read-only and pinned to a version, how the query
+runs, and how limits, cancellation and errors are handled. The worker processes themselves are
+in `duckdb-workers.md`.
+
+## Depends on
+
+[`duckdb-workers.md`](duckdb-workers.md) (EXD-1), [`../behavior/request-path.md`](../behavior/request-path.md) (REC-1.3, REC-7.2, REC-8.5), [`../behavior/limits/basic.md`](../behavior/limits/basic.md), [`../behavior/errors.md`](../behavior/errors.md) (ERR-1.6), [`../behavior/session/publications.md`](../behavior/session/publications.md).
+
+**[Verified: official documentation, 2026-11-28]**
+
+| Fact | Source |
+|---|---|
+| DuckLake is attached read-only with `READ_ONLY` and pinned to a version with `SNAPSHOT_VERSION`; every table is then read at that version | DuckLake documentation, "Connecting" and "Time Travel" |
+| DuckDB limits memory (`memory_limit`), threads (`threads`) and temporary disk (`max_temp_directory_size`); restricts files with `enable_external_access` and `allowed_directories`; and blocks changes with `lock_configuration` | DuckDB documentation, "Configuration" and "Securing DuckDB" |
+| The official Rust client (`duckdb`, of the DuckDB project) delivers results in Arrow by batches, allows interrupting a query from another thread and bundles the compiled engine (`bundled`) | DuckDB documentation, Rust client |
+
+**Design consequence.** `memory_limit` is per DuckDB instance, not per query. Each worker process
+therefore has its own instance and serves **one query at a time**: the memory cap is then, in
+practice, per query.
+
+## EXD-2 Engine and extensions
+
+- **EXD-2.1.** Accipiter bundles, compiled into its binary, the exact DuckDB version pinned by the Menura version it was built with. It does not use a DuckDB installed on the system.
+- **EXD-2.2.** At start-up, each worker process MUST check that the engine version is the expected one. If it is not, Accipiter MUST NOT start (`ACC_EXD_ENGINE_VERSION`).
+- **EXD-2.3.** The engine MUST NOT download or install extensions while running. Automatic installation and loading of extensions MUST be disabled.
+- **EXD-2.4.** The extensions present are a closed list, fixed when Accipiter is built: `icu` (required by Menura) and the storage extensions needed to read the sources (`ducklake`, `parquet`, and the object storage one). Those extensions are loaded only while the connection is prepared, come inside the binary, and MUST NOT set session settings or replace functions the result of the SQL depends on. **[Verified: Menura specification author, EXE-1.2 as corrected for Menura 1.2.0, 2026-11-28]** **[To verify]**
+- **EXD-2.5.** At start-up and before each plan, the time-zone data of the engine is checked against that declared by the plan. If they differ, the request fails without executing (`REXE-03`).
+
+## EXD-3 Preparing the engine
+
+- **EXD-3.1.** Each worker process sets, at start-up: memory cap, number of threads, its own temporary directory and the maximum size of that directory. The values come from the configuration of its lane (`behavior/limits/`).
+- **EXD-3.2.** File access is restricted to what is needed, in this order, which DuckDB does not allow to change afterwards: (1) load the extensions of EXD-2.4; (2) set `allowed_directories` to the locations of the sources of the manifest (which may be remote prefixes such as `s3://bucket/prefix/`) and its own temporary directory; (3) set `enable_external_access = false`; (4) attach the catalogs; (5) lock the configuration (EXD-3.3). **[Verified: DuckDB documentation, "Securing DuckDB"; remote prefixes in `allowed_directories` work since DuckDB 2.0, 2026-11-28]**
+- **EXD-3.2a.** `allowed_directories` also allows **writing** to those locations. Protection against writing does not come from it: it comes from attaching read-only (EXD-4.2) and from credentials that only allow reading. The three barriers are mandatory.
+- **EXD-3.3.** Once preparation ends, the configuration is locked (`lock_configuration`). No query can change it.
+- **EXD-3.4.** The SQL of Menura for DuckDB depends on no session setting (Menura E6-4.10; its integration tests it with another time zone and another integer division). The executor sets no setting that affects results, and MUST NOT depend on any. **[Verified: Menura specification author, 2026-11-28]**
+- **EXD-3.5.** The temporary directory is emptied when the process starts and when it ends, and MUST be on an encrypted local volume (the disk encryption of the system on any platform) or in memory (`tmpfs` on Linux). At start-up, Accipiter checks that the directory exists, belongs only to it and is not readable by other users. No encryption of the temporary files of an in-memory database was found in the DuckDB documentation; encryption is therefore required of the volume.
+- **EXD-3.6.** The working database of each process is in memory. Accipiter creates no tables, views or functions in it.
+
+## EXD-4 Sources and versions
+
+- **EXD-4.1.** The executor attaches each catalog under the exact name the SQL of the plan uses. The SQL of Menura never attaches anything.
+- **EXD-4.2.** Every source is attached **read-only**, with credentials of Accipiter that only allow reading.
+- **EXD-4.3.** Credentials are handed to the engine as in-memory secrets. They MUST NOT be stored on disk by the engine or appear in logs or error messages.
+- **EXD-4.4.** **Pinned read.** A DuckLake catalog is attached pinned to the catalog version of the publication (`SNAPSHOT_VERSION`). Accipiter adds no version clauses to the SQL (REC-1.3): pinning happens when attaching.
+- **EXD-4.5.** The catalog version comes from the manifest: `catalogs[]` carries one entry `{engine, location, snapshot_id}` per DuckLake catalog, and a publication commits all its gold layer in a single `snapshot_id`. The executor attaches each catalog with that `snapshot_id`. **[Verified: Mergus decision 0055, MG-REQ-0258, 2026-11-28]**
+- **EXD-4.6.** **Version guarantee (`REXE-04`).** In DuckLake, the `data_token` of a table is the catalog version in which it last changed, and is never greater than the `snapshot_id` of its catalog (MG-REQ-0258). Before executing, the executor checks, with the pinned manifest and without querying the data store: that each version of `cache_key.data_versions` is the `data_token` the manifest gives that table; that the `pin.snapshot_id` of each table equals the `snapshot_id` of its catalog; and that the catalog is attached at that `snapshot_id`. If anything does not match, the request fails with `REXE-04`, is not executed and nothing is stored.
+- **EXD-4.7.** If the requested version no longer exists (the `readable_until` of the manifest has passed, MG-REQ-0255), the request fails with `ACC_EXD_VERSION_EXPIRED`.
+- **EXD-4.8.** A worker process is prepared for one publication at a time. To read another, it detaches and attaches again. Which processes serve which publication is decided in `behavior/limits/`.
+- **EXD-4.9.** **Live tables.** A source without versions (a DuckDB file, Parquet) is attached read-only, without pinning. Its results are never stored in the cache (REC-7.2).
+- **EXD-4.10.** Before reading a source, the executor checks that its actual type is the one declared in the manifest. If it is not, the request fails with `ACC_EXD_SOURCE_ENGINE_MISMATCH`.
+- **EXD-4.11.** **Engine, location and pin.** The engine and the logical location of each table come from the manifest (MG-REQ-0254), and the way to read it, from its `pin {kind, …}` (MG-REQ-0253.2). The configuration of Accipiter only supplies, per logical location, the read-only credentials; no Mergus document carries credentials.
+- **EXD-4.12.** **Pins supported in the MVP:** `ducklake_snapshot` and `live` **[Default]**. A request that needs a table with another pin (`iceberg_snapshot`, `delta_version`, `parquet_files`, `connect`) fails with `ACC_EXD_PIN_KIND_UNSUPPORTED`; the publication is adopted all the same and the other tables are served.
+- **EXD-4.13.** If the manifest marks a table as encrypted (`encrypted = true`), the key is read from the secrets store of Accipiter. If it is missing, the table cannot be read (`ACC_EXD_SOURCE_UNAVAILABLE`).
+
+## EXD-5 Execution
+
+- **EXD-5.1.** The SQL is sent as it is in the plan, as a prepared statement. Parameters are bound by position. Accipiter MUST NOT insert values into the SQL text.
+- **EXD-5.2.** Each parameter is converted to the engine type according to the normative table of the executor contract. A decimal MUST NOT pass through a floating-point number.
+- **EXD-5.3.** If a parameter cannot be converted according to that table, the request fails with `ACC_EXD_PARAMETER_TYPE` without executing.
+- **EXD-5.4.** The result is delivered in Arrow batches as the engine produces them. The executor does not accumulate the complete result in memory.
+- **EXD-5.5.** Each type of the result is delivered with the Arrow type fixed by the normative table of the executor contract. The delivered schema is checked against the plan (REC-8.5).
+- **EXD-5.6.** NaN values leave as standard NaN.
+- **EXD-5.7.** A worker process executes only read statements. A statement of the plan that is not a single read query MUST be rejected with `ACC_EXD_NOT_A_QUERY`. (It is a second barrier: Menura already guarantees a single statement.)
+
+## EXD-6 Limits, cancellation and errors
+
+- **EXD-6.1.** **Rows.** The main process counts rows as they arrive. On exceeding the effective maximum, it interrupts the query and the request fails with `REXE-01`.
+- **EXD-6.2.** **Time.** The main process measures time from the start of the execution. On exceeding the effective maximum, it interrupts the query and the request fails with `REXE-02`.
+- **EXD-6.3.** **Cancellation.** Cancelling interrupts the query inside the engine. If the worker process does not confirm the interruption within 5 seconds **[Default]**, the main process terminates it and starts another.
+- **EXD-6.4.** **Memory.** If the query exceeds the memory cap and the temporary disk, the request fails with `ACC_EXD_RESOURCES_EXCEEDED`. The worker process keeps serving if the engine remained healthy; otherwise it is replaced.
+- **EXD-6.5.** **Engine errors.** If the error message of the engine starts with the prefix `<CODE>:` defined by the executor contract, the request fails with that Menura code. Any other engine error becomes `ACC_EXD_ENGINE_ERROR`.
+- **EXD-6.6.** The original message of the engine is written only to the technical log (ERR-1.6).
+- **EXD-6.7.** **Unreachable data store.** If the source does not answer or the credentials fail, the request fails with `ACC_EXD_SOURCE_UNAVAILABLE`.
+
+## EXD-7 Progress and estimate
+
+- **EXD-7.1.** While a query runs, the executor reports at least: elapsed time and rows delivered. DuckDB exposes a progress percentage in its C interface (`duckdb_query_progress`), which the worker process MAY read and report, marked as approximate. **[Verified: DuckDB C interface, 2026-11-28]** **[To verify]**
+- **EXD-7.2.** For "check and estimate", the executor asks the engine for its plan without executing (`EXPLAIN`), which carries the estimated cardinality of each operator, computed from table statistics and heuristic rules. From it the executor derives the cost class and the approximate rows of the result. The plan of the engine is never delivered to the client. **[Verified: DuckDB documentation, "Profiling", 2026-11-28]** Its reliability over DuckLake is measured in 0.11.0; if it is poor, the class is `unknown`.
+
+## EXD-8 Fidelity
+
+- **EXD-8.1.** The Menura conformance cases that have an expected result MUST run through this complete executor (processes, channel, conversion of parameters and of types). Every result MUST match the expected one.
+- **EXD-8.2.** That test is repeated on every change of version of Menura, of DuckDB or of the Rust client.
+
+## Fields, configuration and codes
+
+```toml
+[executors.duckdb]
+mode = "workers"                      # workers | in_process (EXD-1.6)
+allow_in_process_in_production = false
+temp_root = "/var/lib/accipiter/tmp"
+cancel_grace_seconds = 5
+worker_max_queries = 10000
+worker_max_lifetime_seconds = 86400
+
+[executors.duckdb.sources.gold]       # logical name = data_source of the plan
+credentials = "secret:gold_readonly"  # engine and location come from the manifest (EXD-4.11)
+```
+
+Memory, threads and temporary disk per process are declared per lane (`behavior/limits/`).
+
+| Code | Rule | Class |
+|---|---|---|
+| `ACC_EXD_ENGINE_VERSION` | EXD-2.2 | Does not start |
+| `ACC_EXD_VERSION_EXPIRED` | EXD-4.7 | `gone` |
+| `ACC_EXD_SOURCE_ENGINE_MISMATCH` | EXD-4.10 | `unavailable` |
+| `ACC_EXD_PIN_KIND_UNSUPPORTED` | EXD-4.12 | `unavailable` |
+| `ACC_EXD_SOURCE_UNAVAILABLE` | EXD-6.7 | `unavailable` |
+| `ACC_EXD_PARAMETER_TYPE` | EXD-5.3 | `internal` |
+| `ACC_EXD_NOT_A_QUERY` | EXD-5.7 | `internal` |
+| `ACC_EXD_RESOURCES_EXCEEDED` | EXD-6.4 | `result_limit` |
+| `ACC_EXD_ENGINE_ERROR` | EXD-6.5 | `internal` |
+| `REXE-01`, `REXE-02`, `REXE-03`, `REXE-04` (Menura) | EXD-6.1, EXD-6.2, EXD-2.5, EXD-4.6 | As in `behavior/request-path.md` |
+
+## Test cases
+
+| # | Case | Expected result | Rule |
+|---|---|---|---|
+| 1 | A binary with another DuckDB version | Does not start | EXD-2.2 |
+| 2 | A query that tries to install or load an extension | Fails | EXD-2.3 |
+| 3 | A plan with other time-zone data | `REXE-03`, without executing | EXD-2.5 |
+| 4 | A query that tries to change the memory cap | Fails | EXD-3.3 |
+| 5 | A query that tries to read a file outside the sources | Fails | EXD-3.2 |
+| 6 | An attempt to write to a source | Fails | EXD-4.2 |
+| 7 | Mergus publishes new data during a session | The session keeps reading the pinned version | EXD-4.4 |
+| 8 | The version of a table does not match that of the plan | `REXE-04`; nothing in the cache | EXD-4.6 |
+| 9 | A version outside the retention window | `ACC_EXD_VERSION_EXPIRED` | EXD-4.7 |
+| 10 | A source declared DuckLake that is actually something else | `ACC_EXD_SOURCE_ENGINE_MISMATCH` | EXD-4.10 |
+| 11 | A decimal parameter with 30 digits | Reaches the engine exact | EXD-5.2 |
+| 12 | A value with quotes and a semicolon as a parameter | Treated as data | EXD-5.1 |
+| 13 | A result of ten million rows | Memory of the main process stable | EXD-5.4 |
+| 14 | One row over the maximum | `REXE-01` | EXD-6.1 |
+| 15 | A query that exceeds the timeout | `REXE-02`; the engine stops working | EXD-6.2 |
+| 16 | Cancellation of a query in progress | The engine stops in under 5 s | EXD-6.3 |
+| 17 | A process that does not respond to cancellation | Terminated and replaced | EXD-6.3 |
+| 18 | A query that exceeds memory and temporary disk | `ACC_EXD_RESOURCES_EXCEEDED`; the other processes are unaffected | EXD-6.4 |
+| 19 | An engine error with a Menura prefix | That code is delivered | EXD-6.5 |
+| 20 | An engine error without a prefix, with table names | `ACC_EXD_ENGINE_ERROR`, without the message | EXD-6.5, EXD-6.6 |
+| 21 | The temporary directory after a process ends | Empty | EXD-3.5 |
+| 22 | The Menura conformance suite through the executor | Every result matches | EXD-8.1 |
+| 23 | Credentials in logs and errors | Do not appear | EXD-4.3 |
+
+## Open verification
+
+- EXD-2.4: that the storage extensions can be bundled in the binary at a pinned version.
+- EXD-3.5: encryption of temporary files by DuckDB itself (volume encryption is required meanwhile).
+- EXD-7.1: whether the Rust client exposes query progress without unsafe code; if not, only time and rows are reported.

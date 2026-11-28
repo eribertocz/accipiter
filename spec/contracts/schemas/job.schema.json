@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://accipiter.example/contracts/job/1.0.0",
+  "title": "State of a job (JOB-2.4)",
+  "type": "object",
+  "required": [
+    "contract",
+    "contract_version",
+    "job_id",
+    "kind",
+    "state",
+    "created_at"
+  ],
+  "properties": {
+    "contract": {
+      "const": "accipiter.job"
+    },
+    "contract_version": {
+      "type": "string",
+      "pattern": "^1\\.\\d+\\.\\d+$"
+    },
+    "job_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "kind": {
+      "enum": [
+        "query",
+        "export",
+        "pages",
+        "rehearsal"
+      ]
+    },
+    "state": {
+      "enum": [
+        "queued",
+        "running",
+        "succeeded",
+        "failed",
+        "cancelled",
+        "expired"
+      ]
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "started_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "finished_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "queue_position": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "progress": {
+      "type": "object"
+    },
+    "result_expires_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "error": {
+      "type": "object"
+    }
+  }
+}

@@ -1,0 +1,90 @@
+# API door: transport, security and health
+
+## Purpose
+
+The rules every HTTP request to Accipiter meets before it becomes a request of the core:
+versioning, encryption, headers, browsers, and the two health checks.
+
+## Depends on
+
+[`query.md`](query.md), [`endpoints.md`](endpoints.md), [`../../behavior/request-path.md`](../../behavior/request-path.md) (REC-1.2), [`../../behavior/identity/token-validation.md`](../../behavior/identity/token-validation.md) (IDN-1.5, IDN-1.6), [`../../behavior/errors.md`](../../behavior/errors.md) (ERR-3.1), [`../../behavior/admin/models.md`](../../behavior/admin/models.md) (ADM-3.10).
+
+Standards the API door relies on:
+
+| Standard | For |
+|---|---|
+| HTTP (RFC 9110), HTTP/2 (RFC 9113), TLS 1.3 (RFC 8446) | Transport |
+| Arrow IPC streaming format, media type `application/vnd.apache.arrow.stream` | Columnar results |
+| RFC 9457 | Errors (ERR-3.1) |
+| RFC 6750, RFC 9728 | Token and resource metadata (`behavior/identity/`) |
+| OpenAPI 3.1 | Description of the API |
+| W3C Trace Context | `traceparent` |
+
+## API-1 Principles
+
+- **API-1.1.** The API door only translates: it turns each HTTP request into an internal request and each internal result into an HTTP response (REC-1.2). It holds no query, permission or cache logic.
+- **API-1.2.** Every path is under `/v1/`, except `/.well-known/…`, `/healthz` and `/readyz`. Within `/v1`, a change MUST NOT break an existing client: only paths, optional input fields and output fields are added. An incompatible change requires `/v2`.
+- **API-1.3.** Every response carries the header `Accipiter-Request-Id` with the `request_id`.
+- **API-1.4.** The door can be turned off by configuration. Turned off, Accipiter does not listen on its port.
+
+## API-2 Transport and security
+
+- **API-2.1.** The connection MUST be encrypted. Accipiter offers TLS 1.3 and MUST NOT accept earlier versions **[Default]**. It supports HTTP/2 and HTTP/1.1.
+- **API-2.2.** If equipment in front of Accipiter terminates TLS, the configuration MUST declare it (`tls.mode = "upstream"`), and Accipiter MUST listen only on the interface indicated. There is no implicit unencrypted mode.
+- **API-2.3.** The token goes in `Authorization: Bearer` (IDN-1.5). The session ticket goes in the header `Accipiter-Session` or in the field `session` of the body; never in the URL.
+- **API-2.4.** No data of the request that may be sensitive goes in the URL or its query string: filters, search texts, tickets and receipts go in the body or in headers. Searching and requesting values therefore use `POST`.
+- **API-2.5.** An unknown parameter in the query string is rejected (`ACC_API_UNKNOWN_PARAMETER`).
+- **API-2.6.** **Browsers.** Accipiter answers requests from another origin only if the origin is in `api.allowed_origins`. The list accepts no wildcards. Responses never allow browser credentials (`Access-Control-Allow-Credentials` is not sent), because Accipiter does not use cookies (IDN-1.6).
+- **API-2.7.** Every response with data or with information about the model carries `Cache-Control: no-store`. Every response carries `X-Content-Type-Options: nosniff`.
+- **API-2.8.** The body of a request MUST be `application/json` in UTF-8. Another type is rejected with 415 (`ACC_API_UNSUPPORTED_MEDIA_TYPE`).
+- **API-2.9.** A nonexistent path answers 404 and an unsupported method 405, both **after** the token is validated: without a valid token, every path under `/v1/` answers 401.
+
+## API-9 Health
+
+- **API-9.1.** `GET /healthz` answers 200 if the main process is alive. It checks no dependencies.
+- **API-9.2.** `GET /readyz` answers 200 only if the replica can serve requests: audit log available, signing keys available, durable storage available and, if the replica is not draining, at least one worker process ready. Otherwise, 503.
+- **API-9.2a.** The lack of an active model or of an adopted publication does **not** fail `/readyz`: in that case the replica stays reachable to be administered (registering and activating a model, ADM-3.10), and data requests receive `ACC_REC_NO_ACTIVE_MODEL` or `ACC_REC_NO_DATA_PUBLICATION`. If `/readyz` depended on the model, a load balancer would leave a first installation with no way to receive its first model.
+- **API-9.3.** Neither returns detail: only the status code. The detail is for `accipiter:operate` at `GET /v1/admin/status`.
+
+## Fields, configuration and codes
+
+```toml
+[doors.api]
+enabled = true
+listen = "0.0.0.0:8443"
+allowed_origins = ["https://ceyx.company.example"]
+buffer_before_first_byte = "8MB"
+batch_max_requests = 50
+batch_result_ttl_seconds = 300
+request_status_ttl_seconds = 900
+
+[doors.api.tls]
+mode = "direct"                       # direct | upstream
+certificate = "/etc/accipiter/tls/cert.pem"
+private_key = "secret:accipiter_tls_key"
+```
+
+| Code | Rule | Class |
+|---|---|---|
+| `ACC_API_UNKNOWN_PARAMETER` | API-2.5 | `invalid_request` |
+| `ACC_API_UNSUPPORTED_MEDIA_TYPE` | API-2.8 | `invalid_request` (415) |
+| `ACC_API_ORIGIN_NOT_ALLOWED` | API-2.6 | `forbidden` |
+
+## Test cases
+
+| # | Case | Expected result | Rule |
+|---|---|---|---|
+| 1 | A connection with TLS 1.2 | Rejected | API-2.1 |
+| 2 | An unencrypted connection with `tls.mode = "direct"` | Rejected | API-2.2 |
+| 3 | A nonexistent path with no token | 401, not 404 | API-2.9 |
+| 4 | A session ticket in the query string | Rejected | API-2.3, API-2.5 |
+| 5 | A request from a web origin that is not allowed | No cross-origin permission headers | API-2.6 |
+| 6 | A configuration with `allowed_origins = ["*"]` | Accipiter does not start | API-2.6 |
+| 7 | A `text/plain` body | 415 | API-2.8 |
+| 8 | Any response | Carries `Accipiter-Request-Id` | API-1.3 |
+| 9 | A response with data | Carries `Cache-Control: no-store` | API-2.7 |
+| 10 | A large 64-bit integer in `json` | Text, without loss | `contracts/result.md` |
+| 11 | The audit log is down | `/readyz` 503; `/healthz` 200 | API-9 |
+| 12 | A new installation, with no model | `/readyz` 200; registering a model works; a query receives `ACC_REC_NO_ACTIVE_MODEL` | API-9.2a |
+| 13 | `/readyz` with no token | Only the status code, no detail | API-9.3 |
+| 14 | The door turned off | The port does not listen | API-1.4 |
