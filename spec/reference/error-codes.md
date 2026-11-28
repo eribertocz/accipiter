@@ -7,7 +7,7 @@ status (ERR-3). Menura codes are delivered unchanged and are not listed here (ER
 
 | Code | Class | Rule | Stated in |
 |---|---|---|---|
-| `ACC_ADM_CONFIG_INVALID` | `invalid_request` | ADM-2.3, ADM-2.5 | [`behavior/admin/configuration.md`](../behavior/admin/configuration.md) |
+| `ACC_ADM_CONFIG_INVALID` | `invalid_request` | ADM-2.3, ADM-2.5, ADM-2.11 | [`behavior/admin/configuration.md`](../behavior/admin/configuration.md) |
 | `ACC_ADM_DRAINING` | `unavailable` | ADM-8.1 | [`behavior/admin/operations.md`](../behavior/admin/operations.md) |
 | `ACC_ADM_MODEL_ACTIVE` | `conflict` | ADM-3.8 | [`behavior/admin/models.md`](../behavior/admin/models.md) |
 | `ACC_ADM_MODEL_INCOMPATIBLE` | `conflict` | ADM-3.4 | [`behavior/admin/models.md`](../behavior/admin/models.md) |

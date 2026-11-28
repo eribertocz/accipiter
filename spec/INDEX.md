@@ -86,7 +86,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | Prefix and section | File | Rules |
 |---|---|---|
 | ADM-1 | [`behavior/admin/configuration.md`](behavior/admin/configuration.md) | ADM-1.1, ADM-1.2, ADM-1.3, ADM-1.4, ADM-1.5, ADM-1.6 |
-| ADM-2 | [`behavior/admin/configuration.md`](behavior/admin/configuration.md) | ADM-2.1, ADM-2.2, ADM-2.3, ADM-2.4, ADM-2.5, ADM-2.6, ADM-2.7, ADM-2.8 |
+| ADM-2 | [`behavior/admin/configuration.md`](behavior/admin/configuration.md) | ADM-2.1, ADM-2.2, ADM-2.3, ADM-2.4, ADM-2.4a, ADM-2.5, ADM-2.6, ADM-2.7, ADM-2.8, ADM-2.9, ADM-2.10, ADM-2.11, ADM-2.12 |
 | ADM-3 | [`behavior/admin/models.md`](behavior/admin/models.md) | ADM-3.1, ADM-3.2, ADM-3.3, ADM-3.4, ADM-3.5, ADM-3.6, ADM-3.7, ADM-3.8, ADM-3.9, ADM-3.10 |
 | ADM-4 | [`behavior/admin/models.md`](behavior/admin/models.md) | ADM-4.1, ADM-4.2, ADM-4.3, ADM-4.4, ADM-4.5, ADM-4.6 |
 | ADM-5 | [`behavior/admin/repeat.md`](behavior/admin/repeat.md) | ADM-5.1, ADM-5.2, ADM-5.3, ADM-5.4, ADM-5.5, ADM-5.5a, ADM-5.6, ADM-5.7, ADM-5.8 |
@@ -128,7 +128,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | CFS-5 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-5.1, CFS-5.2 |
 | CFS-6 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-6.1, CFS-6.2, CFS-6.3 |
 | CIN-1 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-1.1, CIN-1.2, CIN-1.3 |
-| CIN-3 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-3.1, CIN-3.2, CIN-3.3, CIN-3.4 |
+| CIN-3 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-3.1, CIN-3.2, CIN-3.3, CIN-3.4, CIN-3.5, CIN-3.6 |
 | CIN-4 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-4.1, CIN-4.2, CIN-4.3, CIN-4.4, CIN-4.5 |
 | CIN-5 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-5.1, CIN-5.2, CIN-5.3, CIN-5.4 |
 | CNV-1 | [`README.md`](README.md) | CNV-1.1, CNV-1.2 |
@@ -146,7 +146,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | DIS-9 | [`behavior/discover/search.md`](behavior/discover/search.md) | DIS-9.1, DIS-9.2, DIS-9.3, DIS-9.4, DIS-9.5, DIS-9.6 |
 | DIS-10 | [`behavior/discover/catalog.md`](behavior/discover/catalog.md) | DIS-10.1, DIS-10.1a, DIS-10.2 |
 | ENG-1 | [`architecture/components.md`](architecture/components.md) | ENG-1.1, ENG-1.2, ENG-1.3, ENG-1.4, ENG-1.5, ENG-1.6 |
-| ENG-2 | [`architecture/components.md`](architecture/components.md) | ENG-2.1, ENG-2.2, ENG-2.3, ENG-2.4, ENG-2.5, ENG-2.6, ENG-2.7 |
+| ENG-2 | [`architecture/components.md`](architecture/components.md) | ENG-2.1, ENG-2.2, ENG-2.3, ENG-2.4, ENG-2.5, ENG-2.6, ENG-2.7, ENG-2.8 |
 | ENG-3 | [`engineering/standards.md`](engineering/standards.md) | ENG-3.1, ENG-3.2, ENG-3.3, ENG-3.4, ENG-3.5, ENG-3.6, ENG-3.7, ENG-3.8, ENG-3.9, ENG-3.10 |
 | ENG-4 | [`engineering/standards.md`](engineering/standards.md) | ENG-4.1, ENG-4.2, ENG-4.3 |
 | ENG-5 | [`engineering/standards.md`](engineering/standards.md) | ENG-5.1, ENG-5.2, ENG-5.3, ENG-5.4, ENG-5.5, ENG-5.6 |

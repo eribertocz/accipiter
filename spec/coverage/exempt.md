@@ -7,7 +7,7 @@ Each group names the check or review item that covers it. Only the specification
 |---|---|---|
 | CNV-1.1, CNV-1.2, CNV-2.1, CNV-2.2, CNV-2.3, CNV-3.1, CNV-3.2 | Conventions of the specification itself | Check `spec-structure` |
 | PRI-0, PRI-1, PRI-2, PRI-3, PRI-4, PRI-5, PRI-6, PRI-7, PRI-8, PRI-9, PRI-10, PRI-11, PRI-12, PRI-13, PRI-14, PRI-15, PRI-16 | Principles; each is stated as rules in the file its table names | The rules it names |
-| ENG-1.1, ENG-1.2, ENG-1.3, ENG-1.4, ENG-1.5, ENG-1.6, ENG-2.1, ENG-2.2, ENG-2.3, ENG-2.4, ENG-2.5, ENG-2.6, ENG-2.7 | Architecture of the crates | Checks `dependency-graph` and `boundaries` |
+| ENG-1.1, ENG-1.2, ENG-1.3, ENG-1.4, ENG-1.5, ENG-1.6, ENG-2.1, ENG-2.2, ENG-2.3, ENG-2.4, ENG-2.5, ENG-2.6, ENG-2.7, ENG-2.8 | Architecture of the crates | Checks `dependency-graph` and `boundaries` |
 | ENG-3.1, ENG-3.2, ENG-3.3, ENG-3.4, ENG-3.5, ENG-3.6, ENG-3.7, ENG-3.8, ENG-3.9, ENG-3.10 | Code quality | Checks `format`, `lint`, `unsafe`, `size`; review |
 | ENG-4.1, ENG-4.2, ENG-4.3 | Determinism of the code | Check `boundaries`; property tests (ENG-5.6) |
 | ENG-5.1, ENG-5.2, ENG-5.3, ENG-5.4, ENG-5.5, ENG-5.6, ENG-6.1, ENG-6.2, ENG-6.3, ENG-6.4 | How tests and changes are made | Check `rule-coverage`; review |
@@ -15,6 +15,6 @@ Each group names the check or review item that covers it. Only the specification
 | OPS-6.1, OPS-6.2, OPS-6.3, OPS-6.4, OPS-6.5 | Dependency rules | Check `dependencies` |
 | TST-1.1, TST-1.2, TST-1.3, TST-1.4, TST-1.5, TST-1.6, TST-2.1, TST-2.2, TST-2.3, TST-2.4, TST-2.5, TST-2.6, TST-2.7, TST-2.8, TST-2.9, TST-2.10, TST-2.11, TST-2.12, TST-2.13, TST-2.14, TST-3.1, TST-3.2, TST-3.3, TST-3.4, TST-3.5, TST-3.6 | Rules about the tests themselves | Check `rule-coverage` and the gates of RDM-3 |
 | CFS-1.1, CFS-1.2, CFS-1.3, CFS-1.4, CFS-2.1, CFS-2.2, CFS-3.1, CFS-3.2, CFS-3.3, CFS-3.4, CFS-3.5, CFS-3.6, CFS-3.7, CFS-3.8, CFS-3.9, CFS-3.10, CFS-3.11, CFS-4.1, CFS-4.2, CFS-4.3, CFS-4.4, CFS-5.1, CFS-5.2, CFS-6.1, CFS-6.2, CFS-6.3 | Format and rules of the conformance suite | The suite runner and check `rule-coverage` |
-| CIN-1.1, CIN-1.2, CIN-1.3, CIN-3.1, CIN-3.2, CIN-3.3, CIN-3.4, CIN-4.1, CIN-4.2, CIN-4.3, CIN-4.4, CIN-4.5, CIN-5.1, CIN-5.2, CIN-5.3, CIN-5.4 | What CI and the release workflow do | The workflows themselves; branch protection |
+| CIN-1.1, CIN-1.2, CIN-1.3, CIN-3.1, CIN-3.2, CIN-3.3, CIN-3.4, CIN-3.5, CIN-3.6, CIN-4.1, CIN-4.2, CIN-4.3, CIN-4.4, CIN-4.5, CIN-5.1, CIN-5.2, CIN-5.3, CIN-5.4 | What CI and the release workflow do | The workflows themselves; branch protection |
 | FLU-1.0, FLU-1.1, FLU-1.2, FLU-3.1, FLU-3.2, FLU-3.3, FLU-3.4, FLU-3.5, FLU-3.6, FLU-4.1, FLU-4.2, FLU-5.1, FLU-5.2, FLU-5.3, FLU-5.4, FLU-5.5, FLU-5.6, FLU-5.7, FLU-5.8, FLU-5.9, FLU-6.1, FLU-6.2, FLU-6.3, FLU-7.1, FLU-7.2, FLU-7.3, FLU-8.1, FLU-8.2, FLU-8.3, FLU-9.1, FLU-9.2, FLU-10.1, FLU-10.2, FLU-11.1, FLU-11.2, FLU-11.3, FLU-11.4, FLU-12.1, FLU-12.2, FLU-12.3, FLU-12.4, FLU-12.5, FLU-12.6, FLU-12.7, FLU-12.8, FLU-13.1, FLU-13.2, FLU-13.3, FLU-13.4, FLU-13.5, FLU-13.6, FLU-13.7, FLU-13.8 | How people and agents work | Checks `scope`, `co-author`, `issue-label`, `language`; denied commands; review |
 | RDM-1.1, RDM-1.2, RDM-1.3, RDM-1.4, RDM-1.5, RDM-2.1, RDM-3.1, RDM-3.2, RDM-5.1, RDM-5.2 | Planning rules | The gates and the release conditions (CIN-4.2) |

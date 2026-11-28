@@ -59,6 +59,8 @@ on a schedule. Branch protection makes the blocking checks required.
 - **CIN-3.2.** Workflow files live in `.github/workflows/` and belong to the maintainer (`CODEOWNERS`).
 - **CIN-3.3.** A flaky test is not retried until it passes and is not disabled: an issue is opened and it is fixed. A test that fails sometimes is a failure.
 - **CIN-3.4.** CI secrets are not available to pull requests; tests use only credentials of servers created for that run.
+- **CIN-3.5.** **Linked issue.** A pull request names its issue in its description with `Closes #<number>`, as the template does. The `scope` and `issue-label` checks read that issue. A pull request that names no issue, or more than one, fails both checks; a specification pull request without an issue passes them.
+- **CIN-3.6.** **Files of the issue.** Besides FLU-5.3, the `scope` check fails when an implementation pull request changes a path that its issue does not list under **Files**. An entry ending with `/` covers a directory and everything below it. Files under `.github/workflows/` are changed by an implementation pull request only when its issue lists them; that is how a 0.1.0 issue creates a workflow and how any other pull request is kept from changing one (test case 2).
 
 ## CIN-4 Releasing a version
 
@@ -91,7 +93,9 @@ and `spec-structure`. The pull request template requires it.
 | # | Case | Expected result | Rule |
 |---|---|---|---|
 | 1 | A pull request with a blocking check red | GitHub does not allow the merge | CIN-1 |
-| 2 | An implementation pull request that changes a workflow to skip a check | The `scope` check fails | CIN-3.1 |
+| 2 | An implementation pull request that changes a workflow its issue does not list | The `scope` check fails | CIN-3.1, CIN-3.6 |
+| 10 | An implementation pull request that changes a file its issue does not list | The `scope` check fails | CIN-3.6 |
+| 11 | A pull request whose description names no issue | `scope` and `issue-label` fail | CIN-3.5 |
 | 3 | An action referenced by tag instead of hash | The workflow check fails | CIN-1.3 |
 | 4 | A tag on a commit that is not on `main` | The release workflow fails; nothing is attached | CIN-4.3 |
 | 5 | Tag `v0.3.1` with `Cargo.toml` at `0.3.0` | The workflow fails | CIN-4.3 |

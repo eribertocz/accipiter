@@ -23,17 +23,35 @@ validated, reloaded and checked at start-up.
 - **ADM-2.1.** The configuration lives in TOML files. No configuration exists only in a database or is changed only through the API, except: the active model and its history, the warm plan, and the withdrawal and revocation marks.
 - **ADM-2.2.** Secrets never go in configuration files: they are named with `secret:<name>` and read from the secrets store.
 - **ADM-2.3.** An unknown key, an invalid value or a combination this specification forbids makes the configuration invalid. The error names the file, the key and the rule.
-- **ADM-2.4.** **Check (`accipiter check`).** It validates the configuration and, with the option `--connect`, also checks: issuers reachable and with keys, data stores, audit log, seals place, work storage, secrets store, active model and current publication. It serves no requests and modifies nothing.
+- **ADM-2.4.** **Check (`accipiter check`).** It validates the configuration (ADM-2.9, ADM-2.10) and reports as ADM-2.11 states. It serves no requests and modifies nothing.
+- **ADM-2.4a.** With the option `--connect`, `accipiter check` also checks: issuers reachable and with keys, data stores, audit log, seals place, work storage, secrets store, active model and current publication. It modifies nothing.
 - **ADM-2.5.** **Reload.** Accipiter MAY reload the configuration without restarting. An invalid configuration MUST NOT replace the current one: the previous one is kept, an alarm is recorded and the reload answers with the error.
 - **ADM-2.6.** Applied without a restart: issuers and their mapping tables, limits per user and per minute, quotas, allowed web origins, fields searchable by value and circuit breaker parameters. Requiring a restart: ports and TLS mode, number and memory of the worker processes, locations of the stores and the environment. **[Default]**
 - **ADM-2.7.** Every reload is recorded with the hash of the previous configuration and of the new one.
 - **ADM-2.8.** **Start-up.** When starting, Accipiter checks: a valid configuration; the engine version (EXD-2.2); the contract versions of the Mergus manifest it supports; and the availability of the audit log and the keys. If anything fails, it does not start, and the message says what failed.
+- **ADM-2.9.** **Schema.** The keys of the configuration are those that the blocks of `reference/configuration.md` show; any other key is unknown. A value whose TOML type differs from the type of the value shown is invalid; an empty list shown accepts a list of strings. A key shown with a `secret:<name>` reference accepts only such a reference, and no other key accepts one. No key is required, and no value is checked beyond its type, before the version that implements the rule that requires or constrains it (RDM-4.3).
+- **ADM-2.10.** **Files.** Every command that reads the configuration takes it with `--config <path>`, which MAY be repeated. The files are read in the order given. A key defined in more than one file is invalid. Without `--config`, the configuration is invalid.
+- **ADM-2.11.** **Report.** A valid configuration makes `accipiter check` print `ok` and exit with status 0. An invalid one makes it print one line per problem, then the line `ACC_ADM_CONFIG_INVALID`, and exit with status 1. A problem line is `<file>: <key>: <message> (<rule>)`. `<file>` is the path as given; `<key>` is the dotted path of the key, with the index of an array of tables in brackets (`identity.issuers[0].audience`); `<message>` is a fixed text of the table below; `<rule>` is the rule broken. Where there is no file or no key, it is written `-`. Lines are ordered by file, in the order given, then by key. No value of the configuration is ever printed (ERR-1.5). A rule of a later version that constrains a value adds its message to the table.
+- **ADM-2.12.** **Commands not yet available.** Before 1.0.0, a command or option that the version does not offer yet prints `ACC_NOT_YET_AVAILABLE: <command> arrives in <version>` and exits with status 1 (RDM-4.1). The versions are: `serve` 0.2.0, `identity explain` 0.2.0, `check --connect` 0.3.0, `admin` 0.3.0, `audit verify` 0.5.0 and `receipt verify` 0.6.0.
 
 ## Fields, configuration and codes
 
 | Code | Rule | Class |
 |---|---|---|
-| `ACC_ADM_CONFIG_INVALID` | ADM-2.3, ADM-2.5 | `invalid_request` |
+| `ACC_ADM_CONFIG_INVALID` | ADM-2.3, ADM-2.5, ADM-2.11 | `invalid_request` |
+
+Messages of a configuration report (ADM-2.11):
+
+| Message | Rule |
+|---|---|
+| `no configuration file` | ADM-2.10 |
+| `cannot be read` | ADM-2.10 |
+| `not valid TOML` | ADM-2.3 |
+| `unknown key` | ADM-2.3 |
+| `wrong type, expected <type>`, with `<type>` one of `string`, `integer`, `float`, `boolean`, `list`, `table` | ADM-2.9 |
+| `secret reference required` | ADM-2.2 |
+| `secret reference not allowed` | ADM-2.2 |
+| `defined in more than one file`, reported on each file after the first | ADM-2.10 |
 
 ## Test cases
 
@@ -46,4 +64,11 @@ validated, reloaded and checked at start-up.
 | 5 | A secret written in the file instead of `secret:` | Invalid configuration | ADM-2.2 |
 | 6 | Reload of an invalid configuration | The previous one stays; alarm | ADM-2.5 |
 | 7 | A reload that adds an issuer | Its tokens are accepted without a restart | ADM-2.6 |
-| 8 | `accipiter check --connect` with an issuer down | Reports it; modifies nothing | ADM-2.4 |
+| 8 | `accipiter check --connect` with an issuer down | Reports it; modifies nothing | ADM-2.4a |
+| 9 | `accipiter check` without `--config` | `-: -: no configuration file (ADM-2.10)`; status 1 | ADM-2.10, ADM-2.11 |
+| 10 | The same key in two files | `defined in more than one file` on the second file | ADM-2.10 |
+| 11 | A number where the reference shows a string | `wrong type, expected string` | ADM-2.9 |
+| 12 | `secret:<name>` in a key the reference shows without one | `secret reference not allowed` | ADM-2.2, ADM-2.9 |
+| 13 | An invalid configuration holding a secret value | The value does not appear in the output | ADM-2.11 |
+| 14 | A valid configuration | `ok`; status 0 | ADM-2.4, ADM-2.11 |
+| 15 | `accipiter serve` in 0.1.0 | `ACC_NOT_YET_AVAILABLE: serve arrives in 0.2.0`; status 1 | ADM-2.12 |
