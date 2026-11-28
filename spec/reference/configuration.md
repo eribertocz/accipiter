@@ -283,6 +283,44 @@ ticket_ttl_seconds = 60
 prepared_statement_ttl_seconds = 900
 ```
 
+## [`engineering/conformance-suite.md`](../engineering/conformance-suite.md)
+
+```toml
+id = "ses-publication-during-session-001"
+rules = ["SES-1.3", "SES-6.5"]        # every rule the case covers
+since = "0.4.0"                       # first version in which it must pass
+config = "default"                    # fixtures/configs/
+model = "distribution"                # fixtures/models/
+data = "readings-v1"                  # fixtures/data/
+clock = "2026-03-01T12:00:00Z"        # injected clock at the start
+doors = ["api"]                       # doors it runs through; "all" = those that exist
+
+[[steps]]
+id = "open"
+as = "analyst-north"                  # fixtures/identities/
+call = "open_session"
+expect = { status = "ok", save = { ticket = "$.ticket" } }
+
+[[steps]]
+id = "before"
+as = "analyst-north"
+call = "query"
+with = { session = "${ticket}", query = { metrics = ["ENERGY"], dimensions = ["ZONE.NAME"] } }
+expect = { status = "ok", rows = "before.csv", save = { fp = "$.receipt.result.fingerprint" } }
+
+[[steps]]
+id = "publish"
+do = "publish_manifest"               # action of the test environment
+with = { manifest = "readings-v2" }
+
+[[steps]]
+id = "after"
+as = "analyst-north"
+call = "query"
+with = { session = "${ticket}", query = { metrics = ["ENERGY"], dimensions = ["ZONE.NAME"] } }
+expect = { status = "ok", fingerprint = "${fp}" }
+```
+
 ## [`executors/clickhouse.md`](../executors/clickhouse.md)
 
 ```toml
