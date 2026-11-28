@@ -1,0 +1,19 @@
+[[identity.issuers]]
+id = "company"
+
+[identity.issuers.roles_map]
+"data-team" = "zone_analyst"
+other = 3
+
+[identity.issuers.attributes]
+region = "secret:region"
+
+[executors.duckdb.sources.bronze]
+credentials = "plain-bronze-value"
+location = "s3://bronze"
+
+[limits.lanes.other]
+workers = 1
+
+[audit.store]
+url = "s3://audit"

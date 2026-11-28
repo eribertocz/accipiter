@@ -1,0 +1,8 @@
+environment = 1
+
+[doors.api]
+zeta = 1
+listen = 2
+
+[audit]
+sealed_key = "plain-audit-secret-value"

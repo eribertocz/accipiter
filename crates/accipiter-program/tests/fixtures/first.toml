@@ -1,0 +1,3 @@
+[doors.sql]
+enabled = true
+listen = "0.0.0.0:8445"

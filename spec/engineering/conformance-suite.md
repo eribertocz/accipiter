@@ -76,7 +76,7 @@ expect = { status = "ok", fingerprint = "${fp}" }
 | ID | Rule |
 |---|---|
 | CFS-3.1 | `rules` lists at least one rule. CI fails if a rule of the version's coverage scope has neither a case nor a test (TST-1.4) |
-| CFS-3.2 | A step is a **call** (`call`, a function of the core, which the runner translates to the protocol of each door) or an **environment action** (`do`), from a closed list: publish or withdraw a manifest, advance the clock, activate a model, stop or start an external service, kill a worker process, alter a stored object |
+| CFS-3.2 | A step is a **call** (`call`, a function of the core, which the runner translates to the protocol of each door) or an **environment action** (`do`), from a closed list: `publish_manifest`, `withdraw_manifest`, `advance_clock`, `activate_model`, `stop_service`, `start_service`, `kill_worker` and `alter_object` |
 | CFS-3.3 | `expect.status` is `ok` or an exact error code. An error case also checks the class and, where it applies, the HTTP or gRPC status of the ERR-3 table |
 | CFS-3.4 | `rows` names a CSV file (RFC 4180, UTF-8) next to the case. It is compared as in Menura: NULLs equal, decimals exactly, floats within the case's tolerance, and row order `any` unless the case says `exact` |
 | CFS-3.5 | An expected document (receipt, error, catalog, audit record) is compared after canonical JSON (RFC 8785). Fields that change on every run (identifiers, instants, signatures) are written as `@any` or captured with `save` |
@@ -90,9 +90,10 @@ expect = { status = "ok", fingerprint = "${fp}" }
 ## CFS-4 Coverage
 
 - **CFS-4.1.** The scope of each version is in `spec/coverage/<version>.md` (RDM-3.2). The `rule-coverage` check fails when a rule of the scope is not covered, or when a case cites a rule that does not exist.
-- **CFS-4.2.** A behavioral rule is covered by a case of the suite, or by a repository test whose name starts with the identifier in lower case, with `-` and `.` written `_` (`idn_3_7_…` for IDN-3.7). A rule whose behavior the case format can express MUST have a case.
+- **CFS-4.2.** A behavioral rule is covered by a case of the suite, or by a repository test whose name starts with the identifier in lower case, with `-` and `.` written `_` (`idn_3_7_…` for IDN-3.7, `adm_2_4a_…` for ADM-2.4a). A test framework that requires a fixed prefix, such as `test_`, MAY put it before the identifier. A rule whose behavior the case format can express MUST have a case.
 - **CFS-4.3.** A rule with no observable behavior of its own (a definition, an architecture or process rule) is listed in `spec/coverage/exempt.md` with its reason and the check or review item that covers it. Only the specification author edits that file.
 - **CFS-4.4.** Before 1.0.0, a case whose `since` is later than the version in progress is reported as pending, never as passed or failed.
+- **CFS-4.5.** **While a version is in progress.** In a pull request, `rule-coverage` reports the uncovered rules of the version in progress (the version of the workspace `Cargo.toml`) as pending, and fails on a case or a test that cites a rule that does not exist, and on an uncovered rule of an earlier version. The release workflow fails on any uncovered rule of the version it releases (CIN-4.2, RDM-3.2).
 
 ## CFS-5 Expected documents
 

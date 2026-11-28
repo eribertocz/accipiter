@@ -1,0 +1,19 @@
+[[identity.issuers]]
+id = "company"
+
+[identity.issuers.roles_map]
+"data-team" = "zone_analyst"
+finance = "management"
+
+[identity.issuers.attributes]
+region = "region"
+
+[executors.duckdb.sources.silver]
+credentials = "secret:silver_readonly"
+
+[executors.clickhouse.sources.metrics]
+url = "https://clickhouse.example:8443"
+password = "secret:clickhouse_metrics"
+
+[executors.clickhouse.sources.metrics.lanes]
+screen = 2

@@ -1,0 +1,7 @@
+[[identity.issuers]]
+id = "company"
+audience = "accipiter"
+
+[[identity.issuers]]
+id = "partners"
+max_scopes = "accipiter:query"

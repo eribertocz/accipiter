@@ -1,5 +1,68 @@
 //! Configuration, start-up and command line (binary `accipiter`).
+//!
+//! Accipiter has no screens: the command line is its only local interface (ADM-1.6). Every line
+//! the command line prints goes to standard output.
 
 #![forbid(unsafe_code)]
 
-fn main() {}
+mod command_line;
+mod configuration;
+
+use std::io::Write as _;
+use std::process::ExitCode;
+
+use command_line::{Command, UsageError};
+
+/// The line that follows a usage error (ADM-2.13).
+const COMMANDS: &str =
+    "commands: serve, check, identity explain, audit verify, receipt verify, admin";
+
+/// What a command prints and the status it exits with.
+struct Outcome {
+    text: String,
+    status: u8,
+}
+
+fn main() -> ExitCode {
+    let outcome = run(std::env::args_os().skip(1));
+    let mut output = std::io::stdout().lock();
+    let written = output
+        .write_all(outcome.text.as_bytes())
+        .and_then(|()| output.flush());
+    match written {
+        Ok(()) => ExitCode::from(outcome.status),
+        Err(_) => ExitCode::FAILURE,
+    }
+}
+
+/// Run the command the arguments name. Only `check` does anything in this version, and it only
+/// reads the files given: no network, no secret, no file written (ADM-1.5, ADM-2.4).
+fn run(arguments: impl IntoIterator<Item = std::ffi::OsString>) -> Outcome {
+    match command_line::parse(arguments) {
+        Ok(Command::Check(files)) => {
+            let report = configuration::check(&files, &configuration::reference_schema().schema);
+            let status = u8::from(!report.is_valid());
+            Outcome {
+                text: report.text(),
+                status,
+            }
+        }
+        Ok(Command::NotYetAvailable(later)) => Outcome {
+            text: format!(
+                "ACC_NOT_YET_AVAILABLE: {} arrives in {}\n",
+                later.name(),
+                later.version()
+            ),
+            status: 1,
+        },
+        Err(error) => usage(error),
+    }
+}
+
+/// The lines of a usage error; the argument that was not understood is never repeated.
+fn usage(error: UsageError) -> Outcome {
+    Outcome {
+        text: format!("ACC_ADM_USAGE_INVALID: {}\n{COMMANDS}\n", error.command()),
+        status: 2,
+    }
+}

@@ -1,3 +1,24 @@
 //! Types and schemas of the `accipiter.*` contracts (CON-1.2).
+//!
+//! - [`documents`]: one type per contract, read with [`read_value`] or [`read_str`], which reject
+//!   an unknown `contract` and an unsupported `contract_version` (CON-1.4).
+//! - [`canonical`]: canonical JSON, RFC 8785 (TEC-4).
 
 #![forbid(unsafe_code)]
+
+pub mod canonical;
+pub mod common;
+pub mod documents;
+mod presence;
+mod read;
+mod text;
+mod timestamp;
+mod version;
+
+pub use presence::{Nullable, UniqueItems};
+pub use read::{Contract, ReadError, read_str, read_value};
+pub use text::{
+    IdempotencyKey, NonEmptyText, ResultFingerprint, SessionTicket, Sha256Reference, Signature,
+    SignedReceipt, TimeStampToken, Timestamp, Uuid, ValueError,
+};
+pub use version::ContractVersion;
