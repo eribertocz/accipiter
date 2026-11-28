@@ -51,3 +51,5 @@ new decision supersedes it.
 | 0033 | [Automatic follow-up by the specification author](0033-automatic-follow-up.md) | Maintainer, 2026-11-28 | FLU-12 |
 | 0034 | [Economy of implementation sessions](0034-economy-of-implementation-sessions.md) | Maintainer, 2026-11-28 | FLU-13 |
 | 0035 | [What 0.2.0 and 0.3.0 need to stand on their own](0035-versions-stand-on-their-own.md) | Specification author (technical decision, FLU-11.1), 2026-11-28 | RDM-2, RDM-3.2 |
+| 0036 | [Canonical JSON (RFC 8785) implemented inside Accipiter](0036-canonical-json-implemented-inside.md) | Specification author (technical decision, FLU-11.1), 2026-11-28 | TEC-4 |
+| 0037 | [Tools for garbage requests and the bill of materials](0037-fuzzing-and-bill-of-materials-tools.md) | Specification author (technical decision, FLU-11.1), 2026-11-28 | TEC-5, CIN-3, CIN-4 |
