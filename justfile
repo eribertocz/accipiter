@@ -7,7 +7,7 @@ run := "python3 scripts/ci/run.py"
 check:
     #!/usr/bin/env bash
     status=0
-    for name in format lint unsafe size test dependencies dependency-graph; do
+    for name in format lint unsafe size test dependencies dependency-graph openapi; do
         just "$name" || status=1
     done
     exit "$status"
@@ -39,3 +39,8 @@ dependencies:
 # Dependency direction between crates (ENG-2.1 to ENG-2.5).
 dependency-graph:
     @{{run}} dependency-graph "python3 scripts/ci/check_dependency_graph.py"
+
+# The API description against the route table of the code, its examples and the compatibility of
+# `/v1` with the base branch (API-8.2, API-1.2, TEC-5.2). Needs `scripts/ci/requirements.txt`.
+openapi base="origin/main":
+    @{{run}} openapi "python3 scripts/ci/check_openapi.py {{base}}" "python3 scripts/ci/tests/run_tests.py openapi_test*.py"

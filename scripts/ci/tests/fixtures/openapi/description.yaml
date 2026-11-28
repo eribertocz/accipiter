@@ -1,0 +1,91 @@
+# An invented API description for the unit tests of check_openapi.py.
+openapi: 3.1.0
+info:
+  title: Invented API
+  version: 1.0.0
+paths:
+  /v1/things:
+    post:
+      operationId: createThing
+      x-accipiter-since: 0.3.0
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ThingInput'
+            examples:
+              small:
+                value:
+                  name: lamp
+      responses:
+        '200':
+          description: The thing
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Thing'
+              example:
+                id: 7
+                name: lamp
+  /v1/things/{id}:
+    get:
+      operationId: getThing
+      x-accipiter-since: 0.4.0
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+        example: 7
+      - name: detail
+        in: query
+        required: false
+        schema:
+          type: boolean
+      responses:
+        '200':
+          description: The thing
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Thing'
+  /healthz:
+    get:
+      operationId: healthz
+      x-accipiter-since: 0.2.0
+      responses:
+        '200':
+          description: Alive
+components:
+  schemas:
+    ThingInput:
+      type: object
+      required:
+      - name
+      properties:
+        name:
+          type: string
+        colour:
+          type: string
+    Thing:
+      type: object
+      required:
+      - id
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        tags:
+          type: array
+          items:
+            type: object
+            properties:
+              label:
+                type: string
+      examples:
+      - id: 1
+        tags:
+        - label: new
