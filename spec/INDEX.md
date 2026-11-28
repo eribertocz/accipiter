@@ -86,7 +86,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | Prefix and section | File | Rules |
 |---|---|---|
 | ADM-1 | [`behavior/admin/configuration.md`](behavior/admin/configuration.md) | ADM-1.1, ADM-1.2, ADM-1.3, ADM-1.4, ADM-1.5, ADM-1.6 |
-| ADM-2 | [`behavior/admin/configuration.md`](behavior/admin/configuration.md) | ADM-2.1, ADM-2.2, ADM-2.3, ADM-2.4, ADM-2.4a, ADM-2.5, ADM-2.6, ADM-2.7, ADM-2.8, ADM-2.9, ADM-2.10, ADM-2.11, ADM-2.12 |
+| ADM-2 | [`behavior/admin/configuration.md`](behavior/admin/configuration.md) | ADM-2.1, ADM-2.2, ADM-2.3, ADM-2.4, ADM-2.4a, ADM-2.5, ADM-2.6, ADM-2.7, ADM-2.8, ADM-2.9, ADM-2.10, ADM-2.11, ADM-2.12, ADM-2.13 |
 | ADM-3 | [`behavior/admin/models.md`](behavior/admin/models.md) | ADM-3.1, ADM-3.2, ADM-3.3, ADM-3.4, ADM-3.5, ADM-3.6, ADM-3.7, ADM-3.8, ADM-3.9, ADM-3.10 |
 | ADM-4 | [`behavior/admin/models.md`](behavior/admin/models.md) | ADM-4.1, ADM-4.2, ADM-4.3, ADM-4.4, ADM-4.5, ADM-4.6 |
 | ADM-5 | [`behavior/admin/repeat.md`](behavior/admin/repeat.md) | ADM-5.1, ADM-5.2, ADM-5.3, ADM-5.4, ADM-5.5, ADM-5.5a, ADM-5.6, ADM-5.7, ADM-5.8 |
