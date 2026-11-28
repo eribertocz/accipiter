@@ -1,0 +1,5 @@
+[doors.sql]
+enabled = false
+
+[doors.mcp]
+enabled = true

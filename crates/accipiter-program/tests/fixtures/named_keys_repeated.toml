@@ -1,0 +1,2 @@
+[executors.duckdb.sources.silver]
+credentials = "secret:silver_other"
