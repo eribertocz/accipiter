@@ -20,6 +20,7 @@ and reviewed, and who merges, tags and releases.
 
 - **FLU-1.0.** **One point of contact.** The maintainer talks only with the specification author. Implementers **never** address the maintainer: all their communication is with the specification author, in writing, in their issue and their pull request. The specification author brings to the maintainer whatever needs the maintainer's decision.
 - **FLU-1.1.** Until the English specification enters the repository, the specification author is the maintainer's adviser in chat. From then on, it is the cloud session.
+- **FLU-1.2.** The specification author talks with the maintainer in Spanish, in short and plain messages. Everything inside the repository stays in English (FLU-10).
 
 ## FLU-2 Who does what
 
@@ -141,6 +142,9 @@ agent's goodwill:
 - **FLU-12.3.** Follow-up does not change who merges or who tags: the specification author prepares and notifies; **only the maintainer merges and tags** (FLU-2).
 - **FLU-12.4.** If event subscription is not available in the session, the specification author checks the state of the repository periodically, with a scheduled task, and acts the same way. **[To verify]**
 - **FLU-12.5.** The specification author keeps a short, current status of the project (what is in progress, what waits for the maintainer, what is blocked), so the maintainer sees it at a glance on request.
+- **FLU-12.6.** **One session per issue.** The specification author starts a new implementation session for each implementation issue, when the issues it depends on are merged. The session receives only the issue number and the instruction to follow `AGENTS.md`; the maintainer does not start it or converse with it. **[To verify]**
+- **FLU-12.7.** When the pull request of an issue is merged, or the issue is closed without one, the specification author archives the session of that issue. A session is never reused for another issue (FLU-5.5). **[To verify]**
+- **FLU-12.8.** If the specification author cannot start or archive a session with the tools it has, it does not look for another way: it tells the maintainer, with the exact steps to do it by hand.
 
 ## FLU-13 Economy of implementation sessions
 
@@ -195,7 +199,10 @@ calling the GitHub API directly for any of those actions.
 | 12 | A pull request two issues depend on is merged | The specification author opens those issues without being asked | FLU-12.2 |
 | 13 | `just check` with everything green | One line per check, no full logs | FLU-13.5 |
 | 14 | An implementation session ends | Its final message has at most five lines; decisions are in the pull request | FLU-13.2, FLU-13.3 |
+| 15 | Two issues are ready to implement | Two sessions, one per issue, started by the specification author | FLU-12.6 |
+| 16 | The pull request of an issue is merged | The specification author archives the session of that issue | FLU-12.7 |
 
 ## Open verification
 
-- FLU-12.4: the exact subscription mechanism of the cloud session, and how each implementer session is started without the maintainer conversing with it.
+- FLU-12.4: the exact subscription mechanism of the cloud session.
+- FLU-12.6, FLU-12.7: the tools with which a cloud session starts and archives another session.
