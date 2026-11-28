@@ -16,9 +16,9 @@ check:
 format:
     @{{run}} format "cargo fmt --all --check"
 
-# Lints as errors (ENG-3.2 to ENG-3.5, TEC-1.4).
+# Lints as errors (ENG-3.2 to ENG-3.5, TEC-1.4), and actions pinned by full hash (CIN-1.3).
 lint:
-    @{{run}} lint "cargo clippy --locked --all-targets -- -D warnings"
+    @{{run}} lint "cargo clippy --locked --all-targets -- -D warnings" "python3 scripts/ci/check_workflows.py"
 
 # Every crate root forbids unsafe code (ENG-3.1, TEC-1.3).
 unsafe:

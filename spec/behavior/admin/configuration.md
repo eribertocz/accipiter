@@ -33,12 +33,14 @@ validated, reloaded and checked at start-up.
 - **ADM-2.10.** **Files.** Every command that reads the configuration takes it with `--config <path>`, which MAY be repeated. The files are read in the order given. A key defined in more than one file is invalid. Without `--config`, the configuration is invalid.
 - **ADM-2.11.** **Report.** A valid configuration makes `accipiter check` print `ok` and exit with status 0. An invalid one makes it print one line per problem, then the line `ACC_ADM_CONFIG_INVALID`, and exit with status 1. A problem line is `<file>: <key>: <message> (<rule>)`. `<file>` is the path as given; `<key>` is the dotted path of the key, with the index of an array of tables in brackets (`identity.issuers[0].audience`); `<message>` is a fixed text of the table below; `<rule>` is the rule broken. Where there is no file or no key, it is written `-`. Lines are ordered by file, in the order given, then by key. No value of the configuration is ever printed (ERR-1.5). A rule of a later version that constrains a value adds its message to the table.
 - **ADM-2.12.** **Commands not yet available.** Before 1.0.0, a command or option that the version does not offer yet prints `ACC_NOT_YET_AVAILABLE: <command> arrives in <version>` and exits with status 1 (RDM-4.1). The versions are: `serve` 0.2.0, `identity explain` 0.2.0, `check --connect` 0.3.0, `admin` 0.3.0, `audit verify` 0.5.0 and `receipt verify` 0.6.0.
+- **ADM-2.13.** **Usage.** A command or option that the command line does not know, or a missing argument, prints `ACC_ADM_USAGE_INVALID: <command>`, where `<command>` is the command that was being read or `accipiter`, followed by the line `commands: serve, check, identity explain, audit verify, receipt verify, admin`, and exits with status 2. It never repeats the argument it did not understand.
 
 ## Fields, configuration and codes
 
 | Code | Rule | Class |
 |---|---|---|
 | `ACC_ADM_CONFIG_INVALID` | ADM-2.3, ADM-2.5, ADM-2.11 | `invalid_request` |
+| `ACC_ADM_USAGE_INVALID` | ADM-2.13 | `invalid_request` |
 
 Messages of a configuration report (ADM-2.11):
 
@@ -72,3 +74,4 @@ Messages of a configuration report (ADM-2.11):
 | 13 | An invalid configuration holding a secret value | The value does not appear in the output | ADM-2.11 |
 | 14 | A valid configuration | `ok`; status 0 | ADM-2.4, ADM-2.11 |
 | 15 | `accipiter serve` in 0.1.0 | `ACC_NOT_YET_AVAILABLE: serve arrives in 0.2.0`; status 1 | ADM-2.12 |
+| 16 | `accipiter chek` | `ACC_ADM_USAGE_INVALID: accipiter` and the list of commands; status 2 | ADM-2.13 |

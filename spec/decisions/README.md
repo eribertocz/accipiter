@@ -56,3 +56,4 @@ new decision supersedes it.
 | 0038 | [The error-registry check enters 0.1.0](0038-error-registry-check-in-0-1-0.md) | Specification author (technical decision, FLU-11.1), 2026-11-28 | ERR-1.2, RDM-3.2 |
 | 0039 | [The scope check reads the files of the linked issue](0039-scope-check-reads-issue-files.md) | Specification author (technical decision, FLU-11.1), 2026-11-28 | CIN-3.5, CIN-3.6 |
 | 0040 | [What the configuration of 0.1.0 checks and reports](0040-configuration-in-0-1-0.md) | Specification author (technical decision, FLU-11.1), 2026-11-28 | ADM-2.4, ADM-2.4a, ADM-2.8 to ADM-2.12, RDM-4.1 |
+| 0041 | [Conformance cases in TOML; YAML only in CI scripts](0041-cases-in-toml.md) | Specification author (technical decision, FLU-11.1), 2026-11-28 | CFS-1.1, CFS-2, CFS-3, TEC-5.4 |
