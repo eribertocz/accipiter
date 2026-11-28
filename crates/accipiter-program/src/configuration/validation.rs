@@ -59,6 +59,16 @@ impl Validation {
         }
     }
 
+    fn check_named_keys(&mut self, table: &Table, entry: &Shape, path: &KeyPath, top_level: bool) {
+        for (key, value) in table {
+            let key_path = path.key(key);
+            if top_level && !matches!(value, Value::Table(_)) {
+                self.defined.push(key_path.clone());
+            }
+            self.check_value(value, entry, &key_path, top_level);
+        }
+    }
+
     fn check_value(&mut self, value: &Value, shape: &Shape, path: &KeyPath, top_level: bool) {
         match (shape, value) {
             (Shape::Text(secret), Value::String(text)) => {
@@ -82,6 +92,9 @@ impl Validation {
             }
             (Shape::Table(table_shape), Value::Table(table)) => {
                 self.check_table(table, table_shape, path, top_level);
+            }
+            (Shape::NamedKeys(entry), Value::Table(table)) => {
+                self.check_named_keys(table, entry, path, top_level);
             }
             _ => self.report(path, Problem::WrongType(shape.kind())),
         }

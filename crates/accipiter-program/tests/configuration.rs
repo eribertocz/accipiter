@@ -254,3 +254,45 @@ fn adm_2_1_configuration_comes_only_from_the_files_given() {
         assert_eq!(plain.status, influenced.status);
     }
 }
+
+#[test]
+fn adm_2_9_tables_whose_keys_the_deployment_names_accept_any_name() {
+    let result = run(&["check", "--config", "named_keys_valid.toml"]);
+    assert_eq!(result.stdout, "ok\n");
+    assert_eq!(result.status, 0);
+}
+
+#[test]
+fn adm_2_9_entries_of_tables_whose_keys_the_deployment_names_are_checked() {
+    let result = run(&["check", "--config", "named_keys_invalid.toml"]);
+    assert_eq!(
+        result.stdout,
+        format!(
+            "named_keys_invalid.toml: audit.store.url: unknown key (ADM-2.3)\n\
+             named_keys_invalid.toml: executors.duckdb.sources.bronze.credentials: secret reference required (ADM-2.2)\n\
+             named_keys_invalid.toml: executors.duckdb.sources.bronze.location: unknown key (ADM-2.3)\n\
+             named_keys_invalid.toml: identity.issuers[0].attributes.region: secret reference not allowed (ADM-2.2)\n\
+             named_keys_invalid.toml: identity.issuers[0].roles_map.other: wrong type, expected string (ADM-2.9)\n\
+             named_keys_invalid.toml: limits.lanes.other: unknown key (ADM-2.3)\n{INVALID}"
+        )
+    );
+    assert!(!result.stdout.contains("plain-"));
+    assert_eq!(result.status, 1);
+}
+
+#[test]
+fn adm_2_10_a_source_defined_in_two_files_is_reported() {
+    let result = run(&[
+        "check",
+        "--config",
+        "named_keys_valid.toml",
+        "--config",
+        "named_keys_repeated.toml",
+    ]);
+    assert_eq!(
+        result.stdout,
+        format!(
+            "named_keys_repeated.toml: executors.duckdb.sources.silver.credentials: defined in more than one file (ADM-2.10)\n{INVALID}"
+        )
+    );
+}

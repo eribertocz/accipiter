@@ -10,6 +10,8 @@ use std::collections::BTreeMap;
 
 use toml::{Table, Value};
 
+mod named_keys;
+
 /// The specification page the schema is derived from, embedded at build time.
 const REFERENCE: &str = include_str!("../../../../spec/reference/configuration.md");
 
@@ -71,6 +73,8 @@ pub enum Shape {
     List(Box<Shape>),
     /// A table with known keys.
     Table(TableShape),
+    /// A table whose keys the deployment names, each entry with the inner shape (ADM-2.9).
+    NamedKeys(Box<Shape>),
 }
 
 impl Shape {
@@ -82,7 +86,7 @@ impl Shape {
             Self::Float => ValueKind::Float,
             Self::Boolean => ValueKind::Boolean,
             Self::List(_) => ValueKind::List,
-            Self::Table(_) => ValueKind::Table,
+            Self::Table(_) | Self::NamedKeys(_) => ValueKind::Table,
         }
     }
 }
@@ -129,6 +133,8 @@ pub enum SchemaDefect {
     UnsupportedValue(String),
     /// Two values shown for this key, or two elements of one list, have different shapes.
     Conflict(String),
+    /// A table whose keys the deployment names is not shown, or is shown without an entry.
+    NamedTableNotShown(String),
 }
 
 /// The schema and every defect found while deriving it.
@@ -146,9 +152,12 @@ pub struct Derivation {
     pub defects: Vec<SchemaDefect>,
 }
 
-/// Derive the schema from the embedded `spec/reference/configuration.md`.
+/// Derive the schema from the embedded `spec/reference/configuration.md`, with the tables whose
+/// keys the deployment names (ADM-2.9).
 pub fn reference() -> Derivation {
-    derive(REFERENCE)
+    let mut derivation = derive(REFERENCE);
+    named_keys::apply(&mut derivation.schema.root, &mut derivation.defects);
+    derivation
 }
 
 /// Derive the schema from the `toml` blocks of a Markdown page.
@@ -241,6 +250,9 @@ fn list_shape(items: &[Value], path: &str, defects: &mut Vec<SchemaDefect>) -> S
 fn merge_shapes(target: &mut Shape, source: Shape, path: &str, defects: &mut Vec<SchemaDefect>) {
     match (target, source) {
         (Shape::Table(target), Shape::Table(source)) => merge_tables(target, source, path, defects),
+        (Shape::NamedKeys(target), Shape::NamedKeys(source)) => {
+            merge_shapes(target, *source, &format!("{path}.*"), defects);
+        }
         (Shape::List(target), Shape::List(source)) => {
             merge_shapes(target, *source, &format!("{path}[]"), defects);
         }
@@ -295,6 +307,40 @@ mod tests {
             sessions.get("signing_key"),
             Some(&Shape::Text(SecretUse::Required))
         );
+    }
+
+    #[test]
+    fn adm_2_9_tables_whose_keys_the_deployment_names() {
+        let derivation = reference();
+        let root = derivation.schema.root();
+        let executors = table(root.get("executors").expect("executors is shown"));
+        for engine in ["clickhouse", "duckdb"] {
+            let engine = table(executors.get(engine).expect("the engine is shown"));
+            let Some(Shape::NamedKeys(source)) = engine.get("sources") else {
+                panic!("sources take keys the deployment names");
+            };
+            assert_ne!(table(source), &TableShape::default());
+        }
+        let Some(Shape::List(issuer)) =
+            table(root.get("identity").expect("identity")).get("issuers")
+        else {
+            panic!("issuers is a list");
+        };
+        let issuer = table(issuer);
+        for key in ["roles_map", "attributes"] {
+            assert_eq!(
+                issuer.get(key),
+                Some(&Shape::NamedKeys(Box::new(Shape::Text(
+                    SecretUse::NotAllowed
+                ))))
+            );
+        }
+        let lanes = table(
+            table(root.get("limits").expect("limits"))
+                .get("lanes")
+                .expect("lanes"),
+        );
+        assert_eq!(lanes.get("other"), None);
     }
 
     #[test]
