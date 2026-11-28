@@ -69,3 +69,21 @@ conformance *id:
 # committed (TST-1.4, CFS-6.3).
 traceability:
     @python3 scripts/ci/check_rule_coverage.py --traceability target/traceability.md
+
+# The release assets of this platform in `target/release-assets/`, and the check of their list
+# (CIN-4.3). It publishes nothing. Needs `cargo-cyclonedx` 0.5.10, as `release.yml` pins it.
+release-dry-run:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    assets=target/release-assets
+    version="$(python3 scripts/ci/release_assets.py version)"
+    platform="$(python3 scripts/ci/release_assets.py platform)"
+    cargo build --quiet --release --locked -p accipiter-program -p accipiter-worker
+    cargo cyclonedx --quiet --format json --spec-version 1.5 --describe binaries
+    rm -rf "$assets"
+    status=0
+    python3 scripts/ci/release_assets.py stage --platform "$platform" --version "$version" --output "$assets" || status=1
+    rm -f crates/*/*_bin.cdx.json
+    [ "$status" -eq 0 ]
+    python3 scripts/ci/check_rule_coverage.py --traceability "$assets/traceability.md" > /dev/null
+    python3 scripts/ci/release_assets.py list --assets "$assets" --version "$version" --platforms "$platform"
