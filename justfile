@@ -7,7 +7,7 @@ run := "python3 scripts/ci/run.py"
 check:
     #!/usr/bin/env bash
     status=0
-    for name in format lint unsafe size test dependencies dependency-graph; do
+    for name in format lint unsafe size test dependencies dependency-graph boundaries; do
         just "$name" || status=1
     done
     exit "$status"
@@ -39,3 +39,7 @@ dependencies:
 # Dependency direction between crates (ENG-2.1 to ENG-2.5).
 dependency-graph:
     @{{run}} dependency-graph "python3 scripts/ci/check_dependency_graph.py"
+
+# Engines, protocols, the clock and randomness stay in their crates (ENG-1.5, ENG-1.6, ENG-4.2).
+boundaries:
+    @{{run}} boundaries "python3 scripts/ci/check_boundaries.py"
