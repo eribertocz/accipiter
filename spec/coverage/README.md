@@ -20,5 +20,5 @@ review covers instead of a case. Version 1.0.0 adds no rules: it needs every gat
 | [0.13.0](0.13.0.md) | 35 |
 | [0.14.0](0.14.0.md) | 37 |
 | [0.15.0](0.15.0.md) | 6 |
-| [Exempt](exempt.md) | 214 |
-| **Total** | **1008** |
+| [Exempt](exempt.md) | 218 |
+| **Total** | **1012** |

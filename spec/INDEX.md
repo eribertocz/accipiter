@@ -170,7 +170,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | EXD-6 | [`executors/duckdb.md`](executors/duckdb.md) | EXD-6.1, EXD-6.2, EXD-6.3, EXD-6.4, EXD-6.5, EXD-6.6, EXD-6.7 |
 | EXD-7 | [`executors/duckdb.md`](executors/duckdb.md) | EXD-7.1, EXD-7.2 |
 | EXD-8 | [`executors/duckdb.md`](executors/duckdb.md) | EXD-8.1, EXD-8.2 |
-| FLU-1 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-1.0, FLU-1.1 |
+| FLU-1 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-1.0, FLU-1.1, FLU-1.2 |
 | FLU-3 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-3.1, FLU-3.2, FLU-3.3, FLU-3.4, FLU-3.5, FLU-3.6 |
 | FLU-4 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-4.1, FLU-4.2 |
 | FLU-5 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-5.1, FLU-5.2, FLU-5.3, FLU-5.4, FLU-5.5, FLU-5.6, FLU-5.7, FLU-5.8, FLU-5.9 |
@@ -180,7 +180,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | FLU-9 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-9.1, FLU-9.2 |
 | FLU-10 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-10.1, FLU-10.2 |
 | FLU-11 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-11.1, FLU-11.2, FLU-11.3, FLU-11.4 |
-| FLU-12 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-12.1, FLU-12.2, FLU-12.3, FLU-12.4, FLU-12.5 |
+| FLU-12 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-12.1, FLU-12.2, FLU-12.3, FLU-12.4, FLU-12.5, FLU-12.6, FLU-12.7, FLU-12.8 |
 | FLU-13 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-13.1, FLU-13.2, FLU-13.3, FLU-13.4, FLU-13.5, FLU-13.6, FLU-13.7, FLU-13.8 |
 | IDN-1 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-1.1, IDN-1.2, IDN-1.3, IDN-1.4, IDN-1.5, IDN-1.6, IDN-1.7, IDN-1.8 |
 | IDN-2 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-2.1, IDN-2.2, IDN-2.3, IDN-2.4, IDN-2.5, IDN-2.6, IDN-2.7 |
