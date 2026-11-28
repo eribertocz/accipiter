@@ -1,0 +1,8 @@
+[package]
+name = "accipiter-storage"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+accipiter-contracts = { path = "../accipiter-contracts" }
+accipiter-ports = { path = "../accipiter-ports" }

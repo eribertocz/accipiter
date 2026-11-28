@@ -1,0 +1,18 @@
+# Exceptions to the size limits of ENG-3.5, read by `scripts/ci/check_size.py`.
+#
+# This file belongs to the maintainer (CODEOWNERS): only the maintainer approves an exception.
+# Each exception is one `[[exception]]` table with:
+#
+#   path     = "crates/<crate>/src/<file>.rs"   # required, relative to the repository root
+#   function = "<function name>"                # optional; without it, the whole file
+#   reason   = "<why the limit cannot be met>"  # required, written
+#
+# A file exception lets the file exceed 400 lines of code; no file exceeds 600 lines in any case.
+# A function exception lets that function silence the clippy lint `too_many_lines`.
+#
+# Example (not an entry):
+#
+#   [[exception]]
+#   path = "crates/accipiter-example/src/example.rs"
+#   function = "example"
+#   reason = "Why this function cannot be split."

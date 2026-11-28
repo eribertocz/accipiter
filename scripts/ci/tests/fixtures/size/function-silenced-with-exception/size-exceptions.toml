@@ -1,0 +1,6 @@
+# Fixture exceptions.
+
+[[exception]]
+path = "crates/accipiter-contracts/src/lib.rs"
+function = "long_function"
+reason = "Fixture: invented reason."

@@ -1,0 +1,9 @@
+[package]
+name = "accipiter-catalog"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+accipiter-contracts = { path = "../accipiter-contracts" }
+accipiter-ports = { path = "../accipiter-ports" }
+menura-core = "=1.2.0"
