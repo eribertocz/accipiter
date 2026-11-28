@@ -1,0 +1,108 @@
+# Blocking checks of CIN-1 that exist in 0.1.0. Every Linux job calls the `just` recipe of its
+# own name; this file holds no check logic. Actions are pinned by full commit hash and the
+# workflow reads the repository only (CIN-1.3). No secret is used (CIN-3.4) and nothing is
+# retried (CIN-3.3).
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  # Exact versions of the tools the checks run (TEC-5.1). The Rust toolchain comes from
+  # `rust-toolchain.toml`.
+  JUST_VERSION: 1.59.0
+  CARGO_DENY_VERSION: 0.22.2
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  checks:
+    name: ${{ matrix.check }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        check:
+          - format
+          - lint
+          - unsafe
+          - size
+          - test
+          - dependencies
+          - dependency-graph
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: cargo --version
+      - name: Cache the tools
+        id: tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/just
+            ~/.cargo/bin/cargo-deny
+          key: tools-${{ runner.os }}-${{ runner.arch }}-just-${{ env.JUST_VERSION }}-deny-${{ env.CARGO_DENY_VERSION }}-${{ hashFiles('rust-toolchain.toml') }}
+      - name: Install just and cargo-deny
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: cargo install --locked "just@${JUST_VERSION}" "cargo-deny@${CARGO_DENY_VERSION}"
+      - name: Cache the cargo registry and the build directory
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: build-${{ runner.os }}-${{ runner.arch }}-${{ matrix.check }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      - name: Run the check
+        run: just "${{ matrix.check }}"
+
+  platforms:
+    name: platforms (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-x86-64
+            runner: macos-15-intel
+          - platform: macos-arm64
+            runner: macos-15
+          - platform: windows-x86-64
+            runner: windows-2025
+    steps:
+      # A path that uses a name Windows reserves makes this checkout fail, and with it the job
+      # (TEC-1.8).
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: cargo --version
+      - name: Cache the cargo registry and the build directory
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: build-${{ runner.os }}-${{ runner.arch }}-platforms-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      - name: Build
+        run: cargo build --locked
+      - name: Test
+        run: cargo test --locked --all-targets
