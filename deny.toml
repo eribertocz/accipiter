@@ -58,7 +58,9 @@ allow-git = []
 # `scripts/ci/check_approved_dependencies.py`. Every direct dependency that a workspace crate
 # declares, other than another workspace crate, MUST be named here, or `just dependencies` fails.
 # Format: one line per crate, between the two markers, `# - <crate name>: <reason>`.
-# The list holds only the crates the workspace uses. In 0.1.0 it is empty.
+# The list holds only the crates the workspace uses.
 #
 # approved-direct-dependencies-begin
+# - serde: TEC-3: serialization
+# - serde_json: TEC-3: serialization
 # approved-direct-dependencies-end
