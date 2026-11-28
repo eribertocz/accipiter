@@ -1,0 +1,29 @@
+{
+  "contract": "accipiter.capabilities",
+  "contract_version": "1.0.0",
+  "accipiter_version": "0.8.0",
+  "contracts": {
+    "accipiter.request": "1.0.0"
+  },
+  "menura_version": "1.2.0",
+  "doors": [
+    "api"
+  ],
+  "functions": [
+    "query",
+    "catalog"
+  ],
+  "lane": "screen",
+  "limits": {
+    "timeout_seconds": 30,
+    "max_rows": 1000000,
+    "requests_per_minute": 120
+  },
+  "result_formats": [
+    "arrow",
+    "json"
+  ],
+  "business_time_zone": "America/La_Paz",
+  "client_time_zone_allowed": false,
+  "max_session_seconds": 86400
+}

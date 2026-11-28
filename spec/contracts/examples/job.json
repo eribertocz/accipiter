@@ -1,0 +1,13 @@
+{
+  "contract": "accipiter.job",
+  "contract_version": "1.0.0",
+  "job_id": "0193a1b2-7c3d-7e4f-8a5b-6c7d8e9f0a1b",
+  "kind": "query",
+  "state": "running",
+  "created_at": "2026-11-28T12:00:00Z",
+  "started_at": "2026-11-28T12:00:02Z",
+  "progress": {
+    "elapsed_ms": 5300,
+    "rows": 120000
+  }
+}

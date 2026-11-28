@@ -1,0 +1,53 @@
+# Decisions
+
+## Purpose
+
+Why Accipiter is the way it is: one numbered file per architectural decision, with its context,
+the options considered, the decision, its consequences and the rules it affects (ENG-6.1).
+Implementers do not read this folder: the rules already contain the decisions. It serves the
+maintainer and the specification author. A decision is never edited after it is accepted: a
+new decision supersedes it.
+
+## Depends on
+
+[`../engineering/standards.md`](../engineering/standards.md) (ENG-6), [`../engineering/development-workflow.md`](../engineering/development-workflow.md) (FLU-11.1).
+
+## Index
+
+| # | Decision | Decided by, date | Rules |
+|---|---|---|---|
+| 0001 | [Three doors, columnar protocols only](0001-three-columnar-doors.md) | Maintainer, 2026-11-26 | PRI, RDM-6 |
+| 0002 | [OAuth 2.1 and OpenID Connect only](0002-oauth-only-identity.md) | Maintainer, 2026-11-26 | IDN |
+| 0003 | [Receipt in three levels](0003-receipt-in-three-levels.md) | Maintainer, 2026-11-26 | RCP-1.4, REC-6.5 |
+| 0004 | [Business time zone by default, never guessed](0004-business-time-zone.md) | Maintainer, 2026-11-26 | SES-3.3 |
+| 0005 | [The MVP is the complete Accipiter](0005-mvp-is-complete.md) | Maintainer, 2026-11-27 | RDM-2 |
+| 0006 | [DuckDB in separate worker processes](0006-duckdb-worker-processes.md) | Maintainer, 2026-11-28 | EXD-1, LIM-2.5 |
+| 0007 | [ClickHouse on an untested version](0007-clickhouse-untested-version.md) | Maintainer, 2026-11-28 | EXC-2 |
+| 0008 | [Never a truncated result](0008-never-a-truncated-result.md) | Maintainer, 2026-11-28 | REC-1.4, MCP-4.4 |
+| 0009 | [Object storage as the only store](0009-object-storage-only.md) | Maintainer, 2026-11-28 | OPS-2, OPS-3 |
+| 0010 | [Session without server state](0010-stateless-session-ticket.md) | Specification author, approved by the maintainer, 2026-11-28 | SES-1.6, SES-7.2 |
+| 0011 | [JWS with Ed25519 for tickets, receipts and seals](0011-jws-ed25519-signatures.md) | Specification author, approved by the maintainer, 2026-11-28 | SES-2.1, RCP-4.1, AUD-7.2 |
+| 0012 | [Result fingerprint with LtHash32](0012-lthash32-fingerprint.md) | Specification author, approved by the maintainer, 2026-11-28 | RCP-3 |
+| 0013 | [Pinned read when attaching the catalog](0013-pin-when-attaching.md) | Specification author, approved by the maintainer; Mergus decision 0055, 2026-11-28 | EXD-4.4, EXD-4.5 |
+| 0014 | [Cache partitioned by dialect and engine version](0014-cache-partition-by-engine.md) | Menura specification author, 2026-11-28 | CCH-1.3a |
+| 0015 | [Live tables are never cached](0015-live-tables-never-cached.md) | Specification author, approved by the maintainer, 2026-11-28 | CCH-2.2 |
+| 0016 | [Moving to background restarts; lanes do not borrow](0016-background-restarts-no-borrowing.md) | Specification author, approved by the maintainer, 2026-11-28 | JOB-4.3, LIM-2.5 |
+| 0017 | [Permissions are checked again when a job is collected](0017-recheck-permissions-on-collect.md) | Specification author, approved by the maintainer, 2026-11-28 | JOB-3.2 |
+| 0018 | [Rehearsal and repeat return no values](0018-rehearsal-and-repeat-return-no-values.md) | Specification author, approved by the maintainer, 2026-11-28 | ADM-4.4, ADM-5.6 |
+| 0019 | [Models are registered as immutable copies](0019-registered-immutable-models.md) | Specification author, approved by the maintainer, 2026-11-28 | ADM-3.1 |
+| 0020 | [Personal-data mark derived from Mergus and Menura](0020-derived-personal-data-mark.md) | Specification author, approved by the maintainer; reviewed by the Menura specification author, 2026-11-28 | AUD-4.5 to AUD-4.10 |
+| 0021 | [DPoP in the API door only](0021-dpop-in-api-only.md) | Specification author, approved by the maintainer, 2026-11-28 | IDN-10 |
+| 0022 | [No Flight SQL protocol sessions](0022-no-flight-sql-sessions.md) | Specification author, approved by the maintainer, 2026-11-28 | SQL-2.5, SQL-2.6 |
+| 0023 | [MCP: tools only, fixed list](0023-mcp-fixed-tools.md) | Specification author, approved by the maintainer, 2026-11-28 | MCP-3.1, MCP-7.4 |
+| 0024 | [Iceberg, Delta and loose Parquet after 1.0.0](0024-other-table-formats-after-mvp.md) | Specification author, approved by the maintainer, 2026-11-28 | EXD-4.12, RDM-6 |
+| 0025 | [Four platforms, as Menura](0025-four-platforms.md) | Maintainer, 2026-11-28 | TEC-1.5 |
+| 0026 | [One cryptographic library; own token validation and JWS signing](0026-single-crypto-library.md) | Maintainer, 2026-11-28 | TEC-3.1, TEC-4.1 |
+| 0027 | [API description written first, as a contract](0027-openapi-contract-first.md) | Maintainer, 2026-11-28 | TEC-5.2, API-8 |
+| 0028 | [A `ports` crate and a separate worker binary](0028-ports-crate-and-worker-binary.md) | Specification author, by delegation, 2026-11-28 | ENG-2 |
+| 0029 | [File and function size enforced by CI](0029-size-limits-enforced.md) | Maintainer, 2026-11-28 | ENG-3.5 |
+| 0030 | [Specification structure: one file per unit of work](0030-one-file-per-unit-of-work.md) | Maintainer, 2026-11-28 | CNV |
+| 0031 | [Who decides, and consultations with a recommendation](0031-technical-decisions-and-consultations.md) | Maintainer, 2026-11-28 | FLU-11 |
+| 0032 | [One point of contact](0032-single-point-of-contact.md) | Maintainer, 2026-11-28 | FLU-1.0, FLU-7.3 |
+| 0033 | [Automatic follow-up by the specification author](0033-automatic-follow-up.md) | Maintainer, 2026-11-28 | FLU-12 |
+| 0034 | [Economy of implementation sessions](0034-economy-of-implementation-sessions.md) | Maintainer, 2026-11-28 | FLU-13 |
+| 0035 | [What 0.2.0 and 0.3.0 need to stand on their own](0035-versions-stand-on-their-own.md) | Specification author; to be confirmed by the maintainer, 2026-11-28 | RDM-2, RDM-3.2 |

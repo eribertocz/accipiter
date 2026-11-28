@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://accipiter.example/contracts/result/1.0.0",
+  "title": "Result in json format",
+  "type": "object",
+  "required": [
+    "contract",
+    "contract_version",
+    "request_id",
+    "columns",
+    "rows",
+    "receipt"
+  ],
+  "properties": {
+    "contract": {
+      "const": "accipiter.result"
+    },
+    "contract_version": {
+      "type": "string",
+      "pattern": "^1\\.\\d+\\.\\d+$"
+    },
+    "request_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "columns": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "type"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "type": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "array"
+      }
+    },
+    "receipt": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

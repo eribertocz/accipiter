@@ -1,0 +1,201 @@
+# Development workflow
+
+## Purpose
+
+Who does what, how the agent sessions are kept apart, how issues and pull requests are written
+and reviewed, and who merges, tags and releases.
+
+## Depends on
+
+[`standards.md`](standards.md), [`continuous-integration.md`](continuous-integration.md), [`../roadmap.md`](../roadmap.md) (RDM-5.1), [`../architecture/components.md`](../architecture/components.md) (ENG-2.1).
+
+## FLU-1 Roles
+
+| Role | Who | Responsibility |
+|---|---|---|
+| **Maintainer** | Eriberto (a human) | Approves the specification, reviews and **merges** pull requests, **creates tags and releases**, configures the repository. The final authority |
+| **Specification author** | A Claude cloud session in this repository | Writes and corrects the specification; turns each task into an issue; reviews every implementation pull request. Never writes implementation code |
+| **Implementer** | A Claude Code cloud session, one per issue | Implements one issue: branch, commits, push and pull request. Never merges, never tags, never changes the specification |
+| **Ornis coordinator** | A session in the `ornis` repository | Keeps the common architecture. Does not change this repository |
+
+- **FLU-1.0.** **One point of contact.** The maintainer talks only with the specification author. Implementers **never** address the maintainer: all their communication is with the specification author, in writing, in their issue and their pull request. The specification author brings to the maintainer whatever needs the maintainer's decision.
+- **FLU-1.1.** Until the English specification enters the repository, the specification author is the maintainer's adviser in chat. From then on, it is the cloud session.
+
+## FLU-2 Who does what
+
+| Action | Maintainer | Specification author | Implementer |
+|---|---|---|---|
+| Change the specification | Approves | Yes, by pull request | No; reports defects as an issue |
+| Create issues | Yes | Yes, from specification tasks | Only to report a specification defect or a defect it found |
+| Create branch, commit and push | — | `spec/<topic>` branches only | Yes, one branch per issue |
+| Open a pull request | — | Specification pull requests | Implementation pull requests |
+| Review a pull request | Decides with the specification author's report | Reviews every implementation pull request | Responds to the specification author's review |
+| Talk to the maintainer | — | Yes: the only point of contact | **Never** |
+| Follow issues, pull requests and merges | — | Yes, automatically (FLU-12) | Only its own |
+| **Merge to `main`** | **Only the maintainer**, by hand, with "Squash and merge" | No (denied, FLU-5.2) | No (denied, FLU-5.2) |
+| **Create a tag and release** | **Only the maintainer** | No (denied) | No (denied) |
+| Change repository settings | **Only the maintainer** | No (denied) | No (denied) |
+| Request something from Menura or Mergus | Sends it | Drafts it | No |
+
+## FLU-3 Repository rules
+
+- **FLU-3.1.** `main` is protected: no direct push, pull request required, blocking checks green, no force push and no deletion. Tags are protected: only the maintainer creates them.
+- **FLU-3.2.** Only "Squash and merge" is allowed, and the branch is deleted on merge.
+- **FLU-3.3.** Branch names: `issue-<number>-<short-name>` (implementation) and `spec/<topic>` (specification). Any other name fails CI.
+- **FLU-3.4.** Commits follow Conventional Commits with the issue number: `feat(identity): validate token audience (#12)`. Types: `feat`, `fix`, `test`, `docs`, `refactor`, `chore`, `ci`.
+- **FLU-3.5.** One issue produces one pull request. A pull request changes only what its issue asks for.
+- **FLU-3.6.** After review starts, responses are new commits; history is never rewritten.
+
+## FLU-4 Format of an implementation issue
+
+Every implementation issue contains, in English:
+
+1. The version and the specification file it implements.
+2. The rule identifiers it covers.
+3. **Read:** the exact files to read, and nothing else.
+4. Executable acceptance criteria: the tests that must pass.
+5. What is explicitly out of scope.
+6. **Depends on** and **Parallel with:** the issues that must be merged first, and those that can run alongside.
+7. **Files:** every file the pull request may change. An issue that adds a crate also lists its registration in `Cargo.toml`, in `deny.toml` and in the dependency graph test (ENG-2.1).
+
+- **FLU-4.1.** Every issue carries exactly one of the labels `spec` or `impl`, which decides which session takes it. Other labels (`spec-defect`, `cross-module`) describe it and never assign it.
+- **FLU-4.2.** An implementation issue is not created until the rules it covers are merged in the specification.
+
+## FLU-5 Separation between sessions
+
+The specification author and the implementer use the same GitHub account, the maintainer's, and
+GitHub cannot tell them apart. The separation is enforced by mechanisms that do not depend on the
+agent's goodwill:
+
+| ID | Mechanism | Enforced by |
+|---|---|---|
+| **FLU-5.1** | No direct write to `main` (FLU-3.1) | GitHub |
+| **FLU-5.2** | The committed `.claude/settings.json` **denies** agents the commands that merge, approve, tag, release, push to `main`, force push, delete remote branches, change repository settings, or call the GitHub API directly | Claude Code |
+| **FLU-5.3** | Scope by branch: a `spec/` branch changes only files inside the specification scope, and an `issue-` branch only files outside it | CI |
+| **FLU-5.4** | Every commit made by an agent carries the `Co-Authored-By` trailer naming the AI | CI |
+| **FLU-5.5** | One session per issue, by its label (FLU-4.1) | CI |
+
+- **FLU-5.6.** **Specification scope:** `spec/`, `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.github/ISSUE_TEMPLATE/`, `.github/PULL_REQUEST_TEMPLATE.md` and the programs that check the specification (index and examples).
+- **FLU-5.7.** Sessions MUST be cloud sessions started in this repository, because only those apply `.claude/settings.json` from the first command.
+- **FLU-5.8.** **A limit, stated plainly.** The rules of FLU-5.2 are a tool guard, not a sandbox: an agent that wrote its own program to call GitHub could evade them. That is why `AGENTS.md` forbids working around a denied command by any other means, why the specification author reviews every pull request, and why only the maintainer merges.
+- **FLU-5.9.** If an agent is denied a command or a tool, it stops. An implementer reports it in its issue, for the specification author; the specification author takes it to the maintainer. Nobody reaches the same result through another command, another tool or a program of their own.
+
+## FLU-6 Review of a pull request
+
+- **FLU-6.1.** Every implementation pull request is reviewed twice:
+  1. **The specification author** checks: that every rule of the issue has passing tests; that only the issue's files change; the engineering standards; security (identity first, nothing without an audit record, nothing without a receipt, values always as parameters); determinism; language; and that no behavior was invented. It posts one comment with its findings by severity: blocking, should fix, note. **It never approves and never merges.**
+  2. **The maintainer** reads the pull request and the specification author's comment, and merges if satisfied.
+- **FLU-6.2.** A pull request is merged only if: every rule of its issue has passing tests; CI is green; it changes no file outside its issue; and every deviation from the specification was raised as an issue, not hidden in code.
+- **FLU-6.3.** A specification pull request is reviewed by the maintainer. If it changes a rule another module depends on, it carries the label `cross-module` and the specification author of that module is told through the maintainer.
+
+## FLU-7 Doubts of the implementer
+
+- **FLU-7.1.** What is invisible from outside a crate (private names, internal structures, test organization) is decided by the implementer and explained in the pull request.
+- **FLU-7.2.** What is observable from outside (a result, an error code or its order, a contract field, security, determinism) is never decided in code: the implementer opens a `spec-defect` issue and waits for the specification author's answer.
+- **FLU-7.3.** Every question, blocker or finding of the implementer is written in its issue or its pull request. The specification author answers there. The implementer neither waits for nor asks for an answer from the maintainer.
+
+## FLU-8 Relation with other modules
+
+- **FLU-8.1.** Accipiter never changes the repository of another module. Every request to Menura or Mergus is drafted by the specification author and sent by the maintainer.
+- **FLU-8.2.** Accipiter depends only on what other modules have published: Menura releases and Mergus contracts. Never on their internal code or on an unmerged branch (RDM-5.1).
+- **FLU-8.3.** A change in Menura or Mergus that affects Accipiter enters as a specification issue in this repository, with the label `cross-module`.
+
+## FLU-9 Repository configuration
+
+| Layer | Defined by | Implemented by | Changed by |
+|---|---|---|---|
+| What CI must check | This specification | — | Specification pull request, approved by the maintainer |
+| Workflow files, `deny.toml`, lint configuration | This specification | Implementer, in the 0.1.0 issues | Implementation pull request, approved by the maintainer |
+| GitHub settings (rules for `main` and tags, required checks, squash-only merge, branch deletion, issue labels) | This specification | **The maintainer**, running `scripts/setup_repository.sh`, which the specification author delivers before implementation starts | Only the maintainer |
+
+- **FLU-9.1.** `CODEOWNERS` assigns the whole repository to the maintainer and, explicitly, `spec/`, `.github/`, `scripts/ci/`, `deny.toml`, lint configuration, `size-exceptions.toml`, `AGENTS.md`, `CLAUDE.md` and `.claude/`.
+- **FLU-9.2.** An implementation pull request MUST NOT weaken a check: disable a lint, skip a test or widen an allowlist. If a check blocks legitimate work, the implementer opens a specification issue.
+
+## FLU-10 Language
+
+- **FLU-10.1.** English is the only language of the repository: code, identifiers, comments, documentation, commits, branches, issues, pull requests, review comments and error messages.
+- **FLU-10.2.** The rule holds for every session and every account, whatever the language of the conversation with the maintainer.
+
+## FLU-11 Who decides what, and how the maintainer is consulted
+
+- **FLU-11.1.** **Technical** decisions are taken by the specification author: internal design, libraries within TEC-2, structure, formats, default values, and everything that does not change what the product promises. It records them in `spec/decisions/` with their reason.
+- **FLU-11.2.** The maintainer is consulted only on decisions of **product, scope, risk and cost**: what enters or leaves a version, what is promised to the user, accepting a security or dependency risk, adding a service to operate, and changing something the maintainer already approved.
+- **FLU-11.3.** **Always with a recommendation.** Every consultation of the maintainer MUST present: the problem in one sentence; the options, each with its consequence; **the option the specification author recommends, and why**; and what happens if nothing is decided. The maintainer is never asked an open question or handed a doubt without a proposal.
+- **FLU-11.4.** If the maintainer does not answer, the specification author does not decide in the maintainer's place: it continues with the work that does not depend on that decision.
+
+## FLU-12 Automatic follow-up by the specification author
+
+- **FLU-12.1.** The specification author subscribes to the activity of the repository and follows it without being asked: issues opened and commented, pull requests opened and updated, CI results, and **merges**.
+- **FLU-12.2.** On each event it acts as follows:
+
+| Event | What the specification author does |
+|---|---|
+| An implementer asks or reports a blocker in its issue | Answers in the issue; if it is a specification defect, opens the specification pull request that corrects it |
+| An implementation pull request is opened or updated | Reviews it (FLU-6.1) and posts its findings. If any is blocking, explains it to the implementer in the pull request |
+| CI of a pull request fails | Checks that the implementer reacts; if the failure comes from the specification or from a check, corrects it through its own channel |
+| A pull request is ready: CI green and no blocking finding | Tells the maintainer, in a short message, that it is ready to merge, with its recommendation |
+| **The maintainer merges a pull request** | Closes what applies, updates the coverage scope, and prepares and opens the issues that depended on it (`Depends on`) |
+| Menura or Mergus publish something that affects Accipiter | Opens a `cross-module` issue with its analysis and, if a decision is needed, consults under FLU-11.3 |
+| Every gate of a version passes | Tells the maintainer the version is ready to tag, with the release notes prepared |
+
+- **FLU-12.3.** Follow-up does not change who merges or who tags: the specification author prepares and notifies; **only the maintainer merges and tags** (FLU-2).
+- **FLU-12.4.** If event subscription is not available in the session, the specification author checks the state of the repository periodically, with a scheduled task, and acts the same way. **[To verify]**
+- **FLU-12.5.** The specification author keeps a short, current status of the project (what is in progress, what waits for the maintainer, what is blocked), so the maintainer sees it at a glance on request.
+
+## FLU-13 Economy of implementation sessions
+
+Nobody reads an implementer's chat: what counts is what stays in the issue, the pull request and
+the code.
+
+- **FLU-13.1.** **Minimal chat.** The implementer MUST NOT narrate in its chat what it will do, is doing or did: no plans, no summaries of files read, no step-by-step explanations and no repeated command output. It works through tool calls and writes text only when a tool requires it.
+- **FLU-13.2.** **One final message,** of at most five lines: link to the pull request, CI status, rules covered and, if any, what stayed blocked. Nothing else.
+- **FLU-13.3.** **What must be read goes where it is read:** internal decisions and their reasons, in the pull request description; questions and blockers, in the issue; what explains the code, in its documentation. Never only in the chat.
+- **FLU-13.4.** **Read only what is needed.** The implementer reads `AGENTS.md`, the principles and the files under "Read" of its issue. It does not explore the specification, does not read `decisions/`, the roadmap or other files, and does not reread a file it already read in the session.
+- **FLU-13.5.** **Bounded output.** Commands run showing only what is needed: the summary of the tests and the failures, not the full log. `just check` and `just conformance` print one line per check by default and the detail only of what fails.
+- **FLU-13.6.** **No subagents and no web searches,** unless the issue says so.
+- **FLU-13.7.** **Short pull requests and comments.** The pull request description follows the template and does not exceed it; each reply to the review states what changed and in which commit, in one or two lines.
+- **FLU-13.8.** The specification author writes issues that make this possible: a complete issue (FLU-4) keeps the implementer from exploring or asking.
+
+## Files the specification author delivers before 0.1.0
+
+| File | Content |
+|---|---|
+| `AGENTS.md` | The mandatory rules for agents: role, what to read, what never to do, standards, workflow, doubts and session economy |
+| `CLAUDE.md` | One line: `@AGENTS.md` |
+| `.claude/settings.json` | The denied commands of FLU-5.2 |
+| `.github/ISSUE_TEMPLATE/implementation.md`, `spec-defect.md` | Templates of FLU-4 |
+| `.github/PULL_REQUEST_TEMPLATE.md` | Issue, rules and the tests that cover them, what changed, what stayed out, checklist |
+| `.github/CODEOWNERS` | FLU-9.1 |
+| `.github/specification-scope.txt` | The paths of FLU-5.6, read by the `scope` check |
+| `scripts/setup_repository.sh` | The GitHub settings of FLU-9, for the maintainer to run |
+| `.claude/skills/implement-issue`, `review-pr`, `add-conformance-case` | Procedures of the sessions |
+
+## Commands denied to agents (FLU-5.2)
+
+Merging or approving pull requests; publishing releases; creating, pushing or deleting tags;
+pushing to `main` in any form; force pushing; deleting remote branches; changing rulesets, issue
+labels, secrets, variables or workflows of the repository; downloading with `curl` or `wget`; and
+calling the GitHub API directly for any of those actions.
+
+## Test cases
+
+| # | Case | Expected result | Rule |
+|---|---|---|---|
+| 1 | A branch named `feature/x` | CI fails | FLU-3.3 |
+| 2 | An `issue-…` branch that changes `spec/` | CI fails | FLU-5.3 |
+| 3 | A `spec/…` branch that changes code | CI fails | FLU-5.3 |
+| 4 | An agent commit without `Co-Authored-By` | CI fails | FLU-5.4 |
+| 5 | An issue with neither `spec` nor `impl`, or with both | CI fails | FLU-5.5 |
+| 6 | An agent tries to merge a pull request | Command denied | FLU-5.2 |
+| 7 | An agent tries to create a tag | Command denied | FLU-5.2 |
+| 8 | Direct push to `main` | Rejected by GitHub | FLU-3.1 |
+| 9 | A pull request that disables a lint | CI fails or the review blocks it | FLU-9.2 |
+| 10 | An implementer writes a question addressed to the maintainer | The review flags it; the specification author answers | FLU-1.0 |
+| 11 | A consultation of the maintainer without a recommendation | Does not meet the consultation template | FLU-11.3 |
+| 12 | A pull request two issues depend on is merged | The specification author opens those issues without being asked | FLU-12.2 |
+| 13 | `just check` with everything green | One line per check, no full logs | FLU-13.5 |
+| 14 | An implementation session ends | Its final message has at most five lines; decisions are in the pull request | FLU-13.2, FLU-13.3 |
+
+## Open verification
+
+- FLU-12.4: the exact subscription mechanism of the cloud session, and how each implementer session is started without the maintainer conversing with it.

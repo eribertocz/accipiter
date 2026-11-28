@@ -1,0 +1,101 @@
+# Continuous integration and release
+
+## Purpose
+
+Every check CI runs, what it enforces and whether it blocks; and how a version is released.
+CI runs on GitHub Actions: on every push to a pull request branch, on every merge to `main`, and
+on a schedule. Branch protection makes the blocking checks required.
+
+## Depends on
+
+[`standards.md`](standards.md), [`technology.md`](technology.md), [`testing.md`](testing.md), [`conformance-suite.md`](conformance-suite.md), [`development-workflow.md`](development-workflow.md), [`../roadmap.md`](../roadmap.md) (RDM-3, RDM-5).
+
+## CIN-1 On every pull request and every push to `main`
+
+| Check | What it does | Enforces | Blocks |
+|---|---|---|---|
+| `format` | `cargo fmt --check` | ENG-3.3 | Yes |
+| `lint` | `clippy` with `pedantic`, `unwrap_used`, `expect_used`, `panic`, `missing_docs` and `too_many_lines` as errors | ENG-3.2 to ENG-3.5, ENG-3.7 | Yes |
+| `unsafe` | Every crate has `#![forbid(unsafe_code)]` | ENG-3.1 | Yes |
+| `size` | No code file exceeds 400 lines without a registered exception, nor 600 in any case | ENG-3.5 | Yes |
+| `test` | `cargo test --locked --all-targets` | ENG-5 | Yes |
+| `dependencies` | `cargo deny check`: approved list, licenses, sources, advisories; one cryptographic library | TEC-2, TEC-3.1, TEC-6 | Yes |
+| `dependency-graph` | Graph test: direction of ENG-2, no cycles, doors only on the core, Menura in one crate | ENG-2 | Yes |
+| `boundaries` | No crate outside the executors names an engine; none outside its door names a protocol; nobody reads the time or generates randomness outside the interfaces; the ClickHouse executor does not use `bind()` | ENG-1.5, ENG-1.6, ENG-4.2, EXC-3.2 | Yes |
+| `conformance` | The Accipiter conformance suite, against the real infrastructure of TST-3 | TST-1, RDM-3 | Yes |
+| `security` | Attack catalog, isolation and silence tests | TST-2.3 to TST-2.5 | Yes |
+| `fidelity` | The Menura conformance suite through the executors | EXD-8, EXC-7.2 | Yes |
+| `parity` | Same values, fingerprint and rejection through the doors that exist | TST-2.6 | Yes, from 0.10.0 |
+| `mcp-conformance` | The official MCP server conformance suite | TST-3.3, TEC-3.3 | Yes, from 0.10.0 |
+| `platforms` | On macOS x86-64, macOS ARM64 and Windows x86-64: build, unit tests and the part of the suite that needs no external server; result fingerprints equal those of Linux | TEC-1.5, TEC-1.6 | Yes |
+| `rule-coverage` | Every rule of the version's scope has a test that cites it, and every test cites an existing rule | TST-1.4, RDM-3.2 | Yes |
+| `contracts` | Every schema is valid; every example validates; a changed schema bumps its version | CON-1 | Yes |
+| `openapi` | Every route of the code is in `openapi.yaml` and the reverse; no change breaks `/v1` | API-8.2 | Yes |
+| `spec-structure` | Index and generated references up to date; template and size of every specification file; every rule reference exists; every rule in exactly one version | README | Yes |
+| `error-registry` | The code emits no error code outside the registry | ERR-1.2 | Yes |
+| `benchmarks` | Measurements by instruction count; more than 10 % above the baseline fails | ENG-7.3 | Yes, from 0.15.0; before, it reports |
+| `scope` | Branch name against the files changed | FLU-3.3, FLU-5.3 | Yes |
+| `co-author` | Every commit by an agent carries `Co-Authored-By` | FLU-5.4 | Yes |
+| `issue-label` | The linked issue has exactly one of `spec` or `impl` | FLU-5.5 | Yes |
+| `language` | Titles, bodies and commits that are not in English | FLU-10 | No (warns) |
+
+- **CIN-1.1.** Checks that need real servers (identity providers, ClickHouse, object storage) run on Linux x86-64, with those servers in containers of pinned versions. The other platforms run what needs none (`platforms`).
+- **CIN-1.2.** CI of a pull request ends in under 15 minutes **[Default]**. What does not fit (long garbage-request runs, full injected failures, coexistence of versions) runs on a schedule (CIN-2).
+- **CIN-1.3.** Workflows use only actions pinned by commit hash, not by tag, and with the least permissions.
+
+## CIN-2 Scheduled
+
+| Check | When | What it does |
+|---|---|---|
+| `advisories` | Daily | Checks dependencies against new security advisories and opens an issue for each |
+| `fuzz` | Nightly | Garbage requests through each existing door for a fixed time (TST-2.13); a failure opens an issue with the case |
+| `chaos` | Nightly, from 0.9.0 | Full injected failures (TST-2.11) |
+| `upgrade` | Before each release, from 0.4.0 | Coexistence of the previous and the new version (ADM-8.3) |
+| `upstream-watch` | Daily | Opens a `cross-module` issue when Menura publishes a release or the schema of the Mergus manifest changes |
+
+## CIN-3 Rules of CI
+
+- **CIN-3.1.** A check is added, removed or weakened only through a specification pull request approved by the maintainer (FLU-9).
+- **CIN-3.2.** Workflow files live in `.github/workflows/` and belong to the maintainer (`CODEOWNERS`).
+- **CIN-3.3.** A flaky test is not retried until it passes and is not disabled: an issue is opened and it is fixed. A test that fails sometimes is a failure.
+- **CIN-3.4.** CI secrets are not available to pull requests; tests use only credentials of servers created for that run.
+
+## CIN-4 Releasing a version
+
+- **CIN-4.1.** **Only the maintainer releases.** A version is born when the maintainer creates the tag `vX.Y.Z` on a commit of `main` (FLU-2). No workflow creates tags, and agents are denied that command (FLU-5.2).
+- **CIN-4.2.** **Conditions.** Before tagging: every gate of the version green on that commit (RDM-3); the version's coverage scope closed (RDM-3.2); the dependencies of RDM-5 published; and the release notes written, with every contract change (CON-1.5).
+- **CIN-4.3.** **What the release workflow does,** triggered by the tag, without agents:
+  1. it checks that the tag points to a commit of `main` with every check green, and that it matches the version in `Cargo.toml`; otherwise it fails and publishes nothing;
+  2. it builds the binary for the four platforms of TEC-1.5, reproducibly, with `--locked`;
+  3. it generates the bill of materials (CycloneDX) of each binary;
+  4. it generates a signed provenance attestation for each binary and each bill of materials (GitHub artifact attestations);
+  5. it attaches to the release: binaries, SHA-256 sums, bills of materials, every contract schema, `openapi.yaml`, the traceability table (TST-1.4) and the compatibility matrix (CIN-5).
+- **CIN-4.4.** If any step fails, nothing partial is attached: the release stays without artifacts and is corrected with a new patch version. A published tag is never moved or reused.
+- **CIN-4.5.** **Verification by whoever installs.** The documentation of each release explains how to check the provenance of a binary with GitHub's tool and its SHA-256 sum.
+
+## CIN-5 Compatibility matrix
+
+- **CIN-5.1.** From 0.3.0, every release publishes `compatibility-matrix.json` and its Markdown table, generated from the CI results on the tag commit. They are never written by hand.
+- **CIN-5.2.** Each row states: Accipiter version and commit; platform; Menura version; engine and its exact version (DuckDB; ClickHouse with the version of its time-zone data); contract version of the Mergus manifest; identity providers and their versions; MCP protocol version and ADBC driver version; and tests passed over the total.
+- **CIN-5.3.** Support is claimed only for the rows of the matrix. A combination it does not list is unverified, and documentation cites the matrix instead of repeating versions.
+- **CIN-5.4.** If a check a row depends on did not pass or did not run on that commit, the workflow fails and attaches no matrix.
+
+## Checks on the agent's machine
+
+Before every push, the implementer runs `just check`, which groups: `format`, `lint`, `size`,
+`test`, `dependencies`, `dependency-graph`, `boundaries`, `rule-coverage`, `contracts`, `openapi`
+and `spec-structure`. The pull request template requires it.
+
+## Test cases
+
+| # | Case | Expected result | Rule |
+|---|---|---|---|
+| 1 | A pull request with a blocking check red | GitHub does not allow the merge | CIN-1 |
+| 2 | An implementation pull request that changes a workflow to skip a check | The `scope` check fails | CIN-3.1 |
+| 3 | An action referenced by tag instead of hash | The workflow check fails | CIN-1.3 |
+| 4 | A tag on a commit that is not on `main` | The release workflow fails; nothing is attached | CIN-4.3 |
+| 5 | Tag `v0.3.1` with `Cargo.toml` at `0.3.0` | The workflow fails | CIN-4.3 |
+| 6 | A published binary | Its provenance attestation verifies | CIN-4.3, CIN-4.5 |
+| 7 | The build of one platform fails during release | No artifact is attached | CIN-4.4 |
+| 8 | A published release | Includes matrix, traceability, schemas and bill of materials | CIN-4.3 |
+| 9 | A matrix row whose check did not run | The workflow fails | CIN-5.4 |

@@ -1,0 +1,99 @@
+# Storage
+
+## Purpose
+
+Where Accipiter keeps what it stores, the properties each place must have, and what follows from
+having no shared in-memory state server.
+
+## Depends on
+
+[`secrets-and-keys.md`](secrets-and-keys.md), [`../behavior/audit/chain-and-seals.md`](../behavior/audit/chain-and-seals.md) (AUD-7.3),
+[`../behavior/limits/basic.md`](../behavior/limits/basic.md) (LIM-4.5), [`../behavior/session/tickets.md`](../behavior/session/tickets.md) (SES-7.2, SES-7.3).
+
+## OPS-2 Storage places
+
+Everything Accipiter stores lives in S3-compatible object storage inside the company's
+infrastructure, accessed with the `object_store` crate (decision 0009).
+
+| Place | Content | Required properties |
+|---|---|---|
+| **Durable** | Audit log, receipts, registered models, active model and its history, warm plan, withdrawal and revocation marks | No automatic expiry; backed up; conditional writes |
+| **Seals** | Seals of the audit log | Another bucket and other credentials; append only; locked against change and deletion |
+| **Work** | Shared cache tier, job queue and results, exports, list of closed session tickets | Automatic expiry; disposable |
+| **Secrets** | Private keys and credentials | Read only for Accipiter; each component reads only its own |
+| **Local temporary disk** | DuckDB temporary directories and slow-client spools | Deleted at the end of each request and at start-up |
+
+- **OPS-2.1.** Each place is declared separately in the configuration, with its own credentials. The seals place MUST NOT share a bucket or credentials with any other (AUD-7.3).
+- **OPS-2.2.** Accipiter's credentials on each place carry the least permission: on seals, append and read; on durable, append and read, without delete except for the expiry process, which uses a different credential.
+- **OPS-2.3.** **Conditional writes.** What changes and must be unique (the active model, the claim of a job from the queue) is written with the store's conditional write ("only if absent" or "only if unchanged"). Two replicas cannot activate two different models or claim the same job. `object_store` offers it as `PutMode::Create` and `PutMode::Update`; on S3 it is disabled by default and Accipiter MUST enable the mode that fits the product. At start-up Accipiter checks that the store honors it (it creates the same test object twice and expects the second to be rejected). Without it, Accipiter does not start. **[Verified: `object_store` documentation, 2026-11-28]**
+- **OPS-2.4.** Every object with business data is encrypted by Accipiter before it is written (CCH-4, JOB-1.4, AUD-5), in addition to any encryption the store offers.
+- **OPS-2.5.** Everything in the work place has an expiry, applied by Accipiter and also by an expiry rule of the store itself, as a second barrier.
+- **OPS-2.6.** Each place has a declared size cap. At 80 % the alarm `storage_near_full` is raised; at 100 % new writes fail with the code of their own file and what is already stored is untouched.
+- **OPS-2.7.** Nothing is stored outside the declared places, and nothing leaves the company's infrastructure.
+
+## OPS-3 Consequences of having no shared state server
+
+- **OPS-3.1.** **Per-minute and concurrency limits are per replica.** Each replica counts its own. The configuration declares the expected number of replicas and each applies its share of the limit (LIM-4.5). The daily quota is shared: it is kept in the work place and updated every minute, so it can be exceeded by at most one minute of consumption.
+- **OPS-3.2.** **Single execution of identical requests is per replica.** Two identical requests that reach different replicas MAY run twice. The result is the same and the second is cached.
+- **OPS-3.3.** **Closing a session ticket takes effect within seconds.** Each replica reads the list of closed tickets every 5 seconds **[Default]**. A closed ticket MAY keep working for up to 5 seconds on another replica (SES-7.2). If the list could not be read for 60 seconds, SES-7.3 applies.
+- **OPS-3.4.** **Alternative.** If one of these behaviors stops being acceptable, the remedy is to add a shared in-memory state server, at the cost of one more server to operate and one more dependency under TEC-2.
+
+## Configuration
+
+```toml
+[storage.durable]
+url = "s3://accipiter-durable"
+credentials = "secret:storage_durable"
+max_bytes = "200GB"
+
+[storage.durable_expiry]              # separate credential, only for expiry
+credentials = "secret:storage_durable_expiry"
+
+[storage.seals]
+url = "s3://accipiter-seals"          # another bucket
+credentials = "secret:storage_seals"
+
+[storage.work]
+url = "s3://accipiter-work"
+credentials = "secret:storage_work"
+max_bytes = "600GB"
+
+[storage.local_temp]
+path = "/var/lib/accipiter/tmp"
+max_bytes = "100GB"
+
+[secrets]
+directory = "/run/secrets/accipiter"
+
+[deployment]
+expected_replicas = 2                 # OPS-3.1
+closed_sessions_poll_seconds = 5
+
+[telemetry]
+otlp_endpoint = "https://otel.example.com:4317"
+```
+
+## Codes
+
+| Code | Rule | Class |
+|---|---|---|
+| `ACC_OPS_STORAGE_UNAVAILABLE` | OPS-2 | `unavailable` |
+| `ACC_OPS_STORAGE_FULL` | OPS-2.6 | `unavailable` |
+| `ACC_OPS_SEALS_NOT_SEPARATE` | OPS-2.1 | Does not start |
+
+## Test cases
+
+| # | Case | Expected result | Rule |
+|---|---|---|---|
+| 1 | Seals and audit log in the same bucket | Accipiter does not start | OPS-2.1 |
+| 2 | Attempt to delete a seal with Accipiter's credentials | Rejected by the store | OPS-2.2 |
+| 3 | Two replicas activate different models at once | One wins; the other gets a conflict | OPS-2.3 |
+| 4 | Two replicas claim the same job | Only one runs it | OPS-2.3 |
+| 5 | Direct read of any object with data | Unreadable | OPS-2.4 |
+| 6 | Work place at 100 % | New jobs fail; immediate queries continue | OPS-2.6 |
+| 7 | Ticket closed on one replica, used on another | Rejected within 5 s at most | OPS-3.3 |
+
+## Open verification
+
+- Object lock against change and deletion for the seals place: depends on the company's object store product.
+- Latency of confirming the start audit record in object storage: measured in 0.5.0. If it exceeds the targets of OPS-7, the audit log needs another store.

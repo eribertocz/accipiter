@@ -1,0 +1,13 @@
+{
+  "contract": "accipiter.request",
+  "contract_version": "1.0.0",
+  "query": {
+    "metrics": [
+      "ENERGY"
+    ],
+    "dimensions": [
+      "ZONE.NAME"
+    ]
+  },
+  "result_format": "json"
+}

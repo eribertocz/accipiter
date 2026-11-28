@@ -1,0 +1,16 @@
+{
+  "contract": "accipiter.audit_seal",
+  "contract_version": "1.0.0",
+  "seal_seq": 901,
+  "prev_seal_hash": "sha256:abababababababababababababababababababababababababababababababab",
+  "time": "2026-11-28T12:01:00Z",
+  "chains": [
+    {
+      "chain_id": "c-01",
+      "seq": 48290,
+      "hash": "sha256:abababababababababababababababababababababababababababababababab"
+    }
+  ],
+  "kid": "seal-2026-11",
+  "signature": "c2ln"
+}

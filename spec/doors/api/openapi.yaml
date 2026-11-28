@@ -1,0 +1,1219 @@
+openapi: 3.1.0
+info:
+  title: Accipiter API
+  version: 1.0.0
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+  description: The API door of Accipiter. This file is a contract written by hand (API-8.1). `x-accipiter-scopes`
+    lists the scopes an operation accepts; the file named in `x-accipiter-stated-in` says whether all or any of
+    them are required. An empty list with security means any valid access token. `x-accipiter-since` is the first
+    version that offers the operation; before it, the answer is ACC_NOT_YET_AVAILABLE (RDM-4.1). A result received
+    without its receipt is invalid (REC-11.4), and an Arrow stream without its end-of-stream marker is invalid (API-3.8).
+security:
+- accessToken: []
+paths:
+  /v1/query:
+    post:
+      operationId: query
+      summary: Query
+      x-accipiter-scopes:
+      - accipiter:query
+      x-accipiter-since: 0.3.0
+      x-accipiter-stated-in: behavior/request-path.md
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../../contracts/schemas/request.schema.json
+      responses:
+        '200':
+          description: The result
+          content:
+            application/vnd.apache.arrow.stream: {}
+            application/json:
+              schema:
+                $ref: ../../contracts/schemas/result.schema.json
+        default: &id001
+          description: Error, as RFC 9457 problem details with the fields of accipiter.error (ERR-3.1)
+          content:
+            application/problem+json:
+              schema:
+                $ref: ../../contracts/schemas/error.schema.json
+  /v1/query/check:
+    post:
+      operationId: checkQuery
+      summary: Check and estimate
+      x-accipiter-scopes:
+      - accipiter:query
+      x-accipiter-since: 0.11.0
+      x-accipiter-stated-in: behavior/jobs/check-and-estimate.md
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../../contracts/schemas/request.schema.json
+      responses:
+        '200':
+          description: Validity and cost class
+          content:
+            application/json:
+              schema: &id002
+                type: object
+        default: *id001
+  /v1/batch:
+    post:
+      operationId: createBatch
+      summary: Batch
+      x-accipiter-scopes:
+      - accipiter:query
+      x-accipiter-since: 0.11.0
+      x-accipiter-stated-in: doors/api/batch.md
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id002
+      responses:
+        '200':
+          description: One request_id per request
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+  /v1/requests/{id}:
+    get:
+      operationId: getRequest
+      summary: Status of a request
+      x-accipiter-scopes:
+      - accipiter:query
+      x-accipiter-since: 0.3.0
+      x-accipiter-stated-in: doors/api/query.md
+      parameters: &id003
+      - &id004
+        name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Status
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+    delete:
+      operationId: cancelRequest
+      summary: Cancel a request
+      x-accipiter-scopes:
+      - accipiter:query
+      x-accipiter-since: 0.3.0
+      x-accipiter-stated-in: doors/api/query.md
+      parameters: *id003
+      responses:
+        '200':
+          description: Cancelled
+        default: *id001
+  /v1/requests/{id}/result:
+    get:
+      operationId: getBatchResult
+      summary: Result of a batch request
+      x-accipiter-scopes:
+      - accipiter:query
+      x-accipiter-since: 0.11.0
+      x-accipiter-stated-in: doors/api/batch.md
+      parameters: *id003
+      responses:
+        '200':
+          description: The result
+          content:
+            application/vnd.apache.arrow.stream: {}
+            application/json:
+              schema:
+                $ref: ../../contracts/schemas/result.schema.json
+        default: *id001
+  /v1/sessions:
+    post:
+      operationId: openSession
+      summary: Open a session, now or in the past
+      x-accipiter-scopes:
+      - accipiter:query
+      - accipiter:discover
+      x-accipiter-since: 0.4.0
+      x-accipiter-stated-in: behavior/session/tickets.md
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: *id002
+      responses:
+        '200':
+          description: Session with its ticket
+          content:
+            application/json:
+              schema:
+                $ref: ../../contracts/schemas/session.schema.json
+        default: *id001
+  /v1/sessions/current:
+    get:
+      operationId: describeSession
+      summary: Describe the session
+      x-accipiter-scopes:
+      - accipiter:query
+      - accipiter:discover
+      x-accipiter-since: 0.4.0
+      x-accipiter-stated-in: behavior/session/tickets.md
+      responses:
+        '200':
+          description: Session
+          content:
+            application/json:
+              schema:
+                $ref: ../../contracts/schemas/session.schema.json
+        default: *id001
+    delete:
+      operationId: closeSession
+      summary: Close the session
+      x-accipiter-scopes:
+      - accipiter:query
+      - accipiter:discover
+      x-accipiter-since: 0.4.0
+      x-accipiter-stated-in: behavior/session/tickets.md
+      responses:
+        '200':
+          description: Closed
+        default: *id001
+  /v1/sessions/current/news:
+    get:
+      operationId: sessionNews
+      summary: News of the session
+      x-accipiter-scopes:
+      - accipiter:query
+      - accipiter:discover
+      x-accipiter-since: 0.4.0
+      x-accipiter-stated-in: behavior/session/tickets.md
+      responses:
+        '200':
+          description: News
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+  /v1/sessions/current/renew:
+    post:
+      operationId: renewSession
+      summary: Renew the session
+      x-accipiter-scopes:
+      - accipiter:query
+      - accipiter:discover
+      x-accipiter-since: 0.4.0
+      x-accipiter-stated-in: behavior/session/tickets.md
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: *id002
+      responses:
+        '200':
+          description: New session with its ticket
+          content:
+            application/json:
+              schema:
+                $ref: ../../contracts/schemas/session.schema.json
+        default: *id001
+  /v1/sessions/current/summary:
+    get:
+      operationId: sessionSummary
+      summary: Session summary
+      x-accipiter-scopes:
+      - accipiter:query
+      x-accipiter-since: 0.6.0
+      x-accipiter-stated-in: behavior/receipt/levels-and-functions.md
+      responses:
+        '200':
+          description: Signed summary (JWS)
+          content:
+            application/jose:
+              schema:
+                type: string
+        default: *id001
+  /v1/receipts/{id}:
+    get:
+      operationId: getReceipt
+      summary: Retrieve a receipt
+      x-accipiter-scopes:
+      - accipiter:query
+      x-accipiter-since: 0.3.0
+      x-accipiter-stated-in: behavior/receipt/levels-and-functions.md
+      parameters: *id003
+      responses:
+        '200':
+          description: Signed receipt (JWS)
+          content:
+            application/jose:
+              schema:
+                type: string
+        default: *id001
+  /v1/receipts/verify:
+    post:
+      operationId: verifyReceipt
+      summary: Verify a receipt
+      x-accipiter-scopes: []
+      x-accipiter-since: 0.6.0
+      x-accipiter-stated-in: behavior/receipt/levels-and-functions.md
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id002
+      responses:
+        '200':
+          description: Verdict
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+  /v1/receipts/compare:
+    post:
+      operationId: compareReceipts
+      summary: Compare two requests
+      x-accipiter-scopes:
+      - accipiter:query
+      - accipiter:audit
+      x-accipiter-since: 0.6.0
+      x-accipiter-stated-in: behavior/receipt/levels-and-functions.md
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id002
+      responses:
+        '200':
+          description: Differences
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+  /v1/receipts/{id}/full:
+    get:
+      operationId: getFullReceipt
+      summary: See the full receipt
+      x-accipiter-scopes:
+      - accipiter:audit
+      x-accipiter-since: 0.6.0
+      x-accipiter-stated-in: behavior/receipt/levels-and-functions.md
+      parameters: *id003
+      responses:
+        '200':
+          description: Auditor level
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+  /v1/receipts/{id}/technical:
+    get:
+      operationId: getTechnicalReceipt
+      summary: See the technical receipt
+      x-accipiter-scopes:
+      - accipiter:operate
+      x-accipiter-since: 0.6.0
+      x-accipiter-stated-in: behavior/receipt/levels-and-functions.md
+      parameters: *id003
+      responses:
+        '200':
+          description: Operator level
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+  /v1/catalog:
+    get:
+      operationId: getCatalog
+      summary: Catalog, complete or as a list
+      x-accipiter-scopes:
+      - accipiter:discover
+      x-accipiter-since: 0.8.0
+      x-accipiter-stated-in: behavior/discover/catalog.md
+      responses:
+        '200':
+          description: Catalog
+          content:
+            application/json:
+              schema:
+                $ref: ../../contracts/schemas/catalog.schema.json
+        default: *id001
+  /v1/catalog/element:
+    post:
+      operationId: getCatalogElement
+      summary: See one element
+      x-accipiter-scopes:
+      - accipiter:discover
+      x-accipiter-since: 0.8.0
+      x-accipiter-stated-in: behavior/discover/catalog.md
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id002
+      responses:
+        '200':
+          description: Element
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+  /v1/catalog/search:
+    post:
+      operationId: searchCatalog
+      summary: Search
+      x-accipiter-scopes:
+      - accipiter:discover
+      x-accipiter-since: 0.8.0
+      x-accipiter-stated-in: behavior/discover/search.md
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id002
+      responses:
+        '200':
+          description: Matches
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+  /v1/catalog/combinable:
+    post:
+      operationId: combinable
+      summary: What can be combined
+      x-accipiter-scopes:
+      - accipiter:discover
+      x-accipiter-since: 0.8.0
+      x-accipiter-stated-in: behavior/discover/catalog.md
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id002
+      responses:
+        '200':
+          description: Reachable datasets and fields
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+  /v1/catalog/changes:
+    get:
+      operationId: catalogChanges
+      summary: News of the model
+      x-accipiter-scopes:
+      - accipiter:discover
+      x-accipiter-since: 0.8.0
+      x-accipiter-stated-in: behavior/discover/values-and-freshness.md
+      responses:
+        '200':
+          description: Added, removed and changed
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+  /v1/values:
+    post:
+      operationId: fieldValues
+      summary: Values of a field
+      x-accipiter-scopes:
+      - accipiter:discover
+      - accipiter:query
+      x-accipiter-since: 0.8.0
+      x-accipiter-stated-in: behavior/discover/values-and-freshness.md
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id002
+      responses:
+        '200':
+          description: Values
+          content:
+            application/json:
+              schema:
+                $ref: ../../contracts/schemas/result.schema.json
+        default: *id001
+  /v1/values/search:
+    post:
+      operationId: searchValues
+      summary: Search by value
+      x-accipiter-scopes:
+      - accipiter:discover
+      - accipiter:query
+      x-accipiter-since: 0.8.0
+      x-accipiter-stated-in: behavior/discover/search.md
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id002
+      responses:
+        '200':
+          description: Matches
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+  /v1/freshness:
+    get:
+      operationId: freshness
+      summary: Freshness
+      x-accipiter-scopes:
+      - accipiter:discover
+      x-accipiter-since: 0.8.0
+      x-accipiter-stated-in: behavior/discover/values-and-freshness.md
+      responses:
+        '200':
+          description: Freshness per dataset
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+  /v1/capabilities:
+    get:
+      operationId: capabilities
+      summary: Capabilities
+      x-accipiter-scopes: []
+      x-accipiter-since: 0.8.0
+      x-accipiter-stated-in: behavior/discover/values-and-freshness.md
+      responses:
+        '200':
+          description: Capabilities
+          content:
+            application/json:
+              schema:
+                $ref: ../../contracts/schemas/capabilities.schema.json
+        default: *id001
+  /v1/explain:
+    post:
+      operationId: explain
+      summary: Explain
+      x-accipiter-scopes:
+      - accipiter:audit
+      - accipiter:operate
+      x-accipiter-since: 0.8.0
+      x-accipiter-stated-in: behavior/discover/values-and-freshness.md
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../../contracts/schemas/request.schema.json
+      responses:
+        '200':
+          description: Explanation of Menura
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+  /v1/audit/mine:
+    get:
+      operationId: myQueries
+      summary: My queries
+      x-accipiter-scopes:
+      - accipiter:query
+      x-accipiter-since: 0.5.0
+      x-accipiter-stated-in: behavior/audit/reading-and-expiry.md
+      responses:
+        '200':
+          description: Own request records
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+  /v1/audit/search:
+    post:
+      operationId: searchAudit
+      summary: Search the audit log
+      x-accipiter-scopes:
+      - accipiter:audit
+      x-accipiter-since: 0.5.0
+      x-accipiter-stated-in: behavior/audit/reading-and-expiry.md
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id002
+      responses:
+        '200':
+          description: Records, clear-text part
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+  /v1/audit/verify:
+    post:
+      operationId: verifyAudit
+      summary: Verify integrity
+      x-accipiter-scopes:
+      - accipiter:audit
+      x-accipiter-since: 0.5.0
+      x-accipiter-stated-in: behavior/audit/reading-and-expiry.md
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id002
+      responses:
+        '200':
+          description: Intact, or the first discrepancy
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+  /v1/usage:
+    get:
+      operationId: usage
+      summary: Usage statistics
+      x-accipiter-scopes:
+      - accipiter:operate
+      - accipiter:admin
+      x-accipiter-since: 0.5.0
+      x-accipiter-stated-in: behavior/audit/reading-and-expiry.md
+      responses:
+        '200':
+          description: Counts
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+  /v1/jobs:
+    post:
+      operationId: createJob
+      summary: Create a background query
+      x-accipiter-scopes:
+      - accipiter:query
+      - accipiter:background
+      x-accipiter-since: 0.11.0
+      x-accipiter-stated-in: behavior/jobs/background.md
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../../contracts/schemas/request.schema.json
+      responses:
+        '200':
+          description: Job
+          content:
+            application/json:
+              schema:
+                $ref: ../../contracts/schemas/job.schema.json
+        default: *id001
+    get:
+      operationId: listJobs
+      summary: List one's own jobs
+      x-accipiter-scopes:
+      - accipiter:query
+      x-accipiter-since: 0.11.0
+      x-accipiter-stated-in: behavior/jobs/background.md
+      responses:
+        '200':
+          description: Jobs
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+  /v1/jobs/{id}:
+    get:
+      operationId: getJob
+      summary: 'Status of a job (accepts Prefer: wait)'
+      x-accipiter-scopes:
+      - accipiter:query
+      x-accipiter-since: 0.11.0
+      x-accipiter-stated-in: behavior/jobs/background.md
+      parameters: *id003
+      responses:
+        '200':
+          description: Job
+          content:
+            application/json:
+              schema:
+                $ref: ../../contracts/schemas/job.schema.json
+        default: *id001
+    delete:
+      operationId: cancelJob
+      summary: Cancel a job
+      x-accipiter-scopes:
+      - accipiter:query
+      x-accipiter-since: 0.11.0
+      x-accipiter-stated-in: behavior/jobs/background.md
+      parameters: *id003
+      responses:
+        '200':
+          description: Cancelled
+        default: *id001
+  /v1/jobs/{id}/result:
+    get:
+      operationId: getJobResult
+      summary: Collect the result of a job
+      x-accipiter-scopes:
+      - accipiter:query
+      x-accipiter-since: 0.11.0
+      x-accipiter-stated-in: behavior/jobs/background.md
+      parameters: *id003
+      responses:
+        '200':
+          description: The result
+          content:
+            application/vnd.apache.arrow.stream: {}
+            application/json:
+              schema:
+                $ref: ../../contracts/schemas/result.schema.json
+        default: *id001
+  /v1/exports:
+    post:
+      operationId: createExport
+      summary: Create an export
+      x-accipiter-scopes:
+      - accipiter:query
+      - accipiter:export
+      x-accipiter-since: 0.11.0
+      x-accipiter-stated-in: behavior/jobs/export.md
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id002
+      responses:
+        '200':
+          description: Job
+          content:
+            application/json:
+              schema:
+                $ref: ../../contracts/schemas/job.schema.json
+        default: *id001
+  /v1/exports/{id}:
+    get:
+      operationId: getExport
+      summary: Status of an export
+      x-accipiter-scopes:
+      - accipiter:query
+      - accipiter:export
+      x-accipiter-since: 0.11.0
+      x-accipiter-stated-in: behavior/jobs/export.md
+      parameters: *id003
+      responses:
+        '200':
+          description: Job
+          content:
+            application/json:
+              schema:
+                $ref: ../../contracts/schemas/job.schema.json
+        default: *id001
+  /v1/exports/{id}/file:
+    get:
+      operationId: downloadExport
+      summary: Download an exported file
+      x-accipiter-scopes:
+      - accipiter:query
+      - accipiter:export
+      x-accipiter-since: 0.11.0
+      x-accipiter-stated-in: behavior/jobs/export.md
+      parameters: *id003
+      responses:
+        '200':
+          description: The file
+          content:
+            application/vnd.apache.parquet: {}
+            application/vnd.apache.arrow.file: {}
+        default: *id001
+  /v1/pages:
+    post:
+      operationId: createPages
+      summary: Create a set of pages
+      x-accipiter-scopes:
+      - accipiter:query
+      x-accipiter-since: 0.11.0
+      x-accipiter-stated-in: behavior/jobs/pages.md
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id002
+      responses:
+        '200':
+          description: Set of pages, with the first page if ready
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+  /v1/pages/{id}/{n}:
+    get:
+      operationId: getPage
+      summary: One page
+      x-accipiter-scopes:
+      - accipiter:query
+      x-accipiter-since: 0.11.0
+      x-accipiter-stated-in: behavior/jobs/pages.md
+      parameters:
+      - *id004
+      - name: n
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: The page
+          content:
+            application/vnd.apache.arrow.stream: {}
+            application/json:
+              schema:
+                $ref: ../../contracts/schemas/result.schema.json
+        default: *id001
+  /v1/admin/status:
+    get:
+      operationId: adminStatus
+      summary: Status
+      x-accipiter-scopes:
+      - accipiter:operate
+      x-accipiter-since: 0.12.0
+      x-accipiter-stated-in: behavior/admin/operations.md
+      responses:
+        '200':
+          description: Status
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+  /v1/admin/requests:
+    get:
+      operationId: adminRequests
+      summary: Requests queued or executing
+      x-accipiter-scopes:
+      - accipiter:operate
+      x-accipiter-since: 0.12.0
+      x-accipiter-stated-in: behavior/admin/operations.md
+      responses:
+        '200':
+          description: Requests
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+  /v1/admin/requests/{id}:
+    delete:
+      operationId: adminCancelRequest
+      summary: Cancel any request
+      x-accipiter-scopes:
+      - accipiter:operate
+      x-accipiter-since: 0.12.0
+      x-accipiter-stated-in: behavior/admin/operations.md
+      parameters: *id003
+      responses:
+        '200':
+          description: Cancelled
+        default: *id001
+  /v1/admin/alarms:
+    get:
+      operationId: adminAlarms
+      summary: Alarms
+      x-accipiter-scopes:
+      - accipiter:operate
+      x-accipiter-since: 0.12.0
+      x-accipiter-stated-in: behavior/admin/operations.md
+      responses:
+        '200':
+          description: Alarms
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+  /v1/admin/alarms/{id}/acknowledge:
+    post:
+      operationId: adminAcknowledgeAlarm
+      summary: Acknowledge an alarm
+      x-accipiter-scopes:
+      - accipiter:operate
+      x-accipiter-since: 0.12.0
+      x-accipiter-stated-in: behavior/admin/operations.md
+      parameters: *id003
+      responses:
+        '200':
+          description: Acknowledged
+        default: *id001
+  /v1/admin/config/reload:
+    post:
+      operationId: adminReloadConfig
+      summary: Reload the configuration
+      x-accipiter-scopes:
+      - accipiter:admin
+      x-accipiter-since: 0.12.0
+      x-accipiter-stated-in: behavior/admin/configuration.md
+      responses:
+        '200':
+          description: Reloaded
+        default: *id001
+  /v1/admin/models:
+    get:
+      operationId: adminListModels
+      summary: See the models
+      x-accipiter-scopes:
+      - accipiter:admin
+      x-accipiter-since: 0.3.0
+      x-accipiter-stated-in: behavior/admin/models.md
+      responses:
+        '200':
+          description: Registered versions
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+    post:
+      operationId: adminRegisterModel
+      summary: Register a model
+      x-accipiter-scopes:
+      - accipiter:admin
+      x-accipiter-since: 0.3.0
+      x-accipiter-stated-in: behavior/admin/models.md
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id002
+      responses:
+        '200':
+          description: Registered version
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+  /v1/admin/models/{version}/rehearse:
+    post:
+      operationId: adminRehearseModel
+      summary: Rehearse a model
+      x-accipiter-scopes:
+      - accipiter:admin
+      x-accipiter-since: 0.12.0
+      x-accipiter-stated-in: behavior/admin/models.md
+      parameters: &id005
+      - name: version
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+  /v1/admin/models/{version}/propose:
+    post:
+      operationId: adminProposeModel
+      summary: Propose a model for activation
+      x-accipiter-scopes:
+      - accipiter:admin
+      x-accipiter-since: 0.3.0
+      x-accipiter-stated-in: behavior/admin/models.md
+      parameters: *id005
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+  /v1/admin/models/{version}/approve:
+    post:
+      operationId: adminApproveModel
+      summary: Approve a proposed model
+      x-accipiter-scopes:
+      - accipiter:admin
+      x-accipiter-since: 0.3.0
+      x-accipiter-stated-in: behavior/admin/models.md
+      parameters: *id005
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+  /v1/admin/models/{version}/activate:
+    post:
+      operationId: adminActivateModel
+      summary: Activate a model
+      x-accipiter-scopes:
+      - accipiter:admin
+      x-accipiter-since: 0.3.0
+      x-accipiter-stated-in: behavior/admin/models.md
+      parameters: *id005
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+  /v1/admin/models/{version}/withdraw:
+    post:
+      operationId: adminWithdrawModel
+      summary: Withdraw a model
+      x-accipiter-scopes:
+      - accipiter:admin
+      x-accipiter-since: 0.12.0
+      x-accipiter-stated-in: behavior/admin/models.md
+      parameters: *id005
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+  /v1/admin/models/rollback:
+    post:
+      operationId: adminRollbackModel
+      summary: Roll back to the previous model
+      x-accipiter-scopes:
+      - accipiter:admin
+      x-accipiter-since: 0.12.0
+      x-accipiter-stated-in: behavior/admin/models.md
+      responses:
+        '200':
+          description: Rolled back
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+  /v1/admin/publications:
+    get:
+      operationId: adminPublications
+      summary: State of the data
+      x-accipiter-scopes:
+      - accipiter:operate
+      x-accipiter-since: 0.12.0
+      x-accipiter-stated-in: behavior/admin/operations.md
+      responses:
+        '200':
+          description: Publications adopted and rejected
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+  /v1/admin/cache:
+    get:
+      operationId: adminCache
+      summary: Usage of the cache
+      x-accipiter-scopes:
+      - accipiter:admin
+      x-accipiter-since: 0.7.0
+      x-accipiter-stated-in: behavior/cache.md
+      responses:
+        '200':
+          description: Usage
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+  /v1/admin/cache/purge:
+    post:
+      operationId: adminPurgeCache
+      summary: Purge the cache
+      x-accipiter-scopes:
+      - accipiter:admin
+      x-accipiter-since: 0.7.0
+      x-accipiter-stated-in: behavior/cache.md
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id002
+      responses:
+        '200':
+          description: Entries removed
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+  /v1/admin/warm-plan:
+    get:
+      operationId: adminGetWarmPlan
+      summary: Read the warm plan
+      x-accipiter-scopes:
+      - accipiter:admin
+      x-accipiter-since: 0.12.0
+      x-accipiter-stated-in: behavior/admin/operations.md
+      responses:
+        '200':
+          description: Warm plan
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+    put:
+      operationId: adminPutWarmPlan
+      summary: Replace the warm plan
+      x-accipiter-scopes:
+      - accipiter:admin
+      x-accipiter-since: 0.12.0
+      x-accipiter-stated-in: behavior/admin/operations.md
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id002
+      responses:
+        '200':
+          description: Replaced
+        default: *id001
+  /v1/admin/keys/{use}/rotate:
+    post:
+      operationId: adminRotateKey
+      summary: Rotate a key
+      x-accipiter-scopes:
+      - accipiter:admin
+      x-accipiter-since: 0.12.0
+      x-accipiter-stated-in: behavior/admin/operations.md
+      parameters: &id006
+      - name: use
+        in: path
+        required: true
+        schema:
+          enum:
+          - receipts
+          - tickets
+          - seals
+          - cache
+          - audit
+      responses:
+        '200':
+          description: Rotated
+        default: *id001
+  /v1/admin/keys/{use}/revoke:
+    post:
+      operationId: adminRevokeKey
+      summary: Revoke a key
+      x-accipiter-scopes:
+      - accipiter:admin
+      x-accipiter-since: 0.12.0
+      x-accipiter-stated-in: behavior/admin/operations.md
+      parameters: *id006
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id002
+      responses:
+        '200':
+          description: Revoked
+        default: *id001
+  /v1/admin/drain:
+    post:
+      operationId: adminDrain
+      summary: Drain this replica
+      x-accipiter-scopes:
+      - accipiter:admin
+      x-accipiter-since: 0.12.0
+      x-accipiter-stated-in: behavior/admin/operations.md
+      responses:
+        '200':
+          description: Draining
+        default: *id001
+  /v1/admin/repeat:
+    post:
+      operationId: adminRepeat
+      summary: Repeat a past request
+      x-accipiter-scopes:
+      - accipiter:audit
+      x-accipiter-since: 0.12.0
+      x-accipiter-stated-in: behavior/admin/repeat.md
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id002
+      responses:
+        '200':
+          description: Verdict, fingerprints and row counts
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+  /v1/openapi.json:
+    get:
+      operationId: getOpenApi
+      summary: This description
+      x-accipiter-scopes: []
+      x-accipiter-since: 0.3.0
+      x-accipiter-stated-in: doors/api/endpoints.md
+      responses:
+        '200':
+          description: OpenAPI 3.1 document
+          content:
+            application/json:
+              schema: *id002
+        default: *id001
+  /.well-known/oauth-protected-resource:
+    get:
+      operationId: resourceMetadata
+      summary: Protected resource metadata (RFC 9728)
+      security: []
+      x-accipiter-scopes: []
+      x-accipiter-since: 0.2.0
+      x-accipiter-stated-in: behavior/identity/responses.md
+      responses:
+        '200':
+          description: Metadata
+          content:
+            application/json:
+              schema: *id002
+  /.well-known/accipiter-receipt-keys:
+    get:
+      operationId: receiptKeys
+      summary: Public keys that sign receipts (JWKS)
+      security: []
+      x-accipiter-scopes: []
+      x-accipiter-since: 0.3.0
+      x-accipiter-stated-in: behavior/receipt/user-receipt.md
+      responses:
+        '200':
+          description: JWKS
+          content:
+            application/json:
+              schema: *id002
+  /healthz:
+    get:
+      operationId: healthz
+      summary: Liveness
+      security: []
+      x-accipiter-scopes: []
+      x-accipiter-since: 0.2.0
+      x-accipiter-stated-in: doors/api/transport.md
+      responses:
+        '200':
+          description: Alive
+  /readyz:
+    get:
+      operationId: readyz
+      summary: Readiness
+      security: []
+      x-accipiter-scopes: []
+      x-accipiter-since: 0.2.0
+      x-accipiter-stated-in: doors/api/transport.md
+      responses:
+        '200':
+          description: Ready
+        '503':
+          description: Not ready
+components:
+  securitySchemes:
+    accessToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: OAuth 2.1 access token (behavior/identity/). DPoP-bound tokens use the DPoP scheme (IDN-10.3).

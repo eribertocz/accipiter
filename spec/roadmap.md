@@ -1,0 +1,137 @@
+# Roadmap
+
+## Purpose
+
+The order in which Accipiter is built, from 0.1.0 to the MVP (1.0.0): what enters each version,
+the gates a version must pass, what it needs from Menura and Mergus, and what 1.0.0 guarantees.
+
+## Depends on
+
+[`engineering/testing.md`](engineering/testing.md), [`engineering/continuous-integration.md`](engineering/continuous-integration.md), [`contracts/README.md`](contracts/README.md) (CON-1.5), [`behavior/errors.md`](behavior/errors.md) (ERR-3).
+
+## RDM-1 Principles
+
+- **RDM-1.1.** Versions follow semantic versioning. Before 1.0.0, a minor version MAY change the contracts, and each change is recorded in its release notes (CON-1.5). From 1.0.0, the contracts are frozen in major version 1.
+- **RDM-1.2.** A version is released only when **all** of its gates (RDM-3) pass in CI.
+- **RDM-1.3.** Every version leaves something usable end to end. No version delivers half a function.
+- **RDM-1.4.** **Security is not postponed.** From the first version that delivers data (0.3.0), every piece of data leaves with: a validated identity (`behavior/identity/`), start and end records in the audit log, and a signed receipt. No version relaxes a security rule to arrive sooner.
+- **RDM-1.5.** The order of the versions does not change without the maintainer's approval.
+
+## RDM-2 Path to the MVP
+
+| Version | What enters | Specification | What can be done at the end |
+|---|---|---|---|
+| 0.1.0 | Repository, CI, architecture rules, contracts with schemas and examples, configuration and its validation, `accipiter check` | `architecture/components.md`, `contracts/`, `engineering/`, `behavior/admin/configuration.md` (part) | Validate contracts and configurations |
+| 0.2.0 | **Full identity:** issuers, validation, ceilings, scopes, roles and attributes, RFC 9728 metadata, attack catalog, simulator, development mode; the transport of the API door, so that there is something to accept or reject | `behavior/identity/`, `doors/api/transport.md` | Accept or reject any request correctly |
+| 0.3.0 | **First query:** ten-stage request path, errors, basic API door (`/v1/query`), DuckDB executor with one worker process, limits per query and per user, start and end records, signed user-level receipt; registering and activating a model; one publication adopted at start-up, over live sources; object storage, secrets and observability | `architecture/` (rest), `behavior/admin/models.md` (part), `behavior/request-path.md`, `behavior/errors.md`, `executors/duckdb*.md`, `behavior/limits/basic.md`, `doors/api/` (part), `behavior/audit/records.md`, `behavior/receipt/user-receipt.md`, `behavior/receipt/result-fingerprint.md` | The first number, over test data, with its receipt |
+| 0.4.0 | **Session and real Mergus data:** tickets, adoption of publications, reads pinned by catalog, `readable_until`, live tables | `behavior/session/` | Read real Mergus data, all from the same moment |
+| 0.5.0 | **Full audit log:** chain, seals, encrypted sealed part, personal-data marks, reading, verification and expiry | `behavior/audit/` | Audit everything that happened |
+| 0.6.0 | **Full receipt:** auditor and operator levels, verify, compare, session summary, key rotation and revocation | `behavior/receipt/` | Show where every number comes from |
+| 0.7.0 | **Cache:** two tiers, encryption, partition by engine, withdrawn publication, purge | `behavior/cache.md` | Answer at once what was already computed |
+| 0.8.0 | **Discover:** catalog, search, what can be combined, values, search by value, freshness, news, capabilities, explain | `behavior/discover/` | Know what can be asked |
+| 0.9.0 | **Lanes and fairness:** six lanes, process groups, fair queuing, quotas, circuit breaker, slow clients | `behavior/limits/` | Serve many without one delaying another |
+| 0.10.0 | **MCP door** | `doors/mcp.md`, `doors/mcp-tools.md` | An AI agent can query |
+| 0.11.0 | **Jobs:** background, export, pages, batch, check and estimate, warm | `behavior/jobs/`, `doors/api/` (rest) | Heavy reports and instant dashboards |
+| 0.12.0 | **Administer and repeat:** rehearsal, rollback and withdrawal of models, repeat, status, alarms, configuration reload, key rotation, maintenance and backup | `behavior/admin/` | Operate safely and audit in depth |
+| 0.13.0 | **ClickHouse:** executor, option C for the version, live tables | `executors/clickhouse.md` | Use the second data store |
+| 0.14.0 | **SQL door:** Flight SQL and ADBC | `doors/sql.md` | An analyst can query from Python |
+| 0.15.0 | **Hardening:** measured performance targets, continuous garbage requests, injected failures, coexistence of versions, full parity tests | `engineering/performance.md`, `engineering/testing.md` | Release candidate |
+| **1.0.0** | Nothing new. Every gate; contracts frozen | — | **MVP** |
+
+- **RDM-2.1.** "Part" and "rest" in the specification column mean: the rules of those files the version needs. Exactly which rules is stated by the coverage scope of each version (RDM-3.2), which is the authority: every rule enters exactly one version.
+
+## RDM-3 Gates
+
+- **RDM-3.1.** A version closes only when its gates pass. 1.0.0 needs all of them.
+
+| Gate | Checkable criterion | Since |
+|---|---|---|
+| **Conformance** | Every rule in the version's scope has at least one passing test (TST-1.1), and every row of the "Test cases" tables of its files is a passing test | 0.1.0 |
+| **Security** | The whole attack catalog; the isolation and silence tests (TST-2.4, TST-2.5) of everything the version delivers | 0.2.0 |
+| **Traceability** | No data leaves without a start record and a signed receipt; a test checks it with the audit log down and with the signing key unreachable | 0.3.0 |
+| **Fidelity** | The Menura conformance suite, run through Accipiter's executors, gives the expected results (EXD-8, EXC-7.2) | 0.3.0 |
+| **Consistency** | Publications during sessions, a withdrawn publication and a defective publication (TST-2.8) | 0.4.0 |
+| **Reproduction** | A repeat gives the same fingerprint; a receipt verifies with third-party tools; an altered audit log is detected (TST-2.9) | 0.6.0 |
+| **Parity** | Same values, fingerprint and rejection through every door that exists in the version (TST-2.6) | 0.10.0 |
+| **Injected failures** | TST-2.11 for what the version delivers | 0.9.0 |
+| **Compatibility** | Every contract example validates against its schema; version N+1 reads tickets, receipts, cache entries, jobs and audit log written by N (ADM-8.3) | 0.4.0 |
+| **Platforms** | Build and tests on the four platforms of TEC-1.5, with the same fingerprints (TEC-1.6) | 0.1.0 |
+| **Performance** | The targets of OPS-7 measured and met | 0.15.0 |
+
+- **RDM-3.2.** **Coverage scope.** Every version declares, in a repository file (`spec/coverage/<version>.md`), the list of rules that enter it. The conformance gate is checked against that list. A rule enters the scope when its function is implemented; it never leaves it.
+
+## RDM-4 What each version leaves out
+
+- **RDM-4.1.** Before 1.0.0, a function that does not yet exist in the version answers `ACC_NOT_YET_AVAILABLE`, naming the function and the version that will add it. A function never answers partially, nor without a rule it needs.
+- **RDM-4.2.** A door that does not yet exist does not listen on its port.
+- **RDM-4.3.** If a function depends on a later version, it is delivered in its minimal form only if that form meets every rule that applies to it. For example: without the cache (before 0.7.0), no result is stored; without lanes (before 0.9.0), every request goes to one lane with the general limits; without sessions (before 0.4.0), every request is pinned on its own (REC-5.2).
+- **RDM-4.4.** `ACC_NOT_YET_AVAILABLE` disappears in 1.0.0. What 1.0.0 does not offer answers with the codes of the RDM-6 table.
+
+## RDM-5 Dependencies on Menura and Mergus
+
+| Accipiter version | Needs | From | Status (2026-11-28) |
+|---|---|---|---|
+| 0.3.0 | Executor contract (EXE), with EXE-1.2 corrected | Menura 1.2.0 | Accepted; in development |
+| 0.4.0 | JSON Schema of the manifest with examples; `catalogs[]`, `freshness`, `readable_until`, pins | Mergus, first issue of its phase 0.5 | Decided (decisions 0054 and 0055 of Mergus) |
+| 0.5.0 | Personal-data tags per column in the manifest; `dependencies` | Mergus (MG-REQ-1037); Menura | Defined; form of the tag **[To verify]** |
+| 0.7.0 | Withdrawn-publication marker | Mergus phase 0.7 (MG-REQ-0256) | Defined |
+| 0.7.0 | Cache separation by engine, declared | Menura 1.2.0 | Accepted |
+| 0.8.0 | Metrics per dataset in `describe`; `sources` in `dependencies` | Menura 1.2.0 | Accepted |
+| 0.8.0, later | Stable identifier `id`; `business` extension | Menura 1.3.0 | Accepted; activated without changing rules |
+| 0.13.0 | ClickHouse dialect | Menura 1.1.0 | Published |
+| After the MVP | Versioned tables in ClickHouse | Mergus phase 1.5 (MG-REQ-0244) | Decided |
+| After the MVP | Parameters in the SQL form | Menura 1.4.0 | On its roadmap |
+
+- **RDM-5.1.** If a dependency is not published when Accipiter reaches that version, development runs against the already merged specification of the other module and against the examples that module publishes, never against examples written by Accipiter (TST-3.5). The Accipiter version is not released until the dependency is published and its tests pass against it.
+- **RDM-5.2.** Every Accipiter version declares the exact Menura versions it supports and the contract versions of the Mergus manifest it reads.
+
+## RDM-6 What 1.0.0 guarantees
+
+| Guaranteed | Not offered in 1.0.0 (rejected with an error, never answered differently) |
+|---|---|
+| Three doors: full API, read-only MCP, Flight SQL with ADBC | PostgreSQL, MySQL, JDBC, ODBC, DAX, MDX, GraphQL |
+| OAuth 2.1 with several issuers, ceilings and scopes; DPoP in the API | mTLS; users or passwords of its own |
+| Sessions that pin model, publication, "today" and time zone | Mixing publications in one session |
+| Signed receipt in three levels; exact repeat inside the Mergus window | Repeating outside the window or over live tables |
+| Chained and sealed audit log | — |
+| Cache with no time expiry for versioned data | Cache of live tables |
+| DuckDB over DuckLake with pinned reads; ClickHouse with live tables | Iceberg, Delta and loose Parquet files (`ACC_EXD_PIN_KIND_UNSUPPORTED`); remote DuckDB server (Quack) |
+| Six lanes with fair queuing and quotas | — |
+| Jobs, export to Parquet and Arrow, pages, batch, warm | CSV and spreadsheets; notifications to external addresses |
+| Contracts frozen in major version 1 | — |
+
+## RDM-7 After the MVP
+
+| Version | Content | Depends on |
+|---|---|---|
+| 1.1.0 | Versioned tables in ClickHouse: cache, repeat and sessions in the past | Mergus phase 1.5 |
+| 1.2.0 | Pins `iceberg_snapshot`, `delta_version`, `parquet_files` and `connect` | — |
+| 1.3.0 | Parameters in prepared statements of the SQL door | Menura 1.4.0 |
+| 1.x | MCP tasks extension; `PollFlightInfo` in the SQL door | Support in the SDKs |
+| 1.x | Remote DuckDB executor (Quack) | Maturity of Quack |
+| 1.x | Signing keys in a hardware security module or a key service (OPS-4.4) | — |
+| 1.x | Shared state server, if per-replica limits are not enough (OPS-3.4) | The maintainer's decision |
+| 1.x | mTLS | — |
+
+The applications that use Accipiter (Ceyx, Nucifraga, a connector for Power BI) have their own
+roadmaps in their repositories.
+
+## Fields, configuration and codes
+
+The class `not_implemented` belongs to the ERR-3 table: HTTP 501, gRPC `UNIMPLEMENTED`.
+
+| Code | Rule | Class |
+|---|---|---|
+| `ACC_NOT_YET_AVAILABLE` | RDM-4.1 | `not_implemented` |
+
+## Test cases
+
+| # | Case | Expected result | Rule |
+|---|---|---|---|
+| 1 | Requesting an export in 0.3.0 | `ACC_NOT_YET_AVAILABLE`, naming 0.11.0 | RDM-4.1 |
+| 2 | Connecting to the MCP door in 0.9.0 | The port does not listen | RDM-4.2 |
+| 3 | A query in 0.3.0 with the audit log down | No data leaves | RDM-1.4 |
+| 4 | A query in 0.3.0 | Carries a signed receipt | RDM-1.4 |
+| 5 | A repeated request in 0.5.0, without the cache | Runs twice; nothing stored | RDM-4.3 |
+| 6 | A rule of the scope with no test | CI fails | RDM-3.2 |
+| 7 | 1.0.0 receives a request with an Iceberg pin | `ACC_EXD_PIN_KIND_UNSUPPORTED` | RDM-6 |

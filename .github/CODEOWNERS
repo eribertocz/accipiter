@@ -1,0 +1,12 @@
+# Owners of every path. Changes to these paths require the maintainer's approval (FLU-9.1).
+*                       @eribertocz
+/spec/                  @eribertocz
+/.github/               @eribertocz
+/scripts/ci/            @eribertocz
+/deny.toml              @eribertocz
+/clippy.toml            @eribertocz
+/rustfmt.toml           @eribertocz
+/size-exceptions.toml   @eribertocz
+/AGENTS.md              @eribertocz
+/CLAUDE.md              @eribertocz
+/.claude/               @eribertocz

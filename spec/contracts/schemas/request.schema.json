@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://accipiter.example/contracts/request/1.0.0",
+  "title": "Request (REC-2)",
+  "type": "object",
+  "required": [
+    "contract",
+    "contract_version"
+  ],
+  "properties": {
+    "contract": {
+      "const": "accipiter.request"
+    },
+    "contract_version": {
+      "type": "string",
+      "pattern": "^1\\.\\d+\\.\\d+$"
+    },
+    "query": {
+      "type": "object"
+    },
+    "sql": {
+      "type": "string",
+      "minLength": 1
+    },
+    "time_zone": {
+      "type": "string",
+      "minLength": 1
+    },
+    "reference_time": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "session": {
+      "type": "string",
+      "minLength": 1
+    },
+    "result_format": {
+      "enum": [
+        "arrow",
+        "json"
+      ],
+      "default": "arrow"
+    },
+    "idempotency_key": {
+      "type": "string",
+      "pattern": "^[\\x20-\\x7E]{1,128}$"
+    },
+    "allow_background": {
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "additionalProperties": false,
+  "oneOf": [
+    {
+      "required": [
+        "query"
+      ]
+    },
+    {
+      "required": [
+        "sql"
+      ]
+    }
+  ]
+}
