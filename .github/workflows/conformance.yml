@@ -52,14 +52,13 @@ jobs:
       - name: Install just
         if: steps.tools.outputs.cache-hit != 'true'
         run: cargo install --locked "just@${JUST_VERSION}"
-      - name: Cache the cargo registry and the build directory
+      - name: Cache the cargo registry
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-            target
-          key: build-${{ runner.os }}-${{ runner.arch }}-${{ matrix.check }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          key: registry-${{ runner.os }}-${{ runner.arch }}-${{ matrix.check }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
       - name: Run the check
         run: just "${{ matrix.check }}"
