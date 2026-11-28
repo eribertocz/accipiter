@@ -50,4 +50,4 @@ new decision supersedes it.
 | 0032 | [One point of contact](0032-single-point-of-contact.md) | Maintainer, 2026-11-28 | FLU-1.0, FLU-7.3 |
 | 0033 | [Automatic follow-up by the specification author](0033-automatic-follow-up.md) | Maintainer, 2026-11-28 | FLU-12 |
 | 0034 | [Economy of implementation sessions](0034-economy-of-implementation-sessions.md) | Maintainer, 2026-11-28 | FLU-13 |
-| 0035 | [What 0.2.0 and 0.3.0 need to stand on their own](0035-versions-stand-on-their-own.md) | Specification author; to be confirmed by the maintainer, 2026-11-28 | RDM-2, RDM-3.2 |
+| 0035 | [What 0.2.0 and 0.3.0 need to stand on their own](0035-versions-stand-on-their-own.md) | Specification author (technical decision, FLU-11.1), 2026-11-28 | RDM-2, RDM-3.2 |

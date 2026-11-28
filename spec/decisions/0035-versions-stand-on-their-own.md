@@ -1,6 +1,6 @@
 # 0035 — What 0.2.0 and 0.3.0 need to stand on their own
 
-**Decided by:** Specification author; to be confirmed by the maintainer. **Date:** 2026-11-28. **Status:** accepted.
+**Decided by:** Specification author (technical decision, FLU-11.1). **Date:** 2026-11-28. **Status:** accepted.
 
 ## Context
 
