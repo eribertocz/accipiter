@@ -7,7 +7,7 @@ run := "python3 scripts/ci/run.py"
 check:
     #!/usr/bin/env bash
     status=0
-    for name in format lint unsafe size test dependencies dependency-graph; do
+    for name in format lint unsafe size test dependencies dependency-graph spec-structure; do
         just "$name" || status=1
     done
     exit "$status"
@@ -39,3 +39,7 @@ dependencies:
 # Dependency direction between crates (ENG-2.1 to ENG-2.5).
 dependency-graph:
     @{{run}} dependency-graph "python3 scripts/ci/check_dependency_graph.py"
+
+# Structure of the specification: index, examples, template, size, references, coverage (CNV).
+spec-structure:
+    @{{run}} spec-structure "python3 scripts/build_index.py --check" "python3 scripts/check_examples.py" "python3 scripts/ci/check_spec_structure.py"
