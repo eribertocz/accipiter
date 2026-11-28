@@ -1,0 +1,5 @@
+# Fixture policy.
+
+# approved-direct-dependencies-begin
+# - serde: Serialization (TEC-3).
+# approved-direct-dependencies-end

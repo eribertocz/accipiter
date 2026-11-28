@@ -1,0 +1,10 @@
+[package]
+name = "accipiter-ports"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+accipiter-contracts = { path = "../accipiter-contracts" }
+
+[dev-dependencies]
+proptest = "=1.9.0"

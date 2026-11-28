@@ -1,0 +1,64 @@
+# Dependency policy of Accipiter (TEC-2, TEC-6, OPS-6), checked by `just dependencies`.
+# This file belongs to the maintainer (CODEOWNERS): only the maintainer approves a dependency,
+# a license or a source (TEC-2.1 item 5, TEC-6.3, OPS-6.1).
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+# Known vulnerabilities are always denied in version 2 of this table (TEC-2.3).
+yanked = "deny"
+unmaintained = "all"
+unsound = "all"
+ignore = []
+
+[licenses]
+version = 2
+# Exactly the allowed list of TEC-6.2. No copyleft license.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+]
+confidence-threshold = 0.93
+# TEC-6.2: the OpenSSL license is allowed only where `aws-lc-rs` uses it.
+exceptions = [
+    { crate = "aws-lc-rs", allow = ["OpenSSL"] },
+    { crate = "aws-lc-sys", allow = ["OpenSSL"] },
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# TEC-3.1: all cryptography goes through `aws-lc-rs`; two cryptographic libraries are never mixed.
+deny = [
+    { crate = "ring", reason = "TEC-3.1: the only cryptographic library is aws-lc-rs" },
+    { crate = "openssl", reason = "TEC-3.1: the only cryptographic library is aws-lc-rs" },
+    { crate = "openssl-sys", reason = "TEC-3.1: the only cryptographic library is aws-lc-rs" },
+    { crate = "boring", reason = "TEC-3.1: the only cryptographic library is aws-lc-rs" },
+    { crate = "aws-lc-rs", deny-multiple-versions = true, reason = "TEC-3.1: one version of the cryptographic library" },
+    { crate = "aws-lc-sys", deny-multiple-versions = true, reason = "TEC-3.1: one version of the cryptographic library" },
+]
+
+[sources]
+# crates.io only (OPS-6.1).
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
+
+# Approved direct dependencies (TEC-2.1 item 5, OPS-6.1).
+#
+# cargo-deny has no setting for direct dependencies only, so this list is read by
+# `scripts/ci/check_approved_dependencies.py`. Every direct dependency that a workspace crate
+# declares, other than another workspace crate, MUST be named here, or `just dependencies` fails.
+# Format: one line per crate, between the two markers, `# - <crate name>: <reason>`.
+# The list holds only the crates the workspace uses. In 0.1.0 it is empty.
+#
+# approved-direct-dependencies-begin
+# approved-direct-dependencies-end

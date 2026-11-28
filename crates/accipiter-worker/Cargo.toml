@@ -1,0 +1,18 @@
+[package]
+name = "accipiter-worker"
+description = "Binary of one worker process"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "accipiter-worker"
+path = "src/main.rs"
+
+[dependencies]
+accipiter-executor-duckdb.workspace = true
+
+[lints]
+workspace = true

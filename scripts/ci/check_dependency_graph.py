@@ -1,0 +1,112 @@
+"""Check `dependency-graph`: the dependencies between crates follow ENG-2 (ENG-2.1 to ENG-2.5).
+
+The allowed edges are those of the ENG-2 diagram of `spec/architecture/components.md`:
+
+    contracts <- ports <- { components }        contracts <- ports <- core
+    core <- { doors }                           { all } <- program
+    worker <- executor-duckdb (the worker binary uses the executor)
+
+Every edge between workspace crates that the diagram does not draw fails, and so does every cycle.
+Only `accipiter-semantic` may depend on `menura-core`.
+"""
+import sys
+
+import workspace
+
+CONTRACTS = "accipiter-contracts"
+PORTS = "accipiter-ports"
+CORE = "accipiter-core"
+SEMANTIC = "accipiter-semantic"
+MENURA = "menura-core"
+COMPONENTS = frozenset(
+    f"accipiter-{name}"
+    for name in (
+        "identity", "session", "semantic", "limits", "cache", "receipt", "audit",
+        "catalog", "jobs", "storage", "executor-duckdb", "executor-clickhouse",
+    )
+)
+DOORS = frozenset({"accipiter-door-api", "accipiter-door-mcp", "accipiter-door-sql"})
+PROGRAM = "accipiter-program"
+WORKER = "accipiter-worker"
+TOOLING = frozenset({"accipiter-conformance", "accipiter-benchmarks"})
+SHIPPED_LIBRARIES = frozenset({CONTRACTS, PORTS, CORE}) | COMPONENTS | DOORS
+ALLOWED = {
+    CONTRACTS: frozenset(),
+    PORTS: frozenset({CONTRACTS}),
+    CORE: frozenset({CONTRACTS, PORTS}),
+    PROGRAM: SHIPPED_LIBRARIES,
+    WORKER: frozenset({"accipiter-executor-duckdb"}),
+    **{component: frozenset({CONTRACTS, PORTS}) for component in COMPONENTS},
+    **{door: frozenset({CORE, CONTRACTS}) for door in DOORS},
+    **{tool: frozenset() for tool in TOOLING},
+}
+
+
+def edge_violation(source, target):
+    """Return the message for an edge between workspace crates, or None if ENG-2 allows it."""
+    if source not in ALLOWED:
+        return None
+    if target in ALLOWED[source]:
+        return None
+    if source in DOORS:
+        return f"ENG-2.3: {source} depends on {target}; a door depends only on core and contracts"
+    if source == CORE:
+        return f"ENG-2.2: {source} depends on {target}; core depends only on contracts and ports"
+    if source in COMPONENTS and target in COMPONENTS:
+        return f"ENG-2.4: {source} depends on {target}; components do not depend on each other"
+    return f"ENG-2.1: {source} depends on {target}, an edge the ENG-2 diagram does not draw"
+
+
+def find_cycles(graph):
+    """Return each cycle of the graph once, as a list of crate names, in a stable order."""
+    cycles, state = [], {}
+
+    def visit(node, path):
+        state[node] = "open"
+        path.append(node)
+        for target in sorted(graph.get(node, ())):
+            if state.get(target) == "open":
+                cycles.append(path[path.index(target):] + [target])
+            elif target not in state:
+                visit(target, path)
+        path.pop()
+        state[node] = "closed"
+
+    for node in sorted(graph):
+        if node not in state:
+            visit(node, [])
+    return cycles
+
+
+def violations(root):
+    """Return one message per violation of ENG-2 in the workspace at `root`."""
+    _, crates = workspace.load(root)
+    members = {crate.name for crate in crates}
+    graph, messages = {}, []
+    for crate in crates:
+        if crate.name not in ALLOWED:
+            messages.append(f"ENG-2.1: {crate.name} is not a crate of the ENG-2 table")
+        names = sorted({dependency.name for dependency in crate.dependencies})
+        if MENURA in names and crate.name != SEMANTIC:
+            messages.append(f"ENG-2.5: {crate.name} depends on {MENURA}; only {SEMANTIC} may")
+        graph[crate.name] = [name for name in names if name in members]
+        for target in graph[crate.name]:
+            message = edge_violation(crate.name, target)
+            if message:
+                messages.append(message)
+    for cycle in find_cycles(graph):
+        messages.append("ENG-2.1: dependency cycle " + " -> ".join(cycle))
+    return messages
+
+
+def main(arguments):
+    """Entry point: print the violations and return 1 if there is any."""
+    messages = violations(workspace.root_from_arguments(arguments))
+    if messages:
+        print("\n".join(messages))
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

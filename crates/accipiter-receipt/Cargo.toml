@@ -1,0 +1,15 @@
+[package]
+name = "accipiter-receipt"
+description = "Build, sign and verify receipts; the result fingerprint"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+accipiter-contracts.workspace = true
+accipiter-ports.workspace = true
+
+[lints]
+workspace = true

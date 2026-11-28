@@ -1,0 +1,41 @@
+# Repository tasks. Each check prints one line, `ok <name>` or `FAIL <name>`, and only a
+# failure prints its detail (FLU-13.5).
+
+run := "python3 scripts/ci/run.py"
+
+# Run every check, in order, and fail if any of them fails.
+check:
+    #!/usr/bin/env bash
+    status=0
+    for name in format lint unsafe size test dependencies dependency-graph; do
+        just "$name" || status=1
+    done
+    exit "$status"
+
+# Code format (ENG-3.3).
+format:
+    @{{run}} format "cargo fmt --all --check"
+
+# Lints as errors (ENG-3.2 to ENG-3.5, TEC-1.4).
+lint:
+    @{{run}} lint "cargo clippy --locked --all-targets -- -D warnings"
+
+# Every crate root forbids unsafe code (ENG-3.1, TEC-1.3).
+unsafe:
+    @{{run}} unsafe "python3 scripts/ci/check_unsafe.py"
+
+# File size limits (ENG-3.5).
+size:
+    @{{run}} size "python3 scripts/ci/check_size.py"
+
+# Rust tests and the unit tests of the checks.
+test:
+    @{{run}} test "cargo test --locked --all-targets" "python3 scripts/ci/tests/run_tests.py"
+
+# Dependency policy and the approved list (TEC-2, TEC-6, OPS-6).
+dependencies:
+    @{{run}} dependencies "cargo deny --locked check" "python3 scripts/ci/check_approved_dependencies.py"
+
+# Dependency direction between crates (ENG-2.1 to ENG-2.5).
+dependency-graph:
+    @{{run}} dependency-graph "python3 scripts/ci/check_dependency_graph.py"

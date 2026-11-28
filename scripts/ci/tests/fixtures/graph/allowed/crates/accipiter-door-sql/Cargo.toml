@@ -1,0 +1,8 @@
+[package]
+name = "accipiter-door-sql"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+accipiter-core = { path = "../accipiter-core" }
+accipiter-contracts = { path = "../accipiter-contracts" }
