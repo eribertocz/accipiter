@@ -54,3 +54,4 @@ new decision supersedes it.
 | 0036 | [Canonical JSON (RFC 8785) implemented inside Accipiter](0036-canonical-json-implemented-inside.md) | Specification author (technical decision, FLU-11.1), 2026-11-28 | TEC-4 |
 | 0037 | [Tools for garbage requests and the bill of materials](0037-fuzzing-and-bill-of-materials-tools.md) | Specification author (technical decision, FLU-11.1), 2026-11-28 | TEC-5, CIN-3, CIN-4 |
 | 0038 | [The error-registry check enters 0.1.0](0038-error-registry-check-in-0-1-0.md) | Specification author (technical decision, FLU-11.1), 2026-11-28 | ERR-1.2, RDM-3.2 |
+| 0039 | [The scope check reads the files of the linked issue](0039-scope-check-reads-issue-files.md) | Specification author (technical decision, FLU-11.1), 2026-11-28 | CIN-3.5, CIN-3.6 |
