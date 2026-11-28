@@ -64,7 +64,7 @@ lock file of the repository is the source of truth.
 | What | Why there is no dependency | Tested against |
 |---|---|---|
 | Access token validation and JWS signing | The most used Rust crate declares itself passively maintained (decision 0026) | Examples of RFC 7515 and RFC 8037; the attack catalog |
-| Canonical JSON (RFC 8785) | No crate found that meets TEC-2.1 **[To verify]** | Examples of RFC 8785 |
+| Canonical JSON (RFC 8785) | The crates that exist are each maintained by one person, which fails TEC-2.1 (decision 0036) [Verified: crates.io and GitHub, 2026-11-28] | Examples of RFC 8785 |
 | LtHash32 (result fingerprint) | No official Rust crate | Test vectors of the reference implementation (Folly) |
 | Typo-tolerant search (discover) | An edit distance over short texts | Own cases |
 
@@ -79,8 +79,8 @@ lock file of the repository is the source of truth.
 | `clippy` | Static analysis, warnings as errors | Rust project |
 | `cargo-deny` | Licenses, sources, duplicate versions and security advisories | Embark Studios |
 | `just` | Repository tasks | Community; also used by Menura |
-| `cargo-fuzz` | Garbage requests (TST-2.13) **[To verify]** | rust-fuzz organization |
-| CycloneDX generator | Bill of materials of each release **[To verify]** | OWASP CycloneDX |
+| `cargo-fuzz` | Garbage requests (TST-2.13); needs a pinned nightly compiler and runs on Linux x86-64 only (TEC-5.3) [Verified: github.com/rust-fuzz/cargo-fuzz, 2026-11-28] | rust-fuzz organization |
+| `cargo-cyclonedx` | Bill of materials of each release, CycloneDX 1.5 in JSON [Verified: github.com/CycloneDX/cyclonedx-rust-cargo, 2026-11-28] | CycloneDX (OWASP Foundation) |
 | GitHub artifact attestations | Signature and provenance of each release (SLSA level 2, Sigstore) | GitHub |
 | Keycloak and a second provider | Identity in tests (TST-3.2) | Keycloak (CNCF) |
 | An MCP client of a tier 1 official SDK, and the MCP conformance suite | Tests of the MCP door | MCP project |
@@ -89,6 +89,7 @@ lock file of the repository is the source of truth.
 
 - **TEC-5.1.** Tools are pinned by version too, in the repository or in CI.
 - **TEC-5.2.** **API description.** The OpenAPI 3.1 file is written by hand as a contract, and a test checks that every route of the code is in it and the reverse (API-8, decision 0027).
+- **TEC-5.3.** **Nightly compiler.** Only the `fuzz` job of CI uses a nightly compiler, pinned to an exact date, on Linux x86-64. Building, testing and releasing MUST use the stable compiler of TEC-1.1 (decision 0037).
 
 ## TEC-6 Licenses
 
@@ -142,5 +143,5 @@ lock file of the repository is the source of truth.
 
 ## Open verification
 
-- TEC-4: a canonical JSON crate that meets TEC-2.1; whether `aws-lc-rs` offers BLAKE2xb.
-- TEC-5: `cargo-fuzz`, the official CycloneDX generator for Rust, and the object store used in tests.
+- TEC-4.2: whether `aws-lc-rs` offers BLAKE2xb.
+- TEC-5: the object store used in tests.
