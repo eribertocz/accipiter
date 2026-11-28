@@ -124,7 +124,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | CFS-1 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-1.1, CFS-1.2, CFS-1.3, CFS-1.4 |
 | CFS-2 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-2.1, CFS-2.2 |
 | CFS-3 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-3.1, CFS-3.2, CFS-3.3, CFS-3.4, CFS-3.5, CFS-3.6, CFS-3.7, CFS-3.8, CFS-3.9, CFS-3.10, CFS-3.11 |
-| CFS-4 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-4.1, CFS-4.2, CFS-4.3, CFS-4.4 |
+| CFS-4 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-4.1, CFS-4.2, CFS-4.3, CFS-4.4, CFS-4.5 |
 | CFS-5 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-5.1, CFS-5.2 |
 | CFS-6 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-6.1, CFS-6.2, CFS-6.3 |
 | CIN-1 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-1.1, CIN-1.2, CIN-1.3 |
