@@ -11,7 +11,7 @@ pass. This file states what a case is, where it lives and how it is written.
 
 ## CFS-1 What a case is
 
-- **CFS-1.1.** A conformance case is a data file, not code: it describes a scenario, one or more steps, and what is expected. The suite runner (`accipiter-conformance`) interprets it against a real Accipiter started for the test.
+- **CFS-1.1.** A conformance case is a TOML data file, not code: it describes a scenario, one or more steps, and what is expected. The suite runner (`accipiter-conformance`) interprets it against a real Accipiter started for the test.
 - **CFS-1.2.** Every row of a "Test cases" table of this specification is at least one case of the suite, or a repository test that carries its rule in its name (CFS-4.2).
 - **CFS-1.3.** A case tests what is observable from outside: responses, codes, headers, fingerprints, audit records and effects on the stores. Never internal state.
 - **CFS-1.4.** Case data is invented (TST-1.5).
@@ -26,9 +26,9 @@ conformance/
     manifests/                  COPIED from the examples Mergus publishes (TST-3.5)
     identities/<name>.json      identities: issuer, subject, scopes, roles, attributes
     configs/<name>.toml         Accipiter configurations
-  cases/<area>/<id>.yaml        one case per file
-  attacks/<id>.yaml             the attack catalog
-  parity/<id>.yaml              requests repeated through each door
+  cases/<area>/<id>.toml        one case per file
+  attacks/<id>.toml             the attack catalog
+  parity/<id>.toml              requests repeated through each door
   golden/                       expected documents
 ```
 
@@ -37,33 +37,40 @@ conformance/
 
 ## CFS-3 Case format
 
-```yaml
-id: ses-publication-during-session-001
-rules: [SES-1.3, SES-6.5]          # every rule the case covers
-since: 0.4.0                       # first version in which it must pass
-config: default                    # fixtures/configs/
-model: distribution                # fixtures/models/
-data: readings-v1                  # fixtures/data/
-clock: "2026-03-01T12:00:00Z"      # injected clock at the start
-doors: [api]                       # doors it runs through; "all" = those that exist
-steps:
-  - id: open
-    as: analyst-north              # fixtures/identities/
-    call: open_session
-    expect: { status: ok, save: { ticket: "$.ticket" } }
-  - id: before
-    as: analyst-north
-    call: query
-    with: { session: "${ticket}", query: { metrics: ["ENERGY"], dimensions: ["ZONE.NAME"] } }
-    expect: { status: ok, rows: before.csv, save: { fp: "$.receipt.result.fingerprint" } }
-  - id: publish
-    do: publish_manifest           # action of the test environment
-    with: { manifest: readings-v2 }
-  - id: after
-    as: analyst-north
-    call: query
-    with: { session: "${ticket}", query: { metrics: ["ENERGY"], dimensions: ["ZONE.NAME"] } }
-    expect: { status: ok, fingerprint: "${fp}" }
+```toml
+id = "ses-publication-during-session-001"
+rules = ["SES-1.3", "SES-6.5"]        # every rule the case covers
+since = "0.4.0"                       # first version in which it must pass
+config = "default"                    # fixtures/configs/
+model = "distribution"                # fixtures/models/
+data = "readings-v1"                  # fixtures/data/
+clock = "2026-03-01T12:00:00Z"        # injected clock at the start
+doors = ["api"]                       # doors it runs through; "all" = those that exist
+
+[[steps]]
+id = "open"
+as = "analyst-north"                  # fixtures/identities/
+call = "open_session"
+expect = { status = "ok", save = { ticket = "$.ticket" } }
+
+[[steps]]
+id = "before"
+as = "analyst-north"
+call = "query"
+with = { session = "${ticket}", query = { metrics = ["ENERGY"], dimensions = ["ZONE.NAME"] } }
+expect = { status = "ok", rows = "before.csv", save = { fp = "$.receipt.result.fingerprint" } }
+
+[[steps]]
+id = "publish"
+do = "publish_manifest"               # action of the test environment
+with = { manifest = "readings-v2" }
+
+[[steps]]
+id = "after"
+as = "analyst-north"
+call = "query"
+with = { session = "${ticket}", query = { metrics = ["ENERGY"], dimensions = ["ZONE.NAME"] } }
+expect = { status = "ok", fingerprint = "${fp}" }
 ```
 
 | ID | Rule |
