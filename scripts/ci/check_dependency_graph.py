@@ -5,6 +5,7 @@ The allowed edges are those of the ENG-2 diagram of `spec/architecture/component
     contracts <- ports <- { components }        contracts <- ports <- core
     core <- { doors }                           { all } <- program
     worker <- executor-duckdb (the worker binary uses the executor)
+    contracts, ports <- conformance (ENG-2.8: the suite runner)
 
 Every edge between workspace crates that the diagram does not draw fails, and so does every cycle.
 Only `accipiter-semantic` may depend on `menura-core`.
@@ -28,7 +29,8 @@ COMPONENTS = frozenset(
 DOORS = frozenset({"accipiter-door-api", "accipiter-door-mcp", "accipiter-door-sql"})
 PROGRAM = "accipiter-program"
 WORKER = "accipiter-worker"
-TOOLING = frozenset({"accipiter-conformance", "accipiter-benchmarks"})
+CONFORMANCE = "accipiter-conformance"
+BENCHMARKS = "accipiter-benchmarks"
 SHIPPED_LIBRARIES = frozenset({CONTRACTS, PORTS, CORE}) | COMPONENTS | DOORS
 ALLOWED = {
     CONTRACTS: frozenset(),
@@ -38,7 +40,8 @@ ALLOWED = {
     WORKER: frozenset({"accipiter-executor-duckdb"}),
     **{component: frozenset({CONTRACTS, PORTS}) for component in COMPONENTS},
     **{door: frozenset({CORE, CONTRACTS}) for door in DOORS},
-    **{tool: frozenset() for tool in TOOLING},
+    CONFORMANCE: frozenset({CONTRACTS, PORTS}),
+    BENCHMARKS: frozenset(),
 }
 
 
