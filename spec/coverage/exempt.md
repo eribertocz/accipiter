@@ -7,7 +7,7 @@ Each group names the check or review item that covers it. Only the specification
 |---|---|---|
 | CNV-1.1, CNV-1.2, CNV-2.1, CNV-2.2, CNV-2.3, CNV-3.1, CNV-3.2 | Conventions of the specification itself | Check `spec-structure` |
 | PRI-0, PRI-1, PRI-2, PRI-3, PRI-4, PRI-5, PRI-6, PRI-7, PRI-8, PRI-9, PRI-10, PRI-11, PRI-12, PRI-13, PRI-14, PRI-15, PRI-16 | Principles; each is stated as rules in the file its table names | The rules it names |
-| ENG-1.1, ENG-1.2, ENG-1.3, ENG-1.4, ENG-1.5, ENG-1.6, ENG-2.1, ENG-2.2, ENG-2.3, ENG-2.4, ENG-2.5, ENG-2.6, ENG-2.7 | Architecture of the crates | Checks `dependency-graph` and `boundaries` |
+| ENG-1.1, ENG-1.2, ENG-1.3, ENG-1.4, ENG-1.5, ENG-1.6, ENG-2.1, ENG-2.2, ENG-2.3, ENG-2.4, ENG-2.5, ENG-2.6, ENG-2.7, ENG-2.8 | Architecture of the crates | Checks `dependency-graph` and `boundaries` |
 | ENG-3.1, ENG-3.2, ENG-3.3, ENG-3.4, ENG-3.5, ENG-3.6, ENG-3.7, ENG-3.8, ENG-3.9, ENG-3.10 | Code quality | Checks `format`, `lint`, `unsafe`, `size`; review |
 | ENG-4.1, ENG-4.2, ENG-4.3 | Determinism of the code | Check `boundaries`; property tests (ENG-5.6) |
 | ENG-5.1, ENG-5.2, ENG-5.3, ENG-5.4, ENG-5.5, ENG-5.6, ENG-6.1, ENG-6.2, ENG-6.3, ENG-6.4 | How tests and changes are made | Check `rule-coverage`; review |
