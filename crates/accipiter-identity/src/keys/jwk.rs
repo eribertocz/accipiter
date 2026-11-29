@@ -2,6 +2,7 @@
 
 use serde_json::{Map, Value};
 
+use crate::algorithm::Algorithm;
 use crate::base64url;
 
 /// Bytes of a P-256 coordinate.
@@ -60,6 +61,18 @@ fn material(members: &Map<String, Value>) -> Option<KeyMaterial> {
     }
 }
 
+impl KeyMaterial {
+    /// Whether a key of this type can verify `algorithm` (IDN-4.5).
+    pub(crate) const fn suits(&self, algorithm: Algorithm) -> bool {
+        matches!(
+            (self, algorithm),
+            (Self::Rsa { .. }, Algorithm::Rs256 | Algorithm::Ps256)
+                | (Self::P256 { .. }, Algorithm::Es256)
+                | (Self::Ed25519 { .. }, Algorithm::EdDsa)
+        )
+    }
+}
+
 impl PublicJwk {
     /// Reads a public signing key, or `None` when the member is not one Accipiter can use: no
     /// `kid`, a `use` other than `sig` (IDN-4.5), an unsupported or symmetric key type, or
@@ -87,6 +100,27 @@ impl PublicJwk {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn idn_4_5_a_key_type_suits_only_its_algorithms() {
+        let rsa = KeyMaterial::Rsa {
+            modulus: vec![1],
+            exponent: vec![3],
+        };
+        let p256 = KeyMaterial::P256 { point: vec![4] };
+        let ed25519 = KeyMaterial::Ed25519 {
+            public_key: vec![5],
+        };
+        let suited = |material: &KeyMaterial| {
+            Algorithm::DEFAULT
+                .into_iter()
+                .filter(|algorithm| material.suits(*algorithm))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(suited(&rsa), [Algorithm::Rs256, Algorithm::Ps256]);
+        assert_eq!(suited(&p256), [Algorithm::Es256]);
+        assert_eq!(suited(&ed25519), [Algorithm::EdDsa]);
+    }
 
     fn read(value: &Value) -> Option<PublicJwk> {
         PublicJwk::from_members(value.as_object()?)

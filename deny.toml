@@ -62,8 +62,13 @@ allow-git = []
 #
 # approved-direct-dependencies-begin
 # - aws-lc-rs: TEC-3, TEC-3.1: the only cryptographic library; the real randomness of accipiter-ports (ENG-4.2)
+# - hyper: TEC-3, ENG-1.6: HTTP/1.1 of the outbound HTTPS client of accipiter-identity, which reads the documents and keys of issuers (IDN-2.4, IDN-4); and of the API door
+# - hyper-rustls: TEC-3, ENG-1.6: the TLS connector of the outbound HTTPS client of accipiter-identity (IDN-2.4, IDN-4.4)
+# - hyper-util: TEC-3, ENG-1.6: the client and the tokio glue of the outbound HTTPS client of accipiter-identity (IDN-2.4, IDN-4.4)
+# - rustls: TEC-3, TEC-3.1: TLS of the outbound HTTPS client of accipiter-identity, with the aws-lc-rs provider only
 # - serde: TEC-3: serialization
 # - serde_json: TEC-3: serialization
+# - tokio: TEC-3: the runtime and the time limit of each request of the outbound HTTPS client of accipiter-identity (IDN-4.4)
 # - toml: TEC-3: configuration files of accipiter-program (ADM-2.1)
 # - uuid: TEC-3: identifiers, UUID version 7 of RFC 9562; built without its random generator, it only formats and parses (REC-3.1)
 # approved-direct-dependencies-end

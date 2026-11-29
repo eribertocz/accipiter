@@ -1,11 +1,16 @@
 //! The public keys of the issuers, as JWK sets (RFC 7517), and where they come from.
 //!
-//! Fetching and refreshing the keys of an issuer belongs to IDN-4; here the keys are given by a
-//! [`KeySource`].
+//! The validator obtains the keys from a [`KeySource`]: fixed keys given by the caller, or the
+//! keys fetched from the issuers and kept in memory (IDN-2.4, IDN-4).
 
+mod discovery;
+mod fetched_source;
+mod freshness;
 mod jwk;
 mod key_set;
 mod source;
+
+pub use fetched_source::FetchedKeySource;
 
 pub(crate) use jwk::{KeyMaterial, PublicJwk};
 pub use key_set::{KeySet, KeySetError};

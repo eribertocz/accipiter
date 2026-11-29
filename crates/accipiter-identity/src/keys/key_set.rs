@@ -1,11 +1,12 @@
 //! A JWK set: the public keys of one issuer, by `kid`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use serde_json::Value;
 
 use super::PublicJwk;
+use crate::algorithm::Algorithm;
 
 /// The document is not a JWK set Accipiter can use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,6 +44,27 @@ impl KeySet {
     ///
     /// [`KeySetError`] when it is not a JWK set, or when two usable keys share a `kid`.
     pub fn from_json(document: &[u8]) -> Result<Self, KeySetError> {
+        Self::read(document, |_| true)
+    }
+
+    /// Reads a JWK set document and keeps only the keys whose type suits one of `algorithms`
+    /// (IDN-4.5).
+    ///
+    /// # Errors
+    ///
+    /// [`KeySetError`] when it is not a JWK set, or when two kept keys share a `kid`.
+    pub(crate) fn for_algorithms(
+        document: &[u8],
+        algorithms: &BTreeSet<Algorithm>,
+    ) -> Result<Self, KeySetError> {
+        Self::read(document, |key| {
+            algorithms
+                .iter()
+                .any(|algorithm| key.material.suits(*algorithm))
+        })
+    }
+
+    fn read(document: &[u8], keep: impl Fn(&PublicJwk) -> bool) -> Result<Self, KeySetError> {
         let value: Value = serde_json::from_slice(document).map_err(|_| KeySetError::Malformed)?;
         let members = value
             .get("keys")
@@ -51,7 +73,7 @@ impl KeySet {
         let mut keys = BTreeMap::new();
         for member in members {
             let object = member.as_object().ok_or(KeySetError::Malformed)?;
-            if let Some(key) = PublicJwk::from_members(object)
+            if let Some(key) = PublicJwk::from_members(object).filter(&keep)
                 && keys.insert(key.key_id.clone(), key).is_some()
             {
                 return Err(KeySetError::RepeatedKeyId);
@@ -92,6 +114,27 @@ mod tests {
         assert_eq!(set.len(), 1);
         assert!(set.find("one").is_some());
         assert!(set.find("two").is_none());
+    }
+
+    #[test]
+    fn idn_4_5_only_keys_of_a_type_the_algorithms_use_are_kept() {
+        let x = crate::base64url::encode(&[9; 32]);
+        let document = format!(
+            r#"{{"keys":[{{"kty":"OKP","crv":"Ed25519","kid":"one","x":"{x}"}},{{"kty":"RSA","kid":"one","n":"AQ","e":"AQ"}}]}}"#
+        );
+        let eddsa = BTreeSet::from([Algorithm::EdDsa]);
+        let set = KeySet::for_algorithms(document.as_bytes(), &eddsa).unwrap();
+        assert_eq!(set.len(), 1);
+        let rsa = BTreeSet::from([Algorithm::Rs256]);
+        let set = KeySet::for_algorithms(document.as_bytes(), &rsa).unwrap();
+        assert!(matches!(
+            set.find("one").map(|key| &key.material),
+            Some(crate::keys::KeyMaterial::Rsa { .. })
+        ));
+        assert_eq!(
+            KeySet::from_json(document.as_bytes()),
+            Err(KeySetError::RepeatedKeyId)
+        );
     }
 
     #[test]

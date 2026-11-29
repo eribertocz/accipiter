@@ -29,6 +29,18 @@ pub trait KeySource: Send + Sync {
     /// [`KeysUnavailable`] when they cannot be obtained; every token of that issuer is then
     /// rejected (IDN-4.2).
     fn keys(&self, issuer: &IssuerId) -> Result<Arc<KeySet>, KeysUnavailable>;
+
+    /// Returns the keys of the issuer `issuer` after a token named a `kid` they do not hold.
+    ///
+    /// A source that fetches keys MAY refresh them here, at most once every 30 seconds per
+    /// issuer (IDN-4.3). By default it gives the same keys as [`KeySource::keys`].
+    ///
+    /// # Errors
+    ///
+    /// [`KeysUnavailable`] when they cannot be obtained (IDN-4.2).
+    fn keys_after_unknown_key(&self, issuer: &IssuerId) -> Result<Arc<KeySet>, KeysUnavailable> {
+        self.keys(issuer)
+    }
 }
 
 /// Fixed key sets, given by the caller.
