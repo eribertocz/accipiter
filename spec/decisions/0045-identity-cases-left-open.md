@@ -13,6 +13,7 @@ reaches a client.
 | Case | Decision | Rules |
 |---|---|---|
 | Event codes that never reach a client | Need no message, like the exact identity codes | ERR-1.10 |
+| A `max_scopes` entry that is not a scope of the service | Configuration error, message `not a scope of the service` | IDN-6.1 |
 | A claim read by identity with the wrong JSON type, `exp`, `nbf` and `iat` included | Malformed token | IDN-3.2 |
 | `exp`, `nbf` and `iat` with a fraction | Accepted: RFC 7519 allows them; compared at their exact value. A missing `exp` is expired | IDN-3.8 |
 | A scope that is not a scope of the service | Dropped, one event per distinct dropped scope, without its text | IDN-6.3 |
@@ -25,4 +26,4 @@ reaches a client.
 
 ## Consequences
 
-The pull request of #37 also extends the `error-registry` check; its issue lists the check's files.
+The `error-registry` check is extended by its own issue, so that event codes need no message.

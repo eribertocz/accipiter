@@ -3,8 +3,11 @@
 Every `ACC_[A-Z_]+` literal in a file under `crates/` MUST be a code of
 `spec/reference/error-codes.md`, the single registry of Accipiter codes (ERR-1.2), and MUST have
 a message in the ERR-1.10 table of `spec/behavior/errors.md`, unless it is an exact identity code
-that only the audit log receives (IDN-11.4): a registry code `ACC_IDN_…` whose class is exactly
-401 `invalid_token`. Each violation is reported with its file and line.
+that only the audit log receives (IDN-11.4), a registry code `ACC_IDN_…` whose class is exactly
+401 `invalid_token`, or a code that is only an event and never reaches a client: a registry code
+whose class starts with `None: it is an event`. A class that only mentions an event, such as
+`Event (no error to the client); …`, still needs a message. Each violation is reported with its
+file and line.
 """
 import re
 import sys
@@ -18,6 +21,7 @@ ERRORS = ("spec", "behavior", "errors.md")
 MESSAGES_START = "**ERR-1.10.**"
 MESSAGES_END = "## ERR-2"
 EXACT_IDENTITY_CLASS = "401 `invalid_token`"
+EVENT_ONLY_CLASS_PREFIX = "None: it is an event"
 
 
 def code_rows(text):
@@ -49,6 +53,11 @@ def exact_identity_codes(classes):
     }
 
 
+def event_only_codes(classes):
+    """Return the codes among the registry `classes` that are only events (ERR-1.10)."""
+    return {code for code, cell in classes.items() if cell.startswith(EVENT_ONLY_CLASS_PREFIX)}
+
+
 def message_codes(root):
     """Return the codes of the ERR-1.10 table of the repository at `root`."""
     path = root.joinpath(*ERRORS)
@@ -75,7 +84,9 @@ def violations(root):
     classes = registry_classes(root)
     if not classes:
         return ["ERR-1.2: spec/reference/error-codes.md lists no code"]
-    with_message = message_codes(root) | exact_identity_codes(classes)
+    with_message = (
+        message_codes(root) | exact_identity_codes(classes) | event_only_codes(classes)
+    )
     messages = []
     for path in source_files(root):
         try:

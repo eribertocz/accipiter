@@ -69,6 +69,27 @@ class ErrorRegistryTests(unittest.TestCase):
         code, lines = self.run_with_source(f'//! Invented.\n\nconst CODE: &str = "{exact}";\n')
         self.assertEqual((code, lines), (0, []))
 
+    def err_1_10_event_only_code_without_a_message_passes(self):
+        """A code whose class starts with `None: it is an event` needs no message."""
+        event = "ACC" + "_IDN_SCOPE_ABOVE_CEILING"
+        code, lines = self.run_with_source(f'//! Invented.\n\nconst CODE: &str = "{event}";\n')
+        self.assertEqual((code, lines), (0, []))
+
+    def err_1_10_a_class_that_only_mentions_an_event_needs_a_message(self):
+        """A class that only mentions an event, without starting with it, still needs a message."""
+        mentioned = "ACC" + "_CCH_PURGED"
+        code, lines = self.run_with_source(
+            f'//! Invented.\n\nconst CODE: &str = "{mentioned}";\n'
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(
+            lines,
+            [
+                f"ERR-1.10: crates/accipiter-x/src/extra.rs:3: {mentioned} has no message in "
+                "spec/behavior/errors.md"
+            ],
+        )
+
     def err_1_10_missing_errors_file_fails(self):
         """Without `spec/behavior/errors.md` no code has a message, so an emitted code fails."""
         with tempfile.TemporaryDirectory() as directory:

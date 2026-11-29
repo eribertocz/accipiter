@@ -54,6 +54,7 @@ Messages of a configuration report (ADM-2.11):
 | `secret reference required` | ADM-2.2 |
 | `secret reference not allowed` | ADM-2.2 |
 | `defined in more than one file`, reported on each file after the first | ADM-2.10 |
+| `not a scope of the service`, for an entry of `max_scopes` | IDN-6.1 |
 | `scope not allowed for an external issuer` | IDN-2.6 |
 | `issuer address declared twice` | IDN-2.7 |
 | `issuer identifier declared twice` | IDN-2.7 |
