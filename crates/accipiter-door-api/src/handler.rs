@@ -19,7 +19,7 @@ use crate::open_functions::{OpenFunction, OpenRequest};
 use crate::protected::{Door, ProtectedRequest};
 use crate::responses::{bare, finish, problem_of};
 use crate::route::Version;
-use crate::settings::{AllowedOrigins, ForwardedForHeader, ResourceMetadata};
+use crate::settings::{AllowedOrigins, ForwardedForHeader, METADATA_PATH, ResourceMetadata};
 
 /// The largest request body the door reads, in bytes.
 const MAXIMUM_BODY: usize = 1024 * 1024;
@@ -54,7 +54,10 @@ pub(crate) async fn handle(State(connection): State<Connection>, request: Reques
     };
     let (parts, body) = request.into_parts();
     let origin = web_origin(&parts.headers, &shared.allowed_origins);
-    let target = find(parts.uri.path(), parts.method.as_str());
+    let target = find(
+        requested_path(parts.uri.path(), &shared.metadata),
+        parts.method.as_str(),
+    );
     let mut response = if is_preflight(&parts.method, &parts.headers) {
         match origin {
             WebOrigin::Allowed(_) => preflight(&target.path_methods()),
@@ -71,6 +74,16 @@ pub(crate) async fn handle(State(connection): State<Connection>, request: Reques
     decorate(&mut response, &origin);
     finish(&mut response, Some(request_id));
     response
+}
+
+/// The path of the route table that `path` names: the path of the metadata address names the
+/// metadata route (RFC 9728, section 3.1); any other path names itself.
+fn requested_path<'a>(path: &'a str, metadata: &ResourceMetadata) -> &'a str {
+    if path == metadata.served_path() {
+        METADATA_PATH
+    } else {
+        path
+    }
 }
 
 /// The answer to a request that is not a preflight, with its whole body.

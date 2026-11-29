@@ -290,6 +290,44 @@ fn idn_11_2_the_metadata_document_has_the_members_of_the_rule() {
 }
 
 #[test]
+fn idn_11_2_resource_name_defaults_to_accipiter() {
+    let door = Harness::start_for(Mode::Direct, RESOURCE, None);
+    let reply = door.get("/.well-known/oauth-protected-resource", &[]);
+    let document: serde_json::Value = serde_json::from_slice(&reply.body).unwrap();
+    assert_eq!(document["resource_name"], "Accipiter");
+}
+
+#[test]
+fn idn_11_3_a_resource_with_a_path_serves_and_names_the_rfc_9728_address() {
+    let resource = "https://accipiter.test.example/data";
+    let door = Harness::start_for(Mode::Direct, resource, None);
+    let address = "https://accipiter.test.example/.well-known/oauth-protected-resource/data";
+    let reply = door.get("/v1/catalog", &[]);
+    assert_eq!(
+        reply.header("www-authenticate"),
+        Some(
+            format!("Bearer resource_metadata=\"{address}\", scope=\"accipiter:discover\"")
+                .as_str()
+        )
+    );
+    for path in [
+        "/.well-known/oauth-protected-resource/data",
+        "/.well-known/oauth-protected-resource",
+    ] {
+        let reply = door.get(path, &[]);
+        assert_eq!(reply.status, StatusCode::OK, "{path}");
+        let document: serde_json::Value = serde_json::from_slice(&reply.body).unwrap();
+        assert_eq!(document["resource"], resource);
+    }
+    let reply = door.get("/.well-known/oauth-protected-resource/other", &[]);
+    assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        door.events.codes(),
+        ["ACC_IDN_TOKEN_MISSING", "ACC_IDN_TOKEN_MISSING"]
+    );
+}
+
+#[test]
 fn api_2_10_the_forwarded_header_names_the_origin_in_upstream_mode_only() {
     let upstream = Harness::start(Mode::Upstream(Some("X-Forwarded-For")));
     let forged = bearer(FORGED_SIGNATURE);

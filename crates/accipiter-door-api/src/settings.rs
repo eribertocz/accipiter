@@ -7,6 +7,7 @@
 mod metadata;
 mod origins;
 
+pub(crate) use metadata::METADATA_PATH;
 pub use metadata::ResourceMetadata;
 pub use origins::AllowedOrigins;
 

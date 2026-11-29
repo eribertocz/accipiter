@@ -126,6 +126,17 @@ pub struct Harness {
 
 /// The settings of a door in `mode`, listening on `listen`.
 pub fn settings(mode: Mode, listen: SocketAddr) -> ApiDoorSettings {
+    settings_for(mode, listen, RESOURCE, Some("Accipiter test"))
+}
+
+/// The settings of a door in `mode`, listening on `listen`, for `resource` named
+/// `resource_name`.
+pub fn settings_for(
+    mode: Mode,
+    listen: SocketAddr,
+    resource: &str,
+    resource_name: Option<&str>,
+) -> ApiDoorSettings {
     let transport = match mode {
         Mode::Direct => {
             Transport::Direct(TlsIdentity::new(CERTIFICATE.to_vec(), PRIVATE_KEY.to_vec()))
@@ -139,9 +150,9 @@ pub fn settings(mode: Mode, listen: SocketAddr) -> ApiDoorSettings {
         allowed_origins: AllowedOrigins::new(vec![ALLOWED_ORIGIN.to_owned()]).unwrap(),
         transport,
         metadata: ResourceMetadata::new(
-            RESOURCE,
+            resource,
             &["https://login.company.example".to_owned()],
-            "Accipiter test",
+            resource_name,
         )
         .unwrap(),
     }
@@ -173,9 +184,15 @@ pub fn runtime() -> tokio::runtime::Runtime {
 impl Harness {
     /// Starts a door in `mode` on a free port of the loopback interface, in its own thread.
     pub fn start(mode: Mode) -> Self {
+        Self::start_for(mode, RESOURCE, Some("Accipiter test"))
+    }
+
+    /// Starts a door in `mode` for `resource` named `resource_name`.
+    pub fn start_for(mode: Mode, resource: &str, resource_name: Option<&str>) -> Self {
         let tls = matches!(mode, Mode::Direct);
         let (path, clock, events) = request_path();
-        let switch = DoorSwitch::On(settings(mode, "127.0.0.1:0".parse().unwrap()));
+        let listen = "127.0.0.1:0".parse().unwrap();
+        let switch = DoorSwitch::On(settings_for(mode, listen, resource, resource_name));
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             runtime().block_on(async move {

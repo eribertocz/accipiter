@@ -8,6 +8,9 @@ use super::SettingsError;
 /// The path where the door publishes the document (IDN-11.1).
 pub(crate) const METADATA_PATH: &str = "/.well-known/oauth-protected-resource";
 
+/// The `resource_name` when `identity.resource_name` is not configured (IDN-11.2).
+const DEFAULT_RESOURCE_NAME: &str = "Accipiter";
+
 /// The scopes the document lists (IDN-11.2).
 const SCOPES_SUPPORTED: [&str; 2] = ["accipiter:discover", "accipiter:query"];
 
@@ -15,16 +18,19 @@ const SCOPES_SUPPORTED: [&str; 2] = ["accipiter:discover", "accipiter:query"];
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResourceMetadata {
     address: String,
+    served_path: String,
     document: Vec<u8>,
 }
 
 impl ResourceMetadata {
     /// The document of the resource `resource` (`identity.resource`, an HTTPS address),
     /// served by the issuers `authorization_servers` (the `issuer` of each issuer with
-    /// `advertise = true`, in the order of the file) under the name `resource_name`.
+    /// `advertise = true`, in the order of the file) under the name `resource_name`, or
+    /// `Accipiter` when it is not configured.
     ///
     /// Its address is that of RFC 9728, section 3.1: the well-known path inserted between the
-    /// host and the path of `resource`.
+    /// host and the path of `resource`. The door serves the document at the path of that
+    /// address, and also at `/.well-known/oauth-protected-resource`.
     ///
     /// # Errors
     ///
@@ -33,8 +39,9 @@ impl ResourceMetadata {
     pub fn new(
         resource: &str,
         authorization_servers: &[String],
-        resource_name: &str,
+        resource_name: Option<&str>,
     ) -> Result<Self, SettingsError> {
+        let resource_name = resource_name.unwrap_or(DEFAULT_RESOURCE_NAME);
         let invalid = || SettingsError::new("identity.resource".to_owned());
         let printable = resource
             .bytes()
@@ -57,8 +64,10 @@ impl ResourceMetadata {
         let document = canonical_json(&document)
             .map_err(|_| invalid())?
             .into_bytes();
+        let served_path = format!("{METADATA_PATH}{path}");
         Ok(Self {
-            address: format!("https://{host}{METADATA_PATH}{path}"),
+            address: format!("https://{host}{served_path}"),
+            served_path,
             document,
         })
     }
@@ -67,6 +76,11 @@ impl ResourceMetadata {
     #[must_use]
     pub fn address(&self) -> &str {
         &self.address
+    }
+
+    /// The path of [`ResourceMetadata::address`], where the door serves the document.
+    pub(crate) fn served_path(&self) -> &str {
+        &self.served_path
     }
 
     /// The document, in canonical JSON.
@@ -84,9 +98,12 @@ mod tests {
     #[test]
     fn idn_11_2_document_has_the_members_of_the_rule() {
         let servers = ["https://login.company.example".to_owned()];
-        let metadata =
-            ResourceMetadata::new("https://accipiter.company.example", &servers, "Accipiter")
-                .unwrap();
+        let metadata = ResourceMetadata::new(
+            "https://accipiter.company.example",
+            &servers,
+            Some("Accipiter"),
+        )
+        .unwrap();
         let document: Value = serde_json::from_slice(metadata.document()).unwrap();
         assert_eq!(
             document,
@@ -111,11 +128,22 @@ mod tests {
 
     #[test]
     fn idn_11_2_address_inserts_the_well_known_path_before_the_resource_path() {
-        let metadata = ResourceMetadata::new("https://company.example/data", &[], "A").unwrap();
+        let metadata = ResourceMetadata::new("https://company.example/data", &[], None).unwrap();
         assert_eq!(
             metadata.address(),
             "https://company.example/.well-known/oauth-protected-resource/data"
         );
+        assert_eq!(
+            metadata.served_path(),
+            "/.well-known/oauth-protected-resource/data"
+        );
+    }
+
+    #[test]
+    fn idn_11_2_resource_name_defaults_to_accipiter() {
+        let metadata = ResourceMetadata::new("https://company.example", &[], None).unwrap();
+        let document: Value = serde_json::from_slice(metadata.document()).unwrap();
+        assert_eq!(document["resource_name"], "Accipiter");
     }
 
     #[test]
@@ -127,7 +155,7 @@ mod tests {
             "https://company.example/a b",
             "https://company.example/\"",
         ] {
-            let refused = ResourceMetadata::new(resource, &[], "A").unwrap_err();
+            let refused = ResourceMetadata::new(resource, &[], None).unwrap_err();
             assert_eq!(refused.key(), "identity.resource");
         }
     }
