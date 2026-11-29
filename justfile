@@ -7,7 +7,7 @@ run := "python3 scripts/ci/run.py"
 check:
     #!/usr/bin/env bash
     status=0
-    for name in format lint unsafe size test dependencies dependency-graph contracts spec-structure rule-coverage error-registry; do
+    for name in format lint unsafe size test dependencies dependency-graph contracts spec-structure rule-coverage error-registry boundaries; do
         just "$name" || status=1
     done
     exit "$status"
@@ -48,6 +48,10 @@ contracts:
 # Structure of the specification: index, examples, template, size, references, coverage (CNV).
 spec-structure:
     @{{run}} spec-structure "python3 scripts/build_index.py --check" "python3 scripts/check_examples.py" "python3 scripts/ci/check_spec_structure.py"
+
+# Engines, protocols, the clock and randomness stay in their crates (ENG-1.5, ENG-1.6, ENG-4.2).
+boundaries:
+    @{{run}} boundaries "python3 scripts/ci/check_boundaries.py"
 
 # Every rule of the coverage scope has a case or a test (CFS-4, TST-1.4). In a pull request the
 # uncovered rules of the version in progress are listed as pending; `--release` fails on them.
