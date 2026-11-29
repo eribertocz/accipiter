@@ -19,6 +19,7 @@ def write_workspace(root, crates):
         (directory / "src").mkdir(parents=True)
         (directory / "Cargo.toml").write_text("\n".join(lines) + "\n", encoding="utf-8")
         for relative, text in files.items():
+            (directory / relative).parent.mkdir(parents=True, exist_ok=True)
             (directory / relative).write_text(text, encoding="utf-8")
 
 
@@ -105,6 +106,32 @@ class EngineTests(BoundariesTestCase):
             self.violations(crates),
             ["ENG-1.5: crates/accipiter-cache/build.rs:1 names DuckDB (duckdb)"],
         )
+
+    def eng_1_5_contract_value_in_listed_file_passes(self):
+        """The receipt contract names the engines as values of `engine.dialect`."""
+        self.assertEqual(
+            self.source(
+                "accipiter-contracts",
+                "enum Dialect { Duckdb, Clickhouse }\n",
+                relative="src/documents/receipt.rs",
+            ),
+            [],
+        )
+
+    def eng_1_5_other_contracts_file_naming_an_engine_fails(self):
+        """Only the listed files of `accipiter-contracts` may name an engine."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            files = {
+                "src/lib.rs": "",
+                "src/documents/receipt.rs": "enum Dialect { Duckdb }\n",
+                "src/documents/job.rs": "struct DuckDbJob;\n",
+            }
+            write_workspace(root, {"accipiter-contracts": ([], files)})
+            self.assertEqual(
+                check_boundaries.violations(root),
+                ["ENG-1.5: crates/accipiter-contracts/src/documents/job.rs:1 names DuckDB (DuckDbJob)"],
+            )
 
     def eng_1_5_real_workspace_passes(self):
         """This repository respects every boundary."""

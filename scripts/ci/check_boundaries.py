@@ -18,8 +18,17 @@ import workspace
 # Allowed places. Each entry is a crate name and, optionally, one file of that crate relative to
 # the crate directory. Every new allowance is a change of this table, visible in review.
 ALLOWED_PLACES = {
-    "duckdb": (("accipiter-executor-duckdb", None), ("accipiter-worker", None)),
-    "clickhouse": (("accipiter-executor-clickhouse", None),),
+    # ENG-1.5: a contract type may name an engine when the name is a value the contract defines;
+    # each such file of `accipiter-contracts` is listed one by one.
+    "duckdb": (
+        ("accipiter-executor-duckdb", None),
+        ("accipiter-worker", None),
+        ("accipiter-contracts", "src/documents/receipt.rs"),
+    ),
+    "clickhouse": (
+        ("accipiter-executor-clickhouse", None),
+        ("accipiter-contracts", "src/documents/receipt.rs"),
+    ),
     "door-api": (("accipiter-door-api", None),),
     "door-mcp": (("accipiter-door-mcp", None),),
     "door-sql": (("accipiter-door-sql", None),),
