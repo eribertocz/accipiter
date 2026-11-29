@@ -1,0 +1,68 @@
+# The `openapi` check (API-8.2, API-1.2, TEC-5.2): the API description against the route table of
+# the code, its examples, and the compatibility of `/v1` with the base branch. The job calls the
+# `just` recipe of its own name; this file holds no check logic. Actions are pinned by full commit
+# hash and the workflow reads the repository only (CIN-1.3). No secret is used (CIN-3.4) and
+# nothing is retried (CIN-3.3).
+name: openapi
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  # Exact version of the tool the check runs (TEC-5.1). The Rust toolchain comes from
+  # `rust-toolchain.toml` and the Python packages from `scripts/ci/requirements.txt` (TEC-5.4).
+  JUST_VERSION: 1.59.0
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  openapi:
+    name: openapi
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # The whole history, so that the description of the base branch can be read.
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install the pinned Rust toolchain
+        run: cargo --version
+      - name: Cache the tools
+        id: tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/just
+          key: tools-${{ runner.os }}-${{ runner.arch }}-just-${{ env.JUST_VERSION }}-${{ hashFiles('rust-toolchain.toml') }}
+      - name: Install just
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: cargo install --locked "just@${JUST_VERSION}"
+      - name: Install the pinned Python packages
+        run: |
+          python3 -m venv "${RUNNER_TEMP}/openapi"
+          "${RUNNER_TEMP}/openapi/bin/pip" install --require-hashes --no-deps -r scripts/ci/requirements.txt
+          echo "${RUNNER_TEMP}/openapi/bin" >> "${GITHUB_PATH}"
+      # The build directory is never cached: cargo can take its stale artifacts as fresh (CIN-1.2).
+      - name: Cache the cargo registry
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: registry-${{ runner.os }}-${{ runner.arch }}-openapi-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      # A pull request compares with its base branch; a push to main, with the commit it replaced.
+      - name: Run the check
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+        run: just openapi "${BASE}"

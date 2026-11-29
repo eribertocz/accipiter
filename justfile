@@ -7,7 +7,7 @@ run := "python3 scripts/ci/run.py"
 check:
     #!/usr/bin/env bash
     status=0
-    for name in format lint unsafe size test dependencies dependency-graph contracts spec-structure rule-coverage error-registry boundaries; do
+    for name in format lint unsafe size test dependencies dependency-graph contracts spec-structure rule-coverage error-registry boundaries openapi; do
         just "$name" || status=1
     done
     exit "$status"
@@ -91,3 +91,8 @@ release-dry-run:
     [ "$status" -eq 0 ]
     python3 scripts/ci/check_rule_coverage.py --traceability "$assets/traceability.md" > /dev/null
     python3 scripts/ci/release_assets.py list --assets "$assets" --version "$version" --platforms "$platform"
+
+# The API description against the route table of the code, its examples and the compatibility of
+# `/v1` with the base branch (API-8.2, API-1.2, TEC-5.2). Needs `scripts/ci/requirements.txt`.
+openapi base="origin/main":
+    @{{run}} openapi "python3 scripts/ci/check_openapi.py {{base}}" "python3 scripts/ci/tests/run_tests.py openapi_test*.py"
