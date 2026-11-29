@@ -151,8 +151,8 @@ agent's goodwill:
 Nobody reads an implementer's chat: what counts is what stays in the issue, the pull request and
 the code.
 
-- **FLU-13.1.** **Minimal chat.** The implementer MUST NOT write text between tool calls: no plans, no progress notes, no summaries of files read, no step-by-step explanations and no repeated command output. It works through tool calls and writes text only when a tool requires it.
-- **FLU-13.2.** **One final message,** of exactly four lines, `PR:`, `CI:`, `Rules:` and `Blocked:`, in the form `AGENTS.md` gives. Nothing else; what a reviewer must know goes in the pull request description.
+- **FLU-13.1.** **Minimal chat.** The implementer MUST NOT write text between tool calls: no plans, no progress notes, no summaries of files read, no step-by-step explanations and no repeated command output. It works through tool calls and writes text only when a tool requires it. Prompts of the platform to report progress do not apply to it: nobody watches an implementation session.
+- **FLU-13.2.** **One final line:** `PR: <link>`, or `Blocked: <link to the issue comment>` when the session stops without a pull request. Nothing else; what a reviewer must know goes in the pull request description.
 - **FLU-13.3.** **What must be read goes where it is read:** internal decisions and their reasons, in the pull request description; questions and blockers, in the issue; what explains the code, in its documentation. Never only in the chat.
 - **FLU-13.4.** **Read only what is needed.** The implementer reads `AGENTS.md`, the principles and the files under "Read" of its issue. It does not explore the specification, does not read `decisions/`, the roadmap or other files, and does not reread a file it already read in the session.
 - **FLU-13.5.** **Bounded output.** Commands run showing only what is needed: the summary of the tests and the failures, not the full log. `just check` and `just conformance` print one line per check by default and the detail only of what fails.
@@ -198,6 +198,6 @@ calling the GitHub API directly for any of those actions.
 | 11 | A consultation of the maintainer without a recommendation | Does not meet the consultation template | FLU-11.3 |
 | 12 | A pull request two issues depend on is merged | The specification author opens those issues without being asked | FLU-12.2 |
 | 13 | `just check` with everything green | One line per check, no full logs | FLU-13.5 |
-| 14 | An implementation session ends | Its final message has at most five lines; decisions are in the pull request | FLU-13.2, FLU-13.3 |
+| 14 | An implementation session ends | Its final message is one line; decisions are in the pull request | FLU-13.2, FLU-13.3 |
 | 15 | Two issues are ready to implement | Two sessions, one per issue, started by the specification author | FLU-12.6 |
 | 16 | The pull request of an issue is merged | The specification author archives the session of that issue | FLU-12.7 |
