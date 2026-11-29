@@ -1,15 +1,17 @@
 //! The RFC 9457 form of an error document in the API door (ERR-3.1).
 //!
 //! The body is an `application/problem+json` object: `type` is `urn:accipiter:error:<code>`,
-//! `title` the message of the document, `status` the HTTP status of its class (ERR-3 table), and
-//! every field of `accipiter.error` is an extension member. The body is written in canonical JSON
+//! `title` the message of the document, `status` the HTTP status that the table of its code gives,
+//! if it gives one ([`code_status`]), and otherwise that of its class ([`status_of`], ERR-3
+//! table), and every field of `accipiter.error` is an extension member. The body is written in canonical JSON
 //! (RFC 8785), so the same document gives the same bytes on every platform (ENG-4.1).
 //!
 //! This module names no HTTP library: it returns the status, the media type and the body, and the
 //! transport sends them.
 
 use accipiter_contracts::canonical::{CanonicalError, canonical_json};
-use accipiter_contracts::documents::error::{ErrorClass, ErrorDocument};
+use accipiter_contracts::codes::ErrorCode;
+use accipiter_contracts::documents::error::{ErrorClass, ErrorDocument, ErrorSource};
 use serde_json::Value;
 
 /// The media type of an error body (RFC 9457).
@@ -21,7 +23,7 @@ const TYPE_PREFIX: &str = "urn:accipiter:error:";
 /// An error document rendered for the API door.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Problem {
-    /// The HTTP status of the class.
+    /// The HTTP status of the code, or else of its class.
     pub status: u16,
     /// Always [`PROBLEM_MEDIA_TYPE`].
     pub media_type: &'static str,
@@ -49,6 +51,30 @@ pub const fn status_of(class: ErrorClass) -> u16 {
     }
 }
 
+/// The HTTP status that the table of `code` gives, if it gives one (ERR-3.1). The codes whose
+/// table gives 401, 403 or 429 take the class of that status instead (ERR-3.5), so their status
+/// is that of their class. The code of 406 (not acceptable) arrives with its code in a later
+/// version.
+#[must_use]
+pub const fn code_status(code: ErrorCode) -> Option<u16> {
+    match code {
+        ErrorCode::ApiUnsupportedMediaType => Some(415),
+        ErrorCode::ApiMethodNotAllowed => Some(405),
+        _ => None,
+    }
+}
+
+/// The HTTP status of `document`: that of its Accipiter code, if its table gives one, and
+/// otherwise that of its class (ERR-3.1).
+fn status_of_document(document: &ErrorDocument) -> u16 {
+    let code = match document.source {
+        ErrorSource::Accipiter => ErrorCode::from_text(document.code.as_str()),
+        ErrorSource::Menura => None,
+    };
+    code.and_then(code_status)
+        .unwrap_or_else(|| status_of(document.class))
+}
+
 /// Renders `document` as an `application/problem+json` body (ERR-3.1).
 ///
 /// The members `type`, `title` and `status` replace any additional property of the document with
@@ -58,7 +84,7 @@ pub const fn status_of(class: ErrorClass) -> u16 {
 ///
 /// [`CanonicalError`] when the document has no canonical JSON form.
 pub fn problem(document: &ErrorDocument) -> Result<Problem, CanonicalError> {
-    let status = status_of(document.class);
+    let status = status_of_document(document);
     let Ok(Value::Object(mut members)) = serde_json::to_value(document) else {
         return Err(CanonicalError::NotJson);
     };

@@ -6,7 +6,7 @@ use accipiter_contracts::RequestId;
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::documents::error::{ErrorClass, ErrorDocument};
 use accipiter_contracts::failure::{AccipiterError, unexpected_failure};
-use accipiter_door_api::problem::{PROBLEM_MEDIA_TYPE, problem, status_of};
+use accipiter_door_api::problem::{PROBLEM_MEDIA_TYPE, code_status, problem, status_of};
 use serde_json::Value;
 
 const REQUEST_ID: &str = "0193a1b2-7c3d-7e4f-8a5b-6c7d8e9f0a1b";
@@ -43,8 +43,52 @@ fn err_3_1_the_problem_has_type_title_and_status() {
         );
         assert_eq!(value["title"], code.message());
         assert_eq!(value["status"], status);
-        assert_eq!(status, status_of(code.class()));
+        assert_eq!(
+            status,
+            code_status(*code).unwrap_or(status_of(code.class()))
+        );
     }
+}
+
+/// The status in parentheses that the registry gives a code, such as 415 in
+/// "`invalid_request` (415)".
+fn registry_status(code: ErrorCode) -> Option<u16> {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../spec/reference/error-codes.md"
+    );
+    let registry = std::fs::read_to_string(path).unwrap();
+    let prefix = format!("| `{}` |", code.text());
+    let row = registry.lines().find(|line| line.starts_with(&prefix))?;
+    let class = row[prefix.len()..].split('|').next()?;
+    let (_, after) = class.split_once("` (")?;
+    after.get(..3)?.parse().ok()
+}
+
+#[test]
+fn err_3_1_a_status_the_code_table_gives_replaces_the_class_status() {
+    for code in ErrorCode::ALL {
+        assert_eq!(
+            code_status(*code),
+            registry_status(*code),
+            "{}",
+            code.text()
+        );
+    }
+    let (status, value) = body(&document(ErrorCode::ApiUnsupportedMediaType));
+    assert_eq!((status, value["status"].as_u64()), (415, Some(415)));
+    assert_eq!(value["class"], "invalid_request");
+    let (status, value) = body(&document(ErrorCode::ApiMethodNotAllowed));
+    assert_eq!((status, value["status"].as_u64()), (405, Some(405)));
+    assert_eq!(value["class"], "invalid_request");
+}
+
+#[test]
+fn err_3_1_a_menura_code_takes_the_status_of_its_class() {
+    let mut document = document(ErrorCode::ApiUnsupportedMediaType);
+    document.source = accipiter_contracts::documents::error::ErrorSource::Menura;
+    let (status, _) = body(&document);
+    assert_eq!(status, 400);
 }
 
 #[test]
