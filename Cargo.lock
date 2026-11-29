@@ -102,6 +102,10 @@ version = "0.2.0"
 dependencies = [
  "accipiter-contracts",
  "accipiter-ports",
+ "aws-lc-rs",
+ "serde",
+ "serde_json",
+ "toml",
 ]
 
 [[package]]
@@ -126,6 +130,7 @@ version = "0.2.0"
 dependencies = [
  "accipiter-contracts",
  "aws-lc-rs",
+ "serde_json",
 ]
 
 [[package]]

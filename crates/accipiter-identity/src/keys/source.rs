@@ -1,0 +1,59 @@
+//! Where the validator obtains the keys of an issuer.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::sync::Arc;
+
+use accipiter_ports::IssuerId;
+
+use super::KeySet;
+
+/// The keys of an issuer cannot be obtained (IDN-4.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KeysUnavailable;
+
+impl fmt::Display for KeysUnavailable {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("the keys of the issuer are not available")
+    }
+}
+
+impl std::error::Error for KeysUnavailable {}
+
+/// Gives the current keys of each issuer.
+pub trait KeySource: Send + Sync {
+    /// Returns the keys of the issuer `issuer`.
+    ///
+    /// # Errors
+    ///
+    /// [`KeysUnavailable`] when they cannot be obtained; every token of that issuer is then
+    /// rejected (IDN-4.2).
+    fn keys(&self, issuer: &IssuerId) -> Result<Arc<KeySet>, KeysUnavailable>;
+}
+
+/// Fixed key sets, given by the caller.
+#[derive(Clone, Debug, Default)]
+pub struct StaticKeySource {
+    sets: BTreeMap<IssuerId, Arc<KeySet>>,
+}
+
+impl StaticKeySource {
+    /// Creates a source with no keys.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets the keys of the issuer `issuer`, replacing any earlier ones.
+    #[must_use]
+    pub fn with(mut self, issuer: IssuerId, keys: KeySet) -> Self {
+        self.sets.insert(issuer, Arc::new(keys));
+        self
+    }
+}
+
+impl KeySource for StaticKeySource {
+    fn keys(&self, issuer: &IssuerId) -> Result<Arc<KeySet>, KeysUnavailable> {
+        self.sets.get(issuer).cloned().ok_or(KeysUnavailable)
+    }
+}
