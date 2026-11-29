@@ -1,0 +1,167 @@
+//! Functions of later versions: the token, the checks in their order, the scopes, then 501
+//! (API-2.11, RDM-4.1, RDM-4.3, RDM-4.4).
+
+#![cfg(test)]
+
+mod common;
+
+use accipiter_door_api::route::Version;
+use accipiter_door_api::routes::ROUTES;
+use axum::http::StatusCode;
+use common::*;
+
+#[test]
+fn api_2_11_scopes_are_checked_first_then_501_names_the_operation() {
+    let door = Harness::start(Mode::Direct);
+    let query = bearer(QUERY_TOKEN);
+    let refused = door.get("/v1/receipts/abc/full", &[("authorization", &query)]);
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    assert_eq!(refused.code(), "ACC_IDN_SCOPE_INSUFFICIENT");
+    let all = bearer(ALL_TOKEN);
+    let reply = door.get("/v1/receipts/abc/full", &[("authorization", &all)]);
+    assert_eq!(reply.status, StatusCode::NOT_IMPLEMENTED);
+    let problem = reply.problem();
+    assert_eq!(problem["code"], "ACC_NOT_YET_AVAILABLE");
+    assert_eq!(problem["class"], "not_implemented");
+    assert_eq!(problem["operation"], "getFullReceipt");
+    assert_eq!(problem["available_in"], "0.6.0");
+}
+
+#[test]
+fn api_2_11_every_later_route_answers_501_with_every_scope() {
+    let door = Harness::start(Mode::Direct);
+    let all = bearer(ALL_TOKEN);
+    let running = Version::running();
+    for route in ROUTES.iter().filter(|route| route.since() > running) {
+        let path = route
+            .path()
+            .as_str()
+            .replace("{id}", "abc")
+            .replace("{n}", "1");
+        let path = path.replace("{version}", "3").replace("{use}", "receipt");
+        let method = route.method().http_name();
+        let headers: &[(&str, &str)] = if path.ends_with("receipt-keys") {
+            &[]
+        } else {
+            &[("authorization", &all)]
+        };
+        let reply = door.send(request(method, &path, headers, ""));
+        assert_eq!(reply.status, StatusCode::NOT_IMPLEMENTED, "{method} {path}");
+        assert_eq!(reply.problem()["operation"], route.operation());
+        assert_eq!(reply.problem()["available_in"], route.since().to_string());
+    }
+}
+
+#[test]
+fn api_2_11_the_checks_run_in_their_order() {
+    let door = Harness::start(Mode::Direct);
+    let none = bearer(NO_SCOPE_TOKEN);
+    let typed = [
+        ("authorization", none.as_str()),
+        ("content-type", "text/plain"),
+    ];
+    let reply = door.send(request("POST", "/v1/query?x=1", &typed, "x"));
+    assert_eq!(reply.code(), "ACC_API_UNSUPPORTED_MEDIA_TYPE");
+    let json = [
+        ("authorization", none.as_str()),
+        ("content-type", "application/json"),
+    ];
+    let reply = door.send(request("POST", "/v1/query?x=1", &json, "{}"));
+    assert_eq!(reply.code(), "ACC_API_UNKNOWN_PARAMETER");
+    let reply = door.send(request("POST", "/v1/query", &json, "{}"));
+    assert_eq!(reply.code(), "ACC_IDN_SCOPE_INSUFFICIENT");
+    let untyped = [("content-type", "text/plain")];
+    let reply = door.send(request("POST", "/v1/query?x=1", &untyped, "x"));
+    assert_eq!(reply.code(), "ACC_IDN_TOKEN_MISSING");
+}
+
+#[test]
+fn api_2_11_a_route_with_no_scope_needs_only_a_valid_token() {
+    let door = Harness::start(Mode::Direct);
+    let none = bearer(NO_SCOPE_TOKEN);
+    let reply = door.get("/v1/openapi.json", &[("authorization", &none)]);
+    assert_eq!(reply.status, StatusCode::NOT_IMPLEMENTED);
+    assert_eq!(reply.problem()["operation"], "getOpenApi");
+    let reply = door.get("/v1/openapi.json", &[]);
+    assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
+}
+
+#[test]
+fn api_2_11_the_receipt_keys_skip_the_token() {
+    let door = Harness::start(Mode::Direct);
+    let reply = door.get("/.well-known/accipiter-receipt-keys", &[]);
+    assert_eq!(reply.status, StatusCode::NOT_IMPLEMENTED);
+    assert_eq!(reply.problem()["operation"], "receiptKeys");
+    assert_eq!(reply.problem()["available_in"], "0.3.0");
+    assert_eq!(door.events.records(), []);
+}
+
+#[test]
+fn rdm_4_3_a_later_function_is_delivered_only_as_its_minimal_form() {
+    let door = Harness::start(Mode::Direct);
+    let all = bearer(ALL_TOKEN);
+    let headers = [
+        ("authorization", all.as_str()),
+        ("content-type", "application/json"),
+    ];
+    let reply = door.send(request(
+        "POST",
+        "/v1/query",
+        &headers,
+        r#"{"question":"x"}"#,
+    ));
+    assert_eq!(reply.status, StatusCode::NOT_IMPLEMENTED);
+    let problem = reply.problem();
+    let mut members: Vec<&str> = problem
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    members.sort_unstable();
+    assert_eq!(
+        members,
+        [
+            "available_in",
+            "class",
+            "code",
+            "contract",
+            "contract_version",
+            "message",
+            "operation",
+            "request_id",
+            "source",
+            "status",
+            "title",
+            "type",
+        ]
+    );
+}
+
+#[test]
+fn rdm_4_4_the_version_is_below_1_0_0_whenever_the_code_is_emitted() {
+    let running = Version::running();
+    assert!(running < Version::new(1, 0, 0));
+    let door = Harness::start(Mode::Direct);
+    let reply = door.send(request(
+        "POST",
+        "/v1/query",
+        &[("authorization", &bearer(ALL_TOKEN))],
+        "",
+    ));
+    assert_eq!(reply.code(), "ACC_NOT_YET_AVAILABLE");
+    assert!(Version::running().major() < 1);
+}
+
+#[test]
+fn api_1_1_the_door_only_translates_the_answers_of_the_core() {
+    let door = Harness::start(Mode::Direct);
+    let reply = door.send(request(
+        "POST",
+        "/v1/query",
+        &[("authorization", "Bearer forged")],
+        "",
+    ));
+    assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(door.events.codes(), ["ACC_IDN_TOKEN_MALFORMED"]);
+}

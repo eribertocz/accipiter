@@ -10,7 +10,17 @@ publish.workspace = true
 [dependencies]
 accipiter-core.workspace = true
 accipiter-contracts.workspace = true
+axum.workspace = true
+hyper = { workspace = true, features = ["server", "http2"] }
+hyper-util = { workspace = true, features = ["server-auto", "service", "http2"] }
+rustls.workspace = true
 serde_json.workspace = true
+tokio.workspace = true
+tokio-rustls.workspace = true
+
+[dev-dependencies]
+hyper = { workspace = true, features = ["client", "http1", "http2"] }
+tokio = { workspace = true, features = ["io-util"] }
 
 [lints]
 workspace = true

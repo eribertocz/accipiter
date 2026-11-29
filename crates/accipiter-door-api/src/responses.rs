@@ -1,0 +1,71 @@
+//! Building the responses of the door: problem bodies, bare status codes and the headers every
+//! response carries (API-1.3, API-2.7, ERR-3.1).
+
+use accipiter_contracts::codes::ErrorCode;
+use accipiter_contracts::failure::AccipiterError;
+use accipiter_core::RequestId;
+use axum::body::Body;
+use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS};
+use axum::http::{HeaderName, HeaderValue, StatusCode};
+use axum::response::Response;
+use serde_json::{Map, Value};
+
+use crate::problem::problem;
+
+/// The header that carries the `request_id` (API-1.3).
+pub(crate) const REQUEST_ID: HeaderName = HeaderName::from_static("accipiter-request-id");
+
+/// A response with `status` and no body.
+pub(crate) fn bare(status: StatusCode) -> Response {
+    let mut response = Response::default();
+    *response.status_mut() = status;
+    response
+}
+
+/// A response with `status`, the media type `media_type` and `body`.
+pub(crate) fn with_body(status: StatusCode, media_type: &'static str, body: Vec<u8>) -> Response {
+    let mut response = Response::new(Body::from(body));
+    *response.status_mut() = status;
+    response
+        .headers_mut()
+        .insert(CONTENT_TYPE, HeaderValue::from_static(media_type));
+    response
+}
+
+/// The problem response of `code` for `request_id`, with the `additional` members of the
+/// error document (ERR-3.1).
+pub(crate) fn problem_of(
+    code: ErrorCode,
+    request_id: RequestId,
+    additional: Map<String, Value>,
+) -> Response {
+    rendered(AccipiterError::new(code, request_id), additional)
+}
+
+/// The problem response of `error`, with the `additional` members of its document. A document
+/// that cannot be rendered answers 500 without a body.
+pub(crate) fn rendered(error: AccipiterError, additional: Map<String, Value>) -> Response {
+    let Ok(mut document) = error.document() else {
+        return bare(StatusCode::INTERNAL_SERVER_ERROR);
+    };
+    document.additional.extend(additional);
+    match problem(&document) {
+        Ok(rendered) => {
+            let status =
+                StatusCode::from_u16(rendered.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+            with_body(status, rendered.media_type, rendered.body)
+        }
+        Err(_) => bare(StatusCode::INTERNAL_SERVER_ERROR),
+    }
+}
+
+/// Adds the headers every response carries: `Accipiter-Request-Id` when there is one (API-1.3),
+/// `Cache-Control: no-store` and `X-Content-Type-Options: nosniff` (API-2.7).
+pub(crate) fn finish(response: &mut Response, request_id: Option<RequestId>) {
+    let headers = response.headers_mut();
+    if let Some(value) = request_id.and_then(|id| HeaderValue::from_str(&id.to_string()).ok()) {
+        headers.insert(REQUEST_ID, value);
+    }
+    headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+}
