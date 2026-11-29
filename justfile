@@ -7,7 +7,7 @@ run := "python3 scripts/ci/run.py"
 check:
     #!/usr/bin/env bash
     status=0
-    for name in format lint unsafe size test dependencies dependency-graph contracts spec-structure rule-coverage error-registry openapi; do
+    for name in format lint unsafe size test dependencies dependency-graph contracts spec-structure rule-coverage error-registry boundaries openapi; do
         just "$name" || status=1
     done
     exit "$status"
@@ -49,6 +49,10 @@ contracts:
 spec-structure:
     @{{run}} spec-structure "python3 scripts/build_index.py --check" "python3 scripts/check_examples.py" "python3 scripts/ci/check_spec_structure.py"
 
+# Engines, protocols, the clock and randomness stay in their crates (ENG-1.5, ENG-1.6, ENG-4.2).
+boundaries:
+    @{{run}} boundaries "python3 scripts/ci/check_boundaries.py"
+
 # Every rule of the coverage scope has a case or a test (CFS-4, TST-1.4). In a pull request the
 # uncovered rules of the version in progress are listed as pending; `--release` fails on them.
 rule-coverage *mode:
@@ -69,6 +73,24 @@ conformance *id:
 # committed (TST-1.4, CFS-6.3).
 traceability:
     @python3 scripts/ci/check_rule_coverage.py --traceability target/traceability.md
+
+# The release assets of this platform in `target/release-assets/`, and the check of their list
+# (CIN-4.3). It publishes nothing. Needs `cargo-cyclonedx` 0.5.10, as `release.yml` pins it.
+release-dry-run:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    assets=target/release-assets
+    version="$(python3 scripts/ci/release_assets.py version)"
+    platform="$(python3 scripts/ci/release_assets.py platform)"
+    cargo build --quiet --release --locked -p accipiter-program -p accipiter-worker
+    cargo cyclonedx --quiet --format json --spec-version 1.5 --describe binaries
+    rm -rf "$assets"
+    status=0
+    python3 scripts/ci/release_assets.py stage --platform "$platform" --version "$version" --output "$assets" || status=1
+    rm -f crates/*/*_bin.cdx.json
+    [ "$status" -eq 0 ]
+    python3 scripts/ci/check_rule_coverage.py --traceability "$assets/traceability.md" > /dev/null
+    python3 scripts/ci/release_assets.py list --assets "$assets" --version "$version" --platforms "$platform"
 
 # The API description against the route table of the code, its examples and the compatibility of
 # `/v1` with the base branch (API-8.2, API-1.2, TEC-5.2). Needs `scripts/ci/requirements.txt`.
