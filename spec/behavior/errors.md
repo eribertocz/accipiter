@@ -21,7 +21,7 @@ of each error class to the protocol of each door.
 - **ERR-1.8.** The three doors deliver the same code and the same class for the same failure, each in the format of its protocol (ERR-3).
 - **ERR-1.9.** An unexpected failure MUST become `ACC_INTERNAL`, with `request_id` and without detail. The main process MUST NOT stop because one request failed.
 
-- **ERR-1.10.** **Messages.** The fixed message of each code (ERR-1.5) is in the table below. A code gets its message in the same specification change that brings its version into work; the `error-registry` check fails when the code emits a code with no message. The exact codes of identity that only the audit log receives (IDN-11.4) need no message.
+- **ERR-1.10.** **Messages.** The fixed message of each code (ERR-1.5) is in the table below. A code gets its message in the same specification change that brings its version into work; the `error-registry` check fails when the code emits a code with no message. The exact codes of identity that only the audit log receives (IDN-11.4) need no message, nor do the codes that are only events and never reach a client: those whose class in the registry is `None: it is an event` (for example `ACC_IDN_SCOPE_ABOVE_CEILING`, IDN-6.3).
 
 | Code | Message |
 |---|---|

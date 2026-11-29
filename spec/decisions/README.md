@@ -60,3 +60,4 @@ new decision supersedes it.
 | 0042 | [Coverage of the version in progress is pending until release](0042-coverage-pending-until-release.md) | Specification author (technical decision, FLU-11.1), 2026-11-28 | CFS-4.5, CFS-3.2, CFS-4.2 |
 | 0043 | [Contract values may name an engine](0043-contract-values-may-name-an-engine.md) | Specification author (technical decision, FLU-11.1), 2026-11-28 | ENG-1.5 |
 | 0044 | [Gaps closed before the 0.2.0 issues](0044-gaps-closed-before-0-2-0.md) | Specification author (technical decision, FLU-11.1), 2026-11-29 | ENG-1.6, TEC-3, IDN, API, ERR |
+| 0045 | [Identity cases left open by token validation](0045-identity-cases-left-open.md) | Specification author (technical decision, FLU-11.1), 2026-11-29 | ERR-1.10, IDN-2.7, IDN-3, IDN-6.3, IDN-8.3, ADM-2.12 |
