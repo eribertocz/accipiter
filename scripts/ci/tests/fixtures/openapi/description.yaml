@@ -7,6 +7,9 @@ paths:
   /v1/things:
     post:
       operationId: createThing
+      x-accipiter-scopes:
+      - accipiter:query
+      - accipiter:discover
       x-accipiter-since: 0.3.0
       requestBody:
         required: true
@@ -31,6 +34,8 @@ paths:
   /v1/things/{id}:
     get:
       operationId: getThing
+      x-accipiter-scopes:
+      - accipiter:query
       x-accipiter-since: 0.4.0
       parameters:
       - name: id
@@ -54,6 +59,7 @@ paths:
   /healthz:
     get:
       operationId: healthz
+      x-accipiter-scopes: []
       x-accipiter-since: 0.2.0
       responses:
         '200':

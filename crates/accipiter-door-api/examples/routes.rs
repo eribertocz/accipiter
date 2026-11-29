@@ -1,5 +1,6 @@
 //! Print the route table of the API door, one JSON object per line:
-//! `{"method":"post","path":"/v1/query","since":"0.3.0"}`.
+//! `{"method":"post","path":"/v1/query","operation":"query","scopes":["accipiter:query"],`
+//! `"query_parameters":[],"since":"0.3.0"}`.
 //!
 //! The `openapi` check reads this output (API-8.2). The JSON is written by hand, so the door
 //! needs no serialization dependency.
@@ -30,12 +31,22 @@ fn print_routes(output: &mut impl Write) -> io::Result<()> {
 
 /// The JSON object of one route, with its keys in a fixed order.
 fn json_line(route: Route) -> String {
+    let scopes: Vec<&str> = route.scopes().iter().map(|scope| scope.name()).collect();
     format!(
-        "{{\"method\":{},\"path\":{},\"since\":{}}}",
+        "{{\"method\":{},\"path\":{},\"operation\":{},\"scopes\":{},\"query_parameters\":{},\"since\":{}}}",
         json_string(route.method().as_str()),
         json_string(route.path().as_str()),
+        json_string(route.operation()),
+        json_list(&scopes),
+        json_list(route.query_parameters()),
         json_string(&route.since().to_string()),
     )
+}
+
+/// A JSON array of strings.
+fn json_list(items: &[&str]) -> String {
+    let literals: Vec<String> = items.iter().map(|item| json_string(item)).collect();
+    format!("[{}]", literals.join(","))
 }
 
 /// A JSON string literal of `text`, with quotes, backslashes and control characters escaped.
@@ -66,18 +77,26 @@ fn hex_digit(value: u32) -> char {
 #[cfg(test)]
 mod tests {
     use super::{json_line, json_string};
+    use accipiter_core::Scope;
     use accipiter_door_api::route::{Method, PathTemplate, Route, Version};
 
     #[test]
     fn api_8_2_route_is_printed_as_one_json_object() {
         let route = Route::new(
             Method::Post,
-            PathTemplate::new("/v1/query"),
+            PathTemplate::new("/v1/values"),
+            "fieldValues",
+            &[Scope::Discover, Scope::Query],
             Version::new(0, 3, 0),
-        );
+        )
+        .with_query_parameters(&["page"]);
         assert_eq!(
             json_line(route),
-            r#"{"method":"post","path":"/v1/query","since":"0.3.0"}"#
+            concat!(
+                r#"{"method":"post","path":"/v1/values","operation":"fieldValues","#,
+                r#""scopes":["accipiter:discover","accipiter:query"],"#,
+                r#""query_parameters":["page"],"since":"0.3.0"}"#
+            )
         );
     }
 
