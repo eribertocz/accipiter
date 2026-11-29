@@ -27,4 +27,28 @@ impl SecurityEvent {
             Self::ScopeAboveCeiling(_) => "ACC_IDN_SCOPE_ABOVE_CEILING",
         }
     }
+
+    /// The fixed message of the code (ERR-1.10). It holds no value of the token.
+    #[must_use]
+    pub const fn message(self) -> &'static str {
+        match self {
+            Self::ScopeAboveCeiling(_) => "A scope of the access token was dropped.",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn idn_6_3_the_event_carries_its_code_and_fixed_message() {
+        for event in [
+            SecurityEvent::ScopeAboveCeiling(DroppedScope::Service(Scope::Admin)),
+            SecurityEvent::ScopeAboveCeiling(DroppedScope::Foreign),
+        ] {
+            assert_eq!(event.code(), "ACC_IDN_SCOPE_ABOVE_CEILING");
+            assert_eq!(event.message(), "A scope of the access token was dropped.");
+        }
+    }
 }
