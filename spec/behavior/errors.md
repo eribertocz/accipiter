@@ -21,6 +21,25 @@ of each error class to the protocol of each door.
 - **ERR-1.8.** The three doors deliver the same code and the same class for the same failure, each in the format of its protocol (ERR-3).
 - **ERR-1.9.** An unexpected failure MUST become `ACC_INTERNAL`, with `request_id` and without detail. The main process MUST NOT stop because one request failed.
 
+- **ERR-1.10.** **Messages.** The fixed message of each code (ERR-1.5) is in the table below. A code gets its message in the same specification change that brings its version into work; the `error-registry` check fails when the code emits a code with no message. The exact codes of identity that only the audit log receives (IDN-11.4) need no message.
+
+| Code | Message |
+|---|---|
+| `ACC_ADM_CONFIG_INVALID` | The configuration is invalid. |
+| `ACC_ADM_USAGE_INVALID` | The command line is invalid. |
+| `ACC_NOT_YET_AVAILABLE` | This function is not available in this version. |
+| `ACC_INTERNAL` | An unexpected error occurred. |
+| `ACC_API_UNKNOWN_PARAMETER` | The request has an unknown parameter. |
+| `ACC_API_UNSUPPORTED_MEDIA_TYPE` | The request body must be application/json in UTF-8. |
+| `ACC_API_ORIGIN_NOT_ALLOWED` | The origin of the request is not allowed. |
+| `ACC_API_NOT_FOUND` | The path does not exist. |
+| `ACC_API_METHOD_NOT_ALLOWED` | The method is not allowed for this path. |
+| `ACC_IDN_TOKEN_MISSING` | An access token is required. |
+| `ACC_IDN_TOKEN_INVALID` | The access token is not valid. |
+| `ACC_IDN_SCOPE_INSUFFICIENT` | The access token does not have the required scope. |
+| `ACC_IDN_TOO_MANY_FAILURES` | Too many invalid access tokens. Try again later. |
+| `ACC_IDN_DEV_REQUEST_INVALID` | The request for a development token is invalid. |
+
 ## ERR-2 The error document
 
 - **ERR-2.1.** Every error is represented as an `accipiter.error` document (`contracts/error.md`), with: `code`, `class`, `source`, `message`, `request_id` and, when they apply, `location`, `retry_after_seconds` and `diagnostics`.
@@ -48,10 +67,11 @@ of each error class to the protocol of each door.
 | `not_implemented` | The function does not exist yet in this version (RDM-4.1) | 501 | `UNIMPLEMENTED` |
 | `internal` | Unexpected failure | 500 | `INTERNAL` |
 
-- **ERR-3.1.** In the API door, the error body uses RFC 9457 (`application/problem+json`): `type` is a stable address per code, `title` is the fixed message, `status` is that of the table, and the fields of `accipiter.error` go as extension members.
+- **ERR-3.1.** In the API door, the error body uses RFC 9457 (`application/problem+json`): `type` is a stable address per code, `urn:accipiter:error:<code>`, `title` is the fixed message, `status` is that of the table, and the fields of `accipiter.error` go as extension members.
 - **ERR-3.2.** In the MCP door, the error is delivered as a tool result marked as an error, with the `accipiter.error` document as structured content (`doors/mcp.md`).
 - **ERR-3.3.** In the SQL door, the `accipiter.error` document travels in the detail of the gRPC status (`doors/sql.md`).
 - **ERR-3.4.** The `unauthenticated` and `forbidden` responses also follow IDN-11.
+- **ERR-3.5.** A code whose table gives an HTTP status instead of a class takes the class of that status in the table above: 401 is `unauthenticated`, 403 `forbidden`, 429 `rate_limited`.
 
 ## Fields, configuration and codes
 

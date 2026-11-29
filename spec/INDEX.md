@@ -95,14 +95,14 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | ADM-8 | [`behavior/admin/operations.md`](behavior/admin/operations.md) | ADM-8.1, ADM-8.2, ADM-8.3, ADM-8.4 |
 | ADM-9 | [`behavior/admin/operations.md`](behavior/admin/operations.md) | ADM-9.1, ADM-9.2, ADM-9.3 |
 | API-1 | [`doors/api/transport.md`](doors/api/transport.md) | API-1.1, API-1.2, API-1.3, API-1.4 |
-| API-2 | [`doors/api/transport.md`](doors/api/transport.md) | API-2.1, API-2.2, API-2.3, API-2.4, API-2.5, API-2.6, API-2.7, API-2.8, API-2.9 |
+| API-2 | [`doors/api/transport.md`](doors/api/transport.md) | API-2.1, API-2.2, API-2.3, API-2.4, API-2.5, API-2.6, API-2.7, API-2.8, API-2.9, API-2.10, API-2.11 |
 | API-3 | [`doors/api/query.md`](doors/api/query.md) | API-3.1, API-3.2, API-3.3, API-3.4, API-3.5, API-3.6, API-3.7, API-3.8, API-3.9 |
 | API-4 | [`doors/api/query.md`](doors/api/query.md) | API-4.1, API-4.2, API-4.3, API-4.4 |
 | API-5 | [`doors/api/batch.md`](doors/api/batch.md) | API-5.1, API-5.2, API-5.3, API-5.4 |
 | API-6 | [`doors/api/query.md`](doors/api/query.md) | API-6.1, API-6.2, API-6.3, API-6.4 |
 | API-7 | [`doors/api/endpoints.md`](doors/api/endpoints.md) | API-7.1, API-7.2 |
 | API-8 | [`doors/api/endpoints.md`](doors/api/endpoints.md) | API-8.1, API-8.2, API-8.3 |
-| API-9 | [`doors/api/transport.md`](doors/api/transport.md) | API-9.1, API-9.2, API-9.2a, API-9.3 |
+| API-9 | [`doors/api/transport.md`](doors/api/transport.md) | API-9.1, API-9.2, API-9.2a, API-9.2b, API-9.3 |
 | AUD-1 | [`behavior/audit/records.md`](behavior/audit/records.md) | AUD-1.1, AUD-1.2, AUD-1.3, AUD-1.4, AUD-1.5, AUD-1.6 |
 | AUD-2 | [`behavior/audit/records.md`](behavior/audit/records.md) | AUD-2.1, AUD-2.1a, AUD-2.2, AUD-2.3, AUD-2.4 |
 | AUD-3 | [`behavior/audit/records.md`](behavior/audit/records.md) | AUD-3.1, AUD-3.2, AUD-3.3, AUD-3.4 |
@@ -152,9 +152,9 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | ENG-5 | [`engineering/standards.md`](engineering/standards.md) | ENG-5.1, ENG-5.2, ENG-5.3, ENG-5.4, ENG-5.5, ENG-5.6 |
 | ENG-6 | [`engineering/standards.md`](engineering/standards.md) | ENG-6.1, ENG-6.2, ENG-6.3, ENG-6.4 |
 | ENG-7 | [`engineering/performance.md`](engineering/performance.md) | ENG-7.1, ENG-7.2, ENG-7.3, ENG-7.4 |
-| ERR-1 | [`behavior/errors.md`](behavior/errors.md) | ERR-1.1, ERR-1.2, ERR-1.3, ERR-1.4, ERR-1.5, ERR-1.6, ERR-1.7, ERR-1.8, ERR-1.9 |
+| ERR-1 | [`behavior/errors.md`](behavior/errors.md) | ERR-1.1, ERR-1.2, ERR-1.3, ERR-1.4, ERR-1.5, ERR-1.6, ERR-1.7, ERR-1.8, ERR-1.9, ERR-1.10 |
 | ERR-2 | [`behavior/errors.md`](behavior/errors.md) | ERR-2.1, ERR-2.2, ERR-2.3, ERR-2.4 |
-| ERR-3 | [`behavior/errors.md`](behavior/errors.md) | ERR-3.1, ERR-3.2, ERR-3.3, ERR-3.4 |
+| ERR-3 | [`behavior/errors.md`](behavior/errors.md) | ERR-3.1, ERR-3.2, ERR-3.3, ERR-3.4, ERR-3.5 |
 | EXC-1 | [`executors/clickhouse.md`](executors/clickhouse.md) | EXC-1.1, EXC-1.2, EXC-1.3, EXC-1.4, EXC-1.5 |
 | EXC-2 | [`executors/clickhouse.md`](executors/clickhouse.md) | EXC-2.1, EXC-2.2, EXC-2.3, EXC-2.4, EXC-2.5 |
 | EXC-3 | [`executors/clickhouse.md`](executors/clickhouse.md) | EXC-3.1, EXC-3.2, EXC-3.3, EXC-3.4, EXC-3.5, EXC-3.6 |
@@ -192,9 +192,9 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | IDN-8 | [`behavior/identity/scopes-and-claims.md`](behavior/identity/scopes-and-claims.md) | IDN-8.1, IDN-8.2, IDN-8.3, IDN-8.4, IDN-8.5 |
 | IDN-9 | [`behavior/identity/optional.md`](behavior/identity/optional.md) | IDN-9.1, IDN-9.2, IDN-9.3, IDN-9.4 |
 | IDN-10 | [`behavior/identity/optional.md`](behavior/identity/optional.md) | IDN-10.1, IDN-10.2, IDN-10.3, IDN-10.4, IDN-10.5, IDN-10.6 |
-| IDN-11 | [`behavior/identity/responses.md`](behavior/identity/responses.md) | IDN-11.1, IDN-11.2, IDN-11.3, IDN-11.4, IDN-11.5, IDN-11.6, IDN-11.7, IDN-11.8 |
-| IDN-12 | [`behavior/identity/dev-and-simulator.md`](behavior/identity/dev-and-simulator.md) | IDN-12.1, IDN-12.2, IDN-12.3, IDN-12.4, IDN-12.5, IDN-12.6 |
-| IDN-13 | [`behavior/identity/dev-and-simulator.md`](behavior/identity/dev-and-simulator.md) | IDN-13.1, IDN-13.2, IDN-13.3 |
+| IDN-11 | [`behavior/identity/responses.md`](behavior/identity/responses.md) | IDN-11.1, IDN-11.2, IDN-11.3, IDN-11.4, IDN-11.5, IDN-11.6, IDN-11.7, IDN-11.8, IDN-11.9 |
+| IDN-12 | [`behavior/identity/dev-and-simulator.md`](behavior/identity/dev-and-simulator.md) | IDN-12.1, IDN-12.2, IDN-12.3, IDN-12.4, IDN-12.5, IDN-12.6, IDN-12.7, IDN-12.8 |
+| IDN-13 | [`behavior/identity/dev-and-simulator.md`](behavior/identity/dev-and-simulator.md) | IDN-13.1, IDN-13.2, IDN-13.3, IDN-13.4 |
 | JOB-1 | [`behavior/jobs/background.md`](behavior/jobs/background.md) | JOB-1.1, JOB-1.2, JOB-1.3, JOB-1.4, JOB-1.5 |
 | JOB-2 | [`behavior/jobs/background.md`](behavior/jobs/background.md) | JOB-2.1, JOB-2.2, JOB-2.3, JOB-2.4, JOB-2.5, JOB-2.6, JOB-2.7, JOB-2.8 |
 | JOB-3 | [`behavior/jobs/background.md`](behavior/jobs/background.md) | JOB-3.1, JOB-3.2, JOB-3.3, JOB-3.4, JOB-3.5, JOB-3.6 |

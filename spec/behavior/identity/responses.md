@@ -14,17 +14,19 @@ required scope; and the metadata document that tells a client where to obtain a 
 - **IDN-11.1.** Accipiter publishes its protected resource metadata (RFC 9728) at `/.well-known/oauth-protected-resource`, without requiring a token.
 - **IDN-11.2.** The document contains: `resource` (the canonical identifier of this Accipiter: an HTTPS address with no fragment and no trailing slash), `authorization_servers` (the `issuer` addresses of the issuers with `advertise = true`), `scopes_supported` (`accipiter:discover` and `accipiter:query`), `bearer_methods_supported` (`["header"]`) and `resource_name`. It MUST NOT contain `offline_access`.
 - **IDN-11.3.** **No token.** Response 401 with `WWW-Authenticate: Bearer resource_metadata="<address>", scope="<scopes of the function>"`.
-- **IDN-11.4.** **Invalid token.** Response 401 with `WWW-Authenticate: Bearer error="invalid_token", resource_metadata="<address>"`. The response to the client MUST NOT reveal **which** check failed: neither the body nor `error_description` distinguishes signature, issuer, audience or validity. The exact code is written only to the audit log.
+- **IDN-11.4.** **Invalid token.** Response 401 with `WWW-Authenticate: Bearer error="invalid_token", resource_metadata="<address>"`. The response to the client MUST NOT reveal **which** check failed: neither the body nor `error_description` distinguishes signature, issuer, audience or validity. The exact code is written only to the audit log. The error document the client receives carries the code `ACC_IDN_TOKEN_INVALID` for every invalid-token rejection, and `ACC_IDN_TOKEN_MISSING` when there is no token.
 - **IDN-11.5.** **Insufficient scope.** Response 403 with `WWW-Authenticate: Bearer error="insufficient_scope", scope="<every scope the function requires>", resource_metadata="<address>"`.
 - **IDN-11.6.** In MCP and in Flight SQL the equivalent error of the protocol is returned, with the same information and the same restrictions (`doors/mcp.md`, `doors/sql.md`).
-- **IDN-11.7.** **Brake on failed attempts.** If one network origin exceeds 20 invalid tokens per minute on a replica **[Default; counted per replica, OPS-3.1]**, its following requests receive 429 with `Retry-After`, without the token being validated, for the waiting time. The event `ACC_IDN_TOO_MANY_FAILURES` is recorded.
+- **IDN-11.7.** **Brake on failed attempts.** The network origin is the address of the connection; with `doors.api.tls.mode = "upstream"` and `forwarded_for_header` set, it is the last address of that header (API-2.10). If one network origin exceeds 20 invalid tokens per minute on a replica **[Default; counted per replica, OPS-3.1]**, its following requests receive 429 with `Retry-After`, without the token being validated, for the waiting time. The event `ACC_IDN_TOO_MANY_FAILURES` is recorded.
 - **IDN-11.8.** Every request rejected by identity MUST be recorded in the audit log with its exact code, the `issuer_id` if it was determined, and without the token.
+- **IDN-11.9.** **Before the audit log exists (0.2.0).** Every rejection by identity and every identity event is written to standard error as one line `<code> issuer=<issuer_id or -> request_id=<request_id>`. The line holds nothing else: no token, no claim value. From 0.3.0 IDN-11.8 replaces this rule.
 
 ## Fields, configuration and codes
 
 | Code | Rule | Class the client sees |
 |---|---|---|
 | `ACC_IDN_TOO_MANY_FAILURES` | IDN-11.7 | 429 |
+| `ACC_IDN_TOKEN_INVALID` | IDN-11.4 | 401 `invalid_token`: the only code the client receives for an invalid token |
 
 ## Test cases
 
