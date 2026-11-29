@@ -91,6 +91,7 @@ environment = "production"            # "production" | "test" | "development"
 
 [identity]
 resource = "https://accipiter.company.example"   # canonical identifier (IDN-11.2)
+resource_name = "Accipiter"                      # resource_name of the metadata (IDN-11.2)
 dev_issuer = false                               # IDN-12
 
 [[identity.issuers]]
@@ -118,6 +119,7 @@ sender_constraint = "none"            # none | dpop | mtls
 zone = "zone"                         # model attribute = claim path
 
 [identity.issuers.introspection]      # optional (IDN-9)
+client_id = "accipiter"
 endpoint = "https://login.company.example/realms/internal/protocol/openid-connect/token/introspect"
 client_secret = "secret:accipiter_introspection"
 cache_seconds = 0
@@ -130,6 +132,9 @@ lane = "external"
 advertise = false
 algorithms = ["RS256"]
 max_scopes = ["accipiter:discover", "accipiter:query"]
+jwks_uri = "https://login.company.example/realms/partners/protocol/openid-connect/certs"   # instead of discovery (IDN-2.4)
+expected_audience = "https://accipiter.partners.company.example"   # if it differs from identity.resource (IDN-2.2)
+allow_external_machines = false       # IDN-8.3
 ```
 
 ## [`behavior/jobs/background.md`](../behavior/jobs/background.md)
@@ -257,6 +262,7 @@ request_status_ttl_seconds = 900
 
 [doors.api.tls]
 mode = "direct"                       # direct | upstream
+forwarded_for_header = "X-Forwarded-For"   # used only with mode = "upstream" (API-2.10)
 certificate = "/etc/accipiter/tls/cert.pem"
 private_key = "secret:accipiter_tls_key"
 ```

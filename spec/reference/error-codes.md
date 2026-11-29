@@ -7,7 +7,7 @@ status (ERR-3). Menura codes are delivered unchanged and are not listed here (ER
 
 | Code | Class | Rule | Stated in |
 |---|---|---|---|
-| `ACC_ADM_CONFIG_INVALID` | `invalid_request` | ADM-2.3, ADM-2.5, ADM-2.11 | [`behavior/admin/configuration.md`](../behavior/admin/configuration.md) |
+| `ACC_ADM_CONFIG_INVALID` | `invalid_request`; Event (no error to the client) | ADM-2.3, ADM-2.5, ADM-2.11, The configuration is invalid. | [`behavior/admin/configuration.md`](../behavior/admin/configuration.md), [`behavior/errors.md`](../behavior/errors.md) |
 | `ACC_ADM_DRAINING` | `unavailable` | ADM-8.1 | [`behavior/admin/operations.md`](../behavior/admin/operations.md) |
 | `ACC_ADM_MODEL_ACTIVE` | `conflict` | ADM-3.8 | [`behavior/admin/models.md`](../behavior/admin/models.md) |
 | `ACC_ADM_MODEL_INCOMPATIBLE` | `conflict` | ADM-3.4 | [`behavior/admin/models.md`](../behavior/admin/models.md) |
@@ -16,15 +16,17 @@ status (ERR-3). Menura codes are delivered unchanged and are not listed here (ER
 | `ACC_ADM_NO_PREVIOUS_MODEL` | `conflict` | ADM-3.7 | [`behavior/admin/models.md`](../behavior/admin/models.md) |
 | `ACC_ADM_REPEAT_NOT_FOUND` | `not_found` | ADM-5.1 | [`behavior/admin/repeat.md`](../behavior/admin/repeat.md) |
 | `ACC_ADM_SECOND_APPROVER_REQUIRED` | `conflict` | ADM-3.4 | [`behavior/admin/models.md`](../behavior/admin/models.md) |
-| `ACC_ADM_USAGE_INVALID` | `invalid_request` | ADM-2.13 | [`behavior/admin/configuration.md`](../behavior/admin/configuration.md) |
+| `ACC_ADM_USAGE_INVALID` | `invalid_request`; Event (no error to the client) | ADM-2.13, The command line is invalid. | [`behavior/admin/configuration.md`](../behavior/admin/configuration.md), [`behavior/errors.md`](../behavior/errors.md) |
 | `ACC_ADM_WARM_PLAN_INVALID` | `invalid_request` | ADM-7.2 | [`behavior/admin/operations.md`](../behavior/admin/operations.md) |
 | `ACC_API_BATCH_SESSION_REQUIRED` | `invalid_request` | API-5.1 | [`doors/api/batch.md`](../doors/api/batch.md) |
 | `ACC_API_BATCH_TOO_LARGE` | `invalid_request` | API-5.1 | [`doors/api/batch.md`](../doors/api/batch.md) |
 | `ACC_API_IDEMPOTENCY_MISMATCH` | `invalid_request` | API-3.2 | [`doors/api/query.md`](../doors/api/query.md) |
+| `ACC_API_METHOD_NOT_ALLOWED` | Event (no error to the client); `invalid_request` (405) | The method is not allowed for this path., API-2.9 | [`behavior/errors.md`](../behavior/errors.md), [`doors/api/transport.md`](../doors/api/transport.md) |
 | `ACC_API_NOT_ACCEPTABLE` | `invalid_request` (406) | API-3.3 | [`doors/api/query.md`](../doors/api/query.md) |
-| `ACC_API_ORIGIN_NOT_ALLOWED` | `forbidden` | API-2.6 | [`doors/api/transport.md`](../doors/api/transport.md) |
-| `ACC_API_UNKNOWN_PARAMETER` | `invalid_request` | API-2.5 | [`doors/api/transport.md`](../doors/api/transport.md) |
-| `ACC_API_UNSUPPORTED_MEDIA_TYPE` | `invalid_request` (415) | API-2.8 | [`doors/api/transport.md`](../doors/api/transport.md) |
+| `ACC_API_NOT_FOUND` | Event (no error to the client); `not_found` | The path does not exist., API-2.9 | [`behavior/errors.md`](../behavior/errors.md), [`doors/api/transport.md`](../doors/api/transport.md) |
+| `ACC_API_ORIGIN_NOT_ALLOWED` | Event (no error to the client); `forbidden` | The origin of the request is not allowed., API-2.6 | [`behavior/errors.md`](../behavior/errors.md), [`doors/api/transport.md`](../doors/api/transport.md) |
+| `ACC_API_UNKNOWN_PARAMETER` | Event (no error to the client); `invalid_request` | The request has an unknown parameter., API-2.5 | [`behavior/errors.md`](../behavior/errors.md), [`doors/api/transport.md`](../doors/api/transport.md) |
+| `ACC_API_UNSUPPORTED_MEDIA_TYPE` | Event (no error to the client); `invalid_request` (415) | The request body must be application/json in UTF-8., API-2.8 | [`behavior/errors.md`](../behavior/errors.md), [`doors/api/transport.md`](../doors/api/transport.md) |
 | `ACC_AUD_INTEGRITY_BROKEN` | Result of verifying, and alarm | AUD-8.3 | [`behavior/audit/reading-and-expiry.md`](../behavior/audit/reading-and-expiry.md) |
 | `ACC_AUD_RANGE_EXPIRED` | `gone` | AUD-9.2 | [`behavior/audit/reading-and-expiry.md`](../behavior/audit/reading-and-expiry.md) |
 | `ACC_AUD_RANGE_REQUIRED` | `invalid_request` | AUD-8.1 | [`behavior/audit/reading-and-expiry.md`](../behavior/audit/reading-and-expiry.md) |
@@ -57,27 +59,29 @@ status (ERR-3). Menura codes are delivered unchanged and are not listed here (ER
 | `ACC_EXD_WORKER_LOST` | `internal` | EXD-1.5 | [`executors/duckdb-workers.md`](../executors/duckdb-workers.md) |
 | `ACC_IDN_ALGORITHM_NOT_ALLOWED` | 401 `invalid_token` | IDN-3.4 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
 | `ACC_IDN_AUDIENCE_MISMATCH` | 401 `invalid_token` | IDN-3.7 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
+| `ACC_IDN_DEV_REQUEST_INVALID` | Event (no error to the client); `invalid_request` | The request for a development token is invalid., IDN-12.7 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/identity/dev-and-simulator.md`](../behavior/identity/dev-and-simulator.md) |
 | `ACC_IDN_INTROSPECTION_UNAVAILABLE` | 401 `invalid_token` | IDN-9.3 | [`behavior/identity/optional.md`](../behavior/identity/optional.md) |
 | `ACC_IDN_ISSUER_UNKNOWN` | 401 `invalid_token` | IDN-3.3 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
 | `ACC_IDN_KEYS_UNAVAILABLE` | 401 `invalid_token` | IDN-4.2 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
 | `ACC_IDN_KEY_UNKNOWN` | 401 `invalid_token` | IDN-3.5 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
 | `ACC_IDN_MACHINE_NOT_ALLOWED` | 401 `invalid_token` | IDN-8.3 | [`behavior/identity/scopes-and-claims.md`](../behavior/identity/scopes-and-claims.md) |
 | `ACC_IDN_SCOPE_ABOVE_CEILING` | None: it is an event, and the request continues | IDN-6.3 | [`behavior/identity/scopes-and-claims.md`](../behavior/identity/scopes-and-claims.md) |
-| `ACC_IDN_SCOPE_INSUFFICIENT` | 403 `insufficient_scope` | IDN-6.6 | [`behavior/identity/scopes-and-claims.md`](../behavior/identity/scopes-and-claims.md) |
+| `ACC_IDN_SCOPE_INSUFFICIENT` | Event (no error to the client); 403 `insufficient_scope` | The access token does not have the required scope., IDN-6.6 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/identity/scopes-and-claims.md`](../behavior/identity/scopes-and-claims.md) |
 | `ACC_IDN_SENDER_PROOF_INVALID` | 401 `invalid_token` | IDN-10.1 | [`behavior/identity/optional.md`](../behavior/identity/optional.md) |
 | `ACC_IDN_SIGNATURE_INVALID` | 401 `invalid_token` | IDN-3.6 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
 | `ACC_IDN_SUBJECT_INVALID` | 401 `invalid_token` | IDN-3.10 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
 | `ACC_IDN_TOKEN_EXPIRED` | 401 `invalid_token` | IDN-3.8 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
 | `ACC_IDN_TOKEN_INACTIVE` | 401 `invalid_token` | IDN-9.1 | [`behavior/identity/optional.md`](../behavior/identity/optional.md) |
+| `ACC_IDN_TOKEN_INVALID` | Event (no error to the client); 401 `invalid_token`: the only code the client receives for an invalid token | The access token is not valid., IDN-11.4 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/identity/responses.md`](../behavior/identity/responses.md) |
 | `ACC_IDN_TOKEN_LIFETIME_TOO_LONG` | 401 `invalid_token` | IDN-3.9 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
 | `ACC_IDN_TOKEN_LOCATION` | 401 `invalid_token` | IDN-1.5 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
 | `ACC_IDN_TOKEN_MALFORMED` | 401 `invalid_token` | IDN-3.2 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
-| `ACC_IDN_TOKEN_MISSING` | 401, without `error` | IDN-1.1 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
+| `ACC_IDN_TOKEN_MISSING` | Event (no error to the client); 401, without `error` | An access token is required., IDN-1.1 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
 | `ACC_IDN_TOKEN_NOT_YET_VALID` | 401 `invalid_token` | IDN-3.8 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
 | `ACC_IDN_TOKEN_TOO_LARGE` | 401 `invalid_token` | IDN-3.1 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
 | `ACC_IDN_TOKEN_TYPE` | 401 `invalid_token` | IDN-3.11 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
-| `ACC_IDN_TOO_MANY_FAILURES` | 429 | IDN-11.7 | [`behavior/identity/responses.md`](../behavior/identity/responses.md) |
-| `ACC_INTERNAL` | `internal` | ERR-1.9 | [`behavior/errors.md`](../behavior/errors.md) |
+| `ACC_IDN_TOO_MANY_FAILURES` | Event (no error to the client); 429 | Too many invalid access tokens. Try again later., IDN-11.7 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/identity/responses.md`](../behavior/identity/responses.md) |
+| `ACC_INTERNAL` | Event (no error to the client); `internal` | An unexpected error occurred., ERR-1.9 | [`behavior/errors.md`](../behavior/errors.md) |
 | `ACC_JOB_EXPIRED` | `gone` | JOB-3.4 | [`behavior/jobs/background.md`](../behavior/jobs/background.md) |
 | `ACC_JOB_EXPORT_FORMAT` | `invalid_request` | JOB-5.2 | [`behavior/jobs/export.md`](../behavior/jobs/export.md) |
 | `ACC_JOB_INTERRUPTED` | `internal` | JOB-2.3 | [`behavior/jobs/background.md`](../behavior/jobs/background.md) |
@@ -100,7 +104,7 @@ status (ERR-3). Menura codes are delivered unchanged and are not listed here (ER
 | `ACC_LIM_SOURCE_CIRCUIT_OPEN` | `unavailable` | LIM-9.2 | [`behavior/limits/circuit-breaker.md`](../behavior/limits/circuit-breaker.md) |
 | `ACC_MCP_ORIGIN_NOT_ALLOWED` | `forbidden` | MCP-2.5 | [`doors/mcp.md`](../doors/mcp.md) |
 | `ACC_MCP_RESULT_REF_NOT_FOUND` | `not_found` | MCP-4.5 | [`doors/mcp.md`](../doors/mcp.md) |
-| `ACC_NOT_YET_AVAILABLE` | `not_implemented` | RDM-4.1 | [`roadmap.md`](../roadmap.md) |
+| `ACC_NOT_YET_AVAILABLE` | Event (no error to the client); `not_implemented` | This function is not available in this version., RDM-4.1 | [`behavior/errors.md`](../behavior/errors.md), [`roadmap.md`](../roadmap.md) |
 | `ACC_OPS_SEALS_NOT_SEPARATE` | Does not start | OPS-2.1 | [`architecture/storage.md`](../architecture/storage.md) |
 | `ACC_OPS_SECRETS_PERMISSIONS` | Does not start | OPS-4.1 | [`architecture/secrets-and-keys.md`](../architecture/secrets-and-keys.md) |
 | `ACC_OPS_STORAGE_FULL` | `unavailable` | OPS-2.6 | [`architecture/storage.md`](../architecture/storage.md) |

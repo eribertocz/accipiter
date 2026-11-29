@@ -50,6 +50,8 @@ lock file of the repository is the source of truth.
 | Semantic compiler | `menura-core` | 1.2.0 onward | Own project | — |
 | In-memory cache | `moka` | 0.12 | moka-rs organization; used by crates.io | Yes, by wide use |
 | Observability | `tracing` | 0.1 | Tokio project | Yes |
+| HTTP server and client | `hyper`, `hyper-util`, `http` | 1.x, 0.1, 1.x | Hyperium project | Yes |
+| TLS for the server and the HTTPS client | `tokio-rustls`, `hyper-rustls`, `rustls-pki-types` | 0.26, 0.27, 1.x | rustls organization | Yes |
 | Observability | `opentelemetry`, `opentelemetry_sdk`, `opentelemetry-otlp` | 0.32 | OpenTelemetry (CNCF) | Yes, with a note (TEC-3.4) |
 | Serialization and configuration | `serde`, `serde_json`, `toml` | 1.x | Long-standing ecosystem maintainers | Yes, by wide use |
 | Identifiers | `uuid` (version 7) | 1.x | uuid-rs organization | Yes, by wide use |

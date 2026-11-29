@@ -35,7 +35,7 @@ answer 403 with `error="insufficient_scope"` when the scope is insufficient; SHO
 
 ## IDN-1 Principles
 
-- **IDN-1.1.** Every request, through any door, MUST carry a valid access token. The only exceptions are, and the list is closed: (a) the protected resource metadata document; (b) the health checks `/healthz` and `/readyz`; (c) the public keys that sign receipts.
+- **IDN-1.1.** Every request, through any door, MUST carry a valid access token. The only exceptions are, and the list is closed: (a) the protected resource metadata document; (b) the health checks `/healthz` and `/readyz`; (c) the public keys that sign receipts; (d) in development mode only, the token endpoint of the test issuer (IDN-12.7).
 - **IDN-1.2.** Token validation MUST happen before any other stage. Before validating it, Accipiter MUST NOT compile, read the catalog, read the data store, or return any information about the model or the data.
 - **IDN-1.3.** On any doubt or failure during validation, the request MUST be rejected. No internal failure of the identity component can result in an accepted request.
 - **IDN-1.4.** Accipiter MUST NOT store passwords or manage users, and MUST NOT issue access tokens, except the test issuer of development mode (IDN-12).
@@ -47,7 +47,7 @@ answer 403 with `error="insufficient_scope"` when the scope is insufficient; SHO
 ## IDN-2 Issuers
 
 - **IDN-2.1.** Accipiter trusts only the issuers declared in its configuration. A token from an undeclared issuer MUST be rejected.
-- **IDN-2.2.** Each issuer declares: its internal identifier (`id`), its issuer address (`issuer`), the user type (`user_type`: `internal`, `external` or `machine`), the default lane (`lane`), the scope ceiling (`max_scopes`), the allowed algorithms (`algorithms`), the expected audience if it differs from the general one, and its mapping table (IDN-7).
+- **IDN-2.2.** Each issuer declares: its internal identifier (`id`), its issuer address (`issuer`), the user type (`user_type`: `internal`, `external` or `machine`), the default lane (`lane`), the scope ceiling (`max_scopes`), the allowed algorithms (`algorithms`), the expected audience if it differs from the general one (`expected_audience`), and its mapping table (IDN-7).
 - **IDN-2.3.** The issuer of a token is chosen by comparing its `iss` claim with the `issuer` address of each declared issuer, by **exact string equality**, without normalizing case, trailing slashes, ports or encoding.
 - **IDN-2.4.** The keys of an issuer are obtained from its discovery document (OpenID Connect Discovery or RFC 8414) or from a declared `jwks_uri` address. All those addresses MUST use HTTPS, except in development mode.
 - **IDN-2.5.** The identity of a user is the pair (issuer `id`, `sub`). The same `sub` in two different issuers is two different users.
@@ -76,7 +76,7 @@ The checks run **in this order**, and the first one that fails stops validation.
 - **IDN-4.1.** The keys of each issuer are kept in memory and refreshed according to the cache headers of its response, with a minimum of 5 minutes and a maximum of 24 hours **[Default]**.
 - **IDN-4.2.** If a refresh fails, the stored keys stay in use while they do not exceed the maximum of IDN-4.1. Past that maximum without a successful refresh, every token of that issuer MUST be rejected.
 - **IDN-4.3.** On an unknown `kid`, Accipiter MAY refresh the keys of that issuer once, but not more than once every 30 seconds per issuer **[Default]**. A flood of tokens with false `kid` values therefore does not become a flood of requests to the issuer.
-- **IDN-4.4.** Requests to the issuer have a maximum time and a maximum response size, and MUST NOT follow redirects to another server.
+- **IDN-4.4.** Requests to the issuer have a maximum time of 5 seconds and a maximum response size of 1 MiB **[Default]**, and MUST NOT follow redirects to another server.
 - **IDN-4.5.** Only keys whose declared use is signing (`use = sig`, or no `use`) and whose type is compatible with `algorithms` are accepted.
 
 ## IDN-5 The resulting identity
@@ -105,6 +105,7 @@ environment = "production"            # "production" | "test" | "development"
 
 [identity]
 resource = "https://accipiter.company.example"   # canonical identifier (IDN-11.2)
+resource_name = "Accipiter"                      # resource_name of the metadata (IDN-11.2)
 dev_issuer = false                               # IDN-12
 
 [[identity.issuers]]
@@ -132,6 +133,7 @@ sender_constraint = "none"            # none | dpop | mtls
 zone = "zone"                         # model attribute = claim path
 
 [identity.issuers.introspection]      # optional (IDN-9)
+client_id = "accipiter"
 endpoint = "https://login.company.example/realms/internal/protocol/openid-connect/token/introspect"
 client_secret = "secret:accipiter_introspection"
 cache_seconds = 0
@@ -144,6 +146,9 @@ lane = "external"
 advertise = false
 algorithms = ["RS256"]
 max_scopes = ["accipiter:discover", "accipiter:query"]
+jwks_uri = "https://login.company.example/realms/partners/protocol/openid-connect/certs"   # instead of discovery (IDN-2.4)
+expected_audience = "https://accipiter.partners.company.example"   # if it differs from identity.resource (IDN-2.2)
+allow_external_machines = false       # IDN-8.3
 ```
 
 An unknown key or an invalid value prevents start-up, with an error that names the key.

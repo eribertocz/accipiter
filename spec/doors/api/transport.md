@@ -23,7 +23,7 @@ Standards the API door relies on:
 ## API-1 Principles
 
 - **API-1.1.** The API door only translates: it turns each HTTP request into an internal request and each internal result into an HTTP response (REC-1.2). It holds no query, permission or cache logic.
-- **API-1.2.** Every path is under `/v1/`, except `/.well-known/…`, `/healthz` and `/readyz`. Within `/v1`, a change MUST NOT break an existing client: only paths, optional input fields and output fields are added. An incompatible change requires `/v2`.
+- **API-1.2.** Every path is under `/v1/`, except `/.well-known/…`, `/healthz`, `/readyz` and, in development mode only, `/dev/token` (IDN-12.7), which is not part of the API description. Within `/v1`, a change MUST NOT break an existing client: only paths, optional input fields and output fields are added. An incompatible change requires `/v2`.
 - **API-1.3.** Every response carries the header `Accipiter-Request-Id` with the `request_id`.
 - **API-1.4.** The door can be turned off by configuration. Turned off, Accipiter does not listen on its port.
 
@@ -34,16 +34,19 @@ Standards the API door relies on:
 - **API-2.3.** The token goes in `Authorization: Bearer` (IDN-1.5). The session ticket goes in the header `Accipiter-Session` or in the field `session` of the body; never in the URL.
 - **API-2.4.** No data of the request that may be sensitive goes in the URL or its query string: filters, search texts, tickets and receipts go in the body or in headers. Searching and requesting values therefore use `POST`.
 - **API-2.5.** An unknown parameter in the query string is rejected (`ACC_API_UNKNOWN_PARAMETER`).
-- **API-2.6.** **Browsers.** Accipiter answers requests from another origin only if the origin is in `api.allowed_origins`. The list accepts no wildcards. Responses never allow browser credentials (`Access-Control-Allow-Credentials` is not sent), because Accipiter does not use cookies (IDN-1.6).
+- **API-2.6.** **Browsers.** Accipiter answers requests from another origin only if the origin is in `api.allowed_origins`. The list accepts no wildcards. Responses never allow browser credentials (`Access-Control-Allow-Credentials` is not sent), because Accipiter does not use cookies (IDN-1.6). To an allowed origin, a preflight answers 204 with `Access-Control-Allow-Origin` (that origin), `Access-Control-Allow-Methods` (the methods of the path), `Access-Control-Allow-Headers: Authorization, Content-Type, DPoP, Accipiter-Session`, `Access-Control-Max-Age: 600` **[Default]**, and every response carries `Access-Control-Expose-Headers: Accipiter-Request-Id`. A preflight without a token is answered; it carries no data.
 - **API-2.7.** Every response with data or with information about the model carries `Cache-Control: no-store`. Every response carries `X-Content-Type-Options: nosniff`.
 - **API-2.8.** The body of a request MUST be `application/json` in UTF-8. Another type is rejected with 415 (`ACC_API_UNSUPPORTED_MEDIA_TYPE`).
-- **API-2.9.** A nonexistent path answers 404 and an unsupported method 405, both **after** the token is validated: without a valid token, every path under `/v1/` answers 401.
+- **API-2.9.** A nonexistent path answers 404 (`ACC_API_NOT_FOUND`) and an unsupported method 405 (`ACC_API_METHOD_NOT_ALLOWED`), both **after** the token is validated: without a valid token, every path under `/v1/` answers 401.
+- **API-2.10.** **Network origin.** With `tls.mode = "upstream"`, `tls.forwarded_for_header` MAY name the header in which the equipment in front writes the address of the client; the last address of that header is the network origin (IDN-11.7). In any other case the origin is the address of the connection.
+- **API-2.11.** **Functions of later versions.** For a route whose version is later than the running one (RDM-4.1), the door validates the token, then requires every scope that the API description lists for the operation (IDN-6.6, IDN-11.5), and only then answers 501 with `ACC_NOT_YET_AVAILABLE`, naming the operation and its version.
 
 ## API-9 Health
 
 - **API-9.1.** `GET /healthz` answers 200 if the main process is alive. It checks no dependencies.
 - **API-9.2.** `GET /readyz` answers 200 only if the replica can serve requests: audit log available, signing keys available, durable storage available and, if the replica is not draining, at least one worker process ready. Otherwise, 503.
 - **API-9.2a.** The lack of an active model or of an adopted publication does **not** fail `/readyz`: in that case the replica stays reachable to be administered (registering and activating a model, ADM-3.10), and data requests receive `ACC_REC_NO_ACTIVE_MODEL` or `ACC_REC_NO_DATA_PUBLICATION`. If `/readyz` depended on the model, a load balancer would leave a first installation with no way to receive its first model.
+- **API-9.2b.** **Before 0.3.0** none of the dependencies of API-9.2 exists: `/readyz` answers 200 whenever `/healthz` does.
 - **API-9.3.** Neither returns detail: only the status code. The detail is for `accipiter:operate` at `GET /v1/admin/status`.
 
 ## Fields, configuration and codes
@@ -60,6 +63,7 @@ request_status_ttl_seconds = 900
 
 [doors.api.tls]
 mode = "direct"                       # direct | upstream
+forwarded_for_header = "X-Forwarded-For"   # used only with mode = "upstream" (API-2.10)
 certificate = "/etc/accipiter/tls/cert.pem"
 private_key = "secret:accipiter_tls_key"
 ```
@@ -69,6 +73,8 @@ private_key = "secret:accipiter_tls_key"
 | `ACC_API_UNKNOWN_PARAMETER` | API-2.5 | `invalid_request` |
 | `ACC_API_UNSUPPORTED_MEDIA_TYPE` | API-2.8 | `invalid_request` (415) |
 | `ACC_API_ORIGIN_NOT_ALLOWED` | API-2.6 | `forbidden` |
+| `ACC_API_NOT_FOUND` | API-2.9 | `not_found` |
+| `ACC_API_METHOD_NOT_ALLOWED` | API-2.9 | `invalid_request` (405) |
 
 ## Test cases
 
