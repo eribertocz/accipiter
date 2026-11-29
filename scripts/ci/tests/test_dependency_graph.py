@@ -69,6 +69,18 @@ class DependencyGraphTests(unittest.TestCase):
             ["ENG-2.5: accipiter-catalog depends on menura-core; only accipiter-semantic may"],
         )
 
+    def eng_2_8_conformance_on_contracts_and_ports_passes(self):
+        """The suite runner may depend on `accipiter-contracts` and `accipiter-ports`."""
+        self.assertEqual(messages("allowed"), [])
+
+    def eng_2_8_conformance_on_core_fails(self):
+        """Any other edge from the suite runner fails."""
+        self.assertEqual(
+            messages("conformance-on-core"),
+            ["ENG-2.1: accipiter-conformance depends on accipiter-core, "
+             "an edge the ENG-2 diagram does not draw"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

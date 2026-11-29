@@ -58,3 +58,4 @@ new decision supersedes it.
 | 0040 | [What the configuration of 0.1.0 checks and reports](0040-configuration-in-0-1-0.md) | Specification author (technical decision, FLU-11.1), 2026-11-28 | ADM-2.4, ADM-2.4a, ADM-2.8 to ADM-2.12, RDM-4.1 |
 | 0041 | [Conformance cases in TOML; YAML only in CI scripts](0041-cases-in-toml.md) | Specification author (technical decision, FLU-11.1), 2026-11-28 | CFS-1.1, CFS-2, CFS-3, TEC-5.4 |
 | 0042 | [Coverage of the version in progress is pending until release](0042-coverage-pending-until-release.md) | Specification author (technical decision, FLU-11.1), 2026-11-28 | CFS-4.5, CFS-3.2, CFS-4.2 |
+| 0043 | [Contract values may name an engine](0043-contract-values-may-name-an-engine.md) | Specification author (technical decision, FLU-11.1), 2026-11-28 | ENG-1.5 |

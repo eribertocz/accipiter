@@ -1,7 +1,7 @@
 ---
 name: Specification defect
 about: The specification is ambiguous, contradictory or incomplete
-labels: spec-defect
+labels: spec-defect, spec
 ---
 
 ## Where
