@@ -20,6 +20,14 @@ impl<const MAJOR: u64> ContractVersion<MAJOR> {
     }
 }
 
+impl<const MAJOR: u64> ContractVersion<MAJOR> {
+    /// A fixed version of this crate, such as the version of the documents it builds. The tests
+    /// check that each document built with it reads back.
+    pub(crate) fn fixed(text: &'static str) -> Self {
+        Self(text.to_owned())
+    }
+}
+
 impl<const MAJOR: u64> TryFrom<String> for ContractVersion<MAJOR> {
     type Error = crate::ValueError;
 

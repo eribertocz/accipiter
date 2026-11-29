@@ -1,4 +1,4 @@
-"""Unit tests of the `error-registry` check (ERR-1.2)."""
+"""Unit tests of the `error-registry` check (ERR-1.2, ERR-1.10)."""
 import contextlib
 import io
 import pathlib
@@ -37,6 +37,47 @@ class ErrorRegistryTests(unittest.TestCase):
             output.getvalue().splitlines(),
             [f"ERR-1.2: crates/accipiter-x/src/extra.rs:3: {unknown} is not in the registry"],
         )
+
+    def run_with_source(self, text):
+        """Run the check on the fixture with one more source file; return its code and lines."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory) / "repository"
+            shutil.copytree(BASE, root)
+            source = root / "crates" / "accipiter-x" / "src" / "extra.rs"
+            source.write_text(text, encoding="utf-8")
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                code = check_error_registry.main(["--root", str(root)])
+        return code, output.getvalue().splitlines()
+
+    def err_1_10_code_without_a_message_fails(self):
+        """A registry code with no message in the ERR-1.10 table fails, with its file and line."""
+        unnamed = "ACC" + "_NOT_YET_AVAILABLE"
+        code, lines = self.run_with_source(f'//! Invented.\n\nconst CODE: &str = "{unnamed}";\n')
+        self.assertEqual(code, 1)
+        self.assertEqual(
+            lines,
+            [
+                f"ERR-1.10: crates/accipiter-x/src/extra.rs:3: {unnamed} has no message in "
+                "spec/behavior/errors.md"
+            ],
+        )
+
+    def err_1_10_exact_identity_code_without_a_message_passes(self):
+        """An exact identity code of IDN-11.4 needs no message."""
+        exact = "ACC" + "_IDN_TOKEN_EXPIRED"
+        code, lines = self.run_with_source(f'//! Invented.\n\nconst CODE: &str = "{exact}";\n')
+        self.assertEqual((code, lines), (0, []))
+
+    def err_1_10_missing_errors_file_fails(self):
+        """Without `spec/behavior/errors.md` no code has a message, so an emitted code fails."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory) / "repository"
+            shutil.copytree(BASE, root)
+            (root / "spec" / "behavior" / "errors.md").unlink()
+            messages = check_error_registry.violations(root)
+        self.assertEqual(len(messages), 1)
+        self.assertTrue(messages[0].startswith("ERR-1.10: crates/accipiter-x/src/lib.rs:4:"))
 
     def err_1_2_real_repository_passes(self):
         """The source code of this repository emits only codes of the registry."""

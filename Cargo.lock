@@ -60,6 +60,7 @@ version = "0.1.0"
 dependencies = [
  "accipiter-contracts",
  "accipiter-core",
+ "serde_json",
 ]
 
 [[package]]

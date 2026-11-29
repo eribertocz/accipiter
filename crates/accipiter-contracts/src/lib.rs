@@ -3,12 +3,16 @@
 //! - [`documents`]: one type per contract, read with [`read_value`] or [`read_str`], which reject
 //!   an unknown `contract` and an unsupported `contract_version` (CON-1.4).
 //! - [`canonical`]: canonical JSON, RFC 8785 (TEC-4).
+//! - [`codes`]: the error codes, their classes and fixed messages (ERR-1); [`failure`] builds
+//!   the error document of a code (ERR-2.1).
 
 #![forbid(unsafe_code)]
 
 pub mod canonical;
+pub mod codes;
 pub mod common;
 pub mod documents;
+pub mod failure;
 mod presence;
 mod read;
 mod text;

@@ -1,0 +1,283 @@
+//! ERR-1 and ERR-2: the codes, their fixed messages and the error document Accipiter builds.
+
+#![cfg(test)]
+
+mod common;
+
+use std::collections::BTreeSet;
+
+use accipiter_contracts::Uuid;
+use accipiter_contracts::codes::{ErrorCode, IdentityCause};
+use accipiter_contracts::documents::error::{Diagnostic, ErrorClass, ErrorDocument, ErrorSource};
+use accipiter_contracts::failure::{AccipiterError, RetryAfterRequired, unexpected_failure};
+use common::{contracts_directory, read_json};
+use serde_json::Value;
+
+const REQUEST_ID: &str = "0193a1b2-7c3d-7e4f-8a5b-6c7d8e9f0a1b";
+
+fn request_id() -> Uuid {
+    Uuid::try_from(REQUEST_ID.to_owned()).unwrap()
+}
+
+fn specification(relative: &str) -> String {
+    std::fs::read_to_string(contracts_directory().join("..").join(relative)).unwrap()
+}
+
+/// The code and the second cell of every table row of `text` whose first cell is a code.
+fn code_rows(text: &str) -> Vec<(String, String)> {
+    text.lines()
+        .filter_map(|line| {
+            let cells: Vec<&str> = line.trim().trim_matches('|').split('|').collect();
+            let code = cells
+                .first()?
+                .trim()
+                .strip_prefix("`ACC_")?
+                .strip_suffix('`')?;
+            Some((format!("ACC_{code}"), cells.get(1)?.trim().to_owned()))
+        })
+        .collect()
+}
+
+/// The ERR-1.10 table of `spec/behavior/errors.md`.
+fn message_table() -> Vec<(String, String)> {
+    let text = specification("behavior/errors.md");
+    let start = text.find("**ERR-1.10.**").unwrap();
+    let end = text[start..].find("## ERR-2").unwrap() + start;
+    code_rows(&text[start..end])
+}
+
+/// The class cell of every row of the registry, by code.
+fn registry() -> Vec<(String, String)> {
+    code_rows(&specification("reference/error-codes.md"))
+}
+
+fn class_text(class: ErrorClass) -> String {
+    serde_json::to_value(class)
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+fn document_of(code: ErrorCode) -> ErrorDocument {
+    let error = AccipiterError::new(code, request_id());
+    let error = if code.requires_retry_after() {
+        error.with_retry_after_seconds(30)
+    } else {
+        error
+    };
+    error.document().unwrap()
+}
+
+#[test]
+fn err_1_1_every_code_is_in_the_registry_with_its_class() {
+    let registry = registry();
+    for code in ErrorCode::ALL {
+        let (_, class) = registry
+            .iter()
+            .find(|(text, _)| text == code.text())
+            .unwrap_or_else(|| panic!("{} is not in the registry", code.text()));
+        let expected = class_text(code.class());
+        let by_status = match code.class() {
+            ErrorClass::Unauthenticated => "401",
+            ErrorClass::Forbidden => "403",
+            ErrorClass::RateLimited => "429",
+            _ => "\u{0}",
+        };
+        assert!(
+            class.contains(&format!("`{expected}`")) || class.contains(by_status),
+            "{}: {class}",
+            code.text()
+        );
+    }
+    for cause in IdentityCause::ALL {
+        let (_, class) = registry
+            .iter()
+            .find(|(text, _)| text == cause.text())
+            .unwrap_or_else(|| panic!("{} is not in the registry", cause.text()));
+        assert_eq!(class, "401 `invalid_token`", "{}", cause.text());
+        assert_eq!(cause.class(), ErrorClass::Unauthenticated);
+    }
+}
+
+#[test]
+fn err_1_1_every_code_has_one_text() {
+    let mut texts = BTreeSet::new();
+    for code in ErrorCode::ALL {
+        assert!(texts.insert(code.text()), "{}", code.text());
+        assert_eq!(ErrorCode::from_text(code.text()), Some(*code));
+    }
+    for cause in IdentityCause::ALL {
+        assert!(texts.insert(cause.text()), "{}", cause.text());
+        assert_eq!(ErrorCode::from_text(cause.text()), None);
+    }
+}
+
+#[test]
+fn err_1_5_every_message_equals_the_table() {
+    let table = message_table();
+    assert_eq!(table.len(), ErrorCode::ALL.len());
+    for (text, message) in &table {
+        let code = ErrorCode::from_text(text).unwrap_or_else(|| panic!("{text} has no variant"));
+        assert_eq!(code.message(), message, "{text}");
+        assert_eq!(document_of(code).message.as_str(), message, "{text}");
+    }
+}
+
+#[test]
+fn err_1_5_no_message_carries_a_value_from_the_request() {
+    let secret = "SELECT secret_column FROM customers WHERE id = 42";
+    let diagnostic: Diagnostic = serde_json::from_value(serde_json::json!({
+        "code": "EQRY-04",
+        "message": secret,
+        "location": "/query/limit",
+    }))
+    .unwrap();
+    for code in ErrorCode::ALL {
+        let error = AccipiterError::new(*code, request_id())
+            .with_location(format!("/query/{secret}"))
+            .with_diagnostics(vec![diagnostic.clone()])
+            .with_retry_after_seconds(5);
+        let document = error.document().unwrap();
+        assert_eq!(document.message.as_str(), code.message());
+        assert!(!document.message.as_str().contains("secret"));
+    }
+}
+
+#[test]
+fn err_1_9_an_unexpected_failure_becomes_internal_without_detail() {
+    let failure = std::io::Error::other("disk /var/lib/accipiter/store.db is corrupt");
+    let document = unexpected_failure(&failure, request_id());
+    assert_eq!(document.code.as_str(), "ACC_INTERNAL");
+    assert_eq!(document.class, ErrorClass::Internal);
+    assert_eq!(document.source, ErrorSource::Accipiter);
+    assert_eq!(document.message.as_str(), "An unexpected error occurred.");
+    assert_eq!(document.request_id.as_str(), REQUEST_ID);
+    assert_eq!(document.location, None);
+    assert_eq!(document.retry_after_seconds, None);
+    assert_eq!(document.diagnostics, None);
+    assert!(document.additional.is_empty());
+    let text = serde_json::to_string(&document).unwrap();
+    assert!(!text.contains("corrupt") && !text.contains("/var/lib"));
+}
+
+/// Checks `document` against the constraints of `spec/contracts/schemas/error.schema.json`.
+fn validate(document: &Value) {
+    let schema = read_json("schemas/error.schema.json");
+    let properties = schema["properties"].as_object().unwrap();
+    for required in schema["required"].as_array().unwrap() {
+        assert!(
+            document.get(required.as_str().unwrap()).is_some(),
+            "{required}"
+        );
+    }
+    assert_eq!(document["contract"], properties["contract"]["const"]);
+    assert!(
+        document["contract_version"]
+            .as_str()
+            .unwrap()
+            .starts_with("1.")
+    );
+    for name in ["class", "source"] {
+        assert!(
+            properties[name]["enum"]
+                .as_array()
+                .unwrap()
+                .contains(&document[name])
+        );
+    }
+    for name in ["code", "message"] {
+        assert_ne!(document[name].as_str().unwrap(), "");
+    }
+    Uuid::try_from(document["request_id"].as_str().unwrap().to_owned()).unwrap();
+    let conditional = schema["if"]["properties"]["class"]["enum"]
+        .as_array()
+        .unwrap();
+    if conditional.contains(&document["class"]) {
+        assert!(document["retry_after_seconds"].is_u64());
+    }
+    let read: ErrorDocument = accipiter_contracts::read_value(document).unwrap();
+    assert_eq!(&serde_json::to_value(read).unwrap(), document);
+}
+
+#[test]
+fn err_2_1_every_document_validates_against_the_schema() {
+    for code in ErrorCode::ALL {
+        let value = serde_json::to_value(document_of(*code)).unwrap();
+        validate(&value);
+        assert_eq!(value["code"], code.text());
+        assert_eq!(value["source"], "accipiter");
+        assert_eq!(value["request_id"], REQUEST_ID);
+        assert_eq!(value["contract_version"], "1.0.0");
+        assert!(value.get("location").is_none());
+        assert!(value.get("diagnostics").is_none());
+        assert_eq!(
+            value.get("retry_after_seconds").is_some(),
+            code.requires_retry_after()
+        );
+    }
+    let value = serde_json::to_value(unexpected_failure(&(), request_id())).unwrap();
+    validate(&value);
+}
+
+#[test]
+fn err_2_1_optional_fields_are_set_only_when_given() {
+    let document = AccipiterError::new(ErrorCode::ApiUnknownParameter, request_id())
+        .with_location("/query/limit".to_owned())
+        .document()
+        .unwrap();
+    let value = serde_json::to_value(&document).unwrap();
+    validate(&value);
+    assert_eq!(value["location"], "/query/limit");
+    assert!(value.get("retry_after_seconds").is_none());
+}
+
+#[test]
+fn err_2_1_a_class_that_requires_retry_after_is_not_built_without_it() {
+    for code in ErrorCode::ALL {
+        let requires = matches!(
+            code.class(),
+            ErrorClass::RateLimited | ErrorClass::Unavailable
+        );
+        assert_eq!(code.requires_retry_after(), requires, "{}", code.text());
+        let result = AccipiterError::new(*code, request_id()).document();
+        if requires {
+            assert_eq!(result, Err(RetryAfterRequired::new(*code)));
+        } else {
+            assert!(result.is_ok(), "{}", code.text());
+        }
+    }
+}
+
+#[test]
+fn err_3_5_a_status_in_the_table_gives_the_class_of_that_status() {
+    assert_eq!(
+        ErrorCode::IdnTokenInvalid.class(),
+        ErrorClass::Unauthenticated
+    );
+    assert_eq!(
+        ErrorCode::IdnTokenMissing.class(),
+        ErrorClass::Unauthenticated
+    );
+    assert_eq!(
+        ErrorCode::IdnScopeInsufficient.class(),
+        ErrorClass::Forbidden
+    );
+    assert_eq!(
+        ErrorCode::IdnTooManyFailures.class(),
+        ErrorClass::RateLimited
+    );
+}
+
+#[test]
+fn err_1_10_an_exact_identity_code_reaches_the_client_only_as_token_invalid() {
+    let table = message_table();
+    for cause in IdentityCause::ALL {
+        assert!(table.iter().all(|(text, _)| text != cause.text()));
+        assert_eq!(cause.client_code(), ErrorCode::IdnTokenInvalid);
+        let document = AccipiterError::new(cause.client_code(), request_id())
+            .document()
+            .unwrap();
+        assert_eq!(document.code.as_str(), "ACC_IDN_TOKEN_INVALID");
+    }
+}

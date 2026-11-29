@@ -1,0 +1,168 @@
+//! The Accipiter error codes that 0.1.0 and 0.2.0 emit (ERR-1.1, `spec/reference/error-codes.md`).
+//!
+//! Two types keep the codes apart (ENG-3.8):
+//!
+//! - [`ErrorCode`]: the codes a client may receive. Each has its class (ERR-3, ERR-3.5) and its
+//!   fixed message (ERR-1.5, ERR-1.10). Only these build an error document
+//!   ([`crate::failure::AccipiterError`]).
+//! - [`IdentityCause`]: the exact identity codes that only the audit log receives (IDN-11.4).
+//!   They have no message, and the client sees each of them as [`ErrorCode::IdnTokenInvalid`].
+
+use crate::documents::error::ErrorClass;
+
+/// Declares [`ErrorCode`] from one line per code: variant, text, class and fixed message.
+macro_rules! client_codes {
+    ($($variant:ident => $text:literal, $class:ident, $message:literal;)*) => {
+        /// A code a client may receive, with its class and its fixed message.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+        pub enum ErrorCode {
+            $(
+                #[doc = concat!("`", $text, "`: ", $message)]
+                $variant,
+            )*
+        }
+
+        impl ErrorCode {
+            /// Every code, in the order of the ERR-1.10 table.
+            pub const ALL: &'static [Self] = &[$(Self::$variant),*];
+
+            /// The text of the code, as the registry writes it.
+            #[must_use]
+            pub const fn text(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $text,)*
+                }
+            }
+
+            /// The class of the code (ERR-3; ERR-3.5 for a code whose table gives a status).
+            #[must_use]
+            pub const fn class(self) -> ErrorClass {
+                match self {
+                    $(Self::$variant => ErrorClass::$class,)*
+                }
+            }
+
+            /// The fixed English message of the code (ERR-1.5, ERR-1.10).
+            #[must_use]
+            pub const fn message(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $message,)*
+                }
+            }
+        }
+    };
+}
+
+client_codes! {
+    AdmConfigInvalid => "ACC_ADM_CONFIG_INVALID", InvalidRequest,
+        "The configuration is invalid.";
+    AdmUsageInvalid => "ACC_ADM_USAGE_INVALID", InvalidRequest,
+        "The command line is invalid.";
+    NotYetAvailable => "ACC_NOT_YET_AVAILABLE", NotImplemented,
+        "This function is not available in this version.";
+    Internal => "ACC_INTERNAL", Internal,
+        "An unexpected error occurred.";
+    ApiUnknownParameter => "ACC_API_UNKNOWN_PARAMETER", InvalidRequest,
+        "The request has an unknown parameter.";
+    ApiUnsupportedMediaType => "ACC_API_UNSUPPORTED_MEDIA_TYPE", InvalidRequest,
+        "The request body must be application/json in UTF-8.";
+    ApiOriginNotAllowed => "ACC_API_ORIGIN_NOT_ALLOWED", Forbidden,
+        "The origin of the request is not allowed.";
+    ApiNotFound => "ACC_API_NOT_FOUND", NotFound,
+        "The path does not exist.";
+    ApiMethodNotAllowed => "ACC_API_METHOD_NOT_ALLOWED", InvalidRequest,
+        "The method is not allowed for this path.";
+    IdnTokenMissing => "ACC_IDN_TOKEN_MISSING", Unauthenticated,
+        "An access token is required.";
+    IdnTokenInvalid => "ACC_IDN_TOKEN_INVALID", Unauthenticated,
+        "The access token is not valid.";
+    IdnScopeInsufficient => "ACC_IDN_SCOPE_INSUFFICIENT", Forbidden,
+        "The access token does not have the required scope.";
+    IdnTooManyFailures => "ACC_IDN_TOO_MANY_FAILURES", RateLimited,
+        "Too many invalid access tokens. Try again later.";
+    IdnDevRequestInvalid => "ACC_IDN_DEV_REQUEST_INVALID", InvalidRequest,
+        "The request for a development token is invalid.";
+}
+
+impl ErrorCode {
+    /// The code whose text is `text`, or `None` for any other text, an exact identity code
+    /// included.
+    #[must_use]
+    pub fn from_text(text: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|code| code.text() == text)
+    }
+
+    /// Whether the class of the code requires `retry_after_seconds` (ERR-2.4).
+    #[must_use]
+    pub const fn requires_retry_after(self) -> bool {
+        matches!(
+            self.class(),
+            ErrorClass::RateLimited | ErrorClass::Unavailable
+        )
+    }
+}
+
+/// Declares [`IdentityCause`] from one line per code: variant and text.
+macro_rules! identity_causes {
+    ($($variant:ident => $text:literal;)*) => {
+        /// An exact identity code (IDN-11.4): written only to the audit log, never to a client.
+        ///
+        /// It has no message and no conversion to [`ErrorCode`] other than
+        /// [`IdentityCause::client_code`], so it cannot reach a client error document.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+        pub enum IdentityCause {
+            $(
+                #[doc = concat!("`", $text, "`.")]
+                $variant,
+            )*
+        }
+
+        impl IdentityCause {
+            /// Every exact identity code, in the order of the registry.
+            pub const ALL: &'static [Self] = &[$(Self::$variant),*];
+
+            /// The text of the code, as the registry writes it.
+            #[must_use]
+            pub const fn text(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $text,)*
+                }
+            }
+        }
+    };
+}
+
+identity_causes! {
+    AlgorithmNotAllowed => "ACC_IDN_ALGORITHM_NOT_ALLOWED";
+    AudienceMismatch => "ACC_IDN_AUDIENCE_MISMATCH";
+    IntrospectionUnavailable => "ACC_IDN_INTROSPECTION_UNAVAILABLE";
+    IssuerUnknown => "ACC_IDN_ISSUER_UNKNOWN";
+    KeysUnavailable => "ACC_IDN_KEYS_UNAVAILABLE";
+    KeyUnknown => "ACC_IDN_KEY_UNKNOWN";
+    MachineNotAllowed => "ACC_IDN_MACHINE_NOT_ALLOWED";
+    SenderProofInvalid => "ACC_IDN_SENDER_PROOF_INVALID";
+    SignatureInvalid => "ACC_IDN_SIGNATURE_INVALID";
+    SubjectInvalid => "ACC_IDN_SUBJECT_INVALID";
+    TokenExpired => "ACC_IDN_TOKEN_EXPIRED";
+    TokenInactive => "ACC_IDN_TOKEN_INACTIVE";
+    TokenLifetimeTooLong => "ACC_IDN_TOKEN_LIFETIME_TOO_LONG";
+    TokenLocation => "ACC_IDN_TOKEN_LOCATION";
+    TokenMalformed => "ACC_IDN_TOKEN_MALFORMED";
+    TokenNotYetValid => "ACC_IDN_TOKEN_NOT_YET_VALID";
+    TokenTooLarge => "ACC_IDN_TOKEN_TOO_LARGE";
+    TokenType => "ACC_IDN_TOKEN_TYPE";
+}
+
+impl IdentityCause {
+    /// The class of every exact identity code: its table gives 401 (ERR-3.5).
+    #[must_use]
+    pub const fn class(self) -> ErrorClass {
+        ErrorClass::Unauthenticated
+    }
+
+    /// The only code the client receives for an invalid token (IDN-11.4).
+    #[must_use]
+    pub const fn client_code(self) -> ErrorCode {
+        ErrorCode::IdnTokenInvalid
+    }
+}

@@ -133,6 +133,14 @@ constrained_string!(
 );
 debug_shows_text!(NonEmptyText);
 
+impl NonEmptyText {
+    /// A fixed text of this crate, such as the text or the message of a code. The tests of
+    /// [`crate::codes`] check that every such text is non-empty.
+    pub(crate) fn fixed(text: &'static str) -> Self {
+        Self(text.to_owned())
+    }
+}
+
 constrained_string!(
     /// A string with `format: uuid`: 32 hexadecimal digits in the groups 8-4-4-4-12.
     Uuid,
