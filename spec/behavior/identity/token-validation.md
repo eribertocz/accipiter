@@ -52,23 +52,23 @@ answer 403 with `error="insufficient_scope"` when the scope is insufficient; SHO
 - **IDN-2.4.** The keys of an issuer are obtained from its discovery document (OpenID Connect Discovery or RFC 8414) or from a declared `jwks_uri` address. All those addresses MUST use HTTPS, except in development mode.
 - **IDN-2.5.** The identity of a user is the pair (issuer `id`, `sub`). The same `sub` in two different issuers is two different users.
 - **IDN-2.6.** An issuer with `user_type = external` MUST NOT have in its `max_scopes` the scopes `accipiter:audit`, `accipiter:operate` or `accipiter:admin`. A configuration that tries is invalid, and Accipiter MUST NOT start with it.
-- **IDN-2.7.** Two declared issuers MUST NOT share the same `issuer` address. It is a configuration error.
+- **IDN-2.7.** Two declared issuers MUST NOT share the same `issuer` address, nor the same `id`. Either is a configuration error.
 
 ## IDN-3 Token validation
 
 The checks run **in this order**, and the first one that fails stops validation.
 
 - **IDN-3.1.** **Size.** A token larger than 16 KiB **[Default]** MUST be rejected before it is parsed.
-- **IDN-3.2.** **Format.** The token MUST be a signed JWT (JWS compact serialization, three parts). Any other format is rejected. Encrypted JWTs without a signature are not accepted.
+- **IDN-3.2.** **Format.** The token MUST be a signed JWT (JWS compact serialization, three parts). Any other format is rejected. Encrypted JWTs without a signature are not accepted. A header with `crit` is rejected: Accipiter understands no JWS extension (RFC 7515, section 4.1.11). A claim that IDN-3 to IDN-8 read, present with a JSON type other than the one its rule gives (for example a `scope` that is not a string, a roles claim that is not a list of strings, an `act` without a string `sub`, or a `client_id`, `azp`, `jti`, `exp`, `nbf` or `iat` of another type), makes the token malformed (`ACC_IDN_TOKEN_MALFORMED`).
 - **IDN-3.3.** **Issuer.** `iss` is read without trusting it yet, only to choose the issuer (IDN-2.3). If it matches none, the token is rejected.
 - **IDN-3.4.** **Algorithm.** The algorithm of the header (`alg`) MUST be in the `algorithms` list of the issuer. Accipiter MUST NOT accept `none` or symmetric algorithms (`HS256`, `HS384`, `HS512`), and MUST NOT allow them to be configured. Allowed list by default **[Default]**: `RS256`, `PS256`, `ES256`, `EdDSA`.
 - **IDN-3.5.** **Key.** The key is looked up by `kid` among the keys of the chosen issuer. A key carried by the token itself (`jwk`, `jku`, `x5u`, `x5c`) is never used; those headers MUST be ignored. If the `kid` is not found, IDN-4.3 applies and, if it is still not found, the token is rejected.
-- **IDN-3.6.** **Signature.** The signature MUST be verified with that key, and the key type MUST correspond to the algorithm.
+- **IDN-3.6.** **Signature.** The signature MUST be verified with that key, and the key type MUST correspond to the algorithm. A key that declares `alg` MUST declare the algorithm of the header; otherwise the signature is invalid (RFC 7517, section 4.4).
 - **IDN-3.7.** **Audience.** The `aud` claim MUST contain the resource identifier of this Accipiter (`resource`, IDN-11.2). If `aud` is a list, containing it is enough. If it is missing or does not contain it, the token is rejected.
-- **IDN-3.8.** **Validity.** `exp` is mandatory; `now < exp + tolerance` MUST hold. If `nbf` is present, `now ≥ nbf − tolerance` MUST hold. If `iat` is present, `iat ≤ now + tolerance` MUST hold. The clock tolerance is configurable per issuer: 60 seconds by default and 300 at most **[Default]**.
+- **IDN-3.8.** **Validity.** `exp` is mandatory; `now < exp + tolerance` MUST hold. If `nbf` is present, `now ≥ nbf − tolerance` MUST hold. If `iat` is present, `iat ≤ now + tolerance` MUST hold. The clock tolerance is configurable per issuer: 60 seconds by default and 300 at most **[Default]**. `exp`, `nbf` and `iat` are NumericDate values (RFC 7519): JSON numbers, with or without a fraction, compared at their exact value. A token without `exp` fails this check as expired (`ACC_IDN_TOKEN_EXPIRED`).
 - **IDN-3.9.** **Maximum lifetime.** If `iat` is present and `exp − iat` exceeds the maximum lifetime accepted from the issuer (1 hour by default **[Default]**), the token MUST be rejected.
 - **IDN-3.10.** **Subject.** `sub` is mandatory, of 1 to 200 characters. (Menura limits its `subject` to 256; room is reserved for the issuer prefix, IDN-7.6.)
-- **IDN-3.11.** **Type.** If the issuer declares `require_at_jwt = true`, the `typ` header MUST be `at+jwt` (RFC 9068). The default is `false`, because some issuers do not send it **[To verify]**. The main defense against an identity token used as an access token is the audience (IDN-3.7).
+- **IDN-3.11.** **Type.** If the issuer declares `require_at_jwt = true`, the `typ` header MUST be `at+jwt` or `application/at+jwt`, compared without regard to ASCII case (RFC 9068, section 4; RFC 7515, section 4.1.9). The default is `false`, because some issuers do not send it **[To verify]**. The main defense against an identity token used as an access token is the audience (IDN-3.7).
 - **IDN-3.12.** The "now" of these rules comes from the injected clock (ENG-4.2), in UTC.
 
 ## IDN-4 Issuer keys
