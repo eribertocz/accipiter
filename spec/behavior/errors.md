@@ -67,7 +67,7 @@ of each error class to the protocol of each door.
 | `not_implemented` | The function does not exist yet in this version (RDM-4.1) | 501 | `UNIMPLEMENTED` |
 | `internal` | Unexpected failure | 500 | `INTERNAL` |
 
-- **ERR-3.1.** In the API door, the error body uses RFC 9457 (`application/problem+json`): `type` is a stable address per code, `urn:accipiter:error:<code>`, `title` is the fixed message, `status` is that of the table, and the fields of `accipiter.error` go as extension members.
+- **ERR-3.1.** In the API door, the error body uses RFC 9457 (`application/problem+json`): `type` is a stable address per code, `urn:accipiter:error:<code>`, `title` is the fixed message, `status` is the HTTP status that the code's table gives, if it gives one (405, 406, 415), and otherwise that of the class in the table, and the fields of `accipiter.error` go as extension members.
 - **ERR-3.2.** In the MCP door, the error is delivered as a tool result marked as an error, with the `accipiter.error` document as structured content (`doors/mcp.md`).
 - **ERR-3.3.** In the SQL door, the `accipiter.error` document travels in the detail of the gRPC status (`doors/sql.md`).
 - **ERR-3.4.** The `unauthenticated` and `forbidden` responses also follow IDN-11.
