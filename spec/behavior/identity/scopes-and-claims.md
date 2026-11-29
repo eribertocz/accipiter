@@ -24,7 +24,7 @@ Menura as its security context, and who acts for the user.
 | `accipiter:admin` | Activating a model, rollback, rehearsal, warm plan, cache purge, maintenance |
 
 - **IDN-6.2.** Scopes are read from the `scope` claim (a space-separated string, RFC 9068). An issuer MAY declare another source claim (`scope_claim`).
-- **IDN-6.3.** The effective scopes are the **intersection** of those of the token and the `max_scopes` of the issuer. If the token carries a scope above that ceiling, it is dropped and a security event `ACC_IDN_SCOPE_ABOVE_CEILING` is recorded; the request continues with the effective scopes.
+- **IDN-6.3.** The effective scopes are the **intersection** of those of the token and the `max_scopes` of the issuer. If the token carries a scope above that ceiling, it is dropped and a security event `ACC_IDN_SCOPE_ABOVE_CEILING` is recorded, one per distinct dropped scope, without the text of the scope (IDN-1.7); a scope that is not a scope of the service (such as `openid`) is above every ceiling; the request continues with the effective scopes.
 - **IDN-6.4.** There is no hierarchy among scopes: none implies another. `accipiter:admin` does not include `accipiter:query`.
 - **IDN-6.5.** Without effective scopes, every function answers insufficient scope. There is no default permission.
 - **IDN-6.6.** Each function declares the scope it requires. If it is missing, the response is that of IDN-11.5.
@@ -49,7 +49,7 @@ Menura as its security context, and who acts for the user.
 
 - **IDN-8.1.** The actor is the client program that presented the token. It is obtained, in this order: from the `act` claim (RFC 8693) if present; otherwise from `client_id` (RFC 9068); otherwise from `azp`. If none is present, the actor is empty.
 - **IDN-8.2.** The actor is passed to Menura in the compile option `actor` and written to the audit log. The actor MUST NOT influence authorization, the limits of visible rows or the cache key.
-- **IDN-8.3.** A token of an `internal` or `external` issuer MUST represent a person. If the issuer declares `machine_clients` (a list of `client_id` values), a token whose `client_id` is in that list is treated as `user_type = machine`. In an `external` issuer, `machine_clients` MUST NOT be declared, except with `allow_external_machines = true`.
+- **IDN-8.3.** A token of an `internal` or `external` issuer MUST represent a person. If the issuer declares `machine_clients` (a list of `client_id` values), a token whose `client_id` is in that list is treated as `user_type = machine`. A token whose `sub` equals its `client_id` is a token of a machine (the client credentials grant, RFC 9068, section 2.2); if its `client_id` is not in `machine_clients`, it is rejected with `ACC_IDN_MACHINE_NOT_ALLOWED` **[To verify]**. In an `external` issuer, `machine_clients` MUST NOT be declared, except with `allow_external_machines = true`.
 - **IDN-8.4.** A machine has its own roles and attributes, through the same mapping table. It inherits those of no person.
 - **IDN-8.5.** **Agent identity managed by the company.** Accipiter does nothing special: the exchange happens between the client, the identity provider and the authorization server. Accipiter validates the resulting token like any other and records the actor. **[Verified: MCP extension, 2026-11-25]**
 
@@ -64,3 +64,7 @@ Menura as its security context, and who acts for the user.
 ## Test cases
 
 The cases of these rules are the attack catalog: [`attack-catalog.md`](attack-catalog.md).
+
+## Open verification
+
+- IDN-8.3: whether each reference identity provider marks a client credentials token with `sub` equal to `client_id`, or needs another sign of a machine.
