@@ -65,7 +65,7 @@ status (ERR-3). Menura codes are delivered unchanged and are not listed here (ER
 | `ACC_IDN_KEYS_UNAVAILABLE` | 401 `invalid_token` | IDN-4.2 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
 | `ACC_IDN_KEY_UNKNOWN` | 401 `invalid_token` | IDN-3.5 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
 | `ACC_IDN_MACHINE_NOT_ALLOWED` | 401 `invalid_token` | IDN-8.3 | [`behavior/identity/scopes-and-claims.md`](../behavior/identity/scopes-and-claims.md) |
-| `ACC_IDN_SCOPE_ABOVE_CEILING` | None: it is an event, and the request continues | IDN-6.3 | [`behavior/identity/scopes-and-claims.md`](../behavior/identity/scopes-and-claims.md) |
+| `ACC_IDN_SCOPE_ABOVE_CEILING` | Event (no error to the client); None: it is an event, and the request continues | A scope of the access token was dropped., IDN-6.3 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/identity/scopes-and-claims.md`](../behavior/identity/scopes-and-claims.md) |
 | `ACC_IDN_SCOPE_INSUFFICIENT` | Event (no error to the client); 403 `insufficient_scope` | The access token does not have the required scope., IDN-6.6 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/identity/scopes-and-claims.md`](../behavior/identity/scopes-and-claims.md) |
 | `ACC_IDN_SENDER_PROOF_INVALID` | 401 `invalid_token` | IDN-10.1 | [`behavior/identity/optional.md`](../behavior/identity/optional.md) |
 | `ACC_IDN_SIGNATURE_INVALID` | 401 `invalid_token` | IDN-3.6 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
