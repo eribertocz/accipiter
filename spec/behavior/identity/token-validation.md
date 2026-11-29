@@ -73,8 +73,8 @@ The checks run **in this order**, and the first one that fails stops validation.
 
 ## IDN-4 Issuer keys
 
-- **IDN-4.1.** The keys of each issuer are kept in memory and refreshed according to the cache headers of its response, with a minimum of 5 minutes and a maximum of 24 hours **[Default]**.
-- **IDN-4.2.** If a refresh fails, the stored keys stay in use while they do not exceed the maximum of IDN-4.1. Past that maximum without a successful refresh, every token of that issuer MUST be rejected.
+- **IDN-4.1.** The keys of each issuer are kept in memory and refreshed according to the cache headers of its response, with a minimum of 5 minutes and a maximum of 24 hours **[Default]**. The cache header read is `Cache-Control: max-age`; a response without a usable `max-age` (missing, invalid, or with `no-store` or `no-cache`) counts as zero, so the minimum applies. `Expires` is not read.
+- **IDN-4.2.** If a refresh fails, the stored keys stay in use while they do not exceed the maximum of IDN-4.1. Past that maximum without a successful refresh, every token of that issuer MUST be rejected. After a failed refresh, the next attempt for that issuer is made no sooner than 30 seconds later, the interval of IDN-4.3, whatever the traffic.
 - **IDN-4.3.** On an unknown `kid`, Accipiter MAY refresh the keys of that issuer once, but not more than once every 30 seconds per issuer **[Default]**. A flood of tokens with false `kid` values therefore does not become a flood of requests to the issuer.
 - **IDN-4.4.** Requests to the issuer have a maximum time of 5 seconds and a maximum response size of 1 MiB **[Default]**, and MUST NOT follow redirects to another server.
 - **IDN-4.5.** Only keys whose declared use is signing (`use = sig`, or no `use`) and whose type is compatible with `algorithms` are accepted.

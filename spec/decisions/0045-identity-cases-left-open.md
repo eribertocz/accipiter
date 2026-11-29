@@ -22,6 +22,8 @@ reaches a client.
 | Two issuers with the same `id` | Configuration error, message `issuer identifier declared twice` | IDN-2.7 |
 | A key whose function the build does not offer yet (DPoP, mTLS, introspection, development issuer) | Configuration error `not yet available`: ignoring it would accept tokens without the configured protection | ADM-2.12 |
 | How a token of a machine is recognized | `sub` equal to `client_id` (RFC 9068, section 2.2); outside `machine_clients` it is rejected. To verify against the reference providers | IDN-8.3 |
+| Retry after a failed key refresh (#53) | No sooner than 30 s per issuer, as IDN-4.3 | IDN-4.2 |
+| Freshness without a usable `max-age` (#53) | Counts as zero, so the 5-minute minimum applies; `Expires` is not read | IDN-4.1 |
 | `typ` of `application/at+jwt` | Accepted, case-insensitive: RFC 9068 requires both forms | IDN-3.11 |
 
 ## Consequences
