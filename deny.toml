@@ -61,7 +61,9 @@ allow-git = []
 # The list holds only the crates the workspace uses.
 #
 # approved-direct-dependencies-begin
+# - aws-lc-rs: TEC-3, TEC-3.1: the only cryptographic library; the real randomness of accipiter-ports (ENG-4.2)
 # - serde: TEC-3: serialization
 # - serde_json: TEC-3: serialization
 # - toml: TEC-3: configuration files of accipiter-program (ADM-2.1)
+# - uuid: TEC-3: identifiers, UUID version 7 of RFC 9562; built without its random generator, it only formats and parses (REC-3.1)
 # approved-direct-dependencies-end
