@@ -218,9 +218,11 @@ jobs:
         with:
           path: release-assets
           merge-multiple: true
-      # The release is created as a draft with every asset and made public only once all of them
-      # are attached, so a failed upload never leaves a public release with part of its assets.
-      - name: Create the release and attach every asset
+      # The maintainer normally creates the release from the web, with the tag and the notes:
+      # every asset is attached to it in one upload, and a failed upload removes what this run
+      # attached. Without a release (a tag pushed with git), it is created as a draft with every
+      # asset and made public only once all of them are attached (CIN-4.3, CIN-4.4).
+      - name: Attach every asset to the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -228,9 +230,5 @@ jobs:
         run: |
           python3 scripts/ci/release_assets.py list --assets release-assets --version "$VERSION" > "$RUNNER_TEMP/assets"
           cat "$RUNNER_TEMP/assets"
-          mapfile -t assets < "$RUNNER_TEMP/assets"
           guide="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/docs/verify-a-release.md"
-          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "$GITHUB_REF_NAME" \
-            --notes "How to verify the provenance and the SHA-256 sum of each binary: ${guide}" \
-            "${assets[@]}"
-          gh release edit "$GITHUB_REF_NAME" --draft=false
+          python3 scripts/ci/publish_release.py --tag "$GITHUB_REF_NAME" --assets "$RUNNER_TEMP/assets" --guide "$guide"
