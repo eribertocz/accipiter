@@ -9,6 +9,7 @@ mod names;
 mod rejection;
 mod resulting;
 mod scope;
+mod sink;
 
 pub use access_token::AccessToken;
 pub use event::{DroppedScope, SecurityEvent};
@@ -16,6 +17,7 @@ pub use names::{IssuerId, Lane, NameError, Subject};
 pub use rejection::{IdentityRejection, ScopeInsufficient};
 pub use resulting::{Identity, UserType, ValidatedIdentity};
 pub use scope::Scope;
+pub use sink::{EventSink, IdentityRecord};
 
 use crate::UtcTimestamp;
 
