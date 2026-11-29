@@ -2,7 +2,8 @@
 
 - ENG-1.5: only the executor of an engine, and the worker for DuckDB, names that engine.
 - ENG-1.6: only the door of a protocol names its protocol libraries.
-- ENG-4.2: only the real clock reads the system time; only `accipiter-ports` generates randomness.
+- ENG-4.2: only the real clock reads the system time; only the real randomness generates
+  randomness.
 
 The check reads every Rust file of every crate of the workspace and every crate manifest. Rust
 comments, documentation and string and character literals are not matched: only identifiers and
@@ -33,7 +34,7 @@ ALLOWED_PLACES = {
     "door-mcp": (("accipiter-door-mcp", None),),
     "door-sql": (("accipiter-door-sql", None),),
     "system-time": (("accipiter-ports", "src/clock/system.rs"),),
-    "randomness": (("accipiter-ports", None),),
+    "randomness": (("accipiter-ports", "src/randomness/system.rs"),),
 }
 
 # The crates of this workspace are named after the engines they wrap. Naming such a crate is
