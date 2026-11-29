@@ -64,3 +64,12 @@ the file cannot be shown: do not install it. The same command verifies a bill of
 - `traceability.md`, each rule of the version with the tests and cases that cover it (TST-1.4);
 - from 0.3.0, `compatibility-matrix.json` and `compatibility-matrix.md`, the combinations the
   release was verified with (CIN-5). A combination the matrix does not list is unverified.
+
+## How to release
+
+For the maintainer. From the web interface of the repository, create a release: a new tag
+`vX.Y.Z` on `main`, matching the version of `Cargo.toml`, and the release notes, with every
+contract change (CIN-4.1, CIN-4.2). The release workflow then checks the tag and attaches every
+asset to that release, keeping its title and notes and adding one last line that links this
+guide. If any step fails, the release stays without artifacts: correct it with a new patch
+version (CIN-4.4).
