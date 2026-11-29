@@ -133,7 +133,7 @@ advertise = false
 algorithms = ["RS256"]
 max_scopes = ["accipiter:discover", "accipiter:query"]
 jwks_uri = "https://login.company.example/realms/partners/protocol/openid-connect/certs"   # instead of discovery (IDN-2.4)
-audience = "https://accipiter.partners.company.example"   # if it differs from identity.resource (IDN-2.2)
+expected_audience = "https://accipiter.partners.company.example"   # if it differs from identity.resource (IDN-2.2)
 allow_external_machines = false       # IDN-8.3
 ```
 

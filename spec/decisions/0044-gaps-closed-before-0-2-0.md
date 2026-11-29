@@ -26,7 +26,7 @@ behavior that the specification did not define. Each gap would have made an impl
 | The cross-origin preflight | Allowed headers and methods, max age, exposed headers | API-2.6 |
 | Limits of the requests to an issuer | 5 seconds and 1 MiB | IDN-4.4 |
 | A resource-server DPoP nonce | Not required | IDN-10.3 |
-| Keys the rules named but no example block showed: `resource_name`, `jwks_uri`, `audience`, `allow_external_machines`, `introspection.client_id` | Added to the example blocks, which are the schema (ADM-2.9) | IDN-2.2, IDN-2.4, IDN-8.3, IDN-9, IDN-11.2 |
+| Keys the rules named but no example block showed: `resource_name`, `jwks_uri`, `expected_audience`, `allow_external_machines`, `introspection.client_id` | Added to the example blocks, which are the schema (ADM-2.9) | IDN-2.2, IDN-2.4, IDN-8.3, IDN-9, IDN-11.2 |
 
 The error document, its messages, the problem format and the `request_id` are needed by the first
 responses of 0.2.0, so ERR-1.1, ERR-1.5, ERR-1.9, ERR-2.1, ERR-3.1, ERR-3.4 and REC-3.1 move from

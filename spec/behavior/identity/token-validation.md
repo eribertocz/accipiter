@@ -47,7 +47,7 @@ answer 403 with `error="insufficient_scope"` when the scope is insufficient; SHO
 ## IDN-2 Issuers
 
 - **IDN-2.1.** Accipiter trusts only the issuers declared in its configuration. A token from an undeclared issuer MUST be rejected.
-- **IDN-2.2.** Each issuer declares: its internal identifier (`id`), its issuer address (`issuer`), the user type (`user_type`: `internal`, `external` or `machine`), the default lane (`lane`), the scope ceiling (`max_scopes`), the allowed algorithms (`algorithms`), the expected audience if it differs from the general one, and its mapping table (IDN-7).
+- **IDN-2.2.** Each issuer declares: its internal identifier (`id`), its issuer address (`issuer`), the user type (`user_type`: `internal`, `external` or `machine`), the default lane (`lane`), the scope ceiling (`max_scopes`), the allowed algorithms (`algorithms`), the expected audience if it differs from the general one (`expected_audience`), and its mapping table (IDN-7).
 - **IDN-2.3.** The issuer of a token is chosen by comparing its `iss` claim with the `issuer` address of each declared issuer, by **exact string equality**, without normalizing case, trailing slashes, ports or encoding.
 - **IDN-2.4.** The keys of an issuer are obtained from its discovery document (OpenID Connect Discovery or RFC 8414) or from a declared `jwks_uri` address. All those addresses MUST use HTTPS, except in development mode.
 - **IDN-2.5.** The identity of a user is the pair (issuer `id`, `sub`). The same `sub` in two different issuers is two different users.
@@ -147,7 +147,7 @@ advertise = false
 algorithms = ["RS256"]
 max_scopes = ["accipiter:discover", "accipiter:query"]
 jwks_uri = "https://login.company.example/realms/partners/protocol/openid-connect/certs"   # instead of discovery (IDN-2.4)
-audience = "https://accipiter.partners.company.example"   # if it differs from identity.resource (IDN-2.2)
+expected_audience = "https://accipiter.partners.company.example"   # if it differs from identity.resource (IDN-2.2)
 allow_external_machines = false       # IDN-8.3
 ```
 
