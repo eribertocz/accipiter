@@ -7,7 +7,7 @@ use std::time::Duration;
 use accipiter_ports::{Clock, IssuerId, MonotonicInstant};
 
 use super::discovery::{KeyLocation, jwks_uri};
-use super::freshness::{MAXIMUM_AGE, UNKNOWN_KEY_REFRESH_INTERVAL, freshness};
+use super::freshness::{MAXIMUM_AGE, REFRESH_ATTEMPT_INTERVAL, freshness};
 use super::{KeySet, KeySource, KeysUnavailable};
 use crate::algorithm::Algorithm;
 use crate::configuration::IdentitySettings;
@@ -46,10 +46,11 @@ impl CachedKeys {
             .ok_or(KeysUnavailable)
     }
 
-    /// Whether a refresh for an unknown `kid` is allowed now (IDN-4.3).
-    fn may_refresh_for_unknown_key(&self, now: MonotonicInstant) -> bool {
+    /// Whether a refresh may be attempted now: at most once every 30 seconds per issuer, after a
+    /// failed refresh (IDN-4.2) and for an unknown `kid` (IDN-4.3).
+    fn may_attempt_refresh(&self, now: MonotonicInstant) -> bool {
         self.last_attempt
-            .is_none_or(|last| now.duration_since(last) >= UNKNOWN_KEY_REFRESH_INTERVAL)
+            .is_none_or(|last| now.duration_since(last) >= REFRESH_ATTEMPT_INTERVAL)
     }
 }
 
@@ -64,7 +65,8 @@ struct IssuerKeys {
 /// Fetches the keys of the trusted issuers and keeps them in memory (IDN-4).
 ///
 /// The keys of an issuer are read on first use, and again when they are no longer fresh. A
-/// failed refresh keeps the stored keys while they are within 24 hours of their fetch. Every time
+/// failed refresh keeps the stored keys while they are within 24 hours of their fetch, and the
+/// next attempt waits at least 30 seconds, whatever the traffic. Every time
 /// comes from the injected clock (ENG-4.2).
 #[derive(Debug)]
 pub struct FetchedKeySource<T, C> {
@@ -173,13 +175,14 @@ impl<T: HttpsTransport, C: Clock> KeySource for FetchedKeySource<T, C> {
     fn keys(&self, issuer: &IssuerId) -> Result<Arc<KeySet>, KeysUnavailable> {
         self.with_cache(issuer, |keys, cached, now| match cached.fresh(now) {
             Some(fresh) => Ok(fresh),
-            None => self.refresh(keys, cached, now),
+            None if cached.may_attempt_refresh(now) => self.refresh(keys, cached, now),
+            None => cached.usable(now),
         })
     }
 
     fn keys_after_unknown_key(&self, issuer: &IssuerId) -> Result<Arc<KeySet>, KeysUnavailable> {
         self.with_cache(issuer, |keys, cached, now| {
-            if cached.may_refresh_for_unknown_key(now) {
+            if cached.may_attempt_refresh(now) {
                 self.refresh(keys, cached, now)
             } else {
                 cached.usable(now)

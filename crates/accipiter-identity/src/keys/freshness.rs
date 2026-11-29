@@ -9,8 +9,9 @@ pub(crate) const MINIMUM_FRESHNESS: Duration = Duration::from_mins(5);
 /// issuer is rejected (IDN-4.1, IDN-4.2).
 pub(crate) const MAXIMUM_AGE: Duration = Duration::from_hours(24);
 
-/// The shortest interval between two refreshes for an unknown `kid` of one issuer (IDN-4.3).
-pub(crate) const UNKNOWN_KEY_REFRESH_INTERVAL: Duration = Duration::from_secs(30);
+/// The shortest interval between two refresh attempts of one issuer: after a failed refresh
+/// (IDN-4.2) and for an unknown `kid` (IDN-4.3).
+pub(crate) const REFRESH_ATTEMPT_INTERVAL: Duration = Duration::from_secs(30);
 
 /// The `max-age` of a `Cache-Control` value (RFC 9111, section 5.2.2.1), if it has a valid one.
 ///

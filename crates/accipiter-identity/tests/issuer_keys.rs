@@ -368,6 +368,39 @@ fn idn_4_2_row_31_an_issuer_that_does_not_answer_with_stored_keys_expired() {
 }
 
 #[test]
+fn idn_4_2_after_a_failed_refresh_the_next_attempt_waits_30_seconds() {
+    let world = world_with_keys_then_down();
+    world.clock.advance(Duration::from_secs(300));
+    assert_eq!(world.validate(&valid_company_token()), Ok(()));
+    assert_eq!(world.issuer.count(DISCOVERY), 2);
+    for _ in 0..1000 {
+        world.clock.advance(Duration::from_millis(29));
+        assert_eq!(world.validate(&valid_company_token()), Ok(()));
+    }
+    assert_eq!(world.issuer.count(DISCOVERY), 2);
+    world.clock.advance(Duration::from_secs(1));
+    assert_eq!(world.validate(&valid_company_token()), Ok(()));
+    assert_eq!(world.issuer.count(DISCOVERY), 3);
+}
+
+#[test]
+fn idn_4_2_a_first_fetch_that_fails_is_retried_after_30_seconds() {
+    let world = World::production();
+    for _ in 0..100 {
+        assert_eq!(
+            world.validate(&valid_company_token()),
+            Err(IdentityRejection::KeysUnavailable)
+        );
+    }
+    assert_eq!(world.issuer.count(DISCOVERY), 1);
+    world.issuer.answer(DISCOVERY, discovery(CERTS));
+    world.issuer.answer(CERTS, company_keys(None));
+    world.clock.advance(Duration::from_secs(30));
+    assert_eq!(world.validate(&valid_company_token()), Ok(()));
+    assert_eq!(world.issuer.count(DISCOVERY), 2);
+}
+
+#[test]
 fn idn_4_2_an_issuer_never_reached_rejects_every_token() {
     let world = World::production();
     assert_eq!(
