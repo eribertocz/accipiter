@@ -1,0 +1,38 @@
+//! The identity interface: from an access token to the identity of the caller (IDN-5).
+//!
+//! Only the identity component reads the token; every other component receives the
+//! [`Identity`] (IDN-5.3).
+
+mod access_token;
+mod event;
+mod names;
+mod rejection;
+mod resulting;
+mod scope;
+
+pub use access_token::AccessToken;
+pub use event::{DroppedScope, SecurityEvent};
+pub use names::{IssuerId, Lane, NameError, Subject};
+pub use rejection::{IdentityRejection, ScopeInsufficient};
+pub use resulting::{Identity, UserType, ValidatedIdentity};
+pub use scope::Scope;
+
+use crate::UtcTimestamp;
+
+/// Validates access tokens.
+///
+/// The identity is valid only for the request in which it was validated (IDN-5.2), so the
+/// caller validates the token of every request.
+pub trait TokenValidator: Send + Sync {
+    /// Validates `token` at the instant `now` of the request (IDN-3.12).
+    ///
+    /// # Errors
+    ///
+    /// [`IdentityRejection`] with the exact code of the first check that failed (IDN-3). Any
+    /// internal failure is a rejection, never an identity (IDN-1.3).
+    fn validate(
+        &self,
+        token: &AccessToken,
+        now: UtcTimestamp,
+    ) -> Result<ValidatedIdentity, IdentityRejection>;
+}
