@@ -156,6 +156,42 @@ class ProtocolTests(BoundariesTestCase):
             [],
         )
 
+    def eng_1_6_identity_outbound_https_client_passes(self):
+        """The ENG-1.6 exception: identity names hyper, hyper-util and hyper-rustls."""
+        text = (
+            "use hyper::body::Incoming;\nuse hyper_util::rt::TokioExecutor;\n"
+            "use hyper_rustls::HttpsConnector;\n"
+        )
+        dependencies = ["hyper", "hyper-util", "hyper-rustls"]
+        self.assertEqual(
+            self.source("accipiter-identity", text, relative="src/fetching/client.rs", dependencies=dependencies),
+            [],
+        )
+
+    def eng_1_6_identity_other_http_library_fails(self):
+        """The exception covers exactly the libraries of the outbound client, no other one."""
+        self.assertEqual(
+            self.source("accipiter-identity", "use axum::Router;\nuse http::Uri;\n", dependencies=["tower-http"]),
+            [
+                "ENG-1.6: crates/accipiter-identity/Cargo.toml depends on the protocol library tower-http",
+                "ENG-1.6: crates/accipiter-identity/src/lib.rs:1 names the protocol library axum",
+                "ENG-1.6: crates/accipiter-identity/src/lib.rs:2 names the protocol library http",
+            ],
+        )
+
+    def eng_1_6_outbound_https_libraries_outside_identity_fail(self):
+        """Any other non-door crate naming an HTTP library still fails."""
+        for crate in ("accipiter-session", "accipiter-core", "accipiter-door-mcp"):
+            with self.subTest(crate=crate):
+                self.assertEqual(
+                    self.source(crate, "use hyper_util::rt;\nuse hyper_rustls::HttpsConnector;\n", dependencies=["hyper"]),
+                    [
+                        f"ENG-1.6: crates/{crate}/Cargo.toml depends on the protocol library hyper",
+                        f"ENG-1.6: crates/{crate}/src/lib.rs:1 names the protocol library hyper_util",
+                        f"ENG-1.6: crates/{crate}/src/lib.rs:2 names the protocol library hyper_rustls",
+                    ],
+                )
+
     def eng_1_6_door_using_another_protocol_fails(self):
         """A door does not name the library of another door."""
         self.assertEqual(

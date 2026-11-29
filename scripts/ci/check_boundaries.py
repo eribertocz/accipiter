@@ -1,7 +1,8 @@
 """Check `boundaries`: engines, protocols, the clock and randomness stay in their crates.
 
 - ENG-1.5: only the executor of an engine, and the worker for DuckDB, names that engine.
-- ENG-1.6: only the door of a protocol names its protocol libraries.
+- ENG-1.6: only the door of a protocol names its protocol libraries, except the outbound HTTPS
+  client of `accipiter-identity`.
 - ENG-4.2: only the real clock reads the system time; only the real randomness generates
   randomness.
 
@@ -31,6 +32,13 @@ ALLOWED_PLACES = {
         ("accipiter-contracts", "src/documents/receipt.rs"),
     ),
     "door-api": (("accipiter-door-api", None),),
+    # ENG-1.6 exception: `accipiter-identity` MAY use an outbound HTTPS client, only to read the
+    # documents and keys of issuers (IDN-2.4, IDN-4) and to call introspection (IDN-9). It uses
+    # exactly the HTTP libraries of `OUTBOUND_HTTPS_LIBRARIES`, and no other one of the API door.
+    "door-api-outbound-https": (
+        ("accipiter-door-api", None),
+        ("accipiter-identity", None),
+    ),
     "door-mcp": (("accipiter-door-mcp", None),),
     "door-sql": (("accipiter-door-sql", None),),
     "system-time": (("accipiter-ports", "src/clock/system.rs"),),
@@ -43,9 +51,11 @@ WORKSPACE_IDENTIFIER_PREFIX = "accipiter_"
 WORKSPACE_DEPENDENCY_PREFIX = "accipiter-"
 
 ENGINES = (("duckdb", "DuckDB"), ("clickhouse", "ClickHouse"))
+# The HTTP libraries of the API door that the outbound HTTPS client of identity also uses.
+OUTBOUND_HTTPS_LIBRARIES = ("hyper", "hyper-util", "hyper-rustls")
 PROTOCOL_LIBRARIES = {
     "axum": "door-api",
-    "hyper": "door-api",
+    **{library: "door-api-outbound-https" for library in OUTBOUND_HTTPS_LIBRARIES},
     "http": "door-api",
     "tower-http": "door-api",
     "rmcp": "door-mcp",
