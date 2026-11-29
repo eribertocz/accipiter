@@ -1,0 +1,11 @@
+id = "ses-missing-fixtures-001"
+rules = ["SES-1.3"]
+since = "0.1.0"
+config = "absent"
+model = "absent"
+data = "../data"
+clock = "2026-03-01T12:00:00Z"
+doors = "all"
+
+[[steps]]
+call = "open_session"

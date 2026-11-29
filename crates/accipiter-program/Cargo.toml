@@ -30,6 +30,7 @@ accipiter-core.workspace = true
 accipiter-door-api.workspace = true
 accipiter-door-mcp.workspace = true
 accipiter-door-sql.workspace = true
+toml.workspace = true
 
 [lints]
 workspace = true

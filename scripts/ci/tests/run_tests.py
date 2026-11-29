@@ -13,7 +13,7 @@ import sys
 import unittest
 
 TESTS = pathlib.Path(__file__).resolve().parent
-RULE_NAME = re.compile(r"^[a-z]{3}_\d+_\d+_\w+$")
+RULE_NAME = re.compile(r"^[a-z]{3}_\d+_\d+[a-z]?_\w+$")
 DEFAULT_PATTERN = "test_*.py"
 
 

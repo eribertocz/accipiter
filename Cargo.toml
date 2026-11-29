@@ -30,6 +30,7 @@ accipiter-session = { path = "crates/accipiter-session", version = "=0.1.0" }
 accipiter-storage = { path = "crates/accipiter-storage", version = "=0.1.0" }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = { version = "=1.0.154", features = ["float_roundtrip"] }
+toml = { version = "=1.2.3", default-features = false, features = ["std", "parse", "serde"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

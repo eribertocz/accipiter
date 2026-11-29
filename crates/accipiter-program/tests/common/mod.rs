@@ -1,0 +1,127 @@
+//! Helpers shared by the integration tests: run the built binary and manage scratch directories.
+
+#![allow(
+    dead_code,
+    reason = "each test binary uses only a part of the shared helpers"
+)]
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+/// What one run of the binary produced.
+pub struct Run {
+    /// Everything written to standard output.
+    pub stdout: String,
+    /// Everything written to standard error.
+    pub stderr: String,
+    /// The exit status.
+    pub status: i32,
+}
+
+/// The directory of the invented configuration files.
+pub fn fixtures() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+}
+
+/// Run `accipiter` with `arguments`, in `directory`, with an empty environment.
+pub fn run_in(directory: &Path, arguments: &[&str]) -> Run {
+    run_with(directory, arguments, &[])
+}
+
+/// Run `accipiter` with `arguments` in the fixtures directory, with an empty environment.
+pub fn run(arguments: &[&str]) -> Run {
+    run_in(&fixtures(), arguments)
+}
+
+/// Run `accipiter` with `arguments`, in `directory`, with only the variables of `environment`.
+pub fn run_with(directory: &Path, arguments: &[&str], environment: &[(&str, &str)]) -> Run {
+    let output = Command::new(env!("CARGO_BIN_EXE_accipiter"))
+        .args(arguments)
+        .current_dir(directory)
+        .env_clear()
+        .envs(environment.iter().copied())
+        .stdin(Stdio::null())
+        .output()
+        .expect("the binary runs");
+    Run {
+        stdout: String::from_utf8(output.stdout).expect("standard output is UTF-8"),
+        stderr: String::from_utf8(output.stderr).expect("standard error is UTF-8"),
+        status: output
+            .status
+            .code()
+            .expect("the binary exits with a status"),
+    }
+}
+
+/// A fresh, empty directory that is removed when dropped.
+pub struct Scratch {
+    path: PathBuf,
+}
+
+impl Scratch {
+    /// Create an empty directory named after the test.
+    pub fn new(name: &str) -> Self {
+        let path =
+            std::env::temp_dir().join(format!("accipiter-program-{}-{name}", std::process::id()));
+        if path.exists() {
+            std::fs::remove_dir_all(&path).expect("the old scratch directory is removed");
+        }
+        std::fs::create_dir_all(&path).expect("the scratch directory is created");
+        Self { path }
+    }
+
+    /// The path of the directory.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Write `content` to the file `name` of the directory and return its path.
+    pub fn write(&self, name: &str, content: &str) -> PathBuf {
+        let path = self.path.join(name);
+        std::fs::write(&path, content).expect("the file is written");
+        path
+    }
+
+    /// The names of the entries of the directory, sorted.
+    pub fn entries(&self) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(&self.path)
+            .expect("the scratch directory is listed")
+            .map(|entry| {
+                entry
+                    .expect("the entry is read")
+                    .file_name()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        names.sort();
+        names
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
+
+/// The text of the configuration blocks of `spec/reference/configuration.md`, in order.
+pub fn reference_blocks() -> Vec<String> {
+    let reference = include_str!("../../../../spec/reference/configuration.md");
+    let mut blocks = Vec::new();
+    let mut current: Option<String> = None;
+    for line in reference.lines() {
+        match (&mut current, line.trim_end()) {
+            (None, "```toml") => current = Some(String::new()),
+            (Some(_), "```") => blocks.extend(current.take()),
+            (Some(block), text) => {
+                block.push_str(text);
+                block.push('\n');
+            }
+            (None, _) => {}
+        }
+    }
+    blocks
+}
