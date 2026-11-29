@@ -238,7 +238,7 @@ class ClockTests(BoundariesTestCase):
 
 
 class RandomnessTests(BoundariesTestCase):
-    """Only `accipiter-ports` generates randomness (ENG-4.2)."""
+    """Only the real randomness of `accipiter-ports` generates randomness (ENG-4.2)."""
 
     def eng_4_2_randomness_outside_ports_fails(self):
         """`rand`, `getrandom`, `fastrand` and `aws_lc_rs::rand` fail outside `ports`."""
@@ -258,13 +258,26 @@ class RandomnessTests(BoundariesTestCase):
         """Signing with `aws_lc_rs` is not generating randomness."""
         self.assertEqual(self.source("accipiter-receipt", "use aws_lc_rs::signature;\n"), [])
 
-    def eng_4_2_randomness_in_ports_passes(self):
-        """The interfaces crate generates randomness."""
+    def eng_4_2_real_randomness_passes(self):
+        """The file of the real randomness generates randomness."""
         self.assertEqual(
-            self.source("accipiter-ports", "use aws_lc_rs::rand::fill;\n", dependencies=["getrandom"]),
+            self.source("accipiter-ports", "use aws_lc_rs::rand::fill;\n", relative="src/randomness/system.rs"),
             [],
         )
 
+    def eng_4_2_ports_outside_real_randomness_fails(self):
+        """Inside `accipiter-ports`, only the file of the real randomness generates it."""
+        self.assertEqual(
+            self.source("accipiter-ports", "use aws_lc_rs::rand::fill;\n", relative="src/request_id.rs"),
+            ["ENG-4.2: crates/accipiter-ports/src/request_id.rs:1 generates randomness (aws_lc_rs::rand)"],
+        )
+
+    def eng_4_2_ports_depending_on_a_randomness_library_fails(self):
+        """The real randomness uses `aws-lc-rs` (TEC-3.1): `ports` depends on no other generator."""
+        self.assertEqual(
+            self.source("accipiter-ports", "", relative="src/randomness/system.rs", dependencies=["getrandom"]),
+            ["ENG-4.2: crates/accipiter-ports/Cargo.toml depends on the randomness library getrandom"],
+        )
 
 if __name__ == "__main__":
     unittest.main()

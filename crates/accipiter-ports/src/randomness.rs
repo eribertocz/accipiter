@@ -1,11 +1,15 @@
 //! The randomness interface: the only way the workspace obtains random bytes (ENG-4.2).
 //!
-//! In 0.1.0 only the deterministic test implementation exists. The real implementation needs
-//! `aws-lc-rs` (TEC-3.1) and arrives with its first user, in 0.2.0.
+//! [`SystemRandomness`] is the real implementation and [`SeededRandomness`] the deterministic
+//! one for tests.
 
+mod error;
 mod seeded;
+mod system;
 
+pub use error::RandomnessError;
 pub use seeded::SeededRandomness;
+pub use system::SystemRandomness;
 
 /// A source of random bytes.
 ///
@@ -16,7 +20,7 @@ pub trait Randomness: Send + Sync {
     ///
     /// # Errors
     ///
-    /// None in 0.1.0: the test implementation cannot fail. Whether the real implementation of
-    /// 0.2.0 needs a typed error is decided with it.
-    fn fill(&self, buffer: &mut [u8]);
+    /// [`RandomnessError`] when the source cannot produce random bytes. The content of `buffer`
+    /// is then unspecified and MUST NOT be used.
+    fn fill(&self, buffer: &mut [u8]) -> Result<(), RandomnessError>;
 }

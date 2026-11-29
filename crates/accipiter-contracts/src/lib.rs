@@ -15,12 +15,14 @@ pub mod documents;
 pub mod failure;
 mod presence;
 mod read;
+mod request_id;
 mod text;
 mod timestamp;
 mod version;
 
 pub use presence::{Nullable, UniqueItems};
 pub use read::{Contract, ReadError, read_str, read_value};
+pub use request_id::RequestId;
 pub use text::{
     IdempotencyKey, NonEmptyText, ResultFingerprint, SessionTicket, Sha256Reference, Signature,
     SignedReceipt, TimeStampToken, Timestamp, Uuid, ValueError,

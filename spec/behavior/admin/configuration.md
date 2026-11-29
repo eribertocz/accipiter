@@ -54,6 +54,15 @@ Messages of a configuration report (ADM-2.11):
 | `secret reference required` | ADM-2.2 |
 | `secret reference not allowed` | ADM-2.2 |
 | `defined in more than one file`, reported on each file after the first | ADM-2.10 |
+| `scope not allowed for an external issuer` | IDN-2.6 |
+| `issuer address declared twice` | IDN-2.7 |
+| `HTTPS required` | IDN-2.4 |
+| `algorithm not allowed` | IDN-3.4 |
+| `clock tolerance above 300 seconds` | IDN-3.8 |
+| `identifier longer than 32 characters` | IDN-7.6 |
+| `machine clients not allowed for an external issuer` | IDN-8.3 |
+| `development issuer not allowed in production` | IDN-12.3 |
+| `wildcard origin not allowed` | API-2.6 |
 
 ## Test cases
 
