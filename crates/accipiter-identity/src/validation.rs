@@ -1,0 +1,81 @@
+//! The validation of an access token (IDN-3), in its order, and the resulting identity.
+
+mod building;
+mod claims;
+mod compact;
+mod numeric_date;
+mod signature;
+
+use accipiter_ports::{
+    AccessToken, IdentityRejection, TokenValidator, UtcTimestamp, ValidatedIdentity,
+};
+use serde_json::Value;
+
+use crate::algorithm::Algorithm;
+use crate::configuration::{IdentitySettings, IssuerSettings};
+use crate::keys::KeySource;
+
+/// Validates access tokens against the trusted issuers, with the keys of a [`KeySource`].
+#[derive(Debug)]
+pub struct JwtValidator<S> {
+    settings: IdentitySettings,
+    keys: S,
+}
+
+impl<S: KeySource> JwtValidator<S> {
+    /// Creates a validator for the issuers of `settings` and the keys of `keys`.
+    #[must_use]
+    pub const fn new(settings: IdentitySettings, keys: S) -> Self {
+        Self { settings, keys }
+    }
+
+    /// The source of the keys.
+    #[must_use]
+    pub const fn key_source(&self) -> &S {
+        &self.keys
+    }
+
+    /// The issuer, chosen by `iss` alone, still untrusted (IDN-3.3). An `iss` that is not a
+    /// string is malformed (IDN-3.2).
+    fn issuer(
+        &self,
+        claims: &serde_json::Map<String, Value>,
+    ) -> Result<&IssuerSettings, IdentityRejection> {
+        claims::text_member(claims, "iss")?
+            .and_then(|address| self.settings.issuer_for(address))
+            .ok_or(IdentityRejection::IssuerUnknown)
+    }
+}
+
+/// The algorithm of the header, if the issuer allows it (IDN-3.4).
+fn algorithm(issuer: &IssuerSettings, name: &str) -> Result<Algorithm, IdentityRejection> {
+    Algorithm::from_name(name)
+        .ok()
+        .filter(|algorithm| issuer.algorithms.contains(algorithm))
+        .ok_or(IdentityRejection::AlgorithmNotAllowed)
+}
+
+impl<S: KeySource> TokenValidator for JwtValidator<S> {
+    fn validate(
+        &self,
+        token: &AccessToken,
+        now: UtcTimestamp,
+    ) -> Result<ValidatedIdentity, IdentityRejection> {
+        let parsed = compact::parse(token.expose())?;
+        let issuer = self.issuer(&parsed.claims)?;
+        let algorithm = algorithm(issuer, &parsed.algorithm)?;
+        let keys = self
+            .keys
+            .keys(&issuer.id)
+            .map_err(|_| IdentityRejection::KeysUnavailable)?;
+        let key = claims::text_member(&parsed.header, "kid")?
+            .and_then(|key_id| keys.find(key_id))
+            .ok_or(IdentityRejection::KeyUnknown)?;
+        signature::verify(algorithm, key, parsed.signing_input, &parsed.signature)?;
+        claims::check_audience(&parsed.claims, issuer.audience())?;
+        let expires_at = claims::check_validity(&parsed.claims, issuer, now)?;
+        let subject = claims::check_subject(&parsed.claims)?;
+        claims::check_type(&parsed.header, issuer)?;
+        building::identity(issuer, &parsed.claims, subject, expires_at)
+    }
+}

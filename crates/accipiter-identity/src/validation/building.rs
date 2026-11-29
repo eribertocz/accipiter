@@ -1,0 +1,147 @@
+//! The identity of a validated token: scopes, roles, attributes, actor and user type
+//! (IDN-5 to IDN-8).
+//!
+//! A claim that these rules read, present with another JSON type than its rule gives, makes the
+//! token malformed: `ACC_IDN_TOKEN_MALFORMED` (IDN-3.2).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use accipiter_ports::{
+    DroppedScope, Identity, IdentityRejection, Scope, SecurityEvent, Subject, UserType,
+    UtcTimestamp, ValidatedIdentity,
+};
+use serde_json::{Map, Value};
+
+use crate::configuration::IssuerSettings;
+
+type Claims = Map<String, Value>;
+
+/// An optional string claim; any other JSON type rejects the token.
+fn optional_text(claims: &Claims, name: &str) -> Result<Option<String>, IdentityRejection> {
+    match claims.get(name) {
+        None => Ok(None),
+        Some(Value::String(text)) => Ok(Some(text.clone())),
+        Some(_) => Err(IdentityRejection::TokenMalformed),
+    }
+}
+
+/// The intersection of the scopes of the token with the ceiling, and one event per distinct
+/// scope dropped, in the order of the token (IDN-6.2, IDN-6.3).
+fn scopes(
+    issuer: &IssuerSettings,
+    claims: &Claims,
+) -> Result<(BTreeSet<Scope>, Vec<SecurityEvent>), IdentityRejection> {
+    let text = optional_text(claims, &issuer.scope_claim)?.unwrap_or_default();
+    let mut effective = BTreeSet::new();
+    let mut dropped = Vec::new();
+    let mut seen = BTreeSet::new();
+    for name in text.split(' ').filter(|name| !name.is_empty()) {
+        if !seen.insert(name) {
+            continue;
+        }
+        match Scope::from_name(name) {
+            Some(scope) if issuer.max_scopes.contains(&scope) => {
+                effective.insert(scope);
+            }
+            Some(scope) => dropped.push(SecurityEvent::ScopeAboveCeiling(DroppedScope::Service(
+                scope,
+            ))),
+            None => dropped.push(SecurityEvent::ScopeAboveCeiling(DroppedScope::Foreign)),
+        }
+    }
+    Ok((effective, dropped))
+}
+
+/// The roles of `roles_claim`, renamed by `roles_map` and kept only if in `roles_allow`
+/// (IDN-7.1 to IDN-7.3).
+fn roles(issuer: &IssuerSettings, claims: &Claims) -> Result<BTreeSet<String>, IdentityRejection> {
+    let Some(value) = issuer
+        .roles_claim
+        .as_ref()
+        .and_then(|path| path.find(claims))
+    else {
+        return Ok(BTreeSet::new());
+    };
+    let names = value.as_array().ok_or(IdentityRejection::TokenMalformed)?;
+    let mut roles = BTreeSet::new();
+    for name in names {
+        let name = name.as_str().ok_or(IdentityRejection::TokenMalformed)?;
+        let role = issuer.roles_map.get(name).map_or(name, String::as_str);
+        if issuer
+            .roles_allow
+            .as_ref()
+            .is_none_or(|allowed| allowed.contains(role))
+        {
+            roles.insert(role.to_owned());
+        }
+    }
+    Ok(roles)
+}
+
+/// The attributes, unconverted; a missing claim is a missing attribute (IDN-7.4, IDN-7.5).
+fn attributes(issuer: &IssuerSettings, claims: &Claims) -> BTreeMap<String, Value> {
+    issuer
+        .attributes
+        .iter()
+        .filter_map(|(attribute, path)| Some((attribute.clone(), path.find(claims)?.clone())))
+        .collect()
+}
+
+/// The actor: the `sub` of `act`, else `client_id`, else `azp` (IDN-8.1).
+fn actor(claims: &Claims) -> Result<Option<String>, IdentityRejection> {
+    if let Some(act) = claims.get("act") {
+        let subject = act.get("sub").and_then(Value::as_str);
+        return subject
+            .map(|subject| Some(subject.to_owned()))
+            .ok_or(IdentityRejection::TokenMalformed);
+    }
+    match optional_text(claims, "client_id")? {
+        Some(client) => Ok(Some(client)),
+        None => optional_text(claims, "azp"),
+    }
+}
+
+/// The user type (IDN-8.3): that of the issuer, or `machine` for a client of `machine_clients`.
+///
+/// In an `internal` or `external` issuer, a token whose `sub` equals its `client_id` is a token
+/// of a machine (RFC 9068, section 2.2), rejected unless its client is in `machine_clients`.
+fn user_type(
+    issuer: &IssuerSettings,
+    claims: &Claims,
+    subject: &Subject,
+) -> Result<UserType, IdentityRejection> {
+    let Some(client) = optional_text(claims, "client_id")? else {
+        return Ok(issuer.user_type);
+    };
+    if issuer.machine_clients.contains(&client) {
+        return Ok(UserType::Machine);
+    }
+    if issuer.user_type != UserType::Machine && client == subject.as_str() {
+        return Err(IdentityRejection::MachineNotAllowed);
+    }
+    Ok(issuer.user_type)
+}
+
+/// Builds the identity of a token that passed every check of IDN-3.
+pub(crate) fn identity(
+    issuer: &IssuerSettings,
+    claims: &Claims,
+    subject: Subject,
+    expires_at: UtcTimestamp,
+) -> Result<ValidatedIdentity, IdentityRejection> {
+    let (scopes, events) = scopes(issuer, claims)?;
+    let user_type = user_type(issuer, claims, &subject)?;
+    let identity = Identity {
+        issuer_id: issuer.id.clone(),
+        subject,
+        user_type,
+        lane: issuer.lane.clone(),
+        scopes,
+        roles: roles(issuer, claims)?,
+        attributes: attributes(issuer, claims),
+        actor: actor(claims)?,
+        token_id: optional_text(claims, "jti")?,
+        expires_at,
+    };
+    Ok(ValidatedIdentity { identity, events })
+}
