@@ -187,7 +187,7 @@ impl World {
     fn validate(&self, token: &str) -> Result<(), IdentityRejection> {
         let token = AccessToken::new(token.to_owned());
         self.validator
-            .validate(&token, self.clock.now_utc())
+            .validate(&token, None, self.clock.now_utc())
             .map(|_| ())
     }
 }

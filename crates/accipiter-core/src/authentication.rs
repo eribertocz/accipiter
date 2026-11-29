@@ -7,8 +7,9 @@ use std::sync::Arc;
 use accipiter_contracts::RequestId;
 use accipiter_contracts::codes::{ErrorCode, IdentityCause};
 use accipiter_ports::{
-    AccessToken, Clock, EventSink, Identity, IdentityRecord, IssuerId, Randomness, RequestIdError,
-    Scope, ScopeInsufficient, TokenValidator, generate_request_id,
+    AccessToken, Clock, EventSink, Identity, IdentityRecord, IdentityRejection, IssuerId,
+    ProofContext, Randomness, RequestIdError, Scope, ScopeInsufficient, TokenValidator,
+    generate_request_id,
 };
 
 use crate::brake::FailureBrake;
@@ -35,7 +36,14 @@ pub enum PresentedToken {
     /// A token outside the `Authorization` header: query string, body or cookie (IDN-1.5).
     Misplaced,
     /// The token of the `Authorization` header (IDN-1.5).
-    Header(AccessToken),
+    Header {
+        /// The token.
+        token: AccessToken,
+        /// What the request presents for `DPoP`: the scheme, the `DPoP` headers, the method and
+        /// the URI (IDN-10.3). Only the API door gives it; `None` at a door without `DPoP`, where
+        /// a DPoP-bound token is rejected (IDN-10.4).
+        proof: Option<ProofContext>,
+    },
 }
 
 /// Why a request was not authenticated, as the client sees it (IDN-11.4).
@@ -103,7 +111,7 @@ impl RequestPath {
                 retry_after_seconds,
             });
         }
-        let token = match presented {
+        let (token, proof) = match presented {
             PresentedToken::Absent => {
                 self.record(ErrorCode::IdnTokenMissing.text(), None, request_id);
                 return Err(AuthenticationFailure::TokenMissing);
@@ -114,16 +122,24 @@ impl RequestPath {
             PresentedToken::Unreadable => {
                 return Err(self.invalid(IdentityCause::TokenMalformed.text(), origin, request_id));
             }
-            PresentedToken::Header(token) => token,
+            PresentedToken::Header { token, proof } => (token, proof),
         };
         let instant = self.components.clock.now_utc();
-        match self.components.validator.validate(&token, instant) {
+        match self
+            .components
+            .validator
+            .validate(&token, proof.as_ref(), instant)
+        {
             Ok(validated) => {
                 let issuer = &validated.identity.issuer_id;
                 for event in &validated.events {
                     self.record(event.code(), Some(issuer), request_id);
                 }
                 Ok(validated.identity)
+            }
+            Err(IdentityRejection::TokenMissing) => {
+                self.record(ErrorCode::IdnTokenMissing.text(), None, request_id);
+                Err(AuthenticationFailure::TokenMissing)
             }
             Err(rejection) => Err(self.invalid(rejection.code(), origin, request_id)),
         }

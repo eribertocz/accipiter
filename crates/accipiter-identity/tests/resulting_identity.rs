@@ -136,7 +136,7 @@ fn idn_6_2_scopes_come_from_the_declared_claim() {
     let token = AccessToken::new(partner_token(
         &json!({"scope": null, "scp": "accipiter:discover"}),
     ));
-    let identity = validator.validate(&token, at(NOW)).unwrap().identity;
+    let identity = validator.validate(&token, None, at(NOW)).unwrap().identity;
     assert_eq!(
         identity.scopes.iter().copied().collect::<Vec<_>>(),
         [Scope::Discover]
@@ -263,18 +263,18 @@ fn idn_7_7_grant_authenticated_to_all_is_false() {
 #[test]
 fn idn_7_8_the_security_context_is_built_on_every_request() {
     let token = AccessToken::new(company_token(&claims_with(&json!({"zone": "north"}))));
-    let first = validator().validate(&token, at(NOW)).unwrap();
+    let first = validator().validate(&token, None, at(NOW)).unwrap();
     let changed = JwtValidator::new(settings(), accipiter_identity::StaticKeySource::new());
-    assert!(changed.validate(&token, at(NOW)).is_err());
-    assert_eq!(validator().validate(&token, at(NOW)).unwrap(), first);
+    assert!(changed.validate(&token, None, at(NOW)).is_err());
+    assert_eq!(validator().validate(&token, None, at(NOW)).unwrap(), first);
 }
 
 #[test]
 fn idn_5_2_an_identity_is_not_reused_without_validating_again() {
     let token = AccessToken::new(company_token(&claims()));
     let validator = validator();
-    assert!(validator.validate(&token, at(NOW)).is_ok());
-    assert!(validator.validate(&token, at(NOW + 3600)).is_err());
+    assert!(validator.validate(&token, None, at(NOW)).is_ok());
+    assert!(validator.validate(&token, None, at(NOW + 3600)).is_err());
 }
 
 #[test]

@@ -17,6 +17,7 @@ const SCOPES_SUPPORTED: [&str; 2] = ["accipiter:discover", "accipiter:query"];
 /// The protected resource metadata document and its address.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResourceMetadata {
+    origin: String,
     address: String,
     served_path: String,
     document: Vec<u8>,
@@ -66,6 +67,7 @@ impl ResourceMetadata {
             .into_bytes();
         let served_path = format!("{METADATA_PATH}{path}");
         Ok(Self {
+            origin: format!("https://{host}"),
             address: format!("https://{host}{served_path}"),
             served_path,
             document,
@@ -76,6 +78,12 @@ impl ResourceMetadata {
     #[must_use]
     pub fn address(&self) -> &str {
         &self.address
+    }
+
+    /// The origin of the resource, `https://` and its host, to which the door adds the path of a
+    /// request to form the URI a `DPoP` proof is bound to (IDN-10.3).
+    pub(crate) fn origin(&self) -> &str {
+        &self.origin
     }
 
     /// The path of [`ResourceMetadata::address`], where the door serves the document.
@@ -137,6 +145,7 @@ mod tests {
             metadata.served_path(),
             "/.well-known/oauth-protected-resource/data"
         );
+        assert_eq!(metadata.origin(), "https://company.example");
     }
 
     #[test]

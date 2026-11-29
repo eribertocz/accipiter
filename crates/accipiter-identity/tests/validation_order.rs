@@ -25,14 +25,14 @@ fn idn_3_1_a_token_larger_than_16_kib_is_rejected_before_parsing() {
     let validator = counting(Some(keys()));
     let large = AccessToken::new("a".repeat(16 * 1024 + 1));
     assert_eq!(
-        validator.validate(&large, at(NOW)),
+        validator.validate(&large, None, at(NOW)),
         Err(IdentityRejection::TokenTooLarge)
     );
     let padded = company_token(&claims_with(&json!({"padding": "x".repeat(16 * 1024)})));
     assert_eq!(rejection(&padded), IdentityRejection::TokenTooLarge);
     let limit = AccessToken::new("a".repeat(16 * 1024));
     assert_eq!(
-        validator.validate(&limit, at(NOW)),
+        validator.validate(&limit, None, at(NOW)),
         Err(IdentityRejection::TokenMalformed)
     );
 }
@@ -214,11 +214,11 @@ fn idn_3_6_a_key_that_declares_its_algorithm_is_used_only_with_it() {
     let validator = JwtValidator::new(settings(), source);
     let pkcs1 = AccessToken::new(token(rsa(), &header("RS256", "rsa-ps"), &claims()));
     assert_eq!(
-        validator.validate(&pkcs1, at(NOW)),
+        validator.validate(&pkcs1, None, at(NOW)),
         Err(IdentityRejection::SignatureInvalid)
     );
     let pss = AccessToken::new(token(rsa(), &header("PS256", "rsa-ps"), &claims()));
-    assert!(validator.validate(&pss, at(NOW)).is_ok());
+    assert!(validator.validate(&pss, None, at(NOW)).is_ok());
 }
 
 #[test]
@@ -389,6 +389,7 @@ fn idn_3_11_typ_must_be_at_jwt_when_the_issuer_requires_it() {
         }
         validator.validate(
             &AccessToken::new(token(&company_signer(), &header, &claims())),
+            None,
             at(NOW),
         )
     };
@@ -411,11 +412,11 @@ fn idn_3_11_typ_must_be_at_jwt_when_the_issuer_requires_it() {
 fn idn_3_12_the_same_token_and_instant_give_the_same_result_on_every_run() {
     let token = AccessToken::new(company_token(&claims()));
     let validator = validator();
-    let first = validator.validate(&token, at(NOW));
+    let first = validator.validate(&token, None, at(NOW));
     for _ in 0..5 {
-        assert_eq!(validator.validate(&token, at(NOW)), first);
+        assert_eq!(validator.validate(&token, None, at(NOW)), first);
         assert_eq!(
-            validator.validate(&token, at(NOW + 10_000)),
+            validator.validate(&token, None, at(NOW + 10_000)),
             Err(IdentityRejection::TokenExpired)
         );
     }
@@ -434,7 +435,7 @@ fn idn_1_2_validation_reads_no_key_before_the_issuer_and_algorithm_are_checked()
     ] {
         assert!(
             validator
-                .validate(&AccessToken::new(text), at(NOW))
+                .validate(&AccessToken::new(text), None, at(NOW))
                 .is_err()
         );
     }
@@ -446,7 +447,7 @@ fn idn_1_3_an_injected_internal_failure_is_rejected_never_accepted() {
     let validator = counting(None);
     let token = AccessToken::new(company_token(&claims()));
     assert_eq!(
-        validator.validate(&token, at(NOW)),
+        validator.validate(&token, None, at(NOW)),
         Err(IdentityRejection::KeysUnavailable)
     );
 }
@@ -544,7 +545,7 @@ fn idn_3_2_a_typ_of_another_json_type_is_malformed_when_it_is_read() {
         let header = json!({"alg": "EdDSA", "kid": "ed-1", "typ": typ});
         let token = AccessToken::new(token(&company_signer(), &header, &claims()));
         assert_eq!(
-            validator.validate(&token, at(NOW)),
+            validator.validate(&token, None, at(NOW)),
             Err(IdentityRejection::TokenMalformed),
             "{typ}"
         );

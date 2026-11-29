@@ -12,6 +12,7 @@ mod raw;
 pub use claim_path::ClaimPath;
 pub use error::{ConfigurationError, ConfigurationProblem};
 pub use issuer::IssuerSettings;
+pub(crate) use issuer::SenderConstraint;
 pub use raw::{RawIdentitySection, RawIssuer, RawSenderConstraint, RawUserType};
 
 use std::collections::BTreeSet;

@@ -178,14 +178,6 @@ fn idn_8_3_machine_clients_in_an_external_issuer_need_allow_external_machines() 
 
 #[test]
 fn idn_2_2_functions_of_later_versions_are_refused_rather_than_ignored() {
-    let dpop = with_partner_line("sender_constraint = \"dpop\"");
-    assert_eq!(
-        problem(&dpop),
-        (
-            "identity.issuers[1].sender_constraint".to_owned(),
-            ConfigurationProblem::NotAvailableInThisVersion
-        )
-    );
     let introspection =
         format!("{CONFIGURATION}\n[identity.issuers.introspection]\nclient_id = \"accipiter\"\n");
     assert_eq!(
@@ -200,8 +192,34 @@ fn idn_2_2_functions_of_later_versions_are_refused_rather_than_ignored() {
             ConfigurationProblem::NotAvailableInThisVersion
         )
     );
-    let none = with_partner_line("sender_constraint = \"none\"");
-    assert!(IdentitySettings::from_raw(raw(&none)).is_ok());
+}
+
+#[test]
+fn idn_10_2_none_and_dpop_are_accepted() {
+    for constraint in ["none", "dpop"] {
+        let text = with_partner_line(&format!("sender_constraint = \"{constraint}\""));
+        assert!(
+            IdentitySettings::from_raw(raw(&text)).is_ok(),
+            "{constraint}"
+        );
+    }
+}
+
+#[test]
+fn idn_10_6_mtls_is_a_configuration_problem() {
+    let mtls = with_partner_line("sender_constraint = \"mtls\"");
+    assert_eq!(
+        problem(&mtls),
+        (
+            "identity.issuers[1].sender_constraint".to_owned(),
+            ConfigurationProblem::NotAvailableInThisVersion
+        )
+    );
+    let refused = IdentitySettings::from_raw(raw(&mtls)).unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "identity.issuers[1].sender_constraint: not yet available"
+    );
 }
 
 #[test]

@@ -2,31 +2,40 @@
 
 mod building;
 mod claims;
-mod compact;
-mod numeric_date;
-mod signature;
+pub(crate) mod compact;
+pub(crate) mod numeric_date;
+pub(crate) mod signature;
 
 use accipiter_ports::{
-    AccessToken, IdentityRejection, TokenValidator, UtcTimestamp, ValidatedIdentity,
+    AccessToken, IdentityRejection, ProofContext, TokenValidator, UtcTimestamp, ValidatedIdentity,
 };
 use serde_json::Value;
 
 use crate::algorithm::Algorithm;
 use crate::configuration::{IdentitySettings, IssuerSettings};
 use crate::keys::KeySource;
+use crate::sender::{self, ReplayList};
 
 /// Validates access tokens against the trusted issuers, with the keys of a [`KeySource`].
+///
+/// It keeps the `jti` of the `DPoP` proofs it accepted, in memory, for the clock tolerance of
+/// their issuer (IDN-10.5).
 #[derive(Debug)]
 pub struct JwtValidator<S> {
     settings: IdentitySettings,
     keys: S,
+    replays: ReplayList,
 }
 
 impl<S: KeySource> JwtValidator<S> {
     /// Creates a validator for the issuers of `settings` and the keys of `keys`.
     #[must_use]
     pub const fn new(settings: IdentitySettings, keys: S) -> Self {
-        Self { settings, keys }
+        Self {
+            settings,
+            keys,
+            replays: ReplayList::new(),
+        }
     }
 
     /// The source of the keys.
@@ -59,10 +68,12 @@ impl<S: KeySource> TokenValidator for JwtValidator<S> {
     fn validate(
         &self,
         token: &AccessToken,
+        proof: Option<&ProofContext>,
         now: UtcTimestamp,
     ) -> Result<ValidatedIdentity, IdentityRejection> {
         let parsed = compact::parse(token.expose())?;
         let issuer = self.issuer(&parsed.claims)?;
+        sender::check_scheme(issuer, proof)?;
         let algorithm = algorithm(issuer, &parsed.algorithm)?;
         let keys = self
             .keys
@@ -84,6 +95,13 @@ impl<S: KeySource> TokenValidator for JwtValidator<S> {
         let expires_at = claims::check_validity(&parsed.claims, issuer, now)?;
         let subject = claims::check_subject(&parsed.claims)?;
         claims::check_type(&parsed.header, issuer)?;
+        let bound = sender::BoundRequest {
+            token: token.expose(),
+            claims: &parsed.claims,
+            proof,
+            now,
+        };
+        sender::check(issuer, &bound, &self.replays)?;
         building::identity(issuer, &parsed.claims, subject, expires_at)
     }
 }

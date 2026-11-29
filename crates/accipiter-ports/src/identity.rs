@@ -6,6 +6,7 @@
 mod access_token;
 mod event;
 mod names;
+mod proof_context;
 mod rejection;
 mod resulting;
 mod scope;
@@ -14,6 +15,7 @@ mod sink;
 pub use access_token::AccessToken;
 pub use event::{DroppedScope, SecurityEvent};
 pub use names::{IssuerId, Lane, NameError, Subject};
+pub use proof_context::{ProofContext, TokenScheme};
 pub use rejection::{IdentityRejection, ScopeInsufficient};
 pub use resulting::{Identity, UserType, ValidatedIdentity};
 pub use scope::Scope;
@@ -28,6 +30,10 @@ use crate::UtcTimestamp;
 pub trait TokenValidator: Send + Sync {
     /// Validates `token` at the instant `now` of the request (IDN-3.12).
     ///
+    /// `proof` is what the request presents for a sender-constrained token (IDN-10.3). It is
+    /// `None` at a door that does not support `DPoP`, where a DPoP-bound token is rejected
+    /// (IDN-10.4).
+    ///
     /// # Errors
     ///
     /// [`IdentityRejection`] with the exact code of the first check that failed (IDN-3). Any
@@ -35,6 +41,7 @@ pub trait TokenValidator: Send + Sync {
     fn validate(
         &self,
         token: &AccessToken,
+        proof: Option<&ProofContext>,
         now: UtcTimestamp,
     ) -> Result<ValidatedIdentity, IdentityRejection>;
 }

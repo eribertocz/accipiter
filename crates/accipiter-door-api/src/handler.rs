@@ -116,6 +116,8 @@ fn respond(
     };
     let request = ProtectedRequest {
         target,
+        method: parts.method.as_str(),
+        path: parts.uri.path(),
         headers: &parts.headers,
         query,
         body,
