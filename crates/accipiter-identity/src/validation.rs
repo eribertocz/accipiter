@@ -68,7 +68,15 @@ impl<S: KeySource> TokenValidator for JwtValidator<S> {
             .keys
             .keys(&issuer.id)
             .map_err(|_| IdentityRejection::KeysUnavailable)?;
-        let key = claims::text_member(&parsed.header, "kid")?
+        let key_id = claims::text_member(&parsed.header, "kid")?;
+        let keys = match key_id {
+            Some(key_id) if keys.find(key_id).is_none() => self
+                .keys
+                .keys_after_unknown_key(&issuer.id)
+                .map_err(|_| IdentityRejection::KeysUnavailable)?,
+            _ => keys,
+        };
+        let key = key_id
             .and_then(|key_id| keys.find(key_id))
             .ok_or(IdentityRejection::KeyUnknown)?;
         signature::verify(algorithm, key, parsed.signing_input, &parsed.signature)?;

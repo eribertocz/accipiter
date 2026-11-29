@@ -2,13 +2,16 @@
 //!
 //! [`IdentitySettings`] holds the trusted issuers (IDN-2); [`JwtValidator`] runs the checks of
 //! IDN-3 in their order with the keys of a [`KeySource`], and builds the identity of IDN-5 to
-//! IDN-8. The token never appears in any output of this crate (IDN-1.7).
+//! IDN-8. [`FetchedKeySource`] reads the keys of the issuers over HTTPS and keeps them in memory
+//! (IDN-2.4, IDN-4). The token never appears in any output of this crate (IDN-1.7), and is never
+//! sent to an issuer (IDN-1.8).
 
 #![forbid(unsafe_code)]
 
 mod algorithm;
 pub mod base64url;
 mod configuration;
+mod fetching;
 mod keys;
 mod validation;
 
@@ -17,7 +20,13 @@ pub use configuration::{
     ClaimPath, ConfigurationError, ConfigurationProblem, IdentitySettings, IssuerSettings,
     RawIdentitySection, RawIssuer, RawSenderConstraint, RawUserType,
 };
-pub use keys::{KeySet, KeySetError, KeySource, KeysUnavailable, StaticKeySource};
+pub use fetching::{
+    DevelopmentMode, FetchLimits, HttpsResponse, HttpsTransport, HyperTransport,
+    HyperTransportError, TransportFailure,
+};
+pub use keys::{
+    FetchedKeySource, KeySet, KeySetError, KeySource, KeysUnavailable, StaticKeySource,
+};
 pub use validation::JwtValidator;
 
 /// Accipiter loads every model with `grant_authenticated_to_all = false`. It is not
