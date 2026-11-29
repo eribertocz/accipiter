@@ -1,0 +1,236 @@
+# Release of a version (CIN-4.3), triggered only by the tag `vX.Y.Z` that the maintainer creates
+# on a commit of `main` (CIN-4.1). This workflow creates no tag and runs no agent.
+#
+# 1. `verify` checks the tag, the commit and the coverage scope; if it fails, nothing is built.
+# 2. `build` builds both binaries on the four platforms of TEC-1.5, with `--locked`, a fixed
+#    toolchain and remapped paths, and writes one CycloneDX 1.5 bill of materials per binary.
+# 3. `attest` signs a provenance attestation for each binary and each bill of materials.
+# 4. `traceability` writes the traceability table (TST-1.4); `matrix` the compatibility matrix
+#    (CIN-5), from 0.3.0 only.
+# 5. `publish` needs every other job, so it runs only when all of them succeeded, and then creates
+#    the release and attaches every asset in one step. If any job fails, no release is created
+#    and nothing is attached (CIN-4.4).
+#
+# Actions are pinned by full commit hash (CIN-1.3). The workflow has no permission by default and
+# each job gets only what it needs. No secret is used: only the automatic token. Nothing is
+# cached, so no build input can come from another run.
+name: release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions: {}
+
+env:
+  CARGO_TERM_COLOR: never
+  # Exact versions of the tools the release runs (TEC-5.1, decision 0037). The Rust toolchain
+  # comes from `rust-toolchain.toml`.
+  JUST_VERSION: 1.59.0
+  CARGO_CYCLONEDX_VERSION: 0.5.10
+  PYTHON_VERSION: "3.13"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  verify:
+    name: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      checks: read
+      actions: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      matrix: ${{ steps.version.outputs.matrix }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the tag, its commit and the coverage scope
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: >-
+          python3 scripts/ci/check_release_tag.py
+          --tag "$GITHUB_REF_NAME" --commit "$GITHUB_SHA" --run "$GITHUB_RUN_ID"
+      - name: Read the version
+        id: version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "matrix=$(python3 scripts/ci/build_compatibility_matrix.py --required "$version")" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: build (${{ matrix.platform }})
+    needs: verify
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86-64
+            runner: ubuntu-24.04
+            linker-flags: ""
+          - platform: macos-x86-64
+            runner: macos-15-intel
+            linker-flags: ""
+          - platform: macos-arm64
+            runner: macos-15
+            linker-flags: ""
+          # `/Brepro` makes the MSVC linker write no time stamp into the executable.
+          - platform: windows-x86-64
+            runner: windows-2025
+            linker-flags: -Clink-arg=/Brepro
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install the pinned Rust toolchain
+        run: cargo --version
+      - name: Install cargo-cyclonedx
+        run: cargo install --locked "cargo-cyclonedx@${CARGO_CYCLONEDX_VERSION}"
+      # Paths of the checkout and of the cargo home are remapped, so the binaries do not depend
+      # on where the runner placed them; the bill of materials takes its time from the commit.
+      - name: Fix the build environment
+        run: |
+          cargo_home="${CARGO_HOME:-$HOME/.cargo}"
+          if [ "$RUNNER_OS" = "Windows" ]; then cargo_home="$(cygpath -w "$cargo_home")"; fi
+          {
+            echo "RUSTFLAGS=--remap-path-prefix=${GITHUB_WORKSPACE}=/accipiter --remap-path-prefix=${cargo_home}=/cargo ${{ matrix.linker-flags }}"
+            echo "CARGO_INCREMENTAL=0"
+            echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)"
+          } >> "$GITHUB_ENV"
+      - name: Build
+        run: cargo build --release --locked -p accipiter-program -p accipiter-worker
+      - name: Write the bills of materials
+        run: cargo cyclonedx --quiet --format json --spec-version 1.5 --describe binaries
+      - name: Stage the assets
+        run: >-
+          python scripts/ci/release_assets.py stage --platform "${{ matrix.platform }}"
+          --version "${{ needs.verify.outputs.version }}" --output release-assets
+      - name: Upload the assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-${{ matrix.platform }}
+          path: release-assets/
+          if-no-files-found: error
+
+  attest:
+    name: attest
+    needs: [verify, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download the binaries and the bills of materials
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: build-*
+          path: release-assets
+          merge-multiple: true
+      - name: Attest their provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release-assets/*
+
+  traceability:
+    name: traceability
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install just
+        run: cargo install --locked "just@${JUST_VERSION}"
+      - name: Write the traceability table
+        run: just traceability
+      - name: Upload the traceability table
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: traceability
+          path: target/traceability.md
+          if-no-files-found: error
+
+  # The compatibility matrix exists from 0.3.0 (CIN-5.1). Before 0.3.0 this job only checks out
+  # and succeeds, and no matrix is attached. From 0.3.0 it builds the matrix from the results file
+  # that CI writes for the tag commit; if that file is missing, or a check a row depends on did
+  # not run or did not pass, the job fails and nothing is released (CIN-5.4).
+  matrix:
+    name: matrix
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the compatibility matrix
+        if: needs.verify.outputs.matrix == 'true'
+        run: >-
+          python3 scripts/ci/build_compatibility_matrix.py
+          --results target/compatibility-results.json --output target/compatibility-matrix
+      - name: Upload the compatibility matrix
+        if: needs.verify.outputs.matrix == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compatibility-matrix
+          path: target/compatibility-matrix/
+          if-no-files-found: error
+
+  publish:
+    name: publish
+    needs: [verify, build, attest, traceability, matrix]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download every asset
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: release-assets
+          merge-multiple: true
+      # The release is created as a draft with every asset and made public only once all of them
+      # are attached, so a failed upload never leaves a public release with part of its assets.
+      - name: Create the release and attach every asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          python3 scripts/ci/release_assets.py list --assets release-assets --version "$VERSION" > "$RUNNER_TEMP/assets"
+          cat "$RUNNER_TEMP/assets"
+          mapfile -t assets < "$RUNNER_TEMP/assets"
+          guide="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/docs/verify-a-release.md"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "$GITHUB_REF_NAME" \
+            --notes "How to verify the provenance and the SHA-256 sum of each binary: ${guide}" \
+            "${assets[@]}"
+          gh release edit "$GITHUB_REF_NAME" --draft=false
