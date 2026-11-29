@@ -21,7 +21,7 @@ of each error class to the protocol of each door.
 - **ERR-1.8.** The three doors deliver the same code and the same class for the same failure, each in the format of its protocol (ERR-3).
 - **ERR-1.9.** An unexpected failure MUST become `ACC_INTERNAL`, with `request_id` and without detail. The main process MUST NOT stop because one request failed.
 
-- **ERR-1.10.** **Messages.** The fixed message of each code (ERR-1.5) is in the table below. A code gets its message in the same specification change that brings its version into work; the `error-registry` check fails when the code emits a code with no message. The exact codes of identity that only the audit log receives (IDN-11.4) need no message. A code that is only an event also has its message, which the event carries.
+- **ERR-1.10.** **Messages.** The fixed message of each code (ERR-1.5) is in the table below. A code gets its message in the same specification change that brings its version into work; the `error-registry` check fails when the code emits a code with no message. The exact codes of identity that only the audit log receives (IDN-11.4) need no message, nor do the codes that are only events and never reach a client: those whose class in the registry is `None: it is an event` (for example `ACC_IDN_SCOPE_ABOVE_CEILING`, IDN-6.3).
 
 | Code | Message |
 |---|---|
@@ -36,7 +36,6 @@ of each error class to the protocol of each door.
 | `ACC_API_METHOD_NOT_ALLOWED` | The method is not allowed for this path. |
 | `ACC_IDN_TOKEN_MISSING` | An access token is required. |
 | `ACC_IDN_TOKEN_INVALID` | The access token is not valid. |
-| `ACC_IDN_SCOPE_ABOVE_CEILING` | A scope of the access token was dropped. |
 | `ACC_IDN_SCOPE_INSUFFICIENT` | The access token does not have the required scope. |
 | `ACC_IDN_TOO_MANY_FAILURES` | Too many invalid access tokens. Try again later. |
 | `ACC_IDN_DEV_REQUEST_INVALID` | The request for a development token is invalid. |
