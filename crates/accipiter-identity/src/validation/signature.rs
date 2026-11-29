@@ -31,7 +31,22 @@ pub(crate) fn verify(
     {
         return Err(IdentityRejection::SignatureInvalid);
     }
-    let verified = match (algorithm, &key.material) {
+    verify_material(algorithm, &key.material, message, signature)
+}
+
+/// Verifies `signature` over `message` with the public material `material` and `algorithm`.
+///
+/// # Errors
+///
+/// [`IdentityRejection::SignatureInvalid`] for a wrong signature, a key of another type, or any
+/// failure of the library (IDN-1.3).
+pub(crate) fn verify_material(
+    algorithm: Algorithm,
+    material: &KeyMaterial,
+    message: &[u8],
+    signature: &[u8],
+) -> Result<(), IdentityRejection> {
+    let verified = match (algorithm, material) {
         (Algorithm::Rs256, KeyMaterial::Rsa { modulus, exponent }) => rsa(
             &RSA_PKCS1_2048_8192_SHA256,
             modulus,

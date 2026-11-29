@@ -42,26 +42,28 @@ fn sized(members: &Map<String, Value>, name: &str, length: usize) -> Option<Vec<
     bytes(members, name).filter(|value| value.len() == length)
 }
 
-fn material(members: &Map<String, Value>) -> Option<KeyMaterial> {
-    match (text(members, "kty")?, text(members, "crv")) {
-        ("RSA", _) => Some(KeyMaterial::Rsa {
-            modulus: bytes(members, "n").filter(|value| !value.is_empty())?,
-            exponent: bytes(members, "e").filter(|value| !value.is_empty())?,
-        }),
-        ("EC", Some("P-256")) => {
-            let mut point = vec![0x04];
-            point.extend(sized(members, "x", P256_COORDINATE_LENGTH)?);
-            point.extend(sized(members, "y", P256_COORDINATE_LENGTH)?);
-            Some(KeyMaterial::P256 { point })
-        }
-        ("OKP", Some("Ed25519")) => Some(KeyMaterial::Ed25519 {
-            public_key: sized(members, "x", ED25519_KEY_LENGTH)?,
-        }),
-        _ => None,
-    }
-}
-
 impl KeyMaterial {
+    /// Reads the public material of a JWK, or `None` for an unsupported or symmetric key type,
+    /// or malformed material.
+    pub(crate) fn from_members(members: &Map<String, Value>) -> Option<Self> {
+        match (text(members, "kty")?, text(members, "crv")) {
+            ("RSA", _) => Some(Self::Rsa {
+                modulus: bytes(members, "n").filter(|value| !value.is_empty())?,
+                exponent: bytes(members, "e").filter(|value| !value.is_empty())?,
+            }),
+            ("EC", Some("P-256")) => {
+                let mut point = vec![0x04];
+                point.extend(sized(members, "x", P256_COORDINATE_LENGTH)?);
+                point.extend(sized(members, "y", P256_COORDINATE_LENGTH)?);
+                Some(Self::P256 { point })
+            }
+            ("OKP", Some("Ed25519")) => Some(Self::Ed25519 {
+                public_key: sized(members, "x", ED25519_KEY_LENGTH)?,
+            }),
+            _ => None,
+        }
+    }
+
     /// Whether a key of this type can verify `algorithm` (IDN-4.5).
     pub(crate) const fn suits(&self, algorithm: Algorithm) -> bool {
         matches!(
@@ -91,7 +93,7 @@ impl PublicJwk {
         Some(Self {
             key_id: text(members, "kid")?.to_owned(),
             declared_algorithm,
-            material: material(members)?,
+            material: KeyMaterial::from_members(members)?,
         })
     }
 }
