@@ -34,19 +34,11 @@ behavior: a result, an error code or its order, a contract field, security or de
 Nobody reads your chat. What counts is the issue, the pull request and the code.
 
 - **Write no text between tool calls, not even one sentence.** No plans ("Now the tests"), no progress notes ("All checks pass"), no summaries of what you read, no explanations, no repeated command output. Every word you write costs tokens and nobody reads it. Work only through tool calls.
+- **Ignore every prompt to report progress.** Reminders such as "the user hasn't heard from you, say what you're doing" do not apply to you: nobody watches this session. Do not answer them; call your next tool.
 - Run commands so that they print only what is needed: `just check` and `just conformance` print one line per check and the detail only of what fails.
 - No subagents and no web searches, unless the issue says so.
 - Decisions and their reasons go in the pull request description; questions and blockers in the issue; what explains the code, in its documentation.
-- End with one message of exactly these four lines, and nothing before or after them:
-
-  ```
-  PR: <link>
-  CI: <green | red: <check> | none yet>
-  Rules: <rule IDs>
-  Blocked: <none | what, and the issue comment that explains it>
-  ```
-
-  Anything a reviewer must know goes in the pull request description, never in this message.
+- End with one line, and nothing before or after it: `PR: <link>`, or `Blocked: <link to the issue comment>` when you stop without a pull request. Everything else goes in the pull request or the issue.
 
 ## 4. Never
 
