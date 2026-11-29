@@ -192,6 +192,14 @@ fn idn_2_2_functions_of_later_versions_are_refused_rather_than_ignored() {
         problem(&introspection).0,
         "identity.issuers[1].introspection"
     );
+    let development = CONFIGURATION.replacen("resource = ", "dev_issuer = true\nresource = ", 1);
+    assert_eq!(
+        problem(&development),
+        (
+            "identity.dev_issuer".to_owned(),
+            ConfigurationProblem::NotAvailableInThisVersion
+        )
+    );
     let none = with_partner_line("sender_constraint = \"none\"");
     assert!(IdentitySettings::from_raw(raw(&none)).is_ok());
 }
@@ -209,5 +217,56 @@ fn idn_1_4_only_public_key_material_is_read() {
         Scope::ALL
             .iter()
             .all(|scope| scope.name().starts_with("accipiter:"))
+    );
+}
+
+#[test]
+fn idn_2_7_configuration_problems_carry_the_messages_of_the_report() {
+    let cases = [
+        (
+            ConfigurationProblem::PrivilegedScopeInExternalIssuer,
+            "scope not allowed for an external issuer",
+        ),
+        (
+            ConfigurationProblem::RepeatedIssuer,
+            "issuer address declared twice",
+        ),
+        (
+            ConfigurationProblem::RepeatedIdentifier,
+            "issuer identifier declared twice",
+        ),
+        (
+            ConfigurationProblem::ForbiddenAlgorithm,
+            "algorithm not allowed",
+        ),
+        (
+            ConfigurationProblem::UnknownAlgorithm,
+            "algorithm not allowed",
+        ),
+        (
+            ConfigurationProblem::ClockToleranceTooLarge,
+            "clock tolerance above 300 seconds",
+        ),
+        (
+            ConfigurationProblem::IdentifierTooLong,
+            "identifier longer than 32 characters",
+        ),
+        (
+            ConfigurationProblem::MachineClientsNotAllowed,
+            "machine clients not allowed for an external issuer",
+        ),
+        (
+            ConfigurationProblem::NotAvailableInThisVersion,
+            "not yet available",
+        ),
+    ];
+    for (problem, message) in cases {
+        assert_eq!(problem.message(), message);
+    }
+    let text = CONFIGURATION.replace("id = \"partners\"", "id = \"company\"");
+    let error = IdentitySettings::from_raw(raw(&text)).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "identity.issuers[1].id: issuer identifier declared twice"
     );
 }

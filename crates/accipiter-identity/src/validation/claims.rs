@@ -3,13 +3,11 @@
 use accipiter_ports::{IdentityRejection, Subject, UtcTimestamp};
 use serde_json::{Map, Value};
 
+use super::numeric_date::Exact;
 use crate::configuration::IssuerSettings;
 
-/// Nanoseconds in one second.
-const NANOSECONDS_PER_SECOND: i128 = 1_000_000_000;
-
-/// The `typ` an access token carries (RFC 9068, section 2.1).
-const ACCESS_TOKEN_TYPE: &str = "at+jwt";
+/// The forms of `typ` an access token carries (RFC 9068, section 4).
+const ACCESS_TOKEN_TYPES: [&str; 2] = ["at+jwt", "application/at+jwt"];
 
 /// `aud` MUST be, or contain, the expected audience (IDN-3.7).
 pub(crate) fn check_audience(
@@ -30,51 +28,52 @@ pub(crate) fn check_audience(
     }
 }
 
-/// Reads a `NumericDate` claim as nanoseconds since the epoch.
-///
-/// `None` when absent; `Some(Err)` when it is not an integer number of seconds.
-fn numeric_date(claims: &Map<String, Value>, name: &str) -> Option<Result<i128, ()>> {
-    let value = claims.get(name)?;
-    Some(
-        value
-            .as_i64()
-            .map(|seconds| i128::from(seconds) * NANOSECONDS_PER_SECOND)
-            .ok_or(()),
-    )
+/// Reads a `NumericDate` claim: `None` when absent, malformed when it is not a JSON number
+/// (IDN-3.2).
+fn numeric_date(
+    claims: &Map<String, Value>,
+    name: &str,
+) -> Result<Option<Exact>, IdentityRejection> {
+    match claims.get(name) {
+        None => Ok(None),
+        Some(Value::Number(number)) => Exact::from_number(number)
+            .map(Some)
+            .ok_or(IdentityRejection::TokenMalformed),
+        Some(_) => Err(IdentityRejection::TokenMalformed),
+    }
 }
 
-/// `exp`, `nbf` and `iat` against `now` and the tolerance (IDN-3.8), then the maximum
-/// lifetime (IDN-3.9). Returns `exp`.
-///
-/// A `NumericDate` that is not an integer number of seconds fails the check it belongs to.
+/// `exp`, `nbf` and `iat` against `now` and the tolerance, at their exact value (IDN-3.8), then
+/// the maximum lifetime (IDN-3.9). Returns `exp`, rounded down to the nanosecond.
 pub(crate) fn check_validity(
     claims: &Map<String, Value>,
     issuer: &IssuerSettings,
     now: UtcTimestamp,
 ) -> Result<UtcTimestamp, IdentityRejection> {
-    let now = now.unix_nanoseconds();
-    let tolerance = i128::from(issuer.clock_tolerance_seconds) * NANOSECONDS_PER_SECOND;
-    let expires = numeric_date(claims, "exp")
-        .and_then(Result::ok)
-        .ok_or(IdentityRejection::TokenExpired)?;
-    if now >= expires + tolerance {
+    let expires = numeric_date(claims, "exp")?;
+    let not_before = numeric_date(claims, "nbf")?;
+    let issued_at = numeric_date(claims, "iat")?;
+    let now = Exact::nanoseconds(now.unix_nanoseconds());
+    let tolerance = Exact::seconds(issuer.clock_tolerance_seconds);
+    let expires = expires.ok_or(IdentityRejection::TokenExpired)?;
+    if expires <= now.minus(&tolerance) {
         return Err(IdentityRejection::TokenExpired);
     }
-    let not_before = numeric_date(claims, "nbf").transpose();
-    let issued_at = numeric_date(claims, "iat").transpose();
-    let (Ok(not_before), Ok(issued_at)) = (not_before, issued_at) else {
-        return Err(IdentityRejection::TokenNotYetValid);
-    };
-    if not_before.is_some_and(|not_before| now < not_before - tolerance)
-        || issued_at.is_some_and(|issued_at| issued_at > now + tolerance)
+    let latest = now.plus(&tolerance);
+    if not_before.is_some_and(|not_before| not_before > latest)
+        || issued_at
+            .as_ref()
+            .is_some_and(|issued_at| *issued_at > latest)
     {
         return Err(IdentityRejection::TokenNotYetValid);
     }
-    let maximum = i128::from(issuer.max_token_lifetime_seconds) * NANOSECONDS_PER_SECOND;
-    if issued_at.is_some_and(|issued_at| expires - issued_at > maximum) {
+    let maximum = Exact::seconds(issuer.max_token_lifetime_seconds);
+    if issued_at.is_some_and(|issued_at| expires.minus(&issued_at) > maximum) {
         return Err(IdentityRejection::TokenLifetimeTooLong);
     }
-    Ok(UtcTimestamp::from_unix_nanoseconds(expires))
+    Ok(UtcTimestamp::from_unix_nanoseconds(
+        expires.floor_nanoseconds(),
+    ))
 }
 
 /// `sub` is mandatory, a string of 1 to 200 characters (IDN-3.10).
@@ -86,13 +85,21 @@ pub(crate) fn check_subject(claims: &Map<String, Value>) -> Result<Subject, Iden
     Subject::new(text.to_owned()).map_err(|_| IdentityRejection::SubjectInvalid)
 }
 
-/// `typ` MUST be `at+jwt` when the issuer requires it (IDN-3.11).
+/// `typ` MUST be `at+jwt` or `application/at+jwt`, without regard to ASCII case, when the issuer
+/// requires it (IDN-3.11).
 pub(crate) fn check_type(
     header: &Map<String, Value>,
     issuer: &IssuerSettings,
 ) -> Result<(), IdentityRejection> {
-    if issuer.require_at_jwt && header.get("typ").and_then(Value::as_str) != Some(ACCESS_TOKEN_TYPE)
-    {
+    let typed = header
+        .get("typ")
+        .and_then(Value::as_str)
+        .is_some_and(|typ| {
+            ACCESS_TOKEN_TYPES
+                .iter()
+                .any(|expected| typ.eq_ignore_ascii_case(expected))
+        });
+    if issuer.require_at_jwt && !typed {
         return Err(IdentityRejection::TokenType);
     }
     Ok(())

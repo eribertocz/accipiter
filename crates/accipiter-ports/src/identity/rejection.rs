@@ -10,7 +10,8 @@ use std::fmt;
 pub enum IdentityRejection {
     /// Larger than the maximum size (IDN-3.1).
     TokenTooLarge,
-    /// Not a signed JWT in compact serialization, or a claim of the wrong form (IDN-3.2).
+    /// Not a signed JWT in compact serialization, a `crit` header, or a claim of another JSON
+    /// type than its rule gives (IDN-3.2).
     TokenMalformed,
     /// No declared issuer has this `iss` (IDN-3.3).
     IssuerUnknown,
@@ -34,6 +35,8 @@ pub enum IdentityRejection {
     TokenType,
     /// The keys of the issuer are not available (IDN-4.2).
     KeysUnavailable,
+    /// A token of a machine whose client is not declared in `machine_clients` (IDN-8.3).
+    MachineNotAllowed,
 }
 
 impl IdentityRejection {
@@ -54,6 +57,7 @@ impl IdentityRejection {
             Self::SubjectInvalid => "ACC_IDN_SUBJECT_INVALID",
             Self::TokenType => "ACC_IDN_TOKEN_TYPE",
             Self::KeysUnavailable => "ACC_IDN_KEYS_UNAVAILABLE",
+            Self::MachineNotAllowed => "ACC_IDN_MACHINE_NOT_ALLOWED",
         }
     }
 }
@@ -109,6 +113,7 @@ mod tests {
             IdentityRejection::SubjectInvalid,
             IdentityRejection::TokenType,
             IdentityRejection::KeysUnavailable,
+            IdentityRejection::MachineNotAllowed,
         ];
         for rejection in rejections {
             assert_eq!(rejection.code().split('_').nth(1), Some("IDN"));

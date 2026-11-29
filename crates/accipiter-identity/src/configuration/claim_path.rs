@@ -2,21 +2,19 @@
 
 use serde_json::{Map, Value};
 
-/// A path of one or more claim names separated by dots.
+/// A path of claim names separated by dots.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClaimPath {
     segments: Vec<String>,
 }
 
 impl ClaimPath {
-    /// Parses a dotted path. Every segment is non-empty.
+    /// Reads a dotted path: the claim names between the dots.
     #[must_use]
-    pub fn parse(text: &str) -> Option<Self> {
-        let segments: Vec<String> = text.split('.').map(str::to_owned).collect();
-        if segments.iter().any(String::is_empty) {
-            return None;
+    pub fn new(text: &str) -> Self {
+        Self {
+            segments: text.split('.').map(str::to_owned).collect(),
         }
-        Some(Self { segments })
     }
 
     /// Returns the value at this path in `claims`, or `None` when a segment is missing or a
@@ -41,15 +39,11 @@ mod tests {
     fn idn_7_1_a_dotted_path_reaches_nested_claims() {
         let claims = json!({"realm_access": {"roles": ["a"]}, "groups": ["b"]});
         let claims = claims.as_object().unwrap();
-        let nested = ClaimPath::parse("realm_access.roles").unwrap();
+        let nested = ClaimPath::new("realm_access.roles");
         assert_eq!(nested.find(claims), Some(&json!(["a"])));
-        assert_eq!(
-            ClaimPath::parse("groups").unwrap().find(claims),
-            Some(&json!(["b"]))
-        );
-        assert_eq!(ClaimPath::parse("groups.x").unwrap().find(claims), None);
-        assert_eq!(ClaimPath::parse("missing").unwrap().find(claims), None);
-        assert_eq!(ClaimPath::parse("a..b"), None);
-        assert_eq!(ClaimPath::parse(""), None);
+        assert_eq!(ClaimPath::new("groups").find(claims), Some(&json!(["b"])));
+        assert_eq!(ClaimPath::new("groups.x").find(claims), None);
+        assert_eq!(ClaimPath::new("missing").find(claims), None);
+        assert_eq!(ClaimPath::new("realm_access..roles").find(claims), None);
     }
 }

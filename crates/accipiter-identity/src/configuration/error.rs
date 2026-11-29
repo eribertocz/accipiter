@@ -5,8 +5,6 @@ use std::fmt;
 /// What is wrong with a key of the configuration. No variant carries the value of the key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConfigurationProblem {
-    /// The value is empty.
-    Empty,
     /// The `id` has more than 32 characters (IDN-7.6).
     IdentifierTooLong,
     /// Two issuers have the same `id`.
@@ -26,31 +24,24 @@ pub enum ConfigurationProblem {
     ClockToleranceTooLarge,
     /// `machine_clients` in an external issuer without `allow_external_machines` (IDN-8.3).
     MachineClientsNotAllowed,
-    /// A claim path with an empty segment (IDN-7.1).
-    InvalidClaimPath,
     /// A function this version does not provide yet.
     NotAvailableInThisVersion,
 }
 
 impl ConfigurationProblem {
-    fn description(self) -> &'static str {
+    /// The fixed message of the configuration report (ADM-2.11).
+    #[must_use]
+    pub const fn message(self) -> &'static str {
         match self {
-            Self::Empty => "must not be empty",
-            Self::IdentifierTooLong => "has more than 32 characters",
-            Self::RepeatedIdentifier => "is the id of another issuer",
-            Self::RepeatedIssuer => "is the address of another issuer",
-            Self::PrivilegedScopeInExternalIssuer => {
-                "an external issuer cannot grant accipiter:audit, accipiter:operate or accipiter:admin"
-            }
-            Self::UnknownScope => "is not a scope of the service",
-            Self::ForbiddenAlgorithm => "none and symmetric algorithms are never allowed",
-            Self::UnknownAlgorithm => "is not a supported algorithm",
-            Self::ClockToleranceTooLarge => "exceeds 300 seconds",
-            Self::MachineClientsNotAllowed => {
-                "an external issuer declares machine clients only with allow_external_machines"
-            }
-            Self::InvalidClaimPath => "is not a claim path",
-            Self::NotAvailableInThisVersion => "is not available in this version",
+            Self::IdentifierTooLong => "identifier longer than 32 characters",
+            Self::RepeatedIdentifier => "issuer identifier declared twice",
+            Self::RepeatedIssuer => "issuer address declared twice",
+            Self::PrivilegedScopeInExternalIssuer => "scope not allowed for an external issuer",
+            Self::UnknownScope => "not a scope of the service",
+            Self::ForbiddenAlgorithm | Self::UnknownAlgorithm => "algorithm not allowed",
+            Self::ClockToleranceTooLarge => "clock tolerance above 300 seconds",
+            Self::MachineClientsNotAllowed => "machine clients not allowed for an external issuer",
+            Self::NotAvailableInThisVersion => "not yet available",
         }
     }
 }
@@ -91,7 +82,7 @@ impl ConfigurationError {
 
 impl fmt::Display for ConfigurationError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "{}: {}", self.key, self.problem.description())
+        write!(formatter, "{}: {}", self.key, self.problem.message())
     }
 }
 

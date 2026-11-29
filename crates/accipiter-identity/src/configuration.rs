@@ -31,12 +31,6 @@ impl IdentitySettings {
     ///
     /// [`ConfigurationError`] naming the first invalid key, in the order of the file.
     pub fn from_raw(raw: RawIdentitySection) -> Result<Self, ConfigurationError> {
-        if raw.resource.is_empty() {
-            return Err(ConfigurationError::new(
-                "identity.resource",
-                ConfigurationProblem::Empty,
-            ));
-        }
         if raw.dev_issuer {
             return Err(ConfigurationError::new(
                 "identity.dev_issuer",

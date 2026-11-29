@@ -295,11 +295,52 @@ fn idn_3_8_nbf_or_iat_in_the_future_is_rejected() {
 }
 
 #[test]
-fn idn_3_8_no_exp_or_a_non_numeric_exp_is_rejected() {
+fn idn_3_8_no_exp_is_rejected_as_expired() {
     let missing = company_token(&claims_with(&json!({"exp": null})));
     assert_eq!(rejection(&missing), IdentityRejection::TokenExpired);
-    let text = company_token(&claims_with(&json!({"exp": "1800000600"})));
-    assert_eq!(rejection(&text), IdentityRejection::TokenExpired);
+}
+
+#[test]
+fn idn_3_2_a_numeric_date_of_another_json_type_is_malformed() {
+    for name in ["exp", "nbf", "iat"] {
+        for value in [json!("1800000600"), json!(true), json!([1])] {
+            let token = company_token(&claims_with(&json!({ name: value })));
+            assert_eq!(
+                rejection(&token),
+                IdentityRejection::TokenMalformed,
+                "{name} {value}"
+            );
+        }
+    }
+}
+
+#[test]
+fn idn_3_8_fractional_numeric_dates_are_compared_at_their_exact_value() {
+    let seconds = |offset: f64| serde_json::Number::from_f64(1_800_000_000.0 + offset).unwrap();
+    let accepted = company_token(&claims_with(
+        &json!({"exp": seconds(-59.5), "iat": seconds(-600.25)}),
+    ));
+    assert_eq!(
+        validate(&accepted).unwrap().identity.expires_at,
+        at_nanoseconds(1_799_999_940_500_000_000)
+    );
+    let expired = company_token(&claims_with(
+        &json!({"exp": seconds(-60.0), "iat": seconds(-600.25)}),
+    ));
+    assert_eq!(rejection(&expired), IdentityRejection::TokenExpired);
+    let early = company_token(&claims_with(&json!({"nbf": seconds(60.5)})));
+    assert_eq!(rejection(&early), IdentityRejection::TokenNotYetValid);
+    let lifetime = company_token(&claims_with(
+        &json!({"iat": seconds(-60.0), "exp": seconds(3540.5)}),
+    ));
+    assert_eq!(
+        rejection(&lifetime),
+        IdentityRejection::TokenLifetimeTooLong
+    );
+    let hour = company_token(&claims_with(
+        &json!({"iat": seconds(-60.5), "exp": seconds(3539.5)}),
+    ));
+    assert!(validate(&hour).is_ok());
 }
 
 #[test]
@@ -352,6 +393,10 @@ fn idn_3_11_typ_must_be_at_jwt_when_the_issuer_requires_it() {
         )
     };
     assert!(check(Some("at+jwt")).is_ok());
+    assert!(check(Some("application/at+jwt")).is_ok());
+    assert!(check(Some("AT+JWT")).is_ok());
+    assert!(check(Some("Application/AT+jwt")).is_ok());
+    assert_eq!(check(Some("at+jwt ")), Err(IdentityRejection::TokenType));
     assert_eq!(check(Some("JWT")), Err(IdentityRejection::TokenType));
     assert_eq!(check(None), Err(IdentityRejection::TokenType));
     let lenient = validate(&token(

@@ -264,6 +264,10 @@ pub fn at(seconds: i64) -> UtcTimestamp {
     UtcTimestamp::from_unix_nanoseconds(i128::from(seconds) * 1_000_000_000)
 }
 
+pub fn at_nanoseconds(nanoseconds: i128) -> UtcTimestamp {
+    UtcTimestamp::from_unix_nanoseconds(nanoseconds)
+}
+
 pub fn validate(token: &str) -> Result<ValidatedIdentity, IdentityRejection> {
     validator().validate(&AccessToken::new(token.to_owned()), at(NOW))
 }

@@ -3,6 +3,7 @@
 mod building;
 mod claims;
 mod compact;
+mod numeric_date;
 mod signature;
 
 use accipiter_ports::{

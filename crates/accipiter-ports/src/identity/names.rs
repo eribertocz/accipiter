@@ -17,17 +17,7 @@ pub enum NameError {
     TooLong,
 }
 
-fn checked(text: String, maximum: usize) -> Result<String, NameError> {
-    if text.is_empty() {
-        Err(NameError::Empty)
-    } else if text.chars().count() > maximum {
-        Err(NameError::TooLong)
-    } else {
-        Ok(text)
-    }
-}
-
-/// The internal identifier of an issuer: 1 to 32 characters (IDN-7.6).
+/// The internal identifier of an issuer: at most 32 characters (IDN-7.6).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IssuerId(String);
 
@@ -36,9 +26,12 @@ impl IssuerId {
     ///
     /// # Errors
     ///
-    /// [`NameError`] when it is empty or longer than 32 characters.
+    /// [`NameError::TooLong`] when it is longer than 32 characters.
     pub fn new(text: String) -> Result<Self, NameError> {
-        checked(text, ISSUER_ID_MAXIMUM).map(Self)
+        if text.chars().count() > ISSUER_ID_MAXIMUM {
+            return Err(NameError::TooLong);
+        }
+        Ok(Self(text))
     }
 
     /// Returns the identifier.
@@ -65,7 +58,13 @@ impl Subject {
     ///
     /// [`NameError`] when it is empty or longer than 200 characters.
     pub fn new(text: String) -> Result<Self, NameError> {
-        checked(text, SUBJECT_MAXIMUM).map(Self)
+        if text.is_empty() {
+            Err(NameError::Empty)
+        } else if text.chars().count() > SUBJECT_MAXIMUM {
+            Err(NameError::TooLong)
+        } else {
+            Ok(Self(text))
+        }
     }
 
     /// Returns the subject.
@@ -80,13 +79,10 @@ impl Subject {
 pub struct Lane(String);
 
 impl Lane {
-    /// Validates a lane name.
-    ///
-    /// # Errors
-    ///
-    /// [`NameError::Empty`] when it is empty.
-    pub fn new(text: String) -> Result<Self, NameError> {
-        checked(text, usize::MAX).map(Self)
+    /// Wraps a lane name.
+    #[must_use]
+    pub const fn new(text: String) -> Self {
+        Self(text)
     }
 
     /// Returns the lane name.
@@ -104,7 +100,7 @@ mod tests {
     fn idn_7_6_issuer_id_has_at_most_32_characters() {
         assert!(IssuerId::new("a".repeat(32)).is_ok());
         assert_eq!(IssuerId::new("a".repeat(33)), Err(NameError::TooLong));
-        assert_eq!(IssuerId::new(String::new()), Err(NameError::Empty));
+        assert!(IssuerId::new(String::new()).is_ok());
     }
 
     #[test]

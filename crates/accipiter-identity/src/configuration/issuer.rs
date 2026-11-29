@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use accipiter_ports::{IssuerId, Lane, NameError, Scope, UserType};
+use accipiter_ports::{IssuerId, Lane, Scope, UserType};
 
 use super::raw::{RawIssuer, RawSenderConstraint, RawUserType};
 use super::{ClaimPath, ConfigurationError, ConfigurationProblem};
@@ -38,21 +38,8 @@ fn invalid(prefix: &str, key: &str, problem: ConfigurationProblem) -> Configurat
     ConfigurationError::new(format!("{prefix}.{key}"), problem)
 }
 
-fn non_empty(prefix: &str, key: &str, text: &str) -> Result<(), ConfigurationError> {
-    if text.is_empty() {
-        return Err(invalid(prefix, key, ConfigurationProblem::Empty));
-    }
-    Ok(())
-}
-
 fn issuer_id(prefix: &str, text: String) -> Result<IssuerId, ConfigurationError> {
-    IssuerId::new(text).map_err(|error| {
-        let problem = match error {
-            NameError::Empty => ConfigurationProblem::Empty,
-            NameError::TooLong => ConfigurationProblem::IdentifierTooLong,
-        };
-        invalid(prefix, "id", problem)
-    })
+    IssuerId::new(text).map_err(|_| invalid(prefix, "id", ConfigurationProblem::IdentifierTooLong))
 }
 
 const fn user_type(raw: RawUserType) -> UserType {
@@ -102,20 +89,9 @@ fn max_scopes(
     Ok(scopes)
 }
 
-fn claim_path(prefix: &str, key: &str, text: &str) -> Result<ClaimPath, ConfigurationError> {
-    ClaimPath::parse(text)
-        .ok_or_else(|| invalid(prefix, key, ConfigurationProblem::InvalidClaimPath))
-}
-
-fn attributes(
-    prefix: &str,
-    raw: BTreeMap<String, String>,
-) -> Result<BTreeMap<String, ClaimPath>, ConfigurationError> {
+fn attributes(raw: BTreeMap<String, String>) -> BTreeMap<String, ClaimPath> {
     raw.into_iter()
-        .map(|(attribute, path)| {
-            let key = format!("attributes.{attribute}");
-            Ok((attribute, claim_path(prefix, &key, &path)?))
-        })
+        .map(|(attribute, path)| (attribute, ClaimPath::new(&path)))
         .collect()
 }
 
@@ -149,21 +125,15 @@ impl IssuerSettings {
         resource: &str,
     ) -> Result<Self, ConfigurationError> {
         let id = issuer_id(prefix, raw.id.clone())?;
-        non_empty(prefix, "issuer", &raw.issuer)?;
         let user_type = user_type(raw.user_type);
-        let lane = Lane::new(raw.lane.clone())
-            .map_err(|_| invalid(prefix, "lane", ConfigurationProblem::Empty))?;
+        let lane = Lane::new(raw.lane.clone());
         let algorithms = algorithms(prefix, raw.algorithms.clone())?;
         let max_scopes = max_scopes(prefix, &raw.max_scopes, user_type)?;
         if raw.clock_tolerance_seconds > MAXIMUM_CLOCK_TOLERANCE_SECONDS {
             let problem = ConfigurationProblem::ClockToleranceTooLarge;
             return Err(invalid(prefix, "clock_tolerance_seconds", problem));
         }
-        non_empty(prefix, "scope_claim", &raw.scope_claim)?;
-        let roles_claim = match &raw.roles_claim {
-            Some(path) => Some(claim_path(prefix, "roles_claim", path)?),
-            None => None,
-        };
+        let roles_claim = raw.roles_claim.as_deref().map(ClaimPath::new);
         let machine_clients = machine_clients(prefix, &raw)?;
         not_yet_available(prefix, &raw)?;
         Ok(Self {
@@ -174,7 +144,7 @@ impl IssuerSettings {
             max_scopes,
             roles_claim,
             machine_clients,
-            attributes: attributes(prefix, raw.attributes)?,
+            attributes: attributes(raw.attributes),
             audience: raw.expected_audience.unwrap_or_else(|| resource.to_owned()),
             issuer: raw.issuer,
             advertise: raw.advertise,

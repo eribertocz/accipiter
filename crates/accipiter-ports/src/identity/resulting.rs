@@ -86,7 +86,7 @@ mod tests {
             issuer_id: IssuerId::new("company".to_owned()).ok()?,
             subject: Subject::new("alice".to_owned()).ok()?,
             user_type: UserType::Internal,
-            lane: Lane::new("screen".to_owned()).ok()?,
+            lane: Lane::new("screen".to_owned()),
             scopes: scopes.iter().copied().collect(),
             roles: BTreeSet::new(),
             attributes: BTreeMap::new(),

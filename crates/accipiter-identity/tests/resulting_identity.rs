@@ -354,6 +354,29 @@ fn idn_8_3_a_declared_machine_client_is_treated_as_a_machine() {
 }
 
 #[test]
+fn idn_8_3_a_machine_token_outside_machine_clients_is_rejected() {
+    let machine = company_token(&claims_with(
+        &json!({"sub": "nightly-export", "client_id": "nightly-export"}),
+    ));
+    assert_eq!(
+        rejection(&machine),
+        accipiter_ports::IdentityRejection::MachineNotAllowed
+    );
+    let partner = partner_token(&json!({"sub": "partner-sync", "client_id": "partner-sync"}));
+    assert_eq!(
+        rejection(&partner),
+        accipiter_ports::IdentityRejection::MachineNotAllowed
+    );
+    let declared = company_token(&claims_with(
+        &json!({"sub": "weekly-report", "client_id": "weekly-report"}),
+    ));
+    assert_eq!(
+        validate(&declared).unwrap().identity.user_type,
+        UserType::Machine
+    );
+}
+
+#[test]
 fn idn_8_4_a_machine_has_its_own_roles_through_the_mapping_table() {
     let claims = claims_with(
         &json!({"client_id": "weekly-report", "realm_access": {"roles": ["bi-analyst"]}, "zone": "all"}),

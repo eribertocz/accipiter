@@ -1,8 +1,8 @@
 //! The identity of a validated token: scopes, roles, attributes, actor and user type
 //! (IDN-5 to IDN-8).
 //!
-//! A claim that these rules read and that has the wrong form rejects the token with
-//! `ACC_IDN_TOKEN_MALFORMED`: on doubt, the request is rejected (IDN-1.3).
+//! A claim that these rules read, present with another JSON type than its rule gives, makes the
+//! token malformed: `ACC_IDN_TOKEN_MALFORMED` (IDN-3.2).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -101,11 +101,23 @@ fn actor(claims: &Claims) -> Result<Option<String>, IdentityRejection> {
     }
 }
 
-/// The user type: that of the issuer, or `machine` for a client of `machine_clients` (IDN-8.3).
-fn user_type(issuer: &IssuerSettings, claims: &Claims) -> Result<UserType, IdentityRejection> {
-    let client = optional_text(claims, "client_id")?;
-    if client.is_some_and(|client| issuer.machine_clients.contains(&client)) {
+/// The user type (IDN-8.3): that of the issuer, or `machine` for a client of `machine_clients`.
+///
+/// In an `internal` or `external` issuer, a token whose `sub` equals its `client_id` is a token
+/// of a machine (RFC 9068, section 2.2), rejected unless its client is in `machine_clients`.
+fn user_type(
+    issuer: &IssuerSettings,
+    claims: &Claims,
+    subject: &Subject,
+) -> Result<UserType, IdentityRejection> {
+    let Some(client) = optional_text(claims, "client_id")? else {
+        return Ok(issuer.user_type);
+    };
+    if issuer.machine_clients.contains(&client) {
         return Ok(UserType::Machine);
+    }
+    if issuer.user_type != UserType::Machine && client == subject.as_str() {
+        return Err(IdentityRejection::MachineNotAllowed);
     }
     Ok(issuer.user_type)
 }
@@ -118,10 +130,11 @@ pub(crate) fn identity(
     expires_at: UtcTimestamp,
 ) -> Result<ValidatedIdentity, IdentityRejection> {
     let (scopes, events) = scopes(issuer, claims)?;
+    let user_type = user_type(issuer, claims, &subject)?;
     let identity = Identity {
         issuer_id: issuer.id.clone(),
         subject,
-        user_type: user_type(issuer, claims)?,
+        user_type,
         lane: issuer.lane.clone(),
         scopes,
         roles: roles(issuer, claims)?,
