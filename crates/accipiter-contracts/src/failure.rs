@@ -8,7 +8,8 @@ use std::fmt;
 
 use crate::codes::ErrorCode;
 use crate::documents::error::{Diagnostic, ErrorContract, ErrorDocument, ErrorSource};
-use crate::text::{NonEmptyText, Uuid};
+use crate::request_id::RequestId;
+use crate::text::NonEmptyText;
 use crate::version::ContractVersion;
 
 /// The `contract_version` of the documents built here.
@@ -20,7 +21,7 @@ const CONTRACT_VERSION: &str = "1.0.0";
 #[derive(Debug, Clone, PartialEq)]
 pub struct AccipiterError {
     code: ErrorCode,
-    request_id: Uuid,
+    request_id: RequestId,
     location: Option<String>,
     retry_after_seconds: Option<u64>,
     diagnostics: Option<Vec<Diagnostic>>,
@@ -29,7 +30,7 @@ pub struct AccipiterError {
 impl AccipiterError {
     /// An error with `code` for the request `request_id`.
     #[must_use]
-    pub const fn new(code: ErrorCode, request_id: Uuid) -> Self {
+    pub const fn new(code: ErrorCode, request_id: RequestId) -> Self {
         Self {
             code,
             request_id,
@@ -77,7 +78,7 @@ impl AccipiterError {
             class: self.code.class(),
             source: ErrorSource::Accipiter,
             message: NonEmptyText::fixed(self.code.message()),
-            request_id: self.request_id,
+            request_id: self.request_id.into(),
             location: self.location,
             retry_after_seconds: self.retry_after_seconds,
             diagnostics: self.diagnostics,
@@ -91,7 +92,7 @@ impl AccipiterError {
 ///
 /// The failure is not read: its detail belongs only to the technical log (ERR-1.6).
 #[must_use]
-pub fn unexpected_failure<F: ?Sized>(_failure: &F, request_id: Uuid) -> ErrorDocument {
+pub fn unexpected_failure<F: ?Sized>(_failure: &F, request_id: RequestId) -> ErrorDocument {
     ErrorDocument {
         contract: ErrorContract,
         contract_version: ContractVersion::fixed(CONTRACT_VERSION),
@@ -99,7 +100,7 @@ pub fn unexpected_failure<F: ?Sized>(_failure: &F, request_id: Uuid) -> ErrorDoc
         class: ErrorCode::Internal.class(),
         source: ErrorSource::Accipiter,
         message: NonEmptyText::fixed(ErrorCode::Internal.message()),
-        request_id,
+        request_id: request_id.into(),
         location: None,
         retry_after_seconds: None,
         diagnostics: None,

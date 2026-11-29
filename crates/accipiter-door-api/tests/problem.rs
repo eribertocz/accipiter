@@ -2,7 +2,7 @@
 
 #![cfg(test)]
 
-use accipiter_contracts::Uuid;
+use accipiter_contracts::RequestId;
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::documents::error::{ErrorClass, ErrorDocument};
 use accipiter_contracts::failure::{AccipiterError, unexpected_failure};
@@ -11,8 +11,8 @@ use serde_json::Value;
 
 const REQUEST_ID: &str = "0193a1b2-7c3d-7e4f-8a5b-6c7d8e9f0a1b";
 
-fn request_id() -> Uuid {
-    Uuid::try_from(REQUEST_ID.to_owned()).unwrap()
+fn request_id() -> RequestId {
+    RequestId::parse(REQUEST_ID).unwrap()
 }
 
 fn document(code: ErrorCode) -> ErrorDocument {

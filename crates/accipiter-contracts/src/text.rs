@@ -149,6 +149,13 @@ constrained_string!(
 );
 debug_shows_text!(Uuid);
 
+impl From<crate::RequestId> for Uuid {
+    /// The `request_id` field of a document: the lower-case hyphenated form of the identifier.
+    fn from(request_id: crate::RequestId) -> Self {
+        Self(request_id.to_string())
+    }
+}
+
 constrained_string!(
     /// A string with `format: date-time`: an RFC 3339 date-time with its offset.
     Timestamp,

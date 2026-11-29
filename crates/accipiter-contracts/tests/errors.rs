@@ -6,17 +6,17 @@ mod common;
 
 use std::collections::BTreeSet;
 
-use accipiter_contracts::Uuid;
 use accipiter_contracts::codes::{ErrorCode, IdentityCause};
 use accipiter_contracts::documents::error::{Diagnostic, ErrorClass, ErrorDocument, ErrorSource};
 use accipiter_contracts::failure::{AccipiterError, RetryAfterRequired, unexpected_failure};
+use accipiter_contracts::{RequestId, Uuid};
 use common::{contracts_directory, read_json};
 use serde_json::Value;
 
 const REQUEST_ID: &str = "0193a1b2-7c3d-7e4f-8a5b-6c7d8e9f0a1b";
 
-fn request_id() -> Uuid {
-    Uuid::try_from(REQUEST_ID.to_owned()).unwrap()
+fn request_id() -> RequestId {
+    RequestId::parse(REQUEST_ID).unwrap()
 }
 
 fn specification(relative: &str) -> String {
