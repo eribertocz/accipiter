@@ -6,8 +6,8 @@ review covers instead of a case. Version 1.0.0 adds no rules: it needs every gat
 | Version | Rules |
 |---|---|
 | [0.1.0](0.1.0.md) | 20 |
-| [0.2.0](0.2.0.md) | 113 |
-| [0.3.0](0.3.0.md) | 198 |
+| [0.2.0](0.2.0.md) | 109 |
+| [0.3.0](0.3.0.md) | 202 |
 | [0.4.0](0.4.0.md) | 62 |
 | [0.5.0](0.5.0.md) | 41 |
 | [0.6.0](0.6.0.md) | 12 |
