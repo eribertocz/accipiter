@@ -35,14 +35,13 @@ impl<S: KeySource> JwtValidator<S> {
         &self.keys
     }
 
-    /// The issuer, chosen by `iss` alone, still untrusted (IDN-3.3).
+    /// The issuer, chosen by `iss` alone, still untrusted (IDN-3.3). An `iss` that is not a
+    /// string is malformed (IDN-3.2).
     fn issuer(
         &self,
         claims: &serde_json::Map<String, Value>,
     ) -> Result<&IssuerSettings, IdentityRejection> {
-        claims
-            .get("iss")
-            .and_then(Value::as_str)
+        claims::text_member(claims, "iss")?
             .and_then(|address| self.settings.issuer_for(address))
             .ok_or(IdentityRejection::IssuerUnknown)
     }
@@ -69,10 +68,7 @@ impl<S: KeySource> TokenValidator for JwtValidator<S> {
             .keys
             .keys(&issuer.id)
             .map_err(|_| IdentityRejection::KeysUnavailable)?;
-        let key = parsed
-            .header
-            .get("kid")
-            .and_then(Value::as_str)
+        let key = claims::text_member(&parsed.header, "kid")?
             .and_then(|key_id| keys.find(key_id))
             .ok_or(IdentityRejection::KeyUnknown)?;
         signature::verify(algorithm, key, parsed.signing_input, &parsed.signature)?;

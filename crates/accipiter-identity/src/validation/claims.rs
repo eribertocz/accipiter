@@ -9,17 +9,37 @@ use crate::configuration::IssuerSettings;
 /// The forms of `typ` an access token carries (RFC 9068, section 4).
 const ACCESS_TOKEN_TYPES: [&str; 2] = ["at+jwt", "application/at+jwt"];
 
-/// `aud` MUST be, or contain, the expected audience (IDN-3.7).
+/// A member that IDN-3 to IDN-8 read as a string: `None` when absent, malformed when present
+/// with another JSON type (IDN-3.2).
+pub(crate) fn text_member<'a>(
+    members: &'a Map<String, Value>,
+    name: &str,
+) -> Result<Option<&'a str>, IdentityRejection> {
+    match members.get(name) {
+        None => Ok(None),
+        Some(Value::String(text)) => Ok(Some(text)),
+        Some(_) => Err(IdentityRejection::TokenMalformed),
+    }
+}
+
+/// `aud` MUST be, or contain, the expected audience (IDN-3.7). An `aud` that is neither a string
+/// nor a list of strings is malformed (IDN-3.2).
 pub(crate) fn check_audience(
     claims: &Map<String, Value>,
     expected: &str,
 ) -> Result<(), IdentityRejection> {
     let contained = match claims.get("aud") {
+        None => false,
         Some(Value::String(audience)) => audience == expected,
-        Some(Value::Array(audiences)) => audiences
-            .iter()
-            .any(|audience| audience.as_str() == Some(expected)),
-        _ => false,
+        Some(Value::Array(audiences)) => {
+            let mut contained = false;
+            for audience in audiences {
+                let audience = audience.as_str().ok_or(IdentityRejection::TokenMalformed)?;
+                contained |= audience == expected;
+            }
+            contained
+        }
+        Some(_) => return Err(IdentityRejection::TokenMalformed),
     };
     if contained {
         Ok(())
@@ -78,10 +98,7 @@ pub(crate) fn check_validity(
 
 /// `sub` is mandatory, a string of 1 to 200 characters (IDN-3.10).
 pub(crate) fn check_subject(claims: &Map<String, Value>) -> Result<Subject, IdentityRejection> {
-    let text = claims
-        .get("sub")
-        .and_then(Value::as_str)
-        .ok_or(IdentityRejection::SubjectInvalid)?;
+    let text = text_member(claims, "sub")?.ok_or(IdentityRejection::SubjectInvalid)?;
     Subject::new(text.to_owned()).map_err(|_| IdentityRejection::SubjectInvalid)
 }
 
@@ -91,15 +108,15 @@ pub(crate) fn check_type(
     header: &Map<String, Value>,
     issuer: &IssuerSettings,
 ) -> Result<(), IdentityRejection> {
-    let typed = header
-        .get("typ")
-        .and_then(Value::as_str)
-        .is_some_and(|typ| {
-            ACCESS_TOKEN_TYPES
-                .iter()
-                .any(|expected| typ.eq_ignore_ascii_case(expected))
-        });
-    if issuer.require_at_jwt && !typed {
+    if !issuer.require_at_jwt {
+        return Ok(());
+    }
+    let typed = text_member(header, "typ")?.is_some_and(|typ| {
+        ACCESS_TOKEN_TYPES
+            .iter()
+            .any(|expected| typ.eq_ignore_ascii_case(expected))
+    });
+    if !typed {
         return Err(IdentityRejection::TokenType);
     }
     Ok(())

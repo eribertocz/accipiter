@@ -357,7 +357,7 @@ fn idn_3_9_a_lifetime_of_30_days_is_rejected() {
 
 #[test]
 fn idn_3_10_no_sub_or_a_sub_of_the_wrong_length_is_rejected() {
-    for sub in [json!(null), json!(""), json!(42), json!("s".repeat(201))] {
+    for sub in [json!(null), json!(""), json!("s".repeat(201))] {
         let token = company_token(&claims_with(&json!({ "sub": sub })));
         assert_eq!(
             rejection(&token),
@@ -474,5 +474,79 @@ trait CallCount {
 impl CallCount for JwtValidator<CountingKeys> {
     fn keys_calls(&self) -> usize {
         self.key_source().calls.load(Ordering::SeqCst)
+    }
+}
+
+#[test]
+fn idn_3_2_an_iss_of_another_json_type_is_malformed() {
+    for iss in [json!(42), json!([COMPANY]), json!({"url": COMPANY})] {
+        let token = company_token(&claims_with(&json!({ "iss": iss })));
+        assert_eq!(
+            rejection(&token),
+            IdentityRejection::TokenMalformed,
+            "{iss}"
+        );
+    }
+}
+
+#[test]
+fn idn_3_2_a_kid_of_another_json_type_is_malformed() {
+    for kid in [json!(1), json!(["ed-1"]), json!(true)] {
+        let header = json!({"alg": "EdDSA", "kid": kid});
+        let token = token(&company_signer(), &header, &claims());
+        assert_eq!(
+            rejection(&token),
+            IdentityRejection::TokenMalformed,
+            "{kid}"
+        );
+    }
+}
+
+#[test]
+fn idn_3_2_an_aud_of_another_json_type_is_malformed() {
+    for aud in [
+        json!(42),
+        json!({"aud": RESOURCE}),
+        json!([RESOURCE, 7]),
+        json!([null]),
+    ] {
+        let token = company_token(&claims_with(&json!({ "aud": aud })));
+        assert_eq!(
+            rejection(&token),
+            IdentityRejection::TokenMalformed,
+            "{aud}"
+        );
+    }
+}
+
+#[test]
+fn idn_3_2_a_sub_of_another_json_type_is_malformed() {
+    for sub in [json!(42), json!(["alice"]), json!(false)] {
+        let token = company_token(&claims_with(&json!({ "sub": sub })));
+        assert_eq!(
+            rejection(&token),
+            IdentityRejection::TokenMalformed,
+            "{sub}"
+        );
+    }
+}
+
+#[test]
+fn idn_3_2_a_typ_of_another_json_type_is_malformed_when_it_is_read() {
+    let text = CONFIGURATION.replacen(
+        "advertise = true",
+        "advertise = true\nrequire_at_jwt = true",
+        1,
+    );
+    let settings = accipiter_identity::IdentitySettings::from_raw(raw(&text)).unwrap();
+    let validator = JwtValidator::new(settings, keys());
+    for typ in [json!(1), json!(["at+jwt"])] {
+        let header = json!({"alg": "EdDSA", "kid": "ed-1", "typ": typ});
+        let token = AccessToken::new(token(&company_signer(), &header, &claims()));
+        assert_eq!(
+            validator.validate(&token, at(NOW)),
+            Err(IdentityRejection::TokenMalformed),
+            "{typ}"
+        );
     }
 }
