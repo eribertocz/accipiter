@@ -1,3 +1,3 @@
-{"method":"post","path":"/v1/things","since":"0.3.0"}
-{"method":"get","path":"/v1/things/{id}","since":"0.4.0"}
-{"method":"get","path":"/healthz","since":"0.2.0"}
+{"method":"post","path":"/v1/things","operation":"createThing","scopes":["accipiter:query","accipiter:discover"],"query_parameters":[],"since":"0.3.0"}
+{"method":"get","path":"/v1/things/{id}","operation":"getThing","scopes":["accipiter:query"],"query_parameters":["detail"],"since":"0.4.0"}
+{"method":"get","path":"/healthz","operation":"healthz","scopes":[],"query_parameters":[],"since":"0.2.0"}

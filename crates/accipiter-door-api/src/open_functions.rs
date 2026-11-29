@@ -1,0 +1,100 @@
+//! The functions that require no token (IDN-1.1): the protected resource metadata, the health
+//! checks and the receipt keys.
+
+use accipiter_contracts::codes::ErrorCode;
+use accipiter_core::RequestId;
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::Response;
+use serde_json::Map;
+
+use crate::form::has_unknown_field;
+use crate::later::not_yet_available;
+use crate::media::is_acceptable;
+use crate::responses::{bare, problem_of, with_body};
+use crate::route::{Method, Route, Version};
+use crate::settings::ResourceMetadata;
+
+/// A function of IDN-1.1, which requires no token.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OpenFunction {
+    /// `GET /.well-known/oauth-protected-resource` (IDN-11.1).
+    Metadata,
+    /// `GET /.well-known/accipiter-receipt-keys`.
+    ReceiptKeys,
+    /// `GET /healthz` (API-9.1).
+    Liveness,
+    /// `GET /readyz` (API-9.2b).
+    Readiness,
+}
+
+impl OpenFunction {
+    /// The function of `route`, if it requires no token.
+    pub(crate) fn of(route: Route) -> Option<Self> {
+        if route.method() != Method::Get {
+            return None;
+        }
+        match route.path().as_str() {
+            "/.well-known/oauth-protected-resource" => Some(Self::Metadata),
+            "/.well-known/accipiter-receipt-keys" => Some(Self::ReceiptKeys),
+            "/healthz" => Some(Self::Liveness),
+            "/readyz" => Some(Self::Readiness),
+            _ => None,
+        }
+    }
+}
+
+/// What one request to an open function carries.
+pub(crate) struct OpenRequest<'a> {
+    pub(crate) route: Route,
+    pub(crate) headers: &'a HeaderMap,
+    pub(crate) query: Option<&'a str>,
+    pub(crate) body: &'a [u8],
+    pub(crate) request_id: RequestId,
+}
+
+/// The answer of `function`, without reading any token.
+///
+/// The health checks answer only a status code (API-9.3): 400 for an unknown query parameter
+/// (API-2.5), 415 for a body that is not JSON (API-2.8), and otherwise 200, because before
+/// 0.3.0 `/readyz` answers 200 whenever `/healthz` does (API-9.2b).
+pub(crate) fn answer(
+    function: OpenFunction,
+    request: &OpenRequest<'_>,
+    metadata: &ResourceMetadata,
+    running: Version,
+) -> Response {
+    let media_ok = is_acceptable(request.headers, request.body);
+    let query_ok = !has_unknown_field(request.query, request.route.query_parameters());
+    if matches!(function, OpenFunction::Liveness | OpenFunction::Readiness) {
+        return bare(match (media_ok, query_ok) {
+            (false, _) => StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            (true, false) => StatusCode::BAD_REQUEST,
+            (true, true) => StatusCode::OK,
+        });
+    }
+    if !media_ok {
+        return problem_of(
+            ErrorCode::ApiUnsupportedMediaType,
+            request.request_id,
+            Map::new(),
+        );
+    }
+    if !query_ok {
+        return problem_of(
+            ErrorCode::ApiUnknownParameter,
+            request.request_id,
+            Map::new(),
+        );
+    }
+    if crate::later::is_later(request.route, running) {
+        return not_yet_available(request.route, running, request.request_id);
+    }
+    match function {
+        OpenFunction::Metadata => with_body(
+            StatusCode::OK,
+            "application/json",
+            metadata.document().to_vec(),
+        ),
+        _ => bare(StatusCode::INTERNAL_SERVER_ERROR),
+    }
+}

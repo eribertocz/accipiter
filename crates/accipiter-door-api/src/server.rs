@@ -1,0 +1,143 @@
+//! Listening: the socket of the door, TLS when it terminates it, and HTTP/2 and HTTP/1.1 on
+//! each connection (API-1.4, API-2.1, API-2.2).
+
+use std::fmt;
+use std::io;
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use accipiter_core::RequestPath;
+use axum::Router;
+use hyper_util::rt::{TokioExecutor, TokioIo};
+use hyper_util::server::conn::auto::Builder;
+use hyper_util::service::TowerToHyperService;
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::net::{TcpListener, TcpStream};
+use tokio_rustls::TlsAcceptor;
+
+use crate::handler::{Connection, Shared, handle};
+use crate::route::Version;
+use crate::settings::{ApiDoorSettings, DoorSwitch, Transport};
+use crate::tls::{TlsError, acceptor};
+
+/// The door cannot start.
+#[derive(Debug)]
+pub enum DoorError {
+    /// The certificate or the key cannot be used.
+    Tls(TlsError),
+    /// The address cannot be listened on.
+    Listen(io::Error),
+}
+
+impl fmt::Display for DoorError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Tls(error) => write!(formatter, "API door: {error}"),
+            Self::Listen(error) => write!(formatter, "API door: cannot listen: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for DoorError {}
+
+/// A door that listens on its port.
+pub struct ApiDoor {
+    listener: TcpListener,
+    tls: Option<TlsAcceptor>,
+    shared: Arc<Shared>,
+}
+
+/// Starts listening as `switch` says, with the request path of the core `path`.
+///
+/// Turned off, the door does not listen and the result is `None` (API-1.4, RDM-4.2). With
+/// `tls.mode = "direct"` every connection is TLS 1.3; with `"upstream"`, the door listens
+/// unencrypted on the interface of `listen` only (API-2.2).
+///
+/// # Errors
+///
+/// [`DoorError`] when the certificate or the key cannot be used, or the address cannot be
+/// listened on.
+pub async fn start(
+    switch: DoorSwitch,
+    path: Arc<RequestPath>,
+) -> Result<Option<ApiDoor>, DoorError> {
+    let DoorSwitch::On(settings) = switch else {
+        return Ok(None);
+    };
+    let ApiDoorSettings {
+        listen,
+        allowed_origins,
+        transport,
+        metadata,
+    } = settings;
+    let (tls, forwarded_for) = match transport {
+        Transport::Direct(identity) => (Some(acceptor(&identity).map_err(DoorError::Tls)?), None),
+        Transport::Upstream {
+            forwarded_for_header,
+        } => (None, forwarded_for_header),
+    };
+    let listener = TcpListener::bind(listen).await.map_err(DoorError::Listen)?;
+    let shared = Arc::new(Shared {
+        path,
+        allowed_origins,
+        forwarded_for,
+        metadata,
+        running: Version::running(),
+    });
+    Ok(Some(ApiDoor {
+        listener,
+        tls,
+        shared,
+    }))
+}
+
+impl ApiDoor {
+    /// The address the door listens on.
+    ///
+    /// # Errors
+    ///
+    /// The [`io::Error`] of the socket.
+    pub fn local_address(&self) -> io::Result<SocketAddr> {
+        self.listener.local_addr()
+    }
+
+    /// Accepts and serves connections until the future is dropped. A connection whose TLS
+    /// handshake fails, an unencrypted one included, is closed without an answer.
+    pub async fn serve(self) {
+        loop {
+            let Ok((stream, peer)) = self.listener.accept().await else {
+                continue;
+            };
+            let shared = Arc::clone(&self.shared);
+            let tls = self.tls.clone();
+            tokio::spawn(async move {
+                let connection = Connection { shared, peer };
+                serve_connection(stream, tls, connection).await;
+            });
+        }
+    }
+}
+
+/// Serves one connection, after its TLS handshake when the door terminates TLS.
+async fn serve_connection(stream: TcpStream, tls: Option<TlsAcceptor>, connection: Connection) {
+    match tls {
+        Some(acceptor) => {
+            if let Ok(stream) = acceptor.accept(stream).await {
+                serve_http(stream, connection).await;
+            }
+        }
+        None => serve_http(stream, connection).await,
+    }
+}
+
+/// Serves HTTP/2 or HTTP/1.1 on `stream`, as the client chooses.
+async fn serve_http<S>(stream: S, connection: Connection)
+where
+    S: AsyncRead + AsyncWrite + Send + Unpin + 'static,
+{
+    let router = Router::new().fallback(handle).with_state(connection);
+    let service = TowerToHyperService::new(router);
+    let _closed = Builder::new(TokioExecutor::new())
+        .serve_connection(TokioIo::new(stream), service)
+        .await;
+}

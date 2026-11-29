@@ -39,7 +39,7 @@ class RouteTableTests(unittest.TestCase):
     def api_8_2_route_missing_from_the_description_fails(self):
         """A route of the code that the description lacks fails (endpoints.md case 2)."""
         description, routes = invented()
-        routes[("delete", "/v1/things/{id}")] = "0.4.0"
+        routes[("delete", "/v1/things/{id}")] = routes[("get", "/v1/things/{id}")]
         self.assertEqual(
             check_openapi.table_violations(routes, description),
             ["API-8.2: route delete /v1/things/{id} of the code is not in the description"],
@@ -57,7 +57,7 @@ class RouteTableTests(unittest.TestCase):
     def api_8_2_different_since_fails(self):
         """A route whose version differs from `x-accipiter-since` fails."""
         description, routes = invented()
-        routes[("post", "/v1/things")] = "0.5.0"
+        routes[("post", "/v1/things")] = routes[("post", "/v1/things")]._replace(since="0.5.0")
         self.assertEqual(
             check_openapi.table_violations(routes, description),
             [
@@ -65,6 +65,57 @@ class RouteTableTests(unittest.TestCase):
                 "and since 0.3.0 in the description"
             ],
         )
+
+    def api_8_2_different_operation_fails(self):
+        """A route whose operation differs from `operationId` fails."""
+        description, routes = invented()
+        routes[("get", "/healthz")] = routes[("get", "/healthz")]._replace(operation="alive")
+        self.assertEqual(
+            check_openapi.table_violations(routes, description),
+            [
+                "API-8.2: route get /healthz is operation alive in the code "
+                "and healthz in the description"
+            ],
+        )
+
+    def api_2_11_scopes_must_equal_x_accipiter_scopes(self):
+        """A route whose scopes differ from `x-accipiter-scopes`, even only in order, fails."""
+        description, routes = invented()
+        key = ("post", "/v1/things")
+        routes[key] = routes[key]._replace(scopes=("accipiter:discover", "accipiter:query"))
+        self.assertEqual(
+            check_openapi.table_violations(routes, description),
+            [
+                "API-2.11: route post /v1/things has scopes "
+                "['accipiter:discover', 'accipiter:query'] in the code and "
+                "['accipiter:query', 'accipiter:discover'] in x-accipiter-scopes"
+            ],
+        )
+
+    def api_2_11_missing_scope_fails(self):
+        """A route that lists fewer scopes than the description fails."""
+        description, routes = invented()
+        key = ("get", "/v1/things/{id}")
+        routes[key] = routes[key]._replace(scopes=())
+        self.assertEqual(len(check_openapi.table_violations(routes, description)), 1)
+
+    def api_2_5_query_parameters_must_equal_the_description(self):
+        """A route whose query parameters differ from the parameters `in: query` fails."""
+        description, routes = invented()
+        key = ("get", "/v1/things/{id}")
+        routes[key] = routes[key]._replace(query_parameters=())
+        self.assertEqual(
+            check_openapi.table_violations(routes, description),
+            [
+                "API-2.5: route get /v1/things/{id} has query parameters [] in the code "
+                "and ['detail'] in the description"
+            ],
+        )
+
+    def api_8_2_route_line_without_scopes_fails(self):
+        """A printed route without its scopes is not a route."""
+        with self.assertRaises(check_openapi.CheckError):
+            check_openapi.parse_routes('{"method":"get","path":"/healthz","since":"0.2.0"}')
 
     def api_8_2_duplicate_route_fails(self):
         """A route printed twice by the table fails."""

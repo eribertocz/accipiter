@@ -5,6 +5,8 @@
 
 use core::fmt;
 
+use accipiter_core::Scope;
+
 /// An HTTP method that a route of the API answers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Method {
@@ -29,6 +31,25 @@ impl Method {
             Self::Delete => "delete",
         }
     }
+
+    /// The name of the method in an HTTP request: `GET`, `POST`, `PUT` or `DELETE`.
+    #[must_use]
+    pub const fn http_name(self) -> &'static str {
+        match self {
+            Self::Get => "GET",
+            Self::Post => "POST",
+            Self::Put => "PUT",
+            Self::Delete => "DELETE",
+        }
+    }
+
+    /// The method whose HTTP name is `name`, compared exactly (RFC 9110, section 9.1).
+    #[must_use]
+    pub fn from_http_name(name: &str) -> Option<Self> {
+        [Self::Get, Self::Post, Self::Put, Self::Delete]
+            .into_iter()
+            .find(|method| method.http_name() == name)
+    }
 }
 
 /// A version of Accipiter, `major.minor.patch`.
@@ -48,6 +69,12 @@ impl Version {
             minor,
             patch,
         }
+    }
+
+    /// The version of this build of Accipiter, from the version of the workspace.
+    #[must_use]
+    pub const fn running() -> Self {
+        parse_version(env!("CARGO_PKG_VERSION"))
     }
 
     /// The major number.
@@ -75,6 +102,29 @@ impl fmt::Display for Version {
     }
 }
 
+/// Reads `major.minor.patch` at compile time. A part that is not a number of `u16` reads as
+/// far as its digits go.
+const fn parse_version(text: &str) -> Version {
+    let bytes = text.as_bytes();
+    let mut parts = [0_u16; 3];
+    let mut part = 0;
+    let mut index = 0;
+    while index < bytes.len() && part < 3 {
+        let byte = bytes[index];
+        if byte == b'.' {
+            part += 1;
+        } else if byte.is_ascii_digit() {
+            parts[part] = parts[part]
+                .saturating_mul(10)
+                .saturating_add((byte - b'0') as u16);
+        } else {
+            break;
+        }
+        index += 1;
+    }
+    Version::new(parts[0], parts[1], parts[2])
+}
+
 /// The path template of a route, written as in `OpenAPI`: `/v1/requests/{id}`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PathTemplate(&'static str);
@@ -93,26 +143,49 @@ impl PathTemplate {
     }
 }
 
-/// One route of the API: a method on a path template, offered from one version on.
+/// One route of the API: a method on a path template, the operation it is, the scopes it
+/// requires and the query parameters it declares, offered from one version on.
 ///
-/// Before `since`, the transport answers `ACC_NOT_YET_AVAILABLE` (RDM-4.1). `since` equals the
-/// `x-accipiter-since` of the operation in the API description.
+/// Before `since`, the transport answers `ACC_NOT_YET_AVAILABLE` (RDM-4.1, API-2.11). `since`
+/// equals the `x-accipiter-since` of the operation in the API description, `operation` its
+/// `operationId`, `scopes` its `x-accipiter-scopes` in their order, and `query_parameters` the
+/// names of its parameters `in: query` (API-2.5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Route {
     method: Method,
     path: PathTemplate,
+    operation: &'static str,
+    scopes: &'static [Scope],
+    query_parameters: &'static [&'static str],
     since: Version,
 }
 
 impl Route {
-    /// The route `method path`, offered from `since` on.
+    /// The route `method path`, the operation `operation`, which lists `scopes`, offered from
+    /// `since` on. It declares no query parameter.
     #[must_use]
-    pub const fn new(method: Method, path: PathTemplate, since: Version) -> Self {
+    pub const fn new(
+        method: Method,
+        path: PathTemplate,
+        operation: &'static str,
+        scopes: &'static [Scope],
+        since: Version,
+    ) -> Self {
         Self {
             method,
             path,
+            operation,
+            scopes,
+            query_parameters: &[],
             since,
         }
+    }
+
+    /// The same route, declaring the query parameters `names` (API-2.5).
+    #[must_use]
+    pub const fn with_query_parameters(mut self, names: &'static [&'static str]) -> Self {
+        self.query_parameters = names;
+        self
     }
 
     /// The method the route answers.
@@ -125,6 +198,25 @@ impl Route {
     #[must_use]
     pub const fn path(self) -> PathTemplate {
         self.path
+    }
+
+    /// The `operationId` of the route in the API description.
+    #[must_use]
+    pub const fn operation(self) -> &'static str {
+        self.operation
+    }
+
+    /// The scopes the API description lists for the operation, in its order. Empty when any
+    /// valid token, or none, is enough.
+    #[must_use]
+    pub const fn scopes(self) -> &'static [Scope] {
+        self.scopes
+    }
+
+    /// The query parameters the API description declares for the operation (API-2.5).
+    #[must_use]
+    pub const fn query_parameters(self) -> &'static [&'static str] {
+        self.query_parameters
     }
 
     /// The first version that offers the route.
@@ -145,6 +237,21 @@ mod tests {
             .map(Method::as_str)
             .collect();
         assert_eq!(names, ["get", "post", "put", "delete"]);
+    }
+
+    #[test]
+    fn rdm_4_1_running_version_is_the_version_of_the_workspace() {
+        assert_eq!(Version::running().to_string(), env!("CARGO_PKG_VERSION"));
+        assert_eq!(super::parse_version("1.20.3"), Version::new(1, 20, 3));
+    }
+
+    #[test]
+    fn api_2_6_method_has_its_http_name() {
+        for method in [Method::Get, Method::Post, Method::Put, Method::Delete] {
+            assert_eq!(Method::from_http_name(method.http_name()), Some(method));
+        }
+        assert_eq!(Method::from_http_name("get"), None);
+        assert_eq!(Method::from_http_name("OPTIONS"), None);
     }
 
     #[test]

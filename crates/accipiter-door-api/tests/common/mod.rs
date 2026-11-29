@@ -1,0 +1,342 @@
+//! An in-process API door with a test identity, a test clock and a recording event sink, and a
+//! client that speaks HTTP/1.1 or HTTP/2 to it.
+
+#![cfg(test)]
+#![allow(
+    dead_code,
+    reason = "each test file uses only part of the shared helpers"
+)]
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::Duration;
+
+use accipiter_core::{
+    AccessToken, Components, EventSink, Identity, IdentityRecord, IdentityRejection, IssuerId,
+    Lane, RequestPath, Scope, SeededRandomness, Subject, TestClock, TokenValidator, UserType,
+    UtcTimestamp, ValidatedIdentity,
+};
+use accipiter_door_api::{
+    AllowedOrigins, ApiDoorSettings, DoorSwitch, ForwardedForHeader, ResourceMetadata, TlsIdentity,
+    Transport, start,
+};
+use axum::body::{Body, to_bytes};
+use axum::http::{HeaderMap, Request, StatusCode};
+use hyper_util::rt::{TokioExecutor, TokioIo};
+use rustls::pki_types::pem::PemObject;
+use rustls::pki_types::{CertificateDer, ServerName};
+use rustls::{ClientConfig, RootCertStore, SupportedProtocolVersion};
+use tokio::net::TcpStream;
+use tokio_rustls::TlsConnector;
+
+pub const CERTIFICATE: &[u8] = include_bytes!("../fixtures/test-certificate.pem");
+pub const PRIVATE_KEY: &[u8] = include_bytes!("../fixtures/test-key.pem");
+pub const RESOURCE: &str = "https://accipiter.test.example";
+pub const METADATA_ADDRESS: &str =
+    "https://accipiter.test.example/.well-known/oauth-protected-resource";
+pub const ALLOWED_ORIGIN: &str = "https://ceyx.company.example";
+
+/// A token with `accipiter:query` only.
+pub const QUERY_TOKEN: &str = "test-token-query";
+/// A token with every scope.
+pub const ALL_TOKEN: &str = "test-token-all";
+/// A token with no scope.
+pub const NO_SCOPE_TOKEN: &str = "test-token-none";
+/// A token invalid by its signature.
+pub const FORGED_SIGNATURE: &str = "test-token-forged-signature";
+/// A token invalid by its audience.
+pub const OTHER_AUDIENCE: &str = "test-token-other-audience";
+
+/// The test identity: a fixed table of invented tokens.
+struct TestIdentity;
+
+impl TokenValidator for TestIdentity {
+    fn validate(
+        &self,
+        token: &AccessToken,
+        _now: UtcTimestamp,
+    ) -> Result<ValidatedIdentity, IdentityRejection> {
+        let scopes: &[Scope] = match token.expose() {
+            QUERY_TOKEN => &[Scope::Query],
+            ALL_TOKEN => &Scope::ALL,
+            NO_SCOPE_TOKEN => &[],
+            FORGED_SIGNATURE => return Err(IdentityRejection::SignatureInvalid),
+            OTHER_AUDIENCE => return Err(IdentityRejection::AudienceMismatch),
+            _ => return Err(IdentityRejection::TokenMalformed),
+        };
+        Ok(ValidatedIdentity {
+            identity: identity(scopes),
+            events: Vec::new(),
+        })
+    }
+}
+
+fn identity(scopes: &[Scope]) -> Identity {
+    Identity {
+        issuer_id: IssuerId::new("company".to_owned()).unwrap(),
+        subject: Subject::new("alice".to_owned()).unwrap(),
+        user_type: UserType::Internal,
+        lane: Lane::new("screen".to_owned()),
+        scopes: scopes.iter().copied().collect(),
+        roles: BTreeSet::new(),
+        attributes: BTreeMap::new(),
+        actor: None,
+        token_id: None,
+        expires_at: UtcTimestamp::from_unix_nanoseconds(0),
+    }
+}
+
+/// The event sink of the tests: it keeps every record.
+#[derive(Default)]
+pub struct Recorded(Mutex<Vec<IdentityRecord>>);
+
+impl EventSink for Recorded {
+    fn record(&self, record: &IdentityRecord) {
+        self.0.lock().unwrap().push(record.clone());
+    }
+}
+
+impl Recorded {
+    pub fn records(&self) -> Vec<IdentityRecord> {
+        self.0.lock().unwrap().clone()
+    }
+
+    pub fn codes(&self) -> Vec<&'static str> {
+        self.records().iter().map(|record| record.code).collect()
+    }
+}
+
+/// How the door under test listens.
+#[derive(Clone, Copy)]
+pub enum Mode {
+    /// TLS 1.3, terminated by the door.
+    Direct,
+    /// Unencrypted, behind equipment; with the forwarded header, if any.
+    Upstream(Option<&'static str>),
+}
+
+/// A running door.
+pub struct Harness {
+    pub address: SocketAddr,
+    pub clock: Arc<TestClock>,
+    pub events: Arc<Recorded>,
+    tls: bool,
+}
+
+/// The settings of a door in `mode`, listening on `listen`.
+pub fn settings(mode: Mode, listen: SocketAddr) -> ApiDoorSettings {
+    settings_for(mode, listen, RESOURCE, Some("Accipiter test"))
+}
+
+/// The settings of a door in `mode`, listening on `listen`, for `resource` named
+/// `resource_name`.
+pub fn settings_for(
+    mode: Mode,
+    listen: SocketAddr,
+    resource: &str,
+    resource_name: Option<&str>,
+) -> ApiDoorSettings {
+    let transport = match mode {
+        Mode::Direct => {
+            Transport::Direct(TlsIdentity::new(CERTIFICATE.to_vec(), PRIVATE_KEY.to_vec()))
+        }
+        Mode::Upstream(header) => Transport::Upstream {
+            forwarded_for_header: header.map(|name| ForwardedForHeader::new(name).unwrap()),
+        },
+    };
+    ApiDoorSettings {
+        listen,
+        allowed_origins: AllowedOrigins::new(vec![ALLOWED_ORIGIN.to_owned()]).unwrap(),
+        transport,
+        metadata: ResourceMetadata::new(
+            resource,
+            &["https://login.company.example".to_owned()],
+            resource_name,
+        )
+        .unwrap(),
+    }
+}
+
+/// The request path of the core with the test identity, a test clock and a recording sink.
+pub fn request_path() -> (Arc<RequestPath>, Arc<TestClock>, Arc<Recorded>) {
+    let clock = Arc::new(TestClock::new(UtcTimestamp::from_unix_nanoseconds(
+        1_800_000_000_000_000_000,
+    )));
+    let events = Arc::new(Recorded::default());
+    let path = RequestPath::new(Components {
+        clock: clock.clone(),
+        randomness: Arc::new(SeededRandomness::new(7)),
+        validator: Arc::new(TestIdentity),
+        events: events.clone(),
+    });
+    (Arc::new(path), clock, events)
+}
+
+/// A current-thread runtime with I/O and time.
+pub fn runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+}
+
+impl Harness {
+    /// Starts a door in `mode` on a free port of the loopback interface, in its own thread.
+    pub fn start(mode: Mode) -> Self {
+        Self::start_for(mode, RESOURCE, Some("Accipiter test"))
+    }
+
+    /// Starts a door in `mode` for `resource` named `resource_name`.
+    pub fn start_for(mode: Mode, resource: &str, resource_name: Option<&str>) -> Self {
+        let tls = matches!(mode, Mode::Direct);
+        let (path, clock, events) = request_path();
+        let listen = "127.0.0.1:0".parse().unwrap();
+        let switch = DoorSwitch::On(settings_for(mode, listen, resource, resource_name));
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            runtime().block_on(async move {
+                let door = start(switch, path).await.unwrap().unwrap();
+                sender.send(door.local_address().unwrap()).unwrap();
+                door.serve().await;
+            });
+        });
+        let address = receiver.recv_timeout(Duration::from_secs(10)).unwrap();
+        Self {
+            address,
+            clock,
+            events,
+            tls,
+        }
+    }
+
+    /// Sends `request` over a new HTTP/1.1 connection.
+    pub fn send(&self, request: Request<String>) -> Reply {
+        runtime().block_on(async {
+            let stream = TcpStream::connect(self.address).await.unwrap();
+            if self.tls {
+                let stream = connect_tls(stream, &[&rustls::version::TLS13], &[b"http/1.1"])
+                    .await
+                    .unwrap();
+                http1(stream, request).await
+            } else {
+                http1(stream, request).await
+            }
+        })
+    }
+
+    /// Sends `GET path` with `headers`, without a body.
+    pub fn get(&self, path: &str, headers: &[(&str, &str)]) -> Reply {
+        self.send(request("GET", path, headers, ""))
+    }
+}
+
+/// A request `method path` with `headers` and `body`.
+pub fn request(method: &str, path: &str, headers: &[(&str, &str)], body: &str) -> Request<String> {
+    let mut builder = Request::builder()
+        .method(method)
+        .uri(path)
+        .header("host", "accipiter.test.example");
+    for (name, value) in headers {
+        builder = builder.header(*name, *value);
+    }
+    builder.body(body.to_owned()).unwrap()
+}
+
+/// The TLS client of the tests: it trusts the test certificate only.
+pub async fn connect_tls(
+    stream: TcpStream,
+    versions: &[&'static SupportedProtocolVersion],
+    protocols: &[&[u8]],
+) -> std::io::Result<tokio_rustls::client::TlsStream<TcpStream>> {
+    let mut roots = RootCertStore::empty();
+    for certificate in CertificateDer::pem_slice_iter(CERTIFICATE) {
+        roots.add(certificate.unwrap()).unwrap();
+    }
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let mut config = ClientConfig::builder_with_provider(provider)
+        .with_protocol_versions(versions)
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    config.alpn_protocols = protocols.iter().map(|protocol| protocol.to_vec()).collect();
+    let name = ServerName::try_from("accipiter.test.example").unwrap();
+    TlsConnector::from(Arc::new(config))
+        .connect(name, stream)
+        .await
+}
+
+/// Sends `request` over HTTP/1.1 on `stream`.
+pub async fn http1<S>(stream: S, request: Request<String>) -> Reply
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin + 'static,
+{
+    let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
+        .await
+        .unwrap();
+    tokio::spawn(connection);
+    Reply::read(sender.send_request(request).await.unwrap()).await
+}
+
+/// Sends `request` over HTTP/2 on `stream`.
+pub async fn http2<S>(stream: S, request: Request<String>) -> Reply
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin + 'static,
+{
+    let (mut sender, connection) =
+        hyper::client::conn::http2::handshake(TokioExecutor::new(), TokioIo::new(stream))
+            .await
+            .unwrap();
+    tokio::spawn(connection);
+    Reply::read(sender.send_request(request).await.unwrap()).await
+}
+
+/// A response, read whole.
+#[derive(Debug)]
+pub struct Reply {
+    pub status: StatusCode,
+    pub headers: HeaderMap,
+    pub body: Vec<u8>,
+}
+
+impl Reply {
+    async fn read(response: hyper::Response<hyper::body::Incoming>) -> Self {
+        let (parts, body) = response.into_parts();
+        let body = to_bytes(Body::new(body), usize::MAX)
+            .await
+            .unwrap()
+            .to_vec();
+        Self {
+            status: parts.status,
+            headers: parts.headers,
+            body,
+        }
+    }
+
+    /// The value of header `name`, if it appears once.
+    pub fn header(&self, name: &str) -> Option<&str> {
+        let mut values = self.headers.get_all(name).iter();
+        let value = values.next()?;
+        assert!(values.next().is_none(), "{name} appears more than once");
+        Some(value.to_str().unwrap())
+    }
+
+    /// The problem body.
+    pub fn problem(&self) -> serde_json::Value {
+        assert_eq!(
+            self.header("content-type"),
+            Some("application/problem+json")
+        );
+        serde_json::from_slice(&self.body).unwrap()
+    }
+
+    /// The code of the problem body.
+    pub fn code(&self) -> String {
+        self.problem()["code"].as_str().unwrap().to_owned()
+    }
+}
+
+/// The header `Authorization: Bearer <token>`.
+pub fn bearer(token: &str) -> String {
+    format!("Bearer {token}")
+}

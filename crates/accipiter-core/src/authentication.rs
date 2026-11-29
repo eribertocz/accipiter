@@ -1,0 +1,172 @@
+//! The first stage of the request path: the request identifier, then authentication
+//! (IDN-1.2, IDN-11.7, IDN-11.9).
+
+use std::net::IpAddr;
+use std::sync::Arc;
+
+use accipiter_contracts::RequestId;
+use accipiter_contracts::codes::{ErrorCode, IdentityCause};
+use accipiter_ports::{
+    AccessToken, Clock, EventSink, Identity, IdentityRecord, IssuerId, Randomness, RequestIdError,
+    Scope, ScopeInsufficient, TokenValidator, generate_request_id,
+};
+
+use crate::brake::FailureBrake;
+
+/// The real components the program injects into the core (ENG-2.2).
+pub struct Components {
+    /// The clock (ENG-4.2).
+    pub clock: Arc<dyn Clock>,
+    /// The randomness (ENG-4.2).
+    pub randomness: Arc<dyn Randomness>,
+    /// The identity component (IDN-5).
+    pub validator: Arc<dyn TokenValidator>,
+    /// Where identity rejections and events go (IDN-11.9).
+    pub events: Arc<dyn EventSink>,
+}
+
+/// What a request presented as its access token, as the door read it.
+#[derive(Debug)]
+pub enum PresentedToken {
+    /// No `Authorization` header with the `Bearer` or `DPoP` scheme.
+    Absent,
+    /// An `Authorization` header that cannot be read as one token: repeated, or not text.
+    Unreadable,
+    /// A token outside the `Authorization` header: query string, body or cookie (IDN-1.5).
+    Misplaced,
+    /// The token of the `Authorization` header (IDN-1.5).
+    Header(AccessToken),
+}
+
+/// Why a request was not authenticated, as the client sees it (IDN-11.4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AuthenticationFailure {
+    /// The origin is braked (IDN-11.7); the token was not validated.
+    TooManyFailures {
+        /// The seconds until the oldest counted failure leaves the window.
+        retry_after_seconds: u64,
+    },
+    /// No token (IDN-11.3).
+    TokenMissing,
+    /// An invalid token, whatever check failed (IDN-11.4).
+    TokenInvalid,
+}
+
+/// The request path of the core: in 0.2.0, its first stage.
+pub struct RequestPath {
+    components: Components,
+    brake: FailureBrake,
+}
+
+impl RequestPath {
+    /// A request path with the components the program injects.
+    #[must_use]
+    pub fn new(components: Components) -> Self {
+        Self {
+            components,
+            brake: FailureBrake::default(),
+        }
+    }
+
+    /// The identifier of a new request, from the injected clock and randomness (REC-3.1).
+    ///
+    /// # Errors
+    ///
+    /// [`RequestIdError`] when the randomness fails or the clock is out of range.
+    pub fn start(&self) -> Result<RequestId, RequestIdError> {
+        generate_request_id(
+            self.components.clock.as_ref(),
+            self.components.randomness.as_ref(),
+        )
+    }
+
+    /// Authenticates the request `request_id` from the network origin `origin`.
+    ///
+    /// The checks run in this order, and the first one that fails answers: the brake
+    /// (IDN-11.7), the location of the token (IDN-1.5), then the token (IDN-3). Every rejection
+    /// and every event of the identity goes to the event sink with its exact code (IDN-11.9);
+    /// every invalid token counts for the brake.
+    ///
+    /// # Errors
+    ///
+    /// [`AuthenticationFailure`] with what the client may see.
+    pub fn authenticate(
+        &self,
+        request_id: &RequestId,
+        origin: IpAddr,
+        presented: PresentedToken,
+    ) -> Result<Identity, AuthenticationFailure> {
+        let now = self.components.clock.now_monotonic();
+        if let Some(retry_after_seconds) = self.brake.retry_after_seconds(origin, now) {
+            self.record(ErrorCode::IdnTooManyFailures.text(), None, request_id);
+            return Err(AuthenticationFailure::TooManyFailures {
+                retry_after_seconds,
+            });
+        }
+        let token = match presented {
+            PresentedToken::Absent => {
+                self.record(ErrorCode::IdnTokenMissing.text(), None, request_id);
+                return Err(AuthenticationFailure::TokenMissing);
+            }
+            PresentedToken::Misplaced => {
+                return Err(self.invalid(IdentityCause::TokenLocation.text(), origin, request_id));
+            }
+            PresentedToken::Unreadable => {
+                return Err(self.invalid(IdentityCause::TokenMalformed.text(), origin, request_id));
+            }
+            PresentedToken::Header(token) => token,
+        };
+        let instant = self.components.clock.now_utc();
+        match self.components.validator.validate(&token, instant) {
+            Ok(validated) => {
+                let issuer = &validated.identity.issuer_id;
+                for event in &validated.events {
+                    self.record(event.code(), Some(issuer), request_id);
+                }
+                Ok(validated.identity)
+            }
+            Err(rejection) => Err(self.invalid(rejection.code(), origin, request_id)),
+        }
+    }
+
+    /// Checks that `identity` has every scope of `scopes` (IDN-6.6, IDN-11.5).
+    ///
+    /// # Errors
+    ///
+    /// [`ScopeInsufficient`] naming the first missing scope, recorded in the event sink.
+    pub fn require_scopes(
+        &self,
+        request_id: &RequestId,
+        identity: &Identity,
+        scopes: &[Scope],
+    ) -> Result<(), ScopeInsufficient> {
+        for scope in scopes {
+            if let Err(refused) = identity.require_scope(*scope) {
+                self.record(refused.code(), Some(&identity.issuer_id), request_id);
+                return Err(refused);
+            }
+        }
+        Ok(())
+    }
+
+    /// Records an invalid token: the event sink receives `code`, and the brake counts it.
+    fn invalid(
+        &self,
+        code: &'static str,
+        origin: IpAddr,
+        request_id: &RequestId,
+    ) -> AuthenticationFailure {
+        self.record(code, None, request_id);
+        let now = self.components.clock.now_monotonic();
+        self.brake.count_failure(origin, now);
+        AuthenticationFailure::TokenInvalid
+    }
+
+    fn record(&self, code: &'static str, issuer_id: Option<&IssuerId>, request_id: &RequestId) {
+        self.components.events.record(&IdentityRecord {
+            code,
+            issuer_id: issuer_id.cloned(),
+            request_id: *request_id,
+        });
+    }
+}

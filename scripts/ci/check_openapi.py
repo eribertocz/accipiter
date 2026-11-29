@@ -1,7 +1,10 @@
 """Check the API description `spec/doors/api/openapi.yaml` against the code (API-8.2, TEC-5.2).
 
 It fails when a route of the table of `accipiter-door-api` is not an operation of the
-description or the reverse, or its `since` differs from `x-accipiter-since`; when a path is outside
+description or the reverse; when its `since` differs from `x-accipiter-since`, its `operation`
+from `operationId`, its `scopes` from `x-accipiter-scopes` (same scopes, same order, IDN-11.3,
+API-2.11) or its `query_parameters` from the parameters `in: query` of the operation (API-2.5);
+when a path is outside
 `/v1/`, other than `/.well-known/...`, `/healthz` and `/readyz` (API-1.2); when an `example` or
 `examples` value does not validate against its schema, with `$ref` resolved; and when, against the
 description of the base branch, a change under `/v1` breaks a client (API-1.2): a removed path or
@@ -53,21 +56,34 @@ def load_description(text):
     return description
 
 
+# One route of the printed table: what the code says of an operation.
+Route = collections.namedtuple("Route", ("since", "operation", "scopes", "query_parameters"))
+
+
+def parse_route(line):
+    """Parse one printed route: return `((method, path), Route)`."""
+    route = json.loads(line)
+    key = (route["method"], route["path"])
+    scopes, query_parameters = route["scopes"], route["query_parameters"]
+    if not isinstance(scopes, list) or not isinstance(query_parameters, list):
+        raise TypeError("scopes and query_parameters must be lists")
+    return key, Route(route["since"], route["operation"], tuple(scopes),
+                      tuple(sorted(query_parameters)))
+
+
 def parse_routes(text):
-    """Parse the printed route table: return `{(method, path): since}`."""
+    """Parse the printed route table: return `{(method, path): Route}`."""
     routes = {}
     for number, line in enumerate(text.splitlines(), start=1):
         if not line.strip():
             continue
         try:
-            route = json.loads(line)
-            key = (route["method"], route["path"])
-            since = route["since"]
+            key, route = parse_route(line)
         except (ValueError, KeyError, TypeError) as error:
             raise CheckError(f"route table line {number} is not a route: {error}") from error
         if key in routes:
             raise CheckError(f"route table line {number} repeats {key[0]} {key[1]}")
-        routes[key] = since
+        routes[key] = route
     return routes
 
 
@@ -82,22 +98,49 @@ def operations(description):
     }
 
 
+def described_route(path, method, description):
+    """What the description says of one operation, as a `Route`."""
+    item = description["paths"][path]
+    operation = item[method]
+    query_parameters = sorted(
+        name for location, name in parameters(item, operation, description) if location == "query"
+    )
+    return Route(str(operation.get("x-accipiter-since")), operation.get("operationId"),
+                 tuple(operation.get("x-accipiter-scopes") or ()), tuple(query_parameters))
+
+
+def route_differences(method, path, code, described):
+    """The messages for the fields of one route that differ between code and description."""
+    where = f"route {method} {path}"
+    messages = []
+    if code.since != described.since:
+        messages.append(f"API-8.2: {where} is since {code.since} in the code "
+                        f"and since {described.since} in the description")
+    if code.operation != described.operation:
+        messages.append(f"API-8.2: {where} is operation {code.operation} in the code "
+                        f"and {described.operation} in the description")
+    if code.scopes != described.scopes:
+        messages.append(f"API-2.11: {where} has scopes {list(code.scopes)} in the code "
+                        f"and {list(described.scopes)} in x-accipiter-scopes")
+    if code.query_parameters != described.query_parameters:
+        messages.append(f"API-2.5: {where} has query parameters {list(code.query_parameters)} "
+                        f"in the code and {list(described.query_parameters)} in the description")
+    return messages
+
+
 def table_violations(routes, description):
     """Compare the route table with the operations of the description (API-8.2)."""
     described = operations(description)
     messages = [f"API-8.2: route {method} {path} of the code is not in the description"
                 for method, path in routes if (method, path) not in described]
-    for (method, path), operation in described.items():
-        since = str(operation.get("x-accipiter-since"))
+    for method, path in described:
         if (method, path) not in routes:
             messages.append(
                 f"API-8.2: operation {method} {path} of the description is not in the route table"
             )
-        elif routes[(method, path)] != since:
-            messages.append(
-                f"API-8.2: route {method} {path} is since {routes[(method, path)]} in the code "
-                f"and since {since} in the description"
-            )
+        else:
+            messages.extend(route_differences(method, path, routes[(method, path)],
+                                              described_route(path, method, description)))
     return messages
 
 
