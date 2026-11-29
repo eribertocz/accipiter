@@ -61,3 +61,4 @@ new decision supersedes it.
 | 0043 | [Contract values may name an engine](0043-contract-values-may-name-an-engine.md) | Specification author (technical decision, FLU-11.1), 2026-11-28 | ENG-1.5 |
 | 0044 | [Gaps closed before the 0.2.0 issues](0044-gaps-closed-before-0-2-0.md) | Specification author (technical decision, FLU-11.1), 2026-11-29 | ENG-1.6, TEC-3, IDN, API, ERR |
 | 0045 | [Identity cases left open by token validation](0045-identity-cases-left-open.md) | Specification author (technical decision, FLU-11.1), 2026-11-29 | ERR-1.10, IDN-2.7, IDN-3, IDN-6.3, IDN-8.3, ADM-2.12 |
+| 0046 | [API transport cases left open](0046-api-transport-open-cases.md) | Specification author (technical decision, FLU-11.1), 2026-11-29 | API-2, API-2.11, IDN-1.5, IDN-11.3, IDN-11.7 |

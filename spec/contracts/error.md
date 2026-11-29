@@ -28,3 +28,7 @@ The document that represents every error, through any door.
 
 `source` is `accipiter` or `menura`. `retry_after_seconds` appears only in the classes that
 require it (ERR-2.4).
+
+The document of `ACC_NOT_YET_AVAILABLE` from the API door carries two additional properties,
+which the schema allows: `operation`, the `operationId` of the API description, and
+`available_in`, the version that adds the operation (API-2.11, RDM-4.1).
