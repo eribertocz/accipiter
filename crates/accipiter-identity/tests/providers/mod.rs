@@ -17,8 +17,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use accipiter_identity::{
-    DevelopmentMode, FetchLimits, FetchedKeySource, HttpsResponse, HttpsTransport, HyperTransport,
-    IdentitySettings, JwtValidator, RawIdentitySection, TransportFailure, base64url,
+    DevelopmentMode, Environment, FetchLimits, FetchedKeySource, HttpsResponse, HttpsTransport,
+    HyperTransport, IdentitySettings, JwtValidator, RawIdentitySection, TransportFailure,
+    base64url,
 };
 use accipiter_ports::{
     AccessToken, Clock, IdentityRejection, MonotonicInstant, ProofContext, TestClock,
@@ -128,14 +129,16 @@ struct Document {
     identity: RawIdentitySection,
 }
 
-/// The settings of the issuers `tables`, for `identity.resource`.
+/// The settings of the issuers `tables`, for `identity.resource`, in development mode: the
+/// providers answer on loopback over HTTP, which only development mode permits (IDN-2.4,
+/// IDN-12.2).
 pub fn settings(tables: &[String]) -> IdentitySettings {
     let text = format!(
-        "[identity]\nresource = \"{RESOURCE}\"\n\n{}",
+        "[identity]\nresource = \"{RESOURCE}\"\ndev_issuer = true\n\n{}",
         tables.concat()
     );
     let document: Document = toml::from_str(&text).unwrap();
-    IdentitySettings::from_raw(document.identity).unwrap()
+    IdentitySettings::check(document.identity, Environment::Development).unwrap()
 }
 
 /// The real HTTP client, which the test can block to simulate a provider that does not answer.

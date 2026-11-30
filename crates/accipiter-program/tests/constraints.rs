@@ -237,6 +237,30 @@ fn adm_2_11_each_door_constraint_is_one_problem_line() {
 }
 
 #[test]
+fn idn_8_3_machine_claim_without_machine_claim_prefix_is_required_on_the_missing_key() {
+    let marker = "lane = \"screen\"\nmachine_claim = \"preferred_username\"\n";
+    let only_claim = BASE.replacen("lane = \"screen\"\n", marker, 1);
+    assert_eq!(
+        check("only-claim", &only_claim),
+        line(
+            "identity.issuers[0].machine_claim_prefix",
+            "required",
+            "ADM-2.9"
+        )
+    );
+    let marker = "lane = \"screen\"\nmachine_claim_prefix = \"service-account-\"\n";
+    let only_prefix = BASE.replacen("lane = \"screen\"\n", marker, 1);
+    assert_eq!(
+        check("only-prefix", &only_prefix),
+        line("identity.issuers[0].machine_claim", "required", "ADM-2.9")
+    );
+    let marker = "lane = \"screen\"\nmachine_claim = \"preferred_username\"\n\
+                  machine_claim_prefix = \"service-account-\"\n";
+    let both = BASE.replacen("lane = \"screen\"\n", marker, 1);
+    assert_eq!(check("both", &both), "ok\n");
+}
+
+#[test]
 fn adm_2_11_development_mode_constraints_are_problem_lines() {
     let development = BASE.replacen("[identity]\n", "[identity]\ndev_issuer = true\n", 1);
     let production = development.replacen("environment = \"test\"\n", "", 1);

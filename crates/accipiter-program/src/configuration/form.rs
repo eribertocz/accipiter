@@ -25,6 +25,10 @@ const ISSUER_KEYS: [&str; 6] = [
     "max_scopes",
 ];
 
+/// The keys of an issuer declared together or not at all; one without the other is `required`
+/// on the missing key (IDN-8.3).
+const ISSUER_PAIRS: [(&str, &str); 1] = [("machine_claim", "machine_claim_prefix")];
+
 /// The enumerated keys of an issuer and the values they take.
 const ISSUER_ENUMERATIONS: [(&str, &[&str]); 2] = [
     ("user_type", &["internal", "external", "machine"]),
@@ -97,6 +101,13 @@ fn identity(table: &Table, found: &mut Vec<Found>) {
         for key in ISSUER_KEYS {
             if !issuer.contains_key(key) {
                 found.push((format!("{prefix}.{key}"), Problem::Required));
+            }
+        }
+        for (first, second) in ISSUER_PAIRS {
+            match (issuer.contains_key(first), issuer.contains_key(second)) {
+                (true, false) => found.push((format!("{prefix}.{second}"), Problem::Required)),
+                (false, true) => found.push((format!("{prefix}.{first}"), Problem::Required)),
+                _ => {}
             }
         }
         for (key, allowed) in ISSUER_ENUMERATIONS {

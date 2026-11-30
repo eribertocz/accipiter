@@ -269,6 +269,30 @@ fn idn_8_3_a_hydra_client_credentials_token_needs_machine_clients() {
     assert_eq!(identity.user_type, UserType::Machine);
 }
 
+#[test]
+#[ignore = "needs Keycloak and Hydra on loopback: run `just identity-providers`"]
+fn idn_8_3_a_keycloak_service_account_is_marked_by_machine_claim() {
+    let providers = Providers::get();
+    let username = &decoded(&providers.keycloak_machine).1["preferred_username"];
+    assert!(username.as_str().unwrap().starts_with("service-account-"));
+    let marker = "machine_claim = \"preferred_username\"\n\
+                  machine_claim_prefix = \"service-account-\"";
+    let unlisted = Harness::new(&[keycloak_issuer("internal", marker)]);
+    assert_eq!(
+        rejection(&unlisted, &providers.keycloak_machine),
+        IdentityRejection::MachineNotAllowed
+    );
+    let person = unlisted.validate(&providers.user_access).unwrap().identity;
+    assert_eq!(person.user_type, UserType::Internal);
+    let listed = format!("{marker}\nmachine_clients = [\"{}\"]", keycloak::MACHINE);
+    let listed = Harness::new(&[keycloak_issuer("internal", &listed)]);
+    let machine = listed
+        .validate(&providers.keycloak_machine)
+        .unwrap()
+        .identity;
+    assert_eq!(machine.user_type, UserType::Machine);
+}
+
 fn token_hash(token: &str) -> String {
     base64url::encode(digest(&SHA256, token.as_bytes()).as_ref())
 }
