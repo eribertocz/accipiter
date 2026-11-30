@@ -65,3 +65,4 @@ new decision supersedes it.
 | 0047 | [Introspection moves to 0.3.0](0047-introspection-in-0-3-0.md) | Specification author (technical sequencing, FLU-11.1), 2026-11-29 | IDN-9, RDM |
 | 0048 | [API door edge cases of 0.2.0](0048-api-door-edge-cases.md) | Specification author (technical decision, FLU-11.1), 2026-11-29 | API-1.3, API-2.8, API-2.9, IDN-1.5, IDN-11.2, IDN-11.9 |
 | 0049 | [`accipiter serve` in 0.2.0](0049-serve-in-0-2-0.md) | Specification author (technical sequencing, FLU-11.1), 2026-11-29 | API-2.2, ADM-2.12 |
+| 0050 | [The two real identity providers of the tests](0050-identity-providers-for-tests.md) | Specification author (technical decision, FLU-11.1), 2026-11-30 | TST-3.2 |

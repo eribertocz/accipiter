@@ -40,7 +40,7 @@ The rules every test follows, the twelve kinds of test, and the real systems tes
 ## TST-3 What tests run against
 
 - **TST-3.1.** Real DuckDB and ClickHouse, at the exact pinned versions.
-- **TST-3.2.** Identity: Accipiter's own test issuer and two real providers. The first is Keycloak. The second MUST be of another product family, so tests do not depend on the particularities of one. **[To verify]**
+- **TST-3.2.** Identity: Accipiter's own test issuer and two real providers. The first is Keycloak. The second MUST be of another product family, so tests do not depend on the particularities of one. The two are Keycloak, at a version with DPoP (26.4 or later), and Ory Hydra (version 2), each pinned by image digest and run as a service container in CI, with an invented realm or client set created by the test itself. The attack-catalog rows that depend on an issuer's real tokens and keys (signature, keys, rotation, audience, scopes, roles, machine clients, DPoP) run against both. **[To verify]** that Hydra can carry the roles claim through its token hook.
 - **TST-3.3.** SQL door: the official ADBC Flight SQL driver, from Python. MCP door: a client built with a tier 1 official SDK, and the whole official MCP server conformance suite.
 - **TST-3.4.** Menura: every version Accipiter declares it supports.
 - **TST-3.5.** Mergus: the example manifests Mergus itself publishes. Accipiter writes no manifest examples of its own, so a format change in Mergus fails Accipiter's tests.
