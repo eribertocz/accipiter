@@ -35,13 +35,13 @@ pub struct Response {
 }
 
 impl Response {
-    /// The body as JSON; fails the test with the status if it is not a success.
+    /// The body as JSON; fails the test with the status, never the body, if it is not a
+    /// success: an error page of a token endpoint may echo a credential.
     pub fn json(&self, what: &str) -> Value {
         assert!(
             (200..300).contains(&self.status),
-            "{what}: status {}: {}",
-            self.status,
-            String::from_utf8_lossy(&self.body)
+            "{what}: status {}",
+            self.status
         );
         if self.body.is_empty() {
             return Value::Null;

@@ -5,7 +5,7 @@
 use serde_json::{Value, json};
 
 use super::http::Request;
-use super::{OTHER_AUDIENCE, RESOURCE, admin_password};
+use super::{OTHER_AUDIENCE, RESOURCE, admin_password, user_password};
 
 pub const BASE: &str = "http://127.0.0.1:8080";
 pub const REALM: &str = "accipiter-test";
@@ -174,7 +174,7 @@ fn create_clients(admin: &Admin) {
 
 /// Creates the user, with the `zone` attribute and both realm roles; returns its `sub`.
 fn create_user(admin: &Admin) -> String {
-    let credential = json!({"type": "password", "value": admin_password(), "temporary": false});
+    let credential = json!({"type": "password", "value": user_password(), "temporary": false});
     let user = json!({
         "username": USER, "enabled": true, "email": "alice@test.example", "emailVerified": true,
         "firstName": "Alice", "lastName": "Tester", "attributes": {"zone": ["north"]},
@@ -211,7 +211,7 @@ pub fn token_endpoint() -> String {
 
 /// The token response of the user through `client_id`, with an optional `DPoP` proof.
 pub fn user_tokens(client_id: &str, scope: Option<&str>, proof: Option<String>) -> Value {
-    let password = admin_password();
+    let password = user_password();
     let mut fields = vec![
         ("grant_type", "password"),
         ("client_id", client_id),

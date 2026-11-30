@@ -65,9 +65,9 @@ jobs:
         run: just "${{ matrix.check }}"
 
   # Keycloak and Ory Hydra, each pinned by image digest, on loopback (TST-3.2). Both images need
-  # a command, which `services:` cannot pass, so `docker run` starts them. The Keycloak admin
-  # password and the Hydra system secret are generated for the run and never stored. Docker Hub
-  # rate-limits, so Hydra comes from its mirror `mirror.gcr.io`, by the same digest.
+  # a command, which `services:` cannot pass, so `docker run` starts them. The Keycloak admin and
+  # user passwords and the Hydra system secret are generated for the run and never stored. Docker
+  # Hub rate-limits, so Hydra comes from its mirror `mirror.gcr.io`, by the same digest.
   identity-providers:
     name: identity-providers
     runs-on: ubuntu-24.04
@@ -102,10 +102,13 @@ jobs:
       - name: Start the identity providers
         run: |
           password="$(openssl rand -hex 24)"
+          user_password="$(openssl rand -hex 24)"
           system_secret="$(openssl rand -hex 24)"
           echo "::add-mask::${password}"
+          echo "::add-mask::${user_password}"
           echo "::add-mask::${system_secret}"
           echo "ACCIPITER_TEST_KEYCLOAK_ADMIN_PASSWORD=${password}" >> "$GITHUB_ENV"
+          echo "ACCIPITER_TEST_KEYCLOAK_USER_PASSWORD=${user_password}" >> "$GITHUB_ENV"
           docker run --detach --name accipiter-keycloak --network host \
             --env KC_BOOTSTRAP_ADMIN_USERNAME=admin --env KC_BOOTSTRAP_ADMIN_PASSWORD="${password}" \
             "$KEYCLOAK_IMAGE" start-dev --http-port=8080 --features=dpop
