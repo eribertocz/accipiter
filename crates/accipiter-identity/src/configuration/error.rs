@@ -26,6 +26,10 @@ pub enum ConfigurationProblem {
     MachineClientsNotAllowed,
     /// A function this version does not provide yet.
     NotAvailableInThisVersion,
+    /// An issuer address that does not use HTTPS outside development mode (IDN-2.4).
+    HttpsRequired,
+    /// `identity.dev_issuer = true` with `environment = "production"` (IDN-12.3).
+    DevelopmentIssuerInProduction,
 }
 
 impl ConfigurationProblem {
@@ -42,6 +46,25 @@ impl ConfigurationProblem {
             Self::ClockToleranceTooLarge => "clock tolerance above 300 seconds",
             Self::MachineClientsNotAllowed => "machine clients not allowed for an external issuer",
             Self::NotAvailableInThisVersion => "not yet available",
+            Self::HttpsRequired => "HTTPS required",
+            Self::DevelopmentIssuerInProduction => "development issuer not allowed in production",
+        }
+    }
+
+    /// The identifier of the rule the problem breaks (ADM-2.11).
+    #[must_use]
+    pub const fn rule(self) -> &'static str {
+        match self {
+            Self::IdentifierTooLong => "IDN-7.6",
+            Self::RepeatedIdentifier | Self::RepeatedIssuer => "IDN-2.7",
+            Self::PrivilegedScopeInExternalIssuer => "IDN-2.6",
+            Self::UnknownScope => "IDN-6.1",
+            Self::ForbiddenAlgorithm | Self::UnknownAlgorithm => "IDN-3.4",
+            Self::ClockToleranceTooLarge => "IDN-3.8",
+            Self::MachineClientsNotAllowed => "IDN-8.3",
+            Self::NotAvailableInThisVersion => "ADM-2.12",
+            Self::HttpsRequired => "IDN-2.4",
+            Self::DevelopmentIssuerInProduction => "IDN-12.3",
         }
     }
 }

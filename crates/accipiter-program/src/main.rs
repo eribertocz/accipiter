@@ -7,6 +7,9 @@
 
 mod command_line;
 mod configuration;
+mod events;
+mod explain;
+mod serve;
 
 use std::io::Write as _;
 use std::process::ExitCode;
@@ -17,10 +20,17 @@ use command_line::{Command, UsageError};
 const COMMANDS: &str =
     "commands: serve, check, identity explain, audit verify, receipt verify, admin";
 
-/// What a command prints and the status it exits with.
+/// What a command prints on standard output and the status it exits with.
 struct Outcome {
     text: String,
     status: u8,
+}
+
+impl Outcome {
+    /// The outcome that prints `text` and exits with `status`.
+    const fn new(text: String, status: u8) -> Self {
+        Self { text, status }
+    }
 }
 
 fn main() -> ExitCode {
@@ -35,8 +45,8 @@ fn main() -> ExitCode {
     }
 }
 
-/// Run the command the arguments name. Only `check` does anything in this version, and it only
-/// reads the files given: no network, no secret, no file written (ADM-1.5, ADM-2.4).
+/// Run the command the arguments name. `check` only reads the files given: no network, no
+/// secret, no file written (ADM-1.5, ADM-2.4).
 fn run(arguments: impl IntoIterator<Item = std::ffi::OsString>) -> Outcome {
     match command_line::parse(arguments) {
         Ok(Command::Check(files)) => {
@@ -47,6 +57,8 @@ fn run(arguments: impl IntoIterator<Item = std::ffi::OsString>) -> Outcome {
                 status,
             }
         }
+        Ok(Command::Serve(files)) => serve::run(&files),
+        Ok(Command::Explain { files, token_file }) => explain::run(&files, &token_file),
         Ok(Command::NotYetAvailable(later)) => Outcome {
             text: format!(
                 "ACC_NOT_YET_AVAILABLE: {} arrives in {}\n",

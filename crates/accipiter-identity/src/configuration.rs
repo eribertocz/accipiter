@@ -5,17 +5,34 @@
 //! checks it and builds the typed issuers. An invalid configuration prevents start-up.
 
 mod claim_path;
+mod development_issuer;
 mod error;
 mod issuer;
 mod raw;
 
 pub use claim_path::ClaimPath;
+pub(crate) use development_issuer::{ID as DEVELOPMENT_ID, ISSUER as DEVELOPMENT_ISSUER};
 pub use error::{ConfigurationError, ConfigurationProblem};
 pub use issuer::IssuerSettings;
-pub(crate) use issuer::SenderConstraint;
+pub(crate) use issuer::{AttributeMapping, SenderConstraint};
 pub use raw::{RawIdentitySection, RawIssuer, RawSenderConstraint, RawUserType};
 
 use std::collections::BTreeSet;
+
+use crate::fetching::DevelopmentMode;
+
+/// `environment`: where this Accipiter runs. A configuration without it runs in production
+/// (ADM-2.9, PRI-3).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Environment {
+    /// `production`, and a configuration without `environment`.
+    #[default]
+    Production,
+    /// `test`.
+    Test,
+    /// `development`.
+    Development,
+}
 
 /// The checked configuration of identity: the resource and the trusted issuers.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,42 +40,98 @@ pub struct IdentitySettings {
     resource: String,
     resource_name: Option<String>,
     issuers: Vec<IssuerSettings>,
+    mode: DevelopmentMode,
+}
+
+/// Reports, at `prefix`, an issuer that repeats the `issuer` address or the `id` of an earlier
+/// one; the test issuer of development mode comes first (IDN-2.7, IDN-12.8).
+fn repeated(
+    prefix: &str,
+    raw: &RawIssuer,
+    addresses: &mut BTreeSet<String>,
+    identifiers: &mut BTreeSet<String>,
+    problems: &mut Vec<ConfigurationError>,
+) {
+    if !addresses.insert(raw.issuer.clone()) {
+        let problem = ConfigurationProblem::RepeatedIssuer;
+        problems.push(ConfigurationError::new(format!("{prefix}.issuer"), problem));
+    }
+    if !identifiers.insert(raw.id.clone()) {
+        let problem = ConfigurationProblem::RepeatedIdentifier;
+        problems.push(ConfigurationError::new(format!("{prefix}.id"), problem));
+    }
 }
 
 impl IdentitySettings {
-    /// Checks the `[identity]` section and builds the typed issuers.
+    /// Checks the `[identity]` section in production, and builds the typed issuers.
     ///
     /// # Errors
     ///
     /// [`ConfigurationError`] naming the first invalid key, in the order of the file.
     pub fn from_raw(raw: RawIdentitySection) -> Result<Self, ConfigurationError> {
-        if raw.dev_issuer {
-            return Err(ConfigurationError::new(
-                "identity.dev_issuer",
-                ConfigurationProblem::NotAvailableInThisVersion,
-            ));
-        }
+        Self::check(raw, Environment::Production).map_err(|mut problems| problems.remove(0))
+    }
+
+    /// Checks the `[identity]` section for `environment`, and builds the typed issuers. With
+    /// `dev_issuer = true` the test issuer of IDN-12.8 comes first among the issuers.
+    ///
+    /// # Errors
+    ///
+    /// Every invalid key, in the order of the file; never an empty list.
+    pub fn check(
+        raw: RawIdentitySection,
+        environment: Environment,
+    ) -> Result<Self, Vec<ConfigurationError>> {
+        let mut problems = Vec::new();
+        let mode = if raw.dev_issuer {
+            if environment == Environment::Production {
+                let problem = ConfigurationProblem::DevelopmentIssuerInProduction;
+                problems.push(ConfigurationError::new("identity.dev_issuer", problem));
+            }
+            DevelopmentMode::Enabled
+        } else {
+            DevelopmentMode::Disabled
+        };
         let mut addresses = BTreeSet::new();
         let mut identifiers = BTreeSet::new();
-        let mut issuers = Vec::with_capacity(raw.issuers.len());
+        let mut issuers = Vec::with_capacity(raw.issuers.len() + 1);
+        if mode == DevelopmentMode::Enabled {
+            addresses.insert(development_issuer::ISSUER.to_owned());
+            identifiers.insert(development_issuer::ID.to_owned());
+            issuers.extend(development_issuer::settings(&raw.resource));
+        }
         for (index, raw_issuer) in raw.issuers.into_iter().enumerate() {
             let prefix = format!("identity.issuers[{index}]");
-            let issuer = IssuerSettings::from_raw(&prefix, raw_issuer, &raw.resource)?;
-            if !addresses.insert(issuer.issuer.clone()) {
-                let problem = ConfigurationProblem::RepeatedIssuer;
-                return Err(ConfigurationError::new(format!("{prefix}.issuer"), problem));
+            let mut repeats = Vec::new();
+            repeated(
+                &prefix,
+                &raw_issuer,
+                &mut addresses,
+                &mut identifiers,
+                &mut repeats,
+            );
+            match IssuerSettings::from_raw(&prefix, raw_issuer, &raw.resource, mode) {
+                Ok(issuer) => issuers.push(issuer),
+                Err(mut found) => problems.append(&mut found),
             }
-            if !identifiers.insert(issuer.id.clone()) {
-                let problem = ConfigurationProblem::RepeatedIdentifier;
-                return Err(ConfigurationError::new(format!("{prefix}.id"), problem));
-            }
-            issuers.push(issuer);
+            problems.append(&mut repeats);
+        }
+        if !problems.is_empty() {
+            return Err(problems);
         }
         Ok(Self {
             resource: raw.resource,
             resource_name: raw.resource_name,
             issuers,
+            mode,
         })
+    }
+
+    /// Whether development mode is on (IDN-12.2): issuer addresses may then use HTTP
+    /// (IDN-2.4).
+    #[must_use]
+    pub const fn development_mode(&self) -> DevelopmentMode {
+        self.mode
     }
 
     /// The canonical identifier of this Accipiter (IDN-11.2).

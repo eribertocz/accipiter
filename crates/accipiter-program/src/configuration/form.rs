@@ -1,0 +1,204 @@
+//! The keys 0.2.0 requires and the values outside their enumeration or their form (ADM-2.3,
+//! ADM-2.9).
+//!
+//! These checks run on the merged table, once the schema found no problem: every value has the
+//! TOML type the reference shows.
+
+use std::net::SocketAddr;
+
+use accipiter_door_api::ForwardedForHeader;
+use toml::{Table, Value};
+
+use super::merged::Found;
+use super::problem::Problem;
+
+/// The values `environment` takes.
+pub const ENVIRONMENTS: [&str; 3] = ["production", "test", "development"];
+
+/// The keys every issuer declares (ADM-2.9).
+const ISSUER_KEYS: [&str; 6] = [
+    "id",
+    "issuer",
+    "user_type",
+    "lane",
+    "advertise",
+    "max_scopes",
+];
+
+/// The enumerated keys of an issuer and the values they take.
+const ISSUER_ENUMERATIONS: [(&str, &[&str]); 2] = [
+    ("user_type", &["internal", "external", "machine"]),
+    ("sender_constraint", &["none", "dpop", "mtls"]),
+];
+
+/// The values `doors.api.tls.mode` takes.
+const TLS_MODES: [&str; 2] = ["direct", "upstream"];
+
+/// The table at `key` of `table`, if any.
+pub fn table_at<'a>(table: &'a Table, key: &str) -> Option<&'a Table> {
+    table.get(key).and_then(Value::as_table)
+}
+
+/// Whether development mode is asked for: `identity.dev_issuer = true` (IDN-12.2).
+pub fn development_mode(table: &Table) -> bool {
+    table_at(table, "identity")
+        .and_then(|identity| identity.get("dev_issuer"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+}
+
+/// Whether the API door is turned on: `doors.api.enabled = true`; without it the door does not
+/// listen (API-1.4, PRI-3).
+pub fn door_enabled(table: &Table) -> bool {
+    table_at(table, "doors")
+        .and_then(|doors| table_at(doors, "api"))
+        .and_then(|api| api.get("enabled"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+}
+
+/// Every missing required key and every value outside its enumeration or its form.
+pub fn form_findings(table: &Table) -> Vec<Found> {
+    let mut found = Vec::new();
+    enumerated(
+        table,
+        "environment",
+        "environment",
+        &ENVIRONMENTS,
+        &mut found,
+    );
+    identity(table, &mut found);
+    door(table, &mut found);
+    found
+}
+
+/// Reports `value not allowed` for the string at `key` of `table` when it is not in `allowed`.
+fn enumerated(table: &Table, key: &str, path: &str, allowed: &[&str], found: &mut Vec<Found>) {
+    if let Some(text) = table.get(key).and_then(Value::as_str)
+        && !allowed.contains(&text)
+    {
+        found.push((path.to_owned(), Problem::ValueNotAllowed));
+    }
+}
+
+fn identity(table: &Table, found: &mut Vec<Found>) {
+    let identity = table_at(table, "identity");
+    if identity.is_none_or(|identity| !identity.contains_key("resource")) {
+        found.push(("identity.resource".to_owned(), Problem::Required));
+    }
+    let issuers = identity
+        .and_then(|identity| identity.get("issuers"))
+        .and_then(Value::as_array);
+    for (index, issuer) in issuers.into_iter().flatten().enumerate() {
+        let Some(issuer) = issuer.as_table() else {
+            continue;
+        };
+        let prefix = format!("identity.issuers[{index}]");
+        for key in ISSUER_KEYS {
+            if !issuer.contains_key(key) {
+                found.push((format!("{prefix}.{key}"), Problem::Required));
+            }
+        }
+        for (key, allowed) in ISSUER_ENUMERATIONS {
+            enumerated(issuer, key, &format!("{prefix}.{key}"), allowed, found);
+        }
+    }
+}
+
+fn door(table: &Table, found: &mut Vec<Found>) {
+    let Some(api) = table_at(table, "doors").and_then(|doors| table_at(doors, "api")) else {
+        return;
+    };
+    let tls = table_at(api, "tls");
+    if door_enabled(table) {
+        match api.get("listen").and_then(Value::as_str) {
+            None => found.push(("doors.api.listen".to_owned(), Problem::Required)),
+            Some(listen) if listen.parse::<SocketAddr>().is_err() => {
+                found.push(("doors.api.listen".to_owned(), Problem::ValueNotAllowed));
+            }
+            Some(_) => {}
+        }
+        let has_mode = tls.is_some_and(|tls| tls.contains_key("mode"));
+        if !has_mode && !development_mode(table) {
+            found.push(("doors.api.tls.mode".to_owned(), Problem::Required));
+        }
+    }
+    let Some(tls) = tls else {
+        return;
+    };
+    enumerated(tls, "mode", "doors.api.tls.mode", &TLS_MODES, found);
+    if let Some(header) = tls.get("forwarded_for_header").and_then(Value::as_str)
+        && ForwardedForHeader::new(header).is_err()
+    {
+        let key = "doors.api.tls.forwarded_for_header".to_owned();
+        found.push((key, Problem::ValueNotAllowed));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn findings(text: &str) -> Vec<(String, Problem)> {
+        form_findings(&text.parse().unwrap())
+    }
+
+    #[test]
+    fn adm_2_9_required_keys_of_0_2_0_are_reported() {
+        assert_eq!(
+            findings("[doors.api]\nenabled = true\n[[identity.issuers]]\nid = \"a\"\n"),
+            vec![
+                ("identity.resource".to_owned(), Problem::Required),
+                ("identity.issuers[0].issuer".to_owned(), Problem::Required),
+                (
+                    "identity.issuers[0].user_type".to_owned(),
+                    Problem::Required
+                ),
+                ("identity.issuers[0].lane".to_owned(), Problem::Required),
+                (
+                    "identity.issuers[0].advertise".to_owned(),
+                    Problem::Required
+                ),
+                (
+                    "identity.issuers[0].max_scopes".to_owned(),
+                    Problem::Required
+                ),
+                ("doors.api.listen".to_owned(), Problem::Required),
+                ("doors.api.tls.mode".to_owned(), Problem::Required),
+            ]
+        );
+        let development = "[identity]\nresource = \"r\"\ndev_issuer = true\n\
+                           [doors.api]\nenabled = true\nlisten = \"127.0.0.1:8443\"\n";
+        assert_eq!(findings(development), vec![]);
+        assert_eq!(findings("[identity]\nresource = \"r\"\n"), vec![]);
+    }
+
+    #[test]
+    fn adm_2_9_values_outside_their_enumeration_or_form_are_not_allowed() {
+        let text = "environment = \"staging\"\n[identity]\nresource = \"r\"\n\
+                    [[identity.issuers]]\nid = \"a\"\nissuer = \"i\"\nuser_type = \"robot\"\n\
+                    lane = \"l\"\nadvertise = true\nmax_scopes = []\nsender_constraint = \"x\"\n\
+                    [doors.api]\nenabled = true\nlisten = \"localhost\"\n\
+                    [doors.api.tls]\nmode = \"plain\"\nforwarded_for_header = \"a b\"\n";
+        assert_eq!(
+            findings(text),
+            vec![
+                ("environment".to_owned(), Problem::ValueNotAllowed),
+                (
+                    "identity.issuers[0].user_type".to_owned(),
+                    Problem::ValueNotAllowed
+                ),
+                (
+                    "identity.issuers[0].sender_constraint".to_owned(),
+                    Problem::ValueNotAllowed
+                ),
+                ("doors.api.listen".to_owned(), Problem::ValueNotAllowed),
+                ("doors.api.tls.mode".to_owned(), Problem::ValueNotAllowed),
+                (
+                    "doors.api.tls.forwarded_for_header".to_owned(),
+                    Problem::ValueNotAllowed
+                ),
+            ]
+        );
+    }
+}

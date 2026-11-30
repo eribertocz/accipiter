@@ -99,6 +99,7 @@ fn fixture() -> Fixture {
         randomness: Arc::new(SeededRandomness::new(4)),
         validator: Arc::new(TestValidator),
         events: events.clone(),
+        development: None,
     });
     Fixture {
         path,

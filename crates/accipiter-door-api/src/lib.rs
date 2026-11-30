@@ -11,11 +11,13 @@
 //! - the protected resource metadata, without a token (IDN-11.1, IDN-11.2);
 //! - `/healthz` and `/readyz`, without a token and with the status code only (API-9);
 //! - every other route of the table, a function of a later version: the token, then its
-//!   scopes, then `ACC_NOT_YET_AVAILABLE` (API-2.11, RDM-4.1).
+//!   scopes, then `ACC_NOT_YET_AVAILABLE` (API-2.11, RDM-4.1);
+//! - in development mode only, `POST /dev/token`, without a token (IDN-12.7).
 
 #![forbid(unsafe_code)]
 
 mod cors;
+mod development_token;
 mod form;
 mod handler;
 mod identity_responses;
@@ -37,6 +39,6 @@ mod tls;
 pub use server::{ApiDoor, DoorError, start};
 pub use settings::{
     AllowedOrigins, ApiDoorSettings, DoorSwitch, ForwardedForHeader, ResourceMetadata,
-    SettingsError, TlsIdentity, Transport,
+    SettingsError, SettingsProblem, TlsIdentity, Transport,
 };
 pub use tls::TlsError;

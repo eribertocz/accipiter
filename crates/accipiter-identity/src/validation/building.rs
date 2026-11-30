@@ -7,12 +7,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use accipiter_ports::{
-    DroppedScope, Identity, IdentityRejection, Scope, SecurityEvent, Subject, UserType,
-    UtcTimestamp, ValidatedIdentity,
+    DroppedScope, Identity, IdentityRejection, REGISTERED_CLAIMS, Scope, SecurityEvent, Subject,
+    UserType, UtcTimestamp, ValidatedIdentity,
 };
 use serde_json::{Map, Value};
 
-use crate::configuration::IssuerSettings;
+use crate::configuration::{AttributeMapping, IssuerSettings};
 
 type Claims = Map<String, Value>;
 
@@ -78,13 +78,20 @@ fn roles(issuer: &IssuerSettings, claims: &Claims) -> Result<BTreeSet<String>, I
     Ok(roles)
 }
 
-/// The attributes, unconverted; a missing claim is a missing attribute (IDN-7.4, IDN-7.5).
+/// The attributes, unconverted; a missing claim is a missing attribute (IDN-7.4, IDN-7.5). The
+/// test issuer takes every top-level claim that is not registered (IDN-12.8).
 fn attributes(issuer: &IssuerSettings, claims: &Claims) -> BTreeMap<String, Value> {
-    issuer
-        .attributes
-        .iter()
-        .filter_map(|(attribute, path)| Some((attribute.clone(), path.find(claims)?.clone())))
-        .collect()
+    match &issuer.attributes {
+        AttributeMapping::Declared(paths) => paths
+            .iter()
+            .filter_map(|(attribute, path)| Some((attribute.clone(), path.find(claims)?.clone())))
+            .collect(),
+        AttributeMapping::Unregistered => claims
+            .iter()
+            .filter(|(name, _)| !REGISTERED_CLAIMS.contains(&name.as_str()))
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect(),
+    }
 }
 
 /// The actor: the `sub` of `act`, else `client_id`, else `azp` (IDN-8.1).

@@ -13,9 +13,9 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use accipiter_core::{
-    AccessToken, Components, EventSink, Identity, IdentityRecord, IdentityRejection, IssuerId,
-    Lane, ProofContext, RequestPath, Scope, SeededRandomness, Subject, TestClock, TokenScheme,
-    TokenValidator, UserType, UtcTimestamp, ValidatedIdentity,
+    AccessToken, Components, DevelopmentTokenIssuer, EventSink, Identity, IdentityRecord,
+    IdentityRejection, IssuerId, Lane, ProofContext, RequestPath, Scope, SeededRandomness, Subject,
+    TestClock, TokenScheme, TokenValidator, UserType, UtcTimestamp, ValidatedIdentity,
 };
 use accipiter_door_api::{
     AllowedOrigins, ApiDoorSettings, DoorSwitch, ForwardedForHeader, ResourceMetadata, TlsIdentity,
@@ -179,6 +179,13 @@ pub fn settings_for(
 
 /// The request path of the core with the test identity, a test clock and a recording sink.
 pub fn request_path() -> (Arc<RequestPath>, Arc<TestClock>, Arc<Recorded>) {
+    request_path_with(None)
+}
+
+/// The request path of [`request_path`], with the test issuer `development`.
+pub fn request_path_with(
+    development: Option<Arc<dyn DevelopmentTokenIssuer>>,
+) -> (Arc<RequestPath>, Arc<TestClock>, Arc<Recorded>) {
     let clock = Arc::new(TestClock::new(UtcTimestamp::from_unix_nanoseconds(
         1_800_000_000_000_000_000,
     )));
@@ -188,6 +195,7 @@ pub fn request_path() -> (Arc<RequestPath>, Arc<TestClock>, Arc<Recorded>) {
         randomness: Arc::new(SeededRandomness::new(7)),
         validator: Arc::new(TestIdentity),
         events: events.clone(),
+        development,
     });
     (Arc::new(path), clock, events)
 }
@@ -208,8 +216,22 @@ impl Harness {
 
     /// Starts a door in `mode` for `resource` named `resource_name`.
     pub fn start_for(mode: Mode, resource: &str, resource_name: Option<&str>) -> Self {
+        Self::launch(mode, resource, resource_name, None)
+    }
+
+    /// Starts an unencrypted door in development mode, with the test issuer `development`.
+    pub fn start_development(development: Arc<dyn DevelopmentTokenIssuer>) -> Self {
+        Self::launch(Mode::Upstream(None), RESOURCE, None, Some(development))
+    }
+
+    fn launch(
+        mode: Mode,
+        resource: &str,
+        resource_name: Option<&str>,
+        development: Option<Arc<dyn DevelopmentTokenIssuer>>,
+    ) -> Self {
         let tls = matches!(mode, Mode::Direct);
-        let (path, clock, events) = request_path();
+        let (path, clock, events) = request_path_with(development);
         let listen = "127.0.0.1:0".parse().unwrap();
         let switch = DoorSwitch::On(settings_for(mode, listen, resource, resource_name));
         let (sender, receiver) = mpsc::channel();

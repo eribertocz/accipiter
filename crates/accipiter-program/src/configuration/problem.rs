@@ -1,5 +1,8 @@
 //! The problems a configuration report names, one per message of ADM-2.11.
 
+use accipiter_door_api::SettingsProblem;
+use accipiter_identity::ConfigurationProblem;
+
 use super::schema::ValueKind;
 
 /// One problem of a configuration, with its fixed message and the rule it breaks (ADM-2.11).
@@ -23,6 +26,18 @@ pub enum Problem {
     SecretReferenceNotAllowed,
     /// The key is defined in an earlier file too (ADM-2.10).
     DefinedInMoreThanOneFile,
+    /// A key that 0.2.0 requires is missing (ADM-2.9).
+    Required,
+    /// A value outside its enumeration or its form (ADM-2.3, ADM-2.9).
+    ValueNotAllowed,
+    /// A key whose function this build does not offer yet (ADM-2.12).
+    NotYetAvailable,
+    /// `doors.api.listen` is not a loopback address in development mode (IDN-12.4).
+    LoopbackRequired,
+    /// A constraint of the identity settings (IDN-2, IDN-12).
+    Identity(ConfigurationProblem),
+    /// A constraint of the settings of the API door (API-2, IDN-11.2).
+    Door(SettingsProblem),
 }
 
 impl Problem {
@@ -37,6 +52,14 @@ impl Problem {
             Self::SecretReferenceRequired => "secret reference required".to_owned(),
             Self::SecretReferenceNotAllowed => "secret reference not allowed".to_owned(),
             Self::DefinedInMoreThanOneFile => "defined in more than one file".to_owned(),
+            Self::Required => "required".to_owned(),
+            Self::ValueNotAllowed => "value not allowed".to_owned(),
+            Self::NotYetAvailable => "not yet available".to_owned(),
+            Self::LoopbackRequired => {
+                "development mode listens only on the local interface".to_owned()
+            }
+            Self::Identity(problem) => problem.message().to_owned(),
+            Self::Door(problem) => problem.message().to_owned(),
         }
     }
 
@@ -46,8 +69,12 @@ impl Problem {
             Self::NoConfigurationFile | Self::CannotBeRead | Self::DefinedInMoreThanOneFile => {
                 "ADM-2.10"
             }
-            Self::NotValidToml | Self::UnknownKey => "ADM-2.3",
-            Self::WrongType(_) => "ADM-2.9",
+            Self::NotValidToml | Self::UnknownKey | Self::ValueNotAllowed => "ADM-2.3",
+            Self::NotYetAvailable => "ADM-2.12",
+            Self::LoopbackRequired => "IDN-12.4",
+            Self::Identity(problem) => problem.rule(),
+            Self::Door(problem) => problem.rule(),
+            Self::WrongType(_) | Self::Required => "ADM-2.9",
             Self::SecretReferenceRequired | Self::SecretReferenceNotAllowed => "ADM-2.2",
         }
     }

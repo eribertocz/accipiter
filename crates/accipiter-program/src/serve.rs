@@ -1,0 +1,169 @@
+//! `accipiter serve`: the real components, the API door, and the wait for the stop signal
+//! (ADM-2.12, API-1.4, API-2.2, IDN-12.4).
+
+use std::future::{Future, poll_fn};
+use std::path::PathBuf;
+use std::pin::pin;
+use std::sync::Arc;
+use std::task::Poll;
+
+use accipiter_core::{
+    Components, DevelopmentTokenIssuer, RequestPath, SystemClock, SystemRandomness, TokenValidator,
+};
+use accipiter_door_api::{ApiDoor, DoorSwitch, start};
+use accipiter_identity::{
+    DevelopmentIssuer, DevelopmentMode, FetchedKeySource, HyperTransport, IdentitySettings,
+    JwtValidator,
+};
+
+use crate::Outcome;
+use crate::configuration::{Configuration, load, reference_schema};
+use crate::events::StandardErrorSink;
+
+/// The warning written to standard error at every start in development mode (IDN-12.4).
+const DEVELOPMENT_WARNING: &str = "WARNING: development mode: the test issuer accepts tokens from POST /dev/token; never use it in production\n";
+
+/// Why `serve` stopped before it served. Each line is fixed: no address, no system message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ServeFailure {
+    /// The door cannot listen on its address (API-2.2).
+    Listen,
+    /// The certificate authorities of the platform cannot be read, so issuer keys cannot be
+    /// fetched (IDN-2.4).
+    CertificateAuthorities,
+    /// The randomness failed while generating the keys of the test issuer (IDN-12.5).
+    Randomness,
+    /// The runtime cannot be created.
+    Runtime,
+    /// The stop signal cannot be awaited: its handler cannot be installed.
+    Signal,
+    /// The door stopped serving by itself.
+    DoorStopped,
+}
+
+impl ServeFailure {
+    /// The line `serve` prints on standard output.
+    pub const fn line(self) -> &'static str {
+        match self {
+            Self::Listen => "ACC_INTERNAL: cannot listen on doors.api.listen\n",
+            Self::CertificateAuthorities => {
+                "ACC_INTERNAL: cannot read the certificate authorities\n"
+            }
+            Self::Randomness => "ACC_INTERNAL: the randomness failed\n",
+            Self::Runtime => "ACC_INTERNAL: cannot start the runtime\n",
+            Self::Signal => "ACC_INTERNAL: cannot wait for the stop signal\n",
+            Self::DoorStopped => "ACC_INTERNAL: the door stopped\n",
+        }
+    }
+}
+
+/// Runs `accipiter serve` with the configuration `files` until SIGINT (Ctrl-C on Windows).
+///
+/// An invalid configuration prints its report and exits 1, with nothing listening (ADM-2.11).
+/// Once listening, nothing is written on standard output (API-2.2).
+pub fn run(files: &[PathBuf]) -> Outcome {
+    let configuration = match load(files, &reference_schema().schema) {
+        Ok(configuration) => configuration,
+        Err(report) => return Outcome::new(report.text(), 1),
+    };
+    let served = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|_| ServeFailure::Runtime)
+        .and_then(|runtime| {
+            runtime.block_on(async {
+                let door = start_serving(configuration).await?;
+                until_stopped(door, async {
+                    tokio::signal::ctrl_c()
+                        .await
+                        .map_err(|_| ServeFailure::Signal)
+                })
+                .await
+            })
+        });
+    match served {
+        Ok(()) => Outcome::new(String::new(), 0),
+        Err(failure) => Outcome::new(failure.line().to_owned(), 1),
+    }
+}
+
+/// Builds the real components and starts the door. In development mode it first writes the
+/// warning of IDN-12.4 on standard error.
+///
+/// # Errors
+///
+/// [`ServeFailure`] when a component cannot be built or the door cannot listen.
+pub async fn start_serving(configuration: Configuration) -> Result<Option<ApiDoor>, ServeFailure> {
+    let Configuration { identity, door } = configuration;
+    if identity.development_mode() == DevelopmentMode::Enabled {
+        eprint!("{DEVELOPMENT_WARNING}");
+    }
+    let path = Arc::new(RequestPath::new(components(identity)?));
+    start_door(door, path).await
+}
+
+async fn start_door(
+    door: DoorSwitch,
+    path: Arc<RequestPath>,
+) -> Result<Option<ApiDoor>, ServeFailure> {
+    start(door, path).await.map_err(|_| ServeFailure::Listen)
+}
+
+/// The system clock, the real randomness, the key source with its HTTPS client, the JWT
+/// validator, the test issuer in development mode, and the standard-error sink.
+fn components(identity: IdentitySettings) -> Result<Components, ServeFailure> {
+    let randomness = Arc::new(SystemRandomness::new());
+    let mode = identity.development_mode();
+    let transport = HyperTransport::new(mode).map_err(|_| ServeFailure::CertificateAuthorities)?;
+    let keys = FetchedKeySource::new(&identity, transport, SystemClock::new(), mode);
+    let development = DevelopmentIssuer::generate(&identity, randomness.as_ref())
+        .map_err(|_| ServeFailure::Randomness)?;
+    let (validator, development): (
+        Arc<dyn TokenValidator>,
+        Option<Arc<dyn DevelopmentTokenIssuer>>,
+    ) = match development {
+        Some(issuer) => {
+            let validator = JwtValidator::new(identity, issuer.key_source(keys));
+            (Arc::new(validator), Some(Arc::new(issuer)))
+        }
+        None => (Arc::new(JwtValidator::new(identity, keys)), None),
+    };
+    Ok(Components {
+        clock: Arc::new(SystemClock::new()),
+        randomness,
+        validator,
+        events: Arc::new(StandardErrorSink),
+        development,
+    })
+}
+
+/// Serves `door`, if it listens, until `shutdown` completes; then the listener is closed.
+/// Turned off, nothing listens and only `shutdown` is awaited (API-1.4).
+///
+/// # Errors
+///
+/// The error of `shutdown` when the stop signal cannot be awaited, and
+/// [`ServeFailure::DoorStopped`] when the door stops serving by itself (API-2.2).
+pub async fn until_stopped(
+    door: Option<ApiDoor>,
+    shutdown: impl Future<Output = Result<(), ServeFailure>>,
+) -> Result<(), ServeFailure> {
+    let mut shutdown = pin!(shutdown);
+    let Some(door) = door else {
+        return shutdown.await;
+    };
+    let mut serving = pin!(door.serve());
+    poll_fn(|context| {
+        if let Poll::Ready(stopped) = shutdown.as_mut().poll(context) {
+            return Poll::Ready(stopped);
+        }
+        match serving.as_mut().poll(context) {
+            Poll::Ready(()) => Poll::Ready(Err(ServeFailure::DoorStopped)),
+            Poll::Pending => Poll::Pending,
+        }
+    })
+    .await
+}
+
+#[cfg(test)]
+mod tests;

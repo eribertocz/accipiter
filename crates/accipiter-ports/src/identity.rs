@@ -4,6 +4,7 @@
 //! [`Identity`] (IDN-5.3).
 
 mod access_token;
+mod development;
 mod event;
 mod names;
 mod proof_context;
@@ -13,6 +14,10 @@ mod scope;
 mod sink;
 
 pub use access_token::AccessToken;
+pub use development::{
+    DevelopmentIssueFailed, DevelopmentRequestInvalid, DevelopmentToken, DevelopmentTokenIssuer,
+    DevelopmentTokenRequest, REGISTERED_CLAIMS,
+};
 pub use event::{DroppedScope, SecurityEvent};
 pub use names::{IssuerId, Lane, NameError, Subject};
 pub use proof_context::{ProofContext, TokenScheme};

@@ -10,8 +10,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use accipiter_identity::{
-    DevelopmentMode, FetchLimits, FetchedKeySource, HttpsResponse, HttpsTransport, JwtValidator,
-    TransportFailure,
+    DevelopmentMode, Environment, FetchLimits, FetchedKeySource, HttpsResponse, HttpsTransport,
+    JwtValidator, TransportFailure,
 };
 use accipiter_ports::{
     AccessToken, Clock, IdentityRejection, MonotonicInstant, TestClock, TokenValidator,
@@ -164,9 +164,14 @@ impl World {
     fn new(partner_keys: &str, mode: DevelopmentMode) -> Self {
         let clock = Arc::new(TestClock::new(at(NOW)));
         let issuer = FakeIssuer::new(&clock);
+        // An HTTP address is refused by the configuration outside development mode (IDN-2.4);
+        // the key source must refuse it on its own too, so the configuration allows it here.
+        let mut text = configuration(partner_keys);
+        if partner_keys.starts_with("http://") {
+            text = text.replacen("[identity]\n", "[identity]\ndev_issuer = true\n", 1);
+        }
         let settings =
-            accipiter_identity::IdentitySettings::from_raw(raw(&configuration(partner_keys)))
-                .unwrap();
+            accipiter_identity::IdentitySettings::check(raw(&text), Environment::Test).unwrap();
         let source = FetchedKeySource::new(
             &settings,
             Transport(Arc::clone(&issuer)),

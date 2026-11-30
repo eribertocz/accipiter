@@ -1,5 +1,13 @@
+[identity]
+resource = "https://accipiter.example"
+
 [[identity.issuers]]
 id = "company"
+issuer = "https://login.example/realms/internal"
+user_type = "internal"
+lane = "screen"
+advertise = true
+max_scopes = ["accipiter:query"]
 
 [identity.issuers.roles_map]
 "data-team" = "zone_analyst"

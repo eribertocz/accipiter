@@ -7,6 +7,7 @@ use accipiter_ports::{IssuerId, Lane, Scope, UserType};
 use super::raw::{RawIssuer, RawSenderConstraint, RawUserType};
 use super::{ClaimPath, ConfigurationError, ConfigurationProblem};
 use crate::algorithm::{Algorithm, AlgorithmNameError};
+use crate::fetching::DevelopmentMode;
 
 /// The largest clock tolerance, in seconds (IDN-3.8).
 const MAXIMUM_CLOCK_TOLERANCE_SECONDS: u64 = 300;
@@ -18,6 +19,15 @@ pub(crate) enum SenderConstraint {
     None,
     /// A `DPoP` proof on every request (RFC 9449, IDN-10.3).
     Dpop,
+}
+
+/// Where the attributes of the identity come from (IDN-7.4, IDN-12.8).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum AttributeMapping {
+    /// `[identity.issuers.attributes]`: model attribute to claim path.
+    Declared(BTreeMap<String, ClaimPath>),
+    /// The test issuer: every top-level claim that is not registered, under its own name.
+    Unregistered,
 }
 
 /// A trusted issuer, with its checked settings.
@@ -37,7 +47,7 @@ pub struct IssuerSettings {
     pub(crate) roles_claim: Option<ClaimPath>,
     pub(crate) roles_allow: Option<BTreeSet<String>>,
     pub(crate) roles_map: BTreeMap<String, String>,
-    pub(crate) attributes: BTreeMap<String, ClaimPath>,
+    pub(crate) attributes: AttributeMapping,
     pub(crate) machine_clients: BTreeSet<String>,
     pub(crate) jwks_uri: Option<String>,
     pub(crate) audience: String,
@@ -99,10 +109,36 @@ fn max_scopes(
     Ok(scopes)
 }
 
-fn attributes(raw: BTreeMap<String, String>) -> BTreeMap<String, ClaimPath> {
-    raw.into_iter()
-        .map(|(attribute, path)| (attribute, ClaimPath::new(&path)))
+fn attributes(raw: BTreeMap<String, String>) -> AttributeMapping {
+    AttributeMapping::Declared(
+        raw.into_iter()
+            .map(|(attribute, path)| (attribute, ClaimPath::new(&path)))
+            .collect(),
+    )
+}
+
+/// The issuer addresses, which use HTTPS outside development mode (IDN-2.4).
+fn addresses(prefix: &str, raw: &RawIssuer, mode: DevelopmentMode) -> Vec<ConfigurationError> {
+    let issuer = Some(raw.issuer.as_str());
+    [("issuer", issuer), ("jwks_uri", raw.jwks_uri.as_deref())]
+        .into_iter()
+        .filter_map(|(key, address)| Some((key, address?)))
+        .filter(|(_, address)| !mode.permits(address))
+        .map(|(key, _)| invalid(prefix, key, ConfigurationProblem::HttpsRequired))
         .collect()
+}
+
+/// The checks of `raw` that build nothing, in the order of the file.
+fn checks(prefix: &str, raw: &RawIssuer, mode: DevelopmentMode) -> Vec<ConfigurationError> {
+    let mut problems = addresses(prefix, raw, mode);
+    if raw.clock_tolerance_seconds > MAXIMUM_CLOCK_TOLERANCE_SECONDS {
+        let problem = ConfigurationProblem::ClockToleranceTooLarge;
+        problems.push(invalid(prefix, "clock_tolerance_seconds", problem));
+    }
+    problems.extend(machine_clients(prefix, raw).err());
+    problems.extend(sender_constraint(prefix, raw.sender_constraint).err());
+    problems.extend(not_yet_available(prefix, raw).err());
+    problems
 }
 
 fn machine_clients(prefix: &str, raw: &RawIssuer) -> Result<BTreeSet<String>, ConfigurationError> {
@@ -146,27 +182,39 @@ impl IssuerSettings {
         prefix: &str,
         raw: RawIssuer,
         resource: &str,
-    ) -> Result<Self, ConfigurationError> {
-        let id = issuer_id(prefix, raw.id.clone())?;
+        mode: DevelopmentMode,
+    ) -> Result<Self, Vec<ConfigurationError>> {
+        let id = issuer_id(prefix, raw.id.clone());
         let user_type = user_type(raw.user_type);
-        let lane = Lane::new(raw.lane.clone());
-        let algorithms = algorithms(prefix, raw.algorithms.clone())?;
-        let max_scopes = max_scopes(prefix, &raw.max_scopes, user_type)?;
-        if raw.clock_tolerance_seconds > MAXIMUM_CLOCK_TOLERANCE_SECONDS {
-            let problem = ConfigurationProblem::ClockToleranceTooLarge;
-            return Err(invalid(prefix, "clock_tolerance_seconds", problem));
-        }
-        let roles_claim = raw.roles_claim.as_deref().map(ClaimPath::new);
-        let machine_clients = machine_clients(prefix, &raw)?;
-        let sender_constraint = sender_constraint(prefix, raw.sender_constraint)?;
-        not_yet_available(prefix, &raw)?;
+        let algorithms = algorithms(prefix, raw.algorithms.clone());
+        let max_scopes = max_scopes(prefix, &raw.max_scopes, user_type);
+        let mut problems: Vec<ConfigurationError> = [
+            id.as_ref().err(),
+            algorithms.as_ref().err(),
+            max_scopes.as_ref().err(),
+        ]
+        .into_iter()
+        .flatten()
+        .cloned()
+        .collect();
+        problems.append(&mut checks(prefix, &raw, mode));
+        let (Ok(id), Ok(algorithms), Ok(max_scopes), true) =
+            (id, algorithms, max_scopes, problems.is_empty())
+        else {
+            return Err(problems);
+        };
+        let machine_clients = raw.machine_clients.iter().flatten().cloned().collect();
+        let sender_constraint = match raw.sender_constraint {
+            RawSenderConstraint::Dpop => SenderConstraint::Dpop,
+            RawSenderConstraint::None | RawSenderConstraint::Mtls => SenderConstraint::None,
+        };
         Ok(Self {
             id,
             user_type,
-            lane,
+            lane: Lane::new(raw.lane),
             algorithms,
             max_scopes,
-            roles_claim,
+            roles_claim: raw.roles_claim.as_deref().map(ClaimPath::new),
             machine_clients,
             attributes: attributes(raw.attributes),
             audience: raw.expected_audience.unwrap_or_else(|| resource.to_owned()),

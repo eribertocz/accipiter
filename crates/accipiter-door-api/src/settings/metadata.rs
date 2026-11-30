@@ -3,7 +3,7 @@
 use accipiter_contracts::canonical::canonical_json;
 use serde_json::json;
 
-use super::SettingsError;
+use super::{SettingsError, SettingsProblem};
 
 /// The path where the door publishes the document (IDN-11.1).
 pub(crate) const METADATA_PATH: &str = "/.well-known/oauth-protected-resource";
@@ -43,7 +43,12 @@ impl ResourceMetadata {
         resource_name: Option<&str>,
     ) -> Result<Self, SettingsError> {
         let resource_name = resource_name.unwrap_or(DEFAULT_RESOURCE_NAME);
-        let invalid = || SettingsError::new("identity.resource".to_owned());
+        let invalid = || {
+            SettingsError::new(
+                "identity.resource".to_owned(),
+                SettingsProblem::HttpsRequired,
+            )
+        };
         let printable = resource
             .bytes()
             .all(|byte| byte.is_ascii_graphic() && byte != b'"' && byte != b'\\');

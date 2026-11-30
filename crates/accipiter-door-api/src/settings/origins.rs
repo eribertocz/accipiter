@@ -1,6 +1,6 @@
 //! `doors.api.allowed_origins`: the web origins the door answers (API-2.6).
 
-use super::SettingsError;
+use super::{SettingsError, SettingsProblem};
 
 /// The web origins whose pages may read the responses of the door. No wildcard (API-2.6).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -15,9 +15,8 @@ impl AllowedOrigins {
     /// the list accepts no wildcards, and Accipiter does not start (API-2.6).
     pub fn new(origins: Vec<String>) -> Result<Self, SettingsError> {
         if let Some(index) = origins.iter().position(|origin| origin.contains('*')) {
-            return Err(SettingsError::new(format!(
-                "doors.api.allowed_origins[{index}]"
-            )));
+            let key = format!("doors.api.allowed_origins[{index}]");
+            return Err(SettingsError::new(key, SettingsProblem::WildcardOrigin));
         }
         Ok(Self(origins))
     }

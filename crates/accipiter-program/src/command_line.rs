@@ -11,6 +11,15 @@ use std::path::PathBuf;
 pub enum Command {
     /// `accipiter check`, with the configuration files in the order given (ADM-2.4).
     Check(Vec<PathBuf>),
+    /// `accipiter serve`, with the configuration files in the order given (ADM-2.12).
+    Serve(Vec<PathBuf>),
+    /// `accipiter identity explain` (IDN-13.1).
+    Explain {
+        /// The configuration files, in the order given.
+        files: Vec<PathBuf>,
+        /// The file that holds the token.
+        token_file: PathBuf,
+    },
     /// A command or option this version does not offer yet (ADM-2.12).
     NotYetAvailable(LaterCommand),
 }
@@ -18,10 +27,6 @@ pub enum Command {
 /// The commands and options that arrive in a later version (ADM-2.12).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LaterCommand {
-    /// `accipiter serve`.
-    Serve,
-    /// `accipiter identity explain`.
-    IdentityExplain,
     /// `accipiter check --connect`.
     CheckConnect,
     /// `accipiter admin`.
@@ -36,8 +41,6 @@ impl LaterCommand {
     /// The command as the line `ACC_NOT_YET_AVAILABLE` names it.
     pub fn name(self) -> &'static str {
         match self {
-            Self::Serve => "serve",
-            Self::IdentityExplain => "identity explain",
             Self::CheckConnect => "check --connect",
             Self::Admin => "admin",
             Self::AuditVerify => "audit verify",
@@ -48,7 +51,6 @@ impl LaterCommand {
     /// The version in which the command arrives.
     pub fn version(self) -> &'static str {
         match self {
-            Self::Serve | Self::IdentityExplain => "0.2.0",
             Self::CheckConnect | Self::Admin => "0.3.0",
             Self::AuditVerify => "0.5.0",
             Self::ReceiptVerify => "0.6.0",
@@ -63,6 +65,10 @@ pub enum UsageError {
     Accipiter,
     /// An option of `check`.
     Check,
+    /// An option of `serve`.
+    Serve,
+    /// An option of `identity explain`, or its missing `--token-file` (IDN-13.4).
+    IdentityExplain,
     /// The subcommand of `identity`.
     Identity,
     /// The subcommand of `audit`.
@@ -77,6 +83,8 @@ impl UsageError {
         match self {
             Self::Accipiter => "accipiter",
             Self::Check => "check",
+            Self::Serve => "serve",
+            Self::IdentityExplain => "identity explain",
             Self::Identity => "identity",
             Self::Audit => "audit",
             Self::Receipt => "receipt",
@@ -92,14 +100,12 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, U
     };
     match command.to_str() {
         Some("check") => parse_check(arguments),
-        Some("serve") => Ok(Command::NotYetAvailable(LaterCommand::Serve)),
+        Some("serve") => parse_serve(arguments),
         Some("admin") => Ok(Command::NotYetAvailable(LaterCommand::Admin)),
-        Some("identity") => subcommand(
-            arguments,
-            "explain",
-            LaterCommand::IdentityExplain,
-            UsageError::Identity,
-        ),
+        Some("identity") => match arguments.next() {
+            Some(name) if name.to_str() == Some("explain") => parse_explain(arguments),
+            _ => Err(UsageError::Identity),
+        },
         Some("audit") => subcommand(
             arguments,
             "verify",
@@ -126,6 +132,37 @@ fn subcommand(
         Some(name) if name.to_str() == Some(expected) => Ok(Command::NotYetAvailable(later)),
         _ => Err(error),
     }
+}
+
+/// Reads the `--config <path>` options of `serve`, in the order given.
+fn parse_serve(mut arguments: impl Iterator<Item = OsString>) -> Result<Command, UsageError> {
+    let mut files = Vec::new();
+    while let Some(argument) = arguments.next() {
+        if argument.to_str() != Some("--config") {
+            return Err(UsageError::Serve);
+        }
+        files.push(PathBuf::from(arguments.next().ok_or(UsageError::Serve)?));
+    }
+    Ok(Command::Serve(files))
+}
+
+/// Reads the options of `identity explain`: `--config <path>`, repeated, and one
+/// `--token-file <path>`, which is required.
+fn parse_explain(mut arguments: impl Iterator<Item = OsString>) -> Result<Command, UsageError> {
+    let mut files = Vec::new();
+    let mut token_file = None;
+    while let Some(argument) = arguments.next() {
+        let value = || UsageError::IdentityExplain;
+        match argument.to_str() {
+            Some("--config") => files.push(PathBuf::from(arguments.next().ok_or_else(value)?)),
+            Some("--token-file") if token_file.is_none() => {
+                token_file = Some(PathBuf::from(arguments.next().ok_or_else(value)?));
+            }
+            _ => return Err(UsageError::IdentityExplain),
+        }
+    }
+    let token_file = token_file.ok_or(UsageError::IdentityExplain)?;
+    Ok(Command::Explain { files, token_file })
 }
 
 fn parse_check(mut arguments: impl Iterator<Item = OsString>) -> Result<Command, UsageError> {
@@ -190,5 +227,43 @@ mod tests {
         );
         assert_eq!(parse_text(&["audit"]), Err(UsageError::Audit));
         assert_eq!(parse_text(&["receipt", "check"]), Err(UsageError::Receipt));
+        assert_eq!(parse_text(&["serve", "--port"]), Err(UsageError::Serve));
+        assert_eq!(parse_text(&["serve", "--config"]), Err(UsageError::Serve));
+    }
+
+    #[test]
+    fn idn_13_4_explain_requires_a_token_file_and_names_itself_in_usage_errors() {
+        let explain = ["identity", "explain", "--config", "a.toml"];
+        assert_eq!(parse_text(&explain), Err(UsageError::IdentityExplain));
+        let twice = [
+            "identity",
+            "explain",
+            "--token-file",
+            "t",
+            "--token-file",
+            "u",
+        ];
+        assert_eq!(parse_text(&twice), Err(UsageError::IdentityExplain));
+        assert_eq!(UsageError::IdentityExplain.command(), "identity explain");
+        let command = parse_text(&["identity", "explain", "--token-file", "t", "--config", "a"]);
+        assert_eq!(
+            command,
+            Ok(Command::Explain {
+                files: vec![PathBuf::from("a")],
+                token_file: PathBuf::from("t"),
+            })
+        );
+    }
+
+    #[test]
+    fn adm_2_12_serve_reads_its_configuration_files() {
+        let command = parse_text(&["serve", "--config", "a.toml", "--config", "b.toml"]);
+        assert_eq!(
+            command,
+            Ok(Command::Serve(vec![
+                PathBuf::from("a.toml"),
+                PathBuf::from("b.toml")
+            ]))
+        );
     }
 }

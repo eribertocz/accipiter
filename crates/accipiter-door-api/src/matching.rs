@@ -13,7 +13,12 @@ pub(crate) enum Target {
     WrongMethod(Vec<Method>),
     /// A path outside the table (API-2.9).
     Unknown,
+    /// `POST /dev/token`, which only development mode adds to the table (IDN-12.7).
+    DevelopmentToken,
 }
+
+/// The path of the token endpoint of development mode (IDN-12.7).
+const DEVELOPMENT_TOKEN_PATH: &str = "/dev/token";
 
 impl Target {
     /// The methods of the path, in the order of the table; empty for an unknown path.
@@ -22,7 +27,21 @@ impl Target {
             Self::Route(route) => methods_of(route.path().as_str()),
             Self::WrongMethod(methods) => methods.clone(),
             Self::Unknown => Vec::new(),
+            Self::DevelopmentToken => vec![Method::Post],
         }
+    }
+}
+
+/// The target of `method path` in the route table, which holds `POST /dev/token` only in
+/// development mode (IDN-12.7); without it, that path is unknown (API-2.9).
+pub(crate) fn find_with(path: &str, method: &str, development: bool) -> Target {
+    if !development || path != DEVELOPMENT_TOKEN_PATH {
+        return find(path, method);
+    }
+    if Method::from_http_name(method) == Some(Method::Post) {
+        Target::DevelopmentToken
+    } else {
+        Target::WrongMethod(vec![Method::Post])
     }
 }
 
@@ -146,6 +165,23 @@ mod tests {
         assert_eq!(
             find("/healthz", "HEAD"),
             Target::WrongMethod(vec![Method::Get])
+        );
+    }
+
+    #[test]
+    fn idn_12_7_the_token_path_exists_only_in_development_mode() {
+        assert_eq!(find_with("/dev/token", "POST", false), Target::Unknown);
+        assert_eq!(
+            find_with("/dev/token", "POST", true),
+            Target::DevelopmentToken
+        );
+        assert_eq!(
+            find_with("/dev/token", "GET", true),
+            Target::WrongMethod(vec![Method::Post])
+        );
+        assert_eq!(
+            find_with("/v1/query", "POST", true),
+            find("/v1/query", "POST")
         );
     }
 }
