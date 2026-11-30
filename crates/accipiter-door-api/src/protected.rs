@@ -16,7 +16,7 @@ use crate::later::not_yet_available;
 use crate::matching::Target;
 use crate::media::is_acceptable;
 use crate::network_origin::network_origin;
-use crate::presented::presented_token;
+use crate::presented::{BoundRequest, presented_token};
 use crate::responses::problem_of;
 use crate::route::{Method, Version};
 use crate::settings::{ForwardedForHeader, ResourceMetadata};
@@ -32,6 +32,8 @@ pub(crate) struct Door<'a> {
 /// What one request requiring a token carries.
 pub(crate) struct ProtectedRequest<'a> {
     pub(crate) target: &'a Target,
+    pub(crate) method: &'a str,
+    pub(crate) path: &'a str,
     pub(crate) headers: &'a HeaderMap,
     pub(crate) query: Option<&'a str>,
     pub(crate) body: &'a [u8],
@@ -47,7 +49,11 @@ pub(crate) struct ProtectedRequest<'a> {
 /// 501 (API-2.11).
 pub(crate) fn answer(door: &Door<'_>, request: &ProtectedRequest<'_>) -> Response {
     let origin = network_origin(request.headers, door.forwarded_for, request.peer);
-    let presented = presented_token(request.headers, request.query, request.body);
+    let bound = BoundRequest {
+        method: request.method,
+        uri: format!("{}{}", door.metadata.origin(), request.path),
+    };
+    let presented = presented_token(request.headers, request.query, request.body, bound);
     let scopes = match request.target {
         Target::Route(route) => route.scopes(),
         Target::WrongMethod(_) | Target::Unknown => &[],

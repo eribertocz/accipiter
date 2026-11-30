@@ -374,3 +374,35 @@ fn api_2_10_the_forwarded_header_names_the_origin_in_upstream_mode_only() {
         StatusCode::TOO_MANY_REQUESTS
     );
 }
+
+#[test]
+fn idn_10_3_the_door_passes_the_scheme_the_proof_the_method_and_the_uri() {
+    let door = Harness::start(Mode::Direct);
+    let authorization = format!("DPoP {DPOP_TOKEN}");
+    let headers = [
+        ("authorization", authorization.as_str()),
+        ("dpop", DPOP_PROOF),
+        ("content-type", "application/json"),
+    ];
+    let reply = door.send(request("POST", "/v1/query", &headers, "{}"));
+    assert_ne!(reply.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(door.events.codes(), Vec::<&str>::new());
+}
+
+#[test]
+fn idn_10_1_an_invalid_proof_answers_as_an_invalid_token() {
+    let door = Harness::start(Mode::Direct);
+    let authorization = format!("DPoP {DPOP_TOKEN}");
+    let headers = [
+        ("authorization", authorization.as_str()),
+        ("dpop", "another-proof"),
+        ("content-type", "application/json"),
+    ];
+    let reply = door.send(request("POST", "/v1/query", &headers, "{}"));
+    assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(reply.code(), "ACC_IDN_TOKEN_INVALID");
+    assert_eq!(reply.header("www-authenticate"), Some(INVALID_CHALLENGE));
+    assert_eq!(door.events.codes(), ["ACC_IDN_SENDER_PROOF_INVALID"]);
+    let reply = door.send(request("GET", "/v1/requests/abc", &headers, ""));
+    assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
+}

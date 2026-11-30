@@ -15,8 +15,8 @@ mod request_id;
 pub use clock::{Clock, MonotonicInstant, SystemClock, TestClock, UtcTimestamp};
 pub use identity::{
     AccessToken, DroppedScope, EventSink, Identity, IdentityRecord, IdentityRejection, IssuerId,
-    Lane, NameError, Scope, ScopeInsufficient, SecurityEvent, Subject, TokenValidator, UserType,
-    ValidatedIdentity,
+    Lane, NameError, ProofContext, Scope, ScopeInsufficient, SecurityEvent, Subject, TokenScheme,
+    TokenValidator, UserType, ValidatedIdentity,
 };
 pub use randomness::{Randomness, RandomnessError, SeededRandomness, SystemRandomness};
 pub use request_id::{RequestIdError, generate_request_id};

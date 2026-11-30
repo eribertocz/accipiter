@@ -37,6 +37,12 @@ pub enum IdentityRejection {
     KeysUnavailable,
     /// A token of a machine whose client is not declared in `machine_clients` (IDN-8.3).
     MachineNotAllowed,
+    /// A DPoP-bound token without a valid proof, or a token without `cnf` where the issuer
+    /// requires `DPoP` (IDN-10.1, IDN-10.3, IDN-10.4).
+    SenderProofInvalid,
+    /// The `DPoP` scheme for an issuer that does not declare `sender_constraint = "dpop"`: like
+    /// any other scheme, it carries no token (IDN-1.5).
+    TokenMissing,
 }
 
 impl IdentityRejection {
@@ -58,6 +64,8 @@ impl IdentityRejection {
             Self::TokenType => "ACC_IDN_TOKEN_TYPE",
             Self::KeysUnavailable => "ACC_IDN_KEYS_UNAVAILABLE",
             Self::MachineNotAllowed => "ACC_IDN_MACHINE_NOT_ALLOWED",
+            Self::SenderProofInvalid => "ACC_IDN_SENDER_PROOF_INVALID",
+            Self::TokenMissing => "ACC_IDN_TOKEN_MISSING",
         }
     }
 }
@@ -114,6 +122,8 @@ mod tests {
             IdentityRejection::TokenType,
             IdentityRejection::KeysUnavailable,
             IdentityRejection::MachineNotAllowed,
+            IdentityRejection::SenderProofInvalid,
+            IdentityRejection::TokenMissing,
         ];
         for rejection in rejections {
             assert_eq!(rejection.code().split('_').nth(1), Some("IDN"));

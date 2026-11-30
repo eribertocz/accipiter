@@ -14,8 +14,8 @@ use std::time::Duration;
 
 use accipiter_core::{
     AccessToken, Components, EventSink, Identity, IdentityRecord, IdentityRejection, IssuerId,
-    Lane, RequestPath, Scope, SeededRandomness, Subject, TestClock, TokenValidator, UserType,
-    UtcTimestamp, ValidatedIdentity,
+    Lane, ProofContext, RequestPath, Scope, SeededRandomness, Subject, TestClock, TokenScheme,
+    TokenValidator, UserType, UtcTimestamp, ValidatedIdentity,
 };
 use accipiter_door_api::{
     AllowedOrigins, ApiDoorSettings, DoorSwitch, ForwardedForHeader, ResourceMetadata, TlsIdentity,
@@ -48,6 +48,22 @@ pub const FORGED_SIGNATURE: &str = "test-token-forged-signature";
 /// A token invalid by its audience.
 pub const OTHER_AUDIENCE: &str = "test-token-other-audience";
 
+/// A token valid only with the `DPoP` scheme and the one proof [`DPOP_PROOF`], bound to
+/// `POST /v1/query` of the test resource.
+pub const DPOP_TOKEN: &str = "test-token-dpop";
+/// The one proof [`DPOP_TOKEN`] accepts.
+pub const DPOP_PROOF: &str = "test-proof";
+
+/// Whether `proof` is what [`DPOP_TOKEN`] requires.
+fn is_bound(proof: Option<&ProofContext>) -> bool {
+    proof.is_some_and(|proof| {
+        proof.scheme() == TokenScheme::Dpop
+            && proof.expose_proofs() == [DPOP_PROOF]
+            && proof.method() == "POST"
+            && proof.uri() == "https://accipiter.test.example/v1/query"
+    })
+}
+
 /// The test identity: a fixed table of invented tokens.
 struct TestIdentity;
 
@@ -55,10 +71,13 @@ impl TokenValidator for TestIdentity {
     fn validate(
         &self,
         token: &AccessToken,
+        proof: Option<&ProofContext>,
         _now: UtcTimestamp,
     ) -> Result<ValidatedIdentity, IdentityRejection> {
         let scopes: &[Scope] = match token.expose() {
             QUERY_TOKEN => &[Scope::Query],
+            DPOP_TOKEN if is_bound(proof) => &[Scope::Query],
+            DPOP_TOKEN => return Err(IdentityRejection::SenderProofInvalid),
             ALL_TOKEN => &Scope::ALL,
             NO_SCOPE_TOKEN => &[],
             FORGED_SIGNATURE => return Err(IdentityRejection::SignatureInvalid),

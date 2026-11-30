@@ -269,7 +269,7 @@ pub fn at_nanoseconds(nanoseconds: i128) -> UtcTimestamp {
 }
 
 pub fn validate(token: &str) -> Result<ValidatedIdentity, IdentityRejection> {
-    validator().validate(&AccessToken::new(token.to_owned()), at(NOW))
+    validator().validate(&AccessToken::new(token.to_owned()), None, at(NOW))
 }
 
 /// A token of the company issuer, signed with `ed-1`, with these claims.

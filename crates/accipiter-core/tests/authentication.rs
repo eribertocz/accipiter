@@ -9,26 +9,35 @@ use std::time::Duration;
 
 use accipiter_core::{
     AccessToken, AuthenticationFailure, Components, DroppedScope, EventSink, Identity,
-    IdentityRecord, IdentityRejection, IssuerId, Lane, PresentedToken, RequestPath, Scope,
-    SecurityEvent, SeededRandomness, Subject, TestClock, TokenValidator, UserType, UtcTimestamp,
-    ValidatedIdentity,
+    IdentityRecord, IdentityRejection, IssuerId, Lane, PresentedToken, ProofContext, RequestPath,
+    Scope, SecurityEvent, SeededRandomness, Subject, TestClock, TokenScheme, TokenValidator,
+    UserType, UtcTimestamp, ValidatedIdentity,
 };
 
 const ORIGIN: IpAddr = IpAddr::V4(Ipv4Addr::new(198, 51, 100, 7));
 const VALID: &str = "valid-token";
 const ABOVE_CEILING: &str = "token-above-ceiling";
+/// A token with `cnf`: valid only with a proof context (IDN-10.4).
+const BOUND: &str = "token-with-cnf";
+/// A token of an issuer without `DPoP`, presented with the `DPoP` scheme.
+const DPOP_WITHOUT_DPOP: &str = "dpop-scheme-without-dpop";
 
-/// Accepts [`VALID`] and [`ABOVE_CEILING`]; rejects every other token by signature.
+/// Accepts [`VALID`] and [`ABOVE_CEILING`], and [`BOUND`] with a proof context; rejects every
+/// other token by signature.
 struct TestValidator;
 
 impl TokenValidator for TestValidator {
     fn validate(
         &self,
         token: &AccessToken,
+        proof: Option<&ProofContext>,
         _now: UtcTimestamp,
     ) -> Result<ValidatedIdentity, IdentityRejection> {
         let events = match token.expose() {
             VALID => Vec::new(),
+            BOUND if proof.is_some() => Vec::new(),
+            BOUND => return Err(IdentityRejection::SenderProofInvalid),
+            DPOP_WITHOUT_DPOP => return Err(IdentityRejection::TokenMissing),
             ABOVE_CEILING => vec![SecurityEvent::ScopeAboveCeiling(DroppedScope::Foreign)],
             _ => return Err(IdentityRejection::SignatureInvalid),
         };
@@ -99,7 +108,22 @@ fn fixture() -> Fixture {
 }
 
 fn header(text: &str) -> PresentedToken {
-    PresentedToken::Header(AccessToken::new(text.to_owned()))
+    PresentedToken::Header {
+        token: AccessToken::new(text.to_owned()),
+        proof: None,
+    }
+}
+
+fn header_with_proof(text: &str) -> PresentedToken {
+    PresentedToken::Header {
+        token: AccessToken::new(text.to_owned()),
+        proof: Some(ProofContext::new(
+            TokenScheme::Dpop,
+            vec!["proof".to_owned()],
+            "POST".to_owned(),
+            "https://accipiter.test.example/v1/query".to_owned(),
+        )),
+    }
 }
 
 #[test]
@@ -269,4 +293,37 @@ fn idn_6_6_every_listed_scope_is_required_and_the_refusal_is_recorded() {
     assert_eq!(records.len(), 1);
     assert_eq!(records[0].code, "ACC_IDN_SCOPE_INSUFFICIENT");
     assert_eq!(records[0].issuer_id.as_ref().unwrap().as_str(), "company");
+}
+
+#[test]
+fn idn_10_4_a_dpop_bound_token_at_a_door_other_than_the_api_is_rejected() {
+    let fixture = fixture();
+    let request = fixture.path.start().unwrap();
+    let failure = fixture.path.authenticate(&request, ORIGIN, header(BOUND));
+    assert_eq!(failure.unwrap_err(), AuthenticationFailure::TokenInvalid);
+    assert_eq!(fixture.events.codes(), ["ACC_IDN_SENDER_PROOF_INVALID"]);
+    let at_api = fixture
+        .path
+        .authenticate(&request, ORIGIN, header_with_proof(BOUND));
+    assert!(at_api.is_ok());
+}
+
+#[test]
+fn idn_10_2_the_dpop_scheme_without_dpop_is_no_token_and_does_not_count() {
+    let fixture = fixture();
+    let request = fixture.path.start().unwrap();
+    for _ in 0..25 {
+        let failure =
+            fixture
+                .path
+                .authenticate(&request, ORIGIN, header_with_proof(DPOP_WITHOUT_DPOP));
+        assert_eq!(failure.unwrap_err(), AuthenticationFailure::TokenMissing);
+    }
+    assert_eq!(fixture.events.codes()[0], "ACC_IDN_TOKEN_MISSING");
+    assert!(
+        fixture
+            .path
+            .authenticate(&request, ORIGIN, header(VALID))
+            .is_ok()
+    );
 }

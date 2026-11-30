@@ -17,8 +17,9 @@ mod brake;
 pub use accipiter_contracts::RequestId;
 pub use accipiter_ports::{
     AccessToken, Clock, DroppedScope, EventSink, Identity, IdentityRecord, IdentityRejection,
-    IssuerId, Lane, MonotonicInstant, NameError, Randomness, RandomnessError, RequestIdError,
-    Scope, ScopeInsufficient, SecurityEvent, SeededRandomness, Subject, SystemClock,
-    SystemRandomness, TestClock, TokenValidator, UserType, UtcTimestamp, ValidatedIdentity,
+    IssuerId, Lane, MonotonicInstant, NameError, ProofContext, Randomness, RandomnessError,
+    RequestIdError, Scope, ScopeInsufficient, SecurityEvent, SeededRandomness, Subject,
+    SystemClock, SystemRandomness, TestClock, TokenScheme, TokenValidator, UserType, UtcTimestamp,
+    ValidatedIdentity,
 };
 pub use authentication::{AuthenticationFailure, Components, PresentedToken, RequestPath};

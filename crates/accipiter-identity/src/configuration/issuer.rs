@@ -11,6 +11,15 @@ use crate::algorithm::{Algorithm, AlgorithmNameError};
 /// The largest clock tolerance, in seconds (IDN-3.8).
 const MAXIMUM_CLOCK_TOLERANCE_SECONDS: u64 = 300;
 
+/// The proof of possession an issuer requires with its tokens (IDN-10).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SenderConstraint {
+    /// No proof: the token alone is enough (IDN-10.2).
+    None,
+    /// A `DPoP` proof on every request (RFC 9449, IDN-10.3).
+    Dpop,
+}
+
 /// A trusted issuer, with its checked settings.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IssuerSettings {
@@ -32,6 +41,7 @@ pub struct IssuerSettings {
     pub(crate) machine_clients: BTreeSet<String>,
     pub(crate) jwks_uri: Option<String>,
     pub(crate) audience: String,
+    pub(crate) sender_constraint: SenderConstraint,
 }
 
 fn invalid(prefix: &str, key: &str, problem: ConfigurationProblem) -> ConfigurationError {
@@ -106,12 +116,25 @@ fn machine_clients(prefix: &str, raw: &RawIssuer) -> Result<BTreeSet<String>, Co
     Ok(clients.iter().cloned().collect())
 }
 
-fn not_yet_available(prefix: &str, raw: &RawIssuer) -> Result<(), ConfigurationError> {
-    let problem = ConfigurationProblem::NotAvailableInThisVersion;
-    if raw.sender_constraint != RawSenderConstraint::None {
-        return Err(invalid(prefix, "sender_constraint", problem));
+/// The sender constraint; mTLS is out of the MVP, so asking for it is a configuration problem
+/// (IDN-10.6, ADM-2.12).
+fn sender_constraint(
+    prefix: &str,
+    raw: RawSenderConstraint,
+) -> Result<SenderConstraint, ConfigurationError> {
+    match raw {
+        RawSenderConstraint::None => Ok(SenderConstraint::None),
+        RawSenderConstraint::Dpop => Ok(SenderConstraint::Dpop),
+        RawSenderConstraint::Mtls => {
+            let problem = ConfigurationProblem::NotAvailableInThisVersion;
+            Err(invalid(prefix, "sender_constraint", problem))
+        }
     }
+}
+
+fn not_yet_available(prefix: &str, raw: &RawIssuer) -> Result<(), ConfigurationError> {
     if raw.introspection.is_some() {
+        let problem = ConfigurationProblem::NotAvailableInThisVersion;
         return Err(invalid(prefix, "introspection", problem));
     }
     Ok(())
@@ -135,6 +158,7 @@ impl IssuerSettings {
         }
         let roles_claim = raw.roles_claim.as_deref().map(ClaimPath::new);
         let machine_clients = machine_clients(prefix, &raw)?;
+        let sender_constraint = sender_constraint(prefix, raw.sender_constraint)?;
         not_yet_available(prefix, &raw)?;
         Ok(Self {
             id,
@@ -155,6 +179,7 @@ impl IssuerSettings {
             roles_allow: raw.roles_allow.map(|roles| roles.into_iter().collect()),
             roles_map: raw.roles_map,
             jwks_uri: raw.jwks_uri,
+            sender_constraint,
         })
     }
 
