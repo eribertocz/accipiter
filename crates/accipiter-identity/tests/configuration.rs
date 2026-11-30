@@ -184,14 +184,6 @@ fn idn_2_2_functions_of_later_versions_are_refused_rather_than_ignored() {
         problem(&introspection).0,
         "identity.issuers[1].introspection"
     );
-    let development = CONFIGURATION.replacen("resource = ", "dev_issuer = true\nresource = ", 1);
-    assert_eq!(
-        problem(&development),
-        (
-            "identity.dev_issuer".to_owned(),
-            ConfigurationProblem::NotAvailableInThisVersion
-        )
-    );
 }
 
 #[test]

@@ -5,13 +5,16 @@
 //! IDN-8, and verifies the `DPoP` proof of an issuer that requires one (IDN-10).
 //! [`FetchedKeySource`] reads the keys of the issuers over HTTPS and keeps them in memory
 //! (IDN-2.4, IDN-4). The token never appears in any output of this crate (IDN-1.7), and is never
-//! sent to an issuer (IDN-1.8).
+//! sent to an issuer (IDN-1.8). In development mode, [`DevelopmentIssuer`] is the test issuer
+//! (IDN-12); [`Check`] names the checks the permission simulator prints (IDN-13.4).
 
 #![forbid(unsafe_code)]
 
 mod algorithm;
 pub mod base64url;
 mod configuration;
+mod development;
+mod explanation;
 mod fetching;
 mod keys;
 mod sender;
@@ -19,9 +22,11 @@ mod validation;
 
 pub use algorithm::{Algorithm, AlgorithmNameError};
 pub use configuration::{
-    ClaimPath, ConfigurationError, ConfigurationProblem, IdentitySettings, IssuerSettings,
-    RawIdentitySection, RawIssuer, RawSenderConstraint, RawUserType,
+    ClaimPath, ConfigurationError, ConfigurationProblem, Environment, IdentitySettings,
+    IssuerSettings, RawIdentitySection, RawIssuer, RawSenderConstraint, RawUserType,
 };
+pub use development::{DevelopmentIssuer, DevelopmentKeySource};
+pub use explanation::Check;
 pub use fetching::{
     DevelopmentMode, FetchLimits, HttpsResponse, HttpsTransport, HyperTransport,
     HyperTransportError, TransportFailure,
