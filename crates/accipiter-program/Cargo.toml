@@ -30,6 +30,8 @@ accipiter-core.workspace = true
 accipiter-door-api.workspace = true
 accipiter-door-mcp.workspace = true
 accipiter-door-sql.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["signal"] }
 toml.workspace = true
 
 [lints]

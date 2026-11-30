@@ -1,11 +1,15 @@
 //! The configuration: its schema, the validation of its files and the report of
 //! `accipiter check` (ADM-2).
 
+mod form;
 mod key_path;
+mod merged;
 mod problem;
 mod report;
 mod schema;
+mod settings;
 mod validation;
 
-pub use report::check;
+pub use report::{check, load};
 pub use schema::reference as reference_schema;
+pub use settings::Configuration;

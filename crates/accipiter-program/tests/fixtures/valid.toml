@@ -7,6 +7,10 @@ resource = "https://accipiter.example"
 [[identity.issuers]]
 id = "example"
 issuer = "https://login.example/realms/internal"
+user_type = "internal"
+lane = "screen"
+advertise = true
+max_scopes = ["accipiter:query"]
 algorithms = ["ES256"]
 
 [sessions]

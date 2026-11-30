@@ -1,0 +1,357 @@
+//! The constraints of identity and of the API door in the report of `accipiter check` and
+//! `accipiter serve` (ADM-2.9, ADM-2.11, ADM-2.12, IDN-2, IDN-12.3, IDN-12.4, API-2.2, API-2.6).
+
+#[cfg(test)]
+mod common;
+
+use common::{Scratch, run_in};
+
+const INVALID: &str = "ACC_ADM_CONFIG_INVALID\n";
+
+/// A valid configuration with two issuers and the API door in `upstream` mode.
+const BASE: &str = r#"environment = "test"
+
+[identity]
+resource = "https://accipiter.test.example"
+
+[[identity.issuers]]
+id = "company"
+issuer = "https://login.test.example/realms/internal"
+user_type = "internal"
+lane = "screen"
+advertise = true
+max_scopes = ["accipiter:query", "accipiter:admin"]
+
+[[identity.issuers]]
+id = "partners"
+issuer = "https://login.test.example/realms/partners"
+user_type = "external"
+lane = "external"
+advertise = false
+max_scopes = ["accipiter:query"]
+
+[doors.api]
+enabled = true
+listen = "127.0.0.1:8443"
+allowed_origins = ["https://ceyx.test.example"]
+
+[doors.api.tls]
+mode = "upstream"
+"#;
+
+/// The output of `accipiter <command> --config <file>` for a file of `text`.
+fn report(command: &str, name: &str, text: &str) -> (String, i32) {
+    let scratch = Scratch::new(name);
+    scratch.write("accipiter.toml", text);
+    let result = run_in(scratch.path(), &[command, "--config", "accipiter.toml"]);
+    (result.stdout, result.status)
+}
+
+fn check(name: &str, text: &str) -> String {
+    report("check", name, text).0
+}
+
+fn line(key: &str, message: &str, rule: &str) -> String {
+    format!("accipiter.toml: {key}: {message} ({rule})\n{INVALID}")
+}
+
+#[test]
+fn adm_2_11_a_valid_configuration_of_identity_and_the_door_is_ok() {
+    assert_eq!(check("base", BASE), "ok\n");
+}
+
+/// A replacement in [`BASE`] and the line it reports: key, message and rule.
+type Case = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+);
+
+const PARTNERS: &str = "max_scopes = [\"accipiter:query\"]\n\n[doors.api]";
+
+const IDENTITY_CASES: [Case; 12] = [
+    (
+        "\"accipiter:admin\"",
+        "\"accipiter:everything\"",
+        "identity.issuers[0].max_scopes",
+        "not a scope of the service",
+        "IDN-6.1",
+    ),
+    (
+        PARTNERS,
+        "max_scopes = [\"accipiter:admin\"]\n\n[doors.api]",
+        "identity.issuers[1].max_scopes",
+        "scope not allowed for an external issuer",
+        "IDN-2.6",
+    ),
+    (
+        "realms/partners",
+        "realms/internal",
+        "identity.issuers[1].issuer",
+        "issuer address declared twice",
+        "IDN-2.7",
+    ),
+    (
+        "id = \"partners\"",
+        "id = \"company\"",
+        "identity.issuers[1].id",
+        "issuer identifier declared twice",
+        "IDN-2.7",
+    ),
+    (
+        PARTNERS,
+        "max_scopes = []\n[identity.issuers.introspection]\nclient_id = \"a\"\n\n[doors.api]",
+        "identity.issuers[1].introspection",
+        "not yet available",
+        "ADM-2.12",
+    ),
+    (
+        PARTNERS,
+        "max_scopes = []\nsender_constraint = \"mtls\"\n\n[doors.api]",
+        "identity.issuers[1].sender_constraint",
+        "not yet available",
+        "ADM-2.12",
+    ),
+    (
+        "https://login.test.example/realms/internal",
+        "http://login.test.example/i",
+        "identity.issuers[0].issuer",
+        "HTTPS required",
+        "IDN-2.4",
+    ),
+    (
+        PARTNERS,
+        "max_scopes = []\njwks_uri = \"http://keys.test.example\"\n\n[doors.api]",
+        "identity.issuers[1].jwks_uri",
+        "HTTPS required",
+        "IDN-2.4",
+    ),
+    (
+        "lane = \"screen\"\n",
+        "lane = \"screen\"\nalgorithms = [\"HS256\"]\n",
+        "identity.issuers[0].algorithms",
+        "algorithm not allowed",
+        "IDN-3.4",
+    ),
+    (
+        "lane = \"screen\"\n",
+        "lane = \"screen\"\nclock_tolerance_seconds = 301\n",
+        "identity.issuers[0].clock_tolerance_seconds",
+        "clock tolerance above 300 seconds",
+        "IDN-3.8",
+    ),
+    (
+        "id = \"company\"",
+        "id = \"ccccccccccccccccccccccccccccccccc\"",
+        "identity.issuers[0].id",
+        "identifier longer than 32 characters",
+        "IDN-7.6",
+    ),
+    (
+        PARTNERS,
+        "max_scopes = []\nmachine_clients = [\"m\"]\n\n[doors.api]",
+        "identity.issuers[1].machine_clients",
+        "machine clients not allowed for an external issuer",
+        "IDN-8.3",
+    ),
+];
+
+const DOOR_CASES: [Case; 8] = [
+    (
+        "\"https://ceyx.test.example\"",
+        "\"https://*.test.example\"",
+        "doors.api.allowed_origins[0]",
+        "wildcard origin not allowed",
+        "API-2.6",
+    ),
+    (
+        "mode = \"upstream\"",
+        "mode = \"direct\"",
+        "doors.api.tls.mode",
+        "not yet available",
+        "ADM-2.12",
+    ),
+    (
+        "https://accipiter.test.example",
+        "http://accipiter.test.example",
+        "identity.resource",
+        "HTTPS required",
+        "IDN-11.2",
+    ),
+    (
+        "listen = \"127.0.0.1:8443\"\n",
+        "",
+        "doors.api.listen",
+        "required",
+        "ADM-2.9",
+    ),
+    (
+        "listen = \"127.0.0.1:8443\"",
+        "listen = \"localhost\"",
+        "doors.api.listen",
+        "value not allowed",
+        "ADM-2.3",
+    ),
+    (
+        "mode = \"upstream\"",
+        "mode = \"plain\"",
+        "doors.api.tls.mode",
+        "value not allowed",
+        "ADM-2.3",
+    ),
+    (
+        "mode = \"upstream\"\n",
+        "",
+        "doors.api.tls.mode",
+        "required",
+        "ADM-2.9",
+    ),
+    (
+        "environment = \"test\"",
+        "environment = \"staging\"",
+        "environment",
+        "value not allowed",
+        "ADM-2.3",
+    ),
+];
+
+fn assert_cases(prefix: &str, cases: &[Case]) {
+    for (index, (from, to, key, message, rule)) in cases.iter().enumerate() {
+        assert!(BASE.contains(from), "case {index}");
+        let text = BASE.replacen(from, to, 1);
+        let output = check(&format!("{prefix}-{index}"), &text);
+        assert_eq!(output, line(key, message, rule), "case {index}");
+    }
+}
+
+#[test]
+fn adm_2_11_each_identity_constraint_is_one_problem_line() {
+    assert_cases("identity", &IDENTITY_CASES);
+}
+
+#[test]
+fn adm_2_11_each_door_constraint_is_one_problem_line() {
+    assert_cases("door", &DOOR_CASES);
+}
+
+#[test]
+fn adm_2_11_development_mode_constraints_are_problem_lines() {
+    let development = BASE.replacen("[identity]\n", "[identity]\ndev_issuer = true\n", 1);
+    let production = development.replacen("environment = \"test\"\n", "", 1);
+    assert_eq!(
+        check("production", &production),
+        line(
+            "identity.dev_issuer",
+            "development issuer not allowed in production",
+            "IDN-12.3"
+        )
+    );
+    let without_mode = development.replacen("mode = \"upstream\"\n", "", 1);
+    assert_eq!(check("without-mode", &without_mode), "ok\n");
+}
+
+#[test]
+fn idn_12_4_development_mode_listens_only_on_the_loopback_interface() {
+    let development = BASE.replacen("[identity]\n", "[identity]\ndev_issuer = true\n", 1);
+    let everywhere = development.replacen("127.0.0.1:8443", "0.0.0.0:8443", 1);
+    assert_eq!(
+        check("everywhere", &everywhere),
+        line(
+            "doors.api.listen",
+            "development mode listens only on the local interface",
+            "IDN-12.4"
+        )
+    );
+    let loopback_v6 = development.replacen("127.0.0.1:8443", "[::1]:8443", 1);
+    assert_eq!(check("loopback-v6", &loopback_v6), "ok\n");
+}
+
+#[test]
+fn adm_2_9_a_configuration_without_identity_reports_the_resource_as_required() {
+    assert_eq!(
+        check("no-identity", "environment = \"test\"\n"),
+        line("identity.resource", "required", "ADM-2.9")
+    );
+}
+
+#[test]
+fn adm_2_9_every_constraint_problem_is_reported_and_no_value_is_printed() {
+    let text = BASE
+        .replacen(
+            "\"https://ceyx.test.example\"",
+            "\"https://*.secret-origin.example\"",
+            1,
+        )
+        .replacen("\"accipiter:admin\"", "\"secret-scope-value\"", 1);
+    let output = check("several", &text);
+    assert_eq!(
+        output,
+        "accipiter.toml: doors.api.allowed_origins[0]: wildcard origin not allowed (API-2.6)\n\
+         accipiter.toml: identity.issuers[0].max_scopes: not a scope of the service (IDN-6.1)\n\
+         ACC_ADM_CONFIG_INVALID\n"
+    );
+    assert!(!output.contains("secret"));
+}
+
+#[test]
+fn adm_2_9_a_problem_names_the_file_that_defines_its_key() {
+    let scratch = Scratch::new("two-files");
+    let (identity, door) = BASE.split_at(BASE.find("[doors.api]").unwrap());
+    scratch.write(
+        "identity.toml",
+        &identity.replace("environment = \"test\"\n", ""),
+    );
+    scratch.write(
+        "door.toml",
+        &format!("environment = \"test\"\n{door}").replace("upstream", "direct"),
+    );
+    let result = run_in(
+        scratch.path(),
+        &[
+            "check",
+            "--config",
+            "identity.toml",
+            "--config",
+            "door.toml",
+        ],
+    );
+    assert_eq!(
+        result.stdout,
+        format!("door.toml: doors.api.tls.mode: not yet available (ADM-2.12)\n{INVALID}")
+    );
+}
+
+#[test]
+fn adm_2_12_serve_with_an_invalid_configuration_prints_the_report_and_listens_on_nothing() {
+    let text = BASE.replacen("mode = \"upstream\"", "mode = \"direct\"", 1);
+    let (output, status) = report("serve", "serve-invalid", &text);
+    assert_eq!(
+        output,
+        line("doors.api.tls.mode", "not yet available", "ADM-2.12")
+    );
+    assert_eq!(status, 1);
+}
+
+#[test]
+fn idn_12_3_serve_does_not_start_with_the_development_issuer_in_production() {
+    // Attack catalog, row 37.
+    let text = BASE
+        .replacen(
+            "environment = \"test\"\n",
+            "environment = \"production\"\n",
+            1,
+        )
+        .replacen("[identity]\n", "[identity]\ndev_issuer = true\n", 1);
+    let (output, status) = report("serve", "serve-production", &text);
+    assert_eq!(
+        output,
+        line(
+            "identity.dev_issuer",
+            "development issuer not allowed in production",
+            "IDN-12.3"
+        )
+    );
+    assert_eq!(status, 1);
+}
