@@ -49,12 +49,14 @@ fn launch(configuration: Configuration) -> Running {
             let door = start_serving(configuration).await.unwrap();
             let address = door.as_ref().map(|door| door.local_address().unwrap());
             sender.send(address).unwrap();
-            until_stopped(door, async move {
+            let stopped = until_stopped(door, async move {
                 while !flag.load(Ordering::SeqCst) {
                     tokio::time::sleep(Duration::from_millis(10)).await;
                 }
+                Ok(())
             })
             .await;
+            assert_eq!(stopped, Ok(()));
         });
     });
     let address = receiver.recv_timeout(Duration::from_secs(10)).unwrap();
@@ -143,5 +145,23 @@ fn idn_12_4_every_start_in_development_mode_writes_one_warning_line() {
     assert_eq!(
         DEVELOPMENT_WARNING,
         "WARNING: development mode: the test issuer accepts tokens from POST /dev/token; never use it in production\n"
+    );
+}
+
+#[test]
+fn api_2_2_a_stop_signal_that_cannot_be_awaited_is_a_failure() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let stopped = runtime.block_on(until_stopped(None, async { Err(ServeFailure::Signal) }));
+    assert_eq!(stopped, Err(ServeFailure::Signal));
+    assert_eq!(
+        ServeFailure::Signal.line(),
+        "ACC_INTERNAL: cannot wait for the stop signal\n"
+    );
+    assert_eq!(
+        ServeFailure::DoorStopped.line(),
+        "ACC_INTERNAL: the door stopped\n"
     );
 }

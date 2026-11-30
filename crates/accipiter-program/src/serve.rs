@@ -35,6 +35,10 @@ pub enum ServeFailure {
     Randomness,
     /// The runtime cannot be created.
     Runtime,
+    /// The stop signal cannot be awaited: its handler cannot be installed.
+    Signal,
+    /// The door stopped serving by itself.
+    DoorStopped,
 }
 
 impl ServeFailure {
@@ -47,6 +51,8 @@ impl ServeFailure {
             }
             Self::Randomness => "ACC_INTERNAL: the randomness failed\n",
             Self::Runtime => "ACC_INTERNAL: cannot start the runtime\n",
+            Self::Signal => "ACC_INTERNAL: cannot wait for the stop signal\n",
+            Self::DoorStopped => "ACC_INTERNAL: the door stopped\n",
         }
     }
 }
@@ -68,10 +74,11 @@ pub fn run(files: &[PathBuf]) -> Outcome {
             runtime.block_on(async {
                 let door = start_serving(configuration).await?;
                 until_stopped(door, async {
-                    let _ = tokio::signal::ctrl_c().await;
+                    tokio::signal::ctrl_c()
+                        .await
+                        .map_err(|_| ServeFailure::Signal)
                 })
-                .await;
-                Ok(())
+                .await
             })
         });
     match served {
@@ -132,21 +139,30 @@ fn components(identity: IdentitySettings) -> Result<Components, ServeFailure> {
 
 /// Serves `door`, if it listens, until `shutdown` completes; then the listener is closed.
 /// Turned off, nothing listens and only `shutdown` is awaited (API-1.4).
-pub async fn until_stopped(door: Option<ApiDoor>, shutdown: impl Future<Output = ()>) {
+///
+/// # Errors
+///
+/// The error of `shutdown` when the stop signal cannot be awaited, and
+/// [`ServeFailure::DoorStopped`] when the door stops serving by itself (API-2.2).
+pub async fn until_stopped(
+    door: Option<ApiDoor>,
+    shutdown: impl Future<Output = Result<(), ServeFailure>>,
+) -> Result<(), ServeFailure> {
     let mut shutdown = pin!(shutdown);
     let Some(door) = door else {
-        shutdown.await;
-        return;
+        return shutdown.await;
     };
     let mut serving = pin!(door.serve());
     poll_fn(|context| {
-        if shutdown.as_mut().poll(context).is_ready() || serving.as_mut().poll(context).is_ready() {
-            Poll::Ready(())
-        } else {
-            Poll::Pending
+        if let Poll::Ready(stopped) = shutdown.as_mut().poll(context) {
+            return Poll::Ready(stopped);
+        }
+        match serving.as_mut().poll(context) {
+            Poll::Ready(()) => Poll::Ready(Err(ServeFailure::DoorStopped)),
+            Poll::Pending => Poll::Pending,
         }
     })
-    .await;
+    .await
 }
 
 #[cfg(test)]
