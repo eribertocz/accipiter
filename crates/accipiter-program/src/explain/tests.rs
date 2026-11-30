@@ -117,6 +117,33 @@ fn idn_13_4_the_lines_stop_at_the_first_failing_check() {
 }
 
 #[test]
+fn idn_13_4_a_dpop_bound_token_fails_the_sender_check() {
+    let settings = settings("https://a.test.example");
+    let issuer = DevelopmentIssuer::generate(&settings, &SeededRandomness::new(1))
+        .unwrap()
+        .unwrap();
+    let mut attributes = serde_json::Map::new();
+    attributes.insert("cnf".to_owned(), serde_json::json!({"jkt": "thumbprint"}));
+    let request = DevelopmentTokenRequest {
+        subject: "alice".to_owned(),
+        scopes: Vec::new(),
+        roles: Vec::new(),
+        attributes,
+        lifetime_seconds: 600,
+    };
+    let bound = issuer
+        .issue(&request, at(NOW), &SeededRandomness::new(5))
+        .unwrap()
+        .access_token;
+    let outcome = explain(&validator(1), &bound, at(NOW));
+    assert_eq!(
+        outcome.text,
+        checks_until("sender") + "FAIL sender ACC_IDN_SENDER_PROOF_INVALID\n"
+    );
+    assert_eq!(outcome.status, 1);
+}
+
+#[test]
 fn idn_13_3_the_output_never_contains_the_token() {
     for (seed, now) in [(1, NOW), (2, NOW), (1, NOW + 3600)] {
         let token = token(seed, "https://a.test.example");
