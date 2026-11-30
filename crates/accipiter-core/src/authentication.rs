@@ -7,9 +7,9 @@ use std::sync::Arc;
 use accipiter_contracts::RequestId;
 use accipiter_contracts::codes::{ErrorCode, IdentityCause};
 use accipiter_ports::{
-    AccessToken, Clock, EventSink, Identity, IdentityRecord, IdentityRejection, IssuerId,
-    ProofContext, Randomness, RequestIdError, Scope, ScopeInsufficient, TokenValidator,
-    generate_request_id,
+    AccessToken, Clock, DevelopmentToken, DevelopmentTokenIssuer, DevelopmentTokenRequest,
+    EventSink, Identity, IdentityRecord, IdentityRejection, IssuerId, ProofContext, Randomness,
+    RequestIdError, Scope, ScopeInsufficient, TokenValidator, generate_request_id,
 };
 
 use crate::brake::FailureBrake;
@@ -24,6 +24,8 @@ pub struct Components {
     pub validator: Arc<dyn TokenValidator>,
     /// Where identity rejections and events go (IDN-11.9).
     pub events: Arc<dyn EventSink>,
+    /// The test issuer, only in development mode (IDN-12.2).
+    pub development: Option<Arc<dyn DevelopmentTokenIssuer>>,
 }
 
 /// What a request presented as its access token, as the door read it.
@@ -58,6 +60,15 @@ pub enum AuthenticationFailure {
     TokenMissing,
     /// An invalid token, whatever check failed (IDN-11.4).
     TokenInvalid,
+}
+
+/// Why `POST /dev/token` issued no token (IDN-12.7).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DevelopmentTokenFailure {
+    /// The body is not a valid request: 400 `ACC_IDN_DEV_REQUEST_INVALID`.
+    Invalid,
+    /// The token could not be issued: `ACC_INTERNAL`.
+    Internal,
 }
 
 /// The request path of the core: in 0.2.0, its first stage.
@@ -176,6 +187,39 @@ impl RequestPath {
         let now = self.components.clock.now_monotonic();
         self.brake.count_failure(origin, now);
         AuthenticationFailure::TokenInvalid
+    }
+
+    /// Whether the request path offers `POST /dev/token`: only in development mode (IDN-12.7).
+    #[must_use]
+    pub fn offers_development_tokens(&self) -> bool {
+        self.components.development.is_some()
+    }
+
+    /// Issues a token of the test issuer for the body `body` of `POST /dev/token` (IDN-12.7).
+    ///
+    /// # Errors
+    ///
+    /// [`DevelopmentTokenFailure::Invalid`] for an invalid body, recorded in the event sink with
+    /// the test issuer (IDN-11.9); [`DevelopmentTokenFailure::Internal`] outside development mode
+    /// or when the token cannot be issued.
+    pub fn issue_development_token(
+        &self,
+        request_id: &RequestId,
+        body: &[u8],
+    ) -> Result<DevelopmentToken, DevelopmentTokenFailure> {
+        let issuer = self
+            .components
+            .development
+            .as_ref()
+            .ok_or(DevelopmentTokenFailure::Internal)?;
+        let request = DevelopmentTokenRequest::from_json(body).map_err(|invalid| {
+            self.record(invalid.code(), Some(issuer.issuer_id()), request_id);
+            DevelopmentTokenFailure::Invalid
+        })?;
+        let now = self.components.clock.now_utc();
+        issuer
+            .issue(&request, now, self.components.randomness.as_ref())
+            .map_err(|_| DevelopmentTokenFailure::Internal)
     }
 
     fn record(&self, code: &'static str, issuer_id: Option<&IssuerId>, request_id: &RequestId) {
