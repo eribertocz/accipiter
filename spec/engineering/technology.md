@@ -30,6 +30,7 @@ lock file of the repository is the source of truth.
   4. it does not declare itself passively maintained or abandoned;
   5. the maintainer approves it in `deny.toml`.
 - **TEC-2.2.** If no dependency meets TEC-2.1, the function is implemented inside Accipiter, with tests against vectors published by the standard or by the reference implementation. **Cryptographic primitives are never implemented:** only formats around them.
+- **TEC-2.4.** **Own projects not on crates.io.** A crate of an Ornis project that is not published on crates.io (today `menura-core`) is taken from its public GitHub repository by `git` and an exact commit (`rev`), never a branch or a tag alone. `deny.toml` allows exactly that repository in `allow-git`, and no other. When the project publishes the crate on crates.io, Accipiter moves to the published version.
 - **TEC-2.3.** Indirect dependencies are checked with the same tools (TEC-5), and a known vulnerability in any of them blocks CI.
 
 ## TEC-3 Direct dependencies
@@ -47,7 +48,7 @@ lock file of the repository is the source of truth.
 | DuckDB | `duckdb` (`bundled`) | The one Menura pins | DuckDB project | Yes |
 | ClickHouse | `clickhouse` | 0.15 | ClickHouse | Yes |
 | Object storage | `object_store` | 0.12 | Apache Arrow | Yes |
-| Semantic compiler | `menura-core` | 1.2.0 onward | Own project | — |
+| Semantic compiler | `menura-core` | 1.2.2 (git tag `v1.2.2`, commit `eee4a1b059b37b569ba2580816ba82cced80f5be`) | Own project; not on crates.io (TEC-2.4) | — |
 | In-memory cache | `moka` | 0.12 | moka-rs organization; used by crates.io | Yes, by wide use |
 | Observability | `tracing` | 0.1 | Tokio project | Yes |
 | HTTP server and client | `hyper`, `hyper-util`, `http` | 1.x, 0.1, 1.x | Hyperium project | Yes |
