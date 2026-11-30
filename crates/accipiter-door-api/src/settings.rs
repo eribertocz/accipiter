@@ -101,7 +101,10 @@ impl ForwardedForHeader {
     pub fn new(name: &str) -> Result<Self, SettingsError> {
         HeaderName::from_bytes(name.as_bytes())
             .map(Self)
-            .map_err(|_| SettingsError::new("doors.api.tls.forwarded_for_header".to_owned()))
+            .map_err(|_| {
+                let key = "doors.api.tls.forwarded_for_header".to_owned();
+                SettingsError::new(key, SettingsProblem::ValueNotAllowed)
+            })
     }
 
     /// The header name.
@@ -110,21 +113,62 @@ impl ForwardedForHeader {
     }
 }
 
+/// What is wrong with a setting of the door. No variant carries the value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SettingsProblem {
+    /// An allowed origin holds a wildcard (API-2.6).
+    WildcardOrigin,
+    /// `identity.resource` is not an HTTPS address a `WWW-Authenticate` parameter can carry
+    /// (IDN-11.2).
+    HttpsRequired,
+    /// A value outside its form, such as a header name (ADM-2.3).
+    ValueNotAllowed,
+}
+
+impl SettingsProblem {
+    /// The fixed message of the configuration report (ADM-2.11).
+    #[must_use]
+    pub const fn message(self) -> &'static str {
+        match self {
+            Self::WildcardOrigin => "wildcard origin not allowed",
+            Self::HttpsRequired => "HTTPS required",
+            Self::ValueNotAllowed => "value not allowed",
+        }
+    }
+
+    /// The identifier of the rule the problem breaks (ADM-2.11).
+    #[must_use]
+    pub const fn rule(self) -> &'static str {
+        match self {
+            Self::WildcardOrigin => "API-2.6",
+            Self::HttpsRequired => "IDN-11.2",
+            Self::ValueNotAllowed => "ADM-2.3",
+        }
+    }
+}
+
 /// An invalid setting of the door: Accipiter does not start (`ACC_ADM_CONFIG_INVALID`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SettingsError {
     key: String,
+    problem: SettingsProblem,
 }
 
 impl SettingsError {
-    pub(crate) const fn new(key: String) -> Self {
-        Self { key }
+    pub(crate) const fn new(key: String, problem: SettingsProblem) -> Self {
+        Self { key, problem }
     }
 
     /// The configuration key of the invalid value, for example `doors.api.allowed_origins[0]`.
     #[must_use]
     pub fn key(&self) -> &str {
         &self.key
+    }
+
+    /// What is wrong with the value.
+    #[must_use]
+    pub const fn problem(&self) -> SettingsProblem {
+        self.problem
     }
 
     /// The code of the registry: `ACC_ADM_CONFIG_INVALID`.
@@ -136,7 +180,7 @@ impl SettingsError {
 
 impl fmt::Display for SettingsError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "the setting {} is invalid", self.key)
+        write!(formatter, "{}: {}", self.key, self.problem.message())
     }
 }
 

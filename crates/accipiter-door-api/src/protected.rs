@@ -56,7 +56,7 @@ pub(crate) fn answer(door: &Door<'_>, request: &ProtectedRequest<'_>) -> Respons
     let presented = presented_token(request.headers, request.query, request.body, bound);
     let scopes = match request.target {
         Target::Route(route) => route.scopes(),
-        Target::WrongMethod(_) | Target::Unknown => &[],
+        Target::WrongMethod(_) | Target::Unknown | Target::DevelopmentToken => &[],
     };
     let address = door.metadata.address();
     let identity = match door
@@ -69,7 +69,7 @@ pub(crate) fn answer(door: &Door<'_>, request: &ProtectedRequest<'_>) -> Respons
         }
     };
     let route = match request.target {
-        Target::Unknown => {
+        Target::Unknown | Target::DevelopmentToken => {
             return problem_of(ErrorCode::ApiNotFound, request.request_id, Map::new());
         }
         Target::WrongMethod(methods) => return method_not_allowed(methods, request.request_id),

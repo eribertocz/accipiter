@@ -14,7 +14,8 @@ use axum::response::Response;
 use serde_json::Map;
 
 use crate::cors::{WebOrigin, decorate, is_preflight, preflight, web_origin};
-use crate::matching::{Target, find};
+use crate::development_token::DevelopmentRequest;
+use crate::matching::{Target, find_with};
 use crate::open_functions::{OpenFunction, OpenRequest};
 use crate::protected::{Door, ProtectedRequest};
 use crate::responses::{bare, finish, problem_of};
@@ -54,9 +55,10 @@ pub(crate) async fn handle(State(connection): State<Connection>, request: Reques
     };
     let (parts, body) = request.into_parts();
     let origin = web_origin(&parts.headers, &shared.allowed_origins);
-    let target = find(
+    let target = find_with(
         requested_path(parts.uri.path(), &shared.metadata),
         parts.method.as_str(),
+        shared.path.offers_development_tokens(),
     );
     let mut response = if is_preflight(&parts.method, &parts.headers) {
         match origin {
@@ -96,6 +98,15 @@ fn respond(
 ) -> Response {
     let shared = connection.shared.as_ref();
     let query = parts.uri.query();
+    if *target == Target::DevelopmentToken {
+        let request = DevelopmentRequest {
+            headers: &parts.headers,
+            query,
+            body,
+            request_id,
+        };
+        return crate::development_token::answer(&shared.path, &request);
+    }
     if let Target::Route(route) = target
         && let Some(function) = OpenFunction::of(*route)
     {
