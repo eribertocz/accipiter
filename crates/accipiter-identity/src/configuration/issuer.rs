@@ -30,6 +30,16 @@ pub(crate) enum AttributeMapping {
     Unregistered,
 }
 
+/// A claim that marks a machine token when its value begins with a prefix (IDN-8.3), for
+/// providers that do not mark it with `sub` equal to `client_id`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MachineMarker {
+    /// `machine_claim`.
+    pub(crate) claim: ClaimPath,
+    /// `machine_claim_prefix`.
+    pub(crate) prefix: String,
+}
+
 /// A trusted issuer, with its checked settings.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IssuerSettings {
@@ -49,6 +59,7 @@ pub struct IssuerSettings {
     pub(crate) roles_map: BTreeMap<String, String>,
     pub(crate) attributes: AttributeMapping,
     pub(crate) machine_clients: BTreeSet<String>,
+    pub(crate) machine_marker: Option<MachineMarker>,
     pub(crate) jwks_uri: Option<String>,
     pub(crate) audience: String,
     pub(crate) sender_constraint: SenderConstraint,
@@ -136,6 +147,7 @@ fn checks(prefix: &str, raw: &RawIssuer, mode: DevelopmentMode) -> Vec<Configura
         problems.push(invalid(prefix, "clock_tolerance_seconds", problem));
     }
     problems.extend(machine_clients(prefix, raw).err());
+    problems.extend(machine_marker(prefix, raw).err());
     problems.extend(sender_constraint(prefix, raw.sender_constraint).err());
     problems.extend(not_yet_available(prefix, raw).err());
     problems
@@ -150,6 +162,31 @@ fn machine_clients(prefix: &str, raw: &RawIssuer) -> Result<BTreeSet<String>, Co
         return Err(invalid(prefix, "machine_clients", problem));
     }
     Ok(clients.iter().cloned().collect())
+}
+
+/// `machine_claim` and `machine_claim_prefix`, declared together or not at all; one without the
+/// other is `required` on the missing key (IDN-8.3, ADM-2.9).
+fn machine_marker(
+    prefix: &str,
+    raw: &RawIssuer,
+) -> Result<Option<MachineMarker>, ConfigurationError> {
+    match (&raw.machine_claim, &raw.machine_claim_prefix) {
+        (None, None) => Ok(None),
+        (Some(claim), Some(claim_prefix)) => Ok(Some(MachineMarker {
+            claim: ClaimPath::new(claim),
+            prefix: claim_prefix.clone(),
+        })),
+        (Some(_), None) => Err(invalid(
+            prefix,
+            "machine_claim_prefix",
+            ConfigurationProblem::Required,
+        )),
+        (None, Some(_)) => Err(invalid(
+            prefix,
+            "machine_claim",
+            ConfigurationProblem::Required,
+        )),
+    }
 }
 
 /// The sender constraint; mTLS is out of the MVP, so asking for it is a configuration problem
@@ -204,6 +241,7 @@ impl IssuerSettings {
             return Err(problems);
         };
         let machine_clients = raw.machine_clients.iter().flatten().cloned().collect();
+        let machine_marker = machine_marker(prefix, &raw).ok().flatten();
         let sender_constraint = match raw.sender_constraint {
             RawSenderConstraint::Dpop => SenderConstraint::Dpop,
             RawSenderConstraint::None | RawSenderConstraint::Mtls => SenderConstraint::None,
@@ -216,6 +254,7 @@ impl IssuerSettings {
             max_scopes,
             roles_claim: raw.roles_claim.as_deref().map(ClaimPath::new),
             machine_clients,
+            machine_marker,
             attributes: attributes(raw.attributes),
             audience: raw.expected_audience.unwrap_or_else(|| resource.to_owned()),
             issuer: raw.issuer,

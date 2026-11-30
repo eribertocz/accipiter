@@ -12,7 +12,7 @@ use accipiter_ports::{
 };
 use serde_json::{Map, Value};
 
-use crate::configuration::{AttributeMapping, IssuerSettings};
+use crate::configuration::{AttributeMapping, IssuerSettings, MachineMarker};
 
 type Claims = Map<String, Value>;
 
@@ -108,22 +108,43 @@ fn actor(claims: &Claims) -> Result<Option<String>, IdentityRejection> {
     }
 }
 
+/// Whether the claim of `machine_claim` begins with `machine_claim_prefix` (IDN-8.3). A value
+/// that is present but not a string makes the token malformed (IDN-3.2).
+fn marked_as_machine(
+    marker: Option<&MachineMarker>,
+    claims: &Claims,
+) -> Result<bool, IdentityRejection> {
+    let Some(marker) = marker else {
+        return Ok(false);
+    };
+    match marker.claim.find(claims) {
+        None => Ok(false),
+        Some(Value::String(text)) => Ok(text.starts_with(&marker.prefix)),
+        Some(_) => Err(IdentityRejection::TokenMalformed),
+    }
+}
+
 /// The user type (IDN-8.3): that of the issuer, or `machine` for a client of `machine_clients`.
 ///
-/// In an `internal` or `external` issuer, a token whose `sub` equals its `client_id` is a token
-/// of a machine (RFC 9068, section 2.2), rejected unless its client is in `machine_clients`.
+/// In an `internal` or `external` issuer, a token of a machine is rejected unless its client is
+/// in `machine_clients`: one whose `sub` equals its `client_id` (RFC 9068, section 2.2), or one
+/// marked by the issuer's `machine_claim` and `machine_claim_prefix`. A token without
+/// `client_id` has no client in `machine_clients`.
 fn user_type(
     issuer: &IssuerSettings,
     claims: &Claims,
     subject: &Subject,
 ) -> Result<UserType, IdentityRejection> {
-    let Some(client) = optional_text(claims, "client_id")? else {
-        return Ok(issuer.user_type);
-    };
-    if issuer.machine_clients.contains(&client) {
+    let marked = marked_as_machine(issuer.machine_marker.as_ref(), claims)?;
+    let client = optional_text(claims, "client_id")?;
+    if client
+        .as_ref()
+        .is_some_and(|client| issuer.machine_clients.contains(client))
+    {
         return Ok(UserType::Machine);
     }
-    if issuer.user_type != UserType::Machine && client == subject.as_str() {
+    let machine = marked || client.as_deref() == Some(subject.as_str());
+    if issuer.user_type != UserType::Machine && machine {
         return Err(IdentityRejection::MachineNotAllowed);
     }
     Ok(issuer.user_type)

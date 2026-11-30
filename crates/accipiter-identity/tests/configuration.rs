@@ -177,6 +177,32 @@ fn idn_8_3_machine_clients_in_an_external_issuer_need_allow_external_machines() 
 }
 
 #[test]
+fn idn_8_3_machine_claim_and_machine_claim_prefix_are_declared_together() {
+    let only_claim = with_partner_line("machine_claim = \"preferred_username\"");
+    assert_eq!(
+        problem(&only_claim),
+        (
+            "identity.issuers[1].machine_claim_prefix".to_owned(),
+            ConfigurationProblem::Required
+        )
+    );
+    let only_prefix = with_partner_line("machine_claim_prefix = \"service-account-\"");
+    assert_eq!(
+        problem(&only_prefix),
+        (
+            "identity.issuers[1].machine_claim".to_owned(),
+            ConfigurationProblem::Required
+        )
+    );
+    assert_eq!(ConfigurationProblem::Required.message(), "required");
+    assert_eq!(ConfigurationProblem::Required.rule(), "ADM-2.9");
+    let both = with_partner_line(
+        "machine_claim = \"preferred_username\"\nmachine_claim_prefix = \"service-account-\"",
+    );
+    assert!(IdentitySettings::from_raw(raw(&both)).is_ok());
+}
+
+#[test]
 fn idn_2_2_functions_of_later_versions_are_refused_rather_than_ignored() {
     let introspection =
         format!("{CONFIGURATION}\n[identity.issuers.introspection]\nclient_id = \"accipiter\"\n");

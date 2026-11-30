@@ -30,6 +30,9 @@ pub enum ConfigurationProblem {
     HttpsRequired,
     /// `identity.dev_issuer = true` with `environment = "production"` (IDN-12.3).
     DevelopmentIssuerInProduction,
+    /// A key that must be declared with another one is missing: `machine_claim` and
+    /// `machine_claim_prefix` go together (IDN-8.3, ADM-2.9).
+    Required,
 }
 
 impl ConfigurationProblem {
@@ -48,6 +51,7 @@ impl ConfigurationProblem {
             Self::NotAvailableInThisVersion => "not yet available",
             Self::HttpsRequired => "HTTPS required",
             Self::DevelopmentIssuerInProduction => "development issuer not allowed in production",
+            Self::Required => "required",
         }
     }
 
@@ -65,6 +69,7 @@ impl ConfigurationProblem {
             Self::NotAvailableInThisVersion => "ADM-2.12",
             Self::HttpsRequired => "IDN-2.4",
             Self::DevelopmentIssuerInProduction => "IDN-12.3",
+            Self::Required => "ADM-2.9",
         }
     }
 }

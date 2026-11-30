@@ -4,8 +4,10 @@
 
 mod common;
 
-use accipiter_identity::{GRANT_AUTHENTICATED_TO_ALL, JwtValidator};
-use accipiter_ports::{AccessToken, DroppedScope, Scope, SecurityEvent, TokenValidator, UserType};
+use accipiter_identity::{GRANT_AUTHENTICATED_TO_ALL, IdentitySettings, JwtValidator};
+use accipiter_ports::{
+    AccessToken, DroppedScope, IdentityRejection, Scope, SecurityEvent, TokenValidator, UserType,
+};
 use common::*;
 use serde_json::json;
 
@@ -374,6 +376,68 @@ fn idn_8_3_a_machine_token_outside_machine_clients_is_rejected() {
         validate(&declared).unwrap().identity.user_type,
         UserType::Machine
     );
+}
+
+/// The company issuer with the Keycloak marker of service accounts (IDN-8.3).
+fn validate_marked(claims: &serde_json::Value) -> Result<UserType, IdentityRejection> {
+    let marker = "machine_clients = [\"weekly-report\"]\n\
+                  machine_claim = \"preferred_username\"\n\
+                  machine_claim_prefix = \"service-account-\"";
+    let text = CONFIGURATION.replace("machine_clients = [\"weekly-report\"]", marker);
+    let settings = IdentitySettings::from_raw(raw(&text)).unwrap();
+    let token = AccessToken::new(company_token(&claims_with(claims)));
+    JwtValidator::new(settings, keys())
+        .validate(&token, None, at(NOW))
+        .map(|validated| validated.identity.user_type)
+}
+
+#[test]
+fn idn_8_3_a_token_marked_by_machine_claim_outside_machine_clients_is_rejected() {
+    let marked = json!({"client_id": "nightly-export",
+                        "preferred_username": "service-account-nightly-export"});
+    assert_eq!(
+        validate_marked(&marked),
+        Err(IdentityRejection::MachineNotAllowed)
+    );
+    let without_client = json!({"preferred_username": "service-account-nightly-export"});
+    assert_eq!(
+        validate_marked(&without_client),
+        Err(IdentityRejection::MachineNotAllowed)
+    );
+    let person = json!({"client_id": "portal", "preferred_username": "alice"});
+    assert_eq!(validate_marked(&person), Ok(UserType::Internal));
+    let inner = json!({"client_id": "portal", "preferred_username": "alice-service-account-"});
+    assert_eq!(validate_marked(&inner), Ok(UserType::Internal));
+    assert_eq!(
+        validate(&company_token(&claims_with(&marked)))
+            .unwrap()
+            .identity
+            .user_type,
+        UserType::Internal
+    );
+}
+
+#[test]
+fn idn_8_3_a_token_marked_by_machine_claim_in_machine_clients_is_a_machine() {
+    let marked = json!({"client_id": "weekly-report",
+                        "preferred_username": "service-account-weekly-report"});
+    assert_eq!(validate_marked(&marked), Ok(UserType::Machine));
+}
+
+#[test]
+fn idn_8_3_a_machine_claim_that_is_not_a_string_is_malformed() {
+    for value in [
+        json!(["service-account-x"]),
+        json!(7),
+        json!({"name": "x"}),
+        json!(true),
+    ] {
+        let claims = json!({"client_id": "weekly-report", "preferred_username": value});
+        assert_eq!(
+            validate_marked(&claims),
+            Err(IdentityRejection::TokenMalformed)
+        );
+    }
 }
 
 #[test]

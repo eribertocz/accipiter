@@ -99,6 +99,13 @@ pub struct RawIssuer {
     /// `machine_clients`.
     #[serde(default)]
     pub machine_clients: Option<Vec<String>>,
+    /// `machine_claim`: the claim path that marks a machine token, with `machine_claim_prefix`
+    /// (IDN-8.3).
+    #[serde(default)]
+    pub machine_claim: Option<String>,
+    /// `machine_claim_prefix`: how the value of `machine_claim` begins in a machine token.
+    #[serde(default)]
+    pub machine_claim_prefix: Option<String>,
     /// `sender_constraint`, `none` by default.
     #[serde(default)]
     pub sender_constraint: RawSenderConstraint,
