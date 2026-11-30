@@ -69,6 +69,24 @@ conformance *id:
     @{{run}} manifest-provenance "python3 scripts/ci/check_manifest_provenance.py"
     @cargo run --quiet --locked -p accipiter-conformance -- {{id}}
 
+# The attack-catalog rows against the real Keycloak and Ory Hydra (TST-3.2). It runs when both
+# containers, `accipiter-keycloak` and `accipiter-hydra`, are running, as the `identity-providers`
+# job of CI starts them; otherwise it prints one skip line. After the check, one `observed` line
+# per real token gives its `typ` and the names of its header members and claims, never a value.
+identity-providers:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    running="$(docker inspect --format '{{{{.State.Running}}' accipiter-keycloak accipiter-hydra 2>/dev/null | grep -c '^true$')"
+    if [ "$running" != 2 ]; then
+        echo "skip identity-providers (the accipiter-keycloak and accipiter-hydra containers are not running)"
+        exit 0
+    fi
+    tests="cargo test --locked -p accipiter-identity --test identity_providers"
+    {{run}} identity-providers "$tests -- --ignored --skip tst_3_2"
+    status=$?
+    $tests --quiet tst_3_2 -- --ignored --nocapture 2>/dev/null | grep '^observed ' || true
+    exit "$status"
+
 # The traceability table of the version in progress, in `target/traceability.md`, never
 # committed (TST-1.4, CFS-6.3).
 traceability:
