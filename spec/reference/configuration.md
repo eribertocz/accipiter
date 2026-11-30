@@ -110,6 +110,8 @@ scope_claim = "scope"
 roles_claim = "realm_access.roles"
 roles_allow = ["zone_analyst", "management", "auditor"]
 machine_clients = ["weekly-report"]
+machine_claim = "preferred_username"        # IDN-8.3, with machine_claim_prefix
+machine_claim_prefix = "service-account-"
 sender_constraint = "none"            # none | dpop | mtls
 
 [identity.issuers.roles_map]
