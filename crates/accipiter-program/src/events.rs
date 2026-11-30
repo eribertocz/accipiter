@@ -10,7 +10,8 @@ use accipiter_core::{EventSink, IdentityRecord};
 pub struct StandardErrorSink;
 
 /// The line of `record`: `<code> issuer=<issuer_id or -> request_id=<request_id>`, and nothing
-/// else (IDN-11.9).
+/// else (IDN-11.9). No claim value or token can appear: [`IdentityRecord`] holds only a code of
+/// the registry, an issuer identifier and a request identifier.
 pub fn line(record: &IdentityRecord) -> String {
     let issuer = record
         .issuer_id

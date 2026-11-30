@@ -118,8 +118,17 @@ fn door(
     if !door_enabled(table) {
         return Some(DoorSwitch::Off);
     }
-    let api = table_at(table, "doors").and_then(|doors| table_at(doors, "api"))?;
-    let listen: SocketAddr = api.get("listen")?.as_str()?.parse().ok()?;
+    let api = table_at(table, "doors").and_then(|doors| table_at(doors, "api"));
+    let listen = api
+        .and_then(|api| api.get("listen"))
+        .and_then(Value::as_str)
+        .and_then(|listen| listen.parse::<SocketAddr>().ok());
+    // The form stage reports a missing or malformed `listen` first; a problem is pushed here
+    // too, so that the report never ends without a line.
+    let (Some(api), Some(listen)) = (api, listen) else {
+        found.push(("doors.api.listen".to_owned(), Problem::Required));
+        return None;
+    };
     if development_mode(table) && !listen.ip().is_loopback() {
         found.push(("doors.api.listen".to_owned(), Problem::LoopbackRequired));
     }
