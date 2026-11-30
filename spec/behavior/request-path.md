@@ -34,7 +34,14 @@ Standards and contracts this file relies on:
 
 - **REC-2.1.** The request is an `accipiter.request` document (`contracts/request.md`). The three doors build it from their own input; the core receives only this document.
 - **REC-2.2.** The question goes in `query` (the wide-table form of Menura) or in `sql` (the SQL form of Menura), exactly one of the two. Accipiter MUST NOT interpret, complete or correct its content: it hands it to Menura as it arrived.
-- **REC-2.3.** An unknown field in the request MUST be rejected. Fields are never ignored silently.
+- **REC-2.3.** An unknown field in the request MUST be rejected. Fields are never ignored silently. Stage 1 checks the request in this order, and the first check that fails answers, with `location` as a JSON Pointer into the request (ERR-2.2):
+  1. size (REC-2.5): `ACC_REC_REQUEST_TOO_LARGE`, without `location`;
+  2. a JSON object in UTF-8: `ACC_REC_REQUEST_MALFORMED`, `location` `""`;
+  3. `contract`, then `contract_version`: `ACC_REC_REQUEST_MALFORMED` on `/contract` or `/contract_version`. The versions accepted are `1.0.0` up to the highest `1.x.y` of `accipiter.request` that the running version publishes (`1.0.0` in 0.3.0); any other value is not supported (CON-1.4);
+  4. unknown fields: `ACC_REC_REQUEST_MALFORMED` on the first unknown member in the lexicographic order of member names;
+  5. the type and form of each known field, in the order of `contracts/request.md`: `ACC_REC_REQUEST_MALFORMED` on that field;
+  6. exactly one of `query` and `sql` (REC-2.2): `ACC_REC_QUERY_OR_SQL`, `location` `""`;
+  7. fields of later versions: `session` (0.4.0), `idempotency_key` (0.11.0) and `allow_background = true` (0.11.0) answer `ACC_NOT_YET_AVAILABLE` on that field, with `operation` `query` and `available_in` (API-2.11). `allow_background = false` is the default and is accepted.
 - **REC-2.4.** The request MUST NOT be able to set: roles, attributes, subject, actor, dialect, data source, model version, table versions, or limits above those of its lane. Those values come from the identity, the session and the configuration.
 - **REC-2.5.** The request has a maximum size of 1 MiB **[Default]**. It is checked before parsing.
 - **REC-2.6.** `time_zone`, if missing, takes the business time zone (`business_time_zone`, mandatory in the configuration). If present, it MUST be an IANA name; Menura validates it (`EQRY-02`).
