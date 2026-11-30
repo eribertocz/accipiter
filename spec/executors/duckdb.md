@@ -93,7 +93,6 @@ practice, per query.
 [executors.duckdb]
 mode = "workers"                      # workers | in_process (EXD-1.6)
 allow_in_process_in_production = false
-temp_root = "/var/lib/accipiter/tmp"
 cancel_grace_seconds = 5
 worker_max_queries = 10000
 worker_max_lifetime_seconds = 86400

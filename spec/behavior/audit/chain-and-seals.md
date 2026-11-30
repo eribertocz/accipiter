@@ -43,8 +43,9 @@ seal_max_delay_seconds = 3600
 sealed_key = "secret:accipiter_audit_master_key"
 seal_signing_key = "secret:accipiter_audit_seal_key"
 
-[audit.store]                         # durable store (architecture/storage.md)
-[audit.seal_store]                    # separate place, other credentials
+[audit.store]                         # takes no key: the audit log lives in [storage.durable] (OPS-2.1)
+[audit.seal_store]                    # takes no key: the seals live in [storage.seals] (OPS-2.1)
+
 [audit.forward]                       # optional (AUD-8.6)
 ```
 

@@ -107,6 +107,7 @@ status (ERR-3). Menura codes are delivered unchanged and are not listed here (ER
 | `ACC_NOT_YET_AVAILABLE` | Event (no error to the client); `not_implemented` | This function is not available in this version., RDM-4.1 | [`behavior/errors.md`](../behavior/errors.md), [`roadmap.md`](../roadmap.md) |
 | `ACC_OPS_SEALS_NOT_SEPARATE` | Does not start | OPS-2.1 | [`architecture/storage.md`](../architecture/storage.md) |
 | `ACC_OPS_SECRETS_PERMISSIONS` | Does not start | OPS-4.1 | [`architecture/secrets-and-keys.md`](../architecture/secrets-and-keys.md) |
+| `ACC_OPS_SECRET_INVALID` | Does not start | OPS-4.1a | [`architecture/secrets-and-keys.md`](../architecture/secrets-and-keys.md) |
 | `ACC_OPS_STORAGE_FULL` | `unavailable` | OPS-2.6 | [`architecture/storage.md`](../architecture/storage.md) |
 | `ACC_OPS_STORAGE_UNAVAILABLE` | `unavailable` | OPS-2 | [`architecture/storage.md`](../architecture/storage.md) |
 | `ACC_RCP_MALFORMED` | `invalid_request` | RCP-6.2 | [`behavior/receipt/levels-and-functions.md`](../behavior/receipt/levels-and-functions.md) |

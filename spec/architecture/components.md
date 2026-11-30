@@ -36,20 +36,20 @@ executor-duckdb ← worker  (binary of the worker processes)
 | `accipiter-contracts` | Types and schemas of the `accipiter.*` contracts (CON-1.2) |
 | `accipiter-ports` | The interfaces between the core and each component, plus the clock and randomness |
 | `accipiter-identity` | Validate access tokens and produce the identity |
-| `accipiter-session` | Session tickets and adoption of publications |
-| `accipiter-semantic` | Call Menura through its public functions |
+| `accipiter-session` | Session tickets and adoption of publications, including reading the Mergus catalog |
+| `accipiter-semantic` | Call Menura through its public functions; the model registry and the active-model pointer |
 | `accipiter-limits` | Lanes, queues, quotas and circuit breakers |
 | `accipiter-cache` | The two cache tiers |
 | `accipiter-receipt` | Build, sign and verify receipts; the result fingerprint |
 | `accipiter-audit` | Record, chain, seal and verify the audit log |
 | `accipiter-catalog` | Discover |
 | `accipiter-jobs` | Jobs |
-| `accipiter-storage` | Storage places (OPS-2) |
+| `accipiter-storage` | Storage places (OPS-2) and the secrets directory, with its permission check (OPS-4.1, TEC-1.7) |
 | `accipiter-executor-duckdb` | DuckDB executor and its worker processes |
 | `accipiter-executor-clickhouse` | ClickHouse executor |
 | `accipiter-core` | The request path, using only the interfaces of `ports` |
 | `accipiter-door-api`, `accipiter-door-mcp`, `accipiter-door-sql` | One door each |
-| `accipiter-program` | Configuration, start-up and command line (binary `accipiter`) |
+| `accipiter-program` | Configuration, start-up, command line and the OTLP export of telemetry (binary `accipiter`) |
 | `accipiter-worker` | Binary of one worker process |
 | `accipiter-conformance`, `accipiter-benchmarks` | Test tooling; never shipped |
 
