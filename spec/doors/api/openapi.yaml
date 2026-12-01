@@ -104,7 +104,21 @@ paths:
           description: Status
           content:
             application/json:
-              schema: *id002
+              schema: &requestStatus
+                type: object
+                required: [request_id, status, queue_position, rows_sent, bytes_sent, error]
+                properties:
+                  request_id: {type: string, format: uuid}
+                  status:
+                    type: string
+                    enum: [queued, running, succeeded, failed, cancelled]
+                  queue_position: {type: [integer, 'null'], minimum: 0}
+                  rows_sent: {type: integer, minimum: 0}
+                  bytes_sent: {type: integer, minimum: 0}
+                  error:
+                    oneOf:
+                    - type: 'null'
+                    - $ref: ../../contracts/schemas/error.schema.json
         default: *id001
     delete:
       operationId: cancelRequest
@@ -115,8 +129,16 @@ paths:
       x-accipiter-stated-in: doors/api/query.md
       parameters: *id003
       responses:
+        '202':
+          description: Cancellation requested
+          content:
+            application/json:
+              schema: *requestStatus
         '200':
-          description: Cancelled
+          description: The request had already ended; its final status
+          content:
+            application/json:
+              schema: *requestStatus
         default: *id001
   /v1/requests/{id}/result:
     get:
@@ -869,7 +891,32 @@ paths:
           description: Registered versions
           content:
             application/json:
-              schema: *id002
+              schema:
+                type: object
+                required: [models]
+                properties:
+                  models:
+                    type: array
+                    items: &modelEntry
+                      type: object
+                      required: [version, label, registered_at, registered_by, status, proposed_by, approved_by, activations]
+                      properties:
+                        version: {type: string}
+                        label: {type: [string, 'null']}
+                        registered_at: {type: string, format: date-time}
+                        registered_by: {type: string}
+                        status: {type: string}
+                        proposed_by: {type: [string, 'null']}
+                        approved_by: {type: [string, 'null']}
+                        activations:
+                          type: array
+                          items:
+                            type: object
+                            required: [activated_at, activated_by, deactivated_at]
+                            properties:
+                              activated_at: {type: string, format: date-time}
+                              activated_by: {type: string}
+                              deactivated_at: {type: [string, 'null'], format: date-time}
         default: *id001
     post:
       operationId: adminRegisterModel
@@ -882,13 +929,24 @@ paths:
         required: true
         content:
           application/json:
-            schema: *id002
+            schema:
+              type: object
+              description: '`model` must be present (ADM-3.1); without it the answer is ACC_ADM_MODEL_REQUEST_INVALID.'
+              additionalProperties: false
+              properties:
+                model: {type: string, maxLength: 10485760}
+                label: {type: string}
       responses:
-        '200':
+        '201':
           description: Registered version
           content:
             application/json:
-              schema: *id002
+              schema: *modelEntry
+        '200':
+          description: Already registered
+          content:
+            application/json:
+              schema: *modelEntry
         default: *id001
   /v1/admin/models/{version}/rehearse:
     post:
@@ -925,7 +983,7 @@ paths:
           description: Done
           content:
             application/json:
-              schema: *id002
+              schema: *modelEntry
         default: *id001
   /v1/admin/models/{version}/approve:
     post:
@@ -941,7 +999,7 @@ paths:
           description: Done
           content:
             application/json:
-              schema: *id002
+              schema: *modelEntry
         default: *id001
   /v1/admin/models/{version}/activate:
     post:
@@ -957,7 +1015,7 @@ paths:
           description: Done
           content:
             application/json:
-              schema: *id002
+              schema: *modelEntry
         default: *id001
   /v1/admin/models/{version}/withdraw:
     post:

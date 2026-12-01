@@ -16,7 +16,7 @@ behavior; plus the rules of the catalog version header and of the API descriptio
 
 ## API-8 Description of the API
 
-- **API-8.1.** The OpenAPI 3.1 description is written by hand, in the repository, as a contract (TEC-5.2), and served at `GET /v1/openapi.json`, with a valid token.
+- **API-8.1.** The OpenAPI 3.1 description is written by hand, in the repository, as a contract (TEC-5.2), and served at `GET /v1/openapi.json`, with a valid token. What is served is the description converted to JSON with every `$ref` resolved within one document (bundled), built at compile time and embedded in the binary, so the same build serves the same bytes.
 - **API-8.2.** An automatic check MUST fail if a path of the code is not in the description or the reverse, if an example body does not validate against its schema, or if a change breaks the compatibility of `/v1` (API-1.2).
 - **API-8.3.** The JSON Schemas of every `accipiter.*` contract are published as artifacts of each release.
 
