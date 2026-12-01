@@ -35,7 +35,7 @@ Standards this folder relies on:
 ## RCP-2 Content of the user level
 
 - **RCP-2.1.** The user-level receipt contains (`contracts/receipt.md`): identifier; session; instants of computation and of delivery; model; data publication; `reference_time` and `time_zone`; trust status and its warnings; whether it came from the cache; freshness; repeat validity; meaning of each column; permissions notice; result fingerprint; link to the audit log; executor.
-- **RCP-2.2.** **Instants.** `computed_at` is when the query ran in the data store; `delivered_at`, when this result was delivered. In a result from the cache they differ, and `cache = true`.
+- **RCP-2.2.** **Instants.** `computed_at` is when the query ran in the data store; `delivered_at`, when this result was delivered. In a result from the cache they differ, and `cache = true`. `computed_at` is the instant the executor delivered the last batch of the result.
 - **RCP-2.3.** **Data.** The `manifest_id` and a hash of the set of versions read (`data_versions_hash`) are stated. Versions table by table are not in the user level, because they would reveal which physical tables were read; they are in the auditor level.
 - **RCP-2.4.** **Trust status.** One of three values:
 
@@ -51,12 +51,13 @@ Standards this folder relies on:
 - **RCP-2.7.** **Permissions notice.** Always the same fixed text, in every receipt. It does not state whether a filter was applied or which.
 - **RCP-2.8.** **Repeat validity.** The date until which the result can be repeated exactly: the lower of the `readable_until` of the manifest (MG-REQ-0255) and the end of the retention period of the audit log. Null if the status is `not_reproducible`.
 - **RCP-2.9.** **Link to the audit log.** `chain_id`, sequence number and hash of the start record of the request.
+- **RCP-2.10.** **Values in 0.3.0.** 0.3.0 reads one publication adopted at start-up, over live tables only, and RCP-2.3 to RCP-2.5a and RCP-2.8 enter later; until then the receipt carries: `manifest_id` of the adopted publication; `data_versions_hash` as `sha256:` and the hexadecimal SHA-256 of the RFC 8785 form of the list of the tables read, sorted, each as `{"table": <logical name>, "version": null}`; `confidence = "not_reproducible"`; `notices = ["live_tables"]`; `freshness` with the `published_at` of the manifest and `data_as_of = null`; `repeatable_until = null`; `session_id = null`.
 
 ## RCP-4 Signature and keys
 
 - **RCP-4.1.** The receipt is delivered as a JWS in compact serialization, with `alg = "EdDSA"`, `typ = "accipiter-receipt+jws"` and `kid`. The signed payload is the RFC 8785 canonical form of the receipt.
 - **RCP-4.2.** The key that signs receipts is used for nothing else (SES-2.3, AUD-7.2).
-- **RCP-4.3.** Public keys, current and previous, are published as a JWKS at `/.well-known/accipiter-receipt-keys`, without requiring a token (IDN-1.1). Each key states from when and until when it signed and, if it was revoked, from when.
+- **RCP-4.3.** Public keys, current and previous, are published as a JWKS at `/.well-known/accipiter-receipt-keys`, without requiring a token (IDN-1.1). Each key states from when and until when it signed and, if it was revoked, from when. A key is an RFC 8037 JWK (`kty = "OKP"`, `crv = "Ed25519"`, `x`) with `use = "sig"`, `alg = "EdDSA"`, `kid` equal to its RFC 7638 thumbprint in base64url, and the members `accipiter_signs_from` (RFC 3339, the first instant it signed, kept in the durable store), `accipiter_signs_until` (RFC 3339; absent for the current key) and `accipiter_revoked_from` (RFC 3339; absent unless revoked). Keys are listed by `accipiter_signs_from`, newest first.
 - **RCP-4.4.** A public key is never removed from that list.
 - **RCP-4.5.** **Rotation.** When the key changes, the new one signs from that moment and the previous one remains only to verify.
 - **RCP-4.6.** **Compromised key.** An administrator MAY mark a key as revoked from an instant. Verifying a receipt signed with it after that instant answers "not trustworthy".

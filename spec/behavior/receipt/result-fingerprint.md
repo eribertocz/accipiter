@@ -15,7 +15,13 @@ same fingerprint whatever their row order, their batches, their format or their 
 - **RCP-3.2.** It is computed while the data passes, in constant memory. Accipiter MUST NOT accumulate the result or per-row hashes to compute it.
 - **RCP-3.3.** Each row is encoded canonically (table below) and added, as one element, to an LtHash32 sum, whose result does not depend on the order of the elements. The final fingerprint is the SHA-256 of: the schema hash, the number of rows and the LtHash32 sum. **[Verified: Lewi et al. 2019, LtHash adds element hashes and gives at least 200 bits of collision security, 2026-11-28]**
 - **RCP-3.3a.** **Repeated rows.** LtHash has a known weakness with repeated elements: adding the same element 2^32 times in LtHash32 equals not adding it. The maximum of rows of any result, in any lane, MUST therefore be lower than 2^32; a configuration that exceeds it is invalid. In addition, the number of rows enters the final fingerprint.
-- **RCP-3.3b.** There is no official Rust library of LtHash: it is implemented inside Accipiter and MUST give the same results as the test vectors of the reference implementation. **[To verify]**
+- **RCP-3.3b.** There is no official Rust library of LtHash: the sum is implemented inside Accipiter, and the hash of each element comes from `aws-lc-rs` (TEC-2.2, TEC-4.2). The construction is `acc-fp1`, byte for byte:
+  1. **Element hash.** HKDF-SHA-512 (RFC 5869) with the salt `acc-fp1`, the encoded row as input key material and the info `acc-fp1 lthash32`, expanded to 4096 bytes, read as 1024 unsigned 32-bit integers in little-endian order.
+  2. **Sum.** The LtHash32 sum is the lane-wise sum modulo 2^32 of the element hashes of every row, starting from 1024 zeros. Its bytes are the 1024 lanes, each in little-endian order (4096 bytes).
+  3. **Schema hash.** The SHA-256 of: the number of columns (4 bytes, unsigned, network order), then for each column in order its name (4-byte length + UTF-8), its type as `accipiter.result` writes it (4-byte length + UTF-8) and its nullability (1 byte: `0x01` nullable, `0x00` not).
+  4. **Fingerprint.** `acc-fp1:` followed by the lower-case hexadecimal of the SHA-256 of: the schema hash (32 bytes), the number of rows (8 bytes, unsigned, network order) and the sum (4096 bytes).
+
+  Fixed vectors of `acc-fp1` (an empty result, one row, the same rows in another order, a repeated row, one value of each type) are conformance cases. They are computed by a second, independent implementation of this construction, kept in `scripts/` and run in CI, and the Rust implementation MUST reproduce them.
 - **RCP-3.4.** Combining by exclusive-or and plain addition of 256-bit hashes MUST NOT be used: the first cancels repeated rows and the second is weak against deliberate collisions.
 - **RCP-3.5.** The fingerprint is the same for a result delivered in `arrow` or in `json`, immediate or streamed, computed or taken from the cache.
 - **RCP-3.6.** The fingerprint is guaranteed equal **within the same engine and version**. The receipt states the engine and its version. Equality between DuckDB and ClickHouse is not guaranteed.
@@ -32,7 +38,7 @@ Canonical encoding of a row (RCP-3.3):
 | `integer` of 8 to 64 bits, signed or unsigned | Tag `0x02` + 16 signed bytes, network order |
 | `integer` of 128 bits | Tag `0x02` + 32 signed bytes, network order |
 | `decimal(p,s)` | Tag `0x03` + scale (1 byte) + unscaled value (16 signed bytes) |
-| `float` of 32 and 64 bits | Tag `0x04` + 8 bytes IEEE 754 double precision; every NaN as one single pattern |
+| `float` of 32 and 64 bits | Tag `0x04` + 8 bytes IEEE 754 double precision, network order; a 32-bit value is widened exactly; every NaN as `0x7FF8000000000000`; `-0.0` as `+0.0` |
 | `text` | Tag `0x05` + length (4 bytes) + UTF-8 |
 | `date` | Tag `0x06` + days since 1970-01-01 (4 signed bytes) |
 | `timestamp(p)` with time zone | Tag `0x07` + value in the unit `p` since 1970-01-01 UTC (8 signed bytes) |
@@ -64,4 +70,3 @@ hash. **[Verified: Menura specification author, type table EXE-3, 2026-11-28]**
 
 ## Open verification
 
-- RCP-3.3b: the test vectors of the reference implementation (Folly) and its expansion function (TEC-4.2).
