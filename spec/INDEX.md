@@ -105,7 +105,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | API-9 | [`doors/api/transport.md`](doors/api/transport.md) | API-9.1, API-9.2, API-9.2a, API-9.2b, API-9.3 |
 | AUD-1 | [`behavior/audit/records.md`](behavior/audit/records.md) | AUD-1.1, AUD-1.2, AUD-1.3, AUD-1.4, AUD-1.5, AUD-1.6 |
 | AUD-2 | [`behavior/audit/records.md`](behavior/audit/records.md) | AUD-2.1, AUD-2.1a, AUD-2.2, AUD-2.3, AUD-2.4 |
-| AUD-3 | [`behavior/audit/records.md`](behavior/audit/records.md) | AUD-3.1, AUD-3.2, AUD-3.3, AUD-3.4 |
+| AUD-3 | [`behavior/audit/records.md`](behavior/audit/records.md) | AUD-3.1, AUD-3.2, AUD-3.3, AUD-3.4, AUD-3.5 |
 | AUD-4 | [`behavior/audit/personal-data.md`](behavior/audit/personal-data.md) | AUD-4.1, AUD-4.2, AUD-4.3, AUD-4.4, AUD-4.5, AUD-4.6, AUD-4.7, AUD-4.8, AUD-4.9, AUD-4.10 |
 | AUD-5 | [`behavior/audit/chain-and-seals.md`](behavior/audit/chain-and-seals.md) | AUD-5.1, AUD-5.2, AUD-5.3, AUD-5.4 |
 | AUD-6 | [`behavior/audit/chain-and-seals.md`](behavior/audit/chain-and-seals.md) | AUD-6.1, AUD-6.2, AUD-6.3, AUD-6.4 |
@@ -246,7 +246,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | PRI-15 | [`02-principles.md`](02-principles.md) | PRI-15 |
 | PRI-16 | [`02-principles.md`](02-principles.md) | PRI-16 |
 | RCP-1 | [`behavior/receipt/user-receipt.md`](behavior/receipt/user-receipt.md) | RCP-1.1, RCP-1.2, RCP-1.3, RCP-1.4, RCP-1.5, RCP-1.6 |
-| RCP-2 | [`behavior/receipt/user-receipt.md`](behavior/receipt/user-receipt.md) | RCP-2.1, RCP-2.2, RCP-2.3, RCP-2.4, RCP-2.5, RCP-2.5a, RCP-2.6, RCP-2.7, RCP-2.8, RCP-2.9 |
+| RCP-2 | [`behavior/receipt/user-receipt.md`](behavior/receipt/user-receipt.md) | RCP-2.1, RCP-2.2, RCP-2.3, RCP-2.4, RCP-2.5, RCP-2.5a, RCP-2.6, RCP-2.7, RCP-2.8, RCP-2.9, RCP-2.10 |
 | RCP-3 | [`behavior/receipt/result-fingerprint.md`](behavior/receipt/result-fingerprint.md) | RCP-3.1, RCP-3.2, RCP-3.3, RCP-3.3a, RCP-3.3b, RCP-3.4, RCP-3.5, RCP-3.6, RCP-3.7 |
 | RCP-4 | [`behavior/receipt/user-receipt.md`](behavior/receipt/user-receipt.md) | RCP-4.1, RCP-4.2, RCP-4.3, RCP-4.4, RCP-4.5, RCP-4.6, RCP-4.7 |
 | RCP-5 | [`behavior/receipt/levels-and-functions.md`](behavior/receipt/levels-and-functions.md) | RCP-5.1, RCP-5.2 |
