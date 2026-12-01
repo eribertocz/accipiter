@@ -68,3 +68,4 @@ new decision supersedes it.
 | 0050 | [The two real identity providers of the tests](0050-identity-providers-for-tests.md) | Specification author (technical decision, FLU-11.1), 2026-11-30 | TST-3.2 |
 | 0051 | [Cases of serve, development mode and the simulator](0051-serve-dev-simulator-cases.md) | Specification author (technical decision, FLU-11.1), 2026-11-30 | ADM-2.9, API-2.2, IDN-12, IDN-13.4 |
 | 0052 | [Recognizing a machine token of Keycloak](0052-machine-token-marker.md) | Specification author (technical decision, FLU-11.1), 2026-11-30 | IDN-8.3 |
+| 0058 | [Sources, adoption and upstream pins of 0.3.0](0058-sources-adoption-and-upstream-pins-of-0-3-0.md) | Specification author (technical decision, FLU-11.1), 2026-11-30 | EXD-2.5, EXD-4.9, EXD-4.11, EXD-8.1, SES-6.2, ADM-2.8, ADM-3.4, TST-3.5, RCP-2.6, RDM-5 |

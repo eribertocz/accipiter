@@ -67,6 +67,7 @@ of each error class to the protocol of each door.
 | `ACC_EXD_ENGINE_ERROR` | The data store failed to run the query. |
 | `ACC_EXD_NOT_A_QUERY` | The plan is not a read-only query. |
 | `ACC_EXD_PARAMETER_TYPE` | A parameter of the plan has an unsupported type. |
+| `ACC_EXD_PIN_KIND_UNSUPPORTED` | This version cannot read a table of the query. |
 | `ACC_EXD_RESOURCES_EXCEEDED` | The query exceeded the resources of its lane. |
 | `ACC_EXD_SOURCE_UNAVAILABLE` | A data source is unavailable. Try again later. |
 | `ACC_EXD_WORKER_LOST` | The query worker stopped unexpectedly. |
