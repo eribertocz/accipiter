@@ -72,7 +72,7 @@ lock file of the repository is the source of truth.
 | Typo-tolerant search (discover) | An edit distance over short texts | Own cases |
 
 - **TEC-4.1.** **Token validation.** A thin layer splits the three parts of the token, decodes them and verifies the signature with `aws-lc-rs`. The checks of IDN-3 are written one by one, and the attack catalog tests them. The same layer signs session tickets and receipts.
-- **TEC-4.2.** The expansion function of LtHash32 follows the reference implementation (BLAKE2xb). **[To verify]**
+- **TEC-4.2.** The element hash of LtHash32 is HKDF-SHA-512 from `aws-lc-rs`, as RCP-3.3b states. BLAKE2xb, the expansion of the reference implementation, is not offered by `aws-lc-rs`, and TEC-2.2 forbids implementing it, so `acc-fp1` does not reproduce the vectors of the reference implementation and publishes its own.
 
 ## TEC-5 Tools
 
@@ -147,5 +147,4 @@ lock file of the repository is the source of truth.
 
 ## Open verification
 
-- TEC-4.2: whether `aws-lc-rs` offers BLAKE2xb.
 - TEC-5: the object store used in tests.

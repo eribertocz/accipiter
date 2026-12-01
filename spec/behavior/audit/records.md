@@ -51,6 +51,7 @@ Standards this folder relies on:
 - **AUD-3.2.** **Encrypted** (AUD-5): the complete original request, with the values of its filters, and the security context handed to Menura, with the values of its attributes.
 - **AUD-3.3.** The SQL and its parameters are not stored. `plan_hash`, which covers them, is stored. The SQL is regenerated on a repeat (`admin/repeat.md`) and checked against that hash.
 - **AUD-3.4.** The instant of each record comes from the injected clock, in UTC with microseconds.
+- **AUD-3.5.** **Records in 0.3.0.** Until AUD-4 to AUD-6 enter, a record keeps the form of `contracts/audit-record.md` with this profile: `chain_id` is a UUID version 7 drawn when the replica starts, `seq` counts from 1 in that chain, and `prev_hash` and `hash` follow AUD-6.2, so the chain fields are real from the first version; `sealed` is absent and nothing is encrypted; filters are recorded by member name only, without values; an `admin` record carries in `asked` the action and its target, and in `outcome` the status and the code. The start record of a request (REC-11.2) is written after stage 6 and before stage 7, and its end record names who cancelled a cancelled request (REC-12.2) in `outcome.cancelled_by`: `client`, `operator` or `limit`.
 
 ## Fields, configuration and codes
 

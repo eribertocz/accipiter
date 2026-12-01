@@ -68,3 +68,8 @@ new decision supersedes it.
 | 0050 | [The two real identity providers of the tests](0050-identity-providers-for-tests.md) | Specification author (technical decision, FLU-11.1), 2026-11-30 | TST-3.2 |
 | 0051 | [Cases of serve, development mode and the simulator](0051-serve-dev-simulator-cases.md) | Specification author (technical decision, FLU-11.1), 2026-11-30 | ADM-2.9, API-2.2, IDN-12, IDN-13.4 |
 | 0052 | [Recognizing a machine token of Keycloak](0052-machine-token-marker.md) | Specification author (technical decision, FLU-11.1), 2026-11-30 | IDN-8.3 |
+| 0053 | [Start-up lines of serve and details of the simulator](0053-serve-start-up-and-simulator-details.md) | Specification author (technical decision, FLU-11.1), 2026-11-30 | API-2.2, IDN-12.8, IDN-13.4 |
+| 0054 | [`menura-core` from its repository, pinned by commit](0054-menura-from-git.md) | Maintainer, on the recommendation of the specification author, 2026-11-30 | TEC-2.4, TEC-3 |
+| 0055 | [Requests, error messages and result types of 0.3.0](0055-requests-errors-and-result-types-of-0-3-0.md) | Specification author (technical decision, FLU-11.1), 2026-11-30 | ERR-1.3, ERR-1.10, ERR-2.4, REC-2.3 |
+| 0056 | [Configuration, secrets and storage of 0.3.0](0056-configuration-of-0-3-0.md) | Specification author (technical decision, FLU-11.1), 2026-11-30 | ADM-2.9, OPS-1.1, OPS-4.1a, ENG-2 |
+| 0057 | [Fingerprint, receipt and audit records of 0.3.0](0057-receipt-fingerprint-and-audit-of-0-3-0.md) | Specification author (technical decision, FLU-11.1), 2026-12-01 | RCP-2.10, RCP-3.3b, RCP-4.3, AUD-3.5, TEC-4.2 |
