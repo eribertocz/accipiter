@@ -23,16 +23,16 @@ processes of its own**, with its memory and its threads.
 ## LIM-4 Limits per user
 
 - **LIM-4.1.** A user is the identity (`issuer_id`, `subject`). Limits are per user and per lane.
-- **LIM-4.2.** **Requests per minute.** Over the maximum, the request is rejected with `ACC_LIM_RATE`.
-- **LIM-4.3.** **Simultaneous requests.** It counts those queued or executing. Over the maximum, the request is rejected with `ACC_LIM_CONCURRENCY`.
+- **LIM-4.2.** **Requests per minute.** Over the maximum, the request is rejected with `ACC_LIM_RATE`. The window slides over the last 60 seconds, like the brake of IDN-11.7: every admitted request counts, a rejected one does not, and `retry_after_seconds` is the seconds, rounded up, until the oldest counted request leaves the window.
+- **LIM-4.3.** **Simultaneous requests.** It counts those queued or executing. Over the maximum, the request is rejected with `ACC_LIM_CONCURRENCY`, with `retry_after_seconds` of 1 **[Default]**: the instant a slot frees cannot be known in advance.
 - **LIM-4.4.** **Daily quota (optional).** Seconds of execution in the data store per day, counted in the business time zone. Once exhausted, the request is rejected with `ACC_LIM_QUOTA`, with the time until the reset.
-- **LIM-4.5.** Requests per minute and simultaneous requests are counted **per replica**: each replica applies its share according to `deployment.expected_replicas` (OPS-3.1). The daily quota is shared through the work storage and updated every minute. If that storage does not answer, each replica keeps applying the quota with its local count; it MUST NOT stop applying limits or stop serving because of it.
+- **LIM-4.5.** Requests per minute and simultaneous requests are counted **per replica**: each replica applies its share according to `deployment.expected_replicas` (OPS-3.1). A share is the limit divided by the expected replicas, rounded up, and never below 1. The daily quota is shared through the work storage and updated every minute. If that storage does not answer, each replica keeps applying the quota with its local count; it MUST NOT stop applying limits or stop serving because of it.
 - **LIM-4.6.** The administrator MAY declare different limits for a specific user or for an issuer.
 
 ## LIM-6 Limits per query
 
 - **LIM-6.1.** Time and rows: the lower of that of the plan and that of the lane (REC-8.2). Exceeding them produces `REXE-02` and `REXE-01`.
-- **LIM-6.2.** **Result bytes.** Over the maximum of the lane, the execution is cancelled with `ACC_LIM_RESULT_BYTES`.
+- **LIM-6.2.** **Result bytes.** Over the maximum of the lane, the execution is cancelled with `ACC_LIM_RESULT_BYTES`. The bytes counted are those of the Arrow record batches the worker process delivers to the main process (the sum of their buffer lengths), before any encoding for the client, so the count is the same whatever format the client asked for.
 - **LIM-6.3.** **Memory and temporary disk.** Those of the worker process of its lane (EXD-3.1, EXD-6.4).
 - **LIM-6.4.** **Heavy queries.** If the prior estimate (EXD-7.2) classifies the query as heavy and the request carries `allow_background = true` with the required scope, it goes directly to a job. If it does not, it runs in its lane with the limits of that lane **[Default: a request is not rejected because of an estimate, which can be wrong]**.
 

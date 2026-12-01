@@ -44,7 +44,7 @@ Standards the API door relies on:
 ## API-9 Health
 
 - **API-9.1.** `GET /healthz` answers 200 if the main process is alive. It checks no dependencies.
-- **API-9.2.** `GET /readyz` answers 200 only if the replica can serve requests: audit log available, signing keys available, durable storage available and, if the replica is not draining, at least one worker process ready. Otherwise, 503.
+- **API-9.2.** `GET /readyz` answers 200 only if the replica can serve requests: audit log available, signing keys available, durable storage available and, if the replica is not draining, at least one worker process ready. Otherwise, 503. The dependencies are checked in the background every 5 seconds **[Default]**; `/readyz` answers from the last check and never calls a dependency itself.
 - **API-9.2a.** The lack of an active model or of an adopted publication does **not** fail `/readyz`: in that case the replica stays reachable to be administered (registering and activating a model, ADM-3.10), and data requests receive `ACC_REC_NO_ACTIVE_MODEL` or `ACC_REC_NO_DATA_PUBLICATION`. If `/readyz` depended on the model, a load balancer would leave a first installation with no way to receive its first model.
 - **API-9.2b.** **Before 0.3.0** none of the dependencies of API-9.2 exists: `/readyz` answers 200 whenever `/healthz` does.
 - **API-9.3.** Neither returns detail: only the status code. The detail is for `accipiter:operate` at `GET /v1/admin/status`.

@@ -74,3 +74,4 @@ new decision supersedes it.
 | 0056 | [Configuration, secrets and storage of 0.3.0](0056-configuration-of-0-3-0.md) | Specification author (technical decision, FLU-11.1), 2026-11-30 | ADM-2.9, OPS-1.1, OPS-4.1a, ENG-2 |
 | 0057 | [Fingerprint, receipt and audit records of 0.3.0](0057-receipt-fingerprint-and-audit-of-0-3-0.md) | Specification author (technical decision, FLU-11.1), 2026-12-01 | RCP-2.10, RCP-3.3b, RCP-4.3, AUD-3.5, TEC-4.2 |
 | 0058 | [Sources, adoption and upstream pins of 0.3.0](0058-sources-adoption-and-upstream-pins-of-0-3-0.md) | Specification author (technical decision, FLU-11.1), 2026-11-30 | EXD-2.5, EXD-4.9, EXD-4.11, EXD-8.1, SES-6.2, ADM-2.8, ADM-3.4, TST-3.5, RCP-2.6, RDM-5 |
+| 0060 | [Limits, introspection and observability of 0.3.0](0060-limits-introspection-and-observability-of-0-3-0.md) | Specification author (technical decision, FLU-11.1), 2026-12-01 | LIM-4, LIM-6.2, IDN-9.5, OPS-5, OPS-1.6, OPS-2.3, API-9.2, RCP-2.7 |

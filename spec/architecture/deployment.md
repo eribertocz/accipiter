@@ -15,7 +15,7 @@ How Accipiter is shipped and run, and what a deployment depends on.
 - **OPS-1.3.** Several replicas MAY serve at once behind a load balancer without affinity: any replica serves any request.
 - **OPS-1.4.** The clock of every machine MUST be synchronized. At start-up, Accipiter compares its clock with the time in the responses of the issuers; with a difference above the clock tolerance (IDN-3.8) it raises an alarm.
 - **OPS-1.5.** Accipiter runs as an unprivileged system user and needs no privilege.
-- **OPS-1.6.** The external dependencies of a deployment are a closed list: one or more identity issuers; the data stores; an object store; a secret store. No other server.
+- **OPS-1.6.** The external dependencies of a deployment are a closed list: one or more identity issuers; the data stores; an object store; a secret store; and, optionally, an OpenTelemetry collector that receives OTLP (OPS-5.1). No other server.
 
 ## Test cases
 
