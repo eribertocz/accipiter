@@ -116,12 +116,31 @@ fn err_1_1_every_code_has_one_text() {
 #[test]
 fn err_1_5_every_message_equals_the_table() {
     let table = message_table();
-    assert_eq!(table.len(), ErrorCode::ALL.len());
-    for (text, message) in &table {
-        let code = ErrorCode::from_text(text).unwrap_or_else(|| panic!("{text} has no variant"));
+    for code in ErrorCode::ALL {
+        let text = code.text();
+        let rows: Vec<&String> = table
+            .iter()
+            .filter(|(row, _)| row == text)
+            .map(|(_, message)| message)
+            .collect();
+        assert_eq!(rows.len(), 1, "{text} must have exactly one row");
+        let message = rows[0];
         assert_eq!(code.message(), message, "{text}");
-        assert_eq!(document_of(code).message.as_str(), message, "{text}");
+        assert_eq!(document_of(*code).message.as_str(), message, "{text}");
     }
+}
+
+/// The table also lists the codes of the version in work before they are variants (ERR-1.10).
+#[test]
+fn err_1_10_rows_of_codes_without_a_variant_are_allowed() {
+    let table = message_table();
+    let variants: BTreeSet<&str> = ErrorCode::ALL.iter().map(|code| code.text()).collect();
+    let mut rows = BTreeSet::new();
+    for (text, message) in &table {
+        assert!(rows.insert(text.as_str()), "{text} has more than one row");
+        assert_ne!(message, "", "{text}");
+    }
+    assert!(variants.is_subset(&rows));
 }
 
 #[test]

@@ -13,7 +13,15 @@ of each error class to the protocol of each door.
 
 - **ERR-1.1.** Every failure produces an error with a code. There are no errors without a code and no free-text errors.
 - **ERR-1.2.** There is a single registry of Accipiter codes, kept in this specification (`reference/error-codes.md`, generated). Each code appears once, with its class, and an automatic check MUST verify that the source code emits no code outside the registry.
-- **ERR-1.3.** Menura codes (compilation and `REXE`) are delivered with their original code and `source = "menura"`. Accipiter MUST NOT rename them or group them under a code of its own.
+- **ERR-1.3.** Menura codes (compilation and `REXE`) are delivered with their original code and `source = "menura"`. Accipiter MUST NOT rename them or group them under a code of its own. A compilation code carries the message of its Menura diagnostic. A `REXE` code that Accipiter's own executor raises (EXD-6.1, EXE-4.2) carries the fixed message and the class of the table below, with `source = "menura"`.
+
+| Code | Class | Message |
+|---|---|---|
+| `REXE-01` | `result_limit` | The result has more rows than the maximum. |
+| `REXE-02` | `timeout` | The query exceeded its time limit. |
+| `REXE-03` | `unavailable` | The time-zone data of the data store does not match the plan. |
+| `REXE-04` | `unavailable` | A table does not match its pinned version. |
+
 - **ERR-1.4.** A published code never changes meaning and is never reused.
 - **ERR-1.5.** The message of an Accipiter error is a fixed English text per code. It MUST NOT contain: data values, filter values, SQL, physical names of tables or columns, internal addresses, file paths or the original message of the data store.
 - **ERR-1.6.** The original message of the data store and the internal detail are written only to the technical log, tied to the `request_id`. Whoever has `accipiter:operate` reads them by that identifier.
@@ -39,13 +47,43 @@ of each error class to the protocol of each door.
 | `ACC_IDN_SCOPE_INSUFFICIENT` | The access token does not have the required scope. |
 | `ACC_IDN_TOO_MANY_FAILURES` | Too many invalid access tokens. Try again later. |
 | `ACC_IDN_DEV_REQUEST_INVALID` | The request for a development token is invalid. |
+| `ACC_REC_REQUEST_TOO_LARGE` | The request is too large. |
+| `ACC_REC_REQUEST_MALFORMED` | The request is malformed. |
+| `ACC_REC_QUERY_OR_SQL` | The request must contain exactly one of query and sql. |
+| `ACC_REC_RESULT_FORMAT_TOO_LARGE` | The result is too large for the json format; use arrow. |
+| `ACC_REC_RESULT_SCHEMA_MISMATCH` | The result does not match the plan. |
+| `ACC_REC_NO_ACTIVE_MODEL` | No model is active. |
+| `ACC_REC_NO_DATA_PUBLICATION` | No data publication is available. |
+| `ACC_REC_NO_EXECUTOR` | No executor is available for the data source. |
+| `ACC_REC_CANCELLED` | The request was cancelled. |
+| `ACC_API_NOT_ACCEPTABLE` | The requested media type cannot be produced. |
+| `ACC_API_IDEMPOTENCY_MISMATCH` | The idempotency key was used with a different request. |
+| `ACC_AUD_UNAVAILABLE` | The audit log is unavailable. Try again later. |
+| `ACC_RCP_SIGNING_UNAVAILABLE` | The receipt signing key is unavailable. Try again later. |
+| `ACC_LIM_RATE` | Too many requests. Try again later. |
+| `ACC_LIM_CONCURRENCY` | Too many requests at the same time. Try again later. |
+| `ACC_LIM_RESULT_BYTES` | The result exceeds the maximum size. |
+| `ACC_EXD_ENGINE_VERSION` | The version of the data store engine is not supported. |
+| `ACC_EXD_ENGINE_ERROR` | The data store failed to run the query. |
+| `ACC_EXD_NOT_A_QUERY` | The plan is not a read-only query. |
+| `ACC_EXD_PARAMETER_TYPE` | A parameter of the plan has an unsupported type. |
+| `ACC_EXD_RESOURCES_EXCEEDED` | The query exceeded the resources of its lane. |
+| `ACC_EXD_SOURCE_UNAVAILABLE` | A data source is unavailable. Try again later. |
+| `ACC_EXD_WORKER_LOST` | The query worker stopped unexpectedly. |
+| `ACC_OPS_SECRET_INVALID` | A secret does not have the form its use requires. |
+| `ACC_OPS_SECRETS_PERMISSIONS` | The secrets store has unsafe permissions. |
+| `ACC_OPS_SEALS_NOT_SEPARATE` | The seals place must be separate from the durable store. |
+| `ACC_OPS_STORAGE_FULL` | Storage is full. Try again later. |
+| `ACC_ADM_MODEL_INVALID` | The model is invalid. |
+| `ACC_ADM_MODEL_INCOMPATIBLE` | The model is not compatible with the active data publication. |
+| `ACC_ADM_SECOND_APPROVER_REQUIRED` | A second approver is required. |
 
 ## ERR-2 The error document
 
 - **ERR-2.1.** Every error is represented as an `accipiter.error` document (`contracts/error.md`), with: `code`, `class`, `source`, `message`, `request_id` and, when they apply, `location`, `retry_after_seconds` and `diagnostics`.
 - **ERR-2.2.** `location` is a JSON Pointer (RFC 6901) into the request. For Menura diagnostics, the location Menura gives is delivered.
 - **ERR-2.3.** `diagnostics` contains every diagnostic of a Menura compilation error, in the order Menura delivers them. `code` and `message` of the document repeat those of the first.
-- **ERR-2.4.** `retry_after_seconds` is mandatory in the classes `rate_limited` and `unavailable`.
+- **ERR-2.4.** `retry_after_seconds` is mandatory in the classes `rate_limited` and `unavailable`. In `rate_limited` it is the whole number of seconds, rounded up, until the limit that refused would admit the request (LIM-1.3, IDN-11.7). In `unavailable` it is 30 **[Default]**, unless the rule of the code states another value. The API door also sends it as `Retry-After`.
 
 ## ERR-3 Classes and their translation per door
 

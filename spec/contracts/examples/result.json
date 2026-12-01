@@ -5,11 +5,15 @@
   "columns": [
     {
       "name": "zone",
-      "type": "string"
+      "type": "text",
+      "nullable": false
     },
     {
       "name": "energy_kwh",
-      "type": "decimal"
+      "type": "decimal",
+      "nullable": true,
+      "precision": 18,
+      "scale": 2
     }
   ],
   "rows": [
