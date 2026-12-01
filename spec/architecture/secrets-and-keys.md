@@ -10,7 +10,7 @@ How Accipiter reads secrets and which keys exist.
 
 ## OPS-4 Secrets and keys
 
-- **OPS-4.1.** A secret `secret:<name>` is read from a file `<name>` in the declared secrets directory, which the deployment system mounts. Accipiter MUST NOT start if that directory or its files are readable by other system users (TEC-1.7 for each platform).
+- **OPS-4.1.** A secret `secret:<name>` is read from a file `<name>` in the declared secrets directory, which the deployment system mounts. Accipiter MUST NOT start if that directory or its files are readable by other system users (TEC-1.7 for each platform). On Linux and macOS, "readable by other system users" means that the directory, or any entry in it, has a permission bit for the group or for others (`mode & 0o077` is not zero). Each entry is checked after following symbolic links; a subdirectory is checked on its own mode, and its content is not read. The failure names the path and never a content (`ACC_OPS_SECRETS_PERMISSIONS`).
 - **OPS-4.1a.** **Secret files.** A secret file holds UTF-8 text; exactly one final line break (`\n` or `\r\n`) is removed and nothing else. Its content depends on the use:
 
   | Use | Content |
