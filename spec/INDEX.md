@@ -190,7 +190,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | IDN-6 | [`behavior/identity/scopes-and-claims.md`](behavior/identity/scopes-and-claims.md) | IDN-6.1, IDN-6.2, IDN-6.3, IDN-6.4, IDN-6.5, IDN-6.6, IDN-6.7 |
 | IDN-7 | [`behavior/identity/scopes-and-claims.md`](behavior/identity/scopes-and-claims.md) | IDN-7.1, IDN-7.2, IDN-7.3, IDN-7.4, IDN-7.5, IDN-7.6, IDN-7.7, IDN-7.8 |
 | IDN-8 | [`behavior/identity/scopes-and-claims.md`](behavior/identity/scopes-and-claims.md) | IDN-8.1, IDN-8.2, IDN-8.3, IDN-8.4, IDN-8.5 |
-| IDN-9 | [`behavior/identity/optional.md`](behavior/identity/optional.md) | IDN-9.1, IDN-9.2, IDN-9.3, IDN-9.4 |
+| IDN-9 | [`behavior/identity/optional.md`](behavior/identity/optional.md) | IDN-9.1, IDN-9.2, IDN-9.3, IDN-9.4, IDN-9.5 |
 | IDN-10 | [`behavior/identity/optional.md`](behavior/identity/optional.md) | IDN-10.1, IDN-10.2, IDN-10.3, IDN-10.4, IDN-10.5, IDN-10.6 |
 | IDN-11 | [`behavior/identity/responses.md`](behavior/identity/responses.md) | IDN-11.1, IDN-11.2, IDN-11.3, IDN-11.4, IDN-11.5, IDN-11.6, IDN-11.7, IDN-11.8, IDN-11.9 |
 | IDN-12 | [`behavior/identity/dev-and-simulator.md`](behavior/identity/dev-and-simulator.md) | IDN-12.1, IDN-12.2, IDN-12.3, IDN-12.4, IDN-12.5, IDN-12.6, IDN-12.7, IDN-12.8 |
@@ -225,7 +225,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | OPS-2 | [`architecture/storage.md`](architecture/storage.md) | OPS-2.1, OPS-2.2, OPS-2.3, OPS-2.4, OPS-2.5, OPS-2.6, OPS-2.7 |
 | OPS-3 | [`architecture/storage.md`](architecture/storage.md) | OPS-3.1, OPS-3.2, OPS-3.3, OPS-3.4 |
 | OPS-4 | [`architecture/secrets-and-keys.md`](architecture/secrets-and-keys.md) | OPS-4.1, OPS-4.1a, OPS-4.2, OPS-4.3, OPS-4.4 |
-| OPS-5 | [`architecture/observability.md`](architecture/observability.md) | OPS-5.1, OPS-5.2, OPS-5.3, OPS-5.4, OPS-5.5, OPS-5.6 |
+| OPS-5 | [`architecture/observability.md`](architecture/observability.md) | OPS-5.1, OPS-5.2, OPS-5.3, OPS-5.4, OPS-5.5, OPS-5.6, OPS-5.7 |
 | OPS-6 | [`engineering/technology.md`](engineering/technology.md) | OPS-6.1, OPS-6.2, OPS-6.3, OPS-6.4, OPS-6.5 |
 | OPS-7 | [`engineering/performance.md`](engineering/performance.md) | OPS-7.1, OPS-7.2 |
 | PRI-0 | [`02-principles.md`](02-principles.md) | PRI-0 |

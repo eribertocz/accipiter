@@ -12,10 +12,28 @@ What Accipiter emits for monitoring, and what it must never emit.
 
 - **OPS-5.1.** Accipiter emits traces, metrics and technical logs with OpenTelemetry (OTLP). Every item carries the `request_id`.
 - **OPS-5.2.** Observability MUST NOT contain: data values, filter values, SQL, access tokens, session tickets, receipts, credentials or physical table names. User identifiers appear only in the audit log, never in metrics.
-- **OPS-5.3.** The internal detail of an error (ERR-1.6) goes to a restricted technical log, separate from the general stream.
-- **OPS-5.4.** Minimum metrics: requests by door, lane and outcome; duration by stage; cache hits; rows and bytes delivered; lane and queue occupancy; worker processes alive and replaced; circuit breaker state; sealing delay; age of the adopted publication; issuer failures.
+- **OPS-5.3.** The internal detail of an error (ERR-1.6) goes to a restricted technical log, separate from the general stream. In 0.3.0 the restricted technical log is written to standard error as JSON lines (`{"time", "request_id", "code", "detail"}`), where the platform's log collector reads it with restricted access; the general stream goes out through OTLP (OPS-5.1). The lines of IDN-11.9 keep their own form.
+- **OPS-5.4.** Minimum metrics: requests by door, lane and outcome; duration by stage; cache hits; rows and bytes delivered; lane and queue occupancy; worker processes alive and replaced; circuit breaker state; sealing delay; age of the adopted publication; issuer failures. The names, types and labels are those of the table below; no label carries a user, a value, a filter, SQL or a physical table name (OPS-5.2). Metrics of functions that a version does not offer yet are not emitted.
 - **OPS-5.5.** If the observability destination does not respond, Accipiter keeps serving. Observability never blocks a request. (The audit log does: AUD-1.2.)
-- **OPS-5.6.** Forwarding to the company's security system (AUD-8.6) uses OpenTelemetry logs. **[To verify]**
+- **OPS-5.6.** Forwarding to the company's security system (AUD-8.6) uses OpenTelemetry logs. **[To verify]** It enters with AUD-8.6, in 0.5.0.
+- **OPS-5.7.** **Alarms before the alarm list (ADM-6).** Until ADM-6 exists, an alarm is recorded as an audit record of category `system` (AUD-3.5) whose `asked.action` is `alarm` and whose `outcome` carries the alarm type, and as the metric `accipiter_alarms_total` with the label `type`.
+
+| Metric | Type | Labels |
+|---|---|---|
+| `accipiter_requests_total` | counter | `door`, `lane`, `outcome` (`ok` or the error class) |
+| `accipiter_stage_duration_seconds` | histogram | `stage` (1 to 10) |
+| `accipiter_cache_hits_total` | counter | `tier` |
+| `accipiter_rows_delivered_total` | counter | `door` |
+| `accipiter_bytes_delivered_total` | counter | `door` |
+| `accipiter_lane_occupancy` | gauge | `lane` |
+| `accipiter_queue_length` | gauge | `lane` |
+| `accipiter_workers_alive` | gauge | `lane` |
+| `accipiter_workers_replaced_total` | counter | `lane`, `reason` |
+| `accipiter_circuit_breaker_open` | gauge | `source` (the logical data source name) |
+| `accipiter_sealing_delay_seconds` | gauge | none |
+| `accipiter_publication_age_seconds` | gauge | none |
+| `accipiter_issuer_failures_total` | counter | `issuer` (the issuer `id`), `kind` (`keys` or `introspection`) |
+| `accipiter_alarms_total` | counter | `type` |
 
 ## Test cases
 
