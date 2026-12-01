@@ -39,6 +39,11 @@ and any old query can be repeated with the exact model.
 
 ## Fields, configuration and codes
 
+```toml
+[models]
+require_second_approver = false       # ADM-3.4
+```
+
 | Code | Rule | Class |
 |---|---|---|
 | `ACC_ADM_MODEL_INVALID` | ADM-3.1 | `invalid_request` (with Menura diagnostics) |

@@ -19,13 +19,19 @@ credentials = "secret:storage_durable_expiry"
 [storage.seals]
 url = "s3://accipiter-seals"          # another bucket
 credentials = "secret:storage_seals"
+max_bytes = "20GB"
+
+[storage.s3]                          # how every s3:// place is reached
+endpoint = "https://s3.company.example"
+region = "us-east-1"
+path_style = true
 
 [storage.work]
 url = "s3://accipiter-work"
 credentials = "secret:storage_work"
 max_bytes = "600GB"
 
-[storage.local_temp]
+[storage.local_temp]                  # DuckDB temporary directories live here (EXD-3.1)
 path = "/var/lib/accipiter/tmp"
 max_bytes = "100GB"
 
@@ -40,6 +46,13 @@ closed_sessions_poll_seconds = 5
 otlp_endpoint = "https://otel.example.com:4317"
 ```
 
+## [`behavior/admin/models.md`](../behavior/admin/models.md)
+
+```toml
+[models]
+require_second_approver = false       # ADM-3.4
+```
+
 ## [`behavior/audit/chain-and-seals.md`](../behavior/audit/chain-and-seals.md)
 
 ```toml
@@ -51,8 +64,9 @@ seal_max_delay_seconds = 3600
 sealed_key = "secret:accipiter_audit_master_key"
 seal_signing_key = "secret:accipiter_audit_seal_key"
 
-[audit.store]                         # durable store (architecture/storage.md)
-[audit.seal_store]                    # separate place, other credentials
+[audit.store]                         # takes no key: the audit log lives in [storage.durable] (OPS-2.1)
+[audit.seal_store]                    # takes no key: the seals live in [storage.seals] (OPS-2.1)
+
 [audit.forward]                       # optional (AUD-8.6)
 ```
 
@@ -177,6 +191,10 @@ max_rows = 1000000
 max_result_bytes = "512MB"
 requests_per_minute = 120
 concurrent_requests = 8
+workers = 4                           # the single lane of 0.3.0 (RDM-4.3)
+worker_memory = "4GB"
+worker_threads = 4
+worker_temp = "8GB"
 
 [limits.lanes.screen]
 workers = 6
@@ -234,6 +252,22 @@ queue_wait_seconds = 7200
 [limits.circuit_breaker]
 failures_to_open = 5
 probe_interval_seconds = 10
+```
+
+## [`behavior/receipt/user-receipt.md`](../behavior/receipt/user-receipt.md)
+
+```toml
+[receipts]
+signing_key = "secret:accipiter_receipt_key"   # RCP-4.2, OPS-4.1a
+```
+
+## [`behavior/session/publications.md`](../behavior/session/publications.md)
+
+```toml
+[mergus]
+catalog_url = "s3://mergus-catalog"   # the place where Mergus publishes (SES-6.1)
+credentials = "secret:mergus_catalog_read"   # read only
+environment = "prod"                  # reads catalog/envs/<environment>/latest
 ```
 
 ## [`behavior/session/tickets.md`](../behavior/session/tickets.md)
@@ -317,7 +351,6 @@ warm = 1
 [executors.duckdb]
 mode = "workers"                      # workers | in_process (EXD-1.6)
 allow_in_process_in_production = false
-temp_root = "/var/lib/accipiter/tmp"
 cancel_grace_seconds = 5
 worker_max_queries = 10000
 worker_max_lifetime_seconds = 86400

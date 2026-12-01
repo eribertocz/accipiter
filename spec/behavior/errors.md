@@ -70,6 +70,7 @@ of each error class to the protocol of each door.
 | `ACC_EXD_RESOURCES_EXCEEDED` | The query exceeded the resources of its lane. |
 | `ACC_EXD_SOURCE_UNAVAILABLE` | A data source is unavailable. Try again later. |
 | `ACC_EXD_WORKER_LOST` | The query worker stopped unexpectedly. |
+| `ACC_OPS_SECRET_INVALID` | A secret does not have the form its use requires. |
 | `ACC_OPS_SECRETS_PERMISSIONS` | The secrets store has unsafe permissions. |
 | `ACC_OPS_SEALS_NOT_SEPARATE` | The seals place must be separate from the durable store. |
 | `ACC_OPS_STORAGE_FULL` | Storage is full. Try again later. |

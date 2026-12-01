@@ -11,6 +11,16 @@ How Accipiter reads secrets and which keys exist.
 ## OPS-4 Secrets and keys
 
 - **OPS-4.1.** A secret `secret:<name>` is read from a file `<name>` in the declared secrets directory, which the deployment system mounts. Accipiter MUST NOT start if that directory or its files are readable by other system users (TEC-1.7 for each platform).
+- **OPS-4.1a.** **Secret files.** A secret file holds UTF-8 text; exactly one final line break (`\n` or `\r\n`) is removed and nothing else. Its content depends on the use:
+
+  | Use | Content |
+  |---|---|
+  | Signing key (receipts, session tickets, seals) | An Ed25519 private key in PKCS#8 PEM (`-----BEGIN PRIVATE KEY-----`) |
+  | Encryption key (cache, jobs and spools, audit master key) | 32 random bytes in base64url without padding |
+  | S3 credentials of a place | Two lines: the access key id, then the secret access key |
+  | Password or client secret (ClickHouse, introspection, DuckDB source) | The value itself, one line |
+
+  A file that does not match its use is a start-up failure `ACC_OPS_SECRET_INVALID`, naming the secret and never its content.
 - **OPS-4.2.** Secrets are read at start-up and when a key is rotated (ADM-7.3). They are never written to disk, logs, traces or memory dumps.
 - **OPS-4.3.** Each use has its own key, all different: receipt signing, session ticket signing, seal signing, cache encryption, job and spool encryption, and the audit log master key.
 - **OPS-4.4.** Using a hardware security module or a key management service for the signing keys is outside the MVP. The internal signing interface MUST allow adding one without changing anything else.
@@ -20,6 +30,7 @@ How Accipiter reads secrets and which keys exist.
 | Code | Rule | Class |
 |---|---|---|
 | `ACC_OPS_SECRETS_PERMISSIONS` | OPS-4.1 | Does not start |
+| `ACC_OPS_SECRET_INVALID` | OPS-4.1a | Does not start |
 
 ## Test cases
 

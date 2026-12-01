@@ -23,6 +23,17 @@ happens when a publication or a model is withdrawn.
 
 ## Fields, configuration and codes
 
+```toml
+[mergus]
+catalog_url = "s3://mergus-catalog"   # the place where Mergus publishes (SES-6.1)
+credentials = "secret:mergus_catalog_read"   # read only
+environment = "prod"                  # reads catalog/envs/<environment>/latest
+```
+
+`[mergus]` is reached through `[storage.s3]`, like Accipiter's own places (OPS-2.1). Accipiter
+only reads it (SES-6.6), and it is not one of Accipiter's places: OPS-2.6 and OPS-2.7 do not apply
+to it.
+
 | Code | Rule | Class |
 |---|---|---|
 | `ACC_SES_PUBLICATION_WITHDRAWN` | SES-6.8 | `gone` |

@@ -64,6 +64,11 @@ Standards this folder relies on:
 
 ## Fields, configuration and codes
 
+```toml
+[receipts]
+signing_key = "secret:accipiter_receipt_key"   # RCP-4.2, OPS-4.1a
+```
+
 Verifying does not fail with an error when the receipt is false: it answers `valid = false` with
 the reason.
 

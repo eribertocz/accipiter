@@ -23,12 +23,12 @@ infrastructure, accessed with the `object_store` crate (decision 0009).
 | **Secrets** | Private keys and credentials | Read only for Accipiter; each component reads only its own |
 | **Local temporary disk** | DuckDB temporary directories and slow-client spools | Deleted at the end of each request and at start-up |
 
-- **OPS-2.1.** Each place is declared separately in the configuration, with its own credentials. The seals place MUST NOT share a bucket or credentials with any other (AUD-7.3).
+- **OPS-2.1.** Each place is declared separately in the configuration, with its own credentials. The audit log lives in the durable place and its seals in the seals place; there is no other key for them. The DuckDB temporary directories live under `storage.local_temp.path`. Every `s3://` place is reached through `[storage.s3]`: `endpoint` (an HTTPS address; HTTP only in development mode), `region`, and `path_style` (`true` for path-style addressing). The seals place MUST NOT share a bucket or credentials with any other (AUD-7.3).
 - **OPS-2.2.** Accipiter's credentials on each place carry the least permission: on seals, append and read; on durable, append and read, without delete except for the expiry process, which uses a different credential.
 - **OPS-2.3.** **Conditional writes.** What changes and must be unique (the active model, the claim of a job from the queue) is written with the store's conditional write ("only if absent" or "only if unchanged"). Two replicas cannot activate two different models or claim the same job. `object_store` offers it as `PutMode::Create` and `PutMode::Update`; on S3 it is disabled by default and Accipiter MUST enable the mode that fits the product. At start-up Accipiter checks that the store honors it (it creates the same test object twice and expects the second to be rejected). Without it, Accipiter does not start. **[Verified: `object_store` documentation, 2026-11-28]**
 - **OPS-2.4.** Every object with business data is encrypted by Accipiter before it is written (CCH-4, JOB-1.4, AUD-5), in addition to any encryption the store offers.
 - **OPS-2.5.** Everything in the work place has an expiry, applied by Accipiter and also by an expiry rule of the store itself, as a second barrier.
-- **OPS-2.6.** Each place has a declared size cap. At 80 % the alarm `storage_near_full` is raised; at 100 % new writes fail with the code of their own file and what is already stored is untouched.
+- **OPS-2.6.** Each place has a declared size cap (`max_bytes`, the seals place included). At 80 % the alarm `storage_near_full` is raised; at 100 % new writes fail with the code of their own file and what is already stored is untouched.
 - **OPS-2.7.** Nothing is stored outside the declared places, and nothing leaves the company's infrastructure.
 
 ## OPS-3 Consequences of having no shared state server
@@ -52,13 +52,19 @@ credentials = "secret:storage_durable_expiry"
 [storage.seals]
 url = "s3://accipiter-seals"          # another bucket
 credentials = "secret:storage_seals"
+max_bytes = "20GB"
+
+[storage.s3]                          # how every s3:// place is reached
+endpoint = "https://s3.company.example"
+region = "us-east-1"
+path_style = true
 
 [storage.work]
 url = "s3://accipiter-work"
 credentials = "secret:storage_work"
 max_bytes = "600GB"
 
-[storage.local_temp]
+[storage.local_temp]                  # DuckDB temporary directories live here (EXD-3.1)
 path = "/var/lib/accipiter/tmp"
 max_bytes = "100GB"
 

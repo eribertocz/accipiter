@@ -87,6 +87,10 @@ max_rows = 1000000
 max_result_bytes = "512MB"
 requests_per_minute = 120
 concurrent_requests = 8
+workers = 4                           # the single lane of 0.3.0 (RDM-4.3)
+worker_memory = "4GB"
+worker_threads = 4
+worker_temp = "8GB"
 
 [limits.lanes.screen]
 workers = 6

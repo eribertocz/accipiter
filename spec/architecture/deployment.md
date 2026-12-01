@@ -10,7 +10,7 @@ How Accipiter is shipped and run, and what a deployment depends on.
 
 ## OPS-1 Deployment
 
-- **OPS-1.1.** Accipiter ships as a single binary that contains the main process, the worker processes and the command line.
+- **OPS-1.1.** Accipiter ships as one release archive per platform with two binaries: `accipiter`, the main process and the command line, and `accipiter-worker`, one worker process. The main process starts each worker from the `accipiter-worker` binary in its own directory, and refuses to start if it is missing.
 - **OPS-1.2.** A replica of Accipiter keeps nothing irreplaceable on its disk or in its memory. Any replica can be stopped at any time, losing only the requests it was serving.
 - **OPS-1.3.** Several replicas MAY serve at once behind a load balancer without affinity: any replica serves any request.
 - **OPS-1.4.** The clock of every machine MUST be synchronized. At start-up, Accipiter compares its clock with the time in the responses of the issuers; with a difference above the clock tolerance (IDN-3.8) it raises an alarm.
