@@ -1,13 +1,19 @@
-//! Building the `accipiter.error` document of an Accipiter error (ERR-2.1, ERR-1.9).
+//! Building the `accipiter.error` document of an error Accipiter raises (ERR-2.1, ERR-1.3,
+//! ERR-1.9).
 //!
-//! The document is built only from an [`ErrorCode`]: an exact identity code
-//! ([`crate::codes::IdentityCause`]) never reaches it. `source` is `accipiter` and `message` is
-//! the fixed message of the code (ERR-1.5).
+//! The document is built only from an [`ErrorCode`], with `source = "accipiter"`, or from an
+//! [`ExecutionCode`] of Accipiter's own executor, with `source = "menura"` (ERR-1.3). An exact
+//! identity code ([`crate::codes::IdentityCause`]) never reaches it. `message` is the fixed
+//! message of the code (ERR-1.5).
+//!
+//! `retry_after_seconds` follows ERR-2.4: an error of class `unavailable` carries 30 seconds
+//! from the moment it is built, and an error of class `rate_limited` yields no document until its
+//! seconds are given ([`RetryAfterRequired`]).
 
 use std::fmt;
 
-use crate::codes::ErrorCode;
-use crate::documents::error::{Diagnostic, ErrorContract, ErrorDocument, ErrorSource};
+use crate::codes::{ErrorCode, ExecutionCode};
+use crate::documents::error::{Diagnostic, ErrorClass, ErrorContract, ErrorDocument, ErrorSource};
 use crate::request_id::RequestId;
 use crate::text::NonEmptyText;
 use crate::version::ContractVersion;
@@ -15,12 +21,64 @@ use crate::version::ContractVersion;
 /// The `contract_version` of the documents built here.
 const CONTRACT_VERSION: &str = "1.0.0";
 
-/// An Accipiter error, before it becomes its document.
+/// `retry_after_seconds` of an error of class `unavailable` whose rule states no other value
+/// (ERR-2.4).
+pub const UNAVAILABLE_RETRY_AFTER_SECONDS: u64 = 30;
+
+/// The code of an error, with what its document takes from it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RaisedCode {
+    /// An Accipiter code.
+    Accipiter(ErrorCode),
+    /// A Menura `REXE` code raised by Accipiter's own executor.
+    Execution(ExecutionCode),
+}
+
+impl RaisedCode {
+    const fn text(self) -> &'static str {
+        match self {
+            Self::Accipiter(code) => code.text(),
+            Self::Execution(code) => code.text(),
+        }
+    }
+
+    const fn class(self) -> ErrorClass {
+        match self {
+            Self::Accipiter(code) => code.class(),
+            Self::Execution(code) => code.class(),
+        }
+    }
+
+    const fn message(self) -> &'static str {
+        match self {
+            Self::Accipiter(code) => code.message(),
+            Self::Execution(code) => code.message(),
+        }
+    }
+
+    const fn source(self) -> ErrorSource {
+        match self {
+            Self::Accipiter(_) => ErrorSource::Accipiter,
+            Self::Execution(_) => ErrorSource::Menura,
+        }
+    }
+
+    /// The `retry_after_seconds` the code carries before any is given (ERR-2.4).
+    const fn default_retry_after_seconds(self) -> Option<u64> {
+        match self.class() {
+            ErrorClass::Unavailable => Some(UNAVAILABLE_RETRY_AFTER_SECONDS),
+            _ => None,
+        }
+    }
+}
+
+/// An error Accipiter raises, before it becomes its document.
 ///
-/// `location`, `retry_after_seconds` and `diagnostics` appear in the document only when given.
+/// `location`, `retry_after_seconds` and `diagnostics` appear in the document only when given,
+/// except the `retry_after_seconds` of the class `unavailable`, 30 by default (ERR-2.4).
 #[derive(Debug, Clone, PartialEq)]
 pub struct AccipiterError {
-    code: ErrorCode,
+    code: RaisedCode,
     request_id: RequestId,
     location: Option<String>,
     retry_after_seconds: Option<u64>,
@@ -31,11 +89,22 @@ impl AccipiterError {
     /// An error with `code` for the request `request_id`.
     #[must_use]
     pub const fn new(code: ErrorCode, request_id: RequestId) -> Self {
+        Self::raised(RaisedCode::Accipiter(code), request_id)
+    }
+
+    /// The error of a `REXE` code that Accipiter's own executor raises for the request
+    /// `request_id` (ERR-1.3): its document has `source = "menura"`.
+    #[must_use]
+    pub const fn from_executor(code: ExecutionCode, request_id: RequestId) -> Self {
+        Self::raised(RaisedCode::Execution(code), request_id)
+    }
+
+    const fn raised(code: RaisedCode, request_id: RequestId) -> Self {
         Self {
             code,
             request_id,
             location: None,
-            retry_after_seconds: None,
+            retry_after_seconds: code.default_retry_after_seconds(),
             diagnostics: None,
         }
     }
@@ -47,7 +116,7 @@ impl AccipiterError {
         self
     }
 
-    /// Sets `retry_after_seconds`.
+    /// Sets `retry_after_seconds`, replacing the default of the class `unavailable` (ERR-2.4).
     #[must_use]
     pub const fn with_retry_after_seconds(mut self, seconds: u64) -> Self {
         self.retry_after_seconds = Some(seconds);
@@ -65,18 +134,20 @@ impl AccipiterError {
     ///
     /// # Errors
     ///
-    /// [`RetryAfterRequired`] when the class of the code requires `retry_after_seconds` and none
-    /// was given (ERR-2.4).
+    /// [`RetryAfterRequired`] when the code is of class `rate_limited` and no
+    /// `retry_after_seconds` was given (ERR-2.4).
     pub fn document(self) -> Result<ErrorDocument, RetryAfterRequired> {
-        if self.code.requires_retry_after() && self.retry_after_seconds.is_none() {
-            return Err(RetryAfterRequired::new(self.code));
+        if let (RaisedCode::Accipiter(code), None) = (self.code, self.retry_after_seconds)
+            && code.requires_retry_after()
+        {
+            return Err(RetryAfterRequired::new(code));
         }
         Ok(ErrorDocument {
             contract: ErrorContract,
             contract_version: ContractVersion::fixed(CONTRACT_VERSION),
             code: NonEmptyText::fixed(self.code.text()),
             class: self.code.class(),
-            source: ErrorSource::Accipiter,
+            source: self.code.source(),
             message: NonEmptyText::fixed(self.code.message()),
             request_id: self.request_id.into(),
             location: self.location,

@@ -1,12 +1,14 @@
-//! The Accipiter error codes that 0.1.0 and 0.2.0 emit (ERR-1.1, `spec/reference/error-codes.md`).
+//! The error codes that 0.1.0 to 0.3.0 emit (ERR-1.1, `spec/reference/error-codes.md`).
 //!
-//! Two types keep the codes apart (ENG-3.8):
+//! Three types keep the codes apart (ENG-3.8):
 //!
 //! - [`ErrorCode`]: the codes a client may receive. Each has its class (ERR-3, ERR-3.5) and its
 //!   fixed message (ERR-1.5, ERR-1.10). Only these build an error document
 //!   ([`crate::failure::AccipiterError`]).
 //! - [`IdentityCause`]: the exact identity codes that only the audit log receives (IDN-11.4).
 //!   They have no message, and the client sees each of them as [`ErrorCode::IdnTokenInvalid`].
+//! - [`ExecutionCode`]: the Menura `REXE` codes that Accipiter's own executor raises (ERR-1.3).
+//!   They keep their Menura text and carry the fixed message and class of the ERR-1.3 table.
 
 use crate::documents::error::ErrorClass;
 
@@ -82,6 +84,12 @@ client_codes! {
         "Too many invalid access tokens. Try again later.";
     IdnDevRequestInvalid => "ACC_IDN_DEV_REQUEST_INVALID", InvalidRequest,
         "The request for a development token is invalid.";
+    RecRequestTooLarge => "ACC_REC_REQUEST_TOO_LARGE", TooLarge,
+        "The request is too large.";
+    RecRequestMalformed => "ACC_REC_REQUEST_MALFORMED", InvalidRequest,
+        "The request is malformed.";
+    RecQueryOrSql => "ACC_REC_QUERY_OR_SQL", InvalidRequest,
+        "The request must contain exactly one of query and sql.";
 }
 
 impl ErrorCode {
@@ -164,5 +172,63 @@ impl IdentityCause {
     #[must_use]
     pub const fn client_code(self) -> ErrorCode {
         ErrorCode::IdnTokenInvalid
+    }
+}
+
+/// A Menura `REXE` code raised by Accipiter's own executor (ERR-1.3), with the fixed message and
+/// the class of the ERR-1.3 table. Its document has `source = "menura"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ExecutionCode {
+    /// `REXE-01`: the result has more rows than the maximum.
+    ResultRowsExceeded,
+    /// `REXE-02`: the query exceeded its time limit.
+    TimeLimitExceeded,
+    /// `REXE-03`: the time-zone data of the data store does not match the plan.
+    TimeZoneDataMismatch,
+    /// `REXE-04`: a table does not match its pinned version.
+    PinnedVersionMismatch,
+}
+
+impl ExecutionCode {
+    /// Every code, in the order of the ERR-1.3 table.
+    pub const ALL: &'static [Self] = &[
+        Self::ResultRowsExceeded,
+        Self::TimeLimitExceeded,
+        Self::TimeZoneDataMismatch,
+        Self::PinnedVersionMismatch,
+    ];
+
+    /// The original Menura text of the code (ERR-1.3).
+    #[must_use]
+    pub const fn text(self) -> &'static str {
+        match self {
+            Self::ResultRowsExceeded => "REXE-01",
+            Self::TimeLimitExceeded => "REXE-02",
+            Self::TimeZoneDataMismatch => "REXE-03",
+            Self::PinnedVersionMismatch => "REXE-04",
+        }
+    }
+
+    /// The class of the code (ERR-1.3).
+    #[must_use]
+    pub const fn class(self) -> ErrorClass {
+        match self {
+            Self::ResultRowsExceeded => ErrorClass::ResultLimit,
+            Self::TimeLimitExceeded => ErrorClass::Timeout,
+            Self::TimeZoneDataMismatch | Self::PinnedVersionMismatch => ErrorClass::Unavailable,
+        }
+    }
+
+    /// The fixed English message of the code (ERR-1.3).
+    #[must_use]
+    pub const fn message(self) -> &'static str {
+        match self {
+            Self::ResultRowsExceeded => "The result has more rows than the maximum.",
+            Self::TimeLimitExceeded => "The query exceeded its time limit.",
+            Self::TimeZoneDataMismatch => {
+                "The time-zone data of the data store does not match the plan."
+            }
+            Self::PinnedVersionMismatch => "A table does not match its pinned version.",
+        }
     }
 }

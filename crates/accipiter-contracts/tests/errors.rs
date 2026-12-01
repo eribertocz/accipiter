@@ -6,7 +6,7 @@ mod common;
 
 use std::collections::BTreeSet;
 
-use accipiter_contracts::codes::{ErrorCode, IdentityCause};
+use accipiter_contracts::codes::{ErrorCode, ExecutionCode, IdentityCause};
 use accipiter_contracts::documents::error::{Diagnostic, ErrorClass, ErrorDocument, ErrorSource};
 use accipiter_contracts::failure::{AccipiterError, RetryAfterRequired, unexpected_failure};
 use accipiter_contracts::{RequestId, Uuid};
@@ -260,7 +260,7 @@ fn err_2_1_a_class_that_requires_retry_after_is_not_built_without_it() {
         );
         assert_eq!(code.requires_retry_after(), requires, "{}", code.text());
         let result = AccipiterError::new(*code, request_id()).document();
-        if requires {
+        if code.class() == ErrorClass::RateLimited {
             assert_eq!(result, Err(RetryAfterRequired::new(*code)));
         } else {
             assert!(result.is_ok(), "{}", code.text());
@@ -298,5 +298,116 @@ fn err_1_10_an_exact_identity_code_reaches_the_client_only_as_token_invalid() {
             .document()
             .unwrap();
         assert_eq!(document.code.as_str(), "ACC_IDN_TOKEN_INVALID");
+    }
+}
+
+/// The code, class and message of every row of the ERR-1.3 table.
+fn execution_table() -> Vec<(String, String, String)> {
+    let text = specification("behavior/errors.md");
+    let start = text.find("**ERR-1.3.**").unwrap();
+    let end = text[start..].find("**ERR-1.4.**").unwrap() + start;
+    text[start..end]
+        .lines()
+        .filter_map(|line| {
+            let cells: Vec<&str> = line.trim().trim_matches('|').split('|').collect();
+            let code = cells
+                .first()?
+                .trim()
+                .strip_prefix("`REXE-")?
+                .strip_suffix('`')?;
+            let class = cells.get(1)?.trim().trim_matches('`').to_owned();
+            Some((
+                format!("REXE-{code}"),
+                class,
+                cells.get(2)?.trim().to_owned(),
+            ))
+        })
+        .collect()
+}
+
+#[test]
+fn err_1_3_each_rexe_code_has_the_message_and_class_of_the_table_and_source_menura() {
+    let table = execution_table();
+    assert_eq!(table.len(), ExecutionCode::ALL.len());
+    for (text, class, message) in &table {
+        let code = ExecutionCode::ALL
+            .iter()
+            .find(|code| code.text() == text)
+            .unwrap_or_else(|| panic!("{text} has no variant"));
+        assert_eq!(code.message(), message, "{text}");
+        assert_eq!(class_text(code.class()), *class, "{text}");
+        let document = AccipiterError::from_executor(*code, request_id())
+            .document()
+            .unwrap();
+        let value = serde_json::to_value(&document).unwrap();
+        validate(&value);
+        assert_eq!(value["code"], text.as_str());
+        assert_eq!(value["class"], class.as_str());
+        assert_eq!(value["source"], "menura");
+        assert_eq!(value["message"], message.as_str());
+    }
+}
+
+#[test]
+fn err_2_2_location_is_delivered_as_the_json_pointer_given() {
+    let document = AccipiterError::new(ErrorCode::RecRequestMalformed, request_id())
+        .with_location("/a~0~1x".to_owned())
+        .document()
+        .unwrap();
+    assert_eq!(document.location.as_deref(), Some("/a~0~1x"));
+}
+
+#[test]
+fn err_2_4_rate_limited_documents_always_carry_retry_after() {
+    for code in ErrorCode::ALL {
+        if code.class() != ErrorClass::RateLimited {
+            continue;
+        }
+        let without = AccipiterError::new(*code, request_id()).document();
+        assert_eq!(without, Err(RetryAfterRequired::new(*code)));
+        let with = AccipiterError::new(*code, request_id())
+            .with_retry_after_seconds(7)
+            .document()
+            .unwrap();
+        assert_eq!(with.retry_after_seconds, Some(7));
+    }
+}
+
+#[test]
+fn err_2_4_unavailable_documents_carry_retry_after_of_30_by_default() {
+    let unavailable = ExecutionCode::ALL
+        .iter()
+        .filter(|code| code.class() == ErrorClass::Unavailable);
+    let mut checked = 0;
+    for code in unavailable {
+        let document = AccipiterError::from_executor(*code, request_id())
+            .document()
+            .unwrap();
+        assert_eq!(document.retry_after_seconds, Some(30), "{}", code.text());
+        let document = AccipiterError::from_executor(*code, request_id())
+            .with_retry_after_seconds(12)
+            .document()
+            .unwrap();
+        assert_eq!(document.retry_after_seconds, Some(12), "{}", code.text());
+        checked += 1;
+    }
+    assert!(checked > 0);
+    for code in ErrorCode::ALL {
+        if code.class() == ErrorClass::Unavailable {
+            let document = AccipiterError::new(*code, request_id()).document().unwrap();
+            assert_eq!(document.retry_after_seconds, Some(30), "{}", code.text());
+        }
+    }
+}
+
+#[test]
+fn err_2_4_other_classes_carry_no_retry_after_by_default() {
+    for code in ExecutionCode::ALL {
+        if code.class() != ErrorClass::Unavailable {
+            let document = AccipiterError::from_executor(*code, request_id())
+                .document()
+                .unwrap();
+            assert_eq!(document.retry_after_seconds, None, "{}", code.text());
+        }
     }
 }

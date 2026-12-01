@@ -5,6 +5,7 @@
 //! - [`canonical`]: canonical JSON, RFC 8785 (TEC-4).
 //! - [`codes`]: the error codes, their classes and fixed messages (ERR-1); [`failure`] builds
 //!   the error document of a code (ERR-2.1).
+//! - [`stage_one`]: stage 1 of the request path, the check of the request document (REC-2.3).
 
 #![forbid(unsafe_code)]
 
@@ -16,6 +17,7 @@ pub mod failure;
 mod presence;
 mod read;
 mod request_id;
+pub mod stage_one;
 mod text;
 mod timestamp;
 mod version;
