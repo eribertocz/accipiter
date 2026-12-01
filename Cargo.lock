@@ -201,6 +201,7 @@ version = "0.2.0"
 dependencies = [
  "accipiter-contracts",
  "accipiter-ports",
+ "aws-lc-rs",
 ]
 
 [[package]]
