@@ -22,6 +22,5 @@ observability and a few smaller places left open.
 | The OTLP collector as a dependency | Optional, listed in the closed list | OPS-1.6 |
 | Forwarding to the security system | Enters with AUD-8.6, in 0.5.0 | OPS-5.6 |
 | Alarms before ADM-6 | An audit `system` record and the metric `accipiter_alarms_total` | OPS-5.7 (new) |
-| The conditional-write probe | `accipiter/probes/conditional-write/<start id>`; deleted in the work place, left in the durable place, which has no delete | OPS-2.3 |
 | `/readyz` probe frequency | Checked in the background every 5 s [Default]; answers from the last check | API-9.2 |
 | The permissions notice text | Normative: exactly the text of the receipt example | RCP-2.7 |

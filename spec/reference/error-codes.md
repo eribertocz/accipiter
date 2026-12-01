@@ -12,7 +12,9 @@ status (ERR-3). Menura codes are delivered unchanged and are not listed here (ER
 | `ACC_ADM_MODEL_ACTIVE` | `conflict` | ADM-3.8 | [`behavior/admin/models.md`](../behavior/admin/models.md) |
 | `ACC_ADM_MODEL_INCOMPATIBLE` | `conflict`; Event (no error to the client) | ADM-3.4, The model is not compatible with the active data publication. | [`behavior/admin/models.md`](../behavior/admin/models.md), [`behavior/errors.md`](../behavior/errors.md) |
 | `ACC_ADM_MODEL_INVALID` | `invalid_request` (with Menura diagnostics); Event (no error to the client) | ADM-3.1, The model is invalid. | [`behavior/admin/models.md`](../behavior/admin/models.md), [`behavior/errors.md`](../behavior/errors.md) |
-| `ACC_ADM_MODEL_NOT_FOUND` | `not_found` | ADM-3 | [`behavior/admin/models.md`](../behavior/admin/models.md) |
+| `ACC_ADM_MODEL_NOT_FOUND` | `not_found`; Event (no error to the client) | ADM-3, The model version does not exist. | [`behavior/admin/models.md`](../behavior/admin/models.md), [`behavior/errors.md`](../behavior/errors.md) |
+| `ACC_ADM_MODEL_NOT_PROPOSED` | `conflict`; Event (no error to the client) | ADM-3.4, The model version has not been proposed. | [`behavior/admin/models.md`](../behavior/admin/models.md), [`behavior/errors.md`](../behavior/errors.md) |
+| `ACC_ADM_MODEL_REQUEST_INVALID` | `invalid_request`; Event (no error to the client) | ADM-3.1, The model registration request is invalid. | [`behavior/admin/models.md`](../behavior/admin/models.md), [`behavior/errors.md`](../behavior/errors.md) |
 | `ACC_ADM_NO_PREVIOUS_MODEL` | `conflict` | ADM-3.7 | [`behavior/admin/models.md`](../behavior/admin/models.md) |
 | `ACC_ADM_REPEAT_NOT_FOUND` | `not_found` | ADM-5.1 | [`behavior/admin/repeat.md`](../behavior/admin/repeat.md) |
 | `ACC_ADM_SECOND_APPROVER_REQUIRED` | `conflict`; Event (no error to the client) | ADM-3.4, A second approver is required. | [`behavior/admin/models.md`](../behavior/admin/models.md), [`behavior/errors.md`](../behavior/errors.md) |
@@ -105,13 +107,14 @@ status (ERR-3). Menura codes are delivered unchanged and are not listed here (ER
 | `ACC_MCP_ORIGIN_NOT_ALLOWED` | `forbidden` | MCP-2.5 | [`doors/mcp.md`](../doors/mcp.md) |
 | `ACC_MCP_RESULT_REF_NOT_FOUND` | `not_found` | MCP-4.5 | [`doors/mcp.md`](../doors/mcp.md) |
 | `ACC_NOT_YET_AVAILABLE` | Event (no error to the client); `not_implemented` | This function is not available in this version., RDM-4.1 | [`behavior/errors.md`](../behavior/errors.md), [`roadmap.md`](../roadmap.md) |
+| `ACC_OPS_CONDITIONAL_WRITE_UNSUPPORTED` | Does not start; Event (no error to the client) | OPS-2.3, The durable store does not support conditional writes. | [`architecture/storage.md`](../architecture/storage.md), [`behavior/errors.md`](../behavior/errors.md) |
 | `ACC_OPS_SEALS_NOT_SEPARATE` | Does not start; Event (no error to the client) | OPS-2.1, The seals place must be separate from the durable store. | [`architecture/storage.md`](../architecture/storage.md), [`behavior/errors.md`](../behavior/errors.md) |
 | `ACC_OPS_SECRETS_PERMISSIONS` | Does not start; Event (no error to the client) | OPS-4.1, The secrets store has unsafe permissions. | [`architecture/secrets-and-keys.md`](../architecture/secrets-and-keys.md), [`behavior/errors.md`](../behavior/errors.md) |
 | `ACC_OPS_SECRET_INVALID` | Does not start; Event (no error to the client) | OPS-4.1a, A secret does not have the form its use requires. | [`architecture/secrets-and-keys.md`](../architecture/secrets-and-keys.md), [`behavior/errors.md`](../behavior/errors.md) |
 | `ACC_OPS_STORAGE_FULL` | `unavailable`; Event (no error to the client) | OPS-2.6, Storage is full. Try again later. | [`architecture/storage.md`](../architecture/storage.md), [`behavior/errors.md`](../behavior/errors.md) |
 | `ACC_OPS_STORAGE_UNAVAILABLE` | `unavailable` | OPS-2 | [`architecture/storage.md`](../architecture/storage.md) |
 | `ACC_RCP_MALFORMED` | `invalid_request` | RCP-6.2 | [`behavior/receipt/levels-and-functions.md`](../behavior/receipt/levels-and-functions.md) |
-| `ACC_RCP_NOT_FOUND` | `not_found` | RCP-6.1 | [`behavior/receipt/levels-and-functions.md`](../behavior/receipt/levels-and-functions.md) |
+| `ACC_RCP_NOT_FOUND` | Event (no error to the client); `not_found` | The receipt does not exist., RCP-6.1, API-4.2 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/receipt/levels-and-functions.md`](../behavior/receipt/levels-and-functions.md), [`doors/api/query.md`](../doors/api/query.md) |
 | `ACC_RCP_REGENERATION_MISMATCH` | `internal`, and alarm | RCP-5.2 | [`behavior/receipt/levels-and-functions.md`](../behavior/receipt/levels-and-functions.md) |
 | `ACC_RCP_SIGNING_UNAVAILABLE` | Event (no error to the client); `unavailable` | The receipt signing key is unavailable. Try again later., RCP-4.7 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/receipt/user-receipt.md`](../behavior/receipt/user-receipt.md) |
 | `ACC_REC_CANCELLED` | Event (no error to the client); `cancelled` | The request was cancelled., REC-12.2 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/request-path.md`](../behavior/request-path.md) |
@@ -121,6 +124,7 @@ status (ERR-3). Menura codes are delivered unchanged and are not listed here (ER
 | `ACC_REC_NO_EXECUTOR` | Event (no error to the client); `unavailable` | No executor is available for the data source., REC-8.1 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/request-path.md`](../behavior/request-path.md) |
 | `ACC_REC_QUERY_OR_SQL` | Event (no error to the client); `invalid_request` | The request must contain exactly one of query and sql., REC-2.2 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/request-path.md`](../behavior/request-path.md) |
 | `ACC_REC_REQUEST_MALFORMED` | Event (no error to the client); `invalid_request` | The request is malformed., REC-2.1, REC-2.3 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/request-path.md`](../behavior/request-path.md) |
+| `ACC_REC_REQUEST_NOT_FOUND` | Event (no error to the client); `not_found` | The request does not exist., API-6.1 | [`behavior/errors.md`](../behavior/errors.md), [`doors/api/query.md`](../doors/api/query.md) |
 | `ACC_REC_REQUEST_TOO_LARGE` | Event (no error to the client); `too_large` | The request is too large., REC-2.5 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/request-path.md`](../behavior/request-path.md) |
 | `ACC_REC_RESULT_FORMAT_TOO_LARGE` | Event (no error to the client); `result_limit` | The result is too large for the json format; use arrow., REC-2.8 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/request-path.md`](../behavior/request-path.md) |
 | `ACC_REC_RESULT_SCHEMA_MISMATCH` | Event (no error to the client); `internal` | The result does not match the plan., REC-8.5 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/request-path.md`](../behavior/request-path.md) |
