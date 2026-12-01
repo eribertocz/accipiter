@@ -51,7 +51,7 @@ status (ERR-3). Menura codes are delivered unchanged and are not listed here (ER
 | `ACC_EXD_ENGINE_VERSION` | Event (no error to the client); Does not start | The version of the data store engine is not supported., EXD-2.2 | [`behavior/errors.md`](../behavior/errors.md), [`executors/duckdb.md`](../executors/duckdb.md) |
 | `ACC_EXD_NOT_A_QUERY` | Event (no error to the client); `internal` | The plan is not a read-only query., EXD-5.7 | [`behavior/errors.md`](../behavior/errors.md), [`executors/duckdb.md`](../executors/duckdb.md) |
 | `ACC_EXD_PARAMETER_TYPE` | Event (no error to the client); `internal` | A parameter of the plan has an unsupported type., EXD-5.3 | [`behavior/errors.md`](../behavior/errors.md), [`executors/duckdb.md`](../executors/duckdb.md) |
-| `ACC_EXD_PIN_KIND_UNSUPPORTED` | `unavailable` | EXD-4.12 | [`executors/duckdb.md`](../executors/duckdb.md) |
+| `ACC_EXD_PIN_KIND_UNSUPPORTED` | Event (no error to the client); `unavailable` | This version cannot read a table of the query., EXD-4.12 | [`behavior/errors.md`](../behavior/errors.md), [`executors/duckdb.md`](../executors/duckdb.md) |
 | `ACC_EXD_RESOURCES_EXCEEDED` | Event (no error to the client); `result_limit` | The query exceeded the resources of its lane., EXD-6.4 | [`behavior/errors.md`](../behavior/errors.md), [`executors/duckdb.md`](../executors/duckdb.md) |
 | `ACC_EXD_SOURCE_ENGINE_MISMATCH` | `unavailable` | EXD-4.10 | [`executors/duckdb.md`](../executors/duckdb.md) |
 | `ACC_EXD_SOURCE_UNAVAILABLE` | Event (no error to the client); `unavailable` | A data source is unavailable. Try again later., EXD-6.7 | [`behavior/errors.md`](../behavior/errors.md), [`executors/duckdb.md`](../executors/duckdb.md) |

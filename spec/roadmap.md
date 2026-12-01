@@ -69,10 +69,12 @@ the gates a version must pass, what it needs from Menura and Mergus, and what 1.
 
 ## RDM-5 Dependencies on Menura and Mergus
 
-| Accipiter version | Needs | From | Status (2026-11-28) |
+| Accipiter version | Needs | From | Status (2026-11-30) |
 |---|---|---|---|
-| 0.3.0 | Executor contract (EXE), with EXE-1.2 corrected | Menura 1.2.0 | Accepted; in development |
-| 0.4.0 | JSON Schema of the manifest with examples; `catalogs[]`, `freshness`, `readable_until`, pins | Mergus, first issue of its phase 0.5 | Decided (decisions 0054 and 0055 of Mergus) |
+| 0.3.0 | Executor contract (EXE), with EXE-1.2 corrected | Menura 1.2.0 | Published as tag `v1.2.2`, read from git (decision 0054) |
+| 0.3.0 | JSON Schema of the manifest with examples | Mergus | Published on Mergus main, schema v1 1.0.0, commit `d69708fd3ab479961c95923de346d6f1cbad10ba`; not yet in a tagged release |
+| 0.3.0 | An example manifest with a `live` table of engine `duckdb` | Mergus | **Requested**: the published examples hold only `ducklake_snapshot` tables |
+| 0.4.0 | `catalogs[]`, `freshness`, `readable_until`, pins | Mergus, first issue of its phase 0.5 | In the published schema v1 (above) |
 | 0.5.0 | Personal-data tags per column in the manifest; `dependencies` | Mergus (MG-REQ-1037); Menura | Defined; form of the tag **[To verify]** |
 | 0.7.0 | Withdrawn-publication marker | Mergus phase 0.7 (MG-REQ-0256) | Defined |
 | 0.7.0 | Cache separation by engine, declared | Menura 1.2.0 | Accepted |
