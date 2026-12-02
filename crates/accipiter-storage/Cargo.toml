@@ -11,6 +11,10 @@ publish.workspace = true
 accipiter-contracts.workspace = true
 accipiter-ports.workspace = true
 aws-lc-rs.workspace = true
+object_store.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
 
 [lints]
 workspace = true

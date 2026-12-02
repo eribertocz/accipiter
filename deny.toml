@@ -66,6 +66,7 @@ allow-git = []
 # - hyper: TEC-3, ENG-1.6: HTTP/1.1 of the outbound HTTPS client of accipiter-identity, which reads the documents and keys of issuers (IDN-2.4, IDN-4); and HTTP/2 and HTTP/1.1 of the server of the API door (API-2.1)
 # - hyper-rustls: TEC-3, ENG-1.6: the TLS connector of the outbound HTTPS client of accipiter-identity (IDN-2.4, IDN-4.4)
 # - hyper-util: TEC-3, ENG-1.6: the client and the tokio glue of the outbound HTTPS client of accipiter-identity (IDN-2.4, IDN-4.4); the connections of the server of the API door (API-2.1)
+# - object_store: TEC-2, TEC-3, OPS-2: the storage places of accipiter-storage, S3-compatible buckets and local directories, with their conditional writes (OPS-2.3); without its default features, with `aws` (TLS through aws-lc-rs, TEC-3.1) and `fs` (decision 0062)
 # - rustls: TEC-3, TEC-3.1: TLS of the outbound HTTPS client of accipiter-identity and TLS 1.3 of the API door (API-2.1), with the aws-lc-rs provider only
 # - serde: TEC-3: serialization
 # - serde_json: TEC-3: serialization
