@@ -1,6 +1,6 @@
 //! The error codes that 0.1.0 to 0.3.0 emit (ERR-1.1, `spec/reference/error-codes.md`).
 //!
-//! Three types keep the codes apart (ENG-3.8):
+//! Four types keep the codes apart (ENG-3.8):
 //!
 //! - [`ErrorCode`]: the codes a client may receive. Each has its class (ERR-3, ERR-3.5) and its
 //!   fixed message (ERR-1.5, ERR-1.10). Only these build an error document
@@ -9,6 +9,8 @@
 //!   They have no message, and the client sees each of them as [`ErrorCode::IdnTokenInvalid`].
 //! - [`ExecutionCode`]: the Menura `REXE` codes that Accipiter's own executor raises (ERR-1.3).
 //!   They keep their Menura text and carry the fixed message and class of the ERR-1.3 table.
+//! - [`StartupCode`]: the codes that stop Accipiter from starting. They are only events, never
+//!   reach a client and carry only their fixed message (ERR-1.10).
 
 use crate::documents::error::ErrorClass;
 
@@ -229,6 +231,41 @@ impl ExecutionCode {
                 "The time-zone data of the data store does not match the plan."
             }
             Self::PinnedVersionMismatch => "A table does not match its pinned version.",
+        }
+    }
+}
+
+/// A code that stops Accipiter from starting (class "Does not start" of the registry).
+///
+/// It never reaches a client, so it has no class of ERR-3 and no error document: it is only an
+/// event, with the fixed message of the ERR-1.10 table (ERR-1.5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum StartupCode {
+    /// `ACC_OPS_SECRET_INVALID` (OPS-4.1a): a secret does not have the form its use requires.
+    OpsSecretInvalid,
+    /// `ACC_OPS_SECRETS_PERMISSIONS` (OPS-4.1): the secrets store has unsafe permissions.
+    OpsSecretsPermissions,
+}
+
+impl StartupCode {
+    /// Every code, in the order of the ERR-1.10 table.
+    pub const ALL: &'static [Self] = &[Self::OpsSecretInvalid, Self::OpsSecretsPermissions];
+
+    /// The text of the code, as the registry writes it.
+    #[must_use]
+    pub const fn text(self) -> &'static str {
+        match self {
+            Self::OpsSecretInvalid => "ACC_OPS_SECRET_INVALID",
+            Self::OpsSecretsPermissions => "ACC_OPS_SECRETS_PERMISSIONS",
+        }
+    }
+
+    /// The fixed English message of the code (ERR-1.5, ERR-1.10).
+    #[must_use]
+    pub const fn message(self) -> &'static str {
+        match self {
+            Self::OpsSecretInvalid => "A secret does not have the form its use requires.",
+            Self::OpsSecretsPermissions => "The secrets store has unsafe permissions.",
         }
     }
 }

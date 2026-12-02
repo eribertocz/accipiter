@@ -1,0 +1,170 @@
+//! The typed value of each use of a secret file (OPS-4.1a). None shows its content in `Debug`,
+//! and each overwrites its bytes when it is dropped (OPS-4.2).
+
+use std::fmt;
+
+use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
+
+use super::base64::{Encoding, decode};
+use super::pem;
+
+/// Overwrites `bytes` with zeros, in a way the compiler does not remove.
+fn wipe(bytes: &mut [u8]) {
+    bytes.fill(0);
+    std::hint::black_box(bytes);
+}
+
+/// Text read from a secret file, overwritten when dropped.
+pub(super) struct SecretText(String);
+
+impl SecretText {
+    /// The UTF-8 text of `bytes` without exactly one final `\n` or `\r\n`, or `None` when
+    /// `bytes` is not UTF-8. The bytes are overwritten either way.
+    pub(super) fn from_file(bytes: Vec<u8>) -> Option<Self> {
+        let mut text = match String::from_utf8(bytes) {
+            Ok(text) => Self(text),
+            Err(error) => {
+                wipe(&mut error.into_bytes());
+                return None;
+            }
+        };
+        let break_length = if text.0.ends_with("\r\n") {
+            2
+        } else {
+            usize::from(text.0.ends_with('\n'))
+        };
+        let length = text.0.len() - break_length;
+        let removed: String = text.0.split_off(length);
+        drop(Self(removed));
+        Some(text)
+    }
+
+    /// One line: `text` when it is not empty and holds no line break.
+    fn line(text: &str) -> Option<Self> {
+        (!text.is_empty() && !text.contains(['\n', '\r'])).then(|| Self(text.to_owned()))
+    }
+
+    fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl Drop for SecretText {
+    fn drop(&mut self) {
+        wipe(&mut std::mem::take(&mut self.0).into_bytes());
+    }
+}
+
+/// An Ed25519 signing key, read from PKCS#8 PEM (OPS-4.1a).
+pub struct SigningKey(Ed25519KeyPair);
+
+impl SigningKey {
+    pub(super) fn parse(text: &SecretText) -> Option<Self> {
+        let mut der = pem::private_key(text.as_str())?;
+        let key = Ed25519KeyPair::from_pkcs8(&der).ok();
+        wipe(&mut der);
+        key.map(Self)
+    }
+
+    /// The public key of the pair, 32 bytes.
+    #[must_use]
+    pub fn public_key(&self) -> &[u8] {
+        self.0.public_key().as_ref()
+    }
+}
+
+impl fmt::Debug for SigningKey {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("SigningKey").finish_non_exhaustive()
+    }
+}
+
+/// A 32-byte encryption key, read from base64url without padding (OPS-4.1a).
+pub struct EncryptionKey([u8; 32]);
+
+impl EncryptionKey {
+    pub(super) fn parse(text: &SecretText) -> Option<Self> {
+        let mut bytes = decode(text.as_str(), Encoding::UrlUnpadded)?;
+        let key = <[u8; 32]>::try_from(bytes.as_slice()).ok();
+        wipe(&mut bytes);
+        key.map(Self)
+    }
+
+    /// The 32 bytes of the key.
+    #[must_use]
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+}
+
+impl Drop for EncryptionKey {
+    fn drop(&mut self) {
+        wipe(&mut self.0);
+    }
+}
+
+impl fmt::Debug for EncryptionKey {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("EncryptionKey")
+            .finish_non_exhaustive()
+    }
+}
+
+/// The S3 credentials of a place: two lines, the access key id and the secret access key
+/// (OPS-4.1a).
+pub struct S3Credentials {
+    access_key_id: SecretText,
+    secret_access_key: SecretText,
+}
+
+impl S3Credentials {
+    pub(super) fn parse(text: &SecretText) -> Option<Self> {
+        let (first, second) = text.as_str().split_once('\n')?;
+        Some(Self {
+            access_key_id: SecretText::line(first.strip_suffix('\r').unwrap_or(first))?,
+            secret_access_key: SecretText::line(second)?,
+        })
+    }
+
+    /// The access key id, the first line.
+    #[must_use]
+    pub fn access_key_id(&self) -> &str {
+        self.access_key_id.as_str()
+    }
+
+    /// The secret access key, the second line.
+    #[must_use]
+    pub fn secret_access_key(&self) -> &str {
+        self.secret_access_key.as_str()
+    }
+}
+
+impl fmt::Debug for S3Credentials {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("S3Credentials")
+            .finish_non_exhaustive()
+    }
+}
+
+/// A password or client secret: one line (OPS-4.1a).
+pub struct Password(SecretText);
+
+impl Password {
+    pub(super) fn parse(text: &SecretText) -> Option<Self> {
+        SecretText::line(text.as_str()).map(Self)
+    }
+
+    /// The password.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
+}
+
+impl fmt::Debug for Password {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("Password").finish_non_exhaustive()
+    }
+}
