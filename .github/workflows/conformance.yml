@@ -1,6 +1,7 @@
 # The conformance checks of CIN-1: rule coverage (CFS-4, TST-1.4), the error registry (ERR-1.2),
-# the conformance suite with the provenance of its manifests (CFS-2.2, CFS-6), and the
-# attack-catalog rows against the real identity providers (TST-3.2). Every job
+# the conformance suite with the provenance of its manifests (CFS-2.2, CFS-6), the
+# attack-catalog rows against the real identity providers (TST-3.2) and the conditional writes
+# against a real S3-compatible server (TST-3.6). Every job
 # calls the `just` recipe of its own name; this file holds no check logic. Actions are pinned by
 # full commit hash and the workflow reads the repository only (CIN-1.3). No secret is used
 # (CIN-3.4) and nothing is retried (CIN-3.3).
@@ -130,3 +131,65 @@ jobs:
         run: |
           docker logs --tail 80 accipiter-keycloak 2>&1
           docker logs --tail 80 accipiter-hydra 2>&1
+
+  # MinIO, on loopback (TST-3.6): a real S3-compatible server that honors
+  # the conditional writes `If-None-Match` and `If-Match` of OPS-2.3. `docker run` starts it, as
+  # the `identity-providers` job starts its providers. The root credentials are generated for the
+  # run and never stored. The bucket of the durable place is created through the S3 API, signed
+  # by curl (SigV4).
+  object-storage:
+    name: object-storage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      OBJECT_STORAGE_IMAGE: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: cargo --version
+      - name: Cache just
+        id: tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/just
+          key: tools-${{ runner.os }}-${{ runner.arch }}-just-${{ env.JUST_VERSION }}-${{ hashFiles('rust-toolchain.toml') }}
+      - name: Install just
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: cargo install --locked "just@${JUST_VERSION}"
+      - name: Cache the cargo registry
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: registry-${{ runner.os }}-${{ runner.arch }}-object-storage-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      - name: Start the object storage server
+        run: |
+          access_key="$(openssl rand -hex 12)"
+          secret_key="$(openssl rand -hex 24)"
+          echo "::add-mask::${access_key}"
+          echo "::add-mask::${secret_key}"
+          echo "ACCIPITER_TEST_S3_ENDPOINT=http://127.0.0.1:9000" >> "$GITHUB_ENV"
+          echo "ACCIPITER_TEST_S3_ACCESS_KEY_ID=${access_key}" >> "$GITHUB_ENV"
+          echo "ACCIPITER_TEST_S3_SECRET_ACCESS_KEY=${secret_key}" >> "$GITHUB_ENV"
+          docker run --detach --name accipiter-object-storage --network host \
+            --env MINIO_ROOT_USER="${access_key}" --env MINIO_ROOT_PASSWORD="${secret_key}" \
+            "$OBJECT_STORAGE_IMAGE" server /data --address 127.0.0.1:9000
+      - name: Show the digest of the image, to pin it
+        run: docker image inspect --format '{{index .RepoDigests 0}}' "$OBJECT_STORAGE_IMAGE"
+      - name: Wait for the server and create the bucket
+        run: |
+          timeout 120 bash -c "until curl --silent --fail --output /dev/null http://127.0.0.1:9000/minio/health/ready; do sleep 2; done"
+          curl --silent --show-error --fail --output /dev/null --request PUT \
+            --aws-sigv4 "aws:amz:us-east-1:s3" \
+            --user "${ACCIPITER_TEST_S3_ACCESS_KEY_ID}:${ACCIPITER_TEST_S3_SECRET_ACCESS_KEY}" \
+            http://127.0.0.1:9000/accipiter-durable
+      - name: Run the check
+        run: just object-storage
+      - name: Show the logs of the server
+        if: failure()
+        run: docker logs --tail 80 accipiter-object-storage 2>&1
