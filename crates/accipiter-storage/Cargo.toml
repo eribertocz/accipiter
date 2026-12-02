@@ -17,6 +17,9 @@ hyper-util.workspace = true
 rustls.workspace = true
 tokio.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+accipiter-windows-acl.workspace = true
+
 [dev-dependencies]
 tokio = { workspace = true, features = ["io-util"] }
 

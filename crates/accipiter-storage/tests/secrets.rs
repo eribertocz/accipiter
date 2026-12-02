@@ -54,8 +54,59 @@ fn restrict(path: &Path, is_directory: bool) {
     set_mode(path, if is_directory { 0o700 } else { 0o600 });
 }
 
-#[cfg(not(unix))]
-fn restrict(_path: &Path, _is_directory: bool) {}
+/// The security identifier of `SYSTEM`.
+#[cfg(windows)]
+const SYSTEM: &str = "*S-1-5-18";
+/// The security identifier of `Administrators`.
+#[cfg(windows)]
+const ADMINISTRATORS: &str = "*S-1-5-32-544";
+/// The security identifier of `Everyone`.
+#[cfg(windows)]
+const EVERYONE: &str = "*S-1-1-0";
+/// The security identifier of `Users`.
+#[cfg(windows)]
+const USERS: &str = "*S-1-5-32-545";
+
+/// Runs `icacls` on `path` with `arguments`, which builds the access control lists of the tests.
+#[cfg(windows)]
+fn icacls(path: &Path, arguments: &[&str]) {
+    let output = std::process::Command::new("icacls")
+        .arg(path)
+        .args(arguments)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "icacls {arguments:?}: {output:?}");
+}
+
+/// The account that runs the tests, as `domain\\user`.
+#[cfg(windows)]
+fn current_user() -> String {
+    let output = std::process::Command::new("whoami").output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
+
+/// Makes the account that runs the tests the owner of `path`, and grants full control to it,
+/// `SYSTEM` and `Administrators` only, inherited by the entries of a directory.
+#[cfg(windows)]
+fn restrict(path: &Path, is_directory: bool) {
+    let user = current_user();
+    icacls(path, &["/setowner", &user]);
+    let inheritance = if is_directory { "(OI)(CI)" } else { "" };
+    let grants: Vec<String> = [user.as_str(), SYSTEM, ADMINISTRATORS]
+        .iter()
+        .map(|identifier| format!("{identifier}:{inheritance}F"))
+        .collect();
+    let mut arguments = vec!["/inheritance:r", "/grant:r"];
+    arguments.extend(grants.iter().map(String::as_str));
+    icacls(path, &arguments);
+}
+
+/// Grants read access on `path` to `identifier`, on top of its restricted list.
+#[cfg(windows)]
+fn grant_read(path: &Path, identifier: &str) {
+    icacls(path, &["/grant", &format!("{identifier}:R")]);
+}
 
 fn write(directory: &Path, name: &str, content: &str) {
     let path = directory.join(name);
@@ -164,12 +215,77 @@ fn ops_4_1_subdirectory_is_checked_on_its_own_mode_only() {
     assert_permissions(&error, &inner);
 }
 
-#[cfg(unix)]
 #[test]
 fn ops_4_1_missing_directory_does_not_open() {
     let path = directory("missing").join("absent");
     let error = SecretsDirectory::open(&path).unwrap_err();
     assert_permissions(&error, &path);
+}
+
+#[cfg(windows)]
+#[test]
+fn ops_4_1_directory_readable_by_everyone_or_users_does_not_open() {
+    for identifier in [EVERYONE, USERS] {
+        let path = directory("directory-list");
+        write(&path, "password", PASSWORD);
+        grant_read(&path, identifier);
+        let error = SecretsDirectory::open(&path).unwrap_err();
+        assert_permissions(&error, &path);
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn ops_4_1_file_readable_by_everyone_or_users_does_not_open() {
+    for identifier in [EVERYONE, USERS] {
+        let path = directory("file-list");
+        write(&path, "password", PASSWORD);
+        grant_read(&path.join("password"), identifier);
+        let error = SecretsDirectory::open(&path).unwrap_err();
+        assert_permissions(&error, &path.join("password"));
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn ops_4_1_owner_system_and_administrators_only_opens() {
+    let path = directory("restricted-list");
+    write(&path, "password", PASSWORD);
+    write(&path, "cache", ENCRYPTION_KEY);
+    let secrets = SecretsDirectory::open(&path).unwrap();
+    assert_eq!(
+        secrets.password(&name("password")).unwrap().as_str(),
+        PASSWORD
+    );
+    assert!(secrets.encryption_key(&name("cache")).is_ok());
+}
+
+#[cfg(windows)]
+#[test]
+fn ops_4_1_file_made_readable_after_open_is_refused_when_read() {
+    let path = directory("list-after-open");
+    write(&path, "password", PASSWORD);
+    let secrets = SecretsDirectory::open(&path).unwrap();
+    grant_read(&path.join("password"), EVERYONE);
+    let error = secrets.password(&name("password")).unwrap_err();
+    assert_permissions(&error, &path.join("password"));
+}
+
+#[cfg(windows)]
+#[test]
+fn ops_4_1_symbolic_link_is_checked_on_its_target_list() {
+    let outside = directory("list-link-target");
+    write(&outside, "target", PASSWORD);
+    let path = directory("list-link");
+    std::os::windows::fs::symlink_file(outside.join("target"), path.join("password")).unwrap();
+    let secrets = SecretsDirectory::open(&path).unwrap();
+    assert_eq!(
+        secrets.password(&name("password")).unwrap().as_str(),
+        PASSWORD
+    );
+    grant_read(&outside.join("target"), USERS);
+    let error = SecretsDirectory::open(&path).unwrap_err();
+    assert_permissions(&error, &path.join("password"));
 }
 
 #[test]
