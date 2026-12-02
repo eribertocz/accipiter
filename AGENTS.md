@@ -45,7 +45,7 @@ Nobody reads your chat. What counts is the issue, the pull request and the code.
 - Never invent behavior the specification does not define (ENG-6.2).
 - Never change the specification scope from an implementation session, nor code from a specification session (FLU-5.3).
 - Never weaken a check: no disabled lints, skipped tests, `#[allow]` without a written reason, widened allowlists or retried flaky tests (FLU-9.2, CIN-3.3).
-- Never use `unsafe`; never `unwrap`, `expect` or `panic!` outside tests (ENG-3.1, ENG-3.2).
+- Never use `unsafe` (the one exception is the crate `accipiter-windows-acl` of ENG-3.1); never `unwrap`, `expect` or `panic!` outside tests (ENG-3.1, ENG-3.2).
 - Never read the system time or generate randomness outside the `ports` interfaces (ENG-4.2).
 - Never modify the SQL or the parameters Menura delivers, and never insert a value into SQL text: values travel as bound parameters (REC-1.3, EXD-5.1, EXC-3.2).
 - Never let data leave without a start record in the audit log and a signed receipt (REC-1.5, REC-11).
