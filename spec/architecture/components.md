@@ -27,6 +27,7 @@ contracts ← ports ← core
 core ← { door-api, door-mcp, door-sql }
 { all } ← program
 executor-duckdb ← worker  (binary of the worker processes)
+windows-acl ← storage  (Windows targets only)
 { contracts, ports } ← conformance
 { all shipped libraries } ← benchmarks
 ```
@@ -45,6 +46,7 @@ executor-duckdb ← worker  (binary of the worker processes)
 | `accipiter-catalog` | Discover |
 | `accipiter-jobs` | Jobs |
 | `accipiter-storage` | Storage places (OPS-2) and the secrets directory, with its permission check (OPS-4.1, TEC-1.7) |
+| `accipiter-windows-acl` | Read the access control list of a path on Windows; the one crate with `unsafe` (ENG-3.1, decision 0064) |
 | `accipiter-executor-duckdb` | DuckDB executor and its worker processes |
 | `accipiter-executor-clickhouse` | ClickHouse executor |
 | `accipiter-core` | The request path, using only the interfaces of `ports` |
@@ -56,7 +58,7 @@ executor-duckdb ← worker  (binary of the worker processes)
 - **ENG-2.1.** Dependencies point in one direction only, as in the diagram. Cycles are forbidden. A test of the workspace dependency graph checks it.
 - **ENG-2.2.** `accipiter-core` depends only on `contracts` and `ports`. It knows no concrete component: the program wires the components into it at start-up.
 - **ENG-2.3.** A door depends only on `core` and `contracts`. No door calls a data store, the cache or the audit log.
-- **ENG-2.4.** Components do not depend on each other: each depends only on `contracts` and `ports`. What one needs from another, the core requests.
+- **ENG-2.4.** Components do not depend on each other: each depends only on `contracts` and `ports`. What one needs from another, the core requests. `accipiter-windows-acl` is not a component: it depends on no crate of the workspace, and only `accipiter-storage` depends on it, on Windows.
 - **ENG-2.5.** Only `accipiter-semantic` depends on `menura-core`, and only on its public functions. A change of Menura version touches one crate.
 - **ENG-2.6.** The internals of each crate are private (`pub(crate)`); a crate exports only what its interface needs.
 - **ENG-2.7.** No interface is added without a second real implementation, except at the boundaries this specification defines: each component of the core, each executor, each door, the clock, randomness and storage. Those have an interface from the start.
