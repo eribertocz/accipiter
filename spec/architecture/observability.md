@@ -10,7 +10,7 @@ What Accipiter emits for monitoring, and what it must never emit.
 
 ## OPS-5 Observability
 
-- **OPS-5.1.** Accipiter emits traces, metrics and technical logs with OpenTelemetry (OTLP). Every item carries the `request_id`.
+- **OPS-5.1.** Accipiter emits traces, metrics and technical logs with OpenTelemetry (OTLP), over HTTP with protobuf bodies to `<telemetry.otlp_endpoint>/v1/traces`, `/v1/metrics` and `/v1/logs` (an HTTPS address; HTTP only in development mode). Every item carries the `request_id`. Without `telemetry.otlp_endpoint`, nothing is exported.
 - **OPS-5.2.** Observability MUST NOT contain: data values, filter values, SQL, access tokens, session tickets, receipts, credentials or physical table names. User identifiers appear only in the audit log, never in metrics.
 - **OPS-5.3.** The internal detail of an error (ERR-1.6) goes to a restricted technical log, separate from the general stream. In 0.3.0 the restricted technical log is written to standard error as JSON lines (`{"time", "request_id", "code", "detail"}`), where the platform's log collector reads it with restricted access; the general stream goes out through OTLP (OPS-5.1). The lines of IDN-11.9 keep their own form.
 - **OPS-5.4.** Minimum metrics: requests by door, lane and outcome; duration by stage; cache hits; rows and bytes delivered; lane and queue occupancy; worker processes alive and replaced; circuit breaker state; sealing delay; age of the adopted publication; issuer failures. The names, types and labels are those of the table below; no label carries a user, a value, a filter, SQL or a physical table name (OPS-5.2). Metrics of functions that a version does not offer yet are not emitted.
