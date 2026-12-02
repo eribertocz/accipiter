@@ -6,6 +6,10 @@ The allowed edges are those of the ENG-2 diagram of `spec/architecture/component
     core <- { doors }                           { all } <- program
     worker <- executor-duckdb (the worker binary uses the executor)
     contracts, ports <- conformance (ENG-2.8: the suite runner)
+    windows-acl <- storage (Windows targets only)
+
+`accipiter-windows-acl` is not a component (ENG-2.4): it depends on no crate of the workspace,
+and only `accipiter-storage` depends on it, in a dependency table of the Windows targets only.
 
 Every edge between workspace crates that the diagram does not draw fails, and so does every cycle.
 Only `accipiter-semantic` may depend on `menura-core`.
@@ -31,6 +35,9 @@ PROGRAM = "accipiter-program"
 WORKER = "accipiter-worker"
 CONFORMANCE = "accipiter-conformance"
 BENCHMARKS = "accipiter-benchmarks"
+STORAGE = "accipiter-storage"
+WINDOWS_ACL = "accipiter-windows-acl"
+WINDOWS_TARGETS = frozenset({"cfg(windows)", 'cfg(target_os = "windows")'})
 SHIPPED_LIBRARIES = frozenset({CONTRACTS, PORTS, CORE}) | COMPONENTS | DOORS
 ALLOWED = {
     CONTRACTS: frozenset(),
@@ -42,7 +49,9 @@ ALLOWED = {
     **{door: frozenset({CORE, CONTRACTS}) for door in DOORS},
     CONFORMANCE: frozenset({CONTRACTS, PORTS}),
     BENCHMARKS: frozenset(),
+    WINDOWS_ACL: frozenset(),
 }
+ALLOWED[STORAGE] = frozenset({CONTRACTS, PORTS, WINDOWS_ACL})
 
 
 def edge_violation(source, target):
@@ -51,6 +60,10 @@ def edge_violation(source, target):
         return None
     if target in ALLOWED[source]:
         return None
+    if target == WINDOWS_ACL:
+        return f"ENG-2.4: {source} depends on {WINDOWS_ACL}; only {STORAGE} may"
+    if source == WINDOWS_ACL:
+        return f"ENG-2.4: {WINDOWS_ACL} depends on {target}; it depends on no crate of the workspace"
     if source in DOORS:
         return f"ENG-2.3: {source} depends on {target}; a door depends only on core and contracts"
     if source == CORE:
@@ -58,6 +71,15 @@ def edge_violation(source, target):
     if source in COMPONENTS and target in COMPONENTS:
         return f"ENG-2.4: {source} depends on {target}; components do not depend on each other"
     return f"ENG-2.1: {source} depends on {target}, an edge the ENG-2 diagram does not draw"
+
+
+def declared_outside_windows(manifest, name):
+    """Whether `manifest` declares `name` in a dependency table that is not for Windows only."""
+    tables = [manifest.get(table, {}) for table in workspace.DEPENDENCY_TABLES]
+    for target, specification in manifest.get("target", {}).items():
+        if target not in WINDOWS_TARGETS:
+            tables.extend(specification.get(table, {}) for table in workspace.DEPENDENCY_TABLES)
+    return any(name in table for table in tables)
 
 
 def find_cycles(graph):
@@ -97,6 +119,10 @@ def violations(root):
             message = edge_violation(crate.name, target)
             if message:
                 messages.append(message)
+        if crate.name == STORAGE and declared_outside_windows(crate.manifest, WINDOWS_ACL):
+            messages.append(
+                f"ENG-2: {STORAGE} depends on {WINDOWS_ACL} outside the Windows targets"
+            )
     for cycle in find_cycles(graph):
         messages.append("ENG-2.1: dependency cycle " + " -> ".join(cycle))
     return messages

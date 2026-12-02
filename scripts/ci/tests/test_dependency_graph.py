@@ -1,6 +1,8 @@
 """Unit tests of the `dependency-graph` check (ENG-2.1 to ENG-2.5)."""
 import contextlib
 import io
+import pathlib
+import tempfile
 import unittest
 
 import check_dependency_graph
@@ -11,6 +13,49 @@ from fixtures import fixture
 def messages(case):
     """Return the violations reported for one graph fixture."""
     return check_dependency_graph.violations(fixture("graph", case))
+
+
+WINDOWS = "[target.'cfg(windows)'.dependencies]"
+
+
+def graph_messages(manifests):
+    """Return the violations of an invented workspace.
+
+    `manifests` maps a crate name to the lines of its manifest after `[package]`.
+    """
+    with tempfile.TemporaryDirectory() as directory:
+        root = pathlib.Path(directory)
+        (root / "Cargo.toml").write_text(
+            '[workspace]\nresolver = "3"\nmembers = ["crates/*"]\n', encoding="utf-8"
+        )
+        for name, lines in manifests.items():
+            crate = root / "crates" / name
+            (crate / "src").mkdir(parents=True)
+            (crate / "src" / "lib.rs").write_text("", encoding="utf-8")
+            text = "\n".join(
+                ["[package]", f'name = "{name}"', 'version = "0.1.0"', 'edition = "2024"', *lines]
+            )
+            (crate / "Cargo.toml").write_text(text + "\n", encoding="utf-8")
+        return check_dependency_graph.violations(root)
+
+
+def dependency(name):
+    """The manifest line of a path dependency on another invented crate."""
+    return f'{name} = {{ path = "../{name}" }}'
+
+
+BASE = {
+    "accipiter-contracts": [],
+    "accipiter-ports": ["[dependencies]", dependency("accipiter-contracts")],
+    "accipiter-windows-acl": [],
+}
+STORAGE_ON_WINDOWS = [
+    "[dependencies]",
+    dependency("accipiter-contracts"),
+    dependency("accipiter-ports"),
+    WINDOWS,
+    dependency("accipiter-windows-acl"),
+]
 
 
 class DependencyGraphTests(unittest.TestCase):
@@ -61,6 +106,54 @@ class DependencyGraphTests(unittest.TestCase):
             ["ENG-2.4: accipiter-jobs depends on accipiter-storage; "
              "components do not depend on each other"],
         )
+
+    def eng_2_4_storage_on_windows_acl_on_windows_passes(self):
+        """`windows-acl <- storage` on Windows targets is drawn by the diagram."""
+        self.assertEqual(graph_messages({**BASE, "accipiter-storage": STORAGE_ON_WINDOWS}), [])
+
+    def eng_2_4_storage_on_windows_acl_on_every_target_fails(self):
+        """The edge outside the Windows targets fails."""
+        storage = ["[dependencies]", dependency("accipiter-contracts"),
+                   dependency("accipiter-windows-acl")]
+        self.assertEqual(
+            graph_messages({**BASE, "accipiter-storage": storage}),
+            ["ENG-2: accipiter-storage depends on accipiter-windows-acl "
+             "outside the Windows targets"],
+        )
+
+    def eng_2_4_storage_on_windows_acl_on_another_target_fails(self):
+        """The edge under a target other than `cfg(windows)` fails."""
+        storage = ["[target.'cfg(unix)'.dependencies]", dependency("accipiter-windows-acl")]
+        self.assertEqual(
+            graph_messages({**BASE, "accipiter-storage": storage}),
+            ["ENG-2: accipiter-storage depends on accipiter-windows-acl "
+             "outside the Windows targets"],
+        )
+
+    def eng_2_4_other_crate_on_windows_acl_fails(self):
+        """Only `accipiter-storage` depends on `accipiter-windows-acl`."""
+        found = graph_messages({
+            **BASE,
+            "accipiter-jobs": [WINDOWS, dependency("accipiter-windows-acl")],
+            "accipiter-program": [WINDOWS, dependency("accipiter-windows-acl")],
+        })
+        self.assertEqual(found, [
+            "ENG-2.4: accipiter-jobs depends on accipiter-windows-acl; "
+            "only accipiter-storage may",
+            "ENG-2.4: accipiter-program depends on accipiter-windows-acl; "
+            "only accipiter-storage may",
+        ])
+
+    def eng_2_4_windows_acl_on_a_workspace_crate_fails(self):
+        """`accipiter-windows-acl` depends on no crate of the workspace."""
+        found = graph_messages({
+            **BASE,
+            "accipiter-windows-acl": ["[dependencies]", dependency("accipiter-contracts")],
+        })
+        self.assertEqual(found, [
+            "ENG-2.4: accipiter-windows-acl depends on accipiter-contracts; "
+            "it depends on no crate of the workspace",
+        ])
 
     def eng_2_5_menura_outside_semantic_fails(self):
         """Case 3: a crate other than `accipiter-semantic` depending on `menura-core` fails."""
