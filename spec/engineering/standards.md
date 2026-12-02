@@ -13,7 +13,7 @@ checked in the review of each pull request.
 
 | ID | Rule | Check |
 |---|---|---|
-| ENG-3.1 | No unsafe code | `#![forbid(unsafe_code)]` in every crate |
+| ENG-3.1 | No unsafe code. The one exception is `accipiter-windows-acl`, which only reads the access control list of a path on Windows (TEC-1.7, OPS-4.1, decision 0064): it has `#![deny(unsafe_code)]`, allows it in one module, and every `unsafe` block carries a `// SAFETY:` comment that states why it is sound | `#![forbid(unsafe_code)]` in every other crate; for the exception, `deny`, one allowing module and a comment per block |
 | ENG-3.2 | No `unwrap`, `expect` or `panic!` outside tests; every failure is a typed error with a code (ERR-1.1) | `clippy` lints as errors |
 | ENG-3.3 | Clean format and lints: `rustfmt`, and `clippy` with `pedantic`, warnings as errors | CI |
 | ENG-3.4 | Every public item is documented: what it does, its errors and, where useful, an example | `missing_docs` as error |

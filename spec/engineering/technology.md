@@ -55,6 +55,7 @@ lock file of the repository is the source of truth.
 | Observability | `opentelemetry`, `opentelemetry_sdk`, `opentelemetry-otlp` | 0.32 | OpenTelemetry (CNCF) | Yes, with a note (TEC-3.4) |
 | Serialization and configuration | `serde`, `serde_json`, `toml` | 1.x | Long-standing ecosystem maintainers | Yes, by wide use |
 | Identifiers | `uuid` (version 7) | 1.x | uuid-rs organization | Yes, by wide use |
+| Windows system calls (the access control list of OPS-4.1 only, Windows targets only) | `windows-sys` | 0.61 | Microsoft | Yes |
 
 - **TEC-3.1.** All cryptography goes through `aws-lc-rs`, TLS included. Two cryptographic libraries are never mixed.
 - **TEC-3.2.** **`tonic`.** Its project accepts no new features in its core while it prepares an official gRPC implementation for Rust, and keeps fixing security defects. Accipiter uses it because `arrow-flight` depends on it, and follows `arrow-flight` when that changes.

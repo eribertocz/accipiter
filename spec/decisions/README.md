@@ -79,3 +79,4 @@ new decision supersedes it.
 | 0061 | [Permissions of the secret directory on Linux and macOS](0061-secret-directory-permissions-on-linux-and-macos.md) | Specification author (technical decision, FLU-11.1), 2026-12-01 | OPS-4.1 |
 | 0062 | [`object_store` 0.14](0062-object-store-0-14.md) | Specification author (technical decision, FLU-11.1), 2026-12-02 | TEC-2, TEC-3.1 |
 | 0063 | [Accipiter's own S3 client](0063-own-s3-client.md) | Specification author (technical decision, FLU-11.1), 2026-12-02 | TEC-2, TEC-4.3, OPS-2, OPS-2.3 |
+| 0064 | [The Windows check of the secret directory](0064-windows-access-control-list-check.md) | Maintainer, 2026-12-02 | ENG-3.1, TEC-2, OPS-4.1 |
