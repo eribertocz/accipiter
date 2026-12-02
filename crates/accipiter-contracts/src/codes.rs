@@ -92,6 +92,10 @@ client_codes! {
         "The request is malformed.";
     RecQueryOrSql => "ACC_REC_QUERY_OR_SQL", InvalidRequest,
         "The request must contain exactly one of query and sql.";
+    OpsStorageFull => "ACC_OPS_STORAGE_FULL", Unavailable,
+        "Storage is full. Try again later.";
+    OpsStorageUnavailable => "ACC_OPS_STORAGE_UNAVAILABLE", Unavailable,
+        "Storage is unavailable. Try again later.";
 }
 
 impl ErrorCode {
@@ -245,11 +249,21 @@ pub enum StartupCode {
     OpsSecretInvalid,
     /// `ACC_OPS_SECRETS_PERMISSIONS` (OPS-4.1): the secrets store has unsafe permissions.
     OpsSecretsPermissions,
+    /// `ACC_OPS_SEALS_NOT_SEPARATE` (OPS-2.1): the seals place shares a bucket or credentials.
+    OpsSealsNotSeparate,
+    /// `ACC_OPS_CONDITIONAL_WRITE_UNSUPPORTED` (OPS-2.3): the durable store does not honor
+    /// conditional writes.
+    OpsConditionalWriteUnsupported,
 }
 
 impl StartupCode {
     /// Every code, in the order of the ERR-1.10 table.
-    pub const ALL: &'static [Self] = &[Self::OpsSecretInvalid, Self::OpsSecretsPermissions];
+    pub const ALL: &'static [Self] = &[
+        Self::OpsSecretInvalid,
+        Self::OpsSecretsPermissions,
+        Self::OpsSealsNotSeparate,
+        Self::OpsConditionalWriteUnsupported,
+    ];
 
     /// The text of the code, as the registry writes it.
     #[must_use]
@@ -257,6 +271,8 @@ impl StartupCode {
         match self {
             Self::OpsSecretInvalid => "ACC_OPS_SECRET_INVALID",
             Self::OpsSecretsPermissions => "ACC_OPS_SECRETS_PERMISSIONS",
+            Self::OpsSealsNotSeparate => "ACC_OPS_SEALS_NOT_SEPARATE",
+            Self::OpsConditionalWriteUnsupported => "ACC_OPS_CONDITIONAL_WRITE_UNSUPPORTED",
         }
     }
 
@@ -266,6 +282,10 @@ impl StartupCode {
         match self {
             Self::OpsSecretInvalid => "A secret does not have the form its use requires.",
             Self::OpsSecretsPermissions => "The secrets store has unsafe permissions.",
+            Self::OpsSealsNotSeparate => "The seals place must be separate from the durable store.",
+            Self::OpsConditionalWriteUnsupported => {
+                "The durable store does not support conditional writes."
+            }
         }
     }
 }
