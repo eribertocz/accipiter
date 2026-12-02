@@ -47,7 +47,6 @@ lock file of the repository is the source of truth.
 | MCP door | `rmcp` | 3.x | MCP project (official SDK) | Yes, with a risk (TEC-3.3) |
 | DuckDB | `duckdb` (`bundled`) | The one Menura pins | DuckDB project | Yes |
 | ClickHouse | `clickhouse` | 0.15 | ClickHouse | Yes |
-| Object storage | `object_store` (feature `aws`, without default features; `fs` for the work place) | 0.14 | Apache Arrow | Yes |
 | Semantic compiler | `menura-core` | 1.2.2 (git tag `v1.2.2`, commit `eee4a1b059b37b569ba2580816ba82cced80f5be`) | Own project; not on crates.io (TEC-2.4) | — |
 | In-memory cache | `moka` | 0.12 | moka-rs organization; used by crates.io | Yes, by wide use |
 | Observability | `tracing` | 0.1 | Tokio project | Yes |
@@ -70,9 +69,11 @@ lock file of the repository is the source of truth.
 | Canonical JSON (RFC 8785) | The crates that exist are each maintained by one person, which fails TEC-2.1 (decision 0036) [Verified: crates.io and GitHub, 2026-11-28] | Examples of RFC 8785 |
 | LtHash32 (result fingerprint) | No official Rust crate | Test vectors of the reference implementation (Folly) |
 | Typo-tolerant search (discover) | An edit distance over short texts | Own cases |
+| S3 client (object storage, OPS-2) | `object_store` brings two unmaintained crates, `chrono` and `humantime` (decision 0063) | The Signature Version 4 examples of the AWS documentation; a real S3-compatible server (TST-3.6) |
 
 - **TEC-4.1.** **Token validation.** A thin layer splits the three parts of the token, decodes them and verifies the signature with `aws-lc-rs`. The checks of IDN-3 are written one by one, and the attack catalog tests them. The same layer signs session tickets and receipts.
 - **TEC-4.2.** The element hash of LtHash32 is HKDF-SHA-512 from `aws-lc-rs`, as RCP-3.3b states. BLAKE2xb, the expansion of the reference implementation, is not offered by `aws-lc-rs`, and TEC-2.2 forbids implementing it, so `acc-fp1` does not reproduce the vectors of the reference implementation and publishes its own.
+- **TEC-4.3.** **S3 client.** Only the operations OPS-2 needs: put, conditional put (`If-None-Match: *` and `If-Match`), get, head and list. Requests go through `hyper` and `hyper-rustls`, as the client of the identity issuers does; Signature Version 4 is a format around HMAC-SHA-256 and SHA-256 of `aws-lc-rs`. The work place and the local temporary disk are plain files.
 
 ## TEC-5 Tools
 

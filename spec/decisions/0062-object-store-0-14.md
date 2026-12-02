@@ -1,6 +1,6 @@
 # 0062 — `object_store` 0.14
 
-**Decided by:** Specification author (technical decision, FLU-11.1). **Date:** 2026-12-02. **Status:** accepted.
+**Decided by:** Specification author (technical decision, FLU-11.1). **Date:** 2026-12-02. **Status:** superseded by decision 0063.
 
 ## Context
 
