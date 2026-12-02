@@ -132,7 +132,7 @@ jobs:
           docker logs --tail 80 accipiter-keycloak 2>&1
           docker logs --tail 80 accipiter-hydra 2>&1
 
-  # The Versity S3 Gateway over a POSIX directory, on loopback (TST-3.6): a real S3-compatible
+  # The Versity S3 Gateway over a POSIX directory, pinned by image digest, on loopback (TST-3.6): a real S3-compatible
   # server, open source and publicly pullable, that honors the conditional writes `If-None-Match`
   # and `If-Match` of OPS-2.3. Docker Hub rate-limits, so it comes from its mirror
   # `mirror.gcr.io`. `docker run` starts it, as the `identity-providers` job starts its providers. The root credentials are generated for the
@@ -143,7 +143,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      OBJECT_STORAGE_IMAGE: mirror.gcr.io/versity/versitygw:latest
+      OBJECT_STORAGE_IMAGE: mirror.gcr.io/versity/versitygw:v1.11.0@sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -178,15 +178,10 @@ jobs:
           echo "ACCIPITER_TEST_S3_ACCESS_KEY_ID=${access_key}" >> "$GITHUB_ENV"
           echo "ACCIPITER_TEST_S3_SECRET_ACCESS_KEY=${secret_key}" >> "$GITHUB_ENV"
           mkdir -p "${RUNNER_TEMP}/object-storage"
-          docker pull --quiet "$OBJECT_STORAGE_IMAGE"
           docker run --detach --name accipiter-object-storage --network host \
             --volume "${RUNNER_TEMP}/object-storage:/data" \
             --env ROOT_ACCESS_KEY="${access_key}" --env ROOT_SECRET_KEY="${secret_key}" \
             "$OBJECT_STORAGE_IMAGE" --port 127.0.0.1:7070 posix /data
-      - name: Show the digest of the image, to pin it
-        run: |
-          docker image inspect --format '{{index .RepoDigests 0}}' "$OBJECT_STORAGE_IMAGE"
-          docker image inspect --format '{{json .Config.Entrypoint}} {{json .Config.Cmd}} {{json .Config.Labels}}' "$OBJECT_STORAGE_IMAGE"
       - name: Wait for the server and create the bucket
         run: |
           timeout 120 bash -c "until curl --silent --output /dev/null http://127.0.0.1:7070/; do sleep 2; done"
