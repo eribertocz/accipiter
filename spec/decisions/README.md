@@ -81,4 +81,5 @@ new decision supersedes it.
 | 0063 | [Accipiter's own S3 client](0063-own-s3-client.md) | Specification author (technical decision, FLU-11.1), 2026-12-02 | TEC-2, TEC-4.3, OPS-2, OPS-2.3 |
 | 0064 | [The Windows check of the secret directory](0064-windows-access-control-list-check.md) | Maintainer, 2026-12-02 | ENG-3.1, TEC-2, OPS-4.1 |
 | 0065 | [The S3 client may use the outbound HTTPS libraries](0065-storage-outbound-https.md) | Specification author (technical decision, FLU-11.1), 2026-12-02 | ENG-1.6 |
+| 0066 | [The place of `accipiter-windows-acl` in ENG-2](0066-windows-acl-crate-in-the-graph.md) | Specification author (technical decision, FLU-11.1), 2026-12-02 | ENG-2, ENG-2.4 |
 | 0067 | [OTLP over HTTP](0067-otlp-over-http.md) | Specification author (technical decision, FLU-11.1), 2026-12-02 | OPS-5.1, TEC-2, ENG-1.6 |
