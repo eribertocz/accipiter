@@ -168,6 +168,28 @@ class ProtocolTests(BoundariesTestCase):
             [],
         )
 
+    def eng_1_6_storage_s3_client_passes(self):
+        """The third ENG-1.6 exception: the S3 client of storage names the same libraries."""
+        text = (
+            "use hyper::body::Incoming;\nuse hyper_util::rt::TokioExecutor;\n"
+            "use hyper_rustls::HttpsConnector;\n"
+        )
+        dependencies = ["hyper", "hyper-util", "hyper-rustls"]
+        self.assertEqual(
+            self.source("accipiter-storage", text, relative="src/s3/client.rs", dependencies=dependencies),
+            [],
+        )
+
+    def eng_1_6_storage_other_http_library_fails(self):
+        """The storage exception covers only the libraries of the outbound client."""
+        self.assertEqual(
+            self.source("accipiter-storage", "use axum::Router;\n", dependencies=["tower-http"]),
+            [
+                "ENG-1.6: crates/accipiter-storage/Cargo.toml depends on the protocol library tower-http",
+                "ENG-1.6: crates/accipiter-storage/src/lib.rs:1 names the protocol library axum",
+            ],
+        )
+
     def eng_1_6_identity_other_http_library_fails(self):
         """The exception covers exactly the libraries of the outbound client, no other one."""
         self.assertEqual(
