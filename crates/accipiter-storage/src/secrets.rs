@@ -107,7 +107,7 @@ impl SecretsDirectory {
     fn read(&self, name: &SecretName) -> Result<SecretText, SecretError> {
         let path = self.path.join(name.as_str());
         let metadata = std::fs::metadata(&path).map_err(|_| SecretError::invalid(name))?;
-        if !permissions::is_private(&metadata) {
+        if !permissions::is_private(&path, &metadata) {
             return Err(SecretError::permissions(&path));
         }
         let bytes = std::fs::read(&path).map_err(|_| SecretError::invalid(name))?;
