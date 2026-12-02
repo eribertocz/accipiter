@@ -75,6 +75,7 @@ of each error class to the protocol of each door.
 | `ACC_OPS_SECRETS_PERMISSIONS` | The secrets store has unsafe permissions. |
 | `ACC_OPS_SEALS_NOT_SEPARATE` | The seals place must be separate from the durable store. |
 | `ACC_OPS_STORAGE_FULL` | Storage is full. Try again later. |
+| `ACC_OPS_STORAGE_UNAVAILABLE` | Storage is unavailable. Try again later. |
 | `ACC_ADM_MODEL_INVALID` | The model is invalid. |
 | `ACC_ADM_MODEL_INCOMPATIBLE` | The model is not compatible with the active data publication. |
 | `ACC_ADM_SECOND_APPROVER_REQUIRED` | A second approver is required. |
