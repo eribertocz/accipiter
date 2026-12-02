@@ -201,12 +201,20 @@ version = "0.2.0"
 dependencies = [
  "accipiter-contracts",
  "accipiter-ports",
+ "accipiter-windows-acl",
  "aws-lc-rs",
  "hyper",
  "hyper-rustls",
  "hyper-util",
  "rustls",
  "tokio",
+]
+
+[[package]]
+name = "accipiter-windows-acl"
+version = "0.2.0"
+dependencies = [
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
