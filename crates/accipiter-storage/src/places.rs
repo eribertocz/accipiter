@@ -1,0 +1,33 @@
+//! The storage places (OPS-2): durable, seals, work and the local temporary disk.
+//!
+//! Each place is declared separately ([`PlaceDeclaration`], OPS-2.1) and opened into a [`Place`],
+//! an [`ObjectPlace`] that writes, conditionally writes, reads and lists objects under its root
+//! only (OPS-2.3, OPS-2.7). An `s3://` place is reached through the one [`S3Endpoint`] of the configuration;
+//! a local place is a directory. Opening the places checks that the seals place shares no bucket
+//! and no credentials with any other ([`Places::open`], OPS-2.1). Each place keeps its own size
+//! cap ([`Fill`], OPS-2.6). [`probe_conditional_writes`] checks at start-up that the durable
+//! place honors "only if absent" (OPS-2.3).
+//!
+//! No failure carries a credential, an object content or a message of the store (ENG-3.10).
+
+mod cap;
+mod declaration;
+mod error;
+mod interface;
+mod key;
+mod open;
+mod place;
+mod probe;
+mod separation;
+
+pub use cap::{Fill, MaxBytes};
+pub use declaration::{
+    BucketName, DeclarationFault, LocalDeclaration, PlaceDeclaration, PlaceKind, PlaceLocation,
+    S3Endpoint, StorageDeclaration, Transport,
+};
+pub use error::{Shared, StorageCode, StorageError};
+pub use interface::{ConditionalWrite, ObjectEntry, ObjectPlace, StoredObject, Version};
+pub use key::ObjectKey;
+pub use open::Places;
+pub use place::Place;
+pub use probe::{PROBE_PREFIX, probe_conditional_writes};

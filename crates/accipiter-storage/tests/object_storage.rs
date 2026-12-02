@@ -1,0 +1,198 @@
+//! OPS-2.3 against a real S3-compatible server, not an in-memory fake (TST-3.6): "only if
+//! absent", "only if unchanged" and the start-up probe on a durable place in a bucket.
+//!
+//! The tests need the server running, so they are ignored by `cargo test` and run by
+//! `just object-storage`, which the `object-storage` job of CI calls after it starts the server
+//! and creates the bucket. The server is reached at `ACCIPITER_TEST_S3_ENDPOINT`, with the
+//! credentials `ACCIPITER_TEST_S3_ACCESS_KEY_ID` and `ACCIPITER_TEST_S3_SECRET_ACCESS_KEY`,
+//! which the job generates for the run. The seals, work and temporary places are local
+//! directories, so the seals place shares nothing with the durable bucket (OPS-2.1).
+
+#![cfg(test)]
+
+use std::fs;
+use std::future::Future;
+use std::path::{Path, PathBuf};
+
+use accipiter_ports::{SystemClock, SystemRandomness, generate_request_id};
+use accipiter_storage::places::{
+    BucketName, ConditionalWrite, LocalDeclaration, MaxBytes, ObjectKey, ObjectPlace, PROBE_PREFIX,
+    PlaceDeclaration, PlaceLocation, Places, S3Endpoint, StorageDeclaration, Transport,
+    probe_conditional_writes,
+};
+use accipiter_storage::secrets::{SecretName, SecretsDirectory};
+
+/// The bucket the `object-storage` job creates for the durable place.
+const DURABLE_BUCKET: &str = "accipiter-durable";
+
+fn block_on<F: Future>(future: F) -> F::Output {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(future)
+}
+
+fn variable(name: &str) -> String {
+    std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set"))
+}
+
+/// A word that no earlier run used, so each run writes its own keys.
+fn unique() -> String {
+    generate_request_id(&SystemClock::new(), &SystemRandomness::new())
+        .unwrap()
+        .to_string()
+}
+
+#[cfg(unix)]
+fn restrict(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+}
+
+#[cfg(not(unix))]
+fn restrict(_path: &Path, _mode: u32) {}
+
+fn new_directory(root: &Path, name: &str) -> PathBuf {
+    let path = root.join(name);
+    fs::create_dir_all(&path).unwrap();
+    restrict(&path, 0o700);
+    path
+}
+
+/// The places of one replica: the durable place in the real bucket, the others local.
+fn open_replica(name: &str) -> Places {
+    let root = std::env::temp_dir().join(format!("accipiter-object-storage-{}", unique()));
+    let secrets = new_directory(&root, "secrets");
+    let credentials = secrets.join("storage_durable");
+    fs::write(
+        &credentials,
+        format!(
+            "{}\n{}\n",
+            variable("ACCIPITER_TEST_S3_ACCESS_KEY_ID"),
+            variable("ACCIPITER_TEST_S3_SECRET_ACCESS_KEY")
+        ),
+    )
+    .unwrap();
+    restrict(&credentials, 0o600);
+    let max_bytes = MaxBytes::new(1 << 20).unwrap();
+    let local = |place: &str| PlaceDeclaration {
+        location: PlaceLocation::Local {
+            path: new_directory(&root, &format!("{name}-{place}")),
+        },
+        max_bytes,
+    };
+    let declaration = StorageDeclaration {
+        s3: Some(
+            S3Endpoint::new(
+                &variable("ACCIPITER_TEST_S3_ENDPOINT"),
+                "us-east-1",
+                true,
+                Transport::DevelopmentAllowsHttp,
+            )
+            .unwrap(),
+        ),
+        durable: PlaceDeclaration {
+            location: PlaceLocation::S3 {
+                bucket: BucketName::new(DURABLE_BUCKET).unwrap(),
+                credentials: SecretName::new("storage_durable").unwrap(),
+            },
+            max_bytes,
+        },
+        seals: local("seals"),
+        work: local("work"),
+        local_temporary: LocalDeclaration {
+            path: new_directory(&root, &format!("{name}-local_temp")),
+            max_bytes,
+        },
+    };
+    let secrets = SecretsDirectory::open(secrets).unwrap();
+    block_on(Places::open(&declaration, &secrets)).unwrap()
+}
+
+fn key(text: &str) -> ObjectKey {
+    ObjectKey::new(text).unwrap()
+}
+
+#[test]
+#[ignore = "needs the S3-compatible server of `just object-storage`"]
+fn ops_2_3_only_if_absent_rejects_the_second_write_of_the_same_key() {
+    let places = open_replica("absent");
+    let durable = places.durable();
+    let active = key(&format!("tests/{}/models/active", unique()));
+    let first = block_on(durable.create(&active, b"model-a".to_vec())).unwrap();
+    assert!(matches!(first, ConditionalWrite::Written(_)), "{first:?}");
+    let second = block_on(durable.create(&active, b"model-b".to_vec())).unwrap();
+    assert_eq!(second, ConditionalWrite::Rejected);
+    let stored = block_on(durable.read(&active)).unwrap().unwrap();
+    assert_eq!(stored.bytes, b"model-a");
+}
+
+#[test]
+#[ignore = "needs the S3-compatible server of `just object-storage`"]
+fn ops_2_3_two_replicas_create_the_same_key_and_only_one_wins() {
+    let first = open_replica("first");
+    let second = open_replica("second");
+    let claim = key(&format!("tests/{}/jobs/1/claim", unique()));
+    let outcomes = [
+        block_on(first.durable().create(&claim, b"replica-1".to_vec())).unwrap(),
+        block_on(second.durable().create(&claim, b"replica-2".to_vec())).unwrap(),
+    ];
+    let written = outcomes
+        .iter()
+        .filter(|outcome| matches!(outcome, ConditionalWrite::Written(_)))
+        .count();
+    assert_eq!(written, 1, "{outcomes:?}");
+    assert_eq!(outcomes[1], ConditionalWrite::Rejected);
+}
+
+#[test]
+#[ignore = "needs the S3-compatible server of `just object-storage`"]
+fn ops_2_3_only_if_unchanged_rejects_a_stale_version() {
+    let first = open_replica("unchanged-1");
+    let second = open_replica("unchanged-2");
+    let active = key(&format!("tests/{}/models/active", unique()));
+    let ConditionalWrite::Written(original) =
+        block_on(first.durable().create(&active, b"model-a".to_vec())).unwrap()
+    else {
+        panic!("the first write is accepted");
+    };
+    let read = block_on(second.durable().read(&active)).unwrap().unwrap();
+    assert_eq!(read.version, original);
+    let updated = block_on(
+        first
+            .durable()
+            .update(&active, b"model-b".to_vec(), &original),
+    )
+    .unwrap();
+    let ConditionalWrite::Written(current) = updated else {
+        panic!("the update with the current version is accepted: {updated:?}");
+    };
+    assert_ne!(current, original);
+    let stale = block_on(
+        second
+            .durable()
+            .update(&active, b"model-c".to_vec(), &read.version),
+    )
+    .unwrap();
+    assert_eq!(stale, ConditionalWrite::Rejected);
+    let stored = block_on(second.durable().read(&active)).unwrap().unwrap();
+    assert_eq!(stored.bytes, b"model-b");
+    assert_eq!(stored.version, current);
+}
+
+#[test]
+#[ignore = "needs the S3-compatible server of `just object-storage`"]
+fn ops_2_3_the_probe_passes_on_the_real_server() {
+    let places = open_replica("probe");
+    let durable = places.durable();
+    let before = block_on(durable.list(Some(&key(PROBE_PREFIX)))).unwrap();
+    block_on(probe_conditional_writes(
+        durable,
+        &SystemClock::new(),
+        &SystemRandomness::new(),
+    ))
+    .unwrap();
+    let after = block_on(durable.list(Some(&key(PROBE_PREFIX)))).unwrap();
+    assert_eq!(after.len(), before.len() + 1, "the probe object is kept");
+}

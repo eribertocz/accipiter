@@ -100,6 +100,27 @@ identity-providers:
     fi
     exit "$status"
 
+# The conditional writes of OPS-2.3 against a real S3-compatible server (TST-3.6). It runs when
+# the container `accipiter-object-storage` is running, with the bucket `accipiter-durable`, as
+# the `object-storage` job of CI starts it, and reads the address and the credentials of the
+# server from `ACCIPITER_TEST_S3_ENDPOINT`, `ACCIPITER_TEST_S3_ACCESS_KEY_ID` and
+# `ACCIPITER_TEST_S3_SECRET_ACCESS_KEY`. Otherwise it prints one skip line, or fails when `CI`
+# is set, since in CI the container is always started.
+object-storage:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    running="$(docker inspect --format '{{{{.State.Running}}' accipiter-object-storage 2>/dev/null)"
+    if [ "$running" != true ]; then
+        reason="the accipiter-object-storage container is not running"
+        if [ -n "${CI:-}" ]; then
+            echo "FAIL object-storage ($reason)"
+            exit 1
+        fi
+        echo "skip object-storage ($reason)"
+        exit 0
+    fi
+    {{run}} object-storage "cargo test --locked -p accipiter-storage --test object_storage -- --ignored"
+
 # The traceability table of the version in progress, in `target/traceability.md`, never
 # committed (TST-1.4, CFS-6.3).
 traceability:
