@@ -132,12 +132,13 @@ jobs:
           docker logs --tail 80 accipiter-keycloak 2>&1
           docker logs --tail 80 accipiter-hydra 2>&1
 
-  # The Versity S3 Gateway over a POSIX directory, pinned by image digest, on loopback (TST-3.6): a real S3-compatible
-  # server, open source and publicly pullable, that honors the conditional writes `If-None-Match`
-  # and `If-Match` of OPS-2.3. Docker Hub rate-limits, so it comes from its mirror
-  # `mirror.gcr.io`. `docker run` starts it, as the `identity-providers` job starts its providers. The root credentials are generated for the
-  # run and never stored. The bucket of the durable place is created through the S3 API, signed
-  # by curl (SigV4).
+  # The Versity S3 Gateway over a POSIX directory, pinned by image digest, on loopback
+  # (TST-3.6): a real S3-compatible server, open source and publicly pullable, that honors the
+  # conditional writes `If-None-Match` and `If-Match` of OPS-2.3. Docker Hub rate-limits, so it
+  # comes from its mirror `mirror.gcr.io`, by the same digest. `docker run` starts it, as the
+  # `identity-providers` job starts its providers. The root credentials are generated for the run
+  # and never stored. The bucket of the durable place is created through the S3 API, signed by
+  # curl (SigV4).
   object-storage:
     name: object-storage
     runs-on: ubuntu-24.04
