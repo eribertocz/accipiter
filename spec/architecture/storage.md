@@ -76,7 +76,7 @@ expected_replicas = 2                 # OPS-3.1
 closed_sessions_poll_seconds = 5
 
 [telemetry]
-otlp_endpoint = "https://otel.example.com:4317"
+otlp_endpoint = "https://otel.example.com:4318"
 ```
 
 ## Codes
