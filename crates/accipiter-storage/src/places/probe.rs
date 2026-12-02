@@ -61,7 +61,7 @@ mod tests {
     use crate::places::interface::{ObjectEntry, StoredObject, Version};
 
     /// 2026-11-28T00:00:00Z, in nanoseconds since the Unix epoch.
-    const START: i128 = 1_795_478_400_000_000_000;
+    const START: i128 = 1_795_824_000_000_000_000;
 
     fn block_on<F: Future>(future: F) -> F::Output {
         tokio::runtime::Builder::new_current_thread()

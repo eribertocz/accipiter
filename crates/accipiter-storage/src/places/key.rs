@@ -2,15 +2,13 @@
 
 use std::fmt;
 
-use object_store::path::Path;
-
 /// The key of an object, relative to the root of its place.
 ///
-/// It is one or more segments separated by `/`. No segment is empty, `.` or `..`, and no
-/// character is a `\` or a control character, so a key never names anything outside its place
-/// (OPS-2.7).
+/// It is one or more segments separated by `/`. No segment is empty or starts with `.` (so
+/// neither `.` nor `..` is one), and no character is a `\` or a control character, so a key
+/// never names anything outside its place (OPS-2.7).
 #[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct ObjectKey(Path);
+pub struct ObjectKey(String);
 
 impl ObjectKey {
     /// The key `text`, or `None` when it is not a key.
@@ -18,29 +16,26 @@ impl ObjectKey {
     pub fn new(text: &str) -> Option<Self> {
         let segments_valid = text
             .split('/')
-            .all(|segment| !segment.is_empty() && segment != "." && segment != "..");
+            .all(|segment| !segment.is_empty() && !segment.starts_with('.'));
         let characters_valid = !text
             .chars()
             .any(|character| character == '\\' || character.is_control());
-        if !segments_valid || !characters_valid {
-            return None;
-        }
-        let path = Path::parse(text).ok()?;
-        (path.as_ref() == text).then_some(Self(path))
+        (segments_valid && characters_valid).then(|| Self(text.to_owned()))
     }
 
     /// The key as text.
     #[must_use]
     pub fn as_str(&self) -> &str {
-        self.0.as_ref()
-    }
-
-    pub(super) fn path(&self) -> &Path {
         &self.0
     }
 
-    pub(super) fn from_path(path: &Path) -> Option<Self> {
-        Self::new(path.as_ref())
+    /// Whether the key is `prefix` or lies under it, segment by segment.
+    pub(super) fn is_under(&self, prefix: &Self) -> bool {
+        self.0 == prefix.0
+            || self
+                .0
+                .strip_prefix(prefix.as_str())
+                .is_some_and(|rest| rest.starts_with('/'))
     }
 }
 
@@ -75,15 +70,17 @@ mod tests {
             "a/./b",
             ".",
             "..",
+            ".hidden",
             "a\\..\\b",
             "a/",
             "line\nbreak",
         ] {
             assert_eq!(ObjectKey::new(text), None, "{text:?}");
         }
-        assert_eq!(
-            ObjectKey::new("audit/2026/11/1").unwrap().as_str(),
-            "audit/2026/11/1"
-        );
+        let key = ObjectKey::new("audit/2026/11/1").unwrap();
+        assert_eq!(key.as_str(), "audit/2026/11/1");
+        assert!(key.is_under(&ObjectKey::new("audit/2026").unwrap()));
+        assert!(key.is_under(&key));
+        assert!(!key.is_under(&ObjectKey::new("audit/20").unwrap()));
     }
 }

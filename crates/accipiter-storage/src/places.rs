@@ -15,6 +15,7 @@ mod declaration;
 mod error;
 mod interface;
 mod key;
+mod local;
 mod open;
 mod place;
 mod probe;

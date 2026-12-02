@@ -13,6 +13,7 @@
 use std::fs;
 use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use accipiter_ports::{SystemClock, SystemRandomness, generate_request_id};
 use accipiter_storage::places::{
@@ -60,10 +61,9 @@ fn new_directory(root: &Path, name: &str) -> PathBuf {
     path
 }
 
-/// The places of one replica: the durable place in the real bucket, the others local.
-fn open_replica(name: &str) -> Places {
-    let root = std::env::temp_dir().join(format!("accipiter-object-storage-{}", unique()));
-    let secrets = new_directory(&root, "secrets");
+/// A secrets directory under `root` with the credentials of the server in `storage_durable`.
+fn secrets(root: &Path) -> SecretsDirectory {
+    let secrets = new_directory(root, "secrets");
     let credentials = secrets.join("storage_durable");
     fs::write(
         &credentials,
@@ -75,6 +75,13 @@ fn open_replica(name: &str) -> Places {
     )
     .unwrap();
     restrict(&credentials, 0o600);
+    SecretsDirectory::open(secrets).unwrap()
+}
+
+/// The places of one replica: the durable place in the real bucket, the others local.
+fn open_replica(name: &str) -> Places {
+    let root = std::env::temp_dir().join(format!("accipiter-object-storage-{}", unique()));
+    let secrets = secrets(&root);
     let max_bytes = MaxBytes::new(1 << 20).unwrap();
     let local = |place: &str| PlaceDeclaration {
         location: PlaceLocation::Local {
@@ -106,8 +113,12 @@ fn open_replica(name: &str) -> Places {
             max_bytes,
         },
     };
-    let secrets = SecretsDirectory::open(secrets).unwrap();
-    block_on(Places::open(&declaration, &secrets)).unwrap()
+    block_on(Places::open(
+        &declaration,
+        &secrets,
+        Arc::new(SystemClock::new()),
+    ))
+    .unwrap()
 }
 
 fn key(text: &str) -> ObjectKey {

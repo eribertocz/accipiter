@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use accipiter_contracts::RequestId;
@@ -19,7 +20,7 @@ use accipiter_storage::places::{
 use accipiter_storage::secrets::{SecretName, SecretsDirectory};
 
 /// 2026-11-28T00:00:00Z, in nanoseconds since the Unix epoch.
-const START: i128 = 1_795_478_400_000_000_000;
+const START: i128 = 1_795_824_000_000_000_000;
 
 fn block_on<F: Future>(future: F) -> F::Output {
     tokio::runtime::Builder::new_current_thread()
@@ -131,7 +132,11 @@ fn open(
     declaration: &StorageDeclaration,
     secrets: &SecretsDirectory,
 ) -> Result<Places, StorageError> {
-    block_on(Places::open(declaration, secrets))
+    block_on(Places::open(
+        declaration,
+        secrets,
+        Arc::new(TestClock::new(UtcTimestamp::from_unix_nanoseconds(START))),
+    ))
 }
 
 fn open_local(test: &str, max_bytes: u64) -> (PathBuf, Places) {

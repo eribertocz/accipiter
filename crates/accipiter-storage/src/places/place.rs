@@ -1,29 +1,35 @@
-//! The place over an `object_store` store: a bucket or a local directory (OPS-2).
+//! The place over its store: a bucket through the S3 client, or a local directory (OPS-2,
+//! TEC-4.3).
 
 use std::future::Future;
-use std::sync::Arc;
-
-use object_store::path::Path;
-use object_store::{
-    Error as StoreError, ObjectMeta, ObjectStore, ObjectStoreExt, PutMode, PutOptions, PutPayload,
-    UpdateVersion,
-};
 
 use super::cap::{Cap, Fill, MaxBytes};
 use super::declaration::PlaceKind;
 use super::error::StorageError;
 use super::interface::{ConditionalWrite, ObjectEntry, ObjectPlace, StoredObject, Version};
 use super::key::ObjectKey;
+use super::local::LocalDirectory;
+use crate::s3::{PutCondition, PutOutcome, S3Bucket, S3Error};
 
-/// An open place over a store, rooted at the root of the store.
+/// Where the objects of a place are kept.
+#[derive(Debug)]
+pub(super) enum Store {
+    /// A bucket.
+    S3(Box<S3Bucket>),
+    /// A local directory.
+    Local(LocalDirectory),
+}
+
+/// An open place over its store.
 #[derive(Debug)]
 pub struct Place {
     kind: PlaceKind,
-    store: Arc<dyn ObjectStore>,
+    store: Store,
     cap: Cap,
 }
 
 /// How a write treats an object already stored at its key.
+#[derive(Clone, Copy)]
 enum WriteMode<'version> {
     Overwrite,
     OnlyIfAbsent,
@@ -33,13 +39,9 @@ enum WriteMode<'version> {
 impl Place {
     /// The place `kind` over `store`, with the cap `max_bytes`. It counts the objects already
     /// stored against the cap.
-    ///
-    /// # Errors
-    ///
-    /// [`StorageError::Unavailable`] when the store cannot be listed.
-    pub async fn over_store(
+    pub(super) async fn open(
         kind: PlaceKind,
-        store: Arc<dyn ObjectStore>,
+        store: Store,
         max_bytes: MaxBytes,
     ) -> Result<Self, StorageError> {
         let mut place = Self {
@@ -48,28 +50,29 @@ impl Place {
             cap: Cap::new(max_bytes, 0),
         };
         let used = place
-            .metadata(None)
+            .objects("")
             .await?
             .iter()
-            .fold(0_u64, |total, meta| total.saturating_add(meta.size));
+            .fold(0_u64, |total, (_, size)| total.saturating_add(*size));
         place.cap = Cap::new(max_bytes, used);
         Ok(place)
     }
 
-    /// The metadata of every object under `prefix`, walking the common prefixes.
-    async fn metadata(&self, prefix: Option<&Path>) -> Result<Vec<ObjectMeta>, StorageError> {
-        let mut pending = vec![prefix.cloned()];
-        let mut objects = Vec::new();
-        while let Some(prefix) = pending.pop() {
-            let listing = self
-                .store
-                .list_with_delimiter(prefix.as_ref())
+    /// The key text and size of every object whose key starts with `prefix`.
+    async fn objects(&self, prefix: &str) -> Result<Vec<(String, u64)>, StorageError> {
+        match &self.store {
+            Store::S3(bucket) => bucket
+                .list(prefix)
                 .await
-                .map_err(|_| self.unavailable())?;
-            objects.extend(listing.objects);
-            pending.extend(listing.common_prefixes.into_iter().map(Some));
+                .map(|objects| {
+                    objects
+                        .into_iter()
+                        .map(|object| (object.key, object.size))
+                        .collect()
+                })
+                .map_err(|_| self.unavailable()),
+            Store::Local(directory) => directory.list().map_err(|_| self.unavailable()),
         }
-        Ok(objects)
     }
 
     /// Writes `bytes` at `key` in `mode`, counting them against the cap first.
@@ -88,82 +91,102 @@ impl Place {
             .cap
             .reserve(size, replaced)
             .map_err(|_| StorageError::Full { place: self.kind })?;
-        let conditional = !matches!(mode, WriteMode::Overwrite);
-        let put_mode = match mode {
-            WriteMode::Overwrite => PutMode::Overwrite,
-            WriteMode::OnlyIfAbsent => PutMode::Create,
-            WriteMode::OnlyIfUnchanged(version) => PutMode::Update(UpdateVersion {
-                e_tag: version.entity_tag().map(str::to_owned),
-                version: version.identifier().map(str::to_owned),
-            }),
+        let outcome = match &self.store {
+            Store::S3(bucket) => self.put_s3(bucket, key, bytes, mode).await?,
+            Store::Local(directory) => self.put_local(directory, key, &bytes, mode)?,
         };
-        let outcome = self
-            .store
-            .put_opts(
-                key.path(),
-                PutPayload::from(bytes),
-                PutOptions::from(put_mode),
-            )
-            .await;
-        match outcome {
-            Ok(result) => {
-                reservation.keep();
-                Ok(ConditionalWrite::Written(Version::new(
-                    result.e_tag,
-                    result.version,
-                )))
+        if matches!(outcome, ConditionalWrite::Written(_)) {
+            reservation.keep();
+        }
+        Ok(outcome)
+    }
+
+    async fn put_s3(
+        &self,
+        bucket: &S3Bucket,
+        key: &ObjectKey,
+        bytes: Vec<u8>,
+        mode: WriteMode<'_>,
+    ) -> Result<ConditionalWrite, StorageError> {
+        let condition = match mode {
+            WriteMode::Overwrite => PutCondition::None,
+            WriteMode::OnlyIfAbsent => PutCondition::IfAbsent,
+            WriteMode::OnlyIfUnchanged(version) => {
+                PutCondition::IfUnchanged(version.entity_tag().ok_or(self.unsupported())?)
             }
-            Err(
-                StoreError::AlreadyExists { .. }
-                | StoreError::Precondition { .. }
-                | StoreError::NotFound { .. },
-            ) if conditional => Ok(ConditionalWrite::Rejected),
-            Err(StoreError::NotImplemented { .. } | StoreError::NotSupported { .. })
-                if conditional =>
-            {
-                Err(StorageError::ConditionalWriteUnsupported { place: self.kind })
+        };
+        match bucket.put(key.as_str(), bytes, condition).await {
+            Ok(PutOutcome::Written(tag)) => Ok(ConditionalWrite::Written(Version::new(tag, None))),
+            Ok(PutOutcome::PreconditionFailed) => Ok(ConditionalWrite::Rejected),
+            Err(S3Error::NotImplemented) if condition != PutCondition::None => {
+                Err(self.unsupported())
             }
+            Err(_) => Err(self.unavailable()),
+        }
+    }
+
+    fn put_local(
+        &self,
+        directory: &LocalDirectory,
+        key: &ObjectKey,
+        bytes: &[u8],
+        mode: WriteMode<'_>,
+    ) -> Result<ConditionalWrite, StorageError> {
+        let only_if_absent = match mode {
+            WriteMode::Overwrite => false,
+            WriteMode::OnlyIfAbsent => true,
+            WriteMode::OnlyIfUnchanged(_) => return Err(self.unsupported()),
+        };
+        match directory.write(key, bytes, only_if_absent) {
+            Ok(true) => Ok(ConditionalWrite::Written(Version::new(None, None))),
+            Ok(false) => Ok(ConditionalWrite::Rejected),
             Err(_) => Err(self.unavailable()),
         }
     }
 
     /// The size of the object at `key`, or 0 when there is none.
     async fn size_of(&self, key: &ObjectKey) -> Result<u64, StorageError> {
-        match self.store.head(key.path()).await {
-            Ok(meta) => Ok(meta.size),
-            Err(StoreError::NotFound { .. }) => Ok(0),
-            Err(_) => Err(self.unavailable()),
-        }
+        let size = match &self.store {
+            Store::S3(bucket) => bucket
+                .head(key.as_str())
+                .await
+                .map_err(|_| self.unavailable())?,
+            Store::Local(directory) => directory.size(key).map_err(|_| self.unavailable())?,
+        };
+        Ok(size.unwrap_or(0))
     }
 
     async fn read_object(&self, key: &ObjectKey) -> Result<Option<StoredObject>, StorageError> {
-        let result = match self.store.get(key.path()).await {
-            Ok(result) => result,
-            Err(StoreError::NotFound { .. }) => return Ok(None),
-            Err(_) => return Err(self.unavailable()),
-        };
-        let version = Version::new(result.meta.e_tag.clone(), result.meta.version.clone());
-        let bytes = result.bytes().await.map_err(|_| self.unavailable())?;
-        Ok(Some(StoredObject {
-            bytes: bytes.to_vec(),
-            version,
-        }))
+        match &self.store {
+            Store::S3(bucket) => Ok(bucket
+                .get(key.as_str())
+                .await
+                .map_err(|_| self.unavailable())?
+                .map(|object| StoredObject {
+                    bytes: object.bytes,
+                    version: Version::new(object.entity_tag, None),
+                })),
+            Store::Local(directory) => Ok(directory
+                .read(key)
+                .map_err(|_| self.unavailable())?
+                .map(|bytes| StoredObject {
+                    bytes,
+                    version: Version::new(None, None),
+                })),
+        }
     }
 
     async fn list_objects(
         &self,
         prefix: Option<&ObjectKey>,
     ) -> Result<Vec<ObjectEntry>, StorageError> {
+        let text = prefix.map_or("", ObjectKey::as_str);
         let mut entries: Vec<ObjectEntry> = self
-            .metadata(prefix.map(ObjectKey::path))
+            .objects(text)
             .await?
             .into_iter()
-            .filter_map(|meta| {
-                ObjectKey::from_path(&meta.location).map(|key| ObjectEntry {
-                    key,
-                    size: meta.size,
-                })
-            })
+            .filter_map(|(key, size)| ObjectKey::new(&key).map(|key| ObjectEntry { key, size }))
+            .filter(|entry| prefix.is_none_or(|prefix| entry.key.is_under(prefix)))
             .collect();
         entries.sort_by(|left, right| left.key.cmp(&right.key));
         Ok(entries)
@@ -171,6 +194,10 @@ impl Place {
 
     const fn unavailable(&self) -> StorageError {
         StorageError::Unavailable { place: self.kind }
+    }
+
+    const fn unsupported(&self) -> StorageError {
+        StorageError::ConditionalWriteUnsupported { place: self.kind }
     }
 }
 

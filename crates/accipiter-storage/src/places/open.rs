@@ -3,10 +3,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use object_store::ObjectStore;
-use object_store::aws::{AmazonS3Builder, S3ConditionalPut};
-use object_store::local::LocalFileSystem;
+use accipiter_ports::Clock;
 
+use crate::s3::{BucketAddress, S3Bucket};
 use crate::secrets::{S3Credentials, SecretsDirectory};
 
 use super::declaration::{
@@ -14,7 +13,8 @@ use super::declaration::{
     StorageDeclaration,
 };
 use super::error::StorageError;
-use super::place::Place;
+use super::local::LocalDirectory;
+use super::place::{Place, Store};
 use super::separation::{self, Resolved};
 
 /// The four open places (OPS-2).
@@ -40,7 +40,8 @@ enum Target<'declaration> {
 
 impl Places {
     /// Opens every place of `declaration`, reading the credentials of each `s3://` place from
-    /// `secrets` (OPS-4.1a). Nothing is written.
+    /// `secrets` (OPS-4.1a). Requests to a bucket are signed at the time of `clock` (ENG-4.2).
+    /// Nothing is written.
     ///
     /// # Errors
     ///
@@ -53,27 +54,18 @@ impl Places {
     pub async fn open(
         declaration: &StorageDeclaration,
         secrets: &SecretsDirectory,
+        clock: Arc<dyn Clock>,
     ) -> Result<Self, StorageError> {
         let places = declaration.places();
         let mut targets = Vec::with_capacity(places.len());
         for (kind, place) in &places {
             targets.push(target(*kind, place, declaration.s3.as_ref(), secrets)?);
         }
-        let resolved: Vec<(PlaceKind, Resolved<'_>)> = places
-            .iter()
-            .zip(&targets)
-            .map(|((kind, _), target)| (*kind, resolved(target)))
-            .collect();
-        let (seals, others): (Vec<_>, Vec<_>) = resolved
-            .into_iter()
-            .partition(|(kind, _)| *kind == PlaceKind::Seals);
-        if let Some((_, seals)) = seals.first() {
-            separation::check(seals, &others)?;
-        }
+        check_seals(&places, &targets)?;
         let mut opened = Vec::with_capacity(places.len());
         for ((kind, place), target) in places.iter().zip(targets) {
-            let store = store(*kind, target, declaration.s3.as_ref())?;
-            opened.push(Place::over_store(*kind, store, place.max_bytes).await?);
+            let store = store(*kind, target, declaration.s3.as_ref(), &clock)?;
+            opened.push(Place::open(*kind, store, place.max_bytes).await?);
         }
         let [durable, seals, work, local_temporary] =
             <[Place; 4]>::try_from(opened).map_err(|_| StorageError::Unavailable {
@@ -168,13 +160,30 @@ fn resolved<'target>(target: &'target Target<'_>) -> Resolved<'target> {
     }
 }
 
+/// Checks the seals place against the others (OPS-2.1).
+fn check_seals(
+    places: &[(PlaceKind, PlaceDeclaration)],
+    targets: &[Target<'_>],
+) -> Result<(), StorageError> {
+    let (seals, others): (Vec<_>, Vec<_>) = places
+        .iter()
+        .zip(targets)
+        .map(|((kind, _), target)| (*kind, resolved(target)))
+        .partition(|(kind, _)| *kind == PlaceKind::Seals);
+    match seals.first() {
+        Some((_, seals)) => separation::check(seals, &others),
+        None => Ok(()),
+    }
+}
+
 /// The store of the place `kind`: a bucket through `endpoint`, or a directory.
 fn store(
     kind: PlaceKind,
     target: Target<'_>,
     endpoint: Option<&S3Endpoint>,
-) -> Result<Arc<dyn ObjectStore>, StorageError> {
-    let unavailable = |_| StorageError::Unavailable { place: kind };
+    clock: &Arc<dyn Clock>,
+) -> Result<Store, StorageError> {
+    let unavailable = StorageError::Unavailable { place: kind };
     match (target, endpoint) {
         (
             Target::S3 {
@@ -184,24 +193,22 @@ fn store(
             },
             Some(endpoint),
         ) => {
-            let store = AmazonS3Builder::new()
-                .with_bucket_name(bucket.as_str())
-                .with_region(endpoint.region())
-                .with_endpoint(endpoint.endpoint())
-                .with_allow_http(endpoint.is_http())
-                .with_virtual_hosted_style_request(!endpoint.path_style())
-                .with_access_key_id(credentials.access_key_id())
-                .with_secret_access_key(credentials.secret_access_key())
-                .with_conditional_put(S3ConditionalPut::ETagMatch)
-                .build()
-                .map_err(unavailable)?;
-            Ok(Arc::new(store))
+            let address = BucketAddress {
+                endpoint: endpoint.endpoint(),
+                region: endpoint.region(),
+                path_style: endpoint.path_style(),
+                bucket: bucket.as_str(),
+                allow_http: endpoint.is_http(),
+            };
+            S3Bucket::new(&address, credentials, Arc::clone(clock))
+                .map(|bucket| Store::S3(Box::new(bucket)))
+                .map_err(|_| unavailable)
         }
         (Target::S3 { .. }, None) => Err(StorageError::Declaration(
             DeclarationFault::S3EndpointMissing,
         )),
-        (Target::Local { directory }, _) => Ok(Arc::new(
-            LocalFileSystem::new_with_prefix(directory).map_err(unavailable)?,
-        )),
+        (Target::Local { directory }, _) => LocalDirectory::open(&directory)
+            .map(Store::Local)
+            .map_err(|_| unavailable),
     }
 }
