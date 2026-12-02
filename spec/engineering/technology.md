@@ -47,7 +47,7 @@ lock file of the repository is the source of truth.
 | MCP door | `rmcp` | 3.x | MCP project (official SDK) | Yes, with a risk (TEC-3.3) |
 | DuckDB | `duckdb` (`bundled`) | The one Menura pins | DuckDB project | Yes |
 | ClickHouse | `clickhouse` | 0.15 | ClickHouse | Yes |
-| Object storage | `object_store` | 0.12 | Apache Arrow | Yes |
+| Object storage | `object_store` (feature `aws`, without default features; `fs` for the work place) | 0.14 | Apache Arrow | Yes |
 | Semantic compiler | `menura-core` | 1.2.2 (git tag `v1.2.2`, commit `eee4a1b059b37b569ba2580816ba82cced80f5be`) | Own project; not on crates.io (TEC-2.4) | — |
 | In-memory cache | `moka` | 0.12 | moka-rs organization; used by crates.io | Yes, by wide use |
 | Observability | `tracing` | 0.1 | Tokio project | Yes |
