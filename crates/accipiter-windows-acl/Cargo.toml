@@ -1,0 +1,24 @@
+[package]
+name = "accipiter-windows-acl"
+description = "Read the access control list of a path on Windows (OPS-4.1, TEC-1.7); the one crate with unsafe code (ENG-3.1)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+# The lints of the workspace, except `unsafe_code`: `deny` instead of `forbid`, so that one module
+# may allow it (ENG-3.1). A crate cannot inherit `[workspace.lints]` and override one of them.
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "deny"
+
+[lints.clippy]
+pedantic = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+too_many_lines = "deny"
