@@ -35,9 +35,12 @@ ALLOWED_PLACES = {
     # ENG-1.6 exception: `accipiter-identity` MAY use an outbound HTTPS client, only to read the
     # documents and keys of issuers (IDN-2.4, IDN-4) and to call introspection (IDN-9). It uses
     # exactly the HTTP libraries of `OUTBOUND_HTTPS_LIBRARIES`, and no other one of the API door.
+    # ENG-1.6 third exception: `accipiter-storage` MAY use the same libraries, only for its S3
+    # client (TEC-4.3, decision 0065).
     "door-api-outbound-https": (
         ("accipiter-door-api", None),
         ("accipiter-identity", None),
+        ("accipiter-storage", None),
     ),
     "door-mcp": (("accipiter-door-mcp", None),),
     "door-sql": (("accipiter-door-sql", None),),
