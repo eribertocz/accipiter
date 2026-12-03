@@ -85,3 +85,4 @@ new decision supersedes it.
 | 0067 | [OTLP over HTTP](0067-otlp-over-http.md) | Specification author (technical decision, FLU-11.1), 2026-12-02 | OPS-5.1, TEC-2, ENG-1.6 |
 | 0068 | [`opentelemetry-http` for the OTLP client](0068-opentelemetry-http.md) | Specification author (technical decision, FLU-11.1), 2026-12-02 | TEC-2 |
 | 0069 | [The open bytes of `acc-fp1`](0069-fingerprint-bytes.md) | Specification author (technical decision, FLU-11.1), 2026-12-03 | RCP-3.3, RCP-3.3b |
+| 0070 | [Where the audit records of 0.3.0 are stored](0070-audit-object-layout.md) | Specification author (technical decision, FLU-11.1), 2026-12-03 | AUD-3.5 |
