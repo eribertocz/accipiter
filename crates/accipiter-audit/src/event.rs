@@ -1,0 +1,258 @@
+//! The events the other crates hand the audit component (AUD-1.5, AUD-2.1).
+//!
+//! Every field is a name, an identifier, a count or a code. None can hold a token, a whole
+//! ticket, a credential, a key, the SQL or a value (AUD-1.4, AUD-3.3): filters are member names
+//! only, and the identity keeps the names of the attributes, never their values (AUD-3.5).
+
+use std::collections::BTreeMap;
+
+use accipiter_contracts::common::{Door, Lane};
+use accipiter_contracts::documents::audit_record::Purpose;
+use accipiter_contracts::{RequestId, Uuid};
+use accipiter_ports::{Identity, UserType};
+
+/// One event to record.
+#[derive(Debug, Clone, PartialEq)]
+pub enum AuditEvent {
+    /// The start of a request, after stage 6 and before stage 7 (REC-11.2, AUD-3.5).
+    RequestStart(RequestStart),
+    /// The end of a request that started.
+    RequestEnd(RequestEnd),
+    /// A request rejected at any stage: its one record, an end record with its exact code
+    /// (AUD-2.2).
+    Rejection {
+        /// The request.
+        context: RequestContext,
+        /// The exact code, for example an identity code that only the audit log receives
+        /// (IDN-11.4).
+        code: &'static str,
+    },
+    /// An administration action and its outcome.
+    Admin(AdminAction),
+    /// A `system` event. The start-up record is written by the component itself.
+    System(SystemEvent),
+}
+
+/// The identity of the caller as the audit log keeps it (AUD-3.1).
+///
+/// It is built only from a validated [`Identity`], and keeps the names of its attributes
+/// without their values (AUD-1.4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordedIdentity {
+    pub(crate) issuer_id: String,
+    pub(crate) subject: String,
+    pub(crate) user_type: UserType,
+    pub(crate) actor: Option<String>,
+    pub(crate) token_id: Option<String>,
+    pub(crate) scopes: Vec<String>,
+    pub(crate) roles: Vec<String>,
+    pub(crate) attribute_names: Vec<String>,
+}
+
+impl From<&Identity> for RecordedIdentity {
+    fn from(identity: &Identity) -> Self {
+        Self {
+            issuer_id: identity.issuer_id.as_str().to_owned(),
+            subject: identity.subject.as_str().to_owned(),
+            user_type: identity.user_type,
+            actor: identity.actor.clone(),
+            token_id: identity.token_id.clone(),
+            scopes: identity
+                .scopes
+                .iter()
+                .map(|scope| scope.name().to_owned())
+                .collect(),
+            roles: identity.roles.iter().cloned().collect(),
+            attribute_names: identity.attributes.keys().cloned().collect(),
+        }
+    }
+}
+
+/// What every record of one request carries.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RequestContext {
+    /// The request (REC-3.1).
+    pub request_id: RequestId,
+    /// The purpose of the function the door received (AUD-2.1a, AUD-2.2).
+    pub purpose: Purpose,
+    /// The door.
+    pub door: Door,
+    /// The lane, once it is known.
+    pub lane: Option<Lane>,
+    /// The caller, once the token is validated.
+    pub identity: Option<RecordedIdentity>,
+    /// The session, if the request belongs to one.
+    pub session_id: Option<Uuid>,
+}
+
+/// What the request pinned (AUD-3.1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pinned {
+    /// The model.
+    pub model: String,
+    /// The `manifest_id` of the data publication.
+    pub manifest_id: String,
+    /// The reference time.
+    pub reference_time: String,
+    /// The time zone.
+    pub time_zone: String,
+}
+
+/// The form of the question.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Form {
+    /// `query`.
+    Query,
+    /// `sql`.
+    Sql,
+}
+
+/// What was asked, by names only (AUD-3.1, AUD-3.5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asked {
+    /// The names of the metrics.
+    pub metrics: Vec<String>,
+    /// The names of the dimensions.
+    pub dimensions: Vec<String>,
+    /// The names of the members the filters use, without their values (AUD-3.5).
+    pub filter_members: Vec<String>,
+    /// The form of the question.
+    pub form: Form,
+}
+
+/// The plan, by its hash: never the SQL or its parameters (AUD-3.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Plan {
+    /// The `plan_hash`, which covers the SQL and its parameters.
+    pub plan_hash: String,
+    /// The `key` of the cache key.
+    pub cache_key: String,
+    /// The compiler that produced the plan, with its version.
+    pub producer: String,
+    /// The dialect.
+    pub dialect: String,
+    /// The data source.
+    pub data_source: String,
+}
+
+/// The start of a request.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RequestStart {
+    /// The request.
+    pub context: RequestContext,
+    /// What was pinned.
+    pub pinned: Option<Pinned>,
+    /// What was asked.
+    pub asked: Option<Asked>,
+    /// The plan.
+    pub plan: Option<Plan>,
+}
+
+/// Who cancelled a cancelled request (REC-12.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CancelledBy {
+    /// `client`.
+    Client,
+    /// `operator`.
+    Operator,
+    /// `limit`.
+    Limit,
+}
+
+/// The status of an outcome (AUD-3.5): `outcome.code` is present exactly when it is not `ok`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Status {
+    /// `ok`.
+    Ok,
+    /// `error`, with the exact code.
+    Error {
+        /// The exact code.
+        code: &'static str,
+    },
+    /// `cancelled`, with the code and who cancelled.
+    Cancelled {
+        /// The code.
+        code: &'static str,
+        /// Who cancelled.
+        by: CancelledBy,
+    },
+}
+
+/// What a request delivered (AUD-3.1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResultSummary {
+    /// The number of rows.
+    pub rows: u64,
+    /// The number of bytes.
+    pub bytes: u64,
+    /// Whether it came from the cache.
+    pub cache: bool,
+    /// The result fingerprint.
+    pub result_fingerprint: String,
+    /// The receipt identifier.
+    pub receipt_id: String,
+    /// Whether the execution was shared with another request.
+    pub shared_execution: bool,
+}
+
+/// The end of a request that started.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RequestEnd {
+    /// The request.
+    pub context: RequestContext,
+    /// The status.
+    pub status: Status,
+    /// What was delivered, when something was.
+    pub result: Option<ResultSummary>,
+    /// The time of each stage, in milliseconds, by stage name.
+    pub timings_ms: BTreeMap<String, u64>,
+    /// The codes of the Menura warnings.
+    pub warnings: Vec<String>,
+}
+
+/// An administration action (AUD-3.5).
+#[derive(Debug, Clone, PartialEq)]
+pub struct AdminAction {
+    /// The request that carried the action, if any.
+    pub request_id: Option<RequestId>,
+    /// Who acted.
+    pub identity: Option<RecordedIdentity>,
+    /// The action.
+    pub action: String,
+    /// Its target.
+    pub target: String,
+    /// The outcome.
+    pub status: Status,
+}
+
+/// A `system` event other than the start-up (AUD-2.1, AUD-3.5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SystemAction {
+    /// `shutdown`.
+    Shutdown,
+    /// `publication_adopted`.
+    PublicationAdopted,
+    /// `publication_rejected`.
+    PublicationRejected,
+    /// `publication_withdrawn`.
+    PublicationWithdrawn,
+    /// `model_activated`.
+    ModelActivated,
+    /// `model_withdrawn`.
+    ModelWithdrawn,
+    /// `worker_lost`.
+    WorkerLost,
+    /// `repeat_mismatch`.
+    RepeatMismatch,
+    /// `seal_issued`.
+    SealIssued,
+}
+
+/// A `system` event and its outcome.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SystemEvent {
+    /// The event.
+    pub action: SystemAction,
+    /// The outcome.
+    pub status: Status,
+}

@@ -1,0 +1,229 @@
+//! The fields of a record that come from its event (AUD-3.1, AUD-3.5). The chain fields, the
+//! contract and the instant are added by [`crate::chain`].
+
+use serde::Serialize;
+use serde_json::{Map, Value, json};
+
+use accipiter_contracts::documents::audit_record::{AuditKind, Phase};
+use accipiter_ports::UserType;
+
+use crate::error::AuditError;
+use crate::event::{
+    AdminAction, Asked, AuditEvent, CancelledBy, Form, Pinned, Plan, RecordedIdentity,
+    RequestContext, RequestEnd, RequestStart, ResultSummary, Status, SystemAction, SystemEvent,
+};
+
+/// The action of the start-up record, the first of every chain (AUD-6.2).
+const STARTUP: &str = "startup";
+
+/// The fields of the start-up record.
+pub(crate) fn startup() -> Result<Map<String, Value>, AuditError> {
+    let mut body = Map::new();
+    insert(&mut body, "kind", &AuditKind::System)?;
+    body.insert("asked".to_owned(), json!({ "action": STARTUP }));
+    body.insert("outcome".to_owned(), outcome(Status::Ok, None));
+    Ok(body)
+}
+
+/// The fields of the record of `event`.
+pub(crate) fn body(event: &AuditEvent) -> Result<Map<String, Value>, AuditError> {
+    match event {
+        AuditEvent::RequestStart(start) => request_start(start),
+        AuditEvent::RequestEnd(end) => request_end(end),
+        AuditEvent::Rejection { context, code } => {
+            let mut body = request(context, Phase::End)?;
+            body.insert("outcome".to_owned(), outcome(Status::Error { code }, None));
+            Ok(body)
+        }
+        AuditEvent::Admin(action) => admin(action),
+        AuditEvent::System(event) => system(*event),
+    }
+}
+
+fn insert<T: Serialize + ?Sized>(
+    body: &mut Map<String, Value>,
+    name: &str,
+    value: &T,
+) -> Result<(), AuditError> {
+    let value = serde_json::to_value(value).map_err(|_| AuditError::Internal)?;
+    body.insert(name.to_owned(), value);
+    Ok(())
+}
+
+fn request(context: &RequestContext, phase: Phase) -> Result<Map<String, Value>, AuditError> {
+    let mut body = Map::new();
+    insert(&mut body, "kind", &AuditKind::Request)?;
+    insert(&mut body, "phase", &phase)?;
+    insert(&mut body, "purpose", &context.purpose)?;
+    insert(&mut body, "request_id", &context.request_id.to_string())?;
+    insert(&mut body, "door", &context.door)?;
+    if let Some(lane) = &context.lane {
+        insert(&mut body, "lane", lane)?;
+    }
+    if let Some(identity) = &context.identity {
+        add_identity(&mut body, identity);
+    }
+    if let Some(session_id) = &context.session_id {
+        body.insert("session_id".to_owned(), json!(session_id.as_str()));
+    }
+    Ok(body)
+}
+
+fn add_identity(body: &mut Map<String, Value>, identity: &RecordedIdentity) {
+    let user_type = match identity.user_type {
+        UserType::Internal => "internal",
+        UserType::External => "external",
+        UserType::Machine => "machine",
+    };
+    body.insert(
+        "identity".to_owned(),
+        json!({
+            "issuer_id": identity.issuer_id,
+            "subject": identity.subject,
+            "user_type": user_type,
+            "actor": identity.actor,
+            "token_id": identity.token_id,
+        }),
+    );
+    body.insert("scopes".to_owned(), json!(identity.scopes));
+    body.insert("roles".to_owned(), json!(identity.roles));
+    body.insert(
+        "attribute_names".to_owned(),
+        json!(identity.attribute_names),
+    );
+}
+
+fn request_start(start: &RequestStart) -> Result<Map<String, Value>, AuditError> {
+    let mut body = request(&start.context, Phase::Start)?;
+    if let Some(pinned) = &start.pinned {
+        body.insert("pinned".to_owned(), pinned_value(pinned));
+    }
+    if let Some(asked) = &start.asked {
+        body.insert("asked".to_owned(), asked_value(asked));
+    }
+    if let Some(plan) = &start.plan {
+        body.insert("plan".to_owned(), plan_value(plan));
+    }
+    Ok(body)
+}
+
+fn pinned_value(pinned: &Pinned) -> Value {
+    json!({
+        "model": pinned.model,
+        "manifest_id": pinned.manifest_id,
+        "reference_time": pinned.reference_time,
+        "time_zone": pinned.time_zone,
+    })
+}
+
+fn asked_value(asked: &Asked) -> Value {
+    let form = match asked.form {
+        Form::Query => "query",
+        Form::Sql => "sql",
+    };
+    json!({
+        "metrics": asked.metrics,
+        "dimensions": asked.dimensions,
+        "filters": asked.filter_members,
+        "form": form,
+    })
+}
+
+fn plan_value(plan: &Plan) -> Value {
+    json!({
+        "plan_hash": plan.plan_hash,
+        "cache_key": plan.cache_key,
+        "producer": plan.producer,
+        "dialect": plan.dialect,
+        "data_source": plan.data_source,
+    })
+}
+
+fn request_end(end: &RequestEnd) -> Result<Map<String, Value>, AuditError> {
+    let mut body = request(&end.context, Phase::End)?;
+    body.insert(
+        "outcome".to_owned(),
+        outcome(end.status, end.result.as_ref()),
+    );
+    if !end.timings_ms.is_empty() {
+        body.insert("timings_ms".to_owned(), json!(end.timings_ms));
+    }
+    if !end.warnings.is_empty() {
+        body.insert("warnings".to_owned(), json!(end.warnings));
+    }
+    Ok(body)
+}
+
+/// `outcome`: the status, the code exactly when the status is not `ok`, who cancelled a
+/// cancelled request, and what was delivered (AUD-3.5).
+fn outcome(status: Status, result: Option<&ResultSummary>) -> Value {
+    let mut outcome = Map::new();
+    let (text, code) = match status {
+        Status::Ok => ("ok", None),
+        Status::Error { code } => ("error", Some(code)),
+        Status::Cancelled { code, by } => {
+            let by = match by {
+                CancelledBy::Client => "client",
+                CancelledBy::Operator => "operator",
+                CancelledBy::Limit => "limit",
+            };
+            outcome.insert("cancelled_by".to_owned(), json!(by));
+            ("cancelled", Some(code))
+        }
+    };
+    outcome.insert("status".to_owned(), json!(text));
+    if let Some(code) = code {
+        outcome.insert("code".to_owned(), json!(code));
+    }
+    if let Some(result) = result {
+        outcome.insert("rows".to_owned(), json!(result.rows));
+        outcome.insert("bytes".to_owned(), json!(result.bytes));
+        outcome.insert("cache".to_owned(), json!(result.cache));
+        outcome.insert(
+            "result_fingerprint".to_owned(),
+            json!(result.result_fingerprint),
+        );
+        outcome.insert("receipt_id".to_owned(), json!(result.receipt_id));
+        outcome.insert(
+            "shared_execution".to_owned(),
+            json!(result.shared_execution),
+        );
+    }
+    Value::Object(outcome)
+}
+
+fn admin(action: &AdminAction) -> Result<Map<String, Value>, AuditError> {
+    let mut body = Map::new();
+    insert(&mut body, "kind", &AuditKind::Admin)?;
+    if let Some(request_id) = &action.request_id {
+        insert(&mut body, "request_id", &request_id.to_string())?;
+    }
+    if let Some(identity) = &action.identity {
+        add_identity(&mut body, identity);
+    }
+    body.insert(
+        "asked".to_owned(),
+        json!({ "action": action.action, "target": action.target }),
+    );
+    body.insert("outcome".to_owned(), outcome(action.status, None));
+    Ok(body)
+}
+
+fn system(event: SystemEvent) -> Result<Map<String, Value>, AuditError> {
+    let action = match event.action {
+        SystemAction::Shutdown => "shutdown",
+        SystemAction::PublicationAdopted => "publication_adopted",
+        SystemAction::PublicationRejected => "publication_rejected",
+        SystemAction::PublicationWithdrawn => "publication_withdrawn",
+        SystemAction::ModelActivated => "model_activated",
+        SystemAction::ModelWithdrawn => "model_withdrawn",
+        SystemAction::WorkerLost => "worker_lost",
+        SystemAction::RepeatMismatch => "repeat_mismatch",
+        SystemAction::SealIssued => "seal_issued",
+    };
+    let mut body = Map::new();
+    insert(&mut body, "kind", &AuditKind::System)?;
+    body.insert("asked".to_owned(), json!({ "action": action }));
+    body.insert("outcome".to_owned(), outcome(event.status, None));
+    Ok(body)
+}

@@ -1,0 +1,417 @@
+//! The audit component against a test implementation of the storage interface: AUD-1, AUD-2.2,
+//! AUD-3.1, AUD-3.3, AUD-3.4 and AUD-3.5 (profile of 0.3.0).
+
+#![cfg(test)]
+
+mod common;
+
+use std::collections::BTreeMap;
+use std::pin::pin;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::task::{Context, Poll, Waker};
+
+use accipiter_audit::{
+    AdminAction, Asked, AuditError, AuditEvent, CancelledBy, Form, Pinned, Plan, RecordedIdentity,
+    RequestEnd, RequestStart, ResultSummary, Status,
+};
+use common::{
+    block_on, check_chain, context, identity, new_log, records, request_id, shutdown, start,
+};
+
+#[test]
+fn aud_1_1_the_start_record_returns_only_after_the_store_confirms_it() {
+    let (store, log) = new_log();
+    block_on(log.start()).unwrap();
+    store.held.store(true, Ordering::SeqCst);
+    let event = start(1);
+    let mut recording = pin!(log.record(&event));
+    let mut waker_context = Context::from_waker(Waker::noop());
+    assert!(recording.as_mut().poll(&mut waker_context).is_pending());
+    assert_eq!(store.stored().len(), 1, "only the start-up record");
+    store.held.store(false, Ordering::SeqCst);
+    assert_eq!(
+        recording.as_mut().poll(&mut waker_context),
+        Poll::Ready(Ok(()))
+    );
+    assert_eq!(store.stored().len(), 2);
+}
+
+#[test]
+fn aud_1_2_a_store_down_answers_unavailable_and_not_ready_until_it_returns() {
+    let (store, log) = new_log();
+    assert!(!log.is_ready());
+    block_on(log.start()).unwrap();
+    assert!(log.is_ready());
+    store.down.store(true, Ordering::SeqCst);
+    let error = block_on(log.record(&start(1))).unwrap_err();
+    assert_eq!(error, AuditError::Unavailable);
+    assert_eq!(error.code().text(), "ACC_AUD_UNAVAILABLE");
+    assert!(!log.is_ready());
+    assert_eq!(store.stored().len(), 1);
+    store.down.store(false, Ordering::SeqCst);
+    block_on(log.record(&start(2))).unwrap();
+    assert!(log.is_ready());
+    let records = check_chain(&store, &log);
+    assert_eq!(records.len(), 2, "the failed position is reused");
+    assert_eq!(records[1]["request_id"], request_id(2).to_string());
+}
+
+#[test]
+fn aud_1_2_until_the_startup_record_is_confirmed_every_event_is_unavailable() {
+    let (store, log) = new_log();
+    store.down.store(true, Ordering::SeqCst);
+    assert_eq!(block_on(log.start()), Err(AuditError::Unavailable));
+    assert_eq!(
+        block_on(log.record(&start(1))),
+        Err(AuditError::Unavailable)
+    );
+    assert!(!log.is_ready());
+    store.down.store(false, Ordering::SeqCst);
+    block_on(log.record(&start(2))).unwrap();
+    let records = check_chain(&store, &log);
+    assert_eq!(records.len(), 2);
+    assert_eq!(records[0]["kind"], "system");
+    assert_eq!(records[0]["asked"]["action"], "startup");
+    assert_eq!(records[0]["prev_hash"], serde_json::Value::Null);
+    assert_eq!(records[1]["request_id"], request_id(2).to_string());
+}
+
+#[test]
+fn aud_1_3_records_are_written_only_if_absent_and_never_updated() {
+    let (store, log) = new_log();
+    block_on(log.start()).unwrap();
+    for number in 1..=20 {
+        block_on(log.record(&start(number))).unwrap();
+    }
+    assert_eq!(store.updates.load(Ordering::SeqCst), 0);
+    assert_eq!(store.creates.load(Ordering::SeqCst), 21);
+    let next =
+        accipiter_ports::ObjectKey::new(&format!("audit/{}/{:020}.json", log.chain_id(), 22))
+            .unwrap();
+    store
+        .objects
+        .lock()
+        .unwrap()
+        .insert(next.clone(), b"not a record of this chain".to_vec());
+    assert_eq!(
+        block_on(log.record(&start(21))),
+        Err(AuditError::Unavailable)
+    );
+    assert!(!log.is_ready());
+    assert_eq!(
+        store.objects.lock().unwrap()[&next],
+        b"not a record of this chain"
+    );
+}
+
+#[test]
+fn aud_1_3_a_record_whose_confirmation_was_lost_is_kept_and_the_chain_moves_past_it() {
+    let (store, log) = new_log();
+    block_on(log.start()).unwrap();
+    store.lose_confirmation.store(true, Ordering::SeqCst);
+    assert_eq!(
+        block_on(log.record(&start(1))),
+        Err(AuditError::Unavailable)
+    );
+    block_on(log.record(&start(2))).unwrap();
+    let records = check_chain(&store, &log);
+    assert_eq!(records.len(), 3);
+    assert_eq!(records[1]["request_id"], request_id(1).to_string());
+    assert_eq!(records[2]["request_id"], request_id(2).to_string());
+}
+
+#[test]
+fn aud_1_4_no_token_value_or_sql_in_a_thousand_records() {
+    const TOKEN: &str = "eyJhbGciOiJSUzI1NiJ9.invented-token-payload.invented-signature";
+    const VALUE: &str = "attribute-value-north-7731";
+    const SQL: &str = "SELECT energy FROM readings WHERE zone = $1";
+    let (store, log) = new_log();
+    let identity = identity();
+    assert!(identity.attributes.values().any(|value| value == VALUE));
+    for number in 0..1_000_u16 {
+        let event = match number % 3 {
+            0 => AuditEvent::RequestStart(RequestStart {
+                context: context(number),
+                pinned: None,
+                asked: Some(Asked {
+                    metrics: vec!["energy".to_owned()],
+                    dimensions: vec!["zone.name".to_owned()],
+                    filter_members: vec!["zone.name".to_owned()],
+                    form: Form::Sql,
+                }),
+                plan: Some(plan()),
+            }),
+            1 => AuditEvent::RequestEnd(end(number, Status::Ok)),
+            _ => AuditEvent::Rejection {
+                context: context(number),
+                code: "ACC_IDN_SIGNATURE_INVALID",
+            },
+        };
+        block_on(log.record(&event)).unwrap();
+    }
+    let stored = store.stored();
+    assert_eq!(stored.len(), 1_001);
+    for (_, bytes) in stored {
+        let text = String::from_utf8(bytes).unwrap();
+        for secret in [TOKEN, VALUE, SQL, "SELECT", "invented-token"] {
+            assert!(!text.contains(secret), "{secret} in a record");
+        }
+    }
+}
+
+#[test]
+fn aud_1_5_the_log_alone_writes_its_chain_from_the_events_it_is_handed() {
+    let (store, log) = new_log();
+    block_on(log.record(&shutdown())).unwrap();
+    let prefix = log.chain_prefix().unwrap();
+    assert!(store.stored().iter().all(|(key, _)| key.is_under(&prefix)));
+    assert_eq!(check_chain(&store, &log).len(), 2);
+}
+
+#[test]
+fn aud_2_2_a_rejection_has_one_end_record_with_its_exact_code() {
+    let (store, log) = new_log();
+    block_on(log.record(&AuditEvent::Rejection {
+        context: context(9),
+        code: "ACC_IDN_SIGNATURE_INVALID",
+    }))
+    .unwrap();
+    let records = check_chain(&store, &log);
+    let of_request: Vec<_> = records
+        .iter()
+        .filter(|record| record.get("request_id") == Some(&request_id(9).to_string().into()))
+        .collect();
+    assert_eq!(of_request.len(), 1);
+    let record = of_request[0];
+    assert_eq!(record["kind"], "request");
+    assert_eq!(record["phase"], "end");
+    assert_eq!(record["purpose"], "query");
+    assert_eq!(
+        record["outcome"],
+        serde_json::json!({ "status": "error", "code": "ACC_IDN_SIGNATURE_INVALID" })
+    );
+}
+
+#[test]
+fn aud_3_1_the_clear_text_fields_of_a_request() {
+    let (store, log) = new_log();
+    block_on(log.record(&AuditEvent::RequestStart(RequestStart {
+        context: context(1),
+        pinned: Some(Pinned {
+            model: "energy@3".to_owned(),
+            manifest_id: "manifest-42".to_owned(),
+            reference_time: "2026-11-28T00:00:00Z".to_owned(),
+            time_zone: "Europe/Madrid".to_owned(),
+        }),
+        asked: Some(Asked {
+            metrics: vec!["energy".to_owned()],
+            dimensions: vec!["zone.name".to_owned()],
+            filter_members: vec!["zone.name".to_owned()],
+            form: Form::Query,
+        }),
+        plan: Some(plan()),
+    })))
+    .unwrap();
+    let record = &check_chain(&store, &log)[1];
+    assert_eq!(record["phase"], "start");
+    assert_eq!(record["door"], "api");
+    assert_eq!(record["lane"], "screen");
+    assert_eq!(
+        record["identity"],
+        serde_json::json!({
+            "issuer_id": "company",
+            "subject": "u-123",
+            "user_type": "internal",
+            "actor": "ceyx",
+            "token_id": "jti-0001",
+        })
+    );
+    assert_eq!(record["scopes"], serde_json::json!(["accipiter:query"]));
+    assert_eq!(record["roles"], serde_json::json!(["zone_analyst"]));
+    assert_eq!(record["attribute_names"], serde_json::json!(["zone"]));
+    assert_eq!(record["pinned"]["manifest_id"], "manifest-42");
+    assert_eq!(record["asked"]["filters"], serde_json::json!(["zone.name"]));
+    assert_eq!(record["asked"]["form"], "query");
+}
+
+#[test]
+fn aud_3_3_the_plan_is_recorded_by_its_hash_only() {
+    let (store, log) = new_log();
+    block_on(log.record(&AuditEvent::RequestStart(RequestStart {
+        context: context(1),
+        pinned: None,
+        asked: None,
+        plan: Some(plan()),
+    })))
+    .unwrap();
+    let record = &check_chain(&store, &log)[1];
+    let plan = record["plan"].as_object().unwrap();
+    assert_eq!(plan["plan_hash"], plan_hash());
+    let mut names: Vec<&str> = plan.keys().map(String::as_str).collect();
+    names.sort_unstable();
+    assert_eq!(
+        names,
+        [
+            "cache_key",
+            "data_source",
+            "dialect",
+            "plan_hash",
+            "producer"
+        ]
+    );
+}
+
+#[test]
+fn aud_3_4_the_instant_is_utc_with_microseconds_from_the_injected_clock() {
+    let (store, log) = new_log();
+    block_on(log.record(&shutdown())).unwrap();
+    for record in records(&store) {
+        assert_eq!(record["time"], "2026-11-28T12:00:03.100000Z");
+    }
+}
+
+#[test]
+fn aud_3_5_the_chain_follows_the_profile_of_0_3_0() {
+    let (store, log) = new_log();
+    block_on(log.start()).unwrap();
+    block_on(log.record(&start(1))).unwrap();
+    block_on(log.record(&shutdown())).unwrap();
+    let records = check_chain(&store, &log);
+    assert_eq!(records.len(), 3);
+    assert_eq!(
+        log.chain_id().to_string().as_bytes()[14],
+        b'7',
+        "UUID version 7"
+    );
+    assert_eq!(records[0]["seq"], 1);
+    assert_eq!(records[0]["kind"], "system");
+    assert_eq!(
+        records[0]["asked"],
+        serde_json::json!({ "action": "startup" })
+    );
+    assert_eq!(records[0]["outcome"], serde_json::json!({ "status": "ok" }));
+    let hash = records[1]["hash"].as_str().unwrap();
+    assert_eq!(hash.len(), 71);
+    assert!(
+        hash[7..]
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    );
+    assert_eq!(
+        records[2]["asked"],
+        serde_json::json!({ "action": "shutdown" })
+    );
+}
+
+#[test]
+fn aud_3_5_the_outcome_has_its_status_and_a_code_exactly_when_not_ok() {
+    let (store, log) = new_log();
+    block_on(log.record(&AuditEvent::RequestEnd(end(1, Status::Ok)))).unwrap();
+    let cancelled = Status::Cancelled {
+        code: "ACC_REC_CANCELLED",
+        by: CancelledBy::Client,
+    };
+    block_on(log.record(&AuditEvent::RequestEnd(end(2, cancelled)))).unwrap();
+    let records = check_chain(&store, &log);
+    assert_eq!(records[1]["outcome"]["status"], "ok");
+    assert_eq!(records[1]["outcome"]["rows"], 12);
+    assert!(records[1]["outcome"].get("code").is_none());
+    assert_eq!(records[1]["timings_ms"]["execute"], 5);
+    assert_eq!(
+        records[2]["outcome"],
+        serde_json::json!({
+            "status": "cancelled",
+            "code": "ACC_REC_CANCELLED",
+            "cancelled_by": "client",
+            "rows": 12,
+            "bytes": 340,
+            "cache": false,
+            "result_fingerprint": "acc-fp1:invented",
+            "receipt_id": "receipt-1",
+            "shared_execution": false,
+        })
+    );
+}
+
+#[test]
+fn aud_3_5_an_admin_record_carries_the_action_its_target_and_the_outcome() {
+    let (store, log) = new_log();
+    block_on(log.record(&AuditEvent::Admin(AdminAction {
+        request_id: Some(request_id(3)),
+        identity: Some(RecordedIdentity::from(&identity())),
+        action: "model_activate".to_owned(),
+        target: "energy@3".to_owned(),
+        status: Status::Error {
+            code: "ACC_ADM_MODEL_INVALID",
+        },
+    })))
+    .unwrap();
+    let record = &check_chain(&store, &log)[1];
+    assert_eq!(record["kind"], "admin");
+    assert_eq!(
+        record["asked"],
+        serde_json::json!({ "action": "model_activate", "target": "energy@3" })
+    );
+    assert_eq!(
+        record["outcome"],
+        serde_json::json!({ "status": "error", "code": "ACC_ADM_MODEL_INVALID" })
+    );
+}
+
+#[test]
+fn aud_3_5_concurrent_events_get_consecutive_positions_with_no_gap() {
+    let (store, log) = new_log();
+    let log = Arc::new(log);
+    let threads: Vec<_> = (0..8_u16)
+        .map(|thread| {
+            let log = Arc::clone(&log);
+            std::thread::spawn(move || {
+                for number in 0..25 {
+                    block_on(log.record(&start(thread * 100 + number))).unwrap();
+                }
+            })
+        })
+        .collect();
+    for thread in threads {
+        thread.join().unwrap();
+    }
+    let records = check_chain(&store, &log);
+    assert_eq!(records.len(), 201);
+    let startups = records
+        .iter()
+        .filter(|record| record["kind"] == "system")
+        .count();
+    assert_eq!(startups, 1);
+}
+
+fn plan_hash() -> String {
+    format!("sha256:{}", "ab".repeat(32))
+}
+
+fn plan() -> Plan {
+    Plan {
+        plan_hash: plan_hash(),
+        cache_key: "cache-key-1".to_owned(),
+        producer: "menura-core 1.4.0".to_owned(),
+        dialect: "invented-dialect".to_owned(),
+        data_source: "warehouse".to_owned(),
+    }
+}
+
+fn end(number: u16, status: Status) -> RequestEnd {
+    RequestEnd {
+        context: context(number),
+        status,
+        result: Some(ResultSummary {
+            rows: 12,
+            bytes: 340,
+            cache: false,
+            result_fingerprint: "acc-fp1:invented".to_owned(),
+            receipt_id: "receipt-1".to_owned(),
+            shared_execution: false,
+        }),
+        timings_ms: BTreeMap::from([("execute".to_owned(), 5)]),
+        warnings: Vec::new(),
+    }
+}
