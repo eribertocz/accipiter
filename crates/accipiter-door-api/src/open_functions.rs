@@ -10,7 +10,7 @@ use serde_json::Map;
 use crate::form::has_unknown_field;
 use crate::later::not_yet_available;
 use crate::media::is_acceptable;
-use crate::responses::{bare, problem_of, with_body};
+use crate::responses::{bare, bare_error, internal, problem_of, with_body};
 use crate::route::{Method, Route, Version};
 use crate::settings::ResourceMetadata;
 
@@ -66,11 +66,17 @@ pub(crate) fn answer(
     let media_ok = is_acceptable(request.headers, request.body);
     let query_ok = !has_unknown_field(request.query, request.route.query_parameters());
     if matches!(function, OpenFunction::Liveness | OpenFunction::Readiness) {
-        return bare(match (media_ok, query_ok) {
-            (false, _) => StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            (true, false) => StatusCode::BAD_REQUEST,
-            (true, true) => StatusCode::OK,
-        });
+        return match (media_ok, query_ok) {
+            (false, _) => bare_error(
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                ErrorCode::ApiUnsupportedMediaType.class(),
+            ),
+            (true, false) => bare_error(
+                StatusCode::BAD_REQUEST,
+                ErrorCode::ApiUnknownParameter.class(),
+            ),
+            (true, true) => bare(StatusCode::OK),
+        };
     }
     if !media_ok {
         return problem_of(
@@ -95,6 +101,6 @@ pub(crate) fn answer(
             "application/json",
             metadata.document().to_vec(),
         ),
-        _ => bare(StatusCode::INTERNAL_SERVER_ERROR),
+        _ => internal(),
     }
 }

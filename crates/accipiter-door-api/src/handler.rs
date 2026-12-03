@@ -8,7 +8,6 @@ use accipiter_contracts::codes::ErrorCode;
 use accipiter_core::RequestPath;
 use axum::body::to_bytes;
 use axum::extract::{Request, State};
-use axum::http::StatusCode;
 use axum::http::request::Parts;
 use axum::response::Response;
 use serde_json::Map;
@@ -18,7 +17,7 @@ use crate::development_token::DevelopmentRequest;
 use crate::matching::{Target, find_with};
 use crate::open_functions::{OpenFunction, OpenRequest};
 use crate::protected::{Door, ProtectedRequest};
-use crate::responses::{bare, finish, problem_of};
+use crate::responses::{finish, internal, problem_of};
 use crate::route::Version;
 use crate::settings::{AllowedOrigins, ForwardedForHeader, METADATA_PATH, ResourceMetadata};
 
@@ -41,7 +40,7 @@ pub(crate) struct Connection {
     pub(crate) peer: SocketAddr,
 }
 
-/// Answers one request.
+/// Answers one request, and counts it (OPS-5.4).
 ///
 /// Every response carries the `request_id`, `Cache-Control: no-store` and
 /// `X-Content-Type-Options: nosniff`, and never sets a cookie. When the request identifier
@@ -49,8 +48,9 @@ pub(crate) struct Connection {
 pub(crate) async fn handle(State(connection): State<Connection>, request: Request) -> Response {
     let shared = connection.shared.as_ref();
     let Ok(request_id) = shared.path.start() else {
-        let mut response = bare(StatusCode::INTERNAL_SERVER_ERROR);
+        let mut response = internal();
         finish(&mut response, None);
+        crate::request_count::count(&response);
         return response;
     };
     let (parts, body) = request.into_parts();
@@ -75,6 +75,7 @@ pub(crate) async fn handle(State(connection): State<Connection>, request: Reques
     };
     decorate(&mut response, &origin);
     finish(&mut response, Some(request_id));
+    crate::request_count::count(&response);
     response
 }
 
