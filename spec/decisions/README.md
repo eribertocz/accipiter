@@ -84,3 +84,4 @@ new decision supersedes it.
 | 0066 | [The place of `accipiter-windows-acl` in ENG-2](0066-windows-acl-crate-in-the-graph.md) | Specification author (technical decision, FLU-11.1), 2026-12-02 | ENG-2, ENG-2.4 |
 | 0067 | [OTLP over HTTP](0067-otlp-over-http.md) | Specification author (technical decision, FLU-11.1), 2026-12-02 | OPS-5.1, TEC-2, ENG-1.6 |
 | 0068 | [`opentelemetry-http` for the OTLP client](0068-opentelemetry-http.md) | Specification author (technical decision, FLU-11.1), 2026-12-02 | TEC-2 |
+| 0069 | [The open bytes of `acc-fp1`](0069-fingerprint-bytes.md) | Specification author (technical decision, FLU-11.1), 2026-12-03 | RCP-3.3, RCP-3.3b |

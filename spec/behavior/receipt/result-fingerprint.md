@@ -18,7 +18,7 @@ same fingerprint whatever their row order, their batches, their format or their 
 - **RCP-3.3b.** There is no official Rust library of LtHash: the sum is implemented inside Accipiter, and the hash of each element comes from `aws-lc-rs` (TEC-2.2, TEC-4.2). The construction is `acc-fp1`, byte for byte:
   1. **Element hash.** HKDF-SHA-512 (RFC 5869) with the salt `acc-fp1`, the encoded row as input key material and the info `acc-fp1 lthash32`, expanded to 4096 bytes, read as 1024 unsigned 32-bit integers in little-endian order.
   2. **Sum.** The LtHash32 sum is the lane-wise sum modulo 2^32 of the element hashes of every row, starting from 1024 zeros. Its bytes are the 1024 lanes, each in little-endian order (4096 bytes).
-  3. **Schema hash.** The SHA-256 of: the number of columns (4 bytes, unsigned, network order), then for each column in order its name (4-byte length + UTF-8), its type as `accipiter.result` writes it (4-byte length + UTF-8) and its nullability (1 byte: `0x01` nullable, `0x00` not).
+  3. **Schema hash.** The SHA-256 of: the number of columns (4 bytes, unsigned, network order), then for each column in order its name (4-byte length + UTF-8), its type (4-byte length + UTF-8): the RFC 8785 canonical JSON of the column object of `accipiter.result` without `name` and `nullable`, for example `{"bits":64,"signed":true,"type":"integer"}` and its nullability (1 byte: `0x01` nullable, `0x00` not).
   4. **Fingerprint.** `acc-fp1:` followed by the lower-case hexadecimal of the SHA-256 of: the schema hash (32 bytes), the number of rows (8 bytes, unsigned, network order) and the sum (4096 bytes).
 
   Fixed vectors of `acc-fp1` (an empty result, one row, the same rows in another order, a repeated row, one value of each type) are conformance cases. They are computed by a second, independent implementation of this construction, kept in `scripts/` and run in CI, and the Rust implementation MUST reproduce them.
@@ -34,22 +34,22 @@ Canonical encoding of a row (RCP-3.3):
 | Logical type (Menura table EXE-3) | Bytes |
 |---|---|
 | Null | Tag `0x00` |
-| `boolean` | Tag `0x01` + one byte |
+| `boolean` | Tag `0x01` + one byte: `0x01` true, `0x00` false |
 | `integer` of 8 to 64 bits, signed or unsigned | Tag `0x02` + 16 signed bytes, network order |
 | `integer` of 128 bits | Tag `0x02` + 32 signed bytes, network order |
-| `decimal(p,s)` | Tag `0x03` + scale (1 byte) + unscaled value (16 signed bytes) |
+| `decimal(p,s)` | Tag `0x03` + scale (1 unsigned byte) + unscaled value (16 signed bytes) |
 | `float` of 32 and 64 bits | Tag `0x04` + 8 bytes IEEE 754 double precision, network order; a 32-bit value is widened exactly; every NaN as `0x7FF8000000000000`; `-0.0` as `+0.0` |
 | `text` | Tag `0x05` + length (4 bytes) + UTF-8 |
 | `date` | Tag `0x06` + days since 1970-01-01 (4 signed bytes) |
 | `timestamp(p)` with time zone | Tag `0x07` + value in the unit `p` since 1970-01-01 UTC (8 signed bytes) |
 | `timestamp(p)` without time zone | Tag `0x08` + value in the unit `p` (8 signed bytes) |
-| `time` | Tag `0x09` + microseconds since midnight (8 bytes) |
+| `time` | Tag `0x09` + microseconds since midnight (8 signed bytes) |
 | `binary` | Tag `0x0A` + length (4 bytes) + bytes |
 | `uuid` | Tag `0x0B` + 16 bytes |
-| `interval` | Tag `0x0C` + months (4 bytes) + days (4 bytes) + nanoseconds (8 bytes) |
-| `list<T>` | Tag `0x0D` + number of elements (4 bytes) + each element with its own encoding |
+| `interval` | Tag `0x0C` + months (4 signed bytes) + days (4 signed bytes) + nanoseconds (8 signed bytes) |
+| `list<T>` | Tag `0x0D` + number of elements (4 bytes) + each element with its own encoding; a null element is tag `0x00` |
 
-The row is the concatenation of its values in column order. The schema hash is the SHA-256 of
+Every multi-byte field of the construction is in network order (big-endian), except the lanes of the LtHash32 sum, which are little-endian (RCP-3.3b). Signed values are two's complement; counts and lengths are unsigned, and a length counts bytes (for `text`, the bytes of its UTF-8). The row is the concatenation of its values in column order. The schema hash is the SHA-256 of
 the list of (name, logical type, nullable) in that order. The prefix `acc-fp1:` identifies the
 version of the algorithm; a change of the algorithm changes the prefix. The unit of a
 `timestamp` and the width of an integer are part of the logical type, which enters the schema
