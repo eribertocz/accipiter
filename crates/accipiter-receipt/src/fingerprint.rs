@@ -1,0 +1,179 @@
+//! The result fingerprint `acc-fp1` (RCP-3).
+//!
+//! A [`FingerprintAccumulator`] is created from the columns of a result, takes its rows one at a
+//! time while they pass, and ends with the `acc-fp1:…` text. It depends on the columns (name,
+//! logical type, nullability) and on the multiset of rows, never on their order or on how they
+//! were split into batches (RCP-3.1). It keeps only the 1024 lanes of the `LtHash32` sum, the row
+//! count and the schema hash, so its memory does not grow with the result (RCP-3.2).
+//!
+//! The fingerprint is guaranteed equal only **within the same engine and version** (RCP-3.6):
+//! two engines may give different values for the same question, and so different fingerprints.
+//! The receipt states the engine and its version.
+
+mod encoding;
+mod lthash;
+mod schema;
+
+use std::fmt;
+
+use accipiter_contracts::codes::ErrorCode;
+use aws_lc_rs::digest::{Context, SHA256};
+
+pub use encoding::{Decimal, Integer, Integer128, Interval, Value};
+use lthash::LtHash32;
+pub use schema::{Column, FloatBits, IntegerBits, LogicalType, TimestampPrecision};
+
+/// The prefix that names the version of the algorithm.
+const PREFIX: &str = "acc-fp1:";
+
+/// A failure while computing a fingerprint. Each is unexpected: the executors never deliver a
+/// value this large nor this many rows, so every one is [`ErrorCode::Internal`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FingerprintError {
+    /// A name, a text, a binary value, a list or the column list is longer than a 4-byte
+    /// length can state.
+    LengthOverflow,
+    /// The row count no longer fits in 8 bytes.
+    RowCountOverflow,
+    /// `aws-lc-rs` refused the HKDF expansion of an element.
+    ElementHash,
+}
+
+impl FingerprintError {
+    /// The code of the registry for this failure.
+    #[must_use]
+    pub const fn code(self) -> ErrorCode {
+        ErrorCode::Internal
+    }
+}
+
+impl fmt::Display for FingerprintError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::LengthOverflow => "a length of the fingerprint encoding does not fit in 4 bytes",
+            Self::RowCountOverflow => "the row count of the fingerprint does not fit in 8 bytes",
+            Self::ElementHash => "the element hash of the fingerprint failed",
+        })
+    }
+}
+
+impl std::error::Error for FingerprintError {}
+
+/// A result fingerprint: `acc-fp1:` and 64 lower-case hexadecimal digits.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ResultFingerprint(String);
+
+impl ResultFingerprint {
+    /// The text of the fingerprint.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for ResultFingerprint {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+/// Computes the fingerprint of a result while its rows pass, in constant memory (RCP-3.2).
+///
+/// Equality of fingerprints is guaranteed only within the same engine and version (RCP-3.6).
+pub struct FingerprintAccumulator {
+    schema_hash: [u8; 32],
+    row_count: u64,
+    sum: LtHash32,
+}
+
+impl FingerprintAccumulator {
+    /// Starts the fingerprint of a result with these columns, in order.
+    ///
+    /// # Errors
+    ///
+    /// [`FingerprintError::LengthOverflow`] if a name or the column list is too long to encode.
+    pub fn new(columns: &[Column]) -> Result<Self, FingerprintError> {
+        Ok(Self {
+            schema_hash: schema::schema_hash(columns)?,
+            row_count: 0,
+            sum: LtHash32::empty(),
+        })
+    }
+
+    /// Adds one row: its values in column order. The row is encoded, hashed, added to the sum
+    /// and dropped.
+    ///
+    /// # Errors
+    ///
+    /// [`FingerprintError::LengthOverflow`] if a value is too long to encode,
+    /// [`FingerprintError::RowCountOverflow`] past 2^64 − 1 rows, and
+    /// [`FingerprintError::ElementHash`] if the element hash fails.
+    pub fn add_row(&mut self, row: &[Value]) -> Result<(), FingerprintError> {
+        let row_count = self
+            .row_count
+            .checked_add(1)
+            .ok_or(FingerprintError::RowCountOverflow)?;
+        self.sum.add(&encoding::encode_row(row)?)?;
+        self.row_count = row_count;
+        Ok(())
+    }
+
+    /// The fingerprint of the rows added so far: `acc-fp1:` and the lower-case hexadecimal of the
+    /// SHA-256 of the schema hash, the row count (RCP-3.3a) and the sum.
+    #[must_use]
+    pub fn finish(&self) -> ResultFingerprint {
+        let mut digest = Context::new(&SHA256);
+        digest.update(&self.schema_hash);
+        digest.update(&self.row_count.to_be_bytes());
+        digest.update(&self.sum.to_bytes());
+        let mut text = String::with_capacity(PREFIX.len() + 64);
+        text.push_str(PREFIX);
+        for byte in digest.finish().as_ref() {
+            text.push(hexadecimal_digit(byte >> 4));
+            text.push(hexadecimal_digit(byte & 0x0F));
+        }
+        ResultFingerprint(text)
+    }
+}
+
+fn hexadecimal_digit(nibble: u8) -> char {
+    char::from(b"0123456789abcdef"[usize::from(nibble & 0x0F)])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rcp_3_3a_row_count_enters_the_fingerprint() {
+        // 2^32 copies of one row bring every lane back to its value without them (RCP-3.3a);
+        // the row count still tells the two results apart.
+        let accumulator = FingerprintAccumulator::new(&[]).unwrap();
+        let wrapped = FingerprintAccumulator {
+            row_count: 1 << 32,
+            ..FingerprintAccumulator::new(&[]).unwrap()
+        };
+        assert!(accumulator.sum == wrapped.sum);
+        assert_ne!(accumulator.finish(), wrapped.finish());
+    }
+
+    #[test]
+    fn rcp_3_3b_failures_are_internal() {
+        assert_eq!(FingerprintError::LengthOverflow.code(), ErrorCode::Internal);
+        assert_eq!(
+            FingerprintError::RowCountOverflow.code(),
+            ErrorCode::Internal
+        );
+        assert_eq!(FingerprintError::ElementHash.code(), ErrorCode::Internal);
+    }
+
+    #[test]
+    fn rcp_3_3b_rows_past_the_row_count_maximum_fail() {
+        let mut accumulator = FingerprintAccumulator::new(&[]).unwrap();
+        accumulator.row_count = u64::MAX;
+        assert_eq!(
+            accumulator.add_row(&[]),
+            Err(FingerprintError::RowCountOverflow)
+        );
+    }
+}

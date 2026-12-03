@@ -10,6 +10,10 @@ publish.workspace = true
 [dependencies]
 accipiter-contracts.workspace = true
 accipiter-ports.workspace = true
+aws-lc-rs.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
 
 [lints]
 workspace = true

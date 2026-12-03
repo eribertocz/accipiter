@@ -1,5 +1,7 @@
-# Guards of every pull request (CIN-1): scope, co-author, issue-label, language, spec-structure.
-# Each job has exactly the name of its check and runs one script under scripts/ci/.
+# Guards of every pull request (CIN-1): scope, co-author, issue-label, language, spec-structure,
+# fingerprint-reference. Each job has exactly the name of its check and runs one script under
+# scripts/ci/, except fingerprint-reference, which runs the reference implementation of acc-fp1
+# kept in scripts/ (RCP-3.3b).
 # Actions are pinned by full commit hash (CIN-1.3). The only token is the automatic
 # GITHUB_TOKEN, read-only; no other secret is used (CIN-3.4). Pull request text reaches the
 # scripts only through the event file, never through the shell.
@@ -101,3 +103,16 @@ jobs:
       - run: python3 scripts/build_index.py --check
       - run: python3 scripts/check_examples.py
       - run: python3 scripts/ci/check_spec_structure.py
+
+  fingerprint-reference:
+    name: fingerprint-reference
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: python3 scripts/fingerprint_reference.py

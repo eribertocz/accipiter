@@ -7,7 +7,7 @@ run := "python3 scripts/ci/run.py"
 check:
     #!/usr/bin/env bash
     status=0
-    for name in format lint unsafe size test dependencies dependency-graph contracts spec-structure rule-coverage error-registry boundaries openapi; do
+    for name in format lint unsafe size test dependencies dependency-graph contracts fingerprint-reference spec-structure rule-coverage error-registry boundaries openapi; do
         just "$name" || status=1
     done
     exit "$status"
@@ -44,6 +44,11 @@ dependency-graph:
 # compared with the merge base of `HEAD` and `CONTRACTS_BASE` (default `origin/main`).
 contracts:
     @{{run}} contracts "python3 scripts/check_examples.py" "cargo test --locked -p accipiter-contracts" "python3 scripts/ci/check_contract_versions.py --base {{env_var_or_default("CONTRACTS_BASE", "origin/main")}}"
+
+# The reference implementation of `acc-fp1` reproduces every vector of
+# `conformance/golden/fingerprint/` (RCP-3.3b); the Rust tests reproduce the same vectors.
+fingerprint-reference:
+    @{{run}} fingerprint-reference "python3 scripts/fingerprint_reference.py"
 
 # Structure of the specification: index, examples, template, size, references, coverage (CNV).
 spec-structure:

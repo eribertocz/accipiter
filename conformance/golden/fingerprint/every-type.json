@@ -1,0 +1,256 @@
+{
+  "columns": [
+    {
+      "name": "flag",
+      "type": {
+        "type": "boolean"
+      },
+      "nullable": true
+    },
+    {
+      "name": "small",
+      "type": {
+        "type": "integer",
+        "bits": 8,
+        "signed": true
+      },
+      "nullable": true
+    },
+    {
+      "name": "large_unsigned",
+      "type": {
+        "type": "integer",
+        "bits": 64,
+        "signed": false
+      },
+      "nullable": true
+    },
+    {
+      "name": "huge",
+      "type": {
+        "type": "integer",
+        "bits": 128,
+        "signed": true
+      },
+      "nullable": true
+    },
+    {
+      "name": "huge_unsigned",
+      "type": {
+        "type": "integer",
+        "bits": 128,
+        "signed": false
+      },
+      "nullable": true
+    },
+    {
+      "name": "energy_kwh",
+      "type": {
+        "type": "decimal",
+        "precision": 18,
+        "scale": 2
+      },
+      "nullable": true
+    },
+    {
+      "name": "ratio",
+      "type": {
+        "type": "float",
+        "bits": 64
+      },
+      "nullable": true
+    },
+    {
+      "name": "ratio_single",
+      "type": {
+        "type": "float",
+        "bits": 32
+      },
+      "nullable": true
+    },
+    {
+      "name": "not_a_number",
+      "type": {
+        "type": "float",
+        "bits": 64
+      },
+      "nullable": true
+    },
+    {
+      "name": "negative_zero",
+      "type": {
+        "type": "float",
+        "bits": 64
+      },
+      "nullable": true
+    },
+    {
+      "name": "label",
+      "type": {
+        "type": "text"
+      },
+      "nullable": true
+    },
+    {
+      "name": "day",
+      "type": {
+        "type": "date"
+      },
+      "nullable": true
+    },
+    {
+      "name": "measured_at",
+      "type": {
+        "type": "timestamp",
+        "precision": "us",
+        "with_time_zone": true
+      },
+      "nullable": true
+    },
+    {
+      "name": "local_at",
+      "type": {
+        "type": "timestamp",
+        "precision": "ns",
+        "with_time_zone": false
+      },
+      "nullable": true
+    },
+    {
+      "name": "opens_at",
+      "type": {
+        "type": "time"
+      },
+      "nullable": true
+    },
+    {
+      "name": "payload",
+      "type": {
+        "type": "binary"
+      },
+      "nullable": true
+    },
+    {
+      "name": "meter_id",
+      "type": {
+        "type": "uuid"
+      },
+      "nullable": true
+    },
+    {
+      "name": "window",
+      "type": {
+        "type": "interval"
+      },
+      "nullable": true
+    },
+    {
+      "name": "tags",
+      "type": {
+        "type": "list",
+        "element": {
+          "type": "text"
+        }
+      },
+      "nullable": true
+    }
+  ],
+  "rows": [
+    [
+      {
+        "boolean": true
+      },
+      {
+        "integer": "-128"
+      },
+      {
+        "integer": "18446744073709551615"
+      },
+      {
+        "integer128": "-170141183460469231731687303715884105728"
+      },
+      {
+        "integer128": "340282366920938463463374607431768211455"
+      },
+      {
+        "decimal": {
+          "scale": 2,
+          "unscaled": "-125000050"
+        }
+      },
+      {
+        "float64": "3fb999999999999a"
+      },
+      {
+        "float32": "3dcccccd"
+      },
+      {
+        "float64": "fff0000000000123"
+      },
+      {
+        "float64": "8000000000000000"
+      },
+      {
+        "text": "Café ∑ 🌍"
+      },
+      {
+        "date": -1
+      },
+      {
+        "timestamp_with_time_zone": "1764288000123456"
+      },
+      {
+        "timestamp_without_time_zone": "-1"
+      },
+      {
+        "time": "30600000000"
+      },
+      {
+        "binary": "00ff10"
+      },
+      {
+        "uuid": "0f8fad5bd9cb469fa16570867728950e"
+      },
+      {
+        "interval": {
+          "months": 1,
+          "days": -2,
+          "nanoseconds": "3000000000"
+        }
+      },
+      {
+        "list": [
+          {
+            "text": "a"
+          },
+          null,
+          {
+            "text": ""
+          }
+        ]
+      }
+    ],
+    [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  ],
+  "fingerprint": "acc-fp1:a2460ff7519c37ffaabf8c0464dcfa3aa5e642eacfc1ed3f563a1dde713bce9b"
+}
