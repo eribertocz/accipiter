@@ -9,7 +9,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use super::key::ObjectKey;
+use accipiter_ports::ObjectKey;
 
 /// The start of the name of every staging file.
 const STAGING_PREFIX: &str = ".accipiter-staging-";

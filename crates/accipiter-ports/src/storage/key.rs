@@ -30,7 +30,8 @@ impl ObjectKey {
     }
 
     /// Whether the key is `prefix` or lies under it, segment by segment.
-    pub(super) fn is_under(&self, prefix: &Self) -> bool {
+    #[must_use]
+    pub fn is_under(&self, prefix: &Self) -> bool {
         self.0 == prefix.0
             || self
                 .0
