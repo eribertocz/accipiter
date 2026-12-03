@@ -10,6 +10,7 @@ mod configuration;
 mod events;
 mod explain;
 mod serve;
+mod telemetry;
 
 use std::io::Write as _;
 use std::process::ExitCode;

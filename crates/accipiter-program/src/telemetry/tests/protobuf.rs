@@ -1,0 +1,120 @@
+//! Just enough of the protobuf wire format to read the metrics of an OTLP request.
+
+/// One field of a message: its number and, for a length-delimited field, its bytes.
+#[derive(Clone, Debug)]
+pub struct WireField {
+    /// The field number.
+    pub number: u64,
+    /// The bytes of a length-delimited field; empty for any other.
+    pub bytes: Vec<u8>,
+    /// The value of a varint field; zero for any other.
+    pub varint: u64,
+}
+
+fn varint(bytes: &[u8], position: &mut usize) -> u64 {
+    let mut value = 0;
+    let mut shift = 0;
+    loop {
+        let byte = bytes[*position];
+        *position += 1;
+        value |= u64::from(byte & 0x7f) << shift;
+        if byte & 0x80 == 0 {
+            return value;
+        }
+        shift += 7;
+    }
+}
+
+/// The fields of the message `bytes`, in order.
+pub fn fields(bytes: &[u8]) -> Vec<WireField> {
+    let mut position = 0;
+    let mut found = Vec::new();
+    while position < bytes.len() {
+        let key = varint(bytes, &mut position);
+        let (number, wire) = (key >> 3, key & 7);
+        let mut field = WireField {
+            number,
+            bytes: Vec::new(),
+            varint: 0,
+        };
+        match wire {
+            0 => field.varint = varint(bytes, &mut position),
+            1 => position += 8,
+            2 => {
+                let length = usize::try_from(varint(bytes, &mut position)).unwrap();
+                field.bytes = bytes[position..position + length].to_vec();
+                position += length;
+            }
+            5 => position += 4,
+            _ => panic!("unexpected wire type {wire}"),
+        }
+        found.push(field);
+    }
+    found
+}
+
+/// The length-delimited fields `number` of `bytes`.
+pub fn messages(bytes: &[u8], number: u64) -> Vec<Vec<u8>> {
+    fields(bytes)
+        .into_iter()
+        .filter(|field| field.number == number)
+        .map(|field| field.bytes)
+        .collect()
+}
+
+/// One metric of an export: its name, its type and the label keys of its data points.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ExportedMetric {
+    /// The name.
+    pub name: String,
+    /// `counter`, `gauge` or `histogram`.
+    pub metric_type: &'static str,
+    /// The keys of the labels of each data point.
+    pub labels: Vec<Vec<String>>,
+}
+
+fn label_keys(point: &[u8], attributes_field: u64) -> Vec<String> {
+    messages(point, attributes_field)
+        .iter()
+        .map(|pair| String::from_utf8(messages(pair, 1).remove(0)).unwrap())
+        .collect()
+}
+
+/// The metrics of an `ExportMetricsServiceRequest`: resource metrics (1), scope metrics (2),
+/// metrics (2); a metric has its name (1), and a gauge (5), a sum (7) or a histogram (9) whose
+/// data points (1) carry their attributes in field 7, or 9 for a histogram.
+pub fn exported_metrics(request: &[u8]) -> Vec<ExportedMetric> {
+    let mut found = Vec::new();
+    for resource in messages(request, 1) {
+        for scope in messages(&resource, 2) {
+            for metric in messages(&scope, 2) {
+                let name = String::from_utf8(messages(&metric, 1).remove(0)).unwrap();
+                let (metric_type, data, attributes) =
+                    [("gauge", 5, 7), ("counter", 7, 7), ("histogram", 9, 9)]
+                        .into_iter()
+                        .find_map(|(kind, number, attributes)| {
+                            messages(&metric, number)
+                                .pop()
+                                .map(|data| (kind, data, attributes))
+                        })
+                        .unwrap();
+                if metric_type == "counter" {
+                    let monotonic = fields(&data)
+                        .iter()
+                        .any(|field| field.number == 3 && field.varint == 1);
+                    assert!(monotonic, "{name} is a monotonic sum");
+                }
+                let labels = messages(&data, 1)
+                    .iter()
+                    .map(|point| label_keys(point, attributes))
+                    .collect();
+                found.push(ExportedMetric {
+                    name,
+                    metric_type,
+                    labels,
+                });
+            }
+        }
+    }
+    found
+}
