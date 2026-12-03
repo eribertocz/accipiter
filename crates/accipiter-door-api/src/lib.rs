@@ -29,6 +29,7 @@ mod open_functions;
 mod presented;
 pub mod problem;
 mod protected;
+mod request_count;
 mod responses;
 pub mod route;
 pub mod routes;

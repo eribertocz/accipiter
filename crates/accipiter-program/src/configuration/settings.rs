@@ -1,5 +1,6 @@
-//! The constraints of identity and of the API door, and the settings they build (IDN-2,
-//! IDN-11.2, IDN-12.3, IDN-12.4, API-1.4, API-2.2, API-2.6, ADM-2.12).
+//! The constraints of identity, of the API door and of the telemetry endpoint, and the settings
+//! they build (IDN-2, IDN-11.2, IDN-12.3, IDN-12.4, API-1.4, API-2.2, API-2.6, ADM-2.12,
+//! OPS-5.1).
 
 use std::net::SocketAddr;
 
@@ -13,6 +14,7 @@ use toml::{Table, Value};
 use super::form::{development_mode, door_enabled, table_at};
 use super::merged::Found;
 use super::problem::Problem;
+use crate::telemetry::{EndpointProblem, OtlpEndpoint};
 
 /// A valid configuration, with the settings of each component it configures.
 #[derive(Debug)]
@@ -21,6 +23,9 @@ pub struct Configuration {
     pub identity: IdentitySettings,
     /// The API door, turned on or off.
     pub door: DoorSwitch,
+    /// Where the general stream of observability goes; without it, nothing is exported
+    /// (OPS-5.1).
+    pub telemetry: Option<OtlpEndpoint>,
 }
 
 /// Builds the settings of a merged configuration whose form is valid.
@@ -33,10 +38,31 @@ pub fn build(table: &Table) -> Result<Configuration, Vec<Found>> {
     let identity = identity(table, &mut found);
     let metadata = metadata(table, identity.as_ref(), &mut found);
     let door = door(table, metadata, &mut found);
+    let telemetry = telemetry(table, &mut found);
     match (identity, door) {
-        (Some(identity), Some(door)) if found.is_empty() => Ok(Configuration { identity, door }),
+        (Some(identity), Some(door)) if found.is_empty() => Ok(Configuration {
+            identity,
+            door,
+            telemetry,
+        }),
         _ => Err(found),
     }
+}
+
+/// `telemetry.otlp_endpoint`: an HTTPS address, or an HTTP one in development mode (OPS-5.1).
+fn telemetry(table: &Table, found: &mut Vec<Found>) -> Option<OtlpEndpoint> {
+    let address = table_at(table, "telemetry")
+        .and_then(|telemetry| telemetry.get("otlp_endpoint"))
+        .and_then(Value::as_str)?;
+    OtlpEndpoint::new(address, development_mode(table))
+        .map_err(|problem| {
+            let problem = match problem {
+                EndpointProblem::HttpsRequired => Problem::TelemetryHttpsRequired,
+                EndpointProblem::NotAnAddress => Problem::ValueNotAllowed,
+            };
+            found.push(("telemetry.otlp_endpoint".to_owned(), problem));
+        })
+        .ok()
 }
 
 /// `environment`; without it, production (ADM-2.9, PRI-3).
@@ -215,5 +241,34 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn ops_5_1_an_http_endpoint_outside_development_mode_is_a_problem() {
+        let text = format!("{VALID}[telemetry]\notlp_endpoint = \"http://127.0.0.1:4318\"\n");
+        assert_eq!(
+            problems(&text),
+            vec![(
+                "telemetry.otlp_endpoint".to_owned(),
+                Problem::TelemetryHttpsRequired
+            )]
+        );
+        let text = text.replace("http://", "otel://");
+        assert_eq!(
+            problems(&text),
+            vec![(
+                "telemetry.otlp_endpoint".to_owned(),
+                Problem::ValueNotAllowed
+            )]
+        );
+    }
+
+    #[test]
+    fn ops_5_1_without_the_key_nothing_is_exported() {
+        let configuration = build(&VALID.parse().unwrap()).unwrap();
+        assert_eq!(configuration.telemetry, None);
+        let text = format!("{VALID}[telemetry]\notlp_endpoint = \"https://o.test.example\"\n");
+        let configuration = build(&text.parse().unwrap()).unwrap();
+        assert!(configuration.telemetry.is_some());
     }
 }

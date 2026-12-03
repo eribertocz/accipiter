@@ -2,6 +2,7 @@
 //! response carries (API-1.3, API-2.7, ERR-3.1).
 
 use accipiter_contracts::codes::ErrorCode;
+use accipiter_contracts::documents::error::ErrorClass;
 use accipiter_contracts::failure::AccipiterError;
 use accipiter_core::RequestId;
 use axum::body::Body;
@@ -19,6 +20,14 @@ pub(crate) const REQUEST_ID: HeaderName = HeaderName::from_static("accipiter-req
 pub(crate) fn bare(status: StatusCode) -> Response {
     let mut response = Response::default();
     *response.status_mut() = status;
+    response
+}
+
+/// A response with the error status `status` and no body, marked with the class of its error,
+/// which the request count reads (OPS-5.4).
+pub(crate) fn bare_error(status: StatusCode, class: ErrorClass) -> Response {
+    let mut response = bare(status);
+    response.extensions_mut().insert(class);
     response
 }
 
@@ -42,21 +51,29 @@ pub(crate) fn problem_of(
     rendered(AccipiterError::new(code, request_id), additional)
 }
 
-/// The problem response of `error`, with the `additional` members of its document. A document
-/// that cannot be rendered answers 500 without a body.
+/// The problem response of `error`, with the `additional` members of its document, marked with
+/// the class of its error (OPS-5.4). A document that cannot be rendered answers 500 without a
+/// body.
 pub(crate) fn rendered(error: AccipiterError, additional: Map<String, Value>) -> Response {
     let Ok(mut document) = error.document() else {
-        return bare(StatusCode::INTERNAL_SERVER_ERROR);
+        return internal();
     };
     document.additional.extend(additional);
     match problem(&document) {
         Ok(rendered) => {
             let status =
                 StatusCode::from_u16(rendered.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-            with_body(status, rendered.media_type, rendered.body)
+            let mut response = with_body(status, rendered.media_type, rendered.body);
+            response.extensions_mut().insert(document.class);
+            response
         }
-        Err(_) => bare(StatusCode::INTERNAL_SERVER_ERROR),
+        Err(_) => internal(),
     }
+}
+
+/// The answer 500 without a body.
+pub(crate) fn internal() -> Response {
+    bare_error(StatusCode::INTERNAL_SERVER_ERROR, ErrorClass::Internal)
 }
 
 /// Adds the headers every response carries: `Accipiter-Request-Id` when there is one (API-1.3),

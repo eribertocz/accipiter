@@ -34,6 +34,8 @@ pub enum Problem {
     NotYetAvailable,
     /// `doors.api.listen` is not a loopback address in development mode (IDN-12.4).
     LoopbackRequired,
+    /// `telemetry.otlp_endpoint` is an HTTP address outside development mode (OPS-5.1).
+    TelemetryHttpsRequired,
     /// A constraint of the identity settings (IDN-2, IDN-12).
     Identity(ConfigurationProblem),
     /// A constraint of the settings of the API door (API-2, IDN-11.2).
@@ -58,6 +60,7 @@ impl Problem {
             Self::LoopbackRequired => {
                 "development mode listens only on the local interface".to_owned()
             }
+            Self::TelemetryHttpsRequired => "HTTPS required".to_owned(),
             Self::Identity(problem) => problem.message().to_owned(),
             Self::Door(problem) => problem.message().to_owned(),
         }
@@ -72,6 +75,7 @@ impl Problem {
             Self::NotValidToml | Self::UnknownKey | Self::ValueNotAllowed => "ADM-2.3",
             Self::NotYetAvailable => "ADM-2.12",
             Self::LoopbackRequired => "IDN-12.4",
+            Self::TelemetryHttpsRequired => "OPS-5.1",
             Self::Identity(problem) => problem.rule(),
             Self::Door(problem) => problem.rule(),
             Self::WrongType(_) | Self::Required => "ADM-2.9",
@@ -115,6 +119,7 @@ mod tests {
                 "defined in more than one file",
                 "ADM-2.10",
             ),
+            (Problem::TelemetryHttpsRequired, "HTTPS required", "OPS-5.1"),
         ];
         for (problem, message, rule) in expected {
             assert_eq!(problem.message(), message);

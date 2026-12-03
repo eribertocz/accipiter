@@ -2,7 +2,8 @@
 
 - ENG-1.5: only the executor of an engine, and the worker for DuckDB, names that engine.
 - ENG-1.6: only the door of a protocol names its protocol libraries, except the outbound HTTPS
-  client of `accipiter-identity`.
+  clients of `accipiter-identity`, `accipiter-program` and `accipiter-storage`.
+- TEC-3.4: only `accipiter-program` names the OpenTelemetry crates.
 - ENG-4.2: only the real clock reads the system time; only the real randomness generates
   randomness.
 
@@ -35,13 +36,19 @@ ALLOWED_PLACES = {
     # ENG-1.6 exception: `accipiter-identity` MAY use an outbound HTTPS client, only to read the
     # documents and keys of issuers (IDN-2.4, IDN-4) and to call introspection (IDN-9). It uses
     # exactly the HTTP libraries of `OUTBOUND_HTTPS_LIBRARIES`, and no other one of the API door.
+    # ENG-1.6 second exception: `accipiter-program` MAY use the same libraries, only for the
+    # command `accipiter admin` (ADM-1.4) and for the OTLP export of telemetry (OPS-5.1).
     # ENG-1.6 third exception: `accipiter-storage` MAY use the same libraries, only for its S3
     # client (TEC-4.3, decision 0065).
     "door-api-outbound-https": (
         ("accipiter-door-api", None),
         ("accipiter-identity", None),
+        ("accipiter-program", None),
         ("accipiter-storage", None),
     ),
+    # TEC-3.4: the OpenTelemetry crates are used in one crate only, where the OTLP export lives
+    # (decision 0056). Every other crate emits through the `tracing` facade.
+    "opentelemetry": (("accipiter-program", None),),
     "door-mcp": (("accipiter-door-mcp", None),),
     "door-sql": (("accipiter-door-sql", None),),
     "system-time": (("accipiter-ports", "src/clock/system.rs"),),
@@ -65,6 +72,8 @@ PROTOCOL_LIBRARIES = {
     "tonic": "door-sql",
     "arrow-flight": "door-sql",
 }
+# Every crate whose name contains this word is an OpenTelemetry crate (TEC-3.4).
+OPENTELEMETRY_WORD = "opentelemetry"
 RANDOMNESS_LIBRARIES = ("rand", "getrandom", "fastrand")
 # Clock reads, as sequences of path segments: the standard library, `chrono` and `time`.
 CLOCK_READS = (
@@ -173,6 +182,8 @@ def findings(sequence):
         library = token.text.replace("_", "-")
         if root and library in PROTOCOL_LIBRARIES:
             yield PROTOCOL_LIBRARIES[library], token.line, "ENG-1.6", f"names the protocol library {token.text}"
+        if root and OPENTELEMETRY_WORD in lowered:
+            yield "opentelemetry", token.line, "TEC-3.4", f"names OpenTelemetry ({token.text})"
         if root and token.text in RANDOMNESS_LIBRARIES:
             yield "randomness", token.line, "ENG-4.2", f"generates randomness ({token.text})"
         if root and follows(sequence, index, ("aws_lc_rs", "rand")):
@@ -191,6 +202,8 @@ def dependency_findings(name):
                 yield engine, "ENG-1.5", f"depends on {label} ({name})"
     if lowered in PROTOCOL_LIBRARIES:
         yield PROTOCOL_LIBRARIES[lowered], "ENG-1.6", f"depends on the protocol library {name}"
+    if OPENTELEMETRY_WORD in lowered:
+        yield "opentelemetry", "TEC-3.4", f"depends on OpenTelemetry ({name})"
     if lowered in RANDOMNESS_LIBRARIES:
         yield "randomness", "ENG-4.2", f"depends on the randomness library {name}"
 

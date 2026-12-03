@@ -57,6 +57,7 @@ impl CachedKeys {
 /// One trusted issuer, as the key source sees it.
 #[derive(Debug)]
 struct IssuerKeys {
+    id: IssuerId,
     location: KeyLocation,
     algorithms: BTreeSet<Algorithm>,
     cache: Mutex<CachedKeys>,
@@ -76,6 +77,19 @@ pub struct FetchedKeySource<T, C> {
     mode: DevelopmentMode,
 }
 
+/// Records a failed refresh of the keys of `issuer` as the metric
+/// `accipiter_issuer_failures_total` of OPS-5.4, through the `tracing` facade: the program turns
+/// the event into the metric. It carries the issuer identifier and nothing of the response.
+fn record_key_failure(issuer: &IssuerId) {
+    tracing::info!(
+        target: "accipiter::metric",
+        metric = "accipiter_issuer_failures_total",
+        issuer = issuer.as_str(),
+        kind = "keys",
+        value = 1_u64
+    );
+}
+
 impl<T: HttpsTransport, C: Clock> FetchedKeySource<T, C> {
     /// Creates a source for the issuers of `settings`, with no keys yet. The transport is used
     /// only for the addresses `mode` permits (IDN-2.4).
@@ -86,6 +100,7 @@ impl<T: HttpsTransport, C: Clock> FetchedKeySource<T, C> {
             .iter()
             .map(|issuer| {
                 let keys = IssuerKeys {
+                    id: issuer.id().clone(),
                     location: KeyLocation::new(issuer.issuer(), issuer.jwks_uri()),
                     algorithms: issuer.algorithms.clone(),
                     cache: Mutex::new(CachedKeys::default()),
@@ -145,13 +160,13 @@ impl<T: HttpsTransport, C: Clock> FetchedKeySource<T, C> {
         now: MonotonicInstant,
     ) -> Result<Arc<KeySet>, KeysUnavailable> {
         cached.last_attempt = Some(now);
-        match self.fetch(issuer, now) {
-            Ok(stored) => {
-                let keys = Arc::clone(&stored.keys);
-                cached.stored = Some(stored);
-                Ok(keys)
-            }
-            Err(_) => cached.usable(now),
+        if let Ok(stored) = self.fetch(issuer, now) {
+            let keys = Arc::clone(&stored.keys);
+            cached.stored = Some(stored);
+            Ok(keys)
+        } else {
+            record_key_failure(&issuer.id);
+            cached.usable(now)
         }
     }
 
@@ -188,5 +203,110 @@ impl<T: HttpsTransport, C: Clock> KeySource for FetchedKeySource<T, C> {
                 cached.usable(now)
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use accipiter_ports::{TestClock, UtcTimestamp};
+    use tracing::field::{Field, Visit};
+    use tracing::span::{Attributes, Id, Record};
+    use tracing::{Event, Metadata, Subscriber};
+
+    use super::*;
+    use crate::configuration::{Environment, RawIdentitySection};
+    use crate::fetching::{FetchLimits, HttpsResponse, TransportFailure};
+
+    /// An issuer that never answers.
+    struct Down;
+
+    impl HttpsTransport for Down {
+        fn get(&self, _: &str, _: FetchLimits) -> Result<HttpsResponse, TransportFailure> {
+            Err(TransportFailure::Connection)
+        }
+    }
+
+    /// The target of one event and its fields, as `name=value` text.
+    type CapturedEvent = (String, Vec<String>);
+
+    /// Every event.
+    #[derive(Clone, Default)]
+    struct Captured(Arc<Mutex<Vec<CapturedEvent>>>);
+
+    struct Fields(Vec<String>);
+
+    impl Visit for Fields {
+        fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+            self.0.push(format!("{}={value:?}", field.name()));
+        }
+    }
+
+    impl Subscriber for Captured {
+        fn enabled(&self, _: &Metadata<'_>) -> bool {
+            true
+        }
+        fn new_span(&self, _: &Attributes<'_>) -> Id {
+            Id::from_u64(1)
+        }
+        fn record(&self, _: &Id, _: &Record<'_>) {}
+        fn record_follows_from(&self, _: &Id, _: &Id) {}
+        fn event(&self, event: &Event<'_>) {
+            let mut fields = Fields(Vec::new());
+            event.record(&mut fields);
+            let target = event.metadata().target().to_owned();
+            self.0.lock().unwrap().push((target, fields.0));
+        }
+        fn enter(&self, _: &Id) {}
+        fn exit(&self, _: &Id) {}
+    }
+
+    const CONFIGURATION: &str = r#"
+[identity]
+resource = "https://a.test.example"
+
+[[identity.issuers]]
+id = "partners"
+issuer = "https://partners.test.example"
+user_type = "external"
+lane = "external"
+advertise = false
+algorithms = ["EdDSA"]
+max_scopes = ["accipiter:query"]
+jwks_uri = "https://keys.test.example/certs"
+expected_audience = "https://a.test.example"
+"#;
+
+    #[derive(serde::Deserialize)]
+    struct Document {
+        identity: RawIdentitySection,
+    }
+
+    #[test]
+    fn ops_5_4_a_failed_refresh_of_keys_is_an_issuer_failure() {
+        let raw = toml::from_str::<Document>(CONFIGURATION).unwrap().identity;
+        let settings = IdentitySettings::check(raw, Environment::Test).unwrap();
+        let clock = TestClock::new(UtcTimestamp::from_unix_nanoseconds(0));
+        let source = FetchedKeySource::new(&settings, Down, clock, DevelopmentMode::Disabled);
+        let captured = Captured::default();
+        let issuer = IssuerId::new("partners".to_owned()).unwrap();
+        tracing::subscriber::with_default(captured.clone(), || {
+            assert!(source.keys(&issuer).is_err());
+            assert!(source.keys(&issuer).is_err());
+        });
+        let events = captured.0.lock().unwrap().clone();
+        assert_eq!(
+            events,
+            vec![(
+                "accipiter::metric".to_owned(),
+                vec![
+                    "metric=\"accipiter_issuer_failures_total\"".to_owned(),
+                    "issuer=\"partners\"".to_owned(),
+                    "kind=\"keys\"".to_owned(),
+                    "value=1".to_owned(),
+                ]
+            )]
+        );
     }
 }

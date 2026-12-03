@@ -36,11 +36,25 @@ struct Running {
     thread: std::thread::JoinHandle<()>,
 }
 
+/// Launches `serve` with the telemetry of the program and no endpoint, as `serve` runs.
+///
+/// Every server thread of these tests has the program's subscriber as its default. While only
+/// one dispatcher is alive, `tracing` computes the interest of a callsite registered for the
+/// first time from the default of the thread that hits it; a thread without the program's
+/// subscriber would cache `never` for a callsite of the door, and another test's subscriber
+/// would then miss its events.
 fn launch(configuration: Configuration) -> Running {
+    let (telemetry, _) = crate::telemetry::tests::started(None, crate::telemetry::EXCHANGE_TIME);
+    launch_with(configuration, telemetry.dispatch().clone())
+}
+
+/// Launches `serve` with `dispatch` as the subscriber of its thread.
+fn launch_with(configuration: Configuration, dispatch: tracing::Dispatch) -> Running {
     let stop = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&stop);
     let (sender, receiver) = mpsc::channel();
     let thread = std::thread::spawn(move || {
+        let _subscriber = tracing::dispatcher::set_default(&dispatch);
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -164,4 +178,78 @@ fn api_2_2_a_stop_signal_that_cannot_be_awaited_is_a_failure() {
         ServeFailure::DoorStopped.line(),
         "ACC_INTERNAL: the door stopped\n"
     );
+}
+
+#[test]
+fn ops_5_4_the_door_counts_each_request_with_its_outcome() {
+    use crate::telemetry::endpoint::METRICS_PATH;
+    use crate::telemetry::tests::protobuf::exported_metrics;
+    use crate::telemetry::tests::receiver::{Behavior, Receiver};
+    use crate::telemetry::tests::started;
+
+    let receiver = Receiver::start(Behavior::Answering);
+    let (telemetry, _) = started(Some(&receiver.endpoint), crate::telemetry::EXCHANGE_TIME);
+    let running = launch_with(
+        configuration("counted", UPSTREAM),
+        telemetry.dispatch().clone(),
+    );
+    let address = running.address.unwrap();
+    assert!(get(address, "/healthz", None).starts_with("HTTP/1.1 200"));
+    assert!(get(address, "/healthz?x=1", None).starts_with("HTTP/1.1 400"));
+    running.stop();
+    telemetry.flush();
+    let exported = exported_metrics(&receiver.on(METRICS_PATH)[0].body);
+    assert_eq!(exported.len(), 1);
+    assert_eq!(exported[0].name, "accipiter_requests_total");
+    assert_eq!(exported[0].labels.len(), 2);
+    let body = &receiver.on(METRICS_PATH)[0].body;
+    for value in ["api", "none", "ok", "invalid_request"] {
+        assert!(
+            body.windows(value.len())
+                .any(|window| window == value.as_bytes()),
+            "{value}"
+        );
+    }
+    telemetry.shutdown();
+}
+
+#[test]
+fn ops_5_5_a_hanging_destination_changes_neither_the_answer_nor_its_time() {
+    use crate::telemetry::endpoint::TRACES_PATH;
+    use crate::telemetry::tests::receiver::{Behavior, Receiver};
+    use crate::telemetry::tests::started;
+
+    let hanging = Receiver::start(Behavior::Hanging);
+    let (telemetry, _) = started(Some(&hanging.endpoint), Duration::from_secs(30));
+    let telemetry = Arc::new(telemetry);
+    tracing::dispatcher::with_default(telemetry.dispatch(), || {
+        let span = tracing::info_span!(
+            "request",
+            request_id = "01890a5d-ac96-774b-bcce-b302099a8057"
+        );
+        let _entered = span.enter();
+    });
+    let flushing = Arc::clone(&telemetry);
+    std::thread::spawn(move || flushing.flush());
+    assert!(!hanging.on(TRACES_PATH).is_empty());
+    let observed = launch_with(
+        configuration("hanging", UPSTREAM),
+        telemetry.dispatch().clone(),
+    );
+    let plain = launch(configuration("plain", UPSTREAM));
+    for path in ["/healthz", "/healthz?x=1", "/v1/admin/status"] {
+        let (sender, answers) = mpsc::channel();
+        let (first, second) = (observed.address.unwrap(), plain.address.unwrap());
+        std::thread::spawn(move || {
+            let status = |response: String| response.lines().next().map(str::to_owned);
+            let _ = sender.send((
+                status(get(first, path, None)),
+                status(get(second, path, None)),
+            ));
+        });
+        let (with_telemetry, without) = answers.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(with_telemetry, without, "{path}");
+    }
+    observed.stop();
+    plain.stop();
 }

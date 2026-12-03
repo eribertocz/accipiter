@@ -1,5 +1,5 @@
-//! `accipiter serve`: the real components, the API door, and the wait for the stop signal
-//! (ADM-2.12, API-1.4, API-2.2, IDN-12.4).
+//! `accipiter serve`: the observability, the real components, the API door, and the wait for
+//! the stop signal (ADM-2.12, API-1.4, API-2.2, IDN-12.4, OPS-5).
 
 use std::future::{Future, poll_fn};
 use std::path::PathBuf;
@@ -19,6 +19,7 @@ use accipiter_identity::{
 use crate::Outcome;
 use crate::configuration::{Configuration, load, reference_schema};
 use crate::events::StandardErrorSink;
+use crate::telemetry::{EXCHANGE_TIME, ExportFailure, OtlpEndpoint, Telemetry};
 
 /// The warning written to standard error at every start in development mode (IDN-12.4).
 const DEVELOPMENT_WARNING: &str = "WARNING: development mode: the test issuer accepts tokens from POST /dev/token; never use it in production\n";
@@ -39,6 +40,8 @@ pub enum ServeFailure {
     Signal,
     /// The door stopped serving by itself.
     DoorStopped,
+    /// The exporters of the telemetry cannot be built (OPS-5.1).
+    Telemetry,
 }
 
 impl ServeFailure {
@@ -53,6 +56,7 @@ impl ServeFailure {
             Self::Runtime => "ACC_INTERNAL: cannot start the runtime\n",
             Self::Signal => "ACC_INTERNAL: cannot wait for the stop signal\n",
             Self::DoorStopped => "ACC_INTERNAL: the door stopped\n",
+            Self::Telemetry => "ACC_INTERNAL: cannot start the telemetry export\n",
         }
     }
 }
@@ -60,13 +64,46 @@ impl ServeFailure {
 /// Runs `accipiter serve` with the configuration `files` until SIGINT (Ctrl-C on Windows).
 ///
 /// An invalid configuration prints its report and exits 1, with nothing listening (ADM-2.11).
-/// Once listening, nothing is written on standard output (API-2.2).
+/// Once listening, nothing is written on standard output (API-2.2). Everything the components
+/// emit goes through the telemetry of the program (OPS-5.1); what is queued is exported when
+/// `serve` stops.
 pub fn run(files: &[PathBuf]) -> Outcome {
     let configuration = match load(files, &reference_schema().schema) {
         Ok(configuration) => configuration,
         Err(report) => return Outcome::new(report.text(), 1),
     };
-    let served = tokio::runtime::Builder::new_current_thread()
+    let served = telemetry(configuration.telemetry.as_ref()).and_then(|telemetry| {
+        let served = tracing::dispatcher::with_default(telemetry.dispatch(), || {
+            serve_until_signal(configuration)
+        });
+        telemetry.shutdown();
+        served
+    });
+    match served {
+        Ok(()) => Outcome::new(String::new(), 0),
+        Err(failure) => Outcome::new(failure.line().to_owned(), 1),
+    }
+}
+
+/// The telemetry of `serve`: the system clock and randomness, the restricted technical log on
+/// standard error, and the export to `endpoint`, if any (OPS-5.1, OPS-5.3).
+fn telemetry(endpoint: Option<&OtlpEndpoint>) -> Result<Telemetry, ServeFailure> {
+    Telemetry::start(
+        endpoint,
+        EXCHANGE_TIME,
+        Arc::new(SystemClock::new()),
+        Arc::new(SystemRandomness::new()),
+        Box::new(std::io::stderr()),
+    )
+    .map_err(|failure| match failure {
+        ExportFailure::CertificateAuthorities => ServeFailure::CertificateAuthorities,
+        ExportFailure::Exporter => ServeFailure::Telemetry,
+    })
+}
+
+/// Serves on a runtime of its own until SIGINT (Ctrl-C on Windows).
+fn serve_until_signal(configuration: Configuration) -> Result<(), ServeFailure> {
+    tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|_| ServeFailure::Runtime)
@@ -80,11 +117,7 @@ pub fn run(files: &[PathBuf]) -> Outcome {
                 })
                 .await
             })
-        });
-    match served {
-        Ok(()) => Outcome::new(String::new(), 0),
-        Err(failure) => Outcome::new(failure.line().to_owned(), 1),
-    }
+        })
 }
 
 /// Builds the real components and starts the door. In development mode it first writes the
@@ -94,7 +127,7 @@ pub fn run(files: &[PathBuf]) -> Outcome {
 ///
 /// [`ServeFailure`] when a component cannot be built or the door cannot listen.
 pub async fn start_serving(configuration: Configuration) -> Result<Option<ApiDoor>, ServeFailure> {
-    let Configuration { identity, door } = configuration;
+    let Configuration { identity, door, .. } = configuration;
     if identity.development_mode() == DevelopmentMode::Enabled {
         eprint!("{DEVELOPMENT_WARNING}");
     }

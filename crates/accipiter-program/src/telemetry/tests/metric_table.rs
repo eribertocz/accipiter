@@ -1,0 +1,122 @@
+//! The metric table of OPS-5.4 and OPS-5.7, against a local OTLP receiver.
+
+use super::super::endpoint::METRICS_PATH;
+use super::super::metrics::{METRIC_TABLE, MetricType};
+use super::protobuf::{ExportedMetric, exported_metrics};
+use super::receiver::{Behavior, Receiver};
+use super::{EXCHANGE_TIME, emit_a_request, started};
+
+/// The type name the test decoder gives each type of the table.
+const fn type_name(metric_type: MetricType) -> &'static str {
+    match metric_type {
+        MetricType::Counter => "counter",
+        MetricType::Gauge => "gauge",
+        MetricType::Histogram => "histogram",
+    }
+}
+
+/// One observation of each metric of the table, with a value for each label.
+fn observe_every_metric() {
+    macro_rules! observe {
+        ($name:literal, $value:expr $(, $label:tt = $label_value:literal)*) => {
+            tracing::info!(target: "accipiter::metric", metric = $name, $($label = $label_value,)* value = $value)
+        };
+    }
+    observe!(
+        "accipiter_requests_total",
+        1_u64,
+        door = "api",
+        lane = "screen",
+        outcome = "ok"
+    );
+    observe!("accipiter_stage_duration_seconds", 0.25_f64, stage = "3");
+    observe!("accipiter_cache_hits_total", 1_u64, tier = "memory");
+    observe!("accipiter_rows_delivered_total", 10_u64, door = "api");
+    observe!("accipiter_bytes_delivered_total", 512_u64, door = "api");
+    observe!("accipiter_lane_occupancy", 2_u64, lane = "screen");
+    observe!("accipiter_queue_length", 0_u64, lane = "screen");
+    observe!("accipiter_workers_alive", 4_u64, lane = "screen");
+    observe!(
+        "accipiter_workers_replaced_total",
+        1_u64,
+        lane = "screen",
+        reason = "memory"
+    );
+    observe!("accipiter_circuit_breaker_open", 0_u64, source = "sales");
+    observe!("accipiter_sealing_delay_seconds", 1.5_f64);
+    observe!("accipiter_publication_age_seconds", 30.0_f64);
+    observe!(
+        "accipiter_issuer_failures_total",
+        1_u64,
+        issuer = "company",
+        kind = "keys"
+    );
+    observe!("accipiter_alarms_total", 1_u64, "type" = "chain_broken");
+    observe!("accipiter_unknown_total", 1_u64, door = "api");
+    observe!("accipiter_requests_total", 1_u64, door = "api");
+    observe!(
+        "accipiter_cache_hits_total",
+        1_u64,
+        tier = "memory",
+        door = "api"
+    );
+    observe!(
+        "accipiter_requests_total",
+        1.0_f64,
+        door = "api",
+        lane = "screen",
+        outcome = "ok"
+    );
+}
+
+#[test]
+fn ops_5_4_the_emitted_metrics_are_those_of_the_table() {
+    let receiver = Receiver::start(Behavior::Answering);
+    let (telemetry, _) = started(Some(&receiver.endpoint), EXCHANGE_TIME);
+    tracing::dispatcher::with_default(telemetry.dispatch(), observe_every_metric);
+    telemetry.flush();
+    let mut exported = exported_metrics(&receiver.on(METRICS_PATH)[0].body);
+    exported.sort();
+    let mut expected: Vec<ExportedMetric> = METRIC_TABLE
+        .iter()
+        .map(|row| ExportedMetric {
+            name: row.name.to_owned(),
+            metric_type: type_name(row.metric_type),
+            labels: vec![row.labels.iter().map(|label| (*label).to_owned()).collect()],
+        })
+        .collect();
+    expected.sort();
+    for metric in &mut exported {
+        for labels in &mut metric.labels {
+            let row = METRIC_TABLE
+                .iter()
+                .find(|row| row.name == metric.name)
+                .unwrap();
+            labels.sort_by_key(|label| row.labels.iter().position(|known| known == label));
+        }
+    }
+    assert_eq!(exported, expected);
+    telemetry.shutdown();
+}
+
+#[test]
+fn ops_5_4_only_the_metrics_observed_are_emitted() {
+    let receiver = Receiver::start(Behavior::Answering);
+    let (telemetry, _) = started(Some(&receiver.endpoint), EXCHANGE_TIME);
+    tracing::dispatcher::with_default(telemetry.dispatch(), emit_a_request);
+    telemetry.flush();
+    let exported = exported_metrics(&receiver.on(METRICS_PATH)[0].body);
+    let names: Vec<&str> = exported.iter().map(|metric| metric.name.as_str()).collect();
+    assert_eq!(names, ["accipiter_issuer_failures_total"]);
+    telemetry.shutdown();
+}
+
+#[test]
+fn ops_5_7_the_alarm_metric_has_the_label_type() {
+    let row = METRIC_TABLE
+        .iter()
+        .find(|row| row.name == "accipiter_alarms_total")
+        .unwrap();
+    assert_eq!(row.metric_type, MetricType::Counter);
+    assert_eq!(row.labels, ["type"]);
+}

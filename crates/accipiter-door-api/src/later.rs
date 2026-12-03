@@ -3,11 +3,10 @@
 
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_core::RequestId;
-use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::{Map, Value};
 
-use crate::responses::{bare, problem_of};
+use crate::responses::{internal, problem_of};
 use crate::route::{Route, Version};
 
 /// Whether `route` is offered only by a version later than `running`.
@@ -22,7 +21,7 @@ pub(crate) fn is_later(route: Route, running: Version) -> bool {
 /// version offers, there is no such answer, and a request that reaches here answers 500.
 pub(crate) fn not_yet_available(route: Route, running: Version, request_id: RequestId) -> Response {
     if running.major() >= 1 || !is_later(route, running) {
-        return bare(StatusCode::INTERNAL_SERVER_ERROR);
+        return internal();
     }
     let mut members = Map::new();
     members.insert(
@@ -41,6 +40,7 @@ mod tests {
     use super::*;
     use crate::route::{Method, PathTemplate};
     use accipiter_core::Scope;
+    use axum::http::StatusCode;
 
     const QUERY: Route = Route::new(
         Method::Post,
