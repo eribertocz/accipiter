@@ -36,8 +36,16 @@ struct Running {
     thread: std::thread::JoinHandle<()>,
 }
 
+/// Launches `serve` with the telemetry of the program and no endpoint, as `serve` runs.
+///
+/// Every server thread of these tests has the program's subscriber as its default. While only
+/// one dispatcher is alive, `tracing` computes the interest of a callsite registered for the
+/// first time from the default of the thread that hits it; a thread without the program's
+/// subscriber would cache `never` for a callsite of the door, and another test's subscriber
+/// would then miss its events.
 fn launch(configuration: Configuration) -> Running {
-    launch_with(configuration, tracing::Dispatch::none())
+    let (telemetry, _) = crate::telemetry::tests::started(None, crate::telemetry::EXCHANGE_TIME);
+    launch_with(configuration, telemetry.dispatch().clone())
 }
 
 /// Launches `serve` with `dispatch` as the subscriber of its thread.
