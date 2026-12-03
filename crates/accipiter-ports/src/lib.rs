@@ -3,7 +3,7 @@
 //! This crate holds the clock and randomness (ENG-2.7, ENG-4.2) and the generation of request
 //! identifiers from them (REC-3.1), the interface of the identity component (IDN-5) and the
 //! sink of its rejections and events (IDN-11.9), and the test issuer of development mode
-//! (IDN-12). The
+//! (IDN-12), and the storage interface the components write through (ENG-2.7, OPS-2.3). The
 //! interface of each other component is added by the issue that implements that component.
 
 #![forbid(unsafe_code)]
@@ -12,6 +12,7 @@ mod clock;
 mod identity;
 mod randomness;
 mod request_id;
+mod storage;
 
 pub use clock::{Clock, MonotonicInstant, SystemClock, TestClock, UtcTimestamp};
 pub use identity::{
@@ -23,3 +24,6 @@ pub use identity::{
 };
 pub use randomness::{Randomness, RandomnessError, SeededRandomness, SystemRandomness};
 pub use request_id::{RequestIdError, generate_request_id};
+pub use storage::{
+    ConditionalWrite, ObjectEntry, ObjectKey, ObjectStore, StoreError, StoredObject, Version,
+};

@@ -1,10 +1,9 @@
 //! The start-up probe of conditional writes on the durable place (OPS-2.3).
 
-use accipiter_ports::{Clock, Randomness, generate_request_id};
+use accipiter_ports::{Clock, ConditionalWrite, ObjectKey, Randomness, generate_request_id};
 
 use super::error::StorageError;
-use super::interface::{ConditionalWrite, ObjectPlace};
-use super::key::ObjectKey;
+use super::interface::ObjectPlace;
 
 /// The prefix of the probe objects: `_accipiter/probes/<UUIDv7>` (OPS-2.3).
 pub const PROBE_PREFIX: &str = "_accipiter/probes";
@@ -58,7 +57,7 @@ mod tests {
     use super::*;
     use crate::places::cap::{Fill, MaxBytes};
     use crate::places::declaration::PlaceKind;
-    use crate::places::interface::{ObjectEntry, StoredObject, Version};
+    use accipiter_ports::{ObjectEntry, StoredObject, Version};
 
     /// 2026-11-28T00:00:00Z, in nanoseconds since the Unix epoch.
     const START: i128 = 1_795_824_000_000_000_000;

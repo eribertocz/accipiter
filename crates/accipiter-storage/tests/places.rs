@@ -1,5 +1,6 @@
 //! OPS-2.1, OPS-2.3, OPS-2.6 and OPS-2.7 on local places, without an object store server.
-//! The conditional writes against a real S3-compatible server are in `object_storage.rs`.
+//! The conditional writes against a real S3-compatible server are in `object_storage.rs`. The
+//! storage interface of `accipiter-ports` over a place (ENG-2.7) is checked here too.
 
 #![cfg(test)]
 
@@ -11,7 +12,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use accipiter_contracts::RequestId;
-use accipiter_ports::{SeededRandomness, TestClock, UtcTimestamp};
+use accipiter_ports::{SeededRandomness, StoreError, TestClock, UtcTimestamp};
 use accipiter_storage::places::{
     BucketName, ConditionalWrite, DeclarationFault, LocalDeclaration, MaxBytes, ObjectKey,
     ObjectPlace, PROBE_PREFIX, PlaceDeclaration, PlaceKind, PlaceLocation, Places, S3Endpoint,
@@ -467,4 +468,61 @@ fn ops_2_7_writes_reach_only_the_declared_places() {
         ]
         .map(PathBuf::from)
     );
+}
+
+#[test]
+fn aud_1_3_the_storage_interface_rejects_a_second_write_of_the_same_key() {
+    let (root, places) = open_local("interface-only-if-absent", 1_000);
+    let durable = places.durable();
+    let record = key("audit/chain/00000000000000000001.json");
+    let first = block_on(accipiter_ports::ObjectStore::create(
+        durable,
+        &record,
+        b"first".to_vec(),
+    ))
+    .unwrap();
+    assert!(matches!(first, ConditionalWrite::Written(_)));
+    let second = block_on(accipiter_ports::ObjectStore::create(
+        durable,
+        &record,
+        b"second".to_vec(),
+    ))
+    .unwrap();
+    assert_eq!(second, ConditionalWrite::Rejected);
+    assert_eq!(
+        fs::read(root.join("durable/audit/chain/00000000000000000001.json")).unwrap(),
+        b"first"
+    );
+    let stored = block_on(accipiter_ports::ObjectStore::read(durable, &record))
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.bytes, b"first");
+}
+
+#[test]
+fn eng_2_7_the_storage_interface_lists_by_prefix_in_order_and_reports_a_full_place() {
+    let (_, places) = open_local("interface-list", 10);
+    let durable = places.durable();
+    for name in ["audit/c/2.json", "audit/c/1.json", "other/1.json"] {
+        block_on(accipiter_ports::ObjectStore::create(
+            durable,
+            &key(name),
+            b"x".to_vec(),
+        ))
+        .unwrap();
+    }
+    let listed = block_on(accipiter_ports::ObjectStore::list(
+        durable,
+        Some(&key("audit/c")),
+    ))
+    .unwrap();
+    let keys: Vec<&str> = listed.iter().map(|entry| entry.key.as_str()).collect();
+    assert_eq!(keys, ["audit/c/1.json", "audit/c/2.json"]);
+    let full = block_on(accipiter_ports::ObjectStore::create(
+        durable,
+        &key("audit/c/3.json"),
+        vec![0; 8],
+    ));
+    assert_eq!(full, Err(StoreError::Full));
+    assert_eq!(full.unwrap_err().code().text(), "ACC_OPS_STORAGE_FULL");
 }

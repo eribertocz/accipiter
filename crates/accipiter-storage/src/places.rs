@@ -14,21 +14,21 @@ mod cap;
 mod declaration;
 mod error;
 mod interface;
-mod key;
 mod local;
 mod open;
 mod place;
 mod probe;
 mod separation;
+mod store;
 
+pub use accipiter_ports::{ConditionalWrite, ObjectEntry, ObjectKey, StoredObject, Version};
 pub use cap::{Fill, MaxBytes};
 pub use declaration::{
     BucketName, DeclarationFault, LocalDeclaration, PlaceDeclaration, PlaceKind, PlaceLocation,
     S3Endpoint, StorageDeclaration, Transport,
 };
 pub use error::{Shared, StorageCode, StorageError};
-pub use interface::{ConditionalWrite, ObjectEntry, ObjectPlace, StoredObject, Version};
-pub use key::ObjectKey;
+pub use interface::ObjectPlace;
 pub use open::Places;
 pub use place::Place;
 pub use probe::{PROBE_PREFIX, probe_conditional_writes};

@@ -3,11 +3,12 @@
 
 use std::future::Future;
 
+use accipiter_ports::{ConditionalWrite, ObjectEntry, ObjectKey, StoredObject, Version};
+
 use super::cap::{Cap, Fill, MaxBytes};
 use super::declaration::PlaceKind;
 use super::error::StorageError;
-use super::interface::{ConditionalWrite, ObjectEntry, ObjectPlace, StoredObject, Version};
-use super::key::ObjectKey;
+use super::interface::ObjectPlace;
 use super::local::LocalDirectory;
 use crate::s3::{PutCondition, PutOutcome, S3Bucket, S3Error};
 

@@ -92,6 +92,8 @@ client_codes! {
         "The request is malformed.";
     RecQueryOrSql => "ACC_REC_QUERY_OR_SQL", InvalidRequest,
         "The request must contain exactly one of query and sql.";
+    AudUnavailable => "ACC_AUD_UNAVAILABLE", Unavailable,
+        "The audit log is unavailable. Try again later.";
     OpsStorageFull => "ACC_OPS_STORAGE_FULL", Unavailable,
         "Storage is full. Try again later.";
     OpsStorageUnavailable => "ACC_OPS_STORAGE_UNAVAILABLE", Unavailable,
