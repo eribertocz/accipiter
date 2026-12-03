@@ -34,12 +34,17 @@ aws-lc-rs = { version = "=1.19.0", default-features = false, features = ["aws-lc
 hyper = { version = "=1.13.0", default-features = false, features = ["client", "http1"] }
 hyper-rustls = { version = "=0.27.10", default-features = false, features = ["aws-lc-rs", "http1", "native-tokio", "tls12"] }
 hyper-util = { version = "=0.1.21", default-features = false, features = ["client-legacy", "http1", "tokio"] }
+opentelemetry = { version = "=0.32.0", default-features = false, features = ["trace", "metrics", "logs"] }
+opentelemetry-http = { version = "=0.32.0", default-features = false }
+opentelemetry-otlp = { version = "=0.32.0", default-features = false, features = ["http-proto", "trace", "metrics", "logs"] }
+opentelemetry_sdk = { version = "=0.32.1", default-features = false, features = ["trace", "metrics", "logs"] }
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = { version = "=1.0.154", features = ["float_roundtrip"] }
 tokio = { version = "=1.54.1", default-features = false, features = ["net", "rt", "time"] }
 tokio-rustls = { version = "=0.26.6", default-features = false, features = ["aws_lc_rs"] }
 toml = { version = "=1.2.3", default-features = false, features = ["std", "parse", "serde"] }
+tracing = { version = "=0.1.44", default-features = false, features = ["std"] }
 uuid = { version = "=1.29.3", default-features = false, features = ["std"] }
 windows-sys = { version = "=0.61.2", default-features = false, features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_SystemServices"] }
 
