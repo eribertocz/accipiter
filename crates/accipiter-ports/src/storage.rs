@@ -1,8 +1,101 @@
-//! The objects of a place: their keys, versions, conditional writes and listings (OPS-2.3,
-//! OPS-2.7).
+//! The storage interface: the subset of a place that the components need (ENG-2.7, OPS-2.3).
+//!
+//! `accipiter-storage` implements [`ObjectStore`] for its places; a component receives an
+//! `ObjectStore` and never depends on `accipiter-storage` (ENG-2.4). The interface writes only
+//! with a condition ("only if absent", "only if unchanged"), reads and lists: it offers no
+//! unconditional write and no deletion.
 
+mod error;
 mod key;
 mod object;
 
+use std::future::Future;
+
+pub use error::StoreError;
 pub use key::ObjectKey;
 pub use object::{ConditionalWrite, ObjectEntry, StoredObject, Version};
+
+/// A place of objects, as a component uses it.
+pub trait ObjectStore: Send + Sync {
+    /// Writes `bytes` at `key` only if no object is there: "only if absent" (OPS-2.3).
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Full`], with nothing written, when the place would pass its cap;
+    /// [`StoreError::Unavailable`] when the place cannot be reached or cannot honor the
+    /// condition.
+    fn create(
+        &self,
+        key: &ObjectKey,
+        bytes: Vec<u8>,
+    ) -> impl Future<Output = Result<ConditionalWrite, StoreError>> + Send;
+
+    /// Writes `bytes` at `key` only if the object there is still at `expected`: "only if
+    /// unchanged" (OPS-2.3).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::create`].
+    fn update(
+        &self,
+        key: &ObjectKey,
+        bytes: Vec<u8>,
+        expected: &Version,
+    ) -> impl Future<Output = Result<ConditionalWrite, StoreError>> + Send;
+
+    /// The object at `key`, or `None` when there is none.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Unavailable`] when the place cannot be reached.
+    fn read(
+        &self,
+        key: &ObjectKey,
+    ) -> impl Future<Output = Result<Option<StoredObject>, StoreError>> + Send;
+
+    /// Every object whose key starts with the segments of `prefix` (every object for `None`),
+    /// ordered by key.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Unavailable`] when the place cannot be reached.
+    fn list(
+        &self,
+        prefix: Option<&ObjectKey>,
+    ) -> impl Future<Output = Result<Vec<ObjectEntry>, StoreError>> + Send;
+}
+
+/// A reference to a store is the store, so that a component can write through a place it does
+/// not own.
+impl<T: ObjectStore + ?Sized> ObjectStore for &T {
+    fn create(
+        &self,
+        key: &ObjectKey,
+        bytes: Vec<u8>,
+    ) -> impl Future<Output = Result<ConditionalWrite, StoreError>> + Send {
+        (**self).create(key, bytes)
+    }
+
+    fn update(
+        &self,
+        key: &ObjectKey,
+        bytes: Vec<u8>,
+        expected: &Version,
+    ) -> impl Future<Output = Result<ConditionalWrite, StoreError>> + Send {
+        (**self).update(key, bytes, expected)
+    }
+
+    fn read(
+        &self,
+        key: &ObjectKey,
+    ) -> impl Future<Output = Result<Option<StoredObject>, StoreError>> + Send {
+        (**self).read(key)
+    }
+
+    fn list(
+        &self,
+        prefix: Option<&ObjectKey>,
+    ) -> impl Future<Output = Result<Vec<ObjectEntry>, StoreError>> + Send {
+        (**self).list(prefix)
+    }
+}

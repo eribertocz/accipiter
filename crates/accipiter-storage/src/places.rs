@@ -19,6 +19,7 @@ mod open;
 mod place;
 mod probe;
 mod separation;
+mod store;
 
 pub use accipiter_ports::{ConditionalWrite, ObjectEntry, ObjectKey, StoredObject, Version};
 pub use cap::{Fill, MaxBytes};
