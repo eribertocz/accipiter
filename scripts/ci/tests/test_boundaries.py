@@ -1,4 +1,4 @@
-"""Unit tests of the `boundaries` check (ENG-1.5, ENG-1.6, ENG-2.2, ENG-2.4, ENG-4.2)."""
+"""Unit tests of the `boundaries` check (ENG-1.5, ENG-1.6, ENG-2.2, ENG-2.4, ENG-4.2, TEC-3.4)."""
 import pathlib
 import tempfile
 import unittest
@@ -180,6 +180,18 @@ class ProtocolTests(BoundariesTestCase):
             [],
         )
 
+    def eng_1_6_program_otlp_client_passes(self):
+        """The second ENG-1.6 exception: the OTLP client of the program names the same libraries."""
+        text = (
+            "use hyper::body::Incoming;\nuse hyper_util::rt::TokioExecutor;\n"
+            "use hyper_rustls::HttpsConnector;\n"
+        )
+        dependencies = ["hyper", "hyper-util", "hyper-rustls"]
+        self.assertEqual(
+            self.source("accipiter-program", text, relative="src/telemetry/client.rs", dependencies=dependencies),
+            [],
+        )
+
     def eng_1_6_storage_other_http_library_fails(self):
         """The storage exception covers only the libraries of the outbound client."""
         self.assertEqual(
@@ -336,6 +348,38 @@ class RandomnessTests(BoundariesTestCase):
             self.source("accipiter-ports", "", relative="src/randomness/system.rs", dependencies=["getrandom"]),
             ["ENG-4.2: crates/accipiter-ports/Cargo.toml depends on the randomness library getrandom"],
         )
+
+
+class OpenTelemetryTests(BoundariesTestCase):
+    """The OpenTelemetry crates are used in one crate only (TEC-3.4)."""
+
+    def tec_3_4_program_names_opentelemetry(self):
+        """The program depends on and names the OpenTelemetry crates."""
+        text = "use opentelemetry::KeyValue;\nuse opentelemetry_sdk::Resource;\nuse opentelemetry_otlp::Protocol;\n"
+        dependencies = ["opentelemetry", "opentelemetry_sdk", "opentelemetry-otlp", "opentelemetry-http", "tracing"]
+        self.assertEqual(
+            self.source("accipiter-program", text, relative="src/telemetry.rs", dependencies=dependencies),
+            [],
+        )
+
+    def tec_3_4_another_crate_naming_opentelemetry_fails(self):
+        """Any other crate that names or depends on an OpenTelemetry crate fails."""
+        text = "use opentelemetry::KeyValue;\nfn f() { opentelemetry_sdk::Resource::builder(); }\n"
+        self.assertEqual(
+            self.source("accipiter-identity", text, dependencies=["opentelemetry-otlp", "tracing-opentelemetry"]),
+            [
+                "TEC-3.4: crates/accipiter-identity/Cargo.toml depends on OpenTelemetry (opentelemetry-otlp)",
+                "TEC-3.4: crates/accipiter-identity/Cargo.toml depends on OpenTelemetry (tracing-opentelemetry)",
+                "TEC-3.4: crates/accipiter-identity/src/lib.rs:1 names OpenTelemetry (opentelemetry)",
+                "TEC-3.4: crates/accipiter-identity/src/lib.rs:2 names OpenTelemetry (opentelemetry_sdk)",
+            ],
+        )
+
+    def tec_3_4_tracing_and_plain_words_pass(self):
+        """The `tracing` facade, and the word in a string or a comment, pass in any crate."""
+        text = 'use tracing::info;\n// opentelemetry is used by the program\nconst S: &str = "opentelemetry";\n'
+        self.assertEqual(self.source("accipiter-door-api", text, dependencies=["tracing"]), [])
+
 
 if __name__ == "__main__":
     unittest.main()
