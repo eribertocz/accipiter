@@ -1,0 +1,22 @@
+{
+  "columns": [
+    {
+      "name": "zone",
+      "type": {
+        "type": "text"
+      },
+      "nullable": false
+    },
+    {
+      "name": "reading_count",
+      "type": {
+        "type": "integer",
+        "bits": 64,
+        "signed": true
+      },
+      "nullable": true
+    }
+  ],
+  "rows": [],
+  "fingerprint": "acc-fp1:ebc02f7ead9f98343faed59088d239e24a542fdbde05e521662741971e450828"
+}

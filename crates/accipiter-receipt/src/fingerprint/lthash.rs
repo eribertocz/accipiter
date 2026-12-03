@@ -1,0 +1,111 @@
+//! The `LtHash32` sum and its element hash (RCP-3.3b, steps 1 and 2; TEC-4.2).
+//!
+//! The sum is lane-wise addition modulo 2^32, never exclusive-or nor the plain addition of
+//! 256-bit hashes (RCP-3.4). The element hash is HKDF-SHA-512 from `aws-lc-rs`; nothing
+//! cryptographic is written here (TEC-2.2, TEC-3.1).
+
+use aws_lc_rs::hkdf::{HKDF_SHA512, KeyType, Salt};
+
+use super::FingerprintError;
+
+/// The number of 32-bit lanes of the sum.
+pub(super) const LANES: usize = 1024;
+
+/// The bytes of one element hash and of the sum.
+const LANE_BYTES: usize = LANES * 4;
+
+/// The HKDF salt of `acc-fp1`.
+const SALT: &[u8] = b"acc-fp1";
+
+/// The HKDF info of `acc-fp1`.
+const INFO: &[u8] = b"acc-fp1 lthash32";
+
+/// The output length of the expansion: 4096 bytes.
+struct ElementLength;
+
+impl KeyType for ElementLength {
+    fn len(&self) -> usize {
+        LANE_BYTES
+    }
+}
+
+/// The `LtHash32` sum of the element hashes of the rows added so far.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct LtHash32 {
+    lanes: [u32; LANES],
+}
+
+impl LtHash32 {
+    /// The sum of no element: 1024 zeros.
+    pub(super) const fn empty() -> Self {
+        Self { lanes: [0; LANES] }
+    }
+
+    /// Adds the element hash of one encoded row, lane by lane, modulo 2^32.
+    pub(super) fn add(&mut self, encoded_row: &[u8]) -> Result<(), FingerprintError> {
+        let expanded = element_hash(encoded_row)?;
+        for (lane, chunk) in self.lanes.iter_mut().zip(expanded.as_chunks::<4>().0) {
+            *lane = lane.wrapping_add(u32::from_le_bytes(*chunk));
+        }
+        Ok(())
+    }
+
+    /// The 4096 bytes of the sum: each lane in little-endian order.
+    pub(super) fn to_bytes(&self) -> [u8; LANE_BYTES] {
+        let mut bytes = [0_u8; LANE_BYTES];
+        for (chunk, lane) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(self.lanes) {
+            *chunk = lane.to_le_bytes();
+        }
+        bytes
+    }
+}
+
+/// HKDF-SHA-512 with the salt `acc-fp1`, the encoded row as input key material and the info
+/// `acc-fp1 lthash32`, expanded to 4096 bytes.
+fn element_hash(encoded_row: &[u8]) -> Result<[u8; LANE_BYTES], FingerprintError> {
+    let pseudorandom_key = Salt::new(HKDF_SHA512, SALT).extract(encoded_row);
+    let mut expanded = [0_u8; LANE_BYTES];
+    pseudorandom_key
+        .expand(&[INFO], ElementLength)
+        .and_then(|material| material.fill(&mut expanded))
+        .map_err(|_| FingerprintError::ElementHash)?;
+    Ok(expanded)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rcp_3_4_sum_is_lane_wise_addition_modulo_two_to_the_32() {
+        let mut once = LtHash32::empty();
+        once.add(b"row").unwrap();
+        let mut twice = once.clone();
+        twice.add(b"row").unwrap();
+        for (lane, doubled) in once.lanes.iter().zip(twice.lanes) {
+            assert_eq!(doubled, lane.wrapping_add(*lane));
+        }
+        let double = twice.to_bytes();
+        assert_ne!(
+            double, [0; LANE_BYTES],
+            "exclusive-or would cancel a repeated row"
+        );
+    }
+
+    #[test]
+    fn rcp_3_3b_sum_of_no_element_is_zero_lanes() {
+        assert_eq!(LtHash32::empty().to_bytes(), [0; LANE_BYTES]);
+    }
+
+    #[test]
+    fn rcp_3_3b_element_hash_is_hkdf_sha512_of_the_row() {
+        let expanded = element_hash(b"row").unwrap();
+        let pseudorandom = aws_lc_rs::hmac::sign(
+            &aws_lc_rs::hmac::Key::new(aws_lc_rs::hmac::HMAC_SHA512, SALT),
+            b"row",
+        );
+        let key = aws_lc_rs::hmac::Key::new(aws_lc_rs::hmac::HMAC_SHA512, pseudorandom.as_ref());
+        let first_block = aws_lc_rs::hmac::sign(&key, &[INFO, &[1]].concat());
+        assert_eq!(&expanded[..64], first_block.as_ref());
+    }
+}
