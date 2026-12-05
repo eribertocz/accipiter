@@ -286,7 +286,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | SQL-7 | [`doors/sql.md`](doors/sql.md) | SQL-7.1, SQL-7.2, SQL-7.3 |
 | TEC-1 | [`engineering/technology.md`](engineering/technology.md) | TEC-1.1, TEC-1.2, TEC-1.3, TEC-1.4, TEC-1.5, TEC-1.6, TEC-1.7, TEC-1.8 |
 | TEC-2 | [`engineering/technology.md`](engineering/technology.md) | TEC-2.1, TEC-2.2, TEC-2.3, TEC-2.4 |
-| TEC-3 | [`engineering/technology.md`](engineering/technology.md) | TEC-3.1, TEC-3.2, TEC-3.3, TEC-3.4 |
+| TEC-3 | [`engineering/technology.md`](engineering/technology.md) | TEC-3.1, TEC-3.2, TEC-3.3, TEC-3.4, TEC-3.5 |
 | TEC-4 | [`engineering/technology.md`](engineering/technology.md) | TEC-4.1, TEC-4.2, TEC-4.3 |
 | TEC-5 | [`engineering/technology.md`](engineering/technology.md) | TEC-5.1, TEC-5.2, TEC-5.3, TEC-5.4 |
 | TEC-6 | [`engineering/technology.md`](engineering/technology.md) | TEC-6.1, TEC-6.2, TEC-6.3 |
