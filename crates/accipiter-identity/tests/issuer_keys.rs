@@ -10,8 +10,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use accipiter_identity::{
-    DevelopmentMode, Environment, FetchLimits, FetchedKeySource, HttpsResponse, HttpsTransport,
-    JwtValidator, TransportFailure,
+    DevelopmentMode, Environment, FetchLimits, FetchedKeySource, FormPost, HttpsResponse,
+    HttpsTransport, JwtValidator, TransportFailure,
 };
 use accipiter_ports::{
     AccessToken, Clock, IdentityRejection, MonotonicInstant, TestClock, TokenValidator,
@@ -91,6 +91,15 @@ impl HttpsTransport for Transport {
             }
             Some(Answer::Down) | None => Err(TransportFailure::Connection),
         }
+    }
+
+    fn post_form(
+        &self,
+        _: &str,
+        _: &FormPost,
+        _: FetchLimits,
+    ) -> Result<HttpsResponse, TransportFailure> {
+        Err(TransportFailure::Connection)
     }
 }
 

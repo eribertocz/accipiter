@@ -4,7 +4,7 @@
 
 mod common;
 
-use accipiter_identity::{Algorithm, ConfigurationProblem, IdentitySettings, KeySet};
+use accipiter_identity::{Algorithm, ConfigurationProblem, Environment, IdentitySettings, KeySet};
 use accipiter_ports::{Scope, UserType};
 use common::*;
 
@@ -202,14 +202,76 @@ fn idn_8_3_machine_claim_and_machine_claim_prefix_are_declared_together() {
     assert!(IdentitySettings::from_raw(raw(&both)).is_ok());
 }
 
+const INTROSPECTION: &str = "\n[identity.issuers.introspection]\nclient_id = \"accipiter\"\n\
+endpoint = \"https://login.test.example/realms/partners/introspect\"\n\
+client_secret = \"secret:partners_introspection\"\n";
+
+fn problems(text: &str, environment: Environment) -> Vec<(String, ConfigurationProblem)> {
+    IdentitySettings::check(raw(text), environment)
+        .unwrap_err()
+        .iter()
+        .map(|error| (error.key().to_owned(), error.problem()))
+        .collect()
+}
+
 #[test]
-fn idn_2_2_functions_of_later_versions_are_refused_rather_than_ignored() {
-    let introspection =
-        format!("{CONFIGURATION}\n[identity.issuers.introspection]\nclient_id = \"accipiter\"\n");
-    assert_eq!(
-        problem(&introspection).0,
-        "identity.issuers[1].introspection"
+fn idn_9_5_introspection_is_available_and_names_its_secret() {
+    let text = format!("{CONFIGURATION}{INTROSPECTION}cache_seconds = 30\n");
+    let settings = IdentitySettings::from_raw(raw(&text)).unwrap();
+    let secrets: Vec<Option<&str>> = settings
+        .issuers()
+        .iter()
+        .map(|issuer| issuer.introspection_secret())
+        .collect();
+    assert_eq!(secrets, [None, Some("partners_introspection")]);
+}
+
+#[test]
+fn idn_9_5_an_http_endpoint_outside_development_mode_requires_https() {
+    let text = format!("{CONFIGURATION}{INTROSPECTION}").replace(
+        "https://login.test.example/realms/partners/introspect",
+        "http://login.test.example/introspect",
     );
+    let found = problems(&text, Environment::Production);
+    assert_eq!(
+        found,
+        [(
+            "identity.issuers[1].introspection.endpoint".to_owned(),
+            ConfigurationProblem::IntrospectionHttpsRequired
+        )]
+    );
+    assert_eq!(found[0].1.message(), "HTTPS required");
+    assert_eq!(found[0].1.rule(), "IDN-9.5");
+    let development = text.replace("[identity]\n", "[identity]\ndev_issuer = true\n");
+    assert!(IdentitySettings::check(raw(&development), Environment::Development).is_ok());
+}
+
+#[test]
+fn idn_9_5_the_endpoint_the_client_and_its_secret_are_required() {
+    let text = format!("{CONFIGURATION}\n[identity.issuers.introspection]\ncache_seconds = 5\n");
+    assert_eq!(
+        problems(&text, Environment::Production),
+        ["client_id", "endpoint", "client_secret"].map(|key| (
+            format!("identity.issuers[1].introspection.{key}"),
+            ConfigurationProblem::Required
+        ))
+    );
+}
+
+#[test]
+fn idn_9_5_the_client_secret_is_a_secret_reference() {
+    let text =
+        format!("{CONFIGURATION}{INTROSPECTION}").replace("secret:partners_introspection", "plain");
+    let found = problems(&text, Environment::Production);
+    assert_eq!(
+        found,
+        [(
+            "identity.issuers[1].introspection.client_secret".to_owned(),
+            ConfigurationProblem::SecretReferenceRequired
+        )]
+    );
+    assert_eq!(found[0].1.message(), "secret reference required");
+    assert_eq!(found[0].1.rule(), "ADM-2.2");
 }
 
 #[test]

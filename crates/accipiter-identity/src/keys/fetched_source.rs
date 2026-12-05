@@ -217,13 +217,22 @@ mod tests {
 
     use super::*;
     use crate::configuration::{Environment, RawIdentitySection};
-    use crate::fetching::{FetchLimits, HttpsResponse, TransportFailure};
+    use crate::fetching::{FetchLimits, FormPost, HttpsResponse, TransportFailure};
 
     /// An issuer that never answers.
     struct Down;
 
     impl HttpsTransport for Down {
         fn get(&self, _: &str, _: FetchLimits) -> Result<HttpsResponse, TransportFailure> {
+            Err(TransportFailure::Connection)
+        }
+
+        fn post_form(
+            &self,
+            _: &str,
+            _: &FormPost,
+            _: FetchLimits,
+        ) -> Result<HttpsResponse, TransportFailure> {
             Err(TransportFailure::Connection)
         }
     }

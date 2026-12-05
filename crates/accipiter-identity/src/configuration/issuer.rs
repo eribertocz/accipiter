@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use accipiter_ports::{IssuerId, Lane, Scope, UserType};
 
+use super::introspection::{IntrospectionSettings, introspection};
 use super::raw::{RawIssuer, RawSenderConstraint, RawUserType};
 use super::{ClaimPath, ConfigurationError, ConfigurationProblem};
 use crate::algorithm::{Algorithm, AlgorithmNameError};
@@ -41,6 +42,10 @@ pub(crate) struct MachineMarker {
 }
 
 /// A trusted issuer, with its checked settings.
+///
+/// An issuer that declares `introspection` has every token checked at its introspection
+/// endpoint (IDN-9). Without introspection, a revoked access ends only when the token expires
+/// (IDN-9.4).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IssuerSettings {
     pub(crate) id: IssuerId,
@@ -63,6 +68,7 @@ pub struct IssuerSettings {
     pub(crate) jwks_uri: Option<String>,
     pub(crate) audience: String,
     pub(crate) sender_constraint: SenderConstraint,
+    pub(crate) introspection: Option<IntrospectionSettings>,
 }
 
 fn invalid(prefix: &str, key: &str, problem: ConfigurationProblem) -> ConfigurationError {
@@ -149,7 +155,6 @@ fn checks(prefix: &str, raw: &RawIssuer, mode: DevelopmentMode) -> Vec<Configura
     problems.extend(machine_clients(prefix, raw).err());
     problems.extend(machine_marker(prefix, raw).err());
     problems.extend(sender_constraint(prefix, raw.sender_constraint).err());
-    problems.extend(not_yet_available(prefix, raw).err());
     problems
 }
 
@@ -205,19 +210,24 @@ fn sender_constraint(
     }
 }
 
-fn not_yet_available(prefix: &str, raw: &RawIssuer) -> Result<(), ConfigurationError> {
-    if raw.introspection.is_some() {
-        let problem = ConfigurationProblem::NotAvailableInThisVersion;
-        return Err(invalid(prefix, "introspection", problem));
-    }
-    Ok(())
+/// The checked introspection of `raw`, if declared; its problems go to `problems` (IDN-9.5).
+fn declared_introspection(
+    prefix: &str,
+    raw: &mut RawIssuer,
+    mode: DevelopmentMode,
+    problems: &mut Vec<ConfigurationError>,
+) -> Option<IntrospectionSettings> {
+    let declared = raw.introspection.take()?;
+    introspection(prefix, declared, mode)
+        .map_err(|mut found| problems.append(&mut found))
+        .ok()
 }
 
 impl IssuerSettings {
     /// Checks one `[[identity.issuers]]` table; `prefix` names it in errors.
     pub(crate) fn from_raw(
         prefix: &str,
-        raw: RawIssuer,
+        mut raw: RawIssuer,
         resource: &str,
         mode: DevelopmentMode,
     ) -> Result<Self, Vec<ConfigurationError>> {
@@ -235,6 +245,7 @@ impl IssuerSettings {
         .cloned()
         .collect();
         problems.append(&mut checks(prefix, &raw, mode));
+        let introspection = declared_introspection(prefix, &mut raw, mode, &mut problems);
         let (Ok(id), Ok(algorithms), Ok(max_scopes), true) =
             (id, algorithms, max_scopes, problems.is_empty())
         else {
@@ -267,6 +278,7 @@ impl IssuerSettings {
             roles_map: raw.roles_map,
             jwks_uri: raw.jwks_uri,
             sender_constraint,
+            introspection,
         })
     }
 
@@ -298,5 +310,15 @@ impl IssuerSettings {
     #[must_use]
     pub fn audience(&self) -> &str {
         &self.audience
+    }
+
+    /// The name of the secret of `introspection.client_secret`, without `secret:`, when the
+    /// issuer declares introspection (IDN-9.5). The program reads it from the secrets directory
+    /// (OPS-4.1a).
+    #[must_use]
+    pub fn introspection_secret(&self) -> Option<&str> {
+        self.introspection
+            .as_ref()
+            .map(|introspection| introspection.secret_name.as_str())
     }
 }

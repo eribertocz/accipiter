@@ -10,6 +10,9 @@ use super::http::Request;
 pub const PUBLIC: &str = "http://127.0.0.1:4444";
 pub const ADMIN: &str = "http://127.0.0.1:4445";
 
+/// The introspection endpoint of Hydra, on its admin port (RFC 7662).
+pub const INTROSPECTION_ENDPOINT: &str = "http://127.0.0.1:4445/admin/oauth2/introspect";
+
 /// A client-credentials client of Hydra.
 pub struct HydraClient {
     pub client_id: String,
@@ -61,5 +64,24 @@ impl HydraClient {
     /// A client-credentials access token for `identity.resource`.
     pub fn resource_token(&self) -> String {
         self.token(RESOURCE)
+    }
+
+    /// The client secret, which Hydra generated.
+    pub fn secret(&self) -> &str {
+        &self.secret
+    }
+
+    /// Revokes the access token `token` of this client (RFC 7009).
+    pub fn revoke(&self, token: &str) {
+        let fields = [
+            ("token", token),
+            ("token_type_hint", "access_token"),
+            ("client_id", self.client_id.as_str()),
+            ("client_secret", self.secret.as_str()),
+        ];
+        Request::new("POST", &format!("{PUBLIC}/oauth2/revoke"))
+            .form(&fields)
+            .send()
+            .success("hydra revocation");
     }
 }

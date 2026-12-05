@@ -13,28 +13,48 @@ use serde_json::Value;
 
 use crate::algorithm::Algorithm;
 use crate::configuration::{IdentitySettings, IssuerSettings};
+use crate::introspection::{Introspection, NoIntrospection};
 use crate::keys::KeySource;
 use crate::sender::{self, ReplayList};
 
-/// Validates access tokens against the trusted issuers, with the keys of a [`KeySource`].
+/// Validates access tokens against the trusted issuers, with the keys of a [`KeySource`], and
+/// checks with an [`Introspection`] that a token is still active (IDN-9).
 ///
 /// It keeps the `jti` of the `DPoP` proofs it accepted, in memory, for the clock tolerance of
 /// their issuer (IDN-10.5).
 #[derive(Debug)]
-pub struct JwtValidator<S> {
+pub struct JwtValidator<S, I = NoIntrospection> {
     settings: IdentitySettings,
     keys: S,
     replays: ReplayList,
+    introspection: I,
 }
 
 impl<S: KeySource> JwtValidator<S> {
-    /// Creates a validator for the issuers of `settings` and the keys of `keys`.
+    /// Creates a validator for the issuers of `settings` and the keys of `keys`, without
+    /// introspection: see [`JwtValidator::with_introspection`].
     #[must_use]
     pub const fn new(settings: IdentitySettings, keys: S) -> Self {
         Self {
             settings,
             keys,
             replays: ReplayList::new(),
+            introspection: NoIntrospection,
+        }
+    }
+}
+
+impl<S: KeySource, I: Introspection> JwtValidator<S, I> {
+    /// The same validator, which asks `introspection` about every token of an issuer that
+    /// declares `introspection`, after the checks of IDN-3 and before the identity is built
+    /// (IDN-9.5).
+    #[must_use]
+    pub fn with_introspection<J: Introspection>(self, introspection: J) -> JwtValidator<S, J> {
+        JwtValidator {
+            settings: self.settings,
+            keys: self.keys,
+            replays: self.replays,
+            introspection,
         }
     }
 
@@ -64,7 +84,7 @@ fn algorithm(issuer: &IssuerSettings, name: &str) -> Result<Algorithm, IdentityR
         .ok_or(IdentityRejection::AlgorithmNotAllowed)
 }
 
-impl<S: KeySource> TokenValidator for JwtValidator<S> {
+impl<S: KeySource, I: Introspection> TokenValidator for JwtValidator<S, I> {
     fn validate(
         &self,
         token: &AccessToken,
@@ -102,6 +122,8 @@ impl<S: KeySource> TokenValidator for JwtValidator<S> {
             now,
         };
         sender::check(issuer, &bound, &self.replays)?;
+        self.introspection
+            .check(issuer, token.expose(), expires_at, now)?;
         building::identity(issuer, &parsed.claims, subject, expires_at)
     }
 }
