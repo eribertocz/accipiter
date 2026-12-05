@@ -42,10 +42,10 @@ lock file of the repository is the source of truth.
 | TLS | `rustls` with the `aws-lc-rs` provider | 0.23 | rustls organization; AWS | Yes |
 | Cryptography (Ed25519, AES-256-GCM, SHA-256, RSA and ECDSA to verify tokens) | `aws-lc-rs` | 1.17 | AWS, dedicated team | Yes |
 | gRPC (SQL door) | `tonic` | 0.14 | Hyperium project | Yes, with a note (TEC-3.2) |
-| Arrow | `arrow` | 59 | Apache Arrow | Yes |
-| SQL door | `arrow-flight` (`flight-sql`) | 59 | Apache Arrow | Yes |
+| Arrow | `arrow` | 60, the version the pinned `duckdb` uses | Apache Arrow | Yes, with a note (TEC-3.5) |
+| SQL door | `arrow-flight` (`flight-sql`) | The version of `arrow` | Apache Arrow | Yes |
 | MCP door | `rmcp` | 3.x | MCP project (official SDK) | Yes, with a risk (TEC-3.3) |
-| DuckDB | `duckdb` (`bundled`) | The one Menura pins | DuckDB project | Yes |
+| DuckDB | `duckdb` (without default features; `bundled`, `icu`, `parquet`, `httpfs`) | The one Menura pins (1.20000.2 for Menura 1.2.2) | DuckDB project | Yes |
 | ClickHouse | `clickhouse` | 0.15 | ClickHouse | Yes |
 | Semantic compiler | `menura-core` | 1.2.2 (git tag `v1.2.2`, commit `eee4a1b059b37b569ba2580816ba82cced80f5be`) | Own project; not on crates.io (TEC-2.4) | — |
 | In-memory cache | `moka` | 0.12 | moka-rs organization; used by crates.io | Yes, by wide use |
@@ -61,6 +61,7 @@ lock file of the repository is the source of truth.
 - **TEC-3.2.** **`tonic`.** Its project accepts no new features in its core while it prepares an official gRPC implementation for Rust, and keeps fixing security defects. Accipiter uses it because `arrow-flight` depends on it, and follows `arrow-flight` when that changes.
 - **TEC-3.3.** **`rmcp`.** The MCP project classifies it at conformance tier 3. Accipiter MUST pass the official MCP server conformance suite in its CI (TST-3.3).
 - **TEC-3.4.** **OpenTelemetry.** Its Rust crates are still 0.x and may break compatibility between minor versions. Traces are beta; metrics and logs are stable. Accipiter isolates their use in one component.
+- **TEC-3.5.** **`chrono`.** RustSec declared it unmaintained (RUSTSEC-2026-0543); its successor is `jiff`. `arrow` 60 still requires it and is moving to `jiff` (apache/arrow-rs#9183). Accipiter's own code MUST NOT use `chrono`; it is accepted only as a dependency of `arrow` and `duckdb`, with the advisory ignored in `deny.toml` for that reason, until a release of `arrow` without it, which Accipiter then adopts and the ignore is removed.
 
 ## TEC-4 What is implemented inside (TEC-2.2)
 
