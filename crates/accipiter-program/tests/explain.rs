@@ -4,7 +4,7 @@
 #[cfg(test)]
 mod common;
 
-use common::{Scratch, run_in};
+use common::{GENERAL_LIMITS, Scratch, run_in};
 
 const CONFIGURATION: &str = "environment = \"test\"\n[identity]\n\
                              resource = \"https://accipiter.test.example\"\n";
@@ -15,7 +15,10 @@ const UNKNOWN_ISSUER: &str =
 
 fn explain(name: &str, configuration: &str, token: Option<&str>) -> (String, String, i32) {
     let scratch = Scratch::new(name);
-    scratch.write("accipiter.toml", configuration);
+    scratch.write(
+        "accipiter.toml",
+        &format!("{configuration}{GENERAL_LIMITS}"),
+    );
     if let Some(token) = token {
         scratch.write("token", &format!("{token}\n"));
     }

@@ -1,4 +1,4 @@
-//! The keys 0.2.0 requires and the values outside their enumeration or their form (ADM-2.3,
+//! The keys 0.2.0 and the general limits of 0.3.0 require and the values outside their enumeration or their form (ADM-2.3,
 //! ADM-2.9).
 //!
 //! These checks run on the merged table, once the schema found no problem: every value has the
@@ -9,6 +9,7 @@ use std::net::SocketAddr;
 use accipiter_door_api::ForwardedForHeader;
 use toml::{Table, Value};
 
+use super::limits;
 use super::merged::Found;
 use super::problem::Problem;
 
@@ -73,6 +74,7 @@ pub fn form_findings(table: &Table) -> Vec<Found> {
     );
     identity(table, &mut found);
     door(table, &mut found);
+    limits::form_findings(table, &mut found);
     found
 }
 
@@ -151,6 +153,7 @@ mod tests {
     use super::*;
 
     fn findings(text: &str) -> Vec<(String, Problem)> {
+        let text = format!("{text}{}", super::super::GENERAL_LIMITS);
         form_findings(&text.parse().unwrap())
     }
 

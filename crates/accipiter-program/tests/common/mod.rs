@@ -8,6 +8,13 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+/// The general limits every configuration of 0.3.0 declares (LIM-1.1, ADM-2.9), as the
+/// reference shows them.
+pub const GENERAL_LIMITS: &str = "\n[limits.defaults]\ntimeout_seconds = 30\nmax_rows = 1000000\n\
+                                  max_result_bytes = \"512MB\"\nrequests_per_minute = 120\n\
+                                  concurrent_requests = 8\nworkers = 4\nworker_memory = \"4GB\"\n\
+                                  worker_threads = 4\nworker_temp = \"8GB\"\n";
+
 /// What one run of the binary produced.
 pub struct Run {
     /// Everything written to standard output.
