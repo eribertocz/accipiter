@@ -96,6 +96,12 @@ client_codes! {
         "The audit log is unavailable. Try again later.";
     RcpSigningUnavailable => "ACC_RCP_SIGNING_UNAVAILABLE", Unavailable,
         "The receipt signing key is unavailable. Try again later.";
+    LimRate => "ACC_LIM_RATE", RateLimited,
+        "Too many requests. Try again later.";
+    LimConcurrency => "ACC_LIM_CONCURRENCY", RateLimited,
+        "Too many requests at the same time. Try again later.";
+    LimResultBytes => "ACC_LIM_RESULT_BYTES", ResultLimit,
+        "The result exceeds the maximum size.";
     OpsStorageFull => "ACC_OPS_STORAGE_FULL", Unavailable,
         "Storage is full. Try again later.";
     OpsStorageUnavailable => "ACC_OPS_STORAGE_UNAVAILABLE", Unavailable,
