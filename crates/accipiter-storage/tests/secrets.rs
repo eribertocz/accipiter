@@ -293,6 +293,8 @@ fn ops_4_1a_a_signing_key_is_read_from_pkcs8_pem() {
     let secrets = open_with("signing", "signing", SIGNING_KEY);
     let key = secrets.signing_key(&name("signing")).unwrap();
     assert_eq!(key.public_key(), SIGNING_PUBLIC_KEY.as_slice());
+    assert_eq!(key.pkcs8().len(), 48);
+    assert_eq!(&key.pkcs8()[..2], [0x30, 0x2e].as_slice());
 }
 
 #[test]
