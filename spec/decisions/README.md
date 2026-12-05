@@ -88,3 +88,4 @@ new decision supersedes it.
 | 0070 | [Where the audit records of 0.3.0 are stored](0070-audit-object-layout.md) | Specification author (technical decision, FLU-11.1), 2026-12-03 | AUD-3.5 |
 | 0071 | [Details of the 0.3.0 audit records](0071-audit-record-details.md) | Specification author (technical decision, FLU-11.1), 2026-12-03 | AUD-1.2, AUD-2.2, AUD-3.4, AUD-3.5 |
 | 0072 | [The introspection exception of IDN-1.8](0072-introspection-exception-of-idn-1-8.md) | Specification author (technical decision, FLU-11.1), 2026-12-05 | IDN-1.8, IDN-9.5 |
+| 0073 | [Where the history of receipt keys is kept](0073-receipt-key-history.md) | Specification author (technical decision, FLU-11.1), 2026-12-05 | RCP-4.3 |
