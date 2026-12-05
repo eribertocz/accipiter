@@ -56,20 +56,46 @@ impl Drop for SecretText {
 }
 
 /// An Ed25519 signing key, read from PKCS#8 PEM (OPS-4.1a).
-pub struct SigningKey(Ed25519KeyPair);
+///
+/// It holds the checked PKCS#8 document and never signs: the one component that signs with the
+/// key builds its own key pair from [`Self::pkcs8`] (RCP-1.5). The document is overwritten when
+/// the value is dropped (OPS-4.2).
+pub struct SigningKey {
+    pkcs8: Vec<u8>,
+    public_key: [u8; 32],
+}
 
 impl SigningKey {
     pub(super) fn parse(text: &SecretText) -> Option<Self> {
-        let mut der = pem::private_key(text.as_str())?;
-        let key = Ed25519KeyPair::from_pkcs8(&der).ok();
-        wipe(&mut der);
-        key.map(Self)
+        let mut pkcs8 = pem::private_key(text.as_str())?;
+        let public_key = Ed25519KeyPair::from_pkcs8(&pkcs8)
+            .ok()
+            .and_then(|pair| <[u8; 32]>::try_from(pair.public_key().as_ref()).ok());
+        if let Some(public_key) = public_key {
+            Some(Self { pkcs8, public_key })
+        } else {
+            wipe(&mut pkcs8);
+            None
+        }
     }
 
     /// The public key of the pair, 32 bytes.
     #[must_use]
     pub fn public_key(&self) -> &[u8] {
-        self.0.public_key().as_ref()
+        &self.public_key
+    }
+
+    /// The PKCS#8 DER document of the key, checked to be an Ed25519 key, for the component that
+    /// signs with it.
+    #[must_use]
+    pub fn pkcs8(&self) -> &[u8] {
+        &self.pkcs8
+    }
+}
+
+impl Drop for SigningKey {
+    fn drop(&mut self) {
+        wipe(&mut self.pkcs8);
     }
 }
 

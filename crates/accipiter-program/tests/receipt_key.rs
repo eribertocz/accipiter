@@ -1,0 +1,183 @@
+//! The receipt signing key goes from the secrets directory to the receipt component, which alone
+//! signs with it (RCP-1.5, OPS-4.1a), and its history lands in a real local durable place
+//! (RCP-4.3).
+
+#![cfg(test)]
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::num::NonZeroU64;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use accipiter_contracts::RequestId;
+use accipiter_contracts::documents::receipt::Dialect;
+use accipiter_ports::{SystemClock, TestClock, UtcTimestamp};
+use accipiter_receipt::fingerprint::{Column, FingerprintAccumulator, LogicalType};
+use accipiter_receipt::{
+    ColumnMeaning, EngineVersion, Publication, ReceiptInputs, ReceiptKey, ReceiptSigner,
+    StartRecord, user_receipt,
+};
+use accipiter_storage::places::{
+    LocalDeclaration, MaxBytes, PlaceDeclaration, PlaceLocation, Places, StorageDeclaration,
+};
+use accipiter_storage::secrets::{SecretName, SecretsDirectory};
+use serde_json::Value;
+
+/// The Ed25519 private key of RFC 8410, section 10.3.
+const SIGNING_KEY: &str = "-----BEGIN PRIVATE KEY-----\n\
+MC4CAQAwBQYDK2VwBCIEINTuctv5E1hK1bbY8fdp+K06/nwoy/HU++CXqI9EdVhC\n\
+-----END PRIVATE KEY-----\n";
+
+/// 2026-11-28T12:00:03.120000Z.
+const NOW: i128 = 1_795_867_203_120_000_000;
+
+fn block_on<F: std::future::Future>(future: F) -> F::Output {
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(future)
+}
+
+#[cfg(unix)]
+fn restrict(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+}
+
+#[cfg(not(unix))]
+fn restrict(_path: &Path, _mode: u32) {}
+
+fn new_directory(root: &Path, name: &str) -> PathBuf {
+    let path = root.join(name);
+    fs::create_dir_all(&path).unwrap();
+    restrict(&path, 0o700);
+    path
+}
+
+fn local(path: PathBuf) -> PlaceDeclaration {
+    PlaceDeclaration {
+        location: PlaceLocation::Local { path },
+        max_bytes: MaxBytes::new(1 << 20).unwrap(),
+    }
+}
+
+fn open_places(root: &Path, secrets: &SecretsDirectory) -> Places {
+    let declaration = StorageDeclaration {
+        s3: None,
+        durable: local(new_directory(root, "durable")),
+        seals: local(new_directory(root, "seals")),
+        work: local(new_directory(root, "work")),
+        local_temporary: LocalDeclaration {
+            path: new_directory(root, "local_temp"),
+            max_bytes: MaxBytes::new(1 << 20).unwrap(),
+        },
+    };
+    block_on(Places::open(
+        &declaration,
+        secrets,
+        Arc::new(SystemClock::new()),
+    ))
+    .unwrap()
+}
+
+fn text<T: TryFrom<String>>(value: &str) -> T
+where
+    T::Error: std::fmt::Debug,
+{
+    T::try_from(value.to_owned()).unwrap()
+}
+
+/// Invented inputs of an empty result.
+fn inputs() -> ReceiptInputs {
+    let columns = [Column {
+        name: "energy_kwh".to_owned(),
+        logical_type: LogicalType::Boolean,
+        nullable: false,
+    }];
+    ReceiptInputs {
+        request_id: RequestId::parse("0193a1b2-7c3d-7e4f-8a5b-6c7d8e9f0a1b").unwrap(),
+        computed_at: UtcTimestamp::from_unix_nanoseconds(NOW),
+        delivered_at: UtcTimestamp::from_unix_nanoseconds(NOW),
+        cache: false,
+        model: text("mh-4f2a"),
+        publication: Publication {
+            manifest_id: text("m-2026-11-28-01"),
+            published_at: text("2026-11-28T06:00:00Z"),
+        },
+        tables_read: BTreeSet::from([text("sales")]),
+        reference_time: text("2026-11-28T08:00:00.000000-04:00"),
+        time_zone: text("America/La_Paz"),
+        columns: vec![ColumnMeaning {
+            name: text("energy_kwh"),
+            label: "Billed energy".to_owned(),
+            description: String::new(),
+        }],
+        rows: 0,
+        fingerprint: FingerprintAccumulator::new(&columns).unwrap().finish(),
+        engine: EngineVersion {
+            dialect: serde_json::from_str::<Dialect>(r#""duckdb""#).unwrap(),
+            version: text("1.4.2"),
+        },
+        start_record: StartRecord {
+            chain_id: text("c-01"),
+            seq: NonZeroU64::MIN,
+            hash: text("sha256:abababababababababababababababababababababababababababababababab"),
+        },
+    }
+}
+
+/// Decodes base64url without padding.
+fn decode(text: &str) -> Vec<u8> {
+    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let (mut bits, mut count, mut bytes) = (0_u32, 0, Vec::new());
+    for symbol in text.bytes() {
+        let value = ALPHABET.iter().position(|item| *item == symbol).unwrap();
+        bits = (bits << 6) | u32::try_from(value).unwrap();
+        count += 6;
+        if count >= 8 {
+            count -= 8;
+            bytes.push(u8::try_from((bits >> count) & 0xff).unwrap());
+        }
+    }
+    bytes
+}
+
+#[test]
+fn rcp_1_5_the_receipt_key_of_the_secrets_directory_signs_in_the_receipt_component() {
+    let root = std::env::temp_dir().join(format!("accipiter-receipt-key-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let secrets_path = new_directory(&root, "secrets");
+    let secret = secrets_path.join("accipiter_receipt_key");
+    fs::write(&secret, SIGNING_KEY).unwrap();
+    restrict(&secret, 0o600);
+    let secrets = SecretsDirectory::open(&secrets_path).unwrap();
+    let signing_key = secrets
+        .signing_key(&SecretName::new("accipiter_receipt_key").unwrap())
+        .unwrap();
+    let key = ReceiptKey::from_pkcs8(signing_key.pkcs8()).unwrap();
+    let public_key = signing_key.public_key().to_vec();
+    drop(signing_key);
+
+    let places = open_places(&root, &secrets);
+    let signer = ReceiptSigner::new(
+        key,
+        places.durable(),
+        TestClock::new(UtcTimestamp::from_unix_nanoseconds(NOW)),
+    );
+    block_on(signer.sign(&user_receipt(inputs()).unwrap())).unwrap();
+    let key_set: Value = serde_json::from_str(&block_on(signer.key_set()).unwrap()).unwrap();
+    let published = &key_set["keys"][0];
+    assert_eq!(published["kid"], signer.kid());
+    assert_eq!(decode(published["x"].as_str().unwrap()), public_key);
+    assert_eq!(
+        published["accipiter_signs_from"],
+        "2026-11-28T12:00:03.120000Z"
+    );
+    assert!(
+        root.join("durable/receipt-keys")
+            .join(format!("{}.json", signer.kid()))
+            .is_file()
+    );
+    let _ = fs::remove_dir_all(root);
+}
