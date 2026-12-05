@@ -15,14 +15,15 @@ use super::problem::Problem;
 /// The keys of `[limits.defaults]` that hold a byte size (ADM-2.9).
 const BYTE_KEYS: [&str; 3] = ["max_result_bytes", "worker_memory", "worker_temp"];
 
-/// The keys of `[limits.defaults]` that hold a count, and whether it must be at least 1.
-const COUNT_KEYS: [(&str, bool); 6] = [
-    ("timeout_seconds", false),
-    ("max_rows", false),
-    ("requests_per_minute", true),
-    ("concurrent_requests", true),
-    ("workers", false),
-    ("worker_threads", false),
+/// The keys of `[limits.defaults]` that hold a count or a duration: an integer of at least 1
+/// (ADM-2.9, decision 0077).
+const COUNT_KEYS: [&str; 6] = [
+    "timeout_seconds",
+    "max_rows",
+    "requests_per_minute",
+    "concurrent_requests",
+    "workers",
+    "worker_threads",
 ];
 
 /// The tables of `[limits]` whose function 0.3.0 does not offer: one lane serves every request
@@ -66,10 +67,10 @@ pub fn form_findings(table: &Table, found: &mut Vec<Found>) {
             Some(_) => {}
         }
     }
-    for (name, positive) in COUNT_KEYS {
+    for name in COUNT_KEYS {
         match defaults.and_then(|defaults| defaults.get(name)) {
             None => found.push((key(name), Problem::Required)),
-            Some(value) if count(value).is_none_or(|count| positive && count == 0) => {
+            Some(value) if count(value).is_none() => {
                 found.push((key(name), Problem::ValueNotAllowed));
             }
             Some(_) => {}
@@ -77,11 +78,12 @@ pub fn form_findings(table: &Table, found: &mut Vec<Found>) {
     }
 }
 
-/// The count at `value`, if it is a non-negative integer.
-fn count(value: &Value) -> Option<u64> {
+/// The count at `value`, if it is an integer of at least 1 (ADM-2.9).
+fn count(value: &Value) -> Option<NonZeroU64> {
     value
         .as_integer()
         .and_then(|integer| u64::try_from(integer).ok())
+        .and_then(NonZeroU64::new)
 }
 
 /// The limits of the one lane of 0.3.0, the general ones, from a configuration whose form is
@@ -104,13 +106,12 @@ pub fn lane_limits(table: &Table, found: &mut Vec<Found>) -> Option<LaneLimits> 
         size.map(ByteSize::new)
     };
     let counted = |name: &str| defaults.get(name).and_then(count);
-    let positive = |name: &str| counted(name).and_then(NonZeroU64::new);
     let lane = LaneLimits {
-        timeout: Duration::from_secs(counted("timeout_seconds")?),
-        max_rows: counted("max_rows")?,
+        timeout: Duration::from_secs(counted("timeout_seconds")?.get()),
+        max_rows: counted("max_rows")?.get(),
         max_result_bytes: bytes("max_result_bytes")?,
-        requests_per_minute: positive("requests_per_minute")?,
-        concurrent_requests: positive("concurrent_requests")?,
+        requests_per_minute: counted("requests_per_minute")?,
+        concurrent_requests: counted("concurrent_requests")?,
         worker_memory: bytes("worker_memory")?,
         worker_temp: bytes("worker_temp")?,
     };
@@ -153,10 +154,7 @@ mod tests {
 
     #[test]
     fn lim_1_1_every_general_limit_is_required() {
-        let all: Vec<&str> = BYTE_KEYS
-            .into_iter()
-            .chain(COUNT_KEYS.into_iter().map(|(name, _)| name))
-            .collect();
+        let all: Vec<&str> = BYTE_KEYS.into_iter().chain(COUNT_KEYS).collect();
         let missing = findings("[identity]\nresource = \"r\"\n");
         assert_eq!(missing.len(), all.len());
         for name in all {
@@ -196,6 +194,26 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn adm_2_9_counts_and_durations_are_integers_of_at_least_1() {
+        for name in COUNT_KEYS {
+            for value in ["0", "-1"] {
+                let start = DEFAULTS.find(&format!("{name} = ")).unwrap();
+                let end = start + DEFAULTS[start..].find('\n').unwrap();
+                let text = format!("{}{name} = {value}{}", &DEFAULTS[..start], &DEFAULTS[end..]);
+                assert_eq!(
+                    findings(&text),
+                    vec![(format!("limits.defaults.{name}"), Problem::ValueNotAllowed)],
+                    "{name} = {value}"
+                );
+            }
+            let start = DEFAULTS.find(&format!("{name} = ")).unwrap();
+            let end = start + DEFAULTS[start..].find('\n').unwrap();
+            let text = format!("{}{name} = 1{}", &DEFAULTS[..start], &DEFAULTS[end..]);
+            assert_eq!(findings(&text), vec![], "{name} = 1");
+        }
     }
 
     #[test]
