@@ -45,5 +45,6 @@ pub(crate) fn settings(resource: &str) -> Option<IssuerSettings> {
         jwks_uri: None,
         audience: resource.to_owned(),
         sender_constraint: SenderConstraint::None,
+        introspection: None,
     })
 }

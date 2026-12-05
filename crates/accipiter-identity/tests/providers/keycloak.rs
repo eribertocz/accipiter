@@ -18,6 +18,8 @@ pub const OTHER: &str = "accipiter-test-other";
 pub const WITHOUT_SUBJECT: &str = "accipiter-test-no-subject";
 pub const MACHINE: &str = "accipiter-test-machine";
 pub const DPOP: &str = "accipiter-test-dpop";
+/// The confidential client Accipiter authenticates with at the introspection endpoint (IDN-9.5).
+pub const INTROSPECTION: &str = "accipiter-test-introspection";
 
 /// The admin API of the realm, with a token of the master realm.
 pub struct Admin {
@@ -149,6 +151,7 @@ fn create_clients(admin: &Admin) {
         client(WITHOUT_SUBJECT, RESOURCE, true, &none),
         client(MACHINE, RESOURCE, false, &none),
         client(DPOP, RESOURCE, true, &dpop),
+        client(INTROSPECTION, RESOURCE, false, &none),
     ];
     for body in &clients {
         admin.send("POST", "/clients", body);
@@ -247,4 +250,41 @@ pub fn machine_token() -> String {
         .as_str()
         .unwrap()
         .to_owned()
+}
+
+/// The introspection endpoint of the realm (RFC 7662).
+pub fn introspection_endpoint() -> String {
+    format!("{BASE}/realms/{REALM}/protocol/openid-connect/token/introspect")
+}
+
+/// The client secret of the introspection client, which Keycloak generated.
+pub fn introspection_secret() -> String {
+    let admin = Admin::sign_in();
+    let id = admin.client(INTROSPECTION);
+    admin.get(&format!("/clients/{id}/client-secret"))["value"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+/// A fresh access token of the user through the public client, in a session of its own.
+pub fn fresh_user_token() -> String {
+    user_tokens(PUBLIC, None, None)["access_token"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+/// Revokes the access token `token` of the public client (RFC 7009).
+pub fn revoke(token: &str) {
+    let fields = [
+        ("token", token),
+        ("token_type_hint", "access_token"),
+        ("client_id", PUBLIC),
+    ];
+    let address = format!("{BASE}/realms/{REALM}/protocol/openid-connect/revoke");
+    Request::new("POST", &address)
+        .form(&fields)
+        .send()
+        .success("keycloak revocation");
 }

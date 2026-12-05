@@ -3,7 +3,6 @@
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
-use serde::de::IgnoredAny;
 
 /// The `[identity]` section. An unknown key fails deserialization, naming the key.
 #[derive(Debug, Deserialize)]
@@ -115,9 +114,10 @@ pub struct RawIssuer {
     /// `[identity.issuers.attributes]`: model attribute to claim path.
     #[serde(default)]
     pub attributes: BTreeMap<String, String>,
-    /// `[identity.issuers.introspection]` (IDN-9). Its content is not read in this version.
+    /// `[identity.issuers.introspection]`: check every token with the issuer (IDN-9). Without
+    /// it, a revoked access ends only when the token expires (IDN-9.4).
     #[serde(default)]
-    pub introspection: Option<IgnoredAny>,
+    pub introspection: Option<RawIntrospection>,
     /// `jwks_uri` (IDN-2.4).
     #[serde(default)]
     pub jwks_uri: Option<String>,
@@ -127,4 +127,27 @@ pub struct RawIssuer {
     /// `allow_external_machines`, `false` by default.
     #[serde(default)]
     pub allow_external_machines: bool,
+}
+
+/// `[identity.issuers.introspection]`: the introspection endpoint of the issuer (RFC 7662,
+/// IDN-9). An unknown key fails deserialization, naming the key.
+///
+/// With it, every token of the issuer that passes the checks of IDN-3 is also checked at the
+/// endpoint, so a revoked token is refused at once. Without it, a revoked access ends only when
+/// the token expires (IDN-9.4).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawIntrospection {
+    /// `client_id`: the user of HTTP Basic (IDN-9.5).
+    #[serde(default)]
+    pub client_id: Option<String>,
+    /// `endpoint`: the HTTPS address of the endpoint (IDN-9.5).
+    #[serde(default)]
+    pub endpoint: Option<String>,
+    /// `client_secret`: the reference `secret:<name>` of the client secret (OPS-4.1a).
+    #[serde(default)]
+    pub client_secret: Option<String>,
+    /// `cache_seconds`: how long an answer is kept in memory, 0 by default (IDN-9.2).
+    #[serde(default)]
+    pub cache_seconds: u64,
 }

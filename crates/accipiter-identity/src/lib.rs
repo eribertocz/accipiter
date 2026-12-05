@@ -4,8 +4,10 @@
 //! IDN-3 in their order with the keys of a [`KeySource`], and builds the identity of IDN-5 to
 //! IDN-8, and verifies the `DPoP` proof of an issuer that requires one (IDN-10).
 //! [`FetchedKeySource`] reads the keys of the issuers over HTTPS and keeps them in memory
-//! (IDN-2.4, IDN-4). The token never appears in any output of this crate (IDN-1.7), and is never
-//! sent to an issuer (IDN-1.8). In development mode, [`DevelopmentIssuer`] is the test issuer
+//! (IDN-2.4, IDN-4). [`Introspector`] checks with an issuer that declares `introspection` that a
+//! token is still active (IDN-9). The token never appears in any output of this crate
+//! (IDN-1.7), and is never sent to any other service (IDN-1.8), except to the introspection
+//! endpoint of its own issuer, which IDN-9.5 requires. In development mode, [`DevelopmentIssuer`] is the test issuer
 //! (IDN-12); [`Check`] names the checks the permission simulator prints (IDN-13.4).
 
 #![forbid(unsafe_code)]
@@ -16,6 +18,7 @@ mod configuration;
 mod development;
 mod explanation;
 mod fetching;
+mod introspection;
 mod keys;
 mod sender;
 mod validation;
@@ -23,14 +26,16 @@ mod validation;
 pub use algorithm::{Algorithm, AlgorithmNameError};
 pub use configuration::{
     ClaimPath, ConfigurationError, ConfigurationProblem, Environment, IdentitySettings,
-    IssuerSettings, RawIdentitySection, RawIssuer, RawSenderConstraint, RawUserType,
+    IssuerSettings, RawIdentitySection, RawIntrospection, RawIssuer, RawSenderConstraint,
+    RawUserType,
 };
 pub use development::{DevelopmentIssuer, DevelopmentKeySource};
 pub use explanation::Check;
 pub use fetching::{
-    DevelopmentMode, FetchLimits, HttpsResponse, HttpsTransport, HyperTransport,
+    DevelopmentMode, FetchLimits, FormPost, HttpsResponse, HttpsTransport, HyperTransport,
     HyperTransportError, TransportFailure,
 };
+pub use introspection::{ClientSecret, Introspection, Introspector, NoIntrospection};
 pub use keys::{
     FetchedKeySource, KeySet, KeySetError, KeySource, KeysUnavailable, StaticKeySource,
 };

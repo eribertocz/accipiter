@@ -1,8 +1,8 @@
 //! One request to an issuer under the limits of IDN-4.4, measured with the injected clock.
 
-use accipiter_ports::Clock;
+use accipiter_ports::{Clock, MonotonicInstant};
 
-use super::{DevelopmentMode, FetchLimits, HttpsTransport, TransportFailure};
+use super::{DevelopmentMode, FetchLimits, HttpsResponse, HttpsTransport, TransportFailure};
 
 /// The only status code whose body is read.
 const OK: u16 = 200;
@@ -52,6 +52,21 @@ pub(crate) fn fetch_document<T: HttpsTransport, C: Clock>(
     let response = transport
         .get(address, limits)
         .map_err(FetchFailure::Transport)?;
+    let (cache_control, body) = checked(clock, start, limits, response)?.into_parts();
+    Ok(FetchedDocument {
+        cache_control,
+        body,
+    })
+}
+
+/// The response of an exchange that began at `start`, if it kept within `limits` and its status
+/// is 200: no redirect is followed (IDN-4.4).
+pub(crate) fn checked<C: Clock>(
+    clock: &C,
+    start: MonotonicInstant,
+    limits: FetchLimits,
+    response: HttpsResponse,
+) -> Result<HttpsResponse, FetchFailure> {
     if clock.now_monotonic().duration_since(start) > limits.total_time {
         return Err(FetchFailure::TooSlow);
     }
@@ -64,9 +79,5 @@ pub(crate) fn fetch_document<T: HttpsTransport, C: Clock>(
     if response.body().len() > limits.maximum_body_bytes {
         return Err(FetchFailure::TooLarge);
     }
-    let (cache_control, body) = response.into_parts();
-    Ok(FetchedDocument {
-        cache_control,
-        body,
-    })
+    Ok(response)
 }

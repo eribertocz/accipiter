@@ -1,8 +1,10 @@
 //! `accipiter serve`: the observability, the real components, the API door, and the wait for
-//! the stop signal (ADM-2.12, API-1.4, API-2.2, IDN-12.4, OPS-5).
+//! the stop signal (ADM-2.12, API-1.4, API-2.2, IDN-9, IDN-12.4, OPS-5).
+
+mod secrets;
 
 use std::future::{Future, poll_fn};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::sync::Arc;
 use std::task::Poll;
@@ -13,7 +15,7 @@ use accipiter_core::{
 use accipiter_door_api::{ApiDoor, DoorSwitch, start};
 use accipiter_identity::{
     DevelopmentIssuer, DevelopmentMode, FetchedKeySource, HyperTransport, IdentitySettings,
-    JwtValidator,
+    Introspector, JwtValidator,
 };
 
 use crate::Outcome;
@@ -42,6 +44,10 @@ pub enum ServeFailure {
     DoorStopped,
     /// The exporters of the telemetry cannot be built (OPS-5.1).
     Telemetry,
+    /// The secrets directory may be read by another user (OPS-4.1).
+    SecretsPermissions,
+    /// A client secret of introspection cannot be read as a password (OPS-4.1a, IDN-9.5).
+    SecretInvalid,
 }
 
 impl ServeFailure {
@@ -57,6 +63,12 @@ impl ServeFailure {
             Self::Signal => "ACC_INTERNAL: cannot wait for the stop signal\n",
             Self::DoorStopped => "ACC_INTERNAL: the door stopped\n",
             Self::Telemetry => "ACC_INTERNAL: cannot start the telemetry export\n",
+            Self::SecretsPermissions => {
+                "ACC_OPS_SECRETS_PERMISSIONS: The secrets store has unsafe permissions.\n"
+            }
+            Self::SecretInvalid => {
+                "ACC_OPS_SECRET_INVALID: A secret does not have the form its use requires.\n"
+            }
         }
     }
 }
@@ -127,11 +139,17 @@ fn serve_until_signal(configuration: Configuration) -> Result<(), ServeFailure> 
 ///
 /// [`ServeFailure`] when a component cannot be built or the door cannot listen.
 pub async fn start_serving(configuration: Configuration) -> Result<Option<ApiDoor>, ServeFailure> {
-    let Configuration { identity, door, .. } = configuration;
+    let Configuration {
+        identity,
+        door,
+        secrets_directory,
+        ..
+    } = configuration;
     if identity.development_mode() == DevelopmentMode::Enabled {
         eprint!("{DEVELOPMENT_WARNING}");
     }
-    let path = Arc::new(RequestPath::new(components(identity)?));
+    let components = components(identity, secrets_directory.as_deref())?;
+    let path = Arc::new(RequestPath::new(components));
     start_door(door, path).await
 }
 
@@ -142,24 +160,37 @@ async fn start_door(
     start(door, path).await.map_err(|_| ServeFailure::Listen)
 }
 
-/// The system clock, the real randomness, the key source with its HTTPS client, the JWT
-/// validator, the test issuer in development mode, and the standard-error sink.
-fn components(identity: IdentitySettings) -> Result<Components, ServeFailure> {
+/// The system clock, the real randomness, the key source and the introspection with their
+/// HTTPS client, the JWT validator, the test issuer in development mode, and the standard-error
+/// sink. The client secrets of introspection are read from `secrets_directory` (IDN-9.5).
+fn components(
+    identity: IdentitySettings,
+    secrets_directory: Option<&Path>,
+) -> Result<Components, ServeFailure> {
     let randomness = Arc::new(SystemRandomness::new());
     let mode = identity.development_mode();
+    let secrets = secrets::introspection_secrets(&identity, secrets_directory)?;
     let transport = HyperTransport::new(mode).map_err(|_| ServeFailure::CertificateAuthorities)?;
+    let introspector = Introspector::new(
+        &identity,
+        &secrets,
+        transport.clone(),
+        SystemClock::new(),
+        mode,
+    );
     let keys = FetchedKeySource::new(&identity, transport, SystemClock::new(), mode);
     let development = DevelopmentIssuer::generate(&identity, randomness.as_ref())
         .map_err(|_| ServeFailure::Randomness)?;
     let (validator, development): (
         Arc<dyn TokenValidator>,
         Option<Arc<dyn DevelopmentTokenIssuer>>,
-    ) = match development {
-        Some(issuer) => {
-            let validator = JwtValidator::new(identity, issuer.key_source(keys));
-            (Arc::new(validator), Some(Arc::new(issuer)))
-        }
-        None => (Arc::new(JwtValidator::new(identity, keys)), None),
+    ) = if let Some(issuer) = development {
+        let validator =
+            JwtValidator::new(identity, issuer.key_source(keys)).with_introspection(introspector);
+        (Arc::new(validator), Some(Arc::new(issuer)))
+    } else {
+        let validator = JwtValidator::new(identity, keys).with_introspection(introspector);
+        (Arc::new(validator), None)
     };
     Ok(Components {
         clock: Arc::new(SystemClock::new()),

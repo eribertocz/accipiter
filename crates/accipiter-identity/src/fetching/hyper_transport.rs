@@ -10,13 +10,22 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
-use hyper::body::{Body, Bytes, Frame, Incoming};
+use hyper::body::{Body, Bytes, Frame, Incoming, SizeHint};
+use hyper::header::{self, HeaderValue};
 use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
 use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::TokioExecutor;
 
-use super::{DevelopmentMode, FetchLimits, HttpsResponse, HttpsTransport, TransportFailure};
+use super::{
+    DevelopmentMode, FetchLimits, FormPost, HttpsResponse, HttpsTransport, TransportFailure,
+};
+
+/// The content type of the introspection form (RFC 7662, section 2.1).
+const FORM_CONTENT_TYPE: &str = "application/x-www-form-urlencoded";
+
+/// The content type of the introspection response (RFC 7662, section 2.2).
+const JSON_CONTENT_TYPE: &str = "application/json";
 
 /// The HTTPS client cannot be built.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,23 +42,34 @@ impl fmt::Display for HyperTransportError {
 
 impl std::error::Error for HyperTransportError {}
 
-/// The empty body of a `GET` request.
-struct EmptyBody;
+/// The body of a request: empty for `GET`, the encoded form for `POST`.
+struct RequestBody(Option<Bytes>);
 
-impl Body for EmptyBody {
+impl Body for RequestBody {
     type Data = Bytes;
     type Error = Infallible;
 
     fn poll_frame(
-        self: Pin<&mut Self>,
+        mut self: Pin<&mut Self>,
         _context: &mut Context<'_>,
     ) -> Poll<Option<Result<Frame<Bytes>, Infallible>>> {
-        Poll::Ready(None)
+        Poll::Ready(self.0.take().map(|data| Ok(Frame::data(data))))
     }
 
     fn is_end_stream(&self) -> bool {
-        true
+        self.0.is_none()
     }
+
+    fn size_hint(&self) -> SizeHint {
+        let length = self.0.as_ref().map_or(0, Bytes::len);
+        SizeHint::with_exact(u64::try_from(length).unwrap_or(u64::MAX))
+    }
+}
+
+/// One request: its method, and for `POST` the form it carries.
+enum Outgoing<'a> {
+    Get,
+    Post(&'a FormPost),
 }
 
 /// The HTTPS client of the identity component (ENG-1.6). It follows no redirect: `hyper` never
@@ -92,29 +112,54 @@ impl HyperTransport {
     }
 
     /// Runs one exchange on a runtime of its own, bounded by the time limit.
-    fn run(&self, address: &str, limits: FetchLimits) -> Result<HttpsResponse, TransportFailure> {
+    fn run(
+        &self,
+        address: &str,
+        outgoing: &Outgoing<'_>,
+        limits: FetchLimits,
+    ) -> Result<HttpsResponse, TransportFailure> {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .map_err(|_| TransportFailure::Connection)?;
-        let exchange = exchange(self.connector.clone(), address, limits.maximum_body_bytes);
+        let request = request(address, outgoing)?;
+        let exchange = exchange(self.connector.clone(), request, limits.maximum_body_bytes);
         runtime
             .block_on(async { tokio::time::timeout(limits.total_time, exchange).await })
             .map_err(|_| TransportFailure::TimedOut)?
     }
 }
 
-/// Sends the `GET` request, with no header of its own, and reads the response.
+/// The request to `address`: a `GET` with no header of its own, or the `POST` of a form with
+/// its `Authorization` header, marked sensitive, and its content type.
+fn request(
+    address: &str,
+    outgoing: &Outgoing<'_>,
+) -> Result<hyper::Request<RequestBody>, TransportFailure> {
+    let uri: hyper::Uri = address.parse().map_err(|_| TransportFailure::Connection)?;
+    let request = match outgoing {
+        Outgoing::Get => hyper::Request::get(uri).body(RequestBody(None)),
+        Outgoing::Post(form) => {
+            let mut authorization = HeaderValue::from_str(form.authorization())
+                .map_err(|_| TransportFailure::Connection)?;
+            authorization.set_sensitive(true);
+            hyper::Request::post(uri)
+                .header(header::AUTHORIZATION, authorization)
+                .header(header::CONTENT_TYPE, FORM_CONTENT_TYPE)
+                .header(header::ACCEPT, JSON_CONTENT_TYPE)
+                .body(RequestBody(Some(Bytes::copy_from_slice(form.body()))))
+        }
+    };
+    request.map_err(|_| TransportFailure::Connection)
+}
+
+/// Sends `request` and reads the response.
 async fn exchange(
     connector: HttpsConnector<HttpConnector>,
-    address: &str,
+    request: hyper::Request<RequestBody>,
     maximum_body_bytes: usize,
 ) -> Result<HttpsResponse, TransportFailure> {
-    let uri: hyper::Uri = address.parse().map_err(|_| TransportFailure::Connection)?;
-    let request = hyper::Request::get(uri)
-        .body(EmptyBody)
-        .map_err(|_| TransportFailure::Connection)?;
-    let client = Client::builder(TokioExecutor::new()).build::<_, EmptyBody>(connector);
+    let client = Client::builder(TokioExecutor::new()).build::<_, RequestBody>(connector);
     let response = client
         .request(request)
         .await
@@ -122,7 +167,7 @@ async fn exchange(
     let status = response.status().as_u16();
     let cache_control = response
         .headers()
-        .get(hyper::header::CACHE_CONTROL)
+        .get(header::CACHE_CONTROL)
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned);
     let body = read_body(response.into_body(), maximum_body_bytes).await?;
@@ -147,16 +192,39 @@ async fn read_body(
     Ok(collected)
 }
 
-impl HttpsTransport for HyperTransport {
-    fn get(&self, address: &str, limits: FetchLimits) -> Result<HttpsResponse, TransportFailure> {
+impl HyperTransport {
+    /// Runs one exchange on a thread of its own, named `name`.
+    fn on_thread(
+        &self,
+        name: &str,
+        address: &str,
+        outgoing: &Outgoing<'_>,
+        limits: FetchLimits,
+    ) -> Result<HttpsResponse, TransportFailure> {
         std::thread::scope(|scope| {
             std::thread::Builder::new()
-                .name("accipiter-issuer-keys".to_owned())
-                .spawn_scoped(scope, || self.run(address, limits))
+                .name(name.to_owned())
+                .spawn_scoped(scope, || self.run(address, outgoing, limits))
                 .map_err(|_| TransportFailure::Connection)?
                 .join()
                 .map_err(|_| TransportFailure::Connection)?
         })
+    }
+}
+
+impl HttpsTransport for HyperTransport {
+    fn get(&self, address: &str, limits: FetchLimits) -> Result<HttpsResponse, TransportFailure> {
+        self.on_thread("accipiter-issuer-keys", address, &Outgoing::Get, limits)
+    }
+
+    fn post_form(
+        &self,
+        address: &str,
+        form: &FormPost,
+        limits: FetchLimits,
+    ) -> Result<HttpsResponse, TransportFailure> {
+        let outgoing = Outgoing::Post(form);
+        self.on_thread("accipiter-introspection", address, &outgoing, limits)
     }
 }
 

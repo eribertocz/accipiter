@@ -102,10 +102,12 @@ const IDENTITY_CASES: [Case; 12] = [
     ),
     (
         PARTNERS,
-        "max_scopes = []\n[identity.issuers.introspection]\nclient_id = \"a\"\n\n[doors.api]",
-        "identity.issuers[1].introspection",
-        "not yet available",
-        "ADM-2.12",
+        "max_scopes = []\n[identity.issuers.introspection]\nclient_id = \"a\"\n\
+         endpoint = \"http://login.test.example/i\"\nclient_secret = \"secret:i\"\n\n\
+         [secrets]\ndirectory = \"/run/secrets/accipiter\"\n\n[doors.api]",
+        "identity.issuers[1].introspection.endpoint",
+        "HTTPS required",
+        "IDN-9.5",
     ),
     (
         PARTNERS,
@@ -378,4 +380,47 @@ fn idn_12_3_serve_does_not_start_with_the_development_issuer_in_production() {
         )
     );
     assert_eq!(status, 1);
+}
+
+/// The partners issuer of [`BASE`] with `[identity.issuers.introspection]`, and `secrets`.
+fn with_introspection(secrets: &str) -> String {
+    BASE.replacen(
+        PARTNERS,
+        &format!(
+            "max_scopes = []\n[identity.issuers.introspection]\nclient_id = \"accipiter\"\n\
+             endpoint = \"https://login.test.example/realms/partners/introspect\"\n\
+             client_secret = \"secret:partners_introspection\"\ncache_seconds = 30\n\n\
+             {secrets}[doors.api]"
+        ),
+        1,
+    )
+}
+
+#[test]
+fn idn_9_5_introspection_is_accepted_with_the_secrets_directory() {
+    let secrets = "[secrets]\ndirectory = \"/run/secrets/accipiter\"\n\n";
+    assert_eq!(check("introspection", &with_introspection(secrets)), "ok\n");
+}
+
+#[test]
+fn idn_9_5_introspection_without_the_secrets_directory_requires_it() {
+    assert_eq!(
+        check("introspection-secrets", &with_introspection("")),
+        line("secrets.directory", "required", "ADM-2.9")
+    );
+}
+
+#[test]
+fn idn_9_5_introspection_declares_its_endpoint_client_and_secret() {
+    let text = BASE.replacen(
+        PARTNERS,
+        "max_scopes = []\n[identity.issuers.introspection]\ncache_seconds = 0\n\n[doors.api]",
+        1,
+    );
+    let prefix = "accipiter.toml: identity.issuers[1].introspection";
+    let expected = format!(
+        "{prefix}.client_id: required (ADM-2.9)\n{prefix}.client_secret: required (ADM-2.9)\n\
+         {prefix}.endpoint: required (ADM-2.9)\n{INVALID}"
+    );
+    assert_eq!(check("introspection-keys", &text), expected);
 }

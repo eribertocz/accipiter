@@ -64,6 +64,45 @@ impl HttpsResponse {
     }
 }
 
+/// A form posted to an introspection endpoint (IDN-9.5): the value of the `Authorization`
+/// header and the `application/x-www-form-urlencoded` body.
+///
+/// It carries the access token and the client secret, so neither appears in `Debug`
+/// (IDN-1.7, ENG-3.10).
+#[derive(Clone, PartialEq, Eq)]
+pub struct FormPost {
+    authorization: String,
+    body: Vec<u8>,
+}
+
+impl FormPost {
+    /// A form with the `Authorization` value `authorization` and the encoded `body`.
+    pub(crate) const fn new(authorization: String, body: Vec<u8>) -> Self {
+        Self {
+            authorization,
+            body,
+        }
+    }
+
+    /// The value of the `Authorization` header.
+    #[must_use]
+    pub fn authorization(&self) -> &str {
+        &self.authorization
+    }
+
+    /// The body, encoded as `application/x-www-form-urlencoded`.
+    #[must_use]
+    pub fn body(&self) -> &[u8] {
+        &self.body
+    }
+}
+
+impl fmt::Debug for FormPost {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("FormPost").finish_non_exhaustive()
+    }
+}
+
 /// Why the transport obtained no response. No variant carries an address or a body.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TransportFailure {
@@ -89,8 +128,9 @@ impl std::error::Error for TransportFailure {}
 
 /// Sends requests to issuers.
 ///
-/// The interface has no way to send a header or a body: a request carries no token and no
-/// credential (IDN-1.8).
+/// A `GET` request carries no header and no body: no token and no credential (IDN-1.8). The
+/// only request that carries the token is the introspection form, sent to the endpoint the
+/// issuer declares (IDN-9.5).
 pub trait HttpsTransport: Send + Sync {
     /// Sends one `GET` request to `address` and returns its response, within `limits`. A
     /// redirect is returned as it is, never followed (IDN-4.4).
@@ -99,4 +139,18 @@ pub trait HttpsTransport: Send + Sync {
     ///
     /// [`TransportFailure`] when no complete response arrived within `limits`.
     fn get(&self, address: &str, limits: FetchLimits) -> Result<HttpsResponse, TransportFailure>;
+
+    /// Sends one `POST` request to `address` with the `Authorization` header and the
+    /// `application/x-www-form-urlencoded` body of `form`, and returns its response, within
+    /// `limits`. A redirect is returned as it is, never followed (IDN-4.4, IDN-9.5).
+    ///
+    /// # Errors
+    ///
+    /// [`TransportFailure`] when no complete response arrived within `limits`.
+    fn post_form(
+        &self,
+        address: &str,
+        form: &FormPost,
+        limits: FetchLimits,
+    ) -> Result<HttpsResponse, TransportFailure>;
 }

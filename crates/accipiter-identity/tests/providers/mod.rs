@@ -13,16 +13,17 @@ pub mod http;
 pub mod hydra;
 pub mod keycloak;
 
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use accipiter_identity::{
-    DevelopmentMode, Environment, FetchLimits, FetchedKeySource, HttpsResponse, HttpsTransport,
-    HyperTransport, IdentitySettings, JwtValidator, RawIdentitySection, TransportFailure,
-    base64url,
+    ClientSecret, DevelopmentMode, Environment, FetchLimits, FetchedKeySource, FormPost,
+    HttpsResponse, HttpsTransport, HyperTransport, IdentitySettings, Introspector, JwtValidator,
+    RawIdentitySection, TransportFailure, base64url,
 };
 use accipiter_ports::{
-    AccessToken, Clock, IdentityRejection, MonotonicInstant, ProofContext, TestClock,
+    AccessToken, Clock, IdentityRejection, IssuerId, MonotonicInstant, ProofContext, TestClock,
     TokenValidator, UtcTimestamp, ValidatedIdentity,
 };
 use serde_json::Value;
@@ -157,6 +158,19 @@ impl HttpsTransport for Blockable {
         }
         self.inner.get(address, limits)
     }
+
+    fn post_form(
+        &self,
+        address: &str,
+        form: &FormPost,
+        limits: FetchLimits,
+    ) -> Result<HttpsResponse, TransportFailure> {
+        if self.blocked.load(Ordering::SeqCst) {
+            self.refused.fetch_add(1, Ordering::SeqCst);
+            return Err(TransportFailure::Connection);
+        }
+        self.inner.post_form(address, form, limits)
+    }
 }
 
 /// The injected clock, shared with the test so that it can advance it.
@@ -174,6 +188,10 @@ impl Clock for SharedClock {
 }
 
 pub type RealValidator = JwtValidator<FetchedKeySource<Blockable, SharedClock>>;
+
+/// The real validator with the real introspection of the issuers that declare it (IDN-9).
+pub type IntrospectingValidator =
+    JwtValidator<FetchedKeySource<Blockable, SharedClock>, Introspector<Blockable, SharedClock>>;
 
 /// A validator with the real key source and the real HTTP client, and handles on both.
 pub struct Harness {
@@ -204,6 +222,24 @@ impl Harness {
             transport,
             clock,
         }
+    }
+
+    /// The validator of the issuers `tables`, which also introspects with the client secret of
+    /// each issuer in `secrets`.
+    pub fn introspecting(
+        tables: &[String],
+        secrets: &BTreeMap<IssuerId, ClientSecret>,
+    ) -> IntrospectingValidator {
+        let harness = Self::new(tables);
+        let settings = settings(tables);
+        let introspector = Introspector::new(
+            &settings,
+            secrets,
+            harness.transport,
+            harness.clock,
+            DevelopmentMode::Enabled,
+        );
+        harness.validator.with_introspection(introspector)
     }
 
     /// Validates `token` as a bearer token, one second after it was issued.

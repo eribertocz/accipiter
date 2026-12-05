@@ -73,7 +73,9 @@ impl Check {
 
     /// The check that `rejection` fails. Keys unavailable fail `key` and a token not yet valid
     /// fails `validity` (IDN-13.4); the `DPoP` scheme without `DPoP`, which the simulator never
-    /// presents, fails `format`.
+    /// presents, fails `format`. The simulator validates without introspection (IDN-9), so a
+    /// token inactive or an introspection unavailable never reaches it; both are named `sender`,
+    /// the last check before introspection runs.
     #[must_use]
     pub const fn of(rejection: IdentityRejection) -> Self {
         match rejection {
@@ -89,7 +91,9 @@ impl Check {
             IdentityRejection::SubjectInvalid => Self::Subject,
             IdentityRejection::TokenType => Self::Type,
             IdentityRejection::MachineNotAllowed => Self::Machine,
-            IdentityRejection::SenderProofInvalid => Self::Sender,
+            IdentityRejection::SenderProofInvalid
+            | IdentityRejection::TokenInactive
+            | IdentityRejection::IntrospectionUnavailable => Self::Sender,
         }
     }
 }

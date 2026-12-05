@@ -40,6 +40,11 @@ pub enum IdentityRejection {
     /// A DPoP-bound token without a valid proof, or a token without `cnf` where the issuer
     /// requires `DPoP` (IDN-10.1, IDN-10.3, IDN-10.4).
     SenderProofInvalid,
+    /// The introspection endpoint answered that the token is not `active = true` (IDN-9.1).
+    TokenInactive,
+    /// The introspection endpoint gave no answer, or not a JSON object with a boolean `active`
+    /// (IDN-9.3, IDN-9.5).
+    IntrospectionUnavailable,
     /// The `DPoP` scheme for an issuer that does not declare `sender_constraint = "dpop"`: like
     /// any other scheme, it carries no token (IDN-1.5).
     TokenMissing,
@@ -65,6 +70,8 @@ impl IdentityRejection {
             Self::KeysUnavailable => "ACC_IDN_KEYS_UNAVAILABLE",
             Self::MachineNotAllowed => "ACC_IDN_MACHINE_NOT_ALLOWED",
             Self::SenderProofInvalid => "ACC_IDN_SENDER_PROOF_INVALID",
+            Self::TokenInactive => "ACC_IDN_TOKEN_INACTIVE",
+            Self::IntrospectionUnavailable => "ACC_IDN_INTROSPECTION_UNAVAILABLE",
             Self::TokenMissing => "ACC_IDN_TOKEN_MISSING",
         }
     }
@@ -123,6 +130,8 @@ mod tests {
             IdentityRejection::KeysUnavailable,
             IdentityRejection::MachineNotAllowed,
             IdentityRejection::SenderProofInvalid,
+            IdentityRejection::TokenInactive,
+            IdentityRejection::IntrospectionUnavailable,
             IdentityRejection::TokenMissing,
         ];
         for rejection in rejections {
