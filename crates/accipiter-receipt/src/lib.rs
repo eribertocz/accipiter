@@ -1,5 +1,31 @@
 //! Build, sign and verify receipts; the result fingerprint.
+//!
+//! - [`fingerprint`]: the result fingerprint `acc-fp1` (RCP-3).
+//! - [`user_receipt`]: the user-level receipt of a result (RCP-1, RCP-2), from
+//!   [`ReceiptInputs`].
+//! - [`ReceiptSigner`]: signs a receipt as a JWS with the one key it holds (RCP-1.5, RCP-4.1),
+//!   after recording that key in the history of the durable place (RCP-4.3); without that
+//!   record no receipt is signed and no result may be delivered (RCP-4.7).
+//! - [`receipt_key_set`]: the JWKS document of every key that has signed (RCP-4.3, RCP-4.4).
 
 #![forbid(unsafe_code)]
 
+mod base64url;
+mod error;
 pub mod fingerprint;
+mod jws;
+mod key;
+mod key_set;
+mod signer;
+mod time;
+mod user_receipt;
+
+pub use error::ReceiptError;
+pub use jws::{ALGORITHM, RECEIPT_TYPE};
+pub use key::{KeyRejected, ReceiptKey};
+pub use key_set::receipt_key_set;
+pub use signer::ReceiptSigner;
+pub use user_receipt::{
+    ColumnMeaning, EngineVersion, PERMISSIONS_NOTICE, Publication, ReceiptInputs, StartRecord,
+    data_versions_hash, user_receipt,
+};

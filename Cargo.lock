@@ -194,6 +194,7 @@ dependencies = [
  "accipiter-ports",
  "aws-lc-rs",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]
