@@ -45,7 +45,7 @@ lock file of the repository is the source of truth.
 | Arrow | `arrow` | 60, the version the pinned `duckdb` uses | Apache Arrow | Yes, with a note (TEC-3.5) |
 | SQL door | `arrow-flight` (`flight-sql`) | The version of `arrow` | Apache Arrow | Yes |
 | MCP door | `rmcp` | 3.x | MCP project (official SDK) | Yes, with a risk (TEC-3.3) |
-| DuckDB | `duckdb` (without default features; `bundled`, `icu`, `parquet`, `httpfs`) | The one Menura pins (1.20000.2 for Menura 1.2.2) | DuckDB project | Yes |
+| DuckDB | `duckdb` (without default features; `bundled`, `icu`, `parquet`) | The one Menura pins (1.20000.2 for Menura 1.2.2) | DuckDB project | Yes |
 | ClickHouse | `clickhouse` | 0.15 | ClickHouse | Yes |
 | Semantic compiler | `menura-core` | 1.2.2 (git tag `v1.2.2`, commit `eee4a1b059b37b569ba2580816ba82cced80f5be`) | Own project; not on crates.io (TEC-2.4) | — |
 | In-memory cache | `moka` | 0.12 | moka-rs organization; used by crates.io | Yes, by wide use |
