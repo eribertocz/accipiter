@@ -1,8 +1,11 @@
-//! Storage places (OPS-2), Accipiter's own S3 client (TEC-4.3) and the secrets directory
-//! (OPS-4.1).
+//! Storage places (OPS-2), Accipiter's own S3 client (TEC-4.3), the secrets directory
+//! (OPS-4.1) and the check that a directory is private (TEC-1.7, EXD-3.5).
 
 #![forbid(unsafe_code)]
 
 pub mod places;
+mod private_directory;
 pub mod s3;
 pub mod secrets;
+
+pub use private_directory::PlatformDirectoryCheck;

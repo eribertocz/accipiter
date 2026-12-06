@@ -1,6 +1,6 @@
 //! The constraints of identity, of the API door and of the telemetry endpoint, and the settings
 //! they build (IDN-2, IDN-9.5, IDN-11.2, IDN-12.3, IDN-12.4, API-1.4, API-2.2, API-2.6,
-//! ADM-2.12, OPS-4.1, OPS-5.1).
+//! ADM-2.12, OPS-4.1, OPS-5.1, EXD-1.6).
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -9,6 +9,7 @@ use accipiter_door_api::{
     AllowedOrigins, ApiDoorSettings, DoorSwitch, ForwardedForHeader, ResourceMetadata,
     SettingsError, Transport,
 };
+use accipiter_executor_duckdb::ExecutorSettings;
 use accipiter_identity::{Environment, IdentitySettings, RawIdentitySection};
 use toml::{Table, Value};
 
@@ -44,8 +45,11 @@ pub fn build(table: &Table) -> Result<Configuration, Vec<Found>> {
     let door = door(table, metadata, &mut found);
     let telemetry = telemetry(table, &mut found);
     let secrets_directory = secrets_directory(table, identity.as_ref(), &mut found);
-    match (identity, door) {
-        (Some(identity), Some(door)) if found.is_empty() => Ok(Configuration {
+    // The executor is checked here, so that a mode EXD-1.6 forbids stops the start; its
+    // settings are handed to it when `serve` starts it.
+    let executor: Option<ExecutorSettings> = super::executor::executor(table, &mut found);
+    match (identity, door, executor) {
+        (Some(identity), Some(door), Some(_)) if found.is_empty() => Ok(Configuration {
             identity,
             door,
             telemetry,

@@ -100,6 +100,8 @@ client_codes! {
         "Storage is full. Try again later.";
     OpsStorageUnavailable => "ACC_OPS_STORAGE_UNAVAILABLE", Unavailable,
         "Storage is unavailable. Try again later.";
+    ExdWorkerLost => "ACC_EXD_WORKER_LOST", Internal,
+        "The query worker stopped unexpectedly.";
 }
 
 impl ErrorCode {
@@ -258,6 +260,9 @@ pub enum StartupCode {
     /// `ACC_OPS_CONDITIONAL_WRITE_UNSUPPORTED` (OPS-2.3): the durable store does not honor
     /// conditional writes.
     OpsConditionalWriteUnsupported,
+    /// `ACC_EXD_ENGINE_VERSION` (EXD-2.2): the engine of a worker process is not the expected
+    /// version.
+    ExdEngineVersion,
 }
 
 impl StartupCode {
@@ -267,6 +272,7 @@ impl StartupCode {
         Self::OpsSecretsPermissions,
         Self::OpsSealsNotSeparate,
         Self::OpsConditionalWriteUnsupported,
+        Self::ExdEngineVersion,
     ];
 
     /// The text of the code, as the registry writes it.
@@ -277,6 +283,7 @@ impl StartupCode {
             Self::OpsSecretsPermissions => "ACC_OPS_SECRETS_PERMISSIONS",
             Self::OpsSealsNotSeparate => "ACC_OPS_SEALS_NOT_SEPARATE",
             Self::OpsConditionalWriteUnsupported => "ACC_OPS_CONDITIONAL_WRITE_UNSUPPORTED",
+            Self::ExdEngineVersion => "ACC_EXD_ENGINE_VERSION",
         }
     }
 
@@ -290,6 +297,7 @@ impl StartupCode {
             Self::OpsConditionalWriteUnsupported => {
                 "The durable store does not support conditional writes."
             }
+            Self::ExdEngineVersion => "The version of the data store engine is not supported.",
         }
     }
 }

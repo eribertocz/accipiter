@@ -14,5 +14,8 @@ path = "src/main.rs"
 [dependencies]
 accipiter-executor-duckdb.workspace = true
 
+[dev-dependencies]
+tracing.workspace = true
+
 [lints]
 workspace = true

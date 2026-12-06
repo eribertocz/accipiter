@@ -1,0 +1,298 @@
+//! EXD-2 and EXD-3 on a real engine, opened in this process.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::num::NonZeroU32;
+use std::path::PathBuf;
+
+use duckdb::types::Value;
+
+use super::*;
+use crate::preparation::{EXTENSIONS, LaneResources};
+
+/// The settings that the steps of EXD-3.2 and EXD-3.3 set after opening.
+const STEP_SETTINGS: [&str; 3] = [
+    "allowed_directories",
+    "enable_external_access",
+    "lock_configuration",
+];
+
+/// The part of the engine that `DuckDB` builds as a statically linked extension of its own:
+/// its core functions, present in every build. It is not one of the extensions of EXD-2.4.
+const ENGINE_CORE: &str = "core_functions";
+
+/// An engine opened with the settings of `preparation` only, without the steps of EXD-3.2.
+fn opened_without_steps(preparation: &Preparation) -> Connection {
+    let config = preparation
+        .opening_settings()
+        .into_iter()
+        .try_fold(Config::default(), |config, (name, value)| {
+            config.with(name, &value)
+        })
+        .unwrap();
+    Connection::open_in_memory_with_flags(config).unwrap()
+}
+
+fn temporary(test: &str) -> PathBuf {
+    let path = std::env::temp_dir().join(format!("accipiter-engine-{}-{test}", std::process::id()));
+    let _ = fs::remove_dir_all(&path);
+    fs::create_dir_all(&path).unwrap();
+    path
+}
+
+fn preparation(test: &str) -> Preparation {
+    Preparation::new(
+        LaneResources::new(256 << 20, NonZeroU32::new(2).unwrap(), 64 << 20),
+        temporary(test),
+        Vec::new(),
+    )
+}
+
+fn opened(test: &str) -> Engine {
+    Engine::open(&preparation(test), EXPECTED_ENGINE_VERSION).unwrap()
+}
+
+fn text(engine: &Engine, sql: &str) -> String {
+    engine
+        .connection()
+        .query_row(sql, [], |row| row.get::<_, String>(0))
+        .unwrap()
+}
+
+fn texts(connection: &Connection, sql: &str) -> Vec<String> {
+    let mut statement = connection.prepare(sql).unwrap();
+    statement
+        .query_map([], |row| row.get::<_, String>(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+fn fails(engine: &Engine, sql: &str) -> bool {
+    engine.connection().execute_batch(sql).is_err()
+}
+
+fn settings(connection: &Connection) -> BTreeMap<String, Value> {
+    let mut statement = connection
+        .prepare("SELECT name, value FROM duckdb_settings()")
+        .unwrap();
+    statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+#[test]
+fn exd_2_1_the_engine_is_the_one_compiled_in() {
+    let engine = opened("compiled");
+    assert_eq!(engine.version().unwrap(), EXPECTED_ENGINE_VERSION);
+    assert_eq!(
+        text(&engine, "SELECT library_version FROM pragma_version()"),
+        EXPECTED_ENGINE_VERSION
+    );
+}
+
+#[test]
+fn exd_2_2_another_engine_version_does_not_open() {
+    let failure = Engine::open(&preparation("version"), "v0.0.1").unwrap_err();
+    assert_eq!(
+        failure,
+        OpenFailure::EngineVersion(EXPECTED_ENGINE_VERSION.to_owned())
+    );
+}
+
+#[test]
+fn exd_2_3_no_extension_is_installed_or_loaded_by_a_query() {
+    let engine = opened("install");
+    for sql in [
+        "INSTALL json",
+        "LOAD json",
+        "INSTALL httpfs",
+        "LOAD httpfs",
+        "FORCE INSTALL icu",
+        "SET autoinstall_known_extensions = true",
+        "SET autoload_known_extensions = true",
+        "SELECT * FROM read_json('x.json')",
+    ] {
+        assert!(fails(&engine, sql), "{sql}");
+    }
+    assert_eq!(
+        text(
+            &engine,
+            "SELECT current_setting('autoinstall_known_extensions')::VARCHAR"
+        ),
+        "false"
+    );
+    assert_eq!(
+        text(
+            &engine,
+            "SELECT current_setting('autoload_known_extensions')::VARCHAR"
+        ),
+        "false"
+    );
+}
+
+#[test]
+fn exd_2_4_the_extensions_present_are_exactly_icu_and_parquet() {
+    let connection = opened_without_steps(&preparation("extensions"));
+    let present = texts(
+        &connection,
+        "SELECT extension_name FROM duckdb_extensions() \
+         WHERE loaded OR installed ORDER BY extension_name",
+    );
+    let mut expected = vec![ENGINE_CORE];
+    expected.extend(EXTENSIONS);
+    assert_eq!(present, expected);
+    let linked = texts(
+        &connection,
+        "SELECT DISTINCT install_mode FROM duckdb_extensions() WHERE loaded OR installed",
+    );
+    assert_eq!(linked, ["STATICALLY_LINKED"]);
+}
+
+#[test]
+fn exd_2_5_time_zones_come_from_the_icu_of_the_engine() {
+    let engine = opened("time-zones");
+    let converted = text(
+        &engine,
+        "SELECT strftime(timezone('America/La_Paz', TIMESTAMPTZ '2026-01-01 12:00:00+00'), \
+         '%Y-%m-%d %H:%M')",
+    );
+    assert_eq!(converted, "2026-01-01 08:00");
+}
+
+#[test]
+fn exd_3_1_memory_threads_and_temporary_directory_come_from_the_lane() {
+    let preparation = preparation("lane");
+    let engine = Engine::open(&preparation, EXPECTED_ENGINE_VERSION).unwrap();
+    assert_eq!(
+        text(&engine, "SELECT current_setting('threads')::VARCHAR"),
+        "2"
+    );
+    assert_eq!(
+        text(&engine, "SELECT current_setting('memory_limit')::VARCHAR"),
+        "256.0 MiB"
+    );
+    assert_eq!(
+        text(
+            &engine,
+            "SELECT current_setting('max_temp_directory_size')::VARCHAR"
+        ),
+        "64.0 MiB"
+    );
+    assert_eq!(
+        PathBuf::from(text(
+            &engine,
+            "SELECT current_setting('temp_directory')::VARCHAR"
+        )),
+        *preparation.temporary_directory()
+    );
+}
+
+#[test]
+fn exd_3_2_external_access_is_off_and_only_the_allowed_directories_are_read() {
+    let preparation = preparation("access");
+    let engine = Engine::open(&preparation, EXPECTED_ENGINE_VERSION).unwrap();
+    assert_eq!(
+        text(
+            &engine,
+            "SELECT current_setting('enable_external_access')::VARCHAR"
+        ),
+        "false"
+    );
+    let outside = temporary("access-outside").join("rows.csv");
+    fs::write(&outside, "n\n1\n").unwrap();
+    let inside = preparation.temporary_directory().join("rows.csv");
+    fs::write(&inside, "n\n1\n").unwrap();
+    let read = |path: &PathBuf| {
+        format!(
+            "SELECT count(*) FROM read_csv('{}')",
+            path.to_string_lossy().replace('\'', "''")
+        )
+    };
+    assert!(fails(&engine, &read(&outside)));
+    assert!(!fails(&engine, &read(&inside)));
+}
+
+#[test]
+fn exd_3_3_the_configuration_is_locked() {
+    let engine = opened("locked");
+    assert_eq!(
+        text(
+            &engine,
+            "SELECT current_setting('lock_configuration')::VARCHAR"
+        ),
+        "true"
+    );
+    for sql in [
+        "SET memory_limit = '1GB'",
+        "SET threads = 8",
+        "SET enable_external_access = true",
+        "SET allowed_directories = ['/']",
+        "SET lock_configuration = false",
+        "SET TimeZone = 'UTC'",
+    ] {
+        assert!(fails(&engine, sql), "{sql}");
+    }
+}
+
+#[test]
+fn exd_3_4_no_setting_that_affects_results_is_set() {
+    let preparation = preparation("settings");
+    let names: Vec<&str> = preparation
+        .opening_settings()
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "autoinstall_known_extensions",
+            "autoload_known_extensions",
+            "allow_community_extensions",
+            "allow_unsigned_extensions",
+            "memory_limit",
+            "threads",
+            "temp_directory",
+            "max_temp_directory_size",
+        ]
+    );
+    let engine = Engine::open(&preparation, EXPECTED_ENGINE_VERSION).unwrap();
+    let prepared = settings(engine.connection());
+    let opened = settings(&opened_without_steps(&preparation));
+    let defaults = settings(&Connection::open_in_memory().unwrap());
+    for (name, value) in &opened {
+        if !STEP_SETTINGS.contains(&name.as_str()) {
+            assert_eq!(prepared.get(name), Some(value), "{name}");
+        }
+    }
+    for name in [
+        "TimeZone",
+        "Calendar",
+        "default_collation",
+        "default_null_order",
+        "default_order",
+        "integer_division",
+    ] {
+        assert_eq!(prepared.get(name), defaults.get(name), "{name}");
+    }
+}
+
+#[test]
+fn exd_3_6_the_working_database_is_in_memory_and_empty() {
+    let engine = opened("empty");
+    let databases = texts(
+        engine.connection(),
+        "SELECT coalesce(path, '<memory>') FROM duckdb_databases() WHERE NOT internal",
+    );
+    assert_eq!(databases, ["<memory>"]);
+    for sql in [
+        "SELECT count(*)::VARCHAR FROM duckdb_tables()",
+        "SELECT count(*)::VARCHAR FROM duckdb_views() WHERE NOT internal",
+        "SELECT count(*)::VARCHAR FROM duckdb_functions() WHERE NOT internal",
+        "SELECT count(*)::VARCHAR FROM duckdb_sequences()",
+    ] {
+        assert_eq!(text(&engine, sql), "0", "{sql}");
+    }
+}

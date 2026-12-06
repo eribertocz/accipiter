@@ -9,6 +9,8 @@ mod base64;
 mod error;
 mod pem;
 mod permissions;
+
+pub(crate) use permissions::is_private;
 mod values;
 
 use std::path::{Component, Path, PathBuf};

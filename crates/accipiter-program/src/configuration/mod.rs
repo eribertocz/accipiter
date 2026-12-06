@@ -1,6 +1,7 @@
 //! The configuration: its schema, the validation of its files and the report of
 //! `accipiter check` (ADM-2).
 
+mod executor;
 mod form;
 mod key_path;
 mod merged;
