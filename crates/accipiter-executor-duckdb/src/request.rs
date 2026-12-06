@@ -1,0 +1,68 @@
+//! One execution, as the request path asks for it: a plan, the adopted publication, the limits
+//! of the request and its cancellation; and what both modes do before and after the engine
+//! (EXD-4.1, EXD-4.7, EXD-5.5).
+
+use accipiter_ports::{Clock, ExecutionLimits};
+use arrow::array::RecordBatch;
+use arrow::datatypes::SchemaRef;
+
+use crate::failure::ExecutionError;
+use crate::messages::{EffectiveLimits, WorkerQuery};
+use crate::meter::Cancellation;
+use crate::plan::ExecutablePlan;
+use crate::publication::{Publication, SourceKeys, sources_for};
+use crate::results::{conform, result_schema};
+
+/// One execution of a plan.
+#[derive(Debug, Clone, Copy)]
+pub struct ExecutionRequest<'a> {
+    /// The plan, as Menura compiled it.
+    pub plan: &'a ExecutablePlan,
+    /// The publication adopted for the request (PRI-8).
+    pub publication: &'a Publication,
+    /// The limits of the execution, from the limits component (LIM-1.1, LIM-6.1).
+    pub limits: &'a ExecutionLimits,
+    /// Its cancellation (EXD-6.3).
+    pub cancellation: &'a Cancellation,
+    /// The keys of encrypted sources (EXD-4.13).
+    pub keys: &'a dyn SourceKeys,
+}
+
+/// What the engine receives for `request` (EXD-1.3) and the schema its result must have
+/// (EXD-5.5).
+///
+/// # Errors
+///
+/// The errors of [`sources_for`], and [`ExecutionError::ResultSchemaMismatch`] for a result
+/// column with no Arrow type.
+pub fn prepare(
+    request: &ExecutionRequest<'_>,
+    clock: &dyn Clock,
+) -> Result<(WorkerQuery, SchemaRef), ExecutionError> {
+    let plan = request.plan;
+    let publication = sources_for(
+        request.publication,
+        &plan.needed_sources(),
+        &plan.data_source,
+        clock.now_utc(),
+        request.keys,
+    )?;
+    let schema =
+        result_schema(&plan.result_schema).map_err(|_| ExecutionError::ResultSchemaMismatch)?;
+    let query = WorkerQuery {
+        sql: plan.sql.clone(),
+        parameters: plan.parameters.clone(),
+        limits: EffectiveLimits::from(request.limits),
+        publication,
+    };
+    Ok((query, schema))
+}
+
+/// `batch` with the types of `schema` (EXD-5.5, REC-8.5).
+///
+/// # Errors
+///
+/// [`ExecutionError::ResultSchemaMismatch`] when it does not match.
+pub fn conformed(batch: &RecordBatch, schema: &SchemaRef) -> Result<RecordBatch, ExecutionError> {
+    conform(batch, schema).map_err(|_| ExecutionError::ResultSchemaMismatch)
+}

@@ -2,126 +2,21 @@
 
 #![cfg(test)]
 
+mod common;
+
 use std::fs;
-use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use accipiter_executor_duckdb::{
-    Clock, DirectoryNotPrivate, EXPECTED_ENGINE_VERSION, EffectiveLimits, ExecutionError,
-    ExecutorStartFailure, InProcessEngine, LaneResources, MonotonicInstant, PoolDeclaration,
-    PrivateDirectoryCheck, RecordBatch, Recycling, UtcTimestamp, WorkerPool, WorkerQuery,
+    DirectoryNotPrivate, EXPECTED_ENGINE_VERSION, ExecutionError, ExecutorStartFailure,
+    FailureCode, PrivateDirectoryCheck, WorkerPool,
 };
-
-/// A monotonic clock moved by hand.
-#[derive(Debug, Default)]
-struct HandClock(AtomicU64);
-
-impl HandClock {
-    fn advance(&self, seconds: u64) {
-        self.0.fetch_add(seconds, Ordering::SeqCst);
-    }
-}
-
-impl Clock for HandClock {
-    fn now_utc(&self) -> UtcTimestamp {
-        UtcTimestamp::from_unix_nanoseconds(0)
-    }
-
-    fn now_monotonic(&self) -> MonotonicInstant {
-        MonotonicInstant::from_origin(Duration::from_secs(self.0.load(Ordering::SeqCst)))
-    }
-}
-
-/// Creates directories and takes every one as private; the real check is tested in
-/// `accipiter-storage`.
-#[derive(Debug)]
-struct Directories;
-
-impl PrivateDirectoryCheck for Directories {
-    fn create(&self, path: &Path) -> Result<(), DirectoryNotPrivate> {
-        fs::create_dir_all(path).map_err(|_| DirectoryNotPrivate)
-    }
-
-    fn check(&self, _path: &Path) -> Result<(), DirectoryNotPrivate> {
-        Ok(())
-    }
-}
-
-fn root(test: &str) -> PathBuf {
-    let path =
-        std::env::temp_dir().join(format!("accipiter-workers-{}-{test}", std::process::id()));
-    let _ = fs::remove_dir_all(&path);
-    fs::create_dir_all(&path).unwrap();
-    path
-}
-
-fn declaration(test: &str, workers: usize, max_queries: u64) -> PoolDeclaration {
-    PoolDeclaration {
-        program: PathBuf::from(env!("CARGO_BIN_EXE_accipiter-worker")),
-        workers: NonZeroUsize::new(workers).unwrap(),
-        resources: resources(),
-        temporary_root: root(test),
-        source_locations: Vec::new(),
-        recycling: Recycling::new(
-            NonZeroU64::new(max_queries).unwrap(),
-            Duration::from_secs(3600),
-        ),
-    }
-}
-
-fn resources() -> LaneResources {
-    LaneResources::new(256 << 20, NonZeroU32::new(1).unwrap(), 64 << 20)
-}
-
-fn pool(test: &str, workers: usize, max_queries: u64) -> (WorkerPool, Arc<HandClock>) {
-    let clock = Arc::new(HandClock::default());
-    let pool = WorkerPool::start(
-        declaration(test, workers, max_queries),
-        &Directories,
-        clock.clone(),
-    )
-    .unwrap();
-    (pool, clock)
-}
-
-fn query(sql: &str) -> WorkerQuery {
-    WorkerQuery {
-        sql: sql.to_owned(),
-        parameters: Vec::new(),
-        limits: EffectiveLimits {
-            timeout_seconds: 30,
-            max_rows: 1_000_000,
-            max_result_bytes: 512 << 20,
-            memory_bytes: 256 << 20,
-        },
-        publication: "publication-1".to_owned(),
-    }
-}
-
-fn rows(batches: &[RecordBatch]) -> usize {
-    batches.iter().map(RecordBatch::num_rows).sum()
-}
-
-/// Ends the process `process_id`, as an operator or the system would.
-fn kill(process_id: u32) {
-    let status = if cfg!(windows) {
-        std::process::Command::new("taskkill")
-            .args(["/F", "/PID", &process_id.to_string()])
-            .output()
-            .unwrap()
-            .status
-    } else {
-        std::process::Command::new("kill")
-            .args(["-9", &process_id.to_string()])
-            .output()
-            .unwrap()
-            .status
-    };
-    assert!(status.success());
-}
+use common::{
+    Context, Directories, HandClock, bigint, declaration, in_process, integer, kill, pool, rows,
+    run, run_in_process, simple, text,
+};
 
 #[test]
 fn exd_1_1_queries_run_in_worker_processes() {
@@ -129,7 +24,11 @@ fn exd_1_1_queries_run_in_worker_processes() {
     let ids = pool.process_ids();
     assert_eq!(ids.len(), 1);
     assert_ne!(ids[0], std::process::id());
-    let batches = pool.execute(&query("SELECT 42 AS answer")).unwrap();
+    let batches = run(
+        &pool,
+        &simple("SELECT 42 AS answer", &[("answer", integer(), false)]),
+    )
+    .unwrap();
     assert_eq!(rows(&batches), 1);
 }
 
@@ -141,8 +40,11 @@ fn exd_1_2_each_process_runs_one_query_at_a_time() {
         .map(|_| {
             let pool = Arc::clone(&pool);
             std::thread::spawn(move || {
-                pool.execute(&query("SELECT count(*) FROM range(3000000)"))
-                    .map(|batches| rows(&batches))
+                let plan = simple(
+                    "SELECT count(*) AS n FROM range(3000000)",
+                    &[("n", bigint(), false)],
+                );
+                run(&pool, &plan).map(|batches| rows(&batches))
             })
         })
         .collect();
@@ -155,11 +57,11 @@ fn exd_1_2_each_process_runs_one_query_at_a_time() {
 #[test]
 fn exd_1_4_results_travel_as_arrow_batches() {
     let (pool, _) = pool("arrow", 1, 100);
-    let batches = pool
-        .execute(&query(
-            "SELECT range AS n, 'x' || range AS label FROM range(5000)",
-        ))
-        .unwrap();
+    let plan = simple(
+        "SELECT range AS n, 'x' || range AS label FROM range(5000)",
+        &[("n", bigint(), false), ("label", text(), false)],
+    );
+    let batches = run(&pool, &plan).unwrap();
     assert_eq!(rows(&batches), 5000);
     let schema = batches[0].schema();
     let names: Vec<&str> = schema
@@ -178,23 +80,27 @@ fn exd_1_5_a_lost_process_fails_the_request_and_is_replaced() {
     let running = {
         let pool = Arc::clone(&pool);
         std::thread::spawn(move || {
-            pool.execute(&query(
-                "SELECT count(*) FROM range(100000000000) AS a WHERE a.range % 7 = 3",
-            ))
+            run(
+                &pool,
+                &simple(
+                    "SELECT count(*) AS n FROM range(100000000000) AS a WHERE a.range % 7 = 3",
+                    &[("n", bigint(), false)],
+                ),
+            )
         })
     };
     std::thread::sleep(Duration::from_millis(500));
     kill(lost);
     let outcome = running.join().unwrap();
     assert_eq!(outcome.unwrap_err(), ExecutionError::WorkerLost);
-    assert_eq!(
-        ExecutionError::WorkerLost.code().text(),
-        "ACC_EXD_WORKER_LOST"
-    );
+    assert!(matches!(
+        ExecutionError::WorkerLost.code(),
+        Some(FailureCode::Accipiter(code)) if code.text() == "ACC_EXD_WORKER_LOST"
+    ));
     let replaced = pool.process_ids();
     assert_eq!(replaced.len(), 1);
     assert_ne!(replaced[0], lost);
-    assert_eq!(rows(&pool.execute(&query("SELECT 1")).unwrap()), 1);
+    assert_eq!(rows(&run(&pool, &one()).unwrap()), 1);
 }
 
 #[test]
@@ -205,8 +111,7 @@ fn exd_1_5_the_lost_process_raises_the_worker_lost_alarm() {
     let lost = pool.process_ids()[0];
     kill(lost);
     std::thread::sleep(Duration::from_millis(200));
-    let outcome =
-        tracing::subscriber::with_default(subscriber, || pool.execute(&query("SELECT 1")));
+    let outcome = tracing::subscriber::with_default(subscriber, || run(&pool, &one()));
     assert_eq!(outcome.unwrap_err(), ExecutionError::WorkerLost);
     assert_eq!(
         *captured.lock().unwrap(),
@@ -220,21 +125,22 @@ fn exd_1_5_the_lost_process_raises_the_worker_lost_alarm() {
 
 #[test]
 fn exd_1_6_in_process_runs_inside_the_main_process() {
-    let engine =
-        InProcessEngine::start(resources(), &root("in-process"), Vec::new(), &Directories).unwrap();
-    let batches = engine.execute(&query("SELECT 7 AS n")).unwrap();
-    assert_eq!(rows(&batches), 1);
-    let failure = engine.execute(&query("SELECT broken FROM")).unwrap_err();
-    assert_eq!(failure, ExecutionError::Engine);
+    let engine = in_process("in-process", Arc::new(HandClock::default()));
+    let context = Context::default();
+    let plan = simple("SELECT 7 AS n", &[("n", integer(), false)]);
+    assert_eq!(rows(&run_in_process(&engine, &plan, &context).unwrap()), 1);
+    let broken = simple("SELECT broken FROM", &[("n", integer(), false)]);
+    let failure = run_in_process(&engine, &broken, &context).unwrap_err();
+    assert!(matches!(failure, ExecutionError::Engine(_)));
 }
 
 #[test]
 fn exd_1_7_a_process_is_replaced_after_its_queries() {
     let (pool, _) = pool("max-queries", 1, 2);
     let first = pool.process_ids()[0];
-    pool.execute(&query("SELECT 1")).unwrap();
+    run(&pool, &one()).unwrap();
     assert_eq!(pool.process_ids(), [first]);
-    pool.execute(&query("SELECT 1")).unwrap();
+    run(&pool, &one()).unwrap();
     let second = pool.process_ids()[0];
     assert_ne!(second, first);
 }
@@ -243,10 +149,10 @@ fn exd_1_7_a_process_is_replaced_after_its_queries() {
 fn exd_1_7_a_process_is_replaced_after_its_lifetime() {
     let (pool, clock) = pool("lifetime", 1, 100);
     let first = pool.process_ids()[0];
-    pool.execute(&query("SELECT 1")).unwrap();
+    run(&pool, &one()).unwrap();
     assert_eq!(pool.process_ids(), [first]);
     clock.advance(3600);
-    pool.execute(&query("SELECT 1")).unwrap();
+    run(&pool, &one()).unwrap();
     assert_ne!(pool.process_ids()[0], first);
 }
 
@@ -277,7 +183,7 @@ fn exd_3_5_the_temporary_directory_is_emptied_at_start_and_end() {
     let pool =
         WorkerPool::start(declaration, &Directories, Arc::new(HandClock::default())).unwrap();
     assert_eq!(fs::read_dir(&directory).unwrap().count(), 0);
-    pool.execute(&query("SELECT 1")).unwrap();
+    run(&pool, &one()).unwrap();
     fs::write(directory.join("written-meanwhile"), b"y").unwrap();
     drop(pool);
     assert_eq!(fs::read_dir(&directory).unwrap().count(), 0);
@@ -302,6 +208,10 @@ fn exd_3_5_a_temporary_directory_that_is_not_private_stops_the_start() {
     )
     .unwrap_err();
     assert_eq!(failure, ExecutorStartFailure::TemporaryDirectoryNotPrivate);
+}
+
+fn one() -> accipiter_executor_duckdb::ExecutablePlan {
+    simple("SELECT 1 AS n", &[("n", integer(), false)])
 }
 
 /// Records the fields of every metric event.

@@ -1,4 +1,4 @@
-//! `DuckDB` executor and its worker processes (EXD-1 to EXD-3).
+//! `DuckDB` executor and its worker processes (EXD-1 to EXD-6, EXD-8).
 //!
 //! The engine is compiled into the binary at the version Menura pins, with the extensions of
 //! EXD-2.4 only ([`EXPECTED_ENGINE_VERSION`], [`EXTENSIONS`]). It runs in worker processes, the
@@ -8,32 +8,58 @@
 //! ([`WorkerQuery`]) through its standard streams, and results travel back as Arrow batches
 //! (EXD-1.4). Each engine is prepared in the order of EXD-3.2 ([`Preparation`]).
 //!
-//! Attaching sources, binding parameters, limits during execution and the errors of the engine
-//! (EXD-4 to EXD-6) are not here yet.
+//! An execution ([`ExecutionRequest`]) attaches, read-only, the databases of the adopted
+//! publication the plan needs ([`Publication`], EXD-4), sends the SQL of the plan unchanged
+//! with its parameters bound by position (EXD-5.1 to EXD-5.3), delivers the result as Arrow
+//! batches with the types of the plan (EXD-5.4 to EXD-5.6), and is stopped over its rows, its
+//! time or on cancellation (EXD-6). Failures carry their code ([`ExecutionError`]).
 
 #![forbid(unsafe_code)]
 
 mod channel;
+mod con4;
 mod engine;
+mod engine_error;
 mod failure;
+#[cfg(feature = "fixtures")]
+pub mod fixtures;
 mod in_process;
+mod logical_type;
 mod messages;
+mod meter;
+mod parameters;
+mod plan;
 mod pool;
 mod preparation;
 mod process;
+mod publication;
+mod request;
+mod results;
+mod secret;
 mod settings;
+mod sources;
+mod statement;
 mod temporary;
 mod worker;
 
 pub use accipiter_ports::{
-    Clock, DirectoryNotPrivate, MonotonicInstant, PrivateDirectoryCheck, UtcTimestamp,
+    ByteSize, Clock, DirectoryNotPrivate, ExecutionLimits, MonotonicInstant, PrivateDirectoryCheck,
+    UtcTimestamp,
 };
 pub use arrow::array::RecordBatch;
 pub use engine::EXPECTED_ENGINE_VERSION;
-pub use failure::{ExecutionError, ExecutorStartFailure};
+pub use failure::{EngineMessage, ExecutionError, ExecutorStartFailure, FailureCode, RuntimeCode};
 pub use in_process::InProcessEngine;
+pub use logical_type::{LogicalType, TimestampPrecision};
 pub use messages::{EffectiveLimits, WorkerQuery};
+pub use meter::Cancellation;
+pub use plan::{ExecutablePlan, PlanParameter, ResultColumn};
 pub use pool::{PoolDeclaration, WorkerPool};
 pub use preparation::{EXTENSIONS, LaneResources, Preparation};
+pub use publication::{
+    AttachedDatabase, PinKind, Publication, PublicationSources, PublishedTable, SourceKeys,
+};
+pub use request::ExecutionRequest;
+pub use secret::SecretText;
 pub use settings::{Deployment, ExecutorMode, ExecutorSettings, InProcessNotAllowed, Recycling};
 pub use worker::{WorkerExit, serve};

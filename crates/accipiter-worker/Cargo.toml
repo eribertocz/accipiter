@@ -15,6 +15,10 @@ path = "src/main.rs"
 accipiter-executor-duckdb.workspace = true
 
 [dev-dependencies]
+accipiter-executor-duckdb = { workspace = true, features = ["fixtures"] }
+arrow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 tracing.workspace = true
 
 [lints]
