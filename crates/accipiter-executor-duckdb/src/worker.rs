@@ -2,10 +2,14 @@
 //! the main process closes the channel (EXD-1.2, EXD-2.2, EXD-3).
 
 use std::io::{Read, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Sender, channel};
+
+use duckdb::InterruptHandle;
 
 use crate::channel::{ChannelError, Frame, read_frame, write_batch, write_message};
 use crate::engine::{Engine, ExecutionStop, OpenFailure};
-use crate::messages::{Order, QueryFailure, Report, StartRefusal, Started, WorkerQuery};
+use crate::messages::{Order, Report, StartRefusal, Started, WorkerQuery};
 use crate::temporary::empty_directory;
 
 /// How a worker process ended.
@@ -37,7 +41,7 @@ impl WorkerExit {
 /// temporary directory is emptied before (EXD-3.5). Then each query is executed alone (EXD-1.2)
 /// and its result written as Arrow batches (EXD-1.4). When the main process closes the channel,
 /// the engine is closed and the temporary directory emptied (EXD-3.5).
-pub fn serve(input: &mut impl Read, output: &mut impl Write) -> WorkerExit {
+pub fn serve(input: &mut (impl Read + Send), output: &mut impl Write) -> WorkerExit {
     let Ok(Some(Frame::Message(Order::Start(start)))) = read_frame::<Order>(input) else {
         return WorkerExit::ChannelBroken;
     };
@@ -45,7 +49,7 @@ pub fn serve(input: &mut impl Read, output: &mut impl Write) -> WorkerExit {
     if empty_directory(&temporary).is_err() {
         return refuse(output, StartRefusal::Preparation);
     }
-    let engine = match Engine::open(&start.preparation, &start.expected_engine_version) {
+    let mut engine = match Engine::open(&start.preparation, &start.expected_engine_version) {
         Ok(engine) => engine,
         Err(OpenFailure::EngineVersion(_)) => return refuse(output, StartRefusal::EngineVersion),
         Err(OpenFailure::Preparation) => return refuse(output, StartRefusal::Preparation),
@@ -60,7 +64,7 @@ pub fn serve(input: &mut impl Read, output: &mut impl Write) -> WorkerExit {
     if write_message(output, &Report::Started(started)).is_err() {
         return WorkerExit::ChannelBroken;
     }
-    let exit = queries(&engine, input, output);
+    let exit = queries(&mut engine, input, output);
     drop(engine);
     if empty_directory(&temporary).is_err() {
         return WorkerExit::ChannelBroken;
@@ -73,17 +77,60 @@ fn refuse(output: &mut impl Write, refusal: StartRefusal) -> WorkerExit {
     WorkerExit::Refused(refusal)
 }
 
-/// Executes the queries of the channel, one at a time, until it closes.
-fn queries(engine: &Engine, input: &mut impl Read, output: &mut impl Write) -> WorkerExit {
+/// Executes the queries of the channel, one at a time, until it closes. The channel is read on
+/// a thread of its own, so that a cancellation reaches the engine while a query runs
+/// (EXD-6.3).
+fn queries(
+    engine: &mut Engine,
+    input: &mut (impl Read + Send),
+    output: &mut impl Write,
+) -> WorkerExit {
+    let running = AtomicBool::new(false);
+    let interrupt = engine.interrupt_handle();
+    let (orders, received) = channel();
+    std::thread::scope(|scope| {
+        let (running_flag, handle) = (&running, &*interrupt);
+        let reader = scope.spawn(move || read_orders(input, &orders, running_flag, handle));
+        let mut exit = WorkerExit::Closed;
+        for query in received {
+            running.store(true, Ordering::SeqCst);
+            let answered = answer(engine, &query, output);
+            running.store(false, Ordering::SeqCst);
+            if answered.is_err() {
+                exit = WorkerExit::ChannelBroken;
+                break;
+            }
+        }
+        if exit == WorkerExit::Closed && reader.join().unwrap_or(Err(ChannelError::Broken)).is_err()
+        {
+            exit = WorkerExit::ChannelBroken;
+        }
+        exit
+    })
+}
+
+/// Reads the orders of the channel until it closes: a query goes to the loop, a cancellation
+/// interrupts the query that runs, if any.
+fn read_orders(
+    input: &mut (impl Read + Send),
+    orders: &Sender<WorkerQuery>,
+    running: &AtomicBool,
+    interrupt: &InterruptHandle,
+) -> Result<(), ChannelError> {
     loop {
-        match read_frame::<Order>(input) {
-            Ok(None) => return WorkerExit::Closed,
-            Ok(Some(Frame::Message(Order::Query(query)))) => {
-                if answer(engine, &query, output).is_err() {
-                    return WorkerExit::ChannelBroken;
+        match read_frame::<Order>(input)? {
+            None => return Ok(()),
+            Some(Frame::Message(Order::Query(query))) => {
+                if orders.send(query).is_err() {
+                    return Err(ChannelError::Broken);
                 }
             }
-            Ok(Some(_)) | Err(_) => return WorkerExit::ChannelBroken,
+            Some(Frame::Message(Order::Cancel)) => {
+                if running.load(Ordering::SeqCst) {
+                    interrupt.interrupt();
+                }
+            }
+            Some(_) => return Err(ChannelError::Broken),
         }
     }
 }
@@ -94,16 +141,12 @@ fn queries(engine: &Engine, input: &mut impl Read, output: &mut impl Write) -> W
 ///
 /// [`ChannelError`] when the channel breaks.
 pub fn answer(
-    engine: &Engine,
+    engine: &mut Engine,
     query: &WorkerQuery,
     output: &mut impl Write,
 ) -> Result<(), ChannelError> {
-    if !query.parameters.is_empty() {
-        let report = Report::Failed(QueryFailure::ParametersNotYetBound);
-        return write_message(output, &report);
-    }
     let mut deliver = |batch| write_batch(output, &batch);
-    match engine.execute(&query.sql, &mut deliver) {
+    match engine.execute(query, &mut deliver) {
         Ok(()) => write_message(output, &Report::Finished),
         Err(ExecutionStop::Failed(failure)) => write_message(output, &Report::Failed(failure)),
         Err(ExecutionStop::Delivery(error)) => Err(error),
