@@ -9,6 +9,7 @@ status (ERR-3). Menura codes are delivered unchanged and are not listed here (ER
 |---|---|---|---|
 | `ACC_ADM_CONFIG_INVALID` | `invalid_request`; Event (no error to the client) | ADM-2.3, ADM-2.5, ADM-2.11, The configuration is invalid. | [`behavior/admin/configuration.md`](../behavior/admin/configuration.md), [`behavior/errors.md`](../behavior/errors.md) |
 | `ACC_ADM_DRAINING` | `unavailable` | ADM-8.1 | [`behavior/admin/operations.md`](../behavior/admin/operations.md) |
+| `ACC_ADM_MODEL_ACTIVATION_CONFLICT` | `conflict`; Event (no error to the client) | ADM-3.5, Another change of the active model happened at the same time. Try again. | [`behavior/admin/models.md`](../behavior/admin/models.md), [`behavior/errors.md`](../behavior/errors.md) |
 | `ACC_ADM_MODEL_ACTIVE` | `conflict` | ADM-3.8 | [`behavior/admin/models.md`](../behavior/admin/models.md) |
 | `ACC_ADM_MODEL_INCOMPATIBLE` | `conflict`; Event (no error to the client) | ADM-3.4, The model is not compatible with the active data publication. | [`behavior/admin/models.md`](../behavior/admin/models.md), [`behavior/errors.md`](../behavior/errors.md) |
 | `ACC_ADM_MODEL_INVALID` | `invalid_request` (with Menura diagnostics); Event (no error to the client) | ADM-3.1, The model is invalid. | [`behavior/admin/models.md`](../behavior/admin/models.md), [`behavior/errors.md`](../behavior/errors.md) |

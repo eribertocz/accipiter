@@ -84,6 +84,7 @@ of each error class to the protocol of each door.
 | `ACC_ADM_MODEL_REQUEST_INVALID` | The model registration request is invalid. |
 | `ACC_ADM_MODEL_NOT_PROPOSED` | The model version has not been proposed. |
 | `ACC_ADM_MODEL_NOT_FOUND` | The model version does not exist. |
+| `ACC_ADM_MODEL_ACTIVATION_CONFLICT` | Another change of the active model happened at the same time. Try again. |
 | `ACC_RCP_NOT_FOUND` | The receipt does not exist. |
 | `ACC_REC_REQUEST_NOT_FOUND` | The request does not exist. |
 | `ACC_OPS_CONDITIONAL_WRITE_UNSUPPORTED` | The durable store does not support conditional writes. |
