@@ -1,0 +1,117 @@
+//! The data publication, as the components and the request path see it (SES-6.2, SES-6.6,
+//! REC-5.3).
+//!
+//! `accipiter-session` adopts a publication; the request path reads the [`PublicationState`]:
+//! without an adopted publication, a data request fails with `ACC_REC_NO_DATA_PUBLICATION`.
+
+mod catalog;
+mod manifest_id;
+
+use accipiter_contracts::codes::ErrorCode;
+
+use crate::clock::UtcTimestamp;
+
+pub use catalog::CatalogDocuments;
+pub use manifest_id::ManifestId;
+
+/// A publication of Mergus that Accipiter adopted (SES-6.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdoptedPublication {
+    manifest_id: ManifestId,
+    adopted_at: UtcTimestamp,
+    catalog: CatalogDocuments,
+}
+
+impl AdoptedPublication {
+    /// The publication of the manifest `manifest_id`, with its catalog documents `catalog`,
+    /// adopted at `adopted_at`.
+    #[must_use]
+    pub const fn new(
+        manifest_id: ManifestId,
+        adopted_at: UtcTimestamp,
+        catalog: CatalogDocuments,
+    ) -> Self {
+        Self {
+            manifest_id,
+            adopted_at,
+            catalog,
+        }
+    }
+
+    /// The identifier of its manifest.
+    #[must_use]
+    pub const fn manifest_id(&self) -> &ManifestId {
+        &self.manifest_id
+    }
+
+    /// When it was adopted.
+    #[must_use]
+    pub const fn adopted_at(&self) -> UtcTimestamp {
+        self.adopted_at
+    }
+
+    /// The catalog schema and state documents its manifest names, for Menura.
+    #[must_use]
+    pub const fn catalog(&self) -> &CatalogDocuments {
+        &self.catalog
+    }
+}
+
+/// Whether a publication is adopted: what the request path reads (REC-5.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PublicationState {
+    /// No publication is adopted: data requests fail with `ACC_REC_NO_DATA_PUBLICATION`
+    /// (SES-6.2).
+    None,
+    /// This publication is adopted.
+    Adopted(AdoptedPublication),
+}
+
+impl PublicationState {
+    /// The adopted publication.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::RecNoDataPublication`] when none is adopted (REC-5.3).
+    pub const fn require(&self) -> Result<&AdoptedPublication, ErrorCode> {
+        match self {
+            Self::None => Err(ErrorCode::RecNoDataPublication),
+            Self::Adopted(publication) => Ok(publication),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn publication() -> AdoptedPublication {
+        AdoptedPublication::new(
+            ManifestId::new("4bf92f3577b34da6a3ce929d0e0e4736").unwrap(),
+            UtcTimestamp::from_unix_nanoseconds(1_000),
+            CatalogDocuments::new(b"{}".to_vec(), b"{}".to_vec()),
+        )
+    }
+
+    #[test]
+    fn rec_5_3_without_a_publication_a_data_request_has_no_data_publication() {
+        let code = PublicationState::None.require().unwrap_err();
+        assert_eq!(code.text(), "ACC_REC_NO_DATA_PUBLICATION");
+        assert_eq!(code.message(), "No data publication is available.");
+    }
+
+    #[test]
+    fn rec_5_3_an_adopted_publication_is_served() {
+        let state = PublicationState::Adopted(publication());
+        let adopted = state.require().unwrap();
+        assert_eq!(
+            adopted.manifest_id().as_str(),
+            "4bf92f3577b34da6a3ce929d0e0e4736"
+        );
+        assert_eq!(
+            adopted.adopted_at(),
+            UtcTimestamp::from_unix_nanoseconds(1_000)
+        );
+        assert_eq!(adopted.catalog().schema(), b"{}");
+    }
+}

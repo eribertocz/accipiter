@@ -55,9 +55,9 @@ status (ERR-3). Menura codes are delivered unchanged and are not listed here (ER
 | `ACC_EXD_PARAMETER_TYPE` | Event (no error to the client); `internal` | A parameter of the plan has an unsupported type., EXD-5.3 | [`behavior/errors.md`](../behavior/errors.md), [`executors/duckdb.md`](../executors/duckdb.md) |
 | `ACC_EXD_PIN_KIND_UNSUPPORTED` | Event (no error to the client); `unavailable` | This version cannot read a table of the query., EXD-4.12 | [`behavior/errors.md`](../behavior/errors.md), [`executors/duckdb.md`](../executors/duckdb.md) |
 | `ACC_EXD_RESOURCES_EXCEEDED` | Event (no error to the client); `result_limit` | The query exceeded the resources of its lane., EXD-6.4 | [`behavior/errors.md`](../behavior/errors.md), [`executors/duckdb.md`](../executors/duckdb.md) |
-| `ACC_EXD_SOURCE_ENGINE_MISMATCH` | `unavailable` | EXD-4.10 | [`executors/duckdb.md`](../executors/duckdb.md) |
+| `ACC_EXD_SOURCE_ENGINE_MISMATCH` | Event (no error to the client); `unavailable` | A data source is not of the declared type. Try again later., EXD-4.10 | [`behavior/errors.md`](../behavior/errors.md), [`executors/duckdb.md`](../executors/duckdb.md) |
 | `ACC_EXD_SOURCE_UNAVAILABLE` | Event (no error to the client); `unavailable` | A data source is unavailable. Try again later., EXD-6.7 | [`behavior/errors.md`](../behavior/errors.md), [`executors/duckdb.md`](../executors/duckdb.md) |
-| `ACC_EXD_VERSION_EXPIRED` | `gone` | EXD-4.7 | [`executors/duckdb.md`](../executors/duckdb.md) |
+| `ACC_EXD_VERSION_EXPIRED` | Event (no error to the client); `gone` | The data version of this publication is no longer available., EXD-4.7 | [`behavior/errors.md`](../behavior/errors.md), [`executors/duckdb.md`](../executors/duckdb.md) |
 | `ACC_EXD_WORKER_LOST` | Event (no error to the client); `internal` | The query worker stopped unexpectedly., EXD-1.5 | [`behavior/errors.md`](../behavior/errors.md), [`executors/duckdb-workers.md`](../executors/duckdb-workers.md) |
 | `ACC_IDN_ALGORITHM_NOT_ALLOWED` | 401 `invalid_token` | IDN-3.4 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
 | `ACC_IDN_AUDIENCE_MISMATCH` | 401 `invalid_token` | IDN-3.7 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |

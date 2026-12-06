@@ -11,6 +11,7 @@ use toml::{Table, Value};
 
 use super::limits;
 use super::merged::Found;
+use super::mergus;
 use super::problem::Problem;
 
 /// The values `environment` takes.
@@ -75,6 +76,7 @@ pub fn form_findings(table: &Table) -> Vec<Found> {
     identity(table, &mut found);
     door(table, &mut found);
     limits::form_findings(table, &mut found);
+    mergus::form_findings(table, &mut found);
     found
 }
 
@@ -153,7 +155,11 @@ mod tests {
     use super::*;
 
     fn findings(text: &str) -> Vec<(String, Problem)> {
-        let text = format!("{text}{}", super::super::GENERAL_LIMITS);
+        let text = format!(
+            "{text}{}{}",
+            super::super::GENERAL_LIMITS,
+            super::super::MERGUS_CATALOG
+        );
         form_findings(&text.parse().unwrap())
     }
 

@@ -15,6 +15,17 @@ pub const GENERAL_LIMITS: &str = "\n[limits.defaults]\ntimeout_seconds = 30\nmax
                                   concurrent_requests = 8\nworkers = 4\nworker_memory = \"4GB\"\n\
                                   worker_threads = 4\nworker_temp = \"8GB\"\n";
 
+/// The keys of the Mergus catalog every configuration of 0.3.0 declares (ADM-2.9, SES-6.2). The
+/// endpoint refuses connections, so `serve` starts without a publication.
+pub const MERGUS_CATALOG: &str = "\n[mergus]\ncatalog_url = \"s3://mergus-catalog\"\n\
+                                  credentials = \"secret:mergus_catalog_read\"\n\
+                                  environment = \"prod\"\n\n[storage.s3]\n\
+                                  endpoint = \"https://127.0.0.1:9\"\nregion = \"us-east-1\"\n";
+
+/// `secrets.directory`, which 0.3.0 requires (ADM-2.9): `secrets` in the directory of the run,
+/// which [`Scratch::write_secrets`] fills.
+pub const SECRETS_DIRECTORY: &str = "\n[secrets]\ndirectory = \"secrets\"\n";
+
 /// What one run of the binary produced.
 pub struct Run {
     /// Everything written to standard output.
@@ -91,6 +102,18 @@ impl Scratch {
         path
     }
 
+    /// Create the secrets directory `secrets`, readable by its owner only, with the credentials
+    /// of the Mergus catalog of [`MERGUS_CATALOG`] (OPS-4.1, OPS-4.1a).
+    pub fn write_secrets(&self) {
+        let directory = self.path.join("secrets");
+        std::fs::create_dir_all(&directory).expect("the secrets directory is created");
+        let file = directory.join("mergus_catalog_read");
+        std::fs::write(&file, "invented-access-key\ninvented-secret-key\n")
+            .expect("the credentials are written");
+        restrict(&directory, 0o700);
+        restrict(&file, 0o600);
+    }
+
     /// The names of the entries of the directory, sorted.
     pub fn entries(&self) -> Vec<String> {
         let mut names: Vec<String> = std::fs::read_dir(&self.path)
@@ -107,6 +130,16 @@ impl Scratch {
         names
     }
 }
+
+#[cfg(unix)]
+fn restrict(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
+        .expect("the permissions are set");
+}
+
+#[cfg(not(unix))]
+fn restrict(_path: &Path, _mode: u32) {}
 
 impl Drop for Scratch {
     fn drop(&mut self) {

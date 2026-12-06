@@ -9,7 +9,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use super::*;
-use crate::configuration::GENERAL_LIMITS;
+use crate::configuration::{GENERAL_LIMITS, MERGUS_CATALOG};
 
 const UPSTREAM: &str = "environment = \"test\"\n[identity]\nresource = \"https://a.test.example\"\n\
                         [doors.api]\nenabled = true\nlisten = \"127.0.0.1:0\"\n\
@@ -24,7 +24,7 @@ fn configuration(name: &str, text: &str) -> Configuration {
         std::env::temp_dir().join(format!("accipiter-serve-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     let path = directory.join("accipiter.toml");
-    std::fs::write(&path, format!("{text}{GENERAL_LIMITS}")).unwrap();
+    std::fs::write(&path, format!("{text}{GENERAL_LIMITS}{MERGUS_CATALOG}")).unwrap();
     let loaded = load(&[path], &reference_schema().schema).unwrap();
     std::fs::remove_dir_all(&directory).unwrap();
     loaded

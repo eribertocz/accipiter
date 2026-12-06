@@ -3,7 +3,10 @@
 #[cfg(test)]
 mod common;
 
-use common::{GENERAL_LIMITS, Scratch, fixtures, reference_blocks, run, run_in, run_with};
+use common::{
+    GENERAL_LIMITS, MERGUS_CATALOG, SECRETS_DIRECTORY, Scratch, fixtures, reference_blocks, run,
+    run_in, run_with,
+};
 
 const INVALID: &str = "ACC_ADM_CONFIG_INVALID\n";
 
@@ -223,7 +226,8 @@ fn adm_1_5_check_needs_no_token_and_opens_no_network_connection() {
          [storage.durable]\nurl = \"{address}\"\n\n\
          [identity]\nresource = \"https://accipiter.example\"\ndev_issuer = true\n\n\
          [[identity.issuers]]\nid = \"local\"\nissuer = \"{address}\"\nuser_type = \"internal\"\n\
-         lane = \"screen\"\nadvertise = false\nmax_scopes = []\n{GENERAL_LIMITS}"
+         lane = \"screen\"\nadvertise = false\nmax_scopes = []\n\
+         {GENERAL_LIMITS}{MERGUS_CATALOG}{SECRETS_DIRECTORY}"
     );
     let path = scratch.write("network.toml", &config);
     let path = path.to_str().expect("the path is UTF-8");

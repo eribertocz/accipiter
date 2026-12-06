@@ -24,6 +24,18 @@ allowed_origins = []
 [doors.api.tls]
 mode = "upstream"
 
+[mergus]
+catalog_url = "s3://mergus-catalog"
+credentials = "secret:mergus_catalog_read"
+environment = "prod"
+
+[storage.s3]
+endpoint = "https://s3.test.example"
+region = "us-east-1"
+
+[secrets]
+directory = "/run/secrets/accipiter"
+
 [limits.defaults]
 timeout_seconds = 30
 max_rows = 1000000
