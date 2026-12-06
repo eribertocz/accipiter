@@ -14,7 +14,7 @@ One record of the audit log: its clear-text part and the envelope of its encrypt
 |---|---|
 | `contract`, `contract_version` | `accipiter.audit_record` |
 | `chain_id`, `seq`, `prev_hash`, `hash` | Chain (AUD-6) |
-| `kind`, `phase`, `purpose` | Kind; `start` or `end` in requests; purpose (AUD-2.1a) |
+| `kind`, `phase`, `purpose` | Kind; `start` or `end` in `request` and `admin` records (ADM-1.2); purpose (AUD-2.1a) |
 | `time` | RFC 3339, UTC, microseconds |
 | `request_id`, `door`, `lane` | — |
 | `identity` | `issuer_id`, `subject`, `user_type`, `actor`, `token_id` |
