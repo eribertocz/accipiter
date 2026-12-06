@@ -95,3 +95,4 @@ new decision supersedes it.
 | 0077 | [Integer limits are at least 1](0077-limit-integers.md) | Specification author (technical decision, FLU-11.1), 2026-12-05 | ADM-2.9, LIM-1.1, LIM-4.2, LIM-4.3 |
 | 0078 | [`CC0-1.0` for `tiny-keccak` only](0078-tiny-keccak-license.md) | Specification author (technical decision, FLU-11.1), 2026-12-06 | TEC-6.2, TEC-6.3 |
 | 0079 | [Under which name a DuckDB source is attached](0079-duckdb-attach-names.md) | Specification author (technical decision, FLU-11.1), 2026-12-06 | EXD-3.6, EXD-4.1, EXD-4.9, EXD-4.11 |
+| 0081 | [Tables a DuckDB request scans without reading columns](0081-duckdb-attach-unread-tables.md) | Specification author (technical decision, FLU-11.1), 2026-12-06 | EXD-4.1 |
