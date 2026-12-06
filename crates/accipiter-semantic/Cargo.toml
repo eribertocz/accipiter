@@ -1,6 +1,6 @@
 [package]
 name = "accipiter-semantic"
-description = "Call Menura through its public functions"
+description = "Call Menura through its public functions; the model registry and the active-model pointer"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,6 +11,11 @@ publish.workspace = true
 accipiter-contracts.workspace = true
 accipiter-ports.workspace = true
 menura-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
 
 [lints]
 workspace = true

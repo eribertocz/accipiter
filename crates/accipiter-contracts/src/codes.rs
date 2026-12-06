@@ -92,6 +92,8 @@ client_codes! {
         "The request is malformed.";
     RecQueryOrSql => "ACC_REC_QUERY_OR_SQL", InvalidRequest,
         "The request must contain exactly one of query and sql.";
+    RecNoActiveModel => "ACC_REC_NO_ACTIVE_MODEL", Unavailable,
+        "No model is active.";
     RecNoDataPublication => "ACC_REC_NO_DATA_PUBLICATION", Unavailable,
         "No data publication is available.";
     AudUnavailable => "ACC_AUD_UNAVAILABLE", Unavailable,
@@ -126,6 +128,18 @@ client_codes! {
         "A data source is not of the declared type. Try again later.";
     ExdVersionExpired => "ACC_EXD_VERSION_EXPIRED", Gone,
         "The data version of this publication is no longer available.";
+    AdmModelInvalid => "ACC_ADM_MODEL_INVALID", InvalidRequest,
+        "The model is invalid.";
+    AdmModelIncompatible => "ACC_ADM_MODEL_INCOMPATIBLE", Conflict,
+        "The model is not compatible with the active data publication.";
+    AdmSecondApproverRequired => "ACC_ADM_SECOND_APPROVER_REQUIRED", Conflict,
+        "A second approver is required.";
+    AdmModelNotProposed => "ACC_ADM_MODEL_NOT_PROPOSED", Conflict,
+        "The model version has not been proposed.";
+    AdmModelNotFound => "ACC_ADM_MODEL_NOT_FOUND", NotFound,
+        "The model version does not exist.";
+    AdmModelActivationConflict => "ACC_ADM_MODEL_ACTIVATION_CONFLICT", Conflict,
+        "Another change of the active model happened at the same time. Try again.";
 }
 
 impl ErrorCode {
