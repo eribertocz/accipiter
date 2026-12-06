@@ -104,6 +104,8 @@ client_codes! {
         "No executor is available for the data source.";
     RecCancelled => "ACC_REC_CANCELLED", Cancelled,
         "The request was cancelled.";
+    ApiNotAcceptable => "ACC_API_NOT_ACCEPTABLE", InvalidRequest,
+        "The requested media type cannot be produced.";
     AudUnavailable => "ACC_AUD_UNAVAILABLE", Unavailable,
         "The audit log is unavailable. Try again later.";
     RcpSigningUnavailable => "ACC_RCP_SIGNING_UNAVAILABLE", Unavailable,
@@ -148,6 +150,8 @@ client_codes! {
         "The model version does not exist.";
     AdmModelActivationConflict => "ACC_ADM_MODEL_ACTIVATION_CONFLICT", Conflict,
         "Another change of the active model happened at the same time. Try again.";
+    RcpNotFound => "ACC_RCP_NOT_FOUND", NotFound,
+        "The receipt does not exist.";
 }
 
 impl ErrorCode {

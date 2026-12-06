@@ -1,3 +1,5 @@
+business_time_zone = "America/La_Paz"
+
 [identity]
 resource = "https://accipiter.example"
 
@@ -48,3 +50,25 @@ region = "us-east-1"
 
 [secrets]
 directory = "/run/secrets/accipiter"
+
+[storage.durable]
+url = "s3://accipiter-durable"
+credentials = "secret:storage_durable"
+max_bytes = "200GB"
+
+[storage.seals]
+url = "s3://accipiter-seals"
+credentials = "secret:storage_seals"
+max_bytes = "20GB"
+
+[storage.work]
+url = "s3://accipiter-work"
+credentials = "secret:storage_work"
+max_bytes = "600GB"
+
+[storage.local_temp]
+path = "/var/lib/accipiter/tmp"
+max_bytes = "100GB"
+
+[receipts]
+signing_key = "secret:accipiter_receipt_key"

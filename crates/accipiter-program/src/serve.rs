@@ -1,7 +1,15 @@
 //! `accipiter serve`: the observability, the adoption of the publication, the real components,
 //! the API door, and the wait for the stop signal (ADM-2.12, API-1.4, API-2.2, IDN-9, IDN-12.4,
-//! OPS-5, SES-6.2).
+//! OPS-1, OPS-5, SES-6.2).
+//!
+//! The start-up runs in this order: the worker binary next to the main one (OPS-1.1), the
+//! adoption of the publication (SES-6.2), then [`start_serving`]: the warning of development
+//! mode, the places and their probe of conditional writes (OPS-2.1, OPS-2.3), the clock check
+//! against the issuers (OPS-1.4), the real components of the request path wired into the core
+//! (ENG-2.2), and the door.
 
+mod clock;
+mod data;
 mod publication;
 mod secrets;
 
@@ -12,13 +20,18 @@ use std::sync::Arc;
 use std::task::Poll;
 
 use accipiter_core::{
-    Components, DevelopmentTokenIssuer, RequestPath, SystemClock, SystemRandomness, TokenValidator,
+    Components, DevelopmentTokenIssuer, QueryPath, RequestPath, SystemClock, SystemRandomness,
+    TokenValidator,
 };
 use accipiter_door_api::{ApiDoor, DoorSwitch, start};
 use accipiter_identity::{
     DevelopmentIssuer, DevelopmentMode, FetchedKeySource, HyperTransport, IdentitySettings,
     Introspector, JwtValidator,
 };
+
+use accipiter_session::Publications;
+use accipiter_storage::places::{Places, StorageCode, StorageError, probe_conditional_writes};
+use accipiter_storage::secrets::SecretsDirectory;
 
 use crate::Outcome;
 use crate::configuration::{Configuration, load, reference_schema};
@@ -50,11 +63,29 @@ pub enum ServeFailure {
     SecretsPermissions,
     /// A client secret of introspection cannot be read as a password (OPS-4.1a, IDN-9.5).
     SecretInvalid,
+    /// The `accipiter-worker` binary is not next to the main one (OPS-1.1).
+    WorkerMissing,
+    /// The worker processes cannot start (EXD-1.3).
+    WorkersUnavailable,
+    /// The audit log cannot start (AUD-1.1).
+    AuditUnavailable,
+    /// The adopted publication cannot be stated in a receipt (RCP-2.3).
+    PublicationUnreadable,
+    /// A place cannot be opened, or does not honor conditional writes (OPS-2.1, OPS-2.3).
+    Storage(StorageCode),
 }
 
 impl ServeFailure {
     /// The line `serve` prints on standard output.
-    pub const fn line(self) -> &'static str {
+    pub fn line(self) -> String {
+        match self {
+            Self::Storage(code) => format!("{}: {}\n", code.text(), code.message()),
+            other => other.fixed_line().to_owned(),
+        }
+    }
+
+    /// The fixed line of a failure that is not of a place.
+    const fn fixed_line(self) -> &'static str {
         match self {
             Self::Listen => "ACC_INTERNAL: cannot listen on doors.api.listen\n",
             Self::CertificateAuthorities => {
@@ -71,7 +102,20 @@ impl ServeFailure {
             Self::SecretInvalid => {
                 "ACC_OPS_SECRET_INVALID: A secret does not have the form its use requires.\n"
             }
+            Self::WorkerMissing => "ACC_INTERNAL: the accipiter-worker binary is missing\n",
+            Self::WorkersUnavailable => "ACC_INTERNAL: cannot start the worker processes\n",
+            Self::AuditUnavailable => {
+                "ACC_AUD_UNAVAILABLE: The audit log is unavailable. Try again later.\n"
+            }
+            Self::PublicationUnreadable => "ACC_INTERNAL: cannot read the adopted publication\n",
+            Self::Storage(_) => "",
         }
+    }
+}
+
+impl From<StorageError> for ServeFailure {
+    fn from(error: StorageError) -> Self {
+        Self::Storage(error.code())
     }
 }
 
@@ -95,7 +139,7 @@ pub fn run(files: &[PathBuf]) -> Outcome {
     });
     match served {
         Ok(()) => Outcome::new(String::new(), 0),
-        Err(failure) => Outcome::new(failure.line().to_owned(), 1),
+        Err(failure) => Outcome::new(failure.line(), 1),
     }
 }
 
@@ -115,23 +159,24 @@ fn telemetry(endpoint: Option<&OtlpEndpoint>) -> Result<Telemetry, ServeFailure>
     })
 }
 
-/// Serves on a runtime of its own until SIGINT (Ctrl-C on Windows). The publication is adopted
-/// once, before the door starts (SES-6.2).
+/// Serves on a runtime of its own until SIGINT (Ctrl-C on Windows). The worker binary is
+/// checked first (OPS-1.1); the publication is adopted once, before the door starts (SES-6.2).
 fn serve_until_signal(configuration: Configuration) -> Result<(), ServeFailure> {
+    let main = std::env::current_exe().map_err(|_| ServeFailure::WorkerMissing)?;
+    let worker = data::worker_program(&main)?;
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|_| ServeFailure::Runtime)
         .and_then(|runtime| {
             runtime.block_on(async {
-                // Kept while serving: the state the request path reads (REC-5.3).
-                let _publications = publication::adopt_configured(
+                let publications = publication::adopt_configured(
                     &configuration.mergus,
                     configuration.secrets_directory.as_deref(),
                     Arc::new(SystemClock::new()),
                 )
                 .await?;
-                let door = start_serving(configuration).await?;
+                let door = start_serving(configuration, &publications, worker).await?;
                 until_stopped(door, async {
                     tokio::signal::ctrl_c()
                         .await
@@ -142,30 +187,62 @@ fn serve_until_signal(configuration: Configuration) -> Result<(), ServeFailure> 
         })
 }
 
-/// Builds the real components and starts the door. In development mode it first writes the
-/// warning of IDN-12.4 on standard error.
+/// Builds the real components over the places and the adopted publication `publications`,
+/// with the worker binary `worker`, and starts the door. In development mode it first writes
+/// the warning of IDN-12.4 on standard error. The places are kept for as long as the program
+/// runs (OPS-1.2: nothing irreplaceable is on the replica).
 ///
 /// # Errors
 ///
-/// [`ServeFailure`] when a component cannot be built or the door cannot listen.
-pub async fn start_serving(configuration: Configuration) -> Result<Option<ApiDoor>, ServeFailure> {
+/// [`ServeFailure`] when a place cannot be opened, a component cannot be built or the door
+/// cannot listen.
+pub async fn start_serving(
+    configuration: Configuration,
+    publications: &Publications,
+    worker: PathBuf,
+) -> Result<Option<ApiDoor>, ServeFailure> {
     let Configuration {
         identity,
         door,
         secrets_directory,
+        limits,
+        executor,
+        startup,
         ..
     } = configuration;
     if identity.development_mode() == DevelopmentMode::Enabled {
         eprint!("{DEVELOPMENT_WARNING}");
     }
-    let components = components(identity, secrets_directory.as_deref())?;
-    let path = Arc::new(RequestPath::new(components));
-    start_door(door, path).await
+    let directory = secrets_directory
+        .as_deref()
+        .ok_or(ServeFailure::SecretInvalid)?;
+    let secrets = SecretsDirectory::open(directory).map_err(|error| secrets::failure(&error))?;
+    let places = Places::open(&startup.storage, &secrets, Arc::new(SystemClock::new())).await?;
+    probe_conditional_writes(
+        places.durable(),
+        &SystemClock::new(),
+        &SystemRandomness::new(),
+    )
+    .await?;
+    let places: &'static Places = Box::leak(Box::new(places));
+    clock::check(&identity).await;
+    let first_stages = Arc::new(RequestPath::new(components(identity, Some(directory))?));
+    let inputs = data::DataInputs {
+        startup: &startup,
+        limits,
+        executor,
+        places,
+        secrets: &secrets,
+        publications,
+        worker,
+    };
+    let path = QueryPath::new(first_stages, data::data_components(inputs).await?);
+    start_door(door, Arc::new(path)).await
 }
 
 async fn start_door(
     door: DoorSwitch,
-    path: Arc<RequestPath>,
+    path: Arc<QueryPath>,
 ) -> Result<Option<ApiDoor>, ServeFailure> {
     start(door, path).await.map_err(|_| ServeFailure::Listen)
 }

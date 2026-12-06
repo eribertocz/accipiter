@@ -44,6 +44,7 @@ toml.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+aws-lc-rs.workspace = true
 accipiter-executor-duckdb = { workspace = true, features = ["fixtures"] }
 arrow.workspace = true
 tokio = { workspace = true, features = ["rt"] }

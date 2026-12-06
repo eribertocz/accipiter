@@ -3,7 +3,7 @@
 //! The validator obtains the keys from a [`KeySource`]: fixed keys given by the caller, or the
 //! keys fetched from the issuers and kept in memory (IDN-2.4, IDN-4).
 
-mod discovery;
+pub(crate) mod discovery;
 mod fetched_source;
 mod freshness;
 mod jwk;

@@ -7,13 +7,18 @@
 //! the tokens of the test issuer (IDN-12.7). The program injects the real
 //! components ([`Components`], ENG-2.2); a door calls only the core (ENG-2.3).
 //!
+//! In 0.3.0 it also holds the data request path ([`QueryPath`]): stages 3 to 10, the stream of
+//! the result, and the receipts kept for the `arrow` format (API-4.2).
+//!
 //! The core re-exports the types of `ports` a door needs, so that a door depends only on the
-//! core and the contracts.
+//! core and the contracts; [`interfaces`] re-exports what wiring the data request path takes,
+//! for the program and for the test implementations of a door.
 
 #![forbid(unsafe_code)]
 
 mod authentication;
 mod brake;
+pub mod interfaces;
 mod query;
 
 pub use accipiter_contracts::RequestId;

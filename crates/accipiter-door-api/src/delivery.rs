@@ -1,0 +1,103 @@
+//! The delivery of a result over HTTP: `json` built whole, `arrow` held up to a margin and then
+//! streamed, and the cut of a stream that fails after data left (API-3.4 to API-3.9, API-4).
+//!
+//! Every body goes with the identity encoding: in 0.3.0 no compression crate is approved and
+//! `Accept-Encoding` is ignored (API-3.4). Dropping the result stream cancels the request in the
+//! core, so a client that closes its connection cancels the query (REC-12.1, API-6.3).
+
+mod streamed;
+
+use std::sync::Arc;
+
+use accipiter_contracts::codes::ErrorCode;
+use accipiter_contracts::common::ResultFormat;
+use accipiter_core::{Identity, QueryPath, ResultItem, ResultStream};
+use axum::http::StatusCode;
+use axum::response::Response;
+use serde_json::Map;
+
+use crate::accept::media_type;
+use crate::arrow_stream::ArrowEncoder;
+use crate::json_result::result_document;
+use crate::responses::{document_response, problem_of, with_body};
+
+/// The bytes of an `arrow` result held before the first byte is sent: 8 MiB **[Default]**
+/// (API-3.5).
+pub(crate) const HELD_MARGIN: usize = 8 * 1024 * 1024;
+
+/// What the delivery of one result needs besides its stream.
+pub(crate) struct Delivered {
+    /// The data request path, which keeps the receipt of an `arrow` result (API-4.2).
+    pub(crate) path: Arc<QueryPath>,
+    /// The caller, who owns the receipt.
+    pub(crate) identity: Identity,
+    /// The format of the result.
+    pub(crate) format: ResultFormat,
+}
+
+/// The response that delivers `stream`.
+pub(crate) async fn deliver(delivered: Delivered, stream: ResultStream) -> Response {
+    match delivered.format {
+        ResultFormat::Json => json(stream).await,
+        ResultFormat::Arrow => arrow(delivered, stream).await,
+    }
+}
+
+/// The `accipiter.result` document, with the receipt in its field `receipt` (API-3.9, API-4.1),
+/// or the problem of the error that ended the result.
+async fn json(mut stream: ResultStream) -> Response {
+    let request_id = stream.request_id();
+    let mut batches = Vec::new();
+    loop {
+        match stream.next().await {
+            Some(ResultItem::Batch(batch)) => batches.push(batch),
+            Some(ResultItem::Receipt(receipt)) => {
+                return match result_document(request_id, stream.columns(), &batches, &receipt) {
+                    Ok(body) => with_body(StatusCode::OK, media_type(ResultFormat::Json), body),
+                    Err(_) => problem_of(ErrorCode::Internal, request_id, Map::new()),
+                };
+            }
+            Some(ResultItem::Error(document)) => return document_response(&document),
+            None => return problem_of(ErrorCode::Internal, request_id, Map::new()),
+        }
+    }
+}
+
+/// The Arrow IPC stream. Up to [`HELD_MARGIN`] bytes it is held: a result that ends within the
+/// margin is one complete response, and one that fails within it a clean problem with its status
+/// (API-3.5). Past the margin, the rest streams with status 200 (API-3.6). The end-of-stream
+/// marker is written only once the receipt is kept (API-4.2, API-4.4).
+async fn arrow(delivered: Delivered, mut stream: ResultStream) -> Response {
+    let request_id = stream.request_id();
+    let mut encoder = ArrowEncoder::new(stream.columns().to_vec());
+    let mut held = Vec::new();
+    loop {
+        match stream.next().await {
+            Some(ResultItem::Batch(batch)) => {
+                let Ok(bytes) = encoder.batch(&batch) else {
+                    return problem_of(ErrorCode::Internal, request_id, Map::new());
+                };
+                held.extend_from_slice(&bytes);
+                if held.len() > HELD_MARGIN {
+                    return streamed::respond(delivered, stream, encoder, held);
+                }
+            }
+            Some(ResultItem::Receipt(receipt)) => {
+                let kept = delivered
+                    .path
+                    .keep_receipt(request_id, &delivered.identity, &receipt)
+                    .await;
+                if let Err(document) = kept {
+                    return document_response(&document);
+                }
+                let Ok(end) = encoder.finish() else {
+                    return problem_of(ErrorCode::Internal, request_id, Map::new());
+                };
+                held.extend_from_slice(&end);
+                return with_body(StatusCode::OK, media_type(ResultFormat::Arrow), held);
+            }
+            Some(ResultItem::Error(document)) => return document_response(&document),
+            None => return problem_of(ErrorCode::Internal, request_id, Map::new()),
+        }
+    }
+}

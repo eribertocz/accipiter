@@ -3,7 +3,7 @@
 
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_contracts::{RequestId, SignedReceipt};
-use accipiter_ports::Cancellation;
+use accipiter_ports::{Cancellation, ResultColumn};
 use arrow::array::RecordBatch;
 use tokio::sync::mpsc;
 
@@ -25,6 +25,7 @@ pub enum ResultItem {
 #[derive(Debug)]
 pub struct ResultStream {
     request_id: RequestId,
+    columns: Vec<ResultColumn>,
     items: mpsc::Receiver<ResultItem>,
     cancellation: Cancellation,
 }
@@ -32,11 +33,13 @@ pub struct ResultStream {
 impl ResultStream {
     pub(super) const fn new(
         request_id: RequestId,
+        columns: Vec<ResultColumn>,
         items: mpsc::Receiver<ResultItem>,
         cancellation: Cancellation,
     ) -> Self {
         Self {
             request_id,
+            columns,
             items,
             cancellation,
         }
@@ -46,6 +49,13 @@ impl ResultStream {
     #[must_use]
     pub const fn request_id(&self) -> RequestId {
         self.request_id
+    }
+
+    /// The columns of the result, in order, with the logical type of each as the plan writes
+    /// it (REC-8.5): what a door needs to write the result in its format.
+    #[must_use]
+    pub fn columns(&self) -> &[ResultColumn] {
+        &self.columns
     }
 
     /// The next item, or `None` after the receipt or the error.

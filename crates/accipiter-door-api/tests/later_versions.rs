@@ -1,5 +1,6 @@
 //! Functions of later versions: the token, the checks in their order, the scopes, then 501
-//! (API-2.11, RDM-4.1, RDM-4.3, RDM-4.4).
+//! (API-2.11, RDM-4.1, RDM-4.3, RDM-4.4). The functions this change serves (query, receipt and
+//! description) answer whatever the version of the workspace says.
 
 #![cfg(test)]
 
@@ -9,6 +10,9 @@ use accipiter_door_api::route::Version;
 use accipiter_door_api::routes::ROUTES;
 use axum::http::StatusCode;
 use common::*;
+
+/// The operations the door serves.
+const SERVED: [&str; 3] = ["query", "getReceipt", "getOpenApi"];
 
 #[test]
 fn api_2_11_scopes_are_checked_first_then_501_names_the_operation() {
@@ -32,7 +36,10 @@ fn api_2_11_every_later_route_answers_501_with_every_scope() {
     let door = Harness::start(Mode::Direct);
     let all = bearer(ALL_TOKEN);
     let running = Version::running();
-    for route in ROUTES.iter().filter(|route| route.since() > running) {
+    let later = ROUTES
+        .iter()
+        .filter(|route| route.since() > running && !SERVED.contains(&route.operation()));
+    for route in later {
         let path = route
             .path()
             .as_str()
@@ -79,10 +86,10 @@ fn api_2_11_the_checks_run_in_their_order() {
 fn api_2_11_a_route_with_no_scope_needs_only_a_valid_token() {
     let door = Harness::start(Mode::Direct);
     let none = bearer(NO_SCOPE_TOKEN);
-    let reply = door.get("/v1/openapi.json", &[("authorization", &none)]);
+    let reply = door.get("/v1/capabilities", &[("authorization", &none)]);
     assert_eq!(reply.status, StatusCode::NOT_IMPLEMENTED);
-    assert_eq!(reply.problem()["operation"], "getOpenApi");
-    let reply = door.get("/v1/openapi.json", &[]);
+    assert_eq!(reply.problem()["operation"], "capabilities");
+    let reply = door.get("/v1/capabilities", &[]);
     assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
 }
 
@@ -106,7 +113,7 @@ fn rdm_4_3_a_later_function_is_delivered_only_as_its_minimal_form() {
     ];
     let reply = door.send(request(
         "POST",
-        "/v1/query",
+        "/v1/query/check",
         &headers,
         r#"{"question":"x"}"#,
     ));
@@ -145,7 +152,7 @@ fn rdm_4_4_the_version_is_below_1_0_0_whenever_the_code_is_emitted() {
     let door = Harness::start(Mode::Direct);
     let reply = door.send(request(
         "POST",
-        "/v1/query",
+        "/v1/query/check",
         &[("authorization", &bearer(ALL_TOKEN))],
         "",
     ));

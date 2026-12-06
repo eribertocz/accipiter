@@ -22,6 +22,19 @@ pub const MERGUS_CATALOG: &str = "\n[mergus]\ncatalog_url = \"s3://mergus-catalo
                                   environment = \"prod\"\n\n[storage.s3]\n\
                                   endpoint = \"https://127.0.0.1:9\"\nregion = \"us-east-1\"\n";
 
+/// The root key of the start-up that 0.3.0 requires (ADM-2.9, REC-2.6): it goes before every
+/// table.
+pub const BUSINESS_TIME_ZONE: &str = "business_time_zone = \"America/La_Paz\"\n";
+
+/// The tables of the start-up that 0.3.0 requires (ADM-2.9, OPS-2.1, RCP-4.2), as the
+/// reference shows them.
+pub const STARTUP_TABLES: &str = "\n[storage.durable]\nurl = \"s3://accipiter-durable\"\n\
+     credentials = \"secret:storage_durable\"\nmax_bytes = \"200GB\"\n\n[storage.seals]\n\
+     url = \"s3://accipiter-seals\"\ncredentials = \"secret:storage_seals\"\nmax_bytes = \"20GB\"\n\n\
+     [storage.work]\nurl = \"s3://accipiter-work\"\ncredentials = \"secret:storage_work\"\n\
+     max_bytes = \"600GB\"\n\n[storage.local_temp]\npath = \"/var/lib/accipiter/tmp\"\n\
+     max_bytes = \"100GB\"\n\n[receipts]\nsigning_key = \"secret:accipiter_receipt_key\"\n";
+
 /// `secrets.directory`, which 0.3.0 requires (ADM-2.9): `secrets` in the directory of the run,
 /// which [`Scratch::write_secrets`] fills.
 pub const SECRETS_DIRECTORY: &str = "\n[secrets]\ndirectory = \"secrets\"\n";
@@ -55,7 +68,38 @@ pub fn run(arguments: &[&str]) -> Run {
 
 /// Run `accipiter` with `arguments`, in `directory`, with only the variables of `environment`.
 pub fn run_with(directory: &Path, arguments: &[&str], environment: &[(&str, &str)]) -> Run {
-    let output = Command::new(env!("CARGO_BIN_EXE_accipiter"))
+    run_program(
+        Path::new(env!("CARGO_BIN_EXE_accipiter")),
+        directory,
+        arguments,
+        environment,
+    )
+}
+
+/// A copy of the `accipiter` binary in the directory `bin` of `directory`, with an
+/// `accipiter-worker` file beside it when `with_worker`, as a release archive installs them
+/// (OPS-1.1).
+pub fn installed(directory: &Path, with_worker: bool) -> PathBuf {
+    let bin = directory.join("bin");
+    std::fs::create_dir_all(&bin).expect("the bin directory is created");
+    let suffix = std::env::consts::EXE_SUFFIX;
+    let program = bin.join(format!("accipiter{suffix}"));
+    std::fs::copy(env!("CARGO_BIN_EXE_accipiter"), &program).expect("the binary is copied");
+    if with_worker {
+        let worker = bin.join(format!("accipiter-worker{suffix}"));
+        std::fs::write(&worker, b"").expect("the worker file is written");
+    }
+    program
+}
+
+/// Run `program` with `arguments`, in `directory`, with only the variables of `environment`.
+pub fn run_program(
+    program: &Path,
+    directory: &Path,
+    arguments: &[&str],
+    environment: &[(&str, &str)],
+) -> Run {
+    let output = Command::new(program)
         .args(arguments)
         .current_dir(directory)
         .env_clear()
@@ -103,15 +147,32 @@ impl Scratch {
     }
 
     /// Create the secrets directory `secrets`, readable by its owner only, with the credentials
-    /// of the Mergus catalog of [`MERGUS_CATALOG`] (OPS-4.1, OPS-4.1a).
+    /// of the Mergus catalog of [`MERGUS_CATALOG`] and of the places of [`STARTUP_TABLES`]
+    /// (OPS-4.1, OPS-4.1a).
     pub fn write_secrets(&self) {
         let directory = self.path.join("secrets");
         std::fs::create_dir_all(&directory).expect("the secrets directory is created");
-        let file = directory.join("mergus_catalog_read");
-        std::fs::write(&file, "invented-access-key\ninvented-secret-key\n")
-            .expect("the credentials are written");
+        let files = [
+            (
+                "mergus_catalog_read",
+                "invented-access-key\ninvented-secret-key\n",
+            ),
+            (
+                "storage_durable",
+                "invented-durable-key\ninvented-durable-secret\n",
+            ),
+            (
+                "storage_seals",
+                "invented-seals-key\ninvented-seals-secret\n",
+            ),
+            ("storage_work", "invented-work-key\ninvented-work-secret\n"),
+        ];
+        for (name, content) in files {
+            let file = directory.join(name);
+            std::fs::write(&file, content).expect("the credentials are written");
+            restrict(&file, 0o600);
+        }
         restrict(&directory, 0o700);
-        restrict(&file, 0o600);
     }
 
     /// The names of the entries of the directory, sorted.

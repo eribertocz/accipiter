@@ -1,4 +1,4 @@
-//! The keys 0.2.0 and the general limits of 0.3.0 require and the values outside their enumeration or their form (ADM-2.3,
+//! The keys 0.2.0, the general limits and the start-up of 0.3.0 require and the values outside their enumeration or their form (ADM-2.3,
 //! ADM-2.9).
 //!
 //! These checks run on the merged table, once the schema found no problem: every value has the
@@ -13,6 +13,7 @@ use super::limits;
 use super::merged::Found;
 use super::mergus;
 use super::problem::Problem;
+use super::startup;
 
 /// The values `environment` takes.
 pub const ENVIRONMENTS: [&str; 3] = ["production", "test", "development"];
@@ -77,6 +78,7 @@ pub fn form_findings(table: &Table) -> Vec<Found> {
     door(table, &mut found);
     limits::form_findings(table, &mut found);
     mergus::form_findings(table, &mut found);
+    startup::form_findings(table, &mut found);
     found
 }
 
@@ -156,9 +158,11 @@ mod tests {
 
     fn findings(text: &str) -> Vec<(String, Problem)> {
         let text = format!(
-            "{text}{}{}",
+            "{}{text}{}{}{}",
+            super::super::BUSINESS_TIME_ZONE,
             super::super::GENERAL_LIMITS,
-            super::super::MERGUS_CATALOG
+            super::super::MERGUS_CATALOG,
+            super::super::STARTUP_KEYS
         );
         form_findings(&text.parse().unwrap())
     }

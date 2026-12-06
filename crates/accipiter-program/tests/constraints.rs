@@ -4,7 +4,10 @@
 #[cfg(test)]
 mod common;
 
-use common::{GENERAL_LIMITS, MERGUS_CATALOG, SECRETS_DIRECTORY, Scratch, run_in};
+use common::{
+    BUSINESS_TIME_ZONE, GENERAL_LIMITS, MERGUS_CATALOG, SECRETS_DIRECTORY, STARTUP_TABLES, Scratch,
+    run_in,
+};
 
 const INVALID: &str = "ACC_ADM_CONFIG_INVALID\n";
 
@@ -50,7 +53,9 @@ fn report(command: &str, name: &str, text: &str) -> (String, i32) {
     };
     scratch.write(
         "accipiter.toml",
-        &format!("{text}{GENERAL_LIMITS}{MERGUS_CATALOG}{secrets}"),
+        &format!(
+            "{BUSINESS_TIME_ZONE}{text}{GENERAL_LIMITS}{MERGUS_CATALOG}{secrets}{STARTUP_TABLES}"
+        ),
     );
     let result = run_in(scratch.path(), &[command, "--config", "accipiter.toml"]);
     (result.stdout, result.status)
@@ -337,7 +342,7 @@ fn adm_2_9_a_problem_names_the_file_that_defines_its_key() {
     scratch.write(
         "identity.toml",
         &format!(
-            "{}{GENERAL_LIMITS}{MERGUS_CATALOG}{SECRETS_DIRECTORY}",
+            "{BUSINESS_TIME_ZONE}{}{GENERAL_LIMITS}{MERGUS_CATALOG}{SECRETS_DIRECTORY}{STARTUP_TABLES}",
             identity.replace("environment = \"test\"\n", "")
         ),
     );
@@ -419,7 +424,10 @@ fn adm_2_9_without_the_secrets_directory_it_is_required() {
     let scratch = Scratch::new("secrets-required");
     scratch.write(
         "accipiter.toml",
-        &format!("{}{GENERAL_LIMITS}{MERGUS_CATALOG}", with_introspection("")),
+        &format!(
+            "{BUSINESS_TIME_ZONE}{}{GENERAL_LIMITS}{MERGUS_CATALOG}{STARTUP_TABLES}",
+            with_introspection("")
+        ),
     );
     let result = run_in(scratch.path(), &["check", "--config", "accipiter.toml"]);
     assert_eq!(
@@ -431,7 +439,10 @@ fn adm_2_9_without_the_secrets_directory_it_is_required() {
 #[test]
 fn adm_2_9_the_keys_of_the_mergus_catalog_are_required() {
     let scratch = Scratch::new("mergus-required");
-    scratch.write("accipiter.toml", &format!("{BASE}{GENERAL_LIMITS}"));
+    scratch.write(
+        "accipiter.toml",
+        &format!("{BUSINESS_TIME_ZONE}{BASE}{GENERAL_LIMITS}{STARTUP_TABLES}"),
+    );
     let result = run_in(scratch.path(), &["check", "--config", "accipiter.toml"]);
     let expected = [
         "mergus.catalog_url",

@@ -37,6 +37,7 @@ pub(super) fn start(components: Arc<DataComponents>, started: Started) -> Result
     let cancellation = Cancellation::default();
     let stream = ResultStream::new(
         started.admitted.received.request_id,
+        started.admitted.plan.facts.result_schema.clone(),
         receiver,
         cancellation.clone(),
     );

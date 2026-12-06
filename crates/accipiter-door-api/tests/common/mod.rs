@@ -7,6 +7,8 @@
     reason = "each test file uses only part of the shared helpers"
 )]
 
+mod data;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, mpsc};
@@ -14,8 +16,9 @@ use std::time::Duration;
 
 use accipiter_core::{
     AccessToken, Components, DevelopmentTokenIssuer, EventSink, Identity, IdentityRecord,
-    IdentityRejection, IssuerId, Lane, ProofContext, RequestPath, Scope, SeededRandomness, Subject,
-    TestClock, TokenScheme, TokenValidator, UserType, UtcTimestamp, ValidatedIdentity,
+    IdentityRejection, IssuerId, Lane, ProofContext, QueryPath, RequestPath, Scope,
+    SeededRandomness, Subject, TestClock, TokenScheme, TokenValidator, UserType, UtcTimestamp,
+    ValidatedIdentity,
 };
 use accipiter_door_api::{
     AllowedOrigins, ApiDoorSettings, DoorSwitch, ForwardedForHeader, ResourceMetadata, TlsIdentity,
@@ -30,6 +33,12 @@ use rustls::{ClientConfig, RootCertStore, SupportedProtocolVersion};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 
+#[allow(
+    unused_imports,
+    reason = "each test file uses only part of the shared helpers"
+)]
+pub use data::{Behavior, Data, batch};
+
 pub const CERTIFICATE: &[u8] = include_bytes!("../fixtures/test-certificate.pem");
 pub const PRIVATE_KEY: &[u8] = include_bytes!("../fixtures/test-key.pem");
 pub const RESOURCE: &str = "https://accipiter.test.example";
@@ -39,6 +48,8 @@ pub const ALLOWED_ORIGIN: &str = "https://ceyx.company.example";
 
 /// A token with `accipiter:query` only.
 pub const QUERY_TOKEN: &str = "test-token-query";
+/// A token with `accipiter:query` only, of another subject.
+pub const OTHER_QUERY_TOKEN: &str = "test-token-query-other";
 /// A token with every scope.
 pub const ALL_TOKEN: &str = "test-token-all";
 /// A token with no scope.
@@ -76,6 +87,14 @@ impl TokenValidator for TestIdentity {
     ) -> Result<ValidatedIdentity, IdentityRejection> {
         let scopes: &[Scope] = match token.expose() {
             QUERY_TOKEN => &[Scope::Query],
+            OTHER_QUERY_TOKEN => {
+                let mut identity = identity(&[Scope::Query]);
+                identity.subject = Subject::new("bob".to_owned()).unwrap();
+                return Ok(ValidatedIdentity {
+                    identity,
+                    events: Vec::new(),
+                });
+            }
             DPOP_TOKEN if is_bound(proof) => &[Scope::Query],
             DPOP_TOKEN => return Err(IdentityRejection::SenderProofInvalid),
             ALL_TOKEN => &Scope::ALL,
@@ -140,6 +159,7 @@ pub struct Harness {
     pub address: SocketAddr,
     pub clock: Arc<TestClock>,
     pub events: Arc<Recorded>,
+    pub data: Data,
     tls: bool,
 }
 
@@ -177,9 +197,12 @@ pub fn settings_for(
     }
 }
 
-/// The request path of the core with the test identity, a test clock and a recording sink.
-pub fn request_path() -> (Arc<RequestPath>, Arc<TestClock>, Arc<Recorded>) {
-    request_path_with(None)
+/// The data request path of the core with the test identity, a test clock, a recording sink and
+/// the test components.
+pub fn query_path() -> Arc<QueryPath> {
+    let (path, clock, _) = request_path_with(None);
+    let (components, _) = Data::new(clock);
+    Arc::new(QueryPath::new(path, components))
 }
 
 /// The request path of [`request_path`], with the test issuer `development`.
@@ -232,6 +255,8 @@ impl Harness {
     ) -> Self {
         let tls = matches!(mode, Mode::Direct);
         let (path, clock, events) = request_path_with(development);
+        let (components, data) = Data::new(clock.clone());
+        let path = Arc::new(QueryPath::new(path, components));
         let listen = "127.0.0.1:0".parse().unwrap();
         let switch = DoorSwitch::On(settings_for(mode, listen, resource, resource_name));
         let (sender, receiver) = mpsc::channel();
@@ -247,6 +272,7 @@ impl Harness {
             address,
             clock,
             events,
+            data,
             tls,
         }
     }
@@ -262,6 +288,45 @@ impl Harness {
                 http1(stream, request).await
             } else {
                 http1(stream, request).await
+            }
+        })
+    }
+
+    /// Sends `request` over a new HTTP/1.1 or HTTP/2 connection, as `protocol` names it, and
+    /// reads the body until it ends or fails.
+    pub fn send_streaming(&self, request: Request<String>, protocol: &[u8]) -> Streamed {
+        assert!(self.tls, "streaming tests run over TLS");
+        runtime().block_on(async {
+            let stream = TcpStream::connect(self.address).await.unwrap();
+            let stream = connect_tls(stream, &[&rustls::version::TLS13], &[protocol])
+                .await
+                .unwrap();
+            let response = if protocol == b"h2" {
+                let (mut sender, connection) = hyper::client::conn::http2::handshake(
+                    TokioExecutor::new(),
+                    TokioIo::new(stream),
+                )
+                .await
+                .unwrap();
+                tokio::spawn(connection);
+                sender.send_request(request).await.unwrap()
+            } else {
+                let (mut sender, connection) =
+                    hyper::client::conn::http1::handshake(TokioIo::new(stream))
+                        .await
+                        .unwrap();
+                tokio::spawn(connection);
+                sender.send_request(request).await.unwrap()
+            };
+            let (parts, body) = response.into_parts();
+            let body = to_bytes(Body::new(body), usize::MAX)
+                .await
+                .map(|bytes| bytes.to_vec())
+                .map_err(|_| ());
+            Streamed {
+                status: parts.status,
+                headers: parts.headers,
+                body,
             }
         })
     }
@@ -330,6 +395,15 @@ where
             .unwrap();
     tokio::spawn(connection);
     Reply::read(sender.send_request(request).await.unwrap()).await
+}
+
+/// A response whose body may have been cut.
+#[derive(Debug)]
+pub struct Streamed {
+    pub status: StatusCode,
+    pub headers: HeaderMap,
+    /// The body, or `Err` when it was cut before its end.
+    pub body: Result<Vec<u8>, ()>,
 }
 
 /// A response, read whole.
