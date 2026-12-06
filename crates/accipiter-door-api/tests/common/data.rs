@@ -369,6 +369,7 @@ impl RequestStatuses for MemoryStatuses {
 pub struct Data {
     pub executor: Arc<TestExecutor>,
     pub models: Arc<TestModels>,
+    pub registry: Arc<super::TestRegistry>,
     pub audit: Arc<TestAudit>,
     pub kept: Arc<MemoryReceipts>,
     pub statuses: Arc<MemoryStatuses>,
@@ -389,6 +390,7 @@ impl Data {
                 cancelled: AtomicBool::new(false),
             }),
             models: Arc::new(TestModels(Mutex::new(ActiveModelState::Active(model)))),
+            registry: Arc::new(super::TestRegistry::default()),
             audit: Arc::new(TestAudit::default()),
             kept: Arc::new(MemoryReceipts::default()),
             statuses: Arc::new(MemoryStatuses::default()),
@@ -402,6 +404,7 @@ impl Data {
             clock,
             limits: Arc::new(OpenLimits),
             models: data.models.clone(),
+            registry: data.registry.clone(),
             publication: Arc::new(publication),
             compiler: Arc::new(TestCompiler),
             executors: vec![data.executor.clone()],

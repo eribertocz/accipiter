@@ -337,26 +337,62 @@ fn aud_3_5_the_outcome_has_its_status_and_a_code_exactly_when_not_ok() {
 #[test]
 fn aud_3_5_an_admin_record_carries_the_action_its_target_and_the_outcome() {
     let (store, log) = new_log();
-    block_on(log.record(&AuditEvent::Admin(AdminAction {
+    let action = AdminAction {
         request_id: Some(request_id(3)),
         identity: Some(RecordedIdentity::from(&identity())),
-        action: "model_activate".to_owned(),
-        target: "energy@3".to_owned(),
+        action: "adminActivateModel".to_owned(),
+        target: Some("energy-3".to_owned()),
+    };
+    block_on(log.record(&AuditEvent::AdminStart(action.clone()))).unwrap();
+    block_on(log.record(&AuditEvent::AdminEnd {
+        action,
         status: Status::Error {
             code: "ACC_ADM_MODEL_INVALID".into(),
         },
-    })))
+    }))
     .unwrap();
-    let record = &check_chain(&store, &log)[1];
-    assert_eq!(record["kind"], "admin");
+    let records = check_chain(&store, &log);
+    let (start, end) = (&records[1], &records[2]);
+    for record in [start, end] {
+        assert_eq!(record["kind"], "admin");
+        assert_eq!(record["request_id"], request_id(3).to_string());
+        assert_eq!(
+            record["asked"],
+            serde_json::json!({ "action": "adminActivateModel", "target": "energy-3" })
+        );
+    }
+    assert_eq!(start["phase"], "start");
+    assert!(start.get("outcome").is_none());
+    assert_eq!(end["phase"], "end");
     assert_eq!(
-        record["asked"],
-        serde_json::json!({ "action": "model_activate", "target": "energy@3" })
-    );
-    assert_eq!(
-        record["outcome"],
+        end["outcome"],
         serde_json::json!({ "status": "error", "code": "ACC_ADM_MODEL_INVALID" })
     );
+}
+
+#[test]
+fn aud_3_5_an_admin_route_without_a_path_parameter_has_no_target() {
+    let (store, log) = new_log();
+    let action = AdminAction {
+        request_id: Some(request_id(4)),
+        identity: None,
+        action: "adminListModels".to_owned(),
+        target: None,
+    };
+    block_on(log.record(&AuditEvent::AdminEnd {
+        action,
+        status: Status::Error {
+            code: "ACC_IDN_TOKEN_EXPIRED".into(),
+        },
+    }))
+    .unwrap();
+    let record = &check_chain(&store, &log)[1];
+    assert_eq!(
+        record["asked"],
+        serde_json::json!({ "action": "adminListModels" })
+    );
+    assert!(record.get("identity").is_none());
+    assert_eq!(record["outcome"]["code"], "ACC_IDN_TOKEN_EXPIRED");
 }
 
 #[test]

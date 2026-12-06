@@ -6,14 +6,16 @@
 //! a quoted identifier; no value of a request does (EXD-5.1). The key is handed to the engine
 //! inside the statement, in memory, and never written anywhere else (EXD-4.3).
 
+use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::Read;
 
 use duckdb::Connection;
 
 use crate::engine::literal;
+use crate::failure::ExecutionError;
 use crate::messages::QueryFailure;
-use crate::publication::{AttachedDatabase, PublicationSources};
+use crate::publication::{AttachedDatabase, PinKind, Publication, PublicationSources};
 
 /// Where a `DuckDB` database file has its magic bytes.
 const MAGIC_OFFSET: usize = 8;
@@ -92,6 +94,39 @@ fn detach(connection: &Connection, databases: &[AttachedDatabase]) -> Result<(),
     Ok(())
 }
 
+/// Checks, reading only, that the data source `name` can be read in `publication`: it has at
+/// least one `live` `duckdb` table, and the file of each is a `DuckDB` database that can be read
+/// (EXD-4.1, EXD-4.9, EXD-4.10). A two-part table belongs to every source, since it is read from
+/// the database the plan's `data_source` names (EXD-4.11). The check of `accipiter check
+/// --connect` (ADM-2.4a): nothing is attached and nothing is written.
+///
+/// # Errors
+///
+/// [`ExecutionError::SourceUnavailable`] when the source has no such table or a file cannot be
+/// read as a `DuckDB` database.
+pub fn check_source(publication: &Publication, name: &str) -> Result<(), ExecutionError> {
+    let locations: BTreeSet<&str> = publication
+        .tables
+        .iter()
+        .filter(|table| table.pin == PinKind::Live && table.engine == "duckdb")
+        .filter(
+            |table| match table.physical.split('.').collect::<Vec<_>>().as_slice() {
+                [catalog, _, _] => *catalog == name,
+                [_, _] => true,
+                _ => false,
+            },
+        )
+        .map(|table| table.location.as_str())
+        .collect();
+    if locations.is_empty() {
+        return Err(ExecutionError::SourceUnavailable);
+    }
+    locations
+        .into_iter()
+        .try_for_each(check_engine)
+        .map_err(|_| ExecutionError::SourceUnavailable)
+}
+
 /// Checks that the file at `location` is a `DuckDB` database before it is read (EXD-4.10).
 fn check_engine(location: &str) -> Result<(), QueryFailure> {
     let mut header = [0_u8; MAGIC_OFFSET + MAGIC.len()];
@@ -129,6 +164,48 @@ fn identifier(name: &str) -> String {
 mod tests {
     use super::*;
     use crate::secret::SecretText;
+
+    fn table(physical: &str, location: &str) -> crate::publication::PublishedTable {
+        crate::publication::PublishedTable {
+            physical: physical.to_owned(),
+            engine: "duckdb".to_owned(),
+            location: location.to_owned(),
+            encrypted: false,
+            pin: PinKind::Live,
+        }
+    }
+
+    #[test]
+    fn adm_2_4a_a_data_source_is_checked_by_reading_its_files_only() {
+        let directory =
+            std::env::temp_dir().join(format!("accipiter-check-source-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let database = directory.join("gold.duckdb");
+        std::fs::write(&database, b"01234567DUCK").unwrap();
+        let other = directory.join("other.bin");
+        std::fs::write(&other, b"01234567NOPE").unwrap();
+        let location = database.to_string_lossy().into_owned();
+        let publication = Publication {
+            id: "m".to_owned(),
+            readable_until: accipiter_ports::UtcTimestamp::from_unix_nanoseconds(0),
+            tables: vec![
+                table("gold.sales.orders", &location),
+                table("silver.sales.orders", &other.to_string_lossy()),
+                table("bronze.sales.orders", "/absent/file.duckdb"),
+            ],
+        };
+        assert_eq!(check_source(&publication, "gold"), Ok(()));
+        for name in ["silver", "bronze", "platinum"] {
+            assert_eq!(
+                check_source(&publication, name),
+                Err(ExecutionError::SourceUnavailable),
+                "{name}"
+            );
+        }
+        let before = std::fs::read(&database).unwrap();
+        assert_eq!(before, b"01234567DUCK");
+        let _ = std::fs::remove_dir_all(&directory);
+    }
 
     #[test]
     fn exd_4_2_every_source_is_attached_read_only_under_its_name() {

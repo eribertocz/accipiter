@@ -1,6 +1,6 @@
 //! Integration tests of the command line: commands not yet available and usage errors
-//! (ADM-2.12, ADM-2.13, RDM-4.1). `serve` and `identity explain` arrive in 0.2.0 and are
-//! available.
+//! (ADM-2.12, ADM-2.13, RDM-4.1). `serve` and `identity explain` arrive in 0.2.0, `admin` and
+//! `check --connect` in 0.3.0, and are available.
 
 #[cfg(test)]
 mod common;
@@ -10,15 +10,7 @@ use common::run;
 const COMMANDS: &str =
     "commands: serve, check, identity explain, audit verify, receipt verify, admin\n";
 
-const NOT_YET_AVAILABLE: [(&[&str], &str); 4] = [
-    (
-        &["check", "--connect"],
-        "ACC_NOT_YET_AVAILABLE: check --connect arrives in 0.3.0\n",
-    ),
-    (
-        &["admin"],
-        "ACC_NOT_YET_AVAILABLE: admin arrives in 0.3.0\n",
-    ),
+const NOT_YET_AVAILABLE: [(&[&str], &str); 2] = [
     (
         &["audit", "verify"],
         "ACC_NOT_YET_AVAILABLE: audit verify arrives in 0.5.0\n",
@@ -39,13 +31,40 @@ fn adm_2_12_each_command_not_yet_available_names_its_version() {
 }
 
 #[test]
-fn adm_2_12_check_connect_with_a_configuration_is_not_yet_available() {
-    let result = run(&["check", "--config", "valid.toml", "--connect"]);
+fn adm_2_4a_check_connect_first_validates_the_configuration() {
+    let result = run(&["check", "--connect"]);
     assert_eq!(
         result.stdout,
-        "ACC_NOT_YET_AVAILABLE: check --connect arrives in 0.3.0\n"
+        "-: -: no configuration file (ADM-2.10)\nACC_ADM_CONFIG_INVALID\n"
     );
     assert_eq!(result.status, 1);
+    assert!(!result.stdout.contains("ACC_NOT_YET_AVAILABLE"));
+}
+
+#[test]
+fn adm_1_4_admin_usage_follows_adm_2_13_and_never_repeats_an_argument() {
+    for arguments in [
+        &["admin"][..],
+        &["admin", "--token", "invented-secret", "models", "list"],
+        &[
+            "admin",
+            "--server",
+            "http://a.test.example",
+            "--token-file",
+            "t",
+            "models",
+            "list",
+        ],
+    ] {
+        let result = run(arguments);
+        assert_eq!(
+            result.stdout,
+            format!("ACC_ADM_USAGE_INVALID: admin\n{COMMANDS}"),
+            "{arguments:?}"
+        );
+        assert!(!result.stdout.contains("invented-secret"));
+        assert_eq!(result.status, 2);
+    }
 }
 
 #[test]

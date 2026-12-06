@@ -19,7 +19,10 @@
 //! `GET /v1/receipts/{id}`, the kept receipt of an `arrow` result (API-4.2);
 //! `GET /v1/requests/{id}` and `DELETE /v1/requests/{id}`, the status of a request and its
 //! cancellation, from any replica (API-6); and
-//! `GET /v1/openapi.json`, the [API description](description) (API-8.1).
+//! `GET /v1/openapi.json`, the [API description](description) (API-8.1); and the
+//! administration of the model registry, `GET` and `POST /v1/admin/models` and
+//! `POST /v1/admin/models/{version}/propose`, `/approve` and `/activate`, each recorded in the
+//! audit log before it is applied (ADM-1.1, ADM-1.2, ADM-3).
 //!
 //! **An Arrow stream without its end-of-stream marker MUST be treated as invalid (API-3.8).** A
 //! result that fails after data was sent is cut without the marker and its connection aborted
@@ -29,6 +32,7 @@
 #![forbid(unsafe_code)]
 
 mod accept;
+mod admin_models;
 mod arrow_stream;
 mod body;
 mod calendar;

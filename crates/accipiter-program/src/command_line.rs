@@ -1,16 +1,24 @@
-//! Reading the command line of `accipiter` (ADM-2.10, ADM-2.12, ADM-2.13).
+//! Reading the command line of `accipiter` (ADM-1.4, ADM-2.4a, ADM-2.10, ADM-2.12, ADM-2.13).
 //!
 //! The arguments are read with the standard library only. An argument that is not understood is
 //! never kept, so it can never be printed (ADM-2.13).
 
+pub mod admin;
+
 use std::ffi::OsString;
 use std::path::PathBuf;
+
+pub use admin::{AdminCommand, ModelCommand};
 
 /// A command the command line understood.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
     /// `accipiter check`, with the configuration files in the order given (ADM-2.4).
     Check(Vec<PathBuf>),
+    /// `accipiter check --connect`, with the configuration files in the order given (ADM-2.4a).
+    CheckConnect(Vec<PathBuf>),
+    /// `accipiter admin` (ADM-1.4).
+    Admin(AdminCommand),
     /// `accipiter serve`, with the configuration files in the order given (ADM-2.12).
     Serve(Vec<PathBuf>),
     /// `accipiter identity explain` (IDN-13.1).
@@ -27,10 +35,6 @@ pub enum Command {
 /// The commands and options that arrive in a later version (ADM-2.12).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LaterCommand {
-    /// `accipiter check --connect`.
-    CheckConnect,
-    /// `accipiter admin`.
-    Admin,
     /// `accipiter audit verify`.
     AuditVerify,
     /// `accipiter receipt verify`.
@@ -41,8 +45,6 @@ impl LaterCommand {
     /// The command as the line `ACC_NOT_YET_AVAILABLE` names it.
     pub fn name(self) -> &'static str {
         match self {
-            Self::CheckConnect => "check --connect",
-            Self::Admin => "admin",
             Self::AuditVerify => "audit verify",
             Self::ReceiptVerify => "receipt verify",
         }
@@ -51,7 +53,6 @@ impl LaterCommand {
     /// The version in which the command arrives.
     pub fn version(self) -> &'static str {
         match self {
-            Self::CheckConnect | Self::Admin => "0.3.0",
             Self::AuditVerify => "0.5.0",
             Self::ReceiptVerify => "0.6.0",
         }
@@ -75,6 +76,8 @@ pub enum UsageError {
     Audit,
     /// The subcommand of `receipt`.
     Receipt,
+    /// An option or a subcommand of `admin` (ADM-1.4).
+    Admin,
 }
 
 impl UsageError {
@@ -88,6 +91,7 @@ impl UsageError {
             Self::Identity => "identity",
             Self::Audit => "audit",
             Self::Receipt => "receipt",
+            Self::Admin => "admin",
         }
     }
 }
@@ -101,7 +105,7 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, U
     match command.to_str() {
         Some("check") => parse_check(arguments),
         Some("serve") => parse_serve(arguments),
-        Some("admin") => Ok(Command::NotYetAvailable(LaterCommand::Admin)),
+        Some("admin") => admin::parse_admin(arguments),
         Some("identity") => match arguments.next() {
             Some(name) if name.to_str() == Some("explain") => parse_explain(arguments),
             _ => Err(UsageError::Identity),
@@ -178,7 +182,7 @@ fn parse_check(mut arguments: impl Iterator<Item = OsString>) -> Result<Command,
         }
     }
     if connect {
-        return Ok(Command::NotYetAvailable(LaterCommand::CheckConnect));
+        return Ok(Command::CheckConnect(files));
     }
     Ok(Command::Check(files))
 }
@@ -204,11 +208,11 @@ mod tests {
     }
 
     #[test]
-    fn adm_2_12_connect_is_not_yet_available() {
+    fn adm_2_4a_check_connect_reads_its_configuration_files() {
         let command = parse_text(&["check", "--connect", "--config", "a.toml"]);
         assert_eq!(
             command,
-            Ok(Command::NotYetAvailable(LaterCommand::CheckConnect))
+            Ok(Command::CheckConnect(vec![PathBuf::from("a.toml")]))
         );
     }
 

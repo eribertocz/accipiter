@@ -3,30 +3,34 @@
 
 use std::fmt;
 
-use accipiter_ports::CatalogDocuments;
+use accipiter_ports::{CatalogDocuments, ModelDiagnostic};
 use menura_core::{LoadOptions, load};
 
 /// The warnings Menura gives for a catalog state it ignores (ARC-5.2 and CAT-9 of Menura). Its
 /// `WCAT-05`, a former contract name, comes with a state it admits.
 const IGNORED_STATE_WARNINGS: [&str; 4] = ["WCAT-01", "WCAT-02", "WCAT-03", "WCAT-04"];
 
-/// Why the model is not valid against the catalog state. It carries the Menura codes, never a
-/// message, a name or a value of the documents (ENG-3.10).
+/// Why the model is not valid against the catalog state. It carries Menura's diagnostics, code and
+/// message, never a value of the documents (ENG-3.10).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ModelRejected {
-    /// The model does not load against the catalog schema: the codes of Menura's errors.
-    NotLoaded(Vec<String>),
-    /// The catalog state is not valid for the model and the schema, so Menura ignores it: the
-    /// codes of its warnings. In strict mode that warning is a failure (SES-6.3).
-    InvalidState(Vec<String>),
+    /// The model does not load against the catalog schema: Menura's errors.
+    NotLoaded(Vec<ModelDiagnostic>),
+    /// The catalog state is not valid for the model and the schema, so Menura ignores it: its
+    /// warnings. In strict mode that warning is a failure (SES-6.3).
+    InvalidState(Vec<ModelDiagnostic>),
 }
 
 impl fmt::Display for ModelRejected {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let (what, codes) = match self {
-            Self::NotLoaded(codes) => ("the model does not load", codes),
-            Self::InvalidState(codes) => ("the catalog state is not valid", codes),
+        let (what, diagnostics) = match self {
+            Self::NotLoaded(diagnostics) => ("the model does not load", diagnostics),
+            Self::InvalidState(diagnostics) => ("the catalog state is not valid", diagnostics),
         };
+        let codes: Vec<&str> = diagnostics
+            .iter()
+            .map(|diagnostic| diagnostic.code.as_str())
+            .collect();
         write!(formatter, "{what}: {}", codes.join(", "))
     }
 }
@@ -49,22 +53,28 @@ pub fn validate_model(model: &[u8], catalog: &CatalogDocuments) -> Result<(), Mo
         Some(catalog.state()),
         &LoadOptions::default(),
     )
-    .map_err(|document| {
-        ModelRejected::NotLoaded(
-            document
-                .errors
-                .into_iter()
-                .map(|error| error.code)
-                .collect(),
-        )
-    })?;
-    let warnings: Vec<String> = handle
+    .map_err(|document| ModelRejected::NotLoaded(diagnostics(document.errors)))?;
+    let warnings: Vec<ModelDiagnostic> = handle
         .warnings()
         .filter(|warning| IGNORED_STATE_WARNINGS.contains(&warning.code.as_str()))
-        .map(|warning| warning.code.clone())
+        .map(|warning| ModelDiagnostic {
+            code: warning.code.clone(),
+            message: warning.message.clone(),
+        })
         .collect();
     if handle.catalog_state().is_none() {
         return Err(ModelRejected::InvalidState(warnings));
     }
     Ok(())
+}
+
+/// The code and the message of each diagnostic of Menura, in its order (ADM-3.1).
+pub(crate) fn diagnostics(found: Vec<menura_core::Diagnostic>) -> Vec<ModelDiagnostic> {
+    found
+        .into_iter()
+        .map(|diagnostic| ModelDiagnostic {
+            code: diagnostic.code,
+            message: diagnostic.message,
+        })
+        .collect()
 }

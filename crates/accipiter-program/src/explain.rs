@@ -16,7 +16,7 @@ use crate::Outcome;
 use crate::configuration::{load, reference_schema};
 
 /// The line of a token file that cannot be read (IDN-13.4).
-const TOKEN_FILE_UNREADABLE: &str = "token file cannot be read\n";
+pub const TOKEN_FILE_UNREADABLE: &str = "token file cannot be read\n";
 
 /// Runs the simulator with the configuration `files` and the token of `token_file`. Keys are
 /// fetched as `serve` fetches them.
@@ -44,7 +44,7 @@ pub fn run(files: &[PathBuf], token_file: &Path) -> Outcome {
 
 /// The token of `path`, without one final line break (`\n` or `\r\n`); `None` when the file
 /// cannot be read or is not UTF-8.
-fn read_token(path: &Path) -> Option<AccessToken> {
+pub fn read_token(path: &Path) -> Option<AccessToken> {
     let mut text = String::from_utf8(std::fs::read(path).ok()?).ok()?;
     if text.ends_with('\n') {
         text.pop();

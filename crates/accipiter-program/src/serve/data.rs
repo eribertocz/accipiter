@@ -10,8 +10,8 @@ use std::sync::Arc;
 use accipiter_audit::AuditLog;
 use accipiter_contracts::{NonEmptyText, SignedReceipt};
 use accipiter_core::interfaces::{
-    Executor, FingerprintFailure, PortFuture, PublicationState, ReceiptFacts, ReceiptFailure,
-    ReceiptIssuer, ResultColumn, ResultFingerprinter,
+    ActiveModels, Executor, FingerprintFailure, PortFuture, PublicationState, ReceiptFacts,
+    ReceiptFailure, ReceiptIssuer, ResultColumn, ResultFingerprinter,
 };
 use accipiter_core::{Clock, DataComponents, SystemClock, SystemRandomness};
 use accipiter_executor_duckdb::{
@@ -103,14 +103,16 @@ pub async fn data_components(inputs: DataInputs<'_>) -> Result<DataComponents, S
         }
         None => Arc::new(NoPublication),
     };
+    let registry = Arc::new(DurableModelRegistry::new(
+        durable,
+        Arc::clone(&clock),
+        approver,
+    ));
     Ok(DataComponents {
         clock: Arc::clone(&clock),
         limits: Arc::new(Limits::new(inputs.limits, Arc::clone(&clock))),
-        models: Arc::new(DurableModelRegistry::new(
-            durable,
-            Arc::clone(&clock),
-            approver,
-        )),
+        models: Arc::clone(&registry) as Arc<dyn ActiveModels>,
+        registry,
         publication: Arc::new(inputs.publications.state().clone()),
         compiler: Arc::new(SemanticCompiler),
         executors: executors(&inputs, &clock)?,
@@ -194,7 +196,7 @@ fn readable_location(location: &str) -> String {
 }
 
 /// A table of the manifest as the executor reads it.
-fn published_table(table: &accipiter_session::ManifestTable) -> PublishedTable {
+pub fn published_table(table: &accipiter_session::ManifestTable) -> PublishedTable {
     use accipiter_session::PinKind as Stated;
     PublishedTable {
         physical: table.physical.clone(),

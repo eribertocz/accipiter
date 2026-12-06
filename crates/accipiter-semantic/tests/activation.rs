@@ -98,10 +98,13 @@ fn adm_3_4_without_an_adopted_publication_activation_is_refused() {
     assert_eq!(error, ModelRegistryError::NoDataPublication);
     assert_eq!(error.code().text(), "ACC_REC_NO_DATA_PUBLICATION");
     let error = block_on(replica.registry.activate(&version, &other, &alice)).unwrap_err();
-    assert_eq!(
-        error,
-        ModelRegistryError::Incompatible(vec!["WCAT-04".to_owned()])
-    );
+    let codes: Vec<&str> = error
+        .diagnostics()
+        .iter()
+        .map(|diagnostic| diagnostic.code.as_str())
+        .collect();
+    assert_eq!(codes, ["WCAT-04"]);
+    assert!(matches!(error, ModelRegistryError::Incompatible(_)));
     assert_eq!(error.code().text(), "ACC_ADM_MODEL_INCOMPATIBLE");
     assert_eq!(
         block_on(replica.registry.active()).unwrap(),

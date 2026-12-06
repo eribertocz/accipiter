@@ -3,12 +3,14 @@
 //! core (ENG-2.2, ENG-2.3): the program, and the test implementations of a door.
 
 pub use accipiter_ports::{
-    ActiveModel, ActiveModelState, ActiveModels, AdoptedPublication, AuditError, AuditEvent,
-    AuditTrail, ByteSize, CancelledBy, CatalogDocuments, ColumnMeaning, CompileFailure,
-    CompileRequest, CompiledPlan, Compiler, ConcurrencySlot, CurrentPublication, Execution,
-    ExecutionFailure, ExecutionLimits, Executor, FingerprintFailure, FoundStatus, KeptReceipts,
-    LimitRejection, LimitedUser, ManifestId, ModelRegistryError, ModelVersion, Ownership,
-    PlanDocument, PlanFacts, PlanLimits, PortFuture, PublicationState, ReceiptFacts,
-    ReceiptFailure, ReceiptIssuer, ReceiptOwner, RecordPosition, RequestEnd, RequestLimits,
-    RequestOwner, RequestStatuses, ResultColumn, ResultFingerprinter, Status, StoreError,
+    Activation, ActiveModel, ActiveModelState, ActiveModels, AdminAction, Administrator,
+    AdoptedPublication, AuditError, AuditEvent, AuditTrail, ByteSize, CancelledBy,
+    CatalogDocuments, ColumnMeaning, CompileFailure, CompileRequest, CompiledPlan, Compiler,
+    ConcurrencySlot, CurrentPublication, Execution, ExecutionFailure, ExecutionLimits, Executor,
+    FingerprintFailure, FoundStatus, KeptReceipts, LimitRejection, LimitedUser, ManifestId,
+    ModelAdministration, ModelDiagnostic, ModelEntry, ModelRegistryError, ModelStatus,
+    ModelVersion, Ownership, PlanDocument, PlanFacts, PlanLimits, PortFuture, PublicationState,
+    ReceiptFacts, ReceiptFailure, ReceiptIssuer, ReceiptOwner, RecordPosition, Registration,
+    RequestEnd, RequestLimits, RequestOwner, RequestStatuses, ResultColumn, ResultFingerprinter,
+    Status, StoreError,
 };

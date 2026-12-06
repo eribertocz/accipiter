@@ -4,6 +4,7 @@
 //! takes the [`Administrator`] that performs it.
 
 mod active;
+mod administration;
 mod administrator;
 mod entry;
 mod error;
@@ -12,9 +13,10 @@ mod version;
 use std::future::Future;
 
 pub use active::{ActiveModel, ActiveModelState};
+pub use administration::ModelAdministration;
 pub use administrator::Administrator;
 pub use entry::{Activation, ModelEntry, ModelStatus, Registration};
-pub use error::ModelRegistryError;
+pub use error::{ModelDiagnostic, ModelRegistryError};
 pub use version::ModelVersion;
 
 use crate::publication::PublicationState;

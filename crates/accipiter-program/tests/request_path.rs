@@ -332,7 +332,7 @@ fn query_path(model: &Path, program: PathBuf, root: &Path) -> QueryPath {
     let places = places(root);
     let data = new_directory(root, "data");
     let publication = adopted_publication(model);
-    let registry = registry(places, model, &publication);
+    let registry = Arc::new(registry(places, model, &publication));
     let audit = AuditLog::new(
         places.durable(),
         SystemClock::new(),
@@ -352,7 +352,8 @@ fn query_path(model: &Path, program: PathBuf, root: &Path) -> QueryPath {
         DataComponents {
             clock: Arc::new(SystemClock::new()),
             limits: Arc::new(limits()),
-            models: Arc::new(registry),
+            models: Arc::clone(&registry) as Arc<dyn accipiter_core::interfaces::ActiveModels>,
+            registry,
             publication: Arc::new(publication),
             compiler: Arc::new(SemanticCompiler),
             executors: vec![Arc::new(executor(program, root, tables(model, &data)))],

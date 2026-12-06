@@ -10,7 +10,8 @@
 //! endpoint of its own issuer, which IDN-9.5 requires. In development mode, [`DevelopmentIssuer`] is the test issuer
 //! (IDN-12); [`Check`] names the checks the permission simulator prints (IDN-13.4).
 //! [`clock_skews`] compares the clock with the `Date` of each issuer's discovery response at
-//! start-up (OPS-1.4).
+//! start-up (OPS-1.4). [`issuer_reachability`] checks, reading only, that each issuer gives
+//! usable keys, for `accipiter check --connect` (ADM-2.4a).
 
 #![forbid(unsafe_code)]
 
@@ -23,6 +24,7 @@ mod explanation;
 mod fetching;
 mod introspection;
 mod keys;
+mod reachability;
 mod sender;
 mod validation;
 
@@ -43,6 +45,7 @@ pub use introspection::{ClientSecret, Introspection, Introspector, NoIntrospecti
 pub use keys::{
     FetchedKeySource, KeySet, KeySetError, KeySource, KeysUnavailable, StaticKeySource,
 };
+pub use reachability::issuer_reachability;
 pub use validation::JwtValidator;
 
 /// Accipiter loads every model with `grant_authenticated_to_all = false`. It is not

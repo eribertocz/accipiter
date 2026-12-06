@@ -52,9 +52,16 @@ fn ses_6_3_a_state_that_breaks_the_model_fails_in_strict_mode() {
         let Some((model, catalog)) = conformance_model(name) else {
             return;
         };
-        assert_eq!(
-            validate_model(&model, &catalog),
-            Err(ModelRejected::InvalidState(vec![code.to_owned()])),
+        let Err(ModelRejected::InvalidState(diagnostics)) = validate_model(&model, &catalog) else {
+            panic!("{name}: the state is rejected");
+        };
+        let codes: Vec<&str> = diagnostics
+            .iter()
+            .map(|found| found.code.as_str())
+            .collect();
+        assert_eq!(codes, [code], "{name}");
+        assert!(
+            diagnostics.iter().all(|found| !found.message.is_empty()),
             "{name}"
         );
     }

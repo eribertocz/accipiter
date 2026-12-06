@@ -9,7 +9,7 @@
 //! (ENG-2.2), and the door.
 
 mod clock;
-mod data;
+pub mod data;
 mod publication;
 mod secrets;
 
