@@ -1,6 +1,7 @@
-//! The constraints of identity, of the API door, of the telemetry endpoint, of the limits and of
-//! the Mergus catalog, and the settings they build (IDN-2, IDN-9.5, IDN-11.2, IDN-12.3, IDN-12.4,
-//! API-1.4, API-2.2, API-2.6, ADM-2.12, LIM-1.1, OPS-4.1, OPS-5.1, SES-6.2).
+//! The constraints of identity, of the API door, of the telemetry endpoint, of the limits, of
+//! the executor and of the Mergus catalog, and the settings they build (IDN-2, IDN-9.5, IDN-11.2,
+//! IDN-12.3, IDN-12.4, API-1.4, API-2.2, API-2.6, ADM-2.12, LIM-1.1, OPS-4.1, OPS-5.1, EXD-1.6,
+//! SES-6.2).
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -9,6 +10,7 @@ use accipiter_door_api::{
     AllowedOrigins, ApiDoorSettings, DoorSwitch, ForwardedForHeader, ResourceMetadata,
     SettingsError, Transport,
 };
+use accipiter_executor_duckdb::ExecutorSettings;
 use accipiter_identity::{Environment, IdentitySettings, RawIdentitySection};
 use toml::{Table, Value};
 
@@ -52,11 +54,14 @@ pub fn build(table: &Table) -> Result<Configuration, Vec<Found>> {
     let secrets_directory = secrets_directory(table, identity.as_ref(), &mut found);
     // The limits are only checked here: the request path hands them to the core.
     let limits = lane_limits(table, &mut found);
+    // The executor is checked here, so that a mode EXD-1.6 forbids stops the start; its
+    // settings are handed to it when `serve` starts it.
+    let executor: Option<ExecutorSettings> = super::executor::executor(table, &mut found);
     if mergus.is_none() {
         // A missing key the form check reports, when the settings are built without it.
         form_findings(table, &mut found);
     }
-    match (identity, door, limits, mergus) {
+    match (identity, door, limits.zip(executor), mergus) {
         (Some(identity), Some(door), Some(_), Some(mergus)) if found.is_empty() => {
             Ok(Configuration {
                 identity,

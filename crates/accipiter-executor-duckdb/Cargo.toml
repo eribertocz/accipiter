@@ -10,6 +10,11 @@ publish.workspace = true
 [dependencies]
 accipiter-contracts.workspace = true
 accipiter-ports.workspace = true
+arrow.workspace = true
+duckdb.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
 
 [lints]
 workspace = true

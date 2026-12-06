@@ -38,7 +38,7 @@ pub(super) fn check_entry(path: &Path) -> Result<(), SecretError> {
 /// Whether no other user may read `path`, whose `metadata` was read after following symbolic
 /// links: no bit for the group or for others.
 #[cfg(unix)]
-pub(super) fn is_private(_path: &Path, metadata: &Metadata) -> bool {
+pub(crate) fn is_private(_path: &Path, metadata: &Metadata) -> bool {
     use std::os::unix::fs::PermissionsExt;
 
     const GROUP_AND_OTHERS: u32 = 0o077;
@@ -49,6 +49,6 @@ pub(super) fn is_private(_path: &Path, metadata: &Metadata) -> bool {
 /// list lets no security identifier other than the owner, `SYSTEM` and `Administrators` read it.
 /// A path whose list cannot be read is not private.
 #[cfg(windows)]
-pub(super) fn is_private(path: &Path, _metadata: &Metadata) -> bool {
+pub(crate) fn is_private(path: &Path, _metadata: &Metadata) -> bool {
     accipiter_windows_acl::is_readable_by_others(path).is_ok_and(|readable| !readable)
 }
