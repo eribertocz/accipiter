@@ -7,12 +7,11 @@ use tokio::sync::Mutex;
 
 use accipiter_contracts::RequestId;
 use accipiter_ports::{
-    Clock, ConditionalWrite, ObjectKey, ObjectStore, Randomness, generate_request_id,
+    AuditError, AuditEvent, Clock, ConditionalWrite, ObjectKey, ObjectStore, Randomness,
+    generate_request_id,
 };
 
 use crate::chain::{self, Position};
-use crate::error::AuditError;
-use crate::event::AuditEvent;
 use crate::record;
 
 /// The state of the chain, held while a record is written so that records get consecutive

@@ -1,33 +1,15 @@
 //! What the main process counts while a query runs: its rows, its time and its cancellation
 //! (EXD-6.1 to EXD-6.3, LIM-6.1). The time is read only from the injected clock (ENG-4.2).
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+pub use accipiter_ports::Cancellation;
 use accipiter_ports::{Clock, ExecutionLimits, MonotonicInstant};
 
 use crate::failure::ExecutionError;
 
 /// How often a waiting main process looks at the clock and the cancellation.
 pub const POLL_INTERVAL: Duration = Duration::from_millis(10);
-
-/// A request to cancel one execution, shared with whoever may cancel it (EXD-6.3).
-#[derive(Debug, Clone, Default)]
-pub struct Cancellation(Arc<AtomicBool>);
-
-impl Cancellation {
-    /// Asks the execution to stop.
-    pub fn cancel(&self) {
-        self.0.store(true, Ordering::SeqCst);
-    }
-
-    /// Whether the execution was asked to stop.
-    #[must_use]
-    pub fn is_cancelled(&self) -> bool {
-        self.0.load(Ordering::SeqCst)
-    }
-}
 
 /// The count of one execution against its limits.
 pub struct Meter<'a> {

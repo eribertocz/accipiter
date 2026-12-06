@@ -5,12 +5,11 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use accipiter_contracts::documents::audit_record::{AuditKind, Phase};
-use accipiter_ports::UserType;
 
-use crate::error::AuditError;
-use crate::event::{
-    AdminAction, Asked, AuditEvent, CancelledBy, Form, Pinned, Plan, RecordedIdentity,
+use accipiter_ports::{
+    AdminAction, Asked, AuditError, AuditEvent, CancelledBy, Form, Pinned, Plan, RecordedIdentity,
     RequestContext, RequestEnd, RequestStart, ResultSummary, Status, SystemAction, SystemEvent,
+    UserType,
 };
 
 /// The action of the start-up record, the first of every chain (AUD-6.2).

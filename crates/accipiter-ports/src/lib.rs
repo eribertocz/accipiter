@@ -8,10 +8,13 @@
 //! is added by the issue that implements that component: so far, the limits (LIM-1, LIM-4,
 //! LIM-6). It also holds the adopted data publication the request path reads (SES-6.2, REC-5.3)
 //! and the read-only store of the Mergus catalog (SES-6.6), and the model registry with the
-//! active model the request path and the door read (ADM-3).
+//! active model the request path and the door read (ADM-3). It also holds the events the audit
+//! component records (AUD-2.1) and the cancellation of an execution (EXD-6.3).
 
 #![forbid(unsafe_code)]
 
+mod audit;
+mod cancellation;
 mod clock;
 mod identity;
 mod limits;
@@ -22,6 +25,11 @@ mod randomness;
 mod request_id;
 mod storage;
 
+pub use audit::{
+    AdminAction, Asked, AuditError, AuditEvent, CancelledBy, Form, Pinned, Plan, RecordedIdentity,
+    RequestContext, RequestEnd, RequestStart, ResultSummary, Status, SystemAction, SystemEvent,
+};
+pub use cancellation::Cancellation;
 pub use clock::{Clock, MonotonicInstant, SystemClock, TestClock, UtcTimestamp};
 pub use identity::{
     AccessToken, DevelopmentIssueFailed, DevelopmentRequestInvalid, DevelopmentToken,

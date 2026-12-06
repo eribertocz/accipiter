@@ -8,9 +8,8 @@ use serde_json::{Map, Value, json};
 
 use accipiter_contracts::RequestId;
 use accipiter_contracts::canonical::canonical_json;
-use accipiter_ports::{ObjectKey, UtcTimestamp};
+use accipiter_ports::{AuditError, ObjectKey, UtcTimestamp};
 
-use crate::error::AuditError;
 use crate::time::record_time;
 
 /// The `contract` of every record.

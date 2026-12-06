@@ -6,10 +6,10 @@
 
 use std::collections::BTreeMap;
 
+use crate::{Identity, UserType};
 use accipiter_contracts::common::{Door, Lane};
 use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_contracts::{RequestId, Uuid};
-use accipiter_ports::{Identity, UserType};
 
 /// One event to record.
 #[derive(Debug, Clone, PartialEq)]
@@ -37,16 +37,28 @@ pub enum AuditEvent {
 ///
 /// It is built only from a validated [`Identity`], and keeps the names of its attributes
 /// without their values (AUD-1.4).
+///
+/// Its fields are public for the audit component, which writes them (AUD-1.5); they are built
+/// only from an [`Identity`].
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct RecordedIdentity {
-    pub(crate) issuer_id: String,
-    pub(crate) subject: String,
-    pub(crate) user_type: UserType,
-    pub(crate) actor: Option<String>,
-    pub(crate) token_id: Option<String>,
-    pub(crate) scopes: Vec<String>,
-    pub(crate) roles: Vec<String>,
-    pub(crate) attribute_names: Vec<String>,
+    /// The internal identifier of the issuer.
+    pub issuer_id: String,
+    /// The subject.
+    pub subject: String,
+    /// The kind of user.
+    pub user_type: UserType,
+    /// Who acts for the user, if anyone.
+    pub actor: Option<String>,
+    /// The `jti` of the token, if present.
+    pub token_id: Option<String>,
+    /// The names of the effective scopes.
+    pub scopes: Vec<String>,
+    /// The names of the roles.
+    pub roles: Vec<String>,
+    /// The names of the attributes, without their values (AUD-1.4).
+    pub attribute_names: Vec<String>,
 }
 
 impl From<&Identity> for RecordedIdentity {
