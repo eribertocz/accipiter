@@ -250,8 +250,10 @@ fn exd_4_13_an_encrypted_source_is_read_with_its_key_only() {
     let declaration = declaration("encrypted", 1, 100);
     let directory = data_directory(&declaration);
     let encrypted = directory.join("encrypted.duckdb");
+    // Test data only: without the `httpfs` extension, the engine writes an encrypted file with
+    // its built-in cryptography only when told to; it reads one read-only without it.
     let script = format!(
-        "ATTACH '{}' AS sealed (ENCRYPTION_KEY 'invented-key-1'); \
+        "SET force_mbedtls_unsafe = 'true'; ATTACH '{}' AS sealed (ENCRYPTION_KEY 'invented-key-1'); \
          CREATE SCHEMA sealed.shop; CREATE TABLE sealed.shop.orders (id INTEGER); \
          INSERT INTO sealed.shop.orders VALUES (1); DETACH sealed;",
         encrypted.to_string_lossy().replace('\'', "''")
