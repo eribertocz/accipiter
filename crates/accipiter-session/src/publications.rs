@@ -18,6 +18,7 @@ pub struct Adoption {
 #[derive(Debug, Clone)]
 pub struct Publications {
     state: PublicationState,
+    offered: Option<Publication>,
     adoptions: Vec<Adoption>,
 }
 
@@ -34,6 +35,7 @@ impl Publications {
     pub const fn new() -> Self {
         Self {
             state: PublicationState::None,
+            offered: None,
             adoptions: Vec::new(),
         }
     }
@@ -46,10 +48,18 @@ impl Publications {
             adopted_at,
         });
         self.state = PublicationState::Adopted(AdoptedPublication::new(
-            publication.manifest_id,
+            publication.manifest_id.clone(),
             adopted_at,
-            publication.catalog,
+            publication.catalog.clone(),
         ));
+        self.offered = Some(publication);
+    }
+
+    /// The publication offered, as it was read, with its tables and its rollback window: what
+    /// the executors are given (EXD-4); `None` before any adoption.
+    #[must_use]
+    pub const fn offered(&self) -> Option<&Publication> {
+        self.offered.as_ref()
     }
 
     /// The publication offered, or none: what the request path reads (REC-5.3).
@@ -81,6 +91,12 @@ mod tests {
             Publication {
                 manifest_id: id.clone(),
                 catalog: CatalogDocuments::new(b"schema".to_vec(), b"state".to_vec()),
+                published_at: accipiter_contracts::Timestamp::try_from(
+                    "2026-11-28T06:00:00Z".to_owned(),
+                )
+                .unwrap(),
+                readable_until: at,
+                tables: Vec::new(),
             },
             at,
         );
@@ -95,5 +111,6 @@ mod tests {
         assert_eq!(adopted.manifest_id(), &id);
         assert_eq!(adopted.adopted_at(), at);
         assert_eq!(adopted.catalog().state(), b"state");
+        assert_eq!(publications.offered().unwrap().readable_until, at);
     }
 }

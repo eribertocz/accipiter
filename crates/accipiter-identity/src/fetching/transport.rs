@@ -26,6 +26,7 @@ pub struct HttpsResponse {
     status: u16,
     cache_control: Option<String>,
     body: Vec<u8>,
+    date: Option<String>,
 }
 
 impl HttpsResponse {
@@ -37,7 +38,22 @@ impl HttpsResponse {
             status,
             cache_control,
             body,
+            date: None,
         }
+    }
+
+    /// The same response with the value `date` of its `Date` header, which the clock check of
+    /// start-up reads (OPS-1.4).
+    #[must_use]
+    pub fn with_date(mut self, date: String) -> Self {
+        self.date = Some(date);
+        self
+    }
+
+    /// The value of the `Date` header, if any.
+    #[must_use]
+    pub fn date(&self) -> Option<&str> {
+        self.date.as_deref()
     }
 
     /// The status code.

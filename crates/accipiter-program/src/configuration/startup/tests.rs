@@ -1,0 +1,107 @@
+use accipiter_storage::places::Transport;
+
+use super::*;
+use crate::configuration::GENERAL_LIMITS;
+
+fn findings(text: &str) -> Vec<Found> {
+    let mut found = Vec::new();
+    form_findings(&text.parse().unwrap(), &mut found);
+    found
+}
+
+fn endpoint() -> S3Endpoint {
+    S3Endpoint::new(
+        "https://s3.company.example",
+        "us-east-1",
+        true,
+        Transport::HttpsOnly,
+    )
+    .unwrap()
+}
+
+#[test]
+fn ops_1_1_the_keys_of_the_start_up_are_required_in_0_3_0() {
+    let mut found = findings("");
+    found.sort_by(|left, right| left.0.cmp(&right.0));
+    let mut expected: Vec<Found> = [
+        "business_time_zone",
+        "receipts.signing_key",
+        "storage.durable.credentials",
+        "storage.durable.max_bytes",
+        "storage.durable.url",
+        "storage.local_temp.max_bytes",
+        "storage.local_temp.path",
+        "storage.seals.credentials",
+        "storage.seals.max_bytes",
+        "storage.seals.url",
+        "storage.work.credentials",
+        "storage.work.max_bytes",
+        "storage.work.url",
+    ]
+    .iter()
+    .map(|key| ((*key).to_owned(), Problem::Required))
+    .collect();
+    expected.sort_by(|left, right| left.0.cmp(&right.0));
+    assert_eq!(found, expected);
+    assert_eq!(findings(&format!("{BUSINESS_TIME_ZONE}{STARTUP_KEYS}")), []);
+}
+
+#[test]
+fn ops_2_1_a_place_is_an_s3_bucket_with_a_secret_and_a_cap() {
+    let text = format!("{BUSINESS_TIME_ZONE}{STARTUP_KEYS}")
+        .replace("s3://accipiter-work", "/var/lib/work")
+        .replace("secret:storage_seals", "secret:")
+        .replace("\"20GB\"", "\"0GB\"");
+    let mut found = findings(&text);
+    found.sort_by(|left, right| left.0.cmp(&right.0));
+    assert_eq!(
+        found,
+        [
+            (
+                "storage.seals.credentials".to_owned(),
+                Problem::ValueNotAllowed
+            ),
+            (
+                "storage.seals.max_bytes".to_owned(),
+                Problem::ValueNotAllowed
+            ),
+            ("storage.work.url".to_owned(), Problem::ValueNotAllowed),
+        ]
+    );
+}
+
+#[test]
+fn ops_1_1_the_start_up_settings_are_built_from_the_reference_keys() {
+    let text = format!(
+        "{BUSINESS_TIME_ZONE}{STARTUP_KEYS}\n{GENERAL_LIMITS}\n[executors.duckdb.sources.gold]\n\
+         credentials = \"secret:gold_readonly\"\n[models]\nrequire_second_approver = true\n"
+    );
+    let settings = startup(&text.parse().unwrap(), Some(&endpoint())).unwrap();
+    assert_eq!(settings.business_time_zone, "America/La_Paz");
+    assert_eq!(settings.receipt_key.as_str(), "accipiter_receipt_key");
+    assert_eq!(settings.sources, BTreeSet::from(["gold".to_owned()]));
+    assert!(settings.require_second_approver);
+    assert_eq!(settings.workers.get(), 4);
+    assert_eq!(settings.worker_threads.get(), 4);
+    assert_eq!(settings.storage.s3, Some(endpoint()));
+    assert_eq!(
+        settings.storage.durable.location,
+        PlaceLocation::S3 {
+            bucket: BucketName::new("accipiter-durable").unwrap(),
+            credentials: SecretName::new("storage_durable").unwrap(),
+        }
+    );
+    assert_eq!(settings.storage.seals.max_bytes.bytes(), 20 << 30);
+    assert_eq!(
+        settings.storage.local_temporary.path,
+        PathBuf::from("/var/lib/accipiter/tmp")
+    );
+}
+
+#[test]
+fn exd_4_1_without_sources_and_without_models_the_defaults_hold() {
+    let text = format!("{BUSINESS_TIME_ZONE}{STARTUP_KEYS}\n{GENERAL_LIMITS}");
+    let settings = startup(&text.parse().unwrap(), Some(&endpoint())).unwrap();
+    assert!(settings.sources.is_empty());
+    assert!(!settings.require_second_approver);
+}

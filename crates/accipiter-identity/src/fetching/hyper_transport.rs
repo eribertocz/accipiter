@@ -170,8 +170,17 @@ async fn exchange(
         .get(header::CACHE_CONTROL)
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned);
+    let date = response
+        .headers()
+        .get(header::DATE)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
     let body = read_body(response.into_body(), maximum_body_bytes).await?;
-    Ok(HttpsResponse::new(status, cache_control, body))
+    let response = HttpsResponse::new(status, cache_control, body);
+    Ok(match date {
+        Some(date) => response.with_date(date),
+        None => response,
+    })
 }
 
 /// Reads the body, and stops as soon as it exceeds `maximum_body_bytes`.

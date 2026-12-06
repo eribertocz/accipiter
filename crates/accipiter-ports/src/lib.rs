@@ -11,7 +11,8 @@
 //! active model the request path and the door read (ADM-3). It also holds the events the audit
 //! component records (AUD-2.1) and the cancellation of an execution (EXD-6.3), and the
 //! interfaces of the rest of the request path (REC-4): what stage 4 pins, the compiler, the
-//! executors, the receipt component and the audit log.
+//! executors, the receipt component and the audit log; and the receipts kept for the `arrow`
+//! format (API-4.2).
 
 #![forbid(unsafe_code)]
 
@@ -21,6 +22,7 @@ mod clock;
 mod compilation;
 mod execution;
 mod identity;
+mod kept_receipts;
 mod limits;
 mod model_registry;
 mod pinning;
@@ -51,6 +53,7 @@ pub use identity::{
     Scope, ScopeInsufficient, SecurityEvent, Subject, TokenScheme, TokenValidator, UserType,
     ValidatedIdentity,
 };
+pub use kept_receipts::{KeptReceipts, ReceiptOwner};
 pub use limits::{
     ByteSize, CONCURRENCY_RETRY_AFTER_SECONDS, ConcurrencySlot, ExecutionLimits, LimitRejection,
     LimitedUser, PlanLimits, RequestLimits, ResultByteCount,

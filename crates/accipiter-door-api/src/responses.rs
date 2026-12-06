@@ -2,11 +2,11 @@
 //! response carries (API-1.3, API-2.7, ERR-3.1).
 
 use accipiter_contracts::codes::ErrorCode;
-use accipiter_contracts::documents::error::ErrorClass;
+use accipiter_contracts::documents::error::{ErrorClass, ErrorDocument};
 use accipiter_contracts::failure::AccipiterError;
 use accipiter_core::RequestId;
 use axum::body::Body;
-use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS};
+use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, RETRY_AFTER, X_CONTENT_TYPE_OPTIONS};
 use axum::http::{HeaderName, HeaderValue, StatusCode};
 use axum::response::Response;
 use serde_json::{Map, Value};
@@ -59,12 +59,24 @@ pub(crate) fn rendered(error: AccipiterError, additional: Map<String, Value>) ->
         return internal();
     };
     document.additional.extend(additional);
-    match problem(&document) {
+    document_response(&document)
+}
+
+/// The problem response of `document`, marked with the class of its error (OPS-5.4), with
+/// `Retry-After` when the document has `retry_after_seconds` (ERR-2.4). A document that cannot
+/// be rendered answers 500 without a body.
+pub(crate) fn document_response(document: &ErrorDocument) -> Response {
+    match problem(document) {
         Ok(rendered) => {
             let status =
                 StatusCode::from_u16(rendered.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
             let mut response = with_body(status, rendered.media_type, rendered.body);
             response.extensions_mut().insert(document.class);
+            if let Some(seconds) = document.retry_after_seconds {
+                response
+                    .headers_mut()
+                    .insert(RETRY_AFTER, HeaderValue::from(seconds));
+            }
             response
         }
         Err(_) => internal(),

@@ -12,6 +12,7 @@ use accipiter_door_api::{
 };
 use accipiter_executor_duckdb::ExecutorSettings;
 use accipiter_identity::{Environment, IdentitySettings, RawIdentitySection};
+use accipiter_limits::LaneLimits;
 use toml::{Table, Value};
 
 use super::form::{development_mode, door_enabled, table_at};
@@ -19,6 +20,7 @@ use super::limits::lane_limits;
 use super::merged::Found;
 use super::mergus::{MergusSettings, form_findings, mergus};
 use super::problem::Problem;
+use super::startup::{StartupSettings, startup};
 use crate::telemetry::{EndpointProblem, OtlpEndpoint};
 
 /// A valid configuration, with the settings of each component it configures.
@@ -37,6 +39,12 @@ pub struct Configuration {
     pub secrets_directory: Option<PathBuf>,
     /// The Mergus catalog whose publication is adopted at start-up (SES-6.2).
     pub mergus: MergusSettings,
+    /// The limits of the one lane of 0.3.0 (LIM-1.1).
+    pub limits: LaneLimits,
+    /// The settings of the `DuckDB` executor (EXD-1.6, EXD-1.7).
+    pub executor: ExecutorSettings,
+    /// What the real components of the request path take at start-up.
+    pub startup: StartupSettings,
 }
 
 /// Builds the settings of a merged configuration whose form is valid.
@@ -52,23 +60,30 @@ pub fn build(table: &Table) -> Result<Configuration, Vec<Found>> {
     let telemetry = telemetry(table, &mut found);
     let mergus = mergus(table, &mut found);
     let secrets_directory = secrets_directory(table, identity.as_ref(), &mut found);
-    // The limits are only checked here: the request path hands them to the core.
     let limits = lane_limits(table, &mut found);
-    // The executor is checked here, so that a mode EXD-1.6 forbids stops the start; its
-    // settings are handed to it when `serve` starts it.
     let executor: Option<ExecutorSettings> = super::executor::executor(table, &mut found);
     if mergus.is_none() {
         // A missing key the form check reports, when the settings are built without it.
         form_findings(table, &mut found);
     }
-    match (identity, door, limits.zip(executor), mergus) {
-        (Some(identity), Some(door), Some(_), Some(mergus)) if found.is_empty() => {
+    let startup = startup(table, mergus.as_ref().map(|mergus| &mergus.endpoint));
+    if startup.is_none() {
+        // A missing key the form check reports, when the settings are built without it.
+        super::startup::form_findings(table, &mut found);
+    }
+    match (identity, door, limits.zip(executor), mergus, startup) {
+        (Some(identity), Some(door), Some((limits, executor)), Some(mergus), Some(startup))
+            if found.is_empty() =>
+        {
             Ok(Configuration {
                 identity,
                 door,
                 telemetry,
                 secrets_directory,
                 mergus,
+                limits,
+                executor,
+                startup,
             })
         }
         _ => Err(found),
@@ -241,9 +256,11 @@ mod tests {
 
     fn table(text: &str) -> Table {
         format!(
-            "{text}{}{}",
+            "{}{text}{}{}{}",
+            super::super::BUSINESS_TIME_ZONE,
             super::super::GENERAL_LIMITS,
-            super::super::MERGUS_CATALOG
+            super::super::MERGUS_CATALOG,
+            super::super::STARTUP_KEYS
         )
         .parse()
         .unwrap()

@@ -69,6 +69,7 @@ version = "0.2.0"
 dependencies = [
  "accipiter-contracts",
  "accipiter-core",
+ "arrow",
  "axum",
  "hyper",
  "hyper-util",
@@ -184,6 +185,7 @@ dependencies = [
  "accipiter-session",
  "accipiter-storage",
  "arrow",
+ "aws-lc-rs",
  "hyper",
  "hyper-rustls",
  "hyper-util",

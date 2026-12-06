@@ -31,8 +31,8 @@ use arrow::datatypes::{DataType, Field, Schema};
 use tokio::runtime::Runtime;
 
 pub use doubles::{
-    Behavior, PLAN_DOCUMENT, TestAudit, TestCompiler, TestExecutor, TestLimits, TestModels,
-    TestReceipts, TestValidator,
+    Behavior, PLAN_DOCUMENT, TestAudit, TestCompiler, TestExecutor, TestKept, TestLimits,
+    TestModels, TestReceipts, TestValidator,
 };
 
 /// 2027-01-15T08:00:00Z.
@@ -58,6 +58,7 @@ pub struct Harness {
     pub executor: Arc<TestExecutor>,
     pub receipts: Arc<TestReceipts>,
     pub audit: Arc<TestAudit>,
+    pub kept: Arc<TestKept>,
     pub runtime: Runtime,
 }
 
@@ -76,6 +77,7 @@ impl Harness {
         let compiler = Arc::new(TestCompiler::default());
         let executor = Arc::new(TestExecutor::new(Arc::clone(&audit)));
         let receipts = Arc::new(TestReceipts::default());
+        let kept = Arc::new(TestKept::default());
         let identity = RequestPath::new(Components {
             clock: clock.clone(),
             randomness: Arc::new(SeededRandomness::new(5)),
@@ -94,6 +96,7 @@ impl Harness {
                 executors: vec![executor.clone()],
                 receipts: receipts.clone(),
                 audit: audit.clone(),
+                kept_receipts: kept.clone(),
                 business_time_zone: BUSINESS_TIME_ZONE.to_owned(),
             },
         );
@@ -110,6 +113,7 @@ impl Harness {
             executor,
             receipts,
             audit,
+            kept,
             runtime,
         }
     }

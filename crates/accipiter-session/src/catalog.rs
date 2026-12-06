@@ -4,6 +4,8 @@
 mod keys;
 mod read;
 mod schema;
+mod tables;
 
 pub use keys::MergusEnvironment;
 pub use read::{Publication, read_publication};
+pub use tables::{ManifestTable, PinKind};

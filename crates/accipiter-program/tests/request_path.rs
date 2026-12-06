@@ -42,6 +42,7 @@ use accipiter_semantic::{DurableModelRegistry, SecondApprover, SemanticCompiler}
 use accipiter_storage::places::{
     LocalDeclaration, MaxBytes, PlaceDeclaration, PlaceLocation, Places, StorageDeclaration,
 };
+use accipiter_storage::receipts::DurableReceipts;
 use accipiter_storage::secrets::SecretsDirectory;
 use arrow::array::{Array, Int64Array};
 use arrow::compute::cast;
@@ -356,6 +357,7 @@ fn query_path(model: &Path, program: PathBuf, root: &Path) -> QueryPath {
             executors: vec![Arc::new(executor(program, root, tables(model, &data)))],
             receipts: Arc::new(receipts(places)),
             audit: Arc::new(audit),
+            kept_receipts: Arc::new(DurableReceipts::new(places.durable())),
             business_time_zone: "UTC".to_owned(),
         },
     )
