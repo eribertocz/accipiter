@@ -9,7 +9,8 @@ use accipiter_contracts::common::Door as DoorName;
 use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_contracts::failure::AccipiterError;
 use accipiter_core::{
-    AuthenticationFailure, Identity, PresentedToken, QueryPath, Received, RequestId, RequestPath,
+    AdminReceived, AuthenticationFailure, Identity, PresentedToken, QueryPath, Received, RequestId,
+    RequestPath,
 };
 use axum::http::header::ALLOW;
 use axum::http::{HeaderMap, HeaderValue};
@@ -69,22 +70,30 @@ impl<'a> RequestBody<'a> {
 }
 
 /// How a request is authenticated: a query through the data request path, which records every
-/// rejection in the audit log (REC-11.1, AUD-2.2); any other function through the first stages.
+/// rejection in the audit log (REC-11.1, AUD-2.2); an administration function through the core
+/// as well, which records it as `admin` (AUD-2.2); any other function through the first stages.
 enum Caller<'a> {
     Query(&'a Arc<QueryPath>, Received),
+    Admin(&'a Arc<QueryPath>, AdminReceived),
     Other(&'a RequestPath),
 }
 
 impl<'a> Caller<'a> {
-    /// The caller of a request to the function `served`.
-    fn of(door: &Door<'a>, served: Option<ServedFunction>, request_id: RequestId) -> Self {
-        if served == Some(ServedFunction::Query) {
-            let received = door
-                .query
-                .received(request_id, DoorName::Api, Purpose::Query);
-            Self::Query(door.query, received)
-        } else {
-            Self::Other(door.path)
+    /// The caller of a request at `path` to the route `route`, if the path names one.
+    fn of(door: &Door<'a>, route: Option<Route>, path: &str, request_id: RequestId) -> Self {
+        let served = route.and_then(ServedFunction::of);
+        match (served, route) {
+            (Some(ServedFunction::Query), _) => {
+                let received = door
+                    .query
+                    .received(request_id, DoorName::Api, Purpose::Query);
+                Self::Query(door.query, received)
+            }
+            (Some(function), Some(route)) if function.is_administration() => Self::Admin(
+                door.query,
+                crate::admin_models::received(route, path, request_id),
+            ),
+            _ => Self::Other(door.path),
         }
     }
 
@@ -96,23 +105,33 @@ impl<'a> Caller<'a> {
     ) -> Result<Identity, AuthenticationFailure> {
         match self {
             Self::Query(query, received) => query.identify(received, origin, presented).await,
+            Self::Admin(query, received) => query.identify_admin(received, origin, presented).await,
             Self::Other(path) => path.authenticate(&request_id, origin, presented),
         }
     }
 
-    /// The answer `code`, recorded in the audit log for a query (REC-11.1).
+    /// The answer `code`, recorded in the audit log for a query and an administration function
+    /// (REC-11.1, AUD-2.2).
     async fn refuse(
         &self,
         identity: &Identity,
         code: ErrorCode,
         request_id: RequestId,
     ) -> Response {
-        if let Self::Query(query, received) = self
-            && let Ok(document) = AccipiterError::new(code, request_id).document()
-        {
-            query
-                .record_rejected(received, Some(identity), &document)
-                .await;
+        match self {
+            Self::Query(query, received) => {
+                if let Ok(document) = AccipiterError::new(code, request_id).document() {
+                    query
+                        .record_rejected(received, Some(identity), &document)
+                        .await;
+                }
+            }
+            Self::Admin(query, received) => {
+                query
+                    .record_admin_rejected(received, Some(identity), code)
+                    .await;
+            }
+            Self::Other(_) => {}
         }
         problem_of(code, request_id, Map::new())
     }
@@ -126,6 +145,10 @@ impl<'a> Caller<'a> {
         match self {
             Self::Query(query, received) => query
                 .require_scopes(received, identity, route.scopes())
+                .await
+                .is_ok(),
+            Self::Admin(query, received) => query
+                .require_admin_scopes(received, identity, route.scopes())
                 .await
                 .is_ok(),
             Self::Other(path) => path
@@ -149,11 +172,12 @@ pub(crate) async fn answer(door: &Door<'_>, request: &ProtectedRequest<'_>) -> R
     };
     let body = request.body.bytes();
     let presented = presented_token(request.headers, request.query, body, bound);
-    let (scopes, served) = match request.target {
-        Target::Route(route) => (route.scopes(), ServedFunction::of(*route)),
-        Target::WrongMethod(_) | Target::Unknown | Target::DevelopmentToken => (&[][..], None),
+    let route = match request.target {
+        Target::Route(route) => Some(*route),
+        Target::WrongMethod(_) | Target::Unknown | Target::DevelopmentToken => None,
     };
-    let caller = Caller::of(door, served, request.request_id);
+    let scopes = route.map_or(&[][..], Route::scopes);
+    let caller = Caller::of(door, route, request.path, request.request_id);
     let address = door.metadata.address();
     let identity = match caller.identify(request.request_id, origin, presented).await {
         Ok(identity) => identity,
@@ -217,6 +241,9 @@ async fn serve(
             crate::receipt::answer(door.query, identity, request.path, request.request_id).await
         }
         (Some(ServedFunction::Description), _) => crate::description::answer(),
+        (Some(function), Caller::Admin(query, received)) => {
+            crate::admin_models::answer(query, received, identity, function, request.body).await
+        }
         _ => not_yet_available(route, door.running, request.request_id),
     }
 }

@@ -8,6 +8,7 @@
 )]
 
 mod doubles;
+mod registry;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, Ipv4Addr};
@@ -34,6 +35,7 @@ pub use doubles::{
     Behavior, PLAN_DOCUMENT, TestAudit, TestCompiler, TestExecutor, TestKept, TestLimits,
     TestModels, TestReceipts, TestStatuses, TestValidator,
 };
+pub use registry::{RegistryCall, TestRegistry, entry, registered_version};
 
 /// 2027-01-15T08:00:00Z.
 pub const RECEIVED_AT: i128 = 1_800_000_000_000_000_000;
@@ -48,12 +50,24 @@ impl EventSink for Ignored {
     fn record(&self, _record: &IdentityRecord) {}
 }
 
+/// The first stages, with the test validator and a seeded randomness.
+fn first_stages(clock: Arc<TestClock>) -> RequestPath {
+    RequestPath::new(Components {
+        clock,
+        randomness: Arc::new(SeededRandomness::new(5)),
+        validator: Arc::new(TestValidator),
+        events: Arc::new(Ignored),
+        development: None,
+    })
+}
+
 /// A query path wired with test implementations.
 pub struct Harness {
     pub path: QueryPath,
     pub clock: Arc<TestClock>,
     pub limits: Arc<TestLimits>,
     pub models: Arc<TestModels>,
+    pub registry: Arc<TestRegistry>,
     pub compiler: Arc<TestCompiler>,
     pub executor: Arc<TestExecutor>,
     pub receipts: Arc<TestReceipts>,
@@ -84,23 +98,19 @@ impl Harness {
         let audit = Arc::new(TestAudit::default());
         let limits = Arc::new(TestLimits::default());
         let models = Arc::new(TestModels::new(ActiveModelState::Active(model('a'))));
+        let registry = Arc::new(TestRegistry::new(Arc::clone(&audit)));
         let compiler = Arc::new(TestCompiler::default());
         let executor = Arc::new(TestExecutor::new(Arc::clone(&audit)));
         let receipts = Arc::new(TestReceipts::default());
         let kept = Arc::new(TestKept::default());
-        let identity = RequestPath::new(Components {
-            clock: clock.clone(),
-            randomness: Arc::new(SeededRandomness::new(5)),
-            validator: Arc::new(TestValidator),
-            events: Arc::new(Ignored),
-            development: None,
-        });
+        let identity = first_stages(clock.clone());
         let path = QueryPath::new(
             Arc::new(identity),
             DataComponents {
                 clock: clock.clone(),
                 limits: limits.clone(),
                 models: models.clone(),
+                registry: registry.clone(),
                 publication: Arc::new(publication),
                 compiler: compiler.clone(),
                 executors: vec![executor.clone()],
@@ -120,6 +130,7 @@ impl Harness {
             clock,
             limits,
             models,
+            registry,
             compiler,
             executor,
             receipts,
@@ -191,6 +202,15 @@ pub fn identity() -> Identity {
         actor: None,
         token_id: Some("token-7".to_owned()),
         expires_at: UtcTimestamp::from_unix_nanoseconds(RECEIVED_AT + 3_600_000_000_000),
+    }
+}
+
+/// [`identity`] holding only `accipiter:admin`, the scope of the administration routes
+/// (ADM-1.1).
+pub fn administrator() -> Identity {
+    Identity {
+        scopes: BTreeSet::from([Scope::Admin]),
+        ..identity()
     }
 }
 

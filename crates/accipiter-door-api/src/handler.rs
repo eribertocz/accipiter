@@ -11,6 +11,7 @@ use axum::http::request::Parts;
 use axum::response::Response;
 use serde_json::Map;
 
+use crate::admin_models::MAXIMUM_REGISTRATION_BODY;
 use crate::body::{MAXIMUM_BODY, ReadBody, read_body};
 use crate::cors::{WebOrigin, decorate, is_preflight, preflight, web_origin};
 use crate::development_token::DevelopmentRequest;
@@ -75,8 +76,9 @@ pub(crate) async fn handle(State(connection): State<Connection>, request: Reques
     response
 }
 
-/// The answer to a request that is not a preflight, once its body is read; a query whose body
-/// passes the size limit is answered after its token (REC-2.5, REC-4.1).
+/// The answer to a request that is not a preflight, once its body is read; a query or a
+/// registration whose body passes its size limit is answered after its token (REC-2.5, REC-4.1,
+/// ADM-3.1).
 async fn with_body(
     connection: &Connection,
     parts: &Parts,
@@ -84,7 +86,14 @@ async fn with_body(
     body: axum::body::Body,
     request_id: accipiter_core::RequestId,
 ) -> Response {
-    let request_body = match (read_body(body, MAXIMUM_BODY).await, target) {
+    let registers = matches!(target, Target::Route(route)
+        if ServedFunction::of(*route) == Some(ServedFunction::RegisterModel));
+    let limit = if registers {
+        MAXIMUM_REGISTRATION_BODY
+    } else {
+        MAXIMUM_BODY
+    };
+    let request_body = match (read_body(body, limit).await, target) {
         (ReadBody::Complete(bytes), _) => {
             return respond(
                 connection,
@@ -96,7 +105,10 @@ async fn with_body(
             .await;
         }
         (ReadBody::TooLarge, Target::Route(route))
-            if ServedFunction::of(*route) == Some(ServedFunction::Query) =>
+            if matches!(
+                ServedFunction::of(*route),
+                Some(ServedFunction::Query | ServedFunction::RegisterModel)
+            ) =>
         {
             RequestBody::TooLarge
         }

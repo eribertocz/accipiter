@@ -8,6 +8,7 @@
 )]
 
 mod data;
+mod registry;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
@@ -38,6 +39,11 @@ use tokio_rustls::TlsConnector;
     reason = "each test file uses only part of the shared helpers"
 )]
 pub use data::{Behavior, Data, batch};
+#[allow(
+    unused_imports,
+    reason = "each test file uses only part of the shared helpers"
+)]
+pub use registry::{TestRegistry, version_of};
 
 pub const CERTIFICATE: &[u8] = include_bytes!("../fixtures/test-certificate.pem");
 pub const PRIVATE_KEY: &[u8] = include_bytes!("../fixtures/test-key.pem");
@@ -58,6 +64,11 @@ pub const NO_SCOPE_TOKEN: &str = "test-token-none";
 pub const FORGED_SIGNATURE: &str = "test-token-forged-signature";
 /// A token invalid by its audience.
 pub const OTHER_AUDIENCE: &str = "test-token-other-audience";
+
+/// A token with the one scope `accipiter:admin` (ADM-1.1).
+pub const ADMIN_TOKEN: &str = "test-token-admin";
+/// A token of another administrator, `bob`, with the one scope `accipiter:admin`.
+pub const OTHER_ADMIN_TOKEN: &str = "test-token-admin-other";
 
 /// A token valid only with the `DPoP` scheme and the one proof [`DPOP_PROOF`], bound to
 /// `POST /v1/query` of the test resource.
@@ -89,6 +100,15 @@ impl TokenValidator for TestIdentity {
             QUERY_TOKEN => &[Scope::Query],
             OTHER_QUERY_TOKEN => {
                 let mut identity = identity(&[Scope::Query]);
+                identity.subject = Subject::new("bob".to_owned()).unwrap();
+                return Ok(ValidatedIdentity {
+                    identity,
+                    events: Vec::new(),
+                });
+            }
+            ADMIN_TOKEN => &[Scope::Admin],
+            OTHER_ADMIN_TOKEN => {
+                let mut identity = identity(&[Scope::Admin]);
                 identity.subject = Subject::new("bob".to_owned()).unwrap();
                 return Ok(ValidatedIdentity {
                     identity,

@@ -150,6 +150,8 @@ client_codes! {
         "The model version does not exist.";
     AdmModelActivationConflict => "ACC_ADM_MODEL_ACTIVATION_CONFLICT", Conflict,
         "Another change of the active model happened at the same time. Try again.";
+    AdmModelRequestInvalid => "ACC_ADM_MODEL_REQUEST_INVALID", InvalidRequest,
+        "The model registration request is invalid.";
     RcpNotFound => "ACC_RCP_NOT_FOUND", NotFound,
         "The receipt does not exist.";
     RecRequestNotFound => "ACC_REC_REQUEST_NOT_FOUND", NotFound,

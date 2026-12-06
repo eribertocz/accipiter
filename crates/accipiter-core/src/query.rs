@@ -11,7 +11,12 @@
 //! The status of each request is kept in the durable store as it runs, and any replica answers
 //! for it ([`QueryPath::request_status`]) and cancels it ([`QueryPath::cancel_request`]); the
 //! replica that runs the request reads its cancellation mark (API-6).
+//!
+//! The administration routes of the model registry go through the core as well
+//! ([`QueryPath::administer`]), so that every action is recorded before it is applied
+//! (ADM-1.2).
 
+mod administration;
 mod admission;
 mod delivery;
 mod failures;
@@ -29,11 +34,13 @@ use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_ports::{
     ActiveModels, AuditTrail, Clock, Compiler, CurrentPublication, Executor, KeptReceipts,
-    ReceiptIssuer, RequestIdError, RequestLimits, RequestStatuses, UtcTimestamp,
+    ModelAdministration, ReceiptIssuer, RequestIdError, RequestLimits, RequestStatuses,
+    UtcTimestamp,
 };
 
 use crate::RequestPath;
 
+pub use administration::{AdminAnswer, AdminReceived, ModelOperation};
 pub use status::{CancelAnswer, STATUS_RETENTION};
 pub use stream::{ResultItem, ResultStream};
 
@@ -45,6 +52,9 @@ pub struct DataComponents {
     pub limits: Arc<dyn RequestLimits>,
     /// The active model (stage 4, REC-5.2).
     pub models: Arc<dyn ActiveModels>,
+    /// The model registry the administration routes call (ADM-3); the same registry as
+    /// `models`, so that an activation is seen at once by this replica (ADM-3.5).
+    pub registry: Arc<dyn ModelAdministration>,
     /// The publication offered (stage 4, REC-5.2).
     pub publication: Arc<dyn CurrentPublication>,
     /// The compiler (stage 5, REC-6).

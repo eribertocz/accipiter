@@ -24,12 +24,12 @@ use accipiter_ports::{
 use arrow::array::{Array, Int64Array, RecordBatch};
 use arrow::datatypes::DataType;
 
-use super::{batch, identity};
+use super::{administrator, batch, identity};
 
 /// The plan document the compiler gives: its SQL must reach the executor unchanged.
 pub const PLAN_DOCUMENT: &[u8] = br#"{"sql": "SELECT n FROM orders WHERE region = ?"}"#;
 
-/// Accepts `valid`; rejects every other token by signature.
+/// Accepts `valid`, and `admin` with `accipiter:admin`; rejects every other token by signature.
 pub struct TestValidator;
 
 impl TokenValidator for TestValidator {
@@ -42,6 +42,11 @@ impl TokenValidator for TestValidator {
         if token.expose() == "valid" {
             Ok(ValidatedIdentity {
                 identity: identity(),
+                events: Vec::new(),
+            })
+        } else if token.expose() == "admin" {
+            Ok(ValidatedIdentity {
+                identity: administrator(),
                 events: Vec::new(),
             })
         } else {
