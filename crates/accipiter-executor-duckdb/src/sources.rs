@@ -23,7 +23,9 @@ const MAGIC: &[u8; 4] = b"DUCK";
 const WORKING_DATABASE: &str = "memory";
 
 /// Attaches every database of `sources` read-only, and makes the default one, if any, the
-/// default database of the connection (EXD-4.1). On a failure nothing stays attached.
+/// default database of the connection (EXD-4.1). A database no needed table is read from is
+/// left out when it cannot be attached (decision 0081); on any other failure nothing stays
+/// attached.
 ///
 /// # Errors
 ///
@@ -41,13 +43,16 @@ pub fn attach_all(
                 .execute_batch(&attach_statement(database))
                 .map_err(|_| QueryFailure::SourceUnavailable)
         });
-        if let Err(failure) = outcome {
-            let _ = detach(connection, &attached);
-            return Err(failure);
+        match outcome {
+            Ok(()) => attached.push(database.clone()),
+            Err(_) if !database.required => {}
+            Err(failure) => {
+                let _ = detach(connection, &attached);
+                return Err(failure);
+            }
         }
-        attached.push(database.clone());
     }
-    let default = sources.databases.iter().find(|database| database.default);
+    let default = attached.iter().find(|database| database.default);
     if let Some(default) = default
         && connection
             .execute_batch(&format!("USE {}", identifier(&default.name)))
@@ -78,7 +83,10 @@ fn detach(connection: &Connection, databases: &[AttachedDatabase]) -> Result<(),
         .map_err(|_| QueryFailure::SourceUnavailable)?;
     for database in databases {
         connection
-            .execute_batch(&format!("DETACH {}", identifier(&database.name)))
+            .execute_batch(&format!(
+                "DETACH DATABASE IF EXISTS {}",
+                identifier(&database.name)
+            ))
             .map_err(|_| QueryFailure::SourceUnavailable)?;
     }
     Ok(())
@@ -128,6 +136,7 @@ mod tests {
             name: "conformance:sample".to_owned(),
             location: "/data/it's.duckdb".to_owned(),
             default: true,
+            required: true,
             encryption_key: None,
         };
         assert_eq!(
@@ -142,6 +151,7 @@ mod tests {
             name: "gold".to_owned(),
             location: "/data/gold.duckdb".to_owned(),
             default: false,
+            required: true,
             encryption_key: Some(SecretText::new("k'1".to_owned())),
         };
         assert_eq!(

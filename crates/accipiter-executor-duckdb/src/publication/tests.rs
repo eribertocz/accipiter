@@ -187,3 +187,62 @@ fn exd_4_11_engine_and_location_come_from_the_manifest_and_a_local_file_needs_no
     );
     assert_eq!(sources.databases[0].encryption_key, None);
 }
+
+#[test]
+fn exd_4_1_the_other_live_tables_are_attached_without_raising_failures() {
+    let mut pinned = table("silver.main.pinned", "s3://lake/silver/");
+    pinned.pin = PinKind::DucklakeSnapshot;
+    let mut locked = table("bronze.main.locked", "/data/bronze.duckdb");
+    locked.encrypted = true;
+    let publication = publication(vec![
+        table("shop.orders", "/data/default.duckdb"),
+        table("shop.unused", "/data/elsewhere.duckdb"),
+        table("gold.main.a", "/data/gold.duckdb"),
+        table("gold.main.b", "/data/gold.duckdb"),
+        table("mixed.main.a", "/data/mixed-1.duckdb"),
+        table("mixed.main.b", "/data/mixed-2.duckdb"),
+        pinned,
+        locked,
+    ]);
+    let sources = resolve(&publication, &[]).unwrap();
+    let attached: Vec<(&str, &str, bool, bool)> = sources
+        .databases
+        .iter()
+        .map(|database| {
+            let names = (database.name.as_str(), database.location.as_str());
+            (names.0, names.1, database.default, database.required)
+        })
+        .collect();
+    assert_eq!(attached, [("gold", "/data/gold.duckdb", false, false)]);
+    let sources = resolve(&publication, &["shop.orders"]).unwrap();
+    let names: Vec<(&str, &str, bool)> = sources
+        .databases
+        .iter()
+        .map(|database| {
+            (
+                database.name.as_str(),
+                database.location.as_str(),
+                database.required,
+            )
+        })
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("conformance:sample", "/data/default.duckdb", true),
+            ("gold", "/data/gold.duckdb", false),
+        ]
+    );
+}
+
+#[test]
+fn exd_4_1_the_default_database_is_attached_when_its_tables_share_one_location() {
+    let publication = publication(vec![
+        table("shop.orders", "/data/default.duckdb"),
+        table("shop.balances", "/data/default.duckdb"),
+    ]);
+    let sources = resolve(&publication, &[]).unwrap();
+    assert_eq!(sources.databases.len(), 1);
+    assert!(sources.databases[0].default);
+    assert!(!sources.databases[0].required);
+}

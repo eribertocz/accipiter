@@ -313,3 +313,24 @@ fn exd_4_3_no_credential_reaches_the_messages_of_the_engine() {
         assert_eq!(names.len(), 0);
     }
 }
+
+#[test]
+fn exd_4_1_a_relation_read_without_columns_is_attached_and_others_raise_nothing() {
+    let declaration = declaration("unnamed", 1, 100);
+    let directory = data_directory(&declaration);
+    let shop = database(&directory, "shop-data.duckdb", &orders_script(3));
+    let not_duckdb = directory.join("other.parquet");
+    fs::write(&not_duckdb, b"PAR1 not a DuckDB database file").unwrap();
+    let (pool, _) = pool_of(declaration);
+    let context = Context {
+        publication: publication(vec![
+            live_table("shop.orders", &shop),
+            live_table("other.main.broken", &not_duckdb),
+        ]),
+        ..Context::default()
+    };
+    let sql = "SELECT count(*) AS n FROM \"shop\".\"orders\"";
+    let plan = plan(sql, &[("n", bigint(), false)], &[], serde_json::json!([]));
+    let batches = run_in(&pool, &plan, &context).unwrap();
+    assert_eq!(batches[0].num_rows(), 1);
+}

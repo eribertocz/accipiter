@@ -71,6 +71,10 @@ pub struct AttachedDatabase {
     pub location: String,
     /// Whether it is made the default database of the connection (EXD-4.1).
     pub default: bool,
+    /// Whether a table the request needs is read from it. A database attached only for the
+    /// relations the lineage does not name raises no failure: it is left out when it cannot be
+    /// attached (EXD-4.1, decision 0081).
+    pub required: bool,
     /// The key of an encrypted file (EXD-4.13), handed to the engine in memory (EXD-4.3).
     pub encryption_key: Option<SecretText>,
 }
@@ -81,6 +85,7 @@ impl std::fmt::Debug for AttachedDatabase {
             .debug_struct("AttachedDatabase")
             .field("name", &self.name)
             .field("default", &self.default)
+            .field("required", &self.required)
             .finish_non_exhaustive()
     }
 }
@@ -133,10 +138,53 @@ pub fn sources_for(
             }
         }
     }
+    add_other_tables(&mut databases, publication, sources, data_source, keys);
     Ok(PublicationSources {
         publication: publication.id.clone(),
         databases: databases.into_values().collect(),
     })
+}
+
+/// Adds the databases of the `live` `duckdb` tables the lineage does not name, since a relation
+/// scanned without any of its columns is in no `physical_inputs` (EXD-4.1, decision 0081): under
+/// a name with needed tables, nothing more than their location; under another name, its
+/// location when all its tables share one. They raise no failure: a table that cannot be read
+/// is left out.
+fn add_other_tables(
+    databases: &mut BTreeMap<String, AttachedDatabase>,
+    publication: &Publication,
+    sources: &BTreeSet<String>,
+    data_source: &str,
+    keys: &dyn SourceKeys,
+) {
+    let mut others: BTreeMap<String, Option<AttachedDatabase>> = BTreeMap::new();
+    let other_tables = publication
+        .tables
+        .iter()
+        .filter(|table| !sources.contains(&table.physical));
+    for table in other_tables {
+        let Ok(mut database) = database_of(table, data_source, keys) else {
+            continue;
+        };
+        if databases.contains_key(&database.name) {
+            continue;
+        }
+        database.required = false;
+        let entry = others
+            .entry(database.name.clone())
+            .or_insert_with(|| Some(database.clone()));
+        if entry
+            .as_ref()
+            .is_some_and(|known| known.location != database.location)
+        {
+            *entry = None;
+        }
+    }
+    for (name, database) in others {
+        if let Some(database) = database {
+            databases.insert(name, database);
+        }
+    }
 }
 
 /// The database `table` is read from.
@@ -166,6 +214,7 @@ fn database_of(
         name,
         location: table.location.clone(),
         default,
+        required: true,
         encryption_key,
     })
 }
