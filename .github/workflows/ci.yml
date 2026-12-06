@@ -44,6 +44,7 @@ jobs:
           - test
           - dependencies
           - dependency-graph
+          - fidelity
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -70,6 +71,13 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
           key: registry-${{ runner.os }}-${{ runner.arch }}-${{ matrix.check }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      # The fidelity check reads the Menura cases, which are YAML (EXD-8.1).
+      - name: Install the pinned Python packages
+        if: matrix.check == 'fidelity'
+        run: |
+          python3 -m venv "${RUNNER_TEMP}/python"
+          "${RUNNER_TEMP}/python/bin/pip" install --require-hashes --no-deps -r scripts/ci/requirements.txt
+          echo "${RUNNER_TEMP}/python/bin" >> "${GITHUB_PATH}"
       - name: Run the check
         run: just "${{ matrix.check }}"
 
@@ -113,5 +121,8 @@ jobs:
           key: registry-${{ runner.os }}-${{ runner.arch }}-platforms-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
       - name: Build
         run: cargo build --locked
+      # Windows runners may name the interpreter `python` only.
+      - name: Fetch the upstream test data
+        run: "$(command -v python3 || command -v python)" scripts/ci/fetch_upstream.py
       - name: Test
         run: cargo test --locked --all-targets
