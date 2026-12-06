@@ -58,6 +58,12 @@ mod server;
 mod settings;
 mod tls;
 
+#[cfg(test)]
+#[path = "../build/yaml.rs"]
+mod yaml_subset;
+#[cfg(test)]
+mod yaml_subset_tests;
+
 pub use server::{ApiDoor, DoorError, start};
 pub use settings::{
     AllowedOrigins, ApiDoorSettings, DoorSwitch, ForwardedForHeader, ResourceMetadata,

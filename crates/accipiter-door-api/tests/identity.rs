@@ -95,7 +95,7 @@ fn idn_1_5_the_dpop_scheme_carries_the_token() {
         &[("authorization", &token)],
         "",
     ));
-    assert_eq!(reply.status, StatusCode::NOT_IMPLEMENTED);
+    assert_eq!(reply.code(), "ACC_REC_REQUEST_MALFORMED", "the token was accepted");
 }
 
 #[test]

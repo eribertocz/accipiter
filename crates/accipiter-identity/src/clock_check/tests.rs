@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use accipiter_ports::TestClock;
+use accipiter_ports::{TestClock, UtcTimestamp};
 
 use super::*;
 use crate::configuration::{Environment, RawIdentitySection};

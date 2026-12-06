@@ -7,7 +7,7 @@
 //! difference above that issuer's `clock_tolerance_seconds` (IDN-3.8) is reported; the program
 //! raises the alarm. Nothing here stops the start-up.
 
-use accipiter_ports::{Clock, IssuerId, UtcTimestamp};
+use accipiter_ports::{Clock, IssuerId};
 
 use crate::configuration::IdentitySettings;
 use crate::fetching::{FetchLimits, HttpsTransport};

@@ -1,0 +1,333 @@
+//! Test implementations of the components of the data request path, which the door reaches only
+//! through the core: a compiler of one plan of the 64-bit integer column `n`, an executor whose
+//! batches a test sets, a receipt component, an audit log and the kept receipts, in memory.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroU64;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use accipiter_contracts::{RequestId, SignedReceipt};
+use accipiter_core::interfaces::{
+    ActiveModel, ActiveModelState, ActiveModels, AdoptedPublication, AuditError, AuditEvent,
+    AuditTrail, ByteSize, CatalogDocuments, ColumnMeaning, CompileFailure, CompileRequest,
+    CompiledPlan, Compiler, ConcurrencySlot, Execution, ExecutionFailure, ExecutionLimits,
+    Executor, FingerprintFailure, KeptReceipts, LimitRejection, LimitedUser, ManifestId,
+    ModelRegistryError, ModelVersion, PlanDocument, PlanFacts, PlanLimits, PortFuture,
+    PublicationState, ReceiptFacts, ReceiptFailure, ReceiptIssuer, ReceiptOwner, RecordPosition,
+    RequestLimits, ResultColumn, ResultFingerprinter, StoreError,
+};
+use accipiter_core::{Clock, DataComponents, UtcTimestamp};
+use arrow::array::{Array, Int64Array, RecordBatch};
+use arrow::datatypes::{DataType, Field, Schema};
+
+/// A batch of the column `n`.
+pub fn batch(values: &[i64]) -> RecordBatch {
+    let schema = Schema::new(vec![Field::new("n", DataType::Int64, false)]);
+    RecordBatch::try_new(
+        Arc::new(schema),
+        vec![Arc::new(Int64Array::from(values.to_vec()))],
+    )
+    .unwrap()
+}
+
+/// What the test executor delivers.
+#[derive(Debug, Clone)]
+pub enum Behavior {
+    /// These batches, then success.
+    Rows(Vec<Vec<i64>>),
+    /// `count` batches of `rows` rows each, valued 1, then success: 8 bytes a row.
+    Many { count: usize, rows: usize },
+    /// These batches, then this failure.
+    Fail(Vec<Vec<i64>>, ExecutionFailure),
+    /// `count` batches of `rows` rows each, then this failure.
+    ManyThenFail {
+        count: usize,
+        rows: usize,
+        failure: ExecutionFailure,
+    },
+    /// One batch, then it waits until it is cancelled.
+    UntilCancelled,
+}
+
+/// The executor of the dialect `test`.
+pub struct TestExecutor {
+    pub behavior: Mutex<Behavior>,
+    pub cancelled: AtomicBool,
+}
+
+impl Executor for TestExecutor {
+    fn serves(&self, dialect: &str, _data_source: &str) -> bool {
+        dialect == "test"
+    }
+
+    fn engine_version(&self) -> &'static str {
+        "1.0.0"
+    }
+
+    fn execute(
+        &self,
+        execution: &Execution<'_>,
+        deliver: &mut dyn FnMut(RecordBatch),
+    ) -> Result<(), ExecutionFailure> {
+        let behavior = self.behavior.lock().unwrap().clone();
+        let many = |count: usize, rows: usize, deliver: &mut dyn FnMut(RecordBatch)| {
+            let values = vec![1; rows];
+            for _ in 0..count {
+                if execution.cancellation.is_cancelled() {
+                    return Err(ExecutionFailure::Cancelled);
+                }
+                deliver(batch(&values));
+            }
+            Ok(())
+        };
+        match behavior {
+            Behavior::Rows(batches) => {
+                batches.iter().for_each(|values| deliver(batch(values)));
+                Ok(())
+            }
+            Behavior::Many { count, rows } => many(count, rows, deliver),
+            Behavior::Fail(batches, failure) => {
+                batches.iter().for_each(|values| deliver(batch(values)));
+                Err(failure)
+            }
+            Behavior::ManyThenFail {
+                count,
+                rows,
+                failure,
+            } => many(count, rows, deliver).and(Err(failure)),
+            Behavior::UntilCancelled => {
+                deliver(batch(&[1]));
+                while !execution.cancellation.is_cancelled() {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                self.cancelled.store(true, Ordering::SeqCst);
+                Err(ExecutionFailure::Cancelled)
+            }
+        }
+    }
+}
+
+/// Limits that admit everything, with generous execution limits.
+struct OpenLimits;
+
+impl RequestLimits for OpenLimits {
+    fn admit_rate(&self, _user: &LimitedUser) -> Result<(), LimitRejection> {
+        Ok(())
+    }
+
+    fn admit_concurrent(&self, _user: &LimitedUser) -> Result<ConcurrencySlot, LimitRejection> {
+        Ok(ConcurrencySlot::new(Box::new(|| {})))
+    }
+
+    fn execution_limits(&self, _user: &LimitedUser, _plan: PlanLimits) -> ExecutionLimits {
+        ExecutionLimits::new(
+            Duration::from_secs(60),
+            u64::MAX,
+            ByteSize::new(1 << 40),
+            ByteSize::new(1 << 30),
+            ByteSize::new(1 << 30),
+        )
+    }
+}
+
+/// The active model, which a test can remove.
+pub struct TestModels(pub Mutex<ActiveModelState>);
+
+impl ActiveModels for TestModels {
+    fn active_model(&self) -> PortFuture<'_, Result<ActiveModelState, ModelRegistryError>> {
+        let state = self.0.lock().unwrap().clone();
+        Box::pin(async move { Ok(state) })
+    }
+}
+
+/// The one plan of the column `n`.
+struct TestCompiler;
+
+impl Compiler for TestCompiler {
+    fn compile(&self, _request: &CompileRequest<'_>) -> Result<CompiledPlan, CompileFailure> {
+        Ok(CompiledPlan {
+            document: PlanDocument::new(b"{}".to_vec()),
+            facts: PlanFacts {
+                dialect: "test".to_owned(),
+                data_source: "warehouse".to_owned(),
+                result_schema: vec![ResultColumn {
+                    name: "n".to_owned(),
+                    logical_type: serde_json::json!({"kind": "integer", "bits": 64, "signed": true}),
+                    nullable: false,
+                }],
+                limits: PlanLimits::default(),
+                plan_hash: "a".repeat(64),
+                cache_key: "b".repeat(64),
+                producer: "compiler 1.0.0".to_owned(),
+                warnings: Vec::new(),
+                tables_read: BTreeSet::from(["sales.orders".to_owned()]),
+                columns: vec![ColumnMeaning {
+                    name: "n".to_owned(),
+                    label: "Orders".to_owned(),
+                    description: "Number of orders".to_owned(),
+                }],
+                metrics: vec!["sales.n".to_owned()],
+                dimensions: Vec::new(),
+            },
+        })
+    }
+}
+
+/// An audit log in memory.
+#[derive(Default)]
+pub struct TestAudit(pub Mutex<Vec<AuditEvent>>);
+
+impl TestAudit {
+    pub fn events(&self) -> Vec<AuditEvent> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+impl AuditTrail for TestAudit {
+    fn record<'a>(
+        &'a self,
+        event: &'a AuditEvent,
+    ) -> PortFuture<'a, Result<RecordPosition, AuditError>> {
+        let mut events = self.0.lock().unwrap();
+        events.push(event.clone());
+        let seq = NonZeroU64::new(u64::try_from(events.len()).unwrap()).unwrap();
+        Box::pin(async move {
+            Ok(RecordPosition {
+                chain_id: "0193a1b2-7c3d-7e4f-8a5b-6c7d8e9f0a1b".to_owned(),
+                seq,
+                hash: format!("sha256:{}", "c".repeat(64)),
+            })
+        })
+    }
+}
+
+/// The count and the sum of the column `n`: a fingerprint independent of how the rows are cut
+/// into batches.
+struct SumFingerprint(u64, i64);
+
+impl ResultFingerprinter for SumFingerprint {
+    fn add(&mut self, batch: &RecordBatch) -> Result<(), FingerprintFailure> {
+        let column = batch
+            .column(0)
+            .as_any()
+            .downcast_ref::<Int64Array>()
+            .ok_or(FingerprintFailure::ResultSchemaMismatch)?;
+        self.0 += u64::try_from(column.len()).unwrap();
+        self.1 += column.values().iter().sum::<i64>();
+        Ok(())
+    }
+
+    fn finish(&self) -> String {
+        format!("fp-{}-{}", self.0, self.1)
+    }
+}
+
+/// Signs a receipt that names the request and the fingerprint.
+struct TestReceipts;
+
+impl ReceiptIssuer for TestReceipts {
+    fn fingerprinter(
+        &self,
+        _columns: &[ResultColumn],
+    ) -> Result<Box<dyn ResultFingerprinter>, FingerprintFailure> {
+        Ok(Box::new(SumFingerprint(0, 0)))
+    }
+
+    fn issue<'a>(
+        &'a self,
+        facts: &'a ReceiptFacts,
+    ) -> PortFuture<'a, Result<SignedReceipt, ReceiptFailure>> {
+        let receipt = format!("receipt.{}.{}", facts.request_id, facts.fingerprint);
+        Box::pin(async move { Ok(SignedReceipt::try_from(receipt).unwrap()) })
+    }
+}
+
+/// The kept receipts, in memory; a test can make the store unavailable.
+#[derive(Default)]
+pub struct MemoryReceipts {
+    pub kept: Mutex<BTreeMap<RequestId, (ReceiptOwner, SignedReceipt)>>,
+    pub unavailable: AtomicBool,
+}
+
+impl KeptReceipts for MemoryReceipts {
+    fn keep<'a>(
+        &'a self,
+        request_id: RequestId,
+        owner: &'a ReceiptOwner,
+        receipt: &'a SignedReceipt,
+    ) -> PortFuture<'a, Result<(), StoreError>> {
+        let outcome = if self.unavailable.load(Ordering::SeqCst) {
+            Err(StoreError::Unavailable)
+        } else {
+            let mut kept = self.kept.lock().unwrap();
+            kept.insert(request_id, (owner.clone(), receipt.clone()));
+            Ok(())
+        };
+        Box::pin(async move { outcome })
+    }
+
+    fn find<'a>(
+        &'a self,
+        request_id: RequestId,
+        owner: &'a ReceiptOwner,
+    ) -> PortFuture<'a, Result<Option<SignedReceipt>, StoreError>> {
+        let found = self
+            .kept
+            .lock()
+            .unwrap()
+            .get(&request_id)
+            .filter(|(kept_owner, _)| kept_owner == owner)
+            .map(|(_, receipt)| receipt.clone());
+        Box::pin(async move { Ok(found) })
+    }
+}
+
+/// The handles a test keeps on the components of the data request path.
+pub struct Data {
+    pub executor: Arc<TestExecutor>,
+    pub models: Arc<TestModels>,
+    pub audit: Arc<TestAudit>,
+    pub kept: Arc<MemoryReceipts>,
+}
+
+impl Data {
+    /// The components, with an active model and an adopted publication, and their handles.
+    pub fn new(clock: Arc<dyn Clock>) -> (DataComponents, Self) {
+        let version = ModelVersion::new(&"a".repeat(64)).unwrap();
+        let model = ActiveModel::new(version, UtcTimestamp::from_unix_nanoseconds(0), b"m".to_vec());
+        let data = Self {
+            executor: Arc::new(TestExecutor {
+                behavior: Mutex::new(Behavior::Rows(vec![vec![1, 2], vec![3]])),
+                cancelled: AtomicBool::new(false),
+            }),
+            models: Arc::new(TestModels(Mutex::new(ActiveModelState::Active(model)))),
+            audit: Arc::new(TestAudit::default()),
+            kept: Arc::new(MemoryReceipts::default()),
+        };
+        let publication = PublicationState::Adopted(AdoptedPublication::new(
+            ManifestId::new("4bf92f3577b34da6a3ce929d0e0e4736").unwrap(),
+            UtcTimestamp::from_unix_nanoseconds(0),
+            CatalogDocuments::new(b"{}".to_vec(), b"{}".to_vec()),
+        ));
+        let components = DataComponents {
+            clock,
+            limits: Arc::new(OpenLimits),
+            models: data.models.clone(),
+            publication: Arc::new(publication),
+            compiler: Arc::new(TestCompiler),
+            executors: vec![data.executor.clone()],
+            receipts: Arc::new(TestReceipts),
+            audit: data.audit.clone(),
+            kept_receipts: data.kept.clone(),
+            business_time_zone: "UTC".to_owned(),
+        };
+        (components, data)
+    }
+
+    /// Sets what the executor delivers.
+    pub fn set(&self, behavior: Behavior) {
+        *self.executor.behavior.lock().unwrap() = behavior;
+    }
+}

@@ -69,6 +69,7 @@ version = "0.2.0"
 dependencies = [
  "accipiter-contracts",
  "accipiter-core",
+ "arrow",
  "axum",
  "hyper",
  "hyper-util",

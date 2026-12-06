@@ -237,7 +237,7 @@ fn api_1_4_a_door_turned_off_does_not_listen() {
     let free = StdListener::bind("127.0.0.1:0").unwrap();
     let address = free.local_addr().unwrap();
     drop(free);
-    let (path, _, _) = request_path();
+    let path = query_path();
     runtime().block_on(async {
         let door = start(DoorSwitch::Off, Arc::clone(&path)).await.unwrap();
         assert!(door.is_none());
@@ -250,7 +250,7 @@ fn rdm_4_2_a_door_that_does_not_exist_does_not_listen() {
     let free = StdListener::bind("127.0.0.1:0").unwrap();
     let address = free.local_addr().unwrap();
     drop(free);
-    let (path, _, _) = request_path();
+    let path = query_path();
     let door = runtime().block_on(start(DoorSwitch::Off, path)).unwrap();
     assert!(door.is_none());
     assert!(std::net::TcpStream::connect(address).is_err());

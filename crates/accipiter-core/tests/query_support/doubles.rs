@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
-use accipiter_contracts::SignedReceipt;
+use accipiter_contracts::{RequestId, SignedReceipt};
 use accipiter_contracts::documents::request::RequestForm;
 use accipiter_core::{AccessToken, ProofContext, TokenValidator, ValidatedIdentity};
 use accipiter_ports::{
@@ -16,7 +16,7 @@ use accipiter_ports::{
     ExecutionFailure, ExecutionLimits, Executor, FingerprintFailure, IdentityRejection,
     LimitRejection, LimitedUser, ModelRegistryError, PlanDocument, PlanFacts, PlanLimits,
     PortFuture, ReceiptFacts, ReceiptFailure, ReceiptIssuer, RecordPosition, RequestLimits,
-    ResultColumn, ResultFingerprinter, UtcTimestamp,
+    KeptReceipts, ReceiptOwner, ResultColumn, ResultFingerprinter, StoreError, UtcTimestamp,
 };
 use arrow::array::{Array, Int64Array, RecordBatch};
 use arrow::datatypes::DataType;
@@ -399,6 +399,50 @@ impl ReceiptIssuer for TestReceipts {
                 facts.request_id, facts.fingerprint
             ))
             .unwrap())
+        };
+        Box::pin(async move { outcome })
+    }
+}
+
+/// The kept receipts, in memory; a test can make the store unavailable.
+#[derive(Default)]
+pub struct TestKept {
+    pub kept: Mutex<Vec<(RequestId, ReceiptOwner, SignedReceipt)>>,
+    pub unavailable: AtomicBool,
+}
+
+impl KeptReceipts for TestKept {
+    fn keep<'a>(
+        &'a self,
+        request_id: RequestId,
+        owner: &'a ReceiptOwner,
+        receipt: &'a SignedReceipt,
+    ) -> PortFuture<'a, Result<(), StoreError>> {
+        let outcome = if self.unavailable.load(Ordering::SeqCst) {
+            Err(StoreError::Unavailable)
+        } else {
+            let entry = (request_id, owner.clone(), receipt.clone());
+            self.kept.lock().unwrap().push(entry);
+            Ok(())
+        };
+        Box::pin(async move { outcome })
+    }
+
+    fn find<'a>(
+        &'a self,
+        request_id: RequestId,
+        owner: &'a ReceiptOwner,
+    ) -> PortFuture<'a, Result<Option<SignedReceipt>, StoreError>> {
+        let outcome = if self.unavailable.load(Ordering::SeqCst) {
+            Err(StoreError::Unavailable)
+        } else {
+            Ok(self
+                .kept
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|(id, kept_owner, _)| *id == request_id && kept_owner == owner)
+                .map(|(_, _, receipt)| receipt.clone()))
         };
         Box::pin(async move { outcome })
     }
