@@ -10,9 +10,10 @@ use accipiter_contracts::documents::request::{Request, RequestForm};
 use accipiter_ports::{
     ActiveModel, AdoptedPublication, AuditEvent, CompileFailure, CompileRequest, CompiledPlan,
     ConcurrencySlot, ExecutionLimits, Executor, Form, Identity, LimitedUser, RecordPosition,
-    RequestContext, RequestStart, ResultFingerprinter,
+    RequestContext, RequestOutcome, RequestStart, ResultFingerprinter,
 };
 
+use super::progress::Progress;
 use super::records::{self, PinnedFacts};
 use super::stream::ResultStream;
 use super::{QueryPath, Received, delivery, failures};
@@ -64,7 +65,7 @@ struct Compiled {
 
 impl QueryPath {
     /// Runs `request` of the caller `identity`, already received and identified (stages 3 to
-    /// 10 of REC-4). The SQL and the parameters of the plan go to the executor unchanged
+    /// 10 of REC-4), whose status is kept from the start (API-6.1). The SQL and the parameters of the plan go to the executor unchanged
     /// (REC-1.3); no field of the plan reaches the client (REC-6.5).
     ///
     /// # Errors
@@ -78,12 +79,21 @@ impl QueryPath {
         request: &Request,
     ) -> Result<ResultStream, Box<ErrorDocument>> {
         let context = records::context(received, Some(identity));
+        let mut progress = Progress::new(&self.components, received.request_id, identity);
+        progress.running().await;
         match self.admit(received, identity, request, &context).await {
-            Ok(started) => Ok(delivery::start(Arc::clone(&self.components), started)),
+            Ok(started) => Ok(delivery::start(
+                Arc::clone(&self.components),
+                started,
+                progress,
+            )),
             Err(refusal) => {
                 let status = records::error_status(&refusal.document);
                 let event = records::rejection(context, status, refusal.warnings);
                 self.record_quietly(&event).await;
+                progress
+                    .end(RequestOutcome::Failed(refusal.document.clone()))
+                    .await;
                 Err(refusal.document)
             }
         }

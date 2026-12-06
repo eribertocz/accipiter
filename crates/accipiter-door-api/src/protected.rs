@@ -205,6 +205,14 @@ async fn serve(
             };
             crate::query::answer(&call).await
         }
+        (Some(ServedFunction::RequestStatus), _) => {
+            crate::request_status::status(door.query, identity, request.path, request.request_id)
+                .await
+        }
+        (Some(ServedFunction::CancelRequest), _) => {
+            crate::request_status::cancel(door.query, identity, request.path, request.request_id)
+                .await
+        }
         (Some(ServedFunction::Receipt), _) => {
             crate::receipt::answer(door.query, identity, request.path, request.request_id).await
         }

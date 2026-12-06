@@ -32,7 +32,7 @@ use tokio::runtime::Runtime;
 
 pub use doubles::{
     Behavior, PLAN_DOCUMENT, TestAudit, TestCompiler, TestExecutor, TestKept, TestLimits,
-    TestModels, TestReceipts, TestValidator,
+    TestModels, TestReceipts, TestStatuses, TestValidator,
 };
 
 /// 2027-01-15T08:00:00Z.
@@ -59,6 +59,7 @@ pub struct Harness {
     pub receipts: Arc<TestReceipts>,
     pub audit: Arc<TestAudit>,
     pub kept: Arc<TestKept>,
+    pub statuses: Arc<TestStatuses>,
     pub runtime: Runtime,
 }
 
@@ -68,6 +69,15 @@ impl Harness {
     }
 
     pub fn with_publication(publication: PublicationState) -> Self {
+        Self::wired(publication, Arc::new(TestStatuses::default()))
+    }
+
+    /// A replica whose statuses are `statuses`, which other replicas may share (OPS-1.3).
+    pub fn with_statuses(statuses: Arc<TestStatuses>) -> Self {
+        Self::wired(PublicationState::Adopted(publication()), statuses)
+    }
+
+    fn wired(publication: PublicationState, statuses: Arc<TestStatuses>) -> Self {
         let clock = Arc::new(TestClock::new(UtcTimestamp::from_unix_nanoseconds(
             RECEIVED_AT,
         )));
@@ -97,6 +107,7 @@ impl Harness {
                 receipts: receipts.clone(),
                 audit: audit.clone(),
                 kept_receipts: kept.clone(),
+                statuses: statuses.clone(),
                 business_time_zone: BUSINESS_TIME_ZONE.to_owned(),
             },
         );
@@ -114,6 +125,7 @@ impl Harness {
             receipts,
             audit,
             kept,
+            statuses,
             runtime,
         }
     }

@@ -1,7 +1,7 @@
 //! The real chain of the request path, wired by hand: the core with `accipiter-limits`, the
 //! model registry and the compiler of `accipiter-semantic`, the `DuckDB` worker processes,
 //! `accipiter-audit` and `accipiter-receipt` over a local durable place, from the request to the
-//! signed receipt (REC-1.1, REC-11, RCP-1.1).
+//! signed receipt and its status (REC-1.1, REC-11, RCP-1.1, API-6.1).
 //!
 //! The model, its catalog documents and its data are the Menura conformance model
 //! `cat-state-valid-001` at the commit of TEC-3 (TST-3.5); nothing of them is copied here.
@@ -43,6 +43,7 @@ use accipiter_storage::places::{
     LocalDeclaration, MaxBytes, PlaceDeclaration, PlaceLocation, Places, StorageDeclaration,
 };
 use accipiter_storage::receipts::DurableReceipts;
+use accipiter_storage::requests::DurableRequestStatuses;
 use accipiter_storage::secrets::SecretsDirectory;
 use arrow::array::{Array, Int64Array};
 use arrow::compute::cast;
@@ -358,6 +359,7 @@ fn query_path(model: &Path, program: PathBuf, root: &Path) -> QueryPath {
             receipts: Arc::new(receipts(places)),
             audit: Arc::new(audit),
             kept_receipts: Arc::new(DurableReceipts::new(places.durable())),
+            statuses: Arc::new(DurableRequestStatuses::new(places.durable())),
             business_time_zone: "UTC".to_owned(),
         },
     )
@@ -391,4 +393,12 @@ fn rec_1_1_a_request_runs_the_real_chain_to_a_signed_receipt() {
     assert_eq!(receipt.as_str().split('.').count(), 3, "a compact JWS");
     let chains = fs::read_dir(root.join("durable/audit")).unwrap().count();
     assert_eq!(chains, 1, "one chain");
+    let reading = path.receive(Door::Api, Purpose::Query).unwrap().request_id;
+    let requested = received.request_id.to_string();
+    let status = block_on(path.request_status(reading, &analyst(), &requested)).unwrap();
+    assert_eq!(
+        status.state.name(),
+        "succeeded",
+        "API-6.1 over the durable place"
+    );
 }

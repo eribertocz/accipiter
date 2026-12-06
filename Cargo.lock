@@ -246,6 +246,7 @@ dependencies = [
  "hyper-rustls",
  "hyper-util",
  "rustls",
+ "serde_json",
  "tokio",
 ]
 

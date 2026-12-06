@@ -7,13 +7,19 @@
 //! writes its start record and executes it; the door receives a [`ResultStream`] of Arrow batches
 //! that ends with the signed receipt or with an explicit error (REC-11). Every rejection is
 //! recorded with its exact code (REC-11.1). Stage 6, the cache, is absent before 0.7.0.
+//!
+//! The status of each request is kept in the durable store as it runs, and any replica answers
+//! for it ([`QueryPath::request_status`]) and cancels it ([`QueryPath::cancel_request`]); the
+//! replica that runs the request reads its cancellation mark (API-6).
 
 mod admission;
 mod delivery;
 mod failures;
 mod identification;
 mod kept;
+mod progress;
 mod records;
+mod status;
 mod stream;
 
 use std::sync::Arc;
@@ -23,11 +29,12 @@ use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_ports::{
     ActiveModels, AuditTrail, Clock, Compiler, CurrentPublication, Executor, KeptReceipts,
-    ReceiptIssuer, RequestIdError, RequestLimits, UtcTimestamp,
+    ReceiptIssuer, RequestIdError, RequestLimits, RequestStatuses, UtcTimestamp,
 };
 
 use crate::RequestPath;
 
+pub use status::{CancelAnswer, STATUS_RETENTION};
 pub use stream::{ResultItem, ResultStream};
 
 /// The components of the data request path, which the program injects (ENG-2.2).
@@ -50,6 +57,8 @@ pub struct DataComponents {
     pub audit: Arc<dyn AuditTrail>,
     /// Where the receipts of the `arrow` format are kept (API-4.2).
     pub kept_receipts: Arc<dyn KeptReceipts>,
+    /// Where the status of each request and its cancellation mark are kept (API-6).
+    pub statuses: Arc<dyn RequestStatuses>,
     /// The business time zone, `business_time_zone` of the configuration (REC-2.6).
     pub business_time_zone: String,
 }

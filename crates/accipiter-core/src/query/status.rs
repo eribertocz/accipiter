@@ -1,0 +1,118 @@
+//! The status of a request and its cancellation, as any replica answers them from the durable
+//! store (API-6.1, API-6.2, API-6.4, ERR-1.7).
+
+use std::time::Duration;
+
+use accipiter_contracts::RequestId;
+use accipiter_contracts::codes::ErrorCode;
+use accipiter_contracts::documents::error::ErrorDocument;
+use accipiter_ports::{
+    CancelledBy, FoundStatus, Identity, Ownership, RequestOwner, RequestStatus, Scope, UtcTimestamp,
+};
+
+use super::{QueryPath, failures};
+
+/// How long the status of a request is answered after it ends: 15 minutes **[Default]**
+/// (API-6.4).
+pub const STATUS_RETENTION: Duration = Duration::from_mins(15);
+
+/// The answer to a cancellation (API-6.2).
+#[derive(Debug, Clone, PartialEq)]
+pub enum CancelAnswer {
+    /// The request was running: its cancellation mark is written, and this is its status.
+    Requested(RequestStatus),
+    /// The request had already ended: this is its final status, unchanged.
+    AlreadyEnded(RequestStatus),
+}
+
+impl QueryPath {
+    /// The status of the request `requested`, a `request_id` as the client wrote it, when
+    /// `identity` made it; answering `reading`, the request that asks for it (API-6.1).
+    ///
+    /// # Errors
+    ///
+    /// `ACC_REC_REQUEST_NOT_FOUND`, with the same document, for an identifier that is not a
+    /// `request_id`, an unknown request, a request of another identity and a status past its
+    /// retention (ERR-1.7, API-6.4); the error of the store when it cannot be read.
+    pub async fn request_status(
+        &self,
+        reading: RequestId,
+        identity: &Identity,
+        requested: &str,
+    ) -> Result<RequestStatus, Box<ErrorDocument>> {
+        let found = self.find_status(reading, identity, requested).await?;
+        match found.ownership {
+            Ownership::Owner => Ok(found.status),
+            Ownership::Other => Err(not_found(reading)),
+        }
+    }
+
+    /// Cancels the request `requested` of `identity`, or of anyone when `identity` holds
+    /// `accipiter:operate`: its cancellation mark is written for the replica that runs it
+    /// (API-6.2), which records who cancelled it (REC-12.2).
+    ///
+    /// # Errors
+    ///
+    /// As [`QueryPath::request_status`], and the error of the store when the mark is not
+    /// written.
+    pub async fn cancel_request(
+        &self,
+        reading: RequestId,
+        identity: &Identity,
+        requested: &str,
+    ) -> Result<CancelAnswer, Box<ErrorDocument>> {
+        let found = self.find_status(reading, identity, requested).await?;
+        let by = match found.ownership {
+            Ownership::Owner => CancelledBy::Client,
+            Ownership::Other if identity.scopes.contains(&Scope::Operate) => CancelledBy::Operator,
+            Ownership::Other => return Err(not_found(reading)),
+        };
+        if found.status.state.ended_at().is_some() {
+            return Ok(CancelAnswer::AlreadyEnded(found.status));
+        }
+        self.components
+            .statuses
+            .mark_cancelled(found.status.request_id, by)
+            .await
+            .map_err(|error| Box::new(failures::code(error.code(), reading)))?;
+        Ok(CancelAnswer::Requested(found.status))
+    }
+
+    /// The status of `requested` within its retention, read by `identity`.
+    async fn find_status(
+        &self,
+        reading: RequestId,
+        identity: &Identity,
+        requested: &str,
+    ) -> Result<FoundStatus, Box<ErrorDocument>> {
+        let Ok(request_id) = RequestId::parse(requested) else {
+            return Err(not_found(reading));
+        };
+        let found = self
+            .components
+            .statuses
+            .read(request_id, &RequestOwner::of(identity))
+            .await
+            .map_err(|error| Box::new(failures::code(error.code(), reading)))?
+            .ok_or_else(|| not_found(reading))?;
+        match found.status.state.ended_at() {
+            Some(ended) if expired(ended, self.components.clock.now_utc()) => {
+                Err(not_found(reading))
+            }
+            _ => Ok(found),
+        }
+    }
+}
+
+/// Whether a request that ended at `ended` is past its retention at `now` (API-6.4).
+fn expired(ended: UtcTimestamp, now: UtcTimestamp) -> bool {
+    let retention = i128::try_from(STATUS_RETENTION.as_nanos()).unwrap_or(i128::MAX);
+    now.unix_nanoseconds()
+        .saturating_sub(ended.unix_nanoseconds())
+        >= retention
+}
+
+/// `ACC_REC_REQUEST_NOT_FOUND`, answering `reading`.
+fn not_found(reading: RequestId) -> Box<ErrorDocument> {
+    Box::new(failures::code(ErrorCode::RecRequestNotFound, reading))
+}
