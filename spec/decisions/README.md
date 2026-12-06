@@ -94,3 +94,4 @@ new decision supersedes it.
 | 0076 | [`duckdb` from its repository, so that `icu` is built](0076-duckdb-icu-from-git.md) | Specification author (technical decision, FLU-11.1), 2026-12-05 | TEC-2.4, TEC-3, EXD-2.4 |
 | 0077 | [Integer limits are at least 1](0077-limit-integers.md) | Specification author (technical decision, FLU-11.1), 2026-12-05 | ADM-2.9, LIM-1.1, LIM-4.2, LIM-4.3 |
 | 0078 | [`CC0-1.0` for `tiny-keccak` only](0078-tiny-keccak-license.md) | Specification author (technical decision, FLU-11.1), 2026-12-06 | TEC-6.2, TEC-6.3 |
+| 0080 | [Messages of two DuckDB executor codes](0080-exd-messages.md) | Specification author (technical decision, FLU-11.1), 2026-12-06 | ERR-1.10, EXD-4.7, EXD-4.10 |

@@ -70,6 +70,8 @@ of each error class to the protocol of each door.
 | `ACC_EXD_PIN_KIND_UNSUPPORTED` | This version cannot read a table of the query. |
 | `ACC_EXD_RESOURCES_EXCEEDED` | The query exceeded the resources of its lane. |
 | `ACC_EXD_SOURCE_UNAVAILABLE` | A data source is unavailable. Try again later. |
+| `ACC_EXD_SOURCE_ENGINE_MISMATCH` | A data source is not of the declared type. Try again later. |
+| `ACC_EXD_VERSION_EXPIRED` | The data version of this publication is no longer available. |
 | `ACC_EXD_WORKER_LOST` | The query worker stopped unexpectedly. |
 | `ACC_OPS_SECRET_INVALID` | A secret does not have the form its use requires. |
 | `ACC_OPS_SECRETS_PERMISSIONS` | The secrets store has unsafe permissions. |
