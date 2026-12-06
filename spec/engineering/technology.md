@@ -105,7 +105,7 @@ lock file of the repository is the source of truth.
 ## TEC-6 Licenses
 
 - **TEC-6.1.** License of Accipiter: Apache-2.0, the same as Menura.
-- **TEC-6.2.** Licenses allowed in dependencies: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0 and those of OpenSSL or ISC used by `aws-lc-rs` **[Default]**. None that obliges the user's code to be released (copyleft).
+- **TEC-6.2.** Licenses allowed in dependencies: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0 and those of OpenSSL or ISC used by `aws-lc-rs` **[Default]**. `CC0-1.0` is allowed only for `tiny-keccak`, which `arrow` 60 brings through `ahash` and the build-time macro `const-random-macro`, until `arrow` no longer brings it (decision 0078). None that obliges the user's code to be released (copyleft).
 - **TEC-6.3.** The list is kept in `deny.toml`, and widening it needs the maintainer's approval.
 
 ## TEC-7 What is not used

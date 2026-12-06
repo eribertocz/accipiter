@@ -92,3 +92,4 @@ new decision supersedes it.
 | 0074 | [The DuckDB build of 0.3.0 and `chrono`](0074-duckdb-build-and-chrono.md) | Maintainer, 2026-12-05 | TEC-2, TEC-3.5, EXD-2.4 |
 | 0075 | [No `httpfs` in the 0.3.0 DuckDB build](0075-no-httpfs-in-0-3-0.md) | Specification author (technical decision, FLU-11.1), 2026-12-05 | TEC-2, EXD-2.4 |
 | 0076 | [`duckdb` from its repository, so that `icu` is built](0076-duckdb-icu-from-git.md) | Specification author (technical decision, FLU-11.1), 2026-12-05 | TEC-2.4, TEC-3, EXD-2.4 |
+| 0078 | [`CC0-1.0` for `tiny-keccak` only](0078-tiny-keccak-license.md) | Specification author (technical decision, FLU-11.1), 2026-12-06 | TEC-6.2, TEC-6.3 |
