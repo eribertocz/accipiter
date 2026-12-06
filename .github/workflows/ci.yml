@@ -104,5 +104,8 @@ jobs:
           key: registry-${{ runner.os }}-${{ runner.arch }}-platforms-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
       - name: Build
         run: cargo build --locked
+      # Windows runners may name the interpreter `python` only.
+      - name: Fetch the upstream test data
+        run: "$(command -v python3 || command -v python)" scripts/ci/fetch_upstream.py
       - name: Test
         run: cargo test --locked --all-targets

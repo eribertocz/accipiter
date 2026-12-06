@@ -28,9 +28,15 @@ unsafe:
 size:
     @{{run}} size "python3 scripts/ci/check_size.py"
 
-# Rust tests and the unit tests of the checks.
-test:
+# Rust tests and the unit tests of the checks. The upstream test data is fetched first.
+test: upstream
     @{{run}} test "cargo test --locked --all-targets" "python3 scripts/ci/tests/run_tests.py"
+
+# The upstream test data at the pinned commits, in `target/upstream/<project>/<commit>/`
+# (TST-3.5): the example manifests of Mergus and the conformance models of Menura. Without
+# network access it prints one skip line, or fails when `CI` is set.
+upstream:
+    @python3 scripts/ci/fetch_upstream.py
 
 # Dependency policy and the approved list (TEC-2, TEC-6, OPS-6).
 dependencies:
