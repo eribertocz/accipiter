@@ -101,3 +101,4 @@ new decision supersedes it.
 | 0083 | [Menura runtime codes and the record of a rejected request](0083-runtime-codes-and-admin-rejections.md) | Specification author (technical decision, FLU-11.1), 2026-12-06 | ERR-1.3, AUD-2.2 |
 | 0084 | [Which response time the clock check of start-up reads](0084-clock-check-date-header.md) | Specification author (technical decision, FLU-11.1), 2026-12-06 | OPS-1.4 |
 | 0085 | [Administration records and the codes of `check --connect`](0085-admin-record-phases.md) | Specification author (technical decision, FLU-11.1), 2026-12-06 | ADM-1.2, ADM-2.4a, AUD-3.5 |
+| 0086 | [Operations rules in the coverage of 0.3.0](0086-coverage-of-0-3-0-operations.md) | Specification author (technical decision, FLU-11.1), 2026-12-06 | OPS-2.5, OPS-3.1, OPS-3.2, OPS-3.3, OPS-3.4, OPS-4.4, RDM-3.2 |
