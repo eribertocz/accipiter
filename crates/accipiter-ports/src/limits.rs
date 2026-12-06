@@ -1,0 +1,43 @@
+//! The interface of the limits component: per user, per lane and per query (LIM-1, LIM-4,
+//! LIM-6).
+//!
+//! Limits protect the service; they are not access control (LIM-1.4). Nothing here takes the
+//! roles, the attributes or the scopes of an identity: a user is only the pair (`issuer_id`,
+//! `subject`), counted per lane (LIM-4.1).
+
+mod execution;
+mod rejection;
+mod slot;
+mod user;
+
+pub use execution::{ByteSize, ExecutionLimits, PlanLimits, ResultByteCount};
+pub use rejection::{CONCURRENCY_RETRY_AFTER_SECONDS, LimitRejection};
+pub use slot::ConcurrencySlot;
+pub use user::LimitedUser;
+
+/// The limits of the requests of every user.
+///
+/// Each method decides at once (LIM-1.3); none waits. The order in which the request path asks
+/// them is the request path's.
+pub trait RequestLimits: Send + Sync {
+    /// Admits one more request of `user` within the requests per minute of its lane, and counts
+    /// it (LIM-4.2). A rejected request is not counted.
+    ///
+    /// # Errors
+    ///
+    /// [`LimitRejection::Rate`] with the seconds until the oldest counted request leaves the
+    /// window.
+    fn admit_rate(&self, user: &LimitedUser) -> Result<(), LimitRejection>;
+
+    /// Takes one of the simultaneous requests of `user` in its lane, queued or executing, until
+    /// the returned slot is dropped (LIM-4.3).
+    ///
+    /// # Errors
+    ///
+    /// [`LimitRejection::Concurrency`] when every slot of the user is taken.
+    fn admit_concurrent(&self, user: &LimitedUser) -> Result<ConcurrencySlot, LimitRejection>;
+
+    /// The limits of one execution in `user`'s lane of a plan that declares `plan` (LIM-1.1,
+    /// LIM-1.2, LIM-6.1, LIM-6.3). No request can raise them.
+    fn execution_limits(&self, user: &LimitedUser, plan: PlanLimits) -> ExecutionLimits;
+}

@@ -4,13 +4,15 @@
 //! identifiers from them (REC-3.1), the interface of the identity component (IDN-5) and the
 //! sink of its rejections and events (IDN-11.9), and the test issuer of development mode
 //! (IDN-12), the storage interface the components write through (ENG-2.7, OPS-2.3), and the
-//! check that a directory is private (TEC-1.7, EXD-3.5). The
-//! interface of each other component is added by the issue that implements that component.
+//! check that a directory is private (TEC-1.7, EXD-3.5). The interface of each other component
+//! is added by the issue that implements that component: so far, the limits (LIM-1, LIM-4,
+//! LIM-6).
 
 #![forbid(unsafe_code)]
 
 mod clock;
 mod identity;
+mod limits;
 mod private_directory;
 mod randomness;
 mod request_id;
@@ -23,6 +25,10 @@ pub use identity::{
     IdentityRecord, IdentityRejection, IssuerId, Lane, NameError, ProofContext, REGISTERED_CLAIMS,
     Scope, ScopeInsufficient, SecurityEvent, Subject, TokenScheme, TokenValidator, UserType,
     ValidatedIdentity,
+};
+pub use limits::{
+    ByteSize, CONCURRENCY_RETRY_AFTER_SECONDS, ConcurrencySlot, ExecutionLimits, LimitRejection,
+    LimitedUser, PlanLimits, RequestLimits, ResultByteCount,
 };
 pub use private_directory::{DirectoryNotPrivate, PrivateDirectoryCheck};
 pub use randomness::{Randomness, RandomnessError, SeededRandomness, SystemRandomness};
