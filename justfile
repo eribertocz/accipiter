@@ -132,7 +132,7 @@ object-storage: upstream
         echo "skip object-storage ($reason)"
         exit 0
     fi
-    {{run}} object-storage "cargo test --locked -p accipiter-storage --test object_storage -- --ignored" "cargo test --locked -p accipiter-program --test audit_object_storage -- --ignored" "cargo test --locked -p accipiter-program --test mergus_object_storage -- --ignored"
+    {{run}} object-storage "cargo test --locked -p accipiter-storage --test object_storage -- --ignored" "cargo test --locked -p accipiter-program --test audit_object_storage -- --ignored" "cargo test --locked -p accipiter-program --test mergus_object_storage -- --ignored" "cargo test --locked -p accipiter-program --test model_registry_object_storage -- --ignored"
 
 # The traceability table of the version in progress, in `target/traceability.md`, never
 # committed (TST-1.4, CFS-6.3).
