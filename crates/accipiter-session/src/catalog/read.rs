@@ -1,11 +1,14 @@
 //! Reading a publication from the Mergus catalog: the pointer, the manifest it names, checked
 //! against its contract, and the catalog documents the manifest names (SES-6.2, SES-6.6).
 
-use accipiter_ports::{CatalogDocuments, ManifestId, ObjectKey, ReadOnlyStore, StoreError};
+use accipiter_ports::{
+    CatalogDocuments, ManifestId, ObjectKey, ReadOnlyStore, StoreError, UtcTimestamp,
+};
 use serde_json::Value;
 
 use super::keys::{self, DocumentKind, MergusEnvironment};
 use super::schema::{MANIFEST, POINTER, matches};
+use super::tables::{ManifestTable, readable_until, tables};
 use crate::failure::AdoptionFailure;
 
 /// A publication read whole from the Mergus catalog, not yet adopted.
@@ -15,6 +18,18 @@ pub struct Publication {
     pub manifest_id: ManifestId,
     /// The catalog schema and state documents the manifest names.
     pub catalog: CatalogDocuments,
+    /// `readable_until`: the end of its rollback window (MG-REQ-0255, EXD-4.7).
+    pub readable_until: UtcTimestamp,
+    /// Its tables, as the manifest states them (MG-REQ-0253, EXD-4).
+    pub tables: Vec<ManifestTable>,
+}
+
+/// What the request path reads of a manifest checked against schema v1.
+struct ManifestContents {
+    schema: ObjectKey,
+    state: ObjectKey,
+    readable_until: UtcTimestamp,
+    tables: Vec<ManifestTable>,
 }
 
 /// Reads the publication the pointer of `environment` names from `catalog`: the pointer, then
@@ -33,12 +48,14 @@ pub async fn read_publication<R: ReadOnlyStore + ?Sized>(
     let manifest_id = named_manifest(&pointer)?;
     let manifest = keys::manifest(&manifest_id).ok_or(AdoptionFailure::ManifestMissing)?;
     let manifest = read(catalog, &manifest, AdoptionFailure::ManifestMissing).await?;
-    let (schema, state) = document_keys(&manifest, &manifest_id)?;
-    let schema = read(catalog, &schema, AdoptionFailure::CatalogDocumentMissing).await?;
-    let state = read(catalog, &state, AdoptionFailure::CatalogDocumentMissing).await?;
+    let contents = manifest_contents(&manifest, &manifest_id)?;
+    let schema = read(catalog, &contents.schema, AdoptionFailure::CatalogDocumentMissing).await?;
+    let state = read(catalog, &contents.state, AdoptionFailure::CatalogDocumentMissing).await?;
     Ok(Publication {
         manifest_id,
         catalog: CatalogDocuments::new(schema, state),
+        readable_until: contents.readable_until,
+        tables: contents.tables,
     })
 }
 
@@ -67,13 +84,13 @@ fn named_manifest(bytes: &[u8]) -> Result<ManifestId, AdoptionFailure> {
         .ok_or(AdoptionFailure::PointerInvalid)
 }
 
-/// The keys of the catalog schema and state documents the manifest `bytes` names, once the
-/// manifest validates against schema v1 and is the manifest `named` (MG-REQ-0245.2,
-/// MG-REQ-0245.4, MG-REQ-0253).
-fn document_keys(
+/// The keys of the catalog schema and state documents the manifest `bytes` names, the end of
+/// its rollback window and its tables, once the manifest validates against schema v1 and is the
+/// manifest `named` (MG-REQ-0245.2, MG-REQ-0245.4, MG-REQ-0253, MG-REQ-0255).
+fn manifest_contents(
     bytes: &[u8],
     named: &ManifestId,
-) -> Result<(ObjectKey, ObjectKey), AdoptionFailure> {
+) -> Result<ManifestContents, AdoptionFailure> {
     let manifest: Value =
         serde_json::from_slice(bytes).map_err(|_| AdoptionFailure::ManifestInvalid)?;
     if !matches(&manifest, &MANIFEST) || text(&manifest, &["manifest_id"]) != Some(named.as_str()) {
@@ -81,7 +98,13 @@ fn document_keys(
     }
     let schema = document_key(&manifest, "schema_document_id", DocumentKind::Schema);
     let state = document_key(&manifest, "state_document_id", DocumentKind::State);
-    schema.zip(state).ok_or(AdoptionFailure::ManifestInvalid)
+    let invalid = || AdoptionFailure::ManifestInvalid;
+    Ok(ManifestContents {
+        schema: schema.ok_or_else(invalid)?,
+        state: state.ok_or_else(invalid)?,
+        readable_until: readable_until(&manifest).ok_or_else(invalid)?,
+        tables: tables(&manifest).ok_or_else(invalid)?,
+    })
 }
 
 /// The key of the document whose `document_id` is the member `member` of `manifest`.
