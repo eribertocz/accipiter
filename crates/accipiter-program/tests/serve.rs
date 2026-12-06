@@ -6,7 +6,7 @@ mod common;
 
 use std::net::TcpListener;
 
-use common::{GENERAL_LIMITS, Run, Scratch, run_in};
+use common::{GENERAL_LIMITS, MERGUS_CATALOG, Run, SECRETS_DIRECTORY, Scratch, run_in};
 
 const WARNING: &str = "WARNING: development mode: the test issuer accepts tokens from POST /dev/token; never use it in production\n";
 
@@ -24,8 +24,9 @@ fn serve_on_a_taken_port(name: &str, identity: &str, tls: &str) -> Run {
     let scratch = Scratch::new(name);
     scratch.write(
         "accipiter.toml",
-        &format!("{configuration}{GENERAL_LIMITS}"),
+        &format!("{configuration}{GENERAL_LIMITS}{MERGUS_CATALOG}{SECRETS_DIRECTORY}"),
     );
+    scratch.write_secrets();
     run_in(scratch.path(), &["serve", "--config", "accipiter.toml"])
 }
 

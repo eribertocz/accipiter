@@ -181,7 +181,7 @@ impl S3Endpoint {
     }
 
     /// Whether the endpoint is plain HTTP, which only development mode admits.
-    pub(super) fn is_http(&self) -> bool {
+    pub(crate) fn is_http(&self) -> bool {
         self.endpoint.starts_with("http://")
     }
 }

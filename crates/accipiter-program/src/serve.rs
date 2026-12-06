@@ -1,6 +1,8 @@
-//! `accipiter serve`: the observability, the real components, the API door, and the wait for
-//! the stop signal (ADM-2.12, API-1.4, API-2.2, IDN-9, IDN-12.4, OPS-5).
+//! `accipiter serve`: the observability, the adoption of the publication, the real components,
+//! the API door, and the wait for the stop signal (ADM-2.12, API-1.4, API-2.2, IDN-9, IDN-12.4,
+//! OPS-5, SES-6.2).
 
+mod publication;
 mod secrets;
 
 use std::future::{Future, poll_fn};
@@ -113,7 +115,8 @@ fn telemetry(endpoint: Option<&OtlpEndpoint>) -> Result<Telemetry, ServeFailure>
     })
 }
 
-/// Serves on a runtime of its own until SIGINT (Ctrl-C on Windows).
+/// Serves on a runtime of its own until SIGINT (Ctrl-C on Windows). The publication is adopted
+/// once, before the door starts (SES-6.2).
 fn serve_until_signal(configuration: Configuration) -> Result<(), ServeFailure> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -121,6 +124,13 @@ fn serve_until_signal(configuration: Configuration) -> Result<(), ServeFailure> 
         .map_err(|_| ServeFailure::Runtime)
         .and_then(|runtime| {
             runtime.block_on(async {
+                // Kept while serving: the state the request path reads (REC-5.3).
+                let _publications = publication::adopt_configured(
+                    &configuration.mergus,
+                    configuration.secrets_directory.as_deref(),
+                    Arc::new(SystemClock::new()),
+                )
+                .await?;
                 let door = start_serving(configuration).await?;
                 until_stopped(door, async {
                     tokio::signal::ctrl_c()

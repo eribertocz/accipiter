@@ -137,8 +137,8 @@ jobs:
   # conditional writes `If-None-Match` and `If-Match` of OPS-2.3. Docker Hub rate-limits, so it
   # comes from its mirror `mirror.gcr.io`, by the same digest. `docker run` starts it, as the
   # `identity-providers` job starts its providers. The root credentials are generated for the run
-  # and never stored. The bucket of the durable place is created through the S3 API, signed by
-  # curl (SigV4).
+  # and never stored. The buckets of the durable place and of the Mergus catalog are created
+  # through the S3 API, signed by curl (SigV4).
   object-storage:
     name: object-storage
     runs-on: ubuntu-24.04
@@ -184,13 +184,15 @@ jobs:
             --volume "${RUNNER_TEMP}/object-storage:/data" \
             --env ROOT_ACCESS_KEY="${access_key}" --env ROOT_SECRET_KEY="${secret_key}" \
             "$OBJECT_STORAGE_IMAGE" --port 127.0.0.1:7070 posix /data
-      - name: Wait for the server and create the bucket
+      - name: Wait for the server and create the buckets
         run: |
           timeout 120 bash -c "until curl --silent --output /dev/null http://127.0.0.1:7070/; do sleep 2; done"
-          curl --silent --show-error --fail --output /dev/null --request PUT \
-            --aws-sigv4 "aws:amz:us-east-1:s3" \
-            --user "${ACCIPITER_TEST_S3_ACCESS_KEY_ID}:${ACCIPITER_TEST_S3_SECRET_ACCESS_KEY}" \
-            http://127.0.0.1:7070/accipiter-durable
+          for bucket in accipiter-durable mergus-catalog; do
+            curl --silent --show-error --fail --output /dev/null --request PUT \
+              --aws-sigv4 "aws:amz:us-east-1:s3" \
+              --user "${ACCIPITER_TEST_S3_ACCESS_KEY_ID}:${ACCIPITER_TEST_S3_SECRET_ACCESS_KEY}" \
+              "http://127.0.0.1:7070/${bucket}"
+          done
       - name: Run the check
         run: just object-storage
       - name: Show the logs of the server
