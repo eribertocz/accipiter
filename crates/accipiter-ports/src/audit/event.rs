@@ -28,8 +28,17 @@ pub enum AuditEvent {
         /// (IDN-11.4).
         code: &'static str,
     },
-    /// An administration action and its outcome.
-    Admin(AdminAction),
+    /// The start record of an administration action that passed its checks, confirmed before
+    /// the action is applied (ADM-1.2, AUD-3.5).
+    AdminStart(AdminAction),
+    /// The end record of an administration action, with its outcome; the one record of an
+    /// action rejected at any stage (ADM-1.2, AUD-2.2).
+    AdminEnd {
+        /// The action.
+        action: AdminAction,
+        /// Its outcome.
+        status: Status,
+    },
     /// A `system` event. The start-up record is written by the component itself.
     System(SystemEvent),
 }
@@ -226,19 +235,18 @@ pub struct RequestEnd {
     pub warnings: Vec<String>,
 }
 
-/// An administration action (AUD-3.5).
+/// An administration action (AUD-3.5): what its start and end records carry.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AdminAction {
     /// The request that carried the action, if any.
     pub request_id: Option<RequestId>,
-    /// Who acted.
+    /// Who acted, once the token is validated.
     pub identity: Option<RecordedIdentity>,
-    /// The action.
+    /// The action: the `operationId` of the route (AUD-3.5).
     pub action: String,
-    /// Its target.
-    pub target: String,
-    /// The outcome.
-    pub status: Status,
+    /// Its target: the value of the path parameter of the route, absent for a route without
+    /// one (AUD-3.5).
+    pub target: Option<String>,
 }
 
 /// A `system` event other than the start-up (AUD-2.1, AUD-3.5).

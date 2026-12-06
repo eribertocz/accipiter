@@ -43,7 +43,12 @@ pub(crate) fn body(event: &AuditEvent) -> Result<Map<String, Value>, AuditError>
             );
             Ok(body)
         }
-        AuditEvent::Admin(action) => admin(action),
+        AuditEvent::AdminStart(action) => admin(action, Phase::Start),
+        AuditEvent::AdminEnd { action, status } => {
+            let mut body = admin(action, Phase::End)?;
+            body.insert("outcome".to_owned(), outcome(status, None));
+            Ok(body)
+        }
         AuditEvent::System(event) => system(event),
     }
 }
@@ -200,20 +205,24 @@ fn outcome(status: &Status, result: Option<&ResultSummary>) -> Value {
     Value::Object(outcome)
 }
 
-fn admin(action: &AdminAction) -> Result<Map<String, Value>, AuditError> {
+/// The fields of an `admin` record of `phase`, without its outcome: who acted, and in `asked`
+/// the action and its target, if any (AUD-3.5).
+fn admin(action: &AdminAction, phase: Phase) -> Result<Map<String, Value>, AuditError> {
     let mut body = Map::new();
     insert(&mut body, "kind", &AuditKind::Admin)?;
+    insert(&mut body, "phase", &phase)?;
     if let Some(request_id) = &action.request_id {
         insert(&mut body, "request_id", &request_id.to_string())?;
     }
     if let Some(identity) = &action.identity {
         add_identity(&mut body, identity);
     }
-    body.insert(
-        "asked".to_owned(),
-        json!({ "action": action.action, "target": action.target }),
-    );
-    body.insert("outcome".to_owned(), outcome(&action.status, None));
+    let mut asked = Map::new();
+    asked.insert("action".to_owned(), json!(action.action));
+    if let Some(target) = &action.target {
+        asked.insert("target".to_owned(), json!(target));
+    }
+    body.insert("asked".to_owned(), Value::Object(asked));
     Ok(body)
 }
 
