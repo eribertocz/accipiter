@@ -5,28 +5,27 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use accipiter_contracts::codes::ErrorCode;
-use accipiter_core::RequestPath;
-use axum::body::to_bytes;
+use accipiter_core::{QueryPath, RequestPath};
 use axum::extract::{Request, State};
 use axum::http::request::Parts;
 use axum::response::Response;
 use serde_json::Map;
 
+use crate::body::{MAXIMUM_BODY, ReadBody, read_body};
 use crate::cors::{WebOrigin, decorate, is_preflight, preflight, web_origin};
 use crate::development_token::DevelopmentRequest;
 use crate::matching::{Target, find_with};
 use crate::open_functions::{OpenFunction, OpenRequest};
-use crate::protected::{Door, ProtectedRequest};
+use crate::protected::{Door, ProtectedRequest, RequestBody};
 use crate::responses::{finish, internal, problem_of};
 use crate::route::Version;
+use crate::served::ServedFunction;
 use crate::settings::{AllowedOrigins, ForwardedForHeader, METADATA_PATH, ResourceMetadata};
-
-/// The largest request body the door reads, in bytes.
-const MAXIMUM_BODY: usize = 1024 * 1024;
 
 /// What every connection of the door shares.
 pub(crate) struct Shared {
     pub(crate) path: Arc<RequestPath>,
+    pub(crate) query: Arc<QueryPath>,
     pub(crate) allowed_origins: AllowedOrigins,
     pub(crate) forwarded_for: Option<ForwardedForHeader>,
     pub(crate) metadata: ResourceMetadata,
@@ -68,9 +67,18 @@ pub(crate) async fn handle(State(connection): State<Connection>, request: Reques
             }
         }
     } else {
-        match to_bytes(body, MAXIMUM_BODY).await {
-            Ok(body) => respond(&connection, &parts, &target, &body, request_id),
-            Err(_) => problem_of(ErrorCode::Internal, request_id, Map::new()),
+        match (read_body(body, MAXIMUM_BODY).await, &target) {
+            (ReadBody::Complete(body), _) => {
+                respond(&connection, &parts, &target, RequestBody::Read(&body), request_id).await
+            }
+            (ReadBody::TooLarge, Target::Route(route))
+                if ServedFunction::of(*route) == Some(ServedFunction::Query) =>
+            {
+                respond(&connection, &parts, &target, RequestBody::TooLarge, request_id).await
+            }
+            (ReadBody::TooLarge | ReadBody::Failed, _) => {
+                problem_of(ErrorCode::Internal, request_id, Map::new())
+            }
         }
     };
     decorate(&mut response, &origin);
@@ -89,16 +97,18 @@ fn requested_path<'a>(path: &'a str, metadata: &ResourceMetadata) -> &'a str {
     }
 }
 
-/// The answer to a request that is not a preflight, with its whole body.
-fn respond(
+/// The answer to a request that is not a preflight, with its whole body, or knowing that the
+/// body of a query is over the size limit.
+async fn respond(
     connection: &Connection,
     parts: &Parts,
     target: &Target,
-    body: &[u8],
+    request_body: RequestBody<'_>,
     request_id: accipiter_core::RequestId,
 ) -> Response {
     let shared = connection.shared.as_ref();
     let query = parts.uri.query();
+    let body = request_body.bytes();
     if *target == Target::DevelopmentToken {
         let request = DevelopmentRequest {
             headers: &parts.headers,
@@ -122,6 +132,7 @@ fn respond(
     }
     let door = Door {
         path: &shared.path,
+        query: &shared.query,
         forwarded_for: shared.forwarded_for.as_ref(),
         metadata: &shared.metadata,
         running: shared.running,
@@ -132,9 +143,9 @@ fn respond(
         path: parts.uri.path(),
         headers: &parts.headers,
         query,
-        body,
+        body: request_body,
         peer: connection.peer,
         request_id,
     };
-    crate::protected::answer(&door, &request)
+    crate::protected::answer(&door, &request).await
 }

@@ -53,13 +53,13 @@ pub const fn status_of(class: ErrorClass) -> u16 {
 
 /// The HTTP status that the table of `code` gives, if it gives one (ERR-3.1). The codes whose
 /// table gives 401, 403 or 429 take the class of that status instead (ERR-3.5), so their status
-/// is that of their class. The code of 406 (not acceptable) arrives with its code in a later
-/// version.
+/// is that of their class.
 #[must_use]
 pub const fn code_status(code: ErrorCode) -> Option<u16> {
     match code {
         ErrorCode::ApiUnsupportedMediaType => Some(415),
         ErrorCode::ApiMethodNotAllowed => Some(405),
+        ErrorCode::ApiNotAcceptable => Some(406),
         _ => None,
     }
 }

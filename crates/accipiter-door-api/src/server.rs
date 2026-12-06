@@ -6,7 +6,7 @@ use std::io;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use accipiter_core::RequestPath;
+use accipiter_core::QueryPath;
 use axum::Router;
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use hyper_util::server::conn::auto::Builder;
@@ -47,7 +47,8 @@ pub struct ApiDoor {
     shared: Arc<Shared>,
 }
 
-/// Starts listening as `switch` says, with the request path of the core `path`.
+/// Starts listening as `switch` says, with the data request path of the core `path`, whose
+/// first stages answer every other route.
 ///
 /// Turned off, the door does not listen and the result is `None` (API-1.4, RDM-4.2). With
 /// `tls.mode = "direct"` every connection is TLS 1.3; with `"upstream"`, the door listens
@@ -59,7 +60,7 @@ pub struct ApiDoor {
 /// listened on.
 pub async fn start(
     switch: DoorSwitch,
-    path: Arc<RequestPath>,
+    path: Arc<QueryPath>,
 ) -> Result<Option<ApiDoor>, DoorError> {
     let DoorSwitch::On(settings) = switch else {
         return Ok(None);
@@ -78,7 +79,8 @@ pub async fn start(
     };
     let listener = TcpListener::bind(listen).await.map_err(DoorError::Listen)?;
     let shared = Arc::new(Shared {
-        path,
+        path: path.first_stages(),
+        query: path,
         allowed_origins,
         forwarded_for,
         metadata,

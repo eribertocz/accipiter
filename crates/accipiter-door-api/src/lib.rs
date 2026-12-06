@@ -13,14 +13,32 @@
 //! - every other route of the table, a function of a later version: the token, then its
 //!   scopes, then `ACC_NOT_YET_AVAILABLE` (API-2.11, RDM-4.1);
 //! - in development mode only, `POST /dev/token`, without a token (IDN-12.7).
+//!
+//! In 0.3.0 it also serves, with a token: `POST /v1/query`, which runs the data request path of
+//! the core and delivers the result in `json` or as an Arrow IPC stream (API-3, API-4.1);
+//! `GET /v1/receipts/{id}`, the kept receipt of an `arrow` result (API-4.2); and
+//! `GET /v1/openapi.json`, the [API description](description) (API-8.1).
+//!
+//! **An Arrow stream without its end-of-stream marker MUST be treated as invalid (API-3.8).** A
+//! result that fails after data was sent is cut without the marker and its connection aborted
+//! (API-3.7); a result whose receipt `GET /v1/receipts/{id}` does not give is invalid too
+//! (API-4.4).
 
 #![forbid(unsafe_code)]
 
+mod accept;
+mod arrow_stream;
+mod body;
+mod calendar;
 mod cors;
+mod delivery;
+pub mod description;
 mod development_token;
 mod form;
 mod handler;
 mod identity_responses;
+mod json_result;
+mod json_values;
 mod later;
 mod matching;
 mod media;
@@ -29,10 +47,13 @@ mod open_functions;
 mod presented;
 pub mod problem;
 mod protected;
+mod query;
+mod receipt;
 mod request_count;
 mod responses;
 pub mod route;
 pub mod routes;
+mod served;
 mod server;
 mod settings;
 mod tls;

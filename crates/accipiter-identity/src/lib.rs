@@ -9,11 +9,14 @@
 //! (IDN-1.7), and is never sent to any other service (IDN-1.8), except to the introspection
 //! endpoint of its own issuer, which IDN-9.5 requires. In development mode, [`DevelopmentIssuer`] is the test issuer
 //! (IDN-12); [`Check`] names the checks the permission simulator prints (IDN-13.4).
+//! [`clock_skews`] compares the clock with the `Date` of each issuer's discovery response at
+//! start-up (OPS-1.4).
 
 #![forbid(unsafe_code)]
 
 mod algorithm;
 pub mod base64url;
+mod clock_check;
 mod configuration;
 mod development;
 mod explanation;
@@ -24,6 +27,7 @@ mod sender;
 mod validation;
 
 pub use algorithm::{Algorithm, AlgorithmNameError};
+pub use clock_check::{ClockSkew, clock_skews};
 pub use configuration::{
     ClaimPath, ConfigurationError, ConfigurationProblem, Environment, IdentitySettings,
     IssuerSettings, RawIdentitySection, RawIntrospection, RawIssuer, RawSenderConstraint,
