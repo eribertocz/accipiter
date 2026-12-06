@@ -86,7 +86,10 @@ mod tests {
             timestamp(1_795_867_203_120, TimeUnit::Millisecond, true),
             "2026-11-28T12:00:03.120Z"
         );
-        assert_eq!(timestamp(-1, TimeUnit::Second, false), "1969-12-31T23:59:59");
+        assert_eq!(
+            timestamp(-1, TimeUnit::Second, false),
+            "1969-12-31T23:59:59"
+        );
         assert_eq!(
             timestamp(5, TimeUnit::Nanosecond, true),
             "1970-01-01T00:00:00.000000005Z"

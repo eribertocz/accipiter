@@ -94,7 +94,12 @@ impl Reader {
             if line.indent != indent || !is_item(&line.text) {
                 break;
             }
-            let rest = line.text.get(1..).unwrap_or_default().trim_start().to_owned();
+            let rest = line
+                .text
+                .get(1..)
+                .unwrap_or_default()
+                .trim_start()
+                .to_owned();
             let inner = indent + line.text.len() - rest.len();
             if !rest.is_empty() && !rest.starts_with('&') && key_of(&rest).is_some() {
                 self.lines[self.position] = Line {
@@ -117,8 +122,8 @@ impl Reader {
             if line.indent != indent || is_item(&line.text) {
                 break;
             }
-            let (key, rest) = key_of(&line.text)
-                .ok_or_else(|| format!("line {}: not a key", line.number))?;
+            let (key, rest) =
+                key_of(&line.text).ok_or_else(|| format!("line {}: not a key", line.number))?;
             self.position += 1;
             let value = self.value(&rest, indent, line.number)?;
             if members.insert(key, value).is_some() {
@@ -146,15 +151,15 @@ impl Reader {
         if rest.is_empty() {
             return match self.current() {
                 Some(next) if next.indent > indent => self.block(next.indent),
-                Some(next) if next.indent == indent && is_item(&next.text) => {
-                    self.sequence(indent)
-                }
+                Some(next) if next.indent == indent && is_item(&next.text) => self.sequence(indent),
                 _ => Ok(Value::Null),
             };
         }
         if rest.starts_with(['[', '{']) {
             let mut flow = Flow { text: rest, at: 0 };
-            let value = flow.value().map_err(|message| format!("line {number}: {message}"))?;
+            let value = flow
+                .value()
+                .map_err(|message| format!("line {number}: {message}"))?;
             return if flow.at == rest.len() {
                 Ok(value)
             } else {
@@ -190,8 +195,12 @@ fn key_of(text: &str) -> Option<(String, String)> {
     if let Some(quoted_key) = text.strip_prefix('\'') {
         let end = quoted_key.find("':")?;
         let rest = quoted_key.get(end + 2..)?;
-        return (rest.is_empty() || rest.starts_with(' '))
-            .then(|| (quoted_key[..end].replace("''", "'"), rest.trim_start().to_owned()));
+        return (rest.is_empty() || rest.starts_with(' ')).then(|| {
+            (
+                quoted_key[..end].replace("''", "'"),
+                rest.trim_start().to_owned(),
+            )
+        });
     }
     if text.starts_with(['[', '{', '"', '&', '*', '-']) {
         return None;
@@ -229,7 +238,8 @@ fn plain(text: &str) -> Value {
 fn number(text: &str) -> Option<Value> {
     let digits = text.strip_prefix('-').unwrap_or(text);
     let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
-    let all_digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
+    let all_digits =
+        |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
     if !all_digits(whole) {
         return None;
     }
@@ -239,7 +249,10 @@ fn number(text: &str) -> Option<Value> {
     if !all_digits(fraction) {
         return None;
     }
-    text.parse::<f64>().ok().and_then(Number::from_f64).map(Value::Number)
+    text.parse::<f64>()
+        .ok()
+        .and_then(Number::from_f64)
+        .map(Value::Number)
 }
 
 /// A reader of a flow collection or a quoted scalar inside one line.

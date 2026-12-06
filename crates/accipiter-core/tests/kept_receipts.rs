@@ -21,7 +21,11 @@ fn api_4_2_a_kept_receipt_is_read_by_the_identity_that_made_the_request() {
     let reading = harness.receive();
     let owner = identity();
     let found = harness.runtime.block_on(async {
-        harness.path.keep_receipt(made.request_id, &owner, &receipt()).await.unwrap();
+        harness
+            .path
+            .keep_receipt(made.request_id, &owner, &receipt())
+            .await
+            .unwrap();
         harness
             .path
             .kept_receipt(reading.request_id, &owner, &made.request_id.to_string())
@@ -39,7 +43,11 @@ fn err_1_7_another_identity_an_unknown_and_a_malformed_identifier_get_the_same_e
     other.subject = Subject::new("bob".to_owned()).unwrap();
     let unknown = harness.receive().request_id.to_string();
     let errors = harness.runtime.block_on(async {
-        harness.path.keep_receipt(made.request_id, &identity(), &receipt()).await.unwrap();
+        harness
+            .path
+            .keep_receipt(made.request_id, &identity(), &receipt())
+            .await
+            .unwrap();
         let mut errors = Vec::new();
         for (who, requested) in [
             (&other, made.request_id.to_string()),
@@ -64,9 +72,16 @@ fn err_1_7_another_identity_an_unknown_and_a_malformed_identifier_get_the_same_e
 fn api_4_2_a_store_that_does_not_keep_the_receipt_gives_its_error() {
     let harness = Harness::new();
     harness.kept.unavailable.store(true, Ordering::SeqCst);
-    let made = harness.path.received(harness.receive().request_id, Door::Api, Purpose::Query);
-    let kept = harness
-        .runtime
-        .block_on(harness.path.keep_receipt(made.request_id, &identity(), &receipt()));
-    assert_eq!(kept.unwrap_err().code.as_str(), "ACC_OPS_STORAGE_UNAVAILABLE");
+    let made = harness
+        .path
+        .received(harness.receive().request_id, Door::Api, Purpose::Query);
+    let kept = harness.runtime.block_on(harness.path.keep_receipt(
+        made.request_id,
+        &identity(),
+        &receipt(),
+    ));
+    assert_eq!(
+        kept.unwrap_err().code.as_str(),
+        "ACC_OPS_STORAGE_UNAVAILABLE"
+    );
 }

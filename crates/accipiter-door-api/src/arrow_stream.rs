@@ -75,11 +75,17 @@ fn schema(columns: &[ResultColumn]) -> Result<Schema, EncodeError> {
 /// The Arrow type of a logical type, `kind` and its parameters as the plan writes them.
 fn arrow_type(logical: &Value) -> Result<DataType, EncodeError> {
     let unsigned = |name: &str| logical.get(name).and_then(Value::as_u64).ok_or(EncodeError);
-    let kind = logical.get("kind").and_then(Value::as_str).ok_or(EncodeError)?;
+    let kind = logical
+        .get("kind")
+        .and_then(Value::as_str)
+        .ok_or(EncodeError)?;
     Ok(match kind {
         "boolean" => DataType::Boolean,
         "integer" => {
-            let signed = logical.get("signed").and_then(Value::as_bool).ok_or(EncodeError)?;
+            let signed = logical
+                .get("signed")
+                .and_then(Value::as_bool)
+                .ok_or(EncodeError)?;
             integer_type(unsigned("bits")?, signed)?
         }
         "decimal" => DataType::Decimal128(

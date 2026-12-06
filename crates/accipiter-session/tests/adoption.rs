@@ -120,9 +120,22 @@ async fn ses_6_2_a_valid_manifest_is_adopted() {
         let document: serde_json::Value = serde_json::from_slice(&manifest).unwrap();
         let tables = document["tables"].as_array().unwrap();
         assert_eq!(publication.tables.len(), tables.len(), "{name}");
+        assert_eq!(
+            publication.published_at.as_str(),
+            document["published_at"].as_str().unwrap(),
+            "{name}"
+        );
         for (read, stated) in publication.tables.iter().zip(tables) {
-            assert_eq!(read.physical, stated["physical"].as_str().unwrap(), "{name}");
-            assert_eq!(read.location, stated["location"].as_str().unwrap(), "{name}");
+            assert_eq!(
+                read.physical,
+                stated["physical"].as_str().unwrap(),
+                "{name}"
+            );
+            assert_eq!(
+                read.location,
+                stated["location"].as_str().unwrap(),
+                "{name}"
+            );
         }
         let mut publications = Publications::new();
         let at = UtcTimestamp::from_unix_nanoseconds(1);

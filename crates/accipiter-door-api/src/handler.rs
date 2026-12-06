@@ -69,12 +69,26 @@ pub(crate) async fn handle(State(connection): State<Connection>, request: Reques
     } else {
         match (read_body(body, MAXIMUM_BODY).await, &target) {
             (ReadBody::Complete(body), _) => {
-                respond(&connection, &parts, &target, RequestBody::Read(&body), request_id).await
+                respond(
+                    &connection,
+                    &parts,
+                    &target,
+                    RequestBody::Read(&body),
+                    request_id,
+                )
+                .await
             }
             (ReadBody::TooLarge, Target::Route(route))
                 if ServedFunction::of(*route) == Some(ServedFunction::Query) =>
             {
-                respond(&connection, &parts, &target, RequestBody::TooLarge, request_id).await
+                respond(
+                    &connection,
+                    &parts,
+                    &target,
+                    RequestBody::TooLarge,
+                    request_id,
+                )
+                .await
             }
             (ReadBody::TooLarge | ReadBody::Failed, _) => {
                 problem_of(ErrorCode::Internal, request_id, Map::new())

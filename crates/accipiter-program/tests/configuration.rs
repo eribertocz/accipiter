@@ -4,8 +4,8 @@
 mod common;
 
 use common::{
-    GENERAL_LIMITS, MERGUS_CATALOG, SECRETS_DIRECTORY, Scratch, fixtures, reference_blocks, run,
-    run_in, run_with,
+    BUSINESS_TIME_ZONE, GENERAL_LIMITS, MERGUS_CATALOG, SECRETS_DIRECTORY, STARTUP_TABLES, Scratch,
+    fixtures, reference_blocks, run, run_in, run_with,
 };
 
 const INVALID: &str = "ACC_ADM_CONFIG_INVALID\n";
@@ -222,12 +222,12 @@ fn adm_1_5_check_needs_no_token_and_opens_no_network_connection() {
     );
     let scratch = Scratch::new("no-network");
     let config = format!(
-        "environment = \"development\"\n[telemetry]\notlp_endpoint = \"{address}\"\n\n\
-         [storage.durable]\nurl = \"{address}\"\n\n\
+        "{BUSINESS_TIME_ZONE}environment = \"development\"\n[telemetry]\n\
+         otlp_endpoint = \"{address}\"\n\n\
          [identity]\nresource = \"https://accipiter.example\"\ndev_issuer = true\n\n\
          [[identity.issuers]]\nid = \"local\"\nissuer = \"{address}\"\nuser_type = \"internal\"\n\
          lane = \"screen\"\nadvertise = false\nmax_scopes = []\n\
-         {GENERAL_LIMITS}{MERGUS_CATALOG}{SECRETS_DIRECTORY}"
+         {GENERAL_LIMITS}{MERGUS_CATALOG}{SECRETS_DIRECTORY}{STARTUP_TABLES}"
     );
     let path = scratch.write("network.toml", &config);
     let path = path.to_str().expect("the path is UTF-8");

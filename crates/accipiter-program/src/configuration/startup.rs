@@ -1,0 +1,184 @@
+//! The keys the real components of the request path take at start-up: the storage places, the
+//! receipt signing key, the business time zone, the data sources of the `DuckDB` executor, the
+//! second approver of models and the worker processes of the one lane (OPS-2.1, RCP-4.2,
+//! REC-2.6, EXD-4.1, ADM-3.4, LIM-1.1).
+//!
+//! In 0.3.0 every key of `[storage.durable]`, `[storage.seals]`, `[storage.work]` and
+//! `[storage.local_temp]`, `receipts.signing_key` and `business_time_zone` are required
+//! (ADM-2.9). `[executors.duckdb.sources]` is optional: without a source, data requests answer
+//! `ACC_REC_NO_EXECUTOR`. `models.require_second_approver` is `false` by default.
+
+use std::collections::BTreeSet;
+use std::num::{NonZeroU32, NonZeroUsize};
+use std::path::PathBuf;
+
+use accipiter_storage::places::{
+    BucketName, LocalDeclaration, MaxBytes, PlaceDeclaration, PlaceLocation, S3Endpoint,
+    StorageDeclaration,
+};
+use accipiter_storage::secrets::SecretName;
+use toml::{Table, Value};
+
+use super::form::table_at;
+use super::limits::byte_size;
+use super::merged::Found;
+use super::problem::Problem;
+use super::schema::SECRET_PREFIX;
+
+/// The `s3://` places and the keys each one requires (OPS-2.1, ADM-2.9).
+const S3_PLACES: [&str; 3] = ["durable", "seals", "work"];
+
+/// The keys of an `s3://` place.
+const S3_PLACE_KEYS: [&str; 3] = ["url", "credentials", "max_bytes"];
+
+/// The keys of `[storage.local_temp]`.
+const LOCAL_KEYS: [&str; 2] = ["path", "max_bytes"];
+
+/// What the start-up of the request path reads of the configuration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartupSettings {
+    /// The storage places (OPS-2.1).
+    pub storage: StorageDeclaration,
+    /// `receipts.signing_key`: the secret of the receipt signing key (RCP-4.2, OPS-4.1a).
+    pub receipt_key: SecretName,
+    /// `business_time_zone` (REC-2.6).
+    pub business_time_zone: String,
+    /// The names of `[executors.duckdb.sources.<name>]`: the data sources the executor serves
+    /// (EXD-4.1).
+    pub sources: BTreeSet<String>,
+    /// `models.require_second_approver` (ADM-3.4).
+    pub require_second_approver: bool,
+    /// `limits.defaults.workers`: the worker processes of the one lane (LIM-1.1).
+    pub workers: NonZeroUsize,
+    /// `limits.defaults.worker_threads`.
+    pub worker_threads: NonZeroU32,
+}
+
+/// Every missing key that 0.3.0 requires for start-up, and every value outside its form.
+pub fn form_findings(table: &Table, found: &mut Vec<Found>) {
+    let storage = table_at(table, "storage");
+    for place in S3_PLACES {
+        let section = storage.and_then(|storage| table_at(storage, place));
+        for key in S3_PLACE_KEYS {
+            let path = format!("storage.{place}.{key}");
+            match section.and_then(|section| section.get(key)) {
+                None => found.push((path, Problem::Required)),
+                Some(value) if !place_value_valid(key, value) => {
+                    found.push((path, Problem::ValueNotAllowed));
+                }
+                Some(_) => {}
+            }
+        }
+    }
+    let local = storage.and_then(|storage| table_at(storage, "local_temp"));
+    for key in LOCAL_KEYS {
+        let path = format!("storage.local_temp.{key}");
+        match local.and_then(|section| section.get(key)) {
+            None => found.push((path, Problem::Required)),
+            Some(value) if !place_value_valid(key, value) => {
+                found.push((path, Problem::ValueNotAllowed));
+            }
+            Some(_) => {}
+        }
+    }
+    let receipts = table_at(table, "receipts");
+    if receipts
+        .and_then(|receipts| receipts.get("signing_key"))
+        .is_none()
+    {
+        found.push(("receipts.signing_key".to_owned(), Problem::Required));
+    }
+    match table.get("business_time_zone").and_then(Value::as_str) {
+        None => found.push(("business_time_zone".to_owned(), Problem::Required)),
+        Some("") => found.push(("business_time_zone".to_owned(), Problem::ValueNotAllowed)),
+        Some(_) => {}
+    }
+}
+
+/// Whether `value` has the form of the key `key` of a place.
+fn place_value_valid(key: &str, value: &Value) -> bool {
+    let text = value.as_str();
+    match key {
+        "url" => text.and_then(BucketName::from_url).is_some(),
+        "credentials" => text.and_then(secret).is_some(),
+        "max_bytes" => text.and_then(max_bytes).is_some(),
+        "path" => text.is_some_and(|path| !path.is_empty()),
+        _ => false,
+    }
+}
+
+/// The secret a reference `secret:<name>` names.
+fn secret(reference: &str) -> Option<SecretName> {
+    reference
+        .strip_prefix(SECRET_PREFIX)
+        .and_then(SecretName::new)
+}
+
+/// A size cap: a byte size of at least one byte.
+fn max_bytes(text: &str) -> Option<MaxBytes> {
+    byte_size(text).and_then(MaxBytes::new)
+}
+
+/// The start-up settings of a configuration whose form is valid, with the endpoint `s3` of
+/// `[storage.s3]`.
+pub fn startup(table: &Table, s3: Option<&S3Endpoint>) -> Option<StartupSettings> {
+    let storage = table_at(table, "storage")?;
+    let text =
+        |section: &Table, key: &str| section.get(key).and_then(Value::as_str).map(str::to_owned);
+    let s3_place = |name: &str| -> Option<PlaceDeclaration> {
+        let section = table_at(storage, name)?;
+        Some(PlaceDeclaration {
+            location: PlaceLocation::S3 {
+                bucket: BucketName::from_url(&text(section, "url")?)?,
+                credentials: secret(&text(section, "credentials")?)?,
+            },
+            max_bytes: max_bytes(&text(section, "max_bytes")?)?,
+        })
+    };
+    let local = table_at(storage, "local_temp")?;
+    let defaults = table_at(table, "limits").and_then(|limits| table_at(limits, "defaults"))?;
+    let count = |key: &str| defaults.get(key).and_then(Value::as_integer);
+    let sources = table_at(table, "executors")
+        .and_then(|executors| table_at(executors, "duckdb"))
+        .and_then(|duckdb| table_at(duckdb, "sources"))
+        .map(|sources| sources.keys().cloned().collect())
+        .unwrap_or_default();
+    Some(StartupSettings {
+        storage: StorageDeclaration {
+            s3: s3.cloned(),
+            durable: s3_place("durable")?,
+            seals: s3_place("seals")?,
+            work: s3_place("work")?,
+            local_temporary: LocalDeclaration {
+                path: PathBuf::from(text(local, "path")?),
+                max_bytes: max_bytes(&text(local, "max_bytes")?)?,
+            },
+        },
+        receipt_key: secret(&text(table_at(table, "receipts")?, "signing_key")?)?,
+        business_time_zone: table.get("business_time_zone")?.as_str()?.to_owned(),
+        sources,
+        require_second_approver: table_at(table, "models")
+            .and_then(|models| models.get("require_second_approver"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        workers: NonZeroUsize::new(usize::try_from(count("workers")?).ok()?)?,
+        worker_threads: NonZeroU32::new(u32::try_from(count("worker_threads")?).ok()?)?,
+    })
+}
+
+/// The root key of the start-up of the reference, for the tests of whole configurations: it goes
+/// before every table.
+#[cfg(test)]
+pub const BUSINESS_TIME_ZONE: &str = "business_time_zone = \"America/La_Paz\"\n";
+
+/// The tables of the start-up of the reference, for the tests of whole configurations.
+#[cfg(test)]
+pub const STARTUP_KEYS: &str = "\n[storage.durable]\nurl = \"s3://accipiter-durable\"\ncredentials = \"secret:storage_durable\"\n\
+     max_bytes = \"200GB\"\n\n[storage.seals]\nurl = \"s3://accipiter-seals\"\n\
+     credentials = \"secret:storage_seals\"\nmax_bytes = \"20GB\"\n\n[storage.work]\n\
+     url = \"s3://accipiter-work\"\ncredentials = \"secret:storage_work\"\nmax_bytes = \"600GB\"\n\n\
+     [storage.local_temp]\npath = \"/var/lib/accipiter/tmp\"\nmax_bytes = \"100GB\"\n\n\
+     [receipts]\nsigning_key = \"secret:accipiter_receipt_key\"\n";
+
+#[cfg(test)]
+mod tests;

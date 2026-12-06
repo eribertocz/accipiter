@@ -47,9 +47,9 @@ pub(crate) fn column_values(array: &dyn Array) -> Result<Vec<Value>, ValueError>
         DataType::Float64 => each(array, |a: &Float64Array, i| float(a.value(i))),
         DataType::Utf8 => each(array, |a: &StringArray, i| Value::from(a.value(i))),
         DataType::Binary => each(array, |a: &BinaryArray, i| Value::from(base64(a.value(i)))),
-        DataType::FixedSizeBinary(16) => {
-            each(array, |a: &FixedSizeBinaryArray, i| Value::from(uuid(a.value(i))))
-        }
+        DataType::FixedSizeBinary(16) => each(array, |a: &FixedSizeBinaryArray, i| {
+            Value::from(uuid(a.value(i)))
+        }),
         DataType::Date32 => each(array, |a: &Date32Array, i| Value::from(date(a.value(i)))),
         DataType::Time64(TimeUnit::Microsecond) => each(array, |a: &Time64MicrosecondArray, i| {
             Value::from(time_of_day(a.value(i)))
@@ -91,7 +91,10 @@ fn each<A: Array + 'static>(
 }
 
 fn lists(array: &dyn Array) -> Result<Vec<Value>, ValueError> {
-    let list = array.as_any().downcast_ref::<ListArray>().ok_or(ValueError)?;
+    let list = array
+        .as_any()
+        .downcast_ref::<ListArray>()
+        .ok_or(ValueError)?;
     (0..list.len())
         .map(|row| {
             if list.is_null(row) {
@@ -152,7 +155,14 @@ fn float(value: f64) -> Value {
 /// The canonical lower-case text of a UUID.
 fn uuid(bytes: &[u8]) -> String {
     let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
-    [&hex[0..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..32]].join("-")
+    [
+        &hex[0..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..32],
+    ]
+    .join("-")
 }
 
 /// Base64 with padding (RFC 4648, section 4).
@@ -160,10 +170,9 @@ fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
-        let triple = chunk
-            .iter()
-            .enumerate()
-            .fold(0_u32, |acc, (index, byte)| acc | (u32::from(*byte) << (16 - 8 * index)));
+        let triple = chunk.iter().enumerate().fold(0_u32, |acc, (index, byte)| {
+            acc | (u32::from(*byte) << (16 - 8 * index))
+        });
         for position in 0..4 {
             if position <= chunk.len() {
                 let index = usize::try_from((triple >> (18 - 6 * position)) & 0x3f).unwrap_or(0);

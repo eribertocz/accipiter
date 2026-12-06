@@ -55,7 +55,12 @@ impl HttpsTransport for Issuers {
         })
     }
 
-    fn post_form(&self, _: &str, _: &FormPost, _: FetchLimits) -> Result<HttpsResponse, TransportFailure> {
+    fn post_form(
+        &self,
+        _: &str,
+        _: &FormPost,
+        _: FetchLimits,
+    ) -> Result<HttpsResponse, TransportFailure> {
         Err(TransportFailure::Connection)
     }
 }
@@ -64,7 +69,11 @@ fn skews(answers: &[(&'static str, Option<&'static str>)]) -> Vec<ClockSkew> {
     let raw = toml::from_str::<Document>(CONFIGURATION).unwrap().identity;
     let settings = IdentitySettings::check(raw, Environment::Test).unwrap();
     let clock = TestClock::new(UtcTimestamp::from_unix_nanoseconds(NOW));
-    clock_skews(&settings, &Issuers(answers.iter().copied().collect()), &clock)
+    clock_skews(
+        &settings,
+        &Issuers(answers.iter().copied().collect()),
+        &clock,
+    )
 }
 
 const COMPANY: &str = "https://company.test.example/.well-known/openid-configuration";
@@ -103,8 +112,14 @@ fn ops_1_4_a_date_within_the_tolerance_is_not_reported() {
 #[test]
 fn ops_1_4_no_valid_date_and_no_answer_raise_nothing() {
     assert_eq!(skews(&[(COMPANY, None)]), []);
-    assert_eq!(skews(&[(COMPANY, Some("Sunday, 06-Nov-94 08:49:37 GMT"))]), []);
-    assert_eq!(skews(&[(COMPANY, Some("Sat, 28 Nov 2026 12:01:01 UTC"))]), []);
+    assert_eq!(
+        skews(&[(COMPANY, Some("Sunday, 06-Nov-94 08:49:37 GMT"))]),
+        []
+    );
+    assert_eq!(
+        skews(&[(COMPANY, Some("Sat, 28 Nov 2026 12:01:01 UTC"))]),
+        []
+    );
     assert_eq!(skews(&[]), []);
 }
 

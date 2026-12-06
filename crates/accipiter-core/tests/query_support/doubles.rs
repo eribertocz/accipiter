@@ -7,16 +7,16 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
-use accipiter_contracts::{RequestId, SignedReceipt};
 use accipiter_contracts::documents::request::RequestForm;
+use accipiter_contracts::{RequestId, SignedReceipt};
 use accipiter_core::{AccessToken, ProofContext, TokenValidator, ValidatedIdentity};
 use accipiter_ports::{
     ActiveModelState, ActiveModels, AuditError, AuditEvent, AuditTrail, ByteSize, ColumnMeaning,
     CompileFailure, CompileRequest, CompiledPlan, Compiler, ConcurrencySlot, Execution,
     ExecutionFailure, ExecutionLimits, Executor, FingerprintFailure, IdentityRejection,
-    LimitRejection, LimitedUser, ModelRegistryError, PlanDocument, PlanFacts, PlanLimits,
-    PortFuture, ReceiptFacts, ReceiptFailure, ReceiptIssuer, RecordPosition, RequestLimits,
-    KeptReceipts, ReceiptOwner, ResultColumn, ResultFingerprinter, StoreError, UtcTimestamp,
+    KeptReceipts, LimitRejection, LimitedUser, ModelRegistryError, PlanDocument, PlanFacts,
+    PlanLimits, PortFuture, ReceiptFacts, ReceiptFailure, ReceiptIssuer, ReceiptOwner,
+    RecordPosition, RequestLimits, ResultColumn, ResultFingerprinter, StoreError, UtcTimestamp,
 };
 use arrow::array::{Array, Int64Array, RecordBatch};
 use arrow::datatypes::DataType;

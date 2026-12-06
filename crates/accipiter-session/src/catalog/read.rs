@@ -1,6 +1,7 @@
 //! Reading a publication from the Mergus catalog: the pointer, the manifest it names, checked
 //! against its contract, and the catalog documents the manifest names (SES-6.2, SES-6.6).
 
+use accipiter_contracts::Timestamp;
 use accipiter_ports::{
     CatalogDocuments, ManifestId, ObjectKey, ReadOnlyStore, StoreError, UtcTimestamp,
 };
@@ -18,6 +19,8 @@ pub struct Publication {
     pub manifest_id: ManifestId,
     /// The catalog schema and state documents the manifest names.
     pub catalog: CatalogDocuments,
+    /// `published_at`: when Mergus published it, which a receipt states (RCP-2.3).
+    pub published_at: Timestamp,
     /// `readable_until`: the end of its rollback window (MG-REQ-0255, EXD-4.7).
     pub readable_until: UtcTimestamp,
     /// Its tables, as the manifest states them (MG-REQ-0253, EXD-4).
@@ -28,6 +31,7 @@ pub struct Publication {
 struct ManifestContents {
     schema: ObjectKey,
     state: ObjectKey,
+    published_at: Timestamp,
     readable_until: UtcTimestamp,
     tables: Vec<ManifestTable>,
 }
@@ -49,11 +53,22 @@ pub async fn read_publication<R: ReadOnlyStore + ?Sized>(
     let manifest = keys::manifest(&manifest_id).ok_or(AdoptionFailure::ManifestMissing)?;
     let manifest = read(catalog, &manifest, AdoptionFailure::ManifestMissing).await?;
     let contents = manifest_contents(&manifest, &manifest_id)?;
-    let schema = read(catalog, &contents.schema, AdoptionFailure::CatalogDocumentMissing).await?;
-    let state = read(catalog, &contents.state, AdoptionFailure::CatalogDocumentMissing).await?;
+    let schema = read(
+        catalog,
+        &contents.schema,
+        AdoptionFailure::CatalogDocumentMissing,
+    )
+    .await?;
+    let state = read(
+        catalog,
+        &contents.state,
+        AdoptionFailure::CatalogDocumentMissing,
+    )
+    .await?;
     Ok(Publication {
         manifest_id,
         catalog: CatalogDocuments::new(schema, state),
+        published_at: contents.published_at,
         readable_until: contents.readable_until,
         tables: contents.tables,
     })
@@ -86,7 +101,8 @@ fn named_manifest(bytes: &[u8]) -> Result<ManifestId, AdoptionFailure> {
 
 /// The keys of the catalog schema and state documents the manifest `bytes` names, the end of
 /// its rollback window and its tables, once the manifest validates against schema v1 and is the
-/// manifest `named` (MG-REQ-0245.2, MG-REQ-0245.4, MG-REQ-0253, MG-REQ-0255).
+/// manifest `named` (MG-REQ-0245.2, MG-REQ-0245.4, MG-REQ-0253, MG-REQ-0255), with its
+/// `published_at`.
 fn manifest_contents(
     bytes: &[u8],
     named: &ManifestId,
@@ -102,6 +118,9 @@ fn manifest_contents(
     Ok(ManifestContents {
         schema: schema.ok_or_else(invalid)?,
         state: state.ok_or_else(invalid)?,
+        published_at: text(&manifest, &["published_at"])
+            .and_then(|text| Timestamp::try_from(text.to_owned()).ok())
+            .ok_or_else(invalid)?,
         readable_until: readable_until(&manifest).ok_or_else(invalid)?,
         tables: tables(&manifest).ok_or_else(invalid)?,
     })

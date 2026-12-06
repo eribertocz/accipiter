@@ -26,10 +26,16 @@ fn has_external_reference(value: &Value) -> bool {
 #[test]
 fn api_8_1_the_description_is_served_with_a_valid_token() {
     let door = Harness::start(Mode::Direct);
-    let reply = door.get("/v1/openapi.json", &[("authorization", &bearer(NO_SCOPE_TOKEN))]);
+    let reply = door.get(
+        "/v1/openapi.json",
+        &[("authorization", &bearer(NO_SCOPE_TOKEN))],
+    );
     assert_eq!(reply.status, StatusCode::OK);
     assert_eq!(reply.header("content-type"), Some("application/json"));
-    assert_eq!(reply.body, OPENAPI_JSON, "the same build serves the same bytes");
+    assert_eq!(
+        reply.body, OPENAPI_JSON,
+        "the same build serves the same bytes"
+    );
     let refused = door.get("/v1/openapi.json", &[]);
     assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
 }

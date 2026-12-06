@@ -22,7 +22,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo::rerun-if-changed=build/yaml.rs");
     let text = fs::read_to_string(&description)?;
     let mut document = yaml::parse(&text).map_err(|message| format!("openapi.yaml: {message}"))?;
-    let base = description.parent().ok_or("the description has no directory")?;
+    let base = description
+        .parent()
+        .ok_or("the description has no directory")?;
     bundle(&mut document, base)?;
     let output = PathBuf::from(std::env::var("OUT_DIR")?).join("openapi.json");
     fs::write(output, serde_json::to_vec(&document)?)?;

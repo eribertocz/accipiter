@@ -7,8 +7,7 @@ pub use accipiter_ports::{
     AuditTrail, ByteSize, CatalogDocuments, ColumnMeaning, CompileFailure, CompileRequest,
     CompiledPlan, Compiler, ConcurrencySlot, CurrentPublication, Execution, ExecutionFailure,
     ExecutionLimits, Executor, FingerprintFailure, KeptReceipts, LimitRejection, LimitedUser,
-    ManifestId, ModelRegistryError, ModelVersion, PlanDocument, PlanFacts, PlanLimits,
-    PortFuture, PublicationState, ReceiptFacts, ReceiptFailure, ReceiptIssuer, ReceiptOwner,
-    RecordPosition, RequestEnd, RequestLimits, ResultColumn, ResultFingerprinter, Status,
-    StoreError,
+    ManifestId, ModelRegistryError, ModelVersion, PlanDocument, PlanFacts, PlanLimits, PortFuture,
+    PublicationState, ReceiptFacts, ReceiptFailure, ReceiptIssuer, ReceiptOwner, RecordPosition,
+    RequestEnd, RequestLimits, ResultColumn, ResultFingerprinter, Status, StoreError,
 };

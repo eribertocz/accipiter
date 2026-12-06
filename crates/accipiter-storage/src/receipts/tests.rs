@@ -10,7 +10,11 @@ use super::*;
 struct Memory(Mutex<BTreeMap<ObjectKey, Vec<u8>>>);
 
 impl ObjectStore for Memory {
-    async fn create(&self, key: &ObjectKey, bytes: Vec<u8>) -> Result<ConditionalWrite, StoreError> {
+    async fn create(
+        &self,
+        key: &ObjectKey,
+        bytes: Vec<u8>,
+    ) -> Result<ConditionalWrite, StoreError> {
         let mut objects = self.0.lock().unwrap();
         if objects.contains_key(key) {
             return Ok(ConditionalWrite::Rejected);
@@ -79,8 +83,14 @@ fn err_1_7_another_identity_and_an_unknown_request_find_the_same_nothing() {
     let other_subject = owner("company", "analyst-2");
     let other_issuer = owner("partner", "analyst-1");
     let unknown = RequestId::parse("01890a5d-ac96-774b-bcce-b302099a8058").unwrap();
-    assert_eq!(block_on(receipts.find(request_id(), &other_subject)), Ok(None));
-    assert_eq!(block_on(receipts.find(request_id(), &other_issuer)), Ok(None));
+    assert_eq!(
+        block_on(receipts.find(request_id(), &other_subject)),
+        Ok(None)
+    );
+    assert_eq!(
+        block_on(receipts.find(request_id(), &other_issuer)),
+        Ok(None)
+    );
     assert_eq!(block_on(receipts.find(unknown, &analyst)), Ok(None));
 }
 

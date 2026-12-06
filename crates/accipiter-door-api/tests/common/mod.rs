@@ -15,9 +15,10 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use accipiter_core::{
-    AccessToken, Components, DevelopmentTokenIssuer, EventSink, Identity, IdentityRecord, QueryPath,
-    IdentityRejection, IssuerId, Lane, ProofContext, RequestPath, Scope, SeededRandomness, Subject,
-    TestClock, TokenScheme, TokenValidator, UserType, UtcTimestamp, ValidatedIdentity,
+    AccessToken, Components, DevelopmentTokenIssuer, EventSink, Identity, IdentityRecord,
+    IdentityRejection, IssuerId, Lane, ProofContext, QueryPath, RequestPath, Scope,
+    SeededRandomness, Subject, TestClock, TokenScheme, TokenValidator, UserType, UtcTimestamp,
+    ValidatedIdentity,
 };
 use accipiter_door_api::{
     AllowedOrigins, ApiDoorSettings, DoorSwitch, ForwardedForHeader, ResourceMetadata, TlsIdentity,
@@ -32,7 +33,10 @@ use rustls::{ClientConfig, RootCertStore, SupportedProtocolVersion};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 
-#[allow(unused_imports, reason = "each test file uses only part of the shared helpers")]
+#[allow(
+    unused_imports,
+    reason = "each test file uses only part of the shared helpers"
+)]
 pub use data::{Behavior, Data, batch};
 
 pub const CERTIFICATE: &[u8] = include_bytes!("../fixtures/test-certificate.pem");
@@ -298,15 +302,19 @@ impl Harness {
                 .await
                 .unwrap();
             let response = if protocol == b"h2" {
-                let (mut sender, connection) =
-                    hyper::client::conn::http2::handshake(TokioExecutor::new(), TokioIo::new(stream))
-                        .await
-                        .unwrap();
+                let (mut sender, connection) = hyper::client::conn::http2::handshake(
+                    TokioExecutor::new(),
+                    TokioIo::new(stream),
+                )
+                .await
+                .unwrap();
                 tokio::spawn(connection);
                 sender.send_request(request).await.unwrap()
             } else {
                 let (mut sender, connection) =
-                    hyper::client::conn::http1::handshake(TokioIo::new(stream)).await.unwrap();
+                    hyper::client::conn::http1::handshake(TokioIo::new(stream))
+                        .await
+                        .unwrap();
                 tokio::spawn(connection);
                 sender.send_request(request).await.unwrap()
             };

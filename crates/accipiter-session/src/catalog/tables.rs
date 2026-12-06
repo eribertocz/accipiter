@@ -79,15 +79,26 @@ pub(super) fn readable_until(manifest: &Value) -> Option<UtcTimestamp> {
     let text = manifest.get("readable_until")?.as_str()?;
     let bytes = text.as_bytes();
     let shape = bytes.len() == 24
-        && [(4, b'-'), (7, b'-'), (10, b'T'), (13, b':'), (16, b':'), (19, b'.'), (23, b'Z')]
-            .iter()
-            .all(|(at, expected)| bytes.get(*at) == Some(expected));
+        && [
+            (4, b'-'),
+            (7, b'-'),
+            (10, b'T'),
+            (13, b':'),
+            (16, b':'),
+            (19, b'.'),
+            (23, b'Z'),
+        ]
+        .iter()
+        .all(|(at, expected)| bytes.get(*at) == Some(expected));
     if !shape {
         return None;
     }
     let number = |from: usize, to: usize| -> Option<i64> {
         let digits = text.get(from..to)?;
-        digits.bytes().all(|byte| byte.is_ascii_digit()).then(|| digits.parse().ok())?
+        digits
+            .bytes()
+            .all(|byte| byte.is_ascii_digit())
+            .then(|| digits.parse().ok())?
     };
     let (year, month, day) = (number(0, 4)?, number(5, 7)?, number(8, 10)?);
     let (hour, minute, second) = (number(11, 13)?, number(14, 16)?, number(17, 19)?);
@@ -141,7 +152,9 @@ mod tests {
         });
         assert_eq!(
             readable_until(&manifest),
-            Some(UtcTimestamp::from_unix_nanoseconds(1_795_953_600_250_000_000))
+            Some(UtcTimestamp::from_unix_nanoseconds(
+                1_795_953_600_250_000_000
+            ))
         );
         assert_eq!(
             tables(&manifest),
@@ -163,7 +176,11 @@ mod tests {
             "2026-02-30T12:00:00.000Z",
             "2026-11-29 12:00:00.000Z",
         ] {
-            assert_eq!(readable_until(&json!({"readable_until": text})), None, "{text}");
+            assert_eq!(
+                readable_until(&json!({"readable_until": text})),
+                None,
+                "{text}"
+            );
         }
         let unknown_pin = json!({"tables": [{"physical": "a", "engine": "duckdb",
             "location": "x", "encrypted": false, "pin": {"kind": "other"}}]});

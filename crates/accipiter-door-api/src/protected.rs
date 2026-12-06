@@ -89,16 +89,28 @@ impl Caller<'_> {
     }
 
     /// The answer `code`, recorded in the audit log for a query (REC-11.1).
-    async fn refuse(&self, identity: &Identity, code: ErrorCode, request_id: RequestId) -> Response {
+    async fn refuse(
+        &self,
+        identity: &Identity,
+        code: ErrorCode,
+        request_id: RequestId,
+    ) -> Response {
         if let Self::Query(query, received) = self
             && let Ok(document) = AccipiterError::new(code, request_id).document()
         {
-            query.record_rejected(received, Some(identity), &document).await;
+            query
+                .record_rejected(received, Some(identity), &document)
+                .await;
         }
         problem_of(code, request_id, Map::new())
     }
 
-    async fn require_scopes(&self, request_id: RequestId, identity: &Identity, route: Route) -> bool {
+    async fn require_scopes(
+        &self,
+        request_id: RequestId,
+        identity: &Identity,
+        route: Route,
+    ) -> bool {
         match self {
             Self::Query(query, received) => query
                 .require_scopes(received, identity, route.scopes())
@@ -138,10 +150,7 @@ pub(crate) async fn answer(door: &Door<'_>, request: &ProtectedRequest<'_>) -> R
         Caller::Other(door.path)
     };
     let address = door.metadata.address();
-    let identity = match caller
-        .identify(request.request_id, origin, presented)
-        .await
-    {
+    let identity = match caller.identify(request.request_id, origin, presented).await {
         Ok(identity) => identity,
         Err(failure) => {
             return authentication_failure(failure, request.request_id, scopes, address);

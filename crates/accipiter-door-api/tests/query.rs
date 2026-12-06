@@ -7,9 +7,9 @@ mod common;
 
 use std::time::Duration;
 
+use accipiter_contracts::codes::ErrorCode;
 use accipiter_core::interfaces::ActiveModelState;
 use accipiter_core::interfaces::ExecutionFailure;
-use accipiter_contracts::codes::ErrorCode;
 use arrow::array::{Array, Int64Array};
 use arrow::ipc::reader::StreamReader;
 use axum::http::StatusCode;
@@ -55,7 +55,11 @@ fn values(stream: &[u8]) -> Vec<i64> {
         .unwrap()
         .flat_map(|batch| {
             let batch = batch.unwrap();
-            let column = batch.column(0).as_any().downcast_ref::<Int64Array>().unwrap();
+            let column = batch
+                .column(0)
+                .as_any()
+                .downcast_ref::<Int64Array>()
+                .unwrap();
             column.values().to_vec()
         })
         .collect()
@@ -74,7 +78,10 @@ fn api_3_1_a_query_in_json_answers_the_result_document() {
     assert_eq!(reply.header("content-type"), Some("application/json"));
     let document: serde_json::Value = serde_json::from_slice(&reply.body).unwrap();
     assert_eq!(document["contract"], "accipiter.result");
-    assert_eq!(document["request_id"], reply.header("accipiter-request-id").unwrap());
+    assert_eq!(
+        document["request_id"],
+        reply.header("accipiter-request-id").unwrap()
+    );
     assert_eq!(
         document["columns"],
         serde_json::json!([{"name": "n", "type": "integer", "bits": 64, "signed": true,
@@ -90,7 +97,10 @@ fn api_4_1_in_json_the_receipt_is_the_field_receipt() {
     let document: serde_json::Value = serde_json::from_slice(&reply.body).unwrap();
     let receipt = document["receipt"].as_str().unwrap();
     assert!(receipt.starts_with("receipt."), "{receipt}");
-    assert!(door.data.kept.kept.lock().unwrap().is_empty(), "json keeps no receipt");
+    assert!(
+        door.data.kept.kept.lock().unwrap().is_empty(),
+        "json keeps no receipt"
+    );
 }
 
 #[test]
@@ -102,7 +112,10 @@ fn api_3_5_a_small_arrow_result_is_one_complete_response_with_its_end_marker() {
         reply.header("content-type"),
         Some("application/vnd.apache.arrow.stream")
     );
-    assert!(reply.header("content-length").is_some(), "held whole before the first byte");
+    assert!(
+        reply.header("content-length").is_some(),
+        "held whole before the first byte"
+    );
     assert!(reply.body.ends_with(&END_OF_STREAM));
     assert_eq!(values(&reply.body), [1, 2, 3]);
 }
@@ -116,7 +129,10 @@ fn api_4_2_the_receipt_of_an_arrow_result_is_read_by_its_owner_only() {
     assert_eq!(receipt.status, StatusCode::OK);
     assert_eq!(receipt.header("content-type"), Some("application/jose"));
     let text = String::from_utf8(receipt.body.clone()).unwrap();
-    assert!(text.starts_with(&format!("receipt.{request_id}.")), "{text}");
+    assert!(
+        text.starts_with(&format!("receipt.{request_id}.")),
+        "{text}"
+    );
     let other = receipt_of(&door, request_id, OTHER_QUERY_TOKEN);
     let unknown = receipt_of(&door, "01890a5d-ac96-774b-bcce-b302099a8057", QUERY_TOKEN);
     let malformed = receipt_of(&door, "not-an-id", QUERY_TOKEN);
@@ -148,24 +164,34 @@ fn rcp_3_5_the_same_request_has_the_same_fingerprint_in_arrow_and_json() {
     let json = post(&door, "json", &[]);
     let document: serde_json::Value = serde_json::from_slice(&json.body).unwrap();
     let arrow = post(&door, "arrow", &[]);
-    let receipt = receipt_of(&door, arrow.header("accipiter-request-id").unwrap(), QUERY_TOKEN);
+    let receipt = receipt_of(
+        &door,
+        arrow.header("accipiter-request-id").unwrap(),
+        QUERY_TOKEN,
+    );
     let arrow_receipt = String::from_utf8(receipt.body).unwrap();
     assert_eq!(
         fingerprint(document["receipt"].as_str().unwrap()),
         fingerprint(&arrow_receipt)
     );
-    door.data.set(Behavior::Many {
-        count: 1,
-        rows: 3,
-    });
+    door.data.set(Behavior::Many { count: 1, rows: 3 });
     let buffered = post(&door, "arrow", &[]);
-    let buffered_receipt = receipt_of(&door, buffered.header("accipiter-request-id").unwrap(), QUERY_TOKEN);
+    let buffered_receipt = receipt_of(
+        &door,
+        buffered.header("accipiter-request-id").unwrap(),
+        QUERY_TOKEN,
+    );
     door.data.set(Behavior::Many {
         count: 5,
         rows: BATCH_ROWS,
     });
     let streamed = door.send_streaming(
-        request("POST", "/v1/query", &owned(&query_headers(QUERY_TOKEN)), &body("arrow")),
+        request(
+            "POST",
+            "/v1/query",
+            &owned(&query_headers(QUERY_TOKEN)),
+            &body("arrow"),
+        ),
         b"http/1.1",
     );
     assert!(streamed.body.is_ok());
@@ -176,11 +202,17 @@ fn rcp_3_5_the_same_request_has_the_same_fingerprint_in_arrow_and_json() {
         fingerprint(&String::from_utf8(streamed_receipt.body).unwrap()),
         format!("fp-{rows}-{rows}")
     );
-    assert_eq!(fingerprint(&String::from_utf8(buffered_receipt.body).unwrap()), "fp-3-3");
+    assert_eq!(
+        fingerprint(&String::from_utf8(buffered_receipt.body).unwrap()),
+        "fp-3-3"
+    );
 }
 
 fn owned<'a>(headers: &'a [(&'static str, String)]) -> Vec<(&'static str, &'a str)> {
-    headers.iter().map(|(name, value)| (*name, value.as_str())).collect()
+    headers
+        .iter()
+        .map(|(name, value)| (*name, value.as_str()))
+        .collect()
 }
 
 #[test]
@@ -245,13 +277,22 @@ fn api_4_4_the_receipt_of_a_failed_stream_is_absent() {
         request("POST", "/v1/query", &owned(&headers), &body("arrow")),
         b"http/1.1",
     );
-    assert!(reply.body.is_err(), "without its receipt the stream has no end marker");
-    let id = reply.headers["accipiter-request-id"].to_str().unwrap().to_owned();
+    assert!(
+        reply.body.is_err(),
+        "without its receipt the stream has no end marker"
+    );
+    let id = reply.headers["accipiter-request-id"]
+        .to_str()
+        .unwrap()
+        .to_owned();
     door.data
         .kept
         .unavailable
         .store(false, std::sync::atomic::Ordering::SeqCst);
-    assert_eq!(receipt_of(&door, &id, QUERY_TOKEN).code(), "ACC_RCP_NOT_FOUND");
+    assert_eq!(
+        receipt_of(&door, &id, QUERY_TOKEN).code(),
+        "ACC_RCP_NOT_FOUND"
+    );
 }
 
 #[test]
@@ -293,9 +334,18 @@ fn api_3_3_accept_without_the_media_type_of_the_format_answers_406() {
     let reply = post(&door, "arrow", &[("accept", "application/json")]);
     assert_eq!(reply.status, StatusCode::NOT_ACCEPTABLE);
     assert_eq!(reply.code(), "ACC_API_NOT_ACCEPTABLE");
-    assert_eq!(reply.header("content-type"), Some("application/problem+json"));
-    assert_eq!(post(&door, "json", &[("accept", "application/*")]).status, StatusCode::OK);
-    assert_eq!(post(&door, "arrow", &[("accept", "*/*")]).status, StatusCode::OK);
+    assert_eq!(
+        reply.header("content-type"),
+        Some("application/problem+json")
+    );
+    assert_eq!(
+        post(&door, "json", &[("accept", "application/*")]).status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        post(&door, "arrow", &[("accept", "*/*")]).status,
+        StatusCode::OK
+    );
 }
 
 #[test]

@@ -14,9 +14,7 @@ use std::sync::Arc;
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::common::ResultFormat;
 use accipiter_contracts::failure::AccipiterError;
-use accipiter_contracts::stage_one::{
-    LaterField, Rejection, RequestSizeLimit, check_request,
-};
+use accipiter_contracts::stage_one::{LaterField, Rejection, RequestSizeLimit, check_request};
 use accipiter_core::{Identity, QueryPath, Received};
 use axum::http::{HeaderMap, HeaderName};
 use axum::response::Response;
@@ -54,7 +52,9 @@ pub(crate) async fn answer(call: &QueryCall<'_>) -> Response {
     };
     let request = match checked {
         Ok(request) => request,
-        Err(rejection) => return refuse(call, rejection.error(request_id), rejection.additional()).await,
+        Err(rejection) => {
+            return refuse(call, rejection.error(request_id), rejection.additional()).await;
+        }
     };
     if call.headers.contains_key(IDEMPOTENCY_KEY) {
         let field = LaterField::IdempotencyKey;
@@ -69,7 +69,11 @@ pub(crate) async fn answer(call: &QueryCall<'_>) -> Response {
         let error = AccipiterError::new(ErrorCode::ApiNotAcceptable, request_id);
         return refuse(call, error, Map::new()).await;
     }
-    match call.path.query(call.received, call.identity, &request).await {
+    match call
+        .path
+        .query(call.received, call.identity, &request)
+        .await
+    {
         Ok(stream) => {
             let delivered = Delivered {
                 path: Arc::clone(call.path),
@@ -84,7 +88,11 @@ pub(crate) async fn answer(call: &QueryCall<'_>) -> Response {
 
 /// The problem of `error` with the members `additional`, recorded in the audit log as the end
 /// of the request (REC-11.1).
-async fn refuse(call: &QueryCall<'_>, error: AccipiterError, additional: Map<String, Value>) -> Response {
+async fn refuse(
+    call: &QueryCall<'_>,
+    error: AccipiterError,
+    additional: Map<String, Value>,
+) -> Response {
     let Ok(mut document) = error.document() else {
         return internal();
     };

@@ -4,7 +4,10 @@
 #[cfg(test)]
 mod common;
 
-use common::{GENERAL_LIMITS, MERGUS_CATALOG, SECRETS_DIRECTORY, Scratch, run_in};
+use common::{
+    BUSINESS_TIME_ZONE, GENERAL_LIMITS, MERGUS_CATALOG, SECRETS_DIRECTORY, STARTUP_TABLES, Scratch,
+    run_in,
+};
 
 const CONFIGURATION: &str = "environment = \"test\"\n[identity]\n\
                              resource = \"https://accipiter.test.example\"\n";
@@ -17,7 +20,9 @@ fn explain(name: &str, configuration: &str, token: Option<&str>) -> (String, Str
     let scratch = Scratch::new(name);
     scratch.write(
         "accipiter.toml",
-        &format!("{configuration}{GENERAL_LIMITS}{MERGUS_CATALOG}{SECRETS_DIRECTORY}"),
+        &format!(
+            "{BUSINESS_TIME_ZONE}{configuration}{GENERAL_LIMITS}{MERGUS_CATALOG}{SECRETS_DIRECTORY}{STARTUP_TABLES}"
+        ),
     );
     if let Some(token) = token {
         scratch.write("token", &format!("{token}\n"));

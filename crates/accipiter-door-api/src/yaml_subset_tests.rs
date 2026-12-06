@@ -37,7 +37,10 @@ paths:
     let parameters = json!([{"name": "id", "required": true}]);
     assert_eq!(value["paths"]["/v1/a"]["get"]["parameters"], parameters);
     assert_eq!(value["paths"]["/v1/b"]["get"]["parameters"], parameters);
-    assert_eq!(value["paths"]["/v1/a"]["get"]["x-scopes"], json!(["accipiter:query"]));
+    assert_eq!(
+        value["paths"]["/v1/a"]["get"]["x-scopes"],
+        json!(["accipiter:query"])
+    );
     assert_eq!(
         value["paths"]["/v1/a"]["get"]["responses"]["200"]["schema"],
         json!({"type": ["integer", "null"], "minimum": 0})

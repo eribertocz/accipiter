@@ -91,6 +91,10 @@ mod tests {
             Publication {
                 manifest_id: id.clone(),
                 catalog: CatalogDocuments::new(b"schema".to_vec(), b"state".to_vec()),
+                published_at: accipiter_contracts::Timestamp::try_from(
+                    "2026-11-28T06:00:00Z".to_owned(),
+                )
+                .unwrap(),
                 readable_until: at,
                 tables: Vec::new(),
             },

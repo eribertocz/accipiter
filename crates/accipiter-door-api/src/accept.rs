@@ -70,7 +70,10 @@ mod tests {
             assert!(accepts(&with(&[value]), ResultFormat::Arrow), "{value}");
         }
         assert!(accepts(&HeaderMap::new(), ResultFormat::Json));
-        assert!(accepts(&with(&["text/plain", "application/json"]), ResultFormat::Json));
+        assert!(accepts(
+            &with(&["text/plain", "application/json"]),
+            ResultFormat::Json
+        ));
     }
 
     #[test]
@@ -78,6 +81,9 @@ mod tests {
         for value in ["application/json", "text/*", "application/problem+json", ""] {
             assert!(!accepts(&with(&[value]), ResultFormat::Arrow), "{value}");
         }
-        assert!(!accepts(&with(&["application/vnd.apache.arrow.stream"]), ResultFormat::Json));
+        assert!(!accepts(
+            &with(&["application/vnd.apache.arrow.stream"]),
+            ResultFormat::Json
+        ));
     }
 }

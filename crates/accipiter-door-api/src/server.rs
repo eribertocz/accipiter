@@ -58,10 +58,7 @@ pub struct ApiDoor {
 ///
 /// [`DoorError`] when the certificate or the key cannot be used, or the address cannot be
 /// listened on.
-pub async fn start(
-    switch: DoorSwitch,
-    path: Arc<QueryPath>,
-) -> Result<Option<ApiDoor>, DoorError> {
+pub async fn start(switch: DoorSwitch, path: Arc<QueryPath>) -> Result<Option<ApiDoor>, DoorError> {
     let DoorSwitch::On(settings) = switch else {
         return Ok(None);
     };

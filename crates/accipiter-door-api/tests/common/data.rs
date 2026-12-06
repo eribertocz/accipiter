@@ -296,7 +296,11 @@ impl Data {
     /// The components, with an active model and an adopted publication, and their handles.
     pub fn new(clock: Arc<dyn Clock>) -> (DataComponents, Self) {
         let version = ModelVersion::new(&"a".repeat(64)).unwrap();
-        let model = ActiveModel::new(version, UtcTimestamp::from_unix_nanoseconds(0), b"m".to_vec());
+        let model = ActiveModel::new(
+            version,
+            UtcTimestamp::from_unix_nanoseconds(0),
+            b"m".to_vec(),
+        );
         let data = Self {
             executor: Arc::new(TestExecutor {
                 behavior: Mutex::new(Behavior::Rows(vec![vec![1, 2], vec![3]])),

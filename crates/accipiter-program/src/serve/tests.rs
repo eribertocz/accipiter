@@ -8,8 +8,19 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
+use std::path::Path;
+
+use accipiter_storage::places::{
+    LocalDeclaration, MaxBytes, PlaceDeclaration, PlaceLocation, StorageDeclaration,
+};
+
 use super::*;
-use crate::configuration::{GENERAL_LIMITS, MERGUS_CATALOG};
+use crate::configuration::{BUSINESS_TIME_ZONE, GENERAL_LIMITS, MERGUS_CATALOG, STARTUP_KEYS};
+
+/// The Ed25519 private key of RFC 8410, section 10.3: the receipt key of the tests.
+const RECEIPT_KEY: &str = "-----BEGIN PRIVATE KEY-----\n\
+MC4CAQAwBQYDK2VwBCIEINTuctv5E1hK1bbY8fdp+K06/nwoy/HU++CXqI9EdVhC\n\
+-----END PRIVATE KEY-----\n";
 
 const UPSTREAM: &str = "environment = \"test\"\n[identity]\nresource = \"https://a.test.example\"\n\
                         [doors.api]\nenabled = true\nlisten = \"127.0.0.1:0\"\n\
@@ -19,15 +30,66 @@ const DEVELOPMENT: &str = "environment = \"development\"\n[identity]\n\
                            resource = \"https://a.test.example\"\ndev_issuer = true\n\
                            [doors.api]\nenabled = true\nlisten = \"127.0.0.1:0\"\n";
 
-fn configuration(name: &str, text: &str) -> Configuration {
+/// The configuration `text` with the general limits, the Mergus catalog and the start-up keys
+/// of the reference; its places are local directories under a directory of the test, and its
+/// secrets directory holds the receipt key.
+pub(super) fn configuration(name: &str, text: &str) -> Configuration {
     let directory =
         std::env::temp_dir().join(format!("accipiter-serve-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).unwrap();
     let path = directory.join("accipiter.toml");
-    std::fs::write(&path, format!("{text}{GENERAL_LIMITS}{MERGUS_CATALOG}")).unwrap();
-    let loaded = load(&[path], &reference_schema().schema).unwrap();
-    std::fs::remove_dir_all(&directory).unwrap();
+    std::fs::write(
+        &path,
+        format!("{BUSINESS_TIME_ZONE}{text}{GENERAL_LIMITS}{MERGUS_CATALOG}{STARTUP_KEYS}"),
+    )
+    .unwrap();
+    let mut loaded = load(&[path], &reference_schema().schema).unwrap();
+    loaded.startup.storage = local_storage(&directory);
+    let secrets = private_directory(&directory, "secrets");
+    let key = secrets.join("accipiter_receipt_key");
+    std::fs::write(&key, RECEIPT_KEY).unwrap();
+    restrict(&key, 0o600);
+    loaded.secrets_directory = Some(secrets);
     loaded
+}
+
+#[cfg(unix)]
+fn restrict(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+#[cfg(not(unix))]
+fn restrict(_path: &Path, _mode: u32) {}
+
+/// A directory `name` under `root`, readable by its owner only.
+pub(super) fn private_directory(root: &Path, name: &str) -> PathBuf {
+    let path = root.join(name);
+    std::fs::create_dir_all(&path).unwrap();
+    restrict(&path, 0o700);
+    path
+}
+
+/// Every place as its own local directory under `root`.
+pub(super) fn local_storage(root: &Path) -> StorageDeclaration {
+    let cap = MaxBytes::new(1 << 30).unwrap();
+    let local = |name: &str| PlaceDeclaration {
+        location: PlaceLocation::Local {
+            path: private_directory(root, name),
+        },
+        max_bytes: cap,
+    };
+    StorageDeclaration {
+        s3: None,
+        durable: local("durable"),
+        seals: local("seals"),
+        work: local("work"),
+        local_temporary: LocalDeclaration {
+            path: private_directory(root, "local_temp"),
+            max_bytes: cap,
+        },
+    }
 }
 
 /// A running `serve`: its address, and the flag that stops it.
@@ -61,7 +123,10 @@ fn launch_with(configuration: Configuration, dispatch: tracing::Dispatch) -> Run
             .build()
             .unwrap();
         runtime.block_on(async move {
-            let door = start_serving(configuration).await.unwrap();
+            let worker = PathBuf::from("accipiter-worker");
+            let door = start_serving(configuration, &Publications::new(), worker)
+                .await
+                .unwrap();
             let address = door.as_ref().map(|door| door.local_address().unwrap());
             sender.send(address).unwrap();
             let stopped = until_stopped(door, async move {
