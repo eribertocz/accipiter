@@ -4,7 +4,7 @@
 #[cfg(test)]
 mod common;
 
-use common::{Scratch, run_in};
+use common::{GENERAL_LIMITS, Scratch, run_in};
 
 const INVALID: &str = "ACC_ADM_CONFIG_INVALID\n";
 
@@ -39,10 +39,11 @@ allowed_origins = ["https://ceyx.test.example"]
 mode = "upstream"
 "#;
 
-/// The output of `accipiter <command> --config <file>` for a file of `text`.
+/// The output of `accipiter <command> --config <file>` for a file of `text` and the general
+/// limits.
 fn report(command: &str, name: &str, text: &str) -> (String, i32) {
     let scratch = Scratch::new(name);
-    scratch.write("accipiter.toml", text);
+    scratch.write("accipiter.toml", &format!("{text}{GENERAL_LIMITS}"));
     let result = run_in(scratch.path(), &[command, "--config", "accipiter.toml"]);
     (result.stdout, result.status)
 }
@@ -327,7 +328,10 @@ fn adm_2_9_a_problem_names_the_file_that_defines_its_key() {
     let (identity, door) = BASE.split_at(BASE.find("[doors.api]").unwrap());
     scratch.write(
         "identity.toml",
-        &identity.replace("environment = \"test\"\n", ""),
+        &format!(
+            "{}{GENERAL_LIMITS}",
+            identity.replace("environment = \"test\"\n", "")
+        ),
     );
     scratch.write(
         "door.toml",

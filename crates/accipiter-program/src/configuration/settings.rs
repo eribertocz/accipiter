@@ -1,6 +1,6 @@
-//! The constraints of identity, of the API door and of the telemetry endpoint, and the settings
-//! they build (IDN-2, IDN-9.5, IDN-11.2, IDN-12.3, IDN-12.4, API-1.4, API-2.2, API-2.6,
-//! ADM-2.12, OPS-4.1, OPS-5.1).
+//! The constraints of identity, of the API door, of the telemetry endpoint and of the limits,
+//! and the settings they build (IDN-2, IDN-9.5, IDN-11.2, IDN-12.3, IDN-12.4, API-1.4, API-2.2,
+//! API-2.6, ADM-2.12, LIM-1.1, OPS-4.1, OPS-5.1).
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -13,6 +13,7 @@ use accipiter_identity::{Environment, IdentitySettings, RawIdentitySection};
 use toml::{Table, Value};
 
 use super::form::{development_mode, door_enabled, table_at};
+use super::limits::lane_limits;
 use super::merged::Found;
 use super::problem::Problem;
 use crate::telemetry::{EndpointProblem, OtlpEndpoint};
@@ -44,8 +45,10 @@ pub fn build(table: &Table) -> Result<Configuration, Vec<Found>> {
     let door = door(table, metadata, &mut found);
     let telemetry = telemetry(table, &mut found);
     let secrets_directory = secrets_directory(table, identity.as_ref(), &mut found);
-    match (identity, door) {
-        (Some(identity), Some(door)) if found.is_empty() => Ok(Configuration {
+    // The limits are only checked here: the request path hands them to the core.
+    let limits = lane_limits(table, &mut found);
+    match (identity, door, limits) {
+        (Some(identity), Some(door), Some(_)) if found.is_empty() => Ok(Configuration {
             identity,
             door,
             telemetry,
@@ -219,15 +222,21 @@ mod tests {
                          allowed_origins = [\"https://c.test.example\"]\n\
                          [doors.api.tls]\nmode = \"upstream\"\n";
 
+    fn table(text: &str) -> Table {
+        format!("{text}{}", super::super::GENERAL_LIMITS)
+            .parse()
+            .unwrap()
+    }
+
     fn problems(text: &str) -> Vec<Found> {
-        let mut found = build(&text.parse().unwrap()).unwrap_err();
+        let mut found = build(&table(text)).unwrap_err();
         found.sort_by(|left, right| left.0.cmp(&right.0));
         found
     }
 
     #[test]
     fn api_2_2_upstream_mode_builds_a_door_on_the_interface_given() {
-        let configuration = build(&VALID.parse().unwrap()).unwrap();
+        let configuration = build(&table(VALID)).unwrap();
         let DoorSwitch::On(settings) = configuration.door else {
             panic!("the door is on")
         };
@@ -238,7 +247,7 @@ mod tests {
     #[test]
     fn api_1_4_without_enabled_the_door_is_off() {
         let text = VALID.replace("enabled = true\n", "");
-        let configuration = build(&text.parse().unwrap()).unwrap();
+        let configuration = build(&table(&text)).unwrap();
         assert!(matches!(configuration.door, DoorSwitch::Off));
     }
 
@@ -294,10 +303,10 @@ mod tests {
 
     #[test]
     fn ops_5_1_without_the_key_nothing_is_exported() {
-        let configuration = build(&VALID.parse().unwrap()).unwrap();
+        let configuration = build(&table(VALID)).unwrap();
         assert_eq!(configuration.telemetry, None);
         let text = format!("{VALID}[telemetry]\notlp_endpoint = \"https://o.test.example\"\n");
-        let configuration = build(&text.parse().unwrap()).unwrap();
+        let configuration = build(&table(&text)).unwrap();
         assert!(configuration.telemetry.is_some());
     }
 }

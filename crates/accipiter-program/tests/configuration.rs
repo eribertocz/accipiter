@@ -3,7 +3,7 @@
 #[cfg(test)]
 mod common;
 
-use common::{Scratch, fixtures, reference_blocks, run, run_in, run_with};
+use common::{GENERAL_LIMITS, Scratch, fixtures, reference_blocks, run, run_in, run_with};
 
 const INVALID: &str = "ACC_ADM_CONFIG_INVALID\n";
 
@@ -223,7 +223,7 @@ fn adm_1_5_check_needs_no_token_and_opens_no_network_connection() {
          [storage.durable]\nurl = \"{address}\"\n\n\
          [identity]\nresource = \"https://accipiter.example\"\ndev_issuer = true\n\n\
          [[identity.issuers]]\nid = \"local\"\nissuer = \"{address}\"\nuser_type = \"internal\"\n\
-         lane = \"screen\"\nadvertise = false\nmax_scopes = []\n"
+         lane = \"screen\"\nadvertise = false\nmax_scopes = []\n{GENERAL_LIMITS}"
     );
     let path = scratch.write("network.toml", &config);
     let path = path.to_str().expect("the path is UTF-8");
@@ -312,4 +312,51 @@ fn adm_2_10_a_source_defined_in_two_files_is_reported() {
             "named_keys_repeated.toml: executors.duckdb.sources.silver.credentials: defined in more than one file (ADM-2.10)\n{INVALID}"
         )
     );
+}
+
+#[test]
+fn lim_1_1_a_configuration_without_a_general_timeout_does_not_start() {
+    let scratch = Scratch::new("no-general-timeout");
+    let valid = std::fs::read_to_string(fixtures().join("valid.toml")).expect("the fixture reads");
+    let text = valid.replace("timeout_seconds = 30\n", "");
+    let path = scratch.write("accipiter.toml", &text);
+    let path = path.to_str().expect("the path is UTF-8");
+    let expected =
+        format!("{path}: limits.defaults.timeout_seconds: required (ADM-2.9)\n{INVALID}");
+    for command in ["check", "serve"] {
+        let result = run_in(scratch.path(), &[command, "--config", path]);
+        assert_eq!(result.stdout, expected, "{command}");
+        assert_eq!(result.status, 1, "{command}");
+    }
+}
+
+#[test]
+fn lim_1_1_every_general_limit_is_reported_when_missing() {
+    let scratch = Scratch::new("no-general-limits");
+    let valid = std::fs::read_to_string(fixtures().join("valid.toml")).expect("the fixture reads");
+    let start = valid
+        .find("[limits.defaults]")
+        .expect("the fixture has general limits");
+    let path = scratch.write("accipiter.toml", &valid[..start]);
+    let path = path.to_str().expect("the path is UTF-8");
+    let result = run_in(scratch.path(), &["check", "--config", path]);
+    let keys = [
+        "concurrent_requests",
+        "max_result_bytes",
+        "max_rows",
+        "requests_per_minute",
+        "timeout_seconds",
+        "worker_memory",
+        "worker_temp",
+        "worker_threads",
+        "workers",
+    ];
+    let lines: Vec<String> = keys
+        .iter()
+        .map(|key| format!("{path}: limits.defaults.{key}: required (ADM-2.9)\n"))
+        .collect();
+    let mut expected = lines.concat();
+    expected.push_str(INVALID);
+    assert_eq!(result.stdout, expected);
+    assert_eq!(result.status, 1);
 }
