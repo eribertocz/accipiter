@@ -1,7 +1,7 @@
 //! The real components of the data request path, wired into the core (ENG-2.2): the limits,
 //! the model registry, the adopted publication, the compiler, the `DuckDB` worker processes,
-//! the receipt component, the audit log and the kept receipts, all over the declared places
-//! (OPS-1.1, OPS-2, API-4.2).
+//! the receipt component, the audit log, the kept receipts and the statuses of the requests, all
+//! over the declared places (OPS-1.1, OPS-2, API-4.2, API-6).
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -25,6 +25,7 @@ use accipiter_session::Publications;
 use accipiter_storage::PlatformDirectoryCheck;
 use accipiter_storage::places::Places;
 use accipiter_storage::receipts::DurableReceipts;
+use accipiter_storage::requests::DurableRequestStatuses;
 use accipiter_storage::secrets::SecretsDirectory;
 
 use super::ServeFailure;
@@ -116,6 +117,7 @@ pub async fn data_components(inputs: DataInputs<'_>) -> Result<DataComponents, S
         receipts,
         audit: Arc::new(audit),
         kept_receipts: Arc::new(DurableReceipts::new(durable)),
+        statuses: Arc::new(DurableRequestStatuses::new(durable)),
         business_time_zone: inputs.startup.business_time_zone.clone(),
     })
 }

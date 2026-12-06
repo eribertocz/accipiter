@@ -29,6 +29,10 @@ pub(super) struct Passage {
     held: Vec<RecordBatch>,
     failure: Option<ErrorDocument>,
     client_gone: bool,
+    /// The rows handed to the client (API-6.1).
+    sent_rows: u64,
+    /// The bytes of the batches handed to the client, as LIM-6.2 counts them (API-6.1).
+    sent_bytes: u64,
     cancellation: Cancellation,
 }
 
@@ -46,6 +50,8 @@ impl Passage {
             held: Vec::new(),
             failure: None,
             client_gone: false,
+            sent_rows: 0,
+            sent_bytes: 0,
             cancellation,
         }
     }
@@ -70,7 +76,7 @@ impl Passage {
         match self.format {
             ResultFormat::Json => self.held.push(batch),
             ResultFormat::Arrow => {
-                if items.send(ResultItem::Batch(batch)).await.is_err() {
+                if !self.send(batch, items).await {
                     self.client_gone = true;
                     self.cancellation.cancel();
                 }
@@ -123,11 +129,38 @@ impl Passage {
     /// Sends the batches held for a complete `json` result (REC-2.8).
     pub(super) async fn flush(&mut self, items: &mpsc::Sender<ResultItem>) -> Ending {
         for batch in std::mem::take(&mut self.held) {
-            if items.send(ResultItem::Batch(batch)).await.is_err() {
+            if !self.send(batch, items).await {
                 return Ending::Cancelled;
             }
         }
         Ending::Complete
+    }
+
+    /// Hands `batch` to the client and counts it as sent; `false` when the client went away.
+    async fn send(&mut self, batch: RecordBatch, items: &mpsc::Sender<ResultItem>) -> bool {
+        let rows = u64::try_from(batch.num_rows()).unwrap_or(u64::MAX);
+        let bytes = buffer_bytes(&batch);
+        if items.send(ResultItem::Batch(batch)).await.is_err() {
+            return false;
+        }
+        self.sent_rows = self.sent_rows.saturating_add(rows);
+        self.sent_bytes = self.sent_bytes.saturating_add(bytes);
+        true
+    }
+
+    /// Whether the client went away while batches were handed to it (REC-12.1).
+    pub(super) const fn client_gone(&self) -> bool {
+        self.client_gone
+    }
+
+    /// The rows handed to the client (API-6.1).
+    pub(super) const fn sent_rows(&self) -> u64 {
+        self.sent_rows
+    }
+
+    /// The bytes handed to the client, as LIM-6.2 counts them (API-6.1).
+    pub(super) const fn sent_bytes(&self) -> u64 {
+        self.sent_bytes
     }
 
     /// The rows that passed.

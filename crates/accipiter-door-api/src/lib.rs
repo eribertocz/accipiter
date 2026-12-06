@@ -16,7 +16,9 @@
 //!
 //! In 0.3.0 it also serves, with a token: `POST /v1/query`, which runs the data request path of
 //! the core and delivers the result in `json` or as an Arrow IPC stream (API-3, API-4.1);
-//! `GET /v1/receipts/{id}`, the kept receipt of an `arrow` result (API-4.2); and
+//! `GET /v1/receipts/{id}`, the kept receipt of an `arrow` result (API-4.2);
+//! `GET /v1/requests/{id}` and `DELETE /v1/requests/{id}`, the status of a request and its
+//! cancellation, from any replica (API-6); and
 //! `GET /v1/openapi.json`, the [API description](description) (API-8.1).
 //!
 //! **An Arrow stream without its end-of-stream marker MUST be treated as invalid (API-3.8).** A
@@ -50,6 +52,7 @@ mod protected;
 mod query;
 mod receipt;
 mod request_count;
+mod request_status;
 mod responses;
 pub mod route;
 pub mod routes;

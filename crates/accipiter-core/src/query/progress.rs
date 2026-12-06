@@ -1,0 +1,105 @@
+//! The status of one request as it runs, written to the durable store at each change of stage
+//! and at most every second while data flows, so that any replica answers for it (API-6.1).
+//!
+//! The status only informs: when the store does not take a write, the request goes on, and the
+//! next write carries the whole status again.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use accipiter_contracts::RequestId;
+use accipiter_ports::{
+    Clock, Identity, MonotonicInstant, RequestOutcome, RequestOwner, RequestState, RequestStatus,
+    RequestStatuses,
+};
+
+use super::DataComponents;
+
+/// The shortest time between two writes of the progress of a request: 1 second **[Default]**
+/// (API-6.1).
+const PROGRESS_INTERVAL: Duration = Duration::from_secs(1);
+
+/// The status of one request, and when it was last written.
+pub(super) struct Progress {
+    statuses: Arc<dyn RequestStatuses>,
+    clock: Arc<dyn Clock>,
+    owner: RequestOwner,
+    status: RequestStatus,
+    written_at: Option<MonotonicInstant>,
+}
+
+impl Progress {
+    /// The status of the request `request_id` of `identity`, not yet written.
+    pub(super) fn new(
+        components: &DataComponents,
+        request_id: RequestId,
+        identity: &Identity,
+    ) -> Self {
+        Self::over(
+            Arc::clone(&components.statuses),
+            Arc::clone(&components.clock),
+            request_id,
+            identity,
+        )
+    }
+
+    fn over(
+        statuses: Arc<dyn RequestStatuses>,
+        clock: Arc<dyn Clock>,
+        request_id: RequestId,
+        identity: &Identity,
+    ) -> Self {
+        Self {
+            statuses,
+            clock,
+            owner: RequestOwner::of(identity),
+            status: RequestStatus {
+                request_id,
+                state: RequestState::Running,
+                rows_sent: 0,
+                bytes_sent: 0,
+            },
+            written_at: None,
+        }
+    }
+
+    /// Writes that the request runs.
+    pub(super) async fn running(&mut self) {
+        self.status.state = RequestState::Running;
+        self.write().await;
+    }
+
+    /// Takes the `rows` and the `bytes` delivered so far, and writes them if the last write is
+    /// at least a second old.
+    pub(super) async fn delivered(&mut self, rows: u64, bytes: u64) {
+        if (rows, bytes) == (self.status.rows_sent, self.status.bytes_sent) {
+            return;
+        }
+        self.status.rows_sent = rows;
+        self.status.bytes_sent = bytes;
+        let now = self.clock.now_monotonic();
+        let due = self
+            .written_at
+            .is_none_or(|written| now.duration_since(written) >= PROGRESS_INTERVAL);
+        if due {
+            self.write().await;
+        }
+    }
+
+    /// Writes that the request ended now with `outcome`.
+    pub(super) async fn end(&mut self, outcome: RequestOutcome) {
+        self.status.state = RequestState::Ended {
+            outcome,
+            at: self.clock.now_utc(),
+        };
+        self.write().await;
+    }
+
+    async fn write(&mut self) {
+        let _ = self.statuses.write(&self.owner, &self.status).await;
+        self.written_at = Some(self.clock.now_monotonic());
+    }
+}
+
+#[cfg(test)]
+mod tests;

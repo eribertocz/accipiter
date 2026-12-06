@@ -12,7 +12,13 @@ use axum::http::StatusCode;
 use common::*;
 
 /// The operations the door serves.
-const SERVED: [&str; 3] = ["query", "getReceipt", "getOpenApi"];
+const SERVED: [&str; 5] = [
+    "query",
+    "getRequest",
+    "cancelRequest",
+    "getReceipt",
+    "getOpenApi",
+];
 
 #[test]
 fn api_2_11_scopes_are_checked_first_then_501_names_the_operation() {

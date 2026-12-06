@@ -21,7 +21,7 @@ fn api_2_6_a_request_from_an_origin_not_allowed_has_no_cross_origin_headers() {
     let door = Harness::start(Mode::Direct);
     let token = bearer(QUERY_TOKEN);
     let origin = ("origin", "https://evil.example");
-    let reply = door.get("/v1/requests/abc", &[origin, ("authorization", &token)]);
+    let reply = door.get("/v1/jobs/abc", &[origin, ("authorization", &token)]);
     assert_eq!(reply.status, StatusCode::NOT_IMPLEMENTED);
     assert_eq!(access_control_headers(&reply), Vec::<String>::new());
     let reply = door.get("/healthz", &[origin]);

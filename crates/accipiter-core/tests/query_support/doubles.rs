@@ -18,6 +18,9 @@ use accipiter_ports::{
     PlanLimits, PortFuture, ReceiptFacts, ReceiptFailure, ReceiptIssuer, ReceiptOwner,
     RecordPosition, RequestLimits, ResultColumn, ResultFingerprinter, StoreError, UtcTimestamp,
 };
+use accipiter_ports::{
+    CancelledBy, FoundStatus, Ownership, RequestOwner, RequestStatus, RequestStatuses,
+};
 use arrow::array::{Array, Int64Array, RecordBatch};
 use arrow::datatypes::DataType;
 
@@ -445,5 +448,88 @@ impl KeptReceipts for TestKept {
                 .map(|(_, _, receipt)| receipt.clone()))
         };
         Box::pin(async move { outcome })
+    }
+}
+
+/// The statuses and the cancellation marks of a durable store in memory, which several replicas
+/// may share.
+#[derive(Default)]
+pub struct TestStatuses {
+    pub statuses: Mutex<Vec<(RequestOwner, RequestStatus)>>,
+    pub writes: Mutex<Vec<RequestStatus>>,
+    pub marks: Mutex<Vec<(RequestId, CancelledBy)>>,
+}
+
+impl TestStatuses {
+    /// The status of `request_id`, whoever owns it.
+    pub fn status(&self, request_id: RequestId) -> Option<RequestStatus> {
+        self.statuses
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(_, status)| status.request_id == request_id)
+            .map(|(_, status)| status.clone())
+    }
+}
+
+impl RequestStatuses for TestStatuses {
+    fn write<'a>(
+        &'a self,
+        owner: &'a RequestOwner,
+        status: &'a RequestStatus,
+    ) -> PortFuture<'a, Result<(), StoreError>> {
+        let mut statuses = self.statuses.lock().unwrap();
+        statuses.retain(|(_, kept)| kept.request_id != status.request_id);
+        statuses.push((owner.clone(), status.clone()));
+        self.writes.lock().unwrap().push(status.clone());
+        Box::pin(async { Ok(()) })
+    }
+
+    fn read<'a>(
+        &'a self,
+        request_id: RequestId,
+        reader: &'a RequestOwner,
+    ) -> PortFuture<'a, Result<Option<FoundStatus>, StoreError>> {
+        let found = self
+            .statuses
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(_, status)| status.request_id == request_id)
+            .map(|(owner, status)| FoundStatus {
+                status: status.clone(),
+                ownership: if owner == reader {
+                    Ownership::Owner
+                } else {
+                    Ownership::Other
+                },
+            });
+        Box::pin(async move { Ok(found) })
+    }
+
+    fn mark_cancelled(
+        &self,
+        request_id: RequestId,
+        by: CancelledBy,
+    ) -> PortFuture<'_, Result<(), StoreError>> {
+        let mut marks = self.marks.lock().unwrap();
+        if !marks.iter().any(|(id, _)| *id == request_id) {
+            marks.push((request_id, by));
+        }
+        Box::pin(async { Ok(()) })
+    }
+
+    fn cancellation_mark(
+        &self,
+        request_id: RequestId,
+    ) -> PortFuture<'_, Result<Option<CancelledBy>, StoreError>> {
+        let mark = self
+            .marks
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(id, _)| *id == request_id)
+            .map(|(_, by)| *by);
+        Box::pin(async move { Ok(mark) })
     }
 }

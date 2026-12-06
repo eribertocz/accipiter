@@ -1,6 +1,7 @@
 //! Test implementations of the components of the data request path, which the door reaches only
 //! through the core: a compiler of one plan of the 64-bit integer column `n`, an executor whose
-//! batches a test sets, a receipt component, an audit log and the kept receipts, in memory.
+//! batches a test sets, a receipt component, an audit log, the kept receipts and the statuses of
+//! the requests, in memory.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;
@@ -9,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use accipiter_contracts::{RequestId, SignedReceipt};
+use accipiter_core::RequestStatus;
 use accipiter_core::interfaces::{
     ActiveModel, ActiveModelState, ActiveModels, AdoptedPublication, AuditError, AuditEvent,
     AuditTrail, ByteSize, CatalogDocuments, ColumnMeaning, CompileFailure, CompileRequest,
@@ -17,6 +19,9 @@ use accipiter_core::interfaces::{
     ModelRegistryError, ModelVersion, PlanDocument, PlanFacts, PlanLimits, PortFuture,
     PublicationState, ReceiptFacts, ReceiptFailure, ReceiptIssuer, ReceiptOwner, RecordPosition,
     RequestLimits, ResultColumn, ResultFingerprinter, StoreError,
+};
+use accipiter_core::interfaces::{
+    CancelledBy, FoundStatus, Ownership, RequestOwner, RequestStatuses,
 };
 use accipiter_core::{Clock, DataComponents, UtcTimestamp};
 use arrow::array::{Array, Int64Array, RecordBatch};
@@ -288,12 +293,85 @@ impl KeptReceipts for MemoryReceipts {
     }
 }
 
+/// The statuses of the requests and their cancellation marks, in memory.
+#[derive(Default)]
+pub struct MemoryStatuses {
+    pub statuses: Mutex<BTreeMap<RequestId, (RequestOwner, RequestStatus)>>,
+    pub marks: Mutex<BTreeMap<RequestId, CancelledBy>>,
+}
+
+impl MemoryStatuses {
+    /// The identifier of a request that runs, if any.
+    pub fn running(&self) -> Option<RequestId> {
+        self.statuses
+            .lock()
+            .unwrap()
+            .values()
+            .find(|(_, status)| status.state.name() == "running")
+            .map(|(_, status)| status.request_id)
+    }
+}
+
+impl RequestStatuses for MemoryStatuses {
+    fn write<'a>(
+        &'a self,
+        owner: &'a RequestOwner,
+        status: &'a RequestStatus,
+    ) -> PortFuture<'a, Result<(), StoreError>> {
+        let entry = (owner.clone(), status.clone());
+        self.statuses
+            .lock()
+            .unwrap()
+            .insert(status.request_id, entry);
+        Box::pin(async { Ok(()) })
+    }
+
+    fn read<'a>(
+        &'a self,
+        request_id: RequestId,
+        reader: &'a RequestOwner,
+    ) -> PortFuture<'a, Result<Option<FoundStatus>, StoreError>> {
+        let found = self
+            .statuses
+            .lock()
+            .unwrap()
+            .get(&request_id)
+            .map(|(owner, status)| FoundStatus {
+                status: status.clone(),
+                ownership: if owner == reader {
+                    Ownership::Owner
+                } else {
+                    Ownership::Other
+                },
+            });
+        Box::pin(async move { Ok(found) })
+    }
+
+    fn mark_cancelled(
+        &self,
+        request_id: RequestId,
+        by: CancelledBy,
+    ) -> PortFuture<'_, Result<(), StoreError>> {
+        self.marks.lock().unwrap().entry(request_id).or_insert(by);
+        Box::pin(async { Ok(()) })
+    }
+
+    fn cancellation_mark(
+        &self,
+        request_id: RequestId,
+    ) -> PortFuture<'_, Result<Option<CancelledBy>, StoreError>> {
+        let mark = self.marks.lock().unwrap().get(&request_id).copied();
+        Box::pin(async move { Ok(mark) })
+    }
+}
+
 /// The handles a test keeps on the components of the data request path.
 pub struct Data {
     pub executor: Arc<TestExecutor>,
     pub models: Arc<TestModels>,
     pub audit: Arc<TestAudit>,
     pub kept: Arc<MemoryReceipts>,
+    pub statuses: Arc<MemoryStatuses>,
 }
 
 impl Data {
@@ -313,6 +391,7 @@ impl Data {
             models: Arc::new(TestModels(Mutex::new(ActiveModelState::Active(model)))),
             audit: Arc::new(TestAudit::default()),
             kept: Arc::new(MemoryReceipts::default()),
+            statuses: Arc::new(MemoryStatuses::default()),
         };
         let publication = PublicationState::Adopted(AdoptedPublication::new(
             ManifestId::new("4bf92f3577b34da6a3ce929d0e0e4736").unwrap(),
@@ -329,6 +408,7 @@ impl Data {
             receipts: Arc::new(TestReceipts),
             audit: data.audit.clone(),
             kept_receipts: data.kept.clone(),
+            statuses: data.statuses.clone(),
             business_time_zone: "UTC".to_owned(),
         };
         (components, data)

@@ -1,0 +1,74 @@
+//! `GET /v1/requests/{id}` and `DELETE /v1/requests/{id}`: the status of a request and its
+//! cancellation, as JSON (API-6.1, API-6.2, ERR-1.7).
+
+use accipiter_core::{CancelAnswer, Identity, QueryPath, RequestId, RequestStatus};
+use axum::http::StatusCode;
+use axum::response::Response;
+use serde_json::{Value, json};
+
+use crate::responses::{document_response, internal, with_body};
+
+/// The media type of the status body.
+const JSON: &str = "application/json";
+
+/// The prefix of the path before the identifier.
+const PREFIX: &str = "/v1/requests/";
+
+/// The status of the request the path `request_path` names, for `identity`, answering the
+/// request `request_id`: 200 with its body, or the same 404 `ACC_REC_REQUEST_NOT_FOUND` for a
+/// request of someone else and an unknown one (ERR-1.7).
+pub(crate) async fn status(
+    path: &QueryPath,
+    identity: &Identity,
+    request_path: &str,
+    request_id: RequestId,
+) -> Response {
+    let requested = request_path.strip_prefix(PREFIX).unwrap_or_default();
+    match path.request_status(request_id, identity, requested).await {
+        Ok(status) => respond(StatusCode::OK, &status),
+        Err(document) => document_response(&document),
+    }
+}
+
+/// The cancellation of the request the path `request_path` names: 202 with its status once the
+/// cancellation mark is written, or 200 with the final status of a request that already ended
+/// (API-6.2).
+pub(crate) async fn cancel(
+    path: &QueryPath,
+    identity: &Identity,
+    request_path: &str,
+    request_id: RequestId,
+) -> Response {
+    let requested = request_path.strip_prefix(PREFIX).unwrap_or_default();
+    match path.cancel_request(request_id, identity, requested).await {
+        Ok(CancelAnswer::Requested(status)) => respond(StatusCode::ACCEPTED, &status),
+        Ok(CancelAnswer::AlreadyEnded(status)) => respond(StatusCode::OK, &status),
+        Err(document) => document_response(&document),
+    }
+}
+
+/// The response `code` with the body of `status`.
+fn respond(code: StatusCode, status: &RequestStatus) -> Response {
+    match body(status) {
+        Some(bytes) => with_body(code, JSON, bytes),
+        None => internal(),
+    }
+}
+
+/// `{request_id, status, queue_position, rows_sent, bytes_sent, error}` (API-6.1). No request
+/// waits in a queue in 0.3.0, so `queue_position` is `null`.
+fn body(status: &RequestStatus) -> Option<Vec<u8>> {
+    let error = match status.state.error() {
+        Some(document) => serde_json::to_value(document).ok()?,
+        None => Value::Null,
+    };
+    let content = json!({
+        "request_id": status.request_id.to_string(),
+        "status": status.state.name(),
+        "queue_position": Value::Null,
+        "rows_sent": status.rows_sent,
+        "bytes_sent": status.bytes_sent,
+        "error": error,
+    });
+    serde_json::to_vec(&content).ok()
+}

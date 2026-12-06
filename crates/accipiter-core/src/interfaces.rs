@@ -4,10 +4,11 @@
 
 pub use accipiter_ports::{
     ActiveModel, ActiveModelState, ActiveModels, AdoptedPublication, AuditError, AuditEvent,
-    AuditTrail, ByteSize, CatalogDocuments, ColumnMeaning, CompileFailure, CompileRequest,
-    CompiledPlan, Compiler, ConcurrencySlot, CurrentPublication, Execution, ExecutionFailure,
-    ExecutionLimits, Executor, FingerprintFailure, KeptReceipts, LimitRejection, LimitedUser,
-    ManifestId, ModelRegistryError, ModelVersion, PlanDocument, PlanFacts, PlanLimits, PortFuture,
-    PublicationState, ReceiptFacts, ReceiptFailure, ReceiptIssuer, ReceiptOwner, RecordPosition,
-    RequestEnd, RequestLimits, ResultColumn, ResultFingerprinter, Status, StoreError,
+    AuditTrail, ByteSize, CancelledBy, CatalogDocuments, ColumnMeaning, CompileFailure,
+    CompileRequest, CompiledPlan, Compiler, ConcurrencySlot, CurrentPublication, Execution,
+    ExecutionFailure, ExecutionLimits, Executor, FingerprintFailure, FoundStatus, KeptReceipts,
+    LimitRejection, LimitedUser, ManifestId, ModelRegistryError, ModelVersion, Ownership,
+    PlanDocument, PlanFacts, PlanLimits, PortFuture, PublicationState, ReceiptFacts,
+    ReceiptFailure, ReceiptIssuer, ReceiptOwner, RecordPosition, RequestEnd, RequestLimits,
+    RequestOwner, RequestStatuses, ResultColumn, ResultFingerprinter, Status, StoreError,
 };

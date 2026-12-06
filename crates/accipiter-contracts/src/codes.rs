@@ -152,6 +152,8 @@ client_codes! {
         "Another change of the active model happened at the same time. Try again.";
     RcpNotFound => "ACC_RCP_NOT_FOUND", NotFound,
         "The receipt does not exist.";
+    RecRequestNotFound => "ACC_REC_REQUEST_NOT_FOUND", NotFound,
+        "The request does not exist.";
 }
 
 impl ErrorCode {
