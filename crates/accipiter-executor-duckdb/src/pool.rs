@@ -1,0 +1,254 @@
+//! The worker processes of one lane: each serves one query at a time (EXD-1.2), a lost one is
+//! replaced and raises an alarm (EXD-1.5), and one past its queries or its lifetime is replaced
+//! when it becomes free (EXD-1.7).
+
+use std::num::NonZeroUsize;
+use std::path::PathBuf;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+
+use accipiter_ports::{Clock, PrivateDirectoryCheck};
+use arrow::array::RecordBatch;
+
+use crate::engine::EXPECTED_ENGINE_VERSION;
+use crate::failure::{ExecutionError, ExecutorStartFailure};
+use crate::messages::{StartOrder, WorkerQuery};
+use crate::preparation::{LaneResources, Preparation};
+use crate::process::{RunFailure, StartFailure, WorkerProcess};
+use crate::settings::Recycling;
+
+/// The alarm type of a lost worker process (EXD-1.5, OPS-5.7).
+const WORKER_LOST_ALARM: &str = "worker_lost";
+
+/// What a pool of worker processes is made of.
+#[derive(Debug, Clone)]
+pub struct PoolDeclaration {
+    /// The `accipiter-worker` binary.
+    pub program: PathBuf,
+    /// The number of processes of the lane (`workers`).
+    pub workers: NonZeroUsize,
+    /// The resources of each process (EXD-3.1).
+    pub resources: LaneResources,
+    /// The directory under which each process gets its own temporary directory:
+    /// `storage.local_temp` (EXD-3.1, EXD-3.5).
+    pub temporary_root: PathBuf,
+    /// The locations of the sources the processes may read (EXD-3.2).
+    pub source_locations: Vec<String>,
+    /// When a process is replaced (EXD-1.7).
+    pub recycling: Recycling,
+}
+
+/// One slot of the pool: its preparation and its process, absent while it runs a query or
+/// after a replacement failed.
+#[derive(Debug)]
+struct Slot {
+    preparation: Preparation,
+    process: Option<WorkerProcess>,
+    busy: bool,
+}
+
+/// The worker processes of one lane.
+pub struct WorkerPool {
+    program: PathBuf,
+    expected_engine_version: String,
+    recycling: Recycling,
+    clock: Arc<dyn Clock>,
+    slots: Mutex<Vec<Slot>>,
+    freed: Condvar,
+}
+
+impl std::fmt::Debug for WorkerPool {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("WorkerPool")
+            .field("program", &self.program)
+            .finish_non_exhaustive()
+    }
+}
+
+impl WorkerPool {
+    /// Creates the private temporary directory of each process with `directories` (EXD-3.5)
+    /// and starts every process; returns once each engine is prepared and of the expected
+    /// version (EXD-2.2).
+    ///
+    /// # Errors
+    ///
+    /// [`ExecutorStartFailure`] when a directory is not private or a process does not start.
+    pub fn start(
+        declaration: PoolDeclaration,
+        directories: &dyn PrivateDirectoryCheck,
+        clock: Arc<dyn Clock>,
+    ) -> Result<Self, ExecutorStartFailure> {
+        Self::start_expecting(declaration, directories, clock, EXPECTED_ENGINE_VERSION)
+    }
+
+    /// [`WorkerPool::start`], expecting the engine version `expected_engine_version`.
+    ///
+    /// # Errors
+    ///
+    /// As [`WorkerPool::start`].
+    pub fn start_expecting(
+        declaration: PoolDeclaration,
+        directories: &dyn PrivateDirectoryCheck,
+        clock: Arc<dyn Clock>,
+        expected_engine_version: &str,
+    ) -> Result<Self, ExecutorStartFailure> {
+        let mut slots = Vec::with_capacity(declaration.workers.get());
+        for number in 0..declaration.workers.get() {
+            let directory = declaration.temporary_root.join(format!("worker-{number}"));
+            directories
+                .create(&directory)
+                .map_err(|_| ExecutorStartFailure::TemporaryDirectoryNotPrivate)?;
+            slots.push(Slot {
+                preparation: Preparation::new(
+                    declaration.resources,
+                    directory,
+                    declaration.source_locations.clone(),
+                ),
+                process: None,
+                busy: false,
+            });
+        }
+        let pool = Self {
+            program: declaration.program,
+            expected_engine_version: expected_engine_version.to_owned(),
+            recycling: declaration.recycling,
+            clock,
+            slots: Mutex::new(Vec::new()),
+            freed: Condvar::new(),
+        };
+        for slot in &mut slots {
+            let order = StartOrder {
+                expected_engine_version: pool.expected_engine_version.clone(),
+                preparation: slot.preparation.clone(),
+            };
+            match WorkerProcess::start(&pool.program, order, &pool.clock) {
+                Ok(process) => slot.process = Some(process),
+                Err(failure) => {
+                    stop_all(slots);
+                    return Err(ExecutorStartFailure::from(failure));
+                }
+            }
+        }
+        *pool.lock() = slots;
+        Ok(pool)
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Vec<Slot>> {
+        self.slots.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Executes `query` in a free process, waiting for one, and returns its whole result.
+    ///
+    /// A process lost during the query fails it with `ACC_EXD_WORKER_LOST`, is replaced and
+    /// raises the alarm `worker_lost`; the query is not retried (EXD-1.5). A process past its
+    /// queries or its lifetime is replaced once free (EXD-1.7).
+    ///
+    /// # Errors
+    ///
+    /// [`ExecutionError`] when the query fails or its process is lost.
+    pub fn execute(&self, query: &WorkerQuery) -> Result<Vec<RecordBatch>, ExecutionError> {
+        let (index, process) = self.take();
+        // A slot whose replacement did not start gets a new process before its next query.
+        let Some(mut process) = process.or_else(|| self.launch(index)) else {
+            self.give_back(index, None);
+            return Err(ExecutionError::WorkerLost);
+        };
+        let outcome = process.run(query);
+        let kept = match outcome {
+            Err(RunFailure::Lost) => {
+                process.kill();
+                record_alarm();
+                self.launch(index)
+            }
+            _ if self
+                .recycling
+                .is_due(process.queries(), process.lifetime(&self.clock)) =>
+            {
+                process.stop();
+                self.launch(index)
+            }
+            _ => Some(process),
+        };
+        self.give_back(index, kept);
+        outcome.map_err(ExecutionError::from)
+    }
+
+    /// Takes a free slot, waiting until one is free.
+    fn take(&self) -> (usize, Option<WorkerProcess>) {
+        let mut slots = self.lock();
+        loop {
+            if let Some(index) = slots.iter().position(|slot| !slot.busy) {
+                let slot = &mut slots[index];
+                slot.busy = true;
+                return (index, slot.process.take());
+            }
+            slots = self
+                .freed
+                .wait(slots)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+
+    fn give_back(&self, index: usize, process: Option<WorkerProcess>) {
+        let mut slots = self.lock();
+        let slot = &mut slots[index];
+        slot.process = process;
+        slot.busy = false;
+        drop(slots);
+        self.freed.notify_one();
+    }
+
+    /// Starts a new process for the slot `index`, or `None` when it does not start.
+    fn launch(&self, index: usize) -> Option<WorkerProcess> {
+        let preparation = self.lock()[index].preparation.clone();
+        let order = StartOrder {
+            expected_engine_version: self.expected_engine_version.clone(),
+            preparation,
+        };
+        WorkerProcess::start(&self.program, order, &self.clock).ok()
+    }
+
+    /// The identifiers of the processes that are free now, for the tests of EXD-1.
+    #[must_use]
+    pub fn process_ids(&self) -> Vec<u32> {
+        self.lock()
+            .iter()
+            .filter_map(|slot| slot.process.as_ref().map(WorkerProcess::process_id))
+            .collect()
+    }
+}
+
+impl Drop for WorkerPool {
+    fn drop(&mut self) {
+        let slots = std::mem::take(&mut *self.lock());
+        stop_all(slots);
+    }
+}
+
+fn stop_all(slots: Vec<Slot>) {
+    for process in slots.into_iter().filter_map(|slot| slot.process) {
+        process.stop();
+    }
+}
+
+/// Records the alarm of a lost process as the metric `accipiter_alarms_total` (OPS-5.7).
+fn record_alarm() {
+    tracing::info!(
+        target: "accipiter::metric",
+        metric = "accipiter_alarms_total",
+        "type" = WORKER_LOST_ALARM,
+        value = 1_u64
+    );
+}
+
+impl From<StartFailure> for ExecutorStartFailure {
+    fn from(failure: StartFailure) -> Self {
+        match failure {
+            StartFailure::Refused(crate::messages::StartRefusal::EngineVersion) => {
+                Self::EngineVersion
+            }
+            StartFailure::Refused(crate::messages::StartRefusal::Preparation) => Self::Preparation,
+            StartFailure::Launch => Self::Launch,
+        }
+    }
+}

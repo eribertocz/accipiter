@@ -3,7 +3,9 @@
 # workflow reads the repository only (CIN-1.3). No secret is used (CIN-3.4) and nothing is
 # retried (CIN-3.3). Only the cargo registry, the git databases and tools keyed on exact versions
 # are cached, never `target`: a restored build directory can hold artifacts newer than the
-# checked-out sources, which cargo would take as fresh (CIN-1.2).
+# checked-out sources, which cargo would take as fresh (CIN-1.2). Every job that compiles the
+# workspace builds DuckDB from its C++ sources with CMake (EXD-2.1, decision 0076), which takes
+# most of its time limit.
 name: ci
 
 on:
@@ -30,7 +32,7 @@ jobs:
   checks:
     name: ${{ matrix.check }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -74,17 +76,24 @@ jobs:
   platforms:
     name: platforms (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: macos-x86-64
             runner: macos-15-intel
+            target-directory: target
           - platform: macos-arm64
             runner: macos-15
+            target-directory: target
+          # MSVC refuses paths longer than 260 characters, which the CMake build of DuckDB
+          # reaches under the default target directory.
           - platform: windows-x86-64
             runner: windows-2025
+            target-directory: D:/t
+    env:
+      CARGO_TARGET_DIR: ${{ matrix.target-directory }}
     steps:
       # A path that uses a name Windows reserves makes this checkout fail, and with it the job
       # (TEC-1.8).
