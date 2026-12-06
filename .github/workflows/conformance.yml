@@ -142,7 +142,8 @@ jobs:
   object-storage:
     name: object-storage
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # The program depends on the DuckDB executor, whose engine is built from C++ sources.
+    timeout-minutes: 60
     env:
       OBJECT_STORAGE_IMAGE: mirror.gcr.io/versity/versitygw:v1.11.0@sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5
     steps:

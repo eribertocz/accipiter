@@ -11,7 +11,12 @@ version = 2
 yanked = "deny"
 unmaintained = "all"
 unsound = "all"
-ignore = []
+ignore = [
+    # TEC-3.5, decision 0074: `chrono` is unmaintained; `arrow` 60 and `duckdb` still require it
+    # and Accipiter's own code does not use it. The ignore goes when a release of `arrow`
+    # without `chrono` is adopted.
+    { id = "RUSTSEC-2026-0543", reason = "TEC-3.5, decision 0074: chrono only through arrow and duckdb" },
+]
 
 [licenses]
 version = 2
@@ -43,6 +48,9 @@ deny = [
     { crate = "boring", reason = "TEC-3.1: the only cryptographic library is aws-lc-rs" },
     { crate = "aws-lc-rs", deny-multiple-versions = true, reason = "TEC-3.1: one version of the cryptographic library" },
     { crate = "aws-lc-sys", deny-multiple-versions = true, reason = "TEC-3.1: one version of the cryptographic library" },
+    # TEC-3.5: no crate of the workspace uses `chrono`; only the crates of `arrow` may depend on
+    # it (`duckdb` reaches it through `arrow`).
+    { crate = "chrono", wrappers = ["arrow-arith", "arrow-array", "arrow-cast"], reason = "TEC-3.5: chrono only through arrow and duckdb" },
 ]
 
 [sources]
@@ -50,7 +58,9 @@ deny = [
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
-allow-git = []
+# TEC-2.4, decision 0076: `duckdb` and `libduckdb-sys` at the commit of release 1.20000.2, whose
+# crates.io package has no sources for `icu`.
+allow-git = ["https://github.com/duckdb/duckdb-rs"]
 
 # Approved direct dependencies (TEC-2.1 item 5, OPS-6.1).
 #
@@ -62,7 +72,9 @@ allow-git = []
 #
 # approved-direct-dependencies-begin
 # - axum: TEC-3, ENG-1.6: the HTTP router of the API door (API-2.1), without its default features
+# - arrow: TEC-3, TEC-3.5: the Arrow batches of the results of the DuckDB executor and their IPC encoding on the channel of the worker processes (EXD-1.4), at the version the pinned duckdb uses
 # - aws-lc-rs: TEC-3, TEC-3.1: the only cryptographic library; the real randomness of accipiter-ports (ENG-4.2)
+# - duckdb: TEC-3, EXD-2.1: the DuckDB engine compiled into the binary, without default features, with bundled, icu and parquet, from the duckdb-rs repository at the commit of release 1.20000.2 (TEC-2.4, decisions 0074 and 0076), only in accipiter-executor-duckdb
 # - hyper: TEC-3, ENG-1.6: HTTP/1.1 of the outbound HTTPS client of accipiter-identity, which reads the documents and keys of issuers (IDN-2.4, IDN-4), and of accipiter-program, which exports telemetry (OPS-5.1); and HTTP/2 and HTTP/1.1 of the server of the API door (API-2.1)
 # - hyper-rustls: TEC-3, ENG-1.6: the TLS connector of the outbound HTTPS clients of accipiter-identity (IDN-2.4, IDN-4.4) and of accipiter-program (OPS-5.1)
 # - hyper-util: TEC-3, ENG-1.6: the client and the tokio glue of the outbound HTTPS clients of accipiter-identity (IDN-2.4, IDN-4.4) and of accipiter-program (OPS-5.1); the connections of the server of the API door (API-2.1)
