@@ -185,6 +185,7 @@ dependencies = [
  "accipiter-session",
  "accipiter-storage",
  "arrow",
+ "aws-lc-rs",
  "hyper",
  "hyper-rustls",
  "hyper-util",

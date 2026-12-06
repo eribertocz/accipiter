@@ -18,8 +18,8 @@ pub enum PinKind {
     ParquetFiles,
     /// `connect`.
     Connect,
-    /// `clickhouse_table`.
-    ClickhouseTable,
+    /// `clickhouse_table`: a table of another engine's executor.
+    OtherEngineTable,
     /// `live`.
     Live,
 }
@@ -32,7 +32,7 @@ impl PinKind {
             "delta_version" => Self::DeltaVersion,
             "parquet_files" => Self::ParquetFiles,
             "connect" => Self::Connect,
-            "clickhouse_table" => Self::ClickhouseTable,
+            "clickhouse_table" => Self::OtherEngineTable,
             "live" => Self::Live,
             _ => return None,
         })

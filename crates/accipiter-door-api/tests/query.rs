@@ -441,3 +441,14 @@ fn rec_12_1_closing_the_connection_cancels_the_request() {
     }
     panic!("the execution was not cancelled");
 }
+
+#[test]
+fn api_4_3_the_stream_carries_no_metadata_per_batch() {
+    let door = Harness::start(Mode::Direct);
+    let reply = post(&door, "arrow", &[]);
+    let reader = StreamReader::try_new(reply.body.as_slice(), None).unwrap();
+    assert!(reader.schema().metadata().is_empty());
+    for batch in reader {
+        assert!(batch.unwrap().schema().metadata().is_empty());
+    }
+}

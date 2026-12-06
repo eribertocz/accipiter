@@ -147,7 +147,7 @@ fn executors(
     let locations: BTreeSet<String> = publication
         .tables
         .iter()
-        .map(|table| table.location.clone())
+        .map(|table| readable_location(&table.location))
         .collect();
     let declaration = PoolDeclaration {
         program: inputs.worker.clone(),
@@ -173,6 +173,19 @@ fn executors(
     Ok(vec![Arc::new(executor)])
 }
 
+/// What a worker process may read for a table at `location` (EXD-3.2): a remote prefix as it
+/// is; a local path, which for a `DuckDB` table names its file, through the directory that
+/// holds it.
+fn readable_location(location: &str) -> String {
+    if location.contains("://") {
+        return location.to_owned();
+    }
+    Path::new(location).parent().map_or_else(
+        || location.to_owned(),
+        |parent| parent.to_string_lossy().into_owned(),
+    )
+}
+
 /// A table of the manifest as the executor reads it.
 fn published_table(table: &accipiter_session::ManifestTable) -> PublishedTable {
     use accipiter_session::PinKind as Stated;
@@ -187,7 +200,7 @@ fn published_table(table: &accipiter_session::ManifestTable) -> PublishedTable {
             Stated::DeltaVersion => PinKind::DeltaVersion,
             Stated::ParquetFiles => PinKind::ParquetFiles,
             Stated::Connect => PinKind::Connect,
-            Stated::ClickhouseTable => PinKind::OtherEngineTable,
+            Stated::OtherEngineTable => PinKind::OtherEngineTable,
             Stated::Live => PinKind::Live,
         },
     }

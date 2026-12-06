@@ -34,12 +34,11 @@ impl ArrowEncoder {
 
     /// The bytes of `batch`, preceded by the schema when it is the first.
     pub(crate) fn batch(&mut self, batch: &RecordBatch) -> Result<Vec<u8>, EncodeError> {
-        let writer = match &mut self.writer {
-            Some(writer) => writer,
-            None => self.writer.insert(
-                StreamWriter::try_new(Vec::new(), &batch.schema()).map_err(|_| EncodeError)?,
-            ),
-        };
+        if self.writer.is_none() {
+            self.writer =
+                Some(StreamWriter::try_new(Vec::new(), &batch.schema()).map_err(|_| EncodeError)?);
+        }
+        let writer = self.writer.as_mut().ok_or(EncodeError)?;
         writer.write(batch).map_err(|_| EncodeError)?;
         Ok(std::mem::take(writer.get_mut()))
     }
@@ -47,14 +46,12 @@ impl ArrowEncoder {
     /// The last bytes of a complete result: the schema if no batch came, then the end-of-stream
     /// marker.
     pub(crate) fn finish(&mut self) -> Result<Vec<u8>, EncodeError> {
-        let writer = match &mut self.writer {
-            Some(writer) => writer,
-            None => {
-                let schema = schema(&self.columns)?;
-                self.writer
-                    .insert(StreamWriter::try_new(Vec::new(), &schema).map_err(|_| EncodeError)?)
-            }
-        };
+        if self.writer.is_none() {
+            let schema = schema(&self.columns)?;
+            self.writer =
+                Some(StreamWriter::try_new(Vec::new(), &schema).map_err(|_| EncodeError)?);
+        }
+        let writer = self.writer.as_mut().ok_or(EncodeError)?;
         writer.finish().map_err(|_| EncodeError)?;
         Ok(std::mem::take(writer.get_mut()))
     }

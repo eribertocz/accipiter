@@ -1,6 +1,8 @@
 //! Dates, times of day and timestamps written as `contracts/result.md` says, from the integers
 //! Arrow keeps them as, in the proleptic Gregorian calendar.
 
+use std::fmt::Write as _;
+
 use arrow::datatypes::TimeUnit;
 
 const MICROSECONDS_PER_SECOND: i64 = 1_000_000;
@@ -44,7 +46,7 @@ pub(crate) fn timestamp(raw: i64, unit: TimeUnit, zoned: bool) -> String {
         in_day % 60
     );
     if digits > 0 {
-        text.push_str(&format!(".{fraction:0digits$}"));
+        let _ = write!(text, ".{fraction:0digits$}");
     }
     if zoned {
         text.push('Z');

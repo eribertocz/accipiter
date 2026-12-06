@@ -72,3 +72,57 @@ fn idn_12_4_outside_development_mode_no_warning_is_written() {
     assert_eq!(result.stdout, STORAGE_UNAVAILABLE);
     assert_eq!(result.status, 1);
 }
+
+#[test]
+fn ops_1_6_serve_contacts_no_server_outside_the_closed_list() {
+    let store = TcpListener::bind("127.0.0.1:0").expect("a local port is bound");
+    let proxy = TcpListener::bind("127.0.0.1:0").expect("a local port is bound");
+    proxy
+        .set_nonblocking(true)
+        .expect("the listener is non-blocking");
+    let store_address = store.local_addr().expect("the port is known");
+    let contacted = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = std::sync::Arc::clone(&contacted);
+    // The object store of the test closes every connection at once.
+    std::thread::spawn(move || {
+        for stream in store.incoming() {
+            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            drop(stream);
+        }
+    });
+    let proxy_address = format!("http://{}", proxy.local_addr().expect("the port is known"));
+    let taken = TcpListener::bind("127.0.0.1:0").expect("a local port is bound");
+    let address = taken.local_addr().expect("the port is known");
+    let configuration = format!(
+        "{BUSINESS_TIME_ZONE}environment = \"development\"\n[identity]\n\
+         resource = \"https://a.test.example\"\ndev_issuer = true\n[doors.api]\nenabled = true\n\
+         listen = \"{address}\"\n{GENERAL_LIMITS}{MERGUS_CATALOG}{SECRETS_DIRECTORY}{STARTUP_TABLES}"
+    )
+    .replace("https://127.0.0.1:9", &format!("https://{store_address}"))
+    .replace("region = \"us-east-1\"\n", "region = \"us-east-1\"\npath_style = true\n");
+    let scratch = Scratch::new("closed-list");
+    scratch.write("accipiter.toml", &configuration);
+    scratch.write_secrets();
+    let program = installed(scratch.path(), true);
+    let proxies = [
+        ("HTTPS_PROXY", proxy_address.as_str()),
+        ("HTTP_PROXY", proxy_address.as_str()),
+        ("ALL_PROXY", proxy_address.as_str()),
+    ];
+    let result = run_program(
+        &program,
+        scratch.path(),
+        &["serve", "--config", "accipiter.toml"],
+        &proxies,
+    );
+    assert_eq!(result.status, 1, "the store of the test does not answer");
+    assert!(
+        contacted.load(std::sync::atomic::Ordering::SeqCst) > 0,
+        "the object store, on the closed list, is contacted: {}",
+        result.stdout
+    );
+    assert!(
+        matches!(proxy.accept(), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock),
+        "no other server is contacted"
+    );
+}

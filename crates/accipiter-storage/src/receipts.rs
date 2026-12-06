@@ -6,6 +6,8 @@
 //! JWS of the receipt. The owner is kept only as that digest, so the durable place never holds
 //! the identity in clear. Nothing here deletes: in 0.3.0 kept receipts are not deleted.
 
+use std::fmt::Write as _;
+
 use accipiter_contracts::{RequestId, SignedReceipt};
 use accipiter_ports::{
     ConditionalWrite, KeptReceipts, ObjectKey, ObjectStore, PortFuture, ReceiptOwner, StoreError,
@@ -99,8 +101,10 @@ fn owner_digest(owner: &ReceiptOwner) -> String {
     digest(&SHA256, &input)
         .as_ref()
         .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+        .fold(String::new(), |mut hex, byte| {
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        })
 }
 
 #[cfg(test)]

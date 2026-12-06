@@ -1,5 +1,7 @@
 //! The receipts of the `arrow` format, kept and read back through the core (API-4.2, ERR-1.7).
 
+#![cfg(test)]
+
 mod query_support;
 
 use std::sync::atomic::Ordering;

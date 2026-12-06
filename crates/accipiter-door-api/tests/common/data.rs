@@ -84,12 +84,16 @@ impl Executor for TestExecutor {
         };
         match behavior {
             Behavior::Rows(batches) => {
-                batches.iter().for_each(|values| deliver(batch(values)));
+                for values in &batches {
+                    deliver(batch(values));
+                }
                 Ok(())
             }
             Behavior::Many { count, rows } => many(count, rows, deliver),
             Behavior::Fail(batches, failure) => {
-                batches.iter().for_each(|values| deliver(batch(values)));
+                for values in &batches {
+                    deliver(batch(values));
+                }
                 Err(failure)
             }
             Behavior::ManyThenFail {

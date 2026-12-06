@@ -67,38 +67,44 @@ pub(crate) async fn handle(State(connection): State<Connection>, request: Reques
             }
         }
     } else {
-        match (read_body(body, MAXIMUM_BODY).await, &target) {
-            (ReadBody::Complete(body), _) => {
-                respond(
-                    &connection,
-                    &parts,
-                    &target,
-                    RequestBody::Read(&body),
-                    request_id,
-                )
-                .await
-            }
-            (ReadBody::TooLarge, Target::Route(route))
-                if ServedFunction::of(*route) == Some(ServedFunction::Query) =>
-            {
-                respond(
-                    &connection,
-                    &parts,
-                    &target,
-                    RequestBody::TooLarge,
-                    request_id,
-                )
-                .await
-            }
-            (ReadBody::TooLarge | ReadBody::Failed, _) => {
-                problem_of(ErrorCode::Internal, request_id, Map::new())
-            }
-        }
+        with_body(&connection, &parts, &target, body, request_id).await
     };
     decorate(&mut response, &origin);
     finish(&mut response, Some(request_id));
     crate::request_count::count(&response);
     response
+}
+
+/// The answer to a request that is not a preflight, once its body is read; a query whose body
+/// passes the size limit is answered after its token (REC-2.5, REC-4.1).
+async fn with_body(
+    connection: &Connection,
+    parts: &Parts,
+    target: &Target,
+    body: axum::body::Body,
+    request_id: accipiter_core::RequestId,
+) -> Response {
+    let request_body = match (read_body(body, MAXIMUM_BODY).await, target) {
+        (ReadBody::Complete(bytes), _) => {
+            return respond(
+                connection,
+                parts,
+                target,
+                RequestBody::Read(&bytes),
+                request_id,
+            )
+            .await;
+        }
+        (ReadBody::TooLarge, Target::Route(route))
+            if ServedFunction::of(*route) == Some(ServedFunction::Query) =>
+        {
+            RequestBody::TooLarge
+        }
+        (ReadBody::TooLarge | ReadBody::Failed, _) => {
+            return problem_of(ErrorCode::Internal, request_id, Map::new());
+        }
+    };
+    respond(connection, parts, target, request_body, request_id).await
 }
 
 /// The path of the route table that `path` names: the path of the metadata address names the

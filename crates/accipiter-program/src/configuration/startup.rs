@@ -140,9 +140,8 @@ pub fn startup(table: &Table, s3: Option<&S3Endpoint>) -> Option<StartupSettings
     let count = |key: &str| defaults.get(key).and_then(Value::as_integer);
     let sources = table_at(table, "executors")
         .and_then(|executors| table_at(executors, "duckdb"))
-        .and_then(|duckdb| table_at(duckdb, "sources"))
-        .map(|sources| sources.keys().cloned().collect())
-        .unwrap_or_default();
+        .and_then(|engine| table_at(engine, "sources"))
+        .map_or_else(BTreeSet::new, |sources| sources.keys().cloned().collect());
     Some(StartupSettings {
         storage: StorageDeclaration {
             s3: s3.cloned(),

@@ -2,6 +2,8 @@
 //! each logical type has (Menura EXE-3.1). The core has already checked every batch against the
 //! columns of the plan (REC-8.5).
 
+use std::fmt::Write as _;
+
 use arrow::array::{
     Array, BinaryArray, BooleanArray, Date32Array, Decimal128Array, Decimal256Array,
     FixedSizeBinaryArray, Float32Array, Float64Array, Int8Array, Int16Array, Int32Array,
@@ -154,7 +156,10 @@ fn float(value: f64) -> Value {
 
 /// The canonical lower-case text of a UUID.
 fn uuid(bytes: &[u8]) -> String {
-    let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    let hex = bytes.iter().fold(String::new(), |mut hex, byte| {
+        let _ = write!(hex, "{byte:02x}");
+        hex
+    });
     [
         &hex[0..8],
         &hex[8..12],

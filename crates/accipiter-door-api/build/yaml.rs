@@ -317,9 +317,8 @@ impl Flow<'_> {
                 self.at += 1;
                 return Ok(Value::Object(members));
             }
-            let key = match self.value()? {
-                Value::String(key) => key,
-                _ => return Err("a key that is not a string".to_owned()),
+            let Value::String(key) = self.value()? else {
+                return Err("a key that is not a string".to_owned());
             };
             if !self.text[self.at..].starts_with(": ") {
                 return Err("a key without a value".to_owned());

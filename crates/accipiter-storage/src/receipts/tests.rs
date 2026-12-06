@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::future::{Future, ready};
 use std::sync::Mutex;
 
 use accipiter_ports::{IssuerId, ObjectEntry, StoredObject, Subject, Version};
@@ -10,37 +11,46 @@ use super::*;
 struct Memory(Mutex<BTreeMap<ObjectKey, Vec<u8>>>);
 
 impl ObjectStore for Memory {
-    async fn create(
+    fn create(
         &self,
         key: &ObjectKey,
         bytes: Vec<u8>,
-    ) -> Result<ConditionalWrite, StoreError> {
+    ) -> impl Future<Output = Result<ConditionalWrite, StoreError>> + Send {
         let mut objects = self.0.lock().unwrap();
-        if objects.contains_key(key) {
-            return Ok(ConditionalWrite::Rejected);
-        }
-        objects.insert(key.clone(), bytes);
-        Ok(ConditionalWrite::Written(Version::new(None, None)))
+        let outcome = if objects.contains_key(key) {
+            ConditionalWrite::Rejected
+        } else {
+            objects.insert(key.clone(), bytes);
+            ConditionalWrite::Written(Version::new(None, None))
+        };
+        ready(Ok(outcome))
     }
 
-    async fn update(
+    fn update(
         &self,
         _key: &ObjectKey,
         _bytes: Vec<u8>,
         _expected: &Version,
-    ) -> Result<ConditionalWrite, StoreError> {
-        Err(StoreError::Unavailable)
+    ) -> impl Future<Output = Result<ConditionalWrite, StoreError>> + Send {
+        ready(Err(StoreError::Unavailable))
     }
 
-    async fn read(&self, key: &ObjectKey) -> Result<Option<StoredObject>, StoreError> {
-        Ok(self.0.lock().unwrap().get(key).map(|bytes| StoredObject {
+    fn read(
+        &self,
+        key: &ObjectKey,
+    ) -> impl Future<Output = Result<Option<StoredObject>, StoreError>> + Send {
+        let object = self.0.lock().unwrap().get(key).map(|bytes| StoredObject {
             bytes: bytes.clone(),
             version: Version::new(None, None),
-        }))
+        });
+        ready(Ok(object))
     }
 
-    async fn list(&self, _prefix: Option<&ObjectKey>) -> Result<Vec<ObjectEntry>, StoreError> {
-        Ok(Vec::new())
+    fn list(
+        &self,
+        _prefix: Option<&ObjectKey>,
+    ) -> impl Future<Output = Result<Vec<ObjectEntry>, StoreError>> + Send {
+        ready(Ok(Vec::new()))
     }
 }
 

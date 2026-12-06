@@ -75,7 +75,19 @@ enum Caller<'a> {
     Other(&'a RequestPath),
 }
 
-impl Caller<'_> {
+impl<'a> Caller<'a> {
+    /// The caller of a request to the function `served`.
+    fn of(door: &Door<'a>, served: Option<ServedFunction>, request_id: RequestId) -> Self {
+        if served == Some(ServedFunction::Query) {
+            let received = door
+                .query
+                .received(request_id, DoorName::Api, Purpose::Query);
+            Self::Query(door.query, received)
+        } else {
+            Self::Other(door.path)
+        }
+    }
+
     async fn identify(
         &self,
         request_id: RequestId,
@@ -141,14 +153,7 @@ pub(crate) async fn answer(door: &Door<'_>, request: &ProtectedRequest<'_>) -> R
         Target::Route(route) => (route.scopes(), ServedFunction::of(*route)),
         Target::WrongMethod(_) | Target::Unknown | Target::DevelopmentToken => (&[][..], None),
     };
-    let caller = if served == Some(ServedFunction::Query) {
-        let received = door
-            .query
-            .received(request.request_id, DoorName::Api, Purpose::Query);
-        Caller::Query(door.query, received)
-    } else {
-        Caller::Other(door.path)
-    };
+    let caller = Caller::of(door, served, request.request_id);
     let address = door.metadata.address();
     let identity = match caller.identify(request.request_id, origin, presented).await {
         Ok(identity) => identity,
@@ -177,19 +182,31 @@ pub(crate) async fn answer(door: &Door<'_>, request: &ProtectedRequest<'_>) -> R
     {
         return scope_insufficient(request.request_id, route.scopes(), address);
     }
-    match (served, &caller) {
+    serve(door, request, &caller, &identity, route).await
+}
+
+/// The answer of the function of `route`, once every check passed: the function this version
+/// serves, or 501 (API-2.11).
+async fn serve(
+    door: &Door<'_>,
+    request: &ProtectedRequest<'_>,
+    caller: &Caller<'_>,
+    identity: &Identity,
+    route: Route,
+) -> Response {
+    match (ServedFunction::of(route), caller) {
         (Some(ServedFunction::Query), Caller::Query(query, received)) => {
             let call = crate::query::QueryCall {
                 path: query,
                 received,
-                identity: &identity,
+                identity,
                 headers: request.headers,
                 body: request.body,
             };
             crate::query::answer(&call).await
         }
         (Some(ServedFunction::Receipt), _) => {
-            crate::receipt::answer(door.query, &identity, request.path, request.request_id).await
+            crate::receipt::answer(door.query, identity, request.path, request.request_id).await
         }
         (Some(ServedFunction::Description), _) => crate::description::answer(),
         _ => not_yet_available(route, door.running, request.request_id),
