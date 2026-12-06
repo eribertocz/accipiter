@@ -54,6 +54,10 @@ fn exd_6_codes_of_the_failures_of_the_engine() {
             "ACC_EXD_SOURCE_UNAVAILABLE",
         ),
         (
+            QueryFailure::SourceEngineMismatch,
+            "ACC_EXD_SOURCE_ENGINE_MISMATCH",
+        ),
+        (
             QueryFailure::ResourcesExceeded { healthy: true },
             "ACC_EXD_RESOURCES_EXCEEDED",
         ),
@@ -94,4 +98,12 @@ fn exd_6_5_a_runtime_code_has_the_form_of_menura() {
     ] {
         assert_eq!(RuntimeCode::of_raised_message(raised), None, "{raised}");
     }
+}
+
+#[test]
+fn exd_4_7_an_expired_version_is_acc_exd_version_expired() {
+    assert_eq!(
+        text(&ExecutionError::VersionExpired).as_deref(),
+        Some("ACC_EXD_VERSION_EXPIRED")
+    );
 }
