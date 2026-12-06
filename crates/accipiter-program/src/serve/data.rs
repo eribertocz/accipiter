@@ -76,11 +76,7 @@ pub fn worker_program(main: &Path) -> Result<PathBuf, ServeFailure> {
 pub async fn data_components(inputs: DataInputs<'_>) -> Result<DataComponents, ServeFailure> {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
     let durable = inputs.places.durable();
-    let approver = if inputs.startup.require_second_approver {
-        SecondApprover::Required
-    } else {
-        SecondApprover::NotRequired
-    };
+    let approver = second_approver(inputs.startup);
     let audit = AuditLog::new(durable, SystemClock::new(), &SystemRandomness::new())
         .map_err(|_| ServeFailure::AuditUnavailable)?;
     audit
@@ -122,6 +118,15 @@ pub async fn data_components(inputs: DataInputs<'_>) -> Result<DataComponents, S
         kept_receipts: Arc::new(DurableReceipts::new(durable)),
         business_time_zone: inputs.startup.business_time_zone.clone(),
     })
+}
+
+/// Whether a model needs a second approver, as the configuration declares it (ADM-3).
+const fn second_approver(startup: &StartupSettings) -> SecondApprover {
+    if startup.require_second_approver {
+        SecondApprover::Required
+    } else {
+        SecondApprover::NotRequired
+    }
 }
 
 /// The executor of the worker processes, over the adopted publication. Without a publication,

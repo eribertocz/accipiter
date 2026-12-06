@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 pub mod mergus;
+mod owner_digest;
 pub mod places;
 mod private_directory;
 pub mod receipts;
