@@ -5,13 +5,15 @@
 //! sink of its rejections and events (IDN-11.9), and the test issuer of development mode
 //! (IDN-12), and the storage interface the components write through (ENG-2.7, OPS-2.3). The
 //! interface of each other component is added by the issue that implements that component: so
-//! far, the limits (LIM-1, LIM-4, LIM-6).
+//! far, the limits (LIM-1, LIM-4, LIM-6). It also holds the adopted data publication the request
+//! path reads (SES-6.2, REC-5.3) and the read-only store of the Mergus catalog (SES-6.6).
 
 #![forbid(unsafe_code)]
 
 mod clock;
 mod identity;
 mod limits;
+mod publication;
 mod randomness;
 mod request_id;
 mod storage;
@@ -28,8 +30,10 @@ pub use limits::{
     ByteSize, CONCURRENCY_RETRY_AFTER_SECONDS, ConcurrencySlot, ExecutionLimits, LimitRejection,
     LimitedUser, PlanLimits, RequestLimits, ResultByteCount,
 };
+pub use publication::{AdoptedPublication, CatalogDocuments, ManifestId, PublicationState};
 pub use randomness::{Randomness, RandomnessError, SeededRandomness, SystemRandomness};
 pub use request_id::{RequestIdError, generate_request_id};
 pub use storage::{
-    ConditionalWrite, ObjectEntry, ObjectKey, ObjectStore, StoreError, StoredObject, Version,
+    ConditionalWrite, ObjectEntry, ObjectKey, ObjectStore, ReadOnlyStore, StoreError, StoredObject,
+    Version,
 };

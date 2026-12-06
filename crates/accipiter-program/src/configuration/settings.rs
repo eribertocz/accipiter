@@ -1,6 +1,6 @@
-//! The constraints of identity, of the API door, of the telemetry endpoint and of the limits,
-//! and the settings they build (IDN-2, IDN-9.5, IDN-11.2, IDN-12.3, IDN-12.4, API-1.4, API-2.2,
-//! API-2.6, ADM-2.12, LIM-1.1, OPS-4.1, OPS-5.1).
+//! The constraints of identity, of the API door, of the telemetry endpoint, of the limits and of
+//! the Mergus catalog, and the settings they build (IDN-2, IDN-9.5, IDN-11.2, IDN-12.3, IDN-12.4,
+//! API-1.4, API-2.2, API-2.6, ADM-2.12, LIM-1.1, OPS-4.1, OPS-5.1, SES-6.2).
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -15,6 +15,7 @@ use toml::{Table, Value};
 use super::form::{development_mode, door_enabled, table_at};
 use super::limits::lane_limits;
 use super::merged::Found;
+use super::mergus::{MergusSettings, mergus};
 use super::problem::Problem;
 use crate::telemetry::{EndpointProblem, OtlpEndpoint};
 
@@ -29,8 +30,12 @@ pub struct Configuration {
     /// (OPS-5.1).
     pub telemetry: Option<OtlpEndpoint>,
     /// `secrets.directory`: the secrets directory (OPS-4.1). It is required when an issuer
-    /// declares introspection, whose client secret it holds (IDN-9.5).
+    /// declares introspection, whose client secret it holds (IDN-9.5), and with `[mergus]`,
+    /// whose credentials it holds.
     pub secrets_directory: Option<PathBuf>,
+    /// The Mergus catalog whose publication is adopted at start-up, if `[mergus]` is declared
+    /// (SES-6.2).
+    pub mergus: Option<MergusSettings>,
 }
 
 /// Builds the settings of a merged configuration whose form is valid.
@@ -44,6 +49,7 @@ pub fn build(table: &Table) -> Result<Configuration, Vec<Found>> {
     let metadata = metadata(table, identity.as_ref(), &mut found);
     let door = door(table, metadata, &mut found);
     let telemetry = telemetry(table, &mut found);
+    let mergus = mergus(table, &mut found);
     let secrets_directory = secrets_directory(table, identity.as_ref(), &mut found);
     // The limits are only checked here: the request path hands them to the core.
     let limits = lane_limits(table, &mut found);
@@ -53,13 +59,15 @@ pub fn build(table: &Table) -> Result<Configuration, Vec<Found>> {
             door,
             telemetry,
             secrets_directory,
+            mergus,
         }),
         _ => Err(found),
     }
 }
 
 /// `secrets.directory`; `required` when an issuer of `identity` declares introspection, whose
-/// client secret is read from it (IDN-9.5, OPS-4.1a, ADM-2.9).
+/// client secret is read from it (IDN-9.5, OPS-4.1a, ADM-2.9), or when `[mergus]` is declared,
+/// whose credentials are read from it (SES-6.2).
 fn secrets_directory(
     table: &Table,
     identity: Option<&IdentitySettings>,
@@ -75,7 +83,8 @@ fn secrets_directory(
             .iter()
             .any(|issuer| issuer.introspection_secret().is_some())
     });
-    if introspects && directory.is_none() {
+    let reads_mergus = table_at(table, "mergus").is_some();
+    if (introspects || reads_mergus) && directory.is_none() {
         found.push(("secrets.directory".to_owned(), Problem::Required));
     }
     directory

@@ -5,6 +5,7 @@ mod form;
 mod key_path;
 mod limits;
 mod merged;
+mod mergus;
 mod problem;
 mod report;
 mod schema;
@@ -13,6 +14,7 @@ mod validation;
 
 #[cfg(test)]
 pub use limits::GENERAL_LIMITS;
+pub use mergus::MergusSettings;
 pub use report::{check, load};
 pub use schema::reference as reference_schema;
 pub use settings::Configuration;
