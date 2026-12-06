@@ -98,3 +98,4 @@ new decision supersedes it.
 | 0080 | [Messages of two DuckDB executor codes](0080-exd-messages.md) | Specification author (technical decision, FLU-11.1), 2026-12-06 | ERR-1.10, EXD-4.7, EXD-4.10 |
 | 0081 | [Tables a DuckDB request scans without reading columns](0081-duckdb-attach-unread-tables.md) | Specification author (technical decision, FLU-11.1), 2026-12-06 | EXD-4.1 |
 | 0082 | [Details of the model registry](0082-model-registry-details.md) | Specification author (technical decision, FLU-11.1), 2026-12-06 | ADM-3.1, ADM-3.2, ADM-3.3, ADM-3.4, ADM-3.5 |
+| 0083 | [Menura runtime codes and the record of a rejected request](0083-runtime-codes-and-admin-rejections.md) | Specification author (technical decision, FLU-11.1), 2026-12-06 | ERR-1.3, AUD-2.2 |
