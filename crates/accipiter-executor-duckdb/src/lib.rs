@@ -65,4 +65,5 @@ pub use publication::{
 pub use request::ExecutionRequest;
 pub use secret::SecretText;
 pub use settings::{Deployment, ExecutorMode, ExecutorSettings, InProcessNotAllowed, Recycling};
+pub use sources::check_source;
 pub use worker::{WorkerExit, serve};

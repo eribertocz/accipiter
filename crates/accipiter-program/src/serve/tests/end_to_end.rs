@@ -59,7 +59,7 @@ fn present(path: PathBuf, what: &str) -> Option<PathBuf> {
     None
 }
 
-fn conformance_model() -> Option<PathBuf> {
+pub(super) fn conformance_model() -> Option<PathBuf> {
     let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/upstream/menura")
         .join(MENURA_COMMIT)

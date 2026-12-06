@@ -62,8 +62,8 @@ impl fmt::Display for ExchangeFailure {
 
 impl std::error::Error for ExchangeFailure {}
 
-/// The whole body of one export request.
-struct FullBody(Option<Bytes>);
+/// The whole body of one request: of an export, and of `accipiter admin` (ADM-1.4).
+pub struct FullBody(pub Option<Bytes>);
 
 impl Body for FullBody {
     type Data = Bytes;

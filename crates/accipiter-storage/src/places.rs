@@ -5,8 +5,9 @@
 //! only (OPS-2.3, OPS-2.7). An `s3://` place is reached through the one [`S3Endpoint`] of the configuration;
 //! a local place is a directory. Opening the places checks that the seals place shares no bucket
 //! and no credentials with any other ([`Places::open`], OPS-2.1). Each place keeps its own size
-//! cap ([`Fill`], OPS-2.6). [`probe_conditional_writes`] checks at start-up that the durable
-//! place honors "only if absent" (OPS-2.3).
+//! cap ([`Fill`], OPS-2.6). [`open_place`] opens one place alone, for the read-only checks of
+//! `accipiter check --connect` (ADM-2.4a). [`probe_conditional_writes`] checks at start-up that
+//! the durable place honors "only if absent" (OPS-2.3).
 //!
 //! No failure carries a credential, an object content or a message of the store (ENG-3.10).
 
@@ -29,6 +30,6 @@ pub use declaration::{
 };
 pub use error::{Shared, StorageCode, StorageError};
 pub use interface::ObjectPlace;
-pub use open::Places;
+pub use open::{Places, open_place};
 pub use place::Place;
 pub use probe::{PROBE_PREFIX, probe_conditional_writes};

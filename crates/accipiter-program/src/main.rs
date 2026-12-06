@@ -5,8 +5,10 @@
 
 #![forbid(unsafe_code)]
 
+mod admin;
 mod command_line;
 mod configuration;
+mod connect;
 mod events;
 mod explain;
 mod serve;
@@ -47,7 +49,8 @@ fn main() -> ExitCode {
 }
 
 /// Run the command the arguments name. `check` only reads the files given: no network, no
-/// secret, no file written (ADM-1.5, ADM-2.4).
+/// secret, no file written (ADM-1.5, ADM-2.4); `check --connect` also reads each target it
+/// checks, and writes nothing (ADM-2.4a).
 fn run(arguments: impl IntoIterator<Item = std::ffi::OsString>) -> Outcome {
     match command_line::parse(arguments) {
         Ok(Command::Check(files)) => {
@@ -58,6 +61,8 @@ fn run(arguments: impl IntoIterator<Item = std::ffi::OsString>) -> Outcome {
                 status,
             }
         }
+        Ok(Command::CheckConnect(files)) => connect::run(&files),
+        Ok(Command::Admin(command)) => admin::run(&command),
         Ok(Command::Serve(files)) => serve::run(&files),
         Ok(Command::Explain { files, token_file }) => explain::run(&files, &token_file),
         Ok(Command::NotYetAvailable(later)) => Outcome {

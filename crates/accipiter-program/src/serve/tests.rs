@@ -16,6 +16,8 @@ use accipiter_storage::places::{
 
 use super::*;
 
+mod administration;
+mod connect;
 mod end_to_end;
 use crate::configuration::{BUSINESS_TIME_ZONE, GENERAL_LIMITS, MERGUS_CATALOG, STARTUP_KEYS};
 

@@ -115,6 +115,31 @@ impl Places {
     }
 }
 
+/// Opens only the place `kind` of `declaration`, as [`Places::open`] opens it, without the
+/// seals check: the read-only check of one place by `accipiter check --connect` (ADM-2.4a).
+/// Nothing is written: its credentials are read and its objects listed.
+///
+/// # Errors
+///
+/// [`StorageError::Declaration`] when an `s3://` place has no `[storage.s3]`;
+/// [`StorageError::Secret`] when its credentials cannot be read; [`StorageError::Unavailable`]
+/// when it cannot be reached or listed.
+pub async fn open_place(
+    kind: PlaceKind,
+    declaration: &StorageDeclaration,
+    secrets: &SecretsDirectory,
+    clock: Arc<dyn Clock>,
+) -> Result<Place, StorageError> {
+    let places = declaration.places();
+    let (_, place) = places
+        .iter()
+        .find(|(declared, _)| *declared == kind)
+        .ok_or(StorageError::Unavailable { place: kind })?;
+    let target = target(kind, place, declaration.s3.as_ref(), secrets)?;
+    let store = store(kind, target, declaration.s3.as_ref(), &clock)?;
+    Place::open(kind, store, place.max_bytes).await
+}
+
 /// Reads what reaching the place `kind` needs: its credentials, or its canonical directory.
 fn target<'declaration>(
     kind: PlaceKind,
