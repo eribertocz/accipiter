@@ -100,4 +100,4 @@ new decision supersedes it.
 | 0082 | [Details of the model registry](0082-model-registry-details.md) | Specification author (technical decision, FLU-11.1), 2026-12-06 | ADM-3.1, ADM-3.2, ADM-3.3, ADM-3.4, ADM-3.5 |
 | 0083 | [Menura runtime codes and the record of a rejected request](0083-runtime-codes-and-admin-rejections.md) | Specification author (technical decision, FLU-11.1), 2026-12-06 | ERR-1.3, AUD-2.2 |
 | 0084 | [Which response time the clock check of start-up reads](0084-clock-check-date-header.md) | Specification author (technical decision, FLU-11.1), 2026-12-06 | OPS-1.4 |
-| 0085 | [Start and end records of an administration action](0085-admin-record-phases.md) | Specification author (technical decision, FLU-11.1), 2026-12-06 | ADM-1.2, AUD-3.5 |
+| 0085 | [Administration records and the codes of `check --connect`](0085-admin-record-phases.md) | Specification author (technical decision, FLU-11.1), 2026-12-06 | ADM-1.2, ADM-2.4a, AUD-3.5 |
