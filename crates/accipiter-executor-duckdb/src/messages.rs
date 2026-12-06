@@ -5,9 +5,12 @@
 //! publication it must read. No message has a field for the token, the identity, the security
 //! context or the original request, and every message refuses unknown fields.
 
+use accipiter_ports::ExecutionLimits;
 use serde::{Deserialize, Serialize};
 
+use crate::plan::PlanParameter;
 use crate::preparation::Preparation;
+use crate::publication::PublicationSources;
 
 /// A message from the main process to a worker process.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -17,6 +20,8 @@ pub enum Order {
     Start(StartOrder),
     /// Execute one query (EXD-1.2).
     Query(WorkerQuery),
+    /// Interrupt the query being executed, if any (EXD-6.3).
+    Cancel,
 }
 
 /// The first message to a worker process: the engine version the main process expects and the
@@ -36,26 +41,37 @@ pub struct StartOrder {
 pub struct WorkerQuery {
     /// The SQL of the plan, as Menura delivered it (REC-1.3).
     pub sql: String,
-    /// The typed parameters of the plan, in order, as Menura delivered them.
-    pub parameters: Vec<serde_json::Value>,
+    /// The typed parameters of the plan, as Menura delivered them (REC-1.3).
+    pub parameters: Vec<PlanParameter>,
     /// The effective limits of the execution (LIM-1.1).
     pub limits: EffectiveLimits,
-    /// The data publication the query reads.
-    pub publication: String,
+    /// The data publication the query reads, and the databases attached for it (EXD-4).
+    pub publication: PublicationSources,
 }
 
 /// The effective limits of one execution (LIM-1.1): timeout, rows, bytes and memory.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EffectiveLimits {
-    /// The timeout, in seconds.
-    pub timeout_seconds: u64,
+    /// The timeout, in milliseconds.
+    pub timeout_ms: u64,
     /// The maximum number of rows of the result.
     pub max_rows: u64,
     /// The maximum size of the result, in bytes.
     pub max_result_bytes: u64,
     /// The memory cap, in bytes.
     pub memory_bytes: u64,
+}
+
+impl From<&ExecutionLimits> for EffectiveLimits {
+    fn from(limits: &ExecutionLimits) -> Self {
+        Self {
+            timeout_ms: u64::try_from(limits.timeout().as_millis()).unwrap_or(u64::MAX),
+            max_rows: limits.max_rows(),
+            max_result_bytes: limits.max_result_bytes().bytes(),
+            memory_bytes: limits.worker_memory().bytes(),
+        }
+    }
 }
 
 /// A message from a worker process to the main process. The rows of a result are not
@@ -93,15 +109,31 @@ pub enum StartRefusal {
     Preparation,
 }
 
-/// Why a query failed inside a worker process. It carries no message of the engine.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// Why a query failed inside a worker process.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum QueryFailure {
-    /// The query has parameters, which are bound from the next version of the executor on
-    /// (EXD-5.1 to EXD-5.3).
-    ParametersNotYetBound,
-    /// The engine failed.
-    Engine,
+    /// A parameter cannot be converted (EXD-5.3).
+    ParameterType,
+    /// The SQL is not a single read query (EXD-5.7).
+    NotAQuery,
+    /// A source cannot be read (EXD-6.7, EXD-4.13).
+    SourceUnavailable,
+    /// A source is not of the type the manifest declares (EXD-4.10).
+    SourceEngineMismatch,
+    /// The query exceeded the memory cap and the temporary disk (EXD-6.4); `healthy` tells
+    /// whether the engine still answers.
+    ResourcesExceeded {
+        /// Whether the engine still answers a query.
+        healthy: bool,
+    },
+    /// The query was interrupted on request (EXD-6.3).
+    Interrupted,
+    /// The SQL raised a runtime code of Menura (EXD-6.5, Menura EXE-5.3).
+    Runtime(String),
+    /// Any other error of the engine, with its original message, which goes only to the
+    /// restricted technical log (EXD-6.5, EXD-6.6).
+    Engine(String),
 }
 
 #[cfg(test)]
@@ -111,14 +143,21 @@ mod tests {
     fn query() -> WorkerQuery {
         WorkerQuery {
             sql: "SELECT 1".to_owned(),
-            parameters: vec![serde_json::json!({"type": "integer", "value": 1})],
+            parameters: vec![PlanParameter {
+                position: 1,
+                logical_type: crate::logical_type::LogicalType::Text,
+                value: serde_json::json!("x"),
+            }],
             limits: EffectiveLimits {
-                timeout_seconds: 30,
+                timeout_ms: 30_000,
                 max_rows: 1_000_000,
                 max_result_bytes: 512 << 20,
                 memory_bytes: 4 << 30,
             },
-            publication: "publication-7".to_owned(),
+            publication: PublicationSources {
+                publication: "publication-7".to_owned(),
+                databases: Vec::new(),
+            },
         }
     }
 
@@ -134,12 +173,7 @@ mod tests {
             .collect();
         assert_eq!(
             limits,
-            [
-                "max_result_bytes",
-                "max_rows",
-                "memory_bytes",
-                "timeout_seconds"
-            ]
+            ["max_result_bytes", "max_rows", "memory_bytes", "timeout_ms"]
         );
     }
 

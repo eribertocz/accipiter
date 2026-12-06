@@ -96,3 +96,5 @@ new decision supersedes it.
 | 0078 | [`CC0-1.0` for `tiny-keccak` only](0078-tiny-keccak-license.md) | Specification author (technical decision, FLU-11.1), 2026-12-06 | TEC-6.2, TEC-6.3 |
 | 0079 | [Under which name a DuckDB source is attached](0079-duckdb-attach-names.md) | Specification author (technical decision, FLU-11.1), 2026-12-06 | EXD-3.6, EXD-4.1, EXD-4.9, EXD-4.11 |
 | 0080 | [Messages of two DuckDB executor codes](0080-exd-messages.md) | Specification author (technical decision, FLU-11.1), 2026-12-06 | ERR-1.10, EXD-4.7, EXD-4.10 |
+| 0081 | [Tables a DuckDB request scans without reading columns](0081-duckdb-attach-unread-tables.md) | Specification author (technical decision, FLU-11.1), 2026-12-06 | EXD-4.1 |
+| 0082 | [Details of the model registry](0082-model-registry-details.md) | Specification author (technical decision, FLU-11.1), 2026-12-06 | ADM-3.1, ADM-3.2, ADM-3.3, ADM-3.4, ADM-3.5 |

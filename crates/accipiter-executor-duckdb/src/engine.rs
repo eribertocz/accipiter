@@ -2,11 +2,18 @@
 //! version (EXD-2.2), and prepared in the order of EXD-3.2 on an in-memory database in which
 //! nothing is created (EXD-3.6).
 
-use arrow::array::RecordBatch;
-use duckdb::{Config, Connection};
+use std::sync::Arc;
 
-use crate::messages::QueryFailure;
+use arrow::array::RecordBatch;
+use duckdb::{Config, Connection, InterruptHandle, params_from_iter};
+
+use crate::engine_error::classify_engine_error;
+use crate::messages::{QueryFailure, WorkerQuery};
+use crate::parameters::bound_values;
 use crate::preparation::{Preparation, Step};
+use crate::publication::PublicationSources;
+use crate::sources::{attach_all, detach_all};
+use crate::statement::check_single_read_query;
 
 /// The version of the engine compiled into this build, as the engine reports it (EXD-2.1,
 /// EXD-2.2): that of the `duckdb` release Menura pins (TEC-3).
@@ -24,6 +31,7 @@ pub enum OpenFailure {
 /// A prepared engine.
 pub struct Engine {
     connection: Connection,
+    attached: Option<PublicationSources>,
 }
 
 impl std::fmt::Debug for Engine {
@@ -49,7 +57,10 @@ impl Engine {
             .map_err(|_| OpenFailure::Preparation)?;
         let connection =
             Connection::open_in_memory_with_flags(config).map_err(|_| OpenFailure::Preparation)?;
-        let engine = Self { connection };
+        let engine = Self {
+            connection,
+            attached: None,
+        };
         let version = engine.version().map_err(|_| OpenFailure::Preparation)?;
         if version != expected_version {
             return Err(OpenFailure::EngineVersion(version));
@@ -75,29 +86,69 @@ impl Engine {
             })
     }
 
-    /// Executes `sql` with no parameter and hands each Arrow batch of the result to `deliver`,
-    /// in order.
+    /// A handle that interrupts the query being executed, from another thread (EXD-6.3).
+    #[must_use]
+    pub fn interrupt_handle(&self) -> Arc<InterruptHandle> {
+        self.connection.interrupt_handle()
+    }
+
+    /// Executes `query` and hands each Arrow batch of its result to `deliver`, in order, as the
+    /// engine produces it (EXD-5.4).
+    ///
+    /// The SQL is checked to be a single read query (EXD-5.7), the parameters are converted
+    /// (EXD-5.2, EXD-5.3), the databases of the publication are attached (EXD-4), and the SQL
+    /// is prepared as it is, its parameters bound by position (EXD-5.1).
     ///
     /// # Errors
     ///
-    /// [`QueryFailure::Engine`] when the engine fails, and the error of `deliver`, which stops
-    /// the execution.
+    /// [`ExecutionStop::Failed`] with the reason of EXD-4 to EXD-6, and the error of `deliver`,
+    /// which stops the execution.
     pub fn execute<E>(
-        &self,
-        sql: &str,
+        &mut self,
+        query: &WorkerQuery,
         deliver: &mut impl FnMut(RecordBatch) -> Result<(), E>,
     ) -> Result<(), ExecutionStop<E>> {
+        let failed = ExecutionStop::Failed;
+        check_single_read_query(&query.sql).map_err(|_| failed(QueryFailure::NotAQuery))?;
+        let values =
+            bound_values(&query.parameters).map_err(|_| failed(QueryFailure::ParameterType))?;
+        self.attach(&query.publication).map_err(failed)?;
         let mut statement = self
             .connection
-            .prepare(sql)
-            .map_err(|_| ExecutionStop::Failed(QueryFailure::Engine))?;
+            .prepare(&query.sql)
+            .map_err(|error| failed(self.classify(&error)))?;
         let batches = statement
-            .query_arrow([])
-            .map_err(|_| ExecutionStop::Failed(QueryFailure::Engine))?;
+            .stream_arrow(params_from_iter(values))
+            .map_err(|error| failed(self.classify(&error)))?;
         for batch in batches {
+            let batch = batch.map_err(|error| failed(self.classify(&error)))?;
             deliver(batch).map_err(ExecutionStop::Delivery)?;
         }
         Ok(())
+    }
+
+    /// Attaches the databases of `sources`, unless they are those attached already (EXD-4.8).
+    fn attach(&mut self, sources: &PublicationSources) -> Result<(), QueryFailure> {
+        if self.attached.as_ref() == Some(sources) {
+            return Ok(());
+        }
+        if let Some(attached) = self.attached.take() {
+            detach_all(&self.connection, &attached)?;
+        }
+        attach_all(&self.connection, sources)?;
+        self.attached = Some(sources.clone());
+        Ok(())
+    }
+
+    /// The reason of an error of the engine (EXD-6.4, EXD-6.5), checking after an exhaustion
+    /// of resources whether the engine still answers.
+    fn classify(&self, error: &duckdb::Error) -> QueryFailure {
+        match classify_engine_error(&error.to_string()) {
+            QueryFailure::ResourcesExceeded { .. } => QueryFailure::ResourcesExceeded {
+                healthy: self.connection.execute_batch("SELECT 1").is_ok(),
+            },
+            failure => failure,
+        }
     }
 
     /// The connection, for the tests of the preparation.
@@ -108,7 +159,7 @@ impl Engine {
 }
 
 /// Why an execution stopped before its end.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExecutionStop<E> {
     /// The query failed.
     Failed(QueryFailure),
@@ -131,7 +182,7 @@ fn statement(step: &Step) -> String {
 }
 
 /// `text` as an SQL string literal: between single quotes, each single quote doubled.
-fn literal(text: &str) -> String {
+pub(crate) fn literal(text: &str) -> String {
     format!("'{}'", text.replace('\'', "''"))
 }
 
