@@ -148,7 +148,7 @@ impl Subscriber for Events {
 
 /// Runs `adopt` and returns the publications and the events it emitted.
 fn adopted(
-    catalog: Option<&MemoryCatalog>,
+    catalog: &MemoryCatalog,
     model: Option<&[u8]>,
 ) -> (Publications, Vec<BTreeMap<String, String>>) {
     let events = Events::default();
@@ -160,11 +160,7 @@ fn adopted(
         .build()
         .unwrap();
     let publications = tracing::subscriber::with_default(events.clone(), || {
-        runtime.block_on(adopt(
-            catalog.map(|catalog| (catalog, &environment)),
-            model,
-            &clock,
-        ))
+        runtime.block_on(adopt(catalog, &environment, model, &clock))
     });
     let events = events.0.lock().unwrap().clone();
     (publications, events)
@@ -204,7 +200,7 @@ fn ses_6_2_a_valid_manifest_is_adopted_at_start_up() {
         return;
     };
     let catalog = MemoryCatalog::published(&manifest, &schema, &state);
-    let (publications, events) = adopted(Some(&catalog), None);
+    let (publications, events) = adopted(&catalog, None);
     assert_eq!(events, Vec::<BTreeMap<String, String>>::new());
     let adopted = publications.state().require().unwrap();
     assert_eq!(
@@ -221,8 +217,11 @@ fn ses_6_2_a_valid_manifest_is_adopted_at_start_up() {
 }
 
 #[test]
-fn ses_6_2_without_a_catalog_accipiter_starts_with_no_publication_and_an_alarm() {
-    assert_rejected(&adopted(None, None), AdoptionFailure::NotConfigured);
+fn ses_6_2_an_empty_catalog_accipiter_starts_with_no_publication_and_an_alarm() {
+    assert_rejected(
+        &adopted(&MemoryCatalog::default(), None),
+        AdoptionFailure::PointerMissing,
+    );
 }
 
 #[test]
@@ -234,20 +233,14 @@ fn ses_6_2_an_invalid_manifest_a_missing_pointer_or_document_lead_to_none_and_an
         return;
     };
     let catalog = MemoryCatalog::published(&invalid, b"{}", b"{}");
-    assert_rejected(
-        &adopted(Some(&catalog), None),
-        AdoptionFailure::ManifestInvalid,
-    );
+    assert_rejected(&adopted(&catalog, None), AdoptionFailure::ManifestInvalid);
     let catalog = MemoryCatalog::published(&valid, b"{}", b"{}");
     catalog.remove("envs/prod/latest");
-    assert_rejected(
-        &adopted(Some(&catalog), None),
-        AdoptionFailure::PointerMissing,
-    );
+    assert_rejected(&adopted(&catalog, None), AdoptionFailure::PointerMissing);
     let catalog = MemoryCatalog::published(&valid, b"{}", b"{}");
     catalog.remove(STATE_KEY);
     assert_rejected(
-        &adopted(Some(&catalog), None),
+        &adopted(&catalog, None),
         AdoptionFailure::CatalogDocumentMissing,
     );
 }
@@ -262,7 +255,7 @@ fn ses_6_3_a_model_that_breaks_the_state_fails_in_strict_mode() {
     };
     let catalog = MemoryCatalog::published(&manifest, &schema, &state);
     assert_rejected(
-        &adopted(Some(&catalog), Some(&model)),
+        &adopted(&catalog, Some(&model)),
         AdoptionFailure::ModelInvalid,
     );
 }
@@ -276,7 +269,7 @@ fn ses_6_3_an_active_model_valid_against_the_state_is_adopted() {
         return;
     };
     let catalog = MemoryCatalog::published(&manifest, &schema, &state);
-    let (publications, events) = adopted(Some(&catalog), Some(&model));
+    let (publications, events) = adopted(&catalog, Some(&model));
     assert_eq!(events, Vec::<BTreeMap<String, String>>::new());
     assert!(publications.state().require().is_ok());
 }

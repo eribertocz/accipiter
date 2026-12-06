@@ -14,6 +14,8 @@ mod validation;
 
 #[cfg(test)]
 pub use limits::GENERAL_LIMITS;
+#[cfg(test)]
+pub use mergus::MERGUS_CATALOG;
 pub use mergus::MergusSettings;
 pub use report::{check, load};
 pub use schema::reference as reference_schema;

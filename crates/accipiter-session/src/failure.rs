@@ -7,8 +7,6 @@ use std::fmt;
 /// failed and never carries a key, a document or a value read from the catalog (ENG-3.10).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AdoptionFailure {
-    /// No Mergus catalog is configured (`[mergus]`), so there is no pointer to read.
-    NotConfigured,
     /// The Mergus catalog cannot be reached.
     CatalogUnavailable,
     /// The pointer `envs/<environment>/latest` does not exist.
@@ -32,7 +30,6 @@ impl AdoptionFailure {
     #[must_use]
     pub const fn reason(self) -> &'static str {
         match self {
-            Self::NotConfigured => "no Mergus catalog is configured",
             Self::CatalogUnavailable => "the Mergus catalog cannot be reached",
             Self::PointerMissing => "the pointer of the environment does not exist",
             Self::PointerInvalid => "the pointer of the environment is not valid",

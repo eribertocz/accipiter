@@ -36,3 +36,15 @@ workers = 4
 worker_memory = "4GB"
 worker_threads = 4
 worker_temp = "8GB"
+
+[mergus]
+catalog_url = "s3://mergus-catalog"
+credentials = "secret:mergus_catalog_read"
+environment = "prod"
+
+[storage.s3]
+endpoint = "https://s3.test.example"
+region = "us-east-1"
+
+[secrets]
+directory = "/run/secrets/accipiter"

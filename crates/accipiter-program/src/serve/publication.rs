@@ -27,19 +27,17 @@ const PUBLICATION_REJECTED: &str = "publication_rejected";
 
 /// Opens the Mergus catalog of `mergus`, with its credentials read from `secrets_directory`,
 /// and adopts its publication; there is no active model before the model registry (ADM-3).
+/// A catalog whose client cannot be built is a catalog that cannot be reached.
 ///
 /// # Errors
 ///
 /// [`ServeFailure::SecretsPermissions`] or [`ServeFailure::SecretInvalid`] when the credentials
 /// cannot be read from the secrets directory, as for every secret (OPS-4.1, OPS-4.1a).
 pub async fn adopt_configured(
-    mergus: Option<&MergusSettings>,
+    mergus: &MergusSettings,
     secrets_directory: Option<&Path>,
     clock: Arc<dyn Clock>,
 ) -> Result<Publications, ServeFailure> {
-    let Some(mergus) = mergus else {
-        return Ok(adopt::<MergusCatalog>(None, None, clock.as_ref()).await);
-    };
     let directory = secrets_directory.ok_or(ServeFailure::SecretInvalid)?;
     let secrets = SecretsDirectory::open(directory).map_err(|error| failure(&error))?;
     let credentials = secrets
@@ -52,21 +50,22 @@ pub async fn adopt_configured(
         Arc::clone(&clock),
     );
     let publications = match &catalog {
-        Ok(catalog) => adopt(Some((catalog, &mergus.environment)), None, clock.as_ref()).await,
+        Ok(catalog) => adopt(catalog, &mergus.environment, None, clock.as_ref()).await,
         Err(_) => rejected(AdoptionFailure::CatalogUnavailable),
     };
     Ok(publications)
 }
 
-/// Adopts the publication the pointer of the environment names in `catalog`, validating
+/// Adopts the publication the pointer of `environment` names in `catalog`, validating
 /// `active_model` against it when a model is active, at the time of `clock` (SES-6.2). A
 /// failure records the alarm and leaves no publication adopted.
 pub async fn adopt<R: ReadOnlyStore>(
-    catalog: Option<(&R, &MergusEnvironment)>,
+    catalog: &R,
+    environment: &MergusEnvironment,
     active_model: Option<&[u8]>,
     clock: &dyn Clock,
 ) -> Publications {
-    match adoptable(catalog, active_model).await {
+    match adoptable(catalog, environment, active_model).await {
         Ok(publication) => {
             let mut publications = Publications::new();
             publications.adopt(publication, clock.now_utc());
@@ -78,10 +77,10 @@ pub async fn adopt<R: ReadOnlyStore>(
 
 /// The publication, read whole and checked, with the active model valid against it.
 async fn adoptable<R: ReadOnlyStore>(
-    catalog: Option<(&R, &MergusEnvironment)>,
+    catalog: &R,
+    environment: &MergusEnvironment,
     active_model: Option<&[u8]>,
 ) -> Result<Publication, AdoptionFailure> {
-    let (catalog, environment) = catalog.ok_or(AdoptionFailure::NotConfigured)?;
     let publication = read_publication(catalog, environment).await?;
     if let Some(model) = active_model {
         validate_model(model, &publication.catalog).map_err(|_| AdoptionFailure::ModelInvalid)?;

@@ -126,7 +126,7 @@ fn serve_until_signal(configuration: Configuration) -> Result<(), ServeFailure> 
             runtime.block_on(async {
                 // Kept while serving: the state the request path reads (REC-5.3).
                 let _publications = publication::adopt_configured(
-                    configuration.mergus.as_ref(),
+                    &configuration.mergus,
                     configuration.secrets_directory.as_deref(),
                     Arc::new(SystemClock::new()),
                 )

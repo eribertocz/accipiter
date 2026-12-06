@@ -15,7 +15,7 @@ use toml::{Table, Value};
 use super::form::{development_mode, door_enabled, table_at};
 use super::limits::lane_limits;
 use super::merged::Found;
-use super::mergus::{MergusSettings, mergus};
+use super::mergus::{MergusSettings, form_findings, mergus};
 use super::problem::Problem;
 use crate::telemetry::{EndpointProblem, OtlpEndpoint};
 
@@ -29,13 +29,12 @@ pub struct Configuration {
     /// Where the general stream of observability goes; without it, nothing is exported
     /// (OPS-5.1).
     pub telemetry: Option<OtlpEndpoint>,
-    /// `secrets.directory`: the secrets directory (OPS-4.1). It is required when an issuer
-    /// declares introspection, whose client secret it holds (IDN-9.5), and with `[mergus]`,
-    /// whose credentials it holds.
+    /// `secrets.directory`: the secrets directory (OPS-4.1), required in 0.3.0 (ADM-2.9). It
+    /// holds the client secrets of introspection (IDN-9.5) and the credentials of the Mergus
+    /// catalog.
     pub secrets_directory: Option<PathBuf>,
-    /// The Mergus catalog whose publication is adopted at start-up, if `[mergus]` is declared
-    /// (SES-6.2).
-    pub mergus: Option<MergusSettings>,
+    /// The Mergus catalog whose publication is adopted at start-up (SES-6.2).
+    pub mergus: MergusSettings,
 }
 
 /// Builds the settings of a merged configuration whose form is valid.
@@ -53,21 +52,26 @@ pub fn build(table: &Table) -> Result<Configuration, Vec<Found>> {
     let secrets_directory = secrets_directory(table, identity.as_ref(), &mut found);
     // The limits are only checked here: the request path hands them to the core.
     let limits = lane_limits(table, &mut found);
-    match (identity, door, limits) {
-        (Some(identity), Some(door), Some(_)) if found.is_empty() => Ok(Configuration {
-            identity,
-            door,
-            telemetry,
-            secrets_directory,
-            mergus,
-        }),
+    if mergus.is_none() {
+        // A missing key the form check reports, when the settings are built without it.
+        form_findings(table, &mut found);
+    }
+    match (identity, door, limits, mergus) {
+        (Some(identity), Some(door), Some(_), Some(mergus)) if found.is_empty() => {
+            Ok(Configuration {
+                identity,
+                door,
+                telemetry,
+                secrets_directory,
+                mergus,
+            })
+        }
         _ => Err(found),
     }
 }
 
 /// `secrets.directory`; `required` when an issuer of `identity` declares introspection, whose
-/// client secret is read from it (IDN-9.5, OPS-4.1a, ADM-2.9), or when `[mergus]` is declared,
-/// whose credentials are read from it (SES-6.2).
+/// client secret is read from it (IDN-9.5, OPS-4.1a, ADM-2.9).
 fn secrets_directory(
     table: &Table,
     identity: Option<&IdentitySettings>,
@@ -83,8 +87,7 @@ fn secrets_directory(
             .iter()
             .any(|issuer| issuer.introspection_secret().is_some())
     });
-    let reads_mergus = table_at(table, "mergus").is_some();
-    if (introspects || reads_mergus) && directory.is_none() {
+    if introspects && directory.is_none() {
         found.push(("secrets.directory".to_owned(), Problem::Required));
     }
     directory
@@ -232,9 +235,13 @@ mod tests {
                          [doors.api.tls]\nmode = \"upstream\"\n";
 
     fn table(text: &str) -> Table {
-        format!("{text}{}", super::super::GENERAL_LIMITS)
-            .parse()
-            .unwrap()
+        format!(
+            "{text}{}{}",
+            super::super::GENERAL_LIMITS,
+            super::super::MERGUS_CATALOG
+        )
+        .parse()
+        .unwrap()
     }
 
     fn problems(text: &str) -> Vec<Found> {
