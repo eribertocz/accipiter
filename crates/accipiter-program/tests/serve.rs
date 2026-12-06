@@ -73,23 +73,46 @@ fn idn_12_4_outside_development_mode_no_warning_is_written() {
     assert_eq!(result.status, 1);
 }
 
-#[test]
-fn ops_1_6_serve_contacts_no_server_outside_the_closed_list() {
+/// An object store that counts its connections and closes each one at once.
+#[cfg(test)]
+fn counting_store() -> (
+    std::net::SocketAddr,
+    std::sync::Arc<std::sync::atomic::AtomicUsize>,
+) {
     let store = TcpListener::bind("127.0.0.1:0").expect("a local port is bound");
-    let proxy = TcpListener::bind("127.0.0.1:0").expect("a local port is bound");
-    proxy
-        .set_nonblocking(true)
-        .expect("the listener is non-blocking");
-    let store_address = store.local_addr().expect("the port is known");
+    let address = store.local_addr().expect("the port is known");
     let contacted = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let counted = std::sync::Arc::clone(&contacted);
-    // The object store of the test closes every connection at once.
     std::thread::spawn(move || {
         for stream in store.incoming() {
             counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             drop(stream);
         }
     });
+    (address, contacted)
+}
+
+/// Every proxy variable set to `proxy`, and `SystemRoot`, without which Windows cannot open a
+/// socket at all.
+#[cfg(test)]
+fn proxied(proxy: &str) -> Vec<(String, String)> {
+    let mut environment: Vec<(String, String)> = ["HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY"]
+        .iter()
+        .map(|name| ((*name).to_owned(), proxy.to_owned()))
+        .collect();
+    if let Ok(root) = std::env::var("SystemRoot") {
+        environment.push(("SystemRoot".to_owned(), root));
+    }
+    environment
+}
+
+#[test]
+fn ops_1_6_serve_contacts_no_server_outside_the_closed_list() {
+    let (store_address, contacted) = counting_store();
+    let proxy = TcpListener::bind("127.0.0.1:0").expect("a local port is bound");
+    proxy
+        .set_nonblocking(true)
+        .expect("the listener is non-blocking");
     let proxy_address = format!("http://{}", proxy.local_addr().expect("the port is known"));
     let taken = TcpListener::bind("127.0.0.1:0").expect("a local port is bound");
     let address = taken.local_addr().expect("the port is known");
@@ -104,18 +127,25 @@ fn ops_1_6_serve_contacts_no_server_outside_the_closed_list() {
     scratch.write("accipiter.toml", &configuration);
     scratch.write_secrets();
     let program = installed(scratch.path(), true);
-    let proxies = [
-        ("HTTPS_PROXY", proxy_address.as_str()),
-        ("HTTP_PROXY", proxy_address.as_str()),
-        ("ALL_PROXY", proxy_address.as_str()),
-    ];
+    let environment = proxied(&proxy_address);
+    let environment: Vec<(&str, &str)> = environment
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.as_str()))
+        .collect();
     let result = run_program(
         &program,
         scratch.path(),
         &["serve", "--config", "accipiter.toml"],
-        &proxies,
+        &environment,
     );
     assert_eq!(result.status, 1, "the store of the test does not answer");
+    // The accept thread may count the connection after the program exits.
+    for _ in 0..200 {
+        if contacted.load(std::sync::atomic::Ordering::SeqCst) > 0 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
     assert!(
         contacted.load(std::sync::atomic::Ordering::SeqCst) > 0,
         "the object store, on the closed list, is contacted: {}",
