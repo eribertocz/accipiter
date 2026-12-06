@@ -13,7 +13,7 @@ of each error class to the protocol of each door.
 
 - **ERR-1.1.** Every failure produces an error with a code. There are no errors without a code and no free-text errors.
 - **ERR-1.2.** There is a single registry of Accipiter codes, kept in this specification (`reference/error-codes.md`, generated). Each code appears once, with its class, and an automatic check MUST verify that the source code emits no code outside the registry.
-- **ERR-1.3.** Menura codes (compilation and `REXE`) are delivered with their original code and `source = "menura"`. Accipiter MUST NOT rename them or group them under a code of its own. A compilation code carries the message of its Menura diagnostic. A `REXE` code that Accipiter's own executor raises (EXD-6.1, EXE-4.2) carries the fixed message and the class of the table below, with `source = "menura"`.
+- **ERR-1.3.** Menura codes (compilation and `REXE`) are delivered with their original code and `source = "menura"`. Accipiter MUST NOT rename them or group them under a code of its own. A compilation code carries the message of its Menura diagnostic. A `REXE` code that Accipiter's own executor raises (EXD-6.1, EXE-4.2) carries the fixed message and the class of the table below, with `source = "menura"`. So does any other Menura code that the engine raises while the query runs and that the executor recognizes by its prefix (EXD-6.5): one class and one message for all of them.
 
 | Code | Class | Message |
 |---|---|---|
@@ -21,6 +21,7 @@ of each error class to the protocol of each door.
 | `REXE-02` | `timeout` | The query exceeded its time limit. |
 | `REXE-03` | `unavailable` | The time-zone data of the data store does not match the plan. |
 | `REXE-04` | `unavailable` | A table does not match its pinned version. |
+| Any other Menura code raised while the query runs (EXD-6.5) | `invalid_query` | The query failed while it ran in the data store. |
 
 - **ERR-1.4.** A published code never changes meaning and is never reused.
 - **ERR-1.5.** The message of an Accipiter error is a fixed English text per code. It MUST NOT contain: data values, filter values, SQL, physical names of tables or columns, internal addresses, file paths or the original message of the data store.
