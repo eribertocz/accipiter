@@ -92,10 +92,18 @@ client_codes! {
         "The request is malformed.";
     RecQueryOrSql => "ACC_REC_QUERY_OR_SQL", InvalidRequest,
         "The request must contain exactly one of query and sql.";
+    RecResultFormatTooLarge => "ACC_REC_RESULT_FORMAT_TOO_LARGE", ResultLimit,
+        "The result is too large for the json format; use arrow.";
+    RecResultSchemaMismatch => "ACC_REC_RESULT_SCHEMA_MISMATCH", Internal,
+        "The result does not match the plan.";
     RecNoActiveModel => "ACC_REC_NO_ACTIVE_MODEL", Unavailable,
         "No model is active.";
     RecNoDataPublication => "ACC_REC_NO_DATA_PUBLICATION", Unavailable,
         "No data publication is available.";
+    RecNoExecutor => "ACC_REC_NO_EXECUTOR", Unavailable,
+        "No executor is available for the data source.";
+    RecCancelled => "ACC_REC_CANCELLED", Cancelled,
+        "The request was cancelled.";
     AudUnavailable => "ACC_AUD_UNAVAILABLE", Unavailable,
         "The audit log is unavailable. Try again later.";
     RcpSigningUnavailable => "ACC_RCP_SIGNING_UNAVAILABLE", Unavailable,
@@ -282,6 +290,19 @@ impl ExecutionCode {
         }
     }
 }
+
+/// The class of every Menura compilation code (REC-6.4, ERR-1.3): its document has
+/// `source = "menura"` and the message of its Menura diagnostic.
+pub const COMPILATION_CLASS: ErrorClass = ErrorClass::InvalidQuery;
+
+/// The class of every Menura code raised while the query runs, other than `REXE-01` to
+/// `REXE-04` (EXD-6.5, ERR-1.3, decision 0083): its document has `source = "menura"` and
+/// [`RUNTIME_MESSAGE`].
+pub const RUNTIME_CLASS: ErrorClass = ErrorClass::InvalidQuery;
+
+/// The fixed message of every Menura code raised while the query runs, other than `REXE-01` to
+/// `REXE-04` (ERR-1.3, decision 0083).
+pub const RUNTIME_MESSAGE: &str = "The query failed while it ran in the data store.";
 
 /// A code that stops Accipiter from starting (class "Does not start" of the registry).
 ///

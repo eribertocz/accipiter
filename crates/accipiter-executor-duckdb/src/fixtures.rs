@@ -1,6 +1,7 @@
 //! Test data for the tests of other crates: a `DuckDB` database file created from a script.
-//! Only the tests of `accipiter-worker` enable this module, with the feature `fixtures`; the
-//! program never does. It lives here because only this crate names the engine (ENG-1.5).
+//! Only tests enable this module, with the feature `fixtures`: those of `accipiter-worker`
+//! and the end-to-end test of the request path in `accipiter-program`; the program itself never
+//! does. It lives here because only this crate names the engine (ENG-1.5).
 
 use std::path::Path;
 

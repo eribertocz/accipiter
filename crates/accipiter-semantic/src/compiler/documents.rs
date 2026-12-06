@@ -1,0 +1,41 @@
+//! The documents handed to Menura: the query, with the question unchanged and the pinned time
+//! zone and reference time (REC-6.1), and the security context of the identity (REC-6.2).
+
+use accipiter_contracts::documents::request::RequestForm;
+use accipiter_ports::{CompileFailure, CompileRequest, Identity};
+use serde_json::{Map, Value, json};
+
+/// The version of `menura.query` and `menura.security_context` written.
+const MENURA_CONTRACT_VERSION: &str = "1.1.0";
+
+/// The `menura.query` document of `request` (REC-6.1).
+pub(super) fn query(request: &CompileRequest<'_>) -> Result<Vec<u8>, CompileFailure> {
+    let mut document = Map::new();
+    document.insert("contract".to_owned(), json!("menura.query"));
+    document.insert(
+        "contract_version".to_owned(),
+        json!(MENURA_CONTRACT_VERSION),
+    );
+    document.insert("time_zone".to_owned(), json!(request.time_zone));
+    document.insert("reference_time".to_owned(), json!(request.reference_time));
+    match request.question {
+        RequestForm::Query(query) => {
+            document.insert("query".to_owned(), Value::Object(query.clone()))
+        }
+        RequestForm::Sql(sql) => document.insert("sql".to_owned(), json!(sql.as_str())),
+    };
+    serde_json::to_vec(&document).map_err(|_| CompileFailure::Internal)
+}
+
+/// The `menura.security_context` document of `identity`: its Menura subject, its roles and its
+/// attributes (IDN-7, REC-6.2).
+pub(super) fn security_context(identity: &Identity) -> Result<Vec<u8>, CompileFailure> {
+    let document = json!({
+        "contract": "menura.security_context",
+        "contract_version": MENURA_CONTRACT_VERSION,
+        "subject": identity.menura_subject(),
+        "roles": identity.roles,
+        "attributes": identity.attributes,
+    });
+    serde_json::to_vec(&document).map_err(|_| CompileFailure::Internal)
+}

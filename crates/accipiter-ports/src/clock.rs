@@ -1,6 +1,7 @@
 //! The clock interface: the only way the workspace obtains the time (ENG-4.2).
 
 mod instants;
+mod rfc3339;
 mod system;
 mod test_clock;
 

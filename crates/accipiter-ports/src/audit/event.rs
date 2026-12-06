@@ -4,12 +4,13 @@
 //! ticket, a credential, a key, the SQL or a value (AUD-1.4, AUD-3.3): filters are member names
 //! only, and the identity keeps the names of the attributes, never their values (AUD-3.5).
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
+use crate::{Identity, UserType};
 use accipiter_contracts::common::{Door, Lane};
 use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_contracts::{RequestId, Uuid};
-use accipiter_ports::{Identity, UserType};
 
 /// One event to record.
 #[derive(Debug, Clone, PartialEq)]
@@ -37,16 +38,28 @@ pub enum AuditEvent {
 ///
 /// It is built only from a validated [`Identity`], and keeps the names of its attributes
 /// without their values (AUD-1.4).
+///
+/// Its fields are public for the audit component, which writes them (AUD-1.5); they are built
+/// only from an [`Identity`].
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct RecordedIdentity {
-    pub(crate) issuer_id: String,
-    pub(crate) subject: String,
-    pub(crate) user_type: UserType,
-    pub(crate) actor: Option<String>,
-    pub(crate) token_id: Option<String>,
-    pub(crate) scopes: Vec<String>,
-    pub(crate) roles: Vec<String>,
-    pub(crate) attribute_names: Vec<String>,
+    /// The internal identifier of the issuer.
+    pub issuer_id: String,
+    /// The subject.
+    pub subject: String,
+    /// The kind of user.
+    pub user_type: UserType,
+    /// Who acts for the user, if anyone.
+    pub actor: Option<String>,
+    /// The `jti` of the token, if present.
+    pub token_id: Option<String>,
+    /// The names of the effective scopes.
+    pub scopes: Vec<String>,
+    /// The names of the roles.
+    pub roles: Vec<String>,
+    /// The names of the attributes, without their values (AUD-1.4).
+    pub attribute_names: Vec<String>,
 }
 
 impl From<&Identity> for RecordedIdentity {
@@ -160,19 +173,22 @@ pub enum CancelledBy {
 }
 
 /// The status of an outcome (AUD-3.5): `outcome.code` is present exactly when it is not `ok`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+///
+/// A code is a fixed text of Accipiter or a code of Menura, such as a compilation code
+/// (REC-11.1).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Status {
     /// `ok`.
     Ok,
     /// `error`, with the exact code.
     Error {
         /// The exact code.
-        code: &'static str,
+        code: Cow<'static, str>,
     },
     /// `cancelled`, with the code and who cancelled.
     Cancelled {
         /// The code.
-        code: &'static str,
+        code: Cow<'static, str>,
         /// Who cancelled.
         by: CancelledBy,
     },
@@ -249,7 +265,7 @@ pub enum SystemAction {
 }
 
 /// A `system` event and its outcome.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SystemEvent {
     /// The event.
     pub action: SystemAction,

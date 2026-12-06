@@ -7,12 +7,11 @@ use tokio::sync::Mutex;
 
 use accipiter_contracts::RequestId;
 use accipiter_ports::{
-    Clock, ConditionalWrite, ObjectKey, ObjectStore, Randomness, generate_request_id,
+    AuditError, AuditEvent, AuditTrail, Clock, ConditionalWrite, ObjectKey, ObjectStore,
+    PortFuture, Randomness, RecordPosition, generate_request_id,
 };
 
 use crate::chain::{self, Position};
-use crate::error::AuditError;
-use crate::event::AuditEvent;
 use crate::record;
 
 /// The state of the chain, held while a record is written so that records get consecutive
@@ -28,8 +27,8 @@ struct Chain {
 
 /// How a write at the current position ended.
 enum Written {
-    /// The store confirmed the record.
-    Confirmed,
+    /// The store confirmed the record, at this position.
+    Confirmed(RecordPosition),
     /// The position already held the record of an earlier attempt whose confirmation was lost;
     /// the chain moved past it and the record was not written.
     EarlierAttempt,
@@ -107,22 +106,23 @@ impl<S: ObjectStore, C: Clock> AuditLog<S, C> {
         self.ensure_started(&mut chain).await
     }
 
-    /// Records `event` and returns once the store confirms it (AUD-1.1). The start-up record
-    /// is retried first while it is not confirmed (AUD-3.5).
+    /// Records `event` and returns once the store confirms it (AUD-1.1), with where the record
+    /// is: what a receipt links to (RCP-2.9). The start-up record is retried first while it is
+    /// not confirmed (AUD-3.5).
     ///
     /// # Errors
     ///
     /// [`AuditError::Unavailable`] when the store does not confirm the record or the start-up
     /// record (AUD-1.2): the event is then not recorded, and the next record takes its
     /// position. [`AuditError::Internal`] when the record cannot be written as canonical JSON.
-    pub async fn record(&self, event: &AuditEvent) -> Result<(), AuditError> {
+    pub async fn record(&self, event: &AuditEvent) -> Result<RecordPosition, AuditError> {
         let body = record::body(event)?;
         let mut chain = self.chain.lock().await;
         self.ensure_started(&mut chain).await?;
         match self.write(&mut chain, body.clone()).await? {
-            Written::Confirmed => Ok(()),
+            Written::Confirmed(position) => Ok(position),
             Written::EarlierAttempt => match self.write(&mut chain, body).await? {
-                Written::Confirmed => Ok(()),
+                Written::Confirmed(position) => Ok(position),
                 Written::EarlierAttempt => Err(self.unavailable()),
             },
         }
@@ -143,8 +143,13 @@ impl<S: ObjectStore, C: Clock> AuditLog<S, C> {
         body: Map<String, Value>,
     ) -> Result<Written, AuditError> {
         let sealed = chain::seal(body, &self.chain_id, &chain.next, self.clock.now_utc())?;
+        let position = RecordPosition {
+            chain_id: self.chain_id.to_string(),
+            seq: chain.next.seq,
+            hash: sealed.hash.clone(),
+        };
         let written = match self.store.create(&sealed.key, sealed.bytes).await {
-            Ok(ConditionalWrite::Written(_)) => Written::Confirmed,
+            Ok(ConditionalWrite::Written(_)) => Written::Confirmed(position),
             Ok(ConditionalWrite::Rejected) => {
                 let hash = self.earlier_attempt(&sealed.key, &chain.next).await?;
                 chain.next = chain.next.after(hash);
@@ -180,5 +185,15 @@ impl<S: ObjectStore, C: Clock> AuditLog<S, C> {
     fn unavailable(&self) -> AuditError {
         self.ready.store(false, Ordering::Release);
         AuditError::Unavailable
+    }
+}
+
+/// The audit log as the request path writes to it (AUD-1.5).
+impl<S: ObjectStore, C: Clock> AuditTrail for AuditLog<S, C> {
+    fn record<'a>(
+        &'a self,
+        event: &'a AuditEvent,
+    ) -> PortFuture<'a, Result<RecordPosition, AuditError>> {
+        Box::pin(Self::record(self, event))
     }
 }

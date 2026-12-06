@@ -62,6 +62,22 @@ pub enum AuthenticationFailure {
     TokenInvalid,
 }
 
+/// A request that authentication refused: what the client sees and the exact code, which only
+/// the audit log receives (IDN-11.4, IDN-11.8).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Refused {
+    /// What the client sees.
+    pub(crate) failure: AuthenticationFailure,
+    /// The exact code.
+    pub(crate) code: &'static str,
+}
+
+impl Refused {
+    const fn new(failure: AuthenticationFailure, code: &'static str) -> Self {
+        Self { failure, code }
+    }
+}
+
 /// Why `POST /dev/token` issued no token (IDN-12.7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DevelopmentTokenFailure {
@@ -115,18 +131,31 @@ impl RequestPath {
         origin: IpAddr,
         presented: PresentedToken,
     ) -> Result<Identity, AuthenticationFailure> {
+        self.authenticate_exactly(request_id, origin, presented)
+            .map_err(|refused| refused.failure)
+    }
+
+    /// [`RequestPath::authenticate`], with the exact code of a rejection, for the audit log
+    /// (IDN-11.8).
+    pub(crate) fn authenticate_exactly(
+        &self,
+        request_id: &RequestId,
+        origin: IpAddr,
+        presented: PresentedToken,
+    ) -> Result<Identity, Refused> {
         let now = self.components.clock.now_monotonic();
         if let Some(retry_after_seconds) = self.brake.retry_after_seconds(origin, now) {
-            self.record(ErrorCode::IdnTooManyFailures.text(), None, request_id);
-            return Err(AuthenticationFailure::TooManyFailures {
-                retry_after_seconds,
-            });
+            let code = ErrorCode::IdnTooManyFailures.text();
+            self.record(code, None, request_id);
+            return Err(Refused::new(
+                AuthenticationFailure::TooManyFailures {
+                    retry_after_seconds,
+                },
+                code,
+            ));
         }
         let (token, proof) = match presented {
-            PresentedToken::Absent => {
-                self.record(ErrorCode::IdnTokenMissing.text(), None, request_id);
-                return Err(AuthenticationFailure::TokenMissing);
-            }
+            PresentedToken::Absent => return Err(self.missing(request_id)),
             PresentedToken::Misplaced => {
                 return Err(self.invalid(IdentityCause::TokenLocation.text(), origin, request_id));
             }
@@ -148,10 +177,7 @@ impl RequestPath {
                 }
                 Ok(validated.identity)
             }
-            Err(IdentityRejection::TokenMissing) => {
-                self.record(ErrorCode::IdnTokenMissing.text(), None, request_id);
-                Err(AuthenticationFailure::TokenMissing)
-            }
+            Err(IdentityRejection::TokenMissing) => Err(self.missing(request_id)),
             Err(rejection) => Err(self.invalid(rejection.code(), origin, request_id)),
         }
     }
@@ -177,16 +203,18 @@ impl RequestPath {
     }
 
     /// Records an invalid token: the event sink receives `code`, and the brake counts it.
-    fn invalid(
-        &self,
-        code: &'static str,
-        origin: IpAddr,
-        request_id: &RequestId,
-    ) -> AuthenticationFailure {
+    fn invalid(&self, code: &'static str, origin: IpAddr, request_id: &RequestId) -> Refused {
         self.record(code, None, request_id);
         let now = self.components.clock.now_monotonic();
         self.brake.count_failure(origin, now);
-        AuthenticationFailure::TokenInvalid
+        Refused::new(AuthenticationFailure::TokenInvalid, code)
+    }
+
+    /// Records a missing token (IDN-11.3).
+    fn missing(&self, request_id: &RequestId) -> Refused {
+        let code = ErrorCode::IdnTokenMissing.text();
+        self.record(code, None, request_id);
+        Refused::new(AuthenticationFailure::TokenMissing, code)
     }
 
     /// Whether the request path offers `POST /dev/token`: only in development mode (IDN-12.7).
