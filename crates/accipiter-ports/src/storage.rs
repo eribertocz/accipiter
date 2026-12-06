@@ -3,7 +3,7 @@
 //! `accipiter-storage` implements [`ObjectStore`] for its places; a component receives an
 //! `ObjectStore` and never depends on `accipiter-storage` (ENG-2.4). The interface writes only
 //! with a condition ("only if absent", "only if unchanged"), reads and lists: it offers no
-//! unconditional write and no deletion.
+//! unconditional write and no deletion. A place Accipiter only reads offers [`ReadOnlyStore`].
 
 mod error;
 mod key;
@@ -63,6 +63,19 @@ pub trait ObjectStore: Send + Sync {
         &self,
         prefix: Option<&ObjectKey>,
     ) -> impl Future<Output = Result<Vec<ObjectEntry>, StoreError>> + Send;
+}
+
+/// A place that is only read: the Mergus catalog, which Accipiter never writes (SES-6.6).
+pub trait ReadOnlyStore: Send + Sync {
+    /// The content of the object at `key`, or `None` when there is none.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Unavailable`] when the place cannot be reached.
+    fn read(
+        &self,
+        key: &ObjectKey,
+    ) -> impl Future<Output = Result<Option<Vec<u8>>, StoreError>> + Send;
 }
 
 /// A reference to a store is the store, so that a component can write through a place it does

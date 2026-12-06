@@ -14,7 +14,7 @@ use accipiter_storage::secrets::{SecretError, SecretName, SecretsDirectory};
 use super::ServeFailure;
 
 /// The failure of `serve` for a secret that cannot be read (ADM-2.8).
-const fn failure(error: &SecretError) -> ServeFailure {
+pub(super) const fn failure(error: &SecretError) -> ServeFailure {
     match error {
         SecretError::Permissions { .. } => ServeFailure::SecretsPermissions,
         SecretError::Invalid { .. } => ServeFailure::SecretInvalid,

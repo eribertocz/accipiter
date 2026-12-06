@@ -92,6 +92,8 @@ client_codes! {
         "The request is malformed.";
     RecQueryOrSql => "ACC_REC_QUERY_OR_SQL", InvalidRequest,
         "The request must contain exactly one of query and sql.";
+    RecNoDataPublication => "ACC_REC_NO_DATA_PUBLICATION", Unavailable,
+        "No data publication is available.";
     AudUnavailable => "ACC_AUD_UNAVAILABLE", Unavailable,
         "The audit log is unavailable. Try again later.";
     RcpSigningUnavailable => "ACC_RCP_SIGNING_UNAVAILABLE", Unavailable,

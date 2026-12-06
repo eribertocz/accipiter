@@ -4,7 +4,7 @@
 #[cfg(test)]
 mod common;
 
-use common::{GENERAL_LIMITS, Scratch, run_in};
+use common::{GENERAL_LIMITS, MERGUS_CATALOG, SECRETS_DIRECTORY, Scratch, run_in};
 
 const INVALID: &str = "ACC_ADM_CONFIG_INVALID\n";
 
@@ -39,11 +39,19 @@ allowed_origins = ["https://ceyx.test.example"]
 mode = "upstream"
 "#;
 
-/// The output of `accipiter <command> --config <file>` for a file of `text` and the general
-/// limits.
+/// The output of `accipiter <command> --config <file>` for a file of `text`, the general limits,
+/// the Mergus catalog and, unless `text` declares it, the secrets directory.
 fn report(command: &str, name: &str, text: &str) -> (String, i32) {
     let scratch = Scratch::new(name);
-    scratch.write("accipiter.toml", &format!("{text}{GENERAL_LIMITS}"));
+    let secrets = if text.contains("[secrets]") {
+        ""
+    } else {
+        SECRETS_DIRECTORY
+    };
+    scratch.write(
+        "accipiter.toml",
+        &format!("{text}{GENERAL_LIMITS}{MERGUS_CATALOG}{secrets}"),
+    );
     let result = run_in(scratch.path(), &[command, "--config", "accipiter.toml"]);
     (result.stdout, result.status)
 }
@@ -329,7 +337,7 @@ fn adm_2_9_a_problem_names_the_file_that_defines_its_key() {
     scratch.write(
         "identity.toml",
         &format!(
-            "{}{GENERAL_LIMITS}",
+            "{}{GENERAL_LIMITS}{MERGUS_CATALOG}{SECRETS_DIRECTORY}",
             identity.replace("environment = \"test\"\n", "")
         ),
     );
@@ -407,11 +415,36 @@ fn idn_9_5_introspection_is_accepted_with_the_secrets_directory() {
 }
 
 #[test]
-fn idn_9_5_introspection_without_the_secrets_directory_requires_it() {
+fn adm_2_9_without_the_secrets_directory_it_is_required() {
+    let scratch = Scratch::new("secrets-required");
+    scratch.write(
+        "accipiter.toml",
+        &format!("{}{GENERAL_LIMITS}{MERGUS_CATALOG}", with_introspection("")),
+    );
+    let result = run_in(scratch.path(), &["check", "--config", "accipiter.toml"]);
     assert_eq!(
-        check("introspection-secrets", &with_introspection("")),
+        result.stdout,
         line("secrets.directory", "required", "ADM-2.9")
     );
+}
+
+#[test]
+fn adm_2_9_the_keys_of_the_mergus_catalog_are_required() {
+    let scratch = Scratch::new("mergus-required");
+    scratch.write("accipiter.toml", &format!("{BASE}{GENERAL_LIMITS}"));
+    let result = run_in(scratch.path(), &["check", "--config", "accipiter.toml"]);
+    let expected = [
+        "mergus.catalog_url",
+        "mergus.credentials",
+        "mergus.environment",
+        "secrets.directory",
+        "storage.s3.endpoint",
+        "storage.s3.region",
+    ]
+    .map(|key| format!("accipiter.toml: {key}: required (ADM-2.9)\n"))
+    .concat();
+    assert_eq!(result.stdout, format!("{expected}{INVALID}"));
+    assert_eq!(result.status, 1);
 }
 
 #[test]

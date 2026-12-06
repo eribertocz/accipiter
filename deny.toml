@@ -61,9 +61,10 @@ deny = [
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
-# TEC-2.4, decision 0076: `duckdb` and `libduckdb-sys` at the commit of release 1.20000.2, whose
-# crates.io package has no sources for `icu`.
-allow-git = ["https://github.com/duckdb/duckdb-rs"]
+# TEC-2.4: menura-core, not on crates.io, at the exact commit of TEC-3; and, decision 0076,
+# `duckdb` and `libduckdb-sys` at the commit of release 1.20000.2, whose crates.io package has no
+# sources for `icu`.
+allow-git = ["https://github.com/duckdb/duckdb-rs", "https://github.com/eribertocz/menura"]
 
 # Approved direct dependencies (TEC-2.1 item 5, OPS-6.1).
 #
@@ -81,6 +82,7 @@ allow-git = ["https://github.com/duckdb/duckdb-rs"]
 # - hyper: TEC-3, ENG-1.6: HTTP/1.1 of the outbound HTTPS client of accipiter-identity, which reads the documents and keys of issuers (IDN-2.4, IDN-4), and of accipiter-program, which exports telemetry (OPS-5.1); and HTTP/2 and HTTP/1.1 of the server of the API door (API-2.1)
 # - hyper-rustls: TEC-3, ENG-1.6: the TLS connector of the outbound HTTPS clients of accipiter-identity (IDN-2.4, IDN-4.4) and of accipiter-program (OPS-5.1)
 # - hyper-util: TEC-3, ENG-1.6: the client and the tokio glue of the outbound HTTPS clients of accipiter-identity (IDN-2.4, IDN-4.4) and of accipiter-program (OPS-5.1); the connections of the server of the API door (API-2.1)
+# - menura-core: TEC-3, TEC-2.4, ENG-2.5: the semantic compiler, taken by git at the commit of TEC-3, only in accipiter-semantic
 # - opentelemetry: TEC-3, TEC-3.4: the OpenTelemetry API of traces, metrics and logs, without default features, only in accipiter-program (OPS-5.1)
 # - opentelemetry-http: TEC-3, TEC-3.4: only its HttpClient trait, which the OTLP exporters call on the HTTPS client of accipiter-program, without default features, only in accipiter-program (OPS-5.1, decision 0068)
 # - opentelemetry-otlp: TEC-3, TEC-3.4: the OTLP exporters over HTTP with protobuf bodies (http-proto, trace, metrics, logs), without default features, only in accipiter-program (OPS-5.1)

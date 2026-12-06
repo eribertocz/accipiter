@@ -28,9 +28,15 @@ unsafe:
 size:
     @{{run}} size "python3 scripts/ci/check_size.py"
 
-# Rust tests and the unit tests of the checks.
-test:
+# Rust tests and the unit tests of the checks. The upstream test data is fetched first.
+test: upstream
     @{{run}} test "cargo test --locked --all-targets" "python3 scripts/ci/tests/run_tests.py"
+
+# The upstream test data at the pinned commits, in `target/upstream/<project>/<commit>/`
+# (TST-3.5): the example manifests of Mergus and the conformance models of Menura. Without
+# network access it prints one skip line, or fails when `CI` is set.
+upstream:
+    @python3 scripts/ci/fetch_upstream.py
 
 # Dependency policy and the approved list (TEC-2, TEC-6, OPS-6).
 dependencies:
@@ -106,14 +112,14 @@ identity-providers:
     fi
     exit "$status"
 
-# The conditional writes of OPS-2.3 and the records of the audit log (AUD-1.6, decision 0071)
-# against a real S3-compatible server (TST-3.6). It runs when
-# the container `accipiter-object-storage` is running, with the bucket `accipiter-durable`, as
-# the `object-storage` job of CI starts it, and reads the address and the credentials of the
-# server from `ACCIPITER_TEST_S3_ENDPOINT`, `ACCIPITER_TEST_S3_ACCESS_KEY_ID` and
-# `ACCIPITER_TEST_S3_SECRET_ACCESS_KEY`. Otherwise it prints one skip line, or fails when `CI`
+# The conditional writes of OPS-2.3, the records of the audit log (AUD-1.6, decision 0071) and
+# the reading of a publication from the Mergus catalog (SES-6.2) against a real S3-compatible
+# server (TST-3.6). It runs when the container `accipiter-object-storage` is running, with the
+# buckets `accipiter-durable` and `mergus-catalog`, as the `object-storage` job of CI starts it,
+# and reads the address and the credentials of the server from `ACCIPITER_TEST_S3_ENDPOINT`,
+# `ACCIPITER_TEST_S3_ACCESS_KEY_ID` and `ACCIPITER_TEST_S3_SECRET_ACCESS_KEY`. Otherwise it prints one skip line, or fails when `CI`
 # is set, since in CI the container is always started.
-object-storage:
+object-storage: upstream
     #!/usr/bin/env bash
     set -uo pipefail
     running="$(docker inspect --format '{{{{.State.Running}}' accipiter-object-storage 2>/dev/null)"
@@ -126,7 +132,7 @@ object-storage:
         echo "skip object-storage ($reason)"
         exit 0
     fi
-    {{run}} object-storage "cargo test --locked -p accipiter-storage --test object_storage -- --ignored" "cargo test --locked -p accipiter-program --test audit_object_storage -- --ignored"
+    {{run}} object-storage "cargo test --locked -p accipiter-storage --test object_storage -- --ignored" "cargo test --locked -p accipiter-program --test audit_object_storage -- --ignored" "cargo test --locked -p accipiter-program --test mergus_object_storage -- --ignored"
 
 # The traceability table of the version in progress, in `target/traceability.md`, never
 # committed (TST-1.4, CFS-6.3).

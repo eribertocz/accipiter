@@ -1,6 +1,7 @@
-//! The constraints of identity, of the API door, of the telemetry endpoint, of the limits and of
-//! the executor, and the settings they build (IDN-2, IDN-9.5, IDN-11.2, IDN-12.3, IDN-12.4,
-//! API-1.4, API-2.2, API-2.6, ADM-2.12, LIM-1.1, OPS-4.1, OPS-5.1, EXD-1.6).
+//! The constraints of identity, of the API door, of the telemetry endpoint, of the limits, of
+//! the executor and of the Mergus catalog, and the settings they build (IDN-2, IDN-9.5, IDN-11.2,
+//! IDN-12.3, IDN-12.4, API-1.4, API-2.2, API-2.6, ADM-2.12, LIM-1.1, OPS-4.1, OPS-5.1, EXD-1.6,
+//! SES-6.2).
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -16,6 +17,7 @@ use toml::{Table, Value};
 use super::form::{development_mode, door_enabled, table_at};
 use super::limits::lane_limits;
 use super::merged::Found;
+use super::mergus::{MergusSettings, form_findings, mergus};
 use super::problem::Problem;
 use crate::telemetry::{EndpointProblem, OtlpEndpoint};
 
@@ -29,9 +31,12 @@ pub struct Configuration {
     /// Where the general stream of observability goes; without it, nothing is exported
     /// (OPS-5.1).
     pub telemetry: Option<OtlpEndpoint>,
-    /// `secrets.directory`: the secrets directory (OPS-4.1). It is required when an issuer
-    /// declares introspection, whose client secret it holds (IDN-9.5).
+    /// `secrets.directory`: the secrets directory (OPS-4.1), required in 0.3.0 (ADM-2.9). It
+    /// holds the client secrets of introspection (IDN-9.5) and the credentials of the Mergus
+    /// catalog.
     pub secrets_directory: Option<PathBuf>,
+    /// The Mergus catalog whose publication is adopted at start-up (SES-6.2).
+    pub mergus: MergusSettings,
 }
 
 /// Builds the settings of a merged configuration whose form is valid.
@@ -45,19 +50,27 @@ pub fn build(table: &Table) -> Result<Configuration, Vec<Found>> {
     let metadata = metadata(table, identity.as_ref(), &mut found);
     let door = door(table, metadata, &mut found);
     let telemetry = telemetry(table, &mut found);
+    let mergus = mergus(table, &mut found);
     let secrets_directory = secrets_directory(table, identity.as_ref(), &mut found);
     // The limits are only checked here: the request path hands them to the core.
     let limits = lane_limits(table, &mut found);
     // The executor is checked here, so that a mode EXD-1.6 forbids stops the start; its
     // settings are handed to it when `serve` starts it.
     let executor: Option<ExecutorSettings> = super::executor::executor(table, &mut found);
-    match (identity, door, limits.zip(executor)) {
-        (Some(identity), Some(door), Some(_)) if found.is_empty() => Ok(Configuration {
-            identity,
-            door,
-            telemetry,
-            secrets_directory,
-        }),
+    if mergus.is_none() {
+        // A missing key the form check reports, when the settings are built without it.
+        form_findings(table, &mut found);
+    }
+    match (identity, door, limits.zip(executor), mergus) {
+        (Some(identity), Some(door), Some(_), Some(mergus)) if found.is_empty() => {
+            Ok(Configuration {
+                identity,
+                door,
+                telemetry,
+                secrets_directory,
+                mergus,
+            })
+        }
         _ => Err(found),
     }
 }
@@ -227,9 +240,13 @@ mod tests {
                          [doors.api.tls]\nmode = \"upstream\"\n";
 
     fn table(text: &str) -> Table {
-        format!("{text}{}", super::super::GENERAL_LIMITS)
-            .parse()
-            .unwrap()
+        format!(
+            "{text}{}{}",
+            super::super::GENERAL_LIMITS,
+            super::super::MERGUS_CATALOG
+        )
+        .parse()
+        .unwrap()
     }
 
     fn problems(text: &str) -> Vec<Found> {

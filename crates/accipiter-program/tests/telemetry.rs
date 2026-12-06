@@ -4,7 +4,7 @@
 #[cfg(test)]
 mod common;
 
-use common::{GENERAL_LIMITS, Scratch, run_in};
+use common::{GENERAL_LIMITS, MERGUS_CATALOG, SECRETS_DIRECTORY, Scratch, run_in};
 
 const BASE: &str = "environment = \"test\"\n[identity]\nresource = \"https://a.test.example\"\n\
                     [doors.api]\nenabled = true\nlisten = \"127.0.0.1:0\"\n\
@@ -23,8 +23,10 @@ fn run_with_endpoint(
     endpoint: &str,
 ) -> common::Run {
     let scratch = Scratch::new(name);
-    let text =
-        format!("{configuration}[telemetry]\notlp_endpoint = \"{endpoint}\"\n{GENERAL_LIMITS}");
+    let text = format!(
+        "{configuration}[telemetry]\notlp_endpoint = \"{endpoint}\"\n\
+         {GENERAL_LIMITS}{MERGUS_CATALOG}{SECRETS_DIRECTORY}"
+    );
     scratch.write("accipiter.toml", &text);
     run_in(scratch.path(), &[command, "--config", "accipiter.toml"])
 }

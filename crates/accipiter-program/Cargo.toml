@@ -43,5 +43,8 @@ tokio = { workspace = true, features = ["signal"] }
 toml.workspace = true
 tracing.workspace = true
 
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt"] }
+
 [lints]
 workspace = true
