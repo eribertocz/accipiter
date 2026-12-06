@@ -7,13 +7,15 @@
 //! check that a directory is private (TEC-1.7, EXD-3.5). The interface of each other component
 //! is added by the issue that implements that component: so far, the limits (LIM-1, LIM-4,
 //! LIM-6). It also holds the adopted data publication the request path reads (SES-6.2, REC-5.3)
-//! and the read-only store of the Mergus catalog (SES-6.6).
+//! and the read-only store of the Mergus catalog (SES-6.6), and the model registry with the
+//! active model the request path and the door read (ADM-3).
 
 #![forbid(unsafe_code)]
 
 mod clock;
 mod identity;
 mod limits;
+mod model_registry;
 mod private_directory;
 mod publication;
 mod randomness;
@@ -31,6 +33,10 @@ pub use identity::{
 pub use limits::{
     ByteSize, CONCURRENCY_RETRY_AFTER_SECONDS, ConcurrencySlot, ExecutionLimits, LimitRejection,
     LimitedUser, PlanLimits, RequestLimits, ResultByteCount,
+};
+pub use model_registry::{
+    Activation, ActiveModel, ActiveModelState, Administrator, ModelEntry, ModelRegistry,
+    ModelRegistryError, ModelStatus, ModelVersion, Registration,
 };
 pub use private_directory::{DirectoryNotPrivate, PrivateDirectoryCheck};
 pub use publication::{AdoptedPublication, CatalogDocuments, ManifestId, PublicationState};
