@@ -2,6 +2,8 @@
 
 #![cfg(test)]
 
+use std::sync::{Mutex, PoisonError};
+
 use serde_json::json;
 
 use super::RESOURCE;
@@ -13,6 +15,12 @@ pub const ADMIN: &str = "http://127.0.0.1:4445";
 /// The introspection endpoint of Hydra, on its admin port (RFC 7662).
 pub const INTROSPECTION_ENDPOINT: &str = "http://127.0.0.1:4445/admin/oauth2/introspect";
 
+/// Held around the delete-then-create of a client, so the tests of one binary create Hydra
+/// clients one at a time: Hydra's database rejects concurrent client creation with a
+/// serialization conflict. `cargo test` runs the test binaries one after another, so a lock
+/// of the process is enough. Other requests to Hydra are not serialized.
+static CLIENT_CREATION: Mutex<()> = Mutex::new(());
+
 /// A client-credentials client of Hydra.
 pub struct HydraClient {
     pub client_id: String,
@@ -21,7 +29,13 @@ pub struct HydraClient {
 
 impl HydraClient {
     /// Creates the client `client_id`, allowed both audiences; deletes one of an earlier run.
+    ///
+    /// Creations are serialized by `CLIENT_CREATION`. A test that panicked while holding the
+    /// lock only failed its own creation, so a poisoned lock is taken over.
     pub fn create(client_id: &str, audiences: &[&str]) -> Self {
+        let _one_at_a_time = CLIENT_CREATION
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         let existing = format!("{ADMIN}/admin/clients/{client_id}");
         Request::new("DELETE", &existing).send();
         let body = json!({
