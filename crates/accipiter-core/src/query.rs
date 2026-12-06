@@ -12,6 +12,7 @@ mod admission;
 mod delivery;
 mod failures;
 mod identification;
+mod kept;
 mod records;
 mod stream;
 
@@ -21,8 +22,8 @@ use accipiter_contracts::RequestId;
 use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_ports::{
-    ActiveModels, AuditTrail, Clock, Compiler, CurrentPublication, Executor, ReceiptIssuer,
-    RequestIdError, RequestLimits, UtcTimestamp,
+    ActiveModels, AuditTrail, Clock, Compiler, CurrentPublication, Executor, KeptReceipts,
+    ReceiptIssuer, RequestIdError, RequestLimits, UtcTimestamp,
 };
 
 use crate::RequestPath;
@@ -47,6 +48,8 @@ pub struct DataComponents {
     pub receipts: Arc<dyn ReceiptIssuer>,
     /// The audit log (stage 9, REC-11).
     pub audit: Arc<dyn AuditTrail>,
+    /// Where the receipts of the `arrow` format are kept (API-4.2).
+    pub kept_receipts: Arc<dyn KeptReceipts>,
     /// The business time zone, `business_time_zone` of the configuration (REC-2.6).
     pub business_time_zone: String,
 }
@@ -89,11 +92,24 @@ impl QueryPath {
     ///
     /// [`RequestIdError`] when no identifier can be drawn.
     pub fn receive(&self, door: Door, purpose: Purpose) -> Result<Received, RequestIdError> {
-        Ok(Received {
-            request_id: self.identity.start()?,
+        Ok(self.received(self.identity.start()?, door, purpose))
+    }
+
+    /// The request `request_id`, whose identifier the door already drew from
+    /// [`RequestPath::start`], received now at `door` for a route of `purpose` (REC-2.7).
+    #[must_use]
+    pub fn received(&self, request_id: RequestId, door: Door, purpose: Purpose) -> Received {
+        Received {
+            request_id,
             door,
             purpose,
             received_at: self.components.clock.now_utc(),
-        })
+        }
+    }
+
+    /// The first stages of the request path, which every route of a door uses (REC-3, REC-4).
+    #[must_use]
+    pub fn first_stages(&self) -> Arc<RequestPath> {
+        Arc::clone(&self.identity)
     }
 }
