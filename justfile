@@ -38,6 +38,15 @@ test: upstream
 upstream:
     @python3 scripts/ci/fetch_upstream.py
 
+# The fidelity of the DuckDB executor (EXD-8): every Menura conformance case with expected rows,
+# compiled by the command line of the pinned Menura commit, runs through the worker processes
+# and matches. Without the upstream data or a build of Menura it prints one skip line, or fails
+# when `CI` is set. CI runs it on every change, so on every change of Menura, of DuckDB or of
+# the Rust client (EXD-8.2).
+fidelity: upstream
+    @python3 scripts/ci/fidelity_plans.py
+    @{{run}} fidelity "cargo test --locked -p accipiter-worker --test fidelity -- --ignored --nocapture"
+
 # Dependency policy and the approved list (TEC-2, TEC-6, OPS-6).
 dependencies:
     @{{run}} dependencies "cargo deny --locked check" "python3 scripts/ci/check_approved_dependencies.py"

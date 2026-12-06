@@ -136,8 +136,9 @@ impl Preparation {
     }
 
     /// The steps of EXD-3.2 once the engine is open, in their order: load the extensions,
-    /// set `allowed_directories`, set `enable_external_access = false`, attach the catalogs
-    /// (none yet: EXD-4), and lock the configuration (EXD-3.3).
+    /// set `allowed_directories`, set `enable_external_access = false`, and lock the
+    /// configuration (EXD-3.3). The catalogs of a publication are attached by the query that
+    /// reads them, inside the allowed directories (EXD-4.8): attaching changes no setting.
     #[must_use]
     pub fn steps(&self) -> Vec<Step> {
         let mut steps: Vec<Step> = EXTENSIONS.iter().map(|name| Step::Load(name)).collect();

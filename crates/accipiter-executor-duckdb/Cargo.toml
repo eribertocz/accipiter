@@ -16,5 +16,9 @@ serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 
+[features]
+# Test data for the tests of `accipiter-worker` only (`fixtures`); never enabled by the program.
+fixtures = []
+
 [lints]
 workspace = true

@@ -44,12 +44,14 @@ pub struct InProcessNotAllowed;
 pub struct ExecutorSettings {
     mode: ExecutorMode,
     recycling: Recycling,
+    cancel_grace: Duration,
 }
 
 impl ExecutorSettings {
     /// The settings, once `mode` is checked against `deployment` (EXD-1.6): `in_process` is
     /// allowed outside production, and in production only with
-    /// `allow_in_process_in_production`.
+    /// `allow_in_process_in_production`. A worker process that does not confirm an
+    /// interruption within `cancel_grace` is terminated and replaced (EXD-6.3).
     ///
     /// # Errors
     ///
@@ -59,12 +61,17 @@ impl ExecutorSettings {
         deployment: Deployment,
         allow_in_process_in_production: bool,
         recycling: Recycling,
+        cancel_grace: Duration,
     ) -> Result<Self, InProcessNotAllowed> {
         let allowed = mode == ExecutorMode::Workers
             || deployment == Deployment::NotProduction
             || allow_in_process_in_production;
         if allowed {
-            Ok(Self { mode, recycling })
+            Ok(Self {
+                mode,
+                recycling,
+                cancel_grace,
+            })
         } else {
             Err(InProcessNotAllowed)
         }
@@ -80,6 +87,13 @@ impl ExecutorSettings {
     #[must_use]
     pub const fn recycling(&self) -> Recycling {
         self.recycling
+    }
+
+    /// How long a worker process has to confirm an interruption: `cancel_grace_seconds`
+    /// (EXD-6.3).
+    #[must_use]
+    pub const fn cancel_grace(&self) -> Duration {
+        self.cancel_grace
     }
 }
 
@@ -112,6 +126,8 @@ impl Recycling {
 mod tests {
     use super::*;
 
+    const GRACE: Duration = Duration::from_secs(5);
+
     fn recycling() -> Recycling {
         Recycling::new(NonZeroU64::MIN, Duration::from_secs(1))
     }
@@ -123,6 +139,7 @@ mod tests {
             Deployment::NotProduction,
             false,
             recycling(),
+            GRACE,
         );
         assert_eq!(
             settings.map(|settings| settings.mode()),
@@ -137,7 +154,8 @@ mod tests {
                 ExecutorMode::InProcess,
                 Deployment::Production,
                 false,
-                recycling()
+                recycling(),
+                GRACE
             ),
             Err(InProcessNotAllowed)
         );
@@ -146,6 +164,7 @@ mod tests {
             Deployment::Production,
             true,
             recycling(),
+            GRACE,
         );
         assert_eq!(
             allowed.map(|settings| settings.mode()),
@@ -157,7 +176,7 @@ mod tests {
     fn exd_1_1_workers_are_allowed_everywhere() {
         for deployment in [Deployment::Production, Deployment::NotProduction] {
             let settings =
-                ExecutorSettings::new(ExecutorMode::Workers, deployment, false, recycling());
+                ExecutorSettings::new(ExecutorMode::Workers, deployment, false, recycling(), GRACE);
             assert_eq!(
                 settings.map(|settings| settings.mode()),
                 Ok(ExecutorMode::Workers)
@@ -176,6 +195,21 @@ mod tests {
             Some(ExecutorMode::InProcess)
         );
         assert_eq!(ExecutorMode::from_text("threads"), None);
+    }
+
+    #[test]
+    fn exd_6_3_the_grace_period_is_the_one_given() {
+        let settings = ExecutorSettings::new(
+            ExecutorMode::Workers,
+            Deployment::Production,
+            false,
+            recycling(),
+            Duration::from_secs(7),
+        );
+        assert_eq!(
+            settings.map(|settings| settings.cancel_grace()),
+            Ok(Duration::from_secs(7))
+        );
     }
 
     #[test]

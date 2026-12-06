@@ -171,7 +171,7 @@ mod tests {
     #[test]
     fn exd_1_4_a_frame_cut_short_is_a_closed_channel() {
         let mut channel = Vec::new();
-        write_message(&mut channel, &Report::Failed(QueryFailure::Engine)).unwrap();
+        write_message(&mut channel, &Report::Failed(QueryFailure::NotAQuery)).unwrap();
         channel.truncate(channel.len() - 1);
         let error = read_frame::<Report>(&mut Cursor::new(channel)).unwrap_err();
         assert_eq!(error, ChannelError::Closed);
