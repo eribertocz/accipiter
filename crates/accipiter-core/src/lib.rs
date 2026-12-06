@@ -14,6 +14,7 @@
 
 mod authentication;
 mod brake;
+mod query;
 
 pub use accipiter_contracts::RequestId;
 pub use accipiter_ports::{
@@ -27,3 +28,4 @@ pub use accipiter_ports::{
 pub use authentication::{
     AuthenticationFailure, Components, DevelopmentTokenFailure, PresentedToken, RequestPath,
 };
+pub use query::{DataComponents, QueryPath, Received, ResultItem, ResultStream};

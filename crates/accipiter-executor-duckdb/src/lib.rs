@@ -12,7 +12,8 @@
 //! publication the plan needs ([`Publication`], EXD-4), sends the SQL of the plan unchanged
 //! with its parameters bound by position (EXD-5.1 to EXD-5.3), delivers the result as Arrow
 //! batches with the types of the plan (EXD-5.4 to EXD-5.6), and is stopped over its rows, its
-//! time or on cancellation (EXD-6). Failures carry their code ([`ExecutionError`]).
+//! time or on cancellation (EXD-6). Failures carry their code ([`ExecutionError`]). The request
+//! path runs plans through [`PoolExecutor`], the executor interface of `accipiter-ports`.
 
 #![forbid(unsafe_code)]
 
@@ -30,6 +31,7 @@ mod meter;
 mod parameters;
 mod plan;
 mod pool;
+mod port;
 mod preparation;
 mod process;
 mod publication;
@@ -55,6 +57,7 @@ pub use messages::{EffectiveLimits, WorkerQuery};
 pub use meter::Cancellation;
 pub use plan::{ExecutablePlan, PlanParameter, ResultColumn};
 pub use pool::{PoolDeclaration, WorkerPool};
+pub use port::PoolExecutor;
 pub use preparation::{EXTENSIONS, LaneResources, Preparation};
 pub use publication::{
     AttachedDatabase, PinKind, Publication, PublicationSources, PublishedTable, SourceKeys,

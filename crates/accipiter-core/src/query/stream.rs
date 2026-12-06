@@ -1,0 +1,61 @@
+//! What the door receives of a started request: the Arrow batches of the result, then the signed
+//! receipt or an explicit error (REC-11.4 to REC-11.6).
+
+use accipiter_contracts::documents::error::ErrorDocument;
+use accipiter_contracts::{RequestId, SignedReceipt};
+use accipiter_ports::Cancellation;
+use arrow::array::RecordBatch;
+use tokio::sync::mpsc;
+
+/// One item of a result stream.
+#[derive(Debug, Clone)]
+pub enum ResultItem {
+    /// A batch of the result, with the columns of the plan.
+    Batch(RecordBatch),
+    /// The signed receipt: the last item of a complete result (REC-11.4). A result received
+    /// without it is not valid.
+    Receipt(SignedReceipt),
+    /// The explicit error that ends an incomplete result, without a receipt (REC-11.5,
+    /// REC-11.6, RCP-1.2).
+    Error(ErrorDocument),
+}
+
+/// The result of one request, as it passes. Dropping it cancels the execution in the data
+/// store, and the request is recorded as cancelled by the client (REC-12.1, REC-12.2).
+#[derive(Debug)]
+pub struct ResultStream {
+    request_id: RequestId,
+    items: mpsc::Receiver<ResultItem>,
+    cancellation: Cancellation,
+}
+
+impl ResultStream {
+    pub(super) const fn new(
+        request_id: RequestId,
+        items: mpsc::Receiver<ResultItem>,
+        cancellation: Cancellation,
+    ) -> Self {
+        Self {
+            request_id,
+            items,
+            cancellation,
+        }
+    }
+
+    /// The identifier of the request (REC-3.2).
+    #[must_use]
+    pub const fn request_id(&self) -> RequestId {
+        self.request_id
+    }
+
+    /// The next item, or `None` after the receipt or the error.
+    pub async fn next(&mut self) -> Option<ResultItem> {
+        self.items.recv().await
+    }
+}
+
+impl Drop for ResultStream {
+    fn drop(&mut self) {
+        self.cancellation.cancel();
+    }
+}

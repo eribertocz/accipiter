@@ -57,6 +57,10 @@ version = "0.2.0"
 dependencies = [
  "accipiter-contracts",
  "accipiter-ports",
+ "arrow",
+ "serde_json",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -152,6 +156,7 @@ name = "accipiter-ports"
 version = "0.2.0"
 dependencies = [
  "accipiter-contracts",
+ "arrow",
  "aws-lc-rs",
  "serde_json",
 ]
@@ -178,6 +183,7 @@ dependencies = [
  "accipiter-semantic",
  "accipiter-session",
  "accipiter-storage",
+ "arrow",
  "hyper",
  "hyper-rustls",
  "hyper-util",
@@ -198,6 +204,7 @@ version = "0.2.0"
 dependencies = [
  "accipiter-contracts",
  "accipiter-ports",
+ "arrow",
  "aws-lc-rs",
  "serde_json",
  "tokio",

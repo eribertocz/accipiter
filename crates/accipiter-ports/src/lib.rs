@@ -9,28 +9,41 @@
 //! LIM-6). It also holds the adopted data publication the request path reads (SES-6.2, REC-5.3)
 //! and the read-only store of the Mergus catalog (SES-6.6), and the model registry with the
 //! active model the request path and the door read (ADM-3). It also holds the events the audit
-//! component records (AUD-2.1) and the cancellation of an execution (EXD-6.3).
+//! component records (AUD-2.1) and the cancellation of an execution (EXD-6.3), and the
+//! interfaces of the rest of the request path (REC-4): what stage 4 pins, the compiler, the
+//! executors, the receipt component and the audit log.
 
 #![forbid(unsafe_code)]
 
 mod audit;
 mod cancellation;
 mod clock;
+mod compilation;
+mod execution;
 mod identity;
 mod limits;
 mod model_registry;
+mod pinning;
+mod port_future;
 mod private_directory;
 mod publication;
 mod randomness;
+mod receipt;
 mod request_id;
 mod storage;
 
 pub use audit::{
-    AdminAction, Asked, AuditError, AuditEvent, CancelledBy, Form, Pinned, Plan, RecordedIdentity,
-    RequestContext, RequestEnd, RequestStart, ResultSummary, Status, SystemAction, SystemEvent,
+    AdminAction, Asked, AuditError, AuditEvent, AuditTrail, CancelledBy, Form, Pinned, Plan,
+    RecordPosition, RecordedIdentity, RequestContext, RequestEnd, RequestStart, ResultSummary,
+    Status, SystemAction, SystemEvent,
 };
 pub use cancellation::Cancellation;
 pub use clock::{Clock, MonotonicInstant, SystemClock, TestClock, UtcTimestamp};
+pub use compilation::{
+    ColumnMeaning, CompileDiagnostic, CompileFailure, CompileRequest, CompiledPlan, Compiler,
+    PlanDocument, PlanFacts, ResultColumn,
+};
+pub use execution::{EngineDetail, Execution, ExecutionFailure, Executor};
 pub use identity::{
     AccessToken, DevelopmentIssueFailed, DevelopmentRequestInvalid, DevelopmentToken,
     DevelopmentTokenIssuer, DevelopmentTokenRequest, DroppedScope, EventSink, Identity,
@@ -46,9 +59,14 @@ pub use model_registry::{
     Activation, ActiveModel, ActiveModelState, Administrator, ModelEntry, ModelRegistry,
     ModelRegistryError, ModelStatus, ModelVersion, Registration,
 };
+pub use pinning::{ActiveModels, CurrentPublication};
+pub use port_future::PortFuture;
 pub use private_directory::{DirectoryNotPrivate, PrivateDirectoryCheck};
 pub use publication::{AdoptedPublication, CatalogDocuments, ManifestId, PublicationState};
 pub use randomness::{Randomness, RandomnessError, SeededRandomness, SystemRandomness};
+pub use receipt::{
+    FingerprintFailure, ReceiptFacts, ReceiptFailure, ReceiptIssuer, ResultFingerprinter,
+};
 pub use request_id::{RequestIdError, generate_request_id};
 pub use storage::{
     ConditionalWrite, ObjectEntry, ObjectKey, ObjectStore, ReadOnlyStore, StoreError, StoredObject,

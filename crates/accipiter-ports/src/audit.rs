@@ -4,9 +4,11 @@
 
 mod error;
 mod event;
+mod trail;
 
 pub use error::AuditError;
 pub use event::{
     AdminAction, Asked, AuditEvent, CancelledBy, Form, Pinned, Plan, RecordedIdentity,
     RequestContext, RequestEnd, RequestStart, ResultSummary, Status, SystemAction, SystemEvent,
 };
+pub use trail::{AuditTrail, RecordPosition};

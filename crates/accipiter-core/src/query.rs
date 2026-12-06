@@ -1,0 +1,99 @@
+//! The data request path: stages 2 to 10 of REC-4 for an `accipiter.request` that stage 1
+//! already read (REC-1.1).
+//!
+//! A door receives a request ([`QueryPath::receive`]), identifies its caller
+//! ([`QueryPath::identify`], [`QueryPath::require_scopes`]) and hands the request to
+//! [`QueryPath::query`]. The core limits it, pins the model and the publication, compiles it,
+//! writes its start record and executes it; the door receives a [`ResultStream`] of Arrow batches
+//! that ends with the signed receipt or with an explicit error (REC-11). Every rejection is
+//! recorded with its exact code (REC-11.1). Stage 6, the cache, is absent before 0.7.0.
+
+mod admission;
+mod delivery;
+mod failures;
+mod identification;
+mod records;
+mod stream;
+
+use std::sync::Arc;
+
+use accipiter_contracts::RequestId;
+use accipiter_contracts::common::Door;
+use accipiter_contracts::documents::audit_record::Purpose;
+use accipiter_ports::{
+    ActiveModels, AuditTrail, Clock, Compiler, CurrentPublication, Executor, ReceiptIssuer,
+    RequestIdError, RequestLimits, UtcTimestamp,
+};
+
+use crate::RequestPath;
+
+pub use stream::{ResultItem, ResultStream};
+
+/// The components of the data request path, which the program injects (ENG-2.2).
+pub struct DataComponents {
+    /// The clock (ENG-4.2).
+    pub clock: Arc<dyn Clock>,
+    /// The limits (stage 3, REC-4.3).
+    pub limits: Arc<dyn RequestLimits>,
+    /// The active model (stage 4, REC-5.2).
+    pub models: Arc<dyn ActiveModels>,
+    /// The publication offered (stage 4, REC-5.2).
+    pub publication: Arc<dyn CurrentPublication>,
+    /// The compiler (stage 5, REC-6).
+    pub compiler: Arc<dyn Compiler>,
+    /// The executors (stage 7, REC-8.1).
+    pub executors: Vec<Arc<dyn Executor>>,
+    /// The receipt component (stage 8, REC-11.4).
+    pub receipts: Arc<dyn ReceiptIssuer>,
+    /// The audit log (stage 9, REC-11).
+    pub audit: Arc<dyn AuditTrail>,
+    /// The business time zone, `business_time_zone` of the configuration (REC-2.6).
+    pub business_time_zone: String,
+}
+
+/// A request as a door received it: its identifier, the door and the purpose of its route,
+/// known before authentication (AUD-2.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Received {
+    /// The identifier of the request (REC-3.1).
+    pub request_id: RequestId,
+    /// The door that received it.
+    pub door: Door,
+    /// The purpose of its route (AUD-2.1a).
+    pub purpose: Purpose,
+    /// When it was received, by the injected clock (REC-2.7).
+    pub received_at: UtcTimestamp,
+}
+
+/// The data request path of the core.
+pub struct QueryPath {
+    identity: Arc<RequestPath>,
+    components: Arc<DataComponents>,
+}
+
+impl QueryPath {
+    /// The data request path over the first stages of `identity` and the components
+    /// `components`.
+    #[must_use]
+    pub fn new(identity: Arc<RequestPath>, components: DataComponents) -> Self {
+        Self {
+            identity,
+            components: Arc::new(components),
+        }
+    }
+
+    /// Receives a request at `door` for a route of `purpose`: its identifier and the instant it
+    /// was received (REC-3.1, REC-2.7).
+    ///
+    /// # Errors
+    ///
+    /// [`RequestIdError`] when no identifier can be drawn.
+    pub fn receive(&self, door: Door, purpose: Purpose) -> Result<Received, RequestIdError> {
+        Ok(Received {
+            request_id: self.identity.start()?,
+            door,
+            purpose,
+            received_at: self.components.clock.now_utc(),
+        })
+    }
+}

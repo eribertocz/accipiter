@@ -64,6 +64,18 @@ impl std::error::Error for FingerprintError {}
 pub struct ResultFingerprint(String);
 
 impl ResultFingerprint {
+    /// The fingerprint written `text`: `acc-fp1:` and 64 lower-case hexadecimal digits, or
+    /// `None` for any other text.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        let digits = text.strip_prefix(PREFIX)?;
+        let well_formed = digits.len() == 64
+            && digits
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte));
+        well_formed.then(|| Self(text.to_owned()))
+    }
+
     /// The text of the fingerprint.
     #[must_use]
     pub fn as_str(&self) -> &str {
@@ -155,6 +167,20 @@ mod tests {
         };
         assert!(accumulator.sum == wrapped.sum);
         assert_ne!(accumulator.finish(), wrapped.finish());
+    }
+
+    #[test]
+    fn rcp_3_1_a_fingerprint_reads_back_from_its_text() {
+        let fingerprint = FingerprintAccumulator::new(&[]).unwrap().finish();
+        assert_eq!(
+            ResultFingerprint::parse(fingerprint.as_str()),
+            Some(fingerprint)
+        );
+        assert_eq!(ResultFingerprint::parse("acc-fp1:00"), None);
+        assert_eq!(
+            ResultFingerprint::parse(&format!("acc-fp2:{}", "0".repeat(64))),
+            None
+        );
     }
 
     #[test]

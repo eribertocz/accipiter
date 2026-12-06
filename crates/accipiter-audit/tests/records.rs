@@ -30,10 +30,10 @@ fn aud_1_1_the_start_record_returns_only_after_the_store_confirms_it() {
     assert!(recording.as_mut().poll(&mut waker_context).is_pending());
     assert_eq!(store.stored().len(), 1, "only the start-up record");
     store.held.store(false, Ordering::SeqCst);
-    assert_eq!(
+    assert!(matches!(
         recording.as_mut().poll(&mut waker_context),
-        Poll::Ready(Ok(()))
-    );
+        Poll::Ready(Ok(_))
+    ));
     assert_eq!(store.stored().len(), 2);
 }
 
@@ -309,7 +309,7 @@ fn aud_3_5_the_outcome_has_its_status_and_a_code_exactly_when_not_ok() {
     let (store, log) = new_log();
     block_on(log.record(&AuditEvent::RequestEnd(end(1, Status::Ok)))).unwrap();
     let cancelled = Status::Cancelled {
-        code: "ACC_REC_CANCELLED",
+        code: "ACC_REC_CANCELLED".into(),
         by: CancelledBy::Client,
     };
     block_on(log.record(&AuditEvent::RequestEnd(end(2, cancelled)))).unwrap();
@@ -343,7 +343,7 @@ fn aud_3_5_an_admin_record_carries_the_action_its_target_and_the_outcome() {
         action: "model_activate".to_owned(),
         target: "energy@3".to_owned(),
         status: Status::Error {
-            code: "ACC_ADM_MODEL_INVALID",
+            code: "ACC_ADM_MODEL_INVALID".into(),
         },
     })))
     .unwrap();
@@ -414,4 +414,14 @@ fn end(number: u16, status: Status) -> RequestEnd {
         timings_ms: BTreeMap::from([("execute".to_owned(), 5)]),
         warnings: Vec::new(),
     }
+}
+
+#[test]
+fn rcp_2_9_a_confirmed_record_answers_its_chain_its_sequence_and_its_hash() {
+    let (store, log) = new_log();
+    let position = block_on(log.record(&start(1))).unwrap();
+    let records = check_chain(&store, &log);
+    assert_eq!(position.chain_id, log.chain_id().to_string());
+    assert_eq!(position.seq.get(), 2);
+    assert_eq!(records[1]["hash"], position.hash.as_str());
 }

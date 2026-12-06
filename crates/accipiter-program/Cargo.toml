@@ -44,6 +44,8 @@ toml.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+accipiter-executor-duckdb = { workspace = true, features = ["fixtures"] }
+arrow.workspace = true
 tokio = { workspace = true, features = ["rt"] }
 
 [lints]

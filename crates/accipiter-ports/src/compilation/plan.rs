@@ -1,0 +1,97 @@
+//! A compiled plan, as the request path holds it (REC-6, REC-8).
+//!
+//! The core reads only [`PlanFacts`]; the plan document itself, with its SQL and parameters,
+//! goes unchanged to the executor (REC-1.3) and never to the client (REC-6.5).
+
+use std::collections::BTreeSet;
+use std::fmt;
+
+use serde_json::Value;
+
+use crate::PlanLimits;
+
+/// The plan document exactly as the compiler produced it. Its `Debug` form shows nothing of it:
+/// it holds the SQL (AUD-1.4, ENG-3.10).
+#[derive(Clone, PartialEq, Eq)]
+pub struct PlanDocument(Vec<u8>);
+
+impl PlanDocument {
+    /// The document `bytes`.
+    #[must_use]
+    pub const fn new(bytes: Vec<u8>) -> Self {
+        Self(bytes)
+    }
+
+    /// The bytes of the document, for the executor only (REC-1.3).
+    #[must_use]
+    pub fn bytes(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl fmt::Debug for PlanDocument {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("PlanDocument(..)")
+    }
+}
+
+/// One column of the result schema of a plan (REC-8.5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResultColumn {
+    /// Its name.
+    pub name: String,
+    /// Its logical type, as the plan writes it (`kind` and its parameters).
+    pub logical_type: Value,
+    /// Whether it may hold null.
+    pub nullable: bool,
+}
+
+/// The meaning of one result column, from the description of the model the user can see
+/// (RCP-2.6).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ColumnMeaning {
+    /// The name of the column.
+    pub name: String,
+    /// Its label.
+    pub label: String,
+    /// Its description.
+    pub description: String,
+}
+
+/// What the request path reads of a plan: never the SQL or its parameters.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlanFacts {
+    /// The dialect, which with the data source chooses the executor (REC-8.1).
+    pub dialect: String,
+    /// The data source.
+    pub data_source: String,
+    /// The columns of the result, in order (REC-8.5).
+    pub result_schema: Vec<ResultColumn>,
+    /// The limits the plan declares (REC-8.2).
+    pub limits: PlanLimits,
+    /// The `plan_hash`, which covers the SQL and its parameters (AUD-3.3).
+    pub plan_hash: String,
+    /// The `key` of the cache key.
+    pub cache_key: String,
+    /// The compiler and its version.
+    pub producer: String,
+    /// The codes of the warnings, for the audit log only (REC-6.6).
+    pub warnings: Vec<String>,
+    /// The logical names of the tables read (RCP-2.10).
+    pub tables_read: BTreeSet<String>,
+    /// The meaning of each column, in the order of the result (RCP-2.6).
+    pub columns: Vec<ColumnMeaning>,
+    /// The names of the metrics asked for (AUD-3.1).
+    pub metrics: Vec<String>,
+    /// The names of the dimensions asked for (AUD-3.1).
+    pub dimensions: Vec<String>,
+}
+
+/// A compiled plan: its document and what the request path reads of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompiledPlan {
+    /// The plan document, for the executor.
+    pub document: PlanDocument,
+    /// What the request path reads.
+    pub facts: PlanFacts,
+}

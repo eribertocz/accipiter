@@ -1,11 +1,12 @@
 //! The fields of a record that come from its event (AUD-3.1, AUD-3.5). The chain fields, the
 //! contract and the instant are added by [`crate::chain`].
 
+use std::borrow::Cow;
+
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use accipiter_contracts::documents::audit_record::{AuditKind, Phase};
-
 use accipiter_ports::{
     AdminAction, Asked, AuditError, AuditEvent, CancelledBy, Form, Pinned, Plan, RecordedIdentity,
     RequestContext, RequestEnd, RequestStart, ResultSummary, Status, SystemAction, SystemEvent,
@@ -20,7 +21,7 @@ pub(crate) fn startup() -> Result<Map<String, Value>, AuditError> {
     let mut body = Map::new();
     insert(&mut body, "kind", &AuditKind::System)?;
     body.insert("asked".to_owned(), json!({ "action": STARTUP }));
-    body.insert("outcome".to_owned(), outcome(Status::Ok, None));
+    body.insert("outcome".to_owned(), outcome(&Status::Ok, None));
     Ok(body)
 }
 
@@ -31,11 +32,19 @@ pub(crate) fn body(event: &AuditEvent) -> Result<Map<String, Value>, AuditError>
         AuditEvent::RequestEnd(end) => request_end(end),
         AuditEvent::Rejection { context, code } => {
             let mut body = request(context, Phase::End)?;
-            body.insert("outcome".to_owned(), outcome(Status::Error { code }, None));
+            body.insert(
+                "outcome".to_owned(),
+                outcome(
+                    &Status::Error {
+                        code: Cow::Borrowed(code),
+                    },
+                    None,
+                ),
+            );
             Ok(body)
         }
         AuditEvent::Admin(action) => admin(action),
-        AuditEvent::System(event) => system(*event),
+        AuditEvent::System(event) => system(event),
     }
 }
 
@@ -142,7 +151,7 @@ fn request_end(end: &RequestEnd) -> Result<Map<String, Value>, AuditError> {
     let mut body = request(&end.context, Phase::End)?;
     body.insert(
         "outcome".to_owned(),
-        outcome(end.status, end.result.as_ref()),
+        outcome(&end.status, end.result.as_ref()),
     );
     if !end.timings_ms.is_empty() {
         body.insert("timings_ms".to_owned(), json!(end.timings_ms));
@@ -155,7 +164,7 @@ fn request_end(end: &RequestEnd) -> Result<Map<String, Value>, AuditError> {
 
 /// `outcome`: the status, the code exactly when the status is not `ok`, who cancelled a
 /// cancelled request, and what was delivered (AUD-3.5).
-fn outcome(status: Status, result: Option<&ResultSummary>) -> Value {
+fn outcome(status: &Status, result: Option<&ResultSummary>) -> Value {
     let mut outcome = Map::new();
     let (text, code) = match status {
         Status::Ok => ("ok", None),
@@ -204,11 +213,11 @@ fn admin(action: &AdminAction) -> Result<Map<String, Value>, AuditError> {
         "asked".to_owned(),
         json!({ "action": action.action, "target": action.target }),
     );
-    body.insert("outcome".to_owned(), outcome(action.status, None));
+    body.insert("outcome".to_owned(), outcome(&action.status, None));
     Ok(body)
 }
 
-fn system(event: SystemEvent) -> Result<Map<String, Value>, AuditError> {
+fn system(event: &SystemEvent) -> Result<Map<String, Value>, AuditError> {
     let action = match event.action {
         SystemAction::Shutdown => "shutdown",
         SystemAction::PublicationAdopted => "publication_adopted",
@@ -223,6 +232,6 @@ fn system(event: SystemEvent) -> Result<Map<String, Value>, AuditError> {
     let mut body = Map::new();
     insert(&mut body, "kind", &AuditKind::System)?;
     body.insert("asked".to_owned(), json!({ "action": action }));
-    body.insert("outcome".to_owned(), outcome(event.status, None));
+    body.insert("outcome".to_owned(), outcome(&event.status, None));
     Ok(body)
 }

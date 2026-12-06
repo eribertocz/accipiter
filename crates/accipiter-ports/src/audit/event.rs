@@ -4,6 +4,7 @@
 //! ticket, a credential, a key, the SQL or a value (AUD-1.4, AUD-3.3): filters are member names
 //! only, and the identity keeps the names of the attributes, never their values (AUD-3.5).
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use crate::{Identity, UserType};
@@ -172,19 +173,22 @@ pub enum CancelledBy {
 }
 
 /// The status of an outcome (AUD-3.5): `outcome.code` is present exactly when it is not `ok`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+///
+/// A code is a fixed text of Accipiter or a code of Menura, such as a compilation code
+/// (REC-11.1).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Status {
     /// `ok`.
     Ok,
     /// `error`, with the exact code.
     Error {
         /// The exact code.
-        code: &'static str,
+        code: Cow<'static, str>,
     },
     /// `cancelled`, with the code and who cancelled.
     Cancelled {
         /// The code.
-        code: &'static str,
+        code: Cow<'static, str>,
         /// Who cancelled.
         by: CancelledBy,
     },
@@ -261,7 +265,7 @@ pub enum SystemAction {
 }
 
 /// A `system` event and its outcome.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SystemEvent {
     /// The event.
     pub action: SystemAction,
