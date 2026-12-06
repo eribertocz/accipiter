@@ -10,7 +10,7 @@ use std::sync::atomic::Ordering;
 
 use accipiter_core::{AdminAnswer, AdminReceived, ModelOperation};
 use accipiter_ports::{
-    AdminAction, AuditEvent, ModelRegistryError, RecordedIdentity, Scope, Status,
+    AdminAction, AuditEvent, ModelDiagnostic, ModelRegistryError, RecordedIdentity, Scope, Status,
 };
 use query_support::{
     Harness, ORIGIN, RegistryCall, administrator, header, identity, registered_version,
@@ -218,4 +218,35 @@ fn adm_1_1_administering_requires_the_admin_scope() {
         &[Scope::Admin],
     ));
     assert!(admitted.is_ok());
+}
+
+#[test]
+fn adm_3_1_an_invalid_model_answers_the_diagnostics_of_menura() {
+    let harness = Harness::new();
+    *harness.registry.refusal.lock().unwrap() =
+        Some(ModelRegistryError::Invalid(vec![ModelDiagnostic {
+            code: "E0-READ-01".to_owned(),
+            message: "The model is not valid YAML.".to_owned(),
+        }]));
+    let received = received(&harness, "adminRegisterModel", None);
+    let operation = ModelOperation::Register {
+        model: "model".to_owned(),
+        label: None,
+    };
+    let document = harness
+        .runtime
+        .block_on(
+            harness
+                .path
+                .administer(&received, &administrator(), operation),
+        )
+        .unwrap_err();
+    assert_eq!(document.code.as_str(), "ACC_ADM_MODEL_INVALID");
+    let diagnostics = document.diagnostics.unwrap();
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0].code.as_str(), "E0-READ-01");
+    assert_eq!(
+        diagnostics[0].message.as_str(),
+        "The model is not valid YAML."
+    );
 }

@@ -11,13 +11,14 @@
 use std::borrow::Cow;
 use std::net::IpAddr;
 
-use accipiter_contracts::RequestId;
 use accipiter_contracts::codes::ErrorCode;
-use accipiter_contracts::documents::error::ErrorDocument;
+use accipiter_contracts::documents::error::{Diagnostic, ErrorDocument};
+use accipiter_contracts::{NonEmptyText, RequestId};
 use accipiter_ports::{
     AdminAction, Administrator, AuditEvent, Identity, ModelEntry, ModelRegistryError, ModelVersion,
     RecordedIdentity, Registration, Scope, ScopeInsufficient, Status,
 };
+use serde_json::Map;
 
 use super::{QueryPath, failures};
 use crate::{AuthenticationFailure, PresentedToken};
@@ -155,7 +156,7 @@ impl QueryPath {
         };
         self.record_quietly(&AuditEvent::AdminEnd { action, status })
             .await;
-        outcome.map_err(|error| Box::new(failures::code(error.code(), received.request_id)))
+        outcome.map_err(|error| Box::new(registry_document(&error, received.request_id)))
     }
 
     /// Calls the registry for `operation`, as the administrator `identity`.
@@ -220,6 +221,30 @@ fn admin_action(received: &AdminReceived, identity: Option<&Identity>) -> AdminA
         action: received.action.to_owned(),
         target: received.target.clone(),
     }
+}
+
+/// The error document of a failure of the registry: its code, with the diagnostics of Menura
+/// of an invalid or incompatible model, in their order (ADM-3.1, ADM-3.4).
+fn registry_document(error: &ModelRegistryError, request_id: RequestId) -> ErrorDocument {
+    let mut document = failures::code(error.code(), request_id);
+    let diagnostics: Option<Vec<Diagnostic>> = error
+        .diagnostics()
+        .iter()
+        .map(|diagnostic| {
+            Some(Diagnostic {
+                code: NonEmptyText::try_from(diagnostic.code.clone()).ok()?,
+                message: NonEmptyText::try_from(diagnostic.message.clone()).ok()?,
+                location: None,
+                additional: Map::new(),
+            })
+        })
+        .collect();
+    match diagnostics {
+        Some(diagnostics) if !diagnostics.is_empty() => document.diagnostics = Some(diagnostics),
+        Some(_) => {}
+        None => document = failures::code(ErrorCode::Internal, request_id),
+    }
+    document
 }
 
 /// The status of a failure with `code`.

@@ -181,8 +181,8 @@ impl<S: ObjectStore> DurableModelRegistry<S> {
             .catalog();
         let content = reading::model(&self.store, version).await?;
         validate_model(&content, catalog).map_err(|rejected| match rejected {
-            ModelRejected::NotLoaded(codes) | ModelRejected::InvalidState(codes) => {
-                ModelRegistryError::Incompatible(codes)
+            ModelRejected::NotLoaded(diagnostics) | ModelRejected::InvalidState(diagnostics) => {
+                ModelRegistryError::Incompatible(diagnostics)
             }
         })?;
         self.require_approval(version, &pointer).await?;

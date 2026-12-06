@@ -5,8 +5,8 @@ use std::sync::Mutex;
 
 use accipiter_core::UtcTimestamp;
 use accipiter_core::interfaces::{
-    Activation, Administrator, ModelAdministration, ModelEntry, ModelRegistryError, ModelStatus,
-    ModelVersion, PortFuture, PublicationState, Registration,
+    Activation, Administrator, ModelAdministration, ModelDiagnostic, ModelEntry,
+    ModelRegistryError, ModelStatus, ModelVersion, PortFuture, PublicationState, Registration,
 };
 
 /// The registered versions. The version of a model is its length, as a hexadecimal digit,
@@ -15,6 +15,9 @@ use accipiter_core::interfaces::{
 pub struct TestRegistry {
     pub entries: Mutex<BTreeMap<ModelVersion, ModelEntry>>,
 }
+
+/// The one model Menura does not validate (ADM-3.1).
+pub const INVALID_MODEL: &[u8] = b"model: [";
 
 /// The version of the model `model`.
 pub fn version_of(model: &[u8]) -> ModelVersion {
@@ -45,6 +48,13 @@ impl ModelAdministration for TestRegistry {
         _publication: &'a PublicationState,
         by: &'a Administrator,
     ) -> PortFuture<'a, Result<Registration, ModelRegistryError>> {
+        if model == INVALID_MODEL {
+            let invalid = ModelRegistryError::Invalid(vec![ModelDiagnostic {
+                code: "E0-READ-01".to_owned(),
+                message: "The model is not valid YAML.".to_owned(),
+            }]);
+            return Box::pin(async move { Err(invalid) });
+        }
         let version = version_of(&model);
         let mut entries = self.entries.lock().unwrap();
         let registration = if let Some(entry) = entries.get(&version) {

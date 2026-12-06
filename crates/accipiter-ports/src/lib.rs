@@ -60,8 +60,8 @@ pub use limits::{
     LimitedUser, PlanLimits, RequestLimits, ResultByteCount,
 };
 pub use model_registry::{
-    Activation, ActiveModel, ActiveModelState, Administrator, ModelAdministration, ModelEntry,
-    ModelRegistry, ModelRegistryError, ModelStatus, ModelVersion, Registration,
+    Activation, ActiveModel, ActiveModelState, Administrator, ModelAdministration, ModelDiagnostic,
+    ModelEntry, ModelRegistry, ModelRegistryError, ModelStatus, ModelVersion, Registration,
 };
 pub use pinning::{ActiveModels, CurrentPublication};
 pub use port_future::PortFuture;

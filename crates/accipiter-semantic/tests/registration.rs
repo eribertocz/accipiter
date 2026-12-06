@@ -42,7 +42,14 @@ fn adm_3_1_a_model_that_does_not_validate_is_not_registered() {
     let alice = administrator("company", "alice");
     let error = block_on(registry.register(invalid, None, &publication, &alice)).unwrap_err();
     assert!(
-        matches!(&error, ModelRegistryError::Invalid(codes) if !codes.is_empty()),
+        matches!(&error, ModelRegistryError::Invalid(diagnostics) if !diagnostics.is_empty()),
+        "{error:?}"
+    );
+    assert!(
+        error
+            .diagnostics()
+            .iter()
+            .all(|diagnostic| !diagnostic.code.is_empty() && !diagnostic.message.is_empty()),
         "{error:?}"
     );
     assert_eq!(error.code().text(), "ACC_ADM_MODEL_INVALID");

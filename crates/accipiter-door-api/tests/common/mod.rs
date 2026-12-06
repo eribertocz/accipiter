@@ -43,7 +43,7 @@ pub use data::{Behavior, Data, batch};
     unused_imports,
     reason = "each test file uses only part of the shared helpers"
 )]
-pub use registry::{TestRegistry, version_of};
+pub use registry::{INVALID_MODEL, TestRegistry, version_of};
 
 pub const CERTIFICATE: &[u8] = include_bytes!("../fixtures/test-certificate.pem");
 pub const PRIVATE_KEY: &[u8] = include_bytes!("../fixtures/test-key.pem");

@@ -213,3 +213,19 @@ fn adm_3_4_a_version_that_is_not_registered_is_not_found() {
         assert_eq!(reply.code(), "ACC_ADM_MODEL_NOT_FOUND");
     }
 }
+
+#[test]
+fn adm_3_1_an_invalid_model_answers_the_diagnostics_of_menura() {
+    let door = Harness::start(Mode::Direct);
+    let model = std::str::from_utf8(INVALID_MODEL).unwrap();
+    let body = json!({ "model": model }).to_string();
+    let reply = call(&door, "POST", "/v1/admin/models", ADMIN_TOKEN, &body);
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+    let problem = reply.problem();
+    assert_eq!(problem["code"], "ACC_ADM_MODEL_INVALID");
+    assert_eq!(
+        problem["diagnostics"],
+        json!([{ "code": "E0-READ-01", "message": "The model is not valid YAML." }])
+    );
+    assert!(door.data.registry.entries.lock().unwrap().is_empty());
+}
