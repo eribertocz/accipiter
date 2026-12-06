@@ -17,11 +17,13 @@ use super::problem::Problem;
 const DEFAULT_MAX_QUERIES: u64 = 10_000;
 /// `worker_max_lifetime_seconds` when the key is absent: the value of the reference.
 const DEFAULT_MAX_LIFETIME_SECONDS: u64 = 86_400;
+/// `cancel_grace_seconds` when the key is absent: the default of EXD-6.3.
+const DEFAULT_CANCEL_GRACE_SECONDS: u64 = 5;
 
 /// The settings of `[executors.duckdb]` for the `environment` of `table`. `in_process` in
 /// production without `allow_in_process_in_production = true` is a value not allowed of
 /// `executors.duckdb.mode` (EXD-1.6), and so is an unknown mode; a count or a lifetime of zero
-/// is a value not allowed of its key.
+/// is a value not allowed of its key, and so is a grace period of zero (EXD-6.3).
 pub fn executor(table: &Table, found: &mut Vec<Found>) -> Option<ExecutorSettings> {
     let section = table_at(table, "executors").and_then(|executors| table_at(executors, "duckdb"));
     let value = |key: &str| section.and_then(|section| section.get(key));
@@ -37,6 +39,7 @@ pub fn executor(table: &Table, found: &mut Vec<Found>) -> Option<ExecutorSetting
         value("worker_max_lifetime_seconds"),
         DEFAULT_MAX_LIFETIME_SECONDS,
     );
+    let cancel_grace = positive(value("cancel_grace_seconds"), DEFAULT_CANCEL_GRACE_SECONDS);
     let mut problem = |key: &str| {
         found.push((format!("executors.duckdb.{key}"), Problem::ValueNotAllowed));
     };
@@ -49,8 +52,12 @@ pub fn executor(table: &Table, found: &mut Vec<Found>) -> Option<ExecutorSetting
     if max_lifetime.is_none() {
         problem("worker_max_lifetime_seconds");
     }
+    if cancel_grace.is_none() {
+        problem("cancel_grace_seconds");
+    }
     let recycling = Recycling::new(max_queries?, Duration::from_secs(max_lifetime?.get()));
-    ExecutorSettings::new(mode?, deployment(table), allow, recycling)
+    let cancel_grace = Duration::from_secs(cancel_grace?.get());
+    ExecutorSettings::new(mode?, deployment(table), allow, recycling, cancel_grace)
         .map_err(|InProcessNotAllowed| problem("mode"))
         .ok()
 }
@@ -145,6 +152,24 @@ mod tests {
         assert_eq!(
             settings(text).unwrap().recycling(),
             Recycling::new(NonZeroU64::new(5).unwrap(), Duration::from_secs(60))
+        );
+    }
+
+    #[test]
+    fn exd_6_3_the_grace_period_is_five_seconds_by_default_and_positive() {
+        assert_eq!(settings("").unwrap().cancel_grace(), Duration::from_secs(5));
+        let text = "[executors.duckdb]\ncancel_grace_seconds = 2\n";
+        assert_eq!(
+            settings(text).unwrap().cancel_grace(),
+            Duration::from_secs(2)
+        );
+        let text = "[executors.duckdb]\ncancel_grace_seconds = 0\n";
+        assert_eq!(
+            settings(text).unwrap_err(),
+            vec![(
+                "executors.duckdb.cancel_grace_seconds".to_owned(),
+                Problem::ValueNotAllowed
+            )]
         );
     }
 }

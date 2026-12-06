@@ -7,13 +7,17 @@ use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 use accipiter_ports::{Clock, PrivateDirectoryCheck};
+use std::time::Duration;
+
 use arrow::array::RecordBatch;
 
 use crate::engine::EXPECTED_ENGINE_VERSION;
 use crate::failure::{ExecutionError, ExecutorStartFailure};
-use crate::messages::{StartOrder, WorkerQuery};
+use crate::messages::{QueryFailure, StartOrder};
+use crate::meter::Meter;
 use crate::preparation::{LaneResources, Preparation};
 use crate::process::{RunFailure, StartFailure, WorkerProcess};
+use crate::request::{ExecutionRequest, conformed, prepare};
 use crate::settings::Recycling;
 
 /// The alarm type of a lost worker process (EXD-1.5, OPS-5.7).
@@ -35,6 +39,8 @@ pub struct PoolDeclaration {
     pub source_locations: Vec<String>,
     /// When a process is replaced (EXD-1.7).
     pub recycling: Recycling,
+    /// How long a process has to confirm an interruption: `cancel_grace_seconds` (EXD-6.3).
+    pub cancel_grace: Duration,
 }
 
 /// One slot of the pool: its preparation and its process, absent while it runs a query or
@@ -51,6 +57,7 @@ pub struct WorkerPool {
     program: PathBuf,
     expected_engine_version: String,
     recycling: Recycling,
+    cancel_grace: Duration,
     clock: Arc<dyn Clock>,
     slots: Mutex<Vec<Slot>>,
     freed: Condvar,
@@ -112,6 +119,7 @@ impl WorkerPool {
             program: declaration.program,
             expected_engine_version: expected_engine_version.to_owned(),
             recycling: declaration.recycling,
+            cancel_grace: declaration.cancel_grace,
             clock,
             slots: Mutex::new(Vec::new()),
             freed: Condvar::new(),
@@ -137,27 +145,61 @@ impl WorkerPool {
         self.slots.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Executes `query` in a free process, waiting for one, and returns its whole result.
+    /// Executes `request` in a free process, waiting for one, and hands each batch of its
+    /// result to `deliver` as it arrives, with the types of the plan (EXD-5.4, EXD-5.5).
     ///
-    /// A process lost during the query fails it with `ACC_EXD_WORKER_LOST`, is replaced and
-    /// raises the alarm `worker_lost`; the query is not retried (EXD-1.5). A process past its
-    /// queries or its lifetime is replaced once free (EXD-1.7).
+    /// The main process counts the rows and the time and interrupts the query over its limits
+    /// (EXD-6.1, EXD-6.2) or when it is cancelled (EXD-6.3). A process that does not confirm an
+    /// interruption within the grace period, that is lost, or whose engine is no longer healthy
+    /// after an exhaustion of resources, is terminated and replaced (EXD-1.5, EXD-6.3, EXD-6.4);
+    /// a lost one raises the alarm `worker_lost` and its query is not retried. A process past
+    /// its queries or its lifetime is replaced once free (EXD-1.7).
     ///
     /// # Errors
     ///
-    /// [`ExecutionError`] when the query fails or its process is lost.
-    pub fn execute(&self, query: &WorkerQuery) -> Result<Vec<RecordBatch>, ExecutionError> {
+    /// [`ExecutionError`]: the batches already delivered are then not a result (PRI-1).
+    pub fn execute(
+        &self,
+        request: &ExecutionRequest<'_>,
+        deliver: &mut dyn FnMut(RecordBatch),
+    ) -> Result<(), ExecutionError> {
+        let (query, schema) = prepare(request, self.clock.as_ref())?;
         let (index, process) = self.take();
         // A slot whose replacement did not start gets a new process before its next query.
         let Some(mut process) = process.or_else(|| self.launch(index)) else {
             self.give_back(index, None);
             return Err(ExecutionError::WorkerLost);
         };
-        let outcome = process.run(query);
-        let kept = match outcome {
+        let mut meter = Meter::start(self.clock.as_ref(), request.limits, request.cancellation);
+        let mut typed = |batch: RecordBatch| conformed(&batch, &schema).map(&mut *deliver);
+        let outcome = process.run(&query, &mut meter, self.cancel_grace, &mut typed);
+        let kept = self.after(index, process, &outcome);
+        self.give_back(index, kept);
+        outcome.map_err(|failure| match failure {
+            RunFailure::Lost => ExecutionError::WorkerLost,
+            RunFailure::Query(failure) => ExecutionError::from(failure),
+            RunFailure::Stopped(stop) | RunFailure::Unconfirmed(stop) => stop,
+        })
+    }
+
+    /// The process of the slot `index` after a query with `outcome`: kept, or replaced.
+    fn after(
+        &self,
+        index: usize,
+        process: WorkerProcess,
+        outcome: &Result<(), RunFailure>,
+    ) -> Option<WorkerProcess> {
+        match outcome {
             Err(RunFailure::Lost) => {
                 process.kill();
                 record_alarm();
+                self.launch(index)
+            }
+            Err(
+                RunFailure::Unconfirmed(_)
+                | RunFailure::Query(QueryFailure::ResourcesExceeded { healthy: false }),
+            ) => {
+                process.kill();
                 self.launch(index)
             }
             _ if self
@@ -168,9 +210,7 @@ impl WorkerPool {
                 self.launch(index)
             }
             _ => Some(process),
-        };
-        self.give_back(index, kept);
-        outcome.map_err(ExecutionError::from)
+        }
     }
 
     /// Takes a free slot, waiting until one is free.

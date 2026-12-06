@@ -112,6 +112,22 @@ client_codes! {
         "Storage is unavailable. Try again later.";
     ExdWorkerLost => "ACC_EXD_WORKER_LOST", Internal,
         "The query worker stopped unexpectedly.";
+    ExdEngineError => "ACC_EXD_ENGINE_ERROR", Internal,
+        "The data store failed to run the query.";
+    ExdNotAQuery => "ACC_EXD_NOT_A_QUERY", Internal,
+        "The plan is not a read-only query.";
+    ExdParameterType => "ACC_EXD_PARAMETER_TYPE", Internal,
+        "A parameter of the plan has an unsupported type.";
+    ExdPinKindUnsupported => "ACC_EXD_PIN_KIND_UNSUPPORTED", Unavailable,
+        "This version cannot read a table of the query.";
+    ExdResourcesExceeded => "ACC_EXD_RESOURCES_EXCEEDED", ResultLimit,
+        "The query exceeded the resources of its lane.";
+    ExdSourceUnavailable => "ACC_EXD_SOURCE_UNAVAILABLE", Unavailable,
+        "A data source is unavailable. Try again later.";
+    ExdSourceEngineMismatch => "ACC_EXD_SOURCE_ENGINE_MISMATCH", Unavailable,
+        "A data source is not of the declared type. Try again later.";
+    ExdVersionExpired => "ACC_EXD_VERSION_EXPIRED", Gone,
+        "The data version of this publication is no longer available.";
     AdmModelInvalid => "ACC_ADM_MODEL_INVALID", InvalidRequest,
         "The model is invalid.";
     AdmModelIncompatible => "ACC_ADM_MODEL_INCOMPATIBLE", Conflict,
