@@ -1,23 +1,36 @@
 //! Single-process mode: the engine inside the main process, with the same preparation, the same
-//! one query at a time and the same failures as a worker process (EXD-1.6).
+//! one query at a time, the same limits and the same failures as a worker process (EXD-1.6).
+//! A query that does not stop cannot be terminated here: there is no process to replace.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
-use accipiter_ports::PrivateDirectoryCheck;
+use accipiter_ports::{Clock, PrivateDirectoryCheck};
 use arrow::array::RecordBatch;
+use duckdb::InterruptHandle;
 
 use crate::engine::{EXPECTED_ENGINE_VERSION, Engine, ExecutionStop, OpenFailure};
 use crate::failure::{ExecutionError, ExecutorStartFailure};
-use crate::messages::WorkerQuery;
+use crate::meter::{Meter, POLL_INTERVAL};
 use crate::preparation::{LaneResources, Preparation};
+use crate::request::{ExecutionRequest, conformed, prepare};
 use crate::temporary::empty_directory;
 
 /// The engine of the main process.
-#[derive(Debug)]
 pub struct InProcessEngine {
     engine: Mutex<Engine>,
     temporary_directory: PathBuf,
+    clock: Arc<dyn Clock>,
+}
+
+impl std::fmt::Debug for InProcessEngine {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("InProcessEngine")
+            .field("temporary_directory", &self.temporary_directory)
+            .finish_non_exhaustive()
+    }
 }
 
 impl InProcessEngine {
@@ -32,6 +45,7 @@ impl InProcessEngine {
         temporary_root: &Path,
         source_locations: Vec<String>,
         directories: &dyn PrivateDirectoryCheck,
+        clock: Arc<dyn Clock>,
     ) -> Result<Self, ExecutorStartFailure> {
         let temporary_directory = temporary_root.join("in-process");
         directories
@@ -51,29 +65,68 @@ impl InProcessEngine {
         Ok(Self {
             engine: Mutex::new(engine),
             temporary_directory,
+            clock,
         })
     }
 
-    /// Executes `query`, one at a time, and returns its whole result.
+    /// Executes `request`, one at a time, and hands each batch of its result to `deliver` with
+    /// the types of the plan. The rows are counted as they arrive; the time and the
+    /// cancellation are watched on a thread of their own, which interrupts the engine
+    /// (EXD-6.1 to EXD-6.3).
     ///
     /// # Errors
     ///
-    /// [`ExecutionError`] when the query fails.
-    pub fn execute(&self, query: &WorkerQuery) -> Result<Vec<RecordBatch>, ExecutionError> {
-        if !query.parameters.is_empty() {
-            return Err(ExecutionError::ParametersNotYetBound);
+    /// [`ExecutionError`]: the batches already delivered are then not a result (PRI-1).
+    pub fn execute(
+        &self,
+        request: &ExecutionRequest<'_>,
+        deliver: &mut dyn FnMut(RecordBatch),
+    ) -> Result<(), ExecutionError> {
+        let (query, schema) = prepare(request, self.clock.as_ref())?;
+        let mut engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
+        let interrupt = engine.interrupt_handle();
+        let mut meter = Meter::start(self.clock.as_ref(), request.limits, request.cancellation);
+        let finished = AtomicBool::new(false);
+        let stopped_by_watch = Mutex::new(None);
+        let watch = Meter::start(self.clock.as_ref(), request.limits, request.cancellation);
+        let outcome = std::thread::scope(|scope| {
+            scope.spawn(|| watch_time(&watch, &finished, &stopped_by_watch, &interrupt));
+            let mut typed = |batch: RecordBatch| {
+                meter.count(batch.num_rows())?;
+                conformed(&batch, &schema).map(&mut *deliver)
+            };
+            let outcome = engine.execute(&query, &mut typed);
+            finished.store(true, Ordering::SeqCst);
+            outcome
+        });
+        let watched = stopped_by_watch
+            .into_inner()
+            .unwrap_or_else(PoisonError::into_inner);
+        match outcome {
+            Ok(()) => Ok(()),
+            Err(ExecutionStop::Delivery(error)) => Err(error),
+            Err(ExecutionStop::Failed(failure)) => {
+                Err(watched.unwrap_or_else(|| ExecutionError::from(failure)))
+            }
         }
-        let engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut batches = Vec::new();
-        let mut deliver = |batch| {
-            batches.push(batch);
-            Ok::<(), ()>(())
-        };
-        match engine.execute(&query.sql, &mut deliver) {
-            Ok(()) => Ok(batches),
-            Err(ExecutionStop::Failed(failure)) => Err(ExecutionError::from(failure)),
-            Err(ExecutionStop::Delivery(())) => Err(ExecutionError::Engine),
+    }
+}
+
+/// Watches the time and the cancellation of an execution until it finishes, and interrupts the
+/// engine when one of them stops it.
+fn watch_time(
+    meter: &Meter<'_>,
+    finished: &AtomicBool,
+    stopped: &Mutex<Option<ExecutionError>>,
+    interrupt: &InterruptHandle,
+) {
+    while !finished.load(Ordering::SeqCst) {
+        if let Err(stop) = meter.check() {
+            *stopped.lock().unwrap_or_else(PoisonError::into_inner) = Some(stop);
+            interrupt.interrupt();
+            return;
         }
+        std::thread::sleep(POLL_INTERVAL);
     }
 }
 

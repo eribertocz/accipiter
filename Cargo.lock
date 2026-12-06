@@ -246,6 +246,9 @@ name = "accipiter-worker"
 version = "0.2.0"
 dependencies = [
  "accipiter-executor-duckdb",
+ "arrow",
+ "serde",
+ "serde_json",
  "tracing",
 ]
 

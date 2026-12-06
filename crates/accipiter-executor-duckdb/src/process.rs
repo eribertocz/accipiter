@@ -1,18 +1,22 @@
 //! One worker process seen from the main process: started from the `accipiter-worker` binary,
 //! reached only through its standard streams (EXD-1.1, EXD-1.4), and executing one query at a
-//! time (EXD-1.2).
+//! time (EXD-1.2). The main process counts the rows and the time of the query and interrupts
+//! it (EXD-6.1 to EXD-6.3).
 
 use std::io::{BufReader, BufWriter};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::Duration;
 
 use accipiter_ports::{Clock, MonotonicInstant};
 use arrow::array::RecordBatch;
 
-use crate::channel::{Frame, read_frame, write_message};
+use crate::channel::{ChannelError, Frame, read_frame, write_message};
+use crate::failure::ExecutionError;
 use crate::messages::{Order, QueryFailure, Report, StartOrder, StartRefusal, WorkerQuery};
+use crate::meter::{Meter, POLL_INTERVAL};
 use crate::temporary::empty_directory;
 
 /// Why a worker process did not start.
@@ -25,20 +29,28 @@ pub enum StartFailure {
 }
 
 /// Why a query did not give a result.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RunFailure {
     /// The process ended or its channel broke during the query (EXD-1.5).
     Lost,
     /// The query failed inside the process, which keeps serving.
     Query(QueryFailure),
+    /// The main process stopped the query, and the process confirmed the interruption.
+    Stopped(ExecutionError),
+    /// The main process stopped the query, and the process did not confirm the interruption
+    /// within the grace period: it must be terminated and replaced (EXD-6.3).
+    Unconfirmed(ExecutionError),
 }
+
+/// One frame read by the reader thread of a process.
+type ReadFrame = Result<Option<Frame<Report>>, ChannelError>;
 
 /// A started worker process.
 #[derive(Debug)]
 pub struct WorkerProcess {
     child: Child,
     input: BufWriter<ChildStdin>,
-    output: BufReader<ChildStdout>,
+    frames: Receiver<ReadFrame>,
     process_id: u32,
     temporary_directory: PathBuf,
     queries: u64,
@@ -47,8 +59,8 @@ pub struct WorkerProcess {
 
 impl WorkerProcess {
     /// Launches `program` and sends it `start`; returns once its engine is prepared. The
-    /// process has no channel but its standard input and output; its standard error is that of
-    /// the main process.
+    /// process has no channel but its standard input and output, read on a thread of its own;
+    /// its standard error is that of the main process.
     ///
     /// # Errors
     ///
@@ -72,7 +84,7 @@ impl WorkerProcess {
         let mut process = Self {
             child,
             input: BufWriter::new(input),
-            output: BufReader::new(output),
+            frames: read_frames(output),
             process_id: 0,
             temporary_directory,
             queries: 0,
@@ -92,9 +104,9 @@ impl WorkerProcess {
 
     fn handshake(&mut self, start: StartOrder) -> Result<u32, StartFailure> {
         write_message(&mut self.input, &Order::Start(start)).map_err(|_| StartFailure::Launch)?;
-        match read_frame::<Report>(&mut self.output) {
-            Ok(Some(Frame::Message(Report::Started(started)))) => Ok(started.process_id),
-            Ok(Some(Frame::Message(Report::Refused(refusal)))) => {
+        match self.frames.recv() {
+            Ok(Ok(Some(Frame::Message(Report::Started(started))))) => Ok(started.process_id),
+            Ok(Ok(Some(Frame::Message(Report::Refused(refusal))))) => {
                 Err(StartFailure::Refused(refusal))
             }
             _ => Err(StartFailure::Launch),
@@ -119,25 +131,63 @@ impl WorkerProcess {
         clock.now_monotonic().duration_since(self.started_at)
     }
 
-    /// Sends `query` and reads its whole result.
+    /// Sends `query` and hands each batch of its result to `deliver` as it arrives, counting its
+    /// rows and its time with `meter`. When `meter` or `deliver` stops the query, the process is
+    /// asked to interrupt it and given `grace` to confirm (EXD-6.1 to EXD-6.3).
     ///
     /// # Errors
     ///
-    /// [`RunFailure::Lost`] when the process ends or the channel breaks during the query, and
-    /// [`RunFailure::Query`] when the query fails inside the process.
-    pub fn run(&mut self, query: &WorkerQuery) -> Result<Vec<RecordBatch>, RunFailure> {
+    /// [`RunFailure`].
+    pub fn run(
+        &mut self,
+        query: &WorkerQuery,
+        meter: &mut Meter<'_>,
+        grace: Duration,
+        deliver: &mut dyn FnMut(RecordBatch) -> Result<(), ExecutionError>,
+    ) -> Result<(), RunFailure> {
         self.queries += 1;
         write_message(&mut self.input, &Order::Query(query.clone()))
             .map_err(|_| RunFailure::Lost)?;
-        let mut batches = Vec::new();
         loop {
-            match read_frame::<Report>(&mut self.output) {
-                Ok(Some(Frame::Batch(batch))) => batches.push(batch),
-                Ok(Some(Frame::Message(Report::Finished))) => return Ok(batches),
-                Ok(Some(Frame::Message(Report::Failed(failure)))) => {
+            let stop = match self.frames.recv_timeout(POLL_INTERVAL) {
+                Ok(Ok(Some(Frame::Batch(batch)))) => meter
+                    .count(batch.num_rows())
+                    .and_then(|()| deliver(batch))
+                    .err(),
+                Ok(Ok(Some(Frame::Message(Report::Finished)))) => return Ok(()),
+                Ok(Ok(Some(Frame::Message(Report::Failed(failure))))) => {
                     return Err(RunFailure::Query(failure));
                 }
-                Ok(Some(Frame::Message(_)) | None) | Err(_) => return Err(RunFailure::Lost),
+                Err(RecvTimeoutError::Timeout) => meter.check().err(),
+                Ok(_) | Err(RecvTimeoutError::Disconnected) => return Err(RunFailure::Lost),
+            };
+            if let Some(stop) = stop {
+                return Err(self.interrupt(stop, meter.clock(), grace));
+            }
+        }
+    }
+
+    /// Asks the process to interrupt its query and waits `grace` for it to confirm, that is,
+    /// to end the query; the batches that still arrive are dropped (EXD-6.3).
+    fn interrupt(
+        &mut self,
+        stop: ExecutionError,
+        clock: &dyn Clock,
+        grace: Duration,
+    ) -> RunFailure {
+        if write_message(&mut self.input, &Order::Cancel).is_err() {
+            return RunFailure::Unconfirmed(stop);
+        }
+        let asked = clock.now_monotonic();
+        loop {
+            match self.frames.recv_timeout(POLL_INTERVAL) {
+                Ok(Ok(Some(Frame::Batch(_)))) => {}
+                Ok(Ok(Some(Frame::Message(Report::Finished | Report::Failed(_))))) => {
+                    return RunFailure::Stopped(stop);
+                }
+                Err(RecvTimeoutError::Timeout)
+                    if clock.now_monotonic().duration_since(asked) <= grace => {}
+                _ => return RunFailure::Unconfirmed(stop),
             }
         }
     }
@@ -146,22 +196,35 @@ impl WorkerProcess {
     /// exits (EXD-3.5), and waits for it.
     pub fn stop(self) {
         let Self {
-            mut child,
-            input,
-            output,
-            ..
+            mut child, input, ..
         } = self;
         drop(input);
-        drop(output);
         let _ = child.wait();
     }
 
-    /// Ends a process that was lost or failed: terminates it, waits for it and empties its
-    /// temporary directory in its place (EXD-1.5, EXD-3.5).
+    /// Ends a process that was lost, failed or did not confirm an interruption: terminates it,
+    /// waits for it and empties its temporary directory in its place (EXD-1.5, EXD-3.5,
+    /// EXD-6.3).
     pub fn kill(mut self) {
         stop_child(&mut self.child);
         let _ = empty_directory(&self.temporary_directory);
     }
+}
+
+/// Reads the frames of `output` on a thread of its own until the channel closes or breaks.
+fn read_frames(output: ChildStdout) -> Receiver<ReadFrame> {
+    let (sender, receiver) = channel();
+    std::thread::spawn(move || {
+        let mut output = BufReader::new(output);
+        loop {
+            let frame = read_frame::<Report>(&mut output);
+            let last = !matches!(frame, Ok(Some(_)));
+            if sender.send(frame).is_err() || last {
+                return;
+            }
+        }
+    });
+    receiver
 }
 
 fn stop_child(child: &mut Child) {
