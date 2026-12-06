@@ -106,7 +106,7 @@ pub struct PublicationSources {
 ///
 /// # Errors
 ///
-/// [`ExecutionError::VersionExpired`] once `readable_until` has passed (EXD-4.7);
+/// `ACC_EXD_VERSION_EXPIRED` once `readable_until` has passed (EXD-4.7);
 /// `ACC_EXD_SOURCE_UNAVAILABLE` for a source with no table (EXD-4.1) or an encrypted table
 /// without its key (EXD-4.13); `ACC_EXD_PIN_KIND_UNSUPPORTED` for a table that is not a `live`
 /// `duckdb` table (EXD-4.9, EXD-4.12) or one name with several locations (EXD-4.1).

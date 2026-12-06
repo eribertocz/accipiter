@@ -92,9 +92,9 @@ pub enum FailureCode {
 pub enum ExecutionError {
     /// The worker process ended during the query (`ACC_EXD_WORKER_LOST`, EXD-1.5).
     WorkerLost,
-    /// The `readable_until` of the publication has passed (EXD-4.7).
+    /// The `readable_until` of the publication has passed (`ACC_EXD_VERSION_EXPIRED`, EXD-4.7).
     VersionExpired,
-    /// A source is not of the declared type (EXD-4.10).
+    /// A source is not of the declared type (`ACC_EXD_SOURCE_ENGINE_MISMATCH`, EXD-4.10).
     SourceEngineMismatch,
     /// A table the request needs cannot be read by this version
     /// (`ACC_EXD_PIN_KIND_UNSUPPORTED`, EXD-4.9, EXD-4.12).
@@ -124,13 +124,14 @@ pub enum ExecutionError {
 
 impl ExecutionError {
     /// The code of the failure, or `None` for the failures the request path records itself
-    /// (`Cancelled`, `ResultSchemaMismatch`) and for the two codes whose fixed message the
-    /// registry does not give yet (`VersionExpired`, `SourceEngineMismatch`).
+    /// (`Cancelled`, `ResultSchemaMismatch`).
     #[must_use]
     pub fn code(&self) -> Option<FailureCode> {
         let accipiter = |code| Some(FailureCode::Accipiter(code));
         match self {
             Self::WorkerLost => accipiter(ErrorCode::ExdWorkerLost),
+            Self::VersionExpired => accipiter(ErrorCode::ExdVersionExpired),
+            Self::SourceEngineMismatch => accipiter(ErrorCode::ExdSourceEngineMismatch),
             Self::PinKindUnsupported => accipiter(ErrorCode::ExdPinKindUnsupported),
             Self::SourceUnavailable => accipiter(ErrorCode::ExdSourceUnavailable),
             Self::ParameterType => accipiter(ErrorCode::ExdParameterType),
@@ -140,10 +141,7 @@ impl ExecutionError {
             Self::RowsExceeded => Some(FailureCode::Execution(ExecutionCode::ResultRowsExceeded)),
             Self::TimeExceeded => Some(FailureCode::Execution(ExecutionCode::TimeLimitExceeded)),
             Self::Runtime(code) => Some(FailureCode::Runtime(code.clone())),
-            Self::VersionExpired
-            | Self::SourceEngineMismatch
-            | Self::Cancelled
-            | Self::ResultSchemaMismatch => None,
+            Self::Cancelled | Self::ResultSchemaMismatch => None,
         }
     }
 

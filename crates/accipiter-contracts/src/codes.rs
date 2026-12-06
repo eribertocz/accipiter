@@ -120,6 +120,10 @@ client_codes! {
         "The query exceeded the resources of its lane.";
     ExdSourceUnavailable => "ACC_EXD_SOURCE_UNAVAILABLE", Unavailable,
         "A data source is unavailable. Try again later.";
+    ExdSourceEngineMismatch => "ACC_EXD_SOURCE_ENGINE_MISMATCH", Unavailable,
+        "A data source is not of the declared type. Try again later.";
+    ExdVersionExpired => "ACC_EXD_VERSION_EXPIRED", Gone,
+        "The data version of this publication is no longer available.";
 }
 
 impl ErrorCode {
