@@ -355,6 +355,6 @@ cancel_grace_seconds = 5
 worker_max_queries = 10000
 worker_max_lifetime_seconds = 86400
 
-[executors.duckdb.sources.gold]       # logical name = data_source of the plan
+[executors.duckdb.sources.gold]       # first part of a three-part source, or data_source for the default database (EXD-4.1)
 credentials = "secret:gold_readonly"  # engine and location come from the manifest (EXD-4.11)
 ```
