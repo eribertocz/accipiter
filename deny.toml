@@ -35,6 +35,9 @@ confidence-threshold = 0.93
 exceptions = [
     { crate = "aws-lc-rs", allow = ["OpenSSL"] },
     { crate = "aws-lc-sys", allow = ["OpenSSL"] },
+    # TEC-6.2, decision 0078: `tiny-keccak` comes with `arrow` 60 (through `ahash` and
+    # `const-random`), at build time only.
+    { crate = "tiny-keccak", allow = ["CC0-1.0"] },
 ]
 
 [bans]
