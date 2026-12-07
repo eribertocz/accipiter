@@ -10,8 +10,9 @@
 //! In 0.3.0 it also holds the data request path ([`QueryPath`]): stages 3 to 10, the stream of
 //! the result, and the receipts kept for the `arrow` format (API-4.2); and the status and the
 //! cancellation of a request from any replica (API-6); and the administration of the model
-//! registry, recorded before it is applied (ADM-1.2, ADM-3); and the readiness of the replica,
-//! from a background check of its dependencies (API-9.2).
+//! registry, recorded before it is applied (ADM-1.2, ADM-3); the readiness of the replica,
+//! from a background check of its dependencies (API-9.2); and the document of the receipt keys
+//! (RCP-4.3).
 //!
 //! The core re-exports the types of `ports` a door needs, so that a door depends only on the
 //! core and the contracts; [`interfaces`] re-exports what wiring the data request path takes,
@@ -33,7 +34,7 @@ pub use accipiter_ports::{
     SeededRandomness, Subject, SystemClock, SystemRandomness, TestClock, TokenScheme,
     TokenValidator, UserType, UtcTimestamp, ValidatedIdentity,
 };
-pub use accipiter_ports::{RequestOutcome, RequestState, RequestStatus};
+pub use accipiter_ports::{KeySetFailure, RequestOutcome, RequestState, RequestStatus};
 pub use authentication::{
     AuthenticationFailure, Components, DevelopmentTokenFailure, PresentedToken, RequestPath,
 };

@@ -72,7 +72,8 @@ pub use publication::{AdoptedPublication, CatalogDocuments, ManifestId, Publicat
 pub use randomness::{Randomness, RandomnessError, SeededRandomness, SystemRandomness};
 pub use readiness::ReadinessProbe;
 pub use receipt::{
-    FingerprintFailure, ReceiptFacts, ReceiptFailure, ReceiptIssuer, ResultFingerprinter,
+    FingerprintFailure, KeySetFailure, ReceiptFacts, ReceiptFailure, ReceiptIssuer,
+    ResultFingerprinter,
 };
 pub use request_id::{RequestIdError, generate_request_id};
 pub use request_status::{

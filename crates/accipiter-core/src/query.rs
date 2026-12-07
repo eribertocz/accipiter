@@ -14,7 +14,7 @@
 //!
 //! The administration routes of the model registry go through the core as well
 //! ([`QueryPath::administer`]), so that every action is recorded before it is applied
-//! (ADM-1.2).
+//! (ADM-1.2). So does the document of the receipt keys ([`QueryPath::receipt_keys`], RCP-4.3).
 
 mod administration;
 mod admission;
@@ -36,8 +36,8 @@ use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_ports::{
     ActiveModels, AuditTrail, Clock, Compiler, CurrentPublication, Executor, KeptReceipts,
-    ModelAdministration, ReadinessProbe, ReceiptIssuer, RequestIdError, RequestLimits,
-    RequestStatuses, UtcTimestamp,
+    KeySetFailure, ModelAdministration, ReadinessProbe, ReceiptIssuer, RequestIdError,
+    RequestLimits, RequestStatuses, UtcTimestamp,
 };
 
 use crate::RequestPath;
@@ -155,5 +155,15 @@ impl QueryPath {
     #[must_use]
     pub fn first_stages(&self) -> Arc<RequestPath> {
         Arc::clone(&self.identity)
+    }
+
+    /// The JWKS document of the receipt keys, current and previous, from the receipt component
+    /// (RCP-4.3). It requires no token (IDN-1.1) and no adopted publication (API-9.2a).
+    ///
+    /// # Errors
+    ///
+    /// [`KeySetFailure`] when the document cannot be built.
+    pub async fn receipt_keys(&self) -> Result<String, KeySetFailure> {
+        self.components.receipts.key_set().await
     }
 }

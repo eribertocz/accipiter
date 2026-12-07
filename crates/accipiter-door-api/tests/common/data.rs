@@ -15,8 +15,8 @@ use accipiter_core::interfaces::{
     ActiveModel, ActiveModelState, ActiveModels, AdoptedPublication, AuditError, AuditEvent,
     AuditTrail, ByteSize, CatalogDocuments, ColumnMeaning, CompileFailure, CompileRequest,
     CompiledPlan, Compiler, ConcurrencySlot, Execution, ExecutionFailure, ExecutionLimits,
-    Executor, FingerprintFailure, KeptReceipts, LimitRejection, LimitedUser, ManifestId,
-    ModelRegistryError, ModelVersion, PlanDocument, PlanFacts, PlanLimits, PortFuture,
+    Executor, FingerprintFailure, KeptReceipts, KeySetFailure, LimitRejection, LimitedUser,
+    ManifestId, ModelRegistryError, ModelVersion, PlanDocument, PlanFacts, PlanLimits, PortFuture,
     PublicationState, ReceiptFacts, ReceiptFailure, ReceiptIssuer, ReceiptOwner, RecordPosition,
     RequestLimits, ResultColumn, ResultFingerprinter, StoreError,
 };
@@ -233,8 +233,27 @@ impl ResultFingerprinter for SumFingerprint {
     }
 }
 
-/// Signs a receipt that names the request and the fingerprint.
-struct TestReceipts;
+/// The `kid` of the test receipt key.
+pub const TEST_KID: &str = "test-receipt-key";
+
+/// Signs a receipt that names the request and the fingerprint, and publishes [`TEST_KID`] once
+/// it signed; a test can make the durable place of its keys unavailable.
+#[derive(Default)]
+pub struct TestReceipts {
+    pub signed: AtomicBool,
+    pub unavailable: AtomicBool,
+}
+
+impl TestReceipts {
+    /// The JWKS document of the test keys.
+    pub fn document(&self) -> String {
+        if self.signed.load(Ordering::SeqCst) {
+            format!(r#"{{"keys":[{{"alg":"EdDSA","kid":"{TEST_KID}"}}]}}"#)
+        } else {
+            r#"{"keys":[]}"#.to_owned()
+        }
+    }
+}
 
 impl ReceiptIssuer for TestReceipts {
     fn fingerprinter(
@@ -249,7 +268,17 @@ impl ReceiptIssuer for TestReceipts {
         facts: &'a ReceiptFacts,
     ) -> PortFuture<'a, Result<SignedReceipt, ReceiptFailure>> {
         let receipt = format!("receipt.{}.{}", facts.request_id, facts.fingerprint);
+        self.signed.store(true, Ordering::SeqCst);
         Box::pin(async move { Ok(SignedReceipt::try_from(receipt).unwrap()) })
+    }
+
+    fn key_set(&self) -> PortFuture<'_, Result<String, KeySetFailure>> {
+        let outcome = if self.unavailable.load(Ordering::SeqCst) {
+            Err(KeySetFailure::Storage(StoreError::Unavailable))
+        } else {
+            Ok(self.document())
+        };
+        Box::pin(async move { outcome })
     }
 }
 
@@ -371,6 +400,7 @@ pub struct Data {
     pub models: Arc<TestModels>,
     pub registry: Arc<super::TestRegistry>,
     pub audit: Arc<TestAudit>,
+    pub receipts: Arc<TestReceipts>,
     pub kept: Arc<MemoryReceipts>,
     pub statuses: Arc<MemoryStatuses>,
     pub dependency: Arc<TestDependency>,
@@ -403,6 +433,7 @@ impl Data {
             models: Arc::new(TestModels(Mutex::new(ActiveModelState::Active(model)))),
             registry: Arc::new(super::TestRegistry::default()),
             audit: Arc::new(TestAudit::default()),
+            receipts: Arc::new(TestReceipts::default()),
             kept: Arc::new(MemoryReceipts::default()),
             statuses: Arc::new(MemoryStatuses::default()),
             dependency: Arc::new(TestDependency(AtomicBool::new(true))),
@@ -420,7 +451,7 @@ impl Data {
             publication: Arc::new(publication),
             compiler: Arc::new(TestCompiler),
             executors: vec![data.executor.clone()],
-            receipts: Arc::new(TestReceipts),
+            receipts: data.receipts.clone(),
             audit: data.audit.clone(),
             kept_receipts: data.kept.clone(),
             statuses: data.statuses.clone(),

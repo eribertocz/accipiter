@@ -38,7 +38,7 @@ use tokio_rustls::TlsConnector;
     unused_imports,
     reason = "each test file uses only part of the shared helpers"
 )]
-pub use data::{Behavior, Data, batch};
+pub use data::{Behavior, Data, TEST_KID, batch};
 #[allow(
     unused_imports,
     reason = "each test file uses only part of the shared helpers"
