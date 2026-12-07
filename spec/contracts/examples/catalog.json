@@ -25,7 +25,7 @@
       "reference": "energy",
       "description": "Billed energy",
       "type": "decimal",
-      "class": "additive",
+      "kind": "base",
       "reachable_datasets": [
         "distribution.zone"
       ]

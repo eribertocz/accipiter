@@ -1,8 +1,8 @@
 //! The functions that require no token (IDN-1.1): the protected resource metadata, the health
-//! checks and the receipt keys.
+//! checks and the receipt keys (RCP-4.3).
 
 use accipiter_contracts::codes::ErrorCode;
-use accipiter_core::RequestId;
+use accipiter_core::{QueryPath, RequestId};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use serde_json::Map;
@@ -50,9 +50,9 @@ pub(crate) struct OpenRequest<'a> {
     pub(crate) query: Option<&'a str>,
     pub(crate) body: &'a [u8],
     pub(crate) request_id: RequestId,
-    /// Whether the replica can serve requests, from the last background check of the core
-    /// (API-9.2).
-    pub(crate) ready: bool,
+    /// The core, which knows whether the replica can serve requests (API-9.2) and builds the
+    /// document of the receipt keys (RCP-4.3).
+    pub(crate) core: &'a QueryPath,
 }
 
 /// The answer of `function`, without reading any token.
@@ -60,7 +60,8 @@ pub(crate) struct OpenRequest<'a> {
 /// The health checks answer only a status code (API-9.3): 400 for an unknown query parameter
 /// (API-2.5), 415 for a body that is not JSON (API-2.8), and otherwise 200; except `/readyz`,
 /// which answers 503 when the last background check found a dependency unavailable (API-9.2).
-pub(crate) fn answer(
+/// The other functions answer their document, or the problem document of the failure.
+pub(crate) async fn answer(
     function: OpenFunction,
     request: &OpenRequest<'_>,
     metadata: &ResourceMetadata,
@@ -78,7 +79,7 @@ pub(crate) fn answer(
                 StatusCode::BAD_REQUEST,
                 ErrorCode::ApiUnknownParameter.class(),
             ),
-            (true, true) if function == OpenFunction::Readiness && !request.ready => {
+            (true, true) if function == OpenFunction::Readiness && !request.core.is_ready() => {
                 bare(StatusCode::SERVICE_UNAVAILABLE)
             }
             (true, true) => bare(StatusCode::OK),
@@ -107,6 +108,16 @@ pub(crate) fn answer(
             "application/json",
             metadata.document().to_vec(),
         ),
-        _ => internal(),
+        OpenFunction::ReceiptKeys => receipt_keys(request).await,
+        OpenFunction::Liveness | OpenFunction::Readiness => internal(),
+    }
+}
+
+/// The JWKS document of the receipt keys, without reading any token (RCP-4.3, IDN-1.1); when it
+/// cannot be built, the problem document of its code.
+async fn receipt_keys(request: &OpenRequest<'_>) -> Response {
+    match request.core.receipt_keys().await {
+        Ok(document) => with_body(StatusCode::OK, "application/json", document.into_bytes()),
+        Err(failure) => problem_of(failure.code(), request.request_id, Map::new()),
     }
 }

@@ -1,11 +1,12 @@
 //! The receipt component as the request path uses it (`ReceiptIssuer` of `accipiter-ports`): a
-//! thin adapter over [`FingerprintAccumulator`], [`user_receipt`] and [`ReceiptSigner`].
+//! thin adapter over [`FingerprintAccumulator`], [`user_receipt`] and [`ReceiptSigner`], which
+//! also publishes the document of the receipt keys (RCP-4.3).
 
 use accipiter_contracts::documents::receipt::Dialect;
 use accipiter_contracts::{NonEmptyText, SignedReceipt};
 use accipiter_ports::{
-    Clock, FingerprintFailure, ObjectStore, PortFuture, ReceiptFacts, ReceiptFailure,
-    ReceiptIssuer, ResultColumn, ResultFingerprinter,
+    Clock, FingerprintFailure, KeySetFailure, ObjectStore, PortFuture, ReceiptFacts,
+    ReceiptFailure, ReceiptIssuer, ResultColumn, ResultFingerprinter,
 };
 use arrow::array::RecordBatch;
 
@@ -19,11 +20,11 @@ use crate::user_receipt::{
 };
 
 /// The receipt component of a replica: its signer and the publication adopted at start-up,
-/// whose `published_at` the receipt states (RCP-2.10).
+/// whose `published_at` the receipt states (RCP-2.10), if one was adopted.
 #[derive(Debug)]
 pub struct ReceiptComponent<S, C> {
     signer: ReceiptSigner<S, C>,
-    publication: Publication,
+    publication: Option<Publication>,
 }
 
 impl<S: ObjectStore, C: Clock> ReceiptComponent<S, C> {
@@ -32,7 +33,19 @@ impl<S: ObjectStore, C: Clock> ReceiptComponent<S, C> {
     pub const fn new(signer: ReceiptSigner<S, C>, publication: Publication) -> Self {
         Self {
             signer,
-            publication,
+            publication: Some(publication),
+        }
+    }
+
+    /// The component of a replica that adopted no publication. No data request reaches its
+    /// receipts, which stop at stage 4 with `ACC_REC_NO_DATA_PUBLICATION` (REC-5.3), and any
+    /// receipt asked of it fails with `ACC_INTERNAL`; it still publishes the receipt keys
+    /// (RCP-4.3, API-9.2a).
+    #[must_use]
+    pub const fn without_publication(signer: ReceiptSigner<S, C>) -> Self {
+        Self {
+            signer,
+            publication: None,
         }
     }
 
@@ -42,7 +55,8 @@ impl<S: ObjectStore, C: Clock> ReceiptComponent<S, C> {
     }
 
     fn inputs(&self, facts: &ReceiptFacts) -> Result<ReceiptInputs, ReceiptFailure> {
-        if facts.manifest_id.as_str() != self.publication.manifest_id.as_str() {
+        let publication = self.publication.as_ref().ok_or(ReceiptFailure::Internal)?;
+        if facts.manifest_id.as_str() != publication.manifest_id.as_str() {
             return Err(ReceiptFailure::Internal);
         }
         let dialect: Dialect = serde_json::from_value(facts.dialect.clone().into())
@@ -53,7 +67,7 @@ impl<S: ObjectStore, C: Clock> ReceiptComponent<S, C> {
             delivered_at: facts.delivered_at,
             cache: false,
             model: text(facts.model.as_str())?,
-            publication: self.publication.clone(),
+            publication: publication.clone(),
             tables_read: facts
                 .tables_read
                 .iter()
@@ -117,6 +131,10 @@ impl<S: ObjectStore, C: Clock> ReceiptIssuer for ReceiptComponent<S, C> {
         facts: &'a ReceiptFacts,
     ) -> PortFuture<'a, Result<SignedReceipt, ReceiptFailure>> {
         Box::pin(self.sign(facts))
+    }
+
+    fn key_set(&self) -> PortFuture<'_, Result<String, KeySetFailure>> {
+        Box::pin(async { self.signer.key_set().await.map_err(KeySetFailure::from) })
     }
 }
 

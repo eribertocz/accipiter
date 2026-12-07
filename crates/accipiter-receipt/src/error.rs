@@ -3,7 +3,7 @@
 use std::fmt;
 
 use accipiter_contracts::codes::ErrorCode;
-use accipiter_ports::StoreError;
+use accipiter_ports::{KeySetFailure, StoreError};
 
 /// A failure of the receipt component.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -36,6 +36,17 @@ impl fmt::Display for ReceiptError {
 }
 
 impl std::error::Error for ReceiptError {}
+
+impl From<ReceiptError> for KeySetFailure {
+    /// The failure of the document of the receipt keys (RCP-4.3): the failure of the durable
+    /// place keeps its own code, and any other failure is `ACC_INTERNAL`.
+    fn from(error: ReceiptError) -> Self {
+        match error {
+            ReceiptError::Storage(error) => Self::Storage(error),
+            ReceiptError::SigningUnavailable | ReceiptError::Internal => Self::Internal,
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {
