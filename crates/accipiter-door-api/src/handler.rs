@@ -159,9 +159,10 @@ async fn respond(
             query,
             body,
             request_id,
-            ready: shared.query.is_ready(),
+            core: &shared.query,
         };
-        return crate::open_functions::answer(function, &request, &shared.metadata, shared.running);
+        return crate::open_functions::answer(function, &request, &shared.metadata, shared.running)
+            .await;
     }
     let door = Door {
         path: &shared.path,

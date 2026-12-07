@@ -8,8 +8,10 @@ use std::sync::atomic::Ordering;
 
 use accipiter_contracts::canonical::to_canonical_json;
 use accipiter_contracts::codes::ErrorCode;
+use accipiter_ports::{KeySetFailure, ReceiptIssuer, StoreError};
 use accipiter_receipt::{
-    KeyRejected, ReceiptError, ReceiptKey, ReceiptSigner, receipt_key_set, user_receipt,
+    KeyRejected, ReceiptComponent, ReceiptError, ReceiptKey, ReceiptSigner, receipt_key_set,
+    user_receipt,
 };
 use common::{
     COMPUTED_AT, FIRST_KID, FIRST_SEED, FIRST_X, SECOND_SEED, Shared, block_on, clock, inputs, key,
@@ -160,6 +162,36 @@ fn rcp_4_3_an_object_that_is_not_a_record_of_its_key_fails_the_document() {
     assert_eq!(
         block_on(receipt_key_set(&store)).unwrap_err(),
         ReceiptError::Internal
+    );
+}
+
+#[test]
+fn rcp_4_3_the_component_publishes_the_keys_with_or_without_a_publication() {
+    let store = Shared::default();
+    block_on(signer(FIRST_SEED, &store, COMPUTED_AT).sign(&user_receipt(inputs()).unwrap()))
+        .unwrap();
+    let without = ReceiptComponent::without_publication(signer(FIRST_SEED, &store, COMPUTED_AT));
+    let with = ReceiptComponent::new(
+        signer(FIRST_SEED, &store, COMPUTED_AT),
+        inputs().publication,
+    );
+    let expected = block_on(receipt_key_set(&store)).unwrap();
+    assert_eq!(block_on(without.key_set()), Ok(expected.clone()));
+    assert_eq!(block_on(with.key_set()), Ok(expected));
+    assert_eq!(key_set(&store)["keys"][0]["kid"], FIRST_KID);
+}
+
+#[test]
+fn rcp_4_3_a_failure_of_the_place_keeps_its_code_through_the_interface() {
+    let store = Shared::default();
+    store.0.down.store(true, Ordering::SeqCst);
+    let component = ReceiptComponent::without_publication(signer(FIRST_SEED, &store, COMPUTED_AT));
+    let failure = block_on(component.key_set()).unwrap_err();
+    assert_eq!(failure, KeySetFailure::Storage(StoreError::Unavailable));
+    assert_eq!(failure.code(), ErrorCode::OpsStorageUnavailable);
+    assert_eq!(
+        KeySetFailure::from(ReceiptError::Internal).code(),
+        ErrorCode::Internal
     );
 }
 

@@ -14,7 +14,7 @@ model.
 
 - **DIS-5.1.** "Values of a field" is a normal query: a request to Menura with that field as the only dimension, ordered, with a limit. It follows the complete request path: identity, limits, row permissions, cache and receipt. **[Verified: Menura specification author, a request with only dimensions is valid (QRY-3.1) and returns one row per distinct combination (E3-5.3) with security applied the same, 2026-11-28]**
 - **DIS-5.2.** It requires `accipiter:query` in addition to `accipiter:discover`, because it returns business data.
-- **DIS-5.3.** It returns 1 000 values at most **[Default]**, and states whether there are more. The client MAY narrow with a text the value must contain, expressed as a Menura filter.
+- **DIS-5.3.** It returns 1 000 values at most **[Default]**, and states whether there are more. The client MAY narrow with a text the value must contain, expressed as a Menura filter. The client MAY also send a `filter`, a Menura filter expression over the same model (QRY-3), such as the other active filters of a dashboard; Accipiter passes it to Menura with the text narrowing joined by `AND`, and never reads or rewrites it (PRI-5). A filter Menura rejects answers Menura's own compile error.
 - **DIS-5.4.** The values a user sees are those their access rules allow. Accipiter does nothing special for it: the request path guarantees it.
 
 ## DIS-6 Freshness

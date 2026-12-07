@@ -1,5 +1,6 @@
-//! The interface of the receipt component: the result fingerprint while the batches pass, and
-//! the signed receipt at the end (REC-11.4, RCP-1). Only the component holds the key (RCP-1.5).
+//! The interface of the receipt component: the result fingerprint while the batches pass,
+//! the signed receipt at the end (REC-11.4, RCP-1), and the document of the public keys
+//! (RCP-4.3). Only the component holds the key (RCP-1.5).
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -9,7 +10,8 @@ use accipiter_contracts::{RequestId, SignedReceipt};
 use arrow::array::RecordBatch;
 
 use crate::{
-    ColumnMeaning, ManifestId, ModelVersion, PortFuture, RecordPosition, ResultColumn, UtcTimestamp,
+    ColumnMeaning, ManifestId, ModelVersion, PortFuture, RecordPosition, ResultColumn, StoreError,
+    UtcTimestamp,
 };
 
 /// Why the fingerprint could not take a batch.
@@ -62,6 +64,34 @@ impl fmt::Display for ReceiptFailure {
 
 impl std::error::Error for ReceiptFailure {}
 
+/// Why the document of the receipt keys could not be built (RCP-4.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeySetFailure {
+    /// The durable place, which keeps the history of the keys, failed.
+    Storage(StoreError),
+    /// `ACC_INTERNAL` (ERR-1.9).
+    Internal,
+}
+
+impl KeySetFailure {
+    /// The code of the failure.
+    #[must_use]
+    pub const fn code(self) -> ErrorCode {
+        match self {
+            Self::Storage(error) => error.code(),
+            Self::Internal => ErrorCode::Internal,
+        }
+    }
+}
+
+impl fmt::Display for KeySetFailure {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.code().message())
+    }
+}
+
+impl std::error::Error for KeySetFailure {}
+
 /// What the user-level receipt of a result states (RCP-2.1). Nothing here is a value of the
 /// result, an identity or a field of the plan other than the column meanings (RCP-1.3, RCP-1.4).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -96,7 +126,7 @@ pub struct ReceiptFacts {
     pub start_record: RecordPosition,
 }
 
-/// Fingerprints results and signs their receipts.
+/// Fingerprints results, signs their receipts and publishes the public keys that verify them.
 pub trait ReceiptIssuer: Send + Sync {
     /// A fingerprint of a result with the columns `columns` (RCP-3).
     ///
@@ -117,4 +147,12 @@ pub trait ReceiptIssuer: Send + Sync {
         &'a self,
         facts: &'a ReceiptFacts,
     ) -> PortFuture<'a, Result<SignedReceipt, ReceiptFailure>>;
+
+    /// The JWKS document of the receipt keys, current and previous, as it is published at
+    /// `/.well-known/accipiter-receipt-keys` (RCP-4.3, RCP-4.4).
+    ///
+    /// # Errors
+    ///
+    /// [`KeySetFailure`] when the document cannot be built.
+    fn key_set(&self) -> PortFuture<'_, Result<String, KeySetFailure>>;
 }

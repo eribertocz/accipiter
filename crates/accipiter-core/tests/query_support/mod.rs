@@ -33,7 +33,7 @@ use arrow::datatypes::{DataType, Field, Schema};
 use tokio::runtime::Runtime;
 
 pub use doubles::{
-    Behavior, PLAN_DOCUMENT, TestAudit, TestCompiler, TestExecutor, TestKept, TestLimits,
+    Behavior, KEY_SET, PLAN_DOCUMENT, TestAudit, TestCompiler, TestExecutor, TestKept, TestLimits,
     TestModels, TestReceipts, TestStatuses, TestValidator,
 };
 pub use pacing::{Pace, TestProbe};

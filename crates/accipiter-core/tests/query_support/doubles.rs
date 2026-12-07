@@ -14,8 +14,8 @@ use accipiter_ports::{
     ActiveModelState, ActiveModels, AuditError, AuditEvent, AuditTrail, ByteSize, ColumnMeaning,
     CompileFailure, CompileRequest, CompiledPlan, Compiler, ConcurrencySlot, Execution,
     ExecutionFailure, ExecutionLimits, Executor, FingerprintFailure, IdentityRejection,
-    KeptReceipts, LimitRejection, LimitedUser, ModelRegistryError, PlanDocument, PlanFacts,
-    PlanLimits, PortFuture, ReceiptFacts, ReceiptFailure, ReceiptIssuer, ReceiptOwner,
+    KeptReceipts, KeySetFailure, LimitRejection, LimitedUser, ModelRegistryError, PlanDocument,
+    PlanFacts, PlanLimits, PortFuture, ReceiptFacts, ReceiptFailure, ReceiptIssuer, ReceiptOwner,
     RecordPosition, RequestLimits, ResultColumn, ResultFingerprinter, StoreError, UtcTimestamp,
 };
 use accipiter_ports::{
@@ -380,11 +380,15 @@ impl ResultFingerprinter for SumFingerprint {
     }
 }
 
+/// The document of the receipt keys of [`TestReceipts`].
+pub const KEY_SET: &str = r#"{"keys":[{"kid":"test-receipt-key"}]}"#;
+
 /// Fingerprints the column `n` and signs a receipt that names the request and its fingerprint,
-/// unless the key is unavailable.
+/// unless the key is unavailable; publishes [`KEY_SET`], unless its place is unavailable.
 #[derive(Default)]
 pub struct TestReceipts {
     pub key_unavailable: AtomicBool,
+    pub keys_unavailable: AtomicBool,
     pub issued: Mutex<Vec<ReceiptFacts>>,
     pub pace: Pace,
 }
@@ -417,6 +421,15 @@ impl ReceiptIssuer for TestReceipts {
                 facts.request_id, facts.fingerprint
             ))
             .unwrap())
+        };
+        Box::pin(async move { outcome })
+    }
+
+    fn key_set(&self) -> PortFuture<'_, Result<String, KeySetFailure>> {
+        let outcome = if self.keys_unavailable.load(Ordering::SeqCst) {
+            Err(KeySetFailure::Storage(StoreError::Unavailable))
+        } else {
+            Ok(KEY_SET.to_owned())
         };
         Box::pin(async move { outcome })
     }
