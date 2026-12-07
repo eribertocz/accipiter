@@ -21,7 +21,7 @@ use accipiter_core::interfaces::{
     RequestLimits, ResultColumn, ResultFingerprinter, StoreError,
 };
 use accipiter_core::interfaces::{
-    CancelledBy, FoundStatus, Ownership, RequestOwner, RequestStatuses,
+    CancelledBy, FoundStatus, Ownership, ReadinessProbe, RequestOwner, RequestStatuses,
 };
 use accipiter_core::{Clock, DataComponents, UtcTimestamp};
 use arrow::array::{Array, Int64Array, RecordBatch};
@@ -373,6 +373,17 @@ pub struct Data {
     pub audit: Arc<TestAudit>,
     pub kept: Arc<MemoryReceipts>,
     pub statuses: Arc<MemoryStatuses>,
+    pub dependency: Arc<TestDependency>,
+}
+
+/// The one dependency of readiness of the test door; a test can make it unavailable (API-9.2).
+pub struct TestDependency(pub AtomicBool);
+
+impl ReadinessProbe for TestDependency {
+    fn is_available(&self) -> PortFuture<'_, bool> {
+        let available = self.0.load(Ordering::SeqCst);
+        Box::pin(async move { available })
+    }
 }
 
 impl Data {
@@ -394,6 +405,7 @@ impl Data {
             audit: Arc::new(TestAudit::default()),
             kept: Arc::new(MemoryReceipts::default()),
             statuses: Arc::new(MemoryStatuses::default()),
+            dependency: Arc::new(TestDependency(AtomicBool::new(true))),
         };
         let publication = PublicationState::Adopted(AdoptedPublication::new(
             ManifestId::new("4bf92f3577b34da6a3ce929d0e0e4736").unwrap(),
@@ -413,6 +425,7 @@ impl Data {
             kept_receipts: data.kept.clone(),
             statuses: data.statuses.clone(),
             business_time_zone: "UTC".to_owned(),
+            readiness: vec![data.dependency.clone()],
         };
         (components, data)
     }

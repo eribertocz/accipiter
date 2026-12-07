@@ -157,6 +157,41 @@ mod tests {
     use super::*;
 
     #[test]
+    fn rcp_3_3_the_fingerprint_is_the_sha_256_of_schema_hash_row_count_and_lthash32_sum() {
+        let columns = [Column {
+            name: "zone".to_owned(),
+            logical_type: LogicalType::Text,
+            nullable: false,
+        }];
+        let north = [Value::Text("north".to_owned())];
+        let south = [Value::Text("south".to_owned())];
+        let mut forward = FingerprintAccumulator::new(&columns).unwrap();
+        forward.add_row(&north).unwrap();
+        forward.add_row(&south).unwrap();
+        let mut backward = FingerprintAccumulator::new(&columns).unwrap();
+        backward.add_row(&south).unwrap();
+        backward.add_row(&north).unwrap();
+        assert_eq!(
+            forward.finish(),
+            backward.finish(),
+            "row order does not count"
+        );
+        let mut sum = LtHash32::empty();
+        sum.add(&encoding::encode_row(&south).unwrap()).unwrap();
+        sum.add(&encoding::encode_row(&north).unwrap()).unwrap();
+        let mut digest = Context::new(&SHA256);
+        digest.update(&schema::schema_hash(&columns).unwrap());
+        digest.update(&2_u64.to_be_bytes());
+        digest.update(&sum.to_bytes());
+        let mut expected = String::from("acc-fp1:");
+        for byte in digest.finish().as_ref() {
+            expected.push(hexadecimal_digit(byte >> 4));
+            expected.push(hexadecimal_digit(byte & 0x0F));
+        }
+        assert_eq!(forward.finish().as_str(), expected);
+    }
+
+    #[test]
     fn rcp_3_3a_row_count_enters_the_fingerprint() {
         // 2^32 copies of one row bring every lane back to its value without them (RCP-3.3a);
         // the row count still tells the two results apart.

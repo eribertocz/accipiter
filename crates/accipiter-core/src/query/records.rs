@@ -2,7 +2,6 @@
 //! REC-11.3, AUD-3.5).
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
 
 use accipiter_contracts::common::Lane;
 use accipiter_contracts::documents::error::ErrorDocument;
@@ -34,9 +33,11 @@ pub(super) fn error_status(document: &ErrorDocument) -> Status {
     }
 }
 
-/// The one end record of a request rejected before it started, with the codes of the warnings
-/// of the compiler, if any (AUD-2.2, REC-6.6).
+/// The one end record of the request `received`, rejected before it started, with the time of
+/// the stages it went through (AUD-3.1) and the codes of the warnings of the compiler, if any
+/// (AUD-2.2, REC-6.6).
 pub(super) fn rejection(
+    received: &Received,
     context: RequestContext,
     status: Status,
     warnings: Vec<String>,
@@ -45,7 +46,7 @@ pub(super) fn rejection(
         context,
         status,
         result: None,
-        timings_ms: BTreeMap::new(),
+        timings_ms: received.timings.milliseconds(),
         warnings,
     })
 }
@@ -73,12 +74,11 @@ pub(super) fn pinned(facts: &PinnedFacts) -> Pinned {
     }
 }
 
-/// What was asked, by names only (AUD-3.5).
+/// What was asked, by names only and without filters in 0.3.0 (AUD-3.5, decision 0087).
 pub(super) fn asked(facts: &PlanFacts, form: Form) -> Asked {
     Asked {
         metrics: facts.metrics.clone(),
         dimensions: facts.dimensions.clone(),
-        filter_members: Vec::new(),
         form,
     }
 }

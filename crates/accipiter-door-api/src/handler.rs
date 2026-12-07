@@ -159,6 +159,7 @@ async fn respond(
             query,
             body,
             request_id,
+            ready: shared.query.is_ready(),
         };
         return crate::open_functions::answer(function, &request, &shared.metadata, shared.running);
     }

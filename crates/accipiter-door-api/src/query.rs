@@ -46,10 +46,10 @@ pub(crate) struct QueryCall<'a> {
 /// that fails.
 pub(crate) async fn answer(call: &QueryCall<'_>) -> Response {
     let request_id = call.received.request_id;
-    let checked = match call.body {
+    let checked = call.path.read_request(call.received, || match call.body {
         RequestBody::Read(bytes) => check_request(bytes, RequestSizeLimit::DEFAULT),
         RequestBody::TooLarge => Err(Rejection::TooLarge),
-    };
+    });
     let request = match checked {
         Ok(request) => request,
         Err(rejection) => {

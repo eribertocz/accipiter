@@ -10,7 +10,7 @@ pub use accipiter_ports::{
     FingerprintFailure, FoundStatus, KeptReceipts, LimitRejection, LimitedUser, ManifestId,
     ModelAdministration, ModelDiagnostic, ModelEntry, ModelRegistryError, ModelStatus,
     ModelVersion, Ownership, PlanDocument, PlanFacts, PlanLimits, PortFuture, PublicationState,
-    ReceiptFacts, ReceiptFailure, ReceiptIssuer, ReceiptOwner, RecordPosition, Registration,
-    RequestEnd, RequestLimits, RequestOwner, RequestStatuses, ResultColumn, ResultFingerprinter,
-    Status, StoreError,
+    ReadinessProbe, ReceiptFacts, ReceiptFailure, ReceiptIssuer, ReceiptOwner, RecordPosition,
+    Registration, RequestEnd, RequestLimits, RequestOwner, RequestStatuses, ResultColumn,
+    ResultFingerprinter, Status, StoreError,
 };

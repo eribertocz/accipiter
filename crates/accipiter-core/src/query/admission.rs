@@ -16,7 +16,7 @@ use accipiter_ports::{
 use super::progress::Progress;
 use super::records::{self, PinnedFacts};
 use super::stream::ResultStream;
-use super::{QueryPath, Received, delivery, failures};
+use super::{QueryPath, Received, Stage, delivery, failures};
 
 /// A request that passed stages 3 to 6 and whose start record is written (REC-11.2).
 pub(super) struct Started {
@@ -89,7 +89,7 @@ impl QueryPath {
             )),
             Err(refusal) => {
                 let status = records::error_status(&refusal.document);
-                let event = records::rejection(context, status, refusal.warnings);
+                let event = records::rejection(received, context, status, refusal.warnings);
                 self.record_quietly(&event).await;
                 progress
                     .end(RequestOutcome::Failed(refusal.document.clone()))
@@ -109,12 +109,14 @@ impl QueryPath {
         let request_id = received.request_id;
         let user = LimitedUser::of(identity);
         let limits = &self.components.limits;
+        let stage = self.time(received, Stage::Limit);
         limits
             .admit_rate(&user)
             .map_err(|rejection| failures::limit(rejection, request_id))?;
         let slot = limits
             .admit_concurrent(&user)
             .map_err(|rejection| failures::limit(rejection, request_id))?;
+        drop(stage);
         let compiled = self.pin_and_compile(received, identity, request).await?;
         let facts = &compiled.plan.facts;
         let executor = self
@@ -133,7 +135,7 @@ impl QueryPath {
         let start_record = self.record_start(context, request, &compiled).await?;
         Ok(Started {
             admitted: Admitted {
-                received: *received,
+                received: received.clone(),
                 context: context.clone(),
                 pinned: compiled.pinned,
                 publication: compiled.publication,
@@ -157,7 +159,10 @@ impl QueryPath {
         request: &Request,
     ) -> Result<Compiled, Refusal> {
         let request_id = received.request_id;
+        let stage = self.time(received, Stage::Pin);
         let (model, publication, pinned) = self.pin(received, request).await?;
+        drop(stage);
+        let stage = self.time(received, Stage::Compile);
         let compiled = self.components.compiler.compile(&CompileRequest {
             model: &model,
             publication: &publication,
@@ -166,6 +171,7 @@ impl QueryPath {
             reference_time: &pinned.reference_time,
             identity,
         });
+        drop(stage);
         match compiled {
             Ok(plan) => Ok(Compiled {
                 pinned,

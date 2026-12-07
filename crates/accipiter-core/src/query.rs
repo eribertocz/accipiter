@@ -23,9 +23,11 @@ mod failures;
 mod identification;
 mod kept;
 mod progress;
+mod readiness;
 mod records;
 mod status;
 mod stream;
+mod timings;
 
 use std::sync::Arc;
 
@@ -34,13 +36,15 @@ use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_ports::{
     ActiveModels, AuditTrail, Clock, Compiler, CurrentPublication, Executor, KeptReceipts,
-    ModelAdministration, ReceiptIssuer, RequestIdError, RequestLimits, RequestStatuses,
-    UtcTimestamp,
+    ModelAdministration, ReadinessProbe, ReceiptIssuer, RequestIdError, RequestLimits,
+    RequestStatuses, UtcTimestamp,
 };
 
 use crate::RequestPath;
+use timings::{Stage, StageTimings};
 
 pub use administration::{AdminAnswer, AdminReceived, ModelOperation};
+pub use readiness::{READINESS_INTERVAL, ReadinessWatch};
 pub use status::{CancelAnswer, STATUS_RETENTION};
 pub use stream::{ResultItem, ResultStream};
 
@@ -71,11 +75,15 @@ pub struct DataComponents {
     pub statuses: Arc<dyn RequestStatuses>,
     /// The business time zone, `business_time_zone` of the configuration (REC-2.6).
     pub business_time_zone: String,
+    /// The dependencies whose availability `/readyz` reports: the audit log, the signing keys,
+    /// the durable storage and the worker processes (API-9.2).
+    pub readiness: Vec<Arc<dyn ReadinessProbe>>,
 }
 
 /// A request as a door received it: its identifier, the door and the purpose of its route,
-/// known before authentication (AUD-2.2).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// known before authentication (AUD-2.2), and the time of the stages it went through, which its
+/// end record carries (AUD-3.1).
+#[derive(Debug, Clone)]
 pub struct Received {
     /// The identifier of the request (REC-3.1).
     pub request_id: RequestId,
@@ -85,12 +93,15 @@ pub struct Received {
     pub purpose: Purpose,
     /// When it was received, by the injected clock (REC-2.7).
     pub received_at: UtcTimestamp,
+    /// The time of each stage that started.
+    timings: StageTimings,
 }
 
 /// The data request path of the core.
 pub struct QueryPath {
     identity: Arc<RequestPath>,
     components: Arc<DataComponents>,
+    readiness: readiness::Readiness,
 }
 
 impl QueryPath {
@@ -101,6 +112,7 @@ impl QueryPath {
         Self {
             identity,
             components: Arc::new(components),
+            readiness: readiness::Readiness::default(),
         }
     }
 
@@ -123,7 +135,20 @@ impl QueryPath {
             door,
             purpose,
             received_at: self.components.clock.now_utc(),
+            timings: StageTimings::default(),
         }
+    }
+
+    /// Runs stage 1 of `received`, the reading and the check of its body, as `read`, and keeps
+    /// its time for the end record (AUD-3.1): a door that checks the body itself does it here.
+    pub fn read_request<T>(&self, received: &Received, read: impl FnOnce() -> T) -> T {
+        let _stage = self.time(received, Stage::Receive);
+        read()
+    }
+
+    /// Starts timing `stage` of `received` (AUD-3.1).
+    fn time(&self, received: &Received, stage: Stage) -> timings::StageTimer {
+        received.timings.start(stage, &self.components.clock)
     }
 
     /// The first stages of the request path, which every route of a door uses (REC-3, REC-4).

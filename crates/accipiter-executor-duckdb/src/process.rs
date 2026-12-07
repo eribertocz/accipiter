@@ -192,6 +192,11 @@ impl WorkerProcess {
         }
     }
 
+    /// Whether the process is still running: it has not exited.
+    pub fn is_running(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+
     /// Ends a free process: closes its channel, so that it empties its temporary directory and
     /// exits (EXD-3.5), and waits for it.
     pub fn stop(self) {

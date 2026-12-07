@@ -136,4 +136,25 @@ mod tests {
         assert_eq!(execution.timeout(), Duration::from_secs(30));
         assert_eq!(execution.max_rows(), 1_000);
     }
+    #[test]
+    fn ops_3_1_each_replica_counts_its_own_per_minute_and_concurrency_limits() {
+        let clock = Arc::new(TestClock::new(UtcTimestamp::from_unix_nanoseconds(0)));
+        let first = Limits::new(LANE, clock.clone());
+        let second = Limits::new(LANE, clock);
+        let alice = LimitedUser::of(&identity(&[], &[], "north"));
+        first.admit_rate(&alice).unwrap();
+        first.admit_rate(&alice).unwrap();
+        assert!(first.admit_rate(&alice).is_err());
+        let _held = first.admit_concurrent(&alice).unwrap();
+        assert!(first.admit_concurrent(&alice).is_err());
+        assert_eq!(
+            second.admit_rate(&alice),
+            Ok(()),
+            "the whole limit, not a share"
+        );
+        assert_eq!(second.admit_rate(&alice), Ok(()));
+        assert!(second.admit_rate(&alice).is_err());
+        let _other = second.admit_concurrent(&alice).unwrap();
+        assert!(first.admit_rate(&alice).is_err(), "nothing was shared");
+    }
 }

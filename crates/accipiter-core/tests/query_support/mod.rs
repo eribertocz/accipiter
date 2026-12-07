@@ -8,6 +8,7 @@
 )]
 
 mod doubles;
+mod pacing;
 mod registry;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -35,6 +36,7 @@ pub use doubles::{
     Behavior, PLAN_DOCUMENT, TestAudit, TestCompiler, TestExecutor, TestKept, TestLimits,
     TestModels, TestReceipts, TestStatuses, TestValidator,
 };
+pub use pacing::{Pace, TestProbe};
 pub use registry::{RegistryCall, TestRegistry, entry, registered_version};
 
 /// 2027-01-15T08:00:00Z.
@@ -74,6 +76,7 @@ pub struct Harness {
     pub audit: Arc<TestAudit>,
     pub kept: Arc<TestKept>,
     pub statuses: Arc<TestStatuses>,
+    pub probes: Vec<Arc<TestProbe>>,
     pub runtime: Runtime,
 }
 
@@ -103,9 +106,9 @@ impl Harness {
         let executor = Arc::new(TestExecutor::new(Arc::clone(&audit)));
         let receipts = Arc::new(TestReceipts::default());
         let kept = Arc::new(TestKept::default());
-        let identity = first_stages(clock.clone());
+        let probes: Vec<Arc<TestProbe>> = (0..4).map(|_| Arc::new(TestProbe::default())).collect();
         let path = QueryPath::new(
-            Arc::new(identity),
+            Arc::new(first_stages(clock.clone())),
             DataComponents {
                 clock: clock.clone(),
                 limits: limits.clone(),
@@ -119,13 +122,10 @@ impl Harness {
                 kept_receipts: kept.clone(),
                 statuses: statuses.clone(),
                 business_time_zone: BUSINESS_TIME_ZONE.to_owned(),
+                readiness: probes.iter().map(|probe| probe.clone() as _).collect(),
             },
         );
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-        Self {
+        let harness = Self {
             path,
             clock,
             limits,
@@ -137,7 +137,27 @@ impl Harness {
             audit,
             kept,
             statuses,
-            runtime,
+            probes,
+            runtime: tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap(),
+        };
+        harness.attach_paces();
+        harness
+    }
+
+    /// The test implementations move the test clock as they take their time (AUD-3.1).
+    fn attach_paces(&self) {
+        let paces = [
+            &self.limits.pace,
+            &self.models.1,
+            &self.compiler.pace,
+            &self.executor.pace,
+            &self.receipts.pace,
+        ];
+        for pace in paces {
+            pace.attach(self.clock.clone());
         }
     }
 

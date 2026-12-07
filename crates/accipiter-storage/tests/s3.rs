@@ -1,7 +1,8 @@
 //! TEC-4.3: the Signature Version 4 of Accipiter's own S3 client, against the examples of the
 //! AWS documentation ("Signature Calculations for the Authorization Header: Transferring
 //! Payload in a Single Chunk", Amazon S3 API Reference). The client against the real server is
-//! tested in `object_storage.rs`.
+//! tested in `object_storage.rs`. Through the storage interface, a place sends only reads and
+//! conditional writes, so credentials that allow only append and read suffice (OPS-2.2).
 
 #![cfg(test)]
 
@@ -9,7 +10,11 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use accipiter_ports::{TestClock, UtcTimestamp};
+use accipiter_ports::{Clock, ConditionalWrite, ObjectKey, ObjectStore, TestClock, UtcTimestamp};
+use accipiter_storage::places::{
+    BucketName, LocalDeclaration, MaxBytes, PlaceDeclaration, PlaceKind, PlaceLocation, S3Endpoint,
+    StorageDeclaration, Transport, open_place,
+};
 use accipiter_storage::s3::{
     AmzDate, BucketAddress, EMPTY_PAYLOAD_SHA256, PutCondition, PutOutcome, S3Bucket, S3Error,
     SignedRequest, SigningCredentials, authorization, canonical_request, payload_sha256,
@@ -474,4 +479,110 @@ fn tec_4_3_an_endpoint_is_https_unless_http_is_allowed() {
         S3Bucket::new(&address, credentials(), Arc::new(clock())),
         Err(S3Error::Unavailable)
     ));
+}
+
+/// The durable place declared on the bucket `accipiter-durable` at `endpoint`, with the
+/// invented credentials of [`credentials`]; the other places are local.
+fn durable_declaration(endpoint: &str) -> (StorageDeclaration, SecretsDirectory) {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let root = std::env::temp_dir().join(format!(
+        "accipiter-s3-place-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    let made = |name: &str| {
+        let path = root.join(name);
+        std::fs::create_dir_all(&path).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        path
+    };
+    let secrets = made("secrets");
+    let file = secrets.join("storage_durable");
+    std::fs::write(&file, "invented-key-id\ninvented-secret\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let local = |name: &str| PlaceDeclaration {
+        location: PlaceLocation::Local { path: made(name) },
+        max_bytes: MaxBytes::new(1 << 20).unwrap(),
+    };
+    let declaration = StorageDeclaration {
+        s3: Some(
+            S3Endpoint::new(endpoint, REGION, true, Transport::DevelopmentAllowsHttp).unwrap(),
+        ),
+        durable: PlaceDeclaration {
+            location: PlaceLocation::S3 {
+                bucket: BucketName::from_url("s3://accipiter-durable").unwrap(),
+                credentials: SecretName::new("storage_durable").unwrap(),
+            },
+            max_bytes: MaxBytes::new(1 << 20).unwrap(),
+        },
+        seals: local("seals"),
+        work: local("work"),
+        local_temporary: LocalDeclaration {
+            path: made("local_temp"),
+            max_bytes: MaxBytes::new(1 << 20).unwrap(),
+        },
+    };
+    (declaration, SecretsDirectory::open(secrets).unwrap())
+}
+
+#[test]
+fn ops_2_2_the_storage_interface_sends_only_reads_and_conditional_writes() {
+    block_on(async {
+        let empty = "<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>";
+        let (endpoint, server) = serve(vec![
+            response("200 OK", &[], empty),
+            response("200 OK", &["etag: \"e1\""], ""),
+            response("200 OK", &["etag: \"e1\""], ""),
+            response("200 OK", &["etag: \"e2\""], ""),
+            response("200 OK", &["etag: \"e2\""], "stored"),
+            response("200 OK", &[], empty),
+        ])
+        .await;
+        let (declaration, secrets) = durable_declaration(&endpoint);
+        let clock: Arc<dyn Clock> = Arc::new(clock());
+        let place = open_place(PlaceKind::Durable, &declaration, &secrets, clock)
+            .await
+            .unwrap();
+        // The storage interface every component writes and reads through: it offers no
+        // deletion and no unconditional write.
+        let key = ObjectKey::new("models/active").unwrap();
+        let created = ObjectStore::create(&place, &key, b"m".to_vec()).await;
+        let Ok(ConditionalWrite::Written(version)) = created else {
+            panic!("the first write is confirmed: {created:?}");
+        };
+        ObjectStore::update(&place, &key, b"n".to_vec(), &version)
+            .await
+            .unwrap();
+        ObjectStore::read(&place, &key).await.unwrap();
+        ObjectStore::list(&place, None).await.unwrap();
+        let received = server.await.unwrap();
+        assert_eq!(received.len(), 6);
+        for request in &received {
+            let method = request.line.split(' ').next().unwrap();
+            match method {
+                "GET" | "HEAD" => {}
+                "PUT" => assert!(
+                    request.header("if-none-match") == Some("*")
+                        || request.header("if-match").is_some(),
+                    "a write without a condition: {}",
+                    request.line
+                ),
+                other => panic!("{other} is neither a read nor a conditional write"),
+            }
+        }
+        let methods: Vec<&str> = received
+            .iter()
+            .map(|request| request.line.split(' ').next().unwrap())
+            .collect();
+        assert_eq!(methods, ["GET", "PUT", "HEAD", "PUT", "GET", "GET"]);
+    });
 }

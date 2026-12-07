@@ -1,7 +1,9 @@
 //! The real chain of the request path, wired by hand: the core with `accipiter-limits`, the
 //! model registry and the compiler of `accipiter-semantic`, the `DuckDB` worker processes,
 //! `accipiter-audit` and `accipiter-receipt` over a local durable place, from the request to the
-//! signed receipt and its status (REC-1.1, REC-11, RCP-1.1, API-6.1).
+//! signed receipt and its status (REC-1.1, REC-11, RCP-1.1, API-6.1); what the places hold after
+//! it, and what two replicas give (OPS-2.4, OPS-2.5, OPS-3.2); the time of each stage in the end
+//! record (AUD-3.1); and the real dependencies that `/readyz` asks (API-9.2).
 //!
 //! The model, its catalog documents and its data are the Menura conformance model
 //! `cat-state-valid-001` at the commit of TEC-3 (TST-3.5); nothing of them is copied here.
@@ -34,11 +36,12 @@ use accipiter_executor_duckdb::{
 use accipiter_limits::{LaneLimits, Limits};
 use accipiter_ports::{
     Administrator, AdoptedPublication, ByteSize, CatalogDocuments, Clock, Identity,
-    IdentityRejection, IssuerId, Lane, ManifestId, ModelRegistry, PublicationState, Scope, Subject,
-    SystemClock, SystemRandomness, UserType, UtcTimestamp,
+    IdentityRejection, IssuerId, Lane, ManifestId, ModelRegistry, PublicationState, ReadinessProbe,
+    Scope, Subject, SystemClock, SystemRandomness, UserType, UtcTimestamp,
 };
 use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner};
 use accipiter_semantic::{DurableModelRegistry, SecondApprover, SemanticCompiler};
+use accipiter_storage::StoreReadiness;
 use accipiter_storage::places::{
     LocalDeclaration, MaxBytes, PlaceDeclaration, PlaceLocation, Places, StorageDeclaration,
 };
@@ -205,6 +208,17 @@ fn tables(model: &Path, data: &Path) -> Vec<PublishedTable> {
 }
 
 fn executor(program: PathBuf, root: &Path, tables: Vec<PublishedTable>) -> PoolExecutor {
+    let pool = worker_pool(program, root);
+    let publication = Publication {
+        id: MANIFEST.to_owned(),
+        readable_until: UtcTimestamp::from_unix_nanoseconds(i128::from(i64::MAX)),
+        tables,
+    };
+    let data_sources = BTreeSet::from(["conformance:catalog".to_owned()]);
+    PoolExecutor::new(pool, publication, data_sources, Arc::new(NoKeys))
+}
+
+fn worker_pool(program: PathBuf, root: &Path) -> Arc<WorkerPool> {
     let declaration = PoolDeclaration {
         program,
         workers: NonZeroUsize::MIN,
@@ -214,14 +228,7 @@ fn executor(program: PathBuf, root: &Path, tables: Vec<PublishedTable>) -> PoolE
         recycling: Recycling::new(NonZeroU64::MAX, Duration::from_secs(3600)),
         cancel_grace: Duration::from_secs(5),
     };
-    let pool = WorkerPool::start(declaration, &Directories, Arc::new(SystemClock::new())).unwrap();
-    let publication = Publication {
-        id: MANIFEST.to_owned(),
-        readable_until: UtcTimestamp::from_unix_nanoseconds(i128::from(i64::MAX)),
-        tables,
-    };
-    let data_sources = BTreeSet::from(["conformance:catalog".to_owned()]);
-    PoolExecutor::new(Arc::new(pool), publication, data_sources, Arc::new(NoKeys))
+    Arc::new(WorkerPool::start(declaration, &Directories, Arc::new(SystemClock::new())).unwrap())
 }
 
 fn analyst() -> Identity {
@@ -362,6 +369,7 @@ fn query_path(model: &Path, program: PathBuf, root: &Path) -> QueryPath {
             kept_receipts: Arc::new(DurableReceipts::new(places.durable())),
             statuses: Arc::new(DurableRequestStatuses::new(places.durable())),
             business_time_zone: "UTC".to_owned(),
+            readiness: Vec::new(),
         },
     )
 }
@@ -402,4 +410,190 @@ fn rec_1_1_a_request_runs_the_real_chain_to_a_signed_receipt() {
         "succeeded",
         "API-6.1 over the durable place"
     );
+}
+
+/// The request of the total amount by order status: the rows `OPEN` 15 and `CLOSED` 7.
+const BY_STATUS: &[u8] = br#"{"contract": "accipiter.request", "contract_version": "1.0.0",
+    "query": {"dimensions": ["orders.status"],
+              "metrics": [{"metric": "total_amount", "alias": "total_amount"}]},
+    "reference_time": "2026-11-15T12:00:00-04:00"}"#;
+
+/// Runs `body` on `path` and collects every item of its result.
+fn run(path: &QueryPath, body: &[u8]) -> Vec<ResultItem> {
+    let request = check_request(body, RequestSizeLimit::DEFAULT).unwrap();
+    let received = path.receive(Door::Api, Purpose::Query).unwrap();
+    block_on(async {
+        let mut stream = path.query(&received, &analyst(), &request).await.unwrap();
+        let mut items = Vec::new();
+        while let Some(item) = stream.next().await {
+            items.push(item);
+        }
+        items
+    })
+}
+
+/// Every file under `directory`, with its content.
+fn stored_files(directory: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut found = Vec::new();
+    let mut pending = vec![directory.to_path_buf()];
+    while let Some(next) = pending.pop() {
+        for entry in fs::read_dir(&next).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                let content = fs::read(&path).unwrap();
+                found.push((path, content));
+            }
+        }
+    }
+    found
+}
+
+/// The `request` end records of the audit log of the replica under `root`.
+fn end_records(root: &Path) -> Vec<serde_json::Value> {
+    stored_files(&root.join("durable/audit"))
+        .into_iter()
+        .map(|(_, content)| serde_json::from_slice::<serde_json::Value>(&content).unwrap())
+        .filter(|record| record["kind"] == "request" && record["phase"] == "end")
+        .collect()
+}
+
+fn fresh_root(test: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("accipiter-{test}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    root
+}
+
+#[test]
+fn ops_2_4_no_object_of_any_place_holds_a_result_value() {
+    let (Some(model), Some(program)) = (conformance_model(), worker_program()) else {
+        return;
+    };
+    let root = fresh_root("no-values");
+    let path = query_path(&model, program, &root);
+    for _ in 0..3 {
+        let items = run(&path, BY_STATUS);
+        assert!(
+            matches!(items.last(), Some(ResultItem::Receipt(_))),
+            "{items:?}"
+        );
+        assert!(
+            format!("{items:?}").contains("CLOSED"),
+            "the value is in the result"
+        );
+    }
+    for place in ["durable", "seals", "work"] {
+        for (file, content) in stored_files(&root.join(place)) {
+            let found = content.windows(6).any(|window| window == b"CLOSED");
+            assert!(!found, "{} holds a result value", file.display());
+        }
+    }
+}
+
+#[test]
+fn ops_2_5_nothing_is_written_to_the_work_place() {
+    let (Some(model), Some(program)) = (conformance_model(), worker_program()) else {
+        return;
+    };
+    let root = fresh_root("work-place");
+    let path = query_path(&model, program, &root);
+    let items = run(&path, BY_STATUS);
+    assert!(
+        matches!(items.last(), Some(ResultItem::Receipt(_))),
+        "{items:?}"
+    );
+    assert_eq!(stored_files(&root.join("work")), Vec::new());
+}
+
+#[test]
+fn ops_3_2_two_identical_requests_on_two_replicas_both_run_with_equal_fingerprints() {
+    let (Some(model), Some(program)) = (conformance_model(), worker_program()) else {
+        return;
+    };
+    let first_root = fresh_root("replica-1");
+    let second_root = fresh_root("replica-2");
+    let first = query_path(&model, program.clone(), &first_root);
+    let second = query_path(&model, program, &second_root);
+    for path in [&first, &second] {
+        let items = run(path, BY_STATUS);
+        assert!(
+            matches!(items.last(), Some(ResultItem::Receipt(_))),
+            "{items:?}"
+        );
+    }
+    let fingerprints: Vec<serde_json::Value> = [&first_root, &second_root]
+        .iter()
+        .map(|root| {
+            let ends = end_records(root);
+            assert_eq!(ends.len(), 1, "each replica ran the request itself");
+            assert_eq!(ends[0]["outcome"]["cache"], false);
+            ends[0]["outcome"]["result_fingerprint"].clone()
+        })
+        .collect();
+    assert!(fingerprints[0].as_str().unwrap().starts_with("acc-fp1:"));
+    assert_eq!(fingerprints[0], fingerprints[1]);
+}
+
+#[test]
+fn aud_3_1_the_end_record_of_the_real_chain_carries_the_time_of_its_stages() {
+    let (Some(model), Some(program)) = (conformance_model(), worker_program()) else {
+        return;
+    };
+    let root = fresh_root("timings");
+    let path = query_path(&model, program, &root);
+    let items = run(&path, BY_STATUS);
+    assert!(
+        matches!(items.last(), Some(ResultItem::Receipt(_))),
+        "{items:?}"
+    );
+    let ends = end_records(&root);
+    let timings = ends[0]["timings_ms"].as_object().unwrap();
+    let stages: Vec<&str> = timings.keys().map(String::as_str).collect();
+    assert_eq!(stages, ["compile", "execute", "limit", "pin", "receipt"]);
+    assert!(timings.values().all(serde_json::Value::is_u64));
+}
+
+#[test]
+fn api_9_2_the_real_dependencies_answer_the_background_check() {
+    let Some(program) = worker_program() else {
+        return;
+    };
+    let root = fresh_root("readiness");
+    let places = places(&root);
+    let audit = AuditLog::new(
+        places.durable(),
+        SystemClock::new(),
+        &SystemRandomness::new(),
+    )
+    .unwrap();
+    let pool = worker_pool(program, &root);
+    let durable = StoreReadiness::new(places.durable());
+    assert!(
+        block_on(audit.is_available()),
+        "the start-up record is written"
+    );
+    assert!(block_on(durable.is_available()));
+    assert!(block_on(pool.is_available()));
+    for process in pool.process_ids() {
+        kill(process);
+    }
+    let lost = (0..100).any(|_| {
+        std::thread::sleep(Duration::from_millis(20));
+        !block_on(pool.is_available())
+    });
+    assert!(lost, "no worker process is ready once every one is lost");
+}
+
+/// Terminates the process `id`, as the system would lose it.
+fn kill(id: u32) {
+    #[cfg(unix)]
+    let status = std::process::Command::new("kill")
+        .args(["-9", &id.to_string()])
+        .status();
+    #[cfg(windows)]
+    let status = std::process::Command::new("taskkill")
+        .args(["/F", "/PID", &id.to_string()])
+        .status();
+    assert!(status.unwrap().success());
 }

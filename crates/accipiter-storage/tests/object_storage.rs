@@ -1,5 +1,6 @@
 //! OPS-2.3 against a real S3-compatible server, not an in-memory fake (TST-3.6): "only if
-//! absent", "only if unchanged" and the start-up probe on a durable place in a bucket.
+//! absent", "only if unchanged" and the start-up probe on a durable place in a bucket; and the
+//! second write at an existing key rejected, so nothing is overwritten (OPS-2.2).
 //!
 //! The tests need the server running, so they are ignored by `cargo test` and run by
 //! `just object-storage`, which the `object-storage` job of CI calls after it starts the server
@@ -206,4 +207,20 @@ fn ops_2_3_the_probe_passes_on_the_real_server() {
     .unwrap();
     let after = block_on(durable.list(Some(&key(PROBE_PREFIX)))).unwrap();
     assert_eq!(after.len(), before.len() + 1, "the probe object is kept");
+}
+
+#[test]
+#[ignore = "needs the S3-compatible server of `just object-storage`"]
+fn ops_2_2_a_second_write_at_an_existing_key_is_rejected_by_the_real_store() {
+    let places = open_replica("append-only");
+    let durable = places.durable();
+    let record = key(&format!("tests/{}/audit/1.json", unique()));
+    let first = block_on(durable.create(&record, b"record-1".to_vec())).unwrap();
+    assert!(matches!(first, ConditionalWrite::Written(_)), "{first:?}");
+    for attempt in [b"record-2".to_vec(), b"record-1".to_vec(), Vec::new()] {
+        let again = block_on(durable.create(&record, attempt)).unwrap();
+        assert_eq!(again, ConditionalWrite::Rejected, "nothing is overwritten");
+    }
+    let stored = block_on(durable.read(&record)).unwrap().unwrap();
+    assert_eq!(stored.bytes, b"record-1");
 }

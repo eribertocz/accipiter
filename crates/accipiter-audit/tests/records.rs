@@ -137,7 +137,6 @@ fn aud_1_4_no_token_value_or_sql_in_a_thousand_records() {
                 asked: Some(Asked {
                     metrics: vec!["energy".to_owned()],
                     dimensions: vec!["zone.name".to_owned()],
-                    filter_members: vec!["zone.name".to_owned()],
                     form: Form::Sql,
                 }),
                 plan: Some(plan()),
@@ -207,7 +206,6 @@ fn aud_3_1_the_clear_text_fields_of_a_request() {
         asked: Some(Asked {
             metrics: vec!["energy".to_owned()],
             dimensions: vec!["zone.name".to_owned()],
-            filter_members: vec!["zone.name".to_owned()],
             form: Form::Query,
         }),
         plan: Some(plan()),
@@ -231,7 +229,7 @@ fn aud_3_1_the_clear_text_fields_of_a_request() {
     assert_eq!(record["roles"], serde_json::json!(["zone_analyst"]));
     assert_eq!(record["attribute_names"], serde_json::json!(["zone"]));
     assert_eq!(record["pinned"]["manifest_id"], "manifest-42");
-    assert_eq!(record["asked"]["filters"], serde_json::json!(["zone.name"]));
+    assert!(record["asked"].get("filters").is_none(), "decision 0087");
     assert_eq!(record["asked"]["form"], "query");
 }
 

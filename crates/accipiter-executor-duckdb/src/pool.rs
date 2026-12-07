@@ -6,7 +6,7 @@ use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
-use accipiter_ports::{Clock, PrivateDirectoryCheck};
+use accipiter_ports::{Clock, PortFuture, PrivateDirectoryCheck, ReadinessProbe};
 use std::time::Duration;
 
 use arrow::array::RecordBatch;
@@ -248,6 +248,15 @@ impl WorkerPool {
         WorkerProcess::start(&self.program, order, &self.clock).ok()
     }
 
+    /// Whether at least one worker process is ready: one running a query, or a free one that
+    /// has not exited (API-9.2).
+    #[must_use]
+    pub fn has_ready_worker(&self) -> bool {
+        self.lock()
+            .iter_mut()
+            .any(|slot| slot.busy || slot.process.as_mut().is_some_and(WorkerProcess::is_running))
+    }
+
     /// The identifiers of the processes that are free now, for the tests of EXD-1.
     #[must_use]
     pub fn process_ids(&self) -> Vec<u32> {
@@ -255,6 +264,14 @@ impl WorkerPool {
             .iter()
             .filter_map(|slot| slot.process.as_ref().map(WorkerProcess::process_id))
             .collect()
+    }
+}
+
+/// The worker processes as a dependency of `/readyz`, asked in the background (API-9.2).
+impl ReadinessProbe for WorkerPool {
+    fn is_available(&self) -> PortFuture<'_, bool> {
+        let ready = self.has_ready_worker();
+        Box::pin(async move { ready })
     }
 }
 

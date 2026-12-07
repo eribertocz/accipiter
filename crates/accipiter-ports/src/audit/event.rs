@@ -1,8 +1,8 @@
 //! The events the other crates hand the audit component (AUD-1.5, AUD-2.1).
 //!
 //! Every field is a name, an identifier, a count or a code. None can hold a token, a whole
-//! ticket, a credential, a key, the SQL or a value (AUD-1.4, AUD-3.3): filters are member names
-//! only, and the identity keeps the names of the attributes, never their values (AUD-3.5).
+//! ticket, a credential, a key, the SQL or a value (AUD-1.4, AUD-3.3): no filter is recorded in
+//! 0.3.0 (decision 0087), and the identity keeps the names of the attributes, never their values (AUD-3.5).
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -129,15 +129,14 @@ pub enum Form {
     Sql,
 }
 
-/// What was asked, by names only (AUD-3.1, AUD-3.5).
+/// What was asked, by names only (AUD-3.1, AUD-3.5); in 0.3.0 no filter is recorded (decision
+/// 0087).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Asked {
     /// The names of the metrics.
     pub metrics: Vec<String>,
     /// The names of the dimensions.
     pub dimensions: Vec<String>,
-    /// The names of the members the filters use, without their values (AUD-3.5).
-    pub filter_members: Vec<String>,
     /// The form of the question.
     pub form: Form,
 }

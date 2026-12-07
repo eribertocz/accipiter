@@ -137,7 +137,6 @@ fn asked_value(asked: &Asked) -> Value {
     json!({
         "metrics": asked.metrics,
         "dimensions": asked.dimensions,
-        "filters": asked.filter_members,
         "form": form,
     })
 }

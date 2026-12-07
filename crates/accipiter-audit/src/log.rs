@@ -8,7 +8,7 @@ use tokio::sync::Mutex;
 use accipiter_contracts::RequestId;
 use accipiter_ports::{
     AuditError, AuditEvent, AuditTrail, Clock, ConditionalWrite, ObjectKey, ObjectStore,
-    PortFuture, Randomness, RecordPosition, generate_request_id,
+    PortFuture, Randomness, ReadinessProbe, RecordPosition, generate_request_id,
 };
 
 use crate::chain::{self, Position};
@@ -185,6 +185,23 @@ impl<S: ObjectStore, C: Clock> AuditLog<S, C> {
     fn unavailable(&self) -> AuditError {
         self.ready.store(false, Ordering::Release);
         AuditError::Unavailable
+    }
+}
+
+/// The audit log as `/readyz` asks it, in the background (API-9.2): available when its
+/// start-up record is confirmed, retried first if it is not (AUD-3.5), and its store gives that
+/// record back. It writes nothing else.
+impl<S: ObjectStore, C: Clock> ReadinessProbe for AuditLog<S, C> {
+    fn is_available(&self) -> PortFuture<'_, bool> {
+        Box::pin(async move {
+            if self.start().await.is_err() {
+                return false;
+            }
+            let Ok(first) = chain::record_key(&self.chain_id, Position::first().seq) else {
+                return false;
+            };
+            matches!(self.store.read(&first).await, Ok(Some(_)))
+        })
     }
 }
 

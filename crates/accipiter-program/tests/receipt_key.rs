@@ -181,3 +181,46 @@ fn rcp_1_5_the_receipt_key_of_the_secrets_directory_signs_in_the_receipt_compone
     );
     let _ = fs::remove_dir_all(root);
 }
+
+#[test]
+fn ops_4_3_each_use_reads_its_own_secret_and_the_receipt_key_signs_only_receipts() {
+    let root = std::env::temp_dir().join(format!("accipiter-key-uses-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let secrets_path = new_directory(&root, "secrets");
+    for (name, content) in [
+        ("accipiter_receipt_key", SIGNING_KEY),
+        ("storage_durable", "access-key-id\nsecret-access-key\n"),
+        ("company_introspection", "client-secret\n"),
+    ] {
+        let path = secrets_path.join(name);
+        fs::write(&path, content).unwrap();
+        restrict(&path, 0o600);
+    }
+    let secrets = SecretsDirectory::open(&secrets_path).unwrap();
+    let name = |text: &str| SecretName::new(text).unwrap();
+    assert!(secrets.signing_key(&name("accipiter_receipt_key")).is_ok());
+    assert!(
+        secrets
+            .s3_credentials(&name("accipiter_receipt_key"))
+            .is_err()
+    );
+    assert!(secrets.password(&name("accipiter_receipt_key")).is_err());
+    assert!(secrets.signing_key(&name("storage_durable")).is_err());
+    assert!(secrets.signing_key(&name("company_introspection")).is_err());
+    let signing_key = secrets.signing_key(&name("accipiter_receipt_key")).unwrap();
+    let places = open_places(&root, &secrets);
+    let signer = ReceiptSigner::new(
+        ReceiptKey::from_pkcs8(signing_key.pkcs8()).unwrap(),
+        places.durable(),
+        TestClock::new(UtcTimestamp::from_unix_nanoseconds(NOW)),
+    );
+    drop(signing_key);
+    let receipt = block_on(signer.sign(&user_receipt(inputs()).unwrap())).unwrap();
+    let header: Value =
+        serde_json::from_slice(&decode(receipt.as_str().split('.').next().unwrap())).unwrap();
+    assert_eq!(
+        header["typ"], "accipiter-receipt+jws",
+        "a receipt, and nothing else"
+    );
+    let _ = fs::remove_dir_all(root);
+}
