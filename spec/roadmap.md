@@ -79,10 +79,10 @@ the gates a version must pass, what it needs from Menura and Mergus, and what 1.
 | 0.7.0 | Withdrawn-publication marker | Mergus phase 0.7 (MG-REQ-0256) | Defined |
 | 0.7.0 | Cache separation by engine, declared | Menura 1.2.0 | Accepted |
 | 0.8.0 | Metrics per dataset in `describe`; `sources` in `dependencies` | Menura 1.2.0 | Accepted |
-| 0.8.0, later | Stable identifier `id`; `business` extension | Menura 1.3.0 | Accepted; activated without changing rules |
+| 0.8.0, later | Stable identifier `id`; `business` extension | Menura 1.4.0 | Accepted; activated without changing rules |
 | 0.13.0 | ClickHouse dialect | Menura 1.1.0 | Published |
 | After the MVP | Versioned tables in ClickHouse | Mergus phase 1.5 (MG-REQ-0244) | Decided |
-| After the MVP | Parameters in the SQL form | Menura 1.4.0 | On its roadmap |
+| After the MVP | Parameters in the SQL form | Menura 1.6.0 | On its roadmap |
 
 - **RDM-5.1.** If a dependency is not published when Accipiter reaches that version, development runs against the already merged specification of the other module and against the examples that module publishes, never against examples written by Accipiter (TST-3.5). The Accipiter version is not released until the dependency is published and its tests pass against it.
 - **RDM-5.2.** Every Accipiter version declares the exact Menura versions it supports and the contract versions of the Mergus manifest it reads.
@@ -108,7 +108,7 @@ the gates a version must pass, what it needs from Menura and Mergus, and what 1.
 |---|---|---|
 | 1.1.0 | Versioned tables in ClickHouse: cache, repeat and sessions in the past | Mergus phase 1.5 |
 | 1.2.0 | Pins `iceberg_snapshot`, `delta_version`, `parquet_files` and `connect` | — |
-| 1.3.0 | Parameters in prepared statements of the SQL door | Menura 1.4.0 |
+| 1.3.0 | Parameters in prepared statements of the SQL door | Menura 1.6.0 |
 | 1.x | MCP tasks extension; `PollFlightInfo` in the SQL door | Support in the SDKs |
 | 1.x | Remote DuckDB executor (Quack) | Maturity of Quack |
 | 1.x | Signing keys in a hardware security module or a key service (OPS-4.4) | — |
