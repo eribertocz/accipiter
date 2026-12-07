@@ -2,7 +2,7 @@
 
 #![cfg(test)]
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde_json::json;
 
@@ -15,11 +15,19 @@ pub const ADMIN: &str = "http://127.0.0.1:4445";
 /// The introspection endpoint of Hydra, on its admin port (RFC 7662).
 pub const INTROSPECTION_ENDPOINT: &str = "http://127.0.0.1:4445/admin/oauth2/introspect";
 
-/// Held around the delete-then-create of a client, so the tests of one binary create Hydra
-/// clients one at a time: Hydra's database rejects concurrent client creation with a
-/// serialization conflict. `cargo test` runs the test binaries one after another, so a lock
-/// of the process is enough. Other requests to Hydra are not serialized.
-static CLIENT_CREATION: Mutex<()> = Mutex::new(());
+/// Held around every request of the tests that writes to Hydra: the delete-then-create of a
+/// client, the issuance of a token (Hydra stores its session) and the revocation of a token.
+/// Hydra's database rejects a write that overlaps another one with a conflict (status 400), so
+/// the tests of one binary write to Hydra one at a time. `cargo test` runs the test binaries one
+/// after another, so a lock of the process is enough. Reads, such as discovery and
+/// introspection, are not serialized, and the tests otherwise run in parallel.
+static WRITES: Mutex<()> = Mutex::new(());
+
+/// Takes the lock of the writes to Hydra. A test that panicked while holding it only failed its
+/// own write, so a poisoned lock is taken over.
+fn one_write_at_a_time() -> MutexGuard<'static, ()> {
+    WRITES.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// A client-credentials client of Hydra.
 pub struct HydraClient {
@@ -30,12 +38,9 @@ pub struct HydraClient {
 impl HydraClient {
     /// Creates the client `client_id`, allowed both audiences; deletes one of an earlier run.
     ///
-    /// Creations are serialized by `CLIENT_CREATION`. A test that panicked while holding the
-    /// lock only failed its own creation, so a poisoned lock is taken over.
+    /// The deletion and the creation are one write, serialized by `WRITES`.
     pub fn create(client_id: &str, audiences: &[&str]) -> Self {
-        let _one_at_a_time = CLIENT_CREATION
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let _one_at_a_time = one_write_at_a_time();
         let existing = format!("{ADMIN}/admin/clients/{client_id}");
         Request::new("DELETE", &existing).send();
         let body = json!({
@@ -57,8 +62,9 @@ impl HydraClient {
         }
     }
 
-    /// A client-credentials access token for `audience`.
+    /// A client-credentials access token for `audience`; the issuance is serialized by `WRITES`.
     pub fn token(&self, audience: &str) -> String {
+        let _one_at_a_time = one_write_at_a_time();
         let fields = [
             ("grant_type", "client_credentials"),
             ("client_id", self.client_id.as_str()),
@@ -85,8 +91,9 @@ impl HydraClient {
         &self.secret
     }
 
-    /// Revokes the access token `token` of this client (RFC 7009).
+    /// Revokes the access token `token` of this client (RFC 7009); serialized by `WRITES`.
     pub fn revoke(&self, token: &str) {
+        let _one_at_a_time = one_write_at_a_time();
         let fields = [
             ("token", token),
             ("token_type_hint", "access_token"),
