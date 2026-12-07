@@ -7,17 +7,19 @@ mod watch;
 
 use std::sync::Arc;
 
+use accipiter_contracts::SignedReceipt;
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_ports::{
-    AuditEvent, Cancellation, CancelledBy, Execution, ExecutionFailure, ReceiptFacts, RequestEnd,
-    RequestOutcome, ResultSummary, Status, UtcTimestamp,
+    AuditEvent, Cancellation, CancelledBy, Execution, ExecutionFailure, ReceiptFacts,
+    ReceiptFailure, RequestEnd, RequestOutcome, ResultSummary, Status, UtcTimestamp,
 };
 use tokio::sync::mpsc;
 
 use super::admission::{Admitted, Started};
 use super::progress::Progress;
 use super::stream::{ResultItem, ResultStream};
+use super::timings::{Stage, StageTimer};
 use super::{DataComponents, failures, records};
 use passage::Passage;
 use watch::MarkWatch;
@@ -72,7 +74,9 @@ async fn deliver(
         cancellation.clone(),
     );
     let mut passage = Passage::new(fingerprinter, &started, cancellation.clone());
+    let stage = timed(&components, &started, Stage::Execute);
     let outcome = pass(&started, &mut passage, &mut progress, &items, cancellation).await;
+    drop(stage);
     watch.stop();
     let computed_at = components.clock.now_utc();
     let ending = match passage.ending(outcome, request_id) {
@@ -208,7 +212,7 @@ async fn complete(
         engine_version: started.executor.engine_version().to_owned(),
         start_record: started.start_record.clone(),
     };
-    let receipt = match components.receipts.issue(&receipt_facts).await {
+    let receipt = match sign(components, started, &receipt_facts).await {
         Ok(receipt) => receipt,
         Err(failure) => {
             let document = failures::code(failure.code(), request_id);
@@ -239,14 +243,29 @@ async fn complete(
     outcome
 }
 
-/// The end record of a started request, with the codes of the warnings of its plan
-/// (REC-11.3, REC-6.6).
+/// Stage 8: the receipt of `facts`, timed (AUD-3.1).
+async fn sign(
+    components: &DataComponents,
+    started: &Admitted,
+    facts: &ReceiptFacts,
+) -> Result<SignedReceipt, ReceiptFailure> {
+    let _stage = timed(components, started, Stage::Receipt);
+    components.receipts.issue(facts).await
+}
+
+/// Starts timing `stage` of `started` (AUD-3.1).
+fn timed(components: &DataComponents, started: &Admitted, stage: Stage) -> StageTimer {
+    started.received.timings.start(stage, &components.clock)
+}
+
+/// The end record of a started request, with the time of each stage that started (AUD-3.1)
+/// and the codes of the warnings of its plan (REC-11.3, REC-6.6).
 fn end(started: &Admitted, status: Status, result: Option<ResultSummary>) -> AuditEvent {
     AuditEvent::RequestEnd(RequestEnd {
         context: started.context.clone(),
         status,
         result,
-        timings_ms: std::collections::BTreeMap::new(),
+        timings_ms: started.received.timings.milliseconds(),
         warnings: started.plan.facts.warnings.clone(),
     })
 }

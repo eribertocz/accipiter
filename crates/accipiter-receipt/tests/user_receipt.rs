@@ -236,3 +236,26 @@ fn rcp_1_4_a_receipt_holds_no_identity_role_sql_or_physical_name() {
         }
     }
 }
+
+#[test]
+fn rcp_3_6_the_receipt_states_the_engine_and_its_version() {
+    let mut other = inputs();
+    other.engine = accipiter_receipt::EngineVersion {
+        dialect: serde_json::from_str(r#""clickhouse""#).unwrap(),
+        version: text("25.8.1"),
+    };
+    let receipt = document(&user_receipt(other).unwrap());
+    assert_eq!(
+        receipt["engine"],
+        json!({"dialect": "clickhouse", "version": "25.8.1"})
+    );
+    assert_eq!(
+        built()["engine"],
+        json!({"dialect": "duckdb", "version": "1.4.2"})
+    );
+    assert_eq!(
+        receipt["result"]["fingerprint"],
+        built()["result"]["fingerprint"],
+        "equal fingerprints are compared together with the engine that states them"
+    );
+}

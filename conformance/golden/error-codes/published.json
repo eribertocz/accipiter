@@ -1,0 +1,1052 @@
+{
+  "v0.1.0": [
+    {
+      "code": "ACC_ADM_CONFIG_INVALID",
+      "class": "`invalid_request`"
+    },
+    {
+      "code": "ACC_ADM_DRAINING",
+      "class": "`unavailable`"
+    },
+    {
+      "code": "ACC_ADM_MODEL_ACTIVE",
+      "class": "`conflict`"
+    },
+    {
+      "code": "ACC_ADM_MODEL_INCOMPATIBLE",
+      "class": "`conflict`"
+    },
+    {
+      "code": "ACC_ADM_MODEL_INVALID",
+      "class": "`invalid_request` (with Menura diagnostics)"
+    },
+    {
+      "code": "ACC_ADM_MODEL_NOT_FOUND",
+      "class": "`not_found`"
+    },
+    {
+      "code": "ACC_ADM_NO_PREVIOUS_MODEL",
+      "class": "`conflict`"
+    },
+    {
+      "code": "ACC_ADM_REPEAT_NOT_FOUND",
+      "class": "`not_found`"
+    },
+    {
+      "code": "ACC_ADM_SECOND_APPROVER_REQUIRED",
+      "class": "`conflict`"
+    },
+    {
+      "code": "ACC_ADM_USAGE_INVALID",
+      "class": "`invalid_request`"
+    },
+    {
+      "code": "ACC_ADM_WARM_PLAN_INVALID",
+      "class": "`invalid_request`"
+    },
+    {
+      "code": "ACC_API_BATCH_SESSION_REQUIRED",
+      "class": "`invalid_request`"
+    },
+    {
+      "code": "ACC_API_BATCH_TOO_LARGE",
+      "class": "`invalid_request`"
+    },
+    {
+      "code": "ACC_API_IDEMPOTENCY_MISMATCH",
+      "class": "`invalid_request`"
+    },
+    {
+      "code": "ACC_API_NOT_ACCEPTABLE",
+      "class": "`invalid_request` (406)"
+    },
+    {
+      "code": "ACC_API_ORIGIN_NOT_ALLOWED",
+      "class": "`forbidden`"
+    },
+    {
+      "code": "ACC_API_UNKNOWN_PARAMETER",
+      "class": "`invalid_request`"
+    },
+    {
+      "code": "ACC_API_UNSUPPORTED_MEDIA_TYPE",
+      "class": "`invalid_request` (415)"
+    },
+    {
+      "code": "ACC_AUD_INTEGRITY_BROKEN",
+      "class": "Result of verifying, and alarm"
+    },
+    {
+      "code": "ACC_AUD_RANGE_EXPIRED",
+      "class": "`gone`"
+    },
+    {
+      "code": "ACC_AUD_RANGE_REQUIRED",
+      "class": "`invalid_request`"
+    },
+    {
+      "code": "ACC_AUD_SEAL_DELAYED",
+      "class": "Alarm; afterwards, `unavailable`"
+    },
+    {
+      "code": "ACC_AUD_UNAVAILABLE",
+      "class": "`unavailable`"
+    },
+    {
+      "code": "ACC_CCH_ENTRY_CORRUPT",
+      "class": "Event (no error to the client)"
+    },
+    {
+      "code": "ACC_CCH_PUBLICATION_WITHDRAWN",
+      "class": "Event (no error to the client)"
+    },
+    {
+      "code": "ACC_CCH_PURGED",
+      "class": "Event (no error to the client)"
+    },
+    {
+      "code": "ACC_CCH_SHARED_UNAVAILABLE",
+      "class": "Event (no error to the client)"
+    },
+    {
+      "code": "ACC_DIS_CURSOR_INVALID",
+      "class": "`invalid_request`"
+    },
+    {
+      "code": "ACC_DIS_NOT_FOUND",
+      "class": "`not_found`"
+    },
+    {
+      "code": "ACC_DIS_SEARCH_TOO_LONG",
+      "class": "`invalid_request`"
+    },
+    {
+      "code": "ACC_DIS_VALUE_SEARCH_FIELD_INVALID",
+      "class": "Does not start"
+    },
+    {
+      "code": "ACC_DIS_VALUE_SEARCH_FIELD_TOO_LARGE",
+      "class": "Alarm"
+    },
+    {
+      "code": "ACC_EXC_ENGINE_ERROR",
+      "class": "`internal`"
+    },
+    {
+      "code": "ACC_EXC_ENGINE_VERSION",
+      "class": "`unavailable`"
+    },
+    {
+      "code": "ACC_EXC_NOT_READ_ONLY",
+      "class": "`unavailable`, and alarm"
+    },
+    {
+      "code": "ACC_EXC_PARAMETER_TYPE",
+      "class": "`internal`"
+    },
+    {
+      "code": "ACC_EXC_RESOURCES_EXCEEDED",
+      "class": "`result_limit`"
+    },
+    {
+      "code": "ACC_EXC_SOURCE_UNAVAILABLE",
+      "class": "`unavailable`"
+    },
+    {
+      "code": "ACC_EXD_ENGINE_ERROR",
+      "class": "`internal`"
+    },
+    {
+      "code": "ACC_EXD_ENGINE_VERSION",
+      "class": "Does not start"
+    },
+    {
+      "code": "ACC_EXD_NOT_A_QUERY",
+      "class": "`internal`"
+    },
+    {
+      "code": "ACC_EXD_PARAMETER_TYPE",
+      "class": "`internal`"
+    },
+    {
+      "code": "ACC_EXD_PIN_KIND_UNSUPPORTED",
+      "class": "`unavailable`"
+    },
+    {
+      "code": "ACC_EXD_RESOURCES_EXCEEDED",
+      "class": "`result_limit`"
+    },
+    {
+      "code": "ACC_EXD_SOURCE_ENGINE_MISMATCH",
+      "class": "`unavailable`"
+    },
+    {
+      "code": "ACC_EXD_SOURCE_UNAVAILABLE",
+      "class": "`unavailable`"
+    },
+    {
+      "code": "ACC_EXD_VERSION_EXPIRED",
+      "class": "`gone`"
+    },
+    {
+      "code": "ACC_EXD_WORKER_LOST",
+      "class": "`internal`"
+    },
+    {
+      "code": "ACC_IDN_ALGORITHM_NOT_ALLOWED",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_AUDIENCE_MISMATCH",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_INTROSPECTION_UNAVAILABLE",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_ISSUER_UNKNOWN",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_KEYS_UNAVAILABLE",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_KEY_UNKNOWN",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_MACHINE_NOT_ALLOWED",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_SCOPE_ABOVE_CEILING",
+      "class": "None: it is an event, and the request continues"
+    },
+    {
+      "code": "ACC_IDN_SCOPE_INSUFFICIENT",
+      "class": "403 `insufficient_scope`"
+    },
+    {
+      "code": "ACC_IDN_SENDER_PROOF_INVALID",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_SIGNATURE_INVALID",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_SUBJECT_INVALID",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_TOKEN_EXPIRED",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_TOKEN_INACTIVE",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_TOKEN_LIFETIME_TOO_LONG",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_TOKEN_LOCATION",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_TOKEN_MALFORMED",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_TOKEN_MISSING",
+      "class": "401, without `error`"
+    },
+    {
+      "code": "ACC_IDN_TOKEN_NOT_YET_VALID",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_TOKEN_TOO_LARGE",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_TOKEN_TYPE",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_TOO_MANY_FAILURES",
+      "class": "429"
+    },
+    {
+      "code": "ACC_INTERNAL",
+      "class": "`internal`"
+    },
+    {
+      "code": "ACC_JOB_EXPIRED",
+      "class": "`gone`"
+    },
+    {
+      "code": "ACC_JOB_EXPORT_FORMAT",
+      "class": "`invalid_request`"
+    },
+    {
+      "code": "ACC_JOB_INTERRUPTED",
+      "class": "`internal`"
+    },
+    {
+      "code": "ACC_JOB_NOT_FOUND",
+      "class": "`not_found`"
+    },
+    {
+      "code": "ACC_JOB_NOT_READY",
+      "class": "`conflict`"
+    },
+    {
+      "code": "ACC_JOB_PAGE_OUT_OF_RANGE",
+      "class": "`invalid_request`"
+    },
+    {
+      "code": "ACC_JOB_PERMISSIONS_CHANGED",
+      "class": "`gone`"
+    },
+    {
+      "code": "ACC_JOB_RESULT_CORRUPT",
+      "class": "`internal`"
+    },
+    {
+      "code": "ACC_JOB_STORAGE_FULL",
+      "class": "`unavailable`"
+    },
+    {
+      "code": "ACC_JOB_USER_QUOTA",
+      "class": "`rate_limited`"
+    },
+    {
+      "code": "ACC_LIM_CONCURRENCY",
+      "class": "`rate_limited`"
+    },
+    {
+      "code": "ACC_LIM_MEMORY_BUDGET",
+      "class": "Does not start"
+    },
+    {
+      "code": "ACC_LIM_OVERLOADED",
+      "class": "`unavailable`"
+    },
+    {
+      "code": "ACC_LIM_QUEUE_FULL",
+      "class": "`rate_limited`"
+    },
+    {
+      "code": "ACC_LIM_QUEUE_TIMEOUT",
+      "class": "`rate_limited`"
+    },
+    {
+      "code": "ACC_LIM_QUOTA",
+      "class": "`rate_limited`"
+    },
+    {
+      "code": "ACC_LIM_RATE",
+      "class": "`rate_limited`"
+    },
+    {
+      "code": "ACC_LIM_RESULT_BYTES",
+      "class": "`result_limit`"
+    },
+    {
+      "code": "ACC_LIM_SLOW_CLIENT",
+      "class": "`cancelled`"
+    },
+    {
+      "code": "ACC_LIM_SOURCE_CIRCUIT_OPEN",
+      "class": "`unavailable`"
+    },
+    {
+      "code": "ACC_MCP_ORIGIN_NOT_ALLOWED",
+      "class": "`forbidden`"
+    },
+    {
+      "code": "ACC_MCP_RESULT_REF_NOT_FOUND",
+      "class": "`not_found`"
+    },
+    {
+      "code": "ACC_NOT_YET_AVAILABLE",
+      "class": "`not_implemented`"
+    },
+    {
+      "code": "ACC_OPS_SEALS_NOT_SEPARATE",
+      "class": "Does not start"
+    },
+    {
+      "code": "ACC_OPS_SECRETS_PERMISSIONS",
+      "class": "Does not start"
+    },
+    {
+      "code": "ACC_OPS_STORAGE_FULL",
+      "class": "`unavailable`"
+    },
+    {
+      "code": "ACC_OPS_STORAGE_UNAVAILABLE",
+      "class": "`unavailable`"
+    },
+    {
+      "code": "ACC_RCP_MALFORMED",
+      "class": "`invalid_request`"
+    },
+    {
+      "code": "ACC_RCP_NOT_FOUND",
+      "class": "`not_found`"
+    },
+    {
+      "code": "ACC_RCP_REGENERATION_MISMATCH",
+      "class": "`internal`, and alarm"
+    },
+    {
+      "code": "ACC_RCP_SIGNING_UNAVAILABLE",
+      "class": "`unavailable`"
+    },
+    {
+      "code": "ACC_REC_CANCELLED",
+      "class": "`cancelled`"
+    },
+    {
+      "code": "ACC_REC_IDEMPOTENCY_CONFLICT",
+      "class": "`conflict`"
+    },
+    {
+      "code": "ACC_REC_NO_ACTIVE_MODEL",
+      "class": "`unavailable`"
+    },
+    {
+      "code": "ACC_REC_NO_DATA_PUBLICATION",
+      "class": "`unavailable`"
+    },
+    {
+      "code": "ACC_REC_NO_EXECUTOR",
+      "class": "`unavailable`"
+    },
+    {
+      "code": "ACC_REC_QUERY_OR_SQL",
+      "class": "`invalid_request`"
+    },
+    {
+      "code": "ACC_REC_REQUEST_MALFORMED",
+      "class": "`invalid_request`"
+    },
+    {
+      "code": "ACC_REC_REQUEST_TOO_LARGE",
+      "class": "`too_large`"
+    },
+    {
+      "code": "ACC_REC_RESULT_FORMAT_TOO_LARGE",
+      "class": "`result_limit`"
+    },
+    {
+      "code": "ACC_REC_RESULT_SCHEMA_MISMATCH",
+      "class": "`internal`"
+    },
+    {
+      "code": "ACC_REC_SESSION_CONFLICT",
+      "class": "`invalid_request`"
+    },
+    {
+      "code": "ACC_SES_EXPIRED",
+      "class": "`gone`"
+    },
+    {
+      "code": "ACC_SES_MODEL_INCOMPATIBLE",
+      "class": "`conflict`"
+    },
+    {
+      "code": "ACC_SES_MODEL_WITHDRAWN",
+      "class": "`gone`"
+    },
+    {
+      "code": "ACC_SES_PINNED_STATE_GONE",
+      "class": "`gone`"
+    },
+    {
+      "code": "ACC_SES_PUBLICATION_NOT_AVAILABLE",
+      "class": "`gone`"
+    },
+    {
+      "code": "ACC_SES_PUBLICATION_WITHDRAWN",
+      "class": "`gone`"
+    },
+    {
+      "code": "ACC_SES_TICKET_INVALID",
+      "class": "`invalid_request`"
+    },
+    {
+      "code": "ACC_SES_TIME_ZONE_NOT_ALLOWED",
+      "class": "`invalid_request`"
+    },
+    {
+      "code": "ACC_SES_TIME_ZONE_UNKNOWN",
+      "class": "`invalid_request`"
+    },
+    {
+      "code": "ACC_SES_UNAVAILABLE",
+      "class": "`unavailable`"
+    },
+    {
+      "code": "ACC_SQL_HEADER_INVALID",
+      "class": "`invalid_request` (`INVALID_ARGUMENT`)"
+    },
+    {
+      "code": "ACC_SQL_NOT_SUPPORTED",
+      "class": "`invalid_request` (`UNIMPLEMENTED`)"
+    },
+    {
+      "code": "ACC_SQL_PARAMETERS_NOT_SUPPORTED",
+      "class": "`invalid_request` (`UNIMPLEMENTED`)"
+    },
+    {
+      "code": "ACC_SQL_TICKET_INVALID",
+      "class": "`not_found` (`NOT_FOUND`)"
+    }
+  ],
+  "v0.2.0": [
+    {
+      "code": "ACC_ADM_CONFIG_INVALID",
+      "class": "`invalid_request`; Event (no error to the client)",
+      "message": "The configuration is invalid."
+    },
+    {
+      "code": "ACC_ADM_DRAINING",
+      "class": "`unavailable`"
+    },
+    {
+      "code": "ACC_ADM_MODEL_ACTIVE",
+      "class": "`conflict`"
+    },
+    {
+      "code": "ACC_ADM_MODEL_INCOMPATIBLE",
+      "class": "`conflict`"
+    },
+    {
+      "code": "ACC_ADM_MODEL_INVALID",
+      "class": "`invalid_request` (with Menura diagnostics)"
+    },
+    {
+      "code": "ACC_ADM_MODEL_NOT_FOUND",
+      "class": "`not_found`"
+    },
+    {
+      "code": "ACC_ADM_NO_PREVIOUS_MODEL",
+      "class": "`conflict`"
+    },
+    {
+      "code": "ACC_ADM_REPEAT_NOT_FOUND",
+      "class": "`not_found`"
+    },
+    {
+      "code": "ACC_ADM_SECOND_APPROVER_REQUIRED",
+      "class": "`conflict`"
+    },
+    {
+      "code": "ACC_ADM_USAGE_INVALID",
+      "class": "`invalid_request`; Event (no error to the client)",
+      "message": "The command line is invalid."
+    },
+    {
+      "code": "ACC_ADM_WARM_PLAN_INVALID",
+      "class": "`invalid_request`"
+    },
+    {
+      "code": "ACC_API_BATCH_SESSION_REQUIRED",
+      "class": "`invalid_request`"
+    },
+    {
+      "code": "ACC_API_BATCH_TOO_LARGE",
+      "class": "`invalid_request`"
+    },
+    {
+      "code": "ACC_API_IDEMPOTENCY_MISMATCH",
+      "class": "`invalid_request`"
+    },
+    {
+      "code": "ACC_API_METHOD_NOT_ALLOWED",
+      "class": "Event (no error to the client); `invalid_request` (405)",
+      "message": "The method is not allowed for this path."
+    },
+    {
+      "code": "ACC_API_NOT_ACCEPTABLE",
+      "class": "`invalid_request` (406)"
+    },
+    {
+      "code": "ACC_API_NOT_FOUND",
+      "class": "Event (no error to the client); `not_found`",
+      "message": "The path does not exist."
+    },
+    {
+      "code": "ACC_API_ORIGIN_NOT_ALLOWED",
+      "class": "Event (no error to the client); `forbidden`",
+      "message": "The origin of the request is not allowed."
+    },
+    {
+      "code": "ACC_API_UNKNOWN_PARAMETER",
+      "class": "Event (no error to the client); `invalid_request`",
+      "message": "The request has an unknown parameter."
+    },
+    {
+      "code": "ACC_API_UNSUPPORTED_MEDIA_TYPE",
+      "class": "Event (no error to the client); `invalid_request` (415)",
+      "message": "The request body must be application/json in UTF-8."
+    },
+    {
+      "code": "ACC_AUD_INTEGRITY_BROKEN",
+      "class": "Result of verifying, and alarm"
+    },
+    {
+      "code": "ACC_AUD_RANGE_EXPIRED",
+      "class": "`gone`"
+    },
+    {
+      "code": "ACC_AUD_RANGE_REQUIRED",
+      "class": "`invalid_request`"
+    },
+    {
+      "code": "ACC_AUD_SEAL_DELAYED",
+      "class": "Alarm; afterwards, `unavailable`"
+    },
+    {
+      "code": "ACC_AUD_UNAVAILABLE",
+      "class": "`unavailable`"
+    },
+    {
+      "code": "ACC_CCH_ENTRY_CORRUPT",
+      "class": "Event (no error to the client)"
+    },
+    {
+      "code": "ACC_CCH_PUBLICATION_WITHDRAWN",
+      "class": "Event (no error to the client)"
+    },
+    {
+      "code": "ACC_CCH_PURGED",
+      "class": "Event (no error to the client)"
+    },
+    {
+      "code": "ACC_CCH_SHARED_UNAVAILABLE",
+      "class": "Event (no error to the client)"
+    },
+    {
+      "code": "ACC_DIS_CURSOR_INVALID",
+      "class": "`invalid_request`"
+    },
+    {
+      "code": "ACC_DIS_NOT_FOUND",
+      "class": "`not_found`"
+    },
+    {
+      "code": "ACC_DIS_SEARCH_TOO_LONG",
+      "class": "`invalid_request`"
+    },
+    {
+      "code": "ACC_DIS_VALUE_SEARCH_FIELD_INVALID",
+      "class": "Does not start"
+    },
+    {
+      "code": "ACC_DIS_VALUE_SEARCH_FIELD_TOO_LARGE",
+      "class": "Alarm"
+    },
+    {
+      "code": "ACC_EXC_ENGINE_ERROR",
+      "class": "`internal`"
+    },
+    {
+      "code": "ACC_EXC_ENGINE_VERSION",
+      "class": "`unavailable`"
+    },
+    {
+      "code": "ACC_EXC_NOT_READ_ONLY",
+      "class": "`unavailable`, and alarm"
+    },
+    {
+      "code": "ACC_EXC_PARAMETER_TYPE",
+      "class": "`internal`"
+    },
+    {
+      "code": "ACC_EXC_RESOURCES_EXCEEDED",
+      "class": "`result_limit`"
+    },
+    {
+      "code": "ACC_EXC_SOURCE_UNAVAILABLE",
+      "class": "`unavailable`"
+    },
+    {
+      "code": "ACC_EXD_ENGINE_ERROR",
+      "class": "`internal`"
+    },
+    {
+      "code": "ACC_EXD_ENGINE_VERSION",
+      "class": "Does not start"
+    },
+    {
+      "code": "ACC_EXD_NOT_A_QUERY",
+      "class": "`internal`"
+    },
+    {
+      "code": "ACC_EXD_PARAMETER_TYPE",
+      "class": "`internal`"
+    },
+    {
+      "code": "ACC_EXD_PIN_KIND_UNSUPPORTED",
+      "class": "`unavailable`"
+    },
+    {
+      "code": "ACC_EXD_RESOURCES_EXCEEDED",
+      "class": "`result_limit`"
+    },
+    {
+      "code": "ACC_EXD_SOURCE_ENGINE_MISMATCH",
+      "class": "`unavailable`"
+    },
+    {
+      "code": "ACC_EXD_SOURCE_UNAVAILABLE",
+      "class": "`unavailable`"
+    },
+    {
+      "code": "ACC_EXD_VERSION_EXPIRED",
+      "class": "`gone`"
+    },
+    {
+      "code": "ACC_EXD_WORKER_LOST",
+      "class": "`internal`"
+    },
+    {
+      "code": "ACC_IDN_ALGORITHM_NOT_ALLOWED",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_AUDIENCE_MISMATCH",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_DEV_REQUEST_INVALID",
+      "class": "Event (no error to the client); `invalid_request`",
+      "message": "The request for a development token is invalid."
+    },
+    {
+      "code": "ACC_IDN_INTROSPECTION_UNAVAILABLE",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_ISSUER_UNKNOWN",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_KEYS_UNAVAILABLE",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_KEY_UNKNOWN",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_MACHINE_NOT_ALLOWED",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_SCOPE_ABOVE_CEILING",
+      "class": "None: it is an event, and the request continues"
+    },
+    {
+      "code": "ACC_IDN_SCOPE_INSUFFICIENT",
+      "class": "Event (no error to the client); 403 `insufficient_scope`",
+      "message": "The access token does not have the required scope."
+    },
+    {
+      "code": "ACC_IDN_SENDER_PROOF_INVALID",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_SIGNATURE_INVALID",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_SUBJECT_INVALID",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_TOKEN_EXPIRED",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_TOKEN_INACTIVE",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_TOKEN_INVALID",
+      "class": "Event (no error to the client); 401 `invalid_token`: the only code the client receives for an invalid token",
+      "message": "The access token is not valid."
+    },
+    {
+      "code": "ACC_IDN_TOKEN_LIFETIME_TOO_LONG",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_TOKEN_LOCATION",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_TOKEN_MALFORMED",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_TOKEN_MISSING",
+      "class": "Event (no error to the client); 401, without `error`",
+      "message": "An access token is required."
+    },
+    {
+      "code": "ACC_IDN_TOKEN_NOT_YET_VALID",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_TOKEN_TOO_LARGE",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_TOKEN_TYPE",
+      "class": "401 `invalid_token`"
+    },
+    {
+      "code": "ACC_IDN_TOO_MANY_FAILURES",
+      "class": "Event (no error to the client); 429",
+      "message": "Too many invalid access tokens. Try again later."
+    },
+    {
+      "code": "ACC_INTERNAL",
+      "class": "Event (no error to the client); `internal`",
+      "message": "An unexpected error occurred."
+    },
+    {
+      "code": "ACC_JOB_EXPIRED",
+      "class": "`gone`"
+    },
+    {
+      "code": "ACC_JOB_EXPORT_FORMAT",
+      "class": "`invalid_request`"
+    },
+    {
+      "code": "ACC_JOB_INTERRUPTED",
+      "class": "`internal`"
+    },
+    {
+      "code": "ACC_JOB_NOT_FOUND",
+      "class": "`not_found`"
+    },
+    {
+      "code": "ACC_JOB_NOT_READY",
+      "class": "`conflict`"
+    },
+    {
+      "code": "ACC_JOB_PAGE_OUT_OF_RANGE",
+      "class": "`invalid_request`"
+    },
+    {
+      "code": "ACC_JOB_PERMISSIONS_CHANGED",
+      "class": "`gone`"
+    },
+    {
+      "code": "ACC_JOB_RESULT_CORRUPT",
+      "class": "`internal`"
+    },
+    {
+      "code": "ACC_JOB_STORAGE_FULL",
+      "class": "`unavailable`"
+    },
+    {
+      "code": "ACC_JOB_USER_QUOTA",
+      "class": "`rate_limited`"
+    },
+    {
+      "code": "ACC_LIM_CONCURRENCY",
+      "class": "`rate_limited`"
+    },
+    {
+      "code": "ACC_LIM_MEMORY_BUDGET",
+      "class": "Does not start"
+    },
+    {
+      "code": "ACC_LIM_OVERLOADED",
+      "class": "`unavailable`"
+    },
+    {
+      "code": "ACC_LIM_QUEUE_FULL",
+      "class": "`rate_limited`"
+    },
+    {
+      "code": "ACC_LIM_QUEUE_TIMEOUT",
+      "class": "`rate_limited`"
+    },
+    {
+      "code": "ACC_LIM_QUOTA",
+      "class": "`rate_limited`"
+    },
+    {
+      "code": "ACC_LIM_RATE",
+      "class": "`rate_limited`"
+    },
+    {
+      "code": "ACC_LIM_RESULT_BYTES",
+      "class": "`result_limit`"
+    },
+    {
+      "code": "ACC_LIM_SLOW_CLIENT",
+      "class": "`cancelled`"
+    },
+    {
+      "code": "ACC_LIM_SOURCE_CIRCUIT_OPEN",
+      "class": "`unavailable`"
+    },
+    {
+      "code": "ACC_MCP_ORIGIN_NOT_ALLOWED",
+      "class": "`forbidden`"
+    },
+    {
+      "code": "ACC_MCP_RESULT_REF_NOT_FOUND",
+      "class": "`not_found`"
+    },
+    {
+      "code": "ACC_NOT_YET_AVAILABLE",
+      "class": "Event (no error to the client); `not_implemented`",
+      "message": "This function is not available in this version."
+    },
+    {
+      "code": "ACC_OPS_SEALS_NOT_SEPARATE",
+      "class": "Does not start"
+    },
+    {
+      "code": "ACC_OPS_SECRETS_PERMISSIONS",
+      "class": "Does not start"
+    },
+    {
+      "code": "ACC_OPS_STORAGE_FULL",
+      "class": "`unavailable`"
+    },
+    {
+      "code": "ACC_OPS_STORAGE_UNAVAILABLE",
+      "class": "`unavailable`"
+    },
+    {
+      "code": "ACC_RCP_MALFORMED",
+      "class": "`invalid_request`"
+    },
+    {
+      "code": "ACC_RCP_NOT_FOUND",
+      "class": "`not_found`"
+    },
+    {
+      "code": "ACC_RCP_REGENERATION_MISMATCH",
+      "class": "`internal`, and alarm"
+    },
+    {
+      "code": "ACC_RCP_SIGNING_UNAVAILABLE",
+      "class": "`unavailable`"
+    },
+    {
+      "code": "ACC_REC_CANCELLED",
+      "class": "`cancelled`"
+    },
+    {
+      "code": "ACC_REC_IDEMPOTENCY_CONFLICT",
+      "class": "`conflict`"
+    },
+    {
+      "code": "ACC_REC_NO_ACTIVE_MODEL",
+      "class": "`unavailable`"
+    },
+    {
+      "code": "ACC_REC_NO_DATA_PUBLICATION",
+      "class": "`unavailable`"
+    },
+    {
+      "code": "ACC_REC_NO_EXECUTOR",
+      "class": "`unavailable`"
+    },
+    {
+      "code": "ACC_REC_QUERY_OR_SQL",
+      "class": "`invalid_request`"
+    },
+    {
+      "code": "ACC_REC_REQUEST_MALFORMED",
+      "class": "`invalid_request`"
+    },
+    {
+      "code": "ACC_REC_REQUEST_TOO_LARGE",
+      "class": "`too_large`"
+    },
+    {
+      "code": "ACC_REC_RESULT_FORMAT_TOO_LARGE",
+      "class": "`result_limit`"
+    },
+    {
+      "code": "ACC_REC_RESULT_SCHEMA_MISMATCH",
+      "class": "`internal`"
+    },
+    {
+      "code": "ACC_REC_SESSION_CONFLICT",
+      "class": "`invalid_request`"
+    },
+    {
+      "code": "ACC_SES_EXPIRED",
+      "class": "`gone`"
+    },
+    {
+      "code": "ACC_SES_MODEL_INCOMPATIBLE",
+      "class": "`conflict`"
+    },
+    {
+      "code": "ACC_SES_MODEL_WITHDRAWN",
+      "class": "`gone`"
+    },
+    {
+      "code": "ACC_SES_PINNED_STATE_GONE",
+      "class": "`gone`"
+    },
+    {
+      "code": "ACC_SES_PUBLICATION_NOT_AVAILABLE",
+      "class": "`gone`"
+    },
+    {
+      "code": "ACC_SES_PUBLICATION_WITHDRAWN",
+      "class": "`gone`"
+    },
+    {
+      "code": "ACC_SES_TICKET_INVALID",
+      "class": "`invalid_request`"
+    },
+    {
+      "code": "ACC_SES_TIME_ZONE_NOT_ALLOWED",
+      "class": "`invalid_request`"
+    },
+    {
+      "code": "ACC_SES_TIME_ZONE_UNKNOWN",
+      "class": "`invalid_request`"
+    },
+    {
+      "code": "ACC_SES_UNAVAILABLE",
+      "class": "`unavailable`"
+    },
+    {
+      "code": "ACC_SQL_HEADER_INVALID",
+      "class": "`invalid_request` (`INVALID_ARGUMENT`)"
+    },
+    {
+      "code": "ACC_SQL_NOT_SUPPORTED",
+      "class": "`invalid_request` (`UNIMPLEMENTED`)"
+    },
+    {
+      "code": "ACC_SQL_PARAMETERS_NOT_SUPPORTED",
+      "class": "`invalid_request` (`UNIMPLEMENTED`)"
+    },
+    {
+      "code": "ACC_SQL_TICKET_INVALID",
+      "class": "`not_found` (`NOT_FOUND`)"
+    }
+  ]
+}

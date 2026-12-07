@@ -10,8 +10,8 @@ use std::sync::Arc;
 use accipiter_audit::AuditLog;
 use accipiter_contracts::{NonEmptyText, SignedReceipt};
 use accipiter_core::interfaces::{
-    ActiveModels, Executor, FingerprintFailure, PortFuture, PublicationState, ReceiptFacts,
-    ReceiptFailure, ReceiptIssuer, ResultColumn, ResultFingerprinter,
+    ActiveModels, Executor, FingerprintFailure, PortFuture, PublicationState, ReadinessProbe,
+    ReceiptFacts, ReceiptFailure, ReceiptIssuer, ResultColumn, ResultFingerprinter,
 };
 use accipiter_core::{Clock, DataComponents, SystemClock, SystemRandomness};
 use accipiter_executor_duckdb::{
@@ -22,11 +22,11 @@ use accipiter_limits::{LaneLimits, Limits};
 use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner};
 use accipiter_semantic::{DurableModelRegistry, SecondApprover, SemanticCompiler};
 use accipiter_session::Publications;
-use accipiter_storage::PlatformDirectoryCheck;
 use accipiter_storage::places::Places;
 use accipiter_storage::receipts::DurableReceipts;
 use accipiter_storage::requests::DurableRequestStatuses;
 use accipiter_storage::secrets::SecretsDirectory;
+use accipiter_storage::{PlatformDirectoryCheck, StoreReadiness};
 
 use super::ServeFailure;
 use super::secrets::failure;
@@ -79,35 +79,25 @@ pub async fn data_components(inputs: DataInputs<'_>) -> Result<DataComponents, S
     let durable = inputs.places.durable();
     let approver = second_approver(inputs.startup);
     let audit = AuditLog::new(durable, SystemClock::new(), &SystemRandomness::new())
+        .map(Arc::new)
         .map_err(|_| ServeFailure::AuditUnavailable)?;
     audit
         .start()
         .await
         .map_err(|_| ServeFailure::AuditUnavailable)?;
-    let signing_key = inputs
-        .secrets
-        .signing_key(&inputs.startup.receipt_key)
-        .map_err(|error| failure(&error))?;
-    let key =
-        ReceiptKey::from_pkcs8(signing_key.pkcs8()).map_err(|_| ServeFailure::SecretInvalid)?;
-    drop(signing_key);
-    let receipts: Arc<dyn ReceiptIssuer> = match inputs.publications.offered() {
-        Some(offered) => {
-            let publication = accipiter_receipt::Publication {
-                manifest_id: NonEmptyText::try_from(offered.manifest_id.as_str().to_owned())
-                    .map_err(|_| ServeFailure::PublicationUnreadable)?,
-                published_at: offered.published_at.clone(),
-            };
-            let signer = ReceiptSigner::new(key, durable, SystemClock::new());
-            Arc::new(ReceiptComponent::new(signer, publication))
-        }
-        None => Arc::new(NoPublication),
-    };
+    let receipts = receipts(&inputs)?;
     let registry = Arc::new(DurableModelRegistry::new(
         durable,
         Arc::clone(&clock),
         approver,
     ));
+    let (executors, workers) = executors(&inputs, &clock)?;
+    let mut readiness: Vec<Arc<dyn ReadinessProbe>> = vec![
+        Arc::clone(&audit) as Arc<dyn ReadinessProbe>,
+        Arc::new(SigningKeyHeld),
+        Arc::new(StoreReadiness::new(durable)),
+    ];
+    readiness.extend(workers.map(|pool| pool as Arc<dyn ReadinessProbe>));
     Ok(DataComponents {
         clock: Arc::clone(&clock),
         limits: Arc::new(Limits::new(inputs.limits, Arc::clone(&clock))),
@@ -115,12 +105,51 @@ pub async fn data_components(inputs: DataInputs<'_>) -> Result<DataComponents, S
         registry,
         publication: Arc::new(inputs.publications.state().clone()),
         compiler: Arc::new(SemanticCompiler),
-        executors: executors(&inputs, &clock)?,
+        executors,
         receipts,
-        audit: Arc::new(audit),
+        audit,
         kept_receipts: Arc::new(DurableReceipts::new(durable)),
         statuses: Arc::new(DurableRequestStatuses::new(durable)),
         business_time_zone: inputs.startup.business_time_zone.clone(),
+        readiness,
+    })
+}
+
+/// The receipt signing key as a dependency of `/readyz` (API-9.2): it is read once at start-up,
+/// which fails without it, and held in memory until the program stops, so it stays available.
+struct SigningKeyHeld;
+
+impl ReadinessProbe for SigningKeyHeld {
+    fn is_available(&self) -> PortFuture<'_, bool> {
+        Box::pin(async { true })
+    }
+}
+
+/// The receipt component, with the receipt signing key read from the secrets directory; without
+/// an adopted publication, receipts that no data request reaches.
+///
+/// # Errors
+///
+/// [`ServeFailure`] when the key cannot be read or the publication cannot be stated.
+fn receipts(inputs: &DataInputs<'_>) -> Result<Arc<dyn ReceiptIssuer>, ServeFailure> {
+    let signing_key = inputs
+        .secrets
+        .signing_key(&inputs.startup.receipt_key)
+        .map_err(|error| failure(&error))?;
+    let key =
+        ReceiptKey::from_pkcs8(signing_key.pkcs8()).map_err(|_| ServeFailure::SecretInvalid)?;
+    drop(signing_key);
+    Ok(match inputs.publications.offered() {
+        Some(offered) => {
+            let publication = accipiter_receipt::Publication {
+                manifest_id: NonEmptyText::try_from(offered.manifest_id.as_str().to_owned())
+                    .map_err(|_| ServeFailure::PublicationUnreadable)?,
+                published_at: offered.published_at.clone(),
+            };
+            let signer = ReceiptSigner::new(key, inputs.places.durable(), SystemClock::new());
+            Arc::new(ReceiptComponent::new(signer, publication))
+        }
+        None => Arc::new(NoPublication),
     })
 }
 
@@ -133,20 +162,21 @@ const fn second_approver(startup: &StartupSettings) -> SecondApprover {
     }
 }
 
-/// The executor of the worker processes, over the adopted publication. Without a publication,
-/// or with the engine in the main process, which no executor of 0.3.0 offers, there is none:
-/// data requests then answer `ACC_REC_NO_DATA_PUBLICATION` or `ACC_REC_NO_EXECUTOR`.
-fn executors(
-    inputs: &DataInputs<'_>,
-    clock: &Arc<dyn Clock>,
-) -> Result<Vec<Arc<dyn Executor>>, ServeFailure> {
+/// The executors and the pool of their worker processes, which `/readyz` asks (API-9.2).
+type Executors = (Vec<Arc<dyn Executor>>, Option<Arc<WorkerPool>>);
+
+/// The executor of the worker processes, over the adopted publication, and its pool. Without a
+/// publication, or with the engine in the main process, which no executor of 0.3.0 offers,
+/// there is none: data requests then answer `ACC_REC_NO_DATA_PUBLICATION` or
+/// `ACC_REC_NO_EXECUTOR`, and readiness asks no worker (API-9.2a).
+fn executors(inputs: &DataInputs<'_>, clock: &Arc<dyn Clock>) -> Result<Executors, ServeFailure> {
     let (Some(offered), PublicationState::Adopted(_)) =
         (inputs.publications.offered(), inputs.publications.state())
     else {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), None));
     };
     if inputs.executor.mode() != ExecutorMode::Workers {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), None));
     }
     let publication = Publication {
         id: offered.manifest_id.as_str().to_owned(),
@@ -172,14 +202,15 @@ fn executors(
         cancel_grace: inputs.executor.cancel_grace(),
     };
     let pool = WorkerPool::start(declaration, &PlatformDirectoryCheck, Arc::clone(clock))
+        .map(Arc::new)
         .map_err(|_| ServeFailure::WorkersUnavailable)?;
     let executor = PoolExecutor::new(
-        Arc::new(pool),
+        Arc::clone(&pool),
         publication,
         inputs.startup.sources.clone(),
         Arc::new(NoTableKeys),
     );
-    Ok(vec![Arc::new(executor)])
+    Ok((vec![Arc::new(executor)], Some(pool)))
 }
 
 /// What a worker process may read for a table at `location` (EXD-3.2): a remote prefix as it

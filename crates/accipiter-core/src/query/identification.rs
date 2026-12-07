@@ -7,7 +7,7 @@ use std::net::IpAddr;
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_ports::{AuditEvent, Identity, Scope, ScopeInsufficient, Status};
 
-use super::{QueryPath, Received, records};
+use super::{QueryPath, Received, Stage, records};
 use crate::{AuthenticationFailure, PresentedToken};
 
 impl QueryPath {
@@ -24,10 +24,12 @@ impl QueryPath {
         origin: IpAddr,
         presented: PresentedToken,
     ) -> Result<Identity, AuthenticationFailure> {
-        match self
-            .identity
-            .authenticate_exactly(&received.request_id, origin, presented)
-        {
+        let stage = self.time(received, Stage::Identify);
+        let authenticated =
+            self.identity
+                .authenticate_exactly(&received.request_id, origin, presented);
+        drop(stage);
+        match authenticated {
             Ok(identity) => Ok(identity),
             Err(refused) => {
                 self.record_rejection(received, None, Cow::Borrowed(refused.code))
@@ -49,9 +51,11 @@ impl QueryPath {
         identity: &Identity,
         scopes: &[Scope],
     ) -> Result<(), ScopeInsufficient> {
+        let stage = self.time(received, Stage::Identify);
         let checked = self
             .identity
             .require_scopes(&received.request_id, identity, scopes);
+        drop(stage);
         if let Err(refused) = checked {
             self.record_rejection(received, Some(identity), Cow::Borrowed(refused.code()))
                 .await;
@@ -68,6 +72,7 @@ impl QueryPath {
         document: &ErrorDocument,
     ) {
         let event = records::rejection(
+            received,
             records::context(received, identity),
             records::error_status(document),
             Vec::new(),
@@ -82,6 +87,7 @@ impl QueryPath {
         code: Cow<'static, str>,
     ) {
         let event = records::rejection(
+            received,
             records::context(received, identity),
             Status::Error { code },
             Vec::new(),

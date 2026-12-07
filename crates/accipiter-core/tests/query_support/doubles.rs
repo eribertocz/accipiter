@@ -24,7 +24,7 @@ use accipiter_ports::{
 use arrow::array::{Array, Int64Array, RecordBatch};
 use arrow::datatypes::DataType;
 
-use super::{administrator, batch, identity};
+use super::{Pace, administrator, batch, identity};
 
 /// The plan document the compiler gives: its SQL must reach the executor unchanged.
 pub const PLAN_DOCUMENT: &[u8] = br#"{"sql": "SELECT n FROM orders WHERE region = ?"}"#;
@@ -62,10 +62,12 @@ pub struct TestLimits {
     pub admitted: AtomicU32,
     pub released: Arc<AtomicU32>,
     pub max_result_bytes: Mutex<Option<u64>>,
+    pub pace: Pace,
 }
 
 impl RequestLimits for TestLimits {
     fn admit_rate(&self, _user: &LimitedUser) -> Result<(), LimitRejection> {
+        self.pace.pass();
         self.admitted.fetch_add(1, Ordering::SeqCst);
         self.refusal.lock().unwrap().map_or(Ok(()), Err)
     }
@@ -92,16 +94,17 @@ impl RequestLimits for TestLimits {
 }
 
 /// The active model, which a test can change.
-pub struct TestModels(pub Mutex<ActiveModelState>);
+pub struct TestModels(pub Mutex<ActiveModelState>, pub Pace);
 
 impl TestModels {
     pub fn new(state: ActiveModelState) -> Self {
-        Self(Mutex::new(state))
+        Self(Mutex::new(state), Pace::default())
     }
 }
 
 impl ActiveModels for TestModels {
     fn active_model(&self) -> PortFuture<'_, Result<ActiveModelState, ModelRegistryError>> {
+        self.1.pass();
         let state = self.0.lock().unwrap().clone();
         Box::pin(async move { Ok(state) })
     }
@@ -127,6 +130,7 @@ pub struct TestCompiler {
     pub plan_limits: Mutex<PlanLimits>,
     pub column_type: Mutex<Option<serde_json::Value>>,
     pub data_source: Mutex<Option<String>>,
+    pub pace: Pace,
 }
 
 impl TestCompiler {
@@ -137,6 +141,7 @@ impl TestCompiler {
 
 impl Compiler for TestCompiler {
     fn compile(&self, request: &CompileRequest<'_>) -> Result<CompiledPlan, CompileFailure> {
+        self.pace.pass();
         self.seen.lock().unwrap().push(Seen {
             question: request.question.clone(),
             time_zone: request.time_zone.to_owned(),
@@ -205,6 +210,7 @@ pub struct TestExecutor {
     pub limits: Mutex<Vec<ExecutionLimits>>,
     pub started_before_execution: AtomicBool,
     pub cancelled: AtomicBool,
+    pub pace: Pace,
 }
 
 impl TestExecutor {
@@ -216,6 +222,7 @@ impl TestExecutor {
             limits: Mutex::new(Vec::new()),
             started_before_execution: AtomicBool::new(false),
             cancelled: AtomicBool::new(false),
+            pace: Pace::default(),
         }
     }
 
@@ -242,6 +249,7 @@ impl Executor for TestExecutor {
         execution: &Execution<'_>,
         deliver: &mut dyn FnMut(RecordBatch),
     ) -> Result<(), ExecutionFailure> {
+        self.pace.pass();
         self.started_before_execution
             .store(self.audit.starts() > 0, Ordering::SeqCst);
         self.documents
@@ -378,6 +386,7 @@ impl ResultFingerprinter for SumFingerprint {
 pub struct TestReceipts {
     pub key_unavailable: AtomicBool,
     pub issued: Mutex<Vec<ReceiptFacts>>,
+    pub pace: Pace,
 }
 
 impl ReceiptIssuer for TestReceipts {
@@ -398,6 +407,7 @@ impl ReceiptIssuer for TestReceipts {
         &'a self,
         facts: &'a ReceiptFacts,
     ) -> PortFuture<'a, Result<SignedReceipt, ReceiptFailure>> {
+        self.pace.pass();
         let outcome = if self.key_unavailable.load(Ordering::SeqCst) {
             Err(ReceiptFailure::SigningUnavailable)
         } else {

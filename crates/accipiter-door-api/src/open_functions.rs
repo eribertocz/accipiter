@@ -23,7 +23,7 @@ pub(crate) enum OpenFunction {
     ReceiptKeys,
     /// `GET /healthz` (API-9.1).
     Liveness,
-    /// `GET /readyz` (API-9.2b).
+    /// `GET /readyz` (API-9.2).
     Readiness,
 }
 
@@ -50,13 +50,16 @@ pub(crate) struct OpenRequest<'a> {
     pub(crate) query: Option<&'a str>,
     pub(crate) body: &'a [u8],
     pub(crate) request_id: RequestId,
+    /// Whether the replica can serve requests, from the last background check of the core
+    /// (API-9.2).
+    pub(crate) ready: bool,
 }
 
 /// The answer of `function`, without reading any token.
 ///
 /// The health checks answer only a status code (API-9.3): 400 for an unknown query parameter
-/// (API-2.5), 415 for a body that is not JSON (API-2.8), and otherwise 200, because before
-/// 0.3.0 `/readyz` answers 200 whenever `/healthz` does (API-9.2b).
+/// (API-2.5), 415 for a body that is not JSON (API-2.8), and otherwise 200; except `/readyz`,
+/// which answers 503 when the last background check found a dependency unavailable (API-9.2).
 pub(crate) fn answer(
     function: OpenFunction,
     request: &OpenRequest<'_>,
@@ -75,6 +78,9 @@ pub(crate) fn answer(
                 StatusCode::BAD_REQUEST,
                 ErrorCode::ApiUnknownParameter.class(),
             ),
+            (true, true) if function == OpenFunction::Readiness && !request.ready => {
+                bare(StatusCode::SERVICE_UNAVAILABLE)
+            }
             (true, true) => bare(StatusCode::OK),
         };
     }

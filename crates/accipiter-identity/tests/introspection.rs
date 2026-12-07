@@ -231,3 +231,33 @@ fn idn_9_1_the_validator_without_introspection_checks_idn_3_alone() {
     let token = AccessToken::new(company_token(&claims()));
     assert!(validator.validate(&token, None, at(NOW)).is_ok());
 }
+
+#[test]
+fn idn_9_4_without_introspection_a_revoked_access_ends_when_the_token_expires() {
+    let (validator, endpoint) = with_endpoint(0);
+    endpoint.answer(json_answer(&json!({"active": false})));
+    let partner = token(
+        &partner_signer(),
+        &header("EdDSA", "partner-1"),
+        &claims_with(&json!({"iss": PARTNERS, "aud": PARTNERS_AUDIENCE, "exp": NOW + 600})),
+    );
+    assert!(check_at(&validator, &partner, NOW).is_ok());
+    assert!(
+        check_at(&validator, &partner, NOW + 600 + 59).is_ok(),
+        "accepted until its exp, with the tolerance of IDN-3.8"
+    );
+    assert_eq!(
+        check_at(&validator, &partner, NOW + 600 + 60),
+        Err(IdentityRejection::TokenExpired)
+    );
+    assert!(
+        endpoint.posted().is_empty(),
+        "the partners declare no introspection"
+    );
+    let company = company_token(&claims());
+    assert_eq!(
+        check(&validator, &company),
+        Err(IdentityRejection::TokenInactive),
+        "with introspection the revocation is seen at once"
+    );
+}

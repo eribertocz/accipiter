@@ -48,7 +48,8 @@ pub struct ApiDoor {
 }
 
 /// Starts listening as `switch` says, with the data request path of the core `path`, whose
-/// first stages answer every other route.
+/// first stages answer every other route. The first check of readiness is made before it
+/// returns (API-9.2).
 ///
 /// Turned off, the door does not listen and the result is `None` (API-1.4, RDM-4.2). With
 /// `tls.mode = "direct"` every connection is TLS 1.3; with `"upstream"`, the door listens
@@ -75,6 +76,7 @@ pub async fn start(switch: DoorSwitch, path: Arc<QueryPath>) -> Result<Option<Ap
         } => (None, forwarded_for_header),
     };
     let listener = TcpListener::bind(listen).await.map_err(DoorError::Listen)?;
+    path.check_readiness().await;
     let shared = Arc::new(Shared {
         path: path.first_stages(),
         query: path,
@@ -100,9 +102,11 @@ impl ApiDoor {
         self.listener.local_addr()
     }
 
-    /// Accepts and serves connections until the future is dropped. A connection whose TLS
-    /// handshake fails, an unencrypted one included, is closed without an answer.
+    /// Accepts and serves connections until the future is dropped, while the core checks its
+    /// readiness in the background (API-9.2). A connection whose TLS handshake fails, an
+    /// unencrypted one included, is closed without an answer.
     pub async fn serve(self) {
+        let _readiness = self.shared.query.watch_readiness();
         loop {
             let Ok((stream, peer)) = self.listener.accept().await else {
                 continue;

@@ -7,6 +7,8 @@ mod common;
 
 use std::net::TcpListener as StdListener;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 use accipiter_door_api::{AllowedOrigins, DoorSwitch, start};
 use axum::http::StatusCode;
@@ -219,6 +221,30 @@ fn api_9_1_healthz_answers_200_without_a_token() {
 fn api_9_2b_readyz_answers_200_whenever_healthz_does() {
     let door = Harness::start(Mode::Direct);
     assert_eq!(door.get("/readyz", &[]).status, StatusCode::OK);
+}
+
+#[test]
+fn api_9_2_readyz_answers_503_once_a_dependency_is_lost_and_healthz_still_200() {
+    let door = Harness::start(Mode::Direct);
+    assert_eq!(door.get("/readyz", &[]).status, StatusCode::OK);
+    door.data.dependency.0.store(false, Ordering::SeqCst);
+    assert_eq!(
+        door.get("/readyz", &[]).status,
+        StatusCode::OK,
+        "the answer of the last check, until the next one"
+    );
+    door.clock.advance(Duration::from_secs(5));
+    let mut status = StatusCode::OK;
+    for _ in 0..100 {
+        status = door.get("/readyz", &[]).status;
+        if status == StatusCode::SERVICE_UNAVAILABLE {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(door.get("/readyz", &[]).body, b"");
+    assert_eq!(door.get("/healthz", &[]).status, StatusCode::OK);
 }
 
 #[test]

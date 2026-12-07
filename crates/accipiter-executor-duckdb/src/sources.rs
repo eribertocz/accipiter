@@ -237,4 +237,59 @@ mod tests {
         );
         assert!(!format!("{database:?}").contains("k'1"));
     }
+    #[test]
+    fn exd_3_2a_a_write_inside_the_allowed_directories_fails_on_a_read_only_source() {
+        use std::num::NonZeroU32;
+
+        use crate::engine::{EXPECTED_ENGINE_VERSION, Engine};
+        use crate::preparation::{LaneResources, Preparation};
+
+        let root = std::env::temp_dir().join(format!("accipiter-read-only-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let sources = root.join("sources");
+        let temporary = root.join("temporary");
+        std::fs::create_dir_all(&sources).unwrap();
+        std::fs::create_dir_all(&temporary).unwrap();
+        let file = sources.join("gold.duckdb");
+        {
+            let writer = Connection::open(&file).unwrap();
+            writer
+                .execute_batch("CREATE TABLE orders (n INTEGER); INSERT INTO orders VALUES (1);")
+                .unwrap();
+        }
+        let before = std::fs::read(&file).unwrap();
+        let preparation = Preparation::new(
+            LaneResources::new(256 << 20, NonZeroU32::MIN, 64 << 20),
+            temporary,
+            vec![sources.to_string_lossy().into_owned()],
+        );
+        let engine = Engine::open(&preparation, EXPECTED_ENGINE_VERSION).unwrap();
+        let connection = engine.connection();
+        let database = AttachedDatabase {
+            name: "gold".to_owned(),
+            location: file.to_string_lossy().into_owned(),
+            default: false,
+            required: true,
+            encryption_key: None,
+        };
+        connection
+            .execute_batch(&attach_statement(&database))
+            .unwrap();
+        let count: i64 = connection
+            .query_row("SELECT count(*) FROM gold.orders", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 1, "the source is inside the allowed directories");
+        for write in [
+            "INSERT INTO gold.orders VALUES (2)",
+            "UPDATE gold.orders SET n = 3",
+            "DELETE FROM gold.orders",
+            "CREATE TABLE gold.other (n INTEGER)",
+            "DROP TABLE gold.orders",
+        ] {
+            assert!(connection.execute_batch(write).is_err(), "{write}");
+        }
+        drop(engine);
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
