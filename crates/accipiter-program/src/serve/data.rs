@@ -84,25 +84,7 @@ pub async fn data_components(inputs: DataInputs<'_>) -> Result<DataComponents, S
         .start()
         .await
         .map_err(|_| ServeFailure::AuditUnavailable)?;
-    let signing_key = inputs
-        .secrets
-        .signing_key(&inputs.startup.receipt_key)
-        .map_err(|error| failure(&error))?;
-    let key =
-        ReceiptKey::from_pkcs8(signing_key.pkcs8()).map_err(|_| ServeFailure::SecretInvalid)?;
-    drop(signing_key);
-    let receipts: Arc<dyn ReceiptIssuer> = match inputs.publications.offered() {
-        Some(offered) => {
-            let publication = accipiter_receipt::Publication {
-                manifest_id: NonEmptyText::try_from(offered.manifest_id.as_str().to_owned())
-                    .map_err(|_| ServeFailure::PublicationUnreadable)?,
-                published_at: offered.published_at.clone(),
-            };
-            let signer = ReceiptSigner::new(key, durable, SystemClock::new());
-            Arc::new(ReceiptComponent::new(signer, publication))
-        }
-        None => Arc::new(NoPublication),
-    };
+    let receipts = receipts(&inputs)?;
     let registry = Arc::new(DurableModelRegistry::new(
         durable,
         Arc::clone(&clock),
@@ -121,6 +103,34 @@ pub async fn data_components(inputs: DataInputs<'_>) -> Result<DataComponents, S
         kept_receipts: Arc::new(DurableReceipts::new(durable)),
         statuses: Arc::new(DurableRequestStatuses::new(durable)),
         business_time_zone: inputs.startup.business_time_zone.clone(),
+    })
+}
+
+/// The receipt component, with the receipt signing key read from the secrets directory; without
+/// an adopted publication, receipts that no data request reaches.
+///
+/// # Errors
+///
+/// [`ServeFailure`] when the key cannot be read or the publication cannot be stated.
+fn receipts(inputs: &DataInputs<'_>) -> Result<Arc<dyn ReceiptIssuer>, ServeFailure> {
+    let signing_key = inputs
+        .secrets
+        .signing_key(&inputs.startup.receipt_key)
+        .map_err(|error| failure(&error))?;
+    let key =
+        ReceiptKey::from_pkcs8(signing_key.pkcs8()).map_err(|_| ServeFailure::SecretInvalid)?;
+    drop(signing_key);
+    Ok(match inputs.publications.offered() {
+        Some(offered) => {
+            let publication = accipiter_receipt::Publication {
+                manifest_id: NonEmptyText::try_from(offered.manifest_id.as_str().to_owned())
+                    .map_err(|_| ServeFailure::PublicationUnreadable)?,
+                published_at: offered.published_at.clone(),
+            };
+            let signer = ReceiptSigner::new(key, inputs.places.durable(), SystemClock::new());
+            Arc::new(ReceiptComponent::new(signer, publication))
+        }
+        None => Arc::new(NoPublication),
     })
 }
 
