@@ -28,7 +28,8 @@ and `business` (if the model declares it, DIS-10.1).
 Field: `reference`, `id`, `label`, `description`, `type`, `is_time`, `grains`, `ai_context`
 (wrapped as Menura delivers it, DIS-10.1a) and `business`.
 
-Metric: `reference`, `id`, `description`, `type`, `class`, `reachable_datasets` and `business`.
+Metric: `reference`, `id`, `description`, `type`, `kind` (`base`, `derived` or `context`, as Menura's
+model description delivers it), `reachable_datasets` and `business`.
 
 `business`: `unit`, `synonyms`, `owner`, `certification` (`status`, `date`).
 
