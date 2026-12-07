@@ -1,6 +1,6 @@
 //! The receipt signing key goes from the secrets directory to the receipt component, which alone
-//! signs with it (RCP-1.5, OPS-4.1a), and its history lands in a real local durable place
-//! (RCP-4.3).
+//! signs with it (RCP-1.5, OPS-4.1a), its history lands in a real local durable place, and the
+//! receipt component publishes it, with or without an adopted publication (RCP-4.3).
 
 #![cfg(test)]
 
@@ -12,11 +12,11 @@ use std::sync::Arc;
 
 use accipiter_contracts::RequestId;
 use accipiter_contracts::documents::receipt::Dialect;
-use accipiter_ports::{SystemClock, TestClock, UtcTimestamp};
+use accipiter_ports::{ReceiptIssuer, SystemClock, TestClock, UtcTimestamp};
 use accipiter_receipt::fingerprint::{Column, FingerprintAccumulator, LogicalType};
 use accipiter_receipt::{
-    ColumnMeaning, EngineVersion, Publication, ReceiptInputs, ReceiptKey, ReceiptSigner,
-    StartRecord, user_receipt,
+    ColumnMeaning, EngineVersion, Publication, ReceiptComponent, ReceiptInputs, ReceiptKey,
+    ReceiptSigner, StartRecord, user_receipt,
 };
 use accipiter_storage::places::{
     LocalDeclaration, MaxBytes, PlaceDeclaration, PlaceLocation, Places, StorageDeclaration,
@@ -179,6 +179,66 @@ fn rcp_1_5_the_receipt_key_of_the_secrets_directory_signs_in_the_receipt_compone
             .join(format!("{}.json", signer.kid()))
             .is_file()
     );
+    let _ = fs::remove_dir_all(root);
+}
+
+/// A new secrets directory under `root` that holds the receipt key, and the places of the
+/// replica.
+fn secrets_and_places(root: &Path) -> (SecretsDirectory, Places) {
+    let secrets_path = new_directory(root, "secrets");
+    let secret = secrets_path.join("accipiter_receipt_key");
+    fs::write(&secret, SIGNING_KEY).unwrap();
+    restrict(&secret, 0o600);
+    let secrets = SecretsDirectory::open(&secrets_path).unwrap();
+    let places = open_places(root, &secrets);
+    (secrets, places)
+}
+
+/// The receipt key, read from `secrets` as the program reads it.
+fn receipt_key(secrets: &SecretsDirectory) -> ReceiptKey {
+    let signing_key = secrets
+        .signing_key(&SecretName::new("accipiter_receipt_key").unwrap())
+        .unwrap();
+    ReceiptKey::from_pkcs8(signing_key.pkcs8()).unwrap()
+}
+
+fn clock() -> TestClock {
+    TestClock::new(UtcTimestamp::from_unix_nanoseconds(NOW))
+}
+
+#[test]
+fn rcp_4_3_without_a_publication_the_component_publishes_the_keys_of_the_durable_place() {
+    let root = std::env::temp_dir().join(format!("accipiter-key-set-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let (secrets, places) = secrets_and_places(&root);
+    let key = receipt_key(&secrets);
+    let kid = key.kid().to_owned();
+    let component =
+        ReceiptComponent::without_publication(ReceiptSigner::new(key, places.durable(), clock()));
+    assert_eq!(
+        block_on(component.key_set()).as_deref(),
+        Ok(r#"{"keys":[]}"#)
+    );
+    let signer = ReceiptSigner::new(receipt_key(&secrets), places.durable(), clock());
+    block_on(signer.sign(&user_receipt(inputs()).unwrap())).unwrap();
+    let document = block_on(component.key_set()).unwrap();
+    assert_eq!(document, block_on(signer.key_set()).unwrap());
+    let key_set: Value = serde_json::from_str(&document).unwrap();
+    assert_eq!(key_set["keys"][0]["kid"], kid.as_str());
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn rcp_4_3_a_durable_place_that_cannot_be_read_answers_the_storage_code() {
+    let root = std::env::temp_dir().join(format!("accipiter-key-set-lost-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let (secrets, places) = secrets_and_places(&root);
+    let key = receipt_key(&secrets);
+    let component =
+        ReceiptComponent::without_publication(ReceiptSigner::new(key, places.durable(), clock()));
+    fs::remove_dir_all(root.join("durable")).unwrap();
+    let failure = block_on(component.key_set()).unwrap_err();
+    assert_eq!(failure.code().text(), "ACC_OPS_STORAGE_UNAVAILABLE");
     let _ = fs::remove_dir_all(root);
 }
 

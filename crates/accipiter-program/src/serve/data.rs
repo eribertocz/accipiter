@@ -8,10 +8,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use accipiter_audit::AuditLog;
-use accipiter_contracts::{NonEmptyText, SignedReceipt};
+use accipiter_contracts::NonEmptyText;
 use accipiter_core::interfaces::{
-    ActiveModels, Executor, FingerprintFailure, PortFuture, PublicationState, ReadinessProbe,
-    ReceiptFacts, ReceiptFailure, ReceiptIssuer, ResultColumn, ResultFingerprinter,
+    ActiveModels, Executor, PortFuture, PublicationState, ReadinessProbe, ReceiptIssuer,
 };
 use accipiter_core::{Clock, DataComponents, SystemClock, SystemRandomness};
 use accipiter_executor_duckdb::{
@@ -126,7 +125,8 @@ impl ReadinessProbe for SigningKeyHeld {
 }
 
 /// The receipt component, with the receipt signing key read from the secrets directory; without
-/// an adopted publication, receipts that no data request reaches.
+/// an adopted publication, receipts that no data request reaches, and still the receipt keys
+/// (RCP-4.3).
 ///
 /// # Errors
 ///
@@ -139,6 +139,7 @@ fn receipts(inputs: &DataInputs<'_>) -> Result<Arc<dyn ReceiptIssuer>, ServeFail
     let key =
         ReceiptKey::from_pkcs8(signing_key.pkcs8()).map_err(|_| ServeFailure::SecretInvalid)?;
     drop(signing_key);
+    let signer = ReceiptSigner::new(key, inputs.places.durable(), SystemClock::new());
     Ok(match inputs.publications.offered() {
         Some(offered) => {
             let publication = accipiter_receipt::Publication {
@@ -146,10 +147,9 @@ fn receipts(inputs: &DataInputs<'_>) -> Result<Arc<dyn ReceiptIssuer>, ServeFail
                     .map_err(|_| ServeFailure::PublicationUnreadable)?,
                 published_at: offered.published_at.clone(),
             };
-            let signer = ReceiptSigner::new(key, inputs.places.durable(), SystemClock::new());
             Arc::new(ReceiptComponent::new(signer, publication))
         }
-        None => Arc::new(NoPublication),
+        None => Arc::new(ReceiptComponent::without_publication(signer)),
     })
 }
 
@@ -254,25 +254,5 @@ struct NoTableKeys;
 impl SourceKeys for NoTableKeys {
     fn encryption_key(&self, _physical: &str) -> Option<SecretText> {
         None
-    }
-}
-
-/// The receipts while no publication is adopted. No data request reaches them: without a
-/// publication, the request stops at stage 4 with `ACC_REC_NO_DATA_PUBLICATION` (REC-5.3).
-struct NoPublication;
-
-impl ReceiptIssuer for NoPublication {
-    fn fingerprinter(
-        &self,
-        _columns: &[ResultColumn],
-    ) -> Result<Box<dyn ResultFingerprinter>, FingerprintFailure> {
-        Err(FingerprintFailure::Internal)
-    }
-
-    fn issue<'a>(
-        &'a self,
-        _facts: &'a ReceiptFacts,
-    ) -> PortFuture<'a, Result<SignedReceipt, ReceiptFailure>> {
-        Box::pin(async { Err(ReceiptFailure::Internal) })
     }
 }

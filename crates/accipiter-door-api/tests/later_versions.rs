@@ -59,12 +59,7 @@ fn api_2_11_every_later_route_answers_501_with_every_scope() {
             .replace("{n}", "1");
         let path = path.replace("{version}", "3").replace("{use}", "receipt");
         let method = route.method().http_name();
-        let headers: &[(&str, &str)] = if path.ends_with("receipt-keys") {
-            &[]
-        } else {
-            &[("authorization", &all)]
-        };
-        let reply = door.send(request(method, &path, headers, ""));
+        let reply = door.send(request(method, &path, &[("authorization", &all)], ""));
         assert_eq!(reply.status, StatusCode::NOT_IMPLEMENTED, "{method} {path}");
         assert_eq!(reply.problem()["operation"], route.operation());
         assert_eq!(reply.problem()["available_in"], route.since().to_string());
@@ -106,13 +101,27 @@ fn api_2_11_a_route_with_no_scope_needs_only_a_valid_token() {
 }
 
 #[test]
-fn api_2_11_the_receipt_keys_skip_the_token() {
+fn api_2_11_a_later_function_without_scopes_skips_no_step() {
     let door = Harness::start(Mode::Direct);
-    let reply = door.get("/.well-known/accipiter-receipt-keys", &[]);
+    let reply = door.send(request("POST", "/v1/receipts/verify", &[], ""));
+    assert_eq!(reply.code(), "ACC_IDN_TOKEN_MISSING");
+    let none = bearer(NO_SCOPE_TOKEN);
+    let typed = [
+        ("authorization", none.as_str()),
+        ("content-type", "text/plain"),
+    ];
+    let reply = door.send(request("POST", "/v1/receipts/verify", &typed, "x"));
+    assert_eq!(reply.code(), "ACC_API_UNSUPPORTED_MEDIA_TYPE");
+    let json = [
+        ("authorization", none.as_str()),
+        ("content-type", "application/json"),
+    ];
+    let reply = door.send(request("POST", "/v1/receipts/verify?x=1", &json, "{}"));
+    assert_eq!(reply.code(), "ACC_API_UNKNOWN_PARAMETER");
+    let reply = door.send(request("POST", "/v1/receipts/verify", &json, "{}"));
     assert_eq!(reply.status, StatusCode::NOT_IMPLEMENTED);
-    assert_eq!(reply.problem()["operation"], "receiptKeys");
-    assert_eq!(reply.problem()["available_in"], "0.3.0");
-    assert_eq!(door.events.records(), []);
+    assert_eq!(reply.problem()["operation"], "verifyReceipt");
+    assert_eq!(reply.problem()["available_in"], "0.6.0");
 }
 
 #[test]
