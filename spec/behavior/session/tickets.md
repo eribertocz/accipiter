@@ -61,7 +61,7 @@ Standards this file relies on:
 
 ## SES-5 Describe, news and renew
 
-- **SES-5.1.** **Describe** returns: session identifier, kind, model, `manifest_id`, instant of the publication, `reference_time`, `time_zone`, expiry, and whether it contains live tables. It returns no physical names and no versions per table.
+- **SES-5.1.** **Describe** returns: session identifier, kind, model, `manifest_id`, instant of the publication, `reference_time`, `time_zone`, expiry, and whether it contains live tables (`has_live_tables`: true when some table of the manifest of its publication is a live table, that is, has `live = true` or no `data_token`, RCP-2.3). It returns no physical names and no versions per table.
 - **SES-5.2.** **News** states, changing nothing: whether there is a more recent publication, whether there is a more recent active model, and whether the session is still usable.
 - **SES-5.3.** **Renew** opens a new session with the most recent state and returns its ticket together with what changed: data, model or both. The previous session stays valid until it expires or is closed.
 - **SES-5.4.** Renewing keeps the `time_zone` of the previous session. The `reference_time` is the one the client requests or, if it requests none, the instant of the renewal.
@@ -78,7 +78,7 @@ Standards this file relies on:
 
 ## SES-8 Known limits
 
-- **SES-8.1.** A live table cannot be pinned. Within a session, two requests over it may give different results. The description of the session and every receipt state it.
+- **SES-8.1.** A live table cannot be pinned. Within a session, two requests over it may give different results. The description of the session states it with `has_live_tables` (SES-5.1), and the receipt of every request that reads a live table states it with the warning `live_tables` (RCP-2.5). A request of that session that reads no live table carries no such warning.
 - **SES-8.2.** A data store without earlier versions (ClickHouse) allows no sessions in the past over its tables (`executors/clickhouse.md`).
 
 ## Fields, configuration and codes

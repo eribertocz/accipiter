@@ -28,7 +28,7 @@ commands and the alarm types.
 
 - **ADM-8.1.** **Drain.** A draining replica stops accepting new requests (it answers `ACC_ADM_DRAINING` with `retry_after_seconds`), declares itself not ready at `/readyz`, finishes the requests in progress up to a maximum time and returns to the queue the jobs it did not finish.
 - **ADM-8.2.** **Orderly shutdown.** On receiving the signal to terminate, a replica drains, closes its chain of the audit log (AUD-6.4), issues a seal and ends.
-- **ADM-8.3.** **Upgrading without stopping.** Two consecutive versions of Accipiter MUST be able to coexist: a replica of version N+1 reads the tickets, the cache entries, the queue of jobs and the audit log written by N, and what N+1 writes is readable by N while the upgrade lasts. A change that prevents it requires a major version.
+- **ADM-8.3.** **Upgrading without stopping.** Two consecutive versions of Accipiter MUST be able to coexist: a replica of version N+1 reads the tickets, the cache entries, the queue of jobs and the audit log written by N, and what N+1 writes is readable by N while the upgrade lasts. A change that prevents it requires a major version. What a replica reads is what the earlier version writes: from 0.3.0 to 0.4.0, the audit log (chains, seals and period keys), the receipts kept for `GET /v1/receipts/{id}` (API-4.2), the receipt key history `receipt-keys/` (RCP-4.3) and the model registry (ADM-3); 0.3.0 writes no tickets, cache entries, jobs nor adoption list. A function that N+1 adds is not served by a replica of N: during the upgrade from 0.3.0 to 0.4.0, a 0.3.0 replica answers `ACC_NOT_YET_AVAILABLE` to the session routes (RDM-4.1) and to a query with a ticket in its `session` field (REC-2.3); this is accepted for the first version of a function and is not a failure because of the upgrade. How the test is run is TST-2.14.
 - **ADM-8.4.** During an upgrade, a replica with another engine version uses another partition of the cache (CCH-1.3a). A replica with another Menura version and the same engine does share: if its SQL differs, its keys already differ.
 
 ## ADM-9 Backup
@@ -108,4 +108,5 @@ Alarm types (closed list, ADM-6.3):
 | 2 | A warm plan with one invalid entry | Rejected whole | ADM-7.2 |
 | 3 | Draining a replica with requests in progress | They finish; new ones receive `ACC_ADM_DRAINING` | ADM-8.1 |
 | 4 | An upgrade from N to N+1, replica by replica, under load | No request fails because of the upgrade | ADM-8.3 |
+| 4a | Data written by the downloaded 0.3.0 release binary (audit log, kept receipts, `receipt-keys/`, model registry), then a 0.4.0 replica alongside it | 0.4.0 reads all of it (the audit log verifies, the receipts are served, the keys are published, the active model is served); 0.3.0 keeps reading what 0.4.0 writes; a 0.3.0 replica answers `ACC_NOT_YET_AVAILABLE` to a session ticket in `session` | ADM-8.3 |
 | 5 | Restoring the backup | The audit log verifies intact | ADM-9.3 |
