@@ -230,6 +230,8 @@ version = "0.3.1"
 dependencies = [
  "accipiter-contracts",
  "accipiter-ports",
+ "aws-lc-rs",
+ "serde",
  "serde_json",
  "tokio",
 ]
