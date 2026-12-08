@@ -120,3 +120,27 @@ fn idn_9_3_an_endpoint_that_cannot_be_reached_gives_no_answer() {
         Err(IdentityRejection::IntrospectionUnavailable)
     );
 }
+
+/// How many times each side of the race test writes to Hydra.
+const RACE_ROUNDS: usize = 25;
+
+/// The race of #187: one test creates clients while another issues and revokes tokens. Before
+/// every write to Hydra took one lock, a creation overlapping a revocation failed with a
+/// conflict (status 400). Each side panics on a failed write, so the test fails if any overlap.
+#[test]
+#[ignore = "needs Keycloak and Hydra on loopback: run `just identity-providers`"]
+fn idn_9_3_client_creation_and_token_revocation_in_parallel_never_conflict() {
+    let revoking = HydraClient::create("accipiter-test-race-revoking", &[providers::RESOURCE]);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            for _ in 0..RACE_ROUNDS {
+                HydraClient::create("accipiter-test-race-created", &[providers::RESOURCE]);
+            }
+        });
+        scope.spawn(|| {
+            for _ in 0..RACE_ROUNDS {
+                revoking.revoke(&revoking.resource_token());
+            }
+        });
+    });
+}
