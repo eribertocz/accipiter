@@ -1,12 +1,15 @@
-//! The error codes that 0.1.0 to 0.3.0 emit (ERR-1.1, `spec/reference/error-codes.md`).
+//! The error codes that 0.1.0 to 0.4.0 emit (ERR-1.1, `spec/reference/error-codes.md`).
 //!
-//! Four types keep the codes apart (ENG-3.8):
+//! Five types keep the codes apart (ENG-3.8):
 //!
 //! - [`ErrorCode`]: the codes a client may receive. Each has its class (ERR-3, ERR-3.5) and its
 //!   fixed message (ERR-1.5, ERR-1.10). Only these build an error document
 //!   ([`crate::failure::AccipiterError`]).
 //! - [`IdentityCause`]: the exact identity codes that only the audit log receives (IDN-11.4).
 //!   They have no message, and the client sees each of them as [`ErrorCode::IdnTokenInvalid`].
+//! - [`TicketCause`]: the exact causes of an invalid session ticket that only the audit log
+//!   receives (SES-2.6). They have no message, and the client sees each of them as
+//!   [`ErrorCode::SesTicketInvalid`].
 //! - [`ExecutionCode`]: the Menura `REXE` codes that Accipiter's own executor raises (ERR-1.3).
 //!   They keep their Menura text and carry the fixed message and class of the ERR-1.3 table.
 //! - [`StartupCode`]: the codes that stop Accipiter from starting. They are only events, never
@@ -156,6 +159,12 @@ client_codes! {
         "The receipt does not exist.";
     RecRequestNotFound => "ACC_REC_REQUEST_NOT_FOUND", NotFound,
         "The request does not exist.";
+    SesTicketInvalid => "ACC_SES_TICKET_INVALID", InvalidRequest,
+        "The session ticket is not valid.";
+    SesExpired => "ACC_SES_EXPIRED", Gone,
+        "The session has expired. Renew it or open a new one.";
+    SesUnavailable => "ACC_SES_UNAVAILABLE", Unavailable,
+        "The state of sessions cannot be checked right now. Try again later.";
 }
 
 impl ErrorCode {
@@ -243,6 +252,26 @@ impl IdentityCause {
     #[must_use]
     pub const fn class(self) -> ErrorClass {
         ErrorClass::Unauthenticated
+    }
+}
+
+audit_causes! {
+    /// The exact cause of an invalid session ticket (SES-2.6), one per check of SES-2.4 except
+    /// expiry, in their order: written only to the audit log, as the code of the end record.
+    ///
+    /// It has no conversion to [`ErrorCode`] other than [`TicketCause::client_code`], so it
+    /// cannot reach a client error document.
+    TicketCause => SesTicketInvalid {
+    TooLarge => "ACC_SES_TICKET_TOO_LARGE";
+    Malformed => "ACC_SES_TICKET_MALFORMED";
+    Type => "ACC_SES_TICKET_TYPE";
+    Algorithm => "ACC_SES_TICKET_ALGORITHM";
+    KeyUnknown => "ACC_SES_TICKET_KEY_UNKNOWN";
+    Signature => "ACC_SES_TICKET_SIGNATURE";
+    Issuer => "ACC_SES_TICKET_ISSUER";
+    Environment => "ACC_SES_TICKET_ENVIRONMENT";
+    Owner => "ACC_SES_TICKET_OWNER";
+    Closed => "ACC_SES_TICKET_CLOSED";
     }
 }
 

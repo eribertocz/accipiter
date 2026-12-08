@@ -6,7 +6,7 @@ mod common;
 
 use std::collections::BTreeSet;
 
-use accipiter_contracts::codes::{ErrorCode, ExecutionCode, IdentityCause};
+use accipiter_contracts::codes::{ErrorCode, ExecutionCode, IdentityCause, TicketCause};
 use accipiter_contracts::documents::error::{Diagnostic, ErrorClass, ErrorDocument, ErrorSource};
 use accipiter_contracts::failure::{AccipiterError, RetryAfterRequired, unexpected_failure};
 use accipiter_contracts::{RequestId, Uuid};
@@ -299,6 +299,44 @@ fn err_1_10_an_exact_identity_code_reaches_the_client_only_as_token_invalid() {
             .unwrap();
         assert_eq!(document.code.as_str(), "ACC_IDN_TOKEN_INVALID");
     }
+}
+
+#[test]
+fn ses_2_6_each_ticket_cause_is_an_event_of_the_registry_and_reaches_the_client_only_as_invalid() {
+    let registry = registry();
+    let table = message_table();
+    let mut texts = BTreeSet::new();
+    for cause in TicketCause::ALL {
+        let (_, class) = registry
+            .iter()
+            .find(|(text, _)| text == cause.text())
+            .unwrap_or_else(|| panic!("{} is not in the registry", cause.text()));
+        assert!(
+            class.starts_with("None: it is an event"),
+            "{}",
+            cause.text()
+        );
+        assert!(table.iter().all(|(text, _)| text != cause.text()));
+        assert!(texts.insert(cause.text()), "{}", cause.text());
+        assert_eq!(ErrorCode::from_text(cause.text()), None);
+        assert_eq!(cause.client_code(), ErrorCode::SesTicketInvalid);
+        let document = AccipiterError::new(cause.client_code(), request_id())
+            .document()
+            .unwrap();
+        assert_eq!(document.code.as_str(), "ACC_SES_TICKET_INVALID");
+    }
+    assert_eq!(texts.len(), 10);
+    assert!(!texts.contains("ACC_SES_TICKET_MISSING"));
+}
+
+#[test]
+fn ses_7_1_ses_7_3_the_client_codes_of_sessions_have_their_class() {
+    assert_eq!(
+        ErrorCode::SesTicketInvalid.class(),
+        ErrorClass::InvalidRequest
+    );
+    assert_eq!(ErrorCode::SesExpired.class(), ErrorClass::Gone);
+    assert_eq!(ErrorCode::SesUnavailable.class(), ErrorClass::Unavailable);
 }
 
 /// The code, class and message of every row of the ERR-1.3 table.
