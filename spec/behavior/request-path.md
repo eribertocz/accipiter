@@ -131,7 +131,7 @@ The stages run in this order. If one fails, the following do not run, except 9 (
 ## REC-11 Stages 8, 9 and 10: receipt, record and response
 
 - **REC-11.1.** Every request produces at least one audit record: accepted ones, those rejected at any stage (stage 2 included) and cancelled ones.
-- **REC-11.2.** **Start record.** Before the first data leaves toward the client, a record with the identity, the request and what was pinned MUST be written. If it cannot be written, the request fails with `ACC_AUD_UNAVAILABLE` and no data is delivered.
+- **REC-11.2.** **Start record.** Before the first data leaves toward the client, a record with the identity, the request and what was pinned MUST be written. If it cannot be written, the request fails with `ACC_AUD_UNAVAILABLE` and no data is delivered. A request without a ticket retried under SES-7.5 has two attempts, each with its own start record and end record and the same `request_id`; the first ends with `ACC_EXD_VERSION_EXPIRED`, and the response and the receipt are those of the second.
 - **REC-11.3.** **End record.** On finishing, the outcome of the request is written: success with the fingerprint and the identifier of the receipt, or the exact error code.
 - **REC-11.4.** The receipt is delivered at the end of the response, because the fingerprint is computed while the data passes. A result received without a receipt MUST be considered invalid, and the documentation of each door MUST say so.
 - **REC-11.5.** If the end record or the signature of the receipt fails after data was sent, the response MUST end with an explicit error mark of the protocol and without a receipt. The detail per door is in `doors/`.
