@@ -17,7 +17,7 @@ infrastructure, accessed with Accipiter's own S3 client (TEC-4.3, decision 0063)
 
 | Place | Content | Required properties |
 |---|---|---|
-| **Durable** | Audit log, receipts, registered models, active model and its history, warm plan, withdrawal and revocation marks | No automatic expiry; backed up; conditional writes |
+| **Durable** | Audit log, receipts, registered models, active model and its history, warm plan, withdrawal and revocation marks, public history of the receipt and ticket signing keys (RCP-4.3, SES-2.9) | No automatic expiry; backed up; conditional writes |
 | **Seals** | Seals of the audit log | Another bucket and other credentials; append only; locked against change and deletion |
 | **Work** | Shared cache tier, job queue and results, exports, list of closed session tickets | Automatic expiry; disposable |
 | **Secrets** | Private keys and credentials | Read only for Accipiter; each component reads only its own |

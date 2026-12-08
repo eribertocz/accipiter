@@ -30,7 +30,7 @@ of each error class to the protocol of each door.
 - **ERR-1.8.** The three doors deliver the same code and the same class for the same failure, each in the format of its protocol (ERR-3).
 - **ERR-1.9.** An unexpected failure MUST become `ACC_INTERNAL`, with `request_id` and without detail. The main process MUST NOT stop because one request failed.
 
-- **ERR-1.10.** **Messages.** The fixed message of each code (ERR-1.5) is in the table below. A code gets its message in the same specification change that brings its version into work; the `error-registry` check fails when the code emits a code with no message. The exact codes of identity that only the audit log receives (IDN-11.4) need no message, nor do the codes that are only events and never reach a client: those whose class in the registry is `None: it is an event` (for example `ACC_IDN_SCOPE_ABOVE_CEILING`, IDN-6.3).
+- **ERR-1.10.** **Messages.** The fixed message of each code (ERR-1.5) is in the table below. A code gets its message in the same specification change that brings its version into work; the `error-registry` check fails when the code emits a code with no message. The exact codes of identity that only the audit log receives (IDN-11.4) need no message, nor do the exact causes of an invalid session ticket (SES-2.6), whose class is `None: it is an event`, nor do the codes that are only events and never reach a client: those whose class in the registry is `None: it is an event` (for example `ACC_IDN_SCOPE_ABOVE_CEILING`, IDN-6.3).
 
 | Code | Message |
 |---|---|
@@ -89,6 +89,16 @@ of each error class to the protocol of each door.
 | `ACC_RCP_NOT_FOUND` | The receipt does not exist. |
 | `ACC_REC_REQUEST_NOT_FOUND` | The request does not exist. |
 | `ACC_OPS_CONDITIONAL_WRITE_UNSUPPORTED` | The durable store does not support conditional writes. |
+| `ACC_OPS_KEY_REUSED` | Two uses of keys share the same key. |
+| `ACC_REC_SESSION_CONFLICT` | The reference time or time zone of the request differs from that of its session. |
+| `ACC_SES_TICKET_INVALID` | The session ticket is not valid. |
+| `ACC_SES_EXPIRED` | The session has expired. Renew it or open a new one. |
+| `ACC_SES_TIME_ZONE_UNKNOWN` | The time zone is unknown. |
+| `ACC_SES_TIME_ZONE_NOT_ALLOWED` | This deployment does not allow choosing the time zone. |
+| `ACC_SES_PUBLICATION_NOT_AVAILABLE` | The data publication is not available for a session. |
+| `ACC_SES_MODEL_INCOMPATIBLE` | The active model is not compatible with the requested data publication. |
+| `ACC_SES_PINNED_STATE_GONE` | What the session pinned is no longer available. Open a new session. |
+| `ACC_SES_UNAVAILABLE` | The state of sessions cannot be checked right now. Try again later. |
 
 ## ERR-2 The error document
 

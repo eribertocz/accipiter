@@ -8,7 +8,7 @@ review covers instead of a case. Version 1.0.0 adds no rules: it needs every gat
 | [0.1.0](0.1.0.md) | 20 |
 | [0.2.0](0.2.0.md) | 109 |
 | [0.3.0](0.3.0.md) | 204 |
-| [0.4.0](0.4.0.md) | 63 |
+| [0.4.0](0.4.0.md) | 71 |
 | [0.5.0](0.5.0.md) | 42 |
 | [0.6.0](0.6.0.md) | 12 |
 | [0.7.0](0.7.0.md) | 48 |
@@ -21,4 +21,4 @@ review covers instead of a case. Version 1.0.0 adds no rules: it needs every gat
 | [0.14.0](0.14.0.md) | 37 |
 | [0.15.0](0.15.0.md) | 6 |
 | [Exempt](exempt.md) | 229 |
-| **Total** | **1042** |
+| **Total** | **1050** |
