@@ -104,3 +104,4 @@ new decision supersedes it.
 | 0086 | [Operations rules in the coverage of 0.3.0](0086-coverage-of-0-3-0-operations.md) | Specification author (technical decision, FLU-11.1), 2026-12-06 | OPS-2.5, OPS-3.1, OPS-3.2, OPS-3.3, OPS-3.4, OPS-4.4, RDM-3.2 |
 | 0087 | [Filters, stage times and checks in the records of 0.3.0, and least permission](0087-audit-record-profile-of-0-3-0.md) | Specification author (technical decision, FLU-11.1), 2026-12-06 | AUD-3.1, AUD-3.5, OPS-2.2 |
 | 0088 | [Metric `kind` in the catalog, and a filter on the values of a field](0088-catalog-kind-and-values-filter.md) | Specification author (technical decision, FLU-11.1), 2026-12-07 | DIS-1.5, DIS-5.3 |
+| 0089 | [Which Accipiter version adopts each Menura release](0089-menura-adoption.md) | Maintainer, 2026-12-07 | RDM-5.3 |
