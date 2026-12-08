@@ -43,7 +43,7 @@ opentelemetry-otlp = { version = "=0.32.0", default-features = false, features =
 opentelemetry_sdk = { version = "=0.32.1", default-features = false, features = ["trace", "metrics", "logs"] }
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = { version = "=1.0.154", features = ["float_roundtrip"] }
+serde_json = { version = "=1.0.157", features = ["float_roundtrip"] }
 tokio = { version = "=1.54.1", default-features = false, features = ["net", "rt", "time"] }
 tokio-rustls = { version = "=0.26.6", default-features = false, features = ["aws_lc_rs"] }
 toml = { version = "=1.2.3", default-features = false, features = ["std", "parse", "serde"] }
