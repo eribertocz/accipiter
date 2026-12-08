@@ -60,6 +60,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | [`contracts/receipt.md`](contracts/receipt.md) | — | The user-level receipt, as it is before being signed as a JWS. |
 | [`contracts/request.md`](contracts/request.md) | — | The single document every door builds from its own input and hands to the core. |
 | [`contracts/result.md`](contracts/result.md) | — | The document that carries a result in the `json` format, and how each logical type is written in JSON without loss. |
+| [`contracts/session-ticket.md`](contracts/session-ticket.md) | — | The exact form of the session ticket: its JOSE header and its claims, how Accipiter writes them and how it reads them. |
 | [`contracts/session.md`](contracts/session.md) | — | The description of a session, returned when it is opened, described or renewed. |
 | [`doors/api/batch.md`](doors/api/batch.md) | API-5 Batch | How a client sends the several queries of a dashboard in one call and collects each result on its own. |
 | [`doors/api/endpoints.md`](doors/api/endpoints.md) | API-7 Versioned catalog, API-8 Description of the API | The complete list of paths of the API, the scope each requires and the file that states its behavior; plus the rules of the catalog version header and of the API description. |
@@ -95,7 +96,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | ADM-8 | [`behavior/admin/operations.md`](behavior/admin/operations.md) | ADM-8.1, ADM-8.2, ADM-8.3, ADM-8.4 |
 | ADM-9 | [`behavior/admin/operations.md`](behavior/admin/operations.md) | ADM-9.1, ADM-9.2, ADM-9.3 |
 | API-1 | [`doors/api/transport.md`](doors/api/transport.md) | API-1.1, API-1.2, API-1.3, API-1.4 |
-| API-2 | [`doors/api/transport.md`](doors/api/transport.md) | API-2.1, API-2.2, API-2.3, API-2.4, API-2.5, API-2.6, API-2.7, API-2.8, API-2.9, API-2.10, API-2.11 |
+| API-2 | [`doors/api/transport.md`](doors/api/transport.md) | API-2.1, API-2.2, API-2.3, API-2.3a, API-2.4, API-2.5, API-2.6, API-2.7, API-2.8, API-2.9, API-2.10, API-2.11 |
 | API-3 | [`doors/api/query.md`](doors/api/query.md) | API-3.1, API-3.2, API-3.3, API-3.4, API-3.5, API-3.6, API-3.7, API-3.8, API-3.9 |
 | API-4 | [`doors/api/query.md`](doors/api/query.md) | API-4.1, API-4.2, API-4.3, API-4.4 |
 | API-5 | [`doors/api/batch.md`](doors/api/batch.md) | API-5.1, API-5.2, API-5.3, API-5.4 |
@@ -104,7 +105,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | API-8 | [`doors/api/endpoints.md`](doors/api/endpoints.md) | API-8.1, API-8.2, API-8.3 |
 | API-9 | [`doors/api/transport.md`](doors/api/transport.md) | API-9.1, API-9.2, API-9.2a, API-9.2b, API-9.3 |
 | AUD-1 | [`behavior/audit/records.md`](behavior/audit/records.md) | AUD-1.1, AUD-1.2, AUD-1.3, AUD-1.4, AUD-1.5, AUD-1.6 |
-| AUD-2 | [`behavior/audit/records.md`](behavior/audit/records.md) | AUD-2.1, AUD-2.1a, AUD-2.2, AUD-2.3, AUD-2.4 |
+| AUD-2 | [`behavior/audit/records.md`](behavior/audit/records.md) | AUD-2.1, AUD-2.1a, AUD-2.2, AUD-2.3, AUD-2.4, AUD-2.5 |
 | AUD-3 | [`behavior/audit/records.md`](behavior/audit/records.md) | AUD-3.1, AUD-3.2, AUD-3.3, AUD-3.4, AUD-3.5 |
 | AUD-4 | [`behavior/audit/personal-data.md`](behavior/audit/personal-data.md) | AUD-4.1, AUD-4.2, AUD-4.3, AUD-4.4, AUD-4.5, AUD-4.6, AUD-4.7, AUD-4.8, AUD-4.9, AUD-4.10 |
 | AUD-5 | [`behavior/audit/chain-and-seals.md`](behavior/audit/chain-and-seals.md) | AUD-5.1, AUD-5.2, AUD-5.3, AUD-5.4 |
@@ -224,7 +225,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | OPS-1 | [`architecture/deployment.md`](architecture/deployment.md) | OPS-1.1, OPS-1.2, OPS-1.3, OPS-1.4, OPS-1.5, OPS-1.6 |
 | OPS-2 | [`architecture/storage.md`](architecture/storage.md) | OPS-2.1, OPS-2.2, OPS-2.3, OPS-2.4, OPS-2.5, OPS-2.6, OPS-2.7 |
 | OPS-3 | [`architecture/storage.md`](architecture/storage.md) | OPS-3.1, OPS-3.2, OPS-3.3, OPS-3.4 |
-| OPS-4 | [`architecture/secrets-and-keys.md`](architecture/secrets-and-keys.md) | OPS-4.1, OPS-4.1a, OPS-4.2, OPS-4.3, OPS-4.4 |
+| OPS-4 | [`architecture/secrets-and-keys.md`](architecture/secrets-and-keys.md) | OPS-4.1, OPS-4.1a, OPS-4.2, OPS-4.3, OPS-4.3a, OPS-4.4 |
 | OPS-5 | [`architecture/observability.md`](architecture/observability.md) | OPS-5.1, OPS-5.2, OPS-5.3, OPS-5.4, OPS-5.5, OPS-5.6, OPS-5.7 |
 | OPS-6 | [`engineering/technology.md`](engineering/technology.md) | OPS-6.1, OPS-6.2, OPS-6.3, OPS-6.4, OPS-6.5 |
 | OPS-7 | [`engineering/performance.md`](engineering/performance.md) | OPS-7.1, OPS-7.2 |
@@ -270,10 +271,10 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | REC-11 | [`behavior/request-path.md`](behavior/request-path.md) | REC-11.1, REC-11.2, REC-11.3, REC-11.4, REC-11.5, REC-11.6, REC-11.7 |
 | REC-12 | [`behavior/request-path.md`](behavior/request-path.md) | REC-12.1, REC-12.2, REC-12.3 |
 | SES-1 | [`behavior/session/tickets.md`](behavior/session/tickets.md) | SES-1.1, SES-1.2, SES-1.3, SES-1.4, SES-1.5, SES-1.6 |
-| SES-2 | [`behavior/session/tickets.md`](behavior/session/tickets.md) | SES-2.1, SES-2.2, SES-2.3, SES-2.4, SES-2.5, SES-2.6, SES-2.7, SES-2.8, SES-2.9 |
-| SES-3 | [`behavior/session/tickets.md`](behavior/session/tickets.md) | SES-3.1, SES-3.2, SES-3.3, SES-3.4, SES-3.5, SES-3.6, SES-3.7, SES-3.8, SES-3.9 |
+| SES-2 | [`behavior/session/tickets.md`](behavior/session/tickets.md) | SES-2.1, SES-2.2, SES-2.3, SES-2.4, SES-2.5, SES-2.6, SES-2.7, SES-2.8, SES-2.9, SES-2.10 |
+| SES-3 | [`behavior/session/tickets.md`](behavior/session/tickets.md) | SES-3.1, SES-3.2, SES-3.3, SES-3.4, SES-3.5, SES-3.6, SES-3.7, SES-3.8, SES-3.9, SES-3.10, SES-3.11 |
 | SES-4 | [`behavior/session/tickets.md`](behavior/session/tickets.md) | SES-4.1, SES-4.2, SES-4.3, SES-4.4, SES-4.5, SES-4.6 |
-| SES-5 | [`behavior/session/tickets.md`](behavior/session/tickets.md) | SES-5.1, SES-5.2, SES-5.3, SES-5.4, SES-5.5 |
+| SES-5 | [`behavior/session/tickets.md`](behavior/session/tickets.md) | SES-5.1, SES-5.2, SES-5.3, SES-5.4, SES-5.5, SES-5.6, SES-5.7 |
 | SES-6 | [`behavior/session/publications.md`](behavior/session/publications.md) | SES-6.1, SES-6.2, SES-6.3, SES-6.4, SES-6.5, SES-6.6, SES-6.7, SES-6.8, SES-6.9 |
 | SES-7 | [`behavior/session/tickets.md`](behavior/session/tickets.md) | SES-7.1, SES-7.2, SES-7.3, SES-7.4, SES-7.5, SES-7.6 |
 | SES-8 | [`behavior/session/tickets.md`](behavior/session/tickets.md) | SES-8.1, SES-8.2 |

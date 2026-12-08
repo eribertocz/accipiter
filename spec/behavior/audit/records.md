@@ -37,12 +37,13 @@ Standards this folder relies on:
 | `request` | Every data request: start and end (REC-11) |
 | `admin` | Every administration action, with its outcome |
 | `audit_read` | Every read of a full receipt, of the technical detail or of the audit log itself |
-| `security` | Invalid token, scope above the ceiling, brake on failed attempts, invalid ticket |
+| `security` | Invalid token, scope above the ceiling, brake on failed attempts |
 | `system` | Publication adopted, rejected or withdrawn; model activated or withdrawn; start-up and shutdown; worker process lost; repeat that does not match; seal issued |
 
-- **AUD-2.1a.** **Purpose.** Every `request` record carries the field `purpose`, with a value of this closed list: `query` (a query, in any mode), `discover` (the functions of `behavior/discover/`), `warm` (warming, JOB-8), `rehearsal` (rehearsal of a model, ADM-4), `repeat` (a repeat, ADM-5) and `export_download` (download of an exported file, JOB-5.4).
+- **AUD-2.1a.** **Purpose.** Every `request` record carries the field `purpose`, with a value of this closed list: `query` (a query, in any mode, and the session routes, AUD-2.5), `discover` (the functions of `behavior/discover/`), `warm` (warming, JOB-8), `rehearsal` (rehearsal of a model, ADM-4), `repeat` (a repeat, ADM-5) and `export_download` (download of an exported file, JOB-5.4).
 - **AUD-2.2.** A request rejected at any stage has a single record, an end record, with its exact code. It is of kind `request`, with the `purpose` of the function the door received (`query` for the query routes), whatever the stage of the rejection; the door gives that purpose to the core with the request, before authentication. A request to an administration route, rejected at any stage, is recorded instead as one `admin` record with `outcome.status = "error"` and its exact code; `security` records are for events that are not the outcome of one request (the brake of IDN-11.7, a scope above the ceiling).
 - **AUD-2.3.** **Floods.** Requests rejected by the brake of IDN-11.7 and by the per-minute limits are not recorded one by one: they are grouped in one record per origin and per minute, with the count. An attack therefore cannot fill the audit log.
+- **AUD-2.5.** **Session routes.** A request to a session route (`openSession`, `describeSession`, `sessionNews`, `renewSession`, `closeSession`, `session/tickets.md`) has one `request` record, an end record, with `purpose = "query"` and in `asked.action` the `operationId`; it has no start record, because no data leaves. Its `session_id` and `pinned` are those of the session the answer describes: the new one for open and renew, the presented one otherwise; a renewal also carries in `asked.target` the `session_id` of the presented ticket. The record is confirmed by the store before the answer is sent; if it cannot be written, the answer is `ACC_AUD_UNAVAILABLE` and no ticket is delivered, while a close already written stays. A rejected request follows AUD-2.2, with the exact cause of SES-2.6 for a ticket. A ticket rejected on any route, `/v1/query` included, is recorded in the end record of that request (AUD-2.2), never in a `security` record.
 - **AUD-2.4.** Reading the audit log produces an `audit_read` record with who read and which filter was used, written before the read is delivered.
 
 ## AUD-3 Content of a request record
@@ -67,4 +68,5 @@ Standards this folder relies on:
 | 2 | A search for tokens, figures and SQL in the audit log after a thousand requests | None appears | AUD-1.4 |
 | 3 | A request rejected for an invalid token | One record with the exact code | AUD-2.2 |
 | 4 | Ten thousand requests braked from one origin in one minute | One record with the count | AUD-2.3 |
+| 4a | A session opened; a query with an altered ticket | One end record with `purpose = "query"` and `asked.action = "openSession"`; one end record with `ACC_SES_TICKET_SIGNATURE` and no `security` record | AUD-2.5 |
 | 5 | An auditor reads the audit log | An `audit_read` record remains | AUD-2.4 |
