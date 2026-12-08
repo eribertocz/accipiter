@@ -173,9 +173,10 @@ jobs:
           if-no-files-found: error
 
   # The compatibility matrix exists from 0.3.0 (CIN-5.1). Before 0.3.0 this job only checks out
-  # and succeeds, and no matrix is attached. From 0.3.0 it builds the matrix from the results file
-  # that CI writes for the tag commit; if that file is missing, or a check a row depends on did
-  # not run or did not pass, the job fails and nothing is released (CIN-5.4).
+  # and succeeds, and no matrix is attached. From 0.3.0 it builds the matrix from the artifact
+  # `compatibility-results` of the `ci` push run of the tag commit, whatever that run concluded;
+  # if there is no such run or artifact, or a check a row depends on did not run or did not pass,
+  # the job fails and nothing is released (CIN-5.4, CIN-4.4).
   matrix:
     name: matrix
     needs: verify
@@ -183,11 +184,28 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+      actions: read
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Find the CI results of the tag commit
+        id: results
+        if: needs.verify.outputs.matrix == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: >-
+          python3 scripts/ci/find_compatibility_results.py
+          --commit "$GITHUB_SHA" --github-output "$GITHUB_OUTPUT"
+      - name: Download the CI results
+        if: needs.verify.outputs.matrix == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compatibility-results
+          path: target
+          run-id: ${{ steps.results.outputs.run }}
+          github-token: ${{ github.token }}
       - name: Build the compatibility matrix
         if: needs.verify.outputs.matrix == 'true'
         run: >-
