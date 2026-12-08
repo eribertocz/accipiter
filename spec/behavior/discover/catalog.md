@@ -39,7 +39,7 @@ The rule prefix is DIS; `DSC` is not used because Menura uses it for its model d
 - **DIS-2.4.** **In parts.** The catalog can be requested complete, or in parts: the list of datasets and metrics without detail; one dataset with its fields; one metric. Lists are delivered in pages, with a cursor.
 - **DIS-2.5.** Accipiter MAY keep the catalog in memory by `catalog_version` (CCH-8). An entry is not used for another `catalog_version`.
 - **DIS-2.6.** With a session ticket, the catalog is that of the model pinned by the session. Without a ticket, that of the active model.
-- **DIS-2.7.** Each element is identified by the reference Menura gives. If the model declares an `id` for the element (Menura extension since its 1.3.0), the catalog delivers it next to the reference, and "news of the model" shows a rename as `renamed`. Without an `id`, a rename appears as one removed and one added (Menura DEP-4.2). Accipiter creates no identifiers of its own and does not try to guess renames. **[Verified: Menura specification author, accepted for Menura 1.3.0, 2026-11-28]**
+- **DIS-2.7.** Each element is identified by the reference Menura gives. If the model declares an `id` for the element (Menura extension since its 1.4.0), the catalog delivers it next to the reference, and "news of the model" shows a rename as `renamed`. Without an `id`, a rename appears as one removed and one added (Menura DEP-4.2). Accipiter creates no identifiers of its own and does not try to guess renames. **[Verified: Menura specification author, accepted for Menura 1.3.0, 2026-11-28]**
 
 ## DIS-3 Seeing an element and what can be combined
 
@@ -50,7 +50,7 @@ The rule prefix is DIS; `DSC` is not used because Menura uses it for its model d
 
 ## DIS-10 Governance data and languages
 
-- **DIS-10.1.** Since Menura 1.3.0, `describe` delivers, if the model declares them, the business metadata of the `business` extension: unit, synonyms, owner, certification (status and date) and translations of label and description per language. Accipiter transmits them in the catalog, includes synonyms and translations in the search, and does not interpret them. If the model does not declare them, they do not exist: Accipiter does not invent them. **[Verified: Menura specification author, accepted for Menura 1.3.0, 2026-11-28]**
+- **DIS-10.1.** Since Menura 1.4.0, `describe` delivers, if the model declares them, the business metadata of the `business` extension: unit, synonyms, owner, certification (status and date) and translations of label and description per language. Accipiter transmits them in the catalog, includes synonyms and translations in the search, and does not interpret them. If the model does not declare them, they do not exist: Accipiter does not invent them. **[Verified: Menura specification author, accepted for Menura 1.3.0, 2026-11-28]**
 - **DIS-10.1a.** `ai_context` arrives from Menura wrapped with the mark `trust: "untrusted_model_content"`. Accipiter transmits it with that wrapper, without opening or interpreting it (MCP-5.1).
 - **DIS-10.2.** The language is requested with the standard header of the protocol (`Accept-Language` in the API), with BCP 47 tags. If the element does not have that language, the original text of the model is delivered, and the response states which language was used.
 
