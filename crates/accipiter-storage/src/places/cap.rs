@@ -94,6 +94,12 @@ impl Cap {
         })
     }
 
+    /// Frees `bytes`, the size of a deleted object.
+    pub(super) fn release(&self, bytes: u64) {
+        let mut used = self.lock();
+        *used = used.saturating_sub(bytes);
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, u64> {
         self.used_bytes
             .lock()

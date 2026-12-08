@@ -1,7 +1,7 @@
 //! Accipiter's own S3 client (TEC-4.3): only what the places need (OPS-2).
 //!
-//! Put, conditional put (`If-None-Match: *` and `If-Match`), get, head and list
-//! (`ListObjectsV2`), signed with Signature Version 4 on `aws-lc-rs` ([`authorization`]).
+//! Put, conditional put (`If-None-Match: *` and `If-Match`), get, head, list
+//! (`ListObjectsV2`) and delete, signed with Signature Version 4 on `aws-lc-rs` ([`authorization`]).
 //! Nothing it returns carries a credential or a message of the store (ENG-3.10).
 
 mod body;
