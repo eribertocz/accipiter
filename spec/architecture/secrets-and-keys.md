@@ -23,6 +23,7 @@ How Accipiter reads secrets and which keys exist.
   A file that does not match its use is a start-up failure `ACC_OPS_SECRET_INVALID`, naming the secret and never its content.
 - **OPS-4.2.** Secrets are read at start-up and when a key is rotated (ADM-7.3). They are never written to disk, logs, traces or memory dumps.
 - **OPS-4.3.** Each use has its own key, all different: receipt signing, session ticket signing, seal signing, cache encryption, job and spool encryption, and the audit log master key.
+- **OPS-4.3a.** **Checked at start-up.** Accipiter compares the keys it reads at start-up: two signing keys with the same public key, or two encryption keys with the same 32 bytes, prevent start-up with `ACC_OPS_KEY_REUSED`, naming the two configuration keys and never a content. A session-ticket key equal to the receipt key is refused this way.
 - **OPS-4.4.** Using a hardware security module or a key management service for the signing keys is outside the MVP. The internal signing interface MUST allow adding one without changing anything else.
 
 ## Codes
@@ -31,9 +32,11 @@ How Accipiter reads secrets and which keys exist.
 |---|---|---|
 | `ACC_OPS_SECRETS_PERMISSIONS` | OPS-4.1 | Does not start |
 | `ACC_OPS_SECRET_INVALID` | OPS-4.1a | Does not start |
+| `ACC_OPS_KEY_REUSED` | OPS-4.3a | Does not start |
 
 ## Test cases
 
 | # | Case | Expected result | Rule |
 |---|---|---|---|
 | 1 | Secrets directory readable by others | Accipiter does not start | OPS-4.1 |
+| 1a | `sessions.signing_key` and `receipts.signing_key` name two files with the same key | Accipiter does not start, `ACC_OPS_KEY_REUSED` | OPS-4.3a |

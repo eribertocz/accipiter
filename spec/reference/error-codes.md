@@ -109,6 +109,7 @@ status (ERR-3). Menura codes are delivered unchanged and are not listed here (ER
 | `ACC_MCP_RESULT_REF_NOT_FOUND` | `not_found` | MCP-4.5 | [`doors/mcp.md`](../doors/mcp.md) |
 | `ACC_NOT_YET_AVAILABLE` | Event (no error to the client); `not_implemented` | This function is not available in this version., RDM-4.1 | [`behavior/errors.md`](../behavior/errors.md), [`roadmap.md`](../roadmap.md) |
 | `ACC_OPS_CONDITIONAL_WRITE_UNSUPPORTED` | Does not start; Event (no error to the client) | OPS-2.3, The durable store does not support conditional writes. | [`architecture/storage.md`](../architecture/storage.md), [`behavior/errors.md`](../behavior/errors.md) |
+| `ACC_OPS_KEY_REUSED` | Does not start; Event (no error to the client) | OPS-4.3a, Two uses of keys share the same key. | [`architecture/secrets-and-keys.md`](../architecture/secrets-and-keys.md), [`behavior/errors.md`](../behavior/errors.md) |
 | `ACC_OPS_SEALS_NOT_SEPARATE` | Does not start; Event (no error to the client) | OPS-2.1, The seals place must be separate from the durable store. | [`architecture/storage.md`](../architecture/storage.md), [`behavior/errors.md`](../behavior/errors.md) |
 | `ACC_OPS_SECRETS_PERMISSIONS` | Does not start; Event (no error to the client) | OPS-4.1, The secrets store has unsafe permissions. | [`architecture/secrets-and-keys.md`](../architecture/secrets-and-keys.md), [`behavior/errors.md`](../behavior/errors.md) |
 | `ACC_OPS_SECRET_INVALID` | Does not start; Event (no error to the client) | OPS-4.1a, A secret does not have the form its use requires. | [`architecture/secrets-and-keys.md`](../architecture/secrets-and-keys.md), [`behavior/errors.md`](../behavior/errors.md) |
@@ -129,17 +130,28 @@ status (ERR-3). Menura codes are delivered unchanged and are not listed here (ER
 | `ACC_REC_REQUEST_TOO_LARGE` | Event (no error to the client); `too_large` | The request is too large., REC-2.5 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/request-path.md`](../behavior/request-path.md) |
 | `ACC_REC_RESULT_FORMAT_TOO_LARGE` | Event (no error to the client); `result_limit` | The result is too large for the json format; use arrow., REC-2.8 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/request-path.md`](../behavior/request-path.md) |
 | `ACC_REC_RESULT_SCHEMA_MISMATCH` | Event (no error to the client); `internal` | The result does not match the plan., REC-8.5 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/request-path.md`](../behavior/request-path.md) |
-| `ACC_REC_SESSION_CONFLICT` | `invalid_request` | REC-5.1 | [`behavior/request-path.md`](../behavior/request-path.md) |
-| `ACC_SES_EXPIRED` | `gone` | SES-7.1 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
-| `ACC_SES_MODEL_INCOMPATIBLE` | `conflict` | SES-4.4 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
+| `ACC_REC_SESSION_CONFLICT` | Event (no error to the client); `invalid_request` | The reference time or time zone of the request differs from that of its session., REC-5.1 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/request-path.md`](../behavior/request-path.md) |
+| `ACC_SES_EXPIRED` | Event (no error to the client); `gone` | The session has expired. Renew it or open a new one., SES-7.1 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
+| `ACC_SES_MODEL_INCOMPATIBLE` | Event (no error to the client); `conflict` | The active model is not compatible with the requested data publication., SES-4.4 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
 | `ACC_SES_MODEL_WITHDRAWN` | `gone` | SES-6.9 | [`behavior/session/publications.md`](../behavior/session/publications.md) |
-| `ACC_SES_PINNED_STATE_GONE` | `gone` | SES-7.4 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
-| `ACC_SES_PUBLICATION_NOT_AVAILABLE` | `gone` | SES-4.2 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
+| `ACC_SES_PINNED_STATE_GONE` | Event (no error to the client); `gone` | What the session pinned is no longer available. Open a new session., SES-7.4 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
+| `ACC_SES_PUBLICATION_NOT_AVAILABLE` | Event (no error to the client); `gone` | The data publication is not available for a session., SES-4.2 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
 | `ACC_SES_PUBLICATION_WITHDRAWN` | `gone` | SES-6.8 | [`behavior/session/publications.md`](../behavior/session/publications.md) |
-| `ACC_SES_TICKET_INVALID` | `invalid_request` | SES-2.6, SES-7.2 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
-| `ACC_SES_TIME_ZONE_NOT_ALLOWED` | `invalid_request` | SES-3.4 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
-| `ACC_SES_TIME_ZONE_UNKNOWN` | `invalid_request` | SES-3.3 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
-| `ACC_SES_UNAVAILABLE` | `unavailable` | SES-7.3 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
+| `ACC_SES_TICKET_ALGORITHM` | None: it is an event, written only to the audit log; the client receives `ACC_SES_TICKET_INVALID` | SES-2.6 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
+| `ACC_SES_TICKET_CLOSED` | None: it is an event, written only to the audit log; the client receives `ACC_SES_TICKET_INVALID` | SES-2.6 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
+| `ACC_SES_TICKET_ENVIRONMENT` | None: it is an event, written only to the audit log; the client receives `ACC_SES_TICKET_INVALID` | SES-2.6 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
+| `ACC_SES_TICKET_INVALID` | Event (no error to the client); `invalid_request` | The session ticket is not valid., SES-2.6, SES-7.2 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
+| `ACC_SES_TICKET_ISSUER` | None: it is an event, written only to the audit log; the client receives `ACC_SES_TICKET_INVALID` | SES-2.6 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
+| `ACC_SES_TICKET_KEY_UNKNOWN` | None: it is an event, written only to the audit log; the client receives `ACC_SES_TICKET_INVALID` | SES-2.6 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
+| `ACC_SES_TICKET_MALFORMED` | None: it is an event, written only to the audit log; the client receives `ACC_SES_TICKET_INVALID` | SES-2.6 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
+| `ACC_SES_TICKET_MISSING` | None: it is an event, written only to the audit log; the client receives `ACC_SES_TICKET_INVALID` | SES-2.6 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
+| `ACC_SES_TICKET_OWNER` | None: it is an event, written only to the audit log; the client receives `ACC_SES_TICKET_INVALID` | SES-2.6 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
+| `ACC_SES_TICKET_SIGNATURE` | None: it is an event, written only to the audit log; the client receives `ACC_SES_TICKET_INVALID` | SES-2.6 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
+| `ACC_SES_TICKET_TOO_LARGE` | None: it is an event, written only to the audit log; the client receives `ACC_SES_TICKET_INVALID` | SES-2.6 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
+| `ACC_SES_TICKET_TYPE` | None: it is an event, written only to the audit log; the client receives `ACC_SES_TICKET_INVALID` | SES-2.6 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
+| `ACC_SES_TIME_ZONE_NOT_ALLOWED` | Event (no error to the client); `invalid_request` | This deployment does not allow choosing the time zone., SES-3.4 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
+| `ACC_SES_TIME_ZONE_UNKNOWN` | Event (no error to the client); `invalid_request` | The time zone is unknown., SES-3.3 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
+| `ACC_SES_UNAVAILABLE` | Event (no error to the client); `unavailable` | The state of sessions cannot be checked right now. Try again later., SES-3.3, SES-7.3, SES-7.4 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
 | `ACC_SQL_HEADER_INVALID` | `invalid_request` (`INVALID_ARGUMENT`) | SQL-2.6 | [`doors/sql.md`](../doors/sql.md) |
 | `ACC_SQL_NOT_SUPPORTED` | `invalid_request` (`UNIMPLEMENTED`) | SQL-1.3, SQL-2.3, SQL-2.5 | [`doors/sql.md`](../doors/sql.md) |
 | `ACC_SQL_PARAMETERS_NOT_SUPPORTED` | `invalid_request` (`UNIMPLEMENTED`) | SQL-3.7 | [`doors/sql.md`](../doors/sql.md) |

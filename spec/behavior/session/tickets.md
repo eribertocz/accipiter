@@ -7,7 +7,7 @@ the past), described, renewed, closed and expired.
 
 ## Depends on
 
-[`publications.md`](publications.md) (SES-6), [`../request-path.md`](../request-path.md) (REC-5), [`../identity/token-validation.md`](../identity/token-validation.md) (IDN-1.1), [`../../architecture/storage.md`](../../architecture/storage.md) (OPS-3.3), [`../jobs/background.md`](../jobs/background.md), [`../../executors/clickhouse.md`](../../executors/clickhouse.md).
+[`publications.md`](publications.md) (SES-6), [`../request-path.md`](../request-path.md) (REC-5), [`../identity/token-validation.md`](../identity/token-validation.md) (IDN-1.1), [`../../architecture/storage.md`](../../architecture/storage.md) (OPS-3.3), [`../jobs/background.md`](../jobs/background.md), [`../../executors/clickhouse.md`](../../executors/clickhouse.md), [`../../contracts/session-ticket.md`](../../contracts/session-ticket.md), [`../../doors/api/transport.md`](../../doors/api/transport.md) (API-2.3, API-2.3a), [`../audit/records.md`](../audit/records.md) (AUD-2.5).
 
 Standards this file relies on:
 
@@ -16,6 +16,7 @@ Standards this file relies on:
 | RFC 7515 (JWS) and RFC 7519 (JWT) | Format of the ticket: a signed, self-contained document |
 | RFC 8037 (EdDSA, Ed25519) | Signature of the ticket |
 | RFC 8725 | Best practices when validating the ticket |
+| RFC 7638 | Identifier (`kid`) of a ticket-signing key |
 
 ## SES-1 What a session is
 
@@ -31,24 +32,27 @@ Standards this file relies on:
 - **SES-2.1.** The ticket is a JWT signed by Accipiter (JWS compact serialization), with the algorithm EdDSA (Ed25519) and the header `typ = "accipiter-session+jwt"`.
 - **SES-2.2.** The ticket contains: session identifier, owner, environment, model version, `manifest_id`, `reference_time`, `time_zone`, session kind, instant of issue and expiry (table below). It contains no roles, attributes, scopes or business data.
 - **SES-2.3.** The key that signs tickets is used for nothing else. It MUST NOT be the key that signs receipts or the one that seals the audit log.
-- **SES-2.4.** On receiving a ticket, Accipiter MUST check, in this order: maximum size (4 KiB), format, `typ`, algorithm (EdDSA only), key by `kid` among its own current keys, signature, issuer (this Accipiter), environment, expiry, owner (SES-2.5) and that it is not closed (SES-7.2).
-- **SES-2.5.** The owner of the ticket MUST be the identity of the request: same `issuer_id` and same `subject`. A ticket presented by another identity is rejected.
-- **SES-2.6.** Any failure of SES-2.4, except expiry, answers `ACC_SES_TICKET_INVALID`, without stating which check failed. The exact code is written to the audit log. An expired ticket answers `ACC_SES_EXPIRED`, so that the client knows it must renew.
+- **SES-2.4.** On receiving a ticket, Accipiter MUST check, in this order: maximum size (4 KiB, the bytes of its compact serialization), format (`contracts/session-ticket.md`), `typ`, algorithm (EdDSA only), key by `kid` among its own keys (SES-2.9), signature, issuer (`iss` equal to `identity.resource`), environment (`env` equal to `mergus.environment`), expiry, owner (SES-2.5) and that it is not closed (SES-7.2).
+- **SES-2.5.** The owner of the ticket MUST be the identity of the request: the claim `issuer_id` equal to the `id` of the issuer that validated the access token (IDN-2.2), and the claim `sub` equal to the subject of that token. The two are compared as two separate strings, byte for byte, never joined into one text, so that no `id` or subject containing `:` can match another pair. A ticket presented by another identity is rejected.
+- **SES-2.6.** Any failure of SES-2.4, except expiry, answers `ACC_SES_TICKET_INVALID`, without stating which check failed. The exact cause is written only to the audit log, as the code of the end record of that request (AUD-2.2), one code per check of SES-2.4: `ACC_SES_TICKET_TOO_LARGE`, `ACC_SES_TICKET_MALFORMED`, `ACC_SES_TICKET_TYPE`, `ACC_SES_TICKET_ALGORITHM`, `ACC_SES_TICKET_KEY_UNKNOWN`, `ACC_SES_TICKET_SIGNATURE`, `ACC_SES_TICKET_ISSUER`, `ACC_SES_TICKET_ENVIRONMENT`, `ACC_SES_TICKET_OWNER` and `ACC_SES_TICKET_CLOSED`; a session route that receives no ticket has the cause `ACC_SES_TICKET_MISSING` (SES-5.7). An expired ticket answers `ACC_SES_EXPIRED`, so that the client knows it must renew it while SES-5.6 allows, or else open a new session.
 - **SES-2.7.** The ticket is not an access token. A request with a ticket and without a valid token is rejected by identity (IDN-1.1). Accipiter MUST NOT accept a ticket in the `Authorization` header.
 - **SES-2.8.** The ticket MUST NOT be written whole in logs or errors. To correlate, its session identifier is used.
-- **SES-2.9.** **Key rotation.** A retired ticket-signing key keeps being accepted for verification until the last ticket it could have signed expires (the maximum session duration). Then it is removed.
+- **SES-2.9.** **Key history and rotation.** The ticket-signing key is `sessions.signing_key` (OPS-4.1a). Its public part is kept in the durable place as one object per key, `session-keys/<kid>.json`, holding `kid`, `x` (the RFC 8037 public key, base64url without padding) and `signs_from` (RFC 3339, UTC, with microseconds: the first instant the key signed), in its RFC 8785 canonical form. A replica writes it only if absent (OPS-2.3) before the first ticket its key signs; a write rejected because the object exists keeps the existing one, and no object is ever rewritten or deleted. A replica reads every object under `session-keys/` at start-up and again at each read of the list of closed sessions (SES-7.2, OPS-3.3); a ticket whose `kid` it does not know makes it read `session-keys/<kid>.json` once before it decides. A ticket verifies with the replica's own key, or with another key of the history until its `signs_until` plus twice `max_duration_seconds`, where `signs_until` is the `signs_from` of the next newer key of the history (no limit while there is none): the last ticket the key signed expires at most `max_duration_seconds` after it, and can be renewed for as long again (SES-5.6). Outside that window the key is unknown (`ACC_SES_TICKET_KEY_UNKNOWN`). **In 0.4.0** a key is rotated by restarting every replica with a new secret, within `max_duration_seconds` of the first one (ADM-7.3 enters later); a ticket that a retired key signs later than that may be rejected.
+- **SES-2.10.** **Format.** The exact form of the header and of the claims, how they are written and how they are read, is in [`../../contracts/session-ticket.md`](../../contracts/session-ticket.md). A header with `crit` is malformed; other header members and claims that the contract does not name are ignored when read and never issued, so that a later version stays readable (ADM-8.3).
 
 ## SES-3 Open
 
 - **SES-3.1.** Opening a session requires the scope `accipiter:query` or `accipiter:discover`.
 - **SES-3.2.** On opening, the active model and the current publication of the environment at that instant are pinned (SES-6).
-- **SES-3.3.** `time_zone`: the one the client requests, if the deployment allows it (`allow_client_time_zone`); if it requests none, the business time zone. Accipiter MUST NOT deduce the time zone from the location, the browser or any other hint. A time zone that is not in the time-zone data of the engine is rejected with `ACC_SES_TIME_ZONE_UNKNOWN`.
+- **SES-3.3.** `time_zone`: the one the client requests, if the deployment allows it (`allow_client_time_zone`); if it requests none, the business time zone. Accipiter MUST NOT deduce the time zone from the location, the browser or any other hint. A time zone that is not in the time-zone list is rejected with `ACC_SES_TIME_ZONE_UNKNOWN`. The list is the IANA names of the time-zone data of the DuckDB build (its `icu` extension, EXD-2.4): the column `name` of `pg_timezone_names()`, read once from a worker process at start-up. A name is compared byte for byte, without case folding or alias resolution. Until the list has been read, opening a session answers `ACC_SES_UNAVAILABLE`, and the read is retried at the next opening. Menura offers no public function that validates a name: its own check is part of compiling each query (`EQRY-02`).
 - **SES-3.4.** If the client requests a time zone and the deployment does not allow it, the request is rejected with `ACC_SES_TIME_ZONE_NOT_ALLOWED`. It is not replaced silently.
-- **SES-3.5.** `reference_time`: the one the client requests; if it requests none, the instant of opening according to the injected clock, with microsecond precision.
-- **SES-3.6.** The duration is the one the client requests, bounded by the configured maximum. 8 hours by default; 24 hours at most **[Default]**.
-- **SES-3.7.** The expiry of a session MUST NOT exceed the `readable_until` of the manifest it pins (MG-REQ-0255), minus a margin of 1 hour. If that limit is earlier than the requested duration, the session is opened with the expiry shortened and the response says so. If the margin has already passed, opening fails with `ACC_SES_PUBLICATION_NOT_AVAILABLE`. **[Verified: Mergus specification author, `readable_until` is never shortened, 2026-11-28]**
+- **SES-3.5.** `reference_time`: the one the client requests, kept as the text it sent. If it requests none: for a current session, the instant of opening according to the injected clock; for a session in the past opened by an instant (`at`, SES-4.1), the text of `at`; opened by `manifest_id`, the `published_at` of that manifest. A default instant is written in UTC with exactly six fractional digits and `Z` (`2026-11-28T12:00:00.000000Z`).
+- **SES-3.6.** The duration is `duration_seconds` the client requests or, if it requests none, `default_duration_seconds` (8 hours **[Default]**). A duration above `max_duration_seconds` (24 hours **[Default]**) is reduced to it, and the response says so with `expiry_shortened = true`; it is not rejected. The ticket's `iat` is the instant of opening truncated toward the past to whole seconds, and its `exp` is `iat` plus the duration, before SES-3.7. `max_duration_seconds` is at most 86400 and `default_duration_seconds` at most `max_duration_seconds`; otherwise start-up fails with `ACC_ADM_CONFIG_INVALID` (`value not allowed`, ADM-2.9).
+- **SES-3.7.** The expiry of a session MUST NOT exceed the `readable_until` of the manifest it pins (MG-REQ-0255), minus a margin of 1 hour. If that limit is earlier than the expiry of SES-3.6, the session is opened with the expiry at that limit, truncated toward the past to whole seconds, and the response says so (`expiry_shortened = true`). If the margin has already passed, opening fails with `ACC_SES_PUBLICATION_NOT_AVAILABLE`. **[Verified: Mergus specification author, `readable_until` is never shortened, 2026-11-28]**
 - **SES-3.8.** The response to opening contains the ticket and the description of the session (SES-5.1).
 - **SES-3.9.** If there is no active model or no usable publication, opening fails with the codes of REC-5.3.
+- **SES-3.10.** **Body.** The body of `POST /v1/sessions` is optional; without one, every default applies. When present, it is a JSON object with these optional members and no other: `time_zone` (a string, an IANA name), `reference_time` (a string, an RFC 3339 instant with offset, the form of `accipiter.request`, REC-2.7), `duration_seconds` (an integer of at least 1), and, for a session in the past (SES-4.1), at most one of `manifest_id` (a non-empty string) and `at` (a string, an RFC 3339 instant with offset). It is not a contract document: it has no `contract` member, and the ticket is never in it. It is checked with steps 1, 2, 4 and 5 of REC-2.3, with the same codes and `location`; `manifest_id` together with `at` answers `ACC_REC_REQUEST_MALFORMED` with `location` `""`. Its shape is in `doors/api/openapi.yaml`. Opening reads no ticket.
+- **SES-3.11.** **Order.** After the body, the token and the scope, opening checks in this order, and the first check that fails answers: the time zone (SES-3.4, then SES-3.3); the active model and the publication (SES-3.9, and for a session in the past SES-4.2); the compatibility of the model (SES-4.4, only in the past); the limit of the expiry (SES-3.7, SES-4.5).
 
 ## SES-4 Open in the past
 
@@ -62,10 +66,12 @@ Standards this file relies on:
 ## SES-5 Describe, news and renew
 
 - **SES-5.1.** **Describe** returns: session identifier, kind, model, `manifest_id`, instant of the publication, `reference_time`, `time_zone`, expiry, and whether it contains live tables. It returns no physical names and no versions per table.
-- **SES-5.2.** **News** states, changing nothing: whether there is a more recent publication, whether there is a more recent active model, and whether the session is still usable.
-- **SES-5.3.** **Renew** opens a new session with the most recent state and returns its ticket together with what changed: data, model or both. The previous session stays valid until it expires or is closed.
-- **SES-5.4.** Renewing keeps the `time_zone` of the previous session. The `reference_time` is the one the client requests or, if it requests none, the instant of the renewal.
+- **SES-5.2.** **News** states, changing nothing: whether there is a more recent publication, whether there is a more recent active model, and whether the session is still usable. It answers a JSON object with `session_id` (the `jti` of the presented ticket), `changed` (what a renewal at that instant would change, as in SES-5.3, possibly empty) and `usable` (`true` when the ticket is not expired and what it pinned can still be read, SES-7.4; otherwise `false`).
+- **SES-5.3.** **Renew** opens a new session with the most recent state and returns its ticket together with what changed: data, model or both. `changed` holds `data` when the current publication's `manifest_id` differs from the pinned one and `model` when the active model version differs from the pinned one, in that order. The previous session stays valid until it expires or is closed.
+- **SES-5.4.** Renewing keeps the `time_zone` of the previous session. The `reference_time` is the one the client requests or, if it requests none, the instant of the renewal. The duration is `default_duration_seconds`, bounded by SES-3.7. The body of renew is optional and accepts only `reference_time`, in the form of SES-3.10; any other member, `time_zone` and `duration_seconds` included, is unknown (`ACC_REC_REQUEST_MALFORMED`, REC-2.3 step 4).
 - **SES-5.5.** Renewing a session in the past produces a normal session, with the most recent state.
+- **SES-5.6.** **Expired ticket.** Describe, news and renew accept a ticket that passes every check of SES-2.4 except expiry, while the instant is earlier than its `exp` plus `max_duration_seconds`; later, they answer `ACC_SES_EXPIRED`, and the client opens a new session. News of such a ticket says `usable = false`. Close and the data requests never accept an expired ticket (SES-7.1).
+- **SES-5.7.** **Routes.** The routes under `/v1/sessions/current` read the ticket only from the header `Accipiter-Session` (API-2.3); without it they answer `ACC_SES_TICKET_INVALID` (cause `ACC_SES_TICKET_MISSING`). The ticket is checked after the body, the token and the scope. Describe answers the description of SES-5.1, without `ticket` and `changed`. Close answers 204 without a body; a ticket already closed answers `ACC_SES_TICKET_INVALID` and an expired one `ACC_SES_EXPIRED`.
 
 ## SES-7 Expire, close and fail
 
@@ -83,18 +89,19 @@ Standards this file relies on:
 
 ## Fields, configuration and codes
 
-Content of the ticket:
+Content of the ticket (exact form in `contracts/session-ticket.md`):
 
 | Field | Content |
 |---|---|
 | `iss` | Resource identifier of this Accipiter |
 | `jti` | Session identifier (UUID version 7) |
-| `sub` | Owner: `<issuer_id>:<sub>` |
-| `iat`, `exp` | Issue and expiry |
-| `env` | Environment |
+| `issuer_id` | Owner: `id` of the issuer of its access token (SES-2.5) |
+| `sub` | Owner: subject of its access token (SES-2.5) |
+| `iat`, `exp` | Issue and expiry, NumericDate in whole seconds (SES-3.6) |
+| `env` | Environment: the value of `mergus.environment` |
 | `model` | Identifier of the model version |
 | `manifest` | `manifest_id` of Mergus |
-| `ref` | `reference_time`, RFC 3339 with microseconds |
+| `ref` | `reference_time` (SES-3.5) |
 | `tz` | IANA name |
 | `kind` | `current` or `past` |
 
@@ -119,7 +126,18 @@ signing_key = "secret:accipiter_session_key"
 | `ACC_SES_PUBLICATION_NOT_AVAILABLE` | SES-4.2 | `gone` |
 | `ACC_SES_MODEL_INCOMPATIBLE` | SES-4.4 | `conflict` |
 | `ACC_SES_PINNED_STATE_GONE` | SES-7.4 | `gone` |
-| `ACC_SES_UNAVAILABLE` | SES-7.3 | `unavailable` |
+| `ACC_SES_UNAVAILABLE` | SES-3.3, SES-7.3, SES-7.4 | `unavailable` |
+| `ACC_SES_TICKET_TOO_LARGE` | SES-2.6 | None: it is an event, written only to the audit log; the client receives `ACC_SES_TICKET_INVALID` |
+| `ACC_SES_TICKET_MALFORMED` | SES-2.6 | None: it is an event, written only to the audit log; the client receives `ACC_SES_TICKET_INVALID` |
+| `ACC_SES_TICKET_TYPE` | SES-2.6 | None: it is an event, written only to the audit log; the client receives `ACC_SES_TICKET_INVALID` |
+| `ACC_SES_TICKET_ALGORITHM` | SES-2.6 | None: it is an event, written only to the audit log; the client receives `ACC_SES_TICKET_INVALID` |
+| `ACC_SES_TICKET_KEY_UNKNOWN` | SES-2.6 | None: it is an event, written only to the audit log; the client receives `ACC_SES_TICKET_INVALID` |
+| `ACC_SES_TICKET_SIGNATURE` | SES-2.6 | None: it is an event, written only to the audit log; the client receives `ACC_SES_TICKET_INVALID` |
+| `ACC_SES_TICKET_ISSUER` | SES-2.6 | None: it is an event, written only to the audit log; the client receives `ACC_SES_TICKET_INVALID` |
+| `ACC_SES_TICKET_ENVIRONMENT` | SES-2.6 | None: it is an event, written only to the audit log; the client receives `ACC_SES_TICKET_INVALID` |
+| `ACC_SES_TICKET_OWNER` | SES-2.6 | None: it is an event, written only to the audit log; the client receives `ACC_SES_TICKET_INVALID` |
+| `ACC_SES_TICKET_CLOSED` | SES-2.6 | None: it is an event, written only to the audit log; the client receives `ACC_SES_TICKET_INVALID` |
+| `ACC_SES_TICKET_MISSING` | SES-2.6 | None: it is an event, written only to the audit log; the client receives `ACC_SES_TICKET_INVALID` |
 
 ## Test cases
 
@@ -150,3 +168,17 @@ signing_key = "secret:accipiter_session_key"
 | 23 | Renew | A new ticket; the previous one stays valid; states what changed | SES-5.3 |
 | 24 | Rotation of the ticket key | Earlier tickets work until they expire | SES-2.9 |
 | 25 | Two requests in a session over a live table that changed | Different results, with the warning in the receipt | SES-8.1 |
+| 26 | A session requested for 30 h with `max_duration_seconds = 86400` | Opened for 24 h, `expiry_shortened = true` | SES-3.6 |
+| 27 | A time zone `Mars/Olympus` with `allow_client_time_zone = true` | `ACC_SES_TIME_ZONE_UNKNOWN` | SES-3.3 |
+| 28 | A session in the past by `manifest_id`, without `reference_time` | `reference_time` is the `published_at` of that manifest | SES-3.5 |
+| 29 | A body with both `manifest_id` and `at` | `ACC_REC_REQUEST_MALFORMED`, `location` `""` | SES-3.10 |
+| 30 | A time zone not allowed and unknown in one request | `ACC_SES_TIME_ZONE_NOT_ALLOWED` | SES-3.11 |
+| 31 | A renew body with `time_zone` | `ACC_REC_REQUEST_MALFORMED` on `/time_zone` | SES-5.4 |
+| 32 | Renew of a ticket expired 1 h ago; of one expired more than `max_duration_seconds` ago | A new ticket; `ACC_SES_EXPIRED` | SES-5.6 |
+| 33 | A ticket of issuer `a` and subject `b:c` presented by issuer `a:b` and subject `c` | `ACC_SES_TICKET_INVALID`, cause `ACC_SES_TICKET_OWNER` | SES-2.5 |
+| 34 | A ticket signed by a key retired more than twice `max_duration_seconds` ago | `ACC_SES_TICKET_INVALID`, cause `ACC_SES_TICKET_KEY_UNKNOWN` | SES-2.9 |
+| 35 | A ticket signed by the new key of another replica, before this replica reads `session-keys/` again | Accepted | SES-2.9 |
+| 36 | A validly signed ticket with an extra claim; one with `crit` | Accepted; `ACC_SES_TICKET_INVALID` | SES-2.10 |
+| 37 | Describe without `Accipiter-Session` | `ACC_SES_TICKET_INVALID`, cause `ACC_SES_TICKET_MISSING` | SES-5.7 |
+| 38 | Close, then close again | 204; then `ACC_SES_TICKET_INVALID` | SES-5.7 |
+| 39 | News after Mergus publishes | `changed = ["data"]`, `usable = true` | SES-5.2 |

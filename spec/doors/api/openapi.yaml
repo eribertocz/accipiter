@@ -171,7 +171,19 @@ paths:
         required: false
         content:
           application/json:
-            schema: *id002
+            schema:
+              type: object
+              description: 'Optional members (SES-3.10). At most one of `manifest_id` and `at`; both answer ACC_REC_REQUEST_MALFORMED, and so does an unknown member (REC-2.3).'
+              additionalProperties: false
+              properties:
+                time_zone: {type: string, minLength: 1}
+                reference_time: {type: string, format: date-time}
+                duration_seconds: {type: integer, minimum: 1}
+                manifest_id: {type: string, minLength: 1}
+                at: {type: string, format: date-time}
+            example:
+              time_zone: America/La_Paz
+              duration_seconds: 28800
       responses:
         '200':
           description: Session with its ticket
@@ -206,8 +218,8 @@ paths:
       x-accipiter-since: 0.4.0
       x-accipiter-stated-in: behavior/session/tickets.md
       responses:
-        '200':
-          description: Closed
+        '204':
+          description: Closed, without a body (SES-5.7)
         default: *id001
   /v1/sessions/current/news:
     get:
@@ -220,10 +232,24 @@ paths:
       x-accipiter-stated-in: behavior/session/tickets.md
       responses:
         '200':
-          description: News
+          description: News (SES-5.2)
           content:
             application/json:
-              schema: *id002
+              schema:
+                type: object
+                additionalProperties: false
+                required: [session_id, changed, usable]
+                properties:
+                  session_id: {type: string, format: uuid}
+                  changed:
+                    type: array
+                    uniqueItems: true
+                    items: {enum: [data, model]}
+                  usable: {type: boolean}
+              example:
+                session_id: 0193a1b0-1111-7222-8333-444455556666
+                changed: [data]
+                usable: true
         default: *id001
   /v1/sessions/current/renew:
     post:
@@ -238,7 +264,14 @@ paths:
         required: false
         content:
           application/json:
-            schema: *id002
+            schema:
+              type: object
+              description: 'Only `reference_time` (SES-5.4); any other member answers ACC_REC_REQUEST_MALFORMED (REC-2.3).'
+              additionalProperties: false
+              properties:
+                reference_time: {type: string, format: date-time}
+            example:
+              reference_time: '2026-11-28T08:00:00.000000-04:00'
       responses:
         '200':
           description: New session with its ticket

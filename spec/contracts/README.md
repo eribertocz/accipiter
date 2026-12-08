@@ -26,6 +26,8 @@ What a contract is, which contracts Accipiter owns and which it consumes.
 | `accipiter.audit_seal` | Seal | [`audit-seal.md`](audit-seal.md) |
 | `accipiter.job` | State of a job | [`job.md`](job.md) |
 
+  Accipiter also owns a signed token that is not a contract document and carries no `contract` member: the session ticket, identified by its `typ` (`accipiter-session+jwt`), whose exact form is in [`session-ticket.md`](session-ticket.md) (SES-2.10).
+
 - **CON-1.3.** Contracts Accipiter consumes without changing them: from Menura, the query, the security context, the compiled plan, the model description, the model dependencies, the catalog state and the executor contract; from Mergus, the manifest and the environment pointer. The exact versions are in [`consumed.md`](consumed.md).
 - **CON-1.4.** A document with an unknown `contract` or an unsupported `contract_version` is rejected. Within one major version, only optional fields are added.
 - **CON-1.5.** Until Accipiter 1.0.0, contracts MAY change between minor versions, and each change is listed in the release notes. At 1.0.0 they are frozen.
