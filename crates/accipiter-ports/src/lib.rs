@@ -82,5 +82,5 @@ pub use request_status::{
 };
 pub use storage::{
     ConditionalWrite, ObjectEntry, ObjectKey, ObjectStore, ReadOnlyStore, StoreError, StoredObject,
-    Version,
+    Version, WorkStore,
 };

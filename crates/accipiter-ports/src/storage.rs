@@ -3,7 +3,9 @@
 //! `accipiter-storage` implements [`ObjectStore`] for its places; a component receives an
 //! `ObjectStore` and never depends on `accipiter-storage` (ENG-2.4). The interface writes only
 //! with a condition ("only if absent", "only if unchanged"), reads and lists: it offers no
-//! unconditional write and no deletion. A place Accipiter only reads offers [`ReadOnlyStore`].
+//! unconditional write and no deletion. Only the work place, where Accipiter applies the expiry
+//! itself, offers deletion, as [`WorkStore`] (OPS-2.2, OPS-2.5): code that holds the durable or
+//! seals place cannot delete. A place Accipiter only reads offers [`ReadOnlyStore`].
 
 mod error;
 mod key;
@@ -65,6 +67,17 @@ pub trait ObjectStore: Send + Sync {
     ) -> impl Future<Output = Result<Vec<ObjectEntry>, StoreError>> + Send;
 }
 
+/// The work place: an [`ObjectStore`] that also deletes, because Accipiter applies the expiry of
+/// its objects (OPS-2.2, OPS-2.5). No other place offers deletion.
+pub trait WorkStore: ObjectStore {
+    /// Deletes the object at `key`. Deleting a key with no object succeeds.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Unavailable`] when the place cannot be reached.
+    fn delete(&self, key: &ObjectKey) -> impl Future<Output = Result<(), StoreError>> + Send;
+}
+
 /// A place that is only read: the Mergus catalog, which Accipiter never writes (SES-6.6).
 pub trait ReadOnlyStore: Send + Sync {
     /// The content of the object at `key`, or `None` when there is none.
@@ -110,5 +123,12 @@ impl<T: ObjectStore + ?Sized> ObjectStore for &T {
         prefix: Option<&ObjectKey>,
     ) -> impl Future<Output = Result<Vec<ObjectEntry>, StoreError>> + Send {
         (**self).list(prefix)
+    }
+}
+
+/// A reference to the work place is the work place.
+impl<T: WorkStore + ?Sized> WorkStore for &T {
+    fn delete(&self, key: &ObjectKey) -> impl Future<Output = Result<(), StoreError>> + Send {
+        (**self).delete(key)
     }
 }
