@@ -105,3 +105,4 @@ new decision supersedes it.
 | 0087 | [Filters, stage times and checks in the records of 0.3.0, and least permission](0087-audit-record-profile-of-0-3-0.md) | Specification author (technical decision, FLU-11.1), 2026-12-06 | AUD-3.1, AUD-3.5, OPS-2.2 |
 | 0088 | [Metric `kind` in the catalog, and a filter on the values of a field](0088-catalog-kind-and-values-filter.md) | Specification author (technical decision, FLU-11.1), 2026-12-07 | DIS-1.5, DIS-5.3 |
 | 0089 | [Which Accipiter version adopts each Menura release](0089-menura-adoption.md) | Maintainer, 2026-12-07 | RDM-5.3 |
+| 0093 | [Live tables in the session and the receipt, versioned data in the receipt, and the gates of 0.4.0](0093-session-receipt-and-gates.md) | Specification author (technical decision, FLU-11.1), 2026-12-08 | RCP-2.3, RCP-2.5, RCP-2.8, SES-5.1, SES-8.1, ADM-8.3, RDM-3.1, TST-2.8, TST-2.14, TST-3.5 |
