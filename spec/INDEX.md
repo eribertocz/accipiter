@@ -256,7 +256,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | RDM-2 | [`roadmap.md`](roadmap.md) | RDM-2.1 |
 | RDM-3 | [`roadmap.md`](roadmap.md) | RDM-3.1, RDM-3.2 |
 | RDM-4 | [`roadmap.md`](roadmap.md) | RDM-4.1, RDM-4.2, RDM-4.3, RDM-4.4 |
-| RDM-5 | [`roadmap.md`](roadmap.md) | RDM-5.1, RDM-5.2 |
+| RDM-5 | [`roadmap.md`](roadmap.md) | RDM-5.1, RDM-5.2, RDM-5.3 |
 | REC-1 | [`behavior/request-path.md`](behavior/request-path.md) | REC-1.1, REC-1.2, REC-1.3, REC-1.4, REC-1.5, REC-1.6 |
 | REC-2 | [`behavior/request-path.md`](behavior/request-path.md) | REC-2.1, REC-2.2, REC-2.3, REC-2.4, REC-2.5, REC-2.6, REC-2.7, REC-2.8, REC-2.9 |
 | REC-3 | [`behavior/request-path.md`](behavior/request-path.md) | REC-3.1, REC-3.2, REC-3.3 |

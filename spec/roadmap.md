@@ -86,6 +86,7 @@ the gates a version must pass, what it needs from Menura and Mergus, and what 1.
 
 - **RDM-5.1.** If a dependency is not published when Accipiter reaches that version, development runs against the already merged specification of the other module and against the examples that module publishes, never against examples written by Accipiter (TST-3.5). The Accipiter version is not released until the dependency is published and its tests pass against it.
 - **RDM-5.2.** Every Accipiter version declares the exact Menura versions it supports and the contract versions of the Mergus manifest it reads.
+- **RDM-5.3.** **Adopting Menura releases.** Each Menura minor version is supported from the first Accipiter minor version released after it is published, as a dependency update. Query capabilities Menura adds reach clients through the doors unchanged (PRI-5), so they need no Accipiter rule of their own.
 
 ## RDM-6 What 1.0.0 guarantees
 
