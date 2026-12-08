@@ -176,23 +176,22 @@ impl ErrorCode {
     }
 }
 
-/// Declares [`IdentityCause`] from one line per code: variant and text.
-macro_rules! identity_causes {
-    ($($variant:ident => $text:literal;)*) => {
-        /// An exact identity code (IDN-11.4): written only to the audit log, never to a client.
-        ///
-        /// It has no message and no conversion to [`ErrorCode`] other than
-        /// [`IdentityCause::client_code`], so it cannot reach a client error document.
+/// Declares a type of exact causes, written only to the audit log, from its documentation, the
+/// only code its client receives and one line per code: variant and text. A cause has no
+/// message.
+macro_rules! audit_causes {
+    ($(#[$doc:meta])* $name:ident => $client:ident { $($variant:ident => $text:literal;)* }) => {
+        $(#[$doc])*
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-        pub enum IdentityCause {
+        pub enum $name {
             $(
                 #[doc = concat!("`", $text, "`.")]
                 $variant,
             )*
         }
 
-        impl IdentityCause {
-            /// Every exact identity code, in the order of the registry.
+        impl $name {
+            /// Every cause, in the order of the registry or of its checks.
             pub const ALL: &'static [Self] = &[$(Self::$variant),*];
 
             /// The text of the code, as the registry writes it.
@@ -202,11 +201,22 @@ macro_rules! identity_causes {
                     $(Self::$variant => $text,)*
                 }
             }
+
+            #[doc = concat!("The only code the client receives: [`ErrorCode::", stringify!($client), "`].")]
+            #[must_use]
+            pub const fn client_code(self) -> ErrorCode {
+                ErrorCode::$client
+            }
         }
     };
 }
 
-identity_causes! {
+audit_causes! {
+    /// An exact identity code (IDN-11.4): written only to the audit log, never to a client.
+    ///
+    /// It has no conversion to [`ErrorCode`] other than [`IdentityCause::client_code`], so it
+    /// cannot reach a client error document.
+    IdentityCause => IdnTokenInvalid {
     AlgorithmNotAllowed => "ACC_IDN_ALGORITHM_NOT_ALLOWED";
     AudienceMismatch => "ACC_IDN_AUDIENCE_MISMATCH";
     IntrospectionUnavailable => "ACC_IDN_INTROSPECTION_UNAVAILABLE";
@@ -225,6 +235,7 @@ identity_causes! {
     TokenNotYetValid => "ACC_IDN_TOKEN_NOT_YET_VALID";
     TokenTooLarge => "ACC_IDN_TOKEN_TOO_LARGE";
     TokenType => "ACC_IDN_TOKEN_TYPE";
+    }
 }
 
 impl IdentityCause {
@@ -232,12 +243,6 @@ impl IdentityCause {
     #[must_use]
     pub const fn class(self) -> ErrorClass {
         ErrorClass::Unauthenticated
-    }
-
-    /// The only code the client receives for an invalid token (IDN-11.4).
-    #[must_use]
-    pub const fn client_code(self) -> ErrorCode {
-        ErrorCode::IdnTokenInvalid
     }
 }
 
@@ -312,59 +317,53 @@ pub const RUNTIME_CLASS: ErrorClass = ErrorClass::InvalidQuery;
 /// `REXE-04` (ERR-1.3, decision 0083).
 pub const RUNTIME_MESSAGE: &str = "The query failed while it ran in the data store.";
 
-/// A code that stops Accipiter from starting (class "Does not start" of the registry).
-///
-/// It never reaches a client, so it has no class of ERR-3 and no error document: it is only an
-/// event, with the fixed message of the ERR-1.10 table (ERR-1.5).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum StartupCode {
-    /// `ACC_OPS_SECRET_INVALID` (OPS-4.1a): a secret does not have the form its use requires.
-    OpsSecretInvalid,
-    /// `ACC_OPS_SECRETS_PERMISSIONS` (OPS-4.1): the secrets store has unsafe permissions.
-    OpsSecretsPermissions,
-    /// `ACC_OPS_SEALS_NOT_SEPARATE` (OPS-2.1): the seals place shares a bucket or credentials.
-    OpsSealsNotSeparate,
-    /// `ACC_OPS_CONDITIONAL_WRITE_UNSUPPORTED` (OPS-2.3): the durable store does not honor
-    /// conditional writes.
-    OpsConditionalWriteUnsupported,
-    /// `ACC_EXD_ENGINE_VERSION` (EXD-2.2): the engine of a worker process is not the expected
-    /// version.
-    ExdEngineVersion,
+/// Declares [`StartupCode`] from one line per code: variant, text and fixed message.
+macro_rules! startup_codes {
+    ($($variant:ident => $text:literal, $message:literal;)*) => {
+        /// A code that stops Accipiter from starting (class "Does not start" of the registry).
+        ///
+        /// It never reaches a client, so it has no class of ERR-3 and no error document: it is
+        /// only an event, with the fixed message of the ERR-1.10 table (ERR-1.5).
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+        pub enum StartupCode {
+            $(
+                #[doc = concat!("`", $text, "`: ", $message)]
+                $variant,
+            )*
+        }
+
+        impl StartupCode {
+            /// Every code, in the order of the ERR-1.10 table.
+            pub const ALL: &'static [Self] = &[$(Self::$variant),*];
+
+            /// The text of the code, as the registry writes it.
+            #[must_use]
+            pub const fn text(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $text,)*
+                }
+            }
+
+            /// The fixed English message of the code (ERR-1.5, ERR-1.10).
+            #[must_use]
+            pub const fn message(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $message,)*
+                }
+            }
+        }
+    };
 }
 
-impl StartupCode {
-    /// Every code, in the order of the ERR-1.10 table.
-    pub const ALL: &'static [Self] = &[
-        Self::OpsSecretInvalid,
-        Self::OpsSecretsPermissions,
-        Self::OpsSealsNotSeparate,
-        Self::OpsConditionalWriteUnsupported,
-        Self::ExdEngineVersion,
-    ];
-
-    /// The text of the code, as the registry writes it.
-    #[must_use]
-    pub const fn text(self) -> &'static str {
-        match self {
-            Self::OpsSecretInvalid => "ACC_OPS_SECRET_INVALID",
-            Self::OpsSecretsPermissions => "ACC_OPS_SECRETS_PERMISSIONS",
-            Self::OpsSealsNotSeparate => "ACC_OPS_SEALS_NOT_SEPARATE",
-            Self::OpsConditionalWriteUnsupported => "ACC_OPS_CONDITIONAL_WRITE_UNSUPPORTED",
-            Self::ExdEngineVersion => "ACC_EXD_ENGINE_VERSION",
-        }
-    }
-
-    /// The fixed English message of the code (ERR-1.5, ERR-1.10).
-    #[must_use]
-    pub const fn message(self) -> &'static str {
-        match self {
-            Self::OpsSecretInvalid => "A secret does not have the form its use requires.",
-            Self::OpsSecretsPermissions => "The secrets store has unsafe permissions.",
-            Self::OpsSealsNotSeparate => "The seals place must be separate from the durable store.",
-            Self::OpsConditionalWriteUnsupported => {
-                "The durable store does not support conditional writes."
-            }
-            Self::ExdEngineVersion => "The version of the data store engine is not supported.",
-        }
-    }
+startup_codes! {
+    OpsSecretInvalid => "ACC_OPS_SECRET_INVALID",
+        "A secret does not have the form its use requires.";
+    OpsSecretsPermissions => "ACC_OPS_SECRETS_PERMISSIONS",
+        "The secrets store has unsafe permissions.";
+    OpsSealsNotSeparate => "ACC_OPS_SEALS_NOT_SEPARATE",
+        "The seals place must be separate from the durable store.";
+    OpsConditionalWriteUnsupported => "ACC_OPS_CONDITIONAL_WRITE_UNSUPPORTED",
+        "The durable store does not support conditional writes.";
+    ExdEngineVersion => "ACC_EXD_ENGINE_VERSION",
+        "The version of the data store engine is not supported.";
 }
