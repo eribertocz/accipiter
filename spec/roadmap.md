@@ -50,11 +50,11 @@ the gates a version must pass, what it needs from Menura and Mergus, and what 1.
 | **Security** | The whole attack catalog; the isolation and silence tests (TST-2.4, TST-2.5) of everything the version delivers | 0.2.0 |
 | **Traceability** | No data leaves without a start record and a signed receipt; a test checks it with the audit log down and with the signing key unreachable | 0.3.0 |
 | **Fidelity** | The Menura conformance suite, run through Accipiter's executors, gives the expected results (EXD-8, EXC-7.2) | 0.3.0 |
-| **Consistency** | Publications during sessions, a withdrawn publication and a defective publication (TST-2.8) | 0.4.0 |
+| **Consistency** | Publications during sessions and a defective publication (TST-2.8); from 0.7.0, also a withdrawn publication (SES-6.8) | 0.4.0 |
 | **Reproduction** | A repeat gives the same fingerprint; a receipt verifies with third-party tools; an altered audit log is detected (TST-2.9) | 0.6.0 |
 | **Parity** | Same values, fingerprint and rejection through every door that exists in the version (TST-2.6) | 0.10.0 |
 | **Injected failures** | TST-2.11 for what the version delivers | 0.9.0 |
-| **Compatibility** | Every contract example validates against its schema; version N+1 reads tickets, receipts, cache entries, jobs and audit log written by N (ADM-8.3) | 0.4.0 |
+| **Compatibility** | Every contract example validates against its schema; version N+1 reads what version N writes, and N keeps working on what N+1 writes, tested with the release binary of N (ADM-8.3, TST-2.14) | 0.4.0 |
 | **Platforms** | Build and tests on the four platforms of TEC-1.5, with the same fingerprints (TEC-1.6) | 0.1.0 |
 | **Performance** | The targets of OPS-7 measured and met | 0.15.0 |
 
@@ -79,10 +79,10 @@ the gates a version must pass, what it needs from Menura and Mergus, and what 1.
 | 0.7.0 | Withdrawn-publication marker | Mergus phase 0.7 (MG-REQ-0256) | Defined |
 | 0.7.0 | Cache separation by engine, declared | Menura 1.2.0 | Accepted |
 | 0.8.0 | Metrics per dataset in `describe`; `sources` in `dependencies` | Menura 1.2.0 | Accepted |
-| 0.8.0, later | Stable identifier `id`; `business` extension | Menura 1.3.0 | Accepted; activated without changing rules |
+| 0.8.0, later | Stable identifier `id`; `business` extension | Menura 1.4.0 | Accepted; activated without changing rules |
 | 0.13.0 | ClickHouse dialect | Menura 1.1.0 | Published |
 | After the MVP | Versioned tables in ClickHouse | Mergus phase 1.5 (MG-REQ-0244) | Decided |
-| After the MVP | Parameters in the SQL form | Menura 1.4.0 | On its roadmap |
+| After the MVP | Parameters in the SQL form | Menura 1.6.0 | On its roadmap |
 
 - **RDM-5.1.** If a dependency is not published when Accipiter reaches that version, development runs against the already merged specification of the other module and against the examples that module publishes, never against examples written by Accipiter (TST-3.5). The Accipiter version is not released until the dependency is published and its tests pass against it.
 - **RDM-5.2.** Every Accipiter version declares the exact Menura versions it supports and the contract versions of the Mergus manifest it reads.
@@ -109,7 +109,7 @@ the gates a version must pass, what it needs from Menura and Mergus, and what 1.
 |---|---|---|
 | 1.1.0 | Versioned tables in ClickHouse: cache, repeat and sessions in the past | Mergus phase 1.5 |
 | 1.2.0 | Pins `iceberg_snapshot`, `delta_version`, `parquet_files` and `connect` | — |
-| 1.3.0 | Parameters in prepared statements of the SQL door | Menura 1.4.0 |
+| 1.3.0 | Parameters in prepared statements of the SQL door | Menura 1.6.0 |
 | 1.x | MCP tasks extension; `PollFlightInfo` in the SQL door | Support in the SDKs |
 | 1.x | Remote DuckDB executor (Quack) | Maturity of Quack |
 | 1.x | Signing keys in a hardware security module or a key service (OPS-4.4) | — |
