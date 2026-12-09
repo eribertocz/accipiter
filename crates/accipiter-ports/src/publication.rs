@@ -3,8 +3,10 @@
 //!
 //! `accipiter-session` adopts a publication; the request path reads the [`PublicationState`]:
 //! without an adopted publication, a data request fails with `ACC_REC_NO_DATA_PUBLICATION`.
+//! The list of adopted publications is looked up through [`AdoptedPublications`] (SES-4.1).
 
 mod catalog;
+mod listed;
 mod manifest_id;
 
 use accipiter_contracts::codes::ErrorCode;
@@ -12,6 +14,7 @@ use accipiter_contracts::codes::ErrorCode;
 use crate::clock::UtcTimestamp;
 
 pub use catalog::CatalogDocuments;
+pub use listed::{AdoptedPublications, AdoptionEntry, AdoptionLookupError, ListedPublication};
 pub use manifest_id::ManifestId;
 
 /// A publication of Mergus that Accipiter adopted (SES-6.2).

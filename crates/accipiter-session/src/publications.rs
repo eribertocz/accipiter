@@ -1,25 +1,28 @@
-//! The adopted publication and the list of the publications adopted, and when (SES-6.2,
-//! SES-6.6).
+//! The publication a replica offers, replaced atomically when a new one is adopted (SES-6.2,
+//! SES-6.5).
 
-use accipiter_ports::{AdoptedPublication, ManifestId, PublicationState, UtcTimestamp};
+use std::sync::{Arc, PoisonError, RwLock};
+
+use accipiter_ports::{
+    AdoptedPublication, CurrentPublication, ManifestId, PublicationState, UtcTimestamp,
+};
 
 use crate::catalog::Publication;
 
-/// One adoption: which manifest, and when (SES-6.6). The manifest itself is not copied.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Adoption {
-    /// The identifier of the adopted manifest.
-    pub manifest_id: ManifestId,
-    /// When it was adopted.
-    pub adopted_at: UtcTimestamp,
+/// What is offered at one moment: the state the request path reads and the publication it was
+/// built from, always replaced together.
+#[derive(Debug)]
+struct Offer {
+    state: PublicationState,
+    publication: Option<Publication>,
 }
 
-/// The publication Accipiter offers, and the list of those it adopted.
-#[derive(Debug, Clone)]
+/// The publication Accipiter offers. It is shared by the request path and the adoption, and
+/// replaced whole: a reader sees the complete previous publication or the complete new one,
+/// never a mix (SES-6.5).
+#[derive(Debug)]
 pub struct Publications {
-    state: PublicationState,
-    offered: Option<Publication>,
-    adoptions: Vec<Adoption>,
+    offer: RwLock<Arc<Offer>>,
 }
 
 impl Default for Publications {
@@ -32,46 +35,62 @@ impl Publications {
     /// No publication adopted yet: data requests receive `ACC_REC_NO_DATA_PUBLICATION`
     /// (SES-6.2, REC-5.3).
     #[must_use]
-    pub const fn new() -> Self {
+    pub fn new() -> Self {
         Self {
-            state: PublicationState::None,
-            offered: None,
-            adoptions: Vec::new(),
+            offer: RwLock::new(Arc::new(Offer {
+                state: PublicationState::None,
+                publication: None,
+            })),
         }
     }
 
-    /// Adopts `publication` at `adopted_at`: it becomes the publication offered, and the
-    /// adoption is added to the list (SES-6.6).
-    pub fn adopt(&mut self, publication: Publication, adopted_at: UtcTimestamp) {
-        self.adoptions.push(Adoption {
-            manifest_id: publication.manifest_id.clone(),
-            adopted_at,
-        });
-        self.state = PublicationState::Adopted(AdoptedPublication::new(
+    /// Offers `publication`, adopted at `adopted_at`, in place of the one offered so far, in one
+    /// step (SES-6.5).
+    pub fn adopt(&self, publication: Publication, adopted_at: UtcTimestamp) {
+        let state = PublicationState::Adopted(AdoptedPublication::new(
             publication.manifest_id.clone(),
             adopted_at,
             publication.catalog.clone(),
         ));
-        self.offered = Some(publication);
+        let offer = Arc::new(Offer {
+            state,
+            publication: Some(publication),
+        });
+        *self.offer.write().unwrap_or_else(PoisonError::into_inner) = offer;
+    }
+
+    /// The offer of this moment.
+    fn offer(&self) -> Arc<Offer> {
+        Arc::clone(&self.offer.read().unwrap_or_else(PoisonError::into_inner))
     }
 
     /// The publication offered, as it was read, with its tables and its rollback window: what
     /// the executors are given (EXD-4); `None` before any adoption.
     #[must_use]
-    pub const fn offered(&self) -> Option<&Publication> {
-        self.offered.as_ref()
+    pub fn offered(&self) -> Option<Publication> {
+        self.offer().publication.clone()
     }
 
     /// The publication offered, or none: what the request path reads (REC-5.3).
     #[must_use]
-    pub const fn state(&self) -> &PublicationState {
-        &self.state
+    pub fn state(&self) -> PublicationState {
+        self.offer().state.clone()
     }
 
-    /// The publications adopted, in the order of their adoption, each with its time (SES-6.6).
+    /// The identifier of the manifest offered, if any.
     #[must_use]
-    pub fn adoptions(&self) -> &[Adoption] {
-        &self.adoptions
+    pub fn manifest_id(&self) -> Option<ManifestId> {
+        self.offer()
+            .publication
+            .as_ref()
+            .map(|publication| publication.manifest_id.clone())
+    }
+}
+
+/// The request path reads the publication offered at the moment it pins it (REC-5.2).
+impl CurrentPublication for Publications {
+    fn current(&self) -> PublicationState {
+        self.state()
     }
 }
 
@@ -81,12 +100,13 @@ mod tests {
     use accipiter_ports::CatalogDocuments;
 
     #[test]
-    fn ses_6_6_the_list_of_adopted_publications_keeps_each_one_and_when() {
-        let mut publications = Publications::new();
-        assert_eq!(publications.state(), &PublicationState::None);
-        assert_eq!(publications.adoptions(), []);
+    fn ses_6_2_an_adopted_publication_is_offered_whole() {
+        let publications = Publications::new();
+        assert_eq!(publications.current(), PublicationState::None);
+        assert_eq!(publications.offered(), None);
+        assert_eq!(publications.manifest_id(), None);
         let id = ManifestId::new("4bf92f3577b34da6a3ce929d0e0e4736").unwrap();
-        let at = UtcTimestamp::from_unix_nanoseconds(7);
+        let at = UtcTimestamp::from_unix_nanoseconds(7_000);
         publications.adopt(
             Publication {
                 manifest_id: id.clone(),
@@ -100,17 +120,12 @@ mod tests {
             },
             at,
         );
-        assert_eq!(
-            publications.adoptions(),
-            &[Adoption {
-                manifest_id: id.clone(),
-                adopted_at: at
-            }]
-        );
-        let adopted = publications.state().require().unwrap();
+        let state = publications.current();
+        let adopted = state.require().unwrap();
         assert_eq!(adopted.manifest_id(), &id);
         assert_eq!(adopted.adopted_at(), at);
         assert_eq!(adopted.catalog().state(), b"state");
         assert_eq!(publications.offered().unwrap().readable_until, at);
+        assert_eq!(publications.manifest_id(), Some(id));
     }
 }
