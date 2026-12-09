@@ -1,7 +1,8 @@
 //! The model registry and the active-model pointer, as the core and the door use them (ADM-3).
 //!
 //! `accipiter-semantic` implements [`ModelRegistry`] over the durable place. Every operation
-//! takes the [`Administrator`] that performs it.
+//! takes the [`Administrator`] that performs it. [`ModelVersions`] reads any registered version,
+//! active or not (SES-6.7).
 
 mod active;
 mod administration;
@@ -9,6 +10,7 @@ mod administrator;
 mod entry;
 mod error;
 mod version;
+mod versions;
 
 use std::future::Future;
 
@@ -18,6 +20,7 @@ pub use administrator::Administrator;
 pub use entry::{Activation, ModelEntry, ModelStatus, Registration};
 pub use error::{ModelDiagnostic, ModelRegistryError};
 pub use version::ModelVersion;
+pub use versions::ModelVersions;
 
 use crate::publication::PublicationState;
 

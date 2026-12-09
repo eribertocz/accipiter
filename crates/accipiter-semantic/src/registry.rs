@@ -15,8 +15,8 @@ use std::sync::Arc;
 
 use accipiter_ports::{
     ActiveModel, ActiveModelState, Administrator, Clock, ConditionalWrite, ModelEntry,
-    ModelRegistry, ModelRegistryError, ModelVersion, ObjectKey, ObjectStore, PublicationState,
-    Registration, Version,
+    ModelRegistry, ModelRegistryError, ModelVersion, ModelVersions, ObjectKey, ObjectStore,
+    PortFuture, PublicationState, Registration, Version,
 };
 
 use crate::validation::{ModelRejected, validate_model};
@@ -239,6 +239,12 @@ impl<S: ObjectStore> DurableModelRegistry<S> {
         Ok(state)
     }
 
+    /// The registered copy of `version`, whatever its status (SES-6.7).
+    async fn read_version(&self, version: &ModelVersion) -> Result<Vec<u8>, ModelRegistryError> {
+        reading::registration(&self.store, version).await?;
+        reading::model(&self.store, version).await
+    }
+
     /// Writes `bytes` at `key` "only if absent" when `expected` is `None`, "only if unchanged"
     /// otherwise (OPS-2.3).
     ///
@@ -312,5 +318,15 @@ impl<S: ObjectStore> ModelRegistry for DurableModelRegistry<S> {
 
     async fn active(&self) -> Result<ActiveModelState, ModelRegistryError> {
         self.read_active().await
+    }
+}
+
+/// Every registered version stays readable: nothing is ever deleted (SES-6.7, ADM-3.9).
+impl<S: ObjectStore> ModelVersions for DurableModelRegistry<S> {
+    fn model_content<'a>(
+        &'a self,
+        version: &'a ModelVersion,
+    ) -> PortFuture<'a, Result<Vec<u8>, ModelRegistryError>> {
+        Box::pin(self.read_version(version))
     }
 }
