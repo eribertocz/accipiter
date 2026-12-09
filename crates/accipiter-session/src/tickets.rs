@@ -12,8 +12,8 @@ mod history;
 mod key;
 mod rejection;
 mod service;
-mod strict_json;
-mod time;
+pub(crate) mod strict_json;
+pub(crate) mod time;
 
 pub use form::{SessionKind, TicketClaims};
 pub use key::{KeyRejected, TicketKey};

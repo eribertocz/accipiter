@@ -1,194 +1,151 @@
-//! Adoption at start-up with the example manifests of Mergus and the conformance models of
-//! Menura at their pinned commits (TST-3.5), fetched by `just upstream`. Without them the tests
-//! skip with one line, or fail when `CI` is set.
+//! Adoption at start-up and at each read of the pointer, with the example manifests of Mergus
+//! and the conformance models of Menura at their pinned commits (TST-3.5), fetched by
+//! `just upstream`. Without them the tests skip with one line, or fail when `CI` is set.
+
+mod doubles;
 
 use std::collections::BTreeMap;
-use std::future::Future;
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 
-use accipiter_ports::{ObjectKey, PublicationState, StoreError, TestClock, UtcTimestamp};
-use tracing::field::{Field, Visit};
-use tracing::span::{Attributes, Id, Record};
-use tracing::{Event, Metadata, Subscriber};
+use accipiter_ports::{ModelRegistryError, PublicationState, StoreError, TestClock, UtcTimestamp};
 
 use super::*;
-
-const MERGUS_COMMIT: &str = "d69708fd3ab479961c95923de346d6f1cbad10ba";
-const MENURA_COMMIT: &str = "eee4a1b059b37b569ba2580816ba82cced80f5be";
+use doubles::{
+    Audit, Durable, Events, MemoryCatalog, Models, Shared, manifest_id, menura_model,
+    mergus_example,
+};
 
 /// The keys of the catalog documents the example manifests name: `ducklake:prod` at `42`.
 const SCHEMA_KEY: &str = "ducklake%3Aprod/schema/42.json";
 const STATE_KEY: &str = "ducklake%3Aprod/state/42.json";
 
-/// The file `path` of the upstream `project`, or `None` when it is absent outside CI.
-fn upstream(project: &str, commit: &str, path: &str) -> Option<Vec<u8>> {
-    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/upstream")
-        .join(project)
-        .join(commit)
-        .join(path);
-    let Ok(bytes) = std::fs::read(&file) else {
-        assert!(
-            std::env::var_os("CI").is_none(),
-            "{} is absent: run `just upstream`",
-            file.display()
+/// The pointer of `prod`.
+const POINTER_KEY: &str = "envs/prod/latest";
+
+/// 2025-11-29T12:00:01Z.
+const START: i128 = 1_764_417_601_000_000_000;
+
+/// One replica adopting from a catalog in memory.
+struct Replica {
+    catalog: Shared<MemoryCatalog>,
+    durable: Shared<Durable>,
+    audit: Arc<Audit>,
+    clock: Arc<TestClock>,
+    publications: Arc<Publications>,
+    adopter: Adopter<Shared<Durable>, Shared<MemoryCatalog>>,
+}
+
+impl Replica {
+    fn new(catalog: MemoryCatalog, model: Option<&[u8]>) -> Self {
+        Self::with_models(catalog, Models::active(model))
+    }
+
+    fn with_models(catalog: MemoryCatalog, models: Models) -> Self {
+        let catalog = Shared(Arc::new(catalog));
+        let durable = Shared(Arc::new(Durable::default()));
+        let audit = Arc::new(Audit::default());
+        let clock = Arc::new(TestClock::new(UtcTimestamp::from_unix_nanoseconds(START)));
+        let publications = Arc::new(Publications::new());
+        let list = AdoptionList::new(
+            durable.clone(),
+            catalog.clone(),
+            MergusEnvironment::new("prod").unwrap(),
         );
-        println!("skip: the upstream test data is absent; run `just upstream`");
-        return None;
-    };
-    Some(bytes)
-}
-
-fn mergus_example(name: &str) -> Option<Vec<u8>> {
-    upstream(
-        "mergus",
-        MERGUS_COMMIT,
-        &format!("schemas/mergus_manifest/v1/{name}"),
-    )
-}
-
-/// The model, catalog schema and catalog state of one conformance model of Menura.
-fn menura_model(name: &str) -> Option<[Vec<u8>; 3]> {
-    let file = |file: &str| {
-        upstream(
-            "menura",
-            MENURA_COMMIT,
-            &format!("conformance/models/{name}/{file}"),
-        )
-    };
-    Some([
-        file("model.yaml")?,
-        file("catalog-schema.json")?,
-        file("catalog-state.json")?,
-    ])
-}
-
-#[derive(Default)]
-struct MemoryCatalog(Mutex<BTreeMap<String, Vec<u8>>>);
-
-impl MemoryCatalog {
-    /// A catalog where `manifest` is published in `prod` with the documents `schema` and `state`.
-    fn published(manifest: &[u8], schema: &[u8], state: &[u8]) -> Self {
-        let value: serde_json::Value = serde_json::from_slice(manifest).unwrap();
-        let id = value["manifest_id"].as_str().unwrap();
-        let catalog = Self::default();
-        let pointer = format!(r#"{{"manifest_id":"{id}","moved_at":"2026-11-29T12:00:01.000Z"}}"#);
-        catalog.put("envs/prod/latest", pointer.as_bytes());
-        catalog.put(&format!("manifests/{id}.json"), manifest);
-        catalog.put(SCHEMA_KEY, schema);
-        catalog.put(STATE_KEY, state);
-        catalog
+        let services = AdoptionServices {
+            models: Arc::new(models),
+            audit: Arc::clone(&audit) as Arc<dyn AuditTrail>,
+            clock: Arc::clone(&clock) as Arc<dyn Clock>,
+        };
+        let adopter = Adopter::new(
+            list,
+            Arc::clone(&publications),
+            Duration::from_secs(30),
+            services,
+        );
+        Self {
+            catalog,
+            durable,
+            audit,
+            clock,
+            publications,
+            adopter,
+        }
     }
 
-    fn put(&self, key: &str, bytes: &[u8]) {
-        self.0
-            .lock()
-            .unwrap()
-            .insert(key.to_owned(), bytes.to_vec());
+    /// Reads the pointer, now or when due, and returns the events it emitted.
+    fn step(&self, when_due: bool) -> Vec<BTreeMap<String, String>> {
+        let events = Events::default();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        tracing::subscriber::with_default(events.clone(), || {
+            if when_due {
+                runtime.block_on(self.adopter.read_when_due());
+            } else {
+                runtime.block_on(self.adopter.read());
+            }
+        });
+        events.0.lock().unwrap().clone()
     }
 
-    fn remove(&self, key: &str) {
-        self.0.lock().unwrap().remove(key);
+    fn read(&self) -> Vec<BTreeMap<String, String>> {
+        self.step(false)
     }
-}
 
-impl ReadOnlyStore for MemoryCatalog {
-    fn read(
-        &self,
-        key: &ObjectKey,
-    ) -> impl Future<Output = Result<Option<Vec<u8>>, StoreError>> + Send {
-        std::future::ready(Ok(self.0.lock().unwrap().get(key.as_str()).cloned()))
+    fn read_when_due(&self) -> Vec<BTreeMap<String, String>> {
+        self.step(true)
+    }
+
+    fn rejections(&self) -> usize {
+        let events = self.audit.events.lock().unwrap();
+        let rejected = AuditEvent::System(SystemEvent {
+            action: SystemAction::PublicationRejected,
+            status: Status::Ok,
+        });
+        assert!(events.iter().all(|event| *event == rejected));
+        events.len()
+    }
+
+    fn offered_id(&self) -> Option<String> {
+        self.publications
+            .manifest_id()
+            .map(|id| id.as_str().to_owned())
     }
 }
 
-/// The fields of every event emitted, as text.
-#[derive(Clone, Default)]
-struct Events(Arc<Mutex<Vec<BTreeMap<String, String>>>>);
-
-struct Fields<'a>(&'a mut BTreeMap<String, String>);
-
-impl Visit for Fields<'_> {
-    fn record_str(&mut self, field: &Field, value: &str) {
-        self.0.insert(field.name().to_owned(), value.to_owned());
-    }
-
-    fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
-        self.0.insert(field.name().to_owned(), format!("{value:?}"));
-    }
+/// Asserts that `events` hold exactly one alarm, `alarm`, with the reason of `failure`.
+fn assert_one_alarm(events: &[BTreeMap<String, String>], alarm: &str, failure: AdoptionFailure) {
+    let metrics: Vec<_> = events
+        .iter()
+        .filter(|event| event["target"] == "accipiter::metric")
+        .collect();
+    assert_eq!(metrics.len(), 1, "{events:?}");
+    assert_eq!(metrics[0]["metric"], "accipiter_alarms_total");
+    assert_eq!(metrics[0]["type"], alarm);
+    let alarms: Vec<_> = events
+        .iter()
+        .filter(|event| event.contains_key("alarm"))
+        .collect();
+    assert_eq!(alarms.len(), 1, "{events:?}");
+    assert_eq!(alarms[0]["alarm"], alarm);
+    assert_eq!(alarms[0]["reason"], failure.reason());
 }
 
-impl Subscriber for Events {
-    fn enabled(&self, _: &Metadata<'_>) -> bool {
-        true
-    }
-
-    fn new_span(&self, _: &Attributes<'_>) -> Id {
-        Id::from_u64(1)
-    }
-
-    fn record(&self, _: &Id, _: &Record<'_>) {}
-
-    fn record_follows_from(&self, _: &Id, _: &Id) {}
-
-    fn event(&self, event: &Event<'_>) {
-        let mut fields = BTreeMap::new();
-        fields.insert("target".to_owned(), event.metadata().target().to_owned());
-        event.record(&mut Fields(&mut fields));
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(fields);
-    }
-
-    fn enter(&self, _: &Id) {}
-
-    fn exit(&self, _: &Id) {}
-}
-
-/// Runs `adopt` and returns the publications and the events it emitted.
-fn adopted(
-    catalog: &MemoryCatalog,
-    model: Option<&[u8]>,
-) -> (Publications, Vec<BTreeMap<String, String>>) {
-    let events = Events::default();
-    let clock = TestClock::new(UtcTimestamp::from_unix_nanoseconds(
-        1_764_417_601_000_000_000,
-    ));
-    let environment = MergusEnvironment::new("prod").unwrap();
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .build()
-        .unwrap();
-    let publications = tracing::subscriber::with_default(events.clone(), || {
-        runtime.block_on(adopt(catalog, &environment, model, &clock))
-    });
-    let events = events.0.lock().unwrap().clone();
-    (publications, events)
-}
-
-/// Asserts that nothing is adopted and the alarm was recorded with the reason of `failure`.
+/// Asserts that nothing is offered and the alarm `publication_rejected` was raised once.
 fn assert_rejected(
-    (publications, events): &(Publications, Vec<BTreeMap<String, String>>),
+    replica: &Replica,
+    events: &[BTreeMap<String, String>],
     failure: AdoptionFailure,
 ) {
-    assert_eq!(publications.state(), &PublicationState::None);
-    assert_eq!(publications.adoptions(), []);
+    assert_eq!(replica.publications.state(), PublicationState::None);
     assert_eq!(
-        publications.state().require().unwrap_err().text(),
+        replica.publications.state().require().unwrap_err().text(),
         "ACC_REC_NO_DATA_PUBLICATION"
     );
-    let metric = events
-        .iter()
-        .find(|event| event["target"] == "accipiter::metric")
-        .unwrap();
-    assert_eq!(metric["metric"], "accipiter_alarms_total");
-    assert_eq!(metric["type"], "publication_rejected");
-    let alarm = events
-        .iter()
-        .find(|event| event.contains_key("alarm"))
-        .unwrap();
-    assert_eq!(alarm["alarm"], "publication_rejected");
-    assert_eq!(alarm["reason"], failure.reason());
+    assert_one_alarm(events, "publication_rejected", failure);
+    assert_eq!(replica.rejections(), 1);
+    assert_eq!(replica.durable.keys(), Vec::<String>::new());
 }
 
 #[test]
@@ -199,29 +156,33 @@ fn ses_6_2_a_valid_manifest_is_adopted_at_start_up() {
     ) else {
         return;
     };
-    let catalog = MemoryCatalog::published(&manifest, &schema, &state);
-    let (publications, events) = adopted(&catalog, None);
+    let replica = Replica::new(MemoryCatalog::published(&manifest, &schema, &state), None);
+    replica.clock.advance(Duration::from_nanos(1_500));
+    let events = replica.read();
     assert_eq!(events, Vec::<BTreeMap<String, String>>::new());
-    let adopted = publications.state().require().unwrap();
+    let state = replica.publications.state();
+    let adopted = state.require().unwrap();
     assert_eq!(
         adopted.manifest_id().as_str(),
         "4bf92f3577b34da6a3ce929d0e0e4736"
     );
     assert_eq!(adopted.catalog().schema(), schema.as_slice());
-    let adoptions = publications.adoptions();
-    assert_eq!(adoptions.len(), 1);
     assert_eq!(
-        adoptions[0].adopted_at,
-        UtcTimestamp::from_unix_nanoseconds(1_764_417_601_000_000_000)
+        adopted.adopted_at(),
+        UtcTimestamp::from_unix_nanoseconds(START + 1_000)
     );
+    assert_eq!(
+        replica.durable.keys(),
+        ["adoptions/prod/4bf92f3577b34da6a3ce929d0e0e4736.json"]
+    );
+    assert_eq!(replica.rejections(), 0);
 }
 
 #[test]
 fn ses_6_2_an_empty_catalog_accipiter_starts_with_no_publication_and_an_alarm() {
-    assert_rejected(
-        &adopted(&MemoryCatalog::default(), None),
-        AdoptionFailure::PointerMissing,
-    );
+    let replica = Replica::new(MemoryCatalog::default(), None);
+    let events = replica.read();
+    assert_rejected(&replica, &events, AdoptionFailure::PointerMissing);
 }
 
 #[test]
@@ -232,32 +193,34 @@ fn ses_6_2_an_invalid_manifest_a_missing_pointer_or_document_lead_to_none_and_an
     ) else {
         return;
     };
-    let catalog = MemoryCatalog::published(&invalid, b"{}", b"{}");
-    assert_rejected(&adopted(&catalog, None), AdoptionFailure::ManifestInvalid);
-    let catalog = MemoryCatalog::published(&valid, b"{}", b"{}");
-    catalog.remove("envs/prod/latest");
-    assert_rejected(&adopted(&catalog, None), AdoptionFailure::PointerMissing);
-    let catalog = MemoryCatalog::published(&valid, b"{}", b"{}");
-    catalog.remove(STATE_KEY);
-    assert_rejected(
-        &adopted(&catalog, None),
-        AdoptionFailure::CatalogDocumentMissing,
-    );
+    let replica = Replica::new(MemoryCatalog::published(&invalid, b"{}", b"{}"), None);
+    let events = replica.read();
+    assert_rejected(&replica, &events, AdoptionFailure::ManifestInvalid);
+    let replica = Replica::new(MemoryCatalog::published(&valid, b"{}", b"{}"), None);
+    replica.catalog.remove(POINTER_KEY);
+    let events = replica.read();
+    assert_rejected(&replica, &events, AdoptionFailure::PointerMissing);
+    let replica = Replica::new(MemoryCatalog::published(&valid, b"{}", b"{}"), None);
+    replica.catalog.remove(STATE_KEY);
+    let events = replica.read();
+    assert_rejected(&replica, &events, AdoptionFailure::CatalogDocumentMissing);
 }
 
 #[test]
 fn ses_6_3_a_model_that_breaks_the_state_fails_in_strict_mode() {
-    let (Some(manifest), Some([model, schema, state])) = (
+    let (Some(manifest), Some([model, _, _]), Some([_, schema, state])) = (
         mergus_example("valid/first_manifest.json"),
+        menura_model("cat-state-valid-001"),
         menura_model("cat-state-other-schema-001"),
     ) else {
         return;
     };
     let catalog = MemoryCatalog::published(&manifest, &schema, &state);
-    assert_rejected(
-        &adopted(&catalog, Some(&model)),
-        AdoptionFailure::ModelInvalid,
-    );
+    let replica = Replica::new(catalog, Some(&model));
+    let events = replica.read();
+    assert_eq!(replica.publications.state(), PublicationState::None);
+    assert_one_alarm(&events, "model_incompatible", AdoptionFailure::ModelInvalid);
+    assert_eq!(replica.rejections(), 1);
 }
 
 #[test]
@@ -269,7 +232,144 @@ fn ses_6_3_an_active_model_valid_against_the_state_is_adopted() {
         return;
     };
     let catalog = MemoryCatalog::published(&manifest, &schema, &state);
-    let (publications, events) = adopted(&catalog, Some(&model));
+    let replica = Replica::new(catalog, Some(&model));
+    let events = replica.read();
     assert_eq!(events, Vec::<BTreeMap<String, String>>::new());
-    assert!(publications.state().require().is_ok());
+    assert!(replica.publications.state().require().is_ok());
+}
+
+#[test]
+fn ses_6_4_a_new_publication_that_breaks_the_active_model_is_not_adopted() {
+    let (Some(first), Some(second), Some([model, schema, state]), Some([_, other, broken])) = (
+        mergus_example("valid/first_manifest.json"),
+        mergus_example("valid/with_predecessor.json"),
+        menura_model("cat-state-valid-001"),
+        menura_model("cat-state-other-schema-001"),
+    ) else {
+        return;
+    };
+    let replica = Replica::new(
+        MemoryCatalog::published(&first, &schema, &state),
+        Some(&model),
+    );
+    replica.read();
+    let previous = replica.publications.state();
+    assert!(previous.require().is_ok());
+    replica.catalog.publish(&second, &other, &broken);
+    for _ in 0..2 {
+        replica.clock.advance(Duration::from_secs(30));
+        let events = replica.read_when_due();
+        assert_one_alarm(&events, "model_incompatible", AdoptionFailure::ModelInvalid);
+        assert_eq!(replica.publications.state(), previous);
+    }
+    assert_eq!(replica.rejections(), 2);
+    assert_eq!(replica.durable.keys().len(), 1);
+    replica.catalog.publish(&second, &schema, &state);
+    replica.clock.advance(Duration::from_secs(30));
+    let events = replica.read_when_due();
+    assert_eq!(events, Vec::<BTreeMap<String, String>>::new());
+    assert_eq!(replica.offered_id().unwrap(), manifest_id(&second));
+    assert_eq!(replica.durable.keys().len(), 2);
+}
+
+#[test]
+fn ses_6_4_a_failed_read_keeps_the_previous_publication_and_raises_publication_rejected() {
+    let (Some(first), Some(second), Some([_, schema, state])) = (
+        mergus_example("valid/first_manifest.json"),
+        mergus_example("valid/with_predecessor.json"),
+        menura_model("cat-state-valid-001"),
+    ) else {
+        return;
+    };
+    let replica = Replica::new(MemoryCatalog::published(&first, &schema, &state), None);
+    replica.read();
+    let previous = replica.publications.state();
+    replica.catalog.publish(&second, &schema, &state);
+    replica.catalog.remove(STATE_KEY);
+    let events = replica.read();
+    assert_one_alarm(
+        &events,
+        "publication_rejected",
+        AdoptionFailure::CatalogDocumentMissing,
+    );
+    assert_eq!(replica.publications.state(), previous);
+    assert_eq!(replica.rejections(), 1);
+}
+
+#[test]
+fn ses_6_4_an_entry_that_can_be_neither_written_nor_read_fails_the_adoption() {
+    let (Some(manifest), Some([_, schema, state])) = (
+        mergus_example("valid/first_manifest.json"),
+        menura_model("cat-state-valid-001"),
+    ) else {
+        return;
+    };
+    let replica = Replica::new(MemoryCatalog::published(&manifest, &schema, &state), None);
+    replica.durable.fails.store(true, Ordering::SeqCst);
+    let events = replica.read();
+    assert_rejected(&replica, &events, AdoptionFailure::AdoptionListUnavailable);
+    replica.durable.fails.store(false, Ordering::SeqCst);
+    let events = replica.read();
+    assert_eq!(events, Vec::<BTreeMap<String, String>>::new());
+    assert!(replica.publications.state().require().is_ok());
+}
+
+#[test]
+fn ses_6_4_an_active_model_that_cannot_be_read_raises_publication_rejected() {
+    let (Some(manifest), Some([_, schema, state])) = (
+        mergus_example("valid/first_manifest.json"),
+        menura_model("cat-state-valid-001"),
+    ) else {
+        return;
+    };
+    let unreadable = Models(Mutex::new(Err(ModelRegistryError::Storage(
+        StoreError::Unavailable,
+    ))));
+    let catalog = MemoryCatalog::published(&manifest, &schema, &state);
+    let replica = Replica::with_models(catalog, unreadable);
+    let events = replica.read();
+    assert_rejected(&replica, &events, AdoptionFailure::ActiveModelUnreadable);
+}
+
+#[test]
+fn ses_6_4_an_audit_log_that_refuses_the_record_leaves_the_alarm() {
+    let replica = Replica::new(MemoryCatalog::default(), None);
+    replica.audit.refuses.store(true, Ordering::SeqCst);
+    let events = replica.read();
+    assert_eq!(replica.publications.state(), PublicationState::None);
+    assert_one_alarm(
+        &events,
+        "publication_rejected",
+        AdoptionFailure::PointerMissing,
+    );
+    assert!(
+        events
+            .iter()
+            .any(|event| event.get("event").map(String::as_str) == Some("publication_rejected"))
+    );
+}
+
+#[test]
+fn ses_6_1_the_pointer_is_read_every_poll_interval_by_the_injected_clock() {
+    let (Some(manifest), Some([_, schema, state])) = (
+        mergus_example("valid/first_manifest.json"),
+        menura_model("cat-state-valid-001"),
+    ) else {
+        return;
+    };
+    let replica = Replica::new(MemoryCatalog::published(&manifest, &schema, &state), None);
+    let reads = || replica.catalog.pointer_reads.load(Ordering::SeqCst);
+    replica.read_when_due();
+    assert_eq!(reads(), 1);
+    let adopted = replica.publications.state();
+    replica.clock.advance(Duration::from_secs(29));
+    replica.read_when_due();
+    assert_eq!(reads(), 1);
+    replica.clock.advance(Duration::from_secs(1));
+    replica.read_when_due();
+    assert_eq!(reads(), 2);
+    replica.read_when_due();
+    assert_eq!(reads(), 2);
+    assert_eq!(replica.publications.state(), adopted);
+    assert_eq!(replica.durable.keys().len(), 1);
 }

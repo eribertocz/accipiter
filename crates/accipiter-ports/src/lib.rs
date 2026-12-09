@@ -7,7 +7,8 @@
 //! check that a directory is private (TEC-1.7, EXD-3.5). The interface of each other component
 //! is added by the issue that implements that component: so far, the limits (LIM-1, LIM-4,
 //! LIM-6). It also holds the adopted data publication the request path reads (SES-6.2, REC-5.3)
-//! and the read-only store of the Mergus catalog (SES-6.6), and the model registry with the
+//! and the read-only store of the Mergus catalog and the list of adopted publications (SES-6.6),
+//! and the model registry with the content of every registered version (SES-6.7), with the
 //! active model the request path and the door read (ADM-3). It also holds the events the audit
 //! component records (AUD-2.1) and the cancellation of an execution (EXD-6.3), and the
 //! interfaces of the rest of the request path (REC-4): what stage 4 pins, the compiler, the
@@ -63,12 +64,16 @@ pub use limits::{
 };
 pub use model_registry::{
     Activation, ActiveModel, ActiveModelState, Administrator, ModelAdministration, ModelDiagnostic,
-    ModelEntry, ModelRegistry, ModelRegistryError, ModelStatus, ModelVersion, Registration,
+    ModelEntry, ModelRegistry, ModelRegistryError, ModelStatus, ModelVersion, ModelVersions,
+    Registration,
 };
 pub use pinning::{ActiveModels, CurrentPublication};
 pub use port_future::PortFuture;
 pub use private_directory::{DirectoryNotPrivate, PrivateDirectoryCheck};
-pub use publication::{AdoptedPublication, CatalogDocuments, ManifestId, PublicationState};
+pub use publication::{
+    AdoptedPublication, AdoptedPublications, AdoptionEntry, AdoptionLookupError, CatalogDocuments,
+    ListedPublication, ManifestId, PublicationState,
+};
 pub use randomness::{Randomness, RandomnessError, SeededRandomness, SystemRandomness};
 pub use readiness::ReadinessProbe;
 pub use receipt::{

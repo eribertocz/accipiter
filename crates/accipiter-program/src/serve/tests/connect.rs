@@ -149,7 +149,10 @@ fn adm_2_4a_every_target_up_exits_0() {
         .enable_all()
         .build()
         .unwrap();
-    let lines = runtime.block_on(target_lines(&configuration, publications.offered()));
+    let lines = runtime.block_on(target_lines(
+        &configuration,
+        publications.offered().as_ref(),
+    ));
     let outcome = report(&lines);
     assert_eq!(
         outcome.text,

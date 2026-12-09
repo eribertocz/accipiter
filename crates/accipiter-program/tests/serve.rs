@@ -106,6 +106,19 @@ fn proxied(proxy: &str) -> Vec<(String, String)> {
     environment
 }
 
+/// `configuration` with its local place in an existing directory of `scratch`, so that the
+/// places are opened and the store is reached: the publication is adopted only after them
+/// (SES-6.2).
+#[cfg(test)]
+fn with_local_place(scratch: &Scratch, configuration: &str) -> String {
+    let local = scratch.path().join("local_temp");
+    std::fs::create_dir_all(&local).expect("the local place is created");
+    configuration.replace(
+        "/var/lib/accipiter/tmp",
+        &local.to_string_lossy().replace('\\', "/"),
+    )
+}
+
 #[test]
 fn ops_1_6_serve_contacts_no_server_outside_the_closed_list() {
     let (store_address, contacted) = counting_store();
@@ -124,7 +137,10 @@ fn ops_1_6_serve_contacts_no_server_outside_the_closed_list() {
     .replace("https://127.0.0.1:9", &format!("https://{store_address}"))
     .replace("region = \"us-east-1\"\n", "region = \"us-east-1\"\npath_style = true\n");
     let scratch = Scratch::new("closed-list");
-    scratch.write("accipiter.toml", &configuration);
+    scratch.write(
+        "accipiter.toml",
+        &with_local_place(&scratch, &configuration),
+    );
     scratch.write_secrets();
     let program = installed(scratch.path(), true);
     let environment = proxied(&proxy_address);

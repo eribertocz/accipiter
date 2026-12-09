@@ -3,23 +3,30 @@
 //! [`SessionTickets`] issues and validates the session tickets of a replica, keeps the history
 //! of the ticket keys and the list of closed sessions (SES-2, SES-7.1 to SES-7.3).
 //!
-//! In 0.3.0 a publication is adopted once, at start-up (SES-6.2): [`read_publication`] reads the
-//! pointer of the environment, the manifest it names, checked against the Mergus manifest
-//! contract, its catalog documents, its tables and the end of its rollback window, which the
-//! executors read (EXD-4); [`Publications`] keeps the adopted publication, which the
-//! request path reads (REC-5.3), and the list of adoptions (SES-6.6). Validating the active model
-//! against the catalog state is Menura's, through `accipiter-semantic` (ENG-1.4, SES-6.3).
+//! A publication is adopted at start-up and whenever the pointer names a new one (SES-6.1,
+//! SES-6.2): [`read_pointer`] reads the pointer of the environment, and [`read_manifest`] the
+//! manifest it names, checked against the Mergus manifest contract, its catalog documents, its
+//! tables and the end of its rollback window, which the executors read (EXD-4);
+//! [`Publications`] holds the publication offered, which the request path reads (REC-5.3) and
+//! which is replaced atomically (SES-6.5); [`AdoptionList`] keeps the list of adopted
+//! publications in the durable place and looks them up (SES-4.1, SES-6.6). Validating the active
+//! model against the catalog state is Menura's, through `accipiter-semantic` (ENG-1.4, SES-6.3).
 
 #![forbid(unsafe_code)]
 
+mod adoptions;
 mod catalog;
 mod failure;
 mod publications;
 mod tickets;
 
-pub use catalog::{ManifestTable, MergusEnvironment, PinKind, Publication, read_publication};
+pub use adoptions::AdoptionList;
+pub use catalog::{
+    ManifestTable, MergusEnvironment, PinKind, Publication, read_manifest, read_pointer,
+    read_publication,
+};
 pub use failure::AdoptionFailure;
-pub use publications::{Adoption, Publications};
+pub use publications::Publications;
 pub use tickets::{
     IssueError, IssuedTicket, KeyRejected, SessionDescription, SessionKind, SessionTickets,
     TicketClaims, TicketKey, TicketRejection, TicketSettings,

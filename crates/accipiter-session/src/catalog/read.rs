@@ -47,12 +47,40 @@ pub async fn read_publication<R: ReadOnlyStore + ?Sized>(
     catalog: &R,
     environment: &MergusEnvironment,
 ) -> Result<Publication, AdoptionFailure> {
+    let manifest_id = read_pointer(catalog, environment).await?;
+    read_manifest(catalog, &manifest_id).await
+}
+
+/// The manifest the pointer of `environment` names in `catalog` (SES-6.1, MG-REQ-0253.4).
+///
+/// # Errors
+///
+/// [`AdoptionFailure::CatalogUnavailable`], [`AdoptionFailure::PointerMissing`] or
+/// [`AdoptionFailure::PointerInvalid`].
+pub async fn read_pointer<R: ReadOnlyStore + ?Sized>(
+    catalog: &R,
+    environment: &MergusEnvironment,
+) -> Result<ManifestId, AdoptionFailure> {
     let pointer = keys::pointer(environment).ok_or(AdoptionFailure::PointerMissing)?;
     let pointer = read(catalog, &pointer, AdoptionFailure::PointerMissing).await?;
-    let manifest_id = named_manifest(&pointer)?;
-    let manifest = keys::manifest(&manifest_id).ok_or(AdoptionFailure::ManifestMissing)?;
+    named_manifest(&pointer)
+}
+
+/// Reads the publication of the manifest `manifest_id` from `catalog`: the whole manifest,
+/// checked against the Mergus manifest contract (schema v1), then the catalog schema and state
+/// documents it names (SES-6.2). Mergus never deletes them (MG-REQ-0257), so a publication
+/// adopted earlier is read again this way (SES-6.6).
+///
+/// # Errors
+///
+/// The [`AdoptionFailure`] of the first step that fails.
+pub async fn read_manifest<R: ReadOnlyStore + ?Sized>(
+    catalog: &R,
+    manifest_id: &ManifestId,
+) -> Result<Publication, AdoptionFailure> {
+    let manifest = keys::manifest(manifest_id).ok_or(AdoptionFailure::ManifestMissing)?;
     let manifest = read(catalog, &manifest, AdoptionFailure::ManifestMissing).await?;
-    let contents = manifest_contents(&manifest, &manifest_id)?;
+    let contents = manifest_contents(&manifest, manifest_id)?;
     let schema = read(
         catalog,
         &contents.schema,
@@ -66,7 +94,7 @@ pub async fn read_publication<R: ReadOnlyStore + ?Sized>(
     )
     .await?;
     Ok(Publication {
-        manifest_id,
+        manifest_id: manifest_id.clone(),
         catalog: CatalogDocuments::new(schema, state),
         published_at: contents.published_at,
         readable_until: contents.readable_until,

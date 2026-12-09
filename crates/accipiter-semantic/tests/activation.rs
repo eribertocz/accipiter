@@ -15,8 +15,8 @@ use std::task::Poll;
 use std::time::Duration;
 
 use accipiter_ports::{
-    ActiveModelState, ModelRegistry, ModelRegistryError, ModelVersion, PublicationState, TestClock,
-    UtcTimestamp,
+    ActiveModelState, ModelRegistry, ModelRegistryError, ModelVersion, ModelVersions,
+    PublicationState, TestClock, UtcTimestamp,
 };
 use accipiter_semantic::{DurableModelRegistry, REREAD_INTERVAL, SecondApprover};
 use common::{NOW, Shared, administrator, block_on, model, publication};
@@ -253,6 +253,43 @@ fn adm_3_4_activating_the_active_version_changes_nothing() {
     );
     assert_eq!(again.unwrap(), activated);
     assert_eq!(store.0.writes.load(Ordering::SeqCst), writes);
+}
+
+#[test]
+fn ses_6_7_a_version_activated_then_replaced_stays_readable_by_version() {
+    let (Some(publication), Some(first_model), Some(second_model)) =
+        (publication(FIRST), model(FIRST), model(SECOND))
+    else {
+        return;
+    };
+    let store = Shared::default();
+    let clock = clock();
+    let replica = replica(&store, &clock, SecondApprover::NotRequired);
+    let first = replica.register(FIRST, &publication);
+    let second = replica.register(SECOND, &publication);
+    let third = replica.register(THIRD, &publication);
+    let alice = administrator("company", "alice");
+    block_on(replica.registry.activate(&first, &publication, &alice)).unwrap();
+    block_on(replica.registry.activate(&second, &publication, &alice)).unwrap();
+    let restarted = self::replica(&store, &clock, SecondApprover::NotRequired);
+    for registry in [&replica.registry, &restarted.registry] {
+        assert_eq!(
+            block_on(registry.model_content(&first)).unwrap(),
+            first_model
+        );
+        assert_eq!(
+            block_on(registry.model_content(&second)).unwrap(),
+            second_model
+        );
+        assert_eq!(
+            block_on(registry.model_content(&third)).unwrap(),
+            model(THIRD).unwrap()
+        );
+        assert_eq!(
+            block_on(registry.model_content(&unknown())),
+            Err(ModelRegistryError::NotFound)
+        );
+    }
 }
 
 /// Runs `one` and `two` together, polling each until both are done.

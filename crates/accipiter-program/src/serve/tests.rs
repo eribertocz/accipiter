@@ -138,7 +138,7 @@ fn launch_with(configuration: Configuration, dispatch: tracing::Dispatch) -> Run
             .unwrap();
         runtime.block_on(async move {
             let worker = PathBuf::from("accipiter-worker");
-            let door = start_serving(configuration, &Publications::new(), worker)
+            let door = start_serving(configuration, Arc::new(Publications::new()), None, worker)
                 .await
                 .unwrap();
             let address = door.as_ref().map(|door| door.local_address().unwrap());

@@ -1,7 +1,10 @@
 //! The real components of the data request path, wired into the core (ENG-2.2): the limits,
 //! the model registry, the adopted publication, the compiler, the `DuckDB` worker processes,
 //! the receipt component, the audit log, the kept receipts and the statuses of the requests, all
-//! over the declared places (OPS-1.1, OPS-2, API-4.2, API-6).
+//! over the declared places (OPS-1.1, OPS-2, API-4.2, API-6). The audit log and the model
+//! registry come first, so that the first adoption validates the active model and records its
+//! failure (SES-6.2, SES-6.4); the executors and the receipts are built over the publication it
+//! adopted.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -10,7 +13,8 @@ use std::sync::Arc;
 use accipiter_audit::AuditLog;
 use accipiter_contracts::NonEmptyText;
 use accipiter_core::interfaces::{
-    ActiveModels, Executor, PortFuture, PublicationState, ReadinessProbe, ReceiptIssuer,
+    ActiveModels, AuditTrail, CurrentPublication, Executor, PortFuture, PublicationState,
+    ReadinessProbe, ReceiptIssuer,
 };
 use accipiter_core::{Clock, DataComponents, SystemClock, SystemRandomness};
 use accipiter_executor_duckdb::{
@@ -20,7 +24,7 @@ use accipiter_executor_duckdb::{
 use accipiter_limits::{LaneLimits, Limits};
 use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner};
 use accipiter_semantic::{DurableModelRegistry, SecondApprover, SemanticCompiler};
-use accipiter_session::Publications;
+use accipiter_session::{AdoptionList, Publications};
 use accipiter_storage::places::Places;
 use accipiter_storage::receipts::DurableReceipts;
 use accipiter_storage::requests::DurableRequestStatuses;
@@ -28,6 +32,7 @@ use accipiter_storage::secrets::SecretsDirectory;
 use accipiter_storage::{PlatformDirectoryCheck, StoreReadiness};
 
 use super::ServeFailure;
+use super::publication::{Adopter, AdoptionServices, AdoptionSource};
 use super::secrets::failure;
 use crate::configuration::StartupSettings;
 
@@ -46,8 +51,11 @@ pub struct DataInputs<'a> {
     pub places: &'static Places,
     /// The secrets directory.
     pub secrets: &'a SecretsDirectory,
-    /// The adopted publication, if any (SES-6.2).
-    pub publications: &'a Publications,
+    /// The publication offered, shared with the request path (SES-6.2, SES-6.5).
+    pub publications: Arc<Publications>,
+    /// Where publications are adopted from, at start-up and then periodically (SES-6.1); `None`
+    /// keeps the publication of `publications` as it is.
+    pub adoption: Option<AdoptionSource>,
     /// The `accipiter-worker` binary (OPS-1.1).
     pub worker: PathBuf,
 }
@@ -73,7 +81,7 @@ pub fn worker_program(main: &Path) -> Result<PathBuf, ServeFailure> {
 ///
 /// [`ServeFailure`] when the receipt key cannot be read, the audit log cannot start or the
 /// worker processes cannot start.
-pub async fn data_components(inputs: DataInputs<'_>) -> Result<DataComponents, ServeFailure> {
+pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataComponents, ServeFailure> {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
     let durable = inputs.places.durable();
     let approver = second_approver(inputs.startup);
@@ -84,12 +92,20 @@ pub async fn data_components(inputs: DataInputs<'_>) -> Result<DataComponents, S
         .start()
         .await
         .map_err(|_| ServeFailure::AuditUnavailable)?;
-    let receipts = receipts(&inputs)?;
     let registry = Arc::new(DurableModelRegistry::new(
         durable,
         Arc::clone(&clock),
         approver,
     ));
+    if let Some(source) = inputs.adoption.take() {
+        let services = AdoptionServices {
+            models: Arc::clone(&registry) as Arc<dyn ActiveModels>,
+            audit: Arc::clone(&audit) as Arc<dyn AuditTrail>,
+            clock: Arc::clone(&clock),
+        };
+        adopt(durable, source, &inputs.publications, services).await;
+    }
+    let receipts = receipts(&inputs)?;
     let (executors, workers) = executors(&inputs, &clock)?;
     let mut readiness: Vec<Arc<dyn ReadinessProbe>> = vec![
         Arc::clone(&audit) as Arc<dyn ReadinessProbe>,
@@ -102,7 +118,7 @@ pub async fn data_components(inputs: DataInputs<'_>) -> Result<DataComponents, S
         limits: Arc::new(Limits::new(inputs.limits, Arc::clone(&clock))),
         models: Arc::clone(&registry) as Arc<dyn ActiveModels>,
         registry,
-        publication: Arc::new(inputs.publications.state().clone()),
+        publication: Arc::clone(&inputs.publications) as Arc<dyn CurrentPublication>,
         compiler: Arc::new(SemanticCompiler),
         executors,
         receipts,
@@ -112,6 +128,26 @@ pub async fn data_components(inputs: DataInputs<'_>) -> Result<DataComponents, S
         business_time_zone: inputs.startup.business_time_zone.clone(),
         readiness,
     })
+}
+
+/// Adopts the publication `source` names at start-up, then watches its pointer in the
+/// background (SES-6.1, SES-6.2). The list of adoptions is kept in the durable place `durable`
+/// (SES-6.6).
+async fn adopt(
+    durable: &'static accipiter_storage::places::Place,
+    source: AdoptionSource,
+    publications: &Arc<Publications>,
+    services: AdoptionServices,
+) {
+    let list = AdoptionList::new(durable, source.catalog, source.environment);
+    let adopter = Arc::new(Adopter::new(
+        list,
+        Arc::clone(publications),
+        source.interval,
+        services,
+    ));
+    adopter.read().await;
+    adopter.watch();
 }
 
 /// The receipt signing key as a dependency of `/readyz` (API-9.2): it is read once at start-up,
