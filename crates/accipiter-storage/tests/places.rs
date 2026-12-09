@@ -526,3 +526,62 @@ fn eng_2_7_the_storage_interface_lists_by_prefix_in_order_and_reports_a_full_pla
     assert_eq!(full, Err(StoreError::Full));
     assert_eq!(full.unwrap_err().code().text(), "ACC_OPS_STORAGE_FULL");
 }
+
+#[test]
+fn ops_2_5_the_work_place_deletes_and_frees_the_bytes_of_the_object() {
+    let (root, places) = open_local("work-delete", 1_000);
+    let work = places.work();
+    block_on(work.create(&key("closed-sessions/a.json"), vec![1; 40])).unwrap();
+    assert_eq!(work.fill().used_bytes, 40);
+    block_on(work.delete(&key("closed-sessions/a.json"))).unwrap();
+    assert_eq!(
+        block_on(work.read(&key("closed-sessions/a.json"))).unwrap(),
+        None
+    );
+    assert!(!root.join("work/closed-sessions/a.json").exists());
+    assert_eq!(work.fill().used_bytes, 0);
+    block_on(work.delete(&key("closed-sessions/absent.json"))).unwrap();
+    block_on(work.create(&key("closed-sessions/b.json"), vec![2; 10])).unwrap();
+    block_on(accipiter_ports::WorkStore::delete(
+        work,
+        &key("closed-sessions/b.json"),
+    ))
+    .unwrap();
+    assert_eq!(work.fill().used_bytes, 0);
+}
+
+/// Tells, by the type alone, whether a place offers deletion: the method of `Deletes` applies
+/// only to a [`accipiter_ports::WorkStore`], and the one of `KeepsEverything` to any other type.
+struct Probe<T>(std::marker::PhantomData<T>);
+
+trait Deletes {
+    fn deletes(&self) -> bool {
+        true
+    }
+}
+
+impl<T: accipiter_ports::WorkStore> Deletes for Probe<T> {}
+
+trait KeepsEverything {
+    fn deletes(&self) -> bool {
+        false
+    }
+}
+
+impl<T> KeepsEverything for &Probe<T> {}
+
+#[test]
+fn ops_2_2_only_the_type_of_the_work_place_offers_deletion() {
+    use accipiter_storage::places::{Place, WorkPlace};
+    let (_, places) = open_local("only-work-deletes", 1_000);
+    let durable: &Place = places.durable();
+    let seals: &Place = places.seals();
+    let work: &WorkPlace = places.work();
+    let unchanged: &Place = places.place(PlaceKind::Work);
+    assert_eq!(durable.kind(), PlaceKind::Durable);
+    assert_eq!(seals.kind(), PlaceKind::Seals);
+    assert_eq!(work.kind(), PlaceKind::Work);
+    assert_eq!(unchanged.kind(), PlaceKind::Work);
+    assert!(!(&Probe::<Place>(std::marker::PhantomData)).deletes());
+    assert!(Probe::<WorkPlace>(std::marker::PhantomData).deletes());
+}

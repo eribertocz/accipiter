@@ -16,13 +16,14 @@ use super::error::StorageError;
 use super::local::LocalDirectory;
 use super::place::{Place, Store};
 use super::separation::{self, Resolved};
+use super::work::WorkPlace;
 
 /// The four open places (OPS-2).
 #[derive(Debug)]
 pub struct Places {
     durable: Place,
     seals: Place,
-    work: Place,
+    work: WorkPlace,
     local_temporary: Place,
 }
 
@@ -74,7 +75,7 @@ impl Places {
         Ok(Self {
             durable,
             seals,
-            work,
+            work: WorkPlace::new(work),
             local_temporary,
         })
     }
@@ -91,9 +92,9 @@ impl Places {
         &self.seals
     }
 
-    /// The work place.
+    /// The work place, the only one that deletes (OPS-2.2, OPS-2.5).
     #[must_use]
-    pub const fn work(&self) -> &Place {
+    pub const fn work(&self) -> &WorkPlace {
         &self.work
     }
 
@@ -103,13 +104,13 @@ impl Places {
         &self.local_temporary
     }
 
-    /// The place `kind`.
+    /// The place `kind`. The work place is returned without its deletion.
     #[must_use]
     pub const fn place(&self, kind: PlaceKind) -> &Place {
         match kind {
             PlaceKind::Durable => &self.durable,
             PlaceKind::Seals => &self.seals,
-            PlaceKind::Work => &self.work,
+            PlaceKind::Work => self.work.place(),
             PlaceKind::LocalTemporary => &self.local_temporary,
         }
     }

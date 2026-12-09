@@ -82,6 +82,14 @@ impl LocalDirectory {
         }
     }
 
+    /// Deletes the object at `key`; deleting a key with no object succeeds.
+    pub(super) fn delete(&self, key: &ObjectKey) -> io::Result<()> {
+        match fs::remove_file(self.path_of(key)) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
+    }
+
     /// The key text and size of every file under the directory, staging files excepted.
     pub(super) fn list(&self) -> io::Result<Vec<(String, u64)>> {
         let mut found = Vec::new();

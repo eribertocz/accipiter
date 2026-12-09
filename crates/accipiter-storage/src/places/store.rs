@@ -14,7 +14,7 @@ use super::place::Place;
 /// meet is the place being unreachable for the component, [`StoreError::Unavailable`]: a store
 /// that stops honoring a conditional write after the start-up probe (OPS-2.3) included, since
 /// the component cannot write through it.
-const fn store_error(error: &StorageError) -> StoreError {
+pub(super) const fn store_error(error: &StorageError) -> StoreError {
     match error {
         StorageError::Full { .. } => StoreError::Full,
         StorageError::Declaration(_)

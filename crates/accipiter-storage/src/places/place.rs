@@ -193,6 +193,21 @@ impl Place {
         Ok(entries)
     }
 
+    /// Deletes the object at `key` and frees its bytes from the cap. Only the work place calls it
+    /// ([`super::work::WorkPlace`], OPS-2.2).
+    pub(super) async fn delete_object(&self, key: &ObjectKey) -> Result<(), StorageError> {
+        let size = self.size_of(key).await?;
+        match &self.store {
+            Store::S3(bucket) => bucket
+                .delete(key.as_str())
+                .await
+                .map_err(|_| self.unavailable())?,
+            Store::Local(directory) => directory.delete(key).map_err(|_| self.unavailable())?,
+        }
+        self.cap.release(size);
+        Ok(())
+    }
+
     const fn unavailable(&self) -> StorageError {
         StorageError::Unavailable { place: self.kind }
     }

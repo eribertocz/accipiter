@@ -6,8 +6,9 @@
 //! `just object-storage`, which the `object-storage` job of CI calls after it starts the server
 //! and creates the bucket. The server is reached at `ACCIPITER_TEST_S3_ENDPOINT`, with the
 //! credentials `ACCIPITER_TEST_S3_ACCESS_KEY_ID` and `ACCIPITER_TEST_S3_SECRET_ACCESS_KEY`,
-//! which the job generates for the run. The seals, work and temporary places are local
-//! directories, so the seals place shares nothing with the durable bucket (OPS-2.1).
+//! which the job generates for the run. The work place is in the bucket `accipiter-work`, where
+//! deletion is checked (OPS-2.5). The seals and temporary places are local directories, so the
+//! seals place shares nothing with the buckets (OPS-2.1).
 
 #![cfg(test)]
 
@@ -26,6 +27,9 @@ use accipiter_storage::secrets::{SecretName, SecretsDirectory};
 
 /// The bucket the `object-storage` job creates for the durable place.
 const DURABLE_BUCKET: &str = "accipiter-durable";
+
+/// The bucket the `object-storage` job creates for the work place.
+const WORK_BUCKET: &str = "accipiter-work";
 
 fn block_on<F: Future>(future: F) -> F::Output {
     tokio::runtime::Builder::new_current_thread()
@@ -79,7 +83,8 @@ fn secrets(root: &Path) -> SecretsDirectory {
     SecretsDirectory::open(secrets).unwrap()
 }
 
-/// The places of one replica: the durable place in the real bucket, the others local.
+/// The places of one replica: the durable and work places in the real buckets, the others
+/// local.
 fn open_replica(name: &str) -> Places {
     let root = std::env::temp_dir().join(format!("accipiter-object-storage-{}", unique()));
     let secrets = secrets(&root);
@@ -108,7 +113,13 @@ fn open_replica(name: &str) -> Places {
             max_bytes,
         },
         seals: local("seals"),
-        work: local("work"),
+        work: PlaceDeclaration {
+            location: PlaceLocation::S3 {
+                bucket: BucketName::new(WORK_BUCKET).unwrap(),
+                credentials: SecretName::new("storage_durable").unwrap(),
+            },
+            max_bytes,
+        },
         local_temporary: LocalDeclaration {
             path: new_directory(&root, &format!("{name}-local_temp")),
             max_bytes,
@@ -223,4 +234,22 @@ fn ops_2_2_a_second_write_at_an_existing_key_is_rejected_by_the_real_store() {
     }
     let stored = block_on(durable.read(&record)).unwrap().unwrap();
     assert_eq!(stored.bytes, b"record-1");
+}
+
+#[test]
+#[ignore = "needs the S3-compatible server of `just object-storage`"]
+fn ops_2_5_the_work_place_deletes_in_its_bucket() {
+    let first = open_replica("work-1");
+    let second = open_replica("work-2");
+    let closed = key(&format!("tests/{}/closed-sessions/a.json", unique()));
+    let written = block_on(first.work().create(&closed, b"{}".to_vec())).unwrap();
+    assert!(
+        matches!(written, ConditionalWrite::Written(_)),
+        "{written:?}"
+    );
+    let listed = block_on(second.work().list(Some(&closed))).unwrap();
+    assert_eq!(listed.len(), 1);
+    block_on(second.work().delete(&closed)).unwrap();
+    assert_eq!(block_on(first.work().read(&closed)).unwrap(), None);
+    block_on(first.work().delete(&closed)).unwrap();
 }

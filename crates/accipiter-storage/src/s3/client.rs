@@ -1,4 +1,4 @@
-//! The S3 client of one bucket: put, conditional put, get, head and list (TEC-4.3).
+//! The S3 client of one bucket: put, conditional put, get, head, list and delete (TEC-4.3).
 //!
 //! Requests go through `hyper` over `rustls` with the `aws-lc-rs` provider, as the client of
 //! the identity issuers does (ENG-1.6). Each request is signed with Signature Version 4 at the
@@ -253,6 +253,21 @@ impl S3Bucket {
                 Some(next) => token = Some(next),
                 None => return Ok(objects),
             }
+        }
+    }
+
+    /// Deletes the object at `key`; deleting a key with no object succeeds.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::get`].
+    pub async fn delete(&self, key: &str) -> Result<(), S3Error> {
+        let response = self
+            .send(Method::DELETE, key, &[], Vec::new(), None)
+            .await?;
+        match response.status {
+            StatusCode::OK | StatusCode::NO_CONTENT | StatusCode::NOT_FOUND => Ok(()),
+            _ => Err(S3Error::Unavailable),
         }
     }
 

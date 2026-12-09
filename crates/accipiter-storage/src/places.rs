@@ -9,6 +9,8 @@
 //! `accipiter check --connect` (ADM-2.4a). [`probe_conditional_writes`] checks at start-up that
 //! the durable place honors "only if absent" (OPS-2.3).
 //!
+//! Only the work place deletes: it is a [`WorkPlace`], a type of its own (OPS-2.2, OPS-2.5).
+//!
 //! No failure carries a credential, an object content or a message of the store (ENG-3.10).
 
 mod cap;
@@ -21,6 +23,7 @@ mod place;
 mod probe;
 mod separation;
 mod store;
+mod work;
 
 pub use accipiter_ports::{ConditionalWrite, ObjectEntry, ObjectKey, StoredObject, Version};
 pub use cap::{Fill, MaxBytes};
@@ -33,3 +36,4 @@ pub use interface::ObjectPlace;
 pub use open::{Places, open_place};
 pub use place::Place;
 pub use probe::{PROBE_PREFIX, probe_conditional_writes};
+pub use work::WorkPlace;
