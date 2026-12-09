@@ -124,6 +124,14 @@ fn ops_1_6_serve_contacts_no_server_outside_the_closed_list() {
     .replace("https://127.0.0.1:9", &format!("https://{store_address}"))
     .replace("region = \"us-east-1\"\n", "region = \"us-east-1\"\npath_style = true\n");
     let scratch = Scratch::new("closed-list");
+    // The local place exists, so that the places are opened and the store is reached: the
+    // publication is adopted only after them (SES-6.2).
+    let local = scratch.path().join("local_temp");
+    std::fs::create_dir_all(&local).expect("the local place is created");
+    let configuration = configuration.replace(
+        "/var/lib/accipiter/tmp",
+        &local.to_string_lossy().replace('\\', "/"),
+    );
     scratch.write("accipiter.toml", &configuration);
     scratch.write_secrets();
     let program = installed(scratch.path(), true);

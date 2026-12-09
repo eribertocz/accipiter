@@ -2,7 +2,10 @@
 //!
 //! In 0.3.0 `mergus.catalog_url`, `mergus.credentials`, `mergus.environment`,
 //! `storage.s3.endpoint`, `storage.s3.region` and `secrets.directory`, which holds the
-//! credentials, are required (ADM-2.9).
+//! credentials, are required (ADM-2.9). From 0.4.0 the pointer is read every
+//! `sessions.publication_poll_seconds`, 30 by default (SES-6.1).
+
+use std::time::Duration;
 
 use accipiter_session::MergusEnvironment;
 use accipiter_storage::mergus::CatalogLocation;
@@ -25,6 +28,9 @@ const REQUIRED: [(&[&str], &str); 6] = [
     (&["secrets"], "directory"),
 ];
 
+/// `sessions.publication_poll_seconds` when it is absent (SES-6.1) **[Default]**.
+const DEFAULT_POLL_SECONDS: u64 = 30;
+
 /// The keys of the Mergus catalog every configuration of 0.3.0 declares (ADM-2.9), for tests.
 #[cfg(test)]
 pub const MERGUS_CATALOG: &str = "\n[mergus]\ncatalog_url = \"s3://mergus-catalog\"\n\
@@ -45,6 +51,8 @@ pub struct MergusSettings {
     pub environment: MergusEnvironment,
     /// `[storage.s3]`: how the catalog is reached (OPS-2.1).
     pub endpoint: S3Endpoint,
+    /// `sessions.publication_poll_seconds`: how often the pointer is read (SES-6.1).
+    pub poll_interval: Duration,
 }
 
 /// Every missing key of [`REQUIRED`], reported on its dotted key with `required` (ADM-2.9).
@@ -80,13 +88,35 @@ pub fn mergus(table: &Table, found: &mut Vec<Found>) -> Option<MergusSettings> {
     let environment =
         text("environment").map(|name| allowed(MergusEnvironment::new(name), "environment", found));
     let endpoint = endpoint(table, found);
+    let poll_interval = poll_interval(table, found);
     Some(MergusSettings {
         location: location??,
         credentials: credentials??,
         environment: environment??,
         endpoint: endpoint?,
+        poll_interval: poll_interval?,
     })
 }
+
+/// `sessions.publication_poll_seconds`: a whole number of seconds of at least 1, 30 when absent
+/// (SES-6.1); an integer below 1 is not allowed, and a value of another type is reported by the
+/// schema (ADM-2.11).
+fn poll_interval(table: &Table, found: &mut Vec<Found>) -> Option<Duration> {
+    let Some(value) = table_at(table, "sessions").and_then(|sessions| sessions.get(POLL_KEY))
+    else {
+        return Some(Duration::from_secs(DEFAULT_POLL_SECONDS));
+    };
+    let seconds = u64::try_from(value.as_integer()?)
+        .ok()
+        .filter(|seconds| *seconds >= 1);
+    if seconds.is_none() {
+        found.push((format!("sessions.{POLL_KEY}"), Problem::ValueNotAllowed));
+    }
+    seconds.map(Duration::from_secs)
+}
+
+/// The key of the interval between two reads of the pointer.
+const POLL_KEY: &str = "publication_poll_seconds";
 
 /// `value`; `None` is a value not allowed at `mergus.<key>`.
 fn allowed<T>(value: Option<T>, key: &str, found: &mut Vec<Found>) -> Option<T> {
@@ -193,11 +223,35 @@ mod tests {
         assert_eq!(parsed.environment.as_str(), "prod");
         assert_eq!(parsed.endpoint.endpoint(), "https://s3.test.example");
         assert!(parsed.endpoint.path_style());
+        assert_eq!(parsed.poll_interval, Duration::from_secs(30));
         let (virtual_hosted, _) = settings(&format!(
             "{CATALOG}{}",
             S3.replace("path_style = true\n", "")
         ));
         assert!(!virtual_hosted.unwrap().endpoint.path_style());
+    }
+
+    #[test]
+    fn ses_6_1_the_pointer_is_read_every_publication_poll_seconds() {
+        let (read, found) = settings(&format!(
+            "{CATALOG}{S3}[sessions]\npublication_poll_seconds = 5\n"
+        ));
+        assert_eq!(found, Vec::new());
+        assert_eq!(read.unwrap().poll_interval, Duration::from_secs(5));
+        for value in ["0", "-1"] {
+            let (read, found) = settings(&format!(
+                "{CATALOG}{S3}[sessions]\npublication_poll_seconds = {value}\n"
+            ));
+            assert_eq!(read, None, "{value}");
+            assert_eq!(
+                found,
+                [(
+                    "sessions.publication_poll_seconds".to_owned(),
+                    Problem::ValueNotAllowed
+                )],
+                "{value}"
+            );
+        }
     }
 
     #[test]

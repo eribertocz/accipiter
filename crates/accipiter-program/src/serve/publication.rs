@@ -1,109 +1,189 @@
-//! Adopting the publication of Mergus once, at start-up (SES-6.2, SES-6.3).
+//! Adopting the publications of Mergus: once at start-up, then at every read of the pointer,
+//! every `sessions.publication_poll_seconds` by the injected clock (SES-6.1 to SES-6.6).
 //!
-//! The pointer of `mergus.environment` is read from the Mergus catalog, then the manifest it
-//! names, checked against its contract, and the catalog documents; when a model is active, it is
-//! validated against the catalog state in Menura's strict mode. If any step fails, Accipiter
-//! still starts: the alarm `publication_rejected` is recorded with its reason (SES-6.4,
-//! OPS-5.7) and no publication is offered, so data requests receive
-//! `ACC_REC_NO_DATA_PUBLICATION` (REC-5.3).
+//! A read takes the pointer of `mergus.environment`; when it names a manifest other than the one
+//! offered, the publication is adopted with the steps of SES-6.2, in their order: the manifest,
+//! checked against its contract, and the catalog documents; the active model, when there is
+//! one, validated against the catalog state in Menura's strict mode (SES-6.3); then its entry in
+//! the list of adoptions (SES-6.6), and only then is it offered, in one step (SES-6.5). A failed
+//! adoption keeps the publication offered, raises exactly one alarm, `model_incompatible` or
+//! `publication_rejected`, with its reason (OPS-5.7), records the `system` event
+//! `publication_rejected` (AUD-3.5), and is tried again at the next read (SES-6.4). At start-up
+//! a failure still lets Accipiter start, and data requests receive
+//! `ACC_REC_NO_DATA_PUBLICATION` until a publication is adopted (REC-5.3).
 
-use std::path::Path;
-use std::sync::Arc;
+mod catalog;
 
-use accipiter_ports::{Clock, ReadOnlyStore};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use accipiter_ports::{
+    ActiveModelState, ActiveModels, AuditEvent, AuditTrail, Clock, MonotonicInstant, ObjectStore,
+    ReadOnlyStore, Status, SystemAction, SystemEvent,
+};
 use accipiter_semantic::validate_model;
 use accipiter_session::{
-    AdoptionFailure, MergusEnvironment, Publication, Publications, read_publication,
+    AdoptionFailure, AdoptionList, MergusEnvironment, Publication, Publications, read_manifest,
+    read_pointer,
 };
-use accipiter_storage::mergus::MergusCatalog;
-use accipiter_storage::secrets::SecretsDirectory;
 
-use super::ServeFailure;
-use super::secrets::failure;
-use crate::configuration::MergusSettings;
+pub use catalog::{Catalog, open_catalog};
 
-/// The alarm of a publication that is not adopted (ADM-6, SES-6.4).
-const PUBLICATION_REJECTED: &str = "publication_rejected";
+/// How often the background task asks whether a read of the pointer is due. The interval of
+/// the reads themselves is measured with the injected clock (ENG-4.2).
+const WAKE_INTERVAL: Duration = Duration::from_secs(1);
 
-/// Opens the Mergus catalog of `mergus`, with its credentials read from `secrets_directory`,
-/// and adopts its publication; there is no active model before the model registry (ADM-3).
-/// A catalog whose client cannot be built is a catalog that cannot be reached.
-///
-/// # Errors
-///
-/// [`ServeFailure::SecretsPermissions`] or [`ServeFailure::SecretInvalid`] when the credentials
-/// cannot be read from the secrets directory, as for every secret (OPS-4.1, OPS-4.1a).
-pub async fn adopt_configured(
-    mergus: &MergusSettings,
-    secrets_directory: Option<&Path>,
-    clock: Arc<dyn Clock>,
-) -> Result<Publications, ServeFailure> {
-    let directory = secrets_directory.ok_or(ServeFailure::SecretInvalid)?;
-    let secrets = SecretsDirectory::open(directory).map_err(|error| failure(&error))?;
-    let credentials = secrets
-        .s3_credentials(&mergus.credentials)
-        .map_err(|error| failure(&error))?;
-    let catalog = MergusCatalog::new(
-        mergus.location.clone(),
-        &mergus.endpoint,
-        credentials,
-        Arc::clone(&clock),
-    );
-    let publications = match &catalog {
-        Ok(catalog) => adopt(catalog, &mergus.environment, None, clock.as_ref()).await,
-        Err(_) => rejected(AdoptionFailure::CatalogUnavailable),
-    };
-    Ok(publications)
+/// Where the publications are adopted from: the Mergus catalog, the environment whose pointer is
+/// read, and how often (SES-6.1).
+pub struct AdoptionSource {
+    /// The Mergus catalog.
+    pub catalog: Catalog,
+    /// `mergus.environment`.
+    pub environment: MergusEnvironment,
+    /// `sessions.publication_poll_seconds`.
+    pub interval: Duration,
 }
 
-/// Adopts the publication the pointer of `environment` names in `catalog`, validating
-/// `active_model` against it when a model is active, at the time of `clock` (SES-6.2). A
-/// failure records the alarm and leaves no publication adopted.
-pub async fn adopt<R: ReadOnlyStore>(
-    catalog: &R,
-    environment: &MergusEnvironment,
-    active_model: Option<&[u8]>,
-    clock: &dyn Clock,
-) -> Publications {
-    match adoptable(catalog, environment, active_model).await {
-        Ok(publication) => {
-            let mut publications = Publications::new();
-            publications.adopt(publication, clock.now_utc());
-            publications
+/// What an adoption reads and writes besides the catalog and the list.
+pub struct AdoptionServices {
+    /// The active model, validated against each new publication (SES-6.2).
+    pub models: Arc<dyn ActiveModels>,
+    /// The audit log, where a failed adoption is recorded (AUD-3.5).
+    pub audit: Arc<dyn AuditTrail>,
+    /// The injected clock: the time of an adoption and of each read (ENG-4.2).
+    pub clock: Arc<dyn Clock>,
+}
+
+/// The adoption of the publications of one environment by one replica.
+pub struct Adopter<S, C> {
+    list: AdoptionList<S, C>,
+    publications: Arc<Publications>,
+    services: AdoptionServices,
+    interval: Duration,
+    last_read: Mutex<Option<MonotonicInstant>>,
+}
+
+impl<S: ObjectStore, C: ReadOnlyStore> Adopter<S, C> {
+    /// The adoption into `publications` of what `list` names in its catalog, read every
+    /// `interval`, with `services`.
+    pub fn new(
+        list: AdoptionList<S, C>,
+        publications: Arc<Publications>,
+        interval: Duration,
+        services: AdoptionServices,
+    ) -> Self {
+        Self {
+            list,
+            publications,
+            services,
+            interval,
+            last_read: Mutex::new(None),
         }
-        Err(failure) => rejected(failure),
+    }
+
+    /// Reads the pointer when `interval` has passed since the last read, by the injected clock,
+    /// or when it was never read (SES-6.1).
+    pub async fn read_when_due(&self) {
+        let now = self.services.clock.now_monotonic();
+        let due = self
+            .last_read
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_none_or(|last| now.duration_since(last) >= self.interval);
+        if due {
+            self.read().await;
+        }
+    }
+
+    /// Reads the pointer now and adopts the publication it names when it is new (SES-6.1,
+    /// SES-6.2); a failure is handled as SES-6.4 states.
+    pub async fn read(&self) {
+        let now = self.services.clock.now_monotonic();
+        *self
+            .last_read
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(now);
+        if let Err(failure) = self.adopt_named().await {
+            self.reject(failure).await;
+        }
+    }
+
+    /// Adopts the publication the pointer names, unless it is the one offered.
+    async fn adopt_named(&self) -> Result<(), AdoptionFailure> {
+        let catalog = self.list.catalog();
+        let named = read_pointer(catalog, self.list.environment()).await?;
+        if self.publications.manifest_id().as_ref() == Some(&named) {
+            return Ok(());
+        }
+        let publication = read_manifest(catalog, &named).await?;
+        self.validate(&publication).await?;
+        let adopted_at = self.services.clock.now_utc();
+        let entry = self.list.record(&publication, adopted_at).await?;
+        self.publications.adopt(publication, entry.adopted_at());
+        Ok(())
+    }
+
+    /// Validates the active model, if any, against the catalog state of `publication`, in
+    /// Menura's strict mode (SES-6.3).
+    async fn validate(&self, publication: &Publication) -> Result<(), AdoptionFailure> {
+        let active = self
+            .services
+            .models
+            .active_model()
+            .await
+            .map_err(|_| AdoptionFailure::ActiveModelUnreadable)?;
+        match active {
+            ActiveModelState::None => Ok(()),
+            ActiveModelState::Active(model) => {
+                validate_model(model.content(), &publication.catalog)
+                    .map(|_valid| ())
+                    .map_err(|_| AdoptionFailure::ModelInvalid)
+            }
+        }
+    }
+
+    /// Raises the one alarm of `failure` and records the `system` event `publication_rejected`
+    /// (SES-6.4, AUD-3.5). A record the audit log does not confirm is reported as a technical
+    /// event: the publication offered stays as it is either way.
+    async fn reject(&self, failure: AdoptionFailure) {
+        record_alarm(failure);
+        let event = AuditEvent::System(SystemEvent {
+            action: SystemAction::PublicationRejected,
+            status: Status::Ok,
+        });
+        if self.services.audit.record(&event).await.is_err() {
+            tracing::warn!(
+                event = "publication_rejected",
+                reason = "the audit log did not confirm the record"
+            );
+        }
     }
 }
 
-/// The publication, read whole and checked, with the active model valid against it.
-async fn adoptable<R: ReadOnlyStore>(
-    catalog: &R,
-    environment: &MergusEnvironment,
-    active_model: Option<&[u8]>,
-) -> Result<Publication, AdoptionFailure> {
-    let publication = read_publication(catalog, environment).await?;
-    if let Some(model) = active_model {
-        validate_model(model, &publication.catalog).map_err(|_| AdoptionFailure::ModelInvalid)?;
+impl<S: ObjectStore + 'static, C: ReadOnlyStore + 'static> Adopter<S, C> {
+    /// Reads the pointer in the background whenever a read is due, until the runtime stops
+    /// (SES-6.1).
+    pub fn watch(self: Arc<Self>) {
+        drop(tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(WAKE_INTERVAL).await;
+                self.read_when_due().await;
+            }
+        }));
     }
-    Ok(publication)
 }
 
-/// No publication adopted, after recording the alarm with the reason of `failure`.
-fn rejected(failure: AdoptionFailure) -> Publications {
-    record_alarm(failure);
-    Publications::new()
-}
-
-/// Records the alarm `publication_rejected`: the metric `accipiter_alarms_total` with the label
-/// `type`, and a technical event with the fixed reason (OPS-5.7, SES-6.4).
+/// Records the alarm of `failure`: the metric `accipiter_alarms_total` with the label `type`,
+/// and a technical event with the fixed reason (OPS-5.7, SES-6.4).
 fn record_alarm(failure: AdoptionFailure) {
+    let alarm = failure.alarm();
     tracing::info!(
         target: "accipiter::metric",
         metric = "accipiter_alarms_total",
-        "type" = PUBLICATION_REJECTED,
+        "type" = alarm,
         value = 1_u64
     );
-    tracing::warn!(alarm = PUBLICATION_REJECTED, reason = failure.reason());
+    tracing::warn!(alarm, reason = failure.reason());
 }
 
 #[cfg(test)]

@@ -1,16 +1,17 @@
-//! `accipiter serve`: the observability, the adoption of the publication, the real components,
+//! `accipiter serve`: the observability, the adoption of the publications, the real components,
 //! the API door, and the wait for the stop signal (ADM-2.12, API-1.4, API-2.2, IDN-9, IDN-12.4,
-//! OPS-1, OPS-5, SES-6.2).
+//! OPS-1, OPS-5, SES-6.1, SES-6.2).
 //!
 //! The start-up runs in this order: the worker binary next to the main one (OPS-1.1), the
-//! adoption of the publication (SES-6.2), then [`start_serving`]: the warning of development
-//! mode, the places and their probe of conditional writes (OPS-2.1, OPS-2.3), the clock check
-//! against the issuers (OPS-1.4), the real components of the request path wired into the core
-//! (ENG-2.2), and the door.
+//! Mergus catalog, then [`start_serving`]: the warning of development mode, the places and their
+//! probe of conditional writes (OPS-2.1, OPS-2.3), the clock check against the issuers
+//! (OPS-1.4), the real components of the request path wired into the core (ENG-2.2), among them
+//! the first adoption of the publication and the periodic read of the pointer (SES-6.1,
+//! SES-6.2), and the door.
 
 mod clock;
 pub mod data;
-mod publication;
+pub mod publication;
 mod secrets;
 
 use std::future::{Future, poll_fn};
@@ -160,7 +161,8 @@ fn telemetry(endpoint: Option<&OtlpEndpoint>) -> Result<Telemetry, ServeFailure>
 }
 
 /// Serves on a runtime of its own until SIGINT (Ctrl-C on Windows). The worker binary is
-/// checked first (OPS-1.1); the publication is adopted once, before the door starts (SES-6.2).
+/// checked first (OPS-1.1); the first publication is adopted before the door starts, and the
+/// pointer is read again every `sessions.publication_poll_seconds` (SES-6.1, SES-6.2).
 fn serve_until_signal(configuration: Configuration) -> Result<(), ServeFailure> {
     let main = std::env::current_exe().map_err(|_| ServeFailure::WorkerMissing)?;
     let worker = data::worker_program(&main)?;
@@ -170,13 +172,19 @@ fn serve_until_signal(configuration: Configuration) -> Result<(), ServeFailure> 
         .map_err(|_| ServeFailure::Runtime)
         .and_then(|runtime| {
             runtime.block_on(async {
-                let publications = publication::adopt_configured(
+                let catalog = publication::open_catalog(
                     &configuration.mergus,
                     configuration.secrets_directory.as_deref(),
                     Arc::new(SystemClock::new()),
-                )
-                .await?;
-                let door = start_serving(configuration, &publications, worker).await?;
+                )?;
+                let adoption = publication::AdoptionSource {
+                    catalog,
+                    environment: configuration.mergus.environment.clone(),
+                    interval: configuration.mergus.poll_interval,
+                };
+                let publications = Arc::new(Publications::new());
+                let door =
+                    start_serving(configuration, publications, Some(adoption), worker).await?;
                 until_stopped(door, async {
                     tokio::signal::ctrl_c()
                         .await
@@ -187,8 +195,9 @@ fn serve_until_signal(configuration: Configuration) -> Result<(), ServeFailure> 
         })
 }
 
-/// Builds the real components over the places and the adopted publication `publications`,
-/// with the worker binary `worker`, and starts the door. In development mode it first writes
+/// Builds the real components over the places and the publication offered `publications`,
+/// adopting from `adoption` when there is one (SES-6.2), with the worker binary `worker`, and
+/// starts the door. In development mode it first writes
 /// the warning of IDN-12.4 on standard error. The places are kept for as long as the program
 /// runs (OPS-1.2: nothing irreplaceable is on the replica).
 ///
@@ -198,7 +207,8 @@ fn serve_until_signal(configuration: Configuration) -> Result<(), ServeFailure> 
 /// cannot listen.
 pub async fn start_serving(
     configuration: Configuration,
-    publications: &Publications,
+    publications: Arc<Publications>,
+    adoption: Option<publication::AdoptionSource>,
     worker: PathBuf,
 ) -> Result<Option<ApiDoor>, ServeFailure> {
     let Configuration {
@@ -234,6 +244,7 @@ pub async fn start_serving(
         places,
         secrets: &secrets,
         publications,
+        adoption,
         worker,
     };
     let path = QueryPath::new(first_stages, data::data_components(inputs).await?);

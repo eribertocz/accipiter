@@ -85,7 +85,7 @@ pub(super) fn worker_binary() -> Option<PathBuf> {
 
 /// The adopted publication of the model: its catalog documents, and its two tables read live
 /// from the `DuckDB` file `database`.
-fn publications(model: &Path, database: &Path) -> Publications {
+fn publications(model: &Path, database: &Path) -> Arc<Publications> {
     let table = |physical: &str| ManifestTable {
         physical: physical.to_owned(),
         engine: "duckdb".to_owned(),
@@ -103,9 +103,9 @@ fn publications(model: &Path, database: &Path) -> Publications {
         readable_until: UtcTimestamp::from_unix_nanoseconds(i128::from(i64::MAX)),
         tables: vec![table("shop.orders"), table("shop.customers")],
     };
-    let mut publications = Publications::new();
+    let publications = Publications::new();
     publications.adopt(publication, UtcTimestamp::from_unix_nanoseconds(0));
-    publications
+    Arc::new(publications)
 }
 
 /// Fills the `DuckDB` file of the model's data and registers and activates the model in the
@@ -167,7 +167,7 @@ impl Replica {
     /// Starts `serve` with `configuration` over `publications`.
     pub(super) fn start(
         configuration: Configuration,
-        publications: Publications,
+        publications: Arc<Publications>,
         worker: PathBuf,
     ) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
@@ -179,7 +179,7 @@ impl Replica {
                 .build()
                 .unwrap();
             runtime.block_on(async move {
-                let door = start_serving(configuration, &publications, worker)
+                let door = start_serving(configuration, publications, None, worker)
                     .await
                     .unwrap();
                 sender
@@ -266,12 +266,12 @@ pub(super) fn header<'a>(headers: &'a str, name: &str) -> Option<&'a str> {
 }
 
 /// The replica of the tests and its durable directory, or `None` when an input is absent.
-pub(super) fn serving(name: &str) -> Option<(Configuration, Publications, PathBuf)> {
+pub(super) fn serving(name: &str) -> Option<(Configuration, Arc<Publications>, PathBuf)> {
     let (model, worker) = (conformance_model()?, worker_binary()?);
     let mut configuration = configuration(name, DEVELOPMENT);
     configuration.startup.sources = BTreeSet::from([DATA_SOURCE.to_owned()]);
     let staged = publications(&model, Path::new("unused"));
-    let database = prepare(&model, &configuration, staged.state());
+    let database = prepare(&model, &configuration, &staged.state());
     Some((configuration, publications(&model, &database), worker))
 }
 
