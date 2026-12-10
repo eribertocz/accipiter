@@ -165,7 +165,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | EXC-7 | [`executors/clickhouse.md`](executors/clickhouse.md) | EXC-7.1, EXC-7.2, EXC-7.3 |
 | EXD-1 | [`executors/duckdb-workers.md`](executors/duckdb-workers.md) | EXD-1.1, EXD-1.2, EXD-1.3, EXD-1.4, EXD-1.5, EXD-1.6, EXD-1.7 |
 | EXD-2 | [`executors/duckdb.md`](executors/duckdb.md) | EXD-2.1, EXD-2.2, EXD-2.3, EXD-2.4, EXD-2.5 |
-| EXD-3 | [`executors/duckdb.md`](executors/duckdb.md) | EXD-3.1, EXD-3.2, EXD-3.2a, EXD-3.3, EXD-3.4, EXD-3.5, EXD-3.6 |
+| EXD-3 | [`executors/duckdb.md`](executors/duckdb.md) | EXD-3.1, EXD-3.2, EXD-3.2a, EXD-3.3, EXD-3.4, EXD-3.5, EXD-3.5a, EXD-3.6 |
 | EXD-4 | [`executors/duckdb.md`](executors/duckdb.md) | EXD-4.1, EXD-4.2, EXD-4.3, EXD-4.4, EXD-4.5, EXD-4.6, EXD-4.7, EXD-4.8, EXD-4.9, EXD-4.10, EXD-4.11, EXD-4.12, EXD-4.13 |
 | EXD-5 | [`executors/duckdb.md`](executors/duckdb.md) | EXD-5.1, EXD-5.2, EXD-5.3, EXD-5.4, EXD-5.5, EXD-5.6, EXD-5.7 |
 | EXD-6 | [`executors/duckdb.md`](executors/duckdb.md) | EXD-6.1, EXD-6.2, EXD-6.3, EXD-6.4, EXD-6.5, EXD-6.6, EXD-6.7 |
