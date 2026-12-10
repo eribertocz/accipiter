@@ -129,7 +129,8 @@ impl Preparation {
     }
 
     /// The settings given to the engine when it is opened, before any statement: no automatic
-    /// installation or loading of extensions (EXD-2.3), and the memory cap, the threads, the
+    /// installation or loading of extensions (EXD-2.3), no secrets stored on disk, so that the
+    /// engine never reads or writes a secret directory (EXD-4.3), and the memory cap, the threads, the
     /// temporary directory and its maximum size of the lane (EXD-3.1). None of them changes a
     /// result (EXD-3.4).
     #[must_use]
@@ -140,6 +141,7 @@ impl Preparation {
             ("autoload_known_extensions", "false".to_owned()),
             ("allow_community_extensions", "false".to_owned()),
             ("allow_unsigned_extensions", "false".to_owned()),
+            ("allow_persistent_secrets", "false".to_owned()),
             ("memory_limit", format!("{}B", resources.memory_bytes)),
             ("threads", resources.threads.to_string()),
             (
@@ -250,6 +252,12 @@ mod tests {
         ] {
             assert!(settings.contains(&(name, "false".to_owned())), "{name}");
         }
+    }
+
+    #[test]
+    fn exd_4_3_no_secret_is_stored_on_disk() {
+        let settings = preparation().opening_settings();
+        assert!(settings.contains(&("allow_persistent_secrets", "false".to_owned())));
     }
 
     #[test]
