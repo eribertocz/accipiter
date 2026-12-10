@@ -1,7 +1,9 @@
 //! `DuckDB` executor and its worker processes (EXD-1 to EXD-6, EXD-8).
 //!
 //! The engine is compiled into the binary at the version Menura pins, with the extensions of
-//! EXD-2.4 only ([`EXPECTED_ENGINE_VERSION`], [`EXTENSIONS`]). It runs in worker processes, the
+//! EXD-2.4 only ([`EXPECTED_ENGINE_VERSION`], [`EXTENSIONS`]): `icu` and `parquet` compiled into
+//! the engine, and the signed `ducklake` extension of the `DuckDB` project embedded in the binary
+//! and checked against its pinned SHA-256 before it is loaded. It runs in worker processes, the
 //! `accipiter-worker` binary, each with its own engine and one query at a time
 //! ([`WorkerPool`], EXD-1.1, EXD-1.2), or inside the main process in single-process mode
 //! ([`InProcessEngine`], EXD-1.6). A worker process receives only what EXD-1.3 lists
@@ -19,6 +21,7 @@
 
 mod channel;
 mod con4;
+mod embedded;
 mod engine;
 mod engine_error;
 mod failure;

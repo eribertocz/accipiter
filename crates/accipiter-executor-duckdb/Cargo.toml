@@ -11,10 +11,14 @@ publish.workspace = true
 accipiter-contracts.workspace = true
 accipiter-ports.workspace = true
 arrow.workspace = true
+aws-lc-rs.workspace = true
 duckdb.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
+
+[build-dependencies]
+aws-lc-rs.workspace = true
 
 [features]
 # Test data for the tests of `accipiter-worker` only (`fixtures`); never enabled by the program.

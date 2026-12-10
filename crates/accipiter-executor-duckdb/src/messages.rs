@@ -103,7 +103,8 @@ pub struct Started {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StartRefusal {
-    /// Its engine is not the expected version (EXD-2.2).
+    /// Its engine is not the expected version (EXD-2.2), or an extension embedded in the binary
+    /// does not have its pinned SHA-256 (EXD-2.4).
     EngineVersion,
     /// The engine could not be opened or prepared (EXD-3).
     Preparation,

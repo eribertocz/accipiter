@@ -3,8 +3,9 @@
 
 run := "python3 scripts/ci/run.py"
 
-# Run every check, in order, and fail if any of them fails.
-check:
+# Run every check, in order, and fail if any of them fails. The signed `ducklake` extension is
+# fetched first, since every check that compiles needs it (EXD-2.4).
+check: ducklake
     #!/usr/bin/env bash
     status=0
     for name in format lint unsafe size test dependencies dependency-graph contracts fingerprint-reference spec-structure rule-coverage error-registry boundaries openapi; do
@@ -12,12 +13,58 @@ check:
     done
     exit "$status"
 
+# The signed `ducklake` extension of the DuckDB project for this platform, or for `platform`
+# (`linux_amd64`, `osx_amd64`, `osx_arm64` or `windows_amd64`), fetched from the address that
+# `crates/accipiter-executor-duckdb/ducklake.pins` pins, decompressed, checked against its
+# pinned SHA-256 and written to `extensions/<platform>/` (EXD-2.4, decision 0096). Any
+# difference fails. It runs before compilation: the build never downloads anything. A file
+# already there with the pinned hash is kept.
+ducklake platform="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    platform="{{platform}}"
+    if [ -z "$platform" ]; then
+        case "$(uname -s)-$(uname -m)" in
+            Linux-x86_64) platform=linux_amd64 ;;
+            Darwin-x86_64) platform=osx_amd64 ;;
+            Darwin-arm64) platform=osx_arm64 ;;
+            MINGW*-x86_64 | MSYS*-x86_64 | CYGWIN*-x86_64) platform=windows_amd64 ;;
+            *) echo "FAIL ducklake ($(uname -s)-$(uname -m) is not a platform of TEC-1.5)"; exit 1 ;;
+        esac
+    fi
+    read -r pinned address < <(awk -v platform="$platform" '$1 == platform { print $2, $3 }' crates/accipiter-executor-duckdb/ducklake.pins)
+    if [ -z "${pinned:-}" ] || [ -z "${address:-}" ]; then
+        echo "FAIL ducklake (no pin for $platform)"
+        exit 1
+    fi
+    sha256() { if command -v sha256sum > /dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d ' ' -f 1; }
+    target="extensions/$platform/ducklake.duckdb_extension"
+    if [ -f "$target" ] && [ "$(sha256 "$target")" = "$pinned" ]; then
+        echo "ok ducklake"
+        exit 0
+    fi
+    mkdir -p "extensions/$platform"
+    rm -f "$target" "$target.part"
+    if ! curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$address" | gzip -dc > "$target.part"; then
+        rm -f "$target.part"
+        echo "FAIL ducklake (cannot fetch $address)"
+        exit 1
+    fi
+    found="$(sha256 "$target.part")"
+    if [ "$found" != "$pinned" ]; then
+        rm -f "$target.part"
+        echo "FAIL ducklake ($platform: SHA-256 $found, pinned $pinned)"
+        exit 1
+    fi
+    mv "$target.part" "$target"
+    echo "ok ducklake"
+
 # Code format (ENG-3.3).
 format:
     @{{run}} format "cargo fmt --all --check"
 
 # Lints as errors (ENG-3.2 to ENG-3.5, TEC-1.4), and actions pinned by full hash (CIN-1.3).
-lint:
+lint: ducklake
     @{{run}} lint "cargo clippy --locked --all-targets -- -D warnings" "python3 scripts/ci/check_workflows.py"
 
 # Every crate root forbids unsafe code (ENG-3.1, TEC-1.3).
@@ -29,7 +76,7 @@ size:
     @{{run}} size "python3 scripts/ci/check_size.py"
 
 # Rust tests and the unit tests of the checks. The upstream test data is fetched first.
-test: upstream
+test: ducklake upstream
     @{{run}} test "cargo test --locked --all-targets" "python3 scripts/ci/tests/run_tests.py"
 
 # The upstream test data at the pinned commits, in `target/upstream/<project>/<commit>/`
@@ -43,7 +90,7 @@ upstream:
 # and matches. Without the upstream data or a build of Menura it prints one skip line, or fails
 # when `CI` is set. CI runs it on every change, so on every change of Menura, of DuckDB or of
 # the Rust client (EXD-8.2).
-fidelity: upstream
+fidelity: ducklake upstream
     @python3 scripts/ci/fidelity_plans.py
     @{{run}} fidelity "cargo test --locked -p accipiter-worker --test fidelity -- --ignored --nocapture"
 
@@ -57,7 +104,7 @@ dependency-graph:
 
 # Contract schemas, examples, types and versions (CON-1.1 to CON-1.5, TEC-4). Changed schemas are
 # compared with the merge base of `HEAD` and `CONTRACTS_BASE` (default `origin/main`).
-contracts:
+contracts: ducklake
     @{{run}} contracts "python3 scripts/check_examples.py" "cargo test --locked -p accipiter-contracts" "python3 scripts/ci/check_contract_versions.py --base {{env_var_or_default("CONTRACTS_BASE", "origin/main")}}"
 
 # The reference implementation of `acc-fp1` reproduces every vector of
@@ -85,7 +132,7 @@ error-registry:
 # The conformance suite (CFS-6): every case, or the one whose `id` is given (CFS-6.2). The test
 # manifests are checked for provenance first (CFS-2.2). One line per case and a count line; only
 # failures print detail.
-conformance *id:
+conformance *id: ducklake
     @{{run}} manifest-provenance "python3 scripts/ci/check_manifest_provenance.py"
     @cargo run --quiet --locked -p accipiter-conformance -- {{id}}
 
@@ -96,7 +143,7 @@ conformance *id:
 # the containers are always started. After the check, one `observed` line per real token gives
 # its `typ` and the names of its header members and claims, never a value; a failure of that
 # report fails the recipe.
-identity-providers:
+identity-providers: ducklake
     #!/usr/bin/env bash
     set -uo pipefail
     running="$(docker inspect --format '{{{{.State.Running}}' accipiter-keycloak accipiter-hydra 2>/dev/null | grep -c '^true$')"
@@ -130,7 +177,7 @@ identity-providers:
 # and reads the address and the credentials of the server from `ACCIPITER_TEST_S3_ENDPOINT`,
 # `ACCIPITER_TEST_S3_ACCESS_KEY_ID` and `ACCIPITER_TEST_S3_SECRET_ACCESS_KEY`. Otherwise it prints one skip line, or fails when `CI`
 # is set, since in CI the container is always started.
-object-storage: upstream
+object-storage: ducklake upstream
     #!/usr/bin/env bash
     set -uo pipefail
     running="$(docker inspect --format '{{{{.State.Running}}' accipiter-object-storage 2>/dev/null)"
@@ -152,7 +199,7 @@ traceability:
 
 # The release assets of this platform in `target/release-assets/`, and the check of their list
 # (CIN-4.3). It publishes nothing. Needs `cargo-cyclonedx` 0.5.10, as `release.yml` pins it.
-release-dry-run:
+release-dry-run: ducklake
     #!/usr/bin/env bash
     set -euo pipefail
     assets=target/release-assets

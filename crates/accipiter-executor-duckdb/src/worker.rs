@@ -51,7 +51,9 @@ pub fn serve(input: &mut (impl Read + Send), output: &mut impl Write) -> WorkerE
     }
     let mut engine = match Engine::open(&start.preparation, &start.expected_engine_version) {
         Ok(engine) => engine,
-        Err(OpenFailure::EngineVersion(_)) => return refuse(output, StartRefusal::EngineVersion),
+        Err(OpenFailure::EngineVersion(_) | OpenFailure::ExtensionHash) => {
+            return refuse(output, StartRefusal::EngineVersion);
+        }
         Err(OpenFailure::Preparation) => return refuse(output, StartRefusal::Preparation),
     };
     let started = engine.version().map(|engine_version| Started {

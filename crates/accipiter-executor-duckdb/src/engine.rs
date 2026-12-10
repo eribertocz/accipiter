@@ -2,11 +2,13 @@
 //! version (EXD-2.2), and prepared in the order of EXD-3.2 on an in-memory database in which
 //! nothing is created (EXD-3.6).
 
+use std::path::Path;
 use std::sync::Arc;
 
 use arrow::array::RecordBatch;
 use duckdb::{Config, Connection, InterruptHandle, params_from_iter};
 
+use crate::embedded::WriteFailure;
 use crate::engine_error::classify_engine_error;
 use crate::messages::{QueryFailure, WorkerQuery};
 use crate::parameters::bound_values;
@@ -24,6 +26,9 @@ pub const EXPECTED_ENGINE_VERSION: &str = "v2.0.0";
 pub enum OpenFailure {
     /// The engine is not the expected version; it carries the version it reports (EXD-2.2).
     EngineVersion(String),
+    /// An extension embedded in the binary does not have its pinned SHA-256 once written: like
+    /// another engine version, the worker does not start (`ACC_EXD_ENGINE_VERSION`, EXD-2.4).
+    ExtensionHash,
     /// The engine could not be opened or a step of its preparation failed (EXD-3).
     Preparation,
 }
@@ -66,12 +71,17 @@ impl Engine {
             return Err(OpenFailure::EngineVersion(version));
         }
         for step in preparation.steps() {
-            engine
-                .connection
-                .execute_batch(&statement(&step))
-                .map_err(|_| OpenFailure::Preparation)?;
+            engine.run(&step, preparation.temporary_directory())?;
         }
         Ok(engine)
+    }
+
+    /// Runs one step of EXD-3.2 (see [`statement`]).
+    fn run(&self, step: &Step, temporary_directory: &Path) -> Result<(), OpenFailure> {
+        let sql = statement(step, temporary_directory)?;
+        self.connection
+            .execute_batch(&sql)
+            .map_err(|_| OpenFailure::Preparation)
     }
 
     /// The version the engine reports.
@@ -167,18 +177,30 @@ pub enum ExecutionStop<E> {
     Delivery(E),
 }
 
-/// The statement of one step of EXD-3.2. Only the directories of the configuration enter its
-/// text, as string literals; no value of a request ever does (REC-1.3, EXD-5.1).
-fn statement(step: &Step) -> String {
-    match step {
+/// The statement of one step of EXD-3.2. An embedded extension is first written to
+/// `temporary_directory` and checked against its pinned SHA-256, then loaded from that file
+/// (EXD-2.4). Only the directories of the configuration and that file enter the text, as string
+/// literals; no value of a request ever does (REC-1.3, EXD-5.1).
+fn statement(step: &Step, temporary_directory: &Path) -> Result<String, OpenFailure> {
+    Ok(match step {
         Step::Load(name) => format!("LOAD {name}"),
+        Step::LoadEmbedded(extension) => {
+            let path =
+                extension
+                    .write_checked(temporary_directory)
+                    .map_err(|failure| match failure {
+                        WriteFailure::Hash => OpenFailure::ExtensionHash,
+                        WriteFailure::Io => OpenFailure::Preparation,
+                    })?;
+            format!("LOAD {}", literal(&path.to_string_lossy()))
+        }
         Step::AllowDirectories(directories) => {
             let list: Vec<String> = directories.iter().map(|path| literal(path)).collect();
             format!("SET allowed_directories = [{}]", list.join(", "))
         }
         Step::DisableExternalAccess => "SET enable_external_access = false".to_owned(),
         Step::LockConfiguration => "SET lock_configuration = true".to_owned(),
-    }
+    })
 }
 
 /// `text` as an SQL string literal: between single quotes, each single quote doubled.

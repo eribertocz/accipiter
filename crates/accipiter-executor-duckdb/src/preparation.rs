@@ -6,9 +6,14 @@ use std::path::{MAIN_SEPARATOR, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-/// The extensions compiled into the engine of 0.3.0, the closed list of EXD-2.4. They are
-/// loaded while the connection is prepared and never downloaded (EXD-2.3).
-pub const EXTENSIONS: [&str; 2] = ["icu", "parquet"];
+use crate::embedded::{DUCKLAKE, EmbeddedExtension};
+
+/// The closed list of extensions of EXD-2.4 from 0.4.0. They are loaded while the connection is
+/// prepared and never downloaded (EXD-2.3).
+pub const EXTENSIONS: [&str; 3] = ["icu", "parquet", "ducklake"];
+
+/// The extensions of [`EXTENSIONS`] compiled into the engine.
+const COMPILED_EXTENSIONS: [&str; 2] = ["icu", "parquet"];
 
 /// The resources of one worker process, from the configuration of its lane (EXD-3.1, LIM-1.1):
 /// `worker_memory`, `worker_threads` and `worker_temp`.
@@ -141,7 +146,11 @@ impl Preparation {
     /// reads them, inside the allowed directories (EXD-4.8): attaching changes no setting.
     #[must_use]
     pub fn steps(&self) -> Vec<Step> {
-        let mut steps: Vec<Step> = EXTENSIONS.iter().map(|name| Step::Load(name)).collect();
+        let mut steps: Vec<Step> = COMPILED_EXTENSIONS
+            .iter()
+            .map(|name| Step::Load(name))
+            .collect();
+        steps.push(Step::LoadEmbedded(DUCKLAKE));
         steps.push(Step::AllowDirectories(self.allowed_directories()));
         steps.push(Step::DisableExternalAccess);
         steps.push(Step::LockConfiguration);
@@ -152,8 +161,11 @@ impl Preparation {
 /// One step of the preparation of EXD-3.2.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Step {
-    /// Load one extension compiled into the binary (EXD-2.4).
+    /// Load one extension compiled into the engine (EXD-2.4).
     Load(&'static str),
+    /// Write one extension embedded in the binary to the temporary directory, check its
+    /// SHA-256 and load it from that file, with the signature check on (EXD-2.4).
+    LoadEmbedded(EmbeddedExtension),
     /// Set `allowed_directories` to these directories.
     AllowDirectories(Vec<String>),
     /// Set `enable_external_access = false`.
@@ -182,6 +194,7 @@ mod tests {
             vec![
                 Step::Load("icu"),
                 Step::Load("parquet"),
+                Step::LoadEmbedded(DUCKLAKE),
                 Step::AllowDirectories(vec![
                     format!("/data/gold{sep}"),
                     "s3://bucket/prefix/".to_owned(),
@@ -225,7 +238,7 @@ mod tests {
     }
 
     #[test]
-    fn exd_2_4_the_extensions_of_0_3_0() {
-        assert_eq!(EXTENSIONS, ["icu", "parquet"]);
+    fn exd_2_4_the_extensions_of_0_4_0() {
+        assert_eq!(EXTENSIONS, ["icu", "parquet", "ducklake"]);
     }
 }

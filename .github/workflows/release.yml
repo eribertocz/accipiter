@@ -100,8 +100,8 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
       - name: Install the pinned Rust toolchain
         run: cargo --version
-      - name: Install cargo-cyclonedx
-        run: cargo install --locked "cargo-cyclonedx@${CARGO_CYCLONEDX_VERSION}"
+      - name: Install cargo-cyclonedx and just
+        run: cargo install --locked "cargo-cyclonedx@${CARGO_CYCLONEDX_VERSION}" "just@${JUST_VERSION}"
       # Paths of the checkout and of the cargo home are remapped, so the binaries do not depend
       # on where the runner placed them; the bill of materials takes its time from the commit.
       - name: Fix the build environment
@@ -113,6 +113,10 @@ jobs:
             echo "CARGO_INCREMENTAL=0"
             echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)"
           } >> "$GITHUB_ENV"
+      # The signed `ducklake` extension of this platform, fetched and checked against its pinned
+      # SHA-256 before compiling; the build itself downloads nothing (EXD-2.4, decision 0096).
+      - name: Fetch the ducklake extension
+        run: just ducklake
       - name: Build
         run: cargo build --release --locked -p accipiter-program -p accipiter-worker
       - name: Write the bills of materials

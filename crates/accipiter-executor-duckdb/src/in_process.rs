@@ -58,7 +58,9 @@ impl InProcessEngine {
         let engine =
             Engine::open(&preparation, EXPECTED_ENGINE_VERSION).map_err(
                 |failure| match failure {
-                    OpenFailure::EngineVersion(_) => ExecutorStartFailure::EngineVersion,
+                    OpenFailure::EngineVersion(_) | OpenFailure::ExtensionHash => {
+                        ExecutorStartFailure::EngineVersion
+                    }
                     OpenFailure::Preparation => ExecutorStartFailure::Preparation,
                 },
             )?;

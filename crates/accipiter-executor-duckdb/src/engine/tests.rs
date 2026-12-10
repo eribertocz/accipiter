@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use duckdb::types::Value;
 
 use super::*;
+use crate::embedded::DUCKLAKE;
 use crate::preparation::{EXTENSIONS, LaneResources};
 
 /// The settings that the steps of EXD-3.2 and EXD-3.3 set after opening.
@@ -134,21 +135,35 @@ fn exd_2_3_no_extension_is_installed_or_loaded_by_a_query() {
 }
 
 #[test]
-fn exd_2_4_the_extensions_present_are_exactly_icu_and_parquet() {
-    let connection = opened_without_steps(&preparation("extensions"));
+fn exd_2_4_the_extensions_loaded_are_exactly_icu_parquet_and_ducklake() {
+    let engine = opened("extensions");
     let present = texts(
-        &connection,
+        engine.connection(),
         "SELECT extension_name FROM duckdb_extensions() \
          WHERE loaded OR installed ORDER BY extension_name",
     );
     let mut expected = vec![ENGINE_CORE];
     expected.extend(EXTENSIONS);
+    expected.sort_unstable();
     assert_eq!(present, expected);
-    let linked = texts(
-        &connection,
-        "SELECT DISTINCT install_mode FROM duckdb_extensions() WHERE loaded OR installed",
+    assert!(!present.iter().any(|name| name == "httpfs"));
+    let compiled = texts(
+        engine.connection(),
+        "SELECT DISTINCT install_mode FROM duckdb_extensions() \
+         WHERE (loaded OR installed) AND extension_name <> 'ducklake'",
     );
-    assert_eq!(linked, ["STATICALLY_LINKED"]);
+    assert_eq!(compiled, ["STATICALLY_LINKED"]);
+}
+
+#[test]
+fn exd_2_4_a_changed_embedded_extension_does_not_start_the_engine() {
+    let directory = temporary("changed-extension");
+    let changed = Step::LoadEmbedded(DUCKLAKE.with_bytes(b"not the signed extension"));
+    assert_eq!(
+        statement(&changed, &directory),
+        Err(OpenFailure::ExtensionHash)
+    );
+    assert_eq!(fs::read_dir(&directory).unwrap().count(), 0);
 }
 
 #[test]
