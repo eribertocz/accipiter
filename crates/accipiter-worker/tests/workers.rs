@@ -111,6 +111,11 @@ fn exd_1_5_the_lost_process_raises_the_worker_lost_alarm() {
     let lost = pool.process_ids()[0];
     kill(lost);
     std::thread::sleep(Duration::from_millis(200));
+    // With a single registered dispatcher, `tracing` caches the interest of a callsite from the
+    // default of whichever thread reaches it first; another test of this binary reaches the
+    // alarm in a thread without a subscriber, and would cache "never" for it. A second
+    // registered dispatcher makes the interest come from every registered dispatcher instead.
+    let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
     let outcome = tracing::subscriber::with_default(subscriber, || run(&pool, &one()));
     assert_eq!(outcome.unwrap_err(), ExecutionError::WorkerLost);
     assert_eq!(
@@ -187,6 +192,31 @@ fn exd_3_5_the_temporary_directory_is_emptied_at_start_and_end() {
     fs::write(directory.join("written-meanwhile"), b"y").unwrap();
     drop(pool);
     assert_eq!(fs::read_dir(&directory).unwrap().count(), 0);
+}
+
+#[test]
+fn exd_3_5a_each_worker_has_an_extension_directory_removed_after_it_exits() {
+    let declaration = declaration("extension-directories", 1, 100);
+    let extensions = declaration.temporary_root.join("extensions");
+    fs::create_dir_all(extensions.join("4294967295")).unwrap();
+    fs::write(
+        extensions
+            .join("4294967295")
+            .join("ducklake.duckdb_extension"),
+        b"left by a process that no longer runs",
+    )
+    .unwrap();
+    let pool =
+        WorkerPool::start(declaration, &Directories, Arc::new(HandClock::default())).unwrap();
+    assert!(!extensions.join("4294967295").exists());
+    let worker = pool.process_ids()[0];
+    let held = extensions
+        .join(worker.to_string())
+        .join("ducklake.duckdb_extension");
+    assert!(held.is_file());
+    assert_eq!(fs::read_dir(&extensions).unwrap().count(), 1);
+    drop(pool);
+    assert!(!extensions.join(worker.to_string()).exists());
 }
 
 #[test]

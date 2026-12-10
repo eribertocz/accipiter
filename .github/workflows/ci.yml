@@ -139,6 +139,19 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
           key: registry-${{ runner.os }}-${{ runner.arch }}-platforms-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      - name: Cache just
+        id: tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/just*
+          key: tools-${{ runner.os }}-${{ runner.arch }}-just-${{ env.JUST_VERSION }}-${{ hashFiles('rust-toolchain.toml') }}
+      - name: Install just
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: cargo install --locked "just@${JUST_VERSION}"
+      # The signed `ducklake` extension of this platform, fetched and checked against its pinned
+      # SHA-256 before compiling; the build itself downloads nothing (EXD-2.4, decision 0096).
+      - name: Fetch the ducklake extension
+        run: just ducklake
       - name: Build
         run: cargo build --locked
       # Windows runners may name the interpreter `python` only.

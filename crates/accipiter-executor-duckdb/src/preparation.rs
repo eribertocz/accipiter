@@ -6,9 +6,14 @@ use std::path::{MAIN_SEPARATOR, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-/// The extensions compiled into the engine of 0.3.0, the closed list of EXD-2.4. They are
-/// loaded while the connection is prepared and never downloaded (EXD-2.3).
-pub const EXTENSIONS: [&str; 2] = ["icu", "parquet"];
+use crate::embedded::{DUCKLAKE, EmbeddedExtension};
+
+/// The closed list of extensions of EXD-2.4 from 0.4.0. They are loaded while the connection is
+/// prepared and never downloaded (EXD-2.3).
+pub const EXTENSIONS: [&str; 3] = ["icu", "parquet", "ducklake"];
+
+/// The extensions of [`EXTENSIONS`] compiled into the engine.
+const COMPILED_EXTENSIONS: [&str; 2] = ["icu", "parquet"];
 
 /// The resources of one worker process, from the configuration of its lane (EXD-3.1, LIM-1.1):
 /// `worker_memory`, `worker_threads` and `worker_temp`.
@@ -52,28 +57,34 @@ impl LaneResources {
 }
 
 /// Everything a worker process needs to prepare its engine: the resources of its lane, its own
-/// temporary directory and the locations of the sources it may read (EXD-3.1, EXD-3.2).
+/// temporary directory, the directory that holds the extension directories, and the locations
+/// of the sources it may read (EXD-3.1, EXD-3.2, EXD-3.5a).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Preparation {
     resources: LaneResources,
     temporary_directory: PathBuf,
+    extension_root: PathBuf,
     source_locations: Vec<String>,
 }
 
 impl Preparation {
     /// The preparation of a process with `resources`, the temporary directory
-    /// `temporary_directory`, and read access to `source_locations`: the locations of the
-    /// sources of the manifest, local directories or remote prefixes (EXD-3.2).
+    /// `temporary_directory`, its extension directory under `extension_root`
+    /// (`<storage.local_temp>/extensions`, EXD-3.5a), and read access to `source_locations`:
+    /// the locations of the sources of the manifest, local directories or remote prefixes
+    /// (EXD-3.2).
     #[must_use]
     pub const fn new(
         resources: LaneResources,
         temporary_directory: PathBuf,
+        extension_root: PathBuf,
         source_locations: Vec<String>,
     ) -> Self {
         Self {
             resources,
             temporary_directory,
+            extension_root,
             source_locations,
         }
     }
@@ -88,6 +99,13 @@ impl Preparation {
     #[must_use]
     pub const fn temporary_directory(&self) -> &PathBuf {
         &self.temporary_directory
+    }
+
+    /// The directory that holds the extension directories, `<storage.local_temp>/extensions`
+    /// (EXD-3.5a).
+    #[must_use]
+    pub const fn extension_root(&self) -> &PathBuf {
+        &self.extension_root
     }
 
     /// The directories the engine may read and write: the source locations, then the
@@ -111,7 +129,8 @@ impl Preparation {
     }
 
     /// The settings given to the engine when it is opened, before any statement: no automatic
-    /// installation or loading of extensions (EXD-2.3), and the memory cap, the threads, the
+    /// installation or loading of extensions (EXD-2.3), no secrets stored on disk, so that the
+    /// engine never reads or writes a secret directory (EXD-4.3), and the memory cap, the threads, the
     /// temporary directory and its maximum size of the lane (EXD-3.1). None of them changes a
     /// result (EXD-3.4).
     #[must_use]
@@ -122,6 +141,7 @@ impl Preparation {
             ("autoload_known_extensions", "false".to_owned()),
             ("allow_community_extensions", "false".to_owned()),
             ("allow_unsigned_extensions", "false".to_owned()),
+            ("allow_persistent_secrets", "false".to_owned()),
             ("memory_limit", format!("{}B", resources.memory_bytes)),
             ("threads", resources.threads.to_string()),
             (
@@ -141,7 +161,11 @@ impl Preparation {
     /// reads them, inside the allowed directories (EXD-4.8): attaching changes no setting.
     #[must_use]
     pub fn steps(&self) -> Vec<Step> {
-        let mut steps: Vec<Step> = EXTENSIONS.iter().map(|name| Step::Load(name)).collect();
+        let mut steps: Vec<Step> = COMPILED_EXTENSIONS
+            .iter()
+            .map(|name| Step::Load(name))
+            .collect();
+        steps.push(Step::LoadEmbedded(DUCKLAKE));
         steps.push(Step::AllowDirectories(self.allowed_directories()));
         steps.push(Step::DisableExternalAccess);
         steps.push(Step::LockConfiguration);
@@ -152,8 +176,12 @@ impl Preparation {
 /// One step of the preparation of EXD-3.2.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Step {
-    /// Load one extension compiled into the binary (EXD-2.4).
+    /// Load one extension compiled into the engine (EXD-2.4).
     Load(&'static str),
+    /// Write one extension embedded in the binary to the extension directory of the process
+    /// (EXD-3.5a), check its SHA-256 and load it from that file, with the signature check on
+    /// (EXD-2.4).
+    LoadEmbedded(EmbeddedExtension),
     /// Set `allowed_directories` to these directories.
     AllowDirectories(Vec<String>),
     /// Set `enable_external_access = false`.
@@ -170,6 +198,7 @@ mod tests {
         Preparation::new(
             LaneResources::new(4 << 30, NonZeroU32::new(4).unwrap(), 8 << 30),
             PathBuf::from("temporary"),
+            PathBuf::from("extensions"),
             vec!["/data/gold".to_owned(), "s3://bucket/prefix/".to_owned()],
         )
     }
@@ -182,6 +211,7 @@ mod tests {
             vec![
                 Step::Load("icu"),
                 Step::Load("parquet"),
+                Step::LoadEmbedded(DUCKLAKE),
                 Step::AllowDirectories(vec![
                     format!("/data/gold{sep}"),
                     "s3://bucket/prefix/".to_owned(),
@@ -225,7 +255,13 @@ mod tests {
     }
 
     #[test]
-    fn exd_2_4_the_extensions_of_0_3_0() {
-        assert_eq!(EXTENSIONS, ["icu", "parquet"]);
+    fn exd_4_3_no_secret_is_stored_on_disk() {
+        let settings = preparation().opening_settings();
+        assert!(settings.contains(&("allow_persistent_secrets", "false".to_owned())));
+    }
+
+    #[test]
+    fn exd_2_4_the_extensions_of_0_4_0() {
+        assert_eq!(EXTENSIONS, ["icu", "parquet", "ducklake"]);
     }
 }

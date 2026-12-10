@@ -11,6 +11,7 @@ use arrow::array::RecordBatch;
 use duckdb::InterruptHandle;
 
 use crate::engine::{EXPECTED_ENGINE_VERSION, Engine, ExecutionStop, OpenFailure};
+use crate::extension_directory;
 use crate::failure::{ExecutionError, ExecutorStartFailure};
 use crate::meter::{Meter, POLL_INTERVAL};
 use crate::preparation::{LaneResources, Preparation};
@@ -35,7 +36,9 @@ impl std::fmt::Debug for InProcessEngine {
 
 impl InProcessEngine {
     /// Creates the private temporary directory `in-process` under `temporary_root` with
-    /// `directories`, empties it, and opens and prepares the engine (EXD-2.2, EXD-3).
+    /// `directories`, empties it, creates the private directory of the extension directories
+    /// and removes those of processes that no longer run, this program's earlier runs included
+    /// (EXD-3.5a), and opens and prepares the engine (EXD-2.2, EXD-3).
     ///
     /// # Errors
     ///
@@ -53,12 +56,19 @@ impl InProcessEngine {
             .map_err(|_| ExecutorStartFailure::TemporaryDirectoryNotPrivate)?;
         empty_directory(&temporary_directory)
             .map_err(|_| ExecutorStartFailure::TemporaryDirectoryNotPrivate)?;
-        let preparation =
-            Preparation::new(resources, temporary_directory.clone(), source_locations);
+        let extension_root = extension_directory::prepare_root(temporary_root, directories)?;
+        let preparation = Preparation::new(
+            resources,
+            temporary_directory.clone(),
+            extension_root,
+            source_locations,
+        );
         let engine =
             Engine::open(&preparation, EXPECTED_ENGINE_VERSION).map_err(
                 |failure| match failure {
-                    OpenFailure::EngineVersion(_) => ExecutorStartFailure::EngineVersion,
+                    OpenFailure::EngineVersion(_) | OpenFailure::ExtensionHash => {
+                        ExecutorStartFailure::EngineVersion
+                    }
                     OpenFailure::Preparation => ExecutorStartFailure::Preparation,
                 },
             )?;

@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use duckdb::types::Value;
 
 use super::*;
+use crate::embedded::DUCKLAKE;
 use crate::preparation::{EXTENSIONS, LaneResources};
 
 /// The settings that the steps of EXD-3.2 and EXD-3.3 set after opening.
@@ -44,6 +45,7 @@ fn preparation(test: &str) -> Preparation {
     Preparation::new(
         LaneResources::new(256 << 20, NonZeroU32::new(2).unwrap(), 64 << 20),
         temporary(test),
+        temporary(&format!("{test}-extensions")),
         Vec::new(),
     )
 }
@@ -110,6 +112,8 @@ fn exd_2_3_no_extension_is_installed_or_loaded_by_a_query() {
         "LOAD json",
         "INSTALL httpfs",
         "LOAD httpfs",
+        "INSTALL ducklake",
+        "FORCE INSTALL ducklake",
         "FORCE INSTALL icu",
         "SET autoinstall_known_extensions = true",
         "SET autoload_known_extensions = true",
@@ -133,22 +137,74 @@ fn exd_2_3_no_extension_is_installed_or_loaded_by_a_query() {
     );
 }
 
+/// An engine opened with the settings of `preparation` and the steps of EXD-3.2 before
+/// `enable_external_access = false`: every extension is loaded, and `duckdb_extensions()`, which
+/// reads the extension directory of the engine, can still list them. The steps after it load
+/// nothing.
+fn loaded_before_external_access_is_off(preparation: &Preparation) -> Connection {
+    let connection = opened_without_steps(preparation);
+    for step in preparation
+        .steps()
+        .iter()
+        .take_while(|step| **step != Step::DisableExternalAccess)
+    {
+        let directory =
+            extension_directory::of_process(preparation.extension_root(), std::process::id());
+        create_extension_directory(&directory).unwrap();
+        let sql = statement(step, &directory).unwrap();
+        connection.execute_batch(&sql).unwrap();
+    }
+    connection
+}
+
 #[test]
-fn exd_2_4_the_extensions_present_are_exactly_icu_and_parquet() {
-    let connection = opened_without_steps(&preparation("extensions"));
-    let present = texts(
+fn exd_2_4_the_extensions_loaded_are_exactly_icu_parquet_and_ducklake() {
+    let connection = loaded_before_external_access_is_off(&preparation("extensions"));
+    let loaded = texts(
         &connection,
-        "SELECT extension_name FROM duckdb_extensions() \
-         WHERE loaded OR installed ORDER BY extension_name",
+        "SELECT extension_name FROM duckdb_extensions() WHERE loaded ORDER BY extension_name",
     );
     let mut expected = vec![ENGINE_CORE];
     expected.extend(EXTENSIONS);
-    assert_eq!(present, expected);
-    let linked = texts(
+    expected.sort_unstable();
+    assert_eq!(loaded, expected);
+    assert!(!loaded.iter().any(|name| name == "httpfs"));
+    let compiled = texts(
         &connection,
-        "SELECT DISTINCT install_mode FROM duckdb_extensions() WHERE loaded OR installed",
+        "SELECT DISTINCT install_mode FROM duckdb_extensions() \
+         WHERE loaded AND extension_name <> 'ducklake'",
     );
-    assert_eq!(linked, ["STATICALLY_LINKED"]);
+    assert_eq!(compiled, ["STATICALLY_LINKED"]);
+}
+
+#[test]
+fn exd_3_5a_the_extension_file_is_held_in_the_extension_directory_of_the_process() {
+    let preparation = preparation("extension-directory");
+    let engine = Engine::open(&preparation, EXPECTED_ENGINE_VERSION).unwrap();
+    let directory =
+        extension_directory::of_process(preparation.extension_root(), std::process::id());
+    let file = DUCKLAKE.path_in(&directory);
+    assert!(file.is_file());
+    assert_eq!(
+        fs::read_dir(preparation.temporary_directory())
+            .unwrap()
+            .count(),
+        0
+    );
+    extension_directory::sweep(preparation.extension_root()).unwrap();
+    assert!(file.is_file());
+    drop(engine);
+}
+
+#[test]
+fn exd_2_4_a_changed_embedded_extension_does_not_start_the_engine() {
+    let directory = temporary("changed-extension");
+    let changed = Step::LoadEmbedded(DUCKLAKE.with_bytes(b"not the signed extension"));
+    assert_eq!(
+        statement(&changed, &directory),
+        Err(OpenFailure::ExtensionHash)
+    );
+    assert_eq!(fs::read_dir(&directory).unwrap().count(), 0);
 }
 
 #[test]
@@ -252,6 +308,7 @@ fn exd_3_4_no_setting_that_affects_results_is_set() {
             "autoload_known_extensions",
             "allow_community_extensions",
             "allow_unsigned_extensions",
+            "allow_persistent_secrets",
             "memory_limit",
             "threads",
             "temp_directory",
@@ -295,4 +352,49 @@ fn exd_3_6_the_working_database_is_in_memory_and_empty() {
     ] {
         assert_eq!(text(&engine, sql), "0", "{sql}");
     }
+}
+
+/// `path` as an SQL string literal, for the statements of the tests.
+fn quoted(path: &std::path::Path) -> String {
+    literal(&path.to_string_lossy())
+}
+
+#[test]
+fn exd_2_4_a_ducklake_catalog_is_attached_read_only_and_read_by_a_prepared_engine() {
+    let catalog = temporary("ducklake-catalog");
+    let metadata = catalog.join("metadata.duckdb");
+    let data = catalog.join("data");
+    fs::create_dir_all(&data).unwrap();
+    let attach = format!(
+        "ATTACH {} AS lake (TYPE ducklake, DATA_PATH {}",
+        quoted(&metadata),
+        quoted(&data)
+    );
+    let writer = loaded_before_external_access_is_off(&preparation("ducklake-writer"));
+    writer
+        .execute_batch(&format!(
+            "{attach}); CREATE TABLE lake.orders (id INTEGER, amount INTEGER); \
+             INSERT INTO lake.orders VALUES (1, 10), (2, 32); DETACH lake;"
+        ))
+        .unwrap();
+    drop(writer);
+    let reader = Preparation::new(
+        LaneResources::new(256 << 20, NonZeroU32::new(2).unwrap(), 64 << 20),
+        temporary("ducklake-reader"),
+        temporary("ducklake-reader-extensions"),
+        vec![catalog.to_string_lossy().into_owned()],
+    );
+    let engine = Engine::open(&reader, EXPECTED_ENGINE_VERSION).unwrap();
+    engine
+        .connection()
+        .execute_batch(&format!("{attach}, READ_ONLY)"))
+        .unwrap();
+    assert_eq!(
+        text(
+            &engine,
+            "SELECT sum(amount)::VARCHAR FROM lake.orders WHERE id IN (1, 2)"
+        ),
+        "42"
+    );
+    assert!(fails(&engine, "INSERT INTO lake.orders VALUES (3, 1)"));
 }

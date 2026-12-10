@@ -7,8 +7,9 @@ use crate::messages::QueryFailure;
 /// Why the executor did not start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExecutorStartFailure {
-    /// The engine of a process is not the expected version: Accipiter does not start
-    /// (`ACC_EXD_ENGINE_VERSION`, EXD-2.2).
+    /// The engine of a process is not the expected version, or an extension embedded in the
+    /// binary does not have its pinned SHA-256: Accipiter does not start
+    /// (`ACC_EXD_ENGINE_VERSION`, EXD-2.2, EXD-2.4).
     EngineVersion,
     /// The engine could not be opened or prepared (EXD-3).
     Preparation,

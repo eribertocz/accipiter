@@ -2,12 +2,17 @@
 //! version (EXD-2.2), and prepared in the order of EXD-3.2 on an in-memory database in which
 //! nothing is created (EXD-3.6).
 
+use std::fs::{self, File};
+use std::io;
+use std::path::Path;
 use std::sync::Arc;
 
 use arrow::array::RecordBatch;
 use duckdb::{Config, Connection, InterruptHandle, params_from_iter};
 
+use crate::embedded::WriteFailure;
 use crate::engine_error::classify_engine_error;
+use crate::extension_directory;
 use crate::messages::{QueryFailure, WorkerQuery};
 use crate::parameters::bound_values;
 use crate::preparation::{Preparation, Step};
@@ -24,6 +29,9 @@ pub const EXPECTED_ENGINE_VERSION: &str = "v2.0.0";
 pub enum OpenFailure {
     /// The engine is not the expected version; it carries the version it reports (EXD-2.2).
     EngineVersion(String),
+    /// An extension embedded in the binary does not have its pinned SHA-256 once written: like
+    /// another engine version, the worker does not start (`ACC_EXD_ENGINE_VERSION`, EXD-2.4).
+    ExtensionHash,
     /// The engine could not be opened or a step of its preparation failed (EXD-3).
     Preparation,
 }
@@ -32,6 +40,9 @@ pub enum OpenFailure {
 pub struct Engine {
     connection: Connection,
     attached: Option<PublicationSources>,
+    /// The extension files the engine loaded, held open with a shared lock while the process
+    /// lives, so that no sweep removes them (EXD-3.5a).
+    held_extensions: Vec<File>,
 }
 
 impl std::fmt::Debug for Engine {
@@ -57,21 +68,37 @@ impl Engine {
             .map_err(|_| OpenFailure::Preparation)?;
         let connection =
             Connection::open_in_memory_with_flags(config).map_err(|_| OpenFailure::Preparation)?;
-        let engine = Self {
+        let mut engine = Self {
             connection,
             attached: None,
+            held_extensions: Vec::new(),
         };
         let version = engine.version().map_err(|_| OpenFailure::Preparation)?;
         if version != expected_version {
             return Err(OpenFailure::EngineVersion(version));
         }
+        let extension_directory =
+            extension_directory::of_process(preparation.extension_root(), std::process::id());
+        create_extension_directory(&extension_directory)?;
         for step in preparation.steps() {
-            engine
-                .connection
-                .execute_batch(&statement(&step))
-                .map_err(|_| OpenFailure::Preparation)?;
+            engine.run(&step, &extension_directory)?;
         }
         Ok(engine)
+    }
+
+    /// Runs one step of EXD-3.2 (see [`statement`]). The file of an embedded extension stays
+    /// in `extension_directory`, held open while the process lives (EXD-3.5a).
+    fn run(&mut self, step: &Step, extension_directory: &Path) -> Result<(), OpenFailure> {
+        let sql = statement(step, extension_directory)?;
+        self.connection
+            .execute_batch(&sql)
+            .map_err(|_| OpenFailure::Preparation)?;
+        if let Step::LoadEmbedded(extension) = step {
+            let held = extension_directory::hold(&extension.path_in(extension_directory))
+                .map_err(|_| OpenFailure::Preparation)?;
+            self.held_extensions.push(held);
+        }
+        Ok(())
     }
 
     /// The version the engine reports.
@@ -167,18 +194,39 @@ pub enum ExecutionStop<E> {
     Delivery(E),
 }
 
-/// The statement of one step of EXD-3.2. Only the directories of the configuration enter its
-/// text, as string literals; no value of a request ever does (REC-1.3, EXD-5.1).
-fn statement(step: &Step) -> String {
-    match step {
+/// Creates the extension directory of this process inside the private directory that holds
+/// them (EXD-3.5a). One left by an earlier process with the same identifier is reused.
+fn create_extension_directory(directory: &Path) -> Result<(), OpenFailure> {
+    match fs::create_dir(directory) {
+        Err(error) if error.kind() != io::ErrorKind::AlreadyExists => Err(OpenFailure::Preparation),
+        _ => Ok(()),
+    }
+}
+
+/// The statement of one step of EXD-3.2. An embedded extension is first written to
+/// `extension_directory` and checked against its pinned SHA-256, then loaded from that file
+/// (EXD-2.4, EXD-3.5a). Only the directories of the configuration and that file enter the text,
+/// as string literals; no value of a request ever does (REC-1.3, EXD-5.1).
+fn statement(step: &Step, extension_directory: &Path) -> Result<String, OpenFailure> {
+    Ok(match step {
         Step::Load(name) => format!("LOAD {name}"),
+        Step::LoadEmbedded(extension) => {
+            let path =
+                extension
+                    .write_checked(extension_directory)
+                    .map_err(|failure| match failure {
+                        WriteFailure::Hash => OpenFailure::ExtensionHash,
+                        WriteFailure::Io => OpenFailure::Preparation,
+                    })?;
+            format!("LOAD {}", literal(&path.to_string_lossy()))
+        }
         Step::AllowDirectories(directories) => {
             let list: Vec<String> = directories.iter().map(|path| literal(path)).collect();
             format!("SET allowed_directories = [{}]", list.join(", "))
         }
         Step::DisableExternalAccess => "SET enable_external_access = false".to_owned(),
         Step::LockConfiguration => "SET lock_configuration = true".to_owned(),
-    }
+    })
 }
 
 /// `text` as an SQL string literal: between single quotes, each single quote doubled.

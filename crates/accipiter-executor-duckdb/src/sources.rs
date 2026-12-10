@@ -237,6 +237,16 @@ mod tests {
         );
         assert!(!format!("{database:?}").contains("k'1"));
     }
+    /// A database file `gold.duckdb` in `sources` with one table of one row.
+    fn gold_file(sources: &std::path::Path) -> std::path::PathBuf {
+        let file = sources.join("gold.duckdb");
+        let writer = Connection::open(&file).unwrap();
+        writer
+            .execute_batch("CREATE TABLE orders (n INTEGER); INSERT INTO orders VALUES (1);")
+            .unwrap();
+        file
+    }
+
     #[test]
     fn exd_3_2a_a_write_inside_the_allowed_directories_fails_on_a_read_only_source() {
         use std::num::NonZeroU32;
@@ -248,19 +258,16 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         let sources = root.join("sources");
         let temporary = root.join("temporary");
-        std::fs::create_dir_all(&sources).unwrap();
-        std::fs::create_dir_all(&temporary).unwrap();
-        let file = sources.join("gold.duckdb");
-        {
-            let writer = Connection::open(&file).unwrap();
-            writer
-                .execute_batch("CREATE TABLE orders (n INTEGER); INSERT INTO orders VALUES (1);")
-                .unwrap();
+        let extensions = root.join("extensions");
+        for directory in [&sources, &temporary, &extensions] {
+            std::fs::create_dir_all(directory).unwrap();
         }
+        let file = gold_file(&sources);
         let before = std::fs::read(&file).unwrap();
         let preparation = Preparation::new(
             LaneResources::new(256 << 20, NonZeroU32::MIN, 64 << 20),
             temporary,
+            extensions,
             vec![sources.to_string_lossy().into_owned()],
         );
         let engine = Engine::open(&preparation, EXPECTED_ENGINE_VERSION).unwrap();
