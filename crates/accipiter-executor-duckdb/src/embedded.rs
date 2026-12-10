@@ -1,7 +1,7 @@
 //! The signed `ducklake` extension of the `DuckDB` project, embedded in the binary for its
 //! platform (EXD-2.4, decision 0096). The build script checked it against its pinned SHA-256;
-//! while the connection is prepared, the worker writes it to its private temporary directory
-//! and checks that SHA-256 again before loading it.
+//! while the connection is prepared, the worker writes it to its private extension directory
+//! (EXD-3.5a) and checks that SHA-256 again before loading it.
 
 use std::fmt::Write as _;
 use std::fs;

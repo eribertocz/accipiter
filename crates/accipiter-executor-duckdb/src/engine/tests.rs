@@ -45,6 +45,7 @@ fn preparation(test: &str) -> Preparation {
     Preparation::new(
         LaneResources::new(256 << 20, NonZeroU32::new(2).unwrap(), 64 << 20),
         temporary(test),
+        temporary(&format!("{test}-extensions")),
         Vec::new(),
     )
 }
@@ -145,7 +146,10 @@ fn loaded_before_external_access_is_off(preparation: &Preparation) -> Connection
         .iter()
         .take_while(|step| **step != Step::DisableExternalAccess)
     {
-        let sql = statement(step, preparation.temporary_directory()).unwrap();
+        let directory =
+            extension_directory::of_process(preparation.extension_root(), std::process::id());
+        create_extension_directory(&directory).unwrap();
+        let sql = statement(step, &directory).unwrap();
         connection.execute_batch(&sql).unwrap();
     }
     connection
@@ -169,6 +173,25 @@ fn exd_2_4_the_extensions_loaded_are_exactly_icu_parquet_and_ducklake() {
          WHERE loaded AND extension_name <> 'ducklake'",
     );
     assert_eq!(compiled, ["STATICALLY_LINKED"]);
+}
+
+#[test]
+fn exd_3_5a_the_extension_file_is_held_in_the_extension_directory_of_the_process() {
+    let preparation = preparation("extension-directory");
+    let engine = Engine::open(&preparation, EXPECTED_ENGINE_VERSION).unwrap();
+    let directory =
+        extension_directory::of_process(preparation.extension_root(), std::process::id());
+    let file = DUCKLAKE.path_in(&directory);
+    assert!(file.is_file());
+    assert_eq!(
+        fs::read_dir(preparation.temporary_directory())
+            .unwrap()
+            .count(),
+        0
+    );
+    extension_directory::sweep(preparation.extension_root()).unwrap();
+    assert!(file.is_file());
+    drop(engine);
 }
 
 #[test]

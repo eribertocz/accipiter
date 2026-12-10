@@ -24,6 +24,7 @@ mod con4;
 mod embedded;
 mod engine;
 mod engine_error;
+mod extension_directory;
 mod failure;
 #[cfg(feature = "fixtures")]
 pub mod fixtures;

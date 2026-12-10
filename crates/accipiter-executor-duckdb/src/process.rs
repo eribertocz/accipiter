@@ -14,6 +14,7 @@ use accipiter_ports::{Clock, MonotonicInstant};
 use arrow::array::RecordBatch;
 
 use crate::channel::{ChannelError, Frame, read_frame, write_message};
+use crate::extension_directory;
 use crate::failure::ExecutionError;
 use crate::messages::{Order, QueryFailure, Report, StartOrder, StartRefusal, WorkerQuery};
 use crate::meter::{Meter, POLL_INTERVAL};
@@ -53,6 +54,7 @@ pub struct WorkerProcess {
     frames: Receiver<ReadFrame>,
     process_id: u32,
     temporary_directory: PathBuf,
+    extension_directory: PathBuf,
     queries: u64,
     started_at: MonotonicInstant,
 }
@@ -81,12 +83,15 @@ impl WorkerProcess {
             return Err(StartFailure::Launch);
         };
         let temporary_directory = start.preparation.temporary_directory().clone();
+        let extension_directory =
+            extension_directory::of_process(start.preparation.extension_root(), child.id());
         let mut process = Self {
             child,
             input: BufWriter::new(input),
             frames: read_frames(output),
             process_id: 0,
             temporary_directory,
+            extension_directory,
             queries: 0,
             started_at: clock.now_monotonic(),
         };
@@ -198,21 +203,26 @@ impl WorkerProcess {
     }
 
     /// Ends a free process: closes its channel, so that it empties its temporary directory and
-    /// exits (EXD-3.5), and waits for it.
+    /// exits (EXD-3.5), waits for it, then removes its extension directory (EXD-3.5a).
     pub fn stop(self) {
         let Self {
-            mut child, input, ..
+            mut child,
+            input,
+            extension_directory,
+            ..
         } = self;
         drop(input);
         let _ = child.wait();
+        let _ = extension_directory::remove(&extension_directory);
     }
 
     /// Ends a process that was lost, failed or did not confirm an interruption: terminates it,
-    /// waits for it and empties its temporary directory in its place (EXD-1.5, EXD-3.5,
-    /// EXD-6.3).
+    /// waits for it, empties its temporary directory in its place and removes its extension
+    /// directory (EXD-1.5, EXD-3.5, EXD-3.5a, EXD-6.3).
     pub fn kill(mut self) {
         stop_child(&mut self.child);
         let _ = empty_directory(&self.temporary_directory);
+        let _ = extension_directory::remove(&self.extension_directory);
     }
 }
 

@@ -12,6 +12,7 @@ use std::time::Duration;
 use arrow::array::RecordBatch;
 
 use crate::engine::EXPECTED_ENGINE_VERSION;
+use crate::extension_directory;
 use crate::failure::{ExecutionError, ExecutorStartFailure};
 use crate::messages::{QueryFailure, StartOrder};
 use crate::meter::Meter;
@@ -99,6 +100,8 @@ impl WorkerPool {
         clock: Arc<dyn Clock>,
         expected_engine_version: &str,
     ) -> Result<Self, ExecutorStartFailure> {
+        let extension_root =
+            extension_directory::prepare_root(&declaration.temporary_root, directories)?;
         let mut slots = Vec::with_capacity(declaration.workers.get());
         for number in 0..declaration.workers.get() {
             let directory = declaration.temporary_root.join(format!("worker-{number}"));
@@ -109,6 +112,7 @@ impl WorkerPool {
                 preparation: Preparation::new(
                     declaration.resources,
                     directory,
+                    extension_root.clone(),
                     declaration.source_locations.clone(),
                 ),
                 process: None,
