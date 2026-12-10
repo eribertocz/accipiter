@@ -114,3 +114,4 @@ new decision supersedes it.
 | 0096 | [DuckLake from the signed extension of the DuckDB project, not from a fork](0096-ducklake-official-extension.md) | Maintainer, on the recommendation of the specification author, 2026-12-10 | EXD-2.4, TEC-2.4, TEC-3 |
 | 0097 | [A corrupt entry of the adoption list](0097-corrupt-adoption-entry.md) | Specification author (technical decision, FLU-11.1), 2026-12-10 | SES-6.6 |
 | 0098 | [A private extension directory per process](0098-extension-directory.md) | Specification author (technical decision, FLU-11.1), 2026-12-10 | EXD-2.4, EXD-3.5a |
+| 0099 | [Describe, news and opening in the past when a store is gone or unreachable](0099-session-describe-gaps.md) | Specification author (technical decision, FLU-11.1), 2026-12-10 | SES-2.2, SES-4.2, SES-5.1, SES-5.2 |
