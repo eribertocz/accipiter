@@ -111,6 +111,11 @@ fn exd_1_5_the_lost_process_raises_the_worker_lost_alarm() {
     let lost = pool.process_ids()[0];
     kill(lost);
     std::thread::sleep(Duration::from_millis(200));
+    // With a single registered dispatcher, `tracing` caches the interest of a callsite from the
+    // default of whichever thread reaches it first; another test of this binary reaches the
+    // alarm in a thread without a subscriber, and would cache "never" for it. A second
+    // registered dispatcher makes the interest come from every registered dispatcher instead.
+    let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
     let outcome = tracing::subscriber::with_default(subscriber, || run(&pool, &one()));
     assert_eq!(outcome.unwrap_err(), ExecutionError::WorkerLost);
     assert_eq!(
