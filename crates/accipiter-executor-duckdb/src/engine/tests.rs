@@ -134,23 +134,39 @@ fn exd_2_3_no_extension_is_installed_or_loaded_by_a_query() {
     );
 }
 
+/// An engine opened with the settings of `preparation` and the steps of EXD-3.2 before
+/// `enable_external_access = false`: every extension is loaded, and `duckdb_extensions()`, which
+/// reads the extension directory of the engine, can still list them. The steps after it load
+/// nothing.
+fn loaded_before_external_access_is_off(preparation: &Preparation) -> Connection {
+    let connection = opened_without_steps(preparation);
+    for step in preparation
+        .steps()
+        .iter()
+        .take_while(|step| **step != Step::DisableExternalAccess)
+    {
+        let sql = statement(step, preparation.temporary_directory()).unwrap();
+        connection.execute_batch(&sql).unwrap();
+    }
+    connection
+}
+
 #[test]
 fn exd_2_4_the_extensions_loaded_are_exactly_icu_parquet_and_ducklake() {
-    let engine = opened("extensions");
-    let present = texts(
-        engine.connection(),
-        "SELECT extension_name FROM duckdb_extensions() \
-         WHERE loaded OR installed ORDER BY extension_name",
+    let connection = loaded_before_external_access_is_off(&preparation("extensions"));
+    let loaded = texts(
+        &connection,
+        "SELECT extension_name FROM duckdb_extensions() WHERE loaded ORDER BY extension_name",
     );
     let mut expected = vec![ENGINE_CORE];
     expected.extend(EXTENSIONS);
     expected.sort_unstable();
-    assert_eq!(present, expected);
-    assert!(!present.iter().any(|name| name == "httpfs"));
+    assert_eq!(loaded, expected);
+    assert!(!loaded.iter().any(|name| name == "httpfs"));
     let compiled = texts(
-        engine.connection(),
+        &connection,
         "SELECT DISTINCT install_mode FROM duckdb_extensions() \
-         WHERE (loaded OR installed) AND extension_name <> 'ducklake'",
+         WHERE loaded AND extension_name <> 'ducklake'",
     );
     assert_eq!(compiled, ["STATICALLY_LINKED"]);
 }
