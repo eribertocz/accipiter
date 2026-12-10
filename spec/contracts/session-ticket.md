@@ -42,6 +42,7 @@ Claims:
 | `ref` | string | `reference_time` (SES-3.5): the text the client sent, an RFC 3339 instant with offset, or a default in UTC with exactly six fractional digits and `Z` |
 | `tz` | string | IANA name of the time zone |
 | `kind` | string | `current` or `past` |
+| `short` | boolean | `true` when the expiry was shortened (SES-3.6, SES-3.7): the `expiry_shortened` of the description (`session.md`) |
 
 **Reading.** A ticket is malformed (`ACC_SES_TICKET_MALFORMED`, SES-2.6) when it is not three
 parts, a part is not base64url without padding, the header or the payload is not a UTF-8 JSON
@@ -77,7 +78,7 @@ Schema of the decoded header and payload:
     },
     "payload": {
       "type": "object",
-      "required": ["iss", "jti", "issuer_id", "sub", "iat", "exp", "env", "model", "manifest", "ref", "tz", "kind"],
+      "required": ["iss", "jti", "issuer_id", "sub", "iat", "exp", "env", "model", "manifest", "ref", "tz", "kind", "short"],
       "properties": {
         "iss": { "type": "string", "minLength": 1 },
         "jti": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" },
@@ -90,7 +91,8 @@ Schema of the decoded header and payload:
         "manifest": { "type": "string", "minLength": 1 },
         "ref": { "type": "string", "format": "date-time" },
         "tz": { "type": "string", "minLength": 1 },
-        "kind": { "enum": ["current", "past"] }
+        "kind": { "enum": ["current", "past"] },
+        "short": { "type": "boolean" }
       }
     }
   }
@@ -117,6 +119,7 @@ Example, decoded (the key is invented):
     "manifest": "m-2026-11-28-01",
     "model": "mh-4f2a",
     "ref": "2026-11-28T08:00:00.000000-04:00",
+    "short": false,
     "sub": "u-1842",
     "tz": "America/La_Paz"
   }

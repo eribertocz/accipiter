@@ -6,13 +6,13 @@
 
 Issue 217, found while implementing issue 215, raised three gaps:
 
-- `accipiter.session` required `expiry_shortened` in every description. Describe cannot know it, because the ticket does not hold the requested duration.
+- `accipiter.session` requires `expiry_shortened` in every description, but describe could not know it: the ticket did not hold it.
 - SES-4.2 did not say what opening in the past answers when the adoption list or the Mergus catalog cannot be reached, or when the manifest of an entry does not exist.
 - SES-5.1 and SES-5.2 did not say what describe and news answer when what the ticket pinned is gone or cannot be reached.
 
 ## Decision
 
-- `expiry_shortened` is present only when opening or renewing, like `ticket`. Answering `false` on describe would state something Accipiter does not know.
+- The ticket carries a new claim, `short`: whether its expiry was shortened when it was issued. Describe answers it as `expiry_shortened`. Answering `false` on describe would state something Accipiter does not know. Making the field optional in `accipiter.session` would need a new version of that contract, and so a code change in the same pull request as the specification. The ticket format has no released version yet: no released Accipiter has issued a ticket, so the new required claim breaks nothing (CON-1.5).
 - Opening in the past and describe use the codes of SES-7.4, keeping the store apart.
   - A store that says the object does not exist answers `ACC_SES_PUBLICATION_NOT_AVAILABLE` when opening in the past, and `ACC_SES_PINNED_STATE_GONE` on describe.
   - A store that cannot be reached answers its own code: `ACC_OPS_STORAGE_UNAVAILABLE` for the durable place and `ACC_SES_UNAVAILABLE` for the Mergus catalog. The client can then try again.
@@ -21,4 +21,4 @@ Issue 217, found while implementing issue 215, raised three gaps:
 
 ## Rules affected
 
-SES-4.2, SES-5.1, SES-5.2; `contracts/session.md`.
+SES-2.2, SES-4.2, SES-5.1, SES-5.2; `contracts/session-ticket.md`.
