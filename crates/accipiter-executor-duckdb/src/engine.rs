@@ -2,6 +2,7 @@
 //! version (EXD-2.2), and prepared in the order of EXD-3.2 on an in-memory database in which
 //! nothing is created (EXD-3.6).
 
+use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -77,11 +78,19 @@ impl Engine {
     }
 
     /// Runs one step of EXD-3.2 (see [`statement`]).
+    ///
+    /// Once an embedded extension is loaded, its file is removed, so that the temporary
+    /// directory holds only what the queries write (EXD-3.5).
     fn run(&self, step: &Step, temporary_directory: &Path) -> Result<(), OpenFailure> {
         let sql = statement(step, temporary_directory)?;
         self.connection
             .execute_batch(&sql)
-            .map_err(|_| OpenFailure::Preparation)
+            .map_err(|_| OpenFailure::Preparation)?;
+        if let Step::LoadEmbedded(extension) = step {
+            fs::remove_file(extension.path_in(temporary_directory))
+                .map_err(|_| OpenFailure::Preparation)?;
+        }
+        Ok(())
     }
 
     /// The version the engine reports.

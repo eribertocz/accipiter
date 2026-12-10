@@ -44,10 +44,10 @@ pub enum WriteFailure {
 }
 
 impl EmbeddedExtension {
-    /// The name of the extension, as the engine lists it.
+    /// The path of the extension file in `directory`.
     #[must_use]
-    pub const fn name(&self) -> &'static str {
-        self.name
+    pub fn path_in(&self, directory: &Path) -> PathBuf {
+        directory.join(format!("{}.duckdb_extension", self.name))
     }
 
     /// Writes the extension to `directory`, reads it back and checks its SHA-256 against the
@@ -58,7 +58,7 @@ impl EmbeddedExtension {
     /// [`WriteFailure::Hash`] when the file has another hash, [`WriteFailure::Io`] when it
     /// cannot be written or read.
     pub fn write_checked(&self, directory: &Path) -> Result<PathBuf, WriteFailure> {
-        let path = directory.join(format!("{}.duckdb_extension", self.name));
+        let path = self.path_in(directory);
         fs::write(&path, self.bytes).map_err(|_| WriteFailure::Io)?;
         let written = fs::read(&path).map_err(|_| WriteFailure::Io)?;
         if sha256_hex(&written) == self.sha256 {
