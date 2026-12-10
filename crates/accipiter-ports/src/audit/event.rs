@@ -28,6 +28,9 @@ pub enum AuditEvent {
         /// (IDN-11.4).
         code: &'static str,
     },
+    /// The one record of a request to a session route, an end record, whatever its outcome
+    /// (AUD-2.5).
+    SessionEnd(SessionEnd),
     /// The start record of an administration action that passed its checks, confirmed before
     /// the action is applied (ADM-1.2, AUD-3.5).
     AdminStart(AdminAction),
@@ -232,6 +235,24 @@ pub struct RequestEnd {
     pub timings_ms: BTreeMap<String, u64>,
     /// The codes of the Menura warnings.
     pub warnings: Vec<String>,
+}
+
+/// The end record of a request to a session route (AUD-2.5): a `request` record with
+/// `purpose = "query"`, whose `asked.action` is the `operationId` of the route.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SessionEnd {
+    /// The request; its `session_id` is the session the answer describes, if any.
+    pub context: RequestContext,
+    /// The `operationId` of the route.
+    pub action: &'static str,
+    /// For a renewal, the `session_id` of the presented ticket.
+    pub target: Option<String>,
+    /// What the session the answer describes pins, if any.
+    pub pinned: Option<Pinned>,
+    /// The status, with the exact code of a rejection (SES-2.6, AUD-2.2).
+    pub status: Status,
+    /// The time of each stage, in milliseconds, by stage name (AUD-3.5).
+    pub timings_ms: BTreeMap<String, u64>,
 }
 
 /// An administration action (AUD-3.5): what its start and end records carry.

@@ -169,6 +169,16 @@ client_codes! {
         "The session has expired. Renew it or open a new one.";
     SesUnavailable => "ACC_SES_UNAVAILABLE", Unavailable,
         "The state of sessions cannot be checked right now. Try again later.";
+    SesTimeZoneUnknown => "ACC_SES_TIME_ZONE_UNKNOWN", InvalidRequest,
+        "The time zone is unknown.";
+    SesTimeZoneNotAllowed => "ACC_SES_TIME_ZONE_NOT_ALLOWED", InvalidRequest,
+        "This deployment does not allow choosing the time zone.";
+    SesPublicationNotAvailable => "ACC_SES_PUBLICATION_NOT_AVAILABLE", Gone,
+        "The data publication is not available for a session.";
+    SesModelIncompatible => "ACC_SES_MODEL_INCOMPATIBLE", Conflict,
+        "The active model is not compatible with the requested data publication.";
+    SesPinnedStateGone => "ACC_SES_PINNED_STATE_GONE", Gone,
+        "What the session pinned is no longer available. Open a new session.";
 }
 
 impl ErrorCode {

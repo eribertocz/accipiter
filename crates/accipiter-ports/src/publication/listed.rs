@@ -57,20 +57,24 @@ pub struct ListedPublication {
     entry: AdoptionEntry,
     publication: AdoptedPublication,
     readable_until: UtcTimestamp,
+    has_live_tables: bool,
 }
 
 impl ListedPublication {
-    /// The publication `publication` of the entry `entry`, readable until `readable_until`.
+    /// The publication `publication` of the entry `entry`, readable until `readable_until`,
+    /// with a live table or not (SES-5.1).
     #[must_use]
     pub const fn new(
         entry: AdoptionEntry,
         publication: AdoptedPublication,
         readable_until: UtcTimestamp,
+        has_live_tables: bool,
     ) -> Self {
         Self {
             entry,
             publication,
             readable_until,
+            has_live_tables,
         }
     }
 
@@ -91,22 +95,33 @@ impl ListedPublication {
     pub const fn readable_until(&self) -> UtcTimestamp {
         self.readable_until
     }
+
+    /// Whether a table of its manifest is a live table: `live = true` or no `data_token`
+    /// (SES-5.1, RCP-2.3).
+    #[must_use]
+    pub const fn has_live_tables(&self) -> bool {
+        self.has_live_tables
+    }
 }
 
-/// Why a lookup in the list has no answer.
+/// Why a lookup in the list has no answer. A store that cannot be reached is told apart from
+/// one that answers that something does not exist (SES-4.2, SES-7.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AdoptionLookupError {
-    /// The durable place or the Mergus catalog cannot be reached.
-    Unavailable,
-    /// An entry of the list, or the manifest or a catalog document it names, is not what was
-    /// adopted.
+    /// The durable place, which holds the list, cannot be reached.
+    StorageUnavailable,
+    /// The Mergus catalog cannot be reached.
+    CatalogUnavailable,
+    /// An entry of the list is not what was adopted, or the manifest or a catalog document it
+    /// names does not exist or is not what was adopted.
     Unreadable,
 }
 
 impl fmt::Display for AdoptionLookupError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
-            Self::Unavailable => "the adoption list or the Mergus catalog cannot be reached",
+            Self::StorageUnavailable => "the adoption list cannot be reached",
+            Self::CatalogUnavailable => "the Mergus catalog cannot be reached",
             Self::Unreadable => "an adopted publication cannot be read",
         })
     }

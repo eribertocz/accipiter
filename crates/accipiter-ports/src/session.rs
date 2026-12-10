@@ -1,0 +1,160 @@
+//! Sessions, as the core sees them (SES-3 to SES-5, SES-7.1, SES-7.2): the five functions of the
+//! session routes behind one port, [`Sessions`], and the two ports the session component reads,
+//! the list of time zones (SES-3.3) and the compatibility of a model with a publication
+//! (SES-4.4).
+//!
+//! The core identifies the caller, checks the scope and writes the end record (AUD-2.5); the
+//! session component checks the ticket, opens, describes, renews and closes.
+
+use std::collections::BTreeSet;
+use std::fmt;
+
+use accipiter_contracts::codes::ErrorCode;
+use accipiter_contracts::documents::session::{
+    OpenSessionBody, RenewSessionBody, Session, SessionChange,
+};
+use accipiter_contracts::{SessionTicket, Uuid};
+
+use crate::{CatalogDocuments, Identity, Pinned, PortFuture};
+
+/// The function a session route asks, with what its body carries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SessionOperation {
+    /// `openSession` (SES-3, SES-4).
+    Open(OpenSessionBody),
+    /// `describeSession` (SES-5.1).
+    Describe,
+    /// `sessionNews` (SES-5.2).
+    News,
+    /// `renewSession` (SES-5.3 to SES-5.6).
+    Renew(RenewSessionBody),
+    /// `closeSession` (SES-7.2).
+    Close,
+}
+
+impl SessionOperation {
+    /// Whether the function reads a ticket: every one but opening (SES-3.10, SES-5.7).
+    #[must_use]
+    pub const fn reads_ticket(&self) -> bool {
+        !matches!(self, Self::Open(_))
+    }
+}
+
+/// The news of a session (SES-5.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionNews {
+    /// The `jti` of the presented ticket.
+    pub session_id: Uuid,
+    /// What a renewal at that instant would change: `data`, then `model`.
+    pub changed: Vec<SessionChange>,
+    /// Whether the ticket is not expired and what it pinned can still be read.
+    pub usable: bool,
+}
+
+/// What a session route answers.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SessionReply {
+    /// The description of a session, with its ticket when it was opened or renewed.
+    Session(Box<Session>),
+    /// The news of a session.
+    News(SessionNews),
+    /// The session is closed: 204 without a body (SES-5.7).
+    Closed,
+}
+
+/// What the end record of a session route carries (AUD-2.5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionRecord {
+    /// The session the answer describes: the new one for open and renew, the presented one
+    /// otherwise.
+    pub session_id: Uuid,
+    /// What that session pins.
+    pub pinned: Pinned,
+    /// For a renewal, the `session_id` of the presented ticket.
+    pub presented: Option<Uuid>,
+}
+
+/// The answer of a session function, with its record.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SessionAnswer {
+    /// What the client receives.
+    pub reply: SessionReply,
+    /// What the end record carries.
+    pub record: SessionRecord,
+}
+
+/// A session function that fails: the code the client receives and the exact code of the end
+/// record, which differs only for an invalid ticket (SES-2.6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionRefusal {
+    /// The code the client receives.
+    pub code: ErrorCode,
+    /// The exact code the audit log receives.
+    pub exact: &'static str,
+}
+
+impl SessionRefusal {
+    /// A refusal whose exact code is the code the client receives.
+    #[must_use]
+    pub const fn of(code: ErrorCode) -> Self {
+        Self {
+            code,
+            exact: code.text(),
+        }
+    }
+}
+
+impl fmt::Display for SessionRefusal {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.code.message())
+    }
+}
+
+impl std::error::Error for SessionRefusal {}
+
+/// The functions of the session routes (SES-3 to SES-5, SES-7.2).
+pub trait Sessions: Send + Sync {
+    /// Answers `operation` for the caller `owner`, with the ticket of `Accipiter-Session`, if
+    /// the request carried one. A function that reads a ticket and receives none is refused
+    /// with `ACC_SES_TICKET_INVALID`, cause `ACC_SES_TICKET_MISSING` (SES-5.7).
+    ///
+    /// # Errors
+    ///
+    /// The [`SessionRefusal`] of the first check that fails.
+    fn answer<'a>(
+        &'a self,
+        owner: &'a Identity,
+        operation: &'a SessionOperation,
+        ticket: Option<&'a SessionTicket>,
+    ) -> PortFuture<'a, Result<SessionAnswer, SessionRefusal>>;
+}
+
+/// The list of time zones cannot be read yet (SES-3.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TimeZonesUnavailable;
+
+impl fmt::Display for TimeZonesUnavailable {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("the list of time zones cannot be read")
+    }
+}
+
+impl std::error::Error for TimeZonesUnavailable {}
+
+/// The IANA names of the time-zone data of the engine (SES-3.3).
+pub trait TimeZoneNames: Send + Sync {
+    /// Reads the names, compared byte for byte.
+    ///
+    /// # Errors
+    ///
+    /// [`TimeZonesUnavailable`] when the list cannot be read now; it is read again at the next
+    /// opening.
+    fn names(&self) -> PortFuture<'_, Result<BTreeSet<String>, TimeZonesUnavailable>>;
+}
+
+/// Whether a model is valid against the catalog state of a publication, in Menura's strict
+/// mode (SES-4.4, SES-6.3).
+pub trait ModelCompatibility: Send + Sync {
+    /// Whether the model `model` is valid against `catalog`.
+    fn is_compatible(&self, model: &[u8], catalog: &CatalogDocuments) -> bool;
+}

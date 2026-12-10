@@ -10,6 +10,7 @@
 //! them, or without the worker binary, the test prints one skip line, or fails when `CI` is set.
 
 #![cfg(test)]
+mod common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -367,6 +368,7 @@ fn query_path(model: &Path, program: PathBuf, root: &Path) -> QueryPath {
             audit: Arc::new(audit),
             kept_receipts: Arc::new(DurableReceipts::new(places.durable())),
             statuses: Arc::new(DurableRequestStatuses::new(places.durable())),
+            sessions: Arc::new(common::NoSessions),
             business_time_zone: "UTC".to_owned(),
             readiness: Vec::new(),
         },

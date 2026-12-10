@@ -56,6 +56,9 @@ pub struct SessionDescription {
     pub issued_at: i64,
     /// The expiry, in whole seconds since the Unix epoch; after `issued_at`.
     pub expires_at: i64,
+    /// Whether the expiry is earlier than the requested or default duration gives (SES-3.6,
+    /// SES-3.7).
+    pub expiry_shortened: bool,
 }
 
 /// A ticket just issued, with its claims. `Debug` hides the ticket (SES-2.8).
@@ -65,6 +68,23 @@ pub struct IssuedTicket {
     pub ticket: SessionTicket,
     /// What it holds.
     pub claims: TicketClaims,
+}
+
+/// A ticket that passed the checks of SES-2.4, with whether it has expired, which only the
+/// window of SES-5.6 lets pass.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValidTicket {
+    /// What it holds.
+    pub claims: TicketClaims,
+    /// Whether its expiry has passed.
+    pub expired: bool,
+}
+
+/// Whether an expired ticket is rejected, or accepted inside the window of SES-5.6.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Expiry {
+    Rejected,
+    Window,
 }
 
 /// The tickets of one replica: its key, its key history and its list of closed sessions.
@@ -188,6 +208,7 @@ impl<D: ObjectStore, W: WorkStore> SessionTickets<D, W> {
             reference_time: description.reference_time.clone(),
             time_zone: description.time_zone.clone(),
             kind: description.kind,
+            expiry_shortened: description.expiry_shortened,
         };
         let ticket = self.sign(&claims).ok_or(IssueError::Internal)?;
         Ok(IssuedTicket { ticket, claims })
@@ -227,6 +248,37 @@ impl<D: ObjectStore, W: WorkStore> SessionTickets<D, W> {
         issuer_id: &IssuerId,
         subject: &Subject,
     ) -> Result<TicketClaims, TicketRejection> {
+        let valid = self
+            .validate_with(ticket, issuer_id, subject, Expiry::Rejected)
+            .await?;
+        Ok(valid.claims)
+    }
+
+    /// Validates `ticket` as [`SessionTickets::validate`] does, except that an expired ticket
+    /// passes the checks after expiry while the instant is earlier than its `exp` plus
+    /// `max_duration_seconds`: what describe, news and renew accept (SES-5.6).
+    ///
+    /// # Errors
+    ///
+    /// The first check that fails, as a [`TicketRejection`]; `ACC_SES_EXPIRED` after the
+    /// window.
+    pub async fn validate_expired_window(
+        &self,
+        ticket: &SessionTicket,
+        issuer_id: &IssuerId,
+        subject: &Subject,
+    ) -> Result<ValidTicket, TicketRejection> {
+        self.validate_with(ticket, issuer_id, subject, Expiry::Window)
+            .await
+    }
+
+    async fn validate_with(
+        &self,
+        ticket: &SessionTicket,
+        issuer_id: &IssuerId,
+        subject: &Subject,
+        expiry: Expiry,
+    ) -> Result<ValidTicket, TicketRejection> {
         if lock(&self.closed).is_stale(self.clock.now_monotonic()) {
             return Err(TicketRejection::Unavailable);
         }
@@ -235,7 +287,7 @@ impl<D: ObjectStore, W: WorkStore> SessionTickets<D, W> {
         if !verifies(&public, read.signing_input.as_bytes(), &read.signature) {
             return Err(TicketRejection::Invalid(TicketCause::Signature));
         }
-        self.check_values(read.claims, issuer_id, subject)
+        self.check_values(read.claims, issuer_id, subject, expiry)
     }
 
     /// The public key of `kid`, if it may verify now (SES-2.9): the own key, or a key of the
@@ -267,14 +319,20 @@ impl<D: ObjectStore, W: WorkStore> SessionTickets<D, W> {
         claims: TicketClaims,
         issuer_id: &IssuerId,
         subject: &Subject,
-    ) -> Result<TicketClaims, TicketRejection> {
+        expiry: Expiry,
+    ) -> Result<ValidTicket, TicketRejection> {
         let invalid = TicketRejection::Invalid;
         let now = self.clock.now_utc();
+        let expired = now >= time::from_seconds(claims.expires_at);
+        let window_end = claims
+            .expires_at
+            .saturating_add(i64::from(self.settings.max_duration_seconds));
+        let past_window = now >= time::from_seconds(window_end);
         if claims.issuer != self.settings.resource {
             Err(invalid(TicketCause::Issuer))
         } else if claims.environment != self.settings.environment {
             Err(invalid(TicketCause::Environment))
-        } else if now >= time::from_seconds(claims.expires_at) {
+        } else if expired && (expiry == Expiry::Rejected || past_window) {
             Err(TicketRejection::Expired)
         } else if claims.issuer_id.as_bytes() != issuer_id.as_str().as_bytes()
             || claims.subject.as_bytes() != subject.as_str().as_bytes()
@@ -283,7 +341,7 @@ impl<D: ObjectStore, W: WorkStore> SessionTickets<D, W> {
         } else if lock(&self.closed).is_closed(claims.session_id.as_str(), now) {
             Err(invalid(TicketCause::Closed))
         } else {
-            Ok(claims)
+            Ok(ValidTicket { claims, expired })
         }
     }
 

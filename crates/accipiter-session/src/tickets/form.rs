@@ -76,6 +76,9 @@ pub struct TicketClaims {
     pub time_zone: String,
     /// `kind`: current or past (SES-4.3).
     pub kind: SessionKind,
+    /// `short`: whether the expiry was shortened (SES-3.6, SES-3.7), the `expiry_shortened` of
+    /// the description (SES-5.1).
+    pub expiry_shortened: bool,
 }
 
 impl TicketClaims {
@@ -97,6 +100,7 @@ impl TicketClaims {
         text("kind", self.kind.as_str());
         members.insert("iat".to_owned(), Value::from(self.issued_at));
         members.insert("exp".to_owned(), Value::from(self.expires_at));
+        members.insert("short".to_owned(), Value::from(self.expiry_shortened));
         Value::Object(members)
     }
 
@@ -122,6 +126,7 @@ impl TicketClaims {
             reference_time: Timestamp::try_from(text("ref")?).ok()?,
             time_zone: text("tz")?,
             kind: SessionKind::from_claim(members.get("kind")?.as_str()?)?,
+            expiry_shortened: members.get("short")?.as_bool()?,
         })
     }
 }

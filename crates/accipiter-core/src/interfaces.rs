@@ -9,8 +9,9 @@ pub use accipiter_ports::{
     ConcurrencySlot, CurrentPublication, Execution, ExecutionFailure, ExecutionLimits, Executor,
     FingerprintFailure, FoundStatus, KeptReceipts, KeySetFailure, LimitRejection, LimitedUser,
     ManifestId, ModelAdministration, ModelDiagnostic, ModelEntry, ModelRegistryError, ModelStatus,
-    ModelVersion, Ownership, PlanDocument, PlanFacts, PlanLimits, PortFuture, PublicationState,
-    ReadinessProbe, ReceiptFacts, ReceiptFailure, ReceiptIssuer, ReceiptOwner, RecordPosition,
-    Registration, RequestEnd, RequestLimits, RequestOwner, RequestStatuses, ResultColumn,
-    ResultFingerprinter, Status, StoreError,
+    ModelVersion, Ownership, Pinned, PlanDocument, PlanFacts, PlanLimits, PortFuture,
+    PublicationState, ReadinessProbe, ReceiptFacts, ReceiptFailure, ReceiptIssuer, ReceiptOwner,
+    RecordPosition, Registration, RequestEnd, RequestLimits, RequestOwner, RequestStatuses,
+    ResultColumn, ResultFingerprinter, SessionAnswer, SessionEnd, SessionNews, SessionOperation,
+    SessionRecord, SessionRefusal, SessionReply, Sessions, Status, StoreError,
 };

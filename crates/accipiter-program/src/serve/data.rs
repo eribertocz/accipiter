@@ -22,6 +22,7 @@ use accipiter_executor_duckdb::{
     Publication, PublishedTable, SecretText, SourceKeys, WorkerPool,
 };
 use accipiter_limits::{LaneLimits, Limits};
+use accipiter_ports::ModelVersions;
 use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner};
 use accipiter_semantic::{DurableModelRegistry, SecondApprover, SemanticCompiler};
 use accipiter_session::{AdoptionList, Publications};
@@ -32,8 +33,9 @@ use accipiter_storage::secrets::SecretsDirectory;
 use accipiter_storage::{PlatformDirectoryCheck, StoreReadiness};
 
 use super::ServeFailure;
-use super::publication::{Adopter, AdoptionServices, AdoptionSource};
+use super::publication::{Adopter, AdoptionServices, AdoptionSource, Catalog};
 use super::secrets::failure;
+use super::sessions::{SessionInputs, SessionSources, session_service};
 use crate::configuration::StartupSettings;
 
 /// The name of the worker binary, next to the main one (OPS-1.1).
@@ -58,6 +60,8 @@ pub struct DataInputs<'a> {
     pub adoption: Option<AdoptionSource>,
     /// The `accipiter-worker` binary (OPS-1.1).
     pub worker: PathBuf,
+    /// What the session component is built from (SES-2.9, SES-3).
+    pub sessions: SessionInputs,
 }
 
 /// The `accipiter-worker` binary in the directory of the running `accipiter` (OPS-1.1).
@@ -84,24 +88,32 @@ pub fn worker_program(main: &Path) -> Result<PathBuf, ServeFailure> {
 pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataComponents, ServeFailure> {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
     let durable = inputs.places.durable();
-    let approver = second_approver(inputs.startup);
     let audit = started_audit(durable).await?;
     let registry = Arc::new(DurableModelRegistry::new(
         durable,
         Arc::clone(&clock),
-        approver,
+        second_approver(inputs.startup),
     ));
-    if let Some(source) = inputs.adoption.take() {
-        let services = AdoptionServices {
-            models: Arc::clone(&registry) as Arc<dyn ActiveModels>,
-            audit: Arc::clone(&audit) as Arc<dyn AuditTrail>,
-            clock: Arc::clone(&clock),
-        };
-        adopt(durable, source, &inputs.publications, services).await;
-    }
+    let services = AdoptionServices {
+        models: Arc::clone(&registry) as Arc<dyn ActiveModels>,
+        audit: Arc::clone(&audit) as Arc<dyn AuditTrail>,
+        clock: Arc::clone(&clock),
+    };
+    let adoption = inputs.adoption.take();
+    let catalog = adopt(durable, adoption, &inputs.publications, services).await;
     let receipts = receipts(&inputs)?;
     let (executors, workers) = executors(&inputs, &clock)?;
     let readiness = readiness(Arc::clone(&audit) as _, durable, workers);
+    let sources = SessionSources {
+        places: inputs.places,
+        secrets: inputs.secrets,
+        publications: Arc::clone(&inputs.publications),
+        catalog,
+        models: Arc::clone(&registry) as Arc<dyn ActiveModels>,
+        versions: Arc::clone(&registry) as Arc<dyn ModelVersions>,
+        clock: Arc::clone(&clock),
+    };
+    let sessions = session_service(inputs.sessions, sources).await?;
     Ok(DataComponents {
         clock: Arc::clone(&clock),
         limits: Arc::new(Limits::new(inputs.limits, Arc::clone(&clock))),
@@ -114,6 +126,7 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataComponent
         audit,
         kept_receipts: Arc::new(DurableReceipts::new(durable)),
         statuses: Arc::new(DurableRequestStatuses::new(durable)),
+        sessions,
         business_time_zone: inputs.startup.business_time_zone.clone(),
         readiness,
     })
@@ -156,14 +169,20 @@ fn readiness(
 
 /// Adopts the publication `source` names at start-up, then watches its pointer in the
 /// background (SES-6.1, SES-6.2). The list of adoptions is kept in the durable place `durable`
-/// (SES-6.6).
+/// (SES-6.6). The catalog is kept for as long as the program serves, and returned, so that the
+/// sessions read the adopted publications from it too (SES-4.1); without a source, it is a
+/// catalog that cannot be reached, and nothing is adopted.
 async fn adopt(
     durable: &'static Place,
-    source: AdoptionSource,
+    source: Option<AdoptionSource>,
     publications: &Arc<Publications>,
     services: AdoptionServices,
-) {
-    let list = AdoptionList::new(durable, source.catalog, source.environment);
+) -> &'static Catalog {
+    let Some(source) = source else {
+        return Box::leak(Box::new(Catalog::Unreachable));
+    };
+    let catalog: &'static Catalog = Box::leak(Box::new(source.catalog));
+    let list = AdoptionList::new(durable, catalog, source.environment);
     let adopter = Arc::new(Adopter::new(
         list,
         Arc::clone(publications),
@@ -172,6 +191,7 @@ async fn adopt(
     ));
     adopter.read().await;
     adopter.watch();
+    catalog
 }
 
 /// The receipt signing key as a dependency of `/readyz` (API-9.2): it is read once at start-up,

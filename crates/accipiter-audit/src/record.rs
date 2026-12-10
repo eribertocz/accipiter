@@ -9,8 +9,8 @@ use serde_json::{Map, Value, json};
 use accipiter_contracts::documents::audit_record::{AuditKind, Phase};
 use accipiter_ports::{
     AdminAction, Asked, AuditError, AuditEvent, CancelledBy, Form, Pinned, Plan, RecordedIdentity,
-    RequestContext, RequestEnd, RequestStart, ResultSummary, Status, SystemAction, SystemEvent,
-    UserType,
+    RequestContext, RequestEnd, RequestStart, ResultSummary, SessionEnd, Status, SystemAction,
+    SystemEvent, UserType,
 };
 
 /// The action of the start-up record, the first of every chain (AUD-6.2).
@@ -43,6 +43,7 @@ pub(crate) fn body(event: &AuditEvent) -> Result<Map<String, Value>, AuditError>
             );
             Ok(body)
         }
+        AuditEvent::SessionEnd(end) => session_end(end),
         AuditEvent::AdminStart(action) => admin(action, Phase::Start),
         AuditEvent::AdminEnd { action, status } => {
             let mut body = admin(action, Phase::End)?;
@@ -162,6 +163,27 @@ fn request_end(end: &RequestEnd) -> Result<Map<String, Value>, AuditError> {
     }
     if !end.warnings.is_empty() {
         body.insert("warnings".to_owned(), json!(end.warnings));
+    }
+    Ok(body)
+}
+
+/// The one record of a request to a session route: `asked.action` is the `operationId` of the
+/// route, `asked.target` the presented session of a renewal, and `session_id` and `pinned` those
+/// of the session the answer describes (AUD-2.5).
+fn session_end(end: &SessionEnd) -> Result<Map<String, Value>, AuditError> {
+    let mut body = request(&end.context, Phase::End)?;
+    if let Some(pinned) = &end.pinned {
+        body.insert("pinned".to_owned(), pinned_value(pinned));
+    }
+    let mut asked = Map::new();
+    asked.insert("action".to_owned(), json!(end.action));
+    if let Some(target) = &end.target {
+        asked.insert("target".to_owned(), json!(target));
+    }
+    body.insert("asked".to_owned(), Value::Object(asked));
+    body.insert("outcome".to_owned(), outcome(&end.status, None));
+    if !end.timings_ms.is_empty() {
+        body.insert("timings_ms".to_owned(), json!(end.timings_ms));
     }
     Ok(body)
 }

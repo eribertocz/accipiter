@@ -41,4 +41,5 @@ pub use authentication::{
 pub use query::{
     AdminAnswer, AdminReceived, CancelAnswer, DataComponents, ModelOperation, QueryPath,
     READINESS_INTERVAL, ReadinessWatch, Received, ResultItem, ResultStream, STATUS_RETENTION,
+    SessionReceived,
 };

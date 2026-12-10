@@ -14,7 +14,8 @@
 //!
 //! The administration routes of the model registry go through the core as well
 //! ([`QueryPath::administer`]), so that every action is recorded before it is applied
-//! (ADM-1.2). So does the document of the receipt keys ([`QueryPath::receipt_keys`], RCP-4.3).
+//! (ADM-1.2). So do the session routes ([`QueryPath::session`]), each with its one end record
+//! (AUD-2.5). So does the document of the receipt keys ([`QueryPath::receipt_keys`], RCP-4.3).
 
 mod administration;
 mod admission;
@@ -25,6 +26,7 @@ mod kept;
 mod progress;
 mod readiness;
 mod records;
+mod sessions;
 mod status;
 mod stream;
 mod timings;
@@ -37,7 +39,7 @@ use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_ports::{
     ActiveModels, AuditTrail, Clock, Compiler, CurrentPublication, Executor, KeptReceipts,
     KeySetFailure, ModelAdministration, ReadinessProbe, ReceiptIssuer, RequestIdError,
-    RequestLimits, RequestStatuses, UtcTimestamp,
+    RequestLimits, RequestStatuses, Sessions, UtcTimestamp,
 };
 
 use crate::RequestPath;
@@ -45,6 +47,7 @@ use timings::{Stage, StageTimings};
 
 pub use administration::{AdminAnswer, AdminReceived, ModelOperation};
 pub use readiness::{READINESS_INTERVAL, ReadinessWatch};
+pub use sessions::SessionReceived;
 pub use status::{CancelAnswer, STATUS_RETENTION};
 pub use stream::{ResultItem, ResultStream};
 
@@ -73,6 +76,8 @@ pub struct DataComponents {
     pub kept_receipts: Arc<dyn KeptReceipts>,
     /// Where the status of each request and its cancellation mark are kept (API-6).
     pub statuses: Arc<dyn RequestStatuses>,
+    /// The functions of the session routes (SES-3 to SES-5, SES-7.2).
+    pub sessions: Arc<dyn Sessions>,
     /// The business time zone, `business_time_zone` of the configuration (REC-2.6).
     pub business_time_zone: String,
     /// The dependencies whose availability `/readyz` reports: the audit log, the signing keys,

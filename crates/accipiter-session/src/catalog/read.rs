@@ -27,6 +27,14 @@ pub struct Publication {
     pub tables: Vec<ManifestTable>,
 }
 
+impl Publication {
+    /// Whether a table of its manifest is a live table (SES-5.1, SES-8.1).
+    #[must_use]
+    pub fn has_live_tables(&self) -> bool {
+        self.tables.iter().any(|table| table.live)
+    }
+}
+
 /// What the request path reads of a manifest checked against schema v1.
 struct ManifestContents {
     schema: ObjectKey,

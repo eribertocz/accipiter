@@ -36,12 +36,13 @@ mod readiness;
 mod receipt;
 mod request_id;
 mod request_status;
+mod session;
 mod storage;
 
 pub use audit::{
     AdminAction, Asked, AuditError, AuditEvent, AuditTrail, CancelledBy, Form, Pinned, Plan,
     RecordPosition, RecordedIdentity, RequestContext, RequestEnd, RequestStart, ResultSummary,
-    Status, SystemAction, SystemEvent,
+    SessionEnd, Status, SystemAction, SystemEvent,
 };
 pub use cancellation::Cancellation;
 pub use clock::{Clock, MonotonicInstant, SystemClock, TestClock, UtcTimestamp};
@@ -84,6 +85,10 @@ pub use request_id::{RequestIdError, generate_request_id};
 pub use request_status::{
     FoundStatus, Ownership, RequestOutcome, RequestOwner, RequestState, RequestStatus,
     RequestStatuses,
+};
+pub use session::{
+    ModelCompatibility, SessionAnswer, SessionNews, SessionOperation, SessionRecord,
+    SessionRefusal, SessionReply, Sessions, TimeZoneNames, TimeZonesUnavailable,
 };
 pub use storage::{
     ConditionalWrite, ObjectEntry, ObjectKey, ObjectStore, ReadOnlyStore, StoreError, StoredObject,

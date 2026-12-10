@@ -181,6 +181,7 @@ fn description(owner: &(IssuerId, Subject), issued_at: i64) -> SessionDescriptio
         kind: SessionKind::Current,
         issued_at,
         expires_at: issued_at + EIGHT_HOURS,
+        expiry_shortened: false,
     }
 }
 

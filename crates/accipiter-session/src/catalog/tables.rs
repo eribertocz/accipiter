@@ -52,6 +52,8 @@ pub struct ManifestTable {
     pub encrypted: bool,
     /// `pin.kind`.
     pub pin: PinKind,
+    /// Whether it is a live table: `live = true` or no `data_token` (SES-5.1, RCP-2.3).
+    pub live: bool,
 }
 
 /// The tables of `manifest`, in its order; `None` when one does not have the form of schema v1.
@@ -68,6 +70,8 @@ pub(super) fn tables(manifest: &Value) -> Option<Vec<ManifestTable>> {
                 location: text("location")?,
                 encrypted: table.get("encrypted")?.as_bool()?,
                 pin: PinKind::from_text(table.get("pin")?.get("kind")?.as_str()?)?,
+                live: table.get("live").and_then(Value::as_bool) == Some(true)
+                    || table.get("data_token").is_none(),
             })
         })
         .collect()
@@ -164,8 +168,24 @@ mod tests {
                 location: "/data/shop.duckdb".to_owned(),
                 encrypted: false,
                 pin: PinKind::Live,
+                live: true,
             }])
         );
+    }
+
+    #[test]
+    fn ses_5_1_a_table_is_live_with_live_true_or_without_a_data_token() {
+        let table = |live: bool, token: Option<&str>| {
+            let mut table = json!({"physical": "a", "engine": "duckdb", "location": "x",
+                "encrypted": false, "pin": {"kind": "ducklake_snapshot"}, "live": live});
+            if let Some(token) = token {
+                table["data_token"] = json!(token);
+            }
+            tables(&json!({ "tables": [table] })).unwrap()[0].live
+        };
+        assert!(!table(false, Some("t-1")));
+        assert!(table(true, Some("t-1")));
+        assert!(table(false, None));
     }
 
     #[test]

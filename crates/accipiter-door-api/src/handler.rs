@@ -107,7 +107,12 @@ async fn with_body(
         (ReadBody::TooLarge, Target::Route(route))
             if matches!(
                 ServedFunction::of(*route),
-                Some(ServedFunction::Query | ServedFunction::RegisterModel)
+                Some(
+                    ServedFunction::Query
+                        | ServedFunction::RegisterModel
+                        | ServedFunction::OpenSession
+                        | ServedFunction::RenewSession
+                )
             ) =>
         {
             RequestBody::TooLarge

@@ -9,6 +9,7 @@ mod trail;
 pub use error::AuditError;
 pub use event::{
     AdminAction, Asked, AuditEvent, CancelledBy, Form, Pinned, Plan, RecordedIdentity,
-    RequestContext, RequestEnd, RequestStart, ResultSummary, Status, SystemAction, SystemEvent,
+    RequestContext, RequestEnd, RequestStart, ResultSummary, SessionEnd, Status, SystemAction,
+    SystemEvent,
 };
 pub use trail::{AuditTrail, RecordPosition};

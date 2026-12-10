@@ -18,6 +18,7 @@ mod adoptions;
 mod catalog;
 mod failure;
 mod publications;
+mod sessions;
 mod tickets;
 
 pub use adoptions::AdoptionList;
@@ -27,7 +28,8 @@ pub use catalog::{
 };
 pub use failure::AdoptionFailure;
 pub use publications::Publications;
+pub use sessions::{SessionService, SessionServices, SessionSettings};
 pub use tickets::{
     IssueError, IssuedTicket, KeyRejected, SessionDescription, SessionKind, SessionTickets,
-    TicketClaims, TicketKey, TicketRejection, TicketSettings,
+    TicketClaims, TicketKey, TicketRejection, TicketSettings, ValidTicket,
 };

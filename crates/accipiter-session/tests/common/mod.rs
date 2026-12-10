@@ -3,6 +3,8 @@
 
 #![allow(dead_code, reason = "each test file uses part of the helpers")]
 
+pub mod world;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::{Future, ready};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -230,6 +232,7 @@ pub fn description_of(issuer_id: &str, owner: &str, issued_at: i64) -> SessionDe
         kind: SessionKind::Current,
         issued_at,
         expires_at: issued_at + EIGHT_HOURS,
+        expiry_shortened: false,
     }
 }
 

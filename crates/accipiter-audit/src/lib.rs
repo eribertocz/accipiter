@@ -20,6 +20,7 @@ mod time;
 
 pub use accipiter_ports::{
     AdminAction, Asked, AuditError, AuditEvent, CancelledBy, Form, Pinned, Plan, RecordedIdentity,
-    RequestContext, RequestEnd, RequestStart, ResultSummary, Status, SystemAction, SystemEvent,
+    RequestContext, RequestEnd, RequestStart, ResultSummary, SessionEnd, Status, SystemAction,
+    SystemEvent,
 };
 pub use log::AuditLog;

@@ -92,6 +92,7 @@ fn publications(model: &Path, database: &Path) -> Arc<Publications> {
         location: database.to_string_lossy().into_owned(),
         encrypted: false,
         pin: PinKind::Live,
+        live: true,
     };
     let publication = Publication {
         manifest_id: ManifestId::new(MANIFEST).unwrap(),

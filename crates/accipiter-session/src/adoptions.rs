@@ -103,7 +103,7 @@ impl<S: ObjectStore, C: ReadOnlyStore> AdoptionList<S, C> {
             .store
             .read(&key)
             .await
-            .map_err(|_| AdoptionLookupError::Unavailable)?
+            .map_err(|_| AdoptionLookupError::StorageUnavailable)?
         else {
             return Ok(None);
         };
@@ -126,7 +126,7 @@ impl<S: ObjectStore, C: ReadOnlyStore> AdoptionList<S, C> {
             .store
             .list(Some(&folder))
             .await
-            .map_err(|_| AdoptionLookupError::Unavailable)?;
+            .map_err(|_| AdoptionLookupError::StorageUnavailable)?;
         let mut chosen: Option<AdoptionEntry> = None;
         for id in listed
             .iter()
@@ -153,9 +153,10 @@ impl<S: ObjectStore, C: ReadOnlyStore> AdoptionList<S, C> {
         let publication = read_manifest(&self.catalog, entry.manifest_id())
             .await
             .map_err(|failure| match failure {
-                AdoptionFailure::CatalogUnavailable => AdoptionLookupError::Unavailable,
+                AdoptionFailure::CatalogUnavailable => AdoptionLookupError::CatalogUnavailable,
                 _ => AdoptionLookupError::Unreadable,
             })?;
+        let has_live_tables = publication.has_live_tables();
         let adopted = AdoptedPublication::new(
             publication.manifest_id,
             entry.adopted_at(),
@@ -165,6 +166,7 @@ impl<S: ObjectStore, C: ReadOnlyStore> AdoptionList<S, C> {
             entry,
             adopted,
             publication.readable_until,
+            has_live_tables,
         ))
     }
 
