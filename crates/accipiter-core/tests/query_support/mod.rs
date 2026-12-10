@@ -63,6 +63,19 @@ fn first_stages(clock: Arc<TestClock>) -> RequestPath {
     })
 }
 
+/// [`RECEIVED_AT`] as an instant.
+fn received_at() -> UtcTimestamp {
+    UtcTimestamp::from_unix_nanoseconds(RECEIVED_AT)
+}
+
+/// A current-thread runtime with I/O and time.
+fn runtime() -> Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+}
+
 /// A query path wired with test implementations.
 pub struct Harness {
     pub path: QueryPath,
@@ -95,9 +108,7 @@ impl Harness {
     }
 
     fn wired(publication: PublicationState, statuses: Arc<TestStatuses>) -> Self {
-        let clock = Arc::new(TestClock::new(UtcTimestamp::from_unix_nanoseconds(
-            RECEIVED_AT,
-        )));
+        let clock = Arc::new(TestClock::new(received_at()));
         let audit = Arc::new(TestAudit::default());
         let limits = Arc::new(TestLimits::default());
         let models = Arc::new(TestModels::new(ActiveModelState::Active(model('a'))));
@@ -138,10 +149,7 @@ impl Harness {
             kept,
             statuses,
             probes,
-            runtime: tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .unwrap(),
+            runtime: runtime(),
         };
         harness.attach_paces();
         harness

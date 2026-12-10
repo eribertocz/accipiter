@@ -25,7 +25,7 @@ use accipiter_limits::{LaneLimits, Limits};
 use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner};
 use accipiter_semantic::{DurableModelRegistry, SecondApprover, SemanticCompiler};
 use accipiter_session::{AdoptionList, Publications};
-use accipiter_storage::places::Places;
+use accipiter_storage::places::{Place, Places};
 use accipiter_storage::receipts::DurableReceipts;
 use accipiter_storage::requests::DurableRequestStatuses;
 use accipiter_storage::secrets::SecretsDirectory;
@@ -85,13 +85,7 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataComponent
     let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
     let durable = inputs.places.durable();
     let approver = second_approver(inputs.startup);
-    let audit = AuditLog::new(durable, SystemClock::new(), &SystemRandomness::new())
-        .map(Arc::new)
-        .map_err(|_| ServeFailure::AuditUnavailable)?;
-    audit
-        .start()
-        .await
-        .map_err(|_| ServeFailure::AuditUnavailable)?;
+    let audit = started_audit(durable).await?;
     let registry = Arc::new(DurableModelRegistry::new(
         durable,
         Arc::clone(&clock),
@@ -107,12 +101,7 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataComponent
     }
     let receipts = receipts(&inputs)?;
     let (executors, workers) = executors(&inputs, &clock)?;
-    let mut readiness: Vec<Arc<dyn ReadinessProbe>> = vec![
-        Arc::clone(&audit) as Arc<dyn ReadinessProbe>,
-        Arc::new(SigningKeyHeld),
-        Arc::new(StoreReadiness::new(durable)),
-    ];
-    readiness.extend(workers.map(|pool| pool as Arc<dyn ReadinessProbe>));
+    let readiness = readiness(Arc::clone(&audit) as _, durable, workers);
     Ok(DataComponents {
         clock: Arc::clone(&clock),
         limits: Arc::new(Limits::new(inputs.limits, Arc::clone(&clock))),
@@ -130,11 +119,46 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataComponent
     })
 }
 
+/// The audit log over the durable place `durable`, once its start-up record is confirmed
+/// (AUD-1.2).
+///
+/// # Errors
+///
+/// [`ServeFailure::AuditUnavailable`] when the log cannot start.
+async fn started_audit(
+    durable: &'static Place,
+) -> Result<Arc<AuditLog<&'static Place, SystemClock>>, ServeFailure> {
+    let audit = AuditLog::new(durable, SystemClock::new(), &SystemRandomness::new())
+        .map(Arc::new)
+        .map_err(|_| ServeFailure::AuditUnavailable)?;
+    audit
+        .start()
+        .await
+        .map_err(|_| ServeFailure::AuditUnavailable)?;
+    Ok(audit)
+}
+
+/// The dependencies whose availability `/readyz` reports (API-9.2): the audit log, the receipt
+/// key, the durable place and the worker processes, if any.
+fn readiness(
+    audit: Arc<dyn ReadinessProbe>,
+    durable: &'static Place,
+    workers: Option<Arc<WorkerPool>>,
+) -> Vec<Arc<dyn ReadinessProbe>> {
+    let mut readiness: Vec<Arc<dyn ReadinessProbe>> = vec![
+        audit,
+        Arc::new(SigningKeyHeld),
+        Arc::new(StoreReadiness::new(durable)),
+    ];
+    readiness.extend(workers.map(|pool| pool as Arc<dyn ReadinessProbe>));
+    readiness
+}
+
 /// Adopts the publication `source` names at start-up, then watches its pointer in the
 /// background (SES-6.1, SES-6.2). The list of adoptions is kept in the durable place `durable`
 /// (SES-6.6).
 async fn adopt(
-    durable: &'static accipiter_storage::places::Place,
+    durable: &'static Place,
     source: AdoptionSource,
     publications: &Arc<Publications>,
     services: AdoptionServices,

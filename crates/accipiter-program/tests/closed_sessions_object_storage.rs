@@ -169,6 +169,21 @@ fn replica<'places>(
     .unwrap()
 }
 
+/// A current session of `owner`, issued at `issued_at` for eight hours.
+fn description(owner: &(IssuerId, Subject), issued_at: i64) -> SessionDescription {
+    SessionDescription {
+        issuer_id: owner.0.clone(),
+        subject: owner.1.clone(),
+        model: "mh-4f2a".to_owned(),
+        manifest: "m-2026-11-28-01".to_owned(),
+        reference_time: Timestamp::try_from("2026-11-28T08:00:00.000000-04:00".to_owned()).unwrap(),
+        time_zone: "America/La_Paz".to_owned(),
+        kind: SessionKind::Current,
+        issued_at,
+        expires_at: issued_at + EIGHT_HOURS,
+    }
+}
+
 #[test]
 #[ignore = "needs the S3-compatible server of `just object-storage`"]
 fn ses_7_2_ops_3_3_a_session_closed_on_one_replica_is_rejected_on_the_other_after_its_poll() {
@@ -183,18 +198,9 @@ fn ses_7_2_ops_3_3_a_session_closed_on_one_replica_is_rejected_on_the_other_afte
         IssuerId::new("corporate".to_owned()).unwrap(),
         Subject::new("u-1842".to_owned()).unwrap(),
     );
-    let description = SessionDescription {
-        issuer_id: owner.0.clone(),
-        subject: owner.1.clone(),
-        model: "mh-4f2a".to_owned(),
-        manifest: "m-2026-11-28-01".to_owned(),
-        reference_time: Timestamp::try_from("2026-11-28T08:00:00.000000-04:00".to_owned()).unwrap(),
-        time_zone: "America/La_Paz".to_owned(),
-        kind: SessionKind::Current,
-        issued_at,
-        expires_at: issued_at + EIGHT_HOURS,
-    };
-    let ticket = block_on(first.issue(&description)).unwrap().ticket;
+    let ticket = block_on(first.issue(&description(&owner, issued_at)))
+        .unwrap()
+        .ticket;
     let validate =
         |replica: &SessionTickets<_, _>| block_on(replica.validate(&ticket, &owner.0, &owner.1));
     let claims = validate(&second).unwrap();
