@@ -112,6 +112,9 @@ fn exd_2_3_no_extension_is_installed_or_loaded_by_a_query() {
         "LOAD json",
         "INSTALL httpfs",
         "LOAD httpfs",
+        "INSTALL ducklake",
+        "FORCE INSTALL ducklake",
+        "LOAD ducklake",
         "FORCE INSTALL icu",
         "SET autoinstall_known_extensions = true",
         "SET autoload_known_extensions = true",
@@ -349,4 +352,49 @@ fn exd_3_6_the_working_database_is_in_memory_and_empty() {
     ] {
         assert_eq!(text(&engine, sql), "0", "{sql}");
     }
+}
+
+/// `path` as an SQL string literal, for the statements of the tests.
+fn quoted(path: &std::path::Path) -> String {
+    literal(&path.to_string_lossy())
+}
+
+#[test]
+fn exd_2_4_a_ducklake_catalog_is_attached_read_only_and_read_by_a_prepared_engine() {
+    let catalog = temporary("ducklake-catalog");
+    let metadata = catalog.join("metadata.duckdb");
+    let data = catalog.join("data");
+    fs::create_dir_all(&data).unwrap();
+    let attach = format!(
+        "ATTACH {} AS lake (TYPE ducklake, DATA_PATH {}",
+        quoted(&metadata),
+        quoted(&data)
+    );
+    let writer = loaded_before_external_access_is_off(&preparation("ducklake-writer"));
+    writer
+        .execute_batch(&format!(
+            "{attach}); CREATE TABLE lake.orders (id INTEGER, amount INTEGER); \
+             INSERT INTO lake.orders VALUES (1, 10), (2, 32); DETACH lake;"
+        ))
+        .unwrap();
+    drop(writer);
+    let reader = Preparation::new(
+        LaneResources::new(256 << 20, NonZeroU32::new(2).unwrap(), 64 << 20),
+        temporary("ducklake-reader"),
+        temporary("ducklake-reader-extensions"),
+        vec![catalog.to_string_lossy().into_owned()],
+    );
+    let engine = Engine::open(&reader, EXPECTED_ENGINE_VERSION).unwrap();
+    engine
+        .connection()
+        .execute_batch(&format!("{attach}, READ_ONLY)"))
+        .unwrap();
+    assert_eq!(
+        text(
+            &engine,
+            "SELECT sum(amount)::VARCHAR FROM lake.orders WHERE id IN (1, 2)"
+        ),
+        "42"
+    );
+    assert!(fails(&engine, "INSERT INTO lake.orders VALUES (3, 1)"));
 }
