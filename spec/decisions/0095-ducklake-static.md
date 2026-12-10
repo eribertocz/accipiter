@@ -1,6 +1,6 @@
 # 0095 — DuckLake compiled into the binary from a pinned fork of the DuckDB crate
 
-**Decided by:** Maintainer (product and supply-chain risk, FLU-11.3), on the recommendation of the specification author. **Date:** 2026-12-09. **Status:** accepted.
+**Decided by:** Maintainer (product and supply-chain risk, FLU-11.3), on the recommendation of the specification author. **Date:** 2026-12-09. **Status:** superseded by decision 0096.
 
 ## Context
 

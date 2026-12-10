@@ -30,10 +30,9 @@ lock file of the repository is the source of truth.
   4. it does not declare itself passively maintained or abandoned;
   5. the maintainer approves it in `deny.toml`.
 - **TEC-2.2.** If no dependency meets TEC-2.1, the function is implemented inside Accipiter, with tests against vectors published by the standard or by the reference implementation. **Cryptographic primitives are never implemented:** only formats around them.
-- **TEC-2.4.** **Git sources.** Only three kinds of crate are taken by `git` instead of crates.io, each from its public GitHub repository and an exact commit (`rev`, the full hash), never a branch or a tag alone:
+- **TEC-2.4.** **Git sources.** Only two kinds of crate are taken by `git` instead of crates.io, each from its public GitHub repository and an exact commit (`rev`, the full hash), never a branch or a tag alone:
   1. a crate of an Ornis project that is not published on crates.io (today `menura-core`); when the project publishes it, Accipiter moves to the published version;
-  2. a crate of TEC-3 whose crates.io package cannot build a feature TEC-3 requires (`duckdb` and its `libduckdb-sys` until 0.3.x, whose package has no sources for `icu`, decision 0076): the commit is the one the pinned crates.io release was made from, with its submodules; when a crates.io release builds that feature, Accipiter moves to it;
-  3. a crate of TEC-3 whose upstream repository cannot build at all a feature TEC-3 requires (from 0.4.0 `duckdb` and its `libduckdb-sys`, which cannot compile `ducklake` into the binary, decision 0095): it is taken from a fork in the maintainer's account (`eribertocz/duckdb-rs`), at an exact commit made of the commit of kind 2 plus only the commits that add that feature, with its submodules pinned by commit. The added commits are offered upstream; when an upstream release builds the feature, Accipiter moves to it and the fork leaves `allow-git`.
+  2. a crate of TEC-3 whose crates.io package cannot build a feature TEC-3 requires (today `duckdb` and its `libduckdb-sys`, whose package has no sources for `icu`, decision 0076): the commit is the one the pinned crates.io release was made from, with its submodules; when a crates.io release builds that feature, Accipiter moves to it.
 
   `deny.toml` allows exactly those repositories in `allow-git`, and no other.
 - **TEC-2.3.** Indirect dependencies are checked with the same tools (TEC-5), and a known vulnerability in any of them blocks CI.
@@ -50,7 +49,7 @@ lock file of the repository is the source of truth.
 | Arrow | `arrow` | 60, the version the pinned `duckdb` uses | Apache Arrow | Yes, with a note (TEC-3.5) |
 | SQL door | `arrow-flight` (`flight-sql`) | The version of `arrow` | Apache Arrow | Yes |
 | MCP door | `rmcp` | 3.x | MCP project (official SDK) | Yes, with a risk (TEC-3.3) |
-| DuckDB | `duckdb` (without default features; `bundled`, `icu`, `parquet`, and from 0.4.0 `ducklake`), from the `duckdb/duckdb-rs` repository (TEC-2.4 kind 2, decision 0076), and from 0.4.0 from its fork `eribertocz/duckdb-rs` (TEC-2.4 kind 3, decision 0095) | The one Menura pins (1.20000.2 for Menura 1.2.2), at the commit of that release, plus only the commits that add `ducklake` | DuckDB project | Yes |
+| DuckDB | `duckdb` (without default features; `bundled`, `icu`, `parquet`), from the `duckdb/duckdb-rs` repository (TEC-2.4, decision 0076); from 0.4.0 also the `ducklake` extension binary that the DuckDB project signs for that DuckDB version, pinned by SHA-256 per platform (EXD-2.4, decision 0096) | The one Menura pins (1.20000.2 for Menura 1.2.2), at the commit of that release | DuckDB project | Yes |
 | ClickHouse | `clickhouse` | 0.15 | ClickHouse | Yes |
 | Semantic compiler | `menura-core` | 1.2.2 (git tag `v1.2.2`, commit `eee4a1b059b37b569ba2580816ba82cced80f5be`) | Own project; not on crates.io (TEC-2.4) | — |
 | In-memory cache | `moka` | 0.12 | moka-rs organization; used by crates.io | Yes, by wide use |
