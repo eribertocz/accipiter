@@ -14,7 +14,6 @@
     "reference_time",
     "time_zone",
     "expires_at",
-    "expiry_shortened",
     "has_live_tables"
   ],
   "properties": {

@@ -21,7 +21,7 @@ The description of a session, returned when it is opened, described or renewed.
 | `reference_time` | Yes | string | The `ref` of the ticket: an RFC 3339 instant with offset (SES-3.5) |
 | `time_zone` | Yes | string | IANA name |
 | `expires_at` | Yes | string | The `exp` of the ticket: RFC 3339, UTC, whole seconds |
-| `expiry_shortened` | Yes | boolean | `true` if the expiry is earlier than the requested or default duration gives: reduced to `max_duration_seconds` (SES-3.6) or to the limit of SES-3.7 |
+| `expiry_shortened` | Only when opening or renewing | boolean | `true` if the expiry is earlier than the requested or default duration gives: reduced to `max_duration_seconds` (SES-3.6) or to the limit of SES-3.7 |
 | `has_live_tables` | Yes | boolean | SES-5.1, SES-8.1 |
 | `ticket` | Only when opening or renewing | string | The session ticket (JWS) |
 | `changed` | Only when renewing | array of string | `data`, `model` or both (SES-5.3) |
