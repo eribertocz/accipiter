@@ -2,20 +2,16 @@
 //! the secrets directory, the key history in the durable place and the list of closed sessions
 //! in the work place (SES-2.9, SES-7.2), read again on a timer (OPS-3.3); the publication
 //! offered and the list of adoptions (SES-4.1); the model registry; Menura's validation of a
-//! model against a publication (SES-4.4); and the list of time zones (SES-3.3).
-//!
-//! The list of time zones is read from a worker process, which a later version brings: until
-//! then it cannot be read, and opening a session answers `ACC_SES_UNAVAILABLE` (SES-3.3).
+//! model against a publication (SES-4.4); and the list of time zones, read from a worker
+//! process (SES-3.3).
 
-use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use accipiter_core::interfaces::{ActiveModels, CatalogDocuments, PortFuture, Sessions};
+use accipiter_core::interfaces::{ActiveModels, CatalogDocuments, Sessions};
 use accipiter_core::{Clock, SystemRandomness};
 use accipiter_ports::{
     ModelCompatibility, ModelVersions, ObjectKey, ReadOnlyStore, StoreError, TimeZoneNames,
-    TimeZonesUnavailable,
 };
 use accipiter_semantic::validate_model;
 use accipiter_session::{
@@ -60,6 +56,8 @@ pub struct SessionSources<'a> {
     pub models: Arc<dyn ActiveModels>,
     /// Every registered model version.
     pub versions: Arc<dyn ModelVersions>,
+    /// The list of time zones (SES-3.3).
+    pub time_zones: Arc<dyn TimeZoneNames>,
     /// The clock.
     pub clock: Arc<dyn Clock>,
 }
@@ -111,7 +109,7 @@ pub async fn session_service(
         models: sources.models,
         versions: sources.versions,
         compatibility: Arc::new(MenuraCompatibility),
-        time_zones: Arc::new(NoTimeZoneList),
+        time_zones: sources.time_zones,
         clock: sources.clock,
     };
     let settings = SessionSettings {
@@ -154,14 +152,5 @@ struct MenuraCompatibility;
 impl ModelCompatibility for MenuraCompatibility {
     fn is_compatible(&self, model: &[u8], catalog: &CatalogDocuments) -> bool {
         validate_model(model, catalog).is_ok()
-    }
-}
-
-/// The list of time zones before a worker process can read it: it cannot be read yet (SES-3.3).
-struct NoTimeZoneList;
-
-impl TimeZoneNames for NoTimeZoneList {
-    fn names(&self) -> PortFuture<'_, Result<BTreeSet<String>, TimeZonesUnavailable>> {
-        Box::pin(async { Err(TimeZonesUnavailable) })
     }
 }

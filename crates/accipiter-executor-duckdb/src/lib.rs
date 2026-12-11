@@ -16,6 +16,10 @@
 //! batches with the types of the plan (EXD-5.4 to EXD-5.6), and is stopped over its rows, its
 //! time or on cancellation (EXD-6). Failures carry their code ([`ExecutionError`]). The request
 //! path runs plans through [`PoolExecutor`], the executor interface of `accipiter-ports`.
+//!
+//! The time-zone names of the engine, against which a session's time zone is checked, are read
+//! in a worker process of their own with one fixed request ([`read_time_zone_names`], SES-3.3,
+//! EXD-2.5).
 
 #![forbid(unsafe_code)]
 
@@ -46,6 +50,7 @@ mod settings;
 mod sources;
 mod statement;
 mod temporary;
+mod time_zones;
 mod worker;
 
 pub use accipiter_ports::{
@@ -70,4 +75,7 @@ pub use request::ExecutionRequest;
 pub use secret::SecretText;
 pub use settings::{Deployment, ExecutorMode, ExecutorSettings, InProcessNotAllowed, Recycling};
 pub use sources::check_source;
+pub use time_zones::{
+    TimeZoneReadFailure, TimeZoneReading, read_time_zone_names, read_time_zone_names_expecting,
+};
 pub use worker::{WorkerExit, serve};

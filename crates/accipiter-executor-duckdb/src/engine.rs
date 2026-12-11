@@ -24,6 +24,10 @@ use crate::statement::check_single_read_query;
 /// EXD-2.2): that of the `duckdb` release Menura pins (TEC-3).
 pub const EXPECTED_ENGINE_VERSION: &str = "v2.0.0";
 
+/// The one statement that reads the time-zone names of the engine (SES-3.3, EXD-2.5). It is
+/// fixed: no request ever reaches it.
+const TIME_ZONE_NAMES: &str = "SELECT name FROM pg_timezone_names() ORDER BY name";
+
 /// Why an engine could not be opened.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OpenFailure {
@@ -111,6 +115,18 @@ impl Engine {
             .query_row("SELECT library_version FROM pragma_version()", [], |row| {
                 row.get(0)
             })
+    }
+
+    /// The IANA names of the time-zone data of the engine, that of its `icu` extension: the
+    /// column `name` of `pg_timezone_names()`, in byte order (SES-3.3, EXD-2.5).
+    ///
+    /// # Errors
+    ///
+    /// The error of the engine.
+    pub fn time_zone_names(&self) -> duckdb::Result<Vec<String>> {
+        let mut statement = self.connection.prepare(TIME_ZONE_NAMES)?;
+        let names = statement.query_map([], |row| row.get(0))?;
+        names.collect()
     }
 
     /// A handle that interrupts the query being executed, from another thread (EXD-6.3).

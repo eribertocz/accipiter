@@ -19,6 +19,7 @@ use super::*;
 mod administration;
 mod connect;
 mod end_to_end;
+mod time_zones;
 use crate::configuration::{
     BUSINESS_TIME_ZONE, GENERAL_LIMITS, MERGUS_CATALOG, SESSION_KEYS, STARTUP_KEYS,
 };

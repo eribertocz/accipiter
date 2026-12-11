@@ -172,6 +172,33 @@ impl WorkerProcess {
         }
     }
 
+    /// Asks the process for the time-zone names of its engine with the one fixed request of
+    /// SES-3.3, and waits at most `timeout` by `clock` for them.
+    ///
+    /// # Errors
+    ///
+    /// [`RunFailure::Query`] when the engine cannot read them, and [`RunFailure::Lost`] when the
+    /// process ends, its channel breaks or it does not answer within `timeout`.
+    pub fn time_zone_names(
+        &mut self,
+        timeout: Duration,
+        clock: &dyn Clock,
+    ) -> Result<Vec<String>, RunFailure> {
+        write_message(&mut self.input, &Order::TimeZoneNames).map_err(|_| RunFailure::Lost)?;
+        let asked = clock.now_monotonic();
+        loop {
+            match self.frames.recv_timeout(POLL_INTERVAL) {
+                Ok(Ok(Some(Frame::Message(Report::TimeZoneNames(names))))) => return Ok(names),
+                Ok(Ok(Some(Frame::Message(Report::Failed(failure))))) => {
+                    return Err(RunFailure::Query(failure));
+                }
+                Err(RecvTimeoutError::Timeout)
+                    if clock.now_monotonic().duration_since(asked) <= timeout => {}
+                _ => return Err(RunFailure::Lost),
+            }
+        }
+    }
+
     /// Asks the process to interrupt its query and waits `grace` for it to confirm, that is,
     /// to end the query; the batches that still arrive are dropped (EXD-6.3).
     fn interrupt(

@@ -4,7 +4,8 @@
 //! over the declared places (OPS-1.1, OPS-2, API-4.2, API-6). The audit log and the model
 //! registry come first, so that the first adoption validates the active model and records its
 //! failure (SES-6.2, SES-6.4); the executors and the receipts are built over the publication it
-//! adopted.
+//! adopted. The list of time zones is read from a worker process before the worker processes
+//! of the lane start, whether or not a publication was adopted (SES-3.3).
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -19,10 +20,11 @@ use accipiter_core::interfaces::{
 use accipiter_core::{Clock, DataComponents, SystemClock, SystemRandomness};
 use accipiter_executor_duckdb::{
     ExecutorMode, ExecutorSettings, LaneResources, PinKind, PoolDeclaration, PoolExecutor,
-    Publication, PublishedTable, SecretText, SourceKeys, WorkerPool,
+    Publication, PublishedTable, SecretText, SourceKeys, TimeZoneReading, WorkerPool,
+    read_time_zone_names,
 };
 use accipiter_limits::{LaneLimits, Limits};
-use accipiter_ports::ModelVersions;
+use accipiter_ports::{ModelVersions, TimeZoneNames, TimeZonesUnavailable};
 use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner};
 use accipiter_semantic::{DurableModelRegistry, SecondApprover, SemanticCompiler};
 use accipiter_session::{AdoptionList, Publications};
@@ -36,6 +38,7 @@ use super::ServeFailure;
 use super::publication::{Adopter, AdoptionServices, AdoptionSource, Catalog};
 use super::secrets::failure;
 use super::sessions::{SessionInputs, SessionSources, session_service};
+use super::time_zones::ReadOnceTimeZones;
 use crate::configuration::StartupSettings;
 
 /// The name of the worker binary, next to the main one (OPS-1.1).
@@ -102,6 +105,7 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataComponent
     let adoption = inputs.adoption.take();
     let catalog = adopt(durable, adoption, &inputs.publications, services).await;
     let receipts = receipts(&inputs)?;
+    let time_zones = time_zones(&inputs, &clock).await;
     let (executors, workers) = executors(&inputs, &clock)?;
     let readiness = readiness(Arc::clone(&audit) as _, durable, workers);
     let sources = SessionSources {
@@ -111,6 +115,7 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataComponent
         catalog,
         models: Arc::clone(&registry) as Arc<dyn ActiveModels>,
         versions: Arc::clone(&registry) as Arc<dyn ModelVersions>,
+        time_zones,
         clock: Arc::clone(&clock),
     };
     let sessions = session_service(inputs.sessions, sources).await?;
@@ -271,11 +276,7 @@ fn executors(inputs: &DataInputs<'_>, clock: &Arc<dyn Clock>) -> Result<Executor
     let declaration = PoolDeclaration {
         program: inputs.worker.clone(),
         workers: inputs.startup.workers,
-        resources: LaneResources::new(
-            inputs.limits.worker_memory.bytes(),
-            inputs.startup.worker_threads,
-            inputs.limits.worker_temp.bytes(),
-        ),
+        resources: lane_resources(inputs),
         temporary_root: inputs.startup.storage.local_temporary.path.clone(),
         source_locations: locations.into_iter().collect(),
         recycling: inputs.executor.recycling(),
@@ -291,6 +292,32 @@ fn executors(inputs: &DataInputs<'_>, clock: &Arc<dyn Clock>) -> Result<Executor
         Arc::new(NoTableKeys),
     );
     Ok((vec![Arc::new(executor)], Some(pool)))
+}
+
+/// The resources of one worker process of the lane (EXD-3.1).
+fn lane_resources(inputs: &DataInputs<'_>) -> LaneResources {
+    LaneResources::new(
+        inputs.limits.worker_memory.bytes(),
+        inputs.startup.worker_threads,
+        inputs.limits.worker_temp.bytes(),
+    )
+}
+
+/// The list of time zones, read once now from a worker process with the resources and the
+/// timeout of the lane, and again at each opening while no read has succeeded (SES-3.3).
+async fn time_zones(inputs: &DataInputs<'_>, clock: &Arc<dyn Clock>) -> Arc<dyn TimeZoneNames> {
+    let reading = TimeZoneReading {
+        program: inputs.worker.clone(),
+        resources: lane_resources(inputs),
+        temporary_root: inputs.startup.storage.local_temporary.path.clone(),
+        timeout: inputs.limits.timeout,
+    };
+    let clock = Arc::clone(clock);
+    let read = move || {
+        read_time_zone_names(&reading, &PlatformDirectoryCheck, &clock)
+            .map_err(|_| TimeZonesUnavailable)
+    };
+    Arc::new(ReadOnceTimeZones::start(Arc::new(read)).await)
 }
 
 /// What a worker process may read for a table at `location` (EXD-3.2): a remote prefix as it
