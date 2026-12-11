@@ -1,0 +1,280 @@
+//! Opening a session, now or in the past (SES-3, SES-4), and the issue of the ticket of a new
+//! session that opening and renewing share (SES-3.6, SES-3.7, SES-5.4).
+
+use std::num::NonZeroU64;
+
+use accipiter_contracts::codes::ErrorCode;
+use accipiter_contracts::documents::session::{OpenSessionBody, PastPublication, SessionChange};
+use accipiter_contracts::{NonEmptyText, Timestamp};
+use accipiter_ports::{
+    ActiveModel, ActiveModelState, AdoptionLookupError, CatalogDocuments, Identity,
+    ListedPublication, ManifestId, ObjectStore, PublicationState, SessionAnswer, SessionRefusal,
+    SessionReply, UtcTimestamp, WorkStore,
+};
+
+use super::SessionService;
+use super::instant::{default_reference, from_seconds, instant, whole_seconds};
+use super::reply::{Described, description, record};
+use crate::tickets::{SessionDescription, SessionKind, TicketClaims};
+
+const NANOSECONDS_PER_SECOND: i128 = 1_000_000_000;
+
+/// The publication a new session pins, with what its description states.
+#[derive(Debug, Clone)]
+pub(super) struct PinnedPublication {
+    pub(super) manifest_id: ManifestId,
+    pub(super) published_at: Timestamp,
+    pub(super) readable_until: UtcTimestamp,
+    pub(super) has_live_tables: bool,
+    pub(super) catalog: CatalogDocuments,
+}
+
+/// The refusal of a lookup that could not reach a store: the code of that store (SES-4.2,
+/// SES-7.4).
+pub(super) const fn lookup_refusal(error: AdoptionLookupError) -> SessionRefusal {
+    SessionRefusal::of(match error {
+        AdoptionLookupError::StorageUnavailable => ErrorCode::OpsStorageUnavailable,
+        AdoptionLookupError::CatalogUnavailable | AdoptionLookupError::Unreadable => {
+            ErrorCode::SesUnavailable
+        }
+    })
+}
+
+impl PinnedPublication {
+    /// The publication of an entry of the list of adoptions.
+    pub(super) fn listed(listed: &ListedPublication) -> Self {
+        Self {
+            manifest_id: listed.publication().manifest_id().clone(),
+            published_at: listed.entry().published_at().clone(),
+            readable_until: listed.readable_until(),
+            has_live_tables: listed.has_live_tables(),
+            catalog: listed.publication().catalog().clone(),
+        }
+    }
+}
+
+/// What a new session pins and how long it is asked to last.
+pub(super) struct Opening<'a> {
+    pub(super) owner: &'a Identity,
+    pub(super) model: &'a ActiveModel,
+    pub(super) publication: PinnedPublication,
+    pub(super) reference_time: Timestamp,
+    pub(super) time_zone: String,
+    pub(super) kind: SessionKind,
+    pub(super) duration_seconds: u64,
+    pub(super) changed: Option<Vec<SessionChange>>,
+    pub(super) presented: Option<&'a TicketClaims>,
+}
+
+impl<D: ObjectStore, W: WorkStore> SessionService<D, W> {
+    /// Opens a session for `owner` with the body `body`, with the checks in the order of
+    /// SES-3.11: the time zone, the active model and the publication, the compatibility of the
+    /// model in the past, then the limit of the expiry.
+    pub(super) async fn open(
+        &self,
+        owner: &Identity,
+        body: &OpenSessionBody,
+    ) -> Result<SessionAnswer, SessionRefusal> {
+        let time_zone = self.time_zone(body.time_zone.as_ref()).await?;
+        let state = self.active_model().await?;
+        let model = state
+            .require()
+            .map_err(|_| SessionRefusal::of(ErrorCode::RecNoActiveModel))?;
+        let (publication, kind, default_time) = match &body.past {
+            None => {
+                let publication = self.current_publication()?;
+                (publication, SessionKind::Current, None)
+            }
+            Some(past) => {
+                let (publication, default_time) = self.past_publication(past).await?;
+                if !self
+                    .services
+                    .compatibility
+                    .is_compatible(model.content(), &publication.catalog)
+                {
+                    return Err(SessionRefusal::of(ErrorCode::SesModelIncompatible));
+                }
+                (publication, SessionKind::Past, Some(default_time))
+            }
+        };
+        let reference_time = match (&body.reference_time, default_time) {
+            (Some(requested), _) => requested.clone(),
+            (None, Some(default_time)) => default_time,
+            (None, None) => self.now_reference()?,
+        };
+        let duration_seconds = body.duration_seconds.map_or(
+            u64::from(self.settings.default_duration_seconds),
+            NonZeroU64::get,
+        );
+        self.issue(Opening {
+            owner,
+            model,
+            publication,
+            reference_time,
+            time_zone,
+            kind,
+            duration_seconds,
+            changed: None,
+            presented: None,
+        })
+        .await
+    }
+
+    /// The time zone of a new session (SES-3.3, SES-3.4): the requested one if the deployment
+    /// allows it and the list has it, otherwise the business time zone. Until the list is read,
+    /// opening answers `ACC_SES_UNAVAILABLE`.
+    async fn time_zone(&self, requested: Option<&NonEmptyText>) -> Result<String, SessionRefusal> {
+        if requested.is_some() && !self.settings.allow_client_time_zone {
+            return Err(SessionRefusal::of(ErrorCode::SesTimeZoneNotAllowed));
+        }
+        let names = self.time_zone_names().await?;
+        match requested {
+            None => Ok(self.settings.business_time_zone.clone()),
+            Some(name) if names.contains(name.as_str()) => Ok(name.as_str().to_owned()),
+            Some(_) => Err(SessionRefusal::of(ErrorCode::SesTimeZoneUnknown)),
+        }
+    }
+
+    /// The active model, or none.
+    pub(super) async fn active_model(&self) -> Result<ActiveModelState, SessionRefusal> {
+        self.services
+            .models
+            .active_model()
+            .await
+            .map_err(|error| SessionRefusal::of(error.code()))
+    }
+
+    /// The publication offered now (SES-3.2), or `ACC_REC_NO_DATA_PUBLICATION` (REC-5.3).
+    pub(super) fn current_publication(&self) -> Result<PinnedPublication, SessionRefusal> {
+        let none = || SessionRefusal::of(ErrorCode::RecNoDataPublication);
+        let state = self.services.publications.state();
+        let PublicationState::Adopted(adopted) = state else {
+            return Err(none());
+        };
+        let offered = self.services.publications.offered().ok_or_else(none)?;
+        Ok(PinnedPublication {
+            manifest_id: adopted.manifest_id().clone(),
+            has_live_tables: offered.has_live_tables(),
+            published_at: offered.published_at,
+            readable_until: offered.readable_until,
+            catalog: adopted.catalog().clone(),
+        })
+    }
+
+    /// The publication of a session in the past, from the list of adoptions (SES-4.1, SES-4.2),
+    /// with its default `reference_time` (SES-3.5): the `published_at` of the manifest, or the
+    /// text of `at`.
+    async fn past_publication(
+        &self,
+        past: &PastPublication,
+    ) -> Result<(PinnedPublication, Timestamp), SessionRefusal> {
+        let adoptions = &self.services.adoptions;
+        let not_available = || SessionRefusal::of(ErrorCode::SesPublicationNotAvailable);
+        let found = match past {
+            PastPublication::ManifestId(text) => match ManifestId::new(text.as_str()) {
+                Some(id) => adoptions.by_manifest_id(&id).await,
+                None => Ok(None),
+            },
+            PastPublication::At(at) => {
+                let at_instant = instant(at).ok_or_else(not_available)?;
+                adoptions.by_instant(at_instant).await
+            }
+        };
+        let listed = match found {
+            Ok(Some(listed)) => listed,
+            Ok(None) | Err(AdoptionLookupError::Unreadable) => return Err(not_available()),
+            Err(unreachable) => return Err(lookup_refusal(unreachable)),
+        };
+        let publication = PinnedPublication::listed(&listed);
+        let default_time = match past {
+            PastPublication::ManifestId(_) => publication.published_at.clone(),
+            PastPublication::At(at) => at.clone(),
+        };
+        Ok((publication, default_time))
+    }
+
+    /// The instant of the clock as a default `reference_time` (SES-3.5).
+    pub(super) fn now_reference(&self) -> Result<Timestamp, SessionRefusal> {
+        default_reference(self.services.clock.now_utc())
+            .ok_or(SessionRefusal::of(ErrorCode::Internal))
+    }
+
+    /// Issues the ticket of `opening` and answers its description (SES-3.6 to SES-3.8): the
+    /// duration is reduced to `max_duration_seconds`, then to `readable_until` minus the margin,
+    /// and the description says so with `expiry_shortened`.
+    pub(super) async fn issue(
+        &self,
+        opening: Opening<'_>,
+    ) -> Result<SessionAnswer, SessionRefusal> {
+        let now = self.services.clock.now_utc();
+        let (expires_at, expiry_shortened) = self.expiry(
+            now,
+            opening.duration_seconds,
+            opening.publication.readable_until,
+        )?;
+        let session = SessionDescription {
+            issuer_id: opening.owner.issuer_id.clone(),
+            subject: opening.owner.subject.clone(),
+            model: opening.model.version().as_str().to_owned(),
+            manifest: opening.publication.manifest_id.as_str().to_owned(),
+            reference_time: opening.reference_time,
+            time_zone: opening.time_zone,
+            kind: opening.kind,
+            issued_at: whole_seconds(now),
+            expires_at,
+            expiry_shortened,
+        };
+        let issued = self
+            .tickets
+            .issue(&session)
+            .await
+            .map_err(|error| SessionRefusal::of(error.code()))?;
+        let described = Described {
+            published_at: opening.publication.published_at,
+            has_live_tables: opening.publication.has_live_tables,
+        };
+        let document = description(
+            &issued.claims,
+            &described,
+            Some(issued.ticket),
+            opening.changed,
+        )?;
+        Ok(SessionAnswer {
+            reply: SessionReply::Session(Box::new(document)),
+            record: record(&issued.claims, opening.presented),
+        })
+    }
+
+    /// The expiry of a session opened at `now` for `duration_seconds` over a publication
+    /// readable until `readable_until`, and whether it was shortened (SES-3.6, SES-3.7).
+    ///
+    /// # Errors
+    ///
+    /// `ACC_SES_PUBLICATION_NOT_AVAILABLE` when the margin before `readable_until` has passed.
+    fn expiry(
+        &self,
+        now: UtcTimestamp,
+        duration_seconds: u64,
+        readable_until: UtcTimestamp,
+    ) -> Result<(i64, bool), SessionRefusal> {
+        let not_available = SessionRefusal::of(ErrorCode::SesPublicationNotAvailable);
+        let issued_at = whole_seconds(now);
+        let maximum = u64::from(self.settings.max_duration_seconds);
+        let mut shortened = duration_seconds > maximum;
+        let duration = i64::try_from(duration_seconds.min(maximum)).unwrap_or(i64::MAX);
+        let mut expires_at = issued_at.saturating_add(duration);
+        let margin = i128::from(self.settings.expiry_margin_seconds) * NANOSECONDS_PER_SECOND;
+        let limit = UtcTimestamp::from_unix_nanoseconds(readable_until.unix_nanoseconds() - margin);
+        if now >= limit {
+            return Err(not_available);
+        }
+        if limit < from_seconds(expires_at) {
+            expires_at = whole_seconds(limit);
+            shortened = true;
+        }
+        if expires_at <= issued_at {
+            return Err(not_available);
+        }
+        Ok((expires_at, shortened))
+    }
+}

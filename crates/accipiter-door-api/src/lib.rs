@@ -62,6 +62,7 @@ pub mod route;
 pub mod routes;
 mod served;
 mod server;
+mod sessions;
 mod settings;
 mod tls;
 

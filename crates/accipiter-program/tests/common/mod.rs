@@ -26,14 +26,15 @@ pub const MERGUS_CATALOG: &str = "\n[mergus]\ncatalog_url = \"s3://mergus-catalo
 /// table.
 pub const BUSINESS_TIME_ZONE: &str = "business_time_zone = \"America/La_Paz\"\n";
 
-/// The tables of the start-up that 0.3.0 requires (ADM-2.9, OPS-2.1, RCP-4.2), as the
+/// The tables of the start-up that 0.4.0 requires (ADM-2.9, OPS-2.1, RCP-4.2, SES-2.9), as the
 /// reference shows them.
 pub const STARTUP_TABLES: &str = "\n[storage.durable]\nurl = \"s3://accipiter-durable\"\n\
      credentials = \"secret:storage_durable\"\nmax_bytes = \"200GB\"\n\n[storage.seals]\n\
      url = \"s3://accipiter-seals\"\ncredentials = \"secret:storage_seals\"\nmax_bytes = \"20GB\"\n\n\
      [storage.work]\nurl = \"s3://accipiter-work\"\ncredentials = \"secret:storage_work\"\n\
      max_bytes = \"600GB\"\n\n[storage.local_temp]\npath = \"/var/lib/accipiter/tmp\"\n\
-     max_bytes = \"100GB\"\n\n[receipts]\nsigning_key = \"secret:accipiter_receipt_key\"\n";
+     max_bytes = \"100GB\"\n\n[receipts]\nsigning_key = \"secret:accipiter_receipt_key\"\n\n\
+     [sessions]\nsigning_key = \"secret:accipiter_session_key\"\n";
 
 /// `secrets.directory`, which 0.3.0 requires (ADM-2.9): `secrets` in the directory of the run,
 /// which [`Scratch::write_secrets`] fills.
@@ -225,4 +226,25 @@ pub fn reference_blocks() -> Vec<String> {
         }
     }
     blocks
+}
+
+/// No session function: the data request path of these tests opens no session.
+pub struct NoSessions;
+
+impl accipiter_ports::Sessions for NoSessions {
+    fn answer<'a>(
+        &'a self,
+        _owner: &'a accipiter_ports::Identity,
+        _operation: &'a accipiter_ports::SessionOperation,
+        _ticket: Option<&'a accipiter_contracts::SessionTicket>,
+    ) -> accipiter_ports::PortFuture<
+        'a,
+        Result<accipiter_ports::SessionAnswer, accipiter_ports::SessionRefusal>,
+    > {
+        Box::pin(async {
+            Err(accipiter_ports::SessionRefusal::of(
+                accipiter_contracts::codes::ErrorCode::SesUnavailable,
+            ))
+        })
+    }
 }

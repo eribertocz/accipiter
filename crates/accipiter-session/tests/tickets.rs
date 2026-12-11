@@ -52,6 +52,7 @@ async fn ses_2_1_ses_2_2_ses_2_10_the_ticket_has_exactly_the_members_of_the_cont
         "manifest",
         "model",
         "ref",
+        "short",
         "sub",
         "tz",
     ];
@@ -62,6 +63,7 @@ async fn ses_2_1_ses_2_2_ses_2_10_the_ticket_has_exactly_the_members_of_the_cont
     assert_eq!(payload["exp"], START + EIGHT_HOURS);
     assert_eq!(payload["ref"], "2026-11-28T08:00:00.000000-04:00");
     assert_eq!(payload["kind"], "current");
+    assert_eq!(payload["short"], false);
     let jti = payload["jti"].as_str().unwrap();
     assert_eq!(jti, issued.claims.session_id.as_str());
     let identifier = RequestId::parse(jti).unwrap();
@@ -238,6 +240,23 @@ async fn ses_2_4_the_checks_run_in_their_order() {
 }
 
 #[tokio::test]
+async fn ses_2_2_ses_2_10_a_missing_claim_is_malformed() {
+    let (durable, work, clock) = (Shared::default(), Shared::default(), clock());
+    let replica = replica(&durable, &work, &clock, 1).await;
+    let ticket = replica.issue(&description(START)).await.unwrap().ticket;
+    let (header, payload, _) = parts(&ticket);
+    for claim in ["tz", "short"] {
+        let mut missing = payload.clone();
+        missing.as_object_mut().unwrap().remove(claim);
+        assert_eq!(
+            check(&replica, &forge(&header, &missing, 1)).await,
+            Err(invalid(TicketCause::Malformed)),
+            "{claim}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn ses_2_10_members_out_of_their_form_are_malformed() {
     let (durable, work, clock) = (Shared::default(), Shared::default(), clock());
     let replica = replica(&durable, &work, &clock, 1).await;
@@ -252,6 +271,8 @@ async fn ses_2_10_members_out_of_their_form_are_malformed() {
         ("kind", json!("future")),
         ("sub", json!("")),
         ("model", json!(null)),
+        ("short", json!("false")),
+        ("short", json!(0)),
     ];
     for (name, value) in mutations {
         let mut changed = payload.clone();
@@ -263,12 +284,6 @@ async fn ses_2_10_members_out_of_their_form_are_malformed() {
             "{name}"
         );
     }
-    let mut missing = payload.clone();
-    missing.as_object_mut().unwrap().remove("tz");
-    assert_eq!(
-        check(&replica, &forge(&header, &missing, 1)).await,
-        Err(invalid(TicketCause::Malformed))
-    );
     let mut short_kid = header.clone();
     short_kid["kid"] = Value::from("abc");
     assert_eq!(

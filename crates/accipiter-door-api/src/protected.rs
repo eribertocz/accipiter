@@ -10,7 +10,7 @@ use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_contracts::failure::AccipiterError;
 use accipiter_core::{
     AdminReceived, AuthenticationFailure, Identity, PresentedToken, QueryPath, Received, RequestId,
-    RequestPath,
+    RequestPath, SessionReceived,
 };
 use axum::http::header::ALLOW;
 use axum::http::{HeaderMap, HeaderValue};
@@ -70,10 +70,12 @@ impl<'a> RequestBody<'a> {
 }
 
 /// How a request is authenticated: a query through the data request path, which records every
-/// rejection in the audit log (REC-11.1, AUD-2.2); an administration function through the core
-/// as well, which records it as `admin` (AUD-2.2); any other function through the first stages.
+/// rejection in the audit log (REC-11.1, AUD-2.2); a session function and an administration
+/// function through the core as well, which records it as `request` (AUD-2.5) or `admin`
+/// (AUD-2.2); any other function through the first stages.
 enum Caller<'a> {
     Query(&'a Arc<QueryPath>, Received),
+    Session(&'a Arc<QueryPath>, SessionReceived),
     Admin(&'a Arc<QueryPath>, AdminReceived),
     Other(&'a RequestPath),
 }
@@ -89,6 +91,11 @@ impl<'a> Caller<'a> {
                     .received(request_id, DoorName::Api, Purpose::Query);
                 Self::Query(door.query, received)
             }
+            (Some(function), Some(route)) if function.is_session() => Self::Session(
+                door.query,
+                door.query
+                    .received_session(request_id, DoorName::Api, route.operation()),
+            ),
             (Some(function), Some(route)) if function.is_administration() => Self::Admin(
                 door.query,
                 crate::admin_models::received(route, path, request_id),
@@ -105,6 +112,9 @@ impl<'a> Caller<'a> {
     ) -> Result<Identity, AuthenticationFailure> {
         match self {
             Self::Query(query, received) => query.identify(received, origin, presented).await,
+            Self::Session(query, received) => {
+                query.identify_session(received, origin, presented).await
+            }
             Self::Admin(query, received) => query.identify_admin(received, origin, presented).await,
             Self::Other(path) => path.authenticate(&request_id, origin, presented),
         }
@@ -123,6 +133,13 @@ impl<'a> Caller<'a> {
                 if let Ok(document) = AccipiterError::new(code, request_id).document() {
                     query
                         .record_rejected(received, Some(identity), &document)
+                        .await;
+                }
+            }
+            Self::Session(query, received) => {
+                if let Ok(document) = AccipiterError::new(code, request_id).document() {
+                    query
+                        .record_session_rejected(received, Some(identity), &document)
                         .await;
                 }
             }
@@ -145,6 +162,10 @@ impl<'a> Caller<'a> {
         match self {
             Self::Query(query, received) => query
                 .require_scopes(received, identity, route.scopes())
+                .await
+                .is_ok(),
+            Self::Session(query, received) => query
+                .require_session_scopes(received, identity, route.scopes())
                 .await
                 .is_ok(),
             Self::Admin(query, received) => query
@@ -241,6 +262,17 @@ async fn serve(
             crate::receipt::answer(door.query, identity, request.path, request.request_id).await
         }
         (Some(ServedFunction::Description), _) => crate::description::answer(),
+        (Some(function), Caller::Session(query, received)) => {
+            let call = crate::sessions::SessionCall {
+                path: query,
+                received,
+                identity,
+                function,
+                headers: request.headers,
+                body: request.body,
+            };
+            crate::sessions::answer(&call).await
+        }
         (Some(function), Caller::Admin(query, received)) => {
             crate::admin_models::answer(query, received, identity, function, request.body).await
         }

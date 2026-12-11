@@ -19,11 +19,18 @@ use super::*;
 mod administration;
 mod connect;
 mod end_to_end;
-use crate::configuration::{BUSINESS_TIME_ZONE, GENERAL_LIMITS, MERGUS_CATALOG, STARTUP_KEYS};
+use crate::configuration::{
+    BUSINESS_TIME_ZONE, GENERAL_LIMITS, MERGUS_CATALOG, SESSION_KEYS, STARTUP_KEYS,
+};
 
 /// The Ed25519 private key of RFC 8410, section 10.3: the receipt key of the tests.
 const RECEIPT_KEY: &str = "-----BEGIN PRIVATE KEY-----\n\
 MC4CAQAwBQYDK2VwBCIEINTuctv5E1hK1bbY8fdp+K06/nwoy/HU++CXqI9EdVhC\n\
+-----END PRIVATE KEY-----\n";
+
+/// The ticket-signing key of the tests, another key than [`RECEIPT_KEY`] (SES-2.3).
+const SESSION_KEY: &str = "-----BEGIN PRIVATE KEY-----\n\
+MC4CAQAwBQYDK2VwBCIEIF5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5e\n\
 -----END PRIVATE KEY-----\n";
 
 const UPSTREAM: &str = "environment = \"test\"\n[identity]\nresource = \"https://a.test.example\"\n\
@@ -46,7 +53,7 @@ pub(super) fn receipt_key_der() -> Vec<u8> {
 
 /// The configuration `text` with the general limits, the Mergus catalog and the start-up keys
 /// of the reference; its places are local directories under a directory of the test, and its
-/// secrets directory holds the receipt key.
+/// secrets directory holds the receipt key and the ticket-signing key.
 pub(super) fn configuration(name: &str, text: &str) -> Configuration {
     let directory =
         std::env::temp_dir().join(format!("accipiter-serve-{}-{name}", std::process::id()));
@@ -55,7 +62,9 @@ pub(super) fn configuration(name: &str, text: &str) -> Configuration {
     let path = directory.join("accipiter.toml");
     std::fs::write(
         &path,
-        format!("{BUSINESS_TIME_ZONE}{text}{GENERAL_LIMITS}{MERGUS_CATALOG}{STARTUP_KEYS}"),
+        format!(
+            "{BUSINESS_TIME_ZONE}{text}{GENERAL_LIMITS}{MERGUS_CATALOG}{STARTUP_KEYS}{SESSION_KEYS}"
+        ),
     )
     .unwrap();
     let mut loaded = load(&[path], &reference_schema().schema).unwrap();
@@ -64,6 +73,9 @@ pub(super) fn configuration(name: &str, text: &str) -> Configuration {
     let key = secrets.join("accipiter_receipt_key");
     std::fs::write(&key, RECEIPT_KEY).unwrap();
     restrict(&key, 0o600);
+    let session_key = secrets.join("accipiter_session_key");
+    std::fs::write(&session_key, SESSION_KEY).unwrap();
+    restrict(&session_key, 0o600);
     loaded.secrets_directory = Some(secrets);
     loaded
 }

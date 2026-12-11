@@ -7,12 +7,14 @@
 //! `Idempotency-Key` comes after stage 1, like the field `idempotency_key` it stands for
 //! (API-3.2). `Accept` needs the `result_format` of the body, so it is checked after stage 1 and
 //! before the query runs (API-3.3). Every rejection made here is recorded in the audit log with
-//! its exact code (REC-11.1).
+//! its exact code (REC-11.1). A ticket in `Accipiter-Session` and in the body, or a repeated
+//! `Accipiter-Session`, is malformed (API-2.3a).
 
 use std::sync::Arc;
 
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::common::ResultFormat;
+use accipiter_contracts::documents::request::Request;
 use accipiter_contracts::failure::AccipiterError;
 use accipiter_contracts::stage_one::{LaterField, Rejection, RequestSizeLimit, check_request};
 use accipiter_core::{Identity, QueryPath, Received};
@@ -24,6 +26,7 @@ use crate::accept::accepts;
 use crate::delivery::{Delivered, deliver};
 use crate::protected::RequestBody;
 use crate::responses::{document_response, internal};
+use crate::sessions::{ACCIPITER_SESSION, header_ticket};
 
 /// The header of API-3.2.
 const IDEMPOTENCY_KEY: HeaderName = HeaderName::from_static("idempotency-key");
@@ -46,10 +49,7 @@ pub(crate) struct QueryCall<'a> {
 /// that fails.
 pub(crate) async fn answer(call: &QueryCall<'_>) -> Response {
     let request_id = call.received.request_id;
-    let checked = call.path.read_request(call.received, || match call.body {
-        RequestBody::Read(bytes) => check_request(bytes, RequestSizeLimit::DEFAULT),
-        RequestBody::TooLarge => Err(Rejection::TooLarge),
-    });
+    let checked = call.path.read_request(call.received, || read(call));
     let request = match checked {
         Ok(request) => request,
         Err(rejection) => {
@@ -83,6 +83,53 @@ pub(crate) async fn answer(call: &QueryCall<'_>) -> Response {
             deliver(delivered, stream).await
         }
         Err(document) => document_response(&document),
+    }
+}
+
+/// Stage 1 of `call`: a repeated `Accipiter-Session` (API-2.3a), then the body (REC-2.3), and a
+/// ticket in the header and in the body (API-2.3a).
+fn read(call: &QueryCall<'_>) -> Result<Request, Rejection> {
+    header_ticket(call.headers)?;
+    let RequestBody::Read(bytes) = call.body else {
+        return Err(Rejection::TooLarge);
+    };
+    let checked = check_request(bytes, RequestSizeLimit::DEFAULT);
+    if call.headers.contains_key(ACCIPITER_SESSION) {
+        in_two_places(bytes, checked)
+    } else {
+        checked
+    }
+}
+
+/// The members of REC-2.3 step 5 after `session`, in their order, and the checks that follow
+/// step 5: a failure of one of them comes after a failure of the form of `session`.
+const AFTER_SESSION: [&str; 4] = [
+    "/session",
+    "/result_format",
+    "/idempotency_key",
+    "/allow_background",
+];
+
+/// The check of the body of a request that also carries `Accipiter-Session`: a member
+/// `session`, equal or not, fails as a failure of the form of `session` (REC-2.3 step 5), unless
+/// an earlier check already failed (API-2.3a).
+fn in_two_places(bytes: &[u8], checked: Result<Request, Rejection>) -> Result<Request, Rejection> {
+    let has_session = serde_json::from_slice::<Map<String, Value>>(bytes)
+        .is_ok_and(|members| members.contains_key("session"));
+    if !has_session {
+        return checked;
+    }
+    let later = match &checked {
+        Ok(_) | Err(Rejection::QueryOrSql | Rejection::NotYetAvailable(_)) => true,
+        Err(Rejection::Malformed { location }) => AFTER_SESSION.contains(&location.as_str()),
+        Err(Rejection::TooLarge) => false,
+    };
+    if later {
+        Err(Rejection::Malformed {
+            location: "/session".to_owned(),
+        })
+    } else {
+        checked
     }
 }
 

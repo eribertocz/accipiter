@@ -20,6 +20,7 @@ use super::limits::lane_limits;
 use super::merged::Found;
 use super::mergus::{MergusSettings, form_findings, mergus};
 use super::problem::Problem;
+use super::sessions::{SessionConfiguration, sessions};
 use super::startup::{StartupSettings, startup};
 use crate::telemetry::{EndpointProblem, OtlpEndpoint};
 
@@ -45,6 +46,8 @@ pub struct Configuration {
     pub executor: ExecutorSettings,
     /// What the real components of the request path take at start-up.
     pub startup: StartupSettings,
+    /// The settings of sessions (SES-2.9, SES-3, OPS-3.3).
+    pub sessions: SessionConfiguration,
 }
 
 /// Builds the settings of a merged configuration whose form is valid.
@@ -62,6 +65,7 @@ pub fn build(table: &Table) -> Result<Configuration, Vec<Found>> {
     let secrets_directory = secrets_directory(table, identity.as_ref(), &mut found);
     let limits = lane_limits(table, &mut found);
     let executor: Option<ExecutorSettings> = super::executor::executor(table, &mut found);
+    let sessions = sessions(table, &mut found);
     if mergus.is_none() {
         // A missing key the form check reports, when the settings are built without it.
         form_findings(table, &mut found);
@@ -71,21 +75,30 @@ pub fn build(table: &Table) -> Result<Configuration, Vec<Found>> {
         // A missing key the form check reports, when the settings are built without it.
         super::startup::form_findings(table, &mut found);
     }
-    match (identity, door, limits.zip(executor), mergus, startup) {
-        (Some(identity), Some(door), Some((limits, executor)), Some(mergus), Some(startup))
-            if found.is_empty() =>
-        {
-            Ok(Configuration {
-                identity,
-                door,
-                telemetry,
-                secrets_directory,
-                mergus,
-                limits,
-                executor,
-                startup,
-            })
-        }
+    match (
+        identity,
+        door,
+        limits.zip(executor),
+        mergus,
+        startup.zip(sessions),
+    ) {
+        (
+            Some(identity),
+            Some(door),
+            Some((limits, executor)),
+            Some(mergus),
+            Some((startup, sessions)),
+        ) if found.is_empty() => Ok(Configuration {
+            identity,
+            door,
+            telemetry,
+            secrets_directory,
+            mergus,
+            limits,
+            executor,
+            startup,
+            sessions,
+        }),
         _ => Err(found),
     }
 }
@@ -256,11 +269,12 @@ mod tests {
 
     fn table(text: &str) -> Table {
         format!(
-            "{}{text}{}{}{}",
+            "{}{text}{}{}{}{}",
             super::super::BUSINESS_TIME_ZONE,
             super::super::GENERAL_LIMITS,
             super::super::MERGUS_CATALOG,
-            super::super::STARTUP_KEYS
+            super::super::STARTUP_KEYS,
+            super::super::SESSION_KEYS
         )
         .parse()
         .unwrap()

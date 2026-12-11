@@ -13,6 +13,7 @@ mod clock;
 pub mod data;
 pub mod publication;
 mod secrets;
+pub mod sessions;
 
 use std::future::{Future, poll_fn};
 use std::path::{Path, PathBuf};
@@ -218,6 +219,8 @@ pub async fn start_serving(
         limits,
         executor,
         startup,
+        sessions,
+        mergus,
         ..
     } = configuration;
     if identity.development_mode() == DevelopmentMode::Enabled {
@@ -236,6 +239,12 @@ pub async fn start_serving(
     .await?;
     let places: &'static Places = Box::leak(Box::new(places));
     clock::check(&identity).await;
+    let sessions = sessions::SessionInputs {
+        configuration: sessions,
+        resource: identity.resource().to_owned(),
+        environment: mergus.environment,
+        business_time_zone: startup.business_time_zone.clone(),
+    };
     let first_stages = Arc::new(RequestPath::new(components(identity, Some(directory))?));
     let inputs = data::DataInputs {
         startup: &startup,
@@ -246,6 +255,7 @@ pub async fn start_serving(
         publications,
         adoption,
         worker,
+        sessions,
     };
     let path = QueryPath::new(first_stages, data::data_components(inputs).await?);
     start_door(door, Arc::new(path)).await

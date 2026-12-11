@@ -18,4 +18,4 @@ pub(crate) mod time;
 pub use form::{SessionKind, TicketClaims};
 pub use key::{KeyRejected, TicketKey};
 pub use rejection::{IssueError, TicketRejection};
-pub use service::{IssuedTicket, SessionDescription, SessionTickets, TicketSettings};
+pub use service::{IssuedTicket, SessionDescription, SessionTickets, TicketSettings, ValidTicket};

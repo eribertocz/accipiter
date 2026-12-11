@@ -479,7 +479,7 @@ async fn ses_6_6_a_lookup_reads_the_documents_again_from_mergus() {
     let adoptions = list(&store, unreachable);
     assert_eq!(
         adoptions.by_manifest_id(&first.manifest_id).await,
-        Err(AdoptionLookupError::Unavailable)
+        Err(AdoptionLookupError::CatalogUnavailable)
     );
     let Some((catalog, _, _)) = both_published() else {
         return;
@@ -493,7 +493,7 @@ async fn ses_6_6_a_lookup_reads_the_documents_again_from_mergus() {
     MemoryStore::set(&store.0.lists_fail, true);
     assert_eq!(
         adoptions.by_instant(kept(10)).await,
-        Err(AdoptionLookupError::Unavailable)
+        Err(AdoptionLookupError::StorageUnavailable)
     );
     store.0.put(
         "adoptions/prod/0123456789abcdef0123456789abcdef.json",

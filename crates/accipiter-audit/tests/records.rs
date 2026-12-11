@@ -13,8 +13,9 @@ use std::task::{Context, Poll, Waker};
 
 use accipiter_audit::{
     AdminAction, Asked, AuditError, AuditEvent, CancelledBy, Form, Pinned, Plan, RecordedIdentity,
-    RequestEnd, RequestStart, ResultSummary, Status,
+    RequestEnd, RequestStart, ResultSummary, SessionEnd, Status,
 };
+use accipiter_contracts::Uuid;
 use common::{
     block_on, check_chain, context, identity, new_log, records, request_id, shutdown, start,
 };
@@ -391,6 +392,72 @@ fn aud_3_5_an_admin_route_without_a_path_parameter_has_no_target() {
     );
     assert!(record.get("identity").is_none());
     assert_eq!(record["outcome"]["code"], "ACC_IDN_TOKEN_EXPIRED");
+}
+
+#[test]
+fn aud_2_5_a_session_route_has_one_end_record_with_its_action_session_and_pin() {
+    let (store, log) = new_log();
+    let session_id = "0193a1b0-1111-7222-8333-444455556666";
+    let mut session_context = context(5);
+    session_context.session_id = Some(Uuid::try_from(session_id.to_owned()).unwrap());
+    block_on(log.record(&AuditEvent::SessionEnd(SessionEnd {
+        context: session_context,
+        action: "renewSession",
+        target: Some("0193a1b0-0000-7222-8333-444455556666".to_owned()),
+        pinned: Some(Pinned {
+            model: "mh-4f2a".to_owned(),
+            manifest_id: "m-2026-11-28-01".to_owned(),
+            reference_time: "2026-11-28T12:00:00.000000Z".to_owned(),
+            time_zone: "America/La_Paz".to_owned(),
+        }),
+        status: Status::Ok,
+        timings_ms: BTreeMap::from([("identify".to_owned(), 1)]),
+    })))
+    .unwrap();
+    let renewed = &check_chain(&store, &log)[1];
+    assert_eq!(renewed["kind"], "request");
+    assert_eq!(renewed["phase"], "end");
+    assert_eq!(renewed["purpose"], "query");
+    assert_eq!(renewed["session_id"], session_id);
+    assert_eq!(
+        renewed["asked"],
+        serde_json::json!({
+            "action": "renewSession",
+            "target": "0193a1b0-0000-7222-8333-444455556666"
+        })
+    );
+    assert_eq!(renewed["pinned"]["manifest_id"], "m-2026-11-28-01");
+    assert_eq!(renewed["outcome"], serde_json::json!({ "status": "ok" }));
+    assert_eq!(renewed["timings_ms"], serde_json::json!({ "identify": 1 }));
+}
+
+#[test]
+fn aud_2_5_a_rejected_session_route_has_its_action_and_exact_code_only() {
+    let (store, log) = new_log();
+    block_on(log.record(&AuditEvent::SessionEnd(SessionEnd {
+        context: context(6),
+        action: "describeSession",
+        target: None,
+        pinned: None,
+        status: Status::Error {
+            code: "ACC_SES_TICKET_SIGNATURE".into(),
+        },
+        timings_ms: BTreeMap::new(),
+    })))
+    .unwrap();
+    let rejected = &check_chain(&store, &log)[1];
+    assert_eq!(rejected["kind"], "request");
+    assert_eq!(rejected["phase"], "end");
+    assert_eq!(
+        rejected["asked"],
+        serde_json::json!({ "action": "describeSession" })
+    );
+    assert!(rejected.get("session_id").is_none());
+    assert!(rejected.get("pinned").is_none());
+    assert_eq!(
+        rejected["outcome"],
+        serde_json::json!({ "status": "error", "code": "ACC_SES_TICKET_SIGNATURE" })
+    );
 }
 
 #[test]

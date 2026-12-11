@@ -9,7 +9,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use accipiter_contracts::{RequestId, SignedReceipt};
+use accipiter_contracts::codes::ErrorCode;
+use accipiter_contracts::documents::session::{Session, SessionChange};
+use accipiter_contracts::{RequestId, SessionTicket, SignedReceipt, Uuid};
+use accipiter_core::Identity;
 use accipiter_core::RequestStatus;
 use accipiter_core::interfaces::{
     ActiveModel, ActiveModelState, ActiveModels, AdoptedPublication, AuditError, AuditEvent,
@@ -21,7 +24,9 @@ use accipiter_core::interfaces::{
     RequestLimits, ResultColumn, ResultFingerprinter, StoreError,
 };
 use accipiter_core::interfaces::{
-    CancelledBy, FoundStatus, Ownership, ReadinessProbe, RequestOwner, RequestStatuses,
+    CancelledBy, FoundStatus, Ownership, Pinned, ReadinessProbe, RequestOwner, RequestStatuses,
+    SessionAnswer, SessionNews, SessionOperation, SessionRecord, SessionRefusal, SessionReply,
+    Sessions,
 };
 use accipiter_core::{Clock, DataComponents, UtcTimestamp};
 use arrow::array::{Array, Int64Array, RecordBatch};
@@ -404,6 +409,111 @@ pub struct Data {
     pub kept: Arc<MemoryReceipts>,
     pub statuses: Arc<MemoryStatuses>,
     pub dependency: Arc<TestDependency>,
+    pub sessions: Arc<TestSessions>,
+}
+
+/// The session id of every session of [`TestSessions`], and of the presented one.
+pub const SESSION_ID: &str = "0193a1b0-1111-7222-8333-444455556666";
+pub const PRESENTED_ID: &str = "0193a1b0-0000-7222-8333-444455556666";
+
+/// The ticket [`TestSessions`] treats as closed (SES-7.2).
+pub const CLOSED_TICKET: &str = "closed-ticket";
+
+/// The session functions behind the core: they keep each call, answer a fixed session, and
+/// refuse a missing ticket and [`CLOSED_TICKET`] as the session component does (SES-5.7,
+/// SES-7.2).
+#[derive(Default)]
+pub struct TestSessions {
+    calls: Mutex<Vec<(SessionOperation, Option<String>)>>,
+}
+
+impl TestSessions {
+    /// Every call: the function and the ticket it received.
+    pub fn calls(&self) -> Vec<(SessionOperation, Option<String>)> {
+        self.calls.lock().unwrap().clone()
+    }
+
+    fn session(with_ticket: bool, changed: bool) -> Box<Session> {
+        let mut value = serde_json::json!({
+            "contract": "accipiter.session",
+            "contract_version": "1.0.0",
+            "session_id": SESSION_ID,
+            "kind": "current",
+            "model": "a".repeat(64),
+            "manifest_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+            "published_at": "2026-11-29T12:00:00.000Z",
+            "reference_time": "2026-11-30T12:00:00.000000Z",
+            "time_zone": "UTC",
+            "expires_at": "2026-11-30T20:00:00Z",
+            "expiry_shortened": false,
+            "has_live_tables": true
+        });
+        if with_ticket {
+            value["ticket"] = serde_json::json!("issued-ticket");
+        }
+        if changed {
+            value["changed"] = serde_json::json!(["data"]);
+        }
+        Box::new(accipiter_contracts::read_value(&value).unwrap())
+    }
+
+    fn record(presented: bool) -> SessionRecord {
+        SessionRecord {
+            session_id: Uuid::try_from(SESSION_ID.to_owned()).unwrap(),
+            pinned: Pinned {
+                model: "a".repeat(64),
+                manifest_id: "4bf92f3577b34da6a3ce929d0e0e4736".to_owned(),
+                reference_time: "2026-11-30T12:00:00.000000Z".to_owned(),
+                time_zone: "UTC".to_owned(),
+            },
+            presented: presented.then(|| Uuid::try_from(PRESENTED_ID.to_owned()).unwrap()),
+        }
+    }
+}
+
+impl Sessions for TestSessions {
+    fn answer<'a>(
+        &'a self,
+        _owner: &'a Identity,
+        operation: &'a SessionOperation,
+        ticket: Option<&'a SessionTicket>,
+    ) -> PortFuture<'a, Result<SessionAnswer, SessionRefusal>> {
+        let text = ticket.map(|ticket| ticket.as_str().to_owned());
+        self.calls
+            .lock()
+            .unwrap()
+            .push((operation.clone(), text.clone()));
+        let invalid = |exact| SessionRefusal {
+            code: ErrorCode::SesTicketInvalid,
+            exact,
+        };
+        let answer = match (operation, text.as_deref()) {
+            (SessionOperation::Open(_), _) => Ok((
+                SessionReply::Session(Self::session(true, false)),
+                Self::record(false),
+            )),
+            (_, None) => Err(invalid("ACC_SES_TICKET_MISSING")),
+            (_, Some(CLOSED_TICKET)) => Err(invalid("ACC_SES_TICKET_CLOSED")),
+            (SessionOperation::Describe, _) => Ok((
+                SessionReply::Session(Self::session(false, false)),
+                Self::record(false),
+            )),
+            (SessionOperation::News, _) => Ok((
+                SessionReply::News(SessionNews {
+                    session_id: Uuid::try_from(SESSION_ID.to_owned()).unwrap(),
+                    changed: vec![SessionChange::Data],
+                    usable: true,
+                }),
+                Self::record(false),
+            )),
+            (SessionOperation::Renew(_), _) => Ok((
+                SessionReply::Session(Self::session(true, true)),
+                Self::record(true),
+            )),
+            (SessionOperation::Close, _) => Ok((SessionReply::Closed, Self::record(false))),
+        };
+        Box::pin(async move { answer.map(|(reply, record)| SessionAnswer { reply, record }) })
+    }
 }
 
 /// The one dependency of readiness of the test door; a test can make it unavailable (API-9.2).
@@ -437,6 +547,7 @@ impl Data {
             kept: Arc::new(MemoryReceipts::default()),
             statuses: Arc::new(MemoryStatuses::default()),
             dependency: Arc::new(TestDependency(AtomicBool::new(true))),
+            sessions: Arc::new(TestSessions::default()),
         };
         let publication = PublicationState::Adopted(AdoptedPublication::new(
             ManifestId::new("4bf92f3577b34da6a3ce929d0e0e4736").unwrap(),
@@ -455,6 +566,7 @@ impl Data {
             audit: data.audit.clone(),
             kept_receipts: data.kept.clone(),
             statuses: data.statuses.clone(),
+            sessions: data.sessions.clone(),
             business_time_zone: "UTC".to_owned(),
             readiness: vec![data.dependency.clone()],
         };

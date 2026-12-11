@@ -6,11 +6,11 @@
 //! record (AUD-3.1); and the real dependencies that `/readyz` asks (API-9.2).
 //!
 //! The model, its catalog documents and its data are the Menura conformance model
-//! `cat-state-valid-001` at the commit of TEC-3 (TST-3.5); nothing of them is copied here.
-//! Without them, or without the worker binary, the test prints one skip line, or fails when `CI`
-//! is set.
+//! `cat-state-valid-001` at the commit of TEC-3 (TST-3.5); nothing of them is copied here. Without
+//! them, or without the worker binary, the test prints one skip line, or fails when `CI` is set.
 
 #![cfg(test)]
+mod common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -368,6 +368,7 @@ fn query_path(model: &Path, program: PathBuf, root: &Path) -> QueryPath {
             audit: Arc::new(audit),
             kept_receipts: Arc::new(DurableReceipts::new(places.durable())),
             statuses: Arc::new(DurableRequestStatuses::new(places.durable())),
+            sessions: Arc::new(common::NoSessions),
             business_time_zone: "UTC".to_owned(),
             readiness: Vec::new(),
         },

@@ -1,6 +1,7 @@
 //! The functions of a token that this version serves, rather than answering
 //! `ACC_NOT_YET_AVAILABLE` (API-2.11): the query, the status and the cancellation of a request,
-//! its receipt, the API description and the administration of the model registry.
+//! its receipt, the API description, the session routes and the administration of the model
+//! registry.
 
 use crate::route::{Method, Route};
 
@@ -17,6 +18,16 @@ pub(crate) enum ServedFunction {
     Receipt,
     /// `GET /v1/openapi.json` (API-8.1).
     Description,
+    /// `POST /v1/sessions` (SES-3, SES-4).
+    OpenSession,
+    /// `GET /v1/sessions/current` (SES-5.1).
+    DescribeSession,
+    /// `GET /v1/sessions/current/news` (SES-5.2).
+    SessionNews,
+    /// `POST /v1/sessions/current/renew` (SES-5.3).
+    RenewSession,
+    /// `DELETE /v1/sessions/current` (SES-7.2).
+    CloseSession,
     /// `GET /v1/admin/models` (ADM-3.3).
     ListModels,
     /// `POST /v1/admin/models` (ADM-3.1).
@@ -38,6 +49,11 @@ impl ServedFunction {
             (Method::Delete, "/v1/requests/{id}") => Some(Self::CancelRequest),
             (Method::Get, "/v1/receipts/{id}") => Some(Self::Receipt),
             (Method::Get, "/v1/openapi.json") => Some(Self::Description),
+            (Method::Post, "/v1/sessions") => Some(Self::OpenSession),
+            (Method::Get, "/v1/sessions/current") => Some(Self::DescribeSession),
+            (Method::Get, "/v1/sessions/current/news") => Some(Self::SessionNews),
+            (Method::Post, "/v1/sessions/current/renew") => Some(Self::RenewSession),
+            (Method::Delete, "/v1/sessions/current") => Some(Self::CloseSession),
             (Method::Get, "/v1/admin/models") => Some(Self::ListModels),
             (Method::Post, "/v1/admin/models") => Some(Self::RegisterModel),
             (Method::Post, "/v1/admin/models/{version}/propose") => Some(Self::ProposeModel),
@@ -45,6 +61,18 @@ impl ServedFunction {
             (Method::Post, "/v1/admin/models/{version}/activate") => Some(Self::ActivateModel),
             _ => None,
         }
+    }
+
+    /// Whether it is a session function, whose one end record the core writes (AUD-2.5).
+    pub(crate) const fn is_session(self) -> bool {
+        matches!(
+            self,
+            Self::OpenSession
+                | Self::DescribeSession
+                | Self::SessionNews
+                | Self::RenewSession
+                | Self::CloseSession
+        )
     }
 
     /// Whether it is an administration function, recorded in the audit log as `admin`

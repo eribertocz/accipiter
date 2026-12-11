@@ -10,6 +10,7 @@
 mod doubles;
 mod pacing;
 mod registry;
+mod sessions;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, Ipv4Addr};
@@ -38,6 +39,7 @@ pub use doubles::{
 };
 pub use pacing::{Pace, TestProbe};
 pub use registry::{RegistryCall, TestRegistry, entry, registered_version};
+pub use sessions::{PRESENTED_ID, SESSION_ID, TestSessions};
 
 /// 2027-01-15T08:00:00Z.
 pub const RECEIVED_AT: i128 = 1_800_000_000_000_000_000;
@@ -63,6 +65,19 @@ fn first_stages(clock: Arc<TestClock>) -> RequestPath {
     })
 }
 
+/// [`RECEIVED_AT`] as an instant.
+fn received_at() -> UtcTimestamp {
+    UtcTimestamp::from_unix_nanoseconds(RECEIVED_AT)
+}
+
+/// A current-thread runtime with I/O and time.
+fn runtime() -> Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+}
+
 /// A query path wired with test implementations.
 pub struct Harness {
     pub path: QueryPath,
@@ -76,6 +91,7 @@ pub struct Harness {
     pub audit: Arc<TestAudit>,
     pub kept: Arc<TestKept>,
     pub statuses: Arc<TestStatuses>,
+    pub sessions: Arc<TestSessions>,
     pub probes: Vec<Arc<TestProbe>>,
     pub runtime: Runtime,
 }
@@ -95,9 +111,7 @@ impl Harness {
     }
 
     fn wired(publication: PublicationState, statuses: Arc<TestStatuses>) -> Self {
-        let clock = Arc::new(TestClock::new(UtcTimestamp::from_unix_nanoseconds(
-            RECEIVED_AT,
-        )));
+        let clock = Arc::new(TestClock::new(received_at()));
         let audit = Arc::new(TestAudit::default());
         let limits = Arc::new(TestLimits::default());
         let models = Arc::new(TestModels::new(ActiveModelState::Active(model('a'))));
@@ -106,6 +120,7 @@ impl Harness {
         let executor = Arc::new(TestExecutor::new(Arc::clone(&audit)));
         let receipts = Arc::new(TestReceipts::default());
         let kept = Arc::new(TestKept::default());
+        let sessions = Arc::new(TestSessions::default());
         let probes: Vec<Arc<TestProbe>> = (0..4).map(|_| Arc::new(TestProbe::default())).collect();
         let path = QueryPath::new(
             Arc::new(first_stages(clock.clone())),
@@ -121,6 +136,7 @@ impl Harness {
                 audit: audit.clone(),
                 kept_receipts: kept.clone(),
                 statuses: statuses.clone(),
+                sessions: sessions.clone(),
                 business_time_zone: BUSINESS_TIME_ZONE.to_owned(),
                 readiness: probes.iter().map(|probe| probe.clone() as _).collect(),
             },
@@ -137,11 +153,9 @@ impl Harness {
             audit,
             kept,
             statuses,
+            sessions,
             probes,
-            runtime: tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .unwrap(),
+            runtime: runtime(),
         };
         harness.attach_paces();
         harness
