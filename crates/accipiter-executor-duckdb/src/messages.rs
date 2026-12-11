@@ -22,6 +22,9 @@ pub enum Order {
     Query(WorkerQuery),
     /// Interrupt the query being executed, if any (EXD-6.3).
     Cancel,
+    /// Read the time-zone names of the engine (SES-3.3, EXD-2.5): one fixed request, which
+    /// carries no SQL.
+    TimeZoneNames,
 }
 
 /// The first message to a worker process: the engine version the main process expects and the
@@ -87,6 +90,8 @@ pub enum Report {
     Finished,
     /// The query failed; no further batch follows.
     Failed(QueryFailure),
+    /// The time-zone names of the engine, in byte order (SES-3.3).
+    TimeZoneNames(Vec<String>),
 }
 
 /// The answer to [`StartOrder`] of a worker process that is ready.

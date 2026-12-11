@@ -7,13 +7,15 @@
 //! probe of conditional writes (OPS-2.1, OPS-2.3), the clock check against the issuers
 //! (OPS-1.4), the real components of the request path wired into the core (ENG-2.2), among them
 //! the first adoption of the publication and the periodic read of the pointer (SES-6.1,
-//! SES-6.2), and the door.
+//! SES-6.2) and the read of the list of time zones from a worker process (SES-3.3), and the
+//! door.
 
 mod clock;
 pub mod data;
 pub mod publication;
 mod secrets;
 pub mod sessions;
+mod time_zones;
 
 use std::future::{Future, poll_fn};
 use std::path::{Path, PathBuf};

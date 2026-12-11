@@ -1,5 +1,6 @@
-//! The loop of one worker process: prepare the engine, then execute one query at a time until
-//! the main process closes the channel (EXD-1.2, EXD-2.2, EXD-3).
+//! The loop of one worker process: prepare the engine, then execute one query or read the
+//! time-zone names at a time until the main process closes the channel (EXD-1.2, EXD-2.2,
+//! EXD-3, SES-3.3).
 
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -9,8 +10,14 @@ use duckdb::InterruptHandle;
 
 use crate::channel::{ChannelError, Frame, read_frame, write_batch, write_message};
 use crate::engine::{Engine, ExecutionStop, OpenFailure};
-use crate::messages::{Order, Report, StartRefusal, Started, WorkerQuery};
+use crate::messages::{Order, QueryFailure, Report, StartRefusal, Started, WorkerQuery};
 use crate::temporary::empty_directory;
+
+/// One piece of work of the loop: a query, or the fixed request of the time-zone names.
+enum Work {
+    Query(WorkerQuery),
+    TimeZoneNames,
+}
 
 /// How a worker process ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,9 +101,12 @@ fn queries(
         let (running_flag, handle) = (&running, &*interrupt);
         let reader = scope.spawn(move || read_orders(input, &orders, running_flag, handle));
         let mut exit = WorkerExit::Closed;
-        for query in received {
+        for work in received {
             running.store(true, Ordering::SeqCst);
-            let answered = answer(engine, &query, output);
+            let answered = match &work {
+                Work::Query(query) => answer(engine, query, output),
+                Work::TimeZoneNames => answer_time_zones(engine, output),
+            };
             running.store(false, Ordering::SeqCst);
             if answered.is_err() {
                 exit = WorkerExit::ChannelBroken;
@@ -111,11 +121,11 @@ fn queries(
     })
 }
 
-/// Reads the orders of the channel until it closes: a query goes to the loop, a cancellation
-/// interrupts the query that runs, if any.
+/// Reads the orders of the channel until it closes: a query or a request of the time-zone names
+/// goes to the loop, a cancellation interrupts the query that runs, if any.
 fn read_orders(
     input: &mut (impl Read + Send),
-    orders: &Sender<WorkerQuery>,
+    orders: &Sender<Work>,
     running: &AtomicBool,
     interrupt: &InterruptHandle,
 ) -> Result<(), ChannelError> {
@@ -123,7 +133,12 @@ fn read_orders(
         match read_frame::<Order>(input)? {
             None => return Ok(()),
             Some(Frame::Message(Order::Query(query))) => {
-                if orders.send(query).is_err() {
+                if orders.send(Work::Query(query)).is_err() {
+                    return Err(ChannelError::Broken);
+                }
+            }
+            Some(Frame::Message(Order::TimeZoneNames)) => {
+                if orders.send(Work::TimeZoneNames).is_err() {
                     return Err(ChannelError::Broken);
                 }
             }
@@ -152,5 +167,21 @@ pub fn answer(
         Ok(()) => write_message(output, &Report::Finished),
         Err(ExecutionStop::Failed(failure)) => write_message(output, &Report::Failed(failure)),
         Err(ExecutionStop::Delivery(error)) => Err(error),
+    }
+}
+
+/// Reads the time-zone names of the engine and writes [`Report::TimeZoneNames`], or
+/// [`Report::Failed`] with the error of the engine (SES-3.3).
+///
+/// # Errors
+///
+/// [`ChannelError`] when the channel breaks.
+fn answer_time_zones(engine: &Engine, output: &mut impl Write) -> Result<(), ChannelError> {
+    match engine.time_zone_names() {
+        Ok(names) => write_message(output, &Report::TimeZoneNames(names)),
+        Err(error) => write_message(
+            output,
+            &Report::Failed(QueryFailure::Engine(error.to_string())),
+        ),
     }
 }
