@@ -73,7 +73,12 @@ fn exd_2_5_the_names_are_those_of_the_checked_engine_build() {
 #[test]
 fn exd_2_5_the_names_come_from_the_icu_data_of_the_build() {
     let names = read_time_zone_names(&reading("icu"), &Directories, &clock()).unwrap();
-    for name in ["Europe/Madrid", "Asia/Tokyo", "Etc/GMT+4", "America/New_York"] {
+    for name in [
+        "Europe/Madrid",
+        "Asia/Tokyo",
+        "Etc/GMT+4",
+        "America/New_York",
+    ] {
         assert!(names.contains(name), "{name}");
     }
     assert!(names.len() > 400, "{}", names.len());

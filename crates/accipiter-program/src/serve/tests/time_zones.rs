@@ -37,7 +37,11 @@ fn ses_3_3_a_time_zone_is_accepted_only_if_it_equals_a_name_of_the_engine_byte_f
         let body = format!(r#"{{"time_zone": "{unknown}"}}"#);
         let (status, code) = open(&replica, &token, &body);
         assert!(status.contains(" 400 "), "{unknown}: {status}");
-        assert_eq!(code.as_deref(), Some("ACC_SES_TIME_ZONE_UNKNOWN"), "{unknown}");
+        assert_eq!(
+            code.as_deref(),
+            Some("ACC_SES_TIME_ZONE_UNKNOWN"),
+            "{unknown}"
+        );
     }
     replica.stop();
 }

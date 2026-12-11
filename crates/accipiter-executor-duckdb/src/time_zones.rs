@@ -75,7 +75,8 @@ pub fn read_time_zone_names_expecting(
     clock: &Arc<dyn Clock>,
     expected_engine_version: &str,
 ) -> Result<BTreeSet<String>, TimeZoneReadFailure> {
-    let not_private = TimeZoneReadFailure::Start(ExecutorStartFailure::TemporaryDirectoryNotPrivate);
+    let not_private =
+        TimeZoneReadFailure::Start(ExecutorStartFailure::TemporaryDirectoryNotPrivate);
     let extension_root = reading.temporary_root.join(extension_directory::EXTENSIONS);
     directories
         .create(&extension_root)
