@@ -1,0 +1,447 @@
+//! The compatibility gate of 0.4.0 (ADM-8.3, TST-2.14, RDM-3.1): a replica of 0.3.0, the
+//! release binary of `v0.3.0`, and a replica of 0.4.0, the binary built from the branch, run at
+//! once against the same real stores of TST-3.6, and each reads what the other writes.
+//!
+//! What 0.3.0 writes and 0.4.0 reads, and back: the receipts kept for `GET /v1/receipts/{id}`
+//! (API-4.2), the receipt key history `receipt-keys/` (RCP-4.3), the model registry (ADM-3) and
+//! the audit log. Neither version writes a seal or a period key nor verifies a chain, which
+//! arrive with `audit verify` in 0.5.0, so for the audit log the test checks what the two
+//! versions share today: both chains stay intact side by side in the durable place, every
+//! record of both follows the `accipiter.audit_record` contract, and each query has its start
+//! and end records. The 0.3.0 replica answers `ACC_NOT_YET_AVAILABLE` to the session routes and
+//! to a query with a ticket in `session`, which is expected (ADM-8.3).
+//!
+//! The binaries of 0.3.0 come from `scripts/ci/fetch_previous_release.py`, which the
+//! `object-storage` job of CI runs: it downloads them from this repository's release, checks
+//! them against the release's `SHA256SUMS` and names their directory in
+//! `ACCIPITER_TEST_PREVIOUS_RELEASE`. Nothing of 0.3.0 is built from source or committed.
+//! The test needs the server running, so it is ignored by `cargo test` and run by
+//! `just object-storage`. Each run has its own catalog, environment and model versions, so runs
+//! share nothing they read. The publication is built by hand from the Mergus example, with
+//! live `duckdb` tables over data the test creates from the Menura conformance model (TST-3.5).
+
+#![cfg(test)]
+
+mod compatibility;
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use accipiter_ports::{SystemClock, SystemRandomness, generate_request_id};
+use serde_json::{Value, json};
+
+use compatibility::http::{QUESTION, path_segment, send, token};
+use compatibility::inputs::Inputs;
+use compatibility::replica::{
+    CURRENT_RECEIPT_KEY, PREVIOUS_RECEIPT_KEY, Replica, Shared, write_secrets,
+};
+use compatibility::stores::{self, Chain, DURABLE_BUCKET};
+
+/// The session settings under which Menura fills the data of a case (Menura CS-4.2).
+const MENURA_SESSION: &str =
+    "LOAD icu; SET TimeZone = 'America/La_Paz'; SET integer_division = true;";
+
+/// How many times the question is asked, a second apart, before a replica counts as not using
+/// a newly active model: the other replica reads the active model again every five seconds
+/// (ADM-3.5).
+const ACTIVATION_ATTEMPTS: u32 = 30;
+
+/// One run of the test: its directory, its identifier and its shared stores.
+struct Run {
+    root: PathBuf,
+    id: String,
+    catalog_prefix: String,
+    environment: String,
+}
+
+impl Run {
+    /// A fresh run: the data of the conformance model in a `DuckDB` file, and the publication
+    /// built from it in the catalog bucket.
+    fn prepare(inputs: &Inputs) -> Self {
+        let id = generate_request_id(&SystemClock::new(), &SystemRandomness::new())
+            .unwrap()
+            .to_string();
+        let root = std::env::temp_dir().join(format!("accipiter-compatibility-{id}"));
+        let run = Self {
+            catalog_prefix: format!("runs/{id}/catalog"),
+            environment: format!("run-{id}"),
+            root,
+            id,
+        };
+        let database = run.fill_database(&inputs.model);
+        let example = std::fs::read(&inputs.manifest).unwrap();
+        let manifest = stores::derived_manifest(&example, &database);
+        let catalog = stores::bucket(&run.client_secrets(), stores::CATALOG_BUCKET);
+        stores::publish(
+            &catalog,
+            &run.catalog_prefix,
+            &run.environment,
+            &manifest,
+            &inputs.model,
+        );
+        run
+    }
+
+    /// The `DuckDB` file of the data of the conformance model.
+    fn fill_database(&self, model: &Path) -> PathBuf {
+        let data = self.root.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let database = data.join("conformance.duckdb");
+        let script = format!(
+            "{MENURA_SESSION}\n{}",
+            std::fs::read_to_string(model.join("data.sql")).unwrap()
+        );
+        accipiter_executor_duckdb::fixtures::create_database(&database, &[], &script).unwrap();
+        database
+    }
+
+    /// The secrets directory of the test's own clients of the buckets.
+    fn client_secrets(&self) -> PathBuf {
+        let directory = self.root.join("client");
+        std::fs::create_dir_all(&directory).unwrap();
+        write_secrets(&directory, &[("storage", &stores::store_credentials())])
+    }
+
+    fn shared(&self) -> Shared<'_> {
+        Shared {
+            catalog_prefix: &self.catalog_prefix,
+            environment: &self.environment,
+        }
+    }
+
+    /// The 0.3.0 replica, from the binaries of the release.
+    fn start_previous(&self, inputs: &Inputs) -> Replica {
+        let directory = self.root.join("previous");
+        std::fs::create_dir_all(&directory).unwrap();
+        let program = inputs.previous_program();
+        Replica::start(
+            "0.3.0",
+            &program,
+            directory,
+            &self.shared(),
+            PREVIOUS_RECEIPT_KEY,
+        )
+    }
+
+    /// The 0.4.0 replica, from the binaries of the branch, installed side by side (OPS-1.1).
+    fn start_current(&self, inputs: &Inputs) -> Replica {
+        let directory = self.root.join("current");
+        let bin = directory.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let suffix = std::env::consts::EXE_SUFFIX;
+        let program = bin.join(format!("accipiter{suffix}"));
+        std::fs::copy(env!("CARGO_BIN_EXE_accipiter"), &program).unwrap();
+        std::fs::copy(
+            &inputs.worker,
+            bin.join(format!("accipiter-worker{suffix}")),
+        )
+        .unwrap();
+        Replica::start(
+            "0.4.0",
+            &program,
+            directory,
+            &self.shared(),
+            CURRENT_RECEIPT_KEY,
+        )
+    }
+
+    /// The model of the conformance case under a description of this run and of `which`, so
+    /// that each run and each version registers a model version of its own (ADM-3.2).
+    fn model(&self, inputs: &Inputs, which: &str) -> String {
+        let model = std::fs::read_to_string(inputs.model.join("model.yaml")).unwrap();
+        let description =
+            "    description: Catalog state with a period without rows that is not listed\n";
+        assert!(model.contains(description), "the model has its description");
+        model.replacen(
+            description,
+            &format!(
+                "    description: The {which} model of the run {}\n",
+                self.id
+            ),
+            1,
+        )
+    }
+}
+
+impl Drop for Run {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+/// Registers `model` on `replica` and activates it (ADM-3.1, ADM-3.4); returns its version.
+fn register_and_activate(replica: &Replica, model: &str) -> String {
+    let admin = token(replica.address, &["accipiter:admin"]);
+    let body = json!({ "model": model }).to_string();
+    let registered = send(
+        replica.address,
+        "POST",
+        "/v1/admin/models",
+        Some(&admin),
+        Some(&body),
+    );
+    assert!(
+        (200..300).contains(&registered.status),
+        "{} registers: {} {}",
+        replica.name,
+        registered.status,
+        registered.text()
+    );
+    let version = registered.json()["version"].as_str().unwrap().to_owned();
+    let path = format!("/v1/admin/models/{}/activate", path_segment(&version));
+    let activated = send(replica.address, "POST", &path, Some(&admin), None);
+    assert_eq!(activated.status, 200, "{}", activated.text());
+    assert_eq!(activated.json()["status"], "active");
+    version
+}
+
+/// A query answered by a replica: its request identifier and its signed receipt.
+struct Answered {
+    request_id: String,
+    receipt: String,
+}
+
+/// The payload or the header of the compact JWS `receipt`, by its position.
+fn jws_part(receipt: &str, position: usize) -> Value {
+    let part = receipt.split('.').nth(position).unwrap();
+    serde_json::from_slice(&accipiter_identity::base64url::decode(part).unwrap()).unwrap()
+}
+
+/// Asks the question in `json` on `replica` until its receipt names the model `version`, which
+/// the replica then uses; the total is 22 (REC-1.1).
+fn query_with_model(replica: &Replica, version: &str) -> Answered {
+    let query = token(replica.address, &["accipiter:query"]);
+    for _ in 0..ACTIVATION_ATTEMPTS {
+        let answer = send(
+            replica.address,
+            "POST",
+            "/v1/query",
+            Some(&query),
+            Some(QUESTION),
+        );
+        assert_eq!(answer.status, 200, "{}: {}", replica.name, answer.text());
+        let document = answer.json();
+        let total = &document["rows"][0][0];
+        let total = total.as_i64().or_else(|| total.as_str()?.parse().ok());
+        assert_eq!(total, Some(22), "{}", replica.name);
+        let receipt = document["receipt"].as_str().unwrap().to_owned();
+        if jws_part(&receipt, 1)["model"] == version {
+            let request_id = answer.header("accipiter-request-id").unwrap().to_owned();
+            return Answered {
+                request_id,
+                receipt,
+            };
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    panic!("{} uses the model {version}", replica.name);
+}
+
+/// Asks the question in `arrow` on `replica`, whose receipt it keeps (API-4.2), and reads that
+/// kept receipt back from `replica`; the receipt names the model `version`.
+fn query_kept(replica: &Replica, version: &str) -> Answered {
+    let query = token(replica.address, &["accipiter:query"]);
+    let mut question: Value = serde_json::from_str(QUESTION).unwrap();
+    question["result_format"] = json!("arrow");
+    let body = question.to_string();
+    let answer = send(
+        replica.address,
+        "POST",
+        "/v1/query",
+        Some(&query),
+        Some(&body),
+    );
+    assert_eq!(answer.status, 200, "{}: {}", replica.name, answer.text());
+    let request_id = answer.header("accipiter-request-id").unwrap().to_owned();
+    let path = format!("/v1/receipts/{request_id}");
+    let kept = send(replica.address, "GET", &path, Some(&query), None);
+    assert_eq!(kept.status, 200, "{}: {}", replica.name, kept.text());
+    let receipt = kept.text();
+    assert_eq!(jws_part(&receipt, 1)["model"], version, "{}", replica.name);
+    Answered {
+        request_id,
+        receipt,
+    }
+}
+
+/// The receipt keys `replica` publishes (RCP-4.3), by `kid`.
+fn published_keys(replica: &Replica) -> Vec<Value> {
+    let answer = send(
+        replica.address,
+        "GET",
+        "/.well-known/accipiter-receipt-keys",
+        None,
+        None,
+    );
+    assert_eq!(answer.status, 200, "{}", answer.text());
+    answer.json()["keys"].as_array().unwrap().clone()
+}
+
+/// Whether the compact JWS `receipt` verifies with the Ed25519 key `jwk` (RCP-4.1).
+fn verifies_with(receipt: &str, jwk: &Value) -> bool {
+    use aws_lc_rs::signature::{ED25519, UnparsedPublicKey};
+    let (input, signature) = receipt.rsplit_once('.').unwrap();
+    let key = accipiter_identity::base64url::decode(jwk["x"].as_str().unwrap()).unwrap();
+    let signature = accipiter_identity::base64url::decode(signature).unwrap();
+    UnparsedPublicKey::new(&ED25519, key)
+        .verify(input.as_bytes(), &signature)
+        .is_ok()
+}
+
+/// Asserts that `reader` serves the receipt `writer` kept for `answered` (API-4.2), and that it
+/// verifies with the key `writer` published, which `reader` publishes too, read from
+/// `receipt-keys/` (RCP-4.3).
+fn assert_receipt_read(reader: &Replica, writer: &Replica, answered: &Answered) {
+    let query = token(reader.address, &["accipiter:query"]);
+    let path = format!("/v1/receipts/{}", answered.request_id);
+    let kept = send(reader.address, "GET", &path, Some(&query), None);
+    assert_eq!(
+        kept.status,
+        200,
+        "{} serves the receipt {} kept: {}",
+        reader.name,
+        writer.name,
+        kept.text()
+    );
+    assert_eq!(kept.text(), answered.receipt);
+    let kid = jws_part(&answered.receipt, 0)["kid"].clone();
+    let of = |replica: &Replica| {
+        published_keys(replica)
+            .into_iter()
+            .find(|key| key["kid"] == kid)
+            .unwrap_or_else(|| panic!("{} publishes the key {kid}", replica.name))
+    };
+    let published = of(writer);
+    assert!(verifies_with(&answered.receipt, &published));
+    assert_eq!(of(reader)["x"], published["x"], "{}", reader.name);
+}
+
+/// Asserts that the 0.3.0 replica answers `ACC_NOT_YET_AVAILABLE` to opening a session and to a
+/// query with the ticket of a session that the 0.4.0 replica opened (ADM-8.3, RDM-4.1, REC-2.3).
+fn assert_sessions_not_yet_available(previous: &Replica, current: &Replica) {
+    let code = |answer: &compatibility::http::Answer| answer.json()["code"].clone();
+    let opened = send(
+        current.address,
+        "POST",
+        "/v1/sessions",
+        Some(&token(current.address, &["accipiter:query"])),
+        None,
+    );
+    assert_eq!(
+        opened.status,
+        200,
+        "0.4.0 opens a session: {}",
+        opened.text()
+    );
+    let ticket = opened.json()["ticket"].as_str().unwrap().to_owned();
+    let scopes = ["accipiter:query", "accipiter:discover"];
+    let query = token(previous.address, &scopes);
+    let open = send(previous.address, "POST", "/v1/sessions", Some(&query), None);
+    assert_eq!(
+        code(&open),
+        "ACC_NOT_YET_AVAILABLE",
+        "opening on 0.3.0 answers {}",
+        open.status
+    );
+    let mut question: Value = serde_json::from_str(QUESTION).unwrap();
+    question["session"] = json!(ticket);
+    let body = question.to_string();
+    let asked = send(
+        previous.address,
+        "POST",
+        "/v1/query",
+        Some(&query),
+        Some(&body),
+    );
+    assert_eq!(
+        code(&asked),
+        "ACC_NOT_YET_AVAILABLE",
+        "the query answers {}",
+        asked.status
+    );
+}
+
+/// The chains of the replicas that answered `previous` and `current`, in that order.
+fn chains(
+    durable: &accipiter_storage::s3::S3Bucket,
+    answered: [&Answered; 2],
+) -> [(String, Chain); 2] {
+    answered.map(|answered| {
+        let chain_id = stores::chain_naming(durable, &answered.request_id);
+        let chain = stores::chain(durable, &chain_id);
+        (chain_id, chain)
+    })
+}
+
+/// Asserts that every object of `before` is still in `after`, byte for byte: no replica
+/// overwrote or removed a record of the other.
+fn assert_kept(before: &Chain, after: &Chain, chain_id: &str) {
+    for (seq, bytes) in before {
+        assert_eq!(after.get(seq), Some(bytes), "record {seq} of {chain_id}");
+    }
+}
+
+/// Asserts what the two versions share of the audit log (ADM-8.3): both chains stay intact side
+/// by side, every record follows the contract, and each query has its start and end records.
+fn assert_audit_log(
+    earlier: &[(String, Chain); 2],
+    later: &[(String, Chain); 2],
+    queries: &[(&Answered, usize)],
+) {
+    assert_ne!(
+        later[0].0, later[1].0,
+        "each replica writes a chain of its own"
+    );
+    for ((chain_id, before), (same_id, after)) in earlier.iter().zip(later) {
+        assert_eq!(chain_id, same_id);
+        assert_kept(before, after, chain_id);
+        stores::assert_records_follow_the_contract(chain_id, after);
+    }
+    for (answered, replica) in queries {
+        let phases = stores::request_phases(&later[*replica].1, &answered.request_id);
+        assert_eq!(
+            phases,
+            ["start", "end"],
+            "the records of {}",
+            answered.request_id
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs the S3-compatible server of `just object-storage` and the v0.3.0 binaries"]
+fn adm_8_3_tst_2_14_replicas_of_0_3_0_and_0_4_0_read_what_the_other_writes() {
+    let Some(inputs) = Inputs::find() else {
+        return;
+    };
+    let run = Run::prepare(&inputs);
+    let durable = stores::bucket(&run.client_secrets(), DURABLE_BUCKET);
+    let previous = run.start_previous(&inputs);
+    let current = run.start_current(&inputs);
+
+    let first = register_and_activate(&previous, &run.model(&inputs, "first"));
+    let used_by_previous = query_with_model(&previous, &first);
+    let by_previous = query_kept(&previous, &first);
+    assert_receipt_read(&current, &previous, &by_previous);
+    let read_by_current = query_with_model(&current, &first);
+    let earlier = chains(&durable, [&by_previous, &read_by_current]);
+
+    let second = register_and_activate(&current, &run.model(&inputs, "second"));
+    assert_ne!(first, second, "each version registers a model of its own");
+    let used_by_current = query_with_model(&current, &second);
+    let by_current = query_kept(&current, &second);
+    assert_receipt_read(&previous, &current, &by_current);
+    let read_by_previous = query_with_model(&previous, &second);
+    assert_sessions_not_yet_available(&previous, &current);
+
+    let later = chains(&durable, [&by_previous, &by_current]);
+    let queries = [
+        (&used_by_previous, 0),
+        (&by_previous, 0),
+        (&read_by_previous, 0),
+        (&read_by_current, 1),
+        (&used_by_current, 1),
+        (&by_current, 1),
+    ];
+    assert_audit_log(&earlier, &later, &queries);
+}
