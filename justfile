@@ -170,13 +170,18 @@ identity-providers: ducklake
 
 # The conditional writes of OPS-2.3, the deletion in the work place (OPS-2.5), the records of
 # the audit log (AUD-1.6, decision 0071), the reading of a publication from the Mergus catalog
-# (SES-6.2) and a session closed on one replica and used on another (SES-7.2, OPS-3.3) against
-# a real S3-compatible server (TST-3.6). It runs when the container `accipiter-object-storage`
-# is running, with the buckets `accipiter-durable`, `accipiter-work` and `mergus-catalog`, as
-# the `object-storage` job of CI starts it,
-# and reads the address and the credentials of the server from `ACCIPITER_TEST_S3_ENDPOINT`,
-# `ACCIPITER_TEST_S3_ACCESS_KEY_ID` and `ACCIPITER_TEST_S3_SECRET_ACCESS_KEY`. Otherwise it prints one skip line, or fails when `CI`
-# is set, since in CI the container is always started.
+# (SES-6.2), a session closed on one replica and used on another (SES-7.2, OPS-3.3) and the
+# coexistence of a 0.3.1 and a 0.4.0 replica (ADM-8.3, TST-2.14) against a real S3-compatible
+# server (TST-3.6). It runs when the container `accipiter-object-storage` is running, with the
+# buckets `accipiter-durable`, `accipiter-work` and `mergus-catalog`, and `accipiter-seals`
+# owned by credentials of its own, as the `object-storage` job of CI starts it, and reads the
+# address and the credentials of the server from `ACCIPITER_TEST_S3_ENDPOINT`,
+# `ACCIPITER_TEST_S3_ACCESS_KEY_ID`, `ACCIPITER_TEST_S3_SECRET_ACCESS_KEY`,
+# `ACCIPITER_TEST_S3_SEALS_ACCESS_KEY_ID` and `ACCIPITER_TEST_S3_SEALS_SECRET_ACCESS_KEY`. The
+# coexistence test runs the binaries of 0.3.1 in `ACCIPITER_TEST_PREVIOUS_RELEASE`, which
+# `scripts/ci/fetch_previous_release.py` fetches in CI; without them it skips, or fails when
+# `CI` is set. Without the container the recipe prints one skip line, or fails when `CI` is
+# set, since in CI the container is always started.
 object-storage: ducklake upstream
     #!/usr/bin/env bash
     set -uo pipefail
@@ -190,7 +195,7 @@ object-storage: ducklake upstream
         echo "skip object-storage ($reason)"
         exit 0
     fi
-    {{run}} object-storage "cargo test --locked -p accipiter-storage --test object_storage -- --ignored" "cargo test --locked -p accipiter-program --test audit_object_storage -- --ignored" "cargo test --locked -p accipiter-program --test mergus_object_storage -- --ignored" "cargo test --locked -p accipiter-program --test model_registry_object_storage -- --ignored" "cargo test --locked -p accipiter-program --test closed_sessions_object_storage -- --ignored"
+    {{run}} object-storage "cargo test --locked -p accipiter-storage --test object_storage -- --ignored" "cargo test --locked -p accipiter-program --test audit_object_storage -- --ignored" "cargo test --locked -p accipiter-program --test mergus_object_storage -- --ignored" "cargo test --locked -p accipiter-program --test model_registry_object_storage -- --ignored" "cargo test --locked -p accipiter-program --test closed_sessions_object_storage -- --ignored" "cargo build --locked -p accipiter-worker" "cargo test --locked -p accipiter-program --test compatibility_object_storage -- --ignored"
 
 # The traceability table of the version in progress, in `target/traceability.md`, never
 # committed (TST-1.4, CFS-6.3).
