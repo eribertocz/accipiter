@@ -210,8 +210,16 @@ fn jws_part(receipt: &str, position: usize) -> Value {
     serde_json::from_slice(&accipiter_identity::base64url::decode(part).unwrap()).unwrap()
 }
 
+/// Whether `answer` is the `ACC_REC_NO_ACTIVE_MODEL` of a replica that read the registry before
+/// the other replica activated a model, and keeps that reading until it reads the pointer again,
+/// at most five seconds later (ADM-3.5).
+fn is_no_active_model_yet(answer: &compatibility::http::Answer) -> bool {
+    answer.status == 503 && answer.json()["code"] == "ACC_REC_NO_ACTIVE_MODEL"
+}
+
 /// Asks the question in `json` on `replica` until its receipt names the model `version`, which
-/// the replica then uses; the total is 22 (REC-1.1).
+/// the replica then uses; the total is 22 (REC-1.1). Until the replica reads the pointer again
+/// (ADM-3.5), it may still answer with the model it read before, or with no active model.
 fn query_with_model(replica: &Replica, version: &str) -> Answered {
     let query = token(replica.address, &["accipiter:query"]);
     for _ in 0..ACTIVATION_ATTEMPTS {
@@ -222,6 +230,10 @@ fn query_with_model(replica: &Replica, version: &str) -> Answered {
             Some(&query),
             Some(QUESTION),
         );
+        if is_no_active_model_yet(&answer) {
+            std::thread::sleep(Duration::from_secs(1));
+            continue;
+        }
         assert_eq!(answer.status, 200, "{}: {}", replica.name, answer.text());
         let document = answer.json();
         let total = &document["rows"][0][0];
