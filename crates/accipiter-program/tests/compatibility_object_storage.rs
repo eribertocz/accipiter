@@ -1,20 +1,23 @@
-//! The compatibility gate of 0.4.0 (ADM-8.3, TST-2.14, RDM-3.1): a replica of 0.3.0, the
-//! release binary of `v0.3.0`, and a replica of 0.4.0, the binary built from the branch, run at
+//! The compatibility gate of 0.4.0 (ADM-8.3, TST-2.14, RDM-3.1): a replica of 0.3.1, the
+//! release binary of `v0.3.1`, and a replica of 0.4.0, the binary built from the branch, run at
 //! once against the same real stores of TST-3.6, and each reads what the other writes.
 //!
-//! What 0.3.0 writes and 0.4.0 reads, and back: the receipts kept for `GET /v1/receipts/{id}`
+//! What 0.3.1 writes and 0.4.0 reads, and back: the receipts kept for `GET /v1/receipts/{id}`
 //! (API-4.2), the receipt key history `receipt-keys/` (RCP-4.3), the model registry (ADM-3) and
 //! the audit log. Neither version writes a seal or a period key nor verifies a chain, which
 //! arrive with `audit verify` in 0.5.0, so for the audit log the test checks what the two
 //! versions share today: both chains stay intact side by side in the durable place, every
 //! record of both follows the `accipiter.audit_record` contract, and each query has its start
-//! and end records. The 0.3.0 replica answers `ACC_NOT_YET_AVAILABLE` to the session routes and
+//! and end records. The 0.3.1 replica answers `ACC_NOT_YET_AVAILABLE` to the session routes and
 //! to a query with a ticket in `session`, which is expected (ADM-8.3).
 //!
-//! The binaries of 0.3.0 come from `scripts/ci/fetch_previous_release.py`, which the
+//! The previous version is 0.3.1, the release that shipped the 0.3 line: the release of
+//! `v0.3.0` has no assets. What ADM-8.3 says of 0.3.0 holds for 0.3.1, of the same line.
+//!
+//! The binaries of 0.3.1 come from `scripts/ci/fetch_previous_release.py`, which the
 //! `object-storage` job of CI runs: it downloads them from this repository's release, checks
 //! them against the release's `SHA256SUMS` and names their directory in
-//! `ACCIPITER_TEST_PREVIOUS_RELEASE`. Nothing of 0.3.0 is built from source or committed.
+//! `ACCIPITER_TEST_PREVIOUS_RELEASE`. Nothing of 0.3.1 is built from source or committed.
 //! The test needs the server running, so it is ignored by `cargo test` and run by
 //! `just object-storage`. Each run has its own catalog, environment and model versions, so runs
 //! share nothing they read. The publication is built by hand from the Mergus example, with
@@ -109,13 +112,13 @@ impl Run {
         }
     }
 
-    /// The 0.3.0 replica, from the binaries of the release.
+    /// The 0.3.1 replica, from the binaries of the release.
     fn start_previous(&self, inputs: &Inputs) -> Replica {
         let directory = self.root.join("previous");
         std::fs::create_dir_all(&directory).unwrap();
         let program = inputs.previous_program();
         Replica::start(
-            "0.3.0",
+            "0.3.1",
             &program,
             directory,
             &self.shared(),
@@ -316,7 +319,7 @@ fn assert_receipt_read(reader: &Replica, writer: &Replica, answered: &Answered) 
     assert_eq!(of(reader)["x"], published["x"], "{}", reader.name);
 }
 
-/// Asserts that the 0.3.0 replica answers `ACC_NOT_YET_AVAILABLE` to opening a session and to a
+/// Asserts that the 0.3.1 replica answers `ACC_NOT_YET_AVAILABLE` to opening a session and to a
 /// query with the ticket of a session that the 0.4.0 replica opened (ADM-8.3, RDM-4.1, REC-2.3).
 fn assert_sessions_not_yet_available(previous: &Replica, current: &Replica) {
     let code = |answer: &compatibility::http::Answer| answer.json()["code"].clone();
@@ -340,7 +343,7 @@ fn assert_sessions_not_yet_available(previous: &Replica, current: &Replica) {
     assert_eq!(
         code(&open),
         "ACC_NOT_YET_AVAILABLE",
-        "opening on 0.3.0 answers {}",
+        "opening on 0.3.1 answers {}",
         open.status
     );
     let mut question: Value = serde_json::from_str(QUESTION).unwrap();
@@ -409,8 +412,8 @@ fn assert_audit_log(
 }
 
 #[test]
-#[ignore = "needs the S3-compatible server of `just object-storage` and the v0.3.0 binaries"]
-fn adm_8_3_tst_2_14_replicas_of_0_3_0_and_0_4_0_read_what_the_other_writes() {
+#[ignore = "needs the S3-compatible server of `just object-storage` and the v0.3.1 binaries"]
+fn adm_8_3_tst_2_14_replicas_of_0_3_1_and_0_4_0_read_what_the_other_writes() {
     let Some(inputs) = Inputs::find() else {
         return;
     };

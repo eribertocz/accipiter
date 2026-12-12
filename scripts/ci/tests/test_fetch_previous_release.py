@@ -13,8 +13,8 @@ import fetch_previous_release
 import release_assets
 
 PLATFORM = "linux-x86-64"
-PROGRAM = release_assets.binary_name("accipiter", "0.3.0", PLATFORM)
-WORKER = release_assets.binary_name("accipiter-worker", "0.3.0", PLATFORM)
+PROGRAM = release_assets.binary_name("accipiter", "0.3.1", PLATFORM)
+WORKER = release_assets.binary_name("accipiter-worker", "0.3.1", PLATFORM)
 INVENTED = {PROGRAM: b"invented program", WORKER: b"invented worker"}
 
 
@@ -31,7 +31,7 @@ def assets(files, listed):
 
 def unreachable(name):
     """A fetch of a release that cannot be reached."""
-    raise fetch_previous_release.Unreachable(f"v0.3.0 {name} failed: URLError")
+    raise fetch_previous_release.Unreachable(f"v0.3.1 {name} failed: URLError")
 
 
 class FetchPreviousReleaseTest(unittest.TestCase):
@@ -80,7 +80,7 @@ class FetchPreviousReleaseTest(unittest.TestCase):
         status, output = self.run_main(unreachable, {})
         self.assertEqual(status, 0)
         self.assertEqual(
-            output, "skip previous-release (v0.3.0 SHA256SUMS failed: URLError)\n"
+            output, "skip previous-release (v0.3.1 SHA256SUMS failed: URLError)\n"
         )
         status, output = self.run_main(unreachable, {"CI": "true"})
         self.assertEqual(status, 1)

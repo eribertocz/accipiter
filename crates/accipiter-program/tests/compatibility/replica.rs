@@ -1,5 +1,5 @@
 //! A replica the test runs as its own process, `accipiter serve`, from a directory of its own:
-//! the configuration, valid for 0.3.0 and for 0.4.0 alike, the secrets directory and the local
+//! the configuration, valid for 0.3.1 and for 0.4.0 alike, the secrets directory and the local
 //! place. Its standard output and error go to `serve.log` of that directory.
 
 use std::fs;
@@ -11,7 +11,7 @@ use std::time::Duration;
 use super::http::try_send;
 use super::stores::{CATALOG_BUCKET, DURABLE_BUCKET, REGION, endpoint};
 
-/// The receipt signing key of the 0.3.0 replica: an invented Ed25519 key (RCP-4.2).
+/// The receipt signing key of the 0.3.1 replica: an invented Ed25519 key (RCP-4.2).
 pub const PREVIOUS_RECEIPT_KEY: &str = "-----BEGIN PRIVATE KEY-----\n\
 MC4CAQAwBQYDK2VwBCIEIBERERERERERERERERERERERERERERERERERERERERER\n\
 -----END PRIVATE KEY-----\n";
@@ -22,7 +22,7 @@ pub const CURRENT_RECEIPT_KEY: &str = "-----BEGIN PRIVATE KEY-----\n\
 MC4CAQAwBQYDK2VwBCIEICIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIi\n\
 -----END PRIVATE KEY-----\n";
 
-/// The ticket-signing key, another key than both receipt keys (SES-2.3); 0.3.0 does not read
+/// The ticket-signing key, another key than both receipt keys (SES-2.3); 0.3.1 does not read
 /// it.
 const SESSION_KEY: &str = "-----BEGIN PRIVATE KEY-----\n\
 MC4CAQAwBQYDK2VwBCIEIDMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMz\n\

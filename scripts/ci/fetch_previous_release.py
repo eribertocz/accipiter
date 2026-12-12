@@ -23,8 +23,9 @@ import urllib.request
 import release_assets
 import workspace
 
-# The version the coexistence test runs beside the branch, and its tag (ADM-8.3).
-PREVIOUS_VERSION = "0.3.0"
+# The version the coexistence test runs beside the branch, and its tag (ADM-8.3): 0.3.1, the
+# release that shipped the 0.3 line, since the release of v0.3.0 has no assets.
+PREVIOUS_VERSION = "0.3.1"
 PREVIOUS_TAG = f"v{PREVIOUS_VERSION}"
 # This repository's releases; the release assets are public.
 RELEASES = "https://github.com/eribertocz/accipiter/releases/download"
