@@ -12,10 +12,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use accipiter_executor_duckdb::{
-    ByteSize, Cancellation, Clock, DirectoryNotPrivate, ExecutablePlan, ExecutionError,
-    ExecutionLimits, ExecutionRequest, InProcessEngine, LaneResources, MonotonicInstant, PinKind,
-    PoolDeclaration, PrivateDirectoryCheck, Publication, PublishedTable, RecordBatch, Recycling,
-    SecretText, SourceKeys, UtcTimestamp, WorkerPool,
+    ByteSize, Cancellation, Clock, DirectoryNotPrivate, DucklakeCatalog, ExecutablePlan,
+    ExecutionError, ExecutionLimits, ExecutionRequest, InProcessEngine, LaneResources,
+    MonotonicInstant, PinKind, PoolDeclaration, PrivateDirectoryCheck, Publication, PublishedTable,
+    RecordBatch, Recycling, SecretText, SourceKeys, UtcTimestamp, WorkerPool,
 };
 
 /// A monotonic clock moved by hand, in seconds, or by one step at each reading.
@@ -129,12 +129,23 @@ pub fn in_process(test: &str, clock: Arc<HandClock>) -> InProcessEngine {
 }
 
 /// A plan of `sql` whose result has `columns`, `(name, logical type, nullable)`, which reads
-/// the relations `sources` and binds `parameters`.
+/// the relations `sources` and binds `parameters`, tied to no data version.
 pub fn plan(
     sql: &str,
     columns: &[(&str, serde_json::Value, bool)],
     sources: &[&str],
     parameters: serde_json::Value,
+) -> ExecutablePlan {
+    plan_with_versions(sql, columns, sources, parameters, serde_json::Value::Null)
+}
+
+/// A plan as [`plan`] makes it, whose cache key has `data_versions` (Menura PLN-3.3).
+pub fn plan_with_versions(
+    sql: &str,
+    columns: &[(&str, serde_json::Value, bool)],
+    sources: &[&str],
+    parameters: serde_json::Value,
+    data_versions: serde_json::Value,
 ) -> ExecutablePlan {
     let result_schema: Vec<serde_json::Value> = columns
         .iter()
@@ -153,8 +164,10 @@ pub fn plan(
         "result_schema": result_schema,
         "limits": {"timeout_ms": 30000, "max_rows": null},
         "lineage": [{"output": "x", "physical_inputs": physical_inputs}],
+        "cache_key": {"key": "k", "plan_hash": "p"},
     });
     document["parameters"] = parameters;
+    document["cache_key"]["data_versions"] = data_versions;
     ExecutablePlan::from_json(document.to_string().as_bytes()).unwrap()
 }
 
@@ -183,6 +196,35 @@ pub fn live_table(physical: &str, location: &Path) -> PublishedTable {
         location: location.to_string_lossy().into_owned(),
         encrypted: false,
         pin: PinKind::Live,
+        snapshot_id: None,
+        data_token: None,
+        catalog: None,
+    }
+}
+
+/// A `DuckLake` table of the publication, of the catalog `ducklake:<metadata>` pinned at
+/// `snapshot_id`, with its data in `data_path` when given; its `data_token` is `snapshot_id`.
+pub fn ducklake_table(
+    physical: &str,
+    metadata: &Path,
+    snapshot_id: u64,
+    data_path: Option<&Path>,
+) -> PublishedTable {
+    let location = format!("ducklake:{}", metadata.to_string_lossy());
+    PublishedTable {
+        physical: physical.to_owned(),
+        engine: "ducklake".to_owned(),
+        location: location.clone(),
+        encrypted: false,
+        pin: PinKind::DucklakeSnapshot,
+        snapshot_id: Some(snapshot_id.to_string()),
+        data_token: Some(snapshot_id.to_string()),
+        catalog: Some(DucklakeCatalog {
+            engine: "ducklake".to_owned(),
+            location,
+            snapshot_id: snapshot_id.to_string(),
+            data_path: data_path.map(|path| path.to_string_lossy().into_owned()),
+        }),
     }
 }
 

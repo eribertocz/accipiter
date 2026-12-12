@@ -11,7 +11,7 @@ use arrow::array::RecordBatch;
 use duckdb::{Config, Connection, InterruptHandle, params_from_iter};
 
 use crate::embedded::WriteFailure;
-use crate::engine_error::classify_engine_error;
+use crate::engine_error::{classify_engine_error, classify_pinned_read_error};
 use crate::extension_directory;
 use crate::messages::{QueryFailure, WorkerQuery};
 use crate::parameters::bound_values;
@@ -183,10 +183,23 @@ impl Engine {
         Ok(())
     }
 
-    /// The reason of an error of the engine (EXD-6.4, EXD-6.5), checking after an exhaustion
-    /// of resources whether the engine still answers.
+    /// The reason of an error of the engine (EXD-4.7, EXD-6.4, EXD-6.5), checking after an
+    /// exhaustion of resources whether the engine still answers.
     fn classify(&self, error: &duckdb::Error) -> QueryFailure {
-        match classify_engine_error(&error.to_string()) {
+        let message = error.to_string();
+        let pinned = self.attached.as_ref().is_some_and(|attached| {
+            attached
+                .databases
+                .iter()
+                .any(|database| database.pinned.is_some())
+        });
+        if let Some(failure) = pinned
+            .then(|| classify_pinned_read_error(&message))
+            .flatten()
+        {
+            return failure;
+        }
+        match classify_engine_error(&message) {
             QueryFailure::ResourcesExceeded { .. } => QueryFailure::ResourcesExceeded {
                 healthy: self.connection.execute_batch("SELECT 1").is_ok(),
             },

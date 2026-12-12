@@ -98,8 +98,11 @@ pub enum ExecutionError {
     /// A source is not of the declared type (`ACC_EXD_SOURCE_ENGINE_MISMATCH`, EXD-4.10).
     SourceEngineMismatch,
     /// A table the request needs cannot be read by this version
-    /// (`ACC_EXD_PIN_KIND_UNSUPPORTED`, EXD-4.9, EXD-4.12).
+    /// (`ACC_EXD_PIN_KIND_UNSUPPORTED`, EXD-2.4, EXD-4.5, EXD-4.9, EXD-4.12).
     PinKindUnsupported,
+    /// The executor cannot guarantee that it reads exactly the versions of the plan
+    /// (`REXE-04`, EXD-4.6): the request is not executed.
+    VersionMismatch,
     /// A source is missing, does not answer, or lacks its key
     /// (`ACC_EXD_SOURCE_UNAVAILABLE`, EXD-6.7, EXD-4.13).
     SourceUnavailable,
@@ -141,6 +144,9 @@ impl ExecutionError {
             Self::Engine(_) => accipiter(ErrorCode::ExdEngineError),
             Self::RowsExceeded => Some(FailureCode::Execution(ExecutionCode::ResultRowsExceeded)),
             Self::TimeExceeded => Some(FailureCode::Execution(ExecutionCode::TimeLimitExceeded)),
+            Self::VersionMismatch => {
+                Some(FailureCode::Execution(ExecutionCode::PinnedVersionMismatch))
+            }
             Self::Runtime(code) => Some(FailureCode::Runtime(code.clone())),
             Self::Cancelled | Self::ResultSchemaMismatch => None,
         }
@@ -163,6 +169,7 @@ impl From<QueryFailure> for ExecutionError {
             QueryFailure::NotAQuery => Self::NotAQuery,
             QueryFailure::SourceUnavailable => Self::SourceUnavailable,
             QueryFailure::SourceEngineMismatch => Self::SourceEngineMismatch,
+            QueryFailure::VersionExpired => Self::VersionExpired,
             QueryFailure::ResourcesExceeded { .. } => Self::ResourcesExceeded,
             QueryFailure::Interrupted => Self::Cancelled,
             QueryFailure::Runtime(code) => RuntimeCode::of_raised_message(&format!("{code}: "))

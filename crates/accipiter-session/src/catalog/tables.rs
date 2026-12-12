@@ -1,6 +1,6 @@
 //! What the executors read of a manifest already checked against schema v1: the end of its
-//! rollback window and, per table, where and how it is read (MG-REQ-0253 to MG-REQ-0255,
-//! EXD-4).
+//! rollback window and, per table, where and how it is read, with its versions and its catalog
+//! (MG-REQ-0253 to MG-REQ-0255, MG-REQ-0258, EXD-4).
 
 use accipiter_ports::UtcTimestamp;
 use serde_json::Value;
@@ -54,24 +54,77 @@ pub struct ManifestTable {
     pub pin: PinKind,
     /// Whether it is a live table: `live = true` or no `data_token` (SES-5.1, RCP-2.3).
     pub live: bool,
+    /// `pin.snapshot_id` (MG-REQ-0253.2).
+    pub snapshot_id: Option<String>,
+    /// `data_token`: the catalog version in which the table last changed (MG-REQ-0258).
+    pub data_token: Option<String>,
+    /// The entry of `catalogs[]` whose `location` is the table's (MG-REQ-0254.8, EXD-4.5);
+    /// `None` when no entry, or more than one, has that location.
+    pub catalog: Option<ManifestCatalog>,
+}
+
+/// One entry of `catalogs[]`, as the manifest states it (MG-REQ-0254.8). The pinned schema
+/// has no `data_path`, so none is read (EXD-4.5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ManifestCatalog {
+    /// `engine`.
+    pub engine: String,
+    /// `location`: the attach string of the metadata catalog, without credentials.
+    pub location: String,
+    /// `snapshot_id`: decimal digits (MG-REQ-0253.7).
+    pub snapshot_id: String,
 }
 
 /// The tables of `manifest`, in its order; `None` when one does not have the form of schema v1.
 pub(super) fn tables(manifest: &Value) -> Option<Vec<ManifestTable>> {
+    let catalogs = catalogs(manifest)?;
     manifest
         .get("tables")?
         .as_array()?
         .iter()
         .map(|table| {
             let text = |name: &str| table.get(name)?.as_str().map(str::to_owned);
+            let location = text("location")?;
+            let mut named = catalogs
+                .iter()
+                .filter(|catalog| catalog.location == location);
+            let catalog = match (named.next(), named.next()) {
+                (Some(catalog), None) => Some(catalog.clone()),
+                _ => None,
+            };
             Some(ManifestTable {
                 physical: text("physical")?,
                 engine: text("engine")?,
-                location: text("location")?,
+                location,
                 encrypted: table.get("encrypted")?.as_bool()?,
                 pin: PinKind::from_text(table.get("pin")?.get("kind")?.as_str()?)?,
                 live: table.get("live").and_then(Value::as_bool) == Some(true)
                     || table.get("data_token").is_none(),
+                snapshot_id: table
+                    .get("pin")?
+                    .get("snapshot_id")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                data_token: text("data_token"),
+                catalog,
+            })
+        })
+        .collect()
+}
+
+/// The entries of `catalogs[]` of `manifest`; `None` when one does not have the form of
+/// schema v1.
+fn catalogs(manifest: &Value) -> Option<Vec<ManifestCatalog>> {
+    manifest
+        .get("catalogs")?
+        .as_array()?
+        .iter()
+        .map(|catalog| {
+            let text = |name: &str| catalog.get(name)?.as_str().map(str::to_owned);
+            Some(ManifestCatalog {
+                engine: text("engine")?,
+                location: text("location")?,
+                snapshot_id: text("snapshot_id")?,
             })
         })
         .collect()
@@ -150,6 +203,7 @@ mod tests {
     fn ses_6_2_the_tables_and_the_window_of_a_manifest_are_read() {
         let manifest = json!({
             "readable_until": "2026-11-29T12:00:00.250Z",
+            "catalogs": [],
             "tables": [{"physical": "shop.orders", "engine": "duckdb",
                         "location": "/data/shop.duckdb", "encrypted": false,
                         "pin": {"kind": "live"}, "name": "orders"}]
@@ -169,8 +223,41 @@ mod tests {
                 encrypted: false,
                 pin: PinKind::Live,
                 live: true,
+                snapshot_id: None,
+                data_token: None,
+                catalog: None,
             }])
         );
+    }
+
+    #[test]
+    fn exd_4_5_a_table_carries_its_versions_and_the_catalog_of_its_location() {
+        let table = |location: &str| {
+            json!({"physical": "gold.main.orders", "engine": "ducklake", "location": location,
+                "encrypted": false, "live": false, "data_token": "3",
+                "pin": {"kind": "ducklake_snapshot", "snapshot_id": "5"}})
+        };
+        let catalog = |location: &str, snapshot: &str| json!({"engine": "ducklake", "location": location, "snapshot_id": snapshot});
+        let manifest = json!({
+            "catalogs": [catalog("ducklake:/lake/a.ducklake", "5"),
+                         catalog("ducklake:/lake/b.ducklake", "6"),
+                         catalog("ducklake:/lake/b.ducklake", "7")],
+            "tables": [table("ducklake:/lake/a.ducklake"), table("ducklake:/lake/b.ducklake"),
+                       table("ducklake:/lake/c.ducklake")]
+        });
+        let read = tables(&manifest).unwrap();
+        assert_eq!(read[0].snapshot_id.as_deref(), Some("5"));
+        assert_eq!(read[0].data_token.as_deref(), Some("3"));
+        assert_eq!(
+            read[0].catalog,
+            Some(ManifestCatalog {
+                engine: "ducklake".to_owned(),
+                location: "ducklake:/lake/a.ducklake".to_owned(),
+                snapshot_id: "5".to_owned(),
+            })
+        );
+        assert_eq!(read[1].catalog, None, "two catalogs with its location");
+        assert_eq!(read[2].catalog, None, "no catalog with its location");
     }
 
     #[test]
@@ -181,7 +268,7 @@ mod tests {
             if let Some(token) = token {
                 table["data_token"] = json!(token);
             }
-            tables(&json!({ "tables": [table] })).unwrap()[0].live
+            tables(&json!({ "catalogs": [], "tables": [table] })).unwrap()[0].live
         };
         assert!(!table(false, Some("t-1")));
         assert!(table(true, Some("t-1")));

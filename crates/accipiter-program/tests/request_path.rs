@@ -29,9 +29,8 @@ use accipiter_core::{
 };
 use accipiter_executor_duckdb::fixtures::create_database;
 use accipiter_executor_duckdb::{
-    DirectoryNotPrivate, LaneResources, PinKind, PoolDeclaration, PoolExecutor,
-    PrivateDirectoryCheck, Publication, PublishedTable, Recycling, SecretText, SourceKeys,
-    WorkerPool,
+    DirectoryNotPrivate, LaneResources, PoolDeclaration, PoolExecutor, PrivateDirectoryCheck,
+    Publication, PublishedTable, Recycling, SecretText, SourceKeys, WorkerPool,
 };
 use accipiter_limits::{LaneLimits, Limits};
 use accipiter_ports::{
@@ -197,12 +196,12 @@ fn tables(model: &Path, data: &Path) -> Vec<PublishedTable> {
     create_database(&file, &[], &script).unwrap();
     ["shop.orders", "shop.customers"]
         .iter()
-        .map(|source| PublishedTable {
-            physical: (*source).to_owned(),
-            engine: "duckdb".to_owned(),
-            location: file.to_string_lossy().into_owned(),
-            encrypted: false,
-            pin: PinKind::Live,
+        .map(|source| {
+            PublishedTable::live(
+                (*source).to_owned(),
+                "duckdb".to_owned(),
+                file.to_string_lossy().into_owned(),
+            )
         })
         .collect()
 }

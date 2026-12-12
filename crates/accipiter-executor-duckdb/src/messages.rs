@@ -127,6 +127,9 @@ pub enum QueryFailure {
     SourceUnavailable,
     /// A source is not of the type the manifest declares (EXD-4.10).
     SourceEngineMismatch,
+    /// The store answered that the pinned catalog version, or one of its files, does not
+    /// exist (EXD-4.7).
+    VersionExpired,
     /// The query exceeded the memory cap and the temporary disk (EXD-6.4); `healthy` tells
     /// whether the engine still answers.
     ResourcesExceeded {

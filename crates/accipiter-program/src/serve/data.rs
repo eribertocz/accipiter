@@ -19,8 +19,8 @@ use accipiter_core::interfaces::{
 };
 use accipiter_core::{Clock, DataComponents, SystemClock, SystemRandomness};
 use accipiter_executor_duckdb::{
-    ExecutorMode, ExecutorSettings, LaneResources, PinKind, PoolDeclaration, PoolExecutor,
-    Publication, PublishedTable, SecretText, SourceKeys, TimeZoneReading, WorkerPool,
+    DucklakeCatalog, ExecutorMode, ExecutorSettings, LaneResources, PinKind, PoolDeclaration,
+    PoolExecutor, Publication, PublishedTable, SecretText, SourceKeys, TimeZoneReading, WorkerPool,
     read_time_zone_names,
 };
 use accipiter_limits::{LaneLimits, Limits};
@@ -271,7 +271,8 @@ fn executors(inputs: &DataInputs<'_>, clock: &Arc<dyn Clock>) -> Result<Executor
     let locations: BTreeSet<String> = publication
         .tables
         .iter()
-        .map(|table| readable_location(&table.location))
+        .flat_map(PublishedTable::read_paths)
+        .map(readable_location)
         .collect();
     let declaration = PoolDeclaration {
         program: inputs.worker.clone(),
@@ -320,9 +321,9 @@ async fn time_zones(inputs: &DataInputs<'_>, clock: &Arc<dyn Clock>) -> Arc<dyn 
     Arc::new(ReadOnceTimeZones::start(Arc::new(read)).await)
 }
 
-/// What a worker process may read for a table at `location` (EXD-3.2): a remote prefix as it
-/// is; a local path, which for a `DuckDB` table names its file, through the directory that
-/// holds it.
+/// What a worker process may read for a path a table is read from (EXD-3.2): a remote prefix as
+/// it is; a local path, which names the file of a `DuckDB` table or the metadata file of a
+/// `DuckLake` catalog, through the directory that holds it.
 fn readable_location(location: &str) -> String {
     if location.contains("://") {
         return location.to_owned();
@@ -333,7 +334,9 @@ fn readable_location(location: &str) -> String {
     )
 }
 
-/// A table of the manifest as the executor reads it.
+/// A table of the manifest as the executor reads it, with the catalog of its location. The
+/// pinned Mergus schema has no `data_path`, so the catalog has none and the data path of its
+/// metadata applies (EXD-4.5).
 pub fn published_table(table: &accipiter_session::ManifestTable) -> PublishedTable {
     use accipiter_session::PinKind as Stated;
     PublishedTable {
@@ -350,6 +353,14 @@ pub fn published_table(table: &accipiter_session::ManifestTable) -> PublishedTab
             Stated::OtherEngineTable => PinKind::OtherEngineTable,
             Stated::Live => PinKind::Live,
         },
+        snapshot_id: table.snapshot_id.clone(),
+        data_token: table.data_token.clone(),
+        catalog: table.catalog.as_ref().map(|catalog| DucklakeCatalog {
+            engine: catalog.engine.clone(),
+            location: catalog.location.clone(),
+            snapshot_id: catalog.snapshot_id.clone(),
+            data_path: None,
+        }),
     }
 }
 
