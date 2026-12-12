@@ -179,11 +179,12 @@ jobs:
           echo "ACCIPITER_TEST_S3_ENDPOINT=http://127.0.0.1:7070" >> "$GITHUB_ENV"
           echo "ACCIPITER_TEST_S3_ACCESS_KEY_ID=${access_key}" >> "$GITHUB_ENV"
           echo "ACCIPITER_TEST_S3_SECRET_ACCESS_KEY=${secret_key}" >> "$GITHUB_ENV"
-          mkdir -p "${RUNNER_TEMP}/object-storage"
+          mkdir -p "${RUNNER_TEMP}/object-storage" "${RUNNER_TEMP}/object-storage-iam"
           docker run --detach --name accipiter-object-storage --network host \
             --volume "${RUNNER_TEMP}/object-storage:/data" \
+            --volume "${RUNNER_TEMP}/object-storage-iam:/iam" \
             --env ROOT_ACCESS_KEY="${access_key}" --env ROOT_SECRET_KEY="${secret_key}" \
-            "$OBJECT_STORAGE_IMAGE" --port 127.0.0.1:7070 posix /data
+            "$OBJECT_STORAGE_IMAGE" --port 127.0.0.1:7070 --iam-dir /iam posix /data
       - name: Wait for the server and create the buckets
         run: |
           timeout 120 bash -c "until curl --silent --output /dev/null http://127.0.0.1:7070/; do sleep 2; done"
@@ -193,6 +194,27 @@ jobs:
               --user "${ACCIPITER_TEST_S3_ACCESS_KEY_ID}:${ACCIPITER_TEST_S3_SECRET_ACCESS_KEY}" \
               "http://127.0.0.1:7070/${bucket}"
           done
+      # The seals place shares no credentials with the other places (OPS-2.1): the coexistence
+      # test of ADM-8.3 runs `serve`, so its seals bucket has an owner of its own.
+      - name: Create the seals bucket with credentials of its own
+        run: |
+          seals_access_key="$(openssl rand -hex 12)"
+          seals_secret_key="$(openssl rand -hex 24)"
+          echo "::add-mask::${seals_access_key}"
+          echo "::add-mask::${seals_secret_key}"
+          echo "ACCIPITER_TEST_S3_SEALS_ACCESS_KEY_ID=${seals_access_key}" >> "$GITHUB_ENV"
+          echo "ACCIPITER_TEST_S3_SEALS_SECRET_ACCESS_KEY=${seals_secret_key}" >> "$GITHUB_ENV"
+          admin=(docker run --rm --network host "$OBJECT_STORAGE_IMAGE" admin
+            --access "${ACCIPITER_TEST_S3_ACCESS_KEY_ID}" --secret "${ACCIPITER_TEST_S3_SECRET_ACCESS_KEY}"
+            --endpoint-url http://127.0.0.1:7070)
+          "${admin[@]}" create-user --access "${seals_access_key}" --secret "${seals_secret_key}" --role user
+          "${admin[@]}" create-bucket --owner "${seals_access_key}" --bucket accipiter-seals
+      # The release binaries of 0.3.0 for the coexistence test, checked against the release's
+      # SHA256SUMS (TST-2.14, CIN-4.3); the test finds them through the variable.
+      - name: Fetch the binaries of the previous release
+        run: |
+          python3 scripts/ci/fetch_previous_release.py
+          echo "ACCIPITER_TEST_PREVIOUS_RELEASE=${PWD}/target/previous-release/0.3.0/bin" >> "$GITHUB_ENV"
       - name: Run the check
         run: just object-storage
       - name: Show the logs of the server
