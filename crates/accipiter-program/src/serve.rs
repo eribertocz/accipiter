@@ -341,3 +341,6 @@ pub async fn until_stopped(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod consistency_tests;
