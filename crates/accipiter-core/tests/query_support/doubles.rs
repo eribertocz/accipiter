@@ -131,6 +131,8 @@ pub struct TestCompiler {
     pub seen: Mutex<Vec<Seen>>,
     pub plan_limits: Mutex<PlanLimits>,
     pub column_type: Mutex<Option<serde_json::Value>>,
+    /// Logical types of the column taken one per compilation, before `column_type`.
+    pub column_types: Mutex<std::collections::VecDeque<serde_json::Value>>,
     pub data_source: Mutex<Option<String>>,
     pub pace: Pace,
 }
@@ -158,10 +160,10 @@ impl Compiler for TestCompiler {
         if let Some(failure) = failure {
             return Err(failure);
         }
-        let logical_type =
-            self.column_type.lock().unwrap().clone().unwrap_or_else(
-                || serde_json::json!({"kind": "integer", "bits": 64, "signed": true}),
-            );
+        let next_type = self.column_types.lock().unwrap().pop_front();
+        let logical_type = next_type
+            .or_else(|| self.column_type.lock().unwrap().clone())
+            .unwrap_or_else(|| serde_json::json!({"kind": "integer", "bits": 64, "signed": true}));
         Ok(CompiledPlan {
             document: PlanDocument::new(PLAN_DOCUMENT.to_vec()),
             facts: PlanFacts {

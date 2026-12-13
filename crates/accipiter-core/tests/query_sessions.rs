@@ -468,3 +468,50 @@ fn rcp_2_8_the_retention_ends_retention_days_after_the_day_of_the_start_record()
         query_support::READABLE_UNTIL
     );
 }
+
+#[test]
+fn ses_7_5_the_retry_hands_the_door_the_columns_of_its_own_plan() {
+    let harness = Harness::new();
+    let first = serde_json::json!({"kind": "integer", "bits": 32, "signed": true});
+    let retried = serde_json::json!({"kind": "integer", "bits": 64, "signed": true});
+    harness
+        .compiler
+        .column_types
+        .lock()
+        .unwrap()
+        .extend([first.clone(), retried.clone()]);
+    harness
+        .executor
+        .sequence
+        .lock()
+        .unwrap()
+        .push_back(Behavior::Fail(
+            Vec::new(),
+            ExecutionFailure::Accipiter(ErrorCode::ExdVersionExpired),
+        ));
+    harness
+        .publication
+        .adopt_after_next_read(publication_of(NEWER_MANIFEST, Vec::new()));
+    let received = harness.receive();
+    let (announced, columns, items) = harness.runtime.block_on(async {
+        let request = query_support::request(&query_body(""));
+        let mut stream = harness
+            .path
+            .query(&received, &query_support::identity(), &request)
+            .await
+            .unwrap();
+        let announced = stream.columns()[0].logical_type.clone();
+        let mut items = Vec::new();
+        while let Some(item) = stream.next().await {
+            items.push(item);
+        }
+        (announced, stream.columns(), items)
+    });
+    harness.settle();
+    assert_eq!(
+        announced, first,
+        "before any data, the columns of the first plan"
+    );
+    assert!(receipt(&items).is_some());
+    assert_eq!(columns[0].logical_type, retried);
+}

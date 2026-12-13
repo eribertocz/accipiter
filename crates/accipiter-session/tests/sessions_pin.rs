@@ -48,10 +48,15 @@ async fn pin(world: &World, ticket: &SessionTicket) -> Result<SessionPin, Sessio
 /// The session functions of `world` over a new list of adoptions, which has read no entry yet:
 /// another replica of the same stores.
 fn fresh_service(world: &World) -> SessionService<Shared, Shared> {
+    service_over(world, world.durable.clone())
+}
+
+/// The session functions of `world` over the list of adoptions of the durable place `durable`.
+fn service_over(world: &World, durable: Shared) -> SessionService<Shared, Shared> {
     let services = SessionServices {
         publications: world.publications.clone(),
         adoptions: Arc::new(AdoptionList::new(
-            world.durable.clone(),
+            durable,
             world.catalog.clone(),
             MergusEnvironment::new("prod").unwrap(),
         )),
@@ -321,4 +326,36 @@ async fn ses_2_8_a_refusal_after_the_ticket_checks_carries_the_session_and_one_b
     let other = owner_of("corporate", "u-9999");
     let invalid = world.service.pin(&other, &ticket(&opened), NOTHING).await;
     assert_eq!(invalid.unwrap_err().session_id, None);
+}
+
+#[tokio::test]
+async fn ses_7_4_a_manifest_id_without_an_adoption_entry_is_gone() {
+    let Some(world) = world().await else { return };
+    let opened = world.open(OpenSessionBody::default()).await.unwrap();
+    let without_entries = service_over(&world, Shared::default());
+    assert_eq!(
+        without_entries
+            .pin(&owner(), &ticket(&opened), NOTHING)
+            .await
+            .map_err(|refused| refused.refusal),
+        Err(refused(ErrorCode::SesPinnedStateGone))
+    );
+}
+
+#[tokio::test]
+async fn ses_7_4_a_readable_until_that_has_passed_is_gone() {
+    let Some(world) = world().await else { return };
+    let opened = world.open(OpenSessionBody::default()).await.unwrap();
+    let key = offered_manifest_key(&world);
+    let bytes = world.catalog.0.objects.lock().unwrap()[&key].clone();
+    let mut manifest: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    // The clock of the tests is at 2026-11-30T12:00:00Z.
+    manifest["readable_until"] = serde_json::json!("2026-11-30T12:00:00.000Z");
+    let changed = serde_json::to_vec(&manifest).unwrap();
+    world.catalog.0.objects.lock().unwrap().insert(key, changed);
+    assert_eq!(
+        pin(&world, &ticket(&opened)).await,
+        Err(refused(ErrorCode::SesPinnedStateGone)),
+        "at readable_until itself the version no longer exists"
+    );
 }
