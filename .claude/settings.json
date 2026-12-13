@@ -55,7 +55,6 @@
       "Bash(git push origin main *)",
       "Bash(git push origin HEAD:main *)",
       "Bash(git push * --tags *)",
-      "Bash(curl *)",
       "Bash(wget *)",
       "Bash(git push * main)",
       "Bash(git push * main *)",
