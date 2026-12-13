@@ -18,6 +18,11 @@ publishes, and returns the result with a signed receipt that states where every 
 - A cache that never changes an answer, lanes that keep one kind of work from delaying another,
   and background jobs, exports and pages for heavy work.
 
+## Installation
+
+[`docs/installation.md`](docs/installation.md) installs, checks, upgrades and removes a replica.
+[`docs/verify-a-release.md`](docs/verify-a-release.md) checks a downloaded release.
+
 ## Specification
 
 Start at [`spec/README.md`](spec/README.md). [`spec/INDEX.md`](spec/INDEX.md) locates every rule,
