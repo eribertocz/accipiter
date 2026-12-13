@@ -78,16 +78,7 @@ pub async fn session_service(
     mut sources: SessionSources<'_>,
 ) -> Result<Arc<dyn Sessions>, ServeFailure> {
     let configuration = &inputs.configuration;
-    let signing_key = sources
-        .secrets
-        .signing_key(&configuration.signing_key)
-        .map_err(|error| failure(&error))?;
-    sources
-        .keys
-        .signing(SESSION_SIGNING_KEY, signing_key.public_key())?;
-    let key =
-        TicketKey::from_pkcs8(signing_key.pkcs8()).map_err(|_| ServeFailure::SecretInvalid)?;
-    drop(signing_key);
+    let key = ticket_key(configuration, &mut sources)?;
     let settings = TicketSettings {
         resource: inputs.resource.clone(),
         environment: inputs.environment.as_str().to_owned(),
@@ -128,6 +119,26 @@ pub async fn session_service(
         business_time_zone: inputs.business_time_zone,
     };
     Ok(Arc::new(SessionService::new(tickets, services, settings)))
+}
+
+/// The ticket-signing key of `configuration`, read from the secrets directory of `sources` and
+/// compared with the signing keys read before it (SES-2.9, OPS-4.1a, OPS-4.3a).
+///
+/// # Errors
+///
+/// [`ServeFailure`] when the key cannot be read or is a key read before.
+fn ticket_key(
+    configuration: &SessionConfiguration,
+    sources: &mut SessionSources<'_>,
+) -> Result<TicketKey, ServeFailure> {
+    let signing_key = sources
+        .secrets
+        .signing_key(&configuration.signing_key)
+        .map_err(|error| failure(&error))?;
+    sources
+        .keys
+        .signing(SESSION_SIGNING_KEY, signing_key.public_key())?;
+    TicketKey::from_pkcs8(signing_key.pkcs8()).map_err(|_| ServeFailure::SecretInvalid)
 }
 
 /// The failure of a place that cannot be listed at start-up.

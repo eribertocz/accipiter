@@ -104,8 +104,7 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataComponent
     };
     let adoption = inputs.adoption.take();
     let catalog = adopt(durable, adoption, &inputs.publications, services).await;
-    let mut keys = ReadKeys::default();
-    let receipts = receipts(&inputs, &mut keys)?;
+    let (receipts, keys) = receipts(&inputs)?;
     let time_zones = time_zones(&inputs, &clock).await;
     let (executors, workers) = executors(&inputs, &clock)?;
     let readiness = readiness(Arc::clone(&audit) as _, durable, workers);
@@ -214,15 +213,16 @@ impl ReadinessProbe for SigningKeyHeld {
 
 /// The receipt component, with the receipt signing key read from the secrets directory. It states
 /// the publication each request pinned, and still publishes the receipt keys without an adopted
-/// publication (RCP-4.3).
+/// publication (RCP-4.3). The keys read so far are returned with it, so that the keys read
+/// later are compared with it (OPS-4.3a).
 ///
 /// # Errors
 ///
 /// [`ServeFailure`] when the key cannot be read.
 pub(super) fn receipts(
     inputs: &DataInputs<'_>,
-    keys: &mut ReadKeys,
-) -> Result<Arc<dyn ReceiptIssuer>, ServeFailure> {
+) -> Result<(Arc<dyn ReceiptIssuer>, ReadKeys), ServeFailure> {
+    let mut keys = ReadKeys::default();
     let signing_key = inputs
         .secrets
         .signing_key(&inputs.startup.receipt_key)
@@ -232,7 +232,7 @@ pub(super) fn receipts(
         ReceiptKey::from_pkcs8(signing_key.pkcs8()).map_err(|_| ServeFailure::SecretInvalid)?;
     drop(signing_key);
     let signer = ReceiptSigner::new(key, inputs.places.durable(), SystemClock::new());
-    Ok(Arc::new(ReceiptComponent::new(signer)))
+    Ok((Arc::new(ReceiptComponent::new(signer)), keys))
 }
 
 /// Whether a model needs a second approver, as the configuration declares it (ADM-3).
