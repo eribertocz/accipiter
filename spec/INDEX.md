@@ -80,7 +80,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | [`executors/duckdb-workers.md`](executors/duckdb-workers.md) | EXD-1 Processes | Why DuckDB runs in processes separate from the main process, what a worker process receives and what happens when one is lost. |
 | [`executors/duckdb.md`](executors/duckdb.md) | EXD-2 Engine and extensions, EXD-3 Preparing the engine, EXD-4 Sources and versions, EXD-5 Execution, EXD-6 Limits, cancellation and errors, EXD-7 Progress and estimate, EXD-8 Fidelity | How Accipiter runs a compiled plan on DuckDB: which engine and extensions, how the engine is prepared and locked, how sources are attached read-only and pinned to a version, how the query runs, and how limits, cancellation and errors are handled. |
 | [`glossary.md`](glossary.md) | — | The fixed meaning of the terms this specification uses. |
-| [`roadmap.md`](roadmap.md) | RDM-1 Principles, RDM-2 Path to the MVP, RDM-3 Gates, RDM-4 What each version leaves out, RDM-5 Dependencies on Menura and Mergus, RDM-6 What 1.0.0 guarantees, RDM-7 After the MVP | The order in which Accipiter is built, from 0.1.0 to the MVP (1.0.0): what enters each version, the gates a version must pass, what it needs from Menura and Mergus, and what 1.0.0 guarantees. |
+| [`roadmap.md`](roadmap.md) | RDM-1 Principles, RDM-2 Path to the MVP, RDM-3 Gates, RDM-4 What each version leaves out, RDM-5 Dependencies on Menura and Mergus, RDM-6 What 1.0.0 guarantees, RDM-7 After the MVP, RDM-8 Release policy | The order in which Accipiter is built, from 0.1.0 to the MVP (1.0.0): what enters each version, the gates a version must pass, what it needs from Menura and Mergus, and what 1.0.0 guarantees. |
 
 ## Rules
 
@@ -258,6 +258,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | RDM-3 | [`roadmap.md`](roadmap.md) | RDM-3.1, RDM-3.2 |
 | RDM-4 | [`roadmap.md`](roadmap.md) | RDM-4.1, RDM-4.2, RDM-4.3, RDM-4.4 |
 | RDM-5 | [`roadmap.md`](roadmap.md) | RDM-5.1, RDM-5.2, RDM-5.3 |
+| RDM-8 | [`roadmap.md`](roadmap.md) | RDM-8.1, RDM-8.2, RDM-8.3, RDM-8.4, RDM-8.5, RDM-8.6, RDM-8.7, RDM-8.8, RDM-8.9, RDM-8.10, RDM-8.11 |
 | REC-1 | [`behavior/request-path.md`](behavior/request-path.md) | REC-1.1, REC-1.2, REC-1.3, REC-1.4, REC-1.5, REC-1.6 |
 | REC-2 | [`behavior/request-path.md`](behavior/request-path.md) | REC-2.1, REC-2.2, REC-2.3, REC-2.4, REC-2.5, REC-2.6, REC-2.7, REC-2.8, REC-2.9 |
 | REC-3 | [`behavior/request-path.md`](behavior/request-path.md) | REC-3.1, REC-3.2, REC-3.3 |

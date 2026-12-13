@@ -69,6 +69,17 @@ the gates a version must pass, what it needs from Menura and Mergus, and what 1.
 
 ## RDM-5 Dependencies on Menura and Mergus
 
+Versions each Accipiter version is built and tested with (RDM-5.2). "Mergus" means the published
+manifest contract and examples, read at that tag or commit (TST-3.5).
+
+| Accipiter version | Menura | Mergus | Status (2026-12-13) |
+|---|---|---|---|
+| 0.3.x | 1.2.2 (DuckDB 2.0.0) | Commit `d69708fd`, manifest contract 1.0.0 | Released (0.3.1) |
+| 0.4.0 | 1.5.0 (DuckDB 2.0.1) | Release v0.7.0, manifest contract 1.3.0 (`catalogs[].data_path`) | Planned; neither is published yet. If one is not published before the freeze, 0.4.0 keeps the version of 0.3.x for it and the update moves to 0.5.0 (RDM-5.1) |
+| 0.5.0 and later | Set when the version is planned | Set when the version is planned | — |
+
+What each version needs from them:
+
 | Accipiter version | Needs | From | Status (2026-11-30) |
 |---|---|---|---|
 | 0.3.0 | Executor contract (EXE), with EXE-1.2 corrected | Menura 1.2.0 | Published as tag `v1.2.2`, read from git (decision 0054) |
@@ -84,8 +95,8 @@ the gates a version must pass, what it needs from Menura and Mergus, and what 1.
 | After the MVP | Versioned tables in ClickHouse | Mergus phase 1.5 (MG-REQ-0244) | Decided |
 | After the MVP | Parameters in the SQL form | Menura 1.6.0 | On its roadmap |
 
-- **RDM-5.1.** If a dependency is not published when Accipiter reaches that version, development runs against the already merged specification of the other module and against the examples that module publishes, never against examples written by Accipiter (TST-3.5). The Accipiter version is not released until the dependency is published and its tests pass against it.
-- **RDM-5.2.** Every Accipiter version declares the exact Menura versions it supports and the contract versions of the Mergus manifest it reads.
+- **RDM-5.1.** If a dependency is not published when Accipiter reaches that version, development runs against the already merged specification of the other module and against the examples that module publishes, never against examples written by Accipiter (TST-3.5). An item that needs a dependency is released only once that dependency is published and its tests pass against it; until then the item is unfinished and moves to the next version (RDM-8.2, RDM-8.9).
+- **RDM-5.2.** Every Accipiter version declares the exact Menura versions it supports and the contract versions of the Mergus manifest it reads, in the table above and in its release notes (RDM-8.10).
 - **RDM-5.3.** **Adopting Menura releases.** Each Menura minor version is supported from the first Accipiter minor version released after it is published, as a dependency update. Query capabilities Menura adds reach clients through the doors unchanged (PRI-5), so they need no Accipiter rule of their own.
 
 ## RDM-6 What 1.0.0 guarantees
@@ -118,6 +129,29 @@ the gates a version must pass, what it needs from Menura and Mergus, and what 1.
 
 The applications that use Accipiter (Ceyx, Nucifraga, a connector for Power BI) have their own
 roadmaps in their repositories.
+
+## RDM-8 Release policy
+
+Decided by the maintainer on 2026-12-13 (decision 0102). These rules decide what a version
+holds and when it ships; the gates of RDM-3 and the conditions of CIN-4.2 still decide whether
+it may ship.
+
+- **RDM-8.1.** **Theme first.** Each minor version (X.Y.0) has one theme, planned in this roadmap before work starts: a coherent set of features that a user adopts together (the "What enters" column of RDM-2 and RDM-7).
+- **RDM-8.2.** **Target date.** Each minor version has a target date in the table below, set by the maintainer no later than when its work starts. On that date the version ships with what is complete; any unfinished item moves to the next version. The date moves later only for a defect that would make the release unsafe. When every item of the version's theme is complete (RDM-8.3) and every gate passes before the target date, the version MAY ship earlier; the freeze of RDM-8.5 then starts when the maintainer announces the early date.
+- **RDM-8.3.** **Release only complete items.** An item ships only when it is merged, tested and documented. A single feature never justifies a release by itself.
+- **RDM-8.4.** **Accumulate on `main`.** Between releases, finished work stays on `main` unreleased. Unfinished items are never shipped half-done (RDM-1.3).
+- **RDM-8.5.** **Freeze.** From one week before the target date, only fixes are merged: no new feature, contract field or rule.
+- **RDM-8.6.** **Patches are for fixes only.** A patch version (X.Y.Z) corrects a bug, a security issue, or an engine or dependency pin that another project needs. It never adds a feature, a contract field or a rule. It is tagged from `main` when `main` holds no unreleased feature; otherwise the fix ships in the next minor version.
+- **RDM-8.7.** **No maintenance branches.** Only the latest version is supported. A fix that cannot wait for the target date is shipped by tagging the next minor version early from `main`, which only ever holds complete items (RDM-8.3, RDM-8.4). The compatibility gate (ADM-8.3) still applies between consecutive versions.
+- **RDM-8.8.** **Major versions break contracts.** A major version (X.0.0) is the only place for breaking changes, announced in this roadmap at least one minor version ahead, with the replaced behavior deprecated in the meantime. Before 1.0.0, RDM-1.1 and CON-1.5 apply: a minor version MAY change a contract, and the change is announced in this roadmap and in its release notes.
+- **RDM-8.9.** **Cross-project needs.** A request from another project goes into the next planned release of its kind (patch or minor), not into a release of its own, unless it blocks that project's production use.
+- **RDM-8.10.** **Release notes.** Every release publishes notes written for its users: what was added, changed, fixed and deprecated, with the contract versions it produces and accepts.
+- **RDM-8.11.** **Plan, then tag.** Before tagging, the RDM-2 row of the version and its coverage scope (RDM-3.2) list exactly what shipped; anything moved out is listed in a later row, never dropped.
+
+| Version | Target date |
+|---|---|
+| 0.4.0 | 2027-01-08 (freeze from 2027-01-01) |
+| 0.5.0 and later | Not set: set when the previous version ships |
 
 ## Fields, configuration and codes
 
