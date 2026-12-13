@@ -1,0 +1,268 @@
+# Install Accipiter
+
+This guide installs one replica of Accipiter, checks it, upgrades it from the previous minor
+version and removes it. It is kept true for the version on `main` and checked against it before
+each tag (CIN-4.6). Each step names the rule it relies on; the rules are in [`spec/`](../spec/README.md).
+
+The examples use version `0.4.0` on Linux x86-64, and invented names and addresses. Replace them
+with yours.
+
+## 1. Download and verify a release
+
+Download from the release page the two binaries of your platform, `accipiter-<version>-<platform>`
+and `accipiter-worker-<version>-<platform>` (`.exe` on Windows), and check the SHA-256 sum and the
+provenance of each one as [`verify-a-release.md`](verify-a-release.md) explains (CIN-4.5). Do not
+install a binary that fails either check.
+
+Put both in the same directory, named `accipiter` and `accipiter-worker` (`accipiter.exe` and
+`accipiter-worker.exe` on Windows). `accipiter serve` starts its worker processes from the binary
+`accipiter-worker` next to itself; without it, it prints
+`ACC_INTERNAL: the accipiter-worker binary is missing` and exits 1.
+
+```sh
+install -m 0755 accipiter-0.4.0-linux-x86-64 /opt/accipiter/accipiter
+install -m 0755 accipiter-worker-0.4.0-linux-x86-64 /opt/accipiter/accipiter-worker
+```
+
+## 2. Write the smallest configuration
+
+The configuration lives in TOML files (ADM-2.1). Secrets never go in them: a key that holds a
+secret names it with `secret:<name>`, and Accipiter reads it from the file `<name>` of the
+secrets directory (ADM-2.2, OPS-4.1). This is the smallest configuration that starts a replica.
+Every key in it is required (ADM-2.9), except three: `environment`, which counts as
+`"production"` when missing (ADM-2.9); `doors.api.enabled`, which is `false` unless configured
+(API-1.4); and the issuer, without which no access token is accepted (IDN-1.3).
+
+```toml
+environment = "production"
+business_time_zone = "America/La_Paz"
+
+[identity]
+resource = "https://accipiter.company.example"
+
+[[identity.issuers]]
+id = "company"
+issuer = "https://login.company.example/realms/internal"
+user_type = "internal"
+lane = "screen"
+advertise = true
+max_scopes = ["accipiter:query"]
+
+[doors.api]
+enabled = true
+listen = "10.0.0.5:8443"
+
+[doors.api.tls]
+mode = "upstream"
+
+[secrets]
+directory = "/run/secrets/accipiter"
+
+[storage.s3]
+endpoint = "https://s3.company.example"
+region = "us-east-1"
+
+[storage.durable]
+url = "s3://accipiter-durable"
+credentials = "secret:storage_durable"
+max_bytes = "200GB"
+
+[storage.seals]
+url = "s3://accipiter-seals"
+credentials = "secret:storage_seals"
+max_bytes = "20GB"
+
+[storage.work]
+url = "s3://accipiter-work"
+credentials = "secret:storage_work"
+max_bytes = "600GB"
+
+[storage.local_temp]
+path = "/var/lib/accipiter/tmp"
+max_bytes = "100GB"
+
+[mergus]
+catalog_url = "s3://mergus-catalog"
+credentials = "secret:mergus_catalog_read"
+environment = "prod"
+
+[receipts]
+signing_key = "secret:accipiter_receipt_key"
+
+[sessions]
+signing_key = "secret:accipiter_session_key"
+
+[audit]
+retention_days = 1825
+
+[limits.defaults]
+timeout_seconds = 30
+max_rows = 1000000
+max_result_bytes = "512MB"
+requests_per_minute = 120
+concurrent_requests = 8
+workers = 4
+worker_memory = "4GB"
+worker_threads = 4
+worker_temp = "8GB"
+```
+
+What it declares:
+
+- **Identity.** `identity.resource` is the address clients see. Each issuer names the identity
+  provider whose access tokens are accepted (IDN-2).
+- **The API door.** `doors.api.enabled` is `false` unless configured (API-1.4). With
+  `doors.api.tls.mode = "upstream"`, equipment in front of Accipiter terminates TLS, and
+  Accipiter listens only on the interface of `doors.api.listen` (API-2.2). The version on `main`
+  does not offer `mode = "direct"` yet: `accipiter check` reports it as `not yet available`
+  (ADM-2.12).
+- **Storage.** Each place is declared on its own, with its own credentials, and reached through
+  `[storage.s3]` (OPS-2.1). The seals place uses another bucket and other credentials than every
+  other place (OPS-2.1). Each place has a size cap, `max_bytes` (OPS-2.6). The local temporary
+  disk is the directory `storage.local_temp.path` (OPS-2.1).
+- **Mergus.** Where the catalog of published data is read, and from which environment (ADM-2.9).
+
+### The secrets
+
+The secrets directory holds one file per secret, named as the configuration names it
+(OPS-4.1). Each file holds UTF-8 text, and one final line break is removed (OPS-4.1a):
+
+| File | Read by | Content (OPS-4.1a) |
+|---|---|---|
+| `storage_durable` | `storage.durable.credentials` | S3 credentials: the access key id, then the secret access key, on two lines |
+| `storage_seals` | `storage.seals.credentials` | S3 credentials, other than those of every other place (OPS-2.1) |
+| `storage_work` | `storage.work.credentials` | S3 credentials |
+| `mergus_catalog_read` | `mergus.credentials` | S3 credentials of the Mergus catalog |
+| `accipiter_receipt_key` | `receipts.signing_key` | An Ed25519 private key in PKCS#8 PEM |
+| `accipiter_session_key` | `sessions.signing_key` | An Ed25519 private key in PKCS#8 PEM, another key than the receipt key (OPS-4.3) |
+
+Each use has its own key, all different (OPS-4.3). One way to create a signing key:
+
+```sh
+openssl genpkey -algorithm ed25519 -out /run/secrets/accipiter/accipiter_receipt_key
+```
+
+Accipiter does not start if the directory or a file in it is readable by other system users
+(OPS-4.1). On Linux and macOS, no entry may have a permission bit for the group or for others:
+
+```sh
+chmod 0700 /run/secrets/accipiter
+chmod 0600 /run/secrets/accipiter/*
+```
+
+On Windows, the access control list of the directory and of each entry may grant read access only
+to the owner, `SYSTEM` and `Administrators` (OPS-4.1).
+
+### Check it
+
+`accipiter check` validates the configuration without serving anything or changing anything
+(ADM-2.4). It prints `ok` and exits 0, or one line per problem, then `ACC_ADM_CONFIG_INVALID`,
+and exits 1 (ADM-2.11). Every command that reads the configuration takes it with `--config`,
+which may be repeated (ADM-2.10).
+
+```sh
+/opt/accipiter/accipiter check --config /etc/accipiter/accipiter.toml
+```
+
+With `--connect`, it also reads each target the configuration names (issuers, audit log, seals,
+work storage, secrets, active model and publication) and prints `ok <target>` or
+`FAIL <target> <code>` for each (ADM-2.4a). On a first installation `active_model` and
+`publication` fail until a model is activated and Mergus publishes; that does not stop the
+replica from serving administration (API-9.2a).
+
+```sh
+/opt/accipiter/accipiter check --connect --config /etc/accipiter/accipiter.toml
+```
+
+## 3. Start the server
+
+Run the server as the user that owns the secrets directory:
+
+```sh
+/opt/accipiter/accipiter serve --config /etc/accipiter/accipiter.toml
+```
+
+At start-up Accipiter checks, in order, the configuration, the engine version, the contract
+versions of the Mergus manifest it supports, and the availability of the audit log and the keys
+(ADM-2.8). An invalid configuration prints the report of `check`; any other failure prints
+`<code>: <message>` on standard output; either way it exits 1 (ADM-2.8). Other start-up failures
+are the secrets (`ACC_OPS_SECRETS_PERMISSIONS`, `ACC_OPS_SECRET_INVALID`, OPS-4.1, OPS-4.1a), a
+seals place shared with another place (`ACC_OPS_SEALS_NOT_SEPARATE`, OPS-2.1) and a durable store
+without conditional writes (`ACC_OPS_CONDITIONAL_WRITE_UNSUPPORTED`, OPS-2.3). Once listening, it writes
+nothing on standard output (API-2.2).
+
+It stops on the signal SIGINT (Ctrl-C on Windows) and then exits 0 (API-2.2).
+
+## 4. Check it is healthy and ready
+
+Ask both health checks through the address the clients use. Each answers only with a status code
+(API-9.3).
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' https://accipiter.company.example/healthz
+curl -s -o /dev/null -w '%{http_code}\n' https://accipiter.company.example/readyz
+```
+
+- `GET /healthz` answers 200 if the main process is alive. It checks no dependency (API-9.1).
+- `GET /readyz` answers 200 only if the replica can serve requests: audit log, signing keys and
+  durable storage available, and at least one worker process ready; otherwise 503. The
+  dependencies are checked in the background every 5 seconds (API-9.2). A replica with no active
+  model or no adopted publication is still ready, so that a first model can be registered and
+  activated; data requests then receive `ACC_REC_NO_ACTIVE_MODEL` or
+  `ACC_REC_NO_DATA_PUBLICATION` (API-9.2a).
+
+Send traffic to a replica only while its `/readyz` answers 200.
+
+## 5. Upgrade from the previous minor version
+
+Two consecutive versions coexist: a replica of the new version reads what the previous one wrote,
+and what it writes stays readable by the previous one while the upgrade lasts (ADM-8.3). Upgrade
+one replica at a time, with both versions running at once:
+
+1. Upgrade from 0.3.1, the last release of 0.3. It accepts the `[sessions]` table that 0.4.0
+   requires (ADM-2.9) and does not read it, so every replica reads the same configuration. A
+   replica of 0.3.0 rejects that table: bring it to 0.3.1 first, the same way.
+2. Add `[sessions]` and the secret `accipiter_session_key` (section 2) to the configuration of
+   every replica, and check it with `accipiter check`.
+3. Download and verify the binaries of 0.4.0 (section 1).
+4. For each replica in turn: take it out of the load balancer, stop it (section 3), replace both
+   binaries, start it with the same configuration, and put it back once `/readyz` answers 200
+   (section 4). Then go on with the next replica.
+
+From 0.3 to 0.4.0, 0.4.0 reads the audit log (chains, seals and period keys), the kept receipts,
+the receipt key history `receipt-keys/` and the model registry written by 0.3 (ADM-8.3). While
+both versions run, a 0.3.1 replica answers `ACC_NOT_YET_AVAILABLE` to the session routes and to a
+query that carries a session ticket in its `session` field: that is expected for a function the
+new version adds, and is not a failure of the upgrade (ADM-8.3).
+
+## 6. Uninstall
+
+Stop every replica (section 3) and delete the two binaries, the configuration files and the
+service definition you created. Accipiter deletes nothing in the places you own; what stays
+there is yours to keep or remove (OPS-2):
+
+- **Durable place** (`storage.durable.url`): the audit log, the receipts, the registered models,
+  the active model and its history, the list of adopted publications, the public history of the
+  receipt and ticket signing keys (OPS-2), and one probe object `_accipiter/probes/<UUIDv7>` per
+  start-up (OPS-2.3). Accipiter's store offers no deletion there (OPS-2.2). The audit log is the
+  record of who saw what: keep it for its retention (`audit.retention_days`) before you delete it.
+- **Seals place** (`storage.seals.url`): the seals of the audit log. The place must be append
+  only and locked against change and deletion (OPS-2), so removing them is a decision of the
+  store's owner. They are needed to verify the audit log.
+- **Work place** (`storage.work.url`): disposable objects (the list of closed session tickets,
+  and the shared cache, jobs, results and exports that OPS-2 places there), each with an expiry
+  that the store's own expiry rule also applies (OPS-2.5).
+- **Secrets directory** (`secrets.directory`): the private keys and credentials you wrote there
+  (OPS-2, OPS-4.1). Accipiter only reads them.
+- **Local temporary disk** (`storage.local_temp.path`): its content is deleted at the end of each
+  request and at start-up (OPS-2); the directory itself stays.
+
+## For clients
+
+- Every path of the API is under the base address `https://<host>:<port>/v1/`, except
+  `/.well-known/…`, `/healthz` and `/readyz` (API-1.2).
+- Within `/v1`, a change never breaks an existing client: only paths, optional input fields and
+  output fields are added. An incompatible change requires `/v2` (API-1.2).
+- Before 1.0.0, the contracts may change between minor versions, and each change is listed in the
+  release notes (CON-1.5). A client therefore declares the minor versions of Accipiter it was
+  tested with, and reads the release notes before it accepts a new one.
