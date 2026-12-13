@@ -1,11 +1,12 @@
 //! The pin of a query that presents a ticket (REC-5.1, SES-7.4): the ticket checked as on the
 //! session routes, then the conflict with the request, then what the ticket pinned, read again.
 
-use accipiter_contracts::SessionTicket;
 use accipiter_contracts::codes::ErrorCode;
+use accipiter_contracts::{SessionTicket, Uuid};
 use accipiter_ports::{
     ActiveModel, AdoptionLookupError, Identity, ListedPublication, ManifestId, ModelRegistryError,
-    ModelVersion, ObjectStore, RequestedPin, SessionPin, SessionRefusal, UtcTimestamp, WorkStore,
+    ModelVersion, ObjectStore, PinRefusal, RequestedPin, SessionPin, SessionRefusal, UtcTimestamp,
+    WorkStore,
 };
 
 use super::{SessionService, ticket_refusal};
@@ -29,20 +30,38 @@ impl<D: ObjectStore, W: WorkStore> SessionService<D, W> {
         owner: &Identity,
         ticket: &SessionTicket,
         requested: RequestedPin<'_>,
-    ) -> Result<SessionPin, SessionRefusal> {
+    ) -> Result<SessionPin, PinRefusal> {
         let claims = self
             .tickets
             .validate(ticket, &owner.issuer_id, &owner.subject)
             .await
-            .map_err(ticket_refusal)?;
+            .map_err(|rejection| PinRefusal::from(ticket_refusal(rejection)))?;
+        self.pinned(claims, requested)
+            .await
+            .map_err(|(refusal, session_id)| PinRefusal {
+                refusal,
+                session_id: Some(session_id),
+            })
+    }
+
+    /// What the valid ticket of `claims` pinned, for a query that asks `requested`: the conflict
+    /// of REC-5.1, then the triggers of SES-7.4 of stage 4. A refusal carries the session.
+    async fn pinned(
+        &self,
+        claims: TicketClaims,
+        requested: RequestedPin<'_>,
+    ) -> Result<SessionPin, (SessionRefusal, Uuid)> {
+        let refused = |refusal| (refusal, claims.session_id.clone());
         if conflicts(&claims, requested) {
-            return Err(SessionRefusal::of(ErrorCode::RecSessionConflict));
+            return Err(refused(SessionRefusal::of(ErrorCode::RecSessionConflict)));
         }
         let gone = SessionRefusal::of(ErrorCode::SesPinnedStateGone);
-        let model = self.pinned_model(&claims).await?.ok_or(gone)?;
-        let listed = self.listed_publication(&claims).await?.ok_or(gone)?;
+        let model = self.pinned_model(&claims).await.map_err(refused)?;
+        let model = model.ok_or_else(|| refused(gone))?;
+        let listed = self.listed_publication(&claims).await.map_err(refused)?;
+        let listed = listed.ok_or_else(|| refused(gone))?;
         if self.services.clock.now_utc() >= listed.readable_until() {
-            return Err(gone);
+            return Err(refused(gone));
         }
         Ok(SessionPin {
             session_id: claims.session_id.clone(),

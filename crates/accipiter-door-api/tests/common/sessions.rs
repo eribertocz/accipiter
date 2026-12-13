@@ -8,9 +8,9 @@ use accipiter_contracts::{SessionTicket, Uuid};
 use accipiter_core::Identity;
 use accipiter_core::UtcTimestamp;
 use accipiter_core::interfaces::{
-    ActiveModel, AdoptedPublication, CatalogDocuments, ManifestId, ModelVersion, Pinned,
-    PortFuture, PublicationManifest, RequestedPin, SessionAnswer, SessionNews, SessionOperation,
-    SessionPin, SessionRecord, SessionRefusal, SessionReply, Sessions,
+    ActiveModel, AdoptedPublication, CatalogDocuments, ManifestId, ModelVersion, PinRefusal,
+    Pinned, PortFuture, PublicationManifest, RequestedPin, SessionAnswer, SessionNews,
+    SessionOperation, SessionPin, SessionRecord, SessionRefusal, SessionReply, Sessions,
 };
 
 use super::{CLOSED_TICKET, PRESENTED_ID, SESSION_ID};
@@ -116,12 +116,12 @@ impl Sessions for TestSessions {
         _owner: &'a Identity,
         ticket: &'a SessionTicket,
         _requested: RequestedPin<'a>,
-    ) -> PortFuture<'a, Result<SessionPin, SessionRefusal>> {
+    ) -> PortFuture<'a, Result<SessionPin, PinRefusal>> {
         let pinned = if ticket.as_str() == CLOSED_TICKET {
-            Err(SessionRefusal {
+            Err(PinRefusal::from(SessionRefusal {
                 code: ErrorCode::SesTicketInvalid,
                 exact: "ACC_SES_TICKET_CLOSED",
-            })
+            }))
         } else {
             Ok(SessionPin {
                 session_id: Uuid::try_from(SESSION_ID.to_owned()).unwrap(),

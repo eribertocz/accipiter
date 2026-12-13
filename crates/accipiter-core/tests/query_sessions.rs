@@ -170,6 +170,36 @@ fn ses_2_6_an_invalid_ticket_answers_invalid_and_records_only_its_cause() {
 }
 
 #[test]
+fn ses_2_8_a_valid_ticket_refused_at_stage_4_gives_its_session_to_the_end_record() {
+    let harness = Harness::new();
+    harness
+        .sessions
+        .refuse_valid_pin(ErrorCode::SesPinnedStateGone);
+    assert_eq!(
+        failed_with(&harness, &with_ticket("")),
+        "ACC_SES_PINNED_STATE_GONE"
+    );
+    let end = query_support::end_outcome(&harness.audit.events())
+        .cloned()
+        .unwrap();
+    assert_eq!(
+        end.context
+            .session_id
+            .as_ref()
+            .map(accipiter_contracts::Uuid::as_str),
+        Some(SESSION_ID)
+    );
+    harness
+        .sessions
+        .refuse_pin(ErrorCode::SesTicketInvalid, "ACC_SES_TICKET_OWNER");
+    let harness_events_before = harness.audit.events().len();
+    failed_with(&harness, &with_ticket(""));
+    let events = harness.audit.events();
+    let end = query_support::end_outcome(&events[harness_events_before..]).unwrap();
+    assert_eq!(end.context.session_id, None);
+}
+
+#[test]
 fn ses_7_1_an_expired_ticket_answers_expired() {
     let harness = Harness::new();
     harness

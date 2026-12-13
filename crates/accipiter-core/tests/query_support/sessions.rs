@@ -5,8 +5,8 @@ use std::sync::Mutex;
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::{SessionTicket, Timestamp, Uuid};
 use accipiter_ports::{
-    Identity, Pinned, PortFuture, RequestedPin, SessionAnswer, SessionNews, SessionOperation,
-    SessionPin, SessionRecord, SessionRefusal, SessionReply, Sessions,
+    Identity, PinRefusal, Pinned, PortFuture, RequestedPin, SessionAnswer, SessionNews,
+    SessionOperation, SessionPin, SessionRecord, SessionRefusal, SessionReply, Sessions,
 };
 
 /// The session the answers of [`TestSessions`] describe, and the one a renewal presents.
@@ -33,7 +33,7 @@ pub struct PinCall {
 pub struct TestSessions {
     pub answer: Mutex<Result<SessionAnswer, SessionRefusal>>,
     pub calls: Mutex<Vec<(SessionOperation, Option<String>)>>,
-    pub pinned: Mutex<Result<SessionPin, SessionRefusal>>,
+    pub pinned: Mutex<Result<SessionPin, PinRefusal>>,
     pub pins: Mutex<Vec<PinCall>>,
 }
 
@@ -77,9 +77,19 @@ impl TestSessions {
         *self.answer.lock().unwrap() = Err(SessionRefusal { code, exact });
     }
 
-    /// Refuses every pin of a query with `code`, recorded as `exact`.
+    /// Refuses every pin of a query with `code`, recorded as `exact`, for a ticket refused by
+    /// its checks.
     pub fn refuse_pin(&self, code: ErrorCode, exact: &'static str) {
-        *self.pinned.lock().unwrap() = Err(SessionRefusal { code, exact });
+        *self.pinned.lock().unwrap() = Err(SessionRefusal { code, exact }.into());
+    }
+
+    /// Refuses every pin of a query with `code`, for a ticket of [`SESSION_ID`] that passed its
+    /// checks.
+    pub fn refuse_valid_pin(&self, code: ErrorCode) {
+        *self.pinned.lock().unwrap() = Err(PinRefusal {
+            refusal: SessionRefusal::of(code),
+            session_id: Some(uuid(SESSION_ID)),
+        });
     }
 }
 
@@ -105,7 +115,7 @@ impl Sessions for TestSessions {
         _owner: &'a Identity,
         ticket: &'a SessionTicket,
         requested: RequestedPin<'a>,
-    ) -> PortFuture<'a, Result<SessionPin, SessionRefusal>> {
+    ) -> PortFuture<'a, Result<SessionPin, PinRefusal>> {
         self.pins.lock().unwrap().push(PinCall {
             ticket: ticket.as_str().to_owned(),
             reference_time: requested

@@ -143,6 +143,26 @@ pub struct SessionPin {
     pub past: bool,
 }
 
+/// A pin refused: the refusal, and the session of the ticket once its checks of SES-2.4 passed,
+/// so that the end record of the request carries it (SES-2.8).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PinRefusal {
+    /// The refusal, with its exact cause.
+    pub refusal: SessionRefusal,
+    /// The `jti` of a ticket that passed the checks of SES-2.4; `None` for a ticket refused by
+    /// them.
+    pub session_id: Option<Uuid>,
+}
+
+impl From<SessionRefusal> for PinRefusal {
+    fn from(refusal: SessionRefusal) -> Self {
+        Self {
+            refusal,
+            session_id: None,
+        }
+    }
+}
+
 /// The functions of the session routes (SES-3 to SES-5, SES-7.2) and the pin of a query.
 pub trait Sessions: Send + Sync {
     /// Answers `operation` for the caller `owner`, with the ticket of `Accipiter-Session`, if
@@ -166,13 +186,13 @@ pub trait Sessions: Send + Sync {
     ///
     /// # Errors
     ///
-    /// The [`SessionRefusal`] of the first check that fails, with its exact cause (SES-2.6).
+    /// The [`PinRefusal`] of the first check that fails, with its exact cause (SES-2.6).
     fn pin<'a>(
         &'a self,
         owner: &'a Identity,
         ticket: &'a SessionTicket,
         requested: RequestedPin<'a>,
-    ) -> PortFuture<'a, Result<SessionPin, SessionRefusal>>;
+    ) -> PortFuture<'a, Result<SessionPin, PinRefusal>>;
 }
 
 /// The list of time zones cannot be read yet (SES-3.3).

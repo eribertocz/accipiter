@@ -255,12 +255,13 @@ impl accipiter_ports::Sessions for NoSessions {
         _requested: accipiter_ports::RequestedPin<'a>,
     ) -> accipiter_ports::PortFuture<
         'a,
-        Result<accipiter_ports::SessionPin, accipiter_ports::SessionRefusal>,
+        Result<accipiter_ports::SessionPin, accipiter_ports::PinRefusal>,
     > {
         Box::pin(async {
             Err(accipiter_ports::SessionRefusal::of(
                 accipiter_contracts::codes::ErrorCode::SesUnavailable,
-            ))
+            )
+            .into())
         })
     }
 }

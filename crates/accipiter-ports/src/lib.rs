@@ -88,8 +88,9 @@ pub use request_status::{
     RequestStatuses,
 };
 pub use session::{
-    ModelCompatibility, RequestedPin, SessionAnswer, SessionNews, SessionOperation, SessionPin,
-    SessionRecord, SessionRefusal, SessionReply, Sessions, TimeZoneNames, TimeZonesUnavailable,
+    ModelCompatibility, PinRefusal, RequestedPin, SessionAnswer, SessionNews, SessionOperation,
+    SessionPin, SessionRecord, SessionRefusal, SessionReply, Sessions, TimeZoneNames,
+    TimeZonesUnavailable,
 };
 pub use storage::{
     ConditionalWrite, ObjectEntry, ObjectKey, ObjectStore, ReadOnlyStore, StoreError, StoredObject,

@@ -20,7 +20,7 @@ use accipiter_contracts::SessionTicket;
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_ports::{
     ActiveModels, AdoptedPublications, Clock, Identity, ModelCompatibility, ModelVersions,
-    ObjectStore, PortFuture, RequestedPin, SessionAnswer, SessionOperation, SessionPin,
+    ObjectStore, PinRefusal, PortFuture, RequestedPin, SessionAnswer, SessionOperation, SessionPin,
     SessionRefusal, Sessions, TimeZoneNames, WorkStore,
 };
 
@@ -169,7 +169,7 @@ where
         owner: &'a Identity,
         ticket: &'a SessionTicket,
         requested: RequestedPin<'a>,
-    ) -> PortFuture<'a, Result<SessionPin, SessionRefusal>> {
+    ) -> PortFuture<'a, Result<SessionPin, PinRefusal>> {
         Box::pin(self.pin_query(owner, ticket, requested))
     }
 }

@@ -173,8 +173,8 @@ impl QueryPath {
 }
 
 /// Stages 4 to 6 of `request` and its start record: pin, compile, choose the executor and
-/// write the start record before anything executes (REC-5, REC-6, REC-11.2). Once the pin is
-/// known, `context` carries the session of the ticket, if any, for every later record.
+/// write the start record before anything executes (REC-5, REC-6, REC-11.2). Once the ticket
+/// passes its checks, `context` carries its session for every later record (SES-2.8).
 ///
 /// # Errors
 ///
@@ -189,16 +189,8 @@ pub(super) async fn prepare(
 ) -> Result<(Admitted, Box<dyn ResultFingerprinter>), Refusal> {
     let request_id = received.request_id;
     let stage = received.timings.start(Stage::Pin, &components.clock);
-    let pinned = pin(
-        components,
-        identity,
-        request,
-        received.received_at,
-        request_id,
-    )
-    .await?;
+    let pinned = pin(components, identity, request, received, context).await?;
     drop(stage);
-    context.session_id.clone_from(&pinned.facts.session_id);
     let plan = compile(components, received, identity, request, &pinned)?;
     let facts = &plan.facts;
     let executor = components

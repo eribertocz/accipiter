@@ -4,14 +4,15 @@
 
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::documents::request::Request;
-use accipiter_contracts::{RequestId, SessionTicket};
+use accipiter_contracts::{RequestId, SessionTicket, Uuid};
 use accipiter_ports::{
-    ActiveModel, AdoptedPublication, Identity, RequestedPin, SessionPin, UtcTimestamp,
+    ActiveModel, AdoptedPublication, Identity, RequestContext, RequestedPin, SessionPin,
+    UtcTimestamp,
 };
 
 use super::admission::Refusal;
 use super::records::PinnedFacts;
-use super::{DataComponents, failures};
+use super::{DataComponents, Received, failures};
 
 /// What stage 4 pinned: the model and the publication the request reads, with their facts.
 pub(super) struct Pin {
@@ -33,24 +34,33 @@ pub(super) async fn pin(
     components: &DataComponents,
     identity: &Identity,
     request: &Request,
-    received_at: UtcTimestamp,
-    request_id: RequestId,
+    received: &Received,
+    context: &mut RequestContext,
 ) -> Result<Pin, Refusal> {
+    let request_id = received.request_id;
     match &request.session {
-        Some(ticket) => pin_session(components, identity, request, ticket, request_id).await,
-        None => pin_current(components, request, received_at, request_id).await,
+        Some(ticket) => {
+            let pinned = pin_session(components, identity, request, ticket, request_id).await;
+            context.session_id = match &pinned {
+                Ok(pin) => pin.facts.session_id.clone(),
+                Err((_, session_id)) => session_id.clone(),
+            };
+            pinned.map_err(|(refusal, _)| refusal)
+        }
+        None => pin_current(components, request, received.received_at, request_id).await,
     }
 }
 
 /// The pin of the ticket `ticket` (REC-5.1): the ticket's model, publication, reference time
-/// and time zone, never a more recent state.
+/// and time zone, never a more recent state. A refusal carries the session of a ticket that
+/// passed its checks (SES-2.8).
 async fn pin_session(
     components: &DataComponents,
     identity: &Identity,
     request: &Request,
     ticket: &SessionTicket,
     request_id: RequestId,
-) -> Result<Pin, Refusal> {
+) -> Result<Pin, (Refusal, Option<Uuid>)> {
     let requested = RequestedPin {
         reference_time: request.reference_time.as_ref(),
         time_zone: request
@@ -69,7 +79,11 @@ async fn pin_session(
         .sessions
         .pin(identity, ticket, requested)
         .await
-        .map_err(|refusal| Refusal::exactly(refusal.code, refusal.exact, request_id))?;
+        .map_err(|refused| {
+            let refusal = refused.refusal;
+            let refusal = Refusal::exactly(refusal.code, refusal.exact, request_id);
+            (refusal, refused.session_id)
+        })?;
     let facts = PinnedFacts {
         session_id: Some(session_id),
         past_session: past,
@@ -78,14 +92,13 @@ async fn pin_session(
         reference_time: reference_time.as_str().to_owned(),
         time_zone,
     };
-    with_manifest(
-        Pin {
-            model,
-            publication,
-            facts,
-        },
-        request_id,
-    )
+    let pin = Pin {
+        model,
+        publication,
+        facts,
+    };
+    let session_id = pin.facts.session_id.clone();
+    with_manifest(pin, request_id).map_err(|refusal| (refusal, session_id))
 }
 
 /// The pin of a request without a ticket (REC-5.2): the active model and the publication

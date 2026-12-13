@@ -34,7 +34,11 @@ async fn pin_as(
     ticket: &SessionTicket,
     requested: RequestedPin<'_>,
 ) -> Result<SessionPin, SessionRefusal> {
-    world.service.pin(owner, ticket, requested).await
+    world
+        .service
+        .pin(owner, ticket, requested)
+        .await
+        .map_err(|refused| refused.refusal)
 }
 
 async fn pin(world: &World, ticket: &SessionTicket) -> Result<SessionPin, SessionRefusal> {
@@ -275,7 +279,10 @@ async fn ses_6_6_a_corrupt_adoption_entry_is_the_storage_code_not_gone() {
     );
     let fresh = fresh_service(&world);
     assert_eq!(
-        fresh.pin(&owner(), &ticket(&opened), NOTHING).await,
+        fresh
+            .pin(&owner(), &ticket(&opened), NOTHING)
+            .await
+            .map_err(|refused| refused.refusal),
         Err(refused(ErrorCode::OpsStorageUnavailable))
     );
 }
@@ -296,4 +303,22 @@ async fn ses_7_4_a_manifest_that_is_not_the_adopted_one_is_not_gone() {
         pin(&world, &ticket(&opened)).await,
         Err(refused(ErrorCode::SesUnavailable))
     );
+}
+
+#[tokio::test]
+async fn ses_2_8_a_refusal_after_the_ticket_checks_carries_the_session_and_one_before_does_not() {
+    let Some(world) = world().await else { return };
+    let opened = world.open(OpenSessionBody::default()).await.unwrap();
+    let zone = RequestedPin {
+        time_zone: Some("UTC"),
+        ..NOTHING
+    };
+    let conflict = world.service.pin(&owner(), &ticket(&opened), zone).await;
+    assert_eq!(
+        conflict.unwrap_err().session_id,
+        Some(opened.session_id.clone())
+    );
+    let other = owner_of("corporate", "u-9999");
+    let invalid = world.service.pin(&other, &ticket(&opened), NOTHING).await;
+    assert_eq!(invalid.unwrap_err().session_id, None);
 }
