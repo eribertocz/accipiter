@@ -22,6 +22,7 @@ use accipiter_storage::places::{Place, Places, StorageCode, WorkPlace};
 use accipiter_storage::secrets::SecretsDirectory;
 
 use super::ServeFailure;
+use super::keys::{ReadKeys, SESSION_SIGNING_KEY};
 use super::publication::Catalog;
 use super::secrets::failure;
 use crate::configuration::SessionConfiguration;
@@ -48,6 +49,9 @@ pub struct SessionSources<'a> {
     pub places: &'static Places,
     /// The secrets directory.
     pub secrets: &'a SecretsDirectory,
+    /// The signing keys read before the ticket-signing key, which it must differ from
+    /// (OPS-4.3a).
+    pub keys: ReadKeys,
     /// The publication offered.
     pub publications: Arc<Publications>,
     /// The Mergus catalog the adopted publications are read again from (SES-6.6).
@@ -67,16 +71,20 @@ pub struct SessionSources<'a> {
 ///
 /// # Errors
 ///
-/// [`ServeFailure`] when the ticket key cannot be read or the key history cannot be listed.
+/// [`ServeFailure`] when the ticket key cannot be read, is a key read before (OPS-4.3a), or
+/// the key history cannot be listed.
 pub async fn session_service(
     inputs: SessionInputs,
-    sources: SessionSources<'_>,
+    mut sources: SessionSources<'_>,
 ) -> Result<Arc<dyn Sessions>, ServeFailure> {
     let configuration = &inputs.configuration;
     let signing_key = sources
         .secrets
         .signing_key(&configuration.signing_key)
         .map_err(|error| failure(&error))?;
+    sources
+        .keys
+        .signing(SESSION_SIGNING_KEY, signing_key.public_key())?;
     let key =
         TicketKey::from_pkcs8(signing_key.pkcs8()).map_err(|_| ServeFailure::SecretInvalid)?;
     drop(signing_key);

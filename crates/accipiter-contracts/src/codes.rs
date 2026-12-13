@@ -338,6 +338,8 @@ startup_codes! {
         "The seals place must be separate from the durable store.";
     OpsConditionalWriteUnsupported => "ACC_OPS_CONDITIONAL_WRITE_UNSUPPORTED",
         "The durable store does not support conditional writes.";
+    OpsKeyReused => "ACC_OPS_KEY_REUSED",
+        "Two uses of keys share the same key.";
     ExdEngineVersion => "ACC_EXD_ENGINE_VERSION",
         "The version of the data store engine is not supported.";
 }

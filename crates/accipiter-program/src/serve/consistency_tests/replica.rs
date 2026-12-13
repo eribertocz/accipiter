@@ -30,6 +30,7 @@ use super::super::components;
 use super::super::data::{
     DataInputs, executors, readiness, receipts, second_approver, started_audit, time_zones,
 };
+use super::super::keys::ReadKeys;
 use super::super::publication::{Adopter, AdoptionServices, Catalog, open_catalog};
 use super::super::sessions::{SessionInputs, SessionSources, session_service};
 use crate::configuration::{Configuration, MergusSettings, StartupSettings};
@@ -111,7 +112,8 @@ impl Adoption {
         clock: &Arc<dyn Clock>,
     ) -> DataComponents {
         let durable = inputs.places.durable();
-        let receipts = receipts(&inputs).unwrap();
+        let mut keys = ReadKeys::default();
+        let receipts = receipts(&inputs, &mut keys).unwrap();
         let time_zones = time_zones(&inputs, clock).await;
         let (executors, workers) = executors(&inputs, clock).unwrap();
         let audit = Arc::clone(&self.audit);
@@ -123,6 +125,7 @@ impl Adoption {
         let sources = SessionSources {
             places: inputs.places,
             secrets: inputs.secrets,
+            keys,
             publications: Arc::clone(&self.publications),
             catalog,
             models: Arc::clone(&self.registry) as Arc<dyn ActiveModels>,
