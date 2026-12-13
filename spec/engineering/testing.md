@@ -35,6 +35,7 @@ The rules every test follows, the twelve kinds of test, and the real systems tes
 | 12 | Performance | **TST-2.12.** OPS-7.1 |
 
 - **TST-2.13.** **Garbage requests.** Every door receives randomly generated, malformed requests, continuously in CI. None may stop a process, produce `ACC_INTERNAL`, or return anything beyond an error with a code.
+- **TST-2.8a.** **The consistency suite.** The consistency gate (RDM-3) is the cases of TST-2.8 in the "Test cases" table below. They run against the real object storage of TST-3.6, which holds both the Mergus catalog (`[mergus]`) and Accipiter's durable place, with the real `DuckDB` worker processes reading local `DuckLake` data the test creates, and the components of a replica wired as in production; each replica reads the pointer with its own injected clock, which the test advances to trigger each read (SES-6.1). Every row of a publication's data carries a value that names that publication, so a test can tell which publication each row came from. Manifests derive from the examples Mergus publishes (TST-3.5). The suite runs with the other object storage tests; without the server it skips with one clear line, or fails when `CI` is set.
 - **TST-2.14.** **Coexistence of versions.** Before version N+1 is released, the test of ADM-8.3 runs with replicas of N and N+1 at once. The test obtains N as the release binary of `vN` for the platform it runs on, downloaded from this repository's GitHub release, and checks its SHA-256 against the release's `SHA256SUMS` (CIN-4.3) before running it; a mismatch fails the test, and an unreachable release skips it with one clear line, or fails it when `CI` is set. It never builds N from source and never commits the binary. It writes data with N against the real stores of TST-3.6, then N+1 reads it (ADM-8.3), and N reads what N+1 writes while both run.
 
 ## TST-3 What tests run against
@@ -52,6 +53,12 @@ The rules every test follows, the twelve kinds of test, and the real systems tes
 |---|---|---|---|
 | 13 | A rule with no test | CI fails | TST-1.4 |
 | 14 | One million garbage requests per door | No crash, no `ACC_INTERNAL` | TST-2.13 |
+| 15 | A session is opened on publication P1; P2 is published and adopted at the next read of the pointer | A request with the ticket returns only rows of P1 and its receipt names P1; a request without a ticket returns only rows of P2 | TST-2.8 |
+| 16 | As case 15, with the ticket sent to a second replica that started after the pointer moved to P2 and never served P1 | Only rows of P1; the receipt names P1 | TST-2.8 |
+| 17 | Requests without a ticket run without pause on two replicas while the pointer moves from P1 to P2 | Every answer holds rows of one publication only, and its receipt names that publication | TST-2.8 |
+| 18 | P1 is adopted and a session is open; P2's manifest fails its contract | P2 is not adopted; requests with and without the ticket return only rows of P1; exactly one alarm `publication_rejected` and one `system` audit record; a valid P3 is adopted at the following read | TST-2.8 |
+| 19 | P1 is adopted; P2 is valid but the active model is not valid against its catalog state | P2 is not adopted; requests return only rows of P1; exactly one alarm `model_incompatible` | TST-2.8 |
+| 20 | A session is opened on P1, P2 is adopted, then the replica restarts | After the restart, a request with the ticket returns only rows of P1 | TST-2.8 |
 
 ## Open verification
 

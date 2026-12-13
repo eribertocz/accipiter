@@ -119,3 +119,4 @@ new decision supersedes it.
 | 0101 | [A query with a ticket: conflict order, `reference_time` comparison, `data_as_of` and the retention term](0101-ticket-query-gaps.md) | Specification author (technical decision, FLU-11.1), 2026-12-13 | REC-5.1, RCP-2.5a, RCP-2.8, SES-7.5 |
 | 0102 | [Release policy](0102-release-policy.md) | Maintainer (scope and release, FLU-11.3), 2026-12-13 | RDM-5, RDM-8, CIN-4.2 |
 | 0103 | [Reading DuckLake catalogs of the Mergus shared profile (SQLite) in 0.4.0](0103-ducklake-sqlite-catalog.md) | Maintainer (scope, FLU-11.3), 2026-12-13 | EXD-2.4, EXD-3.5a |
+| 0104 | [The consistency suite of 0.4.0](0104-consistency-suite.md) | Specification author (technical decision, FLU-11.1), 2026-12-13 | TST-2.8, TST-2.8a |
