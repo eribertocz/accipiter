@@ -22,12 +22,19 @@
 //! `just object-storage`. Each run has its own catalog, environment and model versions, so runs
 //! share nothing they read. The publication is built by hand from the Mergus example, with
 //! live `duckdb` tables over data the test creates from the Menura conformance model (TST-3.5).
+//!
+//! The test installs the binary of the branch by copying it. A second test, which needs no
+//! server and runs with `cargo test`, checks that such a copy runs at once while other threads
+//! start processes (TST-1.1).
 
 #![cfg(test)]
 
+mod common;
 mod compatibility;
 
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use accipiter_ports::{SystemClock, SystemRandomness, generate_request_id};
@@ -48,6 +55,12 @@ const MENURA_SESSION: &str =
 /// a newly active model: the other replica reads the active model again every five seconds
 /// (ADM-3.5).
 const ACTIVATION_ATTEMPTS: u32 = 30;
+
+/// How many threads start processes without pause while the binary is copied and run.
+const STARTING_THREADS: usize = 8;
+
+/// How many times the binary is copied and run at once.
+const FRESH_COPIES: usize = 20;
 
 /// One run of the test: its directory, its identifier and its shared stores.
 struct Run {
@@ -133,12 +146,11 @@ impl Run {
         std::fs::create_dir_all(&bin).unwrap();
         let suffix = std::env::consts::EXE_SUFFIX;
         let program = bin.join(format!("accipiter{suffix}"));
-        std::fs::copy(env!("CARGO_BIN_EXE_accipiter"), &program).unwrap();
-        std::fs::copy(
+        common::copy_executable(Path::new(env!("CARGO_BIN_EXE_accipiter")), &program);
+        common::copy_executable(
             &inputs.worker,
-            bin.join(format!("accipiter-worker{suffix}")),
-        )
-        .unwrap();
+            &bin.join(format!("accipiter-worker{suffix}")),
+        );
         Replica::start(
             "0.4.0",
             &program,
@@ -421,6 +433,68 @@ fn assert_audit_log(
             answered.request_id
         );
     }
+}
+
+/// Runs `program` without arguments and waits for it. Whether it starts and how it ends do not
+/// matter: what matters is that this thread starts a process.
+fn start_and_wait(program: &Path) {
+    let _ = Command::new(program)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+/// Copies `source` under `directory` with [`common::copy_executable`] `FRESH_COPIES` times, runs
+/// each copy at once and returns the errors of the runs that could not start.
+fn run_fresh_copies(source: &Path, directory: &Path) -> Vec<String> {
+    let suffix = std::env::consts::EXE_SUFFIX;
+    let mut errors = Vec::new();
+    for copy in 0..FRESH_COPIES {
+        let program = directory.join(format!("accipiter-{copy}{suffix}"));
+        common::copy_executable(source, &program);
+        if let Err(error) = Command::new(&program)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+        {
+            errors.push(format!("copy {copy}: {error}"));
+        }
+        std::fs::remove_file(&program).unwrap();
+    }
+    errors
+}
+
+/// Sets its flag when dropped, so that the threads that start processes stop even when the
+/// copies panic.
+struct StopOnDrop<'a>(&'a AtomicBool);
+
+impl Drop for StopOnDrop<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Issue 234: with `std::fs::copy`, a process another thread forks while the copy is open
+/// inherits its write descriptor, and the first run of the copy can fail with "Text file busy".
+#[test]
+fn tst_1_1_a_freshly_copied_binary_runs_at_once_while_other_threads_start_processes() {
+    let scratch = common::Scratch::new("fresh-copies");
+    let source = Path::new(env!("CARGO_BIN_EXE_accipiter"));
+    let stop = AtomicBool::new(false);
+    let errors = std::thread::scope(|scope| {
+        for _ in 0..STARTING_THREADS {
+            scope.spawn(|| {
+                while !stop.load(Ordering::Relaxed) {
+                    start_and_wait(source);
+                }
+            });
+        }
+        let _stop_on_return = StopOnDrop(&stop);
+        run_fresh_copies(source, scratch.path())
+    });
+    assert!(errors.is_empty(), "every copy runs at once: {errors:?}");
 }
 
 #[test]
