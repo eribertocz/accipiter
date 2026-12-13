@@ -11,10 +11,12 @@
 //! (EXD-1.4). Each engine is prepared in the order of EXD-3.2 ([`Preparation`]).
 //!
 //! An execution ([`ExecutionRequest`]) attaches, read-only, the databases of the adopted
-//! publication the plan needs ([`Publication`], EXD-4), sends the SQL of the plan unchanged
-//! with its parameters bound by position (EXD-5.1 to EXD-5.3), delivers the result as Arrow
-//! batches with the types of the plan (EXD-5.4 to EXD-5.6), and is stopped over its rows, its
-//! time or on cancellation (EXD-6). Failures carry their code ([`ExecutionError`]). The request
+//! publication the plan needs ([`Publication`], EXD-4): `live` `DuckDB` files, and `DuckLake`
+//! catalogs pinned to the snapshot of the publication once its version guarantee holds
+//! (EXD-4.4 to EXD-4.7). It sends the SQL of the plan unchanged with its parameters bound by
+//! position (EXD-5.1 to EXD-5.3), delivers the result as Arrow batches with the types of the
+//! plan (EXD-5.4 to EXD-5.6), and is stopped over its rows, its time or on cancellation
+//! (EXD-6). Failures carry their code ([`ExecutionError`]). The request
 //! path runs plans through [`PoolExecutor`], the executor interface of `accipiter-ports`.
 //!
 //! The time-zone names of the engine, against which a session's time zone is checked, are read
@@ -25,6 +27,7 @@
 
 mod channel;
 mod con4;
+mod ducklake;
 mod embedded;
 mod engine;
 mod engine_error;
@@ -64,12 +67,13 @@ pub use in_process::InProcessEngine;
 pub use logical_type::{LogicalType, TimestampPrecision};
 pub use messages::{EffectiveLimits, WorkerQuery};
 pub use meter::Cancellation;
-pub use plan::{ExecutablePlan, PlanParameter, ResultColumn};
+pub use plan::{CacheKey, DataVersion, ExecutablePlan, PlanParameter, ResultColumn, VersionToken};
 pub use pool::{PoolDeclaration, WorkerPool};
 pub use port::PoolExecutor;
 pub use preparation::{EXTENSIONS, LaneResources, Preparation};
 pub use publication::{
-    AttachedDatabase, PinKind, Publication, PublicationSources, PublishedTable, SourceKeys,
+    AttachedDatabase, DucklakeCatalog, PinKind, PinnedSnapshot, Publication, PublicationSources,
+    PublishedTable, SourceKeys,
 };
 pub use request::ExecutionRequest;
 pub use secret::SecretText;

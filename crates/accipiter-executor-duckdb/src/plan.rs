@@ -1,6 +1,6 @@
 //! The part of a compiled Menura plan the executor reads (Menura PLN-1): the SQL, its
-//! parameters, its result schema, its limits, its data source and the relations its lineage
-//! names. The rest of the plan is not the executor's.
+//! parameters, its result schema, its limits, its data source, the relations its lineage
+//! names and the data versions of its cache key. The rest of the plan is not the executor's.
 
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -26,6 +26,8 @@ pub struct ExecutablePlan {
     pub limits: DeclaredLimits,
     /// The lineage, from which the tables the request needs are read (EXD-4.1).
     pub lineage: Vec<LineageEntry>,
+    /// The cache key, whose data versions the executor guarantees (EXD-4.6).
+    pub cache_key: CacheKey,
 }
 
 impl ExecutablePlan {
@@ -105,6 +107,35 @@ pub struct PhysicalInput {
     pub source: String,
 }
 
+/// The `cache_key` of a plan, of which the executor reads only `data_versions`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct CacheKey {
+    /// The version of every period read, or `None` when the plan is tied to no version
+    /// (Menura PLN-3.3, EXE-7.3).
+    pub data_versions: Option<Vec<DataVersion>>,
+}
+
+/// One entry of `data_versions`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct DataVersion {
+    /// The relation, as the catalog names it.
+    pub source: String,
+    /// The period, or `*`.
+    pub period: String,
+    /// The version read.
+    pub version: VersionToken,
+}
+
+/// A data version of the catalog state, `{origin, snapshot}` (Menura PLN-3.3). For a table of
+/// a Mergus publication, `snapshot` is its `data_token` (MG-REQ-0218.1).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct VersionToken {
+    /// The storage and environment the version comes from.
+    pub origin: String,
+    /// The immutable state of the relation.
+    pub snapshot: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -120,6 +151,9 @@ mod tests {
                     "logical_type": {"kind": "integer", "bits": 32, "signed": true},
                     "physical_type": "INTEGER", "nullable": false}],
                 "limits": {"timeout_ms": 30000, "max_rows": null},
+                "cache_key": {"key": "k", "plan_hash": "p", "data_versions": [
+                    {"source": "shop.orders", "period": "*",
+                     "version": {"origin": "ducklake:prod", "snapshot": "7"}}]},
                 "lineage": [
                     {"output": "n", "physical_inputs": [
                         {"source": "shop.orders", "column": "b"},
@@ -137,6 +171,22 @@ mod tests {
     fn exd_4_1_the_needed_tables_are_the_sources_of_the_lineage() {
         let sources: Vec<String> = plan().needed_sources().into_iter().collect();
         assert_eq!(sources, ["shop.balances", "shop.orders"]);
+    }
+
+    #[test]
+    fn exd_4_6_the_data_versions_of_the_cache_key_are_read() {
+        let versions = plan().cache_key.data_versions.unwrap();
+        assert_eq!(
+            versions,
+            [DataVersion {
+                source: "shop.orders".to_owned(),
+                period: "*".to_owned(),
+                version: VersionToken {
+                    origin: "ducklake:prod".to_owned(),
+                    snapshot: "7".to_owned(),
+                },
+            }]
+        );
     }
 
     #[test]

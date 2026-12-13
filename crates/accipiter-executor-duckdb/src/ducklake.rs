@@ -1,0 +1,114 @@
+//! The `DuckLake` catalogs of a publication: the forms 0.4.0 reads, the snapshot a catalog is
+//! attached at, and the version guarantee checked before executing (EXD-2.4, EXD-4.4 to
+//! EXD-4.6).
+//!
+//! Everything here is read from the pinned manifest alone: nothing queries the data store.
+
+use std::collections::BTreeSet;
+
+use crate::failure::ExecutionError;
+use crate::plan::DataVersion;
+use crate::publication::{PinKind, PinnedSnapshot, Publication, PublishedTable};
+
+/// The `engine` of a `DuckLake` catalog (MG-REQ-0254.8).
+const ENGINE: &str = "ducklake";
+/// The prefix of the attach string of a `DuckLake` metadata catalog.
+const PREFIX: &str = "ducklake:";
+/// The metadata catalogs 0.4.0 does not read: `SQLite` and `PostgreSQL` (EXD-2.4).
+const OTHER_CATALOG_FORMS: [&str; 2] = ["sqlite:", "postgres:"];
+/// What marks a remote location (EXD-2.4).
+const REMOTE: &str = "://";
+
+/// The metadata file named by the attach string `location`, `ducklake:<file>`; `None` when
+/// `location` is not a `DuckLake` attach string.
+#[must_use]
+pub fn metadata_file(location: &str) -> Option<&str> {
+    location.strip_prefix(PREFIX)
+}
+
+/// The snapshot the catalog of the `DuckLake` table `table` is attached at (EXD-4.5).
+///
+/// # Errors
+///
+/// [`ExecutionError::PinKindUnsupported`] when the table has no catalog, its `location` is not
+/// that of its catalog, the catalog is not of a form 0.4.0 reads (EXD-2.4), or its
+/// `snapshot_id` is not a decimal integer.
+pub fn pinned_snapshot(table: &PublishedTable) -> Result<PinnedSnapshot, ExecutionError> {
+    let unsupported = ExecutionError::PinKindUnsupported;
+    let catalog = table.catalog.as_ref().ok_or(unsupported.clone())?;
+    let readable = catalog.engine == ENGINE
+        && catalog.location == table.location
+        && is_local_file_catalog(&catalog.location)
+        && catalog
+            .data_path
+            .as_deref()
+            .is_none_or(|data_path| !data_path.contains(REMOTE));
+    if !readable {
+        return Err(unsupported);
+    }
+    let snapshot_id = decimal_integer(&catalog.snapshot_id).ok_or(unsupported)?;
+    Ok(PinnedSnapshot {
+        snapshot_id,
+        data_path: catalog.data_path.clone(),
+    })
+}
+
+/// Whether `location` is `ducklake:<file>` with a local `<file>` (EXD-2.4).
+fn is_local_file_catalog(location: &str) -> bool {
+    metadata_file(location).is_some_and(|file| {
+        !file.is_empty()
+            && !file.contains(REMOTE)
+            && !OTHER_CATALOG_FORMS
+                .iter()
+                .any(|form| file.starts_with(form))
+    })
+}
+
+/// `text` as an integer when it is only decimal digits (MG-REQ-0253.7).
+fn decimal_integer(text: &str) -> Option<u64> {
+    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    text.parse().ok()
+}
+
+/// The version guarantee (`REXE-04`, EXD-4.6), checked with the pinned manifest only: the
+/// `pin.snapshot_id` of each needed `DuckLake` table equals the `snapshot_id` of its catalog,
+/// the one it is attached at; and each version of `data_versions` given for a `DuckLake` table
+/// is the `data_token` the manifest gives that table: its `snapshot`, which Mergus writes from
+/// that `data_token` (MG-REQ-0218.1). A plan whose `data_versions` is `null`
+/// is tied to no version (Menura EXE-7.3).
+///
+/// # Errors
+///
+/// [`ExecutionError::VersionMismatch`] when anything does not match.
+pub fn check_versions(
+    publication: &Publication,
+    sources: &BTreeSet<String>,
+    data_versions: Option<&[DataVersion]>,
+) -> Result<(), ExecutionError> {
+    let pinned_table = |physical: &str| {
+        publication
+            .tables
+            .iter()
+            .find(|table| table.physical == physical)
+            .filter(|table| table.pin == PinKind::DucklakeSnapshot)
+    };
+    for table in sources.iter().filter_map(|source| pinned_table(source)) {
+        let catalog_snapshot = table.catalog.as_ref().map(|catalog| &catalog.snapshot_id);
+        if table.snapshot_id.is_none() || table.snapshot_id.as_ref() != catalog_snapshot {
+            return Err(ExecutionError::VersionMismatch);
+        }
+    }
+    for version in data_versions.unwrap_or_default() {
+        if let Some(table) = pinned_table(&version.source)
+            && table.data_token.as_deref() != Some(version.version.snapshot.as_str())
+        {
+            return Err(ExecutionError::VersionMismatch);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

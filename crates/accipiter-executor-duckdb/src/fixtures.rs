@@ -1,11 +1,15 @@
-//! Test data for the tests of other crates: a `DuckDB` database file created from a script.
-//! Only tests enable this module, with the feature `fixtures`: those of `accipiter-worker`
-//! and the end-to-end test of the request path in `accipiter-program`; the program itself never
-//! does. It lives here because only this crate names the engine (ENG-1.5).
+//! Test data for the tests of other crates: a `DuckDB` database file, or a `DuckLake` catalog
+//! with a `DuckDB` metadata file, created from a script. Only tests enable this module, with
+//! the feature `fixtures`: those of `accipiter-worker` and the end-to-end test of the request
+//! path in `accipiter-program`; the program itself never does. It lives here because only this
+//! crate names the engine (ENG-1.5).
 
 use std::path::Path;
 
 use duckdb::{Config, Connection};
+
+use crate::embedded::DUCKLAKE;
+use crate::engine::literal;
 
 /// A fixture could not be created; it carries the message of the engine, for the test.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,4 +44,64 @@ pub fn create_database(
     }
     connection.execute_batch(script).map_err(failure)?;
     connection.close().map_err(|(_, error)| failure(error))
+}
+
+/// Attaches, for writing, the `DuckLake` catalog whose metadata file is `metadata` under the
+/// name `lake`, creating it when it does not exist, with its data files in `data_path` when
+/// given; runs `script`, in which each statement commits a snapshot; and returns the identifier
+/// of the latest snapshot. Data are never inlined in the metadata, so every snapshot that adds
+/// rows writes a data file. The signed `ducklake` extension embedded in the binary is written
+/// to `extension_directory`, unless an earlier call wrote it there, and loaded from there, as a
+/// worker does (EXD-2.4); nothing is downloaded. A loaded extension is never unloaded, so its
+/// file is never written again while the process lives.
+///
+/// # Errors
+///
+/// [`FixtureError`] with the message of the first statement that fails.
+pub fn write_ducklake(
+    metadata: &Path,
+    data_path: Option<&Path>,
+    extension_directory: &Path,
+    script: &str,
+) -> Result<u64, FixtureError> {
+    let extension = DUCKLAKE.path_in(extension_directory);
+    if !extension.exists() {
+        DUCKLAKE
+            .write_checked(extension_directory)
+            .map_err(|written| FixtureError(format!("{written:?}")))?;
+    }
+    let config = Config::default()
+        .with("autoinstall_known_extensions", "false")
+        .and_then(|config| config.with("autoload_known_extensions", "false"))
+        .map_err(failure)?;
+    let connection = Connection::open_in_memory_with_flags(config).map_err(failure)?;
+    let data_path = data_path.map_or_else(String::new, |path| {
+        format!(", DATA_PATH {}", literal(&path.to_string_lossy()))
+    });
+    connection
+        .execute_batch(&format!(
+            "LOAD {}; ATTACH {} AS lake (DATA_INLINING_ROW_LIMIT 0{data_path});",
+            literal(&extension.to_string_lossy()),
+            literal(&format!("ducklake:{}", metadata.to_string_lossy())),
+        ))
+        .map_err(failure)?;
+    connection.execute_batch(script).map_err(failure)?;
+    let latest = connection
+        .query_row(
+            "SELECT max(snapshot_id) FROM ducklake_snapshots('lake')",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .map_err(failure)?;
+    connection.execute_batch("DETACH lake").map_err(failure)?;
+    u64::try_from(latest).map_err(|error| FixtureError(error.to_string()))
+}
+
+/// The message of an error of the engine, for the test.
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "used as the argument of `map_err`"
+)]
+fn failure(error: duckdb::Error) -> FixtureError {
+    FixtureError(error.to_string())
 }

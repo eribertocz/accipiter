@@ -107,3 +107,19 @@ fn exd_4_7_an_expired_version_is_acc_exd_version_expired() {
         Some("ACC_EXD_VERSION_EXPIRED")
     );
 }
+
+#[test]
+fn exd_4_7_a_version_the_store_no_longer_has_is_acc_exd_version_expired() {
+    assert_eq!(
+        text(&ExecutionError::from(QueryFailure::VersionExpired)).as_deref(),
+        Some("ACC_EXD_VERSION_EXPIRED")
+    );
+}
+
+#[test]
+fn exd_4_6_a_version_that_cannot_be_guaranteed_is_rexe_04() {
+    assert_eq!(
+        text(&ExecutionError::VersionMismatch).as_deref(),
+        Some("REXE-04")
+    );
+}

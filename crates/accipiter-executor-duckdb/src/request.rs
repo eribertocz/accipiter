@@ -1,11 +1,12 @@
 //! One execution, as the request path asks for it: a plan, the adopted publication, the limits
 //! of the request and its cancellation; and what both modes do before and after the engine
-//! (EXD-4.1, EXD-4.7, EXD-5.5).
+//! (EXD-4.1, EXD-4.6, EXD-4.7, EXD-5.5).
 
 use accipiter_ports::{Clock, ExecutionLimits};
 use arrow::array::RecordBatch;
 use arrow::datatypes::SchemaRef;
 
+use crate::ducklake::check_versions;
 use crate::failure::ExecutionError;
 use crate::messages::{EffectiveLimits, WorkerQuery};
 use crate::meter::Cancellation;
@@ -33,19 +34,26 @@ pub struct ExecutionRequest<'a> {
 ///
 /// # Errors
 ///
-/// The errors of [`sources_for`], and [`ExecutionError::ResultSchemaMismatch`] for a result
+/// The errors of [`sources_for`], then [`ExecutionError::VersionMismatch`] when the version
+/// guarantee does not hold (EXD-4.6), and [`ExecutionError::ResultSchemaMismatch`] for a result
 /// column with no Arrow type.
 pub fn prepare(
     request: &ExecutionRequest<'_>,
     clock: &dyn Clock,
 ) -> Result<(WorkerQuery, SchemaRef), ExecutionError> {
     let plan = request.plan;
+    let needed = plan.needed_sources();
     let publication = sources_for(
         request.publication,
-        &plan.needed_sources(),
+        &needed,
         &plan.data_source,
         clock.now_utc(),
         request.keys,
+    )?;
+    check_versions(
+        request.publication,
+        &needed,
+        plan.cache_key.data_versions.as_deref(),
     )?;
     let schema =
         result_schema(&plan.result_schema).map_err(|_| ExecutionError::ResultSchemaMismatch)?;

@@ -93,6 +93,9 @@ fn publications(model: &Path, database: &Path) -> Arc<Publications> {
         encrypted: false,
         pin: PinKind::Live,
         live: true,
+        snapshot_id: None,
+        data_token: None,
+        catalog: None,
     };
     let publication = Publication {
         manifest_id: ManifestId::new(MANIFEST).unwrap(),
