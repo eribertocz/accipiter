@@ -28,8 +28,8 @@ impl PinKind {
 
 impl Publication {
     /// The publication of the manifest `id`, as `manifest` states it; `None` when a table has a
-    /// kind of recipe schema v1 does not allow. The pinned Mergus schema has no `data_path`, so
-    /// no catalog has one and the data path of its metadata applies (EXD-4.5).
+    /// kind of recipe schema v1 does not allow. A catalog keeps the `data_path` its manifest
+    /// gives; without one, the data path of its metadata applies (EXD-4.5).
     #[must_use]
     pub fn from_manifest(id: &str, manifest: &PublicationManifest) -> Option<Self> {
         Some(Self {
@@ -71,7 +71,7 @@ fn published_table(table: &StatedTable) -> Option<PublishedTable> {
             engine: catalog.engine.clone(),
             location: catalog.location.clone(),
             snapshot_id: catalog.snapshot_id.clone(),
-            data_path: None,
+            data_path: catalog.data_path.clone(),
         }),
     })
 }
@@ -126,6 +126,7 @@ mod tests {
             engine: "ducklake".to_owned(),
             location: "ducklake:/lake/a.ducklake".to_owned(),
             snapshot_id: "5".to_owned(),
+            data_path: None,
         };
         let manifest = manifest(vec![stated(
             "ducklake_snapshot",
@@ -148,6 +149,24 @@ mod tests {
             publication.readable_locations(),
             BTreeSet::from(["/lake".to_owned()])
         );
+    }
+
+    #[test]
+    fn exd_4_5_the_data_path_of_a_manifest_catalog_is_read() {
+        let catalog = PublishedCatalog {
+            engine: "ducklake".to_owned(),
+            location: "ducklake:sqlite:/lake/a.sqlite".to_owned(),
+            snapshot_id: "5".to_owned(),
+            data_path: Some("s3://lake/gold/".to_owned()),
+        };
+        let manifest = manifest(vec![stated(
+            "ducklake_snapshot",
+            "ducklake:sqlite:/lake/a.sqlite",
+            Some(catalog),
+        )]);
+        let publication = Publication::from_manifest("m-1", &manifest).unwrap();
+        let read = publication.tables[0].catalog.as_ref().unwrap();
+        assert_eq!(read.data_path.as_deref(), Some("s3://lake/gold/"));
     }
 
     #[test]

@@ -29,7 +29,7 @@ use accipiter_session::{
 use serde_json::Value;
 
 /// The Mergus commit of TST-3.5.
-pub const MERGUS_COMMIT: &str = "d69708fd3ab479961c95923de346d6f1cbad10ba";
+pub const MERGUS_COMMIT: &str = "c0279481571c0c95d87bc5159cd49ab878b48c78";
 
 /// The keys of the catalog documents both example manifests name.
 pub const SCHEMA_KEY: &str = "ducklake%3Aprod/schema/42.json";

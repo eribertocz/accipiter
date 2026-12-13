@@ -62,6 +62,11 @@ class FetchUpstreamTest(unittest.TestCase):
         message = fetch_upstream.fetch(target, source.as_uri(), absent)
         self.assertIn("failed", message)
 
+    def tst_3_5_mergus_is_pinned_at_the_commit_of_release_v0_7_0(self):
+        url, commit = fetch_upstream.PROJECTS["mergus"]
+        self.assertEqual(url, "https://github.com/eribertocz/mergus")
+        self.assertEqual(commit, "c0279481571c0c95d87bc5159cd49ab878b48c78")
+
     def tst_3_5_without_the_data_ci_fails_and_elsewhere_skips(self):
         failing = {"invented": ("file:///nowhere/at/all", "0" * 40)}
         arguments = ["--root", str(self.root)]
