@@ -143,7 +143,7 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataComponent
 /// # Errors
 ///
 /// [`ServeFailure::AuditUnavailable`] when the log cannot start.
-async fn started_audit(
+pub(super) async fn started_audit(
     durable: &'static Place,
 ) -> Result<Arc<AuditLog<&'static Place, SystemClock>>, ServeFailure> {
     let audit = AuditLog::new(durable, SystemClock::new(), &SystemRandomness::new())
@@ -158,7 +158,7 @@ async fn started_audit(
 
 /// The dependencies whose availability `/readyz` reports (API-9.2): the audit log, the receipt
 /// key, the durable place and the worker processes, if any.
-fn readiness(
+pub(super) fn readiness(
     audit: Arc<dyn ReadinessProbe>,
     durable: &'static Place,
     workers: Option<Arc<WorkerPool>>,
@@ -216,7 +216,7 @@ impl ReadinessProbe for SigningKeyHeld {
 /// # Errors
 ///
 /// [`ServeFailure`] when the key cannot be read.
-fn receipts(inputs: &DataInputs<'_>) -> Result<Arc<dyn ReceiptIssuer>, ServeFailure> {
+pub(super) fn receipts(inputs: &DataInputs<'_>) -> Result<Arc<dyn ReceiptIssuer>, ServeFailure> {
     let signing_key = inputs
         .secrets
         .signing_key(&inputs.startup.receipt_key)
@@ -229,7 +229,7 @@ fn receipts(inputs: &DataInputs<'_>) -> Result<Arc<dyn ReceiptIssuer>, ServeFail
 }
 
 /// Whether a model needs a second approver, as the configuration declares it (ADM-3).
-const fn second_approver(startup: &StartupSettings) -> SecondApprover {
+pub(super) const fn second_approver(startup: &StartupSettings) -> SecondApprover {
     if startup.require_second_approver {
         SecondApprover::Required
     } else {
@@ -238,7 +238,7 @@ const fn second_approver(startup: &StartupSettings) -> SecondApprover {
 }
 
 /// The executors and the pool of their worker processes, which `/readyz` asks (API-9.2).
-type Executors = (Vec<Arc<dyn Executor>>, Option<Arc<WorkerPool>>);
+pub(super) type Executors = (Vec<Arc<dyn Executor>>, Option<Arc<WorkerPool>>);
 
 /// The executor of the worker processes and its pool. With a publication adopted at start-up,
 /// its processes start now, prepared for that publication, and `/readyz` asks them (API-9.2);
@@ -246,7 +246,10 @@ type Executors = (Vec<Arc<dyn Executor>>, Option<Arc<WorkerPool>>);
 /// (EXD-4.8, API-9.2a). Each request reads the adopted publication it pinned, whichever it is
 /// (LIM-5.5). With the engine in the main process, which no executor of 0.3.0 offers, there is
 /// none: data requests then answer `ACC_REC_NO_EXECUTOR`.
-fn executors(inputs: &DataInputs<'_>, clock: &Arc<dyn Clock>) -> Result<Executors, ServeFailure> {
+pub(super) fn executors(
+    inputs: &DataInputs<'_>,
+    clock: &Arc<dyn Clock>,
+) -> Result<Executors, ServeFailure> {
     if inputs.executor.mode() != ExecutorMode::Workers {
         return Ok((Vec::new(), None));
     }
@@ -299,7 +302,10 @@ fn lane_resources(inputs: &DataInputs<'_>) -> LaneResources {
 
 /// The list of time zones, read once now from a worker process with the resources and the
 /// timeout of the lane, and again at each opening while no read has succeeded (SES-3.3).
-async fn time_zones(inputs: &DataInputs<'_>, clock: &Arc<dyn Clock>) -> Arc<dyn TimeZoneNames> {
+pub(super) async fn time_zones(
+    inputs: &DataInputs<'_>,
+    clock: &Arc<dyn Clock>,
+) -> Arc<dyn TimeZoneNames> {
     let reading = TimeZoneReading {
         program: inputs.worker.clone(),
         resources: lane_resources(inputs),
