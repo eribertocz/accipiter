@@ -8,13 +8,14 @@
 //! prepared for the publication adopted at start-up. The list of time zones is read from a worker process before the worker processes
 //! of the lane start, whether or not a publication was adopted (SES-3.3).
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use accipiter_audit::AuditLog;
 use accipiter_core::interfaces::{
-    ActiveModels, AuditTrail, CurrentPublication, Executor, PortFuture, PublicationState,
-    ReadinessProbe, ReceiptIssuer,
+    ActiveModels, AuditTrail, CurrentPublication, Executor, PortFuture, ReadinessProbe,
+    ReceiptIssuer,
 };
 use accipiter_core::{Clock, DataComponents, SystemClock, SystemRandomness};
 use accipiter_executor_duckdb::{
@@ -239,24 +240,23 @@ const fn second_approver(startup: &StartupSettings) -> SecondApprover {
 /// The executors and the pool of their worker processes, which `/readyz` asks (API-9.2).
 type Executors = (Vec<Arc<dyn Executor>>, Option<Arc<WorkerPool>>);
 
-/// The executor of the worker processes and its pool, whose processes start prepared for the
-/// publication adopted at start-up and read, for each request, the publication it pinned
-/// (EXD-4.8). Without a publication at start-up, or with the engine in the main process, which
-/// no executor of 0.3.0 offers, there is none: data requests then answer
-/// `ACC_REC_NO_DATA_PUBLICATION` or `ACC_REC_NO_EXECUTOR`, and readiness asks no worker
-/// (API-9.2a).
+/// The executor of the worker processes and its pool. Its processes start prepared for the
+/// publication adopted at start-up, or for none when none is adopted yet, and each request reads
+/// the adopted publication it pinned, whichever it is (EXD-4.8, LIM-5.5). With the engine in the
+/// main process, which no executor of 0.3.0 offers, there is none: data requests then answer
+/// `ACC_REC_NO_EXECUTOR`, and readiness asks no worker (API-9.2a).
 fn executors(inputs: &DataInputs<'_>, clock: &Arc<dyn Clock>) -> Result<Executors, ServeFailure> {
-    let (Some(offered), PublicationState::Adopted(_)) =
-        (inputs.publications.offered(), inputs.publications.state())
-    else {
-        return Ok((Vec::new(), None));
-    };
     if inputs.executor.mode() != ExecutorMode::Workers {
         return Ok((Vec::new(), None));
     }
-    let publication = Publication::from_manifest(offered.manifest_id.as_str(), &offered.manifest())
-        .ok_or(ServeFailure::PublicationUnreadable)?;
-    let locations = publication.readable_locations();
+    let locations = match inputs.publications.offered() {
+        Some(offered) => {
+            Publication::from_manifest(offered.manifest_id.as_str(), &offered.manifest())
+                .ok_or(ServeFailure::PublicationUnreadable)?
+                .readable_locations()
+        }
+        None => BTreeSet::new(),
+    };
     let declaration = PoolDeclaration {
         program: inputs.worker.clone(),
         workers: inputs.startup.workers,
