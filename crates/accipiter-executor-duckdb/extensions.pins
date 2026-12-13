@@ -1,0 +1,15 @@
+# The signed extensions of the DuckDB project embedded in the binary: `ducklake` and `sqlite`,
+# which the project publishes under the file name `sqlite_scanner` (EXD-2.4, decisions 0096 and
+# 0103). One line per extension and platform of TEC-1.5: the file name of the extension, the
+# platform, the SHA-256 of the decompressed extension file, and the address of the compressed
+# file for DuckDB v2.0.0, the version of the pinned `duckdb` crate. `just extensions` fetches
+# and checks each file before compilation; the build script and the worker check the same
+# SHA-256 again.
+ducklake linux_amd64 4b497cf95d768004d34a97e7098d33f687e994dc523945948c321af25061b39b https://extensions.duckdb.org/v2.0.0/linux_amd64/ducklake.duckdb_extension.gz
+ducklake osx_amd64 16d3c496d4c7924d1b28bfc30cafd54f35074060c460e800580bc5a02c68e9fd https://extensions.duckdb.org/v2.0.0/osx_amd64/ducklake.duckdb_extension.gz
+ducklake osx_arm64 78736bf48c045548444dd31ce8e5176dfbcb8df4eb58d8518ce93cb40c3a39bc https://extensions.duckdb.org/v2.0.0/osx_arm64/ducklake.duckdb_extension.gz
+ducklake windows_amd64 7911b129dc10b725c7d8ba59b840f5dadf64622f751ebed250aa9d28242b1bbf https://extensions.duckdb.org/v2.0.0/windows_amd64/ducklake.duckdb_extension.gz
+sqlite_scanner linux_amd64 0000000000000000000000000000000000000000000000000000000000000000 https://extensions.duckdb.org/v2.0.0/linux_amd64/sqlite_scanner.duckdb_extension.gz
+sqlite_scanner osx_amd64 0000000000000000000000000000000000000000000000000000000000000000 https://extensions.duckdb.org/v2.0.0/osx_amd64/sqlite_scanner.duckdb_extension.gz
+sqlite_scanner osx_arm64 0000000000000000000000000000000000000000000000000000000000000000 https://extensions.duckdb.org/v2.0.0/osx_arm64/sqlite_scanner.duckdb_extension.gz
+sqlite_scanner windows_amd64 0000000000000000000000000000000000000000000000000000000000000000 https://extensions.duckdb.org/v2.0.0/windows_amd64/sqlite_scanner.duckdb_extension.gz
