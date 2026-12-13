@@ -65,7 +65,13 @@ pub fn write_ducklake(
     script: &str,
 ) -> Result<u64, FixtureError> {
     let location = format!("ducklake:{}", metadata.to_string_lossy());
-    write_catalog(&location, data_path, extension_directory, &[DUCKLAKE], script)
+    write_catalog(
+        &location,
+        data_path,
+        extension_directory,
+        &[DUCKLAKE],
+        script,
+    )
 }
 
 /// [`write_ducklake`] for a catalog whose metadata file is the `SQLite` file `metadata`,

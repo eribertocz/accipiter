@@ -40,7 +40,10 @@ fn version(source: &str, version: &str) -> DataVersion {
 
 #[test]
 fn exd_2_4_a_local_file_catalog_with_local_or_absent_data_is_read() {
-    for location in ["ducklake:/lake/gold.ducklake", "ducklake:sqlite:/lake/gold.sqlite"] {
+    for location in [
+        "ducklake:/lake/gold.ducklake",
+        "ducklake:sqlite:/lake/gold.sqlite",
+    ] {
         for data_path in [None, Some("/lake/files/"), Some("relative/files")] {
             let table = table("gold.main.orders", catalog(location, "12", data_path));
             assert_eq!(
@@ -76,7 +79,10 @@ fn exd_2_4_other_catalog_forms_are_not_supported() {
         ("ducklake:s3://bucket/gold.ducklake", None),
         ("ducklake:sqlite:s3://bucket/gold.sqlite", None),
         ("ducklake:/lake/gold.ducklake", Some("s3://bucket/files/")),
-        ("ducklake:sqlite:/lake/gold.sqlite", Some("s3://bucket/files/")),
+        (
+            "ducklake:sqlite:/lake/gold.sqlite",
+            Some("s3://bucket/files/"),
+        ),
         ("ducklake:", None),
         ("ducklake:sqlite:", None),
         ("/lake/gold.ducklake", None),

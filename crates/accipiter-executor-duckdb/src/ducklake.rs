@@ -37,10 +37,12 @@ pub enum MetadataFormat {
 #[must_use]
 pub fn metadata_file(location: &str) -> Option<(&str, MetadataFormat)> {
     let file = location.strip_prefix(PREFIX)?;
-    Some(file.strip_prefix(SQLITE).map_or(
-        (file, MetadataFormat::DuckDb),
-        |file| (file, MetadataFormat::Sqlite),
-    ))
+    Some(
+        file.strip_prefix(SQLITE)
+            .map_or((file, MetadataFormat::DuckDb), |file| {
+                (file, MetadataFormat::Sqlite)
+            }),
+    )
 }
 
 /// The snapshot the catalog of the `DuckLake` table `table` is attached at (EXD-4.5).

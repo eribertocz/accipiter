@@ -187,12 +187,8 @@ fn exd_3_5a_the_extension_files_are_held_in_the_extension_directory_of_the_proce
     assert!(file.is_file());
     assert!(SQLITE.path_in(&directory).is_file());
     assert_eq!(fs::read_dir(&directory).unwrap().count(), 2);
-    assert_eq!(
-        fs::read_dir(preparation.temporary_directory())
-            .unwrap()
-            .count(),
-        0
-    );
+    let temporary = fs::read_dir(preparation.temporary_directory()).unwrap();
+    assert_eq!(temporary.count(), 0);
     extension_directory::sweep(preparation.extension_root()).unwrap();
     assert!(file.is_file());
     drop(engine);

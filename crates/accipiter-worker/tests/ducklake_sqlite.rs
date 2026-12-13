@@ -106,7 +106,10 @@ fn exd_2_4_a_sqlite_catalog_is_read_at_the_snapshot_of_the_manifest_after_a_late
     let (pool, _) = pool_of(declaration);
     for with_data_path in [true, false] {
         assert_eq!(
-            total(&pool, &context(vec![lake.orders(first_snapshot, with_data_path)])),
+            total(
+                &pool,
+                &context(vec![lake.orders(first_snapshot, with_data_path)])
+            ),
             Ok(3),
             "data path given: {with_data_path}"
         );
@@ -169,7 +172,10 @@ fn exd_4_5_a_sqlite_catalog_whose_file_is_not_sqlite_is_an_engine_mismatch() {
     .unwrap();
     let (pool, _) = pool_of(declaration);
     assert_eq!(
-        total(&pool, &context(vec![sqlite_table(&metadata, snapshot, None)])),
+        total(
+            &pool,
+            &context(vec![sqlite_table(&metadata, snapshot, None)])
+        ),
         Err(ExecutionError::SourceEngineMismatch)
     );
 }
