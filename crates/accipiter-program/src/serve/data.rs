@@ -240,24 +240,44 @@ const fn second_approver(startup: &StartupSettings) -> SecondApprover {
 /// The executors and the pool of their worker processes, which `/readyz` asks (API-9.2).
 type Executors = (Vec<Arc<dyn Executor>>, Option<Arc<WorkerPool>>);
 
-/// The executor of the worker processes and its pool. Its processes start prepared for the
-/// publication adopted at start-up, or for none when none is adopted yet, and each request reads
-/// the adopted publication it pinned, whichever it is (EXD-4.8, LIM-5.5). With the engine in the
-/// main process, which no executor of 0.3.0 offers, there is none: data requests then answer
-/// `ACC_REC_NO_EXECUTOR`, and readiness asks no worker (API-9.2a).
+/// The executor of the worker processes and its pool. With a publication adopted at start-up,
+/// its processes start now, prepared for that publication, and `/readyz` asks them (API-9.2);
+/// without one, they start at the first execution, so that a publication adopted later is served
+/// (EXD-4.8, API-9.2a). Each request reads the adopted publication it pinned, whichever it is
+/// (LIM-5.5). With the engine in the main process, which no executor of 0.3.0 offers, there is
+/// none: data requests then answer `ACC_REC_NO_EXECUTOR`.
 fn executors(inputs: &DataInputs<'_>, clock: &Arc<dyn Clock>) -> Result<Executors, ServeFailure> {
     if inputs.executor.mode() != ExecutorMode::Workers {
         return Ok((Vec::new(), None));
     }
-    let locations = match inputs.publications.offered() {
-        Some(offered) => {
-            Publication::from_manifest(offered.manifest_id.as_str(), &offered.manifest())
-                .ok_or(ServeFailure::PublicationUnreadable)?
-                .readable_locations()
-        }
-        None => BTreeSet::new(),
+    let sources = inputs.startup.sources.clone();
+    let Some(offered) = inputs.publications.offered() else {
+        let declaration = pool_declaration(inputs, BTreeSet::new());
+        let directories = Arc::new(PlatformDirectoryCheck);
+        let executor = PoolExecutor::deferred(
+            declaration,
+            directories,
+            Arc::clone(clock),
+            sources,
+            Arc::new(NoTableKeys),
+        );
+        return Ok((vec![Arc::new(executor)], None));
     };
-    let declaration = PoolDeclaration {
+    let locations = Publication::from_manifest(offered.manifest_id.as_str(), &offered.manifest())
+        .ok_or(ServeFailure::PublicationUnreadable)?
+        .readable_locations();
+    let declaration = pool_declaration(inputs, locations);
+    let pool = WorkerPool::start(declaration, &PlatformDirectoryCheck, Arc::clone(clock))
+        .map(Arc::new)
+        .map_err(|_| ServeFailure::WorkersUnavailable)?;
+    let executor = PoolExecutor::new(Arc::clone(&pool), sources, Arc::new(NoTableKeys));
+    Ok((vec![Arc::new(executor)], Some(pool)))
+}
+
+/// The declaration of the worker processes of the lane, prepared for `locations` (EXD-3.1,
+/// EXD-3.2).
+fn pool_declaration(inputs: &DataInputs<'_>, locations: BTreeSet<String>) -> PoolDeclaration {
+    PoolDeclaration {
         program: inputs.worker.clone(),
         workers: inputs.startup.workers,
         resources: lane_resources(inputs),
@@ -265,16 +285,7 @@ fn executors(inputs: &DataInputs<'_>, clock: &Arc<dyn Clock>) -> Result<Executor
         source_locations: locations.into_iter().collect(),
         recycling: inputs.executor.recycling(),
         cancel_grace: inputs.executor.cancel_grace(),
-    };
-    let pool = WorkerPool::start(declaration, &PlatformDirectoryCheck, Arc::clone(clock))
-        .map(Arc::new)
-        .map_err(|_| ServeFailure::WorkersUnavailable)?;
-    let executor = PoolExecutor::new(
-        Arc::clone(&pool),
-        inputs.startup.sources.clone(),
-        Arc::new(NoTableKeys),
-    );
-    Ok((vec![Arc::new(executor)], Some(pool)))
+    }
 }
 
 /// The resources of one worker process of the lane (EXD-3.1).
