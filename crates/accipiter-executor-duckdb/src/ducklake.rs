@@ -78,7 +78,7 @@ fn is_local_file_catalog(location: &str) -> bool {
     metadata_file(location).is_some_and(|(file, format)| {
         !file.is_empty()
             && !file.contains(REMOTE)
-            && !(format == MetadataFormat::DuckDb && file.starts_with(POSTGRES))
+            && (format == MetadataFormat::Sqlite || !file.starts_with(POSTGRES))
     })
 }
 
