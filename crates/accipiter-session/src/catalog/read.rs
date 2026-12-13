@@ -3,13 +3,14 @@
 
 use accipiter_contracts::Timestamp;
 use accipiter_ports::{
-    CatalogDocuments, ManifestId, ObjectKey, ReadOnlyStore, StoreError, UtcTimestamp,
+    AdoptedPublication, CatalogDocuments, ManifestId, ObjectKey, PublicationManifest,
+    PublishedTable, ReadOnlyStore, StoreError, UtcTimestamp,
 };
 use serde_json::Value;
 
 use super::keys::{self, DocumentKind, MergusEnvironment};
 use super::schema::{MANIFEST, POINTER, matches};
-use super::tables::{ManifestTable, readable_until, tables};
+use super::tables::{readable_until, tables};
 use crate::failure::AdoptionFailure;
 
 /// A publication read whole from the Mergus catalog, not yet adopted.
@@ -24,14 +25,31 @@ pub struct Publication {
     /// `readable_until`: the end of its rollback window (MG-REQ-0255, EXD-4.7).
     pub readable_until: UtcTimestamp,
     /// Its tables, as the manifest states them (MG-REQ-0253, EXD-4).
-    pub tables: Vec<ManifestTable>,
+    pub tables: Vec<PublishedTable>,
 }
 
 impl Publication {
     /// Whether a table of its manifest is a live table (SES-5.1, SES-8.1).
     #[must_use]
     pub fn has_live_tables(&self) -> bool {
-        self.tables.iter().any(|table| table.live)
+        self.tables.iter().any(PublishedTable::is_live_table)
+    }
+
+    /// What its manifest states, as a request and its receipt read it (RCP-2.3 to RCP-2.8).
+    #[must_use]
+    pub fn manifest(&self) -> PublicationManifest {
+        PublicationManifest {
+            published_at: self.published_at.clone(),
+            readable_until: self.readable_until,
+            tables: self.tables.clone(),
+        }
+    }
+
+    /// The publication as a request pins it, adopted at `adopted_at`, with its manifest facts.
+    #[must_use]
+    pub fn adopted(&self, adopted_at: UtcTimestamp) -> AdoptedPublication {
+        AdoptedPublication::new(self.manifest_id.clone(), adopted_at, self.catalog.clone())
+            .with_manifest(self.manifest())
     }
 }
 
@@ -41,7 +59,7 @@ struct ManifestContents {
     state: ObjectKey,
     published_at: Timestamp,
     readable_until: UtcTimestamp,
-    tables: Vec<ManifestTable>,
+    tables: Vec<PublishedTable>,
 }
 
 /// Reads the publication the pointer of `environment` names from `catalog`: the pointer, then

@@ -4,6 +4,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use accipiter_contracts::codes::ErrorCode;
 use accipiter_ports::{EngineDetail, Execution, ExecutionFailure, Executor};
 use arrow::array::RecordBatch;
 
@@ -17,29 +18,26 @@ use crate::request::ExecutionRequest;
 /// The dialect of the plans this executor runs.
 const DIALECT: &str = "duckdb";
 
-/// The `DuckDB` executor of one lane, over its worker processes, for the publication adopted
-/// at start-up.
+/// The `DuckDB` executor of one lane, over its worker processes. Each execution reads the
+/// publication its request pinned, whichever adopted publication it is (EXD-4.8, PRI-8).
 #[derive(Debug)]
 pub struct PoolExecutor {
     pool: Arc<WorkerPool>,
-    publication: Publication,
     data_sources: BTreeSet<String>,
     keys: Arc<dyn SourceKeys>,
 }
 
 impl PoolExecutor {
     /// The executor that runs, in the processes of `pool`, the plans over one of
-    /// `data_sources`, reading the tables of `publication` with the keys of `keys`.
+    /// `data_sources`, reading the tables of the pinned publication with the keys of `keys`.
     #[must_use]
     pub const fn new(
         pool: Arc<WorkerPool>,
-        publication: Publication,
         data_sources: BTreeSet<String>,
         keys: Arc<dyn SourceKeys>,
     ) -> Self {
         Self {
             pool,
-            publication,
             data_sources,
             keys,
         }
@@ -60,16 +58,18 @@ impl Executor for PoolExecutor {
         execution: &Execution<'_>,
         deliver: &mut dyn FnMut(RecordBatch),
     ) -> Result<(), ExecutionFailure> {
-        if execution.publication.manifest_id().as_str() != self.publication.id {
-            return Err(ExecutionFailure::Accipiter(
-                accipiter_contracts::codes::ErrorCode::ExdSourceUnavailable,
-            ));
-        }
+        let pinned = execution.publication;
+        let publication = pinned
+            .manifest()
+            .and_then(|manifest| {
+                Publication::from_manifest(pinned.manifest_id().as_str(), manifest)
+            })
+            .ok_or(ExecutionFailure::Accipiter(ErrorCode::Internal))?;
         let plan = ExecutablePlan::from_json(execution.plan.document.bytes())
             .map_err(|_| ExecutionFailure::ResultSchemaMismatch)?;
         let request = ExecutionRequest {
             plan: &plan,
-            publication: &self.publication,
+            publication: &publication,
             limits: execution.limits,
             cancellation: execution.cancellation,
             keys: self.keys.as_ref(),
@@ -100,7 +100,7 @@ fn failure(error: &ExecutionError) -> ExecutionFailure {
 
 #[cfg(test)]
 mod tests {
-    use accipiter_contracts::codes::{ErrorCode, ExecutionCode};
+    use accipiter_contracts::codes::ExecutionCode;
 
     use super::*;
     use crate::failure::RuntimeCode;

@@ -73,5 +73,8 @@ max_bytes = "100GB"
 [receipts]
 signing_key = "secret:accipiter_receipt_key"
 
+[audit]
+retention_days = 1825
+
 [sessions]
 signing_key = "secret:accipiter_session_key"

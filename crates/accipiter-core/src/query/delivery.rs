@@ -3,6 +3,7 @@
 //! status of the request and watching its cancellation mark (API-6.1, API-6.2).
 
 mod passage;
+mod retry;
 mod watch;
 
 use std::sync::Arc;
@@ -12,13 +13,14 @@ use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_ports::{
     AuditEvent, Cancellation, CancelledBy, Execution, ExecutionFailure, ReceiptFacts,
-    ReceiptFailure, RequestEnd, RequestOutcome, ResultSummary, Status, UtcTimestamp,
+    ReceiptFailure, RequestEnd, RequestOutcome, ResultFingerprinter, ResultSummary, Status,
+    UtcTimestamp,
 };
 use tokio::sync::mpsc;
 
 use super::admission::{Admitted, Started};
 use super::progress::Progress;
-use super::stream::{ResultItem, ResultStream};
+use super::stream::{ResultColumns, ResultItem, ResultStream};
 use super::timings::{Stage, StageTimer};
 use super::{DataComponents, failures, records};
 use passage::Passage;
@@ -45,61 +47,147 @@ pub(super) fn start(
 ) -> ResultStream {
     let (items, receiver) = mpsc::channel(CHANNEL_CAPACITY);
     let cancellation = Cancellation::default();
+    let columns = ResultColumns::new(started.admitted.plan.facts.result_schema.clone());
     let stream = ResultStream::new(
         started.admitted.received.request_id,
-        started.admitted.plan.facts.result_schema.clone(),
+        columns.clone(),
         receiver,
         cancellation.clone(),
     );
-    tokio::spawn(deliver(components, started, progress, items, cancellation));
+    let output = Output {
+        items,
+        columns,
+        cancellation,
+    };
+    tokio::spawn(deliver(components, started, progress, output));
     stream
+}
+
+/// Where a delivery writes: the items of its stream, its columns and its cancellation.
+struct Output {
+    items: mpsc::Sender<ResultItem>,
+    columns: ResultColumns,
+    cancellation: Cancellation,
 }
 
 async fn deliver(
     components: Arc<DataComponents>,
     started: Started,
     mut progress: Progress,
-    items: mpsc::Sender<ResultItem>,
-    cancellation: Cancellation,
+    output: Output,
 ) {
+    let Output {
+        items,
+        columns,
+        cancellation,
+    } = output;
     let Started {
-        admitted: started,
+        admitted,
         fingerprinter,
         slot,
     } = started;
-    let request_id = started.received.request_id;
     let watch = MarkWatch::start(
         Arc::clone(&components.statuses),
-        request_id,
+        admitted.received.request_id,
         cancellation.clone(),
     );
-    let mut passage = Passage::new(fingerprinter, &started, cancellation.clone());
-    let stage = timed(&components, &started, Stage::Execute);
-    let outcome = pass(&started, &mut passage, &mut progress, &items, cancellation).await;
-    drop(stage);
-    watch.stop();
-    let computed_at = components.clock.now_utc();
-    let ending = match passage.ending(outcome, request_id) {
-        Ending::Complete => passage.flush(&items).await,
-        other => other,
-    };
-    progress
-        .delivered(passage.sent_rows(), passage.sent_bytes())
-        .await;
-    let final_outcome = match ending {
-        Ending::Complete => complete(&components, &started, &passage, computed_at, &items).await,
-        Ending::Failed(document) => failed(&components, &started, document, &items).await,
-        Ending::Cancelled => {
-            let by = if passage.client_gone() {
-                CancelledBy::Client
-            } else {
-                watch.marked_by().unwrap_or(CancelledBy::Client)
-            };
-            cancelled(&components, &started, by, &items).await
+    let mut attempt = (admitted, fingerprinter);
+    let final_outcome = loop {
+        let (admitted, fingerprinter) = attempt;
+        let run = Run {
+            components: &components,
+            items: &items,
+            cancellation: &cancellation,
+            watch: &watch,
+        };
+        match run.attempt(admitted, fingerprinter, &mut progress).await {
+            Attempted::Ended(outcome) => break outcome,
+            Attempted::Expired(previous) => {
+                match retry::readmit(&components, &previous, &items).await {
+                    Ok(next) => {
+                        columns.replace(next.0.plan.facts.result_schema.clone());
+                        attempt = next;
+                    }
+                    Err(outcome) => break outcome,
+                }
+            }
         }
     };
+    watch.stop();
     drop(slot);
     progress.end(final_outcome).await;
+}
+
+/// How one attempt of a request ended.
+enum Attempted {
+    /// The request ended with this outcome.
+    Ended(RequestOutcome),
+    /// The attempt ended with `ACC_EXD_VERSION_EXPIRED`, its end record is written, and the
+    /// request is retried once (SES-7.5).
+    Expired(Box<Admitted>),
+}
+
+/// What every attempt of one delivery shares.
+struct Run<'a> {
+    components: &'a Arc<DataComponents>,
+    items: &'a mpsc::Sender<ResultItem>,
+    cancellation: &'a Cancellation,
+    watch: &'a MarkWatch,
+}
+
+impl Run<'_> {
+    /// Executes `started`, passes its batches and ends it: with its receipt, its error, its
+    /// cancellation, or a retry (SES-7.4, SES-7.5).
+    async fn attempt(
+        &self,
+        started: Admitted,
+        fingerprinter: Box<dyn ResultFingerprinter>,
+        progress: &mut Progress,
+    ) -> Attempted {
+        let components = self.components.as_ref();
+        let items = self.items;
+        let request_id = started.received.request_id;
+        let mut passage = Passage::new(fingerprinter, &started, self.cancellation.clone());
+        let stage = timed(components, &started, Stage::Execute);
+        let outcome = pass(
+            &started,
+            &mut passage,
+            progress,
+            items,
+            self.cancellation.clone(),
+        )
+        .await;
+        drop(stage);
+        let outcome = match retry::after_expiry(components, &started, &passage, outcome) {
+            retry::Expiry::Retry => {
+                let document = failures::code(ErrorCode::ExdVersionExpired, request_id);
+                let status = records::error_status(&document);
+                let _ = components.audit.record(&end(&started, status, None)).await;
+                return Attempted::Expired(Box::new(started));
+            }
+            retry::Expiry::Keep(outcome) => outcome,
+        };
+        let computed_at = components.clock.now_utc();
+        let ending = match passage.ending(outcome, request_id) {
+            Ending::Complete => passage.flush(items).await,
+            other => other,
+        };
+        progress
+            .delivered(passage.sent_rows(), passage.sent_bytes())
+            .await;
+        Attempted::Ended(match ending {
+            Ending::Complete => complete(components, &started, &passage, computed_at, items).await,
+            Ending::Failed(document) => failed(components, &started, document, items).await,
+            Ending::Cancelled => {
+                let by = if passage.client_gone() {
+                    CancelledBy::Client
+                } else {
+                    self.watch.marked_by().unwrap_or(CancelledBy::Client)
+                };
+                cancelled(components, &started, by, items).await
+            }
+        })
+    }
 }
 
 /// Runs the execution of `started` and passes its batches through `passage`, keeping
@@ -195,22 +283,9 @@ async fn complete(
     items: &mpsc::Sender<ResultItem>,
 ) -> RequestOutcome {
     let request_id = started.received.request_id;
-    let facts = &started.plan.facts;
-    let receipt_facts = ReceiptFacts {
-        request_id,
-        computed_at,
-        delivered_at: components.clock.now_utc(),
-        model: started.pinned.model.clone(),
-        manifest_id: started.pinned.manifest_id.clone(),
-        tables_read: facts.tables_read.clone(),
-        reference_time: started.pinned.reference_time.clone(),
-        time_zone: started.pinned.time_zone.clone(),
-        columns: facts.columns.clone(),
-        rows: passage.rows(),
-        fingerprint: passage.fingerprint(),
-        dialect: facts.dialect.clone(),
-        engine_version: started.executor.engine_version().to_owned(),
-        start_record: started.start_record.clone(),
+    let Some(receipt_facts) = receipt_facts(components, started, passage, computed_at) else {
+        let document = failures::code(ErrorCode::Internal, request_id);
+        return failed(components, started, document, items).await;
     };
     let receipt = match sign(components, started, &receipt_facts).await {
         Ok(receipt) => receipt,
@@ -241,6 +316,49 @@ async fn complete(
     };
     let _ = items.send(item).await;
     outcome
+}
+
+/// What the receipt of the complete result of `started` states (RCP-2.1): what was pinned, with
+/// the facts of its manifest; `None` for a publication without them.
+fn receipt_facts(
+    components: &DataComponents,
+    started: &Admitted,
+    passage: &Passage,
+    computed_at: UtcTimestamp,
+) -> Option<ReceiptFacts> {
+    let facts = &started.plan.facts;
+    let manifest = started.publication.manifest()?;
+    Some(ReceiptFacts {
+        request_id: started.received.request_id,
+        session_id: started.pinned.session_id.clone(),
+        past_session: started.pinned.past_session,
+        computed_at,
+        delivered_at: components.clock.now_utc(),
+        model: started.pinned.model.clone(),
+        manifest_id: started.pinned.manifest_id.clone(),
+        published_at: manifest.published_at.clone(),
+        readable_until: manifest.readable_until,
+        retention_ends_at: retention_end(started, components.audit_retention_days),
+        tables_read: manifest.tables_read(&facts.tables_read).cloned().collect(),
+        reference_time: started.pinned.reference_time.clone(),
+        time_zone: started.pinned.time_zone.clone(),
+        columns: facts.columns.clone(),
+        rows: passage.rows(),
+        fingerprint: passage.fingerprint(),
+        dialect: facts.dialect.clone(),
+        engine_version: started.executor.engine_version().to_owned(),
+        start_record: started.start_record.clone(),
+    })
+}
+
+/// The end of the retention of the audit log for the start record of `started` (RCP-2.8): the
+/// start of its period, 00:00:00Z of the UTC day of its instant, plus `days` days of 86400 s
+/// (decision 0101).
+fn retention_end(started: &Admitted, days: std::num::NonZeroU32) -> UtcTimestamp {
+    const DAY: i128 = 86_400 * 1_000_000_000;
+    let instant = started.start_record.recorded_at.unix_nanoseconds();
+    let period_start = instant.div_euclid(DAY) * DAY;
+    UtcTimestamp::from_unix_nanoseconds(period_start + i128::from(days.get()) * DAY)
 }
 
 /// Stage 8: the receipt of `facts`, timed (AUD-3.1).

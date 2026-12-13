@@ -1,7 +1,11 @@
 //! The instants a receipt and its keys state: RFC 3339 in UTC with microseconds, the form of the
 //! example of `contracts/receipt.md`.
 
+mod instant;
+
 use accipiter_ports::UtcTimestamp;
+
+pub(crate) use instant::parse_rfc3339;
 
 const NANOSECONDS_PER_MICROSECOND: i128 = 1_000;
 const MICROSECONDS_PER_SECOND: i128 = 1_000_000;

@@ -163,6 +163,8 @@ client_codes! {
         "The receipt does not exist.";
     RecRequestNotFound => "ACC_REC_REQUEST_NOT_FOUND", NotFound,
         "The request does not exist.";
+    RecSessionConflict => "ACC_REC_SESSION_CONFLICT", InvalidRequest,
+        "The reference time or time zone of the request differs from that of its session.";
     SesTicketInvalid => "ACC_SES_TICKET_INVALID", InvalidRequest,
         "The session ticket is not valid.";
     SesExpired => "ACC_SES_EXPIRED", Gone,

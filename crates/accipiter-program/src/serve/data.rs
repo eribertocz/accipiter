@@ -3,25 +3,23 @@
 //! the receipt component, the audit log, the kept receipts and the statuses of the requests, all
 //! over the declared places (OPS-1.1, OPS-2, API-4.2, API-6). The audit log and the model
 //! registry come first, so that the first adoption validates the active model and records its
-//! failure (SES-6.2, SES-6.4); the executors and the receipts are built over the publication it
-//! adopted. The list of time zones is read from a worker process before the worker processes
+//! failure (SES-6.2, SES-6.4). The executor and the receipts read the publication each request
+//! pinned, whichever adopted publication it is (EXD-4.8, REC-5.4); the worker processes start
+//! prepared for the publication adopted at start-up. The list of time zones is read from a worker process before the worker processes
 //! of the lane start, whether or not a publication was adopted (SES-3.3).
 
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use accipiter_audit::AuditLog;
-use accipiter_contracts::NonEmptyText;
 use accipiter_core::interfaces::{
     ActiveModels, AuditTrail, CurrentPublication, Executor, PortFuture, PublicationState,
     ReadinessProbe, ReceiptIssuer,
 };
 use accipiter_core::{Clock, DataComponents, SystemClock, SystemRandomness};
 use accipiter_executor_duckdb::{
-    DucklakeCatalog, ExecutorMode, ExecutorSettings, LaneResources, PinKind, PoolDeclaration,
-    PoolExecutor, Publication, PublishedTable, SecretText, SourceKeys, TimeZoneReading, WorkerPool,
-    read_time_zone_names,
+    ExecutorMode, ExecutorSettings, LaneResources, PoolDeclaration, PoolExecutor, Publication,
+    SecretText, SourceKeys, TimeZoneReading, WorkerPool, read_time_zone_names,
 };
 use accipiter_limits::{LaneLimits, Limits};
 use accipiter_ports::{ModelVersions, TimeZoneNames, TimeZonesUnavailable};
@@ -133,6 +131,7 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataComponent
         statuses: Arc::new(DurableRequestStatuses::new(durable)),
         sessions,
         business_time_zone: inputs.startup.business_time_zone.clone(),
+        audit_retention_days: inputs.startup.audit_retention_days,
         readiness,
     })
 }
@@ -209,13 +208,13 @@ impl ReadinessProbe for SigningKeyHeld {
     }
 }
 
-/// The receipt component, with the receipt signing key read from the secrets directory; without
-/// an adopted publication, receipts that no data request reaches, and still the receipt keys
-/// (RCP-4.3).
+/// The receipt component, with the receipt signing key read from the secrets directory. It states
+/// the publication each request pinned, and still publishes the receipt keys without an adopted
+/// publication (RCP-4.3).
 ///
 /// # Errors
 ///
-/// [`ServeFailure`] when the key cannot be read or the publication cannot be stated.
+/// [`ServeFailure`] when the key cannot be read.
 fn receipts(inputs: &DataInputs<'_>) -> Result<Arc<dyn ReceiptIssuer>, ServeFailure> {
     let signing_key = inputs
         .secrets
@@ -225,17 +224,7 @@ fn receipts(inputs: &DataInputs<'_>) -> Result<Arc<dyn ReceiptIssuer>, ServeFail
         ReceiptKey::from_pkcs8(signing_key.pkcs8()).map_err(|_| ServeFailure::SecretInvalid)?;
     drop(signing_key);
     let signer = ReceiptSigner::new(key, inputs.places.durable(), SystemClock::new());
-    Ok(match inputs.publications.offered() {
-        Some(offered) => {
-            let publication = accipiter_receipt::Publication {
-                manifest_id: NonEmptyText::try_from(offered.manifest_id.as_str().to_owned())
-                    .map_err(|_| ServeFailure::PublicationUnreadable)?,
-                published_at: offered.published_at.clone(),
-            };
-            Arc::new(ReceiptComponent::new(signer, publication))
-        }
-        None => Arc::new(ReceiptComponent::without_publication(signer)),
-    })
+    Ok(Arc::new(ReceiptComponent::new(signer)))
 }
 
 /// Whether a model needs a second approver, as the configuration declares it (ADM-3).
@@ -250,10 +239,12 @@ const fn second_approver(startup: &StartupSettings) -> SecondApprover {
 /// The executors and the pool of their worker processes, which `/readyz` asks (API-9.2).
 type Executors = (Vec<Arc<dyn Executor>>, Option<Arc<WorkerPool>>);
 
-/// The executor of the worker processes, over the adopted publication, and its pool. Without a
-/// publication, or with the engine in the main process, which no executor of 0.3.0 offers,
-/// there is none: data requests then answer `ACC_REC_NO_DATA_PUBLICATION` or
-/// `ACC_REC_NO_EXECUTOR`, and readiness asks no worker (API-9.2a).
+/// The executor of the worker processes and its pool, whose processes start prepared for the
+/// publication adopted at start-up and read, for each request, the publication it pinned
+/// (EXD-4.8). Without a publication at start-up, or with the engine in the main process, which
+/// no executor of 0.3.0 offers, there is none: data requests then answer
+/// `ACC_REC_NO_DATA_PUBLICATION` or `ACC_REC_NO_EXECUTOR`, and readiness asks no worker
+/// (API-9.2a).
 fn executors(inputs: &DataInputs<'_>, clock: &Arc<dyn Clock>) -> Result<Executors, ServeFailure> {
     let (Some(offered), PublicationState::Adopted(_)) =
         (inputs.publications.offered(), inputs.publications.state())
@@ -263,17 +254,9 @@ fn executors(inputs: &DataInputs<'_>, clock: &Arc<dyn Clock>) -> Result<Executor
     if inputs.executor.mode() != ExecutorMode::Workers {
         return Ok((Vec::new(), None));
     }
-    let publication = Publication {
-        id: offered.manifest_id.as_str().to_owned(),
-        readable_until: offered.readable_until,
-        tables: offered.tables.iter().map(published_table).collect(),
-    };
-    let locations: BTreeSet<String> = publication
-        .tables
-        .iter()
-        .flat_map(PublishedTable::read_paths)
-        .map(readable_location)
-        .collect();
+    let publication = Publication::from_manifest(offered.manifest_id.as_str(), &offered.manifest())
+        .ok_or(ServeFailure::PublicationUnreadable)?;
+    let locations = publication.readable_locations();
     let declaration = PoolDeclaration {
         program: inputs.worker.clone(),
         workers: inputs.startup.workers,
@@ -288,7 +271,6 @@ fn executors(inputs: &DataInputs<'_>, clock: &Arc<dyn Clock>) -> Result<Executor
         .map_err(|_| ServeFailure::WorkersUnavailable)?;
     let executor = PoolExecutor::new(
         Arc::clone(&pool),
-        publication,
         inputs.startup.sources.clone(),
         Arc::new(NoTableKeys),
     );
@@ -319,49 +301,6 @@ async fn time_zones(inputs: &DataInputs<'_>, clock: &Arc<dyn Clock>) -> Arc<dyn 
             .map_err(|_| TimeZonesUnavailable)
     };
     Arc::new(ReadOnceTimeZones::start(Arc::new(read)).await)
-}
-
-/// What a worker process may read for a path a table is read from (EXD-3.2): a remote prefix as
-/// it is; a local path, which names the file of a `DuckDB` table or the metadata file of a
-/// `DuckLake` catalog, through the directory that holds it.
-fn readable_location(location: &str) -> String {
-    if location.contains("://") {
-        return location.to_owned();
-    }
-    Path::new(location).parent().map_or_else(
-        || location.to_owned(),
-        |parent| parent.to_string_lossy().into_owned(),
-    )
-}
-
-/// A table of the manifest as the executor reads it, with the catalog of its location. The
-/// pinned Mergus schema has no `data_path`, so the catalog has none and the data path of its
-/// metadata applies (EXD-4.5).
-pub fn published_table(table: &accipiter_session::ManifestTable) -> PublishedTable {
-    use accipiter_session::PinKind as Stated;
-    PublishedTable {
-        physical: table.physical.clone(),
-        engine: table.engine.clone(),
-        location: table.location.clone(),
-        encrypted: table.encrypted,
-        pin: match table.pin {
-            Stated::DucklakeSnapshot => PinKind::DucklakeSnapshot,
-            Stated::IcebergSnapshot => PinKind::IcebergSnapshot,
-            Stated::DeltaVersion => PinKind::DeltaVersion,
-            Stated::ParquetFiles => PinKind::ParquetFiles,
-            Stated::Connect => PinKind::Connect,
-            Stated::OtherEngineTable => PinKind::OtherEngineTable,
-            Stated::Live => PinKind::Live,
-        },
-        snapshot_id: table.snapshot_id.clone(),
-        data_token: table.data_token.clone(),
-        catalog: table.catalog.as_ref().map(|catalog| DucklakeCatalog {
-            engine: catalog.engine.clone(),
-            location: catalog.location.clone(),
-            snapshot_id: catalog.snapshot_id.clone(),
-            data_path: None,
-        }),
-    }
 }
 
 /// No key of an encrypted table: 0.3.0 declares none, so an encrypted table is a source that

@@ -19,17 +19,13 @@ pub(crate) struct EncodeError;
 
 /// The writer of one Arrow IPC stream, which hands over its bytes as they are written.
 pub(crate) struct ArrowEncoder {
-    columns: Vec<ResultColumn>,
     writer: Option<StreamWriter<Vec<u8>>>,
 }
 
 impl ArrowEncoder {
-    /// The writer of a result with the columns `columns`.
-    pub(crate) const fn new(columns: Vec<ResultColumn>) -> Self {
-        Self {
-            columns,
-            writer: None,
-        }
+    /// The writer of a result, which writes no byte before its first batch or its end.
+    pub(crate) const fn new() -> Self {
+        Self { writer: None }
     }
 
     /// The bytes of `batch`, preceded by the schema when it is the first.
@@ -43,11 +39,11 @@ impl ArrowEncoder {
         Ok(std::mem::take(writer.get_mut()))
     }
 
-    /// The last bytes of a complete result: the schema if no batch came, then the end-of-stream
-    /// marker.
-    pub(crate) fn finish(&mut self) -> Result<Vec<u8>, EncodeError> {
+    /// The last bytes of a complete result: the schema of `columns`, the columns of the result
+    /// as they are when it ends, if no batch came, then the end-of-stream marker.
+    pub(crate) fn finish(&mut self, columns: &[ResultColumn]) -> Result<Vec<u8>, EncodeError> {
         if self.writer.is_none() {
-            let schema = schema(&self.columns)?;
+            let schema = schema(columns)?;
             self.writer =
                 Some(StreamWriter::try_new(Vec::new(), &schema).map_err(|_| EncodeError)?);
         }

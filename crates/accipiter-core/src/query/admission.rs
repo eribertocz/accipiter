@@ -1,22 +1,27 @@
 //! Stages 3 to 6 of a data request and its start record: limit, pin, compile, choose the
 //! executor, then record the start before anything executes (REC-4, REC-5, REC-6, REC-11.2).
+//!
+//! Stages 4 to 6 and the start record are [`prepare`], which the retry of a request without a
+//! ticket runs again with the turn of stage 3 it already holds (SES-7.5).
 
 use std::sync::Arc;
 
+use accipiter_contracts::RequestId;
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::common::ResultFormat;
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_contracts::documents::request::{Request, RequestForm};
 use accipiter_ports::{
-    ActiveModel, AdoptedPublication, AuditEvent, CompileFailure, CompileRequest, CompiledPlan,
-    ConcurrencySlot, ExecutionLimits, Executor, Form, Identity, LimitedUser, RecordPosition,
-    RequestContext, RequestOutcome, RequestStart, ResultFingerprinter,
+    AdoptedPublication, AuditEvent, CompileFailure, CompileRequest, CompiledPlan, ConcurrencySlot,
+    ExecutionLimits, Executor, Form, Identity, LimitedUser, RecordPosition, RequestContext,
+    RequestOutcome, RequestStart, ResultFingerprinter,
 };
 
+use super::pinning::{Pin, pin};
 use super::progress::Progress;
 use super::records::{self, PinnedFacts};
 use super::stream::ResultStream;
-use super::{QueryPath, Received, Stage, delivery, failures};
+use super::{DataComponents, QueryPath, Received, Stage, delivery, failures};
 
 /// A request that passed stages 3 to 6 and whose start record is written (REC-11.2).
 pub(super) struct Started {
@@ -31,6 +36,8 @@ pub(super) struct Started {
 /// What the delivery of a started request reads.
 pub(super) struct Admitted {
     pub(super) received: Received,
+    pub(super) identity: Identity,
+    pub(super) request: Arc<Request>,
     pub(super) context: RequestContext,
     pub(super) pinned: PinnedFacts,
     pub(super) publication: AdoptedPublication,
@@ -39,34 +46,65 @@ pub(super) struct Admitted {
     pub(super) limits: ExecutionLimits,
     pub(super) start_record: RecordPosition,
     pub(super) format: ResultFormat,
+    /// Whether this attempt may be retried under SES-7.5: the first attempt of a request
+    /// without a ticket.
+    pub(super) retriable: bool,
 }
 
-/// A request refused before it started: its error and the warnings of the compiler.
-struct Refusal {
-    document: Box<ErrorDocument>,
-    warnings: Vec<String>,
+/// Which attempt of a request is prepared (SES-7.5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Attempt {
+    /// The first attempt.
+    First,
+    /// The one retry of a request without a ticket.
+    Retry,
+}
+
+/// A request refused before it started: its error, the exact code of its end record when it
+/// differs from the code of the error (SES-2.6), and the warnings of the compiler.
+pub(super) struct Refusal {
+    pub(super) document: Box<ErrorDocument>,
+    pub(super) exact: Option<&'static str>,
+    pub(super) warnings: Vec<String>,
+}
+
+impl Refusal {
+    /// The refusal with the code `code`, whose end record carries `exact`.
+    pub(super) fn exactly(code: ErrorCode, exact: &'static str, request_id: RequestId) -> Self {
+        Self {
+            document: Box::new(failures::code(code, request_id)),
+            exact: (exact != code.text()).then_some(exact),
+            warnings: Vec::new(),
+        }
+    }
+
+    /// The end record of the refused request `received`, with `context`.
+    pub(super) fn record(&self, received: &Received, context: RequestContext) -> AuditEvent {
+        let status = match self.exact {
+            Some(exact) => accipiter_ports::Status::Error {
+                code: std::borrow::Cow::Borrowed(exact),
+            },
+            None => records::error_status(&self.document),
+        };
+        records::rejection(received, context, status, self.warnings.clone())
+    }
 }
 
 impl From<ErrorDocument> for Refusal {
     fn from(document: ErrorDocument) -> Self {
         Self {
             document: Box::new(document),
+            exact: None,
             warnings: Vec::new(),
         }
     }
 }
 
-/// A request pinned and compiled (stages 4 and 5).
-struct Compiled {
-    pinned: PinnedFacts,
-    publication: AdoptedPublication,
-    plan: CompiledPlan,
-}
-
 impl QueryPath {
     /// Runs `request` of the caller `identity`, already received and identified (stages 3 to
-    /// 10 of REC-4), whose status is kept from the start (API-6.1). The SQL and the parameters of the plan go to the executor unchanged
-    /// (REC-1.3); no field of the plan reaches the client (REC-6.5).
+    /// 10 of REC-4), whose status is kept from the start (API-6.1). The SQL and the parameters
+    /// of the plan go to the executor unchanged (REC-1.3); no field of the plan reaches the
+    /// client (REC-6.5).
     ///
     /// # Errors
     ///
@@ -78,19 +116,18 @@ impl QueryPath {
         identity: &Identity,
         request: &Request,
     ) -> Result<ResultStream, Box<ErrorDocument>> {
-        let context = records::context(received, Some(identity));
+        let mut context = records::context(received, Some(identity));
         let mut progress = Progress::new(&self.components, received.request_id, identity);
         progress.running().await;
-        match self.admit(received, identity, request, &context).await {
+        match self.admit(received, identity, request, &mut context).await {
             Ok(started) => Ok(delivery::start(
                 Arc::clone(&self.components),
                 started,
                 progress,
             )),
             Err(refusal) => {
-                let status = records::error_status(&refusal.document);
-                let event = records::rejection(received, context, status, refusal.warnings);
-                self.record_quietly(&event).await;
+                self.record_quietly(&refusal.record(received, context))
+                    .await;
                 progress
                     .end(RequestOutcome::Failed(refusal.document.clone()))
                     .await;
@@ -104,7 +141,7 @@ impl QueryPath {
         received: &Received,
         identity: &Identity,
         request: &Request,
-        context: &RequestContext,
+        context: &mut RequestContext,
     ) -> Result<Started, Refusal> {
         let request_id = received.request_id;
         let user = LimitedUser::of(identity);
@@ -117,138 +154,141 @@ impl QueryPath {
             .admit_concurrent(&user)
             .map_err(|rejection| failures::limit(rejection, request_id))?;
         drop(stage);
-        let compiled = self.pin_and_compile(received, identity, request).await?;
-        let facts = &compiled.plan.facts;
-        let executor = self
-            .components
-            .executors
-            .iter()
-            .find(|executor| executor.serves(&facts.dialect, &facts.data_source))
-            .cloned()
-            .ok_or_else(|| failures::code(ErrorCode::RecNoExecutor, request_id))?;
-        let fingerprinter = self
-            .components
-            .receipts
-            .fingerprinter(&facts.result_schema)
-            .map_err(|_| failures::schema_mismatch(request_id))?;
-        let execution_limits = limits.execution_limits(&user, facts.limits);
-        let start_record = self.record_start(context, request, &compiled).await?;
+        let request = Arc::new(request.clone());
+        let (admitted, fingerprinter) = prepare(
+            &self.components,
+            received,
+            identity,
+            &request,
+            context,
+            Attempt::First,
+        )
+        .await?;
         Ok(Started {
-            admitted: Admitted {
-                received: received.clone(),
-                context: context.clone(),
-                pinned: compiled.pinned,
-                publication: compiled.publication,
-                plan: compiled.plan,
-                executor,
-                limits: execution_limits,
-                start_record,
-                format: request.result_format.unwrap_or(ResultFormat::Arrow),
-            },
+            admitted,
             fingerprinter,
             slot,
         })
     }
+}
 
-    /// Stage 4, then stage 5: the active model and the publication are taken once, here, and
-    /// kept to the end (REC-5.2); the question goes to the compiler unchanged (REC-6.1).
-    async fn pin_and_compile(
-        &self,
-        received: &Received,
-        identity: &Identity,
-        request: &Request,
-    ) -> Result<Compiled, Refusal> {
-        let request_id = received.request_id;
-        let stage = self.time(received, Stage::Pin);
-        let (model, publication, pinned) = self.pin(received, request).await?;
-        drop(stage);
-        let stage = self.time(received, Stage::Compile);
-        let compiled = self.components.compiler.compile(&CompileRequest {
-            model: &model,
-            publication: &publication,
-            question: &request.form,
-            time_zone: &pinned.time_zone,
-            reference_time: &pinned.reference_time,
-            identity,
-        });
-        drop(stage);
-        match compiled {
-            Ok(plan) => Ok(Compiled {
-                pinned,
-                publication,
-                plan,
-            }),
-            Err(CompileFailure::Rejected {
-                diagnostics,
-                warnings,
-            }) => Err(Refusal {
-                document: Box::new(failures::compilation(&diagnostics, request_id)),
-                warnings,
-            }),
-            Err(CompileFailure::Internal) => {
-                Err(failures::code(ErrorCode::Internal, request_id).into())
-            }
+/// Stages 4 to 6 of `request` and its start record: pin, compile, choose the executor and
+/// write the start record before anything executes (REC-5, REC-6, REC-11.2). Once the pin is
+/// known, `context` carries the session of the ticket, if any, for every later record.
+///
+/// # Errors
+///
+/// The refusal of the first stage that fails.
+pub(super) async fn prepare(
+    components: &DataComponents,
+    received: &Received,
+    identity: &Identity,
+    request: &Arc<Request>,
+    context: &mut RequestContext,
+    attempt: Attempt,
+) -> Result<(Admitted, Box<dyn ResultFingerprinter>), Refusal> {
+    let request_id = received.request_id;
+    let stage = received.timings.start(Stage::Pin, &components.clock);
+    let pinned = pin(
+        components,
+        identity,
+        request,
+        received.received_at,
+        request_id,
+    )
+    .await?;
+    drop(stage);
+    context.session_id.clone_from(&pinned.facts.session_id);
+    let plan = compile(components, received, identity, request, &pinned)?;
+    let facts = &plan.facts;
+    let executor = components
+        .executors
+        .iter()
+        .find(|executor| executor.serves(&facts.dialect, &facts.data_source))
+        .cloned()
+        .ok_or_else(|| failures::code(ErrorCode::RecNoExecutor, request_id))?;
+    let fingerprinter = components
+        .receipts
+        .fingerprinter(&facts.result_schema)
+        .map_err(|_| failures::schema_mismatch(request_id))?;
+    let limits = components
+        .limits
+        .execution_limits(&LimitedUser::of(identity), facts.limits);
+    let start_record = record_start(components, context, request, &pinned.facts, &plan).await?;
+    let retriable = attempt == Attempt::First && pinned.facts.session_id.is_none();
+    let admitted = Admitted {
+        received: received.clone(),
+        identity: identity.clone(),
+        request: Arc::clone(request),
+        context: context.clone(),
+        pinned: pinned.facts,
+        publication: pinned.publication,
+        plan,
+        executor,
+        limits,
+        start_record,
+        format: request.result_format.unwrap_or(ResultFormat::Arrow),
+        retriable,
+    };
+    Ok((admitted, fingerprinter))
+}
+
+/// Stage 5: the question goes to the compiler unchanged, with what stage 4 pinned (REC-6.1).
+fn compile(
+    components: &DataComponents,
+    received: &Received,
+    identity: &Identity,
+    request: &Request,
+    pinned: &Pin,
+) -> Result<CompiledPlan, Refusal> {
+    let request_id = received.request_id;
+    let stage = received.timings.start(Stage::Compile, &components.clock);
+    let compiled = components.compiler.compile(&CompileRequest {
+        model: &pinned.model,
+        publication: &pinned.publication,
+        question: &request.form,
+        time_zone: &pinned.facts.time_zone,
+        reference_time: &pinned.facts.reference_time,
+        identity,
+    });
+    drop(stage);
+    match compiled {
+        Ok(plan) => Ok(plan),
+        Err(CompileFailure::Rejected {
+            diagnostics,
+            warnings,
+        }) => Err(Refusal {
+            document: Box::new(failures::compilation(&diagnostics, request_id)),
+            exact: None,
+            warnings,
+        }),
+        Err(CompileFailure::Internal) => {
+            Err(failures::code(ErrorCode::Internal, request_id).into())
         }
     }
+}
 
-    /// Stage 4: the active model and the publication offered now, the time zone and the
-    /// reference time (REC-5.2, REC-5.3, REC-2.6, REC-2.7).
-    async fn pin(
-        &self,
-        received: &Received,
-        request: &Request,
-    ) -> Result<(ActiveModel, AdoptedPublication, PinnedFacts), Refusal> {
-        let request_id = received.request_id;
-        let models = self
-            .components
-            .models
-            .active_model()
-            .await
-            .map_err(|error| failures::code(error.code(), request_id))?;
-        let model = models
-            .require()
-            .map_err(|code| failures::code(code, request_id))?
-            .clone();
-        let state = self.components.publication.current();
-        let publication = state
-            .require()
-            .map_err(|code| failures::code(code, request_id))?
-            .clone();
-        let pinned = PinnedFacts {
-            model: model.version().clone(),
-            manifest_id: publication.manifest_id().clone(),
-            time_zone: request.time_zone.as_ref().map_or_else(
-                || self.components.business_time_zone.clone(),
-                |zone| zone.as_str().to_owned(),
-            ),
-            reference_time: request.reference_time.as_ref().map_or_else(
-                || received.received_at.rfc3339_microseconds(),
-                |time| time.as_str().to_owned(),
-            ),
-        };
-        Ok((model, publication, pinned))
-    }
-
-    /// The start record: the identity, the request and what was pinned, written before
-    /// anything executes and before any data leaves (REC-11.2, REC-5.4, AUD-3.5).
-    async fn record_start(
-        &self,
-        context: &RequestContext,
-        request: &Request,
-        compiled: &Compiled,
-    ) -> Result<RecordPosition, Refusal> {
-        let event = AuditEvent::RequestStart(RequestStart {
-            context: context.clone(),
-            pinned: Some(records::pinned(&compiled.pinned)),
-            asked: Some(records::asked(&compiled.plan.facts, form_of(&request.form))),
-            plan: Some(records::plan(&compiled.plan.facts)),
-        });
-        self.components
-            .audit
-            .record(&event)
-            .await
-            .map_err(|error| failures::code(error.code(), context.request_id).into())
-    }
+/// The start record: the identity, the session of the ticket if any, the request and what was
+/// pinned, written before anything executes and before any data leaves (REC-11.2, REC-5.4,
+/// SES-2.8, AUD-3.5).
+async fn record_start(
+    components: &DataComponents,
+    context: &RequestContext,
+    request: &Request,
+    pinned: &PinnedFacts,
+    plan: &CompiledPlan,
+) -> Result<RecordPosition, Refusal> {
+    let event = AuditEvent::RequestStart(RequestStart {
+        context: context.clone(),
+        pinned: Some(records::pinned(pinned)),
+        asked: Some(records::asked(&plan.facts, form_of(&request.form))),
+        plan: Some(records::plan(&plan.facts)),
+    });
+    components
+        .audit
+        .record(&event)
+        .await
+        .map_err(|error| failures::code(error.code(), context.request_id).into())
 }
 
 /// The form of the question, for the audit log.

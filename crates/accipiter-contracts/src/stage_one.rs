@@ -63,11 +63,10 @@ impl Default for RequestSizeLimit {
     }
 }
 
-/// A field that a later version brings into work (REC-2.3 step 7).
+/// A field that a later version brings into work (REC-2.3 step 7). `session` is read from 0.4.0
+/// (REC-5.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LaterField {
-    /// `session`.
-    Session,
     /// `idempotency_key`.
     IdempotencyKey,
     /// `allow_background` set to `true`.
@@ -79,7 +78,6 @@ impl LaterField {
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
-            Self::Session => "session",
             Self::IdempotencyKey => "idempotency_key",
             Self::AllowBackground => "allow_background",
         }
@@ -89,7 +87,6 @@ impl LaterField {
     #[must_use]
     pub const fn available_in(self) -> &'static str {
         match self {
-            Self::Session => "0.4.0",
             Self::IdempotencyKey | Self::AllowBackground => "0.11.0",
         }
     }
@@ -183,7 +180,6 @@ pub fn check_request(bytes: &[u8], limit: RequestSizeLimit) -> Result<Request, R
         _ => return Err(Rejection::QueryOrSql),
     };
     let later = [
-        (fields.session.is_some(), LaterField::Session),
         (fields.idempotency_key.is_some(), LaterField::IdempotencyKey),
         (
             fields.allow_background == Some(true),

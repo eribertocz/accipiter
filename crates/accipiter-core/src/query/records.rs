@@ -51,9 +51,13 @@ pub(super) fn rejection(
     })
 }
 
-/// What a request pinned (REC-5.4).
+/// What a request pinned (REC-5.4), and the session of its ticket, if any (SES-2.8).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct PinnedFacts {
+    /// The session of the ticket, if the request presented one.
+    pub(super) session_id: Option<accipiter_contracts::Uuid>,
+    /// Whether that session is a session in the past (RCP-2.5).
+    pub(super) past_session: bool,
     /// The model version.
     pub(super) model: accipiter_ports::ModelVersion,
     /// The publication.

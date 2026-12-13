@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 use accipiter_contracts::canonical::to_canonical_json;
 use accipiter_contracts::documents::receipt::Receipt;
 use accipiter_contracts::read_value;
-use accipiter_receipt::{PERMISSIONS_NOTICE, user_receipt};
+use accipiter_receipt::{PERMISSIONS_NOTICE, ReceiptSession, user_receipt};
 use aws_lc_rs::digest::{SHA256, digest};
 use common::{REQUEST_ID, inputs, text};
 use serde_json::{Value, json};
@@ -146,16 +146,137 @@ fn rcp_2_9_the_audit_link_is_the_start_record() {
     );
 }
 
-#[test]
-fn rcp_2_10_the_values_of_0_3_0() {
-    let receipt = built();
-    let listed = r#"[{"table":"customers","version":null},{"table":"sales","version":null}]"#;
+/// `sha256:` and the hexadecimal SHA-256 of `listed`.
+fn sha256(listed: &str) -> String {
     let mut expected = String::from("sha256:");
     for byte in digest(&SHA256, listed.as_bytes()).as_ref() {
         write!(expected, "{byte:02x}").unwrap();
     }
+    expected
+}
+
+#[test]
+fn rcp_2_3_the_hash_lists_the_logical_names_and_their_data_tokens_sorted() {
+    let receipt = built();
+    let listed = r#"[{"table":"customers","version":"t-7"},{"table":"sales","version":"t-2"}]"#;
     assert_eq!(receipt["manifest_id"], "m-2026-11-28-01");
-    assert_eq!(receipt["data_versions_hash"], expected.as_str());
+    assert_eq!(receipt["data_versions_hash"], sha256(listed).as_str());
+    assert_eq!(receipt["result"]["page_fingerprint"], Value::Null);
+}
+
+#[test]
+fn rcp_2_3_the_hash_does_not_depend_on_the_order_tables_are_named() {
+    let mut reordered = inputs();
+    reordered.tables_read.reverse();
+    assert_eq!(
+        document(&user_receipt(reordered).unwrap())["data_versions_hash"],
+        built()["data_versions_hash"]
+    );
+}
+
+#[test]
+fn rcp_2_3_a_publication_that_changed_one_table_changes_the_hash() {
+    let mut changed = inputs();
+    changed.tables_read[0].version = Some("t-3".to_owned());
+    assert_ne!(
+        document(&user_receipt(changed).unwrap())["data_versions_hash"],
+        built()["data_versions_hash"]
+    );
+}
+
+#[test]
+fn rcp_2_4_versioned_up_to_date_tables_are_verifiable_until_readable_until() {
+    let receipt = built();
+    assert_eq!(receipt["confidence"], "verifiable");
+    assert_eq!(receipt["notices"], json!([]));
+    assert_eq!(receipt["repeatable_until"], "2026-12-05T06:00:00.000000Z");
+    assert_eq!(receipt["session_id"], Value::Null);
+}
+
+#[test]
+fn rcp_2_4_a_live_table_is_not_reproducible_without_repeat_validity() {
+    let mut live = inputs();
+    live.tables_read[1] = common::table("customers", None);
+    let receipt = document(&user_receipt(live).unwrap());
+    let listed = r#"[{"table":"customers","version":null},{"table":"sales","version":"t-2"}]"#;
+    assert_eq!(receipt["data_versions_hash"], sha256(listed).as_str());
+    assert_eq!(receipt["confidence"], "not_reproducible");
+    assert_eq!(receipt["notices"], json!(["live_tables"]));
+    assert_eq!(receipt["repeatable_until"], Value::Null);
+}
+
+#[test]
+fn rcp_2_5_late_data_is_verifiable_with_warnings() {
+    let mut late = inputs();
+    late.tables_read[0].data_as_of = Some("2026-11-28T05:40:00Z".to_owned());
+    late.tables_read[0].fresh = Some("6x".to_owned());
+    let receipt = document(&user_receipt(late).unwrap());
+    assert_eq!(receipt["confidence"], "verifiable_with_warnings");
+    assert_eq!(receipt["notices"], json!(["data_stale"]));
+    let mut fresh = inputs();
+    fresh.tables_read[0].data_as_of = Some("2026-11-28T11:37:41Z".to_owned());
+    fresh.tables_read[0].fresh = Some("1h".to_owned());
+    assert_eq!(
+        document(&user_receipt(fresh).unwrap())["notices"],
+        json!([])
+    );
+}
+
+#[test]
+fn rcp_2_5_an_invalid_data_as_of_counts_as_none() {
+    let mut invalid = inputs();
+    invalid.tables_read[0].data_as_of = Some("yesterday".to_owned());
+    invalid.tables_read[1].data_as_of = Some("2026-11-28T05:40:00Z".to_owned());
+    let receipt = document(&user_receipt(invalid.clone()).unwrap());
+    assert_eq!(receipt["notices"], json!([]));
+    assert_eq!(receipt["freshness"]["data_as_of"], Value::Null);
+    invalid.tables_read[0].fresh = Some("1h".to_owned());
+    let receipt = document(&user_receipt(invalid).unwrap());
+    assert_eq!(receipt["notices"], json!(["data_stale"]));
+}
+
+#[test]
+fn rcp_2_5a_freshness_states_published_at_and_the_oldest_data_as_of() {
+    assert_eq!(
+        built()["freshness"],
+        json!({"published_at": "2026-11-28T06:00:00Z", "data_as_of": null})
+    );
+    let mut dated = inputs();
+    dated.tables_read[0].data_as_of = Some("2026-11-28T05:40:00Z".to_owned());
+    dated.tables_read[1].data_as_of = Some("2026-11-28T05:50:00Z".to_owned());
+    assert_eq!(
+        document(&user_receipt(dated).unwrap())["freshness"],
+        json!({"published_at": "2026-11-28T06:00:00Z", "data_as_of": "2026-11-28T05:40:00Z"})
+    );
+}
+
+#[test]
+fn rcp_2_1_a_session_in_the_past_is_stated_with_its_warning() {
+    let mut past = inputs();
+    past.session = Some(ReceiptSession {
+        session_id: text("0193a1b0-1111-7222-8333-444455556666"),
+        past: true,
+    });
+    let receipt = document(&user_receipt(past).unwrap());
+    assert_eq!(
+        receipt["session_id"],
+        "0193a1b0-1111-7222-8333-444455556666"
+    );
+    assert_eq!(receipt["confidence"], "verifiable_with_warnings");
+    assert_eq!(receipt["notices"], json!(["past_session"]));
+}
+
+#[test]
+fn rcp_2_10_a_query_over_live_tables_only_without_a_session_keeps_the_values_of_0_3_0() {
+    let mut live = inputs();
+    live.tables_read = vec![
+        common::table("sales", None),
+        common::table("customers", None),
+    ];
+    let receipt = document(&user_receipt(live).unwrap());
+    let listed = r#"[{"table":"customers","version":null},{"table":"sales","version":null}]"#;
+    assert_eq!(receipt["manifest_id"], "m-2026-11-28-01");
+    assert_eq!(receipt["data_versions_hash"], sha256(listed).as_str());
     assert_eq!(receipt["confidence"], "not_reproducible");
     assert_eq!(receipt["notices"], json!(["live_tables"]));
     assert_eq!(
@@ -164,20 +285,14 @@ fn rcp_2_10_the_values_of_0_3_0() {
     );
     assert_eq!(receipt["repeatable_until"], Value::Null);
     assert_eq!(receipt["session_id"], Value::Null);
-    assert_eq!(receipt["result"]["page_fingerprint"], Value::Null);
 }
 
 #[test]
-fn rcp_2_10_the_hash_does_not_depend_on_the_order_tables_are_named() {
-    let mut reordered = inputs();
-    reordered.tables_read = ["sales", "customers", "sales"]
-        .into_iter()
-        .map(text)
-        .collect();
-    assert_eq!(
-        document(&user_receipt(reordered).unwrap())["data_versions_hash"],
-        built()["data_versions_hash"]
-    );
+fn rcp_2_8_a_readable_until_later_than_the_retention_gives_the_retention() {
+    let mut long = inputs();
+    long.publication.readable_until = common::at(common::RETENTION_ENDS_AT + 1);
+    let receipt = document(&user_receipt(long).unwrap());
+    assert_eq!(receipt["repeatable_until"], "2031-11-27T00:00:00.000000Z");
 }
 
 /// Every string of `value`, keys included.

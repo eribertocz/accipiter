@@ -1,6 +1,8 @@
 //! What the door receives of a started request: the Arrow batches of the result, then the signed
 //! receipt or an explicit error (REC-11.4 to REC-11.6).
 
+use std::sync::{Arc, PoisonError, RwLock};
+
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_contracts::{RequestId, SignedReceipt};
 use accipiter_ports::{Cancellation, ResultColumn};
@@ -25,15 +27,40 @@ pub enum ResultItem {
 #[derive(Debug)]
 pub struct ResultStream {
     request_id: RequestId,
-    columns: Vec<ResultColumn>,
+    columns: ResultColumns,
     items: mpsc::Receiver<ResultItem>,
     cancellation: Cancellation,
+}
+
+/// The columns of a result, which the retry of SES-7.5 replaces by those of its own plan before
+/// any data leaves.
+#[derive(Debug, Clone)]
+pub(super) struct ResultColumns(Arc<RwLock<Vec<ResultColumn>>>);
+
+impl ResultColumns {
+    /// The columns `columns`.
+    pub(super) fn new(columns: Vec<ResultColumn>) -> Self {
+        Self(Arc::new(RwLock::new(columns)))
+    }
+
+    /// The columns now.
+    fn get(&self) -> Vec<ResultColumn> {
+        self.0
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Replaces them by `columns`.
+    pub(super) fn replace(&self, columns: Vec<ResultColumn>) {
+        *self.0.write().unwrap_or_else(PoisonError::into_inner) = columns;
+    }
 }
 
 impl ResultStream {
     pub(super) const fn new(
         request_id: RequestId,
-        columns: Vec<ResultColumn>,
+        columns: ResultColumns,
         items: mpsc::Receiver<ResultItem>,
         cancellation: Cancellation,
     ) -> Self {
@@ -52,10 +79,12 @@ impl ResultStream {
     }
 
     /// The columns of the result, in order, with the logical type of each as the plan writes
-    /// it (REC-8.5): what a door needs to write the result in its format.
+    /// it (REC-8.5): what a door needs to write the result in its format. A door reads them
+    /// when it writes them: a request retried under SES-7.5 before any data left has the
+    /// columns of the plan of its retry.
     #[must_use]
-    pub fn columns(&self) -> &[ResultColumn] {
-        &self.columns
+    pub fn columns(&self) -> Vec<ResultColumn> {
+        self.columns.get()
     }
 
     /// The next item, or `None` after the receipt or the error.

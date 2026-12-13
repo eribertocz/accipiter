@@ -24,6 +24,7 @@ fn ops_1_1_the_keys_of_the_start_up_are_required_in_0_3_0() {
     let mut found = findings("");
     found.sort_by(|left, right| left.0.cmp(&right.0));
     let mut expected: Vec<Found> = [
+        "audit.retention_days",
         "business_time_zone",
         "receipts.signing_key",
         "storage.durable.credentials",
@@ -44,6 +45,30 @@ fn ops_1_1_the_keys_of_the_start_up_are_required_in_0_3_0() {
     expected.sort_by(|left, right| left.0.cmp(&right.0));
     assert_eq!(found, expected);
     assert_eq!(findings(&format!("{BUSINESS_TIME_ZONE}{STARTUP_KEYS}")), []);
+}
+
+#[test]
+fn rcp_2_8_the_retention_of_the_audit_log_is_required_and_at_least_one_day() {
+    let keys = format!("{BUSINESS_TIME_ZONE}{STARTUP_KEYS}");
+    let without = keys.replace("\n[audit]\nretention_days = 1825\n", "\n");
+    assert_eq!(
+        findings(&without),
+        [("audit.retention_days".to_owned(), Problem::Required)]
+    );
+    for value in ["0", "-1", "\"1825\"", "4294967296"] {
+        let text = keys.replace(
+            "retention_days = 1825",
+            &format!("retention_days = {value}"),
+        );
+        assert_eq!(
+            findings(&text),
+            [("audit.retention_days".to_owned(), Problem::ValueNotAllowed)],
+            "{value}"
+        );
+    }
+    let complete = format!("{keys}\n{GENERAL_LIMITS}");
+    let settings = startup(&complete.parse().unwrap(), Some(&endpoint())).unwrap();
+    assert_eq!(settings.audit_retention_days.get(), 1825);
 }
 
 #[test]

@@ -10,8 +10,9 @@ pub use accipiter_ports::{
     FingerprintFailure, FoundStatus, KeptReceipts, KeySetFailure, LimitRejection, LimitedUser,
     ManifestId, ModelAdministration, ModelDiagnostic, ModelEntry, ModelRegistryError, ModelStatus,
     ModelVersion, Ownership, Pinned, PlanDocument, PlanFacts, PlanLimits, PortFuture,
-    PublicationState, ReadinessProbe, ReceiptFacts, ReceiptFailure, ReceiptIssuer, ReceiptOwner,
-    RecordPosition, Registration, RequestEnd, RequestLimits, RequestOwner, RequestStatuses,
-    ResultColumn, ResultFingerprinter, SessionAnswer, SessionEnd, SessionNews, SessionOperation,
+    PublicationManifest, PublicationState, PublishedCatalog, PublishedTable, ReadinessProbe,
+    ReceiptFacts, ReceiptFailure, ReceiptIssuer, ReceiptOwner, RecordPosition, Registration,
+    RequestEnd, RequestLimits, RequestOwner, RequestStatuses, RequestedPin, ResultColumn,
+    ResultFingerprinter, SessionAnswer, SessionEnd, SessionNews, SessionOperation, SessionPin,
     SessionRecord, SessionRefusal, SessionReply, Sessions, Status, StoreError,
 };

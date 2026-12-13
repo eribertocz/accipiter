@@ -1,6 +1,7 @@
 //! What a worker process sets on its engine before its first query, and in which order
 //! (EXD-3.1 to EXD-3.4).
 
+use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 use std::path::{MAIN_SEPARATOR, PathBuf};
 
@@ -106,6 +107,25 @@ impl Preparation {
     #[must_use]
     pub const fn extension_root(&self) -> &PathBuf {
         &self.extension_root
+    }
+
+    /// Whether a process of this preparation may read every location of `locations`, those of
+    /// one publication (EXD-3.2, EXD-4.8).
+    #[must_use]
+    pub fn reads(&self, locations: &BTreeSet<String>) -> bool {
+        locations
+            .iter()
+            .all(|location| self.source_locations.contains(location))
+    }
+
+    /// The same preparation, for a process that reads `locations` instead, those of the
+    /// publication it is prepared for (EXD-3.2, EXD-4.8).
+    #[must_use]
+    pub fn reading(&self, locations: &BTreeSet<String>) -> Self {
+        Self {
+            source_locations: locations.iter().cloned().collect(),
+            ..self.clone()
+        }
     }
 
     /// The directories the engine may read and write: the source locations, then the

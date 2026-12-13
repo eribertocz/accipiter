@@ -87,18 +87,20 @@ pub(crate) async fn answer(call: &QueryCall<'_>) -> Response {
 }
 
 /// Stage 1 of `call`: a repeated `Accipiter-Session` (API-2.3a), then the body (REC-2.3), and a
-/// ticket in the header and in the body (API-2.3a).
+/// ticket in the header and in the body (API-2.3a). A ticket in the header alone is the
+/// `session` of the request (API-2.3).
 fn read(call: &QueryCall<'_>) -> Result<Request, Rejection> {
-    header_ticket(call.headers)?;
+    let ticket = header_ticket(call.headers)?;
     let RequestBody::Read(bytes) = call.body else {
         return Err(Rejection::TooLarge);
     };
     let checked = check_request(bytes, RequestSizeLimit::DEFAULT);
-    if call.headers.contains_key(ACCIPITER_SESSION) {
-        in_two_places(bytes, checked)
-    } else {
-        checked
+    if !call.headers.contains_key(ACCIPITER_SESSION) {
+        return checked;
     }
+    let mut request = in_two_places(bytes, checked)?;
+    request.session = ticket;
+    Ok(request)
 }
 
 /// The members of REC-2.3 step 5 after `session`, in their order, and the checks that follow

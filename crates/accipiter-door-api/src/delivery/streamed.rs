@@ -88,7 +88,10 @@ async fn feed(
                     .keep_receipt(request_id, &delivered.identity, &receipt)
                     .await;
                 break match kept {
-                    Ok(()) => encoder.finish().map(Bytes::from).map_err(|_| Cut),
+                    Ok(()) => encoder
+                        .finish(&stream.columns())
+                        .map(Bytes::from)
+                        .map_err(|_| Cut),
                     Err(_) => Err(Cut),
                 };
             }

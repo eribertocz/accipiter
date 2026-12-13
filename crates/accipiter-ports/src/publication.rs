@@ -7,7 +7,10 @@
 
 mod catalog;
 mod listed;
+mod manifest;
 mod manifest_id;
+
+use std::sync::Arc;
 
 use accipiter_contracts::codes::ErrorCode;
 
@@ -15,6 +18,7 @@ use crate::clock::UtcTimestamp;
 
 pub use catalog::CatalogDocuments;
 pub use listed::{AdoptedPublications, AdoptionEntry, AdoptionLookupError, ListedPublication};
+pub use manifest::{PublicationManifest, PublishedCatalog, PublishedTable};
 pub use manifest_id::ManifestId;
 
 /// A publication of Mergus that Accipiter adopted (SES-6.2).
@@ -23,6 +27,7 @@ pub struct AdoptedPublication {
     manifest_id: ManifestId,
     adopted_at: UtcTimestamp,
     catalog: CatalogDocuments,
+    manifest: Option<Arc<PublicationManifest>>,
 }
 
 impl AdoptedPublication {
@@ -38,7 +43,23 @@ impl AdoptedPublication {
             manifest_id,
             adopted_at,
             catalog,
+            manifest: None,
         }
+    }
+
+    /// The same publication, with what its manifest states about it and its tables: what a
+    /// request reads and its receipt states (RCP-2.3 to RCP-2.8, EXD-4). Without it, the
+    /// publication serves only what reads its catalog documents, such as the model registry.
+    #[must_use]
+    pub fn with_manifest(mut self, manifest: PublicationManifest) -> Self {
+        self.manifest = Some(Arc::new(manifest));
+        self
+    }
+
+    /// What its manifest states, when it was given.
+    #[must_use]
+    pub fn manifest(&self) -> Option<&PublicationManifest> {
+        self.manifest.as_deref()
     }
 
     /// The identifier of its manifest.

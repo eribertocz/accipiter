@@ -142,11 +142,13 @@ impl<S: ObjectStore, C: Clock> AuditLog<S, C> {
         chain: &mut Chain,
         body: Map<String, Value>,
     ) -> Result<Written, AuditError> {
-        let sealed = chain::seal(body, &self.chain_id, &chain.next, self.clock.now_utc())?;
+        let recorded_at = self.clock.now_utc();
+        let sealed = chain::seal(body, &self.chain_id, &chain.next, recorded_at)?;
         let position = RecordPosition {
             chain_id: self.chain_id.to_string(),
             seq: chain.next.seq,
             hash: sealed.hash.clone(),
+            recorded_at,
         };
         let written = match self.store.create(&sealed.key, sealed.bytes).await {
             Ok(ConditionalWrite::Written(_)) => Written::Confirmed(position),

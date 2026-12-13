@@ -24,7 +24,6 @@ use accipiter_storage::secrets::{SecretError, SecretName, SecretsDirectory};
 
 use crate::Outcome;
 use crate::configuration::{Configuration, load, reference_schema};
-use crate::serve::data::published_table;
 
 /// The outcome of one target: `None` when it is reachable, or the code of its failure.
 type Checked = Option<&'static str>;
@@ -150,12 +149,11 @@ pub async fn target_lines(
 /// The data source `name`, read in `publication` (ADM-2.4a).
 fn source(publication: Option<&Publication>, name: &str) -> Checked {
     let readable = publication.is_some_and(|publication| {
-        let tables = accipiter_executor_duckdb::Publication {
-            id: publication.manifest_id.as_str().to_owned(),
-            readable_until: publication.readable_until,
-            tables: publication.tables.iter().map(published_table).collect(),
-        };
-        check_source(&tables, name).is_ok()
+        accipiter_executor_duckdb::Publication::from_manifest(
+            publication.manifest_id.as_str(),
+            &publication.manifest(),
+        )
+        .is_some_and(|tables| check_source(&tables, name).is_ok())
     });
     (!readable).then_some(ErrorCode::ExdSourceUnavailable.text())
 }

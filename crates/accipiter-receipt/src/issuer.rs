@@ -5,8 +5,8 @@
 use accipiter_contracts::documents::receipt::Dialect;
 use accipiter_contracts::{NonEmptyText, SignedReceipt};
 use accipiter_ports::{
-    Clock, FingerprintFailure, KeySetFailure, ObjectStore, PortFuture, ReceiptFacts,
-    ReceiptFailure, ReceiptIssuer, ResultColumn, ResultFingerprinter,
+    Clock, FingerprintFailure, KeySetFailure, ObjectStore, PortFuture, PublishedTable,
+    ReceiptFacts, ReceiptFailure, ReceiptIssuer, ResultColumn, ResultFingerprinter,
 };
 use arrow::array::RecordBatch;
 
@@ -16,90 +16,92 @@ use crate::fingerprint::{Column, FingerprintAccumulator};
 use crate::logical_type_document::logical_type;
 use crate::signer::ReceiptSigner;
 use crate::user_receipt::{
-    ColumnMeaning, EngineVersion, Publication, ReceiptInputs, StartRecord, user_receipt,
+    ColumnMeaning, EngineVersion, Publication, ReceiptInputs, ReceiptSession, StartRecord,
+    TableRead, user_receipt,
 };
 
-/// The receipt component of a replica: its signer and the publication adopted at start-up,
-/// whose `published_at` the receipt states (RCP-2.10), if one was adopted.
+/// The receipt component of a replica: its signer. The publication a receipt states is the one
+/// its request pinned, which the facts carry (REC-5.4).
 #[derive(Debug)]
 pub struct ReceiptComponent<S, C> {
     signer: ReceiptSigner<S, C>,
-    publication: Option<Publication>,
 }
 
 impl<S: ObjectStore, C: Clock> ReceiptComponent<S, C> {
-    /// The component that signs with `signer` the receipts of results read from `publication`.
+    /// The component that signs receipts with `signer`.
     #[must_use]
-    pub const fn new(signer: ReceiptSigner<S, C>, publication: Publication) -> Self {
-        Self {
-            signer,
-            publication: Some(publication),
-        }
-    }
-
-    /// The component of a replica that adopted no publication. No data request reaches its
-    /// receipts, which stop at stage 4 with `ACC_REC_NO_DATA_PUBLICATION` (REC-5.3), and any
-    /// receipt asked of it fails with `ACC_INTERNAL`; it still publishes the receipt keys
-    /// (RCP-4.3, API-9.2a).
-    #[must_use]
-    pub const fn without_publication(signer: ReceiptSigner<S, C>) -> Self {
-        Self {
-            signer,
-            publication: None,
-        }
+    pub const fn new(signer: ReceiptSigner<S, C>) -> Self {
+        Self { signer }
     }
 
     async fn sign(&self, facts: &ReceiptFacts) -> Result<SignedReceipt, ReceiptFailure> {
-        let receipt = user_receipt(self.inputs(facts)?).map_err(failure)?;
+        let receipt = user_receipt(inputs(facts)?).map_err(failure)?;
         self.signer.sign(&receipt).await.map_err(failure)
     }
+}
 
-    fn inputs(&self, facts: &ReceiptFacts) -> Result<ReceiptInputs, ReceiptFailure> {
-        let publication = self.publication.as_ref().ok_or(ReceiptFailure::Internal)?;
-        if facts.manifest_id.as_str() != publication.manifest_id.as_str() {
-            return Err(ReceiptFailure::Internal);
-        }
-        let dialect: Dialect = serde_json::from_value(facts.dialect.clone().into())
-            .map_err(|_| ReceiptFailure::Internal)?;
-        Ok(ReceiptInputs {
-            request_id: facts.request_id,
-            computed_at: facts.computed_at,
-            delivered_at: facts.delivered_at,
-            cache: false,
-            model: text(facts.model.as_str())?,
-            publication: publication.clone(),
-            tables_read: facts
-                .tables_read
-                .iter()
-                .map(|table| text(table))
-                .collect::<Result<_, _>>()?,
-            reference_time: constrained(&facts.reference_time)?,
-            time_zone: text(&facts.time_zone)?,
-            columns: facts
-                .columns
-                .iter()
-                .map(|meaning| {
-                    Ok(ColumnMeaning {
-                        name: text(&meaning.name)?,
-                        label: meaning.label.clone(),
-                        description: meaning.description.clone(),
-                    })
+/// What the user-level receipt of `facts` is built from.
+fn inputs(facts: &ReceiptFacts) -> Result<ReceiptInputs, ReceiptFailure> {
+    let dialect: Dialect = serde_json::from_value(facts.dialect.clone().into())
+        .map_err(|_| ReceiptFailure::Internal)?;
+    Ok(ReceiptInputs {
+        request_id: facts.request_id,
+        session: facts.session_id.clone().map(|session_id| ReceiptSession {
+            session_id,
+            past: facts.past_session,
+        }),
+        computed_at: facts.computed_at,
+        delivered_at: facts.delivered_at,
+        cache: false,
+        model: text(facts.model.as_str())?,
+        publication: Publication {
+            manifest_id: text(facts.manifest_id.as_str())?,
+            published_at: facts.published_at.clone(),
+            readable_until: facts.readable_until,
+        },
+        tables_read: facts
+            .tables_read
+            .iter()
+            .map(table_read)
+            .collect::<Result<_, _>>()?,
+        reference_time: constrained(&facts.reference_time)?,
+        time_zone: text(&facts.time_zone)?,
+        columns: facts
+            .columns
+            .iter()
+            .map(|meaning| {
+                Ok(ColumnMeaning {
+                    name: text(&meaning.name)?,
+                    label: meaning.label.clone(),
+                    description: meaning.description.clone(),
                 })
-                .collect::<Result<_, ReceiptFailure>>()?,
-            rows: u32::try_from(facts.rows).map_err(|_| ReceiptFailure::Internal)?,
-            fingerprint: crate::fingerprint::ResultFingerprint::parse(&facts.fingerprint)
-                .ok_or(ReceiptFailure::Internal)?,
-            engine: EngineVersion {
-                dialect,
-                version: text(&facts.engine_version)?,
-            },
-            start_record: StartRecord {
-                chain_id: text(&facts.start_record.chain_id)?,
-                seq: facts.start_record.seq,
-                hash: constrained(&facts.start_record.hash)?,
-            },
-        })
-    }
+            })
+            .collect::<Result<_, ReceiptFailure>>()?,
+        rows: u32::try_from(facts.rows).map_err(|_| ReceiptFailure::Internal)?,
+        fingerprint: crate::fingerprint::ResultFingerprint::parse(&facts.fingerprint)
+            .ok_or(ReceiptFailure::Internal)?,
+        engine: EngineVersion {
+            dialect,
+            version: text(&facts.engine_version)?,
+        },
+        start_record: StartRecord {
+            chain_id: text(&facts.start_record.chain_id)?,
+            seq: facts.start_record.seq,
+            hash: constrained(&facts.start_record.hash)?,
+        },
+        retention_ends_at: facts.retention_ends_at,
+    })
+}
+
+/// A table read, as the manifest states it, by its logical name (RCP-2.3).
+fn table_read(table: &PublishedTable) -> Result<TableRead, ReceiptFailure> {
+    Ok(TableRead {
+        table: text(&table.name)?,
+        version: table.version().map(str::to_owned),
+        data_as_of: table.data_as_of.clone(),
+        fresh: table.fresh.clone(),
+        health: table.health.clone(),
+    })
 }
 
 impl<S: ObjectStore, C: Clock> ReceiptIssuer for ReceiptComponent<S, C> {

@@ -14,8 +14,8 @@ use std::sync::{Mutex, PoisonError};
 use accipiter_contracts::Timestamp;
 use accipiter_contracts::canonical::canonical_json;
 use accipiter_ports::{
-    AdoptedPublication, AdoptedPublications, AdoptionEntry, AdoptionLookupError, ConditionalWrite,
-    ListedPublication, ManifestId, ObjectKey, ObjectStore, PortFuture, ReadOnlyStore, UtcTimestamp,
+    AdoptedPublications, AdoptionEntry, AdoptionLookupError, ConditionalWrite, ListedPublication,
+    ManifestId, ObjectKey, ObjectStore, PortFuture, ReadOnlyStore, UtcTimestamp,
 };
 use serde_json::{Map, Value};
 
@@ -157,11 +157,7 @@ impl<S: ObjectStore, C: ReadOnlyStore> AdoptionList<S, C> {
                 _ => AdoptionLookupError::Unreadable,
             })?;
         let has_live_tables = publication.has_live_tables();
-        let adopted = AdoptedPublication::new(
-            publication.manifest_id,
-            entry.adopted_at(),
-            publication.catalog,
-        );
+        let adopted = publication.adopted(entry.adopted_at());
         Ok(ListedPublication::new(
             entry,
             adopted,

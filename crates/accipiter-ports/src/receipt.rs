@@ -2,16 +2,15 @@
 //! the signed receipt at the end (REC-11.4, RCP-1), and the document of the public keys
 //! (RCP-4.3). Only the component holds the key (RCP-1.5).
 
-use std::collections::BTreeSet;
 use std::fmt;
 
 use accipiter_contracts::codes::ErrorCode;
-use accipiter_contracts::{RequestId, SignedReceipt};
+use accipiter_contracts::{RequestId, SignedReceipt, Timestamp, Uuid};
 use arrow::array::RecordBatch;
 
 use crate::{
-    ColumnMeaning, ManifestId, ModelVersion, PortFuture, RecordPosition, ResultColumn, StoreError,
-    UtcTimestamp,
+    ColumnMeaning, ManifestId, ModelVersion, PortFuture, PublishedTable, RecordPosition,
+    ResultColumn, StoreError, UtcTimestamp,
 };
 
 /// Why the fingerprint could not take a batch.
@@ -98,6 +97,10 @@ impl std::error::Error for KeySetFailure {}
 pub struct ReceiptFacts {
     /// The request, which identifies the receipt (RCP-1.6).
     pub request_id: RequestId,
+    /// The session of the ticket the request presented, if any (RCP-2.1).
+    pub session_id: Option<Uuid>,
+    /// Whether that session is a session in the past (RCP-2.5, SES-4.3).
+    pub past_session: bool,
     /// When the executor delivered the last batch (RCP-2.2).
     pub computed_at: UtcTimestamp,
     /// When the result is delivered (RCP-2.2).
@@ -106,8 +109,15 @@ pub struct ReceiptFacts {
     pub model: ModelVersion,
     /// The pinned publication (REC-5.4).
     pub manifest_id: ManifestId,
-    /// The logical names of the tables read (RCP-2.10).
-    pub tables_read: BTreeSet<String>,
+    /// The `published_at` of the pinned manifest (RCP-2.5a).
+    pub published_at: Timestamp,
+    /// The `readable_until` of the pinned manifest (RCP-2.8).
+    pub readable_until: UtcTimestamp,
+    /// The end of the retention of the audit log for the start record of the request: the
+    /// start of its period plus `audit.retention_days` days (RCP-2.8).
+    pub retention_ends_at: UtcTimestamp,
+    /// The tables read, as the pinned manifest states them, each once (RCP-2.3).
+    pub tables_read: Vec<PublishedTable>,
     /// The pinned reference time.
     pub reference_time: String,
     /// The pinned time zone.

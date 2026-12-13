@@ -166,18 +166,13 @@ fn rcp_4_3_an_object_that_is_not_a_record_of_its_key_fails_the_document() {
 }
 
 #[test]
-fn rcp_4_3_the_component_publishes_the_keys_with_or_without_a_publication() {
+fn rcp_4_3_the_component_publishes_the_keys() {
     let store = Shared::default();
     block_on(signer(FIRST_SEED, &store, COMPUTED_AT).sign(&user_receipt(inputs()).unwrap()))
         .unwrap();
-    let without = ReceiptComponent::without_publication(signer(FIRST_SEED, &store, COMPUTED_AT));
-    let with = ReceiptComponent::new(
-        signer(FIRST_SEED, &store, COMPUTED_AT),
-        inputs().publication,
-    );
+    let component = ReceiptComponent::new(signer(FIRST_SEED, &store, COMPUTED_AT));
     let expected = block_on(receipt_key_set(&store)).unwrap();
-    assert_eq!(block_on(without.key_set()), Ok(expected.clone()));
-    assert_eq!(block_on(with.key_set()), Ok(expected));
+    assert_eq!(block_on(component.key_set()), Ok(expected));
     assert_eq!(key_set(&store)["keys"][0]["kid"], FIRST_KID);
 }
 
@@ -185,7 +180,7 @@ fn rcp_4_3_the_component_publishes_the_keys_with_or_without_a_publication() {
 fn rcp_4_3_a_failure_of_the_place_keeps_its_code_through_the_interface() {
     let store = Shared::default();
     store.0.down.store(true, Ordering::SeqCst);
-    let component = ReceiptComponent::without_publication(signer(FIRST_SEED, &store, COMPUTED_AT));
+    let component = ReceiptComponent::new(signer(FIRST_SEED, &store, COMPUTED_AT));
     let failure = block_on(component.key_set()).unwrap_err();
     assert_eq!(failure, KeySetFailure::Storage(StoreError::Unavailable));
     assert_eq!(failure.code(), ErrorCode::OpsStorageUnavailable);

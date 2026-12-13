@@ -32,6 +32,6 @@ pub use key::{KeyRejected, ReceiptKey};
 pub use key_set::receipt_key_set;
 pub use signer::ReceiptSigner;
 pub use user_receipt::{
-    ColumnMeaning, EngineVersion, PERMISSIONS_NOTICE, Publication, ReceiptInputs, StartRecord,
-    data_versions_hash, user_receipt,
+    ColumnMeaning, EngineVersion, PERMISSIONS_NOTICE, Publication, ReceiptInputs, ReceiptSession,
+    StartRecord, TableRead, data_versions_hash, user_receipt,
 };

@@ -447,8 +447,78 @@ fn api_4_3_the_stream_carries_no_metadata_per_batch() {
     let door = Harness::start(Mode::Direct);
     let reply = post(&door, "arrow", &[]);
     let reader = StreamReader::try_new(reply.body.as_slice(), None).unwrap();
-    assert!(reader.schema().metadata().is_empty());
+    assert_eq!(reader.schema().metadata().len(), 0);
     for batch in reader {
-        assert!(batch.unwrap().schema().metadata().is_empty());
+        assert_eq!(batch.unwrap().schema().metadata().len(), 0);
     }
+}
+
+/// The request of [`body`] in `json`, presenting `ticket` in `session`.
+fn body_with_ticket(ticket: &str) -> String {
+    format!(
+        r#"{{"contract": "accipiter.request", "contract_version": "1.0.0",
+            "query": {{"metrics": ["sales.n"]}}, "result_format": "json",
+            "session": "{ticket}"}}"#
+    )
+}
+
+#[test]
+fn ses_2_4_the_ticket_of_a_query_reaches_the_session_component() {
+    let door = Harness::start(Mode::Direct);
+    let headers = query_headers(QUERY_TOKEN);
+    let closed = door.send(request(
+        "POST",
+        "/v1/query",
+        &owned(&headers),
+        &body_with_ticket(CLOSED_TICKET),
+    ));
+    assert_eq!(closed.status, StatusCode::BAD_REQUEST);
+    let problem: serde_json::Value = serde_json::from_slice(&closed.body).unwrap();
+    assert_eq!(problem["code"], "ACC_SES_TICKET_INVALID");
+    let valid = door.send(request(
+        "POST",
+        "/v1/query",
+        &owned(&headers),
+        &body_with_ticket("valid-ticket"),
+    ));
+    assert_eq!(valid.status, StatusCode::OK);
+    let document: serde_json::Value = serde_json::from_slice(&valid.body).unwrap();
+    assert_eq!(document["rows"], serde_json::json!([[1], [2], [3]]));
+}
+
+#[test]
+fn ses_2_7_a_ticket_is_not_an_access_token() {
+    let door = Harness::start(Mode::Direct);
+    let json = [("content-type", "application/json")];
+    let without_token = door.send(request(
+        "POST",
+        "/v1/query",
+        &json,
+        &body_with_ticket("valid-ticket"),
+    ));
+    assert_eq!(without_token.status, StatusCode::UNAUTHORIZED);
+    let problem: serde_json::Value = serde_json::from_slice(&without_token.body).unwrap();
+    assert_eq!(problem["code"], "ACC_IDN_TOKEN_MISSING");
+    let as_token = bearer("valid-ticket");
+    let in_authorization = door.send(request(
+        "POST",
+        "/v1/query",
+        &[("authorization", &as_token), json[0]],
+        &body("json"),
+    ));
+    assert_eq!(in_authorization.status, StatusCode::UNAUTHORIZED);
+    let problem: serde_json::Value = serde_json::from_slice(&in_authorization.body).unwrap();
+    assert_eq!(problem["code"], "ACC_IDN_TOKEN_INVALID");
+}
+
+#[test]
+fn ses_2_4_a_ticket_in_the_header_is_the_session_of_the_query() {
+    let door = Harness::start(Mode::Direct);
+    let headers = query_headers(QUERY_TOKEN);
+    let mut all = owned(&headers);
+    all.push(("accipiter-session", CLOSED_TICKET));
+    let reply = door.send(request("POST", "/v1/query", &all, &body("json")));
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+    let problem: serde_json::Value = serde_json::from_slice(&reply.body).unwrap();
+    assert_eq!(problem["code"], "ACC_SES_TICKET_INVALID");
 }

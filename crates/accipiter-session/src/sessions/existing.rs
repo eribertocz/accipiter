@@ -16,7 +16,7 @@ use super::{SessionService, ticket_refusal};
 use crate::tickets::{SessionKind, TicketClaims, ValidTicket};
 
 /// What the ticket pinned, as it can be read now (SES-7.4).
-enum PinnedState {
+pub(super) enum PinnedState {
     /// The entry and the manifest of the publication exist.
     Readable(Box<ListedPublication>),
     /// The entry or the manifest does not exist.
@@ -42,7 +42,7 @@ impl<D: ObjectStore, W: WorkStore> SessionService<D, W> {
     ///
     /// The code of the store that cannot be reached: `ACC_OPS_STORAGE_UNAVAILABLE` for the
     /// durable place, `ACC_SES_UNAVAILABLE` for the Mergus catalog (SES-7.4).
-    async fn pinned_publication(
+    pub(super) async fn pinned_publication(
         &self,
         claims: &TicketClaims,
     ) -> Result<PinnedState, SessionRefusal> {

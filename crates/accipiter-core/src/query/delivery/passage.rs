@@ -33,6 +33,8 @@ pub(super) struct Passage {
     sent_rows: u64,
     /// The bytes of the batches handed to the client, as LIM-6.2 counts them (API-6.1).
     sent_bytes: u64,
+    /// Whether a batch was handed to the client (SES-7.5).
+    sent: bool,
     cancellation: Cancellation,
 }
 
@@ -52,6 +54,7 @@ impl Passage {
             client_gone: false,
             sent_rows: 0,
             sent_bytes: 0,
+            sent: false,
             cancellation,
         }
     }
@@ -143,9 +146,16 @@ impl Passage {
         if items.send(ResultItem::Batch(batch)).await.is_err() {
             return false;
         }
+        self.sent = true;
         self.sent_rows = self.sent_rows.saturating_add(rows);
         self.sent_bytes = self.sent_bytes.saturating_add(bytes);
         true
+    }
+
+    /// Whether no data has left toward the client and the result neither failed in the core nor
+    /// lost its client: what a retry requires (SES-7.5).
+    pub(super) const fn nothing_left(&self) -> bool {
+        !self.sent && self.failure.is_none() && !self.client_gone
     }
 
     /// Whether the client went away while batches were handed to it (REC-12.1).

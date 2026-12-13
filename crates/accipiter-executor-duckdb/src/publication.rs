@@ -1,6 +1,8 @@
 //! The tables of an adopted publication the executor may read, and the databases a request
 //! needs attached (EXD-4.1, EXD-4.5, EXD-4.7, EXD-4.9, EXD-4.12, EXD-4.13, decision 0079).
 
+mod stated;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use accipiter_ports::UtcTimestamp;

@@ -1,6 +1,7 @@
 //! The functions of the session routes (SES-3 to SES-5, SES-7.1, SES-7.2): opening a session,
-//! now or in the past, describing it, its news, renewing it and closing it, behind the port
-//! [`Sessions`] that the core calls.
+//! now or in the past, describing it, its news, renewing it and closing it; and the pin of a
+//! query that presents a ticket (REC-5.1, SES-7.4); behind the port [`Sessions`] that the core
+//! calls.
 //!
 //! The ticket is checked by [`SessionTickets`]; the publication is the one offered
 //! ([`Publications`]) or one of the list of adoptions (SES-4.1); the active model, the model
@@ -9,6 +10,7 @@
 mod existing;
 mod instant;
 mod open;
+mod pin;
 mod reply;
 
 use std::collections::BTreeSet;
@@ -18,8 +20,8 @@ use accipiter_contracts::SessionTicket;
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_ports::{
     ActiveModels, AdoptedPublications, Clock, Identity, ModelCompatibility, ModelVersions,
-    ObjectStore, PortFuture, SessionAnswer, SessionOperation, SessionRefusal, Sessions,
-    TimeZoneNames, WorkStore,
+    ObjectStore, PortFuture, RequestedPin, SessionAnswer, SessionOperation, SessionPin,
+    SessionRefusal, Sessions, TimeZoneNames, WorkStore,
 };
 
 use crate::publications::Publications;
@@ -160,5 +162,14 @@ where
         ticket: Option<&'a SessionTicket>,
     ) -> PortFuture<'a, Result<SessionAnswer, SessionRefusal>> {
         Box::pin(self.dispatch(owner, operation, ticket))
+    }
+
+    fn pin<'a>(
+        &'a self,
+        owner: &'a Identity,
+        ticket: &'a SessionTicket,
+        requested: RequestedPin<'a>,
+    ) -> PortFuture<'a, Result<SessionPin, SessionRefusal>> {
+        Box::pin(self.pin_query(owner, ticket, requested))
     }
 }

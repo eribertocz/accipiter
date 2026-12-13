@@ -1,11 +1,12 @@
 //! The keys the real components of the request path take at start-up: the storage places, the
-//! receipt signing key, the business time zone, the data sources of the `DuckDB` executor, the
-//! second approver of models and the worker processes of the one lane (OPS-2.1, RCP-4.2,
-//! REC-2.6, EXD-4.1, ADM-3.4, LIM-1.1).
+//! receipt signing key, the business time zone, the retention of the audit log, the data sources
+//! of the `DuckDB` executor, the second approver of models and the worker processes of the one
+//! lane (OPS-2.1, RCP-4.2, REC-2.6, RCP-2.8, EXD-4.1, ADM-3.4, LIM-1.1).
 //!
 //! In 0.3.0 every key of `[storage.durable]`, `[storage.seals]`, `[storage.work]` and
 //! `[storage.local_temp]`, `receipts.signing_key` and `business_time_zone` are required
-//! (ADM-2.9). `[executors.duckdb.sources]` is optional: without a source, data requests answer
+//! (ADM-2.9). From 0.4.0 `audit.retention_days` is required too, an integer of at least 1: the
+//! receipt states the end of the retention (RCP-2.8, decision 0101). `[executors.duckdb.sources]` is optional: without a source, data requests answer
 //! `ACC_REC_NO_EXECUTOR`. `models.require_second_approver` is `false` by default.
 
 use std::collections::BTreeSet;
@@ -20,7 +21,7 @@ use accipiter_storage::secrets::SecretName;
 use toml::{Table, Value};
 
 use super::form::table_at;
-use super::limits::byte_size;
+use super::limits::{byte_size, count};
 use super::merged::Found;
 use super::problem::Problem;
 use super::schema::SECRET_PREFIX;
@@ -43,6 +44,8 @@ pub struct StartupSettings {
     pub receipt_key: SecretName,
     /// `business_time_zone` (REC-2.6).
     pub business_time_zone: String,
+    /// `audit.retention_days`: the days the audit log is kept (RCP-2.8).
+    pub audit_retention_days: NonZeroU32,
     /// The names of `[executors.duckdb.sources.<name>]`: the data sources the executor serves
     /// (EXD-4.1).
     pub sources: BTreeSet<String>,
@@ -93,6 +96,23 @@ pub fn form_findings(table: &Table, found: &mut Vec<Found>) {
         Some("") => found.push(("business_time_zone".to_owned(), Problem::ValueNotAllowed)),
         Some(_) => {}
     }
+    match table_at(table, "audit").and_then(|audit| audit.get("retention_days")) {
+        None => found.push((RETENTION_DAYS.to_owned(), Problem::Required)),
+        Some(value) if retention_days(value).is_none() => {
+            found.push((RETENTION_DAYS.to_owned(), Problem::ValueNotAllowed));
+        }
+        Some(_) => {}
+    }
+}
+
+/// The dotted key of the retention of the audit log.
+const RETENTION_DAYS: &str = "audit.retention_days";
+
+/// The days of `audit.retention_days`: an integer of at least 1 (ADM-2.9, decision 0077).
+fn retention_days(value: &Value) -> Option<NonZeroU32> {
+    count(value)
+        .and_then(|days| u32::try_from(days.get()).ok())
+        .and_then(NonZeroU32::new)
 }
 
 /// Whether `value` has the form of the key `key` of a place.
@@ -155,6 +175,7 @@ pub fn startup(table: &Table, s3: Option<&S3Endpoint>) -> Option<StartupSettings
         },
         receipt_key: secret(&text(table_at(table, "receipts")?, "signing_key")?)?,
         business_time_zone: table.get("business_time_zone")?.as_str()?.to_owned(),
+        audit_retention_days: retention_days(table_at(table, "audit")?.get("retention_days")?)?,
         sources,
         require_second_approver: table_at(table, "models")
             .and_then(|models| models.get("require_second_approver"))
@@ -177,7 +198,7 @@ pub const STARTUP_KEYS: &str = "\n[storage.durable]\nurl = \"s3://accipiter-dura
      credentials = \"secret:storage_seals\"\nmax_bytes = \"20GB\"\n\n[storage.work]\n\
      url = \"s3://accipiter-work\"\ncredentials = \"secret:storage_work\"\nmax_bytes = \"600GB\"\n\n\
      [storage.local_temp]\npath = \"/var/lib/accipiter/tmp\"\nmax_bytes = \"100GB\"\n\n\
-     [receipts]\nsigning_key = \"secret:accipiter_receipt_key\"\n";
+     [receipts]\nsigning_key = \"secret:accipiter_receipt_key\"\n\n[audit]\nretention_days = 1825\n";
 
 #[cfg(test)]
 mod tests;
