@@ -434,7 +434,7 @@ fn rec_5_1_ses_1_3_a_ticket_keeps_reading_its_ducklake_publication_after_a_later
         extensions: new_directory(&root, "fixture-extensions"),
     };
     let data = fs::read_to_string(inputs.model.join("data.sql")).unwrap();
-    let first = lake.commit(&format!("USE lake;\n{data}"));
+    let first = lake.commit(&format!("USE lake;\n{data}\nUSE memory;"));
     let catalog = MemoryCatalog::default();
     publish(&catalog, &inputs, FIRST, &lake, first);
     let environment = MergusEnvironment::new(ENVIRONMENT).unwrap();
