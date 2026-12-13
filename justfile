@@ -60,6 +60,29 @@ ducklake platform="":
     done <<< "$pins"
     echo "ok ducklake"
 
+# The SHA-256 of the decompressed signed extension `file` (such as `sqlite_scanner`) of the
+# DuckDB project for `platform`, fetched over https from the extension address of DuckDB v2.0.0,
+# the version of the pinned `duckdb` crate, to take its pin in
+# `crates/accipiter-executor-duckdb/extensions.pins` (EXD-2.4). It writes nothing.
+pin-extension file platform:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case "{{platform}}" in
+        linux_amd64 | osx_amd64 | osx_arm64 | windows_amd64) ;;
+        *) echo "FAIL pin-extension ({{platform}} is not a platform of TEC-1.5)"; exit 1 ;;
+    esac
+    if ! [[ "{{file}}" =~ ^[a-z0-9_]+$ ]]; then
+        echo "FAIL pin-extension ({{file}} is not an extension file name)"
+        exit 1
+    fi
+    address="https://extensions.duckdb.org/v2.0.0/{{platform}}/{{file}}.duckdb_extension.gz"
+    sha256() { if command -v sha256sum > /dev/null; then sha256sum; else shasum -a 256; fi | cut -d ' ' -f 1; }
+    if ! found="$(curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$address" | gzip -dc | sha256)"; then
+        echo "FAIL pin-extension (cannot fetch $address)"
+        exit 1
+    fi
+    echo "{{file}} {{platform}} $found $address"
+
 # Code format (ENG-3.3).
 format:
     @{{run}} format "cargo fmt --all --check"
