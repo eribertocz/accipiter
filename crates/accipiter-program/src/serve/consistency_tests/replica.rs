@@ -1,0 +1,251 @@
+//! One replica of a consistency case, wired as [`super::super::data::data_components`] wires
+//! it, from the same configuration text and the same production functions, over the real
+//! stores: the audit log, the model registry, the adopter of the publications, the receipt key,
+//! the list of time zones, the `DuckDB` worker processes and the session component.
+//!
+//! Two things differ from `serve`, both so that the test drives the reads of the pointer
+//! (SES-6.1): every component that takes the injected clock takes the replica's own
+//! [`TestClock`], and the adopter is kept by the test, which calls
+//! [`Adopter::read_when_due`] after it advances that clock, instead of being handed to
+//! [`Adopter::watch`], which would read on a timer of wall time.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use accipiter_audit::AuditLog;
+use accipiter_core::interfaces::{ActiveModels, AuditTrail, CurrentPublication, ReadinessProbe};
+use accipiter_core::{Clock, DataComponents, QueryPath, RequestPath, SystemClock};
+use accipiter_limits::Limits;
+use accipiter_ports::{ModelVersions, ObjectStore, TestClock};
+use accipiter_semantic::{DurableModelRegistry, SemanticCompiler};
+use accipiter_session::{AdoptionList, Publications};
+use accipiter_storage::places::{Place, Places};
+use accipiter_storage::receipts::DurableReceipts;
+use accipiter_storage::requests::DurableRequestStatuses;
+use accipiter_storage::secrets::SecretsDirectory;
+use serde_json::Value;
+
+use super::super::components;
+use super::super::data::{
+    DataInputs, executors, readiness, receipts, second_approver, started_audit, time_zones,
+};
+use super::super::publication::{Adopter, AdoptionServices, Catalog, open_catalog};
+use super::super::sessions::{SessionInputs, SessionSources, session_service};
+use crate::configuration::{Configuration, MergusSettings, StartupSettings};
+
+/// The adopter of a replica, over the durable place and the Mergus catalog.
+pub(super) type ReplicaAdopter = Adopter<&'static Place, &'static Catalog>;
+
+/// The audit log of a replica.
+type ReplicaAudit = AuditLog<&'static Place, SystemClock>;
+
+/// A running replica of a case.
+pub(super) struct Replica {
+    /// The injected clock of the replica, which the test advances.
+    pub(super) clock: Arc<TestClock>,
+    /// `sessions.publication_poll_seconds`: how far the test advances the clock for a read.
+    pub(super) interval: Duration,
+    /// The adoption of the publications, driven by the test.
+    pub(super) adopter: Arc<ReplicaAdopter>,
+    /// The request path.
+    pub(super) path: QueryPath,
+    places: &'static Places,
+    audit: Arc<ReplicaAudit>,
+}
+
+/// The components the first adoption needs, built in the order of `data_components`: the
+/// audit log and the model registry come before it (SES-6.2, SES-6.4).
+struct Adoption {
+    audit: Arc<ReplicaAudit>,
+    registry: Arc<DurableModelRegistry<&'static Place>>,
+    publications: Arc<Publications>,
+    adopter: Arc<ReplicaAdopter>,
+}
+
+impl Adoption {
+    /// The audit log and the registry over `places`, and the adopter of what `catalog` holds
+    /// for `mergus`, which has adopted once, as at the start of `serve`.
+    async fn first(
+        places: &'static Places,
+        catalog: &'static Catalog,
+        mergus: &MergusSettings,
+        startup: &StartupSettings,
+        clock: &Arc<dyn Clock>,
+    ) -> Self {
+        let durable = places.durable();
+        let audit = started_audit(durable).await.unwrap();
+        let registry = Arc::new(DurableModelRegistry::new(
+            durable,
+            Arc::clone(clock),
+            second_approver(startup),
+        ));
+        let publications = Arc::new(Publications::new());
+        let services = AdoptionServices {
+            models: Arc::clone(&registry) as Arc<dyn ActiveModels>,
+            audit: Arc::clone(&audit) as Arc<dyn AuditTrail>,
+            clock: Arc::clone(clock),
+        };
+        let list = AdoptionList::new(durable, catalog, mergus.environment.clone());
+        let adopter = Arc::new(Adopter::new(
+            list,
+            Arc::clone(&publications),
+            mergus.poll_interval,
+            services,
+        ));
+        adopter.read().await;
+        Self {
+            audit,
+            registry,
+            publications,
+            adopter,
+        }
+    }
+
+    /// The components of the data request path over `inputs`, in the order of
+    /// `data_components` after the first adoption.
+    async fn data(
+        &self,
+        inputs: DataInputs<'_>,
+        catalog: &'static Catalog,
+        clock: &Arc<dyn Clock>,
+    ) -> DataComponents {
+        let durable = inputs.places.durable();
+        let receipts = receipts(&inputs).unwrap();
+        let time_zones = time_zones(&inputs, clock).await;
+        let (executors, workers) = executors(&inputs, clock).unwrap();
+        let audit = Arc::clone(&self.audit);
+        let readiness = readiness(
+            Arc::clone(&audit) as Arc<dyn ReadinessProbe>,
+            durable,
+            workers,
+        );
+        let sources = SessionSources {
+            places: inputs.places,
+            secrets: inputs.secrets,
+            publications: Arc::clone(&self.publications),
+            catalog,
+            models: Arc::clone(&self.registry) as Arc<dyn ActiveModels>,
+            versions: Arc::clone(&self.registry) as Arc<dyn ModelVersions>,
+            time_zones,
+            clock: Arc::clone(clock),
+        };
+        let (lane, startup) = (inputs.limits, inputs.startup);
+        let sessions = session_service(inputs.sessions, sources).await.unwrap();
+        DataComponents {
+            clock: Arc::clone(clock),
+            limits: Arc::new(Limits::new(lane, Arc::clone(clock))),
+            models: Arc::clone(&self.registry) as Arc<dyn ActiveModels>,
+            registry: Arc::clone(&self.registry) as _,
+            publication: Arc::clone(&self.publications) as Arc<dyn CurrentPublication>,
+            compiler: Arc::new(SemanticCompiler),
+            executors,
+            receipts,
+            audit,
+            kept_receipts: Arc::new(DurableReceipts::new(durable)),
+            statuses: Arc::new(DurableRequestStatuses::new(durable)),
+            sessions,
+            business_time_zone: startup.business_time_zone.clone(),
+            audit_retention_days: startup.audit_retention_days,
+            readiness,
+        }
+    }
+}
+
+impl Replica {
+    /// Starts the replica of `configuration`, with the worker binary `worker`: its first
+    /// adoption runs before it serves, as at the start of `serve` (SES-6.2).
+    pub(super) async fn start(configuration: Configuration, worker: PathBuf) -> Self {
+        let clock = Arc::new(TestClock::new(SystemClock::new().now_utc()));
+        let injected: Arc<dyn Clock> = Arc::clone(&clock) as _;
+        let Configuration {
+            identity,
+            secrets_directory,
+            limits,
+            executor,
+            startup,
+            sessions,
+            mergus,
+            ..
+        } = configuration;
+        let directory = secrets_directory.unwrap();
+        let secrets = SecretsDirectory::open(&directory).unwrap();
+        let places = open_places(&startup.storage, &secrets).await;
+        let catalog = catalog(&mergus, &directory);
+        let adoption = Adoption::first(places, catalog, &mergus, &startup, &injected).await;
+        let inputs = DataInputs {
+            startup: &startup,
+            limits,
+            executor,
+            places,
+            secrets: &secrets,
+            publications: Arc::clone(&adoption.publications),
+            adoption: None,
+            worker,
+            sessions: SessionInputs {
+                configuration: sessions,
+                resource: identity.resource().to_owned(),
+                environment: mergus.environment,
+                business_time_zone: startup.business_time_zone.clone(),
+            },
+        };
+        let data = adoption.data(inputs, catalog, &injected).await;
+        let first_stages = Arc::new(RequestPath::new(
+            components(identity, Some(&directory)).unwrap(),
+        ));
+        Self {
+            clock,
+            interval: mergus.poll_interval,
+            adopter: adoption.adopter,
+            path: QueryPath::new(first_stages, data),
+            places,
+            audit: adoption.audit,
+        }
+    }
+
+    /// The `asked.action` of every `system` record of the replica's audit chain after its
+    /// start-up record, in chain order (AUD-3.5).
+    pub(super) async fn system_actions(&self) -> Vec<String> {
+        let durable = self.places.durable();
+        let prefix = self.audit.chain_prefix().unwrap();
+        let mut entries = ObjectStore::list(durable, Some(&prefix)).await.unwrap();
+        entries.sort_by_key(|entry| sequence(entry.key.as_str()));
+        let mut actions = Vec::new();
+        for entry in entries {
+            let stored = ObjectStore::read(durable, &entry.key)
+                .await
+                .unwrap()
+                .unwrap();
+            let record: Value = serde_json::from_slice(&stored.bytes).unwrap();
+            let action = record["asked"]["action"].as_str().unwrap_or_default();
+            if record["kind"] == "system" && action != "startup" {
+                actions.push(action.to_owned());
+            }
+        }
+        actions
+    }
+}
+
+/// The sequence number of the audit record at `key`, `audit/<chain_id>/<seq>.json`.
+fn sequence(key: &str) -> u64 {
+    let name = key.rsplit('/').next().unwrap();
+    name.trim_end_matches(".json").parse().unwrap()
+}
+
+/// The places of `storage`, kept for as long as the test process runs, as `serve` keeps them.
+async fn open_places(
+    storage: &accipiter_storage::places::StorageDeclaration,
+    secrets: &SecretsDirectory,
+) -> &'static Places {
+    let places = Places::open(storage, secrets, Arc::new(SystemClock::new()))
+        .await
+        .unwrap();
+    Box::leak(Box::new(places))
+}
+
+/// The Mergus catalog of `mergus`, opened as `serve` opens it, and kept.
+fn catalog(mergus: &MergusSettings, directory: &Path) -> &'static Catalog {
+    let catalog = open_catalog(mergus, Some(directory), Arc::new(SystemClock::new())).unwrap();
+    assert!(matches!(catalog, Catalog::Opened(_)), "the catalog opens");
+    Box::leak(Box::new(catalog))
+}
