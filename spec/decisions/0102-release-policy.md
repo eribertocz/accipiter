@@ -13,7 +13,7 @@ Mergus (engine pins, contract versions) had no rule for which release takes them
 The maintainer set eleven rules, recorded as RDM-8.1 to RDM-8.11:
 
 - one theme per minor version;
-- a target date that moves only for a defect that would make the release unsafe;
+- a target date that moves later only for a defect that would make the release unsafe, and earlier when the whole theme is complete;
 - only complete items ship, and finished work waits on `main`;
 - a freeze week before the target date;
 - patches carry fixes only;
@@ -28,6 +28,7 @@ How the specification author fitted them to the rules already there:
 - **Before 1.0.0.** RDM-1.1 and CON-1.5 already let a minor version change a contract before 1.0.0, as semantic versioning allows for 0.x. RDM-8.8 keeps that: "major versions only" binds from 1.0.0, and before it a contract change is announced in the roadmap and in the release notes.
 - **Gates.** The target date decides when a version ships and with what. The gates (RDM-3) and CIN-4.2 still decide whether it may ship. An item whose gate fails is an unfinished item and moves to the next version.
 - **Coverage scope.** RDM-8.11 also covers `spec/coverage/<version>.md`, because the conformance gate reads it.
+- **Shipping early.** The maintainer added on 2026-12-13 that a version whose whole theme is complete and whose gates pass MAY ship before its target date. The date is a limit, not a wait.
 - **Target date of 0.4.0.** 2027-01-08, with the freeze from 2027-01-01. The specification author recommended this date and the maintainer accepts it by merging this change. Later dates are set when the previous version ships.
 
 ## Consequences

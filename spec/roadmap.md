@@ -126,7 +126,7 @@ holds and when it ships; the gates of RDM-3 and the conditions of CIN-4.2 still 
 it may ship.
 
 - **RDM-8.1.** **Theme first.** Each minor version (X.Y.0) has one theme, planned in this roadmap before work starts: a coherent set of features that a user adopts together (the "What enters" column of RDM-2 and RDM-7).
-- **RDM-8.2.** **Target date.** Each minor version has a target date in the table below, set by the maintainer no later than when its work starts. On that date the version ships with what is complete; any unfinished item moves to the next version. The date moves only for a defect that would make the release unsafe.
+- **RDM-8.2.** **Target date.** Each minor version has a target date in the table below, set by the maintainer no later than when its work starts. On that date the version ships with what is complete; any unfinished item moves to the next version. The date moves later only for a defect that would make the release unsafe. When every item of the version's theme is complete (RDM-8.3) and every gate passes before the target date, the version MAY ship earlier; the freeze of RDM-8.5 then starts when the maintainer announces the early date.
 - **RDM-8.3.** **Release only complete items.** An item ships only when it is merged, tested and documented. A single feature never justifies a release by itself.
 - **RDM-8.4.** **Accumulate on `main`.** Between releases, finished work stays on `main` unreleased. Unfinished items are never shipped half-done (RDM-1.3).
 - **RDM-8.5.** **Freeze.** From one week before the target date, only fixes are merged: no new feature, contract field or rule.
