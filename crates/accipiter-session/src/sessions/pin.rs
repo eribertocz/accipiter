@@ -4,11 +4,10 @@
 use accipiter_contracts::SessionTicket;
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_ports::{
-    ActiveModel, Identity, ModelRegistryError, ModelVersion, ObjectStore, RequestedPin, SessionPin,
-    SessionRefusal, UtcTimestamp, WorkStore,
+    ActiveModel, AdoptionLookupError, Identity, ListedPublication, ManifestId, ModelRegistryError,
+    ModelVersion, ObjectStore, RequestedPin, SessionPin, SessionRefusal, UtcTimestamp, WorkStore,
 };
 
-use super::existing::PinnedState;
 use super::{SessionService, ticket_refusal};
 use crate::tickets::{SessionKind, TicketClaims};
 
@@ -41,9 +40,7 @@ impl<D: ObjectStore, W: WorkStore> SessionService<D, W> {
         }
         let gone = SessionRefusal::of(ErrorCode::SesPinnedStateGone);
         let model = self.pinned_model(&claims).await?.ok_or(gone)?;
-        let PinnedState::Readable(listed) = self.pinned_publication(&claims).await? else {
-            return Err(gone);
-        };
+        let listed = self.listed_publication(&claims).await?.ok_or(gone)?;
         if self.services.clock.now_utc() >= listed.readable_until() {
             return Err(gone);
         }
@@ -55,6 +52,34 @@ impl<D: ObjectStore, W: WorkStore> SessionService<D, W> {
             time_zone: claims.time_zone.clone(),
             past: claims.kind == SessionKind::Past,
         })
+    }
+
+    /// The publication `claims` pinned, read again from the list of adoptions; `None` when it
+    /// has no entry or the Mergus catalog answers that its manifest or a catalog document does
+    /// not exist (SES-7.4).
+    ///
+    /// # Errors
+    ///
+    /// `ACC_OPS_STORAGE_UNAVAILABLE` when the durable place cannot be reached or the entry is
+    /// corrupt (SES-6.6); `ACC_SES_UNAVAILABLE` when the Mergus catalog cannot be reached or a
+    /// document it holds is not what was adopted.
+    async fn listed_publication(
+        &self,
+        claims: &TicketClaims,
+    ) -> Result<Option<ListedPublication>, SessionRefusal> {
+        let Some(id) = ManifestId::new(&claims.manifest) else {
+            return Ok(None);
+        };
+        match self.services.adoptions.by_manifest_id(&id).await {
+            Ok(found) => Ok(found),
+            Err(AdoptionLookupError::DocumentMissing) => Ok(None),
+            Err(AdoptionLookupError::StorageUnavailable | AdoptionLookupError::EntryCorrupt) => {
+                Err(SessionRefusal::of(ErrorCode::OpsStorageUnavailable))
+            }
+            Err(AdoptionLookupError::CatalogUnavailable | AdoptionLookupError::DocumentInvalid) => {
+                Err(SessionRefusal::of(ErrorCode::SesUnavailable))
+            }
+        }
     }
 
     /// The model version `claims` pinned, with its content; `None` when the registry does not

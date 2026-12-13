@@ -15,7 +15,10 @@ use accipiter_contracts::{SessionTicket, Timestamp};
 use accipiter_ports::{
     Identity, RequestedPin, SessionOperation, SessionPin, SessionRefusal, Sessions,
 };
+use accipiter_session::{AdoptionList, MergusEnvironment, SessionService, SessionServices};
+use common::Shared;
 use common::world::*;
+use std::sync::Arc;
 
 /// A model version the registry of the tests does not have.
 const UNREGISTERED: &str = "6d4e6d4e6d4e6d4e6d4e6d4e6d4e6d4e6d4e6d4e6d4e6d4e6d4e6d4e6d4e6d4e";
@@ -36,6 +39,25 @@ async fn pin_as(
 
 async fn pin(world: &World, ticket: &SessionTicket) -> Result<SessionPin, SessionRefusal> {
     pin_as(world, &owner(), ticket, NOTHING).await
+}
+
+/// The session functions of `world` over a new list of adoptions, which has read no entry yet:
+/// another replica of the same stores.
+fn fresh_service(world: &World) -> SessionService<Shared, Shared> {
+    let services = SessionServices {
+        publications: world.publications.clone(),
+        adoptions: Arc::new(AdoptionList::new(
+            world.durable.clone(),
+            world.catalog.clone(),
+            MergusEnvironment::new("prod").unwrap(),
+        )),
+        models: world.models.clone(),
+        versions: Arc::new(TestVersions),
+        compatibility: world.compatibility.clone(),
+        time_zones: world.time_zones.clone(),
+        clock: world.clock.clone(),
+    };
+    SessionService::new(world.tickets.clone(), services, session_settings(false))
 }
 
 /// The key of the manifest of the publication offered in the catalog of the tests.
@@ -239,5 +261,39 @@ async fn ses_7_4_the_model_is_checked_before_the_publication() {
     assert_eq!(
         pin(&world, &ticket(&opened)).await,
         Err(refused(ErrorCode::SesPinnedStateGone))
+    );
+}
+
+#[tokio::test]
+async fn ses_6_6_a_corrupt_adoption_entry_is_the_storage_code_not_gone() {
+    let Some(world) = world().await else { return };
+    let opened = world.open(OpenSessionBody::default()).await.unwrap();
+    let id = world.catalog_publications.1.manifest_id.as_str();
+    world.durable.0.put(
+        &format!("adoptions/prod/{id}.json"),
+        br#"{"adopted_at":"x"}"#,
+    );
+    let fresh = fresh_service(&world);
+    assert_eq!(
+        fresh.pin(&owner(), &ticket(&opened), NOTHING).await,
+        Err(refused(ErrorCode::OpsStorageUnavailable))
+    );
+}
+
+#[tokio::test]
+async fn ses_7_4_a_manifest_that_is_not_the_adopted_one_is_not_gone() {
+    let Some(world) = world().await else { return };
+    let opened = world.open(OpenSessionBody::default()).await.unwrap();
+    let key = offered_manifest_key(&world);
+    world
+        .catalog
+        .0
+        .objects
+        .lock()
+        .unwrap()
+        .insert(key, b"{}".to_vec());
+    assert_eq!(
+        pin(&world, &ticket(&opened)).await,
+        Err(refused(ErrorCode::SesUnavailable))
     );
 }

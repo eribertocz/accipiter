@@ -112,9 +112,14 @@ pub enum AdoptionLookupError {
     StorageUnavailable,
     /// The Mergus catalog cannot be reached.
     CatalogUnavailable,
-    /// An entry of the list is not what was adopted, or the manifest or a catalog document it
-    /// names does not exist or is not what was adopted.
-    Unreadable,
+    /// An entry of the list is not the document of an adopted publication: it is corrupt
+    /// (SES-6.6).
+    EntryCorrupt,
+    /// The Mergus catalog answers that the manifest, or a catalog document it names, does not
+    /// exist (SES-7.4).
+    DocumentMissing,
+    /// The manifest, or a catalog document it names, exists but is not what was adopted.
+    DocumentInvalid,
 }
 
 impl fmt::Display for AdoptionLookupError {
@@ -122,7 +127,9 @@ impl fmt::Display for AdoptionLookupError {
         formatter.write_str(match self {
             Self::StorageUnavailable => "the adoption list cannot be reached",
             Self::CatalogUnavailable => "the Mergus catalog cannot be reached",
-            Self::Unreadable => "an adopted publication cannot be read",
+            Self::EntryCorrupt => "an entry of the adoption list is corrupt",
+            Self::DocumentMissing => "a document of an adopted publication does not exist",
+            Self::DocumentInvalid => "a document of an adopted publication is not what was adopted",
         })
     }
 }
