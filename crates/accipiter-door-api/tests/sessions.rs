@@ -274,7 +274,11 @@ fn api_2_3a_a_ticket_in_the_header_and_the_body_of_a_query_is_malformed_on_sessi
         ("content-type", "application/json"),
     ];
     let reply = door.send(request("POST", "/v1/query", &without_header, &query));
-    assert_eq!(reply.code(), "ACC_NOT_YET_AVAILABLE");
+    assert_eq!(
+        reply.status,
+        StatusCode::OK,
+        "a ticket in the body alone is read"
+    );
     let earlier = json!({"contract": "accipiter.request", "contract_version": "1.0.0",
         "query": {}, "time_zone": 3, "session": "t"})
     .to_string();

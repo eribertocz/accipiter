@@ -16,6 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 
+use accipiter_contracts::Timestamp;
 use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_contracts::documents::request::Request;
@@ -25,12 +26,13 @@ use accipiter_core::{
     Received, RequestPath, ResultItem, ResultStream, SeededRandomness, TestClock,
 };
 use accipiter_ports::{
-    ActiveModel, ActiveModelState, AdoptedPublication, AuditEvent, CatalogDocuments, Identity,
-    IssuerId, Lane, ManifestId, ModelVersion, PublicationState, Scope, Subject, UserType,
-    UtcTimestamp,
+    ActiveModel, ActiveModelState, AdoptedPublication, AuditEvent, CatalogDocuments,
+    CurrentPublication, Identity, IssuerId, Lane, ManifestId, ModelVersion, PublicationManifest,
+    PublicationState, PublishedTable, Scope, Subject, UserType, UtcTimestamp,
 };
 use arrow::array::{Int64Array, RecordBatch};
 use arrow::datatypes::{DataType, Field, Schema};
+use std::sync::Mutex;
 use tokio::runtime::Runtime;
 
 pub use doubles::{
@@ -39,11 +41,19 @@ pub use doubles::{
 };
 pub use pacing::{Pace, TestProbe};
 pub use registry::{RegistryCall, TestRegistry, entry, registered_version};
-pub use sessions::{PRESENTED_ID, SESSION_ID, TestSessions};
+pub use sessions::{
+    PINNED_REFERENCE_TIME, PINNED_TIME_ZONE, PRESENTED_ID, PinCall, SESSION_ID, TestSessions,
+};
 
 /// 2027-01-15T08:00:00Z.
 pub const RECEIVED_AT: i128 = 1_800_000_000_000_000_000;
 pub const MANIFEST: &str = "4bf92f3577b34da6a3ce929d0e0e4736";
+/// The publication a ticket of [`TestSessions`] pins.
+pub const PINNED_MANIFEST: &str = "00f067aa0ba902b7a3ce929d0e0e4736";
+/// The publication adopted after [`MANIFEST`].
+pub const NEWER_MANIFEST: &str = "5d0f1c2b3a4e5f60a3ce929d0e0e4736";
+/// The `readable_until` of every test publication: 2027-01-22T08:00:00Z.
+pub const READABLE_UNTIL: i128 = RECEIVED_AT + 7 * 86_400 * 1_000_000_000;
 pub const ORIGIN: IpAddr = IpAddr::V4(Ipv4Addr::new(198, 51, 100, 7));
 pub const BUSINESS_TIME_ZONE: &str = "Europe/Madrid";
 
@@ -92,8 +102,47 @@ pub struct Harness {
     pub kept: Arc<TestKept>,
     pub statuses: Arc<TestStatuses>,
     pub sessions: Arc<TestSessions>,
+    pub publication: Arc<TestPublication>,
     pub probes: Vec<Arc<TestProbe>>,
     pub runtime: Runtime,
+}
+
+/// The publication offered, which a test replaces as an adoption would (SES-6.5).
+pub struct TestPublication {
+    pub state: Mutex<PublicationState>,
+    /// Offered in place of `state` once `state` has been read once.
+    pub next: Mutex<Option<AdoptedPublication>>,
+}
+
+impl TestPublication {
+    pub fn new(state: PublicationState) -> Self {
+        Self {
+            state: Mutex::new(state),
+            next: Mutex::new(None),
+        }
+    }
+
+    /// Offers `publication` from now on.
+    pub fn adopt(&self, publication: AdoptedPublication) {
+        *self.state.lock().unwrap() = PublicationState::Adopted(publication);
+    }
+
+    /// Offers `publication` once the publication offered now has been read once: an adoption
+    /// in the middle of a request.
+    pub fn adopt_after_next_read(&self, publication: AdoptedPublication) {
+        *self.next.lock().unwrap() = Some(publication);
+    }
+}
+
+impl CurrentPublication for TestPublication {
+    fn current(&self) -> PublicationState {
+        let mut state = self.state.lock().unwrap();
+        let current = state.clone();
+        if let Some(next) = self.next.lock().unwrap().take() {
+            *state = PublicationState::Adopted(next);
+        }
+        current
+    }
 }
 
 impl Harness {
@@ -121,6 +170,7 @@ impl Harness {
         let receipts = Arc::new(TestReceipts::default());
         let kept = Arc::new(TestKept::default());
         let sessions = Arc::new(TestSessions::default());
+        let publication = Arc::new(TestPublication::new(publication));
         let probes: Vec<Arc<TestProbe>> = (0..4).map(|_| Arc::new(TestProbe::default())).collect();
         let path = QueryPath::new(
             Arc::new(first_stages(clock.clone())),
@@ -129,7 +179,7 @@ impl Harness {
                 limits: limits.clone(),
                 models: models.clone(),
                 registry: registry.clone(),
-                publication: Arc::new(publication),
+                publication: publication.clone(),
                 compiler: compiler.clone(),
                 executors: vec![executor.clone()],
                 receipts: receipts.clone(),
@@ -138,10 +188,11 @@ impl Harness {
                 statuses: statuses.clone(),
                 sessions: sessions.clone(),
                 business_time_zone: BUSINESS_TIME_ZONE.to_owned(),
+                audit_retention_days: std::num::NonZeroU32::new(1825).unwrap(),
                 readiness: probes.iter().map(|probe| probe.clone() as _).collect(),
             },
         );
-        let harness = Self {
+        Self {
             path,
             clock,
             limits,
@@ -154,15 +205,16 @@ impl Harness {
             kept,
             statuses,
             sessions,
+            publication,
             probes,
             runtime: runtime(),
-        };
-        harness.attach_paces();
-        harness
+        }
+        .paced()
     }
 
-    /// The test implementations move the test clock as they take their time (AUD-3.1).
-    fn attach_paces(&self) {
+    /// The harness, whose test implementations move the test clock as they take their time
+    /// (AUD-3.1).
+    fn paced(self) -> Self {
         let paces = [
             &self.limits.pace,
             &self.models.1,
@@ -173,6 +225,7 @@ impl Harness {
         for pace in paces {
             pace.attach(self.clock.clone());
         }
+        self
     }
 
     pub fn receive(&self) -> Received {
@@ -269,12 +322,58 @@ pub fn model(digit: char) -> ActiveModel {
     )
 }
 
+/// The publication offered by default, [`MANIFEST`], whose one table read, `sales.orders`, is a
+/// live table.
 pub fn publication() -> AdoptedPublication {
+    publication_of(MANIFEST, vec![table("orders", "sales.orders", None)])
+}
+
+/// The publication of the manifest `id`, with the tables `tables`.
+pub fn publication_of(id: &str, tables: Vec<PublishedTable>) -> AdoptedPublication {
     AdoptedPublication::new(
-        ManifestId::new(MANIFEST).unwrap(),
+        ManifestId::new(id).unwrap(),
         UtcTimestamp::from_unix_nanoseconds(0),
         CatalogDocuments::new(b"{}".to_vec(), b"{}".to_vec()),
     )
+    .with_manifest(PublicationManifest {
+        published_at: Timestamp::try_from("2027-01-15T06:00:00Z".to_owned()).unwrap(),
+        readable_until: UtcTimestamp::from_unix_nanoseconds(READABLE_UNTIL),
+        tables,
+    })
+}
+
+/// The tables of [`PINNED_MANIFEST`]: `sales.orders`, which the plan reads, with the version
+/// `t-5`, and a live table it does not read.
+pub fn pinned_tables() -> Vec<PublishedTable> {
+    vec![
+        table("orders", "sales.orders", Some("t-5")),
+        table("visits", "web.visits", None),
+    ]
+}
+
+/// A healthy table of the logical name `name` and the relation `physical`, with the version
+/// `version`, or live without one.
+pub fn table(name: &str, physical: &str, version: Option<&str>) -> PublishedTable {
+    PublishedTable {
+        name: name.to_owned(),
+        physical: physical.to_owned(),
+        engine: "test".to_owned(),
+        location: "/data/test".to_owned(),
+        encrypted: false,
+        pin_kind: if version.is_some() {
+            "ducklake_snapshot"
+        } else {
+            "live"
+        }
+        .to_owned(),
+        snapshot_id: None,
+        data_token: version.map(str::to_owned),
+        live: version.is_none(),
+        catalog: None,
+        data_as_of: None,
+        fresh: None,
+        health: "healthy".to_owned(),
+    }
 }
 
 pub fn header(token: &str) -> PresentedToken {

@@ -79,7 +79,8 @@ pub fn form_findings(table: &Table, found: &mut Vec<Found>) {
 }
 
 /// The count at `value`, if it is an integer of at least 1 (ADM-2.9).
-fn count(value: &Value) -> Option<NonZeroU64> {
+/// A count or a duration: an integer of at least 1 (ADM-2.9, decision 0077).
+pub(super) fn count(value: &Value) -> Option<NonZeroU64> {
     value
         .as_integer()
         .and_then(|integer| u64::try_from(integer).ok())

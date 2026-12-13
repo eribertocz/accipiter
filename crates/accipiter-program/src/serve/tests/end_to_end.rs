@@ -20,9 +20,9 @@ use std::time::Duration;
 use accipiter_contracts::Timestamp;
 use accipiter_core::interfaces::{CatalogDocuments, ManifestId, PublicationState};
 use accipiter_core::{IssuerId, Subject, SystemClock, UtcTimestamp};
-use accipiter_ports::{Administrator, ModelRegistry};
+use accipiter_ports::{Administrator, ModelRegistry, PublishedTable};
 use accipiter_semantic::{DurableModelRegistry, SecondApprover};
-use accipiter_session::{ManifestTable, PinKind, Publication, Publications};
+use accipiter_session::{Publication, Publications};
 use accipiter_storage::places::Places;
 use accipiter_storage::secrets::SecretsDirectory;
 use serde_json::Value;
@@ -86,16 +86,20 @@ pub(super) fn worker_binary() -> Option<PathBuf> {
 /// The adopted publication of the model: its catalog documents, and its two tables read live
 /// from the `DuckDB` file `database`.
 fn publications(model: &Path, database: &Path) -> Arc<Publications> {
-    let table = |physical: &str| ManifestTable {
+    let table = |physical: &str| PublishedTable {
+        name: physical.rsplit('.').next().unwrap_or(physical).to_owned(),
         physical: physical.to_owned(),
         engine: "duckdb".to_owned(),
         location: database.to_string_lossy().into_owned(),
         encrypted: false,
-        pin: PinKind::Live,
-        live: true,
+        pin_kind: "live".to_owned(),
         snapshot_id: None,
         data_token: None,
+        live: true,
         catalog: None,
+        data_as_of: None,
+        fresh: None,
+        health: "healthy".to_owned(),
     };
     let publication = Publication {
         manifest_id: ManifestId::new(MANIFEST).unwrap(),

@@ -70,6 +70,7 @@ pub fn configuration(shared: &Shared<'_>, address: SocketAddr, local_temp: &Path
          max_bytes = \"1GB\"\n\n\
          [storage.local_temp]\npath = \"{local_temp}\"\nmax_bytes = \"1GB\"\n\n\
          [receipts]\nsigning_key = \"secret:accipiter_receipt_key\"\n\n\
+         [audit]\nretention_days = 1825\n\n\
          [sessions]\nsigning_key = \"secret:accipiter_session_key\"\n\n\
          [executors.duckdb.sources.\"{DATA_SOURCE}\"]\ncredentials = \"secret:conformance_read\"\n",
         environment = shared.environment,

@@ -9,6 +9,7 @@
 
 mod data;
 mod registry;
+mod sessions;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
@@ -38,7 +39,7 @@ use tokio_rustls::TlsConnector;
     unused_imports,
     reason = "each test file uses only part of the shared helpers"
 )]
-pub use data::{Behavior, CLOSED_TICKET, Data, PRESENTED_ID, SESSION_ID, TEST_KID, batch};
+pub use data::{Behavior, Data, TEST_KID, batch};
 #[allow(
     unused_imports,
     reason = "each test file uses only part of the shared helpers"
@@ -475,3 +476,10 @@ impl Reply {
 pub fn bearer(token: &str) -> String {
     format!("Bearer {token}")
 }
+
+/// The session id of every session of the test session functions, and of the presented one.
+pub const SESSION_ID: &str = "0193a1b0-1111-7222-8333-444455556666";
+pub const PRESENTED_ID: &str = "0193a1b0-0000-7222-8333-444455556666";
+
+/// The ticket the test session functions treats as closed (SES-7.2).
+pub const CLOSED_TICKET: &str = "closed-ticket";

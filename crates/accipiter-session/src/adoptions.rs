@@ -14,8 +14,8 @@ use std::sync::{Mutex, PoisonError};
 use accipiter_contracts::Timestamp;
 use accipiter_contracts::canonical::canonical_json;
 use accipiter_ports::{
-    AdoptedPublication, AdoptedPublications, AdoptionEntry, AdoptionLookupError, ConditionalWrite,
-    ListedPublication, ManifestId, ObjectKey, ObjectStore, PortFuture, ReadOnlyStore, UtcTimestamp,
+    AdoptedPublications, AdoptionEntry, AdoptionLookupError, ConditionalWrite, ListedPublication,
+    ManifestId, ObjectKey, ObjectStore, PortFuture, ReadOnlyStore, UtcTimestamp,
 };
 use serde_json::{Map, Value};
 
@@ -98,7 +98,7 @@ impl<S: ObjectStore, C: ReadOnlyStore> AdoptionList<S, C> {
         }
         let key = self
             .key(manifest_id)
-            .ok_or(AdoptionLookupError::Unreadable)?;
+            .ok_or(AdoptionLookupError::EntryCorrupt)?;
         let Some(object) = self
             .store
             .read(&key)
@@ -109,7 +109,7 @@ impl<S: ObjectStore, C: ReadOnlyStore> AdoptionList<S, C> {
         };
         let entry = self
             .decode(manifest_id, &object.bytes)
-            .ok_or(AdoptionLookupError::Unreadable)?;
+            .ok_or(AdoptionLookupError::EntryCorrupt)?;
         self.keep(entry.clone());
         Ok(Some(entry))
     }
@@ -121,7 +121,7 @@ impl<S: ObjectStore, C: ReadOnlyStore> AdoptionList<S, C> {
         at: UtcTimestamp,
     ) -> Result<Option<AdoptionEntry>, AdoptionLookupError> {
         let folder = ObjectKey::new(&format!("{ADOPTIONS_FOLDER}/{}", self.environment.as_str()))
-            .ok_or(AdoptionLookupError::Unreadable)?;
+            .ok_or(AdoptionLookupError::EntryCorrupt)?;
         let listed = self
             .store
             .list(Some(&folder))
@@ -154,14 +154,13 @@ impl<S: ObjectStore, C: ReadOnlyStore> AdoptionList<S, C> {
             .await
             .map_err(|failure| match failure {
                 AdoptionFailure::CatalogUnavailable => AdoptionLookupError::CatalogUnavailable,
-                _ => AdoptionLookupError::Unreadable,
+                AdoptionFailure::ManifestMissing | AdoptionFailure::CatalogDocumentMissing => {
+                    AdoptionLookupError::DocumentMissing
+                }
+                _ => AdoptionLookupError::DocumentInvalid,
             })?;
         let has_live_tables = publication.has_live_tables();
-        let adopted = AdoptedPublication::new(
-            publication.manifest_id,
-            entry.adopted_at(),
-            publication.catalog,
-        );
+        let adopted = publication.adopted(entry.adopted_at());
         Ok(ListedPublication::new(
             entry,
             adopted,

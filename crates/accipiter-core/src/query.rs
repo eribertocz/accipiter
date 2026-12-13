@@ -23,6 +23,7 @@ mod delivery;
 mod failures;
 mod identification;
 mod kept;
+mod pinning;
 mod progress;
 mod readiness;
 mod records;
@@ -80,6 +81,8 @@ pub struct DataComponents {
     pub sessions: Arc<dyn Sessions>,
     /// The business time zone, `business_time_zone` of the configuration (REC-2.6).
     pub business_time_zone: String,
+    /// The days the audit log is kept, `audit.retention_days` of the configuration (RCP-2.8).
+    pub audit_retention_days: std::num::NonZeroU32,
     /// The dependencies whose availability `/readyz` reports: the audit log, the signing keys,
     /// the durable storage and the worker processes (API-9.2).
     pub readiness: Vec<Arc<dyn ReadinessProbe>>,

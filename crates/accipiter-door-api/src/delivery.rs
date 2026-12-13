@@ -52,7 +52,7 @@ async fn json(mut stream: ResultStream) -> Response {
         match stream.next().await {
             Some(ResultItem::Batch(batch)) => batches.push(batch),
             Some(ResultItem::Receipt(receipt)) => {
-                return match result_document(request_id, stream.columns(), &batches, &receipt) {
+                return match result_document(request_id, &stream.columns(), &batches, &receipt) {
                     Ok(body) => with_body(StatusCode::OK, media_type(ResultFormat::Json), body),
                     Err(_) => problem_of(ErrorCode::Internal, request_id, Map::new()),
                 };
@@ -69,7 +69,7 @@ async fn json(mut stream: ResultStream) -> Response {
 /// marker is written only once the receipt is kept (API-4.2, API-4.4).
 async fn arrow(delivered: Delivered, mut stream: ResultStream) -> Response {
     let request_id = stream.request_id();
-    let mut encoder = ArrowEncoder::new(stream.columns().to_vec());
+    let mut encoder = ArrowEncoder::new();
     let mut held = Vec::new();
     loop {
         match stream.next().await {
@@ -90,7 +90,7 @@ async fn arrow(delivered: Delivered, mut stream: ResultStream) -> Response {
                 if let Err(document) = kept {
                     return document_response(&document);
                 }
-                let Ok(end) = encoder.finish() else {
+                let Ok(end) = encoder.finish(&stream.columns()) else {
                     return problem_of(ErrorCode::Internal, request_id, Map::new());
                 };
                 held.extend_from_slice(&end);

@@ -238,9 +238,9 @@ fn rec_2_3_fields_of_later_versions_answer_not_yet_available_in_their_order() {
     let cases = [
         (
             json!({ "session": "ticket", "idempotency_key": "key-1", "allow_background": true }),
-            LaterField::Session,
-            "/session",
-            "0.4.0",
+            LaterField::IdempotencyKey,
+            "/idempotency_key",
+            "0.11.0",
         ),
         (
             json!({ "idempotency_key": "key-1", "allow_background": true }),
@@ -265,6 +265,15 @@ fn rec_2_3_fields_of_later_versions_answer_not_yet_available_in_their_order() {
         assert_eq!(additional["operation"], "query");
         assert_eq!(additional["available_in"], version);
     }
+}
+
+#[test]
+fn rec_5_1_a_request_with_a_session_ticket_is_read_with_its_ticket() {
+    let request = check(&with(&json!({ "session": "ticket" }))).unwrap();
+    assert_eq!(
+        request.session.map(|ticket| ticket.as_str().to_owned()),
+        Some("ticket".to_owned())
+    );
 }
 
 #[test]
@@ -298,10 +307,10 @@ fn rec_2_3_every_rejection_builds_its_error_document() {
             Some(""),
         ),
         (
-            Rejection::NotYetAvailable(LaterField::Session),
+            Rejection::NotYetAvailable(LaterField::IdempotencyKey),
             "ACC_NOT_YET_AVAILABLE",
             ErrorClass::NotImplemented,
-            Some("/session"),
+            Some("/idempotency_key"),
         ),
     ];
     for (rejection, code, class, location) in cases {
@@ -312,7 +321,7 @@ fn rec_2_3_every_rejection_builds_its_error_document() {
         assert_eq!(document.message.as_str(), rejection.code().message());
         assert_eq!(
             rejection.additional().is_empty(),
-            location != Some("/session")
+            location != Some("/idempotency_key")
         );
     }
 }

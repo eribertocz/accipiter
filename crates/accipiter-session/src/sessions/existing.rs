@@ -51,7 +51,12 @@ impl<D: ObjectStore, W: WorkStore> SessionService<D, W> {
         };
         match self.services.adoptions.by_manifest_id(&id).await {
             Ok(Some(listed)) => Ok(PinnedState::Readable(Box::new(listed))),
-            Ok(None) | Err(AdoptionLookupError::Unreadable) => Ok(PinnedState::Gone),
+            Ok(None)
+            | Err(
+                AdoptionLookupError::EntryCorrupt
+                | AdoptionLookupError::DocumentMissing
+                | AdoptionLookupError::DocumentInvalid,
+            ) => Ok(PinnedState::Gone),
             Err(unreachable) => Err(lookup_refusal(unreachable)),
         }
     }

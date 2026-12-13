@@ -1,127 +1,67 @@
-//! What the executors read of a manifest already checked against schema v1: the end of its
-//! rollback window and, per table, where and how it is read, with its versions and its catalog
-//! (MG-REQ-0253 to MG-REQ-0255, MG-REQ-0258, EXD-4).
+//! What the request path, the executors and the receipt read of a manifest already checked
+//! against schema v1: the end of its rollback window and, per table, its logical name, where and
+//! how it is read, with its versions, its catalog, its freshness and its health (MG-REQ-0253 to
+//! MG-REQ-0259, EXD-4, RCP-2.3 to RCP-2.5a).
 
-use accipiter_ports::UtcTimestamp;
+use accipiter_ports::{PublishedCatalog, PublishedTable, UtcTimestamp};
 use serde_json::Value;
 
-/// The kind of the recipe of a table, `pin.kind` (MG-REQ-0253.2).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PinKind {
-    /// `ducklake_snapshot`.
-    DucklakeSnapshot,
-    /// `iceberg_snapshot`.
-    IcebergSnapshot,
-    /// `delta_version`.
-    DeltaVersion,
-    /// `parquet_files`.
-    ParquetFiles,
-    /// `connect`.
-    Connect,
-    /// `clickhouse_table`: a table of another engine's executor.
-    OtherEngineTable,
-    /// `live`.
-    Live,
-}
-
-impl PinKind {
-    fn from_text(text: &str) -> Option<Self> {
-        Some(match text {
-            "ducklake_snapshot" => Self::DucklakeSnapshot,
-            "iceberg_snapshot" => Self::IcebergSnapshot,
-            "delta_version" => Self::DeltaVersion,
-            "parquet_files" => Self::ParquetFiles,
-            "connect" => Self::Connect,
-            "clickhouse_table" => Self::OtherEngineTable,
-            "live" => Self::Live,
-            _ => return None,
-        })
-    }
-}
-
-/// One table of a manifest, as the manifest states it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ManifestTable {
-    /// `physical`: the physical name of the table.
-    pub physical: String,
-    /// `engine`: the engine it is read with.
-    pub engine: String,
-    /// `location`: where it is read from, with no credential.
-    pub location: String,
-    /// `encrypted`.
-    pub encrypted: bool,
-    /// `pin.kind`.
-    pub pin: PinKind,
-    /// Whether it is a live table: `live = true` or no `data_token` (SES-5.1, RCP-2.3).
-    pub live: bool,
-    /// `pin.snapshot_id` (MG-REQ-0253.2).
-    pub snapshot_id: Option<String>,
-    /// `data_token`: the catalog version in which the table last changed (MG-REQ-0258).
-    pub data_token: Option<String>,
-    /// The entry of `catalogs[]` whose `location` is the table's (MG-REQ-0254.8, EXD-4.5);
-    /// `None` when no entry, or more than one, has that location.
-    pub catalog: Option<ManifestCatalog>,
-}
-
-/// One entry of `catalogs[]`, as the manifest states it (MG-REQ-0254.8). The pinned schema
-/// has no `data_path`, so none is read (EXD-4.5).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ManifestCatalog {
-    /// `engine`.
-    pub engine: String,
-    /// `location`: the attach string of the metadata catalog, without credentials.
-    pub location: String,
-    /// `snapshot_id`: decimal digits (MG-REQ-0253.7).
-    pub snapshot_id: String,
-}
-
-/// The tables of `manifest`, in its order; `None` when one does not have the form of schema v1.
-pub(super) fn tables(manifest: &Value) -> Option<Vec<ManifestTable>> {
+/// The tables of `manifest`, in its order, as it states them; `None` when one does not have the
+/// form of schema v1.
+pub(super) fn tables(manifest: &Value) -> Option<Vec<PublishedTable>> {
     let catalogs = catalogs(manifest)?;
     manifest
         .get("tables")?
         .as_array()?
         .iter()
-        .map(|table| {
-            let text = |name: &str| table.get(name)?.as_str().map(str::to_owned);
-            let location = text("location")?;
-            let mut named = catalogs
-                .iter()
-                .filter(|catalog| catalog.location == location);
-            let catalog = match (named.next(), named.next()) {
-                (Some(catalog), None) => Some(catalog.clone()),
-                _ => None,
-            };
-            Some(ManifestTable {
-                physical: text("physical")?,
-                engine: text("engine")?,
-                location,
-                encrypted: table.get("encrypted")?.as_bool()?,
-                pin: PinKind::from_text(table.get("pin")?.get("kind")?.as_str()?)?,
-                live: table.get("live").and_then(Value::as_bool) == Some(true)
-                    || table.get("data_token").is_none(),
-                snapshot_id: table
-                    .get("pin")?
-                    .get("snapshot_id")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
-                data_token: text("data_token"),
-                catalog,
-            })
-        })
+        .map(|table| table_of(table, &catalogs))
         .collect()
+}
+
+/// The table `table`, with the entry of `catalogs` whose `location` is its own, when exactly one
+/// has it (MG-REQ-0254.8, EXD-4.5).
+fn table_of(table: &Value, catalogs: &[PublishedCatalog]) -> Option<PublishedTable> {
+    let text = |path: &[&str]| -> Option<String> {
+        path.iter()
+            .try_fold(table, |value, member| value.get(member))?
+            .as_str()
+            .map(str::to_owned)
+    };
+    let location = text(&["location"])?;
+    let mut named = catalogs
+        .iter()
+        .filter(|catalog| catalog.location == location);
+    let catalog = match (named.next(), named.next()) {
+        (Some(catalog), None) => Some(catalog.clone()),
+        _ => None,
+    };
+    Some(PublishedTable {
+        name: text(&["name"])?,
+        physical: text(&["physical"])?,
+        engine: text(&["engine"])?,
+        location,
+        encrypted: table.get("encrypted")?.as_bool()?,
+        pin_kind: text(&["pin", "kind"])?,
+        snapshot_id: text(&["pin", "snapshot_id"]),
+        data_token: text(&["data_token"]),
+        live: table.get("live").and_then(Value::as_bool) == Some(true),
+        catalog,
+        data_as_of: text(&["freshness", "data_as_of"]),
+        fresh: text(&["freshness", "fresh"]),
+        health: text(&["health", "status"])?,
+    })
 }
 
 /// The entries of `catalogs[]` of `manifest`; `None` when one does not have the form of
 /// schema v1.
-fn catalogs(manifest: &Value) -> Option<Vec<ManifestCatalog>> {
+fn catalogs(manifest: &Value) -> Option<Vec<PublishedCatalog>> {
     manifest
         .get("catalogs")?
         .as_array()?
         .iter()
         .map(|catalog| {
             let text = |name: &str| catalog.get(name)?.as_str().map(str::to_owned);
-            Some(ManifestCatalog {
+            Some(PublishedCatalog {
                 engine: text("engine")?,
                 location: text("location")?,
                 snapshot_id: text("snapshot_id")?,
@@ -199,14 +139,28 @@ mod tests {
 
     use super::*;
 
+    /// A table of schema v1 at `location`, with the members `extra` added.
+    fn table(location: &str, extra: &Value) -> Value {
+        let mut table = json!({"name": "orders", "physical": "gold.main.orders",
+            "level": "A", "engine": "ducklake", "location": location, "encrypted": false,
+            "live": false, "freshness": {}, "pin": {"kind": "ducklake_snapshot"},
+            "quality": {"status": "passed", "passed": 1, "warned": 0, "failed": 0},
+            "health": {"status": "healthy"}});
+        for (name, value) in extra.as_object().unwrap() {
+            table[name] = value.clone();
+        }
+        table
+    }
+
     #[test]
     fn ses_6_2_the_tables_and_the_window_of_a_manifest_are_read() {
         let manifest = json!({
             "readable_until": "2026-11-29T12:00:00.250Z",
             "catalogs": [],
-            "tables": [{"physical": "shop.orders", "engine": "duckdb",
-                        "location": "/data/shop.duckdb", "encrypted": false,
-                        "pin": {"kind": "live"}, "name": "orders"}]
+            "tables": [table("/data/shop.duckdb", &json!({"physical": "shop.orders",
+                "engine": "duckdb", "live": true, "pin": {"kind": "live"},
+                "freshness": {"data_as_of": "2026-11-28T05:40:00Z", "fresh": "6h"},
+                "health": {"status": "stale", "reason": "late"}}))]
         });
         assert_eq!(
             readable_until(&manifest),
@@ -216,41 +170,46 @@ mod tests {
         );
         assert_eq!(
             tables(&manifest),
-            Some(vec![ManifestTable {
+            Some(vec![PublishedTable {
+                name: "orders".to_owned(),
                 physical: "shop.orders".to_owned(),
                 engine: "duckdb".to_owned(),
                 location: "/data/shop.duckdb".to_owned(),
                 encrypted: false,
-                pin: PinKind::Live,
-                live: true,
+                pin_kind: "live".to_owned(),
                 snapshot_id: None,
                 data_token: None,
+                live: true,
                 catalog: None,
+                data_as_of: Some("2026-11-28T05:40:00Z".to_owned()),
+                fresh: Some("6h".to_owned()),
+                health: "stale".to_owned(),
             }])
         );
     }
 
     #[test]
     fn exd_4_5_a_table_carries_its_versions_and_the_catalog_of_its_location() {
-        let table = |location: &str| {
-            json!({"physical": "gold.main.orders", "engine": "ducklake", "location": location,
-                "encrypted": false, "live": false, "data_token": "3",
-                "pin": {"kind": "ducklake_snapshot", "snapshot_id": "5"}})
+        let versioned = |location: &str| {
+            table(
+                location,
+                &json!({"data_token": "3", "pin": {"kind": "ducklake_snapshot", "snapshot_id": "5"}}),
+            )
         };
         let catalog = |location: &str, snapshot: &str| json!({"engine": "ducklake", "location": location, "snapshot_id": snapshot});
         let manifest = json!({
             "catalogs": [catalog("ducklake:/lake/a.ducklake", "5"),
                          catalog("ducklake:/lake/b.ducklake", "6"),
                          catalog("ducklake:/lake/b.ducklake", "7")],
-            "tables": [table("ducklake:/lake/a.ducklake"), table("ducklake:/lake/b.ducklake"),
-                       table("ducklake:/lake/c.ducklake")]
+            "tables": [versioned("ducklake:/lake/a.ducklake"), versioned("ducklake:/lake/b.ducklake"),
+                       versioned("ducklake:/lake/c.ducklake")]
         });
         let read = tables(&manifest).unwrap();
         assert_eq!(read[0].snapshot_id.as_deref(), Some("5"));
         assert_eq!(read[0].data_token.as_deref(), Some("3"));
         assert_eq!(
             read[0].catalog,
-            Some(ManifestCatalog {
+            Some(PublishedCatalog {
                 engine: "ducklake".to_owned(),
                 location: "ducklake:/lake/a.ducklake".to_owned(),
                 snapshot_id: "5".to_owned(),
@@ -262,17 +221,17 @@ mod tests {
 
     #[test]
     fn ses_5_1_a_table_is_live_with_live_true_or_without_a_data_token() {
-        let table = |live: bool, token: Option<&str>| {
-            let mut table = json!({"physical": "a", "engine": "duckdb", "location": "x",
-                "encrypted": false, "pin": {"kind": "ducklake_snapshot"}, "live": live});
+        let live = |live: bool, token: Option<&str>| {
+            let mut extra = json!({ "live": live });
             if let Some(token) = token {
-                table["data_token"] = json!(token);
+                extra["data_token"] = json!(token);
             }
-            tables(&json!({ "catalogs": [], "tables": [table] })).unwrap()[0].live
+            let manifest = json!({ "catalogs": [], "tables": [table("x", &extra)] });
+            tables(&manifest).unwrap()[0].is_live_table()
         };
-        assert!(!table(false, Some("t-1")));
-        assert!(table(true, Some("t-1")));
-        assert!(table(false, None));
+        assert!(!live(false, Some("t-1")));
+        assert!(live(true, Some("t-1")));
+        assert!(live(false, None));
     }
 
     #[test]
@@ -289,8 +248,9 @@ mod tests {
                 "{text}"
             );
         }
-        let unknown_pin = json!({"tables": [{"physical": "a", "engine": "duckdb",
-            "location": "x", "encrypted": false, "pin": {"kind": "other"}}]});
-        assert_eq!(tables(&unknown_pin), None);
+        let without_name = json!({"catalogs": [], "tables": [{"physical": "a",
+            "engine": "duckdb", "location": "x", "encrypted": false, "pin": {"kind": "live"},
+            "health": {"status": "healthy"}}]});
+        assert_eq!(tables(&without_name), None);
     }
 }

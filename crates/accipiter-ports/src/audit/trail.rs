@@ -3,7 +3,7 @@
 use std::num::NonZeroU64;
 
 use super::{AuditError, AuditEvent};
-use crate::PortFuture;
+use crate::{PortFuture, UtcTimestamp};
 
 /// Where a confirmed record is in the audit log: what the receipt links to (RCP-2.9).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,6 +14,9 @@ pub struct RecordPosition {
     pub seq: NonZeroU64,
     /// Its hash, `sha256:` and 64 lower-case hexadecimal digits.
     pub hash: String,
+    /// The instant it holds, by the clock of the audit log: the start of its period is
+    /// 00:00:00Z of that UTC day (RCP-2.8, decision 0101).
+    pub recorded_at: UtcTimestamp,
 }
 
 /// The audit log.

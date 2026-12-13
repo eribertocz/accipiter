@@ -126,9 +126,13 @@ pub struct Seen {
 #[derive(Default)]
 pub struct TestCompiler {
     pub failure: Mutex<Option<CompileFailure>>,
+    /// Outcomes taken one per compilation, before `failure`: a failure, or none.
+    pub sequence: Mutex<std::collections::VecDeque<Option<CompileFailure>>>,
     pub seen: Mutex<Vec<Seen>>,
     pub plan_limits: Mutex<PlanLimits>,
     pub column_type: Mutex<Option<serde_json::Value>>,
+    /// Logical types of the column taken one per compilation, before `column_type`.
+    pub column_types: Mutex<std::collections::VecDeque<serde_json::Value>>,
     pub data_source: Mutex<Option<String>>,
     pub pace: Pace,
 }
@@ -151,13 +155,15 @@ impl Compiler for TestCompiler {
             model: request.model.version().as_str().to_owned(),
             manifest: request.publication.manifest_id().as_str().to_owned(),
         });
-        if let Some(failure) = self.failure.lock().unwrap().clone() {
+        let next = self.sequence.lock().unwrap().pop_front();
+        let failure = next.unwrap_or_else(|| self.failure.lock().unwrap().clone());
+        if let Some(failure) = failure {
             return Err(failure);
         }
-        let logical_type =
-            self.column_type.lock().unwrap().clone().unwrap_or_else(
-                || serde_json::json!({"kind": "integer", "bits": 64, "signed": true}),
-            );
+        let next_type = self.column_types.lock().unwrap().pop_front();
+        let logical_type = next_type
+            .or_else(|| self.column_type.lock().unwrap().clone())
+            .unwrap_or_else(|| serde_json::json!({"kind": "integer", "bits": 64, "signed": true}));
         Ok(CompiledPlan {
             document: PlanDocument::new(PLAN_DOCUMENT.to_vec()),
             facts: PlanFacts {
@@ -206,6 +212,10 @@ pub enum Behavior {
 pub struct TestExecutor {
     audit: Arc<TestAudit>,
     pub behavior: Mutex<Behavior>,
+    /// Behaviors taken one per execution, before `behavior`.
+    pub sequence: Mutex<std::collections::VecDeque<Behavior>>,
+    /// The `manifest_id` of the publication of each execution.
+    pub manifests: Mutex<Vec<String>>,
     pub documents: Mutex<Vec<Vec<u8>>>,
     pub limits: Mutex<Vec<ExecutionLimits>>,
     pub started_before_execution: AtomicBool,
@@ -218,6 +228,8 @@ impl TestExecutor {
         Self {
             audit,
             behavior: Mutex::new(Behavior::Rows(vec![vec![1, 2], vec![3]])),
+            sequence: Mutex::new(std::collections::VecDeque::new()),
+            manifests: Mutex::new(Vec::new()),
             documents: Mutex::new(Vec::new()),
             limits: Mutex::new(Vec::new()),
             started_before_execution: AtomicBool::new(false),
@@ -257,7 +269,12 @@ impl Executor for TestExecutor {
             .unwrap()
             .push(execution.plan.document.bytes().to_vec());
         self.limits.lock().unwrap().push(*execution.limits);
-        let behavior = self.behavior.lock().unwrap().clone();
+        self.manifests
+            .lock()
+            .unwrap()
+            .push(execution.publication.manifest_id().as_str().to_owned());
+        let next = self.sequence.lock().unwrap().pop_front();
+        let behavior = next.unwrap_or_else(|| self.behavior.lock().unwrap().clone());
         match behavior {
             Behavior::Rows(rows) => {
                 for values in &rows {
@@ -343,6 +360,7 @@ impl AuditTrail for TestAudit {
                 chain_id: "0193a1b2-7c3d-7e4f-8a5b-6c7d8e9f0a1b".to_owned(),
                 seq: NonZeroU64::new(u64::try_from(events.len()).unwrap()).unwrap(),
                 hash: format!("sha256:{}", "c".repeat(64)),
+                recorded_at: UtcTimestamp::from_unix_nanoseconds(super::RECEIVED_AT),
             })
         };
         Box::pin(async move { outcome })

@@ -34,9 +34,10 @@ pub(super) struct PinnedPublication {
 pub(super) const fn lookup_refusal(error: AdoptionLookupError) -> SessionRefusal {
     SessionRefusal::of(match error {
         AdoptionLookupError::StorageUnavailable => ErrorCode::OpsStorageUnavailable,
-        AdoptionLookupError::CatalogUnavailable | AdoptionLookupError::Unreadable => {
-            ErrorCode::SesUnavailable
-        }
+        AdoptionLookupError::CatalogUnavailable
+        | AdoptionLookupError::EntryCorrupt
+        | AdoptionLookupError::DocumentMissing
+        | AdoptionLookupError::DocumentInvalid => ErrorCode::SesUnavailable,
     })
 }
 
@@ -182,7 +183,12 @@ impl<D: ObjectStore, W: WorkStore> SessionService<D, W> {
         };
         let listed = match found {
             Ok(Some(listed)) => listed,
-            Ok(None) | Err(AdoptionLookupError::Unreadable) => return Err(not_available()),
+            Ok(None)
+            | Err(
+                AdoptionLookupError::EntryCorrupt
+                | AdoptionLookupError::DocumentMissing
+                | AdoptionLookupError::DocumentInvalid,
+            ) => return Err(not_available()),
             Err(unreachable) => return Err(lookup_refusal(unreachable)),
         };
         let publication = PinnedPublication::listed(&listed);

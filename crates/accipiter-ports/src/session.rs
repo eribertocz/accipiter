@@ -1,5 +1,6 @@
 //! Sessions, as the core sees them (SES-3 to SES-5, SES-7.1, SES-7.2): the five functions of the
-//! session routes behind one port, [`Sessions`], and the two ports the session component reads,
+//! session routes and the pin of a query that presents a ticket (REC-5.1, SES-7.4) behind one
+//! port, [`Sessions`], and the two ports the session component reads,
 //! the list of time zones (SES-3.3) and the compatibility of a model with a publication
 //! (SES-4.4).
 //!
@@ -13,9 +14,9 @@ use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::documents::session::{
     OpenSessionBody, RenewSessionBody, Session, SessionChange,
 };
-use accipiter_contracts::{SessionTicket, Uuid};
+use accipiter_contracts::{SessionTicket, Timestamp, Uuid};
 
-use crate::{CatalogDocuments, Identity, Pinned, PortFuture};
+use crate::{ActiveModel, AdoptedPublication, CatalogDocuments, Identity, Pinned, PortFuture};
 
 /// The function a session route asks, with what its body carries.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -112,7 +113,57 @@ impl fmt::Display for SessionRefusal {
 
 impl std::error::Error for SessionRefusal {}
 
-/// The functions of the session routes (SES-3 to SES-5, SES-7.2).
+/// What a query that presents a ticket asks besides it: its own `reference_time` and
+/// `time_zone`, which must equal those of the ticket (REC-5.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RequestedPin<'a> {
+    /// The `reference_time` of the request, if it carries one.
+    pub reference_time: Option<&'a Timestamp>,
+    /// The `time_zone` of the request, if it carries one.
+    pub time_zone: Option<&'a str>,
+}
+
+/// What a valid ticket pinned, as a query uses it at stage 4 (SES-1.1, REC-5.1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionPin {
+    /// The `jti` of the ticket: what the audit log and the receipt state, never the ticket
+    /// (SES-2.8).
+    pub session_id: Uuid,
+    /// The pinned model version and its registered content, as the compiler reads it. Its
+    /// activation instant is not read by the request path; it is the instant of issue of the
+    /// ticket.
+    pub model: ActiveModel,
+    /// The pinned publication, with its manifest facts (SES-6.6).
+    pub publication: AdoptedPublication,
+    /// The pinned `reference_time`.
+    pub reference_time: Timestamp,
+    /// The pinned `time_zone`.
+    pub time_zone: String,
+    /// Whether the session is a session in the past (SES-4.3, RCP-2.5).
+    pub past: bool,
+}
+
+/// A pin refused: the refusal, and the session of the ticket once its checks of SES-2.4 passed,
+/// so that the end record of the request carries it (SES-2.8).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PinRefusal {
+    /// The refusal, with its exact cause.
+    pub refusal: SessionRefusal,
+    /// The `jti` of a ticket that passed the checks of SES-2.4; `None` for a ticket refused by
+    /// them.
+    pub session_id: Option<Uuid>,
+}
+
+impl From<SessionRefusal> for PinRefusal {
+    fn from(refusal: SessionRefusal) -> Self {
+        Self {
+            refusal,
+            session_id: None,
+        }
+    }
+}
+
+/// The functions of the session routes (SES-3 to SES-5, SES-7.2) and the pin of a query.
 pub trait Sessions: Send + Sync {
     /// Answers `operation` for the caller `owner`, with the ticket of `Accipiter-Session`, if
     /// the request carried one. A function that reads a ticket and receives none is refused
@@ -127,6 +178,21 @@ pub trait Sessions: Send + Sync {
         operation: &'a SessionOperation,
         ticket: Option<&'a SessionTicket>,
     ) -> PortFuture<'a, Result<SessionAnswer, SessionRefusal>>;
+
+    /// What `ticket`, presented by `owner` with a query that asks `requested`, pinned: the
+    /// ticket is checked as on the session routes, in the order of SES-2.4; then
+    /// `ACC_REC_SESSION_CONFLICT` when `requested` differs from the ticket (REC-5.1); then the
+    /// triggers of `ACC_SES_PINNED_STATE_GONE` of stage 4, in the order of SES-7.4.
+    ///
+    /// # Errors
+    ///
+    /// The [`PinRefusal`] of the first check that fails, with its exact cause (SES-2.6).
+    fn pin<'a>(
+        &'a self,
+        owner: &'a Identity,
+        ticket: &'a SessionTicket,
+        requested: RequestedPin<'a>,
+    ) -> PortFuture<'a, Result<SessionPin, PinRefusal>>;
 }
 
 /// The list of time zones cannot be read yet (SES-3.3).

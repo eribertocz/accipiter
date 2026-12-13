@@ -3,9 +3,7 @@
 
 use std::sync::{Arc, PoisonError, RwLock};
 
-use accipiter_ports::{
-    AdoptedPublication, CurrentPublication, ManifestId, PublicationState, UtcTimestamp,
-};
+use accipiter_ports::{CurrentPublication, ManifestId, PublicationState, UtcTimestamp};
 
 use crate::catalog::Publication;
 
@@ -47,11 +45,7 @@ impl Publications {
     /// Offers `publication`, adopted at `adopted_at`, in place of the one offered so far, in one
     /// step (SES-6.5).
     pub fn adopt(&self, publication: Publication, adopted_at: UtcTimestamp) {
-        let state = PublicationState::Adopted(AdoptedPublication::new(
-            publication.manifest_id.clone(),
-            adopted_at,
-            publication.catalog.clone(),
-        ));
+        let state = PublicationState::Adopted(publication.adopted(adopted_at));
         let offer = Arc::new(Offer {
             state,
             publication: Some(publication),

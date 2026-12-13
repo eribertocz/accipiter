@@ -1,6 +1,7 @@
 //! What a worker process sets on its engine before its first query, and in which order
 //! (EXD-3.1 to EXD-3.4).
 
+use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 use std::path::{MAIN_SEPARATOR, PathBuf};
 
@@ -108,6 +109,27 @@ impl Preparation {
         &self.extension_root
     }
 
+    /// Whether a process of this preparation may read exactly the locations `locations`, those
+    /// of one publication, and no other (EXD-3.2, EXD-4.8).
+    #[must_use]
+    pub fn is_prepared_for(&self, locations: &BTreeSet<String>) -> bool {
+        self.source_locations.len() == locations.len()
+            && self
+                .source_locations
+                .iter()
+                .all(|location| locations.contains(location))
+    }
+
+    /// The same preparation, for a process that reads `locations` instead, those of the
+    /// publication it is prepared for (EXD-3.2, EXD-4.8).
+    #[must_use]
+    pub fn reading(&self, locations: &BTreeSet<String>) -> Self {
+        Self {
+            source_locations: locations.iter().cloned().collect(),
+            ..self.clone()
+        }
+    }
+
     /// The directories the engine may read and write: the source locations, then the
     /// temporary directory, each ending with a separator so that it is a directory prefix
     /// (EXD-3.2, step 2).
@@ -201,6 +223,20 @@ mod tests {
             PathBuf::from("extensions"),
             vec!["/data/gold".to_owned(), "s3://bucket/prefix/".to_owned()],
         )
+    }
+
+    #[test]
+    fn exd_4_8_a_process_is_prepared_for_exactly_the_locations_of_one_publication() {
+        let locations = |items: &[&str]| -> BTreeSet<String> {
+            items.iter().map(|item| (*item).to_owned()).collect()
+        };
+        let prepared = preparation();
+        assert!(prepared.is_prepared_for(&locations(&["s3://bucket/prefix/", "/data/gold"])));
+        assert!(!prepared.is_prepared_for(&locations(&["/data/gold"])));
+        assert!(!prepared.is_prepared_for(&locations(&[])));
+        let other = prepared.reading(&locations(&["/data/silver"]));
+        assert!(other.is_prepared_for(&locations(&["/data/silver"])));
+        assert_eq!(other.temporary_directory(), prepared.temporary_directory());
     }
 
     #[test]

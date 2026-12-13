@@ -30,13 +30,14 @@ use accipiter_core::{
 use accipiter_executor_duckdb::fixtures::create_database;
 use accipiter_executor_duckdb::{
     DirectoryNotPrivate, LaneResources, PoolDeclaration, PoolExecutor, PrivateDirectoryCheck,
-    Publication, PublishedTable, Recycling, SecretText, SourceKeys, WorkerPool,
+    Recycling, SecretText, SourceKeys, WorkerPool,
 };
 use accipiter_limits::{LaneLimits, Limits};
 use accipiter_ports::{
     Administrator, AdoptedPublication, ByteSize, CatalogDocuments, Clock, Identity,
-    IdentityRejection, IssuerId, Lane, ManifestId, ModelRegistry, PublicationState, ReadinessProbe,
-    Scope, Subject, SystemClock, SystemRandomness, UserType, UtcTimestamp,
+    IdentityRejection, IssuerId, Lane, ManifestId, ModelRegistry, PublicationManifest,
+    PublicationState, PublishedTable, ReadinessProbe, Scope, Subject, SystemClock,
+    SystemRandomness, UserType, UtcTimestamp,
 };
 use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner};
 use accipiter_semantic::{DurableModelRegistry, SecondApprover, SemanticCompiler};
@@ -186,7 +187,7 @@ fn places(root: &Path) -> &'static Places {
     ))
 }
 
-/// The data of the model in a `DuckDB` file, read as `live` tables.
+/// The data of the model in a `DuckDB` file, read as `live` tables, as the manifest states them.
 fn tables(model: &Path, data: &Path) -> Vec<PublishedTable> {
     let file = data.join(format!("{MODEL}.duckdb"));
     let script = format!(
@@ -194,27 +195,16 @@ fn tables(model: &Path, data: &Path) -> Vec<PublishedTable> {
         fs::read_to_string(model.join("data.sql")).unwrap()
     );
     create_database(&file, &[], &script).unwrap();
-    ["shop.orders", "shop.customers"]
+    ["orders", "customers"]
         .iter()
-        .map(|source| {
-            PublishedTable::live(
-                (*source).to_owned(),
-                "duckdb".to_owned(),
-                file.to_string_lossy().into_owned(),
-            )
-        })
+        .map(|name| common::live_table(name, &file))
         .collect()
 }
 
-fn executor(program: PathBuf, root: &Path, tables: Vec<PublishedTable>) -> PoolExecutor {
+fn executor(program: PathBuf, root: &Path) -> PoolExecutor {
     let pool = worker_pool(program, root);
-    let publication = Publication {
-        id: MANIFEST.to_owned(),
-        readable_until: UtcTimestamp::from_unix_nanoseconds(i128::from(i64::MAX)),
-        tables,
-    };
     let data_sources = BTreeSet::from(["conformance:catalog".to_owned()]);
-    PoolExecutor::new(pool, publication, data_sources, Arc::new(NoKeys))
+    PoolExecutor::new(pool, data_sources, Arc::new(NoKeys))
 }
 
 fn worker_pool(program: PathBuf, root: &Path) -> Arc<WorkerPool> {
@@ -274,16 +264,24 @@ fn total(items: &[ResultItem]) -> i128 {
         .sum()
 }
 
-fn adopted_publication(model: &Path) -> PublicationState {
+fn adopted_publication(model: &Path, tables: Vec<PublishedTable>) -> PublicationState {
     let catalog = CatalogDocuments::new(
         fs::read(model.join("catalog-schema.json")).unwrap(),
         fs::read(model.join("catalog-state.json")).unwrap(),
     );
-    PublicationState::Adopted(AdoptedPublication::new(
-        ManifestId::new(MANIFEST).unwrap(),
-        UtcTimestamp::from_unix_nanoseconds(0),
-        catalog,
-    ))
+    let manifest = PublicationManifest {
+        published_at: "2026-11-28T06:00:00Z".to_owned().try_into().unwrap(),
+        readable_until: UtcTimestamp::from_unix_nanoseconds(i128::from(i64::MAX)),
+        tables,
+    };
+    PublicationState::Adopted(
+        AdoptedPublication::new(
+            ManifestId::new(MANIFEST).unwrap(),
+            UtcTimestamp::from_unix_nanoseconds(0),
+            catalog,
+        )
+        .with_manifest(manifest),
+    )
 }
 
 /// The registry, with the conformance model registered and activated (ADM-3.1, ADM-3.4).
@@ -324,20 +322,14 @@ fn receipts(
         places.durable(),
         SystemClock::new(),
     );
-    ReceiptComponent::new(
-        signer,
-        accipiter_receipt::Publication {
-            manifest_id: MANIFEST.to_owned().try_into().unwrap(),
-            published_at: "2026-11-28T06:00:00Z".to_owned().try_into().unwrap(),
-        },
-    )
+    ReceiptComponent::new(signer)
 }
 
 /// The request path of one replica over the real components.
 fn query_path(model: &Path, program: PathBuf, root: &Path) -> QueryPath {
     let places = places(root);
     let data = new_directory(root, "data");
-    let publication = adopted_publication(model);
+    let publication = adopted_publication(model, tables(model, &data));
     let registry = Arc::new(registry(places, model, &publication));
     let audit = AuditLog::new(
         places.durable(),
@@ -362,13 +354,14 @@ fn query_path(model: &Path, program: PathBuf, root: &Path) -> QueryPath {
             registry,
             publication: Arc::new(publication),
             compiler: Arc::new(SemanticCompiler),
-            executors: vec![Arc::new(executor(program, root, tables(model, &data)))],
+            executors: vec![Arc::new(executor(program, root))],
             receipts: Arc::new(receipts(places)),
             audit: Arc::new(audit),
             kept_receipts: Arc::new(DurableReceipts::new(places.durable())),
             statuses: Arc::new(DurableRequestStatuses::new(places.durable())),
             sessions: Arc::new(common::NoSessions),
             business_time_zone: "UTC".to_owned(),
+            audit_retention_days: NonZeroU32::new(1825).unwrap(),
             readiness: Vec::new(),
         },
     )

@@ -3,7 +3,7 @@
 
 #![allow(dead_code, reason = "each test file uses a part of the helpers")]
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::future::{Future, ready};
 use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,7 +17,7 @@ use accipiter_ports::{
 };
 use accipiter_receipt::fingerprint::{Column, FingerprintAccumulator, LogicalType};
 use accipiter_receipt::{
-    ColumnMeaning, EngineVersion, Publication, ReceiptInputs, ReceiptKey, StartRecord,
+    ColumnMeaning, EngineVersion, Publication, ReceiptInputs, ReceiptKey, StartRecord, TableRead,
 };
 use aws_lc_rs::signature::{ED25519, UnparsedPublicKey};
 use serde_json::Value;
@@ -28,6 +28,23 @@ pub const COMPUTED_AT: i128 = 1_795_867_203_120_000_999;
 pub const DELIVERED_AT: i128 = 1_795_867_661_002_000_000;
 
 pub const REQUEST_ID: &str = "0193a1b2-7c3d-7e4f-8a5b-6c7d8e9f0a1b";
+
+/// The `readable_until` of the publication of [`inputs`]: 2026-12-05T06:00:00Z.
+pub const READABLE_UNTIL: i128 = 1_796_450_400_000_000_000;
+/// The end of the audit retention of [`inputs`]: 2031-11-27T00:00:00Z, the start of the period
+/// of 2026-11-28 plus 1825 days.
+pub const RETENTION_ENDS_AT: i128 = 1_953_504_000_000_000_000;
+
+/// A healthy table read of the logical name `name`, with the version `version`, or live.
+pub fn table(name: &str, version: Option<&str>) -> TableRead {
+    TableRead {
+        table: text(name),
+        version: version.map(str::to_owned),
+        data_as_of: None,
+        fresh: None,
+        health: "healthy".to_owned(),
+    }
+}
 
 /// The private key of RFC 8032, section 7.1, test 1, and its public key in base64url
 /// (RFC 8037, appendix A).
@@ -82,7 +99,8 @@ where
     T::try_from(value.to_owned()).unwrap()
 }
 
-/// Invented inputs of a result of two rows over the logical tables `sales` and `customers`.
+/// Invented inputs of a result of two rows over the versioned logical tables `sales` and
+/// `customers`, without a session.
 pub fn inputs() -> ReceiptInputs {
     let columns = [Column {
         name: "energy_kwh".to_owned(),
@@ -92,6 +110,7 @@ pub fn inputs() -> ReceiptInputs {
     let fingerprint = FingerprintAccumulator::new(&columns).unwrap().finish();
     ReceiptInputs {
         request_id: RequestId::parse(REQUEST_ID).unwrap(),
+        session: None,
         computed_at: at(COMPUTED_AT),
         delivered_at: at(DELIVERED_AT),
         cache: false,
@@ -99,8 +118,9 @@ pub fn inputs() -> ReceiptInputs {
         publication: Publication {
             manifest_id: text("m-2026-11-28-01"),
             published_at: text("2026-11-28T06:00:00Z"),
+            readable_until: at(READABLE_UNTIL),
         },
-        tables_read: BTreeSet::from([text("sales"), text("customers")]),
+        tables_read: vec![table("sales", Some("t-2")), table("customers", Some("t-7"))],
         reference_time: text("2026-11-28T08:00:00.000000-04:00"),
         time_zone: text("America/La_Paz"),
         columns: vec![ColumnMeaning {
@@ -119,6 +139,7 @@ pub fn inputs() -> ReceiptInputs {
             seq: NonZeroU64::new(48_213).unwrap(),
             hash: text("sha256:abababababababababababababababababababababababababababababababab"),
         },
+        retention_ends_at: at(RETENTION_ENDS_AT),
     }
 }
 

@@ -247,6 +247,7 @@ impl AuditTrail for Audit {
             chain_id: "chain".to_owned(),
             seq: NonZeroU64::MIN,
             hash: format!("sha256:{}", "0".repeat(64)),
+            recorded_at: UtcTimestamp::from_unix_nanoseconds(0),
         })))
     }
 }

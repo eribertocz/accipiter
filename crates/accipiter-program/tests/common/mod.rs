@@ -34,7 +34,7 @@ pub const STARTUP_TABLES: &str = "\n[storage.durable]\nurl = \"s3://accipiter-du
      [storage.work]\nurl = \"s3://accipiter-work\"\ncredentials = \"secret:storage_work\"\n\
      max_bytes = \"600GB\"\n\n[storage.local_temp]\npath = \"/var/lib/accipiter/tmp\"\n\
      max_bytes = \"100GB\"\n\n[receipts]\nsigning_key = \"secret:accipiter_receipt_key\"\n\n\
-     [sessions]\nsigning_key = \"secret:accipiter_session_key\"\n";
+     [audit]\nretention_days = 1825\n\n[sessions]\nsigning_key = \"secret:accipiter_session_key\"\n";
 
 /// `secrets.directory`, which 0.3.0 requires (ADM-2.9): `secrets` in the directory of the run,
 /// which [`Scratch::write_secrets`] fills.
@@ -280,5 +280,41 @@ impl accipiter_ports::Sessions for NoSessions {
                 accipiter_contracts::codes::ErrorCode::SesUnavailable,
             ))
         })
+    }
+
+    fn pin<'a>(
+        &'a self,
+        _owner: &'a accipiter_ports::Identity,
+        _ticket: &'a accipiter_contracts::SessionTicket,
+        _requested: accipiter_ports::RequestedPin<'a>,
+    ) -> accipiter_ports::PortFuture<
+        'a,
+        Result<accipiter_ports::SessionPin, accipiter_ports::PinRefusal>,
+    > {
+        Box::pin(async {
+            Err(accipiter_ports::SessionRefusal::of(
+                accipiter_contracts::codes::ErrorCode::SesUnavailable,
+            )
+            .into())
+        })
+    }
+}
+
+/// The live `duckdb` table `shop.<name>` of the file `file`, healthy, as a manifest states it.
+pub fn live_table(name: &str, file: &std::path::Path) -> accipiter_ports::PublishedTable {
+    accipiter_ports::PublishedTable {
+        name: name.to_owned(),
+        physical: format!("shop.{name}"),
+        engine: "duckdb".to_owned(),
+        location: file.to_string_lossy().into_owned(),
+        encrypted: false,
+        pin_kind: "live".to_owned(),
+        snapshot_id: None,
+        data_token: None,
+        live: true,
+        catalog: None,
+        data_as_of: None,
+        fresh: None,
+        health: "healthy".to_owned(),
     }
 }

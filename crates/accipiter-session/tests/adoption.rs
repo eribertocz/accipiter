@@ -488,7 +488,7 @@ async fn ses_6_6_a_lookup_reads_the_documents_again_from_mergus() {
     let adoptions = list(&store, catalog);
     assert_eq!(
         adoptions.by_instant(kept(10)).await,
-        Err(AdoptionLookupError::Unreadable)
+        Err(AdoptionLookupError::DocumentMissing)
     );
     MemoryStore::set(&store.0.lists_fail, true);
     assert_eq!(
@@ -502,7 +502,7 @@ async fn ses_6_6_a_lookup_reads_the_documents_again_from_mergus() {
     let unknown = ManifestId::new("0123456789abcdef0123456789abcdef").unwrap();
     assert_eq!(
         adoptions.by_manifest_id(&unknown).await,
-        Err(AdoptionLookupError::Unreadable)
+        Err(AdoptionLookupError::EntryCorrupt)
     );
 }
 

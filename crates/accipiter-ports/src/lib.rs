@@ -73,7 +73,8 @@ pub use port_future::PortFuture;
 pub use private_directory::{DirectoryNotPrivate, PrivateDirectoryCheck};
 pub use publication::{
     AdoptedPublication, AdoptedPublications, AdoptionEntry, AdoptionLookupError, CatalogDocuments,
-    ListedPublication, ManifestId, PublicationState,
+    ListedPublication, ManifestId, PublicationManifest, PublicationState, PublishedCatalog,
+    PublishedTable,
 };
 pub use randomness::{Randomness, RandomnessError, SeededRandomness, SystemRandomness};
 pub use readiness::ReadinessProbe;
@@ -87,8 +88,9 @@ pub use request_status::{
     RequestStatuses,
 };
 pub use session::{
-    ModelCompatibility, SessionAnswer, SessionNews, SessionOperation, SessionRecord,
-    SessionRefusal, SessionReply, Sessions, TimeZoneNames, TimeZonesUnavailable,
+    ModelCompatibility, PinRefusal, RequestedPin, SessionAnswer, SessionNews, SessionOperation,
+    SessionPin, SessionRecord, SessionRefusal, SessionReply, Sessions, TimeZoneNames,
+    TimeZonesUnavailable,
 };
 pub use storage::{
     ConditionalWrite, ObjectEntry, ObjectKey, ObjectStore, ReadOnlyStore, StoreError, StoredObject,

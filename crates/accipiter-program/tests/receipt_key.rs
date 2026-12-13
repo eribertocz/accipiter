@@ -4,7 +4,6 @@
 
 #![cfg(test)]
 
-use std::collections::BTreeSet;
 use std::fs;
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
@@ -16,7 +15,7 @@ use accipiter_ports::{ReceiptIssuer, SystemClock, TestClock, UtcTimestamp};
 use accipiter_receipt::fingerprint::{Column, FingerprintAccumulator, LogicalType};
 use accipiter_receipt::{
     ColumnMeaning, EngineVersion, Publication, ReceiptComponent, ReceiptInputs, ReceiptKey,
-    ReceiptSigner, StartRecord, user_receipt,
+    ReceiptSigner, StartRecord, TableRead, user_receipt,
 };
 use accipiter_storage::places::{
     LocalDeclaration, MaxBytes, PlaceDeclaration, PlaceLocation, Places, StorageDeclaration,
@@ -97,6 +96,7 @@ fn inputs() -> ReceiptInputs {
     }];
     ReceiptInputs {
         request_id: RequestId::parse("0193a1b2-7c3d-7e4f-8a5b-6c7d8e9f0a1b").unwrap(),
+        session: None,
         computed_at: UtcTimestamp::from_unix_nanoseconds(NOW),
         delivered_at: UtcTimestamp::from_unix_nanoseconds(NOW),
         cache: false,
@@ -104,8 +104,15 @@ fn inputs() -> ReceiptInputs {
         publication: Publication {
             manifest_id: text("m-2026-11-28-01"),
             published_at: text("2026-11-28T06:00:00Z"),
+            readable_until: UtcTimestamp::from_unix_nanoseconds(NOW),
         },
-        tables_read: BTreeSet::from([text("sales")]),
+        tables_read: vec![TableRead {
+            table: text("sales"),
+            version: None,
+            data_as_of: None,
+            fresh: None,
+            health: "healthy".to_owned(),
+        }],
         reference_time: text("2026-11-28T08:00:00.000000-04:00"),
         time_zone: text("America/La_Paz"),
         columns: vec![ColumnMeaning {
@@ -124,6 +131,7 @@ fn inputs() -> ReceiptInputs {
             seq: NonZeroU64::MIN,
             hash: text("sha256:abababababababababababababababababababababababababababababababab"),
         },
+        retention_ends_at: UtcTimestamp::from_unix_nanoseconds(NOW),
     }
 }
 
@@ -207,14 +215,13 @@ fn clock() -> TestClock {
 }
 
 #[test]
-fn rcp_4_3_without_a_publication_the_component_publishes_the_keys_of_the_durable_place() {
+fn rcp_4_3_the_component_publishes_the_keys_of_the_durable_place() {
     let root = std::env::temp_dir().join(format!("accipiter-key-set-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     let (secrets, places) = secrets_and_places(&root);
     let key = receipt_key(&secrets);
     let kid = key.kid().to_owned();
-    let component =
-        ReceiptComponent::without_publication(ReceiptSigner::new(key, places.durable(), clock()));
+    let component = ReceiptComponent::new(ReceiptSigner::new(key, places.durable(), clock()));
     assert_eq!(
         block_on(component.key_set()).as_deref(),
         Ok(r#"{"keys":[]}"#)
@@ -234,8 +241,7 @@ fn rcp_4_3_a_durable_place_that_cannot_be_read_answers_the_storage_code() {
     let _ = fs::remove_dir_all(&root);
     let (secrets, places) = secrets_and_places(&root);
     let key = receipt_key(&secrets);
-    let component =
-        ReceiptComponent::without_publication(ReceiptSigner::new(key, places.durable(), clock()));
+    let component = ReceiptComponent::new(ReceiptSigner::new(key, places.durable(), clock()));
     fs::remove_dir_all(root.join("durable")).unwrap();
     let failure = block_on(component.key_set()).unwrap_err();
     assert_eq!(failure.code().text(), "ACC_OPS_STORAGE_UNAVAILABLE");
