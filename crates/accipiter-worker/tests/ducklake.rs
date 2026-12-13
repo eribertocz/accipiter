@@ -196,10 +196,10 @@ fn exd_2_4_a_catalog_of_another_form_is_not_supported_and_the_publication_is_sti
     )
     .unwrap();
     let (pool, _) = pool_of(declaration);
-    let mut sqlite = lake.orders(snapshot, false);
-    let sqlite_location = format!("ducklake:sqlite:{}", lake.metadata.to_string_lossy());
-    sqlite.location.clone_from(&sqlite_location);
-    sqlite.catalog.as_mut().unwrap().location = sqlite_location;
+    let mut postgres = lake.orders(snapshot, false);
+    let postgres_location = "ducklake:postgres:dbname=gold".to_owned();
+    postgres.location.clone_from(&postgres_location);
+    postgres.catalog.as_mut().unwrap().location = postgres_location;
     let mut remote_data = lake.orders(snapshot, false);
     remote_data.catalog.as_mut().unwrap().data_path = Some("s3://lake/gold/".to_owned());
     let live_plan = plan(
@@ -208,7 +208,7 @@ fn exd_2_4_a_catalog_of_another_form_is_not_supported_and_the_publication_is_sti
         &["silver.main.entries"],
         serde_json::json!([]),
     );
-    for unsupported in [sqlite, remote_data] {
+    for unsupported in [postgres, remote_data] {
         let context = context(vec![unsupported, live_table("silver.main.entries", &live)]);
         assert_eq!(
             total(&pool, &context),

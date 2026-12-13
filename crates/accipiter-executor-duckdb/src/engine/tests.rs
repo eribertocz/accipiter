@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use duckdb::types::Value;
 
 use super::*;
-use crate::embedded::DUCKLAKE;
+use crate::embedded::{DUCKLAKE, SQLITE};
 use crate::preparation::{EXTENSIONS, LaneResources};
 
 /// The settings that the steps of EXD-3.2 and EXD-3.3 set after opening.
@@ -158,7 +158,7 @@ fn loaded_before_external_access_is_off(preparation: &Preparation) -> Connection
 }
 
 #[test]
-fn exd_2_4_the_extensions_loaded_are_exactly_icu_parquet_and_ducklake() {
+fn exd_2_4_the_extensions_loaded_are_exactly_icu_parquet_ducklake_and_sqlite() {
     let connection = loaded_before_external_access_is_off(&preparation("extensions"));
     let loaded = texts(
         &connection,
@@ -172,19 +172,21 @@ fn exd_2_4_the_extensions_loaded_are_exactly_icu_parquet_and_ducklake() {
     let compiled = texts(
         &connection,
         "SELECT DISTINCT install_mode FROM duckdb_extensions() \
-         WHERE loaded AND extension_name <> 'ducklake'",
+         WHERE loaded AND extension_name NOT IN ('ducklake', 'sqlite_scanner')",
     );
     assert_eq!(compiled, ["STATICALLY_LINKED"]);
 }
 
 #[test]
-fn exd_3_5a_the_extension_file_is_held_in_the_extension_directory_of_the_process() {
+fn exd_3_5a_the_extension_files_are_held_in_the_extension_directory_of_the_process() {
     let preparation = preparation("extension-directory");
     let engine = Engine::open(&preparation, EXPECTED_ENGINE_VERSION).unwrap();
     let directory =
         extension_directory::of_process(preparation.extension_root(), std::process::id());
     let file = DUCKLAKE.path_in(&directory);
     assert!(file.is_file());
+    assert!(SQLITE.path_in(&directory).is_file());
+    assert_eq!(fs::read_dir(&directory).unwrap().count(), 2);
     assert_eq!(
         fs::read_dir(preparation.temporary_directory())
             .unwrap()

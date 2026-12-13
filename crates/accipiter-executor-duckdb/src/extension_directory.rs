@@ -1,8 +1,9 @@
 //! The extension directories of EXD-3.5a: `<storage.local_temp>/extensions/<process id>/`,
-//! one per process that runs the engine, holding only the extension file of EXD-2.4.
+//! one per process that runs the engine, holding only the extension files of EXD-2.4.
 //!
-//! A process keeps its extension file open with a shared lock for as long as it lives (see
-//! [`hold`]); the lock goes with the process. A directory whose file no process holds belongs
+//! A process keeps its extension files open with a shared lock for as long as it lives (see
+//! [`hold`]); the lock goes with the process. The `ducklake` file, written first, marks the
+//! directory as held. A directory whose `ducklake` file no process holds belongs
 //! to a process that no longer runs, and [`sweep`] removes it; a held one belongs to a live
 //! process, of this replica or of another that shares the same `storage.local_temp`, and is
 //! left.

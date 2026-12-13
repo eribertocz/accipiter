@@ -7,11 +7,12 @@ use std::path::{MAIN_SEPARATOR, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::embedded::{DUCKLAKE, EmbeddedExtension};
+use crate::embedded::{DUCKLAKE, EmbeddedExtension, SQLITE};
 
-/// The closed list of extensions of EXD-2.4 from 0.4.0. They are loaded while the connection is
-/// prepared and never downloaded (EXD-2.3).
-pub const EXTENSIONS: [&str; 3] = ["icu", "parquet", "ducklake"];
+/// The closed list of extensions of EXD-2.4 from 0.4.0, by the names the engine reports:
+/// `sqlite_scanner` is the `sqlite` extension (decision 0103). They are loaded while the
+/// connection is prepared and never downloaded (EXD-2.3).
+pub const EXTENSIONS: [&str; 4] = ["icu", "parquet", "ducklake", "sqlite_scanner"];
 
 /// The extensions of [`EXTENSIONS`] compiled into the engine.
 const COMPILED_EXTENSIONS: [&str; 2] = ["icu", "parquet"];
@@ -188,6 +189,7 @@ impl Preparation {
             .map(|name| Step::Load(name))
             .collect();
         steps.push(Step::LoadEmbedded(DUCKLAKE));
+        steps.push(Step::LoadEmbedded(SQLITE));
         steps.push(Step::AllowDirectories(self.allowed_directories()));
         steps.push(Step::DisableExternalAccess);
         steps.push(Step::LockConfiguration);
@@ -248,6 +250,7 @@ mod tests {
                 Step::Load("icu"),
                 Step::Load("parquet"),
                 Step::LoadEmbedded(DUCKLAKE),
+                Step::LoadEmbedded(SQLITE),
                 Step::AllowDirectories(vec![
                     format!("/data/gold{sep}"),
                     "s3://bucket/prefix/".to_owned(),
@@ -298,6 +301,6 @@ mod tests {
 
     #[test]
     fn exd_2_4_the_extensions_of_0_4_0() {
-        assert_eq!(EXTENSIONS, ["icu", "parquet", "ducklake"]);
+        assert_eq!(EXTENSIONS, ["icu", "parquet", "ducklake", "sqlite_scanner"]);
     }
 }

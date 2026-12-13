@@ -312,7 +312,7 @@ fn exd_4_5_each_catalog_is_attached_once_under_its_name_at_its_snapshot() {
 
 #[test]
 fn exd_2_4_a_catalog_of_another_form_fails_only_the_requests_that_need_it() {
-    let mut remote = ducklake_table("silver.main.orders", "ducklake:sqlite:/lake/silver.sqlite");
+    let mut remote = ducklake_table("silver.main.orders", "ducklake:postgres:dbname=gold");
     remote.catalog.as_mut().unwrap().data_path = None;
     let publication = publication(vec![
         remote,
@@ -363,4 +363,10 @@ fn exd_3_2_the_paths_read_for_a_table() {
     assert_eq!(pinned.read_paths(), ["/lake/gold.ducklake", "/lake/files/"]);
     pinned.catalog.as_mut().unwrap().data_path = None;
     assert_eq!(pinned.read_paths(), ["/lake/gold.ducklake"]);
+}
+
+#[test]
+fn exd_2_4_the_paths_read_for_a_table_of_a_sqlite_catalog() {
+    let pinned = ducklake_table("gold.main.orders", "ducklake:sqlite:/lake/gold.sqlite");
+    assert_eq!(pinned.read_paths(), ["/lake/gold.sqlite", "/lake/files/"]);
 }

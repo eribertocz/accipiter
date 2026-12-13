@@ -14,7 +14,7 @@ use std::io::Read;
 
 use duckdb::Connection;
 
-use crate::ducklake::metadata_file;
+use crate::ducklake::{MetadataFormat, metadata_file};
 use crate::engine::literal;
 use crate::engine_error::classify_attach_error;
 use crate::failure::ExecutionError;
@@ -25,6 +25,8 @@ use crate::publication::{AttachedDatabase, PinKind, Publication, PublicationSour
 const MAGIC_OFFSET: usize = 8;
 /// The magic bytes of a `DuckDB` database file.
 const MAGIC: &[u8; 4] = b"DUCK";
+/// The header a `SQLite` database file starts with.
+const SQLITE_HEADER: &[u8; 16] = b"SQLite format 3\0";
 /// The name of the in-memory working database (EXD-3.6).
 const WORKING_DATABASE: &str = "memory";
 
@@ -45,7 +47,8 @@ pub fn attach_all(
 ) -> Result<(), QueryFailure> {
     let mut attached = Vec::new();
     for database in &sources.databases {
-        let outcome = check_engine(engine_file(database)).and_then(|()| {
+        let (file, format) = engine_file(database);
+        let outcome = check_engine(file, format).and_then(|()| {
             connection
                 .execute_batch(&attach_statement(database))
                 .map_err(|error| classify_attach_error(database, &error.to_string()))
@@ -128,26 +131,37 @@ pub fn check_source(publication: &Publication, name: &str) -> Result<(), Executi
     }
     locations
         .into_iter()
-        .try_for_each(check_engine)
+        .try_for_each(|location| check_engine(location, MetadataFormat::DuckDb))
         .map_err(|_| ExecutionError::SourceUnavailable)
 }
 
-/// The `DuckDB` file of `database`: its location, or the metadata file of a `DuckLake` catalog
-/// (EXD-4.5, EXD-4.10).
-fn engine_file(database: &AttachedDatabase) -> &str {
+/// The database file of `database` and the format it must have: its location, a `DuckDB`
+/// file, or the metadata file of a `DuckLake` catalog, of the format its attach string names
+/// (EXD-2.4, EXD-4.5, EXD-4.10).
+fn engine_file(database: &AttachedDatabase) -> (&str, MetadataFormat) {
     match database.pinned {
-        Some(_) => metadata_file(&database.location).unwrap_or(&database.location),
-        None => &database.location,
+        Some(_) => metadata_file(&database.location)
+            .unwrap_or((&database.location, MetadataFormat::DuckDb)),
+        None => (&database.location, MetadataFormat::DuckDb),
     }
 }
 
-/// Checks that the file at `location` is a `DuckDB` database before it is read (EXD-4.10).
-fn check_engine(location: &str) -> Result<(), QueryFailure> {
-    let mut header = [0_u8; MAGIC_OFFSET + MAGIC.len()];
+/// Checks that the file at `location` is a database of `format` before it is read
+/// (EXD-4.10).
+fn check_engine(location: &str, format: MetadataFormat) -> Result<(), QueryFailure> {
+    let mut header = [0_u8; SQLITE_HEADER.len()];
+    let length = match format {
+        MetadataFormat::DuckDb => MAGIC_OFFSET + MAGIC.len(),
+        MetadataFormat::Sqlite => SQLITE_HEADER.len(),
+    };
     File::open(location)
-        .and_then(|mut file| file.read_exact(&mut header))
+        .and_then(|mut file| file.read_exact(&mut header[..length]))
         .map_err(|_| QueryFailure::SourceUnavailable)?;
-    if &header[MAGIC_OFFSET..] == MAGIC {
+    let matches = match format {
+        MetadataFormat::DuckDb => &header[MAGIC_OFFSET..length] == MAGIC,
+        MetadataFormat::Sqlite => &header == SQLITE_HEADER,
+    };
+    if matches {
         Ok(())
     } else {
         Err(QueryFailure::SourceEngineMismatch)
@@ -305,7 +319,51 @@ mod tests {
     #[test]
     fn exd_4_10_the_metadata_file_of_a_ducklake_catalog_is_checked() {
         let database = pinned_database("ducklake:/lake/gold.ducklake", None);
-        assert_eq!(engine_file(&database), "/lake/gold.ducklake");
+        assert_eq!(
+            engine_file(&database),
+            ("/lake/gold.ducklake", MetadataFormat::DuckDb)
+        );
+        let database = pinned_database("ducklake:sqlite:/lake/gold.sqlite", None);
+        assert_eq!(
+            engine_file(&database),
+            ("/lake/gold.sqlite", MetadataFormat::Sqlite)
+        );
+    }
+
+    #[test]
+    fn exd_4_10_a_sqlite_metadata_file_must_be_a_sqlite_database() {
+        let directory =
+            std::env::temp_dir().join(format!("accipiter-sqlite-header-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let sqlite = directory.join("gold.sqlite");
+        std::fs::write(&sqlite, b"SQLite format 3\0rest of the page").unwrap();
+        let duckdb = directory.join("gold.ducklake");
+        std::fs::write(&duckdb, b"01234567DUCKrest of the header").unwrap();
+        let sqlite = sqlite.to_string_lossy().into_owned();
+        let duckdb = duckdb.to_string_lossy().into_owned();
+        assert_eq!(check_engine(&sqlite, MetadataFormat::Sqlite), Ok(()));
+        assert_eq!(check_engine(&duckdb, MetadataFormat::DuckDb), Ok(()));
+        assert_eq!(
+            check_engine(&duckdb, MetadataFormat::Sqlite),
+            Err(QueryFailure::SourceEngineMismatch)
+        );
+        assert_eq!(
+            check_engine(&sqlite, MetadataFormat::DuckDb),
+            Err(QueryFailure::SourceEngineMismatch)
+        );
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn exd_4_5_a_sqlite_catalog_is_attached_read_only_at_its_snapshot() {
+        assert_eq!(
+            attach_statement(&pinned_database(
+                "ducklake:sqlite:/lake/it's.sqlite",
+                Some("/lake/files/")
+            )),
+            "ATTACH 'ducklake:sqlite:/lake/it''s.sqlite' AS \"gold\" \
+             (READ_ONLY, SNAPSHOT_VERSION 42, DATA_PATH '/lake/files/')"
+        );
     }
 
     #[test]

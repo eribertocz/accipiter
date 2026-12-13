@@ -1,5 +1,5 @@
 //! Test data for the tests of other crates: a `DuckDB` database file, or a `DuckLake` catalog
-//! with a `DuckDB` metadata file, created from a script. Only tests enable this module, with
+//! with a `DuckDB` or a `SQLite` metadata file, created from a script. Only tests enable this module, with
 //! the feature `fixtures`: those of `accipiter-worker` and the end-to-end test of the request
 //! path in `accipiter-program`; the program itself never does. It lives here because only this
 //! crate names the engine (ENG-1.5).
@@ -8,7 +8,7 @@ use std::path::Path;
 
 use duckdb::{Config, Connection};
 
-use crate::embedded::DUCKLAKE;
+use crate::embedded::{DUCKLAKE, EmbeddedExtension, SQLITE};
 use crate::engine::literal;
 
 /// A fixture could not be created; it carries the message of the engine, for the test.
@@ -46,14 +46,14 @@ pub fn create_database(
     connection.close().map_err(|(_, error)| failure(error))
 }
 
-/// Attaches, for writing, the `DuckLake` catalog whose metadata file is `metadata` under the
-/// name `lake`, creating it when it does not exist, with its data files in `data_path` when
-/// given; runs `script`, in which each statement commits a snapshot; and returns the identifier
-/// of the latest snapshot. Data are never inlined in the metadata, so every snapshot that adds
-/// rows writes a data file. The signed `ducklake` extension embedded in the binary is written
-/// to `extension_directory`, unless an earlier call wrote it there, and loaded from there, as a
-/// worker does (EXD-2.4); nothing is downloaded. A loaded extension is never unloaded, so its
-/// file is never written again while the process lives.
+/// Attaches, for writing, the `DuckLake` catalog whose metadata file is the `DuckDB` file
+/// `metadata` under the name `lake`, creating it when it does not exist, with its data files in
+/// `data_path` when given; runs `script`, in which each statement commits a snapshot; and
+/// returns the identifier of the latest snapshot. Data are never inlined in the metadata, so
+/// every snapshot that adds rows writes a data file. The signed `ducklake` extension embedded in
+/// the binary is written to `extension_directory`, unless an earlier call wrote it there, and
+/// loaded from there, as a worker does (EXD-2.4); nothing is downloaded. A loaded extension is
+/// never unloaded, so its file is never written again while the process lives.
 ///
 /// # Errors
 ///
@@ -64,25 +64,65 @@ pub fn write_ducklake(
     extension_directory: &Path,
     script: &str,
 ) -> Result<u64, FixtureError> {
-    let extension = DUCKLAKE.path_in(extension_directory);
-    if !extension.exists() {
-        DUCKLAKE
-            .write_checked(extension_directory)
-            .map_err(|written| FixtureError(format!("{written:?}")))?;
-    }
+    let location = format!("ducklake:{}", metadata.to_string_lossy());
+    write_catalog(&location, data_path, extension_directory, &[DUCKLAKE], script)
+}
+
+/// [`write_ducklake`] for a catalog whose metadata file is the `SQLite` file `metadata`,
+/// `ducklake:sqlite:<file>` (Mergus profile `shared`): the signed `sqlite` extension is written
+/// and loaded as well (EXD-2.4, decision 0103).
+///
+/// # Errors
+///
+/// [`FixtureError`] with the message of the first statement that fails.
+pub fn write_sqlite_ducklake(
+    metadata: &Path,
+    data_path: Option<&Path>,
+    extension_directory: &Path,
+    script: &str,
+) -> Result<u64, FixtureError> {
+    let location = format!("ducklake:sqlite:{}", metadata.to_string_lossy());
+    write_catalog(
+        &location,
+        data_path,
+        extension_directory,
+        &[DUCKLAKE, SQLITE],
+        script,
+    )
+}
+
+/// Loads `extensions` from `extension_directory`, attaches the catalog `location` for writing
+/// under the name `lake`, runs `script` and returns the latest snapshot.
+fn write_catalog(
+    location: &str,
+    data_path: Option<&Path>,
+    extension_directory: &Path,
+    extensions: &[EmbeddedExtension],
+    script: &str,
+) -> Result<u64, FixtureError> {
     let config = Config::default()
         .with("autoinstall_known_extensions", "false")
         .and_then(|config| config.with("autoload_known_extensions", "false"))
         .map_err(failure)?;
     let connection = Connection::open_in_memory_with_flags(config).map_err(failure)?;
+    for extension in extensions {
+        let file = extension.path_in(extension_directory);
+        if !file.exists() {
+            extension
+                .write_checked(extension_directory)
+                .map_err(|written| FixtureError(format!("{written:?}")))?;
+        }
+        connection
+            .execute_batch(&format!("LOAD {};", literal(&file.to_string_lossy())))
+            .map_err(failure)?;
+    }
     let data_path = data_path.map_or_else(String::new, |path| {
         format!(", DATA_PATH {}", literal(&path.to_string_lossy()))
     });
     connection
         .execute_batch(&format!(
-            "LOAD {}; ATTACH {} AS lake (DATA_INLINING_ROW_LIMIT 0{data_path});",
-            literal(&extension.to_string_lossy()),
-            literal(&format!("ducklake:{}", metadata.to_string_lossy())),
+            "ATTACH {} AS lake (DATA_INLINING_ROW_LIMIT 0{data_path});",
+            literal(location),
         ))
         .map_err(failure)?;
     connection.execute_batch(script).map_err(failure)?;

@@ -1,7 +1,8 @@
-//! The signed `ducklake` extension of the `DuckDB` project, embedded in the binary for its
-//! platform (EXD-2.4, decision 0096). The build script checked it against its pinned SHA-256;
-//! while the connection is prepared, the worker writes it to its private extension directory
-//! (EXD-3.5a) and checks that SHA-256 again before loading it.
+//! The signed extensions of the `DuckDB` project, `ducklake` and `sqlite` (published as
+//! `sqlite_scanner`), embedded in the binary for its platform (EXD-2.4, decisions 0096 and
+//! 0103). The build script checked each against its pinned SHA-256; while the connection is
+//! prepared, the worker writes each to its private extension directory (EXD-3.5a) and checks
+//! that SHA-256 again before loading it.
 
 use std::fmt::Write as _;
 use std::fs;
@@ -22,6 +23,14 @@ pub const DUCKLAKE: EmbeddedExtension = EmbeddedExtension {
     name: "ducklake",
     bytes: include_bytes!(env!("ACCIPITER_DUCKLAKE_FILE")),
     sha256: env!("ACCIPITER_DUCKLAKE_SHA256"),
+};
+
+/// The `sqlite` extension of the platform of this binary, under the file name the `DuckDB`
+/// project publishes it with, `sqlite_scanner` (decision 0103).
+pub const SQLITE: EmbeddedExtension = EmbeddedExtension {
+    name: "sqlite_scanner",
+    bytes: include_bytes!(env!("ACCIPITER_SQLITE_FILE")),
+    sha256: env!("ACCIPITER_SQLITE_SHA256"),
 };
 
 impl std::fmt::Debug for EmbeddedExtension {
@@ -100,19 +109,32 @@ mod tests {
     }
 
     #[test]
-    fn exd_2_4_the_embedded_ducklake_is_written_with_its_pinned_hash() {
+    fn exd_2_4_the_embedded_extensions_are_written_with_their_pinned_hash() {
         let directory = directory("pinned");
-        let path = DUCKLAKE.write_checked(&directory).unwrap();
-        assert_eq!(fs::read(&path).unwrap(), DUCKLAKE.bytes);
-        assert_eq!(sha256_hex(DUCKLAKE.bytes), DUCKLAKE.sha256);
+        for extension in [DUCKLAKE, SQLITE] {
+            let path = extension.write_checked(&directory).unwrap();
+            assert_eq!(fs::read(&path).unwrap(), extension.bytes);
+            assert_eq!(sha256_hex(extension.bytes), extension.sha256);
+        }
+        assert_eq!(fs::read_dir(&directory).unwrap().count(), 2);
         fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn exd_2_4_the_sqlite_extension_has_the_file_name_of_the_duckdb_project() {
+        assert_eq!(
+            SQLITE.path_in(Path::new("x")),
+            Path::new("x").join("sqlite_scanner.duckdb_extension")
+        );
     }
 
     #[test]
     fn exd_2_4_a_changed_embedded_file_is_refused() {
         let directory = directory("changed");
-        let changed = DUCKLAKE.with_bytes(b"not the signed extension");
-        assert_eq!(changed.write_checked(&directory), Err(WriteFailure::Hash));
+        for extension in [DUCKLAKE, SQLITE] {
+            let changed = extension.with_bytes(b"not the signed extension");
+            assert_eq!(changed.write_checked(&directory), Err(WriteFailure::Hash));
+        }
         assert_eq!(fs::read_dir(&directory).unwrap().count(), 0);
         fs::remove_dir_all(&directory).unwrap();
     }
