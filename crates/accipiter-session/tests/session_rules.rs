@@ -138,7 +138,7 @@ async fn ses_1_4_every_table_of_a_session_is_read_from_one_publication() {
     assert_eq!(pinned.publication.catalog(), &first.catalog);
     let manifest = pinned.publication.manifest().unwrap();
     assert_eq!(manifest.tables, first.tables);
-    assert!(!manifest.tables.is_empty());
+    assert_ne!(manifest.tables.len(), 0);
 }
 
 #[tokio::test]
