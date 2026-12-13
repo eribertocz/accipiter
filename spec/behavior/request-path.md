@@ -79,7 +79,7 @@ The stages run in this order. If one fails, the following do not run, except 9 (
 
 ## REC-5 Stage 4: pin
 
-- **REC-5.1.** With a session ticket, the model, the publication, the `reference_time` and the `time_zone` of the ticket are used (`session/tickets.md`). If the request also carries a `reference_time` or `time_zone` different from those of the ticket, it is rejected with `ACC_REC_SESSION_CONFLICT`.
+- **REC-5.1.** With a session ticket, the model, the publication, the `reference_time` and the `time_zone` of the ticket are used (`session/tickets.md`). If the request also carries a `reference_time` or `time_zone` different from those of the ticket, it is rejected with `ACC_REC_SESSION_CONFLICT`. Both are compared byte for byte with the ticket's `ref` and `tz` as text, not as instants or as resolved zones: a client copies them from the description of the session (SES-5.1). This check comes right after the ticket checks of SES-2.4 and before the triggers of SES-7.4, since it depends only on the request and the ticket.
 - **REC-5.2.** Without a ticket, the request is pinned on its own: it takes the active model and the current publication at that instant, and keeps them until the end of the request even if they change meanwhile.
 - **REC-5.3.** If there is no active model, the request fails with `ACC_REC_NO_ACTIVE_MODEL`. If there is no usable data publication, with `ACC_REC_NO_DATA_PUBLICATION`.
 - **REC-5.4.** What was pinned is written to the audit log and to the receipt.
@@ -198,3 +198,5 @@ The stages run in this order. If one fails, the following do not run, except 9 (
 | 28 | `json` with 10 001 rows | `ACC_REC_RESULT_FORMAT_TOO_LARGE` | REC-2.8 |
 | 29 | `allow_background` without the scope `accipiter:background` | `REXE-02` when the timeout is exceeded | REC-8.4 |
 | 30 | The same query in `arrow` and in `json` | Same fingerprint | REC-2.9 |
+| 31 | A ticket whose manifest is gone, sent with a different `reference_time` | `ACC_REC_SESSION_CONFLICT` | REC-5.1 |
+| 32 | A ticket with `ref` `2026-11-28T08:00:00-04:00`, sent with `reference_time` `2026-11-28T12:00:00Z` | `ACC_REC_SESSION_CONFLICT` | REC-5.1 |
