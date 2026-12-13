@@ -65,7 +65,7 @@ on a schedule. Branch protection makes the blocking checks required.
 ## CIN-4 Releasing a version
 
 - **CIN-4.1.** **Only the maintainer releases.** A version is born when the maintainer creates the tag `vX.Y.Z` on a commit of `main` (FLU-2). No workflow creates tags, and agents are denied that command (FLU-5.2).
-- **CIN-4.2.** **Conditions.** Before tagging: every gate of the version green on that commit (RDM-3); the version's coverage scope closed (RDM-3.2); the dependencies of RDM-5 published; and the release notes written, with every contract change (CON-1.5).
+- **CIN-4.2.** **Conditions.** Before tagging: every gate of the version green on that commit (RDM-3); the version's coverage scope closed (RDM-3.2); the dependencies of RDM-5 published; the release notes written, with every contract change (CON-1.5, RDM-8.10); and the roadmap row and coverage scope of the version listing exactly what ships (RDM-8.11). A patch version is tagged only under RDM-8.6.
 - **CIN-4.3.** **What the release workflow does,** triggered by the tag, without agents:
   1. it checks that the tag points to a commit of `main` with every check green, and that it matches the version in `Cargo.toml`; otherwise it fails and publishes nothing;
   2. it builds the binary for the four platforms of TEC-1.5, reproducibly, with `--locked`;
