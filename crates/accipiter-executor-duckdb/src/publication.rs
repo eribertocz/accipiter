@@ -76,7 +76,8 @@ impl PublishedTable {
     pub fn read_paths(&self) -> Vec<&str> {
         match (&self.pin, &self.catalog) {
             (PinKind::DucklakeSnapshot, Some(catalog)) => {
-                let metadata = metadata_file(&catalog.location).unwrap_or(&catalog.location);
+                let metadata = metadata_file(&catalog.location)
+                    .map_or(catalog.location.as_str(), |(file, _)| file);
                 [Some(metadata), catalog.data_path.as_deref()]
                     .into_iter()
                     .flatten()

@@ -3,8 +3,8 @@
 
 run := "python3 scripts/ci/run.py"
 
-# Run every check, in order, and fail if any of them fails. The signed `ducklake` extension is
-# fetched first, since every check that compiles needs it (EXD-2.4).
+# Run every check, in order, and fail if any of them fails. The signed extensions are fetched
+# first, since every check that compiles needs them (EXD-2.4).
 check: ducklake
     #!/usr/bin/env bash
     status=0
@@ -13,12 +13,12 @@ check: ducklake
     done
     exit "$status"
 
-# The signed `ducklake` extension of the DuckDB project for this platform, or for `platform`
-# (`linux_amd64`, `osx_amd64`, `osx_arm64` or `windows_amd64`), fetched from the address that
-# `crates/accipiter-executor-duckdb/ducklake.pins` pins, decompressed, checked against its
-# pinned SHA-256 and written to `extensions/<platform>/` (EXD-2.4, decision 0096). Any
-# difference fails. It runs before compilation: the build never downloads anything. A file
-# already there with the pinned hash is kept.
+# The signed extensions of the DuckDB project, `ducklake` and `sqlite_scanner` (the recipe keeps
+# its name, which the allowlist of agent sessions names), for this platform, or for `platform` (`linux_amd64`, `osx_amd64`, `osx_arm64` or `windows_amd64`), each
+# fetched from the address that `crates/accipiter-executor-duckdb/extensions.pins` pins,
+# decompressed, checked against its pinned SHA-256 and written to `extensions/<platform>/`
+# (EXD-2.4, decisions 0096 and 0103). Any difference fails. It runs before compilation: the
+# build never downloads anything. A file already there with the pinned hash is kept.
 ducklake platform="":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -32,32 +32,56 @@ ducklake platform="":
             *) echo "FAIL ducklake ($(uname -s)-$(uname -m) is not a platform of TEC-1.5)"; exit 1 ;;
         esac
     fi
-    read -r pinned address < <(awk -v platform="$platform" '$1 == platform { print $2, $3 }' crates/accipiter-executor-duckdb/ducklake.pins)
-    if [ -z "${pinned:-}" ] || [ -z "${address:-}" ]; then
+    pins="$(awk -v platform="$platform" '$1 !~ /^#/ && $2 == platform { print $1, $3, $4 }' crates/accipiter-executor-duckdb/extensions.pins)"
+    if [ -z "$pins" ]; then
         echo "FAIL ducklake (no pin for $platform)"
         exit 1
     fi
     sha256() { if command -v sha256sum > /dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d ' ' -f 1; }
-    target="extensions/$platform/ducklake.duckdb_extension"
-    if [ -f "$target" ] && [ "$(sha256 "$target")" = "$pinned" ]; then
-        echo "ok ducklake"
-        exit 0
-    fi
     mkdir -p "extensions/$platform"
-    rm -f "$target" "$target.part"
-    if ! curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$address" | gzip -dc > "$target.part"; then
-        rm -f "$target.part"
-        echo "FAIL ducklake (cannot fetch $address)"
-        exit 1
-    fi
-    found="$(sha256 "$target.part")"
-    if [ "$found" != "$pinned" ]; then
-        rm -f "$target.part"
-        echo "FAIL ducklake ($platform: SHA-256 $found, pinned $pinned)"
-        exit 1
-    fi
-    mv "$target.part" "$target"
+    while read -r name pinned address; do
+        target="extensions/$platform/$name.duckdb_extension"
+        if [ -f "$target" ] && [ "$(sha256 "$target")" = "$pinned" ]; then
+            continue
+        fi
+        rm -f "$target" "$target.part"
+        if ! curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$address" | gzip -dc > "$target.part"; then
+            rm -f "$target.part"
+            echo "FAIL ducklake (cannot fetch $address)"
+            exit 1
+        fi
+        found="$(sha256 "$target.part")"
+        if [ "$found" != "$pinned" ]; then
+            rm -f "$target.part"
+            echo "FAIL ducklake ($name $platform: SHA-256 $found, pinned $pinned)"
+            exit 1
+        fi
+        mv "$target.part" "$target"
+    done <<< "$pins"
     echo "ok ducklake"
+
+# The SHA-256 of the decompressed signed extension `file` (such as `sqlite_scanner`) of the
+# DuckDB project for `platform`, fetched over https from the extension address of DuckDB v2.0.0,
+# the version of the pinned `duckdb` crate, to take its pin in
+# `crates/accipiter-executor-duckdb/extensions.pins` (EXD-2.4). It writes nothing.
+pin-extension file platform:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case "{{platform}}" in
+        linux_amd64 | osx_amd64 | osx_arm64 | windows_amd64) ;;
+        *) echo "FAIL pin-extension ({{platform}} is not a platform of TEC-1.5)"; exit 1 ;;
+    esac
+    if ! [[ "{{file}}" =~ ^[a-z0-9_]+$ ]]; then
+        echo "FAIL pin-extension ({{file}} is not an extension file name)"
+        exit 1
+    fi
+    address="https://extensions.duckdb.org/v2.0.0/{{platform}}/{{file}}.duckdb_extension.gz"
+    sha256() { if command -v sha256sum > /dev/null; then sha256sum; else shasum -a 256; fi | cut -d ' ' -f 1; }
+    if ! found="$(curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$address" | gzip -dc | sha256)"; then
+        echo "FAIL pin-extension (cannot fetch $address)"
+        exit 1
+    fi
+    echo "{{file}} {{platform}} $found $address"
 
 # Code format (ENG-3.3).
 format:

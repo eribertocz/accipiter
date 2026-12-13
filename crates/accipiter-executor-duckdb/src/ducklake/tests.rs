@@ -40,29 +40,51 @@ fn version(source: &str, version: &str) -> DataVersion {
 
 #[test]
 fn exd_2_4_a_local_file_catalog_with_local_or_absent_data_is_read() {
-    for data_path in [None, Some("/lake/files/"), Some("relative/files")] {
-        let table = table(
-            "gold.main.orders",
-            catalog("ducklake:/lake/gold.ducklake", "12", data_path),
-        );
-        assert_eq!(
-            pinned_snapshot(&table),
-            Ok(PinnedSnapshot {
-                snapshot_id: 12,
-                data_path: data_path.map(str::to_owned),
-            })
-        );
+    for location in [
+        "ducklake:/lake/gold.ducklake",
+        "ducklake:sqlite:/lake/gold.sqlite",
+    ] {
+        for data_path in [None, Some("/lake/files/"), Some("relative/files")] {
+            let table = table("gold.main.orders", catalog(location, "12", data_path));
+            assert_eq!(
+                pinned_snapshot(&table),
+                Ok(PinnedSnapshot {
+                    snapshot_id: 12,
+                    data_path: data_path.map(str::to_owned),
+                }),
+                "{location} {data_path:?}"
+            );
+        }
     }
+}
+
+#[test]
+fn exd_2_4_the_metadata_file_of_each_form_is_named_with_its_format() {
+    assert_eq!(
+        metadata_file("ducklake:/lake/gold.ducklake"),
+        Some(("/lake/gold.ducklake", MetadataFormat::DuckDb))
+    );
+    assert_eq!(
+        metadata_file("ducklake:sqlite:/lake/gold.sqlite"),
+        Some(("/lake/gold.sqlite", MetadataFormat::Sqlite))
+    );
+    assert_eq!(metadata_file("/lake/gold.ducklake"), None);
 }
 
 #[test]
 fn exd_2_4_other_catalog_forms_are_not_supported() {
     for (location, data_path) in [
-        ("ducklake:sqlite:/lake/gold.sqlite", None),
         ("ducklake:postgres:dbname=lake host=localhost", None),
+        ("ducklake:postgres:dbname=gold", None),
         ("ducklake:s3://bucket/gold.ducklake", None),
+        ("ducklake:sqlite:s3://bucket/gold.sqlite", None),
         ("ducklake:/lake/gold.ducklake", Some("s3://bucket/files/")),
+        (
+            "ducklake:sqlite:/lake/gold.sqlite",
+            Some("s3://bucket/files/"),
+        ),
         ("ducklake:", None),
+        ("ducklake:sqlite:", None),
         ("/lake/gold.ducklake", None),
     ] {
         let table = table("gold.main.orders", catalog(location, "12", data_path));

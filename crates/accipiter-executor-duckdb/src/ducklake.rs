@@ -14,16 +14,35 @@ use crate::publication::{PinKind, PinnedSnapshot, Publication, PublishedTable};
 const ENGINE: &str = "ducklake";
 /// The prefix of the attach string of a `DuckLake` metadata catalog.
 const PREFIX: &str = "ducklake:";
-/// The metadata catalogs 0.4.0 does not read: `SQLite` and `PostgreSQL` (EXD-2.4).
-const OTHER_CATALOG_FORMS: [&str; 2] = ["sqlite:", "postgres:"];
+/// The prefix, after [`PREFIX`], of a metadata catalog in a `SQLite` file (EXD-2.4).
+const SQLITE: &str = "sqlite:";
+/// The prefix, after [`PREFIX`], of a metadata catalog 0.4.0 does not read: `PostgreSQL`
+/// (EXD-2.4).
+const POSTGRES: &str = "postgres:";
 /// What marks a remote location (EXD-2.4).
 const REMOTE: &str = "://";
 
-/// The metadata file named by the attach string `location`, `ducklake:<file>`; `None` when
-/// `location` is not a `DuckLake` attach string.
+/// The format of the metadata file of a `DuckLake` catalog (EXD-2.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MetadataFormat {
+    /// A `DuckDB` database file, `ducklake:<file>` (Mergus profile `local`).
+    DuckDb,
+    /// A `SQLite` database file, `ducklake:sqlite:<file>` (Mergus profile `shared`).
+    Sqlite,
+}
+
+/// The metadata file named by the attach string `location`, `ducklake:<file>` or
+/// `ducklake:sqlite:<file>`, with its format; `None` when `location` is not a `DuckLake`
+/// attach string.
 #[must_use]
-pub fn metadata_file(location: &str) -> Option<&str> {
-    location.strip_prefix(PREFIX)
+pub fn metadata_file(location: &str) -> Option<(&str, MetadataFormat)> {
+    let file = location.strip_prefix(PREFIX)?;
+    Some(
+        file.strip_prefix(SQLITE)
+            .map_or((file, MetadataFormat::DuckDb), |file| {
+                (file, MetadataFormat::Sqlite)
+            }),
+    )
 }
 
 /// The snapshot the catalog of the `DuckLake` table `table` is attached at (EXD-4.5).
@@ -53,14 +72,13 @@ pub fn pinned_snapshot(table: &PublishedTable) -> Result<PinnedSnapshot, Executi
     })
 }
 
-/// Whether `location` is `ducklake:<file>` with a local `<file>` (EXD-2.4).
+/// Whether `location` is `ducklake:<file>` or `ducklake:sqlite:<file>` with a local `<file>`
+/// (EXD-2.4).
 fn is_local_file_catalog(location: &str) -> bool {
-    metadata_file(location).is_some_and(|file| {
+    metadata_file(location).is_some_and(|(file, format)| {
         !file.is_empty()
             && !file.contains(REMOTE)
-            && !OTHER_CATALOG_FORMS
-                .iter()
-                .any(|form| file.starts_with(form))
+            && (format == MetadataFormat::Sqlite || !file.starts_with(POSTGRES))
     })
 }
 
