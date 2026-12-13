@@ -27,6 +27,7 @@ How the specification author fitted them to the rules already there:
 
 - **Before 1.0.0.** RDM-1.1 and CON-1.5 already let a minor version change a contract before 1.0.0, as semantic versioning allows for 0.x. RDM-8.8 keeps that: "major versions only" binds from 1.0.0, and before it a contract change is announced in the roadmap and in the release notes.
 - **Gates.** The target date decides when a version ships and with what. The gates (RDM-3) and CIN-4.2 still decide whether it may ship. An item whose gate fails is an unfinished item and moves to the next version.
+- **Dependencies.** RDM-5.1 used to hold a whole version until a dependency was published. It now moves only the item that needs the dependency (RDM-8.2, RDM-8.9). RDM-5 gains a table of the Menura and Mergus versions of each Accipiter version.
 - **Coverage scope.** RDM-8.11 also covers `spec/coverage/<version>.md`, because the conformance gate reads it.
 - **Shipping early.** The maintainer added on 2026-12-13 that a version whose whole theme is complete and whose gates pass MAY ship before its target date. The date is a limit, not a wait.
 - **Target date of 0.4.0.** 2027-01-08, with the freeze from 2027-01-01. The specification author recommended this date and the maintainer accepts it by merging this change. Later dates are set when the previous version ships.
@@ -39,4 +40,4 @@ How the specification author fitted them to the rules already there:
 
 ## Rules affected
 
-RDM-8.1 to RDM-8.11 (new), CIN-4.2.
+RDM-8.1 to RDM-8.11 (new), RDM-5.1, RDM-5.2, CIN-4.2.

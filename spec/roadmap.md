@@ -69,6 +69,17 @@ the gates a version must pass, what it needs from Menura and Mergus, and what 1.
 
 ## RDM-5 Dependencies on Menura and Mergus
 
+Versions each Accipiter version is built and tested with (RDM-5.2). "Mergus" means the published
+manifest contract and examples, read at that tag or commit (TST-3.5).
+
+| Accipiter version | Menura | Mergus | Status (2026-12-13) |
+|---|---|---|---|
+| 0.3.x | 1.2.2 (DuckDB 2.0.0) | Commit `d69708fd`, manifest contract 1.0.0 | Released (0.3.1) |
+| 0.4.0 | 1.5.0 (DuckDB 2.0.1) | Release v0.7.0, manifest contract 1.3.0 (`catalogs[].data_path`) | Planned; neither is published yet. If one is not published before the freeze, 0.4.0 keeps the version of 0.3.x for it and the update moves to 0.5.0 (RDM-5.1) |
+| 0.5.0 and later | Set when the version is planned | Set when the version is planned | — |
+
+What each version needs from them:
+
 | Accipiter version | Needs | From | Status (2026-11-30) |
 |---|---|---|---|
 | 0.3.0 | Executor contract (EXE), with EXE-1.2 corrected | Menura 1.2.0 | Published as tag `v1.2.2`, read from git (decision 0054) |
@@ -84,8 +95,8 @@ the gates a version must pass, what it needs from Menura and Mergus, and what 1.
 | After the MVP | Versioned tables in ClickHouse | Mergus phase 1.5 (MG-REQ-0244) | Decided |
 | After the MVP | Parameters in the SQL form | Menura 1.6.0 | On its roadmap |
 
-- **RDM-5.1.** If a dependency is not published when Accipiter reaches that version, development runs against the already merged specification of the other module and against the examples that module publishes, never against examples written by Accipiter (TST-3.5). The Accipiter version is not released until the dependency is published and its tests pass against it.
-- **RDM-5.2.** Every Accipiter version declares the exact Menura versions it supports and the contract versions of the Mergus manifest it reads.
+- **RDM-5.1.** If a dependency is not published when Accipiter reaches that version, development runs against the already merged specification of the other module and against the examples that module publishes, never against examples written by Accipiter (TST-3.5). An item that needs a dependency is released only once that dependency is published and its tests pass against it; until then the item is unfinished and moves to the next version (RDM-8.2, RDM-8.9).
+- **RDM-5.2.** Every Accipiter version declares the exact Menura versions it supports and the contract versions of the Mergus manifest it reads, in the table above and in its release notes (RDM-8.10).
 - **RDM-5.3.** **Adopting Menura releases.** Each Menura minor version is supported from the first Accipiter minor version released after it is published, as a dependency update. Query capabilities Menura adds reach clients through the doors unchanged (PRI-5), so they need no Accipiter rule of their own.
 
 ## RDM-6 What 1.0.0 guarantees

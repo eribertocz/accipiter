@@ -116,4 +116,4 @@ new decision supersedes it.
 | 0098 | [A private extension directory per process](0098-extension-directory.md) | Specification author (technical decision, FLU-11.1), 2026-12-10 | EXD-2.4, EXD-3.5a |
 | 0099 | [Describe, news and opening in the past when a store is gone or unreachable](0099-session-describe-gaps.md) | Specification author (technical decision, FLU-11.1), 2026-12-10 | SES-2.2, SES-4.2, SES-5.1, SES-5.2 |
 | 0100 | [Attaching a DuckLake catalog pinned to the publication](0100-ducklake-pinned-attach.md) | Specification author (technical decision, FLU-11.1), 2026-12-12 | EXD-2.4, EXD-4.5 |
-| 0102 | [Release policy](0102-release-policy.md) | Maintainer (scope and release, FLU-11.3), 2026-12-13 | RDM-8, CIN-4.2 |
+| 0102 | [Release policy](0102-release-policy.md) | Maintainer (scope and release, FLU-11.3), 2026-12-13 | RDM-5, RDM-8, CIN-4.2 |
