@@ -40,7 +40,7 @@ const CATALOG_BUCKET: &str = "mergus-catalog";
 const DURABLE_BUCKET: &str = "accipiter-durable";
 const WORK_BUCKET: &str = "accipiter-work";
 
-const MERGUS_COMMIT: &str = "d69708fd3ab479961c95923de346d6f1cbad10ba";
+const MERGUS_COMMIT: &str = "c0279481571c0c95d87bc5159cd49ab878b48c78";
 const MENURA_COMMIT: &str = "eee4a1b059b37b569ba2580816ba82cced80f5be";
 
 fn block_on<F: Future>(future: F) -> F::Output {

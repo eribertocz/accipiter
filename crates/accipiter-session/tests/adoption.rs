@@ -25,7 +25,7 @@ use common::{MemoryStore, Shared};
 use serde_json::Value;
 
 /// The Mergus commit of TST-3.5.
-const MERGUS_COMMIT: &str = "d69708fd3ab479961c95923de346d6f1cbad10ba";
+const MERGUS_COMMIT: &str = "c0279481571c0c95d87bc5159cd49ab878b48c78";
 
 /// The keys of the catalog documents both example manifests name: `ducklake:prod` at `42`.
 const SCHEMA_KEY: &str = "ducklake%3Aprod/schema/42.json";
@@ -163,6 +163,44 @@ async fn ses_6_2_an_invalid_manifest_is_not_adopted() {
         let failure = read_publication(&published(&manifest), &prod()).await;
         assert_eq!(failure, Err(AdoptionFailure::ManifestInvalid), "{name}");
     }
+}
+
+#[tokio::test]
+async fn adm_2_8_the_data_path_of_a_catalog_reaches_the_publication() {
+    let Some(valid) = examples("valid") else {
+        return;
+    };
+    let manifest = &valid["ducklake_location.json"];
+    let publication = read_publication(&published(manifest), &prod())
+        .await
+        .unwrap();
+    let document: Value = serde_json::from_slice(manifest).unwrap();
+    let stated = document["catalogs"][0]["data_path"].as_str().unwrap();
+    let catalog = publication.tables[0].catalog.as_ref().unwrap();
+    assert_eq!(catalog.data_path.as_deref(), Some(stated));
+}
+
+#[tokio::test]
+async fn adm_2_8_definition_and_pii_change_nothing_that_is_read() {
+    let Some(valid) = examples("valid") else {
+        return;
+    };
+    let manifest = &valid["with_pii.json"];
+    let mut document: Value = serde_json::from_slice(manifest).unwrap();
+    for table in document["tables"].as_array_mut().unwrap() {
+        let members = table.as_object_mut().unwrap();
+        members.remove("pii");
+        members.insert("definition".to_owned(), Value::from("ab".repeat(32)));
+    }
+    let changed = serde_json::to_vec(&document).unwrap();
+    let with_labels = read_publication(&published(manifest), &prod())
+        .await
+        .unwrap();
+    let without_labels = read_publication(&published(&changed), &prod())
+        .await
+        .unwrap();
+    assert_eq!(with_labels.tables, without_labels.tables);
+    assert_eq!(with_labels.manifest(), without_labels.manifest());
 }
 
 #[tokio::test]

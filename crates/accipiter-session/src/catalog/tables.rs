@@ -65,6 +65,7 @@ fn catalogs(manifest: &Value) -> Option<Vec<PublishedCatalog>> {
                 engine: text("engine")?,
                 location: text("location")?,
                 snapshot_id: text("snapshot_id")?,
+                data_path: text("data_path"),
             })
         })
         .collect()
@@ -197,12 +198,14 @@ mod tests {
             )
         };
         let catalog = |location: &str, snapshot: &str| json!({"engine": "ducklake", "location": location, "snapshot_id": snapshot});
+        let mut with_data_path = catalog("ducklake:/lake/d.ducklake", "8");
+        with_data_path["data_path"] = json!("s3://lake/gold/");
         let manifest = json!({
-            "catalogs": [catalog("ducklake:/lake/a.ducklake", "5"),
+            "catalogs": [catalog("ducklake:/lake/a.ducklake", "5"), with_data_path,
                          catalog("ducklake:/lake/b.ducklake", "6"),
                          catalog("ducklake:/lake/b.ducklake", "7")],
             "tables": [versioned("ducklake:/lake/a.ducklake"), versioned("ducklake:/lake/b.ducklake"),
-                       versioned("ducklake:/lake/c.ducklake")]
+                       versioned("ducklake:/lake/c.ducklake"), versioned("ducklake:/lake/d.ducklake")]
         });
         let read = tables(&manifest).unwrap();
         assert_eq!(read[0].snapshot_id.as_deref(), Some("5"));
@@ -213,10 +216,16 @@ mod tests {
                 engine: "ducklake".to_owned(),
                 location: "ducklake:/lake/a.ducklake".to_owned(),
                 snapshot_id: "5".to_owned(),
+                data_path: None,
             })
         );
         assert_eq!(read[1].catalog, None, "two catalogs with its location");
         assert_eq!(read[2].catalog, None, "no catalog with its location");
+        let read_path = read[3]
+            .catalog
+            .as_ref()
+            .and_then(|catalog| catalog.data_path.as_deref());
+        assert_eq!(read_path, Some("s3://lake/gold/"));
     }
 
     #[test]

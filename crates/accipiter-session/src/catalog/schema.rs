@@ -1,5 +1,6 @@
-//! The Mergus manifest contract, schema v1 (`schemas/mergus_manifest/v1/schema.json` of Mergus,
-//! MG-REQ-0253), and the check of a document against it.
+//! The Mergus manifest contract, schema v1 at `VERSION` 1.3.0
+//! (`schemas/mergus_manifest/v1/schema.json` of Mergus, MG-REQ-0253, ADM-2.8), and the check of a
+//! document against it.
 //!
 //! The schema uses a subset of JSON Schema: each node has one type, every object is closed
 //! (`additionalProperties: false`) and lists its required members, and a string may be limited
@@ -59,6 +60,7 @@ const DOCUMENT_ID: Node = Node::Object(&[
 const CATALOG: Node = Node::Object(&[
     required("engine", Node::OneOf(&["ducklake"])),
     required("location", Node::Text),
+    optional("data_path", Node::Text),
     required("snapshot_id", Node::Text),
 ]);
 
@@ -98,9 +100,18 @@ const HEALTH: Node = Node::Object(&[
     optional("reason", Node::Text),
 ]);
 
+const PII_COLUMN: Node = Node::Object(&[
+    required("column", Node::Text),
+    required(
+        "labels",
+        Node::ArrayOf(&Node::OneOf(&["pii", "pseudonymized"])),
+    ),
+]);
+
 const TABLE: Node = Node::Object(&[
     required("name", Node::Text),
     required("physical", Node::Text),
+    optional("definition", Node::Text),
     required("level", Node::OneOf(&["A", "A-ext", "B", "C", "C+", "F"])),
     required("engine", Node::Text),
     required("location", Node::Text),
@@ -113,6 +124,7 @@ const TABLE: Node = Node::Object(&[
     required("pin", PIN),
     required("quality", QUALITY),
     required("health", HEALTH),
+    optional("pii", Node::ArrayOf(&PII_COLUMN)),
 ]);
 
 /// The manifest, schema v1.
@@ -188,6 +200,36 @@ mod tests {
         ] {
             assert!(!matches(&value, &POINTER), "{value}");
         }
+    }
+
+    #[test]
+    fn adm_2_8_the_optional_members_of_contract_1_3_0_are_accepted() {
+        let catalog = json!({"engine": "ducklake", "location": "ducklake:sqlite:/a.sqlite",
+            "data_path": "s3://lake/gold/", "snapshot_id": "42"});
+        assert!(matches(&catalog, &CATALOG));
+        let mut table = json!({"name": "orders", "physical": "gold.main.orders",
+            "definition": "ab", "level": "A", "engine": "ducklake", "location": "x",
+            "encrypted": false, "live": false, "freshness": {},
+            "pin": {"kind": "ducklake_snapshot"},
+            "quality": {"status": "passed", "passed": 1, "warned": 0, "failed": 0},
+            "health": {"status": "healthy"},
+            "pii": [{"column": "email", "labels": ["pii", "pseudonymized"]}]});
+        assert!(matches(&table, &TABLE));
+        for pii in [
+            json!([{"column": "email", "labels": ["secret"]}]),
+            json!([{"column": "email"}]),
+            json!([{"labels": ["pii"]}]),
+            json!([{"column": "email", "labels": ["pii"], "other": 1}]),
+            json!({"column": "email", "labels": ["pii"]}),
+        ] {
+            table["pii"] = pii.clone();
+            assert!(!matches(&table, &TABLE), "{pii}");
+        }
+        assert!(!matches(
+            &json!({"engine": "ducklake", "location": "x",
+            "data_path": 1, "snapshot_id": "42"}),
+            &CATALOG
+        ));
     }
 
     #[test]

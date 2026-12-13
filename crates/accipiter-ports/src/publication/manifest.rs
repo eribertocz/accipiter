@@ -18,6 +18,9 @@ pub struct PublishedCatalog {
     pub location: String,
     /// `snapshot_id`: the catalog version of the publication (MG-REQ-0253.7).
     pub snapshot_id: String,
+    /// `data_path`: the directory or object-store prefix of its data files, when the manifest
+    /// gives one (MG-REQ-0254.8, EXD-4.5).
+    pub data_path: Option<String>,
 }
 
 /// One table of the manifest (MG-REQ-0253.1).
