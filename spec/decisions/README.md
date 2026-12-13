@@ -122,3 +122,4 @@ new decision supersedes it.
 | 0104 | [The consistency suite of 0.4.0](0104-consistency-suite.md) | Specification author (technical decision, FLU-11.1), 2026-12-13 | TST-2.8, TST-2.8a |
 | 0105 | [0.4.0 reads the manifest contract of Mergus v0.7.0](0105-mergus-0.7.0-manifest.md) | Specification author (technical decision, FLU-11.1), 2026-12-13 | ADM-2.8, TST-3.5, RDM-5 |
 | 0106 | [Installation guide in 0.4.0, container image in 0.5.0](0106-installation-guide-and-image.md) | Maintainer (scope, FLU-11.3), 2026-12-13 | CIN-4.6, CIN-4.7 |
+| 0107 | [Audit and memory-budget keys become required with their rules](0107-required-keys-follow-their-rules.md) | Specification author (technical decision, FLU-11.1), 2026-12-13 | ADM-2.9 |
