@@ -191,11 +191,12 @@ impl WorkerPool {
             process,
             prepare,
         } = self.take(publication, &request.publication.readable_locations());
-        let process = if prepare {
-            process.map(WorkerProcess::stop);
-            None
-        } else {
-            process
+        let process = match process {
+            Some(stale) if prepare => {
+                stale.stop();
+                None
+            }
+            kept => kept,
         };
         // A slot whose replacement did not start gets a new process before its next query.
         let Some(mut process) = process.or_else(|| self.launch(index)) else {
@@ -251,12 +252,16 @@ impl WorkerPool {
         let mut slots = self.lock();
         loop {
             let free = slots.iter().enumerate().filter(|(_, slot)| !slot.busy);
-            let candidates = free.map(|(index, slot)| Candidate {
-                index,
-                reads: slot.preparation.reads(locations),
-                prepared_for: slot.publication.as_deref(),
-            });
-            if let Some((index, prepare)) = choose(candidates, publication) {
+            let candidates: Vec<Candidate<'_>> = free
+                .map(|(index, slot)| Candidate {
+                    index,
+                    reads: slot.preparation.reads(locations),
+                    prepared_for: slot.publication.as_deref(),
+                })
+                .collect();
+            let chosen = choose(&candidates, publication);
+            drop(candidates);
+            if let Some((index, prepare)) = chosen {
                 let slot = &mut slots[index];
                 if prepare {
                     slot.preparation = slot.preparation.reading(locations);
@@ -328,17 +333,14 @@ struct Candidate<'a> {
 /// The free slot a request of `publication` takes among `candidates`, and whether its process
 /// must first be prepared again for the locations of that publication: one already prepared for
 /// it, else one that may read its locations, else the first free one (LIM-5.5, EXD-4.8).
-fn choose<'a>(
-    candidates: impl Iterator<Item = Candidate<'a>> + Clone,
-    publication: &str,
-) -> Option<(usize, bool)> {
+fn choose(candidates: &[Candidate<'_>], publication: &str) -> Option<(usize, bool)> {
     let prepared = candidates
-        .clone()
+        .iter()
         .find(|candidate| candidate.reads && candidate.prepared_for == Some(publication));
-    let readable = || candidates.clone().find(|candidate| candidate.reads);
+    let readable = || candidates.iter().find(|candidate| candidate.reads);
     prepared
         .or_else(readable)
-        .or_else(|| candidates.clone().next())
+        .or_else(|| candidates.first())
         .map(|candidate| (candidate.index, !candidate.reads))
 }
 
@@ -404,7 +406,7 @@ mod tests {
             candidate(1, true, Some("pinned")),
             candidate(2, false, None),
         ];
-        assert_eq!(choose(free.into_iter(), "pinned"), Some((1, false)));
+        assert_eq!(choose(&free, "pinned"), Some((1, false)));
     }
 
     #[test]
@@ -413,7 +415,7 @@ mod tests {
             candidate(0, false, Some("pinned")),
             candidate(1, true, Some("other")),
         ];
-        assert_eq!(choose(free.into_iter(), "pinned"), Some((1, false)));
+        assert_eq!(choose(&free, "pinned"), Some((1, false)));
     }
 
     #[test]
@@ -422,7 +424,7 @@ mod tests {
             candidate(3, false, Some("other")),
             candidate(4, false, None),
         ];
-        assert_eq!(choose(free.into_iter(), "pinned"), Some((3, true)));
-        assert_eq!(choose(std::iter::empty(), "pinned"), None);
+        assert_eq!(choose(&free, "pinned"), Some((3, true)));
+        assert_eq!(choose(&[], "pinned"), None);
     }
 }
