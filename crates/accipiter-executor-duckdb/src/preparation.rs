@@ -109,13 +109,15 @@ impl Preparation {
         &self.extension_root
     }
 
-    /// Whether a process of this preparation may read every location of `locations`, those of
-    /// one publication (EXD-3.2, EXD-4.8).
+    /// Whether a process of this preparation may read exactly the locations `locations`, those
+    /// of one publication, and no other (EXD-3.2, EXD-4.8).
     #[must_use]
-    pub fn reads(&self, locations: &BTreeSet<String>) -> bool {
-        locations
-            .iter()
-            .all(|location| self.source_locations.contains(location))
+    pub fn is_prepared_for(&self, locations: &BTreeSet<String>) -> bool {
+        self.source_locations.len() == locations.len()
+            && self
+                .source_locations
+                .iter()
+                .all(|location| locations.contains(location))
     }
 
     /// The same preparation, for a process that reads `locations` instead, those of the
@@ -221,6 +223,20 @@ mod tests {
             PathBuf::from("extensions"),
             vec!["/data/gold".to_owned(), "s3://bucket/prefix/".to_owned()],
         )
+    }
+
+    #[test]
+    fn exd_4_8_a_process_is_prepared_for_exactly_the_locations_of_one_publication() {
+        let locations = |items: &[&str]| -> BTreeSet<String> {
+            items.iter().map(|item| (*item).to_owned()).collect()
+        };
+        let prepared = preparation();
+        assert!(prepared.is_prepared_for(&locations(&["s3://bucket/prefix/", "/data/gold"])));
+        assert!(!prepared.is_prepared_for(&locations(&["/data/gold"])));
+        assert!(!prepared.is_prepared_for(&locations(&[])));
+        let other = prepared.reading(&locations(&["/data/silver"]));
+        assert!(other.is_prepared_for(&locations(&["/data/silver"])));
+        assert_eq!(other.temporary_directory(), prepared.temporary_directory());
     }
 
     #[test]

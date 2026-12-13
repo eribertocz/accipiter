@@ -2,10 +2,10 @@
 //! replaced and raises an alarm (EXD-1.5), and one past its queries or its lifetime is replaced
 //! when it becomes free (EXD-1.7).
 //!
-//! A process is prepared for one publication at a time (EXD-4.8): it may read the locations of
-//! that publication only (EXD-3.2). A request is given a free process already prepared for its
-//! publication when there is one (LIM-5.5); otherwise a free process that may read its
-//! locations, which detaches and attaches again; otherwise a free process, replaced by one
+//! A process is prepared for one publication at a time (EXD-4.8): it may read exactly the
+//! locations of that publication (EXD-3.2). A request is given a free process already prepared
+//! for its publication when there is one (LIM-5.5); otherwise a free process prepared for the
+//! same locations, which detaches and attaches again; otherwise a free process, replaced by one
 //! prepared for the locations of the publication.
 
 use std::collections::BTreeSet;
@@ -255,7 +255,7 @@ impl WorkerPool {
             let candidates: Vec<Candidate<'_>> = free
                 .map(|(index, slot)| Candidate {
                     index,
-                    reads: slot.preparation.reads(locations),
+                    reads: slot.preparation.is_prepared_for(locations),
                     prepared_for: slot.publication.as_deref(),
                 })
                 .collect();
@@ -324,7 +324,7 @@ impl WorkerPool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Candidate<'a> {
     index: usize,
-    /// Whether its process may read the locations of the publication of the request.
+    /// Whether its process may read exactly the locations of the publication of the request.
     reads: bool,
     /// The publication it last read.
     prepared_for: Option<&'a str>,
@@ -332,7 +332,7 @@ struct Candidate<'a> {
 
 /// The free slot a request of `publication` takes among `candidates`, and whether its process
 /// must first be prepared again for the locations of that publication: one already prepared for
-/// it, else one that may read its locations, else the first free one (LIM-5.5, EXD-4.8).
+/// it, else one prepared for the same locations, else the first free one (LIM-5.5, EXD-4.8).
 fn choose(candidates: &[Candidate<'_>], publication: &str) -> Option<(usize, bool)> {
     let prepared = candidates
         .iter()

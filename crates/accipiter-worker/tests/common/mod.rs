@@ -98,7 +98,7 @@ pub fn declaration(test: &str, workers: usize, max_queries: u64) -> PoolDeclarat
         workers: NonZeroUsize::new(workers).unwrap(),
         resources: resources(),
         temporary_root: root.join("temporary"),
-        source_locations: vec![root.join("data").to_string_lossy().into_owned()],
+        source_locations: Vec::new(),
         recycling: Recycling::new(
             NonZeroU64::new(max_queries).unwrap(),
             Duration::from_secs(3600),
@@ -107,9 +107,12 @@ pub fn declaration(test: &str, workers: usize, max_queries: u64) -> PoolDeclarat
     }
 }
 
-/// The directory of the data files of the test `test`, inside its allowed directories.
+/// The directory of the data files of the test of `declaration`. Its processes start prepared for
+/// no location, the publication without tables of [`Context::default`], and each request
+/// prepares one for the locations of its publication (EXD-3.2, EXD-4.8).
 pub fn data_directory(declaration: &PoolDeclaration) -> PathBuf {
-    let directory = PathBuf::from(&declaration.source_locations[0]);
+    let root = declaration.temporary_root.parent().unwrap();
+    let directory = root.join("data");
     fs::create_dir_all(&directory).unwrap();
     directory
 }
