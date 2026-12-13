@@ -85,12 +85,46 @@ pub fn installed(directory: &Path, with_worker: bool) -> PathBuf {
     std::fs::create_dir_all(&bin).expect("the bin directory is created");
     let suffix = std::env::consts::EXE_SUFFIX;
     let program = bin.join(format!("accipiter{suffix}"));
-    std::fs::copy(env!("CARGO_BIN_EXE_accipiter"), &program).expect("the binary is copied");
+    copy_executable(Path::new(env!("CARGO_BIN_EXE_accipiter")), &program);
     if with_worker {
         let worker = bin.join(format!("accipiter-worker{suffix}"));
         std::fs::write(&worker, b"").expect("the worker file is written");
     }
     program
+}
+
+/// Copy the executable `source` to `destination`, so that `destination` can run at once.
+///
+/// On Unix a child process, `cp`, makes the copy. `std::fs::copy` would hold a write descriptor
+/// to `destination` in this process, and a process another test thread forks before that
+/// descriptor is closed inherits it until its own `exec`. While any process holds a write
+/// descriptor to a file, running the file fails with "Text file busy" (ETXTBSY). Renaming the
+/// copy into place does not help: the inherited descriptor refers to the same file. The
+/// descriptors of `cp` live in `cp` alone, no thread of this process can pass them on, and the
+/// system closes them when `cp` exits, before `status` returns.
+///
+/// On Windows a file handle opened by the standard library is not inheritable, and no file is
+/// busy in that sense, so `std::fs::copy` is enough.
+#[cfg(unix)]
+pub fn copy_executable(source: &Path, destination: &Path) {
+    let status = Command::new("cp")
+        .arg("--")
+        .arg(source)
+        .arg(destination)
+        .stdin(Stdio::null())
+        .status()
+        .expect("cp runs");
+    assert!(status.success(), "cp copies the executable: {status}");
+}
+
+/// Copy the executable `source` to `destination`, so that `destination` can run at once.
+///
+/// On Windows a file handle opened by the standard library is not inheritable, so no other
+/// process can hold the copy open, and `std::fs::copy` is enough. On Unix a child process makes
+/// the copy instead: see the Unix version of this function.
+#[cfg(not(unix))]
+pub fn copy_executable(source: &Path, destination: &Path) {
+    std::fs::copy(source, destination).expect("the executable is copied");
 }
 
 /// Run `program` with `arguments`, in `directory`, with only the variables of `environment`.
