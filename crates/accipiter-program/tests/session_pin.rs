@@ -138,8 +138,11 @@ impl MemoryCatalog {
 }
 
 impl ReadOnlyStore for MemoryCatalog {
-    async fn read(&self, key: &ObjectKey) -> Result<Option<Vec<u8>>, StoreError> {
-        Ok(self.0.lock().unwrap().get(key.as_str()).cloned())
+    fn read(
+        &self,
+        key: &ObjectKey,
+    ) -> impl std::future::Future<Output = Result<Option<Vec<u8>>, StoreError>> + Send {
+        std::future::ready(Ok(self.0.lock().unwrap().get(key.as_str()).cloned()))
     }
 }
 
@@ -415,6 +418,65 @@ fn query_path(
     )
 }
 
+/// The replica of the test, over its lake, its catalog and its list of adoptions.
+struct Replica {
+    root: PathBuf,
+    inputs: Inputs,
+    lake: Lake,
+    catalog: MemoryCatalog,
+    adoptions: Arc<Adoptions>,
+    publications: Arc<Publications>,
+    path: QueryPath,
+}
+
+impl Replica {
+    /// The replica under `root`, whose lake holds the data of the model at its first snapshot,
+    /// published as [`FIRST`] and adopted; and that snapshot.
+    fn start(root: PathBuf, inputs: Inputs, program: PathBuf) -> (Self, u64) {
+        let places = places(&root);
+        let lake_directory = new_directory(&root, "lake");
+        let lake = Lake {
+            metadata: lake_directory.join("conformance.ducklake"),
+            data: lake_directory.join("files"),
+            extensions: new_directory(&root, "fixture-extensions"),
+        };
+        let data = fs::read_to_string(inputs.model.join("data.sql")).unwrap();
+        let first = lake.commit(&format!("USE lake;\n{data}\nUSE memory;"));
+        let catalog = MemoryCatalog::default();
+        let environment = MergusEnvironment::new(ENVIRONMENT).unwrap();
+        let adoptions = Arc::new(AdoptionList::new(
+            places.durable(),
+            catalog.clone(),
+            environment,
+        ));
+        let publications = Arc::new(Publications::new());
+        publish(&catalog, &inputs, FIRST, &lake, first);
+        adopt(&adoptions, &publications, &catalog, FIRST);
+        let registry = registry(places, &inputs.model, &publications);
+        let sessions = sessions(places, &publications, Arc::clone(&adoptions), &registry);
+        let executor = executor(program, &root, &lake_directory);
+        let path = query_path(places, &publications, registry, sessions, executor);
+        let replica = Self {
+            root,
+            inputs,
+            lake,
+            catalog,
+            adoptions,
+            publications,
+            path,
+        };
+        (replica, first)
+    }
+
+    /// Commits `script` to the lake, publishes its snapshot as `id` and adopts it.
+    fn publish_later(&self, script: &str, id: &str) -> u64 {
+        let snapshot = self.lake.commit(script);
+        publish(&self.catalog, &self.inputs, id, &self.lake, snapshot);
+        adopt(&self.adoptions, &self.publications, &self.catalog, id);
+        snapshot
+    }
+}
+
 #[test]
 fn rec_5_1_ses_1_3_a_ticket_keeps_reading_its_ducklake_publication_after_a_later_one() {
     let (Some((model, example)), Some(program)) = (upstream(), worker_program()) else {
@@ -426,38 +488,14 @@ fn rec_5_1_ses_1_3_a_ticket_keeps_reading_its_ducklake_publication_after_a_later
     };
     let root = std::env::temp_dir().join(format!("accipiter-session-pin-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
-    let places = places(&root);
-    let lake_directory = new_directory(&root, "lake");
-    let lake = Lake {
-        metadata: lake_directory.join("conformance.ducklake"),
-        data: lake_directory.join("files"),
-        extensions: new_directory(&root, "fixture-extensions"),
-    };
-    let data = fs::read_to_string(inputs.model.join("data.sql")).unwrap();
-    let first = lake.commit(&format!("USE lake;\n{data}\nUSE memory;"));
-    let catalog = MemoryCatalog::default();
-    publish(&catalog, &inputs, FIRST, &lake, first);
-    let environment = MergusEnvironment::new(ENVIRONMENT).unwrap();
-    let adoptions = Arc::new(AdoptionList::new(
-        places.durable(),
-        catalog.clone(),
-        environment,
-    ));
-    let publications = Arc::new(Publications::new());
-    adopt(&adoptions, &publications, &catalog, FIRST);
-    let registry = registry(places, &inputs.model, &publications);
-    let sessions = sessions(places, &publications, Arc::clone(&adoptions), &registry);
-    let executor = executor(program, &root, &lake_directory);
-    let path = query_path(places, &publications, registry, sessions, executor);
+    let (replica, first) = Replica::start(root, inputs, program);
+    let path = &replica.path;
 
-    let ticket = open_session(&path);
-    let later =
-        lake.commit("INSERT INTO lake.shop.orders VALUES (4, DATE '2026-10-01', 'OPEN', 100);");
-    assert!(later > first);
-    publish(&catalog, &inputs, LATER, &lake, later);
-    adopt(&adoptions, &publications, &catalog, LATER);
+    let ticket = open_session(path);
+    let insert = "INSERT INTO lake.shop.orders VALUES (4, DATE '2026-10-01', 'OPEN', 100);";
+    assert!(replica.publish_later(insert, LATER) > first);
 
-    let (pinned, receipt) = ask(&path, Some(&ticket));
+    let (pinned, receipt) = ask(path, Some(&ticket));
     assert_eq!(pinned, 22, "the ticket reads the snapshot it pinned");
     assert_eq!(receipt["manifest_id"], FIRST);
     assert!(receipt["session_id"].is_string());
@@ -465,7 +503,7 @@ fn rec_5_1_ses_1_3_a_ticket_keeps_reading_its_ducklake_publication_after_a_later
     assert_eq!(receipt["notices"], json!([]));
     assert!(receipt["repeatable_until"].is_string());
 
-    let (current, receipt) = ask(&path, None);
+    let (current, receipt) = ask(path, None);
     assert_eq!(
         current, 122,
         "a request without a ticket reads the publication offered"
@@ -473,10 +511,10 @@ fn rec_5_1_ses_1_3_a_ticket_keeps_reading_its_ducklake_publication_after_a_later
     assert_eq!(receipt["manifest_id"], LATER);
     assert_eq!(receipt["session_id"], Value::Null);
 
-    let (again, _) = ask(&path, Some(&ticket));
+    let (again, _) = ask(path, Some(&ticket));
     assert_eq!(
         again, 22,
         "the same figures for the whole session (SES-1.3)"
     );
-    let _ = fs::remove_dir_all(&root);
+    let _ = fs::remove_dir_all(&replica.root);
 }
