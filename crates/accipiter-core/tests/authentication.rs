@@ -3,7 +3,7 @@
 #![cfg(test)]
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -237,6 +237,66 @@ fn idn_11_7_twenty_invalid_tokens_brake_the_origin_and_record_the_event() {
             .authenticate(&request, ORIGIN, header(VALID))
             .is_ok()
     );
+}
+
+#[test]
+fn idn_11_7_21_invalid_tokens_from_21_ipv6_addresses_of_one_64_are_braked() {
+    let fixture = fixture();
+    let request = fixture.path.start().unwrap();
+    let address = |host: u16| IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 4, 2, host, 0, 0, 1));
+    for host in 0..20 {
+        let rejected = fixture
+            .path
+            .authenticate(&request, address(host), header("forged"));
+        assert_eq!(rejected.unwrap_err(), AuthenticationFailure::TokenInvalid);
+    }
+    fixture.clock.advance(Duration::from_millis(1_500));
+    let braked = fixture
+        .path
+        .authenticate(&request, address(20), header("forged"));
+    assert_eq!(
+        braked.unwrap_err(),
+        AuthenticationFailure::TooManyFailures {
+            retry_after_seconds: 59
+        }
+    );
+    let other_network = IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 4, 3, 0, 0, 0, 1));
+    assert!(
+        fixture
+            .path
+            .authenticate(&request, other_network, header(VALID))
+            .is_ok()
+    );
+}
+
+#[test]
+fn idn_11_7_ipv4_mapped_addresses_are_braked_as_their_ipv4_address() {
+    let mapped = |host: u8| IpAddr::V6(Ipv4Addr::new(192, 0, 2, host).to_ipv6_mapped());
+    for twenty_first in [mapped(1), IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1))] {
+        let fixture = fixture();
+        let request = fixture.path.start().unwrap();
+        for _ in 0..20 {
+            let _ = fixture
+                .path
+                .authenticate(&request, mapped(1), header("forged"));
+        }
+        fixture.clock.advance(Duration::from_millis(1_500));
+        assert!(
+            fixture
+                .path
+                .authenticate(&request, mapped(2), header(VALID))
+                .is_ok()
+        );
+        let braked = fixture
+            .path
+            .authenticate(&request, twenty_first, header("forged"));
+        assert_eq!(
+            braked.unwrap_err(),
+            AuthenticationFailure::TooManyFailures {
+                retry_after_seconds: 59
+            }
+        );
+    }
 }
 
 #[test]
