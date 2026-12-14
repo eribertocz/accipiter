@@ -9,6 +9,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use accipiter_executor_duckdb::fixtures::METRIC_TARGET;
 use accipiter_executor_duckdb::{
     DirectoryNotPrivate, EXPECTED_ENGINE_VERSION, ExecutionError, ExecutorStartFailure,
     FailureCode, PrivateDirectoryCheck, WorkerPool,
@@ -269,7 +270,7 @@ impl tracing::Subscriber for Recorder {
     fn record_follows_from(&self, _span: &tracing::span::Id, _follows: &tracing::span::Id) {}
 
     fn event(&self, event: &tracing::Event<'_>) {
-        if event.metadata().target() == "accipiter::metric" {
+        if event.metadata().target() == METRIC_TARGET {
             let mut fields = Fields(Vec::new());
             event.record(&mut fields);
             self.0.lock().unwrap().push(fields.0);

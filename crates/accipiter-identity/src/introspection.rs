@@ -13,6 +13,7 @@ pub use request::ClientSecret;
 
 use std::collections::BTreeMap;
 
+use accipiter_contracts::telemetry::METRIC_TARGET;
 use accipiter_ports::{Clock, IdentityRejection, IssuerId, UtcTimestamp};
 
 use crate::configuration::{IdentitySettings, IssuerSettings};
@@ -83,7 +84,7 @@ pub struct Introspector<T, C> {
 /// refresh of keys is recorded. It carries the issuer identifier and nothing of the exchange.
 fn record_failure(issuer: &IssuerId) {
     tracing::info!(
-        target: "accipiter::metric",
+        target: METRIC_TARGET,
         metric = "accipiter_issuer_failures_total",
         issuer = issuer.as_str(),
         kind = "introspection",

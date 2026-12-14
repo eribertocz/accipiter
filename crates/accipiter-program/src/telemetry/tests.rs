@@ -9,6 +9,7 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use accipiter_contracts::telemetry::{METRIC_TARGET, RESTRICTED_TARGET};
 use accipiter_core::{SeededRandomness, TestClock, UtcTimestamp};
 
 use super::endpoint::{LOGS_PATH, METRICS_PATH, TRACES_PATH};
@@ -70,7 +71,7 @@ pub fn emit_a_request() {
     let _entered = span.enter();
     tracing::warn!(code = "ACC_INTERNAL", "an event");
     tracing::info!(
-        target: "accipiter::metric",
+        target: METRIC_TARGET,
         metric = "accipiter_issuer_failures_total",
         issuer = "company",
         kind = "keys",
@@ -175,7 +176,7 @@ fn emit_secrets() {
     );
     tracing::warn!(code = "ACC_INTERNAL", door = ?SECRETS[5]);
     tracing::info!(
-        target: "accipiter::metric",
+        target: METRIC_TARGET,
         metric = "accipiter_issuer_failures_total",
         issuer = "company",
         kind = "keys",
@@ -183,7 +184,7 @@ fn emit_secrets() {
         value = 1_u64
     );
     tracing::info!(
-        target: "accipiter::metric",
+        target: METRIC_TARGET,
         metric = "accipiter_issuer_failures_total",
         issuer = "company",
         kind = "keys",
@@ -219,11 +220,11 @@ fn ops_5_3_the_restricted_log_has_exactly_four_members() {
         let span = tracing::info_span!("request", request_id = REQUEST_ID);
         let _entered = span.enter();
         tracing::error!(
-            target: "accipiter::restricted",
+            target: RESTRICTED_TARGET,
             code = "ACC_INTERNAL",
             detail = "the worker \"duckdb\" ended"
         );
-        tracing::error!(target: "accipiter::restricted", code = "NOT_A_CODE", detail = "x");
+        tracing::error!(target: RESTRICTED_TARGET, code = "NOT_A_CODE", detail = "x");
     });
     assert_eq!(
         captured.text(),
@@ -244,7 +245,7 @@ fn ops_5_3_the_restricted_log_is_never_exported() {
     let (telemetry, captured) = started(Some(&receiver.endpoint), EXCHANGE_TIME);
     tracing::dispatcher::with_default(telemetry.dispatch(), || {
         tracing::error!(
-            target: "accipiter::restricted",
+            target: RESTRICTED_TARGET,
             request_id = REQUEST_ID,
             code = "ACC_INTERNAL",
             detail = "internal-detail-7"
@@ -259,6 +260,30 @@ fn ops_5_3_the_restricted_log_is_never_exported() {
             .iter()
             .all(|request| !contains(&request.body, "internal-detail-7"))
     );
+}
+
+#[test]
+fn err_1_6_an_entry_of_the_restricted_target_never_reaches_any_export() {
+    let receiver = Receiver::start(Behavior::Answering);
+    let (telemetry, captured) = started(Some(&receiver.endpoint), EXCHANGE_TIME);
+    tracing::dispatcher::with_default(telemetry.dispatch(), || {
+        let span = tracing::info_span!("request", request_id = REQUEST_ID);
+        let _entered = span.enter();
+        tracing::warn!(code = "ACC_INTERNAL");
+        tracing::error!(
+            target: RESTRICTED_TARGET,
+            code = "ACC_INTERNAL",
+            detail = "engine-message-of-table-orders"
+        );
+    });
+    telemetry.flush();
+    telemetry.shutdown();
+    assert!(captured.text().contains("engine-message-of-table-orders"));
+    assert!(!receiver.on(LOGS_PATH).is_empty());
+    for request in receiver.received() {
+        assert!(!contains(&request.body, "engine-message-of-table-orders"));
+        assert!(!contains(&request.body, RESTRICTED_TARGET));
+    }
 }
 
 /// Whether 1000 requests' worth of emission with `telemetry` ends within five seconds.

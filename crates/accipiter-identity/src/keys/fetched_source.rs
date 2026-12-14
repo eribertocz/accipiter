@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use accipiter_contracts::telemetry::METRIC_TARGET;
 use accipiter_ports::{Clock, IssuerId, MonotonicInstant};
 
 use super::discovery::{KeyLocation, jwks_uri};
@@ -82,7 +83,7 @@ pub struct FetchedKeySource<T, C> {
 /// the event into the metric. It carries the issuer identifier and nothing of the response.
 fn record_key_failure(issuer: &IssuerId) {
     tracing::info!(
-        target: "accipiter::metric",
+        target: METRIC_TARGET,
         metric = "accipiter_issuer_failures_total",
         issuer = issuer.as_str(),
         kind = "keys",
@@ -308,7 +309,7 @@ expected_audience = "https://a.test.example"
         assert_eq!(
             events,
             vec![(
-                "accipiter::metric".to_owned(),
+                METRIC_TARGET.to_owned(),
                 vec![
                     "metric=\"accipiter_issuer_failures_total\"".to_owned(),
                     "issuer=\"partners\"".to_owned(),

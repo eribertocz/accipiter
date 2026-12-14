@@ -14,12 +14,13 @@
 //!   [`fields::ALLOWED_KEYS`], read only when `tracing` hands them over as a string, an integer, a
 //!   float or a boolean; every other field, the message included, is dropped (OPS-5.2). It is
 //!   exported only with a valid `request_id`, its own or that of an enclosing span (OPS-5.1).
-//! - A metric observation is an event of the target `accipiter::metric` with the fields
+//! - A metric observation is an event of the target
+//!   [`METRIC_TARGET`](accipiter_contracts::telemetry::METRIC_TARGET) with the fields
 //!   `metric` (a name of [`metrics::METRIC_TABLE`]), `value` (an unsigned increment for a
 //!   counter, a float or an unsigned value for a gauge or a histogram) and exactly the labels of
 //!   its row. Any other observation is dropped whole (OPS-5.4).
 //! - An entry of the restricted technical log is an event of the target
-//!   `accipiter::restricted` with the fields `request_id`, `code` (a code of the registry) and
+//!   [`RESTRICTED_TARGET`](accipiter_contracts::telemetry::RESTRICTED_TARGET) with the fields `request_id`, `code` (a code of the registry) and
 //!   `detail` (OPS-5.3).
 
 pub mod client;
