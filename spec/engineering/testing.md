@@ -10,10 +10,10 @@ The rules every test follows, the twelve kinds of test, and the real systems tes
 
 ## TST-1 Rules of the tests
 
-- **TST-1.1.** Every rule of this specification has at least one test whose name contains its identifier (CNV-2.2). The test is written before the code and fails first.
-- **TST-1.2.** Every row of a "Test cases" table is a mandatory test.
+- **TST-1.1.** Every rule is covered as CFS-4 states: by a case, by a test whose name starts with its identifier (CFS-4.2), or by its entry in `spec/coverage/exempt.md` (CFS-4.3). The test is written before the code and fails first.
+- **TST-1.2.** Every row of a "Test cases" table is covered as CFS-1.2 states.
 - **TST-1.3.** No test is weakened, skipped or disabled to make it pass.
-- **TST-1.4.** A version is released only with every test green, and it publishes its traceability table: each rule with the tests that cover it. A CI check fails when a rule has no test or a test cites a rule that does not exist.
+- **TST-1.4.** A version is released only with every test green, and it publishes its traceability table: each rule with the tests that cover it. The `rule-coverage` check enforces it (CFS-4.1, CFS-4.5).
 - **TST-1.5.** Test data is invented. Real company data and personal data are never used.
 - **TST-1.6.** Changes to identity, permissions, audit log, signing and encryption are reviewed by someone other than their author.
 
