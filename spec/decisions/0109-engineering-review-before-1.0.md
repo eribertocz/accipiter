@@ -17,7 +17,7 @@ was never implemented: gaps of that kind need a deliberate review to be found.
 - A full review, independent of the sessions that wrote the code, is required before 1.0.0, with
   no open finding.
 - Lighter reviews before 0.5.0 and 0.10.0 find drift early.
-- Reviews are written in `docs/reviews/<version>.md`. A finding is closed by a fix with a test, or
+- Reviews are written in `spec/reviews/<version>.md` (inside the specification scope). A finding is closed by a fix with a test, or
   by a decision of the maintainer that accepts it.
 
 ## Consequences

@@ -67,7 +67,7 @@ the gates a version must pass, what it needs from Menura and Mergus, and what 1.
   - **Evidence.** The conformance suite runs black-box against the release binary (CFS), not only tests named after rules; every row of the "Test cases" tables is a passing case; the attack catalog, traceability, reproduction and parity gates pass on that commit.
   - **Operation.** The installation guide (CIN-4.6) followed from scratch on a clean machine of each platform of TEC-1.5 works as written.
 
-  The review is written in `docs/reviews/<version>.md`: each finding with its severity, the rule or practice it breaks, and its resolution. A finding is closed when it is fixed and tested, or when the maintainer records a decision that accepts it with its reason. A lighter review of the same headings is made before 0.5.0 and before 0.10.0, so that drift is found early; 1.0.0 is tagged only after a full review with no open finding (CIN-4.2).
+  The review is written in `spec/reviews/<version>.md`, inside the specification scope (FLU-5.6), so that the specification author writes it: each finding with its severity, the rule or practice it breaks, and its resolution. A finding is closed when it is fixed and tested, or when the maintainer records a decision that accepts it with its reason. A lighter review of the same headings is made before 0.5.0 and before 0.10.0, so that drift is found early; 1.0.0 is tagged only after a full review with no open finding (CIN-4.2).
 
 ## RDM-4 What each version leaves out
 
