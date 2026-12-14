@@ -34,6 +34,7 @@ use accipiter_storage::secrets::SecretsDirectory;
 use accipiter_storage::{PlatformDirectoryCheck, StoreReadiness};
 
 use super::ServeFailure;
+use super::keys::{RECEIPT_SIGNING_KEY, ReadKeys};
 use super::publication::{Adopter, AdoptionServices, AdoptionSource, Catalog};
 use super::secrets::failure;
 use super::sessions::{SessionInputs, SessionSources, session_service};
@@ -103,13 +104,14 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataComponent
     };
     let adoption = inputs.adoption.take();
     let catalog = adopt(durable, adoption, &inputs.publications, services).await;
-    let receipts = receipts(&inputs)?;
+    let (receipts, keys) = receipts(&inputs)?;
     let time_zones = time_zones(&inputs, &clock).await;
     let (executors, workers) = executors(&inputs, &clock)?;
     let readiness = readiness(Arc::clone(&audit) as _, durable, workers);
     let sources = SessionSources {
         places: inputs.places,
         secrets: inputs.secrets,
+        keys,
         publications: Arc::clone(&inputs.publications),
         catalog,
         models: Arc::clone(&registry) as Arc<dyn ActiveModels>,
@@ -211,21 +213,26 @@ impl ReadinessProbe for SigningKeyHeld {
 
 /// The receipt component, with the receipt signing key read from the secrets directory. It states
 /// the publication each request pinned, and still publishes the receipt keys without an adopted
-/// publication (RCP-4.3).
+/// publication (RCP-4.3). The keys read so far are returned with it, so that the keys read
+/// later are compared with it (OPS-4.3a).
 ///
 /// # Errors
 ///
 /// [`ServeFailure`] when the key cannot be read.
-pub(super) fn receipts(inputs: &DataInputs<'_>) -> Result<Arc<dyn ReceiptIssuer>, ServeFailure> {
+pub(super) fn receipts(
+    inputs: &DataInputs<'_>,
+) -> Result<(Arc<dyn ReceiptIssuer>, ReadKeys), ServeFailure> {
+    let mut keys = ReadKeys::default();
     let signing_key = inputs
         .secrets
         .signing_key(&inputs.startup.receipt_key)
         .map_err(|error| failure(&error))?;
+    keys.signing(RECEIPT_SIGNING_KEY, signing_key.public_key())?;
     let key =
         ReceiptKey::from_pkcs8(signing_key.pkcs8()).map_err(|_| ServeFailure::SecretInvalid)?;
     drop(signing_key);
     let signer = ReceiptSigner::new(key, inputs.places.durable(), SystemClock::new());
-    Ok(Arc::new(ReceiptComponent::new(signer)))
+    Ok((Arc::new(ReceiptComponent::new(signer)), keys))
 }
 
 /// Whether a model needs a second approver, as the configuration declares it (ADM-3).

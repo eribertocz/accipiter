@@ -12,6 +12,7 @@
 
 mod clock;
 pub mod data;
+pub mod keys;
 pub mod publication;
 mod secrets;
 pub mod sessions;
@@ -23,6 +24,7 @@ use std::pin::pin;
 use std::sync::Arc;
 use std::task::Poll;
 
+use accipiter_contracts::codes::StartupCode;
 use accipiter_core::{
     Components, DevelopmentTokenIssuer, QueryPath, RequestPath, SystemClock, SystemRandomness,
     TokenValidator,
@@ -67,6 +69,13 @@ pub enum ServeFailure {
     SecretsPermissions,
     /// A client secret of introspection cannot be read as a password (OPS-4.1a, IDN-9.5).
     SecretInvalid,
+    /// Two uses share the same key: the configuration keys `first` and `second` (OPS-4.3a).
+    KeyReused {
+        /// The configuration key read first.
+        first: &'static str,
+        /// The configuration key read second.
+        second: &'static str,
+    },
     /// The `accipiter-worker` binary is not next to the main one (OPS-1.1).
     WorkerMissing,
     /// The worker processes cannot start (EXD-1.3).
@@ -84,6 +93,10 @@ impl ServeFailure {
     pub fn line(self) -> String {
         match self {
             Self::Storage(code) => format!("{}: {}\n", code.text(), code.message()),
+            Self::KeyReused { first, second } => {
+                let code = StartupCode::OpsKeyReused;
+                format!("{}: {} ({first}, {second})\n", code.text(), code.message())
+            }
             other => other.fixed_line().to_owned(),
         }
     }
@@ -112,7 +125,7 @@ impl ServeFailure {
                 "ACC_AUD_UNAVAILABLE: The audit log is unavailable. Try again later.\n"
             }
             Self::PublicationUnreadable => "ACC_INTERNAL: cannot read the adopted publication\n",
-            Self::Storage(_) => "",
+            Self::Storage(_) | Self::KeyReused { .. } => "",
         }
     }
 }

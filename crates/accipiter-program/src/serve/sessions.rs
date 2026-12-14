@@ -22,6 +22,7 @@ use accipiter_storage::places::{Place, Places, StorageCode, WorkPlace};
 use accipiter_storage::secrets::SecretsDirectory;
 
 use super::ServeFailure;
+use super::keys::{ReadKeys, SESSION_SIGNING_KEY};
 use super::publication::Catalog;
 use super::secrets::failure;
 use crate::configuration::SessionConfiguration;
@@ -48,6 +49,9 @@ pub struct SessionSources<'a> {
     pub places: &'static Places,
     /// The secrets directory.
     pub secrets: &'a SecretsDirectory,
+    /// The signing keys read before the ticket-signing key, which it must differ from
+    /// (OPS-4.3a).
+    pub keys: ReadKeys,
     /// The publication offered.
     pub publications: Arc<Publications>,
     /// The Mergus catalog the adopted publications are read again from (SES-6.6).
@@ -67,19 +71,14 @@ pub struct SessionSources<'a> {
 ///
 /// # Errors
 ///
-/// [`ServeFailure`] when the ticket key cannot be read or the key history cannot be listed.
+/// [`ServeFailure`] when the ticket key cannot be read, is a key read before (OPS-4.3a), or
+/// the key history cannot be listed.
 pub async fn session_service(
     inputs: SessionInputs,
-    sources: SessionSources<'_>,
+    mut sources: SessionSources<'_>,
 ) -> Result<Arc<dyn Sessions>, ServeFailure> {
     let configuration = &inputs.configuration;
-    let signing_key = sources
-        .secrets
-        .signing_key(&configuration.signing_key)
-        .map_err(|error| failure(&error))?;
-    let key =
-        TicketKey::from_pkcs8(signing_key.pkcs8()).map_err(|_| ServeFailure::SecretInvalid)?;
-    drop(signing_key);
+    let key = ticket_key(configuration, &mut sources)?;
     let settings = TicketSettings {
         resource: inputs.resource.clone(),
         environment: inputs.environment.as_str().to_owned(),
@@ -120,6 +119,26 @@ pub async fn session_service(
         business_time_zone: inputs.business_time_zone,
     };
     Ok(Arc::new(SessionService::new(tickets, services, settings)))
+}
+
+/// The ticket-signing key of `configuration`, read from the secrets directory of `sources` and
+/// compared with the signing keys read before it (SES-2.9, OPS-4.1a, OPS-4.3a).
+///
+/// # Errors
+///
+/// [`ServeFailure`] when the key cannot be read or is a key read before.
+fn ticket_key(
+    configuration: &SessionConfiguration,
+    sources: &mut SessionSources<'_>,
+) -> Result<TicketKey, ServeFailure> {
+    let signing_key = sources
+        .secrets
+        .signing_key(&configuration.signing_key)
+        .map_err(|error| failure(&error))?;
+    sources
+        .keys
+        .signing(SESSION_SIGNING_KEY, signing_key.public_key())?;
+    TicketKey::from_pkcs8(signing_key.pkcs8()).map_err(|_| ServeFailure::SecretInvalid)
 }
 
 /// The failure of a place that cannot be listed at start-up.

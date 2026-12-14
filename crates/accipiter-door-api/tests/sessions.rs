@@ -1,5 +1,5 @@
 //! The session routes over HTTP, with test session functions and a test audit log behind the
-//! core (SES-3.1, SES-3.10, SES-5.2, SES-5.4, SES-5.7, SES-7.2, API-2.3a, AUD-2.5).
+//! core (SES-1.2, SES-3.1, SES-3.10, SES-5.2, SES-5.4, SES-5.7, SES-7.2, API-2.3a, AUD-2.5).
 
 #![cfg(test)]
 
@@ -284,4 +284,32 @@ fn api_2_3a_a_ticket_in_the_header_and_the_body_of_a_query_is_malformed_on_sessi
     .to_string();
     let reply = door.send(request("POST", "/v1/query", &headers, &earlier));
     assert_eq!(reply.problem()["location"], "/time_zone");
+}
+
+#[test]
+fn ses_1_2_the_scopes_come_from_the_token_of_each_request_not_from_the_session() {
+    let door = Harness::start(Mode::Upstream(None));
+    let query = json!({
+        "contract": "accipiter.request",
+        "contract_version": "1.0.0",
+        "query": {"metrics": ["n"]},
+        "session": "one-ticket"
+    })
+    .to_string();
+    let send = |token: &str| {
+        let authorization = bearer(token);
+        let headers = [
+            ("authorization", authorization.as_str()),
+            ("content-type", "application/json"),
+        ];
+        door.send(request("POST", "/v1/query", &headers, &query))
+    };
+    assert_eq!(send(QUERY_TOKEN).status, StatusCode::OK);
+    let without_scope = send(NO_SCOPE_TOKEN);
+    assert_eq!(without_scope.status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        without_scope.problem()["code"],
+        "ACC_IDN_SCOPE_INSUFFICIENT"
+    );
+    assert_eq!(send(QUERY_TOKEN).status, StatusCode::OK);
 }

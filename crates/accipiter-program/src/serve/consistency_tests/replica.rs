@@ -111,7 +111,7 @@ impl Adoption {
         clock: &Arc<dyn Clock>,
     ) -> DataComponents {
         let durable = inputs.places.durable();
-        let receipts = receipts(&inputs).unwrap();
+        let (receipts, keys) = receipts(&inputs).unwrap();
         let time_zones = time_zones(&inputs, clock).await;
         let (executors, workers) = executors(&inputs, clock).unwrap();
         let audit = Arc::clone(&self.audit);
@@ -123,6 +123,7 @@ impl Adoption {
         let sources = SessionSources {
             places: inputs.places,
             secrets: inputs.secrets,
+            keys,
             publications: Arc::clone(&self.publications),
             catalog,
             models: Arc::clone(&self.registry) as Arc<dyn ActiveModels>,
