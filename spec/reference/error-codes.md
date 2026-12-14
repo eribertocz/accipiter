@@ -7,34 +7,34 @@ status (ERR-3). Menura codes are delivered unchanged and are not listed here (ER
 
 | Code | Class | Rule | Stated in |
 |---|---|---|---|
-| `ACC_ADM_CONFIG_INVALID` | `invalid_request`; Event (no error to the client) | ADM-2.3, ADM-2.5, ADM-2.11, The configuration is invalid. | [`behavior/admin/configuration.md`](../behavior/admin/configuration.md), [`behavior/errors.md`](../behavior/errors.md) |
+| `ACC_ADM_CONFIG_INVALID` | `invalid_request` | ADM-2.3, ADM-2.5, ADM-2.11 | [`behavior/admin/configuration.md`](../behavior/admin/configuration.md) |
 | `ACC_ADM_DRAINING` | `unavailable` | ADM-8.1 | [`behavior/admin/operations.md`](../behavior/admin/operations.md) |
-| `ACC_ADM_MODEL_ACTIVATION_CONFLICT` | `conflict`; Event (no error to the client) | ADM-3.5, Another change of the active model happened at the same time. Try again. | [`behavior/admin/models.md`](../behavior/admin/models.md), [`behavior/errors.md`](../behavior/errors.md) |
+| `ACC_ADM_MODEL_ACTIVATION_CONFLICT` | `conflict` | ADM-3.5 | [`behavior/admin/models.md`](../behavior/admin/models.md) |
 | `ACC_ADM_MODEL_ACTIVE` | `conflict` | ADM-3.8 | [`behavior/admin/models.md`](../behavior/admin/models.md) |
-| `ACC_ADM_MODEL_INCOMPATIBLE` | `conflict`; Event (no error to the client) | ADM-3.4, The model is not compatible with the active data publication. | [`behavior/admin/models.md`](../behavior/admin/models.md), [`behavior/errors.md`](../behavior/errors.md) |
-| `ACC_ADM_MODEL_INVALID` | `invalid_request` (with Menura diagnostics); Event (no error to the client) | ADM-3.1, The model is invalid. | [`behavior/admin/models.md`](../behavior/admin/models.md), [`behavior/errors.md`](../behavior/errors.md) |
-| `ACC_ADM_MODEL_NOT_FOUND` | `not_found`; Event (no error to the client) | ADM-3, The model version does not exist. | [`behavior/admin/models.md`](../behavior/admin/models.md), [`behavior/errors.md`](../behavior/errors.md) |
-| `ACC_ADM_MODEL_NOT_PROPOSED` | `conflict`; Event (no error to the client) | ADM-3.4, The model version has not been proposed. | [`behavior/admin/models.md`](../behavior/admin/models.md), [`behavior/errors.md`](../behavior/errors.md) |
-| `ACC_ADM_MODEL_REQUEST_INVALID` | `invalid_request`; Event (no error to the client) | ADM-3.1, The model registration request is invalid. | [`behavior/admin/models.md`](../behavior/admin/models.md), [`behavior/errors.md`](../behavior/errors.md) |
+| `ACC_ADM_MODEL_INCOMPATIBLE` | `conflict` | ADM-3.4 | [`behavior/admin/models.md`](../behavior/admin/models.md) |
+| `ACC_ADM_MODEL_INVALID` | `invalid_request` (with Menura diagnostics) | ADM-3.1 | [`behavior/admin/models.md`](../behavior/admin/models.md) |
+| `ACC_ADM_MODEL_NOT_FOUND` | `not_found` | ADM-3 | [`behavior/admin/models.md`](../behavior/admin/models.md) |
+| `ACC_ADM_MODEL_NOT_PROPOSED` | `conflict` | ADM-3.4 | [`behavior/admin/models.md`](../behavior/admin/models.md) |
+| `ACC_ADM_MODEL_REQUEST_INVALID` | `invalid_request` | ADM-3.1 | [`behavior/admin/models.md`](../behavior/admin/models.md) |
 | `ACC_ADM_NO_PREVIOUS_MODEL` | `conflict` | ADM-3.7 | [`behavior/admin/models.md`](../behavior/admin/models.md) |
 | `ACC_ADM_REPEAT_NOT_FOUND` | `not_found` | ADM-5.1 | [`behavior/admin/repeat.md`](../behavior/admin/repeat.md) |
-| `ACC_ADM_SECOND_APPROVER_REQUIRED` | `conflict`; Event (no error to the client) | ADM-3.4, A second approver is required. | [`behavior/admin/models.md`](../behavior/admin/models.md), [`behavior/errors.md`](../behavior/errors.md) |
-| `ACC_ADM_USAGE_INVALID` | `invalid_request`; Event (no error to the client) | ADM-2.13, The command line is invalid. | [`behavior/admin/configuration.md`](../behavior/admin/configuration.md), [`behavior/errors.md`](../behavior/errors.md) |
+| `ACC_ADM_SECOND_APPROVER_REQUIRED` | `conflict` | ADM-3.4 | [`behavior/admin/models.md`](../behavior/admin/models.md) |
+| `ACC_ADM_USAGE_INVALID` | `invalid_request` | ADM-2.13 | [`behavior/admin/configuration.md`](../behavior/admin/configuration.md) |
 | `ACC_ADM_WARM_PLAN_INVALID` | `invalid_request` | ADM-7.2 | [`behavior/admin/operations.md`](../behavior/admin/operations.md) |
 | `ACC_API_BATCH_SESSION_REQUIRED` | `invalid_request` | API-5.1 | [`doors/api/batch.md`](../doors/api/batch.md) |
 | `ACC_API_BATCH_TOO_LARGE` | `invalid_request` | API-5.1 | [`doors/api/batch.md`](../doors/api/batch.md) |
-| `ACC_API_IDEMPOTENCY_MISMATCH` | Event (no error to the client); `invalid_request` | The idempotency key was used with a different request., API-3.2 | [`behavior/errors.md`](../behavior/errors.md), [`doors/api/query.md`](../doors/api/query.md) |
-| `ACC_API_METHOD_NOT_ALLOWED` | Event (no error to the client); `invalid_request` (405) | The method is not allowed for this path., API-2.9 | [`behavior/errors.md`](../behavior/errors.md), [`doors/api/transport.md`](../doors/api/transport.md) |
-| `ACC_API_NOT_ACCEPTABLE` | Event (no error to the client); `invalid_request` (406) | The requested media type cannot be produced., API-3.3 | [`behavior/errors.md`](../behavior/errors.md), [`doors/api/query.md`](../doors/api/query.md) |
-| `ACC_API_NOT_FOUND` | Event (no error to the client); `not_found` | The path does not exist., API-2.9 | [`behavior/errors.md`](../behavior/errors.md), [`doors/api/transport.md`](../doors/api/transport.md) |
-| `ACC_API_ORIGIN_NOT_ALLOWED` | Event (no error to the client); `forbidden` | The origin of the request is not allowed., API-2.6 | [`behavior/errors.md`](../behavior/errors.md), [`doors/api/transport.md`](../doors/api/transport.md) |
-| `ACC_API_UNKNOWN_PARAMETER` | Event (no error to the client); `invalid_request` | The request has an unknown parameter., API-2.5 | [`behavior/errors.md`](../behavior/errors.md), [`doors/api/transport.md`](../doors/api/transport.md) |
-| `ACC_API_UNSUPPORTED_MEDIA_TYPE` | Event (no error to the client); `invalid_request` (415) | The request body must be application/json in UTF-8., API-2.8 | [`behavior/errors.md`](../behavior/errors.md), [`doors/api/transport.md`](../doors/api/transport.md) |
+| `ACC_API_IDEMPOTENCY_MISMATCH` | `invalid_request` | API-3.2 | [`doors/api/query.md`](../doors/api/query.md) |
+| `ACC_API_METHOD_NOT_ALLOWED` | `invalid_request` (405) | API-2.9 | [`doors/api/transport.md`](../doors/api/transport.md) |
+| `ACC_API_NOT_ACCEPTABLE` | `invalid_request` (406) | API-3.3 | [`doors/api/query.md`](../doors/api/query.md) |
+| `ACC_API_NOT_FOUND` | `not_found` | API-2.9 | [`doors/api/transport.md`](../doors/api/transport.md) |
+| `ACC_API_ORIGIN_NOT_ALLOWED` | `forbidden` | API-2.6 | [`doors/api/transport.md`](../doors/api/transport.md) |
+| `ACC_API_UNKNOWN_PARAMETER` | `invalid_request` | API-2.5 | [`doors/api/transport.md`](../doors/api/transport.md) |
+| `ACC_API_UNSUPPORTED_MEDIA_TYPE` | `invalid_request` (415) | API-2.8 | [`doors/api/transport.md`](../doors/api/transport.md) |
 | `ACC_AUD_INTEGRITY_BROKEN` | Result of verifying, and alarm | AUD-8.3 | [`behavior/audit/reading-and-expiry.md`](../behavior/audit/reading-and-expiry.md) |
 | `ACC_AUD_RANGE_EXPIRED` | `gone` | AUD-9.2 | [`behavior/audit/reading-and-expiry.md`](../behavior/audit/reading-and-expiry.md) |
 | `ACC_AUD_RANGE_REQUIRED` | `invalid_request` | AUD-8.1 | [`behavior/audit/reading-and-expiry.md`](../behavior/audit/reading-and-expiry.md) |
 | `ACC_AUD_SEAL_DELAYED` | Alarm; afterwards, `unavailable` | AUD-7.4 | [`behavior/audit/chain-and-seals.md`](../behavior/audit/chain-and-seals.md) |
-| `ACC_AUD_UNAVAILABLE` | `unavailable`; Event (no error to the client) | AUD-1.2, The audit log is unavailable. Try again later., REC-11.2 | [`behavior/audit/records.md`](../behavior/audit/records.md), [`behavior/errors.md`](../behavior/errors.md), [`behavior/request-path.md`](../behavior/request-path.md) |
+| `ACC_AUD_UNAVAILABLE` | `unavailable` | AUD-1.2, REC-11.2 | [`behavior/audit/records.md`](../behavior/audit/records.md), [`behavior/request-path.md`](../behavior/request-path.md) |
 | `ACC_CCH_ENTRY_CORRUPT` | Event (no error to the client) | CCH-4.3 | [`behavior/cache.md`](../behavior/cache.md) |
 | `ACC_CCH_PUBLICATION_WITHDRAWN` | Event (no error to the client) | CCH-6.4 | [`behavior/cache.md`](../behavior/cache.md) |
 | `ACC_CCH_PURGED` | Event (no error to the client) | CCH-7.2 | [`behavior/cache.md`](../behavior/cache.md) |
@@ -50,41 +50,41 @@ status (ERR-3). Menura codes are delivered unchanged and are not listed here (ER
 | `ACC_EXC_PARAMETER_TYPE` | `internal` | EXC-3.3 | [`executors/clickhouse.md`](../executors/clickhouse.md) |
 | `ACC_EXC_RESOURCES_EXCEEDED` | `result_limit` | EXC-6.2 | [`executors/clickhouse.md`](../executors/clickhouse.md) |
 | `ACC_EXC_SOURCE_UNAVAILABLE` | `unavailable` | EXC-6.4 | [`executors/clickhouse.md`](../executors/clickhouse.md) |
-| `ACC_EXD_ENGINE_ERROR` | Event (no error to the client); `internal` | The data store failed to run the query., EXD-6.5 | [`behavior/errors.md`](../behavior/errors.md), [`executors/duckdb.md`](../executors/duckdb.md) |
-| `ACC_EXD_ENGINE_VERSION` | Event (no error to the client); Does not start | The version of the data store engine is not supported., EXD-2.2 | [`behavior/errors.md`](../behavior/errors.md), [`executors/duckdb.md`](../executors/duckdb.md) |
-| `ACC_EXD_NOT_A_QUERY` | Event (no error to the client); `internal` | The plan is not a read-only query., EXD-5.7 | [`behavior/errors.md`](../behavior/errors.md), [`executors/duckdb.md`](../executors/duckdb.md) |
-| `ACC_EXD_PARAMETER_TYPE` | Event (no error to the client); `internal` | A parameter of the plan has an unsupported type., EXD-5.3 | [`behavior/errors.md`](../behavior/errors.md), [`executors/duckdb.md`](../executors/duckdb.md) |
-| `ACC_EXD_PIN_KIND_UNSUPPORTED` | Event (no error to the client); `unavailable` | This version cannot read a table of the query., EXD-4.12 | [`behavior/errors.md`](../behavior/errors.md), [`executors/duckdb.md`](../executors/duckdb.md) |
-| `ACC_EXD_RESOURCES_EXCEEDED` | Event (no error to the client); `result_limit` | The query exceeded the resources of its lane., EXD-6.4 | [`behavior/errors.md`](../behavior/errors.md), [`executors/duckdb.md`](../executors/duckdb.md) |
-| `ACC_EXD_SOURCE_ENGINE_MISMATCH` | Event (no error to the client); `unavailable` | A data source is not of the declared type. Try again later., EXD-4.10 | [`behavior/errors.md`](../behavior/errors.md), [`executors/duckdb.md`](../executors/duckdb.md) |
-| `ACC_EXD_SOURCE_UNAVAILABLE` | Event (no error to the client); `unavailable` | A data source is unavailable. Try again later., EXD-6.7 | [`behavior/errors.md`](../behavior/errors.md), [`executors/duckdb.md`](../executors/duckdb.md) |
-| `ACC_EXD_VERSION_EXPIRED` | Event (no error to the client); `gone` | The data version of this publication is no longer available., EXD-4.7 | [`behavior/errors.md`](../behavior/errors.md), [`executors/duckdb.md`](../executors/duckdb.md) |
-| `ACC_EXD_WORKER_LOST` | Event (no error to the client); `internal` | The query worker stopped unexpectedly., EXD-1.5 | [`behavior/errors.md`](../behavior/errors.md), [`executors/duckdb-workers.md`](../executors/duckdb-workers.md) |
+| `ACC_EXD_ENGINE_ERROR` | `internal` | EXD-6.5 | [`executors/duckdb.md`](../executors/duckdb.md) |
+| `ACC_EXD_ENGINE_VERSION` | Does not start | EXD-2.2 | [`executors/duckdb.md`](../executors/duckdb.md) |
+| `ACC_EXD_NOT_A_QUERY` | `internal` | EXD-5.7 | [`executors/duckdb.md`](../executors/duckdb.md) |
+| `ACC_EXD_PARAMETER_TYPE` | `internal` | EXD-5.3 | [`executors/duckdb.md`](../executors/duckdb.md) |
+| `ACC_EXD_PIN_KIND_UNSUPPORTED` | `unavailable` | EXD-4.12 | [`executors/duckdb.md`](../executors/duckdb.md) |
+| `ACC_EXD_RESOURCES_EXCEEDED` | `result_limit` | EXD-6.4 | [`executors/duckdb.md`](../executors/duckdb.md) |
+| `ACC_EXD_SOURCE_ENGINE_MISMATCH` | `unavailable` | EXD-4.10 | [`executors/duckdb.md`](../executors/duckdb.md) |
+| `ACC_EXD_SOURCE_UNAVAILABLE` | `unavailable` | EXD-6.7 | [`executors/duckdb.md`](../executors/duckdb.md) |
+| `ACC_EXD_VERSION_EXPIRED` | `gone` | EXD-4.7 | [`executors/duckdb.md`](../executors/duckdb.md) |
+| `ACC_EXD_WORKER_LOST` | `internal` | EXD-1.5 | [`executors/duckdb-workers.md`](../executors/duckdb-workers.md) |
 | `ACC_IDN_ALGORITHM_NOT_ALLOWED` | 401 `invalid_token` | IDN-3.4 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
 | `ACC_IDN_AUDIENCE_MISMATCH` | 401 `invalid_token` | IDN-3.7 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
-| `ACC_IDN_DEV_REQUEST_INVALID` | Event (no error to the client); `invalid_request` | The request for a development token is invalid., IDN-12.7 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/identity/dev-and-simulator.md`](../behavior/identity/dev-and-simulator.md) |
+| `ACC_IDN_DEV_REQUEST_INVALID` | `invalid_request` | IDN-12.7 | [`behavior/identity/dev-and-simulator.md`](../behavior/identity/dev-and-simulator.md) |
 | `ACC_IDN_INTROSPECTION_UNAVAILABLE` | 401 `invalid_token` | IDN-9.3 | [`behavior/identity/optional.md`](../behavior/identity/optional.md) |
 | `ACC_IDN_ISSUER_UNKNOWN` | 401 `invalid_token` | IDN-3.3 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
 | `ACC_IDN_KEYS_UNAVAILABLE` | 401 `invalid_token` | IDN-4.2 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
 | `ACC_IDN_KEY_UNKNOWN` | 401 `invalid_token` | IDN-3.5 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
 | `ACC_IDN_MACHINE_NOT_ALLOWED` | 401 `invalid_token` | IDN-8.3 | [`behavior/identity/scopes-and-claims.md`](../behavior/identity/scopes-and-claims.md) |
 | `ACC_IDN_SCOPE_ABOVE_CEILING` | None: it is an event, and the request continues | IDN-6.3 | [`behavior/identity/scopes-and-claims.md`](../behavior/identity/scopes-and-claims.md) |
-| `ACC_IDN_SCOPE_INSUFFICIENT` | Event (no error to the client); 403 `insufficient_scope` | The access token does not have the required scope., IDN-6.6 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/identity/scopes-and-claims.md`](../behavior/identity/scopes-and-claims.md) |
+| `ACC_IDN_SCOPE_INSUFFICIENT` | 403 `insufficient_scope` | IDN-6.6 | [`behavior/identity/scopes-and-claims.md`](../behavior/identity/scopes-and-claims.md) |
 | `ACC_IDN_SENDER_PROOF_INVALID` | 401 `invalid_token` | IDN-10.1 | [`behavior/identity/optional.md`](../behavior/identity/optional.md) |
 | `ACC_IDN_SIGNATURE_INVALID` | 401 `invalid_token` | IDN-3.6 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
 | `ACC_IDN_SUBJECT_INVALID` | 401 `invalid_token` | IDN-3.10 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
 | `ACC_IDN_TOKEN_EXPIRED` | 401 `invalid_token` | IDN-3.8 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
 | `ACC_IDN_TOKEN_INACTIVE` | 401 `invalid_token` | IDN-9.1 | [`behavior/identity/optional.md`](../behavior/identity/optional.md) |
-| `ACC_IDN_TOKEN_INVALID` | Event (no error to the client); 401 `invalid_token`: the only code the client receives for an invalid token | The access token is not valid., IDN-11.4 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/identity/responses.md`](../behavior/identity/responses.md) |
+| `ACC_IDN_TOKEN_INVALID` | 401 `invalid_token`: the only code the client receives for an invalid token | IDN-11.4 | [`behavior/identity/responses.md`](../behavior/identity/responses.md) |
 | `ACC_IDN_TOKEN_LIFETIME_TOO_LONG` | 401 `invalid_token` | IDN-3.9 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
 | `ACC_IDN_TOKEN_LOCATION` | 401 `invalid_token` | IDN-1.5 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
 | `ACC_IDN_TOKEN_MALFORMED` | 401 `invalid_token` | IDN-3.2 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
-| `ACC_IDN_TOKEN_MISSING` | Event (no error to the client); 401, without `error` | An access token is required., IDN-1.1 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
+| `ACC_IDN_TOKEN_MISSING` | 401, without `error` | IDN-1.1 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
 | `ACC_IDN_TOKEN_NOT_YET_VALID` | 401 `invalid_token` | IDN-3.8 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
 | `ACC_IDN_TOKEN_TOO_LARGE` | 401 `invalid_token` | IDN-3.1 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
 | `ACC_IDN_TOKEN_TYPE` | 401 `invalid_token` | IDN-3.11 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
-| `ACC_IDN_TOO_MANY_FAILURES` | Event (no error to the client); 429 | Too many invalid access tokens. Try again later., IDN-11.7 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/identity/responses.md`](../behavior/identity/responses.md) |
-| `ACC_INTERNAL` | Event (no error to the client); `internal` | An unexpected error occurred., ERR-1.9 | [`behavior/errors.md`](../behavior/errors.md) |
+| `ACC_IDN_TOO_MANY_FAILURES` | 429 | IDN-11.7 | [`behavior/identity/responses.md`](../behavior/identity/responses.md) |
+| `ACC_INTERNAL` | `internal` | ERR-1.9 | [`behavior/errors.md`](../behavior/errors.md) |
 | `ACC_JOB_EXPIRED` | `gone` | JOB-3.4 | [`behavior/jobs/background.md`](../behavior/jobs/background.md) |
 | `ACC_JOB_EXPORT_FORMAT` | `invalid_request` | JOB-5.2 | [`behavior/jobs/export.md`](../behavior/jobs/export.md) |
 | `ACC_JOB_INTERRUPTED` | `internal` | JOB-2.3 | [`behavior/jobs/background.md`](../behavior/jobs/background.md) |
@@ -95,52 +95,52 @@ status (ERR-3). Menura codes are delivered unchanged and are not listed here (ER
 | `ACC_JOB_RESULT_CORRUPT` | `internal` | JOB-3.6 | [`behavior/jobs/background.md`](../behavior/jobs/background.md) |
 | `ACC_JOB_STORAGE_FULL` | `unavailable` | JOB-1.4 | [`behavior/jobs/background.md`](../behavior/jobs/background.md) |
 | `ACC_JOB_USER_QUOTA` | `rate_limited` | JOB-1.4 | [`behavior/jobs/background.md`](../behavior/jobs/background.md) |
-| `ACC_LIM_CONCURRENCY` | Event (no error to the client); `rate_limited` | Too many requests at the same time. Try again later., LIM-4.3 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/limits/basic.md`](../behavior/limits/basic.md) |
+| `ACC_LIM_CONCURRENCY` | `rate_limited` | LIM-4.3 | [`behavior/limits/basic.md`](../behavior/limits/basic.md) |
 | `ACC_LIM_MEMORY_BUDGET` | Does not start | LIM-2.6 | [`behavior/limits/lanes-and-fairness.md`](../behavior/limits/lanes-and-fairness.md) |
 | `ACC_LIM_OVERLOADED` | `unavailable` | LIM-10.1 | [`behavior/limits/lanes-and-fairness.md`](../behavior/limits/lanes-and-fairness.md) |
 | `ACC_LIM_QUEUE_FULL` | `rate_limited` | LIM-5.1 | [`behavior/limits/lanes-and-fairness.md`](../behavior/limits/lanes-and-fairness.md) |
 | `ACC_LIM_QUEUE_TIMEOUT` | `rate_limited` | LIM-5.2 | [`behavior/limits/lanes-and-fairness.md`](../behavior/limits/lanes-and-fairness.md) |
 | `ACC_LIM_QUOTA` | `rate_limited` | LIM-4.4 | [`behavior/limits/basic.md`](../behavior/limits/basic.md) |
-| `ACC_LIM_RATE` | Event (no error to the client); `rate_limited` | Too many requests. Try again later., LIM-4.2 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/limits/basic.md`](../behavior/limits/basic.md) |
-| `ACC_LIM_RESULT_BYTES` | Event (no error to the client); `result_limit` | The result exceeds the maximum size., LIM-6.2 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/limits/basic.md`](../behavior/limits/basic.md) |
+| `ACC_LIM_RATE` | `rate_limited` | LIM-4.2 | [`behavior/limits/basic.md`](../behavior/limits/basic.md) |
+| `ACC_LIM_RESULT_BYTES` | `result_limit` | LIM-6.2 | [`behavior/limits/basic.md`](../behavior/limits/basic.md) |
 | `ACC_LIM_SLOW_CLIENT` | `cancelled` | LIM-7.3 | [`behavior/limits/lanes-and-fairness.md`](../behavior/limits/lanes-and-fairness.md) |
 | `ACC_LIM_SOURCE_CIRCUIT_OPEN` | `unavailable` | LIM-9.2 | [`behavior/limits/circuit-breaker.md`](../behavior/limits/circuit-breaker.md) |
 | `ACC_MCP_ORIGIN_NOT_ALLOWED` | `forbidden` | MCP-2.5 | [`doors/mcp.md`](../doors/mcp.md) |
 | `ACC_MCP_RESULT_REF_NOT_FOUND` | `not_found` | MCP-4.5 | [`doors/mcp.md`](../doors/mcp.md) |
-| `ACC_NOT_YET_AVAILABLE` | Event (no error to the client); `not_implemented` | This function is not available in this version., RDM-4.1 | [`behavior/errors.md`](../behavior/errors.md), [`roadmap.md`](../roadmap.md) |
-| `ACC_OPS_CONDITIONAL_WRITE_UNSUPPORTED` | Does not start; Event (no error to the client) | OPS-2.3, The durable store does not support conditional writes. | [`architecture/storage.md`](../architecture/storage.md), [`behavior/errors.md`](../behavior/errors.md) |
-| `ACC_OPS_KEY_REUSED` | Does not start; Event (no error to the client) | OPS-4.3a, Two uses of keys share the same key. | [`architecture/secrets-and-keys.md`](../architecture/secrets-and-keys.md), [`behavior/errors.md`](../behavior/errors.md) |
-| `ACC_OPS_SEALS_NOT_SEPARATE` | Does not start; Event (no error to the client) | OPS-2.1, The seals place must be separate from the durable store. | [`architecture/storage.md`](../architecture/storage.md), [`behavior/errors.md`](../behavior/errors.md) |
-| `ACC_OPS_SECRETS_PERMISSIONS` | Does not start; Event (no error to the client) | OPS-4.1, The secrets store has unsafe permissions. | [`architecture/secrets-and-keys.md`](../architecture/secrets-and-keys.md), [`behavior/errors.md`](../behavior/errors.md) |
-| `ACC_OPS_SECRET_INVALID` | Does not start; Event (no error to the client) | OPS-4.1a, A secret does not have the form its use requires. | [`architecture/secrets-and-keys.md`](../architecture/secrets-and-keys.md), [`behavior/errors.md`](../behavior/errors.md) |
-| `ACC_OPS_STORAGE_FULL` | `unavailable`; Event (no error to the client) | OPS-2.6, Storage is full. Try again later. | [`architecture/storage.md`](../architecture/storage.md), [`behavior/errors.md`](../behavior/errors.md) |
-| `ACC_OPS_STORAGE_UNAVAILABLE` | `unavailable`; Event (no error to the client) | OPS-2, Storage is unavailable. Try again later. | [`architecture/storage.md`](../architecture/storage.md), [`behavior/errors.md`](../behavior/errors.md) |
+| `ACC_NOT_YET_AVAILABLE` | `not_implemented` | RDM-4.1 | [`roadmap.md`](../roadmap.md) |
+| `ACC_OPS_CONDITIONAL_WRITE_UNSUPPORTED` | Does not start | OPS-2.3 | [`architecture/storage.md`](../architecture/storage.md) |
+| `ACC_OPS_KEY_REUSED` | Does not start | OPS-4.3a | [`architecture/secrets-and-keys.md`](../architecture/secrets-and-keys.md) |
+| `ACC_OPS_SEALS_NOT_SEPARATE` | Does not start | OPS-2.1 | [`architecture/storage.md`](../architecture/storage.md) |
+| `ACC_OPS_SECRETS_PERMISSIONS` | Does not start | OPS-4.1 | [`architecture/secrets-and-keys.md`](../architecture/secrets-and-keys.md) |
+| `ACC_OPS_SECRET_INVALID` | Does not start | OPS-4.1a | [`architecture/secrets-and-keys.md`](../architecture/secrets-and-keys.md) |
+| `ACC_OPS_STORAGE_FULL` | `unavailable` | OPS-2.6 | [`architecture/storage.md`](../architecture/storage.md) |
+| `ACC_OPS_STORAGE_UNAVAILABLE` | `unavailable` | OPS-2 | [`architecture/storage.md`](../architecture/storage.md) |
 | `ACC_RCP_MALFORMED` | `invalid_request` | RCP-6.2 | [`behavior/receipt/levels-and-functions.md`](../behavior/receipt/levels-and-functions.md) |
-| `ACC_RCP_NOT_FOUND` | Event (no error to the client); `not_found` | The receipt does not exist., RCP-6.1, API-4.2 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/receipt/levels-and-functions.md`](../behavior/receipt/levels-and-functions.md), [`doors/api/query.md`](../doors/api/query.md) |
+| `ACC_RCP_NOT_FOUND` | `not_found` | RCP-6.1, API-4.2 | [`behavior/receipt/levels-and-functions.md`](../behavior/receipt/levels-and-functions.md), [`doors/api/query.md`](../doors/api/query.md) |
 | `ACC_RCP_REGENERATION_MISMATCH` | `internal`, and alarm | RCP-5.2 | [`behavior/receipt/levels-and-functions.md`](../behavior/receipt/levels-and-functions.md) |
-| `ACC_RCP_SIGNING_UNAVAILABLE` | Event (no error to the client); `unavailable` | The receipt signing key is unavailable. Try again later., RCP-4.7 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/receipt/user-receipt.md`](../behavior/receipt/user-receipt.md) |
-| `ACC_REC_CANCELLED` | Event (no error to the client); `cancelled` | The request was cancelled., REC-12.2 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/request-path.md`](../behavior/request-path.md) |
+| `ACC_RCP_SIGNING_UNAVAILABLE` | `unavailable` | RCP-4.7 | [`behavior/receipt/user-receipt.md`](../behavior/receipt/user-receipt.md) |
+| `ACC_REC_CANCELLED` | `cancelled` | REC-12.2 | [`behavior/request-path.md`](../behavior/request-path.md) |
 | `ACC_REC_IDEMPOTENCY_CONFLICT` | `conflict` | REC-10.4 | [`behavior/request-path.md`](../behavior/request-path.md) |
-| `ACC_REC_NO_ACTIVE_MODEL` | Event (no error to the client); `unavailable` | No model is active., REC-5.3 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/request-path.md`](../behavior/request-path.md) |
-| `ACC_REC_NO_DATA_PUBLICATION` | Event (no error to the client); `unavailable` | No data publication is available., REC-5.3 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/request-path.md`](../behavior/request-path.md) |
-| `ACC_REC_NO_EXECUTOR` | Event (no error to the client); `unavailable` | No executor is available for the data source., REC-8.1 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/request-path.md`](../behavior/request-path.md) |
-| `ACC_REC_QUERY_OR_SQL` | Event (no error to the client); `invalid_request` | The request must contain exactly one of query and sql., REC-2.2 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/request-path.md`](../behavior/request-path.md) |
-| `ACC_REC_REQUEST_MALFORMED` | Event (no error to the client); `invalid_request` | The request is malformed., REC-2.1, REC-2.3 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/request-path.md`](../behavior/request-path.md) |
-| `ACC_REC_REQUEST_NOT_FOUND` | Event (no error to the client); `not_found` | The request does not exist., API-6.1 | [`behavior/errors.md`](../behavior/errors.md), [`doors/api/query.md`](../doors/api/query.md) |
-| `ACC_REC_REQUEST_TOO_LARGE` | Event (no error to the client); `too_large` | The request is too large., REC-2.5 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/request-path.md`](../behavior/request-path.md) |
-| `ACC_REC_RESULT_FORMAT_TOO_LARGE` | Event (no error to the client); `result_limit` | The result is too large for the json format; use arrow., REC-2.8 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/request-path.md`](../behavior/request-path.md) |
-| `ACC_REC_RESULT_SCHEMA_MISMATCH` | Event (no error to the client); `internal` | The result does not match the plan., REC-8.5 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/request-path.md`](../behavior/request-path.md) |
-| `ACC_REC_SESSION_CONFLICT` | Event (no error to the client); `invalid_request` | The reference time or time zone of the request differs from that of its session., REC-5.1 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/request-path.md`](../behavior/request-path.md) |
-| `ACC_SES_EXPIRED` | Event (no error to the client); `gone` | The session has expired. Renew it or open a new one., SES-7.1 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
-| `ACC_SES_MODEL_INCOMPATIBLE` | Event (no error to the client); `conflict` | The active model is not compatible with the requested data publication., SES-4.4 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
+| `ACC_REC_NO_ACTIVE_MODEL` | `unavailable` | REC-5.3 | [`behavior/request-path.md`](../behavior/request-path.md) |
+| `ACC_REC_NO_DATA_PUBLICATION` | `unavailable` | REC-5.3 | [`behavior/request-path.md`](../behavior/request-path.md) |
+| `ACC_REC_NO_EXECUTOR` | `unavailable` | REC-8.1 | [`behavior/request-path.md`](../behavior/request-path.md) |
+| `ACC_REC_QUERY_OR_SQL` | `invalid_request` | REC-2.2 | [`behavior/request-path.md`](../behavior/request-path.md) |
+| `ACC_REC_REQUEST_MALFORMED` | `invalid_request` | REC-2.1, REC-2.3 | [`behavior/request-path.md`](../behavior/request-path.md) |
+| `ACC_REC_REQUEST_NOT_FOUND` | `not_found` | API-6.1 | [`doors/api/query.md`](../doors/api/query.md) |
+| `ACC_REC_REQUEST_TOO_LARGE` | `too_large` | REC-2.5 | [`behavior/request-path.md`](../behavior/request-path.md) |
+| `ACC_REC_RESULT_FORMAT_TOO_LARGE` | `result_limit` | REC-2.8 | [`behavior/request-path.md`](../behavior/request-path.md) |
+| `ACC_REC_RESULT_SCHEMA_MISMATCH` | `internal` | REC-8.5 | [`behavior/request-path.md`](../behavior/request-path.md) |
+| `ACC_REC_SESSION_CONFLICT` | `invalid_request` | REC-5.1 | [`behavior/request-path.md`](../behavior/request-path.md) |
+| `ACC_SES_EXPIRED` | `gone` | SES-7.1 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
+| `ACC_SES_MODEL_INCOMPATIBLE` | `conflict` | SES-4.4 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
 | `ACC_SES_MODEL_WITHDRAWN` | `gone` | SES-6.9 | [`behavior/session/publications.md`](../behavior/session/publications.md) |
-| `ACC_SES_PINNED_STATE_GONE` | Event (no error to the client); `gone` | What the session pinned is no longer available. Open a new session., SES-7.4 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
-| `ACC_SES_PUBLICATION_NOT_AVAILABLE` | Event (no error to the client); `gone` | The data publication is not available for a session., SES-4.2 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
+| `ACC_SES_PINNED_STATE_GONE` | `gone` | SES-7.4 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
+| `ACC_SES_PUBLICATION_NOT_AVAILABLE` | `gone` | SES-4.2 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
 | `ACC_SES_PUBLICATION_WITHDRAWN` | `gone` | SES-6.8 | [`behavior/session/publications.md`](../behavior/session/publications.md) |
 | `ACC_SES_TICKET_ALGORITHM` | None: it is an event, written only to the audit log; the client receives `ACC_SES_TICKET_INVALID` | SES-2.6 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
 | `ACC_SES_TICKET_CLOSED` | None: it is an event, written only to the audit log; the client receives `ACC_SES_TICKET_INVALID` | SES-2.6 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
 | `ACC_SES_TICKET_ENVIRONMENT` | None: it is an event, written only to the audit log; the client receives `ACC_SES_TICKET_INVALID` | SES-2.6 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
-| `ACC_SES_TICKET_INVALID` | Event (no error to the client); `invalid_request` | The session ticket is not valid., SES-2.6, SES-7.2 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
+| `ACC_SES_TICKET_INVALID` | `invalid_request` | SES-2.6, SES-7.2 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
 | `ACC_SES_TICKET_ISSUER` | None: it is an event, written only to the audit log; the client receives `ACC_SES_TICKET_INVALID` | SES-2.6 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
 | `ACC_SES_TICKET_KEY_UNKNOWN` | None: it is an event, written only to the audit log; the client receives `ACC_SES_TICKET_INVALID` | SES-2.6 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
 | `ACC_SES_TICKET_MALFORMED` | None: it is an event, written only to the audit log; the client receives `ACC_SES_TICKET_INVALID` | SES-2.6 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
@@ -149,9 +149,9 @@ status (ERR-3). Menura codes are delivered unchanged and are not listed here (ER
 | `ACC_SES_TICKET_SIGNATURE` | None: it is an event, written only to the audit log; the client receives `ACC_SES_TICKET_INVALID` | SES-2.6 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
 | `ACC_SES_TICKET_TOO_LARGE` | None: it is an event, written only to the audit log; the client receives `ACC_SES_TICKET_INVALID` | SES-2.6 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
 | `ACC_SES_TICKET_TYPE` | None: it is an event, written only to the audit log; the client receives `ACC_SES_TICKET_INVALID` | SES-2.6 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
-| `ACC_SES_TIME_ZONE_NOT_ALLOWED` | Event (no error to the client); `invalid_request` | This deployment does not allow choosing the time zone., SES-3.4 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
-| `ACC_SES_TIME_ZONE_UNKNOWN` | Event (no error to the client); `invalid_request` | The time zone is unknown., SES-3.3 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
-| `ACC_SES_UNAVAILABLE` | Event (no error to the client); `unavailable` | The state of sessions cannot be checked right now. Try again later., SES-3.3, SES-7.3, SES-7.4 | [`behavior/errors.md`](../behavior/errors.md), [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
+| `ACC_SES_TIME_ZONE_NOT_ALLOWED` | `invalid_request` | SES-3.4 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
+| `ACC_SES_TIME_ZONE_UNKNOWN` | `invalid_request` | SES-3.3 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
+| `ACC_SES_UNAVAILABLE` | `unavailable` | SES-3.3, SES-7.3, SES-7.4 | [`behavior/session/tickets.md`](../behavior/session/tickets.md) |
 | `ACC_SQL_HEADER_INVALID` | `invalid_request` (`INVALID_ARGUMENT`) | SQL-2.6 | [`doors/sql.md`](../doors/sql.md) |
 | `ACC_SQL_NOT_SUPPORTED` | `invalid_request` (`UNIMPLEMENTED`) | SQL-1.3, SQL-2.3, SQL-2.5 | [`doors/sql.md`](../doors/sql.md) |
 | `ACC_SQL_PARAMETERS_NOT_SUPPORTED` | `invalid_request` (`UNIMPLEMENTED`) | SQL-3.7 | [`doors/sql.md`](../doors/sql.md) |
