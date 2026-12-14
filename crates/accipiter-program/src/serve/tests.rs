@@ -209,8 +209,34 @@ fn adm_2_12_serve_starts_on_an_ephemeral_loopback_port_answers_healthz_and_stops
     assert!(address.ip().is_loopback());
     assert_ne!(address.port(), 0);
     assert!(get(address, "/healthz", None).starts_with("HTTP/1.1 200"));
+    let mut kept_alive = TcpStream::connect(address).unwrap();
+    kept_alive
+        .write_all(b"GET /healthz HTTP/1.1\r\nHost: a\r\n\r\n")
+        .unwrap();
+    let mut answer = [0; 12];
+    kept_alive.read_exact(&mut answer).unwrap();
+    assert_eq!(&answer, b"HTTP/1.1 200");
+    let silent = TcpStream::connect(address).unwrap();
     running.stop();
-    assert!(TcpStream::connect(address).is_err());
+    assert!(closed_by_the_server(kept_alive));
+    assert!(closed_by_the_server(silent));
+}
+
+/// Whether the peer of `stream` has closed it: reading what remains ends with the end of the
+/// stream or a reset, not with the timeout. This observes the stopped server on connections the
+/// test holds, which no other test can take, unlike a port freed by the stop (ADM-2.12).
+fn closed_by_the_server(mut stream: TcpStream) -> bool {
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let mut remaining = Vec::new();
+    match stream.read_to_end(&mut remaining) {
+        Ok(_) => true,
+        Err(error) => !matches!(
+            error.kind(),
+            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+        ),
+    }
 }
 
 #[test]
