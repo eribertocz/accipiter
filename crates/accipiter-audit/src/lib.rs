@@ -1,4 +1,4 @@
-//! Record, chain, seal and verify the audit log.
+//! Record and chain the audit log; seals and verification arrive in 0.5.0.
 //!
 //! In 0.3.0 the component records (AUD-1 to AUD-3, profile of AUD-3.5): the other crates hand
 //! [`AuditLog`] events ([`AuditEvent`]), and it alone writes them to the durable place through
@@ -10,6 +10,9 @@
 //!
 //! An event carries names, identifiers and counts only: it has no field for a token, a ticket,
 //! a credential, a key, the SQL or a value (AUD-1.4, AUD-3.3).
+//!
+//! This crate does not yet seal the chain nor verify it (AUD-6): seals and `audit verify` arrive
+//! in 0.5.0, and until then `accipiter` reports `audit verify` as not yet available.
 
 #![forbid(unsafe_code)]
 
