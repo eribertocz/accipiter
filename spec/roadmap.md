@@ -57,8 +57,17 @@ the gates a version must pass, what it needs from Menura and Mergus, and what 1.
 | **Compatibility** | Every contract example validates against its schema; version N+1 reads what version N writes, and N keeps working on what N+1 writes, tested with the release binary of N (ADM-8.3, TST-2.14) | 0.4.0 |
 | **Platforms** | Build and tests on the four platforms of TEC-1.5, with the same fingerprints (TEC-1.6) | 0.1.0 |
 | **Performance** | The targets of OPS-7 measured and met | 0.15.0 |
+| **Engineering review** | An independent review of the architecture and the engineering practices, with every finding closed (RDM-3.3) | 0.5.0 |
 
 - **RDM-3.2.** **Coverage scope.** Every version declares, in a repository file (`spec/coverage/<version>.md`), the list of rules that enter it. The conformance gate is checked against that list. A rule enters the scope when its function is implemented; it never leaves it.
+
+- **RDM-3.3.** **Engineering review.** Before 1.0.0, Accipiter MUST be shown to have first-class architecture and software engineering practices, not assumed to. A review independent of the sessions that wrote the code examines the whole repository at the candidate commit:
+  - **Architecture.** One responsibility per crate, module and file; dependencies pointing one way (ENG-2); the core naming no engine and no protocol (ENG-1); ports with test implementations; no global mutable state.
+  - **Engineering.** Every rule of `engineering/standards.md`, including the exceptions of `size-exceptions.toml`, each still justified; typed errors with registered codes; documentation of every public item; no weakened check.
+  - **Evidence.** The conformance suite runs black-box against the release binary (CFS), not only tests named after rules; every row of the "Test cases" tables is a passing case; the attack catalog, traceability, reproduction and parity gates pass on that commit.
+  - **Operation.** The installation guide (CIN-4.6) followed from scratch on a clean machine of each platform of TEC-1.5 works as written.
+
+  The review is written in `docs/reviews/<version>.md`: each finding with its severity, the rule or practice it breaks, and its resolution. A finding is closed when it is fixed and tested, or when the maintainer records a decision that accepts it with its reason. A lighter review of the same headings is made before 0.5.0 and before 0.10.0, so that drift is found early; 1.0.0 is tagged only after a full review with no open finding (CIN-4.2).
 
 ## RDM-4 What each version leaves out
 

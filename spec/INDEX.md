@@ -255,7 +255,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | RCP-7 | [`behavior/receipt/levels-and-functions.md`](behavior/receipt/levels-and-functions.md) | RCP-7.1, RCP-7.2, RCP-7.3 |
 | RDM-1 | [`roadmap.md`](roadmap.md) | RDM-1.1, RDM-1.2, RDM-1.3, RDM-1.4, RDM-1.5 |
 | RDM-2 | [`roadmap.md`](roadmap.md) | RDM-2.1 |
-| RDM-3 | [`roadmap.md`](roadmap.md) | RDM-3.1, RDM-3.2 |
+| RDM-3 | [`roadmap.md`](roadmap.md) | RDM-3.1, RDM-3.2, RDM-3.3 |
 | RDM-4 | [`roadmap.md`](roadmap.md) | RDM-4.1, RDM-4.2, RDM-4.3, RDM-4.4 |
 | RDM-5 | [`roadmap.md`](roadmap.md) | RDM-5.1, RDM-5.2, RDM-5.3 |
 | RDM-8 | [`roadmap.md`](roadmap.md) | RDM-8.1, RDM-8.2, RDM-8.3, RDM-8.4, RDM-8.5, RDM-8.6, RDM-8.7, RDM-8.8, RDM-8.9, RDM-8.10, RDM-8.11 |
