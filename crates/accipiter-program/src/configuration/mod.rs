@@ -1,6 +1,7 @@
 //! The configuration: its schema, the validation of its files and the report of
 //! `accipiter check` (ADM-2).
 
+mod door;
 mod executor;
 mod form;
 mod key_path;
@@ -15,6 +16,7 @@ mod settings;
 mod startup;
 mod validation;
 
+pub use door::{DeclaredDoor, DoorDeclaration, TlsDeclaration};
 #[cfg(test)]
 pub use limits::GENERAL_LIMITS;
 #[cfg(test)]

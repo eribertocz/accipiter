@@ -113,9 +113,26 @@ What it declares:
   provider whose access tokens are accepted (IDN-2).
 - **The API door.** `doors.api.enabled` is `false` unless configured (API-1.4). With
   `doors.api.tls.mode = "upstream"`, equipment in front of Accipiter terminates TLS, and
-  Accipiter listens only on the interface of `doors.api.listen` (API-2.2). The version on `main`
-  does not offer `mode = "direct"` yet: `accipiter check` reports it as `not yet available`
-  (ADM-2.12).
+  Accipiter listens only on the interface of `doors.api.listen` (API-2.2). There is no
+  unencrypted mode without that declaration (API-2.2).
+
+#### Direct TLS instead of `upstream`
+
+To let Accipiter encrypt the connections itself, declare `mode = "direct"` with the certificate
+chain and the private key in place of `mode = "upstream"` (API-2.2). Both keys are required with
+`direct` and not read with `upstream` (ADM-2.9):
+
+```toml
+[doors.api.tls]
+mode = "direct"
+certificate = "/etc/accipiter/tls/cert.pem"
+private_key = "secret:accipiter_tls_key"
+```
+
+`certificate` is a file of one or more PEM certificates, the server certificate first. It is not
+a secret and stays outside the secrets directory. `private_key` names the secret of the private
+key that matches it (API-2.2, OPS-4.1a). Accipiter then offers TLS 1.3 only, with HTTP/2 and
+HTTP/1.1, and refuses earlier versions (API-2.1).
 - **Storage.** Each place is declared on its own, with its own credentials, and reached through
   `[storage.s3]` (OPS-2.1). The seals place uses another bucket and other credentials than every
   other place (OPS-2.1). Each place has a size cap, `max_bytes` (OPS-2.6). The local temporary
@@ -135,8 +152,11 @@ The secrets directory holds one file per secret, named as the configuration name
 | `mergus_catalog_read` | `mergus.credentials` | S3 credentials of the Mergus catalog |
 | `accipiter_receipt_key` | `receipts.signing_key` | An Ed25519 private key in PKCS#8 PEM |
 | `accipiter_session_key` | `sessions.signing_key` | An Ed25519 private key in PKCS#8 PEM, another key than the receipt key (OPS-4.3) |
+| `accipiter_tls_key` | `doors.api.tls.private_key`, only with `mode = "direct"` | One private key in PEM (PKCS#8 `-----BEGIN PRIVATE KEY-----`, or the PKCS#1 or SEC1 forms) that matches the certificate (API-2.2) |
 
-Each use has its own key, all different (OPS-4.3). One way to create a signing key:
+Each use has its own key, all different (OPS-4.3). At start-up Accipiter compares the keys it
+reads, and two signing keys with the same public key stop it with `ACC_OPS_KEY_REUSED`, naming
+the two configuration keys (OPS-4.3a). One way to create a signing key:
 
 ```sh
 openssl genpkey -algorithm ed25519 -out /run/secrets/accipiter/accipiter_receipt_key
@@ -187,9 +207,14 @@ versions of the Mergus manifest it supports, and the availability of the audit l
 (ADM-2.8). An invalid configuration prints the report of `check`; any other failure prints
 `<code>: <message>` on standard output; either way it exits 1 (ADM-2.8). Other start-up failures
 are the secrets (`ACC_OPS_SECRETS_PERMISSIONS`, `ACC_OPS_SECRET_INVALID`, OPS-4.1, OPS-4.1a), a
-seals place shared with another place (`ACC_OPS_SEALS_NOT_SEPARATE`, OPS-2.1) and a durable store
-without conditional writes (`ACC_OPS_CONDITIONAL_WRITE_UNSUPPORTED`, OPS-2.3). Once listening, it writes
-nothing on standard output (API-2.2).
+seals place shared with another place (`ACC_OPS_SEALS_NOT_SEPARATE`, OPS-2.1), a durable store
+without conditional writes (`ACC_OPS_CONDITIONAL_WRITE_UNSUPPORTED`, OPS-2.3) and two uses that
+share a key (`ACC_OPS_KEY_REUSED`, OPS-4.3a). With `doors.api.tls.mode = "direct"`, a certificate
+file that cannot be read or holds no PEM certificate, or a private key that does not match the
+certificate, prints `ACC_INTERNAL: cannot use the TLS certificate of doors.api.tls`, naming no
+path and no content; a private key secret that is not one PEM private key is
+`ACC_OPS_SECRET_INVALID` (API-2.2, OPS-4.1a). Once listening, it writes nothing on standard
+output (API-2.2).
 
 It stops on the signal SIGINT (Ctrl-C on Windows) and then exits 0 (API-2.2).
 
