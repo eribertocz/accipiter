@@ -1,5 +1,5 @@
-//! The keys 0.2.0, the general limits and the start-up of 0.3.0 require and the values outside their enumeration or their form (ADM-2.3,
-//! ADM-2.9).
+//! The keys 0.2.0, the general limits and the start-up of 0.3.0 and the direct TLS of the door
+//! require, and the values outside their enumeration or their form (ADM-2.3, ADM-2.9).
 //!
 //! These checks run on the merged table, once the schema found no problem: every value has the
 //! TOML type the reference shows.
@@ -40,6 +40,10 @@ const ISSUER_ENUMERATIONS: [(&str, &[&str]); 2] = [
 
 /// The values `doors.api.tls.mode` takes.
 const TLS_MODES: [&str; 2] = ["direct", "upstream"];
+
+/// The keys `doors.api.tls.mode = "direct"` requires; with `"upstream"` they are not read
+/// (ADM-2.9, API-2.2).
+const DIRECT_KEYS: [&str; 2] = ["certificate", "private_key"];
 
 /// The table at `key` of `table`, if any.
 pub fn table_at<'a>(table: &'a Table, key: &str) -> Option<&'a Table> {
@@ -144,6 +148,13 @@ fn door(table: &Table, found: &mut Vec<Found>) {
         return;
     };
     enumerated(tls, "mode", "doors.api.tls.mode", &TLS_MODES, found);
+    if tls.get("mode").and_then(Value::as_str) == Some("direct") {
+        for key in DIRECT_KEYS {
+            if !tls.contains_key(key) {
+                found.push((format!("doors.api.tls.{key}"), Problem::Required));
+            }
+        }
+    }
     if let Some(header) = tls.get("forwarded_for_header").and_then(Value::as_str)
         && ForwardedForHeader::new(header).is_err()
     {
@@ -195,6 +206,24 @@ mod tests {
                            [doors.api]\nenabled = true\nlisten = \"127.0.0.1:8443\"\n";
         assert_eq!(findings(development), vec![]);
         assert_eq!(findings("[identity]\nresource = \"r\"\n"), vec![]);
+    }
+
+    #[test]
+    fn adm_2_9_direct_tls_requires_its_certificate_and_private_key() {
+        let door = "[identity]\nresource = \"r\"\n[doors.api]\nenabled = true\n\
+                    listen = \"127.0.0.1:8443\"\n[doors.api.tls]\n";
+        assert_eq!(
+            findings(&format!("{door}mode = \"direct\"\n")),
+            vec![
+                ("doors.api.tls.certificate".to_owned(), Problem::Required),
+                ("doors.api.tls.private_key".to_owned(), Problem::Required),
+            ]
+        );
+        let complete = format!(
+            "{door}mode = \"direct\"\ncertificate = \"/c.pem\"\nprivate_key = \"secret:k\"\n"
+        );
+        assert_eq!(findings(&complete), vec![]);
+        assert_eq!(findings(&format!("{door}mode = \"upstream\"\n")), vec![]);
     }
 
     #[test]

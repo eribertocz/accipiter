@@ -17,6 +17,8 @@ use std::net::SocketAddr;
 use accipiter_contracts::codes::ErrorCode;
 use axum::http::HeaderName;
 
+use crate::tls::TlsError;
+
 /// Whether the door listens (API-1.4).
 #[derive(Debug)]
 pub enum DoorSwitch {
@@ -78,6 +80,25 @@ impl TlsIdentity {
     /// The private key, in PEM.
     pub(crate) fn private_key(&self) -> &[u8] {
         &self.private_key
+    }
+
+    /// Checks that the door can offer TLS 1.3 with this certificate chain and key, as it does
+    /// when it starts (API-2.1), so that a start-up can fail before anything else is built.
+    ///
+    /// # Errors
+    ///
+    /// [`TlsError`] when the chain holds no PEM certificate, the key is not one PEM private
+    /// key, or the key does not match the certificate.
+    pub fn check(&self) -> Result<(), TlsError> {
+        crate::tls::acceptor(self).map(drop)
+    }
+}
+
+impl Drop for TlsIdentity {
+    /// Overwrites the private key, in a way the compiler does not remove (OPS-4.2).
+    fn drop(&mut self) {
+        self.private_key.fill(0);
+        std::hint::black_box(&mut self.private_key);
     }
 }
 

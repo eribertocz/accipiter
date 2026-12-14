@@ -530,3 +530,58 @@ fn ops_4_2_messages_are_the_fixed_messages() {
     let error = secrets.password(&name("absent")).unwrap_err();
     assert!(error.to_string().starts_with(error.code().message()));
 }
+
+#[test]
+fn ops_4_1a_a_tls_private_key_is_one_pem_private_key_in_any_of_its_three_forms() {
+    for label in ["PRIVATE KEY", "RSA PRIVATE KEY", "EC PRIVATE KEY"] {
+        let pem = SIGNING_KEY.replace("PRIVATE KEY", label);
+        for content in [pem.clone(), format!("{pem}\n"), format!("{pem}\r\n")] {
+            let secrets = open_with("tls-key", "tls", &content);
+            let key = secrets.tls_private_key(&name("tls")).unwrap();
+            assert_eq!(key.pem(), pem, "{label}");
+            assert!(!format!("{key:?}").contains("MC4C"));
+        }
+    }
+}
+
+#[test]
+fn ops_4_1a_a_tls_private_key_that_is_not_one_pem_private_key_is_refused() {
+    let two = format!("{SIGNING_KEY}\n{SIGNING_KEY}");
+    let certificate = SIGNING_KEY.replace("PRIVATE KEY", "CERTIFICATE");
+    let mixed = SIGNING_KEY.replace("END PRIVATE KEY", "END EC PRIVATE KEY");
+    let broken = SIGNING_KEY.replace("MC4C", "MC4");
+    let trailing = format!("{SIGNING_KEY}\n\n");
+    for content in [
+        two.as_str(),
+        certificate.as_str(),
+        mixed.as_str(),
+        broken.as_str(),
+        trailing.as_str(),
+        ENCRYPTION_KEY,
+        "",
+        "-----BEGIN PRIVATE KEY-----\n-----END PRIVATE KEY-----",
+    ] {
+        let secrets = open_with("tls-key-invalid", "tls", content);
+        let error = secrets.tls_private_key(&name("tls")).unwrap_err();
+        assert_invalid(&error, "tls");
+        assert!(!error.to_string().contains("MC4C"));
+    }
+}
+
+#[test]
+fn ops_4_1a_a_missing_tls_private_key_is_refused() {
+    let secrets = SecretsDirectory::open(directory("tls-key-missing")).unwrap();
+    let error = secrets.tls_private_key(&name("tls")).unwrap_err();
+    assert_invalid(&error, "tls");
+}
+
+#[cfg(unix)]
+#[test]
+fn ops_4_1_a_tls_private_key_made_readable_after_open_is_refused_when_read() {
+    let path = directory("tls-key-open");
+    write(&path, "tls", SIGNING_KEY);
+    let secrets = SecretsDirectory::open(&path).unwrap();
+    set_mode(&path.join("tls"), 0o640);
+    let error = secrets.tls_private_key(&name("tls")).unwrap_err();
+    assert_permissions(&error, &path.join("tls"));
+}
