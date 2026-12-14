@@ -2,6 +2,7 @@
 //! carries a `Date` further from the clock of the replica than its tolerance (OPS-1.4, decision
 //! 0084). The start-up never stops for it.
 
+use accipiter_contracts::telemetry::METRIC_TARGET;
 use accipiter_core::SystemClock;
 use accipiter_identity::{ClockSkew, HyperTransport, IdentitySettings, clock_skews};
 
@@ -27,7 +28,7 @@ pub async fn check(identity: &IdentitySettings) {
 /// label `type`, and a technical event that names the issuer and the difference (OPS-5.7).
 pub fn raise(skew: &ClockSkew) {
     tracing::info!(
-        target: "accipiter::metric",
+        target: METRIC_TARGET,
         metric = "accipiter_alarms_total",
         "type" = CLOCK_SKEW,
         value = 1_u64

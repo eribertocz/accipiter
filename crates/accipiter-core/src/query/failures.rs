@@ -6,12 +6,10 @@ use accipiter_contracts::documents::error::{
     Diagnostic, ErrorContract, ErrorDocument, ErrorSource,
 };
 use accipiter_contracts::failure::{AccipiterError, unexpected_failure};
+use accipiter_contracts::telemetry::{METRIC_TARGET, RESTRICTED_TARGET};
 use accipiter_contracts::{ContractVersion, NonEmptyText, RequestId};
 use accipiter_ports::{CompileDiagnostic, ExecutionFailure, LimitRejection};
 use serde_json::Map;
-
-/// The target of every entry of the restricted technical log (ERR-1.6, OPS-5.3).
-const RESTRICTED_TARGET: &str = "accipiter::restricted";
 
 /// The `contract_version` of the documents built here.
 const CONTRACT_VERSION: &str = "1.0.0";
@@ -101,7 +99,7 @@ pub(super) fn execution(failure: &ExecutionFailure, request_id: RequestId) -> Er
 /// `ACC_REC_RESULT_SCHEMA_MISMATCH`, with its alarm (REC-8.5, OPS-5.7).
 pub(super) fn schema_mismatch(request_id: RequestId) -> ErrorDocument {
     tracing::info!(
-        target: "accipiter::metric",
+        target: METRIC_TARGET,
         metric = "accipiter_alarms_total",
         "type" = "result_schema_mismatch",
         value = 1_u64

@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
+use accipiter_contracts::telemetry::METRIC_TARGET;
 use accipiter_ports::{ModelRegistryError, PublicationState, StoreError, TestClock, UtcTimestamp};
 
 use super::*;
@@ -118,7 +119,7 @@ impl Replica {
 fn assert_one_alarm(events: &[BTreeMap<String, String>], alarm: &str, failure: AdoptionFailure) {
     let metrics: Vec<_> = events
         .iter()
-        .filter(|event| event["target"] == "accipiter::metric")
+        .filter(|event| event["target"] == METRIC_TARGET)
         .collect();
     assert_eq!(metrics.len(), 1, "{events:?}");
     assert_eq!(metrics[0]["metric"], "accipiter_alarms_total");

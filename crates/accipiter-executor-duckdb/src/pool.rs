@@ -13,6 +13,7 @@ use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
+use accipiter_contracts::telemetry::METRIC_TARGET;
 use accipiter_ports::{Clock, PortFuture, PrivateDirectoryCheck, ReadinessProbe};
 use std::time::Duration;
 
@@ -368,7 +369,7 @@ fn stop_all(slots: Vec<Slot>) {
 /// Records the alarm of a lost process as the metric `accipiter_alarms_total` (OPS-5.7).
 fn record_alarm() {
     tracing::info!(
-        target: "accipiter::metric",
+        target: METRIC_TARGET,
         metric = "accipiter_alarms_total",
         "type" = WORKER_LOST_ALARM,
         value = 1_u64
