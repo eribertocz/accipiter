@@ -114,9 +114,15 @@ What it declares:
 - **The API door.** `doors.api.enabled` is `false` unless configured (API-1.4). With
   `doors.api.tls.mode = "upstream"`, equipment in front of Accipiter terminates TLS, and
   Accipiter listens only on the interface of `doors.api.listen` (API-2.2). There is no
-  unencrypted mode without that declaration (API-2.2).
+  unencrypted mode without that declaration (API-2.2). To let Accipiter encrypt the connections
+  itself, see [Direct TLS instead of `upstream`](#direct-tls-instead-of-upstream).
+- **Storage.** Each place is declared on its own, with its own credentials, and reached through
+  `[storage.s3]` (OPS-2.1). The seals place uses another bucket and other credentials than every
+  other place (OPS-2.1). Each place has a size cap, `max_bytes` (OPS-2.6). The local temporary
+  disk is the directory `storage.local_temp.path` (OPS-2.1).
+- **Mergus.** Where the catalog of published data is read, and from which environment (ADM-2.9).
 
-#### Direct TLS instead of `upstream`
+### Direct TLS instead of `upstream`
 
 To let Accipiter encrypt the connections itself, declare `mode = "direct"` with the certificate
 chain and the private key in place of `mode = "upstream"` (API-2.2). Both keys are required with
@@ -133,11 +139,6 @@ private_key = "secret:accipiter_tls_key"
 a secret and stays outside the secrets directory. `private_key` names the secret of the private
 key that matches it (API-2.2, OPS-4.1a). Accipiter then offers TLS 1.3 only, with HTTP/2 and
 HTTP/1.1, and refuses earlier versions (API-2.1).
-- **Storage.** Each place is declared on its own, with its own credentials, and reached through
-  `[storage.s3]` (OPS-2.1). The seals place uses another bucket and other credentials than every
-  other place (OPS-2.1). Each place has a size cap, `max_bytes` (OPS-2.6). The local temporary
-  disk is the directory `storage.local_temp.path` (OPS-2.1).
-- **Mergus.** Where the catalog of published data is read, and from which environment (ADM-2.9).
 
 ### The secrets
 
