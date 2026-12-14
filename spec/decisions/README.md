@@ -124,3 +124,4 @@ new decision supersedes it.
 | 0106 | [Installation guide in 0.4.0, container image in 0.5.0](0106-installation-guide-and-image.md) | Maintainer (scope, FLU-11.3), 2026-12-13 | CIN-4.6, CIN-4.7 |
 | 0107 | [Audit and memory-budget keys become required with their rules](0107-required-keys-follow-their-rules.md) | Specification author (technical decision, FLU-11.1), 2026-12-13 | ADM-2.9 |
 | 0108 | [Direct TLS of the API door](0108-direct-tls.md) | Specification author (technical decision, FLU-11.1), 2026-12-14 | ADM-2.9, API-2.2, OPS-4.1a |
+| 0109 | [An engineering review before 1.0.0](0109-engineering-review-before-1.0.md) | Maintainer (scope, FLU-11.3), 2026-12-14 | RDM-3, RDM-3.3 |
