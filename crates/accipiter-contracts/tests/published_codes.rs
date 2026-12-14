@@ -7,7 +7,7 @@
 //! read the message table of ERR-1.10 as a code table and added the class part
 //! `Event (no error to the client)` to every code of that table (#276). That part was never a
 //! class of those codes, so it is removed from the 14 codes of `v0.2.0` that also have their real
-//! class. The four `ACC_CCH_*` codes, whose only class is that event, keep it.
+//! class. The four codes of the cache family, whose only class is that event, keep it.
 
 #![cfg(test)]
 
