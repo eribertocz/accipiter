@@ -16,7 +16,7 @@ mod values;
 use std::path::{Component, Path, PathBuf};
 
 pub use error::SecretError;
-pub use values::{EncryptionKey, Password, S3Credentials, SigningKey};
+pub use values::{EncryptionKey, Password, S3Credentials, SigningKey, TlsPrivateKey};
 
 use values::SecretText;
 
@@ -103,6 +103,17 @@ impl SecretsDirectory {
     pub fn password(&self, name: &SecretName) -> Result<Password, SecretError> {
         let text = self.read(name)?;
         Password::parse(&text).ok_or_else(|| SecretError::invalid(name))
+    }
+
+    /// The private key of a door's TLS of the secret `name` (OPS-4.1a).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::signing_key`], for a file that is not one PEM private key: one block labelled
+    /// `PRIVATE KEY`, `RSA PRIVATE KEY` or `EC PRIVATE KEY`.
+    pub fn tls_private_key(&self, name: &SecretName) -> Result<TlsPrivateKey, SecretError> {
+        let text = self.read(name)?;
+        TlsPrivateKey::parse(&text).ok_or_else(|| SecretError::invalid(name))
     }
 
     /// The UTF-8 content of the file `name`, without one final line break (OPS-4.1a).
