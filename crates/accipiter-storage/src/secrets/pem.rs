@@ -1,23 +1,40 @@
-//! The PEM encoding of a PKCS#8 private key (RFC 7468, section 10). Written here as a format, not
-//! a primitive (TEC-2.2).
+//! The PEM encoding of a private key (RFC 7468, section 10, and the `RSA PRIVATE KEY` and
+//! `EC PRIVATE KEY` labels of PKCS#1 and SEC1). Written here as a format, not a primitive
+//! (TEC-2.2).
 
 use super::base64::{Encoding, decode};
 
-const BEGIN: &str = "-----BEGIN PRIVATE KEY-----";
-const END: &str = "-----END PRIVATE KEY-----";
+/// The label of a PKCS#8 private key.
+const PKCS8: &str = "PRIVATE KEY";
+
+/// The labels of a private key a door's TLS accepts: PKCS#8, PKCS#1 and SEC1 (OPS-4.1a).
+const TLS_LABELS: [&str; 3] = [PKCS8, "RSA PRIVATE KEY", "EC PRIVATE KEY"];
 
 /// The DER bytes of the one `PRIVATE KEY` block that `text` is, or `None` otherwise.
+pub(super) fn private_key(text: &str) -> Option<Vec<u8>> {
+    block(text, PKCS8)
+}
+
+/// The DER bytes of the one block labelled `PRIVATE KEY`, `RSA PRIVATE KEY` or
+/// `EC PRIVATE KEY` that `text` is, or `None` otherwise.
+pub(super) fn tls_private_key(text: &str) -> Option<Vec<u8>> {
+    TLS_LABELS.iter().find_map(|label| block(text, label))
+}
+
+/// The DER bytes of the one block labelled `label` that `text` is, or `None` otherwise.
 ///
 /// Lines end with `\n` or `\r\n`. Nothing may come before the first line or after the last; the
 /// lines between are the standard base64 of the key, padded.
-pub(super) fn private_key(text: &str) -> Option<Vec<u8>> {
+fn block(text: &str, label: &str) -> Option<Vec<u8>> {
     let lines: Vec<&str> = text
         .split('\n')
         .map(|line| line.strip_suffix('\r').unwrap_or(line))
         .collect();
     let (first, rest) = lines.split_first()?;
     let (last, body) = rest.split_last()?;
-    if *first != BEGIN || *last != END || body.is_empty() || body.iter().any(|l| l.is_empty()) {
+    let begin = format!("-----BEGIN {label}-----");
+    let end = format!("-----END {label}-----");
+    if *first != begin || *last != end || body.is_empty() || body.iter().any(|l| l.is_empty()) {
         return None;
     }
     decode(&body.concat(), Encoding::StandardPadded)
@@ -25,7 +42,7 @@ pub(super) fn private_key(text: &str) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    use super::private_key;
+    use super::{private_key, tls_private_key};
 
     #[test]
     fn ops_4_1a_one_block_decodes() {
@@ -49,5 +66,17 @@ mod tests {
         ] {
             assert!(private_key(text).is_none(), "{text:?}");
         }
+    }
+
+    #[test]
+    fn ops_4_1a_a_tls_key_is_one_block_of_three_labels() {
+        for label in ["PRIVATE KEY", "RSA PRIVATE KEY", "EC PRIVATE KEY"] {
+            let text = format!("-----BEGIN {label}-----\nZm9vYmFy\n-----END {label}-----");
+            assert_eq!(tls_private_key(&text).unwrap(), b"foobar");
+        }
+        let text = "-----BEGIN RSA PRIVATE KEY-----\nZm9vYmFy\n-----END EC PRIVATE KEY-----";
+        assert!(tls_private_key(text).is_none());
+        let text = "-----BEGIN RSA PRIVATE KEY-----\nZm9vYmFy\n-----END RSA PRIVATE KEY-----";
+        assert!(private_key(text).is_none());
     }
 }

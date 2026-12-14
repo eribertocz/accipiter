@@ -3,19 +3,16 @@
 //! IDN-12.3, IDN-12.4, API-1.4, API-2.2, API-2.6, ADM-2.12, LIM-1.1, OPS-4.1, OPS-5.1, EXD-1.6,
 //! SES-6.2).
 
-use std::net::SocketAddr;
 use std::path::PathBuf;
 
-use accipiter_door_api::{
-    AllowedOrigins, ApiDoorSettings, DoorSwitch, ForwardedForHeader, ResourceMetadata,
-    SettingsError, Transport,
-};
+use accipiter_door_api::ResourceMetadata;
 use accipiter_executor_duckdb::ExecutorSettings;
 use accipiter_identity::{Environment, IdentitySettings, RawIdentitySection};
 use accipiter_limits::LaneLimits;
 use toml::{Table, Value};
 
-use super::form::{development_mode, door_enabled, table_at};
+use super::door::{DoorDeclaration, door, door_error};
+use super::form::{development_mode, table_at};
 use super::limits::lane_limits;
 use super::merged::Found;
 use super::mergus::{MergusSettings, form_findings, mergus};
@@ -29,8 +26,8 @@ use crate::telemetry::{EndpointProblem, OtlpEndpoint};
 pub struct Configuration {
     /// The trusted issuers, and the test issuer in development mode.
     pub identity: IdentitySettings,
-    /// The API door, turned on or off.
-    pub door: DoorSwitch,
+    /// The API door, turned on or off, with its TLS still unread (API-2.2).
+    pub door: DoorDeclaration,
     /// Where the general stream of observability goes; without it, nothing is exported
     /// (OPS-5.1).
     pub telemetry: Option<OtlpEndpoint>,
@@ -170,10 +167,6 @@ fn identity(table: &Table, found: &mut Vec<Found>) -> Option<IdentitySettings> {
     }
 }
 
-fn door_error(error: &SettingsError) -> Found {
-    (error.key().to_owned(), Problem::Door(error.problem()))
-}
-
 /// The protected resource metadata, served by the advertised issuers (IDN-11.2). The resource
 /// is checked even when the identity settings are not valid.
 fn metadata(
@@ -200,65 +193,10 @@ fn metadata(
         .ok()
 }
 
-/// The strings of the list at `key` of `table`.
-fn strings(table: &Table, key: &str) -> Vec<String> {
-    table
-        .get(key)
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .map(str::to_owned)
-        .collect()
-}
-
-/// The door switch; turned on, its settings (API-1.4, API-2.2, API-2.6, IDN-12.4).
-fn door(
-    table: &Table,
-    metadata: Option<ResourceMetadata>,
-    found: &mut Vec<Found>,
-) -> Option<DoorSwitch> {
-    if !door_enabled(table) {
-        return Some(DoorSwitch::Off);
-    }
-    let api = table_at(table, "doors").and_then(|doors| table_at(doors, "api"));
-    let listen = api
-        .and_then(|api| api.get("listen"))
-        .and_then(Value::as_str)
-        .and_then(|listen| listen.parse::<SocketAddr>().ok());
-    // The form stage reports a missing or malformed `listen` first; a problem is pushed here
-    // too, so that the report never ends without a line.
-    let (Some(api), Some(listen)) = (api, listen) else {
-        found.push(("doors.api.listen".to_owned(), Problem::Required));
-        return None;
-    };
-    if development_mode(table) && !listen.ip().is_loopback() {
-        found.push(("doors.api.listen".to_owned(), Problem::LoopbackRequired));
-    }
-    let origins = AllowedOrigins::new(strings(api, "allowed_origins"))
-        .map_err(|error| found.push(door_error(&error)))
-        .ok();
-    let tls = table_at(api, "tls");
-    if tls.and_then(|tls| tls.get("mode")).and_then(Value::as_str) == Some("direct") {
-        found.push(("doors.api.tls.mode".to_owned(), Problem::NotYetAvailable));
-    }
-    let forwarded_for_header = tls
-        .and_then(|tls| tls.get("forwarded_for_header"))
-        .and_then(Value::as_str)
-        .and_then(|name| ForwardedForHeader::new(name).ok());
-    Some(DoorSwitch::On(ApiDoorSettings {
-        listen,
-        allowed_origins: origins?,
-        transport: Transport::Upstream {
-            forwarded_for_header,
-        },
-        metadata: metadata?,
-    }))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::configuration::{DeclaredDoor, TlsDeclaration};
     use accipiter_door_api::SettingsProblem;
     use accipiter_identity::ConfigurationProblem;
 
@@ -289,18 +227,62 @@ mod tests {
     #[test]
     fn api_2_2_upstream_mode_builds_a_door_on_the_interface_given() {
         let configuration = build(&table(VALID)).unwrap();
-        let DoorSwitch::On(settings) = configuration.door else {
+        let DoorDeclaration::On(settings) = configuration.door else {
             panic!("the door is on")
         };
         assert_eq!(settings.listen, "127.0.0.1:0".parse().unwrap());
-        assert!(matches!(settings.transport, Transport::Upstream { .. }));
+        assert!(matches!(settings.tls, TlsDeclaration::Upstream { .. }));
+    }
+
+    /// [`VALID`] in direct mode, with `tls` after the mode.
+    fn direct(tls: &str) -> String {
+        VALID.replace("\"upstream\"\n", &format!("\"direct\"\n{tls}"))
+    }
+
+    #[test]
+    fn api_2_2_direct_mode_names_its_certificate_file_and_its_key_secret() {
+        let text = direct("certificate = \"tls/cert.pem\"\nprivate_key = \"secret:tls_key\"\n");
+        let configuration = build(&table(&text)).unwrap();
+        let DoorDeclaration::On(DeclaredDoor { tls, .. }) = configuration.door else {
+            panic!("the door is on")
+        };
+        let TlsDeclaration::Direct {
+            certificate,
+            private_key,
+        } = tls
+        else {
+            panic!("direct mode")
+        };
+        assert_eq!(certificate, PathBuf::from("tls/cert.pem"));
+        assert_eq!(private_key.as_str(), "tls_key");
+    }
+
+    #[test]
+    fn adm_2_9_direct_mode_is_available_and_its_key_names_one_file() {
+        let text = direct("certificate = \"c.pem\"\nprivate_key = \"secret:a/b\"\n");
+        assert_eq!(
+            problems(&text),
+            vec![(
+                "doors.api.tls.private_key".to_owned(),
+                Problem::ValueNotAllowed
+            )]
+        );
+    }
+
+    #[test]
+    fn adm_2_9_upstream_mode_reads_no_certificate_or_key() {
+        let text = VALID.replace(
+            "\"upstream\"\n",
+            "\"upstream\"\ncertificate = \"c.pem\"\nprivate_key = \"secret:a/b\"\n",
+        );
+        assert!(build(&table(&text)).is_ok());
     }
 
     #[test]
     fn api_1_4_without_enabled_the_door_is_off() {
         let text = VALID.replace("enabled = true\n", "");
         let configuration = build(&table(&text)).unwrap();
-        assert!(matches!(configuration.door, DoorSwitch::Off));
+        assert!(matches!(configuration.door, DoorDeclaration::Off));
     }
 
     #[test]
@@ -310,8 +292,7 @@ mod tests {
             .replace("https://a.test.example", "http://a.test.example")
             .replace("\n[doors.api]", "\ndev_issuer = true\n[doors.api]")
             .replace("127.0.0.1:0", "0.0.0.0:8443")
-            .replace("https://c.test.example", "*")
-            .replace("\"upstream\"", "\"direct\"");
+            .replace("https://c.test.example", "*");
         assert_eq!(
             problems(&text),
             vec![
@@ -320,7 +301,6 @@ mod tests {
                     Problem::Door(SettingsProblem::WildcardOrigin)
                 ),
                 ("doors.api.listen".to_owned(), Problem::LoopbackRequired),
-                ("doors.api.tls.mode".to_owned(), Problem::NotYetAvailable),
                 (
                     "identity.dev_issuer".to_owned(),
                     Problem::Identity(ConfigurationProblem::DevelopmentIssuerInProduction)

@@ -184,10 +184,10 @@ const DOOR_CASES: [Case; 8] = [
     ),
     (
         "mode = \"upstream\"",
-        "mode = \"direct\"",
-        "doors.api.tls.mode",
-        "not yet available",
-        "ADM-2.12",
+        "mode = \"direct\"\ncertificate = \"/etc/accipiter/tls/cert.pem\"",
+        "doors.api.tls.private_key",
+        "required",
+        "ADM-2.9",
     ),
     (
         "https://accipiter.test.example",
@@ -362,17 +362,72 @@ fn adm_2_9_a_problem_names_the_file_that_defines_its_key() {
     );
     assert_eq!(
         result.stdout,
-        format!("door.toml: doors.api.tls.mode: not yet available (ADM-2.12)\n{INVALID}")
+        format!(
+            "door.toml: doors.api.tls.certificate: required (ADM-2.9)\n\
+             door.toml: doors.api.tls.private_key: required (ADM-2.9)\n{INVALID}"
+        )
+    );
+}
+
+/// [`BASE`] in direct mode, with `keys` after the mode.
+fn direct(keys: &str) -> String {
+    BASE.replacen(
+        "mode = \"upstream\"",
+        &format!("mode = \"direct\"\n{keys}"),
+        1,
+    )
+}
+
+#[test]
+fn adm_2_9_direct_mode_with_its_certificate_and_key_is_ok() {
+    let text = direct(
+        "certificate = \"/etc/accipiter/tls/cert.pem\"\nprivate_key = \"secret:accipiter_tls_key\"",
+    );
+    assert_eq!(check("direct", &text), "ok\n");
+}
+
+#[test]
+fn adm_2_9_direct_mode_without_its_certificate_and_key_reports_both_as_required() {
+    assert_eq!(
+        check("direct-missing", &direct("")),
+        format!(
+            "accipiter.toml: doors.api.tls.certificate: required (ADM-2.9)\n\
+             accipiter.toml: doors.api.tls.private_key: required (ADM-2.9)\n{INVALID}"
+        )
     );
 }
 
 #[test]
+fn adm_2_9_direct_mode_key_is_a_secret_reference() {
+    let text = direct("certificate = \"/c.pem\"\nprivate_key = \"/k.pem\"");
+    assert_eq!(
+        check("direct-plain-key", &text),
+        line(
+            "doors.api.tls.private_key",
+            "secret reference required",
+            "ADM-2.2"
+        )
+    );
+}
+
+#[test]
+fn adm_2_9_upstream_mode_reads_no_certificate_or_key() {
+    let text = BASE.replacen(
+        "mode = \"upstream\"",
+        "mode = \"upstream\"\ncertificate = \"/missing/cert.pem\"\n\
+         private_key = \"secret:missing\"",
+        1,
+    );
+    assert_eq!(check("upstream-keys", &text), "ok\n");
+}
+
+#[test]
 fn adm_2_12_serve_with_an_invalid_configuration_prints_the_report_and_listens_on_nothing() {
-    let text = BASE.replacen("mode = \"upstream\"", "mode = \"direct\"", 1);
+    let text = BASE.replacen("mode = \"upstream\"", "mode = \"plain\"", 1);
     let (output, status) = report("serve", "serve-invalid", &text);
     assert_eq!(
         output,
-        line("doors.api.tls.mode", "not yet available", "ADM-2.12")
+        line("doors.api.tls.mode", "value not allowed", "ADM-2.3")
     );
     assert_eq!(status, 1);
 }

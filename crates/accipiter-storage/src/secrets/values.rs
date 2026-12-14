@@ -194,3 +194,32 @@ impl fmt::Debug for Password {
         formatter.debug_struct("Password").finish_non_exhaustive()
     }
 }
+
+/// The private key of a door's TLS: one PEM private key, PKCS#8, PKCS#1 or SEC1 (OPS-4.1a).
+///
+/// It holds the PEM text, checked to be one such block of valid base64, for the door, which
+/// checks that it matches its certificate. The text is overwritten when the value is dropped
+/// (OPS-4.2).
+pub struct TlsPrivateKey(SecretText);
+
+impl TlsPrivateKey {
+    pub(super) fn parse(text: &SecretText) -> Option<Self> {
+        let mut der = pem::tls_private_key(text.as_str())?;
+        wipe(&mut der);
+        Some(Self(SecretText(text.as_str().to_owned())))
+    }
+
+    /// The PEM text of the key, without a final line break.
+    #[must_use]
+    pub fn pem(&self) -> &str {
+        self.0.as_str()
+    }
+}
+
+impl fmt::Debug for TlsPrivateKey {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("TlsPrivateKey")
+            .finish_non_exhaustive()
+    }
+}
