@@ -80,6 +80,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | [`executors/duckdb-workers.md`](executors/duckdb-workers.md) | EXD-1 Processes | Why DuckDB runs in processes separate from the main process, what a worker process receives and what happens when one is lost. |
 | [`executors/duckdb.md`](executors/duckdb.md) | EXD-2 Engine and extensions, EXD-3 Preparing the engine, EXD-4 Sources and versions, EXD-5 Execution, EXD-6 Limits, cancellation and errors, EXD-7 Progress and estimate, EXD-8 Fidelity | How Accipiter runs a compiled plan on DuckDB: which engine and extensions, how the engine is prepared and locked, how sources are attached read-only and pinned to a version, how the query runs, and how limits, cancellation and errors are handled. |
 | [`glossary.md`](glossary.md) | — | The fixed meaning of the terms this specification uses. |
+| [`reviews/2026-12-14-audit.md`](reviews/2026-12-14-audit.md) | — | The first full audit of Accipiter against a world-class bar, asked for by the maintainer. |
 | [`roadmap.md`](roadmap.md) | RDM-1 Principles, RDM-2 Path to the MVP, RDM-3 Gates, RDM-4 What each version leaves out, RDM-5 Dependencies on Menura and Mergus, RDM-6 What 1.0.0 guarantees, RDM-7 After the MVP, RDM-8 Release policy | The order in which Accipiter is built, from 0.1.0 to the MVP (1.0.0): what enters each version, the gates a version must pass, what it needs from Menura and Mergus, and what 1.0.0 guarantees. |
 
 ## Rules
