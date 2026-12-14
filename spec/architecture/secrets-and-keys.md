@@ -18,6 +18,7 @@ How Accipiter reads secrets and which keys exist.
   | Signing key (receipts, session tickets, seals) | An Ed25519 private key in PKCS#8 PEM (`-----BEGIN PRIVATE KEY-----`) |
   | Encryption key (cache, jobs and spools, audit master key) | 32 random bytes in base64url without padding |
   | S3 credentials of a place | Two lines: the access key id, then the secret access key |
+  | TLS private key of a door | One private key in PEM (PKCS#8 `-----BEGIN PRIVATE KEY-----`, or the PKCS#1 or SEC1 forms) matching its certificate |
   | Password or client secret (ClickHouse, introspection, DuckDB source) | The value itself, one line |
 
   A file that does not match its use is a start-up failure `ACC_OPS_SECRET_INVALID`, naming the secret and never its content.
