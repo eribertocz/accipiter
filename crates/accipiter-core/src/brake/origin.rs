@@ -53,6 +53,9 @@ mod tests {
         let other_mapped: IpAddr = "::ffff:192.0.2.2".parse().unwrap();
         let plain = IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1));
         assert_eq!(NetworkOrigin::from(mapped), NetworkOrigin::from(plain));
-        assert_ne!(NetworkOrigin::from(mapped), NetworkOrigin::from(other_mapped));
+        assert_ne!(
+            NetworkOrigin::from(mapped),
+            NetworkOrigin::from(other_mapped)
+        );
     }
 }
