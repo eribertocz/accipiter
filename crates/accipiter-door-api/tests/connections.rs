@@ -1,5 +1,5 @@
 //! The time limits of a connection, on an in-process door whose runtime clock is paused:
-//! `spec/doors/api/transport.md` cases 15 to 17 (API-2.12). Cases 18 and 19 are unit tests of
+//! `spec/doors/api/transport.md` cases 15 to 17 and 20 to 22 (API-2.12). Cases 18 and 19 are unit tests of
 //! the accept loop.
 
 #![cfg(test)]
@@ -122,23 +122,63 @@ fn api_2_12_an_incomplete_body_is_cut_thirty_seconds_after_the_headers_and_not_p
     });
 }
 
+/// Asks `/healthz` on `stream` over HTTP/1.1 and reads its answer, which has no body.
+async fn health_answered(stream: &mut TcpStream) -> bool {
+    let asked = stream
+        .write_all(b"GET /healthz HTTP/1.1\r\nhost: accipiter.test.example\r\n\r\n")
+        .await;
+    let mut answer = Vec::new();
+    while asked.is_ok() && !answer.ends_with(b"\r\n\r\n") {
+        match stream.read_u8().await {
+            Ok(byte) => answer.push(byte),
+            Err(_) => return false,
+        }
+    }
+    let answer = String::from_utf8(answer).unwrap();
+    answer.starts_with("HTTP/1.1 200") && answer.contains("\r\ncontent-length: 0\r\n")
+}
+
 #[test]
-fn api_2_12_an_http_1_1_connection_waits_ten_seconds_for_the_next_request() {
+fn api_2_12_a_request_59_seconds_after_a_response_is_answered() {
     paused().block_on(async {
         let (address, _) = open_door(Mode::Upstream(None)).await;
         let mut stream = TcpStream::connect(address).await.unwrap();
-        stream
-            .write_all(b"GET /healthz HTTP/1.1\r\nhost: accipiter.test.example\r\n\r\n")
-            .await
-            .unwrap();
-        let mut answer = Vec::new();
-        while !answer.ends_with(b"\r\n\r\n") {
-            answer.push(stream.read_u8().await.unwrap());
-        }
-        assert!(answer.starts_with(b"HTTP/1.1 200"));
-        let answer = String::from_utf8(answer).unwrap();
-        assert!(answer.contains("\r\ncontent-length: 0\r\n"), "{answer}");
-        closed_after(&mut stream, HEADERS_LIMIT).await;
+        assert!(health_answered(&mut stream).await);
+        sleep(IDLE_LIMIT.checked_sub(Duration::from_secs(1)).unwrap()).await;
+        assert!(health_answered(&mut stream).await);
+    });
+}
+
+#[test]
+fn api_2_12_a_connection_silent_60_seconds_after_a_response_is_closed() {
+    paused().block_on(async {
+        let (address, _) = open_door(Mode::Upstream(None)).await;
+        let mut stream = TcpStream::connect(address).await.unwrap();
+        assert!(health_answered(&mut stream).await);
+        closed_after(&mut stream, IDLE_LIMIT).await;
+    });
+}
+
+#[test]
+fn api_2_12_headers_trickled_after_a_response_are_cut_60_seconds_after_it() {
+    paused().block_on(async {
+        let (address, events) = open_door(Mode::Upstream(None)).await;
+        let mut stream = TcpStream::connect(address).await.unwrap();
+        assert!(health_answered(&mut stream).await);
+        let (mut reading, mut writing) = stream.into_split();
+        let trickle = tokio::spawn(async move {
+            for byte in b"GET /v1/query HTTP/1.1\r\nhost: accipiter.test.example\r\nx-padding: \
+                          aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n"
+            {
+                sleep(Duration::from_millis(700)).await;
+                if writing.write_all(&[*byte]).await.is_err() {
+                    return;
+                }
+            }
+        });
+        closed_after(&mut reading, IDLE_LIMIT).await;
+        trickle.abort();
+        assert_eq!(events.records(), []);
     });
 }
 
