@@ -1,5 +1,5 @@
 //! Listening: the socket of the door, TLS when it terminates it, and HTTP/2 and HTTP/1.1 on
-//! each connection (API-1.4, API-2.1, API-2.2).
+//! each connection (API-1.4, API-2.1, API-2.2), within the limits of a connection (API-2.12).
 
 use std::fmt;
 use std::io;
@@ -15,6 +15,8 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::TlsAcceptor;
 
+use crate::activity::{Activity, HANDSHAKE_LIMIT, Watched, first_of};
+use crate::connections::{MAXIMUM_CONNECTIONS, accept_connections};
 use crate::handler::{Connection, Shared, handle};
 use crate::route::Version;
 use crate::settings::{ApiDoorSettings, DoorSwitch, Transport};
@@ -105,27 +107,46 @@ impl ApiDoor {
     /// Accepts and serves connections until the future is dropped, while the core checks its
     /// readiness in the background (API-9.2). A connection whose TLS handshake fails, an
     /// unencrypted one included, is closed without an answer.
+    ///
+    /// It holds at most 4096 connections open, pauses 100 milliseconds after a failure to accept,
+    /// and closes without a response a connection that passes a time limit of API-2.12.
     pub async fn serve(self) {
-        let _readiness = self.shared.query.watch_readiness();
-        loop {
-            let Ok((stream, peer)) = self.listener.accept().await else {
-                continue;
+        let Self {
+            listener,
+            tls,
+            shared,
+        } = self;
+        let _readiness = shared.query.watch_readiness();
+        accept_connections(&listener, MAXIMUM_CONNECTIONS, |stream, peer| {
+            let connection = Connection {
+                shared: Arc::clone(&shared),
+                peer,
+                activity: Arc::new(Activity::default()),
             };
-            let shared = Arc::clone(&self.shared);
-            let tls = self.tls.clone();
-            tokio::spawn(async move {
-                let connection = Connection { shared, peer };
-                serve_connection(stream, tls, connection).await;
-            });
-        }
+            serve_connection(stream, tls.clone(), connection)
+        })
+        .await;
     }
 }
 
-/// Serves one connection, after its TLS handshake when the door terminates TLS.
+/// Serves one connection until it ends or passes a time limit of API-2.12; past a limit, it is
+/// dropped, and so closed without a response.
 async fn serve_connection(stream: TcpStream, tls: Option<TlsAcceptor>, connection: Connection) {
+    let activity = Arc::clone(&connection.activity);
+    first_of(
+        activity.expired(),
+        answer_connection(stream, tls, connection),
+    )
+    .await;
+}
+
+/// Serves one connection, after its TLS handshake when the door terminates TLS. A handshake not
+/// finished within [`HANDSHAKE_LIMIT`] closes the connection.
+async fn answer_connection(stream: TcpStream, tls: Option<TlsAcceptor>, connection: Connection) {
     match tls {
         Some(acceptor) => {
-            if let Ok(stream) = acceptor.accept(stream).await {
+            let handshake = tokio::time::timeout(HANDSHAKE_LIMIT, acceptor.accept(stream)).await;
+            if let Ok(Ok(stream)) = handshake {
                 serve_http(stream, connection).await;
             }
         }
@@ -138,8 +159,12 @@ async fn serve_http<S>(stream: S, connection: Connection)
 where
     S: AsyncRead + AsyncWrite + Send + Unpin + 'static,
 {
+    let activity = Arc::clone(&connection.activity);
     let router = Router::new().fallback(handle).with_state(connection);
-    let service = TowerToHyperService::new(router);
+    let service = Watched {
+        inner: TowerToHyperService::new(router),
+        activity,
+    };
     let _closed = Builder::new(TokioExecutor::new())
         .serve_connection(TokioIo::new(stream), service)
         .await;
