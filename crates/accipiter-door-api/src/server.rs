@@ -1,5 +1,5 @@
 //! Listening: the socket of the door, TLS when it terminates it, and HTTP/2 and HTTP/1.1 on
-//! each connection (API-1.4, API-2.1, API-2.2).
+//! each connection (API-1.4, API-2.1, API-2.2), within the limits of a connection (API-2.12).
 
 use std::fmt;
 use std::io;
@@ -12,9 +12,11 @@ use hyper_util::rt::{TokioExecutor, TokioIo};
 use hyper_util::server::conn::auto::Builder;
 use hyper_util::service::TowerToHyperService;
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
 
+use crate::activity::{Activity, HANDSHAKE_LIMIT, Watched, first_of};
+use crate::connections::{Listener, MAXIMUM_CONNECTIONS, accept_connections};
 use crate::handler::{Connection, Shared, handle};
 use crate::route::Version;
 use crate::settings::{ApiDoorSettings, DoorSwitch, Transport};
@@ -105,27 +107,69 @@ impl ApiDoor {
     /// Accepts and serves connections until the future is dropped, while the core checks its
     /// readiness in the background (API-9.2). A connection whose TLS handshake fails, an
     /// unencrypted one included, is closed without an answer.
+    ///
+    /// It holds at most 4096 connections open, pauses 100 milliseconds after a failure to accept,
+    /// and closes without a response a connection that passes a time limit of API-2.12.
     pub async fn serve(self) {
-        let _readiness = self.shared.query.watch_readiness();
-        loop {
-            let Ok((stream, peer)) = self.listener.accept().await else {
-                continue;
-            };
-            let shared = Arc::clone(&self.shared);
-            let tls = self.tls.clone();
-            tokio::spawn(async move {
-                let connection = Connection { shared, peer };
-                serve_connection(stream, tls, connection).await;
-            });
-        }
+        let Self {
+            listener,
+            tls,
+            shared,
+        } = self;
+        serve_all(&listener, tls, shared).await;
+    }
+
+    /// Serves, as [`serve`](Self::serve) does, the connections of `listener` instead of those of
+    /// its socket, which it closes: an in-memory transport lets a test run the time limits of
+    /// API-2.12 on a paused clock, with no byte in flight outside the runtime.
+    pub async fn serve_from<L: Listener + Sync>(self, listener: L) {
+        let Self { tls, shared, .. } = self;
+        serve_all(&listener, tls, shared).await;
     }
 }
 
-/// Serves one connection, after its TLS handshake when the door terminates TLS.
-async fn serve_connection(stream: TcpStream, tls: Option<TlsAcceptor>, connection: Connection) {
+/// Accepts and serves the connections of `listener`, while the core checks its readiness.
+async fn serve_all<L: Listener + Sync>(
+    listener: &L,
+    tls: Option<TlsAcceptor>,
+    shared: Arc<Shared>,
+) {
+    let _readiness = shared.query.watch_readiness();
+    accept_connections(listener, MAXIMUM_CONNECTIONS, |stream, peer| {
+        let connection = Connection {
+            shared: Arc::clone(&shared),
+            peer,
+            activity: Arc::new(Activity::default()),
+        };
+        serve_connection(stream, tls.clone(), connection)
+    })
+    .await;
+}
+
+/// Serves one connection until it ends or passes a time limit of API-2.12; past a limit, it is
+/// dropped, and so closed without a response.
+async fn serve_connection<S>(stream: S, tls: Option<TlsAcceptor>, connection: Connection)
+where
+    S: AsyncRead + AsyncWrite + Send + Unpin + 'static,
+{
+    let activity = Arc::clone(&connection.activity);
+    first_of(
+        activity.expired(),
+        answer_connection(stream, tls, connection),
+    )
+    .await;
+}
+
+/// Serves one connection, after its TLS handshake when the door terminates TLS. A handshake not
+/// finished within [`HANDSHAKE_LIMIT`] closes the connection.
+async fn answer_connection<S>(stream: S, tls: Option<TlsAcceptor>, connection: Connection)
+where
+    S: AsyncRead + AsyncWrite + Send + Unpin + 'static,
+{
     match tls {
         Some(acceptor) => {
-            if let Ok(stream) = acceptor.accept(stream).await {
+            let handshake = tokio::time::timeout(HANDSHAKE_LIMIT, acceptor.accept(stream)).await;
+            if let Ok(Ok(stream)) = handshake {
                 serve_http(stream, connection).await;
             }
         }
@@ -138,8 +182,12 @@ async fn serve_http<S>(stream: S, connection: Connection)
 where
     S: AsyncRead + AsyncWrite + Send + Unpin + 'static,
 {
+    let activity = Arc::clone(&connection.activity);
     let router = Router::new().fallback(handle).with_state(connection);
-    let service = TowerToHyperService::new(router);
+    let service = Watched {
+        inner: TowerToHyperService::new(router),
+        activity,
+    };
     let _closed = Builder::new(TokioExecutor::new())
         .serve_connection(TokioIo::new(stream), service)
         .await;

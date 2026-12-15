@@ -11,6 +11,7 @@ use axum::http::request::Parts;
 use axum::response::Response;
 use serde_json::Map;
 
+use crate::activity::{Activity, BODY_LIMIT};
 use crate::admin_models::MAXIMUM_REGISTRATION_BODY;
 use crate::body::{MAXIMUM_BODY, ReadBody, read_body};
 use crate::cors::{WebOrigin, decorate, is_preflight, preflight, web_origin};
@@ -33,11 +34,13 @@ pub(crate) struct Shared {
     pub(crate) running: Version,
 }
 
-/// The state of one connection: what is shared and the address of the peer.
+/// The state of one connection: what is shared, the address of the peer, and its requests
+/// (API-2.12).
 #[derive(Clone)]
 pub(crate) struct Connection {
     pub(crate) shared: Arc<Shared>,
     pub(crate) peer: SocketAddr,
+    pub(crate) activity: Arc<Activity>,
 }
 
 /// Answers one request, and counts it (OPS-5.4).
@@ -78,7 +81,8 @@ pub(crate) async fn handle(State(connection): State<Connection>, request: Reques
 
 /// The answer to a request that is not a preflight, once its body is read; a query or a
 /// registration whose body passes its size limit is answered after its token (REC-2.5, REC-4.1,
-/// ADM-3.1).
+/// ADM-3.1). A body not complete within [`BODY_LIMIT`] of the call, made at the end of the
+/// headers, gives the request up with its connection: it is not processed (API-2.12).
 async fn with_body(
     connection: &Connection,
     parts: &Parts,
@@ -93,7 +97,10 @@ async fn with_body(
     } else {
         MAXIMUM_BODY
     };
-    let request_body = match (read_body(body, limit).await, target) {
+    let Ok(read) = tokio::time::timeout(BODY_LIMIT, read_body(body, limit)).await else {
+        return connection.activity.abandon().await;
+    };
+    let request_body = match (read, target) {
         (ReadBody::Complete(bytes), _) => {
             return respond(
                 connection,

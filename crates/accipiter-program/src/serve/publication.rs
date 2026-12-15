@@ -17,6 +17,7 @@ mod catalog;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use accipiter_contracts::telemetry::METRIC_TARGET;
 use accipiter_ports::{
     ActiveModelState, ActiveModels, AuditEvent, AuditTrail, Clock, MonotonicInstant, ObjectStore,
     ReadOnlyStore, Status, SystemAction, SystemEvent,
@@ -178,7 +179,7 @@ impl<S: ObjectStore + 'static, C: ReadOnlyStore + 'static> Adopter<S, C> {
 fn record_alarm(failure: AdoptionFailure) {
     let alarm = failure.alarm();
     tracing::info!(
-        target: "accipiter::metric",
+        target: METRIC_TARGET,
         metric = "accipiter_alarms_total",
         "type" = alarm,
         value = 1_u64

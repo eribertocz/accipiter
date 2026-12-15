@@ -125,19 +125,20 @@ impl RequestPath {
     /// # Errors
     ///
     /// [`AuthenticationFailure`] with what the client may see.
-    pub fn authenticate(
+    pub async fn authenticate(
         &self,
         request_id: &RequestId,
         origin: IpAddr,
         presented: PresentedToken,
     ) -> Result<Identity, AuthenticationFailure> {
         self.authenticate_exactly(request_id, origin, presented)
+            .await
             .map_err(|refused| refused.failure)
     }
 
     /// [`RequestPath::authenticate`], with the exact code of a rejection, for the audit log
     /// (IDN-11.8).
-    pub(crate) fn authenticate_exactly(
+    pub(crate) async fn authenticate_exactly(
         &self,
         request_id: &RequestId,
         origin: IpAddr,
@@ -165,11 +166,12 @@ impl RequestPath {
             PresentedToken::Header { token, proof } => (token, proof),
         };
         let instant = self.components.clock.now_utc();
-        match self
+        let validated = self
             .components
             .validator
-            .validate(&token, proof.as_ref(), instant)
-        {
+            .validate_awaiting(&token, proof.as_ref(), instant)
+            .await;
+        match validated {
             Ok(validated) => {
                 let issuer = &validated.identity.issuer_id;
                 for event in &validated.events {

@@ -1,5 +1,7 @@
 //! The metric table of OPS-5.4 and OPS-5.7, against a local OTLP receiver.
 
+use accipiter_contracts::telemetry::METRIC_TARGET;
+
 use super::super::endpoint::METRICS_PATH;
 use super::super::metrics::{METRIC_TABLE, MetricType};
 use super::protobuf::{ExportedMetric, exported_metrics};
@@ -19,7 +21,7 @@ const fn type_name(metric_type: MetricType) -> &'static str {
 fn observe_every_metric() {
     macro_rules! observe {
         ($name:literal, $value:expr $(, $label:tt = $label_value:literal)*) => {
-            tracing::info!(target: "accipiter::metric", metric = $name, $($label = $label_value,)* value = $value)
+            tracing::info!(target: METRIC_TARGET, metric = $name, $($label = $label_value,)* value = $value)
         };
     }
     observe!(

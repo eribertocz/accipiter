@@ -3,6 +3,7 @@
 //! crate never names OpenTelemetry (TEC-3.4).
 
 use accipiter_contracts::documents::error::ErrorClass;
+use accipiter_contracts::telemetry::METRIC_TARGET;
 use axum::response::Response;
 
 /// The `lane` of a request that runs in no lane. In this version no request of the door runs
@@ -22,7 +23,7 @@ pub(crate) fn outcome(response: &Response) -> String {
 /// Counts the request answered with `response`.
 pub(crate) fn count(response: &Response) {
     tracing::info!(
-        target: "accipiter::metric",
+        target: METRIC_TARGET,
         metric = "accipiter_requests_total",
         door = "api",
         lane = NO_LANE,

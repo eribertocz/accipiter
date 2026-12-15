@@ -11,6 +11,7 @@
 //! metric: this file names no clock. The time of the restricted technical log comes from the
 //! injected clock (ENG-4.2).
 
+use accipiter_contracts::telemetry::{METRIC_TARGET, RESTRICTED_TARGET};
 use accipiter_core::RequestId;
 use opentelemetry::Context;
 use opentelemetry::logs::{AnyValue, LogRecord as _, Logger as _, Severity};
@@ -22,8 +23,8 @@ use tracing::subscriber::{Interest, Subscriber};
 use tracing::{Event, Level, Metadata};
 
 use super::fields::{ALLOWED_KEYS, Fields, METRIC_KEYS, RESTRICTED_KEYS};
-use super::metrics::{Instruments, METRIC_TARGET, observation};
-use super::restricted::{RESTRICTED_TARGET, RestrictedEntry, RestrictedLog};
+use super::metrics::{Instruments, observation};
+use super::restricted::{RestrictedEntry, RestrictedLog};
 use super::spans::{SpanRecord, SpanTable};
 
 /// Where the general stream goes, when `telemetry.otlp_endpoint` is set.

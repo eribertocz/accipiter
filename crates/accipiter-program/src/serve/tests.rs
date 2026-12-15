@@ -19,6 +19,7 @@ use super::*;
 mod administration;
 mod connect;
 mod end_to_end;
+mod issuers;
 mod key_reuse;
 mod time_zones;
 mod tls;
@@ -140,17 +141,14 @@ fn launch(configuration: Configuration) -> Running {
     launch_with(configuration, telemetry.dispatch().clone())
 }
 
-/// Launches `serve` with `dispatch` as the subscriber of its thread.
+/// Launches `serve` on its runtime, with `dispatch` as the subscriber of its threads.
 fn launch_with(configuration: Configuration, dispatch: tracing::Dispatch) -> Running {
     let stop = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&stop);
     let (sender, receiver) = mpsc::channel();
     let thread = std::thread::spawn(move || {
         let _subscriber = tracing::dispatcher::set_default(&dispatch);
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
+        let runtime = runtime(&dispatch).unwrap();
         runtime.block_on(async move {
             let worker = PathBuf::from("accipiter-worker");
             let door = start_serving(configuration, Arc::new(Publications::new()), None, worker)
@@ -209,26 +207,35 @@ fn adm_2_12_serve_starts_on_an_ephemeral_loopback_port_answers_healthz_and_stops
     assert!(address.ip().is_loopback());
     assert_ne!(address.port(), 0);
     assert!(get(address, "/healthz", None).starts_with("HTTP/1.1 200"));
-    let mut kept_alive = TcpStream::connect(address).unwrap();
+    let mut kept_alive = held(address);
     kept_alive
         .write_all(b"GET /healthz HTTP/1.1\r\nHost: a\r\n\r\n")
         .unwrap();
     let mut answer = [0; 12];
     kept_alive.read_exact(&mut answer).unwrap();
     assert_eq!(&answer, b"HTTP/1.1 200");
-    let silent = TcpStream::connect(address).unwrap();
+    let silent = held(address);
     running.stop();
     assert!(closed_by_the_server(kept_alive));
     assert!(closed_by_the_server(silent));
 }
 
-/// Whether the peer of `stream` has closed it: reading what remains ends with the end of the
-/// stream or a reset, not with the timeout. This observes the stopped server on connections the
-/// test holds, which no other test can take, unlike a port freed by the stop (ADM-2.12).
-fn closed_by_the_server(mut stream: TcpStream) -> bool {
+/// A connection to `address` that the test holds across the stop, with its read timeout set
+/// while the server still runs: on macOS, setting it on a connection the server has already
+/// reset fails with `EINVAL`.
+fn held(address: SocketAddr) -> TcpStream {
+    let stream = TcpStream::connect(address).unwrap();
     stream
         .set_read_timeout(Some(Duration::from_secs(10)))
         .unwrap();
+    stream
+}
+
+/// Whether the peer of `stream`, a [`held`] connection, has closed it: reading what remains ends
+/// with the end of the stream or a reset, not with the timeout. This observes the stopped server
+/// on connections the test holds, which no other test can take, unlike a port freed by the stop
+/// (ADM-2.12). It only reads: it sets no socket option after the stop.
+fn closed_by_the_server(mut stream: TcpStream) -> bool {
     let mut remaining = Vec::new();
     match stream.read_to_end(&mut remaining) {
         Ok(_) => true,

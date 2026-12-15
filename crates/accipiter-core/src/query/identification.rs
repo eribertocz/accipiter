@@ -25,9 +25,10 @@ impl QueryPath {
         presented: PresentedToken,
     ) -> Result<Identity, AuthenticationFailure> {
         let stage = self.time(received, Stage::Identify);
-        let authenticated =
-            self.identity
-                .authenticate_exactly(&received.request_id, origin, presented);
+        let authenticated = self
+            .identity
+            .authenticate_exactly(&received.request_id, origin, presented)
+            .await;
         drop(stage);
         match authenticated {
             Ok(identity) => Ok(identity),

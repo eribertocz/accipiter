@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
 
-use accipiter_ports::IssuerId;
+use accipiter_ports::{IssuerId, PortFuture};
 
 use super::KeySet;
 
@@ -40,6 +40,33 @@ pub trait KeySource: Send + Sync {
     /// [`KeysUnavailable`] when they cannot be obtained (IDN-4.2).
     fn keys_after_unknown_key(&self, issuer: &IssuerId) -> Result<Arc<KeySet>, KeysUnavailable> {
         self.keys(issuer)
+    }
+
+    /// [`KeySource::keys`], for a caller that serves other requests at the same time: an
+    /// exchange with the issuer is awaited without holding a thread (IDN-4.6). By default it
+    /// runs [`KeySource::keys`], which suits a source that never waits for an issuer.
+    ///
+    /// # Errors
+    ///
+    /// As [`KeySource::keys`].
+    fn keys_awaiting<'a>(
+        &'a self,
+        issuer: &'a IssuerId,
+    ) -> PortFuture<'a, Result<Arc<KeySet>, KeysUnavailable>> {
+        Box::pin(std::future::ready(self.keys(issuer)))
+    }
+
+    /// [`KeySource::keys_after_unknown_key`], awaited without holding a thread (IDN-4.6). By
+    /// default it runs [`KeySource::keys_after_unknown_key`].
+    ///
+    /// # Errors
+    ///
+    /// As [`KeySource::keys_after_unknown_key`].
+    fn keys_after_unknown_key_awaiting<'a>(
+        &'a self,
+        issuer: &'a IssuerId,
+    ) -> PortFuture<'a, Result<Arc<KeySet>, KeysUnavailable>> {
+        Box::pin(std::future::ready(self.keys_after_unknown_key(issuer)))
     }
 }
 
