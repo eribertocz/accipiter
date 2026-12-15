@@ -1,21 +1,25 @@
 //! The time limits of a connection, on an in-process door whose runtime clock is paused:
-//! `spec/doors/api/transport.md` cases 15 to 17 and 20 to 22 (API-2.12). Cases 18 and 19 are unit tests of
-//! the accept loop.
+//! `spec/doors/api/transport.md` cases 15 to 17 and 20 to 22 (API-2.12). Cases 18 and 19 are
+//! unit tests of the accept loop.
+//!
+//! The door serves in-memory connections: a paused clock advances only when every task waits,
+//! and with no byte in flight outside the runtime, a task that waits has nothing left to read.
 
 #![cfg(test)]
 
 mod common;
 
+use std::io;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
 use accipiter_core::QueryPath;
-use accipiter_door_api::{DoorSwitch, start};
+use accipiter_door_api::{DoorSwitch, Listener, start};
 use axum::http::StatusCode;
 use common::*;
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt, DuplexStream, duplex};
+use tokio::sync::{Mutex, mpsc};
 use tokio::time::{sleep, timeout};
 
 /// A current-thread runtime with I/O and a paused clock, which advances whenever every task
@@ -28,16 +32,48 @@ fn paused() -> tokio::runtime::Runtime {
         .unwrap()
 }
 
-/// Starts a door in `mode` in the current runtime, and gives its address and its event sink.
-async fn open_door(mode: Mode) -> (SocketAddr, Arc<Recorded>) {
-    let (path, clock, events) = request_path_with(None);
-    let (components, _) = Data::new(clock);
-    let path = Arc::new(QueryPath::new(path, components));
-    let switch = DoorSwitch::On(settings(mode, "127.0.0.1:0".parse().unwrap()));
-    let door = start(switch, path).await.unwrap().unwrap();
-    let address = door.local_address().unwrap();
-    tokio::spawn(door.serve());
-    (address, events)
+/// The in-memory connections a test opens to its door.
+struct Connections(Mutex<mpsc::UnboundedReceiver<DuplexStream>>);
+
+impl Listener for Connections {
+    type Stream = DuplexStream;
+
+    async fn accept(&self) -> io::Result<(DuplexStream, SocketAddr)> {
+        match self.0.lock().await.recv().await {
+            Some(stream) => Ok((stream, "192.0.2.7:40000".parse().unwrap())),
+            None => std::future::pending().await,
+        }
+    }
+}
+
+/// A door that serves in-memory connections, in the current runtime.
+struct Door {
+    connections: mpsc::UnboundedSender<DuplexStream>,
+    events: Arc<Recorded>,
+}
+
+impl Door {
+    /// Starts a door in `mode`.
+    async fn open(mode: Mode) -> Self {
+        let (path, clock, events) = request_path_with(None);
+        let (components, _) = Data::new(clock);
+        let path = Arc::new(QueryPath::new(path, components));
+        let switch = DoorSwitch::On(settings(mode, "127.0.0.1:0".parse().unwrap()));
+        let door = start(switch, path).await.unwrap().unwrap();
+        let (connections, accepted) = mpsc::unbounded_channel();
+        tokio::spawn(door.serve_from(Connections(Mutex::new(accepted))));
+        Self {
+            connections,
+            events,
+        }
+    }
+
+    /// A new connection, as its client sees it.
+    fn connect(&self) -> DuplexStream {
+        let (client, server) = duplex(64 * 1024);
+        self.connections.send(server).unwrap();
+        client
+    }
 }
 
 /// What `stream` receives until it is closed, if it is closed within `within`.
@@ -77,8 +113,8 @@ const IDLE_LIMIT: Duration = Duration::from_secs(60);
 fn api_2_12_a_connection_that_sends_nothing_is_closed_after_ten_seconds() {
     paused().block_on(async {
         for mode in [Mode::Upstream(None), Mode::Direct] {
-            let (address, _) = open_door(mode).await;
-            let mut stream = TcpStream::connect(address).await.unwrap();
+            let door = Door::open(mode).await;
+            let mut stream = door.connect();
             closed_after(&mut stream, HEADERS_LIMIT).await;
         }
     });
@@ -87,9 +123,9 @@ fn api_2_12_a_connection_that_sends_nothing_is_closed_after_ten_seconds() {
 #[test]
 fn api_2_12_headers_sent_one_byte_at_a_time_are_cut_ten_seconds_after_the_start() {
     paused().block_on(async {
-        let (address, events) = open_door(Mode::Upstream(None)).await;
-        let stream = TcpStream::connect(address).await.unwrap();
-        let (mut reading, mut writing) = stream.into_split();
+        let door = Door::open(Mode::Upstream(None)).await;
+        let stream = door.connect();
+        let (mut reading, mut writing) = tokio::io::split(stream);
         let trickle = tokio::spawn(async move {
             for byte in b"GET /healthz HTTP/1.1\r\nhost: accipiter.test.example\r\n" {
                 sleep(Duration::from_millis(700)).await;
@@ -100,15 +136,15 @@ fn api_2_12_headers_sent_one_byte_at_a_time_are_cut_ten_seconds_after_the_start(
         });
         closed_after(&mut reading, HEADERS_LIMIT).await;
         trickle.abort();
-        assert_eq!(events.records(), []);
+        assert_eq!(door.events.records(), []);
     });
 }
 
 #[test]
 fn api_2_12_an_incomplete_body_is_cut_thirty_seconds_after_the_headers_and_not_processed() {
     paused().block_on(async {
-        let (address, events) = open_door(Mode::Upstream(None)).await;
-        let mut stream = TcpStream::connect(address).await.unwrap();
+        let door = Door::open(Mode::Upstream(None)).await;
+        let mut stream = door.connect();
         sleep(Duration::from_secs(4)).await;
         stream
             .write_all(
@@ -118,12 +154,12 @@ fn api_2_12_an_incomplete_body_is_cut_thirty_seconds_after_the_headers_and_not_p
             .await
             .unwrap();
         closed_after(&mut stream, BODY_LIMIT).await;
-        assert_eq!(events.records(), [], "the request was processed");
+        assert_eq!(door.events.records(), [], "the request was processed");
     });
 }
 
 /// Asks `/healthz` on `stream` over HTTP/1.1 and reads its answer, which has no body.
-async fn health_answered(stream: &mut TcpStream) -> bool {
+async fn health_answered(stream: &mut DuplexStream) -> bool {
     let asked = stream
         .write_all(b"GET /healthz HTTP/1.1\r\nhost: accipiter.test.example\r\n\r\n")
         .await;
@@ -141,8 +177,8 @@ async fn health_answered(stream: &mut TcpStream) -> bool {
 #[test]
 fn api_2_12_a_request_59_seconds_after_a_response_is_answered() {
     paused().block_on(async {
-        let (address, _) = open_door(Mode::Upstream(None)).await;
-        let mut stream = TcpStream::connect(address).await.unwrap();
+        let door = Door::open(Mode::Upstream(None)).await;
+        let mut stream = door.connect();
         assert!(health_answered(&mut stream).await);
         sleep(IDLE_LIMIT.checked_sub(Duration::from_secs(1)).unwrap()).await;
         assert!(health_answered(&mut stream).await);
@@ -152,8 +188,8 @@ fn api_2_12_a_request_59_seconds_after_a_response_is_answered() {
 #[test]
 fn api_2_12_a_connection_silent_60_seconds_after_a_response_is_closed() {
     paused().block_on(async {
-        let (address, _) = open_door(Mode::Upstream(None)).await;
-        let mut stream = TcpStream::connect(address).await.unwrap();
+        let door = Door::open(Mode::Upstream(None)).await;
+        let mut stream = door.connect();
         assert!(health_answered(&mut stream).await);
         closed_after(&mut stream, IDLE_LIMIT).await;
     });
@@ -162,10 +198,10 @@ fn api_2_12_a_connection_silent_60_seconds_after_a_response_is_closed() {
 #[test]
 fn api_2_12_headers_trickled_after_a_response_are_cut_60_seconds_after_it() {
     paused().block_on(async {
-        let (address, events) = open_door(Mode::Upstream(None)).await;
-        let mut stream = TcpStream::connect(address).await.unwrap();
+        let door = Door::open(Mode::Upstream(None)).await;
+        let mut stream = door.connect();
         assert!(health_answered(&mut stream).await);
-        let (mut reading, mut writing) = stream.into_split();
+        let (mut reading, mut writing) = tokio::io::split(stream);
         let trickle = tokio::spawn(async move {
             for byte in b"GET /v1/query HTTP/1.1\r\nhost: accipiter.test.example\r\nx-padding: \
                           aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n"
@@ -178,15 +214,15 @@ fn api_2_12_headers_trickled_after_a_response_are_cut_60_seconds_after_it() {
         });
         closed_after(&mut reading, IDLE_LIMIT).await;
         trickle.abort();
-        assert_eq!(events.records(), []);
+        assert_eq!(door.events.records(), []);
     });
 }
 
 #[test]
 fn api_2_12_an_http_2_connection_without_a_request_is_closed_sixty_seconds_after_a_response() {
     paused().block_on(async {
-        let (address, _) = open_door(Mode::Upstream(None)).await;
-        let stream = TcpStream::connect(address).await.unwrap();
+        let door = Door::open(Mode::Upstream(None)).await;
+        let stream = door.connect();
         let (mut sender, connection) = hyper::client::conn::http2::handshake(
             hyper_util::rt::TokioExecutor::new(),
             hyper_util::rt::TokioIo::new(stream),
