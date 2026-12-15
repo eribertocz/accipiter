@@ -1,12 +1,11 @@
 //! The time limits of one connection (API-2.12).
 //!
 //! Each connection has an [`Activity`]: the requests it is answering, and whether it must be
-//! closed. While it answers no request, the connection waits for the headers of a request, from
-//! the start of the connection or, on HTTP/1.1, where the next request follows the previous
-//! response, from the end of that response, at most [`HEADERS_LIMIT`]. HTTP/2 carries each
-//! request on a stream of its own, with no previous response; an HTTP/2 connection that already
-//! answered a request may carry no request for at most [`IDLE_LIMIT`]. The body of a request is
-//! read at most [`BODY_LIMIT`] after its headers. Past a limit, [`Activity::expired`] ends, and
+//! closed. Before its first request, the connection waits for the headers of a request at most
+//! [`HEADERS_LIMIT`] from its start. After a response, while it answers no other request, it
+//! waits for the headers of a new request at most [`IDLE_LIMIT`] from the end of that response,
+//! on HTTP/1.1 and HTTP/2 alike. The body of a request is read at most [`BODY_LIMIT`] after its
+//! headers. Past a limit, [`Activity::expired`] ends, and
 //! the server drops the connection: it is closed without a response.
 
 use std::future::{Future, pending, poll_fn};
@@ -16,22 +15,23 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use axum::body::{Body, Bytes, HttpBody};
-use axum::http::{Request, Response, Version};
+use axum::http::{Request, Response};
 use hyper::body::{Frame, Incoming, SizeHint};
 use tokio::sync::Notify;
 
 /// The time the TLS handshake of a connection may take (API-2.12) **[Default]**.
 pub(crate) const HANDSHAKE_LIMIT: Duration = Duration::from_secs(10);
 
-/// The time the headers of a request may take, from the start of the connection or the end of
-/// the previous response (API-2.12) **[Default]**.
+/// The time the headers of the first request of a connection may take, from the start of the
+/// connection (API-2.12) **[Default]**.
 pub(crate) const HEADERS_LIMIT: Duration = Duration::from_secs(10);
 
 /// The time the body of a request may take, from the end of its headers (API-2.12)
 /// **[Default]**.
 pub(crate) const BODY_LIMIT: Duration = Duration::from_secs(30);
 
-/// The time a connection may carry no request after a response (API-2.12) **[Default]**.
+/// The time the headers of a new request may take after a response, while the connection
+/// answers no other request (API-2.12) **[Default]**.
 pub(crate) const IDLE_LIMIT: Duration = Duration::from_secs(60);
 
 /// The requests of one connection, and whether it must be closed.
@@ -46,8 +46,8 @@ pub(crate) struct Activity {
 struct State {
     /// The requests received and not yet answered to their end.
     open_requests: usize,
-    /// Whether a request was answered on HTTP/2.
-    answered_on_http_2: bool,
+    /// Whether a request was answered.
+    answered: bool,
     /// Whether a limit was passed.
     closing: bool,
 }
@@ -68,12 +68,11 @@ impl Activity {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Notes that a request of `version` was received, until the returned guard is dropped: at
+    /// Notes that a request was received, until the returned guard is dropped: at
     /// the end of its response, or when it is given up.
-    fn begin(self: &Arc<Self>, version: Version) -> OpenRequest {
+    fn begin(self: &Arc<Self>) -> OpenRequest {
         let mut state = self.state();
         state.open_requests = state.open_requests.saturating_add(1);
-        state.answered_on_http_2 |= version == Version::HTTP_2;
         drop(state);
         self.changed.notify_one();
         OpenRequest(Arc::clone(self))
@@ -94,7 +93,7 @@ impl Activity {
             Waiting::Closed
         } else if state.open_requests > 0 {
             Waiting::Responses
-        } else if state.answered_on_http_2 {
+        } else if state.answered {
             Waiting::Request(IDLE_LIMIT)
         } else {
             Waiting::Request(HEADERS_LIMIT)
@@ -125,6 +124,7 @@ impl Drop for OpenRequest {
     fn drop(&mut self) {
         let mut state = self.0.state();
         state.open_requests = state.open_requests.saturating_sub(1);
+        state.answered = true;
         drop(state);
         self.0.changed.notify_one();
     }
@@ -147,7 +147,7 @@ where
     type Future = Pin<Box<dyn Future<Output = Result<Response<Body>, S::Error>> + Send>>;
 
     fn call(&self, request: Request<Incoming>) -> Self::Future {
-        let open = self.activity.begin(request.version());
+        let open = self.activity.begin();
         let response = self.inner.call(request);
         Box::pin(async move {
             let response = response.await?;
