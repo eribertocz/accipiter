@@ -7,6 +7,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
 
@@ -17,12 +18,17 @@ pub(crate) const MAXIMUM_CONNECTIONS: usize = 4096;
 /// **[Default]**.
 pub(crate) const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
 
-/// Something that accepts connections: the socket of the door, or a test listener.
-pub(crate) trait Listener {
+/// Something that accepts connections: the socket of the door, or an in-memory transport whose
+/// time a test controls (see [`ApiDoor::serve_from`](crate::ApiDoor::serve_from)).
+pub trait Listener {
     /// One accepted connection.
-    type Stream: Send + 'static;
+    type Stream: AsyncRead + AsyncWrite + Send + Unpin + 'static;
 
     /// The next connection and the address of its peer.
+    ///
+    /// # Errors
+    ///
+    /// The [`io::Error`] of a failed accept, after which the door pauses (API-2.12).
     fn accept(&self) -> impl Future<Output = io::Result<(Self::Stream, SocketAddr)>> + Send;
 }
 

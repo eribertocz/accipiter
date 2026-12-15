@@ -78,6 +78,7 @@ mod yaml_subset;
 #[cfg(test)]
 mod yaml_subset_tests;
 
+pub use connections::Listener;
 pub use server::{ApiDoor, DoorError, start};
 pub use settings::{
     AllowedOrigins, ApiDoorSettings, DoorSwitch, ForwardedForHeader, ResourceMetadata,

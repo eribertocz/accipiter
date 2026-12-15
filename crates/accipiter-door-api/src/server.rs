@@ -12,11 +12,11 @@ use hyper_util::rt::{TokioExecutor, TokioIo};
 use hyper_util::server::conn::auto::Builder;
 use hyper_util::service::TowerToHyperService;
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
 
 use crate::activity::{Activity, HANDSHAKE_LIMIT, Watched, first_of};
-use crate::connections::{MAXIMUM_CONNECTIONS, accept_connections};
+use crate::connections::{Listener, MAXIMUM_CONNECTIONS, accept_connections};
 use crate::handler::{Connection, Shared, handle};
 use crate::route::Version;
 use crate::settings::{ApiDoorSettings, DoorSwitch, Transport};
@@ -116,22 +116,42 @@ impl ApiDoor {
             tls,
             shared,
         } = self;
-        let _readiness = shared.query.watch_readiness();
-        accept_connections(&listener, MAXIMUM_CONNECTIONS, |stream, peer| {
-            let connection = Connection {
-                shared: Arc::clone(&shared),
-                peer,
-                activity: Arc::new(Activity::default()),
-            };
-            serve_connection(stream, tls.clone(), connection)
-        })
-        .await;
+        serve_all(&listener, tls, shared).await;
     }
+
+    /// Serves, as [`serve`](Self::serve) does, the connections of `listener` instead of those of
+    /// its socket, which it closes: an in-memory transport lets a test run the time limits of
+    /// API-2.12 on a paused clock, with no byte in flight outside the runtime.
+    pub async fn serve_from<L: Listener + Sync>(self, listener: L) {
+        let Self { tls, shared, .. } = self;
+        serve_all(&listener, tls, shared).await;
+    }
+}
+
+/// Accepts and serves the connections of `listener`, while the core checks its readiness.
+async fn serve_all<L: Listener + Sync>(
+    listener: &L,
+    tls: Option<TlsAcceptor>,
+    shared: Arc<Shared>,
+) {
+    let _readiness = shared.query.watch_readiness();
+    accept_connections(listener, MAXIMUM_CONNECTIONS, |stream, peer| {
+        let connection = Connection {
+            shared: Arc::clone(&shared),
+            peer,
+            activity: Arc::new(Activity::default()),
+        };
+        serve_connection(stream, tls.clone(), connection)
+    })
+    .await;
 }
 
 /// Serves one connection until it ends or passes a time limit of API-2.12; past a limit, it is
 /// dropped, and so closed without a response.
-async fn serve_connection(stream: TcpStream, tls: Option<TlsAcceptor>, connection: Connection) {
+async fn serve_connection<S>(stream: S, tls: Option<TlsAcceptor>, connection: Connection)
+where
+    S: AsyncRead + AsyncWrite + Send + Unpin + 'static,
+{
     let activity = Arc::clone(&connection.activity);
     first_of(
         activity.expired(),
@@ -142,7 +162,10 @@ async fn serve_connection(stream: TcpStream, tls: Option<TlsAcceptor>, connectio
 
 /// Serves one connection, after its TLS handshake when the door terminates TLS. A handshake not
 /// finished within [`HANDSHAKE_LIMIT`] closes the connection.
-async fn answer_connection(stream: TcpStream, tls: Option<TlsAcceptor>, connection: Connection) {
+async fn answer_connection<S>(stream: S, tls: Option<TlsAcceptor>, connection: Connection)
+where
+    S: AsyncRead + AsyncWrite + Send + Unpin + 'static,
+{
     match tls {
         Some(acceptor) => {
             let handshake = tokio::time::timeout(HANDSHAKE_LIMIT, acceptor.accept(stream)).await;
