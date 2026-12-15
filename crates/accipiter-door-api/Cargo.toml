@@ -25,7 +25,7 @@ serde_json.workspace = true
 
 [dev-dependencies]
 hyper = { workspace = true, features = ["client", "http1", "http2"] }
-tokio = { workspace = true, features = ["io-util"] }
+tokio = { workspace = true, features = ["io-util", "test-util"] }
 
 [lints]
 workspace = true
