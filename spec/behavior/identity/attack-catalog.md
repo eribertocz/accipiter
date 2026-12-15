@@ -44,9 +44,12 @@ security gate of every version runs all of them.
 | 29 | An attribute required by a policy, missing from the token | Menura error `ESEC-02` | IDN-7.5 |
 | 30 | An issuer that does not answer, with stored keys still valid | Validation continues | IDN-4.2 |
 | 31 | An issuer that does not answer, with stored keys expired | All its tokens rejected | IDN-4.2 |
+| 31a | Tokens with unknown `kid` values for an issuer that does not answer, and at the same time valid tokens of another issuer, and `/healthz` | The valid tokens and `/healthz` are answered without waiting for the issuer | IDN-4.6 |
 | 32 | Introspection on and a revoked token | Rejected | IDN-9.1 |
 | 33 | Introspection on and the endpoint not answering | Rejected | IDN-9.3 |
 | 34 | 21 invalid tokens in one minute from one origin | 429 with `Retry-After` | IDN-11.7 |
+| 34a | 21 invalid tokens in one minute from 21 IPv6 addresses of one /64 | The 21st receives 429 with `Retry-After` | IDN-11.7 |
+| 34b | 20 invalid tokens in one minute from the IPv4-mapped address `::ffff:192.0.2.1`, then one from `::ffff:192.0.2.2` | The second address is not braked; a 21st from `::ffff:192.0.2.1` or `192.0.2.1` receives 429 | IDN-11.7 |
 | 35 | A token invalid by signature and a token invalid by audience | Identical responses for the client | IDN-11.4 |
 | 36 | Any rejection | The token appears in no log | IDN-1.7 |
 | 37 | Development mode with `environment = "production"` | Accipiter does not start | IDN-12.3 |

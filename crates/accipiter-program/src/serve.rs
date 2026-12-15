@@ -3,7 +3,8 @@
 //! OPS-1, OPS-5, SES-6.1, SES-6.2).
 //!
 //! The start-up runs in this order: the worker binary next to the main one (OPS-1.1), the
-//! Mergus catalog, then [`start_serving`]: the warning of development mode, the places and their
+//! Mergus catalog, then [`start_serving`]: the warning of development mode, in direct mode the
+//! certificate chain and the private key of the door (API-2.2, OPS-4.1a), the places and their
 //! probe of conditional writes (OPS-2.1, OPS-2.3), the clock check against the issuers
 //! (OPS-1.4), the real components of the request path wired into the core (ENG-2.2), among them
 //! the first adoption of the publication and the periodic read of the pointer (SES-6.1,
@@ -17,6 +18,7 @@ pub mod publication;
 mod secrets;
 pub mod sessions;
 mod time_zones;
+mod tls;
 
 use std::future::{Future, poll_fn};
 use std::path::{Path, PathBuf};
@@ -29,7 +31,7 @@ use accipiter_core::{
     Components, DevelopmentTokenIssuer, QueryPath, RequestPath, SystemClock, SystemRandomness,
     TokenValidator,
 };
-use accipiter_door_api::{ApiDoor, DoorSwitch, start};
+use accipiter_door_api::{ApiDoor, DoorError, DoorSwitch, start};
 use accipiter_identity::{
     DevelopmentIssuer, DevelopmentMode, FetchedKeySource, HyperTransport, IdentitySettings,
     Introspector, JwtValidator,
@@ -52,6 +54,9 @@ const DEVELOPMENT_WARNING: &str = "WARNING: development mode: the test issuer ac
 pub enum ServeFailure {
     /// The door cannot listen on its address (API-2.2).
     Listen,
+    /// The certificate chain of the door in direct mode cannot be read, holds no PEM
+    /// certificate, or does not match the private key (API-2.2).
+    TlsCertificate,
     /// The certificate authorities of the platform cannot be read, so issuer keys cannot be
     /// fetched (IDN-2.4).
     CertificateAuthorities,
@@ -67,7 +72,9 @@ pub enum ServeFailure {
     Telemetry,
     /// The secrets directory may be read by another user (OPS-4.1).
     SecretsPermissions,
-    /// A client secret of introspection cannot be read as a password (OPS-4.1a, IDN-9.5).
+    /// A secret does not have the form its use requires: a client secret of introspection that
+    /// is not a password (IDN-9.5), or a TLS private key that is not one PEM private key
+    /// (API-2.2), among others (OPS-4.1a).
     SecretInvalid,
     /// Two uses share the same key: the configuration keys `first` and `second` (OPS-4.3a).
     KeyReused {
@@ -105,6 +112,9 @@ impl ServeFailure {
     const fn fixed_line(self) -> &'static str {
         match self {
             Self::Listen => "ACC_INTERNAL: cannot listen on doors.api.listen\n",
+            Self::TlsCertificate => {
+                "ACC_INTERNAL: cannot use the TLS certificate of doors.api.tls\n"
+            }
             Self::CertificateAuthorities => {
                 "ACC_INTERNAL: cannot read the certificate authorities\n"
             }
@@ -182,33 +192,50 @@ fn telemetry(endpoint: Option<&OtlpEndpoint>) -> Result<Telemetry, ServeFailure>
 fn serve_until_signal(configuration: Configuration) -> Result<(), ServeFailure> {
     let main = std::env::current_exe().map_err(|_| ServeFailure::WorkerMissing)?;
     let worker = data::worker_program(&main)?;
-    tokio::runtime::Builder::new_current_thread()
+    let dispatch = tracing::dispatcher::get_default(Clone::clone);
+    runtime(&dispatch).and_then(|runtime| {
+        runtime.block_on(async {
+            let catalog = publication::open_catalog(
+                &configuration.mergus,
+                configuration.secrets_directory.as_deref(),
+                Arc::new(SystemClock::new()),
+            )?;
+            let adoption = publication::AdoptionSource {
+                catalog,
+                environment: configuration.mergus.environment.clone(),
+                interval: configuration.mergus.poll_interval,
+            };
+            let publications = Arc::new(Publications::new());
+            let door = start_serving(configuration, publications, Some(adoption), worker).await?;
+            until_stopped(door, async {
+                tokio::signal::ctrl_c()
+                    .await
+                    .map_err(|_| ServeFailure::Signal)
+            })
+            .await
+        })
+    })
+}
+
+/// The runtime of `serve`: several threads, so that a request that waits for an issuer holds
+/// no other request, and the health checks never wait for an issuer (IDN-4.6). The identity
+/// component waits for each exchange off the asynchronous threads. Every thread of the runtime
+/// has `dispatch` as its subscriber, as the thread that starts it does (OPS-5.1).
+///
+/// # Errors
+///
+/// [`ServeFailure::Runtime`] when the runtime cannot be created.
+fn runtime(dispatch: &tracing::Dispatch) -> Result<tokio::runtime::Runtime, ServeFailure> {
+    let dispatch = dispatch.clone();
+    tokio::runtime::Builder::new_multi_thread()
         .enable_all()
+        .on_thread_start(move || {
+            // The default must last as long as the thread, which outlives this closure: the
+            // guard is not dropped, and the default ends with the thread.
+            std::mem::forget(tracing::dispatcher::set_default(&dispatch));
+        })
         .build()
         .map_err(|_| ServeFailure::Runtime)
-        .and_then(|runtime| {
-            runtime.block_on(async {
-                let catalog = publication::open_catalog(
-                    &configuration.mergus,
-                    configuration.secrets_directory.as_deref(),
-                    Arc::new(SystemClock::new()),
-                )?;
-                let adoption = publication::AdoptionSource {
-                    catalog,
-                    environment: configuration.mergus.environment.clone(),
-                    interval: configuration.mergus.poll_interval,
-                };
-                let publications = Arc::new(Publications::new());
-                let door =
-                    start_serving(configuration, publications, Some(adoption), worker).await?;
-                until_stopped(door, async {
-                    tokio::signal::ctrl_c()
-                        .await
-                        .map_err(|_| ServeFailure::Signal)
-                })
-                .await
-            })
-        })
 }
 
 /// Builds the real components over the places and the publication offered `publications`,
@@ -245,6 +272,7 @@ pub async fn start_serving(
         .as_deref()
         .ok_or(ServeFailure::SecretInvalid)?;
     let secrets = SecretsDirectory::open(directory).map_err(|error| secrets::failure(&error))?;
+    let door = tls::door_switch(door, &secrets)?;
     let places = Places::open(&startup.storage, &secrets, Arc::new(SystemClock::new())).await?;
     probe_conditional_writes(
         places.durable(),
@@ -280,7 +308,10 @@ async fn start_door(
     door: DoorSwitch,
     path: Arc<QueryPath>,
 ) -> Result<Option<ApiDoor>, ServeFailure> {
-    start(door, path).await.map_err(|_| ServeFailure::Listen)
+    start(door, path).await.map_err(|error| match error {
+        DoorError::Tls(error) => tls::failure(error),
+        DoorError::Listen(_) => ServeFailure::Listen,
+    })
 }
 
 /// The system clock, the real randomness, the key source and the introspection with their

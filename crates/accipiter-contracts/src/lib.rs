@@ -6,6 +6,8 @@
 //! - [`codes`]: the error codes, their classes and fixed messages (ERR-1); [`failure`] builds
 //!   the error document of a code (ERR-2.1).
 //! - [`stage_one`]: stage 1 of the request path, the check of the request document (REC-2.3).
+//! - [`telemetry`]: the targets of the restricted technical log and of the metric observations
+//!   (ERR-1.6, OPS-5.2).
 
 #![forbid(unsafe_code)]
 
@@ -18,6 +20,7 @@ mod presence;
 mod read;
 mod request_id;
 pub mod stage_one;
+pub mod telemetry;
 mod text;
 mod timestamp;
 mod version;

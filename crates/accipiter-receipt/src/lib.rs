@@ -1,4 +1,4 @@
-//! Build, sign and verify receipts; the result fingerprint.
+//! Build and sign receipts; the result fingerprint. Verification arrives in 0.6.0.
 //!
 //! - [`fingerprint`]: the result fingerprint `acc-fp1` (RCP-3).
 //! - [`user_receipt`]: the user-level receipt of a result (RCP-1, RCP-2), from
@@ -9,6 +9,9 @@
 //! - [`ReceiptComponent`]: the receipt component of the request path, over Arrow batches
 //!   (REC-11.4, RCP-1.1).
 //! - [`receipt_key_set`]: the JWKS document of every key that has signed (RCP-4.3, RCP-4.4).
+//!
+//! This crate does not yet verify a receipt: `receipt verify` arrives in 0.6.0, and until then
+//! `accipiter` reports it as not yet available.
 
 #![forbid(unsafe_code)]
 

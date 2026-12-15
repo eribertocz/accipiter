@@ -8,6 +8,10 @@ use std::path::Path;
 
 use duckdb::{Config, Connection};
 
+/// The target of every metric observation (OPS-5.4), for the tests of `accipiter-worker`,
+/// which may depend on no crate but this one (ENG-2).
+pub use accipiter_contracts::telemetry::METRIC_TARGET;
+
 use crate::embedded::{DUCKLAKE, EmbeddedExtension, SQLITE};
 use crate::engine::literal;
 

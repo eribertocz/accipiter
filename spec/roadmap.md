@@ -46,7 +46,7 @@ the gates a version must pass, what it needs from Menura and Mergus, and what 1.
 
 | Gate | Checkable criterion | Since |
 |---|---|---|
-| **Conformance** | Every rule in the version's scope has at least one passing test (TST-1.1), and every row of the "Test cases" tables of its files is a passing test | 0.1.0 |
+| **Conformance** | Every rule in the version's scope is covered (CFS-4), and every row of the "Test cases" tables of its files is a passing test | 0.1.0 |
 | **Security** | The whole attack catalog; the isolation and silence tests (TST-2.4, TST-2.5) of everything the version delivers | 0.2.0 |
 | **Traceability** | No data leaves without a start record and a signed receipt; a test checks it with the audit log down and with the signing key unreachable | 0.3.0 |
 | **Fidelity** | The Menura conformance suite, run through Accipiter's executors, gives the expected results (EXD-8, EXC-7.2) | 0.3.0 |
@@ -57,8 +57,17 @@ the gates a version must pass, what it needs from Menura and Mergus, and what 1.
 | **Compatibility** | Every contract example validates against its schema; version N+1 reads what version N writes, and N keeps working on what N+1 writes, tested with the release binary of N (ADM-8.3, TST-2.14) | 0.4.0 |
 | **Platforms** | Build and tests on the four platforms of TEC-1.5, with the same fingerprints (TEC-1.6) | 0.1.0 |
 | **Performance** | The targets of OPS-7 measured and met | 0.15.0 |
+| **Engineering review** | An independent review of the architecture and the engineering practices, with every finding closed (RDM-3.3) | 0.5.0 |
 
 - **RDM-3.2.** **Coverage scope.** Every version declares, in a repository file (`spec/coverage/<version>.md`), the list of rules that enter it. The conformance gate is checked against that list. A rule enters the scope when its function is implemented; it never leaves it.
+
+- **RDM-3.3.** **Engineering review.** Before 1.0.0, Accipiter MUST be shown to have first-class architecture and software engineering practices, not assumed to. A review independent of the sessions that wrote the code examines the whole repository at the candidate commit:
+  - **Architecture.** One responsibility per crate, module and file; dependencies pointing one way (ENG-2); the core naming no engine and no protocol (ENG-1); ports with test implementations; no global mutable state.
+  - **Engineering.** Every rule of `engineering/standards.md`, including the exceptions of `size-exceptions.toml`, each still justified; typed errors with registered codes; documentation of every public item; no weakened check.
+  - **Evidence.** The conformance suite runs black-box against the release binary (CFS), not only tests named after rules; every row of the "Test cases" tables is a passing case; the attack catalog, traceability, reproduction and parity gates pass on that commit.
+  - **Operation.** The installation guide (CIN-4.6) followed from scratch on a clean machine of each platform of TEC-1.5 works as written.
+
+  The review is written in `spec/reviews/<version>.md`, inside the specification scope (FLU-5.6), so that the specification author writes it: each finding with its severity, the rule or practice it breaks, and its resolution. A finding is closed when it is fixed and tested, or when the maintainer records a decision that accepts it with its reason. A lighter review of the same headings is made before 0.5.0 and before 0.10.0, so that drift is found early; 1.0.0 is tagged only after a full review with no open finding (CIN-4.2).
 
 ## RDM-4 What each version leaves out
 
@@ -75,7 +84,7 @@ manifest contract and examples, read at that tag or commit (TST-3.5).
 | Accipiter version | Menura | Mergus | Status (2026-12-13) |
 |---|---|---|---|
 | 0.3.x | 1.2.2 (DuckDB 2.0.0) | Commit `d69708fd`, manifest contract 1.0.0 | Released (0.3.1) |
-| 0.4.0 | 1.5.0 (DuckDB 2.0.1) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 (`catalogs[].data_path`) | Mergus: the commit of v0.7.0 is fixed and its tag is pending, so 0.4.0 pins the commit now (decision 0105). Menura: not published yet. If one is not published before the freeze, 0.4.0 keeps the version of 0.3.x for it and the update moves to 0.5.0 (RDM-5.1) |
+| 0.4.0 | 1.5.0 (DuckDB 2.0.1) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 (`catalogs[].data_path`) | Mergus: 0.4.0 pins the commit of v0.7.0 (decision 0105); the tag v0.7.0 is published on that commit (checked on 2026-12-15). Menura: not published yet. If one is not published before the freeze, 0.4.0 keeps the version of 0.3.x for it and the update moves to 0.5.0 (RDM-5.1) |
 | 0.5.0 and later | Set when the version is planned | Set when the version is planned | — |
 
 What each version needs from them:

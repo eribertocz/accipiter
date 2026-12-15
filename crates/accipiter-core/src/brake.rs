@@ -2,12 +2,18 @@
 //!
 //! It is counted per replica (OPS-3.1), with the monotonic instants of the injected clock.
 
-use std::collections::{BTreeMap, VecDeque};
+mod origin;
+mod table;
+
+use std::collections::VecDeque;
 use std::net::IpAddr;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use accipiter_ports::MonotonicInstant;
+
+use origin::NetworkOrigin;
+use table::FailureTable;
 
 /// Invalid tokens one origin may have in the window before it is braked (IDN-11.7).
 const FAILURES_ALLOWED: usize = 20;
@@ -15,21 +21,34 @@ const FAILURES_ALLOWED: usize = 20;
 /// The sliding window (IDN-11.7).
 const WINDOW: Duration = Duration::from_secs(60);
 
-/// Origins kept before the brake forgets every origin whose failures all left the window.
-const ORIGINS_BEFORE_SWEEP: usize = 4096;
+/// The most origins the brake keeps per replica (IDN-11.7).
+const ORIGINS_KEPT: usize = 65_536;
 
 /// The recent invalid tokens of each network origin.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct FailureBrake {
-    failures: Mutex<BTreeMap<IpAddr, VecDeque<MonotonicInstant>>>,
+    failures: Mutex<FailureTable>,
+}
+
+impl Default for FailureBrake {
+    fn default() -> Self {
+        Self {
+            failures: Mutex::new(FailureTable::new(ORIGINS_KEPT)),
+        }
+    }
 }
 
 impl FailureBrake {
-    /// The seconds, rounded up, until the oldest counted failure of `origin` leaves the window,
-    /// if `origin` already has 20 invalid tokens in it; `None` when it is not braked.
-    pub(crate) fn retry_after_seconds(&self, origin: IpAddr, now: MonotonicInstant) -> Option<u64> {
+    /// The seconds, rounded up, until the oldest counted failure of the origin of `address`
+    /// leaves the window, if that origin already has 20 invalid tokens in it; `None` when it is
+    /// not braked.
+    pub(crate) fn retry_after_seconds(
+        &self,
+        address: IpAddr,
+        now: MonotonicInstant,
+    ) -> Option<u64> {
         let mut failures = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
-        let recent = failures.get_mut(&origin)?;
+        let recent = failures.failures_mut(NetworkOrigin::from(address))?;
         forget_expired(recent, now);
         if recent.len() < FAILURES_ALLOWED {
             return None;
@@ -40,18 +59,11 @@ impl FailureBrake {
         Some(seconds.max(1))
     }
 
-    /// Counts one invalid token of `origin` at `now`.
-    pub(crate) fn count_failure(&self, origin: IpAddr, now: MonotonicInstant) {
+    /// Counts one invalid token from `address` at `now`, against its network origin.
+    pub(crate) fn count_failure(&self, address: IpAddr, now: MonotonicInstant) {
         let mut failures = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
-        if failures.len() >= ORIGINS_BEFORE_SWEEP {
-            failures.retain(|_, recent| {
-                forget_expired(recent, now);
-                !recent.is_empty()
-            });
-        }
-        let recent = failures.entry(origin).or_default();
+        let recent = failures.push(NetworkOrigin::from(address), now);
         forget_expired(recent, now);
-        recent.push_back(now);
         while recent.len() > FAILURES_ALLOWED {
             recent.pop_front();
         }
@@ -71,7 +83,7 @@ fn forget_expired(recent: &mut VecDeque<MonotonicInstant>, now: MonotonicInstant
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::net::Ipv4Addr;
+    use std::net::{Ipv4Addr, Ipv6Addr};
 
     const ORIGIN: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1));
     const OTHER: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 0, 2, 2));
@@ -116,14 +128,48 @@ mod tests {
     }
 
     #[test]
-    fn idn_11_7_expired_origins_are_forgotten() {
+    fn idn_11_7_21_addresses_of_one_ipv6_64_are_braked_together() {
         let brake = FailureBrake::default();
-        for index in 0..ORIGINS_BEFORE_SWEEP {
-            let octets = u32::try_from(index).unwrap().to_be_bytes();
-            brake.count_failure(IpAddr::from(octets), at(0));
+        for host in 0..20_u16 {
+            let address = IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 7, 9, host, 0, 0, 1));
+            assert_eq!(brake.retry_after_seconds(address, at(0)), None);
+            brake.count_failure(address, at(0));
         }
-        brake.count_failure(ORIGIN, at(60_000));
+        let twenty_first = IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 7, 9, 0xffff, 0, 0, 1));
+        assert_eq!(brake.retry_after_seconds(twenty_first, at(1_000)), Some(59));
+        let other_network = IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 7, 10, 0, 0, 0, 1));
+        assert_eq!(brake.retry_after_seconds(other_network, at(1_000)), None);
+    }
+
+    #[test]
+    fn idn_11_7_ipv4_origins_stay_per_address() {
+        let brake = FailureBrake::default();
+        for _ in 0..20 {
+            brake.count_failure(ORIGIN, at(0));
+        }
+        assert_eq!(brake.retry_after_seconds(ORIGIN, at(0)), Some(60));
+        assert_eq!(brake.retry_after_seconds(OTHER, at(0)), None);
+    }
+
+    #[test]
+    fn idn_11_7_a_full_brake_forgets_the_origin_whose_latest_failure_is_oldest() {
+        let brake = FailureBrake::default();
+        for _ in 0..20 {
+            brake.count_failure(ORIGIN, at(0));
+        }
+        for index in 1..ORIGINS_KEPT {
+            let octets = (u32::try_from(index).unwrap() + 0x0a00_0000).to_be_bytes();
+            brake.count_failure(IpAddr::from(octets), at(10));
+        }
+        brake.count_failure(ORIGIN, at(20));
+        brake.count_failure(OTHER, at(30));
         let kept = brake.failures.lock().unwrap().len();
-        assert_eq!(kept, 1);
+        assert_eq!(kept, ORIGINS_KEPT);
+        assert_eq!(brake.retry_after_seconds(ORIGIN, at(40)), Some(60));
+        let mut table = brake.failures.lock().unwrap();
+        let forgotten = NetworkOrigin::from(IpAddr::from(0x0a00_0001_u32.to_be_bytes()));
+        let next = NetworkOrigin::from(IpAddr::from(0x0a00_0002_u32.to_be_bytes()));
+        assert!(table.failures_mut(forgotten).is_none());
+        assert!(table.failures_mut(next).is_some());
     }
 }

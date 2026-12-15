@@ -1,6 +1,6 @@
 //! The metric table of OPS-5.4 and the instruments built from it.
 //!
-//! A metric observation is a `tracing` event of the target [`METRIC_TARGET`] whose field
+//! A metric observation is a `tracing` event of the target [`METRIC_TARGET`](accipiter_contracts::telemetry::METRIC_TARGET) whose field
 //! `metric` names a metric of the table, whose field `value` is the observed value, and whose
 //! other fields are its labels. An observation of a metric outside the table, without a value,
 //! or with a label the table does not give that metric, is dropped whole: nothing outside the
@@ -14,9 +14,6 @@ use opentelemetry::KeyValue;
 use opentelemetry::metrics::{Counter, Gauge, Histogram, Meter};
 
 use super::fields::{FieldValue, Fields};
-
-/// The target of every metric observation.
-pub const METRIC_TARGET: &str = "accipiter::metric";
 
 /// The type of a metric (OPS-5.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

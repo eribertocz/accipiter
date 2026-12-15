@@ -24,6 +24,10 @@
 //! `POST /v1/admin/models/{version}/propose`, `/approve` and `/activate`, each recorded in the
 //! audit log before it is applied (ADM-1.1, ADM-1.2, ADM-3).
 //!
+//! From 0.4.0 it holds at most 4096 connections open, pauses after a failure to accept, and
+//! closes without a response a connection whose handshake, headers or body are too slow, or
+//! that carries no request for too long (API-2.12).
+//!
 //! **An Arrow stream without its end-of-stream marker MUST be treated as invalid (API-3.8).** A
 //! result that fails after data was sent is cut without the marker and its connection aborted
 //! (API-3.7); a result whose receipt `GET /v1/receipts/{id}` does not give is invalid too
@@ -32,10 +36,12 @@
 #![forbid(unsafe_code)]
 
 mod accept;
+mod activity;
 mod admin_models;
 mod arrow_stream;
 mod body;
 mod calendar;
+mod connections;
 mod cors;
 mod delivery;
 pub mod description;
@@ -72,6 +78,7 @@ mod yaml_subset;
 #[cfg(test)]
 mod yaml_subset_tests;
 
+pub use connections::Listener;
 pub use server::{ApiDoor, DoorError, start};
 pub use settings::{
     AllowedOrigins, ApiDoorSettings, DoorSwitch, ForwardedForHeader, ResourceMetadata,

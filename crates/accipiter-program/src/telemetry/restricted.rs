@@ -4,7 +4,7 @@
 //! In 0.3.0 it is written to standard error, one JSON object per line with exactly the members
 //! `time`, `request_id`, `code` and `detail`, in that order. `time` is an RFC 3339 date-time in
 //! UTC read from the injected clock (ENG-4.2). An entry is a `tracing` event of the target
-//! [`RESTRICTED_TARGET`]; it is never exported through OTLP. The lines of IDN-11.9 keep their own
+//! [`RESTRICTED_TARGET`](accipiter_contracts::telemetry::RESTRICTED_TARGET); it is never exported through OTLP. The lines of IDN-11.9 keep their own
 //! form: they are not written here.
 
 use std::io::Write;
@@ -16,9 +16,6 @@ use serde_json::Value;
 
 use super::fields::Fields;
 use super::time::rfc3339;
-
-/// The target of every entry of the restricted technical log.
-pub const RESTRICTED_TARGET: &str = "accipiter::restricted";
 
 /// One entry: the request, the code of the registry, and the internal detail.
 #[derive(Clone, Debug, PartialEq, Eq)]

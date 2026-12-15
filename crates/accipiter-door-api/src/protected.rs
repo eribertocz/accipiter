@@ -116,7 +116,7 @@ impl<'a> Caller<'a> {
                 query.identify_session(received, origin, presented).await
             }
             Self::Admin(query, received) => query.identify_admin(received, origin, presented).await,
-            Self::Other(path) => path.authenticate(&request_id, origin, presented),
+            Self::Other(path) => path.authenticate(&request_id, origin, presented).await,
         }
     }
 

@@ -2,6 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use accipiter_contracts::telemetry::RESTRICTED_TARGET;
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};
 use tracing::{Event, Metadata, Subscriber};
@@ -48,7 +49,7 @@ impl Subscriber for Capture {
     fn record_follows_from(&self, _span: &Id, _follows: &Id) {}
 
     fn event(&self, event: &Event<'_>) {
-        if event.metadata().target() == "accipiter::restricted" {
+        if event.metadata().target() == RESTRICTED_TARGET {
             let mut fields = Fields::default();
             event.record(&mut fields);
             self.0

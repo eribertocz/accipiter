@@ -78,6 +78,7 @@ The checks run **in this order**, and the first one that fails stops validation.
 - **IDN-4.3.** On an unknown `kid`, Accipiter MAY refresh the keys of that issuer once, but not more than once every 30 seconds per issuer **[Default]**. A flood of tokens with false `kid` values therefore does not become a flood of requests to the issuer.
 - **IDN-4.4.** Requests to the issuer have a maximum time of 5 seconds and a maximum response size of 1 MiB **[Default]**, and MUST NOT follow redirects to another server.
 - **IDN-4.5.** Only keys whose declared use is signing (`use = sig`, or no `use`) and whose type is compatible with `algorithms` are accepted.
+- **IDN-4.6.** **An exchange with an issuer holds only the requests that need it.** From 0.4.0, a request whose token can be validated without an exchange with an issuer (its keys are in memory and usable, IDN-4.1 and IDN-4.2, and no introspection is needed, IDN-9) is answered without waiting for any exchange in progress with any issuer: discovery, a refresh of keys (IDN-4.3) or an introspection, its own or another request's. A request that needs an exchange waits for it at most for the limits of IDN-4.4, and requests that need the same refresh of the same issuer wait for one exchange. The health checks (API-9) never wait for an issuer. So an issuer that is slow or does not answer delays only the requests that depend on it.
 
 ## IDN-5 The resulting identity
 

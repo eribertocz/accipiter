@@ -2,6 +2,12 @@
 //! tags `v0.1.0` and `v0.2.0` published it, copied once into
 //! `conformance/golden/error-codes/published.json`, is compared with the registry of today; no
 //! test reads git.
+//!
+//! The copy records every real class, not the generator's defects. The generator of `v0.2.0`
+//! read the message table of ERR-1.10 as a code table and added the class part
+//! `Event (no error to the client)` to every code of that table (#276). That part was never a
+//! class of those codes, so it is removed from the 14 codes of `v0.2.0` that also have their real
+//! class. The four codes of the cache family, whose only class is that event, keep it.
 
 #![cfg(test)]
 

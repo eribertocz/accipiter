@@ -80,6 +80,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | [`executors/duckdb-workers.md`](executors/duckdb-workers.md) | EXD-1 Processes | Why DuckDB runs in processes separate from the main process, what a worker process receives and what happens when one is lost. |
 | [`executors/duckdb.md`](executors/duckdb.md) | EXD-2 Engine and extensions, EXD-3 Preparing the engine, EXD-4 Sources and versions, EXD-5 Execution, EXD-6 Limits, cancellation and errors, EXD-7 Progress and estimate, EXD-8 Fidelity | How Accipiter runs a compiled plan on DuckDB: which engine and extensions, how the engine is prepared and locked, how sources are attached read-only and pinned to a version, how the query runs, and how limits, cancellation and errors are handled. |
 | [`glossary.md`](glossary.md) | — | The fixed meaning of the terms this specification uses. |
+| [`reviews/2026-12-14-audit.md`](reviews/2026-12-14-audit.md) | — | The first full audit of Accipiter against a world-class bar, asked for by the maintainer. |
 | [`roadmap.md`](roadmap.md) | RDM-1 Principles, RDM-2 Path to the MVP, RDM-3 Gates, RDM-4 What each version leaves out, RDM-5 Dependencies on Menura and Mergus, RDM-6 What 1.0.0 guarantees, RDM-7 After the MVP, RDM-8 Release policy | The order in which Accipiter is built, from 0.1.0 to the MVP (1.0.0): what enters each version, the gates a version must pass, what it needs from Menura and Mergus, and what 1.0.0 guarantees. |
 
 ## Rules
@@ -96,7 +97,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | ADM-8 | [`behavior/admin/operations.md`](behavior/admin/operations.md) | ADM-8.1, ADM-8.2, ADM-8.3, ADM-8.4 |
 | ADM-9 | [`behavior/admin/operations.md`](behavior/admin/operations.md) | ADM-9.1, ADM-9.2, ADM-9.3 |
 | API-1 | [`doors/api/transport.md`](doors/api/transport.md) | API-1.1, API-1.2, API-1.3, API-1.4 |
-| API-2 | [`doors/api/transport.md`](doors/api/transport.md) | API-2.1, API-2.2, API-2.3, API-2.3a, API-2.4, API-2.5, API-2.6, API-2.7, API-2.8, API-2.9, API-2.10, API-2.11 |
+| API-2 | [`doors/api/transport.md`](doors/api/transport.md) | API-2.1, API-2.2, API-2.3, API-2.3a, API-2.4, API-2.5, API-2.6, API-2.7, API-2.8, API-2.9, API-2.10, API-2.11, API-2.12 |
 | API-3 | [`doors/api/query.md`](doors/api/query.md) | API-3.1, API-3.2, API-3.3, API-3.4, API-3.5, API-3.6, API-3.7, API-3.8, API-3.9 |
 | API-4 | [`doors/api/query.md`](doors/api/query.md) | API-4.1, API-4.2, API-4.3, API-4.4 |
 | API-5 | [`doors/api/batch.md`](doors/api/batch.md) | API-5.1, API-5.2, API-5.3, API-5.4 |
@@ -186,7 +187,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | IDN-1 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-1.1, IDN-1.2, IDN-1.3, IDN-1.4, IDN-1.5, IDN-1.6, IDN-1.7, IDN-1.8 |
 | IDN-2 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-2.1, IDN-2.2, IDN-2.3, IDN-2.4, IDN-2.5, IDN-2.6, IDN-2.7 |
 | IDN-3 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-3.1, IDN-3.2, IDN-3.3, IDN-3.4, IDN-3.5, IDN-3.6, IDN-3.7, IDN-3.8, IDN-3.9, IDN-3.10, IDN-3.11, IDN-3.12 |
-| IDN-4 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-4.1, IDN-4.2, IDN-4.3, IDN-4.4, IDN-4.5 |
+| IDN-4 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-4.1, IDN-4.2, IDN-4.3, IDN-4.4, IDN-4.5, IDN-4.6 |
 | IDN-5 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-5.1, IDN-5.2, IDN-5.3 |
 | IDN-6 | [`behavior/identity/scopes-and-claims.md`](behavior/identity/scopes-and-claims.md) | IDN-6.1, IDN-6.2, IDN-6.3, IDN-6.4, IDN-6.5, IDN-6.6, IDN-6.7 |
 | IDN-7 | [`behavior/identity/scopes-and-claims.md`](behavior/identity/scopes-and-claims.md) | IDN-7.1, IDN-7.2, IDN-7.3, IDN-7.4, IDN-7.5, IDN-7.6, IDN-7.7, IDN-7.8 |
@@ -255,7 +256,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | RCP-7 | [`behavior/receipt/levels-and-functions.md`](behavior/receipt/levels-and-functions.md) | RCP-7.1, RCP-7.2, RCP-7.3 |
 | RDM-1 | [`roadmap.md`](roadmap.md) | RDM-1.1, RDM-1.2, RDM-1.3, RDM-1.4, RDM-1.5 |
 | RDM-2 | [`roadmap.md`](roadmap.md) | RDM-2.1 |
-| RDM-3 | [`roadmap.md`](roadmap.md) | RDM-3.1, RDM-3.2 |
+| RDM-3 | [`roadmap.md`](roadmap.md) | RDM-3.1, RDM-3.2, RDM-3.3 |
 | RDM-4 | [`roadmap.md`](roadmap.md) | RDM-4.1, RDM-4.2, RDM-4.3, RDM-4.4 |
 | RDM-5 | [`roadmap.md`](roadmap.md) | RDM-5.1, RDM-5.2, RDM-5.3 |
 | RDM-8 | [`roadmap.md`](roadmap.md) | RDM-8.1, RDM-8.2, RDM-8.3, RDM-8.4, RDM-8.5, RDM-8.6, RDM-8.7, RDM-8.8, RDM-8.9, RDM-8.10, RDM-8.11 |
