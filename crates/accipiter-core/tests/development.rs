@@ -74,6 +74,30 @@ fn path(development: bool) -> (RequestPath, Arc<Recorded>) {
     (path, events)
 }
 
+/// Runs [`RequestPath::authenticate`] to its end on a current-thread runtime.
+trait AuthenticateNow {
+    fn authenticate_now(
+        &self,
+        request_id: &accipiter_core::RequestId,
+        origin: IpAddr,
+        presented: PresentedToken,
+    ) -> Result<accipiter_core::Identity, AuthenticationFailure>;
+}
+
+impl AuthenticateNow for RequestPath {
+    fn authenticate_now(
+        &self,
+        request_id: &accipiter_core::RequestId,
+        origin: IpAddr,
+        presented: PresentedToken,
+    ) -> Result<accipiter_core::Identity, AuthenticationFailure> {
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(self.authenticate(request_id, origin, presented))
+    }
+}
+
 #[test]
 fn idn_12_7_a_valid_body_issues_a_token_of_the_test_issuer() {
     let (path, events) = path(true);
@@ -112,6 +136,8 @@ fn idn_12_2_without_development_mode_no_token_is_issued() {
         token: AccessToken::new("alice".to_owned()),
         proof: None,
     };
-    let failure = path.authenticate(&request_id, origin, token).unwrap_err();
+    let failure = path
+        .authenticate_now(&request_id, origin, token)
+        .unwrap_err();
     assert_eq!(failure, AuthenticationFailure::TokenInvalid);
 }

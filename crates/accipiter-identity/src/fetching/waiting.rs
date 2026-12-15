@@ -1,42 +1,42 @@
-//! Waiting for an issuer without holding a thread that serves other requests (IDN-4.6).
+//! Running an exchange with an issuer without holding a thread that serves other requests
+//! (IDN-4.6).
 
-use tokio::runtime::{Handle, RuntimeFlavor};
+use tokio::runtime::Handle;
 
-/// Runs `wait`, which may block for as long as an exchange with an issuer lasts.
+/// Runs `exchange`, which blocks for as long as an exchange with an issuer lasts, on a blocking
+/// thread of the current runtime, and awaits its result: the task that awaits it holds no
+/// thread meanwhile (IDN-4.6). Outside a runtime, `exchange` runs on the calling thread.
 ///
-/// On a thread of a multi-thread runtime, the runtime first hands the other tasks of this thread
-/// to another one, so they run while `wait` blocks (IDN-4.6). Outside a runtime, or on a
-/// current-thread runtime, which has no other thread to hand them to, `wait` simply runs.
-pub(crate) fn off_the_async_threads<R>(wait: impl FnOnce() -> R) -> R {
+/// `None` when the exchange did not end: the runtime shut down before it ran, or it stopped
+/// abnormally. The caller treats that as an exchange that failed.
+pub(crate) async fn on_blocking_thread<R: Send + 'static>(
+    exchange: impl FnOnce() -> R + Send + 'static,
+) -> Option<R> {
     match Handle::try_current() {
-        Ok(handle) if handle.runtime_flavor() == RuntimeFlavor::MultiThread => {
-            tokio::task::block_in_place(wait)
-        }
-        _ => wait(),
+        Ok(runtime) => runtime.spawn_blocking(exchange).await.ok(),
+        Err(_) => Some(exchange()),
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::future::Future as _;
+
     use super::*;
 
     #[test]
-    fn idn_4_6_a_wait_runs_outside_a_runtime_and_on_a_current_thread_runtime() {
-        assert_eq!(off_the_async_threads(|| 1), 1);
+    fn idn_4_6_an_exchange_runs_inside_and_outside_a_runtime() {
+        let outside = std::thread::current().id();
         let runtime = tokio::runtime::Builder::new_current_thread()
             .build()
             .unwrap();
-        assert_eq!(runtime.block_on(async { off_the_async_threads(|| 2) }), 2);
-    }
-
-    #[test]
-    fn idn_4_6_a_wait_runs_on_a_multi_thread_runtime_in_a_task_and_in_block_on() {
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(1)
-            .build()
-            .unwrap();
-        let task = runtime.spawn(async { off_the_async_threads(|| 3) });
-        assert_eq!(runtime.block_on(task).unwrap(), 3);
-        assert_eq!(runtime.block_on(async { off_the_async_threads(|| 4) }), 4);
+        let inside = runtime.block_on(on_blocking_thread(|| std::thread::current().id()));
+        assert_ne!(inside, Some(outside), "it runs on a blocking thread");
+        let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+        let mut without = std::pin::pin!(on_blocking_thread(|| 7));
+        assert_eq!(
+            without.as_mut().poll(&mut context),
+            std::task::Poll::Ready(Some(7))
+        );
     }
 }

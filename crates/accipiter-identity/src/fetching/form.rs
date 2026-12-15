@@ -3,15 +3,12 @@
 use accipiter_ports::Clock;
 
 use super::document::checked;
-use super::{
-    DevelopmentMode, FetchFailure, FetchLimits, FormPost, HttpsTransport, off_the_async_threads,
-};
+use super::{DevelopmentMode, FetchFailure, FetchLimits, FormPost, HttpsTransport};
 
 /// Posts `form` to `address` with the limits of IDN-4.4, and returns the body of the answer.
 ///
 /// As for a document, the limits are checked here as well as in the transport, the time is
-/// measured with the injected clock (ENG-4.2), and a redirect is never followed. The exchange is
-/// waited for off the asynchronous threads (IDN-4.6).
+/// measured with the injected clock (ENG-4.2), and a redirect is never followed.
 pub(crate) fn post_form<T: HttpsTransport, C: Clock>(
     transport: &T,
     clock: &C,
@@ -24,7 +21,8 @@ pub(crate) fn post_form<T: HttpsTransport, C: Clock>(
     }
     let limits = FetchLimits::ISSUER;
     let start = clock.now_monotonic();
-    let response = off_the_async_threads(|| transport.post_form(address, form, limits))
+    let response = transport
+        .post_form(address, form, limits)
         .map_err(FetchFailure::Transport)?;
     let (_, body) = checked(clock, start, limits, response)?.into_parts();
     Ok(body)

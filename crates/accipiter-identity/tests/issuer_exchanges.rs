@@ -79,6 +79,16 @@ impl HeldIssuer {
     }
 }
 
+/// Opens the gate of the issuer when the test ends, even by a failed assertion, so that the
+/// runtime can stop its blocking threads.
+struct OpenAtTheEnd(Arc<HeldIssuer>);
+
+impl Drop for OpenAtTheEnd {
+    fn drop(&mut self) {
+        self.0.gate.open();
+    }
+}
+
 struct Held(Arc<HeldIssuer>);
 
 impl HttpsTransport for Held {
@@ -315,29 +325,69 @@ fn introspecting_validator() -> (
     (Arc::new(validator), issuer, started)
 }
 
-/// Validates `token` in a task of `runtime`; the result arrives on the returned channel.
+/// A runtime with one asynchronous thread and two blocking threads: a request that held a
+/// thread while it waits for an issuer would stop every other request.
+fn small_runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .max_blocking_threads(2)
+        .enable_all()
+        .build()
+        .unwrap()
+}
+
+/// Validates `token` in a task of `runtime`, as a door does; the issuer of the identity, or
+/// the rejection, arrives on the returned channel.
 fn validate_in_task<V: TokenValidator + 'static>(
     runtime: &tokio::runtime::Runtime,
     validator: &Arc<V>,
     token: String,
-) -> mpsc::Receiver<bool> {
+) -> mpsc::Receiver<Result<String, IdentityRejection>> {
     let validator = Arc::clone(validator);
     let (sender, receiver) = mpsc::channel();
     runtime.spawn(async move {
-        let validated = validator.validate(&AccessToken::new(token), None, at(NOW));
-        let _ = sender.send(validated.is_ok());
+        let token = AccessToken::new(token);
+        let validated = validator
+            .validate_awaiting(&token, None, at(NOW))
+            .await
+            .map(|validated| validated.identity.issuer_id.as_str().to_owned());
+        let _ = sender.send(validated);
     });
     receiver
 }
 
 #[test]
+fn idn_4_6_a_thousand_requests_waiting_for_one_refresh_hold_no_thread() {
+    let rotated = json!({"keys": [ed25519(9).jwk("rotated-1")]});
+    let (validator, issuer, started, holding) = validator_with_held_issuer(&rotated);
+    let runtime = small_runtime();
+    let _opened_at_the_end = OpenAtTheEnd(Arc::clone(&issuer));
+    let company = company_token(&claims());
+    for (token, issuer_id) in [(company.clone(), "company"), (partner_token(), "partners")] {
+        let first = validate_in_task(&runtime, &validator, token).recv_timeout(HELD);
+        assert_eq!(first, Ok(Ok(issuer_id.to_owned())));
+    }
+    holding.start();
+    let waiting: Vec<_> = (0..1000)
+        .map(|_| validate_in_task(&runtime, &validator, unknown_key_token("rotated-1")))
+        .collect();
+    started.recv_timeout(HELD).unwrap();
+    for (token, issuer_id) in [(company, "company"), (partner_token(), "partners")] {
+        let answered = validate_in_task(&runtime, &validator, token).recv_timeout(PROMPT);
+        assert_eq!(answered, Ok(Ok(issuer_id.to_owned())));
+    }
+    issuer.gate.open();
+    for waited in waiting {
+        assert_eq!(waited.recv_timeout(HELD), Ok(Ok("company".to_owned())));
+    }
+    assert_eq!(issuer.exchanges.load(Ordering::SeqCst), 1);
+}
+
+#[test]
 fn idn_4_6_an_introspection_does_not_delay_a_request_that_needs_none() {
     let (validator, issuer, started) = introspecting_validator();
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(1)
-        .enable_all()
-        .build()
-        .unwrap();
+    let runtime = small_runtime();
+    let _opened_at_the_end = OpenAtTheEnd(Arc::clone(&issuer));
     let introspected = validate_in_task(&runtime, &validator, company_token(&claims()));
     started.recv_timeout(HELD).unwrap();
     let unintrospected = validate_in_task(&runtime, &validator, partner_token());
@@ -345,9 +395,12 @@ fn idn_4_6_an_introspection_does_not_delay_a_request_that_needs_none() {
     issuer.gate.open();
     assert_eq!(
         answered,
-        Ok(true),
+        Ok(Ok("partners".to_owned())),
         "the request that needs no introspection is answered while the other waits"
     );
-    assert_eq!(introspected.recv_timeout(HELD), Ok(true));
+    assert_eq!(
+        introspected.recv_timeout(HELD),
+        Ok(Ok("company".to_owned()))
+    );
     assert_eq!(issuer.exchanges.load(Ordering::SeqCst), 1);
 }

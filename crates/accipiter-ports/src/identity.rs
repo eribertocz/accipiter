@@ -26,7 +26,7 @@ pub use resulting::{Identity, UserType, ValidatedIdentity};
 pub use scope::Scope;
 pub use sink::{EventSink, IdentityRecord};
 
-use crate::UtcTimestamp;
+use crate::{PortFuture, UtcTimestamp};
 
 /// Validates access tokens.
 ///
@@ -49,4 +49,23 @@ pub trait TokenValidator: Send + Sync {
         proof: Option<&ProofContext>,
         now: UtcTimestamp,
     ) -> Result<ValidatedIdentity, IdentityRejection>;
+
+    /// [`TokenValidator::validate`], for a caller that serves other requests at the same time:
+    /// an exchange with an issuer is awaited, and the wait holds no thread, so it delays only
+    /// the requests that need that exchange (IDN-4.6).
+    ///
+    /// By default it runs [`TokenValidator::validate`], which suits a validator that never
+    /// waits for an issuer.
+    ///
+    /// # Errors
+    ///
+    /// As [`TokenValidator::validate`].
+    fn validate_awaiting<'a>(
+        &'a self,
+        token: &'a AccessToken,
+        proof: Option<&'a ProofContext>,
+        now: UtcTimestamp,
+    ) -> PortFuture<'a, Result<ValidatedIdentity, IdentityRejection>> {
+        Box::pin(std::future::ready(self.validate(token, proof, now)))
+    }
 }

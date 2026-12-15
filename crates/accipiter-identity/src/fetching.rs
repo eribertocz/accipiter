@@ -17,4 +17,4 @@ pub(crate) use document::{FetchFailure, fetch_document};
 pub(crate) use form::post_form;
 pub use hyper_transport::{HyperTransport, HyperTransportError};
 pub use transport::{FetchLimits, FormPost, HttpsResponse, HttpsTransport, TransportFailure};
-pub(crate) use waiting::off_the_async_threads;
+pub(crate) use waiting::on_blocking_thread;

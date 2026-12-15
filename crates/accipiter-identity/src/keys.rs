@@ -6,6 +6,7 @@
 pub(crate) mod discovery;
 mod fetched_source;
 mod freshness;
+mod issuer_cache;
 mod jwk;
 mod key_set;
 mod source;
