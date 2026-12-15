@@ -83,6 +83,7 @@ impl QueryPath {
         match self
             .identity
             .authenticate_exactly(&received.request_id, origin, presented)
+            .await
         {
             Ok(identity) => Ok(identity),
             Err(refused) => {

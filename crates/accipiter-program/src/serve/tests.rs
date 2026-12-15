@@ -19,6 +19,7 @@ use super::*;
 mod administration;
 mod connect;
 mod end_to_end;
+mod issuers;
 mod key_reuse;
 mod time_zones;
 mod tls;
@@ -140,17 +141,14 @@ fn launch(configuration: Configuration) -> Running {
     launch_with(configuration, telemetry.dispatch().clone())
 }
 
-/// Launches `serve` with `dispatch` as the subscriber of its thread.
+/// Launches `serve` on its runtime, with `dispatch` as the subscriber of its threads.
 fn launch_with(configuration: Configuration, dispatch: tracing::Dispatch) -> Running {
     let stop = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&stop);
     let (sender, receiver) = mpsc::channel();
     let thread = std::thread::spawn(move || {
         let _subscriber = tracing::dispatcher::set_default(&dispatch);
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
+        let runtime = runtime(&dispatch).unwrap();
         runtime.block_on(async move {
             let worker = PathBuf::from("accipiter-worker");
             let door = start_serving(configuration, Arc::new(Publications::new()), None, worker)

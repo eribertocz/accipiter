@@ -12,12 +12,13 @@ mod response;
 pub use request::ClientSecret;
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use accipiter_contracts::telemetry::METRIC_TARGET;
-use accipiter_ports::{Clock, IdentityRejection, IssuerId, UtcTimestamp};
+use accipiter_ports::{Clock, IdentityRejection, IssuerId, PortFuture, UtcTimestamp};
 
 use crate::configuration::{IdentitySettings, IssuerSettings};
-use crate::fetching::{DevelopmentMode, HttpsTransport, post_form};
+use crate::fetching::{DevelopmentMode, FormPost, HttpsTransport, on_blocking_thread, post_form};
 use cache::{AnswerCache, token_key};
 use request::{BasicAuthorization, form};
 
@@ -36,6 +37,25 @@ pub trait Introspection: Send + Sync {
         expires_at: UtcTimestamp,
         now: UtcTimestamp,
     ) -> Result<(), IdentityRejection>;
+
+    /// [`Introspection::check`], for a caller that serves other requests at the same time: the
+    /// exchange with the issuer is awaited without holding a thread (IDN-4.6). By default it
+    /// runs [`Introspection::check`], which suits an introspection that calls no issuer.
+    ///
+    /// # Errors
+    ///
+    /// As [`Introspection::check`].
+    fn check_awaiting<'a>(
+        &'a self,
+        issuer: &'a IssuerSettings,
+        token: &'a str,
+        expires_at: UtcTimestamp,
+        now: UtcTimestamp,
+    ) -> PortFuture<'a, Result<(), IdentityRejection>> {
+        Box::pin(std::future::ready(
+            self.check(issuer, token, expires_at, now),
+        ))
+    }
 }
 
 /// Calls no introspection endpoint: the token is checked by IDN-3 alone, as the permission
@@ -70,13 +90,28 @@ struct Endpoint {
 /// An answer is kept in memory for `cache_seconds`, never past the `exp` of the token, keyed by
 /// the SHA-256 of the token (IDN-9.2, IDN-9.5). Every time comes from the injected clock
 /// (ENG-4.2). A failure is counted in `accipiter_issuer_failures_total` with
-/// `kind = introspection` (OPS-5.4).
+/// `kind = introspection` (OPS-5.4). Through [`Introspection::check_awaiting`], the exchange
+/// runs on a blocking thread and the request awaits it without holding a thread (IDN-4.6).
 #[derive(Debug)]
 pub struct Introspector<T, C> {
     endpoints: BTreeMap<IssuerId, Endpoint>,
+    exchange: Arc<Exchange<T, C>>,
+}
+
+/// How the introspector talks to the issuers: the transport, the clock and the mode.
+#[derive(Debug)]
+struct Exchange<T, C> {
     transport: T,
     clock: C,
     mode: DevelopmentMode,
+}
+
+impl<T: HttpsTransport, C: Clock> Exchange<T, C> {
+    /// Posts `posted` to `address`: whether the token is active, `None` when there is no answer.
+    fn ask(&self, address: &str, posted: &FormPost) -> Option<bool> {
+        let body = post_form(&self.transport, &self.clock, self.mode, address, posted).ok()?;
+        response::active(&body)
+    }
 }
 
 /// Records a failed introspection of a token of `issuer` as the metric
@@ -90,6 +125,26 @@ fn record_failure(issuer: &IssuerId) {
         kind = "introspection",
         value = 1_u64
     );
+}
+
+/// What a check does after the answers kept in memory.
+enum Lookup<'a> {
+    /// The issuer declares no introspection, or the answer is known.
+    Decided(Result<(), IdentityRejection>),
+    /// The endpoint must be asked with this form.
+    Ask(&'a Endpoint, FormPost),
+}
+
+/// The result of `active`, the answer for `token` (IDN-9.1); `None`, no answer (IDN-9.3).
+fn verdict(issuer: &IssuerId, active: Option<bool>) -> Result<(), IdentityRejection> {
+    match active {
+        Some(true) => Ok(()),
+        Some(false) => Err(IdentityRejection::TokenInactive),
+        None => {
+            record_failure(issuer);
+            Err(IdentityRejection::IntrospectionUnavailable)
+        }
+    }
 }
 
 impl<T: HttpsTransport, C: Clock> Introspector<T, C> {
@@ -122,29 +177,50 @@ impl<T: HttpsTransport, C: Clock> Introspector<T, C> {
             .collect();
         Self {
             endpoints,
-            transport,
-            clock,
-            mode,
+            exchange: Arc::new(Exchange {
+                transport,
+                clock,
+                mode,
+            }),
         }
     }
 
-    /// Asks `endpoint` about `token`: `None` when it gives no answer.
-    fn ask(&self, endpoint: &Endpoint, token: &str) -> Option<bool> {
-        let authorization = endpoint.authorization.as_ref()?;
-        let posted = form(authorization, token);
-        let body = post_form(
-            &self.transport,
-            &self.clock,
-            self.mode,
-            &endpoint.address,
-            &posted,
-        )
-        .ok()?;
-        response::active(&body)
+    /// What checking `token` of `issuer` at `now` needs: nothing more, or a call.
+    fn look_up(&self, issuer: &IssuerSettings, token: &str, now: UtcTimestamp) -> Lookup<'_> {
+        if issuer.introspection.is_none() {
+            return Lookup::Decided(Ok(()));
+        }
+        let Some(endpoint) = self.endpoints.get(issuer.id()) else {
+            return Lookup::Decided(verdict(issuer.id(), None));
+        };
+        if let Some(active) = endpoint.answers.answer(&token_key(token), now) {
+            return Lookup::Decided(verdict(issuer.id(), Some(active)));
+        }
+        match &endpoint.authorization {
+            Some(authorization) => Lookup::Ask(endpoint, form(authorization, token)),
+            None => Lookup::Decided(verdict(issuer.id(), None)),
+        }
+    }
+
+    /// Keeps the answer `active` of `endpoint` for `token` and gives its result.
+    fn conclude(
+        issuer: &IssuerSettings,
+        endpoint: &Endpoint,
+        token: &str,
+        active: Option<bool>,
+        expires_at: UtcTimestamp,
+        now: UtcTimestamp,
+    ) -> Result<(), IdentityRejection> {
+        if let Some(active) = active {
+            endpoint
+                .answers
+                .keep(token_key(token), active, now, expires_at);
+        }
+        verdict(issuer.id(), active)
     }
 }
 
-impl<T: HttpsTransport, C: Clock> Introspection for Introspector<T, C> {
+impl<T: HttpsTransport + 'static, C: Clock + 'static> Introspection for Introspector<T, C> {
     fn check(
         &self,
         issuer: &IssuerSettings,
@@ -152,26 +228,34 @@ impl<T: HttpsTransport, C: Clock> Introspection for Introspector<T, C> {
         expires_at: UtcTimestamp,
         now: UtcTimestamp,
     ) -> Result<(), IdentityRejection> {
-        if issuer.introspection.is_none() {
-            return Ok(());
+        match self.look_up(issuer, token, now) {
+            Lookup::Decided(result) => result,
+            Lookup::Ask(endpoint, posted) => {
+                let active = self.exchange.ask(&endpoint.address, &posted);
+                Self::conclude(issuer, endpoint, token, active, expires_at, now)
+            }
         }
-        let Some(endpoint) = self.endpoints.get(issuer.id()) else {
-            record_failure(issuer.id());
-            return Err(IdentityRejection::IntrospectionUnavailable);
-        };
-        let key = token_key(token);
-        let kept = endpoint.answers.answer(&key, now);
-        let Some(active) = kept.or_else(|| self.ask(endpoint, token)) else {
-            record_failure(issuer.id());
-            return Err(IdentityRejection::IntrospectionUnavailable);
-        };
-        if kept.is_none() {
-            endpoint.answers.keep(key, active, now, expires_at);
-        }
-        if active {
-            Ok(())
-        } else {
-            Err(IdentityRejection::TokenInactive)
-        }
+    }
+
+    fn check_awaiting<'a>(
+        &'a self,
+        issuer: &'a IssuerSettings,
+        token: &'a str,
+        expires_at: UtcTimestamp,
+        now: UtcTimestamp,
+    ) -> PortFuture<'a, Result<(), IdentityRejection>> {
+        Box::pin(async move {
+            match self.look_up(issuer, token, now) {
+                Lookup::Decided(result) => result,
+                Lookup::Ask(endpoint, posted) => {
+                    let exchange = Arc::clone(&self.exchange);
+                    let address = endpoint.address.clone();
+                    let active = on_blocking_thread(move || exchange.ask(&address, &posted))
+                        .await
+                        .flatten();
+                    Self::conclude(issuer, endpoint, token, active, expires_at, now)
+                }
+            }
+        })
     }
 }

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use accipiter_contracts::canonical::canonical_json;
 use accipiter_ports::{
     AccessToken, DevelopmentIssueFailed, DevelopmentToken, DevelopmentTokenIssuer,
-    DevelopmentTokenRequest, IssuerId, Randomness, UtcTimestamp,
+    DevelopmentTokenRequest, IssuerId, PortFuture, Randomness, UtcTimestamp,
 };
 use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 use serde_json::{Map, Value, json};
@@ -181,6 +181,26 @@ impl<S: KeySource> KeySource for DevelopmentKeySource<S> {
             return Ok(Arc::clone(&self.keys));
         }
         self.inner.keys_after_unknown_key(issuer)
+    }
+
+    fn keys_awaiting<'a>(
+        &'a self,
+        issuer: &'a IssuerId,
+    ) -> PortFuture<'a, Result<Arc<KeySet>, KeysUnavailable>> {
+        if *issuer == self.id {
+            return Box::pin(std::future::ready(Ok(Arc::clone(&self.keys))));
+        }
+        self.inner.keys_awaiting(issuer)
+    }
+
+    fn keys_after_unknown_key_awaiting<'a>(
+        &'a self,
+        issuer: &'a IssuerId,
+    ) -> PortFuture<'a, Result<Arc<KeySet>, KeysUnavailable>> {
+        if *issuer == self.id {
+            return Box::pin(std::future::ready(Ok(Arc::clone(&self.keys))));
+        }
+        self.inner.keys_after_unknown_key_awaiting(issuer)
     }
 }
 

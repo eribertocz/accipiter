@@ -192,33 +192,50 @@ fn telemetry(endpoint: Option<&OtlpEndpoint>) -> Result<Telemetry, ServeFailure>
 fn serve_until_signal(configuration: Configuration) -> Result<(), ServeFailure> {
     let main = std::env::current_exe().map_err(|_| ServeFailure::WorkerMissing)?;
     let worker = data::worker_program(&main)?;
-    tokio::runtime::Builder::new_current_thread()
+    let dispatch = tracing::dispatcher::get_default(Clone::clone);
+    runtime(&dispatch).and_then(|runtime| {
+        runtime.block_on(async {
+            let catalog = publication::open_catalog(
+                &configuration.mergus,
+                configuration.secrets_directory.as_deref(),
+                Arc::new(SystemClock::new()),
+            )?;
+            let adoption = publication::AdoptionSource {
+                catalog,
+                environment: configuration.mergus.environment.clone(),
+                interval: configuration.mergus.poll_interval,
+            };
+            let publications = Arc::new(Publications::new());
+            let door = start_serving(configuration, publications, Some(adoption), worker).await?;
+            until_stopped(door, async {
+                tokio::signal::ctrl_c()
+                    .await
+                    .map_err(|_| ServeFailure::Signal)
+            })
+            .await
+        })
+    })
+}
+
+/// The runtime of `serve`: several threads, so that a request that waits for an issuer holds
+/// no other request, and the health checks never wait for an issuer (IDN-4.6). The identity
+/// component waits for each exchange off the asynchronous threads. Every thread of the runtime
+/// has `dispatch` as its subscriber, as the thread that starts it does (OPS-5.1).
+///
+/// # Errors
+///
+/// [`ServeFailure::Runtime`] when the runtime cannot be created.
+fn runtime(dispatch: &tracing::Dispatch) -> Result<tokio::runtime::Runtime, ServeFailure> {
+    let dispatch = dispatch.clone();
+    tokio::runtime::Builder::new_multi_thread()
         .enable_all()
+        .on_thread_start(move || {
+            // The default must last as long as the thread, which outlives this closure: the
+            // guard is not dropped, and the default ends with the thread.
+            std::mem::forget(tracing::dispatcher::set_default(&dispatch));
+        })
         .build()
         .map_err(|_| ServeFailure::Runtime)
-        .and_then(|runtime| {
-            runtime.block_on(async {
-                let catalog = publication::open_catalog(
-                    &configuration.mergus,
-                    configuration.secrets_directory.as_deref(),
-                    Arc::new(SystemClock::new()),
-                )?;
-                let adoption = publication::AdoptionSource {
-                    catalog,
-                    environment: configuration.mergus.environment.clone(),
-                    interval: configuration.mergus.poll_interval,
-                };
-                let publications = Arc::new(Publications::new());
-                let door =
-                    start_serving(configuration, publications, Some(adoption), worker).await?;
-                until_stopped(door, async {
-                    tokio::signal::ctrl_c()
-                        .await
-                        .map_err(|_| ServeFailure::Signal)
-                })
-                .await
-            })
-        })
 }
 
 /// Builds the real components over the places and the publication offered `publications`,

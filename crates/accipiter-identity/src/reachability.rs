@@ -11,7 +11,7 @@ use crate::keys::{FetchedKeySource, KeySource};
 /// fetched with `transport` and hold at least one usable key, as the validator fetches them.
 /// The test issuer of development mode is not listed: its keys live in the process (IDN-12.5).
 /// Nothing is kept and nothing is written.
-pub fn issuer_reachability<T: HttpsTransport, C: Clock>(
+pub fn issuer_reachability<T: HttpsTransport + 'static, C: Clock + 'static>(
     settings: &IdentitySettings,
     transport: T,
     clock: C,
