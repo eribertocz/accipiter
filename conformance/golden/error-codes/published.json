@@ -512,7 +512,7 @@
   "v0.2.0": [
     {
       "code": "ACC_ADM_CONFIG_INVALID",
-      "class": "`invalid_request`; Event (no error to the client)",
+      "class": "`invalid_request`",
       "message": "The configuration is invalid."
     },
     {
@@ -549,7 +549,7 @@
     },
     {
       "code": "ACC_ADM_USAGE_INVALID",
-      "class": "`invalid_request`; Event (no error to the client)",
+      "class": "`invalid_request`",
       "message": "The command line is invalid."
     },
     {
@@ -570,7 +570,7 @@
     },
     {
       "code": "ACC_API_METHOD_NOT_ALLOWED",
-      "class": "Event (no error to the client); `invalid_request` (405)",
+      "class": "`invalid_request` (405)",
       "message": "The method is not allowed for this path."
     },
     {
@@ -579,22 +579,22 @@
     },
     {
       "code": "ACC_API_NOT_FOUND",
-      "class": "Event (no error to the client); `not_found`",
+      "class": "`not_found`",
       "message": "The path does not exist."
     },
     {
       "code": "ACC_API_ORIGIN_NOT_ALLOWED",
-      "class": "Event (no error to the client); `forbidden`",
+      "class": "`forbidden`",
       "message": "The origin of the request is not allowed."
     },
     {
       "code": "ACC_API_UNKNOWN_PARAMETER",
-      "class": "Event (no error to the client); `invalid_request`",
+      "class": "`invalid_request`",
       "message": "The request has an unknown parameter."
     },
     {
       "code": "ACC_API_UNSUPPORTED_MEDIA_TYPE",
-      "class": "Event (no error to the client); `invalid_request` (415)",
+      "class": "`invalid_request` (415)",
       "message": "The request body must be application/json in UTF-8."
     },
     {
@@ -727,7 +727,7 @@
     },
     {
       "code": "ACC_IDN_DEV_REQUEST_INVALID",
-      "class": "Event (no error to the client); `invalid_request`",
+      "class": "`invalid_request`",
       "message": "The request for a development token is invalid."
     },
     {
@@ -756,7 +756,7 @@
     },
     {
       "code": "ACC_IDN_SCOPE_INSUFFICIENT",
-      "class": "Event (no error to the client); 403 `insufficient_scope`",
+      "class": "403 `insufficient_scope`",
       "message": "The access token does not have the required scope."
     },
     {
@@ -781,7 +781,7 @@
     },
     {
       "code": "ACC_IDN_TOKEN_INVALID",
-      "class": "Event (no error to the client); 401 `invalid_token`: the only code the client receives for an invalid token",
+      "class": "401 `invalid_token`: the only code the client receives for an invalid token",
       "message": "The access token is not valid."
     },
     {
@@ -798,7 +798,7 @@
     },
     {
       "code": "ACC_IDN_TOKEN_MISSING",
-      "class": "Event (no error to the client); 401, without `error`",
+      "class": "401, without `error`",
       "message": "An access token is required."
     },
     {
@@ -815,12 +815,12 @@
     },
     {
       "code": "ACC_IDN_TOO_MANY_FAILURES",
-      "class": "Event (no error to the client); 429",
+      "class": "429",
       "message": "Too many invalid access tokens. Try again later."
     },
     {
       "code": "ACC_INTERNAL",
-      "class": "Event (no error to the client); `internal`",
+      "class": "`internal`",
       "message": "An unexpected error occurred."
     },
     {
@@ -913,7 +913,7 @@
     },
     {
       "code": "ACC_NOT_YET_AVAILABLE",
-      "class": "Event (no error to the client); `not_implemented`",
+      "class": "`not_implemented`",
       "message": "This function is not available in this version."
     },
     {
