@@ -2,7 +2,10 @@
 
 use accipiter_ports::{Clock, MonotonicInstant};
 
-use super::{DevelopmentMode, FetchLimits, HttpsResponse, HttpsTransport, TransportFailure};
+use super::{
+    DevelopmentMode, FetchLimits, HttpsResponse, HttpsTransport, TransportFailure,
+    off_the_async_threads,
+};
 
 /// The only status code whose body is read.
 const OK: u16 = 200;
@@ -37,7 +40,8 @@ pub(crate) enum FetchFailure {
 /// Requests `address` with the limits of IDN-4.4.
 ///
 /// The limits are checked here as well as in the transport, so that they hold whatever the
-/// transport does; the time is measured with the injected clock (ENG-4.2).
+/// transport does; the time is measured with the injected clock (ENG-4.2). The exchange is
+/// waited for off the asynchronous threads (IDN-4.6).
 pub(crate) fn fetch_document<T: HttpsTransport, C: Clock>(
     transport: &T,
     clock: &C,
@@ -49,8 +53,7 @@ pub(crate) fn fetch_document<T: HttpsTransport, C: Clock>(
     }
     let limits = FetchLimits::ISSUER;
     let start = clock.now_monotonic();
-    let response = transport
-        .get(address, limits)
+    let response = off_the_async_threads(|| transport.get(address, limits))
         .map_err(FetchFailure::Transport)?;
     let (cache_control, body) = checked(clock, start, limits, response)?.into_parts();
     Ok(FetchedDocument {

@@ -1,7 +1,7 @@
 //! The keys of the issuers, fetched over HTTPS and kept in memory (IDN-2.4, IDN-4).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use accipiter_contracts::telemetry::METRIC_TARGET;
@@ -12,7 +12,9 @@ use super::freshness::{MAXIMUM_AGE, REFRESH_ATTEMPT_INTERVAL, freshness};
 use super::{KeySet, KeySource, KeysUnavailable};
 use crate::algorithm::Algorithm;
 use crate::configuration::IdentitySettings;
-use crate::fetching::{DevelopmentMode, FetchFailure, HttpsTransport, fetch_document};
+use crate::fetching::{
+    DevelopmentMode, FetchFailure, HttpsTransport, fetch_document, off_the_async_threads,
+};
 
 /// Keys received from an issuer.
 #[derive(Debug)]
@@ -27,6 +29,9 @@ struct StoredKeys {
 struct CachedKeys {
     stored: Option<StoredKeys>,
     last_attempt: Option<MonotonicInstant>,
+    /// Whether a refresh is in progress: the requests that need one wait for it instead of
+    /// starting another (IDN-4.6).
+    refreshing: bool,
 }
 
 impl CachedKeys {
@@ -62,6 +67,42 @@ struct IssuerKeys {
     location: KeyLocation,
     algorithms: BTreeSet<Algorithm>,
     cache: Mutex<CachedKeys>,
+    /// Signalled when a refresh ends.
+    refreshed: Condvar,
+}
+
+impl IssuerKeys {
+    /// The cache, locked. It is never held during an exchange with the issuer (IDN-4.6).
+    fn lock(&self) -> MutexGuard<'_, CachedKeys> {
+        self.cache.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Waits, off the asynchronous threads, until the refresh in progress ends, and returns the
+    /// keys it left: the new ones, or after a failure the stored ones still within their
+    /// maximum age (IDN-4.2, IDN-4.6).
+    fn after_refresh<C: Clock>(
+        &self,
+        cached: MutexGuard<'_, CachedKeys>,
+        clock: &C,
+    ) -> Result<Arc<KeySet>, KeysUnavailable> {
+        let cached = off_the_async_threads(|| {
+            self.refreshed
+                .wait_while(cached, |cached| cached.refreshing)
+                .unwrap_or_else(PoisonError::into_inner)
+        });
+        cached.usable(clock.now_monotonic())
+    }
+}
+
+/// A refresh in progress. However it ends, dropping it marks the refresh as ended and wakes the
+/// requests that wait for it.
+struct RefreshInProgress<'a>(&'a IssuerKeys);
+
+impl Drop for RefreshInProgress<'_> {
+    fn drop(&mut self) {
+        self.0.lock().refreshing = false;
+        self.0.refreshed.notify_all();
+    }
 }
 
 /// Fetches the keys of the trusted issuers and keeps them in memory (IDN-4).
@@ -70,6 +111,11 @@ struct IssuerKeys {
 /// failed refresh keeps the stored keys while they are within 24 hours of their fetch, and the
 /// next attempt waits at least 30 seconds, whatever the traffic. Every time
 /// comes from the injected clock (ENG-4.2).
+///
+/// An exchange holds only the requests that need it (IDN-4.6): the cache of an issuer is not
+/// locked during an exchange, so a token whose keys are fresh is validated while a refresh is in
+/// progress, and a request that needs a refresh already in progress waits for that one exchange
+/// instead of starting another. The wait happens off the asynchronous threads.
 #[derive(Debug)]
 pub struct FetchedKeySource<T, C> {
     issuers: BTreeMap<IssuerId, IssuerKeys>,
@@ -105,6 +151,7 @@ impl<T: HttpsTransport, C: Clock> FetchedKeySource<T, C> {
                     location: KeyLocation::new(issuer.issuer(), issuer.jwks_uri()),
                     algorithms: issuer.algorithms.clone(),
                     cache: Mutex::new(CachedKeys::default()),
+                    refreshed: Condvar::new(),
                 };
                 (issuer.id().clone(), keys)
             })
@@ -152,58 +199,70 @@ impl<T: HttpsTransport, C: Clock> FetchedKeySource<T, C> {
         })
     }
 
-    /// Refreshes the keys of `issuer`; on failure, the stored keys still within their maximum
-    /// age (IDN-4.2).
+    /// Refreshes the keys of `issuer` as the one exchange of this refresh, with the cache
+    /// unlocked during the exchange; on failure, the stored keys still within their maximum age
+    /// (IDN-4.2, IDN-4.6).
     fn refresh(
         &self,
         issuer: &IssuerKeys,
-        cached: &mut CachedKeys,
+        mut cached: MutexGuard<'_, CachedKeys>,
         now: MonotonicInstant,
     ) -> Result<Arc<KeySet>, KeysUnavailable> {
         cached.last_attempt = Some(now);
-        if let Ok(stored) = self.fetch(issuer, now) {
+        cached.refreshing = true;
+        drop(cached);
+        let in_progress = RefreshInProgress(issuer);
+        let fetched = self.fetch(issuer, now);
+        let mut cached = issuer.lock();
+        let keys = if let Ok(stored) = fetched {
             let keys = Arc::clone(&stored.keys);
             cached.stored = Some(stored);
             Ok(keys)
         } else {
             record_key_failure(&issuer.id);
             cached.usable(now)
-        }
+        };
+        drop(cached);
+        drop(in_progress);
+        keys
     }
 
-    /// Runs `action` on the cache of the issuer `issuer`, at the current instant.
-    fn with_cache(
+    /// The keys of `issuer` and its locked cache.
+    fn cache_of(
         &self,
         issuer: &IssuerId,
-        action: impl FnOnce(
-            &IssuerKeys,
-            &mut CachedKeys,
-            MonotonicInstant,
-        ) -> Result<Arc<KeySet>, KeysUnavailable>,
-    ) -> Result<Arc<KeySet>, KeysUnavailable> {
+    ) -> Result<(&IssuerKeys, MutexGuard<'_, CachedKeys>), KeysUnavailable> {
         let keys = self.issuers.get(issuer).ok_or(KeysUnavailable)?;
-        let mut cached = keys.cache.lock().unwrap_or_else(PoisonError::into_inner);
-        action(keys, &mut cached, self.clock.now_monotonic())
+        Ok((keys, keys.lock()))
     }
 }
 
 impl<T: HttpsTransport, C: Clock> KeySource for FetchedKeySource<T, C> {
     fn keys(&self, issuer: &IssuerId) -> Result<Arc<KeySet>, KeysUnavailable> {
-        self.with_cache(issuer, |keys, cached, now| match cached.fresh(now) {
-            Some(fresh) => Ok(fresh),
-            None if cached.may_attempt_refresh(now) => self.refresh(keys, cached, now),
-            None => cached.usable(now),
-        })
+        let (keys, cached) = self.cache_of(issuer)?;
+        let now = self.clock.now_monotonic();
+        if let Some(fresh) = cached.fresh(now) {
+            return Ok(fresh);
+        }
+        if cached.refreshing {
+            keys.after_refresh(cached, &self.clock)
+        } else if cached.may_attempt_refresh(now) {
+            self.refresh(keys, cached, now)
+        } else {
+            cached.usable(now)
+        }
     }
 
     fn keys_after_unknown_key(&self, issuer: &IssuerId) -> Result<Arc<KeySet>, KeysUnavailable> {
-        self.with_cache(issuer, |keys, cached, now| {
-            if cached.may_attempt_refresh(now) {
-                self.refresh(keys, cached, now)
-            } else {
-                cached.usable(now)
-            }
-        })
+        let (keys, cached) = self.cache_of(issuer)?;
+        let now = self.clock.now_monotonic();
+        if cached.refreshing {
+            keys.after_refresh(cached, &self.clock)
+        } else if cached.may_attempt_refresh(now) {
+            self.refresh(keys, cached, now)
+        } else {
+            cached.usable(now)
+        }
     }
 }
 
