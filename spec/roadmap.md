@@ -84,7 +84,7 @@ manifest contract and examples, read at that tag or commit (TST-3.5).
 | Accipiter version | Menura | Mergus | Status (2026-12-13) |
 |---|---|---|---|
 | 0.3.x | 1.2.2 (DuckDB 2.0.0) | Commit `d69708fd`, manifest contract 1.0.0 | Released (0.3.1) |
-| 0.4.0 | 1.5.0 (DuckDB 2.0.1) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 (`catalogs[].data_path`) | Mergus: the commit of v0.7.0 is fixed and its tag is pending, so 0.4.0 pins the commit now (decision 0105). Menura: not published yet. If one is not published before the freeze, 0.4.0 keeps the version of 0.3.x for it and the update moves to 0.5.0 (RDM-5.1) |
+| 0.4.0 | 1.5.0 (DuckDB 2.0.1) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 (`catalogs[].data_path`) | Mergus: 0.4.0 pins the commit of v0.7.0 (decision 0105); the tag v0.7.0 is published on that commit (checked on 2026-12-15). Menura: not published yet. If one is not published before the freeze, 0.4.0 keeps the version of 0.3.x for it and the update moves to 0.5.0 (RDM-5.1) |
 | 0.5.0 and later | Set when the version is planned | Set when the version is planned | — |
 
 What each version needs from them:

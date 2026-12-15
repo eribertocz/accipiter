@@ -273,13 +273,13 @@ fn idn_11_7_21_invalid_tokens_from_21_ipv6_addresses_of_one_64_are_braked() {
     for host in 0..20 {
         let rejected = fixture
             .path
-            .authenticate(&request, address(host), header("forged"));
+            .authenticate_now(&request, address(host), header("forged"));
         assert_eq!(rejected.unwrap_err(), AuthenticationFailure::TokenInvalid);
     }
     fixture.clock.advance(Duration::from_millis(1_500));
     let braked = fixture
         .path
-        .authenticate(&request, address(20), header("forged"));
+        .authenticate_now(&request, address(20), header("forged"));
     assert_eq!(
         braked.unwrap_err(),
         AuthenticationFailure::TooManyFailures {
@@ -290,7 +290,7 @@ fn idn_11_7_21_invalid_tokens_from_21_ipv6_addresses_of_one_64_are_braked() {
     assert!(
         fixture
             .path
-            .authenticate(&request, other_network, header(VALID))
+            .authenticate_now(&request, other_network, header(VALID))
             .is_ok()
     );
 }
@@ -304,18 +304,18 @@ fn idn_11_7_ipv4_mapped_addresses_are_braked_as_their_ipv4_address() {
         for _ in 0..20 {
             let _ = fixture
                 .path
-                .authenticate(&request, mapped(1), header("forged"));
+                .authenticate_now(&request, mapped(1), header("forged"));
         }
         fixture.clock.advance(Duration::from_millis(1_500));
         assert!(
             fixture
                 .path
-                .authenticate(&request, mapped(2), header(VALID))
+                .authenticate_now(&request, mapped(2), header(VALID))
                 .is_ok()
         );
         let braked = fixture
             .path
-            .authenticate(&request, twenty_first, header("forged"));
+            .authenticate_now(&request, twenty_first, header("forged"));
         assert_eq!(
             braked.unwrap_err(),
             AuthenticationFailure::TooManyFailures {
