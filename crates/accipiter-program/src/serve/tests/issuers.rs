@@ -136,3 +136,98 @@ fn idn_4_6_an_issuer_that_does_not_answer_holds_neither_other_tokens_nor_healthz
     );
     running.stop();
 }
+
+/// The requests held by the silent issuer in the flood test: more than the 512 blocking threads
+/// of the runtime, so a request that held a thread while it waits would stop the others.
+const FLOOD: usize = 1000;
+
+/// The requests sent on one HTTP/2 connection: fewer than the concurrent streams the door
+/// allows on one connection.
+const STREAMS_PER_CONNECTION: usize = 100;
+
+/// Sends [`FLOOD`] requests `GET /v1/admin/status` with tokens that name unknown keys of the
+/// issuer `silent`, over a few HTTP/2 connections with prior knowledge, from a thread of its
+/// own. The first channel tells when every request is sent; the second gives the status code
+/// of each.
+fn flood(address: SocketAddr) -> (mpsc::Receiver<()>, mpsc::Receiver<Vec<u16>>) {
+    let (sent_sender, sent) = mpsc::channel();
+    let (status_sender, statuses) = mpsc::channel();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async move {
+            let mut answers = Vec::new();
+            for connection in 0..FLOOD / STREAMS_PER_CONNECTION {
+                let stream = tokio::net::TcpStream::connect(address).await.unwrap();
+                let (sender, link) = hyper::client::conn::http2::handshake(
+                    hyper_util::rt::TokioExecutor::new(),
+                    hyper_util::rt::TokioIo::new(stream),
+                )
+                .await
+                .unwrap();
+                tokio::spawn(link);
+                for stream in 0..STREAMS_PER_CONNECTION {
+                    let kid = format!("flood-{connection}-{stream}");
+                    let request = hyper::Request::get(format!("http://{address}/v1/admin/status"))
+                        .header(
+                            "authorization",
+                            format!("Bearer {}", unknown_key_token(&kid)),
+                        )
+                        .body(String::new())
+                        .unwrap();
+                    let mut sender = sender.clone();
+                    answers.push(tokio::spawn(async move {
+                        sender.ready().await.unwrap();
+                        sender
+                            .send_request(request)
+                            .await
+                            .unwrap()
+                            .status()
+                            .as_u16()
+                    }));
+                }
+            }
+            tokio::task::yield_now().await;
+            let _ = sent_sender.send(());
+            let mut codes = Vec::new();
+            for answer in answers {
+                codes.push(answer.await.unwrap());
+            }
+            let _ = status_sender.send(codes);
+        });
+    });
+    (sent, statuses)
+}
+
+#[test]
+fn idn_4_6_a_thousand_requests_waiting_for_a_silent_issuer_hold_neither_other_tokens_nor_healthz() {
+    let silent = SilentIssuer::start();
+    let running = launch(configuration(
+        "silent-issuer-flood",
+        &with_silent_issuer(silent.address),
+    ));
+    let address = running.address.unwrap();
+    let development = development_token(address);
+    let (sent, statuses) = flood(address);
+    sent.recv_timeout(HELD).unwrap();
+    silent.connected.recv_timeout(HELD).unwrap();
+    let health = get_on_thread(address, "/healthz", None);
+    assert_eq!(
+        health.recv_timeout(PROMPT).as_deref(),
+        Ok("HTTP/1.1 200 OK")
+    );
+    let admitted = get_on_thread(address, "/v1/admin/status", Some(development));
+    let admitted = admitted.recv_timeout(PROMPT).unwrap();
+    assert!(admitted.starts_with("HTTP/1.1 501"), "{admitted}");
+    let statuses = statuses.recv_timeout(HELD).unwrap();
+    assert_eq!(statuses.len(), FLOOD);
+    assert!(statuses.iter().all(|status| *status == 401), "{statuses:?}");
+    assert_eq!(
+        silent.connections.load(Ordering::SeqCst),
+        1,
+        "the requests that need the same refresh wait for one exchange"
+    );
+    running.stop();
+}
