@@ -16,6 +16,7 @@ NOT_CONFIGURATION = {"engineering/conformance-suite.md"}
 RULE = re.compile(r"\*\*([A-Z]{3}-\d+(?:\.\d+[a-z]?)?)[.*]")
 RULE_ROW = re.compile(r"^\| \*{0,2}([A-Z]{3}-\d+(?:\.\d+[a-z]?)?)\*{0,2} \|", re.M)
 SECTION = re.compile(r"^## ([A-Z]{3}-\d+) (.+)$", re.M)
+RULE_LIST = re.compile(r"[A-Z]{3}-\d+(?:\.\d+[a-z]?)?(?:,? (?:and )?[A-Z]{3}-\d+(?:\.\d+[a-z]?)?)*")
 CODE = re.compile(r"`(ACC_[A-Z_]+)`")
 
 
@@ -75,6 +76,8 @@ def build_error_codes(files):
             found = CODE.findall(cells[0])
             if len(found) != 1 or cells[0] != f"`{found[0]}`":
                 continue
+            if len(cells) == 2 and not RULE_LIST.fullmatch(cells[1]):
+                continue  # A table of messages (ERR-1.10), not a table of codes.
             entry = codes.setdefault(found[0], {"rules": [], "classes": [], "files": []})
             entry["rules"].append(cells[1])
             entry["classes"].append(cells[2] if len(cells) > 2 else "Event (no error to the client)")
