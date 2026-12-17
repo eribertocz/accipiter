@@ -217,8 +217,9 @@ fn trust(inputs: &ReceiptInputs) -> Result<Trust, ReceiptError> {
     })
 }
 
-/// The column of a receipt: its name, label and description, and no unit, which no model of
-/// Menura 1.2.2 can declare (RCP-2.6).
+/// The column of a receipt: its name, label and description, and no unit. No column of a
+/// receipt has a unit until the Accipiter version that activates the `business` extension,
+/// even when the model declares one (RCP-2.6).
 fn column(meaning: ColumnMeaning) -> ReceiptColumn {
     ReceiptColumn {
         name: meaning.name,
