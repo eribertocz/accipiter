@@ -219,9 +219,7 @@ impl Replica {
                 .await;
             });
         });
-        let address = super::zz_measure::timed("in-test replica-start", || {
-            receiver.recv_timeout(START_LIMIT).unwrap()
-        });
+        let address = receiver.recv_timeout(START_LIMIT).unwrap();
         drop(starting);
         Self {
             address,
@@ -299,9 +297,7 @@ pub(super) fn serving(name: &str) -> Option<(Configuration, Arc<Publications>, P
     let mut configuration = configuration(name, DEVELOPMENT);
     configuration.startup.sources = BTreeSet::from([DATA_SOURCE.to_owned()]);
     let staged = publications(&model, Path::new("unused"));
-    let database = super::zz_measure::timed(&format!("in-test prepare {name}"), || {
-        prepare(&model, &configuration, &staged.state())
-    });
+    let database = prepare(&model, &configuration, &staged.state());
     Some((configuration, publications(&model, &database), worker))
 }
 
