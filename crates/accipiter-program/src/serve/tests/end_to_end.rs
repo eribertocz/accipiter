@@ -12,9 +12,9 @@ use std::collections::BTreeSet;
 use std::io::{Read as _, Write as _};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use accipiter_contracts::Timestamp;
@@ -164,6 +164,22 @@ fn prepare(model: &Path, configuration: &Configuration, state: &PublicationState
     database
 }
 
+/// How long a serve has to report its address.
+const START_LIMIT: Duration = Duration::from_secs(60);
+
+/// Held while a serve of these tests starts, so that one starts at a time.
+///
+/// A start launches one worker process to read the time zones and then each worker process of
+/// the lane, one after another, and each process writes, hashes and loads its extension files
+/// (EXD-3.5a). The test harness runs as many tests at once as the machine has processors, and
+/// starts launched together gain nothing from it: on the four processors of the macOS x86-64
+/// runner, one start alone took 6 seconds and each of four at once 22 to 25 seconds, more than a
+/// third of [`START_LIMIT`], which a slower runner exceeded (issue 326). One at a time, each
+/// start takes what it takes alone, whatever the number of tests, and the four take no longer
+/// together. A start that panics leaves the lock poisoned; the next one takes it all the same,
+/// so that only the test that failed fails.
+static STARTING: Mutex<()> = Mutex::new(());
+
 /// A serving replica: its address and the flag that stops it.
 pub(super) struct Replica {
     pub(super) address: SocketAddr,
@@ -181,6 +197,7 @@ impl Replica {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = Arc::clone(&stop);
         let (sender, receiver) = mpsc::channel();
+        let starting = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
         let thread = std::thread::spawn(move || {
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -203,8 +220,9 @@ impl Replica {
             });
         });
         let address = super::zz_measure::timed("in-test replica-start", || {
-            receiver.recv_timeout(Duration::from_secs(60)).unwrap()
+            receiver.recv_timeout(START_LIMIT).unwrap()
         });
+        drop(starting);
         Self {
             address,
             stop,
