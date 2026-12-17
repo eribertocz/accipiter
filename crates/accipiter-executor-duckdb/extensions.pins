@@ -2,14 +2,14 @@
 # which the project publishes under the file name `sqlite_scanner` (EXD-2.4, decisions 0096 and
 # 0103). One line per extension and platform of TEC-1.5: the file name of the extension, the
 # platform, the SHA-256 of the decompressed extension file, and the address of the compressed
-# file for DuckDB v2.0.0, the version of the pinned `duckdb` crate. `just ducklake` fetches
+# file for DuckDB v2.0.1, the version of the pinned `duckdb` crate. `just ducklake` fetches
 # and checks each file before compilation, and `just pin-extension` takes a pin; the build script and the worker check the same
 # SHA-256 again.
-ducklake linux_amd64 4b497cf95d768004d34a97e7098d33f687e994dc523945948c321af25061b39b https://extensions.duckdb.org/v2.0.0/linux_amd64/ducklake.duckdb_extension.gz
-ducklake osx_amd64 16d3c496d4c7924d1b28bfc30cafd54f35074060c460e800580bc5a02c68e9fd https://extensions.duckdb.org/v2.0.0/osx_amd64/ducklake.duckdb_extension.gz
-ducklake osx_arm64 78736bf48c045548444dd31ce8e5176dfbcb8df4eb58d8518ce93cb40c3a39bc https://extensions.duckdb.org/v2.0.0/osx_arm64/ducklake.duckdb_extension.gz
-ducklake windows_amd64 7911b129dc10b725c7d8ba59b840f5dadf64622f751ebed250aa9d28242b1bbf https://extensions.duckdb.org/v2.0.0/windows_amd64/ducklake.duckdb_extension.gz
-sqlite_scanner linux_amd64 8d66f0661fe4da3b60fb1ef69caaefb102248dfa5a234a8671fed5b4edca441b https://extensions.duckdb.org/v2.0.0/linux_amd64/sqlite_scanner.duckdb_extension.gz
-sqlite_scanner osx_amd64 711883be1c8da29b86bdcab4cb535f950fe7ba472dc49255bf68fbb9ec5caec2 https://extensions.duckdb.org/v2.0.0/osx_amd64/sqlite_scanner.duckdb_extension.gz
-sqlite_scanner osx_arm64 752176198a7aca3aee3f32136938e7fb390c7d80b8536d4d5c7f08d111213540 https://extensions.duckdb.org/v2.0.0/osx_arm64/sqlite_scanner.duckdb_extension.gz
-sqlite_scanner windows_amd64 43ff53680d4283f76bd63930bd1f609822e53b88f4d6871fda071a97827d76ea https://extensions.duckdb.org/v2.0.0/windows_amd64/sqlite_scanner.duckdb_extension.gz
+ducklake linux_amd64 7a406c72e7783a1b862f7536b5553df978453bd5e2215274e0044ffcc2ca988d https://extensions.duckdb.org/v2.0.1/linux_amd64/ducklake.duckdb_extension.gz
+ducklake osx_amd64 f974847b48156f048fea090edf26be54fcd374759510d2334c58d4e16560c5c7 https://extensions.duckdb.org/v2.0.1/osx_amd64/ducklake.duckdb_extension.gz
+ducklake osx_arm64 9048b52b2422d281479912153a6e05eaa247d9a9b91738c4a2204ca586361496 https://extensions.duckdb.org/v2.0.1/osx_arm64/ducklake.duckdb_extension.gz
+ducklake windows_amd64 c559792c9c0b15b2140ee1e66bf8ca158bac9050af07048d26a6776756591f6e https://extensions.duckdb.org/v2.0.1/windows_amd64/ducklake.duckdb_extension.gz
+sqlite_scanner linux_amd64 001fe717c67afba055e49f867a5d3850d3818e29fdf9f11d8992a321cc756054 https://extensions.duckdb.org/v2.0.1/linux_amd64/sqlite_scanner.duckdb_extension.gz
+sqlite_scanner osx_amd64 0722cfabfb2911691d9cecd32fd4c13be726d79a7d9e8885619bba09e9d85926 https://extensions.duckdb.org/v2.0.1/osx_amd64/sqlite_scanner.duckdb_extension.gz
+sqlite_scanner osx_arm64 ce609d0483b7ecaebe5d5ee26be9c637777717585fe5e36a7dbf39a91619f489 https://extensions.duckdb.org/v2.0.1/osx_arm64/sqlite_scanner.duckdb_extension.gz
+sqlite_scanner windows_amd64 2e2adab4fff7fcee930e072d3cdabfd780997a9d8703db8cf32ac16f8d6c1d5f https://extensions.duckdb.org/v2.0.1/windows_amd64/sqlite_scanner.duckdb_extension.gz

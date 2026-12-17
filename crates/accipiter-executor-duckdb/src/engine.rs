@@ -22,7 +22,7 @@ use crate::statement::check_single_read_query;
 
 /// The version of the engine compiled into this build, as the engine reports it (EXD-2.1,
 /// EXD-2.2): that of the `duckdb` release Menura pins (TEC-3).
-pub const EXPECTED_ENGINE_VERSION: &str = "v2.0.0";
+pub const EXPECTED_ENGINE_VERSION: &str = "v2.0.1";
 
 /// The one statement that reads the time-zone names of the engine (SES-3.3, EXD-2.5). It is
 /// fixed: no request ever reaches it.

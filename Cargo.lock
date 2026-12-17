@@ -285,6 +285,7 @@ checksum = "df3ca8d1551af9c10613a1d38022524dc2ea76206f87b36e9d273bbe8e3e8d05"
 dependencies = [
  "cfg-if",
  "const-random",
+ "getrandom 0.3.4",
  "getrandom 0.4.3",
  "once_cell",
  "version_check",
@@ -823,8 +824,8 @@ dependencies = [
 
 [[package]]
 name = "duckdb"
-version = "1.20000.2"
-source = "git+https://github.com/duckdb/duckdb-rs?rev=a8bc7f2de45d8dbaf4b9853c85481722eb4fd699#a8bc7f2de45d8dbaf4b9853c85481722eb4fd699"
+version = "1.20001.0"
+source = "git+https://github.com/duckdb/duckdb-rs?rev=e3b2d244c90e9074db5e4af635bad58ab469b672#e3b2d244c90e9074db5e4af635bad58ab469b672"
 dependencies = [
  "arrow",
  "cast",
@@ -861,7 +862,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1400,8 +1401,8 @@ checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
 name = "libduckdb-sys"
-version = "1.20000.2"
-source = "git+https://github.com/duckdb/duckdb-rs?rev=a8bc7f2de45d8dbaf4b9853c85481722eb4fd699#a8bc7f2de45d8dbaf4b9853c85481722eb4fd699"
+version = "1.20001.0"
+source = "git+https://github.com/duckdb/duckdb-rs?rev=e3b2d244c90e9074db5e4af635bad58ab469b672#e3b2d244c90e9074db5e4af635bad58ab469b672"
 dependencies = [
  "cc",
  "cmake",
@@ -1445,8 +1446,8 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "menura-contracts"
-version = "1.2.2"
-source = "git+https://github.com/eribertocz/menura?rev=eee4a1b059b37b569ba2580816ba82cced80f5be#eee4a1b059b37b569ba2580816ba82cced80f5be"
+version = "1.5.0"
+source = "git+https://github.com/eribertocz/menura?rev=7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b#7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b"
 dependencies = [
  "serde",
  "serde_json",
@@ -1455,8 +1456,8 @@ dependencies = [
 
 [[package]]
 name = "menura-core"
-version = "1.2.2"
-source = "git+https://github.com/eribertocz/menura?rev=eee4a1b059b37b569ba2580816ba82cced80f5be#eee4a1b059b37b569ba2580816ba82cced80f5be"
+version = "1.5.0"
+source = "git+https://github.com/eribertocz/menura?rev=7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b#7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b"
 dependencies = [
  "menura-contracts",
  "menura-e0-load",
@@ -1475,8 +1476,8 @@ dependencies = [
 
 [[package]]
 name = "menura-e0-load"
-version = "1.2.2"
-source = "git+https://github.com/eribertocz/menura?rev=eee4a1b059b37b569ba2580816ba82cced80f5be#eee4a1b059b37b569ba2580816ba82cced80f5be"
+version = "1.5.0"
+source = "git+https://github.com/eribertocz/menura?rev=7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b#7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b"
 dependencies = [
  "granit-parser",
  "menura-contracts",
@@ -1489,8 +1490,8 @@ dependencies = [
 
 [[package]]
 name = "menura-e1-parse"
-version = "1.2.2"
-source = "git+https://github.com/eribertocz/menura?rev=eee4a1b059b37b569ba2580816ba82cced80f5be#eee4a1b059b37b569ba2580816ba82cced80f5be"
+version = "1.5.0"
+source = "git+https://github.com/eribertocz/menura?rev=7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b#7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b"
 dependencies = [
  "jiff",
  "jiff-tzdb",
@@ -1504,8 +1505,8 @@ dependencies = [
 
 [[package]]
 name = "menura-e2-bind"
-version = "1.2.2"
-source = "git+https://github.com/eribertocz/menura?rev=eee4a1b059b37b569ba2580816ba82cced80f5be#eee4a1b059b37b569ba2580816ba82cced80f5be"
+version = "1.5.0"
+source = "git+https://github.com/eribertocz/menura?rev=7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b#7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b"
 dependencies = [
  "menura-contracts",
  "menura-expressions",
@@ -1516,8 +1517,8 @@ dependencies = [
 
 [[package]]
 name = "menura-e3-paths"
-version = "1.2.2"
-source = "git+https://github.com/eribertocz/menura?rev=eee4a1b059b37b569ba2580816ba82cced80f5be#eee4a1b059b37b569ba2580816ba82cced80f5be"
+version = "1.5.0"
+source = "git+https://github.com/eribertocz/menura?rev=7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b#7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b"
 dependencies = [
  "menura-contracts",
  "menura-model",
@@ -1527,8 +1528,8 @@ dependencies = [
 
 [[package]]
 name = "menura-e4-plan"
-version = "1.2.2"
-source = "git+https://github.com/eribertocz/menura?rev=eee4a1b059b37b569ba2580816ba82cced80f5be#eee4a1b059b37b569ba2580816ba82cced80f5be"
+version = "1.5.0"
+source = "git+https://github.com/eribertocz/menura?rev=7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b#7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b"
 dependencies = [
  "menura-contracts",
  "menura-expressions",
@@ -1539,8 +1540,8 @@ dependencies = [
 
 [[package]]
 name = "menura-e5-optimize"
-version = "1.2.2"
-source = "git+https://github.com/eribertocz/menura?rev=eee4a1b059b37b569ba2580816ba82cced80f5be#eee4a1b059b37b569ba2580816ba82cced80f5be"
+version = "1.5.0"
+source = "git+https://github.com/eribertocz/menura?rev=7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b#7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b"
 dependencies = [
  "menura-contracts",
  "menura-expressions",
@@ -1551,8 +1552,8 @@ dependencies = [
 
 [[package]]
 name = "menura-expressions"
-version = "1.2.2"
-source = "git+https://github.com/eribertocz/menura?rev=eee4a1b059b37b569ba2580816ba82cced80f5be#eee4a1b059b37b569ba2580816ba82cced80f5be"
+version = "1.5.0"
+source = "git+https://github.com/eribertocz/menura?rev=7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b#7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b"
 dependencies = [
  "menura-contracts",
  "menura-model",
@@ -1560,8 +1561,8 @@ dependencies = [
 
 [[package]]
 name = "menura-generator-clickhouse"
-version = "1.2.2"
-source = "git+https://github.com/eribertocz/menura?rev=eee4a1b059b37b569ba2580816ba82cced80f5be#eee4a1b059b37b569ba2580816ba82cced80f5be"
+version = "1.5.0"
+source = "git+https://github.com/eribertocz/menura?rev=7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b#7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b"
 dependencies = [
  "menura-contracts",
  "menura-expressions",
@@ -1573,8 +1574,8 @@ dependencies = [
 
 [[package]]
 name = "menura-generator-duckdb"
-version = "1.2.2"
-source = "git+https://github.com/eribertocz/menura?rev=eee4a1b059b37b569ba2580816ba82cced80f5be#eee4a1b059b37b569ba2580816ba82cced80f5be"
+version = "1.5.0"
+source = "git+https://github.com/eribertocz/menura?rev=7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b#7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b"
 dependencies = [
  "menura-contracts",
  "menura-e5-optimize",
@@ -1587,16 +1588,16 @@ dependencies = [
 
 [[package]]
 name = "menura-model"
-version = "1.2.2"
-source = "git+https://github.com/eribertocz/menura?rev=eee4a1b059b37b569ba2580816ba82cced80f5be#eee4a1b059b37b569ba2580816ba82cced80f5be"
+version = "1.5.0"
+source = "git+https://github.com/eribertocz/menura?rev=7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b#7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b"
 dependencies = [
  "menura-contracts",
 ]
 
 [[package]]
 name = "menura-representations"
-version = "1.2.2"
-source = "git+https://github.com/eribertocz/menura?rev=eee4a1b059b37b569ba2580816ba82cced80f5be#eee4a1b059b37b569ba2580816ba82cced80f5be"
+version = "1.5.0"
+source = "git+https://github.com/eribertocz/menura?rev=7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b#7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b"
 dependencies = [
  "menura-contracts",
  "menura-model",
@@ -1604,8 +1605,8 @@ dependencies = [
 
 [[package]]
 name = "menura-security"
-version = "1.2.2"
-source = "git+https://github.com/eribertocz/menura?rev=eee4a1b059b37b569ba2580816ba82cced80f5be#eee4a1b059b37b569ba2580816ba82cced80f5be"
+version = "1.5.0"
+source = "git+https://github.com/eribertocz/menura?rev=7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b#7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b"
 dependencies = [
  "menura-contracts",
  "menura-model",
@@ -1943,7 +1944,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]

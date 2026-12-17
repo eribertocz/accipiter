@@ -32,8 +32,8 @@ Ran 40 tests in 0.2s
 WORKSPACE_FILES = {
     "Cargo.toml": '[workspace.package]\nversion = "0.3.1"\n',
     "Cargo.lock": (
-        'version = 4\n\n[[package]]\nname = "duckdb"\nversion = "1.20000.2"\n\n'
-        '[[package]]\nname = "menura-core"\nversion = "1.2.2"\n'
+        'version = 4\n\n[[package]]\nname = "duckdb"\nversion = "1.20001.0"\n\n'
+        '[[package]]\nname = "menura-core"\nversion = "1.5.0"\n'
     ),
     "crates/accipiter-session/src/catalog/schema.rs": (
         '    required("contract", Node::OneOf(&["mergus_manifest"])),\n'
@@ -161,9 +161,9 @@ class TestCompatibilityResults(unittest.TestCase):
             {
                 "platform": "linux-x86-64",
                 "checks": ["test", "fidelity"],
-                "menura_version": "1.2.2",
+                "menura_version": "1.5.0",
                 "engine": "duckdb",
-                "engine_version": "2.0.0",
+                "engine_version": "2.0.1",
                 "manifest_contract_version": "1",
                 "identity_providers": [
                     {"name": "Keycloak", "version": "26.4.7"},
@@ -220,7 +220,7 @@ class TestReleaseMatrixFromResults(unittest.TestCase):
             written = json.loads((pathlib.Path(directory) / "matrix" / "compatibility-matrix.json")
                                  .read_text())
         self.assertEqual((code, lines), (0, ["ok compatibility-matrix"]))
-        self.assertEqual(written["rows"][0]["engine_version"], "2.0.0")
+        self.assertEqual(written["rows"][0]["engine_version"], "2.0.1")
         self.assertEqual(written["rows"][0]["identity_providers"], ["Keycloak 26.4.7", "Hydra 2.3.0"])
         self.assertEqual(written["rows"][0]["mcp_protocol_version"], "n/a")
 
