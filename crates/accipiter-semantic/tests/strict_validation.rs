@@ -11,7 +11,7 @@ use accipiter_ports::CatalogDocuments;
 use accipiter_semantic::{ModelRejected, validate_model};
 
 /// The Menura commit of TEC-3.
-const MENURA_COMMIT: &str = "eee4a1b059b37b569ba2580816ba82cced80f5be";
+const MENURA_COMMIT: &str = "7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b";
 
 /// The model and the catalog documents of one conformance model of Menura, or `None` when the
 /// upstream data is absent outside CI.

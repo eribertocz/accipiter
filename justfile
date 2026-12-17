@@ -61,7 +61,7 @@ ducklake platform="":
     echo "ok ducklake"
 
 # The SHA-256 of the decompressed signed extension `file` (such as `sqlite_scanner`) of the
-# DuckDB project for `platform`, fetched over https from the extension address of DuckDB v2.0.0,
+# DuckDB project for `platform`, fetched over https from the extension address of DuckDB v2.0.1,
 # the version of the pinned `duckdb` crate, to take its pin in
 # `crates/accipiter-executor-duckdb/extensions.pins` (EXD-2.4). It writes nothing.
 pin-extension file platform:
@@ -75,7 +75,7 @@ pin-extension file platform:
         echo "FAIL pin-extension ({{file}} is not an extension file name)"
         exit 1
     fi
-    address="https://extensions.duckdb.org/v2.0.0/{{platform}}/{{file}}.duckdb_extension.gz"
+    address="https://extensions.duckdb.org/v2.0.1/{{platform}}/{{file}}.duckdb_extension.gz"
     sha256() { if command -v sha256sum > /dev/null; then sha256sum; else shasum -a 256; fi | cut -d ' ' -f 1; }
     if ! found="$(curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$address" | gzip -dc | sha256)"; then
         echo "FAIL pin-extension (cannot fetch $address)"
