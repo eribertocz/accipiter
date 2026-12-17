@@ -51,7 +51,7 @@ is the one of Accipiter (`behavior/session/tickets.md`).
 - **SQL-3.4.** **Second step (`DoGet` with the Flight ticket).** Accipiter validates the token again, runs stages 6 to 10 and delivers the Arrow batches as they come out.
 - **SQL-3.5.** The `FlightInfo` states no other locations: the data is collected from the same Accipiter.
 - **SQL-3.6.** **Failure in the middle of the delivery.** The stream ends with a gRPC error status (REC-11.5). A stream that ends with an error MUST be considered invalid as a whole.
-- **SQL-3.7.** **Prepared statements.** They are supported without parameters: creating one returns an identifier bound to the identity; executing it is equivalent to SQL-3.1. Binding parameters answers `UNIMPLEMENTED` with the code `ACC_SQL_PARAMETERS_NOT_SUPPORTED`, until Menura supports parameters in its SQL form (its roadmap, 1.4.0).
+- **SQL-3.7.** **Prepared statements.** They are supported without parameters: creating one returns an identifier bound to the identity; executing it is equivalent to SQL-3.1. Binding parameters answers `UNIMPLEMENTED` with the code `ACC_SQL_PARAMETERS_NOT_SUPPORTED`, until Menura supports parameters in its SQL form (its roadmap, 1.6.0).
 
 ## SQL-4 Receipt
 
