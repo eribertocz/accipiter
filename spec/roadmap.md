@@ -81,10 +81,10 @@ the gates a version must pass, what it needs from Menura and Mergus, and what 1.
 Versions each Accipiter version is built and tested with (RDM-5.2). "Mergus" means the published
 manifest contract and examples, read at that tag or commit (TST-3.5).
 
-| Accipiter version | Menura | Mergus | Status (2026-12-13) |
+| Accipiter version | Menura | Mergus | Status (2026-12-17) |
 |---|---|---|---|
 | 0.3.x | 1.2.2 (DuckDB 2.0.0) | Commit `d69708fd`, manifest contract 1.0.0 | Released (0.3.1) |
-| 0.4.0 | 1.5.0 (DuckDB 2.0.1) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 (`catalogs[].data_path`) | Mergus: 0.4.0 pins the commit of v0.7.0 (decision 0105); the tag v0.7.0 is published on that commit (checked on 2026-12-15). Menura: not published yet. If one is not published before the freeze, 0.4.0 keeps the version of 0.3.x for it and the update moves to 0.5.0 (RDM-5.1) |
+| 0.4.0 | 1.5.0 (DuckDB 2.0.1) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 (`catalogs[].data_path`) | Mergus: 0.4.0 pins the commit of v0.7.0 (decision 0105); the tag v0.7.0 is published on that commit (checked on 2026-12-15). Menura: 0.4.0 pins the tag v1.5.0, commit `7763df36` (checked on 2026-12-17) |
 | 0.5.0 and later | Set when the version is planned | Set when the version is planned | — |
 
 What each version needs from them:
@@ -99,7 +99,7 @@ What each version needs from them:
 | 0.7.0 | Withdrawn-publication marker | Mergus phase 0.7 (MG-REQ-0256) | Defined |
 | 0.7.0 | Cache separation by engine, declared | Menura 1.2.0 | Accepted |
 | 0.8.0 | Metrics per dataset in `describe`; `sources` in `dependencies` | Menura 1.2.0 | Accepted |
-| 0.8.0, later | Stable identifier `id`; `business` extension | Menura 1.4.0 | Accepted; activated without changing rules |
+| 0.8.0, later | Stable identifier `id`; `business` extension | Menura 1.5.0 | Accepted; activated without changing rules |
 | 0.13.0 | ClickHouse dialect | Menura 1.1.0 | Published |
 | After the MVP | Versioned tables in ClickHouse | Mergus phase 1.5 (MG-REQ-0244) | Decided |
 | After the MVP | Parameters in the SQL form | Menura 1.6.0 | On its roadmap |

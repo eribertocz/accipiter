@@ -49,9 +49,9 @@ lock file of the repository is the source of truth.
 | Arrow | `arrow` | 60, the version the pinned `duckdb` uses | Apache Arrow | Yes, with a note (TEC-3.5) |
 | SQL door | `arrow-flight` (`flight-sql`) | The version of `arrow` | Apache Arrow | Yes |
 | MCP door | `rmcp` | 3.x | MCP project (official SDK) | Yes, with a risk (TEC-3.3) |
-| DuckDB | `duckdb` (without default features; `bundled`, `icu`, `parquet`), from the `duckdb/duckdb-rs` repository (TEC-2.4, decision 0076); from 0.4.0 also the `ducklake` extension binary that the DuckDB project signs for that DuckDB version, pinned by SHA-256 per platform (EXD-2.4, decision 0096) | The one Menura pins (1.20000.2 for Menura 1.2.2), at the commit of that release | DuckDB project | Yes |
+| DuckDB | `duckdb` (without default features; `bundled`, `icu`, `parquet`), from the `duckdb/duckdb-rs` repository (TEC-2.4, decision 0076); from 0.4.0 also the `ducklake` extension binary that the DuckDB project signs for that DuckDB version, pinned by SHA-256 per platform (EXD-2.4, decision 0096) | The one Menura pins (1.20001.0, DuckDB 2.0.1, for Menura 1.5.0), at the commit of that release | DuckDB project | Yes |
 | ClickHouse | `clickhouse` | 0.15 | ClickHouse | Yes |
-| Semantic compiler | `menura-core` | 1.2.2 (git tag `v1.2.2`, commit `eee4a1b059b37b569ba2580816ba82cced80f5be`) | Own project; not on crates.io (TEC-2.4) | — |
+| Semantic compiler | `menura-core` | 1.5.0 (git tag `v1.5.0`, commit `7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b`) | Own project; not on crates.io (TEC-2.4) | — |
 | In-memory cache | `moka` | 0.12 | moka-rs organization; used by crates.io | Yes, by wide use |
 | Observability | `tracing` | 0.1 | Tokio project | Yes |
 | HTTP server and client | `hyper`, `hyper-util`, `http` | 1.x, 0.1, 1.x | Hyperium project | Yes |
