@@ -27,7 +27,7 @@ model.
 
 ## DIS-7 Capabilities
 
-- **DIS-7.1.** It returns: version of Accipiter and of its contracts; version of Menura; active doors; functions available to the identity that asks, according to its scopes; limits of its lane; result formats; business time zone and whether the client can change it; maximum session duration.
+- **DIS-7.1.** It returns: version of Accipiter and of its contracts; version of Menura; active doors; functions available to the identity that asks, according to its scopes; limits of its lane; result formats; business time zone and whether the client can change it; maximum session duration. From 0.11.0, when the effective scopes of the identity include `accipiter:background`, it also returns the job limits of JOB-1.4 that apply to that identity and their current use: concurrent jobs, stored bytes, result expiry, and the total stored-bytes cap of the installation. Without that scope it returns no job limits.
 - **DIS-7.2.** It contains no business data and nothing of the model. It requires a valid token and no specific scope.
 - **DIS-7.3.** It does not reveal: configured issuers, other lanes, internal addresses, or versions of the data stores beyond the dialect.
 
@@ -50,3 +50,4 @@ model.
 | 6 | Explain through the MCP door | Does not exist | DIS-8.1 |
 | 7 | News, for a user who lost access to a metric | The metric appears as removed, with no reason | DIS-8.4 |
 | 8 | News, when a metric the user cannot see was added | Does not appear | DIS-8.3 |
+| 9 | Capabilities with and without `accipiter:background` | With it, the job limits and their use; without it, no `jobs` member | DIS-7.1 |
