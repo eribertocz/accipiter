@@ -1,7 +1,7 @@
 {
   "contract": "accipiter.capabilities",
-  "contract_version": "1.1.0",
-  "accipiter_version": "0.11.0",
+  "contract_version": "1.0.0",
+  "accipiter_version": "0.8.0",
   "contracts": {
     "accipiter.request": "1.0.0"
   },
@@ -11,8 +11,7 @@
   ],
   "functions": [
     "query",
-    "catalog",
-    "background"
+    "catalog"
   ],
   "lane": "screen",
   "limits": {
@@ -26,13 +25,5 @@
   ],
   "business_time_zone": "America/La_Paz",
   "client_time_zone_allowed": false,
-  "max_session_seconds": 86400,
-  "jobs": {
-    "max_concurrent": 4,
-    "running": 1,
-    "max_stored_bytes": 20000000000,
-    "stored_bytes": 1500000,
-    "result_ttl_seconds": 86400,
-    "max_stored_bytes_total": 500000000000
-  }
+  "max_session_seconds": 86400
 }

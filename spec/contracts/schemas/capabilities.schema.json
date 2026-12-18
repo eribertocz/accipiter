@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://accipiter.example/contracts/capabilities/1.1.0",
+  "$id": "https://accipiter.example/contracts/capabilities/1.0.0",
   "title": "Capabilities (DIS-7.1)",
   "type": "object",
   "required": [
@@ -90,43 +90,6 @@
     "max_session_seconds": {
       "type": "integer",
       "minimum": 1
-    },
-    "jobs": {
-      "type": "object",
-      "required": [
-        "max_concurrent",
-        "running",
-        "max_stored_bytes",
-        "stored_bytes",
-        "result_ttl_seconds",
-        "max_stored_bytes_total"
-      ],
-      "properties": {
-        "max_concurrent": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "running": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "max_stored_bytes": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "stored_bytes": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "result_ttl_seconds": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "max_stored_bytes_total": {
-          "type": "integer",
-          "minimum": 1
-        }
-      }
     }
   }
 }

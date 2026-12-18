@@ -24,7 +24,7 @@ What this Accipiter can do for the identity that asks.
 | `business_time_zone` | Yes | string | IANA name |
 | `client_time_zone_allowed` | Yes | boolean | SES-3.3 |
 | `max_session_seconds` | Yes | integer | SES-3.6 |
-| `jobs` | No | object | From 0.11.0, only when the identity's effective scopes include `accipiter:background` (DIS-7.1): `max_concurrent` and `running` (jobs of this identity), `max_stored_bytes` and `stored_bytes` (its stored results), `result_ttl_seconds`, and `max_stored_bytes_total` (the cap of the installation), all integers (JOB-1.4) |
+| `jobs` | No | object | From 0.11.0, only when the identity's effective scopes include `accipiter:background` (DIS-7.1): `max_concurrent` and `running` (jobs of this identity), `max_stored_bytes` and `stored_bytes` (its stored results), `result_ttl_seconds`, and `max_stored_bytes_total` (the cap of the installation), all integers (JOB-1.4). The schema and the example gain this member, and the contract moves to version 1.1.0 (CON-1.4), in the same change that implements it; until then they describe the contract as published |
 
 It contains nothing of the model or of the business, and reveals no issuers, other lanes,
 internal addresses or data store versions (DIS-7.2, DIS-7.3).
