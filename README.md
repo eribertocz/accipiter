@@ -5,8 +5,9 @@ terms: it identifies who asks, compiles the question with [Menura](https://githu
 runs the SQL on DuckDB or ClickHouse over the data [Mergus](https://github.com/eribertocz/mergus)
 publishes, and returns the result with a signed receipt that states where every number comes from.
 
-> Status: **specification**. No version is released yet. The path to the MVP (1.0.0) is in the
-> [roadmap](spec/roadmap.md).
+> Status: **in development**, before 1.0.0. Each released version, with its notes, is on the
+> [releases page](https://github.com/eribertocz/accipiter/releases); the version in progress and the
+> path to the MVP (1.0.0) are in the [roadmap](spec/roadmap.md).
 
 ## What it will offer
 
