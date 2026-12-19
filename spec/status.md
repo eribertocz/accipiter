@@ -53,6 +53,20 @@ of scopes (`ornis` sets only `max_scopes`) is confirmed. Signed Windows programs
 announced for C6 2.0 and not yet planned. #322 is closed in favor of #348: the bundled identity
 provider belongs to `ornis` and is one more issuer for Accipiter (IDN-2.2).
 
+### The platform board (`eribertocz/ornis#28`), read on 2026-12-19
+
+| Row (DEP) | Light | Who waits | Needs from Accipiter | Needed by | Promised |
+|---|---|---|---|---|---|
+| 7 | Yellow | `ornis` 0.3.0 | 0.5.0: delivery under C6 1.0, local directory storage | 2027-02-12 (estimate) | 0.5.0 on 2027-02-12 |
+| 9 | No date | Ceyx 0.4.0 | 0.8.0: discover | — | 0.8.0, no date |
+| 10 | No date | `ornis` 0.5.0 | 0.12.0: move to object storage; aliases | — | 0.12.0, no date |
+
+Row 7 is yellow because the promised date has no margin. Action: the implementation issues
+that `ornis` 0.3.0 needs (local directory storage, the trust bundle, the seals outside the
+computer, the delivery under C6) go first in the order of step 15, so that they are merged well
+before the freeze of 2027-02-05. Accipiter needs from `ornis` only row 2: `ornis` 0.1.0 on
+2026-12-26.
+
 ## Waiting for the maintainer
 
 - The target date of 0.5.0 (RDM-8.2) and the placing of the requests of `ornis` (#348): merging step 1 approves both.

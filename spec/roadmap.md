@@ -97,7 +97,8 @@ What each version needs from them:
 | 0.3.0 | An example manifest with a `live` table of engine `duckdb` | Mergus | **Requested**: the published examples hold only `ducklake_snapshot` tables |
 | 0.4.0 | `catalogs[]`, `freshness`, `readable_until`, pins | Mergus, first issue of its phase 0.5 | In the published schema v1 (above) |
 | 0.5.0 | Personal-data tags per column in the manifest; `dependencies` | Mergus (MG-REQ-1037); Menura | Published: the member `pii` of each table, `{column, labels}` with the labels `pii` and `pseudonymized` (Mergus v0.6.0, manifest contract 1.1.0, example `with_pii.json`); `dependencies` since Menura 1.2.0 |
-| 0.5.0 | Delivery contract C6 1.0 and its check `ornis-delivery` | `ornis` 0.1.0 | Specified on `ornis` main (commit `a564cda`, read on 2026-12-19); **not released**: `ornis` has no tag yet |
+| 0.5.0 | Delivery contract C6 1.0 and its check `ornis-delivery` | `ornis` 0.1.0 | Specified on `ornis` main (commit `a564cda`, read on 2026-12-19); **not released**: promised for 2026-12-26 (board `eribertocz/ornis#28`, its row 2) |
+| 0.5.0, if released before it ships | Menura 1.6.0 (RDM-5.3) | Menura | Target date 2027-01-31 |
 | 0.7.0 | Withdrawn-publication marker | Mergus phase 0.7 (MG-REQ-0256) | Defined |
 | 0.7.0 | Cache separation by engine, declared | Menura 1.2.0 | Accepted |
 | 0.8.0 | Metrics per dataset in `describe`; `sources` in `dependencies` | Menura 1.2.0 | Accepted |
