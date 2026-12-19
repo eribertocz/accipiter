@@ -12,6 +12,12 @@ on:
 permissions:
   contents: read
 
+# A newer commit of a pull request cancels the run of the older one; on `main` a started run goes
+# on and only the newest push waits (CIN-1.4).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   # Exact version of the tool the check runs (TEC-5.1), the same as in `ci.yml`.
   JUST_VERSION: 1.59.0
@@ -21,8 +27,30 @@ defaults:
     shell: bash
 
 jobs:
+  # Whether the code checks run: skipped only on a pull request that changes specification files
+  # no code reads (CIN-1.5, CIN-1.6). Every code check has an `if:` on its output, so it still
+  # reports a result.
+  changes:
+    name: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.decide.outputs.code }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 1 }}
+          persist-credentials: false
+      - name: Decide
+        id: decide
+        run: python3 scripts/ci/changes.py
+
   boundaries:
     name: boundaries
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

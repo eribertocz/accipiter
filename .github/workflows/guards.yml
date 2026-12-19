@@ -16,8 +16,9 @@ permissions:
   issues: read
   pull-requests: read
 
+# A newer commit cancels the run of the older one (CIN-1.4).
 concurrency:
-  group: guards-${{ github.event.pull_request.number }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 env:
