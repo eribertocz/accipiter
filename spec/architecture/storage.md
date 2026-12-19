@@ -14,6 +14,8 @@ having no shared in-memory state server.
 
 Everything Accipiter stores lives in S3-compatible object storage inside the company's
 infrastructure, accessed with Accipiter's own S3 client (TEC-4.3, decision 0063).
+From 0.5.0, an installation with a single replica may use a local directory for each place instead
+(decision 0111); its rules are written when 0.5.0 is planned.
 
 | Place | Content | Required properties |
 |---|---|---|
