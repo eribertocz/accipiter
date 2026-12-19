@@ -50,5 +50,6 @@ instead of repeating its rows.
 | 21 | A Mergus manifest that fails its contract | Not adopted; the pinned publication stays | SES-6.4 |
 | 22 | A worker process killed during a query | The request fails with its code; no partial result | PRI-1, EXD-1.4 |
 | 23 | An administration action | Recorded with who did it before it is applied | ADM-1.2 |
+| 24 | A security advisory published for a dependency after it was approved | An issue names the advisory, the crate and its version by the next day | CIN-2.1 |
 | 25 | A release archive altered after publication | Its checksum and attestation do not verify | CIN-4.3 |
 | 26 | A personal value used in a filter | Masked in the clear part of the audit record | AUD-4.1 |
