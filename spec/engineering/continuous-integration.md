@@ -42,6 +42,9 @@ on a schedule. Branch protection makes the blocking checks required.
 - **CIN-1.1.** Checks that need real servers (identity providers, ClickHouse, object storage) run on Linux x86-64, with those servers in containers of pinned versions. The other platforms run what needs none (`platforms`).
 - **CIN-1.2.** CI of a pull request ends in under 15 minutes **[Default]**. What does not fit (long garbage-request runs, full injected failures, coexistence of versions) runs on a schedule (CIN-2).
 - **CIN-1.3.** Workflows use only actions pinned by commit hash, not by tag, and with the least permissions.
+- **CIN-1.4.** **Superseded runs.** Every workflow that runs on pull requests cancels the run still in progress for the same pull request and workflow when a newer commit is pushed to it: only the run of the head commit decides. Runs on `main`, on tags and on a schedule are never cancelled.
+- **CIN-1.5.** **Changes of the specification alone.** When every file a pull request changes is in the specification scope (FLU-5.6) and none is read by code, the checks that build or test code end as skipped instead of running: `format`, `lint`, `unsafe`, `size`, `test`, `dependencies`, `dependency-graph`, `boundaries`, `conformance`, `security`, `fidelity`, `parity`, `mcp-conformance`, `platforms`, `openapi`, `error-registry` and `benchmarks`. The other checks of the table always run. The decision is a first job of each workflow, so every required check still reports a result; a path filter on a whole workflow, which leaves a required check waiting for ever, is not used. Pushes to `main` and scheduled runs run every check.
+- **CIN-1.6.** **Specification files that code reads.** `.github/code-reads-spec.txt` lists the files and directories under `spec/` that code, tests or check programs outside the specification scope read, one entry per line with the syntax of `.github/specification-scope.txt`. A pull request that changes one of them runs every check (CIN-1.5). A test fails when code names a path under `spec/` that the list does not cover, so a new reader cannot be forgotten.
 
 ## CIN-2 Scheduled
 
@@ -105,3 +108,9 @@ and `spec-structure`. The pull request template requires it.
 | 7 | The build of one platform fails during release | No artifact is attached | CIN-4.4 |
 | 8 | A published release | Includes matrix, traceability, schemas and bill of materials | CIN-4.3 |
 | 9 | A matrix row whose check did not run | The workflow fails | CIN-5.4 |
+| 12 | Two commits pushed to one pull request a minute apart | The run of the first is cancelled in every workflow; the run of the second reports every check | CIN-1.4 |
+| 13 | A pull request that changes only `spec/roadmap.md` | The code checks of CIN-1.5 end as skipped; `spec-structure`, `rule-coverage`, `scope`, `co-author`, `issue-label` and `contracts` run; the pull request can be merged | CIN-1.5 |
+| 14 | A pull request that changes only `spec/reference/error-codes.md` | Every check runs, because code reads that file | CIN-1.5, CIN-1.6 |
+| 15 | A pull request that changes `spec/roadmap.md` and one code file | Every check runs | CIN-1.5 |
+| 16 | A test of the code that reads a file under `spec/` the list does not cover | The check of CIN-1.6 fails, naming the path | CIN-1.6 |
+| 17 | A push to `main` that changes only `spec/` | Every check runs | CIN-1.5 |
