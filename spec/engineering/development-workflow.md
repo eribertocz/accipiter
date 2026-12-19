@@ -71,7 +71,7 @@ agent's goodwill:
 | ID | Mechanism | Enforced by |
 |---|---|---|
 | **FLU-5.1** | No direct write to `main` (FLU-3.1) | GitHub |
-| **FLU-5.2** | The committed `.claude/settings.json` **denies** agents the commands that merge, approve, tag, release, push to `main`, force push, delete remote branches, change repository settings, or call the GitHub API directly | Claude Code |
+| **FLU-5.2** | The committed `.claude/settings.json` **denies** agents the commands that merge, approve, tag, create or change a release, push to `main`, force push, delete remote branches, change repository settings, or call the GitHub API directly. Reading a published release, as RDM-5.5 requires, is allowed | Claude Code |
 | **FLU-5.3** | Scope by branch: a `spec/` branch changes only files inside the specification scope, and an `issue-` branch only files outside it | CI |
 | **FLU-5.4** | Every commit made by an agent carries the `Co-Authored-By` trailer naming the AI | CI |
 | **FLU-5.5** | One session per issue, by its label (FLU-4.1) | CI |
