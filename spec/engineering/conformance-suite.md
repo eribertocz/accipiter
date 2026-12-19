@@ -12,7 +12,8 @@ pass. This file states what a case is, where it lives and how it is written.
 ## CFS-1 What a case is
 
 - **CFS-1.1.** A conformance case is a TOML data file, not code: it describes a scenario, one or more steps, and what is expected. The suite runner (`accipiter-conformance`) interprets it against a real Accipiter started for the test.
-- **CFS-1.2.** Every row of a "Test cases" table of this specification is at least one case of the suite, or a repository test that carries its rule in its name (CFS-4.2).
+- **CFS-1.2.** Every row of a "Test cases" table of this specification is covered by at least one case of the suite that lists it in `rows`, or by a repository test annotated with it (CFS-4.6). A test named after a rule (CFS-4.2) covers that rule, not the rows of that rule.
+- **CFS-1.5.** **Identifier of a row.** A row of a "Test cases" table is identified by the path of its file below `spec/`, `#` and the value of its `#` column: `behavior/audit/chain-and-seals.md#7`. The value is unique in its file and stable: a row is never renumbered, the number of a removed row is never reused, and a new row takes an unused number or the number of the row it follows with a letter (`4a`).
 - **CFS-1.3.** A case tests what is observable from outside: responses, codes, headers, fingerprints, audit records and effects on the stores. Never internal state.
 - **CFS-1.4.** Case data is invented (TST-1.5).
 
@@ -86,14 +87,18 @@ expect = { status = "ok", fingerprint = "${fp}" }
 | CFS-3.9 | A silence case declares two steps, one on something that belongs to another user and one on something nonexistent, and `expect.identical_to` requires their responses to be byte-identical except for the `request_id` (TST-2.5) |
 | CFS-3.10 | Cases are independent: each starts with empty stores and its own configuration. The execution order changes no result |
 | CFS-3.11 | The clock of a case is the injected one: no case depends on real time or sleeps. Time advances with the action `advance_clock` |
+| CFS-3.12 | `rows` lists the identifiers of the rows the case covers (CFS-1.5). A case MAY cover rows of several files |
 
 ## CFS-4 Coverage
 
 - **CFS-4.1.** The scope of each version is in `spec/coverage/<version>.md` (RDM-3.2). The `rule-coverage` check fails when a rule of the scope is not covered, or when a case cites a rule that does not exist.
-- **CFS-4.2.** A behavioral rule is covered by a case of the suite, or by a repository test whose name starts with the identifier in lower case, with `-` and `.` written `_` (`idn_3_7_…` for IDN-3.7, `adm_2_4a_…` for ADM-2.4a). A test framework that requires a fixed prefix, such as `test_`, MAY put it before the identifier. A rule whose behavior the case format can express MUST have a case.
+- **CFS-4.2.** A behavioral rule is covered by a case of the suite, or by a repository test whose name starts with the identifier in lower case, with `-` and `.` written `_` (`idn_3_7_…` for IDN-3.7, `adm_2_4a_…` for ADM-2.4a). A test framework that requires a fixed prefix, such as `test_`, MAY put it before the identifier. A rule whose behavior the case format can express MUST have a case, from the version that CFS-4.8 states.
 - **CFS-4.3.** A rule with no observable behavior of its own (a definition, an architecture or process rule) is listed in `spec/coverage/exempt.md` with its reason and the check or review item that covers it. Only the specification author edits that file.
 - **CFS-4.4.** Before 1.0.0, a case whose `since` is later than the version in progress is reported as pending, never as passed or failed.
 - **CFS-4.5.** **While a version is in progress.** In a pull request, `rule-coverage` reports the uncovered rules of the version in progress (the version of the workspace `Cargo.toml`) as pending, and fails on a case or a test that cites a rule that does not exist, and on an uncovered rule of an earlier version. The release workflow fails on any uncovered rule of the version it releases (CIN-4.2, RDM-3.2).
+- **CFS-4.6.** **Coverage of the rows.** A repository test covers a row with a comment line `Covers: <identifier>[, <identifier>…]` (after `//` in Rust, after `#` in Python), among the comment lines directly above the test's attributes or its definition. The `rule-coverage` check reads these lines and the `rows` of the cases, and fails when one names a row that does not exist.
+- **CFS-4.7.** **Which rows are required.** A row is required when its "Rule" column names at least one rule of the coverage scope of a released version or of the version in progress. A row whose rules are all exempt (CFS-4.3) is covered by what covers those rules. The check treats an uncovered required row as CFS-4.5 treats an uncovered rule: pending for the version in progress, failing for an earlier version and at the release of the version in progress. Rows required by versions released before 0.5.0 are reported as pending until 0.5.0 is released, and fail from then on.
+- **CFS-4.8.** **The runner and the cases.** The suite runner and the first cases enter in 0.6.0. From 0.6.0, each rule of a version that the case format can express has a case (CFS-4.2). The cases of the rules of 0.2.0 to 0.5.0 that the format can express are written by 0.15.0, so that the engineering review of 1.0.0 finds the suite run black-box against the release binary (RDM-3.3).
 
 ## CFS-5 Expected documents
 
@@ -112,6 +117,10 @@ expect = { status = "ok", fingerprint = "${fp}" }
 |---|---|---|---|
 | 1 | A case citing a rule that does not exist | CI fails | CFS-4.1 |
 | 2 | A rule of the scope with neither case nor test | CI fails | CFS-3.1 |
+| 2a | A required row of a released version with neither a case nor a `Covers:` line, after the release of 0.5.0 | CI fails | CFS-1.2, CFS-4.7 |
+| 2b | A `Covers:` line or a case naming `behavior/audit/records.md#99`, which does not exist | CI fails | CFS-4.6 |
+| 2c | A required row of the version in progress with no coverage, in a pull request | Reported as pending; CI passes | CFS-4.7 |
+| 2d | A test named `aud_6_3_…` without a `Covers:` line | Covers AUD-6.3; covers none of its rows | CFS-1.2 |
 | 3 | Two runs of the suite in different order | Same results | CFS-3.10 |
 | 4 | A pull request that changes an expected document together with code | The review blocks it | CFS-5.1 |
 | 5 | A test manifest written by hand in this repository | The provenance check fails | CFS-2.2 |
