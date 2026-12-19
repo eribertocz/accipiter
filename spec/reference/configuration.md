@@ -107,6 +107,7 @@ environment = "production"            # "production" | "test" | "development"
 resource = "https://accipiter.company.example"   # canonical identifier (IDN-11.2)
 resource_name = "Accipiter"                      # resource_name of the metadata (IDN-11.2)
 dev_issuer = false                               # IDN-12
+tls_trust_bundle = "/etc/accipiter/trust/office-ca.pem"   # optional (IDN-2.4a)
 
 [[identity.issuers]]
 id = "company"                        # at most 32 characters
