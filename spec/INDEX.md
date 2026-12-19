@@ -295,5 +295,5 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | TEC-5 | [`engineering/technology.md`](engineering/technology.md) | TEC-5.1, TEC-5.2, TEC-5.3, TEC-5.4 |
 | TEC-6 | [`engineering/technology.md`](engineering/technology.md) | TEC-6.1, TEC-6.2, TEC-6.3 |
 | TST-1 | [`engineering/testing.md`](engineering/testing.md) | TST-1.1, TST-1.2, TST-1.3, TST-1.4, TST-1.5, TST-1.6 |
-| TST-2 | [`engineering/testing.md`](engineering/testing.md) | TST-2.1, TST-2.2, TST-2.3, TST-2.4, TST-2.5, TST-2.6, TST-2.7, TST-2.8, TST-2.8a, TST-2.9, TST-2.10, TST-2.11, TST-2.12, TST-2.13, TST-2.14 |
+| TST-2 | [`engineering/testing.md`](engineering/testing.md) | TST-2.1, TST-2.2, TST-2.3, TST-2.4, TST-2.4a, TST-2.5, TST-2.6, TST-2.7, TST-2.8, TST-2.8a, TST-2.9, TST-2.10, TST-2.11, TST-2.12, TST-2.13, TST-2.14 |
 | TST-3 | [`engineering/testing.md`](engineering/testing.md) | TST-3.1, TST-3.2, TST-3.3, TST-3.4, TST-3.5, TST-3.6 |
