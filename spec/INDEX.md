@@ -187,7 +187,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | FLU-12 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-12.1, FLU-12.2, FLU-12.3, FLU-12.4, FLU-12.5, FLU-12.6, FLU-12.7, FLU-12.8, FLU-12.9 |
 | FLU-13 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-13.1, FLU-13.2, FLU-13.3, FLU-13.4, FLU-13.5, FLU-13.6, FLU-13.7, FLU-13.8 |
 | IDN-1 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-1.1, IDN-1.2, IDN-1.3, IDN-1.4, IDN-1.5, IDN-1.6, IDN-1.7, IDN-1.8 |
-| IDN-2 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-2.1, IDN-2.2, IDN-2.3, IDN-2.4, IDN-2.5, IDN-2.6, IDN-2.7 |
+| IDN-2 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-2.1, IDN-2.2, IDN-2.3, IDN-2.4, IDN-2.4a, IDN-2.4b, IDN-2.5, IDN-2.6, IDN-2.7 |
 | IDN-3 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-3.1, IDN-3.2, IDN-3.3, IDN-3.4, IDN-3.5, IDN-3.6, IDN-3.7, IDN-3.8, IDN-3.9, IDN-3.10, IDN-3.11, IDN-3.12 |
 | IDN-4 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-4.1, IDN-4.2, IDN-4.3, IDN-4.4, IDN-4.5, IDN-4.6 |
 | IDN-5 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-5.1, IDN-5.2, IDN-5.3 |
