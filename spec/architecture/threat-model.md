@@ -45,6 +45,7 @@ instead of repeating its rows.
 | 16 | An issuer that does not answer | Only the requests that need it wait; others are served | IDN-4.4 |
 | 17 | Failed attempts from many addresses of one IPv6 /64 | Braked as one origin | IDN-11.7 |
 | 18 | A query that would run without bound | Stopped by its limits | LIM-1.1 |
+| 19 | An audit store that slows down or stops answering | Each waiting request ends `ACC_AUD_UNAVAILABLE` within its longest wait; no data leaves | AUD-6.6 |
 | 20 | Malformed input to each door and parser, nightly | No crash and no `ACC_INTERNAL` | TST-2.13 |
 | 21 | A Mergus manifest that fails its contract | Not adopted; the pinned publication stays | SES-6.4 |
 | 22 | A worker process killed during a query | The request fails with its code; no partial result | PRI-1, EXD-1.4 |
