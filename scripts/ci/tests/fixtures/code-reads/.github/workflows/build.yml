@@ -1,0 +1,9 @@
+# Cites spec/behavior/hidden.md in a comment only.
+name: build
+on: pull_request
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: python3 check.py spec/behavior/hidden.md # spec/missing.md
