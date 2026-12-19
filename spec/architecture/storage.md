@@ -31,7 +31,7 @@ and work places instead (decision 0111, OPS-2.8 to OPS-2.13).
 - **OPS-2.4.** Every object with business data is encrypted by Accipiter before it is written (CCH-4, JOB-1.4, AUD-5), in addition to any encryption the store offers.
 - **OPS-2.5.** Everything in the work place has an expiry, applied by Accipiter and also by an expiry rule of the store itself, as a second barrier. Accipiter applies it by treating an object past its expiry as absent and deleting it when it finds it; the rule of each kind of object says when that is (for closed sessions, SES-7.2). A deletion that fails is not an error of any request: the object stays ignored and the deletion is attempted again the next time it is found. The expiry rule of the store is configured by the deployment, and for each prefix it MUST NOT be shorter than the longest life Accipiter gives an object there: for `closed-sessions/`, `sessions.max_duration_seconds`, because a closed-session object removed before the ticket expires would let that ticket be accepted again. **In 0.3.0** Accipiter writes nothing to the work place: no object appears there.
 - **OPS-2.6.** Each place has a declared size cap (`max_bytes`, the seals place included). At 80 % the alarm `storage_near_full` is raised; at 100 % new writes fail with the code of their own file and what is already stored is untouched.
-- **OPS-2.7.** Nothing is stored outside the declared places, and nothing leaves the company's infrastructure.
+- **OPS-2.7.** Nothing is stored outside the declared places, and nothing leaves the company's infrastructure, except the hash of a seal sent to a declared time-stamp service (AUD-7.5).
 
 ### Places on a local directory (from 0.5.0)
 

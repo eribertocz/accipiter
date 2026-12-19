@@ -72,6 +72,11 @@ seal_signing_key = "secret:accipiter_audit_seal_key"
 [audit.store]                         # takes no key: the audit log lives in [storage.durable] (OPS-2.1)
 [audit.seal_store]                    # takes no key: the seals live in [storage.seals] (OPS-2.1)
 
+[[audit.timestamps]]                  # optional, at most two (AUD-7.5)
+name = "tsa-a"
+url = "https://tsa-a.example/tsr"
+certificate = "secret:tsa_a_certificate"   # PEM of the certificate that signs the time stamps
+
 [audit.forward]                       # optional (AUD-8.6, AUD-8.7)
 otlp_endpoint = "https://siem.example.com:4318"
 authorization = "secret:audit_forward_authorization"   # optional

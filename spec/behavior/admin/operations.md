@@ -94,6 +94,7 @@ Alarm types (closed list, ADM-6.3):
 | `value_search_field_too_large` | DIS-9.3 |
 | `storage_near_full` | OPS-2.6 |
 | `seal_copy_failed` | OPS-2.12 |
+| `seal_timestamp_failed` | AUD-7.8 |
 | `clock_skew` | OPS-1.4 |
 
 | Code | Rule | Class |
