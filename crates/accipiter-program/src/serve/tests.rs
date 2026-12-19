@@ -18,6 +18,7 @@ use super::*;
 
 mod administration;
 mod connect;
+mod deadlines;
 mod end_to_end;
 mod issuers;
 mod key_reuse;
@@ -26,6 +27,7 @@ mod tls;
 use crate::configuration::{
     BUSINESS_TIME_ZONE, GENERAL_LIMITS, MERGUS_CATALOG, SESSION_KEYS, STARTUP_KEYS,
 };
+use deadlines::{PATIENCE, awaited};
 
 /// The Ed25519 private key of RFC 8410, section 10.3: the receipt key of the tests.
 const RECEIPT_KEY: &str = "-----BEGIN PRIVATE KEY-----\n\
@@ -166,7 +168,7 @@ fn launch_with(configuration: Configuration, dispatch: tracing::Dispatch) -> Run
             assert_eq!(stopped, Ok(()));
         });
     });
-    let address = receiver.recv_timeout(Duration::from_secs(10)).unwrap();
+    let address = awaited(&receiver, "the address of the started serve");
     Running {
         address,
         stop,
@@ -212,22 +214,23 @@ fn adm_2_12_serve_starts_on_an_ephemeral_loopback_port_answers_healthz_and_stops
         .write_all(b"GET /healthz HTTP/1.1\r\nHost: a\r\n\r\n")
         .unwrap();
     let mut answer = [0; 12];
-    kept_alive.read_exact(&mut answer).unwrap();
+    kept_alive
+        .read_exact(&mut answer)
+        .expect("waited for the answer on the kept-alive connection");
     assert_eq!(&answer, b"HTTP/1.1 200");
     let silent = held(address);
     running.stop();
-    assert!(closed_by_the_server(kept_alive));
-    assert!(closed_by_the_server(silent));
+    let closed = "the stopped server closing a held connection";
+    assert!(closed_by_the_server(kept_alive), "waited for {closed}");
+    assert!(closed_by_the_server(silent), "waited for {closed}");
 }
 
-/// A connection to `address` that the test holds across the stop, with its read timeout set
-/// while the server still runs: on macOS, setting it on a connection the server has already
-/// reset fails with `EINVAL`.
+/// A connection to `address` that the test holds across the stop, with its read timeout of
+/// [`PATIENCE`] set while the server still runs: on macOS, setting it on a connection the server
+/// has already reset fails with `EINVAL`.
 fn held(address: SocketAddr) -> TcpStream {
     let stream = TcpStream::connect(address).unwrap();
-    stream
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
+    stream.set_read_timeout(Some(PATIENCE)).unwrap();
     stream
 }
 
@@ -348,7 +351,7 @@ fn ops_5_5_a_hanging_destination_changes_neither_the_answer_nor_its_time() {
     use crate::telemetry::tests::started;
 
     let hanging = Receiver::start(Behavior::Hanging);
-    let (telemetry, _) = started(Some(&hanging.endpoint), Duration::from_secs(30));
+    let (telemetry, _) = started(Some(&hanging.endpoint), PATIENCE);
     let telemetry = Arc::new(telemetry);
     tracing::dispatcher::with_default(telemetry.dispatch(), || {
         let span = tracing::info_span!(
@@ -358,7 +361,11 @@ fn ops_5_5_a_hanging_destination_changes_neither_the_answer_nor_its_time() {
         let _entered = span.enter();
     });
     let flushing = Arc::clone(&telemetry);
-    std::thread::spawn(move || flushing.flush());
+    let (flushed_sender, flushed) = mpsc::channel();
+    std::thread::spawn(move || {
+        flushing.flush();
+        let _ = flushed_sender.send(());
+    });
     assert!(!hanging.on(TRACES_PATH).is_empty());
     let observed = launch_with(
         configuration("hanging", UPSTREAM),
@@ -375,8 +382,13 @@ fn ops_5_5_a_hanging_destination_changes_neither_the_answer_nor_its_time() {
                 status(get(second, path, None)),
             ));
         });
-        let (with_telemetry, without) = answers.recv_timeout(Duration::from_secs(5)).unwrap();
+        let (with_telemetry, without) = awaited(&answers, path);
         assert_eq!(with_telemetry, without, "{path}");
+        assert_eq!(
+            flushed.try_recv(),
+            Err(mpsc::TryRecvError::Empty),
+            "{path} is answered while the export to the hanging destination still waits"
+        );
     }
     observed.stop();
     plain.stop();
