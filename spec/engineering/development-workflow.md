@@ -146,6 +146,11 @@ agent's goodwill:
 - **FLU-12.7.** When the pull request of an issue is merged, or the issue is closed without one, the specification author archives the session of that issue. A session is never reused for another issue (FLU-5.5). The tool is `archive_session`; `list_sessions` with `children` lists the sessions the specification author started. [Verified: tools of the Claude Code cloud session, 2026-11-28]
 - **FLU-12.8.** If the specification author cannot start or archive a session with the tools it has, it does not look for another way: it tells the maintainer, with the exact steps to do it by hand.
 - **FLU-12.9.** **How a specification session starts.** Before any other work, the specification author reads `spec/status.md` and the neighbors of RDM-5.5, then writes in `spec/status.md`, with the date: the last release of each neighbor and what the next version of Accipiter needs from it.
+- **FLU-12.10.** **The platform at every session start.** `ornis`, the installer of the platform, asks Accipiter for what installations need in one request issue of this repository, #348, and keeps the board of the dependencies between modules in `eribertocz/ornis#28`. At the start of every specification session, after FLU-12.9, the specification author:
+  1. reads every comment of #348 and answers there;
+  2. reads the board and acts on every yellow or red row where Accipiter is the module the others wait for, and tells the maintainer of it with a recommendation (FLU-11.3);
+  3. keeps in `roadmap.md` (RDM-5) what Accipiter needs from the other modules, with their versions and dates, because `ornis` copies the board from there;
+  4. when a version or a date Accipiter promised changes, says it on #348 the same day.
 
 ## FLU-13 Economy of implementation sessions
 
@@ -202,3 +207,4 @@ calling the GitHub API directly for any of those actions.
 | 14 | An implementation session ends | Its final message is one line; decisions are in the pull request | FLU-13.2, FLU-13.3 |
 | 15 | Two issues are ready to implement | Two sessions, one per issue, started by the specification author | FLU-12.6 |
 | 16 | The pull request of an issue is merged | The specification author archives the session of that issue | FLU-12.7 |
+| 17 | The target date of a version promised to `ornis` moves | A comment on #348 the same day | FLU-12.10 |
