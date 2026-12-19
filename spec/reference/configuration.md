@@ -59,6 +59,8 @@ require_second_approver = false       # ADM-3.4
 [audit]
 retention_days = 1825                 # mandatory, no default value
 group_commit_ms = 5
+group_max_records = 256
+confirm_timeout_ms = 2000
 seal_interval_seconds = 60
 seal_max_delay_seconds = 3600
 sealed_key = "secret:accipiter_audit_master_key"
