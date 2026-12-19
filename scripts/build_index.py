@@ -2,7 +2,9 @@
 """Generate the derived files of the specification from its source files.
 
 Writes spec/INDEX.md, spec/reference/error-codes.md, spec/reference/configuration.md and
-spec/reference/alarms.md. With --check, writes nothing and exits 1 if any of them is stale.
+spec/reference/alarms.md, and keeps the rule counts of spec/coverage/ (the README table and
+the first sentence of each version file) equal to the rules those files list. With --check,
+writes nothing and exits 1 if any of them is stale.
 """
 import pathlib
 import re
@@ -18,6 +20,9 @@ RULE_ROW = re.compile(r"^\| \*{0,2}([A-Z]{3}-\d+(?:\.\d+[a-z]?)?)\*{0,2} \|", re
 SECTION = re.compile(r"^## ([A-Z]{3}-\d+) (.+)$", re.M)
 RULE_LIST = re.compile(r"[A-Z]{3}-\d+(?:\.\d+[a-z]?)?(?:,? (?:and )?[A-Z]{3}-\d+(?:\.\d+[a-z]?)?)*")
 CODE = re.compile(r"`(ACC_[A-Z_]+)`")
+RULE_ID = re.compile(r"\b[A-Z]{3}-\d+(?:\.\d+[a-z]?)?\b")
+COVERAGE = ROOT / "coverage"
+VERSION_COUNT = re.compile(r"(\(RDM-3\.2\): )\d+(\.)")
 
 
 def rule_key(rule_id):
@@ -125,6 +130,41 @@ def build_alarms(files):
     return "\n".join(out)
 
 
+def listed_rules(path):
+    """The rules a coverage file lists: the last column of a version file, the first of
+    `exempt.md`."""
+    rules = set()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.startswith("| ") or line.startswith(("| File ", "| Rules ")):
+            continue
+        cells = line.split("|")
+        rules |= set(RULE_ID.findall(cells[1] if path.name == "exempt.md" else cells[-2]))
+    return rules
+
+
+def build_coverage_counts():
+    """The coverage files whose counts change: the README table and each version's sentence."""
+    counts = {}
+    targets = {}
+    for path in sorted(COVERAGE.glob("*.md")):
+        if path.name == "README.md":
+            continue
+        count = len(listed_rules(path))
+        counts[path.name] = count
+        if path.name != "exempt.md":
+            text = path.read_text(encoding="utf-8")
+            targets[path] = VERSION_COUNT.sub(lambda m: f"{m.group(1)}{count}{m.group(2)}", text, 1)
+    readme = COVERAGE / "README.md"
+    text = readme.read_text(encoding="utf-8")
+    for name, count in counts.items():
+        row = re.compile(r"(\| \[[^\]]+\]\(" + re.escape(name) + r"\) \| )\d+( \|)")
+        text = row.sub(lambda m: f"{m.group(1)}{count}{m.group(2)}", text)
+    total = sum(counts.values())
+    text = re.sub(r"\*\*Total\*\* \| \*\*\d+\*\*", f"**Total** | **{total}**", text)
+    targets[readme] = text
+    return targets
+
+
 def main():
     files = list(source_files())
     index, where = build_index(files)
@@ -134,6 +174,7 @@ def main():
         ROOT / "reference" / "error-codes.md": errors,
         ROOT / "reference" / "configuration.md": build_configuration(files),
         ROOT / "reference" / "alarms.md": build_alarms(files),
+        **build_coverage_counts(),
     }
     stale = [p for p, content in targets.items()
              if not p.exists() or p.read_text(encoding="utf-8") != content]

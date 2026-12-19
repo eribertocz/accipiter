@@ -75,7 +75,7 @@ practice, per query.
 - **EXD-6.3.** **Cancellation.** Cancelling interrupts the query inside the engine. If the worker process does not confirm the interruption within 5 seconds **[Default]**, the main process terminates it and starts another.
 - **EXD-6.4.** **Memory.** If the query exceeds the memory cap and the temporary disk, the request fails with `ACC_EXD_RESOURCES_EXCEEDED`. The worker process keeps serving if the engine remained healthy; otherwise it is replaced.
 - **EXD-6.5.** **Engine errors.** If the error message of the engine starts with the prefix `<CODE>:` defined by the executor contract, the request fails with that Menura code. Any other engine error becomes `ACC_EXD_ENGINE_ERROR`.
-- **EXD-6.6.** The original message of the engine is written only to the technical log (ERR-1.6).
+- **EXD-6.6.** The original message of the engine is written nowhere (ERR-1.6). The detail the executor gives for the restricted log is `duckdb: ` followed by the type of the engine error: the text of the message before its first `: `, when that text ends with ` Error`, holds only ASCII letters and spaces and has at most 40 characters (for example `Conversion Error`); otherwise `unknown`.
 - **EXD-6.7.** **Unreachable data store.** If the source does not answer or the credentials fail, the request fails with `ACC_EXD_SOURCE_UNAVAILABLE`.
 
 ## EXD-7 Progress and estimate
@@ -141,6 +141,8 @@ Memory, threads and temporary disk per process are declared per lane (`behavior/
 | 18 | A query that exceeds memory and temporary disk | `ACC_EXD_RESOURCES_EXCEEDED`; the other processes are unaffected | EXD-6.4 |
 | 19 | An engine error with a Menura prefix | That code is delivered | EXD-6.5 |
 | 20 | An engine error without a prefix, with table names | `ACC_EXD_ENGINE_ERROR`, without the message | EXD-6.5, EXD-6.6 |
+| 20a | A conversion error over the value `planted-7d1e` | Restricted log detail `duckdb: Conversion Error`; the value appears nowhere | EXD-6.6 |
+| 20b | An engine message whose text before `: ` holds a digit or a quote | Restricted log detail `duckdb: unknown` | EXD-6.6 |
 | 21 | The temporary directory after a process ends | Empty | EXD-3.5 |
 | 22 | The Menura conformance suite through the executor | Every result matches | EXD-8.1 |
 | 23 | Credentials in logs and errors | Do not appear | EXD-4.3 |
