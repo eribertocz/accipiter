@@ -44,6 +44,7 @@ of each error class to the protocol of each door.
 | `ACC_API_NOT_FOUND` | The path does not exist. |
 | `ACC_API_METHOD_NOT_ALLOWED` | The method is not allowed for this path. |
 | `ACC_IDN_TOKEN_MISSING` | An access token is required. |
+| `ACC_IDN_TRUST_BUNDLE_INVALID` | The file of trusted authorities is not valid. |
 | `ACC_IDN_TOKEN_INVALID` | The access token is not valid. |
 | `ACC_IDN_SCOPE_INSUFFICIENT` | The access token does not have the required scope. |
 | `ACC_IDN_TOO_MANY_FAILURES` | Too many invalid access tokens. Try again later. |
