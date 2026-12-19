@@ -50,6 +50,8 @@ answer 403 with `error="insufficient_scope"` when the scope is insufficient; SHO
 - **IDN-2.2.** Each issuer declares: its internal identifier (`id`), its issuer address (`issuer`), the user type (`user_type`: `internal`, `external` or `machine`), the default lane (`lane`), the scope ceiling (`max_scopes`), the allowed algorithms (`algorithms`), the expected audience if it differs from the general one (`expected_audience`), and its mapping table (IDN-7).
 - **IDN-2.3.** The issuer of a token is chosen by comparing its `iss` claim with the `issuer` address of each declared issuer, by **exact string equality**, without normalizing case, trailing slashes, ports or encoding.
 - **IDN-2.4.** The keys of an issuer are obtained from its discovery document (OpenID Connect Discovery or RFC 8414) or from a declared `jwks_uri` address. All those addresses MUST use HTTPS, except in development mode.
+- **IDN-2.4a.** **Authorities of the operator.** `identity.tls_trust_bundle` MAY name a file of one or more PEM certificates (`-----BEGIN CERTIFICATE-----`), each of a certificate authority (basic constraints with `cA` true). The HTTPS client that reaches the issuers (discovery, keys and introspection) then trusts the authorities of the platform and, in addition, those of the file. Every certificate check still applies in full, in every mode: chain, validity, the name of the address, and the name constraints of the authority, so an authority constrained to `*.office.example` certifies no other name. The file holds no secret and is read at start; a missing or unreadable file, or one that holds anything but certificates of authorities, stops the start with `ACC_IDN_TRUST_BUNDLE_INVALID`. Without the key, only the authorities of the platform are trusted.
+- **IDN-2.4b.** **Moving an issuer.** Changing the `issuer` address of a declared issuer, its discovery or `jwks_uri` address, or `tls_trust_bundle`, is a configuration change that takes effect at the next start: no other state is migrated. A user keeps their identity as long as the issuer keeps its `id` (IDN-2.5), so an installation that moves its identity provider to another address, from one computer to several, keeps its users, their audit records and their receipts. Tokens issued under the old address no longer match (IDN-2.3).
 - **IDN-2.5.** The identity of a user is the pair (issuer `id`, `sub`). The same `sub` in two different issuers is two different users.
 - **IDN-2.6.** An issuer with `user_type = external` MUST NOT have in its `max_scopes` the scopes `accipiter:audit`, `accipiter:operate` or `accipiter:admin`. A configuration that tries is invalid, and Accipiter MUST NOT start with it.
 - **IDN-2.7.** Two declared issuers MUST NOT share the same `issuer` address, nor the same `id`. Either is a configuration error.
@@ -108,6 +110,7 @@ environment = "production"            # "production" | "test" | "development"
 resource = "https://accipiter.company.example"   # canonical identifier (IDN-11.2)
 resource_name = "Accipiter"                      # resource_name of the metadata (IDN-11.2)
 dev_issuer = false                               # IDN-12
+tls_trust_bundle = "/etc/accipiter/trust/office-ca.pem"   # optional (IDN-2.4a)
 
 [[identity.issuers]]
 id = "company"                        # at most 32 characters
@@ -161,6 +164,7 @@ Exact codes, for the audit log and the simulator. The client receives only the c
 | Code | Rule | Class the client sees |
 |---|---|---|
 | `ACC_IDN_TOKEN_MISSING` | IDN-1.1 | 401, without `error` |
+| `ACC_IDN_TRUST_BUNDLE_INVALID` | IDN-2.4a | Does not start |
 | `ACC_IDN_TOKEN_LOCATION` | IDN-1.5 | 401 `invalid_token` |
 | `ACC_IDN_TOKEN_TOO_LARGE` | IDN-3.1 | 401 `invalid_token` |
 | `ACC_IDN_TOKEN_MALFORMED` | IDN-3.2 | 401 `invalid_token` |
