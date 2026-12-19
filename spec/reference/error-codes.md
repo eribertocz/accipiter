@@ -84,6 +84,7 @@ status (ERR-3). Menura codes are delivered unchanged and are not listed here (ER
 | `ACC_IDN_TOKEN_TOO_LARGE` | 401 `invalid_token` | IDN-3.1 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
 | `ACC_IDN_TOKEN_TYPE` | 401 `invalid_token` | IDN-3.11 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
 | `ACC_IDN_TOO_MANY_FAILURES` | 429 | IDN-11.7 | [`behavior/identity/responses.md`](../behavior/identity/responses.md) |
+| `ACC_IDN_TRUST_BUNDLE_INVALID` | Does not start | IDN-2.4a | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
 | `ACC_INTERNAL` | `internal` | ERR-1.9 | [`behavior/errors.md`](../behavior/errors.md) |
 | `ACC_JOB_EXPIRED` | `gone` | JOB-3.4 | [`behavior/jobs/background.md`](../behavior/jobs/background.md) |
 | `ACC_JOB_EXPORT_FORMAT` | `invalid_request` | JOB-5.2 | [`behavior/jobs/export.md`](../behavior/jobs/export.md) |

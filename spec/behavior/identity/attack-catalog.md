@@ -56,3 +56,8 @@ security gate of every version runs all of them.
 | 38 | An administration function requested through the MCP door with a token carrying `accipiter:admin` | Does not exist in that door | IDN-6.7 |
 | 39 | A different actor with the same user and the same query | Same authorization and same cache key | IDN-8.2 |
 | 40 | An injected internal failure of the identity component | Rejected, never accepted | IDN-1.3 |
+| 41 | An issuer whose certificate chains to an authority that is neither of the platform nor of `tls_trust_bundle` | Its keys are not fetched; its tokens are rejected | IDN-2.4, IDN-2.4a |
+| 42 | An issuer certified by an authority of `tls_trust_bundle`, outside development mode | Its tokens are validated | IDN-2.4a |
+| 43 | An authority of the bundle constrained to `*.office.example` certifies `login.other.example` | The connection fails; its tokens are rejected | IDN-2.4a |
+| 44 | A bundle that holds a certificate that is not of an authority, or a private key | Accipiter does not start: `ACC_IDN_TRUST_BUNDLE_INVALID` | IDN-2.4a |
+| 45 | An issuer whose address changes, with the same `id`, and a restart | Users keep their identity; tokens of the old address are rejected | IDN-2.4b |
