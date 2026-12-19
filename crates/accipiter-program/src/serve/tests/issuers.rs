@@ -2,6 +2,10 @@
 //! with unknown `kid` values make the door refresh its keys, the tokens of another issuer and
 //! `/healthz` are answered without waiting for it, and the requests that need that refresh wait
 //! for one exchange.
+//!
+//! "Without waiting" is observed by order, not by a time of the test: those answers arrive while
+//! the requests held by the silent issuer still wait, which they do until the 5 seconds of the
+//! exchange end (IDN-4.4). Every wait of these tests is [`awaited`].
 
 use std::net::TcpListener;
 use std::sync::atomic::AtomicUsize;
@@ -9,13 +13,6 @@ use std::sync::atomic::AtomicUsize;
 use accipiter_identity::base64url;
 
 use super::*;
-
-/// The longest a request that needs no exchange may take: far less than the 5 seconds an
-/// exchange with the silent issuer lasts (IDN-4.4).
-const PROMPT: Duration = Duration::from_secs(2);
-
-/// The longest the test waits for a request held by the silent issuer.
-const HELD: Duration = Duration::from_secs(20);
 
 /// An issuer that accepts every connection and never answers on it.
 struct SilentIssuer {
@@ -116,17 +113,24 @@ fn idn_4_6_an_issuer_that_does_not_answer_holds_neither_other_tokens_nor_healthz
         .into_iter()
         .map(|kid| get_on_thread(address, "/v1/admin/status", Some(unknown_key_token(kid))))
         .collect();
-    silent.connected.recv_timeout(HELD).unwrap();
+    awaited(&silent.connected, "the connection to the silent issuer");
     let health = get_on_thread(address, "/healthz", None);
     assert_eq!(
-        health.recv_timeout(PROMPT).as_deref(),
-        Ok("HTTP/1.1 200 OK")
+        awaited(&health, "the answer to /healthz"),
+        "HTTP/1.1 200 OK"
     );
     let admitted = get_on_thread(address, "/v1/admin/status", Some(development));
-    let admitted = admitted.recv_timeout(PROMPT).unwrap();
+    let admitted = awaited(&admitted, "the answer to the development token");
     assert!(admitted.starts_with("HTTP/1.1 501"), "{admitted}");
+    for waiting in &held {
+        assert_eq!(
+            waiting.try_recv(),
+            Err(mpsc::TryRecvError::Empty),
+            "the other answers arrive while the held requests still wait"
+        );
+    }
     for waiting in held {
-        let refused = waiting.recv_timeout(HELD).unwrap();
+        let refused = awaited(&waiting, "the answer to a held request");
         assert!(refused.starts_with("HTTP/1.1 401"), "{refused}");
     }
     assert_eq!(
@@ -211,17 +215,22 @@ fn idn_4_6_a_thousand_requests_waiting_for_a_silent_issuer_hold_neither_other_to
     let address = running.address.unwrap();
     let development = development_token(address);
     let (sent, statuses) = flood(address);
-    sent.recv_timeout(HELD).unwrap();
-    silent.connected.recv_timeout(HELD).unwrap();
+    awaited(&sent, "the sending of the flood");
+    awaited(&silent.connected, "the connection to the silent issuer");
     let health = get_on_thread(address, "/healthz", None);
     assert_eq!(
-        health.recv_timeout(PROMPT).as_deref(),
-        Ok("HTTP/1.1 200 OK")
+        awaited(&health, "the answer to /healthz"),
+        "HTTP/1.1 200 OK"
     );
     let admitted = get_on_thread(address, "/v1/admin/status", Some(development));
-    let admitted = admitted.recv_timeout(PROMPT).unwrap();
+    let admitted = awaited(&admitted, "the answer to the development token");
     assert!(admitted.starts_with("HTTP/1.1 501"), "{admitted}");
-    let statuses = statuses.recv_timeout(HELD).unwrap();
+    assert_eq!(
+        statuses.try_recv(),
+        Err(mpsc::TryRecvError::Empty),
+        "the other answers arrive while the flood still waits"
+    );
+    let statuses = awaited(&statuses, "the answers to the flood");
     assert_eq!(statuses.len(), FLOOD);
     assert!(statuses.iter().all(|status| *status == 401), "{statuses:?}");
     assert_eq!(
