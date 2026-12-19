@@ -23,7 +23,7 @@ The rules every test follows, the twelve kinds of test, and the real systems tes
 |---|---|---|
 | 1 | By rule | **TST-2.1.** TST-1.1 |
 | 2 | Contracts | **TST-2.2.** Every example document meets its schema, and every schema rejects an example made invalid field by field |
-| 3 | Security | **TST-2.3.** The whole attack catalog |
+| 3 | Security | **TST-2.3.** Every required row of the threat model (`architecture/threat-model.md`) and of the identity attack catalog (THR-2.1) |
 | 4 | Isolation | **TST-2.4.** For every pair of permission profiles of the suite: neither receives a result, a cache entry, a job, a page or a receipt of the other |
 | 5 | Silence | **TST-2.5.** For every function that returns an object by identifier: the response to "someone else's" and to "nonexistent" is byte-identical, except for the `request_id` |
 | 6 | Parity | **TST-2.6.** The parity requests give, through the three doors, the same values, the same fingerprint and the same rejection code |
