@@ -82,6 +82,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | [`glossary.md`](glossary.md) | — | The fixed meaning of the terms this specification uses. |
 | [`reviews/2026-12-14-audit.md`](reviews/2026-12-14-audit.md) | — | The first full audit of Accipiter against a world-class bar, asked for by the maintainer. |
 | [`roadmap.md`](roadmap.md) | RDM-1 Principles, RDM-2 Path to the MVP, RDM-3 Gates, RDM-4 What each version leaves out, RDM-5 Dependencies on Menura and Mergus, RDM-6 What 1.0.0 guarantees, RDM-7 After the MVP, RDM-8 Release policy | The order in which Accipiter is built, from 0.1.0 to the MVP (1.0.0): what enters each version, the gates a version must pass, what it needs from Menura and Mergus, and what 1.0.0 guarantees. |
+| [`status.md`](status.md) | — |  |
 
 ## Rules
 
@@ -182,7 +183,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | FLU-9 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-9.1, FLU-9.2 |
 | FLU-10 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-10.1, FLU-10.2 |
 | FLU-11 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-11.1, FLU-11.2, FLU-11.3, FLU-11.4 |
-| FLU-12 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-12.1, FLU-12.2, FLU-12.3, FLU-12.4, FLU-12.5, FLU-12.6, FLU-12.7, FLU-12.8 |
+| FLU-12 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-12.1, FLU-12.2, FLU-12.3, FLU-12.4, FLU-12.5, FLU-12.6, FLU-12.7, FLU-12.8, FLU-12.9 |
 | FLU-13 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-13.1, FLU-13.2, FLU-13.3, FLU-13.4, FLU-13.5, FLU-13.6, FLU-13.7, FLU-13.8 |
 | IDN-1 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-1.1, IDN-1.2, IDN-1.3, IDN-1.4, IDN-1.5, IDN-1.6, IDN-1.7, IDN-1.8 |
 | IDN-2 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-2.1, IDN-2.2, IDN-2.3, IDN-2.4, IDN-2.5, IDN-2.6, IDN-2.7 |
@@ -258,7 +259,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | RDM-2 | [`roadmap.md`](roadmap.md) | RDM-2.1 |
 | RDM-3 | [`roadmap.md`](roadmap.md) | RDM-3.1, RDM-3.2, RDM-3.3 |
 | RDM-4 | [`roadmap.md`](roadmap.md) | RDM-4.1, RDM-4.2, RDM-4.3, RDM-4.4 |
-| RDM-5 | [`roadmap.md`](roadmap.md) | RDM-5.1, RDM-5.2, RDM-5.3 |
+| RDM-5 | [`roadmap.md`](roadmap.md) | RDM-5.1, RDM-5.2, RDM-5.3, RDM-5.4, RDM-5.5, RDM-5.6, RDM-5.7 |
 | RDM-8 | [`roadmap.md`](roadmap.md) | RDM-8.1, RDM-8.2, RDM-8.3, RDM-8.4, RDM-8.5, RDM-8.6, RDM-8.7, RDM-8.8, RDM-8.9, RDM-8.10, RDM-8.11 |
 | REC-1 | [`behavior/request-path.md`](behavior/request-path.md) | REC-1.1, REC-1.2, REC-1.3, REC-1.4, REC-1.5, REC-1.6 |
 | REC-2 | [`behavior/request-path.md`](behavior/request-path.md) | REC-2.1, REC-2.2, REC-2.3, REC-2.4, REC-2.5, REC-2.6, REC-2.7, REC-2.8, REC-2.9 |
