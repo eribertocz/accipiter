@@ -45,13 +45,16 @@ on a schedule. Branch protection makes the blocking checks required.
 
 ## CIN-2 Scheduled
 
-| Check | When | What it does |
-|---|---|---|
-| `advisories` | Daily | Checks dependencies against new security advisories and opens an issue for each |
-| `fuzz` | Nightly | Garbage requests through each existing door for a fixed time (TST-2.13); a failure opens an issue with the case |
-| `chaos` | Nightly, from 0.9.0 | Full injected failures (TST-2.11) |
-| `upgrade` | Before each release, from 0.4.0 | Coexistence of the previous and the new version (ADM-8.3) |
-| `upstream-watch` | Daily | Opens a `cross-module` issue when Menura publishes a release or the schema of the Mergus manifest changes |
+Each scheduled check is a workflow with a `schedule` trigger, that also runs by hand
+(`workflow_dispatch`). A check that finds something opens one issue per finding, labelled
+`spec` and `spec-defect` (FLU-4.1) for the specification author, and never a second issue for a finding that already
+has an open one.
+
+- **CIN-2.1.** **`advisories`**, daily, from 0.5.0. It checks `Cargo.lock` against the RustSec advisory database with the advisory check of `deny.toml`, and opens an issue for each advisory that affects a dependency, naming the advisory, the crate and its version.
+- **CIN-2.2.** **`fuzz`**, nightly, from 0.5.0. It runs each target of TST-2.13 for 10 minutes **[Default]** with `cargo-fuzz` (decision 0037), starting from the seed inputs kept in `fuzz/corpus/<target>/`, which are invented. A crash, a time-out, or an answer that TST-2.13 forbids opens an issue with the smallest input that reproduces it, encoded in base64.
+- **CIN-2.3.** **`chaos`**, nightly, from 0.9.0. Full injected failures (TST-2.11).
+- **CIN-2.4.** **`upgrade`**, before each release, from 0.4.0. The coexistence test of TST-2.14 (ADM-8.3).
+- **CIN-2.5.** **`upstream-watch`**, daily, from 0.5.0. It reads the tags of the neighbors of RDM-5.4 (Menura, Mergus and `ornis`) and opens an issue labelled `spec` and `cross-module` when one publishes a tag that no issue names yet, so that the specification author reads it (RDM-5.5).
 
 ## CIN-3 Rules of CI
 
