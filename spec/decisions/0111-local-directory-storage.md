@@ -19,9 +19,20 @@ on every small installation.
   object storage bucket. A local directory serves exactly one replica; Accipiter refuses to start
   a second replica on the same directory. The same rules of OPS-2 apply where a file system can
   meet them (conditional writes, expiry, encryption by Accipiter, separate places).
-- On a local directory the seals cannot be locked against change and deletion by their owner.
-  Accipiter declares this weaker tamper protection in its status and its documentation; it never
-  presents a local directory as equivalent to locked object storage.
+- On a local directory nothing can stop the owner of the computer from deleting files; what is
+  guaranteed is that no change, insertion or deletion goes undetected. Three layers:
+  1. **Chain and signed seals** (always): the audit chain and its seals of 0.5.0 make any change
+     or deletion fail verification.
+  2. **Protection by the operating system** (always, without configuration): the seal files are
+     marked append-only or read-only with the means of each platform, so that another program or
+     a mistake cannot alter or delete them.
+  3. **A copy of the seals outside the computer** (optional, recommended): Accipiter sends each
+     seal to a second place configured by the operator, such as another disk, an object storage
+     bucket of the customer or a public time-stamping service, so the proof survives the loss of
+     the computer.
+- With the third layer on, detection of tampering is equivalent to locked object storage. Without
+  it, Accipiter declares the weaker protection in its status and its documentation; it never
+  presents a local directory without the third layer as equivalent to locked object storage.
 - **0.12.0.** A supported move of every place from a local directory to object storage, with the
   audit chain and its seals intact, without reinstalling.
 - The detailed rules are written when 0.5.0 is planned (ENG-6.2).
