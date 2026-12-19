@@ -79,7 +79,7 @@ The full rules are in `spec/engineering/standards.md`; CI enforces most of them.
 
 1. Branch: `issue-<number>-<short-name>` (implementation) or `spec/<topic>` (specification). Any other name fails CI.
 2. Commits: Conventional Commits with the issue number (`feat(identity): validate token audience (#12)`), each with the `Co-Authored-By` trailer naming the AI.
-3. Before every push, run `just check` and the conformance cases of the issue. A specification session runs `python3 scripts/build_index.py --check` and `python3 scripts/check_examples.py`.
+3. Push once per round of work or review, never once per commit (CIN-1.9). Before every push, run `just check` and the conformance cases of the issue. A specification session runs `python3 scripts/build_index.py --check` and `python3 scripts/check_examples.py`.
 4. Open the pull request with the template and fill in every section. One issue, one pull request.
 5. Respond to review with new commits, stating what changed and in which commit. Never rebase, amend or force-push a pushed branch.
 6. Stop. Only the maintainer merges, tags and releases.
