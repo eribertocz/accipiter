@@ -54,7 +54,7 @@ A rule file targets 300 lines and never exceeds 500.
 | CCH | Cache | TEC | Technology |
 | RDM | Roadmap | ENG | Engineering standards |
 | FLU | Development workflow | CIN | Continuous integration and release |
-| CFS | Conformance suite | | |
+| CFS | Conformance suite | THR | Threat model |
 
 ## CNV-3 Technical identifiers
 

@@ -22,5 +22,5 @@ The counts below and the count in the first sentence of each version file are ke
 | [0.13.0](0.13.0.md) | 35 |
 | [0.14.0](0.14.0.md) | 37 |
 | [0.15.0](0.15.0.md) | 6 |
-| [Exempt](exempt.md) | 261 |
-| **Total** | **1095** |
+| [Exempt](exempt.md) | 267 |
+| **Total** | **1101** |

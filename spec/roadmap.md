@@ -47,7 +47,7 @@ the gates a version must pass, what it needs from Menura and Mergus, and what 1.
 | Gate | Checkable criterion | Since |
 |---|---|---|
 | **Conformance** | Every rule in the version's scope is covered (CFS-4), and every row of the "Test cases" tables of its files is a passing test | 0.1.0 |
-| **Security** | The whole attack catalog; the isolation and silence tests (TST-2.4, TST-2.5) of everything the version delivers | 0.2.0 |
+| **Security** | Every required row of the threat model and of the identity attack catalog (THR-2.1); the isolation and silence tests (TST-2.4, TST-2.5) of everything the version delivers | 0.2.0 |
 | **Traceability** | No data leaves without a start record and a signed receipt; a test checks it with the audit log down and with the signing key unreachable | 0.3.0 |
 | **Fidelity** | The Menura conformance suite, run through Accipiter's executors, gives the expected results (EXD-8, EXC-7.2) | 0.3.0 |
 | **Consistency** | Publications during sessions and a defective publication (TST-2.8); from 0.7.0, also a withdrawn publication (SES-6.8) | 0.4.0 |
