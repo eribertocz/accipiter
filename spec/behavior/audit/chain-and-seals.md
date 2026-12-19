@@ -20,7 +20,9 @@ detected, and how signed seals stored elsewhere protect the chain against being 
 
 - **AUD-6.1.** Each replica of Accipiter writes its own chain, identified by `chain_id`. Within a chain, each record carries a consecutive sequence number, starting at 1.
 - **AUD-6.2.** The hash of a record is the SHA-256 of its canonical form (RFC 8785), without the field `hash`. Each record includes `prev_hash`: the hash of the previous one in its chain. The first carries a null `prev_hash` and records the start-up of the replica.
-- **AUD-6.3.** Records are committed in groups: Accipiter MAY accumulate them for up to 5 milliseconds **[Default]** before writing them together. A request waits for the confirmation of its group.
+- **AUD-6.3.** **Group commit.** The records of a chain are written in groups, one group in flight at a time. While a group is being written, new records wait in the next group; that group is written as soon as the write before it ends, or `audit.group_commit_ms` (5 **[Default]**, from 0 to 100) after its first record if no write is in flight, and it holds at most `audit.group_max_records` records (256 **[Default]**, from 1 to 4096; more wait for the group after). Positions and hashes are given in the order the records join the group, so a group never splits a record and the chain of AUD-6.2 is unchanged. A record is confirmed when the store confirms its group (AUD-1.1). With a store that takes the same time to confirm each write, simultaneous records are therefore confirmed after at most one write in flight plus their number divided by `group_max_records`, rounded up: never one write per record.
+- **AUD-6.5.** **Object of a group.** A group is one object of the durable place, `audit/<chain_id>/<seq>.json`, where `<seq>` is the sequence number of its first record, written as 20 decimal digits with leading zeros. Its content is the RFC 8785 canonical form of a JSON array of the records of the group, in order of their sequence numbers, and it is written only if absent (OPS-2.3). A group never overlaps another: its first number is one more than the last number of the group before it. An object whose content is a single record and not an array, as 0.3.0 and 0.4.0 write them (AUD-3.5), is read as a group of one record. If a write is not confirmed, no record of its group is confirmed and the next group starts at the same position; if that position already holds a group of an earlier attempt of the same chain, the chain continues after it, as for one record (AUD-3.5).
+- **AUD-6.6.** **Longest wait.** A request waits for the confirmation of its record at most `audit.confirm_timeout_ms` (2000 **[Default]**, from 100 to 30000) from the moment the record joins a group. Past it, the request is answered `ACC_AUD_UNAVAILABLE` and no data leaves (AUD-1.1); the write in flight still ends, and its group is confirmed or not as AUD-6.5 states. A slow store therefore delays requests by at most that time, and never makes one wait on the records of another for longer.
 - **AUD-6.4.** On an orderly shutdown, a replica closes its chain with a final record. A chain without a final record ended abruptly, and verification reports it.
 
 ## AUD-7 Seals
@@ -38,6 +40,8 @@ detected, and how signed seals stored elsewhere protect the chain against being 
 [audit]
 retention_days = 1825                 # mandatory, no default value
 group_commit_ms = 5
+group_max_records = 256
+confirm_timeout_ms = 2000
 seal_interval_seconds = 60
 seal_max_delay_seconds = 3600
 sealed_key = "secret:accipiter_audit_master_key"
@@ -63,7 +67,12 @@ seal_signing_key = "secret:accipiter_audit_seal_key"
 | 4 | Two replicas at once | Two chains; one seal covers both | AUD-6.1, AUD-7.1 |
 | 5 | The seals place down for 10 minutes | Serving continues, with an alarm | AUD-7.4 |
 | 6 | The seals place down for more than 1 hour | Accipiter stops serving | AUD-7.4 |
-| 7 | One hundred simultaneous requests | All confirmed; overhead within the performance target | AUD-6.3 |
+| 7 | One hundred simultaneous requests, with a store that confirms each write after 100 ms | All confirmed in at most two writes after the one in flight; no request waits more than about 300 ms | AUD-6.3 |
+| 8 | Three hundred simultaneous records with `group_max_records = 256` | Two groups of the next writes, of 256 and 44 records, after the one in flight; consecutive sequence numbers | AUD-6.3, AUD-6.5 |
+| 9 | A group whose write fails, then a new request | No record of the failed group is confirmed; the next group starts at the same position | AUD-6.5 |
+| 10 | The confirmation of a group is lost and the next group meets its object | The chain continues after the earlier group; nothing is overwritten | AUD-6.5 |
+| 11 | Verifying a chain written by 0.4.0 (one record per object) and continued by 0.5.0 (groups) | Intact | AUD-6.5 |
+| 12 | A store that does not answer for 10 s | Each waiting request is answered `ACC_AUD_UNAVAILABLE` 2 s after its record joined a group; no data leaves | AUD-6.6 |
 
 ## Open verification
 
