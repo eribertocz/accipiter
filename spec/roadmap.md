@@ -85,7 +85,8 @@ manifest contract and examples, read at that tag or commit (TST-3.5).
 |---|---|---|---|
 | 0.3.x | 1.2.2 (DuckDB 2.0.0) | Commit `d69708fd`, manifest contract 1.0.0 | Released (0.3.1) |
 | 0.4.0 | 1.5.0 (DuckDB 2.0.1) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 (`catalogs[].data_path`) | Mergus: 0.4.0 pins the commit of v0.7.0 (decision 0105); the tag v0.7.0 is published on that commit (checked on 2026-12-15). Menura: 0.4.0 pins the tag v1.5.0, commit `7763df36` (checked on 2026-12-17) |
-| 0.5.0 and later | Set when the version is planned | Set when the version is planned | — |
+| 0.5.0 | 1.5.0 (DuckDB 2.0.1), and 1.6.0 if it is released before 0.5.0 ships (RDM-5.3) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 (`tables[].pii`, since contract 1.1.0) | Both released (checked on 2026-12-19). Menura 1.6.0 has the target date 2027-01-31 |
+| 0.6.0 and later | Set when the version is planned | Set when the version is planned | — |
 
 What each version needs from them:
 
@@ -95,7 +96,7 @@ What each version needs from them:
 | 0.3.0 | JSON Schema of the manifest with examples | Mergus | Published on Mergus main, schema v1 1.0.0, commit `d69708fd3ab479961c95923de346d6f1cbad10ba`; not yet in a tagged release |
 | 0.3.0 | An example manifest with a `live` table of engine `duckdb` | Mergus | **Requested**: the published examples hold only `ducklake_snapshot` tables |
 | 0.4.0 | `catalogs[]`, `freshness`, `readable_until`, pins | Mergus, first issue of its phase 0.5 | In the published schema v1 (above) |
-| 0.5.0 | Personal-data tags per column in the manifest; `dependencies` | Mergus (MG-REQ-1037); Menura | Defined; form of the tag **[To verify]** |
+| 0.5.0 | Personal-data tags per column in the manifest; `dependencies` | Mergus (MG-REQ-1037); Menura | Published: the member `pii` of each table, `{column, labels}` with the labels `pii` and `pseudonymized` (Mergus v0.6.0, manifest contract 1.1.0, example `with_pii.json`); `dependencies` since Menura 1.2.0 |
 | 0.7.0 | Withdrawn-publication marker | Mergus phase 0.7 (MG-REQ-0256) | Defined |
 | 0.7.0 | Cache separation by engine, declared | Menura 1.2.0 | Accepted |
 | 0.8.0 | Metrics per dataset in `describe`; `sources` in `dependencies` | Menura 1.2.0 | Accepted |
@@ -165,7 +166,8 @@ it may ship.
 | Version | Target date |
 |---|---|
 | 0.4.0 | 2027-01-08 (freeze from 2027-01-01) |
-| 0.5.0 and later | Not set: set when the previous version ships |
+| 0.5.0 | 2027-02-12 (freeze from 2027-02-05) |
+| 0.6.0 and later | Not set: set when the previous version ships |
 
 ## Fields, configuration and codes
 

@@ -16,13 +16,36 @@ the changelog and the roadmaps were.
 
 ## In progress
 
-- Version 0.4.0 released (tag `v0.4.0`, 2026-12-18). Version 0.5.0 not yet planned; the
-  handover is issue #337.
-- Decision 0111: storage places on a local directory, planned in 0.5.0 and 0.12.0.
+- Version 0.4.0 released (tag `v0.4.0`, 2026-12-18).
+- Version 0.5.0 (full audit log) planned on 2026-12-19: target date 2027-02-12, freeze from
+  2027-02-05. It needs Menura 1.5.0 (released) and Mergus v0.7.0, manifest contract 1.3.0
+  (released). If Menura 1.6.0 is released before 0.5.0 ships, 0.5.0 adopts it (RDM-5.3).
+
+### Plan of 0.5.0
+
+Specification first, one `spec/<topic>` pull request each; then the implementation issues, one
+session at a time.
+
+| Step | Work | Issue |
+|---|---|---|
+| 1 | Target date and neighbors of 0.5.0 | #337 |
+| 2 | Group commit of audit records and the longest wait for a record (F-05) | #265 |
+| 3 | Engine messages in the restricted log (F-06) | #266 |
+| 4 | Exemptions that name real checks; isolation and property tests out of the exemptions (F-20, F-14) | #280, #274 |
+| 5 | Stable identifiers of "Test cases" rows and their check (F-15) | #275 |
+| 6 | Threat model and one attack catalog across components (F-18) | #278 |
+| 7 | Scheduled jobs of CIN-2 and the fuzz target (F-19) | #279 |
+| 8 | Personal-data marks from the `pii` member of the manifest (AUD-4.5) | — |
+| 9 | Storage places on a local directory (decision 0111) | #338 |
+| 10 | Remaining open verifications of `behavior/audit/` (AUD-7.5, AUD-8.6) | — |
+| 11 | Trusting an issuer certified by an operator's certificate authority, if the maintainer places it in 0.5.0 | #337 |
+| 12 | Implementation issues: audit (`behavior/audit/`), local storage, F-09, F-11, F-12, F-17 and the checks of steps 4 to 7 | — |
+| 13 | Lighter engineering review before 0.5.0 (RDM-3.3), in `spec/reviews/0.5.0.md` | — |
 
 ## Waiting for the maintainer
 
-- Nothing.
+- The target date of 0.5.0 (RDM-8.2): merging step 1 approves it.
+- Whether trusting an operator's certificate authority enters 0.5.0, and the scope of #322.
 
 ## Blocked
 
