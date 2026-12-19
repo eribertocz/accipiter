@@ -26,7 +26,7 @@ Standards this folder relies on:
 - **AUD-1.3.** The audit log is append-only. No operation modifies a record. The only removal is deletion by expiry (AUD-9).
 - **AUD-1.4.** The audit log MUST NOT contain: result values, access tokens, whole session tickets, credentials, keys, or the SQL in clear text.
 - **AUD-1.5.** Only the audit component writes and reads the store of the audit log. The other components hand it events.
-- **AUD-1.6.** The audit log lives outside the processes and local disks of Accipiter. Reinstalling or restarting Accipiter does not affect it.
+- **AUD-1.6.** The audit log lives outside the processes of Accipiter, in the durable place (OPS-2). Reinstalling or restarting Accipiter does not affect it. On object storage it is also outside the computers of Accipiter; on a local directory (OPS-2.8) it is not, and OPS-2.11 to OPS-2.13 state what protects it then.
 
 ## AUD-2 What is recorded
 

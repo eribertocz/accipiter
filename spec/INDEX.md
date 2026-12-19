@@ -225,7 +225,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | MCP-6 | [`doors/mcp.md`](doors/mcp.md) | MCP-6.1, MCP-6.2, MCP-6.3, MCP-6.4 |
 | MCP-7 | [`doors/mcp.md`](doors/mcp.md) | MCP-7.1, MCP-7.2, MCP-7.3, MCP-7.4, MCP-7.5 |
 | OPS-1 | [`architecture/deployment.md`](architecture/deployment.md) | OPS-1.1, OPS-1.2, OPS-1.3, OPS-1.4, OPS-1.5, OPS-1.6 |
-| OPS-2 | [`architecture/storage.md`](architecture/storage.md) | OPS-2.1, OPS-2.2, OPS-2.3, OPS-2.4, OPS-2.5, OPS-2.6, OPS-2.7 |
+| OPS-2 | [`architecture/storage.md`](architecture/storage.md) | OPS-2.1, OPS-2.2, OPS-2.3, OPS-2.4, OPS-2.5, OPS-2.6, OPS-2.7, OPS-2.8, OPS-2.9, OPS-2.10, OPS-2.11, OPS-2.12, OPS-2.13 |
 | OPS-3 | [`architecture/storage.md`](architecture/storage.md) | OPS-3.1, OPS-3.2, OPS-3.3, OPS-3.4 |
 | OPS-4 | [`architecture/secrets-and-keys.md`](architecture/secrets-and-keys.md) | OPS-4.1, OPS-4.1a, OPS-4.2, OPS-4.3, OPS-4.3a, OPS-4.4 |
 | OPS-5 | [`architecture/observability.md`](architecture/observability.md) | OPS-5.1, OPS-5.2, OPS-5.3, OPS-5.4, OPS-5.5, OPS-5.6, OPS-5.7 |

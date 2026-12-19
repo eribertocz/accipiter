@@ -90,6 +90,7 @@ of each error class to the protocol of each door.
 | `ACC_RCP_NOT_FOUND` | The receipt does not exist. |
 | `ACC_REC_REQUEST_NOT_FOUND` | The request does not exist. |
 | `ACC_OPS_CONDITIONAL_WRITE_UNSUPPORTED` | The durable store does not support conditional writes. |
+| `ACC_OPS_LOCAL_PLACE_SHARED` | A local storage directory is already used by another replica. |
 | `ACC_OPS_KEY_REUSED` | Two uses of keys share the same key. |
 | `ACC_REC_SESSION_CONFLICT` | The reference time or time zone of the request differs from that of its session. |
 | `ACC_SES_TICKET_INVALID` | The session ticket is not valid. |

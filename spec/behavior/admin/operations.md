@@ -12,7 +12,7 @@ commands and the alarm types.
 
 ## ADM-6 Status, requests and alarms
 
-- **ADM-6.1.** **Status** (`accipiter:operate`). It shows: version; active model; adopted publication and those rejected with their reason; lanes, processes and queues (LIM-11.4); circuit breakers; state of the audit log and last seal; usage of the cache and of the work storage; issuers and the state of their keys.
+- **ADM-6.1.** **Status** (`accipiter:operate`). It shows: version; active model; adopted publication and those rejected with their reason; lanes, processes and queues (LIM-11.4); circuit breakers; state of the audit log and last seal, with the protection of OPS-2.13 and that of each seal file (OPS-2.11); usage of the cache and of the work storage; issuers and the state of their keys.
 - **ADM-6.2.** **Requests** (`accipiter:operate`). It lists what is queued or executing, with user, lane, time and status, and allows cancelling. It does not show the question: only the metrics and dimensions, like the clear-text part of the audit log.
 - **ADM-6.3.** **Alarms** (`accipiter:operate`). A closed list of types (below). Each alarm has a type, an instant, a detail without business data and a status (`open`, `acknowledged`). Acknowledging an alarm is recorded.
 - **ADM-6.4.** Alarms are also published as metrics and observability events (`architecture/observability.md`), so that the monitoring system of the company notifies people. Accipiter sends no emails or messages.
@@ -93,6 +93,7 @@ Alarm types (closed list, ADM-6.3):
 | `config_reload_rejected` | ADM-2.5 |
 | `value_search_field_too_large` | DIS-9.3 |
 | `storage_near_full` | OPS-2.6 |
+| `seal_copy_failed` | OPS-2.12 |
 | `clock_skew` | OPS-1.4 |
 
 | Code | Rule | Class |

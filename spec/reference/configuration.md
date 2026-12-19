@@ -26,6 +26,9 @@ endpoint = "https://s3.company.example"
 region = "us-east-1"
 path_style = true
 
+[storage.seals_copy]                  # optional, recommended with a local seals place (OPS-2.12)
+url = "file:///mnt/backup/accipiter-seals"
+
 [storage.work]
 url = "s3://accipiter-work"
 credentials = "secret:storage_work"
