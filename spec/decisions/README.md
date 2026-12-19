@@ -126,3 +126,4 @@ new decision supersedes it.
 | 0108 | [Direct TLS of the API door](0108-direct-tls.md) | Specification author (technical decision, FLU-11.1), 2026-12-14 | ADM-2.9, API-2.2, OPS-4.1a |
 | 0109 | [An engineering review before 1.0.0](0109-engineering-review-before-1.0.md) | Maintainer (scope, FLU-11.3), 2026-12-14 | RDM-3, RDM-3.3 |
 | 0110 | [Ontology questions: direction, owners and start conditions](0110-ontology-direction.md) | Maintainer (scope, FLU-11.3), 2026-12-17 | RDM-7 |
+| 0111 | [Storage places on a local directory](0111-local-directory-storage.md) | Maintainer (scope, FLU-11.3), 2026-12-19 | OPS-2, RDM-2 |
