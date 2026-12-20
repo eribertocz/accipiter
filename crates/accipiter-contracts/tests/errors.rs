@@ -102,7 +102,8 @@ fn err_1_1_every_code_is_in_the_registry_with_its_class() {
     }
 }
 
-/// Every code that raises an alarm is in the registry with the class "Alarm", has its message
+/// Every code that raises an alarm is in the registry with the class "Alarm" (or "Result of
+/// verifying, and alarm" for `ACC_AUD_INTEGRITY_BROKEN`, AUD-8.3a), has its message
 /// in the ERR-1.10 table, and raises a type of the closed list of alarms (AUD-7.4, ADM-6.3).
 #[test]
 fn aud_7_4_every_alarm_code_is_in_the_registry_as_an_alarm() {
@@ -114,7 +115,8 @@ fn aud_7_4_every_alarm_code_is_in_the_registry_as_an_alarm() {
             .iter()
             .find(|(text, _)| text == code.text())
             .unwrap_or_else(|| panic!("{} is not in the registry", code.text()));
-        assert!(class.starts_with("Alarm"), "{}: {class}", code.text());
+        let alarm = class.starts_with("Alarm") || class.ends_with("and alarm");
+        assert!(alarm, "{}: {class}", code.text());
         let (_, message) = table
             .iter()
             .find(|(text, _)| text == code.text())
