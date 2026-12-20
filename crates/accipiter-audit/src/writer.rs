@@ -22,6 +22,7 @@ use accipiter_ports::{
 };
 
 use crate::chain::Position;
+use crate::floods::Floods;
 use crate::group::Body;
 use crate::period_keys::PeriodKeys;
 use crate::sealing::{PeriodSealer, Sealing};
@@ -67,7 +68,9 @@ pub(crate) struct Writer<S, C, W> {
     pub(crate) wait: W,
     pub(crate) chain_id: RequestId,
     pub(crate) settings: GroupCommit,
-    keys: PeriodKeys,
+    pub(crate) keys: PeriodKeys,
+    /// The rejections counted per origin, code and minute, not yet written (AUD-2.3).
+    pub(crate) floods: Mutex<Floods>,
     /// Woken each time the store confirms a group, for forwarding (AUD-8.6).
     pub(crate) confirmed: Notify,
     queue: Mutex<Queue>,
@@ -113,6 +116,7 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static> Write
             chain_id,
             settings,
             keys: PeriodKeys::new(sealing),
+            floods: Mutex::new(Floods::default()),
             confirmed: Notify::new(),
             queue: Mutex::new(Queue {
                 next: Position::first(),

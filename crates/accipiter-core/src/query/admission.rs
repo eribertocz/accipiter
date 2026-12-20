@@ -126,8 +126,17 @@ impl QueryPath {
                 progress,
             )),
             Err(refusal) => {
-                self.record_quietly(&refusal.record(received, context))
-                    .await;
+                let grouped = match received.origin.get() {
+                    Some(origin) => {
+                        let code = refusal.document.code.as_str();
+                        self.count_if_grouped(*origin, code, &context).await
+                    }
+                    None => false,
+                };
+                if !grouped {
+                    self.record_quietly(&refusal.record(received, context))
+                        .await;
+                }
                 progress
                     .end(RequestOutcome::Failed(refusal.document.clone()))
                     .await;

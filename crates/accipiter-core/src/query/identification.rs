@@ -1,14 +1,24 @@
 //! Stage 2 of a data request, and the record of every rejection with its exact code
-//! (REC-11.1, IDN-11.8, AUD-2.2).
+//! (REC-11.1, IDN-11.8, AUD-2.2): a rejection by the brake is counted in the record of its
+//! origin and minute instead (AUD-2.3). The origin that becomes braked and the scopes dropped by
+//! the ceiling are `security` records (AUD-2.1).
 
 use std::borrow::Cow;
 use std::net::IpAddr;
 
+use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::documents::error::ErrorDocument;
-use accipiter_ports::{AuditEvent, Identity, Scope, ScopeInsufficient, Status};
+use accipiter_ports::{
+    AuditEvent, GroupedRejection, Identity, RejectionOrigin, RequestContext, Scope,
+    ScopeInsufficient, SecurityRecord, Status,
+};
 
 use super::{QueryPath, Received, Stage, records};
+use crate::authentication::{Authenticated, Refused};
 use crate::{AuthenticationFailure, PresentedToken};
+
+/// The codes of the rejections grouped per origin and minute (AUD-2.3).
+const GROUPED: [ErrorCode; 2] = [ErrorCode::IdnTooManyFailures, ErrorCode::LimRate];
 
 impl QueryPath {
     /// Authenticates the caller of `received` (stage 2). A rejection is recorded in the audit
@@ -24,6 +34,7 @@ impl QueryPath {
         origin: IpAddr,
         presented: PresentedToken,
     ) -> Result<Identity, AuthenticationFailure> {
+        let _ = received.origin.set(origin);
         let stage = self.time(received, Stage::Identify);
         let authenticated = self
             .identity
@@ -31,13 +42,74 @@ impl QueryPath {
             .await;
         drop(stage);
         match authenticated {
-            Ok(identity) => Ok(identity),
+            Ok(authenticated) => Ok(self.accepted(authenticated).await),
             Err(refused) => {
-                self.record_rejection(received, None, Cow::Borrowed(refused.code))
-                    .await;
+                let context = records::context(received, None);
+                if !self.grouped(origin, &refused, &context).await {
+                    self.record_rejection(received, None, Cow::Borrowed(refused.code))
+                        .await;
+                }
                 Err(refused.failure)
             }
         }
+    }
+
+    /// The identity of an accepted request, once the scopes its token lost to the ceiling of its
+    /// issuer are recorded as one `security` record (AUD-2.1).
+    pub(super) async fn accepted(&self, authenticated: Authenticated) -> Identity {
+        let Authenticated { identity, dropped } = authenticated;
+        if !dropped.is_empty() {
+            let event = AuditEvent::Security(SecurityRecord::ScopeAboveCeiling {
+                issuer_id: identity.issuer_id.clone(),
+                scopes_dropped: dropped,
+            });
+            self.record_quietly(&event).await;
+        }
+        identity
+    }
+
+    /// Handles a rejection by authentication of a request from `origin` with `context`: when the
+    /// origin became braked by it, one `security` record (AUD-2.1); when it is a rejection by the
+    /// brake, its count in the record of its origin and minute (AUD-2.3). Answers whether it was
+    /// counted there, and so has no record of its own.
+    pub(super) async fn grouped(
+        &self,
+        origin: IpAddr,
+        refused: &Refused,
+        context: &RequestContext,
+    ) -> bool {
+        self.record_braked(origin, refused).await;
+        self.count_if_grouped(origin, refused.code, context).await
+    }
+
+    /// One `security` record when the origin of `refused` became braked by it (AUD-2.1).
+    pub(super) async fn record_braked(&self, origin: IpAddr, refused: &Refused) {
+        if refused.braked {
+            let event = AuditEvent::Security(SecurityRecord::Brake {
+                origin: RejectionOrigin::of(origin),
+            });
+            self.record_quietly(&event).await;
+        }
+    }
+
+    /// Counts a rejection with `code` of a request from `origin` in the record of its origin and
+    /// minute when `code` is grouped (AUD-2.3), and answers whether it was.
+    pub(super) async fn count_if_grouped(
+        &self,
+        origin: IpAddr,
+        code: &str,
+        context: &RequestContext,
+    ) -> bool {
+        let Some(code) = GROUPED.iter().find(|grouped| grouped.text() == code) else {
+            return false;
+        };
+        let rejection = GroupedRejection {
+            context: context.clone(),
+            origin: RejectionOrigin::of(origin),
+            code: code.text(),
+        };
+        self.components.audit.count_rejection(&rejection).await;
+        true
     }
 
     /// Checks the scopes the route requires, at the end of stage 2 (REC-4.2, IDN-6.6). A

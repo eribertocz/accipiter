@@ -8,8 +8,9 @@ use accipiter_contracts::RequestId;
 use accipiter_contracts::codes::{ErrorCode, IdentityCause};
 use accipiter_ports::{
     AccessToken, Clock, DevelopmentToken, DevelopmentTokenIssuer, DevelopmentTokenRequest,
-    EventSink, Identity, IdentityRecord, IdentityRejection, IssuerId, ProofContext, Randomness,
-    RequestIdError, Scope, ScopeInsufficient, TokenValidator, generate_request_id,
+    DroppedScope, EventSink, Identity, IdentityRecord, IdentityRejection, IssuerId, ProofContext,
+    Randomness, RequestIdError, Scope, ScopeInsufficient, SecurityEvent, TokenValidator,
+    generate_request_id,
 };
 
 use crate::brake::FailureBrake;
@@ -70,12 +71,29 @@ pub(crate) struct Refused {
     pub(crate) failure: AuthenticationFailure,
     /// The exact code.
     pub(crate) code: &'static str,
+    /// Whether the origin of the request became braked by this rejection (IDN-11.7): the audit
+    /// log then receives one `security` record (AUD-2.1).
+    pub(crate) braked: bool,
 }
 
 impl Refused {
     const fn new(failure: AuthenticationFailure, code: &'static str) -> Self {
-        Self { failure, code }
+        Self {
+            failure,
+            code,
+            braked: false,
+        }
     }
+}
+
+/// A request that authentication accepted: the identity, and the scopes of its token dropped by
+/// the ceiling of its issuer, which the audit log receives (IDN-6.3, AUD-2.1).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Authenticated {
+    /// The identity.
+    pub(crate) identity: Identity,
+    /// The dropped scopes, in the order of the token.
+    pub(crate) dropped: Vec<DroppedScope>,
 }
 
 /// Why `POST /dev/token` issued no token (IDN-12.7).
@@ -133,17 +151,19 @@ impl RequestPath {
     ) -> Result<Identity, AuthenticationFailure> {
         self.authenticate_exactly(request_id, origin, presented)
             .await
+            .map(|authenticated| authenticated.identity)
             .map_err(|refused| refused.failure)
     }
 
-    /// [`RequestPath::authenticate`], with the exact code of a rejection, for the audit log
-    /// (IDN-11.8).
+    /// [`RequestPath::authenticate`], with the exact code of a rejection and whether the origin
+    /// became braked by it, and the scopes dropped by the ceiling, for the audit log (IDN-11.8,
+    /// AUD-2.1).
     pub(crate) async fn authenticate_exactly(
         &self,
         request_id: &RequestId,
         origin: IpAddr,
         presented: PresentedToken,
-    ) -> Result<Identity, Refused> {
+    ) -> Result<Authenticated, Refused> {
         let now = self.components.clock.now_monotonic();
         if let Some(retry_after_seconds) = self.brake.retry_after_seconds(origin, now) {
             let code = ErrorCode::IdnTooManyFailures.text();
@@ -174,10 +194,16 @@ impl RequestPath {
         match validated {
             Ok(validated) => {
                 let issuer = &validated.identity.issuer_id;
+                let mut dropped = Vec::new();
                 for event in &validated.events {
                     self.record(event.code(), Some(issuer), request_id);
+                    let SecurityEvent::ScopeAboveCeiling(scope) = event;
+                    dropped.push(*scope);
                 }
-                Ok(validated.identity)
+                Ok(Authenticated {
+                    identity: validated.identity,
+                    dropped,
+                })
             }
             Err(IdentityRejection::TokenMissing) => Err(self.missing(request_id)),
             Err(rejection) => Err(self.invalid(rejection.code(), origin, request_id)),
@@ -208,8 +234,11 @@ impl RequestPath {
     fn invalid(&self, code: &'static str, origin: IpAddr, request_id: &RequestId) -> Refused {
         self.record(code, None, request_id);
         let now = self.components.clock.now_monotonic();
-        self.brake.count_failure(origin, now);
-        Refused::new(AuthenticationFailure::TokenInvalid, code)
+        let braked = self.brake.count_failure(origin, now);
+        Refused {
+            braked,
+            ..Refused::new(AuthenticationFailure::TokenInvalid, code)
+        }
     }
 
     /// Records a missing token (IDN-11.3).

@@ -9,7 +9,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-use super::SealedContent;
+use super::{SealedContent, SecurityRecord};
 use crate::{Identity, UserType};
 use accipiter_contracts::common::{Door, Lane};
 use accipiter_contracts::documents::audit_record::Purpose;
@@ -47,6 +47,8 @@ pub enum AuditEvent {
     },
     /// A `system` event. The start-up record is written by the component itself.
     System(SystemEvent),
+    /// A `security` event, not the outcome of one request (AUD-2.1, AUD-2.2).
+    Security(SecurityRecord),
 }
 
 /// The identity of the caller as the audit log keeps it (AUD-3.1).

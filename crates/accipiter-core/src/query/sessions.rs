@@ -77,10 +77,13 @@ impl QueryPath {
             .await;
         drop(stage);
         match authenticated {
-            Ok(identity) => Ok(identity),
+            Ok(authenticated) => Ok(self.accepted(authenticated).await),
             Err(refused) => {
-                self.record_session(received, None, None, Cow::Borrowed(refused.code))
-                    .await;
+                let context = records::context(&received.received, None);
+                if !self.grouped(origin, &refused, &context).await {
+                    self.record_session(received, None, None, Cow::Borrowed(refused.code))
+                        .await;
+                }
                 Err(refused.failure)
             }
         }

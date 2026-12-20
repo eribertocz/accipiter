@@ -27,7 +27,10 @@
 //! hash of the record covers its ciphertext (AUD-5.2b, AUD-5.4). No reading function returns it
 //! (AUD-5.3).
 //!
-//! On an orderly shutdown, [`AuditLog::close`] writes the final record of the chain (AUD-6.4).
+//! Rejections by the brake and by the per-minute limits are counted per origin, code and UTC
+//! minute ([`AuditLog::count_rejection`]) and written as one record once the minute ends
+//! (AUD-2.3, module `floods`). On an orderly shutdown, [`AuditLog::close`] writes the minute in
+//! progress, then the final record of the chain (AUD-6.4).
 //! The [`Sealer`] stores the seals of every chain in the seals place (AUD-7, module `seal`).
 //!
 //! This crate does not yet verify the chain (AUD-8.3): `audit verify` arrives in 0.5.0, and until
@@ -38,6 +41,7 @@
 mod base64;
 mod chain;
 mod confirmed;
+mod floods;
 mod forward;
 mod group;
 mod log;
@@ -51,9 +55,10 @@ mod time;
 mod writer;
 
 pub use accipiter_ports::{
-    AdminAction, Asked, AuditError, AuditEvent, AuditWait, CancelledBy, Form, Pinned, Plan,
-    RecordedIdentity, RequestContext, RequestEnd, RequestStart, ResultSummary, SealedContent,
-    SecurityContext, SessionEnd, Status, SystemAction, SystemEvent, SystemWait,
+    AdminAction, Asked, AuditError, AuditEvent, AuditWait, CancelledBy, Form, GroupedRejection,
+    Pinned, Plan, RecordedIdentity, RejectionOrigin, RequestContext, RequestEnd, RequestStart,
+    ResultSummary, SealedContent, SecurityContext, SecurityRecord, SessionEnd, Status,
+    SystemAction, SystemEvent, SystemWait,
 };
 pub use confirmed::{ConfirmedRecord, chains, records_after, search_json};
 pub use forward::{

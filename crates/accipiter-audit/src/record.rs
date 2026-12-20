@@ -10,10 +10,13 @@ use serde_json::{Map, Value, json};
 
 use accipiter_contracts::documents::audit_record::{AuditKind, Phase};
 use accipiter_ports::{
-    AdminAction, Asked, AuditError, AuditEvent, CancelledBy, Form, Pinned, Plan, RecordedIdentity,
-    RequestContext, RequestEnd, RequestStart, ResultSummary, SealedContent, SessionEnd, Status,
-    SystemAction, SystemEvent, UserType,
+    AdminAction, Asked, AuditError, AuditEvent, CancelledBy, DroppedScope, Form, Pinned, Plan,
+    RecordedIdentity, RequestContext, RequestEnd, RequestStart, ResultSummary, SealedContent,
+    SecurityRecord, SessionEnd, Status, SystemAction, SystemEvent, UserType,
 };
+
+/// How a dropped scope that is not a scope of the service is recorded (IDN-1.7).
+const FOREIGN_SCOPE: &str = "<foreign>";
 
 /// The action of the start-up record, the first of every chain (AUD-6.2).
 const STARTUP: &str = "startup";
@@ -74,6 +77,7 @@ pub(crate) fn body(event: &AuditEvent) -> Result<Map<String, Value>, AuditError>
             Ok(body)
         }
         AuditEvent::System(event) => system(event),
+        AuditEvent::Security(event) => security(event),
     }
 }
 
@@ -296,4 +300,37 @@ fn system(event: &SystemEvent) -> Result<Map<String, Value>, AuditError> {
     body.insert("asked".to_owned(), json!({ "action": action }));
     body.insert("outcome".to_owned(), outcome(&event.status, None));
     Ok(body)
+}
+
+/// The fields of a `security` record: `asked.action` and its members, and the issuer of a token
+/// whose scopes were reduced (AUD-2.1). It has no outcome: it is not the outcome of a request
+/// (AUD-2.2).
+fn security(event: &SecurityRecord) -> Result<Map<String, Value>, AuditError> {
+    let mut body = Map::new();
+    insert(&mut body, "kind", &AuditKind::Security)?;
+    let asked = match event {
+        SecurityRecord::Brake { origin } => json!({ "action": "brake", "origin": origin.as_str() }),
+        SecurityRecord::ScopeAboveCeiling {
+            issuer_id,
+            scopes_dropped,
+        } => {
+            body.insert(
+                "identity".to_owned(),
+                json!({ "issuer_id": issuer_id.as_str() }),
+            );
+            let names: Vec<&str> = scopes_dropped.iter().copied().map(scope_name).collect();
+            json!({ "action": "scope_above_ceiling", "scopes_dropped": names })
+        }
+    };
+    body.insert("asked".to_owned(), asked);
+    Ok(body)
+}
+
+/// The name a dropped scope is recorded with: a scope of the service by its name, any other as
+/// `<foreign>`, because its text is part of the token (IDN-1.7, IDN-6.3).
+fn scope_name(scope: DroppedScope) -> &'static str {
+    match scope {
+        DroppedScope::Service(scope) => scope.name(),
+        DroppedScope::Foreign => FOREIGN_SCOPE,
+    }
 }

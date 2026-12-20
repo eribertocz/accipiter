@@ -7,12 +7,13 @@ use std::task::Poll;
 
 use accipiter_contracts::RequestId;
 use accipiter_ports::{
-    AuditError, AuditEvent, AuditTrail, AuditWait, Clock, ObjectKey, ObjectStore, PortFuture,
-    ReadinessProbe, RecordPosition, Status, SystemAction, SystemEvent, SystemWait,
+    AuditError, AuditEvent, AuditTrail, AuditWait, Clock, GroupedRejection, ObjectKey, ObjectStore,
+    PortFuture, ReadinessProbe, RecordPosition, Status, SystemAction, SystemEvent, SystemWait,
     generate_request_id,
 };
 
 use crate::chain::{self, Position};
+use crate::floods;
 use crate::forward::{AuditDestination, ForwardSettings, Forwarder};
 use crate::group::Body;
 use crate::record;
@@ -151,6 +152,12 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static> Audit
             .ok_or(AuditError::Internal)
     }
 
+    /// Counts `rejection` in the record of its origin, code and UTC minute, written once that
+    /// minute ends (AUD-2.3).
+    pub fn count_rejection(&self, rejection: &GroupedRejection) {
+        floods::count(&self.writer, rejection);
+    }
+
     /// Closes the chain with its final record, the `system` record `shutdown`, on an orderly
     /// shutdown (AUD-6.4). No record is accepted after it, and it is written however late
     /// sealing is: it serves no data.
@@ -159,6 +166,7 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static> Audit
     ///
     /// As [`Self::record`], when the store does not confirm it or the chain is already closed.
     pub async fn close(&self) -> Result<RecordPosition, AuditError> {
+        floods::write_all(&self.writer).await;
         let body = Body::clear(record::body(&AuditEvent::System(SystemEvent {
             action: SystemAction::Shutdown,
             status: Status::Ok,
@@ -238,5 +246,10 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static> Audit
         event: &'a AuditEvent,
     ) -> PortFuture<'a, Result<RecordPosition, AuditError>> {
         Box::pin(Self::record(self, event))
+    }
+
+    fn count_rejection<'a>(&'a self, rejection: &'a GroupedRejection) -> PortFuture<'a, ()> {
+        Self::count_rejection(self, rejection);
+        Box::pin(std::future::ready(()))
     }
 }
