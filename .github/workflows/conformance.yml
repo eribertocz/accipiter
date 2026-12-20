@@ -33,8 +33,10 @@ defaults:
 
 jobs:
   # Whether the code checks run: skipped only on a pull request that changes specification files
-  # no code reads (CIN-1.5, CIN-1.6). Every code check has an `if:` on its output, so it still
-  # reports a result.
+  # no code reads (CIN-1.5, CIN-1.6). Every code check is skipped on its output and still reports
+  # under its own name: a job by a job-level `if:`; a matrix job, whose matrix a job-level `if:`
+  # would never expand, by an `if:` on each of its steps. The full history is fetched so that the
+  # base commit of a pull request is there to compare with.
   changes:
     name: changes
     runs-on: ubuntu-24.04
@@ -87,7 +89,6 @@ jobs:
   checks:
     name: ${{ matrix.check }}
     needs: changes
-    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -98,21 +99,25 @@ jobs:
           - conformance
     steps:
       - name: Check out
+        if: needs.changes.outputs.code == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install the pinned Rust toolchain
+        if: needs.changes.outputs.code == 'true'
         run: cargo --version
       - name: Cache just
+        if: needs.changes.outputs.code == 'true'
         id: tools
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cargo/bin/just
           key: tools-${{ runner.os }}-${{ runner.arch }}-just-${{ env.JUST_VERSION }}-${{ hashFiles('rust-toolchain.toml') }}
       - name: Install just
-        if: steps.tools.outputs.cache-hit != 'true'
+        if: needs.changes.outputs.code == 'true' && (steps.tools.outputs.cache-hit != 'true')
         run: cargo install --locked "just@${JUST_VERSION}"
       - name: Cache the cargo registry
+        if: needs.changes.outputs.code == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -121,4 +126,5 @@ jobs:
             ~/.cargo/git/db
           key: registry-${{ runner.os }}-${{ runner.arch }}-${{ matrix.check }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
       - name: Run the check
+        if: needs.changes.outputs.code == 'true'
         run: just "${{ matrix.check }}"

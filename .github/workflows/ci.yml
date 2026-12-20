@@ -46,8 +46,10 @@ defaults:
 
 jobs:
   # Whether the code checks run: skipped only on a pull request that changes specification files
-  # no code reads (CIN-1.5, CIN-1.6). Every code check has an `if:` on its output, so it still
-  # reports a result.
+  # no code reads (CIN-1.5, CIN-1.6). Every code check is skipped on its output and still reports
+  # under its own name: a job by a job-level `if:`; a matrix job, whose matrix a job-level `if:`
+  # would never expand, by an `if:` on each of its steps. The full history is fetched so that the
+  # base commit of a pull request is there to compare with.
   changes:
     name: changes
     runs-on: ubuntu-24.04
@@ -71,7 +73,6 @@ jobs:
   quick:
     name: ${{ matrix.check }}
     needs: changes
-    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -85,12 +86,15 @@ jobs:
           - test
     steps:
       - name: Check out
+        if: needs.changes.outputs.code == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install the pinned Rust toolchain
+        if: needs.changes.outputs.code == 'true'
         run: cargo --version
       - name: Cache the tools
+        if: needs.changes.outputs.code == 'true'
         id: tools
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -99,9 +103,10 @@ jobs:
             ~/.cargo/bin/cargo-deny
           key: tools-${{ runner.os }}-${{ runner.arch }}-just-${{ env.JUST_VERSION }}-deny-${{ env.CARGO_DENY_VERSION }}-${{ hashFiles('rust-toolchain.toml') }}
       - name: Install just and cargo-deny
-        if: steps.tools.outputs.cache-hit != 'true'
+        if: needs.changes.outputs.code == 'true' && (steps.tools.outputs.cache-hit != 'true')
         run: cargo install --locked "just@${JUST_VERSION}" "cargo-deny@${CARGO_DENY_VERSION}"
       - name: Cache the cargo registry
+        if: needs.changes.outputs.code == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -111,16 +116,17 @@ jobs:
           key: registry-${{ runner.os }}-${{ runner.arch }}-${{ matrix.check }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
       # The output of the check's commands is kept, unprinted, so that its tests can be counted.
       - name: Run the check
+        if: needs.changes.outputs.code == 'true'
         env:
           CHECK_LOG_DIRECTORY: ${{ runner.temp }}/check-logs
         run: just "${{ matrix.check }}"
       - name: Count the tests
-        if: matrix.check == 'test' && github.event_name == 'push'
+        if: needs.changes.outputs.code == 'true' && (matrix.check == 'test' && github.event_name == 'push')
         run: >-
           python3 scripts/ci/count_tests.py --log "${RUNNER_TEMP}/check-logs/test.log"
           --platform linux-x86-64 --output test-counts
       - name: Upload the test counts
-        if: matrix.check == 'test' && github.event_name == 'push'
+        if: needs.changes.outputs.code == 'true' && (matrix.check == 'test' && github.event_name == 'push')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-counts-linux-x86-64
@@ -131,7 +137,6 @@ jobs:
   checks:
     name: ${{ matrix.check }}
     needs: changes
-    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -143,12 +148,15 @@ jobs:
           - fidelity
     steps:
       - name: Check out
+        if: needs.changes.outputs.code == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install the pinned Rust toolchain
+        if: needs.changes.outputs.code == 'true'
         run: cargo --version
       - name: Cache the tools
+        if: needs.changes.outputs.code == 'true'
         id: tools
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -157,9 +165,10 @@ jobs:
             ~/.cargo/bin/cargo-deny
           key: tools-${{ runner.os }}-${{ runner.arch }}-just-${{ env.JUST_VERSION }}-deny-${{ env.CARGO_DENY_VERSION }}-${{ hashFiles('rust-toolchain.toml') }}
       - name: Install just and cargo-deny
-        if: steps.tools.outputs.cache-hit != 'true'
+        if: needs.changes.outputs.code == 'true' && (steps.tools.outputs.cache-hit != 'true')
         run: cargo install --locked "just@${JUST_VERSION}" "cargo-deny@${CARGO_DENY_VERSION}"
       - name: Cache the cargo registry
+        if: needs.changes.outputs.code == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -169,19 +178,21 @@ jobs:
           key: registry-${{ runner.os }}-${{ runner.arch }}-${{ matrix.check }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
       # The fidelity check reads the Menura cases, which are YAML (EXD-8.1).
       - name: Install the pinned Python packages
-        if: matrix.check == 'fidelity'
+        if: needs.changes.outputs.code == 'true' && (matrix.check == 'fidelity')
         run: |
           python3 -m venv "${RUNNER_TEMP}/python"
           "${RUNNER_TEMP}/python/bin/pip" install --require-hashes --no-deps -r scripts/ci/requirements.txt
           echo "${RUNNER_TEMP}/python/bin" >> "${GITHUB_PATH}"
       - name: Run the check
+        if: needs.changes.outputs.code == 'true'
         run: just "${{ matrix.check }}"
 
   platforms:
     name: platforms (${{ matrix.platform }})
     needs: [changes, quick]
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ${{ matrix.runner }}
+    # On a pull request that skips the code checks, every step is skipped and the job ends at once
+    # under its own name on a Linux runner, so it takes no macOS or Windows runner (CIN-1.5).
+    runs-on: ${{ needs.changes.outputs.code == 'true' && matrix.runner || 'ubuntu-24.04' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -204,12 +215,15 @@ jobs:
       # A path that uses a name Windows reserves makes this checkout fail, and with it the job
       # (TEC-1.8).
       - name: Check out
+        if: needs.changes.outputs.code == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install the pinned Rust toolchain
+        if: needs.changes.outputs.code == 'true'
         run: cargo --version
       - name: Cache the cargo registry
+        if: needs.changes.outputs.code == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -218,36 +232,41 @@ jobs:
             ~/.cargo/git/db
           key: registry-${{ runner.os }}-${{ runner.arch }}-platforms-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
       - name: Cache just
+        if: needs.changes.outputs.code == 'true'
         id: tools
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cargo/bin/just*
           key: tools-${{ runner.os }}-${{ runner.arch }}-just-${{ env.JUST_VERSION }}-${{ hashFiles('rust-toolchain.toml') }}
       - name: Install just
-        if: steps.tools.outputs.cache-hit != 'true'
+        if: needs.changes.outputs.code == 'true' && (steps.tools.outputs.cache-hit != 'true')
         run: cargo install --locked "just@${JUST_VERSION}"
       # The signed `ducklake` extension of this platform, fetched and checked against its pinned
       # SHA-256 before compiling; the build itself downloads nothing (EXD-2.4, decision 0096).
       - name: Fetch the ducklake extension
+        if: needs.changes.outputs.code == 'true'
         run: just ducklake
       - name: Build
+        if: needs.changes.outputs.code == 'true'
         run: cargo build --locked
       # Windows runners may name the interpreter `python` only.
       - name: Fetch the upstream test data
+        if: needs.changes.outputs.code == 'true'
         run: |
           "$(command -v python3 || command -v python)" scripts/ci/fetch_upstream.py
       # The output is kept so that the tests can be counted; `pipefail` keeps the test's status.
       - name: Test
+        if: needs.changes.outputs.code == 'true'
         run: |
           mkdir -p test-logs
           cargo test --locked --all-targets 2>&1 | tee test-logs/test.log
       - name: Count the tests
-        if: github.event_name == 'push'
+        if: needs.changes.outputs.code == 'true' && (github.event_name == 'push')
         run: >-
           "$(command -v python3 || command -v python)" scripts/ci/count_tests.py
           --log test-logs/test.log --platform "${{ matrix.platform }}" --output test-counts
       - name: Upload the test counts
-        if: github.event_name == 'push'
+        if: needs.changes.outputs.code == 'true' && (github.event_name == 'push')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-counts-${{ matrix.platform }}

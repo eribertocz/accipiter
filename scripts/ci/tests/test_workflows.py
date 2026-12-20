@@ -10,6 +10,8 @@ from fixtures import fixture
 WORKFLOWS = workspace.REPOSITORY_ROOT / ".github" / "workflows"
 # `a && <falsy> || b` always gives `b` in GitHub expressions: 0, '' and false are falsy.
 FALSY_AND_OR = re.compile(r"&&\s*(?:0|''|false|null)\s*\|\|")
+DECISION_IF = re.compile(r"^    if: .*needs\.changes\.outputs\.code")
+MATRIX = re.compile(r"^      matrix:")
 
 
 class WorkflowPinTests(unittest.TestCase):
@@ -142,6 +144,15 @@ class DecisionJobTests(unittest.TestCase):
         for path in check_workflows.workflow_files(WORKFLOWS):
             for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
                 self.assertIsNone(FALSY_AND_OR.search(line), f"{path.name}:{number}")
+
+    def cin_1_5_no_matrix_job_is_skipped_at_job_level(self):
+        """A matrix job skipped by a job-level `if:` never reports the names of its variants."""
+        for path in check_workflows.workflow_files(WORKFLOWS):
+            lines = path.read_text(encoding="utf-8").splitlines()
+            for name, _, block in check_workflows.job_blocks(lines):
+                if any(MATRIX.match(line) for line in block):
+                    skipped = any(DECISION_IF.match(line) for line in block)
+                    self.assertFalse(skipped, f"{path.name} {name}")
 
 
 if __name__ == "__main__":

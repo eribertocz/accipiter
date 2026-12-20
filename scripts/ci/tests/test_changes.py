@@ -17,6 +17,7 @@ WORKFLOWS = workspace.REPOSITORY_ROOT / ".github" / "workflows"
 # cases: naming the real file here would make this test a reader of it (CIN-1.6).
 SPECIFICATION_ONLY = "spec/invented-notes.md"
 PATH_FILTER = re.compile(r"^\s+paths(?:-ignore)?\s*:")
+JOB_START = re.compile(r"^(?:  [A-Za-z0-9_-]+:\s*$|\S)")
 DECISION = "needs.changes.outputs.code == 'true'"
 QUICK_CHECKS = ["format", "lint", "unsafe", "size", "test"]
 # The code checks of CIN-1.5 that exist, by the job that runs them, per workflow.
@@ -26,6 +27,8 @@ CODE_CHECK_JOBS = {
     "boundaries.yml": ("boundaries",),
     "openapi.yml": ("openapi",),
 }
+# The code check jobs with a matrix: skipped step by step, so each variant reports its own name.
+MATRIX_JOBS = {"ci.yml": ("quick", "checks", "platforms"), "conformance.yml": ("checks",)}
 # The jobs whose checks always run (CIN-1.5).
 ALWAYS_RUN_JOBS = {"conformance.yml": ("rule-coverage",), "contracts.yml": ("contracts",)}
 SERVER_AND_PLATFORM_JOBS = ("platforms", "identity-providers", "object-storage")
@@ -48,6 +51,28 @@ def path_filtered(name):
     lines = (WORKFLOWS / name).read_text(encoding="utf-8").splitlines()
     _, block = check_workflows.top_level_block(lines, "on")
     return any(PATH_FILTER.match(line) for line in block)
+
+
+def job_lines(name, job):
+    """Return the lines of one job of a workflow of this repository."""
+    lines = (WORKFLOWS / name).read_text(encoding="utf-8").splitlines()
+    start = lines.index(f"  {job}:")
+    end = next(
+        (index for index in range(start + 1, len(lines)) if JOB_START.match(lines[index])),
+        len(lines),
+    )
+    return lines[start + 1:end]
+
+
+def step_conditions(name, job):
+    """Return the `if:` of every step of one job, or an empty text for a step without one."""
+    conditions = []
+    for line in job_lines(name, job):
+        if line.startswith("      - "):
+            conditions.append("")
+        if conditions and line.startswith("        if: "):
+            conditions[-1] = line[len("        if: "):]
+    return conditions
 
 
 def matrix_checks(name, job):
@@ -136,7 +161,12 @@ class WorkflowOrderTests(unittest.TestCase):
             self.assertIn("changes", parsed, name)
             for job in job_names:
                 self.assertIn("changes", parsed[job]["needs"], f"{name} {job}")
-                self.assertEqual(parsed[job]["if"], DECISION, f"{name} {job}")
+                if job in MATRIX_JOBS.get(name, ()):
+                    self.assertIsNone(parsed[job]["if"], f"{name} {job}")
+                    for condition in step_conditions(name, job):
+                        self.assertTrue(condition.startswith(DECISION), f"{name} {job}")
+                else:
+                    self.assertEqual(parsed[job]["if"], DECISION, f"{name} {job}")
             self.assertFalse(path_filtered(name), name)
 
     def cin_1_5_other_checks_always_run(self):
