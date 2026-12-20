@@ -81,6 +81,7 @@ Alarm types (closed list, ADM-6.3):
 | `audit_integrity_broken` | AUD-8.3 |
 | `audit_seal_delayed` | AUD-7.4 |
 | `audit_forward_failed` | AUD-8.6 |
+| `audit_expiry_failed` | AUD-9.9 |
 | `source_circuit_open` | LIM-9.6 |
 | `source_not_read_only` | EXC-1.3 |
 | `engine_untested_version` | EXC-2.3 |
