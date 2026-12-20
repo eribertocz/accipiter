@@ -40,9 +40,13 @@ mod session;
 mod storage;
 
 pub use audit::{
-    AdminAction, Asked, AuditError, AuditEvent, AuditTrail, AuditWait, CancelledBy, Form, Pinned,
-    Plan, RecordPosition, RecordedIdentity, RequestContext, RequestEnd, RequestStart,
-    ResultSummary, SessionEnd, Status, SystemAction, SystemEvent, SystemWait,
+    AdminAction, Asked, AuditError, AuditEvent, AuditRange, AuditRead, AuditReadError, AuditReader,
+    AuditTrail, AuditWait, CancelledBy, Discrepancy, DiscrepancyKind, Form, MinePage, MineRequest,
+    OutcomeStatus, PAGE_LIMIT_DEFAULT, PAGE_LIMIT_MAX, PageLimit, PageRequest, Pinned, Plan,
+    ReadAction, RecordPosition, RecordedIdentity, RecordedUser, RequestContext, RequestEnd,
+    RequestStart, ResultSummary, SearchFilter, SearchPage, SearchRequest, SessionEnd, Status,
+    SystemAction, SystemEvent, SystemWait, USAGE_DAYS_MAX, UsageCounts, UsageDays, UsageEntry,
+    UtcDay, Verification, parse_instant,
 };
 pub use cancellation::Cancellation;
 pub use clock::{Clock, MonotonicInstant, SystemClock, TestClock, UtcTimestamp};
@@ -93,6 +97,6 @@ pub use session::{
     TimeZonesUnavailable,
 };
 pub use storage::{
-    ConditionalWrite, ObjectEntry, ObjectKey, ObjectStore, ReadOnlyStore, StoreError, StoredObject,
-    Version, WorkStore,
+    ConditionalWrite, DurableExpiryStore, ObjectEntry, ObjectKey, ObjectStore, ReadOnlyStore,
+    StoreError, StoredObject, Version, WorkStore,
 };

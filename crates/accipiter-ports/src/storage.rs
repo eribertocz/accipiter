@@ -5,7 +5,9 @@
 //! with a condition ("only if absent", "only if unchanged"), reads and lists: it offers no
 //! unconditional write and no deletion. Only the work place, where Accipiter applies the expiry
 //! itself, offers deletion, as [`WorkStore`] (OPS-2.2, OPS-2.5): code that holds the durable or
-//! seals place cannot delete. A place Accipiter only reads offers [`ReadOnlyStore`].
+//! seals place cannot delete. A place Accipiter only reads offers [`ReadOnlyStore`]. The expiry of
+//! the audit log alone deletes in the durable place, through [`DurableExpiryStore`], a place
+//! opened with its own credential (OPS-2.2, AUD-9.9).
 
 mod error;
 mod key;
@@ -78,6 +80,18 @@ pub trait WorkStore: ObjectStore {
     fn delete(&self, key: &ObjectKey) -> impl Future<Output = Result<(), StoreError>> + Send;
 }
 
+/// The durable place as the expiry of the audit log opens it, with the credential of
+/// `[storage.durable_expiry]` (OPS-2.2, AUD-9.9): an [`ObjectStore`] that also deletes. The
+/// durable place every other component holds offers no deletion.
+pub trait DurableExpiryStore: ObjectStore {
+    /// Deletes the object at `key`. Deleting a key with no object succeeds.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Unavailable`] when the place cannot be reached or refuses the deletion.
+    fn delete(&self, key: &ObjectKey) -> impl Future<Output = Result<(), StoreError>> + Send;
+}
+
 /// A place that is only read: the Mergus catalog, which Accipiter never writes (SES-6.6).
 pub trait ReadOnlyStore: Send + Sync {
     /// The content of the object at `key`, or `None` when there is none.
@@ -123,6 +137,13 @@ impl<T: ObjectStore + ?Sized> ObjectStore for &T {
         prefix: Option<&ObjectKey>,
     ) -> impl Future<Output = Result<Vec<ObjectEntry>, StoreError>> + Send {
         (**self).list(prefix)
+    }
+}
+
+/// A reference to the expiry's durable place is that place.
+impl<T: DurableExpiryStore + ?Sized> DurableExpiryStore for &T {
+    fn delete(&self, key: &ObjectKey) -> impl Future<Output = Result<(), StoreError>> + Send {
+        (**self).delete(key)
     }
 }
 

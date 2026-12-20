@@ -5,14 +5,21 @@
 
 mod error;
 mod event;
+mod reading;
 mod trail;
 mod wait;
 
 pub use error::AuditError;
 pub use event::{
-    AdminAction, Asked, AuditEvent, CancelledBy, Form, Pinned, Plan, RecordedIdentity,
-    RequestContext, RequestEnd, RequestStart, ResultSummary, SessionEnd, Status, SystemAction,
-    SystemEvent,
+    AdminAction, Asked, AuditEvent, AuditRead, CancelledBy, Form, Pinned, Plan, ReadAction,
+    RecordedIdentity, RequestContext, RequestEnd, RequestStart, ResultSummary, SessionEnd, Status,
+    SystemAction, SystemEvent,
+};
+pub use reading::{
+    AuditRange, AuditReadError, AuditReader, Discrepancy, DiscrepancyKind, MinePage, MineRequest,
+    OutcomeStatus, PAGE_LIMIT_DEFAULT, PAGE_LIMIT_MAX, PageLimit, PageRequest, RecordedUser,
+    SearchFilter, SearchPage, SearchRequest, USAGE_DAYS_MAX, UsageCounts, UsageDays, UsageEntry,
+    UtcDay, Verification, parse_instant,
 };
 pub use trail::{AuditTrail, RecordPosition};
 pub use wait::{AuditWait, SystemWait};
