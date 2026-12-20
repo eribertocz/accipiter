@@ -124,7 +124,7 @@ mod tests {
         assert_eq!(bytes[8] >> 6, 0b10);
         assert_eq!(identifier.unix_milliseconds(), MILLISECONDS);
         assert_eq!(&bytes[..6], &MILLISECONDS.to_be_bytes()[2..]);
-        assert_eq!(&identifier.to_string()[14..15], "7");
+        assert_eq!(identifier.to_string().get(14..15), Some("7"));
     }
 
     #[test]

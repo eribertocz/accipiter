@@ -47,9 +47,9 @@ fn published() -> BTreeMap<String, Vec<Value>> {
 
 fn messages() -> BTreeMap<String, String> {
     let text = specification("behavior/errors.md");
-    let start = text.find("**ERR-1.10.**").unwrap();
-    let end = text[start..].find("## ERR-2").unwrap() + start;
-    code_rows(&text[start..end])
+    let (_, from) = text.split_once("**ERR-1.10.**").unwrap();
+    let (section, _) = from.split_once("## ERR-2").unwrap();
+    code_rows(section)
 }
 
 #[test]

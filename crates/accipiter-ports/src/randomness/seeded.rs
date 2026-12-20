@@ -42,7 +42,9 @@ impl Randomness for SeededRandomness {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         for chunk in buffer.chunks_mut(8) {
             let bytes = next_output(&mut state).to_le_bytes();
-            chunk.copy_from_slice(&bytes[..chunk.len()]);
+            for (target, byte) in chunk.iter_mut().zip(bytes) {
+                *target = byte;
+            }
         }
         Ok(())
     }

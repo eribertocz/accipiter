@@ -156,18 +156,14 @@ fn float(value: f64) -> Value {
 
 /// The canonical lower-case text of a UUID.
 fn uuid(bytes: &[u8]) -> String {
-    let hex = bytes.iter().fold(String::new(), |mut hex, byte| {
-        let _ = write!(hex, "{byte:02x}");
-        hex
-    });
-    [
-        &hex[0..8],
-        &hex[8..12],
-        &hex[12..16],
-        &hex[16..20],
-        &hex[20..32],
-    ]
-    .join("-")
+    let mut text = String::with_capacity(36);
+    for (index, byte) in bytes.iter().enumerate() {
+        if matches!(index, 4 | 6 | 8 | 10) {
+            text.push('-');
+        }
+        let _ = write!(text, "{byte:02x}");
+    }
+    text
 }
 
 /// Base64 with padding (RFC 4648, section 4).
@@ -179,11 +175,10 @@ fn base64(bytes: &[u8]) -> String {
             acc | (u32::from(*byte) << (16 - 8 * index))
         });
         for position in 0..4 {
-            if position <= chunk.len() {
-                let index = usize::try_from((triple >> (18 - 6 * position)) & 0x3f).unwrap_or(0);
-                text.push(char::from(ALPHABET[index]));
-            } else {
-                text.push('=');
+            let index = usize::try_from((triple >> (18 - 6 * position)) & 0x3f).unwrap_or(0);
+            match ALPHABET.get(index) {
+                Some(symbol) if position <= chunk.len() => text.push(char::from(*symbol)),
+                _ => text.push('='),
             }
         }
     }

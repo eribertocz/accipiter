@@ -225,7 +225,7 @@ fn check_nested(
         })
         .collect();
     for (index, (first, directory)) in directories.iter().enumerate() {
-        for (second, other) in &directories[index + 1..] {
+        for (second, other) in directories.iter().skip(index + 1) {
             if directory.starts_with(other) || other.starts_with(directory) {
                 return Err(StorageError::PlacesNested {
                     first: *first,

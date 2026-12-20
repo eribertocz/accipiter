@@ -46,15 +46,15 @@ pub(crate) fn instant(timestamp: &Timestamp) -> Option<UtcTimestamp> {
             .iter()
             .take_while(|byte| byte.is_ascii_digit())
             .count();
-        let kept = &fraction[..digits.min(NANOSECOND_DIGITS)];
+        let (kept, _) = fraction.split_at_checked(digits.min(NANOSECOND_DIGITS))?;
         let scale = 10_i128.pow(u32::try_from(NANOSECOND_DIGITS - kept.len()).ok()?);
         nanoseconds = number(kept)? * scale;
-        rest = &fraction[digits..];
+        rest = fraction.get(digits..)?;
     }
     let offset_seconds = match rest {
         [b'Z' | b'z'] => 0,
-        [sign @ (b'+' | b'-'), offset @ ..] if offset.len() == 5 => {
-            let minutes = number(&offset[0..2])? * 60 + number(&offset[3..5])?;
+        [sign @ (b'+' | b'-'), h0, h1, _, m0, m1] => {
+            let minutes = number(&[*h0, *h1])? * 60 + number(&[*m0, *m1])?;
             if *sign == b'+' {
                 minutes * 60
             } else {

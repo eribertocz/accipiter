@@ -447,7 +447,7 @@ fn idn_1_7_a_rejected_proof_never_shows_the_proof_or_the_token() {
         rejection.to_string(),
         format!("{proofs:?}"),
     ] {
-        assert!(!shown.contains(&forged[..20]));
-        assert!(!shown.contains(&token[..20]));
+        assert!(!shown.contains(forged.get(..20).unwrap()));
+        assert!(!shown.contains(token.get(..20).unwrap()));
     }
 }

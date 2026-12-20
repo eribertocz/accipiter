@@ -300,8 +300,8 @@ fn aud_3_5_the_chain_follows_the_profile_of_0_3_0() {
     let hash = records[1]["hash"].as_str().unwrap();
     assert_eq!(hash.len(), 71);
     assert!(
-        hash[7..]
-            .bytes()
+        hash.bytes()
+            .skip(7)
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
     );
     assert_eq!(

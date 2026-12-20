@@ -60,7 +60,7 @@ fn registry_status(code: ErrorCode) -> Option<u16> {
     let registry = std::fs::read_to_string(path).unwrap();
     let prefix = format!("| `{}` |", code.text());
     let row = registry.lines().find(|line| line.starts_with(&prefix))?;
-    let class = row[prefix.len()..].split('|').next()?;
+    let class = row.get(prefix.len()..)?.split('|').next()?;
     let (_, after) = class.split_once("` (")?;
     after.get(..3)?.parse().ok()
 }

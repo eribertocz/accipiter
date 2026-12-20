@@ -200,20 +200,20 @@ mod tests {
     #[test]
     fn adm_2_9_counts_and_durations_are_integers_of_at_least_1() {
         for name in COUNT_KEYS {
+            let with_value = |value: &str| {
+                let (before, rest) = DEFAULTS.split_once(&format!("{name} = ")).unwrap();
+                let (_, after) = rest.split_once('\n').unwrap();
+                format!("{before}{name} = {value}\n{after}")
+            };
             for value in ["0", "-1"] {
-                let start = DEFAULTS.find(&format!("{name} = ")).unwrap();
-                let end = start + DEFAULTS[start..].find('\n').unwrap();
-                let text = format!("{}{name} = {value}{}", &DEFAULTS[..start], &DEFAULTS[end..]);
+                let text = with_value(value);
                 assert_eq!(
                     findings(&text),
                     vec![(format!("limits.defaults.{name}"), Problem::ValueNotAllowed)],
                     "{name} = {value}"
                 );
             }
-            let start = DEFAULTS.find(&format!("{name} = ")).unwrap();
-            let end = start + DEFAULTS[start..].find('\n').unwrap();
-            let text = format!("{}{name} = 1{}", &DEFAULTS[..start], &DEFAULTS[end..]);
-            assert_eq!(findings(&text), vec![], "{name} = 1");
+            assert_eq!(findings(&with_value("1")), vec![], "{name} = 1");
         }
     }
 

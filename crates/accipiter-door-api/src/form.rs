@@ -19,8 +19,7 @@ fn decode(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut decoded = Vec::with_capacity(bytes.len());
     let mut index = 0;
-    while index < bytes.len() {
-        let byte = bytes[index];
+    while let Some(&byte) = bytes.get(index) {
         let escaped = (byte == b'%')
             .then(|| bytes.get(index + 1..index + 3))
             .flatten()

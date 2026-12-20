@@ -325,7 +325,7 @@ fn ops_4_1a_an_encryption_key_is_32_bytes_of_base64url() {
 #[test]
 fn ops_4_1a_an_invalid_encryption_key_is_refused() {
     let padded = format!("{ENCRYPTION_KEY}=");
-    let short = &ENCRYPTION_KEY[..42];
+    let short = ENCRYPTION_KEY.get(..42).unwrap();
     let standard_alphabet = "yMnKy8zNzs/Q0dLT1NXW19jZ2tvc3d7f4OHi4+Tl5uc";
     let non_canonical = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh9";
     for content in [

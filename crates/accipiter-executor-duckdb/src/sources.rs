@@ -154,11 +154,14 @@ fn check_engine(location: &str, format: MetadataFormat) -> Result<(), QueryFailu
         MetadataFormat::DuckDb => MAGIC_OFFSET + MAGIC.len(),
         MetadataFormat::Sqlite => SQLITE_HEADER.len(),
     };
+    let read = header
+        .get_mut(..length)
+        .ok_or(QueryFailure::SourceUnavailable)?;
     File::open(location)
-        .and_then(|mut file| file.read_exact(&mut header[..length]))
+        .and_then(|mut file| file.read_exact(read))
         .map_err(|_| QueryFailure::SourceUnavailable)?;
     let matches = match format {
-        MetadataFormat::DuckDb => &header[MAGIC_OFFSET..length] == MAGIC,
+        MetadataFormat::DuckDb => header.get(MAGIC_OFFSET..length) == Some(MAGIC.as_slice()),
         MetadataFormat::Sqlite => &header == SQLITE_HEADER,
     };
     if matches {

@@ -201,7 +201,8 @@ impl<S: ObjectStore> ObjectStore for RunPlace<S> {
         Ok(listed
             .into_iter()
             .map(|entry| ObjectEntry {
-                key: ObjectKey::new(&entry.key.as_str()[self.prefix.len() + 1..]).unwrap(),
+                key: ObjectKey::new(entry.key.as_str().get(self.prefix.len() + 1..).unwrap())
+                    .unwrap(),
                 size: entry.size,
             })
             .collect())

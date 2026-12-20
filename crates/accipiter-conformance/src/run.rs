@@ -83,12 +83,13 @@ impl Report {
         let mut text = String::new();
         let mut counts = [0_usize; 3];
         for result in &self.results {
-            let (word, index) = match result.outcome {
-                Outcome::Pass => ("pass", 0),
-                Outcome::Fail(_) => ("fail", 1),
-                Outcome::Pending => ("pending", 2),
+            let [passed, failed, pending] = &mut counts;
+            let (word, count) = match result.outcome {
+                Outcome::Pass => ("pass", passed),
+                Outcome::Fail(_) => ("fail", failed),
+                Outcome::Pending => ("pending", pending),
             };
-            counts[index] += 1;
+            *count += 1;
             let _ = writeln!(
                 text,
                 "{word} {} ({})",
@@ -191,8 +192,10 @@ fn mark_duplicates(results: &mut [CaseResult]) {
             .push(result.file.clone());
     }
     for result in results.iter_mut() {
-        let others: Vec<&String> = files[&result.label]
-            .iter()
+        let others: Vec<&String> = files
+            .get(&result.label)
+            .into_iter()
+            .flatten()
             .filter(|file| **file != result.file)
             .collect();
         if others.is_empty() {

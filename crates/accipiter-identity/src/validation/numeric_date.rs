@@ -38,13 +38,14 @@ impl Magnitude {
         let mut words = [0; WORDS];
         let whole = usize::try_from(bits / 64).unwrap_or(WORDS);
         let part = bits % 64;
-        for index in (whole..WORDS).rev() {
+        let word_at = |index: usize| self.0.get(index).copied().unwrap_or(0);
+        for (index, target) in words.iter_mut().enumerate().skip(whole) {
             let source = index - whole;
-            let mut word = self.0[source] << part;
+            let mut word = word_at(source) << part;
             if part > 0 && source > 0 {
-                word |= self.0[source - 1] >> (64 - part);
+                word |= word_at(source - 1) >> (64 - part);
             }
-            words[index] = word;
+            *target = word;
         }
         Self(words)
     }
@@ -53,15 +54,16 @@ impl Magnitude {
         let mut words = [0; WORDS];
         let whole = usize::try_from(bits / 64).unwrap_or(WORDS);
         let part = bits % 64;
+        let word_at = |index: usize| self.0.get(index).copied().unwrap_or(0);
         for (index, target) in words
             .iter_mut()
             .enumerate()
             .take(WORDS.saturating_sub(whole))
         {
             let source = index + whole;
-            let mut word = self.0[source] >> part;
+            let mut word = word_at(source) >> part;
             if part > 0 && source + 1 < WORDS {
-                word |= self.0[source + 1] << (64 - part);
+                word |= word_at(source + 1) << (64 - part);
             }
             *target = word;
         }
@@ -82,8 +84,8 @@ impl Magnitude {
     fn plus(&self, other: &Self) -> Self {
         let mut words = [0; WORDS];
         let mut carry = false;
-        for (index, target) in words.iter_mut().enumerate() {
-            let (sum, first) = self.0[index].overflowing_add(other.0[index]);
+        for ((target, left), right) in words.iter_mut().zip(self.0).zip(other.0) {
+            let (sum, first) = left.overflowing_add(right);
             let (sum, second) = sum.overflowing_add(u64::from(carry));
             *target = sum;
             carry = first || second;
@@ -95,8 +97,8 @@ impl Magnitude {
     fn minus(&self, other: &Self) -> Self {
         let mut words = [0; WORDS];
         let mut borrow = false;
-        for (index, target) in words.iter_mut().enumerate() {
-            let (difference, first) = self.0[index].overflowing_sub(other.0[index]);
+        for ((target, left), right) in words.iter_mut().zip(self.0).zip(other.0) {
+            let (difference, first) = left.overflowing_sub(right);
             let (difference, second) = difference.overflowing_sub(u64::from(borrow));
             *target = difference;
             borrow = first || second;
