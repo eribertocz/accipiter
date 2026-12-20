@@ -111,11 +111,11 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | AUD-2 | [`behavior/audit/records.md`](behavior/audit/records.md) | AUD-2.1, AUD-2.1a, AUD-2.2, AUD-2.3, AUD-2.4, AUD-2.5 |
 | AUD-3 | [`behavior/audit/records.md`](behavior/audit/records.md) | AUD-3.1, AUD-3.2, AUD-3.3, AUD-3.4, AUD-3.5, AUD-3.6 |
 | AUD-4 | [`behavior/audit/personal-data.md`](behavior/audit/personal-data.md) | AUD-4.1, AUD-4.2, AUD-4.3, AUD-4.4, AUD-4.5, AUD-4.6, AUD-4.7, AUD-4.8, AUD-4.9, AUD-4.10 |
-| AUD-5 | [`behavior/audit/chain-and-seals.md`](behavior/audit/chain-and-seals.md) | AUD-5.1, AUD-5.2, AUD-5.3, AUD-5.4 |
+| AUD-5 | [`behavior/audit/chain-and-seals.md`](behavior/audit/chain-and-seals.md) | AUD-5.1, AUD-5.2, AUD-5.2a, AUD-5.2b, AUD-5.3, AUD-5.4 |
 | AUD-6 | [`behavior/audit/chain-and-seals.md`](behavior/audit/chain-and-seals.md) | AUD-6.1, AUD-6.2, AUD-6.3, AUD-6.4, AUD-6.5, AUD-6.6 |
 | AUD-7 | [`behavior/audit/chain-and-seals.md`](behavior/audit/chain-and-seals.md) | AUD-7.1, AUD-7.1a, AUD-7.2, AUD-7.3, AUD-7.4, AUD-7.5, AUD-7.6, AUD-7.7, AUD-7.8 |
 | AUD-8 | [`behavior/audit/reading-and-expiry.md`](behavior/audit/reading-and-expiry.md) | AUD-8.1, AUD-8.1a, AUD-8.2, AUD-8.2a, AUD-8.3, AUD-8.3a, AUD-8.3b, AUD-8.4, AUD-8.4a, AUD-8.5, AUD-8.5a, AUD-8.6, AUD-8.7, AUD-8.8, AUD-8.9 |
-| AUD-9 | [`behavior/audit/reading-and-expiry.md`](behavior/audit/reading-and-expiry.md) | AUD-9.1, AUD-9.2, AUD-9.3, AUD-9.4, AUD-9.5, AUD-9.6 |
+| AUD-9 | [`behavior/audit/reading-and-expiry.md`](behavior/audit/reading-and-expiry.md) | AUD-9.1, AUD-9.2, AUD-9.3, AUD-9.4, AUD-9.5, AUD-9.6, AUD-9.7, AUD-9.8, AUD-9.9, AUD-9.10 |
 | CCH-1 | [`behavior/cache.md`](behavior/cache.md) | CCH-1.1, CCH-1.2, CCH-1.3, CCH-1.3a, CCH-1.4, CCH-1.5, CCH-1.6 |
 | CCH-2 | [`behavior/cache.md`](behavior/cache.md) | CCH-2.1, CCH-2.2, CCH-2.3, CCH-2.4, CCH-2.5, CCH-2.6 |
 | CCH-3 | [`behavior/cache.md`](behavior/cache.md) | CCH-3.1, CCH-3.2, CCH-3.3, CCH-3.4, CCH-3.5 |
@@ -185,7 +185,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | FLU-9 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-9.1, FLU-9.2 |
 | FLU-10 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-10.1, FLU-10.2 |
 | FLU-11 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-11.1, FLU-11.2, FLU-11.3, FLU-11.4 |
-| FLU-12 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-12.1, FLU-12.2, FLU-12.3, FLU-12.4, FLU-12.5, FLU-12.6, FLU-12.7, FLU-12.8, FLU-12.9, FLU-12.10, FLU-12.11 |
+| FLU-12 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-12.1, FLU-12.2, FLU-12.3, FLU-12.4, FLU-12.5, FLU-12.6, FLU-12.7, FLU-12.8, FLU-12.9, FLU-12.10, FLU-12.11, FLU-12.12 |
 | FLU-13 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-13.1, FLU-13.2, FLU-13.3, FLU-13.4, FLU-13.5, FLU-13.6, FLU-13.7, FLU-13.8 |
 | IDN-1 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-1.1, IDN-1.2, IDN-1.3, IDN-1.4, IDN-1.5, IDN-1.6, IDN-1.7, IDN-1.8 |
 | IDN-2 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-2.1, IDN-2.2, IDN-2.3, IDN-2.4, IDN-2.4a, IDN-2.4b, IDN-2.5, IDN-2.6, IDN-2.7 |
