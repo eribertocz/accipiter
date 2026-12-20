@@ -1,22 +1,32 @@
 //! The real HTTPS client: `hyper` over `rustls` with the `aws-lc-rs` provider (TEC-3).
 //!
+//! It trusts the certificate authorities of the platform and, when `identity.tls_trust_bundle`
+//! names a file, those of the file too, in one root store (IDN-2.4a). Every check of `rustls`
+//! applies in every mode: chain, validity, the name of the address and the name constraints of
+//! the authority.
+//!
 //! Each request runs on its own thread with its own single-threaded runtime, so that the
 //! synchronous key source can wait for it from any caller, inside an asynchronous runtime or not.
 
 use std::convert::Infallible;
 use std::fmt;
 use std::future::poll_fn;
+use std::path::Path;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
+use accipiter_contracts::codes::StartupCode;
 use hyper::body::{Body, Bytes, Frame, Incoming, SizeHint};
 use hyper::header::{self, HeaderValue};
 use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
 use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::TokioExecutor;
+use rustls::pki_types::CertificateDer;
+use rustls::{ClientConfig, RootCertStore};
 
+use super::trust_bundle;
 use super::{
     DevelopmentMode, FetchLimits, FormPost, HttpsResponse, HttpsTransport, TransportFailure,
 };
@@ -32,11 +42,31 @@ const JSON_CONTENT_TYPE: &str = "application/json";
 pub enum HyperTransportError {
     /// The certificate authorities of the platform cannot be read.
     RootCertificatesUnavailable,
+    /// The file of `identity.tls_trust_bundle` is missing, cannot be read, or holds anything
+    /// but certificates of authorities (IDN-2.4a).
+    TrustBundleInvalid,
+}
+
+impl HyperTransportError {
+    /// The code that stops the start, if the registry has one: `ACC_IDN_TRUST_BUNDLE_INVALID`
+    /// for the file of the operator (IDN-2.4a); none for the authorities of the platform.
+    #[must_use]
+    pub const fn startup_code(self) -> Option<StartupCode> {
+        match self {
+            Self::RootCertificatesUnavailable => None,
+            Self::TrustBundleInvalid => Some(StartupCode::IdnTrustBundleInvalid),
+        }
+    }
 }
 
 impl fmt::Display for HyperTransportError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("the certificate authorities of the platform cannot be read")
+        formatter.write_str(match self {
+            Self::RootCertificatesUnavailable => {
+                "the certificate authorities of the platform cannot be read"
+            }
+            Self::TrustBundleInvalid => "the file of trusted authorities is not valid",
+        })
     }
 }
 
@@ -90,17 +120,27 @@ impl fmt::Debug for HyperTransport {
 }
 
 impl HyperTransport {
-    /// Builds the client with the certificate authorities of the platform. In development mode
-    /// it also speaks plain HTTP (IDN-2.4).
+    /// Builds the client with the certificate authorities of the platform and, with
+    /// `trust_bundle`, those of that file (IDN-2.4a). In development mode it also speaks plain
+    /// HTTP (IDN-2.4); every certificate check still applies to HTTPS.
     ///
     /// # Errors
     ///
-    /// [`HyperTransportError`] when the certificate authorities cannot be read.
-    pub fn new(mode: DevelopmentMode) -> Result<Self, HyperTransportError> {
+    /// [`HyperTransportError::TrustBundleInvalid`] when the file of `trust_bundle` is not valid,
+    /// checked first; [`HyperTransportError::RootCertificatesUnavailable`] when the
+    /// certificate authorities of the platform cannot be read.
+    pub fn new(
+        mode: DevelopmentMode,
+        trust_bundle: Option<&Path>,
+    ) -> Result<Self, HyperTransportError> {
+        let roots = root_store(trust_bundle)?;
         let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-        let builder = HttpsConnectorBuilder::new()
-            .with_provider_and_native_roots(provider)
-            .map_err(|_| HyperTransportError::RootCertificatesUnavailable)?;
+        let configuration = ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .map_err(|_| HyperTransportError::RootCertificatesUnavailable)?
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        let builder = HttpsConnectorBuilder::new().with_tls_config(configuration);
         let builder = match mode {
             DevelopmentMode::Disabled => builder.https_only(),
             DevelopmentMode::Enabled => builder.https_or_http(),
@@ -128,6 +168,28 @@ impl HyperTransport {
             .block_on(async { tokio::time::timeout(limits.total_time, exchange).await })
             .map_err(|_| TransportFailure::TimedOut)?
     }
+}
+
+/// One root store: the authorities of the platform, read as `hyper-rustls` reads them, and
+/// those of `trust_bundle`, if any (IDN-2.4a).
+fn root_store(trust_bundle: Option<&Path>) -> Result<RootCertStore, HyperTransportError> {
+    let operator: Vec<CertificateDer<'static>> = match trust_bundle {
+        Some(path) => {
+            trust_bundle::read(path).map_err(|_| HyperTransportError::TrustBundleInvalid)?
+        }
+        None => Vec::new(),
+    };
+    let mut roots = RootCertStore::empty();
+    roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
+    if roots.is_empty() {
+        return Err(HyperTransportError::RootCertificatesUnavailable);
+    }
+    for certificate in operator {
+        roots
+            .add(certificate)
+            .map_err(|_| HyperTransportError::TrustBundleInvalid)?;
+    }
+    Ok(roots)
 }
 
 /// The request to `address`: a `GET` with no header of its own, or the `POST` of a form with

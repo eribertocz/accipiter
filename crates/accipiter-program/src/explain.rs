@@ -10,7 +10,9 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use accipiter_core::{AccessToken, Clock, SystemClock, TokenValidator, UtcTimestamp};
-use accipiter_identity::{Check, FetchedKeySource, HyperTransport, JwtValidator, KeySource};
+use accipiter_identity::{
+    Check, FetchedKeySource, HyperTransport, HyperTransportError, JwtValidator, KeySource,
+};
 
 use crate::Outcome;
 use crate::configuration::{load, reference_schema};
@@ -30,16 +32,23 @@ pub fn run(files: &[PathBuf], token_file: &Path) -> Outcome {
     };
     let identity = configuration.identity;
     let mode = identity.development_mode();
-    let Ok(transport) = HyperTransport::new(mode) else {
-        return Outcome::new(
-            "ACC_INTERNAL: cannot read the certificate authorities\n".to_owned(),
-            1,
-        );
+    let transport = match HyperTransport::new(mode, identity.tls_trust_bundle()) {
+        Ok(transport) => transport,
+        Err(error) => return Outcome::new(transport_line(error), 1),
     };
     let clock = SystemClock::new();
     let now = clock.now_utc();
     let keys = FetchedKeySource::new(&identity, transport, clock, mode);
     explain(&JwtValidator::new(identity, keys), &token, now)
+}
+
+/// The line of an HTTPS client that cannot be built: the code of the operator's authorities
+/// with its message (IDN-2.4a), or `ACC_INTERNAL` for those of the platform.
+fn transport_line(error: HyperTransportError) -> String {
+    match error.startup_code() {
+        Some(code) => format!("{}: {}\n", code.text(), code.message()),
+        None => "ACC_INTERNAL: cannot read the certificate authorities\n".to_owned(),
+    }
 }
 
 /// The token of `path`, without one final line break (`\n` or `\r\n`); `None` when the file
