@@ -3,7 +3,8 @@
 //! Each key that has signed has one object in the durable place, `receipt-keys/<kid>.json`,
 //! holding `kid`, `x` and `accipiter_signs_from`. It is written only if absent, the first time
 //! the key signs, and never rewritten or removed: `accipiter_signs_until` of a key is derived
-//! from the next newer key when the document is built (decision 0073).
+//! from the next newer key when the document is built (decision 0073). `accipiter_revoked_from`
+//! comes from the revocations of the durable place, read again for every document (RCP-4.6a).
 
 use accipiter_contracts::canonical::canonical_json;
 use accipiter_ports::{ObjectKey, ObjectStore};
@@ -12,6 +13,7 @@ use serde_json::{Map, Value};
 use crate::error::ReceiptError;
 use crate::jws::ALGORITHM;
 use crate::key::thumbprint;
+use crate::revocation::revocations;
 use crate::time::is_utc_microseconds;
 
 /// The folder of the history in the durable place.
@@ -66,7 +68,7 @@ impl KeyRecord {
     }
 
     /// The JWK of the key (RFC 8037), with the members of RCP-4.3.
-    fn jwk(&self, signs_until: Option<&str>) -> Value {
+    fn jwk(&self, signs_until: Option<&str>, revoked_from: Option<&String>) -> Value {
         let mut members = Map::new();
         members.insert("kty".to_owned(), Value::from("OKP"));
         members.insert("crv".to_owned(), Value::from("Ed25519"));
@@ -81,13 +83,20 @@ impl KeyRecord {
         if let Some(until) = signs_until {
             members.insert("accipiter_signs_until".to_owned(), Value::from(until));
         }
+        if let Some(from) = revoked_from {
+            members.insert(
+                "accipiter_revoked_from".to_owned(),
+                Value::from(from.as_str()),
+            );
+        }
         Value::Object(members)
     }
 }
 
 /// The JWKS document of the receipt keys (RCP-4.3), in canonical JSON: every key of the history
 /// in `store`, newest first by `accipiter_signs_from`, each but the newest with the
-/// `accipiter_signs_until` of the next newer key. No key is ever left out (RCP-4.4).
+/// `accipiter_signs_until` of the next newer key, and the `accipiter_revoked_from` of a revoked
+/// key (RCP-4.6a). No key is ever left out (RCP-4.4).
 ///
 /// # Errors
 ///
@@ -111,12 +120,14 @@ pub async fn receipt_key_set<S: ObjectStore + ?Sized>(store: &S) -> Result<Strin
     records.sort_by(|older, newer| {
         (&newer.signs_from, &newer.kid).cmp(&(&older.signs_from, &older.kid))
     });
+    let revoked = revocations(store).await?;
     let keys = records
         .iter()
         .enumerate()
         .map(|(index, record)| {
             let newer = index.checked_sub(1).and_then(|newer| records.get(newer));
-            record.jwk(newer.map(|newer| newer.signs_from.as_str()))
+            let until = newer.map(|newer| newer.signs_from.as_str());
+            record.jwk(until, revoked.get(&record.kid))
         })
         .collect();
     let mut document = Map::new();

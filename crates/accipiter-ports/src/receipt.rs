@@ -1,12 +1,19 @@
 //! The interface of the receipt component: the result fingerprint while the batches pass,
 //! the signed receipt at the end (REC-11.4, RCP-1), and the document of the public keys
-//! (RCP-4.3). Only the component holds the key (RCP-1.5).
+//! (RCP-4.3), and what it finds of a receipt presented to Verify (RCP-6.2a). Only the component
+//! holds the key (RCP-1.5).
+
+mod verification;
 
 use std::fmt;
 
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::{RequestId, SignedReceipt, Timestamp, Uuid};
 use arrow::array::RecordBatch;
+
+pub use verification::{
+    AuditLink, InvalidReceipt, KeyStanding, ReceiptCheck, ValidReceipt, VerifyFailure, VerifyNotice,
+};
 
 use crate::{
     ColumnMeaning, ManifestId, ModelVersion, PortFuture, PublishedTable, RecordPosition,
@@ -165,4 +172,17 @@ pub trait ReceiptIssuer: Send + Sync {
     ///
     /// [`KeySetFailure`] when the document cannot be built.
     fn key_set(&self) -> PortFuture<'_, Result<String, KeySetFailure>>;
+    /// What the receipt `receipt`, a compact JWS, is: valid or not and why, its key and whether
+    /// that key was in force for it, and the notices that apply at the current instant
+    /// (RCP-6.2a). The published keys are those of [`Self::key_set`], with their revocations
+    /// (RCP-4.6a).
+    ///
+    /// # Errors
+    ///
+    /// [`VerifyFailure::Malformed`] when `receipt` is not three base64url parts separated by `.`,
+    /// and [`VerifyFailure`] when the published keys cannot be read.
+    fn verify<'a>(
+        &'a self,
+        receipt: &'a str,
+    ) -> PortFuture<'a, Result<ReceiptCheck, VerifyFailure>>;
 }

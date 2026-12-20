@@ -1,6 +1,6 @@
-//! Integration tests of the command line: commands not yet available and usage errors
-//! (ADM-2.12, ADM-2.13, RDM-4.1). `serve` and `identity explain` arrive in 0.2.0, `admin` and
-//! `check --connect` in 0.3.0, `audit verify` in 0.5.0, and are available.
+//! Integration tests of the command line: usage errors (ADM-2.12, ADM-2.13). `serve` and
+//! `identity explain` arrive in 0.2.0, `admin` and `check --connect` in 0.3.0, `audit verify` in
+//! 0.5.0 and `receipt verify` in 0.6.0: every command is available.
 
 #[cfg(test)]
 mod common;
@@ -9,11 +9,6 @@ use common::run;
 
 const COMMANDS: &str =
     "commands: serve, check, identity explain, audit verify, receipt verify, admin\n";
-
-const NOT_YET_AVAILABLE: [(&[&str], &str); 1] = [(
-    &["receipt", "verify"],
-    "ACC_NOT_YET_AVAILABLE: receipt verify arrives in 0.6.0\n",
-)];
 
 #[test]
 fn aud_8_4a_audit_verify_without_its_options_is_a_usage_error_without_repeating_them() {
@@ -52,11 +47,39 @@ fn aud_8_4a_audit_verify_without_its_options_is_a_usage_error_without_repeating_
 }
 
 #[test]
-fn adm_2_12_each_command_not_yet_available_names_its_version() {
-    for (arguments, expected) in NOT_YET_AVAILABLE {
+fn adm_2_12_receipt_verify_is_available_in_0_6_0() {
+    let result = run(&["receipt", "verify"]);
+    assert_eq!(
+        result.stdout,
+        format!("ACC_ADM_USAGE_INVALID: receipt verify\n{COMMANDS}")
+    );
+    assert_eq!(result.status, 2);
+    assert!(!result.stdout.contains("ACC_NOT_YET_AVAILABLE"));
+}
+
+#[test]
+fn rcp_6_3a_receipt_verify_usage_never_repeats_an_argument() {
+    for arguments in [
+        &["receipt", "verify", "--receipt", "secret-receipt.jws"][..],
+        &[
+            "receipt",
+            "verify",
+            "--receipt",
+            "r.jws",
+            "--keys",
+            "k.json",
+            "--token",
+            "secret-token",
+        ],
+    ] {
         let result = run(arguments);
-        assert_eq!(result.stdout, expected, "{arguments:?}");
-        assert_eq!(result.status, 1, "{arguments:?}");
+        assert_eq!(
+            result.stdout,
+            format!("ACC_ADM_USAGE_INVALID: receipt verify\n{COMMANDS}"),
+            "{arguments:?}"
+        );
+        assert!(!result.stdout.contains("secret"));
+        assert_eq!(result.status, 2);
     }
 }
 
@@ -94,18 +117,6 @@ fn adm_1_4_admin_usage_follows_adm_2_13_and_never_repeats_an_argument() {
         );
         assert!(!result.stdout.contains("invented-secret"));
         assert_eq!(result.status, 2);
-    }
-}
-
-#[test]
-fn rdm_4_1_a_command_of_a_later_version_exits_with_status_1() {
-    for (arguments, _) in NOT_YET_AVAILABLE {
-        let result = run(arguments);
-        assert!(
-            result.stdout.starts_with("ACC_NOT_YET_AVAILABLE: "),
-            "{arguments:?}"
-        );
-        assert_eq!(result.status, 1, "{arguments:?}");
     }
 }
 
