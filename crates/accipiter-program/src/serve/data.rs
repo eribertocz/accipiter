@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use accipiter_audit::AuditLog;
+use accipiter_audit::{AuditLog, GroupCommit, SystemWait};
 use accipiter_core::interfaces::{
     ActiveModels, AuditTrail, CurrentPublication, Executor, PortFuture, ReadinessProbe,
     ReceiptIssuer,
@@ -91,7 +91,7 @@ pub fn worker_program(main: &Path) -> Result<PathBuf, ServeFailure> {
 pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataComponents, ServeFailure> {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
     let durable = inputs.places.durable();
-    let audit = started_audit(durable).await?;
+    let audit = started_audit_with(durable, inputs.startup.audit_group_commit).await?;
     let registry = Arc::new(DurableModelRegistry::new(
         durable,
         Arc::clone(&clock),
@@ -139,18 +139,38 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataComponent
     })
 }
 
-/// The audit log over the durable place `durable`, once its start-up record is confirmed
-/// (AUD-1.2).
+/// The audit log over the durable place `durable`, with the default group commit, once its
+/// start-up record is confirmed (AUD-1.2).
 ///
 /// # Errors
 ///
 /// [`ServeFailure::AuditUnavailable`] when the log cannot start.
+#[cfg(test)]
 pub(super) async fn started_audit(
     durable: &'static Place,
 ) -> Result<Arc<AuditLog<&'static Place, SystemClock>>, ServeFailure> {
-    let audit = AuditLog::new(durable, SystemClock::new(), &SystemRandomness::new())
-        .map(Arc::new)
-        .map_err(|_| ServeFailure::AuditUnavailable)?;
+    started_audit_with(durable, GroupCommit::default()).await
+}
+
+/// The audit log over the durable place `durable`, writing in groups as `settings` states
+/// (AUD-6.3, AUD-6.6), once its start-up record is confirmed (AUD-1.2).
+///
+/// # Errors
+///
+/// [`ServeFailure::AuditUnavailable`] when the log cannot start.
+async fn started_audit_with(
+    durable: &'static Place,
+    settings: GroupCommit,
+) -> Result<Arc<AuditLog<&'static Place, SystemClock>>, ServeFailure> {
+    let audit = AuditLog::with_group_commit(
+        durable,
+        SystemClock::new(),
+        SystemWait::new(),
+        &SystemRandomness::new(),
+        settings,
+    )
+    .map(Arc::new)
+    .map_err(|_| ServeFailure::AuditUnavailable)?;
     audit
         .start()
         .await

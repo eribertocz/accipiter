@@ -316,7 +316,8 @@ fn verifies(receipt: &str) -> bool {
         .is_ok()
 }
 
-/// The records of the audit log under `durable` that name `request_id`.
+/// The records of the audit log under `durable` that name `request_id`. Each object is a group,
+/// the array of its records (AUD-6.5).
 pub(super) fn audit_records(durable: &Path, request_id: &str) -> Vec<Value> {
     let mut records = Vec::new();
     let mut pending = vec![durable.join("audit")];
@@ -332,7 +333,14 @@ pub(super) fn audit_records(durable: &Path, request_id: &str) -> Vec<Value> {
             } else if let Ok(text) = std::fs::read_to_string(&path)
                 && text.contains(request_id)
             {
-                records.push(serde_json::from_str(&text).unwrap());
+                let Value::Array(group) = serde_json::from_str(&text).unwrap() else {
+                    panic!("an audit object is a group");
+                };
+                records.extend(
+                    group
+                        .into_iter()
+                        .filter(|record| record.to_string().contains(request_id)),
+                );
             }
         }
     }

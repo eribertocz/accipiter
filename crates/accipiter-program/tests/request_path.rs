@@ -443,11 +443,17 @@ fn stored_files(directory: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     found
 }
 
-/// The `request` end records of the audit log of the replica under `root`.
+/// The `request` end records of the audit log of the replica under `root`. Each object is a
+/// group, the array of its records (AUD-6.5).
 fn end_records(root: &Path) -> Vec<serde_json::Value> {
     stored_files(&root.join("durable/audit"))
         .into_iter()
-        .map(|(_, content)| serde_json::from_slice::<serde_json::Value>(&content).unwrap())
+        .flat_map(|(_, content)| {
+            match serde_json::from_slice::<serde_json::Value>(&content).unwrap() {
+                serde_json::Value::Array(group) => group,
+                other => panic!("an audit object is a group: {other}"),
+            }
+        })
         .filter(|record| record["kind"] == "request" && record["phase"] == "end")
         .collect()
 }

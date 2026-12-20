@@ -6,35 +6,40 @@
 mod common;
 
 use std::collections::BTreeMap;
-use std::pin::pin;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::task::{Context, Poll, Waker};
+use std::time::Duration;
 
 use accipiter_audit::{
-    AdminAction, Asked, AuditError, AuditEvent, CancelledBy, Form, Pinned, Plan, RecordedIdentity,
-    RequestEnd, RequestStart, ResultSummary, SessionEnd, Status,
+    AdminAction, Asked, AuditError, AuditEvent, CancelledBy, Form, GroupCommit, Pinned, Plan,
+    RecordedIdentity, RequestEnd, RequestStart, ResultSummary, SessionEnd, Status,
 };
 use accipiter_contracts::Uuid;
 use common::{
-    block_on, check_chain, context, identity, new_log, records, request_id, shutdown, start,
+    Bench, bench, block_on, check_chain, context, identity, new_log, records, request_id, settle,
+    shutdown, start,
 };
 
 #[test]
 fn aud_1_1_the_start_record_returns_only_after_the_store_confirms_it() {
-    let (store, log) = new_log();
-    block_on(log.start()).unwrap();
-    store.held.store(true, Ordering::SeqCst);
-    let event = start(1);
-    let mut recording = pin!(log.record(&event));
-    let mut waker_context = Context::from_waker(Waker::noop());
-    assert!(recording.as_mut().poll(&mut waker_context).is_pending());
-    assert_eq!(store.stored().len(), 1, "only the start-up record");
-    store.held.store(false, Ordering::SeqCst);
-    assert!(matches!(
-        recording.as_mut().poll(&mut waker_context),
-        Poll::Ready(Ok(_))
-    ));
+    let Bench { store, time, log } = bench(GroupCommit::new(0, 256, 2_000).unwrap());
+    block_on(async {
+        log.start().await.unwrap();
+        store.slow_down(Duration::from_millis(50));
+        let recording = {
+            let log = Arc::clone(&log);
+            tokio::spawn(async move { log.record(&start(1)).await })
+        };
+        settle().await;
+        time.advance(Duration::from_millis(49));
+        settle().await;
+        assert!(!recording.is_finished());
+        assert_eq!(store.stored().len(), 1, "only the start-up record");
+        time.advance(Duration::from_millis(1));
+        settle().await;
+        assert!(recording.is_finished());
+        assert!(recording.await.unwrap().is_ok());
+    });
     assert_eq!(store.stored().len(), 2);
 }
 
@@ -150,9 +155,8 @@ fn aud_1_4_no_token_value_or_sql_in_a_thousand_records() {
         };
         block_on(log.record(&event)).unwrap();
     }
-    let stored = store.stored();
-    assert_eq!(stored.len(), 1_001);
-    for (_, bytes) in stored {
+    assert_eq!(records(&store).len(), 1_001);
+    for (_, bytes) in store.stored() {
         let text = String::from_utf8(bytes).unwrap();
         for secret in [TOKEN, VALUE, SQL, "SELECT", "invented-token"] {
             assert!(!text.contains(secret), "{secret} in a record");
@@ -464,19 +468,17 @@ fn aud_2_5_a_rejected_session_route_has_its_action_and_exact_code_only() {
 fn aud_3_5_concurrent_events_get_consecutive_positions_with_no_gap() {
     let (store, log) = new_log();
     let log = Arc::new(log);
-    let threads: Vec<_> = (0..8_u16)
-        .map(|thread| {
-            let log = Arc::clone(&log);
-            std::thread::spawn(move || {
-                for number in 0..25 {
-                    block_on(log.record(&start(thread * 100 + number))).unwrap();
-                }
+    block_on(async {
+        let tasks: Vec<_> = (0..200_u16)
+            .map(|number| {
+                let log = Arc::clone(&log);
+                tokio::spawn(async move { log.record(&start(number)).await })
             })
-        })
-        .collect();
-    for thread in threads {
-        thread.join().unwrap();
-    }
+            .collect();
+        for task in tasks {
+            task.await.unwrap().unwrap();
+        }
+    });
     let records = check_chain(&store, &log);
     assert_eq!(records.len(), 201);
     let startups = records
