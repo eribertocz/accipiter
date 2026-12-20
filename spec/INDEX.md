@@ -90,8 +90,8 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | Prefix and section | File | Rules |
 |---|---|---|
 | ADM-1 | [`behavior/admin/configuration.md`](behavior/admin/configuration.md) | ADM-1.1, ADM-1.2, ADM-1.3, ADM-1.4, ADM-1.5, ADM-1.6 |
-| ADM-2 | [`behavior/admin/configuration.md`](behavior/admin/configuration.md) | ADM-2.1, ADM-2.2, ADM-2.3, ADM-2.4, ADM-2.4a, ADM-2.5, ADM-2.6, ADM-2.7, ADM-2.8, ADM-2.9, ADM-2.10, ADM-2.11, ADM-2.12, ADM-2.13 |
-| ADM-3 | [`behavior/admin/models.md`](behavior/admin/models.md) | ADM-3.1, ADM-3.2, ADM-3.3, ADM-3.4, ADM-3.5, ADM-3.6, ADM-3.7, ADM-3.8, ADM-3.9, ADM-3.10 |
+| ADM-2 | [`behavior/admin/configuration.md`](behavior/admin/configuration.md) | ADM-2.1, ADM-2.2, ADM-2.3, ADM-2.4, ADM-2.4a, ADM-2.5, ADM-2.6, ADM-2.7, ADM-2.8, ADM-2.9, ADM-2.9a, ADM-2.9b, ADM-2.9c, ADM-2.9d, ADM-2.10, ADM-2.11, ADM-2.12, ADM-2.13 |
+| ADM-3 | [`behavior/admin/models.md`](behavior/admin/models.md) | ADM-3.1, ADM-3.1a, ADM-3.2, ADM-3.3, ADM-3.4, ADM-3.5, ADM-3.6, ADM-3.7, ADM-3.8, ADM-3.9, ADM-3.10 |
 | ADM-4 | [`behavior/admin/models.md`](behavior/admin/models.md) | ADM-4.1, ADM-4.2, ADM-4.3, ADM-4.4, ADM-4.5, ADM-4.6 |
 | ADM-5 | [`behavior/admin/repeat.md`](behavior/admin/repeat.md) | ADM-5.1, ADM-5.2, ADM-5.3, ADM-5.4, ADM-5.5, ADM-5.5a, ADM-5.6, ADM-5.7, ADM-5.8 |
 | ADM-6 | [`behavior/admin/operations.md`](behavior/admin/operations.md) | ADM-6.1, ADM-6.2, ADM-6.3, ADM-6.4 |
@@ -109,7 +109,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | API-9 | [`doors/api/transport.md`](doors/api/transport.md) | API-9.1, API-9.2, API-9.2a, API-9.2b, API-9.3 |
 | AUD-1 | [`behavior/audit/records.md`](behavior/audit/records.md) | AUD-1.1, AUD-1.2, AUD-1.3, AUD-1.4, AUD-1.5, AUD-1.6 |
 | AUD-2 | [`behavior/audit/records.md`](behavior/audit/records.md) | AUD-2.1, AUD-2.1a, AUD-2.2, AUD-2.3, AUD-2.4, AUD-2.5 |
-| AUD-3 | [`behavior/audit/records.md`](behavior/audit/records.md) | AUD-3.1, AUD-3.2, AUD-3.3, AUD-3.4, AUD-3.5, AUD-3.6 |
+| AUD-3 | [`behavior/audit/records.md`](behavior/audit/records.md) | AUD-3.1, AUD-3.2, AUD-3.3, AUD-3.4, AUD-3.5, AUD-3.5a, AUD-3.5b, AUD-3.5c, AUD-3.6 |
 | AUD-4 | [`behavior/audit/personal-data.md`](behavior/audit/personal-data.md) | AUD-4.1, AUD-4.2, AUD-4.3, AUD-4.4, AUD-4.5, AUD-4.6, AUD-4.7, AUD-4.8, AUD-4.9, AUD-4.10 |
 | AUD-5 | [`behavior/audit/chain-and-seals.md`](behavior/audit/chain-and-seals.md) | AUD-5.1, AUD-5.2, AUD-5.2a, AUD-5.2b, AUD-5.3, AUD-5.4 |
 | AUD-6 | [`behavior/audit/chain-and-seals.md`](behavior/audit/chain-and-seals.md) | AUD-6.1, AUD-6.2, AUD-6.3, AUD-6.4, AUD-6.5, AUD-6.6 |
@@ -131,13 +131,13 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | CFS-4 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-4.1, CFS-4.2, CFS-4.3, CFS-4.4, CFS-4.5, CFS-4.6, CFS-4.7, CFS-4.8 |
 | CFS-5 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-5.1, CFS-5.2 |
 | CFS-6 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-6.1, CFS-6.2, CFS-6.3 |
-| CIN-1 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-1.1, CIN-1.2, CIN-1.3, CIN-1.4, CIN-1.5, CIN-1.6, CIN-1.7, CIN-1.8, CIN-1.9, CIN-1.10 |
-| CIN-2 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-2.1, CIN-2.2, CIN-2.3, CIN-2.4, CIN-2.5 |
+| CIN-1 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-1.1, CIN-1.2, CIN-1.3, CIN-1.4, CIN-1.5, CIN-1.6, CIN-1.7, CIN-1.8, CIN-1.9, CIN-1.10, CIN-1.11, CIN-1.12 |
+| CIN-2 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-2.1, CIN-2.2, CIN-2.3, CIN-2.4, CIN-2.5, CIN-2.6 |
 | CIN-3 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-3.1, CIN-3.2, CIN-3.3, CIN-3.4, CIN-3.5, CIN-3.6 |
 | CIN-4 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-4.1, CIN-4.2, CIN-4.3, CIN-4.4, CIN-4.5, CIN-4.6, CIN-4.7 |
 | CIN-5 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-5.1, CIN-5.2, CIN-5.3, CIN-5.4 |
 | CNV-1 | [`README.md`](README.md) | CNV-1.1, CNV-1.2 |
-| CNV-2 | [`README.md`](README.md) | CNV-2.1, CNV-2.2, CNV-2.3 |
+| CNV-2 | [`README.md`](README.md) | CNV-2.1, CNV-2.2, CNV-2.3, CNV-2.4, CNV-2.5 |
 | CNV-3 | [`README.md`](README.md) | CNV-3.1, CNV-3.2 |
 | CON-1 | [`contracts/README.md`](contracts/README.md) | CON-1.1, CON-1.2, CON-1.3, CON-1.4, CON-1.5 |
 | DIS-1 | [`behavior/discover/catalog.md`](behavior/discover/catalog.md) | DIS-1.1, DIS-1.2, DIS-1.3, DIS-1.4, DIS-1.5, DIS-1.6, DIS-1.7 |
@@ -168,7 +168,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | EXC-6 | [`executors/clickhouse.md`](executors/clickhouse.md) | EXC-6.1, EXC-6.2, EXC-6.3, EXC-6.4 |
 | EXC-7 | [`executors/clickhouse.md`](executors/clickhouse.md) | EXC-7.1, EXC-7.2, EXC-7.3 |
 | EXD-1 | [`executors/duckdb-workers.md`](executors/duckdb-workers.md) | EXD-1.1, EXD-1.2, EXD-1.3, EXD-1.4, EXD-1.5, EXD-1.6, EXD-1.7 |
-| EXD-2 | [`executors/duckdb.md`](executors/duckdb.md) | EXD-2.1, EXD-2.2, EXD-2.3, EXD-2.4, EXD-2.5 |
+| EXD-2 | [`executors/duckdb.md`](executors/duckdb.md) | EXD-2.1, EXD-2.2, EXD-2.3, EXD-2.4, EXD-2.4a, EXD-2.4b, EXD-2.5 |
 | EXD-3 | [`executors/duckdb.md`](executors/duckdb.md) | EXD-3.1, EXD-3.2, EXD-3.2a, EXD-3.3, EXD-3.4, EXD-3.5, EXD-3.5a, EXD-3.6 |
 | EXD-4 | [`executors/duckdb.md`](executors/duckdb.md) | EXD-4.1, EXD-4.2, EXD-4.3, EXD-4.4, EXD-4.5, EXD-4.6, EXD-4.7, EXD-4.8, EXD-4.9, EXD-4.10, EXD-4.11, EXD-4.12, EXD-4.13 |
 | EXD-5 | [`executors/duckdb.md`](executors/duckdb.md) | EXD-5.1, EXD-5.2, EXD-5.3, EXD-5.4, EXD-5.5, EXD-5.6, EXD-5.7 |
@@ -228,7 +228,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | MCP-6 | [`doors/mcp.md`](doors/mcp.md) | MCP-6.1, MCP-6.2, MCP-6.3, MCP-6.4 |
 | MCP-7 | [`doors/mcp.md`](doors/mcp.md) | MCP-7.1, MCP-7.2, MCP-7.3, MCP-7.4, MCP-7.5 |
 | OPS-1 | [`architecture/deployment.md`](architecture/deployment.md) | OPS-1.1, OPS-1.2, OPS-1.3, OPS-1.4, OPS-1.5, OPS-1.6 |
-| OPS-2 | [`architecture/storage.md`](architecture/storage.md) | OPS-2.1, OPS-2.2, OPS-2.3, OPS-2.4, OPS-2.5, OPS-2.6, OPS-2.7, OPS-2.8, OPS-2.9, OPS-2.10, OPS-2.11, OPS-2.12, OPS-2.13 |
+| OPS-2 | [`architecture/storage.md`](architecture/storage.md) | OPS-2.1, OPS-2.2, OPS-2.3, OPS-2.4, OPS-2.5, OPS-2.6, OPS-2.7, OPS-2.8, OPS-2.9, OPS-2.10, OPS-2.11, OPS-2.12, OPS-2.13, OPS-2.14, OPS-2.14a, OPS-2.14b, OPS-2.14c |
 | OPS-3 | [`architecture/storage.md`](architecture/storage.md) | OPS-3.1, OPS-3.2, OPS-3.3, OPS-3.4 |
 | OPS-4 | [`architecture/secrets-and-keys.md`](architecture/secrets-and-keys.md) | OPS-4.1, OPS-4.1a, OPS-4.2, OPS-4.3, OPS-4.3a, OPS-4.4 |
 | OPS-5 | [`architecture/observability.md`](architecture/observability.md) | OPS-5.1, OPS-5.2, OPS-5.3, OPS-5.4, OPS-5.5, OPS-5.6, OPS-5.7 |
@@ -277,7 +277,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | REC-11 | [`behavior/request-path.md`](behavior/request-path.md) | REC-11.1, REC-11.2, REC-11.3, REC-11.4, REC-11.5, REC-11.6, REC-11.7 |
 | REC-12 | [`behavior/request-path.md`](behavior/request-path.md) | REC-12.1, REC-12.2, REC-12.3 |
 | SES-1 | [`behavior/session/tickets.md`](behavior/session/tickets.md) | SES-1.1, SES-1.2, SES-1.3, SES-1.4, SES-1.5, SES-1.6 |
-| SES-2 | [`behavior/session/tickets.md`](behavior/session/tickets.md) | SES-2.1, SES-2.2, SES-2.3, SES-2.4, SES-2.5, SES-2.6, SES-2.7, SES-2.8, SES-2.9, SES-2.10 |
+| SES-2 | [`behavior/session/tickets.md`](behavior/session/tickets.md) | SES-2.1, SES-2.2, SES-2.3, SES-2.4, SES-2.5, SES-2.6, SES-2.7, SES-2.8, SES-2.9, SES-2.9a, SES-2.9b, SES-2.10 |
 | SES-3 | [`behavior/session/tickets.md`](behavior/session/tickets.md) | SES-3.1, SES-3.2, SES-3.3, SES-3.4, SES-3.5, SES-3.6, SES-3.7, SES-3.8, SES-3.9, SES-3.10, SES-3.11 |
 | SES-4 | [`behavior/session/tickets.md`](behavior/session/tickets.md) | SES-4.1, SES-4.2, SES-4.3, SES-4.4, SES-4.5, SES-4.6 |
 | SES-5 | [`behavior/session/tickets.md`](behavior/session/tickets.md) | SES-5.1, SES-5.2, SES-5.3, SES-5.4, SES-5.5, SES-5.6, SES-5.7 |

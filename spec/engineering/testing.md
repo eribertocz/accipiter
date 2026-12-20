@@ -10,7 +10,7 @@ The rules every test follows, the twelve kinds of test, and the real systems tes
 
 ## TST-1 Rules of the tests
 
-- **TST-1.1.** Every rule is covered as CFS-4 states: by a case, by a test whose name starts with its identifier (CFS-4.2), or by its entry in `spec/coverage/exempt.md` (CFS-4.3). The test is written before the code and fails first.
+- **TST-1.1.** Every rule is covered as CFS-4 states: by a case, by a test whose name starts with its identifier (CFS-4.2), or by its entry in `spec/coverage/exempt.md` (CFS-4.3). The check `rule-coverage` enforces it. The order of the work, test first, is ENG-5.2.
 - **TST-1.2.** Every row of a "Test cases" table is covered as CFS-1.2 states.
 - **TST-1.3.** No test is weakened, skipped or disabled to make it pass.
 - **TST-1.4.** A version is released only with every test green, and it publishes its traceability table: each rule with the tests that cover it. The `rule-coverage` check enforces it (CFS-4.1, CFS-4.5).
@@ -42,7 +42,7 @@ The rules every test follows, the twelve kinds of test, and the real systems tes
 ## TST-3 What tests run against
 
 - **TST-3.1.** Real DuckDB and ClickHouse, at the exact pinned versions.
-- **TST-3.2.** Identity: Accipiter's own test issuer and two real providers. The first is Keycloak. The second MUST be of another product family, so tests do not depend on the particularities of one. The two are Keycloak, at a version with DPoP (26.4 or later), and Ory Hydra (version 2), each pinned by image digest and run as a service container in CI, with an invented realm or client set created by the test itself. The attack-catalog rows that depend on an issuer's real tokens and keys (signature, keys, rotation, audience, scopes, roles, machine clients) run against both; DPoP (IDN-10.3) runs against Keycloak, the one of the two that issues DPoP-bound tokens. **[To verify]** that Hydra can carry the roles claim through its token hook.
+- **TST-3.2.** Identity: Accipiter's own test issuer and two real providers. The first is Keycloak. The second MUST be of another product family, so tests do not depend on the particularities of one. The two are Keycloak, at a version with DPoP (26.4 or later), and Ory Hydra (version 2), each pinned by image digest and run as a service container in CI, with an invented realm or client set created by the test itself. The attack-catalog rows that depend on an issuer's real tokens and keys (signature, keys, rotation, audience, scopes, roles, machine clients) run against both; DPoP (IDN-10.3) runs against Keycloak, the one of the two that issues DPoP-bound tokens. Hydra carries the roles claim through its token hook, which sets the claims of the access token in `session.access_token` **[Verified: Ory Hydra documentation, "Customize claims with a webhook", 2026-12-20]**.
 - **TST-3.3.** SQL door: the official ADBC Flight SQL driver, from Python. MCP door: a client built with a tier 1 official SDK, and the whole official MCP server conformance suite.
 - **TST-3.4.** Menura: every version Accipiter declares it supports.
 - **TST-3.5.** Mergus: the example manifests Mergus itself publishes. Accipiter writes no manifest examples of its own, so a format change in Mergus fails Accipiter's tests. Upstream test data (the Mergus manifest schema and examples, the Menura conformance cases) is fetched by git at the commit Accipiter pins (Mergus `c0279481571c0c95d87bc5159cd49ab878b48c78`, release v0.7.0, from 0.4.0; Menura, the TEC-3 commit) into the ignored directory `target/upstream/<project>/<commit>/`, and the fetched commit is verified; it is never committed into Accipiter. A test that needs it skips with one clear line when it is absent, and fails instead when `CI` is set. The Mergus examples point to object stores no test can serve, so they are used only by the tests of adopting a publication (reading, validating and building the catalog state, SES-6.2); an end-to-end read builds the publication its executor reads by hand in the test, with data the test creates, as the request-path tests of 0.3.0 do.
@@ -65,5 +65,4 @@ The rules every test follows, the twelve kinds of test, and the real systems tes
 
 ## Open verification
 
-- TST-3.2: the second identity provider.
 - TST-3.3: how the official MCP conformance suite is run.

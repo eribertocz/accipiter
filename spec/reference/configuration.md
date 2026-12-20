@@ -38,6 +38,9 @@ max_bytes = "600GB"
 path = "/var/lib/accipiter/tmp"
 max_bytes = "100GB"
 
+[storage]
+owner_digest_key = "secret:accipiter_owner_digest_key"   # OPS-2.14a, from 0.6.0
+
 [secrets]
 directory = "/run/secrets/accipiter"
 

@@ -79,35 +79,37 @@ the gates a version must pass, what it needs from Menura and Mergus, and what 1.
 ## RDM-5 Dependencies on Menura and Mergus
 
 Versions each Accipiter version is built and tested with (RDM-5.2). "Mergus" means the published
-manifest contract and examples, read at that tag or commit (TST-3.5).
+manifest contract and examples, read at that tag or commit (TST-3.5). Whether each need is
+published yet is not kept here: it is on the dependency board (`eribertocz/ornis#28`) and in
+`.claude/handoff.md`.
 
-| Accipiter version | Menura | Mergus | Status (2026-12-17) |
-|---|---|---|---|
-| 0.3.x | 1.2.2 (DuckDB 2.0.0) | Commit `d69708fd`, manifest contract 1.0.0 | Released (0.3.1) |
-| 0.4.0 | 1.5.0 (DuckDB 2.0.1) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 (`catalogs[].data_path`) | Mergus: 0.4.0 pins the commit of v0.7.0 (decision 0105); the tag v0.7.0 is published on that commit (checked on 2026-12-15). Menura: 0.4.0 pins the tag v1.5.0, commit `7763df36` (checked on 2026-12-17) |
-| 0.5.0 | 1.5.0 (DuckDB 2.0.1), and 1.6.0 if it is released before 0.5.0 ships (RDM-5.3) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 (`tables[].pii`, since contract 1.1.0) | Both released (checked on 2026-12-19). Menura 1.6.0 has the target date 2027-01-31 |
-| 0.6.0 | 1.5.0 (DuckDB 2.0.1), and 1.6.0 if it is released before 0.6.0 ships (RDM-5.3) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 | Both released (checked on 2026-12-20: the latest Menura tag is v1.5.0). 0.6.0 needs nothing new from either |
-| 0.7.0 and later | Set when the version is planned | Set when the version is planned | — |
+| Accipiter version | Menura | Mergus |
+|---|---|---|
+| 0.3.x | 1.2.2 (DuckDB 2.0.0) | Commit `d69708fd`, manifest contract 1.0.0 |
+| 0.4.0 | 1.5.0 (DuckDB 2.0.1) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 (`catalogs[].data_path`) |
+| 0.5.0 | 1.5.0 (DuckDB 2.0.1), and 1.6.0 if it is released before 0.5.0 ships (RDM-5.3) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 (`tables[].pii`, since contract 1.1.0) |
+| 0.6.0 | 1.5.0 (DuckDB 2.0.1), and 1.6.0 if it is released before 0.6.0 ships (RDM-5.3) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 |
+| 0.7.0 and later | Set when the version is planned | Set when the version is planned |
 
 What each version needs from them:
 
-| Accipiter version | Needs | From | Status (2026-11-30) |
-|---|---|---|---|
-| 0.3.0 | Executor contract (EXE), with EXE-1.2 corrected | Menura 1.2.0 | Published as tag `v1.2.2`, read from git (decision 0054) |
-| 0.3.0 | JSON Schema of the manifest with examples | Mergus | Published on Mergus main, schema v1 1.0.0, commit `d69708fd3ab479961c95923de346d6f1cbad10ba`; not yet in a tagged release |
-| 0.3.0 | An example manifest with a `live` table of engine `duckdb` | Mergus | **Requested**: the published examples hold only `ducklake_snapshot` tables |
-| 0.4.0 | `catalogs[]`, `freshness`, `readable_until`, pins | Mergus, first issue of its phase 0.5 | In the published schema v1 (above) |
-| 0.5.0 | Personal-data tags per column in the manifest; `dependencies` | Mergus (MG-REQ-1037); Menura | Published: the member `pii` of each table, `{column, labels}` with the labels `pii` and `pseudonymized` (Mergus v0.6.0, manifest contract 1.1.0, example `with_pii.json`); `dependencies` since Menura 1.2.0 |
-| 0.5.0, else 0.6.0 | Delivery contract C6 1.0 and its check `ornis-delivery` | `ornis` 0.1.0 | Specified on `ornis` main (commit `a564cda`, read on 2026-12-19); **not released**: promised for 2026-12-26 (board `eribertocz/ornis#28`, its row 2), after 0.5.0 ships, so the item moves to 0.6.0 (RDM-5.1) |
-| 0.6.0, optional | The comparisons of a compiled filter (menura#863), so that the technical receipt shows the parameter values that are not personal (RCP-6.5a) | Menura 1.6.0 | Accepted; until it is adopted every parameter value of the technical receipt is masked |
-| 0.5.0, if released before it ships | Menura 1.6.0 (RDM-5.3) | Menura | Target date 2027-01-31 |
-| 0.8.0 | Withdrawn-publication marker | Mergus phase 0.7 (MG-REQ-0256) | Released in Mergus v0.7.0 (2026-12-13) |
-| 0.8.0 | Cache separation by engine, declared | Menura 1.2.0 | Accepted |
-| 0.7.0 | Metrics per dataset in `describe`; `sources` in `dependencies` | Menura 1.2.0 | Accepted |
-| 0.7.0, later | Stable identifier `id`; `business` extension | Menura 1.5.0 | Accepted; activated without changing rules |
-| 0.13.0 | ClickHouse dialect | Menura 1.1.0 | Published |
-| After the MVP | Versioned tables in ClickHouse | Mergus phase 1.5 (MG-REQ-0244) | Decided |
-| After the MVP | Parameters in the SQL form | Menura 1.6.0 | On its roadmap |
+| Accipiter version | Needs | From |
+|---|---|---|
+| 0.3.0 | Executor contract (EXE), with EXE-1.2 corrected | Menura 1.2.0 |
+| 0.3.0 | JSON Schema of the manifest with examples | Mergus |
+| 0.3.0 | An example manifest with a `live` table of engine `duckdb` | Mergus |
+| 0.4.0 | `catalogs[]`, `freshness`, `readable_until`, pins | Mergus, first issue of its phase 0.5 |
+| 0.5.0 | Personal-data tags per column in the manifest; `dependencies` | Mergus (MG-REQ-1037); Menura |
+| 0.5.0, else 0.6.0 | Delivery contract C6 1.0 and its check `ornis-delivery` | `ornis` 0.1.0 |
+| 0.6.0, optional | The comparisons of a compiled filter (menura#863), so that the technical receipt shows the parameter values that are not personal (RCP-6.5a) | Menura 1.6.0 |
+| 0.5.0, if released before it ships | Menura 1.6.0 (RDM-5.3) | Menura |
+| 0.8.0 | Withdrawn-publication marker | Mergus phase 0.7 (MG-REQ-0256) |
+| 0.8.0 | Cache separation by engine, declared | Menura 1.2.0 |
+| 0.7.0 | Metrics per dataset in `describe`; `sources` in `dependencies` | Menura 1.2.0 |
+| 0.7.0, later | Stable identifier `id`; `business` extension | Menura 1.5.0 |
+| 0.13.0 | ClickHouse dialect | Menura 1.1.0 |
+| After the MVP | Versioned tables in ClickHouse | Mergus phase 1.5 (MG-REQ-0244) |
+| After the MVP | Parameters in the SQL form | Menura 1.6.0 |
 
 - **RDM-5.1.** If a dependency is not published when Accipiter reaches that version, development runs against the already merged specification of the other module and against the examples that module publishes, never against examples written by Accipiter (TST-3.5). An item that needs a dependency is released only once that dependency is published and its tests pass against it; until then the item is unfinished and moves to the next version (RDM-8.2, RDM-8.9).
 - **RDM-5.2.** Every Accipiter version declares the exact Menura versions it supports and the contract versions of the Mergus manifest it reads, in the table above and in its release notes (RDM-8.10).

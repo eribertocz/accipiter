@@ -18,7 +18,8 @@ on a schedule. Branch protection makes the blocking checks required.
 | `lint` | `clippy` with `pedantic`, `unwrap_used`, `expect_used`, `panic`, `missing_docs` and `too_many_lines` as errors | ENG-3.2 to ENG-3.5, ENG-3.7 | Yes |
 | `unsafe` | Every crate has `#![forbid(unsafe_code)]` | ENG-3.1 | Yes |
 | `size` | No code file exceeds 400 lines without a registered exception, nor 600 in any case | ENG-3.5 | Yes |
-| `test` | `cargo test --locked --all-targets` | ENG-5 | Yes |
+| `test` | `cargo test --locked --all-targets`, then the documentation examples (`cargo test --locked --doc`) | ENG-5, CIN-1.12 | Yes |
+| `coverage` | Line coverage of each crate against its floor | CIN-1.11 | Yes, from 0.6.0 |
 | `dependencies` | `cargo deny check`: approved list, licenses, sources, advisories; one cryptographic library | TEC-2, TEC-3.1, TEC-6 | Yes |
 | `dependency-graph` | Graph test: direction of ENG-2, no cycles, doors only on the core, Menura in one crate | ENG-2 | Yes |
 | `boundaries` | No crate outside the executors names an engine; none outside its door names a protocol; nobody reads the time or generates randomness outside the interfaces; the ClickHouse executor does not use `bind()` | ENG-1.5, ENG-1.6, ENG-4.2, EXC-3.2 | Yes |
@@ -49,6 +50,8 @@ on a schedule. Branch protection makes the blocking checks required.
 - **CIN-1.8.** **Caches and time limits.** Every job has a time limit (`timeout-minutes`). Caches are keyed by the lock files and tool versions they depend on (`Cargo.lock`, `rust-toolchain.toml`, the pinned tool list), and a whole build directory (`target`) is never cached. A job that compiles Rust MAY cache the compiled third-party dependencies, never the crates of the workspace, keyed by the job, the platform, `rust-toolchain.toml` and `Cargo.lock`; the cache is written only on `main`, and pull requests only read it. The aim is a pull request whose checks end within 10 minutes **[Default]**.
 - **CIN-1.9.** **One push per round.** A session pushes once per round of work or of review, after its checks pass, never once per commit.
 - **CIN-1.10.** **A clean queue.** At each sweep (FLU-12.4), the specification author cancels every run that can no longer decide a merge: the run of a superseded commit, or of a pull request that is closed or carried by another. A cancelled run is never a cancelled check of a head commit.
+- **CIN-1.11.** **Coverage floor (from 0.6.0).** The check `coverage` measures the line coverage of each crate with `cargo-llvm-cov` over `cargo test --locked --all-targets` on Linux x86-64, and fails when a crate is below its floor. The floors are in `coverage-floors.toml` at the root of the repository, one whole percentage per crate. A crate whose code runs only on another platform (`accipiter-windows-acl`) or only in another job (`accipiter-conformance`, `accipiter-benchmarks`) has no floor. The first floors are the values measured on the commit that adds the check, rounded down; the crates `accipiter-core`, `accipiter-identity`, `accipiter-receipt`, `accipiter-audit`, `accipiter-session`, `accipiter-storage`, `accipiter-semantic` and `accipiter-limits` have a floor of at least 75. A floor is raised by the pull request that raises its crate's coverage by a whole point or more, and lowered only with the maintainer's approval in that file, as a size exception is (ENG-3.5).
+- **CIN-1.12.** **Documentation examples (from 0.6.0).** The crate documentation (`lib.rs`) of every library crate of the workspace holds at least one example that compiles and runs, showing the main use of the crate. The check `test` runs them and fails when a library crate has none.
 
 ## CIN-2 Scheduled
 
@@ -64,6 +67,7 @@ The start times are staggered with the other modules of the platform, so that no
 - **CIN-2.3.** **`chaos`**, nightly at 06:07 UTC, from 0.9.0. Full injected failures (TST-2.11).
 - **CIN-2.4.** **`upgrade`**, before each release, from 0.4.0. The coexistence test of TST-2.14 (ADM-8.3).
 - **CIN-2.5.** **`upstream-watch`**, daily at 07:47 UTC, from 0.5.0. It reads the tags of the neighbors of RDM-5.4 (Menura, Mergus and `ornis`) and opens an issue labelled `spec` and `cross-module` when one publishes a tag that no issue names yet, so that the specification author reads it (RDM-5.5).
+- **CIN-2.6.** **`mutants`**, weekly on Sundays at 04:41 UTC, from 0.10.0. It runs `cargo-mutants` over the crates with a floor of at least 75 in CIN-1.11 and publishes the mutation score of each as an artifact of the run. It reports and does not block; a surviving mutant in a function a rule names opens an issue as the other scheduled checks do.
 
 ## CIN-3 Rules of CI
 
@@ -123,6 +127,8 @@ and `spec-structure`. The pull request template requires it.
 | 15 | A pull request that changes `spec/roadmap.md` and one code file | Every check runs | CIN-1.5 |
 | 16 | A test of the code that reads a file under `spec/` the list does not cover | The check of CIN-1.6 fails, naming the path | CIN-1.6 |
 | 17 | A push to `main` that changes only `spec/` | Every check runs | CIN-1.5 |
+| 18 | A pull request that lowers the coverage of `accipiter-core` below its floor | `coverage` fails, naming the crate, its coverage and its floor | CIN-1.11 |
+| 19 | A library crate whose `lib.rs` holds no example | `test` fails, naming the crate | CIN-1.12 |
 | 18 | A pull request whose `lint` fails | No `platforms` job starts | CIN-1.7 |
 | 19 | A job of any workflow without `timeout-minutes` | The workflow check fails | CIN-1.8 |
 | 20 | Three pushes to `main` while a run of `ci` runs | The run goes on; the second push's waiting run is cancelled; the third runs next | CIN-1.4 |
