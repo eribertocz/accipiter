@@ -84,14 +84,14 @@ jobs:
           "${RUNNER_TEMP}/openapi/bin/pip" install --require-hashes --no-deps -r scripts/ci/requirements.txt
           echo "${RUNNER_TEMP}/openapi/bin" >> "${GITHUB_PATH}"
       # The build directory is never cached: cargo can take its stale artifacts as fresh (CIN-1.2).
-      - name: Cache the cargo registry
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # The compiled third-party dependencies and the cargo registry, never the crates of the
+      # workspace, keyed by the job, the platform, `rust-toolchain.toml` and `Cargo.lock`. Only
+      # `main` writes the cache; a pull request only reads it (CIN-1.8). The tools are cached apart.
+      - name: Cache the compiled dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: registry-${{ runner.os }}-${{ runner.arch }}-openapi-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          cache-bin: "false"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # A pull request compares with its base branch; a push to main, with the commit it replaced.
       - name: Run the check
         env:

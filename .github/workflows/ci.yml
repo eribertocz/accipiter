@@ -2,15 +2,16 @@
 # own name; this file holds no check logic. Actions are pinned by full commit hash and the
 # workflow reads the repository only (CIN-1.3). No secret is used (CIN-3.4) and nothing is
 # retried (CIN-3.3). Every job has a time limit; caches are keyed by the lock files and tool
-# versions they depend on, and the build directory `target` is never cached: a restored build
-# directory can hold artifacts newer than the checked-out sources, which cargo would take as
-# fresh (CIN-1.8). Every job that compiles the workspace builds DuckDB from its C++ sources with
+# versions they depend on, and the build directory `target` is never cached whole: a restored
+# build directory can hold artifacts newer than the checked-out sources, which cargo would take as
+# fresh. A job that compiles keeps only the compiled third-party dependencies, written by `main`
+# alone and read by pull requests (CIN-1.8). Every job that compiles the workspace builds DuckDB from its C++ sources with
 # CMake (EXD-2.1, decision 0076), which takes most of its time limit.
 #
 # The first job, `changes`, decides which code checks run (CIN-1.5, CIN-1.6). The quick Linux checks
 # (`format`, `lint`, `unsafe`, `size`, `test`) run first; the platforms and the checks against
-# the real servers of TST-3 (`identity-providers`, `object-storage`) start only after they pass
-# (CIN-1.7).
+# the real servers of TST-3 (`identity-providers`, `object-storage`) start only after they pass.
+# A pull request never runs the platforms; every push to `main` does (CIN-1.7).
 #
 # On every push to `main`, `compatibility-results` runs after every other job, whatever their
 # conclusions, and uploads the artifact `compatibility-results`: the conclusion of every job, the
@@ -117,7 +118,7 @@ jobs:
         if: needs.changes.outputs[matrix.check] == 'true' && (steps.tools.outputs.cache-hit != 'true')
         run: cargo install --locked "just@${JUST_VERSION}" "cargo-deny@${CARGO_DENY_VERSION}"
       - name: Cache the cargo registry
-        if: needs.changes.outputs[matrix.check] == 'true'
+        if: needs.changes.outputs[matrix.check] == 'true' && (matrix.check != 'lint' && matrix.check != 'test')
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -125,6 +126,16 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
           key: registry-${{ runner.os }}-${{ runner.arch }}-${{ matrix.check }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      # The compiled third-party dependencies and the cargo registry, never the crates of the
+      # workspace, keyed by the job, the platform, `rust-toolchain.toml` and `Cargo.lock`. Only
+      # `main` writes the cache; a pull request only reads it (CIN-1.8). The tools are cached apart.
+      - name: Cache the compiled dependencies
+        if: needs.changes.outputs[matrix.check] == 'true' && (matrix.check == 'lint' || matrix.check == 'test')
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.check }}
+          cache-bin: "false"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # The output of the check's commands is kept, unprinted, so that its tests can be counted.
       - name: Run the check
         if: needs.changes.outputs[matrix.check] == 'true'
@@ -179,7 +190,7 @@ jobs:
         if: needs.changes.outputs[matrix.check] == 'true' && (steps.tools.outputs.cache-hit != 'true')
         run: cargo install --locked "just@${JUST_VERSION}" "cargo-deny@${CARGO_DENY_VERSION}"
       - name: Cache the cargo registry
-        if: needs.changes.outputs[matrix.check] == 'true'
+        if: needs.changes.outputs[matrix.check] == 'true' && (matrix.check != 'fidelity')
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -187,6 +198,16 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
           key: registry-${{ runner.os }}-${{ runner.arch }}-${{ matrix.check }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      # The compiled third-party dependencies and the cargo registry, never the crates of the
+      # workspace, keyed by the job, the platform, `rust-toolchain.toml` and `Cargo.lock`. Only
+      # `main` writes the cache; a pull request only reads it (CIN-1.8). The tools are cached apart.
+      - name: Cache the compiled dependencies
+        if: needs.changes.outputs[matrix.check] == 'true' && (matrix.check == 'fidelity')
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.check }}
+          cache-bin: "false"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # The fidelity check reads the Menura cases, which are YAML (EXD-8.1).
       - name: Install the pinned Python packages
         if: needs.changes.outputs[matrix.check] == 'true' && (matrix.check == 'fidelity')
@@ -201,8 +222,9 @@ jobs:
   platforms:
     name: platforms (${{ matrix.platform }})
     needs: [changes, quick]
-    # On a pull request that skips the `platforms` check, every step is skipped and the job ends at once
-    # under its own name on a Linux runner, so it takes no macOS or Windows runner (CIN-1.5).
+    # A pull request never runs the platforms: every step is skipped and the job ends at once
+    # under its own name on a Linux runner, so it takes no macOS or Windows runner. They run on
+    # every push to `main` and in the release workflow (CIN-1.7).
     runs-on: ${{ needs.changes.outputs.platforms == 'true' && matrix.runner || 'ubuntu-24.04' }}
     timeout-minutes: 60
     strategy:
@@ -212,14 +234,19 @@ jobs:
           - platform: macos-x86-64
             runner: macos-15-intel
             target-directory: target
+            cache-target-directory: target
           - platform: macos-arm64
             runner: macos-15
             target-directory: target
+            cache-target-directory: target
           # MSVC refuses paths longer than 260 characters, which the CMake build of DuckDB
-          # reaches under the default target directory.
+          # reaches under the default target directory. The dependency cache names its target
+          # directory relative to the checkout, `D:\a\<repository>\<repository>`, so `D:/t` is
+          # `../../../t` there.
           - platform: windows-x86-64
             runner: windows-2025
             target-directory: D:/t
+            cache-target-directory: ../../../t
     env:
       CARGO_TARGET_DIR: ${{ matrix.target-directory }}
     steps:
@@ -233,15 +260,16 @@ jobs:
       - name: Install the pinned Rust toolchain
         if: needs.changes.outputs.platforms == 'true'
         run: cargo --version
-      - name: Cache the cargo registry
+      # The compiled third-party dependencies and the cargo registry, never the crates of the
+      # workspace, keyed by the job, the platform, `rust-toolchain.toml` and `Cargo.lock`. Only
+      # `main` writes the cache; a pull request only reads it (CIN-1.8). The tools are cached apart.
+      - name: Cache the compiled dependencies
         if: needs.changes.outputs.platforms == 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: registry-${{ runner.os }}-${{ runner.arch }}-platforms-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          workspaces: . -> ${{ matrix.cache-target-directory }}
+          cache-bin: "false"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Cache just
         if: needs.changes.outputs.platforms == 'true'
         id: tools
@@ -313,14 +341,14 @@ jobs:
       - name: Install just
         if: steps.tools.outputs.cache-hit != 'true'
         run: cargo install --locked "just@${JUST_VERSION}"
-      - name: Cache the cargo registry
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # The compiled third-party dependencies and the cargo registry, never the crates of the
+      # workspace, keyed by the job, the platform, `rust-toolchain.toml` and `Cargo.lock`. Only
+      # `main` writes the cache; a pull request only reads it (CIN-1.8). The tools are cached apart.
+      - name: Cache the compiled dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: registry-${{ runner.os }}-${{ runner.arch }}-identity-providers-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          cache-bin: "false"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Start the identity providers
         run: |
           password="$(openssl rand -hex 24)"
@@ -385,14 +413,14 @@ jobs:
       - name: Install just
         if: steps.tools.outputs.cache-hit != 'true'
         run: cargo install --locked "just@${JUST_VERSION}"
-      - name: Cache the cargo registry
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # The compiled third-party dependencies and the cargo registry, never the crates of the
+      # workspace, keyed by the job, the platform, `rust-toolchain.toml` and `Cargo.lock`. Only
+      # `main` writes the cache; a pull request only reads it (CIN-1.8). The tools are cached apart.
+      - name: Cache the compiled dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: registry-${{ runner.os }}-${{ runner.arch }}-object-storage-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          cache-bin: "false"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Start the object storage server
         run: |
           access_key="$(openssl rand -hex 12)"
