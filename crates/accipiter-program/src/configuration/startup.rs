@@ -252,6 +252,14 @@ fn max_bytes(text: &str) -> Option<MaxBytes> {
     byte_size(text).and_then(MaxBytes::new)
 }
 
+/// The names of `[executors.duckdb.sources.<name>]` (EXD-4.1).
+fn sources(table: &Table) -> BTreeSet<String> {
+    table_at(table, "executors")
+        .and_then(|executors| table_at(executors, "duckdb"))
+        .and_then(|engine| table_at(engine, "sources"))
+        .map_or_else(BTreeSet::new, |sources| sources.keys().cloned().collect())
+}
+
 /// The secret of `[storage.durable_expiry].credentials`, if declared (OPS-2.2, AUD-9.9).
 fn expiry_credentials(storage: &Table) -> Option<SecretName> {
     let section = table_at(storage, "durable_expiry")?;
@@ -277,10 +285,6 @@ pub fn startup(table: &Table, s3: Option<&S3Endpoint>) -> Option<StartupSettings
     let local = table_at(storage, "local_temp")?;
     let defaults = table_at(table, "limits").and_then(|limits| table_at(limits, "defaults"))?;
     let count = |key: &str| defaults.get(key).and_then(Value::as_integer);
-    let sources = table_at(table, "executors")
-        .and_then(|executors| table_at(executors, "duckdb"))
-        .and_then(|engine| table_at(engine, "sources"))
-        .map_or_else(BTreeSet::new, |sources| sources.keys().cloned().collect());
     Some(StartupSettings {
         storage: StorageDeclaration {
             s3: s3.cloned(),
@@ -304,7 +308,7 @@ pub fn startup(table: &Table, s3: Option<&S3Endpoint>) -> Option<StartupSettings
                 .get("seal_signing_key")?
                 .as_str()?,
         )?,
-        sources,
+        sources: sources(table),
         require_second_approver: table_at(table, "models")
             .and_then(|models| models.get("require_second_approver"))
             .and_then(Value::as_bool)
