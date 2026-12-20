@@ -12,6 +12,7 @@
 //! (SES-3.3), the sealer of the audit log (AUD-7.1), and the door. On the stop signal the door
 //! stops, then the audit log writes the final record of its chain and the last seal (AUD-6.4).
 
+mod audit;
 mod clock;
 pub mod data;
 pub mod keys;
@@ -20,6 +21,7 @@ mod secrets;
 pub mod sessions;
 mod time_zones;
 mod tls;
+pub mod verify;
 
 use std::future::{Future, poll_fn};
 use std::path::{Path, PathBuf};

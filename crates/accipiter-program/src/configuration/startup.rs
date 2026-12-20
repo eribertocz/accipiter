@@ -11,7 +11,9 @@
 //! integers within their ranges (AUD-6.3, AUD-6.6), `audit.seal_interval_seconds` and
 //! `audit.seal_max_delay_seconds` are optional integers of at least 1 (AUD-7.1, AUD-7.4), and
 //! `audit.seal_signing_key`, the secret of the key that signs the seals, is required (AUD-7.2),
-//! as every signing key is. `[executors.duckdb.sources]` is optional:
+//! as every signing key is. `[storage.durable_expiry]` is optional: its `credentials` name the
+//! secret of the only credential that deletes in the durable bucket, for the expiry of the audit
+//! log (OPS-2.2, AUD-9.9). `[executors.duckdb.sources]` is optional:
 //! without a source, data requests answer
 //! `ACC_REC_NO_EXECUTOR`. `models.require_second_approver` is `false` by default.
 
@@ -247,6 +249,12 @@ fn max_bytes(text: &str) -> Option<MaxBytes> {
     byte_size(text).and_then(MaxBytes::new)
 }
 
+/// The secret of `[storage.durable_expiry].credentials`, if declared (OPS-2.2, AUD-9.9).
+fn expiry_credentials(storage: &Table) -> Option<SecretName> {
+    let section = table_at(storage, "durable_expiry")?;
+    secret(section.get("credentials")?.as_str()?)
+}
+
 /// The start-up settings of a configuration whose form is valid, with the endpoint `s3` of
 /// `[storage.s3]`.
 pub fn startup(table: &Table, s3: Option<&S3Endpoint>) -> Option<StartupSettings> {
@@ -274,6 +282,7 @@ pub fn startup(table: &Table, s3: Option<&S3Endpoint>) -> Option<StartupSettings
         storage: StorageDeclaration {
             s3: s3.cloned(),
             durable: s3_place("durable")?,
+            durable_expiry: expiry_credentials(storage),
             seals: s3_place("seals")?,
             work: s3_place("work")?,
             local_temporary: LocalDeclaration {

@@ -235,3 +235,26 @@ fn aud_7_1_aud_7_4_the_seal_interval_and_delay_have_defaults() {
         );
     }
 }
+
+#[test]
+fn ops_2_2_the_expiry_credential_is_optional() {
+    let text = format!("{BUSINESS_TIME_ZONE}{STARTUP_KEYS}\n{GENERAL_LIMITS}");
+    let settings = startup(&text.parse().unwrap(), Some(&endpoint())).unwrap();
+    assert_eq!(settings.storage.durable_expiry, None);
+    let with_expiry = format!(
+        "{BUSINESS_TIME_ZONE}{STARTUP_KEYS}\n{GENERAL_LIMITS}\n[storage.durable_expiry]\n\
+         credentials = \"secret:storage_durable_expiry\"\n"
+    );
+    let settings = startup(&with_expiry.parse().unwrap(), Some(&endpoint())).unwrap();
+    assert_eq!(
+        settings.storage.durable_expiry,
+        Some(SecretName::new("storage_durable_expiry").unwrap())
+    );
+}
+
+#[test]
+fn aud_9_1_the_retention_stays_required() {
+    let text = format!("{BUSINESS_TIME_ZONE}{STARTUP_KEYS}\n{GENERAL_LIMITS}")
+        .replace("\nretention_days = 1825\n", "\n");
+    assert_eq!(startup(&text.parse().unwrap(), Some(&endpoint())), None);
+}

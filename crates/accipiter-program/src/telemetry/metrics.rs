@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
-use accipiter_audit::SealingMonitor;
+use accipiter_audit::{AuditMonitor, SealingMonitor};
 use accipiter_contracts::codes::AlarmCode;
 use accipiter_contracts::telemetry::METRIC_TARGET;
 use opentelemetry::KeyValue;
@@ -120,6 +120,38 @@ impl SealingMonitor for SealingMetrics {
             value = 1_u64
         );
     }
+}
+
+/// The type of the alarm of a failed expiry, from the closed list of ADM-6.3 (AUD-9.9): it has no
+/// code of its own.
+const AUDIT_EXPIRY_FAILED: &str = "audit_expiry_failed";
+
+/// The alarms of reading and expiry of the audit log on `accipiter_alarms_total`:
+/// `audit_integrity_broken` (AUD-8.3a) and `audit_expiry_failed` (AUD-9.9) (OPS-5.7). The
+/// counter counts openings; a closing emits nothing.
+pub struct AuditMetrics;
+
+impl AuditMetrics {
+    fn alarm(alarm_type: &'static str) {
+        tracing::info!(
+            target: METRIC_TARGET,
+            metric = "accipiter_alarms_total",
+            "type" = alarm_type,
+            value = 1_u64
+        );
+    }
+}
+
+impl AuditMonitor for AuditMetrics {
+    fn integrity_broken(&self) {
+        Self::alarm(AlarmCode::AudIntegrityBroken.alarm_type());
+    }
+
+    fn expiry_failed(&self) {
+        Self::alarm(AUDIT_EXPIRY_FAILED);
+    }
+
+    fn expiry_recovered(&self) {}
 }
 
 /// One instrument of the table.

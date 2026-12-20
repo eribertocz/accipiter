@@ -123,6 +123,7 @@ pub(super) fn local_storage(root: &Path) -> StorageDeclaration {
     StorageDeclaration {
         s3: None,
         durable: local("durable"),
+        durable_expiry: None,
         seals: local("seals"),
         work: local("work"),
         local_temporary: LocalDeclaration {

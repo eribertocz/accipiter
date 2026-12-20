@@ -250,6 +250,7 @@ fn query_path(root: &Path, example: &[u8], program: PathBuf) -> QueryPath {
             executors: vec![Arc::new(executor(program, root))],
             receipts: Arc::new(ReceiptComponent::new(signer)),
             audit: Arc::new(audit),
+            audit_reader: crate::session_pin_support::audit_reader(places),
             kept_receipts: Arc::new(DurableReceipts::new(places.durable())),
             statuses: Arc::new(DurableRequestStatuses::new(places.durable())),
             sessions,

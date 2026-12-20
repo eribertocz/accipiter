@@ -125,6 +125,7 @@ fn open_replica(root: &Path) -> Places {
             .unwrap(),
         ),
         durable: bucket(DURABLE_BUCKET, "storage_durable", max_bytes),
+        durable_expiry: None,
         seals: bucket(SEALS_BUCKET, "storage_seals", max_bytes),
         work: local("work"),
         local_temporary: LocalDeclaration {
