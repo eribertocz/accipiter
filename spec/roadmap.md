@@ -169,7 +169,7 @@ it may ship.
 | Version | Target date |
 |---|---|
 | 0.4.0 | 2027-01-08 (freeze from 2027-01-01) |
-| 0.5.0 | 2026-12-29 (freeze on 2026-12-29; moved from 2027-02-12 on 2026-12-20, RDM-8.12) |
+| 0.5.0 | 2026-12-24 (freeze on 2026-12-24; moved from 2027-02-12 on 2026-12-20, RDM-8.12) |
 | 0.6.0 and later | Not set: set when the previous version ships |
 
 ## Fields, configuration and codes
