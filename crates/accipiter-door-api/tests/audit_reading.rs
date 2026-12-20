@@ -144,3 +144,22 @@ fn aud_8_3a_verify_answers_intact_or_the_first_discrepancy_after_its_record() {
     );
     assert_eq!(audit_reads(&door), ["verifyAudit", "verifyAudit"]);
 }
+
+#[test]
+fn aud_8_2a_my_queries_and_usage_take_their_query_parameters() {
+    let door = Harness::start(Mode::Direct);
+    let query = bearer(QUERY_TOKEN);
+    let mine = "/v1/audit/mine?from=2026-11-28T00:00:00Z&to=2026-11-29T00:00:00Z&limit=5";
+    let reply = json_of(&door.get(mine, &[("authorization", &query)]));
+    assert_eq!(reply, json!({ "queries": [], "next_cursor": null }));
+    let all = bearer(ALL_TOKEN);
+    let usage = "/v1/usage?from=2026-11-28&to=2026-11-29";
+    let reply = json_of(&door.get(usage, &[("authorization", &all)]));
+    assert_eq!(reply, json!({ "metrics": [], "dimensions": [] }));
+    let other = door.get(
+        "/v1/usage?from=2026-11-28&to=2026-11-29&door=api",
+        &[("authorization", &all)],
+    );
+    assert_eq!(other.code(), "ACC_API_UNKNOWN_PARAMETER");
+    assert_eq!(audit_reads(&door), ["myQueries", "usage"]);
+}
