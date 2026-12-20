@@ -49,9 +49,9 @@ impl Places {
     /// In this order: [`StorageError::Declaration`] when an `s3://` place has no
     /// `[storage.s3]`; [`StorageError::Secret`] when credentials cannot be read;
     /// [`StorageError::Unavailable`] when a local directory does not exist;
-    /// [`StorageError::SealsNotSeparate`] when the seals place shares a bucket, a directory or
-    /// credentials with another place (OPS-2.1); [`StorageError::PlacesNested`] when the
-    /// durable and work directories are one inside the other (OPS-2.8); then, place by place,
+    /// [`StorageError::PlacesNested`] when the durable and work directories are one inside the
+    /// other (OPS-2.8); [`StorageError::SealsNotSeparate`] when the seals place shares a bucket,
+    /// a directory or credentials with another place (OPS-2.1); then, place by place,
     /// [`StorageError::LocalPlaceShared`] when another process holds the lock of a local
     /// durable, seals or work place (OPS-2.9), [`StorageError::Unavailable`] when its directory
     /// cannot be written or a place cannot be listed.
@@ -68,8 +68,8 @@ impl Places {
         for (kind, place) in &places {
             targets.push(target(*kind, place, declaration.s3.as_ref(), secrets)?);
         }
-        check_seals(&places, &targets)?;
         check_nested(&places, &targets)?;
+        check_seals(&places, &targets)?;
         let mut opened = Vec::with_capacity(places.len());
         for ((kind, place), target) in places.iter().zip(targets) {
             let store = store(*kind, target, declaration.s3.as_ref(), &clock, Lock::Take)?;
@@ -209,8 +209,8 @@ fn check_seals(
     }
 }
 
-/// Checks that no directory of the durable, seals and work places is inside another (OPS-2.8).
-/// The seals place has been checked already, with its own code.
+/// Checks that the directories of the durable and work places are not one inside the other
+/// (OPS-2.8, #372). The seals place is checked next, with its own code.
 fn check_nested(
     places: &[(PlaceKind, PlaceDeclaration)],
     targets: &[Target<'_>],
@@ -218,7 +218,7 @@ fn check_nested(
     let directories: Vec<(PlaceKind, &PathBuf)> = places
         .iter()
         .zip(targets)
-        .filter(|((kind, _), _)| *kind != PlaceKind::LocalTemporary)
+        .filter(|((kind, _), _)| matches!(kind, PlaceKind::Durable | PlaceKind::Work))
         .filter_map(|((kind, _), target)| match target {
             Target::Local { directory } => Some((*kind, directory)),
             Target::S3 { .. } => None,

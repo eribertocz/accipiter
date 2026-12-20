@@ -141,6 +141,14 @@ fn ops_2_8_no_place_directory_is_inside_another() {
         }
     );
     assert_eq!(error.code().text(), "ACC_ADM_CONFIG_INVALID");
+    let seals = root.join("durable").join("seals");
+    fs::create_dir(&seals).unwrap();
+    declaration.seals = local(&seals);
+    let first = open(&declaration, "nested-before-seals").unwrap_err();
+    assert_eq!(
+        error, first,
+        "the nesting is checked before the seals (#372)"
+    );
     declaration.work = local(&root.join("durable"));
     let same = open(&declaration, "nested-same").unwrap_err();
     assert_eq!(error, same);

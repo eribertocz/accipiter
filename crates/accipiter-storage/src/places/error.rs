@@ -67,7 +67,7 @@ pub enum StorageError {
     /// `ACC_ADM_CONFIG_INVALID`: the directory of a local place is inside that of another
     /// place, other than the seals place, which has its own code (OPS-2.8).
     PlacesNested {
-        /// The place declared first, in the order durable, seals, work.
+        /// The place declared first, in the order durable, work.
         first: PlaceKind,
         /// The other place.
         second: PlaceKind,
