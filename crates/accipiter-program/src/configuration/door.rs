@@ -22,8 +22,9 @@ use super::schema::SECRET_PREFIX;
 pub enum DoorDeclaration {
     /// `enabled = false`: the door does not listen on its port (API-1.4).
     Off,
-    /// `enabled = true`, with what the door is built from.
-    On(DeclaredDoor),
+    /// `enabled = true`, with what the door is built from. Boxed: the declared door is much
+    /// larger than `Off`, above all on Windows where a path is wider.
+    On(Box<DeclaredDoor>),
 }
 
 /// The settings of a door that listens, with its TLS still unread.
@@ -100,12 +101,12 @@ pub(super) fn door(
         .map_err(|error| found.push(door_error(&error)))
         .ok();
     let tls = tls(table_at(api, "tls"), found);
-    Some(DoorDeclaration::On(DeclaredDoor {
+    Some(DoorDeclaration::On(Box::new(DeclaredDoor {
         listen,
         allowed_origins: origins?,
         metadata: metadata?,
         tls: tls?,
-    }))
+    })))
 }
 
 /// `[doors.api.tls]`. With `mode = "direct"`, its certificate file and its key secret: a

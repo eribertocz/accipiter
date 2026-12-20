@@ -536,6 +536,7 @@ fn ops_1_5_a_replica_serves_with_the_rights_of_an_ordinary_user() {
     let Some((configuration, publications, worker)) = serving("no-privilege") else {
         return;
     };
+    #[cfg(unix)]
     let root = configuration
         .secrets_directory
         .as_ref()
