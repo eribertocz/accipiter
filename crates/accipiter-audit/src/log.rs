@@ -134,25 +134,35 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static> Audit
             .ok_or(AuditError::Internal)
     }
 
-    /// Joins `body` to the next group and waits for its answer, at most
-    /// `audit.confirm_timeout_ms` from now (AUD-6.6). The write in flight goes on.
+    /// Joins `body` to the next group and waits for its answer (AUD-6.6).
     async fn confirmed(&self, body: Option<Map<String, Value>>) -> Reply {
-        let mut receiver = self.writer.join(body)?;
-        let mut limit = self
-            .writer
-            .wait
-            .wait(self.writer.settings.confirm_timeout());
-        let answer = poll_fn(|context| {
-            if let Poll::Ready(answer) = Pin::new(&mut receiver).poll(context) {
-                return Poll::Ready(Some(answer));
-            }
-            limit.as_mut().poll(context).map(|()| None)
-        })
-        .await;
-        match answer {
-            Some(Ok(reply)) => reply,
-            Some(Err(_)) | None => Err(self.writer.unavailable()),
+        confirmed(&self.writer, body).await
+    }
+}
+
+/// Joins `body` to the next group of `writer` and waits for its answer, at most
+/// `audit.confirm_timeout_ms` from now (AUD-6.6). The write in flight goes on.
+pub(crate) async fn confirmed<S, C, W>(
+    writer: &Arc<Writer<S, C, W>>,
+    body: Option<Map<String, Value>>,
+) -> Reply
+where
+    S: ObjectStore + 'static,
+    C: Clock + 'static,
+    W: AuditWait + 'static,
+{
+    let mut receiver = writer.join(body)?;
+    let mut limit = writer.wait.wait(writer.settings.confirm_timeout());
+    let answer = poll_fn(|context| {
+        if let Poll::Ready(answer) = Pin::new(&mut receiver).poll(context) {
+            return Poll::Ready(Some(answer));
         }
+        limit.as_mut().poll(context).map(|()| None)
+    })
+    .await;
+    match answer {
+        Some(Ok(reply)) => reply,
+        Some(Err(_)) | None => Err(writer.unavailable()),
     }
 }
 

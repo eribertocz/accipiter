@@ -28,6 +28,10 @@ use logs::{ReceivedLog, received_logs};
 
 type TestLog = AuditLog<Memory, Time, Time>;
 
+/// The longest wait for a record, 30 s: no retry of AUD-8.9 waits as long, so a test tells the
+/// two waits apart.
+const CONFIRM_TIMEOUT_MS: u64 = 30_000;
+
 /// An invented value of the secret `audit.forward.authorization`.
 const AUTHORIZATION: &str = "Bearer invented-siem-token-5521";
 
@@ -63,7 +67,7 @@ async fn started_log(store: &Memory, time: &Time, seed: u64) -> Arc<TestLog> {
         time.clone(),
         time.clone(),
         &SeededRandomness::new(seed),
-        GroupCommit::new(0, 256, 2_000).unwrap(),
+        GroupCommit::new(0, 256, CONFIRM_TIMEOUT_MS).unwrap(),
     )
     .unwrap();
     log.start().await.unwrap();
@@ -210,7 +214,7 @@ fn aud_8_7_case_14_the_secret_is_the_authorization_header_and_nowhere_else() {
 }
 
 #[test]
-fn aud_8_9_case_9_and_12_the_receiver_stops_for_ten_minutes_and_accipiter_keeps_serving() {
+fn aud_8_9_ops_5_7_case_9_and_12_the_receiver_stops_for_ten_minutes_and_accipiter_keeps_serving() {
     let receiver = Receiver::start(Behavior::Answering);
     run(async {
         let (store, time) = (Memory::default(), Time::new());
@@ -230,17 +234,31 @@ fn aud_8_9_case_9_and_12_the_receiver_stops_for_ten_minutes_and_accipiter_keeps_
             log.record(&rejection(2)).await.unwrap();
             let before = time.elapsed();
             time.advance_to_next();
-            eventually(|| time.next_deadline().is_some_and(|next| next > before)).await;
+            let confirming = before + Duration::from_millis(CONFIRM_TIMEOUT_MS);
+            let retrying = |next: Duration| next > before && next != confirming;
+            eventually(|| time.next_deadline().is_some_and(retrying)).await;
         }
         assert_eq!(time.elapsed(), Duration::from_secs(543));
         assert!(status.alarm_open());
         assert_eq!(identities(&receiver), own(&log, 1..=1));
         receiver.switch(Behavior::Answering);
         time.advance_to_next();
-        eventually(|| accepted(&receiver).len() == 16).await;
+        // Two more records than were asked: the opening of the alarm at 303 s and its closing.
+        eventually(|| accepted(&receiver).len() == 18).await;
         assert_eq!(time.elapsed(), Duration::from_secs(603));
-        assert_eq!(identities(&receiver), own(&log, 1..=16));
-        eventually(|| !status.alarm_open()).await;
+        assert_eq!(identities(&receiver), own(&log, 1..=18));
+        assert!(!status.alarm_open());
+        let alarms: Vec<Value> = accepted(&receiver)
+            .iter()
+            .map(|log| serde_json::from_str::<Value>(&log.body).unwrap())
+            .filter(|record| record["asked"]["action"] == "alarm")
+            .map(|record| json!([record["asked"]["target"], record["outcome"]]))
+            .collect();
+        let expected = [
+            json!(["audit_forward_failed", {"status": "ok", "alarm": "open"}]),
+            json!(["audit_forward_failed", {"status": "ok", "alarm": "closed"}]),
+        ];
+        assert_eq!(alarms, expected);
         task.abort();
     });
 }

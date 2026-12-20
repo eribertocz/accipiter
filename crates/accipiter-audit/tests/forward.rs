@@ -174,7 +174,7 @@ fn aud_8_6_case_9_the_security_system_is_down_and_accipiter_keeps_serving() {
 }
 
 #[test]
-fn aud_8_9_case_12_the_receiver_stops_for_ten_minutes_then_returns() {
+fn ops_5_7_aud_8_9_case_12_the_receiver_stops_for_ten_minutes_then_returns() {
     block_on(async {
         let bench = immediate();
         let receiver = Receiver::default();
@@ -199,9 +199,21 @@ fn aud_8_9_case_12_the_receiver_stops_for_ten_minutes_then_returns() {
         advance(&bench, 2).await;
         assert!(status.alarm_open());
         advance(&bench, 1).await;
-        assert_eq!(receiver.received(), own(&bench.log, 1..=6));
+        // Seq 5 records the opening and seq 8 the closing, which leaves in the next round.
+        assert_eq!(receiver.received(), own(&bench.log, 1..=8));
         assert!(!status.alarm_open());
         assert!(bench.log.is_ready());
+        let sent: Vec<ConfirmedRecord> = receiver.batches().concat();
+        for (record, state) in [(&sent[4], "open"), (&sent[7], "closed")] {
+            let record: Value = serde_json::from_str(&record.search_json).unwrap();
+            assert_eq!(record["kind"], "system");
+            let asked = serde_json::json!({"action": "alarm", "target": "audit_forward_failed"});
+            assert_eq!(record["asked"], asked);
+            assert_eq!(
+                record["outcome"],
+                serde_json::json!({"status": "ok", "alarm": state})
+            );
+        }
         task.abort();
     });
 }

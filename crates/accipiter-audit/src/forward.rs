@@ -7,7 +7,10 @@
 //! at `audit-forward/<chain_id>.json`, so that after a restart it sends again from the record
 //! after that one. A failed round waits 1 second, then twice as long each time, up to 60 seconds
 //! (AUD-8.9), through the waits of the audit log. After 5 minutes without an accepted batch the
-//! alarm `audit_forward_failed` opens, and it closes when a batch is accepted again. A request
+//! alarm `audit_forward_failed` opens, and it closes when a batch is accepted again: each change
+//! is a `system` record of this chain, `asked.action = "alarm"` with the type as its target and
+//! `outcome.alarm` `open` or `closed` (OPS-5.7), and the opening is counted on
+//! `accipiter_alarms_total`. A record that cannot be written is tried again at the next step. A request
 //! never waits for forwarding (AUD-8.6).
 //!
 //! The chains are the chain of this replica, which is followed for as long as it runs, and every
@@ -26,6 +29,8 @@ use accipiter_contracts::RequestId;
 use accipiter_ports::{AuditWait, Clock, ObjectStore, PortFuture};
 
 use crate::confirmed::{ConfirmedRecord, chains, records_after};
+use crate::log::confirmed;
+use crate::record;
 use crate::writer::Writer;
 use cursor::Cursor;
 
@@ -62,6 +67,8 @@ pub struct Forwarder<S, C, W, D> {
     chains: Option<Vec<Cursor>>,
     retry: Duration,
     alarm: ForwardAlarm,
+    /// The changes of the alarm not yet recorded, `true` for an opening, in order.
+    unrecorded: Vec<bool>,
 }
 
 impl<S, C, W, D> std::fmt::Debug for Forwarder<S, C, W, D> {
@@ -89,6 +96,7 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static, D: Au
             chains: None,
             retry: FIRST_RETRY,
             alarm: ForwardAlarm::default(),
+            unrecorded: Vec::new(),
         }
     }
 
@@ -109,13 +117,30 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static, D: Au
     /// a round that reached the end of every chain, or the delay of AUD-8.9 after one that did
     /// not.
     pub async fn step(&mut self) {
-        if self.round().await.is_ok() {
+        let outcome = self.round().await;
+        if outcome.is_err() && self.alarm.failed(self.writer.clock.now_monotonic()) {
+            self.unrecorded.push(true);
+        }
+        self.record_alarm().await;
+        if outcome.is_ok() {
             self.retry = FIRST_RETRY;
             self.writer.confirmed.notified().await;
         } else {
-            self.alarm.failed(self.writer.clock.now_monotonic());
             self.writer.wait.wait(self.retry).await;
             self.retry = next_retry(self.retry);
+        }
+    }
+
+    /// Records the changes of the alarm, in order, until one cannot be written (OPS-5.7).
+    async fn record_alarm(&mut self) {
+        while let Some(&open) = self.unrecorded.first() {
+            let Ok(body) = record::alarm(FORWARD_FAILED_ALARM, open) else {
+                return;
+            };
+            if confirmed(&self.writer, Some(body)).await.is_err() {
+                return;
+            }
+            self.unrecorded.remove(0);
         }
     }
 
@@ -176,7 +201,9 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static, D: Au
                 .send(&batch)
                 .await
                 .map_err(|BatchRefused| RoundFailed)?;
-            self.alarm.accepted();
+            if self.alarm.accepted() {
+                self.unrecorded.push(false);
+            }
             cursor.accepted = last;
             cursor
                 .store(&self.writer.store)
