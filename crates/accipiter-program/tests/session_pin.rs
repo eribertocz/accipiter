@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use accipiter_audit::AuditLog;
+use accipiter_audit::{AuditLog, MasterKey, Sealing};
 use accipiter_contracts::SessionTicket;
 use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::audit_record::Purpose;
@@ -380,7 +380,10 @@ fn query_path(
     let audit = AuditLog::new(
         places.durable(),
         SystemClock::new(),
-        &SystemRandomness::new(),
+        Sealing::new(
+            MasterKey::new([0x5a; 32]),
+            Arc::new(SystemRandomness::new()),
+        ),
     )
     .unwrap();
     block_on(audit.start()).unwrap();

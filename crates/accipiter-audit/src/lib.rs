@@ -13,27 +13,38 @@
 //! objects of 0.3.0 and 0.4.0 as groups of one.
 //!
 //! An event carries names, identifiers and counts only: it has no field for a token, a ticket,
-//! a credential, a key, the SQL or a value (AUD-1.4, AUD-3.3).
+//! a credential, a key or the SQL (AUD-1.4, AUD-3.3). The values of a request and of its security
+//! context are written only in the sealed part of its start record (AUD-3.2), encrypted with
+//! AES-256-GCM under the key of its period, a UTC day (AUD-5.1). Period keys are drawn from the
+//! randomness port, wrapped with the master key `audit.sealed_key` ([`Sealing`]) and stored at
+//! `audit-keys/<period>.json` only if absent, so every replica uses the same key for a period
+//! (AUD-5.2a). The sealed part names its record, `<chain_id>:<seq>`, as associated data, and the
+//! hash of the record covers its ciphertext (AUD-5.2b, AUD-5.4). No reading function returns it
+//! (AUD-5.3).
 //!
 //! This crate does not yet seal the chain nor verify it (AUD-6): seals and `audit verify` arrive
 //! in 0.5.0, and until then `accipiter` reports `audit verify` as not yet available.
 
 #![forbid(unsafe_code)]
 
+mod base64;
 mod chain;
 mod group;
 mod log;
+mod period_keys;
 mod reading;
 mod record;
+mod sealing;
 mod settings;
 mod time;
 mod writer;
 
 pub use accipiter_ports::{
     AdminAction, Asked, AuditError, AuditEvent, AuditWait, CancelledBy, Form, Pinned, Plan,
-    RecordedIdentity, RequestContext, RequestEnd, RequestStart, ResultSummary, SessionEnd, Status,
-    SystemAction, SystemEvent, SystemWait,
+    RecordedIdentity, RequestContext, RequestEnd, RequestStart, ResultSummary, SealedContent,
+    SecurityContext, SessionEnd, Status, SystemAction, SystemEvent, SystemWait,
 };
 pub use log::AuditLog;
 pub use reading::{ChainReadFailure, read_chain};
+pub use sealing::{KEY_LENGTH, MasterKey, Sealing};
 pub use settings::{CONFIRM_TIMEOUT_MS, GROUP_COMMIT_MS, GROUP_MAX_RECORDS, GroupCommit};

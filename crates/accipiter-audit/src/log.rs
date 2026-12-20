@@ -5,16 +5,16 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::Poll;
 
-use serde_json::{Map, Value};
-
 use accipiter_contracts::RequestId;
 use accipiter_ports::{
     AuditError, AuditEvent, AuditTrail, AuditWait, Clock, ObjectKey, ObjectStore, PortFuture,
-    Randomness, ReadinessProbe, RecordPosition, SystemWait, generate_request_id,
+    ReadinessProbe, RecordPosition, SystemWait, generate_request_id,
 };
 
 use crate::chain::{self, Position};
+use crate::group::Body;
 use crate::record;
+use crate::sealing::Sealing;
 use crate::settings::GroupCommit;
 use crate::writer::{Reply, Writer};
 
@@ -26,22 +26,18 @@ pub struct AuditLog<S, C, W = SystemWait> {
 
 impl<S: ObjectStore + 'static, C: Clock + 'static> AuditLog<S, C> {
     /// The audit log of a replica that starts now, writing to `store` at the instants of
-    /// `clock`, with the default settings of group commit and the waits of [`SystemWait`]. See
-    /// [`Self::with_group_commit`].
+    /// `clock` and sealing with `sealing`, with the default settings of group commit and the
+    /// waits of [`SystemWait`]. See [`Self::with_group_commit`].
     ///
     /// # Errors
     ///
     /// [`AuditError::Internal`] when the chain identifier cannot be drawn.
-    pub fn new<R: Randomness + ?Sized>(
-        store: S,
-        clock: C,
-        randomness: &R,
-    ) -> Result<Self, AuditError> {
+    pub fn new(store: S, clock: C, sealing: Sealing) -> Result<Self, AuditError> {
         Self::with_group_commit(
             store,
             clock,
             SystemWait::new(),
-            randomness,
+            sealing,
             GroupCommit::default(),
         )
     }
@@ -49,23 +45,25 @@ impl<S: ObjectStore + 'static, C: Clock + 'static> AuditLog<S, C> {
 
 impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static> AuditLog<S, C, W> {
     /// The audit log of a replica that starts now, writing to `store` at the instants of
-    /// `clock`, waiting through `wait`, with the group commit of `settings`. Its `chain_id` is a
-    /// UUID version 7 drawn from `clock` and `randomness` (AUD-3.5, ENG-4.2). Nothing is written
-    /// yet, and it is not ready until its start-up record is confirmed ([`Self::start`]).
+    /// `clock`, waiting through `wait`, with the group commit of `settings`, sealing with
+    /// `sealing` (AUD-5). Its `chain_id` is a UUID version 7 drawn from `clock` and the
+    /// randomness of `sealing` (AUD-3.5, ENG-4.2). Nothing is written yet, and it is not ready
+    /// until its start-up record is confirmed ([`Self::start`]).
     ///
     /// # Errors
     ///
     /// [`AuditError::Internal`] when the chain identifier cannot be drawn.
-    pub fn with_group_commit<R: Randomness + ?Sized>(
+    pub fn with_group_commit(
         store: S,
         clock: C,
         wait: W,
-        randomness: &R,
+        sealing: Sealing,
         settings: GroupCommit,
     ) -> Result<Self, AuditError> {
-        let chain_id = generate_request_id(&clock, randomness).map_err(|_| AuditError::Internal)?;
+        let chain_id = generate_request_id(&clock, sealing.randomness.as_ref())
+            .map_err(|_| AuditError::Internal)?;
         Ok(Self {
-            writer: Arc::new(Writer::new(store, clock, wait, chain_id, settings)),
+            writer: Arc::new(Writer::new(store, clock, wait, chain_id, settings, sealing)),
         })
     }
 
@@ -117,7 +115,10 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static> Audit
     /// data may then leave. [`AuditError::Internal`] when the record cannot be written as
     /// canonical JSON, or outside a runtime.
     pub async fn record(&self, event: &AuditEvent) -> Result<RecordPosition, AuditError> {
-        let body = record::body(event)?;
+        let body = Body {
+            fields: record::body(event)?,
+            sealed: record::sealed(event),
+        };
         self.confirmed(Some(body))
             .await?
             .ok_or(AuditError::Internal)
@@ -125,7 +126,7 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static> Audit
 
     /// Joins `body` to the next group and waits for its answer, at most
     /// `audit.confirm_timeout_ms` from now (AUD-6.6). The write in flight goes on.
-    async fn confirmed(&self, body: Option<Map<String, Value>>) -> Reply {
+    async fn confirmed(&self, body: Option<Body>) -> Reply {
         let mut receiver = self.writer.join(body)?;
         let mut limit = self
             .writer

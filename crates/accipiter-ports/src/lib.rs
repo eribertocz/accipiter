@@ -42,7 +42,8 @@ mod storage;
 pub use audit::{
     AdminAction, Asked, AuditError, AuditEvent, AuditTrail, AuditWait, CancelledBy, Form, Pinned,
     Plan, RecordPosition, RecordedIdentity, RequestContext, RequestEnd, RequestStart,
-    ResultSummary, SessionEnd, Status, SystemAction, SystemEvent, SystemWait,
+    ResultSummary, SealedContent, SecurityContext, SessionEnd, Status, SystemAction, SystemEvent,
+    SystemWait,
 };
 pub use cancellation::Cancellation;
 pub use clock::{Clock, MonotonicInstant, SystemClock, TestClock, UtcTimestamp};

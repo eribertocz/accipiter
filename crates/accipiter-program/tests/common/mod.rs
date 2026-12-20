@@ -34,7 +34,7 @@ pub const STARTUP_TABLES: &str = "\n[storage.durable]\nurl = \"s3://accipiter-du
      [storage.work]\nurl = \"s3://accipiter-work\"\ncredentials = \"secret:storage_work\"\n\
      max_bytes = \"600GB\"\n\n[storage.local_temp]\npath = \"/var/lib/accipiter/tmp\"\n\
      max_bytes = \"100GB\"\n\n[receipts]\nsigning_key = \"secret:accipiter_receipt_key\"\n\n\
-     [audit]\nretention_days = 1825\n\n[sessions]\nsigning_key = \"secret:accipiter_session_key\"\n";
+     [audit]\nretention_days = 1825\nsealed_key = \"secret:accipiter_audit_master_key\"\n\n[sessions]\nsigning_key = \"secret:accipiter_session_key\"\n";
 
 /// `secrets.directory`, which 0.3.0 requires (ADM-2.9): `secrets` in the directory of the run,
 /// which [`Scratch::write_secrets`] fills.

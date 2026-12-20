@@ -4,13 +4,15 @@
 //! Records join the waiting queue in order. The first record that finds no writer starts one, a
 //! task of the runtime, which waits `group_commit_ms` and then writes groups one after the other
 //! while records wait. Because the writer is a task of its own, a write in flight ends even when
-//! the requests that wait for it give up (AUD-6.6).
+//! the requests that wait for it give up (AUD-6.6). The sealed part of each record is encrypted
+//! when its group is written, with the key of the period of the group's instant and its position
+//! in the chain (AUD-5.2a, AUD-5.2b); a key that cannot be had fails the group like an
+//! unavailable store (AUD-1.2).
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use serde_json::{Map, Value};
 use tokio::runtime::Handle;
 use tokio::sync::oneshot;
 
@@ -20,7 +22,11 @@ use accipiter_ports::{
 };
 
 use crate::chain::Position;
+use crate::group::Body;
+use crate::period_keys::PeriodKeys;
+use crate::sealing::{PeriodSealer, Sealing};
 use crate::settings::GroupCommit;
+use crate::time::period;
 use crate::{group, record};
 
 /// What a record that joined a group is answered: where it is once confirmed, or `None` for a
@@ -29,7 +35,7 @@ pub(crate) type Reply = Result<Option<RecordPosition>, AuditError>;
 
 /// A record waiting for its group, or a wait on the start-up record when `body` is `None`.
 struct Joined {
-    body: Option<Map<String, Value>>,
+    body: Option<Body>,
     reply: oneshot::Sender<Reply>,
 }
 
@@ -50,6 +56,7 @@ pub(crate) struct Writer<S, C, W> {
     pub(crate) wait: W,
     pub(crate) chain_id: RequestId,
     pub(crate) settings: GroupCommit,
+    keys: PeriodKeys,
     queue: Mutex<Queue>,
     ready: AtomicBool,
 }
@@ -77,13 +84,14 @@ impl<S, C, W> Drop for Running<'_, S, C, W> {
 }
 
 impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static> Writer<S, C, W> {
-    /// The writer of the chain `chain_id`, from its first record.
+    /// The writer of the chain `chain_id`, from its first record, sealing with `sealing`.
     pub(crate) fn new(
         store: S,
         clock: C,
         wait: W,
         chain_id: RequestId,
         settings: GroupCommit,
+        sealing: Sealing,
     ) -> Self {
         Self {
             store,
@@ -91,6 +99,7 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static> Write
             wait,
             chain_id,
             settings,
+            keys: PeriodKeys::new(sealing),
             queue: Mutex::new(Queue {
                 next: Position::first(),
                 waiting: VecDeque::new(),
@@ -124,7 +133,7 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static> Write
     /// [`AuditError::Internal`] outside a runtime, where no writer can run.
     pub(crate) fn join(
         self: &Arc<Self>,
-        body: Option<Map<String, Value>>,
+        body: Option<Body>,
     ) -> Result<oneshot::Receiver<Reply>, AuditError> {
         let runtime = Handle::try_current().map_err(|_| AuditError::Internal)?;
         let (reply, receiver) = oneshot::channel();
@@ -208,21 +217,28 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static> Write
             let startup = start == Position::first();
             let mut bodies = Vec::with_capacity(group.len().saturating_add(1));
             if startup {
-                bodies.push(record::startup()?);
+                bodies.push(Body::clear(record::startup()?));
             }
             bodies.extend(group.iter().filter_map(|joined| joined.body.clone()));
             if bodies.is_empty() {
                 return Ok(Vec::new());
             }
             let recorded_at = self.clock.now_utc();
-            let sealed = group::seal(bodies, &self.chain_id, &start, recorded_at)?;
-            match self.store.create(&sealed.key, sealed.bytes).await {
+            let period_sealer = self.sealer(&bodies, recorded_at).await?;
+            let written = group::seal(
+                bodies,
+                &self.chain_id,
+                &start,
+                recorded_at,
+                period_sealer.as_ref(),
+            )?;
+            match self.store.create(&written.key, written.bytes).await {
                 Ok(ConditionalWrite::Written(_)) => {
-                    self.queue().next = sealed.next;
+                    self.queue().next = written.next;
                     self.ready.store(true, Ordering::Release);
                     let first = start.seq.saturating_add(u64::from(startup));
                     let positions = (0_u64..)
-                        .zip(sealed.hashes.into_iter().skip(usize::from(startup)))
+                        .zip(written.hashes.into_iter().skip(usize::from(startup)))
                         .map(|(offset, hash)| RecordPosition {
                             chain_id: self.chain_id.to_string(),
                             seq: first.saturating_add(offset),
@@ -233,13 +249,37 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static> Write
                     return Ok(positions);
                 }
                 Ok(ConditionalWrite::Rejected) => {
-                    let after = self.earlier_attempt(&sealed.key, &start).await?;
+                    let after = self.earlier_attempt(&written.key, &start).await?;
                     self.queue().next = after;
                     self.ready.store(true, Ordering::Release);
                 }
                 Err(_) => return Err(self.unavailable()),
             }
         }
+    }
+
+    /// The key of the period of `recorded_at`, when one of `bodies` has something to seal
+    /// (AUD-5.1, AUD-5.2a). A key that cannot be read, unwrapped or stored fails the group like
+    /// an unavailable store (AUD-1.2).
+    async fn sealer(
+        &self,
+        bodies: &[Body],
+        recorded_at: accipiter_ports::UtcTimestamp,
+    ) -> Result<Option<PeriodSealer<'_>>, AuditError> {
+        if bodies.iter().all(|body| body.sealed.is_none()) {
+            return Ok(None);
+        }
+        let period = period(recorded_at);
+        let key = self
+            .keys
+            .key(&self.store, &period)
+            .await
+            .map_err(|_| self.unavailable())?;
+        Ok(Some(PeriodSealer {
+            period,
+            key,
+            randomness: self.keys.sealing.randomness.as_ref(),
+        }))
     }
 
     /// The position after the group already at `key`, when an earlier attempt of this chain

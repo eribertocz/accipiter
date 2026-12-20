@@ -274,6 +274,10 @@ impl Run {
                 ("storage_seals", &seals),
                 ("accipiter_receipt_key", RECEIPT_KEY),
                 ("accipiter_session_key", SESSION_KEY),
+                (
+                    "accipiter_audit_master_key",
+                    "WlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlo\n",
+                ),
                 ("conformance_read", "invented-key\ninvented-secret\n"),
             ],
         );
@@ -307,7 +311,7 @@ impl Run {
              max_bytes = \"1GB\"\n\n\
              [storage.local_temp]\npath = \"{local_temp}\"\nmax_bytes = \"1GB\"\n\n\
              [receipts]\nsigning_key = \"secret:accipiter_receipt_key\"\n\n\
-             [audit]\nretention_days = 1825\n\n\
+             [audit]\nretention_days = 1825\nsealed_key = \"secret:accipiter_audit_master_key\"\n\n\
              [sessions]\nsigning_key = \"secret:accipiter_session_key\"\n\
              publication_poll_seconds = 10\n\n\
              [executors.duckdb.sources.\"{DATA_SOURCE}\"]\n\

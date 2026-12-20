@@ -26,6 +26,7 @@ fn ops_1_1_the_keys_of_the_start_up_are_required_in_0_3_0() {
     found.sort_by(|left, right| left.0.cmp(&right.0));
     let mut expected: Vec<Found> = [
         "audit.retention_days",
+        "audit.sealed_key",
         "business_time_zone",
         "receipts.signing_key",
         "storage.durable.credentials",
@@ -51,7 +52,7 @@ fn ops_1_1_the_keys_of_the_start_up_are_required_in_0_3_0() {
 #[test]
 fn rcp_2_8_the_retention_of_the_audit_log_is_required_and_at_least_one_day() {
     let keys = format!("{BUSINESS_TIME_ZONE}{STARTUP_KEYS}");
-    let without = keys.replace("\n[audit]\nretention_days = 1825\n", "\n");
+    let without = keys.replace("retention_days = 1825\n", "");
     assert_eq!(
         findings(&without),
         [("audit.retention_days".to_owned(), Problem::Required)]
@@ -70,6 +71,22 @@ fn rcp_2_8_the_retention_of_the_audit_log_is_required_and_at_least_one_day() {
     let complete = format!("{keys}\n{GENERAL_LIMITS}");
     let settings = startup(&complete.parse().unwrap(), Some(&endpoint())).unwrap();
     assert_eq!(settings.audit_retention_days.get(), 1825);
+}
+
+#[test]
+fn aud_5_2a_the_master_key_of_the_audit_log_is_a_required_secret() {
+    let keys = format!("{BUSINESS_TIME_ZONE}{STARTUP_KEYS}");
+    let without = keys.replace("sealed_key = \"secret:accipiter_audit_master_key\"\n", "");
+    assert_eq!(
+        findings(&without),
+        [("audit.sealed_key".to_owned(), Problem::Required)]
+    );
+    let complete = format!("{keys}\n{GENERAL_LIMITS}");
+    let settings = startup(&complete.parse().unwrap(), Some(&endpoint())).unwrap();
+    assert_eq!(
+        settings.audit_sealed_key.as_str(),
+        "accipiter_audit_master_key"
+    );
 }
 
 #[test]

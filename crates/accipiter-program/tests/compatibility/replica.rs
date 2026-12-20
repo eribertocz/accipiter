@@ -70,7 +70,7 @@ pub fn configuration(shared: &Shared<'_>, address: SocketAddr, local_temp: &Path
          max_bytes = \"1GB\"\n\n\
          [storage.local_temp]\npath = \"{local_temp}\"\nmax_bytes = \"1GB\"\n\n\
          [receipts]\nsigning_key = \"secret:accipiter_receipt_key\"\n\n\
-         [audit]\nretention_days = 1825\n\n\
+         [audit]\nretention_days = 1825\nsealed_key = \"secret:accipiter_audit_master_key\"\n\n\
          [sessions]\nsigning_key = \"secret:accipiter_session_key\"\n\n\
          [executors.duckdb.sources.\"{DATA_SOURCE}\"]\ncredentials = \"secret:conformance_read\"\n",
         environment = shared.environment,
@@ -151,6 +151,10 @@ impl Replica {
                 ("storage_seals", &seals),
                 ("accipiter_receipt_key", receipt_key),
                 ("accipiter_session_key", SESSION_KEY),
+                (
+                    "accipiter_audit_master_key",
+                    "WlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlo\n",
+                ),
                 ("conformance_read", "invented-key\ninvented-secret\n"),
             ],
         );

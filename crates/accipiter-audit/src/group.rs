@@ -8,6 +8,27 @@ use accipiter_contracts::canonical::canonical_json;
 use accipiter_ports::{AuditError, ObjectKey, UtcTimestamp};
 
 use crate::chain::{self, Position};
+use crate::sealing::PeriodSealer;
+
+/// The fields of one record that come from its event, and the clear content of its sealed part,
+/// encrypted once its position is known (AUD-5.2b).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Body {
+    /// The fields of the record.
+    pub(crate) fields: Map<String, Value>,
+    /// The document to seal, `None` when the record has nothing to seal.
+    pub(crate) sealed: Option<Value>,
+}
+
+impl Body {
+    /// A record with nothing to seal.
+    pub(crate) const fn clear(fields: Map<String, Value>) -> Self {
+        Self {
+            fields,
+            sealed: None,
+        }
+    }
+}
 
 /// A group ready to be written: its key, its canonical bytes, the hash of each record in order,
 /// and the position after its last record.
@@ -20,18 +41,33 @@ pub(crate) struct SealedGroup {
 }
 
 /// Completes `bodies` into consecutive records of `chain_id` from `start`, in their order, at
-/// the instant `now`, and writes them as one canonical array (AUD-6.3, AUD-6.5).
+/// the instant `now`, and writes them as one canonical array (AUD-6.3, AUD-6.5). The sealed part
+/// of each record is encrypted with `sealer`, the key of the period of `now`, and the associated
+/// data `<chain_id>:<seq>`, before its hash is computed, so the hash covers the ciphertext
+/// (AUD-5.2b, AUD-5.4).
+///
+/// # Errors
+///
+/// [`AuditError::Internal`] when a record cannot be written as canonical JSON, or has something
+/// to seal without `sealer`.
 pub(crate) fn seal(
-    bodies: Vec<Map<String, Value>>,
+    bodies: Vec<Body>,
     chain_id: &RequestId,
     start: &Position,
     now: UtcTimestamp,
+    sealer: Option<&PeriodSealer<'_>>,
 ) -> Result<SealedGroup, AuditError> {
     let mut position = start.clone();
     let mut records = Vec::with_capacity(bodies.len());
     let mut hashes = Vec::with_capacity(bodies.len());
     for body in bodies {
-        let (record, hash) = chain::complete(body, chain_id, &position, now)?;
+        let mut fields = body.fields;
+        if let Some(document) = &body.sealed {
+            let sealer = sealer.ok_or(AuditError::Internal)?;
+            let record = format!("{chain_id}:{}", position.seq);
+            fields.insert("sealed".to_owned(), sealer.seal(document, &record)?);
+        }
+        let (record, hash) = chain::complete(fields, chain_id, &position, now)?;
         position = position.after(hash.clone());
         records.push(Value::Object(record));
         hashes.push(hash);
@@ -93,12 +129,13 @@ mod tests {
     }
 
     fn sealed(count: usize) -> SealedGroup {
-        let bodies = (0..count).map(|_| Map::new()).collect();
+        let bodies = (0..count).map(|_| Body::default()).collect();
         seal(
             bodies,
             &chain_id(),
             &Position::first(),
             UtcTimestamp::from_unix_nanoseconds(0),
+            None,
         )
         .unwrap()
     }
@@ -144,5 +181,55 @@ mod tests {
         assert_eq!(records_of(b"[]"), None);
         assert_eq!(records_of(b"[1]"), None);
         assert_eq!(records_of(b"not json"), None);
+    }
+
+    fn sealed_group(sealer: &PeriodSealer<'_>) -> Vec<Map<String, Value>> {
+        let bodies = (1..=6)
+            .map(|number| Body {
+                fields: Map::new(),
+                sealed: Some(serde_json::json!({"request": {"number": number}})),
+            })
+            .collect();
+        let group = seal(
+            bodies,
+            &chain_id(),
+            &Position::first(),
+            UtcTimestamp::from_unix_nanoseconds(0),
+            Some(sealer),
+        )
+        .unwrap();
+        records_of(&group.bytes).unwrap()
+    }
+
+    fn sealer(randomness: &accipiter_ports::SeededRandomness) -> PeriodSealer<'_> {
+        PeriodSealer {
+            period: "1970-01-01".to_owned(),
+            key: crate::sealing::PeriodKey::draw(randomness).unwrap(),
+            randomness,
+        }
+    }
+
+    #[test]
+    fn aud_5_2b_a_sealed_part_copied_into_another_record_does_not_decrypt() {
+        let randomness = accipiter_ports::SeededRandomness::new(9);
+        let sealer = sealer(&randomness);
+        let records = sealed_group(&sealer);
+        let name = |seq: u64| format!("{}:{seq}", chain_id());
+        let fifth = &records[4]["sealed"];
+        assert_eq!(
+            crate::sealing::open(&sealer.key, fifth, &name(5)),
+            Some(serde_json::json!({"request": {"number": 5}}))
+        );
+        assert_eq!(crate::sealing::open(&sealer.key, fifth, &name(6)), None);
+    }
+
+    #[test]
+    fn aud_5_4_the_hash_covers_the_ciphertext_and_is_verified_without_keys() {
+        let randomness = accipiter_ports::SeededRandomness::new(9);
+        let records = sealed_group(&sealer(&randomness));
+        assert!(follow_all(&records, &chain_id(), &Position::first()).is_some());
+        let mut altered = records;
+        altered[2]["sealed"]["ciphertext"] = Value::String("AAAA".to_owned());
+        assert_eq!(follow_all(&altered, &chain_id(), &Position::first()), None);
     }
 }

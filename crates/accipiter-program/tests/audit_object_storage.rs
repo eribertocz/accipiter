@@ -17,7 +17,9 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use accipiter_audit::{AuditEvent, AuditLog, Status, SystemAction, SystemEvent};
+use accipiter_audit::{
+    AuditEvent, AuditLog, MasterKey, Sealing, Status, SystemAction, SystemEvent,
+};
 use accipiter_contracts::canonical::canonical_json;
 use accipiter_contracts::documents::audit_record::AuditRecord;
 use accipiter_ports::{ObjectKey, ObjectStore, SystemClock, SystemRandomness};
@@ -154,7 +156,8 @@ fn aud_1_6_records_are_written_to_the_durable_place_and_read_back_in_order() {
     ));
     let places: &'static Places = Box::leak(Box::new(open_replica(&root)));
     let durable = places.durable();
-    let log = AuditLog::new(durable, clock, &randomness).unwrap();
+    let sealing = Sealing::new(MasterKey::new([0x5a; 32]), std::sync::Arc::new(randomness));
+    let log = AuditLog::new(durable, clock, sealing).unwrap();
     let actions = [
         SystemAction::PublicationAdopted,
         SystemAction::ModelActivated,

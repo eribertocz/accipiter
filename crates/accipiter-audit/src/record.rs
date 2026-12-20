@@ -1,5 +1,7 @@
-//! The fields of a record that come from its event (AUD-3.1, AUD-3.5). The chain fields, the
-//! contract and the instant are added by [`crate::chain`].
+//! The fields of a record that come from its event (AUD-3.1, AUD-3.5), and the clear content of
+//! its sealed part (AUD-3.2). The chain fields, the contract and the instant are added by
+//! [`crate::chain`]; the sealed part is encrypted by [`crate::group`] once the position of the
+//! record is known (AUD-5.2b).
 
 use std::borrow::Cow;
 
@@ -9,8 +11,8 @@ use serde_json::{Map, Value, json};
 use accipiter_contracts::documents::audit_record::{AuditKind, Phase};
 use accipiter_ports::{
     AdminAction, Asked, AuditError, AuditEvent, CancelledBy, Form, Pinned, Plan, RecordedIdentity,
-    RequestContext, RequestEnd, RequestStart, ResultSummary, SessionEnd, Status, SystemAction,
-    SystemEvent, UserType,
+    RequestContext, RequestEnd, RequestStart, ResultSummary, SealedContent, SessionEnd, Status,
+    SystemAction, SystemEvent, UserType,
 };
 
 /// The action of the start-up record, the first of every chain (AUD-6.2).
@@ -51,6 +53,15 @@ pub(crate) fn body(event: &AuditEvent) -> Result<Map<String, Value>, AuditError>
             Ok(body)
         }
         AuditEvent::System(event) => system(event),
+    }
+}
+
+/// The document the sealed part of the record of `event` encrypts: the request and the security
+/// context of a start record (AUD-3.2); `None` for a record with nothing to seal (AUD-5.2b).
+pub(crate) fn sealed(event: &AuditEvent) -> Option<Value> {
+    match event {
+        AuditEvent::RequestStart(start) => start.sealed.as_ref().map(SealedContent::document),
+        _ => None,
     }
 }
 

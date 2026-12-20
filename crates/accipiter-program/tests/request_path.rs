@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use accipiter_audit::AuditLog;
+use accipiter_audit::{AuditLog, MasterKey, Sealing};
 use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_contracts::stage_one::{RequestSizeLimit, check_request};
@@ -331,12 +331,11 @@ fn query_path(model: &Path, program: PathBuf, root: &Path) -> QueryPath {
     let data = new_directory(root, "data");
     let publication = adopted_publication(model, tables(model, &data));
     let registry = Arc::new(registry(places, model, &publication));
-    let audit = AuditLog::new(
-        places.durable(),
-        SystemClock::new(),
-        &SystemRandomness::new(),
-    )
-    .unwrap();
+    let sealing = Sealing::new(
+        MasterKey::new([0x5a; 32]),
+        Arc::new(SystemRandomness::new()),
+    );
+    let audit = AuditLog::new(places.durable(), SystemClock::new(), sealing).unwrap();
     block_on(audit.start()).unwrap();
     let identity_stage = RequestPath::new(Components {
         clock: Arc::new(SystemClock::new()),
@@ -560,12 +559,11 @@ fn api_9_2_the_real_dependencies_answer_the_background_check() {
     };
     let root = fresh_root("readiness");
     let places = places(&root);
-    let audit = AuditLog::new(
-        places.durable(),
-        SystemClock::new(),
-        &SystemRandomness::new(),
-    )
-    .unwrap();
+    let sealing = Sealing::new(
+        MasterKey::new([0x5a; 32]),
+        Arc::new(SystemRandomness::new()),
+    );
+    let audit = AuditLog::new(places.durable(), SystemClock::new(), sealing).unwrap();
     let pool = worker_pool(program, &root);
     let durable = StoreReadiness::new(places.durable());
     assert!(

@@ -8,7 +8,9 @@
 //! (ADM-2.9). From 0.4.0 `audit.retention_days` is required too, an integer of at least 1: the
 //! receipt states the end of the retention (RCP-2.8, decision 0101). From 0.5.0
 //! `audit.group_commit_ms`, `audit.group_max_records` and `audit.confirm_timeout_ms` are optional
-//! integers within their ranges (AUD-6.3, AUD-6.6). `[executors.duckdb.sources]` is optional:
+//! integers within their ranges (AUD-6.3, AUD-6.6), and `audit.sealed_key` is required: the
+//! master key of the sealed part of the audit log (AUD-5.2a). `[executors.duckdb.sources]` is
+//! optional:
 //! without a source, data requests answer
 //! `ACC_REC_NO_EXECUTOR`. `models.require_second_approver` is `false` by default.
 
@@ -52,6 +54,9 @@ pub struct StartupSettings {
     pub business_time_zone: String,
     /// `audit.retention_days`: the days the audit log is kept (RCP-2.8).
     pub audit_retention_days: NonZeroU32,
+    /// `audit.sealed_key`: the secret of the master key of the sealed part (AUD-5.2a,
+    /// OPS-4.1a).
+    pub audit_sealed_key: SecretName,
     /// `audit.group_commit_ms`, `audit.group_max_records` and `audit.confirm_timeout_ms`, each
     /// with its default when absent (AUD-6.3, AUD-6.6).
     pub audit_group_commit: GroupCommit,
@@ -105,12 +110,22 @@ pub fn form_findings(table: &Table, found: &mut Vec<Found>) {
         Some("") => found.push(("business_time_zone".to_owned(), Problem::ValueNotAllowed)),
         Some(_) => {}
     }
-    match table_at(table, "audit").and_then(|audit| audit.get("retention_days")) {
+    audit_findings(table, found);
+}
+
+/// Every missing key of `[audit]` and every value outside its form (ADM-2.9, RCP-2.8, AUD-5.2a,
+/// AUD-6.3, AUD-6.6).
+fn audit_findings(table: &Table, found: &mut Vec<Found>) {
+    let audit = table_at(table, "audit");
+    match audit.and_then(|audit| audit.get("retention_days")) {
         None => found.push((RETENTION_DAYS.to_owned(), Problem::Required)),
         Some(value) if retention_days(value).is_none() => {
             found.push((RETENTION_DAYS.to_owned(), Problem::ValueNotAllowed));
         }
         Some(_) => {}
+    }
+    if audit.and_then(|audit| audit.get("sealed_key")).is_none() {
+        found.push((SEALED_KEY.to_owned(), Problem::Required));
     }
     group_commit_findings(table, found);
 }
@@ -168,6 +183,9 @@ fn group_commit(table: &Table) -> Option<GroupCommit> {
 
 /// The dotted key of the retention of the audit log.
 const RETENTION_DAYS: &str = "audit.retention_days";
+
+/// The dotted key of the master key of the audit log (AUD-5.2a).
+const SEALED_KEY: &str = "audit.sealed_key";
 
 /// The days of `audit.retention_days`: an integer of at least 1 (ADM-2.9, decision 0077).
 fn retention_days(value: &Value) -> Option<NonZeroU32> {
@@ -237,6 +255,7 @@ pub fn startup(table: &Table, s3: Option<&S3Endpoint>) -> Option<StartupSettings
         receipt_key: secret(&text(table_at(table, "receipts")?, "signing_key")?)?,
         business_time_zone: table.get("business_time_zone")?.as_str()?.to_owned(),
         audit_retention_days: retention_days(table_at(table, "audit")?.get("retention_days")?)?,
+        audit_sealed_key: secret(&text(table_at(table, "audit")?, "sealed_key")?)?,
         audit_group_commit: group_commit(table)?,
         sources,
         require_second_approver: table_at(table, "models")
@@ -260,7 +279,8 @@ pub const STARTUP_KEYS: &str = "\n[storage.durable]\nurl = \"s3://accipiter-dura
      credentials = \"secret:storage_seals\"\nmax_bytes = \"20GB\"\n\n[storage.work]\n\
      url = \"s3://accipiter-work\"\ncredentials = \"secret:storage_work\"\nmax_bytes = \"600GB\"\n\n\
      [storage.local_temp]\npath = \"/var/lib/accipiter/tmp\"\nmax_bytes = \"100GB\"\n\n\
-     [receipts]\nsigning_key = \"secret:accipiter_receipt_key\"\n\n[audit]\nretention_days = 1825\n";
+     [receipts]\nsigning_key = \"secret:accipiter_receipt_key\"\n\n[audit]\nretention_days = 1825\n\
+     sealed_key = \"secret:accipiter_audit_master_key\"\n";
 
 #[cfg(test)]
 mod tests;

@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use accipiter_audit::AuditLog;
+use accipiter_audit::{AuditLog, MasterKey, Sealing};
 use accipiter_core::interfaces::{ActiveModels, AuditTrail, CurrentPublication, ReadinessProbe};
 use accipiter_core::{Clock, DataComponents, QueryPath, RequestPath, SystemClock};
 use accipiter_limits::Limits;
@@ -74,7 +74,11 @@ impl Adoption {
         clock: &Arc<dyn Clock>,
     ) -> Self {
         let durable = places.durable();
-        let audit = started_audit(durable).await.unwrap();
+        let sealing = Sealing::new(
+            MasterKey::new([0x5a; 32]),
+            Arc::new(accipiter_core::SystemRandomness::new()),
+        );
+        let audit = started_audit(durable, sealing).await.unwrap();
         let registry = Arc::new(DurableModelRegistry::new(
             durable,
             Arc::clone(clock),

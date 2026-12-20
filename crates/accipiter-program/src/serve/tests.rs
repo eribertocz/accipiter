@@ -17,6 +17,7 @@ use accipiter_storage::places::{
 use super::*;
 
 mod administration;
+mod audit_key;
 mod connect;
 mod end_to_end;
 mod issuers;
@@ -32,6 +33,10 @@ use crate::configuration::{
 const RECEIPT_KEY: &str = "-----BEGIN PRIVATE KEY-----\n\
 MC4CAQAwBQYDK2VwBCIEINTuctv5E1hK1bbY8fdp+K06/nwoy/HU++CXqI9EdVhC\n\
 -----END PRIVATE KEY-----\n";
+
+/// The master key of the audit log of the tests: 32 invented bytes in base64url (AUD-5.2a,
+/// OPS-4.1a).
+const AUDIT_MASTER_KEY: &str = "WlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlo\n";
 
 /// The ticket-signing key of the tests, another key than [`RECEIPT_KEY`] (SES-2.3).
 const SESSION_KEY: &str = "-----BEGIN PRIVATE KEY-----\n\
@@ -81,6 +86,9 @@ pub(super) fn configuration(name: &str, text: &str) -> Configuration {
     let session_key = secrets.join("accipiter_session_key");
     std::fs::write(&session_key, SESSION_KEY).unwrap();
     restrict(&session_key, 0o600);
+    let master_key = secrets.join("accipiter_audit_master_key");
+    std::fs::write(&master_key, AUDIT_MASTER_KEY).unwrap();
+    restrict(&master_key, 0o600);
     loaded.secrets_directory = Some(secrets);
     loaded
 }

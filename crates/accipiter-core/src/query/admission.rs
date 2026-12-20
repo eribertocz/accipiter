@@ -14,7 +14,7 @@ use accipiter_contracts::documents::request::{Request, RequestForm};
 use accipiter_ports::{
     AdoptedPublication, AuditEvent, CompileFailure, CompileRequest, CompiledPlan, ConcurrencySlot,
     ExecutionLimits, Executor, Form, Identity, LimitedUser, RecordPosition, RequestContext,
-    RequestOutcome, RequestStart, ResultFingerprinter,
+    RequestOutcome, RequestStart, ResultFingerprinter, SealedContent, SecurityContext,
 };
 
 use super::pinning::{Pin, pin};
@@ -206,7 +206,14 @@ pub(super) async fn prepare(
     let limits = components
         .limits
         .execution_limits(&LimitedUser::of(identity), facts.limits);
-    let start_record = record_start(components, context, request, &pinned.facts, &plan).await?;
+    let start = Start {
+        context,
+        identity,
+        request,
+        pinned: &pinned.facts,
+        plan: &plan,
+    };
+    let start_record = record_start(components, &start).await?;
     let retriable = attempt == Attempt::First && pinned.facts.session_id.is_none();
     let admitted = Admitted {
         received: received.clone(),
@@ -260,27 +267,41 @@ fn compile(
     }
 }
 
+/// What the start record of a request is written from.
+struct Start<'a> {
+    context: &'a RequestContext,
+    identity: &'a Identity,
+    request: &'a Request,
+    pinned: &'a PinnedFacts,
+    plan: &'a CompiledPlan,
+}
+
 /// The start record: the identity, the session of the ticket if any, the request and what was
 /// pinned, written before anything executes and before any data leaves (REC-11.2, REC-5.4,
-/// SES-2.8, AUD-3.5).
+/// SES-2.8, AUD-3.5). Its sealed part holds the request, without its ticket, and the security
+/// context handed to the compiler (AUD-3.2).
 async fn record_start(
     components: &DataComponents,
-    context: &RequestContext,
-    request: &Request,
-    pinned: &PinnedFacts,
-    plan: &CompiledPlan,
+    start: &Start<'_>,
 ) -> Result<RecordPosition, Refusal> {
+    let request_id = start.context.request_id;
+    let sealed = SealedContent::new(start.request, SecurityContext::of(start.identity))
+        .map_err(|error| Refusal::from(failures::code(error.code(), request_id)))?;
     let event = AuditEvent::RequestStart(RequestStart {
-        context: context.clone(),
-        pinned: Some(records::pinned(pinned)),
-        asked: Some(records::asked(&plan.facts, form_of(&request.form))),
-        plan: Some(records::plan(&plan.facts)),
+        context: start.context.clone(),
+        pinned: Some(records::pinned(start.pinned)),
+        asked: Some(records::asked(
+            &start.plan.facts,
+            form_of(&start.request.form),
+        )),
+        plan: Some(records::plan(&start.plan.facts)),
+        sealed: Some(sealed),
     });
     components
         .audit
         .record(&event)
         .await
-        .map_err(|error| failures::code(error.code(), context.request_id).into())
+        .map_err(|error| failures::code(error.code(), request_id).into())
 }
 
 /// The form of the question, for the audit log.
