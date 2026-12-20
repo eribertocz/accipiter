@@ -61,6 +61,7 @@ Every implementation issue contains, in English:
 
 - **FLU-4.1.** Every issue carries exactly one of the labels `spec` or `impl`, which decides which session takes it. Other labels (`spec-defect`, `cross-module`) describe it and never assign it.
 - **FLU-4.2.** An implementation issue is not created until the rules it covers are merged in the specification.
+- **FLU-4.3.** Implementation issues are cut by type of work, medium or large: one area per issue (for example seals, encryption, storage or identity), neither a single small rule nor a whole version. One issue is one session and one pull request, so one round of CI, and the implementer keeps the context of one kind of work. An area is split only when it would not fit in one review. Before the issue is opened, the specification author checks every file the work will touch and lists each under **Files** (item 7), so the session is never blocked by a missing file. Before opening one, the specification author checks that no open or planned issue already covers its area, and extends that issue instead; an issue is never opened just because a specification batch merged.
 
 ## FLU-5 Separation between sessions
 
@@ -141,11 +142,18 @@ agent's goodwill:
 
 - **FLU-12.3.** Follow-up does not change who merges or who tags: the specification author prepares and notifies; **only the maintainer merges and tags** (FLU-2).
 - **FLU-12.4.** The specification author subscribes to every open pull request with the session tool `subscribe_pr_activity`, which delivers its comments, reviews and CI results into the session. That subscription is per pull request: it does not cover new issues or issue comments. For those, and as a safety net, the specification author checks the state of the repository periodically, with a scheduled task of the session (`create_trigger`, at most hourly), and acts the same way. Creating that scheduled task needs the maintainer's explicit permission in the session; without it, the specification author sweeps the repository at the start of every turn and tells the maintainer that follow-up is not automatic. [Verified: tools of the Claude Code cloud session, 2026-11-28]
-- **FLU-12.5.** The specification author keeps a short, current status of the project (what is in progress, what waits for the maintainer, what is blocked) in `spec/status.md`, so the maintainer sees it at a glance on request and the next specification session starts from it.
+- **FLU-12.5.** The specification author keeps the state of the project (what is in progress, what waits for the maintainer, what is blocked) in the hand-over, `.claude/handoff.md` (FLU-14.2), so the maintainer sees it at a glance on request and the next specification session starts from it. No other file holds it.
 - **FLU-12.6.** **One session per issue.** The specification author starts a new implementation session for each implementation issue, when the issues it depends on are merged. The session receives only the issue number and the instruction to follow `AGENTS.md`; the maintainer does not start it or converse with it. The tool is `create_session` of the cloud session, with this repository as `source_url`; the new session inherits the environment and records the specification author's session as its parent. [Verified: tools of the Claude Code cloud session, 2026-11-28]
 - **FLU-12.7.** When the pull request of an issue is merged, or the issue is closed without one, the specification author archives the session of that issue. A session is never reused for another issue (FLU-5.5). The tool is `archive_session`; `list_sessions` with `children` lists the sessions the specification author started. [Verified: tools of the Claude Code cloud session, 2026-11-28]
 - **FLU-12.8.** If the specification author cannot start or archive a session with the tools it has, it does not look for another way: it tells the maintainer, with the exact steps to do it by hand.
-- **FLU-12.9.** **How a specification session starts.** Before any other work, the specification author reads `spec/status.md` and the neighbors of RDM-5.5, then writes in `spec/status.md`, with the date: the last release of each neighbor and what the next version of Accipiter needs from it.
+- **FLU-12.9.** **How a specification session starts.** Before any other work, the specification author reads `AGENTS.md`, `.claude/handoff.md`, `.claude/lessons.md` and the neighbors of RDM-5.5, then writes in `.claude/handoff.md`, with the date: the last release of each neighbor and what the next version of Accipiter needs from it.
+- **FLU-12.10.** **The platform at every session start.** `ornis`, the installer of the platform, asks Accipiter for what installations need in one request issue of this repository, #348, and keeps the board of the dependencies between modules in `eribertocz/ornis#28`. At the start of every specification session, after FLU-12.9, the specification author:
+  1. reads every comment of #348 and answers there;
+  2. reads the board and acts on every yellow or red row where Accipiter is the module the others wait for, and tells the maintainer of it with a recommendation (FLU-11.3);
+  3. keeps in `roadmap.md` (RDM-5) what Accipiter needs from the other modules, with their versions and dates, because `ornis` copies the board from there;
+  4. when a version or a date Accipiter promised changes, says it on #348 the same day.
+- **FLU-12.11.** **One round of CI at a time.** The runners are shared by every module of the platform (`ornis` DEP-4). The specification author lets the code checks of at most one pull request of this repository run at a time, and pushes or opens the next one only when they have ended. When more than 20 runs of the account wait, nothing new is pushed and scheduled and full-matrix runs wait until this repository has none waiting. This is done by the order of pushes, not by one `concurrency` group for the whole repository: GitHub keeps only the newest waiting run of a group and cancels the others, so the checks of a head commit would end cancelled and never report.
+- **FLU-12.12.** **Constant bottleneck review.** At every sweep (FLU-12.4) the specification author measures each stage of the work since the last one: from session start to pull request, from pull request to green CI, the wait in the run queue, the time a session was blocked on a specification defect, and the wait to merge. The largest is named and acted on in the same turn: a session is unblocked, an issue is completed, the work is reordered or a process change is proposed. Before an issue opens, the author checks what its session will need: the fixtures, the approved dependencies, the error codes with their ERR-1.10 messages, and every file under Files, one path per line. Urgent work goes first, whole, in one issue.
 
 ## FLU-13 Economy of implementation sessions
 
@@ -160,6 +168,18 @@ the code.
 - **FLU-13.6.** **No subagents and no web searches,** unless the issue says so.
 - **FLU-13.7.** **Short pull requests and comments.** The pull request description follows the template and does not exceed it; each reply to the review states what changed and in which commit, in one or two lines.
 - **FLU-13.8.** The specification author writes issues that make this possible: a complete issue (FLU-4) keeps the implementer from exploring or asking.
+
+## FLU-14 Version hand-over
+
+The common rule of the platform, from the maintainer (2026-12-20, on #348; FLU-14 of `ornis`,
+`eribertocz/ornis#67`).
+
+- **FLU-14.1.** **The next version is left ready.** When a version is released, its specification author leaves the next version specified before leaving: its rules are written and its implementation issues are created by area and type of work, medium or large, never small (FLU-4.3), each with every file checked (FLU-12.12), so that the version has few pull requests and few waits for CI.
+- **FLU-14.2.** **The hand-over.** The specification author rewrites `.claude/handoff.md` completely, in at most one page: what was released, with its tag and date; the next version, with its dates of implementation, freeze and tag (moved earlier when work ends early) and its issues in order; the neighbors read that day and the link of the dependency board, `eribertocz/ornis#28`; open items; requests to other modules and their answers; the maintainer's decisions since the last hand-over; decisions pending; points to verify.
+- **FLU-14.3.** **The recipe.** The specification author adds to `.claude/lessons.md`, which grows and is never rewritten whole. Each entry is one rule: what made the work faster and the good practices applied; every mistake, with how to avoid it; how to work with implementation sessions and with the maintainer; the economy of tokens; optionally, what is particular to this repository.
+- **FLU-14.4.** **Everything closed.** At the hand-over no session works, no pull request is open without a written reason and no old scheduled task remains.
+- **FLU-14.5.** **The next author continues.** The next specification author reads `AGENTS.md`, the hand-over and the recipe (FLU-12.9). The version is already specified: it reviews it, fixes the gaps and starts; it never redoes what is done.
+- **FLU-14.6.** **One place.** The hand-over lives only in `.claude/handoff.md` and the recipe only in `.claude/lessons.md`, with the same names in every repository of the platform. Any other file or rule that says the same is moved into them and removed.
 
 ## Files the specification author delivers before 0.1.0
 
@@ -202,3 +222,6 @@ calling the GitHub API directly for any of those actions.
 | 14 | An implementation session ends | Its final message is one line; decisions are in the pull request | FLU-13.2, FLU-13.3 |
 | 15 | Two issues are ready to implement | Two sessions, one per issue, started by the specification author | FLU-12.6 |
 | 16 | The pull request of an issue is merged | The specification author archives the session of that issue | FLU-12.7 |
+| 17 | The target date of a version promised to `ornis` moves | A comment on #348 the same day | FLU-12.10 |
+| 18 | The code checks of one pull request are running and a second pull request is ready | The second is pushed only after the first ends | FLU-12.11 |
+| 19 | A session blocked for 20 minutes on a missing error message | The next sweep names it and the author resolves it in that turn | FLU-12.12 |

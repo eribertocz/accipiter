@@ -78,6 +78,7 @@ allow-git = ["https://github.com/duckdb/duckdb-rs", "https://github.com/eriberto
 # - axum: TEC-3, ENG-1.6: the HTTP router of the API door (API-2.1), without its default features
 # - arrow: TEC-3, TEC-3.5: the Arrow batches of the results of the DuckDB executor and their IPC encoding on the channel of the worker processes (EXD-1.4), at the version the pinned duckdb uses
 # - aws-lc-rs: TEC-3, TEC-3.1: the only cryptographic library; the real randomness of accipiter-ports (ENG-4.2)
+# - der: TEC-3: reading DER only, no cryptography; the basic constraints of the authorities of identity.tls_trust_bundle, only in accipiter-identity (IDN-2.4a)
 # - duckdb: TEC-3, EXD-2.1: the DuckDB engine compiled into the binary, without default features, with bundled, icu and parquet, from the duckdb-rs repository at the commit of release 1.20001.0 (TEC-2.4, decisions 0074 and 0076), only in accipiter-executor-duckdb; from 0.4.0 the engine also loads the ducklake and sqlite (published as sqlite_scanner) extension binaries that the DuckDB project signs for that DuckDB version, fetched before compilation, pinned by SHA-256 per platform and embedded, never compiled from the sources of a git repository (EXD-2.4, decisions 0096 and 0103)
 # - hyper: TEC-3, ENG-1.6: HTTP/1.1 of the outbound HTTPS client of accipiter-identity, which reads the documents and keys of issuers (IDN-2.4, IDN-4), and of accipiter-program, which exports telemetry (OPS-5.1); and HTTP/2 and HTTP/1.1 of the server of the API door (API-2.1)
 # - hyper-rustls: TEC-3, ENG-1.6: the TLS connector of the outbound HTTPS clients of accipiter-identity (IDN-2.4, IDN-4.4) and of accipiter-program (OPS-5.1)
@@ -87,7 +88,9 @@ allow-git = ["https://github.com/duckdb/duckdb-rs", "https://github.com/eriberto
 # - opentelemetry-http: TEC-3, TEC-3.4: only its HttpClient trait, which the OTLP exporters call on the HTTPS client of accipiter-program, without default features, only in accipiter-program (OPS-5.1, decision 0068)
 # - opentelemetry-otlp: TEC-3, TEC-3.4: the OTLP exporters over HTTP with protobuf bodies (http-proto, trace, metrics, logs), without default features, only in accipiter-program (OPS-5.1)
 # - opentelemetry_sdk: TEC-3, TEC-3.4: the providers, batch processors and periodic reader of traces, metrics and logs, without default features, only in accipiter-program (OPS-5.1, OPS-5.5)
+# - proptest: TEC-3, ENG-5.6: property tests, without default features, as a dev-dependency only, in accipiter-core and accipiter-receipt
 # - rustls: TEC-3, TEC-3.1: TLS of the outbound HTTPS clients of accipiter-identity and accipiter-program and TLS 1.3 of the API door (API-2.1), with the aws-lc-rs provider only
+# - rustls-native-certs: TEC-3: the certificate authorities of the platform, put in one root store with those of identity.tls_trust_bundle, only in accipiter-identity (IDN-2.4a, #370)
 # - serde: TEC-3: serialization
 # - serde_json: TEC-3: serialization
 # - tokio: TEC-3: the runtime and the time limit of each request of the outbound HTTPS client of accipiter-identity (IDN-4.4); the listener of the API door
@@ -96,4 +99,5 @@ allow-git = ["https://github.com/duckdb/duckdb-rs", "https://github.com/eriberto
 # - tracing: TEC-3: the facade through which every crate emits spans, events and metric observations; only accipiter-program turns them into OpenTelemetry (OPS-5.1, TEC-3.4)
 # - uuid: TEC-3: identifiers, UUID version 7 of RFC 9562; built without its random generator, it only formats and parses (REC-3.1)
 # - windows-sys: TEC-2, TEC-1.7, ENG-3.1: the Windows system calls that read the access control list of a path, for the check of the secrets directory (OPS-4.1), only in accipiter-windows-acl and only on Windows targets (decision 0064)
+# - x509-cert: TEC-3: reading X.509 certificates in DER only, no cryptography; the basic constraints of the authorities of identity.tls_trust_bundle, only in accipiter-identity (IDN-2.4a)
 # approved-direct-dependencies-end

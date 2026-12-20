@@ -12,10 +12,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use accipiter_executor_duckdb::{
-    ByteSize, Cancellation, Clock, DirectoryNotPrivate, DucklakeCatalog, ExecutablePlan,
-    ExecutionError, ExecutionLimits, ExecutionRequest, InProcessEngine, LaneResources,
-    MonotonicInstant, PinKind, PoolDeclaration, PrivateDirectoryCheck, Publication, PublishedTable,
-    RecordBatch, Recycling, SecretText, SourceKeys, UtcTimestamp, WorkerPool,
+    ByteSize, Cancellation, Clock, DirectoryNotPrivate, ExecutablePlan, ExecutionError,
+    ExecutionLimits, ExecutionRequest, InProcessEngine, LaneResources, MonotonicInstant, PinKind,
+    PoolDeclaration, PrivateDirectoryCheck, Publication, PublishedCatalog, PublishedTable,
+    RecordBatch, Recycling, SecretText, SourceKeys, TablePin, TableVersion, UtcTimestamp,
+    WorkerPool,
 };
 
 /// A monotonic clock moved by hand, in seconds, or by one step at each reading.
@@ -193,16 +194,11 @@ pub fn text() -> serde_json::Value {
 
 /// A live `duckdb` table of the publication.
 pub fn live_table(physical: &str, location: &Path) -> PublishedTable {
-    PublishedTable {
-        physical: physical.to_owned(),
-        engine: "duckdb".to_owned(),
-        location: location.to_string_lossy().into_owned(),
-        encrypted: false,
-        pin: PinKind::Live,
-        snapshot_id: None,
-        data_token: None,
-        catalog: None,
-    }
+    PublishedTable::live(
+        physical.to_owned(),
+        "duckdb".to_owned(),
+        location.to_string_lossy().into_owned(),
+    )
 }
 
 /// A `DuckLake` table of the publication, of the catalog `ducklake:<metadata>` pinned at
@@ -215,19 +211,18 @@ pub fn ducklake_table(
 ) -> PublishedTable {
     let location = format!("ducklake:{}", metadata.to_string_lossy());
     PublishedTable {
-        physical: physical.to_owned(),
-        engine: "ducklake".to_owned(),
-        location: location.clone(),
-        encrypted: false,
-        pin: PinKind::DucklakeSnapshot,
-        snapshot_id: Some(snapshot_id.to_string()),
-        data_token: Some(snapshot_id.to_string()),
-        catalog: Some(DucklakeCatalog {
+        pin: TablePin {
+            kind: PinKind::DucklakeSnapshot,
+            snapshot_id: Some(snapshot_id.to_string()),
+            version: TableVersion::DataToken(snapshot_id.to_string()),
+        },
+        catalog: Some(PublishedCatalog {
             engine: "ducklake".to_owned(),
-            location,
+            location: location.clone(),
             snapshot_id: snapshot_id.to_string(),
             data_path: data_path.map(|path| path.to_string_lossy().into_owned()),
         }),
+        ..PublishedTable::live(physical.to_owned(), "ducklake".to_owned(), location)
     }
 }
 

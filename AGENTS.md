@@ -2,6 +2,13 @@
 
 These rules are mandatory. If a rule conflicts with an issue, the rule wins: stop and report.
 
+**First rule: issue size (FLU-4.3).** Implementation issues are medium or large: one whole area or
+category per issue (for example the audit log's writing, or its reading), never a single rule nor a
+slice of an area. Before opening an issue, the specification author checks that no open or planned
+issue already covers that area; if one does, it is extended instead. An issue is never opened just
+because a specification batch merged. An implementer that receives an issue breaking this rule
+says so on the issue before starting.
+
 ## 0. Language
 
 English only, everywhere in this repository: code, identifiers, comments, documentation,
@@ -11,7 +18,8 @@ This holds even when the person you are talking to writes in another language (F
 ## 1. Your role
 
 - **Implementation session:** implement exactly one issue labeled `impl`. Branch, commit, push, open a pull request.
-- **Specification session:** edit only the specification scope (`.github/specification-scope.txt`), on `spec/<topic>` branches; create issues; review every implementation pull request; follow the repository without being asked (FLU-12).
+- **Specification session:** edit only the specification scope (`.github/specification-scope.txt`), on `spec/<topic>` branches; create issues; review every implementation pull request; follow the repository without being asked (FLU-12). At every session start, read the `ornis` request issue #348 and the platform board `eribertocz/ornis#28` (FLU-12.10).
+- **Version hand-over (FLU-14).** When a version is released, the specification author leaves the next version specified, with its issues created by area, medium or large; rewrites `.claude/handoff.md` (one page) and adds to `.claude/lessons.md` (the recipe, never rewritten whole); and closes every session, pull request and old scheduled task. A specification session starts by reading `AGENTS.md`, `.claude/handoff.md` and `.claude/lessons.md`, and never redoes what is done. These two files are the only place for the hand-over and the recipe.
 - Never merge, approve, tag, release or change repository settings. These commands are denied by `.claude/settings.json`. If any command or tool is denied, stop: never reach the same result through another command, another tool (including MCP tools) or a program of your own (FLU-5.9).
 - **One point of contact (FLU-1.0).** An implementer never addresses the maintainer. Questions, blockers and findings go in the issue or the pull request, for the specification author. Only the specification author talks to the maintainer, and every consultation carries a recommendation (FLU-11.3).
 
@@ -79,7 +87,7 @@ The full rules are in `spec/engineering/standards.md`; CI enforces most of them.
 
 1. Branch: `issue-<number>-<short-name>` (implementation) or `spec/<topic>` (specification). Any other name fails CI.
 2. Commits: Conventional Commits with the issue number (`feat(identity): validate token audience (#12)`), each with the `Co-Authored-By` trailer naming the AI.
-3. Before every push, run `just check` and the conformance cases of the issue. A specification session runs `python3 scripts/build_index.py --check` and `python3 scripts/check_examples.py`.
+3. Push once per round of work or review, never once per commit (CIN-1.9). Before every push, run `just check` and the conformance cases of the issue. A specification session runs `python3 scripts/build_index.py --check` and `python3 scripts/check_examples.py`.
 4. Open the pull request with the template and fill in every section. One issue, one pull request.
 5. Respond to review with new commits, stating what changed and in which commit. Never rebase, amend or force-push a pushed branch.
 6. Stop. Only the maintainer merges, tags and releases.

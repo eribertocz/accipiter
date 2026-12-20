@@ -39,7 +39,7 @@ WORKSPACE_FILES = {
         '    required("contract", Node::OneOf(&["mergus_manifest"])),\n'
         '    required("contract_version", Node::Exactly(1)),\n'
     ),
-    ".github/workflows/conformance.yml": (
+    ".github/workflows/ci.yml": (
         "    env:\n"
         "      KEYCLOAK_IMAGE: quay.io/keycloak/keycloak:26.4.7@sha256:94\n"
         "      HYDRA_IMAGE: mirror.gcr.io/oryd/hydra:v2.3.0@sha256:b9\n"

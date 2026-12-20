@@ -20,7 +20,7 @@ use std::time::Duration;
 use accipiter_contracts::Timestamp;
 use accipiter_core::interfaces::{CatalogDocuments, ManifestId, PublicationState};
 use accipiter_core::{IssuerId, Subject, SystemClock, UtcTimestamp};
-use accipiter_ports::{Administrator, ModelRegistry, PublishedTable};
+use accipiter_ports::{Administrator, ModelRegistry, PersonalColumns, PublishedTable};
 use accipiter_semantic::{DurableModelRegistry, SecondApprover};
 use accipiter_session::{Publication, Publications};
 use accipiter_storage::places::Places;
@@ -29,6 +29,8 @@ use serde_json::Value;
 
 use super::super::*;
 use super::{awaited, configuration};
+
+mod replicas;
 
 /// The Menura commit of TEC-3.
 const MENURA_COMMIT: &str = "7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b";
@@ -88,18 +90,11 @@ pub(super) fn worker_binary() -> Option<PathBuf> {
 fn publications(model: &Path, database: &Path) -> Arc<Publications> {
     let table = |physical: &str| PublishedTable {
         name: physical.rsplit('.').next().unwrap_or(physical).to_owned(),
-        physical: physical.to_owned(),
-        engine: "duckdb".to_owned(),
-        location: database.to_string_lossy().into_owned(),
-        encrypted: false,
-        pin_kind: "live".to_owned(),
-        snapshot_id: None,
-        data_token: None,
-        live: true,
-        catalog: None,
-        data_as_of: None,
-        fresh: None,
-        health: "healthy".to_owned(),
+        ..PublishedTable::live(
+            physical.to_owned(),
+            "duckdb".to_owned(),
+            database.to_string_lossy().into_owned(),
+        )
     };
     let publication = Publication {
         manifest_id: ManifestId::new(MANIFEST).unwrap(),
@@ -110,6 +105,7 @@ fn publications(model: &Path, database: &Path) -> Arc<Publications> {
         published_at: Timestamp::try_from("2026-11-28T06:00:00Z".to_owned()).unwrap(),
         readable_until: UtcTimestamp::from_unix_nanoseconds(i128::from(i64::MAX)),
         tables: vec![table("shop.orders"), table("shop.customers")],
+        personal_columns: PersonalColumns::new(),
     };
     let publications = Publications::new();
     publications.adopt(publication, UtcTimestamp::from_unix_nanoseconds(0));
@@ -201,7 +197,7 @@ impl Replica {
                 .build()
                 .unwrap();
             runtime.block_on(async move {
-                let door = start_serving(configuration, publications, None, worker)
+                let (door, sealer) = start_serving(configuration, publications, None, worker)
                     .await
                     .unwrap();
                 sender
@@ -214,6 +210,7 @@ impl Replica {
                     Ok(())
                 })
                 .await;
+                let _ = sealer.shutdown().await;
             });
         });
         let address = awaited(&receiver, "the address of the started replica");
@@ -313,7 +310,8 @@ fn verifies(receipt: &str) -> bool {
         .is_ok()
 }
 
-/// The records of the audit log under `durable` that name `request_id`.
+/// The records of the audit log under `durable` that name `request_id`. Each object is a group,
+/// the array of its records (AUD-6.5).
 pub(super) fn audit_records(durable: &Path, request_id: &str) -> Vec<Value> {
     let mut records = Vec::new();
     let mut pending = vec![durable.join("audit")];
@@ -329,7 +327,14 @@ pub(super) fn audit_records(durable: &Path, request_id: &str) -> Vec<Value> {
             } else if let Ok(text) = std::fs::read_to_string(&path)
                 && text.contains(request_id)
             {
-                records.push(serde_json::from_str(&text).unwrap());
+                let Value::Array(group) = serde_json::from_str(&text).unwrap() else {
+                    panic!("an audit object is a group");
+                };
+                records.extend(
+                    group
+                        .into_iter()
+                        .filter(|record| record.to_string().contains(request_id)),
+                );
             }
         }
     }
@@ -428,6 +433,32 @@ fn ops_1_1_end_to_end_a_query_in_json_and_in_arrow_with_receipts_and_audit_recor
     }
 }
 
+/// Every file under `root`, at any depth.
+fn files_under(root: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(directory) = pending.pop() {
+        for entry in std::fs::read_dir(&directory)
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let path = entry.path();
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                files.push(path);
+            }
+        }
+    }
+    files
+}
+
+/// Whether `bytes` holds `part`.
+fn contains(bytes: &[u8], part: &[u8]) -> bool {
+    bytes.windows(part.len()).any(|window| window == part)
+}
+
 /// The files under `root`, outside the declared places, with their sizes.
 fn files_outside_places(root: &Path) -> BTreeSet<(PathBuf, u64)> {
     const PLACES: [&str; 4] = ["durable", "seals", "work", "local_temp"];
@@ -459,7 +490,7 @@ fn files_outside_places(root: &Path) -> BTreeSet<(PathBuf, u64)> {
 }
 
 #[test]
-fn ops_1_2_a_replica_keeps_nothing_on_disk_outside_the_declared_places() {
+fn ops_1_2_a_replica_keeps_nothing_of_its_own_and_loses_nothing_it_finished() {
     let Some((configuration, publications, worker)) = serving("nothing-outside") else {
         return;
     };
@@ -472,73 +503,29 @@ fn ops_1_2_a_replica_keeps_nothing_on_disk_outside_the_declared_places() {
         .to_path_buf();
     let before = files_outside_places(&root);
     let replica = Replica::start(configuration, publications, worker);
-    let token = token(replica.address, "analyst-1");
-    for format in ["json", "arrow"] {
-        let (status, _, _) = post(
-            replica.address,
-            "/v1/query",
-            Some(&token),
-            &QUESTION.replace("FORMAT", format),
-        );
-        assert!(status.ends_with("200 OK"), "{status}");
-    }
-    replica.stop();
-    assert_eq!(files_outside_places(&root), before);
-}
-
-#[test]
-fn ops_1_3_two_replicas_over_the_same_stores_serve_any_request() {
-    let Some((configuration, publications, worker)) = serving("two-replicas") else {
-        return;
-    };
-    let durable = configuration
-        .secrets_directory
-        .as_ref()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("durable");
-    let mut other = super::configuration("two-replicas-other", DEVELOPMENT);
-    other.startup = configuration.startup.clone();
-    other.secrets_directory = configuration.secrets_directory.clone();
-    let first = Replica::start(configuration, publications.clone(), worker.clone());
-    let second = Replica::start(other, publications, worker);
-    let token = token(first.address, "analyst-1");
-    let (status, headers, _) = post(
-        first.address,
+    let first_token = token(replica.address, "analyst-1");
+    let (status, _, _) = post(
+        replica.address,
         "/v1/query",
-        Some(&token),
-        &QUESTION.replace("FORMAT", "arrow"),
-    );
-    assert!(status.ends_with("200 OK"), "{status}");
-    let request_id = header(&headers, "accipiter-request-id").unwrap().to_owned();
-    // Each replica in development mode has its own test issuer key (IDN-12.5): the same user
-    // takes a token of the other replica.
-    let token = self::token(second.address, "analyst-1");
-    let (status, _, receipt) = exchange(
-        second.address,
-        &format!(
-            "GET /v1/receipts/{request_id} HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer {token}\r\n\
-             Connection: close\r\n\r\n"
-        ),
-    );
-    assert!(
-        status.ends_with("200 OK"),
-        "the other replica gives the receipt: {status}"
-    );
-    assert!(verifies(&String::from_utf8(receipt).unwrap()));
-    let (status, _, body) = post(
-        second.address,
-        "/v1/query",
-        Some(&token),
+        Some(&first_token),
         &QUESTION.replace("FORMAT", "json"),
     );
     assert!(status.ends_with("200 OK"), "{status}");
-    let document: Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(total(&document), 22);
-    first.stop();
-    second.stop();
-    assert_eq!(audit_records(&durable, &request_id).len(), 2);
+    let (request_id, receipt) = arrow_query(replica.address, &first_token);
+    replica.stop();
+    assert_eq!(
+        files_outside_places(&root),
+        before,
+        "nothing on disk outside the places"
+    );
+    let kept = files_under(&root.join("durable"))
+        .iter()
+        .any(|file| std::fs::read(file).is_ok_and(|bytes| contains(&bytes, receipt.as_bytes())));
+    assert!(
+        kept,
+        "what the stopped replica finished is in the durable place"
+    );
+    assert_eq!(audit_records(&root.join("durable"), &request_id).len(), 2);
 }
 
 #[test]

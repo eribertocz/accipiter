@@ -28,6 +28,11 @@ const SESSION_KEY: &str = "-----BEGIN PRIVATE KEY-----\n\
 MC4CAQAwBQYDK2VwBCIEIDMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMz\n\
 -----END PRIVATE KEY-----\n";
 
+/// The seal signing key, another key than the others (AUD-7.2); 0.3.1 does not read it.
+const SEAL_KEY: &str = "-----BEGIN PRIVATE KEY-----\n\
+MC4CAQAwBQYDK2VwBCIEIERERERERERERERERERERERERERERERERERERERERERE\n\
+-----END PRIVATE KEY-----\n";
+
 /// The data source of the plans of the conformance model (EXD-4.1).
 const DATA_SOURCE: &str = "conformance:catalog";
 
@@ -70,7 +75,8 @@ pub fn configuration(shared: &Shared<'_>, address: SocketAddr, local_temp: &Path
          max_bytes = \"1GB\"\n\n\
          [storage.local_temp]\npath = \"{local_temp}\"\nmax_bytes = \"1GB\"\n\n\
          [receipts]\nsigning_key = \"secret:accipiter_receipt_key\"\n\n\
-         [audit]\nretention_days = 1825\n\n\
+         [audit]\nretention_days = 1825\nsealed_key = \"secret:accipiter_audit_master_key\"\n\
+         seal_signing_key = \"secret:accipiter_audit_seal_key\"\n\n\
          [sessions]\nsigning_key = \"secret:accipiter_session_key\"\n\n\
          [executors.duckdb.sources.\"{DATA_SOURCE}\"]\ncredentials = \"secret:conformance_read\"\n",
         environment = shared.environment,
@@ -151,6 +157,11 @@ impl Replica {
                 ("storage_seals", &seals),
                 ("accipiter_receipt_key", receipt_key),
                 ("accipiter_session_key", SESSION_KEY),
+                (
+                    "accipiter_audit_master_key",
+                    "WlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlo\n",
+                ),
+                ("accipiter_audit_seal_key", SEAL_KEY),
                 ("conformance_read", "invented-key\ninvented-secret\n"),
             ],
         );

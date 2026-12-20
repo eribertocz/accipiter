@@ -6,7 +6,9 @@ mod common;
 
 use std::collections::BTreeSet;
 
-use accipiter_contracts::codes::{ErrorCode, ExecutionCode, IdentityCause, TicketCause};
+use accipiter_contracts::codes::{
+    AlarmCode, ErrorCode, ExecutionCode, IdentityCause, StartupCode, TicketCause,
+};
 use accipiter_contracts::documents::error::{Diagnostic, ErrorClass, ErrorDocument, ErrorSource};
 use accipiter_contracts::failure::{AccipiterError, RetryAfterRequired, unexpected_failure};
 use accipiter_contracts::{RequestId, Uuid};
@@ -41,9 +43,9 @@ fn code_rows(text: &str) -> Vec<(String, String)> {
 /// The ERR-1.10 table of `spec/behavior/errors.md`.
 fn message_table() -> Vec<(String, String)> {
     let text = specification("behavior/errors.md");
-    let start = text.find("**ERR-1.10.**").unwrap();
-    let end = text[start..].find("## ERR-2").unwrap() + start;
-    code_rows(&text[start..end])
+    let (_, from) = text.split_once("**ERR-1.10.**").unwrap();
+    let (section, _) = from.split_once("## ERR-2").unwrap();
+    code_rows(section)
 }
 
 /// The class cell of every row of the registry, by code.
@@ -100,6 +102,35 @@ fn err_1_1_every_code_is_in_the_registry_with_its_class() {
     }
 }
 
+/// Every code that raises an alarm is in the registry with the class "Alarm" (or "Result of
+/// verifying, and alarm" for `ACC_AUD_INTEGRITY_BROKEN`, AUD-8.3a), has its message
+/// in the ERR-1.10 table, and raises a type of the closed list of alarms (AUD-7.4, ADM-6.3).
+#[test]
+fn aud_7_4_every_alarm_code_is_in_the_registry_as_an_alarm() {
+    let registry = registry();
+    let table = message_table();
+    let alarms = specification("reference/alarms.md");
+    for code in AlarmCode::ALL {
+        let (_, class) = registry
+            .iter()
+            .find(|(text, _)| text == code.text())
+            .unwrap_or_else(|| panic!("{} is not in the registry", code.text()));
+        let alarm = class.starts_with("Alarm") || class.ends_with("and alarm");
+        assert!(alarm, "{}: {class}", code.text());
+        let (_, message) = table
+            .iter()
+            .find(|(text, _)| text == code.text())
+            .unwrap_or_else(|| panic!("{} has no message", code.text()));
+        assert_eq!(code.message(), message, "{}", code.text());
+        assert!(
+            alarms.contains(&format!("| `{}` |", code.alarm_type())),
+            "{}",
+            code.alarm_type()
+        );
+        assert_eq!(ErrorCode::from_text(code.text()), None);
+    }
+}
+
 #[test]
 fn err_1_1_every_code_has_one_text() {
     let mut texts = BTreeSet::new();
@@ -128,6 +159,30 @@ fn err_1_5_every_message_equals_the_table() {
         assert_eq!(code.message(), message, "{text}");
         assert_eq!(document_of(*code).message.as_str(), message, "{text}");
     }
+}
+
+#[test]
+fn err_1_10_every_startup_code_does_not_start_and_has_the_message_of_the_table() {
+    let registry = registry();
+    let table = message_table();
+    let mut texts = BTreeSet::new();
+    for code in StartupCode::ALL {
+        let text = code.text();
+        assert!(texts.insert(text), "{text}");
+        assert_eq!(ErrorCode::from_text(text), None, "{text}");
+        let class = registry
+            .iter()
+            .find(|(row, _)| row == text)
+            .map(|(_, class)| class.as_str());
+        assert_eq!(class, Some("Does not start"), "{text}");
+        let message = table
+            .iter()
+            .find(|(row, _)| row == text)
+            .map(|(_, message)| message.as_str());
+        assert_eq!(message, Some(code.message()), "{text}");
+    }
+    assert!(texts.contains("ACC_IDN_TRUST_BUNDLE_INVALID"));
+    assert!(texts.contains("ACC_OPS_LOCAL_PLACE_SHARED"));
 }
 
 /// The table also lists the codes of the version in work before they are variants (ERR-1.10).
@@ -342,9 +397,9 @@ fn ses_7_1_ses_7_3_the_client_codes_of_sessions_have_their_class() {
 /// The code, class and message of every row of the ERR-1.3 table.
 fn execution_table() -> Vec<(String, String, String)> {
     let text = specification("behavior/errors.md");
-    let start = text.find("**ERR-1.3.**").unwrap();
-    let end = text[start..].find("**ERR-1.4.**").unwrap() + start;
-    text[start..end]
+    let (_, from) = text.split_once("**ERR-1.3.**").unwrap();
+    let (section, _) = from.split_once("**ERR-1.4.**").unwrap();
+    section
         .lines()
         .filter_map(|line| {
             let cells: Vec<&str> = line.trim().trim_matches('|').split('|').collect();

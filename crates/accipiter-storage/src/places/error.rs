@@ -64,6 +64,14 @@ impl fmt::Display for Shared {
 pub enum StorageError {
     /// `ACC_ADM_CONFIG_INVALID`: the declaration of the places cannot be opened.
     Declaration(DeclarationFault),
+    /// `ACC_ADM_CONFIG_INVALID`: the directory of a local place is inside that of another
+    /// place, other than the seals place, which has its own code (OPS-2.8).
+    PlacesNested {
+        /// The place declared first, in the order durable, work.
+        first: PlaceKind,
+        /// The other place.
+        second: PlaceKind,
+    },
     /// `ACC_OPS_SECRET_INVALID` or `ACC_OPS_SECRETS_PERMISSIONS`: the credentials of a place.
     Secret(SecretError),
     /// `ACC_OPS_SEALS_NOT_SEPARATE`: the seals place shares something with another (OPS-2.1).
@@ -76,6 +84,12 @@ pub enum StorageError {
     /// `ACC_OPS_CONDITIONAL_WRITE_UNSUPPORTED`: the place does not honor a conditional write
     /// (OPS-2.3).
     ConditionalWriteUnsupported {
+        /// The place.
+        place: PlaceKind,
+    },
+    /// `ACC_OPS_LOCAL_PLACE_SHARED`: a local place would serve more than one replica: more
+    /// than one is expected, or another process holds its lock (OPS-2.9).
+    LocalPlaceShared {
         /// The place.
         place: PlaceKind,
     },
@@ -98,12 +112,15 @@ impl StorageError {
     #[must_use]
     pub const fn code(&self) -> StorageCode {
         match self {
-            Self::Declaration(_) => StorageCode::Client(ErrorCode::AdmConfigInvalid),
+            Self::Declaration(_) | Self::PlacesNested { .. } => {
+                StorageCode::Client(ErrorCode::AdmConfigInvalid)
+            }
             Self::Secret(error) => StorageCode::Startup(error.code()),
             Self::SealsNotSeparate { .. } => StorageCode::Startup(StartupCode::OpsSealsNotSeparate),
             Self::ConditionalWriteUnsupported { .. } => {
                 StorageCode::Startup(StartupCode::OpsConditionalWriteUnsupported)
             }
+            Self::LocalPlaceShared { .. } => StorageCode::Startup(StartupCode::OpsLocalPlaceShared),
             Self::Unavailable { .. } => StorageCode::Client(ErrorCode::OpsStorageUnavailable),
             Self::Full { .. } => StorageCode::Client(ErrorCode::OpsStorageFull),
             Self::ProbeIdentifier => StorageCode::Client(ErrorCode::Internal),
@@ -116,11 +133,16 @@ impl fmt::Display for StorageError {
         let message = self.code().message();
         match self {
             Self::Declaration(fault) => write!(formatter, "{message} {fault}."),
+            Self::PlacesNested { first, second } => write!(
+                formatter,
+                "{message} The directories of {first} and {second} are one inside the other."
+            ),
             Self::Secret(error) => write!(formatter, "{error}"),
             Self::SealsNotSeparate { other, shared } => {
                 write!(formatter, "{message} Shared with {other}: {shared}.")
             }
             Self::ConditionalWriteUnsupported { place }
+            | Self::LocalPlaceShared { place }
             | Self::Unavailable { place }
             | Self::Full { place } => write!(formatter, "{message} Place: {place}."),
             Self::ProbeIdentifier => formatter.write_str(message),

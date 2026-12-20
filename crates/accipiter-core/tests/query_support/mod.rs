@@ -7,8 +7,10 @@
     reason = "each test file uses a part of the helpers"
 )]
 
+mod compiler;
 mod doubles;
 mod pacing;
+mod reading;
 mod registry;
 mod sessions;
 
@@ -27,8 +29,9 @@ use accipiter_core::{
 };
 use accipiter_ports::{
     ActiveModel, ActiveModelState, AdoptedPublication, AuditEvent, CatalogDocuments,
-    CurrentPublication, Identity, IssuerId, Lane, ManifestId, ModelVersion, PublicationManifest,
-    PublicationState, PublishedTable, Scope, Subject, UserType, UtcTimestamp,
+    CurrentPublication, Identity, IssuerId, Lane, ManifestId, ModelVersion, PinKind,
+    PublicationManifest, PublicationState, PublishedTable, Scope, Subject, TablePin, TableVersion,
+    UserType, UtcTimestamp,
 };
 use arrow::array::{Int64Array, RecordBatch};
 use arrow::datatypes::{DataType, Field, Schema};
@@ -40,6 +43,7 @@ pub use doubles::{
     TestModels, TestReceipts, TestStatuses, TestValidator,
 };
 pub use pacing::{Pace, TestProbe};
+pub use reading::{Asked, TestReader};
 pub use registry::{RegistryCall, TestRegistry, entry, registered_version};
 pub use sessions::{
     PINNED_REFERENCE_TIME, PINNED_TIME_ZONE, PRESENTED_ID, PinCall, SESSION_ID, TestSessions,
@@ -99,6 +103,7 @@ pub struct Harness {
     pub executor: Arc<TestExecutor>,
     pub receipts: Arc<TestReceipts>,
     pub audit: Arc<TestAudit>,
+    pub reader: Arc<TestReader>,
     pub kept: Arc<TestKept>,
     pub statuses: Arc<TestStatuses>,
     pub sessions: Arc<TestSessions>,
@@ -145,6 +150,23 @@ impl CurrentPublication for TestPublication {
     }
 }
 
+/// The test implementations that write to the audit log `audit`, and the model they activate.
+fn doubles(
+    audit: &Arc<TestAudit>,
+) -> (
+    Arc<TestModels>,
+    Arc<TestRegistry>,
+    Arc<TestExecutor>,
+    Arc<TestReader>,
+) {
+    (
+        Arc::new(TestModels::new(ActiveModelState::Active(model('a')))),
+        Arc::new(TestRegistry::new(Arc::clone(audit))),
+        Arc::new(TestExecutor::new(Arc::clone(audit))),
+        Arc::new(TestReader::new(Arc::clone(audit))),
+    )
+}
+
 impl Harness {
     pub fn new() -> Self {
         Self::with_publication(PublicationState::Adopted(publication()))
@@ -163,10 +185,8 @@ impl Harness {
         let clock = Arc::new(TestClock::new(received_at()));
         let audit = Arc::new(TestAudit::default());
         let limits = Arc::new(TestLimits::default());
-        let models = Arc::new(TestModels::new(ActiveModelState::Active(model('a'))));
-        let registry = Arc::new(TestRegistry::new(Arc::clone(&audit)));
+        let (models, registry, executor, reader) = doubles(&audit);
         let compiler = Arc::new(TestCompiler::default());
-        let executor = Arc::new(TestExecutor::new(Arc::clone(&audit)));
         let receipts = Arc::new(TestReceipts::default());
         let kept = Arc::new(TestKept::default());
         let sessions = Arc::new(TestSessions::default());
@@ -184,6 +204,7 @@ impl Harness {
                 executors: vec![executor.clone()],
                 receipts: receipts.clone(),
                 audit: audit.clone(),
+                audit_reader: reader.clone(),
                 kept_receipts: kept.clone(),
                 statuses: statuses.clone(),
                 sessions: sessions.clone(),
@@ -202,6 +223,7 @@ impl Harness {
             executor,
             receipts,
             audit,
+            reader,
             kept,
             statuses,
             sessions,
@@ -354,25 +376,23 @@ pub fn pinned_tables() -> Vec<PublishedTable> {
 /// A healthy table of the logical name `name` and the relation `physical`, with the version
 /// `version`, or live without one.
 pub fn table(name: &str, physical: &str, version: Option<&str>) -> PublishedTable {
+    let kind = if version.is_some() {
+        PinKind::DucklakeSnapshot
+    } else {
+        PinKind::Live
+    };
     PublishedTable {
         name: name.to_owned(),
-        physical: physical.to_owned(),
-        engine: "test".to_owned(),
-        location: "/data/test".to_owned(),
-        encrypted: false,
-        pin_kind: if version.is_some() {
-            "ducklake_snapshot"
-        } else {
-            "live"
-        }
-        .to_owned(),
-        snapshot_id: None,
-        data_token: version.map(str::to_owned),
-        live: version.is_none(),
-        catalog: None,
-        data_as_of: None,
-        fresh: None,
-        health: "healthy".to_owned(),
+        pin: TablePin {
+            kind,
+            snapshot_id: None,
+            version: TableVersion::from_manifest(version.is_none(), version.map(str::to_owned)),
+        },
+        ..PublishedTable::live(
+            physical.to_owned(),
+            "test".to_owned(),
+            "/data/test".to_owned(),
+        )
     }
 }
 

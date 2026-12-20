@@ -1,6 +1,7 @@
 //! The keys `serve` reads at start-up are compared (OPS-4.3, OPS-4.3a): a ticket-signing key
 //! equal to the receipt key stops the start with `ACC_OPS_KEY_REUSED`, naming the two
-//! configuration keys and never a content; two different keys start.
+//! configuration keys and never a content; two different keys start. The seal signing key is
+//! compared too (AUD-7.2).
 
 use super::*;
 
@@ -44,4 +45,66 @@ fn ops_4_3a_a_ticket_key_equal_to_the_receipt_key_stops_the_start() {
 #[test]
 fn ops_4_3a_two_different_keys_start() {
     assert_eq!(started(configuration("keys-distinct", UPSTREAM)), Ok(()));
+}
+
+#[test]
+fn aud_7_2_a_seal_key_equal_to_another_key_stops_the_start() {
+    for (name, key, first) in [
+        ("seal-receipt", RECEIPT_KEY, "receipts.signing_key"),
+        ("seal-session", SESSION_KEY, "sessions.signing_key"),
+    ] {
+        let configuration = configuration(name, UPSTREAM);
+        let secrets = configuration.secrets_directory.clone().unwrap();
+        std::fs::write(secrets.join("accipiter_audit_seal_key"), key).unwrap();
+        let failure = started(configuration).unwrap_err();
+        let reused = match first {
+            "receipts.signing_key" => ServeFailure::KeyReused {
+                first,
+                second: "audit.seal_signing_key",
+            },
+            _ => ServeFailure::KeyReused {
+                first: "audit.seal_signing_key",
+                second: first,
+            },
+        };
+        assert_eq!(failure, reused, "{name}");
+        assert!(!failure.line().contains("MC4CAQAw"));
+    }
+}
+
+#[test]
+fn aud_7_2_a_seal_key_that_is_not_an_ed25519_key_stops_the_start() {
+    let configuration = configuration("seal-invalid", UPSTREAM);
+    let secrets = configuration.secrets_directory.clone().unwrap();
+    std::fs::write(secrets.join("accipiter_audit_seal_key"), "not a key").unwrap();
+    assert_eq!(started(configuration), Err(ServeFailure::SecretInvalid));
+}
+
+#[test]
+fn rcp_4_2_the_receipt_key_is_used_for_nothing_else() {
+    for (name, file, second) in [
+        (
+            "receipt-as-session",
+            "accipiter_session_key",
+            "sessions.signing_key",
+        ),
+        (
+            "receipt-as-seal",
+            "accipiter_audit_seal_key",
+            "audit.seal_signing_key",
+        ),
+    ] {
+        let configuration = configuration(name, UPSTREAM);
+        let secrets = configuration.secrets_directory.clone().unwrap();
+        std::fs::write(secrets.join(file), RECEIPT_KEY).unwrap();
+        assert_eq!(
+            started(configuration),
+            Err(ServeFailure::KeyReused {
+                first: "receipts.signing_key",
+                second,
+            }),
+            "{name}"
+        );
+    }
+    assert_eq!(started(configuration("receipt-alone", UPSTREAM)), Ok(()));
 }

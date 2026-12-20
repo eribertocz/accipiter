@@ -42,16 +42,28 @@ on a schedule. Branch protection makes the blocking checks required.
 - **CIN-1.1.** Checks that need real servers (identity providers, ClickHouse, object storage) run on Linux x86-64, with those servers in containers of pinned versions. The other platforms run what needs none (`platforms`).
 - **CIN-1.2.** CI of a pull request ends in under 15 minutes **[Default]**. What does not fit (long garbage-request runs, full injected failures, coexistence of versions) runs on a schedule (CIN-2).
 - **CIN-1.3.** Workflows use only actions pinned by commit hash, not by tag, and with the least permissions.
+- **CIN-1.4.** **Superseded runs.** Every workflow that runs on pull requests cancels the run still in progress for the same pull request and workflow when a newer commit is pushed to it: only the run of the head commit decides. On `main`, a run that has started is never cancelled: one run per workflow runs and only the newest push waits, so a newer push cancels the older waiting run. Runs on tags and on a schedule are never cancelled. These rules follow the shared runner pool of the platform (eribertocz/ornis#35).
+- **CIN-1.5.** **Changes of the specification alone.** When every file a pull request changes is in the specification scope (FLU-5.6) and none is read by code, the checks that build or test code end as skipped instead of running: `format`, `lint`, `unsafe`, `size`, `test`, `dependencies`, `dependency-graph`, `boundaries`, `conformance`, `security`, `fidelity`, `parity`, `mcp-conformance`, `platforms`, `openapi`, `error-registry` and `benchmarks`. The other checks of the table always run. The decision is a first job of each workflow, so every required check still reports a result; a path filter on a whole workflow, which leaves a required check waiting for ever, is not used. Pushes to `main` and scheduled runs run every check.
+- **CIN-1.6.** **Specification files that code reads.** `.github/code-reads-spec.txt` lists the files and directories under `spec/` that code, tests or check programs outside the specification scope read, one entry per line with the syntax of `.github/specification-scope.txt`. An entry MAY be followed, on the same line, by the names of the checks that read it (`spec/INDEX.md conformance`); an entry without names is read by every check. A pull request that changes one of them runs the checks that read it, and the code checks of CIN-1.5 that no changed file needs end as skipped; a pull request that changes an entry without names runs every check (CIN-1.5). A push to `main` still runs every check, so a reader missing from a line is found there at once. A test fails when code names a path under `spec/` that the list does not cover, so a new reader cannot be forgotten.
+- **CIN-1.7.** **The full matrix after the quick checks.** The `platforms` jobs and the jobs that need the real servers of TST-3 start only after the Linux checks of the same workflow run (`format`, `lint`, `unsafe`, `size`, `test`) have passed on the same commit. A commit that fails them takes no macOS or Windows runner. On a pull request, the `platforms` jobs end as skipped: they run on every push to `main` and in the release workflow (CIN-4.3), so every commit of `main` is still built and tested on the four platforms of TEC-1.5. A `platforms` failure on `main` is fixed before any other pull request is merged.
+- **CIN-1.8.** **Caches and time limits.** Every job has a time limit (`timeout-minutes`). Caches are keyed by the lock files and tool versions they depend on (`Cargo.lock`, `rust-toolchain.toml`, the pinned tool list), and a whole build directory (`target`) is never cached. A job that compiles Rust MAY cache the compiled third-party dependencies, never the crates of the workspace, keyed by the job, the platform, `rust-toolchain.toml` and `Cargo.lock`; the cache is written only on `main`, and pull requests only read it. The aim is a pull request whose checks end within 10 minutes **[Default]**.
+- **CIN-1.9.** **One push per round.** A session pushes once per round of work or of review, after its checks pass, never once per commit.
+- **CIN-1.10.** **A clean queue.** At each sweep (FLU-12.4), the specification author cancels every run that can no longer decide a merge: the run of a superseded commit, or of a pull request that is closed or carried by another. A cancelled run is never a cancelled check of a head commit.
 
 ## CIN-2 Scheduled
 
-| Check | When | What it does |
-|---|---|---|
-| `advisories` | Daily | Checks dependencies against new security advisories and opens an issue for each |
-| `fuzz` | Nightly | Garbage requests through each existing door for a fixed time (TST-2.13); a failure opens an issue with the case |
-| `chaos` | Nightly, from 0.9.0 | Full injected failures (TST-2.11) |
-| `upgrade` | Before each release, from 0.4.0 | Coexistence of the previous and the new version (ADM-8.3) |
-| `upstream-watch` | Daily | Opens a `cross-module` issue when Menura publishes a release or the schema of the Mergus manifest changes |
+Each scheduled check is a workflow with a `schedule` trigger, that also runs by hand
+(`workflow_dispatch`). A check that finds something opens one issue per finding, labelled
+`spec` and `spec-defect` (FLU-4.1) for the specification author, and never a second issue for a finding that already
+has an open one.
+
+The start times are staggered with the other modules of the platform, so that no two start their heaviest runs in the same hour (eribertocz/ornis#35), and avoid the full hour, when the shared runners are busiest.
+
+- **CIN-2.1.** **`advisories`**, daily at 07:29 UTC, from 0.5.0. It checks `Cargo.lock` against the RustSec advisory database with the advisory check of `deny.toml`, and opens an issue for each advisory that affects a dependency, naming the advisory, the crate and its version.
+- **CIN-2.2.** **`fuzz`**, nightly at 05:13 UTC, from 0.5.0. It runs each target of TST-2.13 for 10 minutes **[Default]** with `cargo-fuzz` (decision 0037), starting from the seed inputs kept in `fuzz/corpus/<target>/`, which are invented. A crash, a time-out, or an answer that TST-2.13 forbids opens an issue with the smallest input that reproduces it, encoded in base64.
+- **CIN-2.3.** **`chaos`**, nightly at 06:07 UTC, from 0.9.0. Full injected failures (TST-2.11).
+- **CIN-2.4.** **`upgrade`**, before each release, from 0.4.0. The coexistence test of TST-2.14 (ADM-8.3).
+- **CIN-2.5.** **`upstream-watch`**, daily at 07:47 UTC, from 0.5.0. It reads the tags of the neighbors of RDM-5.4 (Menura, Mergus and `ornis`) and opens an issue labelled `spec` and `cross-module` when one publishes a tag that no issue names yet, so that the specification author reads it (RDM-5.5).
 
 ## CIN-3 Rules of CI
 
@@ -105,3 +117,16 @@ and `spec-structure`. The pull request template requires it.
 | 7 | The build of one platform fails during release | No artifact is attached | CIN-4.4 |
 | 8 | A published release | Includes matrix, traceability, schemas and bill of materials | CIN-4.3 |
 | 9 | A matrix row whose check did not run | The workflow fails | CIN-5.4 |
+| 12 | Two commits pushed to one pull request a minute apart | The run of the first is cancelled in every workflow; the run of the second reports every check | CIN-1.4 |
+| 13 | A pull request that changes only `spec/roadmap.md` | The code checks of CIN-1.5 end as skipped; `spec-structure`, `rule-coverage`, `scope`, `co-author`, `issue-label` and `contracts` run; the pull request can be merged | CIN-1.5 |
+| 14 | A pull request that changes only `spec/reference/error-codes.md` | Every check runs, because code reads that file | CIN-1.5, CIN-1.6 |
+| 15 | A pull request that changes `spec/roadmap.md` and one code file | Every check runs | CIN-1.5 |
+| 16 | A test of the code that reads a file under `spec/` the list does not cover | The check of CIN-1.6 fails, naming the path | CIN-1.6 |
+| 17 | A push to `main` that changes only `spec/` | Every check runs | CIN-1.5 |
+| 18 | A pull request whose `lint` fails | No `platforms` job starts | CIN-1.7 |
+| 19 | A job of any workflow without `timeout-minutes` | The workflow check fails | CIN-1.8 |
+| 20 | Three pushes to `main` while a run of `ci` runs | The run goes on; the second push's waiting run is cancelled; the third runs next | CIN-1.4 |
+| 22 | A pull request that changes code | `platforms` ends as skipped; the Linux checks run | CIN-1.7 |
+| 23 | The push to `main` of that change | `platforms` runs on macOS x86-64, macOS ARM64 and Windows x86-64 | CIN-1.7 |
+| 24 | A pull request run with a warm dependency cache of `main` | Third-party crates are not compiled again; no workspace crate is restored from the cache; nothing is written to the cache | CIN-1.8 |
+| 21 | A pull request that changes only `spec/roadmap.md` and `spec/INDEX.md`, with the line `spec/INDEX.md conformance` | `conformance` runs; the other code checks of CIN-1.5 end as skipped | CIN-1.5, CIN-1.6 |

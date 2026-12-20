@@ -34,7 +34,9 @@ pub const STARTUP_TABLES: &str = "\n[storage.durable]\nurl = \"s3://accipiter-du
      [storage.work]\nurl = \"s3://accipiter-work\"\ncredentials = \"secret:storage_work\"\n\
      max_bytes = \"600GB\"\n\n[storage.local_temp]\npath = \"/var/lib/accipiter/tmp\"\n\
      max_bytes = \"100GB\"\n\n[receipts]\nsigning_key = \"secret:accipiter_receipt_key\"\n\n\
-     [audit]\nretention_days = 1825\n\n[sessions]\nsigning_key = \"secret:accipiter_session_key\"\n";
+     [audit]\nretention_days = 1825\nsealed_key = \"secret:accipiter_audit_master_key\"\n\
+     seal_signing_key = \"secret:accipiter_audit_seal_key\"\n\n\
+     [sessions]\nsigning_key = \"secret:accipiter_session_key\"\n";
 
 /// `secrets.directory`, which 0.3.0 requires (ADM-2.9): `secrets` in the directory of the run,
 /// which [`Scratch::write_secrets`] fills.
@@ -304,17 +306,30 @@ impl accipiter_ports::Sessions for NoSessions {
 pub fn live_table(name: &str, file: &std::path::Path) -> accipiter_ports::PublishedTable {
     accipiter_ports::PublishedTable {
         name: name.to_owned(),
-        physical: format!("shop.{name}"),
-        engine: "duckdb".to_owned(),
-        location: file.to_string_lossy().into_owned(),
-        encrypted: false,
-        pin_kind: "live".to_owned(),
-        snapshot_id: None,
-        data_token: None,
-        live: true,
-        catalog: None,
-        data_as_of: None,
-        fresh: None,
-        health: "healthy".to_owned(),
+        ..accipiter_ports::PublishedTable::live(
+            format!("shop.{name}"),
+            "duckdb".to_owned(),
+            file.to_string_lossy().into_owned(),
+        )
     }
+}
+
+/// No alarm of the audit log is kept: these tests read no audit log.
+pub struct NoAuditAlarms;
+
+impl accipiter_audit::AuditMonitor for NoAuditAlarms {
+    fn integrity_broken(&self) {}
+    fn expiry_failed(&self) {}
+    fn expiry_recovered(&self) {}
+}
+
+/// The reader of the audit log over `places` (AUD-8).
+pub fn audit_reader(
+    places: &'static accipiter_storage::places::Places,
+) -> std::sync::Arc<dyn accipiter_core::interfaces::AuditReader> {
+    std::sync::Arc::new(accipiter_audit::AuditReading::new(
+        places.durable(),
+        places.seals(),
+        std::sync::Arc::new(NoAuditAlarms),
+    ))
 }

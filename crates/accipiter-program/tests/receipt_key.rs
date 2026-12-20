@@ -65,6 +65,7 @@ fn open_places(root: &Path, secrets: &SecretsDirectory) -> Places {
     let declaration = StorageDeclaration {
         s3: None,
         durable: local(new_directory(root, "durable")),
+        durable_expiry: None,
         seals: local(new_directory(root, "seals")),
         work: local(new_directory(root, "work")),
         local_temporary: LocalDeclaration {
@@ -108,10 +109,10 @@ fn inputs() -> ReceiptInputs {
         },
         tables_read: vec![TableRead {
             table: text("sales"),
-            version: None,
+            version: accipiter_ports::TableVersion::Live,
             data_as_of: None,
             fresh: None,
-            health: "healthy".to_owned(),
+            health: accipiter_ports::TableHealth::Healthy,
         }],
         reference_time: text("2026-11-28T08:00:00.000000-04:00"),
         time_zone: text("America/La_Paz"),

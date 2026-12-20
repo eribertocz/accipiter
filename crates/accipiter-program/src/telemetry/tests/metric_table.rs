@@ -122,3 +122,38 @@ fn ops_5_7_the_alarm_metric_has_the_label_type() {
     assert_eq!(row.metric_type, MetricType::Counter);
     assert_eq!(row.labels, ["type"]);
 }
+
+#[test]
+fn aud_7_4_the_reports_of_the_sealer_are_the_delay_and_the_alarm_of_the_table() {
+    use std::time::Duration;
+
+    use accipiter_audit::SealingMonitor;
+
+    use super::super::metrics::SealingMetrics;
+
+    let receiver = Receiver::start(Behavior::Answering);
+    let (telemetry, _) = started(Some(&receiver.endpoint), EXCHANGE_TIME);
+    tracing::dispatcher::with_default(telemetry.dispatch(), || {
+        SealingMetrics.seal_delayed();
+        SealingMetrics.sealing_delay(Duration::from_secs(600));
+    });
+    telemetry.flush();
+    let body = &receiver.on(METRICS_PATH)[0].body;
+    let exported = exported_metrics(body);
+    let names: Vec<(&str, &str)> = exported
+        .iter()
+        .map(|metric| (metric.name.as_str(), metric.metric_type))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("accipiter_alarms_total", "counter"),
+            ("accipiter_sealing_delay_seconds", "gauge"),
+        ]
+    );
+    assert!(
+        body.windows("audit_seal_delayed".len())
+            .any(|window| window == b"audit_seal_delayed")
+    );
+    telemetry.shutdown();
+}

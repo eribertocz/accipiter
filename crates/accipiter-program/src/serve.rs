@@ -2,23 +2,29 @@
 //! the API door, and the wait for the stop signal (ADM-2.12, API-1.4, API-2.2, IDN-9, IDN-12.4,
 //! OPS-1, OPS-5, SES-6.1, SES-6.2).
 //!
-//! The start-up runs in this order: the worker binary next to the main one (OPS-1.1), the
-//! Mergus catalog, then [`start_serving`]: the warning of development mode, in direct mode the
-//! certificate chain and the private key of the door (API-2.2, OPS-4.1a), the places and their
-//! probe of conditional writes (OPS-2.1, OPS-2.3), the clock check against the issuers
-//! (OPS-1.4), the real components of the request path wired into the core (ENG-2.2), among them
-//! the first adoption of the publication and the periodic read of the pointer (SES-6.1,
-//! SES-6.2) and the read of the list of time zones from a worker process (SES-3.3), and the
-//! door.
+//! The start-up runs in this order: the worker binary (OPS-1.1), the Mergus catalog, then
+//! [`start_serving`]: the warning of development mode, in direct mode the certificate chain and
+//! the private key of the door (API-2.2, OPS-4.1a), the places ([`data::open_places`]: one
+//! replica of local places, their locks, the probe of conditional writes and the protection of
+//! the audit log, OPS-2.1, OPS-2.3, OPS-2.9, OPS-2.13), the clock check against the issuers,
+//! whose HTTPS client reads the file of the operator's authorities (OPS-1.4, IDN-2.4a), the real
+//! components of the request path (ENG-2.2), among them the first adoption of the publication
+//! and the periodic read of the pointer (SES-6.1, SES-6.2), the forwarding of the audit log
+//! (AUD-8.6), the read of the list of time zones from a worker process (SES-3.3) and the sealer
+//! of the audit log (AUD-7.1), and the door. On the stop signal the door stops, then the audit
+//! log writes the final record of its chain and the last seal (AUD-6.4).
 
+mod audit;
 mod clock;
 pub mod data;
+mod forward;
 pub mod keys;
 pub mod publication;
 mod secrets;
 pub mod sessions;
 mod time_zones;
 mod tls;
+pub mod verify;
 
 use std::future::{Future, poll_fn};
 use std::path::{Path, PathBuf};
@@ -28,17 +34,16 @@ use std::task::Poll;
 
 use accipiter_contracts::codes::StartupCode;
 use accipiter_core::{
-    Components, DevelopmentTokenIssuer, QueryPath, RequestPath, SystemClock, SystemRandomness,
-    TokenValidator,
+    Components, DevelopmentTokenIssuer, RequestPath, SystemClock, SystemRandomness, TokenValidator,
 };
-use accipiter_door_api::{ApiDoor, DoorError, DoorSwitch, start};
+use accipiter_door_api::ApiDoor;
 use accipiter_identity::{
-    DevelopmentIssuer, DevelopmentMode, FetchedKeySource, HyperTransport, IdentitySettings,
-    Introspector, JwtValidator,
+    DevelopmentIssuer, DevelopmentMode, FetchedKeySource, HyperTransport, HyperTransportError,
+    IdentitySettings, Introspector, JwtValidator,
 };
 
 use accipiter_session::Publications;
-use accipiter_storage::places::{Places, StorageCode, StorageError, probe_conditional_writes};
+use accipiter_storage::places::{StorageCode, StorageError};
 use accipiter_storage::secrets::SecretsDirectory;
 
 use crate::Outcome;
@@ -60,6 +65,8 @@ pub enum ServeFailure {
     /// The certificate authorities of the platform cannot be read, so issuer keys cannot be
     /// fetched (IDN-2.4).
     CertificateAuthorities,
+    /// The file of `identity.tls_trust_bundle` is not valid (IDN-2.4a).
+    TrustBundleInvalid,
     /// The randomness failed while generating the keys of the test issuer (IDN-12.5).
     Randomness,
     /// The runtime cannot be created.
@@ -89,8 +96,6 @@ pub enum ServeFailure {
     WorkersUnavailable,
     /// The audit log cannot start (AUD-1.1).
     AuditUnavailable,
-    /// The adopted publication cannot be stated in a receipt (RCP-2.3).
-    PublicationUnreadable,
     /// A place cannot be opened, or does not honor conditional writes (OPS-2.1, OPS-2.3).
     Storage(StorageCode),
 }
@@ -118,6 +123,9 @@ impl ServeFailure {
             Self::CertificateAuthorities => {
                 "ACC_INTERNAL: cannot read the certificate authorities\n"
             }
+            Self::TrustBundleInvalid => {
+                "ACC_IDN_TRUST_BUNDLE_INVALID: The file of trusted authorities is not valid.\n"
+            }
             Self::Randomness => "ACC_INTERNAL: the randomness failed\n",
             Self::Runtime => "ACC_INTERNAL: cannot start the runtime\n",
             Self::Signal => "ACC_INTERNAL: cannot wait for the stop signal\n",
@@ -134,8 +142,16 @@ impl ServeFailure {
             Self::AuditUnavailable => {
                 "ACC_AUD_UNAVAILABLE: The audit log is unavailable. Try again later.\n"
             }
-            Self::PublicationUnreadable => "ACC_INTERNAL: cannot read the adopted publication\n",
             Self::Storage(_) | Self::KeyReused { .. } => "",
+        }
+    }
+}
+
+impl From<HyperTransportError> for ServeFailure {
+    fn from(error: HyperTransportError) -> Self {
+        match error {
+            HyperTransportError::RootCertificatesUnavailable => Self::CertificateAuthorities,
+            HyperTransportError::TrustBundleInvalid => Self::TrustBundleInvalid,
         }
     }
 }
@@ -206,13 +222,16 @@ fn serve_until_signal(configuration: Configuration) -> Result<(), ServeFailure> 
                 interval: configuration.mergus.poll_interval,
             };
             let publications = Arc::new(Publications::new());
-            let door = start_serving(configuration, publications, Some(adoption), worker).await?;
-            until_stopped(door, async {
+            let (door, sealer) =
+                start_serving(configuration, publications, Some(adoption), worker).await?;
+            let stopped = until_stopped(door, async {
                 tokio::signal::ctrl_c()
                     .await
                     .map_err(|_| ServeFailure::Signal)
             })
-            .await
+            .await;
+            let _ = sealer.shutdown().await;
+            stopped
         })
     })
 }
@@ -240,9 +259,9 @@ fn runtime(dispatch: &tracing::Dispatch) -> Result<tokio::runtime::Runtime, Serv
 
 /// Builds the real components over the places and the publication offered `publications`,
 /// adopting from `adoption` when there is one (SES-6.2), with the worker binary `worker`, and
-/// starts the door. In development mode it first writes
-/// the warning of IDN-12.4 on standard error. The places are kept for as long as the program
-/// runs (OPS-1.2: nothing irreplaceable is on the replica).
+/// starts the door, which it returns with the sealer of the audit log. In development mode it
+/// first writes the warning of IDN-12.4 on standard error. The places are kept for as long as
+/// the program runs (OPS-1.2: nothing irreplaceable is on the replica).
 ///
 /// # Errors
 ///
@@ -253,7 +272,7 @@ pub async fn start_serving(
     publications: Arc<Publications>,
     adoption: Option<publication::AdoptionSource>,
     worker: PathBuf,
-) -> Result<Option<ApiDoor>, ServeFailure> {
+) -> Result<data::Serving, ServeFailure> {
     let Configuration {
         identity,
         door,
@@ -273,15 +292,8 @@ pub async fn start_serving(
         .ok_or(ServeFailure::SecretInvalid)?;
     let secrets = SecretsDirectory::open(directory).map_err(|error| secrets::failure(&error))?;
     let door = tls::door_switch(door, &secrets)?;
-    let places = Places::open(&startup.storage, &secrets, Arc::new(SystemClock::new())).await?;
-    probe_conditional_writes(
-        places.durable(),
-        &SystemClock::new(),
-        &SystemRandomness::new(),
-    )
-    .await?;
-    let places: &'static Places = Box::leak(Box::new(places));
-    clock::check(&identity).await;
+    let places = data::open_places(&startup, &secrets).await?;
+    clock::check(&identity).await?;
     let sessions = sessions::SessionInputs {
         configuration: sessions,
         resource: identity.resource().to_owned(),
@@ -300,23 +312,12 @@ pub async fn start_serving(
         worker,
         sessions,
     };
-    let path = QueryPath::new(first_stages, data::data_components(inputs).await?);
-    start_door(door, Arc::new(path)).await
-}
-
-async fn start_door(
-    door: DoorSwitch,
-    path: Arc<QueryPath>,
-) -> Result<Option<ApiDoor>, ServeFailure> {
-    start(door, path).await.map_err(|error| match error {
-        DoorError::Tls(error) => tls::failure(error),
-        DoorError::Listen(_) => ServeFailure::Listen,
-    })
+    data::start_door(door, first_stages, inputs).await
 }
 
 /// The system clock, the real randomness, the key source and the introspection with their
-/// HTTPS client, the JWT validator, the test issuer in development mode, and the standard-error
-/// sink. The client secrets of introspection are read from `secrets_directory` (IDN-9.5).
+/// HTTPS client (IDN-2.4a), the JWT validator, the test issuer in development mode, and the
+/// standard-error sink. The client secrets of introspection are read from `secrets_directory`.
 fn components(
     identity: IdentitySettings,
     secrets_directory: Option<&Path>,
@@ -324,7 +325,7 @@ fn components(
     let randomness = Arc::new(SystemRandomness::new());
     let mode = identity.development_mode();
     let secrets = secrets::introspection_secrets(&identity, secrets_directory)?;
-    let transport = HyperTransport::new(mode).map_err(|_| ServeFailure::CertificateAuthorities)?;
+    let transport = HyperTransport::new(mode, identity.tls_trust_bundle())?;
     let introspector = Introspector::new(
         &identity,
         &secrets,

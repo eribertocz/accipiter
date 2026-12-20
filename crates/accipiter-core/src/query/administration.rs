@@ -85,8 +85,9 @@ impl QueryPath {
             .authenticate_exactly(&received.request_id, origin, presented)
             .await
         {
-            Ok(identity) => Ok(identity),
+            Ok(authenticated) => Ok(self.accepted(authenticated).await),
             Err(refused) => {
+                self.record_braked(origin, &refused).await;
                 self.record_admin_end(received, None, Cow::Borrowed(refused.code))
                     .await;
                 Err(refused.failure)

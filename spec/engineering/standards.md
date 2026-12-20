@@ -39,7 +39,7 @@ checked in the review of each pull request.
 | ENG-5.3 | Unit tests live next to the code; conformance tests live in `accipiter-conformance` |
 | ENG-5.4 | The core is tested without real infrastructure, with test implementations of the interfaces; concrete components are tested against the real infrastructure of TST-3 |
 | ENG-5.5 | Every defect fix adds a test that fails without the fix |
-| ENG-5.6 | Property tests cover determinism (ENG-4), isolation between permission profiles (TST-2.4) and the result fingerprint (RCP-3) |
+| ENG-5.6 | Property tests, with the crate of TEC-3, generate their inputs and run at least 256 cases each in every CI run; a failing input is kept as a regression case. They state three properties: **determinism** (ENG-4.1): two fresh instances given the same generated requests, clock and randomness give byte-identical responses, receipts and audit records; **isolation** (TST-2.4): the response to a generated request of one permission profile is byte-identical, except `request_id` and instants, whether or not generated requests of another profile ran before it; **fingerprint** (RCP-3.1): a generated result gives the same fingerprint for any order of its rows and any split into batches, and another fingerprint when one value, the name or the type of one column changes |
 
 ## ENG-6 Decisions and changes
 
@@ -54,6 +54,9 @@ checked in the review of each pull request.
 |---|---|---|---|
 | 1 | Direct read of the system time outside the clock implementation | The check fails | ENG-4.2 |
 | 2 | Debug representation of an access token | Does not show its content | ENG-3.10 |
+| 2a | Debug and display representation of every type of `accipiter-ports` and of the program that holds a secret, a session ticket, a key or a result value | Shows none of its content | ENG-3.10 |
+| 2b | Two fresh instances given the same 256 generated requests, clock and randomness | Byte-identical responses, receipts and audit records | ENG-4.1, ENG-5.6 |
+| 2c | A generated result whose rows are shuffled and split into other batches | Same fingerprint; one value changed gives another | ENG-5.6 |
 | 3 | A public item without documentation | Does not compile | ENG-3.4 |
 | 4 | A file of 401 lines with no registered exception | CI fails | ENG-3.5 |
 | 5 | A file of 601 lines with a registered exception | CI fails | ENG-3.5 |

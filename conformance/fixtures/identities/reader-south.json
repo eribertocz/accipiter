@@ -1,0 +1,1 @@
+{"issuer": "dev", "subject": "reader-2", "scopes": ["accipiter:query"], "roles": ["analyst", "stock_keeper"], "attributes": {"region": "SOUTH"}}

@@ -105,24 +105,29 @@ impl fmt::Display for Version {
 /// Reads `major.minor.patch` at compile time. A part that is not a number of `u16` reads as
 /// far as its digits go.
 const fn parse_version(text: &str) -> Version {
-    let bytes = text.as_bytes();
-    let mut parts = [0_u16; 3];
+    let mut remaining = text.as_bytes();
+    let (mut major, mut minor, mut patch) = (0_u16, 0_u16, 0_u16);
     let mut part = 0;
-    let mut index = 0;
-    while index < bytes.len() && part < 3 {
-        let byte = bytes[index];
-        if byte == b'.' {
+    while let [byte, rest @ ..] = remaining {
+        if *byte == b'.' {
             part += 1;
+            if part == 3 {
+                break;
+            }
         } else if byte.is_ascii_digit() {
-            parts[part] = parts[part]
-                .saturating_mul(10)
-                .saturating_add((byte - b'0') as u16);
+            let digit = (*byte - b'0') as u16;
+            let number = match part {
+                0 => &mut major,
+                1 => &mut minor,
+                _ => &mut patch,
+            };
+            *number = number.saturating_mul(10).saturating_add(digit);
         } else {
             break;
         }
-        index += 1;
+        remaining = rest;
     }
-    Version::new(parts[0], parts[1], parts[2])
+    Version::new(major, minor, patch)
 }
 
 /// The path template of a route, written as in `OpenAPI`: `/v1/requests/{id}`.

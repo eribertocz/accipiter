@@ -35,12 +35,12 @@ pub fn decimal(text: &str, precision: u8, scale: u8) -> Option<i128> {
 #[must_use]
 pub fn date(text: &str) -> Option<i32> {
     let bytes = text.as_bytes();
-    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+    if bytes.len() != 10 || bytes.get(4) != Some(&b'-') || bytes.get(7) != Some(&b'-') {
         return None;
     }
-    let year = number(&text[0..4])?;
-    let month = number(&text[5..7])?;
-    let day = number(&text[8..10])?;
+    let year = number(text.get(0..4)?)?;
+    let month = number(text.get(5..7)?)?;
+    let day = number(text.get(8..10)?)?;
     if !(1..=12).contains(&month) || day < 1 || day > month_days(year, month) {
         return None;
     }
@@ -56,12 +56,12 @@ pub fn time(text: &str) -> Option<i64> {
         None => (text, None),
     };
     let bytes = clock.as_bytes();
-    if bytes.len() != 8 || bytes[2] != b':' || bytes[5] != b':' {
+    if bytes.len() != 8 || bytes.get(2) != Some(&b':') || bytes.get(5) != Some(&b':') {
         return None;
     }
-    let hours = number(&clock[0..2])?;
-    let minutes = number(&clock[3..5])?;
-    let seconds = number(&clock[6..8])?;
+    let hours = number(clock.get(0..2)?)?;
+    let minutes = number(clock.get(3..5)?)?;
+    let seconds = number(clock.get(6..8)?)?;
     if hours > 23 || minutes > 59 || seconds > 59 {
         return None;
     }

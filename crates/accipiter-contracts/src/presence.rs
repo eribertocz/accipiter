@@ -82,7 +82,7 @@ impl<T: PartialEq> TryFrom<Vec<T>> for UniqueItems<T> {
         let repeated = items
             .iter()
             .enumerate()
-            .any(|(index, item)| items[..index].contains(item));
+            .any(|(index, item)| items.iter().take(index).any(|earlier| earlier == item));
         if repeated {
             Err(ValueError::new("an array with unique items"))
         } else {

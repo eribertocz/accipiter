@@ -18,9 +18,11 @@ pub(super) const fn store_error(error: &StorageError) -> StoreError {
     match error {
         StorageError::Full { .. } => StoreError::Full,
         StorageError::Declaration(_)
+        | StorageError::PlacesNested { .. }
         | StorageError::Secret(_)
         | StorageError::SealsNotSeparate { .. }
         | StorageError::ConditionalWriteUnsupported { .. }
+        | StorageError::LocalPlaceShared { .. }
         | StorageError::Unavailable { .. }
         | StorageError::ProbeIdentifier => StoreError::Unavailable,
     }

@@ -29,7 +29,11 @@ pub fn check_single_read_query(sql: &str) -> Result<(), NotAQuery> {
         .iter()
         .rposition(|token| !matches!(token, Token::Semicolon))
         .ok_or(NotAQuery)?;
-    if tokens[..last_statement_token].contains(&Token::Semicolon) {
+    if tokens
+        .iter()
+        .take(last_statement_token)
+        .any(|token| *token == Token::Semicolon)
+    {
         return Err(NotAQuery);
     }
     Ok(())
@@ -67,7 +71,9 @@ fn scan(sql: &str) -> Result<Vec<Token>, NotAQuery> {
                 let end = word_end(&characters, index);
                 (
                     end,
-                    Some(Token::Word(characters[index..end].iter().collect())),
+                    Some(Token::Word(
+                        characters.iter().take(end).skip(index).collect(),
+                    )),
                 )
             }
             _ => (index + 1, Some(Token::Other)),
@@ -79,15 +85,17 @@ fn scan(sql: &str) -> Result<Vec<Token>, NotAQuery> {
 }
 
 fn word_end(characters: &[char], start: usize) -> usize {
-    characters[start..]
+    characters
         .iter()
+        .skip(start)
         .position(|character| !(character.is_alphanumeric() || *character == '_'))
         .map_or(characters.len(), |offset| start + offset)
 }
 
 fn line_end(characters: &[char], start: usize) -> usize {
-    characters[start..]
+    characters
         .iter()
+        .skip(start)
         .position(|character| *character == '\n')
         .map_or(characters.len(), |offset| start + offset + 1)
 }
@@ -95,7 +103,7 @@ fn line_end(characters: &[char], start: usize) -> usize {
 fn comment_end(characters: &[char], start: usize) -> Result<usize, NotAQuery> {
     let mut index = start + 2;
     while index + 1 < characters.len() {
-        if characters[index] == '*' && characters[index + 1] == '/' {
+        if characters.get(index) == Some(&'*') && characters.get(index + 1) == Some(&'/') {
             return Ok(index + 2);
         }
         index += 1;
@@ -130,12 +138,18 @@ fn quoted_end(
 
 /// The end of a dollar-quoted string `$tag$…$tag$`, or of a parameter `$n`.
 fn dollar_end(characters: &[char], start: usize) -> Result<usize, NotAQuery> {
-    let tag_end = characters[start + 1..]
+    let tag_end = characters
         .iter()
+        .skip(start + 1)
         .position(|character| !(character.is_alphanumeric() || *character == '_'))
         .map_or(characters.len(), |offset| start + 1 + offset);
-    let tag: Vec<char> = characters[start..tag_end].to_vec();
-    let is_parameter = tag.len() > 1 && tag[1..].iter().all(char::is_ascii_digit);
+    let tag: Vec<char> = characters
+        .iter()
+        .take(tag_end)
+        .skip(start)
+        .copied()
+        .collect();
+    let is_parameter = tag.len() > 1 && tag.iter().skip(1).all(char::is_ascii_digit);
     if characters.get(tag_end) != Some(&'$') || is_parameter {
         return Ok(tag_end);
     }
@@ -143,7 +157,7 @@ fn dollar_end(characters: &[char], start: usize) -> Result<usize, NotAQuery> {
     delimiter.push('$');
     let body_start = tag_end + 1;
     (body_start..=characters.len().saturating_sub(delimiter.len()))
-        .find(|&index| characters[index..index + delimiter.len()] == delimiter[..])
+        .find(|&index| characters.get(index..index + delimiter.len()) == Some(delimiter.as_slice()))
         .map(|index| index + delimiter.len())
         .ok_or(NotAQuery)
 }

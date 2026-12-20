@@ -75,6 +75,8 @@ signing_key = "secret:accipiter_receipt_key"
 
 [audit]
 retention_days = 1825
+sealed_key = "secret:accipiter_audit_master_key"
+seal_signing_key = "secret:accipiter_audit_seal_key"
 
 [sessions]
 signing_key = "secret:accipiter_session_key"

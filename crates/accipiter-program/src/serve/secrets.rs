@@ -1,5 +1,5 @@
-//! The client secrets of the introspection endpoints, read from the secrets directory when the
-//! components are built (IDN-9.5, OPS-4.1, OPS-4.1a).
+//! The client secrets of the introspection endpoints and the seal signing key, read from the
+//! secrets directory when the components are built (IDN-9.5, AUD-7.2, OPS-4.1, OPS-4.1a).
 //!
 //! Identity never reads a file: it receives each secret as a value that never prints
 //! (ENG-3.10).
@@ -7,11 +7,16 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use accipiter_audit::SealKey;
 use accipiter_core::IssuerId;
 use accipiter_identity::{ClientSecret, IdentitySettings};
 use accipiter_storage::secrets::{SecretError, SecretName, SecretsDirectory};
 
 use super::ServeFailure;
+use super::keys::ReadKeys;
+
+/// The configuration key of the seal signing key (AUD-7.2).
+const SEAL_SIGNING_KEY: &str = "audit.seal_signing_key";
 
 /// The failure of `serve` for a secret that cannot be read (ADM-2.8).
 pub(super) const fn failure(error: &SecretError) -> ServeFailure {
@@ -19,6 +24,23 @@ pub(super) const fn failure(error: &SecretError) -> ServeFailure {
         SecretError::Permissions { .. } => ServeFailure::SecretsPermissions,
         SecretError::Invalid { .. } => ServeFailure::SecretInvalid,
     }
+}
+
+/// The seal signing key, the secret `name` of `secrets`, which no key read before shares
+/// (AUD-7.2, OPS-4.3a). Its private key never leaves the key that signs (OPS-4.2).
+///
+/// # Errors
+///
+/// [`ServeFailure`] when the secret cannot be read or is not an Ed25519 key, and
+/// [`ServeFailure::KeyReused`] when a key read before is the same key.
+pub(super) fn seal_key(
+    secrets: &SecretsDirectory,
+    name: &SecretName,
+    keys: &mut ReadKeys,
+) -> Result<SealKey, ServeFailure> {
+    let signing_key = secrets.signing_key(name).map_err(|error| failure(&error))?;
+    keys.signing(SEAL_SIGNING_KEY, signing_key.public_key())?;
+    SealKey::from_pkcs8(signing_key.pkcs8()).map_err(|_| ServeFailure::SecretInvalid)
 }
 
 /// The client secret of every issuer of `identity` that declares introspection, read as a

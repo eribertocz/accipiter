@@ -34,6 +34,7 @@ status (ERR-3). Menura codes are delivered unchanged and are not listed here (ER
 | `ACC_AUD_RANGE_EXPIRED` | `gone` | AUD-9.2 | [`behavior/audit/reading-and-expiry.md`](../behavior/audit/reading-and-expiry.md) |
 | `ACC_AUD_RANGE_REQUIRED` | `invalid_request` | AUD-8.1 | [`behavior/audit/reading-and-expiry.md`](../behavior/audit/reading-and-expiry.md) |
 | `ACC_AUD_SEAL_DELAYED` | Alarm; afterwards, `unavailable` | AUD-7.4 | [`behavior/audit/chain-and-seals.md`](../behavior/audit/chain-and-seals.md) |
+| `ACC_AUD_SEARCH_INVALID` | `invalid_request` | AUD-8.1a, AUD-8.2a | [`behavior/audit/reading-and-expiry.md`](../behavior/audit/reading-and-expiry.md) |
 | `ACC_AUD_UNAVAILABLE` | `unavailable` | AUD-1.2, REC-11.2 | [`behavior/audit/records.md`](../behavior/audit/records.md), [`behavior/request-path.md`](../behavior/request-path.md) |
 | `ACC_CCH_ENTRY_CORRUPT` | Event (no error to the client) | CCH-4.3 | [`behavior/cache.md`](../behavior/cache.md) |
 | `ACC_CCH_PUBLICATION_WITHDRAWN` | Event (no error to the client) | CCH-6.4 | [`behavior/cache.md`](../behavior/cache.md) |
@@ -84,6 +85,7 @@ status (ERR-3). Menura codes are delivered unchanged and are not listed here (ER
 | `ACC_IDN_TOKEN_TOO_LARGE` | 401 `invalid_token` | IDN-3.1 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
 | `ACC_IDN_TOKEN_TYPE` | 401 `invalid_token` | IDN-3.11 | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
 | `ACC_IDN_TOO_MANY_FAILURES` | 429 | IDN-11.7 | [`behavior/identity/responses.md`](../behavior/identity/responses.md) |
+| `ACC_IDN_TRUST_BUNDLE_INVALID` | Does not start | IDN-2.4a | [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) |
 | `ACC_INTERNAL` | `internal` | ERR-1.9 | [`behavior/errors.md`](../behavior/errors.md) |
 | `ACC_JOB_EXPIRED` | `gone` | JOB-3.4 | [`behavior/jobs/background.md`](../behavior/jobs/background.md) |
 | `ACC_JOB_EXPORT_FORMAT` | `invalid_request` | JOB-5.2 | [`behavior/jobs/export.md`](../behavior/jobs/export.md) |
@@ -110,6 +112,7 @@ status (ERR-3). Menura codes are delivered unchanged and are not listed here (ER
 | `ACC_NOT_YET_AVAILABLE` | `not_implemented` | RDM-4.1 | [`roadmap.md`](../roadmap.md) |
 | `ACC_OPS_CONDITIONAL_WRITE_UNSUPPORTED` | Does not start | OPS-2.3 | [`architecture/storage.md`](../architecture/storage.md) |
 | `ACC_OPS_KEY_REUSED` | Does not start | OPS-4.3a | [`architecture/secrets-and-keys.md`](../architecture/secrets-and-keys.md) |
+| `ACC_OPS_LOCAL_PLACE_SHARED` | Does not start | OPS-2.9 | [`architecture/storage.md`](../architecture/storage.md) |
 | `ACC_OPS_SEALS_NOT_SEPARATE` | Does not start | OPS-2.1 | [`architecture/storage.md`](../architecture/storage.md) |
 | `ACC_OPS_SECRETS_PERMISSIONS` | Does not start | OPS-4.1 | [`architecture/secrets-and-keys.md`](../architecture/secrets-and-keys.md) |
 | `ACC_OPS_SECRET_INVALID` | Does not start | OPS-4.1a | [`architecture/secrets-and-keys.md`](../architecture/secrets-and-keys.md) |

@@ -32,6 +32,7 @@ accipiter-windows-acl = { path = "crates/accipiter-windows-acl", version = "=0.4
 arrow = { version = "=60.2.0", default-features = false, features = ["ipc"] }
 axum = { version = "=0.8.9", default-features = false }
 aws-lc-rs = { version = "=1.19.0", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
+der = { version = "=0.7.10", default-features = false }
 duckdb = { version = "=1.20001.0", git = "https://github.com/duckdb/duckdb-rs", rev = "e3b2d244c90e9074db5e4af635bad58ab469b672", default-features = false, features = ["bundled", "icu", "parquet"] }
 hyper = { version = "=1.13.0", default-features = false, features = ["client", "http1"] }
 hyper-rustls = { version = "=0.27.10", default-features = false, features = ["aws-lc-rs", "http1", "native-tokio", "tls12"] }
@@ -41,7 +42,9 @@ opentelemetry = { version = "=0.32.0", default-features = false, features = ["tr
 opentelemetry-http = { version = "=0.32.0", default-features = false }
 opentelemetry-otlp = { version = "=0.32.0", default-features = false, features = ["http-proto", "trace", "metrics", "logs"] }
 opentelemetry_sdk = { version = "=0.32.1", default-features = false, features = ["trace", "metrics", "logs"] }
+proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rustls-native-certs = { version = "=0.8.5", default-features = false }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = { version = "=1.0.157", features = ["float_roundtrip"] }
 tokio = { version = "=1.54.1", default-features = false, features = ["net", "rt", "rt-multi-thread", "time"] }
@@ -50,6 +53,7 @@ toml = { version = "=1.2.3", default-features = false, features = ["std", "parse
 tracing = { version = "=0.1.44", default-features = false, features = ["std"] }
 uuid = { version = "=1.29.3", default-features = false, features = ["std"] }
 windows-sys = { version = "=0.61.2", default-features = false, features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_SystemServices"] }
+x509-cert = { version = "=0.2.5", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -61,3 +65,11 @@ unwrap_used = "deny"
 expect_used = "deny"
 panic = "deny"
 too_many_lines = "deny"
+undocumented_unsafe_blocks = "deny"
+indexing_slicing = "deny"
+string_slice = "deny"
+
+# Integer overflow panics in release builds as in debug builds, instead of wrapping silently
+# (audit of 2026-12-14, F-11).
+[profile.release]
+overflow-checks = true

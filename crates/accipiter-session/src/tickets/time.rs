@@ -43,13 +43,13 @@ pub(crate) fn parse(text: &str) -> Option<UtcTimestamp> {
     let shaped = bytes.len() == LENGTH
         && separators
             .iter()
-            .all(|(index, byte)| bytes[*index] == *byte)
-        && bytes[19] == b'.'
-        && bytes[26] == b'Z';
+            .all(|(index, byte)| bytes.get(*index) == Some(byte))
+        && bytes.get(19) == Some(&b'.')
+        && bytes.get(26) == Some(&b'Z');
     if !shaped {
         return None;
     }
-    let field = |from: usize, to: usize| number(&bytes[from..to]);
+    let field = |from: usize, to: usize| bytes.get(from..to).and_then(number);
     let days = days_from_civil(field(0, 4)?, field(5, 7)?, field(8, 10)?);
     let seconds =
         days * SECONDS_PER_DAY + field(11, 13)? * 3600 + field(14, 16)? * 60 + field(17, 19)?;

@@ -1,12 +1,11 @@
 //! EXD-2.4, EXD-4.5 and EXD-4.6 on tables and plans built by hand.
 
-use accipiter_ports::UtcTimestamp;
+use accipiter_ports::{PublishedCatalog, TablePin, TableVersion, UtcTimestamp};
 
 use super::*;
-use crate::publication::DucklakeCatalog;
 
-fn catalog(location: &str, snapshot_id: &str, data_path: Option<&str>) -> DucklakeCatalog {
-    DucklakeCatalog {
+fn catalog(location: &str, snapshot_id: &str, data_path: Option<&str>) -> PublishedCatalog {
+    PublishedCatalog {
         engine: "ducklake".to_owned(),
         location: location.to_owned(),
         snapshot_id: snapshot_id.to_owned(),
@@ -14,16 +13,16 @@ fn catalog(location: &str, snapshot_id: &str, data_path: Option<&str>) -> Duckla
     }
 }
 
-fn table(physical: &str, catalog: DucklakeCatalog) -> PublishedTable {
+fn table(physical: &str, catalog: PublishedCatalog) -> PublishedTable {
+    let location = catalog.location.clone();
     PublishedTable {
-        physical: physical.to_owned(),
-        engine: "ducklake".to_owned(),
-        location: catalog.location.clone(),
-        encrypted: false,
-        pin: PinKind::DucklakeSnapshot,
-        snapshot_id: Some(catalog.snapshot_id.clone()),
-        data_token: Some("3".to_owned()),
+        pin: TablePin {
+            kind: PinKind::DucklakeSnapshot,
+            snapshot_id: Some(catalog.snapshot_id.clone()),
+            version: TableVersion::DataToken("3".to_owned()),
+        },
         catalog: Some(catalog),
+        ..PublishedTable::live(physical.to_owned(), "ducklake".to_owned(), location)
     }
 }
 
@@ -190,7 +189,7 @@ fn exd_4_6_a_version_that_is_not_the_data_token_is_rexe_04() {
         Err(ExecutionError::VersionMismatch)
     );
     let mut tokenless = publication.clone();
-    tokenless.tables[0].data_token = None;
+    tokenless.tables[0].pin.version = TableVersion::Live;
     let versions = [version("gold.main.orders", "3")];
     assert_eq!(
         check_versions(&tokenless, &sources, Some(&versions)),
@@ -205,7 +204,7 @@ fn exd_4_6_a_pin_that_is_not_the_snapshot_of_its_catalog_is_rexe_04() {
         catalog("ducklake:/lake/gold.ducklake", "12", None),
     );
     for snapshot_id in [Some("11"), None] {
-        pinned.snapshot_id = snapshot_id.map(str::to_owned);
+        pinned.pin.snapshot_id = snapshot_id.map(str::to_owned);
         let publication = publication(vec![pinned.clone()]);
         assert_eq!(
             check_versions(&publication, &needed(&["gold.main.orders"]), None),
@@ -221,14 +220,44 @@ fn exd_4_6_live_tables_are_not_checked() {
         "shop.orders",
         catalog("ducklake:/lake/gold.ducklake", "12", None),
     );
-    live.pin = PinKind::Live;
+    live.pin = TablePin::live();
     live.engine = "duckdb".to_owned();
-    live.snapshot_id = None;
-    live.data_token = None;
     let publication = publication(vec![live]);
     let versions = [version("shop.orders", "7"), version("shop.unknown", "1")];
     assert_eq!(
         check_versions(&publication, &needed(&["shop.orders"]), Some(&versions)),
         Ok(())
+    );
+}
+
+#[test]
+fn exd_4_6_a_pinned_table_without_a_data_token_has_no_version_to_match() {
+    let mut problem = table(
+        "gold.main.orders",
+        catalog("ducklake:/lake/gold.ducklake", "12", None),
+    );
+    problem.pin.version = TableVersion::from_manifest(false, None);
+    assert_eq!(problem.pin.kind, PinKind::DucklakeSnapshot);
+    assert!(problem.is_live_table());
+    let pinned = publication(vec![problem]);
+    let sources = needed(&["gold.main.orders"]);
+    assert_eq!(check_versions(&pinned, &sources, None), Ok(()));
+    assert_eq!(
+        check_versions(&pinned, &sources, Some(&[version("gold.main.orders", "3")])),
+        Err(ExecutionError::VersionMismatch)
+    );
+    let mut marked_live = table(
+        "gold.main.orders",
+        catalog("ducklake:/lake/gold.ducklake", "12", None),
+    );
+    marked_live.pin.version = TableVersion::from_manifest(true, Some("3".to_owned()));
+    assert!(marked_live.is_live_table());
+    assert_eq!(
+        check_versions(
+            &publication(vec![marked_live]),
+            &sources,
+            Some(&[version("gold.main.orders", "3")])
+        ),
+        Err(ExecutionError::VersionMismatch)
     );
 }

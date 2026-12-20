@@ -78,7 +78,8 @@ pub(super) fn pinned(facts: &PinnedFacts) -> Pinned {
     }
 }
 
-/// What was asked, by names only and without filters in 0.3.0 (AUD-3.5, decision 0087).
+/// What was asked, by names only. `asked.filters` stays absent: its members need a function of
+/// the compiler, and Accipiter never parses the filter expression itself (PRI-5, AUD-4.1).
 pub(super) fn asked(facts: &PlanFacts, form: Form) -> Asked {
     Asked {
         metrics: facts.metrics.clone(),

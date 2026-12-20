@@ -17,16 +17,9 @@ pub(crate) fn parse_rfc3339(text: &str) -> Option<UtcTimestamp> {
     if !shaped {
         return None;
     }
-    let (year, month, day) = (
-        number(&bytes[0..4])?,
-        number(&bytes[5..7])?,
-        number(&bytes[8..10])?,
-    );
-    let (hour, minute, second) = (
-        number(&bytes[11..13])?,
-        number(&bytes[14..16])?,
-        number(&bytes[17..19])?,
-    );
+    let field = |from: usize, to: usize| bytes.get(from..to).and_then(number);
+    let (year, month, day) = (field(0, 4)?, field(5, 7)?, field(8, 10)?);
+    let (hour, minute, second) = (field(11, 13)?, field(14, 16)?, field(17, 19)?);
     let valid = (1..=12).contains(&month)
         && (1..=days_in_month(year, month)).contains(&day)
         && hour < 24
@@ -35,7 +28,7 @@ pub(crate) fn parse_rfc3339(text: &str) -> Option<UtcTimestamp> {
     if !valid {
         return None;
     }
-    let (fraction, rest) = fraction(&bytes[19..])?;
+    let (fraction, rest) = fraction(bytes.get(19..)?)?;
     let offset = offset_seconds(rest)?;
     let seconds =
         days_from_civil(year, month, day) * SECONDS_PER_DAY + hour * 3_600 + minute * 60 + second
@@ -55,7 +48,8 @@ fn fraction(bytes: &[u8]) -> Option<(i128, &[u8])> {
         return None;
     }
     let scale = 10_i128.pow(u32::try_from(9 - digits).ok()?);
-    Some((number(&rest[..digits])? * scale, &rest[digits..]))
+    let (digits, rest) = rest.split_at_checked(digits)?;
+    Some((number(digits)? * scale, rest))
 }
 
 /// The offset `Z` or `±HH:MM`, in seconds east of UTC; `None` for anything else.

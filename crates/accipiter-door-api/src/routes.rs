@@ -148,10 +148,12 @@ pub const ROUTES: &[Route] = &[
     route(Get, "/v1/freshness", "freshness", &[DISCOVER], V0_8),
     route(Get, "/v1/capabilities", "capabilities", &[], V0_8),
     route(Post, "/v1/explain", "explain", &[AUDIT, OPERATE], V0_8),
-    route(Get, "/v1/audit/mine", "myQueries", &[QUERY], V0_5),
+    route(Get, "/v1/audit/mine", "myQueries", &[QUERY], V0_5)
+        .with_query_parameters(&["from", "to", "limit", "cursor"]),
     route(Post, "/v1/audit/search", "searchAudit", &[AUDIT], V0_5),
     route(Post, "/v1/audit/verify", "verifyAudit", &[AUDIT], V0_5),
-    route(Get, "/v1/usage", "usage", &[OPERATE, ADMIN], V0_5),
+    route(Get, "/v1/usage", "usage", &[OPERATE, ADMIN], V0_5)
+        .with_query_parameters(&["from", "to"]),
     route(Post, "/v1/jobs", "createJob", &[QUERY, BACKGROUND], V0_11),
     route(Get, "/v1/jobs", "listJobs", &[QUERY], V0_11),
     route(Get, "/v1/jobs/{id}", "getJob", &[QUERY], V0_11),

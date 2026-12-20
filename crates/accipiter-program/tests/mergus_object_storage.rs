@@ -123,6 +123,7 @@ fn places(root: &Path) -> Places {
     let declaration = StorageDeclaration {
         s3: Some(endpoint()),
         durable: bucket(DURABLE_BUCKET),
+        durable_expiry: None,
         seals: PlaceDeclaration {
             location: PlaceLocation::Local {
                 path: local_directory(root, "seals"),
@@ -278,15 +279,25 @@ impl Run {
         }
     }
 
-    /// The list of adoptions of the replica `name`, over places of its own.
+    /// The list of adoptions of the replica `name`, over places of its own, opened once: its
+    /// local seals place is locked while it is open (OPS-2.9).
     fn replica(&self, name: &str) -> AdoptionList<&'static Place, MergusCatalog> {
+        self.replica_with_places(name).0
+    }
+
+    /// [`Self::replica`] and the places it is over.
+    fn replica_with_places(
+        &self,
+        name: &str,
+    ) -> (AdoptionList<&'static Place, MergusCatalog>, &'static Places) {
         let directory = self.root.join(name);
         let places: &'static Places = Box::leak(Box::new(places(&directory)));
-        AdoptionList::new(
+        let list = AdoptionList::new(
             places.durable(),
             catalog(&directory, &self.prefix),
             self.environment.clone(),
-        )
+        );
+        (list, places)
     }
 
     /// Adopts the publication the pointer names on `list` at `at`, and answers the `adopted_at`
@@ -302,9 +313,9 @@ impl Run {
     /// Asserts that the replica `name`, just started, finds one object and the publication with
     /// `expected` as its `adopted_at`, by `manifest_id` and by instant.
     fn assert_found_after_restart(&self, name: &str, now: UtcTimestamp, expected: UtcTimestamp) {
-        let restarted = self.replica(name);
+        let (restarted, places) = self.replica_with_places(name);
         let folder = ObjectKey::new(&format!("adoptions/{}", self.environment.as_str())).unwrap();
-        let listed = block_on(places(&self.root.join(name)).durable().list(Some(&folder))).unwrap();
+        let listed = block_on(places.durable().list(Some(&folder))).unwrap();
         let keys: Vec<&str> = listed.iter().map(|object| object.key.as_str()).collect();
         assert_eq!(
             keys,

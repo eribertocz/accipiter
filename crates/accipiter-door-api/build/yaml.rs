@@ -102,7 +102,11 @@ impl Reader {
                 .to_owned();
             let inner = indent + line.text.len() - rest.len();
             if !rest.is_empty() && !rest.starts_with('&') && key_of(&rest).is_some() {
-                self.lines[self.position] = Line {
+                let current = self
+                    .lines
+                    .get_mut(self.position)
+                    .ok_or_else(|| format!("line {}: past the end", line.number))?;
+                *current = Line {
                     indent: inner,
                     text: rest,
                     number: line.number,
@@ -194,19 +198,15 @@ fn is_item(text: &str) -> bool {
 fn key_of(text: &str) -> Option<(String, String)> {
     if let Some(quoted_key) = text.strip_prefix('\'') {
         let end = quoted_key.find("':")?;
-        let rest = quoted_key.get(end + 2..)?;
-        return (rest.is_empty() || rest.starts_with(' ')).then(|| {
-            (
-                quoted_key[..end].replace("''", "'"),
-                rest.trim_start().to_owned(),
-            )
-        });
+        let (key, rest) = (quoted_key.get(..end)?, quoted_key.get(end + 2..)?);
+        return (rest.is_empty() || rest.starts_with(' '))
+            .then(|| (key.replace("''", "'"), rest.trim_start().to_owned()));
     }
     if text.starts_with(['[', '{', '"', '&', '*', '-']) {
         return None;
     }
-    let (key, rest) = match text.find(": ") {
-        Some(at) => (&text[..at], &text[at + 2..]),
+    let (key, rest) = match text.split_once(": ") {
+        Some(parts) => parts,
         None => (text.strip_suffix(':')?, ""),
     };
     (!key.is_empty() && !key.contains(": ")).then(|| (key.to_owned(), rest.trim_start().to_owned()))
@@ -262,8 +262,13 @@ struct Flow<'a> {
 }
 
 impl Flow<'_> {
+    /// The text not read yet.
+    fn rest(&self) -> &str {
+        self.text.get(self.at..).unwrap_or_default()
+    }
+
     fn peek(&self) -> Option<char> {
-        self.text[self.at..].chars().next()
+        self.rest().chars().next()
     }
 
     fn skip_spaces(&mut self) {
@@ -286,12 +291,12 @@ impl Flow<'_> {
     fn plain_text(&mut self) -> &str {
         let start = self.at;
         while let Some(character) = self.peek() {
-            if matches!(character, ',' | ']' | '}') || self.text[self.at..].starts_with(": ") {
+            if matches!(character, ',' | ']' | '}') || self.rest().starts_with(": ") {
                 break;
             }
             self.at += character.len_utf8();
         }
-        self.text[start..self.at].trim_end()
+        self.text.get(start..self.at).unwrap_or_default().trim_end()
     }
 
     fn sequence(&mut self) -> Result<Value, String> {
@@ -320,7 +325,7 @@ impl Flow<'_> {
             let Value::String(key) = self.value()? else {
                 return Err("a key that is not a string".to_owned());
             };
-            if !self.text[self.at..].starts_with(": ") {
+            if !self.rest().starts_with(": ") {
                 return Err("a key without a value".to_owned());
             }
             self.at += 2;

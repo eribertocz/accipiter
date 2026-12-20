@@ -28,11 +28,7 @@ impl Compiler for SemanticCompiler {
         .map_err(|_| CompileFailure::Internal)?;
         let query = documents::query(request)?;
         let context = documents::security_context(request.identity)?;
-        let options = CompileOptions {
-            actor: request.identity.actor.clone(),
-            ..CompileOptions::default()
-        };
-        match compile(&handle, &query, &context, &options).result {
+        match compile(&handle, &query, &context, &options(request)).result {
             CompileResult::Plan(plan) => {
                 let document = plan_json(&plan).map_err(|_| CompileFailure::Internal)?;
                 Ok(CompiledPlan {
@@ -52,6 +48,15 @@ impl Compiler for SemanticCompiler {
     }
 }
 
+/// The compile options of `request`: Menura's defaults, with the actor of its identity, which
+/// Menura writes in its audit record only (IDN-8.2, Menura PLN-6.8).
+fn options(request: &CompileRequest<'_>) -> CompileOptions {
+    CompileOptions {
+        actor: request.identity.actor.clone(),
+        ..CompileOptions::default()
+    }
+}
+
 /// A diagnostic of Menura, unchanged: its code, its message and the JSON Pointer of its
 /// location (REC-6.4, ERR-2.2).
 fn diagnostic(diagnostic: Diagnostic) -> CompileDiagnostic {
@@ -59,5 +64,62 @@ fn diagnostic(diagnostic: Diagnostic) -> CompileDiagnostic {
         code: diagnostic.code,
         message: diagnostic.message,
         location: diagnostic.location.map(|location| location.pointer),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use accipiter_contracts::documents::request::RequestForm;
+    use accipiter_ports::{
+        ActiveModel, AdoptedPublication, CatalogDocuments, Identity, IssuerId, Lane, ManifestId,
+        ModelVersion, Subject, UserType, UtcTimestamp,
+    };
+
+    use super::*;
+
+    #[test]
+    fn idn_8_2_the_actor_is_the_compile_option_actor_and_nothing_else() {
+        let model = ActiveModel::new(
+            ModelVersion::new(&"a".repeat(64)).unwrap(),
+            UtcTimestamp::from_unix_nanoseconds(0),
+            Vec::new(),
+        );
+        let publication = AdoptedPublication::new(
+            ManifestId::new("4bf92f3577b34da6a3ce929d0e0e4736").unwrap(),
+            UtcTimestamp::from_unix_nanoseconds(0),
+            CatalogDocuments::new(Vec::new(), Vec::new()),
+        );
+        let question = RequestForm::Query(serde_json::Map::new());
+        for actor in [None, Some("agent-1")] {
+            let identity = Identity {
+                issuer_id: IssuerId::new("company".to_owned()).unwrap(),
+                subject: Subject::new("analyst-1".to_owned()).unwrap(),
+                user_type: UserType::Internal,
+                lane: Lane::new("screen".to_owned()),
+                scopes: BTreeSet::new(),
+                roles: BTreeSet::new(),
+                attributes: BTreeMap::new(),
+                actor: actor.map(str::to_owned),
+                token_id: None,
+                expires_at: UtcTimestamp::from_unix_nanoseconds(0),
+            };
+            let request = CompileRequest {
+                model: &model,
+                publication: &publication,
+                question: &question,
+                time_zone: "UTC",
+                reference_time: "2026-11-15T12:00:00Z",
+                identity: &identity,
+            };
+            let options = options(&request);
+            assert_eq!(options.actor.as_deref(), actor);
+            let defaults = CompileOptions {
+                actor: options.actor.clone(),
+                ..CompileOptions::default()
+            };
+            assert_eq!(format!("{options:?}"), format!("{defaults:?}"));
+        }
     }
 }

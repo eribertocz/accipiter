@@ -1,5 +1,7 @@
-//! The fields of a record that come from its event (AUD-3.1, AUD-3.5). The chain fields, the
-//! contract and the instant are added by [`crate::chain`].
+//! The fields of a record that come from its event (AUD-3.1, AUD-3.5), and the clear content of
+//! its sealed part (AUD-3.2). The chain fields, the contract and the instant are added by
+//! [`crate::chain`]; the sealed part is encrypted by [`crate::group`] once the position of the
+//! record is known (AUD-5.2b).
 
 use std::borrow::Cow;
 
@@ -8,10 +10,13 @@ use serde_json::{Map, Value, json};
 
 use accipiter_contracts::documents::audit_record::{AuditKind, Phase};
 use accipiter_ports::{
-    AdminAction, Asked, AuditError, AuditEvent, CancelledBy, Form, Pinned, Plan, RecordedIdentity,
-    RequestContext, RequestEnd, RequestStart, ResultSummary, SessionEnd, Status, SystemAction,
-    SystemEvent, UserType,
+    AdminAction, Asked, AuditError, AuditEvent, AuditRead, CancelledBy, DroppedScope, Form, Pinned,
+    Plan, RecordedIdentity, RequestContext, RequestEnd, RequestStart, ResultSummary, SealedContent,
+    SecurityRecord, SessionEnd, Status, SystemAction, SystemEvent, UserType,
 };
+
+/// How a dropped scope that is not a scope of the service is recorded (IDN-1.7).
+const FOREIGN_SCOPE: &str = "<foreign>";
 
 /// The action of the start-up record, the first of every chain (AUD-6.2).
 const STARTUP: &str = "startup";
@@ -22,6 +27,27 @@ pub(crate) fn startup() -> Result<Map<String, Value>, AuditError> {
     insert(&mut body, "kind", &AuditKind::System)?;
     body.insert("asked".to_owned(), json!({ "action": STARTUP }));
     body.insert("outcome".to_owned(), outcome(&Status::Ok, None));
+    Ok(body)
+}
+
+/// The action of the record of an alarm (OPS-5.7).
+const ALARM: &str = "alarm";
+
+/// The fields of the record of an alarm of type `alarm` that opens (`open`) or closes: `asked`
+/// holds the action `alarm` and the type as its target, and `outcome` the status `ok` and the
+/// state, with no detail (OPS-5.7, AUD-3.5).
+pub(crate) fn alarm(alarm: &str, open: bool) -> Result<Map<String, Value>, AuditError> {
+    let mut body = Map::new();
+    insert(&mut body, "kind", &AuditKind::System)?;
+    body.insert(
+        "asked".to_owned(),
+        json!({ "action": ALARM, "target": alarm }),
+    );
+    let state = if open { "open" } else { "closed" };
+    body.insert(
+        "outcome".to_owned(),
+        json!({ "status": "ok", "alarm": state }),
+    );
     Ok(body)
 }
 
@@ -51,7 +77,44 @@ pub(crate) fn body(event: &AuditEvent) -> Result<Map<String, Value>, AuditError>
             Ok(body)
         }
         AuditEvent::System(event) => system(event),
+        AuditEvent::AuditRead(read) => audit_read(read),
+        AuditEvent::AuditExpired { periods } => {
+            let mut body = Map::new();
+            insert(&mut body, "kind", &AuditKind::System)?;
+            body.insert(
+                "asked".to_owned(),
+                json!({ "action": "audit_expired", "periods": periods }),
+            );
+            body.insert("outcome".to_owned(), outcome(&Status::Ok, None));
+            Ok(body)
+        }
+        AuditEvent::Security(event) => security(event),
     }
+}
+
+/// The document the sealed part of the record of `event` encrypts: the request and the security
+/// context of a start record (AUD-3.2); `None` for a record with nothing to seal (AUD-5.2b).
+pub(crate) fn sealed(event: &AuditEvent) -> Option<Value> {
+    match event {
+        AuditEvent::RequestStart(start) => start.sealed.as_ref().map(SealedContent::document),
+        _ => None,
+    }
+}
+
+/// The `audit_read` record of a read (AUD-2.4): who read, at which door, and in `asked` the
+/// `operationId` of the function and the filter used. It is written before the read, so it has
+/// no outcome.
+fn audit_read(read: &AuditRead) -> Result<Map<String, Value>, AuditError> {
+    let mut body = Map::new();
+    insert(&mut body, "kind", &AuditKind::AuditRead)?;
+    insert(&mut body, "request_id", &read.request_id.to_string())?;
+    insert(&mut body, "door", &read.door)?;
+    add_identity(&mut body, &read.identity);
+    body.insert(
+        "asked".to_owned(),
+        json!({ "action": read.action.operation(), "filter": read.filter }),
+    );
+    Ok(body)
 }
 
 fn insert<T: Serialize + ?Sized>(
@@ -264,4 +327,37 @@ fn system(event: &SystemEvent) -> Result<Map<String, Value>, AuditError> {
     body.insert("asked".to_owned(), json!({ "action": action }));
     body.insert("outcome".to_owned(), outcome(&event.status, None));
     Ok(body)
+}
+
+/// The fields of a `security` record: `asked.action` and its members, and the issuer of a token
+/// whose scopes were reduced (AUD-2.1). It has no outcome: it is not the outcome of a request
+/// (AUD-2.2).
+fn security(event: &SecurityRecord) -> Result<Map<String, Value>, AuditError> {
+    let mut body = Map::new();
+    insert(&mut body, "kind", &AuditKind::Security)?;
+    let asked = match event {
+        SecurityRecord::Brake { origin } => json!({ "action": "brake", "origin": origin.as_str() }),
+        SecurityRecord::ScopeAboveCeiling {
+            issuer_id,
+            scopes_dropped,
+        } => {
+            body.insert(
+                "identity".to_owned(),
+                json!({ "issuer_id": issuer_id.as_str() }),
+            );
+            let names: Vec<&str> = scopes_dropped.iter().copied().map(scope_name).collect();
+            json!({ "action": "scope_above_ceiling", "scopes_dropped": names })
+        }
+    };
+    body.insert("asked".to_owned(), asked);
+    Ok(body)
+}
+
+/// The name a dropped scope is recorded with: a scope of the service by its name, any other as
+/// `<foreign>`, because its text is part of the token (IDN-1.7, IDN-6.3).
+fn scope_name(scope: DroppedScope) -> &'static str {
+    match scope {
+        DroppedScope::Service(scope) => scope.name(),
+        DroppedScope::Foreign => FOREIGN_SCOPE,
+    }
 }

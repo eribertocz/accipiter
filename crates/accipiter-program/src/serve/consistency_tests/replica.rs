@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use accipiter_audit::AuditLog;
+use accipiter_audit::{AuditLog, MasterKey, Sealing};
 use accipiter_core::interfaces::{ActiveModels, AuditTrail, CurrentPublication, ReadinessProbe};
 use accipiter_core::{Clock, DataComponents, QueryPath, RequestPath, SystemClock};
 use accipiter_limits::Limits;
@@ -74,7 +74,11 @@ impl Adoption {
         clock: &Arc<dyn Clock>,
     ) -> Self {
         let durable = places.durable();
-        let audit = started_audit(durable).await.unwrap();
+        let sealing = Sealing::new(
+            MasterKey::new([0x5a; 32]),
+            Arc::new(accipiter_core::SystemRandomness::new()),
+        );
+        let audit = started_audit(durable, sealing).await.unwrap();
         let registry = Arc::new(DurableModelRegistry::new(
             durable,
             Arc::clone(clock),
@@ -143,6 +147,7 @@ impl Adoption {
             executors,
             receipts,
             audit,
+            audit_reader: crate::serve::audit::reader(inputs.places),
             kept_receipts: Arc::new(DurableReceipts::new(durable)),
             statuses: Arc::new(DurableRequestStatuses::new(durable)),
             sessions,
@@ -205,7 +210,8 @@ impl Replica {
     }
 
     /// The `asked.action` of every `system` record of the replica's audit chain after its
-    /// start-up record, in chain order (AUD-3.5).
+    /// start-up record, in chain order (AUD-3.5). Each object is a group, or a single record
+    /// read as a group of one (AUD-6.5).
     pub(super) async fn system_actions(&self) -> Vec<String> {
         let durable = self.places.durable();
         let prefix = self.audit.chain_prefix().unwrap();
@@ -217,17 +223,23 @@ impl Replica {
                 .await
                 .unwrap()
                 .unwrap();
-            let record: Value = serde_json::from_slice(&stored.bytes).unwrap();
-            let action = record["asked"]["action"].as_str().unwrap_or_default();
-            if record["kind"] == "system" && action != "startup" {
-                actions.push(action.to_owned());
+            let records = match serde_json::from_slice(&stored.bytes).unwrap() {
+                Value::Array(group) => group,
+                record => vec![record],
+            };
+            for record in records {
+                let action = record["asked"]["action"].as_str().unwrap_or_default();
+                if record["kind"] == "system" && action != "startup" {
+                    actions.push(action.to_owned());
+                }
             }
         }
         actions
     }
 }
 
-/// The sequence number of the audit record at `key`, `audit/<chain_id>/<seq>.json`.
+/// The sequence number of the first record of the audit object at `key`,
+/// `audit/<chain_id>/<seq>.json`.
 fn sequence(key: &str) -> u64 {
     let name = key.rsplit('/').next().unwrap();
     name.trim_end_matches(".json").parse().unwrap()

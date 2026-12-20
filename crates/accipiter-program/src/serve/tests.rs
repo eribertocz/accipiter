@@ -3,31 +3,33 @@
 
 use std::io::{Read as _, Write as _};
 use std::net::{SocketAddr, TcpStream};
-use std::sync::Arc;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
-use std::path::Path;
-
-use accipiter_storage::places::{
-    LocalDeclaration, MaxBytes, PlaceDeclaration, PlaceLocation, StorageDeclaration,
-};
+use accipiter_storage::places::ExpectedReplicas;
 
 use super::*;
 
 mod administration;
+mod audit_key;
 mod connect;
 mod deadlines;
 mod end_to_end;
 mod issuers;
 mod key_reuse;
+mod local_places;
+mod shutdown;
+mod storage;
 mod time_zones;
 mod tls;
+mod trust_bundle;
 use crate::configuration::{
     BUSINESS_TIME_ZONE, GENERAL_LIMITS, MERGUS_CATALOG, SESSION_KEYS, STARTUP_KEYS,
 };
 use deadlines::{PATIENCE, awaited};
+pub(super) use storage::local_storage;
 
 /// The Ed25519 private key of RFC 8410, section 10.3: the receipt key of the tests.
 const RECEIPT_KEY: &str = "-----BEGIN PRIVATE KEY-----\n\
@@ -37,6 +39,11 @@ MC4CAQAwBQYDK2VwBCIEINTuctv5E1hK1bbY8fdp+K06/nwoy/HU++CXqI9EdVhC\n\
 /// The ticket-signing key of the tests, another key than [`RECEIPT_KEY`] (SES-2.3).
 const SESSION_KEY: &str = "-----BEGIN PRIVATE KEY-----\n\
 MC4CAQAwBQYDK2VwBCIEIF5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5e\n\
+-----END PRIVATE KEY-----\n";
+
+/// The seal signing key of the tests, another key than the two above (AUD-7.2).
+const SEAL_KEY: &str = "-----BEGIN PRIVATE KEY-----\n\
+MC4CAQAwBQYDK2VwBCIEIHp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6\n\
 -----END PRIVATE KEY-----\n";
 
 const UPSTREAM: &str = "environment = \"test\"\n[identity]\nresource = \"https://a.test.example\"\n\
@@ -58,8 +65,8 @@ pub(super) fn receipt_key_der() -> Vec<u8> {
 }
 
 /// The configuration `text` with the general limits, the Mergus catalog and the start-up keys
-/// of the reference; its places are local directories under a directory of the test, and its
-/// secrets directory holds the receipt key and the ticket-signing key.
+/// of the reference; its places are local directories of the test, for one replica (OPS-2.9); its
+/// secrets directory holds the receipt key, the ticket-signing key and the seal signing key.
 pub(super) fn configuration(name: &str, text: &str) -> Configuration {
     let directory =
         std::env::temp_dir().join(format!("accipiter-serve-{}-{name}", std::process::id()));
@@ -75,13 +82,18 @@ pub(super) fn configuration(name: &str, text: &str) -> Configuration {
     .unwrap();
     let mut loaded = load(&[path], &reference_schema().schema).unwrap();
     loaded.startup.storage = local_storage(&directory);
+    loaded.startup.expected_replicas = ExpectedReplicas::One;
     let secrets = private_directory(&directory, "secrets");
-    let key = secrets.join("accipiter_receipt_key");
-    std::fs::write(&key, RECEIPT_KEY).unwrap();
-    restrict(&key, 0o600);
-    let session_key = secrets.join("accipiter_session_key");
-    std::fs::write(&session_key, SESSION_KEY).unwrap();
-    restrict(&session_key, 0o600);
+    let keys = [
+        ("accipiter_receipt_key", RECEIPT_KEY),
+        ("accipiter_session_key", SESSION_KEY),
+        ("accipiter_audit_seal_key", SEAL_KEY),
+        ("accipiter_audit_master_key", audit_key::MASTER_KEY),
+    ];
+    for (name, key) in keys {
+        std::fs::write(secrets.join(name), key).unwrap();
+        restrict(&secrets.join(name), 0o600);
+    }
     loaded.secrets_directory = Some(secrets);
     loaded
 }
@@ -103,27 +115,6 @@ pub(super) fn private_directory(root: &Path, name: &str) -> PathBuf {
     path
 }
 
-/// Every place as its own local directory under `root`.
-pub(super) fn local_storage(root: &Path) -> StorageDeclaration {
-    let cap = MaxBytes::new(1 << 30).unwrap();
-    let local = |name: &str| PlaceDeclaration {
-        location: PlaceLocation::Local {
-            path: private_directory(root, name),
-        },
-        max_bytes: cap,
-    };
-    StorageDeclaration {
-        s3: None,
-        durable: local("durable"),
-        seals: local("seals"),
-        work: local("work"),
-        local_temporary: LocalDeclaration {
-            path: private_directory(root, "local_temp"),
-            max_bytes: cap,
-        },
-    }
-}
-
 /// A running `serve`: its address, and the flag that stops it.
 struct Running {
     address: Option<SocketAddr>,
@@ -131,13 +122,12 @@ struct Running {
     thread: std::thread::JoinHandle<()>,
 }
 
-/// Launches `serve` with the telemetry of the program and no endpoint, as `serve` runs.
-///
-/// Every server thread of these tests has the program's subscriber as its default. While only
-/// one dispatcher is alive, `tracing` computes the interest of a callsite registered for the
-/// first time from the default of the thread that hits it; a thread without the program's
-/// subscriber would cache `never` for a callsite of the door, and another test's subscriber
-/// would then miss its events.
+/// Launches `serve` with the telemetry of the program and no endpoint, as `serve` runs. Every
+/// server thread of these tests has the program's subscriber as its default: while only one
+/// dispatcher is alive, `tracing` computes the interest of a callsite registered for the first
+/// time from the default of the thread that hits it; a thread without the program's subscriber
+/// would cache `never` for a callsite of the door, and another test's subscriber would then miss
+/// its events.
 fn launch(configuration: Configuration) -> Running {
     let (telemetry, _) = crate::telemetry::tests::started(None, crate::telemetry::EXCHANGE_TIME);
     launch_with(configuration, telemetry.dispatch().clone())
@@ -153,9 +143,10 @@ fn launch_with(configuration: Configuration, dispatch: tracing::Dispatch) -> Run
         let runtime = runtime(&dispatch).unwrap();
         runtime.block_on(async move {
             let worker = PathBuf::from("accipiter-worker");
-            let door = start_serving(configuration, Arc::new(Publications::new()), None, worker)
-                .await
-                .unwrap();
+            let (door, sealer) =
+                start_serving(configuration, Arc::new(Publications::new()), None, worker)
+                    .await
+                    .unwrap();
             let address = door.as_ref().map(|door| door.local_address().unwrap());
             sender.send(address).unwrap();
             let stopped = until_stopped(door, async move {
@@ -165,6 +156,7 @@ fn launch_with(configuration: Configuration, dispatch: tracing::Dispatch) -> Run
                 Ok(())
             })
             .await;
+            sealer.shutdown().await.unwrap();
             assert_eq!(stopped, Ok(()));
         });
     });
@@ -330,9 +322,12 @@ fn ops_5_4_the_door_counts_each_request_with_its_outcome() {
     running.stop();
     telemetry.flush();
     let exported = exported_metrics(&receiver.on(METRICS_PATH)[0].body);
-    assert_eq!(exported.len(), 1);
-    assert_eq!(exported[0].name, "accipiter_requests_total");
+    let names: Vec<&str> = exported.iter().map(|metric| metric.name.as_str()).collect();
+    let sealing = "accipiter_sealing_delay_seconds";
+    assert_eq!(names, ["accipiter_requests_total", sealing]);
     assert_eq!(exported[0].labels.len(), 2);
+    assert_eq!(exported[1].metric_type, "gauge");
+    assert_eq!(exported[1].labels, [Vec::<String>::new()]);
     let body = &receiver.on(METRICS_PATH)[0].body;
     for value in ["api", "none", "ok", "invalid_request"] {
         assert!(

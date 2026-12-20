@@ -16,6 +16,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | [`architecture/observability.md`](architecture/observability.md) | OPS-5 Observability | What Accipiter emits for monitoring, and what it must never emit. |
 | [`architecture/secrets-and-keys.md`](architecture/secrets-and-keys.md) | OPS-4 Secrets and keys | How Accipiter reads secrets and which keys exist. |
 | [`architecture/storage.md`](architecture/storage.md) | OPS-2 Storage places, OPS-3 Consequences of having no shared state server | Where Accipiter keeps what it stores, the properties each place must have, and what follows from having no shared in-memory state server. |
+| [`architecture/threat-model.md`](architecture/threat-model.md) | THR-1 Assets, adversaries and boundaries, THR-2 Use of the catalog | What Accipiter protects, from whom, across which boundaries, and which rule and which test stand against each threat. |
 | [`behavior/admin/configuration.md`](behavior/admin/configuration.md) | ADM-1 Principles, ADM-2 Configuration | Who may administer Accipiter and through which channel; and how its configuration is written, validated, reloaded and checked at start-up. |
 | [`behavior/admin/models.md`](behavior/admin/models.md) | ADM-3 Models, ADM-4 Rehearsal of a model | How a model enters Accipiter, becomes active, is rolled back or withdrawn, and how a candidate model is rehearsed against the active one before activating it. |
 | [`behavior/admin/operations.md`](behavior/admin/operations.md) | ADM-6 Status, requests and alarms, ADM-7 Cache, warm plan and keys, ADM-8 Maintenance and upgrade, ADM-9 Backup | What an operator sees and does on a running Accipiter: status, requests and alarms; cache, warm plan and keys; maintenance, upgrade and backup. |
@@ -71,7 +72,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | [`doors/sql.md`](doors/sql.md) | SQL-1 Principles, SQL-2 Transport and identity, SQL-3 Query, SQL-4 Receipt, SQL-5 The model as a catalog, SQL-6 Cancellation and long queries, SQL-7 Errors | The door for analysts who work from Python, R or notebooks, over Arrow Flight SQL and ADBC drivers. |
 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-1 What a case is, CFS-2 Layout, CFS-3 Case format, CFS-4 Coverage, CFS-5 Expected documents, CFS-6 Running the suite | The suite is the executable form of this specification: a rule is implemented when its cases pass. |
 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-1 On every pull request and every push to `main`, CIN-2 Scheduled, CIN-3 Rules of CI, CIN-4 Releasing a version, CIN-5 Compatibility matrix | Every check CI runs, what it enforces and whether it blocks; and how a version is released. |
-| [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-1 Roles, FLU-2 Who does what, FLU-3 Repository rules, FLU-4 Format of an implementation issue, FLU-5 Separation between sessions, FLU-6 Review of a pull request, FLU-7 Doubts of the implementer, FLU-8 Relation with other modules, FLU-9 Repository configuration, FLU-10 Language, FLU-11 Who decides what, and how the maintainer is consulted, FLU-12 Automatic follow-up by the specification author, FLU-13 Economy of implementation sessions | Who does what, how the agent sessions are kept apart, how issues and pull requests are written and reviewed, and who merges, tags and releases. |
+| [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-1 Roles, FLU-2 Who does what, FLU-3 Repository rules, FLU-4 Format of an implementation issue, FLU-5 Separation between sessions, FLU-6 Review of a pull request, FLU-7 Doubts of the implementer, FLU-8 Relation with other modules, FLU-9 Repository configuration, FLU-10 Language, FLU-11 Who decides what, and how the maintainer is consulted, FLU-12 Automatic follow-up by the specification author, FLU-13 Economy of implementation sessions, FLU-14 Version hand-over | Who does what, how the agent sessions are kept apart, how issues and pull requests are written and reviewed, and who merges, tags and releases. |
 | [`engineering/performance.md`](engineering/performance.md) | OPS-7 Targets, ENG-7 Measuring | The performance targets of Accipiter and how regressions are detected. |
 | [`engineering/standards.md`](engineering/standards.md) | ENG-3 Code quality, ENG-4 Determinism, ENG-5 Testing, ENG-6 Decisions and changes | The rules every line of Accipiter code follows. |
 | [`engineering/technology.md`](engineering/technology.md) | TEC-1 Language and build, TEC-2 Rule for every dependency, TEC-3 Direct dependencies, TEC-4 What is implemented inside (TEC-2.2), TEC-5 Tools, TEC-6 Licenses, TEC-7 What is not used, OPS-6 Dependencies | The language, the dependencies and the tools of Accipiter, and the rule a dependency must meet. |
@@ -82,7 +83,6 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | [`glossary.md`](glossary.md) | — | The fixed meaning of the terms this specification uses. |
 | [`reviews/2026-12-14-audit.md`](reviews/2026-12-14-audit.md) | — | The first full audit of Accipiter against a world-class bar, asked for by the maintainer. |
 | [`roadmap.md`](roadmap.md) | RDM-1 Principles, RDM-2 Path to the MVP, RDM-3 Gates, RDM-4 What each version leaves out, RDM-5 Dependencies on Menura and Mergus, RDM-6 What 1.0.0 guarantees, RDM-7 After the MVP, RDM-8 Release policy | The order in which Accipiter is built, from 0.1.0 to the MVP (1.0.0): what enters each version, the gates a version must pass, what it needs from Menura and Mergus, and what 1.0.0 guarantees. |
-| [`status.md`](status.md) | — |  |
 
 ## Rules
 
@@ -108,13 +108,13 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | API-9 | [`doors/api/transport.md`](doors/api/transport.md) | API-9.1, API-9.2, API-9.2a, API-9.2b, API-9.3 |
 | AUD-1 | [`behavior/audit/records.md`](behavior/audit/records.md) | AUD-1.1, AUD-1.2, AUD-1.3, AUD-1.4, AUD-1.5, AUD-1.6 |
 | AUD-2 | [`behavior/audit/records.md`](behavior/audit/records.md) | AUD-2.1, AUD-2.1a, AUD-2.2, AUD-2.3, AUD-2.4, AUD-2.5 |
-| AUD-3 | [`behavior/audit/records.md`](behavior/audit/records.md) | AUD-3.1, AUD-3.2, AUD-3.3, AUD-3.4, AUD-3.5 |
+| AUD-3 | [`behavior/audit/records.md`](behavior/audit/records.md) | AUD-3.1, AUD-3.2, AUD-3.3, AUD-3.4, AUD-3.5, AUD-3.6 |
 | AUD-4 | [`behavior/audit/personal-data.md`](behavior/audit/personal-data.md) | AUD-4.1, AUD-4.2, AUD-4.3, AUD-4.4, AUD-4.5, AUD-4.6, AUD-4.7, AUD-4.8, AUD-4.9, AUD-4.10 |
-| AUD-5 | [`behavior/audit/chain-and-seals.md`](behavior/audit/chain-and-seals.md) | AUD-5.1, AUD-5.2, AUD-5.3, AUD-5.4 |
-| AUD-6 | [`behavior/audit/chain-and-seals.md`](behavior/audit/chain-and-seals.md) | AUD-6.1, AUD-6.2, AUD-6.3, AUD-6.4 |
-| AUD-7 | [`behavior/audit/chain-and-seals.md`](behavior/audit/chain-and-seals.md) | AUD-7.1, AUD-7.2, AUD-7.3, AUD-7.4, AUD-7.5, AUD-7.6 |
-| AUD-8 | [`behavior/audit/reading-and-expiry.md`](behavior/audit/reading-and-expiry.md) | AUD-8.1, AUD-8.2, AUD-8.3, AUD-8.4, AUD-8.5, AUD-8.6 |
-| AUD-9 | [`behavior/audit/reading-and-expiry.md`](behavior/audit/reading-and-expiry.md) | AUD-9.1, AUD-9.2, AUD-9.3, AUD-9.4, AUD-9.5, AUD-9.6 |
+| AUD-5 | [`behavior/audit/chain-and-seals.md`](behavior/audit/chain-and-seals.md) | AUD-5.1, AUD-5.2, AUD-5.2a, AUD-5.2b, AUD-5.3, AUD-5.4 |
+| AUD-6 | [`behavior/audit/chain-and-seals.md`](behavior/audit/chain-and-seals.md) | AUD-6.1, AUD-6.2, AUD-6.3, AUD-6.4, AUD-6.5, AUD-6.6 |
+| AUD-7 | [`behavior/audit/chain-and-seals.md`](behavior/audit/chain-and-seals.md) | AUD-7.1, AUD-7.1a, AUD-7.2, AUD-7.3, AUD-7.4, AUD-7.5, AUD-7.6, AUD-7.7, AUD-7.8 |
+| AUD-8 | [`behavior/audit/reading-and-expiry.md`](behavior/audit/reading-and-expiry.md) | AUD-8.1, AUD-8.1a, AUD-8.2, AUD-8.2a, AUD-8.3, AUD-8.3a, AUD-8.3b, AUD-8.4, AUD-8.4a, AUD-8.5, AUD-8.5a, AUD-8.6, AUD-8.7, AUD-8.8, AUD-8.9 |
+| AUD-9 | [`behavior/audit/reading-and-expiry.md`](behavior/audit/reading-and-expiry.md) | AUD-9.1, AUD-9.2, AUD-9.3, AUD-9.4, AUD-9.5, AUD-9.6, AUD-9.7, AUD-9.8, AUD-9.9, AUD-9.10 |
 | CCH-1 | [`behavior/cache.md`](behavior/cache.md) | CCH-1.1, CCH-1.2, CCH-1.3, CCH-1.3a, CCH-1.4, CCH-1.5, CCH-1.6 |
 | CCH-2 | [`behavior/cache.md`](behavior/cache.md) | CCH-2.1, CCH-2.2, CCH-2.3, CCH-2.4, CCH-2.5, CCH-2.6 |
 | CCH-3 | [`behavior/cache.md`](behavior/cache.md) | CCH-3.1, CCH-3.2, CCH-3.3, CCH-3.4, CCH-3.5 |
@@ -124,13 +124,14 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | CCH-7 | [`behavior/cache.md`](behavior/cache.md) | CCH-7.1, CCH-7.2, CCH-7.3 |
 | CCH-8 | [`behavior/cache.md`](behavior/cache.md) | CCH-8.1, CCH-8.2 |
 | CCH-9 | [`behavior/cache.md`](behavior/cache.md) | CCH-9.1, CCH-9.2 |
-| CFS-1 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-1.1, CFS-1.2, CFS-1.3, CFS-1.4 |
+| CFS-1 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-1.1, CFS-1.2, CFS-1.3, CFS-1.4, CFS-1.5 |
 | CFS-2 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-2.1, CFS-2.2 |
-| CFS-3 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-3.1, CFS-3.2, CFS-3.3, CFS-3.4, CFS-3.5, CFS-3.6, CFS-3.7, CFS-3.8, CFS-3.9, CFS-3.10, CFS-3.11 |
-| CFS-4 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-4.1, CFS-4.2, CFS-4.3, CFS-4.4, CFS-4.5 |
+| CFS-3 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-3.1, CFS-3.2, CFS-3.3, CFS-3.4, CFS-3.5, CFS-3.6, CFS-3.7, CFS-3.8, CFS-3.9, CFS-3.10, CFS-3.11, CFS-3.12 |
+| CFS-4 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-4.1, CFS-4.2, CFS-4.3, CFS-4.4, CFS-4.5, CFS-4.6, CFS-4.7, CFS-4.8 |
 | CFS-5 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-5.1, CFS-5.2 |
 | CFS-6 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-6.1, CFS-6.2, CFS-6.3 |
-| CIN-1 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-1.1, CIN-1.2, CIN-1.3 |
+| CIN-1 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-1.1, CIN-1.2, CIN-1.3, CIN-1.4, CIN-1.5, CIN-1.6, CIN-1.7, CIN-1.8, CIN-1.9, CIN-1.10 |
+| CIN-2 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-2.1, CIN-2.2, CIN-2.3, CIN-2.4, CIN-2.5 |
 | CIN-3 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-3.1, CIN-3.2, CIN-3.3, CIN-3.4, CIN-3.5, CIN-3.6 |
 | CIN-4 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-4.1, CIN-4.2, CIN-4.3, CIN-4.4, CIN-4.5, CIN-4.6, CIN-4.7 |
 | CIN-5 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-5.1, CIN-5.2, CIN-5.3, CIN-5.4 |
@@ -175,7 +176,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | EXD-8 | [`executors/duckdb.md`](executors/duckdb.md) | EXD-8.1, EXD-8.2 |
 | FLU-1 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-1.0, FLU-1.1, FLU-1.2 |
 | FLU-3 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-3.1, FLU-3.2, FLU-3.3, FLU-3.4, FLU-3.5, FLU-3.6 |
-| FLU-4 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-4.1, FLU-4.2 |
+| FLU-4 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-4.1, FLU-4.2, FLU-4.3 |
 | FLU-5 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-5.1, FLU-5.2, FLU-5.3, FLU-5.4, FLU-5.5, FLU-5.6, FLU-5.7, FLU-5.8, FLU-5.9 |
 | FLU-6 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-6.1, FLU-6.2, FLU-6.3 |
 | FLU-7 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-7.1, FLU-7.2, FLU-7.3 |
@@ -183,10 +184,11 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | FLU-9 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-9.1, FLU-9.2 |
 | FLU-10 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-10.1, FLU-10.2 |
 | FLU-11 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-11.1, FLU-11.2, FLU-11.3, FLU-11.4 |
-| FLU-12 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-12.1, FLU-12.2, FLU-12.3, FLU-12.4, FLU-12.5, FLU-12.6, FLU-12.7, FLU-12.8, FLU-12.9 |
+| FLU-12 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-12.1, FLU-12.2, FLU-12.3, FLU-12.4, FLU-12.5, FLU-12.6, FLU-12.7, FLU-12.8, FLU-12.9, FLU-12.10, FLU-12.11, FLU-12.12 |
 | FLU-13 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-13.1, FLU-13.2, FLU-13.3, FLU-13.4, FLU-13.5, FLU-13.6, FLU-13.7, FLU-13.8 |
+| FLU-14 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-14.1, FLU-14.2, FLU-14.3, FLU-14.4, FLU-14.5, FLU-14.6 |
 | IDN-1 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-1.1, IDN-1.2, IDN-1.3, IDN-1.4, IDN-1.5, IDN-1.6, IDN-1.7, IDN-1.8 |
-| IDN-2 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-2.1, IDN-2.2, IDN-2.3, IDN-2.4, IDN-2.5, IDN-2.6, IDN-2.7 |
+| IDN-2 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-2.1, IDN-2.2, IDN-2.3, IDN-2.4, IDN-2.4a, IDN-2.4b, IDN-2.5, IDN-2.6, IDN-2.7 |
 | IDN-3 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-3.1, IDN-3.2, IDN-3.3, IDN-3.4, IDN-3.5, IDN-3.6, IDN-3.7, IDN-3.8, IDN-3.9, IDN-3.10, IDN-3.11, IDN-3.12 |
 | IDN-4 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-4.1, IDN-4.2, IDN-4.3, IDN-4.4, IDN-4.5, IDN-4.6 |
 | IDN-5 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-5.1, IDN-5.2, IDN-5.3 |
@@ -225,7 +227,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | MCP-6 | [`doors/mcp.md`](doors/mcp.md) | MCP-6.1, MCP-6.2, MCP-6.3, MCP-6.4 |
 | MCP-7 | [`doors/mcp.md`](doors/mcp.md) | MCP-7.1, MCP-7.2, MCP-7.3, MCP-7.4, MCP-7.5 |
 | OPS-1 | [`architecture/deployment.md`](architecture/deployment.md) | OPS-1.1, OPS-1.2, OPS-1.3, OPS-1.4, OPS-1.5, OPS-1.6 |
-| OPS-2 | [`architecture/storage.md`](architecture/storage.md) | OPS-2.1, OPS-2.2, OPS-2.3, OPS-2.4, OPS-2.5, OPS-2.6, OPS-2.7 |
+| OPS-2 | [`architecture/storage.md`](architecture/storage.md) | OPS-2.1, OPS-2.2, OPS-2.3, OPS-2.4, OPS-2.5, OPS-2.6, OPS-2.7, OPS-2.8, OPS-2.9, OPS-2.10, OPS-2.11, OPS-2.12, OPS-2.13 |
 | OPS-3 | [`architecture/storage.md`](architecture/storage.md) | OPS-3.1, OPS-3.2, OPS-3.3, OPS-3.4 |
 | OPS-4 | [`architecture/secrets-and-keys.md`](architecture/secrets-and-keys.md) | OPS-4.1, OPS-4.1a, OPS-4.2, OPS-4.3, OPS-4.3a, OPS-4.4 |
 | OPS-5 | [`architecture/observability.md`](architecture/observability.md) | OPS-5.1, OPS-5.2, OPS-5.3, OPS-5.4, OPS-5.5, OPS-5.6, OPS-5.7 |
@@ -260,7 +262,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | RDM-3 | [`roadmap.md`](roadmap.md) | RDM-3.1, RDM-3.2, RDM-3.3 |
 | RDM-4 | [`roadmap.md`](roadmap.md) | RDM-4.1, RDM-4.2, RDM-4.3, RDM-4.4 |
 | RDM-5 | [`roadmap.md`](roadmap.md) | RDM-5.1, RDM-5.2, RDM-5.3, RDM-5.4, RDM-5.5, RDM-5.6, RDM-5.7 |
-| RDM-8 | [`roadmap.md`](roadmap.md) | RDM-8.1, RDM-8.2, RDM-8.3, RDM-8.4, RDM-8.5, RDM-8.6, RDM-8.7, RDM-8.8, RDM-8.9, RDM-8.10, RDM-8.11 |
+| RDM-8 | [`roadmap.md`](roadmap.md) | RDM-8.1, RDM-8.2, RDM-8.3, RDM-8.4, RDM-8.5, RDM-8.6, RDM-8.7, RDM-8.8, RDM-8.9, RDM-8.10, RDM-8.11, RDM-8.12 |
 | REC-1 | [`behavior/request-path.md`](behavior/request-path.md) | REC-1.1, REC-1.2, REC-1.3, REC-1.4, REC-1.5, REC-1.6 |
 | REC-2 | [`behavior/request-path.md`](behavior/request-path.md) | REC-2.1, REC-2.2, REC-2.3, REC-2.4, REC-2.5, REC-2.6, REC-2.7, REC-2.8, REC-2.9 |
 | REC-3 | [`behavior/request-path.md`](behavior/request-path.md) | REC-3.1, REC-3.2, REC-3.3 |
@@ -294,6 +296,8 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | TEC-4 | [`engineering/technology.md`](engineering/technology.md) | TEC-4.1, TEC-4.2, TEC-4.3 |
 | TEC-5 | [`engineering/technology.md`](engineering/technology.md) | TEC-5.1, TEC-5.2, TEC-5.3, TEC-5.4 |
 | TEC-6 | [`engineering/technology.md`](engineering/technology.md) | TEC-6.1, TEC-6.2, TEC-6.3 |
+| THR-1 | [`architecture/threat-model.md`](architecture/threat-model.md) | THR-1.1, THR-1.2, THR-1.3, THR-1.4 |
+| THR-2 | [`architecture/threat-model.md`](architecture/threat-model.md) | THR-2.1, THR-2.2 |
 | TST-1 | [`engineering/testing.md`](engineering/testing.md) | TST-1.1, TST-1.2, TST-1.3, TST-1.4, TST-1.5, TST-1.6 |
-| TST-2 | [`engineering/testing.md`](engineering/testing.md) | TST-2.1, TST-2.2, TST-2.3, TST-2.4, TST-2.5, TST-2.6, TST-2.7, TST-2.8, TST-2.8a, TST-2.9, TST-2.10, TST-2.11, TST-2.12, TST-2.13, TST-2.14 |
+| TST-2 | [`engineering/testing.md`](engineering/testing.md) | TST-2.1, TST-2.2, TST-2.3, TST-2.4, TST-2.4a, TST-2.5, TST-2.6, TST-2.7, TST-2.8, TST-2.8a, TST-2.9, TST-2.10, TST-2.11, TST-2.12, TST-2.13, TST-2.14 |
 | TST-3 | [`engineering/testing.md`](engineering/testing.md) | TST-3.1, TST-3.2, TST-3.3, TST-3.4, TST-3.5, TST-3.6 |

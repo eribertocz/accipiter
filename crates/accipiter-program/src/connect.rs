@@ -85,21 +85,23 @@ pub fn report(lines: &[Line]) -> Outcome {
 }
 
 /// `issuer <id>` for each issuer, in the order of the configuration: reachable and with at least
-/// one usable key, fetched as `serve` fetches them (IDN-2.4, IDN-4.2). The test issuer of
-/// development mode has no address to reach and is not listed.
+/// one usable key, fetched as `serve` fetches them, with the operator's authorities (IDN-2.4,
+/// IDN-2.4a, IDN-4.2). A file of authorities that is not valid fails every issuer with
+/// `ACC_IDN_TRUST_BUNDLE_INVALID`. The test issuer of development mode has no address to reach
+/// and is not listed.
 pub fn issuer_lines(identity: &IdentitySettings) -> Vec<Line> {
     let unavailable = IdentityCause::KeysUnavailable.text();
-    let Ok(transport) = HyperTransport::new(identity.development_mode()) else {
-        return identity
-            .issuers()
-            .iter()
-            .map(|issuer| {
-                Line::new(
-                    format!("issuer {}", issuer.id().as_str()),
-                    Some(unavailable),
-                )
-            })
-            .collect();
+    let trust_bundle = identity.tls_trust_bundle();
+    let transport = match HyperTransport::new(identity.development_mode(), trust_bundle) {
+        Ok(transport) => transport,
+        Err(error) => {
+            let failure = error.startup_code().map_or(unavailable, StartupCode::text);
+            return identity
+                .issuers()
+                .iter()
+                .map(|issuer| Line::new(format!("issuer {}", issuer.id().as_str()), Some(failure)))
+                .collect();
+        }
     };
     issuer_reachability(identity, transport, SystemClock::new())
         .into_iter()
@@ -149,11 +151,11 @@ pub async fn target_lines(
 /// The data source `name`, read in `publication` (ADM-2.4a).
 fn source(publication: Option<&Publication>, name: &str) -> Checked {
     let readable = publication.is_some_and(|publication| {
-        accipiter_executor_duckdb::Publication::from_manifest(
+        let tables = accipiter_executor_duckdb::Publication::from_manifest(
             publication.manifest_id.as_str(),
             &publication.manifest(),
-        )
-        .is_some_and(|tables| check_source(&tables, name).is_ok())
+        );
+        check_source(&tables, name).is_ok()
     });
     (!readable).then_some(ErrorCode::ExdSourceUnavailable.text())
 }
@@ -179,6 +181,9 @@ fn secrets(configuration: &Configuration) -> Result<(), &'static str> {
     let code = |error: SecretError| secret_code(&error);
     secrets
         .signing_key(&configuration.startup.receipt_key)
+        .map_err(code)?;
+    secrets
+        .signing_key(&configuration.startup.seal_key)
         .map_err(code)?;
     secrets
         .s3_credentials(&configuration.mergus.credentials)

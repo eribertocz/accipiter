@@ -17,9 +17,11 @@ pub(crate) fn encode(bytes: &[u8]) -> String {
             ((second & 0x0f) << 2) | (third >> 6),
             third & 0x3f,
         ];
-        for sextet in &sextets[..=chunk.len()] {
-            text.push(char::from(ALPHABET[usize::from(*sextet)]));
-        }
+        let symbols = sextets
+            .iter()
+            .take(chunk.len() + 1)
+            .filter_map(|sextet| ALPHABET.get(usize::from(*sextet)));
+        text.extend(symbols.map(|symbol| char::from(*symbol)));
     }
     text
 }

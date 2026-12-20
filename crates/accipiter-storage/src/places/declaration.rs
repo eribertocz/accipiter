@@ -67,6 +67,21 @@ impl BucketName {
     }
 }
 
+/// The directory of the URL `file:///<absolute path>` of a local place (OPS-2.8), or `None`
+/// for any other text, a relative path included. On Windows the path starts with a drive
+/// letter: `file:///C:/data/accipiter`.
+#[must_use]
+pub fn local_path_from_url(url: &str) -> Option<PathBuf> {
+    let rest = url.strip_prefix("file://")?;
+    let text = if cfg!(windows) {
+        rest.strip_prefix('/')?
+    } else {
+        rest
+    };
+    let path = PathBuf::from(text);
+    (!text.is_empty() && path.is_absolute()).then_some(path)
+}
+
 /// Where a place is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlaceLocation {
@@ -77,7 +92,7 @@ pub enum PlaceLocation {
         /// The secret that holds the S3 credentials of this place (OPS-4.1a).
         credentials: SecretName,
     },
-    /// A local directory, which must exist.
+    /// A local directory, which must exist: `file:///<absolute path>` (OPS-2.8).
     Local {
         /// The directory.
         path: PathBuf,
@@ -193,6 +208,10 @@ pub struct StorageDeclaration {
     pub s3: Option<S3Endpoint>,
     /// `[storage.durable]`.
     pub durable: PlaceDeclaration,
+    /// `[storage.durable_expiry].credentials`: the secret of the credential of the expiry of the
+    /// audit log over the durable bucket, the only one that deletes there (OPS-2.2, AUD-9.9).
+    /// Unused for a local durable place.
+    pub durable_expiry: Option<SecretName>,
     /// `[storage.seals]`.
     pub seals: PlaceDeclaration,
     /// `[storage.work]`.
@@ -233,6 +252,27 @@ impl StorageDeclaration {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ops_2_8_a_local_place_is_a_file_url_with_an_absolute_path() {
+        let absolute = if cfg!(windows) {
+            ("file:///C:/data/durable", "C:/data/durable")
+        } else {
+            ("file:///data/durable", "/data/durable")
+        };
+        assert_eq!(
+            local_path_from_url(absolute.0),
+            Some(PathBuf::from(absolute.1))
+        );
+        for url in [
+            "file://data/durable",
+            "file://",
+            "/data/durable",
+            "s3://durable",
+        ] {
+            assert_eq!(local_path_from_url(url), None, "{url}");
+        }
+    }
 
     #[test]
     fn ops_2_1_the_s3_endpoint_is_https_outside_development_mode() {

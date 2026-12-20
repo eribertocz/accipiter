@@ -28,6 +28,10 @@
 //! closes without a response a connection whose handshake, headers or body are too slow, or
 //! that carries no request for too long (API-2.12).
 //!
+//! From 0.5.0 it also serves the reads of the audit log, each recorded before it is delivered
+//! (AUD-2.4): `POST /v1/audit/search`, `GET /v1/audit/mine`, `POST /v1/audit/verify` and
+//! `GET /v1/usage` (AUD-8.1a, AUD-8.2a, AUD-8.3a, AUD-8.5a).
+//!
 //! **An Arrow stream without its end-of-stream marker MUST be treated as invalid (API-3.8).** A
 //! result that fails after data was sent is cut without the marker and its connection aborted
 //! (API-3.7); a result whose receipt `GET /v1/receipts/{id}` does not give is invalid too
@@ -39,6 +43,7 @@ mod accept;
 mod activity;
 mod admin_models;
 mod arrow_stream;
+mod audit_reading;
 mod body;
 mod calendar;
 mod connections;

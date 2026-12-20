@@ -21,9 +21,11 @@ use accipiter_ports::{
 use accipiter_ports::{
     CancelledBy, FoundStatus, Ownership, RequestOwner, RequestStatus, RequestStatuses,
 };
+use accipiter_ports::{DroppedScope, GroupedRejection, Scope, SecurityEvent};
 use arrow::array::{Array, Int64Array, RecordBatch};
 use arrow::datatypes::DataType;
 
+pub use super::compiler::{Seen, TestCompiler};
 use super::{Pace, administrator, batch, identity};
 
 /// The plan document the compiler gives: its SQL must reach the executor unchanged.
@@ -43,6 +45,14 @@ impl TokenValidator for TestValidator {
             Ok(ValidatedIdentity {
                 identity: identity(),
                 events: Vec::new(),
+            })
+        } else if token.expose() == "ceiling" {
+            Ok(ValidatedIdentity {
+                identity: identity(),
+                events: vec![
+                    SecurityEvent::ScopeAboveCeiling(DroppedScope::Service(Scope::Admin)),
+                    SecurityEvent::ScopeAboveCeiling(DroppedScope::Foreign),
+                ],
             })
         } else if token.expose() == "admin" {
             Ok(ValidatedIdentity {
@@ -110,93 +120,6 @@ impl ActiveModels for TestModels {
     }
 }
 
-/// What the compiler received.
-#[derive(Debug, Clone)]
-pub struct Seen {
-    pub question: RequestForm,
-    pub time_zone: String,
-    pub reference_time: String,
-    pub subject: String,
-    pub roles: BTreeSet<String>,
-    pub model: String,
-    pub manifest: String,
-}
-
-/// A compiler that gives one plan of the column `n`, or a set failure.
-#[derive(Default)]
-pub struct TestCompiler {
-    pub failure: Mutex<Option<CompileFailure>>,
-    /// Outcomes taken one per compilation, before `failure`: a failure, or none.
-    pub sequence: Mutex<std::collections::VecDeque<Option<CompileFailure>>>,
-    pub seen: Mutex<Vec<Seen>>,
-    pub plan_limits: Mutex<PlanLimits>,
-    pub column_type: Mutex<Option<serde_json::Value>>,
-    /// Logical types of the column taken one per compilation, before `column_type`.
-    pub column_types: Mutex<std::collections::VecDeque<serde_json::Value>>,
-    pub data_source: Mutex<Option<String>>,
-    pub pace: Pace,
-}
-
-impl TestCompiler {
-    pub fn calls(&self) -> usize {
-        self.seen.lock().unwrap().len()
-    }
-}
-
-impl Compiler for TestCompiler {
-    fn compile(&self, request: &CompileRequest<'_>) -> Result<CompiledPlan, CompileFailure> {
-        self.pace.pass();
-        self.seen.lock().unwrap().push(Seen {
-            question: request.question.clone(),
-            time_zone: request.time_zone.to_owned(),
-            reference_time: request.reference_time.to_owned(),
-            subject: request.identity.menura_subject(),
-            roles: request.identity.roles.clone(),
-            model: request.model.version().as_str().to_owned(),
-            manifest: request.publication.manifest_id().as_str().to_owned(),
-        });
-        let next = self.sequence.lock().unwrap().pop_front();
-        let failure = next.unwrap_or_else(|| self.failure.lock().unwrap().clone());
-        if let Some(failure) = failure {
-            return Err(failure);
-        }
-        let next_type = self.column_types.lock().unwrap().pop_front();
-        let logical_type = next_type
-            .or_else(|| self.column_type.lock().unwrap().clone())
-            .unwrap_or_else(|| serde_json::json!({"kind": "integer", "bits": 64, "signed": true}));
-        Ok(CompiledPlan {
-            document: PlanDocument::new(PLAN_DOCUMENT.to_vec()),
-            facts: PlanFacts {
-                dialect: "test".to_owned(),
-                data_source: self
-                    .data_source
-                    .lock()
-                    .unwrap()
-                    .clone()
-                    .unwrap_or_else(|| "warehouse".to_owned()),
-                result_schema: vec![ResultColumn {
-                    name: "n".to_owned(),
-                    logical_type,
-                    nullable: false,
-                }],
-                limits: *self.plan_limits.lock().unwrap(),
-                plan_hash: "a".repeat(64),
-                cache_key: "b".repeat(64),
-                producer: "compiler 1.0.0".to_owned(),
-                warnings: vec!["WQRY-01".to_owned()],
-                tables_read: BTreeSet::from(["sales.orders".to_owned()]),
-                columns: vec![ColumnMeaning {
-                    name: "n".to_owned(),
-                    label: "Orders".to_owned(),
-                    description: "Number of orders".to_owned(),
-                }],
-                metrics: vec!["sales.n".to_owned()],
-                dimensions: Vec::new(),
-            },
-        })
-    }
-}
-
 /// What the test executor does.
 #[derive(Debug, Clone)]
 pub enum Behavior {
@@ -206,6 +129,8 @@ pub enum Behavior {
     Fail(Vec<Vec<i64>>, ExecutionFailure),
     /// Delivers one batch, then waits until it is cancelled.
     UntilCancelled,
+    /// Panics: an unexpected failure (ERR-1.9).
+    Panic,
 }
 
 /// An executor of the dialect `test` over `warehouse`.
@@ -264,15 +189,11 @@ impl Executor for TestExecutor {
         self.pace.pass();
         self.started_before_execution
             .store(self.audit.starts() > 0, Ordering::SeqCst);
-        self.documents
-            .lock()
-            .unwrap()
-            .push(execution.plan.document.bytes().to_vec());
+        let (document, manifest) = (execution.plan.document.bytes(), execution.publication);
+        self.documents.lock().unwrap().push(document.to_vec());
         self.limits.lock().unwrap().push(*execution.limits);
-        self.manifests
-            .lock()
-            .unwrap()
-            .push(execution.publication.manifest_id().as_str().to_owned());
+        let manifest = manifest.manifest_id().as_str().to_owned();
+        self.manifests.lock().unwrap().push(manifest);
         let next = self.sequence.lock().unwrap().pop_front();
         let behavior = next.unwrap_or_else(|| self.behavior.lock().unwrap().clone());
         match behavior {
@@ -296,6 +217,7 @@ impl Executor for TestExecutor {
                 self.cancelled.store(true, Ordering::SeqCst);
                 Err(ExecutionFailure::Cancelled)
             }
+            Behavior::Panic => panic!("disk /var/lib/accipiter/x.db is corrupt"),
         }
     }
 }
@@ -307,6 +229,8 @@ pub struct TestAudit {
     pub unavailable: AtomicBool,
     /// Unavailable from the first end record of a started request on.
     pub unavailable_at_end: AtomicBool,
+    /// The rejections counted per origin and minute (AUD-2.3).
+    pub grouped: Mutex<Vec<GroupedRejection>>,
 }
 
 impl TestAudit {
@@ -364,6 +288,11 @@ impl AuditTrail for TestAudit {
             })
         };
         Box::pin(async move { outcome })
+    }
+
+    fn count_rejection<'a>(&'a self, rejection: &'a GroupedRejection) -> PortFuture<'a, ()> {
+        self.grouped.lock().unwrap().push(rejection.clone());
+        Box::pin(std::future::ready(()))
     }
 }
 

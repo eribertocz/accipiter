@@ -149,7 +149,10 @@ impl FingerprintAccumulator {
 }
 
 fn hexadecimal_digit(nibble: u8) -> char {
-    char::from(b"0123456789abcdef"[usize::from(nibble & 0x0F)])
+    let digits = b"0123456789abcdef";
+    digits
+        .get(usize::from(nibble & 0x0F))
+        .map_or('0', |digit| char::from(*digit))
 }
 
 #[cfg(test)]

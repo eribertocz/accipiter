@@ -112,6 +112,7 @@ fn open_replica(name: &str) -> Places {
             },
             max_bytes,
         },
+        durable_expiry: None,
         seals: local("seals"),
         work: PlaceDeclaration {
             location: PlaceLocation::S3 {

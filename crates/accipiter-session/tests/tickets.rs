@@ -240,14 +240,35 @@ async fn ses_2_4_the_checks_run_in_their_order() {
 }
 
 #[tokio::test]
-async fn ses_2_2_ses_2_10_a_missing_claim_is_malformed() {
+async fn ses_2_2_ses_2_10_the_ticket_holds_each_content_and_no_roles_scopes_or_data() {
     let (durable, work, clock) = (Shared::default(), Shared::default(), clock());
     let replica = replica(&durable, &work, &clock, 1).await;
-    let ticket = replica.issue(&description(START)).await.unwrap().ticket;
-    let (header, payload, _) = parts(&ticket);
-    for claim in ["tz", "short"] {
+    let issued = replica.issue(&description(START)).await.unwrap();
+    let (header, payload, _) = parts(&issued.ticket);
+    let contents = [
+        ("jti", json!(issued.claims.session_id.as_str())),
+        ("sub", json!("u-1842")),
+        ("issuer_id", json!("corporate")),
+        ("env", json!("prod")),
+        ("model", json!("mh-4f2a")),
+        ("manifest", json!("m-2026-11-28-01")),
+        ("ref", json!("2026-11-28T08:00:00.000000-04:00")),
+        ("tz", json!("America/La_Paz")),
+        ("kind", json!("current")),
+        ("iat", json!(START)),
+        ("exp", json!(START + EIGHT_HOURS)),
+        ("short", json!(false)),
+    ];
+    for (claim, value) in &contents {
+        assert_eq!(&payload[claim], value, "{claim}");
+    }
+    let text = payload.to_string();
+    for absent in ["role", "scope", "attribute", "region", "sql", "rows"] {
+        assert!(!text.contains(absent), "{absent} in {text}");
+    }
+    for (claim, _) in contents.iter().chain([("iss", json!(null))].iter()) {
         let mut missing = payload.clone();
-        missing.as_object_mut().unwrap().remove(claim);
+        missing.as_object_mut().unwrap().remove(*claim);
         assert_eq!(
             check(&replica, &forge(&header, &missing, 1)).await,
             Err(invalid(TicketCause::Malformed)),

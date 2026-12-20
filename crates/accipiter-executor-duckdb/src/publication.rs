@@ -5,100 +5,29 @@ mod stated;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use accipiter_ports::UtcTimestamp;
+use accipiter_ports::{PinKind, PublishedTable, UtcTimestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::ducklake::{metadata_file, pinned_snapshot};
 use crate::failure::ExecutionError;
 use crate::secret::SecretText;
 
-/// The kind of the recipe of a table, `pin.kind` of the manifest (MG-REQ-0253.2).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PinKind {
-    /// `ducklake_snapshot`.
-    DucklakeSnapshot,
-    /// `iceberg_snapshot`.
-    IcebergSnapshot,
-    /// `delta_version`.
-    DeltaVersion,
-    /// `parquet_files`.
-    ParquetFiles,
-    /// `connect`.
-    Connect,
-    /// `clickhouse_table`: a table of another engine's executor.
-    OtherEngineTable,
-    /// `live`.
-    Live,
-}
-
-/// One table of the manifest, with what the executor reads of it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PublishedTable {
-    /// `physical`: the relation the plan names.
-    pub physical: String,
-    /// `engine`: the engine the table is read with.
-    pub engine: String,
-    /// `location`: where it is read from, without credentials.
-    pub location: String,
-    /// `encrypted`.
-    pub encrypted: bool,
-    /// `pin.kind`.
-    pub pin: PinKind,
-    /// `pin.snapshot_id`: the catalog version the table is pinned to (MG-REQ-0253.2).
-    pub snapshot_id: Option<String>,
-    /// `data_token`: the catalog version in which the table last changed (MG-REQ-0258).
-    pub data_token: Option<String>,
-    /// The `catalogs[]` entry the table belongs to, for a `DuckLake` table (EXD-4.5).
-    pub catalog: Option<DucklakeCatalog>,
-}
-
-impl PublishedTable {
-    /// A `live` table that is not encrypted, read with `engine` from `location`: it has no
-    /// snapshot, no data token and no catalog.
-    #[must_use]
-    pub const fn live(physical: String, engine: String, location: String) -> Self {
-        Self {
-            physical,
-            engine,
-            location,
-            encrypted: false,
-            pin: PinKind::Live,
-            snapshot_id: None,
-            data_token: None,
-            catalog: None,
+/// The paths the engine reads for `table`, without the prefix of an attach string: its location
+/// for a `live` table; the metadata file of its catalog and, when the manifest gives one, its data
+/// path for a `DuckLake` table (EXD-3.2, EXD-4.5).
+#[must_use]
+pub fn read_paths(table: &PublishedTable) -> Vec<&str> {
+    match (table.pin.kind, &table.catalog) {
+        (PinKind::DucklakeSnapshot, Some(catalog)) => {
+            let metadata = metadata_file(&catalog.location)
+                .map_or(catalog.location.as_str(), |(file, _)| file);
+            [Some(metadata), catalog.data_path.as_deref()]
+                .into_iter()
+                .flatten()
+                .collect()
         }
+        _ => vec![table.location.as_str()],
     }
-
-    /// The paths the engine reads for the table, without the prefix of an attach string: its
-    /// location for a `live` table; the metadata file of its catalog and, when the manifest
-    /// gives one, its data path for a `DuckLake` table (EXD-3.2, EXD-4.5).
-    #[must_use]
-    pub fn read_paths(&self) -> Vec<&str> {
-        match (&self.pin, &self.catalog) {
-            (PinKind::DucklakeSnapshot, Some(catalog)) => {
-                let metadata = metadata_file(&catalog.location)
-                    .map_or(catalog.location.as_str(), |(file, _)| file);
-                [Some(metadata), catalog.data_path.as_deref()]
-                    .into_iter()
-                    .flatten()
-                    .collect()
-            }
-            _ => vec![self.location.as_str()],
-        }
-    }
-}
-
-/// One `DuckLake` catalog of the manifest, an entry of `catalogs[]` (EXD-4.5, MG-REQ-0254.8).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DucklakeCatalog {
-    /// `engine`.
-    pub engine: String,
-    /// `location`: the attach string of the metadata catalog, without credentials.
-    pub location: String,
-    /// `snapshot_id`: the catalog version of the publication, decimal digits (MG-REQ-0253.7).
-    pub snapshot_id: String,
-    /// `data_path`: the directory or prefix of its data files, when the manifest gives one.
-    pub data_path: Option<String>,
 }
 
 /// The adopted publication: its identifier, the end of its rollback window and its tables.
@@ -239,7 +168,7 @@ fn add_other_tables(
     let other_tables = publication
         .tables
         .iter()
-        .filter(|table| table.pin == PinKind::Live && !sources.contains(&table.physical));
+        .filter(|table| table.pin.kind == PinKind::Live && !sources.contains(&table.physical));
     for table in other_tables {
         let Ok(mut database) = database_of(table, data_source, keys) else {
             continue;
@@ -273,7 +202,7 @@ fn database_of(
     data_source: &str,
     keys: &dyn SourceKeys,
 ) -> Result<AttachedDatabase, ExecutionError> {
-    let pinned = match (table.pin, table.engine.as_str()) {
+    let pinned = match (table.pin.kind, table.engine.as_str()) {
         (PinKind::Live, "duckdb") => None,
         (PinKind::DucklakeSnapshot, "ducklake") => Some(pinned_snapshot(table)?),
         _ => return Err(ExecutionError::PinKindUnsupported),

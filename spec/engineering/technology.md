@@ -55,11 +55,13 @@ lock file of the repository is the source of truth.
 | In-memory cache | `moka` | 0.12 | moka-rs organization; used by crates.io | Yes, by wide use |
 | Observability | `tracing` | 0.1 | Tokio project | Yes |
 | HTTP server and client | `hyper`, `hyper-util`, `http` | 1.x, 0.1, 1.x | Hyperium project | Yes |
-| TLS for the server and the HTTPS client | `tokio-rustls`, `hyper-rustls`, `rustls-pki-types` | 0.26, 0.27, 1.x | rustls organization | Yes |
+| TLS for the server and the HTTPS client | `tokio-rustls`, `hyper-rustls`, `rustls-pki-types`, `rustls-native-certs` | 0.26, 0.27, 1.x, 0.8 | rustls organization | Yes |
 | Observability | `opentelemetry`, `opentelemetry_sdk`, `opentelemetry-otlp` (without default features; `http-proto`, `trace`, `metrics`, `logs`; its HTTP client is Accipiter's `hyper` client), `opentelemetry-http` (only for its `HttpClient` trait, without default features) | 0.32 | OpenTelemetry (CNCF) | Yes, with a note (TEC-3.4) |
 | Serialization and configuration | `serde`, `serde_json`, `toml` | 1.x | Long-standing ecosystem maintainers | Yes, by wide use |
 | Identifiers | `uuid` (version 7) | 1.x | uuid-rs organization | Yes, by wide use |
+| Formats of RFC 3161 time stamps (AUD-7.5) and the basic constraints of the authorities of `tls_trust_bundle` (IDN-2.4a), reading and writing DER only; no cryptography | `der`, `x509-cert`, `cms` | 0.7, 0.2, 0.2 | RustCrypto organization | Yes |
 | Windows system calls (the access control list of OPS-4.1 only, Windows targets only) | `windows-sys` | 0.61 | Microsoft | Yes |
+| Property tests (ENG-5.6), in tests only | `proptest` | 1.x | proptest-rs organization | Yes, by wide use |
 
 - **TEC-3.1.** All cryptography goes through `aws-lc-rs`, TLS included. Two cryptographic libraries are never mixed.
 - **TEC-3.2.** **`tonic`.** Its project accepts no new features in its core while it prepares an official gRPC implementation for Rust, and keeps fixing security defects. Accipiter uses it because `arrow-flight` depends on it, and follows `arrow-flight` when that changes.

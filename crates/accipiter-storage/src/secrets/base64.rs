@@ -61,7 +61,9 @@ fn unpadded(text: &[u8], encoding: Encoding) -> Option<&[u8]> {
             }
             let end = text.len() - text.iter().rev().take_while(|&&c| c == b'=').count();
             let padding = text.len() - end;
-            (padding <= 2 && (padding == 0 || !end.is_multiple_of(4))).then(|| &text[..end])
+            (padding <= 2 && (padding == 0 || !end.is_multiple_of(4)))
+                .then(|| text.get(..end))
+                .flatten()
         }
     }
 }

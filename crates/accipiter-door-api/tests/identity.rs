@@ -410,3 +410,54 @@ fn idn_10_1_an_invalid_proof_answers_as_an_invalid_token() {
     let reply = door.send(request("GET", "/v1/requests/abc", &headers, ""));
     assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
 }
+
+#[test]
+fn idn_1_2_nothing_is_compiled_read_or_told_before_the_token_is_validated() {
+    let door = Harness::start(Mode::Direct);
+    let untyped = [("content-type", "text/plain")];
+    let reply = door.send(request("POST", "/v1/query?x=1", &untyped, "x"));
+    assert_eq!(
+        reply.code(),
+        "ACC_IDN_TOKEN_MISSING",
+        "the token is the first stage"
+    );
+    let question = r#"{"contract": "accipiter.request", "contract_version": "1.0.0",
+        "query": {"metrics": ["sales.n"]}, "result_format": "json"}"#;
+    for token in ["forged", FORGED_SIGNATURE, OTHER_AUDIENCE] {
+        let headers = [
+            ("authorization", bearer(token)),
+            ("content-type", "application/json".to_owned()),
+        ];
+        let headers: Vec<(&str, &str)> = headers.iter().map(|(n, v)| (*n, v.as_str())).collect();
+        for (method, path, body) in [
+            ("POST", "/v1/query", question),
+            ("GET", "/v1/openapi.json", ""),
+            (
+                "GET",
+                "/v1/receipts/0193a1b0-1111-7222-8333-444455556666",
+                "",
+            ),
+            ("GET", "/v1/sessions/current", ""),
+        ] {
+            let reply = door.send(request(method, path, &headers, body));
+            assert_eq!(reply.status, StatusCode::UNAUTHORIZED, "{method} {path}");
+            let shown = String::from_utf8_lossy(&reply.body).into_owned();
+            for hidden in ["aaaaaaaa", "sales", "orders", "warehouse"] {
+                assert!(!shown.contains(hidden), "{method} {path}: {shown}");
+            }
+        }
+    }
+    assert_eq!(
+        door.data.reads.counts(),
+        [0, 0, 0],
+        "no model read, no catalog read, no compilation"
+    );
+    assert_eq!(
+        door.data
+            .executor
+            .executions
+            .load(std::sync::atomic::Ordering::SeqCst),
+        0,
+        "no read of the data store"
+    );
+}

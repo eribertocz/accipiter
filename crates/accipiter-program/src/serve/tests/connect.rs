@@ -187,3 +187,25 @@ fn adm_2_4a_unsafe_permissions_of_the_secrets_store_are_reported() {
     let secrets = lines.iter().find(|line| line.target == "secrets").unwrap();
     assert!(secrets.failure.is_some());
 }
+
+#[test]
+fn aud_7_2_the_seal_signing_key_is_one_of_the_secrets_checked() {
+    let configuration = configuration("connect-seal-key", super::DEVELOPMENT);
+    with_mergus_credentials(&configuration);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let secrets = |configuration: &Configuration| {
+        let lines = runtime.block_on(target_lines(configuration, None));
+        lines
+            .into_iter()
+            .find(|line| line.target == "secrets")
+            .unwrap()
+            .failure
+    };
+    assert_eq!(secrets(&configuration), None);
+    let directory = configuration.secrets_directory.clone().unwrap();
+    std::fs::remove_file(directory.join("accipiter_audit_seal_key")).unwrap();
+    assert_eq!(secrets(&configuration), Some("ACC_OPS_SECRET_INVALID"));
+}

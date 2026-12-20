@@ -4,11 +4,12 @@
 //!
 //! What 0.3.1 writes and 0.4.0 reads, and back: the receipts kept for `GET /v1/receipts/{id}`
 //! (API-4.2), the receipt key history `receipt-keys/` (RCP-4.3), the model registry (ADM-3) and
-//! the audit log. Neither version writes a seal or a period key nor verifies a chain, which
-//! arrive with `audit verify` in 0.5.0, so for the audit log the test checks what the two
-//! versions share today: both chains stay intact side by side in the durable place, every
-//! record of both follows the `accipiter.audit_record` contract, and each query has its start
-//! and end records. The 0.3.1 replica answers `ACC_NOT_YET_AVAILABLE` to the session routes and
+//! the audit log. For the audit log the test checks what the two versions share: both chains
+//! stay intact side by side in the durable place, every record of both follows the
+//! `accipiter.audit_record` contract, and each query has its start and end records; and, from
+//! 0.5.0, the verification of the whole log with the public seal keys of `seal-keys/` finds no
+//! discrepancy across the upgrade (AUD-8.3a, AUD-6.5). The earlier version writes one record per object and this one a group per
+//! object; both are read record by record, a single record as a group of one (AUD-6.5). The 0.3.1 replica answers `ACC_NOT_YET_AVAILABLE` to the session routes and
 //! to a query with a ticket in `session`, which is expected (ADM-8.3).
 //!
 //! The previous version is 0.3.1, the release that shipped the 0.3 line: the release of
@@ -115,7 +116,13 @@ impl Run {
     fn client_secrets(&self) -> PathBuf {
         let directory = self.root.join("client");
         std::fs::create_dir_all(&directory).unwrap();
-        write_secrets(&directory, &[("storage", &stores::store_credentials())])
+        write_secrets(
+            &directory,
+            &[
+                ("storage", &stores::store_credentials()),
+                ("storage_seals", &stores::seals_credentials()),
+            ],
+        )
     }
 
     fn shared(&self) -> Shared<'_> {
@@ -533,4 +540,9 @@ fn adm_8_3_tst_2_14_replicas_of_0_3_1_and_0_4_0_read_what_the_other_writes() {
         (&by_current, 1),
     ];
     assert_audit_log(&earlier, &later, &queries);
+    let verification = stores::verify_audit(&run.client_secrets(), &run.root);
+    assert_eq!(
+        verification.discrepancy, None,
+        "the chains verify across the upgrade"
+    );
 }

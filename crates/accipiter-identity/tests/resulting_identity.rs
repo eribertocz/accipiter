@@ -264,19 +264,20 @@ fn idn_7_7_grant_authenticated_to_all_is_false() {
 
 #[test]
 fn idn_7_8_the_security_context_is_built_on_every_request() {
-    let token = AccessToken::new(company_token(&claims_with(&json!({"zone": "north"}))));
-    let first = validator().validate(&token, None, at(NOW)).unwrap();
-    let changed = JwtValidator::new(settings(), accipiter_identity::StaticKeySource::new());
-    assert!(changed.validate(&token, None, at(NOW)).is_err());
-    assert_eq!(validator().validate(&token, None, at(NOW)).unwrap(), first);
-}
-
-#[test]
-fn idn_5_2_an_identity_is_not_reused_without_validating_again() {
-    let token = AccessToken::new(company_token(&claims()));
     let validator = validator();
-    assert!(validator.validate(&token, None, at(NOW)).is_ok());
-    assert!(validator.validate(&token, None, at(NOW + 3600)).is_err());
+    let north = AccessToken::new(company_token(&claims_with(&json!({
+        "zone": "north", "realm_access": {"roles": ["bi-analyst"]}
+    }))));
+    let plain = AccessToken::new(company_token(&claims()));
+    let first = validator.validate(&north, None, at(NOW)).unwrap().identity;
+    assert!(!first.attributes.is_empty() && !first.roles.is_empty());
+    let other = validator.validate(&plain, None, at(NOW)).unwrap().identity;
+    assert!(
+        other.attributes.is_empty() && other.roles.is_empty(),
+        "nothing is kept from the request before"
+    );
+    let again = validator.validate(&north, None, at(NOW)).unwrap().identity;
+    assert_eq!(again, first);
 }
 
 #[test]
@@ -457,4 +458,56 @@ fn idn_8_5_an_agent_token_is_validated_like_any_other_and_records_the_actor() {
     let identity = validate(&company_token(&claims)).unwrap().identity;
     assert_eq!(identity.subject.as_str(), "alice");
     assert_eq!(identity.actor.as_deref(), Some("agent-7"));
+}
+
+/// Keys that a test can take away, as a rotation would, and that count their reads.
+struct RemovableKeys(
+    std::sync::Mutex<Option<accipiter_identity::StaticKeySource>>,
+    std::sync::atomic::AtomicUsize,
+);
+
+impl accipiter_identity::KeySource for RemovableKeys {
+    fn keys(
+        &self,
+        issuer: &accipiter_ports::IssuerId,
+    ) -> Result<std::sync::Arc<accipiter_identity::KeySet>, accipiter_identity::KeysUnavailable>
+    {
+        self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.0
+            .lock()
+            .unwrap()
+            .as_ref()
+            .ok_or(accipiter_identity::KeysUnavailable)?
+            .keys(issuer)
+    }
+}
+
+#[test]
+fn idn_5_2_an_identity_is_not_reused_without_validating_again() {
+    let token = AccessToken::new(company_token(&claims()));
+    let keys = RemovableKeys(
+        std::sync::Mutex::new(Some(keys())),
+        std::sync::atomic::AtomicUsize::new(0),
+    );
+    let validator = JwtValidator::new(settings(), keys);
+    let first = validator.validate(&token, None, at(NOW)).unwrap();
+    assert_eq!(validator.validate(&token, None, at(NOW)).unwrap(), first);
+    assert_eq!(
+        validator
+            .key_source()
+            .1
+            .load(std::sync::atomic::Ordering::SeqCst),
+        2,
+        "the signature is verified again; no result is kept"
+    );
+    *validator.key_source().0.lock().unwrap() = None;
+    assert_eq!(
+        validator.validate(&token, None, at(NOW)),
+        Err(IdentityRejection::KeysUnavailable),
+        "the identity validated before is not reused"
+    );
+    assert_eq!(
+        self::validator().validate(&token, None, at(NOW + 3600)),
+        Err(IdentityRejection::TokenExpired)
+    );
 }

@@ -3,11 +3,10 @@
 //! `accipiter-audit` and `accipiter-receipt` over a local durable place, from the request to the
 //! signed receipt and its status (REC-1.1, REC-11, RCP-1.1, API-6.1); what the places hold after
 //! it, and what two replicas give (OPS-2.4, OPS-2.5, OPS-3.2); the time of each stage in the end
-//! record (AUD-3.1); and the real dependencies that `/readyz` asks (API-9.2).
-//!
-//! The model, its catalog documents and its data are the Menura conformance model
-//! `cat-state-valid-001` at the commit of TEC-3 (TST-3.5); nothing of them is copied here. Without
-//! them, or without the worker binary, the test prints one skip line, or fails when `CI` is set.
+//! record (AUD-3.1); and the real dependencies that `/readyz` asks (API-9.2). The model, its
+//! catalog documents and its data are the Menura conformance model `cat-state-valid-001` at the
+//! commit of TEC-3 (TST-3.5), never copied here; without them, or without the worker binary, the
+//! test prints one skip line, or fails when `CI` is set.
 
 #![cfg(test)]
 mod common;
@@ -19,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use accipiter_audit::AuditLog;
+use accipiter_audit::{AuditLog, MasterKey, Sealing};
 use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_contracts::stage_one::{RequestSizeLimit, check_request};
@@ -173,6 +172,7 @@ fn places(root: &Path) -> &'static Places {
     let declaration = StorageDeclaration {
         s3: None,
         durable: local("durable"),
+        durable_expiry: None,
         seals: local("seals"),
         work: local("work"),
         local_temporary: LocalDeclaration {
@@ -328,15 +328,13 @@ fn receipts(
 /// The request path of one replica over the real components.
 fn query_path(model: &Path, program: PathBuf, root: &Path) -> QueryPath {
     let places = places(root);
-    let data = new_directory(root, "data");
-    let publication = adopted_publication(model, tables(model, &data));
+    let publication = adopted_publication(model, tables(model, &new_directory(root, "data")));
     let registry = Arc::new(registry(places, model, &publication));
-    let audit = AuditLog::new(
-        places.durable(),
-        SystemClock::new(),
-        &SystemRandomness::new(),
-    )
-    .unwrap();
+    let sealing = Sealing::new(
+        MasterKey::new([0x5a; 32]),
+        Arc::new(SystemRandomness::new()),
+    );
+    let audit = AuditLog::new(places.durable(), SystemClock::new(), sealing).unwrap();
     block_on(audit.start()).unwrap();
     let identity_stage = RequestPath::new(Components {
         clock: Arc::new(SystemClock::new()),
@@ -357,6 +355,7 @@ fn query_path(model: &Path, program: PathBuf, root: &Path) -> QueryPath {
             executors: vec![Arc::new(executor(program, root))],
             receipts: Arc::new(receipts(places)),
             audit: Arc::new(audit),
+            audit_reader: common::audit_reader(places),
             kept_receipts: Arc::new(DurableReceipts::new(places.durable())),
             statuses: Arc::new(DurableRequestStatuses::new(places.durable())),
             sessions: Arc::new(common::NoSessions),
@@ -425,7 +424,7 @@ fn run(path: &QueryPath, body: &[u8]) -> Vec<ResultItem> {
     })
 }
 
-/// Every file under `directory`, with its content.
+/// Every file under `directory`, with its content, but the lock of OPS-2.9, which is no object.
 fn stored_files(directory: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     let mut found = Vec::new();
     let mut pending = vec![directory.to_path_buf()];
@@ -434,7 +433,7 @@ fn stored_files(directory: &Path) -> Vec<(PathBuf, Vec<u8>)> {
             let path = entry.unwrap().path();
             if path.is_dir() {
                 pending.push(path);
-            } else {
+            } else if !path.ends_with("_accipiter/lock") {
                 let content = fs::read(&path).unwrap();
                 found.push((path, content));
             }
@@ -443,11 +442,17 @@ fn stored_files(directory: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     found
 }
 
-/// The `request` end records of the audit log of the replica under `root`.
+/// The `request` end records of the audit log of the replica under `root`. Each object is a
+/// group, the array of its records (AUD-6.5).
 fn end_records(root: &Path) -> Vec<serde_json::Value> {
     stored_files(&root.join("durable/audit"))
         .into_iter()
-        .map(|(_, content)| serde_json::from_slice::<serde_json::Value>(&content).unwrap())
+        .flat_map(|(_, content)| {
+            match serde_json::from_slice::<serde_json::Value>(&content).unwrap() {
+                serde_json::Value::Array(group) => group,
+                other => panic!("an audit object is a group: {other}"),
+            }
+        })
         .filter(|record| record["kind"] == "request" && record["phase"] == "end")
         .collect()
 }
@@ -459,7 +464,7 @@ fn fresh_root(test: &str) -> PathBuf {
 }
 
 #[test]
-fn ops_2_4_no_object_of_any_place_holds_a_result_value() {
+fn ops_2_4_no_object_of_any_place_holds_a_result_value_or_the_sealed_request() {
     let (Some(model), Some(program)) = (conformance_model(), worker_program()) else {
         return;
     };
@@ -471,15 +476,18 @@ fn ops_2_4_no_object_of_any_place_holds_a_result_value() {
             matches!(items.last(), Some(ResultItem::Receipt(_))),
             "{items:?}"
         );
-        assert!(
-            format!("{items:?}").contains("CLOSED"),
-            "the value is in the result"
-        );
+        let shown = |item: &ResultItem| match item {
+            ResultItem::Batch(batch) => format!("{batch:?}").contains("CLOSED"),
+            _ => false,
+        };
+        assert!(items.iter().any(shown), "the value is in the result");
     }
-    for place in ["durable", "seals", "work"] {
-        for (file, content) in stored_files(&root.join(place)) {
-            let found = content.windows(6).any(|window| window == b"CLOSED");
-            assert!(!found, "{} holds a result value", file.display());
+    let business: [&[u8]; 2] = [b"CLOSED", br#""alias":"total_amount""#];
+    let places = ["durable", "seals", "work"].map(|place| stored_files(&root.join(place)));
+    for (file, content) in places.into_iter().flatten() {
+        for value in business {
+            let found = content.windows(value.len()).any(|window| window == value);
+            assert!(!found, "{} holds a result or the request", file.display());
         }
     }
 }
@@ -554,12 +562,11 @@ fn api_9_2_the_real_dependencies_answer_the_background_check() {
     };
     let root = fresh_root("readiness");
     let places = places(&root);
-    let audit = AuditLog::new(
-        places.durable(),
-        SystemClock::new(),
-        &SystemRandomness::new(),
-    )
-    .unwrap();
+    let sealing = Sealing::new(
+        MasterKey::new([0x5a; 32]),
+        Arc::new(SystemRandomness::new()),
+    );
+    let audit = AuditLog::new(places.durable(), SystemClock::new(), sealing).unwrap();
     let pool = worker_pool(program, &root);
     let durable = StoreReadiness::new(places.durable());
     assert!(

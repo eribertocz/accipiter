@@ -1,13 +1,17 @@
 //! What the request path, the executors and the receipt read of a manifest already checked
 //! against schema v1: the end of its rollback window and, per table, its logical name, where and
 //! how it is read, with its versions, its catalog, its freshness and its health (MG-REQ-0253 to
-//! MG-REQ-0259, EXD-4, RCP-2.3 to RCP-2.5a).
+//! MG-REQ-0259, EXD-4, RCP-2.3 to RCP-2.5a), and the personal columns each table declares in
+//! its member `pii` (MG-REQ-1037, AUD-4.5).
 
-use accipiter_ports::{PublishedCatalog, PublishedTable, UtcTimestamp};
+use accipiter_ports::{
+    PersonalColumns, PinKind, PublishedCatalog, PublishedTable, TableHealth, TablePin,
+    TableVersion, UtcTimestamp,
+};
 use serde_json::Value;
 
-/// The tables of `manifest`, in its order, as it states them; `None` when one does not have the
-/// form of schema v1.
+/// The tables of `manifest`, in its order, as it states them, their pin and health parsed once
+/// here for the executors and the receipt; `None` when one does not have the form of schema v1.
 pub(super) fn tables(manifest: &Value) -> Option<Vec<PublishedTable>> {
     let catalogs = catalogs(manifest)?;
     manifest
@@ -16,6 +20,26 @@ pub(super) fn tables(manifest: &Value) -> Option<Vec<PublishedTable>> {
         .iter()
         .map(|table| table_of(table, &catalogs))
         .collect()
+}
+
+/// The personal columns of `manifest`: for each table, by its `physical`, every column its
+/// member `pii` lists, whatever its labels; a table without `pii` has none (MG-REQ-1037.1,
+/// AUD-4.5). `None` when a table does not have the form of schema v1.
+pub(super) fn personal_columns(manifest: &Value) -> Option<PersonalColumns> {
+    let mut columns = PersonalColumns::new();
+    for table in manifest.get("tables")?.as_array()? {
+        let physical = table.get("physical")?.as_str()?;
+        let listed = match table.get("pii") {
+            None => Vec::new(),
+            Some(entries) => entries
+                .as_array()?
+                .iter()
+                .map(|entry| entry.get("column")?.as_str().map(str::to_owned))
+                .collect::<Option<Vec<_>>>()?,
+        };
+        columns.add_table(physical, listed);
+    }
+    Some(columns)
 }
 
 /// The table `table`, with the entry of `catalogs` whose `location` is its own, when exactly one
@@ -41,14 +65,18 @@ fn table_of(table: &Value, catalogs: &[PublishedCatalog]) -> Option<PublishedTab
         engine: text(&["engine"])?,
         location,
         encrypted: table.get("encrypted")?.as_bool()?,
-        pin_kind: text(&["pin", "kind"])?,
-        snapshot_id: text(&["pin", "snapshot_id"]),
-        data_token: text(&["data_token"]),
-        live: table.get("live").and_then(Value::as_bool) == Some(true),
+        pin: TablePin {
+            kind: PinKind::from_text(&text(&["pin", "kind"])?)?,
+            snapshot_id: text(&["pin", "snapshot_id"]),
+            version: TableVersion::from_manifest(
+                table.get("live").and_then(Value::as_bool) == Some(true),
+                text(&["data_token"]),
+            ),
+        },
         catalog,
         data_as_of: text(&["freshness", "data_as_of"]),
         fresh: text(&["freshness", "fresh"]),
-        health: text(&["health", "status"])?,
+        health: TableHealth::from_text(&text(&["health", "status"])?)?,
     })
 }
 
@@ -177,16 +205,34 @@ mod tests {
                 engine: "duckdb".to_owned(),
                 location: "/data/shop.duckdb".to_owned(),
                 encrypted: false,
-                pin_kind: "live".to_owned(),
-                snapshot_id: None,
-                data_token: None,
-                live: true,
+                pin: TablePin::live(),
                 catalog: None,
                 data_as_of: Some("2026-11-28T05:40:00Z".to_owned()),
                 fresh: Some("6h".to_owned()),
-                health: "stale".to_owned(),
+                health: TableHealth::Stale,
             }])
         );
+    }
+
+    #[test]
+    fn aud_4_5_every_column_of_pii_is_personal_whatever_its_labels() {
+        let manifest = json!({"catalogs": [], "tables": [
+            table("x", &json!({"physical": "gold.orders", "pii": [
+                {"column": "email", "labels": ["pii"]},
+                {"column": "tax_id", "labels": ["pseudonymized"]},
+                {"column": "\"Phone\"", "labels": ["pii", "pseudonymized"]}]})),
+            table("y", &json!({"physical": "gold.events"}))
+        ]});
+        let columns = personal_columns(&manifest).unwrap();
+        let orders: Vec<&str> = columns
+            .of_table("gold.orders")
+            .unwrap()
+            .iter()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(orders, ["\"Phone\"", "email", "tax_id"]);
+        assert!(columns.of_table("gold.events").unwrap().is_empty());
+        assert_eq!(columns.of_table("gold.other"), None);
     }
 
     #[test]
@@ -208,8 +254,8 @@ mod tests {
                        versioned("ducklake:/lake/c.ducklake"), versioned("ducklake:/lake/d.ducklake")]
         });
         let read = tables(&manifest).unwrap();
-        assert_eq!(read[0].snapshot_id.as_deref(), Some("5"));
-        assert_eq!(read[0].data_token.as_deref(), Some("3"));
+        assert_eq!(read[0].pin.snapshot_id.as_deref(), Some("5"));
+        assert_eq!(read[0].version(), Some("3"));
         assert_eq!(
             read[0].catalog,
             Some(PublishedCatalog {
@@ -261,5 +307,29 @@ mod tests {
             "engine": "duckdb", "location": "x", "encrypted": false, "pin": {"kind": "live"},
             "health": {"status": "healthy"}}]});
         assert_eq!(tables(&without_name), None);
+    }
+
+    #[test]
+    fn ses_5_1_a_pinned_table_without_a_data_token_is_read_once_as_a_live_table() {
+        let pinned = table(
+            "x",
+            &json!({"live": false, "pin": {"kind": "ducklake_snapshot", "snapshot_id": "5"}}),
+        );
+        let read = tables(&json!({ "catalogs": [], "tables": [pinned] })).unwrap();
+        assert_eq!(read[0].pin.kind, PinKind::DucklakeSnapshot);
+        assert_eq!(read[0].pin.snapshot_id.as_deref(), Some("5"));
+        assert_eq!(read[0].pin.version, TableVersion::Live);
+        assert!(read[0].is_live_table());
+    }
+
+    #[test]
+    fn ses_6_2_a_pin_kind_or_a_health_outside_schema_v1_is_not_read() {
+        for extra in [
+            json!({"pin": {"kind": "snapshot"}}),
+            json!({"health": {"status": "unknown"}}),
+        ] {
+            let manifest = json!({ "catalogs": [], "tables": [table("x", &extra)] });
+            assert_eq!(tables(&manifest), None, "{extra}");
+        }
     }
 }

@@ -14,6 +14,12 @@ on:
 permissions:
   contents: read
 
+# A newer commit of a pull request cancels the run of the older one; on `main` a started run goes
+# on and only the newest push waits (CIN-1.4).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   CARGO_TERM_COLOR: never
   # Exact version of the tool the check runs (TEC-5.1). The Rust toolchain comes from
@@ -25,8 +31,33 @@ defaults:
     shell: bash
 
 jobs:
+  # Which code checks run, one output per check: on a pull request that changes only
+  # specification files, only the checks that read them run (CIN-1.5, CIN-1.6). Every code check
+  # is skipped on its own output and still reports under its own name: a job by a job-level `if:`;
+  # a matrix job, whose matrix a job-level `if:` would never expand, by an `if:` on each of its
+  # steps. The full history is fetched so that the base commit of a pull request is there to
+  # compare with.
+  changes:
+    name: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      openapi: ${{ steps.decide.outputs.openapi }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Decide
+        id: decide
+        run: python3 scripts/ci/changes.py
+
   openapi:
     name: openapi
+    needs: changes
+    if: needs.changes.outputs.openapi == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -53,14 +84,14 @@ jobs:
           "${RUNNER_TEMP}/openapi/bin/pip" install --require-hashes --no-deps -r scripts/ci/requirements.txt
           echo "${RUNNER_TEMP}/openapi/bin" >> "${GITHUB_PATH}"
       # The build directory is never cached: cargo can take its stale artifacts as fresh (CIN-1.2).
-      - name: Cache the cargo registry
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # The compiled third-party dependencies and the cargo registry, never the crates of the
+      # workspace, keyed by the job, the platform, `rust-toolchain.toml` and `Cargo.lock`. Only
+      # `main` writes the cache; a pull request only reads it (CIN-1.8). The tools are cached apart.
+      - name: Cache the compiled dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: registry-${{ runner.os }}-${{ runner.arch }}-openapi-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          cache-bin: "false"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # A pull request compares with its base branch; a push to main, with the commit it replaced.
       - name: Run the check
         env:

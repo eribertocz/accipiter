@@ -6,6 +6,7 @@ The closed list of alarm types (ADM-6.3). An alarm carries no business data.
 
 | Alarm type | Raised by |
 |---|---|
+| `audit_expiry_failed` | AUD-9.9 |
 | `audit_forward_failed` | AUD-8.6 |
 | `audit_integrity_broken` | AUD-8.3 |
 | `audit_seal_delayed` | AUD-7.4 |
@@ -23,6 +24,8 @@ The closed list of alarm types (ADM-6.3). An alarm carries no business data.
 | `repeat_mismatch` | ADM-5.5 |
 | `result_schema_mismatch` | REC-8.5 |
 | `scope_above_ceiling` | IDN-6.3 |
+| `seal_copy_failed` | OPS-2.12 |
+| `seal_timestamp_failed` | AUD-7.8 |
 | `source_circuit_open` | LIM-9.6 |
 | `source_not_read_only` | EXC-1.3 |
 | `storage_near_full` | OPS-2.6 |

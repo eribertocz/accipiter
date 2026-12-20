@@ -87,7 +87,8 @@ pin-extension file platform:
 format:
     @{{run}} format "cargo fmt --all --check"
 
-# Lints as errors (ENG-3.2 to ENG-3.5, TEC-1.4), and actions pinned by full hash (CIN-1.3).
+# Lints as errors (ENG-3.2 to ENG-3.5, TEC-1.4), and the workflow checks: actions pinned by full
+# hash (CIN-1.3), superseded runs cancelled (CIN-1.4), caches and time limits (CIN-1.8).
 lint: ducklake
     @{{run}} lint "cargo clippy --locked --all-targets -- -D warnings" "python3 scripts/ci/check_workflows.py"
 

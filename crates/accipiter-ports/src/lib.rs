@@ -40,9 +40,14 @@ mod session;
 mod storage;
 
 pub use audit::{
-    AdminAction, Asked, AuditError, AuditEvent, AuditTrail, CancelledBy, Form, Pinned, Plan,
-    RecordPosition, RecordedIdentity, RequestContext, RequestEnd, RequestStart, ResultSummary,
-    SessionEnd, Status, SystemAction, SystemEvent,
+    AdminAction, Asked, AuditError, AuditEvent, AuditRange, AuditRead, AuditReadError, AuditReader,
+    AuditTrail, AuditWait, CancelledBy, Discrepancy, DiscrepancyKind, Form, GroupedRejection,
+    MinePage, MineRequest, OutcomeStatus, PAGE_LIMIT_DEFAULT, PAGE_LIMIT_MAX, PageLimit,
+    PageRequest, Pinned, Plan, ReadAction, RecordPosition, RecordedIdentity, RecordedUser,
+    RejectionOrigin, RequestContext, RequestEnd, RequestStart, ResultSummary, SealedContent,
+    SearchFilter, SearchPage, SearchRequest, SecurityContext, SecurityRecord, SessionEnd, Status,
+    SystemAction, SystemEvent, SystemWait, USAGE_DAYS_MAX, UsageCounts, UsageDays, UsageEntry,
+    UtcDay, Verification, parse_instant,
 };
 pub use cancellation::Cancellation;
 pub use clock::{Clock, MonotonicInstant, SystemClock, TestClock, UtcTimestamp};
@@ -73,8 +78,8 @@ pub use port_future::PortFuture;
 pub use private_directory::{DirectoryNotPrivate, PrivateDirectoryCheck};
 pub use publication::{
     AdoptedPublication, AdoptedPublications, AdoptionEntry, AdoptionLookupError, CatalogDocuments,
-    ListedPublication, ManifestId, PublicationManifest, PublicationState, PublishedCatalog,
-    PublishedTable,
+    ListedPublication, ManifestId, PersonalColumns, PinKind, PublicationManifest, PublicationState,
+    PublishedCatalog, PublishedTable, TableHealth, TablePin, TableVersion,
 };
 pub use randomness::{Randomness, RandomnessError, SeededRandomness, SystemRandomness};
 pub use readiness::ReadinessProbe;
@@ -93,6 +98,6 @@ pub use session::{
     TimeZonesUnavailable,
 };
 pub use storage::{
-    ConditionalWrite, ObjectEntry, ObjectKey, ObjectStore, ReadOnlyStore, StoreError, StoredObject,
-    Version, WorkStore,
+    ConditionalWrite, DurableExpiryStore, ObjectEntry, ObjectKey, ObjectStore, ReadOnlyStore,
+    StoreError, StoredObject, Version, WorkStore,
 };

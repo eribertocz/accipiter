@@ -26,6 +26,9 @@ endpoint = "https://s3.company.example"
 region = "us-east-1"
 path_style = true
 
+[storage.seals_copy]                  # optional, recommended with a local seals place (OPS-2.12)
+url = "file:///mnt/backup/accipiter-seals"
+
 [storage.work]
 url = "s3://accipiter-work"
 credentials = "secret:storage_work"
@@ -59,6 +62,8 @@ require_second_approver = false       # ADM-3.4
 [audit]
 retention_days = 1825                 # mandatory, no default value
 group_commit_ms = 5
+group_max_records = 256
+confirm_timeout_ms = 2000
 seal_interval_seconds = 60
 seal_max_delay_seconds = 3600
 sealed_key = "secret:accipiter_audit_master_key"
@@ -67,7 +72,15 @@ seal_signing_key = "secret:accipiter_audit_seal_key"
 [audit.store]                         # takes no key: the audit log lives in [storage.durable] (OPS-2.1)
 [audit.seal_store]                    # takes no key: the seals live in [storage.seals] (OPS-2.1)
 
-[audit.forward]                       # optional (AUD-8.6)
+[[audit.timestamps]]                  # optional, at most two (AUD-7.5)
+name = "tsa-a"
+url = "https://tsa-a.example/tsr"
+certificate = "secret:tsa_a_certificate"   # PEM of the certificate that signs the time stamps
+
+[audit.forward]                       # optional (AUD-8.6, AUD-8.7)
+otlp_endpoint = "https://siem.example.com:4318"
+authorization = "secret:audit_forward_authorization"   # optional
+batch_max_records = 512
 ```
 
 ## [`behavior/cache.md`](../behavior/cache.md)
@@ -107,6 +120,7 @@ environment = "production"            # "production" | "test" | "development"
 resource = "https://accipiter.company.example"   # canonical identifier (IDN-11.2)
 resource_name = "Accipiter"                      # resource_name of the metadata (IDN-11.2)
 dev_issuer = false                               # IDN-12
+tls_trust_bundle = "/etc/accipiter/trust/office-ca.pem"   # optional (IDN-2.4a)
 
 [[identity.issuers]]
 id = "company"                        # at most 32 characters

@@ -10,10 +10,10 @@ fn delivered() -> UtcTimestamp {
 fn table(name: &str, version: Option<&str>) -> TableRead {
     TableRead {
         table: NonEmptyText::try_from(name.to_owned()).unwrap(),
-        version: version.map(str::to_owned),
+        version: TableVersion::from_manifest(false, version.map(str::to_owned)),
         data_as_of: None,
         fresh: None,
-        health: HEALTHY.to_owned(),
+        health: TableHealth::Healthy,
     }
 }
 
@@ -100,7 +100,7 @@ fn ses_8_1_live_tables_depends_only_on_the_tables_read() {
 #[test]
 fn rcp_2_5_warnings_keep_the_order_of_the_closed_list() {
     let mut stale = table("b", None);
-    stale.health = "degraded".to_owned();
+    stale.health = TableHealth::Degraded;
     assert_eq!(
         notices(&[stale], true, delivered()),
         [Notice::DataStale, Notice::PastSession, Notice::LiveTables]
@@ -152,7 +152,7 @@ fn rcp_2_5_a_fresh_outside_the_grammar_is_stale() {
 #[test]
 fn rcp_2_5_health_other_than_healthy_is_stale_and_no_age_is_not() {
     let mut degraded = table("a", Some("1"));
-    degraded.health = "stale".to_owned();
+    degraded.health = TableHealth::Stale;
     assert!(is_stale(&degraded, delivered()));
     let mut without_age = table("a", Some("1"));
     without_age.fresh = Some("1m".to_owned());
