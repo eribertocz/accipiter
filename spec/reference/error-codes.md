@@ -118,9 +118,10 @@ status (ERR-3). Menura codes are delivered unchanged and are not listed here (ER
 | `ACC_OPS_SECRET_INVALID` | Does not start | OPS-4.1a | [`architecture/secrets-and-keys.md`](../architecture/secrets-and-keys.md) |
 | `ACC_OPS_STORAGE_FULL` | `unavailable` | OPS-2.6 | [`architecture/storage.md`](../architecture/storage.md) |
 | `ACC_OPS_STORAGE_UNAVAILABLE` | `unavailable` | OPS-2 | [`architecture/storage.md`](../architecture/storage.md) |
-| `ACC_RCP_MALFORMED` | `invalid_request` | RCP-6.2 | [`behavior/receipt/levels-and-functions.md`](../behavior/receipt/levels-and-functions.md) |
+| `ACC_RCP_MALFORMED` | `invalid_request` | RCP-6.2a, RCP-6.3a, RCP-6.7a | [`behavior/receipt/levels-and-functions.md`](../behavior/receipt/levels-and-functions.md) |
 | `ACC_RCP_NOT_FOUND` | `not_found` | RCP-6.1, API-4.2 | [`behavior/receipt/levels-and-functions.md`](../behavior/receipt/levels-and-functions.md), [`doors/api/query.md`](../doors/api/query.md) |
 | `ACC_RCP_REGENERATION_MISMATCH` | `internal`, and alarm | RCP-5.2 | [`behavior/receipt/levels-and-functions.md`](../behavior/receipt/levels-and-functions.md) |
+| `ACC_RCP_REGENERATION_UNAVAILABLE` | `unavailable` | RCP-5.2a | [`behavior/receipt/levels-and-functions.md`](../behavior/receipt/levels-and-functions.md) |
 | `ACC_RCP_SIGNING_UNAVAILABLE` | `unavailable` | RCP-4.7 | [`behavior/receipt/user-receipt.md`](../behavior/receipt/user-receipt.md) |
 | `ACC_REC_CANCELLED` | `cancelled` | REC-12.2 | [`behavior/request-path.md`](../behavior/request-path.md) |
 | `ACC_REC_IDEMPOTENCY_CONFLICT` | `conflict` | REC-10.4 | [`behavior/request-path.md`](../behavior/request-path.md) |

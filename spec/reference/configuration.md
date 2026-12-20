@@ -276,6 +276,10 @@ probe_interval_seconds = 10
 ```toml
 [receipts]
 signing_key = "secret:accipiter_receipt_key"   # RCP-4.2, OPS-4.1a
+
+[[receipts.revoked]]                           # optional, one per revoked key (RCP-4.6a)
+kid = "0rTZBDqhT6IkJuPAvTL7Ac0Nh7oQYXV0c1b8u0mDF2w"
+from = "2026-12-24T09:00:00Z"
 ```
 
 ## [`behavior/session/publications.md`](../behavior/session/publications.md)

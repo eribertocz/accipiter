@@ -22,6 +22,9 @@ Status of the needs of RDM-5 (moved out of the roadmap, #288): published, except
 contract C6 1.0 of `ornis` (promised 2026-12-26, board row 2), Menura 1.6.0, the example manifest
 with a `live` table of engine `duckdb` (requested from Mergus), and versioned ClickHouse tables
 (Mergus phase 1.5) and parameters in the SQL form (Menura 1.6.0), both after the MVP.
+For 0.6.0 both neighbors are released (checked 2026-12-20, latest Menura tag v1.5.0); C6 1.0
+moves to 0.6.0; menura#863 is accepted and optional for 0.6.0 (until adopted, every parameter
+value of the technical receipt is masked).
 
 ## Open items
 
