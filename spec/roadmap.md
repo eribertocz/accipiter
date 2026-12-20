@@ -157,19 +157,19 @@ it may ship.
 - **RDM-8.2.** **Target date.** Each minor version has a target date in the table below, set by the maintainer no later than when its work starts. On that date the version ships with what is complete; any unfinished item moves to the next version. The date moves later only for a defect that would make the release unsafe. When every item of the version's theme is complete (RDM-8.3) and every gate passes before the target date, the version MAY ship earlier; the freeze of RDM-8.5 then starts when the maintainer announces the early date.
 - **RDM-8.3.** **Release only complete items.** An item ships only when it is merged, tested and documented. A single feature never justifies a release by itself.
 - **RDM-8.4.** **Accumulate on `main`.** Between releases, finished work stays on `main` unreleased. Unfinished items are never shipped half-done (RDM-1.3).
-- **RDM-8.5.** **Freeze.** From one week before the target date (three days from 0.6.0, RDM-8.12), only fixes are merged: no new feature, contract field or rule.
+- **RDM-8.5.** **Freeze.** On the last day of a version, the day of its target date (RDM-8.12), only fixes are merged: no new feature, contract field or rule.
 - **RDM-8.6.** **Patches are for fixes only.** A patch version (X.Y.Z) corrects a bug, a security issue, or an engine or dependency pin that another project needs. It never adds a feature, a contract field or a rule. It is tagged from `main` when `main` holds no unreleased feature; otherwise the fix ships in the next minor version.
 - **RDM-8.7.** **No maintenance branches.** Only the latest version is supported. A fix that cannot wait for the target date is shipped by tagging the next minor version early from `main`, which only ever holds complete items (RDM-8.3, RDM-8.4). The compatibility gate (ADM-8.3) still applies between consecutive versions.
 - **RDM-8.8.** **Major versions break contracts.** A major version (X.0.0) is the only place for breaking changes, announced in this roadmap at least one minor version ahead, with the replaced behavior deprecated in the meantime. Before 1.0.0, RDM-1.1 and CON-1.5 apply: a minor version MAY change a contract, and the change is announced in this roadmap and in its release notes.
 - **RDM-8.9.** **Cross-project needs.** A request from another project goes into the next planned release of its kind (patch or minor), not into a release of its own, unless it blocks that project's production use.
 - **RDM-8.10.** **Release notes.** Every release publishes notes written for its users: what was added, changed, fixed and deprecated, with the contract versions it produces and accepts.
 - **RDM-8.11.** **Plan, then tag.** Before tagging, the RDM-2 row of the version and its coverage scope (RDM-3.2) list exactly what shipped; anything moved out is listed in a later row, never dropped.
-- **RDM-8.12.** **Length of a version.** From 0.6.0, every minor version has five days of implementation, counted from the day its plan is approved, then three days of freeze (RDM-8.5); its target date is the end of the freeze. This is the common rule of the platform (the rule of `ornis` on the length of a version, `eribertocz/ornis#45`, asked on #348); dates already promised do not change. A theme that does not fit in five days is split across versions when it is planned (RDM-8.1), never shipped half-done (RDM-8.3).
+- **RDM-8.12.** **Length of a version.** A minor version lasts at most five days in total, counted from the day its plan is approved: four days of implementation, then one day of freeze (RDM-8.5); its target date is the end of the freeze. Work goes on every day, weekends included. It MAY ship earlier when every gate passes (RDM-8.2). A theme that does not fit is split across versions when it is planned (RDM-8.1), never shipped half-done (RDM-8.3). This is the common rule of the platform (decision 48 of `ornis`, asked on #348); it is mandatory from 0.6.0, and 0.5.0 ends on the date of the table below.
 
 | Version | Target date |
 |---|---|
 | 0.4.0 | 2027-01-08 (freeze from 2027-01-01) |
-| 0.5.0 | 2027-02-12 (freeze from 2027-02-05) |
+| 0.5.0 | 2026-12-29 (freeze on 2026-12-29; moved from 2027-02-12 on 2026-12-20, RDM-8.12) |
 | 0.6.0 and later | Not set: set when the previous version ships |
 
 ## Fields, configuration and codes
