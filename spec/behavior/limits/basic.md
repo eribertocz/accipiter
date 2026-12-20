@@ -18,7 +18,7 @@ processes of its own**, with its memory and its threads.
 - **LIM-1.1.** There is no query without limits. Every execution has a timeout, a maximum of rows, a maximum of bytes and a memory cap. If a lane does not declare one, the general one holds; the general configuration declares all of them, mandatorily.
 - **LIM-1.2.** When several limits apply to the same thing, the strictest holds. No request, session or scope can raise a limit (REC-2.4).
 - **LIM-1.3.** A rejection by a limit MUST be immediate, MUST say which limit it was and MUST state when to retry (`retry_after_seconds`).
-- **LIM-1.4.** Limits protect the service; they are not access control. Authorization belongs to identity and to Menura.
+- **LIM-1.4.** Limits protect the service; they are not access control. No code of a limit (`ACC_LIM_`) has the class `unauthenticated` or `forbidden`, and no limit is declared by role, scope or attribute: limits are declared per lane, per user or per issuer only (LIM-4.6). Authorization belongs to identity and to Menura.
 
 ## LIM-4 Limits per user
 

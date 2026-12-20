@@ -22,7 +22,7 @@ Standards the API door relies on:
 
 ## API-1 Principles
 
-- **API-1.1.** The API door only translates: it turns each HTTP request into an internal request and each internal result into an HTTP response (REC-1.2). It holds no query, permission or cache logic.
+- **API-1.1.** The API door only translates: it turns each HTTP request into an internal request and each internal result into an HTTP response (REC-1.2). It holds no query, permission or cache logic: it depends only on `core` and `contracts` (ENG-2.3), and every `ACC_` code it answers is either a code of this folder or a code the core returned for that request.
 - **API-1.2.** Every path is under `/v1/`, except `/.well-known/…`, `/healthz`, `/readyz` and, in development mode only, `/dev/token` (IDN-12.7), which is not part of the API description. Within `/v1`, a change MUST NOT break an existing client: only paths, optional input fields and output fields are added. An incompatible change requires `/v2`.
 - **API-1.3.** Every response carries the header `Accipiter-Request-Id` with the `request_id`. If the `request_id` cannot be generated (the randomness or the clock fails), the response is 500 without a body and without that header.
 - **API-1.4.** The door can be turned off by configuration. Turned off, Accipiter does not listen on its port.

@@ -93,11 +93,13 @@ lock file of the repository is the source of truth.
 | `just` | Repository tasks | Community; also used by Menura |
 | `cargo-fuzz` | Garbage requests (TST-2.13); needs a pinned nightly compiler and runs on Linux x86-64 only (TEC-5.3) [Verified: github.com/rust-fuzz/cargo-fuzz, 2026-11-28] | rust-fuzz organization |
 | `cargo-cyclonedx` | Bill of materials of each release, CycloneDX 1.5 in JSON [Verified: github.com/CycloneDX/cyclonedx-rust-cargo, 2026-11-28] | CycloneDX (OWASP Foundation) |
+| `cargo-llvm-cov` | Line coverage per crate, for the floors of CIN-1.11 | Taiki Endo (taiki-e) |
+| `cargo-mutants` | Mutation testing of the core crates (CIN-2.6), from 0.10.0 | Martin Pool (sourcefrog) |
 | GitHub artifact attestations | Signature and provenance of each release (SLSA level 2, Sigstore) | GitHub |
 | Keycloak and a second provider | Identity in tests (TST-3.2) | Keycloak (CNCF) |
 | An MCP client of a tier 1 official SDK, and the MCP conformance suite | Tests of the MCP door | MCP project |
 | ADBC Flight SQL driver, from Python | Tests of the SQL door | Apache Arrow |
-| An S3-compatible object store | Storage tests (TST-3.6) | **[To verify]** |
+| An S3-compatible object store: Versity S3 Gateway, pinned by image digest in CI | Storage tests (TST-3.6) | Versity Software |
 
 - **TEC-5.1.** Tools are pinned by version too, in the repository or in CI.
 - **TEC-5.2.** **API description.** The OpenAPI 3.1 file is written by hand as a contract, and a test checks that every route of the code is in it and the reverse (API-8, decision 0027).
@@ -153,7 +155,3 @@ lock file of the repository is the source of truth.
 | 8 | The conformance suite on the four platforms | Same fingerprints | TEC-1.6 |
 | 9 | Secrets directory readable by another user, on Linux, macOS and Windows | Accipiter does not start | TEC-1.7 |
 | 10 | A dependency missing from `deny.toml` | CI fails | OPS-6.1 |
-
-## Open verification
-
-- TEC-5: the object store used in tests.

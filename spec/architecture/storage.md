@@ -8,7 +8,8 @@ having no shared in-memory state server.
 ## Depends on
 
 [`secrets-and-keys.md`](secrets-and-keys.md), [`../behavior/audit/chain-and-seals.md`](../behavior/audit/chain-and-seals.md) (AUD-7.3),
-[`../behavior/limits/basic.md`](../behavior/limits/basic.md) (LIM-4.5), [`../behavior/session/tickets.md`](../behavior/session/tickets.md) (SES-7.2, SES-7.3).
+[`../behavior/limits/basic.md`](../behavior/limits/basic.md) (LIM-4.5), [`../behavior/session/tickets.md`](../behavior/session/tickets.md) (SES-7.2, SES-7.3),
+[`../doors/api/query.md`](../doors/api/query.md) (API-4.2, API-6.1), [`../behavior/admin/configuration.md`](../behavior/admin/configuration.md) (ADM-2.9a), [`../behavior/admin/operations.md`](../behavior/admin/operations.md) (ADM-8.3), [`../behavior/audit/reading-and-expiry.md`](../behavior/audit/reading-and-expiry.md) (AUD-9.7), [`../behavior/identity/token-validation.md`](../behavior/identity/token-validation.md) (IDN-2.5), [`../behavior/errors.md`](../behavior/errors.md) (ERR-1.7).
 
 ## OPS-2 Storage places
 
@@ -53,6 +54,13 @@ and work places instead (decision 0111, OPS-2.8 to OPS-2.13).
 
   With `local_only`, the start-up log and the status say that a change or deletion of the seals is detected only while the computer and its disk survive. Accipiter never presents `local_only` as equivalent to `object_storage`.
 
+### Owner of a kept object (from 0.6.0)
+
+- **OPS-2.14.** **Owner digest.** The durable place keeps the owner of a kept receipt (API-4.2) and of a request status (API-6.1) only as an owner digest, never the identity in clear. The input of a digest is the issuer identifier and the subject (IDN-2.5), each as the 8-byte big-endian count of its UTF-8 bytes followed by those bytes. The **keyed form** is `k1:` followed by the lowercase hexadecimal HMAC-SHA-256 of that input under the owner digest key. The **unkeyed form**, written before 0.7.0, is the lowercase hexadecimal SHA-256 of the same input, with no prefix: 64 characters.
+- **OPS-2.14a.** **Owner digest key.** The key is `storage.owner_digest_key`, a secret in the form of an encryption key (OPS-4.1a), required from 0.6.0: a configuration without it is invalid, `required` (ADM-2.9a). It is a key of its own (OPS-4.3): at start-up it is compared with the encryption keys as OPS-4.3a states, and a key equal to one of them stops the start with `ACC_OPS_KEY_REUSED`. The durable place never holds it.
+- **OPS-2.14b.** **Reading both forms.** From 0.6.0 an owner matches a stored digest in the keyed form when the HMAC of its input equals it, and in the unkeyed form when the SHA-256 of its input equals it; any other stored value matches no owner, and the object answers as a nonexistent one (ERR-1.7). An object is never rewritten to change its form: an unkeyed digest stays until its object is deleted with the audit period it belongs to (AUD-9.7).
+- **OPS-2.14c.** **Writing the keyed form.** 0.6.0 writes the unkeyed form, so that a replica of 0.5.0 still reads what it writes during an upgrade (ADM-8.3). From 0.7.0 every new digest is written in the keyed form; a replica of 0.6.0 reads it (OPS-2.14b).
+
 ## OPS-3 Consequences of having no shared state server
 
 - **OPS-3.1.** **Per-minute and concurrency limits are per replica.** Each replica counts its own. The configuration declares the expected number of replicas and each applies its share of the limit (LIM-4.5). The daily quota is shared: it is kept in the work place and updated every minute, so it can be exceeded by at most one minute of consumption. **In 0.3.0** there is no daily quota and no share per replica (LIM-4.5 enters later): each replica counts its own per-minute and concurrency limits, and what one replica counts does not change what another admits.
@@ -92,6 +100,9 @@ max_bytes = "600GB"
 [storage.local_temp]                  # DuckDB temporary directories live here (EXD-3.1)
 path = "/var/lib/accipiter/tmp"
 max_bytes = "100GB"
+
+[storage]
+owner_digest_key = "secret:accipiter_owner_digest_key"   # OPS-2.14a, from 0.6.0
 
 [secrets]
 directory = "/run/secrets/accipiter"
@@ -138,6 +149,13 @@ otlp_endpoint = "https://otel.example.com:4318"
 | 18 | Local seals place without a copy | Status says `local_only`, and the start-up log says what that protects | OPS-2.13 |
 | 19 | A local durable place and no `deployment.expected_replicas` | Accipiter does not start, `ACC_OPS_LOCAL_PLACE_SHARED` | OPS-2.9 |
 | 20 | Durable at `file:///data/a`, work at `file:///data/a/work` | Accipiter does not start, `ACC_ADM_CONFIG_INVALID` | OPS-2.8 |
+| 21 | A receipt kept by 0.5.0 (unkeyed digest), read by its owner on 0.6.0 | Delivered; the object is not rewritten | OPS-2.14b |
+| 22 | A receipt whose digest is in the keyed form, read by its owner and by another identity | Delivered to the owner; the other gets `ACC_RCP_NOT_FOUND` | OPS-2.14, OPS-2.14b |
+| 23 | A configuration without `storage.owner_digest_key` | Invalid: `storage.owner_digest_key: required` | OPS-2.14a |
+| 24 | `storage.owner_digest_key` with the same 32 bytes as `audit.sealed_key` | Accipiter does not start, `ACC_OPS_KEY_REUSED` | OPS-2.14a |
+| 25 | A receipt written by 0.6.0 | Its owner line is 64 lowercase hexadecimal characters (unkeyed form) | OPS-2.14c |
+| 26 | A receipt whose owner line is in the keyed form, read on 0.6.0 by its owner | Delivered | OPS-2.14b, OPS-2.14c |
+| 27 | The durable place after receipts were kept | No object holds an issuer identifier or a subject in clear, nor the owner digest key | OPS-2.14, OPS-2.14a |
 
 ## Open verification
 

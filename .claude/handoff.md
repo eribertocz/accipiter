@@ -18,6 +18,10 @@ Menura 1.6.0 upgrade with `asked.filters` (#396), when Menura tags it. After the
 
 Menura v1.5.0 (1.6.0 expected 2026-12-21, per the maintainer); Mergus v0.7.0; Ornis has no tag.
 Dependency board: https://github.com/eribertocz/ornis/issues/28.
+Status of the needs of RDM-5 (moved out of the roadmap, #288): published, except the delivery
+contract C6 1.0 of `ornis` (promised 2026-12-26, board row 2), Menura 1.6.0, the example manifest
+with a `live` table of engine `duckdb` (requested from Mergus), and versioned ClickHouse tables
+(Mergus phase 1.5) and parameters in the SQL form (Menura 1.6.0), both after the MVP.
 
 ## Open items
 

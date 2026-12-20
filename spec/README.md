@@ -11,6 +11,12 @@ for its reference implementation.
 - `INDEX.md` and every file under `reference/` are generated. Never edit them by hand.
 - `roadmap.md` and `decisions/` explain order and reasons. No issue lists them under **Read**:
   every decision is already written into the rules it affects.
+- **Product and process.** The files under `engineering/`, `roadmap.md`, `coverage/` and this
+  file's conventions state how Accipiter is built, tested and released: they bind the work, not
+  the product, and their rules are exempt from the coverage scope (`coverage/exempt.md`). Every
+  other rule file states the product only: no process rule and no dated status of a neighbor;
+  the status of the neighbors is kept on the dependency board (`eribertocz/ornis#28`) and in
+  `.claude/handoff.md`.
 
 ## File template
 
@@ -56,6 +62,9 @@ A rule file targets 300 lines and never exceeds 500.
 | FLU | Development workflow | CIN | Continuous integration and release |
 | CFS | Conformance suite | THR | Threat model |
 
+- **CNV-2.4.** **One rule, one checkable statement.** A rule, from its identifier to the end of its line, is at most 2,000 characters. A longer one is split into lettered rules (`ADM-2.9a`), each with its own test; the new identifiers enter the version in which their tests are written, and the rule they came from keeps its identifier and its version (CNV-2.1). The check `spec-structure` fails on a longer rule.
+- **CNV-2.5.** **No mark to verify in a delivered rule.** A `[To verify]` mark (CNV-5) MUST NOT stand in a rule of a version earlier than the workspace version (CFS-4.5), nor in an exempt rule (CFS-4.3), nor in a table of a file that such a rule owns; at a release (CIN-4.2), nor in a rule of the workspace version. The check `spec-structure` fails otherwise.
+
 ## CNV-3 Technical identifiers
 
 - **CNV-3.1.** Error codes, field names, scope names, configuration keys, command names and
@@ -89,6 +98,6 @@ The full list is in [`glossary.md`](glossary.md).
 ## CNV-5 Marks
 
 - **[Verified: source, date]**: checked against the named source on that date.
-- **[To verify]**: MUST be checked before the rule is implemented; listed again under "Open
-  verification" at the end of its file.
+- **[To verify]**: MUST be checked before the rule is implemented (CNV-2.5); listed again under
+  "Open verification" at the end of its file.
 - **[Default]**: a default value chosen by the specification author; the maintainer may change it.
