@@ -64,11 +64,17 @@ pub(crate) fn hash_of(document: &Map<String, Value>) -> Result<String, AuditErro
     without_hash.remove("hash");
     let canonical =
         canonical_json(&Value::Object(without_hash)).map_err(|_| AuditError::Internal)?;
+    Ok(sha256_reference(canonical.as_bytes()))
+}
+
+/// `sha256:` and the 64 lower-case hexadecimal digits of the SHA-256 of `bytes`: the form of
+/// every hash of the audit log (AUD-3.5).
+pub(crate) fn sha256_reference(bytes: &[u8]) -> String {
     let mut text = String::from("sha256:");
-    for byte in digest(&SHA256, canonical.as_bytes()).as_ref() {
-        write!(text, "{byte:02x}").map_err(|_| AuditError::Internal)?;
+    for byte in digest(&SHA256, bytes).as_ref() {
+        let _ = write!(text, "{byte:02x}");
     }
-    Ok(text)
+    text
 }
 
 /// Completes `body` into the record at `position` of `chain_id`, at the instant `now`, and
