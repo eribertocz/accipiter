@@ -61,6 +61,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | [`contracts/receipt.md`](contracts/receipt.md) | — | The user-level receipt, as it is before being signed as a JWS. |
 | [`contracts/request.md`](contracts/request.md) | — | The single document every door builds from its own input and hands to the core. |
 | [`contracts/result.md`](contracts/result.md) | — | The document that carries a result in the `json` format, and how each logical type is written in JSON without loss. |
+| [`contracts/session-summary.md`](contracts/session-summary.md) | — | The exact form of the session summary of RCP-6.8: the signed document that lists the receipts of one person in one session, with what the session pinned. |
 | [`contracts/session-ticket.md`](contracts/session-ticket.md) | — | The exact form of the session ticket: its JOSE header and its claims, how Accipiter writes them and how it reads them. |
 | [`contracts/session.md`](contracts/session.md) | — | The description of a session, returned when it is opened, described or renewed. |
 | [`doors/api/batch.md`](doors/api/batch.md) | API-5 Batch | How a client sends the several queries of a dashboard in one call and collects each result on its own. |
@@ -253,9 +254,9 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | RCP-1 | [`behavior/receipt/user-receipt.md`](behavior/receipt/user-receipt.md) | RCP-1.1, RCP-1.2, RCP-1.3, RCP-1.4, RCP-1.5, RCP-1.6 |
 | RCP-2 | [`behavior/receipt/user-receipt.md`](behavior/receipt/user-receipt.md) | RCP-2.1, RCP-2.2, RCP-2.3, RCP-2.4, RCP-2.5, RCP-2.5a, RCP-2.6, RCP-2.7, RCP-2.8, RCP-2.9, RCP-2.10 |
 | RCP-3 | [`behavior/receipt/result-fingerprint.md`](behavior/receipt/result-fingerprint.md) | RCP-3.1, RCP-3.2, RCP-3.3, RCP-3.3a, RCP-3.3b, RCP-3.4, RCP-3.5, RCP-3.6, RCP-3.7 |
-| RCP-4 | [`behavior/receipt/user-receipt.md`](behavior/receipt/user-receipt.md) | RCP-4.1, RCP-4.2, RCP-4.3, RCP-4.4, RCP-4.5, RCP-4.6, RCP-4.7 |
-| RCP-5 | [`behavior/receipt/levels-and-functions.md`](behavior/receipt/levels-and-functions.md) | RCP-5.1, RCP-5.2 |
-| RCP-6 | [`behavior/receipt/levels-and-functions.md`](behavior/receipt/levels-and-functions.md) | RCP-6.1, RCP-6.2, RCP-6.3, RCP-6.4, RCP-6.5, RCP-6.6, RCP-6.7, RCP-6.8 |
+| RCP-4 | [`behavior/receipt/user-receipt.md`](behavior/receipt/user-receipt.md) | RCP-4.1, RCP-4.2, RCP-4.3, RCP-4.4, RCP-4.5, RCP-4.5a, RCP-4.6, RCP-4.6a, RCP-4.6b, RCP-4.7 |
+| RCP-5 | [`behavior/receipt/levels-and-functions.md`](behavior/receipt/levels-and-functions.md) | RCP-5.1, RCP-5.1a, RCP-5.2, RCP-5.2a |
+| RCP-6 | [`behavior/receipt/levels-and-functions.md`](behavior/receipt/levels-and-functions.md) | RCP-6.1, RCP-6.2, RCP-6.2a, RCP-6.2b, RCP-6.2c, RCP-6.3, RCP-6.3a, RCP-6.4, RCP-6.4a, RCP-6.5, RCP-6.5a, RCP-6.6, RCP-6.7, RCP-6.7a, RCP-6.8, RCP-6.8a |
 | RCP-7 | [`behavior/receipt/levels-and-functions.md`](behavior/receipt/levels-and-functions.md) | RCP-7.1, RCP-7.2, RCP-7.3 |
 | RDM-1 | [`roadmap.md`](roadmap.md) | RDM-1.1, RDM-1.2, RDM-1.3, RDM-1.4, RDM-1.5 |
 | RDM-2 | [`roadmap.md`](roadmap.md) | RDM-2.1 |

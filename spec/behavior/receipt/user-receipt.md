@@ -60,7 +60,10 @@ Standards this folder relies on:
 - **RCP-4.3.** Public keys, current and previous, are published as a JWKS at `/.well-known/accipiter-receipt-keys`, without requiring a token (IDN-1.1). Each key states from when and until when it signed and, if it was revoked, from when. A key is an RFC 8037 JWK (`kty = "OKP"`, `crv = "Ed25519"`, `x`) with `use = "sig"`, `alg = "EdDSA"`, `kid` equal to its RFC 7638 thumbprint in base64url, and the members `accipiter_signs_from` (RFC 3339, the first instant it signed, kept in the durable store), `accipiter_signs_until` (RFC 3339; absent for the current key) and `accipiter_revoked_from` (RFC 3339; absent unless revoked). Keys are listed by `accipiter_signs_from`, newest first. The history is kept in the durable place as one object per key, `receipt-keys/<kid>.json`, holding `kid`, `x` and `accipiter_signs_from`, written only if absent (OPS-2.3) the first time the key signs, before that first receipt is delivered; `accipiter_signs_until` of a key is the `accipiter_signs_from` of the next newer key, so no object is ever rewritten.
 - **RCP-4.4.** A public key is never removed from that list.
 - **RCP-4.5.** **Rotation.** When the key changes, the new one signs from that moment and the previous one remains only to verify.
+- **RCP-4.5a.** **Rotating until the admin action exists.** Until the rotation action of ADM-7.3 (0.12.0), a receipt key is rotated by restarting every replica with `receipts.signing_key` naming the new key. A replica signs only with the key it read at start-up; the new key enters the history (RCP-4.3) before its first receipt is delivered. During a rolling restart both keys sign for a while: a receipt signed with the previous key after `accipiter_signs_from` of the new one is still signed by a key in force (RCP-6.2a), because a key stops being in force only by revocation (RCP-4.6).
 - **RCP-4.6.** **Compromised key.** An administrator MAY mark a key as revoked from an instant. Verifying a receipt signed with it after that instant answers "not trustworthy".
+- **RCP-4.6a.** **Recording a revocation.** A revocation is the object `receipt-key-revocations/<kid>.json` in the durable place, holding exactly `kid` and `accipiter_revoked_from` (RFC 3339, UTC, microseconds), in RFC 8785 canonical form, written only if absent (OPS-2.3) and never rewritten or removed: a revocation is never undone, and when the object already exists its instant is the one that holds. Until the revocation action of ADM-7.4 (0.12.0), the administrator revokes a key in the configuration, with one `[[receipts.revoked]]` entry per key (`kid`, `from`); at start-up, before the API door listens, Accipiter writes the object of every entry. The entry MAY be removed once written. The JWKS of RCP-4.3 takes `accipiter_revoked_from` of each key from these objects, read again at every request for the JWKS document.
+- **RCP-4.6b.** **Revoking the signing key.** A `[[receipts.revoked]]` entry whose `kid` is the thumbprint (RCP-4.3) of the key that `receipts.signing_key` names prevents start-up: `accipiter check` reports it on `receipts.revoked` with the message `revokes the signing key`. Two entries with the same `kid`, a `kid` that is not a base64url RFC 7638 thumbprint, or a `from` that is not an RFC 3339 instant with an offset are `value not allowed`.
 - **RCP-4.7.** If the signing key is unavailable, Accipiter MUST NOT deliver results: the request fails with `ACC_RCP_SIGNING_UNAVAILABLE`.
 
 ## Fields, configuration and codes
@@ -68,6 +71,10 @@ Standards this folder relies on:
 ```toml
 [receipts]
 signing_key = "secret:accipiter_receipt_key"   # RCP-4.2, OPS-4.1a
+
+[[receipts.revoked]]                           # optional, one per revoked key (RCP-4.6a)
+kid = "0rTZBDqhT6IkJuPAvTL7Ac0Nh7oQYXV0c1b8u0mDF2w"
+from = "2026-12-24T09:00:00Z"
 ```
 
 Verifying does not fail with an error when the receipt is false: it answers `valid = false` with
@@ -88,6 +95,9 @@ the reason.
 | 5 | Data late according to the manifest | `verifiable_with_warnings`, warning `data_stale` | RCP-2.5 |
 | 6 | A receipt signed with a key already rotated | Still verifies | RCP-4.4, RCP-4.5 |
 | 7 | A receipt later than the revocation of its key | "Not trustworthy" | RCP-4.6 |
+| 15 | Restart with a new `receipts.signing_key` | The JWKS lists both keys, the previous one with `accipiter_signs_until`; a receipt of each verifies | RCP-4.5, RCP-4.5a |
+| 16 | `[[receipts.revoked]]` for a key, start-up, then the entry removed and a restart | The JWKS shows `accipiter_revoked_from` both times; the revocation object is written once | RCP-4.6a |
+| 17 | `[[receipts.revoked]]` naming the key of `receipts.signing_key` | `accipiter check` reports `receipts.revoked`: `revokes the signing key`; no start-up | RCP-4.6b |
 | 8 | The signing key is unreachable | `ACC_RCP_SIGNING_UNAVAILABLE`; the result is not delivered | RCP-4.7 |
 | 9 | A query error | No receipt, with `request_id` | RCP-1.2 |
 | 10 | A query over two versioned tables, then the same query after a publication that changed only one of them | Each `data_versions_hash` is the SHA-256 of the sorted list of `{"table": <name>, "version": <data_token>}`; the two differ; a publication that changed neither gives the same hash | RCP-2.3 |
