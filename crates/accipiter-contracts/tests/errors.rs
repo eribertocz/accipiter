@@ -132,29 +132,28 @@ fn err_1_5_every_message_equals_the_table() {
     }
 }
 
-/// Every code that stops the start is in the registry as `Does not start`, with the message of
-/// its ERR-1.10 row (ERR-1.5), `ACC_OPS_LOCAL_PLACE_SHARED` of OPS-2.9 among them.
 #[test]
-fn err_1_10_every_startup_code_has_its_class_and_message() {
+fn err_1_10_every_startup_code_does_not_start_and_has_the_message_of_the_table() {
     let registry = registry();
     let table = message_table();
+    let mut texts = BTreeSet::new();
     for code in StartupCode::ALL {
-        let class = registry.iter().find(|(text, _)| text == code.text());
-        assert_eq!(
-            class.map(|(_, class)| class.as_str()),
-            Some("Does not start"),
-            "{}",
-            code.text()
-        );
-        let message = table.iter().find(|(text, _)| text == code.text());
-        assert_eq!(
-            message.map(|(_, message)| message.as_str()),
-            Some(code.message()),
-            "{}",
-            code.text()
-        );
+        let text = code.text();
+        assert!(texts.insert(text), "{text}");
+        assert_eq!(ErrorCode::from_text(text), None, "{text}");
+        let class = registry
+            .iter()
+            .find(|(row, _)| row == text)
+            .map(|(_, class)| class.as_str());
+        assert_eq!(class, Some("Does not start"), "{text}");
+        let message = table
+            .iter()
+            .find(|(row, _)| row == text)
+            .map(|(_, message)| message.as_str());
+        assert_eq!(message, Some(code.message()), "{text}");
     }
-    assert!(StartupCode::ALL.contains(&StartupCode::OpsLocalPlaceShared));
+    assert!(texts.contains("ACC_IDN_TRUST_BUNDLE_INVALID"));
+    assert!(texts.contains("ACC_OPS_LOCAL_PLACE_SHARED"));
 }
 
 /// The table also lists the codes of the version in work before they are variants (ERR-1.10).

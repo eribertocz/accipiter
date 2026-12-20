@@ -60,6 +60,11 @@ of each error class to the protocol of each door.
 | `ACC_REC_CANCELLED` | The request was cancelled. |
 | `ACC_API_NOT_ACCEPTABLE` | The requested media type cannot be produced. |
 | `ACC_API_IDEMPOTENCY_MISMATCH` | The idempotency key was used with a different request. |
+| `ACC_AUD_INTEGRITY_BROKEN` | The audit log failed its integrity check. |
+| `ACC_AUD_RANGE_EXPIRED` | That period of the audit log has expired. |
+| `ACC_AUD_RANGE_REQUIRED` | Give a valid time range. |
+| `ACC_AUD_SEAL_DELAYED` | Sealing of the audit log is delayed. |
+| `ACC_AUD_SEARCH_INVALID` | The search of the audit log is not valid. |
 | `ACC_AUD_UNAVAILABLE` | The audit log is unavailable. Try again later. |
 | `ACC_RCP_SIGNING_UNAVAILABLE` | The receipt signing key is unavailable. Try again later. |
 | `ACC_LIM_RATE` | Too many requests. Try again later. |

@@ -1,11 +1,13 @@
 # Specification files that code, tests or check programs outside the specification scope read
-# (spec/engineering/continuous-integration.md, CIN-1.6). A pull request that changes one of them
-# runs every check (CIN-1.5). Read by `scripts/ci/changes.py`; a test fails when code names a path
-# under `spec/` that this list does not cover. One entry per line, with the syntax of
-# `.github/specification-scope.txt`: an entry ending with "/" covers a directory and everything
-# below it; any other entry covers exactly one file. Blank lines and lines starting with "#" are
-# ignored.
-spec/INDEX.md
+# (spec/engineering/continuous-integration.md, CIN-1.6). Read by `scripts/ci/changes.py`; a test
+# fails when code names a path under `spec/` that this list does not cover. One entry per line,
+# with the syntax of `.github/specification-scope.txt`: an entry ending with "/" covers a
+# directory and everything below it; any other entry covers exactly one file. An entry may be
+# followed, on the same line and separated by spaces, by the names of the code checks of CIN-1.5
+# that read it: a pull request that changes it runs those checks. A pull request that changes an
+# entry without names runs every check (CIN-1.5). A name that is not a code check fails a test.
+# Blank lines and lines starting with "#" are ignored.
+spec/INDEX.md conformance
 spec/behavior/errors.md
 spec/contracts/
 spec/doors/api/openapi.yaml

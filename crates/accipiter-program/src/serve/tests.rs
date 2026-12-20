@@ -25,6 +25,7 @@ mod key_reuse;
 mod local_places;
 mod time_zones;
 mod tls;
+mod trust_bundle;
 use crate::configuration::{
     BUSINESS_TIME_ZONE, GENERAL_LIMITS, MERGUS_CATALOG, SESSION_KEYS, STARTUP_KEYS,
 };
