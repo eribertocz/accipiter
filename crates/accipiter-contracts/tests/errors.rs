@@ -6,7 +6,9 @@ mod common;
 
 use std::collections::BTreeSet;
 
-use accipiter_contracts::codes::{ErrorCode, ExecutionCode, IdentityCause, TicketCause};
+use accipiter_contracts::codes::{
+    ErrorCode, ExecutionCode, IdentityCause, StartupCode, TicketCause,
+};
 use accipiter_contracts::documents::error::{Diagnostic, ErrorClass, ErrorDocument, ErrorSource};
 use accipiter_contracts::failure::{AccipiterError, RetryAfterRequired, unexpected_failure};
 use accipiter_contracts::{RequestId, Uuid};
@@ -128,6 +130,31 @@ fn err_1_5_every_message_equals_the_table() {
         assert_eq!(code.message(), message, "{text}");
         assert_eq!(document_of(*code).message.as_str(), message, "{text}");
     }
+}
+
+/// Every code that stops the start is in the registry as `Does not start`, with the message of
+/// its ERR-1.10 row (ERR-1.5), `ACC_OPS_LOCAL_PLACE_SHARED` of OPS-2.9 among them.
+#[test]
+fn err_1_10_every_startup_code_has_its_class_and_message() {
+    let registry = registry();
+    let table = message_table();
+    for code in StartupCode::ALL {
+        let class = registry.iter().find(|(text, _)| text == code.text());
+        assert_eq!(
+            class.map(|(_, class)| class.as_str()),
+            Some("Does not start"),
+            "{}",
+            code.text()
+        );
+        let message = table.iter().find(|(text, _)| text == code.text());
+        assert_eq!(
+            message.map(|(_, message)| message.as_str()),
+            Some(code.message()),
+            "{}",
+            code.text()
+        );
+    }
+    assert!(StartupCode::ALL.contains(&StartupCode::OpsLocalPlaceShared));
 }
 
 /// The table also lists the codes of the version in work before they are variants (ERR-1.10).
