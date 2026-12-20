@@ -422,6 +422,16 @@ fn adm_2_9_upstream_mode_reads_no_certificate_or_key() {
 }
 
 #[test]
+fn idn_2_4a_check_accepts_the_trust_bundle_and_does_not_read_it() {
+    let text = BASE.replacen(
+        "[identity]\n",
+        "[identity]\ntls_trust_bundle = \"trust/missing-office-ca.pem\"\n",
+        1,
+    );
+    assert_eq!(check("trust-bundle", &text), "ok\n");
+}
+
+#[test]
 fn adm_2_12_serve_with_an_invalid_configuration_prints_the_report_and_listens_on_nothing() {
     let text = BASE.replacen("mode = \"upstream\"", "mode = \"plain\"", 1);
     let (output, status) = report("serve", "serve-invalid", &text);
