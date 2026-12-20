@@ -21,6 +21,7 @@ mod connect;
 mod end_to_end;
 mod issuers;
 mod key_reuse;
+mod shutdown;
 mod time_zones;
 mod tls;
 use crate::configuration::{
@@ -35,6 +36,11 @@ MC4CAQAwBQYDK2VwBCIEINTuctv5E1hK1bbY8fdp+K06/nwoy/HU++CXqI9EdVhC\n\
 /// The ticket-signing key of the tests, another key than [`RECEIPT_KEY`] (SES-2.3).
 const SESSION_KEY: &str = "-----BEGIN PRIVATE KEY-----\n\
 MC4CAQAwBQYDK2VwBCIEIF5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5e\n\
+-----END PRIVATE KEY-----\n";
+
+/// The seal signing key of the tests, another key than the two above (AUD-7.2).
+const SEAL_KEY: &str = "-----BEGIN PRIVATE KEY-----\n\
+MC4CAQAwBQYDK2VwBCIEIHp6enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6\n\
 -----END PRIVATE KEY-----\n";
 
 const UPSTREAM: &str = "environment = \"test\"\n[identity]\nresource = \"https://a.test.example\"\n\
@@ -57,7 +63,7 @@ pub(super) fn receipt_key_der() -> Vec<u8> {
 
 /// The configuration `text` with the general limits, the Mergus catalog and the start-up keys
 /// of the reference; its places are local directories under a directory of the test, and its
-/// secrets directory holds the receipt key and the ticket-signing key.
+/// secrets directory holds the receipt key, the ticket-signing key and the seal signing key.
 pub(super) fn configuration(name: &str, text: &str) -> Configuration {
     let directory =
         std::env::temp_dir().join(format!("accipiter-serve-{}-{name}", std::process::id()));
@@ -74,12 +80,15 @@ pub(super) fn configuration(name: &str, text: &str) -> Configuration {
     let mut loaded = load(&[path], &reference_schema().schema).unwrap();
     loaded.startup.storage = local_storage(&directory);
     let secrets = private_directory(&directory, "secrets");
-    let key = secrets.join("accipiter_receipt_key");
-    std::fs::write(&key, RECEIPT_KEY).unwrap();
-    restrict(&key, 0o600);
-    let session_key = secrets.join("accipiter_session_key");
-    std::fs::write(&session_key, SESSION_KEY).unwrap();
-    restrict(&session_key, 0o600);
+    let keys = [
+        ("accipiter_receipt_key", RECEIPT_KEY),
+        ("accipiter_session_key", SESSION_KEY),
+        ("accipiter_audit_seal_key", SEAL_KEY),
+    ];
+    for (name, key) in keys {
+        std::fs::write(secrets.join(name), key).unwrap();
+        restrict(&secrets.join(name), 0o600);
+    }
     loaded.secrets_directory = Some(secrets);
     loaded
 }
@@ -151,9 +160,10 @@ fn launch_with(configuration: Configuration, dispatch: tracing::Dispatch) -> Run
         let runtime = runtime(&dispatch).unwrap();
         runtime.block_on(async move {
             let worker = PathBuf::from("accipiter-worker");
-            let door = start_serving(configuration, Arc::new(Publications::new()), None, worker)
-                .await
-                .unwrap();
+            let (door, sealer) =
+                start_serving(configuration, Arc::new(Publications::new()), None, worker)
+                    .await
+                    .unwrap();
             let address = door.as_ref().map(|door| door.local_address().unwrap());
             sender.send(address).unwrap();
             let stopped = until_stopped(door, async move {
@@ -163,6 +173,7 @@ fn launch_with(configuration: Configuration, dispatch: tracing::Dispatch) -> Run
                 Ok(())
             })
             .await;
+            sealer.shutdown().await.unwrap();
             assert_eq!(stopped, Ok(()));
         });
     });
@@ -327,9 +338,12 @@ fn ops_5_4_the_door_counts_each_request_with_its_outcome() {
     running.stop();
     telemetry.flush();
     let exported = exported_metrics(&receiver.on(METRICS_PATH)[0].body);
-    assert_eq!(exported.len(), 1);
-    assert_eq!(exported[0].name, "accipiter_requests_total");
+    let names: Vec<&str> = exported.iter().map(|metric| metric.name.as_str()).collect();
+    let sealing = "accipiter_sealing_delay_seconds";
+    assert_eq!(names, ["accipiter_requests_total", sealing]);
     assert_eq!(exported[0].labels.len(), 2);
+    assert_eq!(exported[1].metric_type, "gauge");
+    assert_eq!(exported[1].labels, [Vec::<String>::new()]);
     let body = &receiver.on(METRICS_PATH)[0].body;
     for value in ["api", "none", "ok", "invalid_request"] {
         assert!(

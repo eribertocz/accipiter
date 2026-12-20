@@ -181,6 +181,9 @@ fn secrets(configuration: &Configuration) -> Result<(), &'static str> {
         .signing_key(&configuration.startup.receipt_key)
         .map_err(code)?;
     secrets
+        .signing_key(&configuration.startup.seal_key)
+        .map_err(code)?;
+    secrets
         .s3_credentials(&configuration.mergus.credentials)
         .map_err(code)?;
     let storage = &configuration.startup.storage;

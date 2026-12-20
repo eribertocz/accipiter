@@ -52,6 +52,22 @@ pub(crate) fn record_key(chain_id: &RequestId, seq: NonZeroU64) -> Result<Object
     ObjectKey::new(&format!("{PREFIX}/{chain_id}/{seq:020}.json")).ok_or(AuditError::Internal)
 }
 
+/// The prefix of the keys of every chain.
+pub(crate) fn chains_prefix() -> Result<ObjectKey, AuditError> {
+    ObjectKey::new(PREFIX).ok_or(AuditError::Internal)
+}
+
+/// The `chain_id` of the group at `key`, when `key` is `audit/<chain_id>/<seq>.json`.
+pub(crate) fn chain_of(key: &ObjectKey) -> Option<&str> {
+    let mut segments = key.as_str().split('/');
+    let (prefix, chain_id, object) = (segments.next()?, segments.next()?, segments.next()?);
+    let is_group = prefix == PREFIX
+        && segments.next().is_none()
+        && !chain_id.is_empty()
+        && object.strip_suffix(".json").is_some();
+    is_group.then_some(chain_id)
+}
+
 /// The prefix of the keys of the chain `chain_id`.
 pub(crate) fn chain_prefix(chain_id: &RequestId) -> Result<ObjectKey, AuditError> {
     ObjectKey::new(&format!("{PREFIX}/{chain_id}")).ok_or(AuditError::Internal)
@@ -68,7 +84,7 @@ pub(crate) fn hash_of(document: &Map<String, Value>) -> Result<String, AuditErro
 }
 
 /// `sha256:` and the 64 lower-case hexadecimal digits of the SHA-256 of `bytes`: the form of
-/// every hash of the audit log (AUD-3.5).
+/// every hash of the audit log and of its seals (AUD-3.5, AUD-7.1a).
 pub(crate) fn sha256_reference(bytes: &[u8]) -> String {
     let mut text = String::from("sha256:");
     for byte in digest(&SHA256, bytes).as_ref() {

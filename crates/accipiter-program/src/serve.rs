@@ -8,8 +8,9 @@
 //! probe of conditional writes (OPS-2.1, OPS-2.3), the clock check against the issuers
 //! (OPS-1.4), the real components of the request path wired into the core (ENG-2.2), among them
 //! the first adoption of the publication and the periodic read of the pointer (SES-6.1,
-//! SES-6.2) and the read of the list of time zones from a worker process (SES-3.3), and the
-//! door.
+//! SES-6.2) and the read of the list of time zones from a worker process (SES-3.3), the sealer
+//! of the audit log (AUD-7.1), and the door. On the stop signal the door stops, then the audit
+//! log writes the final record of its chain and the last seal (AUD-6.4).
 
 mod clock;
 pub mod data;
@@ -188,7 +189,9 @@ fn telemetry(endpoint: Option<&OtlpEndpoint>) -> Result<Telemetry, ServeFailure>
 
 /// Serves on a runtime of its own until SIGINT (Ctrl-C on Windows). The worker binary is
 /// checked first (OPS-1.1); the first publication is adopted before the door starts, and the
-/// pointer is read again every `sessions.publication_poll_seconds` (SES-6.1, SES-6.2).
+/// pointer is read again every `sessions.publication_poll_seconds` (SES-6.1, SES-6.2). Once the
+/// door is closed, the audit log writes its final record and the last seal (AUD-6.4); if it
+/// cannot, the chain has no final record, as after a stop that is not orderly.
 fn serve_until_signal(configuration: Configuration) -> Result<(), ServeFailure> {
     let main = std::env::current_exe().map_err(|_| ServeFailure::WorkerMissing)?;
     let worker = data::worker_program(&main)?;
@@ -206,13 +209,16 @@ fn serve_until_signal(configuration: Configuration) -> Result<(), ServeFailure> 
                 interval: configuration.mergus.poll_interval,
             };
             let publications = Arc::new(Publications::new());
-            let door = start_serving(configuration, publications, Some(adoption), worker).await?;
-            until_stopped(door, async {
+            let (door, sealer) =
+                start_serving(configuration, publications, Some(adoption), worker).await?;
+            let stopped = until_stopped(door, async {
                 tokio::signal::ctrl_c()
                     .await
                     .map_err(|_| ServeFailure::Signal)
             })
-            .await
+            .await;
+            let _ = sealer.shutdown().await;
+            stopped
         })
     })
 }
@@ -238,11 +244,15 @@ fn runtime(dispatch: &tracing::Dispatch) -> Result<tokio::runtime::Runtime, Serv
         .map_err(|_| ServeFailure::Runtime)
 }
 
+/// A replica that serves: its door, `None` when it is turned off (API-1.4), and the sealer of
+/// its audit log, which closes the log on an orderly shutdown (AUD-6.4).
+pub type Serving = (Option<ApiDoor>, Arc<data::ReplicaSealer>);
+
 /// Builds the real components over the places and the publication offered `publications`,
 /// adopting from `adoption` when there is one (SES-6.2), with the worker binary `worker`, and
-/// starts the door. In development mode it first writes
-/// the warning of IDN-12.4 on standard error. The places are kept for as long as the program
-/// runs (OPS-1.2: nothing irreplaceable is on the replica).
+/// starts the door, which it returns with the sealer of the audit log. In development mode it
+/// first writes the warning of IDN-12.4 on standard error. The places are kept for as long as
+/// the program runs (OPS-1.2: nothing irreplaceable is on the replica).
 ///
 /// # Errors
 ///
@@ -253,7 +263,7 @@ pub async fn start_serving(
     publications: Arc<Publications>,
     adoption: Option<publication::AdoptionSource>,
     worker: PathBuf,
-) -> Result<Option<ApiDoor>, ServeFailure> {
+) -> Result<Serving, ServeFailure> {
     let Configuration {
         identity,
         door,
@@ -300,18 +310,23 @@ pub async fn start_serving(
         worker,
         sessions,
     };
-    let path = QueryPath::new(first_stages, data::data_components(inputs).await?);
-    start_door(door, Arc::new(path)).await
+    start_door(door, first_stages, inputs).await
 }
 
+/// The door of `door` over the request path of `first_stages` and of the data components of
+/// `inputs`, with the sealer of the audit log.
 async fn start_door(
     door: DoorSwitch,
-    path: Arc<QueryPath>,
-) -> Result<Option<ApiDoor>, ServeFailure> {
-    start(door, path).await.map_err(|error| match error {
+    first_stages: Arc<RequestPath>,
+    inputs: data::DataInputs<'_>,
+) -> Result<Serving, ServeFailure> {
+    let (components, sealer) = data::data_components(inputs).await?;
+    let path = Arc::new(QueryPath::new(first_stages, components));
+    let door = start(door, path).await.map_err(|error| match error {
         DoorError::Tls(error) => tls::failure(error),
         DoorError::Listen(_) => ServeFailure::Listen,
-    })
+    })?;
+    Ok((door, sealer))
 }
 
 /// The system clock, the real randomness, the key source and the introspection with their
