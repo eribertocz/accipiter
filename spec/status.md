@@ -19,7 +19,7 @@ the changelog and the roadmaps were.
 
 - Version 0.4.0 released (tag `v0.4.0`, 2026-12-18).
 - Version 0.5.0 (full audit log) planned on 2026-12-19; on 2026-12-20 its target date moved from 2027-02-12 to
-  2026-12-25: implementation from 2026-12-20 until 2026-12-24, freeze on 2026-12-25
+  2026-12-23: implementation from 2026-12-20 until 2026-12-22, freeze on 2026-12-23
   (decided by the maintainer on 2026-12-20; from 0.6.0, RDM-8.12). It needs Menura 1.5.0 (released) and Mergus v0.7.0, manifest contract 1.3.0
   (released). If Menura 1.6.0 is released before 0.5.0 ships, 0.5.0 adopts it (RDM-5.3).
 
@@ -58,14 +58,14 @@ provider belongs to `ornis` and is one more issuer for Accipiter (IDN-2.2).
 
 | Row (DEP) | Light | Who waits | Needs from Accipiter | Needed by | Promised |
 |---|---|---|---|---|---|
-| 7 | Yellow | `ornis` 0.3.0 | 0.5.0: delivery under C6 1.0, local directory storage | 2027-02-12 (estimate) | 0.5.0 on 2026-12-25 |
+| 7 | Yellow | `ornis` 0.3.0 | 0.5.0: delivery under C6 1.0, local directory storage | 2027-02-12 (estimate) | 0.5.0 on 2026-12-23 |
 | 9 | No date | Ceyx 0.5.0 | 0.7.0: discover (moved before the cache, decision 0115) | — | 0.7.0, no date |
 | 10 | No date | `ornis` 0.5.0 | 0.12.0: move to object storage; aliases | — | 0.12.0, no date |
 
 Row 7 is yellow because the promised date has no margin. Action: the implementation issues
 that `ornis` 0.3.0 needs (local directory storage, the trust bundle, the seals outside the
 computer, the delivery under C6) go first in the order of step 15, so that they are merged before
-the freeze of 2026-12-25. Accipiter needs from `ornis` only row 2: `ornis` 0.1.0, now promised
+the freeze of 2026-12-23. Accipiter needs from `ornis` only row 2: `ornis` 0.1.0, now promised
 for 2026-12-23.
 
 ## Waiting for the maintainer
