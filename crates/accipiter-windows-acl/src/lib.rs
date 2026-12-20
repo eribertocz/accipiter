@@ -20,8 +20,10 @@ mod security_descriptor;
 /// `Administrators` (`S-1-5-32-544`) may read `path` (OPS-4.1).
 ///
 /// `path` is read after following symbolic links. It may be read by another identifier when its
-/// discretionary access control list has an access-allowed entry granting `FILE_READ_DATA`,
-/// `GENERIC_READ` or `GENERIC_ALL` to that identifier, or when it has no such list at all.
+/// discretionary access control list has an allow entry, of any allow type (plain, callback,
+/// object or callback object), granting `FILE_READ_DATA`, `GENERIC_READ` or `GENERIC_ALL` to that
+/// identifier, or when it has no such list at all. An entry of a type that is not read, neither
+/// allow nor deny, counts as such a grant: it is refused rather than ignored.
 ///
 /// # Errors
 ///
