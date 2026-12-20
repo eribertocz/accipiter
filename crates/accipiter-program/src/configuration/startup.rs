@@ -11,6 +11,11 @@
 //! integers within their ranges (AUD-6.3, AUD-6.6). `[executors.duckdb.sources]` is optional:
 //! without a source, data requests answer
 //! `ACC_REC_NO_EXECUTOR`. `models.require_second_approver` is `false` by default.
+//!
+//! From 0.5.0 the durable, seals and work places may each be a local directory,
+//! `url = "file:///<absolute path>"` with no `credentials` (OPS-2.8): a relative path, or
+//! `credentials` on a local place, is `value not allowed`. `deployment.expected_replicas` is read
+//! for OPS-2.9: a local place starts only when it is 1.
 
 use std::collections::BTreeSet;
 use std::num::{NonZeroU32, NonZeroUsize};
@@ -20,8 +25,8 @@ use std::time::Duration;
 
 use accipiter_audit::{CONFIRM_TIMEOUT_MS, GROUP_COMMIT_MS, GROUP_MAX_RECORDS, GroupCommit};
 use accipiter_storage::places::{
-    BucketName, LocalDeclaration, MaxBytes, PlaceDeclaration, PlaceLocation, S3Endpoint,
-    StorageDeclaration,
+    BucketName, ExpectedReplicas, LocalDeclaration, MaxBytes, PlaceDeclaration, PlaceLocation,
+    S3Endpoint, StorageDeclaration, local_path_from_url,
 };
 use accipiter_storage::secrets::SecretName;
 use toml::{Table, Value};
@@ -32,11 +37,11 @@ use super::merged::Found;
 use super::problem::Problem;
 use super::schema::SECRET_PREFIX;
 
-/// The `s3://` places and the keys each one requires (OPS-2.1, ADM-2.9).
-const S3_PLACES: [&str; 3] = ["durable", "seals", "work"];
+/// The places that are `s3://` buckets or local directories (OPS-2.1, OPS-2.8, ADM-2.9).
+const PLACES: [&str; 3] = ["durable", "seals", "work"];
 
-/// The keys of an `s3://` place.
-const S3_PLACE_KEYS: [&str; 3] = ["url", "credentials", "max_bytes"];
+/// The keys every such place requires.
+const PLACE_KEYS: [&str; 2] = ["url", "max_bytes"];
 
 /// The keys of `[storage.local_temp]`.
 const LOCAL_KEYS: [&str; 2] = ["path", "max_bytes"];
@@ -46,6 +51,8 @@ const LOCAL_KEYS: [&str; 2] = ["path", "max_bytes"];
 pub struct StartupSettings {
     /// The storage places (OPS-2.1).
     pub storage: StorageDeclaration,
+    /// `deployment.expected_replicas`, as OPS-2.9 reads it.
+    pub expected_replicas: ExpectedReplicas,
     /// `receipts.signing_key`: the secret of the receipt signing key (RCP-4.2, OPS-4.1a).
     pub receipt_key: SecretName,
     /// `business_time_zone` (REC-2.6).
@@ -69,18 +76,9 @@ pub struct StartupSettings {
 /// Every missing key that 0.3.0 requires for start-up, and every value outside its form.
 pub fn form_findings(table: &Table, found: &mut Vec<Found>) {
     let storage = table_at(table, "storage");
-    for place in S3_PLACES {
+    for place in PLACES {
         let section = storage.and_then(|storage| table_at(storage, place));
-        for key in S3_PLACE_KEYS {
-            let path = format!("storage.{place}.{key}");
-            match section.and_then(|section| section.get(key)) {
-                None => found.push((path, Problem::Required)),
-                Some(value) if !place_value_valid(key, value) => {
-                    found.push((path, Problem::ValueNotAllowed));
-                }
-                Some(_) => {}
-            }
-        }
+        place_findings(place, section, found);
     }
     let local = storage.and_then(|storage| table_at(storage, "local_temp"));
     for key in LOCAL_KEYS {
@@ -113,6 +111,33 @@ pub fn form_findings(table: &Table, found: &mut Vec<Found>) {
         Some(_) => {}
     }
     group_commit_findings(table, found);
+}
+
+/// Every missing key of the place `place`, from its `section`, and every value outside its
+/// form: an `s3://` place requires `credentials`, a local place refuses them (OPS-2.8).
+fn place_findings(place: &str, section: Option<&Table>, found: &mut Vec<Found>) {
+    let path = |key: &str| format!("storage.{place}.{key}");
+    for key in PLACE_KEYS {
+        match section.and_then(|section| section.get(key)) {
+            None => found.push((path(key), Problem::Required)),
+            Some(value) if !place_value_valid(key, value) => {
+                found.push((path(key), Problem::ValueNotAllowed));
+            }
+            Some(_) => {}
+        }
+    }
+    let url = section
+        .and_then(|section| section.get("url"))
+        .and_then(Value::as_str);
+    let local = url.is_some_and(|url| url.starts_with("file:"));
+    match section.and_then(|section| section.get("credentials")) {
+        None if !local => found.push((path("credentials"), Problem::Required)),
+        Some(_) if local => found.push((path("credentials"), Problem::ValueNotAllowed)),
+        Some(value) if !place_value_valid("credentials", value) => {
+            found.push((path("credentials"), Problem::ValueNotAllowed));
+        }
+        _ => {}
+    }
 }
 
 /// The keys of group commit of `[audit]`, each with the values it accepts and its default
@@ -180,7 +205,9 @@ fn retention_days(value: &Value) -> Option<NonZeroU32> {
 fn place_value_valid(key: &str, value: &Value) -> bool {
     let text = value.as_str();
     match key {
-        "url" => text.and_then(BucketName::from_url).is_some(),
+        "url" => text.is_some_and(|url| {
+            BucketName::from_url(url).is_some() || local_path_from_url(url).is_some()
+        }),
         "credentials" => text.and_then(secret).is_some(),
         "max_bytes" => text.and_then(max_bytes).is_some(),
         "path" => text.is_some_and(|path| !path.is_empty()),
@@ -206,13 +233,18 @@ pub fn startup(table: &Table, s3: Option<&S3Endpoint>) -> Option<StartupSettings
     let storage = table_at(table, "storage")?;
     let text =
         |section: &Table, key: &str| section.get(key).and_then(Value::as_str).map(str::to_owned);
-    let s3_place = |name: &str| -> Option<PlaceDeclaration> {
+    let place = |name: &str| -> Option<PlaceDeclaration> {
         let section = table_at(storage, name)?;
-        Some(PlaceDeclaration {
-            location: PlaceLocation::S3 {
-                bucket: BucketName::from_url(&text(section, "url")?)?,
+        let url = text(section, "url")?;
+        let location = match local_path_from_url(&url) {
+            Some(path) => PlaceLocation::Local { path },
+            None => PlaceLocation::S3 {
+                bucket: BucketName::from_url(&url)?,
                 credentials: secret(&text(section, "credentials")?)?,
             },
+        };
+        Some(PlaceDeclaration {
+            location,
             max_bytes: max_bytes(&text(section, "max_bytes")?)?,
         })
     };
@@ -226,14 +258,15 @@ pub fn startup(table: &Table, s3: Option<&S3Endpoint>) -> Option<StartupSettings
     Some(StartupSettings {
         storage: StorageDeclaration {
             s3: s3.cloned(),
-            durable: s3_place("durable")?,
-            seals: s3_place("seals")?,
-            work: s3_place("work")?,
+            durable: place("durable")?,
+            seals: place("seals")?,
+            work: place("work")?,
             local_temporary: LocalDeclaration {
                 path: PathBuf::from(text(local, "path")?),
                 max_bytes: max_bytes(&text(local, "max_bytes")?)?,
             },
         },
+        expected_replicas: expected_replicas(table),
         receipt_key: secret(&text(table_at(table, "receipts")?, "signing_key")?)?,
         business_time_zone: table.get("business_time_zone")?.as_str()?.to_owned(),
         audit_retention_days: retention_days(table_at(table, "audit")?.get("retention_days")?)?,
@@ -246,6 +279,19 @@ pub fn startup(table: &Table, s3: Option<&S3Endpoint>) -> Option<StartupSettings
         workers: NonZeroUsize::new(usize::try_from(count("workers")?).ok()?)?,
         worker_threads: NonZeroU32::new(u32::try_from(count("worker_threads")?).ok()?)?,
     })
+}
+
+/// `deployment.expected_replicas` as OPS-2.9 reads it: [`ExpectedReplicas::One`] only for 1. An
+/// absent key is not 1 (#372).
+fn expected_replicas(table: &Table) -> ExpectedReplicas {
+    let declared = table_at(table, "deployment")
+        .and_then(|deployment| deployment.get("expected_replicas"))
+        .and_then(Value::as_integer);
+    if declared == Some(1) {
+        ExpectedReplicas::One
+    } else {
+        ExpectedReplicas::NotOne
+    }
 }
 
 /// The root key of the start-up of the reference, for the tests of whole configurations: it goes

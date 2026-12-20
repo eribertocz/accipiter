@@ -4,12 +4,13 @@
 //!
 //! The start-up runs in this order: the worker binary next to the main one (OPS-1.1), the
 //! Mergus catalog, then [`start_serving`]: the warning of development mode, in direct mode the
-//! certificate chain and the private key of the door (API-2.2, OPS-4.1a), the places and their
-//! probe of conditional writes (OPS-2.1, OPS-2.3), the clock check against the issuers
-//! (OPS-1.4), the real components of the request path wired into the core (ENG-2.2), among them
-//! the first adoption of the publication and the periodic read of the pointer (SES-6.1,
-//! SES-6.2) and the read of the list of time zones from a worker process (SES-3.3), and the
-//! door.
+//! certificate chain and the private key of the door (API-2.2, OPS-4.1a), the places
+//! ([`data::open_places`]: one replica of local places, their locks, the probe of conditional
+//! writes and the protection of the audit log, OPS-2.1, OPS-2.3, OPS-2.9, OPS-2.13), the clock
+//! check against the issuers (OPS-1.4), the real components of the request path wired into the
+//! core (ENG-2.2), among them the first adoption of the publication and the periodic read of the
+//! pointer (SES-6.1, SES-6.2) and the read of the list of time zones from a worker process
+//! (SES-3.3), and the door.
 
 mod clock;
 pub mod data;
@@ -38,7 +39,7 @@ use accipiter_identity::{
 };
 
 use accipiter_session::Publications;
-use accipiter_storage::places::{Places, StorageCode, StorageError, probe_conditional_writes};
+use accipiter_storage::places::{StorageCode, StorageError};
 use accipiter_storage::secrets::SecretsDirectory;
 
 use crate::Outcome;
@@ -273,14 +274,7 @@ pub async fn start_serving(
         .ok_or(ServeFailure::SecretInvalid)?;
     let secrets = SecretsDirectory::open(directory).map_err(|error| secrets::failure(&error))?;
     let door = tls::door_switch(door, &secrets)?;
-    let places = Places::open(&startup.storage, &secrets, Arc::new(SystemClock::new())).await?;
-    probe_conditional_writes(
-        places.durable(),
-        &SystemClock::new(),
-        &SystemRandomness::new(),
-    )
-    .await?;
-    let places: &'static Places = Box::leak(Box::new(places));
+    let places = data::open_places(&startup, &secrets).await?;
     clock::check(&identity).await;
     let sessions = sessions::SessionInputs {
         configuration: sessions,

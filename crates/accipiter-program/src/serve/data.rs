@@ -27,7 +27,9 @@ use accipiter_ports::{ModelVersions, TimeZoneNames, TimeZonesUnavailable};
 use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner};
 use accipiter_semantic::{DurableModelRegistry, SecondApprover, SemanticCompiler};
 use accipiter_session::{AdoptionList, Publications};
-use accipiter_storage::places::{Place, Places};
+use accipiter_storage::places::{
+    AuditProtection, Place, Places, check_single_replica, probe_conditional_writes,
+};
 use accipiter_storage::receipts::DurableReceipts;
 use accipiter_storage::requests::DurableRequestStatuses;
 use accipiter_storage::secrets::SecretsDirectory;
@@ -80,6 +82,41 @@ pub fn worker_program(main: &Path) -> Result<PathBuf, ServeFailure> {
     } else {
         Err(ServeFailure::WorkerMissing)
     }
+}
+
+/// Opens the places of `startup`, kept for as long as the program runs (OPS-1.2): the check that
+/// a local place serves one replica (OPS-2.9), the places with the lock of each local one
+/// (OPS-2.1, OPS-2.9), the probe of conditional writes (OPS-2.3), then the start-up log line of
+/// the protection of the audit log (OPS-2.13).
+///
+/// # Errors
+///
+/// [`ServeFailure::Storage`] with the code of the first check that fails.
+pub async fn open_places(
+    startup: &StartupSettings,
+    secrets: &SecretsDirectory,
+) -> Result<&'static Places, ServeFailure> {
+    check_single_replica(&startup.storage, startup.expected_replicas)?;
+    let places = Places::open(&startup.storage, secrets, Arc::new(SystemClock::new())).await?;
+    probe_conditional_writes(
+        places.durable(),
+        &SystemClock::new(),
+        &SystemRandomness::new(),
+    )
+    .await?;
+    log_audit_protection(AuditProtection::of(&startup.storage));
+    Ok(Box::leak(Box::new(places)))
+}
+
+/// Writes the start-up log line of the protection of the audit log: its name and what it guards
+/// against (OPS-2.13).
+pub fn log_audit_protection(protection: AuditProtection) {
+    tracing::info!(
+        audit_protection = protection.name(),
+        "audit log protection {}: {}",
+        protection.name(),
+        protection.guards_against()
+    );
 }
 
 /// The components of the data request path over `inputs`.

@@ -11,7 +11,8 @@ use std::time::Duration;
 use std::path::Path;
 
 use accipiter_storage::places::{
-    LocalDeclaration, MaxBytes, PlaceDeclaration, PlaceLocation, StorageDeclaration,
+    ExpectedReplicas, LocalDeclaration, MaxBytes, PlaceDeclaration, PlaceLocation,
+    StorageDeclaration,
 };
 
 use super::*;
@@ -21,6 +22,7 @@ mod connect;
 mod end_to_end;
 mod issuers;
 mod key_reuse;
+mod local_places;
 mod time_zones;
 mod tls;
 use crate::configuration::{
@@ -56,7 +58,8 @@ pub(super) fn receipt_key_der() -> Vec<u8> {
 }
 
 /// The configuration `text` with the general limits, the Mergus catalog and the start-up keys
-/// of the reference; its places are local directories under a directory of the test, and its
+/// of the reference; its places are local directories under a directory of the test, for one
+/// replica (OPS-2.9), and its
 /// secrets directory holds the receipt key and the ticket-signing key.
 pub(super) fn configuration(name: &str, text: &str) -> Configuration {
     let directory =
@@ -73,6 +76,7 @@ pub(super) fn configuration(name: &str, text: &str) -> Configuration {
     .unwrap();
     let mut loaded = load(&[path], &reference_schema().schema).unwrap();
     loaded.startup.storage = local_storage(&directory);
+    loaded.startup.expected_replicas = ExpectedReplicas::One;
     let secrets = private_directory(&directory, "secrets");
     let key = secrets.join("accipiter_receipt_key");
     std::fs::write(&key, RECEIPT_KEY).unwrap();

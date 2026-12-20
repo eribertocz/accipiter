@@ -1,5 +1,5 @@
 use accipiter_audit::GroupCommit;
-use accipiter_storage::places::Transport;
+use accipiter_storage::places::{ExpectedReplicas, Transport};
 
 use super::*;
 use crate::configuration::GENERAL_LIMITS;
@@ -166,5 +166,92 @@ fn aud_6_3_aud_6_6_the_keys_of_group_commit_have_defaults_and_ranges() {
             [(key.to_owned(), Problem::ValueNotAllowed)],
             "{line}"
         );
+    }
+}
+
+/// A `file:///<absolute path>` URL on this platform.
+fn file_url(path: &str) -> String {
+    if cfg!(windows) {
+        format!("file:///C:{path}")
+    } else {
+        format!("file://{path}")
+    }
+}
+
+#[test]
+fn ops_2_8_a_local_place_is_a_file_url_without_credentials() {
+    let text = format!("{BUSINESS_TIME_ZONE}{STARTUP_KEYS}")
+        .replace(
+            "url = \"s3://accipiter-durable\"\ncredentials = \"secret:storage_durable\"\n",
+            &format!("url = \"{}\"\n", file_url("/data/durable")),
+        )
+        .replace(
+            "url = \"s3://accipiter-seals\"\ncredentials = \"secret:storage_seals\"\n",
+            &format!("url = \"{}\"\n", file_url("/data/seals")),
+        );
+    assert_eq!(findings(&text), []);
+    let complete = format!("{text}\n{GENERAL_LIMITS}\n[deployment]\nexpected_replicas = 1\n");
+    let settings = startup(&complete.parse().unwrap(), Some(&endpoint())).unwrap();
+    let expected = |path: &str| PlaceLocation::Local {
+        path: PathBuf::from(if cfg!(windows) {
+            format!("C:{path}")
+        } else {
+            path.to_owned()
+        }),
+    };
+    assert_eq!(settings.storage.durable.location, expected("/data/durable"));
+    assert_eq!(settings.storage.seals.location, expected("/data/seals"));
+    assert!(matches!(
+        settings.storage.work.location,
+        PlaceLocation::S3 { .. }
+    ));
+    assert_eq!(settings.expected_replicas, ExpectedReplicas::One);
+}
+
+#[test]
+fn ops_2_8_a_relative_path_or_credentials_on_a_local_place_are_not_allowed() {
+    let keys = format!("{BUSINESS_TIME_ZONE}{STARTUP_KEYS}");
+    let relative = keys.replace(
+        "url = \"s3://accipiter-durable\"\ncredentials = \"secret:storage_durable\"\n",
+        "url = \"file://data/durable\"\n",
+    );
+    assert_eq!(
+        findings(&relative),
+        [("storage.durable.url".to_owned(), Problem::ValueNotAllowed)]
+    );
+    let with_credentials = keys.replace(
+        "url = \"s3://accipiter-durable\"",
+        &format!("url = \"{}\"", file_url("/data/durable")),
+    );
+    assert_eq!(
+        findings(&with_credentials),
+        [(
+            "storage.durable.credentials".to_owned(),
+            Problem::ValueNotAllowed
+        )]
+    );
+}
+
+#[test]
+fn ops_2_9_only_one_expected_replica_is_one() {
+    let keys = format!("{BUSINESS_TIME_ZONE}{STARTUP_KEYS}\n{GENERAL_LIMITS}");
+    for (deployment, expected) in [
+        ("", ExpectedReplicas::NotOne),
+        (
+            "[deployment]\nexpected_replicas = 1\n",
+            ExpectedReplicas::One,
+        ),
+        (
+            "[deployment]\nexpected_replicas = 2\n",
+            ExpectedReplicas::NotOne,
+        ),
+        (
+            "[deployment]\nexpected_replicas = 0\n",
+            ExpectedReplicas::NotOne,
+        ),
+    ] {
+        let text = format!("{keys}\n{deployment}");
+        let settings = startup(&text.parse().unwrap(), Some(&endpoint())).unwrap();
+        assert_eq!(settings.expected_replicas, expected, "{deployment}");
     }
 }

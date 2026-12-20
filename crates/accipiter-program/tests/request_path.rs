@@ -425,7 +425,7 @@ fn run(path: &QueryPath, body: &[u8]) -> Vec<ResultItem> {
     })
 }
 
-/// Every file under `directory`, with its content.
+/// Every file under `directory`, with its content, but the lock of OPS-2.9, which is no object.
 fn stored_files(directory: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     let mut found = Vec::new();
     let mut pending = vec![directory.to_path_buf()];
@@ -434,7 +434,7 @@ fn stored_files(directory: &Path) -> Vec<(PathBuf, Vec<u8>)> {
             let path = entry.unwrap().path();
             if path.is_dir() {
                 pending.push(path);
-            } else {
+            } else if !path.ends_with("_accipiter/lock") {
                 let content = fs::read(&path).unwrap();
                 found.push((path, content));
             }
