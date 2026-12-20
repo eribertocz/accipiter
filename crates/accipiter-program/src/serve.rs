@@ -2,14 +2,14 @@
 //! the API door, and the wait for the stop signal (ADM-2.12, API-1.4, API-2.2, IDN-9, IDN-12.4,
 //! OPS-1, OPS-5, SES-6.1, SES-6.2).
 //!
-//! The start-up runs in this order: the worker binary next to the main one (OPS-1.1), the
-//! Mergus catalog, then [`start_serving`]: the warning of development mode, in direct mode the
-//! certificate chain and the private key of the door (API-2.2, OPS-4.1a), the places and their
-//! probe of conditional writes (OPS-2.1, OPS-2.3), the clock check against the issuers
-//! (OPS-1.4), the real components of the request path wired into the core (ENG-2.2), among them
-//! the first adoption of the publication and the periodic read of the pointer (SES-6.1,
-//! SES-6.2) and the read of the list of time zones from a worker process (SES-3.3), and the
-//! door.
+//! The start-up runs in this order: the worker binary (OPS-1.1), the Mergus catalog, then
+//! [`start_serving`]: the warning of development mode, in direct mode the certificate chain and
+//! the private key of the door (API-2.2, OPS-4.1a), the places and their probe of conditional
+//! writes (OPS-2.1, OPS-2.3), the clock check against the issuers, whose HTTPS client reads the
+//! file of the operator's authorities (OPS-1.4, IDN-2.4a), the real components of the request path wired into the core
+//! (ENG-2.2), among them the first adoption of the publication and the periodic read of the
+//! pointer (SES-6.1, SES-6.2) and the read of the list of time zones from a worker process
+//! (SES-3.3), and the door.
 
 mod clock;
 pub mod data;
@@ -33,8 +33,8 @@ use accipiter_core::{
 };
 use accipiter_door_api::{ApiDoor, DoorError, DoorSwitch, start};
 use accipiter_identity::{
-    DevelopmentIssuer, DevelopmentMode, FetchedKeySource, HyperTransport, IdentitySettings,
-    Introspector, JwtValidator,
+    DevelopmentIssuer, DevelopmentMode, FetchedKeySource, HyperTransport, HyperTransportError,
+    IdentitySettings, Introspector, JwtValidator,
 };
 
 use accipiter_session::Publications;
@@ -60,6 +60,8 @@ pub enum ServeFailure {
     /// The certificate authorities of the platform cannot be read, so issuer keys cannot be
     /// fetched (IDN-2.4).
     CertificateAuthorities,
+    /// The file of `identity.tls_trust_bundle` is not valid (IDN-2.4a).
+    TrustBundleInvalid,
     /// The randomness failed while generating the keys of the test issuer (IDN-12.5).
     Randomness,
     /// The runtime cannot be created.
@@ -118,6 +120,9 @@ impl ServeFailure {
             Self::CertificateAuthorities => {
                 "ACC_INTERNAL: cannot read the certificate authorities\n"
             }
+            Self::TrustBundleInvalid => {
+                "ACC_IDN_TRUST_BUNDLE_INVALID: The file of trusted authorities is not valid.\n"
+            }
             Self::Randomness => "ACC_INTERNAL: the randomness failed\n",
             Self::Runtime => "ACC_INTERNAL: cannot start the runtime\n",
             Self::Signal => "ACC_INTERNAL: cannot wait for the stop signal\n",
@@ -136,6 +141,15 @@ impl ServeFailure {
             }
             Self::PublicationUnreadable => "ACC_INTERNAL: cannot read the adopted publication\n",
             Self::Storage(_) | Self::KeyReused { .. } => "",
+        }
+    }
+}
+
+impl From<HyperTransportError> for ServeFailure {
+    fn from(error: HyperTransportError) -> Self {
+        match error {
+            HyperTransportError::RootCertificatesUnavailable => Self::CertificateAuthorities,
+            HyperTransportError::TrustBundleInvalid => Self::TrustBundleInvalid,
         }
     }
 }
@@ -281,7 +295,7 @@ pub async fn start_serving(
     )
     .await?;
     let places: &'static Places = Box::leak(Box::new(places));
-    clock::check(&identity).await;
+    clock::check(&identity).await?;
     let sessions = sessions::SessionInputs {
         configuration: sessions,
         resource: identity.resource().to_owned(),
@@ -315,8 +329,8 @@ async fn start_door(
 }
 
 /// The system clock, the real randomness, the key source and the introspection with their
-/// HTTPS client, the JWT validator, the test issuer in development mode, and the standard-error
-/// sink. The client secrets of introspection are read from `secrets_directory` (IDN-9.5).
+/// HTTPS client (IDN-2.4a), the JWT validator, the test issuer in development mode, and the
+/// standard-error sink. The client secrets of introspection are read from `secrets_directory`.
 fn components(
     identity: IdentitySettings,
     secrets_directory: Option<&Path>,
@@ -324,7 +338,7 @@ fn components(
     let randomness = Arc::new(SystemRandomness::new());
     let mode = identity.development_mode();
     let secrets = secrets::introspection_secrets(&identity, secrets_directory)?;
-    let transport = HyperTransport::new(mode).map_err(|_| ServeFailure::CertificateAuthorities)?;
+    let transport = HyperTransport::new(mode, identity.tls_trust_bundle())?;
     let introspector = Introspector::new(
         &identity,
         &secrets,

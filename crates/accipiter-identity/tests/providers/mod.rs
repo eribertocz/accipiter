@@ -204,7 +204,7 @@ impl Harness {
     pub fn new(tables: &[String]) -> Self {
         let settings = settings(tables);
         let transport = Blockable {
-            inner: HyperTransport::new(DevelopmentMode::Enabled).unwrap(),
+            inner: HyperTransport::new(DevelopmentMode::Enabled, None).unwrap(),
             blocked: Arc::new(AtomicBool::new(false)),
             refused: Arc::new(AtomicUsize::new(0)),
         };
