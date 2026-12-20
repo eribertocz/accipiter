@@ -1,10 +1,12 @@
-//! The events the other crates hand the audit component, and its failures (AUD-1.5, AUD-2.1).
+//! The events the other crates hand the audit component, its failures and its waits (AUD-1.5,
+//! AUD-2.1, AUD-6.3, AUD-6.6).
 //!
 //! `accipiter-audit` writes them; every other crate only builds them.
 
 mod error;
 mod event;
 mod trail;
+mod wait;
 
 pub use error::AuditError;
 pub use event::{
@@ -13,3 +15,4 @@ pub use event::{
     SystemEvent,
 };
 pub use trail::{AuditTrail, RecordPosition};
+pub use wait::{AuditWait, SystemWait};
