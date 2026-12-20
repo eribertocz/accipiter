@@ -8,14 +8,15 @@
 //! replica of local places, their locks, the probe of conditional writes and the protection of
 //! the audit log, OPS-2.1, OPS-2.3, OPS-2.9, OPS-2.13), the clock check against the issuers,
 //! whose HTTPS client reads the file of the operator's authorities (OPS-1.4, IDN-2.4a), the real
-//! components of the request path wired into the core (ENG-2.2), among them the first adoption
-//! of the publication and the periodic read of the pointer (SES-6.1, SES-6.2) and the read of the
-//! list of time zones from a worker process (SES-3.3), the sealer of the audit log (AUD-7.1), and
-//! the door. On the stop signal the door stops, then the audit log writes the final record of its
-//! chain and the last seal (AUD-6.4).
+//! components of the request path (ENG-2.2), among them the first adoption of the publication
+//! and the periodic read of the pointer (SES-6.1, SES-6.2), the forwarding of the audit log
+//! (AUD-8.6), the read of the list of time zones from a worker process (SES-3.3) and the sealer
+//! of the audit log (AUD-7.1), and the door. On the stop signal the door stops, then the audit
+//! log writes the final record of its chain and the last seal (AUD-6.4).
 
 mod clock;
 pub mod data;
+mod forward;
 pub mod keys;
 pub mod publication;
 mod secrets;

@@ -136,13 +136,14 @@ pub fn log_audit_protection(protection: AuditProtection) {
 /// # Errors
 ///
 /// [`ServeFailure`] when the receipt key or the seal key cannot be read, the audit log cannot
-/// start or the worker processes cannot start.
+/// start, its forwarding
+/// cannot start or the worker processes cannot start.
 pub async fn data_components(
     mut inputs: DataInputs<'_>,
 ) -> Result<(DataComponents, Arc<ReplicaSealer>), ServeFailure> {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
     let durable = inputs.places.durable();
-    let audit = started_audit_with(durable, inputs.startup.audit_group_commit).await?;
+    let audit = forwarded_audit(&inputs).await?;
     let registry = Arc::new(DurableModelRegistry::new(
         durable,
         Arc::clone(&clock),
@@ -226,6 +227,22 @@ fn signers(
     let sealer = Sealer::start(Arc::clone(audit), seals, key, settings, monitor)
         .map_err(|_| ServeFailure::AuditUnavailable)?;
     Ok((receipts, keys, sealer))
+}
+
+/// The audit log of `inputs`, started, and forwarded to the security system when
+/// `[audit.forward]` is configured (AUD-8.6).
+///
+/// # Errors
+///
+/// [`ServeFailure`] when the log or its forwarding cannot start.
+async fn forwarded_audit(
+    inputs: &DataInputs<'_>,
+) -> Result<Arc<AuditLog<&'static Place, SystemClock>>, ServeFailure> {
+    let durable = inputs.places.durable();
+    let audit = started_audit_with(durable, inputs.startup.audit_group_commit).await?;
+    let settings = inputs.startup.audit_forward.as_ref();
+    super::forward::start_forwarding(settings, inputs.secrets, &audit)?;
+    Ok(audit)
 }
 
 /// The audit log over the durable place `durable`, with the default group commit, once its
