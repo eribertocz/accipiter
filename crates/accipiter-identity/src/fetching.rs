@@ -10,6 +10,7 @@ mod document;
 mod form;
 mod hyper_transport;
 mod transport;
+mod trust_bundle;
 mod waiting;
 
 pub use address::DevelopmentMode;

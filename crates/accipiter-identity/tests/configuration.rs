@@ -59,6 +59,24 @@ fn idn_2_2_an_unknown_key_is_rejected_naming_the_key() {
 }
 
 #[test]
+fn idn_2_4a_the_trust_bundle_is_an_optional_path_read_only_at_start() {
+    assert_eq!(settings().tls_trust_bundle(), None);
+    let text = CONFIGURATION.replacen(
+        "[identity]\n",
+        "[identity]\ntls_trust_bundle = \"/etc/accipiter/trust/missing-office-ca.pem\"\n",
+        1,
+    );
+    // The file does not exist: the configuration is valid, and the file is read at start.
+    let settings = IdentitySettings::from_raw(raw(&text)).unwrap();
+    assert_eq!(
+        settings.tls_trust_bundle(),
+        Some(std::path::Path::new(
+            "/etc/accipiter/trust/missing-office-ca.pem"
+        ))
+    );
+}
+
+#[test]
 fn idn_2_6_an_external_issuer_with_a_privileged_scope_does_not_start() {
     for scope in ["accipiter:audit", "accipiter:operate", "accipiter:admin"] {
         let text = CONFIGURATION.replace(

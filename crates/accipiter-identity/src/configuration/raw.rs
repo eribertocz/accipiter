@@ -1,6 +1,7 @@
 //! The `[identity]` section as the configuration file holds it.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use serde::Deserialize;
 
@@ -16,6 +17,10 @@ pub struct RawIdentitySection {
     /// `dev_issuer` (IDN-12).
     #[serde(default)]
     pub dev_issuer: bool,
+    /// `tls_trust_bundle`: a PEM file of the operator's certificate authorities, trusted in
+    /// addition to those of the platform (IDN-2.4a). It is read at start, not here.
+    #[serde(default)]
+    pub tls_trust_bundle: Option<PathBuf>,
     /// `[[identity.issuers]]`.
     #[serde(default)]
     pub issuers: Vec<RawIssuer>,
