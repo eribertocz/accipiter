@@ -14,6 +14,7 @@ use accipiter_ports::{
 };
 
 use crate::chain::{self, Position};
+use crate::forward::{AuditDestination, ForwardSettings, Forwarder};
 use crate::record;
 use crate::settings::GroupCommit;
 use crate::writer::{Reply, Writer};
@@ -82,6 +83,16 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static> Audit
     /// [`AuditError::Internal`] when the prefix is not a key, which a UUID never makes.
     pub fn chain_prefix(&self) -> Result<ObjectKey, AuditError> {
         chain::chain_prefix(self.chain_id())
+    }
+
+    /// The forwarder of this audit log to `destination`, in batches as `settings` states
+    /// (AUD-8.6 to AUD-8.9). It does nothing until it runs, on a task of its own.
+    pub fn forwarder<D: AuditDestination>(
+        &self,
+        destination: D,
+        settings: ForwardSettings,
+    ) -> Forwarder<S, C, W, D> {
+        Forwarder::new(Arc::clone(&self.writer), destination, settings)
     }
 
     /// Whether the audit log can record: the start-up record is confirmed and the last write

@@ -162,6 +162,15 @@ impl MemoryStore {
     }
 }
 
+/// The version of an object: the SHA-256 of its content, as an entity tag.
+fn version_of(bytes: &[u8]) -> Version {
+    let mut tag = String::new();
+    for byte in digest(&SHA256, bytes).as_ref() {
+        write!(tag, "{byte:02x}").unwrap();
+    }
+    Version::new(Some(tag), None)
+}
+
 /// The store, shared between the log and the test, slowed down by the test clock.
 #[derive(Clone)]
 pub struct Shared(pub Arc<MemoryStore>, pub Time);
@@ -181,21 +190,33 @@ impl ObjectStore for Shared {
         if objects.contains_key(key) {
             return Ok(ConditionalWrite::Rejected);
         }
+        let version = version_of(&bytes);
         objects.insert(key.clone(), bytes);
         if store.lose_confirmation.swap(false, Ordering::SeqCst) {
             return Err(StoreError::Unavailable);
         }
-        Ok(ConditionalWrite::Written(Version::new(None, None)))
+        Ok(ConditionalWrite::Written(version))
     }
 
     fn update(
         &self,
-        _key: &ObjectKey,
-        _bytes: Vec<u8>,
-        _expected: &Version,
+        key: &ObjectKey,
+        bytes: Vec<u8>,
+        expected: &Version,
     ) -> impl Future<Output = Result<ConditionalWrite, StoreError>> + Send {
         self.0.updates.fetch_add(1, Ordering::SeqCst);
-        ready(Err(StoreError::Unavailable))
+        let written = self.0.available().map(|()| {
+            let mut objects = self.0.objects.lock().unwrap();
+            match objects.get(key) {
+                Some(current) if version_of(current) == *expected => {
+                    let version = version_of(&bytes);
+                    objects.insert(key.clone(), bytes);
+                    ConditionalWrite::Written(version)
+                }
+                _ => ConditionalWrite::Rejected,
+            }
+        });
+        ready(written)
     }
 
     fn read(
@@ -210,7 +231,7 @@ impl ObjectStore for Shared {
                 .get(key)
                 .map(|bytes| StoredObject {
                     bytes: bytes.clone(),
-                    version: Version::new(None, None),
+                    version: version_of(bytes),
                 })
         });
         ready(found)
@@ -263,6 +284,20 @@ pub fn bench(settings: GroupCommit) -> Bench {
         time,
         log: Arc::new(log),
     }
+}
+
+/// Another start of a replica over the store and the time of `bench`: a new chain, drawn from
+/// the randomness `seed`, whose groups leave as soon as nothing is in flight.
+pub fn restarted(bench: &Bench, seed: u64) -> Arc<TestLog> {
+    let log = AuditLog::with_group_commit(
+        Shared(Arc::clone(&bench.store), Time(Arc::clone(&bench.time))),
+        Time(Arc::clone(&bench.time)),
+        Time(Arc::clone(&bench.time)),
+        &SeededRandomness::new(seed),
+        GroupCommit::new(0, 256, 2_000).unwrap(),
+    )
+    .unwrap();
+    Arc::new(log)
 }
 
 /// A log over a new store, at [`NOW`], whose groups leave as soon as nothing is in flight.
