@@ -9,6 +9,7 @@ mod catalog;
 mod listed;
 mod manifest;
 mod manifest_id;
+mod personal;
 
 use std::sync::Arc;
 
@@ -20,6 +21,7 @@ pub use catalog::CatalogDocuments;
 pub use listed::{AdoptedPublications, AdoptionEntry, AdoptionLookupError, ListedPublication};
 pub use manifest::{PublicationManifest, PublishedCatalog, PublishedTable};
 pub use manifest_id::ManifestId;
+pub use personal::PersonalColumns;
 
 /// A publication of Mergus that Accipiter adopted (SES-6.2).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,6 +30,7 @@ pub struct AdoptedPublication {
     adopted_at: UtcTimestamp,
     catalog: CatalogDocuments,
     manifest: Option<Arc<PublicationManifest>>,
+    personal_columns: Option<Arc<PersonalColumns>>,
 }
 
 impl AdoptedPublication {
@@ -44,6 +47,7 @@ impl AdoptedPublication {
             adopted_at,
             catalog,
             manifest: None,
+            personal_columns: None,
         }
     }
 
@@ -54,6 +58,21 @@ impl AdoptedPublication {
     pub fn with_manifest(mut self, manifest: PublicationManifest) -> Self {
         self.manifest = Some(Arc::new(manifest));
         self
+    }
+
+    /// The same publication, with the personal columns its manifest declares (MG-REQ-1037,
+    /// AUD-4.5).
+    #[must_use]
+    pub fn with_personal_columns(mut self, columns: PersonalColumns) -> Self {
+        self.personal_columns = Some(Arc::new(columns));
+        self
+    }
+
+    /// The personal columns its manifest declares; `None` when they were not read, and then no
+    /// column can be determined not to be personal (AUD-4.9).
+    #[must_use]
+    pub fn personal_columns(&self) -> Option<&PersonalColumns> {
+        self.personal_columns.as_deref()
     }
 
     /// What its manifest states, when it was given.

@@ -20,7 +20,7 @@ use std::time::Duration;
 use accipiter_contracts::Timestamp;
 use accipiter_core::interfaces::{CatalogDocuments, ManifestId, PublicationState};
 use accipiter_core::{IssuerId, Subject, SystemClock, UtcTimestamp};
-use accipiter_ports::{Administrator, ModelRegistry, PublishedTable};
+use accipiter_ports::{Administrator, ModelRegistry, PersonalColumns, PublishedTable};
 use accipiter_semantic::{DurableModelRegistry, SecondApprover};
 use accipiter_session::{Publication, Publications};
 use accipiter_storage::places::Places;
@@ -110,6 +110,7 @@ fn publications(model: &Path, database: &Path) -> Arc<Publications> {
         published_at: Timestamp::try_from("2026-11-28T06:00:00Z".to_owned()).unwrap(),
         readable_until: UtcTimestamp::from_unix_nanoseconds(i128::from(i64::MAX)),
         tables: vec![table("shop.orders"), table("shop.customers")],
+        personal_columns: PersonalColumns::new(),
     };
     let publications = Publications::new();
     publications.adopt(publication, UtcTimestamp::from_unix_nanoseconds(0));
