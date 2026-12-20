@@ -245,9 +245,10 @@ mod tests {
     fn api_2_2_direct_mode_names_its_certificate_file_and_its_key_secret() {
         let text = direct("certificate = \"tls/cert.pem\"\nprivate_key = \"secret:tls_key\"\n");
         let configuration = build(&table(&text)).unwrap();
-        let DoorDeclaration::On(DeclaredDoor { tls, .. }) = configuration.door else {
+        let DoorDeclaration::On(door) = configuration.door else {
             panic!("the door is on")
         };
+        let DeclaredDoor { tls, .. } = *door;
         let TlsDeclaration::Direct {
             certificate,
             private_key,

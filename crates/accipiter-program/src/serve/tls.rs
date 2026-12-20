@@ -25,15 +25,15 @@ pub(super) fn door_switch(
     declaration: DoorDeclaration,
     secrets: &SecretsDirectory,
 ) -> Result<DoorSwitch, ServeFailure> {
-    let DoorDeclaration::On(DeclaredDoor {
+    let DoorDeclaration::On(door) = declaration else {
+        return Ok(DoorSwitch::Off);
+    };
+    let DeclaredDoor {
         listen,
         allowed_origins,
         metadata,
         tls,
-    }) = declaration
-    else {
-        return Ok(DoorSwitch::Off);
-    };
+    } = *door;
     let transport = match tls {
         TlsDeclaration::Upstream {
             forwarded_for_header,

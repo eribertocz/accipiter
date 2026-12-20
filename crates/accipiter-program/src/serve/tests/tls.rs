@@ -42,10 +42,13 @@ fn direct(name: &str, key: &str, certificate: Option<&[u8]>) -> Configuration {
     if let Some(certificate) = certificate {
         std::fs::write(&file, certificate).unwrap();
     }
-    let DoorDeclaration::On(DeclaredDoor {
+    let DoorDeclaration::On(door) = &mut configuration.door else {
+        panic!("the door is on")
+    };
+    let DeclaredDoor {
         tls: TlsDeclaration::Direct { certificate, .. },
         ..
-    }) = &mut configuration.door
+    } = door.as_mut()
     else {
         panic!("the door is on, in direct mode")
     };
