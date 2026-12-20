@@ -19,6 +19,7 @@ pub(crate) use issuer::{AttributeMapping, MachineMarker, SenderConstraint};
 pub use raw::{RawIdentitySection, RawIntrospection, RawIssuer, RawSenderConstraint, RawUserType};
 
 use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 
 use crate::fetching::DevelopmentMode;
 
@@ -35,13 +36,15 @@ pub enum Environment {
     Development,
 }
 
-/// The checked configuration of identity: the resource and the trusted issuers.
+/// The checked configuration of identity: the resource, the trusted issuers and the file of the
+/// operator's certificate authorities.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IdentitySettings {
     resource: String,
     resource_name: Option<String>,
     issuers: Vec<IssuerSettings>,
     mode: DevelopmentMode,
+    tls_trust_bundle: Option<PathBuf>,
 }
 
 /// Reports, at `prefix`, an issuer that repeats the `issuer` address or the `id` of an earlier
@@ -125,7 +128,15 @@ impl IdentitySettings {
             resource_name: raw.resource_name,
             issuers,
             mode,
+            tls_trust_bundle: raw.tls_trust_bundle,
         })
+    }
+
+    /// `identity.tls_trust_bundle`: the file of the operator's certificate authorities, if
+    /// declared (IDN-2.4a). It is read when the HTTPS client is built, at start.
+    #[must_use]
+    pub fn tls_trust_bundle(&self) -> Option<&Path> {
+        self.tls_trust_bundle.as_deref()
     }
 
     /// Whether development mode is on (IDN-12.2): issuer addresses may then use HTTP
