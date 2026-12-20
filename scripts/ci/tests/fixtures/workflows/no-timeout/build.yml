@@ -1,0 +1,17 @@
+name: build
+on: pull_request
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  limited:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: "true"
+  unlimited:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: "true"

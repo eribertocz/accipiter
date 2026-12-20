@@ -1,10 +1,17 @@
-"""Unit tests of the workflow checks: pins (CIN-1.3, continuous-integration.md case 3) and no
-cached build directory (CIN-1.2)."""
+"""Unit tests of the workflow checks: pins (CIN-1.3, continuous-integration.md case 3), superseded
+runs (CIN-1.4, cases 12 and 20), caches and time limits (CIN-1.8, case 19)."""
+import re
 import unittest
 
 import check_workflows
 import workspace
 from fixtures import fixture
+
+WORKFLOWS = workspace.REPOSITORY_ROOT / ".github" / "workflows"
+# `a && <falsy> || b` always gives `b` in GitHub expressions: 0, '' and false are falsy.
+FALSY_AND_OR = re.compile(r"&&\s*(?:0|''|false|null)\s*\|\|")
+DECISION_IF = re.compile(r"^    if: .*needs\.changes\.outputs\.code")
+MATRIX = re.compile(r"^      matrix:")
 
 
 class WorkflowPinTests(unittest.TestCase):
@@ -14,14 +21,14 @@ class WorkflowPinTests(unittest.TestCase):
         """An action referenced by tag instead of hash fails."""
         self.assertEqual(
             check_workflows.violations(fixture("workflows", "tag")),
-            ["CIN-1.3: build.yml:9 uses actions/checkout@v7, not pinned by a full commit hash"],
+            ["CIN-1.3: build.yml:13 uses actions/checkout@v7, not pinned by a full commit hash"],
         )
 
     def cin_1_3_action_pinned_by_short_hash_fails(self):
         """An action referenced by an abbreviated hash fails."""
         self.assertEqual(
             check_workflows.violations(fixture("workflows", "short-hash")),
-            ["CIN-1.3: build.yml:9 uses actions/checkout@3d3c42e, not pinned by a full commit hash"],
+            ["CIN-1.3: build.yml:13 uses actions/checkout@3d3c42e, not pinned by a full commit hash"],
         )
 
     def cin_1_3_action_pinned_by_full_hash_passes(self):
@@ -38,27 +45,114 @@ class WorkflowPinTests(unittest.TestCase):
 class BuildDirectoryCacheTests(unittest.TestCase):
     """No cache step of any workflow keeps the build directory `target`."""
 
-    def cin_1_2_cached_target_fails(self):
+    def cin_1_8_cached_target_fails(self):
         """A cache step whose paths include `target`, in a block or inline, fails."""
         self.assertEqual(
             check_workflows.violations(fixture("workflows", "cached-target")),
             [
-                "CIN-1.2: build.yml:14 caches the build directory target, "
+                "CIN-1.8: build.yml:18 caches the build directory target, "
                 "whose stale artifacts cargo can take as fresh",
-                "CIN-1.2: build.yml:19 caches the build directory "
+                "CIN-1.8: build.yml:23 caches the build directory "
                 "${{ github.workspace }}/target/debug, "
                 "whose stale artifacts cargo can take as fresh",
             ],
         )
 
-    def cin_1_2_cached_registry_passes(self):
+    def cin_1_8_cached_registry_passes(self):
         """Caching only the cargo registry and git databases passes; other actions are ignored."""
         self.assertEqual(check_workflows.violations(fixture("workflows", "cached-registry")), [])
 
-    def cin_1_2_real_workflows_cache_no_target(self):
+    def cin_1_8_real_workflows_cache_no_target(self):
         """No workflow of this repository caches the build directory."""
         workflows = workspace.REPOSITORY_ROOT / ".github" / "workflows"
         self.assertEqual(check_workflows.cached_build_directories(workflows), [])
+
+    def cin_1_8_cache_key_without_lock_file_or_tool_version_fails(self):
+        """A cache key that calls no `hashFiles` and names no tool version fails."""
+        self.assertEqual(
+            check_workflows.violations(fixture("workflows", "unversioned-key")),
+            [
+                "CIN-1.8: build.yml:17 cache key registry-${{ runner.os }} "
+                "depends on no lock file or tool version"
+            ],
+        )
+
+    def cin_1_8_real_workflows_key_caches_by_version(self):
+        """Every cache of this repository is keyed by lock files or tool versions."""
+        workflows = workspace.REPOSITORY_ROOT / ".github" / "workflows"
+        self.assertEqual(check_workflows.unversioned_cache_keys(workflows), [])
+
+
+class TimeLimitTests(unittest.TestCase):
+    """Every job of every workflow has `timeout-minutes`."""
+
+    def cin_1_8_job_without_time_limit_fails(self):
+        """Case 19: a job without `timeout-minutes` fails, naming the job."""
+        self.assertEqual(
+            check_workflows.violations(fixture("workflows", "no-timeout")),
+            ["CIN-1.8: build.yml:14 job unlimited has no timeout-minutes"],
+        )
+
+    def cin_1_8_real_workflows_limit_every_job(self):
+        """Every job of this repository has a time limit."""
+        workflows = workspace.REPOSITORY_ROOT / ".github" / "workflows"
+        self.assertEqual(check_workflows.missing_time_limits(workflows), [])
+
+
+class SupersededRunTests(unittest.TestCase):
+    """Pull requests cancel superseded runs; `main`, tags and schedules never do."""
+
+    def cin_1_4_pull_request_workflow_without_concurrency_fails(self):
+        """Case 12: a workflow on `pull_request` without concurrency fails."""
+        self.assertEqual(
+            check_workflows.violations(fixture("workflows", "ungrouped")),
+            ["CIN-1.4: build.yml runs on pull_request without concurrency"],
+        )
+
+    def cin_1_4_push_to_main_cancelled_in_progress_fails(self):
+        """Case 20: a workflow that also runs on `push` and cancels every run fails."""
+        self.assertEqual(
+            check_workflows.violations(fixture("workflows", "cancelled-push")),
+            [
+                "CIN-1.4: build.yml has cancel-in-progress true, "
+                "expected ${{ github.event_name == 'pull_request' }}"
+            ],
+        )
+
+    def cin_1_4_grouped_tag_workflow_fails(self):
+        """A workflow that only a tag triggers is not grouped."""
+        self.assertEqual(
+            check_workflows.violations(fixture("workflows", "grouped-tag")),
+            ["CIN-1.4: release.yml groups runs that no pull request triggers"],
+        )
+
+    def cin_1_4_concurrency_by_pull_request_passes(self):
+        """A pull-request workflow keyed by workflow and pull request that cancels passes."""
+        self.assertEqual(check_workflows.superseded_runs(fixture("workflows", "full-hash")), [])
+
+    def cin_1_4_real_workflows_cancel_superseded_runs(self):
+        """Cases 12 and 20: every workflow of this repository follows CIN-1.4."""
+        workflows = workspace.REPOSITORY_ROOT / ".github" / "workflows"
+        self.assertEqual(check_workflows.superseded_runs(workflows), [])
+
+
+class DecisionJobTests(unittest.TestCase):
+    """The jobs of the decision of CIN-1.5 work as written on GitHub."""
+
+    def cin_1_5_no_expression_picks_a_falsy_value(self):
+        """No workflow writes `cond && 0 || 1`, which always gives 1 (a shallow `changes` clone)."""
+        for path in check_workflows.workflow_files(WORKFLOWS):
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                self.assertIsNone(FALSY_AND_OR.search(line), f"{path.name}:{number}")
+
+    def cin_1_5_no_matrix_job_is_skipped_at_job_level(self):
+        """A matrix job skipped by a job-level `if:` never reports the names of its variants."""
+        for path in check_workflows.workflow_files(WORKFLOWS):
+            lines = path.read_text(encoding="utf-8").splitlines()
+            for name, _, block in check_workflows.job_blocks(lines):
+                if any(MATRIX.match(line) for line in block):
+                    skipped = any(DECISION_IF.match(line) for line in block)
+                    self.assertFalse(skipped, f"{path.name} {name}")
 
 
 if __name__ == "__main__":

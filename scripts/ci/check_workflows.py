@@ -1,4 +1,5 @@
-"""Check the GitHub workflows: actions pinned by hash (CIN-1.3), no cached build directory (CIN-1.2).
+"""Check the GitHub workflows: pins (CIN-1.3), superseded runs (CIN-1.4), caches and time limits
+(CIN-1.8).
 
 Every `uses:` in a workflow file of `.github/workflows/` MUST name its action as
 `<owner>/<repository>[/<path>]@<40 hexadecimal characters>`. A tag, a branch, an abbreviated hash,
@@ -7,7 +8,20 @@ a local action or a container reference fails (continuous-integration.md case 3)
 No `actions/cache` step (including `actions/cache/restore` and `actions/cache/save`) may list a
 path with a `target` component: a restored build directory can hold artifacts newer, by file time,
 than the checked-out sources, so cargo takes them as fresh and checks run on stale code. Only the
-cargo registry, the git databases and tools keyed on exact versions are cached.
+cargo registry, the git databases and tools keyed on exact versions are cached. The `key:` of
+every cache step depends on a lock file or a tool version: it calls `hashFiles(...)` or names an
+`env.<NAME>_VERSION` (CIN-1.8).
+
+Every job has a time limit, `timeout-minutes` (CIN-1.8, continuous-integration.md case 19).
+
+Every workflow that runs on `pull_request` has a top-level `concurrency` whose group is keyed by
+the workflow and the pull request and cancels the run in progress (CIN-1.4, case 12). When the
+same workflow also runs on `push`, the group falls back to the branch and only pull requests
+cancel, so a started run on `main` goes on and only the newest push waits (case 20). A workflow
+that no pull request triggers, such as the release on a tag or a schedule, is not grouped.
+
+The workflows are read as text: the standard library has no YAML parser, and the checks need only
+the top-level keys, the job keys and the keys of one step.
 """
 import pathlib
 import re
@@ -22,6 +36,17 @@ CACHE_ACTION = re.compile(r"^actions/cache(?:/(?:restore|save))?@")
 PATH_KEY = re.compile(r"^(?P<indent>\s*)path\s*:\s*(?P<value>.*)$")
 BLOCK_INDICATORS = ("|", "|-", "|+", ">", ">-", ">+")
 BUILD_DIRECTORY = "target"
+KEY_KEY = re.compile(r"^\s*key\s*:\s*(?P<value>.*)$")
+VERSIONED_KEY = re.compile(r"hashFiles\(|env\.[A-Z0-9_]*VERSION\b")
+TOP_LEVEL_KEY = re.compile(r"^(?P<key>[A-Za-z0-9_-]+)\s*:\s*(?P<value>.*)$")
+JOB_KEY = re.compile(r"^  (?P<key>[A-Za-z0-9_-]+)\s*:\s*$")
+TIMEOUT_KEY = re.compile(r"^    timeout-minutes\s*:\s*\S")
+NESTED_KEY = re.compile(r"^  (?P<key>[A-Za-z0-9_-]+)\s*:\s*(?P<value>.*)$")
+PULL_REQUEST_TRIGGER = "pull_request"
+PUSH_TRIGGER = "push"
+PULL_REQUEST_GROUP = ("github.workflow", "github.event.pull_request.number")
+BRANCH_GROUP = "github.ref"
+CANCEL_PULL_REQUESTS_ONLY = "${{ github.event_name == 'pull_request' }}"
 
 
 def workflow_files(directory):
@@ -103,7 +128,7 @@ def cached_build_directories(directory):
             for number, cached in cache_paths(lines, start, end):
                 if names_build_directory(cached):
                     messages.append(
-                        f"CIN-1.2: {path.name}:{number} caches the build directory {cached}, "
+                        f"CIN-1.8: {path.name}:{number} caches the build directory {cached}, "
                         "whose stale artifacts cargo can take as fresh"
                     )
     return messages
@@ -127,9 +152,129 @@ def unpinned_actions(directory):
     return messages
 
 
+def unversioned_cache_keys(directory):
+    """Return one message per cache step whose key depends on no lock file or tool version."""
+    messages = []
+    for path in workflow_files(directory):
+        lines = path.read_text(encoding="utf-8").splitlines()
+        for index, line in enumerate(lines):
+            match = USES.match(line)
+            if match is None or not CACHE_ACTION.match(action_reference(match.group("value"))):
+                continue
+            start, end = step_bounds(lines, index)
+            for inner in range(start, end):
+                key = KEY_KEY.match(lines[inner].replace("- ", "  ", 1))
+                value = unquoted(key.group("value")) if key is not None else ""
+                if key is not None and not VERSIONED_KEY.search(value):
+                    messages.append(
+                        f"CIN-1.8: {path.name}:{inner + 1} cache key {value} "
+                        "depends on no lock file or tool version"
+                    )
+    return messages
+
+
+def top_level_block(lines, name):
+    """Return the inline value and the indented lines of one top-level key, or None if absent."""
+    for index, line in enumerate(lines):
+        match = TOP_LEVEL_KEY.match(line)
+        if match is None or match.group("key") != name:
+            continue
+        block = []
+        for inner in lines[index + 1:]:
+            if inner.strip() and not inner.startswith(" "):
+                break
+            if inner.strip() and not inner.lstrip().startswith("#"):
+                block.append(inner)
+        return unquoted(match.group("value")), block
+    return None
+
+
+def job_blocks(lines):
+    """Return `(name, line number, lines)` for every job of a workflow, in order."""
+    jobs, inside = [], False
+    for index, line in enumerate(lines):
+        if line.strip() and not line.startswith(" "):
+            inside = line.startswith("jobs:")
+            continue
+        if not inside:
+            continue
+        match = JOB_KEY.match(line)
+        if match is not None:
+            jobs.append((match.group("key"), index + 1, []))
+        elif jobs:
+            jobs[-1][2].append(line)
+    return jobs
+
+
+def missing_time_limits(directory):
+    """Return one message per job without `timeout-minutes`."""
+    messages = []
+    for path in workflow_files(directory):
+        lines = path.read_text(encoding="utf-8").splitlines()
+        for name, number, block in job_blocks(lines):
+            if not any(TIMEOUT_KEY.match(line) for line in block):
+                messages.append(f"CIN-1.8: {path.name}:{number} job {name} has no timeout-minutes")
+    return messages
+
+
+def triggers(lines):
+    """Return the names of the events a workflow runs on."""
+    on_block = top_level_block(lines, "on")
+    if on_block is None:
+        return set()
+    value, block = on_block
+    names = set(re.findall(r"[A-Za-z_]+", value))
+    names.update(
+        match.group("key") for match in (NESTED_KEY.match(line) for line in block) if match
+    )
+    return names
+
+
+def nested_values(block):
+    """Return the scalar values of the keys directly under one top-level key."""
+    matches = (NESTED_KEY.match(line) for line in block)
+    return {match.group("key"): unquoted(match.group("value")) for match in matches if match}
+
+
+def concurrency_problem(events, concurrency):
+    """Return what is wrong with the concurrency of a workflow run on `events`, or None."""
+    pull_requests, pushes = PULL_REQUEST_TRIGGER in events, PUSH_TRIGGER in events
+    if not pull_requests:
+        return "groups runs that no pull request triggers" if concurrency is not None else None
+    if concurrency is None:
+        return "runs on pull_request without concurrency"
+    values = nested_values(concurrency[1])
+    group, cancel = values.get("group", ""), values.get("cancel-in-progress", "")
+    if not all(part in group for part in PULL_REQUEST_GROUP):
+        return "has a concurrency group not keyed by workflow and pull request"
+    if pushes and BRANCH_GROUP not in group:
+        return "has a concurrency group not keyed by branch on push"
+    expected = CANCEL_PULL_REQUESTS_ONLY if pushes else "true"
+    if cancel != expected:
+        return f"has cancel-in-progress {cancel or '(none)'}, expected {expected}"
+    return None
+
+
+def superseded_runs(directory):
+    """Return one message per workflow whose concurrency breaks CIN-1.4."""
+    messages = []
+    for path in workflow_files(directory):
+        lines = path.read_text(encoding="utf-8").splitlines()
+        problem = concurrency_problem(triggers(lines), top_level_block(lines, "concurrency"))
+        if problem is not None:
+            messages.append(f"CIN-1.4: {path.name} {problem}")
+    return messages
+
+
 def violations(directory):
-    """Return the messages of both checks, pins first, for every workflow of one directory."""
-    return unpinned_actions(directory) + cached_build_directories(directory)
+    """Return the messages of every check, for every workflow of one directory."""
+    return (
+        unpinned_actions(directory)
+        + superseded_runs(directory)
+        + cached_build_directories(directory)
+        + unversioned_cache_keys(directory)
+        + missing_time_limits(directory)
+    )
 
 
 def main(arguments):
