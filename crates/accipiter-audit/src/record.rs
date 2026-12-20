@@ -27,6 +27,27 @@ pub(crate) fn startup() -> Result<Map<String, Value>, AuditError> {
     Ok(body)
 }
 
+/// The action of the record of an alarm (OPS-5.7).
+const ALARM: &str = "alarm";
+
+/// The fields of the record of an alarm of type `alarm` that opens (`open`) or closes: `asked`
+/// holds the action `alarm` and the type as its target, and `outcome` the status `ok` and the
+/// state, with no detail (OPS-5.7, AUD-3.5).
+pub(crate) fn alarm(alarm: &str, open: bool) -> Result<Map<String, Value>, AuditError> {
+    let mut body = Map::new();
+    insert(&mut body, "kind", &AuditKind::System)?;
+    body.insert(
+        "asked".to_owned(),
+        json!({ "action": ALARM, "target": alarm }),
+    );
+    let state = if open { "open" } else { "closed" };
+    body.insert(
+        "outcome".to_owned(),
+        json!({ "status": "ok", "alarm": state }),
+    );
+    Ok(body)
+}
+
 /// The fields of the record of `event`.
 pub(crate) fn body(event: &AuditEvent) -> Result<Map<String, Value>, AuditError> {
     match event {

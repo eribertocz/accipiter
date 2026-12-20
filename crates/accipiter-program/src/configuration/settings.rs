@@ -1,7 +1,7 @@
 //! The constraints of identity, of the API door, of the telemetry endpoint, of the limits, of
-//! the executor and of the Mergus catalog, and the settings they build (IDN-2, IDN-9.5, IDN-11.2,
-//! IDN-12.3, IDN-12.4, API-1.4, API-2.2, API-2.6, ADM-2.12, LIM-1.1, OPS-4.1, OPS-5.1, EXD-1.6,
-//! SES-6.2).
+//! the executor, of the Mergus catalog and of forwarding the audit log, and the settings they
+//! build (IDN-2, IDN-9.5, IDN-11.2, IDN-12.3, IDN-12.4, API-1.4, API-2.2, API-2.6, ADM-2.12,
+//! LIM-1.1, OPS-4.1, OPS-5.1, EXD-1.6, SES-6.2, AUD-8.7).
 
 use std::path::PathBuf;
 
@@ -11,6 +11,7 @@ use accipiter_identity::{Environment, IdentitySettings, RawIdentitySection};
 use accipiter_limits::LaneLimits;
 use toml::{Table, Value};
 
+use super::audit_forward;
 use super::door::{DoorDeclaration, door, door_error};
 use super::form::{development_mode, table_at};
 use super::limits::lane_limits;
@@ -58,6 +59,7 @@ pub fn build(table: &Table) -> Result<Configuration, Vec<Found>> {
     let metadata = metadata(table, identity.as_ref(), &mut found);
     let door = door(table, metadata, &mut found);
     let telemetry = telemetry(table, &mut found);
+    audit_forward::findings(table, &mut found);
     let mergus = mergus(table, &mut found);
     let secrets_directory = secrets_directory(table, identity.as_ref(), &mut found);
     let limits = lane_limits(table, &mut found);

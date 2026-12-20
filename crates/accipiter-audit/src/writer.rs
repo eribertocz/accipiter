@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use tokio::runtime::Handle;
-use tokio::sync::oneshot;
+use tokio::sync::{Notify, oneshot};
 
 use accipiter_contracts::RequestId;
 use accipiter_ports::{
@@ -68,6 +68,8 @@ pub(crate) struct Writer<S, C, W> {
     pub(crate) chain_id: RequestId,
     pub(crate) settings: GroupCommit,
     keys: PeriodKeys,
+    /// Woken each time the store confirms a group, for forwarding (AUD-8.6).
+    pub(crate) confirmed: Notify,
     queue: Mutex<Queue>,
     ready: AtomicBool,
 }
@@ -111,6 +113,7 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static> Write
             chain_id,
             settings,
             keys: PeriodKeys::new(sealing),
+            confirmed: Notify::new(),
             queue: Mutex::new(Queue {
                 next: Position::first(),
                 waiting: VecDeque::new(),
@@ -254,6 +257,7 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static> Write
                 Ok(ConditionalWrite::Written(_)) => {
                     self.queue().next = written.next;
                     self.ready.store(true, Ordering::Release);
+                    self.confirmed.notify_one();
                     let first = start.seq.saturating_add(u64::from(startup));
                     let positions = (0_u64..)
                         .zip(written.hashes.into_iter().skip(usize::from(startup)))
@@ -270,6 +274,7 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static> Write
                     let after = self.earlier_attempt(&written.key, &start).await?;
                     self.queue().next = after;
                     self.ready.store(true, Ordering::Release);
+                    self.confirmed.notify_one();
                 }
                 Err(_) => return Err(self.unavailable()),
             }

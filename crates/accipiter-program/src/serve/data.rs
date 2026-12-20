@@ -99,13 +99,14 @@ pub fn worker_program(main: &Path) -> Result<PathBuf, ServeFailure> {
 /// # Errors
 ///
 /// [`ServeFailure`] when the receipt key or the seal key cannot be read, the audit log cannot
-/// start or the worker processes cannot start.
+/// start, its forwarding
+/// cannot start or the worker processes cannot start.
 pub async fn data_components(
     mut inputs: DataInputs<'_>,
 ) -> Result<(DataComponents, Arc<ReplicaSealer>), ServeFailure> {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
     let durable = inputs.places.durable();
-    let audit = started_audit_of(&inputs).await?;
+    let audit = forwarded_audit(&inputs).await?;
     let registry = Arc::new(DurableModelRegistry::new(
         durable,
         Arc::clone(&clock),
@@ -210,19 +211,23 @@ pub(super) fn audit_sealing(
     Ok(Sealing::new(master, Arc::new(SystemRandomness::new())))
 }
 
-/// The audit log of `inputs` over the durable place, with its group commit and its master key
-/// (AUD-5.2a, AUD-6.3), once its start-up record is confirmed (AUD-1.2).
+/// The audit log of `inputs`, started with its group commit and its master key (AUD-5.2a,
+/// AUD-6.3), and forwarded to the security system when `[audit.forward]` is configured
+/// (AUD-8.6).
 ///
 /// # Errors
 ///
-/// [`ServeFailure::SecretInvalid`] when the master key cannot be read, and
-/// [`ServeFailure::AuditUnavailable`] when the log cannot start.
-async fn started_audit_of(
+/// [`ServeFailure::SecretInvalid`] when the master key cannot be read, and [`ServeFailure`]
+/// when the log or its forwarding cannot start.
+async fn forwarded_audit(
     inputs: &DataInputs<'_>,
 ) -> Result<Arc<AuditLog<&'static Place, SystemClock>>, ServeFailure> {
     let sealing = audit_sealing(inputs.secrets, inputs.startup)?;
-    let settings = inputs.startup.audit_group_commit;
-    started_audit_with(inputs.places.durable(), settings, sealing).await
+    let durable = inputs.places.durable();
+    let audit = started_audit_with(durable, inputs.startup.audit_group_commit, sealing).await?;
+    let settings = inputs.startup.audit_forward.as_ref();
+    super::forward::start_forwarding(settings, inputs.secrets, &audit)?;
+    Ok(audit)
 }
 
 /// The audit log over the durable place `durable`, with the default group commit, sealing with

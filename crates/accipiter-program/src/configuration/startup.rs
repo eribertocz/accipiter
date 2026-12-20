@@ -32,6 +32,7 @@ use accipiter_storage::places::{
 use accipiter_storage::secrets::SecretName;
 use toml::{Table, Value};
 
+use super::audit_forward::{AuditForwardSettings, audit_forward};
 use super::form::table_at;
 use super::limits::{byte_size, count};
 use super::merged::Found;
@@ -64,6 +65,8 @@ pub struct StartupSettings {
     /// `audit.group_commit_ms`, `audit.group_max_records` and `audit.confirm_timeout_ms`, each
     /// with its default when absent (AUD-6.3, AUD-6.6).
     pub audit_group_commit: GroupCommit,
+    /// `[audit.forward]`: where the audit log is forwarded, if anywhere (AUD-8.6, AUD-8.7).
+    pub audit_forward: Option<AuditForwardSettings>,
     /// `audit.seal_interval_seconds` and `audit.seal_max_delay_seconds`, each with its default
     /// when absent (AUD-7.1, AUD-7.4).
     pub audit_seals: SealSettings,
@@ -264,6 +267,11 @@ fn max_bytes(text: &str) -> Option<MaxBytes> {
     byte_size(text).and_then(MaxBytes::new)
 }
 
+/// The secret the key `key` of `[audit]` names.
+fn audit_secret(table: &Table, key: &str) -> Option<SecretName> {
+    secret(table_at(table, "audit")?.get(key)?.as_str()?)
+}
+
 /// The start-up settings of a configuration whose form is valid, with the endpoint `s3` of
 /// `[storage.s3]`.
 pub fn startup(table: &Table, s3: Option<&S3Endpoint>) -> Option<StartupSettings> {
@@ -301,14 +309,11 @@ pub fn startup(table: &Table, s3: Option<&S3Endpoint>) -> Option<StartupSettings
         receipt_key: secret(&text(table_at(table, "receipts")?, "signing_key")?)?,
         business_time_zone: table.get("business_time_zone")?.as_str()?.to_owned(),
         audit_retention_days: retention_days(table_at(table, "audit")?.get("retention_days")?)?,
-        audit_sealed_key: secret(&text(table_at(table, "audit")?, "sealed_key")?)?,
+        audit_sealed_key: audit_secret(table, "sealed_key")?,
         audit_group_commit: group_commit(table)?,
+        audit_forward: audit_forward(table),
         audit_seals: seal_settings(table)?,
-        seal_key: secret(
-            table_at(table, "audit")?
-                .get("seal_signing_key")?
-                .as_str()?,
-        )?,
+        seal_key: audit_secret(table, "seal_signing_key")?,
         sources,
         require_second_approver: table_at(table, "models")
             .and_then(|models| models.get("require_second_approver"))

@@ -73,6 +73,38 @@ pub(crate) fn chain_prefix(chain_id: &RequestId) -> Result<ObjectKey, AuditError
     ObjectKey::new(&format!("{PREFIX}/{chain_id}")).ok_or(AuditError::Internal)
 }
 
+/// The prefix of the keys of every chain.
+pub(crate) fn every_chain_prefix() -> Result<ObjectKey, AuditError> {
+    ObjectKey::new(PREFIX).ok_or(AuditError::Internal)
+}
+
+/// The chain of a key `audit/<chain_id>/<seq>.json`, or `None` for any other key.
+pub(crate) fn chain_of_key(key: &ObjectKey) -> Option<RequestId> {
+    let mut segments = key.as_str().split('/');
+    let (Some(PREFIX), Some(chain_id), Some(_), None) = (
+        segments.next(),
+        segments.next(),
+        segments.next(),
+        segments.next(),
+    ) else {
+        return None;
+    };
+    RequestId::parse(chain_id).ok()
+}
+
+/// The first sequence number of the group at `key`, when `key` is the key of a group of
+/// `chain_id`; `None` for any other key.
+pub(crate) fn seq_of_key(key: &ObjectKey, chain_id: &RequestId) -> Option<NonZeroU64> {
+    let digits = key
+        .as_str()
+        .strip_prefix(&format!("{PREFIX}/{chain_id}/"))?
+        .strip_suffix(".json")?;
+    if digits.len() != 20 || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok()
+}
+
 /// `sha256:` and the 64 lower-case hexadecimal digits of the SHA-256 of the canonical form of
 /// `document` without its `hash` (AUD-6.2, AUD-3.5).
 pub(crate) fn hash_of(document: &Map<String, Value>) -> Result<String, AuditError> {
@@ -142,6 +174,11 @@ mod tests {
             "audit/0193a1b2-7c3d-7e4f-8a5b-6c7d8e9f0a1b/00000000000000048213.json"
         );
         assert!(key.is_under(&chain_prefix(&chain_id()).unwrap()));
+        assert_eq!(seq_of_key(&key, &chain_id()), NonZeroU64::new(48_213));
+        assert_eq!(chain_of_key(&key), Some(chain_id()));
+        let other = ObjectKey::new("audit-forward/x.json").unwrap();
+        assert_eq!(seq_of_key(&other, &chain_id()), None);
+        assert_eq!(chain_of_key(&other), None);
     }
 
     #[test]

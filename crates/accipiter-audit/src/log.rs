@@ -13,6 +13,7 @@ use accipiter_ports::{
 };
 
 use crate::chain::{self, Position};
+use crate::forward::{AuditDestination, ForwardSettings, Forwarder};
 use crate::group::Body;
 use crate::record;
 use crate::seal::SealWatch;
@@ -87,6 +88,16 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static> Audit
         chain::chain_prefix(self.chain_id())
     }
 
+    /// The forwarder of this audit log to `destination`, in batches as `settings` states
+    /// (AUD-8.6 to AUD-8.9). It does nothing until it runs, on a task of its own.
+    pub fn forwarder<D: AuditDestination>(
+        &self,
+        destination: D,
+        settings: ForwardSettings,
+    ) -> Forwarder<S, C, W, D> {
+        Forwarder::new(Arc::clone(&self.writer), destination, settings)
+    }
+
     /// Whether the audit log can record: the start-up record is confirmed, the last write
     /// succeeded, and sealing is not later than `audit.seal_max_delay_seconds` (AUD-1.2,
     /// AUD-7.4). `/readyz` reports it.
@@ -157,25 +168,36 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static> Audit
             .ok_or(AuditError::Internal)
     }
 
-    /// Joins `body` to the next group and waits for its answer, at most
-    /// `audit.confirm_timeout_ms` from now (AUD-6.6). The write in flight goes on.
+    /// Joins `body` to the next group and waits for its answer (AUD-6.6).
     async fn confirmed(&self, body: Option<Body>, joining: Joining) -> Reply {
-        let mut receiver = self.writer.join(body, joining)?;
-        let mut limit = self
-            .writer
-            .wait
-            .wait(self.writer.settings.confirm_timeout());
-        let answer = poll_fn(|context| {
-            if let Poll::Ready(answer) = Pin::new(&mut receiver).poll(context) {
-                return Poll::Ready(Some(answer));
-            }
-            limit.as_mut().poll(context).map(|()| None)
-        })
-        .await;
-        match answer {
-            Some(Ok(reply)) => reply,
-            Some(Err(_)) | None => Err(self.writer.unavailable()),
+        confirmed(&self.writer, body, joining).await
+    }
+}
+
+/// Joins `body` to the next group of `writer` as `joining` states and waits for its answer, at
+/// most `audit.confirm_timeout_ms` from now (AUD-6.6). The write in flight goes on.
+pub(crate) async fn confirmed<S, C, W>(
+    writer: &Arc<Writer<S, C, W>>,
+    body: Option<Body>,
+    joining: Joining,
+) -> Reply
+where
+    S: ObjectStore + 'static,
+    C: Clock + 'static,
+    W: AuditWait + 'static,
+{
+    let mut receiver = writer.join(body, joining)?;
+    let mut limit = writer.wait.wait(writer.settings.confirm_timeout());
+    let answer = poll_fn(|context| {
+        if let Poll::Ready(answer) = Pin::new(&mut receiver).poll(context) {
+            return Poll::Ready(Some(answer));
         }
+        limit.as_mut().poll(context).map(|()| None)
+    })
+    .await;
+    match answer {
+        Some(Ok(reply)) => reply,
+        Some(Err(_)) | None => Err(writer.unavailable()),
     }
 }
 

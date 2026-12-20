@@ -50,9 +50,85 @@ pub(crate) fn period(instant: UtcTimestamp) -> String {
     format!("{year:04}-{month:02}-{day:02}")
 }
 
+/// The days since 1970-01-01 of a civil date, in the proleptic Gregorian calendar: the inverse
+/// of [`civil`].
+fn days_from_civil(year: i128, month: i128, day: i128) -> i128 {
+    let year = year - i128::from(month <= 2);
+    let era = year.div_euclid(400);
+    let year_of_era = year.rem_euclid(400);
+    let month_index = if month > 2 { month - 3 } else { month + 9 };
+    let day_of_year = (153 * month_index + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
+}
+
+/// The decimal number of `text`, made of ASCII digits only.
+fn number(text: &str) -> Option<i128> {
+    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    text.parse().ok()
+}
+
+/// The instant of a record written by [`record_time`]: `YYYY-MM-DDTHH:MM:SS.ffffffZ`. `None` for
+/// any other text.
+pub(crate) fn parse_record_time(text: &str) -> Option<UtcTimestamp> {
+    let bytes = text.as_bytes();
+    let separators = [
+        (4, b'-'),
+        (7, b'-'),
+        (10, b'T'),
+        (13, b':'),
+        (16, b':'),
+        (19, b'.'),
+    ];
+    if bytes.len() != 27
+        || bytes.get(26) != Some(&b'Z')
+        || separators
+            .iter()
+            .any(|(index, separator)| bytes.get(*index) != Some(separator))
+    {
+        return None;
+    }
+    let field = |range: std::ops::Range<usize>| text.get(range).and_then(number);
+    let (year, month, day) = (field(0..4)?, field(5..7)?, field(8..10)?);
+    let (hour, minute, second) = (field(11..13)?, field(14..16)?, field(17..19)?);
+    let fraction = field(20..26)?;
+    let days = days_from_civil(year, month, day);
+    if civil(days) != (year, month, day) || hour > 23 || minute > 59 || second > 59 {
+        return None;
+    }
+    let seconds = days * SECONDS_PER_DAY + hour * 3600 + minute * 60 + second;
+    let microseconds = seconds * MICROSECONDS_PER_SECOND + fraction;
+    Some(UtcTimestamp::from_unix_nanoseconds(
+        microseconds * NANOSECONDS_PER_MICROSECOND,
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aud_8_7_the_instant_of_a_record_is_read_back_to_the_microsecond() {
+        for nanoseconds in [0, 1_795_867_203_100_000_000, 951_782_400_000_000_000] {
+            let text = at(nanoseconds);
+            assert_eq!(
+                parse_record_time(&text),
+                Some(UtcTimestamp::from_unix_nanoseconds(nanoseconds)),
+                "{text}"
+            );
+        }
+        for text in [
+            "2026-02-30T00:00:00.000000Z",
+            "2026-11-28T24:00:00.000000Z",
+            "2026-11-28T12:00:03.100000",
+            "2026-11-28 12:00:03.100000Z",
+            "2026-11-28T12:00:03.1000+0Z",
+        ] {
+            assert_eq!(parse_record_time(text), None, "{text}");
+        }
+    }
 
     fn at(unix_nanoseconds: i128) -> String {
         record_time(UtcTimestamp::from_unix_nanoseconds(unix_nanoseconds))
