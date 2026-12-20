@@ -28,7 +28,7 @@ use accipiter_storage::secrets::SecretsDirectory;
 use serde_json::Value;
 
 use super::super::*;
-use super::configuration;
+use super::{awaited, configuration};
 
 mod replicas;
 
@@ -160,17 +160,14 @@ fn prepare(model: &Path, configuration: &Configuration, state: &PublicationState
     database
 }
 
-/// How long a serve has to report its address.
-const START_LIMIT: Duration = Duration::from_secs(60);
-
 /// Held while a serve of these tests starts, so that one starts at a time.
 ///
 /// A start launches one worker process to read the time zones and then each worker process of
 /// the lane, one after another, and each process writes, hashes and loads its extension files
 /// (EXD-3.5a). The test harness runs as many tests at once as the machine has processors, and
 /// starts launched together gain nothing from it: on the four processors of the macOS x86-64
-/// runner, one start alone took 6 seconds and each of four at once 22 to 25 seconds, more than a
-/// third of [`START_LIMIT`], which a slower runner exceeded (issue 326). One at a time, each
+/// runner, one start alone took 6 seconds and each of four at once 22 to 25 seconds, which a
+/// slower runner stretched past the 60 seconds a start then had (issue 326). One at a time, each
 /// start takes what it takes alone, whatever the number of tests, and the four take no longer
 /// together. A start that panics leaves the lock poisoned; the next one takes it all the same,
 /// so that only the test that failed fails.
@@ -216,7 +213,7 @@ impl Replica {
                 let _ = sealer.shutdown().await;
             });
         });
-        let address = receiver.recv_timeout(START_LIMIT).unwrap();
+        let address = awaited(&receiver, "the address of the started replica");
         drop(starting);
         Self {
             address,
