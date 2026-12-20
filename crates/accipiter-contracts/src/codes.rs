@@ -355,14 +355,11 @@ startup_codes! {
 }
 
 /// A code that raises an alarm (class "Alarm" of the registry, OPS-5.7), with its fixed message
-/// (ERR-1.10).
-///
-/// It never reaches a client: the client sees the code of what fails afterwards, such as
-/// [`ErrorCode::AudUnavailable`] once sealing is too late (AUD-7.4).
+/// (ERR-1.10). It never reaches a client: the client sees the code of what fails afterwards, such
+/// as [`ErrorCode::AudUnavailable`] once sealing is too late (AUD-7.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum AlarmCode {
-    /// `ACC_AUD_INTEGRITY_BROKEN`: The audit log failed its integrity check. It is also the
-    /// `code` of a broken answer of the verification (AUD-8.3a).
+    /// `ACC_AUD_INTEGRITY_BROKEN`: also the `code` of a broken verification (AUD-8.3a).
     AudIntegrityBroken,
     /// `ACC_AUD_SEAL_DELAYED`: Sealing of the audit log is delayed.
     AudSealDelayed,
