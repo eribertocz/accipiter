@@ -1,3 +1,4 @@
+use accipiter_audit::GroupCommit;
 use accipiter_storage::places::Transport;
 
 use super::*;
@@ -129,4 +130,41 @@ fn exd_4_1_without_sources_and_without_models_the_defaults_hold() {
     let settings = startup(&text.parse().unwrap(), Some(&endpoint())).unwrap();
     assert!(settings.sources.is_empty());
     assert!(!settings.require_second_approver);
+}
+
+#[test]
+fn aud_6_3_aud_6_6_the_keys_of_group_commit_have_defaults_and_ranges() {
+    let keys = format!("{BUSINESS_TIME_ZONE}{STARTUP_KEYS}");
+    let complete = format!("{keys}\n{GENERAL_LIMITS}");
+    let settings = startup(&complete.parse().unwrap(), Some(&endpoint())).unwrap();
+    assert_eq!(settings.audit_group_commit, GroupCommit::default());
+    let set = |lines: &str| {
+        keys.replace(
+            "retention_days = 1825",
+            &format!("retention_days = 1825\n{lines}"),
+        )
+    };
+    let chosen = format!(
+        "{}\n{GENERAL_LIMITS}",
+        set("group_commit_ms = 0\ngroup_max_records = 4096\nconfirm_timeout_ms = 100")
+    );
+    let settings = startup(&chosen.parse().unwrap(), Some(&endpoint())).unwrap();
+    assert_eq!(
+        settings.audit_group_commit,
+        GroupCommit::new(0, 4096, 100).unwrap()
+    );
+    for (line, key) in [
+        ("group_commit_ms = 101", "audit.group_commit_ms"),
+        ("group_commit_ms = -1", "audit.group_commit_ms"),
+        ("group_max_records = 0", "audit.group_max_records"),
+        ("group_max_records = 4097", "audit.group_max_records"),
+        ("confirm_timeout_ms = 99", "audit.confirm_timeout_ms"),
+        ("confirm_timeout_ms = 30001", "audit.confirm_timeout_ms"),
+    ] {
+        assert_eq!(
+            findings(&set(line)),
+            [(key.to_owned(), Problem::ValueNotAllowed)],
+            "{line}"
+        );
+    }
 }

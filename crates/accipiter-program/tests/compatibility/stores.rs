@@ -137,8 +137,18 @@ pub fn publish(
     }
 }
 
-/// One audit chain: each object under `audit/<chain_id>/`, by sequence number, with its bytes.
+/// One audit chain: each object under `audit/<chain_id>/`, by the sequence number of its first
+/// record, with its bytes.
 pub type Chain = BTreeMap<u64, Vec<u8>>;
+
+/// The records of an audit object: the array of a group, or a single record, as the earlier
+/// version writes it, read as a group of one (AUD-6.5).
+pub fn records_of(bytes: &[u8]) -> Vec<Value> {
+    match serde_json::from_slice(bytes).unwrap() {
+        Value::Array(group) => group,
+        record => vec![record],
+    }
+}
 
 /// The audit chain `chain_id` of the durable bucket `durable`.
 pub fn chain(durable: &S3Bucket, chain_id: &str) -> Chain {
@@ -163,24 +173,30 @@ pub fn chain_naming(durable: &S3Bucket, request_id: &str) -> String {
         .rev()
         .find_map(|object| {
             let bytes = block_on(durable.get(&object.key)).unwrap()?.bytes;
-            let record: Value = serde_json::from_slice(&bytes).ok()?;
-            let named = String::from_utf8_lossy(&bytes).contains(request_id);
-            named.then(|| record["chain_id"].as_str().map(str::to_owned))?
+            records_of(&bytes).into_iter().find_map(|record| {
+                let named = record.to_string().contains(request_id);
+                named.then(|| record["chain_id"].as_str().map(str::to_owned))?
+            })
         })
         .unwrap_or_else(|| panic!("no audit record names {request_id}"))
 }
 
 /// Asserts that every record of `chain` follows the `accipiter.audit_record` contract, its
-/// schema included, and sits at its own `chain_id` and `seq`, with no sequence number missing.
+/// schema included, and sits at its own `chain_id` and `seq`, with no sequence number missing:
+/// each object sits at the `seq` of its first record (AUD-6.5).
 pub fn assert_records_follow_the_contract(chain_id: &str, chain: &Chain) {
     assert!(!chain.is_empty(), "the chain {chain_id} has records");
-    for (expected, (seq, bytes)) in (1..).zip(chain) {
+    let mut expected = 1_u64;
+    for (seq, bytes) in chain {
         assert_eq!(*seq, expected, "the chain {chain_id} has no gap");
-        let text = std::str::from_utf8(bytes).unwrap();
-        let record = accipiter_contracts::read_str::<AuditRecord>(text)
-            .unwrap_or_else(|error| panic!("record {seq} of {chain_id}: {error:?}"));
-        assert_eq!(record.chain_id.as_str(), chain_id);
-        assert_eq!(record.seq.get(), *seq);
+        for record in records_of(bytes) {
+            let text = record.to_string();
+            let record = accipiter_contracts::read_str::<AuditRecord>(&text)
+                .unwrap_or_else(|error| panic!("record {expected} of {chain_id}: {error:?}"));
+            assert_eq!(record.chain_id.as_str(), chain_id);
+            assert_eq!(record.seq.get(), expected);
+            expected += 1;
+        }
     }
 }
 
@@ -188,9 +204,9 @@ pub fn assert_records_follow_the_contract(chain_id: &str, chain: &Chain) {
 pub fn request_phases(chain: &Chain, request_id: &str) -> Vec<String> {
     chain
         .values()
-        .filter_map(|bytes| {
-            let record: Value = serde_json::from_slice(bytes).ok()?;
-            let named = String::from_utf8_lossy(bytes).contains(request_id);
+        .flat_map(|bytes| records_of(bytes))
+        .filter_map(|record| {
+            let named = record.to_string().contains(request_id);
             let phase = record["phase"].as_str().map(str::to_owned);
             (named && record["kind"] == "request").then_some(phase)?
         })

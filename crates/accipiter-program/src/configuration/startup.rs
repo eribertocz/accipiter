@@ -6,13 +6,19 @@
 //! In 0.3.0 every key of `[storage.durable]`, `[storage.seals]`, `[storage.work]` and
 //! `[storage.local_temp]`, `receipts.signing_key` and `business_time_zone` are required
 //! (ADM-2.9). From 0.4.0 `audit.retention_days` is required too, an integer of at least 1: the
-//! receipt states the end of the retention (RCP-2.8, decision 0101). `[executors.duckdb.sources]` is optional: without a source, data requests answer
+//! receipt states the end of the retention (RCP-2.8, decision 0101). From 0.5.0
+//! `audit.group_commit_ms`, `audit.group_max_records` and `audit.confirm_timeout_ms` are optional
+//! integers within their ranges (AUD-6.3, AUD-6.6). `[executors.duckdb.sources]` is optional:
+//! without a source, data requests answer
 //! `ACC_REC_NO_EXECUTOR`. `models.require_second_approver` is `false` by default.
 
 use std::collections::BTreeSet;
 use std::num::{NonZeroU32, NonZeroUsize};
+use std::ops::RangeInclusive;
 use std::path::PathBuf;
+use std::time::Duration;
 
+use accipiter_audit::{CONFIRM_TIMEOUT_MS, GROUP_COMMIT_MS, GROUP_MAX_RECORDS, GroupCommit};
 use accipiter_storage::places::{
     BucketName, LocalDeclaration, MaxBytes, PlaceDeclaration, PlaceLocation, S3Endpoint,
     StorageDeclaration,
@@ -46,6 +52,9 @@ pub struct StartupSettings {
     pub business_time_zone: String,
     /// `audit.retention_days`: the days the audit log is kept (RCP-2.8).
     pub audit_retention_days: NonZeroU32,
+    /// `audit.group_commit_ms`, `audit.group_max_records` and `audit.confirm_timeout_ms`, each
+    /// with its default when absent (AUD-6.3, AUD-6.6).
+    pub audit_group_commit: GroupCommit,
     /// The names of `[executors.duckdb.sources.<name>]`: the data sources the executor serves
     /// (EXD-4.1).
     pub sources: BTreeSet<String>,
@@ -103,6 +112,58 @@ pub fn form_findings(table: &Table, found: &mut Vec<Found>) {
         }
         Some(_) => {}
     }
+    group_commit_findings(table, found);
+}
+
+/// The keys of group commit of `[audit]`, each with the values it accepts and its default
+/// (AUD-6.3, AUD-6.6).
+fn group_commit_keys() -> [(&'static str, RangeInclusive<u64>, u64); 3] {
+    let defaults = GroupCommit::default();
+    let millis = |duration: Duration| u64::try_from(duration.as_millis()).unwrap_or(u64::MAX);
+    [
+        ("group_commit_ms", GROUP_COMMIT_MS, millis(defaults.delay())),
+        (
+            "group_max_records",
+            GROUP_MAX_RECORDS,
+            u64::try_from(defaults.max_records().get()).unwrap_or(u64::MAX),
+        ),
+        (
+            "confirm_timeout_ms",
+            CONFIRM_TIMEOUT_MS,
+            millis(defaults.confirm_timeout()),
+        ),
+    ]
+}
+
+/// The value of `value` when it is an integer within `range`.
+fn within(value: &Value, range: &RangeInclusive<u64>) -> Option<u64> {
+    value
+        .as_integer()
+        .and_then(|integer| u64::try_from(integer).ok())
+        .filter(|integer| range.contains(integer))
+}
+
+/// Every key of group commit outside its range (ADM-2.9, AUD-6.3, AUD-6.6).
+fn group_commit_findings(table: &Table, found: &mut Vec<Found>) {
+    let audit = table_at(table, "audit");
+    for (key, range, _) in group_commit_keys() {
+        if let Some(value) = audit.and_then(|audit| audit.get(key))
+            && within(value, &range).is_none()
+        {
+            found.push((format!("audit.{key}"), Problem::ValueNotAllowed));
+        }
+    }
+}
+
+/// The settings of group commit of `[audit]`, each key with its default when absent.
+fn group_commit(table: &Table) -> Option<GroupCommit> {
+    let audit = table_at(table, "audit");
+    let [delay, max_records, confirm_timeout] = group_commit_keys().map(|(key, range, default)| {
+        audit
+            .and_then(|audit| audit.get(key))
+            .map_or(Some(default), |value| within(value, &range))
+    });
+    GroupCommit::new(delay?, max_records?, confirm_timeout?)
 }
 
 /// The dotted key of the retention of the audit log.
@@ -176,6 +237,7 @@ pub fn startup(table: &Table, s3: Option<&S3Endpoint>) -> Option<StartupSettings
         receipt_key: secret(&text(table_at(table, "receipts")?, "signing_key")?)?,
         business_time_zone: table.get("business_time_zone")?.as_str()?.to_owned(),
         audit_retention_days: retention_days(table_at(table, "audit")?.get("retention_days")?)?,
+        audit_group_commit: group_commit(table)?,
         sources,
         require_second_approver: table_at(table, "models")
             .and_then(|models| models.get("require_second_approver"))
