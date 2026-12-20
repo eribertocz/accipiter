@@ -2,6 +2,8 @@
 
 One file per version with the rules that enter it, and `exempt.md` for the rules a check or a
 review covers instead of a case. Version 1.0.0 adds no rules: it needs every gate (RDM-3.1).
+The counts below and the count in the first sentence of each version file are kept by
+`scripts/build_index.py`, and its check fails when a list changes without them.
 
 | Version | Rules |
 |---|---|
@@ -9,7 +11,7 @@ review covers instead of a case. Version 1.0.0 adds no rules: it needs every gat
 | [0.2.0](0.2.0.md) | 109 |
 | [0.3.0](0.3.0.md) | 204 |
 | [0.4.0](0.4.0.md) | 74 |
-| [0.5.0](0.5.0.md) | 58 |
+| [0.5.0](0.5.0.md) | 64 |
 | [0.6.0](0.6.0.md) | 12 |
 | [0.7.0](0.7.0.md) | 48 |
 | [0.8.0](0.8.0.md) | 51 |
@@ -20,5 +22,5 @@ review covers instead of a case. Version 1.0.0 adds no rules: it needs every gat
 | [0.13.0](0.13.0.md) | 35 |
 | [0.14.0](0.14.0.md) | 37 |
 | [0.15.0](0.15.0.md) | 6 |
-| [Exempt](exempt.md) | 256 |
-| **Total** | **1096** |
+| [Exempt](exempt.md) | 269 |
+| **Total** | **1115** |

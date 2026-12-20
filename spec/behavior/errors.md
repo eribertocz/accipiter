@@ -25,7 +25,7 @@ of each error class to the protocol of each door.
 
 - **ERR-1.4.** A published code never changes meaning and is never reused.
 - **ERR-1.5.** The message of an Accipiter error is a fixed English text per code. It MUST NOT contain: data values, filter values, SQL, physical names of tables or columns, internal addresses, file paths or the original message of the data store.
-- **ERR-1.6.** The original message of the data store and the internal detail are written only to the technical log, tied to the `request_id`. Whoever has `accipiter:operate` reads them by that identifier.
+- **ERR-1.6.** The internal detail of an error is written only to the restricted technical log (OPS-5.3), tied to the `request_id`. Whoever has `accipiter:operate` reads it by that identifier. The detail is composed by Accipiter from fixed texts and identifiers, and never holds a data value, a filter value, a parameter or SQL (PRI-12). The original message of the data store is written nowhere: not to the restricted log, the general stream, traces, metrics or the audit log, because the engine may quote the values it failed on. In its place the executor gives the class of the engine error (EXD-6.6).
 - **ERR-1.7.** Requesting something that does not exist and requesting something that belongs to another user MUST give the same response (`not_found`), with the same body. This applies to jobs, receipts, sessions, pages and exported files.
 - **ERR-1.8.** The three doors deliver the same code and the same class for the same failure, each in the format of its protocol (ERR-3).
 - **ERR-1.9.** An unexpected failure MUST become `ACC_INTERNAL`, with `request_id` and without detail. The main process MUST NOT stop because one request failed.
@@ -145,7 +145,8 @@ of each error class to the protocol of each door.
 
 | # | Case | Expected result | Rule |
 |---|---|---|---|
-| 1 | A data store error with table names in its message | The client does not see them; they are in the technical log | ERR-1.5, ERR-1.6 |
+| 1 | A data store error with table names in its message | The client does not see them; the restricted log holds the class of the error, not the message | ERR-1.5, ERR-1.6 |
+| 1a | A query whose engine conversion error quotes a planted value, on a running server | The planted value appears in none of standard error, standard output, exported telemetry or the audit log | ERR-1.6 |
 | 2 | A job of another user and a nonexistent job | Identical responses | ERR-1.7 |
 | 3 | An unexpected failure injected in a stage | `ACC_INTERNAL`; the process keeps serving | ERR-1.9 |
 | 4 | A search for codes in the source code | None outside the registry | ERR-1.2 |

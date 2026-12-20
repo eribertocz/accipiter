@@ -23,9 +23,9 @@ The rules every test follows, the twelve kinds of test, and the real systems tes
 |---|---|---|
 | 1 | By rule | **TST-2.1.** TST-1.1 |
 | 2 | Contracts | **TST-2.2.** Every example document meets its schema, and every schema rejects an example made invalid field by field |
-| 3 | Security | **TST-2.3.** The whole attack catalog |
-| 4 | Isolation | **TST-2.4.** For every pair of permission profiles of the suite: neither receives a result, a cache entry, a job, a page or a receipt of the other |
-| 5 | Silence | **TST-2.5.** For every function that returns an object by identifier: the response to "someone else's" and to "nonexistent" is byte-identical, except for the `request_id` |
+| 3 | Security | **TST-2.3.** Every required row of the threat model (`architecture/threat-model.md`) and of the identity attack catalog (THR-2.1) |
+| 4 | Isolation | **TST-2.4.** For every pair of permission profiles of TST-2.4a: neither receives a result, a cache entry, a job, a page or a receipt of the other. Each of these joins the test in the version that delivers it: results, receipts and session tickets from 0.5.0, cache entries from 0.7.0, jobs and pages from 0.11.0 |
+| 5 | Silence | **TST-2.5.** For every function that returns an object by identifier: the response to "someone else's" and to "nonexistent" is byte-identical, except for the `request_id`. The functions are every route of `doors/api/openapi.yaml` that takes an identifier in its path or a session ticket, read from that file by the test, so that a new route joins the test without being listed |
 | 6 | Parity | **TST-2.6.** The parity requests give, through the three doors, the same values, the same fingerprint and the same rejection code |
 | 7 | Fidelity | **TST-2.7.** EXD-8 and EXC-7.2 |
 | 8 | Consistency | **TST-2.8.** Publications during sessions and a defective publication (SES-6); from 0.7.0, also a withdrawn publication (SES-6.8) |
@@ -34,7 +34,8 @@ The rules every test follows, the twelve kinds of test, and the real systems tes
 | 11 | Injected failures | **TST-2.11.** One at a time and under load, these are interrupted: a worker process, the audit log, the seals place, each data store, the work storage, an issuer and a whole replica. Accipiter reacts as the corresponding rule states |
 | 12 | Performance | **TST-2.12.** OPS-7.1 |
 
-- **TST-2.13.** **Garbage requests.** Every door receives randomly generated, malformed requests, continuously in CI. None may stop a process, produce `ACC_INTERNAL`, or return anything beyond an error with a code.
+- **TST-2.4a.** **Permission profiles of the suite.** The isolation and silence tests use these profiles, issued by the test issuer over the model and data of the conformance suite: two readers with the same role and different values of the attribute that row policies read; a reader without access to one dataset; a reader of a second issuer with the same `sub` as the first reader; an auditor (`accipiter:audit`); an operator (`accipiter:operate`).
+- **TST-2.13.** **Garbage requests.** Generated, malformed inputs reach each door through the nightly job of CIN-2.2. None may stop a process, produce `ACC_INTERNAL`, or return anything beyond a success or an error with a code. The targets of the version: the whole handling of an HTTP request by the API door, in process, with the core over test implementations of its interfaces; the parsing of an access token (IDN-3); the parsing of a session ticket (SES-2); the parsing of a Mergus manifest (SES-6). Each door that enters later adds its own target in its version (MCP from 0.10.0, SQL from 0.14.0).
 - **TST-2.8a.** **The consistency suite.** The consistency gate (RDM-3) is the cases of TST-2.8 in the "Test cases" table below. They run against the real object storage of TST-3.6, which holds both the Mergus catalog (`[mergus]`) and Accipiter's durable place, with the real `DuckDB` worker processes reading local `DuckLake` data the test creates, and the components of a replica wired as in production; each replica reads the pointer with its own injected clock, which the test advances to trigger each read (SES-6.1). Every row of a publication's data carries a value that names that publication, so a test can tell which publication each row came from. Manifests derive from the examples Mergus publishes (TST-3.5). The suite runs with the other object storage tests; without the server it skips with one clear line, or fails when `CI` is set.
 - **TST-2.14.** **Coexistence of versions.** Before version N+1 is released, the test of ADM-8.3 runs with replicas of N and N+1 at once. The test obtains N as the release binary of `vN` for the platform it runs on, downloaded from this repository's GitHub release, and checks its SHA-256 against the release's `SHA256SUMS` (CIN-4.3) before running it; a mismatch fails the test, and an unreachable release skips it with one clear line, or fails it when `CI` is set. It never builds N from source and never commits the binary. It writes data with N against the real stores of TST-3.6, then N+1 reads it (ADM-8.3), and N reads what N+1 writes while both run.
 
@@ -52,7 +53,9 @@ The rules every test follows, the twelve kinds of test, and the real systems tes
 | # | Case | Expected result | Rule |
 |---|---|---|---|
 | 13 | A rule with no test | CI fails | TST-1.4 |
-| 14 | One million garbage requests per door | No crash, no `ACC_INTERNAL` | TST-2.13 |
+| 13a | Every pair of profiles of TST-2.4a, each running the same queries, sessions included | Neither result, receipt nor ticket of one is accepted by or delivered to the other | TST-2.4, TST-2.4a |
+| 13b | Each route of TST-2.5, asked for an object of another profile and for one that does not exist | Byte-identical answers except `request_id` | TST-2.5 |
+| 14 | A nightly run of every target, 10 minutes each | No crash, no time-out, no `ACC_INTERNAL` | TST-2.13 |
 | 15 | A session is opened on publication P1; P2 is published and adopted at the next read of the pointer | A request with the ticket returns only rows of P1 and its receipt names P1; a request without a ticket returns only rows of P2 | TST-2.8 |
 | 16 | As case 15, with the ticket sent to a second replica that started after the pointer moved to P2 and never served P1 | Only rows of P1; the receipt names P1 | TST-2.8 |
 | 17 | Requests without a ticket run without pause on two replicas while the pointer moves from P1 to P2 | Every answer holds rows of one publication only, and its receipt names that publication | TST-2.8 |

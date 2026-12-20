@@ -61,6 +61,7 @@ lock file of the repository is the source of truth.
 | Identifiers | `uuid` (version 7) | 1.x | uuid-rs organization | Yes, by wide use |
 | Formats of RFC 3161 time stamps (AUD-7.5), reading and writing DER only; no cryptography | `der`, `x509-cert`, `cms` | 0.7, 0.2, 0.2 | RustCrypto organization | Yes |
 | Windows system calls (the access control list of OPS-4.1 only, Windows targets only) | `windows-sys` | 0.61 | Microsoft | Yes |
+| Property tests (ENG-5.6), in tests only | `proptest` | 1.x | proptest-rs organization | Yes, by wide use |
 
 - **TEC-3.1.** All cryptography goes through `aws-lc-rs`, TLS included. Two cryptographic libraries are never mixed.
 - **TEC-3.2.** **`tonic`.** Its project accepts no new features in its core while it prepares an official gRPC implementation for Rust, and keeps fixing security defects. Accipiter uses it because `arrow-flight` depends on it, and follows `arrow-flight` when that changes.

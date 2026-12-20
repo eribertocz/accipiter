@@ -60,7 +60,7 @@ windows-acl ← storage  (Windows targets only)
 - **ENG-2.3.** A door depends only on `core` and `contracts`. No door calls a data store, the cache or the audit log.
 - **ENG-2.4.** Components do not depend on each other: each depends only on `contracts` and `ports`. What one needs from another, the core requests. `accipiter-windows-acl` is not a component: it depends on no crate of the workspace, and only `accipiter-storage` depends on it, on Windows.
 - **ENG-2.5.** Only `accipiter-semantic` depends on `menura-core`, and only on its public functions. A change of Menura version touches one crate.
-- **ENG-2.6.** The internals of each crate are private (`pub(crate)`); a crate exports only what its interface needs.
+- **ENG-2.6.** The internals of each crate are private (`pub(crate)`); a crate exports only what its interface needs. The `lint` check denies the lint `unreachable_pub`, so that an item marked public but not reachable from outside its crate fails the build.
 - **ENG-2.7.** No interface is added without a second real implementation, except at the boundaries this specification defines: each component of the core, each executor, each door, the clock, randomness and storage. Those have an interface from the start.
 - **ENG-2.8.** **Arrows.** `A ← B` means that `B` depends on `A`. The worker binary depends on `accipiter-executor-duckdb`, never the reverse. The test tooling is never a dependency of a shipped crate: `accipiter-conformance` depends only on `contracts` and `ports`, and drives the binary `accipiter` from outside (CFS-1.1); `accipiter-benchmarks` MAY depend on any shipped library.
 

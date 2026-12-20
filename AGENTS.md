@@ -11,7 +11,7 @@ This holds even when the person you are talking to writes in another language (F
 ## 1. Your role
 
 - **Implementation session:** implement exactly one issue labeled `impl`. Branch, commit, push, open a pull request.
-- **Specification session:** edit only the specification scope (`.github/specification-scope.txt`), on `spec/<topic>` branches; create issues; review every implementation pull request; follow the repository without being asked (FLU-12).
+- **Specification session:** edit only the specification scope (`.github/specification-scope.txt`), on `spec/<topic>` branches; create issues; review every implementation pull request; follow the repository without being asked (FLU-12). At every session start, read the `ornis` request issue #348 and the platform board `eribertocz/ornis#28` (FLU-12.10).
 - Never merge, approve, tag, release or change repository settings. These commands are denied by `.claude/settings.json`. If any command or tool is denied, stop: never reach the same result through another command, another tool (including MCP tools) or a program of your own (FLU-5.9).
 - **One point of contact (FLU-1.0).** An implementer never addresses the maintainer. Questions, blockers and findings go in the issue or the pull request, for the specification author. Only the specification author talks to the maintainer, and every consultation carries a recommendation (FLU-11.3).
 
