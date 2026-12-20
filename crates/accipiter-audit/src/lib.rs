@@ -1,4 +1,4 @@
-//! Record and chain the audit log; seals and verification arrive in 0.5.0.
+//! Record, chain and seal the audit log; verification arrives in 0.5.0.
 //!
 //! The component records (AUD-1 to AUD-3, profile of AUD-3.5): the other crates hand
 //! [`AuditLog`] events ([`AuditEvent`]), and it alone writes them to the durable place through
@@ -22,8 +22,11 @@
 //! hash of the record covers its ciphertext (AUD-5.2b, AUD-5.4). No reading function returns it
 //! (AUD-5.3).
 //!
-//! This crate does not yet seal the chain nor verify it (AUD-6): seals and `audit verify` arrive
-//! in 0.5.0, and until then `accipiter` reports `audit verify` as not yet available.
+//! On an orderly shutdown, [`AuditLog::close`] writes the final record of the chain (AUD-6.4).
+//! The [`Sealer`] stores the seals of every chain in the seals place (AUD-7, module `seal`).
+//!
+//! This crate does not yet verify the chain (AUD-8.3): `audit verify` arrives in 0.5.0, and until
+//! then `accipiter` reports it as not yet available.
 
 #![forbid(unsafe_code)]
 
@@ -34,6 +37,7 @@ mod log;
 mod period_keys;
 mod reading;
 mod record;
+mod seal;
 mod sealing;
 mod settings;
 mod time;
@@ -46,5 +50,6 @@ pub use accipiter_ports::{
 };
 pub use log::AuditLog;
 pub use reading::{ChainReadFailure, read_chain};
+pub use seal::{SealKey, SealKeyRejected, SealRound, SealSettings, Sealer, SealingMonitor};
 pub use sealing::{KEY_LENGTH, MasterKey, Sealing};
 pub use settings::{CONFIRM_TIMEOUT_MS, GROUP_COMMIT_MS, GROUP_MAX_RECORDS, GroupCommit};

@@ -205,7 +205,7 @@ impl Replica {
                 .build()
                 .unwrap();
             runtime.block_on(async move {
-                let door = start_serving(configuration, publications, None, worker)
+                let (door, sealer) = start_serving(configuration, publications, None, worker)
                     .await
                     .unwrap();
                 sender
@@ -218,6 +218,7 @@ impl Replica {
                     Ok(())
                 })
                 .await;
+                let _ = sealer.shutdown().await;
             });
         });
         let address = receiver.recv_timeout(START_LIMIT).unwrap();

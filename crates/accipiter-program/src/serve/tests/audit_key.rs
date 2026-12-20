@@ -3,6 +3,10 @@
 
 use super::*;
 
+/// The master key of the audit log of the tests: 32 invented bytes in base64url (AUD-5.2a,
+/// OPS-4.1a).
+pub(super) const MASTER_KEY: &str = "WlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlo\n";
+
 /// What `start_serving` answers for `configuration`; the door is dropped at once.
 fn started(configuration: Configuration) -> Result<(), ServeFailure> {
     let runtime = tokio::runtime::Builder::new_current_thread()

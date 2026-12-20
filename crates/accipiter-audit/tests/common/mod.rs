@@ -2,6 +2,8 @@
 
 #![allow(dead_code, reason = "each test file uses a part of the helpers")]
 
+pub mod seals;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::future::{Future, poll_fn, ready};
@@ -141,23 +143,26 @@ pub struct MemoryStore {
 }
 
 impl MemoryStore {
-    /// The objects of the chains, `audit/...`, in key order.
+    /// The stored objects but the period keys, in key order.
     pub fn stored(&self) -> Vec<(ObjectKey, Vec<u8>)> {
-        self.under("audit")
-    }
-
-    /// The stored period keys, `audit-keys/...`, in key order (AUD-5.2a).
-    pub fn period_keys(&self) -> Vec<(ObjectKey, Vec<u8>)> {
-        self.under("audit-keys")
-    }
-
-    fn under(&self, prefix: &str) -> Vec<(ObjectKey, Vec<u8>)> {
-        let prefix = ObjectKey::new(prefix).unwrap();
+        let keys = ObjectKey::new("audit-keys").unwrap();
         self.objects
             .lock()
             .unwrap()
             .iter()
-            .filter(|(key, _)| key.is_under(&prefix))
+            .filter(|(key, _)| !key.is_under(&keys))
+            .map(|(key, bytes)| (key.clone(), bytes.clone()))
+            .collect()
+    }
+
+    /// The stored period keys, `audit-keys/...`, in key order (AUD-5.2a).
+    pub fn period_keys(&self) -> Vec<(ObjectKey, Vec<u8>)> {
+        let keys = ObjectKey::new("audit-keys").unwrap();
+        self.objects
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(key, _)| key.is_under(&keys))
             .map(|(key, bytes)| (key.clone(), bytes.clone()))
             .collect()
     }
@@ -297,6 +302,22 @@ pub fn log_over(
         settings,
     )
     .unwrap()
+}
+
+/// A log of a new replica, with the chain drawn from `seed`, over `store` at the instants of
+/// `time`, whose groups leave as soon as nothing is in flight.
+pub fn replica_log(store: &Arc<MemoryStore>, time: &Arc<TestTime>, seed: u64) -> Arc<TestLog> {
+    Arc::new(log_over(
+        store,
+        time,
+        seed,
+        GroupCommit::new(0, 256, 2_000).unwrap(),
+    ))
+}
+
+/// A new clock and its waits, at [`NOW`].
+pub fn test_time() -> Arc<TestTime> {
+    Arc::new(TestTime::new())
 }
 
 /// A log over a new store, at [`NOW`], whose groups leave as soon as nothing is in flight.

@@ -8,7 +8,7 @@ use std::sync::atomic::Ordering;
 
 use accipiter_contracts::documents::error::{ErrorClass, ErrorSource};
 use accipiter_contracts::documents::request::RequestForm;
-use accipiter_core::AuthenticationFailure;
+use accipiter_core::{AuthenticationFailure, ResultItem};
 use accipiter_ports::{
     ActiveModelState, AuditEvent, CompileDiagnostic, CompileFailure, LimitRejection, PlanLimits,
     PublicationState, Scope, Status,
@@ -263,6 +263,15 @@ fn err_2_3_diagnostics_keep_the_order_of_the_compiler() {
     assert_eq!(error.code.as_str(), "EQRY-09");
 }
 
+/// Every part of `item`: a batch with its schema, its metadata and its values, which the
+/// `Debug` of the item hides (ENG-3.10).
+fn whole_rendering(item: &ResultItem) -> String {
+    match item {
+        ResultItem::Batch(batch) => format!("{batch:?}"),
+        other => format!("{other:?}"),
+    }
+}
+
 #[test]
 fn rec_6_6_warnings_go_to_the_audit_log_by_code_only() {
     let harness = Harness::new();
@@ -271,7 +280,7 @@ fn rec_6_6_warnings_go_to_the_audit_log_by_code_only() {
     assert!(
         items
             .iter()
-            .all(|item| !format!("{item:?}").contains("WQRY"))
+            .all(|item| !whole_rendering(item).contains("WQRY"))
     );
     let events = harness.audit.events();
     assert_eq!(end_outcome(&events).unwrap().warnings, ["WQRY-01"]);

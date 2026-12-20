@@ -1,4 +1,6 @@
-use accipiter_audit::GroupCommit;
+use std::num::NonZeroU64;
+
+use accipiter_audit::{GroupCommit, SealSettings};
 use accipiter_storage::places::Transport;
 
 use super::*;
@@ -27,6 +29,7 @@ fn ops_1_1_the_keys_of_the_start_up_are_required_in_0_3_0() {
     let mut expected: Vec<Found> = [
         "audit.retention_days",
         "audit.sealed_key",
+        "audit.seal_signing_key",
         "business_time_zone",
         "receipts.signing_key",
         "storage.durable.credentials",
@@ -177,6 +180,70 @@ fn aud_6_3_aud_6_6_the_keys_of_group_commit_have_defaults_and_ranges() {
         ("group_max_records = 4097", "audit.group_max_records"),
         ("confirm_timeout_ms = 99", "audit.confirm_timeout_ms"),
         ("confirm_timeout_ms = 30001", "audit.confirm_timeout_ms"),
+    ] {
+        assert_eq!(
+            findings(&set(line)),
+            [(key.to_owned(), Problem::ValueNotAllowed)],
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn aud_7_2_the_seal_signing_key_is_a_required_secret() {
+    let keys = format!("{BUSINESS_TIME_ZONE}{STARTUP_KEYS}");
+    let line = "seal_signing_key = \"secret:accipiter_audit_seal_key\"\n";
+    assert_eq!(
+        findings(&keys.replace(line, "")),
+        [("audit.seal_signing_key".to_owned(), Problem::Required)]
+    );
+    for value in ["\"accipiter_audit_seal_key\"", "\"secret:\"", "7"] {
+        let text = keys.replace(line, &format!("seal_signing_key = {value}\n"));
+        assert_eq!(
+            findings(&text),
+            [(
+                "audit.seal_signing_key".to_owned(),
+                Problem::ValueNotAllowed
+            )],
+            "{value}"
+        );
+    }
+    let complete = format!("{keys}\n{GENERAL_LIMITS}");
+    let settings = startup(&complete.parse().unwrap(), Some(&endpoint())).unwrap();
+    assert_eq!(settings.seal_key.as_str(), "accipiter_audit_seal_key");
+}
+
+#[test]
+fn aud_7_1_aud_7_4_the_seal_interval_and_delay_have_defaults() {
+    let keys = format!("{BUSINESS_TIME_ZONE}{STARTUP_KEYS}");
+    let complete = format!("{keys}\n{GENERAL_LIMITS}");
+    let settings = startup(&complete.parse().unwrap(), Some(&endpoint())).unwrap();
+    assert_eq!(settings.audit_seals, SealSettings::default());
+    let set = |lines: &str| {
+        keys.replace(
+            "retention_days = 1825",
+            &format!("retention_days = 1825\n{lines}"),
+        )
+    };
+    let chosen = format!(
+        "{}\n{GENERAL_LIMITS}",
+        set("seal_interval_seconds = 30\nseal_max_delay_seconds = 600")
+    );
+    let settings = startup(&chosen.parse().unwrap(), Some(&endpoint())).unwrap();
+    assert_eq!(
+        settings.audit_seals,
+        SealSettings::new(NonZeroU64::new(30).unwrap(), NonZeroU64::new(600).unwrap())
+    );
+    for (line, key) in [
+        ("seal_interval_seconds = 0", "audit.seal_interval_seconds"),
+        (
+            "seal_interval_seconds = \"60\"",
+            "audit.seal_interval_seconds",
+        ),
+        (
+            "seal_max_delay_seconds = -1",
+            "audit.seal_max_delay_seconds",
+        ),
     ] {
         assert_eq!(
             findings(&set(line)),

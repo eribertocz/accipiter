@@ -47,6 +47,17 @@ struct Queue {
     waiting: VecDeque<Joined>,
     /// Whether a writer task runs.
     writing: bool,
+    /// Whether the final record joined: the chain is closed and takes no other (AUD-6.4).
+    closed: bool,
+}
+
+/// How a record joins the waiting queue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Joining {
+    /// Any record, while the chain is open.
+    Open,
+    /// The final record: no record joins after it (AUD-6.4).
+    Final,
 }
 
 /// The chain of one replica and what writes it.
@@ -104,6 +115,7 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static> Write
                 next: Position::first(),
                 waiting: VecDeque::new(),
                 writing: false,
+                closed: false,
             }),
             ready: AtomicBool::new(false),
         }
@@ -126,19 +138,25 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static> Write
     }
 
     /// Adds `body` to the waiting group, after every record that joined before it, and starts
-    /// a writer if none runs (AUD-6.3).
+    /// a writer if none runs (AUD-6.3). The final record closes the chain (AUD-6.4).
     ///
     /// # Errors
     ///
-    /// [`AuditError::Internal`] outside a runtime, where no writer can run.
+    /// [`AuditError::Unavailable`] once the chain is closed; [`AuditError::Internal`] outside a
+    /// runtime, where no writer can run.
     pub(crate) fn join(
         self: &Arc<Self>,
         body: Option<Body>,
+        joining: Joining,
     ) -> Result<oneshot::Receiver<Reply>, AuditError> {
         let runtime = Handle::try_current().map_err(|_| AuditError::Internal)?;
         let (reply, receiver) = oneshot::channel();
         let start = {
             let mut queue = self.queue();
+            if queue.closed {
+                return Err(AuditError::Unavailable);
+            }
+            queue.closed = joining == Joining::Final;
             queue.waiting.push_back(Joined { body, reply });
             !std::mem::replace(&mut queue.writing, true)
         };

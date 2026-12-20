@@ -476,10 +476,11 @@ fn ops_2_4_no_object_of_any_place_holds_a_result_value() {
             matches!(items.last(), Some(ResultItem::Receipt(_))),
             "{items:?}"
         );
-        assert!(
-            format!("{items:?}").contains("CLOSED"),
-            "the value is in the result"
-        );
+        let shown = |item: &ResultItem| match item {
+            ResultItem::Batch(batch) => format!("{batch:?}").contains("CLOSED"),
+            _ => false,
+        };
+        assert!(items.iter().any(shown), "the value is in the result");
     }
     for place in ["durable", "seals", "work"] {
         for (file, content) in stored_files(&root.join(place)) {

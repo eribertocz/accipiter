@@ -1,0 +1,375 @@
+//! The replica of the isolation and silence tests (TST-2.4, TST-2.4a, TST-2.5): the real
+//! components wired by hand behind the real API door, over the conformance model, data and
+//! identities of `conformance/fixtures/`, and the six profiles of TST-2.4a with their tokens.
+//!
+//! The model of `conformance/fixtures/models/isolation/` reads the data of
+//! `conformance/fixtures/data/isolation/`, published from the Mergus example `with_pii.json`
+//! (TST-3.5). Without that example or the worker binary, the tests print one skip line, or fail
+//! when `CI` is set.
+
+#![allow(dead_code, reason = "each test uses a part of the helpers")]
+
+pub mod exchanges;
+pub mod identity;
+pub mod lake;
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::net::SocketAddr;
+use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::mpsc;
+use std::time::Duration;
+
+use accipiter_audit::{AuditLog, MasterKey, Sealing};
+use accipiter_core::interfaces::CurrentPublication;
+use accipiter_core::{Components, DataComponents, QueryPath, RequestPath};
+use accipiter_door_api::{
+    AllowedOrigins, ApiDoorSettings, DoorSwitch, ResourceMetadata, Transport, start,
+};
+use accipiter_executor_duckdb::{
+    LaneResources, PoolDeclaration, PoolExecutor, Recycling, WorkerPool,
+};
+use accipiter_ports::{Administrator, IssuerId, ModelRegistry, ModelVersions, Subject};
+use accipiter_ports::{Clock, SystemClock, SystemRandomness};
+use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner};
+use accipiter_semantic::{DurableModelRegistry, SecondApprover, SemanticCompiler};
+use accipiter_session::{
+    Publications, SessionService, SessionServices, SessionSettings, SessionTickets, TicketKey,
+    TicketSettings,
+};
+use accipiter_storage::places::{Place, Places};
+use accipiter_storage::receipts::DurableReceipts;
+use accipiter_storage::requests::DurableRequestStatuses;
+use serde_json::{Value, json};
+
+use crate::session_pin_support::{
+    Compatible, Directories, Ignored, NoKeys, Zones, block_on, limits, places,
+};
+use exchanges::{Answer, Call, send};
+use lake::{Adoptions, DATA_SOURCE, ENVIRONMENT};
+
+/// The Mergus commit of TST-3.5.
+const MERGUS_COMMIT: &str = "c0279481571c0c95d87bc5159cd49ab878b48c78";
+
+/// The Ed25519 private key of RFC 8410, section 10.3, in PKCS#8 DER: the receipt key.
+const RECEIPT_KEY: [u8; 48] = [
+    0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20,
+    0xd4, 0xee, 0x72, 0xdb, 0xf9, 0x13, 0x58, 0x4a, 0xd5, 0xb6, 0xd8, 0xf1, 0xf7, 0x69, 0xf8, 0xad,
+    0x3a, 0xfe, 0x7c, 0x28, 0xcb, 0xf1, 0xd4, 0xfb, 0xe0, 0x97, 0xa8, 0x8f, 0x44, 0x75, 0x58, 0x42,
+];
+
+/// An invented Ed25519 private key in PKCS#8 DER, another than the receipt key: the ticket key
+/// (SES-2.3).
+const TICKET_KEY: [u8; 48] = [
+    0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20,
+    0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44,
+    0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44, 0x44,
+];
+
+/// The six profiles of TST-2.4a, by the name of their file under
+/// `conformance/fixtures/identities/`: two readers with the same roles and another `region`, a
+/// reader without access to `stock`, a reader of the second issuer with the `sub` of the first
+/// reader, an auditor and an operator.
+pub const PROFILES: [&str; 6] = [
+    "reader-north",
+    "reader-south",
+    "reader-without-stock",
+    "second-issuer-reader",
+    "auditor",
+    "operator",
+];
+
+/// The directory of the conformance fixtures.
+fn fixtures() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../conformance/fixtures")
+}
+
+/// Present only outside CI; in CI a missing input fails.
+fn present(path: PathBuf, what: &str) -> Option<PathBuf> {
+    if path.exists() {
+        return Some(path);
+    }
+    assert!(std::env::var_os("CI").is_none(), "{what} is absent");
+    println!("skip: {what} is absent");
+    None
+}
+
+/// The Mergus example manifest the publication is derived from.
+fn example() -> Option<PathBuf> {
+    present(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/upstream/mergus")
+            .join(MERGUS_COMMIT)
+            .join("schemas/mergus_manifest/v1/valid/with_pii.json"),
+        "the Mergus example manifest (run `just upstream`)",
+    )
+}
+
+/// The worker binary, built with the workspace in the profile directory that holds this test.
+fn worker_program() -> Option<PathBuf> {
+    let name = format!("accipiter-worker{}", std::env::consts::EXE_SUFFIX);
+    let test = std::env::current_exe().ok()?;
+    let binary = test
+        .ancestors()
+        .map(|directory| directory.join(&name))
+        .find(|candidate| candidate.is_file())
+        .unwrap_or_else(|| PathBuf::from(&name));
+    present(binary, "the accipiter-worker binary (build the workspace)")
+}
+
+/// The model registry of the test, over its durable place.
+type Registry = DurableModelRegistry<&'static Place>;
+
+/// The registry, with the isolation model registered and activated (ADM-3.1, ADM-3.4).
+fn registry(places: &'static Places, publications: &Publications) -> Arc<Registry> {
+    let registry = DurableModelRegistry::new(
+        places.durable(),
+        Arc::new(SystemClock::new()),
+        SecondApprover::NotRequired,
+    );
+    let administrator = Administrator::new(
+        IssuerId::new("dev".to_owned()).unwrap(),
+        Subject::new("admin-1".to_owned()).unwrap(),
+    );
+    let state = publications.current();
+    let content = fs::read(fixtures().join("models/isolation/model.yaml")).unwrap();
+    block_on(async {
+        let registered = registry
+            .register(content, None, &state, &administrator)
+            .await
+            .unwrap();
+        let version = registered.entry().version.clone();
+        registry
+            .activate(&version, &state, &administrator)
+            .await
+            .unwrap();
+    });
+    Arc::new(registry)
+}
+
+/// The session component over the places, the adoptions and the registry (SES-2, SES-3).
+fn sessions(
+    places: &'static Places,
+    publications: &Arc<Publications>,
+    adoptions: Arc<Adoptions>,
+    registry: &Arc<Registry>,
+) -> Arc<dyn accipiter_core::interfaces::Sessions> {
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
+    let settings = TicketSettings {
+        resource: identity::RESOURCE.to_owned(),
+        environment: ENVIRONMENT.to_owned(),
+        max_duration_seconds: 86_400,
+        closed_sessions_poll: Duration::from_secs(5),
+    };
+    let tickets = block_on(SessionTickets::start(
+        TicketKey::from_pkcs8(&TICKET_KEY).unwrap(),
+        settings,
+        places.durable(),
+        places.work(),
+        Arc::clone(&clock),
+        Arc::new(SystemRandomness::new()),
+    ))
+    .unwrap();
+    let services = SessionServices {
+        publications: Arc::clone(publications),
+        adoptions,
+        models: Arc::clone(registry) as _,
+        versions: Arc::clone(registry) as Arc<dyn ModelVersions>,
+        compatibility: Arc::new(Compatible),
+        time_zones: Arc::new(Zones),
+        clock,
+    };
+    let settings = SessionSettings {
+        default_duration_seconds: 28_800,
+        max_duration_seconds: 86_400,
+        allow_client_time_zone: false,
+        expiry_margin_seconds: 3_600,
+        business_time_zone: "UTC".to_owned(),
+    };
+    Arc::new(SessionService::new(Arc::new(tickets), services, settings))
+}
+
+/// The executor of one worker process, prepared at start for the locations of `lake`.
+fn executor(program: PathBuf, root: &Path) -> PoolExecutor {
+    let declaration = PoolDeclaration {
+        program,
+        workers: NonZeroUsize::MIN,
+        resources: LaneResources::new(256 << 20, NonZeroU32::MIN, 64 << 20),
+        temporary_root: root.join("temporary"),
+        source_locations: vec![root.join("lake").to_string_lossy().into_owned()],
+        recycling: Recycling::new(NonZeroU64::MAX, Duration::from_secs(3600)),
+        cancel_grace: Duration::from_secs(5),
+    };
+    let pool = WorkerPool::start(declaration, &Directories, Arc::new(SystemClock::new())).unwrap();
+    let data_sources = BTreeSet::from([DATA_SOURCE.to_owned()]);
+    PoolExecutor::new(Arc::new(pool), data_sources, Arc::new(NoKeys))
+}
+
+/// The first stages, with the real validator, the test issuer and the second issuer.
+fn first_stages() -> RequestPath {
+    let (development, validator) = identity::identity(11);
+    RequestPath::new(Components {
+        clock: Arc::new(SystemClock::new()),
+        randomness: Arc::new(SystemRandomness::new()),
+        validator: Arc::new(validator),
+        events: Arc::new(Ignored),
+        development: Some(development),
+    })
+}
+
+/// The request path of the replica under `root` over the real components.
+fn query_path(root: &Path, example: &[u8], program: PathBuf) -> QueryPath {
+    let places = places(root);
+    let data = fs::read_to_string(fixtures().join("data/isolation/data.sql")).unwrap();
+    let (adoptions, publications) = lake::publish_and_adopt(root, places.durable(), &data, example);
+    let registry = registry(places, &publications);
+    let sessions = sessions(places, &publications, adoptions, &registry);
+    let sealing = Sealing::new(
+        MasterKey::new([0x5a; 32]),
+        Arc::new(SystemRandomness::new()),
+    );
+    let audit = AuditLog::new(places.durable(), SystemClock::new(), sealing).unwrap();
+    block_on(audit.start()).unwrap();
+    let signer = ReceiptSigner::new(
+        ReceiptKey::from_pkcs8(&RECEIPT_KEY).unwrap(),
+        places.durable(),
+        SystemClock::new(),
+    );
+    QueryPath::new(
+        Arc::new(first_stages()),
+        DataComponents {
+            clock: Arc::new(SystemClock::new()),
+            limits: Arc::new(limits()),
+            models: Arc::clone(&registry) as _,
+            registry,
+            publication: publications as Arc<dyn CurrentPublication>,
+            compiler: Arc::new(SemanticCompiler),
+            executors: vec![Arc::new(executor(program, root))],
+            receipts: Arc::new(ReceiptComponent::new(signer)),
+            audit: Arc::new(audit),
+            kept_receipts: Arc::new(DurableReceipts::new(places.durable())),
+            statuses: Arc::new(DurableRequestStatuses::new(places.durable())),
+            sessions,
+            business_time_zone: "UTC".to_owned(),
+            audit_retention_days: NonZeroU32::new(1825).unwrap(),
+            readiness: Vec::new(),
+        },
+    )
+}
+
+/// Starts the API door of `path` on a free port of the loopback interface, unencrypted, in a
+/// thread of its own.
+fn serve(path: QueryPath) -> SocketAddr {
+    let settings = ApiDoorSettings {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        allowed_origins: AllowedOrigins::new(Vec::new()).unwrap(),
+        transport: Transport::Upstream {
+            forwarded_for_header: None,
+        },
+        metadata: ResourceMetadata::new(identity::RESOURCE, &[], None).unwrap(),
+    };
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async move {
+            let door = start(DoorSwitch::On(settings), Arc::new(path))
+                .await
+                .unwrap()
+                .unwrap();
+            sender.send(door.local_address().unwrap()).unwrap();
+            door.serve().await;
+        });
+    });
+    receiver.recv_timeout(Duration::from_secs(30)).unwrap()
+}
+
+/// One profile of TST-2.4a: its name, its identity fixture and its access token.
+pub struct Profile {
+    pub name: &'static str,
+    pub fixture: Value,
+    pub token: String,
+}
+
+/// The replica of a test: the address of its door and its six profiles.
+pub struct Replica {
+    pub root: PathBuf,
+    pub address: SocketAddr,
+    pub profiles: Vec<Profile>,
+}
+
+impl Replica {
+    /// The replica of the test `test`; `None` when an upstream input is absent outside CI.
+    pub fn start(test: &str) -> Option<Self> {
+        let (Some(example), Some(program)) = (example(), worker_program()) else {
+            return None;
+        };
+        let root = std::env::temp_dir().join(format!("accipiter-{test}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let path = query_path(&root, &fs::read(example).unwrap(), program);
+        let address = serve(path);
+        let profiles = PROFILES.iter().map(|name| profile(address, name)).collect();
+        Some(Self {
+            root,
+            address,
+            profiles,
+        })
+    }
+
+    /// The profile `name`.
+    pub fn profile(&self, name: &str) -> &Profile {
+        self.profiles
+            .iter()
+            .find(|profile| profile.name == name)
+            .unwrap()
+    }
+
+    /// Sends `call`.
+    pub fn send(&self, call: &Call<'_>) -> Answer {
+        send(self.address, call)
+    }
+}
+
+impl Drop for Replica {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+/// The profile `name`, with a token of its issuer: the test issuer of the replica at `address`
+/// through `POST /dev/token` (IDN-12.7), or the second issuer.
+fn profile(address: SocketAddr, name: &'static str) -> Profile {
+    let path = fixtures().join(format!("identities/{name}.json"));
+    let fixture: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    let token = if fixture["issuer"] == "dev" {
+        let body = json!({"subject": fixture["subject"], "scopes": fixture["scopes"],
+                          "roles": fixture["roles"], "attributes": fixture["attributes"]});
+        let body = body.to_string();
+        let answer = send(
+            address,
+            &Call::new("POST", "/dev/token", None).with_body(&body),
+        );
+        assert_eq!(answer.status, 200, "{name}: {}", answer.text());
+        answer.json()["access_token"].as_str().unwrap().to_owned()
+    } else {
+        identity::partner_token(&fixture)
+    };
+    Profile {
+        name,
+        fixture,
+        token,
+    }
+}
+
+/// The question of the total amount of the orders, in `format`, with the members `extra`.
+pub fn question(metric: &str, format: &str, extra: &str) -> String {
+    format!(
+        r#"{{"contract": "accipiter.request", "contract_version": "1.0.0",
+            "query": {{"metrics": [{{"metric": "{metric}", "alias": "{metric}"}}]}},
+            "result_format": "{format}"{extra}}}"#
+    )
+}

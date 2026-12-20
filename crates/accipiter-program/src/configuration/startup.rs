@@ -8,9 +8,11 @@
 //! (ADM-2.9). From 0.4.0 `audit.retention_days` is required too, an integer of at least 1: the
 //! receipt states the end of the retention (RCP-2.8, decision 0101). From 0.5.0
 //! `audit.group_commit_ms`, `audit.group_max_records` and `audit.confirm_timeout_ms` are optional
-//! integers within their ranges (AUD-6.3, AUD-6.6), and `audit.sealed_key` is required: the
-//! master key of the sealed part of the audit log (AUD-5.2a). `[executors.duckdb.sources]` is
-//! optional:
+//! integers within their ranges (AUD-6.3, AUD-6.6), `audit.seal_interval_seconds` and
+//! `audit.seal_max_delay_seconds` are optional integers of at least 1 (AUD-7.1, AUD-7.4),
+//! `audit.seal_signing_key`, the secret of the key that signs the seals, is required (AUD-7.2),
+//! as every signing key is, and `audit.sealed_key` is required: the master key of the sealed
+//! part of the audit log (AUD-5.2a). `[executors.duckdb.sources]` is optional:
 //! without a source, data requests answer
 //! `ACC_REC_NO_EXECUTOR`. `models.require_second_approver` is `false` by default.
 
@@ -20,7 +22,9 @@ use std::ops::RangeInclusive;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use accipiter_audit::{CONFIRM_TIMEOUT_MS, GROUP_COMMIT_MS, GROUP_MAX_RECORDS, GroupCommit};
+use accipiter_audit::{
+    CONFIRM_TIMEOUT_MS, GROUP_COMMIT_MS, GROUP_MAX_RECORDS, GroupCommit, SealSettings,
+};
 use accipiter_storage::places::{
     BucketName, LocalDeclaration, MaxBytes, PlaceDeclaration, PlaceLocation, S3Endpoint,
     StorageDeclaration,
@@ -60,6 +64,11 @@ pub struct StartupSettings {
     /// `audit.group_commit_ms`, `audit.group_max_records` and `audit.confirm_timeout_ms`, each
     /// with its default when absent (AUD-6.3, AUD-6.6).
     pub audit_group_commit: GroupCommit,
+    /// `audit.seal_interval_seconds` and `audit.seal_max_delay_seconds`, each with its default
+    /// when absent (AUD-7.1, AUD-7.4).
+    pub audit_seals: SealSettings,
+    /// `audit.seal_signing_key`: the secret of the key that signs the seals (AUD-7.2).
+    pub seal_key: SecretName,
     /// The names of `[executors.duckdb.sources.<name>]`: the data sources the executor serves
     /// (EXD-4.1).
     pub sources: BTreeSet<String>,
@@ -128,6 +137,43 @@ fn audit_findings(table: &Table, found: &mut Vec<Found>) {
         found.push((SEALED_KEY.to_owned(), Problem::Required));
     }
     group_commit_findings(table, found);
+    seal_findings(table, found);
+}
+
+/// The dotted key of the secret of the seal signing key.
+const SEAL_SIGNING_KEY: &str = "audit.seal_signing_key";
+
+/// The keys of the seal interval and delay of `[audit]` (AUD-7.1, AUD-7.4).
+const SEAL_SECONDS: [&str; 2] = ["seal_interval_seconds", "seal_max_delay_seconds"];
+
+/// The seal signing key when it is missing or not a secret reference, and every key of the
+/// seal interval and delay that is not an integer of at least 1 (ADM-2.9, AUD-7).
+fn seal_findings(table: &Table, found: &mut Vec<Found>) {
+    let audit = table_at(table, "audit");
+    match audit.and_then(|audit| audit.get("seal_signing_key")) {
+        None => found.push((SEAL_SIGNING_KEY.to_owned(), Problem::Required)),
+        Some(value) if value.as_str().and_then(secret).is_none() => {
+            found.push((SEAL_SIGNING_KEY.to_owned(), Problem::ValueNotAllowed));
+        }
+        Some(_) => {}
+    }
+    for key in SEAL_SECONDS {
+        if let Some(value) = audit.and_then(|audit| audit.get(key))
+            && count(value).is_none()
+        {
+            found.push((format!("audit.{key}"), Problem::ValueNotAllowed));
+        }
+    }
+}
+
+/// The seal interval and delay of `[audit]`, each with its default when absent.
+fn seal_settings(table: &Table) -> Option<SealSettings> {
+    let audit = table_at(table, "audit");
+    let defaults = SealSettings::default();
+    let [interval, max_delay] = SEAL_SECONDS.map(|key| audit.and_then(|audit| audit.get(key)));
+    let interval = interval.map_or(Some(defaults.interval_seconds()), count)?;
+    let max_delay = max_delay.map_or(Some(defaults.max_delay_seconds()), count)?;
+    Some(SealSettings::new(interval, max_delay))
 }
 
 /// The keys of group commit of `[audit]`, each with the values it accepts and its default
@@ -257,6 +303,12 @@ pub fn startup(table: &Table, s3: Option<&S3Endpoint>) -> Option<StartupSettings
         audit_retention_days: retention_days(table_at(table, "audit")?.get("retention_days")?)?,
         audit_sealed_key: secret(&text(table_at(table, "audit")?, "sealed_key")?)?,
         audit_group_commit: group_commit(table)?,
+        audit_seals: seal_settings(table)?,
+        seal_key: secret(
+            table_at(table, "audit")?
+                .get("seal_signing_key")?
+                .as_str()?,
+        )?,
         sources,
         require_second_approver: table_at(table, "models")
             .and_then(|models| models.get("require_second_approver"))
@@ -280,7 +332,8 @@ pub const STARTUP_KEYS: &str = "\n[storage.durable]\nurl = \"s3://accipiter-dura
      url = \"s3://accipiter-work\"\ncredentials = \"secret:storage_work\"\nmax_bytes = \"600GB\"\n\n\
      [storage.local_temp]\npath = \"/var/lib/accipiter/tmp\"\nmax_bytes = \"100GB\"\n\n\
      [receipts]\nsigning_key = \"secret:accipiter_receipt_key\"\n\n[audit]\nretention_days = 1825\n\
-     sealed_key = \"secret:accipiter_audit_master_key\"\n";
+     sealed_key = \"secret:accipiter_audit_master_key\"\n\
+     seal_signing_key = \"secret:accipiter_audit_seal_key\"\n";
 
 #[cfg(test)]
 mod tests;
