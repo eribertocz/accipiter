@@ -1,5 +1,5 @@
 """Unit tests of the workflow checks: pins (CIN-1.3, continuous-integration.md case 3), superseded
-runs (CIN-1.4, cases 12 and 20), caches and time limits (CIN-1.8, case 19)."""
+runs (CIN-1.4, cases 12 and 20), caches and time limits (CIN-1.8, cases 19 and 24)."""
 import re
 import unittest
 
@@ -10,8 +10,16 @@ from fixtures import fixture
 WORKFLOWS = workspace.REPOSITORY_ROOT / ".github" / "workflows"
 # `a && <falsy> || b` always gives `b` in GitHub expressions: 0, '' and false are falsy.
 FALSY_AND_OR = re.compile(r"&&\s*(?:0|''|false|null)\s*\|\|")
-DECISION_IF = re.compile(r"^    if: .*needs\.changes\.outputs\.code")
+DECISION_IF = re.compile(r"^    if: .*needs\.changes\.outputs")
 MATRIX = re.compile(r"^      matrix:")
+DEPENDENCY_CACHE = re.compile(r"^\s+uses: Swatinem/rust-cache@")
+# The jobs that compile Rust, per workflow: each caches its compiled third-party dependencies.
+COMPILING_JOBS = {
+    "ci.yml": ("quick", "checks", "platforms", "identity-providers", "object-storage"),
+    "conformance.yml": ("checks",),
+    "contracts.yml": ("contracts",),
+    "openapi.yml": ("openapi",),
+}
 
 
 class WorkflowPinTests(unittest.TestCase):
@@ -81,6 +89,44 @@ class BuildDirectoryCacheTests(unittest.TestCase):
         """Every cache of this repository is keyed by lock files or tool versions."""
         workflows = workspace.REPOSITORY_ROOT / ".github" / "workflows"
         self.assertEqual(check_workflows.unversioned_cache_keys(workflows), [])
+
+
+class DependencyCacheTests(unittest.TestCase):
+    """The compiled third-party dependencies are cached, written only on `main` (CIN-1.8)."""
+
+    def cin_1_8_dependency_cache_written_only_on_main_passes(self):
+        """Case 24: a dependency cache saved only on `main` and without workspace crates passes."""
+        self.assertEqual(check_workflows.violations(fixture("workflows", "dependency-cache-main")), [])
+
+    def cin_1_8_dependency_cache_written_by_pull_request_fails(self):
+        """Case 24: a dependency cache that a pull request can write fails."""
+        self.assertEqual(
+            check_workflows.violations(fixture("workflows", "dependency-cache-pull-request")),
+            [
+                "CIN-1.8: build.yml:14 writes the dependency cache outside main; "
+                "save-if must be ${{ github.ref == 'refs/heads/main' }}"
+            ],
+        )
+
+    def cin_1_8_dependency_cache_of_workspace_crates_fails(self):
+        """Case 24: a dependency cache that keeps the crates of the workspace fails."""
+        self.assertEqual(
+            check_workflows.violations(fixture("workflows", "dependency-cache-workspace")),
+            ["CIN-1.8: build.yml:17 caches the crates of the workspace"],
+        )
+
+    def cin_1_8_real_workflows_write_dependency_caches_only_on_main(self):
+        """No pull request of this repository writes a dependency cache."""
+        self.assertEqual(check_workflows.dependency_cache_writes(WORKFLOWS), [])
+
+    def cin_1_8_every_compiling_job_caches_its_dependencies(self):
+        """Every job that compiles Rust restores the compiled third-party dependencies."""
+        for name, job_names in COMPILING_JOBS.items():
+            lines = (WORKFLOWS / name).read_text(encoding="utf-8").splitlines()
+            blocks = {job: block for job, _, block in check_workflows.job_blocks(lines)}
+            for job in job_names:
+                cached = any(DEPENDENCY_CACHE.match(line) for line in blocks[job])
+                self.assertTrue(cached, f"{name} {job}")
 
 
 class TimeLimitTests(unittest.TestCase):

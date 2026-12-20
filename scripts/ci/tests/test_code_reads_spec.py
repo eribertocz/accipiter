@@ -5,7 +5,8 @@ Code is every file under `crates/`, `scripts/ci/` (its test fixtures aside, whic
 data) and `.github/workflows/`. A file names a path under `spec/` when its code holds the text
 `spec/<path>` and that path exists in the repository; comments, Python docstrings and the bare
 `spec/` of branch names and of the specification scope are not names. Each named path must be
-covered by `.github/code-reads-spec.txt`, so that a pull request that changes it runs every check.
+covered by `.github/code-reads-spec.txt`, so that a pull request that changes it runs the checks
+that read it.
 """
 import ast
 import io
@@ -130,7 +131,7 @@ class CodeReadsSpecificationTests(unittest.TestCase):
         """Every path under `spec/` that the code of this repository names is listed."""
         root = pull_request.REPOSITORY_ROOT
         self.assertTrue(code_files(root))
-        self.assertEqual(uncovered(root, changes.read_code_reads()), [])
+        self.assertEqual(uncovered(root, changes.entries(changes.read_code_reads())), [])
 
 
 if __name__ == "__main__":

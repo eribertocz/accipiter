@@ -12,6 +12,12 @@ cargo registry, the git databases and tools keyed on exact versions are cached. 
 every cache step depends on a lock file or a tool version: it calls `hashFiles(...)` or names an
 `env.<NAME>_VERSION` (CIN-1.8).
 
+The compiled third-party dependencies are cached only by `Swatinem/rust-cache`, which keys its
+cache by the job, the platform, `rust-toolchain.toml` and `Cargo.lock`, and removes the crates of
+the workspace before saving. Every such step MUST write the cache only on `main`
+(`save-if: ${{ github.ref == 'refs/heads/main' }}`), so that a pull request only reads it, and
+MUST NOT turn on `cache-all-crates` or `cache-workspace-crates` (CIN-1.8, case 24).
+
 Every job has a time limit, `timeout-minutes` (CIN-1.8, continuous-integration.md case 19).
 
 Every workflow that runs on `pull_request` has a top-level `concurrency` whose group is keyed by
@@ -38,6 +44,10 @@ BLOCK_INDICATORS = ("|", "|-", "|+", ">", ">-", ">+")
 BUILD_DIRECTORY = "target"
 KEY_KEY = re.compile(r"^\s*key\s*:\s*(?P<value>.*)$")
 VERSIONED_KEY = re.compile(r"hashFiles\(|env\.[A-Z0-9_]*VERSION\b")
+DEPENDENCY_CACHE_ACTION = re.compile(r"^Swatinem/rust-cache@")
+INPUT_KEY = re.compile(r"^\s+(?P<key>[A-Za-z0-9_-]+)\s*:\s*(?P<value>.*)$")
+SAVE_ON_MAIN_ONLY = "${{ github.ref == 'refs/heads/main' }}"
+WORKSPACE_CRATE_INPUTS = ("cache-all-crates", "cache-workspace-crates")
 TOP_LEVEL_KEY = re.compile(r"^(?P<key>[A-Za-z0-9_-]+)\s*:\s*(?P<value>.*)$")
 JOB_KEY = re.compile(r"^  (?P<key>[A-Za-z0-9_-]+)\s*:\s*$")
 TIMEOUT_KEY = re.compile(r"^    timeout-minutes\s*:\s*\S")
@@ -173,6 +183,45 @@ def unversioned_cache_keys(directory):
     return messages
 
 
+def step_inputs(lines, start, end):
+    """Return `{key: (line number, value)}` for the keys of one step."""
+    inputs = {}
+    for index in range(start, end):
+        match = INPUT_KEY.match(lines[index].replace("- ", "  ", 1))
+        if match is not None:
+            inputs[match.group("key")] = (index + 1, unquoted(match.group("value")))
+    return inputs
+
+
+def dependency_cache_problems(name, lines, index):
+    """Return the messages of one dependency cache step whose `uses:` is at line `index`."""
+    inputs = step_inputs(lines, *step_bounds(lines, index))
+    messages = []
+    if inputs.get("save-if", (0, ""))[1] != SAVE_ON_MAIN_ONLY:
+        messages.append(
+            f"CIN-1.8: {name}:{index + 1} writes the dependency cache outside main; "
+            f"save-if must be {SAVE_ON_MAIN_ONLY}"
+        )
+    for key in WORKSPACE_CRATE_INPUTS:
+        number, value = inputs.get(key, (0, "false"))
+        if value.lower() == "true":
+            messages.append(f"CIN-1.8: {name}:{number} caches the crates of the workspace")
+    return messages
+
+
+def dependency_cache_writes(directory):
+    """Return one message per dependency cache that a pull request writes or that holds the
+    crates of the workspace."""
+    messages = []
+    for path in workflow_files(directory):
+        lines = path.read_text(encoding="utf-8").splitlines()
+        for index, line in enumerate(lines):
+            match = USES.match(line)
+            if match and DEPENDENCY_CACHE_ACTION.match(action_reference(match.group("value"))):
+                messages.extend(dependency_cache_problems(path.name, lines, index))
+    return messages
+
+
 def top_level_block(lines, name):
     """Return the inline value and the indented lines of one top-level key, or None if absent."""
     for index, line in enumerate(lines):
@@ -273,6 +322,7 @@ def violations(directory):
         + superseded_runs(directory)
         + cached_build_directories(directory)
         + unversioned_cache_keys(directory)
+        + dependency_cache_writes(directory)
         + missing_time_limits(directory)
     )
 
