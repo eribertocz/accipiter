@@ -1,12 +1,14 @@
 //! The receipt component as the request path uses it (`ReceiptIssuer` of `accipiter-ports`): a
 //! thin adapter over [`FingerprintAccumulator`], [`user_receipt`] and [`ReceiptSigner`], which
-//! also publishes the document of the receipt keys (RCP-4.3).
+//! also publishes the document of the receipt keys (RCP-4.3) and verifies receipts against it
+//! (RCP-6.2a).
 
 use accipiter_contracts::documents::receipt::Dialect;
 use accipiter_contracts::{NonEmptyText, SignedReceipt};
 use accipiter_ports::{
     Clock, FingerprintFailure, KeySetFailure, ObjectStore, PortFuture, PublishedTable,
-    ReceiptFacts, ReceiptFailure, ReceiptIssuer, ResultColumn, ResultFingerprinter,
+    ReceiptCheck, ReceiptFacts, ReceiptFailure, ReceiptIssuer, ResultColumn, ResultFingerprinter,
+    VerifyFailure,
 };
 use arrow::array::RecordBatch;
 
@@ -137,6 +139,13 @@ impl<S: ObjectStore, C: Clock> ReceiptIssuer for ReceiptComponent<S, C> {
 
     fn key_set(&self) -> PortFuture<'_, Result<String, KeySetFailure>> {
         Box::pin(async { self.signer.key_set().await.map_err(KeySetFailure::from) })
+    }
+
+    fn verify<'a>(
+        &'a self,
+        receipt: &'a str,
+    ) -> PortFuture<'a, Result<ReceiptCheck, VerifyFailure>> {
+        Box::pin(self.signer.verify(receipt))
     }
 }
 
