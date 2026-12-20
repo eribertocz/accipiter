@@ -1,4 +1,5 @@
-//! Just enough of the protobuf wire format to read the metrics of an OTLP request.
+//! Just enough of the protobuf wire format to read the metrics and the log records of an OTLP
+//! request.
 
 /// One field of a message: its number and, for a length-delimited field, its bytes.
 #[derive(Clone, Debug)]
@@ -9,6 +10,8 @@ pub struct WireField {
     pub bytes: Vec<u8>,
     /// The value of a varint field; zero for any other.
     pub varint: u64,
+    /// The value of a 64-bit field; zero for any other.
+    pub fixed64: u64,
 }
 
 fn varint(bytes: &[u8], position: &mut usize) -> u64 {
@@ -36,10 +39,15 @@ pub fn fields(bytes: &[u8]) -> Vec<WireField> {
             number,
             bytes: Vec::new(),
             varint: 0,
+            fixed64: 0,
         };
         match wire {
             0 => field.varint = varint(bytes, &mut position),
-            1 => position += 8,
+            1 => {
+                let eight: [u8; 8] = bytes[position..position + 8].try_into().unwrap();
+                field.fixed64 = u64::from_le_bytes(eight);
+                position += 8;
+            }
             2 => {
                 let length = usize::try_from(varint(bytes, &mut position)).unwrap();
                 field.bytes = bytes[position..position + length].to_vec();
