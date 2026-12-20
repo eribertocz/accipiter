@@ -61,7 +61,7 @@ Every implementation issue contains, in English:
 
 - **FLU-4.1.** Every issue carries exactly one of the labels `spec` or `impl`, which decides which session takes it. Other labels (`spec-defect`, `cross-module`) describe it and never assign it.
 - **FLU-4.2.** An implementation issue is not created until the rules it covers are merged in the specification.
-- **FLU-4.3.** Implementation issues are cut by type of work: one area per issue (for example seals, encryption, storage or identity), neither a single small rule nor a whole version. One issue is one session and one pull request, so one round of CI, and the implementer keeps the context of one kind of work. An area is split only when it would not fit in one review. Before the issue is opened, the specification author checks every file the work will touch and lists each under **Files** (item 7), so the session is never blocked by a missing file.
+- **FLU-4.3.** Implementation issues are cut by type of work, medium or large: one area per issue (for example seals, encryption, storage or identity), neither a single small rule nor a whole version. One issue is one session and one pull request, so one round of CI, and the implementer keeps the context of one kind of work. An area is split only when it would not fit in one review. Before the issue is opened, the specification author checks every file the work will touch and lists each under **Files** (item 7), so the session is never blocked by a missing file. Before opening one, the specification author checks that no open or planned issue already covers its area, and extends that issue instead; an issue is never opened just because a specification batch merged.
 
 ## FLU-5 Separation between sessions
 
