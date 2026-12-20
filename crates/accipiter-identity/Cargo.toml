@@ -11,14 +11,17 @@ publish.workspace = true
 accipiter-contracts.workspace = true
 accipiter-ports.workspace = true
 aws-lc-rs.workspace = true
+der = { workspace = true, features = ["oid"] }
 hyper.workspace = true
 hyper-rustls.workspace = true
 hyper-util.workspace = true
 rustls.workspace = true
+rustls-native-certs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["sync"] }
 tracing.workspace = true
+x509-cert.workspace = true
 
 [dev-dependencies]
 toml.workspace = true

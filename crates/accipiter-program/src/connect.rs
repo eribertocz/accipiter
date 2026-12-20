@@ -85,21 +85,23 @@ pub fn report(lines: &[Line]) -> Outcome {
 }
 
 /// `issuer <id>` for each issuer, in the order of the configuration: reachable and with at least
-/// one usable key, fetched as `serve` fetches them (IDN-2.4, IDN-4.2). The test issuer of
-/// development mode has no address to reach and is not listed.
+/// one usable key, fetched as `serve` fetches them, with the operator's authorities (IDN-2.4,
+/// IDN-2.4a, IDN-4.2). A file of authorities that is not valid fails every issuer with
+/// `ACC_IDN_TRUST_BUNDLE_INVALID`. The test issuer of development mode has no address to reach
+/// and is not listed.
 pub fn issuer_lines(identity: &IdentitySettings) -> Vec<Line> {
     let unavailable = IdentityCause::KeysUnavailable.text();
-    let Ok(transport) = HyperTransport::new(identity.development_mode()) else {
-        return identity
-            .issuers()
-            .iter()
-            .map(|issuer| {
-                Line::new(
-                    format!("issuer {}", issuer.id().as_str()),
-                    Some(unavailable),
-                )
-            })
-            .collect();
+    let trust_bundle = identity.tls_trust_bundle();
+    let transport = match HyperTransport::new(identity.development_mode(), trust_bundle) {
+        Ok(transport) => transport,
+        Err(error) => {
+            let failure = error.startup_code().map_or(unavailable, StartupCode::text);
+            return identity
+                .issuers()
+                .iter()
+                .map(|issuer| Line::new(format!("issuer {}", issuer.id().as_str()), Some(failure)))
+                .collect();
+        }
     };
     issuer_reachability(identity, transport, SystemClock::new())
         .into_iter()

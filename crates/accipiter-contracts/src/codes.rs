@@ -344,6 +344,8 @@ startup_codes! {
         "Two uses of keys share the same key.";
     ExdEngineVersion => "ACC_EXD_ENGINE_VERSION",
         "The version of the data store engine is not supported.";
+    IdnTrustBundleInvalid => "ACC_IDN_TRUST_BUNDLE_INVALID",
+        "The file of trusted authorities is not valid.";
 }
 
 /// A code that raises an alarm (class "Alarm" of the registry, OPS-5.7), with its fixed message

@@ -2,15 +2,15 @@
 //! the API door, and the wait for the stop signal (ADM-2.12, API-1.4, API-2.2, IDN-9, IDN-12.4,
 //! OPS-1, OPS-5, SES-6.1, SES-6.2).
 //!
-//! The start-up runs in this order: the worker binary next to the main one (OPS-1.1), the
-//! Mergus catalog, then [`start_serving`]: the warning of development mode, in direct mode the
-//! certificate chain and the private key of the door (API-2.2, OPS-4.1a), the places and their
-//! probe of conditional writes (OPS-2.1, OPS-2.3), the clock check against the issuers
-//! (OPS-1.4), the real components of the request path wired into the core (ENG-2.2), among them
-//! the first adoption of the publication and the periodic read of the pointer (SES-6.1,
-//! SES-6.2) and the read of the list of time zones from a worker process (SES-3.3), the sealer
-//! of the audit log (AUD-7.1), and the door. On the stop signal the door stops, then the audit
-//! log writes the final record of its chain and the last seal (AUD-6.4).
+//! The start-up runs in this order: the worker binary (OPS-1.1), the Mergus catalog, then
+//! [`start_serving`]: the warning of development mode, in direct mode the certificate chain and
+//! the private key of the door (API-2.2, OPS-4.1a), the places and their probe of conditional
+//! writes (OPS-2.1, OPS-2.3), the clock check against the issuers, whose HTTPS client reads the
+//! file of the operator's authorities (OPS-1.4, IDN-2.4a), the real components of the request path wired into the core
+//! (ENG-2.2), among them the first adoption of the publication and the periodic read of the
+//! pointer (SES-6.1, SES-6.2) and the read of the list of time zones from a worker process
+//! (SES-3.3), the sealer of the audit log (AUD-7.1), and the door. On the stop signal the door
+//! stops, then the audit log writes the final record of its chain and the last seal (AUD-6.4).
 
 mod clock;
 pub mod data;
@@ -29,13 +29,12 @@ use std::task::Poll;
 
 use accipiter_contracts::codes::StartupCode;
 use accipiter_core::{
-    Components, DevelopmentTokenIssuer, QueryPath, RequestPath, SystemClock, SystemRandomness,
-    TokenValidator,
+    Components, DevelopmentTokenIssuer, RequestPath, SystemClock, SystemRandomness, TokenValidator,
 };
-use accipiter_door_api::{ApiDoor, DoorError, DoorSwitch, start};
+use accipiter_door_api::ApiDoor;
 use accipiter_identity::{
-    DevelopmentIssuer, DevelopmentMode, FetchedKeySource, HyperTransport, IdentitySettings,
-    Introspector, JwtValidator,
+    DevelopmentIssuer, DevelopmentMode, FetchedKeySource, HyperTransport, HyperTransportError,
+    IdentitySettings, Introspector, JwtValidator,
 };
 
 use accipiter_session::Publications;
@@ -61,6 +60,8 @@ pub enum ServeFailure {
     /// The certificate authorities of the platform cannot be read, so issuer keys cannot be
     /// fetched (IDN-2.4).
     CertificateAuthorities,
+    /// The file of `identity.tls_trust_bundle` is not valid (IDN-2.4a).
+    TrustBundleInvalid,
     /// The randomness failed while generating the keys of the test issuer (IDN-12.5).
     Randomness,
     /// The runtime cannot be created.
@@ -119,6 +120,9 @@ impl ServeFailure {
             Self::CertificateAuthorities => {
                 "ACC_INTERNAL: cannot read the certificate authorities\n"
             }
+            Self::TrustBundleInvalid => {
+                "ACC_IDN_TRUST_BUNDLE_INVALID: The file of trusted authorities is not valid.\n"
+            }
             Self::Randomness => "ACC_INTERNAL: the randomness failed\n",
             Self::Runtime => "ACC_INTERNAL: cannot start the runtime\n",
             Self::Signal => "ACC_INTERNAL: cannot wait for the stop signal\n",
@@ -137,6 +141,15 @@ impl ServeFailure {
             }
             Self::PublicationUnreadable => "ACC_INTERNAL: cannot read the adopted publication\n",
             Self::Storage(_) | Self::KeyReused { .. } => "",
+        }
+    }
+}
+
+impl From<HyperTransportError> for ServeFailure {
+    fn from(error: HyperTransportError) -> Self {
+        match error {
+            HyperTransportError::RootCertificatesUnavailable => Self::CertificateAuthorities,
+            HyperTransportError::TrustBundleInvalid => Self::TrustBundleInvalid,
         }
     }
 }
@@ -189,9 +202,7 @@ fn telemetry(endpoint: Option<&OtlpEndpoint>) -> Result<Telemetry, ServeFailure>
 
 /// Serves on a runtime of its own until SIGINT (Ctrl-C on Windows). The worker binary is
 /// checked first (OPS-1.1); the first publication is adopted before the door starts, and the
-/// pointer is read again every `sessions.publication_poll_seconds` (SES-6.1, SES-6.2). Once the
-/// door is closed, the audit log writes its final record and the last seal (AUD-6.4); if it
-/// cannot, the chain has no final record, as after a stop that is not orderly.
+/// pointer is read again every `sessions.publication_poll_seconds` (SES-6.1, SES-6.2).
 fn serve_until_signal(configuration: Configuration) -> Result<(), ServeFailure> {
     let main = std::env::current_exe().map_err(|_| ServeFailure::WorkerMissing)?;
     let worker = data::worker_program(&main)?;
@@ -244,10 +255,6 @@ fn runtime(dispatch: &tracing::Dispatch) -> Result<tokio::runtime::Runtime, Serv
         .map_err(|_| ServeFailure::Runtime)
 }
 
-/// A replica that serves: its door, `None` when it is turned off (API-1.4), and the sealer of
-/// its audit log, which closes the log on an orderly shutdown (AUD-6.4).
-pub type Serving = (Option<ApiDoor>, Arc<data::ReplicaSealer>);
-
 /// Builds the real components over the places and the publication offered `publications`,
 /// adopting from `adoption` when there is one (SES-6.2), with the worker binary `worker`, and
 /// starts the door, which it returns with the sealer of the audit log. In development mode it
@@ -263,7 +270,7 @@ pub async fn start_serving(
     publications: Arc<Publications>,
     adoption: Option<publication::AdoptionSource>,
     worker: PathBuf,
-) -> Result<Serving, ServeFailure> {
+) -> Result<data::Serving, ServeFailure> {
     let Configuration {
         identity,
         door,
@@ -291,7 +298,7 @@ pub async fn start_serving(
     )
     .await?;
     let places: &'static Places = Box::leak(Box::new(places));
-    clock::check(&identity).await;
+    clock::check(&identity).await?;
     let sessions = sessions::SessionInputs {
         configuration: sessions,
         resource: identity.resource().to_owned(),
@@ -310,28 +317,12 @@ pub async fn start_serving(
         worker,
         sessions,
     };
-    start_door(door, first_stages, inputs).await
-}
-
-/// The door of `door` over the request path of `first_stages` and of the data components of
-/// `inputs`, with the sealer of the audit log.
-async fn start_door(
-    door: DoorSwitch,
-    first_stages: Arc<RequestPath>,
-    inputs: data::DataInputs<'_>,
-) -> Result<Serving, ServeFailure> {
-    let (components, sealer) = data::data_components(inputs).await?;
-    let path = Arc::new(QueryPath::new(first_stages, components));
-    let door = start(door, path).await.map_err(|error| match error {
-        DoorError::Tls(error) => tls::failure(error),
-        DoorError::Listen(_) => ServeFailure::Listen,
-    })?;
-    Ok((door, sealer))
+    data::start_door(door, first_stages, inputs).await
 }
 
 /// The system clock, the real randomness, the key source and the introspection with their
-/// HTTPS client, the JWT validator, the test issuer in development mode, and the standard-error
-/// sink. The client secrets of introspection are read from `secrets_directory` (IDN-9.5).
+/// HTTPS client (IDN-2.4a), the JWT validator, the test issuer in development mode, and the
+/// standard-error sink. The client secrets of introspection are read from `secrets_directory`.
 fn components(
     identity: IdentitySettings,
     secrets_directory: Option<&Path>,
@@ -339,7 +330,7 @@ fn components(
     let randomness = Arc::new(SystemRandomness::new());
     let mode = identity.development_mode();
     let secrets = secrets::introspection_secrets(&identity, secrets_directory)?;
-    let transport = HyperTransport::new(mode).map_err(|_| ServeFailure::CertificateAuthorities)?;
+    let transport = HyperTransport::new(mode, identity.tls_trust_bundle())?;
     let introspector = Introspector::new(
         &identity,
         &secrets,

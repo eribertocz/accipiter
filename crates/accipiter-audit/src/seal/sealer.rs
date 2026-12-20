@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use tokio::runtime::Handle;
 use tokio::sync::Mutex;
 
 use accipiter_ports::{
@@ -82,6 +83,29 @@ where
             state: Mutex::new(SealState::default()),
             stopped: AtomicBool::new(false),
         }
+    }
+
+    /// [`Self::new`], running every `audit.seal_interval_seconds` in the background of the
+    /// current runtime from now ([`Self::run`]).
+    ///
+    /// # Errors
+    ///
+    /// [`AuditError::Internal`] outside a runtime, where it cannot run.
+    pub fn start(
+        log: Arc<AuditLog<S, C, W>>,
+        seals: P,
+        key: SealKey,
+        settings: SealSettings,
+        monitor: Arc<dyn SealingMonitor>,
+    ) -> Result<Arc<Self>, AuditError>
+    where
+        P: 'static,
+    {
+        let runtime = Handle::try_current().map_err(|_| AuditError::Internal)?;
+        let sealer = Arc::new(Self::new(log, seals, key, settings, monitor));
+        let running = Arc::clone(&sealer);
+        runtime.spawn(async move { running.run().await });
+        Ok(sealer)
     }
 
     /// The `kid` of the key that signs the seals (AUD-7.1a).

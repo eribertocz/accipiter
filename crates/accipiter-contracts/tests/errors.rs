@@ -6,7 +6,9 @@ mod common;
 
 use std::collections::BTreeSet;
 
-use accipiter_contracts::codes::{AlarmCode, ErrorCode, ExecutionCode, IdentityCause, TicketCause};
+use accipiter_contracts::codes::{
+    AlarmCode, ErrorCode, ExecutionCode, IdentityCause, StartupCode, TicketCause,
+};
 use accipiter_contracts::documents::error::{Diagnostic, ErrorClass, ErrorDocument, ErrorSource};
 use accipiter_contracts::failure::{AccipiterError, RetryAfterRequired, unexpected_failure};
 use accipiter_contracts::{RequestId, Uuid};
@@ -155,6 +157,29 @@ fn err_1_5_every_message_equals_the_table() {
         assert_eq!(code.message(), message, "{text}");
         assert_eq!(document_of(*code).message.as_str(), message, "{text}");
     }
+}
+
+#[test]
+fn err_1_10_every_startup_code_does_not_start_and_has_the_message_of_the_table() {
+    let registry = registry();
+    let table = message_table();
+    let mut texts = BTreeSet::new();
+    for code in StartupCode::ALL {
+        let text = code.text();
+        assert!(texts.insert(text), "{text}");
+        assert_eq!(ErrorCode::from_text(text), None, "{text}");
+        let class = registry
+            .iter()
+            .find(|(row, _)| row == text)
+            .map(|(_, class)| class.as_str());
+        assert_eq!(class, Some("Does not start"), "{text}");
+        let message = table
+            .iter()
+            .find(|(row, _)| row == text)
+            .map(|(_, message)| message.as_str());
+        assert_eq!(message, Some(code.message()), "{text}");
+    }
+    assert!(texts.contains("ACC_IDN_TRUST_BUNDLE_INVALID"));
 }
 
 /// The table also lists the codes of the version in work before they are variants (ERR-1.10).

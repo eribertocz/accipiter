@@ -7,9 +7,7 @@
 //! pinned, whichever adopted publication it is (EXD-4.8, REC-5.4); the worker processes start
 //! prepared for the publication adopted at start-up. The list of time zones is read from a worker process before the worker processes
 //! of the lane start, whether or not a publication was adopted (SES-3.3). The sealer of the audit
-//! log signs with `audit.seal_signing_key`, checked against the other keys (AUD-7.2, OPS-4.3a),
-//! stores in the seals place only (AUD-7.3) and runs every `audit.seal_interval_seconds` from
-//! the moment it is built (AUD-7.1).
+//! log comes with them, and runs in the background from the moment it is built (AUD-7.1).
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -20,7 +18,10 @@ use accipiter_core::interfaces::{
     ActiveModels, AuditTrail, CurrentPublication, Executor, PortFuture, ReadinessProbe,
     ReceiptIssuer,
 };
-use accipiter_core::{Clock, DataComponents, SystemClock, SystemRandomness};
+use accipiter_core::{
+    Clock, DataComponents, QueryPath, RequestPath, SystemClock, SystemRandomness,
+};
+use accipiter_door_api::{ApiDoor, DoorError, DoorSwitch, start};
 use accipiter_executor_duckdb::{
     ExecutorMode, ExecutorSettings, LaneResources, PoolDeclaration, PoolExecutor, Publication,
     SecretText, SourceKeys, TimeZoneReading, WorkerPool, read_time_zone_names,
@@ -36,23 +37,23 @@ use accipiter_storage::requests::DurableRequestStatuses;
 use accipiter_storage::secrets::SecretsDirectory;
 use accipiter_storage::{PlatformDirectoryCheck, StoreReadiness};
 
-use super::ServeFailure;
 use super::keys::{RECEIPT_SIGNING_KEY, ReadKeys};
 use super::publication::{Adopter, AdoptionServices, AdoptionSource, Catalog};
 use super::secrets::{failure, seal_key};
 use super::sessions::{SessionInputs, SessionSources, session_service};
 use super::time_zones::ReadOnceTimeZones;
+use super::{ServeFailure, tls};
 use crate::configuration::StartupSettings;
 use crate::telemetry::metrics::SealingMetrics;
 
 /// The name of the worker binary, next to the main one (OPS-1.1).
 const WORKER: &str = "accipiter-worker";
 
-/// The audit log of the replica, over the durable place.
-pub type ReplicaAudit = AuditLog<&'static Place, SystemClock>;
-
 /// The sealer of the audit log of the replica, over the seals place (AUD-7.3).
 pub type ReplicaSealer = Sealer<&'static Place, SystemClock, SystemWait, &'static Place>;
+
+/// The door of a replica, `None` when turned off (API-1.4), and the sealer of its audit log.
+pub type Serving = (Option<ApiDoor>, Arc<ReplicaSealer>);
 
 /// What the data request path is built from.
 pub struct DataInputs<'a> {
@@ -152,31 +153,41 @@ pub async fn data_components(
     Ok((components, sealer))
 }
 
+/// The door over `first_stages` and the data components of `inputs`, and the sealer.
+pub(super) async fn start_door(
+    door: DoorSwitch,
+    first_stages: Arc<RequestPath>,
+    inputs: DataInputs<'_>,
+) -> Result<Serving, ServeFailure> {
+    let (components, sealer) = data_components(inputs).await?;
+    let path = Arc::new(QueryPath::new(first_stages, components));
+    let door = start(door, path).await.map_err(|error| match error {
+        DoorError::Tls(error) => tls::failure(error),
+        DoorError::Listen(_) => ServeFailure::Listen,
+    })?;
+    Ok((door, sealer))
+}
+
 /// The receipt component, the keys read so far and the sealer of the audit log.
 type Signers = (Arc<dyn ReceiptIssuer>, ReadKeys, Arc<ReplicaSealer>);
 
-/// The receipt component, the keys read so far, and the sealer of `audit`, which signs with the
-/// key of `audit.seal_signing_key`, stores in the seals place (AUD-7.2, AUD-7.3), reports to
-/// the metrics (OPS-5.4, OPS-5.7) and runs in the background from now (AUD-7.1). The keys are
-/// read in this order, and no two uses share one (OPS-4.3a).
+/// The receipt component, the keys read so far, and the sealer of `audit`, which signs with
+/// `audit.seal_signing_key` (AUD-7.2), stores in the seals place (AUD-7.3), reports to the
+/// metrics (OPS-5.7) and runs from now (AUD-7.1). No two uses share a key (OPS-4.3a).
 ///
 /// # Errors
 ///
 /// [`ServeFailure`] when a key cannot be read or two uses have the same key.
-fn signers(inputs: &DataInputs<'_>, audit: &Arc<ReplicaAudit>) -> Result<Signers, ServeFailure> {
+fn signers(
+    inputs: &DataInputs<'_>,
+    audit: &Arc<AuditLog<&'static Place, SystemClock>>,
+) -> Result<Signers, ServeFailure> {
     let (receipts, mut keys) = receipts(inputs)?;
     let key = seal_key(inputs.secrets, &inputs.startup.seal_key, &mut keys)?;
     let (seals, settings) = (inputs.places.seals(), inputs.startup.audit_seals);
-    let metrics = Arc::new(SealingMetrics);
-    let sealer = Arc::new(Sealer::new(
-        Arc::clone(audit),
-        seals,
-        key,
-        settings,
-        metrics,
-    ));
-    let running = Arc::clone(&sealer);
-    tokio::spawn(async move { running.run().await });
+    let monitor = Arc::new(SealingMetrics);
+    let sealer = Sealer::start(Arc::clone(audit), seals, key, settings, monitor)
+        .map_err(|_| ServeFailure::AuditUnavailable)?;
     Ok((receipts, keys, sealer))
 }
 
@@ -189,7 +200,7 @@ fn signers(inputs: &DataInputs<'_>, audit: &Arc<ReplicaAudit>) -> Result<Signers
 #[cfg(test)]
 pub(super) async fn started_audit(
     durable: &'static Place,
-) -> Result<Arc<ReplicaAudit>, ServeFailure> {
+) -> Result<Arc<AuditLog<&'static Place, SystemClock>>, ServeFailure> {
     started_audit_with(durable, GroupCommit::default()).await
 }
 
@@ -202,7 +213,7 @@ pub(super) async fn started_audit(
 async fn started_audit_with(
     durable: &'static Place,
     settings: GroupCommit,
-) -> Result<Arc<ReplicaAudit>, ServeFailure> {
+) -> Result<Arc<AuditLog<&'static Place, SystemClock>>, ServeFailure> {
     let audit = AuditLog::with_group_commit(
         durable,
         SystemClock::new(),
