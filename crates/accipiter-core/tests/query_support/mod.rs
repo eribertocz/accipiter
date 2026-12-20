@@ -7,6 +7,7 @@
     reason = "each test file uses a part of the helpers"
 )]
 
+mod compiler;
 mod doubles;
 mod pacing;
 mod registry;

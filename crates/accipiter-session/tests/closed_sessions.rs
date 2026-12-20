@@ -45,6 +45,42 @@ async fn ses_7_2_ops_3_3_case_11_closed_at_once_here_and_after_the_next_poll_els
 }
 
 #[tokio::test]
+async fn ops_3_3_a_close_reaches_every_replica_within_one_poll_and_a_stale_list_refuses() {
+    let (durable, work, clock) = (Shared::default(), Shared::default(), clock());
+    let first = replica(&durable, &work, &clock, 1).await;
+    let second = replica(&durable, &work, &clock, 1).await;
+    let ticket = first.issue(&description(START)).await.unwrap().ticket;
+    let claims = check(&first, &ticket).await.unwrap();
+    first.close(&claims).await.unwrap();
+    assert_eq!(check(&first, &ticket).await, Err(CLOSED), "at once here");
+    for second_of_poll in 1..=4 {
+        advance(&clock, 1);
+        assert!(!second.poll_if_due().await, "{second_of_poll} s");
+        assert!(
+            check(&second, &ticket).await.is_ok(),
+            "it may keep working up to 5 s elsewhere"
+        );
+    }
+    advance(&clock, 1);
+    assert!(second.poll_if_due().await, "every 5 seconds");
+    assert_eq!(check(&second, &ticket).await, Err(CLOSED), "within 5 s");
+    let open = first.issue(&description(START)).await.unwrap().ticket;
+    MemoryStore::set(&work.0.lists_fail, true);
+    for _ in 0..11 {
+        advance(&clock, 5);
+        second.poll_if_due().await;
+    }
+    assert!(check(&second, &open).await.is_ok(), "55 s without a list");
+    advance(&clock, 6);
+    second.poll_if_due().await;
+    assert_eq!(
+        check(&second, &open).await,
+        Err(TicketRejection::Unavailable),
+        "after 60 s, SES-7.3 applies"
+    );
+}
+
+#[tokio::test]
 async fn ses_7_2_the_object_is_the_canonical_document_written_only_if_absent() {
     let (durable, work, clock) = (Shared::default(), Shared::default(), clock());
     let replica = replica(&durable, &work, &clock, 1).await;

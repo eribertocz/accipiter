@@ -387,15 +387,32 @@ fn rec_3_3_the_identifier_is_the_core_s_not_the_client_s() {
 #[test]
 fn rec_1_6_an_address_in_the_request_is_never_called() {
     let harness = Harness::new();
-    let body = r#"{"contract": "accipiter.request", "contract_version": "1.0.0",
-        "sql": "SELECT * FROM read_csv('https://attacker.example/x.csv')"}"#;
-    let (_, outcome) = harness.run(body);
+    let sql = "SELECT * FROM read_csv('https://attacker.example/x.csv')";
+    let body = format!(
+        r#"{{"contract": "accipiter.request", "contract_version": "1.0.0", "sql": "{sql}"}}"#
+    );
+    let (_, outcome) = harness.run(&body);
     assert!(outcome.is_ok());
-    assert_eq!(harness.executor.executions(), 1);
-    let documents = harness.executor.documents.lock().unwrap();
+    let seen = harness.compiler.seen.lock().unwrap()[0].question.clone();
+    assert_eq!(
+        seen,
+        RequestForm::Sql(sql.to_owned().try_into().unwrap()),
+        "the question goes to the compiler unchanged, never fetched"
+    );
+    let documents = harness.executor.documents.lock().unwrap().clone();
+    assert_eq!(
+        documents,
+        [query_support::PLAN_DOCUMENT.to_vec()],
+        "only the compiled plan reaches the executor"
+    );
+    let with_address = r#"{"contract": "accipiter.request", "contract_version": "1.0.0",
+        "query": {"metrics": ["sales.n"]}, "callback": "https://attacker.example/hook"}"#;
     assert!(
-        documents
-            .iter()
-            .all(|document| !String::from_utf8_lossy(document).contains("attacker"))
+        accipiter_contracts::stage_one::check_request(
+            with_address.as_bytes(),
+            accipiter_contracts::stage_one::RequestSizeLimit::DEFAULT
+        )
+        .is_err(),
+        "a request cannot name an address to call"
     );
 }

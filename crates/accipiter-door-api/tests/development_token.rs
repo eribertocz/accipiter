@@ -114,3 +114,38 @@ fn idn_12_7_without_development_mode_the_path_does_not_exist() {
     assert_eq!(reply.status, StatusCode::NOT_FOUND);
     assert_eq!(reply.code(), "ACC_API_NOT_FOUND");
 }
+
+#[test]
+fn idn_1_4_no_route_keeps_passwords_or_manages_users_and_only_development_mode_issues_tokens() {
+    for route in accipiter_door_api::routes::ROUTES {
+        let named = format!("{} {}", route.operation(), route.path().as_str()).to_lowercase();
+        for word in ["user", "password", "login", "signup", "account", "token"] {
+            assert!(!named.contains(word), "{named}");
+        }
+    }
+    let all = bearer(ALL_TOKEN);
+    let headers = [
+        ("authorization", all.as_str()),
+        ("content-type", "application/json"),
+    ];
+    let body = r#"{"subject":"alice","password":"secret"}"#;
+    let reply =
+        Harness::start(Mode::Upstream(None)).send(request("POST", "/dev/token", &headers, body));
+    assert_eq!(
+        reply.status,
+        StatusCode::NOT_FOUND,
+        "no token is issued outside development mode"
+    );
+    let reply = post(&development_door(), r#"{"subject":"alice"}"#);
+    assert_eq!(
+        reply.status,
+        StatusCode::OK,
+        "the test issuer of development mode"
+    );
+    let reply = post(&development_door(), body);
+    assert_eq!(
+        reply.status,
+        StatusCode::BAD_REQUEST,
+        "no password is taken"
+    );
+}
