@@ -164,13 +164,23 @@ it may ship.
 - **RDM-8.9.** **Cross-project needs.** A request from another project goes into the next planned release of its kind (patch or minor), not into a release of its own, unless it blocks that project's production use.
 - **RDM-8.10.** **Release notes.** Every release publishes notes written for its users: what was added, changed, fixed and deprecated, with the contract versions it produces and accepts.
 - **RDM-8.11.** **Plan, then tag.** Before tagging, the RDM-2 row of the version and its coverage scope (RDM-3.2) list exactly what shipped; anything moved out is listed in a later row, never dropped.
-- **RDM-8.12.** **Length of a version.** A minor version lasts at most five days in total, counted from the day its plan is approved: four days of implementation, then one day of freeze (RDM-8.5); its target date is the end of the freeze. Work goes on every day, weekends included. It MAY ship earlier when every gate passes (RDM-8.2). A theme that does not fit is split across versions when it is planned (RDM-8.1), never shipped half-done (RDM-8.3). This is the common rule of the platform (decision 48 of `ornis`, asked on #348); it is mandatory from 0.6.0, and 0.5.0 ends on the date of the table below.
+- **RDM-8.12.** **Length of a version.** A minor version lasts at most five days in total, counted from the day its plan is approved: four days of implementation, then one day of freeze (RDM-8.5); its target date is the end of the freeze. Work goes on every day, weekends included. It MAY ship earlier when every gate passes (RDM-8.2). A theme that does not fit is split across versions when it is planned (RDM-8.1), never shipped half-done (RDM-8.3). This is the common rule of the platform (decision 48 of `ornis`, asked on #348); it is mandatory from 0.6.0, and 0.5.0 ends on the date of the table below. Every later version has an estimated target date in the table below, one every five days and at least one day after the release of each neighbor version it needs (RDM-5); when one date moves, the later ones move with it, the same day, and the change is said on #348 (FLU-12.10).
 
 | Version | Target date |
 |---|---|
 | 0.4.0 | 2027-01-08 (freeze from 2027-01-01) |
 | 0.5.0 | 2026-12-23 (freeze on 2026-12-23; moved from 2027-02-12 on 2026-12-20, RDM-8.12) |
-| 0.6.0 and later | Not set: set when the previous version ships |
+| 0.6.0 | 2026-12-28 (estimate, RDM-8.12) |
+| 0.7.0 | 2027-01-02 (estimate, RDM-8.12) |
+| 0.8.0 | 2027-01-07 (estimate, RDM-8.12) |
+| 0.9.0 | 2027-01-12 (estimate, RDM-8.12) |
+| 0.10.0 | 2027-01-17 (estimate, RDM-8.12) |
+| 0.11.0 | 2027-01-22 (estimate, RDM-8.12) |
+| 0.12.0 | 2027-01-27 (estimate, RDM-8.12) |
+| 0.13.0 | 2027-02-01 (estimate, RDM-8.12) |
+| 0.14.0 | 2027-02-06 (estimate, RDM-8.12) |
+| 0.15.0 | 2027-02-11 (estimate, RDM-8.12) |
+| 1.0.0 | 2027-02-16 (estimate, RDM-8.12) |
 
 ## Fields, configuration and codes
 
