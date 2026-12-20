@@ -151,11 +151,11 @@ pub async fn target_lines(
 /// The data source `name`, read in `publication` (ADM-2.4a).
 fn source(publication: Option<&Publication>, name: &str) -> Checked {
     let readable = publication.is_some_and(|publication| {
-        accipiter_executor_duckdb::Publication::from_manifest(
+        let tables = accipiter_executor_duckdb::Publication::from_manifest(
             publication.manifest_id.as_str(),
             &publication.manifest(),
-        )
-        .is_some_and(|tables| check_source(&tables, name).is_ok())
+        );
+        check_source(&tables, name).is_ok()
     });
     (!readable).then_some(ErrorCode::ExdSourceUnavailable.text())
 }

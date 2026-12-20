@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex};
 use accipiter_contracts::documents::receipt::Dialect;
 use accipiter_contracts::{RequestId, SignedReceipt};
 use accipiter_ports::{
-    ConditionalWrite, ObjectEntry, ObjectKey, ObjectStore, StoreError, StoredObject, TestClock,
-    UtcTimestamp, Version,
+    ConditionalWrite, ObjectEntry, ObjectKey, ObjectStore, StoreError, StoredObject, TableHealth,
+    TableVersion, TestClock, UtcTimestamp, Version,
 };
 use accipiter_receipt::fingerprint::{Column, FingerprintAccumulator, LogicalType};
 use accipiter_receipt::{
@@ -39,10 +39,10 @@ pub const RETENTION_ENDS_AT: i128 = 1_953_504_000_000_000_000;
 pub fn table(name: &str, version: Option<&str>) -> TableRead {
     TableRead {
         table: text(name),
-        version: version.map(str::to_owned),
+        version: TableVersion::from_manifest(false, version.map(str::to_owned)),
         data_as_of: None,
         fresh: None,
-        health: "healthy".to_owned(),
+        health: TableHealth::Healthy,
     }
 }
 
@@ -76,7 +76,7 @@ pub fn pkcs8(seed: &str) -> Vec<u8> {
 pub fn hex(text: &str) -> Vec<u8> {
     (0..text.len())
         .step_by(2)
-        .map(|index| u8::from_str_radix(&text[index..index + 2], 16).unwrap())
+        .map(|index| u8::from_str_radix(text.get(index..index + 2).unwrap(), 16).unwrap())
         .collect()
 }
 

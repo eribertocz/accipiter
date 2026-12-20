@@ -190,15 +190,81 @@ fn rdm_4_4_the_version_is_below_1_0_0_whenever_the_code_is_emitted() {
     assert!(Version::running().major() < 1);
 }
 
+/// The request and the status of the last end record of the core's audit log.
+fn last_end(door: &Harness) -> (String, accipiter_core::interfaces::Status) {
+    use accipiter_core::interfaces::{AuditEvent, Status};
+    door.data
+        .audit
+        .events()
+        .into_iter()
+        .filter_map(|event| match event {
+            AuditEvent::RequestEnd(end) => Some((end.context.request_id.to_string(), end.status)),
+            AuditEvent::Rejection { context, code } => Some((
+                context.request_id.to_string(),
+                Status::Error { code: code.into() },
+            )),
+            _ => None,
+        })
+        .next_back()
+        .unwrap()
+}
+
+const QUESTION: &str = r#"{"contract": "accipiter.request", "contract_version": "1.0.0",
+    "query": {"metrics": ["sales.n"]}, "result_format": "json"}"#;
+
 #[test]
 fn api_1_1_the_door_only_translates_the_answers_of_the_core() {
+    use std::sync::atomic::Ordering;
+
     let door = Harness::start(Mode::Direct);
-    let reply = door.send(request(
+    let query = bearer(QUERY_TOKEN);
+    let headers = [
+        ("authorization", query.as_str()),
+        ("content-type", "application/json"),
+    ];
+    for round in 1..=2 {
+        let reply = door.send(request("POST", "/v1/query", &headers, QUESTION));
+        assert_eq!(reply.status, StatusCode::OK);
+        let document: serde_json::Value = serde_json::from_slice(&reply.body).unwrap();
+        assert_eq!(document["rows"], serde_json::json!([[1], [2], [3]]));
+        let (request_id, status) = last_end(&door);
+        assert_eq!(document["request_id"], request_id.as_str());
+        assert_eq!(status, accipiter_core::interfaces::Status::Ok);
+        let reached = [
+            door.data.reads.compilations.load(Ordering::SeqCst),
+            door.data.executor.executions.load(Ordering::SeqCst),
+        ];
+        assert_eq!(reached, [round, round], "the door caches nothing");
+    }
+}
+
+#[test]
+fn api_1_1_the_refusals_are_those_of_the_core() {
+    let door = Harness::start(Mode::Direct);
+    let none = bearer(NO_SCOPE_TOKEN);
+    let refused = [
+        ("authorization", none.as_str()),
+        ("content-type", "application/json"),
+    ];
+    let reply = door.send(request("POST", "/v1/query", &refused, QUESTION));
+    assert_eq!(reply.status, StatusCode::FORBIDDEN);
+    let (request_id, status) = last_end(&door);
+    assert_eq!(reply.problem()["request_id"], request_id.as_str());
+    assert_eq!(
+        status,
+        accipiter_core::interfaces::Status::Error {
+            code: reply.code().into()
+        }
+    );
+    let forged = door.send(request(
         "POST",
         "/v1/query",
         &[("authorization", "Bearer forged")],
         "",
     ));
-    assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
-    assert_eq!(door.events.codes(), ["ACC_IDN_TOKEN_MALFORMED"]);
+    assert_eq!(forged.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        door.events.codes(),
+        ["ACC_IDN_SCOPE_INSUFFICIENT", "ACC_IDN_TOKEN_MALFORMED"]
+    );
 }

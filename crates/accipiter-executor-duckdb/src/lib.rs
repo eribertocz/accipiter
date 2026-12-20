@@ -58,7 +58,8 @@ mod time_zones;
 mod worker;
 
 pub use accipiter_ports::{
-    ByteSize, Clock, DirectoryNotPrivate, ExecutionLimits, MonotonicInstant, PrivateDirectoryCheck,
+    ByteSize, Clock, DirectoryNotPrivate, ExecutionLimits, MonotonicInstant, PinKind,
+    PrivateDirectoryCheck, PublishedCatalog, PublishedTable, TableHealth, TablePin, TableVersion,
     UtcTimestamp,
 };
 pub use arrow::array::RecordBatch;
@@ -73,8 +74,7 @@ pub use pool::{PoolDeclaration, WorkerPool};
 pub use port::PoolExecutor;
 pub use preparation::{EXTENSIONS, LaneResources, Preparation};
 pub use publication::{
-    AttachedDatabase, DucklakeCatalog, PinKind, PinnedSnapshot, Publication, PublicationSources,
-    PublishedTable, SourceKeys,
+    AttachedDatabase, PinnedSnapshot, Publication, PublicationSources, SourceKeys, read_paths,
 };
 pub use request::ExecutionRequest;
 pub use secret::SecretText;

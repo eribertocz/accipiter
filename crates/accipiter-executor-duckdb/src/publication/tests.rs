@@ -1,6 +1,6 @@
 //! EXD-4.1, EXD-4.7, EXD-4.9, EXD-4.12 and EXD-4.13 on publications built by hand.
 
-use accipiter_ports::UtcTimestamp;
+use accipiter_ports::{PublishedCatalog, TablePin, TableVersion, UtcTimestamp};
 
 use super::*;
 
@@ -14,16 +14,11 @@ impl SourceKeys for Keys {
 }
 
 fn table(physical: &str, location: &str) -> PublishedTable {
-    PublishedTable {
-        physical: physical.to_owned(),
-        engine: "duckdb".to_owned(),
-        location: location.to_owned(),
-        encrypted: false,
-        pin: PinKind::Live,
-        snapshot_id: None,
-        data_token: None,
-        catalog: None,
-    }
+    PublishedTable::live(
+        physical.to_owned(),
+        "duckdb".to_owned(),
+        location.to_owned(),
+    )
 }
 
 fn publication(tables: Vec<PublishedTable>) -> Publication {
@@ -111,7 +106,7 @@ fn exd_4_9_only_live_duckdb_tables_are_read_in_0_3_0() {
     let mut parquet = table("shop.orders", "/data/orders/");
     parquet.engine = "parquet".to_owned();
     let mut pinned = table("shop.orders", "s3://lake/gold/");
-    pinned.pin = PinKind::DucklakeSnapshot;
+    pinned.pin.kind = PinKind::DucklakeSnapshot;
     pinned.engine = "ducklake".to_owned();
     for unreadable in [parquet, pinned] {
         let publication = publication(vec![unreadable, table("shop.other", "/data/a.duckdb")]);
@@ -133,7 +128,7 @@ fn exd_4_12_any_other_pin_is_not_supported() {
         PinKind::OtherEngineTable,
     ] {
         let mut other = table("shop.orders", "/data/a.duckdb");
-        other.pin = pin;
+        other.pin.kind = pin;
         let publication = publication(vec![other]);
         assert_eq!(
             resolve(&publication, &["shop.orders"]),
@@ -194,7 +189,7 @@ fn exd_4_11_engine_and_location_come_from_the_manifest_and_a_local_file_needs_no
 #[test]
 fn exd_4_1_the_other_live_tables_are_attached_without_raising_failures() {
     let mut pinned = table("silver.main.pinned", "s3://lake/silver/");
-    pinned.pin = PinKind::DucklakeSnapshot;
+    pinned.pin.kind = PinKind::DucklakeSnapshot;
     let mut locked = table("bronze.main.locked", "/data/bronze.duckdb");
     locked.encrypted = true;
     let publication = publication(vec![
@@ -252,19 +247,22 @@ fn exd_4_1_the_default_database_is_attached_when_its_tables_share_one_location()
 
 fn ducklake_table(physical: &str, location: &str) -> PublishedTable {
     PublishedTable {
-        physical: physical.to_owned(),
-        engine: "ducklake".to_owned(),
-        location: location.to_owned(),
-        encrypted: false,
-        pin: PinKind::DucklakeSnapshot,
-        snapshot_id: Some("8".to_owned()),
-        data_token: Some("8".to_owned()),
-        catalog: Some(DucklakeCatalog {
+        pin: TablePin {
+            kind: PinKind::DucklakeSnapshot,
+            snapshot_id: Some("8".to_owned()),
+            version: TableVersion::DataToken("8".to_owned()),
+        },
+        catalog: Some(PublishedCatalog {
             engine: "ducklake".to_owned(),
             location: location.to_owned(),
             snapshot_id: "8".to_owned(),
             data_path: Some("/lake/files/".to_owned()),
         }),
+        ..PublishedTable::live(
+            physical.to_owned(),
+            "ducklake".to_owned(),
+            location.to_owned(),
+        )
     }
 }
 
@@ -358,15 +356,15 @@ fn exd_4_13_an_encrypted_ducklake_table_needs_its_key_which_the_attach_does_not_
 #[test]
 fn exd_3_2_the_paths_read_for_a_table() {
     let live = table("shop.orders", "/data/shop.duckdb");
-    assert_eq!(live.read_paths(), ["/data/shop.duckdb"]);
+    assert_eq!(read_paths(&live), ["/data/shop.duckdb"]);
     let mut pinned = ducklake_table("gold.main.orders", "ducklake:/lake/gold.ducklake");
-    assert_eq!(pinned.read_paths(), ["/lake/gold.ducklake", "/lake/files/"]);
+    assert_eq!(read_paths(&pinned), ["/lake/gold.ducklake", "/lake/files/"]);
     pinned.catalog.as_mut().unwrap().data_path = None;
-    assert_eq!(pinned.read_paths(), ["/lake/gold.ducklake"]);
+    assert_eq!(read_paths(&pinned), ["/lake/gold.ducklake"]);
 }
 
 #[test]
 fn exd_2_4_the_paths_read_for_a_table_of_a_sqlite_catalog() {
     let pinned = ducklake_table("gold.main.orders", "ducklake:sqlite:/lake/gold.sqlite");
-    assert_eq!(pinned.read_paths(), ["/lake/gold.sqlite", "/lake/files/"]);
+    assert_eq!(read_paths(&pinned), ["/lake/gold.sqlite", "/lake/files/"]);
 }

@@ -90,18 +90,11 @@ pub(super) fn worker_binary() -> Option<PathBuf> {
 fn publications(model: &Path, database: &Path) -> Arc<Publications> {
     let table = |physical: &str| PublishedTable {
         name: physical.rsplit('.').next().unwrap_or(physical).to_owned(),
-        physical: physical.to_owned(),
-        engine: "duckdb".to_owned(),
-        location: database.to_string_lossy().into_owned(),
-        encrypted: false,
-        pin_kind: "live".to_owned(),
-        snapshot_id: None,
-        data_token: None,
-        live: true,
-        catalog: None,
-        data_as_of: None,
-        fresh: None,
-        health: "healthy".to_owned(),
+        ..PublishedTable::live(
+            physical.to_owned(),
+            "duckdb".to_owned(),
+            database.to_string_lossy().into_owned(),
+        )
     };
     let publication = Publication {
         manifest_id: ManifestId::new(MANIFEST).unwrap(),
@@ -443,6 +436,32 @@ fn ops_1_1_end_to_end_a_query_in_json_and_in_arrow_with_receipts_and_audit_recor
     }
 }
 
+/// Every file under `root`, at any depth.
+fn files_under(root: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(directory) = pending.pop() {
+        for entry in std::fs::read_dir(&directory)
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let path = entry.path();
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                files.push(path);
+            }
+        }
+    }
+    files
+}
+
+/// Whether `bytes` holds `part`.
+fn contains(bytes: &[u8], part: &[u8]) -> bool {
+    bytes.windows(part.len()).any(|window| window == part)
+}
+
 /// The files under `root`, outside the declared places, with their sizes.
 fn files_outside_places(root: &Path) -> BTreeSet<(PathBuf, u64)> {
     const PLACES: [&str; 4] = ["durable", "seals", "work", "local_temp"];
@@ -474,7 +493,7 @@ fn files_outside_places(root: &Path) -> BTreeSet<(PathBuf, u64)> {
 }
 
 #[test]
-fn ops_1_2_a_replica_keeps_nothing_on_disk_outside_the_declared_places() {
+fn ops_1_2_a_replica_keeps_nothing_of_its_own_and_loses_nothing_it_finished() {
     let Some((configuration, publications, worker)) = serving("nothing-outside") else {
         return;
     };
@@ -487,18 +506,29 @@ fn ops_1_2_a_replica_keeps_nothing_on_disk_outside_the_declared_places() {
         .to_path_buf();
     let before = files_outside_places(&root);
     let replica = Replica::start(configuration, publications, worker);
-    let token = token(replica.address, "analyst-1");
-    for format in ["json", "arrow"] {
-        let (status, _, _) = post(
-            replica.address,
-            "/v1/query",
-            Some(&token),
-            &QUESTION.replace("FORMAT", format),
-        );
-        assert!(status.ends_with("200 OK"), "{status}");
-    }
+    let first_token = token(replica.address, "analyst-1");
+    let (status, _, _) = post(
+        replica.address,
+        "/v1/query",
+        Some(&first_token),
+        &QUESTION.replace("FORMAT", "json"),
+    );
+    assert!(status.ends_with("200 OK"), "{status}");
+    let (request_id, receipt) = arrow_query(replica.address, &first_token);
     replica.stop();
-    assert_eq!(files_outside_places(&root), before);
+    assert_eq!(
+        files_outside_places(&root),
+        before,
+        "nothing on disk outside the places"
+    );
+    let kept = files_under(&root.join("durable"))
+        .iter()
+        .any(|file| std::fs::read(file).is_ok_and(|bytes| contains(&bytes, receipt.as_bytes())));
+    assert!(
+        kept,
+        "what the stopped replica finished is in the durable place"
+    );
+    assert_eq!(audit_records(&root.join("durable"), &request_id).len(), 2);
 }
 
 #[test]

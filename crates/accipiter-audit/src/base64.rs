@@ -19,10 +19,10 @@ pub(crate) fn encode(bytes: &[u8]) -> String {
             third & 0x3f,
         ];
         for (position, sextet) in sextets.iter().enumerate() {
-            if position <= chunk.len() {
-                text.push(char::from(ALPHABET[usize::from(*sextet)]));
-            } else {
-                text.push('=');
+            let symbol = ALPHABET.get(usize::from(*sextet)).copied();
+            match symbol {
+                Some(symbol) if position <= chunk.len() => text.push(char::from(symbol)),
+                _ => text.push('='),
             }
         }
     }

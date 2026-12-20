@@ -460,7 +460,6 @@ pub(super) fn executors(
         return Ok((vec![Arc::new(executor)], None));
     };
     let locations = Publication::from_manifest(offered.manifest_id.as_str(), &offered.manifest())
-        .ok_or(ServeFailure::PublicationUnreadable)?
         .readable_locations();
     let declaration = pool_declaration(inputs, locations);
     let pool = WorkerPool::start(declaration, &PlatformDirectoryCheck, Arc::clone(clock))

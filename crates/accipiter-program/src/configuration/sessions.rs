@@ -195,7 +195,14 @@ mod tests {
     }
 
     #[test]
-    fn ops_3_3_a_poll_below_one_second_is_not_allowed() {
+    fn ops_3_3_the_list_is_read_every_5_seconds_by_default_and_never_below_1() {
+        let absent = read(SESSION_KEYS).0.unwrap();
+        assert_eq!(absent.closed_sessions_poll, Duration::from_secs(5));
+        let text = format!("{SESSION_KEYS}[deployment]\nclosed_sessions_poll_seconds = 1\n");
+        assert_eq!(
+            read(&text).0.unwrap().closed_sessions_poll,
+            Duration::from_secs(1)
+        );
         let text = format!("{SESSION_KEYS}[deployment]\nclosed_sessions_poll_seconds = 0\n");
         assert_eq!(
             read(&text).1,

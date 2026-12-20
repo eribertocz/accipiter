@@ -6,15 +6,12 @@ use std::fmt::Write as _;
 use accipiter_contracts::canonical::to_canonical_json;
 use accipiter_contracts::documents::receipt::{Confidence, Notice};
 use accipiter_contracts::{NonEmptyText, Nullable, Sha256Reference, Timestamp};
-use accipiter_ports::UtcTimestamp;
+use accipiter_ports::{TableHealth, TableVersion, UtcTimestamp};
 use aws_lc_rs::digest::{SHA256, digest};
 use serde_json::{Map, Value};
 
 use crate::error::ReceiptError;
 use crate::time::parse_rfc3339;
-
-/// The `health.status` of a table that raises no warning (MG-REQ-0259).
-const HEALTHY: &str = "healthy";
 
 const NANOSECONDS_PER_SECOND: i128 = 1_000_000_000;
 
@@ -23,14 +20,15 @@ const NANOSECONDS_PER_SECOND: i128 = 1_000_000_000;
 pub struct TableRead {
     /// Its logical name, the `name` of its manifest entry.
     pub table: NonEmptyText,
-    /// Its version, its `data_token`; `None` for a live table.
-    pub version: Option<String>,
+    /// Its version, as the manifest of the pinned publication gives it: the one definition of a
+    /// live table, the one the executor reads (RCP-2.3).
+    pub version: TableVersion,
     /// `freshness.data_as_of`, as the manifest writes it.
     pub data_as_of: Option<String>,
     /// `freshness.fresh`, as the manifest writes it.
     pub fresh: Option<String>,
     /// `health.status`.
-    pub health: String,
+    pub health: TableHealth,
 }
 
 /// `data_versions_hash` (RCP-2.3): `sha256:` and the lowercase hexadecimal SHA-256 of the
@@ -50,7 +48,7 @@ pub fn data_versions_hash(tables_read: &[TableRead]) -> Result<Sha256Reference, 
             entry.insert("table".to_owned(), Value::from(table.table.as_str()));
             entry.insert(
                 "version".to_owned(),
-                table.version.clone().map_or(Value::Null, Value::from),
+                table.version.data_token().map_or(Value::Null, Value::from),
             );
             Value::Object(entry)
         })
@@ -75,7 +73,9 @@ pub fn notices(
     let stale = tables_read
         .iter()
         .any(|table| is_stale(table, delivered_at));
-    let live = tables_read.iter().any(|table| table.version.is_none());
+    let live = tables_read
+        .iter()
+        .any(|table| table.version == TableVersion::Live);
     [
         (stale, Notice::DataStale),
         (past_session, Notice::PastSession),
@@ -89,7 +89,10 @@ pub fn notices(
 /// The trust status (RCP-2.4): `not_reproducible` when a table read has no version, otherwise
 /// `verifiable_with_warnings` when a warning applies, otherwise `verifiable`.
 pub fn confidence(tables_read: &[TableRead], notices: &[Notice]) -> Confidence {
-    if tables_read.iter().any(|table| table.version.is_none()) {
+    if tables_read
+        .iter()
+        .any(|table| table.version == TableVersion::Live)
+    {
         Confidence::NotReproducible
     } else if notices.is_empty() {
         Confidence::Verifiable
@@ -134,7 +137,7 @@ pub fn repeatable_until(
 /// `data_as_of` has no age. A `data_as_of` that is not an RFC 3339 instant cannot be compared,
 /// as a `fresh` outside the grammar.
 fn is_stale(table: &TableRead, delivered_at: UtcTimestamp) -> bool {
-    if table.health != HEALTHY {
+    if table.health != TableHealth::Healthy {
         return true;
     }
     let Some(fresh) = table.fresh.as_deref() else {

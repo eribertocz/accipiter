@@ -13,21 +13,22 @@
 /// Whether `text` is an RFC 3339 date-time.
 pub(crate) fn is_date_time(text: &str) -> bool {
     let bytes = text.as_bytes();
-    if bytes.len() < 20 || !matches!(bytes[10], b'T' | b't') {
-        return false;
+    match bytes.split_at_checked(10) {
+        Some((date, [b'T' | b't', time @ ..])) if bytes.len() >= 20 => {
+            is_full_date(date) && is_time_with_offset(time)
+        }
+        _ => false,
     }
-    let (date, time) = bytes.split_at(10);
-    is_full_date(date) && is_time_with_offset(&time[1..])
 }
 
 fn is_full_date(date: &[u8]) -> bool {
-    if date[4] != b'-' || date[7] != b'-' {
+    let &[y0, y1, y2, y3, b'-', m0, m1, b'-', d0, d1] = date else {
         return false;
-    }
+    };
     let (Some(year), Some(month), Some(day)) = (
-        number(&date[0..4]),
-        number(&date[5..7]),
-        number(&date[8..10]),
+        number(&[y0, y1, y2, y3]),
+        number(&[m0, m1]),
+        number(&[d0, d1]),
     ) else {
         return false;
     };
@@ -35,39 +36,37 @@ fn is_full_date(date: &[u8]) -> bool {
 }
 
 fn is_time_with_offset(time: &[u8]) -> bool {
-    if time.len() < 9 || time[2] != b':' || time[5] != b':' {
+    let &[h0, h1, b':', m0, m1, b':', s0, s1, ref rest @ ..] = time else {
         return false;
-    }
-    let (Some(hour), Some(minute), Some(second)) = (
-        number(&time[0..2]),
-        number(&time[3..5]),
-        number(&time[6..8]),
-    ) else {
+    };
+    let (Some(hour), Some(minute), Some(second)) =
+        (number(&[h0, h1]), number(&[m0, m1]), number(&[s0, s1]))
+    else {
         return false;
     };
     if hour > 23 || minute > 59 || second > 60 {
         return false;
     }
-    let mut rest = &time[8..];
+    let mut rest = rest;
     if let Some(fraction) = rest.strip_prefix(b".") {
         let digits = fraction
             .iter()
             .take_while(|byte| byte.is_ascii_digit())
             .count();
-        if digits == 0 {
+        let Some((_, after)) = fraction.split_at_checked(digits).filter(|_| digits > 0) else {
             return false;
-        }
-        rest = &fraction[digits..];
+        };
+        rest = after;
     }
     is_offset(rest)
 }
 
 fn is_offset(offset: &[u8]) -> bool {
-    match offset {
+    match *offset {
         [b'Z' | b'z'] => true,
-        [b'+' | b'-', hour @ ..] if hour.len() == 5 && hour[2] == b':' => {
+        [b'+' | b'-', h0, h1, b':', m0, m1] => {
             matches!(
-                (number(&hour[0..2]), number(&hour[3..5])),
+                (number(&[h0, h1]), number(&[m0, m1])),
                 (Some(hours), Some(minutes)) if hours <= 23 && minutes <= 59
             )
         }

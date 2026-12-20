@@ -12,14 +12,19 @@ use std::ptr::null_mut;
 use windows_sys::Win32::Foundation::{ERROR_SUCCESS, LocalFree};
 use windows_sys::Win32::Security::Authorization::{GetSecurityInfo, SE_FILE_OBJECT};
 use windows_sys::Win32::Security::{
-    ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, DACL_SECURITY_INFORMATION, EqualSid, GetAce,
-    IsWellKnownSid, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
-    WinBuiltinAdministratorsSid, WinLocalSystemSid,
+    ACE_HEADER, ACL, DACL_SECURITY_INFORMATION, EqualSid, GetAce, IsWellKnownSid,
+    OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, WinBuiltinAdministratorsSid,
+    WinLocalSystemSid,
 };
 use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_BACKUP_SEMANTICS, READ_CONTROL};
-use windows_sys::Win32::System::SystemServices::ACCESS_ALLOWED_ACE_TYPE;
 
-use crate::access_control_list::{AccessControlList, AllowedEntry, Trustee};
+use crate::access_control_list::{
+    AccessControlList, AllowedEntry, Entry, EntryLayout, MASK_OFFSET, OBJECT_FLAGS_OFFSET, Trustee,
+    identifier_offset, layout_of,
+};
+
+/// The bytes of the smallest security identifier: revision, count, authority, no sub-authority.
+const MINIMUM_IDENTIFIER_BYTES: usize = 8;
 
 /// Reads the discretionary access control list of `path`, after following symbolic links.
 ///
@@ -78,7 +83,7 @@ impl SecurityDescriptor {
         })
     }
 
-    /// The access-allowed entries of the list, or `Absent` when the path has no list.
+    /// The entries of the list that may grant access, or `Absent` when the path has no list.
     fn access_control_list(&self) -> io::Result<AccessControlList> {
         if self.list.is_null() {
             return Ok(AccessControlList::Absent);
@@ -88,38 +93,61 @@ impl SecurityDescriptor {
         let count = unsafe { (*self.list).AceCount };
         let mut entries = Vec::new();
         for index in 0..count {
-            if let Some(entry) = self.allowed_entry(u32::from(index))? {
+            if let Some(entry) = self.entry(u32::from(index))? {
                 entries.push(entry);
             }
         }
         Ok(AccessControlList::Present(entries))
     }
 
-    /// The entry at `index` of the list when it is an access-allowed entry, `None` otherwise.
-    fn allowed_entry(&self, index: u32) -> io::Result<Option<AllowedEntry>> {
+    /// The entry at `index` of the list: an allow entry of any allow type, `Unknown` for a type
+    /// that is not read or whose security identifier would not fit inside the entry, and `None`
+    /// for an access-denied entry, which grants nothing.
+    fn entry(&self, index: u32) -> io::Result<Option<Entry>> {
         let mut entry: *mut c_void = null_mut();
         // SAFETY: `list` is a valid list inside `descriptor` and `index` is below its entry count;
         // the out pointer points to a local pointer.
         if unsafe { GetAce(self.list, index, &raw mut entry) } == 0 || entry.is_null() {
             return Err(io::Error::last_os_error());
         }
+        let entry = entry.cast::<u8>().cast_const();
         // SAFETY: `GetAce` returned a pointer to an entry inside the list, and every entry starts
         // with an `ACE_HEADER`; it is read without assuming alignment.
         let header = unsafe { entry.cast::<ACE_HEADER>().read_unaligned() };
-        if u32::from(header.AceType) != ACCESS_ALLOWED_ACE_TYPE {
-            return Ok(None);
+        let size = usize::from(header.AceSize);
+        let layout = layout_of(header.AceType);
+        let flags = if layout == EntryLayout::AllowedObject {
+            if OBJECT_FLAGS_OFFSET + size_of::<u32>() > size {
+                return Ok(Some(Entry::Unknown));
+            }
+            // SAFETY: the type of the header says that the entry is an allow object entry, whose
+            // flags follow its mask; they lie inside the entry, whose size was just checked, and
+            // are read without assuming alignment.
+            unsafe {
+                entry
+                    .add(OBJECT_FLAGS_OFFSET)
+                    .cast::<u32>()
+                    .read_unaligned()
+            }
+        } else {
+            0
+        };
+        let Some(identifier_at) = identifier_offset(layout, flags) else {
+            return Ok((layout == EntryLayout::Unknown).then_some(Entry::Unknown));
+        };
+        if identifier_at + MINIMUM_IDENTIFIER_BYTES > size {
+            return Ok(Some(Entry::Unknown));
         }
-        let allowed = entry.cast::<ACCESS_ALLOWED_ACE>();
-        // SAFETY: the type of the header says that the entry is an `ACCESS_ALLOWED_ACE`, so its
-        // mask follows the header; it is read without assuming alignment.
-        let mask = unsafe { (&raw const (*allowed).Mask).read_unaligned() };
-        // SAFETY: the security identifier of an `ACCESS_ALLOWED_ACE` starts at `SidStart`, inside
-        // the entry; only its address is taken.
-        let identifier: PSID = unsafe { &raw const (*allowed).SidStart }.cast_mut().cast();
-        Ok(Some(AllowedEntry {
+        // SAFETY: every allow entry has its mask right after its header, inside the entry, whose
+        // size is above the offset of its identifier; it is read without assuming alignment.
+        let mask = unsafe { entry.add(MASK_OFFSET).cast::<u32>().read_unaligned() };
+        // SAFETY: the security identifier starts at `identifier_at`, inside the entry, whose size
+        // was just checked; only its address is taken.
+        let identifier: PSID = unsafe { entry.add(identifier_at) }.cast_mut().cast();
+        Ok(Some(Entry::Allowed(AllowedEntry {
             mask,
             trustee: self.trustee(identifier),
-        }))
+        })))
     }
 
     /// Who `identifier`, a security identifier inside the list, is.

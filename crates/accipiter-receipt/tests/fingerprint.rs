@@ -86,7 +86,7 @@ fn hexadecimal(json: &Json) -> Vec<u8> {
     let digits = text(json);
     (0..digits.len())
         .step_by(2)
-        .map(|index| u8::from_str_radix(&digits[index..index + 2], 16).unwrap())
+        .map(|index| u8::from_str_radix(digits.get(index..index + 2).unwrap(), 16).unwrap())
         .collect()
 }
 

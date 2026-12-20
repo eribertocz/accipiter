@@ -6,7 +6,7 @@
 //! [`user_receipt`] computes from the tables read the hash of their versions, the warnings, the
 //! trust status, the freshness and the repeat validity (RCP-2.3 to RCP-2.8).
 
-mod trust;
+pub(crate) mod trust;
 
 use std::num::NonZeroU64;
 

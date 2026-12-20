@@ -136,9 +136,7 @@ impl Executor for PoolExecutor {
         let pinned = execution.publication;
         let publication = pinned
             .manifest()
-            .and_then(|manifest| {
-                Publication::from_manifest(pinned.manifest_id().as_str(), manifest)
-            })
+            .map(|manifest| Publication::from_manifest(pinned.manifest_id().as_str(), manifest))
             .ok_or(ExecutionFailure::Accipiter(ErrorCode::Internal))?;
         let plan = ExecutablePlan::from_json(execution.plan.document.bytes())
             .map_err(|_| ExecutionFailure::ResultSchemaMismatch)?;

@@ -8,7 +8,9 @@ use std::collections::BTreeSet;
 
 use crate::failure::ExecutionError;
 use crate::plan::DataVersion;
-use crate::publication::{PinKind, PinnedSnapshot, Publication, PublishedTable};
+use accipiter_ports::{PinKind, PublishedTable};
+
+use crate::publication::{PinnedSnapshot, Publication};
 
 /// The `engine` of a `DuckLake` catalog (MG-REQ-0254.8).
 const ENGINE: &str = "ducklake";
@@ -93,8 +95,8 @@ fn decimal_integer(text: &str) -> Option<u64> {
 /// The version guarantee (`REXE-04`, EXD-4.6), checked with the pinned manifest only: the
 /// `pin.snapshot_id` of each needed `DuckLake` table equals the `snapshot_id` of its catalog,
 /// the one it is attached at; and each version of `data_versions` given for a `DuckLake` table
-/// is the `data_token` the manifest gives that table: its `snapshot`, which Mergus writes from
-/// that `data_token` (MG-REQ-0218.1). A plan whose `data_versions` is `null`
+/// is the version the manifest gives that table, its `data_token` (RCP-2.3): its `snapshot`, which
+/// Mergus writes from that `data_token` (MG-REQ-0218.1); a table without a version matches none. A plan whose `data_versions` is `null`
 /// is tied to no version (Menura EXE-7.3).
 ///
 /// # Errors
@@ -110,17 +112,18 @@ pub fn check_versions(
             .tables
             .iter()
             .find(|table| table.physical == physical)
-            .filter(|table| table.pin == PinKind::DucklakeSnapshot)
+            .filter(|table| table.pin.kind == PinKind::DucklakeSnapshot)
     };
     for table in sources.iter().filter_map(|source| pinned_table(source)) {
         let catalog_snapshot = table.catalog.as_ref().map(|catalog| &catalog.snapshot_id);
-        if table.snapshot_id.is_none() || table.snapshot_id.as_ref() != catalog_snapshot {
+        let snapshot = table.pin.snapshot_id.as_ref();
+        if snapshot.is_none() || snapshot != catalog_snapshot {
             return Err(ExecutionError::VersionMismatch);
         }
     }
     for version in data_versions.unwrap_or_default() {
         if let Some(table) = pinned_table(&version.source)
-            && table.data_token.as_deref() != Some(version.version.snapshot.as_str())
+            && table.version() != Some(version.version.snapshot.as_str())
         {
             return Err(ExecutionError::VersionMismatch);
         }

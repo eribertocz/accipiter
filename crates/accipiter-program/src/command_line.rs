@@ -161,10 +161,8 @@ fn parse_audit_verify(
             Some("--to") => 3,
             _ => return Err(invalid),
         };
-        if values[index]
-            .replace(arguments.next().ok_or(invalid)?)
-            .is_some()
-        {
+        let value = values.get_mut(index).ok_or(invalid)?;
+        if value.replace(arguments.next().ok_or(invalid)?).is_some() {
             return Err(invalid);
         }
     }

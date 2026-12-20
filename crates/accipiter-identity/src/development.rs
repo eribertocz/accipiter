@@ -118,18 +118,14 @@ fn uuid_v4(randomness: &dyn Randomness) -> Result<String, DevelopmentIssueFailed
         .map_err(|_| DevelopmentIssueFailed)?;
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    let hex = bytes.iter().fold(String::new(), |mut hex, byte| {
-        let _ = write!(hex, "{byte:02x}");
-        hex
-    });
-    Ok(format!(
-        "{}-{}-{}-{}-{}",
-        &hex[..8],
-        &hex[8..12],
-        &hex[12..16],
-        &hex[16..20],
-        &hex[20..]
-    ))
+    let mut text = String::with_capacity(36);
+    for (index, byte) in bytes.iter().enumerate() {
+        if matches!(index, 4 | 6 | 8 | 10) {
+            text.push('-');
+        }
+        let _ = write!(text, "{byte:02x}");
+    }
+    Ok(text)
 }
 
 impl DevelopmentTokenIssuer for DevelopmentIssuer {
@@ -213,7 +209,7 @@ mod tests {
     fn idn_12_8_jti_is_a_uuid_version_4() {
         let text = uuid_v4(&SeededRandomness::new(3)).unwrap();
         assert_eq!(text.len(), 36);
-        assert_eq!(&text[14..15], "4");
-        assert!(matches!(&text[19..20], "8" | "9" | "a" | "b"));
+        assert_eq!(text.get(14..15), Some("4"));
+        assert!(matches!(text.get(19..20), Some("8" | "9" | "a" | "b")));
     }
 }

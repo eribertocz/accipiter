@@ -56,7 +56,10 @@ pub(crate) fn parse(token: &str) -> Result<ParsedToken<'_>, IdentityRejection> {
         header: header_members,
         algorithm,
         claims,
-        signing_input: &token.as_bytes()[..signing_length],
+        signing_input: token
+            .as_bytes()
+            .get(..signing_length)
+            .ok_or(IdentityRejection::TokenMalformed)?,
         signature,
     })
 }

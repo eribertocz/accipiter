@@ -71,8 +71,13 @@ fn form_value(text: &str) -> String {
             b' ' => encoded.push('+'),
             _ => {
                 encoded.push('%');
-                encoded.push(char::from(HEXADECIMAL[usize::from(byte >> 4)]));
-                encoded.push(char::from(HEXADECIMAL[usize::from(byte & 0x0f)]));
+                for nibble in [byte >> 4, byte & 0x0f] {
+                    encoded.extend(
+                        HEXADECIMAL
+                            .get(usize::from(nibble))
+                            .map(|digit| char::from(*digit)),
+                    );
+                }
             }
         }
     }
@@ -93,10 +98,9 @@ fn base64(bytes: &[u8]) -> String {
             third & 0x3f,
         ];
         for (index, sextet) in sextets.iter().enumerate() {
-            if index <= chunk.len() {
-                text.push(char::from(ALPHABET[usize::from(*sextet)]));
-            } else {
-                text.push('=');
+            match ALPHABET.get(usize::from(*sextet)) {
+                Some(symbol) if index <= chunk.len() => text.push(char::from(*symbol)),
+                _ => text.push('='),
             }
         }
     }

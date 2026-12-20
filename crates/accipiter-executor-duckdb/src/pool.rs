@@ -262,8 +262,9 @@ impl WorkerPool {
                 .collect();
             let chosen = choose(&candidates, publication);
             drop(candidates);
-            if let Some((index, prepare)) = chosen {
-                let slot = &mut slots[index];
+            if let Some((index, prepare)) = chosen
+                && let Some(slot) = slots.get_mut(index)
+            {
                 if prepare {
                     slot.preparation = slot.preparation.reading(locations);
                 }
@@ -284,17 +285,18 @@ impl WorkerPool {
     /// Frees the slot `index` with `process`, which last read `publication` if it read one.
     fn give_back(&self, index: usize, process: Option<WorkerProcess>, publication: Option<&str>) {
         let mut slots = self.lock();
-        let slot = &mut slots[index];
-        slot.process = process;
-        slot.busy = false;
-        slot.publication = publication.map(str::to_owned);
+        if let Some(slot) = slots.get_mut(index) {
+            slot.process = process;
+            slot.busy = false;
+            slot.publication = publication.map(str::to_owned);
+        }
         drop(slots);
         self.freed.notify_one();
     }
 
     /// Starts a new process for the slot `index`, or `None` when it does not start.
     fn launch(&self, index: usize) -> Option<WorkerProcess> {
-        let preparation = self.lock()[index].preparation.clone();
+        let preparation = self.lock().get(index)?.preparation.clone();
         let order = StartOrder {
             expected_engine_version: self.expected_engine_version.clone(),
             preparation,

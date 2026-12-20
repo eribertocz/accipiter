@@ -493,3 +493,36 @@ fn lim_6_2_result_bytes_over_the_lane_cancel_the_execution() {
     assert_eq!(error_code(&items).as_deref(), Some("ACC_LIM_RESULT_BYTES"));
     assert_eq!(receipt(&items), None);
 }
+
+#[test]
+fn err_1_9_an_unexpected_failure_is_internal_with_its_request_and_the_next_request_runs() {
+    let harness = Harness::new();
+    harness
+        .executor
+        .sequence
+        .lock()
+        .unwrap()
+        .push_back(Behavior::Panic);
+    let (received, outcome) = harness.run(&json_body());
+    let items = outcome.unwrap();
+    let error = items
+        .iter()
+        .find_map(|item| match item {
+            ResultItem::Error(error) => Some(error.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(error.code.as_str(), "ACC_INTERNAL");
+    assert_eq!(error.class, ErrorClass::Internal);
+    assert_eq!(error.request_id.as_str(), received.request_id.to_string());
+    assert_eq!(error.message.as_str(), "An unexpected error occurred.");
+    assert_eq!(error.diagnostics, None);
+    let shown = serde_json::to_string(&error).unwrap();
+    assert!(
+        !shown.contains("corrupt") && !shown.contains("/var/lib"),
+        "{shown}"
+    );
+    assert!(receipt(&items).is_none());
+    let (_, next) = harness.run(&json_body());
+    assert!(receipt(&next.unwrap()).is_some(), "the process goes on");
+}

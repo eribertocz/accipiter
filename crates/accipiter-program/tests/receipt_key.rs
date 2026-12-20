@@ -109,10 +109,10 @@ fn inputs() -> ReceiptInputs {
         },
         tables_read: vec![TableRead {
             table: text("sales"),
-            version: None,
+            version: accipiter_ports::TableVersion::Live,
             data_as_of: None,
             fresh: None,
-            health: "healthy".to_owned(),
+            health: accipiter_ports::TableHealth::Healthy,
         }],
         reference_time: text("2026-11-28T08:00:00.000000-04:00"),
         time_zone: text("America/La_Paz"),

@@ -3,11 +3,10 @@
 //! `accipiter-audit` and `accipiter-receipt` over a local durable place, from the request to the
 //! signed receipt and its status (REC-1.1, REC-11, RCP-1.1, API-6.1); what the places hold after
 //! it, and what two replicas give (OPS-2.4, OPS-2.5, OPS-3.2); the time of each stage in the end
-//! record (AUD-3.1); and the real dependencies that `/readyz` asks (API-9.2).
-//!
-//! The model, its catalog documents and its data are the Menura conformance model
-//! `cat-state-valid-001` at the commit of TEC-3 (TST-3.5); nothing of them is copied here. Without
-//! them, or without the worker binary, the test prints one skip line, or fails when `CI` is set.
+//! record (AUD-3.1); and the real dependencies that `/readyz` asks (API-9.2). The model, its
+//! catalog documents and its data are the Menura conformance model `cat-state-valid-001` at the
+//! commit of TEC-3 (TST-3.5), never copied here; without them, or without the worker binary, the
+//! test prints one skip line, or fails when `CI` is set.
 
 #![cfg(test)]
 mod common;
@@ -465,7 +464,7 @@ fn fresh_root(test: &str) -> PathBuf {
 }
 
 #[test]
-fn ops_2_4_no_object_of_any_place_holds_a_result_value() {
+fn ops_2_4_no_object_of_any_place_holds_a_result_value_or_the_sealed_request() {
     let (Some(model), Some(program)) = (conformance_model(), worker_program()) else {
         return;
     };
@@ -483,10 +482,12 @@ fn ops_2_4_no_object_of_any_place_holds_a_result_value() {
         };
         assert!(items.iter().any(shown), "the value is in the result");
     }
-    for place in ["durable", "seals", "work"] {
-        for (file, content) in stored_files(&root.join(place)) {
-            let found = content.windows(6).any(|window| window == b"CLOSED");
-            assert!(!found, "{} holds a result value", file.display());
+    let business: [&[u8]; 2] = [b"CLOSED", br#""alias":"total_amount""#];
+    let places = ["durable", "seals", "work"].map(|place| stored_files(&root.join(place)));
+    for (file, content) in places.into_iter().flatten() {
+        for value in business {
+            let found = content.windows(value.len()).any(|window| window == value);
+            assert!(!found, "{} holds a result or the request", file.display());
         }
     }
 }

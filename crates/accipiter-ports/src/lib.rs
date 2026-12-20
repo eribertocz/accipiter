@@ -78,8 +78,8 @@ pub use port_future::PortFuture;
 pub use private_directory::{DirectoryNotPrivate, PrivateDirectoryCheck};
 pub use publication::{
     AdoptedPublication, AdoptedPublications, AdoptionEntry, AdoptionLookupError, CatalogDocuments,
-    ListedPublication, ManifestId, PersonalColumns, PublicationManifest, PublicationState,
-    PublishedCatalog, PublishedTable,
+    ListedPublication, ManifestId, PersonalColumns, PinKind, PublicationManifest, PublicationState,
+    PublishedCatalog, PublishedTable, TableHealth, TablePin, TableVersion,
 };
 pub use randomness::{Randomness, RandomnessError, SeededRandomness, SystemRandomness};
 pub use readiness::ReadinessProbe;

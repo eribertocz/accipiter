@@ -295,3 +295,31 @@ fn api_1_2_paths_outside_v1_are_only_the_listed_ones() {
         );
     }
 }
+
+#[test]
+fn adm_1_6_the_door_serves_no_screen() {
+    let door = Harness::start(Mode::Direct);
+    let all = bearer(ALL_TOKEN);
+    for path in [
+        "/",
+        "/index.html",
+        "/admin",
+        "/ui",
+        "/v1",
+        "/v1/openapi.json",
+    ] {
+        for headers in [
+            vec![("accept", "text/html")],
+            vec![("accept", "text/html"), ("authorization", all.as_str())],
+        ] {
+            let reply = door.get(path, &headers);
+            let content_type = reply.header("content-type").unwrap_or_default();
+            assert!(!content_type.contains("html"), "{path}: {content_type}");
+            let body = String::from_utf8_lossy(&reply.body).to_lowercase();
+            assert!(
+                !body.contains("<html") && !body.contains("<!doctype"),
+                "{path}"
+            );
+        }
+    }
+}

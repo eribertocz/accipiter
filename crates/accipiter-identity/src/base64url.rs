@@ -21,9 +21,11 @@ pub fn encode(bytes: &[u8]) -> String {
             ((second & 0x0f) << 2) | (third >> 6),
             third & 0x3f,
         ];
-        for sextet in &sextets[..=chunk.len()] {
-            text.push(char::from(ALPHABET[usize::from(*sextet)]));
-        }
+        let symbols = sextets
+            .iter()
+            .take(chunk.len() + 1)
+            .filter_map(|sextet| ALPHABET.get(usize::from(*sextet)));
+        text.extend(symbols.map(|symbol| char::from(*symbol)));
     }
     text
 }
@@ -62,7 +64,7 @@ pub fn decode(text: &str) -> Result<Vec<u8>, DecodeError> {
         if (length == 1 && group & 0xffff != 0) || (length == 2 && group & 0xff != 0) {
             return Err(DecodeError);
         }
-        bytes.extend_from_slice(&decoded[1..=length]);
+        bytes.extend(decoded.iter().skip(1).take(length));
     }
     Ok(bytes)
 }

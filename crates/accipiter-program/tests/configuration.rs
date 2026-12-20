@@ -338,10 +338,10 @@ fn lim_1_1_a_configuration_without_a_general_timeout_does_not_start() {
 fn lim_1_1_every_general_limit_is_reported_when_missing() {
     let scratch = Scratch::new("no-general-limits");
     let valid = std::fs::read_to_string(fixtures().join("valid.toml")).expect("the fixture reads");
-    let start = valid
-        .find("[limits.defaults]")
+    let (without, _) = valid
+        .split_once("[limits.defaults]")
         .expect("the fixture has general limits");
-    let path = scratch.write("accipiter.toml", &valid[..start]);
+    let path = scratch.write("accipiter.toml", without);
     let path = path.to_str().expect("the path is UTF-8");
     let result = run_in(scratch.path(), &["check", "--config", path]);
     let keys = [

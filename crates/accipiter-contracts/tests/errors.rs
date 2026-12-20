@@ -43,9 +43,9 @@ fn code_rows(text: &str) -> Vec<(String, String)> {
 /// The ERR-1.10 table of `spec/behavior/errors.md`.
 fn message_table() -> Vec<(String, String)> {
     let text = specification("behavior/errors.md");
-    let start = text.find("**ERR-1.10.**").unwrap();
-    let end = text[start..].find("## ERR-2").unwrap() + start;
-    code_rows(&text[start..end])
+    let (_, from) = text.split_once("**ERR-1.10.**").unwrap();
+    let (section, _) = from.split_once("## ERR-2").unwrap();
+    code_rows(section)
 }
 
 /// The class cell of every row of the registry, by code.
@@ -397,9 +397,9 @@ fn ses_7_1_ses_7_3_the_client_codes_of_sessions_have_their_class() {
 /// The code, class and message of every row of the ERR-1.3 table.
 fn execution_table() -> Vec<(String, String, String)> {
     let text = specification("behavior/errors.md");
-    let start = text.find("**ERR-1.3.**").unwrap();
-    let end = text[start..].find("**ERR-1.4.**").unwrap() + start;
-    text[start..end]
+    let (_, from) = text.split_once("**ERR-1.3.**").unwrap();
+    let (section, _) = from.split_once("**ERR-1.4.**").unwrap();
+    section
         .lines()
         .filter_map(|line| {
             let cells: Vec<&str> = line.trim().trim_matches('|').split('|').collect();

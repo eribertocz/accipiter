@@ -79,3 +79,32 @@ fn aud_7_2_a_seal_key_that_is_not_an_ed25519_key_stops_the_start() {
     std::fs::write(secrets.join("accipiter_audit_seal_key"), "not a key").unwrap();
     assert_eq!(started(configuration), Err(ServeFailure::SecretInvalid));
 }
+
+#[test]
+fn rcp_4_2_the_receipt_key_is_used_for_nothing_else() {
+    for (name, file, second) in [
+        (
+            "receipt-as-session",
+            "accipiter_session_key",
+            "sessions.signing_key",
+        ),
+        (
+            "receipt-as-seal",
+            "accipiter_audit_seal_key",
+            "audit.seal_signing_key",
+        ),
+    ] {
+        let configuration = configuration(name, UPSTREAM);
+        let secrets = configuration.secrets_directory.clone().unwrap();
+        std::fs::write(secrets.join(file), RECEIPT_KEY).unwrap();
+        assert_eq!(
+            started(configuration),
+            Err(ServeFailure::KeyReused {
+                first: "receipts.signing_key",
+                second,
+            }),
+            "{name}"
+        );
+    }
+    assert_eq!(started(configuration("receipt-alone", UPSTREAM)), Ok(()));
+}

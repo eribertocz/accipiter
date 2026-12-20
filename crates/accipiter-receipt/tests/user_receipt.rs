@@ -177,7 +177,7 @@ fn rcp_2_3_the_hash_does_not_depend_on_the_order_tables_are_named() {
 #[test]
 fn rcp_2_3_a_publication_that_changed_one_table_changes_the_hash() {
     let mut changed = inputs();
-    changed.tables_read[0].version = Some("t-3".to_owned());
+    changed.tables_read[0].version = accipiter_ports::TableVersion::DataToken("t-3".to_owned());
     assert_ne!(
         document(&user_receipt(changed).unwrap())["data_versions_hash"],
         built()["data_versions_hash"]

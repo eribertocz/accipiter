@@ -4,9 +4,8 @@
 use std::io::{Read as _, Write as _};
 use std::net::{SocketAddr, TcpStream};
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use accipiter_storage::places::ExpectedReplicas;
@@ -121,13 +120,12 @@ struct Running {
     thread: std::thread::JoinHandle<()>,
 }
 
-/// Launches `serve` with the telemetry of the program and no endpoint, as `serve` runs.
-///
-/// Every server thread of these tests has the program's subscriber as its default. While only
-/// one dispatcher is alive, `tracing` computes the interest of a callsite registered for the
-/// first time from the default of the thread that hits it; a thread without the program's
-/// subscriber would cache `never` for a callsite of the door, and another test's subscriber
-/// would then miss its events.
+/// Launches `serve` with the telemetry of the program and no endpoint, as `serve` runs. Every
+/// server thread of these tests has the program's subscriber as its default: while only one
+/// dispatcher is alive, `tracing` computes the interest of a callsite registered for the first
+/// time from the default of the thread that hits it; a thread without the program's subscriber
+/// would cache `never` for a callsite of the door, and another test's subscriber would then miss
+/// its events.
 fn launch(configuration: Configuration) -> Running {
     let (telemetry, _) = crate::telemetry::tests::started(None, crate::telemetry::EXCHANGE_TIME);
     launch_with(configuration, telemetry.dispatch().clone())

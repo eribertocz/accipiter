@@ -334,3 +334,23 @@ fn exd_6_6_the_original_message_goes_only_to_the_restricted_log() {
     let detail = failure.engine_message().unwrap().restricted_detail();
     assert!(detail.contains("invented-value"), "{detail}");
 }
+
+#[test]
+fn rec_1_6_an_address_in_the_sql_is_never_called() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (pool, _) = pool("address", 1, 100);
+    for scheme in ["http", "https"] {
+        let sql = format!(
+            "SELECT count(*)::INTEGER AS n FROM read_csv('{scheme}://127.0.0.1:{port}/x.csv')"
+        );
+        let plan = plan(&sql, &[("n", integer(), true)], &[], json!([]));
+        assert!(run(&pool, &plan).is_err(), "{scheme}");
+    }
+    let accepted = listener.accept();
+    assert!(
+        matches!(&accepted, Err(error) if error.kind() == std::io::ErrorKind::WouldBlock),
+        "the engine opened a connection"
+    );
+}

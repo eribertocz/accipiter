@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -14,11 +14,11 @@ use accipiter_core::RequestStatus;
 use accipiter_core::interfaces::{
     ActiveModel, ActiveModelState, ActiveModels, AuditError, AuditEvent, AuditTrail, ByteSize,
     ColumnMeaning, CompileFailure, CompileRequest, CompiledPlan, Compiler, ConcurrencySlot,
-    Execution, ExecutionFailure, ExecutionLimits, Executor, FingerprintFailure, KeptReceipts,
-    KeySetFailure, LimitRejection, LimitedUser, ModelRegistryError, ModelVersion, PlanDocument,
-    PlanFacts, PlanLimits, PortFuture, PublicationState, ReceiptFacts, ReceiptFailure,
-    ReceiptIssuer, ReceiptOwner, RecordPosition, RequestLimits, ResultColumn, ResultFingerprinter,
-    StoreError,
+    CurrentPublication, Execution, ExecutionFailure, ExecutionLimits, Executor, FingerprintFailure,
+    KeptReceipts, KeySetFailure, LimitRejection, LimitedUser, ModelRegistryError, ModelVersion,
+    PlanDocument, PlanFacts, PlanLimits, PortFuture, PublicationState, ReceiptFacts,
+    ReceiptFailure, ReceiptIssuer, ReceiptOwner, RecordPosition, RequestLimits, ResultColumn,
+    ResultFingerprinter, StoreError,
 };
 use accipiter_core::interfaces::{
     CancelledBy, FoundStatus, Ownership, ReadinessProbe, RequestOwner, RequestStatuses,
@@ -62,6 +62,7 @@ pub enum Behavior {
 pub struct TestExecutor {
     pub behavior: Mutex<Behavior>,
     pub cancelled: AtomicBool,
+    pub executions: AtomicUsize,
 }
 
 impl Executor for TestExecutor {
@@ -78,6 +79,7 @@ impl Executor for TestExecutor {
         execution: &Execution<'_>,
         deliver: &mut dyn FnMut(RecordBatch),
     ) -> Result<(), ExecutionFailure> {
+        self.executions.fetch_add(1, Ordering::SeqCst);
         let behavior = self.behavior.lock().unwrap().clone();
         let many = |count: usize, rows: usize, deliver: &mut dyn FnMut(RecordBatch)| {
             let values = vec![1; rows];
@@ -143,21 +145,49 @@ impl RequestLimits for OpenLimits {
     }
 }
 
+/// How many times the model, the catalog and the compiler were used (IDN-1.2).
+#[derive(Default)]
+pub struct Reads {
+    pub models: AtomicUsize,
+    pub publications: AtomicUsize,
+    pub compilations: AtomicUsize,
+}
+
+impl Reads {
+    /// The model reads, the publication reads and the compilations.
+    pub fn counts(&self) -> [usize; 3] {
+        [&self.models, &self.publications, &self.compilations]
+            .map(|count| count.load(Ordering::SeqCst))
+    }
+}
+
 /// The active model, which a test can remove.
-pub struct TestModels(pub Mutex<ActiveModelState>);
+pub struct TestModels(pub Mutex<ActiveModelState>, pub Arc<Reads>);
 
 impl ActiveModels for TestModels {
     fn active_model(&self) -> PortFuture<'_, Result<ActiveModelState, ModelRegistryError>> {
+        self.1.models.fetch_add(1, Ordering::SeqCst);
         let state = self.0.lock().unwrap().clone();
         Box::pin(async move { Ok(state) })
     }
 }
 
+/// The adopted publication, whose reads are counted.
+struct CountedPublication(PublicationState, Arc<Reads>);
+
+impl CurrentPublication for CountedPublication {
+    fn current(&self) -> PublicationState {
+        self.1.publications.fetch_add(1, Ordering::SeqCst);
+        self.0.clone()
+    }
+}
+
 /// The one plan of the column `n`.
-struct TestCompiler;
+struct TestCompiler(Arc<Reads>);
 
 impl Compiler for TestCompiler {
     fn compile(&self, _request: &CompileRequest<'_>) -> Result<CompiledPlan, CompileFailure> {
+        self.0.compilations.fetch_add(1, Ordering::SeqCst);
         Ok(CompiledPlan {
             document: PlanDocument::new(b"{}".to_vec()),
             facts: PlanFacts {
@@ -409,6 +439,7 @@ pub struct Data {
     pub statuses: Arc<MemoryStatuses>,
     pub dependency: Arc<TestDependency>,
     pub sessions: Arc<TestSessions>,
+    pub reads: Arc<Reads>,
 }
 
 /// The one dependency of readiness of the test door; a test can make it unavailable (API-9.2).
@@ -430,13 +461,18 @@ impl Data {
             UtcTimestamp::from_unix_nanoseconds(0),
             b"m".to_vec(),
         );
+        let reads = Arc::new(Reads::default());
         let audit = Arc::new(TestAudit::default());
         let data = Self {
             executor: Arc::new(TestExecutor {
                 behavior: Mutex::new(Behavior::Rows(vec![vec![1, 2], vec![3]])),
                 cancelled: AtomicBool::new(false),
+                executions: AtomicUsize::new(0),
             }),
-            models: Arc::new(TestModels(Mutex::new(ActiveModelState::Active(model)))),
+            models: Arc::new(TestModels(
+                Mutex::new(ActiveModelState::Active(model)),
+                reads.clone(),
+            )),
             registry: Arc::new(super::TestRegistry::default()),
             reader: Arc::new(super::reading::TestReader::new(Arc::clone(&audit))),
             audit,
@@ -445,6 +481,7 @@ impl Data {
             statuses: Arc::new(MemoryStatuses::default()),
             dependency: Arc::new(TestDependency(AtomicBool::new(true))),
             sessions: Arc::new(TestSessions::default()),
+            reads: reads.clone(),
         };
         let publication = PublicationState::Adopted(publication());
         let components = DataComponents {
@@ -452,8 +489,8 @@ impl Data {
             limits: Arc::new(OpenLimits),
             models: data.models.clone(),
             registry: data.registry.clone(),
-            publication: Arc::new(publication),
-            compiler: Arc::new(TestCompiler),
+            publication: Arc::new(CountedPublication(publication, reads.clone())),
+            compiler: Arc::new(TestCompiler(reads)),
             executors: vec![data.executor.clone()],
             receipts: data.receipts.clone(),
             audit: data.audit.clone(),
