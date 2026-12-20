@@ -297,7 +297,7 @@ fn ses_7_5_a_request_without_a_ticket_is_retried_once_with_the_most_recent_state
     let facts = issued(&harness);
     assert_eq!(facts.len(), 1);
     assert_eq!(facts[0].manifest_id.as_str(), NEWER_MANIFEST);
-    assert_eq!(facts[0].tables_read[0].data_token.as_deref(), Some("t-9"));
+    assert_eq!(facts[0].tables_read[0].version(), Some("t-9"));
 }
 
 #[test]

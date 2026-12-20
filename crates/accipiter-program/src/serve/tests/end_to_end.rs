@@ -90,18 +90,11 @@ pub(super) fn worker_binary() -> Option<PathBuf> {
 fn publications(model: &Path, database: &Path) -> Arc<Publications> {
     let table = |physical: &str| PublishedTable {
         name: physical.rsplit('.').next().unwrap_or(physical).to_owned(),
-        physical: physical.to_owned(),
-        engine: "duckdb".to_owned(),
-        location: database.to_string_lossy().into_owned(),
-        encrypted: false,
-        pin_kind: "live".to_owned(),
-        snapshot_id: None,
-        data_token: None,
-        live: true,
-        catalog: None,
-        data_as_of: None,
-        fresh: None,
-        health: "healthy".to_owned(),
+        ..PublishedTable::live(
+            physical.to_owned(),
+            "duckdb".to_owned(),
+            database.to_string_lossy().into_owned(),
+        )
     };
     let publication = Publication {
         manifest_id: ManifestId::new(MANIFEST).unwrap(),

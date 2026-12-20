@@ -97,10 +97,10 @@ fn inputs(facts: &ReceiptFacts) -> Result<ReceiptInputs, ReceiptFailure> {
 fn table_read(table: &PublishedTable) -> Result<TableRead, ReceiptFailure> {
     Ok(TableRead {
         table: text(&table.name)?,
-        version: table.version().map(str::to_owned),
+        version: table.pin.version.clone(),
         data_as_of: table.data_as_of.clone(),
         fresh: table.fresh.clone(),
-        health: table.health.clone(),
+        health: table.health,
     })
 }
 
@@ -176,4 +176,37 @@ fn text(value: &str) -> Result<NonEmptyText, ReceiptFailure> {
 
 fn constrained<T: TryFrom<String>>(value: &str) -> Result<T, ReceiptFailure> {
     T::try_from(value.to_owned()).map_err(|_| ReceiptFailure::Internal)
+}
+
+#[cfg(test)]
+mod tests {
+    use accipiter_contracts::documents::receipt::{Confidence, Notice};
+    use accipiter_ports::{PinKind, TablePin, TableVersion};
+
+    use super::*;
+    use crate::user_receipt::trust::{confidence, notices};
+
+    #[test]
+    fn rcp_2_3_a_pinned_table_without_a_data_token_is_stated_as_a_live_table() {
+        let problem = PublishedTable {
+            name: "orders".to_owned(),
+            pin: TablePin {
+                kind: PinKind::DucklakeSnapshot,
+                snapshot_id: Some("5".to_owned()),
+                version: TableVersion::from_manifest(false, None),
+            },
+            ..PublishedTable::live(
+                "gold.main.orders".to_owned(),
+                "ducklake".to_owned(),
+                "ducklake:/lake/gold.ducklake".to_owned(),
+            )
+        };
+        assert!(problem.is_live_table());
+        let read = [table_read(&problem).unwrap()];
+        assert_eq!(read[0].version, TableVersion::Live);
+        let delivered = accipiter_ports::UtcTimestamp::from_unix_nanoseconds(0);
+        let warnings = notices(&read, false, delivered);
+        assert_eq!(warnings, [Notice::LiveTables]);
+        assert_eq!(confidence(&read, &warnings), Confidence::NotReproducible);
+    }
 }

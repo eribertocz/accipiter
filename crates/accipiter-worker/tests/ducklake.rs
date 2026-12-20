@@ -256,7 +256,7 @@ fn exd_4_6_a_version_of_the_plan_that_is_not_the_data_token_is_rexe_04_without_e
         "executed once it holds"
     );
     let mut moved_pin = lake.orders(snapshot, true);
-    moved_pin.snapshot_id = Some((snapshot + 1).to_string());
+    moved_pin.pin.snapshot_id = Some((snapshot + 1).to_string());
     assert_eq!(
         total(
             &pool,

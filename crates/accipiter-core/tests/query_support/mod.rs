@@ -27,8 +27,9 @@ use accipiter_core::{
 };
 use accipiter_ports::{
     ActiveModel, ActiveModelState, AdoptedPublication, AuditEvent, CatalogDocuments,
-    CurrentPublication, Identity, IssuerId, Lane, ManifestId, ModelVersion, PublicationManifest,
-    PublicationState, PublishedTable, Scope, Subject, UserType, UtcTimestamp,
+    CurrentPublication, Identity, IssuerId, Lane, ManifestId, ModelVersion, PinKind,
+    PublicationManifest, PublicationState, PublishedTable, Scope, Subject, TablePin, TableVersion,
+    UserType, UtcTimestamp,
 };
 use arrow::array::{Int64Array, RecordBatch};
 use arrow::datatypes::{DataType, Field, Schema};
@@ -354,25 +355,23 @@ pub fn pinned_tables() -> Vec<PublishedTable> {
 /// A healthy table of the logical name `name` and the relation `physical`, with the version
 /// `version`, or live without one.
 pub fn table(name: &str, physical: &str, version: Option<&str>) -> PublishedTable {
+    let kind = if version.is_some() {
+        PinKind::DucklakeSnapshot
+    } else {
+        PinKind::Live
+    };
     PublishedTable {
         name: name.to_owned(),
-        physical: physical.to_owned(),
-        engine: "test".to_owned(),
-        location: "/data/test".to_owned(),
-        encrypted: false,
-        pin_kind: if version.is_some() {
-            "ducklake_snapshot"
-        } else {
-            "live"
-        }
-        .to_owned(),
-        snapshot_id: None,
-        data_token: version.map(str::to_owned),
-        live: version.is_none(),
-        catalog: None,
-        data_as_of: None,
-        fresh: None,
-        health: "healthy".to_owned(),
+        pin: TablePin {
+            kind,
+            snapshot_id: None,
+            version: TableVersion::from_manifest(version.is_none(), version.map(str::to_owned)),
+        },
+        ..PublishedTable::live(
+            physical.to_owned(),
+            "test".to_owned(),
+            "/data/test".to_owned(),
+        )
     }
 }
 

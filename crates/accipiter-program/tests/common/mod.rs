@@ -306,17 +306,10 @@ impl accipiter_ports::Sessions for NoSessions {
 pub fn live_table(name: &str, file: &std::path::Path) -> accipiter_ports::PublishedTable {
     accipiter_ports::PublishedTable {
         name: name.to_owned(),
-        physical: format!("shop.{name}"),
-        engine: "duckdb".to_owned(),
-        location: file.to_string_lossy().into_owned(),
-        encrypted: false,
-        pin_kind: "live".to_owned(),
-        snapshot_id: None,
-        data_token: None,
-        live: true,
-        catalog: None,
-        data_as_of: None,
-        fresh: None,
-        health: "healthy".to_owned(),
+        ..accipiter_ports::PublishedTable::live(
+            format!("shop.{name}"),
+            "duckdb".to_owned(),
+            file.to_string_lossy().into_owned(),
+        )
     }
 }

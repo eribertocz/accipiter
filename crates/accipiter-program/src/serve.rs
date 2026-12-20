@@ -94,8 +94,6 @@ pub enum ServeFailure {
     WorkersUnavailable,
     /// The audit log cannot start (AUD-1.1).
     AuditUnavailable,
-    /// The adopted publication cannot be stated in a receipt (RCP-2.3).
-    PublicationUnreadable,
     /// A place cannot be opened, or does not honor conditional writes (OPS-2.1, OPS-2.3).
     Storage(StorageCode),
 }
@@ -142,7 +140,6 @@ impl ServeFailure {
             Self::AuditUnavailable => {
                 "ACC_AUD_UNAVAILABLE: The audit log is unavailable. Try again later.\n"
             }
-            Self::PublicationUnreadable => "ACC_INTERNAL: cannot read the adopted publication\n",
             Self::Storage(_) | Self::KeyReused { .. } => "",
         }
     }

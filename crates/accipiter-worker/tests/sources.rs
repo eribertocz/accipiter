@@ -137,7 +137,7 @@ fn exd_4_9_a_live_duckdb_file_is_read_and_other_tables_are_not() {
     let shop = database(&directory, "shop-data.duckdb", &orders_script(3));
     let (pool, _) = pool_of(declaration);
     let mut pinned = live_table("shop.balances", Path::new("s3://lake/gold/"));
-    pinned.pin = PinKind::DucklakeSnapshot;
+    pinned.pin.kind = PinKind::DucklakeSnapshot;
     pinned.engine = "ducklake".to_owned();
     let context = Context {
         publication: publication(vec![live_table("shop.orders", &shop), pinned]),

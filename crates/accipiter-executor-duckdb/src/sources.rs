@@ -19,7 +19,9 @@ use crate::engine::literal;
 use crate::engine_error::classify_attach_error;
 use crate::failure::ExecutionError;
 use crate::messages::QueryFailure;
-use crate::publication::{AttachedDatabase, PinKind, Publication, PublicationSources};
+use accipiter_ports::PinKind;
+
+use crate::publication::{AttachedDatabase, Publication, PublicationSources};
 
 /// Where a `DuckDB` database file has its magic bytes.
 const MAGIC_OFFSET: usize = 8;
@@ -116,7 +118,7 @@ pub fn check_source(publication: &Publication, name: &str) -> Result<(), Executi
     let locations: BTreeSet<&str> = publication
         .tables
         .iter()
-        .filter(|table| table.pin == PinKind::Live && table.engine == "duckdb")
+        .filter(|table| table.pin.kind == PinKind::Live && table.engine == "duckdb")
         .filter(
             |table| match table.physical.split('.').collect::<Vec<_>>().as_slice() {
                 [catalog, _, _] => *catalog == name,
@@ -212,17 +214,12 @@ mod tests {
     use super::*;
     use crate::secret::SecretText;
 
-    fn table(physical: &str, location: &str) -> crate::publication::PublishedTable {
-        crate::publication::PublishedTable {
-            physical: physical.to_owned(),
-            engine: "duckdb".to_owned(),
-            location: location.to_owned(),
-            encrypted: false,
-            pin: PinKind::Live,
-            snapshot_id: None,
-            data_token: None,
-            catalog: None,
-        }
+    fn table(physical: &str, location: &str) -> accipiter_ports::PublishedTable {
+        accipiter_ports::PublishedTable::live(
+            physical.to_owned(),
+            "duckdb".to_owned(),
+            location.to_owned(),
+        )
     }
 
     #[test]
