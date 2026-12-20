@@ -9,13 +9,17 @@
 //! `accipiter check --connect` (ADM-2.4a). [`probe_conditional_writes`] checks at start-up that
 //! the durable place honors "only if absent" (OPS-2.3).
 //!
-//! Only the work place deletes: it is a [`WorkPlace`], a type of its own (OPS-2.2, OPS-2.5).
+//! Only the work place deletes: it is a [`WorkPlace`], a type of its own (OPS-2.2, OPS-2.5). The
+//! one exception is the expiry of the audit log, which deletes in the durable place through an
+//! [`ExpiryPlace`] opened with the credential of `[storage.durable_expiry]` (AUD-9.9); the durable
+//! [`Place`] itself offers no deletion.
 //!
 //! No failure carries a credential, an object content or a message of the store (ENG-3.10).
 
 mod cap;
 mod declaration;
 mod error;
+mod expiry;
 mod interface;
 mod local;
 mod open;
@@ -32,6 +36,7 @@ pub use declaration::{
     S3Endpoint, StorageDeclaration, Transport,
 };
 pub use error::{Shared, StorageCode, StorageError};
+pub use expiry::ExpiryPlace;
 pub use interface::ObjectPlace;
 pub use open::{Places, open_place};
 pub use place::Place;

@@ -13,15 +13,17 @@ use super::declaration::{
     StorageDeclaration,
 };
 use super::error::StorageError;
+use super::expiry::ExpiryPlace;
 use super::local::LocalDirectory;
 use super::place::{Place, Store};
 use super::separation::{self, Resolved};
 use super::work::WorkPlace;
 
-/// The four open places (OPS-2).
+/// The four open places (OPS-2), and the durable place as the expiry opens it.
 #[derive(Debug)]
 pub struct Places {
     durable: Place,
+    durable_expiry: Option<ExpiryPlace>,
     seals: Place,
     work: WorkPlace,
     local_temporary: Place,
@@ -72,8 +74,10 @@ impl Places {
             <[Place; 4]>::try_from(opened).map_err(|_| StorageError::Unavailable {
                 place: PlaceKind::Durable,
             })?;
+        let durable_expiry = open_expiry(declaration, secrets, &clock).await?;
         Ok(Self {
             durable,
+            durable_expiry,
             seals,
             work: WorkPlace::new(work),
             local_temporary,
@@ -84,6 +88,19 @@ impl Places {
     #[must_use]
     pub const fn durable(&self) -> &Place {
         &self.durable
+    }
+
+    /// The durable place as the expiry of the audit log opens it, the only one that deletes
+    /// there (OPS-2.2, AUD-9.9): `None` on object storage without `[storage.durable_expiry]`.
+    #[must_use]
+    pub const fn durable_expiry(&self) -> Option<&ExpiryPlace> {
+        self.durable_expiry.as_ref()
+    }
+
+    /// Whether the durable place is on object storage.
+    #[must_use]
+    pub const fn durable_is_object_storage(&self) -> bool {
+        self.durable.is_object_storage()
     }
 
     /// The seals place.
@@ -139,6 +156,35 @@ pub async fn open_place(
     let target = target(kind, place, declaration.s3.as_ref(), secrets)?;
     let store = store(kind, target, declaration.s3.as_ref(), &clock)?;
     Place::open(kind, store, place.max_bytes).await
+}
+
+/// The durable place opened for the expiry: the durable bucket with the credential of
+/// `[storage.durable_expiry]`, the durable directory itself, or `None` on object storage without
+/// that credential (OPS-2.2, AUD-9.9).
+async fn open_expiry(
+    declaration: &StorageDeclaration,
+    secrets: &SecretsDirectory,
+    clock: &Arc<dyn Clock>,
+) -> Result<Option<ExpiryPlace>, StorageError> {
+    let durable = &declaration.durable;
+    let location = match (&durable.location, &declaration.durable_expiry) {
+        (PlaceLocation::S3 { bucket, .. }, Some(credentials)) => PlaceLocation::S3 {
+            bucket: bucket.clone(),
+            credentials: credentials.clone(),
+        },
+        (PlaceLocation::S3 { .. }, None) => return Ok(None),
+        (PlaceLocation::Local { path }, _) => PlaceLocation::Local { path: path.clone() },
+    };
+    let place = PlaceDeclaration {
+        location,
+        max_bytes: durable.max_bytes,
+    };
+    let kind = PlaceKind::Durable;
+    let target = target(kind, &place, declaration.s3.as_ref(), secrets)?;
+    let store = store(kind, target, declaration.s3.as_ref(), clock)?;
+    Ok(Some(ExpiryPlace::new(
+        Place::open(kind, store, place.max_bytes).await?,
+    )))
 }
 
 /// Reads what reaching the place `kind` needs: its credentials, or its canonical directory.
