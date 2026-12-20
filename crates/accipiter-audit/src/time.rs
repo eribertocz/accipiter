@@ -1,4 +1,5 @@
-//! The instant of a record: RFC 3339 in UTC with microseconds (AUD-3.4).
+//! The instant of a record: RFC 3339 in UTC with microseconds (AUD-3.4); and its period, the UTC
+//! day it belongs to (AUD-5.1).
 
 use accipiter_ports::UtcTimestamp;
 
@@ -37,6 +38,16 @@ pub(crate) fn record_time(instant: UtcTimestamp) -> String {
     let time = seconds.rem_euclid(SECONDS_PER_DAY);
     let (hour, minute, second) = (time / 3600, time / 60 % 60, time % 60);
     format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{fraction:06}Z")
+}
+
+/// The period of a record at `instant`: its UTC day, `YYYY-MM-DD` (AUD-5.1, AUD-5.2a). It is the
+/// day of [`record_time`], which truncates toward the past.
+pub(crate) fn period(instant: UtcTimestamp) -> String {
+    let seconds = instant
+        .unix_nanoseconds()
+        .div_euclid(NANOSECONDS_PER_MICROSECOND * MICROSECONDS_PER_SECOND);
+    let (year, month, day) = civil(seconds.div_euclid(SECONDS_PER_DAY));
+    format!("{year:04}-{month:02}-{day:02}")
 }
 
 /// The days since 1970-01-01 of a civil date, in the proleptic Gregorian calendar: the inverse
@@ -129,5 +140,14 @@ mod tests {
         assert_eq!(at(1_795_867_203_100_000_999), "2026-11-28T12:00:03.100000Z");
         assert_eq!(at(951_782_400_000_000_999), "2000-02-29T00:00:00.000000Z");
         assert_eq!(at(-1), "1969-12-31T23:59:59.999999Z");
+    }
+
+    #[test]
+    fn aud_5_1_the_period_is_the_utc_day_of_the_record_time() {
+        let period_at = |nanoseconds| period(UtcTimestamp::from_unix_nanoseconds(nanoseconds));
+        assert_eq!(period_at(1_795_867_203_100_000_999), "2026-11-28");
+        assert_eq!(period_at(1_795_910_399_999_999_999), "2026-11-28");
+        assert_eq!(period_at(1_795_910_400_000_000_000), "2026-11-29");
+        assert_eq!(period_at(-1), "1969-12-31");
     }
 }

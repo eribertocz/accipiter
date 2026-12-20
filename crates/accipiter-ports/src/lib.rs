@@ -41,10 +41,11 @@ mod storage;
 
 pub use audit::{
     AdminAction, Asked, AuditError, AuditEvent, AuditRange, AuditRead, AuditReadError, AuditReader,
-    AuditTrail, AuditWait, CancelledBy, Discrepancy, DiscrepancyKind, Form, MinePage, MineRequest,
-    OutcomeStatus, PAGE_LIMIT_DEFAULT, PAGE_LIMIT_MAX, PageLimit, PageRequest, Pinned, Plan,
-    ReadAction, RecordPosition, RecordedIdentity, RecordedUser, RequestContext, RequestEnd,
-    RequestStart, ResultSummary, SearchFilter, SearchPage, SearchRequest, SessionEnd, Status,
+    AuditTrail, AuditWait, CancelledBy, Discrepancy, DiscrepancyKind, Form, GroupedRejection,
+    MinePage, MineRequest, OutcomeStatus, PAGE_LIMIT_DEFAULT, PAGE_LIMIT_MAX, PageLimit,
+    PageRequest, Pinned, Plan, ReadAction, RecordPosition, RecordedIdentity, RecordedUser,
+    RejectionOrigin, RequestContext, RequestEnd, RequestStart, ResultSummary, SealedContent,
+    SearchFilter, SearchPage, SearchRequest, SecurityContext, SecurityRecord, SessionEnd, Status,
     SystemAction, SystemEvent, SystemWait, USAGE_DAYS_MAX, UsageCounts, UsageDays, UsageEntry,
     UtcDay, Verification, parse_instant,
 };
@@ -77,8 +78,8 @@ pub use port_future::PortFuture;
 pub use private_directory::{DirectoryNotPrivate, PrivateDirectoryCheck};
 pub use publication::{
     AdoptedPublication, AdoptedPublications, AdoptionEntry, AdoptionLookupError, CatalogDocuments,
-    ListedPublication, ManifestId, PublicationManifest, PublicationState, PublishedCatalog,
-    PublishedTable,
+    ListedPublication, ManifestId, PersonalColumns, PublicationManifest, PublicationState,
+    PublishedCatalog, PublishedTable,
 };
 pub use randomness::{Randomness, RandomnessError, SeededRandomness, SystemRandomness};
 pub use readiness::ReadinessProbe;

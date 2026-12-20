@@ -1,16 +1,19 @@
 //! The events the other crates hand the audit component (AUD-1.5, AUD-2.1).
 //!
 //! Every field is a name, an identifier, a count or a code. None can hold a token, a whole
-//! ticket, a credential, a key, the SQL or a value (AUD-1.4, AUD-3.3): no filter is recorded in
-//! 0.3.0 (decision 0087), and the identity keeps the names of the attributes, never their values (AUD-3.5).
-//! The one exception is the filter of a read of the audit log, which the `audit_read` record
-//! keeps (AUD-2.4): names, instants, codes and the user filtered on, never a data value.
+//! ticket, a credential, a key or the SQL (AUD-1.4, AUD-3.3), and the identity keeps the names of
+//! the attributes, never their values (AUD-4.3). The one exception is the [`SealedContent`] of a
+//! start record, with the values of the request and of the security context, which the audit
+//! component writes only encrypted (AUD-3.2, AUD-5).
+//! The filter of a read of the audit log is kept in its `audit_read` record (AUD-2.4): names,
+//! instants, codes and the user filtered on, never a data value.
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
 
+use super::{SealedContent, SecurityRecord};
 use crate::{Identity, UserType};
 use accipiter_contracts::common::{Door, Lane};
 use accipiter_contracts::documents::audit_record::Purpose;
@@ -48,6 +51,8 @@ pub enum AuditEvent {
     },
     /// A `system` event. The start-up record is written by the component itself.
     System(SystemEvent),
+    /// A `security` event, not the outcome of one request (AUD-2.1, AUD-2.2).
+    Security(SecurityRecord),
     /// A read of the audit log, recorded before it is delivered (AUD-2.4).
     AuditRead(AuditRead),
     /// The `system` record of an expiry (AUD-9.5, AUD-9.9): `asked.action = "audit_expired"`.
@@ -184,8 +189,9 @@ pub enum Form {
     Sql,
 }
 
-/// What was asked, by names only (AUD-3.1, AUD-3.5); in 0.3.0 no filter is recorded (decision
-/// 0087).
+/// What was asked, by names only (AUD-3.1, AUD-3.5). `asked.filters` is not recorded yet: its
+/// members need a function of the compiler that reads the filter expression, which Accipiter
+/// never parses itself (PRI-5, AUD-4.1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Asked {
     /// The names of the metrics.
@@ -222,6 +228,9 @@ pub struct RequestStart {
     pub asked: Option<Asked>,
     /// The plan.
     pub plan: Option<Plan>,
+    /// What the sealed part holds, encrypted when the record is written (AUD-3.2, AUD-5.2b);
+    /// `None` when there is nothing to seal.
+    pub sealed: Option<SealedContent>,
 }
 
 /// Who cancelled a cancelled request (REC-12.2).

@@ -22,7 +22,7 @@ use std::sync::Arc;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use accipiter_audit::AuditLog;
+use accipiter_audit::{AuditLog, MasterKey, Sealing};
 use accipiter_core::interfaces::CurrentPublication;
 use accipiter_core::{Components, DataComponents, QueryPath, RequestPath};
 use accipiter_door_api::{
@@ -226,12 +226,11 @@ fn query_path(root: &Path, example: &[u8], program: PathBuf) -> QueryPath {
     let (adoptions, publications) = lake::publish_and_adopt(root, places.durable(), &data, example);
     let registry = registry(places, &publications);
     let sessions = sessions(places, &publications, adoptions, &registry);
-    let audit = AuditLog::new(
-        places.durable(),
-        SystemClock::new(),
-        &SystemRandomness::new(),
-    )
-    .unwrap();
+    let sealing = Sealing::new(
+        MasterKey::new([0x5a; 32]),
+        Arc::new(SystemRandomness::new()),
+    );
+    let audit = AuditLog::new(places.durable(), SystemClock::new(), sealing).unwrap();
     block_on(audit.start()).unwrap();
     let signer = ReceiptSigner::new(
         ReceiptKey::from_pkcs8(&RECEIPT_KEY).unwrap(),

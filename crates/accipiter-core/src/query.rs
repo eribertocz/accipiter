@@ -110,6 +110,9 @@ pub struct Received {
     pub received_at: UtcTimestamp,
     /// The time of each stage that started.
     timings: StageTimings,
+    /// The network address the door gave at stage 2, by which the rejections of the per-minute
+    /// limits are grouped (AUD-2.3).
+    origin: std::sync::OnceLock<std::net::IpAddr>,
 }
 
 /// The data request path of the core.
@@ -151,6 +154,7 @@ impl QueryPath {
             purpose,
             received_at: self.components.clock.now_utc(),
             timings: StageTimings::default(),
+            origin: std::sync::OnceLock::new(),
         }
     }
 

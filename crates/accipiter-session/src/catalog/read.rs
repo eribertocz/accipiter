@@ -1,16 +1,17 @@
 //! Reading a publication from the Mergus catalog: the pointer, the manifest it names, checked
-//! against its contract, and the catalog documents the manifest names (SES-6.2, SES-6.6).
+//! against its contract, and the catalog documents the manifest names (SES-6.2, SES-6.6). The
+//! personal columns of its tables are kept for the masking of the audit log (AUD-4.5).
 
 use accipiter_contracts::Timestamp;
 use accipiter_ports::{
-    AdoptedPublication, CatalogDocuments, ManifestId, ObjectKey, PublicationManifest,
-    PublishedTable, ReadOnlyStore, StoreError, UtcTimestamp,
+    AdoptedPublication, CatalogDocuments, ManifestId, ObjectKey, PersonalColumns,
+    PublicationManifest, PublishedTable, ReadOnlyStore, StoreError, UtcTimestamp,
 };
 use serde_json::Value;
 
 use super::keys::{self, DocumentKind, MergusEnvironment};
 use super::schema::{MANIFEST, POINTER, matches};
-use super::tables::{readable_until, tables};
+use super::tables::{personal_columns, readable_until, tables};
 use crate::failure::AdoptionFailure;
 
 /// A publication read whole from the Mergus catalog, not yet adopted.
@@ -26,6 +27,8 @@ pub struct Publication {
     pub readable_until: UtcTimestamp,
     /// Its tables, as the manifest states them (MG-REQ-0253, EXD-4).
     pub tables: Vec<PublishedTable>,
+    /// The personal columns its tables declare in their member `pii` (MG-REQ-1037, AUD-4.5).
+    pub personal_columns: PersonalColumns,
 }
 
 impl Publication {
@@ -50,6 +53,7 @@ impl Publication {
     pub fn adopted(&self, adopted_at: UtcTimestamp) -> AdoptedPublication {
         AdoptedPublication::new(self.manifest_id.clone(), adopted_at, self.catalog.clone())
             .with_manifest(self.manifest())
+            .with_personal_columns(self.personal_columns.clone())
     }
 }
 
@@ -60,6 +64,7 @@ struct ManifestContents {
     published_at: Timestamp,
     readable_until: UtcTimestamp,
     tables: Vec<PublishedTable>,
+    personal_columns: PersonalColumns,
 }
 
 /// Reads the publication the pointer of `environment` names from `catalog`: the pointer, then
@@ -125,6 +130,7 @@ pub async fn read_manifest<R: ReadOnlyStore + ?Sized>(
         published_at: contents.published_at,
         readable_until: contents.readable_until,
         tables: contents.tables,
+        personal_columns: contents.personal_columns,
     })
 }
 
@@ -177,6 +183,7 @@ fn manifest_contents(
             .ok_or_else(invalid)?,
         readable_until: readable_until(&manifest).ok_or_else(invalid)?,
         tables: tables(&manifest).ok_or_else(invalid)?,
+        personal_columns: personal_columns(&manifest).ok_or_else(invalid)?,
     })
 }
 
@@ -192,4 +199,25 @@ fn text<'a>(value: &'a Value, path: &[&str]) -> Option<&'a str> {
     path.iter()
         .try_fold(value, |value, member| value.get(member))
         .and_then(Value::as_str)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn aud_4_10_an_adopted_publication_carries_the_personal_columns_of_its_manifest() {
+        let mut columns = PersonalColumns::new();
+        columns.add_table("gold.orders", ["email".to_owned()]);
+        let publication = Publication {
+            manifest_id: ManifestId::new("00f067aa0ba902b7a3ce929d0e0e4736").unwrap(),
+            catalog: CatalogDocuments::new(b"schema".to_vec(), b"state".to_vec()),
+            published_at: Timestamp::try_from("2026-11-29T12:00:00.000Z".to_owned()).unwrap(),
+            readable_until: UtcTimestamp::from_unix_nanoseconds(0),
+            tables: Vec::new(),
+            personal_columns: columns.clone(),
+        };
+        let adopted = publication.adopted(UtcTimestamp::from_unix_nanoseconds(7));
+        assert_eq!(adopted.personal_columns(), Some(&columns));
+    }
 }

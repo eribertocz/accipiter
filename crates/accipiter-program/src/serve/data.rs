@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use accipiter_audit::{AuditLog, GroupCommit, Sealer, SystemWait};
+use accipiter_audit::{AuditLog, GroupCommit, MasterKey, Sealer, Sealing, SystemWait};
 use accipiter_core::interfaces::{
     ActiveModels, AuditTrail, CurrentPublication, Executor, PortFuture, ReadinessProbe,
     ReceiptIssuer,
@@ -33,7 +33,9 @@ use accipiter_ports::{ModelVersions, TimeZoneNames, TimeZonesUnavailable};
 use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner};
 use accipiter_semantic::{DurableModelRegistry, SecondApprover, SemanticCompiler};
 use accipiter_session::{AdoptionList, Publications};
-use accipiter_storage::places::{Place, Places};
+use accipiter_storage::places::{
+    AuditProtection, Place, Places, check_single_replica, probe_conditional_writes,
+};
 use accipiter_storage::receipts::DurableReceipts;
 use accipiter_storage::requests::DurableRequestStatuses;
 use accipiter_storage::secrets::SecretsDirectory;
@@ -93,6 +95,41 @@ pub fn worker_program(main: &Path) -> Result<PathBuf, ServeFailure> {
     } else {
         Err(ServeFailure::WorkerMissing)
     }
+}
+
+/// Opens the places of `startup`, kept for as long as the program runs (OPS-1.2): the check that
+/// a local place serves one replica (OPS-2.9), the places with the lock of each local one
+/// (OPS-2.1, OPS-2.9), the probe of conditional writes (OPS-2.3), then the start-up log line of
+/// the protection of the audit log (OPS-2.13).
+///
+/// # Errors
+///
+/// [`ServeFailure::Storage`] with the code of the first check that fails.
+pub async fn open_places(
+    startup: &StartupSettings,
+    secrets: &SecretsDirectory,
+) -> Result<&'static Places, ServeFailure> {
+    check_single_replica(&startup.storage, startup.expected_replicas)?;
+    let places = Places::open(&startup.storage, secrets, Arc::new(SystemClock::new())).await?;
+    probe_conditional_writes(
+        places.durable(),
+        &SystemClock::new(),
+        &SystemRandomness::new(),
+    )
+    .await?;
+    log_audit_protection(AuditProtection::of(&startup.storage));
+    Ok(Box::leak(Box::new(places)))
+}
+
+/// Writes the start-up log line of the protection of the audit log: its name and what it guards
+/// against (OPS-2.13).
+pub fn log_audit_protection(protection: AuditProtection) {
+    tracing::info!(
+        audit_protection = protection.name(),
+        "audit log protection {}: {}",
+        protection.name(),
+        protection.guards_against()
+    );
 }
 
 /// The components of the data request path over `inputs`, and the sealer of the audit log,
@@ -227,24 +264,46 @@ async fn signers(
     Ok((receipts, keys, sealer))
 }
 
-/// The audit log of `inputs`, started, and forwarded to the security system when
-/// `[audit.forward]` is configured (AUD-8.6).
+/// What the audit log seals with: the master key of `audit.sealed_key`, read from `secrets` as an
+/// encryption key of exactly 32 bytes, and the randomness of the system (AUD-5.2a, OPS-4.1a,
+/// ENG-4.2).
 ///
 /// # Errors
 ///
-/// [`ServeFailure`] when the log or its forwarding cannot start.
+/// [`ServeFailure::SecretInvalid`] when the secret is missing or is not 32 bytes, which stops the
+/// start with `ACC_OPS_SECRET_INVALID` naming no content (AUD-5.2a).
+pub(super) fn audit_sealing(
+    secrets: &SecretsDirectory,
+    startup: &StartupSettings,
+) -> Result<Sealing, ServeFailure> {
+    let key = secrets
+        .encryption_key(&startup.audit_sealed_key)
+        .map_err(|error| failure(&error))?;
+    let master = MasterKey::from_bytes(key.as_bytes()).ok_or(ServeFailure::SecretInvalid)?;
+    Ok(Sealing::new(master, Arc::new(SystemRandomness::new())))
+}
+
+/// The audit log of `inputs`, started with its group commit and its master key (AUD-5.2a,
+/// AUD-6.3), and forwarded to the security system when `[audit.forward]` is configured
+/// (AUD-8.6).
+///
+/// # Errors
+///
+/// [`ServeFailure::SecretInvalid`] when the master key cannot be read, and [`ServeFailure`]
+/// when the log or its forwarding cannot start.
 async fn forwarded_audit(
     inputs: &DataInputs<'_>,
 ) -> Result<Arc<AuditLog<&'static Place, SystemClock>>, ServeFailure> {
+    let sealing = audit_sealing(inputs.secrets, inputs.startup)?;
     let durable = inputs.places.durable();
-    let audit = started_audit_with(durable, inputs.startup.audit_group_commit).await?;
+    let audit = started_audit_with(durable, inputs.startup.audit_group_commit, sealing).await?;
     let settings = inputs.startup.audit_forward.as_ref();
     super::forward::start_forwarding(settings, inputs.secrets, &audit)?;
     Ok(audit)
 }
 
-/// The audit log over the durable place `durable`, with the default group commit, once its
-/// start-up record is confirmed (AUD-1.2).
+/// The audit log over the durable place `durable`, with the default group commit, sealing with
+/// `sealing`, once its start-up record is confirmed (AUD-1.2).
 ///
 /// # Errors
 ///
@@ -252,12 +311,14 @@ async fn forwarded_audit(
 #[cfg(test)]
 pub(super) async fn started_audit(
     durable: &'static Place,
+    sealing: Sealing,
 ) -> Result<Arc<AuditLog<&'static Place, SystemClock>>, ServeFailure> {
-    started_audit_with(durable, GroupCommit::default()).await
+    started_audit_with(durable, GroupCommit::default(), sealing).await
 }
 
 /// The audit log over the durable place `durable`, writing in groups as `settings` states
-/// (AUD-6.3, AUD-6.6), once its start-up record is confirmed (AUD-1.2).
+/// (AUD-6.3, AUD-6.6) and sealing with `sealing` (AUD-5), once its start-up record is confirmed
+/// (AUD-1.2).
 ///
 /// # Errors
 ///
@@ -265,12 +326,13 @@ pub(super) async fn started_audit(
 async fn started_audit_with(
     durable: &'static Place,
     settings: GroupCommit,
+    sealing: Sealing,
 ) -> Result<Arc<AuditLog<&'static Place, SystemClock>>, ServeFailure> {
     let audit = AuditLog::with_group_commit(
         durable,
         SystemClock::new(),
         SystemWait::new(),
-        &SystemRandomness::new(),
+        sealing,
         settings,
     )
     .map(Arc::new)

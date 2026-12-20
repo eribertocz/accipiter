@@ -94,6 +94,7 @@ signing_key = "secret:accipiter_session_key"
 
 [audit]
 retention_days = 1825
+sealed_key = "secret:accipiter_audit_master_key"
 
 [limits.defaults]
 timeout_seconds = 30
@@ -153,6 +154,7 @@ The secrets directory holds one file per secret, named as the configuration name
 | `mergus_catalog_read` | `mergus.credentials` | S3 credentials of the Mergus catalog |
 | `accipiter_receipt_key` | `receipts.signing_key` | An Ed25519 private key in PKCS#8 PEM |
 | `accipiter_session_key` | `sessions.signing_key` | An Ed25519 private key in PKCS#8 PEM, another key than the receipt key (OPS-4.3) |
+| `accipiter_audit_master_key` | `audit.sealed_key` | 32 random bytes in base64url without padding: the master key of the sealed part of the audit log; any other length stops the start with `ACC_OPS_SECRET_INVALID` (AUD-5.2a) |
 | `accipiter_tls_key` | `doors.api.tls.private_key`, only with `mode = "direct"` | One private key in PEM (PKCS#8 `-----BEGIN PRIVATE KEY-----`, or the PKCS#1 or SEC1 forms) that matches the certificate (API-2.2) |
 
 Each use has its own key, all different (OPS-4.3). At start-up Accipiter compares the keys it
@@ -161,6 +163,12 @@ the two configuration keys (OPS-4.3a). One way to create a signing key:
 
 ```sh
 openssl genpkey -algorithm ed25519 -out /run/secrets/accipiter/accipiter_receipt_key
+```
+
+One way to create the master key of the audit log:
+
+```sh
+openssl rand 32 | basenc --base64url | tr -d '=\n' > /run/secrets/accipiter/accipiter_audit_master_key
 ```
 
 Accipiter does not start if the directory or a file in it is readable by other system users

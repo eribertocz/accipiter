@@ -20,7 +20,7 @@ use std::time::Duration;
 use accipiter_contracts::Timestamp;
 use accipiter_core::interfaces::{CatalogDocuments, ManifestId, PublicationState};
 use accipiter_core::{IssuerId, Subject, SystemClock, UtcTimestamp};
-use accipiter_ports::{Administrator, ModelRegistry, PublishedTable};
+use accipiter_ports::{Administrator, ModelRegistry, PersonalColumns, PublishedTable};
 use accipiter_semantic::{DurableModelRegistry, SecondApprover};
 use accipiter_session::{Publication, Publications};
 use accipiter_storage::places::Places;
@@ -29,6 +29,8 @@ use serde_json::Value;
 
 use super::super::*;
 use super::configuration;
+
+mod replicas;
 
 /// The Menura commit of TEC-3.
 const MENURA_COMMIT: &str = "7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b";
@@ -110,6 +112,7 @@ fn publications(model: &Path, database: &Path) -> Arc<Publications> {
         published_at: Timestamp::try_from("2026-11-28T06:00:00Z".to_owned()).unwrap(),
         readable_until: UtcTimestamp::from_unix_nanoseconds(i128::from(i64::MAX)),
         tables: vec![table("shop.orders"), table("shop.customers")],
+        personal_columns: PersonalColumns::new(),
     };
     let publications = Publications::new();
     publications.adopt(publication, UtcTimestamp::from_unix_nanoseconds(0));
@@ -496,61 +499,6 @@ fn ops_1_2_a_replica_keeps_nothing_on_disk_outside_the_declared_places() {
     }
     replica.stop();
     assert_eq!(files_outside_places(&root), before);
-}
-
-#[test]
-fn ops_1_3_two_replicas_over_the_same_stores_serve_any_request() {
-    let Some((configuration, publications, worker)) = serving("two-replicas") else {
-        return;
-    };
-    let durable = configuration
-        .secrets_directory
-        .as_ref()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("durable");
-    let mut other = super::configuration("two-replicas-other", DEVELOPMENT);
-    other.startup = configuration.startup.clone();
-    other.secrets_directory = configuration.secrets_directory.clone();
-    let first = Replica::start(configuration, publications.clone(), worker.clone());
-    let second = Replica::start(other, publications, worker);
-    let token = token(first.address, "analyst-1");
-    let (status, headers, _) = post(
-        first.address,
-        "/v1/query",
-        Some(&token),
-        &QUESTION.replace("FORMAT", "arrow"),
-    );
-    assert!(status.ends_with("200 OK"), "{status}");
-    let request_id = header(&headers, "accipiter-request-id").unwrap().to_owned();
-    // Each replica in development mode has its own test issuer key (IDN-12.5): the same user
-    // takes a token of the other replica.
-    let token = self::token(second.address, "analyst-1");
-    let (status, _, receipt) = exchange(
-        second.address,
-        &format!(
-            "GET /v1/receipts/{request_id} HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer {token}\r\n\
-             Connection: close\r\n\r\n"
-        ),
-    );
-    assert!(
-        status.ends_with("200 OK"),
-        "the other replica gives the receipt: {status}"
-    );
-    assert!(verifies(&String::from_utf8(receipt).unwrap()));
-    let (status, _, body) = post(
-        second.address,
-        "/v1/query",
-        Some(&token),
-        &QUESTION.replace("FORMAT", "json"),
-    );
-    assert!(status.ends_with("200 OK"), "{status}");
-    let document: Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(total(&document), 22);
-    first.stop();
-    second.stop();
-    assert_eq!(audit_records(&durable, &request_id).len(), 2);
 }
 
 #[test]

@@ -1,5 +1,5 @@
 //! Reading a chain back from the durable place, group by group, with its links checked
-//! (AUD-6.2, AUD-6.5).
+//! (AUD-6.2, AUD-6.5). The sealed part of a record is never returned (AUD-5.3).
 
 use serde_json::{Map, Value};
 
@@ -24,7 +24,10 @@ pub enum ChainReadFailure {
 
 /// Every record of the chain `chain_id` in `store`, in order of sequence numbers. Each object is
 /// a group, or a single record of 0.3.0 or 0.4.0 read as a group of one (AUD-6.5); each must
-/// sit at the key of its first record and continue the chain without a gap (AUD-6.2).
+/// sit at the key of its first record and continue the chain without a gap (AUD-6.2). The hashes
+/// are checked on the records as stored, which cover the ciphertext of their sealed part
+/// (AUD-5.4); the records are returned without their member `sealed`, which only the repeat
+/// function decrypts (AUD-5.3).
 ///
 /// # Errors
 ///
@@ -55,7 +58,10 @@ pub async fn read_chain<S: ObjectStore + ?Sized>(
             .ok_or(ChainReadFailure::Unavailable)?;
         let group = group::records_of(&stored.bytes).ok_or_else(broken)?;
         position = group::follow_all(&group, chain_id, &position).ok_or_else(broken)?;
-        records.extend(group);
+        records.extend(group.into_iter().map(|mut record| {
+            record.remove("sealed");
+            record
+        }));
     }
     Ok(records)
 }

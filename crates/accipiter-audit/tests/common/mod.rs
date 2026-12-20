@@ -15,8 +15,8 @@ use std::task::{Poll, Waker};
 use std::time::Duration;
 
 use accipiter_audit::{
-    AuditEvent, AuditLog, GroupCommit, RecordedIdentity, RequestContext, RequestStart, Status,
-    SystemAction, SystemEvent,
+    AuditEvent, AuditLog, GroupCommit, MasterKey, RecordedIdentity, RequestContext, RequestStart,
+    SealedContent, Sealing, SecurityContext, Status, SystemAction, SystemEvent,
 };
 use accipiter_contracts::RequestId;
 use accipiter_contracts::canonical::canonical_json;
@@ -27,6 +27,7 @@ use accipiter_ports::{
     ObjectEntry, ObjectKey, ObjectStore, PortFuture, Scope, SeededRandomness, StoreError,
     StoredObject, Subject, TestClock, UserType, UtcTimestamp, Version,
 };
+use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use aws_lc_rs::digest::{SHA256, digest};
 use serde_json::{Map, Value};
 
@@ -148,11 +149,26 @@ pub struct MemoryStore {
 }
 
 impl MemoryStore {
+    /// The stored objects but the period keys, in key order.
     pub fn stored(&self) -> Vec<(ObjectKey, Vec<u8>)> {
+        let keys = ObjectKey::new("audit-keys").unwrap();
         self.objects
             .lock()
             .unwrap()
             .iter()
+            .filter(|(key, _)| !key.is_under(&keys))
+            .map(|(key, bytes)| (key.clone(), bytes.clone()))
+            .collect()
+    }
+
+    /// The stored period keys, `audit-keys/...`, in key order (AUD-5.2a).
+    pub fn period_keys(&self) -> Vec<(ObjectKey, Vec<u8>)> {
+        let keys = ObjectKey::new("audit-keys").unwrap();
+        self.objects
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(key, _)| key.is_under(&keys))
             .map(|(key, bytes)| (key.clone(), bytes.clone()))
             .collect()
     }
@@ -297,18 +313,22 @@ pub struct Bench {
     pub log: Arc<TestLog>,
 }
 
+/// The invented master key of the tests (AUD-5.2a).
+pub const MASTER: [u8; 32] = [0x5a; 32];
+
+/// Sealing with [`MASTER`] and a randomness seeded with `seed`.
+pub fn sealing(seed: u64) -> Sealing {
+    Sealing::new(
+        MasterKey::new(MASTER),
+        Arc::new(SeededRandomness::new(seed)),
+    )
+}
+
 /// A log over a new store, at [`NOW`], with the group commit of `settings`.
 pub fn bench(settings: GroupCommit) -> Bench {
     let store = Arc::new(MemoryStore::default());
     let time = Arc::new(TestTime::new());
-    let log = AuditLog::with_group_commit(
-        Shared(Arc::clone(&store), Time(Arc::clone(&time))),
-        Time(Arc::clone(&time)),
-        Time(Arc::clone(&time)),
-        &SeededRandomness::new(7),
-        settings,
-    )
-    .unwrap();
+    let log = log_over(&store, &time, 7, settings);
     Bench {
         store,
         time,
@@ -316,18 +336,32 @@ pub fn bench(settings: GroupCommit) -> Bench {
     }
 }
 
-/// A log of a new replica, with the chain drawn from `seed`, over `store` at the instants of
-/// `time`, whose groups leave as soon as nothing is in flight.
-pub fn replica_log(store: &Arc<MemoryStore>, time: &Arc<TestTime>, seed: u64) -> Arc<TestLog> {
-    let log = AuditLog::with_group_commit(
+/// A log over `store` at the time `time`, its randomness seeded with `seed`.
+pub fn log_over(
+    store: &Arc<MemoryStore>,
+    time: &Arc<TestTime>,
+    seed: u64,
+    settings: GroupCommit,
+) -> TestLog {
+    AuditLog::with_group_commit(
         Shared(Arc::clone(store), Time(Arc::clone(time))),
         Time(Arc::clone(time)),
         Time(Arc::clone(time)),
-        &SeededRandomness::new(seed),
-        GroupCommit::new(0, 256, 2_000).unwrap(),
+        sealing(seed),
+        settings,
     )
-    .unwrap();
-    Arc::new(log)
+    .unwrap()
+}
+
+/// A log of a new replica, with the chain drawn from `seed`, over `store` at the instants of
+/// `time`, whose groups leave as soon as nothing is in flight.
+pub fn replica_log(store: &Arc<MemoryStore>, time: &Arc<TestTime>, seed: u64) -> Arc<TestLog> {
+    Arc::new(log_over(
+        store,
+        time,
+        seed,
+        GroupCommit::new(0, 256, 2_000).unwrap(),
+    ))
 }
 
 /// A new clock and its waits, at [`NOW`].
@@ -388,7 +422,94 @@ pub fn start(number: u16) -> AuditEvent {
         pinned: None,
         asked: None,
         plan: None,
+        sealed: None,
     })
+}
+
+/// An invented request with a filter value and a session ticket.
+pub fn request() -> accipiter_contracts::documents::request::Request {
+    accipiter_contracts::read_value(&serde_json::json!({
+        "contract": "accipiter.request",
+        "contract_version": "1.0.0",
+        "query": {"metrics": ["revenue"], "where": "orders.zone = 'filter-value-south-4410'"},
+        "session": "ticket-value-never-stored.payload.signature"
+    }))
+    .unwrap()
+}
+
+/// A start record of request `number` with its sealed content (AUD-3.2).
+pub fn sealed_start(number: u16) -> AuditEvent {
+    let content = SealedContent::new(&request(), SecurityContext::of(&identity())).unwrap();
+    AuditEvent::RequestStart(RequestStart {
+        context: context(number),
+        pinned: None,
+        asked: None,
+        plan: None,
+        sealed: Some(content),
+    })
+}
+
+/// Standard base64 with padding, decoded (RFC 4648, section 4).
+pub fn base64_decode(text: &str) -> Vec<u8> {
+    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut bytes = Vec::new();
+    let (mut bits, mut count) = (0_u32, 0_u32);
+    for symbol in text.trim_end_matches('=').bytes() {
+        let position = ALPHABET.iter().position(|c| *c == symbol).unwrap();
+        let value = u32::try_from(position).unwrap();
+        bits = (bits << 6) | value;
+        count += 6;
+        if count >= 8 {
+            count -= 8;
+            bytes.push(u8::try_from((bits >> count) & 0xff).unwrap());
+            bits &= (1 << count) - 1;
+        }
+    }
+    bytes
+}
+
+/// AES-256-GCM decryption of `ciphertext` with `key`, `nonce` and `associated`; `None` when it
+/// does not decrypt.
+pub fn decrypt(key: &[u8], nonce: &str, ciphertext: &str, associated: &str) -> Option<Vec<u8>> {
+    let nonce: [u8; 12] = base64_decode(nonce).try_into().unwrap();
+    let mut in_out = base64_decode(ciphertext);
+    let key = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key).unwrap());
+    let clear = key
+        .open_in_place(
+            Nonce::assume_unique_for_key(nonce),
+            Aad::from(associated.as_bytes()),
+            &mut in_out,
+        )
+        .ok()?;
+    Some(clear.to_vec())
+}
+
+/// The key of `period` stored in `store`, unwrapped with [`MASTER`] (AUD-5.2a).
+pub fn period_key(store: &MemoryStore, period: &str) -> Vec<u8> {
+    let key = ObjectKey::new(&format!("audit-keys/{period}.json")).unwrap();
+    let bytes = store.objects.lock().unwrap()[&key].clone();
+    let document: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(document["period"], period);
+    decrypt(
+        &MASTER,
+        document["nonce"].as_str().unwrap(),
+        document["wrapped"].as_str().unwrap(),
+        &format!("accipiter.audit_period_key:{period}"),
+    )
+    .unwrap()
+}
+
+/// The clear content of the sealed part of `record`, decrypted with `key` as if it were the
+/// record `<chain_id>:<seq>` named `name`; `None` when it does not decrypt (AUD-5.2b).
+pub fn open_sealed(key: &[u8], record: &Map<String, Value>, name: &str) -> Option<Value> {
+    let sealed = &record["sealed"];
+    let clear = decrypt(
+        key,
+        sealed["nonce"].as_str().unwrap(),
+        sealed["ciphertext"].as_str().unwrap(),
+        name,
+    )?;
+    Some(serde_json::from_slice(&clear).unwrap())
 }
 
 pub fn shutdown() -> AuditEvent {

@@ -21,6 +21,7 @@ use accipiter_ports::{
 use accipiter_ports::{
     CancelledBy, FoundStatus, Ownership, RequestOwner, RequestStatus, RequestStatuses,
 };
+use accipiter_ports::{DroppedScope, GroupedRejection, Scope, SecurityEvent};
 use arrow::array::{Array, Int64Array, RecordBatch};
 use arrow::datatypes::DataType;
 
@@ -43,6 +44,14 @@ impl TokenValidator for TestValidator {
             Ok(ValidatedIdentity {
                 identity: identity(),
                 events: Vec::new(),
+            })
+        } else if token.expose() == "ceiling" {
+            Ok(ValidatedIdentity {
+                identity: identity(),
+                events: vec![
+                    SecurityEvent::ScopeAboveCeiling(DroppedScope::Service(Scope::Admin)),
+                    SecurityEvent::ScopeAboveCeiling(DroppedScope::Foreign),
+                ],
             })
         } else if token.expose() == "admin" {
             Ok(ValidatedIdentity {
@@ -307,6 +316,8 @@ pub struct TestAudit {
     pub unavailable: AtomicBool,
     /// Unavailable from the first end record of a started request on.
     pub unavailable_at_end: AtomicBool,
+    /// The rejections counted per origin and minute (AUD-2.3).
+    pub grouped: Mutex<Vec<GroupedRejection>>,
 }
 
 impl TestAudit {
@@ -364,6 +375,11 @@ impl AuditTrail for TestAudit {
             })
         };
         Box::pin(async move { outcome })
+    }
+
+    fn count_rejection<'a>(&'a self, rejection: &'a GroupedRejection) -> PortFuture<'a, ()> {
+        self.grouped.lock().unwrap().push(rejection.clone());
+        Box::pin(std::future::ready(()))
     }
 }
 

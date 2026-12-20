@@ -18,9 +18,19 @@
 //! [`AuditDestination`], in order and at least once (AUD-8.6 to AUD-8.9).
 //!
 //! An event carries names, identifiers and counts only: it has no field for a token, a ticket,
-//! a credential, a key, the SQL or a value (AUD-1.4, AUD-3.3).
+//! a credential, a key or the SQL (AUD-1.4, AUD-3.3). The values of a request and of its security
+//! context are written only in the sealed part of its start record (AUD-3.2), encrypted with
+//! AES-256-GCM under the key of its period, a UTC day (AUD-5.1). Period keys are drawn from the
+//! randomness port, wrapped with the master key `audit.sealed_key` ([`Sealing`]) and stored at
+//! `audit-keys/<period>.json` only if absent, so every replica uses the same key for a period
+//! (AUD-5.2a). The sealed part names its record, `<chain_id>:<seq>`, as associated data, and the
+//! hash of the record covers its ciphertext (AUD-5.2b, AUD-5.4). No reading function returns it
+//! (AUD-5.3).
 //!
-//! On an orderly shutdown, [`AuditLog::close`] writes the final record of the chain (AUD-6.4).
+//! Rejections by the brake and by the per-minute limits are counted per origin, code and UTC
+//! minute ([`AuditLog::count_rejection`]) and written as one record once the minute ends
+//! (AUD-2.3, module `floods`). On an orderly shutdown, [`AuditLog::close`] writes the minute in
+//! progress, then the final record of the chain (AUD-6.4).
 //! The [`Sealer`] stores the seals of every chain in the seals place (AUD-7, module `seal`).
 //!
 //! [`AuditReading`] reads the log for search, "my queries" and usage statistics (AUD-8.1a,
@@ -31,19 +41,23 @@
 
 #![forbid(unsafe_code)]
 
+mod base64;
 mod chain;
 mod confirmed;
 mod cursor;
 mod expiry;
 mod fields;
+mod floods;
 mod forward;
 mod group;
 mod log;
 mod monitor;
+mod period_keys;
 mod reader;
 mod reading;
 mod record;
 mod seal;
+mod sealing;
 mod search;
 mod settings;
 mod stored;
@@ -52,8 +66,9 @@ mod verify;
 mod writer;
 
 pub use accipiter_ports::{
-    AdminAction, Asked, AuditError, AuditEvent, AuditWait, CancelledBy, Form, Pinned, Plan,
-    RecordedIdentity, RequestContext, RequestEnd, RequestStart, ResultSummary, SessionEnd, Status,
+    AdminAction, Asked, AuditError, AuditEvent, AuditWait, CancelledBy, Form, GroupedRejection,
+    Pinned, Plan, RecordedIdentity, RejectionOrigin, RequestContext, RequestEnd, RequestStart,
+    ResultSummary, SealedContent, SecurityContext, SecurityRecord, SessionEnd, Status,
     SystemAction, SystemEvent, SystemWait,
 };
 pub use confirmed::{ConfirmedRecord, chains, records_after, search_json};
@@ -70,5 +85,6 @@ pub use seal::{
     KeySetRejected, SealKey, SealKeyRejected, SealKeySet, SealRound, SealSettings, Sealer,
     SealingMonitor, publish_seal_key,
 };
+pub use sealing::{KEY_LENGTH, MasterKey, Sealing};
 pub use settings::{CONFIRM_TIMEOUT_MS, GROUP_COMMIT_MS, GROUP_MAX_RECORDS, GroupCommit};
 pub use verify::verify_places;

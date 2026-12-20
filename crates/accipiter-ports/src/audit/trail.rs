@@ -2,7 +2,7 @@
 
 use std::num::NonZeroU64;
 
-use super::{AuditError, AuditEvent};
+use super::{AuditError, AuditEvent, GroupedRejection};
 use crate::{PortFuture, UtcTimestamp};
 
 /// Where a confirmed record is in the audit log: what the receipt links to (RCP-2.9).
@@ -30,4 +30,19 @@ pub trait AuditTrail: Send + Sync {
         &'a self,
         event: &'a AuditEvent,
     ) -> PortFuture<'a, Result<RecordPosition, AuditError>>;
+
+    /// Counts `rejection` in the record of its origin, code and UTC minute, written once that
+    /// minute ends (AUD-2.3). Nothing waits for that record: the request is already refused.
+    ///
+    /// By default it records the rejection alone, as an end record with its exact code
+    /// (AUD-2.2), for an audit trail that does not group.
+    fn count_rejection<'a>(&'a self, rejection: &'a GroupedRejection) -> PortFuture<'a, ()> {
+        Box::pin(async move {
+            let event = AuditEvent::Rejection {
+                context: rejection.context.clone(),
+                code: rejection.code,
+            };
+            let _ = self.record(&event).await;
+        })
+    }
 }

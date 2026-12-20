@@ -59,14 +59,18 @@ impl FailureBrake {
         Some(seconds.max(1))
     }
 
-    /// Counts one invalid token from `address` at `now`, against its network origin.
-    pub(crate) fn count_failure(&self, address: IpAddr, now: MonotonicInstant) {
+    /// Counts one invalid token from `address` at `now`, against its network origin, and answers
+    /// whether that origin becomes braked by it: it now has 20 invalid tokens in the window, so
+    /// its next request is braked (IDN-11.7). A braked origin is not counted, since the brake is
+    /// checked first, so each time an origin becomes braked is answered once (AUD-2.1).
+    pub(crate) fn count_failure(&self, address: IpAddr, now: MonotonicInstant) -> bool {
         let mut failures = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
         let recent = failures.push(NetworkOrigin::from(address), now);
         forget_expired(recent, now);
         while recent.len() > FAILURES_ALLOWED {
             recent.pop_front();
         }
+        recent.len() == FAILURES_ALLOWED
     }
 }
 
@@ -171,5 +175,17 @@ mod tests {
         let next = NetworkOrigin::from(IpAddr::from(0x0a00_0002_u32.to_be_bytes()));
         assert!(table.failures_mut(forgotten).is_none());
         assert!(table.failures_mut(next).is_some());
+    }
+
+    #[test]
+    fn aud_2_1_an_origin_becomes_braked_at_its_20th_failure_only() {
+        let brake = FailureBrake::default();
+        let became: Vec<bool> = (0..20)
+            .map(|attempt| brake.count_failure(ORIGIN, at(attempt)))
+            .collect();
+        assert_eq!(became.iter().filter(|became| **became).count(), 1);
+        assert!(became[19]);
+        assert!(brake.retry_after_seconds(ORIGIN, at(20)).is_some());
+        assert!(brake.count_failure(ORIGIN, at(60_000)), "a new braking");
     }
 }

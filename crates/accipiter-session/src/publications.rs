@@ -111,6 +111,7 @@ mod tests {
                 .unwrap(),
                 readable_until: at,
                 tables: Vec::new(),
+                personal_columns: accipiter_ports::PersonalColumns::new(),
             },
             at,
         );

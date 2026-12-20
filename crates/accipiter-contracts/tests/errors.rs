@@ -182,6 +182,7 @@ fn err_1_10_every_startup_code_does_not_start_and_has_the_message_of_the_table()
         assert_eq!(message, Some(code.message()), "{text}");
     }
     assert!(texts.contains("ACC_IDN_TRUST_BUNDLE_INVALID"));
+    assert!(texts.contains("ACC_OPS_LOCAL_PLACE_SHARED"));
 }
 
 /// The table also lists the codes of the version in work before they are variants (ERR-1.10).

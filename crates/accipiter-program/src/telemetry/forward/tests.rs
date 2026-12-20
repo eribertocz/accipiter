@@ -9,7 +9,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use accipiter_audit::{
-    AuditEvent, AuditLog, ForwardSettings, ForwardStatus, GroupCommit, RequestContext, search_json,
+    AuditEvent, AuditLog, ForwardSettings, ForwardStatus, GroupCommit, MasterKey, RequestContext,
+    Sealing, search_json,
 };
 use accipiter_contracts::RequestId;
 use accipiter_contracts::common::Door;
@@ -66,7 +67,10 @@ async fn started_log(store: &Memory, time: &Time, seed: u64) -> Arc<TestLog> {
         store.clone(),
         time.clone(),
         time.clone(),
-        &SeededRandomness::new(seed),
+        Sealing::new(
+            MasterKey::new([0x5a; 32]),
+            Arc::new(SeededRandomness::new(seed)),
+        ),
         GroupCommit::new(0, 256, CONFIRM_TIMEOUT_MS).unwrap(),
     )
     .unwrap();

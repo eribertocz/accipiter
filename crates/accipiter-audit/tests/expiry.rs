@@ -67,10 +67,11 @@ fn of_replica(places: &Places, replica: &Replica) -> (Expiry<Shared, Time>, Arc<
 }
 
 fn keys(places: &Places, prefix: &str) -> Vec<String> {
-    places
-        .durable
+    let durable = &places.durable;
+    durable
         .stored()
         .into_iter()
+        .chain(durable.period_keys())
         .map(|(key, _)| key.as_str().to_owned())
         .filter(|key| key.starts_with(prefix))
         .collect()

@@ -1,9 +1,10 @@
 //! What the request path, the executors and the receipt read of a manifest already checked
 //! against schema v1: the end of its rollback window and, per table, its logical name, where and
 //! how it is read, with its versions, its catalog, its freshness and its health (MG-REQ-0253 to
-//! MG-REQ-0259, EXD-4, RCP-2.3 to RCP-2.5a).
+//! MG-REQ-0259, EXD-4, RCP-2.3 to RCP-2.5a), and the personal columns each table declares in
+//! its member `pii` (MG-REQ-1037, AUD-4.5).
 
-use accipiter_ports::{PublishedCatalog, PublishedTable, UtcTimestamp};
+use accipiter_ports::{PersonalColumns, PublishedCatalog, PublishedTable, UtcTimestamp};
 use serde_json::Value;
 
 /// The tables of `manifest`, in its order, as it states them; `None` when one does not have the
@@ -16,6 +17,26 @@ pub(super) fn tables(manifest: &Value) -> Option<Vec<PublishedTable>> {
         .iter()
         .map(|table| table_of(table, &catalogs))
         .collect()
+}
+
+/// The personal columns of `manifest`: for each table, by its `physical`, every column its
+/// member `pii` lists, whatever its labels; a table without `pii` has none (MG-REQ-1037.1,
+/// AUD-4.5). `None` when a table does not have the form of schema v1.
+pub(super) fn personal_columns(manifest: &Value) -> Option<PersonalColumns> {
+    let mut columns = PersonalColumns::new();
+    for table in manifest.get("tables")?.as_array()? {
+        let physical = table.get("physical")?.as_str()?;
+        let listed = match table.get("pii") {
+            None => Vec::new(),
+            Some(entries) => entries
+                .as_array()?
+                .iter()
+                .map(|entry| entry.get("column")?.as_str().map(str::to_owned))
+                .collect::<Option<Vec<_>>>()?,
+        };
+        columns.add_table(physical, listed);
+    }
+    Some(columns)
 }
 
 /// The table `table`, with the entry of `catalogs` whose `location` is its own, when exactly one
@@ -187,6 +208,27 @@ mod tests {
                 health: "stale".to_owned(),
             }])
         );
+    }
+
+    #[test]
+    fn aud_4_5_every_column_of_pii_is_personal_whatever_its_labels() {
+        let manifest = json!({"catalogs": [], "tables": [
+            table("x", &json!({"physical": "gold.orders", "pii": [
+                {"column": "email", "labels": ["pii"]},
+                {"column": "tax_id", "labels": ["pseudonymized"]},
+                {"column": "\"Phone\"", "labels": ["pii", "pseudonymized"]}]})),
+            table("y", &json!({"physical": "gold.events"}))
+        ]});
+        let columns = personal_columns(&manifest).unwrap();
+        let orders: Vec<&str> = columns
+            .of_table("gold.orders")
+            .unwrap()
+            .iter()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(orders, ["\"Phone\"", "email", "tax_id"]);
+        assert!(columns.of_table("gold.events").unwrap().is_empty());
+        assert_eq!(columns.of_table("gold.other"), None);
     }
 
     #[test]
