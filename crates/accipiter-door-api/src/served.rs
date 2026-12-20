@@ -1,7 +1,7 @@
 //! The functions of a token that this version serves, rather than answering
 //! `ACC_NOT_YET_AVAILABLE` (API-2.11): the query, the status and the cancellation of a request,
-//! its receipt, the API description, the session routes and the administration of the model
-//! registry.
+//! its receipt, the API description, the session routes, the administration of the model
+//! registry and, from 0.5.0, the reads of the audit log.
 
 use crate::route::{Method, Route};
 
@@ -38,6 +38,14 @@ pub(crate) enum ServedFunction {
     ApproveModel,
     /// `POST /v1/admin/models/{version}/activate` (ADM-3.4).
     ActivateModel,
+    /// `POST /v1/audit/search` (AUD-8.1a).
+    SearchAudit,
+    /// `GET /v1/audit/mine` (AUD-8.2a).
+    MyQueries,
+    /// `POST /v1/audit/verify` (AUD-8.3a).
+    VerifyAudit,
+    /// `GET /v1/usage` (AUD-8.5a).
+    Usage,
 }
 
 impl ServedFunction {
@@ -59,6 +67,10 @@ impl ServedFunction {
             (Method::Post, "/v1/admin/models/{version}/propose") => Some(Self::ProposeModel),
             (Method::Post, "/v1/admin/models/{version}/approve") => Some(Self::ApproveModel),
             (Method::Post, "/v1/admin/models/{version}/activate") => Some(Self::ActivateModel),
+            (Method::Post, "/v1/audit/search") => Some(Self::SearchAudit),
+            (Method::Get, "/v1/audit/mine") => Some(Self::MyQueries),
+            (Method::Post, "/v1/audit/verify") => Some(Self::VerifyAudit),
+            (Method::Get, "/v1/usage") => Some(Self::Usage),
             _ => None,
         }
     }
@@ -72,6 +84,15 @@ impl ServedFunction {
                 | Self::SessionNews
                 | Self::RenewSession
                 | Self::CloseSession
+        )
+    }
+
+    /// Whether it is a read of the audit log, whose `audit_read` record the core writes
+    /// (AUD-2.4).
+    pub(crate) const fn is_audit_read(self) -> bool {
+        matches!(
+            self,
+            Self::SearchAudit | Self::MyQueries | Self::VerifyAudit | Self::Usage
         )
     }
 

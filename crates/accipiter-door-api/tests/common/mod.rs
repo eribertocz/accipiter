@@ -8,6 +8,7 @@
 )]
 
 mod data;
+mod reading;
 mod registry;
 mod sessions;
 

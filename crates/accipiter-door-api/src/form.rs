@@ -8,6 +8,17 @@ pub(crate) fn field_names(text: &str) -> impl Iterator<Item = String> + '_ {
         .map(|field| decode(field.split('=').next().unwrap_or_default()))
 }
 
+/// The decoded name and value of each field of `text`, in order. Empty fields are skipped; a
+/// field without `=` has an empty value.
+pub(crate) fn fields(text: &str) -> impl Iterator<Item = (String, String)> + '_ {
+    text.split('&')
+        .filter(|field| !field.is_empty())
+        .map(|field| {
+            let (name, value) = field.split_once('=').unwrap_or((field, ""));
+            (decode(name), decode(value))
+        })
+}
+
 /// Whether `query` has a field that `declared` does not name (API-2.5).
 pub(crate) fn has_unknown_field(query: Option<&str>, declared: &[&str]) -> bool {
     query.is_some_and(|query| field_names(query).any(|name| !declared.contains(&name.as_str())))
@@ -55,6 +66,18 @@ mod tests {
         assert!(!has_unknown_field(Some("page=2"), &["page"]));
         assert!(has_unknown_field(Some("page=2&session=abc"), &["page"]));
         assert!(has_unknown_field(Some("session=abc"), &[]));
+    }
+
+    #[test]
+    fn aud_8_2a_fields_are_decoded_with_their_values() {
+        let read: Vec<(String, String)> = fields("from=2026-11-28T00%3A00%3A00Z&&limit").collect();
+        assert_eq!(
+            read,
+            [
+                ("from".to_owned(), "2026-11-28T00:00:00Z".to_owned()),
+                ("limit".to_owned(), String::new()),
+            ]
+        );
     }
 
     #[test]

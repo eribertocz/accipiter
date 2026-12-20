@@ -403,6 +403,7 @@ pub struct Data {
     pub models: Arc<TestModels>,
     pub registry: Arc<super::TestRegistry>,
     pub audit: Arc<TestAudit>,
+    pub reader: Arc<super::reading::TestReader>,
     pub receipts: Arc<TestReceipts>,
     pub kept: Arc<MemoryReceipts>,
     pub statuses: Arc<MemoryStatuses>,
@@ -429,6 +430,7 @@ impl Data {
             UtcTimestamp::from_unix_nanoseconds(0),
             b"m".to_vec(),
         );
+        let audit = Arc::new(TestAudit::default());
         let data = Self {
             executor: Arc::new(TestExecutor {
                 behavior: Mutex::new(Behavior::Rows(vec![vec![1, 2], vec![3]])),
@@ -436,7 +438,8 @@ impl Data {
             }),
             models: Arc::new(TestModels(Mutex::new(ActiveModelState::Active(model)))),
             registry: Arc::new(super::TestRegistry::default()),
-            audit: Arc::new(TestAudit::default()),
+            reader: Arc::new(super::reading::TestReader::new(Arc::clone(&audit))),
+            audit,
             receipts: Arc::new(TestReceipts::default()),
             kept: Arc::new(MemoryReceipts::default()),
             statuses: Arc::new(MemoryStatuses::default()),
@@ -454,6 +457,7 @@ impl Data {
             executors: vec![data.executor.clone()],
             receipts: data.receipts.clone(),
             audit: data.audit.clone(),
+            audit_reader: data.reader.clone(),
             kept_receipts: data.kept.clone(),
             statuses: data.statuses.clone(),
             sessions: data.sessions.clone(),
