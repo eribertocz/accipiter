@@ -63,7 +63,7 @@ fn decode_unpadded(text: &str) -> Option<Vec<u8>> {
         }
         bits <<= 6 * (4 - chunk.len());
         let [_, first, second, third] = bits.to_be_bytes();
-        bytes.extend_from_slice(&[first, second, third][..chunk.len() - 1]);
+        bytes.extend([first, second, third].into_iter().take(chunk.len() - 1));
     }
     Some(bytes)
 }

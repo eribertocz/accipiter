@@ -483,10 +483,8 @@ fn ops_2_4_no_object_of_any_place_holds_a_result_value_or_the_sealed_request() {
         assert!(items.iter().any(shown), "the value is in the result");
     }
     let business: [&[u8]; 2] = [b"CLOSED", br#""alias":"total_amount""#];
-    for (file, content) in ["durable", "seals", "work"]
-        .iter()
-        .flat_map(|place| stored_files(&root.join(place)))
-    {
+    let places = ["durable", "seals", "work"].map(|place| stored_files(&root.join(place)));
+    for (file, content) in places.into_iter().flatten() {
         for value in business {
             let found = content.windows(value.len()).any(|window| window == value);
             assert!(!found, "{} holds a result or the request", file.display());

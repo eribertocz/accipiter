@@ -74,7 +74,12 @@ fn positions(records: &[Map<String, Value>]) -> Vec<(String, u64)> {
         .iter()
         .map(|record| {
             (
-                record["chain_id"].as_str().unwrap()[34..].to_owned(),
+                record["chain_id"]
+                    .as_str()
+                    .unwrap()
+                    .get(34..)
+                    .unwrap()
+                    .to_owned(),
                 record["seq"].as_u64().unwrap(),
             )
         })

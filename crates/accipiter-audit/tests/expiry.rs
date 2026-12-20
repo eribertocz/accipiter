@@ -141,7 +141,14 @@ fn aud_9_2_a_removed_period_loses_its_records_and_its_key() {
     let records: Vec<String> = places
         .chain(CHAIN)
         .iter()
-        .map(|record| record["time"].as_str().unwrap()[..10].to_owned())
+        .map(|record| {
+            record["time"]
+                .as_str()
+                .unwrap()
+                .get(..10)
+                .unwrap()
+                .to_owned()
+        })
         .collect();
     assert_eq!(records, ["2026-11-27", "2026-11-27"]);
     assert!(!keys(&places, "audit-keys/").contains(&"audit-keys/2026-11-26.json".to_owned()));

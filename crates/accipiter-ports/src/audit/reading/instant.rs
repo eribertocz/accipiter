@@ -30,15 +30,13 @@ impl UtcDay {
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
         let bytes = text.as_bytes();
-        let shaped = bytes.len() == 10 && bytes[4] == b'-' && bytes[7] == b'-';
+        let shaped =
+            bytes.len() == 10 && bytes.get(4) == Some(&b'-') && bytes.get(7) == Some(&b'-');
         if !shaped {
             return None;
         }
-        let (year, month, day) = (
-            number(&bytes[0..4])?,
-            number(&bytes[5..7])?,
-            number(&bytes[8..10])?,
-        );
+        let field = |from: usize, to: usize| bytes.get(from..to).and_then(number);
+        let (year, month, day) = (field(0, 4)?, field(5, 7)?, field(8, 10)?);
         let valid = (1..=12).contains(&month) && (1..=days_in_month(year, month)).contains(&day);
         valid.then(|| Self(i64::try_from(days_from_civil(year, month, day)).unwrap_or(i64::MAX)))
     }
@@ -84,15 +82,12 @@ pub fn parse_instant(text: &str) -> Option<UtcTimestamp> {
         return None;
     }
     let day = UtcDay::parse(text.get(0..10)?)?;
-    let (hour, minute, second) = (
-        number(&bytes[11..13])?,
-        number(&bytes[14..16])?,
-        number(&bytes[17..19])?,
-    );
+    let field = |from: usize, to: usize| bytes.get(from..to).and_then(number);
+    let (hour, minute, second) = (field(11, 13)?, field(14, 16)?, field(17, 19)?);
     if hour >= 24 || minute >= 60 || second >= 60 {
         return None;
     }
-    let (fraction, rest) = fraction(&bytes[19..])?;
+    let (fraction, rest) = fraction(bytes.get(19..)?)?;
     let offset = offset_seconds(rest)?;
     let seconds =
         i128::from(day.days()) * SECONDS_PER_DAY + hour * 3_600 + minute * 60 + second - offset;
@@ -111,7 +106,8 @@ fn fraction(bytes: &[u8]) -> Option<(i128, &[u8])> {
         return None;
     }
     let scale = 10_i128.pow(u32::try_from(9 - digits).ok()?);
-    Some((number(&rest[..digits])? * scale, &rest[digits..]))
+    let (digits, rest) = rest.split_at_checked(digits)?;
+    Some((number(digits)? * scale, rest))
 }
 
 /// The offset `Z` or `±HH:MM`, in seconds east of UTC; `None` for anything else.
