@@ -8,7 +8,10 @@
 //! (ADM-2.9). From 0.4.0 `audit.retention_days` is required too, an integer of at least 1: the
 //! receipt states the end of the retention (RCP-2.8, decision 0101). From 0.5.0
 //! `audit.group_commit_ms`, `audit.group_max_records` and `audit.confirm_timeout_ms` are optional
-//! integers within their ranges (AUD-6.3, AUD-6.6). `[executors.duckdb.sources]` is optional:
+//! integers within their ranges (AUD-6.3, AUD-6.6), `audit.seal_interval_seconds` and
+//! `audit.seal_max_delay_seconds` are optional integers of at least 1 (AUD-7.1, AUD-7.4), and
+//! `audit.seal_signing_key`, the secret of the key that signs the seals, is required (AUD-7.2),
+//! as every signing key is. `[executors.duckdb.sources]` is optional:
 //! without a source, data requests answer
 //! `ACC_REC_NO_EXECUTOR`. `models.require_second_approver` is `false` by default.
 //!
@@ -23,7 +26,9 @@ use std::ops::RangeInclusive;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use accipiter_audit::{CONFIRM_TIMEOUT_MS, GROUP_COMMIT_MS, GROUP_MAX_RECORDS, GroupCommit};
+use accipiter_audit::{
+    CONFIRM_TIMEOUT_MS, GROUP_COMMIT_MS, GROUP_MAX_RECORDS, GroupCommit, SealSettings,
+};
 use accipiter_storage::places::{
     BucketName, ExpectedReplicas, LocalDeclaration, MaxBytes, PlaceDeclaration, PlaceLocation,
     S3Endpoint, StorageDeclaration, local_path_from_url,
@@ -62,6 +67,11 @@ pub struct StartupSettings {
     /// `audit.group_commit_ms`, `audit.group_max_records` and `audit.confirm_timeout_ms`, each
     /// with its default when absent (AUD-6.3, AUD-6.6).
     pub audit_group_commit: GroupCommit,
+    /// `audit.seal_interval_seconds` and `audit.seal_max_delay_seconds`, each with its default
+    /// when absent (AUD-7.1, AUD-7.4).
+    pub audit_seals: SealSettings,
+    /// `audit.seal_signing_key`: the secret of the key that signs the seals (AUD-7.2).
+    pub seal_key: SecretName,
     /// The names of `[executors.duckdb.sources.<name>]`: the data sources the executor serves
     /// (EXD-4.1).
     pub sources: BTreeSet<String>,
@@ -111,6 +121,43 @@ pub fn form_findings(table: &Table, found: &mut Vec<Found>) {
         Some(_) => {}
     }
     group_commit_findings(table, found);
+    seal_findings(table, found);
+}
+
+/// The dotted key of the secret of the seal signing key.
+const SEAL_SIGNING_KEY: &str = "audit.seal_signing_key";
+
+/// The keys of the seal interval and delay of `[audit]` (AUD-7.1, AUD-7.4).
+const SEAL_SECONDS: [&str; 2] = ["seal_interval_seconds", "seal_max_delay_seconds"];
+
+/// The seal signing key when it is missing or not a secret reference, and every key of the
+/// seal interval and delay that is not an integer of at least 1 (ADM-2.9, AUD-7).
+fn seal_findings(table: &Table, found: &mut Vec<Found>) {
+    let audit = table_at(table, "audit");
+    match audit.and_then(|audit| audit.get("seal_signing_key")) {
+        None => found.push((SEAL_SIGNING_KEY.to_owned(), Problem::Required)),
+        Some(value) if value.as_str().and_then(secret).is_none() => {
+            found.push((SEAL_SIGNING_KEY.to_owned(), Problem::ValueNotAllowed));
+        }
+        Some(_) => {}
+    }
+    for key in SEAL_SECONDS {
+        if let Some(value) = audit.and_then(|audit| audit.get(key))
+            && count(value).is_none()
+        {
+            found.push((format!("audit.{key}"), Problem::ValueNotAllowed));
+        }
+    }
+}
+
+/// The seal interval and delay of `[audit]`, each with its default when absent.
+fn seal_settings(table: &Table) -> Option<SealSettings> {
+    let audit = table_at(table, "audit");
+    let defaults = SealSettings::default();
+    let [interval, max_delay] = SEAL_SECONDS.map(|key| audit.and_then(|audit| audit.get(key)));
+    let interval = interval.map_or(Some(defaults.interval_seconds()), count)?;
+    let max_delay = max_delay.map_or(Some(defaults.max_delay_seconds()), count)?;
+    Some(SealSettings::new(interval, max_delay))
 }
 
 /// Every missing key of the place `place`, from its `section`, and every value outside its
@@ -233,21 +280,7 @@ pub fn startup(table: &Table, s3: Option<&S3Endpoint>) -> Option<StartupSettings
     let storage = table_at(table, "storage")?;
     let text =
         |section: &Table, key: &str| section.get(key).and_then(Value::as_str).map(str::to_owned);
-    let place = |name: &str| -> Option<PlaceDeclaration> {
-        let section = table_at(storage, name)?;
-        let url = text(section, "url")?;
-        let location = match local_path_from_url(&url) {
-            Some(path) => PlaceLocation::Local { path },
-            None => PlaceLocation::S3 {
-                bucket: BucketName::from_url(&url)?,
-                credentials: secret(&text(section, "credentials")?)?,
-            },
-        };
-        Some(PlaceDeclaration {
-            location,
-            max_bytes: max_bytes(&text(section, "max_bytes")?)?,
-        })
-    };
+    let place = |name: &str| place_declaration(table_at(storage, name)?);
     let local = table_at(storage, "local_temp")?;
     let defaults = table_at(table, "limits").and_then(|limits| table_at(limits, "defaults"))?;
     let count = |key: &str| defaults.get(key).and_then(Value::as_integer);
@@ -271,6 +304,12 @@ pub fn startup(table: &Table, s3: Option<&S3Endpoint>) -> Option<StartupSettings
         business_time_zone: table.get("business_time_zone")?.as_str()?.to_owned(),
         audit_retention_days: retention_days(table_at(table, "audit")?.get("retention_days")?)?,
         audit_group_commit: group_commit(table)?,
+        audit_seals: seal_settings(table)?,
+        seal_key: secret(
+            table_at(table, "audit")?
+                .get("seal_signing_key")?
+                .as_str()?,
+        )?,
         sources,
         require_second_approver: table_at(table, "models")
             .and_then(|models| models.get("require_second_approver"))
@@ -278,6 +317,24 @@ pub fn startup(table: &Table, s3: Option<&S3Endpoint>) -> Option<StartupSettings
             .unwrap_or(false),
         workers: NonZeroUsize::new(usize::try_from(count("workers")?).ok()?)?,
         worker_threads: NonZeroU32::new(u32::try_from(count("worker_threads")?).ok()?)?,
+    })
+}
+
+/// The place of `section`: a local directory for `file:///<absolute path>` (OPS-2.8), else an
+/// `s3://` bucket with its credentials (OPS-2.1).
+fn place_declaration(section: &Table) -> Option<PlaceDeclaration> {
+    let text = |key: &str| section.get(key).and_then(Value::as_str);
+    let url = text("url")?;
+    let location = match local_path_from_url(url) {
+        Some(path) => PlaceLocation::Local { path },
+        None => PlaceLocation::S3 {
+            bucket: BucketName::from_url(url)?,
+            credentials: secret(text("credentials")?)?,
+        },
+    };
+    Some(PlaceDeclaration {
+        location,
+        max_bytes: max_bytes(text("max_bytes")?)?,
     })
 }
 
@@ -306,7 +363,8 @@ pub const STARTUP_KEYS: &str = "\n[storage.durable]\nurl = \"s3://accipiter-dura
      credentials = \"secret:storage_seals\"\nmax_bytes = \"20GB\"\n\n[storage.work]\n\
      url = \"s3://accipiter-work\"\ncredentials = \"secret:storage_work\"\nmax_bytes = \"600GB\"\n\n\
      [storage.local_temp]\npath = \"/var/lib/accipiter/tmp\"\nmax_bytes = \"100GB\"\n\n\
-     [receipts]\nsigning_key = \"secret:accipiter_receipt_key\"\n\n[audit]\nretention_days = 1825\n";
+     [receipts]\nsigning_key = \"secret:accipiter_receipt_key\"\n\n[audit]\nretention_days = 1825\n\
+     seal_signing_key = \"secret:accipiter_audit_seal_key\"\n";
 
 #[cfg(test)]
 mod tests;

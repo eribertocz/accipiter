@@ -1,14 +1,16 @@
 //! The audit component against a real S3-compatible server, not an in-memory fake (TST-3.6,
 //! decision 0071): records written by `accipiter-audit` through the durable place of
 //! `accipiter-storage` in groups, then read back in order (AUD-1.1, AUD-1.3, AUD-1.6, AUD-3.5,
-//! AUD-6.5).
+//! AUD-6.5), and a seal written to the seals place and read back (AUD-7.1a, AUD-7.3).
 //!
 //! The test needs the server running, so it is ignored by `cargo test` and run by
 //! `just object-storage`, which the `object-storage` job of CI calls after it starts the server
-//! and creates the bucket `accipiter-durable`. The server is reached at
+//! and creates the buckets `accipiter-durable` and `accipiter-seals`. The server is reached at
 //! `ACCIPITER_TEST_S3_ENDPOINT`, with the credentials `ACCIPITER_TEST_S3_ACCESS_KEY_ID` and
-//! `ACCIPITER_TEST_S3_SECRET_ACCESS_KEY`. The seals, work and temporary places are local
-//! directories, so the seals place shares nothing with the durable bucket (OPS-2.1).
+//! `ACCIPITER_TEST_S3_SECRET_ACCESS_KEY` for the durable bucket, and
+//! `ACCIPITER_TEST_S3_SEALS_ACCESS_KEY_ID` and `ACCIPITER_TEST_S3_SEALS_SECRET_ACCESS_KEY` for
+//! the seals bucket, which shares nothing with the durable one (OPS-2.1). The work and
+//! temporary places are local directories.
 
 #![cfg(test)]
 
@@ -17,7 +19,10 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use accipiter_audit::{AuditEvent, AuditLog, Status, SystemAction, SystemEvent};
+use accipiter_audit::{
+    AuditEvent, AuditLog, GroupCommit, SealKey, SealRound, SealSettings, Sealer, SealingMonitor,
+    Status, SystemAction, SystemEvent, SystemWait,
+};
 use accipiter_contracts::canonical::canonical_json;
 use accipiter_contracts::documents::audit_record::AuditRecord;
 use accipiter_ports::{ObjectKey, ObjectStore, SystemClock, SystemRandomness};
@@ -30,6 +35,9 @@ use serde_json::Value;
 
 /// The bucket the `object-storage` job creates for the durable place.
 const DURABLE_BUCKET: &str = "accipiter-durable";
+
+/// The bucket the `object-storage` job creates for the seals place, with credentials of its own.
+const SEALS_BUCKET: &str = "accipiter-seals";
 
 fn block_on<F: Future>(future: F) -> F::Output {
     tokio::runtime::Builder::new_current_thread()
@@ -59,20 +67,45 @@ fn new_directory(root: &Path, name: &str) -> PathBuf {
     path
 }
 
-/// The places of one replica: the durable place in the real bucket, the others local.
-fn open_replica(root: &Path) -> Places {
-    let secrets = new_directory(root, "secrets");
-    let credentials = secrets.join("storage_durable");
+/// Writes the S3 credentials of the variables `access_key` and `secret_key` as the secret
+/// `name` of `secrets`.
+fn write_credentials(secrets: &Path, name: &str, access_key: &str, secret_key: &str) {
+    let credentials = secrets.join(name);
     fs::write(
         &credentials,
-        format!(
-            "{}\n{}\n",
-            variable("ACCIPITER_TEST_S3_ACCESS_KEY_ID"),
-            variable("ACCIPITER_TEST_S3_SECRET_ACCESS_KEY")
-        ),
+        format!("{}\n{}\n", variable(access_key), variable(secret_key)),
     )
     .unwrap();
     restrict(&credentials, 0o600);
+}
+
+/// The place of the bucket `name`, reached with the credentials of the secret `credentials`.
+fn bucket(name: &str, credentials: &str, max_bytes: MaxBytes) -> PlaceDeclaration {
+    PlaceDeclaration {
+        location: PlaceLocation::S3 {
+            bucket: BucketName::new(name).unwrap(),
+            credentials: SecretName::new(credentials).unwrap(),
+        },
+        max_bytes,
+    }
+}
+
+/// The places of one replica: the durable and seals places in the real buckets, the others
+/// local.
+fn open_replica(root: &Path) -> Places {
+    let secrets = new_directory(root, "secrets");
+    write_credentials(
+        &secrets,
+        "storage_durable",
+        "ACCIPITER_TEST_S3_ACCESS_KEY_ID",
+        "ACCIPITER_TEST_S3_SECRET_ACCESS_KEY",
+    );
+    write_credentials(
+        &secrets,
+        "storage_seals",
+        "ACCIPITER_TEST_S3_SEALS_ACCESS_KEY_ID",
+        "ACCIPITER_TEST_S3_SEALS_SECRET_ACCESS_KEY",
+    );
     let secrets = SecretsDirectory::open(secrets).unwrap();
     let max_bytes = MaxBytes::new(1 << 20).unwrap();
     let local = |place: &str| PlaceDeclaration {
@@ -91,14 +124,8 @@ fn open_replica(root: &Path) -> Places {
             )
             .unwrap(),
         ),
-        durable: PlaceDeclaration {
-            location: PlaceLocation::S3 {
-                bucket: BucketName::new(DURABLE_BUCKET).unwrap(),
-                credentials: SecretName::new("storage_durable").unwrap(),
-            },
-            max_bytes,
-        },
-        seals: local("seals"),
+        durable: bucket(DURABLE_BUCKET, "storage_durable", max_bytes),
+        seals: bucket(SEALS_BUCKET, "storage_seals", max_bytes),
         work: local("work"),
         local_temporary: LocalDeclaration {
             path: new_directory(root, "local_temp"),
@@ -185,5 +212,75 @@ fn aud_1_6_records_are_written_to_the_durable_place_and_read_back_in_order() {
             "shutdown"
         ]
     );
+    let _ = fs::remove_dir_all(root);
+}
+
+/// A monitor of sealing that keeps nothing.
+struct Unwatched;
+
+impl SealingMonitor for Unwatched {
+    fn sealing_delay(&self, _delay: std::time::Duration) {}
+
+    fn seal_delayed(&self) {}
+}
+
+/// The PKCS#8 v1 DER document of an invented Ed25519 key (RFC 8410).
+fn seal_key() -> SealKey {
+    let mut document = vec![
+        0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04,
+        0x20,
+    ];
+    document.extend([0x5a; 32]);
+    SealKey::from_pkcs8(&document).unwrap()
+}
+
+#[test]
+#[ignore = "needs the S3-compatible server of `just object-storage`"]
+fn aud_7_1a_a_seal_is_written_to_the_seals_place_and_read_back() {
+    let clock = SystemClock::new();
+    let randomness = SystemRandomness::new();
+    let root = std::env::temp_dir().join(format!(
+        "accipiter-seal-object-storage-{}",
+        accipiter_ports::generate_request_id(&clock, &randomness).unwrap()
+    ));
+    let places: &'static Places = Box::leak(Box::new(open_replica(&root)));
+    let log = Arc::new(
+        AuditLog::with_group_commit(
+            places.durable(),
+            clock,
+            SystemWait::new(),
+            &randomness,
+            GroupCommit::default(),
+        )
+        .unwrap(),
+    );
+    let sealer = Sealer::new(
+        Arc::clone(&log),
+        places.seals(),
+        seal_key(),
+        SealSettings::default(),
+        Arc::new(Unwatched),
+    );
+    block_on(async {
+        log.start().await.unwrap();
+        let SealRound::Stored(number) = sealer.shutdown().await.unwrap() else {
+            panic!("the shutdown stores the last seal");
+        };
+        let key = ObjectKey::new(&format!("seals/{:020}.json", number.get())).unwrap();
+        let stored = places.seals().read(&key).await.unwrap().unwrap();
+        let seal: Value = serde_json::from_slice(&stored.bytes).unwrap();
+        assert_eq!(canonical_json(&seal).unwrap().as_bytes(), stored.bytes);
+        assert_eq!(seal["seal_seq"], number.get());
+        assert_eq!(seal["kid"], sealer.kid());
+        let chain_id = log.chain_id().to_string();
+        let covered = seal["chains"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|chain| chain["chain_id"] == chain_id.as_str())
+            .unwrap();
+        assert_eq!(covered["seq"], 2);
+        assert!(places.durable().read(&key).await.unwrap().is_none());
+    });
     let _ = fs::remove_dir_all(root);
 }

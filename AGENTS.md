@@ -2,6 +2,13 @@
 
 These rules are mandatory. If a rule conflicts with an issue, the rule wins: stop and report.
 
+**First rule: issue size (FLU-4.3).** Implementation issues are medium or large: one whole area or
+category per issue (for example the audit log's writing, or its reading), never a single rule nor a
+slice of an area. Before opening an issue, the specification author checks that no open or planned
+issue already covers that area; if one does, it is extended instead. An issue is never opened just
+because a specification batch merged. An implementer that receives an issue breaking this rule
+says so on the issue before starting.
+
 ## 0. Language
 
 English only, everywhere in this repository: code, identifiers, comments, documentation,

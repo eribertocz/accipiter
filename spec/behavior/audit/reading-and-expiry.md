@@ -27,11 +27,11 @@ expire without breaking the chain.
   - `event_name` is `accipiter.audit.record`; `severity_number` is `INFO`; `time_unix_nano` is the instant of the record.
   - `body` is the clear-text part, as a string holding the JSON that Search returns for it (AUD-8.1).
   - Attributes: `accipiter.audit.chain_id`, `accipiter.audit.seq`, `accipiter.audit.category` and `accipiter.audit.hash`.
-  - Resource attributes: `service.name` = `accipiter`, `service.version` and `service.instance.id` (the replica).
+  - Resource attributes: `service.name` = `accipiter`, `service.version` and `service.instance.id`, the `chain_id` of the running replica (AUD-3.5).
   - The sealed part, data values, tokens and tickets are never sent (OPS-5.2).
   - If `[audit.forward].authorization` names a secret, its value is sent as the `Authorization` header; it is never logged.
-- **AUD-8.8.** **Order and delivery.** Records of one chain are sent in the order of their sequence numbers, at least once. A receiver removes duplicates by (`chain_id`, `seq`). Each replica keeps the last sequence number the receiver accepted, in the durable place at `audit-forward/<chain_id>.json`, written after each accepted batch. After a restart, it sends again from the record after that one. A batch holds at most 512 records **[Default]**.
-- **AUD-8.9.** **Failure.** A rejected or unanswered batch is retried with a delay that doubles from 1 second up to 60 seconds **[Default]**. After 5 minutes **[Default]** without an accepted batch, the alarm `audit_forward_failed` is raised, and it closes when a batch is accepted again. Records not yet forwarded stay in the audit log. They are sent once the receiver answers, unless their period has expired first (AUD-9.2); a gap of that kind is reported in the alarm's detail, with its chain and sequence numbers.
+- **AUD-8.8.** **Order and delivery.** Records of one chain are sent in the order of their sequence numbers, at least once. A receiver removes duplicates by (`chain_id`, `seq`). Each replica forwards its own chain and every other chain present in the durable place when it starts, up to that chain's last record, so the records of an earlier start leave too. The last sequence number the receiver accepted for a chain is kept in the durable place at `audit-forward/<chain_id>.json`, as `{"chain_id": <chain_id>, "seq": <seq>}` in RFC 8785 canonical form, written after each accepted batch: created only if absent and replaced only if unchanged (OPS-2.3), and never moved to a lower `seq`. A replica sends from the record after that one. Several replicas may send the same record; the receiver removes the duplicates. A batch holds at most 512 records **[Default]**.
+- **AUD-8.9.** **Failure.** A rejected or unanswered batch is retried with a delay that doubles from 1 second up to 60 seconds **[Default]**. After 5 minutes **[Default]** without an accepted batch, counted from the first failure after the last accepted batch, the alarm `audit_forward_failed` is raised, and it closes when a batch is accepted again. Both are recorded as OPS-5.7 says. Records not yet forwarded stay in the audit log. They are sent once the receiver answers, unless their period has expired first (AUD-9.2); a gap of that kind is reported in the alarm's detail, with its chain and sequence numbers.
 
 ## AUD-9 Expiry
 
@@ -41,6 +41,17 @@ expire without breaking the chain.
 - **AUD-9.4.** Seals are not deleted.
 - **AUD-9.5.** The deletion is recorded as a `system` event, with the periods removed.
 - **AUD-9.6.** The models that were active are kept for at least the same period, because without them a query cannot be repeated (`admin/repeat.md`). Manifests and catalog documents need not be copied: Mergus never deletes them (MG-REQ-0257).
+- **AUD-9.7.** **When a period expires.** A period is the UTC day of AUD-5.1. Day `D` expires when `D` plus `audit.retention_days` is before the current UTC day of the injected clock. Each replica checks at start and then every hour. It works on the oldest expired day that still has a period key or a group, one day at a time, in ascending order.
+- **AUD-9.8.** **One replica per day.** Before working on day `D`, a replica claims it by writing `audit-expiry/<D>.json` to the durable place, "only if absent" (OPS-2.3). The claim holds `period`, the replica's `chain_id` and `time`. A claim younger than one hour **[Default]** that names another replica is left alone. An older claim is taken over with "only if unchanged". When the work ends, the claim is rewritten with `done: true`, and a day with a finished claim is never worked on again.
+- **AUD-9.9.** **The work, in order.** All deletes use the credential of `[storage.durable_expiry]` (OPS-2.2). On a local directory (OPS-2.8) there is no credential, and the process deletes as it writes.
+  1. For each chain under `audit/`, the groups whose last record has a `time` on or before `D` are found. A group whose records span two days goes with the day of its last record.
+  2. Of each such chain, one summary (AUD-9.3) is written "only if absent" at `audit-summaries/<chain_id>/<D>.json`, as the RFC 8785 canonical form of `{"chain_id", "period", "first_seq", "last_seq", "last_hash"}`. It covers the records of those groups.
+  3. Those groups are deleted, in ascending order.
+  4. `audit-keys/<D>.json` is deleted (AUD-9.2).
+  5. The `system` record of AUD-9.5 is written in the replica's own chain, with `asked.action = "audit_expired"` and `asked.periods`, the list of days removed.
+
+  A failure at any step stops the work. The next hourly check resumes it from step 1, and every step can run again without harm. If a day has waited more than 24 hours **[Default]** since it expired and its work has not ended, the alarm `audit_expiry_failed` is raised. It closes when the work of that day ends. If `[storage.durable_expiry]` is missing on object storage, no expiry runs and that alarm is raised.
+- **AUD-9.10.** **Verification after expiry.** Verification (AUD-8.3a) starts each chain at its latest summary. The first kept record must carry `seq` = `last_seq` + 1 and `prev_hash` = `last_hash`; otherwise the discrepancy is `chaining`. A seal whose chain position lies inside a deleted day is not checked against records (AUD-9.4).
 
 ## Fields, configuration and codes
 
@@ -78,3 +89,8 @@ expire without breaking the chain.
 | 12 | The receiver stops for 10 minutes, then returns | Accipiter keeps serving. The alarm opens after 5 minutes, every record is then sent in order, and the alarm closes | AUD-8.9, AUD-8.8 |
 | 13 | The replica restarts while records are waiting to be forwarded | No record is lost. Those sent again carry the same (`chain_id`, `seq`) | AUD-8.8 |
 | 14 | A secret named in `authorization` | Sent as the `Authorization` header; absent from every log and trace | AUD-8.7 |
+| 15 | `retention_days = 1`, records on days 1 to 3, the clock moved to day 4 | Days 1 and 2 removed in order; one summary per chain and day; their period keys gone; one `system` record `audit_expired`; day 3 kept | AUD-9.7, AUD-9.9 |
+| 16 | Two replicas check the same expired day at once | One claim, one summary per chain, no group deleted twice | AUD-9.8 |
+| 17 | Expiry interrupted after step 3, then the next hourly check | It resumes; the period key is deleted; the `system` record is written once | AUD-9.9 |
+| 18 | Verify after an expiry | `intact`; the first kept record continues the summary | AUD-9.10 |
+| 19 | Object storage without `[storage.durable_expiry]` and an expired day | Nothing deleted; alarm `audit_expiry_failed` | AUD-9.9 |

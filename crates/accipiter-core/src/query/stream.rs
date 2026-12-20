@@ -1,6 +1,7 @@
 //! What the door receives of a started request: the Arrow batches of the result, then the signed
 //! receipt or an explicit error (REC-11.4 to REC-11.6).
 
+use std::fmt;
 use std::sync::{Arc, PoisonError, RwLock};
 
 use accipiter_contracts::documents::error::ErrorDocument;
@@ -10,7 +11,9 @@ use arrow::array::RecordBatch;
 use tokio::sync::mpsc;
 
 /// One item of a result stream.
-#[derive(Debug, Clone)]
+///
+/// Its [`fmt::Debug`] shows the size of a batch, never its values (ENG-3.10).
+#[derive(Clone)]
 pub enum ResultItem {
     /// A batch of the result, with the columns of the plan.
     Batch(RecordBatch),
@@ -20,6 +23,21 @@ pub enum ResultItem {
     /// The explicit error that ends an incomplete result, without a receipt (REC-11.5,
     /// REC-11.6, RCP-1.2).
     Error(ErrorDocument),
+}
+
+impl fmt::Debug for ResultItem {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Batch(batch) => write!(
+                formatter,
+                "Batch({} rows, {} columns)",
+                batch.num_rows(),
+                batch.num_columns()
+            ),
+            Self::Receipt(receipt) => formatter.debug_tuple("Receipt").field(receipt).finish(),
+            Self::Error(error) => formatter.debug_tuple("Error").field(error).finish(),
+        }
+    }
 }
 
 /// The result of one request, as it passes. Dropping it cancels the execution in the data

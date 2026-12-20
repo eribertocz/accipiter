@@ -2,6 +2,8 @@
 
 #![allow(dead_code, reason = "each test file uses a part of the helpers")]
 
+pub mod seals;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::future::{Future, poll_fn, ready};
@@ -263,6 +265,25 @@ pub fn bench(settings: GroupCommit) -> Bench {
         time,
         log: Arc::new(log),
     }
+}
+
+/// A log of a new replica, with the chain drawn from `seed`, over `store` at the instants of
+/// `time`, whose groups leave as soon as nothing is in flight.
+pub fn replica_log(store: &Arc<MemoryStore>, time: &Arc<TestTime>, seed: u64) -> Arc<TestLog> {
+    let log = AuditLog::with_group_commit(
+        Shared(Arc::clone(store), Time(Arc::clone(time))),
+        Time(Arc::clone(time)),
+        Time(Arc::clone(time)),
+        &SeededRandomness::new(seed),
+        GroupCommit::new(0, 256, 2_000).unwrap(),
+    )
+    .unwrap();
+    Arc::new(log)
+}
+
+/// A new clock and its waits, at [`NOW`].
+pub fn test_time() -> Arc<TestTime> {
+    Arc::new(TestTime::new())
 }
 
 /// A log over a new store, at [`NOW`], whose groups leave as soon as nothing is in flight.

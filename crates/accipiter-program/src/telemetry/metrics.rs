@@ -9,7 +9,11 @@
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
 
+use accipiter_audit::SealingMonitor;
+use accipiter_contracts::codes::AlarmCode;
+use accipiter_contracts::telemetry::METRIC_TARGET;
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::{Counter, Gauge, Histogram, Meter};
 
@@ -94,6 +98,29 @@ pub const METRIC_TABLE: [MetricDefinition; 14] = [
     ),
     row("accipiter_alarms_total", MetricType::Counter, &["type"]),
 ];
+
+/// The reports of the sealer as metrics: `accipiter_sealing_delay_seconds` and the alarm
+/// `audit_seal_delayed` on `accipiter_alarms_total` (OPS-5.4, OPS-5.7, AUD-7.4).
+pub struct SealingMetrics;
+
+impl SealingMonitor for SealingMetrics {
+    fn sealing_delay(&self, delay: Duration) {
+        tracing::info!(
+            target: METRIC_TARGET,
+            metric = "accipiter_sealing_delay_seconds",
+            value = delay.as_secs_f64()
+        );
+    }
+
+    fn seal_delayed(&self) {
+        tracing::info!(
+            target: METRIC_TARGET,
+            metric = "accipiter_alarms_total",
+            "type" = AlarmCode::AudSealDelayed.alarm_type(),
+            value = 1_u64
+        );
+    }
+}
 
 /// One instrument of the table.
 #[derive(Debug)]

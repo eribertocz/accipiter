@@ -1,0 +1,37 @@
+version: "0.1.1"
+semantic_model:
+  - name: isolation
+    description: 'The model of the isolation and silence tests (TST-2.4a): a row policy on orders reads the attribute region, and stock has another role access than orders'
+    custom_extensions:
+      - vendor_name: COMMON
+        data: '{"namespace": "menura", "version": 1, "security_context": {"roles": ["analyst", "stock_keeper"], "attributes": [{"name": "region", "type": "text"}]}}'
+    datasets:
+      - name: orders
+        source: gold.orders
+        primary_key: [order_id]
+        fields:
+          - name: order_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'order_id'}]}
+          - name: region
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'region'}]}
+          - name: amount
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'amount'}]}
+        custom_extensions:
+          - vendor_name: COMMON
+            data: '{"namespace": "menura", "version": 1, "access": {"mode": "roles", "roles": ["analyst"]}, "row_access": [{"name": "own_region", "condition": "region = USER_ATTRIBUTE(''region'')", "roles": ["analyst"]}]}'
+      - name: stock
+        source: public.stock
+        primary_key: [item_id]
+        fields:
+          - name: item_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'item_id'}]}
+          - name: quantity
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'quantity'}]}
+        custom_extensions:
+          - vendor_name: COMMON
+            data: '{"namespace": "menura", "version": 1, "access": {"mode": "roles", "roles": ["stock_keeper"]}}'
+    metrics:
+      - name: total_amount
+        expression: {dialects: [{dialect: ANSI_SQL, expression: 'SUM(orders.amount)'}]}
+      - name: total_quantity
+        expression: {dialects: [{dialect: ANSI_SQL, expression: 'SUM(stock.quantity)'}]}
