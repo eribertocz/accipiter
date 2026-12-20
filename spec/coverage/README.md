@@ -11,7 +11,7 @@ The counts below and the count in the first sentence of each version file are ke
 | [0.2.0](0.2.0.md) | 109 |
 | [0.3.0](0.3.0.md) | 204 |
 | [0.4.0](0.4.0.md) | 74 |
-| [0.5.0](0.5.0.md) | 64 |
+| [0.5.0](0.5.0.md) | 65 |
 | [0.6.0](0.6.0.md) | 12 |
 | [0.7.0](0.7.0.md) | 48 |
 | [0.8.0](0.8.0.md) | 51 |
@@ -23,4 +23,4 @@ The counts below and the count in the first sentence of each version file are ke
 | [0.14.0](0.14.0.md) | 37 |
 | [0.15.0](0.15.0.md) | 6 |
 | [Exempt](exempt.md) | 270 |
-| **Total** | **1116** |
+| **Total** | **1117** |

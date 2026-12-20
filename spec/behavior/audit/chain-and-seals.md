@@ -28,6 +28,7 @@ detected, and how signed seals stored elsewhere protect the chain against being 
 ## AUD-7 Seals
 
 - **AUD-7.1.** Every 60 seconds **[Default]**, and on shutdown, a seal is issued: a signed document that contains, for each chain with new records, its `chain_id`, the last sequence number and its hash; plus the instant, the seal number and the hash of the previous seal.
+- **AUD-7.1a.** **Form of a seal.** A seal is one object of the seals place, `seals/<seal number>.json`, where the seal number is written as 20 decimal digits with leading zeros, as are the time stamps beside it (AUD-7.5). Its content is the RFC 8785 canonical form of an `accipiter.audit_seal` document (`contracts/audit-seal.md`), written only if absent (OPS-2.3). `chains` lists the chains in ascending order of `chain_id`. `signature` is the Ed25519 signature, in standard base64 (RFC 4648, section 4), over the RFC 8785 canonical form of the document without `signature`. `kid` is `sha256:` followed by the 64 lower-case hexadecimal digits of the SHA-256 of the 32 bytes of the public key. `prev_seal_hash` is `sha256:` and the SHA-256 of the stored bytes of the previous seal, the same bytes a time stamp covers, and is null for seal number 1. `tsa_token` is never written: time stamps are stored apart (AUD-7.5). If the object of a seal number already exists, written by another replica in the same interval (AUD-7.6), the replica reads it and continues after it.
 - **AUD-7.2.** The seal is signed with a key used for nothing else (Ed25519).
 - **AUD-7.3.** Seals are stored in a place **different** from the store of the audit log, with different credentials. The credentials of Accipiter over that place allow adding and reading, not modifying or deleting.
 - **AUD-7.4.** If the seals place is unavailable, Accipiter keeps serving, records an alarm and retries. If more than 1 hour **[Default]** passes without being able to seal, AUD-1.2 applies.
@@ -96,3 +97,6 @@ batch_max_records = 512
 | 16 | Both services down for one hour | Sealing and serving continue; when they return, every seal of that hour is time-stamped | AUD-7.8 |
 | 17 | One byte of a stored `.tsr` file changed | Verification reports a discrepancy on that seal | AUD-7.8 |
 | 18 | The request sent to a service | Holds only the seal's hash and the nonce; no record, name or data | AUD-7.5 |
+| 19 | A seal is issued | `seals/<20 digits>.json` holds its canonical form; the signature verifies with the public key whose SHA-256 is its `kid` | AUD-7.1a |
+| 20 | Two replicas write the same seal number | The second reads the first and issues the next number; nothing is overwritten | AUD-7.1a, AUD-7.6 |
+| 21 | Seal number 1, then seal number 2 | Number 1 has a null `prev_seal_hash`; number 2 carries the SHA-256 of the stored bytes of number 1 | AUD-7.1a |
