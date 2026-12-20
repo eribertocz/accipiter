@@ -1,5 +1,5 @@
 """Tests of the decision of the `changes` job (CIN-1.5, CIN-1.6) and of the order of the jobs that
-depend on it (CIN-1.7): cases 13, 14, 15, 17, 18 and 21 of continuous-integration.md."""
+depend on it (CIN-1.7): cases 13, 14, 15, 17, 18 and 21 to 23 of continuous-integration.md."""
 import os
 import re
 import tempfile
@@ -38,6 +38,8 @@ WORKFLOW_CHECKS = {
     for name, job_checks in CODE_CHECK_JOBS.items()
 }
 EVERY_CHECK = frozenset(changes.CODE_CHECKS)
+# Every code check but the platforms, which a pull request never runs (CIN-1.7).
+EVERY_PULL_REQUEST_CHECK = EVERY_CHECK - {"platforms"}
 # The code check jobs with a matrix: skipped step by step, so each variant reports its own name.
 MATRIX_JOBS = {"ci.yml": ("quick", "checks", "platforms"), "conformance.yml": ("checks",)}
 # The jobs whose checks always run (CIN-1.5).
@@ -134,7 +136,7 @@ class DecisionTests(unittest.TestCase):
     def cin_1_6_file_read_by_code_runs_every_check(self):
         """Case 14 (CIN-1.5, CIN-1.6): only `spec/reference/error-codes.md`, an entry without
         check names, runs every check."""
-        self.assertEqual(decide(["spec/reference/error-codes.md"]), EVERY_CHECK)
+        self.assertEqual(decide(["spec/reference/error-codes.md"]), EVERY_PULL_REQUEST_CHECK)
 
     def cin_1_6_named_entry_runs_only_its_checks(self):
         """Case 21 (CIN-1.5, CIN-1.6): `spec/roadmap.md` and `spec/INDEX.md`, listed with
@@ -166,23 +168,34 @@ class DecisionTests(unittest.TestCase):
         reads = changes.parse_code_reads("spec/a.md conformance\nspec/b.md\n")
         self.assertEqual(
             changes.checks_to_run("pull_request", ["spec/a.md", "spec/b.md"], ("spec/",), reads),
-            EVERY_CHECK,
+            EVERY_PULL_REQUEST_CHECK,
         )
 
     def cin_1_6_directory_read_by_code_runs_every_check(self):
         """A file below a listed directory, `spec/contracts/`, runs every check."""
         changed = [SPECIFICATION_ONLY, "spec/contracts/schemas/error.schema.json"]
-        self.assertEqual(decide(changed), EVERY_CHECK)
+        self.assertEqual(decide(changed), EVERY_PULL_REQUEST_CHECK)
 
     def cin_1_5_specification_and_code_runs_every_check(self):
         """Case 15: a pull request that changes `spec/roadmap.md` and one code file runs all."""
         changed = ["crates/accipiter-core/src/lib.rs", SPECIFICATION_ONLY]
-        self.assertEqual(decide(changed), EVERY_CHECK)
+        self.assertEqual(decide(changed), EVERY_PULL_REQUEST_CHECK)
 
     def cin_1_6_named_entry_and_code_runs_every_check(self):
         """A named entry and a file outside the specification scope run every check."""
         changed = ["crates/accipiter-core/src/lib.rs", "spec/INDEX.md"]
-        self.assertEqual(decide(changed), EVERY_CHECK)
+        self.assertEqual(decide(changed), EVERY_PULL_REQUEST_CHECK)
+
+    def cin_1_7_pull_request_never_runs_platforms(self):
+        """Case 22 (CIN-1.7): a pull request that changes code runs the Linux checks and skips
+        `platforms`."""
+        running = decide(["crates/accipiter-core/src/lib.rs"])
+        self.assertNotIn("platforms", running)
+        self.assertTrue(set(QUICK_CHECKS) <= running)
+
+    def cin_1_7_push_to_main_runs_platforms(self):
+        """Case 23 (CIN-1.7): the push to `main` of that change runs `platforms`."""
+        self.assertIn("platforms", decide(["crates/accipiter-core/src/lib.rs"], "push"))
 
     def cin_1_5_push_to_main_runs_every_check(self):
         """Case 17: a push to `main` that changes only `spec/` runs every check."""
@@ -193,8 +206,8 @@ class DecisionTests(unittest.TestCase):
         self.assertEqual(decide([], event_name="schedule"), EVERY_CHECK)
 
     def cin_1_5_empty_pull_request_runs_every_check(self):
-        """A pull request with no changed file is not specification-only."""
-        self.assertEqual(decide([]), EVERY_CHECK)
+        """A pull request with no changed file is not specification-only: all but `platforms`."""
+        self.assertEqual(decide([]), EVERY_PULL_REQUEST_CHECK)
 
     def cin_1_6_list_names_the_files_code_reads(self):
         """The list holds at least the files that the issue of CIN-1.6 names."""

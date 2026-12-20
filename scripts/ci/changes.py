@@ -12,8 +12,9 @@ On a pull request, the checks that run are found from its changed files:
 - a file covered by entries that name checks runs those checks;
 - any other file of the specification scope runs no code check.
 
-Any other event, such as a push to `main` or a schedule, runs every check, and so does a pull
-request that changes nothing.
+A pull request that changes nothing runs every code check. Whatever it changes, a pull request
+never runs `platforms`: the platforms run on every push to `main` and in the release workflow
+(CIN-1.7). Any other event, such as a push to `main` or a schedule, runs every check.
 """
 import os
 import sys
@@ -47,6 +48,8 @@ CODE_CHECKS = (
     "identity-providers",
     "object-storage",
 )
+# The checks that a pull request never runs (CIN-1.7).
+PUSH_ONLY_CHECKS = ("platforms",)
 
 
 class CodeRead(NamedTuple):
@@ -101,12 +104,12 @@ def checks_of_path(path, scope, code_reads):
 
 def checks_to_run(event_name, changed, scope, code_reads):
     """Return the code checks that run for one event and the paths its pull request changes."""
-    if event_name != PULL_REQUEST_EVENT or not changed:
+    if event_name != PULL_REQUEST_EVENT:
         return frozenset(CODE_CHECKS)
-    needed = set()
+    needed = set(CODE_CHECKS) if not changed else set()
     for path in changed:
         needed.update(checks_of_path(path, scope, code_reads))
-    return frozenset(needed)
+    return frozenset(needed.difference(PUSH_ONLY_CHECKS))
 
 
 def decide(event_name):
@@ -134,6 +137,8 @@ def main():
     running = decide(os.environ.get("GITHUB_EVENT_NAME", ""))
     if running == frozenset(CODE_CHECKS):
         print("CIN-1.5: every code check runs")
+    elif running == frozenset(CODE_CHECKS).difference(PUSH_ONLY_CHECKS):
+        print("CIN-1.5, CIN-1.7: every code check but the platforms runs")
     elif running:
         named = ", ".join(check for check in CODE_CHECKS if check in running)
         print(f"CIN-1.6: only the code checks that read the changed files run: {named}")
