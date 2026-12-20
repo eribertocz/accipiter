@@ -81,6 +81,7 @@ fn declaration(test: &str) -> (PathBuf, StorageDeclaration) {
     let declaration = StorageDeclaration {
         s3: None,
         durable: local(&place("durable")),
+        durable_expiry: None,
         seals: local(&place("seals")),
         work: local(&place("work")),
         local_temporary: LocalDeclaration {

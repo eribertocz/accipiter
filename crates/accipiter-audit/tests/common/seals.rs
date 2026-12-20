@@ -66,6 +66,10 @@ impl Places {
         }
     }
 
+    pub fn durable_store(&self) -> Shared {
+        Shared(Arc::clone(&self.durable), Time(Arc::clone(&self.time)))
+    }
+
     pub fn seals_store(&self) -> Shared {
         Shared(Arc::clone(&self.seals), Time(Arc::clone(&self.time)))
     }

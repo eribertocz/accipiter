@@ -123,6 +123,7 @@ mod tests {
         StorageDeclaration {
             s3: None,
             durable: s3("durable"),
+            durable_expiry: None,
             seals,
             work: s3("work"),
             local_temporary: LocalDeclaration {

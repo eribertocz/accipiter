@@ -113,6 +113,7 @@ fn open_replica(name: &str) -> Places {
             .unwrap(),
         ),
         durable: bucket(DURABLE_BUCKET),
+        durable_expiry: None,
         seals: PlaceDeclaration {
             location: PlaceLocation::Local {
                 path: new_directory(&root, "seals"),

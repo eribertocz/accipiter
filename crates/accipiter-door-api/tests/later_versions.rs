@@ -1,7 +1,7 @@
 //! Functions of later versions: the token, the checks in their order, the scopes, then 501
 //! (API-2.11, RDM-4.1, RDM-4.3, RDM-4.4). The functions the door serves (query, request status,
-//! receipt, description, the session routes and the administration of the model registry) answer
-//! whatever the version of the workspace says.
+//! receipt, description, the session routes, the administration of the model registry and the
+//! reads of the audit log) answer whatever the version of the workspace says.
 
 #![cfg(test)]
 
@@ -13,7 +13,7 @@ use axum::http::StatusCode;
 use common::*;
 
 /// The operations the door serves.
-const SERVED: [&str; 15] = [
+const SERVED: [&str; 19] = [
     "query",
     "openSession",
     "describeSession",
@@ -29,6 +29,10 @@ const SERVED: [&str; 15] = [
     "adminProposeModel",
     "adminApproveModel",
     "adminActivateModel",
+    "searchAudit",
+    "myQueries",
+    "verifyAudit",
+    "usage",
 ];
 
 #[test]

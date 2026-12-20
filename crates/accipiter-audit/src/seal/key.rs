@@ -46,6 +46,11 @@ impl SealKey {
         &self.kid
     }
 
+    /// The 32 bytes of its public key.
+    pub(crate) fn public_key(&self) -> &[u8] {
+        self.pair.public_key().as_ref()
+    }
+
     /// The Ed25519 signature of `message`, 64 bytes.
     pub(crate) fn sign(&self, message: &[u8]) -> Vec<u8> {
         self.pair.sign(message).as_ref().to_vec()

@@ -34,12 +34,17 @@ pub use accipiter_ports::{
     SeededRandomness, Subject, SystemClock, SystemRandomness, TestClock, TokenScheme,
     TokenValidator, UserType, UtcTimestamp, ValidatedIdentity,
 };
+pub use accipiter_ports::{
+    AuditRange, AuditReadError, Discrepancy, DiscrepancyKind, MinePage, OutcomeStatus, PageLimit,
+    PageRequest, RecordedUser, SearchFilter, SearchPage, SearchRequest, UsageCounts, UsageDays,
+    UsageEntry, UtcDay, Verification, parse_instant,
+};
 pub use accipiter_ports::{KeySetFailure, RequestOutcome, RequestState, RequestStatus};
 pub use authentication::{
     AuthenticationFailure, Components, DevelopmentTokenFailure, PresentedToken, RequestPath,
 };
 pub use query::{
-    AdminAnswer, AdminReceived, CancelAnswer, DataComponents, ModelOperation, QueryPath,
-    READINESS_INTERVAL, ReadinessWatch, Received, ResultItem, ResultStream, STATUS_RETENTION,
-    SessionReceived,
+    AdminAnswer, AdminReceived, AuditCaller, AuditReadAnswer, AuditReadRequest, CancelAnswer,
+    DataComponents, ModelOperation, QueryPath, READINESS_INTERVAL, ReadinessWatch, Received,
+    ResultItem, ResultStream, STATUS_RETENTION, SessionReceived,
 };

@@ -10,6 +10,7 @@
 mod compiler;
 mod doubles;
 mod pacing;
+mod reading;
 mod registry;
 mod sessions;
 
@@ -42,6 +43,7 @@ pub use doubles::{
     TestModels, TestReceipts, TestStatuses, TestValidator,
 };
 pub use pacing::{Pace, TestProbe};
+pub use reading::{Asked, TestReader};
 pub use registry::{RegistryCall, TestRegistry, entry, registered_version};
 pub use sessions::{
     PINNED_REFERENCE_TIME, PINNED_TIME_ZONE, PRESENTED_ID, PinCall, SESSION_ID, TestSessions,
@@ -101,6 +103,7 @@ pub struct Harness {
     pub executor: Arc<TestExecutor>,
     pub receipts: Arc<TestReceipts>,
     pub audit: Arc<TestAudit>,
+    pub reader: Arc<TestReader>,
     pub kept: Arc<TestKept>,
     pub statuses: Arc<TestStatuses>,
     pub sessions: Arc<TestSessions>,
@@ -147,6 +150,23 @@ impl CurrentPublication for TestPublication {
     }
 }
 
+/// The test implementations that write to the audit log `audit`, and the model they activate.
+fn doubles(
+    audit: &Arc<TestAudit>,
+) -> (
+    Arc<TestModels>,
+    Arc<TestRegistry>,
+    Arc<TestExecutor>,
+    Arc<TestReader>,
+) {
+    (
+        Arc::new(TestModels::new(ActiveModelState::Active(model('a')))),
+        Arc::new(TestRegistry::new(Arc::clone(audit))),
+        Arc::new(TestExecutor::new(Arc::clone(audit))),
+        Arc::new(TestReader::new(Arc::clone(audit))),
+    )
+}
+
 impl Harness {
     pub fn new() -> Self {
         Self::with_publication(PublicationState::Adopted(publication()))
@@ -165,10 +185,8 @@ impl Harness {
         let clock = Arc::new(TestClock::new(received_at()));
         let audit = Arc::new(TestAudit::default());
         let limits = Arc::new(TestLimits::default());
-        let models = Arc::new(TestModels::new(ActiveModelState::Active(model('a'))));
-        let registry = Arc::new(TestRegistry::new(Arc::clone(&audit)));
+        let (models, registry, executor, reader) = doubles(&audit);
         let compiler = Arc::new(TestCompiler::default());
-        let executor = Arc::new(TestExecutor::new(Arc::clone(&audit)));
         let receipts = Arc::new(TestReceipts::default());
         let kept = Arc::new(TestKept::default());
         let sessions = Arc::new(TestSessions::default());
@@ -186,6 +204,7 @@ impl Harness {
                 executors: vec![executor.clone()],
                 receipts: receipts.clone(),
                 audit: audit.clone(),
+                audit_reader: reader.clone(),
                 kept_receipts: kept.clone(),
                 statuses: statuses.clone(),
                 sessions: sessions.clone(),
@@ -204,6 +223,7 @@ impl Harness {
             executor,
             receipts,
             audit,
+            reader,
             kept,
             statuses,
             sessions,

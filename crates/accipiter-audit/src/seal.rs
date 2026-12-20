@@ -17,13 +17,17 @@ mod document;
 mod heads;
 mod key;
 mod monitor;
+mod public_key;
 mod sealer;
 mod settings;
 mod state;
 mod watch;
 
+pub(crate) use base64::decode as decode_base64;
+pub(crate) use document::{number_of, seals_prefix};
 pub use key::{SealKey, SealKeyRejected};
 pub use monitor::SealingMonitor;
+pub use public_key::{KeySetRejected, SealKeySet, publish_seal_key};
 pub use sealer::{SealRound, Sealer};
 pub use settings::SealSettings;
 pub(crate) use watch::SealWatch;

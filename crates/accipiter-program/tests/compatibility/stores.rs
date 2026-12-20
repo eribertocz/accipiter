@@ -212,3 +212,66 @@ pub fn request_phases(chain: &Chain, request_id: &str) -> Vec<String> {
         })
         .collect()
 }
+
+/// The bucket of the seals place.
+pub const SEALS_BUCKET: &str = "accipiter-seals";
+
+/// The verification of the whole audit log of the durable and seals buckets (AUD-8.3a), with
+/// the public seal keys the replicas wrote to `seal-keys/` (AUD-8.3b), read with the secrets
+/// `storage` and `storage_seals` of `secrets`.
+pub fn verify_audit(secrets: &Path, local_temp: &Path) -> accipiter_core::Verification {
+    use accipiter_ports::{AuditRange, parse_instant};
+    use accipiter_storage::places::{
+        BucketName, LocalDeclaration, MaxBytes, PlaceDeclaration, PlaceKind, PlaceLocation,
+        S3Endpoint, StorageDeclaration, Transport, open_place,
+    };
+    let place = |bucket: &str, secret: &str| PlaceDeclaration {
+        location: PlaceLocation::S3 {
+            bucket: BucketName::new(bucket).unwrap(),
+            credentials: SecretName::new(secret).unwrap(),
+        },
+        max_bytes: MaxBytes::new(1 << 30).unwrap(),
+    };
+    let declaration = StorageDeclaration {
+        s3: Some(
+            S3Endpoint::new(&endpoint(), REGION, true, Transport::DevelopmentAllowsHttp).unwrap(),
+        ),
+        durable: place(DURABLE_BUCKET, "storage"),
+        durable_expiry: None,
+        seals: place(SEALS_BUCKET, "storage_seals"),
+        work: place(DURABLE_BUCKET, "storage"),
+        local_temporary: LocalDeclaration {
+            path: local_temp.to_path_buf(),
+            max_bytes: MaxBytes::new(1 << 30).unwrap(),
+        },
+    };
+    let secrets = SecretsDirectory::open(secrets).unwrap();
+    block_on(async {
+        let clock: Arc<dyn accipiter_ports::Clock> = Arc::new(SystemClock::new());
+        let open = |kind| open_place(kind, &declaration, &secrets, Arc::clone(&clock));
+        let durable = open(PlaceKind::Durable).await.unwrap();
+        let seals = open(PlaceKind::Seals).await.unwrap();
+        let trusted = trusted_keys(&seals).await;
+        let range = AuditRange::new(
+            parse_instant("2000-01-01T00:00:00Z").unwrap(),
+            parse_instant("2100-01-01T00:00:00Z").unwrap(),
+        )
+        .unwrap();
+        accipiter_audit::verify_places(&durable, &seals, &trusted, &range)
+            .await
+            .unwrap()
+    })
+}
+
+/// The public seal keys of `seal-keys/` in `seals`, as a key set (AUD-8.3b).
+async fn trusted_keys(seals: &accipiter_storage::places::Place) -> accipiter_audit::SealKeySet {
+    use accipiter_ports::{ObjectKey, ObjectStore};
+    let mut keys = Vec::new();
+    let prefix = ObjectKey::new("seal-keys").unwrap();
+    for entry in seals.list(Some(&prefix)).await.unwrap() {
+        let stored = ObjectStore::read(seals, &entry.key).await.unwrap().unwrap();
+        keys.push(serde_json::from_slice::<Value>(&stored.bytes).unwrap());
+    }
+    let jwks = serde_json::to_vec(&json!({ "keys": keys })).unwrap();
+    accipiter_audit::SealKeySet::from_jwks(&jwks).unwrap()
+}

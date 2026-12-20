@@ -16,9 +16,12 @@
 //! ([`QueryPath::administer`]), so that every action is recorded before it is applied
 //! (ADM-1.2). So do the session routes ([`QueryPath::session`]), each with its one end record
 //! (AUD-2.5). So does the document of the receipt keys ([`QueryPath::receipt_keys`], RCP-4.3).
+//! So does every read of the audit log ([`QueryPath::read_audit`]), recorded before it is
+//! delivered (AUD-2.4).
 
 mod administration;
 mod admission;
+mod audit_reading;
 mod delivery;
 mod failures;
 mod identification;
@@ -38,15 +41,16 @@ use accipiter_contracts::RequestId;
 use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_ports::{
-    ActiveModels, AuditTrail, Clock, Compiler, CurrentPublication, Executor, KeptReceipts,
-    KeySetFailure, ModelAdministration, ReadinessProbe, ReceiptIssuer, RequestIdError,
-    RequestLimits, RequestStatuses, Sessions, UtcTimestamp,
+    ActiveModels, AuditReader, AuditTrail, Clock, Compiler, CurrentPublication, Executor,
+    KeptReceipts, KeySetFailure, ModelAdministration, ReadinessProbe, ReceiptIssuer,
+    RequestIdError, RequestLimits, RequestStatuses, Sessions, UtcTimestamp,
 };
 
 use crate::RequestPath;
 use timings::{Stage, StageTimings};
 
 pub use administration::{AdminAnswer, AdminReceived, ModelOperation};
+pub use audit_reading::{AuditCaller, AuditReadAnswer, AuditReadRequest};
 pub use readiness::{READINESS_INTERVAL, ReadinessWatch};
 pub use sessions::SessionReceived;
 pub use status::{CancelAnswer, STATUS_RETENTION};
@@ -73,6 +77,9 @@ pub struct DataComponents {
     pub receipts: Arc<dyn ReceiptIssuer>,
     /// The audit log (stage 9, REC-11).
     pub audit: Arc<dyn AuditTrail>,
+    /// The reader of the audit log (AUD-8), whose reads are recorded in `audit` first
+    /// (AUD-2.4).
+    pub audit_reader: Arc<dyn AuditReader>,
     /// Where the receipts of the `arrow` format are kept (API-4.2).
     pub kept_receipts: Arc<dyn KeptReceipts>,
     /// Where the status of each request and its cancellation mark are kept (API-6).

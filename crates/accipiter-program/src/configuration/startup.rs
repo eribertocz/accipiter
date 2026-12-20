@@ -12,7 +12,9 @@
 //! `audit.seal_max_delay_seconds` are optional integers of at least 1 (AUD-7.1, AUD-7.4),
 //! `audit.seal_signing_key`, the secret of the key that signs the seals, is required (AUD-7.2),
 //! as every signing key is, and `audit.sealed_key` is required: the master key of the sealed
-//! part of the audit log (AUD-5.2a). `[executors.duckdb.sources]` is optional:
+//! part of the audit log (AUD-5.2a). `[storage.durable_expiry]` is optional: its `credentials`
+//! name the secret of the only credential that deletes in the durable bucket, for the expiry of
+//! the audit log (OPS-2.2, AUD-9.9). `[executors.duckdb.sources]` is optional:
 //! without a source, data requests answer
 //! `ACC_REC_NO_EXECUTOR`. `models.require_second_approver` is `false` by default.
 //!
@@ -294,6 +296,20 @@ fn max_bytes(text: &str) -> Option<MaxBytes> {
     byte_size(text).and_then(MaxBytes::new)
 }
 
+/// The names of `[executors.duckdb.sources.<name>]` (EXD-4.1).
+fn sources(table: &Table) -> BTreeSet<String> {
+    table_at(table, "executors")
+        .and_then(|executors| table_at(executors, "duckdb"))
+        .and_then(|engine| table_at(engine, "sources"))
+        .map_or_else(BTreeSet::new, |sources| sources.keys().cloned().collect())
+}
+
+/// The secret of `[storage.durable_expiry].credentials`, if declared (OPS-2.2, AUD-9.9).
+fn expiry_credentials(storage: &Table) -> Option<SecretName> {
+    let section = table_at(storage, "durable_expiry")?;
+    secret(section.get("credentials")?.as_str()?)
+}
+
 /// The secret the key `key` of `[audit]` names.
 fn audit_secret(table: &Table, key: &str) -> Option<SecretName> {
     secret(table_at(table, "audit")?.get(key)?.as_str()?)
@@ -309,14 +325,11 @@ pub fn startup(table: &Table, s3: Option<&S3Endpoint>) -> Option<StartupSettings
     let local = table_at(storage, "local_temp")?;
     let defaults = table_at(table, "limits").and_then(|limits| table_at(limits, "defaults"))?;
     let count = |key: &str| defaults.get(key).and_then(Value::as_integer);
-    let sources = table_at(table, "executors")
-        .and_then(|executors| table_at(executors, "duckdb"))
-        .and_then(|engine| table_at(engine, "sources"))
-        .map_or_else(BTreeSet::new, |sources| sources.keys().cloned().collect());
     Some(StartupSettings {
         storage: StorageDeclaration {
             s3: s3.cloned(),
             durable: place("durable")?,
+            durable_expiry: expiry_credentials(storage),
             seals: place("seals")?,
             work: place("work")?,
             local_temporary: LocalDeclaration {
@@ -333,7 +346,7 @@ pub fn startup(table: &Table, s3: Option<&S3Endpoint>) -> Option<StartupSettings
         audit_forward: audit_forward(table),
         audit_seals: seal_settings(table)?,
         seal_key: audit_secret(table, "seal_signing_key")?,
-        sources,
+        sources: sources(table),
         require_second_approver: table_at(table, "models")
             .and_then(|models| models.get("require_second_approver"))
             .and_then(Value::as_bool)

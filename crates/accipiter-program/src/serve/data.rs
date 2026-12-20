@@ -7,7 +7,9 @@
 //! pinned, whichever adopted publication it is (EXD-4.8, REC-5.4); the worker processes start
 //! prepared for the publication adopted at start-up. The list of time zones is read from a worker process before the worker processes
 //! of the lane start, whether or not a publication was adopted (SES-3.3). The sealer of the audit
-//! log comes with them, and runs in the background from the moment it is built (AUD-7.1).
+//! log comes with them, and runs in the background from the moment it is built (AUD-7.1), and so
+//! does the expiry of the audit log (AUD-9.7); the reader of the audit log reads the durable and
+//! seals places (AUD-8).
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -154,9 +156,8 @@ pub async fn data_components(
         audit: Arc::clone(&audit) as Arc<dyn AuditTrail>,
         clock: Arc::clone(&clock),
     };
-    let adoption = inputs.adoption.take();
-    let catalog = adopt(durable, adoption, &inputs.publications, services).await;
-    let (receipts, keys, sealer) = signers(&inputs, &audit)?;
+    let catalog = adopt_from(&mut inputs, services).await;
+    let (receipts, keys, sealer) = audit_tasks(&inputs, &audit).await?;
     let time_zones = time_zones(&inputs, &clock).await;
     let (executors, workers) = executors(&inputs, &clock)?;
     let sources = SessionSources {
@@ -186,6 +187,7 @@ pub async fn data_components(
         business_time_zone: inputs.startup.business_time_zone.clone(),
         audit_retention_days: inputs.startup.audit_retention_days,
         readiness: readiness(Arc::clone(&audit) as _, durable, workers),
+        audit_reader: super::audit::reader(inputs.places),
         audit,
     };
     Ok((components, sealer))
@@ -206,22 +208,55 @@ pub(super) async fn start_door(
     Ok((door, sealer))
 }
 
+/// Adopts the publication of `inputs` with `services`, as [`adopt`] does, over the durable place.
+async fn adopt_from(inputs: &mut DataInputs<'_>, services: AdoptionServices) -> &'static Catalog {
+    let adoption = inputs.adoption.take();
+    adopt(
+        inputs.places.durable(),
+        adoption,
+        &inputs.publications,
+        services,
+    )
+    .await
+}
+
+/// The signers of [`signers`], once the expiry of `audit` started too (AUD-9.7).
+///
+/// # Errors
+///
+/// As [`signers`].
+async fn audit_tasks(
+    inputs: &DataInputs<'_>,
+    audit: &Arc<AuditLog<&'static Place, SystemClock>>,
+) -> Result<Signers, ServeFailure> {
+    let signers = signers(inputs, audit).await?;
+    super::audit::start_expiry(
+        inputs.places,
+        Arc::clone(audit) as Arc<dyn AuditTrail>,
+        audit.chain_id().to_string(),
+        inputs.startup.audit_retention_days,
+    );
+    Ok(signers)
+}
+
 /// The receipt component, the keys read so far and the sealer of the audit log.
 type Signers = (Arc<dyn ReceiptIssuer>, ReadKeys, Arc<ReplicaSealer>);
 
 /// The receipt component, the keys read so far, and the sealer of `audit`, which signs with
 /// `audit.seal_signing_key` (AUD-7.2), stores in the seals place (AUD-7.3), reports to the
-/// metrics (OPS-5.7) and runs from now (AUD-7.1). No two uses share a key (OPS-4.3a).
+/// metrics (OPS-5.7) and runs from now (AUD-7.1). No two uses share a key (OPS-4.3a). The public
+/// seal key is written to the seals place first (AUD-8.3b).
 ///
 /// # Errors
 ///
 /// [`ServeFailure`] when a key cannot be read or two uses have the same key.
-fn signers(
+async fn signers(
     inputs: &DataInputs<'_>,
     audit: &Arc<AuditLog<&'static Place, SystemClock>>,
 ) -> Result<Signers, ServeFailure> {
     let (receipts, mut keys) = receipts(inputs)?;
     let key = seal_key(inputs.secrets, &inputs.startup.seal_key, &mut keys)?;
+    super::audit::publish_key(inputs.places, &key).await;
     let (seals, settings) = (inputs.places.seals(), inputs.startup.audit_seals);
     let monitor = Arc::new(SealingMetrics);
     let sealer = Sealer::start(Arc::clone(audit), seals, key, settings, monitor)

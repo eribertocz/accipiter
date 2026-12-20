@@ -2,6 +2,8 @@
 
 #![allow(dead_code, reason = "each test file uses a part of the helpers")]
 
+pub mod raw;
+pub mod reading;
 pub mod seals;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,9 +23,9 @@ use accipiter_contracts::canonical::canonical_json;
 use accipiter_contracts::common::{Door, Lane};
 use accipiter_contracts::documents::audit_record::{AuditRecord, Purpose};
 use accipiter_ports::{
-    AuditWait, Clock, ConditionalWrite, Identity, IssuerId, MonotonicInstant, ObjectEntry,
-    ObjectKey, ObjectStore, PortFuture, Scope, SeededRandomness, StoreError, StoredObject, Subject,
-    TestClock, UserType, UtcTimestamp, Version,
+    AuditWait, Clock, ConditionalWrite, DurableExpiryStore, Identity, IssuerId, MonotonicInstant,
+    ObjectEntry, ObjectKey, ObjectStore, PortFuture, Scope, SeededRandomness, StoreError,
+    StoredObject, Subject, TestClock, UserType, UtcTimestamp, Version,
 };
 use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use aws_lc_rs::digest::{SHA256, digest};
@@ -140,6 +142,10 @@ pub struct MemoryStore {
     pub delay: Mutex<Duration>,
     pub updates: AtomicUsize,
     pub creates: AtomicUsize,
+    /// Every key deleted, in order (AUD-9.9).
+    pub deleted: Mutex<Vec<ObjectKey>>,
+    /// Deletes of keys that start with this text fail.
+    pub refuse_deletes: Mutex<Option<String>>,
 }
 
 impl MemoryStore {
@@ -273,6 +279,28 @@ impl ObjectStore for Shared {
                 .collect()
         });
         ready(listed)
+    }
+}
+
+/// The deletion of the expiry's durable place (AUD-9.9); a test can make it fail.
+impl DurableExpiryStore for Shared {
+    fn delete(&self, key: &ObjectKey) -> impl Future<Output = Result<(), StoreError>> + Send {
+        let refused = self
+            .0
+            .refuse_deletes
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|prefix| key.as_str().starts_with(prefix.as_str()));
+        let outcome = self.0.available().and_then(|()| {
+            if refused {
+                return Err(StoreError::Unavailable);
+            }
+            self.0.objects.lock().unwrap().remove(key);
+            self.0.deleted.lock().unwrap().push(key.clone());
+            Ok(())
+        });
+        ready(outcome)
     }
 }
 

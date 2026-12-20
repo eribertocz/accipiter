@@ -123,6 +123,7 @@ fn places(root: &Path) -> Places {
     let declaration = StorageDeclaration {
         s3: Some(endpoint()),
         durable: bucket(DURABLE_BUCKET),
+        durable_expiry: None,
         seals: PlaceDeclaration {
             location: PlaceLocation::Local {
                 path: local_directory(root, "seals"),

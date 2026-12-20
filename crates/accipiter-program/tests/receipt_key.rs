@@ -65,6 +65,7 @@ fn open_places(root: &Path, secrets: &SecretsDirectory) -> Places {
     let declaration = StorageDeclaration {
         s3: None,
         durable: local(new_directory(root, "durable")),
+        durable_expiry: None,
         seals: local(new_directory(root, "seals")),
         work: local(new_directory(root, "work")),
         local_temporary: LocalDeclaration {
