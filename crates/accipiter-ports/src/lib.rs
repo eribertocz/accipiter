@@ -40,9 +40,10 @@ mod session;
 mod storage;
 
 pub use audit::{
-    AdminAction, Asked, AuditError, AuditEvent, AuditTrail, AuditWait, CancelledBy, Form, Pinned,
-    Plan, RecordPosition, RecordedIdentity, RequestContext, RequestEnd, RequestStart,
-    ResultSummary, SessionEnd, Status, SystemAction, SystemEvent, SystemWait,
+    AdminAction, Asked, AuditError, AuditEvent, AuditTrail, AuditWait, CancelledBy, Form,
+    GroupedRejection, Pinned, Plan, RecordPosition, RecordedIdentity, RejectionOrigin,
+    RequestContext, RequestEnd, RequestStart, ResultSummary, SealedContent, SecurityContext,
+    SecurityRecord, SessionEnd, Status, SystemAction, SystemEvent, SystemWait,
 };
 pub use cancellation::Cancellation;
 pub use clock::{Clock, MonotonicInstant, SystemClock, TestClock, UtcTimestamp};
@@ -73,8 +74,8 @@ pub use port_future::PortFuture;
 pub use private_directory::{DirectoryNotPrivate, PrivateDirectoryCheck};
 pub use publication::{
     AdoptedPublication, AdoptedPublications, AdoptionEntry, AdoptionLookupError, CatalogDocuments,
-    ListedPublication, ManifestId, PublicationManifest, PublicationState, PublishedCatalog,
-    PublishedTable,
+    ListedPublication, ManifestId, PersonalColumns, PublicationManifest, PublicationState,
+    PublishedCatalog, PublishedTable,
 };
 pub use randomness::{Randomness, RandomnessError, SeededRandomness, SystemRandomness};
 pub use readiness::ReadinessProbe;

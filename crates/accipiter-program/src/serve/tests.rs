@@ -17,6 +17,7 @@ use accipiter_storage::places::{
 use super::*;
 
 mod administration;
+mod audit_key;
 mod connect;
 mod end_to_end;
 mod issuers;
@@ -87,6 +88,7 @@ pub(super) fn configuration(name: &str, text: &str) -> Configuration {
         ("accipiter_receipt_key", RECEIPT_KEY),
         ("accipiter_session_key", SESSION_KEY),
         ("accipiter_audit_seal_key", SEAL_KEY),
+        ("accipiter_audit_master_key", audit_key::MASTER_KEY),
     ];
     for (name, key) in keys {
         std::fs::write(secrets.join(name), key).unwrap();

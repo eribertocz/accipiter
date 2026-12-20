@@ -29,6 +29,7 @@ use accipiter_contracts::RequestId;
 use accipiter_ports::{AuditWait, Clock, ObjectStore, PortFuture};
 
 use crate::confirmed::{ConfirmedRecord, chains, records_after};
+use crate::group::Body;
 use crate::log::confirmed;
 use crate::record;
 use crate::writer::{Joining, Writer};
@@ -137,7 +138,7 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static, D: Au
             let Ok(body) = record::alarm(FORWARD_FAILED_ALARM, open) else {
                 return;
             };
-            if confirmed(&self.writer, Some(body), Joining::Open)
+            if confirmed(&self.writer, Some(Body::clear(body)), Joining::Open)
                 .await
                 .is_err()
             {

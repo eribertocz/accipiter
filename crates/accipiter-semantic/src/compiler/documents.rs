@@ -2,7 +2,7 @@
 //! zone and reference time (REC-6.1), and the security context of the identity (REC-6.2).
 
 use accipiter_contracts::documents::request::RequestForm;
-use accipiter_ports::{CompileFailure, CompileRequest, Identity};
+use accipiter_ports::{CompileFailure, CompileRequest, Identity, SecurityContext};
 use serde_json::{Map, Value, json};
 
 /// The version of `menura.query` and `menura.security_context` written.
@@ -27,15 +27,15 @@ pub(super) fn query(request: &CompileRequest<'_>) -> Result<Vec<u8>, CompileFail
     serde_json::to_vec(&document).map_err(|_| CompileFailure::Internal)
 }
 
-/// The `menura.security_context` document of `identity`: its Menura subject, its roles and its
-/// attributes (IDN-7, REC-6.2).
+/// The `menura.security_context` document of `identity`: the members of its
+/// [`SecurityContext`], its Menura subject, its roles and its attributes (IDN-7, REC-6.2). The
+/// audit log seals the same [`SecurityContext`] (AUD-3.2).
 pub(super) fn security_context(identity: &Identity) -> Result<Vec<u8>, CompileFailure> {
-    let document = json!({
-        "contract": "menura.security_context",
-        "contract_version": MENURA_CONTRACT_VERSION,
-        "subject": identity.menura_subject(),
-        "roles": identity.roles,
-        "attributes": identity.attributes,
-    });
-    serde_json::to_vec(&document).map_err(|_| CompileFailure::Internal)
+    let mut document = SecurityContext::of(identity).members();
+    document.insert("contract".to_owned(), json!("menura.security_context"));
+    document.insert(
+        "contract_version".to_owned(),
+        json!(MENURA_CONTRACT_VERSION),
+    );
+    serde_json::to_vec(&Value::Object(document)).map_err(|_| CompileFailure::Internal)
 }

@@ -146,6 +146,7 @@ fn aud_1_4_no_token_value_or_sql_in_a_thousand_records() {
                     form: Form::Sql,
                 }),
                 plan: Some(plan()),
+                sealed: None,
             }),
             1 => AuditEvent::RequestEnd(end(number, Status::Ok)),
             _ => AuditEvent::Rejection {
@@ -214,6 +215,7 @@ fn aud_3_1_the_clear_text_fields_of_a_request() {
             form: Form::Query,
         }),
         plan: Some(plan()),
+        sealed: None,
     })))
     .unwrap();
     let record = &check_chain(&store, &log)[1];
@@ -246,6 +248,7 @@ fn aud_3_3_the_plan_is_recorded_by_its_hash_only() {
         pinned: None,
         asked: None,
         plan: Some(plan()),
+        sealed: None,
     })))
     .unwrap();
     let record = &check_chain(&store, &log)[1];

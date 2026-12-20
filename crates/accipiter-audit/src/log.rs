@@ -5,19 +5,20 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::Poll;
 
-use serde_json::{Map, Value};
-
 use accipiter_contracts::RequestId;
 use accipiter_ports::{
-    AuditError, AuditEvent, AuditTrail, AuditWait, Clock, ObjectKey, ObjectStore, PortFuture,
-    Randomness, ReadinessProbe, RecordPosition, Status, SystemAction, SystemEvent, SystemWait,
+    AuditError, AuditEvent, AuditTrail, AuditWait, Clock, GroupedRejection, ObjectKey, ObjectStore,
+    PortFuture, ReadinessProbe, RecordPosition, Status, SystemAction, SystemEvent, SystemWait,
     generate_request_id,
 };
 
 use crate::chain::{self, Position};
+use crate::floods;
 use crate::forward::{AuditDestination, ForwardSettings, Forwarder};
+use crate::group::Body;
 use crate::record;
 use crate::seal::SealWatch;
+use crate::sealing::Sealing;
 use crate::settings::GroupCommit;
 use crate::writer::{Joining, Reply, Writer};
 
@@ -31,22 +32,18 @@ pub struct AuditLog<S, C, W = SystemWait> {
 
 impl<S: ObjectStore + 'static, C: Clock + 'static> AuditLog<S, C> {
     /// The audit log of a replica that starts now, writing to `store` at the instants of
-    /// `clock`, with the default settings of group commit and the waits of [`SystemWait`]. See
-    /// [`Self::with_group_commit`].
+    /// `clock` and sealing with `sealing`, with the default settings of group commit and the
+    /// waits of [`SystemWait`]. See [`Self::with_group_commit`].
     ///
     /// # Errors
     ///
     /// [`AuditError::Internal`] when the chain identifier cannot be drawn.
-    pub fn new<R: Randomness + ?Sized>(
-        store: S,
-        clock: C,
-        randomness: &R,
-    ) -> Result<Self, AuditError> {
+    pub fn new(store: S, clock: C, sealing: Sealing) -> Result<Self, AuditError> {
         Self::with_group_commit(
             store,
             clock,
             SystemWait::new(),
-            randomness,
+            sealing,
             GroupCommit::default(),
         )
     }
@@ -54,23 +51,25 @@ impl<S: ObjectStore + 'static, C: Clock + 'static> AuditLog<S, C> {
 
 impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static> AuditLog<S, C, W> {
     /// The audit log of a replica that starts now, writing to `store` at the instants of
-    /// `clock`, waiting through `wait`, with the group commit of `settings`. Its `chain_id` is a
-    /// UUID version 7 drawn from `clock` and `randomness` (AUD-3.5, ENG-4.2). Nothing is written
-    /// yet, and it is not ready until its start-up record is confirmed ([`Self::start`]).
+    /// `clock`, waiting through `wait`, with the group commit of `settings`, sealing with
+    /// `sealing` (AUD-5). Its `chain_id` is a UUID version 7 drawn from `clock` and the
+    /// randomness of `sealing` (AUD-3.5, ENG-4.2). Nothing is written yet, and it is not ready
+    /// until its start-up record is confirmed ([`Self::start`]).
     ///
     /// # Errors
     ///
     /// [`AuditError::Internal`] when the chain identifier cannot be drawn.
-    pub fn with_group_commit<R: Randomness + ?Sized>(
+    pub fn with_group_commit(
         store: S,
         clock: C,
         wait: W,
-        randomness: &R,
+        sealing: Sealing,
         settings: GroupCommit,
     ) -> Result<Self, AuditError> {
-        let chain_id = generate_request_id(&clock, randomness).map_err(|_| AuditError::Internal)?;
+        let chain_id = generate_request_id(&clock, sealing.randomness.as_ref())
+            .map_err(|_| AuditError::Internal)?;
         Ok(Self {
-            writer: Arc::new(Writer::new(store, clock, wait, chain_id, settings)),
+            writer: Arc::new(Writer::new(store, clock, wait, chain_id, settings, sealing)),
             sealing: SealWatch::default(),
         })
     }
@@ -144,10 +143,19 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static> Audit
         if self.seal_overdue() {
             return Err(AuditError::Unavailable);
         }
-        let body = record::body(event)?;
+        let body = Body {
+            fields: record::body(event)?,
+            sealed: record::sealed(event),
+        };
         self.confirmed(Some(body), Joining::Open)
             .await?
             .ok_or(AuditError::Internal)
+    }
+
+    /// Counts `rejection` in the record of its origin, code and UTC minute, written once that
+    /// minute ends (AUD-2.3).
+    pub fn count_rejection(&self, rejection: &GroupedRejection) {
+        floods::count(&self.writer, rejection);
     }
 
     /// Closes the chain with its final record, the `system` record `shutdown`, on an orderly
@@ -158,17 +166,18 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static> Audit
     ///
     /// As [`Self::record`], when the store does not confirm it or the chain is already closed.
     pub async fn close(&self) -> Result<RecordPosition, AuditError> {
-        let body = record::body(&AuditEvent::System(SystemEvent {
+        floods::write_all(&self.writer).await;
+        let body = Body::clear(record::body(&AuditEvent::System(SystemEvent {
             action: SystemAction::Shutdown,
             status: Status::Ok,
-        }))?;
+        }))?);
         self.confirmed(Some(body), Joining::Final)
             .await?
             .ok_or(AuditError::Internal)
     }
 
     /// Joins `body` to the next group and waits for its answer (AUD-6.6).
-    async fn confirmed(&self, body: Option<Map<String, Value>>, joining: Joining) -> Reply {
+    async fn confirmed(&self, body: Option<Body>, joining: Joining) -> Reply {
         confirmed(&self.writer, body, joining).await
     }
 }
@@ -177,7 +186,7 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static> Audit
 /// most `audit.confirm_timeout_ms` from now (AUD-6.6). The write in flight goes on.
 pub(crate) async fn confirmed<S, C, W>(
     writer: &Arc<Writer<S, C, W>>,
-    body: Option<Map<String, Value>>,
+    body: Option<Body>,
     joining: Joining,
 ) -> Reply
 where
@@ -237,5 +246,10 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static> Audit
         event: &'a AuditEvent,
     ) -> PortFuture<'a, Result<RecordPosition, AuditError>> {
         Box::pin(Self::record(self, event))
+    }
+
+    fn count_rejection<'a>(&'a self, rejection: &'a GroupedRejection) -> PortFuture<'a, ()> {
+        Self::count_rejection(self, rejection);
+        Box::pin(std::future::ready(()))
     }
 }
