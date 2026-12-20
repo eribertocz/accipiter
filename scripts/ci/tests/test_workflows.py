@@ -1,10 +1,15 @@
 """Unit tests of the workflow checks: pins (CIN-1.3, continuous-integration.md case 3), superseded
 runs (CIN-1.4, cases 12 and 20), caches and time limits (CIN-1.8, case 19)."""
+import re
 import unittest
 
 import check_workflows
 import workspace
 from fixtures import fixture
+
+WORKFLOWS = workspace.REPOSITORY_ROOT / ".github" / "workflows"
+# `a && <falsy> || b` always gives `b` in GitHub expressions: 0, '' and false are falsy.
+FALSY_AND_OR = re.compile(r"&&\s*(?:0|''|false|null)\s*\|\|")
 
 
 class WorkflowPinTests(unittest.TestCase):
@@ -127,6 +132,16 @@ class SupersededRunTests(unittest.TestCase):
         """Cases 12 and 20: every workflow of this repository follows CIN-1.4."""
         workflows = workspace.REPOSITORY_ROOT / ".github" / "workflows"
         self.assertEqual(check_workflows.superseded_runs(workflows), [])
+
+
+class DecisionJobTests(unittest.TestCase):
+    """The jobs of the decision of CIN-1.5 work as written on GitHub."""
+
+    def cin_1_5_no_expression_picks_a_falsy_value(self):
+        """No workflow writes `cond && 0 || 1`, which always gives 1 (a shallow `changes` clone)."""
+        for path in check_workflows.workflow_files(WORKFLOWS):
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                self.assertIsNone(FALSY_AND_OR.search(line), f"{path.name}:{number}")
 
 
 if __name__ == "__main__":
