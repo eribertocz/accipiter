@@ -146,13 +146,17 @@ fn open_local(test: &str, max_bytes: u64) -> (PathBuf, Places) {
     (root, places)
 }
 
-/// Every file under `root`, relative to it, with its content.
+/// Every file under `root`, relative to it, with its content, Accipiter's own `_accipiter/`
+/// directories (OPS-2.9) excepted.
 fn files(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     let mut found = BTreeMap::new();
     let mut pending = vec![root.to_path_buf()];
     while let Some(directory) = pending.pop() {
         for entry in fs::read_dir(&directory).unwrap() {
             let path = entry.unwrap().path();
+            if path.file_name().is_some_and(|name| name == "_accipiter") {
+                continue;
+            }
             if path.is_dir() {
                 pending.push(path);
             } else {
@@ -321,27 +325,6 @@ fn ops_2_3_only_if_absent_rejects_the_second_write() {
 }
 
 #[test]
-fn ops_2_3_a_local_place_offers_no_only_if_unchanged() {
-    let (_, places) = open_local("local-update", 1_000);
-    let work = places.work();
-    let ConditionalWrite::Written(version) =
-        block_on(work.create(&key("jobs/1"), b"queued".to_vec())).unwrap()
-    else {
-        panic!("the first write is accepted");
-    };
-    let error = block_on(work.update(&key("jobs/1"), b"claimed".to_vec(), &version)).unwrap_err();
-    assert_eq!(
-        error,
-        StorageError::ConditionalWriteUnsupported {
-            place: PlaceKind::Work
-        }
-    );
-    assert_eq!(error.code().text(), "ACC_OPS_CONDITIONAL_WRITE_UNSUPPORTED");
-    let stored = block_on(work.read(&key("jobs/1"))).unwrap().unwrap();
-    assert_eq!(stored.bytes, b"queued");
-}
-
-#[test]
 fn ops_2_3_the_probe_passes_and_leaves_its_object() {
     let (root, places) = open_local("probe", 1_000);
     let clock = TestClock::new(UtcTimestamp::from_unix_nanoseconds(START));
@@ -352,25 +335,31 @@ fn ops_2_3_the_probe_passes_and_leaves_its_object() {
         &randomness,
     ))
     .unwrap();
-    let listed = block_on(places.durable().list(Some(&key(PROBE_PREFIX)))).unwrap();
-    assert_eq!(listed.len(), 1);
-    let name = listed[0]
-        .key
-        .as_str()
-        .strip_prefix("_accipiter/probes/")
-        .unwrap();
-    let identifier = RequestId::parse(name).unwrap();
+    let probes = root.join("durable").join(PROBE_PREFIX);
+    let names: Vec<String> = fs::read_dir(&probes)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(names.len(), 1);
+    let identifier = RequestId::parse(&names[0]).unwrap();
     assert_eq!(
         i128::from(identifier.unix_milliseconds()),
         START / 1_000_000
     );
-    assert!(root.join("durable/_accipiter/probes").join(name).is_file());
-    let again = SeededRandomness::new(99);
-    let (_, other) = open_local("probe-again", 1_000);
-    block_on(probe_conditional_writes(other.durable(), &clock, &again)).unwrap();
-    let listed_again = block_on(other.durable().list(None)).unwrap();
     assert_eq!(
-        listed_again, listed,
+        block_on(places.durable().list(None)).unwrap(),
+        [],
+        "_accipiter/ is never listed as data (OPS-2.9)"
+    );
+    let again = SeededRandomness::new(99);
+    let (other_root, other) = open_local("probe-again", 1_000);
+    block_on(probe_conditional_writes(other.durable(), &clock, &again)).unwrap();
+    assert!(
+        other_root
+            .join("durable")
+            .join(PROBE_PREFIX)
+            .join(&names[0])
+            .is_file(),
         "same clock and randomness, same probe"
     );
 }

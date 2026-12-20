@@ -6,10 +6,11 @@ use std::future::Future;
 use accipiter_ports::{ConditionalWrite, ObjectEntry, ObjectKey, StoredObject, Version};
 
 use super::cap::{Cap, Fill, MaxBytes};
+use super::content_tag::content_tag;
 use super::declaration::PlaceKind;
 use super::error::StorageError;
 use super::interface::ObjectPlace;
-use super::local::LocalDirectory;
+use super::local::{LocalDirectory, LocalWrite};
 use crate::s3::{PutCondition, PutOutcome, S3Bucket, S3Error};
 
 /// Where the objects of a place are kept.
@@ -133,14 +134,16 @@ impl Place {
         bytes: &[u8],
         mode: WriteMode<'_>,
     ) -> Result<ConditionalWrite, StorageError> {
-        let only_if_absent = match mode {
-            WriteMode::Overwrite => false,
-            WriteMode::OnlyIfAbsent => true,
-            WriteMode::OnlyIfUnchanged(_) => return Err(self.unsupported()),
+        let local = match mode {
+            WriteMode::Overwrite => LocalWrite::Overwrite,
+            WriteMode::OnlyIfAbsent => LocalWrite::OnlyIfAbsent,
+            WriteMode::OnlyIfUnchanged(version) => {
+                LocalWrite::OnlyIfUnchanged(version.entity_tag().ok_or(self.unsupported())?)
+            }
         };
-        match directory.write(key, bytes, only_if_absent) {
-            Ok(true) => Ok(ConditionalWrite::Written(Version::new(None, None))),
-            Ok(false) => Ok(ConditionalWrite::Rejected),
+        match directory.write(key, bytes, local) {
+            Ok(Some(tag)) => Ok(ConditionalWrite::Written(Version::new(Some(tag), None))),
+            Ok(None) => Ok(ConditionalWrite::Rejected),
             Err(_) => Err(self.unavailable()),
         }
     }
@@ -171,8 +174,8 @@ impl Place {
                 .read(key)
                 .map_err(|_| self.unavailable())?
                 .map(|bytes| StoredObject {
+                    version: Version::new(Some(content_tag(&bytes)), None),
                     bytes,
-                    version: Version::new(None, None),
                 })),
         }
     }
