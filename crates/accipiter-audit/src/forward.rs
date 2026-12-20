@@ -31,7 +31,7 @@ use accipiter_ports::{AuditWait, Clock, ObjectStore, PortFuture};
 use crate::confirmed::{ConfirmedRecord, chains, records_after};
 use crate::log::confirmed;
 use crate::record;
-use crate::writer::Writer;
+use crate::writer::{Joining, Writer};
 use cursor::Cursor;
 
 pub use alarm::{FORWARD_FAILED_ALARM, ForwardStatus};
@@ -137,7 +137,10 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static, D: Au
             let Ok(body) = record::alarm(FORWARD_FAILED_ALARM, open) else {
                 return;
             };
-            if confirmed(&self.writer, Some(body)).await.is_err() {
+            if confirmed(&self.writer, Some(body), Joining::Open)
+                .await
+                .is_err()
+            {
                 return;
             }
             self.unrecorded.remove(0);

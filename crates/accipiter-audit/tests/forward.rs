@@ -15,7 +15,7 @@ use accipiter_audit::{
     search_json,
 };
 use accipiter_ports::{ObjectKey, PortFuture};
-use common::{Bench, TestLog, bench, block_on, group_records, restarted, settle, start};
+use common::{Bench, TestLog, bench, block_on, group_records, replica_log, settle, start};
 use serde_json::Value;
 use tokio::task::JoinHandle;
 
@@ -233,7 +233,7 @@ fn aud_8_8_case_13_a_restart_loses_no_record_and_sends_again_with_the_same_ident
         settle().await;
         receiver.set_down(false);
         bench.time.advance(Duration::from_secs(5));
-        let after = restarted(&bench, 8);
+        let after = replica_log(&bench.store, &bench.time, 8);
         assert_ne!(after.chain_id(), bench.log.chain_id());
         after.start().await.unwrap();
         let (_, second) = forwarding(&after, &receiver, 512);

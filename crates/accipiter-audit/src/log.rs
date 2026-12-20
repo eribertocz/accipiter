@@ -10,19 +10,23 @@ use serde_json::{Map, Value};
 use accipiter_contracts::RequestId;
 use accipiter_ports::{
     AuditError, AuditEvent, AuditTrail, AuditWait, Clock, ObjectKey, ObjectStore, PortFuture,
-    Randomness, ReadinessProbe, RecordPosition, SystemWait, generate_request_id,
+    Randomness, ReadinessProbe, RecordPosition, Status, SystemAction, SystemEvent, SystemWait,
+    generate_request_id,
 };
 
 use crate::chain::{self, Position};
 use crate::forward::{AuditDestination, ForwardSettings, Forwarder};
 use crate::record;
+use crate::seal::SealWatch;
 use crate::settings::GroupCommit;
-use crate::writer::{Reply, Writer};
+use crate::writer::{Joining, Reply, Writer};
 
 /// The audit component of one replica (AUD-1.5): it alone writes the audit log, through the
 /// storage interface of the durable place (AUD-1.6), and waits through `W` (AUD-6.3, AUD-6.6).
 pub struct AuditLog<S, C, W = SystemWait> {
-    writer: Arc<Writer<S, C, W>>,
+    pub(crate) writer: Arc<Writer<S, C, W>>,
+    /// How late sealing is, once a sealer watches this log (AUD-7.4).
+    pub(crate) sealing: SealWatch,
 }
 
 impl<S: ObjectStore + 'static, C: Clock + 'static> AuditLog<S, C> {
@@ -67,6 +71,7 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static> Audit
         let chain_id = generate_request_id(&clock, randomness).map_err(|_| AuditError::Internal)?;
         Ok(Self {
             writer: Arc::new(Writer::new(store, clock, wait, chain_id, settings)),
+            sealing: SealWatch::default(),
         })
     }
 
@@ -95,11 +100,17 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static> Audit
         Forwarder::new(Arc::clone(&self.writer), destination, settings)
     }
 
-    /// Whether the audit log can record: the start-up record is confirmed and the last write
-    /// succeeded (AUD-1.2). `/readyz` reports it.
+    /// Whether the audit log can record: the start-up record is confirmed, the last write
+    /// succeeded, and sealing is not later than `audit.seal_max_delay_seconds` (AUD-1.2,
+    /// AUD-7.4). `/readyz` reports it.
     #[must_use]
     pub fn is_ready(&self) -> bool {
-        self.writer.is_ready()
+        self.writer.is_ready() && !self.seal_overdue()
+    }
+
+    /// Whether the last stored seal is older than `audit.seal_max_delay_seconds` (AUD-7.4).
+    fn seal_overdue(&self) -> bool {
+        self.sealing.is_overdue(self.writer.clock.now_monotonic())
     }
 
     /// Writes the start-up record, the first of the chain, unless the store already confirmed
@@ -114,7 +125,7 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static> Audit
         if self.writer.started() {
             return Ok(());
         }
-        self.confirmed(None).await.map(|_| ())
+        self.confirmed(None, Joining::Open).await.map(|_| ())
     }
 
     /// Records `event` in the next group and returns once the store confirms that group
@@ -126,32 +137,55 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static> Audit
     /// [`AuditError::Unavailable`] when the store does not confirm the group within
     /// `audit.confirm_timeout_ms` of the moment the record joined it (AUD-1.2, AUD-6.6): no
     /// data may then leave. [`AuditError::Internal`] when the record cannot be written as
-    /// canonical JSON, or outside a runtime.
+    /// canonical JSON, or outside a runtime. [`AuditError::Unavailable`] too while sealing is
+    /// later than `audit.seal_max_delay_seconds` (AUD-7.4), and once the chain is closed
+    /// (AUD-6.4).
     pub async fn record(&self, event: &AuditEvent) -> Result<RecordPosition, AuditError> {
+        if self.seal_overdue() {
+            return Err(AuditError::Unavailable);
+        }
         let body = record::body(event)?;
-        self.confirmed(Some(body))
+        self.confirmed(Some(body), Joining::Open)
+            .await?
+            .ok_or(AuditError::Internal)
+    }
+
+    /// Closes the chain with its final record, the `system` record `shutdown`, on an orderly
+    /// shutdown (AUD-6.4). No record is accepted after it, and it is written however late
+    /// sealing is: it serves no data.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::record`], when the store does not confirm it or the chain is already closed.
+    pub async fn close(&self) -> Result<RecordPosition, AuditError> {
+        let body = record::body(&AuditEvent::System(SystemEvent {
+            action: SystemAction::Shutdown,
+            status: Status::Ok,
+        }))?;
+        self.confirmed(Some(body), Joining::Final)
             .await?
             .ok_or(AuditError::Internal)
     }
 
     /// Joins `body` to the next group and waits for its answer (AUD-6.6).
-    async fn confirmed(&self, body: Option<Map<String, Value>>) -> Reply {
-        confirmed(&self.writer, body).await
+    async fn confirmed(&self, body: Option<Map<String, Value>>, joining: Joining) -> Reply {
+        confirmed(&self.writer, body, joining).await
     }
 }
 
-/// Joins `body` to the next group of `writer` and waits for its answer, at most
-/// `audit.confirm_timeout_ms` from now (AUD-6.6). The write in flight goes on.
+/// Joins `body` to the next group of `writer` as `joining` states and waits for its answer, at
+/// most `audit.confirm_timeout_ms` from now (AUD-6.6). The write in flight goes on.
 pub(crate) async fn confirmed<S, C, W>(
     writer: &Arc<Writer<S, C, W>>,
     body: Option<Map<String, Value>>,
+    joining: Joining,
 ) -> Reply
 where
     S: ObjectStore + 'static,
     C: Clock + 'static,
     W: AuditWait + 'static,
 {
-    let mut receiver = writer.join(body)?;
+    let mut receiver = writer.join(body, joining)?;
     let mut limit = writer.wait.wait(writer.settings.confirm_timeout());
     let answer = poll_fn(|context| {
         if let Poll::Ready(answer) = Pin::new(&mut receiver).poll(context) {
@@ -176,14 +210,14 @@ impl<S, C, W> std::fmt::Debug for AuditLog<S, C, W> {
 }
 
 /// The audit log as `/readyz` asks it, in the background (API-9.2): available when its
-/// start-up record is confirmed, retried first if it is not (AUD-3.5), and its store gives the
-/// group of that record back. It writes nothing else.
+/// start-up record is confirmed, retried first if it is not (AUD-3.5), its store gives the
+/// group of that record back, and sealing is not too late (AUD-7.4). It writes nothing else.
 impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static> ReadinessProbe
     for AuditLog<S, C, W>
 {
     fn is_available(&self) -> PortFuture<'_, bool> {
         Box::pin(async move {
-            if self.start().await.is_err() {
+            if self.seal_overdue() || self.start().await.is_err() {
                 return false;
             }
             let Ok(first) = chain::record_key(self.chain_id(), Position::first().seq) else {

@@ -8,8 +8,10 @@
 //! writes (OPS-2.1, OPS-2.3), the clock check against the issuers, whose HTTPS client reads the
 //! file of the operator's authorities (OPS-1.4, IDN-2.4a), the real components of the request
 //! path (ENG-2.2), among them the first adoption of the publication and the periodic read of the
-//! pointer (SES-6.1, SES-6.2), the forwarding of the audit log (AUD-8.6) and the read of the list
-//! of time zones from a worker process (SES-3.3), and the door.
+//! pointer (SES-6.1, SES-6.2), the forwarding of the audit log (AUD-8.6), the read of the list of
+//! time zones from a worker process (SES-3.3) and the sealer of the audit log (AUD-7.1), and the
+//! door. On the stop signal the door stops, then the audit log writes the final record of its
+//! chain and the last seal (AUD-6.4).
 
 mod clock;
 pub mod data;
@@ -29,10 +31,9 @@ use std::task::Poll;
 
 use accipiter_contracts::codes::StartupCode;
 use accipiter_core::{
-    Components, DevelopmentTokenIssuer, QueryPath, RequestPath, SystemClock, SystemRandomness,
-    TokenValidator,
+    Components, DevelopmentTokenIssuer, RequestPath, SystemClock, SystemRandomness, TokenValidator,
 };
-use accipiter_door_api::{ApiDoor, DoorError, DoorSwitch, start};
+use accipiter_door_api::ApiDoor;
 use accipiter_identity::{
     DevelopmentIssuer, DevelopmentMode, FetchedKeySource, HyperTransport, HyperTransportError,
     IdentitySettings, Introspector, JwtValidator,
@@ -221,13 +222,16 @@ fn serve_until_signal(configuration: Configuration) -> Result<(), ServeFailure> 
                 interval: configuration.mergus.poll_interval,
             };
             let publications = Arc::new(Publications::new());
-            let door = start_serving(configuration, publications, Some(adoption), worker).await?;
-            until_stopped(door, async {
+            let (door, sealer) =
+                start_serving(configuration, publications, Some(adoption), worker).await?;
+            let stopped = until_stopped(door, async {
                 tokio::signal::ctrl_c()
                     .await
                     .map_err(|_| ServeFailure::Signal)
             })
-            .await
+            .await;
+            let _ = sealer.shutdown().await;
+            stopped
         })
     })
 }
@@ -255,9 +259,9 @@ fn runtime(dispatch: &tracing::Dispatch) -> Result<tokio::runtime::Runtime, Serv
 
 /// Builds the real components over the places and the publication offered `publications`,
 /// adopting from `adoption` when there is one (SES-6.2), with the worker binary `worker`, and
-/// starts the door. In development mode it first writes
-/// the warning of IDN-12.4 on standard error. The places are kept for as long as the program
-/// runs (OPS-1.2: nothing irreplaceable is on the replica).
+/// starts the door, which it returns with the sealer of the audit log. In development mode it
+/// first writes the warning of IDN-12.4 on standard error. The places are kept for as long as
+/// the program runs (OPS-1.2: nothing irreplaceable is on the replica).
 ///
 /// # Errors
 ///
@@ -268,7 +272,7 @@ pub async fn start_serving(
     publications: Arc<Publications>,
     adoption: Option<publication::AdoptionSource>,
     worker: PathBuf,
-) -> Result<Option<ApiDoor>, ServeFailure> {
+) -> Result<data::Serving, ServeFailure> {
     let Configuration {
         identity,
         door,
@@ -315,18 +319,7 @@ pub async fn start_serving(
         worker,
         sessions,
     };
-    let path = QueryPath::new(first_stages, data::data_components(inputs).await?);
-    start_door(door, Arc::new(path)).await
-}
-
-async fn start_door(
-    door: DoorSwitch,
-    path: Arc<QueryPath>,
-) -> Result<Option<ApiDoor>, ServeFailure> {
-    start(door, path).await.map_err(|error| match error {
-        DoorError::Tls(error) => tls::failure(error),
-        DoorError::Listen(_) => ServeFailure::Listen,
-    })
+    data::start_door(door, first_stages, inputs).await
 }
 
 /// The system clock, the real randomness, the key source and the introspection with their

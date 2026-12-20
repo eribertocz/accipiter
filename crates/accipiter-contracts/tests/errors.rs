@@ -7,7 +7,7 @@ mod common;
 use std::collections::BTreeSet;
 
 use accipiter_contracts::codes::{
-    ErrorCode, ExecutionCode, IdentityCause, StartupCode, TicketCause,
+    AlarmCode, ErrorCode, ExecutionCode, IdentityCause, StartupCode, TicketCause,
 };
 use accipiter_contracts::documents::error::{Diagnostic, ErrorClass, ErrorDocument, ErrorSource};
 use accipiter_contracts::failure::{AccipiterError, RetryAfterRequired, unexpected_failure};
@@ -99,6 +99,33 @@ fn err_1_1_every_code_is_in_the_registry_with_its_class() {
             .unwrap_or_else(|| panic!("{} is not in the registry", cause.text()));
         assert_eq!(class, "401 `invalid_token`", "{}", cause.text());
         assert_eq!(cause.class(), ErrorClass::Unauthenticated);
+    }
+}
+
+/// Every code that raises an alarm is in the registry with the class "Alarm", has its message
+/// in the ERR-1.10 table, and raises a type of the closed list of alarms (AUD-7.4, ADM-6.3).
+#[test]
+fn aud_7_4_every_alarm_code_is_in_the_registry_as_an_alarm() {
+    let registry = registry();
+    let table = message_table();
+    let alarms = specification("reference/alarms.md");
+    for code in AlarmCode::ALL {
+        let (_, class) = registry
+            .iter()
+            .find(|(text, _)| text == code.text())
+            .unwrap_or_else(|| panic!("{} is not in the registry", code.text()));
+        assert!(class.starts_with("Alarm"), "{}: {class}", code.text());
+        let (_, message) = table
+            .iter()
+            .find(|(text, _)| text == code.text())
+            .unwrap_or_else(|| panic!("{} has no message", code.text()));
+        assert_eq!(code.message(), message, "{}", code.text());
+        assert!(
+            alarms.contains(&format!("| `{}` |", code.alarm_type())),
+            "{}",
+            code.alarm_type()
+        );
+        assert_eq!(ErrorCode::from_text(code.text()), None);
     }
 }
 
