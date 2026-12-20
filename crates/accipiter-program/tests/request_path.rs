@@ -477,8 +477,15 @@ fn ops_2_4_no_object_of_any_place_holds_a_result_value() {
             matches!(items.last(), Some(ResultItem::Receipt(_))),
             "{items:?}"
         );
+        let batches: Vec<_> = items
+            .iter()
+            .filter_map(|item| match item {
+                ResultItem::Batch(batch) => Some(format!("{batch:?}")),
+                _ => None,
+            })
+            .collect();
         assert!(
-            format!("{items:?}").contains("CLOSED"),
+            batches.concat().contains("CLOSED"),
             "the value is in the result"
         );
     }

@@ -4,14 +4,17 @@
 //! The list holds every such type of `accipiter-ports`, and every such type the program holds:
 //! the program defines none of its own, so these are the types of the crates it wires in which
 //! it keeps what it reads (the receipt and ticket keys, the passwords and secrets of the data
-//! stores and issuers, the tickets and receipts it passes on). A type without `Display` is
+//! stores and issuers, the tickets and receipts it passes on, and the items of a result it
+//! delivers). A type without `Display` is
 //! checked to have none, so that one added later joins the check.
 
 #![cfg(test)]
 
 use std::fmt;
+use std::sync::Arc;
 
 use accipiter_contracts::{SessionTicket, SignedReceipt};
+use accipiter_core::ResultItem;
 use accipiter_executor_duckdb::SecretText;
 use accipiter_identity::ClientSecret;
 use accipiter_ports::{
@@ -20,6 +23,8 @@ use accipiter_ports::{
 };
 use accipiter_receipt::ReceiptKey;
 use accipiter_session::TicketKey;
+use arrow::array::{RecordBatch, StringArray};
+use arrow::datatypes::{DataType, Field, Schema};
 
 /// The Ed25519 private key of RFC 8410, section 10.3, in PKCS#8 DER.
 const SIGNING_KEY: [u8; 48] = [
@@ -152,4 +157,20 @@ fn eng_3_10_the_keys_and_secrets_the_program_holds_show_none_of_their_content() 
     assert_hidden("SecretText", &renderings!(secret), &[CONTENT]);
     let client_secret = ClientSecret::new(CONTENT.to_owned());
     assert_hidden("ClientSecret", &renderings!(client_secret), &[CONTENT]);
+}
+
+#[test]
+fn eng_3_10_a_result_item_shows_neither_its_values_nor_its_receipt() {
+    let schema = Schema::new(vec![Field::new("zone", DataType::Utf8, false)]);
+    let values = StringArray::from(vec![CONTENT, CONTENT]);
+    let batch = RecordBatch::try_new(Arc::new(schema), vec![Arc::new(values)]).unwrap();
+    let shown = renderings!(ResultItem::Batch(batch));
+    assert_hidden("ResultItem::Batch", &shown, &[CONTENT]);
+    assert!(shown[0].contains("2 rows"), "{shown:?}");
+    let receipt = SignedReceipt::try_from(CONTENT.to_owned()).unwrap();
+    assert_hidden(
+        "ResultItem::Receipt",
+        &renderings!(ResultItem::Receipt(receipt)),
+        &[CONTENT],
+    );
 }
