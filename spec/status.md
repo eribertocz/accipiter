@@ -58,7 +58,7 @@ provider belongs to `ornis` and is one more issuer for Accipiter (IDN-2.2).
 | Row (DEP) | Light | Who waits | Needs from Accipiter | Needed by | Promised |
 |---|---|---|---|---|---|
 | 7 | Yellow | `ornis` 0.3.0 | 0.5.0: delivery under C6 1.0, local directory storage | 2027-02-12 (estimate) | 0.5.0 on 2027-02-12 |
-| 9 | No date | Ceyx 0.4.0 | 0.8.0: discover | — | 0.8.0, no date |
+| 9 | No date | Ceyx 0.5.0 | 0.7.0: discover (moved before the cache, decision 0115) | — | 0.7.0, no date |
 | 10 | No date | `ornis` 0.5.0 | 0.12.0: move to object storage; aliases | — | 0.12.0, no date |
 
 Row 7 is yellow because the promised date has no margin. Action: the implementation issues

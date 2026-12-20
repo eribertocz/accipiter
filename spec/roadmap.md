@@ -27,8 +27,8 @@ the gates a version must pass, what it needs from Menura and Mergus, and what 1.
 | 0.4.0 | **Session and real Mergus data:** tickets, adoption of publications, reads pinned by catalog (DuckLake catalogs of the Mergus manifest contract 1.3.0), `readable_until`, live tables; upgrade without stopping between consecutive versions; start-up key checks; direct TLS and bounded connections of the API door; issuer exchanges that hold only the requests that need them; the installation guide | `behavior/session/`, `executors/duckdb.md` (part), `doors/api/transport.md` (part), `behavior/identity/token-validation.md` (part), `behavior/admin/operations.md` (part), `architecture/` (part) | Read real Mergus data, all from the same moment |
 | 0.5.0 | **Full audit log:** chain, seals, encrypted sealed part, personal-data marks, reading, verification and expiry; storage places on a local directory for a single replica (decision 0111). **What a one-computer installation needs** (requests of `ornis`, #348): trusting an issuer certified by an authority of the operator; a copy of the seals outside the computer, with RFC 3161 time stamps; a record of every change of issuers and scope ceilings; verifying a backup through the audit chain; delivery under the contract C6 1.0 of `ornis`, if it is published in time (RDM-5.1) | `behavior/audit/`, `architecture/storage.md` (part) | Audit everything that happened |
 | 0.6.0 | **Full receipt:** auditor and operator levels, verify, compare, session summary, key rotation and revocation | `behavior/receipt/` | Show where every number comes from |
-| 0.7.0 | **Cache:** two tiers, encryption, partition by engine, withdrawn publication, purge | `behavior/cache.md` | Answer at once what was already computed |
-| 0.8.0 | **Discover:** catalog, search, what can be combined, values, search by value, freshness, news, capabilities, explain | `behavior/discover/` | Know what can be asked |
+| 0.7.0 | **Discover:** catalog, search, what can be combined, values, search by value, freshness, news, capabilities, explain | `behavior/discover/` | Know what can be asked |
+| 0.8.0 | **Cache:** two tiers, encryption, partition by engine, withdrawn publication, purge | `behavior/cache.md` | Answer at once what was already computed |
 | 0.9.0 | **Lanes and fairness:** six lanes, process groups, fair queuing, quotas, circuit breaker, slow clients | `behavior/limits/` | Serve many without one delaying another |
 | 0.10.0 | **MCP door** | `doors/mcp.md`, `doors/mcp-tools.md` | An AI agent can query |
 | 0.11.0 | **Jobs:** background, export, pages, batch, check and estimate, warm | `behavior/jobs/`, `doors/api/` (rest) | Heavy reports and instant dashboards |
@@ -50,7 +50,7 @@ the gates a version must pass, what it needs from Menura and Mergus, and what 1.
 | **Security** | Every required row of the threat model and of the identity attack catalog (THR-2.1); the isolation and silence tests (TST-2.4, TST-2.5) of everything the version delivers | 0.2.0 |
 | **Traceability** | No data leaves without a start record and a signed receipt; a test checks it with the audit log down and with the signing key unreachable | 0.3.0 |
 | **Fidelity** | The Menura conformance suite, run through Accipiter's executors, gives the expected results (EXD-8, EXC-7.2) | 0.3.0 |
-| **Consistency** | Publications during sessions and a defective publication (TST-2.8); from 0.7.0, also a withdrawn publication (SES-6.8) | 0.4.0 |
+| **Consistency** | Publications during sessions and a defective publication (TST-2.8); from 0.8.0, also a withdrawn publication (SES-6.8) | 0.4.0 |
 | **Reproduction** | A repeat gives the same fingerprint; a receipt verifies with third-party tools; an altered audit log is detected (TST-2.9) | 0.6.0 |
 | **Parity** | Same values, fingerprint and rejection through every door that exists in the version (TST-2.6) | 0.10.0 |
 | **Injected failures** | TST-2.11 for what the version delivers | 0.9.0 |
@@ -73,7 +73,7 @@ the gates a version must pass, what it needs from Menura and Mergus, and what 1.
 
 - **RDM-4.1.** Before 1.0.0, a function that does not yet exist in the version answers `ACC_NOT_YET_AVAILABLE`, naming the function and the version that will add it. A function never answers partially, nor without a rule it needs.
 - **RDM-4.2.** A door that does not yet exist does not listen on its port.
-- **RDM-4.3.** If a function depends on a later version, it is delivered in its minimal form only if that form meets every rule that applies to it. For example: without the cache (before 0.7.0), no result is stored; without lanes (before 0.9.0), every request goes to one lane with the general limits; without sessions (before 0.4.0), every request is pinned on its own (REC-5.2).
+- **RDM-4.3.** If a function depends on a later version, it is delivered in its minimal form only if that form meets every rule that applies to it. For example: without the cache (before 0.8.0), no result is stored; without lanes (before 0.9.0), every request goes to one lane with the general limits; without sessions (before 0.4.0), every request is pinned on its own (REC-5.2).
 - **RDM-4.4.** `ACC_NOT_YET_AVAILABLE` disappears in 1.0.0. What 1.0.0 does not offer answers with the codes of the RDM-6 table.
 
 ## RDM-5 Dependencies on Menura and Mergus
@@ -99,10 +99,10 @@ What each version needs from them:
 | 0.5.0 | Personal-data tags per column in the manifest; `dependencies` | Mergus (MG-REQ-1037); Menura | Published: the member `pii` of each table, `{column, labels}` with the labels `pii` and `pseudonymized` (Mergus v0.6.0, manifest contract 1.1.0, example `with_pii.json`); `dependencies` since Menura 1.2.0 |
 | 0.5.0 | Delivery contract C6 1.0 and its check `ornis-delivery` | `ornis` 0.1.0 | Specified on `ornis` main (commit `a564cda`, read on 2026-12-19); **not released**: promised for 2026-12-26 (board `eribertocz/ornis#28`, its row 2) |
 | 0.5.0, if released before it ships | Menura 1.6.0 (RDM-5.3) | Menura | Target date 2027-01-31 |
-| 0.7.0 | Withdrawn-publication marker | Mergus phase 0.7 (MG-REQ-0256) | Defined |
-| 0.7.0 | Cache separation by engine, declared | Menura 1.2.0 | Accepted |
-| 0.8.0 | Metrics per dataset in `describe`; `sources` in `dependencies` | Menura 1.2.0 | Accepted |
-| 0.8.0, later | Stable identifier `id`; `business` extension | Menura 1.5.0 | Accepted; activated without changing rules |
+| 0.8.0 | Withdrawn-publication marker | Mergus phase 0.7 (MG-REQ-0256) | Released in Mergus v0.7.0 (2026-12-13) |
+| 0.8.0 | Cache separation by engine, declared | Menura 1.2.0 | Accepted |
+| 0.7.0 | Metrics per dataset in `describe`; `sources` in `dependencies` | Menura 1.2.0 | Accepted |
+| 0.7.0, later | Stable identifier `id`; `business` extension | Menura 1.5.0 | Accepted; activated without changing rules |
 | 0.13.0 | ClickHouse dialect | Menura 1.1.0 | Published |
 | After the MVP | Versioned tables in ClickHouse | Mergus phase 1.5 (MG-REQ-0244) | Decided |
 | After the MVP | Parameters in the SQL form | Menura 1.6.0 | On its roadmap |
@@ -157,13 +157,14 @@ it may ship.
 - **RDM-8.2.** **Target date.** Each minor version has a target date in the table below, set by the maintainer no later than when its work starts. On that date the version ships with what is complete; any unfinished item moves to the next version. The date moves later only for a defect that would make the release unsafe. When every item of the version's theme is complete (RDM-8.3) and every gate passes before the target date, the version MAY ship earlier; the freeze of RDM-8.5 then starts when the maintainer announces the early date.
 - **RDM-8.3.** **Release only complete items.** An item ships only when it is merged, tested and documented. A single feature never justifies a release by itself.
 - **RDM-8.4.** **Accumulate on `main`.** Between releases, finished work stays on `main` unreleased. Unfinished items are never shipped half-done (RDM-1.3).
-- **RDM-8.5.** **Freeze.** From one week before the target date, only fixes are merged: no new feature, contract field or rule.
+- **RDM-8.5.** **Freeze.** From one week before the target date (three days from 0.6.0, RDM-8.12), only fixes are merged: no new feature, contract field or rule.
 - **RDM-8.6.** **Patches are for fixes only.** A patch version (X.Y.Z) corrects a bug, a security issue, or an engine or dependency pin that another project needs. It never adds a feature, a contract field or a rule. It is tagged from `main` when `main` holds no unreleased feature; otherwise the fix ships in the next minor version.
 - **RDM-8.7.** **No maintenance branches.** Only the latest version is supported. A fix that cannot wait for the target date is shipped by tagging the next minor version early from `main`, which only ever holds complete items (RDM-8.3, RDM-8.4). The compatibility gate (ADM-8.3) still applies between consecutive versions.
 - **RDM-8.8.** **Major versions break contracts.** A major version (X.0.0) is the only place for breaking changes, announced in this roadmap at least one minor version ahead, with the replaced behavior deprecated in the meantime. Before 1.0.0, RDM-1.1 and CON-1.5 apply: a minor version MAY change a contract, and the change is announced in this roadmap and in its release notes.
 - **RDM-8.9.** **Cross-project needs.** A request from another project goes into the next planned release of its kind (patch or minor), not into a release of its own, unless it blocks that project's production use.
 - **RDM-8.10.** **Release notes.** Every release publishes notes written for its users: what was added, changed, fixed and deprecated, with the contract versions it produces and accepts.
 - **RDM-8.11.** **Plan, then tag.** Before tagging, the RDM-2 row of the version and its coverage scope (RDM-3.2) list exactly what shipped; anything moved out is listed in a later row, never dropped.
+- **RDM-8.12.** **Length of a version.** From 0.6.0, every minor version has five days of implementation, counted from the day its plan is approved, then three days of freeze (RDM-8.5); its target date is the end of the freeze. This is the common rule of the platform (the rule of `ornis` on the length of a version, `eribertocz/ornis#45`, asked on #348); dates already promised do not change. A theme that does not fit in five days is split across versions when it is planned (RDM-8.1), never shipped half-done (RDM-8.3).
 
 | Version | Target date |
 |---|---|
