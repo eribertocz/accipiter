@@ -12,6 +12,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use accipiter_audit::SealingMonitor;
+use accipiter_contracts::codes::AlarmCode;
 use accipiter_contracts::telemetry::METRIC_TARGET;
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::{Counter, Gauge, Histogram, Meter};
@@ -98,9 +99,6 @@ pub const METRIC_TABLE: [MetricDefinition; 14] = [
     row("accipiter_alarms_total", MetricType::Counter, &["type"]),
 ];
 
-/// The type of the alarm of the seal delay, from the closed list of ADM-6.3 (AUD-7.4).
-const SEAL_DELAYED_ALARM: &str = "audit_seal_delayed";
-
 /// The reports of the sealer as metrics: `accipiter_sealing_delay_seconds` and the alarm
 /// `audit_seal_delayed` on `accipiter_alarms_total` (OPS-5.4, OPS-5.7, AUD-7.4).
 pub struct SealingMetrics;
@@ -118,7 +116,7 @@ impl SealingMonitor for SealingMetrics {
         tracing::info!(
             target: METRIC_TARGET,
             metric = "accipiter_alarms_total",
-            "type" = SEAL_DELAYED_ALARM,
+            "type" = AlarmCode::AudSealDelayed.alarm_type(),
             value = 1_u64
         );
     }
