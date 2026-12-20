@@ -109,12 +109,12 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | API-9 | [`doors/api/transport.md`](doors/api/transport.md) | API-9.1, API-9.2, API-9.2a, API-9.2b, API-9.3 |
 | AUD-1 | [`behavior/audit/records.md`](behavior/audit/records.md) | AUD-1.1, AUD-1.2, AUD-1.3, AUD-1.4, AUD-1.5, AUD-1.6 |
 | AUD-2 | [`behavior/audit/records.md`](behavior/audit/records.md) | AUD-2.1, AUD-2.1a, AUD-2.2, AUD-2.3, AUD-2.4, AUD-2.5 |
-| AUD-3 | [`behavior/audit/records.md`](behavior/audit/records.md) | AUD-3.1, AUD-3.2, AUD-3.3, AUD-3.4, AUD-3.5 |
+| AUD-3 | [`behavior/audit/records.md`](behavior/audit/records.md) | AUD-3.1, AUD-3.2, AUD-3.3, AUD-3.4, AUD-3.5, AUD-3.6 |
 | AUD-4 | [`behavior/audit/personal-data.md`](behavior/audit/personal-data.md) | AUD-4.1, AUD-4.2, AUD-4.3, AUD-4.4, AUD-4.5, AUD-4.6, AUD-4.7, AUD-4.8, AUD-4.9, AUD-4.10 |
 | AUD-5 | [`behavior/audit/chain-and-seals.md`](behavior/audit/chain-and-seals.md) | AUD-5.1, AUD-5.2, AUD-5.3, AUD-5.4 |
 | AUD-6 | [`behavior/audit/chain-and-seals.md`](behavior/audit/chain-and-seals.md) | AUD-6.1, AUD-6.2, AUD-6.3, AUD-6.4, AUD-6.5, AUD-6.6 |
-| AUD-7 | [`behavior/audit/chain-and-seals.md`](behavior/audit/chain-and-seals.md) | AUD-7.1, AUD-7.2, AUD-7.3, AUD-7.4, AUD-7.5, AUD-7.6 |
-| AUD-8 | [`behavior/audit/reading-and-expiry.md`](behavior/audit/reading-and-expiry.md) | AUD-8.1, AUD-8.2, AUD-8.3, AUD-8.4, AUD-8.5, AUD-8.6 |
+| AUD-7 | [`behavior/audit/chain-and-seals.md`](behavior/audit/chain-and-seals.md) | AUD-7.1, AUD-7.1a, AUD-7.2, AUD-7.3, AUD-7.4, AUD-7.5, AUD-7.6, AUD-7.7, AUD-7.8 |
+| AUD-8 | [`behavior/audit/reading-and-expiry.md`](behavior/audit/reading-and-expiry.md) | AUD-8.1, AUD-8.2, AUD-8.3, AUD-8.4, AUD-8.5, AUD-8.6, AUD-8.7, AUD-8.8, AUD-8.9 |
 | AUD-9 | [`behavior/audit/reading-and-expiry.md`](behavior/audit/reading-and-expiry.md) | AUD-9.1, AUD-9.2, AUD-9.3, AUD-9.4, AUD-9.5, AUD-9.6 |
 | CCH-1 | [`behavior/cache.md`](behavior/cache.md) | CCH-1.1, CCH-1.2, CCH-1.3, CCH-1.3a, CCH-1.4, CCH-1.5, CCH-1.6 |
 | CCH-2 | [`behavior/cache.md`](behavior/cache.md) | CCH-2.1, CCH-2.2, CCH-2.3, CCH-2.4, CCH-2.5, CCH-2.6 |
@@ -177,7 +177,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | EXD-8 | [`executors/duckdb.md`](executors/duckdb.md) | EXD-8.1, EXD-8.2 |
 | FLU-1 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-1.0, FLU-1.1, FLU-1.2 |
 | FLU-3 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-3.1, FLU-3.2, FLU-3.3, FLU-3.4, FLU-3.5, FLU-3.6 |
-| FLU-4 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-4.1, FLU-4.2 |
+| FLU-4 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-4.1, FLU-4.2, FLU-4.3 |
 | FLU-5 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-5.1, FLU-5.2, FLU-5.3, FLU-5.4, FLU-5.5, FLU-5.6, FLU-5.7, FLU-5.8, FLU-5.9 |
 | FLU-6 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-6.1, FLU-6.2, FLU-6.3 |
 | FLU-7 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-7.1, FLU-7.2, FLU-7.3 |
@@ -185,7 +185,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | FLU-9 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-9.1, FLU-9.2 |
 | FLU-10 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-10.1, FLU-10.2 |
 | FLU-11 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-11.1, FLU-11.2, FLU-11.3, FLU-11.4 |
-| FLU-12 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-12.1, FLU-12.2, FLU-12.3, FLU-12.4, FLU-12.5, FLU-12.6, FLU-12.7, FLU-12.8, FLU-12.9, FLU-12.10 |
+| FLU-12 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-12.1, FLU-12.2, FLU-12.3, FLU-12.4, FLU-12.5, FLU-12.6, FLU-12.7, FLU-12.8, FLU-12.9, FLU-12.10, FLU-12.11 |
 | FLU-13 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-13.1, FLU-13.2, FLU-13.3, FLU-13.4, FLU-13.5, FLU-13.6, FLU-13.7, FLU-13.8 |
 | IDN-1 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-1.1, IDN-1.2, IDN-1.3, IDN-1.4, IDN-1.5, IDN-1.6, IDN-1.7, IDN-1.8 |
 | IDN-2 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-2.1, IDN-2.2, IDN-2.3, IDN-2.4, IDN-2.4a, IDN-2.4b, IDN-2.5, IDN-2.6, IDN-2.7 |
@@ -227,7 +227,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | MCP-6 | [`doors/mcp.md`](doors/mcp.md) | MCP-6.1, MCP-6.2, MCP-6.3, MCP-6.4 |
 | MCP-7 | [`doors/mcp.md`](doors/mcp.md) | MCP-7.1, MCP-7.2, MCP-7.3, MCP-7.4, MCP-7.5 |
 | OPS-1 | [`architecture/deployment.md`](architecture/deployment.md) | OPS-1.1, OPS-1.2, OPS-1.3, OPS-1.4, OPS-1.5, OPS-1.6 |
-| OPS-2 | [`architecture/storage.md`](architecture/storage.md) | OPS-2.1, OPS-2.2, OPS-2.3, OPS-2.4, OPS-2.5, OPS-2.6, OPS-2.7 |
+| OPS-2 | [`architecture/storage.md`](architecture/storage.md) | OPS-2.1, OPS-2.2, OPS-2.3, OPS-2.4, OPS-2.5, OPS-2.6, OPS-2.7, OPS-2.8, OPS-2.9, OPS-2.10, OPS-2.11, OPS-2.12, OPS-2.13 |
 | OPS-3 | [`architecture/storage.md`](architecture/storage.md) | OPS-3.1, OPS-3.2, OPS-3.3, OPS-3.4 |
 | OPS-4 | [`architecture/secrets-and-keys.md`](architecture/secrets-and-keys.md) | OPS-4.1, OPS-4.1a, OPS-4.2, OPS-4.3, OPS-4.3a, OPS-4.4 |
 | OPS-5 | [`architecture/observability.md`](architecture/observability.md) | OPS-5.1, OPS-5.2, OPS-5.3, OPS-5.4, OPS-5.5, OPS-5.6, OPS-5.7 |

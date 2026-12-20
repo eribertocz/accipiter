@@ -61,6 +61,7 @@ Every implementation issue contains, in English:
 
 - **FLU-4.1.** Every issue carries exactly one of the labels `spec` or `impl`, which decides which session takes it. Other labels (`spec-defect`, `cross-module`) describe it and never assign it.
 - **FLU-4.2.** An implementation issue is not created until the rules it covers are merged in the specification.
+- **FLU-4.3.** Implementation issues are cut by type of work: one area per issue (for example seals, encryption, storage or identity), neither a single small rule nor a whole version. One issue is one session and one pull request, so one round of CI, and the implementer keeps the context of one kind of work. An area is split only when it would not fit in one review. Before the issue is opened, the specification author checks every file the work will touch and lists each under **Files** (item 7), so the session is never blocked by a missing file.
 
 ## FLU-5 Separation between sessions
 
@@ -151,6 +152,7 @@ agent's goodwill:
   2. reads the board and acts on every yellow or red row where Accipiter is the module the others wait for, and tells the maintainer of it with a recommendation (FLU-11.3);
   3. keeps in `roadmap.md` (RDM-5) what Accipiter needs from the other modules, with their versions and dates, because `ornis` copies the board from there;
   4. when a version or a date Accipiter promised changes, says it on #348 the same day.
+- **FLU-12.11.** **One round of CI at a time.** The runners are shared by every module of the platform (`ornis` DEP-4). The specification author lets the code checks of at most one pull request of this repository run at a time, and pushes or opens the next one only when they have ended. When more than 20 runs of the account wait, nothing new is pushed and scheduled and full-matrix runs wait until this repository has none waiting. This is done by the order of pushes, not by one `concurrency` group for the whole repository: GitHub keeps only the newest waiting run of a group and cancels the others, so the checks of a head commit would end cancelled and never report.
 
 ## FLU-13 Economy of implementation sessions
 
@@ -208,3 +210,4 @@ calling the GitHub API directly for any of those actions.
 | 15 | Two issues are ready to implement | Two sessions, one per issue, started by the specification author | FLU-12.6 |
 | 16 | The pull request of an issue is merged | The specification author archives the session of that issue | FLU-12.7 |
 | 17 | The target date of a version promised to `ornis` moves | A comment on #348 the same day | FLU-12.10 |
+| 18 | The code checks of one pull request are running and a second pull request is ready | The second is pushed only after the first ends | FLU-12.11 |

@@ -16,7 +16,16 @@ expire without breaking the chain.
 - **AUD-8.3.** **Verify** requires `accipiter:audit`. For a time range it checks: the hash of each record; the chaining; the continuity of the sequence numbers; the signature of each seal; the chaining of the seals; and that each seal matches the chain. It returns "intact" or the first discrepancy, with its chain and its sequence number.
 - **AUD-8.4.** Verification also exists as a local command (`accipiter audit verify`), which can run with only the public seal keys, without a running Accipiter.
 - **AUD-8.5.** **Usage statistics** requires `accipiter:operate` or `accipiter:admin`. It delivers counts per metric, dimension, door and day. It contains no identities.
-- **AUD-8.6.** **Forwarding to the security system.** If configured, each record is forwarded in its clear-text part, after it is confirmed in the audit log. A forwarding failure does not stop Accipiter: it is retried and an alarm is recorded. **[To verify]**
+- **AUD-8.6.** **Forwarding to the security system.** If `[audit.forward]` is configured, each record is forwarded in its clear-text part, after it is confirmed in the audit log, as an OpenTelemetry log record (OPS-5.6). A forwarding failure does not stop Accipiter or delay any request: it is retried and an alarm is recorded.
+- **AUD-8.7.** **Format of a forwarded record.** Each record is one OTLP log record, sent over HTTP with a protobuf body to `<audit.forward.otlp_endpoint>/v1/logs` (an HTTPS address; HTTP only in development mode). This endpoint is distinct from `telemetry.otlp_endpoint`, and the two streams are never mixed.
+  - `event_name` is `accipiter.audit.record`; `severity_number` is `INFO`; `time_unix_nano` is the instant of the record.
+  - `body` is the clear-text part, as a string holding the JSON that Search returns for it (AUD-8.1).
+  - Attributes: `accipiter.audit.chain_id`, `accipiter.audit.seq`, `accipiter.audit.category` and `accipiter.audit.hash`.
+  - Resource attributes: `service.name` = `accipiter`, `service.version` and `service.instance.id` (the replica).
+  - The sealed part, data values, tokens and tickets are never sent (OPS-5.2).
+  - If `[audit.forward].authorization` names a secret, its value is sent as the `Authorization` header; it is never logged.
+- **AUD-8.8.** **Order and delivery.** Records of one chain are sent in the order of their sequence numbers, at least once. A receiver removes duplicates by (`chain_id`, `seq`). Each replica keeps the last sequence number the receiver accepted, in the durable place at `audit-forward/<chain_id>.json`, written after each accepted batch. After a restart, it sends again from the record after that one. A batch holds at most 512 records **[Default]**.
+- **AUD-8.9.** **Failure.** A rejected or unanswered batch is retried with a delay that doubles from 1 second up to 60 seconds **[Default]**. After 5 minutes **[Default]** without an accepted batch, the alarm `audit_forward_failed` is raised, and it closes when a batch is accepted again. Records not yet forwarded stay in the audit log. They are sent once the receiver answers, unless their period has expired first (AUD-9.2); a gap of that kind is reported in the alarm's detail, with its chain and sequence numbers.
 
 ## AUD-9 Expiry
 
@@ -49,7 +58,7 @@ expire without breaking the chain.
 | 8 | Start-up without `retention_days` | Accipiter does not start | AUD-9.1 |
 | 9 | The external security system is down | Accipiter keeps serving; alarm | AUD-8.6 |
 | 10 | Usage statistics | No identities | AUD-8.5 |
-
-## Open verification
-
-- AUD-8.6: the standard format for forwarding records to a security system.
+| 11 | A `request` record forwarded to a test OTLP receiver | One log record whose `body` equals the record's Search JSON, with the four attributes and no sealed field | AUD-8.7 |
+| 12 | The receiver stops for 10 minutes, then returns | Accipiter keeps serving. The alarm opens after 5 minutes, every record is then sent in order, and the alarm closes | AUD-8.9, AUD-8.8 |
+| 13 | The replica restarts while records are waiting to be forwarded | No record is lost. Those sent again carry the same (`chain_id`, `seq`) | AUD-8.8 |
+| 14 | A secret named in `authorization` | Sent as the `Authorization` header; absent from every log and trace | AUD-8.7 |
