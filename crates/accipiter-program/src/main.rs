@@ -50,7 +50,8 @@ fn main() -> ExitCode {
 
 /// Run the command the arguments name. `check` only reads the files given: no network, no
 /// secret, no file written (ADM-1.5, ADM-2.4); `check --connect` also reads each target it
-/// checks, and writes nothing (ADM-2.4a).
+/// checks, and writes nothing (ADM-2.4a); `audit verify` reads the places and writes nothing
+/// (AUD-8.4a).
 fn run(arguments: impl IntoIterator<Item = std::ffi::OsString>) -> Outcome {
     match command_line::parse(arguments) {
         Ok(Command::Check(files)) => {
@@ -65,6 +66,14 @@ fn run(arguments: impl IntoIterator<Item = std::ffi::OsString>) -> Outcome {
         Ok(Command::Admin(command)) => admin::run(&command),
         Ok(Command::Serve(files)) => serve::run(&files),
         Ok(Command::Explain { files, token_file }) => explain::run(&files, &token_file),
+        Ok(Command::AuditVerify {
+            config,
+            keys,
+            range,
+        }) => match serve::verify::run(&config, &keys, &range) {
+            serve::verify::Verified::Printed(text, status) => Outcome::new(text, status),
+            serve::verify::Verified::KeysInvalid => usage(UsageError::AuditVerify),
+        },
         Ok(Command::NotYetAvailable(later)) => Outcome {
             text: format!(
                 "ACC_NOT_YET_AVAILABLE: {} arrives in {}\n",

@@ -173,6 +173,7 @@ fn places(root: &Path) -> &'static Places {
     let declaration = StorageDeclaration {
         s3: None,
         durable: local("durable"),
+        durable_expiry: None,
         seals: local("seals"),
         work: local("work"),
         local_temporary: LocalDeclaration {
@@ -328,8 +329,7 @@ fn receipts(
 /// The request path of one replica over the real components.
 fn query_path(model: &Path, program: PathBuf, root: &Path) -> QueryPath {
     let places = places(root);
-    let data = new_directory(root, "data");
-    let publication = adopted_publication(model, tables(model, &data));
+    let publication = adopted_publication(model, tables(model, &new_directory(root, "data")));
     let registry = Arc::new(registry(places, model, &publication));
     let sealing = Sealing::new(
         MasterKey::new([0x5a; 32]),
@@ -356,6 +356,7 @@ fn query_path(model: &Path, program: PathBuf, root: &Path) -> QueryPath {
             executors: vec![Arc::new(executor(program, root))],
             receipts: Arc::new(receipts(places)),
             audit: Arc::new(audit),
+            audit_reader: common::audit_reader(places),
             kept_receipts: Arc::new(DurableReceipts::new(places.durable())),
             statuses: Arc::new(DurableRequestStatuses::new(places.durable())),
             sessions: Arc::new(common::NoSessions),

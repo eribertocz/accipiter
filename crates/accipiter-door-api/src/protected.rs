@@ -276,8 +276,29 @@ async fn serve(
         (Some(function), Caller::Admin(query, received)) => {
             crate::admin_models::answer(query, received, identity, function, request.body).await
         }
+        (Some(function), _) if function.is_audit_read() => {
+            read_audit(door, request, identity, function).await
+        }
         _ => not_yet_available(route, door.running, request.request_id),
     }
+}
+
+/// The answer of a read of the audit log (AUD-8).
+async fn read_audit(
+    door: &Door<'_>,
+    request: &ProtectedRequest<'_>,
+    identity: &Identity,
+    function: ServedFunction,
+) -> Response {
+    let call = crate::audit_reading::ReadCall {
+        path: door.query,
+        identity,
+        function,
+        query: request.query,
+        body: request.body.bytes(),
+        request_id: request.request_id,
+    };
+    crate::audit_reading::answer(&call).await
 }
 
 /// The answer 405, with the methods of the path in `Allow` (RFC 9110, section 15.5.6).

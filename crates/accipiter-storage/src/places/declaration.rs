@@ -208,6 +208,10 @@ pub struct StorageDeclaration {
     pub s3: Option<S3Endpoint>,
     /// `[storage.durable]`.
     pub durable: PlaceDeclaration,
+    /// `[storage.durable_expiry].credentials`: the secret of the credential of the expiry of the
+    /// audit log over the durable bucket, the only one that deletes there (OPS-2.2, AUD-9.9).
+    /// Unused for a local durable place.
+    pub durable_expiry: Option<SecretName>,
     /// `[storage.seals]`.
     pub seals: PlaceDeclaration,
     /// `[storage.work]`.

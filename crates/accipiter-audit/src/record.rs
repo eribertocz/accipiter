@@ -10,8 +10,8 @@ use serde_json::{Map, Value, json};
 
 use accipiter_contracts::documents::audit_record::{AuditKind, Phase};
 use accipiter_ports::{
-    AdminAction, Asked, AuditError, AuditEvent, CancelledBy, DroppedScope, Form, Pinned, Plan,
-    RecordedIdentity, RequestContext, RequestEnd, RequestStart, ResultSummary, SealedContent,
+    AdminAction, Asked, AuditError, AuditEvent, AuditRead, CancelledBy, DroppedScope, Form, Pinned,
+    Plan, RecordedIdentity, RequestContext, RequestEnd, RequestStart, ResultSummary, SealedContent,
     SecurityRecord, SessionEnd, Status, SystemAction, SystemEvent, UserType,
 };
 
@@ -77,6 +77,17 @@ pub(crate) fn body(event: &AuditEvent) -> Result<Map<String, Value>, AuditError>
             Ok(body)
         }
         AuditEvent::System(event) => system(event),
+        AuditEvent::AuditRead(read) => audit_read(read),
+        AuditEvent::AuditExpired { periods } => {
+            let mut body = Map::new();
+            insert(&mut body, "kind", &AuditKind::System)?;
+            body.insert(
+                "asked".to_owned(),
+                json!({ "action": "audit_expired", "periods": periods }),
+            );
+            body.insert("outcome".to_owned(), outcome(&Status::Ok, None));
+            Ok(body)
+        }
         AuditEvent::Security(event) => security(event),
     }
 }
@@ -88,6 +99,22 @@ pub(crate) fn sealed(event: &AuditEvent) -> Option<Value> {
         AuditEvent::RequestStart(start) => start.sealed.as_ref().map(SealedContent::document),
         _ => None,
     }
+}
+
+/// The `audit_read` record of a read (AUD-2.4): who read, at which door, and in `asked` the
+/// `operationId` of the function and the filter used. It is written before the read, so it has
+/// no outcome.
+fn audit_read(read: &AuditRead) -> Result<Map<String, Value>, AuditError> {
+    let mut body = Map::new();
+    insert(&mut body, "kind", &AuditKind::AuditRead)?;
+    insert(&mut body, "request_id", &read.request_id.to_string())?;
+    insert(&mut body, "door", &read.door)?;
+    add_identity(&mut body, &read.identity);
+    body.insert(
+        "asked".to_owned(),
+        json!({ "action": read.action.operation(), "filter": read.filter }),
+    );
+    Ok(body)
 }
 
 fn insert<T: Serialize + ?Sized>(

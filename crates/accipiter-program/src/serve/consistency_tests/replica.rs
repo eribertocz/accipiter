@@ -147,6 +147,7 @@ impl Adoption {
             executors,
             receipts,
             audit,
+            audit_reader: crate::serve::audit::reader(inputs.places),
             kept_receipts: Arc::new(DurableReceipts::new(durable)),
             statuses: Arc::new(DurableRequestStatuses::new(durable)),
             sessions,

@@ -8,6 +8,8 @@ pub mod admin;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use accipiter_core::{AuditRange, parse_instant};
+
 pub use admin::{AdminCommand, ModelCommand};
 
 /// A command the command line understood.
@@ -28,6 +30,15 @@ pub enum Command {
         /// The file that holds the token.
         token_file: PathBuf,
     },
+    /// `accipiter audit verify` (AUD-8.4a).
+    AuditVerify {
+        /// The configuration of the installation, read for its places and secrets directory.
+        config: PathBuf,
+        /// The JSON Web Key Set of the public seal keys the operator trusts.
+        keys: PathBuf,
+        /// The range of `--from` and `--to`.
+        range: AuditRange,
+    },
     /// A command or option this version does not offer yet (ADM-2.12).
     NotYetAvailable(LaterCommand),
 }
@@ -35,8 +46,6 @@ pub enum Command {
 /// The commands and options that arrive in a later version (ADM-2.12).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LaterCommand {
-    /// `accipiter audit verify`.
-    AuditVerify,
     /// `accipiter receipt verify`.
     ReceiptVerify,
 }
@@ -45,7 +54,6 @@ impl LaterCommand {
     /// The command as the line `ACC_NOT_YET_AVAILABLE` names it.
     pub fn name(self) -> &'static str {
         match self {
-            Self::AuditVerify => "audit verify",
             Self::ReceiptVerify => "receipt verify",
         }
     }
@@ -53,7 +61,6 @@ impl LaterCommand {
     /// The version in which the command arrives.
     pub fn version(self) -> &'static str {
         match self {
-            Self::AuditVerify => "0.5.0",
             Self::ReceiptVerify => "0.6.0",
         }
     }
@@ -74,6 +81,8 @@ pub enum UsageError {
     Identity,
     /// The subcommand of `audit`.
     Audit,
+    /// An option of `audit verify`, missing, repeated or invalid (AUD-8.4a).
+    AuditVerify,
     /// The subcommand of `receipt`.
     Receipt,
     /// An option or a subcommand of `admin` (ADM-1.4).
@@ -90,6 +99,7 @@ impl UsageError {
             Self::IdentityExplain => "identity explain",
             Self::Identity => "identity",
             Self::Audit => "audit",
+            Self::AuditVerify => "audit verify",
             Self::Receipt => "receipt",
             Self::Admin => "admin",
         }
@@ -110,12 +120,10 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, U
             Some(name) if name.to_str() == Some("explain") => parse_explain(arguments),
             _ => Err(UsageError::Identity),
         },
-        Some("audit") => subcommand(
-            arguments,
-            "verify",
-            LaterCommand::AuditVerify,
-            UsageError::Audit,
-        ),
+        Some("audit") => match arguments.next() {
+            Some(name) if name.to_str() == Some("verify") => parse_audit_verify(arguments),
+            _ => Err(UsageError::Audit),
+        },
         Some("receipt") => subcommand(
             arguments,
             "verify",
@@ -136,6 +144,40 @@ fn subcommand(
         Some(name) if name.to_str() == Some(expected) => Ok(Command::NotYetAvailable(later)),
         _ => Err(error),
     }
+}
+
+/// Reads the options of `audit verify`: `--config`, `--keys`, `--from` and `--to`, each once
+/// and required; `--from` and `--to` are RFC 3339 instants, `--from` before `--to` (AUD-8.4a).
+fn parse_audit_verify(
+    mut arguments: impl Iterator<Item = OsString>,
+) -> Result<Command, UsageError> {
+    let invalid = UsageError::AuditVerify;
+    let mut values: [Option<OsString>; 4] = [None, None, None, None];
+    while let Some(argument) = arguments.next() {
+        let index = match argument.to_str() {
+            Some("--config") => 0,
+            Some("--keys") => 1,
+            Some("--from") => 2,
+            Some("--to") => 3,
+            _ => return Err(invalid),
+        };
+        if values[index]
+            .replace(arguments.next().ok_or(invalid)?)
+            .is_some()
+        {
+            return Err(invalid);
+        }
+    }
+    let [Some(config), Some(keys), Some(from), Some(to)] = values else {
+        return Err(invalid);
+    };
+    let instant = |text: OsString| text.to_str().and_then(parse_instant).ok_or(invalid);
+    let range = AuditRange::new(instant(from)?, instant(to)?).ok_or(invalid)?;
+    Ok(Command::AuditVerify {
+        config: PathBuf::from(config),
+        keys: PathBuf::from(keys),
+        range,
+    })
 }
 
 /// Reads the `--config <path>` options of `serve`, in the order given.
@@ -257,6 +299,41 @@ mod tests {
                 token_file: PathBuf::from("t"),
             })
         );
+    }
+
+    #[test]
+    fn aud_8_4a_audit_verify_reads_its_four_options_once_each() {
+        let complete = [
+            "audit",
+            "verify",
+            "--config",
+            "a.toml",
+            "--keys",
+            "keys.json",
+            "--from",
+            "2026-11-28T00:00:00Z",
+            "--to",
+            "2026-11-29T00:00:00Z",
+        ];
+        let Ok(Command::AuditVerify { config, keys, .. }) = parse_text(&complete) else {
+            panic!("audit verify");
+        };
+        assert_eq!(
+            (config, keys),
+            (PathBuf::from("a.toml"), PathBuf::from("keys.json"))
+        );
+        let invalid = Err(UsageError::AuditVerify);
+        assert_eq!(parse_text(&complete[..8]), invalid);
+        let mut repeated = complete.to_vec();
+        repeated.extend(["--keys", "other.json"]);
+        assert_eq!(parse_text(&repeated), invalid);
+        let mut inverted = complete;
+        inverted.swap(7, 9);
+        assert_eq!(parse_text(&inverted), invalid);
+        let mut unknown = complete.to_vec();
+        unknown.push("--force");
+        assert_eq!(parse_text(&unknown), invalid);
+        assert_eq!(UsageError::AuditVerify.command(), "audit verify");
     }
 
     #[test]

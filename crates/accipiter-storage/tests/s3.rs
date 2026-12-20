@@ -524,6 +524,7 @@ fn durable_declaration(endpoint: &str) -> (StorageDeclaration, SecretsDirectory)
             },
             max_bytes: MaxBytes::new(1 << 20).unwrap(),
         },
+        durable_expiry: None,
         seals: local("seals"),
         work: local("work"),
         local_temporary: LocalDeclaration {

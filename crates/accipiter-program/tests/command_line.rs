@@ -1,6 +1,6 @@
 //! Integration tests of the command line: commands not yet available and usage errors
 //! (ADM-2.12, ADM-2.13, RDM-4.1). `serve` and `identity explain` arrive in 0.2.0, `admin` and
-//! `check --connect` in 0.3.0, and are available.
+//! `check --connect` in 0.3.0, `audit verify` in 0.5.0, and are available.
 
 #[cfg(test)]
 mod common;
@@ -10,16 +10,46 @@ use common::run;
 const COMMANDS: &str =
     "commands: serve, check, identity explain, audit verify, receipt verify, admin\n";
 
-const NOT_YET_AVAILABLE: [(&[&str], &str); 2] = [
-    (
-        &["audit", "verify"],
-        "ACC_NOT_YET_AVAILABLE: audit verify arrives in 0.5.0\n",
-    ),
-    (
-        &["receipt", "verify"],
-        "ACC_NOT_YET_AVAILABLE: receipt verify arrives in 0.6.0\n",
-    ),
-];
+const NOT_YET_AVAILABLE: [(&[&str], &str); 1] = [(
+    &["receipt", "verify"],
+    "ACC_NOT_YET_AVAILABLE: receipt verify arrives in 0.6.0\n",
+)];
+
+#[test]
+fn aud_8_4a_audit_verify_without_its_options_is_a_usage_error_without_repeating_them() {
+    for arguments in [
+        &["audit", "verify"][..],
+        &[
+            "audit",
+            "verify",
+            "--config",
+            "a.toml",
+            "--keys",
+            "secret-keys.json",
+        ],
+        &[
+            "audit",
+            "verify",
+            "--config",
+            "a.toml",
+            "--keys",
+            "missing-keys.json",
+            "--from",
+            "2026-11-28T00:00:00Z",
+            "--to",
+            "2026-11-29T00:00:00Z",
+        ],
+    ] {
+        let result = run(arguments);
+        assert_eq!(
+            result.stdout,
+            format!("ACC_ADM_USAGE_INVALID: audit verify\n{COMMANDS}"),
+            "{arguments:?}"
+        );
+        assert!(!result.stdout.contains("keys.json"));
+        assert_eq!(result.status, 2);
+    }
+}
 
 #[test]
 fn adm_2_12_each_command_not_yet_available_names_its_version() {

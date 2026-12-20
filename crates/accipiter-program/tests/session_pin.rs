@@ -411,6 +411,7 @@ fn query_path(
             executors: vec![Arc::new(executor)],
             receipts: Arc::new(ReceiptComponent::new(signer)),
             audit: Arc::new(audit),
+            audit_reader: session_pin_support::audit_reader(places),
             kept_receipts: Arc::new(DurableReceipts::new(places.durable())),
             statuses: Arc::new(DurableRequestStatuses::new(places.durable())),
             sessions,

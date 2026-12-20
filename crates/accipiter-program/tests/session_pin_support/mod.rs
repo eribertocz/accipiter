@@ -62,6 +62,7 @@ pub fn places(root: &Path) -> &'static Places {
     let declaration = StorageDeclaration {
         s3: None,
         durable: local("durable"),
+        durable_expiry: None,
         seals: local("seals"),
         work: local("work"),
         local_temporary: LocalDeclaration {
@@ -178,4 +179,24 @@ pub fn total(items: &[ResultItem]) -> i128 {
             values.iter().flatten().map(i128::from).sum::<i128>()
         })
         .sum()
+}
+
+/// No alarm of the audit log is kept: these tests read no audit log.
+pub struct NoAuditAlarms;
+
+impl accipiter_audit::AuditMonitor for NoAuditAlarms {
+    fn integrity_broken(&self) {}
+    fn expiry_failed(&self) {}
+    fn expiry_recovered(&self) {}
+}
+
+/// The reader of the audit log over `places` (AUD-8).
+pub fn audit_reader(
+    places: &'static accipiter_storage::places::Places,
+) -> Arc<dyn accipiter_core::interfaces::AuditReader> {
+    Arc::new(accipiter_audit::AuditReading::new(
+        places.durable(),
+        places.seals(),
+        Arc::new(NoAuditAlarms),
+    ))
 }

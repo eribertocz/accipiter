@@ -119,6 +119,7 @@ fn local_declaration(test: &str, max_bytes: u64) -> (PathBuf, StorageDeclaration
     let declaration = StorageDeclaration {
         s3: None,
         durable: local(&place("durable"), max_bytes),
+        durable_expiry: None,
         seals: local(&place("seals"), max_bytes),
         work: local(&place("work"), max_bytes),
         local_temporary: LocalDeclaration {
@@ -173,6 +174,7 @@ fn s3_declaration(seals: PlaceDeclaration) -> StorageDeclaration {
     StorageDeclaration {
         s3: Some(endpoint()),
         durable: s3("accipiter-durable", "storage_durable"),
+        durable_expiry: None,
         seals,
         work: s3("accipiter-work", "storage_work"),
         local_temporary: LocalDeclaration {

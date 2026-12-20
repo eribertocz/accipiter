@@ -211,6 +211,11 @@ impl Place {
         Ok(())
     }
 
+    /// Whether the place is a bucket.
+    pub(super) const fn is_object_storage(&self) -> bool {
+        matches!(self.store, Store::S3(_))
+    }
+
     const fn unavailable(&self) -> StorageError {
         StorageError::Unavailable { place: self.kind }
     }

@@ -70,7 +70,8 @@ fn new_directory(root: &Path, name: &str) -> PathBuf {
 }
 
 /// The places of one replica: the durable place in the real bucket, the others local.
-fn open_replica(root: &Path) -> Places {
+/// The secrets directory of a replica under `root`, with the credentials of the durable bucket.
+fn durable_secrets(root: &Path) -> SecretsDirectory {
     let secrets = new_directory(root, "secrets");
     let credentials = secrets.join("storage_durable");
     fs::write(
@@ -83,7 +84,11 @@ fn open_replica(root: &Path) -> Places {
     )
     .unwrap();
     restrict(&credentials, 0o600);
-    let secrets = SecretsDirectory::open(secrets).unwrap();
+    SecretsDirectory::open(secrets).unwrap()
+}
+
+fn open_replica(root: &Path) -> Places {
+    let secrets = durable_secrets(root);
     let max_bytes = MaxBytes::new(1 << 24).unwrap();
     let local = |place: &str| PlaceDeclaration {
         location: PlaceLocation::Local {
@@ -108,6 +113,7 @@ fn open_replica(root: &Path) -> Places {
             },
             max_bytes,
         },
+        durable_expiry: None,
         seals: local("seals"),
         work: local("work"),
         local_temporary: LocalDeclaration {

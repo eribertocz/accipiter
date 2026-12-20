@@ -320,3 +320,23 @@ pub fn live_table(name: &str, file: &std::path::Path) -> accipiter_ports::Publis
         health: "healthy".to_owned(),
     }
 }
+
+/// No alarm of the audit log is kept: these tests read no audit log.
+pub struct NoAuditAlarms;
+
+impl accipiter_audit::AuditMonitor for NoAuditAlarms {
+    fn integrity_broken(&self) {}
+    fn expiry_failed(&self) {}
+    fn expiry_recovered(&self) {}
+}
+
+/// The reader of the audit log over `places` (AUD-8).
+pub fn audit_reader(
+    places: &'static accipiter_storage::places::Places,
+) -> std::sync::Arc<dyn accipiter_core::interfaces::AuditReader> {
+    std::sync::Arc::new(accipiter_audit::AuditReading::new(
+        places.durable(),
+        places.seals(),
+        std::sync::Arc::new(NoAuditAlarms),
+    ))
+}
