@@ -1,7 +1,10 @@
 //! The audit component against a real S3-compatible server, not an in-memory fake (TST-3.6,
 //! decision 0071): records written by `accipiter-audit` through the durable place of
 //! `accipiter-storage` in groups, then read back in order (AUD-1.1, AUD-1.3, AUD-1.6, AUD-3.5,
-//! AUD-6.5), and a seal written to the seals place and read back (AUD-7.1a, AUD-7.3).
+//! AUD-6.5), and a seal written to the seals place and read back (AUD-7.1a, AUD-7.3). As a replica
+//! does at start, the test first writes the public key of its seal key to `seal-keys/`
+//! (AUD-8.3b): the buckets are shared by every test of the job, and the verification of the
+//! compatibility gate reads this seal with that key.
 //!
 //! The test needs the server running, so it is ignored by `cargo test` and run by
 //! `just object-storage`, which the `object-storage` job of CI calls after it starts the server
@@ -255,10 +258,12 @@ fn aud_7_1a_a_seal_is_written_to_the_seals_place_and_read_back() {
         )
         .unwrap(),
     );
+    let key = seal_key();
+    block_on(accipiter_audit::publish_seal_key(places.seals(), &key)).unwrap();
     let sealer = Sealer::new(
         Arc::clone(&log),
         places.seals(),
-        seal_key(),
+        key,
         SealSettings::default(),
         Arc::new(Unwatched),
     );
