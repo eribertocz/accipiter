@@ -27,6 +27,7 @@ pub mod client;
 pub mod endpoint;
 pub mod export;
 pub mod fields;
+pub mod forward;
 pub mod identifiers;
 pub mod metrics;
 pub mod restricted;

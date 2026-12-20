@@ -6,15 +6,17 @@
 //! [`start_serving`]: the warning of development mode, in direct mode the certificate chain and
 //! the private key of the door (API-2.2, OPS-4.1a), the places and their probe of conditional
 //! writes (OPS-2.1, OPS-2.3), the clock check against the issuers, whose HTTPS client reads the
-//! file of the operator's authorities (OPS-1.4, IDN-2.4a), the real components of the request path wired into the core
-//! (ENG-2.2), among them the first adoption of the publication and the periodic read of the
-//! pointer (SES-6.1, SES-6.2) and the read of the list of time zones from a worker process
-//! (SES-3.3), the sealer of the audit log (AUD-7.1), and the door. On the stop signal the door
-//! stops, then the audit log writes the final record of its chain and the last seal (AUD-6.4).
+//! file of the operator's authorities (OPS-1.4, IDN-2.4a), the real components of the request
+//! path (ENG-2.2), among them the first adoption of the publication and the periodic read of the
+//! pointer (SES-6.1, SES-6.2), the forwarding of the audit log (AUD-8.6), the read of the list of
+//! time zones from a worker process (SES-3.3) and the sealer of the audit log (AUD-7.1), and the
+//! door. On the stop signal the door stops, then the audit log writes the final record of its
+//! chain and the last seal (AUD-6.4).
 
 mod audit;
 mod clock;
 pub mod data;
+mod forward;
 pub mod keys;
 pub mod publication;
 mod secrets;

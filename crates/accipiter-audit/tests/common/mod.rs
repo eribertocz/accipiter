@@ -170,6 +170,15 @@ impl MemoryStore {
     }
 }
 
+/// The version of an object: the SHA-256 of its content, as an entity tag.
+fn version_of(bytes: &[u8]) -> Version {
+    let mut tag = String::new();
+    for byte in digest(&SHA256, bytes).as_ref() {
+        write!(tag, "{byte:02x}").unwrap();
+    }
+    Version::new(Some(tag), None)
+}
+
 /// The store, shared between the log and the test, slowed down by the test clock.
 #[derive(Clone)]
 pub struct Shared(pub Arc<MemoryStore>, pub Time);
@@ -189,13 +198,12 @@ impl ObjectStore for Shared {
         if objects.contains_key(key) {
             return Ok(ConditionalWrite::Rejected);
         }
+        let version = version_of(&bytes);
         objects.insert(key.clone(), bytes);
         if store.lose_confirmation.swap(false, Ordering::SeqCst) {
             return Err(StoreError::Unavailable);
         }
-        Ok(ConditionalWrite::Written(version_of(&bytes_of(
-            &objects, key,
-        ))))
+        Ok(ConditionalWrite::Written(version))
     }
 
     fn update(
@@ -205,10 +213,10 @@ impl ObjectStore for Shared {
         expected: &Version,
     ) -> impl Future<Output = Result<ConditionalWrite, StoreError>> + Send {
         self.0.updates.fetch_add(1, Ordering::SeqCst);
-        let outcome = self.0.available().map(|()| {
+        let written = self.0.available().map(|()| {
             let mut objects = self.0.objects.lock().unwrap();
             match objects.get(key) {
-                Some(stored) if version_of(stored) == *expected => {
+                Some(current) if version_of(current) == *expected => {
                     let version = version_of(&bytes);
                     objects.insert(key.clone(), bytes);
                     ConditionalWrite::Written(version)
@@ -216,7 +224,7 @@ impl ObjectStore for Shared {
                 _ => ConditionalWrite::Rejected,
             }
         });
-        ready(outcome)
+        ready(written)
     }
 
     fn read(
@@ -278,23 +286,6 @@ impl DurableExpiryStore for Shared {
         });
         ready(outcome)
     }
-}
-
-/// The version of an object: the SHA-256 of its bytes as its entity tag.
-fn version_of(bytes: &[u8]) -> Version {
-    Version::new(Some(sha256_hex(bytes)), None)
-}
-
-fn bytes_of(objects: &BTreeMap<ObjectKey, Vec<u8>>, key: &ObjectKey) -> Vec<u8> {
-    objects.get(key).cloned().unwrap_or_default()
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    let mut text = String::new();
-    for byte in digest(&SHA256, bytes).as_ref() {
-        let _ = write!(text, "{byte:02x}");
-    }
-    text
 }
 
 pub type TestLog = AuditLog<Shared, Time, Time>;
