@@ -9,10 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
-use accipiter_storage::places::{
-    ExpectedReplicas, LocalDeclaration, MaxBytes, PlaceDeclaration, PlaceLocation,
-    StorageDeclaration,
-};
+use accipiter_storage::places::ExpectedReplicas;
 
 use super::*;
 
@@ -24,12 +21,14 @@ mod issuers;
 mod key_reuse;
 mod local_places;
 mod shutdown;
+mod storage;
 mod time_zones;
 mod tls;
 mod trust_bundle;
 use crate::configuration::{
     BUSINESS_TIME_ZONE, GENERAL_LIMITS, MERGUS_CATALOG, SESSION_KEYS, STARTUP_KEYS,
 };
+pub(super) use storage::local_storage;
 
 /// The Ed25519 private key of RFC 8410, section 10.3: the receipt key of the tests.
 const RECEIPT_KEY: &str = "-----BEGIN PRIVATE KEY-----\n\
@@ -113,28 +112,6 @@ pub(super) fn private_directory(root: &Path, name: &str) -> PathBuf {
     std::fs::create_dir_all(&path).unwrap();
     restrict(&path, 0o700);
     path
-}
-
-/// Every place as its own local directory under `root`.
-pub(super) fn local_storage(root: &Path) -> StorageDeclaration {
-    let cap = MaxBytes::new(1 << 30).unwrap();
-    let local = |name: &str| PlaceDeclaration {
-        location: PlaceLocation::Local {
-            path: private_directory(root, name),
-        },
-        max_bytes: cap,
-    };
-    StorageDeclaration {
-        s3: None,
-        durable: local("durable"),
-        durable_expiry: None,
-        seals: local("seals"),
-        work: local("work"),
-        local_temporary: LocalDeclaration {
-            path: private_directory(root, "local_temp"),
-            max_bytes: cap,
-        },
-    }
 }
 
 /// A running `serve`: its address, and the flag that stops it.
