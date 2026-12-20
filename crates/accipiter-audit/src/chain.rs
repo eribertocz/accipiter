@@ -68,6 +68,15 @@ pub(crate) fn chain_of(key: &ObjectKey) -> Option<&str> {
     is_group.then_some(chain_id)
 }
 
+/// The sequence number of the first record of the group at `key`, when it is
+/// `audit/<chain_id>/<seq>.json` with `seq` in 20 decimal digits (AUD-6.5).
+pub(crate) fn seq_of(key: &ObjectKey) -> Option<u64> {
+    chain_of(key)?;
+    let name = key.as_str().rsplit('/').next()?.strip_suffix(".json")?;
+    let digits = name.len() == 20 && name.bytes().all(|byte| byte.is_ascii_digit());
+    digits.then(|| name.parse().ok()).flatten()
+}
+
 /// The prefix of the keys of the chain `chain_id`.
 pub(crate) fn chain_prefix(chain_id: &RequestId) -> Result<ObjectKey, AuditError> {
     ObjectKey::new(&format!("{PREFIX}/{chain_id}")).ok_or(AuditError::Internal)

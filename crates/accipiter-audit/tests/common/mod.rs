@@ -2,6 +2,8 @@
 
 #![allow(dead_code, reason = "each test file uses a part of the helpers")]
 
+pub mod raw;
+pub mod reading;
 pub mod seals;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,9 +23,9 @@ use accipiter_contracts::canonical::canonical_json;
 use accipiter_contracts::common::{Door, Lane};
 use accipiter_contracts::documents::audit_record::{AuditRecord, Purpose};
 use accipiter_ports::{
-    AuditWait, Clock, ConditionalWrite, Identity, IssuerId, MonotonicInstant, ObjectEntry,
-    ObjectKey, ObjectStore, PortFuture, Scope, SeededRandomness, StoreError, StoredObject, Subject,
-    TestClock, UserType, UtcTimestamp, Version,
+    AuditWait, Clock, ConditionalWrite, DurableExpiryStore, Identity, IssuerId, MonotonicInstant,
+    ObjectEntry, ObjectKey, ObjectStore, PortFuture, Scope, SeededRandomness, StoreError,
+    StoredObject, Subject, TestClock, UserType, UtcTimestamp, Version,
 };
 use aws_lc_rs::digest::{SHA256, digest};
 use serde_json::{Map, Value};
@@ -139,6 +141,10 @@ pub struct MemoryStore {
     pub delay: Mutex<Duration>,
     pub updates: AtomicUsize,
     pub creates: AtomicUsize,
+    /// Every key deleted, in order (AUD-9.9).
+    pub deleted: Mutex<Vec<ObjectKey>>,
+    /// Deletes of keys that start with this text fail.
+    pub refuse_deletes: Mutex<Option<String>>,
 }
 
 impl MemoryStore {
@@ -187,17 +193,30 @@ impl ObjectStore for Shared {
         if store.lose_confirmation.swap(false, Ordering::SeqCst) {
             return Err(StoreError::Unavailable);
         }
-        Ok(ConditionalWrite::Written(Version::new(None, None)))
+        Ok(ConditionalWrite::Written(version_of(&bytes_of(
+            &objects, key,
+        ))))
     }
 
     fn update(
         &self,
-        _key: &ObjectKey,
-        _bytes: Vec<u8>,
-        _expected: &Version,
+        key: &ObjectKey,
+        bytes: Vec<u8>,
+        expected: &Version,
     ) -> impl Future<Output = Result<ConditionalWrite, StoreError>> + Send {
         self.0.updates.fetch_add(1, Ordering::SeqCst);
-        ready(Err(StoreError::Unavailable))
+        let outcome = self.0.available().map(|()| {
+            let mut objects = self.0.objects.lock().unwrap();
+            match objects.get(key) {
+                Some(stored) if version_of(stored) == *expected => {
+                    let version = version_of(&bytes);
+                    objects.insert(key.clone(), bytes);
+                    ConditionalWrite::Written(version)
+                }
+                _ => ConditionalWrite::Rejected,
+            }
+        });
+        ready(outcome)
     }
 
     fn read(
@@ -212,7 +231,7 @@ impl ObjectStore for Shared {
                 .get(key)
                 .map(|bytes| StoredObject {
                     bytes: bytes.clone(),
-                    version: Version::new(None, None),
+                    version: version_of(bytes),
                 })
         });
         ready(found)
@@ -237,6 +256,45 @@ impl ObjectStore for Shared {
         });
         ready(listed)
     }
+}
+
+/// The deletion of the expiry's durable place (AUD-9.9); a test can make it fail.
+impl DurableExpiryStore for Shared {
+    fn delete(&self, key: &ObjectKey) -> impl Future<Output = Result<(), StoreError>> + Send {
+        let refused = self
+            .0
+            .refuse_deletes
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|prefix| key.as_str().starts_with(prefix.as_str()));
+        let outcome = self.0.available().and_then(|()| {
+            if refused {
+                return Err(StoreError::Unavailable);
+            }
+            self.0.objects.lock().unwrap().remove(key);
+            self.0.deleted.lock().unwrap().push(key.clone());
+            Ok(())
+        });
+        ready(outcome)
+    }
+}
+
+/// The version of an object: the SHA-256 of its bytes as its entity tag.
+fn version_of(bytes: &[u8]) -> Version {
+    Version::new(Some(sha256_hex(bytes)), None)
+}
+
+fn bytes_of(objects: &BTreeMap<ObjectKey, Vec<u8>>, key: &ObjectKey) -> Vec<u8> {
+    objects.get(key).cloned().unwrap_or_default()
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let mut text = String::new();
+    for byte in digest(&SHA256, bytes).as_ref() {
+        let _ = write!(text, "{byte:02x}");
+    }
+    text
 }
 
 pub type TestLog = AuditLog<Shared, Time, Time>;

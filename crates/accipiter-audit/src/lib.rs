@@ -1,4 +1,4 @@
-//! Record, chain and seal the audit log; verification arrives in 0.5.0.
+//! Record, chain, seal, read, verify and expire the audit log.
 //!
 //! The component records (AUD-1 to AUD-3, profile of AUD-3.5): the other crates hand
 //! [`AuditLog`] events ([`AuditEvent`]), and it alone writes them to the durable place through
@@ -18,19 +18,30 @@
 //! On an orderly shutdown, [`AuditLog::close`] writes the final record of the chain (AUD-6.4).
 //! The [`Sealer`] stores the seals of every chain in the seals place (AUD-7, module `seal`).
 //!
-//! This crate does not yet verify the chain (AUD-8.3): `audit verify` arrives in 0.5.0, and until
-//! then `accipiter` reports it as not yet available.
+//! [`AuditReading`] reads the log for search, "my queries" and usage statistics (AUD-8.1a,
+//! AUD-8.2a, AUD-8.5a) and verifies it (AUD-8.3a); [`verify_places`] verifies with only the
+//! stores and a set of public keys, as `accipiter audit verify` does (AUD-8.4a). Each replica
+//! writes its public seal key with [`publish_seal_key`] (AUD-8.3b). [`Expiry`] removes expired
+//! days, one at a time, through the durable place opened for the expiry (AUD-9).
 
 #![forbid(unsafe_code)]
 
 mod chain;
+mod cursor;
+mod expiry;
+mod fields;
 mod group;
 mod log;
+mod monitor;
+mod reader;
 mod reading;
 mod record;
 mod seal;
+mod search;
 mod settings;
+mod stored;
 mod time;
+mod verify;
 mod writer;
 
 pub use accipiter_ports::{
@@ -38,7 +49,14 @@ pub use accipiter_ports::{
     RecordedIdentity, RequestContext, RequestEnd, RequestStart, ResultSummary, SessionEnd, Status,
     SystemAction, SystemEvent, SystemWait,
 };
+pub use expiry::{EXPIRY_INTERVAL, Expiry, ExpiryRound};
 pub use log::AuditLog;
+pub use monitor::AuditMonitor;
+pub use reader::AuditReading;
 pub use reading::{ChainReadFailure, read_chain};
-pub use seal::{SealKey, SealKeyRejected, SealRound, SealSettings, Sealer, SealingMonitor};
+pub use seal::{
+    KeySetRejected, SealKey, SealKeyRejected, SealKeySet, SealRound, SealSettings, Sealer,
+    SealingMonitor, publish_seal_key,
+};
 pub use settings::{CONFIRM_TIMEOUT_MS, GROUP_COMMIT_MS, GROUP_MAX_RECORDS, GroupCommit};
+pub use verify::verify_places;
