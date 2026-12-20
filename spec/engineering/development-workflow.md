@@ -153,6 +153,7 @@ agent's goodwill:
   3. keeps in `roadmap.md` (RDM-5) what Accipiter needs from the other modules, with their versions and dates, because `ornis` copies the board from there;
   4. when a version or a date Accipiter promised changes, says it on #348 the same day.
 - **FLU-12.11.** **One round of CI at a time.** The runners are shared by every module of the platform (`ornis` DEP-4). The specification author lets the code checks of at most one pull request of this repository run at a time, and pushes or opens the next one only when they have ended. When more than 20 runs of the account wait, nothing new is pushed and scheduled and full-matrix runs wait until this repository has none waiting. This is done by the order of pushes, not by one `concurrency` group for the whole repository: GitHub keeps only the newest waiting run of a group and cancels the others, so the checks of a head commit would end cancelled and never report.
+- **FLU-12.12.** **Constant bottleneck review.** At every sweep (FLU-12.4) the specification author measures each stage of the work since the last one: from session start to pull request, from pull request to green CI, the wait in the run queue, the time a session was blocked on a specification defect, and the wait to merge. The largest is named and acted on in the same turn: a session is unblocked, an issue is completed, the work is reordered or a process change is proposed. Before an issue opens, the author checks what its session will need: the fixtures, the approved dependencies, the error codes with their ERR-1.10 messages, and every file under Files, one path per line. Urgent work goes first, whole, in one issue.
 
 ## FLU-13 Economy of implementation sessions
 
@@ -211,3 +212,4 @@ calling the GitHub API directly for any of those actions.
 | 16 | The pull request of an issue is merged | The specification author archives the session of that issue | FLU-12.7 |
 | 17 | The target date of a version promised to `ornis` moves | A comment on #348 the same day | FLU-12.10 |
 | 18 | The code checks of one pull request are running and a second pull request is ready | The second is pushed only after the first ends | FLU-12.11 |
+| 19 | A session blocked for 20 minutes on a missing error message | The next sweep names it and the author resolves it in that turn | FLU-12.12 |
