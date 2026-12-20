@@ -28,7 +28,7 @@ The rules every test follows, the twelve kinds of test, and the real systems tes
 | 5 | Silence | **TST-2.5.** For every function that returns an object by identifier: the response to "someone else's" and to "nonexistent" is byte-identical, except for the `request_id`. The functions are every route of `doors/api/openapi.yaml` that takes an identifier in its path or a session ticket, read from that file by the test, so that a new route joins the test without being listed |
 | 6 | Parity | **TST-2.6.** The parity requests give, through the three doors, the same values, the same fingerprint and the same rejection code |
 | 7 | Fidelity | **TST-2.7.** EXD-8 and EXC-7.2 |
-| 8 | Consistency | **TST-2.8.** Publications during sessions and a defective publication (SES-6); from 0.7.0, also a withdrawn publication (SES-6.8) |
+| 8 | Consistency | **TST-2.8.** Publications during sessions and a defective publication (SES-6); from 0.8.0, also a withdrawn publication (SES-6.8) |
 | 9 | Reproduction | **TST-2.9.** A repeat gives the same fingerprint; a receipt verifies with third-party tools; an altered audit log is detected |
 | 10 | Limits and fairness | **TST-2.10.** Every limit is exceeded on purpose; a full lane does not delay another |
 | 11 | Injected failures | **TST-2.11.** One at a time and under load, these are interrupted: a worker process, the audit log, the seals place, each data store, the work storage, an issuer and a whole replica. Accipiter reacts as the corresponding rule states |
