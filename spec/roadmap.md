@@ -86,7 +86,8 @@ manifest contract and examples, read at that tag or commit (TST-3.5).
 | 0.3.x | 1.2.2 (DuckDB 2.0.0) | Commit `d69708fd`, manifest contract 1.0.0 | Released (0.3.1) |
 | 0.4.0 | 1.5.0 (DuckDB 2.0.1) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 (`catalogs[].data_path`) | Mergus: 0.4.0 pins the commit of v0.7.0 (decision 0105); the tag v0.7.0 is published on that commit (checked on 2026-12-15). Menura: 0.4.0 pins the tag v1.5.0, commit `7763df36` (checked on 2026-12-17) |
 | 0.5.0 | 1.5.0 (DuckDB 2.0.1), and 1.6.0 if it is released before 0.5.0 ships (RDM-5.3) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 (`tables[].pii`, since contract 1.1.0) | Both released (checked on 2026-12-19). Menura 1.6.0 has the target date 2027-01-31 |
-| 0.6.0 and later | Set when the version is planned | Set when the version is planned | — |
+| 0.6.0 | 1.5.0 (DuckDB 2.0.1), and 1.6.0 if it is released before 0.6.0 ships (RDM-5.3) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 | Both released (checked on 2026-12-20: the latest Menura tag is v1.5.0). 0.6.0 needs nothing new from either |
+| 0.7.0 and later | Set when the version is planned | Set when the version is planned | — |
 
 What each version needs from them:
 
@@ -97,7 +98,8 @@ What each version needs from them:
 | 0.3.0 | An example manifest with a `live` table of engine `duckdb` | Mergus | **Requested**: the published examples hold only `ducklake_snapshot` tables |
 | 0.4.0 | `catalogs[]`, `freshness`, `readable_until`, pins | Mergus, first issue of its phase 0.5 | In the published schema v1 (above) |
 | 0.5.0 | Personal-data tags per column in the manifest; `dependencies` | Mergus (MG-REQ-1037); Menura | Published: the member `pii` of each table, `{column, labels}` with the labels `pii` and `pseudonymized` (Mergus v0.6.0, manifest contract 1.1.0, example `with_pii.json`); `dependencies` since Menura 1.2.0 |
-| 0.5.0 | Delivery contract C6 1.0 and its check `ornis-delivery` | `ornis` 0.1.0 | Specified on `ornis` main (commit `a564cda`, read on 2026-12-19); **not released**: promised for 2026-12-26 (board `eribertocz/ornis#28`, its row 2) |
+| 0.5.0, else 0.6.0 | Delivery contract C6 1.0 and its check `ornis-delivery` | `ornis` 0.1.0 | Specified on `ornis` main (commit `a564cda`, read on 2026-12-19); **not released**: promised for 2026-12-26 (board `eribertocz/ornis#28`, its row 2), after 0.5.0 ships, so the item moves to 0.6.0 (RDM-5.1) |
+| 0.6.0, optional | The comparisons of a compiled filter (menura#863), so that the technical receipt shows the parameter values that are not personal (RCP-6.5a) | Menura 1.6.0 | Accepted; until it is adopted every parameter value of the technical receipt is masked |
 | 0.5.0, if released before it ships | Menura 1.6.0 (RDM-5.3) | Menura | Target date 2027-01-31 |
 | 0.8.0 | Withdrawn-publication marker | Mergus phase 0.7 (MG-REQ-0256) | Released in Mergus v0.7.0 (2026-12-13) |
 | 0.8.0 | Cache separation by engine, declared | Menura 1.2.0 | Accepted |
