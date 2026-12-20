@@ -1,6 +1,7 @@
 //! The configuration: its schema, the validation of its files and the report of
 //! `accipiter check` (ADM-2).
 
+mod audit_forward;
 mod door;
 mod executor;
 mod form;
@@ -16,6 +17,7 @@ mod settings;
 mod startup;
 mod validation;
 
+pub use audit_forward::AuditForwardSettings;
 pub use door::{DeclaredDoor, DoorDeclaration, TlsDeclaration};
 #[cfg(test)]
 pub use limits::GENERAL_LIMITS;

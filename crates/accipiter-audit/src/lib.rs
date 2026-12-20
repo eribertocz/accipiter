@@ -12,6 +12,11 @@
 //! and the component is not ready (AUD-1.2). [`read_chain`] reads a chain back, the single-record
 //! objects of 0.3.0 and 0.4.0 as groups of one.
 //!
+//! Only this component reads the audit log (AUD-1.5). [`records_after`] gives the confirmed
+//! records of a chain after a sequence number, each with the JSON that Search returns for it
+//! ([`search_json`], AUD-8.1a). A [`Forwarder`] hands them to the security system through an
+//! [`AuditDestination`], in order and at least once (AUD-8.6 to AUD-8.9).
+//!
 //! An event carries names, identifiers and counts only: it has no field for a token, a ticket,
 //! a credential, a key, the SQL or a value (AUD-1.4, AUD-3.3).
 //!
@@ -24,6 +29,8 @@
 #![forbid(unsafe_code)]
 
 mod chain;
+mod confirmed;
+mod forward;
 mod group;
 mod log;
 mod reading;
@@ -37,6 +44,11 @@ pub use accipiter_ports::{
     AdminAction, Asked, AuditError, AuditEvent, AuditWait, CancelledBy, Form, Pinned, Plan,
     RecordedIdentity, RequestContext, RequestEnd, RequestStart, ResultSummary, SessionEnd, Status,
     SystemAction, SystemEvent, SystemWait,
+};
+pub use confirmed::{ConfirmedRecord, chains, records_after, search_json};
+pub use forward::{
+    AuditDestination, BatchRefused, DEFAULT_BATCH_MAX_RECORDS, FORWARD_FAILED_ALARM,
+    ForwardSettings, ForwardStatus, Forwarder,
 };
 pub use log::AuditLog;
 pub use reading::{ChainReadFailure, read_chain};

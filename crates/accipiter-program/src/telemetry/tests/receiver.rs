@@ -1,4 +1,5 @@
-//! A local OTLP receiver for the tests: it records every request, and answers 200 or never.
+//! A local OTLP receiver for the tests: it records every request, and answers 200, 503 or
+//! never, as the test switches it.
 
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
@@ -14,6 +15,8 @@ pub struct Received {
     pub content_type: String,
     /// The body.
     pub body: Vec<u8>,
+    /// The value of `Authorization`, if any.
+    pub authorization: Option<String>,
 }
 
 /// How the receiver behaves.
@@ -23,6 +26,8 @@ pub enum Behavior {
     Answering,
     /// It accepts connections and never answers.
     Hanging,
+    /// It answers every request with 503, and records nothing.
+    Refusing,
 }
 
 /// A receiver listening on an ephemeral loopback port.
@@ -30,6 +35,7 @@ pub struct Receiver {
     /// The endpoint, `http://127.0.0.1:<port>`.
     pub endpoint: String,
     received: Arc<Mutex<Vec<Received>>>,
+    behavior: Arc<Mutex<Behavior>>,
 }
 
 fn read_request(stream: &TcpStream) -> Option<Received> {
@@ -37,7 +43,7 @@ fn read_request(stream: &TcpStream) -> Option<Received> {
     let mut line = String::new();
     reader.read_line(&mut line).ok()?;
     let path = line.split_whitespace().nth(1)?.to_owned();
-    let (mut length, mut content_type) = (0, String::new());
+    let (mut length, mut content_type, mut authorization) = (0, String::new(), None);
     loop {
         let mut header = String::new();
         reader.read_line(&mut header).ok()?;
@@ -49,6 +55,7 @@ fn read_request(stream: &TcpStream) -> Option<Received> {
         match name.to_ascii_lowercase().as_str() {
             "content-length" => length = value.trim().parse().ok()?,
             "content-type" => value.trim().clone_into(&mut content_type),
+            "authorization" => authorization = Some(value.trim().to_owned()),
             _ => {}
         }
     }
@@ -58,17 +65,24 @@ fn read_request(stream: &TcpStream) -> Option<Received> {
         path,
         content_type,
         body,
+        authorization,
     })
 }
 
-fn serve(mut stream: TcpStream, behavior: Behavior, received: &Mutex<Vec<Received>>) {
+fn serve(mut stream: TcpStream, behavior: &Mutex<Behavior>, received: &Mutex<Vec<Received>>) {
     while let Some(request) = read_request(&stream) {
-        received.lock().unwrap().push(request);
+        let behavior = *behavior.lock().unwrap();
+        if behavior != Behavior::Refusing {
+            received.lock().unwrap().push(request);
+        }
         if behavior == Behavior::Hanging {
             std::thread::sleep(Duration::from_secs(3600));
         }
-        let answer =
-            "HTTP/1.1 200 OK\r\nContent-Type: application/x-protobuf\r\nContent-Length: 0\r\n\r\n";
+        let answer = if behavior == Behavior::Refusing {
+            "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n"
+        } else {
+            "HTTP/1.1 200 OK\r\nContent-Type: application/x-protobuf\r\nContent-Length: 0\r\n\r\n"
+        };
         if stream.write_all(answer.as_bytes()).is_err() {
             return;
         }
@@ -81,14 +95,24 @@ impl Receiver {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let endpoint = format!("http://{}", listener.local_addr().unwrap());
         let received = Arc::new(Mutex::new(Vec::new()));
-        let shared = Arc::clone(&received);
+        let behavior = Arc::new(Mutex::new(behavior));
+        let (shared, switch) = (Arc::clone(&received), Arc::clone(&behavior));
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
-                let shared = Arc::clone(&shared);
-                std::thread::spawn(move || serve(stream, behavior, &shared));
+                let (shared, switch) = (Arc::clone(&shared), Arc::clone(&switch));
+                std::thread::spawn(move || serve(stream, &switch, &shared));
             }
         });
-        Self { endpoint, received }
+        Self {
+            endpoint,
+            received,
+            behavior,
+        }
+    }
+
+    /// Makes the receiver behave as `behavior` from its next request.
+    pub fn switch(&self, behavior: Behavior) {
+        *self.behavior.lock().unwrap() = behavior;
     }
 
     /// Every request read so far.
