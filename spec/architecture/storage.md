@@ -14,8 +14,8 @@ having no shared in-memory state server.
 
 Everything Accipiter stores lives in S3-compatible object storage inside the company's
 infrastructure, accessed with Accipiter's own S3 client (TEC-4.3, decision 0063).
-From 0.5.0, an installation with a single replica may use a local directory for each place instead
-(decision 0111); its rules are written when 0.5.0 is planned.
+From 0.5.0, an installation with a single replica may use a local directory for the durable, seals
+and work places instead (decision 0111, OPS-2.8 to OPS-2.13).
 
 | Place | Content | Required properties |
 |---|---|---|
@@ -31,7 +31,27 @@ From 0.5.0, an installation with a single replica may use a local directory for 
 - **OPS-2.4.** Every object with business data is encrypted by Accipiter before it is written (CCH-4, JOB-1.4, AUD-5), in addition to any encryption the store offers.
 - **OPS-2.5.** Everything in the work place has an expiry, applied by Accipiter and also by an expiry rule of the store itself, as a second barrier. Accipiter applies it by treating an object past its expiry as absent and deleting it when it finds it; the rule of each kind of object says when that is (for closed sessions, SES-7.2). A deletion that fails is not an error of any request: the object stays ignored and the deletion is attempted again the next time it is found. The expiry rule of the store is configured by the deployment, and for each prefix it MUST NOT be shorter than the longest life Accipiter gives an object there: for `closed-sessions/`, `sessions.max_duration_seconds`, because a closed-session object removed before the ticket expires would let that ticket be accepted again. **In 0.3.0** Accipiter writes nothing to the work place: no object appears there.
 - **OPS-2.6.** Each place has a declared size cap (`max_bytes`, the seals place included). At 80 % the alarm `storage_near_full` is raised; at 100 % new writes fail with the code of their own file and what is already stored is untouched.
-- **OPS-2.7.** Nothing is stored outside the declared places, and nothing leaves the company's infrastructure.
+- **OPS-2.7.** Nothing is stored outside the declared places, and nothing leaves the company's infrastructure, except the hash of a seal sent to a declared time-stamp service (AUD-7.5).
+
+### Places on a local directory (from 0.5.0)
+
+- **OPS-2.8.** **Declaring a local place.** The durable, seals and work places MAY each be a local directory, declared as `url = "file:///<absolute path>"` with no `credentials`. The directory exists and Accipiter can write it, or Accipiter does not start with `ACC_OPS_STORAGE_UNAVAILABLE`. No place's directory is inside another's. The seals directory MUST NOT share a directory tree with the durable one; otherwise Accipiter does not start with `ACC_OPS_SEALS_NOT_SEPARATE` (OPS-2.1). The secrets and local temporary places are directories already and do not change.
+- **OPS-2.9.** **One replica.** A local place serves exactly one replica. With any local place and `deployment.expected_replicas` other than 1, Accipiter does not start with `ACC_OPS_LOCAL_PLACE_SHARED`. At start-up a replica takes an exclusive lock of the operating system on `_accipiter/lock` in each local place and holds it while it runs. If another process holds it, the replica does not start, with `ACC_OPS_LOCAL_PLACE_SHARED`. The lock ends with the process, so a replica that was killed leaves no lock behind.
+- **OPS-2.10.** **The rules of OPS-2 on a local directory.**
+  - Conditional writes (OPS-2.3). "Only if absent" writes a temporary file in the same directory, flushes it to the disk, and moves it to its name with a move that fails if the name exists. "Only if unchanged" compares the content under the lock of OPS-2.9, then replaces the file in one move. A reader never sees a partial file. The start-up probe of OPS-2.3 runs the same way.
+  - A write is confirmed (AUD-6.3, AUD-6.5) only after the file and its directory are flushed to the disk.
+  - Encryption by Accipiter (OPS-2.4) is unchanged.
+  - Expiry in the work place (OPS-2.5) is applied by Accipiter only: a directory has no expiry rule of its own, so there is no second barrier.
+  - The size caps of OPS-2.6 count the bytes of the files in the directory.
+  - The interface of the durable and seals places offers no deletion, as on object storage (OPS-2.2).
+- **OPS-2.11.** **Protection of the seals by the operating system.** After a seal file is flushed, Accipiter makes it read-only for every user. On Windows, it also adds an access-control entry that denies writing and deleting it, through the crate `accipiter-windows-acl`. On macOS, it also sets the user-immutable flag. On Linux, it also sets the immutable attribute when the process holds the capability to do so. These stop a mistake or another program; they do not stop the owner of the computer. A flag that cannot be set is not an error: the status reports the protection that each seal file has (ADM-6.1).
+- **OPS-2.12.** **Copy of the seals outside the computer.** `[storage.seals_copy]` (optional) names a second place: a `file://` directory on another disk, or an `s3://` bucket of the customer with its own credentials, never those of another place. After each seal is stored, Accipiter writes the same bytes, under the same name, to the copy. A failed copy raises the alarm `seal_copy_failed` and is retried at the next seal, which copies every missing seal. It never stops serving and never delays a seal. Verification (AUD-8.3) compares each seal with its copy, and a difference or a missing copy older than one seal interval is reported as a failure.
+- **OPS-2.13.** **Declared protection.** The status (ADM-6.1) states the protection of the audit log as one of:
+  - `object_storage`: the seals place is `s3://`.
+  - `local_with_copy`: the seals place is local and `[storage.seals_copy]` is declared.
+  - `local_only`: no copy.
+
+  With `local_only`, the start-up log and the status say that a change or deletion of the seals is detected only while the computer and its disk survive. Accipiter never presents `local_only` as equivalent to `object_storage`.
 
 ## OPS-3 Consequences of having no shared state server
 
@@ -61,6 +81,9 @@ endpoint = "https://s3.company.example"
 region = "us-east-1"
 path_style = true
 
+[storage.seals_copy]                  # optional, recommended with a local seals place (OPS-2.12)
+url = "file:///mnt/backup/accipiter-seals"
+
 [storage.work]
 url = "s3://accipiter-work"
 credentials = "secret:storage_work"
@@ -89,6 +112,7 @@ otlp_endpoint = "https://otel.example.com:4318"
 | `ACC_OPS_STORAGE_FULL` | OPS-2.6 | `unavailable` |
 | `ACC_OPS_SEALS_NOT_SEPARATE` | OPS-2.1 | Does not start |
 | `ACC_OPS_CONDITIONAL_WRITE_UNSUPPORTED` | OPS-2.3 | Does not start |
+| `ACC_OPS_LOCAL_PLACE_SHARED` | OPS-2.9 | Does not start |
 
 ## Test cases
 
@@ -102,6 +126,16 @@ otlp_endpoint = "https://otel.example.com:4318"
 | 6 | Work place at 100 % | New jobs fail; immediate queries continue | OPS-2.6 |
 | 7 | Ticket closed on one replica, used on another | Rejected within 5 s at most | OPS-3.3 |
 | 8 | A closed-session object whose `expires_at` has passed | Ignored and deleted at the next poll | OPS-2.5 |
+| 9 | Durable at `file:///data/a`, seals at `file:///data/a/seals` | Accipiter does not start, `ACC_OPS_SEALS_NOT_SEPARATE` | OPS-2.8 |
+| 10 | A local durable place with `expected_replicas = 2` | Accipiter does not start, `ACC_OPS_LOCAL_PLACE_SHARED` | OPS-2.9 |
+| 11 | A second replica started on the same local directories | It does not start, `ACC_OPS_LOCAL_PLACE_SHARED`; the first keeps serving | OPS-2.9 |
+| 12 | The replica is killed and started again | It starts: the lock ended with the process | OPS-2.9 |
+| 13 | Two writes "only if absent" of the same name at once, in one replica | One succeeds; the other is rejected; the file holds the bytes of the first | OPS-2.10 |
+| 14 | The process is killed during a write | No partial file under the name; the record is not confirmed | OPS-2.10 |
+| 15 | Another program tries to overwrite a seal file | Refused by the operating system; on Linux without the capability, refused for every user but the owner | OPS-2.11 |
+| 16 | A seal file deleted, with `[storage.seals_copy]` declared | Verification reports the missing seal and the copy still proves the chain | OPS-2.12, AUD-8.3 |
+| 17 | The copy place unavailable for 10 minutes | Alarm `seal_copy_failed`; serving and sealing continue; the missing copies are written when it returns | OPS-2.12 |
+| 18 | Local seals place without a copy | Status says `local_only`, and the start-up log says what that protects | OPS-2.13 |
 
 ## Open verification
 

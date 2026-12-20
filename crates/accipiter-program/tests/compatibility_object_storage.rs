@@ -8,7 +8,8 @@
 //! arrive with `audit verify` in 0.5.0, so for the audit log the test checks what the two
 //! versions share today: both chains stay intact side by side in the durable place, every
 //! record of both follows the `accipiter.audit_record` contract, and each query has its start
-//! and end records. The 0.3.1 replica answers `ACC_NOT_YET_AVAILABLE` to the session routes and
+//! and end records. The earlier version writes one record per object and this one a group per
+//! object; both are read record by record, a single record as a group of one (AUD-6.5). The 0.3.1 replica answers `ACC_NOT_YET_AVAILABLE` to the session routes and
 //! to a query with a ticket in `session`, which is expected (ADM-8.3).
 //!
 //! The previous version is 0.3.1, the release that shipped the 0.3 line: the release of

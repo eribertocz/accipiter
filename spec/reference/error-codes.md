@@ -111,6 +111,7 @@ status (ERR-3). Menura codes are delivered unchanged and are not listed here (ER
 | `ACC_NOT_YET_AVAILABLE` | `not_implemented` | RDM-4.1 | [`roadmap.md`](../roadmap.md) |
 | `ACC_OPS_CONDITIONAL_WRITE_UNSUPPORTED` | Does not start | OPS-2.3 | [`architecture/storage.md`](../architecture/storage.md) |
 | `ACC_OPS_KEY_REUSED` | Does not start | OPS-4.3a | [`architecture/secrets-and-keys.md`](../architecture/secrets-and-keys.md) |
+| `ACC_OPS_LOCAL_PLACE_SHARED` | Does not start | OPS-2.9 | [`architecture/storage.md`](../architecture/storage.md) |
 | `ACC_OPS_SEALS_NOT_SEPARATE` | Does not start | OPS-2.1 | [`architecture/storage.md`](../architecture/storage.md) |
 | `ACC_OPS_SECRETS_PERMISSIONS` | Does not start | OPS-4.1 | [`architecture/secrets-and-keys.md`](../architecture/secrets-and-keys.md) |
 | `ACC_OPS_SECRET_INVALID` | Does not start | OPS-4.1a | [`architecture/secrets-and-keys.md`](../architecture/secrets-and-keys.md) |

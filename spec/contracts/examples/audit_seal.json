@@ -11,6 +11,6 @@
       "hash": "sha256:abababababababababababababababababababababababababababababababab"
     }
   ],
-  "kid": "seal-2026-11",
+  "kid": "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
   "signature": "c2ln"
 }

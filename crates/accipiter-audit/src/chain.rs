@@ -46,16 +46,8 @@ impl Position {
     }
 }
 
-/// A record ready to be written: its key, its canonical bytes and its hash.
-#[derive(Debug)]
-pub(crate) struct Sealed {
-    pub(crate) key: ObjectKey,
-    pub(crate) bytes: Vec<u8>,
-    pub(crate) hash: String,
-}
-
-/// The key of the record `seq` of the chain `chain_id`: `audit/<chain_id>/<seq>.json`, with
-/// `seq` in 20 decimal digits with leading zeros (AUD-3.5).
+/// The key of the group of the chain `chain_id` whose first record is `seq`:
+/// `audit/<chain_id>/<seq>.json`, with `seq` in 20 decimal digits with leading zeros (AUD-6.5).
 pub(crate) fn record_key(chain_id: &RequestId, seq: NonZeroU64) -> Result<ObjectKey, AuditError> {
     ObjectKey::new(&format!("{PREFIX}/{chain_id}/{seq:020}.json")).ok_or(AuditError::Internal)
 }
@@ -80,13 +72,13 @@ pub(crate) fn hash_of(document: &Map<String, Value>) -> Result<String, AuditErro
 }
 
 /// Completes `body` into the record at `position` of `chain_id`, at the instant `now`, and
-/// writes it in its canonical form (AUD-3.5).
-pub(crate) fn seal(
+/// answers it with its hash (AUD-3.5, AUD-6.2).
+pub(crate) fn complete(
     mut body: Map<String, Value>,
     chain_id: &RequestId,
     position: &Position,
     now: UtcTimestamp,
-) -> Result<Sealed, AuditError> {
+) -> Result<(Map<String, Value>, String), AuditError> {
     body.insert("contract".to_owned(), json!(CONTRACT));
     body.insert("contract_version".to_owned(), json!(CONTRACT_VERSION));
     body.insert("chain_id".to_owned(), json!(chain_id.to_string()));
@@ -95,30 +87,21 @@ pub(crate) fn seal(
     body.insert("time".to_owned(), json!(record_time(now)));
     let hash = hash_of(&body)?;
     body.insert("hash".to_owned(), json!(hash));
-    let canonical = canonical_json(&Value::Object(body)).map_err(|_| AuditError::Internal)?;
-    Ok(Sealed {
-        key: record_key(chain_id, position.seq)?,
-        bytes: canonical.into_bytes(),
-        hash,
-    })
+    Ok((body, hash))
 }
 
-/// The hash of `bytes` when they are a record of `chain_id` at `position` whose stored hash is
-/// its own: a record an earlier attempt wrote at that position before its confirmation was
-/// lost. `None` for anything else.
-pub(crate) fn earlier_attempt(
-    bytes: &[u8],
+/// The position after `record`, when it is a record of `chain_id` at `position` whose stored
+/// hash is its own. `None` for anything else.
+pub(crate) fn follow(
+    record: &Map<String, Value>,
     chain_id: &RequestId,
     position: &Position,
-) -> Option<String> {
-    let Ok(Value::Object(document)) = serde_json::from_slice::<Value>(bytes) else {
-        return None;
-    };
-    let stored = document.get("hash")?.as_str()?.to_owned();
-    let belongs = document.get("chain_id") == Some(&json!(chain_id.to_string()))
-        && document.get("seq") == Some(&json!(position.seq.get()))
-        && document.get("prev_hash") == Some(&json!(position.prev_hash));
-    (belongs && hash_of(&document).ok()? == stored).then_some(stored)
+) -> Option<Position> {
+    let stored = record.get("hash")?.as_str()?.to_owned();
+    let belongs = record.get("chain_id") == Some(&json!(chain_id.to_string()))
+        && record.get("seq") == Some(&json!(position.seq.get()))
+        && record.get("prev_hash") == Some(&json!(position.prev_hash));
+    (belongs && hash_of(record).ok()? == stored).then(|| position.after(stored))
 }
 
 #[cfg(test)]
@@ -140,28 +123,21 @@ mod tests {
     }
 
     #[test]
-    fn aud_6_2_a_record_is_recognised_only_with_its_own_hash_at_its_position() {
+    fn aud_6_2_a_record_is_followed_only_with_its_own_hash_at_its_position() {
         let position = Position::first();
-        let sealed = seal(
+        let (record, hash) = complete(
             Map::new(),
             &chain_id(),
             &position,
             UtcTimestamp::from_unix_nanoseconds(0),
         )
         .unwrap();
-        assert_eq!(sealed.hash.len(), 71);
-        assert_eq!(
-            earlier_attempt(&sealed.bytes, &chain_id(), &position),
-            Some(sealed.hash.clone())
-        );
-        let next = position.after(sealed.hash.clone());
-        assert_eq!(earlier_attempt(&sealed.bytes, &chain_id(), &next), None);
-        let tampered = String::from_utf8(sealed.bytes)
-            .unwrap()
-            .replace("1970", "1971");
-        assert_eq!(
-            earlier_attempt(tampered.as_bytes(), &chain_id(), &position),
-            None
-        );
+        assert_eq!(hash.len(), 71);
+        let next = position.after(hash.clone());
+        assert_eq!(follow(&record, &chain_id(), &position), Some(next.clone()));
+        assert_eq!(follow(&record, &chain_id(), &next), None);
+        let mut tampered = record;
+        tampered.insert("time".to_owned(), json!("1971-01-01T00:00:00.000000Z"));
+        assert_eq!(follow(&tampered, &chain_id(), &position), None);
     }
 }

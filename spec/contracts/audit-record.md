@@ -20,7 +20,7 @@ One record of the audit log: its clear-text part and the envelope of its encrypt
 | `identity` | `issuer_id`, `subject`, `user_type`, `actor`, `token_id` |
 | `scopes`, `roles`, `attribute_names` | — |
 | `session_id`, `pinned` | `model`, `manifest_id`, `reference_time`, `time_zone` |
-| `asked` | `metrics`, `dimensions`, `filters` (AUD-4), `form` (`query` or `sql`) |
+| `asked` | `metrics`, `dimensions`, `filters` (AUD-4), `form` (`query` or `sql`); in other kinds, `action` and the members its rule names (for example `changes`, AUD-3.6) |
 | `plan` | `plan_hash`, `cache_key`, `producer`, `dialect`, `data_source` |
 | `outcome` | `status`, `code`, `rows`, `bytes`, `cache`, `result_fingerprint`, `receipt_id`, `shared_execution` |
 | `timings_ms` | Per stage |

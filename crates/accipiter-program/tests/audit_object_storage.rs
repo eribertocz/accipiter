@@ -1,6 +1,7 @@
 //! The audit component against a real S3-compatible server, not an in-memory fake (TST-3.6,
 //! decision 0071): records written by `accipiter-audit` through the durable place of
-//! `accipiter-storage`, then read back in order (AUD-1.1, AUD-1.3, AUD-1.6, AUD-3.5).
+//! `accipiter-storage` in groups, then read back in order (AUD-1.1, AUD-1.3, AUD-1.6, AUD-3.5,
+//! AUD-6.5).
 //!
 //! The test needs the server running, so it is ignored by `cargo test` and run by
 //! `just object-storage`, which the `object-storage` job of CI calls after it starts the server
@@ -112,26 +113,32 @@ fn open_replica(root: &Path) -> Places {
     .unwrap()
 }
 
-/// Reads back every record of the chain `chain_id` from `durable`, in key order, checks the
-/// layout, the canonical form, the contract and the links, and returns the action of each.
+/// Reads back every group of the chain `chain_id` from `durable`, in key order, checks the
+/// layout (each group at the `seq` of its first record), the canonical form, the contract and
+/// the links, and returns the action of each record (AUD-6.5).
 fn read_back(durable: &impl ObjectStore, chain_id: &str, prefix: &ObjectKey) -> Vec<String> {
     let listed = block_on(durable.list(Some(prefix))).unwrap();
     let mut previous = Value::Null;
     let mut seen = Vec::new();
-    for (index, entry) in listed.iter().enumerate() {
-        let seq = index as u64 + 1;
+    for entry in &listed {
+        let first = seen.len() as u64 + 1;
         assert_eq!(
             entry.key.as_str(),
-            format!("audit/{chain_id}/{seq:020}.json")
+            format!("audit/{chain_id}/{first:020}.json")
         );
         let stored = block_on(durable.read(&entry.key)).unwrap().unwrap();
-        let record: Value = serde_json::from_slice(&stored.bytes).unwrap();
-        assert_eq!(canonical_json(&record).unwrap().as_bytes(), stored.bytes);
-        accipiter_contracts::read_value::<AuditRecord>(&record).unwrap();
-        assert_eq!(record["seq"], seq);
-        assert_eq!(record["prev_hash"], previous);
-        previous = record["hash"].clone();
-        seen.push(record["asked"]["action"].as_str().unwrap().to_owned());
+        let group: Value = serde_json::from_slice(&stored.bytes).unwrap();
+        assert_eq!(canonical_json(&group).unwrap().as_bytes(), stored.bytes);
+        let Value::Array(records) = group else {
+            panic!("an audit object is a group");
+        };
+        for record in records {
+            accipiter_contracts::read_value::<AuditRecord>(&record).unwrap();
+            assert_eq!(record["seq"], seen.len() as u64 + 1);
+            assert_eq!(record["prev_hash"], previous);
+            previous = record["hash"].clone();
+            seen.push(record["asked"]["action"].as_str().unwrap().to_owned());
+        }
     }
     seen
 }
@@ -145,7 +152,7 @@ fn aud_1_6_records_are_written_to_the_durable_place_and_read_back_in_order() {
         "accipiter-audit-object-storage-{}",
         accipiter_ports::generate_request_id(&clock, &randomness).unwrap()
     ));
-    let places = open_replica(&root);
+    let places: &'static Places = Box::leak(Box::new(open_replica(&root)));
     let durable = places.durable();
     let log = AuditLog::new(durable, clock, &randomness).unwrap();
     let actions = [

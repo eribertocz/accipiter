@@ -14,7 +14,7 @@ The file has the format that `build_compatibility_matrix.py` documents:
 
 Every version comes from the repository, never typed here: Accipiter from `Cargo.toml`; Menura and
 DuckDB from `Cargo.lock`; the Mergus manifest contract from the schema Accipiter validates against;
-Keycloak and Hydra from the images that `conformance.yml` pins. The tests passed and the total of a
+Keycloak and Hydra from the images that `ci.yml` pins. The tests passed and the total of a
 platform come from `<counts>/<platform>.json`, written by `count_tests.py`; a platform without one
 has no counts. Fields with no value in 0.3.x are left out; the builder writes them `n/a`.
 
@@ -40,8 +40,8 @@ MENURA_CRATE = "menura-core"
 JOBS_PER_PAGE = 100
 MANIFEST_SCHEMA = ("crates", "accipiter-session", "src", "catalog", "schema.rs")
 MANIFEST_CONTRACT_VERSION = re.compile(r'required\("contract_version", Node::Exactly\((\d+)\)\)')
-PROVIDER_WORKFLOW = (".github", "workflows", "conformance.yml")
-# The image of each identity provider in `conformance.yml`, as `<variable>: <image>:<tag>@<digest>`.
+PROVIDER_WORKFLOW = (".github", "workflows", "ci.yml")
+# The image of each identity provider in `ci.yml`, as `<variable>: <image>:<tag>@<digest>`.
 PROVIDER_IMAGES = (("Keycloak", "KEYCLOAK_IMAGE"), ("Hydra", "HYDRA_IMAGE"))
 # The `duckdb` crate encodes the DuckDB version as `1.<major><minor:02><patch:02>.<crate patch>`.
 ENCODED_ENGINE_VERSION = re.compile(r"^1\.(\d{5,})\.\d+$")
@@ -88,7 +88,7 @@ def identity_providers(root):
     for name, variable in PROVIDER_IMAGES:
         image = re.search(rf"^\s*{variable}:\s*\S+:v?(?P<version>[0-9][^@\s]*)@", text, re.MULTILINE)
         if not image:
-            raise ResultsError(f"conformance.yml pins no version in {variable}")
+            raise ResultsError(f"ci.yml pins no version in {variable}")
         providers.append({"name": name, "version": image.group("version")})
     return providers
 

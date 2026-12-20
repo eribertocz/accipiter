@@ -1,11 +1,16 @@
-# Blocking checks of CIN-1 that exist in 0.1.0. Every Linux job calls the `just` recipe of its
+# Blocking checks of CIN-1 that build or test code. Every Linux job calls the `just` recipe of its
 # own name; this file holds no check logic. Actions are pinned by full commit hash and the
 # workflow reads the repository only (CIN-1.3). No secret is used (CIN-3.4) and nothing is
-# retried (CIN-3.3). Only the cargo registry, the git databases and tools keyed on exact versions
-# are cached, never `target`: a restored build directory can hold artifacts newer than the
-# checked-out sources, which cargo would take as fresh (CIN-1.2). Every job that compiles the
-# workspace builds DuckDB from its C++ sources with CMake (EXD-2.1, decision 0076), which takes
-# most of its time limit.
+# retried (CIN-3.3). Every job has a time limit; caches are keyed by the lock files and tool
+# versions they depend on, and the build directory `target` is never cached: a restored build
+# directory can hold artifacts newer than the checked-out sources, which cargo would take as
+# fresh (CIN-1.8). Every job that compiles the workspace builds DuckDB from its C++ sources with
+# CMake (EXD-2.1, decision 0076), which takes most of its time limit.
+#
+# The first job, `changes`, decides whether the code checks run (CIN-1.5). The quick Linux checks
+# (`format`, `lint`, `unsafe`, `size`, `test`) run first; the platforms and the checks against
+# the real servers of TST-3 (`identity-providers`, `object-storage`) start only after they pass
+# (CIN-1.7).
 #
 # On every push to `main`, `compatibility-results` runs after every other job, whatever their
 # conclusions, and uploads the artifact `compatibility-results`: the conclusion of every job, the
@@ -22,6 +27,12 @@ on:
 permissions:
   contents: read
 
+# A newer commit of a pull request cancels the run of the older one; on `main` a started run goes
+# on and only the newest push waits (CIN-1.4).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   CARGO_TERM_COLOR: never
   # Exact versions of the tools the checks run (TEC-5.1). The Rust toolchain comes from
@@ -34,8 +45,34 @@ defaults:
     shell: bash
 
 jobs:
-  checks:
+  # Whether the code checks run: skipped only on a pull request that changes specification files
+  # no code reads (CIN-1.5, CIN-1.6). Every code check is skipped on its output and still reports
+  # under its own name: a job by a job-level `if:`; a matrix job, whose matrix a job-level `if:`
+  # would never expand, by an `if:` on each of its steps. The full history is fetched so that the
+  # base commit of a pull request is there to compare with.
+  changes:
+    name: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.decide.outputs.code }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Decide
+        id: decide
+        run: python3 scripts/ci/changes.py
+
+  # The quick Linux checks. The platforms and the checks against real servers start only after
+  # they pass on the same commit, so a commit that fails them takes no macOS or Windows runner
+  # (CIN-1.7).
+  quick:
     name: ${{ matrix.check }}
+    needs: changes
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -47,17 +84,17 @@ jobs:
           - unsafe
           - size
           - test
-          - dependencies
-          - dependency-graph
-          - fidelity
     steps:
       - name: Check out
+        if: needs.changes.outputs.code == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install the pinned Rust toolchain
+        if: needs.changes.outputs.code == 'true'
         run: cargo --version
       - name: Cache the tools
+        if: needs.changes.outputs.code == 'true'
         id: tools
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -66,9 +103,72 @@ jobs:
             ~/.cargo/bin/cargo-deny
           key: tools-${{ runner.os }}-${{ runner.arch }}-just-${{ env.JUST_VERSION }}-deny-${{ env.CARGO_DENY_VERSION }}-${{ hashFiles('rust-toolchain.toml') }}
       - name: Install just and cargo-deny
-        if: steps.tools.outputs.cache-hit != 'true'
+        if: needs.changes.outputs.code == 'true' && (steps.tools.outputs.cache-hit != 'true')
         run: cargo install --locked "just@${JUST_VERSION}" "cargo-deny@${CARGO_DENY_VERSION}"
       - name: Cache the cargo registry
+        if: needs.changes.outputs.code == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: registry-${{ runner.os }}-${{ runner.arch }}-${{ matrix.check }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      # The output of the check's commands is kept, unprinted, so that its tests can be counted.
+      - name: Run the check
+        if: needs.changes.outputs.code == 'true'
+        env:
+          CHECK_LOG_DIRECTORY: ${{ runner.temp }}/check-logs
+        run: just "${{ matrix.check }}"
+      - name: Count the tests
+        if: needs.changes.outputs.code == 'true' && (matrix.check == 'test' && github.event_name == 'push')
+        run: >-
+          python3 scripts/ci/count_tests.py --log "${RUNNER_TEMP}/check-logs/test.log"
+          --platform linux-x86-64 --output test-counts
+      - name: Upload the test counts
+        if: needs.changes.outputs.code == 'true' && (matrix.check == 'test' && github.event_name == 'push')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-counts-linux-x86-64
+          path: test-counts/
+          if-no-files-found: error
+
+  # The other code checks of this workflow, which nothing waits for.
+  checks:
+    name: ${{ matrix.check }}
+    needs: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        check:
+          - dependencies
+          - dependency-graph
+          - fidelity
+    steps:
+      - name: Check out
+        if: needs.changes.outputs.code == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        if: needs.changes.outputs.code == 'true'
+        run: cargo --version
+      - name: Cache the tools
+        if: needs.changes.outputs.code == 'true'
+        id: tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/just
+            ~/.cargo/bin/cargo-deny
+          key: tools-${{ runner.os }}-${{ runner.arch }}-just-${{ env.JUST_VERSION }}-deny-${{ env.CARGO_DENY_VERSION }}-${{ hashFiles('rust-toolchain.toml') }}
+      - name: Install just and cargo-deny
+        if: needs.changes.outputs.code == 'true' && (steps.tools.outputs.cache-hit != 'true')
+        run: cargo install --locked "just@${JUST_VERSION}" "cargo-deny@${CARGO_DENY_VERSION}"
+      - name: Cache the cargo registry
+        if: needs.changes.outputs.code == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -78,32 +178,21 @@ jobs:
           key: registry-${{ runner.os }}-${{ runner.arch }}-${{ matrix.check }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
       # The fidelity check reads the Menura cases, which are YAML (EXD-8.1).
       - name: Install the pinned Python packages
-        if: matrix.check == 'fidelity'
+        if: needs.changes.outputs.code == 'true' && (matrix.check == 'fidelity')
         run: |
           python3 -m venv "${RUNNER_TEMP}/python"
           "${RUNNER_TEMP}/python/bin/pip" install --require-hashes --no-deps -r scripts/ci/requirements.txt
           echo "${RUNNER_TEMP}/python/bin" >> "${GITHUB_PATH}"
-      # The output of the check's commands is kept, unprinted, so that its tests can be counted.
       - name: Run the check
-        env:
-          CHECK_LOG_DIRECTORY: ${{ runner.temp }}/check-logs
+        if: needs.changes.outputs.code == 'true'
         run: just "${{ matrix.check }}"
-      - name: Count the tests
-        if: matrix.check == 'test' && github.event_name == 'push'
-        run: >-
-          python3 scripts/ci/count_tests.py --log "${RUNNER_TEMP}/check-logs/test.log"
-          --platform linux-x86-64 --output test-counts
-      - name: Upload the test counts
-        if: matrix.check == 'test' && github.event_name == 'push'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: test-counts-linux-x86-64
-          path: test-counts/
-          if-no-files-found: error
 
   platforms:
     name: platforms (${{ matrix.platform }})
-    runs-on: ${{ matrix.runner }}
+    needs: [changes, quick]
+    # On a pull request that skips the code checks, every step is skipped and the job ends at once
+    # under its own name on a Linux runner, so it takes no macOS or Windows runner (CIN-1.5).
+    runs-on: ${{ needs.changes.outputs.code == 'true' && matrix.runner || 'ubuntu-24.04' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -126,12 +215,15 @@ jobs:
       # A path that uses a name Windows reserves makes this checkout fail, and with it the job
       # (TEC-1.8).
       - name: Check out
+        if: needs.changes.outputs.code == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install the pinned Rust toolchain
+        if: needs.changes.outputs.code == 'true'
         run: cargo --version
       - name: Cache the cargo registry
+        if: needs.changes.outputs.code == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -140,48 +232,213 @@ jobs:
             ~/.cargo/git/db
           key: registry-${{ runner.os }}-${{ runner.arch }}-platforms-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
       - name: Cache just
+        if: needs.changes.outputs.code == 'true'
         id: tools
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cargo/bin/just*
           key: tools-${{ runner.os }}-${{ runner.arch }}-just-${{ env.JUST_VERSION }}-${{ hashFiles('rust-toolchain.toml') }}
       - name: Install just
-        if: steps.tools.outputs.cache-hit != 'true'
+        if: needs.changes.outputs.code == 'true' && (steps.tools.outputs.cache-hit != 'true')
         run: cargo install --locked "just@${JUST_VERSION}"
       # The signed `ducklake` extension of this platform, fetched and checked against its pinned
       # SHA-256 before compiling; the build itself downloads nothing (EXD-2.4, decision 0096).
       - name: Fetch the ducklake extension
+        if: needs.changes.outputs.code == 'true'
         run: just ducklake
       - name: Build
+        if: needs.changes.outputs.code == 'true'
         run: cargo build --locked
       # Windows runners may name the interpreter `python` only.
       - name: Fetch the upstream test data
+        if: needs.changes.outputs.code == 'true'
         run: |
           "$(command -v python3 || command -v python)" scripts/ci/fetch_upstream.py
       # The output is kept so that the tests can be counted; `pipefail` keeps the test's status.
       - name: Test
+        if: needs.changes.outputs.code == 'true'
         run: |
           mkdir -p test-logs
           cargo test --locked --all-targets 2>&1 | tee test-logs/test.log
       - name: Count the tests
-        if: github.event_name == 'push'
+        if: needs.changes.outputs.code == 'true' && (github.event_name == 'push')
         run: >-
           "$(command -v python3 || command -v python)" scripts/ci/count_tests.py
           --log test-logs/test.log --platform "${{ matrix.platform }}" --output test-counts
       - name: Upload the test counts
-        if: github.event_name == 'push'
+        if: needs.changes.outputs.code == 'true' && (github.event_name == 'push')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-counts-${{ matrix.platform }}
           path: test-counts/
           if-no-files-found: error
 
+  # Keycloak and Ory Hydra, each pinned by image digest, on loopback (TST-3.2). Both images need
+  # a command, which `services:` cannot pass, so `docker run` starts them. The Keycloak admin and
+  # user passwords and the Hydra system secret are generated for the run and never stored. Docker
+  # Hub rate-limits, so Hydra comes from its mirror `mirror.gcr.io`, by the same digest.
+  identity-providers:
+    name: identity-providers
+    needs: [changes, quick]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      KEYCLOAK_IMAGE: quay.io/keycloak/keycloak:26.4.7@sha256:9409c59bdfb65dbffa20b11e6f18b8abb9281d480c7ca402f51ed3d5977e6007
+      HYDRA_IMAGE: mirror.gcr.io/oryd/hydra:v2.3.0@sha256:b94007e19a1f7f78157e7f4ea340da8a55b5f104a0f1198755c256f38ef32b4b
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: cargo --version
+      - name: Cache just
+        id: tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/just
+          key: tools-${{ runner.os }}-${{ runner.arch }}-just-${{ env.JUST_VERSION }}-${{ hashFiles('rust-toolchain.toml') }}
+      - name: Install just
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: cargo install --locked "just@${JUST_VERSION}"
+      - name: Cache the cargo registry
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: registry-${{ runner.os }}-${{ runner.arch }}-identity-providers-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      - name: Start the identity providers
+        run: |
+          password="$(openssl rand -hex 24)"
+          user_password="$(openssl rand -hex 24)"
+          system_secret="$(openssl rand -hex 24)"
+          echo "::add-mask::${password}"
+          echo "::add-mask::${user_password}"
+          echo "::add-mask::${system_secret}"
+          echo "ACCIPITER_TEST_KEYCLOAK_ADMIN_PASSWORD=${password}" >> "$GITHUB_ENV"
+          echo "ACCIPITER_TEST_KEYCLOAK_USER_PASSWORD=${user_password}" >> "$GITHUB_ENV"
+          docker run --detach --name accipiter-keycloak --network host \
+            --env KC_BOOTSTRAP_ADMIN_USERNAME=admin --env KC_BOOTSTRAP_ADMIN_PASSWORD="${password}" \
+            "$KEYCLOAK_IMAGE" start-dev --http-port=8080 --features=dpop
+          docker run --detach --name accipiter-hydra --network host \
+            --env DSN=memory --env SECRETS_SYSTEM="${system_secret}" \
+            --env URLS_SELF_ISSUER=http://127.0.0.1:4444 \
+            --env STRATEGIES_ACCESS_TOKEN=jwt --env STRATEGIES_JWT_SCOPE_CLAIM=string \
+            --env TTL_ACCESS_TOKEN=10m \
+            "$HYDRA_IMAGE" serve all --dev
+      - name: Wait for the identity providers
+        run: |
+          for address in http://127.0.0.1:8080/realms/master http://127.0.0.1:4444/health/ready http://127.0.0.1:4445/health/ready; do
+            timeout 180 bash -c "until curl --silent --fail --output /dev/null '${address}'; do sleep 2; done"
+          done
+      - name: Run the check
+        run: just identity-providers
+      - name: Show the logs of the providers
+        if: failure()
+        run: |
+          docker logs --tail 80 accipiter-keycloak 2>&1
+          docker logs --tail 80 accipiter-hydra 2>&1
+
+  # The Versity S3 Gateway over a POSIX directory, pinned by image digest, on loopback
+  # (TST-3.6): a real S3-compatible server, open source and publicly pullable, that honors the
+  # conditional writes `If-None-Match` and `If-Match` of OPS-2.3. Docker Hub rate-limits, so it
+  # comes from its mirror `mirror.gcr.io`, by the same digest. `docker run` starts it, as the
+  # `identity-providers` job starts its providers. The root credentials are generated for the run
+  # and never stored. The buckets of the durable place and of the Mergus catalog are created
+  # through the S3 API, signed by curl (SigV4).
+  object-storage:
+    name: object-storage
+    needs: [changes, quick]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    # The program depends on the DuckDB executor, whose engine is built from C++ sources.
+    timeout-minutes: 60
+    env:
+      OBJECT_STORAGE_IMAGE: mirror.gcr.io/versity/versitygw:v1.11.0@sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: cargo --version
+      - name: Cache just
+        id: tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/just
+          key: tools-${{ runner.os }}-${{ runner.arch }}-just-${{ env.JUST_VERSION }}-${{ hashFiles('rust-toolchain.toml') }}
+      - name: Install just
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: cargo install --locked "just@${JUST_VERSION}"
+      - name: Cache the cargo registry
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: registry-${{ runner.os }}-${{ runner.arch }}-object-storage-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      - name: Start the object storage server
+        run: |
+          access_key="$(openssl rand -hex 12)"
+          secret_key="$(openssl rand -hex 24)"
+          echo "::add-mask::${access_key}"
+          echo "::add-mask::${secret_key}"
+          echo "ACCIPITER_TEST_S3_ENDPOINT=http://127.0.0.1:7070" >> "$GITHUB_ENV"
+          echo "ACCIPITER_TEST_S3_ACCESS_KEY_ID=${access_key}" >> "$GITHUB_ENV"
+          echo "ACCIPITER_TEST_S3_SECRET_ACCESS_KEY=${secret_key}" >> "$GITHUB_ENV"
+          mkdir -p "${RUNNER_TEMP}/object-storage" "${RUNNER_TEMP}/object-storage-iam"
+          docker run --detach --name accipiter-object-storage --network host \
+            --volume "${RUNNER_TEMP}/object-storage:/data" \
+            --volume "${RUNNER_TEMP}/object-storage-iam:/iam" \
+            --env ROOT_ACCESS_KEY="${access_key}" --env ROOT_SECRET_KEY="${secret_key}" \
+            "$OBJECT_STORAGE_IMAGE" --port 127.0.0.1:7070 --iam-dir /iam posix /data
+      - name: Wait for the server and create the buckets
+        run: |
+          timeout 120 bash -c "until curl --silent --output /dev/null http://127.0.0.1:7070/; do sleep 2; done"
+          for bucket in accipiter-durable accipiter-work mergus-catalog; do
+            curl --silent --show-error --fail --output /dev/null --request PUT \
+              --aws-sigv4 "aws:amz:us-east-1:s3" \
+              --user "${ACCIPITER_TEST_S3_ACCESS_KEY_ID}:${ACCIPITER_TEST_S3_SECRET_ACCESS_KEY}" \
+              "http://127.0.0.1:7070/${bucket}"
+          done
+      # The seals place shares no credentials with the other places (OPS-2.1): the coexistence
+      # test of ADM-8.3 runs `serve`, so its seals bucket has an owner of its own.
+      - name: Create the seals bucket with credentials of its own
+        run: |
+          seals_access_key="$(openssl rand -hex 12)"
+          seals_secret_key="$(openssl rand -hex 24)"
+          echo "::add-mask::${seals_access_key}"
+          echo "::add-mask::${seals_secret_key}"
+          echo "ACCIPITER_TEST_S3_SEALS_ACCESS_KEY_ID=${seals_access_key}" >> "$GITHUB_ENV"
+          echo "ACCIPITER_TEST_S3_SEALS_SECRET_ACCESS_KEY=${seals_secret_key}" >> "$GITHUB_ENV"
+          admin=(docker run --rm --network host "$OBJECT_STORAGE_IMAGE" admin
+            --access "${ACCIPITER_TEST_S3_ACCESS_KEY_ID}" --secret "${ACCIPITER_TEST_S3_SECRET_ACCESS_KEY}"
+            --endpoint-url http://127.0.0.1:7070)
+          "${admin[@]}" create-user --access "${seals_access_key}" --secret "${seals_secret_key}" --role user
+          "${admin[@]}" create-bucket --owner "${seals_access_key}" --bucket accipiter-seals
+      # The release binaries of 0.3.1 for the coexistence test, checked against the release's
+      # SHA256SUMS (TST-2.14, CIN-4.3); the test finds them through the variable.
+      - name: Fetch the binaries of the previous release
+        run: |
+          python3 scripts/ci/fetch_previous_release.py
+          echo "ACCIPITER_TEST_PREVIOUS_RELEASE=${PWD}/target/previous-release/0.3.1/bin" >> "$GITHUB_ENV"
+      - name: Run the check
+        run: just object-storage
+      - name: Show the logs of the server
+        if: failure()
+        run: docker logs --tail 80 accipiter-object-storage 2>&1
+
   # The results the release builds its compatibility matrix from (CIN-5.1). It runs after every
   # other job even when some failed, so that the builder reports CIN-5.4 itself; it reads the
   # conclusions of the jobs of this run through the REST API.
   compatibility-results:
     name: compatibility-results
-    needs: [checks, platforms]
+    needs: [quick, checks, platforms, identity-providers, object-storage]
     if: always() && github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
