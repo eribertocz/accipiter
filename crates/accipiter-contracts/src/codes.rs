@@ -340,6 +340,8 @@ startup_codes! {
         "The seals place must be separate from the durable store.";
     OpsConditionalWriteUnsupported => "ACC_OPS_CONDITIONAL_WRITE_UNSUPPORTED",
         "The durable store does not support conditional writes.";
+    OpsLocalPlaceShared => "ACC_OPS_LOCAL_PLACE_SHARED",
+        "A local storage directory is already used by another replica.";
     OpsKeyReused => "ACC_OPS_KEY_REUSED",
         "Two uses of keys share the same key.";
     ExdEngineVersion => "ACC_EXD_ENGINE_VERSION",

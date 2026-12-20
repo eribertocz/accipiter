@@ -13,7 +13,7 @@ use super::declaration::{
     StorageDeclaration,
 };
 use super::error::StorageError;
-use super::local::LocalDirectory;
+use super::local::{LocalDirectory, LockFailure};
 use super::place::{Place, Store};
 use super::separation::{self, Resolved};
 use super::work::WorkPlace;
@@ -49,9 +49,15 @@ impl Places {
     /// In this order: [`StorageError::Declaration`] when an `s3://` place has no
     /// `[storage.s3]`; [`StorageError::Secret`] when credentials cannot be read;
     /// [`StorageError::Unavailable`] when a local directory does not exist;
-    /// [`StorageError::SealsNotSeparate`] when the seals place shares a bucket, a directory or
-    /// credentials with another place (OPS-2.1); [`StorageError::Unavailable`] when a place
-    /// cannot be listed.
+    /// [`StorageError::PlacesNested`] when the durable and work directories are one inside the
+    /// other (OPS-2.8); [`StorageError::SealsNotSeparate`] when the seals place shares a bucket,
+    /// a directory or credentials with another place (OPS-2.1); then, place by place,
+    /// [`StorageError::LocalPlaceShared`] when another process holds the lock of a local
+    /// durable, seals or work place (OPS-2.9), [`StorageError::Unavailable`] when its directory
+    /// cannot be written or a place cannot be listed.
+    ///
+    /// The lock of each local durable, seals and work place is held until the [`Places`] are
+    /// dropped (OPS-2.9).
     pub async fn open(
         declaration: &StorageDeclaration,
         secrets: &SecretsDirectory,
@@ -62,10 +68,11 @@ impl Places {
         for (kind, place) in &places {
             targets.push(target(*kind, place, declaration.s3.as_ref(), secrets)?);
         }
+        check_nested(&places, &targets)?;
         check_seals(&places, &targets)?;
         let mut opened = Vec::with_capacity(places.len());
         for ((kind, place), target) in places.iter().zip(targets) {
-            let store = store(*kind, target, declaration.s3.as_ref(), &clock)?;
+            let store = store(*kind, target, declaration.s3.as_ref(), &clock, Lock::Take)?;
             opened.push(Place::open(*kind, store, place.max_bytes).await?);
         }
         let [durable, seals, work, local_temporary] =
@@ -137,7 +144,7 @@ pub async fn open_place(
         .find(|(declared, _)| *declared == kind)
         .ok_or(StorageError::Unavailable { place: kind })?;
     let target = target(kind, place, declaration.s3.as_ref(), secrets)?;
-    let store = store(kind, target, declaration.s3.as_ref(), &clock)?;
+    let store = store(kind, target, declaration.s3.as_ref(), &clock, Lock::Leave)?;
     Place::open(kind, store, place.max_bytes).await
 }
 
@@ -202,12 +209,51 @@ fn check_seals(
     }
 }
 
-/// The store of the place `kind`: a bucket through `endpoint`, or a directory.
+/// Checks that the directories of the durable and work places are not one inside the other
+/// (OPS-2.8, #372). The seals place is checked next, with its own code.
+fn check_nested(
+    places: &[(PlaceKind, PlaceDeclaration)],
+    targets: &[Target<'_>],
+) -> Result<(), StorageError> {
+    let directories: Vec<(PlaceKind, &PathBuf)> = places
+        .iter()
+        .zip(targets)
+        .filter(|((kind, _), _)| matches!(kind, PlaceKind::Durable | PlaceKind::Work))
+        .filter_map(|((kind, _), target)| match target {
+            Target::Local { directory } => Some((*kind, directory)),
+            Target::S3 { .. } => None,
+        })
+        .collect();
+    for (index, (first, directory)) in directories.iter().enumerate() {
+        for (second, other) in &directories[index + 1..] {
+            if directory.starts_with(other) || other.starts_with(directory) {
+                return Err(StorageError::PlacesNested {
+                    first: *first,
+                    second: *second,
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Whether opening a local place takes its lock (OPS-2.9).
+#[derive(Clone, Copy)]
+enum Lock {
+    /// Take and hold the lock: `serve`.
+    Take,
+    /// Leave the lock alone: the read-only check of one place (ADM-2.4a).
+    Leave,
+}
+
+/// The store of the place `kind`: a bucket through `endpoint`, or a directory, locked when
+/// `lock` says so and the place is the durable, seals or work place.
 fn store(
     kind: PlaceKind,
     target: Target<'_>,
     endpoint: Option<&S3Endpoint>,
     clock: &Arc<dyn Clock>,
+    lock: Lock,
 ) -> Result<Store, StorageError> {
     let unavailable = StorageError::Unavailable { place: kind };
     match (target, endpoint) {
@@ -233,8 +279,18 @@ fn store(
         (Target::S3 { .. }, None) => Err(StorageError::Declaration(
             DeclarationFault::S3EndpointMissing,
         )),
-        (Target::Local { directory }, _) => LocalDirectory::open(&directory)
-            .map(Store::Local)
-            .map_err(|_| unavailable),
+        (Target::Local { directory }, _) => match (lock, kind) {
+            (Lock::Leave, _) | (_, PlaceKind::LocalTemporary) => LocalDirectory::open(&directory)
+                .map(Store::Local)
+                .map_err(|_| unavailable),
+            (Lock::Take, PlaceKind::Durable | PlaceKind::Seals | PlaceKind::Work) => {
+                LocalDirectory::open_locked(&directory)
+                    .map(Store::Local)
+                    .map_err(|failure| match failure {
+                        LockFailure::Held => StorageError::LocalPlaceShared { place: kind },
+                        LockFailure::Unavailable => unavailable,
+                    })
+            }
+        },
     }
 }
