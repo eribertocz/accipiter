@@ -128,3 +128,5 @@ new decision supersedes it.
 | 0110 | [Ontology questions: direction, owners and start conditions](0110-ontology-direction.md) | Maintainer (scope, FLU-11.3), 2026-12-17 | RDM-7 |
 | 0111 | [Storage places on a local directory](0111-local-directory-storage.md) | Maintainer (scope, FLU-11.3), 2026-12-19 | OPS-2, RDM-2 |
 | 0112 | [Group commit of audit records](0112-audit-group-commit.md) | Specification author (technical decision, FLU-11.1), 2026-12-19 | AUD-6.3, AUD-6.5, AUD-6.6 |
+| 0113 | [The original message of the engine is written nowhere](0113-engine-messages-written-nowhere.md) | Specification author (technical decision, FLU-11.1), 2026-12-19 | ERR-1.6, EXD-6.6 |
+| 0114 | [Identifiers of test-case rows, their check, and when the case runner arrives](0114-rows-of-test-cases.md) | Specification author (technical decision, FLU-11.1), 2026-12-19 | CFS-1.2, CFS-1.5, CFS-4.6, CFS-4.7, CFS-4.8 |

@@ -16,6 +16,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | [`architecture/observability.md`](architecture/observability.md) | OPS-5 Observability | What Accipiter emits for monitoring, and what it must never emit. |
 | [`architecture/secrets-and-keys.md`](architecture/secrets-and-keys.md) | OPS-4 Secrets and keys | How Accipiter reads secrets and which keys exist. |
 | [`architecture/storage.md`](architecture/storage.md) | OPS-2 Storage places, OPS-3 Consequences of having no shared state server | Where Accipiter keeps what it stores, the properties each place must have, and what follows from having no shared in-memory state server. |
+| [`architecture/threat-model.md`](architecture/threat-model.md) | THR-1 Assets, adversaries and boundaries, THR-2 Use of the catalog | What Accipiter protects, from whom, across which boundaries, and which rule and which test stand against each threat. |
 | [`behavior/admin/configuration.md`](behavior/admin/configuration.md) | ADM-1 Principles, ADM-2 Configuration | Who may administer Accipiter and through which channel; and how its configuration is written, validated, reloaded and checked at start-up. |
 | [`behavior/admin/models.md`](behavior/admin/models.md) | ADM-3 Models, ADM-4 Rehearsal of a model | How a model enters Accipiter, becomes active, is rolled back or withdrawn, and how a candidate model is rehearsed against the active one before activating it. |
 | [`behavior/admin/operations.md`](behavior/admin/operations.md) | ADM-6 Status, requests and alarms, ADM-7 Cache, warm plan and keys, ADM-8 Maintenance and upgrade, ADM-9 Backup | What an operator sees and does on a running Accipiter: status, requests and alarms; cache, warm plan and keys; maintenance, upgrade and backup. |
@@ -124,13 +125,14 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | CCH-7 | [`behavior/cache.md`](behavior/cache.md) | CCH-7.1, CCH-7.2, CCH-7.3 |
 | CCH-8 | [`behavior/cache.md`](behavior/cache.md) | CCH-8.1, CCH-8.2 |
 | CCH-9 | [`behavior/cache.md`](behavior/cache.md) | CCH-9.1, CCH-9.2 |
-| CFS-1 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-1.1, CFS-1.2, CFS-1.3, CFS-1.4 |
+| CFS-1 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-1.1, CFS-1.2, CFS-1.3, CFS-1.4, CFS-1.5 |
 | CFS-2 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-2.1, CFS-2.2 |
-| CFS-3 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-3.1, CFS-3.2, CFS-3.3, CFS-3.4, CFS-3.5, CFS-3.6, CFS-3.7, CFS-3.8, CFS-3.9, CFS-3.10, CFS-3.11 |
-| CFS-4 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-4.1, CFS-4.2, CFS-4.3, CFS-4.4, CFS-4.5 |
+| CFS-3 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-3.1, CFS-3.2, CFS-3.3, CFS-3.4, CFS-3.5, CFS-3.6, CFS-3.7, CFS-3.8, CFS-3.9, CFS-3.10, CFS-3.11, CFS-3.12 |
+| CFS-4 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-4.1, CFS-4.2, CFS-4.3, CFS-4.4, CFS-4.5, CFS-4.6, CFS-4.7, CFS-4.8 |
 | CFS-5 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-5.1, CFS-5.2 |
 | CFS-6 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-6.1, CFS-6.2, CFS-6.3 |
 | CIN-1 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-1.1, CIN-1.2, CIN-1.3, CIN-1.4, CIN-1.5, CIN-1.6, CIN-1.7, CIN-1.8, CIN-1.9, CIN-1.10 |
+| CIN-2 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-2.1, CIN-2.2, CIN-2.3, CIN-2.4, CIN-2.5 |
 | CIN-3 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-3.1, CIN-3.2, CIN-3.3, CIN-3.4, CIN-3.5, CIN-3.6 |
 | CIN-4 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-4.1, CIN-4.2, CIN-4.3, CIN-4.4, CIN-4.5, CIN-4.6, CIN-4.7 |
 | CIN-5 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-5.1, CIN-5.2, CIN-5.3, CIN-5.4 |
@@ -183,7 +185,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | FLU-9 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-9.1, FLU-9.2 |
 | FLU-10 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-10.1, FLU-10.2 |
 | FLU-11 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-11.1, FLU-11.2, FLU-11.3, FLU-11.4 |
-| FLU-12 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-12.1, FLU-12.2, FLU-12.3, FLU-12.4, FLU-12.5, FLU-12.6, FLU-12.7, FLU-12.8, FLU-12.9 |
+| FLU-12 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-12.1, FLU-12.2, FLU-12.3, FLU-12.4, FLU-12.5, FLU-12.6, FLU-12.7, FLU-12.8, FLU-12.9, FLU-12.10 |
 | FLU-13 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-13.1, FLU-13.2, FLU-13.3, FLU-13.4, FLU-13.5, FLU-13.6, FLU-13.7, FLU-13.8 |
 | IDN-1 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-1.1, IDN-1.2, IDN-1.3, IDN-1.4, IDN-1.5, IDN-1.6, IDN-1.7, IDN-1.8 |
 | IDN-2 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-2.1, IDN-2.2, IDN-2.3, IDN-2.4, IDN-2.4a, IDN-2.4b, IDN-2.5, IDN-2.6, IDN-2.7 |
@@ -294,6 +296,8 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | TEC-4 | [`engineering/technology.md`](engineering/technology.md) | TEC-4.1, TEC-4.2, TEC-4.3 |
 | TEC-5 | [`engineering/technology.md`](engineering/technology.md) | TEC-5.1, TEC-5.2, TEC-5.3, TEC-5.4 |
 | TEC-6 | [`engineering/technology.md`](engineering/technology.md) | TEC-6.1, TEC-6.2, TEC-6.3 |
+| THR-1 | [`architecture/threat-model.md`](architecture/threat-model.md) | THR-1.1, THR-1.2, THR-1.3, THR-1.4 |
+| THR-2 | [`architecture/threat-model.md`](architecture/threat-model.md) | THR-2.1, THR-2.2 |
 | TST-1 | [`engineering/testing.md`](engineering/testing.md) | TST-1.1, TST-1.2, TST-1.3, TST-1.4, TST-1.5, TST-1.6 |
-| TST-2 | [`engineering/testing.md`](engineering/testing.md) | TST-2.1, TST-2.2, TST-2.3, TST-2.4, TST-2.5, TST-2.6, TST-2.7, TST-2.8, TST-2.8a, TST-2.9, TST-2.10, TST-2.11, TST-2.12, TST-2.13, TST-2.14 |
+| TST-2 | [`engineering/testing.md`](engineering/testing.md) | TST-2.1, TST-2.2, TST-2.3, TST-2.4, TST-2.4a, TST-2.5, TST-2.6, TST-2.7, TST-2.8, TST-2.8a, TST-2.9, TST-2.10, TST-2.11, TST-2.12, TST-2.13, TST-2.14 |
 | TST-3 | [`engineering/testing.md`](engineering/testing.md) | TST-3.1, TST-3.2, TST-3.3, TST-3.4, TST-3.5, TST-3.6 |
