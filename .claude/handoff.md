@@ -16,13 +16,13 @@ Issues in order: #385 (PR #399, record content and masking), #369 (PR #382, loca
 
 ## Neighbors, read 2026-12-20
 
-Menura v1.6.0 (tagged 2026-12-20, commit `9ff29d35`, `filter_terms`); Mergus v0.7.0; Ornis has no tag.
+Menura v1.6.1 (tagged 2026-12-21, commit `ac7b6433`; 1.6.0 of 2026-12-20 added `filter_terms`, 1.6.1 only fixes its release packaging); Mergus v0.7.0; Ornis has no tag.
 Dependency board: https://github.com/eribertocz/ornis/issues/28.
 Status of the needs of RDM-5 (moved out of the roadmap, #288): published, except the delivery
 contract C6 1.0 of `ornis` (promised 2026-12-26, board row 2), the example manifest
 with a `live` table of engine `duckdb` (requested from Mergus), and versioned ClickHouse tables
 (Mergus phase 1.5) and parameters in the SQL form (Menura 1.6.0), both after the MVP.
-For 0.6.0 both neighbors are released (checked 2026-12-20, Menura v1.6.0); C6 1.0 moves to 0.6.0;
+For 0.6.0 both neighbors are released (checked 2026-12-21, Menura v1.6.1); C6 1.0 moves to 0.6.0;
 menura#863 is delivered in Menura 1.6.0 (`filter_terms`, PLN-9).
 
 ## Open items
