@@ -3,7 +3,8 @@
 #
 # 1. `verify` checks the tag, its commit, whose push run of `main` is green, and the coverage
 #    scope; if it fails, nothing is built. `checks` then runs `ci.yml` on the tag commit: every
-#    check and the platforms (CIN-1.7, CIN-1.13, CIN-4.3).
+#    check and the platforms (CIN-1.7, CIN-1.13, CIN-4.3), and `spec-structure` checks the
+#    specification as released (CNV-2.5).
 # 2. `build` builds both binaries on the four platforms of TEC-1.5, with `--locked`, a fixed
 #    toolchain and remapped paths, and writes one CycloneDX 1.5 bill of materials per binary.
 # 3. `attest` signs a provenance attestation for each binary and each bill of materials.
@@ -33,6 +34,7 @@ env:
   JUST_VERSION: 1.59.0
   CARGO_CYCLONEDX_VERSION: 0.5.10
   PYTHON_VERSION: "3.13"
+  JSONSCHEMA_VERSION: "4.26.0"
 
 defaults:
   run:
@@ -77,6 +79,31 @@ jobs:
       contents: read
       actions: read
     uses: ./.github/workflows/ci.yml
+
+  # The structure of the specification at a release: no mark to verify stands in a rule of the
+  # version released either (CNV-2.5).
+  spec-structure:
+    name: spec-structure
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install just and the pinned Python package
+        run: |
+          cargo install --locked "just@${JUST_VERSION}"
+          python3 -m pip install --disable-pip-version-check "jsonschema==${JSONSCHEMA_VERSION}"
+      - name: Check the specification as released
+        run: just spec-structure --release
 
   build:
     name: build (${{ matrix.platform }})
@@ -227,7 +254,7 @@ jobs:
 
   publish:
     name: publish
-    needs: [verify, checks, build, attest, traceability, matrix]
+    needs: [verify, checks, spec-structure, build, attest, traceability, matrix]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
