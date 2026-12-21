@@ -90,7 +90,9 @@ region = "us-east-1"
 path_style = true
 
 [storage.seals_copy]                  # optional, recommended with a local seals place (OPS-2.12)
-url = "file:///mnt/backup/accipiter-seals"
+url = "s3://accipiter-seals-copy"     # or file:///<absolute path>, then without credentials (OPS-2.8)
+credentials = "secret:storage_seals_copy"   # s3:// only; never those of another place
+max_bytes = "20GB"
 
 [storage.work]
 url = "s3://accipiter-work"
