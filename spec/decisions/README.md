@@ -133,3 +133,4 @@ new decision supersedes it.
 | 0115 | [Discover before the cache: 0.7.0 and 0.8.0 swap](0115-discover-before-cache.md) | Maintainer (scope, FLU-11.2), 2026-12-20 | RDM-2 |
 | 0116 | [The specification findings of 0.6.0](0116-audit-findings-of-0-6-0.md) | Specification author (technical decision, FLU-11.1), 2026-12-20 | OPS-2.14, ADM-3.1a, CIN-1.11, CIN-1.12, CNV-2.4, CNV-2.5 |
 | 0117 | [`asked.filters` from the filter terms of Menura 1.6.0](0117-asked-filters-from-filter-terms.md) | Specification author (technical decision, FLU-11.1), 2026-12-20 | AUD-4.11, AUD-4.12 |
+| 0118 | [A push to `main` runs the platforms and coverage; small receipt details](0118-main-runs-platforms-and-coverage.md) | Maintainer and specification author, 2026-12-21 | CIN-1.13, CIN-1.8, CIN-5.1, RCP-5.2a, RCP-6.3a, RCP-6.6 |
