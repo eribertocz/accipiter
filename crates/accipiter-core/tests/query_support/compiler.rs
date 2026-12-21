@@ -125,6 +125,10 @@ impl Compiler for TestCompiler {
         })
     }
 
+    fn producer(&self) -> Option<String> {
+        Some(or(&self.producer, PRODUCER))
+    }
+
     fn detail(&self, plan: &PlanDocument) -> Result<PlanDetail, CompileFailure> {
         assert_eq!(plan.bytes(), PLAN_DOCUMENT);
         Ok(Self::plan_detail())

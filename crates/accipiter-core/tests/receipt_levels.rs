@@ -14,7 +14,7 @@ use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_contracts::documents::request::RequestForm;
 use accipiter_core::{AuditCaller, Identity};
-use accipiter_ports::{AuditEvent, ReadAction, Scope};
+use accipiter_ports::{AuditEvent, CompileFailure, ReadAction, Scope};
 use query_support::{
     Harness, Kept, PINNED_MANIFEST, PINNED_REFERENCE_TIME, PINNED_TIME_ZONE, TestCompiler,
     identity, pinned_model,
@@ -322,4 +322,39 @@ fn aud_5_3_no_answer_holds_a_value_of_the_sealed_part() {
         assert!(!text.contains("zone-secret-7731"), "{text}");
         assert!(!text.contains("north"), "{text}");
     }
+}
+
+#[test]
+fn rcp_5_2_a_request_that_no_longer_compiles_with_the_same_compiler_is_a_mismatch() {
+    let harness = kept();
+    *harness.compiler.failure.lock().unwrap() = Some(CompileFailure::Internal);
+    assert_eq!(code(full(&harness, FIRST)), "ACC_RCP_REGENERATION_MISMATCH");
+    assert_eq!(alarms(&harness), ["regeneration_mismatch"]);
+    assert_eq!(reads(&harness).len(), 0);
+}
+
+#[test]
+fn rcp_5_2a_a_request_that_no_longer_compiles_with_another_compiler_is_unavailable() {
+    let harness = kept();
+    *harness.compiler.failure.lock().unwrap() = Some(CompileFailure::Internal);
+    *harness.compiler.producer.lock().unwrap() = Some("compiler 2.0.0".to_owned());
+    assert_eq!(
+        code(technical(&harness, FIRST)),
+        "ACC_RCP_REGENERATION_UNAVAILABLE"
+    );
+    assert_eq!(alarms(&harness).len(), 0);
+    assert_eq!(reads(&harness).len(), 0);
+}
+
+/// The types of the alarms recorded.
+fn alarms(harness: &Harness) -> Vec<&'static str> {
+    harness
+        .audit
+        .events()
+        .iter()
+        .filter_map(|event| match event {
+            AuditEvent::Alarm { alarm_type } => Some(*alarm_type),
+            _ => None,
+        })
+        .collect()
 }

@@ -11,7 +11,8 @@ use accipiter_ports::{
     PlanDocument,
 };
 use menura_core::{
-    CompileOptions, CompileResult, Diagnostic, LoadOptions, compile, load, plan_json,
+    CompileOptions, CompileResult, Diagnostic, LoadOptions, build_producer, compile, load,
+    plan_json,
 };
 
 /// The compiler of the request path, with Menura's default options: the `duckdb` dialect and
@@ -52,6 +53,10 @@ impl Compiler for SemanticCompiler {
 
     fn detail(&self, plan: &PlanDocument) -> Result<PlanDetail, CompileFailure> {
         detail::detail(plan)
+    }
+
+    fn producer(&self) -> Option<String> {
+        build_producer().map(|producer| facts::producer(&producer.compiler_version))
     }
 }
 

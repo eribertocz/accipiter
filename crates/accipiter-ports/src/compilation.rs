@@ -48,4 +48,8 @@ pub trait Compiler: Send + Sync {
     ///
     /// [`CompileFailure::Internal`] when `plan` cannot be read.
     fn detail(&self, plan: &PlanDocument) -> Result<PlanDetail, CompileFailure>;
+
+    /// The producer this compiler writes in every plan, as [`PlanFacts::producer`] holds it;
+    /// `None` when it cannot be told without compiling (RCP-5.2).
+    fn producer(&self) -> Option<String>;
 }

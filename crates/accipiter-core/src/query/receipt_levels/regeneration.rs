@@ -90,16 +90,17 @@ impl QueryPath {
         let question: Request =
             accipiter_contracts::read_value(unsealed.0.request()).map_err(|_| internal())?;
         let compiler = &self.components.compiler;
-        let plan = compiler
-            .compile(&CompileRequest {
-                model: &model,
-                publication: publication.publication(),
-                question: &question.form,
-                time_zone: &pinned.time_zone,
-                reference_time: &pinned.reference_time,
-                identity: &identity,
-            })
-            .map_err(|_| internal())?;
+        let outcome = compiler.compile(&CompileRequest {
+            model: &model,
+            publication: publication.publication(),
+            question: &question.form,
+            time_zone: &pinned.time_zone,
+            reference_time: &pinned.reference_time,
+            identity: &identity,
+        });
+        let Ok(plan) = outcome else {
+            return Err(self.not_compiled(start, reading).await);
+        };
         let notice = self.check(start, &plan, reading).await?;
         let detail = compiler.detail(&plan.document).map_err(|_| internal())?;
         Ok(Regenerated {
@@ -151,25 +152,47 @@ impl QueryPath {
         plan: &CompiledPlan,
         reading: RequestId,
     ) -> Result<Option<&'static str>, Box<ErrorDocument>> {
-        let recorded = |name: &str| {
-            start
-                .get("plan")
-                .and_then(|recorded| recorded.get(name))
-                .and_then(Value::as_str)
-        };
-        if recorded("producer") != Some(plan.facts.producer.as_str()) {
+        if recorded(start, "producer") != Some(plan.facts.producer.as_str()) {
             return Ok(Some(OTHER_COMPILER_VERSION));
         }
-        if recorded("plan_hash") == Some(plan.facts.plan_hash.as_str()) {
+        if recorded(start, "plan_hash") == Some(plan.facts.plan_hash.as_str()) {
             return Ok(None);
         }
+        Err(self.mismatch(reading).await)
+    }
+
+    /// The failure of a request that does not compile again: with the recorded compiler,
+    /// `ACC_RCP_REGENERATION_MISMATCH` and its alarm, since the same inputs compiled before;
+    /// with another compiler, `ACC_RCP_REGENERATION_UNAVAILABLE`, since Menura does not promise
+    /// to compile the same request across versions (RCP-5.2, RCP-5.2a).
+    async fn not_compiled(
+        &self,
+        start: &Map<String, Value>,
+        reading: RequestId,
+    ) -> Box<ErrorDocument> {
+        let current = self.components.compiler.producer();
+        if current.is_some() && recorded(start, "producer") == current.as_deref() {
+            self.mismatch(reading).await
+        } else {
+            failure(ErrorCode::RcpRegenerationUnavailable, reading)
+        }
+    }
+
+    /// `ACC_RCP_REGENERATION_MISMATCH`, after its alarm is counted and recorded (RCP-5.2,
+    /// OPS-5.7).
+    async fn mismatch(&self, reading: RequestId) -> Box<ErrorDocument> {
         failures::alarm(MISMATCH_ALARM);
         let alarm = AuditEvent::Alarm {
             alarm_type: MISMATCH_ALARM,
         };
         let _recorded = self.components.audit.record(&alarm).await;
-        Err(failure(ErrorCode::RcpRegenerationMismatch, reading))
+        failure(ErrorCode::RcpRegenerationMismatch, reading)
     }
+}
+
+/// The member `name` of `plan` in the start record `start`.
+fn recorded<'a>(start: &'a Map<String, Value>, name: &str) -> Option<&'a str> {
+    start.get("plan")?.get(name)?.as_str()
 }
 
 /// The `pinned` member of a start record.

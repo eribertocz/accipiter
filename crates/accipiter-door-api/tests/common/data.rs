@@ -218,6 +218,10 @@ impl Compiler for TestCompiler {
         })
     }
 
+    fn producer(&self) -> Option<String> {
+        Some("compiler 1.0.0".to_owned())
+    }
+
     fn detail(&self, _plan: &PlanDocument) -> Result<PlanDetail, CompileFailure> {
         Ok(PlanDetail {
             sql: "SELECT count(*) AS n FROM sales.orders WHERE email = $1".to_owned(),

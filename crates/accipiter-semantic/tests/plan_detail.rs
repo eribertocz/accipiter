@@ -71,6 +71,11 @@ fn rcp_6_4a_rcp_6_5a_the_detail_is_the_plan_unchanged_without_values() {
         assert_eq!(parameter.logical_type, written["logical_type"]);
     }
     assert!(!format!("{detail:?}").contains("SELECT"));
+    assert_eq!(
+        SemanticCompiler.producer().as_deref(),
+        Some(plan.facts.producer.as_str()),
+        "RCP-5.2: the producer is known without compiling"
+    );
 }
 
 #[test]
