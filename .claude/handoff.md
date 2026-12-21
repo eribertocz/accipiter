@@ -10,33 +10,32 @@ Rewritten whole at every release; at most one page. Written 2026-12-20, during 0
 
 Implementation 2026-12-20 to 2026-12-22, freeze and tag 2026-12-23 (earlier if every gate passes).
 Issues in order: #385 (PR #399, record content and masking), #369 (PR #382, local directories),
-#371 (reading, verification, expiry; it needs #404 merged just before it), then ONE issue for the
-Menura 1.6.0 upgrade with `asked.filters` (#396), when Menura tags it. After the tag of 0.5.0:
+#371 (reading, verification, expiry), all merged; the last issue is the Menura 1.6.0 upgrade with
+`asked.filters` (#396, decision 0117). After the tag of 0.5.0:
 0.6.0 (full receipt, 2026-12-28) must be left specified, with its issues by area (FLU-14.1).
 
 ## Neighbors, read 2026-12-20
 
-Menura v1.5.0 (1.6.0 expected 2026-12-21, per the maintainer); Mergus v0.7.0; Ornis has no tag.
+Menura v1.6.1 (tagged 2026-12-21, commit `ac7b6433`; 1.6.0 of 2026-12-20 added `filter_terms`, 1.6.1 only fixes its release packaging); Mergus v0.7.0; Ornis has no tag.
 Dependency board: https://github.com/eribertocz/ornis/issues/28.
 Status of the needs of RDM-5 (moved out of the roadmap, #288): published, except the delivery
-contract C6 1.0 of `ornis` (promised 2026-12-26, board row 2), Menura 1.6.0, the example manifest
+contract C6 1.0 of `ornis` (promised 2026-12-26, board row 2), the example manifest
 with a `live` table of engine `duckdb` (requested from Mergus), and versioned ClickHouse tables
 (Mergus phase 1.5) and parameters in the SQL form (Menura 1.6.0), both after the MVP.
-For 0.6.0 both neighbors are released (checked 2026-12-20, latest Menura tag v1.5.0); C6 1.0
-moves to 0.6.0; menura#863 is accepted and optional for 0.6.0 (until adopted, every parameter
-value of the technical receipt is masked).
+For 0.6.0 both neighbors are released (checked 2026-12-21, Menura v1.6.1); C6 1.0 moves to 0.6.0;
+menura#863 is delivered in Menura 1.6.0 (`filter_terms`, PLN-9).
 
 ## Open items
 
 - #404 is red on `openapi` by design: the routes change in #371. Merge #404, then #371.
-- #383 (TST-2.4a fixtures) and #396 (asked.filters, waits for Menura 1.6.0) are open spec defects.
+- #383 (TST-2.4a fixtures) is an open spec defect; #396 is decided (0117) and implemented with the
+  Menura 1.6.0 upgrade.
 - #354 / PR #356 is paused; #269, #271, #272, #277 carry the label 0.5.0 and need a check against
   what merged (#379 quality gates).
 
 ## Requests to other modules
 
-- menura#863: list the comparisons of a compiled question's filter, for audit masking. Menura is
-  working on it for 1.6.0.
+- menura#863: delivered in Menura 1.6.0 as `filter_terms` (PLN-9).
 - Ornis #348: answered through 0.5.0 (trust bundle, seals outside the computer, local storage).
 
 ## Maintainer's decisions since the last hand-over
@@ -48,7 +47,7 @@ value of the technical receipt is masked).
 
 ## Decisions pending
 
-- The form of `asked.filters`, once Menura 1.6.0 is tagged (#396).
+- None.
 
 ## Points to verify
 

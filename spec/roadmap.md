@@ -87,8 +87,8 @@ published yet is not kept here: it is on the dependency board (`eribertocz/ornis
 |---|---|---|
 | 0.3.x | 1.2.2 (DuckDB 2.0.0) | Commit `d69708fd`, manifest contract 1.0.0 |
 | 0.4.0 | 1.5.0 (DuckDB 2.0.1) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 (`catalogs[].data_path`) |
-| 0.5.0 | 1.5.0 (DuckDB 2.0.1), and 1.6.0 if it is released before 0.5.0 ships (RDM-5.3) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 (`tables[].pii`, since contract 1.1.0) |
-| 0.6.0 | 1.5.0 (DuckDB 2.0.1), and 1.6.0 if it is released before 0.6.0 ships (RDM-5.3) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 |
+| 0.5.0 | 1.6.1, tag `v1.6.1`, commit `ac7b6433`, compiled-plan contract 1.5.0 (`filter_terms`, PLN-9) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 (`tables[].pii`, since contract 1.1.0) |
+| 0.6.0 | 1.6.1, tag `v1.6.1`, commit `ac7b6433` | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 |
 | 0.7.0 and later | Set when the version is planned | Set when the version is planned |
 
 What each version needs from them:
@@ -101,8 +101,7 @@ What each version needs from them:
 | 0.4.0 | `catalogs[]`, `freshness`, `readable_until`, pins | Mergus, first issue of its phase 0.5 |
 | 0.5.0 | Personal-data tags per column in the manifest; `dependencies` | Mergus (MG-REQ-1037); Menura |
 | 0.5.0, else 0.6.0 | Delivery contract C6 1.0 and its check `ornis-delivery` | `ornis` 0.1.0 |
-| 0.6.0, optional | The comparisons of a compiled filter (menura#863), so that the technical receipt shows the parameter values that are not personal (RCP-6.5a) | Menura 1.6.0 |
-| 0.5.0, if released before it ships | Menura 1.6.0 (RDM-5.3) | Menura |
+| 0.5.0 | The comparisons of a compiled filter (menura#863, `filter_terms`), for `asked.filters` (AUD-4.11) and, in 0.6.0, the values of the technical receipt (RCP-6.5a) | Menura 1.6.0 |
 | 0.8.0 | Withdrawn-publication marker | Mergus phase 0.7 (MG-REQ-0256) |
 | 0.8.0 | Cache separation by engine, declared | Menura 1.2.0 |
 | 0.7.0 | Metrics per dataset in `describe`; `sources` in `dependencies` | Menura 1.2.0 |
