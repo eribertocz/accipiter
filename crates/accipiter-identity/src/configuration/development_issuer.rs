@@ -41,6 +41,7 @@ pub(crate) fn settings(resource: &str) -> Option<IssuerSettings> {
         roles_map: BTreeMap::new(),
         attributes: AttributeMapping::Unregistered,
         machine_clients: BTreeSet::new(),
+        allow_external_machines: false,
         machine_marker: None,
         jwks_uri: None,
         audience: resource.to_owned(),

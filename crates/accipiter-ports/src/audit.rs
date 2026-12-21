@@ -7,6 +7,7 @@ mod error;
 mod event;
 mod filters;
 mod grouped;
+mod issuers;
 mod reading;
 mod sealed;
 mod trail;
@@ -20,6 +21,7 @@ pub use event::{
 };
 pub use filters::{AskedFilter, FilterValue};
 pub use grouped::{GroupedRejection, RejectionOrigin, SecurityRecord};
+pub use issuers::{IssuerChange, IssuerChangeKind, ScopeChanges};
 pub use reading::{
     AuditRange, AuditReadError, AuditReader, Discrepancy, DiscrepancyKind, MinePage, MineRequest,
     OutcomeStatus, PAGE_LIMIT_DEFAULT, PAGE_LIMIT_MAX, PageLimit, PageRequest, RecordedUser,
