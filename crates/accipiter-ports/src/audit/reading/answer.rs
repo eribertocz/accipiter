@@ -64,6 +64,11 @@ pub enum DiscrepancyKind {
     SealSignature,
     /// `seal_chaining`: a seal's `prev_seal_hash` is not the hash of the seal before it.
     SealChaining,
+    /// `seal_copy_mismatch`: a seal and its copy both exist and their bytes differ (OPS-2.12).
+    SealCopyMismatch,
+    /// `seal_copy_missing`: the seals place or the copy lacks a seal older than one seal
+    /// interval (OPS-2.12).
+    SealCopyMissing,
     /// `seal_mismatch`: a chain of a seal has no record with that `seq` and that `hash`.
     SealMismatch,
 }
@@ -78,6 +83,8 @@ impl DiscrepancyKind {
             Self::SequenceGap => "sequence_gap",
             Self::SealSignature => "seal_signature",
             Self::SealChaining => "seal_chaining",
+            Self::SealCopyMismatch => "seal_copy_mismatch",
+            Self::SealCopyMissing => "seal_copy_missing",
             Self::SealMismatch => "seal_mismatch",
         }
     }
@@ -87,7 +94,11 @@ impl DiscrepancyKind {
     pub const fn is_seal(self) -> bool {
         matches!(
             self,
-            Self::SealSignature | Self::SealChaining | Self::SealMismatch
+            Self::SealSignature
+                | Self::SealChaining
+                | Self::SealCopyMismatch
+                | Self::SealCopyMissing
+                | Self::SealMismatch
         )
     }
 }
@@ -124,14 +135,37 @@ impl Discrepancy {
     }
 }
 
+/// One time stamp of a seal by a service (AUD-8.3a).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TimestampEntry {
+    /// `seal_seq`: the seal number.
+    pub seal_seq: u64,
+    /// `service`: the name of the service, the `<service>` part of the `.tsr` name.
+    pub service: String,
+}
+
+/// `timestamps` of a verification (AUD-8.3a, AUD-7.8): each list sorted by `seal_seq`, then
+/// `service`. Neither changes the answer.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TimestampReport {
+    /// `invalid`: the stored time stamps refused by the checks of AUD-7.7 without the clock
+    /// condition.
+    pub invalid: Vec<TimestampEntry>,
+    /// `missing`: for each seal of the range, each declared service without a stored time
+    /// stamp.
+    pub missing: Vec<TimestampEntry>,
+}
+
 /// The answer of a verification (AUD-8.3a): `intact` or the first discrepancy, with the chains
-/// without a final record in ascending order.
+/// without a final record in ascending order, and the report of the time stamps.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Verification {
     /// The first discrepancy, `None` when intact.
     pub discrepancy: Option<Discrepancy>,
     /// `open_chains`: the chains without a final record (AUD-6.4), ascending.
     pub open_chains: Vec<String>,
+    /// `timestamps`: the invalid and missing time stamps (AUD-7.8).
+    pub timestamps: TimestampReport,
 }
 
 /// Why the audit log could not be read. It carries no record content (ENG-3.10).
@@ -179,6 +213,8 @@ mod tests {
             DiscrepancyKind::SequenceGap,
             DiscrepancyKind::SealSignature,
             DiscrepancyKind::SealChaining,
+            DiscrepancyKind::SealCopyMismatch,
+            DiscrepancyKind::SealCopyMissing,
             DiscrepancyKind::SealMismatch,
         ];
         assert!(kinds.windows(2).all(|pair| pair[0] < pair[1]));
@@ -188,8 +224,9 @@ mod tests {
                 .iter()
                 .filter(|seal| **seal)
                 .count(),
-            3
+            5
         );
+        assert_eq!(DiscrepancyKind::SealCopyMissing.name(), "seal_copy_missing");
         assert_eq!(DiscrepancyKind::SealMismatch.name(), "seal_mismatch");
         assert_eq!(
             AuditReadError::SearchInvalid.code().text(),

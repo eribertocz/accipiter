@@ -244,6 +244,7 @@ pub fn verify_audit(secrets: &Path, local_temp: &Path) -> accipiter_core::Verifi
             path: local_temp.to_path_buf(),
             max_bytes: MaxBytes::new(1 << 30).unwrap(),
         },
+        seals_copy: None,
     };
     let secrets = SecretsDirectory::open(secrets).unwrap();
     block_on(async {

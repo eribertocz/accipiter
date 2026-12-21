@@ -18,8 +18,8 @@ use std::sync::Arc;
 
 use accipiter_audit::{AuditLog, GroupCommit, MasterKey, Sealer, Sealing, SystemWait};
 use accipiter_core::interfaces::{
-    ActiveModels, AuditTrail, CurrentPublication, Executor, PortFuture, ReadinessProbe,
-    ReceiptIssuer,
+    ActiveModels, AuditReader, AuditTrail, CurrentPublication, Executor, PortFuture,
+    ReadinessProbe, ReceiptIssuer,
 };
 use accipiter_core::{
     Clock, DataComponents, QueryPath, RequestPath, SystemClock, SystemRandomness,
@@ -162,7 +162,7 @@ pub async fn data_components(
         clock: Arc::clone(&clock),
     };
     let catalog = adopt_from(&mut inputs, services).await;
-    let (receipts, keys, sealer) = audit_tasks(&inputs, &audit).await?;
+    let ((receipts, keys, sealer), audit_reader) = audit_tasks(&inputs, &audit).await?;
     let time_zones = time_zones(&inputs, &clock).await;
     let (executors, workers) = executors(&inputs, &clock)?;
     let sources = SessionSources {
@@ -192,10 +192,26 @@ pub async fn data_components(
         business_time_zone: inputs.startup.business_time_zone.clone(),
         audit_retention_days: inputs.startup.audit_retention_days,
         readiness: readiness(Arc::clone(&audit) as _, durable, workers),
-        audit_reader: super::audit::reader(inputs.places),
+        audit_reader,
         audit,
     };
     Ok((components, sealer))
+}
+
+/// The reader of the audit log of `inputs`, with the copy of the seals and the time-stamp
+/// services it verifies (AUD-8.3a, OPS-2.12, AUD-7.8).
+///
+/// # Errors
+///
+/// [`ServeFailure`] when the certificate of a service cannot be read.
+fn audit_reader(inputs: &DataInputs<'_>) -> Result<Arc<dyn AuditReader>, ServeFailure> {
+    let startup = inputs.startup;
+    let services = super::timestamps::declared_services(&startup.audit_timestamps, inputs.secrets)?;
+    Ok(super::audit::reader(
+        inputs.places,
+        startup.audit_seals.interval(),
+        services,
+    ))
 }
 
 /// The door over `first_stages` and the data components of `inputs`, and the sealer.
@@ -225,23 +241,25 @@ async fn adopt_from(inputs: &mut DataInputs<'_>, services: AdoptionServices) -> 
     .await
 }
 
-/// The signers of [`signers`], once the expiry of `audit` started too (AUD-9.7).
+/// The signers of [`signers`], once the expiry of `audit` started too (AUD-9.7), and the
+/// reader of the audit log.
 ///
 /// # Errors
 ///
-/// As [`signers`].
+/// As [`signers`] and [`audit_reader`].
 async fn audit_tasks(
     inputs: &DataInputs<'_>,
     audit: &Arc<AuditLog<&'static Place, SystemClock>>,
-) -> Result<Signers, ServeFailure> {
+) -> Result<(Signers, Arc<dyn AuditReader>), ServeFailure> {
     let signers = signers(inputs, audit).await?;
+    let reader = audit_reader(inputs)?;
     super::audit::start_expiry(
         inputs.places,
         Arc::clone(audit) as Arc<dyn AuditTrail>,
         audit.chain_id().to_string(),
         inputs.startup.audit_retention_days,
     );
-    Ok(signers)
+    Ok((signers, reader))
 }
 
 /// The receipt component, the keys read so far and the sealer of the audit log.
@@ -249,8 +267,9 @@ type Signers = (Arc<dyn ReceiptIssuer>, ReadKeys, Arc<ReplicaSealer>);
 
 /// The receipt component, the keys read so far, and the sealer of `audit`, which signs with
 /// `audit.seal_signing_key` (AUD-7.2), stores in the seals place (AUD-7.3), reports to the
-/// metrics (OPS-5.7) and runs from now (AUD-7.1). No two uses share a key (OPS-4.3a). The public
-/// seal key is written to the seals place first (AUD-8.3b).
+/// metrics (OPS-5.7) and runs from now (AUD-7.1), followed by the time stamps and the copy of
+/// its seals (AUD-7.5, OPS-2.12). No two uses share a key (OPS-4.3a). The public seal key is
+/// written to the seals place first (AUD-8.3b).
 ///
 /// # Errors
 ///
@@ -264,8 +283,11 @@ async fn signers(
     super::audit::publish_key(inputs.places, &key).await;
     let (seals, settings) = (inputs.places.seals(), inputs.startup.audit_seals);
     let monitor = Arc::new(SealingMetrics);
+    let authorities =
+        super::timestamps::authorities(&inputs.startup.audit_timestamps, inputs.secrets)?;
     let sealer = Sealer::start(Arc::clone(audit), seals, key, settings, monitor)
         .map_err(|_| ServeFailure::AuditUnavailable)?;
+    super::timestamps::start_follower(audit, inputs.places, &sealer, authorities)?;
     Ok((receipts, keys, sealer))
 }
 

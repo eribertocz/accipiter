@@ -69,6 +69,34 @@ pub(crate) fn number_of(key: &ObjectKey) -> Option<NonZeroU64> {
     well_formed.then(|| digits.parse().ok()).flatten()
 }
 
+/// The extension of a time stamp beside its seal (AUD-7.5).
+const TIMESTAMP_EXTENSION: &str = ".tsr";
+
+/// The key of the time stamp of the seal `number` by the service `service`:
+/// `seals/<number>.<service>.tsr`, the number in 20 digits as for the seal (AUD-7.5).
+pub(crate) fn timestamp_key(number: NonZeroU64, service: &str) -> Result<ObjectKey, AuditError> {
+    ObjectKey::new(&format!(
+        "{PREFIX}/{number:020}.{service}{TIMESTAMP_EXTENSION}"
+    ))
+    .ok_or(AuditError::Internal)
+}
+
+/// The seal number and the service of `key`, when it is the key of a time stamp.
+pub(crate) fn timestamp_of(key: &ObjectKey) -> Option<(NonZeroU64, &str)> {
+    let rest = key
+        .as_str()
+        .strip_prefix(PREFIX)?
+        .strip_prefix('/')?
+        .strip_suffix(TIMESTAMP_EXTENSION)?;
+    let (digits, service) = rest.split_once('.')?;
+    let well_formed = digits.len() == NUMBER_DIGITS
+        && digits.bytes().all(|byte| byte.is_ascii_digit())
+        && !service.is_empty()
+        && !service.contains('.');
+    let number = well_formed.then(|| digits.parse().ok()).flatten()?;
+    Some((number, service))
+}
+
 /// The canonical bytes of `seal`, signed with `key` (AUD-7.1a): `signature` is the Ed25519
 /// signature, in standard base64, of the canonical form of the document without it. No
 /// `tsa_token` is written (AUD-7.5).
@@ -127,6 +155,27 @@ mod tests {
             "audit/00000000000000000901.json",
         ] {
             assert_eq!(number_of(&ObjectKey::new(other).unwrap()), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn aud_7_5_a_time_stamp_is_named_after_its_seal_and_its_service() {
+        let number = NonZeroU64::new(3).unwrap();
+        let key = timestamp_key(number, "tsa-a").unwrap();
+        assert_eq!(key.as_str(), "seals/00000000000000000003.tsa-a.tsr");
+        assert_eq!(timestamp_of(&key), Some((number, "tsa-a")));
+        assert_eq!(number_of(&key), None);
+        for other in [
+            "seals/00000000000000000003.json",
+            "seals/3.tsa-a.tsr",
+            "seals/00000000000000000003..tsr",
+            "seals/00000000000000000003.a.b.tsr",
+        ] {
+            assert_eq!(
+                timestamp_of(&ObjectKey::new(other).unwrap()),
+                None,
+                "{other}"
+            );
         }
     }
 }

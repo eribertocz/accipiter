@@ -531,6 +531,7 @@ fn durable_declaration(endpoint: &str) -> (StorageDeclaration, SecretsDirectory)
             path: made("local_temp"),
             max_bytes: MaxBytes::new(1 << 20).unwrap(),
         },
+        seals_copy: None,
     };
     (declaration, SecretsDirectory::open(secrets).unwrap())
 }

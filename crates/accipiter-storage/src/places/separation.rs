@@ -1,4 +1,5 @@
-//! The seals place shares no bucket and no credentials with any other place (OPS-2.1, AUD-7.3).
+//! The seals place shares no bucket and no credentials with any other place (OPS-2.1, AUD-7.3),
+//! and neither does the copy of the seals (OPS-2.12).
 
 use std::path::PathBuf;
 
@@ -33,6 +34,27 @@ pub(super) fn check(
     for (other, resolved) in others {
         if let Some(shared) = shared(seals, resolved) {
             return Err(StorageError::SealsNotSeparate {
+                other: *other,
+                shared,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Checks the copy of the seals against every place, in the order given (OPS-2.12).
+///
+/// # Errors
+///
+/// [`StorageError::SealsCopyNotSeparate`] naming the first place that shares a bucket, a
+/// directory (the same, or one inside the other) or credentials with the copy.
+pub(super) fn check_copy(
+    copy: &Resolved<'_>,
+    others: &[(PlaceKind, Resolved<'_>)],
+) -> Result<(), StorageError> {
+    for (other, resolved) in others {
+        if let Some(shared) = shared(copy, resolved) {
+            return Err(StorageError::SealsCopyNotSeparate {
                 other: *other,
                 shared,
             });

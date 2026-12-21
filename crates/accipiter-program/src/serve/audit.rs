@@ -4,21 +4,31 @@
 
 use std::num::NonZeroU32;
 use std::sync::Arc;
+use std::time::Duration;
 
-use accipiter_audit::{AuditMonitor, AuditReading, Expiry, SealKey, SystemWait, publish_seal_key};
+use accipiter_audit::{
+    AuditMonitor, AuditReading, DeclaredService, Expiry, SealKey, SystemWait, publish_seal_key,
+};
 use accipiter_core::SystemClock;
 use accipiter_core::interfaces::{AuditReader, AuditTrail};
 use accipiter_storage::places::Places;
 
 use crate::telemetry::metrics::AuditMetrics;
 
-/// The reader of the audit log over the durable and seals places, which raises the alarm of a
-/// broken verification (AUD-8.3a).
-pub(super) fn reader(places: &'static Places) -> Arc<dyn AuditReader> {
-    Arc::new(AuditReading::new(
-        places.durable(),
-        places.seals(),
-        Arc::new(AuditMetrics),
+/// The reader of the audit log over the durable and seals places, which compares each seal with
+/// its copy by the system clock and `interval` (OPS-2.12), reports the time stamps of `services`
+/// (AUD-7.8) and raises the alarm of a broken verification (AUD-8.3a).
+pub(super) fn reader(
+    places: &'static Places,
+    interval: Duration,
+    services: Vec<DeclaredService>,
+) -> Arc<dyn AuditReader> {
+    let reading = AuditReading::new(places.durable(), places.seals(), Arc::new(AuditMetrics));
+    Arc::new(reading.with_sources(
+        places.seals_copy(),
+        Arc::new(SystemClock::new()),
+        interval,
+        services,
     ))
 }
 
