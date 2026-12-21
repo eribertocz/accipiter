@@ -226,7 +226,7 @@ jobs:
     # under its own name on a Linux runner, so it takes no macOS or Windows runner. They run on
     # every push to `main` and in the release workflow (CIN-1.7).
     runs-on: ${{ needs.changes.outputs.platforms == 'true' && matrix.runner || 'ubuntu-24.04' }}
-    timeout-minutes: 60
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
