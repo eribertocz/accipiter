@@ -121,6 +121,7 @@ fn aud_8_3a_verify_answers_intact_or_the_first_discrepancy_after_its_record() {
     *door.data.reader.verification.lock().unwrap() = Verification {
         discrepancy: None,
         open_chains: vec!["a".to_owned()],
+        timestamps: accipiter_core::TimestampReport::default(),
     };
     let intact = json_of(&post(&door, "/v1/audit/verify", ALL_TOKEN, &body));
     assert_eq!(intact, json!({ "status": "intact", "open_chains": ["a"] }));
@@ -131,6 +132,7 @@ fn aud_8_3a_verify_answers_intact_or_the_first_discrepancy_after_its_record() {
             seq: 7,
         }),
         open_chains: vec!["a".to_owned()],
+        timestamps: accipiter_core::TimestampReport::default(),
     };
     let broken = json_of(&post(&door, "/v1/audit/verify", ALL_TOKEN, &body));
     assert_eq!(

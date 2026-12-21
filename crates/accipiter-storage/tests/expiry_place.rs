@@ -59,6 +59,7 @@ fn local_places(root: &str) -> Places {
             path: directory(&format!("{root}-local-temp")),
             max_bytes,
         },
+        seals_copy: None,
     };
     let secrets = SecretsDirectory::open(directory(&format!("{root}-secrets"))).unwrap();
     let clock = Arc::new(TestClock::new(UtcTimestamp::from_unix_nanoseconds(0)));

@@ -38,7 +38,7 @@ impl StorageCode {
     }
 }
 
-/// What the seals place shares with another place (OPS-2.1).
+/// What the seals place, or its copy, shares with another place (OPS-2.1, OPS-2.12).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shared {
     /// The same bucket.
@@ -81,6 +81,14 @@ pub enum StorageError {
         /// What they share.
         shared: Shared,
     },
+    /// `ACC_OPS_SEALS_NOT_SEPARATE`: the copy of the seals shares something with another place
+    /// (OPS-2.12).
+    SealsCopyNotSeparate {
+        /// The other place.
+        other: PlaceKind,
+        /// What they share.
+        shared: Shared,
+    },
     /// `ACC_OPS_CONDITIONAL_WRITE_UNSUPPORTED`: the place does not honor a conditional write
     /// (OPS-2.3).
     ConditionalWriteUnsupported {
@@ -116,7 +124,9 @@ impl StorageError {
                 StorageCode::Client(ErrorCode::AdmConfigInvalid)
             }
             Self::Secret(error) => StorageCode::Startup(error.code()),
-            Self::SealsNotSeparate { .. } => StorageCode::Startup(StartupCode::OpsSealsNotSeparate),
+            Self::SealsNotSeparate { .. } | Self::SealsCopyNotSeparate { .. } => {
+                StorageCode::Startup(StartupCode::OpsSealsNotSeparate)
+            }
             Self::ConditionalWriteUnsupported { .. } => {
                 StorageCode::Startup(StartupCode::OpsConditionalWriteUnsupported)
             }
@@ -141,6 +151,10 @@ impl fmt::Display for StorageError {
             Self::SealsNotSeparate { other, shared } => {
                 write!(formatter, "{message} Shared with {other}: {shared}.")
             }
+            Self::SealsCopyNotSeparate { other, shared } => write!(
+                formatter,
+                "{message} The copy of the seals shares with {other}: {shared}."
+            ),
             Self::ConditionalWriteUnsupported { place }
             | Self::LocalPlaceShared { place }
             | Self::Unavailable { place }

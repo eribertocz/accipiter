@@ -23,8 +23,8 @@ pub use grouped::{GroupedRejection, RejectionOrigin, SecurityRecord};
 pub use reading::{
     AuditRange, AuditReadError, AuditReader, Discrepancy, DiscrepancyKind, MinePage, MineRequest,
     OutcomeStatus, PAGE_LIMIT_DEFAULT, PAGE_LIMIT_MAX, PageLimit, PageRequest, RecordedUser,
-    SearchFilter, SearchPage, SearchRequest, USAGE_DAYS_MAX, UsageCounts, UsageDays, UsageEntry,
-    UtcDay, Verification, parse_instant,
+    SearchFilter, SearchPage, SearchRequest, TimestampEntry, TimestampReport, USAGE_DAYS_MAX,
+    UsageCounts, UsageDays, UsageEntry, UtcDay, Verification, parse_instant,
 };
 pub use sealed::{SealedContent, SecurityContext};
 pub use trail::{AuditTrail, RecordPosition};

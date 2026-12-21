@@ -125,6 +125,7 @@ fn open_replica(name: &str) -> Places {
             path: new_directory(&root, &format!("{name}-local_temp")),
             max_bytes,
         },
+        seals_copy: None,
     };
     block_on(Places::open(
         &declaration,

@@ -88,6 +88,7 @@ fn declaration(test: &str) -> (PathBuf, StorageDeclaration) {
             path: place("local_temp"),
             max_bytes: MaxBytes::new(10_000).unwrap(),
         },
+        seals_copy: None,
     };
     (root, declaration)
 }

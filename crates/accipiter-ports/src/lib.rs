@@ -46,8 +46,9 @@ pub use audit::{
     PAGE_LIMIT_MAX, PageLimit, PageRequest, Pinned, Plan, ReadAction, RecordPosition,
     RecordedIdentity, RecordedUser, RejectionOrigin, RequestContext, RequestEnd, RequestStart,
     ResultSummary, SealedContent, SearchFilter, SearchPage, SearchRequest, SecurityContext,
-    SecurityRecord, SessionEnd, Status, SystemAction, SystemEvent, SystemWait, USAGE_DAYS_MAX,
-    UsageCounts, UsageDays, UsageEntry, UtcDay, Verification, parse_instant,
+    SecurityRecord, SessionEnd, Status, SystemAction, SystemEvent, SystemWait, TimestampEntry,
+    TimestampReport, USAGE_DAYS_MAX, UsageCounts, UsageDays, UsageEntry, UtcDay, Verification,
+    parse_instant,
 };
 pub use cancellation::Cancellation;
 pub use clock::{Clock, MonotonicInstant, SystemClock, TestClock, UtcTimestamp};

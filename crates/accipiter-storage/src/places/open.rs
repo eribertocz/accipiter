@@ -19,7 +19,8 @@ use super::place::{Place, Store};
 use super::separation::{self, Resolved};
 use super::work::WorkPlace;
 
-/// The four open places (OPS-2), and the durable place as the expiry opens it.
+/// The four open places (OPS-2), the copy of the seals when declared (OPS-2.12), and the
+/// durable place as the expiry opens it.
 #[derive(Debug)]
 pub struct Places {
     durable: Place,
@@ -27,6 +28,7 @@ pub struct Places {
     seals: Place,
     work: WorkPlace,
     local_temporary: Place,
+    seals_copy: Option<Place>,
 }
 
 /// Where a declared place is, with what reaching it needs.
@@ -53,7 +55,9 @@ impl Places {
     /// [`StorageError::Unavailable`] when a local directory does not exist;
     /// [`StorageError::PlacesNested`] when the durable and work directories are one inside the
     /// other (OPS-2.8); [`StorageError::SealsNotSeparate`] when the seals place shares a bucket,
-    /// a directory or credentials with another place (OPS-2.1); then, place by place,
+    /// a directory or credentials with another place (OPS-2.1);
+    /// [`StorageError::SealsCopyNotSeparate`] when the copy of the seals does (OPS-2.12); then,
+    /// place by place,
     /// [`StorageError::LocalPlaceShared`] when another process holds the lock of a local
     /// durable, seals or work place (OPS-2.9), [`StorageError::Unavailable`] when its directory
     /// cannot be written or a place cannot be listed.
@@ -70,8 +74,15 @@ impl Places {
         for (kind, place) in &places {
             targets.push(target(*kind, place, declaration.s3.as_ref(), secrets)?);
         }
+        let copy = PlaceKind::SealsCopy;
+        let copy_target = (declaration.seals_copy.as_ref())
+            .map(|place| target(copy, place, declaration.s3.as_ref(), secrets))
+            .transpose()?;
         check_nested(&places, &targets)?;
         check_seals(&places, &targets)?;
+        if let Some(copy) = &copy_target {
+            check_copy(&places, &targets, copy)?;
+        }
         let mut opened = Vec::with_capacity(places.len());
         for ((kind, place), target) in places.iter().zip(targets) {
             let store = store(*kind, target, declaration.s3.as_ref(), &clock, Lock::Take)?;
@@ -82,12 +93,21 @@ impl Places {
                 place: PlaceKind::Durable,
             })?;
         let durable_expiry = open_expiry(declaration, secrets, &clock).await?;
+        let seals_copy = match (&declaration.seals_copy, copy_target) {
+            (Some(place), Some(target)) => {
+                let kind = PlaceKind::SealsCopy;
+                let store = store(kind, target, declaration.s3.as_ref(), &clock, Lock::Take)?;
+                Some(Place::open(kind, store, place.max_bytes).await?)
+            }
+            _ => None,
+        };
         Ok(Self {
             durable,
             durable_expiry,
             seals,
             work: WorkPlace::new(work),
             local_temporary,
+            seals_copy,
         })
     }
 
@@ -116,6 +136,12 @@ impl Places {
         &self.seals
     }
 
+    /// The copy of the seals, when `[storage.seals_copy]` is declared (OPS-2.12).
+    #[must_use]
+    pub const fn seals_copy(&self) -> Option<&Place> {
+        self.seals_copy.as_ref()
+    }
+
     /// The work place, the only one that deletes (OPS-2.2, OPS-2.5).
     #[must_use]
     pub const fn work(&self) -> &WorkPlace {
@@ -128,14 +154,16 @@ impl Places {
         &self.local_temporary
     }
 
-    /// The place `kind`. The work place is returned without its deletion.
+    /// The place `kind`, `None` for the copy of the seals when it is not declared. The work
+    /// place is returned without its deletion.
     #[must_use]
-    pub const fn place(&self, kind: PlaceKind) -> &Place {
+    pub const fn place(&self, kind: PlaceKind) -> Option<&Place> {
         match kind {
-            PlaceKind::Durable => &self.durable,
-            PlaceKind::Seals => &self.seals,
-            PlaceKind::Work => self.work.place(),
-            PlaceKind::LocalTemporary => &self.local_temporary,
+            PlaceKind::Durable => Some(&self.durable),
+            PlaceKind::Seals => Some(&self.seals),
+            PlaceKind::Work => Some(self.work.place()),
+            PlaceKind::LocalTemporary => Some(&self.local_temporary),
+            PlaceKind::SealsCopy => self.seals_copy.as_ref(),
         }
     }
 }
@@ -156,9 +184,16 @@ pub async fn open_place(
     clock: Arc<dyn Clock>,
 ) -> Result<Place, StorageError> {
     let places = declaration.places();
-    let (_, place) = places
+    let place = places
         .iter()
         .find(|(declared, _)| *declared == kind)
+        .map(|(_, place)| place)
+        .or_else(|| {
+            declaration
+                .seals_copy
+                .as_ref()
+                .filter(|_| kind == PlaceKind::SealsCopy)
+        })
         .ok_or(StorageError::Unavailable { place: kind })?;
     let target = target(kind, place, declaration.s3.as_ref(), secrets)?;
     let store = store(kind, target, declaration.s3.as_ref(), &clock, Lock::Leave)?;
@@ -256,6 +291,20 @@ fn check_seals(
     }
 }
 
+/// Checks the copy of the seals, whose target is `copy`, against every place (OPS-2.12).
+fn check_copy(
+    places: &[(PlaceKind, PlaceDeclaration)],
+    targets: &[Target<'_>],
+    copy: &Target<'_>,
+) -> Result<(), StorageError> {
+    let others: Vec<_> = places
+        .iter()
+        .zip(targets)
+        .map(|((kind, _), target)| (*kind, resolved(target)))
+        .collect();
+    separation::check_copy(&resolved(copy), &others)
+}
+
 /// Checks that the directories of the durable and work places are not one inside the other
 /// (OPS-2.8, #372). The seals place is checked next, with its own code.
 fn check_nested(
@@ -330,14 +379,15 @@ fn store(
             (Lock::Leave, _) | (_, PlaceKind::LocalTemporary) => LocalDirectory::open(&directory)
                 .map(Store::Local)
                 .map_err(|_| unavailable),
-            (Lock::Take, PlaceKind::Durable | PlaceKind::Seals | PlaceKind::Work) => {
-                LocalDirectory::open_locked(&directory)
-                    .map(Store::Local)
-                    .map_err(|failure| match failure {
-                        LockFailure::Held => StorageError::LocalPlaceShared { place: kind },
-                        LockFailure::Unavailable => unavailable,
-                    })
-            }
+            (
+                Lock::Take,
+                PlaceKind::Durable | PlaceKind::Seals | PlaceKind::Work | PlaceKind::SealsCopy,
+            ) => LocalDirectory::open_locked(&directory)
+                .map(Store::Local)
+                .map_err(|failure| match failure {
+                    LockFailure::Held => StorageError::LocalPlaceShared { place: kind },
+                    LockFailure::Unavailable => unavailable,
+                }),
         },
     }
 }

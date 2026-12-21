@@ -10,7 +10,7 @@ use accipiter_contracts::codes::AlarmCode;
 use accipiter_contracts::common::Door;
 use accipiter_core::{
     AuditCaller, AuditReadAnswer, AuditReadRequest, Discrepancy, Identity, QueryPath, RequestId,
-    UsageEntry, Verification,
+    TimestampEntry, TimestampReport, UsageEntry, Verification,
 };
 use axum::http::StatusCode;
 use axum::response::Response;
@@ -85,11 +85,16 @@ fn usage_entry(entry: &UsageEntry) -> Value {
 }
 
 /// `intact` with the open chains, or `broken` with the code, the first discrepancy and the open
-/// chains (AUD-8.3a). A discrepancy holds `chain_id` and `seq` for a record and `seal_seq` for a
-/// seal.
+/// chains, each with the report of the time stamps (AUD-8.3a). A discrepancy holds `chain_id`
+/// and `seq` for a record and `seal_seq` for a seal.
 fn verification_content(verification: &Verification) -> Value {
+    let timestamps = timestamps_content(&verification.timestamps);
     let Some(discrepancy) = &verification.discrepancy else {
-        return json!({ "status": "intact", "open_chains": verification.open_chains });
+        return json!({
+            "status": "intact",
+            "open_chains": verification.open_chains,
+            "timestamps": timestamps,
+        });
     };
     let found = match discrepancy {
         Discrepancy::Record {
@@ -106,7 +111,18 @@ fn verification_content(verification: &Verification) -> Value {
         "code": AlarmCode::AudIntegrityBroken.text(),
         "discrepancy": found,
         "open_chains": verification.open_chains,
+        "timestamps": timestamps,
     })
+}
+
+/// `timestamps`: `invalid` and `missing`, each entry `{"seal_seq", "service"}` (AUD-8.3a).
+fn timestamps_content(report: &TimestampReport) -> Value {
+    let entries = |list: &[TimestampEntry]| -> Vec<Value> {
+        list.iter()
+            .map(|entry| json!({ "seal_seq": entry.seal_seq, "service": entry.service }))
+            .collect()
+    };
+    json!({ "invalid": entries(&report.invalid), "missing": entries(&report.missing) })
 }
 
 /// The answer 200 with the JSON `content`.
@@ -123,13 +139,14 @@ mod tests {
     use accipiter_core::DiscrepancyKind;
 
     #[test]
-    fn aud_8_3a_a_broken_answer_names_the_code_and_the_discrepancy() {
+    fn aud_8_3a_aud_7_8_the_answer_names_the_discrepancy_and_the_time_stamps() {
         let broken = Verification {
             discrepancy: Some(Discrepancy::Seal {
                 kind: DiscrepancyKind::SealSignature,
                 seal_seq: 4,
             }),
             open_chains: vec!["b".to_owned()],
+            timestamps: TimestampReport::default(),
         };
         assert_eq!(
             verification_content(&broken),
@@ -138,15 +155,33 @@ mod tests {
                 "code": "ACC_AUD_INTEGRITY_BROKEN",
                 "discrepancy": { "kind": "seal_signature", "seal_seq": 4 },
                 "open_chains": ["b"],
+                "timestamps": { "invalid": [], "missing": [] },
             })
         );
         let intact = Verification {
             discrepancy: None,
             open_chains: Vec::new(),
+            timestamps: TimestampReport {
+                invalid: vec![TimestampEntry {
+                    seal_seq: 4,
+                    service: "tsa-a".to_owned(),
+                }],
+                missing: vec![TimestampEntry {
+                    seal_seq: 3,
+                    service: "tsa-b".to_owned(),
+                }],
+            },
         };
         assert_eq!(
             verification_content(&intact),
-            json!({ "status": "intact", "open_chains": [] })
+            json!({
+                "status": "intact",
+                "open_chains": [],
+                "timestamps": {
+                    "invalid": [{ "seal_seq": 4, "service": "tsa-a" }],
+                    "missing": [{ "seal_seq": 3, "service": "tsa-b" }],
+                },
+            })
         );
     }
 }
