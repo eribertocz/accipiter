@@ -46,7 +46,7 @@ and work places instead (decision 0111, OPS-2.8 to OPS-2.13).
   - The size caps of OPS-2.6 count the bytes of the files in the directory.
   - The interface of the durable and seals places offers no deletion, as on object storage (OPS-2.2).
 - **OPS-2.11.** **Protection of the seals by the operating system.** After a seal file is flushed, Accipiter makes it read-only for every user. On Windows, it also adds an access-control entry that denies writing and deleting it, through the crate `accipiter-windows-acl`. On macOS, it also sets the user-immutable flag. On Linux, it also sets the immutable attribute when the process holds the capability to do so. These stop a mistake or another program; they do not stop the owner of the computer. A flag that cannot be set is not an error: the status reports the protection that each seal file has (ADM-6.1).
-- **OPS-2.12.** **Copy of the seals outside the computer.** `[storage.seals_copy]` (optional) names a second place: a `file://` directory on another disk, or an `s3://` bucket of the customer with its own credentials, never those of another place. After each seal is stored, Accipiter writes the same bytes, under the same name, to the copy. A failed copy raises the alarm `seal_copy_failed` and is retried at the next seal, which copies every missing seal. It never stops serving and never delays a seal. Verification (AUD-8.3) compares each seal with its copy, and a difference or a missing copy older than one seal interval is reported as a failure.
+- **OPS-2.12.** **Copy of the seals outside the computer.** `[storage.seals_copy]` (optional) names a second place: a `file://` directory on another disk, or an `s3://` bucket of the customer with its own credentials, never those of another place. After each seal is stored, Accipiter writes the same bytes, under the same name, to the copy. A failed copy raises the alarm `seal_copy_failed` (OPS-5.7; the cause goes only to the technical log) and is retried at the next seal, which copies every missing seal; the alarm closes when a round leaves no seal missing from the copy. Like every place it declares `max_bytes` (OPS-2.6); an `s3://` copy declares `credentials`, and a `file://` copy declares none (OPS-2.8). A copy whose credentials equal those of another place, that shares a bucket with another place, or whose `file://` directory nests with or equals another place's (OPS-2.8) stops the start with `ACC_OPS_SEALS_NOT_SEPARATE`. It never stops serving and never delays a seal. Verification (AUD-8.3) compares each seal with its copy, and a difference or a missing copy older than one seal interval is reported as a failure.
 - **OPS-2.13.** **Declared protection.** The status (ADM-6.1) states the protection of the audit log as one of:
   - `object_storage`: the seals place is `s3://`.
   - `local_with_copy`: the seals place is local and `[storage.seals_copy]` is declared.
@@ -90,7 +90,9 @@ region = "us-east-1"
 path_style = true
 
 [storage.seals_copy]                  # optional, recommended with a local seals place (OPS-2.12)
-url = "file:///mnt/backup/accipiter-seals"
+url = "s3://accipiter-seals-copy"     # or file:///<absolute path>, then without credentials (OPS-2.8)
+credentials = "secret:storage_seals_copy"   # s3:// only; never those of another place
+max_bytes = "20GB"
 
 [storage.work]
 url = "s3://accipiter-work"
@@ -144,8 +146,9 @@ otlp_endpoint = "https://otel.example.com:4318"
 | 13 | Two writes "only if absent" of the same name at once, in one replica | One succeeds; the other is rejected; the file holds the bytes of the first | OPS-2.10 |
 | 14 | The process is killed during a write | No partial file under the name; the record is not confirmed | OPS-2.10 |
 | 15 | Another program tries to overwrite a seal file | Refused by the operating system; on Linux without the capability, refused for every user but the owner | OPS-2.11 |
-| 16 | A seal file deleted, with `[storage.seals_copy]` declared | Verification reports the missing seal and the copy still proves the chain | OPS-2.12, AUD-8.3 |
-| 17 | The copy place unavailable for 10 minutes | Alarm `seal_copy_failed`; serving and sealing continue; the missing copies are written when it returns | OPS-2.12 |
+| 16 | A seal file deleted, with `[storage.seals_copy]` declared | `broken`, `seal_copy_missing` naming that seal; the other checks read it from the copy and pass | OPS-2.12, AUD-8.3a |
+| 17 | The copy place unavailable for 10 minutes | Alarm `seal_copy_failed`; serving and sealing continue; the missing copies are written when it returns, and the alarm closes | OPS-2.12 |
+| 17a | `[storage.seals_copy]` with the credentials of the seals place | Accipiter does not start, `ACC_OPS_SEALS_NOT_SEPARATE` | OPS-2.12 |
 | 18 | Local seals place without a copy | Status says `local_only`, and the start-up log says what that protects | OPS-2.13 |
 | 19 | A local durable place and no `deployment.expected_replicas` | Accipiter does not start, `ACC_OPS_LOCAL_PLACE_SHARED` | OPS-2.9 |
 | 20 | Durable at `file:///data/a`, work at `file:///data/a/work` | Accipiter does not start, `ACC_ADM_CONFIG_INVALID` | OPS-2.8 |

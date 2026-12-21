@@ -10,7 +10,7 @@
 //! whose HTTPS client reads the file of the operator's authorities (OPS-1.4, IDN-2.4a), the real
 //! components of the request path (ENG-2.2), among them the first adoption of the publication
 //! and the periodic read of the pointer (SES-6.1, SES-6.2), the forwarding of the audit log
-//! (AUD-8.6), the read of the list of time zones from a worker process (SES-3.3) and the sealer
+//! (AUD-8.6), the record of the changes of the issuers (AUD-3.6), the read of the list of time zones from a worker process (SES-3.3) and the sealer
 //! of the audit log (AUD-7.1), and the door. On the stop signal the door stops, then the audit
 //! log writes the final record of its chain and the last seal (AUD-6.4).
 
@@ -18,6 +18,7 @@ mod audit;
 mod clock;
 pub mod data;
 mod forward;
+mod issuers;
 pub mod keys;
 pub mod publication;
 mod secrets;
@@ -38,8 +39,8 @@ use accipiter_core::{
 };
 use accipiter_door_api::ApiDoor;
 use accipiter_identity::{
-    DevelopmentIssuer, DevelopmentMode, FetchedKeySource, HyperTransport, HyperTransportError,
-    IdentitySettings, Introspector, JwtValidator,
+    ComparedIssuers, DevelopmentIssuer, DevelopmentMode, FetchedKeySource, HyperTransport,
+    HyperTransportError, IdentitySettings, Introspector, JwtValidator,
 };
 
 use accipiter_session::Publications;
@@ -300,6 +301,7 @@ pub async fn start_serving(
         environment: mergus.environment,
         business_time_zone: startup.business_time_zone.clone(),
     };
+    let issuers = ComparedIssuers::of(&identity).map_err(|_| ServeFailure::TrustBundleInvalid)?;
     let first_stages = Arc::new(RequestPath::new(components(identity, Some(directory))?));
     let inputs = data::DataInputs {
         startup: &startup,
@@ -311,6 +313,7 @@ pub async fn start_serving(
         adoption,
         worker,
         sessions,
+        issuers,
     };
     data::start_door(door, first_stages, inputs).await
 }
