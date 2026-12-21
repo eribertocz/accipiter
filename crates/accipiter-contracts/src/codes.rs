@@ -170,6 +170,10 @@ client_codes! {
         "The receipt does not exist.";
     RcpMalformed => "ACC_RCP_MALFORMED", InvalidRequest,
         "The receipt or the request about receipts is malformed.";
+    RcpRegenerationMismatch => "ACC_RCP_REGENERATION_MISMATCH", Internal,
+        "The receipt detail could not be regenerated faithfully.";
+    RcpRegenerationUnavailable => "ACC_RCP_REGENERATION_UNAVAILABLE", Unavailable,
+        "The receipt detail cannot be regenerated now. Try again later.";
     RecRequestNotFound => "ACC_REC_REQUEST_NOT_FOUND", NotFound,
         "The request does not exist.";
     RecSessionConflict => "ACC_REC_SESSION_CONFLICT", InvalidRequest,
