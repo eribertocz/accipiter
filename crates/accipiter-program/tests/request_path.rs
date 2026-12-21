@@ -351,7 +351,7 @@ fn query_path(model: &Path, program: PathBuf, root: &Path) -> QueryPath {
             models: Arc::clone(&registry) as Arc<dyn accipiter_core::interfaces::ActiveModels>,
             registry,
             publication: Arc::new(publication),
-            compiler: Arc::new(SemanticCompiler),
+            compiler: Arc::new(SemanticCompiler::new()),
             executors: vec![Arc::new(executor(program, root))],
             receipts: Arc::new(receipts(places)),
             audit: Arc::new(audit),

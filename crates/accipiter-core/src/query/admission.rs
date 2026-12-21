@@ -12,9 +12,10 @@ use accipiter_contracts::common::ResultFormat;
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_contracts::documents::request::{Request, RequestForm};
 use accipiter_ports::{
-    AdoptedPublication, AuditEvent, CompileFailure, CompileRequest, CompiledPlan, ConcurrencySlot,
-    ExecutionLimits, Executor, Form, Identity, LimitedUser, RecordPosition, RequestContext,
-    RequestOutcome, RequestStart, ResultFingerprinter, SealedContent, SecurityContext,
+    AdoptedPublication, AskedFilter, AuditEvent, CompileFailure, CompileRequest, CompiledPlan,
+    ConcurrencySlot, ExecutionLimits, Executor, Form, Identity, LimitedUser, RecordPosition,
+    RequestContext, RequestOutcome, RequestStart, ResultFingerprinter, SealedContent,
+    SecurityContext,
 };
 
 use super::pinning::{Pin, pin};
@@ -200,7 +201,7 @@ pub(super) async fn prepare(
     let stage = received.timings.start(Stage::Pin, &components.clock);
     let pinned = pin(components, identity, request, received, context).await?;
     drop(stage);
-    let plan = compile(components, received, identity, request, &pinned)?;
+    let (plan, filters) = compile(components, received, identity, request, &pinned)?;
     let facts = &plan.facts;
     let executor = components
         .executors
@@ -221,6 +222,7 @@ pub(super) async fn prepare(
         request,
         pinned: &pinned.facts,
         plan: &plan,
+        filters: &filters,
     };
     let start_record = record_start(components, &start).await?;
     let retriable = attempt == Attempt::First && pinned.facts.session_id.is_none();
@@ -241,27 +243,35 @@ pub(super) async fn prepare(
     Ok((admitted, fingerprinter))
 }
 
-/// Stage 5: the question goes to the compiler unchanged, with what stage 4 pinned (REC-6.1).
+/// Stage 5: the question goes to the compiler unchanged, with what stage 4 pinned (REC-6.1);
+/// the compiler also gives the members of `asked.filters` of the plan (AUD-4.11).
 fn compile(
     components: &DataComponents,
     received: &Received,
     identity: &Identity,
     request: &Request,
     pinned: &Pin,
-) -> Result<CompiledPlan, Refusal> {
+) -> Result<(CompiledPlan, Vec<AskedFilter>), Refusal> {
     let request_id = received.request_id;
     let stage = received.timings.start(Stage::Compile, &components.clock);
-    let compiled = components.compiler.compile(&CompileRequest {
+    let compile_request = CompileRequest {
         model: &pinned.model,
         publication: &pinned.publication,
         question: &request.form,
         time_zone: &pinned.facts.time_zone,
         reference_time: &pinned.facts.reference_time,
         identity,
-    });
+    };
+    let compiled = components
+        .compiler
+        .compile(&compile_request)
+        .and_then(|plan| {
+            let filters = components.compiler.asked_filters(&compile_request, &plan)?;
+            Ok((plan, filters))
+        });
     drop(stage);
     match compiled {
-        Ok(plan) => Ok(plan),
+        Ok(compiled) => Ok(compiled),
         Err(CompileFailure::Rejected {
             diagnostics,
             warnings,
@@ -283,6 +293,7 @@ struct Start<'a> {
     request: &'a Request,
     pinned: &'a PinnedFacts,
     plan: &'a CompiledPlan,
+    filters: &'a [AskedFilter],
 }
 
 /// The start record: the identity, the session of the ticket if any, the request and what was
@@ -296,16 +307,17 @@ async fn record_start(
     let request_id = start.context.request_id;
     let sealed = SealedContent::new(start.request, SecurityContext::of(start.identity))
         .map_err(|error| Refusal::from(failures::code(error.code(), request_id)))?;
-    let event = AuditEvent::RequestStart(RequestStart {
+    let event = AuditEvent::RequestStart(Box::new(RequestStart {
         context: start.context.clone(),
         pinned: Some(records::pinned(start.pinned)),
         asked: Some(records::asked(
             &start.plan.facts,
+            start.filters,
             form_of(&start.request.form),
         )),
         plan: Some(records::plan(&start.plan.facts)),
         sealed: Some(sealed),
-    });
+    }));
     components
         .audit
         .record(&event)

@@ -245,7 +245,7 @@ fn query_path(root: &Path, example: &[u8], program: PathBuf) -> QueryPath {
             models: Arc::clone(&registry) as _,
             registry,
             publication: publications as Arc<dyn CurrentPublication>,
-            compiler: Arc::new(SemanticCompiler),
+            compiler: Arc::new(SemanticCompiler::new()),
             executors: vec![Arc::new(executor(program, root))],
             receipts: Arc::new(ReceiptComponent::new(signer)),
             audit: Arc::new(audit),

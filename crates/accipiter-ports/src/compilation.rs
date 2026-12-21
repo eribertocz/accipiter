@@ -6,7 +6,7 @@ mod plan;
 
 use accipiter_contracts::documents::request::RequestForm;
 
-use crate::{ActiveModel, AdoptedPublication, Identity};
+use crate::{ActiveModel, AdoptedPublication, AskedFilter, Identity};
 
 pub use failure::{CompileDiagnostic, CompileFailure};
 pub use plan::{ColumnMeaning, CompiledPlan, PlanDocument, PlanFacts, ResultColumn};
@@ -37,4 +37,21 @@ pub trait Compiler: Send + Sync {
     /// [`CompileFailure::Rejected`] with every diagnostic of the compiler, in its order
     /// (REC-6.4, ERR-2.3); [`CompileFailure::Internal`] for any other failure (ERR-1.9).
     fn compile(&self, request: &CompileRequest<'_>) -> Result<CompiledPlan, CompileFailure>;
+
+    /// The members of `asked.filters` of `plan`, compiled for `request`: one per comparison of
+    /// its filters against values, in the compiler's order, with the values masked where the
+    /// comparison reads personal data (AUD-4.11, AUD-4.12). A compiler that lists no comparison,
+    /// such as a test double, keeps this default and gives none.
+    ///
+    /// # Errors
+    ///
+    /// [`CompileFailure::Internal`] when the comparisons or the values of `plan` cannot be read.
+    fn asked_filters(
+        &self,
+        request: &CompileRequest<'_>,
+        plan: &CompiledPlan,
+    ) -> Result<Vec<AskedFilter>, CompileFailure> {
+        let _ = (request, plan);
+        Ok(Vec::new())
+    }
 }

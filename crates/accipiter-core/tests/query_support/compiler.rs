@@ -5,8 +5,8 @@ use std::sync::Mutex;
 
 use accipiter_contracts::documents::request::RequestForm;
 use accipiter_ports::{
-    ColumnMeaning, CompileFailure, CompileRequest, CompiledPlan, Compiler, PlanDocument, PlanFacts,
-    PlanLimits, ResultColumn,
+    AskedFilter, ColumnMeaning, CompileFailure, CompileRequest, CompiledPlan, Compiler,
+    PlanDocument, PlanFacts, PlanLimits, ResultColumn,
 };
 
 use super::{PLAN_DOCUMENT, Pace};
@@ -42,7 +42,6 @@ impl Seen {
 }
 
 /// A compiler that gives one plan of the column `n`, or a set failure.
-#[derive(Default)]
 pub struct TestCompiler {
     pub failure: Mutex<Option<CompileFailure>>,
     /// Outcomes taken one per compilation, before `failure`: a failure, or none.
@@ -53,7 +52,25 @@ pub struct TestCompiler {
     /// Logical types of the column taken one per compilation, before `column_type`.
     pub column_types: Mutex<std::collections::VecDeque<serde_json::Value>>,
     pub data_source: Mutex<Option<String>>,
+    /// The members of `asked.filters` given for every plan, or a failure to read them.
+    pub asked_filters: Mutex<Result<Vec<AskedFilter>, CompileFailure>>,
     pub pace: Pace,
+}
+
+impl Default for TestCompiler {
+    fn default() -> Self {
+        Self {
+            failure: Mutex::default(),
+            sequence: Mutex::default(),
+            seen: Mutex::default(),
+            plan_limits: Mutex::default(),
+            column_type: Mutex::default(),
+            column_types: Mutex::default(),
+            data_source: Mutex::default(),
+            asked_filters: Mutex::new(Ok(Vec::new())),
+            pace: Pace::default(),
+        }
+    }
 }
 
 impl TestCompiler {
@@ -105,5 +122,13 @@ impl Compiler for TestCompiler {
                 dimensions: Vec::new(),
             },
         })
+    }
+
+    fn asked_filters(
+        &self,
+        _request: &CompileRequest<'_>,
+        _plan: &CompiledPlan,
+    ) -> Result<Vec<AskedFilter>, CompileFailure> {
+        self.asked_filters.lock().unwrap().clone()
     }
 }

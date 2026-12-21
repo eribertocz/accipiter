@@ -5,6 +5,7 @@
 
 mod error;
 mod event;
+mod filters;
 mod grouped;
 mod reading;
 mod sealed;
@@ -17,6 +18,7 @@ pub use event::{
     RecordedIdentity, RequestContext, RequestEnd, RequestStart, ResultSummary, SessionEnd, Status,
     SystemAction, SystemEvent,
 };
+pub use filters::{AskedFilter, FilterValue};
 pub use grouped::{GroupedRejection, RejectionOrigin, SecurityRecord};
 pub use reading::{
     AuditRange, AuditReadError, AuditReader, Discrepancy, DiscrepancyKind, MinePage, MineRequest,

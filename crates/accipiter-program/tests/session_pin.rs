@@ -407,7 +407,7 @@ fn query_path(
             models: Arc::clone(&registry) as _,
             registry,
             publication: Arc::clone(publications) as Arc<dyn CurrentPublication>,
-            compiler: Arc::new(SemanticCompiler),
+            compiler: Arc::new(SemanticCompiler::new()),
             executors: vec![Arc::new(executor)],
             receipts: Arc::new(ReceiptComponent::new(signer)),
             audit: Arc::new(audit),

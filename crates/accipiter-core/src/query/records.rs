@@ -6,8 +6,8 @@ use std::borrow::Cow;
 use accipiter_contracts::common::Lane;
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_ports::{
-    Asked, AuditEvent, Form, Identity, Pinned, Plan, PlanFacts, RecordedIdentity, RequestContext,
-    RequestEnd, Status,
+    Asked, AskedFilter, AuditEvent, Form, Identity, Pinned, Plan, PlanFacts, RecordedIdentity,
+    RequestContext, RequestEnd, Status,
 };
 
 use super::Received;
@@ -78,12 +78,14 @@ pub(super) fn pinned(facts: &PinnedFacts) -> Pinned {
     }
 }
 
-/// What was asked, by names only. `asked.filters` stays absent: its members need a function of
-/// the compiler, and Accipiter never parses the filter expression itself (PRI-5, AUD-4.1).
-pub(super) fn asked(facts: &PlanFacts, form: Form) -> Asked {
+/// What was asked: the metrics and dimensions by name, and `filters`, the members the compiler
+/// gave for the plan, already masked; Accipiter never parses the filter expression itself
+/// (PRI-5, AUD-4.11, AUD-4.12).
+pub(super) fn asked(facts: &PlanFacts, filters: &[AskedFilter], form: Form) -> Asked {
     Asked {
         metrics: facts.metrics.clone(),
         dimensions: facts.dimensions.clone(),
+        filters: filters.to_vec(),
         form,
     }
 }
