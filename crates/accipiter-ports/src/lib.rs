@@ -84,9 +84,8 @@ pub use publication::{
 pub use randomness::{Randomness, RandomnessError, SeededRandomness, SystemRandomness};
 pub use readiness::ReadinessProbe;
 pub use receipt::{
-    AuditLink, FingerprintFailure, InvalidReceipt, KeySetFailure, KeyStanding, ReceiptCheck,
-    ReceiptFacts, ReceiptFailure, ReceiptIssuer, ResultFingerprinter, ValidReceipt, VerifyFailure,
-    VerifyNotice,
+    FingerprintFailure, KeySetFailure, ReceiptFacts, ReceiptFailure, ReceiptIssuer,
+    ResultFingerprinter,
 };
 pub use request_id::{RequestIdError, generate_request_id};
 pub use request_status::{

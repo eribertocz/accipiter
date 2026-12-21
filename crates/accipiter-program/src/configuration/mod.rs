@@ -11,7 +11,6 @@ mod merged;
 mod mergus;
 mod problem;
 mod report;
-mod revocations;
 mod schema;
 mod sessions;
 mod settings;

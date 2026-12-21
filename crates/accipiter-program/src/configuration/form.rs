@@ -83,7 +83,6 @@ pub fn form_findings(table: &Table) -> Vec<Found> {
     limits::form_findings(table, &mut found);
     mergus::form_findings(table, &mut found);
     startup::form_findings(table, &mut found);
-    super::revocations::form_findings(table, &mut found);
     found
 }
 

@@ -32,7 +32,6 @@ use std::time::Duration;
 use accipiter_audit::{
     CONFIRM_TIMEOUT_MS, GROUP_COMMIT_MS, GROUP_MAX_RECORDS, GroupCommit, SealSettings,
 };
-use accipiter_receipt::Revocation;
 use accipiter_storage::places::{
     BucketName, ExpectedReplicas, LocalDeclaration, MaxBytes, PlaceDeclaration, PlaceLocation,
     S3Endpoint, StorageDeclaration, local_path_from_url,
@@ -65,8 +64,6 @@ pub struct StartupSettings {
     pub expected_replicas: ExpectedReplicas,
     /// `receipts.signing_key`: the secret of the receipt signing key (RCP-4.2, OPS-4.1a).
     pub receipt_key: SecretName,
-    /// `[[receipts.revoked]]`: the receipt keys revoked in the configuration (RCP-4.6a).
-    pub revocations: Vec<Revocation>,
     /// `business_time_zone` (REC-2.6).
     pub business_time_zone: String,
     /// `audit.retention_days`: the days the audit log is kept (RCP-2.8).
@@ -342,7 +339,6 @@ pub fn startup(table: &Table, s3: Option<&S3Endpoint>) -> Option<StartupSettings
         },
         expected_replicas: expected_replicas(table),
         receipt_key: secret(&text(table_at(table, "receipts")?, "signing_key")?)?,
-        revocations: super::revocations::revocations(table),
         business_time_zone: table.get("business_time_zone")?.as_str()?.to_owned(),
         audit_retention_days: retention_days(table_at(table, "audit")?.get("retention_days")?)?,
         audit_sealed_key: audit_secret(table, "sealed_key")?,

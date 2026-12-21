@@ -1,9 +1,10 @@
-//! The error codes that 0.1.0 to 0.6.0 emit (ERR-1.1, `spec/reference/error-codes.md`).
+//! The error codes that 0.1.0 to 0.5.0 emit (ERR-1.1, `spec/reference/error-codes.md`).
 //!
 //! Six types keep the codes apart (ENG-3.8):
 //!
-//! - [`ErrorCode`]: the codes a client may receive, each with its class (ERR-3, ERR-3.5) and
-//!   fixed message (ERR-1.5, ERR-1.10). Only these build an [`crate::failure::AccipiterError`].
+//! - [`ErrorCode`]: the codes a client may receive. Each has its class (ERR-3, ERR-3.5) and its
+//!   fixed message (ERR-1.5, ERR-1.10). Only these build an error document
+//!   ([`crate::failure::AccipiterError`]).
 //! - [`IdentityCause`]: the exact identity codes that only the audit log receives (IDN-11.4).
 //!   They have no message, and the client sees each of them as [`ErrorCode::IdnTokenInvalid`].
 //! - [`TicketCause`]: the exact causes of an invalid session ticket that only the audit log
@@ -166,8 +167,6 @@ client_codes! {
         "The model registration request is invalid.";
     RcpNotFound => "ACC_RCP_NOT_FOUND", NotFound,
         "The receipt does not exist.";
-    RcpMalformed => "ACC_RCP_MALFORMED", InvalidRequest,
-        "The receipt or the request about receipts is malformed.";
     RecRequestNotFound => "ACC_REC_REQUEST_NOT_FOUND", NotFound,
         "The request does not exist.";
     RecSessionConflict => "ACC_REC_SESSION_CONFLICT", InvalidRequest,
