@@ -332,7 +332,7 @@ fn aud_3_4_the_instant_is_utc_with_microseconds_from_the_injected_clock() {
 }
 
 #[test]
-fn aud_3_5_the_chain_follows_the_profile_of_0_3_0() {
+fn aud_3_5c_the_first_record_is_startup_and_hashes_are_sha256_hex() {
     let (store, log) = new_log();
     block_on(log.start()).unwrap();
     block_on(log.record(&start(1))).unwrap();
@@ -352,6 +352,8 @@ fn aud_3_5_the_chain_follows_the_profile_of_0_3_0() {
     );
     assert_eq!(records[0]["outcome"], serde_json::json!({ "status": "ok" }));
     let hash = records[1]["hash"].as_str().unwrap();
+    assert!(hash.starts_with("sha256:"));
+    assert_eq!(records[2]["prev_hash"].as_str(), Some(hash));
     assert_eq!(hash.len(), 71);
     assert!(
         hash.bytes()
