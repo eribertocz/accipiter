@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
 
-use super::{AskedFilter, SealedContent, SecurityRecord};
+use super::{AskedFilter, IssuerChange, SealedContent, SecurityRecord};
 use crate::{Identity, UserType};
 use accipiter_contracts::common::{Door, Lane};
 use accipiter_contracts::documents::audit_record::Purpose;
@@ -60,6 +60,12 @@ pub enum AuditEvent {
     AuditExpired {
         /// `asked.periods`: the UTC days removed, `YYYY-MM-DD`, ascending.
         periods: Vec<String>,
+    },
+    /// The `system` record of a change of the trusted issuers (AUD-3.6):
+    /// `asked.action = "issuers_changed"` and `asked.changes`, sorted by issuer `id`.
+    IssuersChanged {
+        /// `asked.changes`.
+        changes: Vec<IssuerChange>,
     },
 }
 

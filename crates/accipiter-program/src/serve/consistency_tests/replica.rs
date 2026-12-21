@@ -16,6 +16,7 @@ use std::time::Duration;
 use accipiter_audit::{AuditLog, MasterKey, Sealing};
 use accipiter_core::interfaces::{ActiveModels, AuditTrail, CurrentPublication, ReadinessProbe};
 use accipiter_core::{Clock, DataComponents, QueryPath, RequestPath, SystemClock};
+use accipiter_identity::ComparedIssuers;
 use accipiter_limits::Limits;
 use accipiter_ports::{ModelVersions, ObjectStore, TestClock};
 use accipiter_semantic::{DurableModelRegistry, SemanticCompiler};
@@ -147,7 +148,11 @@ impl Adoption {
             executors,
             receipts,
             audit,
-            audit_reader: crate::serve::audit::reader(inputs.places),
+            audit_reader: crate::serve::audit::reader(
+                inputs.places,
+                accipiter_audit::SealSettings::default().interval(),
+                Vec::new(),
+            ),
             kept_receipts: Arc::new(DurableReceipts::new(durable)),
             statuses: Arc::new(DurableRequestStatuses::new(durable)),
             sessions,
@@ -179,6 +184,7 @@ impl Replica {
         let places = open_places(&startup.storage, &secrets).await;
         let catalog = catalog(&mergus, &directory);
         let adoption = Adoption::first(places, catalog, &mergus, &startup, &injected).await;
+        let issuers = ComparedIssuers::of(&identity).unwrap();
         let inputs = DataInputs {
             startup: &startup,
             limits,
@@ -194,6 +200,7 @@ impl Replica {
                 environment: mergus.environment,
                 business_time_zone: startup.business_time_zone.clone(),
             },
+            issuers,
         };
         let data = adoption.data(inputs, catalog, &injected).await;
         let first_stages = Arc::new(RequestPath::new(

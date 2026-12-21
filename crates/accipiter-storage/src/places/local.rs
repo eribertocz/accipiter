@@ -244,6 +244,11 @@ impl LocalDirectory {
         Ok(found)
     }
 
+    /// Protects the file of `key` as OPS-2.11 states, once it is written.
+    pub(super) fn protect(&self, key: &ObjectKey) -> super::protection::SealProtection {
+        super::protection::protect(&self.path_of(key))
+    }
+
     fn path_of(&self, key: &ObjectKey) -> PathBuf {
         key.as_str()
             .split('/')

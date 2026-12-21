@@ -1,5 +1,6 @@
 //! The calls to the Windows security functions that read the owner and the discretionary access
-//! control list of a path: the one module of the workspace with `unsafe` code (ENG-3.1).
+//! control list of a path, and add to that list an entry that denies writing and deleting it:
+//! the one module of the workspace with `unsafe` code (ENG-3.1).
 
 use std::ffi::c_void;
 use std::fs::{File, OpenOptions};
@@ -10,13 +11,19 @@ use std::path::Path;
 use std::ptr::null_mut;
 
 use windows_sys::Win32::Foundation::{ERROR_SUCCESS, LocalFree};
-use windows_sys::Win32::Security::Authorization::{GetSecurityInfo, SE_FILE_OBJECT};
-use windows_sys::Win32::Security::{
-    ACE_HEADER, ACL, DACL_SECURITY_INFORMATION, EqualSid, GetAce, IsWellKnownSid,
-    OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, WinBuiltinAdministratorsSid,
-    WinLocalSystemSid,
+use windows_sys::Win32::Security::Authorization::{
+    DENY_ACCESS, EXPLICIT_ACCESS_W, GetSecurityInfo, NO_MULTIPLE_TRUSTEE, SE_FILE_OBJECT,
+    SetEntriesInAclW, SetSecurityInfo, TRUSTEE_IS_SID, TRUSTEE_IS_WELL_KNOWN_GROUP, TRUSTEE_W,
 };
-use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_BACKUP_SEMANTICS, READ_CONTROL};
+use windows_sys::Win32::Security::{
+    ACE_HEADER, ACL, CreateWellKnownSid, DACL_SECURITY_INFORMATION, EqualSid, GetAce,
+    IsWellKnownSid, NO_INHERITANCE, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
+    SECURITY_MAX_SID_SIZE, WinBuiltinAdministratorsSid, WinLocalSystemSid, WinWorldSid,
+};
+use windows_sys::Win32::Storage::FileSystem::{
+    DELETE, FILE_APPEND_DATA, FILE_FLAG_BACKUP_SEMANTICS, FILE_WRITE_ATTRIBUTES, FILE_WRITE_DATA,
+    FILE_WRITE_EA, READ_CONTROL, WRITE_DAC,
+};
 
 use crate::access_control_list::{
     AccessControlList, AllowedEntry, Entry, EntryLayout, MASK_OFFSET, OBJECT_FLAGS_OFFSET, Trustee,
@@ -36,6 +43,90 @@ pub(crate) fn read_access_control_list(path: &Path) -> io::Result<AccessControlL
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
         .open(path)?;
     SecurityDescriptor::of(&file)?.access_control_list()
+}
+
+/// The rights the entry of [`deny_writing_and_deleting`] denies: writing the data, the extended
+/// attributes and the attributes, appending, and deleting (OPS-2.11).
+const DENIED_RIGHTS: u32 =
+    FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_EA | FILE_WRITE_ATTRIBUTES | DELETE;
+
+/// Adds to the discretionary access control list of `path` an entry that denies everyone
+/// (`S-1-1-0`) writing and deleting it, after following symbolic links (OPS-2.11).
+pub(crate) fn deny_writing_and_deleting(path: &Path) -> io::Result<()> {
+    let file = OpenOptions::new()
+        .access_mode(READ_CONTROL | WRITE_DAC)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path)?;
+    let current = SecurityDescriptor::of(&file)?;
+    let mut everyone = everyone()?;
+    let entry = EXPLICIT_ACCESS_W {
+        grfAccessPermissions: DENIED_RIGHTS,
+        grfAccessMode: DENY_ACCESS,
+        grfInheritance: NO_INHERITANCE,
+        Trustee: TRUSTEE_W {
+            pMultipleTrustee: null_mut(),
+            MultipleTrusteeOperation: NO_MULTIPLE_TRUSTEE,
+            TrusteeForm: TRUSTEE_IS_SID,
+            TrusteeType: TRUSTEE_IS_WELL_KNOWN_GROUP,
+            ptstrName: everyone.as_mut_ptr().cast(),
+        },
+    };
+    let mut list: *mut ACL = null_mut();
+    // SAFETY: `entry` is one valid entry whose identifier lives in `everyone` for the whole
+    // call; the old list is the one inside `current`, alive for the call, or null; the out
+    // pointer points to a local pointer.
+    let status = unsafe { SetEntriesInAclW(1, &raw const entry, current.list, &raw mut list) };
+    if status != ERROR_SUCCESS {
+        return Err(system_error(status, "SetEntriesInAclW failed"));
+    }
+    // SAFETY: the handle belongs to `file`, open for `WRITE_DAC` and borrowed for the call;
+    // `list` is the list `SetEntriesInAclW` just allocated; only the discretionary list is set.
+    let status = unsafe {
+        SetSecurityInfo(
+            file.as_raw_handle(),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            null_mut(),
+            null_mut(),
+            list,
+            null_mut(),
+        )
+    };
+    // SAFETY: `list` was allocated by `SetEntriesInAclW` for this call only and is freed once,
+    // here, after its last use.
+    unsafe {
+        LocalFree(list.cast());
+    }
+    if status == ERROR_SUCCESS {
+        Ok(())
+    } else {
+        Err(system_error(status, "SetSecurityInfo failed"))
+    }
+}
+
+/// The security identifier of everyone, `S-1-1-0`, in a buffer of the largest size one takes.
+fn everyone() -> io::Result<[u8; SECURITY_MAX_SID_SIZE as usize]> {
+    let mut everyone = [0_u8; SECURITY_MAX_SID_SIZE as usize];
+    let mut size = SECURITY_MAX_SID_SIZE;
+    // SAFETY: `everyone` is a writable buffer of `size` bytes, the largest a security identifier
+    // takes; no domain is passed, as `WinWorldSid` needs none.
+    let created = unsafe {
+        CreateWellKnownSid(
+            WinWorldSid,
+            null_mut(),
+            everyone.as_mut_ptr().cast(),
+            &raw mut size,
+        )
+    };
+    if created == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(everyone)
+}
+
+/// The error of the status `status` of a security function named in `what`.
+fn system_error(status: u32, what: &'static str) -> io::Error {
+    i32::try_from(status).map_or_else(|_| io::Error::other(what), io::Error::from_raw_os_error)
 }
 
 /// The owner and the discretionary access control list of an open file, in the security
@@ -71,10 +162,7 @@ impl SecurityDescriptor {
             )
         };
         if status != ERROR_SUCCESS {
-            return Err(i32::try_from(status).map_or_else(
-                |_| io::Error::other("GetSecurityInfo failed"),
-                io::Error::from_raw_os_error,
-            ));
+            return Err(system_error(status, "GetSecurityInfo failed"));
         }
         Ok(Self {
             descriptor,

@@ -18,6 +18,8 @@ pub enum PlaceKind {
     Work,
     /// The local temporary disk: temporary directories of the executors and client spools.
     LocalTemporary,
+    /// The copy of the seals outside the computer, when declared (OPS-2.12).
+    SealsCopy,
 }
 
 impl PlaceKind {
@@ -29,6 +31,7 @@ impl PlaceKind {
             Self::Seals => "seals",
             Self::Work => "work",
             Self::LocalTemporary => "local_temp",
+            Self::SealsCopy => "seals_copy",
         }
     }
 }
@@ -218,6 +221,8 @@ pub struct StorageDeclaration {
     pub work: PlaceDeclaration,
     /// `[storage.local_temp]`: always a local directory.
     pub local_temporary: LocalDeclaration,
+    /// `[storage.seals_copy]`, the copy of the seals, when declared (OPS-2.12).
+    pub seals_copy: Option<PlaceDeclaration>,
 }
 
 /// A place that is always a local directory: `[storage.local_temp]`.

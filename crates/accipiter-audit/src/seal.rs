@@ -24,7 +24,7 @@ mod state;
 mod watch;
 
 pub(crate) use base64::decode as decode_base64;
-pub(crate) use document::{number_of, seals_prefix};
+pub(crate) use document::{number_of, seal_key, seals_prefix, timestamp_key, timestamp_of};
 pub use key::{SealKey, SealKeyRejected};
 pub use monitor::SealingMonitor;
 pub use public_key::{KeySetRejected, SealKeySet, publish_seal_key};
