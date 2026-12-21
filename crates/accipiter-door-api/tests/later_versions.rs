@@ -1,8 +1,7 @@
 //! Functions of later versions: the token, the checks in their order, the scopes, then 501
 //! (API-2.11, RDM-4.1, RDM-4.3, RDM-4.4). The functions the door serves (query, request status,
-//! receipt, description, the session routes, the administration of the model registry, the
-//! reads of the audit log and the verification of a receipt) answer whatever the version of the
-//! workspace says.
+//! receipt, description, the session routes, the administration of the model registry and the
+//! reads of the audit log) answer whatever the version of the workspace says.
 
 #![cfg(test)]
 
@@ -14,7 +13,7 @@ use axum::http::StatusCode;
 use common::*;
 
 /// The operations the door serves.
-const SERVED: [&str; 20] = [
+const SERVED: [&str; 19] = [
     "query",
     "openSession",
     "describeSession",
@@ -34,7 +33,6 @@ const SERVED: [&str; 20] = [
     "myQueries",
     "verifyAudit",
     "usage",
-    "verifyReceipt",
 ];
 
 #[test]
@@ -114,22 +112,25 @@ fn api_2_11_a_route_with_no_scope_needs_only_a_valid_token() {
 #[test]
 fn api_2_11_a_later_function_without_scopes_skips_no_step() {
     let door = Harness::start(Mode::Direct);
-    let reply = door.send(request("GET", "/v1/capabilities", &[], "x"));
+    let reply = door.send(request("POST", "/v1/receipts/verify", &[], ""));
     assert_eq!(reply.code(), "ACC_IDN_TOKEN_MISSING");
     let none = bearer(NO_SCOPE_TOKEN);
     let typed = [
         ("authorization", none.as_str()),
         ("content-type", "text/plain"),
     ];
-    let reply = door.send(request("GET", "/v1/capabilities", &typed, "x"));
+    let reply = door.send(request("POST", "/v1/receipts/verify", &typed, "x"));
     assert_eq!(reply.code(), "ACC_API_UNSUPPORTED_MEDIA_TYPE");
-    let plain = [("authorization", none.as_str())];
-    let reply = door.send(request("GET", "/v1/capabilities?x=1", &plain, ""));
+    let json = [
+        ("authorization", none.as_str()),
+        ("content-type", "application/json"),
+    ];
+    let reply = door.send(request("POST", "/v1/receipts/verify?x=1", &json, "{}"));
     assert_eq!(reply.code(), "ACC_API_UNKNOWN_PARAMETER");
-    let reply = door.send(request("GET", "/v1/capabilities", &plain, ""));
+    let reply = door.send(request("POST", "/v1/receipts/verify", &json, "{}"));
     assert_eq!(reply.status, StatusCode::NOT_IMPLEMENTED);
-    assert_eq!(reply.problem()["operation"], "capabilities");
-    assert_eq!(reply.problem()["available_in"], "0.8.0");
+    assert_eq!(reply.problem()["operation"], "verifyReceipt");
+    assert_eq!(reply.problem()["available_in"], "0.6.0");
 }
 
 #[test]

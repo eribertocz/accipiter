@@ -30,11 +30,11 @@ use accipiter_executor_duckdb::{
 };
 use accipiter_limits::{LaneLimits, Limits};
 use accipiter_ports::{ModelVersions, TimeZoneNames, TimeZonesUnavailable};
-use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner, record_revocations};
+use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner};
 use accipiter_semantic::{DurableModelRegistry, SecondApprover, SemanticCompiler};
 use accipiter_session::{AdoptionList, Publications};
 use accipiter_storage::places::{
-    AuditProtection, Place, Places, StorageCode, check_single_replica, probe_conditional_writes,
+    AuditProtection, Place, Places, check_single_replica, probe_conditional_writes,
 };
 use accipiter_storage::receipts::DurableReceipts;
 use accipiter_storage::requests::DurableRequestStatuses;
@@ -245,22 +245,16 @@ type Signers = (Arc<dyn ReceiptIssuer>, ReadKeys, Arc<ReplicaSealer>);
 /// The receipt component, the keys read so far, and the sealer of `audit`, which signs with
 /// `audit.seal_signing_key` (AUD-7.2), stores in the seals place (AUD-7.3), reports to the
 /// metrics (OPS-5.7) and runs from now (AUD-7.1). No two uses share a key (OPS-4.3a). The public
-/// seal key is written to the seals place first (AUD-8.3b). The revocations of
-/// `[[receipts.revoked]]` are written to the durable place, each only if absent, before the door
-/// listens (RCP-4.6a).
+/// seal key is written to the seals place first (AUD-8.3b).
 ///
 /// # Errors
 ///
-/// [`ServeFailure`] when a key cannot be read, two uses have the same key, or a revocation cannot
-/// be written.
+/// [`ServeFailure`] when a key cannot be read or two uses have the same key.
 async fn signers(
     inputs: &DataInputs<'_>,
     audit: &Arc<AuditLog<&'static Place, SystemClock>>,
 ) -> Result<Signers, ServeFailure> {
     let (receipts, mut keys) = receipts(inputs)?;
-    record_revocations(inputs.places.durable(), &inputs.startup.revocations)
-        .await
-        .map_err(|error| ServeFailure::Storage(StorageCode::Client(error.code())))?;
     let key = seal_key(inputs.secrets, &inputs.startup.seal_key, &mut keys)?;
     super::audit::publish_key(inputs.places, &key).await;
     let (seals, settings) = (inputs.places.seals(), inputs.startup.audit_seals);

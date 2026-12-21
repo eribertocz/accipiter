@@ -1,8 +1,7 @@
 //! The functions of a token that this version serves, rather than answering
 //! `ACC_NOT_YET_AVAILABLE` (API-2.11): the query, the status and the cancellation of a request,
 //! its receipt, the API description, the session routes, the administration of the model
-//! registry, from 0.5.0, the reads of the audit log and, from 0.6.0, the verification of a
-//! receipt.
+//! registry and, from 0.5.0, the reads of the audit log.
 
 use crate::route::{Method, Route};
 
@@ -47,8 +46,6 @@ pub(crate) enum ServedFunction {
     VerifyAudit,
     /// `GET /v1/usage` (AUD-8.5a).
     Usage,
-    /// `POST /v1/receipts/verify` (RCP-6.2a).
-    VerifyReceipt,
 }
 
 impl ServedFunction {
@@ -74,7 +71,6 @@ impl ServedFunction {
             (Method::Get, "/v1/audit/mine") => Some(Self::MyQueries),
             (Method::Post, "/v1/audit/verify") => Some(Self::VerifyAudit),
             (Method::Get, "/v1/usage") => Some(Self::Usage),
-            (Method::Post, "/v1/receipts/verify") => Some(Self::VerifyReceipt),
             _ => None,
         }
     }
