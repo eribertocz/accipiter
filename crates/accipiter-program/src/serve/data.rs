@@ -43,7 +43,7 @@ use accipiter_storage::requests::DurableRequestStatuses;
 use accipiter_storage::secrets::SecretsDirectory;
 use accipiter_storage::{PlatformDirectoryCheck, StoreReadiness};
 
-use super::issuers::record_issuer_changes;
+use super::issuers::{ClaimTime, record_issuer_changes};
 use super::keys::{RECEIPT_SIGNING_KEY, ReadKeys};
 use super::publication::{Adopter, AdoptionServices, AdoptionSource, Catalog};
 use super::secrets::{failure, seal_key};
@@ -304,7 +304,12 @@ async fn forwarded_audit(
     let sealing = audit_sealing(inputs.secrets, inputs.startup)?;
     let durable = inputs.places.durable();
     let audit = started_audit_with(durable, inputs.startup.audit_group_commit, sealing).await?;
-    record_issuer_changes(durable, audit.as_ref(), &inputs.issuers)
+    let (clock, wait) = (SystemClock::new(), SystemWait::new());
+    let time = ClaimTime {
+        clock: &clock,
+        wait: &wait,
+    };
+    record_issuer_changes(durable, audit.as_ref(), &inputs.issuers, time)
         .await
         .map_err(|_| ServeFailure::AuditUnavailable)?;
     let settings = inputs.startup.audit_forward.as_ref();

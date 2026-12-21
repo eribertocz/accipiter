@@ -1,24 +1,36 @@
 //! The record of the changes of the trusted issuers at start-up (AUD-3.6).
 //!
-//! The issuers last recorded are kept in the durable place at `identity/issuers.json`: their
-//! compared fields, the hash of those fields, and the `chain_id` and `seq` of the record that
-//! recorded them. At start-up a replica compares its issuers with them by that hash. On a
-//! difference it first replaces the file "only if unchanged" (OPS-2.3) with its issuers, without
-//! a record yet: that claim is what lets replicas that start together with the same issuers
-//! write one record between them, since the replica whose claim is rejected reads the file
-//! again and finds its issuers there. The claimer then writes the one `system` record
-//! `issuers_changed` and completes the file with the record's `chain_id` and `seq`. A record
-//! that cannot be written stops the start (AUD-1.2); the file is then put back as it was, so
-//! the next start records the change. With no file, every issuer is `added`.
+//! The issuers last recorded are kept in the durable place at `identity/issuers.json`
+//! ([`file`]). At start-up a replica compares its issuers with them by their hash. On a
+//! difference it first claims the change: it replaces the file "only if unchanged" (OPS-2.3)
+//! with its issuers and `claimed_at`, without `chain_id` and `seq`. A replica whose claim is
+//! rejected reads the file again; replicas that start together with the same issuers thus
+//! write one record between them. The claimer then writes the one `system` record
+//! `issuers_changed` and completes the file with the record's `chain_id` and `seq`.
+//!
+//! A start that finds a claim for its own hash waits for it while `claimed_at` is less than
+//! [`CLAIM_PATIENCE`] old by its clock, and after that takes it over and writes the record
+//! itself, so a change is never left without a record. A record that cannot be written stops
+//! the start (AUD-1.2); its claim is then taken over by a later start. With no file, every
+//! issuer is `added`. The clock and the waits come through their interfaces (ENG-4.2).
+
+mod file;
+
+use std::time::Duration;
 
 use accipiter_identity::ComparedIssuers;
 use accipiter_ports::{
-    AuditEvent, AuditTrail, ConditionalWrite, ObjectKey, ObjectStore, StoreError, Version,
+    AuditEvent, AuditTrail, AuditWait, Clock, ConditionalWrite, ObjectKey, ObjectStore, StoreError,
+    UtcTimestamp, Version,
 };
-use serde_json::{Map, Value};
+
+use file::IssuersFile;
 
 /// Where the issuers last recorded are kept in the durable place (AUD-3.6).
 const ISSUERS_FILE: &str = "identity/issuers.json";
+
+/// How long a start waits for a claim of its own hash before it takes it over (AUD-3.6).
+pub const CLAIM_PATIENCE: Duration = Duration::from_secs(60);
 
 /// The change of the issuers could not be compared, claimed or recorded: the start stops
 /// (AUD-1.2).
@@ -31,17 +43,44 @@ impl From<StoreError> for IssuersNotRecorded {
     }
 }
 
-/// What the file holds, as read.
-struct Recorded {
-    /// The hash of the compared fields.
-    hash: String,
-    /// The compared fields.
-    issuers: ComparedIssuers,
+/// The clock that dates and ages a claim, and the waits for a claim of another replica.
+#[derive(Clone, Copy)]
+pub struct ClaimTime<'a> {
+    /// The clock.
+    pub clock: &'a dyn Clock,
+    /// The waits.
+    pub wait: &'a dyn AuditWait,
+}
+
+/// What a start does with the file it found.
+enum Step {
+    /// Its issuers are recorded: nothing to write.
+    Done,
+    /// Another replica claimed its issuers: wait this long, then read again.
+    Wait(Duration),
+    /// Claim the change, or take the claim over.
+    Claim,
+}
+
+/// What a start does with `found`, for its issuers of hash `hash`, at `now`.
+fn step(found: Option<&IssuersFile>, hash: &str, now: UtcTimestamp) -> Step {
+    let Some(found) = found.filter(|found| found.hash() == hash) else {
+        return Step::Claim;
+    };
+    let Some(claimed_at) = found.claimed_at() else {
+        return Step::Done;
+    };
+    let nanoseconds = now.unix_nanoseconds() - claimed_at.unix_nanoseconds();
+    let age = Duration::from_nanos(u64::try_from(nanoseconds).unwrap_or(0));
+    CLAIM_PATIENCE
+        .checked_sub(age)
+        .filter(|left| !left.is_zero())
+        .map_or(Step::Claim, Step::Wait)
 }
 
 /// Compares `declared` with the issuers last recorded in `store` and, on a difference, writes
 /// one `system` record `issuers_changed` to `trail` (AUD-3.6). Nothing is written when another
-/// replica already holds `declared` in the file, recorded or about to be.
+/// replica recorded `declared`, or completes its claim within [`CLAIM_PATIENCE`].
 ///
 /// # Errors
 ///
@@ -51,97 +90,47 @@ pub async fn record_issuer_changes<S: ObjectStore>(
     store: &S,
     trail: &dyn AuditTrail,
     declared: &ComparedIssuers,
+    time: ClaimTime<'_>,
 ) -> Result<(), IssuersNotRecorded> {
     let key = ObjectKey::new(ISSUERS_FILE).ok_or(IssuersNotRecorded)?;
     let hash = declared.hash();
     loop {
         let found = store.read(&key).await?;
-        let previous = found
+        let file = found
             .as_ref()
-            .map(|object| read(&object.bytes))
-            .transpose()?;
-        if previous
-            .as_ref()
-            .is_some_and(|recorded| recorded.hash == hash)
-        {
-            return Ok(());
+            .map(|object| IssuersFile::read(&object.bytes));
+        let file = file.transpose()?;
+        let now = time.clock.now_utc();
+        match step(file.as_ref(), &hash, now) {
+            Step::Done => return Ok(()),
+            Step::Wait(left) => {
+                time.wait.wait(left).await;
+                continue;
+            }
+            Step::Claim => {}
         }
-        let claim = contents(&hash, declared, None)?;
+        let previous = file.map_or_else(ComparedIssuers::default, IssuersFile::last_recorded);
+        let claim = IssuersFile::claim(&hash, declared, &previous, now).bytes()?;
         let written = match &found {
             None => store.create(&key, claim).await?,
             Some(object) => store.update(&key, claim, &object.version).await?,
         };
-        let ConditionalWrite::Written(claimed) = written else {
-            continue;
-        };
-        let before = previous.map_or_else(ComparedIssuers::default, |recorded| recorded.issuers);
-        let event = AuditEvent::IssuersChanged {
-            changes: declared.changes(&before),
-        };
-        let Ok(position) = trail.record(&event).await else {
-            let restored = match found {
-                Some(object) => Ok(object.bytes),
-                None => contents(&before.hash(), &before, None),
+        if let ConditionalWrite::Written(claimed) = written {
+            let event = AuditEvent::IssuersChanged {
+                changes: declared.changes(&previous),
             };
-            if let Ok(restored) = restored {
-                let _ = store.update(&key, restored, &claimed).await;
-            }
-            return Err(IssuersNotRecorded);
-        };
-        let position = Some((position.chain_id.as_str(), position.seq.get()));
-        if let Ok(done) = contents(&hash, declared, position) {
-            complete(store, &key, done, &claimed).await;
+            let position = trail.record(&event).await.map_err(|_| IssuersNotRecorded)?;
+            let done = IssuersFile::recorded(&hash, declared, &position.chain_id, position.seq);
+            complete(store, &key, done.bytes()?, &claimed).await;
+            return Ok(());
         }
-        return Ok(());
     }
 }
 
-/// Completes the claim at `claimed` with `done`. The record is already written: a file left as
-/// the claim holds the same issuers, so a later start records nothing again.
+/// Completes the claim at `claimed` with `done`. The record is already written: a claim left
+/// uncompleted is taken over by a later start, which records the change once more.
 async fn complete<S: ObjectStore>(store: &S, key: &ObjectKey, done: Vec<u8>, claimed: &Version) {
     let _ = store.update(key, done, claimed).await;
-}
-
-/// The content of the file: the hash, the compared fields of `issuers`, and the position of
-/// their record when it is written.
-///
-/// # Errors
-///
-/// [`IssuersNotRecorded`] when it cannot be written as JSON.
-fn contents(
-    hash: &str,
-    issuers: &ComparedIssuers,
-    position: Option<(&str, u64)>,
-) -> Result<Vec<u8>, IssuersNotRecorded> {
-    let mut document = Map::new();
-    document.insert("hash".to_owned(), Value::from(hash));
-    let issuers = serde_json::to_value(issuers).map_err(|_| IssuersNotRecorded)?;
-    document.insert("issuers".to_owned(), issuers);
-    if let Some((chain_id, seq)) = position {
-        document.insert("chain_id".to_owned(), Value::from(chain_id));
-        document.insert("seq".to_owned(), Value::from(seq));
-    }
-    serde_json::to_vec(&document).map_err(|_| IssuersNotRecorded)
-}
-
-/// The hash and the issuers of the file `bytes`.
-///
-/// # Errors
-///
-/// [`IssuersNotRecorded`] when it does not hold them.
-fn read(bytes: &[u8]) -> Result<Recorded, IssuersNotRecorded> {
-    let mut document: Value = serde_json::from_slice(bytes).map_err(|_| IssuersNotRecorded)?;
-    let hash = document
-        .get("hash")
-        .and_then(Value::as_str)
-        .ok_or(IssuersNotRecorded)?
-        .to_owned();
-    let issuers = document
-        .get_mut("issuers")
-        .map(Value::take)
-        .ok_or(IssuersNotRecorded)?;
-    let issuers = serde_json::from_value(issuers).map_err(|_| IssuersNotRecorded)?;
-    Ok(Recorded { hash, issuers })
 }
 
 #[cfg(test)]
