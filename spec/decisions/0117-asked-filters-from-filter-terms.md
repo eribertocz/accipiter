@@ -13,7 +13,7 @@ inlined}`, pointing at the plan's bound parameters and never copying a value.
 
 ## Decision
 
-- 0.5.0 pins Menura 1.6.0 (RDM-5.3), and 0.6.0 keeps it. Amended 2026-12-21: both pin the patch 1.6.1 (tag `v1.6.1`, commit `ac7b6433`), which only fixes the packaging of the 1.6.0 release.
+- 0.5.0 pins Menura 1.6.0 (RDM-5.3), and 0.6.0 keeps it. Amended 2026-12-21: both pin the patch 1.6.2 (tag `v1.6.2`, commit `04a91693`); 1.6.1 and 1.6.2 only fix the packaging and signing of the 1.6.0 release, with no source change.
 - `asked.filters` copies the terms, in order, as `{fields, operator, values, inlined}`
   (AUD-4.11): `fields` without the prefix `field:`; `values` read from the plan's `parameters` at
   the term's positions. A literal written inline has no position and is never written.

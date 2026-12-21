@@ -87,8 +87,8 @@ published yet is not kept here: it is on the dependency board (`eribertocz/ornis
 |---|---|---|
 | 0.3.x | 1.2.2 (DuckDB 2.0.0) | Commit `d69708fd`, manifest contract 1.0.0 |
 | 0.4.0 | 1.5.0 (DuckDB 2.0.1) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 (`catalogs[].data_path`) |
-| 0.5.0 | 1.6.1, tag `v1.6.1`, commit `ac7b6433`, compiled-plan contract 1.5.0 (`filter_terms`, PLN-9) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 (`tables[].pii`, since contract 1.1.0) |
-| 0.6.0 | 1.6.1, tag `v1.6.1`, commit `ac7b6433` | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 |
+| 0.5.0 | 1.6.2, tag `v1.6.2`, commit `04a91693`, compiled-plan contract 1.5.0 (`filter_terms`, PLN-9) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 (`tables[].pii`, since contract 1.1.0) |
+| 0.6.0 | 1.6.2, tag `v1.6.2`, commit `04a91693` | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 |
 | 0.7.0 and later | Set when the version is planned | Set when the version is planned |
 
 What each version needs from them:
