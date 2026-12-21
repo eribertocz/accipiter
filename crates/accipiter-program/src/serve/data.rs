@@ -39,7 +39,7 @@ use accipiter_storage::places::{
 use accipiter_storage::receipts::DurableReceipts;
 use accipiter_storage::requests::DurableRequestStatuses;
 use accipiter_storage::secrets::SecretsDirectory;
-use accipiter_storage::{PlatformDirectoryCheck, StoreReadiness};
+use accipiter_storage::{OwnerDigestKey, PlatformDirectoryCheck, StoreReadiness};
 
 use super::keys::{RECEIPT_SIGNING_KEY, ReadKeys};
 use super::publication::{Adopter, AdoptionServices, AdoptionSource, Catalog};
@@ -157,8 +157,7 @@ pub async fn data_components(
         clock: Arc::clone(&clock),
     };
     let catalog = adopt_from(&mut inputs, services).await;
-    let (receipts, mut keys, sealer) = audit_tasks(&inputs, &audit).await?;
-    let owner_key = owner_digest_key(inputs.secrets, inputs.startup, &mut keys)?;
+    let (receipts, keys, sealer, owner_key) = audit_tasks(&inputs, &audit).await?;
     let time_zones = time_zones(&inputs, &clock).await;
     let (executors, workers) = executors(&inputs, &clock)?;
     let sources = SessionSources {
@@ -240,13 +239,20 @@ async fn audit_tasks(
     Ok(signers)
 }
 
-/// The receipt component, the keys read so far and the sealer of the audit log.
-type Signers = (Arc<dyn ReceiptIssuer>, ReadKeys, Arc<ReplicaSealer>);
+/// The receipt component, the keys read so far, the sealer of the audit log and the owner digest
+/// key.
+type Signers = (
+    Arc<dyn ReceiptIssuer>,
+    ReadKeys,
+    Arc<ReplicaSealer>,
+    OwnerDigestKey,
+);
 
 /// The receipt component, the keys read so far, and the sealer of `audit`, which signs with
 /// `audit.seal_signing_key` (AUD-7.2), stores in the seals place (AUD-7.3), reports to the
-/// metrics (OPS-5.7) and runs from now (AUD-7.1). No two uses share a key (OPS-4.3a). The public
-/// seal key is written to the seals place first (AUD-8.3b).
+/// metrics (OPS-5.7) and runs from now (AUD-7.1), and the owner digest key (OPS-2.14a). No two
+/// uses share a key (OPS-4.3a). The public seal key is written to the seals place first
+/// (AUD-8.3b).
 ///
 /// # Errors
 ///
@@ -262,7 +268,8 @@ async fn signers(
     let monitor = Arc::new(SealingMetrics);
     let sealer = Sealer::start(Arc::clone(audit), seals, key, settings, monitor)
         .map_err(|_| ServeFailure::AuditUnavailable)?;
-    Ok((receipts, keys, sealer))
+    let owner_key = owner_digest_key(inputs.secrets, inputs.startup, &mut keys)?;
+    Ok((receipts, keys, sealer, owner_key))
 }
 
 /// What the audit log seals with: the master key of `audit.sealed_key`, read from `secrets` as an

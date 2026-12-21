@@ -62,7 +62,7 @@ pub struct Shared<'a> {
 
 /// The configuration of a replica that listens on `address` with its local place at
 /// `local_temp`: the same text for both versions otherwise (ADM-2.9), but for the owner digest
-/// key that [`Replica::start`] adds to the current one.
+/// key that [`configuration_of`] adds to the current one.
 pub fn configuration(shared: &Shared<'_>, address: SocketAddr, local_temp: &Path) -> String {
     let catalog = format!("s3://{CATALOG_BUCKET}/{}/", shared.catalog_prefix);
     let local_temp = local_temp.to_string_lossy().replace('\\', "/");
@@ -92,6 +92,21 @@ pub fn configuration(shared: &Shared<'_>, address: SocketAddr, local_temp: &Path
         environment = shared.environment,
         endpoint = endpoint(),
     )
+}
+
+/// The configuration of the replica `name`: [`configuration`], with the owner digest key for
+/// every version but [`PREVIOUS`].
+fn configuration_of(
+    name: &str,
+    shared: &Shared<'_>,
+    address: SocketAddr,
+    local_temp: &Path,
+) -> String {
+    let mut text = configuration(shared, address, local_temp);
+    if name != PREVIOUS {
+        text.push_str(OWNER_DIGEST_KEY_TABLE);
+    }
+    text
 }
 
 #[cfg(unix)]
@@ -152,10 +167,7 @@ impl Replica {
     ) -> Self {
         let address = free_address();
         let local_temp = private_directory(&directory, "local_temp");
-        let mut text = configuration(shared, address, &local_temp);
-        if name != PREVIOUS {
-            text.push_str(OWNER_DIGEST_KEY_TABLE);
-        }
+        let text = configuration_of(name, shared, address, &local_temp);
         fs::write(directory.join("accipiter.toml"), text).unwrap();
         let (store, seals) = (
             super::stores::store_credentials(),

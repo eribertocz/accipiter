@@ -83,22 +83,7 @@ fn ops_1_2_another_replica_answers_for_what_a_killed_replica_recorded() {
         .parent()
         .unwrap()
         .to_path_buf();
-    let (mut child, address) = first_replica(&root);
-    let token = token(address, "analyst-1");
-    let (status, headers, _) = post(
-        address,
-        "/v1/query",
-        Some(&token),
-        &QUESTION.replace("FORMAT", "arrow"),
-    );
-    assert!(status.ends_with("200 OK"), "{status}");
-    let request_id = header(&headers, "accipiter-request-id").unwrap().to_owned();
-    let (status, _, opened) = post(address, "/v1/sessions", Some(&token), "{}");
-    assert!(status.ends_with("200 OK"), "{status}");
-    let opened: Value = serde_json::from_slice(&opened).unwrap();
-    let ticket = opened["ticket"].as_str().unwrap().to_owned();
-    child.kill().unwrap();
-    child.wait().unwrap();
+    let (request_id, ticket) = killed_after_a_query_and_a_session(&root);
     let local_temp = &configuration.startup.storage.local_temporary.path;
     let _ = std::fs::remove_dir_all(local_temp);
     std::fs::create_dir_all(local_temp).unwrap();
@@ -136,6 +121,28 @@ fn ops_1_2_another_replica_answers_for_what_a_killed_replica_recorded() {
     let forged = format!("{signed}.c2lnbmF0dXJl");
     assert_eq!(current(&forged), "ACC_SES_TICKET_INVALID");
     second.stop();
+}
+
+/// Starts the first replica over the places under `root`, asks it a question in `arrow` and
+/// opens a session, then kills it: the identifier of the request and the ticket of the session.
+fn killed_after_a_query_and_a_session(root: &Path) -> (String, String) {
+    let (mut child, address) = first_replica(root);
+    let token = token(address, "analyst-1");
+    let (status, headers, _) = post(
+        address,
+        "/v1/query",
+        Some(&token),
+        &QUESTION.replace("FORMAT", "arrow"),
+    );
+    assert!(status.ends_with("200 OK"), "{status}");
+    let request_id = header(&headers, "accipiter-request-id").unwrap().to_owned();
+    let (status, _, opened) = post(address, "/v1/sessions", Some(&token), "{}");
+    assert!(status.ends_with("200 OK"), "{status}");
+    let opened: Value = serde_json::from_slice(&opened).unwrap();
+    let ticket = opened["ticket"].as_str().unwrap().to_owned();
+    child.kill().unwrap();
+    child.wait().unwrap();
+    (request_id, ticket)
 }
 
 /// Starts [`replica_in_a_child_process`] in a child process of this test binary, over the places

@@ -89,6 +89,44 @@ fn first(batches: &[RecordBatch]) -> i64 {
     values.value(0)
 }
 
+/// A catalog of each supported form in `directory`, written by the fixtures with an invented
+/// table whose orders total 3 at the returned snapshot and 33 at a later one: its location, its
+/// metadata file, its data directory and that snapshot.
+fn catalogs(directory: &Path) -> [(String, PathBuf, PathBuf, u64); 2] {
+    let extensions = directory.join("fixture-extensions");
+    fs::create_dir_all(&extensions).unwrap();
+    let script = "CREATE TABLE lake.main.orders (id INTEGER, amount INTEGER); \
+                  INSERT INTO lake.main.orders VALUES (1, 1), (2, 2);";
+    let later = "INSERT INTO lake.main.orders VALUES (3, 30);";
+    let (local, local_data) = (
+        directory.join("gold.ducklake"),
+        directory.join("local-files"),
+    );
+    let (shared, shared_data) = (
+        directory.join("gold.sqlite"),
+        directory.join("shared-files"),
+    );
+    let local_snapshot = write_ducklake(&local, Some(&local_data), &extensions, script).unwrap();
+    write_ducklake(&local, Some(&local_data), &extensions, later).unwrap();
+    let shared_snapshot =
+        write_sqlite_ducklake(&shared, Some(&shared_data), &extensions, script).unwrap();
+    write_sqlite_ducklake(&shared, Some(&shared_data), &extensions, later).unwrap();
+    [
+        (
+            format!("ducklake:{}", local.to_string_lossy()),
+            local,
+            local_data,
+            local_snapshot,
+        ),
+        (
+            format!("ducklake:sqlite:{}", shared.to_string_lossy()),
+            shared,
+            shared_data,
+            shared_snapshot,
+        ),
+    ]
+}
+
 #[test]
 fn exd_2_4_case_30_a_catalog_of_each_form_written_by_the_duckdb_of_mergus_is_read() {
     let script = fs::read_to_string(workspace().join("scripts/ci/fetch_upstream.py")).unwrap();
@@ -102,25 +140,7 @@ fn exd_2_4_case_30_a_catalog_of_each_form_written_by_the_duckdb_of_mergus_is_rea
     let ours = fs::read_to_string(workspace().join("Cargo.lock")).unwrap();
     assert_eq!(duckdb_version(&lock), duckdb_version(&ours));
     let declaration = declaration("ducklake-mergus", 1, 100);
-    let directory = data_directory(&declaration);
-    let extensions = directory.join("fixture-extensions");
-    fs::create_dir_all(&extensions).unwrap();
-    let script = "CREATE TABLE lake.main.orders (id INTEGER, amount INTEGER); \
-                  INSERT INTO lake.main.orders VALUES (1, 1), (2, 2);";
-    let later = "INSERT INTO lake.main.orders VALUES (3, 30);";
-    let local = (
-        directory.join("gold.ducklake"),
-        directory.join("local-files"),
-    );
-    let shared = (
-        directory.join("gold.sqlite"),
-        directory.join("shared-files"),
-    );
-    let local_snapshot = write_ducklake(&local.0, Some(&local.1), &extensions, script).unwrap();
-    write_ducklake(&local.0, Some(&local.1), &extensions, later).unwrap();
-    let shared_snapshot =
-        write_sqlite_ducklake(&shared.0, Some(&shared.1), &extensions, script).unwrap();
-    write_sqlite_ducklake(&shared.0, Some(&shared.1), &extensions, later).unwrap();
+    let forms = catalogs(&data_directory(&declaration));
     let (pool, _) = pool_of(declaration);
     let total = plan(
         "SELECT CAST(sum(amount) AS BIGINT) AS total FROM gold.main.orders",
@@ -128,21 +148,9 @@ fn exd_2_4_case_30_a_catalog_of_each_form_written_by_the_duckdb_of_mergus_is_rea
         &["gold.main.orders"],
         serde_json::json!([]),
     );
-    let forms = [
-        (
-            format!("ducklake:{}", local.0.to_string_lossy()),
-            &local,
-            local_snapshot,
-        ),
-        (
-            format!("ducklake:sqlite:{}", shared.0.to_string_lossy()),
-            &shared,
-            shared_snapshot,
-        ),
-    ];
-    for (location, (metadata, data), snapshot) in forms {
+    for (location, metadata, data, snapshot) in forms {
         let context = Context {
-            publication: publication(vec![orders(&location, metadata, snapshot, data)]),
+            publication: publication(vec![orders(&location, &metadata, snapshot, &data)]),
             ..Context::default()
         };
         let batches = run_in(&pool, &total, &context).unwrap();

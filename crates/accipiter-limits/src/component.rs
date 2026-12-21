@@ -117,7 +117,7 @@ mod tests {
             .copied()
             .filter(|code| code.text().split('_').nth(1) == Some("LIM"))
             .collect();
-        assert!(!limit_codes.is_empty());
+        assert_ne!(limit_codes.len(), 0);
         for code in limit_codes {
             assert!(
                 !matches!(
