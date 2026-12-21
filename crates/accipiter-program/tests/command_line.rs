@@ -186,3 +186,19 @@ fn adm_2_12_serve_and_identity_explain_are_available_in_0_2_0() {
     );
     assert_eq!(explain.status, 2);
 }
+
+#[test]
+fn idn_1_4_no_command_manages_users_or_passwords_or_answers_with_a_token() {
+    for word in ["user", "users", "password", "token"] {
+        assert!(!COMMANDS.contains(word), "{word}");
+        for arguments in [&[word][..], &[word, "create"], &["admin", word, "create"]] {
+            let result = run(arguments);
+            assert_eq!(result.status, 2, "{arguments:?}");
+            assert!(
+                result.stdout.starts_with("ACC_ADM_USAGE_INVALID: "),
+                "{arguments:?}: {}",
+                result.stdout
+            );
+        }
+    }
+}

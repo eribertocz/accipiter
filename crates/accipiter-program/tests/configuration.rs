@@ -364,3 +364,28 @@ fn lim_1_1_every_general_limit_is_reported_when_missing() {
     assert_eq!(result.stdout, expected);
     assert_eq!(result.status, 1);
 }
+
+#[test]
+fn idn_1_4_no_configuration_key_holds_a_password_in_clear() {
+    let reference = include_str!("../../../spec/reference/configuration.md");
+    let (mut keys, mut in_block) = (0, false);
+    for line in reference.lines().map(str::trim) {
+        if line.starts_with("```") {
+            in_block = line == "```toml";
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=').filter(|_| in_block) else {
+            continue;
+        };
+        let key = key.trim().to_lowercase();
+        if ["password", "secret", "credential"]
+            .iter()
+            .any(|word| key.contains(word))
+        {
+            keys += 1;
+            let value = value.split('#').next().unwrap_or_default().trim();
+            assert!(value.starts_with("\"secret:"), "{key} = {value}");
+        }
+    }
+    assert!(keys > 0);
+}

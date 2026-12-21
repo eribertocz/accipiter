@@ -182,7 +182,7 @@ mod tests {
     }
 
     #[test]
-    fn adm_2_9_the_keys_of_the_mergus_catalog_are_required_in_0_3_0() {
+    fn adm_2_9c_the_keys_of_the_mergus_catalog_are_required_in_0_3_0() {
         let mut found = Vec::new();
         form_findings(&Table::new(), &mut found);
         assert_eq!(

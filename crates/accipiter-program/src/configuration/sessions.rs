@@ -159,10 +159,44 @@ mod tests {
     }
 
     #[test]
-    fn adm_2_9_the_signing_key_is_required() {
+    fn adm_2_9d_the_signing_key_is_required() {
         let (settings, found) = read("[sessions]\nallow_client_time_zone = true\n");
         assert_eq!(settings, None);
         assert_eq!(found, vec![(SIGNING_KEY.to_owned(), Problem::Required)]);
+    }
+
+    #[test]
+    fn adm_2_9d_the_keys_of_0_4_0_are_required_and_bounded() {
+        let (_, found) = read("[sessions]\nallow_client_time_zone = true\n");
+        assert_eq!(found, vec![(SIGNING_KEY.to_owned(), Problem::Required)]);
+        let cases = [
+            (
+                "max_duration_seconds = 86401\n",
+                "sessions.max_duration_seconds",
+            ),
+            (
+                "max_duration_seconds = 3600\ndefault_duration_seconds = 3601\n",
+                "sessions.default_duration_seconds",
+            ),
+            (
+                "[deployment]\nclosed_sessions_poll_seconds = 0\n",
+                "deployment.closed_sessions_poll_seconds",
+            ),
+            (
+                "[deployment]\nclosed_sessions_poll_seconds = -1\n",
+                "deployment.closed_sessions_poll_seconds",
+            ),
+        ];
+        for (keys, key) in cases {
+            let (settings, found) = read(&format!("{SESSION_KEYS}{keys}"));
+            assert_eq!(settings, None, "{keys}");
+            assert_eq!(found, vec![not_allowed(key)], "{keys}");
+        }
+        let text = format!(
+            "{SESSION_KEYS}max_duration_seconds = 86400\ndefault_duration_seconds = 86400\n\
+             [deployment]\nclosed_sessions_poll_seconds = 1\n"
+        );
+        assert_eq!(read(&text).1, Vec::new());
     }
 
     #[test]

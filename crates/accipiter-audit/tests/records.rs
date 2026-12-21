@@ -365,7 +365,7 @@ fn aud_3_5_the_chain_follows_the_profile_of_0_3_0() {
 }
 
 #[test]
-fn aud_3_5_the_outcome_has_its_status_and_a_code_exactly_when_not_ok() {
+fn aud_3_5c_the_outcome_has_its_status_and_a_code_exactly_when_not_ok() {
     let (store, log) = new_log();
     block_on(log.record(&AuditEvent::RequestEnd(end(1, Status::Ok)))).unwrap();
     let cancelled = Status::Cancelled {
@@ -395,7 +395,7 @@ fn aud_3_5_the_outcome_has_its_status_and_a_code_exactly_when_not_ok() {
 }
 
 #[test]
-fn aud_3_5_an_admin_record_carries_the_action_its_target_and_the_outcome() {
+fn aud_3_5a_an_admin_record_carries_the_action_its_target_and_the_outcome() {
     let (store, log) = new_log();
     let action = AdminAction {
         request_id: Some(request_id(3)),
@@ -431,7 +431,7 @@ fn aud_3_5_an_admin_record_carries_the_action_its_target_and_the_outcome() {
 }
 
 #[test]
-fn aud_3_5_an_admin_route_without_a_path_parameter_has_no_target() {
+fn aud_3_5a_an_admin_route_without_a_path_parameter_has_no_target() {
     let (store, log) = new_log();
     let action = AdminAction {
         request_id: Some(request_id(4)),
