@@ -42,12 +42,13 @@ mod storage;
 pub use audit::{
     AdminAction, Asked, AskedFilter, AuditError, AuditEvent, AuditRange, AuditRead, AuditReadError,
     AuditReader, AuditTrail, AuditWait, CancelledBy, Discrepancy, DiscrepancyKind, FilterValue,
-    Form, GroupedRejection, MinePage, MineRequest, OutcomeStatus, PAGE_LIMIT_DEFAULT,
-    PAGE_LIMIT_MAX, PageLimit, PageRequest, Pinned, Plan, ReadAction, RecordPosition,
-    RecordedIdentity, RecordedUser, RejectionOrigin, RequestContext, RequestEnd, RequestStart,
-    ResultSummary, SealedContent, SearchFilter, SearchPage, SearchRequest, SecurityContext,
-    SecurityRecord, SessionEnd, Status, SystemAction, SystemEvent, SystemWait, USAGE_DAYS_MAX,
-    UsageCounts, UsageDays, UsageEntry, UtcDay, Verification, parse_instant,
+    Form, GroupedRejection, IssuerChange, IssuerChangeKind, MinePage, MineRequest, OutcomeStatus,
+    PAGE_LIMIT_DEFAULT, PAGE_LIMIT_MAX, PageLimit, PageRequest, Pinned, Plan, ReadAction,
+    RecordPosition, RecordedIdentity, RecordedUser, RejectionOrigin, RequestContext, RequestEnd,
+    RequestStart, ResultSummary, ScopeChanges, SealedContent, SearchFilter, SearchPage,
+    SearchRequest, SecurityContext, SecurityRecord, SessionEnd, Status, SystemAction, SystemEvent,
+    SystemWait, USAGE_DAYS_MAX, UsageCounts, UsageDays, UsageEntry, UtcDay, Verification,
+    parse_instant,
 };
 pub use cancellation::Cancellation;
 pub use clock::{Clock, MonotonicInstant, SystemClock, TestClock, UtcTimestamp};
