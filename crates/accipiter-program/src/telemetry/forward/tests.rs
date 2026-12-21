@@ -218,6 +218,51 @@ fn aud_8_7_case_14_the_secret_is_the_authorization_header_and_nowhere_else() {
 }
 
 #[test]
+fn ops_5_6_forwarding_sends_otlp_logs_of_aud_8_7_to_its_own_endpoint_apart_from_telemetry() {
+    let general = Receiver::start(Behavior::Answering);
+    let receiver = Receiver::start(Behavior::Answering);
+    let (telemetry, _) = started(Some(&general.endpoint), Duration::from_secs(2));
+    let (store, time) = (Memory::default(), Time::new());
+    let log = tracing::dispatcher::with_default(telemetry.dispatch(), || {
+        crate::telemetry::tests::emit_a_request();
+        run(async {
+            let log = started_log(&store, &time, 6).await;
+            log.record(&rejection(1)).await.unwrap();
+            let (_, task) = forwarding(&log, &receiver, &time);
+            eventually(|| accepted(&receiver).len() == 2).await;
+            task.abort();
+            log
+        })
+    });
+    telemetry.flush();
+    assert!(
+        !general.on(LOGS_PATH).is_empty(),
+        "the telemetry has its own logs"
+    );
+    let forwarded = receiver.received();
+    assert!(forwarded.iter().all(|request| request.path == LOGS_PATH));
+    assert!(
+        forwarded
+            .iter()
+            .all(|request| request.content_type == "application/x-protobuf")
+    );
+    let sent = accepted(&receiver);
+    for (seq, sent) in (1..).zip(&sent) {
+        assert_eq!(sent.event_name, "accipiter.audit.record");
+        let record = stored_record(&store, &log, seq);
+        assert_eq!(Some(sent.body.clone()), search_json(&record));
+    }
+    for request in general.received() {
+        let body = String::from_utf8_lossy(&request.body);
+        assert!(!body.contains("accipiter.audit.record"), "{}", request.path);
+    }
+    for request in &forwarded {
+        let body = String::from_utf8_lossy(&request.body);
+        assert!(!body.contains("ACC_INTERNAL"), "no item of the telemetry");
+    }
+}
+
+#[test]
 fn aud_8_9_ops_5_7_case_9_and_12_the_receiver_stops_for_ten_minutes_and_accipiter_keeps_serving() {
     let receiver = Receiver::start(Behavior::Answering);
     run(async {
