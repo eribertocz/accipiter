@@ -56,7 +56,7 @@ use session_pin_support::{
 };
 
 /// The Menura commit of TEC-3.
-const MENURA_COMMIT: &str = "9ff29d35dc75c6195b22b4c25c879aec95a1d78f";
+const MENURA_COMMIT: &str = "ac7b64331bea9e92aafa5b6502ebe356db0563b5";
 /// The Mergus commit of TST-3.5.
 const MERGUS_COMMIT: &str = "c0279481571c0c95d87bc5159cd49ab878b48c78";
 /// The conformance model of the test.

@@ -17,7 +17,7 @@ use accipiter_ports::{
 };
 
 /// The Menura commit of TEC-3.
-const MENURA_COMMIT: &str = "9ff29d35dc75c6195b22b4c25c879aec95a1d78f";
+const MENURA_COMMIT: &str = "ac7b64331bea9e92aafa5b6502ebe356db0563b5";
 
 /// 2026-11-28T12:00:03.100000999Z, in nanoseconds since the Unix epoch.
 pub const NOW: i128 = 1_795_867_203_100_000_999;

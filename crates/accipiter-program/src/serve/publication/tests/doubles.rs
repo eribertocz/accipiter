@@ -21,7 +21,7 @@ use tracing::{Event, Metadata, Subscriber};
 use super::{POINTER_KEY, SCHEMA_KEY, START, STATE_KEY};
 
 const MERGUS_COMMIT: &str = "c0279481571c0c95d87bc5159cd49ab878b48c78";
-const MENURA_COMMIT: &str = "9ff29d35dc75c6195b22b4c25c879aec95a1d78f";
+const MENURA_COMMIT: &str = "ac7b64331bea9e92aafa5b6502ebe356db0563b5";
 
 /// The file `path` of the upstream `project`, or `None` when it is absent outside CI.
 fn upstream(project: &str, commit: &str, path: &str) -> Option<Vec<u8>> {
