@@ -224,9 +224,11 @@ jobs:
     needs: [changes, quick]
     # A pull request never runs the platforms: every step is skipped and the job ends at once
     # under its own name on a Linux runner, so it takes no macOS or Windows runner. They run on
-    # every push to `main` and in the release workflow (CIN-1.7).
+    # every push to `main` and in the release workflow (CIN-1.7). A run whose dependency cache is
+    # cold compiles every dependency, DuckDB included, for `build` and again for `clippy` on
+    # Windows: about 45 minutes there, so the limit leaves room for the tests.
     runs-on: ${{ needs.changes.outputs.platforms == 'true' && matrix.runner || 'ubuntu-24.04' }}
-    timeout-minutes: 60
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -288,6 +290,13 @@ jobs:
       - name: Build
         if: needs.changes.outputs.platforms == 'true'
         run: cargo build --locked
+      # Once the build succeeded, the dependency cache is saved at the end of the job even when
+      # a later step fails, so that the next run does not start cold again: `rust-cache` saves
+      # when the job succeeds or when `CACHE_ON_FAILURE` is `true`. It still saves only on
+      # `main` (CIN-1.8).
+      - name: Keep the dependency cache of a successful build
+        if: needs.changes.outputs.platforms == 'true'
+        run: echo "CACHE_ON_FAILURE=true" >> "$GITHUB_ENV"
       # The lints of `just lint` on Windows too, where the one module with `unsafe` code is
       # compiled (ENG-3.1, ENG-3.3); the Linux job never compiles it.
       - name: Lint
