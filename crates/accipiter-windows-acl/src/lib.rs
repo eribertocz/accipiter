@@ -4,6 +4,19 @@
 //! This is the one crate of the workspace allowed to use `unsafe` (ENG-3.1, decision 0064): the
 //! root denies it and only the module that calls the Windows security functions allows it. The
 //! crate holds code on Windows only; on every other target it is empty.
+//!
+//! On Windows, the secrets check asks whether an identity other than the owner may read a path:
+//!
+//! ```
+//! # #[cfg(windows)]
+//! # fn main() -> std::io::Result<()> {
+//! let readable = accipiter_windows_acl::is_readable_by_others(&std::env::temp_dir())?;
+//! # let _ = readable;
+//! # Ok(())
+//! # }
+//! # #[cfg(not(windows))]
+//! # fn main() {}
+//! ```
 
 #![deny(unsafe_code)]
 

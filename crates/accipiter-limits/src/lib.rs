@@ -7,6 +7,25 @@
 //!
 //! No decision here depends on roles, attributes or scopes: limits are not access control
 //! (LIM-1.4).
+//!
+//! A user of a lane is admitted while the window holds fewer requests than the maximum (LIM-4.2):
+//!
+//! ```
+//! use std::num::NonZeroU64;
+//!
+//! use accipiter_limits::RequestRate;
+//! use accipiter_ports::{Clock, IssuerId, Lane, LimitedUser, Subject, TestClock, UtcTimestamp};
+//!
+//! let rate = RequestRate::new(NonZeroU64::new(1).unwrap());
+//! let user = LimitedUser::new(
+//!     IssuerId::new("company".to_owned()).unwrap(),
+//!     Subject::new("analyst-1".to_owned()).unwrap(),
+//!     Lane::new("internal".to_owned()),
+//! );
+//! let clock = TestClock::new(UtcTimestamp::from_unix_nanoseconds(0));
+//! assert!(rate.admit(&user, clock.now_monotonic()).is_ok());
+//! assert!(rate.admit(&user, clock.now_monotonic()).is_err());
+//! ```
 
 #![forbid(unsafe_code)]
 

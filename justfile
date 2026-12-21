@@ -100,9 +100,10 @@ unsafe:
 size:
     @{{run}} size "python3 scripts/ci/check_size.py"
 
-# Rust tests and the unit tests of the checks. The upstream test data is fetched first.
+# Rust tests, the documentation examples, which every library crate has (CIN-1.12), and the unit
+# tests of the checks. The upstream test data is fetched first.
 test: ducklake upstream
-    @{{run}} test "cargo test --locked --all-targets" "python3 scripts/ci/tests/run_tests.py"
+    @{{run}} test "cargo test --locked --all-targets" "cargo test --locked --doc" "python3 scripts/ci/check_doc_examples.py" "python3 scripts/ci/tests/run_tests.py"
 
 # The upstream test data at the pinned commits, in `target/upstream/<project>/<commit>/`
 # (TST-3.5): the example manifests of Mergus and the conformance models of Menura. Without

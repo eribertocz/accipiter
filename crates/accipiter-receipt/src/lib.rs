@@ -12,6 +12,29 @@
 //!
 //! This crate does not yet verify a receipt: `receipt verify` arrives in 0.6.0, and until then
 //! `accipiter` reports it as not yet available.
+//!
+//! The fingerprint of a result does not depend on the order of its rows (RCP-3.2):
+//!
+//! ```
+//! use accipiter_receipt::fingerprint::{Column, FingerprintAccumulator, LogicalType, Value};
+//!
+//! let columns = [Column {
+//!     name: "region".to_owned(),
+//!     logical_type: LogicalType::Text,
+//!     nullable: false,
+//! }];
+//! let rows = [Value::Text("north".to_owned()), Value::Text("south".to_owned())];
+//! let mut forward = FingerprintAccumulator::new(&columns).unwrap();
+//! let mut backward = FingerprintAccumulator::new(&columns).unwrap();
+//! for row in &rows {
+//!     forward.add_row(std::slice::from_ref(row)).unwrap();
+//! }
+//! for row in rows.iter().rev() {
+//!     backward.add_row(std::slice::from_ref(row)).unwrap();
+//! }
+//! assert_eq!(forward.finish(), backward.finish());
+//! assert!(forward.finish().as_str().starts_with("acc-fp1:"));
+//! ```
 
 #![forbid(unsafe_code)]
 

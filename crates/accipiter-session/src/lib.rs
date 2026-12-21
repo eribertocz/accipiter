@@ -11,6 +11,16 @@
 //! which is replaced atomically (SES-6.5); [`AdoptionList`] keeps the list of adopted
 //! publications in the durable place and looks them up (SES-4.1, SES-6.6). Validating the active
 //! model against the catalog state is Menura's, through `accipiter-semantic` (ENG-1.4, SES-6.3).
+//!
+//! Until a publication is adopted, no publication is offered to the request path (SES-6.2):
+//!
+//! ```
+//! use accipiter_session::Publications;
+//!
+//! let publications = Publications::new();
+//! assert!(publications.offered().is_none());
+//! assert!(publications.manifest_id().is_none());
+//! ```
 
 #![forbid(unsafe_code)]
 
