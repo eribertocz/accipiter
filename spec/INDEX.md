@@ -131,7 +131,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | CFS-4 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-4.1, CFS-4.2, CFS-4.3, CFS-4.4, CFS-4.5, CFS-4.6, CFS-4.7, CFS-4.8 |
 | CFS-5 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-5.1, CFS-5.2 |
 | CFS-6 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-6.1, CFS-6.2, CFS-6.3 |
-| CIN-1 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-1.1, CIN-1.2, CIN-1.3, CIN-1.4, CIN-1.5, CIN-1.6, CIN-1.7, CIN-1.8, CIN-1.9, CIN-1.10, CIN-1.11, CIN-1.12 |
+| CIN-1 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-1.1, CIN-1.2, CIN-1.3, CIN-1.4, CIN-1.5, CIN-1.6, CIN-1.7, CIN-1.8, CIN-1.9, CIN-1.10, CIN-1.11, CIN-1.12, CIN-1.13 |
 | CIN-2 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-2.1, CIN-2.2, CIN-2.3, CIN-2.4, CIN-2.5, CIN-2.6 |
 | CIN-3 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-3.1, CIN-3.2, CIN-3.3, CIN-3.4, CIN-3.5, CIN-3.6 |
 | CIN-4 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-4.1, CIN-4.2, CIN-4.3, CIN-4.4, CIN-4.5, CIN-4.6, CIN-4.7 |
