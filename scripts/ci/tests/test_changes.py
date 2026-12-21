@@ -194,13 +194,27 @@ class DecisionTests(unittest.TestCase):
         self.assertNotIn("platforms", running)
         self.assertTrue(set(QUICK_CHECKS) <= running)
 
-    def cin_1_7_push_to_main_runs_platforms(self):
-        """Case 23 (CIN-1.7): the push to `main` of that change runs `platforms`."""
-        self.assertIn("platforms", decide(["crates/accipiter-core/src/lib.rs"], "push"))
+    def cin_1_13_push_to_main_runs_platforms_and_coverage(self):
+        """Cases 17 and 23: a push to `main` runs `platforms` and `coverage` of `ci.yml`; the
+        other checks of `ci.yml` do not run, those that compile Rust only write a missing
+        cache (case 25); the checks of the other workflows run."""
+        decided = changes.on_main("push", "refs/heads/main")
+        self.assertEqual(decided["platforms"], "true")
+        self.assertEqual(decided["coverage"], "true")
+        for check in ("lint", "test", "fidelity", "identity-providers", "object-storage"):
+            self.assertEqual(decided[check], "cache", check)
+        for check in ("format", "unsafe", "size", "dependencies", "dependency-graph"):
+            self.assertEqual(decided[check], "false", check)
+        for check in ("boundaries", "conformance", "error-registry", "openapi"):
+            self.assertEqual(decided[check], "true", check)
+        self.assertEqual(set(decided), EVERY_CHECK)
 
-    def cin_1_5_push_to_main_runs_every_check(self):
-        """Case 17: a push to `main` that changes only `spec/` runs every check."""
-        self.assertEqual(decide([SPECIFICATION_ONLY, "spec/INDEX.md"], "push"), EVERY_CHECK)
+    def cin_4_3_a_tag_and_other_branches_run_every_check(self):
+        """Case 27: the release workflow on a tag calls `ci.yml`, which then runs every check;
+        only a push to `main` follows CIN-1.13."""
+        self.assertIsNone(changes.on_main("push", "refs/tags/v0.6.0"))
+        self.assertIsNone(changes.on_main("pull_request", "refs/heads/main"))
+        self.assertEqual(decide([], "push"), EVERY_CHECK)
 
     def cin_1_5_schedule_runs_every_check(self):
         """A scheduled run runs every check."""
@@ -270,9 +284,20 @@ class OutputTests(unittest.TestCase):
                 return file.read()
 
     def cin_1_5_push_writes_every_check_true(self):
-        """A push writes `<check>=true` for every code check without reading the history."""
+        """A push of a tag writes `<check>=true` for every code check without reading the
+        history."""
         expected = "".join(f"{check}=true\n" for check in changes.CODE_CHECKS)
-        self.assertEqual(self.run_main({"GITHUB_EVENT_NAME": "push"}), expected)
+        environment = {"GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/tags/v0.6.0"}
+        self.assertEqual(self.run_main(environment), expected)
+
+    def cin_1_13_push_to_main_writes_true_false_or_cache(self):
+        """A push to `main` writes the decision of CIN-1.13, one line per code check."""
+        environment = {"GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/main"}
+        lines = self.run_main(environment).splitlines()
+        self.assertEqual([line.split("=")[0] for line in lines], list(changes.CODE_CHECKS))
+        self.assertIn("platforms=true", lines)
+        self.assertIn("test=cache", lines)
+        self.assertIn("format=false", lines)
 
     def cin_1_6_pull_request_writes_one_decision_per_check(self):
         """A pull request writes `true` for the checks that run and `false` for the others."""

@@ -196,6 +196,20 @@ class TestCompatibilityResults(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(document["checks"], {"test": "failure", "fidelity": "cancelled"})
 
+    def cin_5_1_jobs_of_the_called_ci_workflow_keep_their_own_names(self):
+        """In the release run, a job of `ci.yml` is named after the calling job too; its check
+        keeps the name of the job of `ci.yml`."""
+        jobs = [
+            job("checks / test"),
+            job("checks / platforms (macos-arm64)"),
+            job("checks / compatibility-results", None),
+            job("verify"),
+        ]
+        self.assertEqual(
+            results.fetch_checks("7", jobs_api(jobs)),
+            {"test": "success", "platforms (macos-arm64)": "success", "verify": "success"},
+        )
+
     def cin_5_2_jobs_are_read_page_by_page(self):
         """Every page of jobs of the run is read."""
         jobs = [job(f"job {number}") for number in range(150)]

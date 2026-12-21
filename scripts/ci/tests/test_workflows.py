@@ -1,6 +1,8 @@
 """Unit tests of the workflow checks: pins (CIN-1.3, continuous-integration.md case 3), superseded
 runs (CIN-1.4, cases 12 and 20), caches and time limits (CIN-1.8, cases 19 and 24)."""
+import pathlib
 import re
+import tempfile
 import unittest
 
 import check_workflows
@@ -42,6 +44,27 @@ class WorkflowPinTests(unittest.TestCase):
     def cin_1_3_action_pinned_by_full_hash_passes(self):
         """Actions referenced by a full 40-character hash pass, quoted or not."""
         self.assertEqual(check_workflows.violations(fixture("workflows", "full-hash")), [])
+
+    def cin_1_3_cin_4_3_a_job_calling_a_workflow_of_the_same_directory_passes(self):
+        """A job that calls `./.github/workflows/<file>` needs no hash and no time limit; a local
+        action in a step still fails."""
+        calling = (
+            "name: release\non:\n  push:\n    tags:\n      - \"v*\"\njobs:\n"
+            "  checks:\n    name: checks\n    uses: ./.github/workflows/ci.yml\n"
+        )
+        local_step = calling.replace(
+            "    uses: ./.github/workflows/ci.yml\n",
+            "    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n"
+            "      - uses: ./.github/actions/setup\n",
+        )
+        for text, expected in [
+            (calling, []),
+            (local_step, ["CIN-1.3: release.yml:12 uses ./.github/actions/setup, "
+                          "not pinned by a full commit hash"]),
+        ]:
+            with tempfile.TemporaryDirectory() as directory:
+                pathlib.Path(directory, "release.yml").write_text(text, encoding="utf-8")
+                self.assertEqual(check_workflows.violations(pathlib.Path(directory)), expected)
 
     def cin_1_3_real_workflows_pass(self):
         """Every workflow of this repository pins its actions by full hash."""
