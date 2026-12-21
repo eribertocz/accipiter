@@ -13,7 +13,7 @@ const PREVIOUS_RELEASE: &str = "ACCIPITER_TEST_PREVIOUS_RELEASE";
 const MERGUS_COMMIT: &str = "c0279481571c0c95d87bc5159cd49ab878b48c78";
 
 /// The Menura commit of TEC-3.
-const MENURA_COMMIT: &str = "7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b";
+const MENURA_COMMIT: &str = "9ff29d35dc75c6195b22b4c25c879aec95a1d78f";
 
 /// The Menura conformance model whose catalog documents, model and data the test uses.
 const MODEL: &str = "cat-state-valid-001";

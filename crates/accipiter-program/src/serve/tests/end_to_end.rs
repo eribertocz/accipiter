@@ -33,7 +33,7 @@ use super::{awaited, configuration};
 mod replicas;
 
 /// The Menura commit of TEC-3.
-const MENURA_COMMIT: &str = "7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b";
+const MENURA_COMMIT: &str = "9ff29d35dc75c6195b22b4c25c879aec95a1d78f";
 /// The conformance model.
 const MODEL: &str = "cat-state-valid-001";
 /// The session settings under which Menura fills the data of a case (Menura CS-4.2).
