@@ -417,13 +417,13 @@ pub fn context(number: u16) -> RequestContext {
 }
 
 pub fn start(number: u16) -> AuditEvent {
-    AuditEvent::RequestStart(RequestStart {
+    AuditEvent::RequestStart(Box::new(RequestStart {
         context: context(number),
         pinned: None,
         asked: None,
         plan: None,
         sealed: None,
-    })
+    }))
 }
 
 /// An invented request with a filter value and a session ticket.
@@ -440,13 +440,13 @@ pub fn request() -> accipiter_contracts::documents::request::Request {
 /// A start record of request `number` with its sealed content (AUD-3.2).
 pub fn sealed_start(number: u16) -> AuditEvent {
     let content = SealedContent::new(&request(), SecurityContext::of(&identity())).unwrap();
-    AuditEvent::RequestStart(RequestStart {
+    AuditEvent::RequestStart(Box::new(RequestStart {
         context: context(number),
         pinned: None,
         asked: None,
         plan: None,
         sealed: Some(content),
-    })
+    }))
 }
 
 /// Standard base64 with padding, decoded (RFC 4648, section 4).

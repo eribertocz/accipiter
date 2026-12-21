@@ -66,10 +66,10 @@ mod verify;
 mod writer;
 
 pub use accipiter_ports::{
-    AdminAction, Asked, AuditError, AuditEvent, AuditWait, CancelledBy, Form, GroupedRejection,
-    Pinned, Plan, RecordedIdentity, RejectionOrigin, RequestContext, RequestEnd, RequestStart,
-    ResultSummary, SealedContent, SecurityContext, SecurityRecord, SessionEnd, Status,
-    SystemAction, SystemEvent, SystemWait,
+    AdminAction, Asked, AskedFilter, AuditError, AuditEvent, AuditWait, CancelledBy, FilterValue,
+    Form, GroupedRejection, Pinned, Plan, RecordedIdentity, RejectionOrigin, RequestContext,
+    RequestEnd, RequestStart, ResultSummary, SealedContent, SecurityContext, SecurityRecord,
+    SessionEnd, Status, SystemAction, SystemEvent, SystemWait,
 };
 pub use confirmed::{ConfirmedRecord, chains, records_after, search_json};
 pub use expiry::{EXPIRY_INTERVAL, Expiry, ExpiryRound};

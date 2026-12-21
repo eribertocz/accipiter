@@ -178,7 +178,7 @@ pub async fn data_components(
         models: Arc::clone(&registry) as Arc<dyn ActiveModels>,
         registry,
         publication: Arc::clone(&inputs.publications) as Arc<dyn CurrentPublication>,
-        compiler: Arc::new(SemanticCompiler),
+        compiler: Arc::new(SemanticCompiler::new()),
         executors,
         receipts,
         kept_receipts: Arc::new(DurableReceipts::new(durable)),
