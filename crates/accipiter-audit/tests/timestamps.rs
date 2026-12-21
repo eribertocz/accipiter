@@ -202,7 +202,7 @@ fn aud_7_8_a_seal_older_than_24_hours_is_not_asked_again() {
     let bench = bench();
     bench.tsa_a.set(Behavior::Down);
     bench.seal_and_follow();
-    bench.places.advance(Duration::from_secs(24 * 60 * 60));
+    bench.places.advance(Duration::from_hours(24));
     bench.tsa_a.set(Behavior::Grant);
     assert!(bench.seal_and_follow().timestamps_complete);
     assert_eq!(

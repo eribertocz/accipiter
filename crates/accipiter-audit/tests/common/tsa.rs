@@ -344,7 +344,7 @@ pub fn stamps(store: &super::MemoryStore) -> Vec<String> {
         .stored()
         .into_iter()
         .map(|(key, _)| key.as_str().to_owned())
-        .filter(|key| key.ends_with(".tsr"))
+        .filter(|key| key.rsplit('.').next() == Some("tsr"))
         .collect()
 }
 

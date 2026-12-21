@@ -102,8 +102,8 @@ impl Bench {
     }
 }
 
-fn seal(kind: DiscrepancyKind, seal_seq: u64) -> Option<Discrepancy> {
-    Some(Discrepancy::Seal { kind, seal_seq })
+fn seal(kind: DiscrepancyKind, seal_seq: u64) -> Discrepancy {
+    Discrepancy::Seal { kind, seal_seq }
 }
 
 #[test]
@@ -154,7 +154,7 @@ fn ops_2_12_test_case_16_a_deleted_seal_is_reported_and_read_from_the_copy() {
     let verification = bench.verify(Duration::from_secs(60));
     assert_eq!(
         verification.discrepancy,
-        seal(DiscrepancyKind::SealCopyMissing, 2),
+        Some(seal(DiscrepancyKind::SealCopyMissing, 2)),
         "not seal_chaining: seal 3 still chains to seal 2, read from the copy"
     );
 }
@@ -174,7 +174,7 @@ fn ops_2_12_test_case_21_a_byte_changed_in_the_copy() {
     let verification = bench.verify(Duration::from_secs(60));
     assert_eq!(
         verification.discrepancy,
-        seal(DiscrepancyKind::SealCopyMismatch, 2)
+        Some(seal(DiscrepancyKind::SealCopyMismatch, 2))
     );
 }
 
@@ -188,6 +188,6 @@ fn ops_2_12_a_missing_copy_younger_than_one_interval_is_not_a_failure() {
     bench.places.advance(Duration::from_secs(61));
     assert_eq!(
         bench.verify(Duration::from_secs(60)).discrepancy,
-        seal(DiscrepancyKind::SealCopyMissing, 1)
+        Some(seal(DiscrepancyKind::SealCopyMissing, 1))
     );
 }
