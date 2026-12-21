@@ -95,3 +95,36 @@ pub struct CompiledPlan {
     /// What the request path reads.
     pub facts: PlanFacts,
 }
+
+/// One parameter of a plan, without its value (RCP-6.5a): the value is shown only when the
+/// parameter is tied to fields and metrics none of which is personal, and the compiler lists no
+/// such tie, so no value ever leaves the compiler (AUD-4.9).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlanParameter {
+    /// `position`, from 1.
+    pub position: u64,
+    /// `logical_type`, as the plan writes it.
+    pub logical_type: Value,
+}
+
+/// What the auditor and operator levels of a receipt show of a regenerated plan (RCP-6.4a,
+/// RCP-6.5a). Its `Debug` form shows nothing of it: it holds the SQL (ENG-3.10).
+#[derive(Clone, PartialEq)]
+pub struct PlanDetail {
+    /// `sql`.
+    pub sql: String,
+    /// `parameters`, by position.
+    pub parameters: Vec<PlanParameter>,
+    /// `lineage`, unchanged.
+    pub lineage: Value,
+    /// `explanation`, unchanged.
+    pub explanation: Value,
+    /// `warnings`, unchanged.
+    pub warnings: Value,
+}
+
+impl fmt::Debug for PlanDetail {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("PlanDetail(..)")
+    }
+}

@@ -5,8 +5,8 @@ use std::sync::Mutex;
 
 use accipiter_contracts::documents::request::RequestForm;
 use accipiter_ports::{
-    ColumnMeaning, CompileFailure, CompileRequest, CompiledPlan, Compiler, PlanDocument, PlanFacts,
-    PlanLimits, ResultColumn,
+    ColumnMeaning, CompileFailure, CompileRequest, CompiledPlan, Compiler, PlanDetail,
+    PlanDocument, PlanFacts, PlanLimits, PlanParameter, ResultColumn,
 };
 
 use super::{PLAN_DOCUMENT, Pace};
@@ -41,6 +41,20 @@ impl Seen {
     }
 }
 
+/// The producer of the plans of [`TestCompiler`].
+pub const PRODUCER: &str = "compiler 1.0.0";
+
+/// The SQL of the detail of every plan: it names no value.
+pub const DETAIL_SQL: &str = "SELECT count(*) AS n FROM sales.orders WHERE region = $1";
+
+/// The text `set`, or `default` when none is set.
+fn or(set: &Mutex<Option<String>>, default: &str) -> String {
+    set.lock()
+        .unwrap()
+        .clone()
+        .unwrap_or_else(|| default.to_owned())
+}
+
 /// A compiler that gives one plan of the column `n`, or a set failure.
 #[derive(Default)]
 pub struct TestCompiler {
@@ -53,6 +67,10 @@ pub struct TestCompiler {
     /// Logical types of the column taken one per compilation, before `column_type`.
     pub column_types: Mutex<std::collections::VecDeque<serde_json::Value>>,
     pub data_source: Mutex<Option<String>>,
+    /// The `plan_hash` of every plan, in place of 64 `a`.
+    pub plan_hash: Mutex<Option<String>>,
+    /// The producer of every plan, in place of `compiler 1.0.0`.
+    pub producer: Mutex<Option<String>>,
     pub pace: Pace,
 }
 
@@ -91,9 +109,9 @@ impl Compiler for TestCompiler {
                     nullable: false,
                 }],
                 limits: *self.plan_limits.lock().unwrap(),
-                plan_hash: "a".repeat(64),
+                plan_hash: or(&self.plan_hash, &"a".repeat(64)),
                 cache_key: "b".repeat(64),
-                producer: "compiler 1.0.0".to_owned(),
+                producer: or(&self.producer, PRODUCER),
                 warnings: vec!["WQRY-01".to_owned()],
                 tables_read: BTreeSet::from(["sales.orders".to_owned()]),
                 columns: vec![ColumnMeaning {
@@ -105,5 +123,27 @@ impl Compiler for TestCompiler {
                 dimensions: Vec::new(),
             },
         })
+    }
+
+    fn detail(&self, plan: &PlanDocument) -> Result<PlanDetail, CompileFailure> {
+        assert_eq!(plan.bytes(), PLAN_DOCUMENT);
+        Ok(Self::plan_detail())
+    }
+}
+
+impl TestCompiler {
+    /// The detail of every plan: one parameter, and the lineage, explanation and warnings of
+    /// the plan.
+    pub fn plan_detail() -> PlanDetail {
+        PlanDetail {
+            sql: DETAIL_SQL.to_owned(),
+            parameters: vec![PlanParameter {
+                position: 1,
+                logical_type: serde_json::json!({"kind": "string"}),
+            }],
+            lineage: serde_json::json!([{"output": "n", "model_inputs": ["sales.n"]}]),
+            explanation: serde_json::json!([{"stage": "plan", "decision": "count"}]),
+            warnings: serde_json::json!([{"code": "WQRY-01"}]),
+        }
     }
 }

@@ -225,7 +225,9 @@ fn query_path(root: &Path, example: &[u8], program: PathBuf) -> QueryPath {
     let data = fs::read_to_string(fixtures().join("data/isolation/data.sql")).unwrap();
     let (adoptions, publications) = lake::publish_and_adopt(root, places.durable(), &data, example);
     let registry = registry(places, &publications);
-    let sessions = sessions(places, &publications, adoptions, &registry);
+    let sessions = sessions(places, &publications, Arc::clone(&adoptions), &registry);
+    let versions = Arc::clone(&registry) as _;
+    let regeneration = crate::session_pin_support::regeneration(places, versions, adoptions);
     let sealing = Sealing::new(
         MasterKey::new([0x5a; 32]),
         Arc::new(SystemRandomness::new()),
@@ -250,6 +252,7 @@ fn query_path(root: &Path, example: &[u8], program: PathBuf) -> QueryPath {
             receipts: Arc::new(ReceiptComponent::new(signer)),
             audit: Arc::new(audit),
             audit_reader: crate::session_pin_support::audit_reader(places),
+            regeneration,
             kept_receipts: Arc::new(DurableReceipts::new(places.durable())),
             statuses: Arc::new(DurableRequestStatuses::new(places.durable())),
             sessions,

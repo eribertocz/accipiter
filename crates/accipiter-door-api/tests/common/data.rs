@@ -16,9 +16,9 @@ use accipiter_core::interfaces::{
     ColumnMeaning, CompileFailure, CompileRequest, CompiledPlan, Compiler, ConcurrencySlot,
     CurrentPublication, Execution, ExecutionFailure, ExecutionLimits, Executor, FingerprintFailure,
     KeptReceipts, KeySetFailure, LimitRejection, LimitedUser, ModelRegistryError, ModelVersion,
-    PlanDocument, PlanFacts, PlanLimits, PortFuture, PublicationState, ReceiptFacts,
-    ReceiptFailure, ReceiptIssuer, ReceiptOwner, RecordPosition, RequestLimits, ResultColumn,
-    ResultFingerprinter, StoreError,
+    PlanDetail, PlanDocument, PlanFacts, PlanLimits, PlanParameter, PortFuture, PublicationState,
+    ReceiptFacts, ReceiptFailure, ReceiptIssuer, ReceiptOwner, RecordPosition, RequestLimits,
+    ResultColumn, ResultFingerprinter, StoreError,
 };
 use accipiter_core::interfaces::{
     AuditLink, InvalidReceipt, KeyStanding, ReceiptCheck, ValidReceipt, VerifyFailure, VerifyNotice,
@@ -217,6 +217,19 @@ impl Compiler for TestCompiler {
             },
         })
     }
+
+    fn detail(&self, _plan: &PlanDocument) -> Result<PlanDetail, CompileFailure> {
+        Ok(PlanDetail {
+            sql: "SELECT count(*) AS n FROM sales.orders WHERE email = $1".to_owned(),
+            parameters: vec![PlanParameter {
+                position: 1,
+                logical_type: serde_json::json!({"kind": "string"}),
+            }],
+            lineage: serde_json::json!([{"output": "n"}]),
+            explanation: serde_json::json!([]),
+            warnings: serde_json::json!([]),
+        })
+    }
 }
 
 /// An audit log in memory.
@@ -278,6 +291,8 @@ pub const TEST_KID: &str = "test-receipt-key";
 pub struct TestReceipts {
     pub signed: AtomicBool,
     pub unavailable: AtomicBool,
+    /// The payload of each kept receipt, by its compact form.
+    pub payloads: Mutex<Vec<(String, serde_json::Map<String, serde_json::Value>)>>,
 }
 
 impl TestReceipts {
@@ -341,6 +356,18 @@ impl ReceiptIssuer for TestReceipts {
         };
         Box::pin(async move { outcome })
     }
+
+    fn payload(
+        &self,
+        receipt: &SignedReceipt,
+    ) -> Option<serde_json::Map<String, serde_json::Value>> {
+        self.payloads
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(kept, _)| kept == receipt.as_str())
+            .map(|(_, payload)| payload.clone())
+    }
 }
 
 /// The `receipt_id` of the receipts [`TestReceipts`] finds valid.
@@ -390,6 +417,19 @@ impl KeptReceipts for MemoryReceipts {
             .unwrap()
             .get(&request_id)
             .filter(|(kept_owner, _)| kept_owner == owner)
+            .map(|(_, receipt)| receipt.clone());
+        Box::pin(async move { Ok(found) })
+    }
+
+    fn find_any(
+        &self,
+        request_id: RequestId,
+    ) -> PortFuture<'_, Result<Option<SignedReceipt>, StoreError>> {
+        let found = self
+            .kept
+            .lock()
+            .unwrap()
+            .get(&request_id)
             .map(|(_, receipt)| receipt.clone());
         Box::pin(async move { Ok(found) })
     }
@@ -480,6 +520,7 @@ pub struct Data {
     pub dependency: Arc<TestDependency>,
     pub sessions: Arc<TestSessions>,
     pub reads: Arc<Reads>,
+    pub history: Arc<super::history::TestHistory>,
 }
 
 /// The one dependency of readiness of the test door; a test can make it unavailable (API-9.2).
@@ -522,6 +563,7 @@ impl Data {
             dependency: Arc::new(TestDependency(AtomicBool::new(true))),
             sessions: Arc::new(TestSessions::default()),
             reads: reads.clone(),
+            history: Arc::new(super::history::TestHistory::default()),
         };
         let publication = PublicationState::Adopted(publication());
         let components = DataComponents {
@@ -536,6 +578,7 @@ impl Data {
             audit: data.audit.clone(),
             audit_reader: data.reader.clone(),
             kept_receipts: data.kept.clone(),
+            regeneration: super::history::regeneration(&data.history),
             statuses: data.statuses.clone(),
             sessions: data.sessions.clone(),
             business_time_zone: "UTC".to_owned(),

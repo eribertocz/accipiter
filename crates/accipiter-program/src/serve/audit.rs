@@ -5,21 +5,57 @@
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
-use accipiter_audit::{AuditMonitor, AuditReading, Expiry, SealKey, SystemWait, publish_seal_key};
-use accipiter_core::SystemClock;
-use accipiter_core::interfaces::{AuditReader, AuditTrail};
-use accipiter_storage::places::Places;
+use accipiter_audit::{
+    AuditMonitor, AuditReading, Expiry, SealKey, Sealing, SystemWait, publish_seal_key,
+};
+use accipiter_core::interfaces::{AuditReader, AuditTrail, ModelVersions};
+use accipiter_core::{Regeneration, SystemClock};
+use accipiter_semantic::DurableModelRegistry;
+use accipiter_session::AdoptionList;
+use accipiter_storage::places::{Place, Places};
 
+use super::ServeFailure;
+use super::data::{DataInputs, audit_sealing};
+use super::publication::Catalog;
 use crate::telemetry::metrics::AuditMetrics;
 
+/// The reader of the audit log of a replica.
+pub(super) type ReplicaReader = AuditReading<&'static Place, &'static Place>;
+
 /// The reader of the audit log over the durable and seals places, which raises the alarm of a
-/// broken verification (AUD-8.3a).
-pub(super) fn reader(places: &'static Places) -> Arc<dyn AuditReader> {
-    Arc::new(AuditReading::new(
-        places.durable(),
-        places.seals(),
-        Arc::new(AuditMetrics),
-    ))
+/// broken verification (AUD-8.3a) and decrypts sealed parts with the master key of `sealing`
+/// for the detailed levels of a receipt and the comparison of two requests (AUD-5.3).
+pub(super) fn reader(places: &'static Places, sealing: Sealing) -> Arc<ReplicaReader> {
+    Arc::new(
+        AuditReading::new(places.durable(), places.seals(), Arc::new(AuditMetrics))
+            .with_sealing(sealing),
+    )
+}
+
+/// The reader of the audit log of `inputs`, and what the detailed levels of a receipt read: that
+/// reader, which decrypts with the master key `audit.sealed_key`, every version of `registry` and
+/// the list of adoptions read again from `catalog` (RCP-5.2a, AUD-5.3).
+///
+/// # Errors
+///
+/// [`ServeFailure::SecretInvalid`] when the master key cannot be read.
+pub(super) fn reading(
+    inputs: &DataInputs<'_>,
+    catalog: &'static Catalog,
+    registry: &Arc<DurableModelRegistry<&'static Place>>,
+) -> Result<(Arc<dyn AuditReader>, Regeneration), ServeFailure> {
+    let reader = reader(
+        inputs.places,
+        audit_sealing(inputs.secrets, inputs.startup)?,
+    );
+    let environment = inputs.sessions.environment.clone();
+    let durable = inputs.places.durable();
+    let regeneration = Regeneration {
+        history: Arc::clone(&reader) as _,
+        model_versions: Arc::clone(registry) as Arc<dyn ModelVersions>,
+        adoptions: Arc::new(AdoptionList::new(durable, catalog, environment)),
+    };
+    Ok((reader, regeneration))
 }
 
 /// Writes the public key of `key` to the seals place, only if absent (AUD-8.3b). A seals place

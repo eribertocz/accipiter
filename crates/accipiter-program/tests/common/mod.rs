@@ -333,3 +333,52 @@ pub fn audit_reader(
         std::sync::Arc::new(NoAuditAlarms),
     ))
 }
+
+/// No publication was adopted through the list of adoptions: these tests offer one directly.
+pub struct NoAdoptions;
+
+impl accipiter_core::interfaces::AdoptedPublications for NoAdoptions {
+    fn by_manifest_id<'a>(
+        &'a self,
+        _manifest_id: &'a accipiter_core::interfaces::ManifestId,
+    ) -> accipiter_core::interfaces::PortFuture<
+        'a,
+        Result<
+            Option<accipiter_core::interfaces::ListedPublication>,
+            accipiter_core::interfaces::AdoptionLookupError,
+        >,
+    > {
+        Box::pin(async { Ok(None) })
+    }
+
+    fn by_instant(
+        &self,
+        _at: accipiter_core::UtcTimestamp,
+    ) -> accipiter_core::interfaces::PortFuture<
+        '_,
+        Result<
+            Option<accipiter_core::interfaces::ListedPublication>,
+            accipiter_core::interfaces::AdoptionLookupError,
+        >,
+    > {
+        Box::pin(async { Ok(None) })
+    }
+}
+
+/// What the detailed levels of a receipt read over `places` (RCP-5.2a): the audit log, the
+/// model versions `model_versions`, and no list of adoptions.
+pub fn regeneration(
+    places: &'static accipiter_storage::places::Places,
+    model_versions: std::sync::Arc<dyn accipiter_core::interfaces::ModelVersions>,
+) -> accipiter_core::Regeneration {
+    let reader = accipiter_audit::AuditReading::new(
+        places.durable(),
+        places.seals(),
+        std::sync::Arc::new(NoAuditAlarms),
+    );
+    accipiter_core::Regeneration {
+        history: std::sync::Arc::new(reader),
+        model_versions,
+        adoptions: std::sync::Arc::new(NoAdoptions),
+    }
+}

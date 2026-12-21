@@ -349,6 +349,7 @@ fn query_path(model: &Path, program: PathBuf, root: &Path) -> QueryPath {
             clock: Arc::new(SystemClock::new()),
             limits: Arc::new(limits()),
             models: Arc::clone(&registry) as Arc<dyn accipiter_core::interfaces::ActiveModels>,
+            regeneration: common::regeneration(places, Arc::clone(&registry) as _),
             registry,
             publication: Arc::new(publication),
             compiler: Arc::new(SemanticCompiler),

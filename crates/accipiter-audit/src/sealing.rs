@@ -207,8 +207,8 @@ impl PeriodSealer<'_> {
 
 /// The clear content of the `sealed` member `sealed` of the record `<chain_id>:<seq>` named
 /// `record`, decrypted with `key`; `None` when it does not decrypt (AUD-5.2b). Only the repeat
-/// function decrypts (AUD-5.3); the tests of this crate check the encryption with it.
-#[cfg(test)]
+/// function, the regeneration of a receipt's detail and the comparison of two requests decrypt
+/// (AUD-5.3).
 pub(crate) fn open(key: &PeriodKey, sealed: &Value, record: &str) -> Option<Value> {
     let sealed = Sealed {
         nonce: sealed.get("nonce")?.as_str()?.to_owned(),

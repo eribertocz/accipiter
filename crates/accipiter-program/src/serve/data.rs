@@ -167,6 +167,7 @@ pub async fn data_components(
         time_zones,
         clock: Arc::clone(&clock),
     };
+    let (audit_reader, regeneration) = super::audit::reading(&inputs, catalog, &registry)?;
     let sessions = session_service(inputs.sessions, sources).await?;
     let components = DataComponents {
         clock: Arc::clone(&clock),
@@ -183,7 +184,8 @@ pub async fn data_components(
         business_time_zone: inputs.startup.business_time_zone.clone(),
         audit_retention_days: inputs.startup.audit_retention_days,
         readiness: readiness(Arc::clone(&audit) as _, durable, workers),
-        audit_reader: super::audit::reader(inputs.places),
+        audit_reader,
+        regeneration,
         audit,
     };
     Ok((components, sealer))

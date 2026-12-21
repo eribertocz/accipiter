@@ -1,11 +1,14 @@
 //! The compiler of the request path (`Compiler` of `accipiter-ports`): Menura's public `load`,
-//! `compile` and `describe` on the pinned model and publication (REC-6.1 to REC-6.3).
+//! `compile` and `describe` on the pinned model and publication (REC-6.1 to REC-6.3), and what the
+//! detailed levels of a receipt show of a plan (RCP-6.4a, RCP-6.5a).
 
+mod detail;
 mod documents;
 mod facts;
 
 use accipiter_ports::{
-    CompileDiagnostic, CompileFailure, CompileRequest, CompiledPlan, Compiler, PlanDocument,
+    CompileDiagnostic, CompileFailure, CompileRequest, CompiledPlan, Compiler, PlanDetail,
+    PlanDocument,
 };
 use menura_core::{
     CompileOptions, CompileResult, Diagnostic, LoadOptions, compile, load, plan_json,
@@ -45,6 +48,10 @@ impl Compiler for SemanticCompiler {
                     .collect(),
             }),
         }
+    }
+
+    fn detail(&self, plan: &PlanDocument) -> Result<PlanDetail, CompileFailure> {
+        detail::detail(plan)
     }
 }
 

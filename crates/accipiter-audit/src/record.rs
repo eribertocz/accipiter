@@ -78,6 +78,7 @@ pub(crate) fn body(event: &AuditEvent) -> Result<Map<String, Value>, AuditError>
         }
         AuditEvent::System(event) => system(event),
         AuditEvent::AuditRead(read) => audit_read(read),
+        AuditEvent::Alarm { alarm_type } => alarm(alarm_type, true),
         AuditEvent::AuditExpired { periods } => {
             let mut body = Map::new();
             insert(&mut body, "kind", &AuditKind::System)?;

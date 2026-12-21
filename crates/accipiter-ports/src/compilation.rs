@@ -9,7 +9,9 @@ use accipiter_contracts::documents::request::RequestForm;
 use crate::{ActiveModel, AdoptedPublication, Identity};
 
 pub use failure::{CompileDiagnostic, CompileFailure};
-pub use plan::{ColumnMeaning, CompiledPlan, PlanDocument, PlanFacts, ResultColumn};
+pub use plan::{
+    ColumnMeaning, CompiledPlan, PlanDetail, PlanDocument, PlanFacts, PlanParameter, ResultColumn,
+};
 
 /// What one compilation receives (REC-6.1, REC-6.2).
 #[derive(Debug, Clone, Copy)]
@@ -37,4 +39,13 @@ pub trait Compiler: Send + Sync {
     /// [`CompileFailure::Rejected`] with every diagnostic of the compiler, in its order
     /// (REC-6.4, ERR-2.3); [`CompileFailure::Internal`] for any other failure (ERR-1.9).
     fn compile(&self, request: &CompileRequest<'_>) -> Result<CompiledPlan, CompileFailure>;
+
+    /// What the auditor and operator levels of a receipt show of `plan`, a document this
+    /// compiler produced: its SQL, its parameters without their values, and its lineage,
+    /// explanation and warnings unchanged (RCP-6.4a, RCP-6.5a).
+    ///
+    /// # Errors
+    ///
+    /// [`CompileFailure::Internal`] when `plan` cannot be read.
+    fn detail(&self, plan: &PlanDocument) -> Result<PlanDetail, CompileFailure>;
 }

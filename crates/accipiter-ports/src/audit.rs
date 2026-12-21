@@ -6,6 +6,7 @@
 mod error;
 mod event;
 mod grouped;
+mod history;
 mod reading;
 mod sealed;
 mod trail;
@@ -18,6 +19,7 @@ pub use event::{
     SystemAction, SystemEvent,
 };
 pub use grouped::{GroupedRejection, RejectionOrigin, SecurityRecord};
+pub use history::{KeptRequest, RequestHistory};
 pub use reading::{
     AuditRange, AuditReadError, AuditReader, Discrepancy, DiscrepancyKind, MinePage, MineRequest,
     OutcomeStatus, PAGE_LIMIT_DEFAULT, PAGE_LIMIT_MAX, PageLimit, PageRequest, RecordedUser,

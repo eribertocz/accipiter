@@ -14,8 +14,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use accipiter_audit::{AuditLog, MasterKey, Sealing};
-use accipiter_core::interfaces::{ActiveModels, AuditTrail, CurrentPublication, ReadinessProbe};
-use accipiter_core::{Clock, DataComponents, QueryPath, RequestPath, SystemClock};
+use accipiter_core::interfaces::{
+    ActiveModels, AuditReader, AuditTrail, CurrentPublication, ReadinessProbe,
+};
+use accipiter_core::{Clock, DataComponents, QueryPath, Regeneration, RequestPath, SystemClock};
 use accipiter_limits::Limits;
 use accipiter_ports::{ModelVersions, ObjectStore, TestClock};
 use accipiter_semantic::{DurableModelRegistry, SemanticCompiler};
@@ -106,6 +108,28 @@ impl Adoption {
         }
     }
 
+    /// The reader of the audit log, with the master key of the tests, and what the detailed
+    /// levels of a receipt read, as `data_components` builds them (RCP-5.2a).
+    fn reading(
+        &self,
+        inputs: &DataInputs<'_>,
+        catalog: &'static Catalog,
+    ) -> (Arc<dyn AuditReader>, Regeneration) {
+        let sealing = Sealing::new(
+            MasterKey::new([0x5a; 32]),
+            Arc::new(accipiter_core::SystemRandomness::new()),
+        );
+        let reader = crate::serve::audit::reader(inputs.places, sealing);
+        let environment = inputs.sessions.environment.clone();
+        let durable = inputs.places.durable();
+        let regeneration = Regeneration {
+            history: Arc::clone(&reader) as _,
+            model_versions: Arc::clone(&self.registry) as Arc<dyn ModelVersions>,
+            adoptions: Arc::new(AdoptionList::new(durable, catalog, environment)),
+        };
+        (reader, regeneration)
+    }
+
     /// The components of the data request path over `inputs`, in the order of
     /// `data_components` after the first adoption.
     async fn data(
@@ -136,6 +160,7 @@ impl Adoption {
             clock: Arc::clone(clock),
         };
         let (lane, startup) = (inputs.limits, inputs.startup);
+        let (audit_reader, regeneration) = self.reading(&inputs, catalog);
         let sessions = session_service(inputs.sessions, sources).await.unwrap();
         DataComponents {
             clock: Arc::clone(clock),
@@ -147,7 +172,8 @@ impl Adoption {
             executors,
             receipts,
             audit,
-            audit_reader: crate::serve::audit::reader(inputs.places),
+            audit_reader,
+            regeneration,
             kept_receipts: Arc::new(DurableReceipts::new(durable)),
             statuses: Arc::new(DurableRequestStatuses::new(durable)),
             sessions,
