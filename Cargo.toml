@@ -72,5 +72,13 @@ string_slice = "deny"
 
 # Integer overflow panics in release builds as in debug builds, instead of wrapping silently
 # (audit of 2026-12-14, F-11).
+[profile.dev]
+debug = "line-tables-only"
+debug-assertions = true
+overflow-checks = true
+
+[profile.dev.package.libduckdb-sys]
+debug = false
+
 [profile.release]
 overflow-checks = true
