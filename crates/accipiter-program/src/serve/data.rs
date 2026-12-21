@@ -146,11 +146,7 @@ pub async fn data_components(
     let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
     let durable = inputs.places.durable();
     let audit = forwarded_audit(&inputs).await?;
-    let registry = Arc::new(DurableModelRegistry::new(
-        durable,
-        Arc::clone(&clock),
-        second_approver(inputs.startup),
-    ));
+    let registry = model_registry(&inputs, &clock);
     let services = AdoptionServices {
         models: Arc::clone(&registry) as Arc<dyn ActiveModels>,
         audit: Arc::clone(&audit) as Arc<dyn AuditTrail>,
@@ -425,6 +421,19 @@ pub(super) fn receipts(
     drop(signing_key);
     let signer = ReceiptSigner::new(key, inputs.places.durable(), SystemClock::new());
     Ok((Arc::new(ReceiptComponent::new(signer)), keys))
+}
+
+/// The model registry over the durable place of `inputs`, with the second approver its
+/// configuration declares (ADM-3).
+fn model_registry(
+    inputs: &DataInputs<'_>,
+    clock: &Arc<dyn Clock>,
+) -> Arc<DurableModelRegistry<&'static Place>> {
+    Arc::new(DurableModelRegistry::new(
+        inputs.places.durable(),
+        Arc::clone(clock),
+        second_approver(inputs.startup),
+    ))
 }
 
 /// Whether a model needs a second approver, as the configuration declares it (ADM-3).
