@@ -137,9 +137,11 @@ contracts: ducklake
 fingerprint-reference:
     @{{run}} fingerprint-reference "python3 scripts/fingerprint_reference.py"
 
-# Structure of the specification: index, examples, template, size, references, coverage (CNV).
-spec-structure:
-    @{{run}} spec-structure "python3 scripts/build_index.py --check" "python3 scripts/check_examples.py" "python3 scripts/ci/check_spec_structure.py"
+# Structure of the specification: index, examples, template, size, references, coverage, the size
+# of a rule (CNV-2.4) and no mark to verify in a delivered rule (CNV-2.5). With `--release`, the
+# rules of the workspace version count as delivered too (CIN-4.2).
+spec-structure *mode:
+    @{{run}} spec-structure "python3 scripts/build_index.py --check" "python3 scripts/check_examples.py" "python3 scripts/ci/check_spec_structure.py {{mode}}"
 
 # Engines, protocols, the clock and randomness stay in their crates (ENG-1.5, ENG-1.6, ENG-4.2).
 boundaries:
