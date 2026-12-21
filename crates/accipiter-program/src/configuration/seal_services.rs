@@ -141,6 +141,15 @@ mod tests {
 
     const ENTRY: &str = "[[audit.timestamps]]\nname = \"tsa-a\"\nurl = \"https://tsa-a.test.example/tsr\"\ncertificate = \"secret:tsa_a\"\n";
 
+    /// A `file:///<absolute path>` URL on this platform (OPS-2.8): Windows paths start with a drive.
+    fn local_url(path: &str) -> String {
+        if cfg!(windows) {
+            format!("file:///C:{path}")
+        } else {
+            format!("file://{path}")
+        }
+    }
+
     #[test]
     fn ops_2_12_the_copy_is_a_place_with_its_own_credentials_only_on_object_storage() {
         let findings = |text: &str| {
@@ -148,9 +157,9 @@ mod tests {
             findings(&text.parse().unwrap(), &mut found);
             found
         };
-        let local =
-            "[storage.seals_copy]\nurl = \"file:///mnt/backup/seals\"\nmax_bytes = \"20GB\"\n";
-        assert_eq!(findings(local), []);
+        let copy_url = format!("url = \"{}\"\n", local_url("/mnt/backup/seals"));
+        let local = format!("[storage.seals_copy]\n{copy_url}max_bytes = \"20GB\"\n");
+        assert_eq!(findings(&local), []);
         let table: Table = local.parse().unwrap();
         let copy = seals_copy(table_at(&table, "storage").unwrap()).unwrap();
         assert!(matches!(
@@ -172,7 +181,7 @@ mod tests {
             )]
         );
         assert_eq!(
-            findings("[storage.seals_copy]\nurl = \"file:///mnt/backup/seals\"\n"),
+            findings(&format!("[storage.seals_copy]\n{copy_url}")),
             [("storage.seals_copy.max_bytes".to_owned(), Problem::Required)]
         );
         assert_eq!(findings(""), []);
