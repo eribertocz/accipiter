@@ -33,6 +33,7 @@ CODE_CHECKS = (
     "unsafe",
     "size",
     "test",
+    "coverage",
     "dependencies",
     "dependency-graph",
     "boundaries",

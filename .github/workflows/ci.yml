@@ -40,6 +40,7 @@ env:
   # `rust-toolchain.toml`.
   JUST_VERSION: 1.59.0
   CARGO_DENY_VERSION: 0.22.2
+  CARGO_LLVM_COV_VERSION: 0.9.4
 
 defaults:
   run:
@@ -62,6 +63,7 @@ jobs:
       unsafe: ${{ steps.decide.outputs.unsafe }}
       size: ${{ steps.decide.outputs.size }}
       test: ${{ steps.decide.outputs.test }}
+      coverage: ${{ steps.decide.outputs.coverage }}
       dependencies: ${{ steps.decide.outputs.dependencies }}
       dependency-graph: ${{ steps.decide.outputs.dependency-graph }}
       fidelity: ${{ steps.decide.outputs.fidelity }}
@@ -218,6 +220,48 @@ jobs:
       - name: Run the check
         if: needs.changes.outputs[matrix.check] == 'true'
         run: just "${{ matrix.check }}"
+
+  # The line coverage of each crate against its floor in `coverage-floors.toml`, on every pull
+  # request that changes code and on every push to `main` (CIN-1.11). `cargo-llvm-cov` builds the
+  # workspace instrumented in a build directory of its own, DuckDB included, so its dependency
+  # cache is its own.
+  coverage:
+    name: coverage
+    needs: changes
+    if: needs.changes.outputs.coverage == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain and its LLVM tools
+        run: |
+          cargo --version
+          rustup component add llvm-tools
+      - name: Cache the tools
+        id: tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/just
+            ~/.cargo/bin/cargo-llvm-cov
+          key: tools-${{ runner.os }}-${{ runner.arch }}-just-${{ env.JUST_VERSION }}-llvm-cov-${{ env.CARGO_LLVM_COV_VERSION }}-${{ hashFiles('rust-toolchain.toml') }}
+      - name: Install just and cargo-llvm-cov
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: cargo install --locked "just@${JUST_VERSION}" "cargo-llvm-cov@${CARGO_LLVM_COV_VERSION}"
+      # The compiled third-party dependencies and the cargo registry, never the crates of the
+      # workspace, keyed by the job, the platform, `rust-toolchain.toml` and `Cargo.lock`. Only
+      # `main` writes the cache; a pull request only reads it (CIN-1.8). The tools are cached apart.
+      - name: Cache the compiled dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: coverage
+          cache-bin: "false"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Run the check
+        run: just coverage
 
   platforms:
     name: platforms (${{ matrix.platform }})
@@ -491,7 +535,7 @@ jobs:
   # conclusions of the jobs of this run through the REST API.
   compatibility-results:
     name: compatibility-results
-    needs: [quick, checks, platforms, identity-providers, object-storage]
+    needs: [quick, checks, coverage, platforms, identity-providers, object-storage]
     if: always() && github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 15

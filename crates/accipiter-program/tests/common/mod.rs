@@ -130,18 +130,29 @@ pub fn copy_executable(source: &Path, destination: &Path) {
     std::fs::copy(source, destination).expect("the executable is copied");
 }
 
-/// Run `program` with `arguments`, in `directory`, with only the variables of `environment`.
+/// The variable by which `cargo-llvm-cov` tells an instrumented binary where to write its
+/// profile, an absolute path (CIN-1.11). It is the one variable a run keeps beside those of its
+/// environment, so that a measured run writes nothing in its working directory.
+const PROFILE_FILE: &str = "LLVM_PROFILE_FILE";
+
+/// Run `program` with `arguments`, in `directory`, with only the variables of `environment`
+/// and, when the coverage check measures the run, [`PROFILE_FILE`].
 pub fn run_program(
     program: &Path,
     directory: &Path,
     arguments: &[&str],
     environment: &[(&str, &str)],
 ) -> Run {
-    let output = Command::new(program)
+    let mut command = Command::new(program);
+    command
         .args(arguments)
         .current_dir(directory)
         .env_clear()
-        .envs(environment.iter().copied())
+        .envs(environment.iter().copied());
+    if let Some(profile) = std::env::var_os(PROFILE_FILE) {
+        command.env(PROFILE_FILE, profile);
+    }
+    let output = command
         .stdin(Stdio::null())
         .output()
         .expect("the binary runs");

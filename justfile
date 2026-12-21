@@ -105,6 +105,12 @@ size:
 test: ducklake upstream
     @{{run}} test "cargo test --locked --all-targets" "cargo test --locked --doc" "python3 scripts/ci/check_doc_examples.py" "python3 scripts/ci/tests/run_tests.py"
 
+# The line coverage of each crate against its floor in `coverage-floors.toml` (CIN-1.11), measured
+# by `cargo-llvm-cov` over the tests of `test`. Needs `cargo-llvm-cov` and the `llvm-tools`
+# component of the toolchain.
+coverage: ducklake upstream
+    @{{run}} coverage "cargo llvm-cov --locked --workspace --all-targets --json --summary-only --output-path target/coverage.json" "python3 scripts/ci/check_coverage.py target/coverage.json"
+
 # The upstream test data at the pinned commits, in `target/upstream/<project>/<commit>/`
 # (TST-3.5): the example manifests of Mergus and the conformance models of Menura. Without
 # network access it prints one skip line, or fails when `CI` is set.

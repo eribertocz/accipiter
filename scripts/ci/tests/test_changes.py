@@ -25,6 +25,7 @@ CODE_CHECK_JOBS = {
     "ci.yml": {
         "quick": QUICK_CHECKS,
         "checks": ["dependencies", "dependency-graph", "fidelity"],
+        "coverage": ["coverage"],
         "platforms": ["platforms"],
         "identity-providers": ["identity-providers"],
         "object-storage": ["object-storage"],
