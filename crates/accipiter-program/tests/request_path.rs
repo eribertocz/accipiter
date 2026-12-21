@@ -52,7 +52,7 @@ use arrow::compute::cast;
 use arrow::datatypes::DataType;
 
 /// The Menura commit of TEC-3.
-const MENURA_COMMIT: &str = "ac7b64331bea9e92aafa5b6502ebe356db0563b5";
+const MENURA_COMMIT: &str = "04a916933bbbce2856a49359893b8e0d786353f8";
 /// The conformance model of the test.
 const MODEL: &str = "cat-state-valid-001";
 /// The session settings under which Menura fills the data of a case (Menura CS-4.2).
