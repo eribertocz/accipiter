@@ -51,7 +51,7 @@ lock file of the repository is the source of truth.
 | MCP door | `rmcp` | 3.x | MCP project (official SDK) | Yes, with a risk (TEC-3.3) |
 | DuckDB | `duckdb` (without default features; `bundled`, `icu`, `parquet`), from the `duckdb/duckdb-rs` repository (TEC-2.4, decision 0076); from 0.4.0 also the `ducklake` extension binary that the DuckDB project signs for that DuckDB version, pinned by SHA-256 per platform (EXD-2.4, decision 0096) | The one Menura pins (1.20001.0, DuckDB 2.0.1, for Menura 1.5.0), at the commit of that release | DuckDB project | Yes |
 | ClickHouse | `clickhouse` | 0.15 | ClickHouse | Yes |
-| Semantic compiler | `menura-core` | 1.6.1 (git tag `v1.6.1`, commit `ac7b64331bea9e92aafa5b6502ebe356db0563b5`) | Own project; not on crates.io (TEC-2.4) | — |
+| Semantic compiler | `menura-core` | 1.6.2 (git tag `v1.6.2`, commit `04a916933bbbce2856a49359893b8e0d786353f8`) | Own project; not on crates.io (TEC-2.4) | — |
 | In-memory cache | `moka` | 0.12 | moka-rs organization; used by crates.io | Yes, by wide use |
 | Observability | `tracing` | 0.1 | Tokio project | Yes |
 | HTTP server and client | `hyper`, `hyper-util`, `http` | 1.x, 0.1, 1.x | Hyperium project | Yes |

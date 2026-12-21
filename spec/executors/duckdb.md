@@ -87,7 +87,7 @@ practice, per query.
 
 ## EXD-8 Fidelity
 
-- **EXD-8.1.** The Menura conformance cases that have an expected result MUST run through this complete executor (processes, channel, conversion of parameters and of types). Every result MUST match the expected one. They are the cases under `conformance/cases/` of the Menura repository at the commit Accipiter pins (TEC-3: `ac7b64331bea9e92aafa5b6502ebe356db0563b5`, tag `v1.6.1`) whose `expect.outcome` is `plan` or `runtime_error` and that carry `expect.rows`, with the models and data of `conformance/models/` (Menura CS-1, CS-2). They are fetched at that commit, never copied into Accipiter (TST-3.5).
+- **EXD-8.1.** The Menura conformance cases that have an expected result MUST run through this complete executor (processes, channel, conversion of parameters and of types). Every result MUST match the expected one. They are the cases under `conformance/cases/` of the Menura repository at the commit Accipiter pins (TEC-3: `04a916933bbbce2856a49359893b8e0d786353f8`, tag `v1.6.2`) whose `expect.outcome` is `plan` or `runtime_error` and that carry `expect.rows`, with the models and data of `conformance/models/` (Menura CS-1, CS-2). They are fetched at that commit, never copied into Accipiter (TST-3.5).
 - **EXD-8.2.** That test is repeated on every change of version of Menura, of DuckDB or of the Rust client.
 
 ## Fields, configuration and codes
