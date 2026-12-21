@@ -4,10 +4,10 @@
 use super::*;
 
 /// The longest a test waits for something it started itself: a start, an answer or a stop. It
-/// is the time limit of the CI job that runs the tests (`timeout-minutes: 60` of `platforms` in
+/// is the time limit of the CI job that runs the tests (`timeout-minutes: 120` of `platforms` in
 /// `.github/workflows/ci.yml`), so a slow runner never ends a test with a failure before the job
 /// itself would stop (CIN-3.3).
-pub(super) const PATIENCE: Duration = Duration::from_hours(1);
+pub(super) const PATIENCE: Duration = Duration::from_hours(2);
 
 /// How often a wait that goes on writes what it waits for, so that the log of a job stopped at
 /// its time limit names it.
