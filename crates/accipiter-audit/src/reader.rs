@@ -1,12 +1,13 @@
-//! The audit log as its readers read it (AUD-8): search, "my queries", usage statistics and
-//! verification, over the durable place and the seals place. The core writes the `audit_read`
-//! record of each read before it calls the reader (AUD-2.4).
+//! The audit log as its readers read it (AUD-8): search, "my queries", usage statistics,
+//! verification and the start record a receipt names (RCP-6.2a), over the durable place and the
+//! seals place. The core writes the `audit_read` record of each read before it calls the reader
+//! (AUD-2.4).
 
 use std::sync::Arc;
 
 use accipiter_ports::{
-    AuditRange, AuditReadError, AuditReader, MinePage, MineRequest, ObjectStore, PortFuture,
-    SearchPage, SearchRequest, UsageCounts, UsageDays, Verification,
+    AuditLink, AuditRange, AuditReadError, AuditReader, MinePage, MineRequest, ObjectStore,
+    PortFuture, SearchPage, SearchRequest, UsageCounts, UsageDays, Verification,
 };
 
 use crate::monitor::AuditMonitor;
@@ -80,6 +81,18 @@ impl<D: ObjectStore, S: ObjectStore> AuditReader for AuditReading<D, S> {
         range: &'a AuditRange,
     ) -> PortFuture<'a, Result<Verification, AuditReadError>> {
         Box::pin(self.verified(range))
+    }
+
+    fn is_kept_start<'a>(
+        &'a self,
+        request_id: &'a str,
+        link: &'a AuditLink,
+    ) -> PortFuture<'a, Result<bool, AuditReadError>> {
+        Box::pin(async move {
+            crate::kept_start::is_kept_start(&self.durable, request_id, link)
+                .await
+                .map_err(|_| AuditReadError::Unavailable)
+        })
     }
 }
 

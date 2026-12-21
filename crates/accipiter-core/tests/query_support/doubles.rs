@@ -22,6 +22,7 @@ use accipiter_ports::{
     CancelledBy, FoundStatus, Ownership, RequestOwner, RequestStatus, RequestStatuses,
 };
 use accipiter_ports::{DroppedScope, GroupedRejection, Scope, SecurityEvent};
+use accipiter_ports::{InvalidReceipt, ReceiptCheck, VerifyFailure};
 use arrow::array::{Array, Int64Array, RecordBatch};
 use arrow::datatypes::DataType;
 
@@ -338,6 +339,8 @@ pub struct TestReceipts {
     pub keys_unavailable: AtomicBool,
     pub issued: Mutex<Vec<ReceiptFacts>>,
     pub pace: Pace,
+    /// What [`ReceiptIssuer::verify`] finds of any receipt but `malformed`.
+    pub check: Mutex<Option<ReceiptCheck>>,
 }
 
 impl ReceiptIssuer for TestReceipts {
@@ -377,6 +380,18 @@ impl ReceiptIssuer for TestReceipts {
             Err(KeySetFailure::Storage(StoreError::Unavailable))
         } else {
             Ok(KEY_SET.to_owned())
+        };
+        Box::pin(async move { outcome })
+    }
+
+    fn verify<'a>(
+        &'a self,
+        receipt: &'a str,
+    ) -> PortFuture<'a, Result<ReceiptCheck, VerifyFailure>> {
+        let outcome = match (receipt, self.check.lock().unwrap().clone()) {
+            ("malformed", _) => Err(VerifyFailure::Malformed),
+            (_, Some(check)) => Ok(check),
+            (_, None) => Ok(ReceiptCheck::Invalid(InvalidReceipt::UnknownKey)),
         };
         Box::pin(async move { outcome })
     }

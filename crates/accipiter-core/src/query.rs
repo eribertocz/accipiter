@@ -17,7 +17,8 @@
 //! (ADM-1.2). So do the session routes ([`QueryPath::session`]), each with its one end record
 //! (AUD-2.5). So does the document of the receipt keys ([`QueryPath::receipt_keys`], RCP-4.3).
 //! So does every read of the audit log ([`QueryPath::read_audit`]), recorded before it is
-//! delivered (AUD-2.4).
+//! delivered (AUD-2.4), and the verification of a receipt ([`QueryPath::verify_receipt`],
+//! RCP-6.2a).
 
 mod administration;
 mod admission;
@@ -29,6 +30,7 @@ mod kept;
 mod pinning;
 mod progress;
 mod readiness;
+mod receipt_verification;
 mod records;
 mod sessions;
 mod status;
@@ -52,6 +54,7 @@ use timings::{Stage, StageTimings};
 pub use administration::{AdminAnswer, AdminReceived, ModelOperation};
 pub use audit_reading::{AuditCaller, AuditReadAnswer, AuditReadRequest};
 pub use readiness::{READINESS_INTERVAL, ReadinessWatch};
+pub use receipt_verification::ReceiptVerdict;
 pub use sessions::SessionReceived;
 pub use status::{CancelAnswer, STATUS_RETENTION};
 pub use stream::{ResultItem, ResultStream};

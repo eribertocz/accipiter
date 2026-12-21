@@ -38,6 +38,8 @@ pub enum Problem {
     TelemetryHttpsRequired,
     /// `audit.forward.otlp_endpoint` is an HTTP address outside development mode (AUD-8.7).
     AuditForwardHttpsRequired,
+    /// A `[[receipts.revoked]]` entry names the key of `receipts.signing_key` (RCP-4.6b).
+    RevokesSigningKey,
     /// A constraint of the identity settings (IDN-2, IDN-12).
     Identity(ConfigurationProblem),
     /// A constraint of the settings of the API door (API-2, IDN-11.2).
@@ -65,6 +67,7 @@ impl Problem {
             Self::TelemetryHttpsRequired | Self::AuditForwardHttpsRequired => {
                 "HTTPS required".to_owned()
             }
+            Self::RevokesSigningKey => "revokes the signing key".to_owned(),
             Self::Identity(problem) => problem.message().to_owned(),
             Self::Door(problem) => problem.message().to_owned(),
         }
@@ -81,6 +84,7 @@ impl Problem {
             Self::LoopbackRequired => "IDN-12.4",
             Self::TelemetryHttpsRequired => "OPS-5.1",
             Self::AuditForwardHttpsRequired => "AUD-8.7",
+            Self::RevokesSigningKey => "RCP-4.6b",
             Self::Identity(problem) => problem.rule(),
             Self::Door(problem) => problem.rule(),
             Self::WrongType(_) | Self::Required => "ADM-2.9",
