@@ -2,16 +2,17 @@
 //! that made the request only (API-4.2, ERR-1.7, OPS-2).
 //!
 //! Each receipt is one object, `receipts/<request_id>`, written "only if absent" (OPS-2.3). Its
-//! content is two lines: the SHA-256 of the owner, in lower-case hexadecimal, and the compact
-//! JWS of the receipt. The owner is kept only as that digest, so the durable place never holds
-//! the identity in clear. Nothing here deletes: in 0.3.0 kept receipts are not deleted.
+//! content is two lines: the owner digest, written in the unkeyed form and read in both forms
+//! (OPS-2.14 to OPS-2.14c), and the compact JWS of the receipt. The owner is kept only as that
+//! digest, so the durable place never holds the identity in clear. Nothing here deletes: in
+//! 0.3.0 kept receipts are not deleted.
 
 use accipiter_contracts::{RequestId, SignedReceipt};
 use accipiter_ports::{
     ConditionalWrite, KeptReceipts, ObjectKey, ObjectStore, PortFuture, ReceiptOwner, StoreError,
 };
 
-use crate::owner_digest::owner_digest;
+use crate::owner_digest::{OwnerDigestKey, unkeyed};
 
 /// The prefix of the key of every kept receipt.
 const PREFIX: &str = "receipts";
@@ -20,12 +21,14 @@ const PREFIX: &str = "receipts";
 #[derive(Debug)]
 pub struct DurableReceipts<S> {
     store: S,
+    owner_key: OwnerDigestKey,
 }
 
 impl<S: ObjectStore> DurableReceipts<S> {
-    /// The receipts kept in `store`, the durable place (OPS-2).
-    pub const fn new(store: S) -> Self {
-        Self { store }
+    /// The receipts kept in `store`, the durable place (OPS-2), whose owners are read with the
+    /// owner digest key `owner_key` (OPS-2.14b).
+    pub const fn new(store: S, owner_key: OwnerDigestKey) -> Self {
+        Self { store, owner_key }
     }
 
     async fn write(
@@ -37,7 +40,7 @@ impl<S: ObjectStore> DurableReceipts<S> {
         let key = key(request_id)?;
         let content = format!(
             "{}\n{}\n",
-            owner_digest(&owner.issuer_id, &owner.subject),
+            unkeyed(&owner.issuer_id, &owner.subject),
             receipt.as_str()
         );
         match self.store.create(&key, content.into_bytes()).await? {
@@ -59,7 +62,10 @@ impl<S: ObjectStore> DurableReceipts<S> {
         let (Some(stored_owner), Some(receipt)) = (lines.next(), lines.next()) else {
             return Err(StoreError::Unavailable);
         };
-        if stored_owner != owner_digest(&owner.issuer_id, &owner.subject) {
+        if !self
+            .owner_key
+            .matches(stored_owner, &owner.issuer_id, &owner.subject)
+        {
             return Ok(None);
         }
         SignedReceipt::try_from(receipt.to_owned())

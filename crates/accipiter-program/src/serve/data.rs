@@ -43,7 +43,7 @@ use accipiter_storage::{PlatformDirectoryCheck, StoreReadiness};
 
 use super::keys::{RECEIPT_SIGNING_KEY, ReadKeys};
 use super::publication::{Adopter, AdoptionServices, AdoptionSource, Catalog};
-use super::secrets::{failure, seal_key};
+use super::secrets::{failure, owner_digest_key, seal_key};
 use super::sessions::{SessionInputs, SessionSources, session_service};
 use super::time_zones::ReadOnceTimeZones;
 use super::{ServeFailure, tls};
@@ -157,7 +157,8 @@ pub async fn data_components(
         clock: Arc::clone(&clock),
     };
     let catalog = adopt_from(&mut inputs, services).await;
-    let (receipts, keys, sealer) = audit_tasks(&inputs, &audit).await?;
+    let (receipts, mut keys, sealer) = audit_tasks(&inputs, &audit).await?;
+    let owner_key = owner_digest_key(inputs.secrets, inputs.startup, &mut keys)?;
     let time_zones = time_zones(&inputs, &clock).await;
     let (executors, workers) = executors(&inputs, &clock)?;
     let sources = SessionSources {
@@ -181,8 +182,8 @@ pub async fn data_components(
         compiler: Arc::new(SemanticCompiler::new()),
         executors,
         receipts,
-        kept_receipts: Arc::new(DurableReceipts::new(durable)),
-        statuses: Arc::new(DurableRequestStatuses::new(durable)),
+        kept_receipts: Arc::new(DurableReceipts::new(durable, owner_key.clone())),
+        statuses: Arc::new(DurableRequestStatuses::new(durable, owner_key)),
         sessions,
         business_time_zone: inputs.startup.business_time_zone.clone(),
         audit_retention_days: inputs.startup.audit_retention_days,

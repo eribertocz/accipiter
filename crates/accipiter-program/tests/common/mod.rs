@@ -33,7 +33,8 @@ pub const STARTUP_TABLES: &str = "\n[storage.durable]\nurl = \"s3://accipiter-du
      url = \"s3://accipiter-seals\"\ncredentials = \"secret:storage_seals\"\nmax_bytes = \"20GB\"\n\n\
      [storage.work]\nurl = \"s3://accipiter-work\"\ncredentials = \"secret:storage_work\"\n\
      max_bytes = \"600GB\"\n\n[storage.local_temp]\npath = \"/var/lib/accipiter/tmp\"\n\
-     max_bytes = \"100GB\"\n\n[receipts]\nsigning_key = \"secret:accipiter_receipt_key\"\n\n\
+     max_bytes = \"100GB\"\n\n[storage]\nowner_digest_key = \"secret:accipiter_owner_digest_key\"\n\n\
+     [receipts]\nsigning_key = \"secret:accipiter_receipt_key\"\n\n\
      [audit]\nretention_days = 1825\nsealed_key = \"secret:accipiter_audit_master_key\"\n\
      seal_signing_key = \"secret:accipiter_audit_seal_key\"\n\n\
      [sessions]\nsigning_key = \"secret:accipiter_session_key\"\n";

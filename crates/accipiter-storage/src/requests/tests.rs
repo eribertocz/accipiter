@@ -101,6 +101,11 @@ fn owner(subject: &str) -> RequestOwner {
     }
 }
 
+/// The owner digest key of the tests (OPS-2.14a).
+fn key() -> OwnerDigestKey {
+    OwnerDigestKey::new(&[3; 32])
+}
+
 fn request_id() -> RequestId {
     RequestId::parse("01890a5d-ac96-774b-bcce-b302099a8057").unwrap()
 }
@@ -132,7 +137,7 @@ fn cancelled() -> RequestStatus {
 #[test]
 fn api_6_1_each_status_is_appended_and_the_last_is_read_back() {
     let store = Memory::default();
-    let statuses = DurableRequestStatuses::new(&store);
+    let statuses = DurableRequestStatuses::new(&store, key());
     let analyst = owner("analyst-1");
     block_on(statuses.write(&analyst, &running())).unwrap();
     let found = block_on(statuses.read(request_id(), &analyst)).unwrap();
@@ -152,7 +157,7 @@ fn api_6_1_each_status_is_appended_and_the_last_is_read_back() {
 #[test]
 fn api_6_1_another_reader_is_told_apart_and_the_owner_is_not_in_clear() {
     let store = Memory::default();
-    let statuses = DurableRequestStatuses::new(&store);
+    let statuses = DurableRequestStatuses::new(&store, key());
     block_on(statuses.write(&owner("analyst-1"), &running())).unwrap();
     let found = block_on(statuses.read(request_id(), &owner("analyst-2"))).unwrap();
     assert_eq!(found.unwrap().ownership, Ownership::Other);
@@ -171,7 +176,7 @@ fn api_6_1_another_reader_is_told_apart_and_the_owner_is_not_in_clear() {
 
 #[test]
 fn api_6_2_the_first_cancellation_mark_is_kept() {
-    let statuses = DurableRequestStatuses::new(Memory::default());
+    let statuses = DurableRequestStatuses::new(Memory::default(), key());
     assert_eq!(block_on(statuses.cancellation_mark(request_id())), Ok(None));
     block_on(statuses.mark_cancelled(request_id(), CancelledBy::Operator)).unwrap();
     block_on(statuses.mark_cancelled(request_id(), CancelledBy::Client)).unwrap();
@@ -179,4 +184,37 @@ fn api_6_2_the_first_cancellation_mark_is_kept() {
         block_on(statuses.cancellation_mark(request_id())),
         Ok(Some(CancelledBy::Operator))
     );
+}
+
+#[test]
+fn ops_2_14b_a_status_with_a_keyed_owner_is_read_by_its_owner_only() {
+    let store = Memory::default();
+    let analyst = owner("analyst-1");
+    let keyed = key().keyed(&analyst.issuer_id, &analyst.subject);
+    let bytes = format::status_bytes(&keyed, &running()).unwrap();
+    let status_key = key_of(request_id(), "status/00000000000000000000");
+    store.0.lock().unwrap().insert(status_key, (bytes, 1));
+    let statuses = DurableRequestStatuses::new(&store, key());
+    let found = block_on(statuses.read(request_id(), &analyst)).unwrap();
+    assert_eq!(found.unwrap().ownership, Ownership::Owner);
+    let found = block_on(statuses.read(request_id(), &owner("analyst-2"))).unwrap();
+    assert_eq!(found.unwrap().ownership, Ownership::Other);
+}
+
+#[test]
+fn ops_2_14c_a_status_written_by_0_6_0_has_an_unkeyed_owner() {
+    let store = Memory::default();
+    let statuses = DurableRequestStatuses::new(&store, key());
+    let analyst = owner("analyst-1");
+    block_on(statuses.write(&analyst, &running())).unwrap();
+    let objects = store.0.lock().unwrap();
+    let (content, _) = objects.values().next().unwrap();
+    let (stored, _) = format::parse_status(content, request_id()).unwrap();
+    assert_eq!(stored, unkeyed(&analyst.issuer_id, &analyst.subject));
+    assert_eq!(stored.len(), 64);
+}
+
+/// The key of the object `name` of the request `request_id`.
+fn key_of(request_id: RequestId, name: &str) -> ObjectKey {
+    super::key(request_id, name).unwrap()
 }

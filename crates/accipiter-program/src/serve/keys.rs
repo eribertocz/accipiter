@@ -2,8 +2,13 @@
 //! own key, so two signing keys with the same public key stop the start with
 //! `ACC_OPS_KEY_REUSED`, naming the two configuration keys and never a content.
 //!
-//! The configuration of this version reads two signing keys, `receipts.signing_key` and
-//! `sessions.signing_key`, and no encryption key.
+//! Two encryption keys with the same 32 bytes stop the start the same way. The configuration of
+//! this version reads the signing keys `receipts.signing_key`, `sessions.signing_key` and
+//! `audit.seal_signing_key`, and the encryption keys `audit.sealed_key` and
+//! `storage.owner_digest_key` (OPS-2.14a).
+
+#[cfg(doc)]
+use accipiter_storage::secrets::EncryptionKey;
 
 use super::ServeFailure;
 
@@ -13,11 +18,19 @@ pub(super) const RECEIPT_SIGNING_KEY: &str = "receipts.signing_key";
 /// The configuration key of the ticket-signing key (SES-2.9).
 pub(super) const SESSION_SIGNING_KEY: &str = "sessions.signing_key";
 
-/// The public keys of the signing keys read so far, each with its configuration key. Only
-/// public keys are kept: a private key never leaves the value that reads it (OPS-4.2).
+/// The configuration key of the master key of the audit log (AUD-5.2a).
+pub(super) const AUDIT_SEALED_KEY: &str = "audit.sealed_key";
+
+/// The configuration key of the owner digest key (OPS-2.14a).
+pub(super) const OWNER_DIGEST_KEY: &str = "storage.owner_digest_key";
+
+/// The public keys of the signing keys read so far, and the fingerprints of the encryption keys
+/// read so far ([`EncryptionKey::fingerprint`]), each with its configuration key. A private key never leaves the value that reads it
+/// (OPS-4.2).
 #[derive(Debug, Default)]
 pub struct ReadKeys {
     signing: Vec<(&'static str, [u8; 32])>,
+    encryption: Vec<(&'static str, [u8; 32])>,
 }
 
 impl ReadKeys {
@@ -44,6 +57,32 @@ impl ReadKeys {
         self.signing.push((name, public_key));
         Ok(())
     }
+
+    /// Notes the encryption key of the configuration key `name`, whose fingerprint is
+    /// `fingerprint`.
+    ///
+    /// # Errors
+    ///
+    /// [`ServeFailure::KeyReused`] naming the earlier configuration key and `name` when an
+    /// encryption key read before has the same 32 bytes.
+    pub(super) fn encryption(
+        &mut self,
+        name: &'static str,
+        fingerprint: [u8; 32],
+    ) -> Result<(), ServeFailure> {
+        if let Some(&(first, _)) = self
+            .encryption
+            .iter()
+            .find(|(_, known)| *known == fingerprint)
+        {
+            return Err(ServeFailure::KeyReused {
+                first,
+                second: name,
+            });
+        }
+        self.encryption.push((name, fingerprint));
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -61,6 +100,22 @@ mod tests {
                 second: SESSION_SIGNING_KEY,
             })
         );
+    }
+
+    #[test]
+    fn ops_2_14a_row_24_an_owner_digest_key_equal_to_the_audit_master_key_is_refused() {
+        let mut keys = ReadKeys::default();
+        assert_eq!(keys.encryption(AUDIT_SEALED_KEY, [7; 32]), Ok(()));
+        assert_eq!(
+            keys.encryption(OWNER_DIGEST_KEY, [7; 32]),
+            Err(ServeFailure::KeyReused {
+                first: AUDIT_SEALED_KEY,
+                second: OWNER_DIGEST_KEY,
+            })
+        );
+        let mut keys = ReadKeys::default();
+        assert_eq!(keys.encryption(AUDIT_SEALED_KEY, [7; 32]), Ok(()));
+        assert_eq!(keys.encryption(OWNER_DIGEST_KEY, [8; 32]), Ok(()));
     }
 
     #[test]

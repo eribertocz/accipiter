@@ -1,5 +1,6 @@
-//! The client secrets of the introspection endpoints and the seal signing key, read from the
-//! secrets directory when the components are built (IDN-9.5, AUD-7.2, OPS-4.1, OPS-4.1a).
+//! The client secrets of the introspection endpoints, the seal signing key and the owner digest
+//! key, read from the secrets directory when the components are built (IDN-9.5, AUD-7.2,
+//! OPS-2.14a, OPS-4.1, OPS-4.1a).
 //!
 //! Identity never reads a file: it receives each secret as a value that never prints
 //! (ENG-3.10).
@@ -10,10 +11,12 @@ use std::path::Path;
 use accipiter_audit::SealKey;
 use accipiter_core::IssuerId;
 use accipiter_identity::{ClientSecret, IdentitySettings};
+use accipiter_storage::OwnerDigestKey;
 use accipiter_storage::secrets::{SecretError, SecretName, SecretsDirectory};
 
 use super::ServeFailure;
-use super::keys::ReadKeys;
+use super::keys::{AUDIT_SEALED_KEY, OWNER_DIGEST_KEY, ReadKeys};
+use crate::configuration::StartupSettings;
 
 /// The configuration key of the seal signing key (AUD-7.2).
 const SEAL_SIGNING_KEY: &str = "audit.seal_signing_key";
@@ -41,6 +44,31 @@ pub(super) fn seal_key(
     let signing_key = secrets.signing_key(name).map_err(|error| failure(&error))?;
     keys.signing(SEAL_SIGNING_KEY, signing_key.public_key())?;
     SealKey::from_pkcs8(signing_key.pkcs8()).map_err(|_| ServeFailure::SecretInvalid)
+}
+
+/// The owner digest key, the secret `storage.owner_digest_key` of `startup`, an encryption key
+/// (OPS-4.1a) that no key read before shares, the master key of the audit log included
+/// (OPS-2.14a, OPS-4.3a).
+///
+/// # Errors
+///
+/// [`ServeFailure`] when a secret cannot be read or is not 32 bytes, and
+/// [`ServeFailure::KeyReused`] when it is the same key as the master key of the audit log.
+pub(super) fn owner_digest_key(
+    secrets: &SecretsDirectory,
+    startup: &StartupSettings,
+    keys: &mut ReadKeys,
+) -> Result<OwnerDigestKey, ServeFailure> {
+    let sealed = secrets
+        .encryption_key(&startup.audit_sealed_key)
+        .map_err(|error| failure(&error))?;
+    keys.encryption(AUDIT_SEALED_KEY, sealed.fingerprint())?;
+    drop(sealed);
+    let key = secrets
+        .encryption_key(&startup.owner_digest_key)
+        .map_err(|error| failure(&error))?;
+    keys.encryption(OWNER_DIGEST_KEY, key.fingerprint())?;
+    Ok(OwnerDigestKey::new(key.as_bytes()))
 }
 
 /// The client secret of every issuer of `identity` that declares introspection, read as a

@@ -40,13 +40,13 @@ use accipiter_ports::{
 };
 use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner};
 use accipiter_semantic::{DurableModelRegistry, SecondApprover, SemanticCompiler};
-use accipiter_storage::StoreReadiness;
 use accipiter_storage::places::{
     LocalDeclaration, MaxBytes, PlaceDeclaration, PlaceLocation, Places, StorageDeclaration,
 };
 use accipiter_storage::receipts::DurableReceipts;
 use accipiter_storage::requests::DurableRequestStatuses;
 use accipiter_storage::secrets::SecretsDirectory;
+use accipiter_storage::{OwnerDigestKey, StoreReadiness};
 use arrow::array::{Array, Int64Array};
 use arrow::compute::cast;
 use arrow::datatypes::DataType;
@@ -343,6 +343,7 @@ fn query_path(model: &Path, program: PathBuf, root: &Path) -> QueryPath {
         events: Arc::new(Ignored),
         development: None,
     });
+    let owner = OwnerDigestKey::new(&[0x4f; 32]);
     QueryPath::new(
         Arc::new(identity_stage),
         DataComponents {
@@ -356,8 +357,8 @@ fn query_path(model: &Path, program: PathBuf, root: &Path) -> QueryPath {
             receipts: Arc::new(receipts(places)),
             audit: Arc::new(audit),
             audit_reader: common::audit_reader(places),
-            kept_receipts: Arc::new(DurableReceipts::new(places.durable())),
-            statuses: Arc::new(DurableRequestStatuses::new(places.durable())),
+            kept_receipts: Arc::new(DurableReceipts::new(places.durable(), owner.clone())),
+            statuses: Arc::new(DurableRequestStatuses::new(places.durable(), owner)),
             sessions: Arc::new(common::NoSessions),
             business_time_zone: "UTC".to_owned(),
             audit_retention_days: NonZeroU32::new(1825).unwrap(),

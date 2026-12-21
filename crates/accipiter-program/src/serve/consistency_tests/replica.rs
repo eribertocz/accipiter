@@ -31,6 +31,7 @@ use super::super::data::{
     DataInputs, executors, readiness, receipts, second_approver, started_audit, time_zones,
 };
 use super::super::publication::{Adopter, AdoptionServices, Catalog, open_catalog};
+use super::super::secrets::owner_digest_key;
 use super::super::sessions::{SessionInputs, SessionSources, session_service};
 use crate::configuration::{Configuration, MergusSettings, StartupSettings};
 
@@ -115,7 +116,8 @@ impl Adoption {
         clock: &Arc<dyn Clock>,
     ) -> DataComponents {
         let durable = inputs.places.durable();
-        let (receipts, keys) = receipts(&inputs).unwrap();
+        let (receipts, mut keys) = receipts(&inputs).unwrap();
+        let owner_key = owner_digest_key(inputs.secrets, inputs.startup, &mut keys).unwrap();
         let time_zones = time_zones(&inputs, clock).await;
         let (executors, workers) = executors(&inputs, clock).unwrap();
         let audit = Arc::clone(&self.audit);
@@ -148,8 +150,8 @@ impl Adoption {
             receipts,
             audit,
             audit_reader: crate::serve::audit::reader(inputs.places),
-            kept_receipts: Arc::new(DurableReceipts::new(durable)),
-            statuses: Arc::new(DurableRequestStatuses::new(durable)),
+            kept_receipts: Arc::new(DurableReceipts::new(durable, owner_key.clone())),
+            statuses: Arc::new(DurableRequestStatuses::new(durable, owner_key)),
             sessions,
             business_time_zone: startup.business_time_zone.clone(),
             audit_retention_days: startup.audit_retention_days,

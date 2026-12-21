@@ -37,6 +37,7 @@ fn ops_1_1_the_keys_of_the_start_up_are_required_in_0_3_0() {
         "storage.durable.url",
         "storage.local_temp.max_bytes",
         "storage.local_temp.path",
+        "storage.owner_digest_key",
         "storage.seals.credentials",
         "storage.seals.max_bytes",
         "storage.seals.url",
@@ -361,4 +362,24 @@ fn aud_9_1_the_retention_stays_required() {
     let text = format!("{BUSINESS_TIME_ZONE}{STARTUP_KEYS}\n{GENERAL_LIMITS}")
         .replace("\nretention_days = 1825\n", "\n");
     assert_eq!(startup(&text.parse().unwrap(), Some(&endpoint())), None);
+}
+
+#[test]
+fn ops_2_14a_row_23_the_owner_digest_key_is_a_required_secret() {
+    let keys = format!("{BUSINESS_TIME_ZONE}{STARTUP_KEYS}");
+    let without = keys.replace(
+        "owner_digest_key = \"secret:accipiter_owner_digest_key\"\n",
+        "",
+    );
+    assert_ne!(without, keys);
+    assert_eq!(
+        findings(&without),
+        [("storage.owner_digest_key".to_owned(), Problem::Required)]
+    );
+    let complete = format!("{keys}\n{GENERAL_LIMITS}");
+    let settings = startup(&complete.parse().unwrap(), Some(&endpoint())).unwrap();
+    assert_eq!(
+        settings.owner_digest_key.as_str(),
+        "accipiter_owner_digest_key"
+    );
 }
