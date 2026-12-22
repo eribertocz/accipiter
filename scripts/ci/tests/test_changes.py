@@ -45,7 +45,7 @@ EVERY_PULL_REQUEST_CHECK = EVERY_CHECK - {"platforms"}
 MATRIX_JOBS = {"ci.yml": ("quick", "checks", "platforms"), "conformance.yml": ("checks",)}
 # The jobs whose checks always run (CIN-1.5).
 ALWAYS_RUN_JOBS = {"conformance.yml": ("rule-coverage",), "contracts.yml": ("contracts",)}
-SERVER_AND_PLATFORM_JOBS = ("platforms", "identity-providers", "object-storage")
+SERVER_JOBS = ("identity-providers", "object-storage")
 
 
 def decide(changed, event_name="pull_request"):
@@ -194,27 +194,20 @@ class DecisionTests(unittest.TestCase):
         self.assertNotIn("platforms", running)
         self.assertTrue(set(QUICK_CHECKS) <= running)
 
-    def cin_1_5_push_to_main_runs_platforms_and_coverage(self):
-        """Cases 17 and 23: a push to `main` runs `platforms` and `coverage` of `ci.yml`; the
-        other checks of `ci.yml` do not run, those that compile Rust only write a missing
-        cache (case 25); the checks of the other workflows run."""
-        decided = changes.on_main("push", "refs/heads/main")
-        self.assertEqual(decided["platforms"], "true")
-        self.assertEqual(decided["coverage"], "true")
-        for check in ("lint", "test", "fidelity", "identity-providers", "object-storage"):
-            self.assertEqual(decided[check], "cache", check)
-        for check in ("format", "unsafe", "size", "dependencies", "dependency-graph"):
-            self.assertEqual(decided[check], "false", check)
-        for check in ("boundaries", "conformance", "error-registry", "openapi"):
-            self.assertEqual(decided[check], "true", check)
-        self.assertEqual(set(decided), EVERY_CHECK)
+    def cin_1_13_push_to_main_runs_every_check(self):
+        """Cases 17 and 23: a push to `main` runs every check, `platforms` and `coverage`
+        included, even when it changes only `spec/`."""
+        running = decide([SPECIFICATION_ONLY, "spec/INDEX.md"], "push")
+        self.assertEqual(running, EVERY_CHECK)
+        self.assertIn("platforms", running)
+        self.assertIn("coverage", running)
 
-    def cin_4_3_a_tag_and_other_branches_run_every_check(self):
-        """Case 27: the release workflow on a tag calls `ci.yml`, which then runs every check;
-        only a push to `main` follows CIN-1.13."""
-        self.assertIsNone(changes.on_main("push", "refs/tags/v0.6.0"))
-        self.assertIsNone(changes.on_main("pull_request", "refs/heads/main"))
-        self.assertEqual(decide([], "push"), EVERY_CHECK)
+    def cin_4_3_the_release_runs_the_linux_checks_then_the_platforms(self):
+        """Case 27: the first part of the release runs every check but the platforms, the
+        second only the platforms; without a part, a tag runs every check."""
+        self.assertEqual(changes.decide("push", "linux"), EVERY_CHECK - {"platforms"})
+        self.assertEqual(changes.decide("push", "platforms"), frozenset({"platforms"}))
+        self.assertEqual(changes.decide("push"), EVERY_CHECK)
 
     def cin_1_5_schedule_runs_every_check(self):
         """A scheduled run runs every check."""
@@ -284,20 +277,16 @@ class OutputTests(unittest.TestCase):
                 return file.read()
 
     def cin_1_5_push_writes_every_check_true(self):
-        """A push of a tag writes `<check>=true` for every code check without reading the
-        history."""
+        """A push writes `<check>=true` for every code check without reading the history."""
         expected = "".join(f"{check}=true\n" for check in changes.CODE_CHECKS)
-        environment = {"GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/tags/v0.6.0"}
-        self.assertEqual(self.run_main(environment), expected)
+        self.assertEqual(self.run_main({"GITHUB_EVENT_NAME": "push"}), expected)
 
-    def cin_1_5_push_to_main_writes_true_false_or_cache(self):
-        """A push to `main` writes the decision of CIN-1.13, one line per code check."""
-        environment = {"GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/main"}
+    def cin_4_3_a_part_of_the_release_writes_its_checks(self):
+        """The part `platforms` of the release writes `true` for the platforms only."""
+        environment = {"GITHUB_EVENT_NAME": "push", "CI_PART": "platforms"}
         lines = self.run_main(environment).splitlines()
         self.assertEqual([line.split("=")[0] for line in lines], list(changes.CODE_CHECKS))
-        self.assertIn("platforms=true", lines)
-        self.assertIn("test=cache", lines)
-        self.assertIn("format=false", lines)
+        self.assertEqual([line for line in lines if line.endswith("=true")], ["platforms=true"])
 
     def cin_1_6_pull_request_writes_one_decision_per_check(self):
         """A pull request writes `true` for the checks that run and `false` for the others."""
@@ -349,12 +338,17 @@ class WorkflowOrderTests(unittest.TestCase):
                 self.assertEqual(parsed[job]["needs"], [], f"{name} {job}")
                 self.assertIsNone(parsed[job]["if"], f"{name} {job}")
 
-    def cin_1_7_platforms_and_servers_wait_for_linux_checks(self):
-        """Case 18: the platforms and the server checks need the five quick Linux checks."""
+    def cin_1_7_servers_wait_for_linux_checks_and_platforms_start_at_once(self):
+        """Cases 18 and 23: the server checks need the five quick Linux checks; the platforms,
+        which no pull request runs, need only the decision, so on `main` they start at once
+        (CIN-1.13), and the release runs them in a second part, after the Linux checks."""
         self.assertEqual(matrix_checks("ci.yml", "quick"), QUICK_CHECKS)
         parsed = jobs("ci.yml")
-        for job in SERVER_AND_PLATFORM_JOBS:
+        for job in SERVER_JOBS:
             self.assertIn("quick", parsed[job]["needs"], job)
+        self.assertEqual(parsed["platforms"]["needs"], ["changes"])
+        release = jobs("release.yml")
+        self.assertIn("checks", release["platforms"]["needs"])
 
 
 if __name__ == "__main__":

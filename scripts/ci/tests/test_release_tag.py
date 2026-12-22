@@ -65,29 +65,15 @@ class ReleaseTagTests(unittest.TestCase):
             problems(check_runs=runs), [f"CIN-4.3: check run 'test' on {COMMIT} is failure"]
         )
 
-    def cin_4_3_unfinished_check_run_fails(self):
-        """A running or a cancelled check run fails."""
-        runs = [
-            check_run("test", None, status="in_progress"),
-            check_run("lint", "cancelled"),
-            check_run("format", "success"),
-        ]
+    def cin_4_3_unfinished_or_skipped_check_run_fails(self):
+        """Only `success` counts: a running or a skipped check run fails."""
+        runs = [check_run("test", None, status="in_progress"), check_run("lint", "skipped")]
         self.assertEqual(
             problems(check_runs=runs),
             [
-                f"CIN-4.3: check run 'lint' on {COMMIT} is cancelled",
+                f"CIN-4.3: check run 'lint' on {COMMIT} is skipped",
                 f"CIN-4.3: check run 'test' on {COMMIT} is in_progress",
             ],
-        )
-
-    def cin_4_3_a_check_skipped_on_main_keeps_the_push_run_green(self):
-        """The checks that a push to `main` does not run end skipped: the run is green; a run
-        where every check was skipped is not."""
-        runs = [check_run("lint", "skipped"), check_run("platforms (macos-arm64)", "success")]
-        self.assertEqual(problems(check_runs=runs), [])
-        self.assertEqual(
-            problems(check_runs=[check_run("lint", "skipped")]),
-            [f"CIN-4.3: commit {COMMIT} has no check run"],
         )
 
     def cin_4_3_own_release_runs_are_not_counted(self):

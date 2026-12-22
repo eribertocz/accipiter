@@ -13,13 +13,13 @@
 # the real servers of TST-3 (`identity-providers`, `object-storage`) start only after they pass.
 # A pull request never runs the platforms (CIN-1.7).
 #
-# A push to `main` runs only `platforms` and `coverage`: every other check passed on the head of
-# the pull request before its merge. The quick checks then end at once, so the platforms start at
-# once; the job `caches` writes the dependency cache of each check that compiles Rust when none
-# exists for its key, compiling and checking nothing else (CIN-1.8, CIN-1.13).
+# A push to `main` runs every check, `coverage` and the platforms at once: the platforms do not
+# wait for the Linux checks, which passed on the head of the pull request and run again beside
+# them (CIN-1.7, CIN-1.13).
 #
-# The release workflow calls this workflow on the tag commit, where every check runs, the
-# platforms included (CIN-4.3). There `compatibility-results` runs after every other job,
+# The release workflow calls this workflow twice on the tag commit, naming the part in the input
+# `part`: `linux` runs every check but the platforms, then `platforms` runs the platforms, so that
+# in the release they start only after the Linux checks passed (CIN-1.7, CIN-4.3). There `compatibility-results` runs after every other job,
 # whatever their conclusions, and uploads the artifact `compatibility-results`: the conclusion of
 # every job, the versions of the platforms' rows and their test counts. The release builds the
 # compatibility matrix of the tag from that artifact (CIN-5.1, CIN-5.4).
@@ -31,6 +31,11 @@ on:
     branches:
       - main
   workflow_call:
+    inputs:
+      part:
+        description: The part of the release run, `linux` or `platforms` (CIN-4.3).
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -86,6 +91,8 @@ jobs:
           persist-credentials: false
       - name: Decide
         id: decide
+        env:
+          CI_PART: ${{ inputs.part }}
         run: python3 scripts/ci/changes.py
 
   # The quick Linux checks. The platforms and the checks against real servers start only after
@@ -142,7 +149,7 @@ jobs:
         if: needs.changes.outputs[matrix.check] == 'true' && (matrix.check == 'lint' || matrix.check == 'test')
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: ${{ matrix.check }}
+          key: ${{ matrix.check }}
           cache-bin: "false"
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # The output of the check's commands is kept, unprinted, so that its tests can be counted.
@@ -214,7 +221,7 @@ jobs:
         if: needs.changes.outputs[matrix.check] == 'true' && (matrix.check == 'fidelity')
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: ${{ matrix.check }}
+          key: ${{ matrix.check }}
           cache-bin: "false"
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # The fidelity check reads the Menura cases, which are YAML (EXD-8.1).
@@ -227,70 +234,6 @@ jobs:
       - name: Run the check
         if: needs.changes.outputs[matrix.check] == 'true'
         run: just "${{ matrix.check }}"
-
-  # On a push to `main`, the dependency cache of each check that compiles Rust and does not run
-  # there (CIN-1.13): when no cache exists for its key, the dependencies are compiled with the
-  # command of the check, which checks nothing here, and the cache is written; with a cache for
-  # its key, the job ends at once (CIN-1.8). Each cache has the key its check reads.
-  caches:
-    name: caches (${{ matrix.check }})
-    needs: changes
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - check: lint
-            build: cargo clippy --locked --all-targets --quiet
-          - check: test
-            build: cargo test --locked --all-targets --no-run
-          - check: fidelity
-            build: cargo test --locked -p accipiter-worker --test fidelity --no-run
-          - check: identity-providers
-            build: cargo test --locked -p accipiter-identity --test identity_providers --test introspection_providers --no-run
-          - check: object-storage
-            build: cargo test --locked -p accipiter-storage -p accipiter-program --all-targets --no-run
-    steps:
-      - name: Check out
-        if: needs.changes.outputs[matrix.check] == 'cache'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install the pinned Rust toolchain
-        if: needs.changes.outputs[matrix.check] == 'cache'
-        run: cargo --version
-      # The compiled third-party dependencies and the cargo registry, never the crates of the
-      # workspace, keyed by the check, the platform, `rust-toolchain.toml` and `Cargo.lock`, as its
-      # check reads them. Only `main` writes the cache (CIN-1.8). An existing cache is looked up,
-      # not downloaded.
-      - name: Look up the compiled dependencies
-        if: needs.changes.outputs[matrix.check] == 'cache'
-        id: dependencies
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: ${{ matrix.check }}
-          lookup-only: "true"
-          cache-bin: "false"
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Cache just
-        if: needs.changes.outputs[matrix.check] == 'cache' && steps.dependencies.outputs.cache-hit != 'true'
-        id: tools
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cargo/bin/just
-          key: tools-${{ runner.os }}-${{ runner.arch }}-just-${{ env.JUST_VERSION }}-${{ hashFiles('rust-toolchain.toml') }}
-      - name: Install just
-        if: needs.changes.outputs[matrix.check] == 'cache' && steps.dependencies.outputs.cache-hit != 'true' && steps.tools.outputs.cache-hit != 'true'
-        run: cargo install --locked "just@${JUST_VERSION}"
-      # The build reads the signed extensions, fetched first (EXD-2.4).
-      - name: Compile the dependencies
-        if: needs.changes.outputs[matrix.check] == 'cache' && steps.dependencies.outputs.cache-hit != 'true'
-        env:
-          BUILD: ${{ matrix.build }}
-        run: |
-          just ducklake
-          $BUILD
 
   # The line coverage of each crate against its floor in `coverage-floors.toml`, on every pull
   # request that changes code and on every push to `main` (CIN-1.11). `cargo-llvm-cov` builds the
@@ -337,10 +280,11 @@ jobs:
 
   platforms:
     name: platforms (${{ matrix.platform }})
-    needs: [changes, quick]
+    needs: changes
     # A pull request never runs the platforms: every step is skipped and the job ends at once
     # under its own name on a Linux runner, so it takes no macOS or Windows runner. They run on
-    # every push to `main` and in the release workflow (CIN-1.7). A run whose dependency cache is
+    # every push to `main`, at once, beside the Linux checks (CIN-1.13), and in the release
+    # workflow, whose second part runs them once the Linux checks passed (CIN-1.7, CIN-4.3). A run whose dependency cache is
     # cold compiles every dependency, DuckDB included, for `build` and again for `clippy` on
     # Windows: about 45 minutes there, so the limit leaves room for the tests.
     runs-on: ${{ needs.changes.outputs.platforms == 'true' && matrix.runner || 'ubuntu-24.04' }}
@@ -478,7 +422,6 @@ jobs:
       - name: Cache the compiled dependencies
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: identity-providers
           cache-bin: "false"
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Start the identity providers
@@ -551,7 +494,6 @@ jobs:
       - name: Cache the compiled dependencies
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: object-storage
           cache-bin: "false"
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Start the object storage server
@@ -611,7 +553,7 @@ jobs:
   compatibility-results:
     name: compatibility-results
     needs: [quick, checks, coverage, platforms, identity-providers, object-storage]
-    if: always() && startsWith(github.ref, 'refs/tags/')
+    if: always() && inputs.part == 'platforms'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

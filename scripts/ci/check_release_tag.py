@@ -5,10 +5,8 @@ Usage: check_release_tag.py --tag <tag> --commit <sha> --run <workflow run id>
 The release fails, and nothing is published, unless:
 
 - the tagged commit is on `main` (continuous-integration.md case 4);
-- the push run of that commit is green: every check run on it concluded `success`, or `skipped`
-  for a check that a push to `main` does not run (CIN-1.13), except the check runs of the release
-  workflow run itself, which are still running; the release then runs every check on the commit
-  (CIN-4.3);
+- every check run on that commit concluded `success`, except the check runs of the release
+  workflow run itself, which are still running;
 - the tag equals `v` plus the workspace version of `Cargo.toml` (case 5);
 - `check_rule_coverage.py --release` passes (CFS-4.5).
 
@@ -24,9 +22,6 @@ import github_api
 import workspace
 
 MAIN_BRANCH = "main"
-# The conclusions of a green push run: a check that a push to `main` does not run ends skipped
-# (CIN-1.13).
-GREEN = ("success", "skipped")
 CHECK_RUNS_PER_PAGE = 100
 USAGE = "usage: check_release_tag.py --tag <tag> --commit <sha> --run <workflow run id>"
 # Status of `compare/<commit>...main` when `main` contains the commit.
@@ -55,19 +50,18 @@ def branch_problems(commit, compare_status):
 
 
 def check_run_problems(commit, check_runs, own_check_suite):
-    """Return one problem per check run of the commit that concluded neither `success` nor
-    `skipped`.
+    """Return one problem per check run of the commit that did not conclude `success`.
 
     The check runs of `own_check_suite`, the suite of the running release workflow, are not
-    counted. A commit with no other successful check run fails: its gates did not run.
+    counted. A commit with no other check run fails: its gates did not run.
     """
     counted = [run for run in check_runs if run.get("check_suite", {}).get("id") != own_check_suite]
-    if not any(run.get("conclusion") == "success" for run in counted):
+    if not counted:
         return [f"CIN-4.3: commit {commit} has no check run"]
     problems = []
     for run in sorted(counted, key=lambda run: run.get("name", "")):
         conclusion = run.get("conclusion") or run.get("status", "unknown")
-        if conclusion not in GREEN:
+        if conclusion != "success":
             problems.append(f"CIN-4.3: check run '{run.get('name', '')}' on {commit} is {conclusion}")
     return problems
 

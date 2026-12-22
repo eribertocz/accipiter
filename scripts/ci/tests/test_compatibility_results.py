@@ -198,16 +198,18 @@ class TestCompatibilityResults(unittest.TestCase):
 
     def cin_5_1_jobs_of_the_called_ci_workflow_keep_their_own_names(self):
         """In the release run, a job of `ci.yml` is named after the calling job too; its check
-        keeps the name of the job of `ci.yml`."""
+        keeps the name of the job of `ci.yml`, with the conclusion of the part that ran it."""
         jobs = [
             job("checks / test"),
-            job("checks / platforms (macos-arm64)"),
             job("checks / compatibility-results", None),
             job("verify"),
+            job("checks / platforms (macos-arm64)", "skipped"),
+            job("platforms / test", "skipped"),
+            job("platforms / platforms (macos-arm64)", "failure"),
         ]
         self.assertEqual(
             results.fetch_checks("7", jobs_api(jobs)),
-            {"test": "success", "platforms (macos-arm64)": "success", "verify": "success"},
+            {"test": "success", "platforms (macos-arm64)": "failure", "verify": "success"},
         )
 
     def cin_5_2_jobs_are_read_page_by_page(self):

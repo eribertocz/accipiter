@@ -1,10 +1,8 @@
 """Decide which code checks of one workflow run take place (CIN-1.5, CIN-1.6).
 
 The first job of each workflow that has code checks, `changes`, runs this program. It writes one
-output per code check to the step outputs (`GITHUB_OUTPUT`), `<check>=true` when the check
-runs, `<check>=false` when it does not, and `<check>=cache` when it does not run but its
-dependency cache is written if missing (CIN-1.8). Every code check has an `if:` on its own output
-being `true`, so a skipped check still reports a result.
+output per code check to the step outputs (`GITHUB_OUTPUT`), `<check>=true` or `<check>=false`,
+and every code check has an `if:` on its own output, so a skipped check still reports a result.
 
 On a pull request, the checks that run are found from its changed files:
 
@@ -16,13 +14,13 @@ On a pull request, the checks that run are found from its changed files:
 
 A pull request that changes nothing runs every code check. Whatever it changes, a pull request
 never runs `platforms`: the platforms run on every push to `main` and in the release workflow
-(CIN-1.7).
+(CIN-1.7). Any other event, such as a push to `main` or a schedule, runs every check
+(CIN-1.13).
 
-A push to `main` runs, of the checks of `ci.yml`, only `platforms` and `coverage` (CIN-1.13): the
-others passed on the head of the pull request before its merge. Those that compile Rust get
-`cache`, so that the job `caches` of `ci.yml` writes their dependency cache when none exists for
-its key; the others get `false`. The checks of the other workflows still run. Any other event,
-such as a schedule or the release workflow on a tag, which calls `ci.yml`, runs every check.
+The release workflow calls `ci.yml` twice on the tag commit, naming the part of the run in the
+input `part`, which this program reads from `CI_PART`: `linux` runs every check but `platforms`,
+and `platforms`, called once the first part passed, runs only `platforms`, so that the platforms
+start only after the Linux checks of the release have passed (CIN-1.7, CIN-4.3).
 """
 import os
 import sys
@@ -32,9 +30,10 @@ import pull_request
 
 CODE_READS_FILE = pull_request.REPOSITORY_ROOT / ".github" / "code-reads-spec.txt"
 PULL_REQUEST_EVENT = "pull_request"
-PUSH_EVENT = "push"
-MAIN_REF = "refs/heads/main"
 OUTPUT_VARIABLE = "GITHUB_OUTPUT"
+PART_VARIABLE = "CI_PART"
+# The parts of a release run of `ci.yml`, and the checks each one runs (CIN-4.3).
+PARTS = {"linux": "every check but the platforms", "platforms": "the platforms only"}
 # The code checks of CIN-1.5, and the checks against the real servers of TST-3, which build and
 # test code the same way. A check of this list that no workflow runs yet still gets an output.
 CODE_CHECKS = (
@@ -61,28 +60,6 @@ CODE_CHECKS = (
 )
 # The checks that a pull request never runs (CIN-1.7).
 PUSH_ONLY_CHECKS = ("platforms",)
-# The checks of `ci.yml` (CIN-1.13).
-CI_CHECKS = (
-    "format",
-    "lint",
-    "unsafe",
-    "size",
-    "test",
-    "coverage",
-    "dependencies",
-    "dependency-graph",
-    "fidelity",
-    "platforms",
-    "identity-providers",
-    "object-storage",
-)
-# The checks of `ci.yml` that a push to `main` runs (CIN-1.13).
-MAIN_CHECKS = ("platforms", "coverage")
-# The checks of `ci.yml` that compile Rust and keep a dependency cache: on a push to `main` they do
-# not run, and their cache is written when missing (CIN-1.8, CIN-1.13).
-CACHED_CHECKS = ("lint", "test", "fidelity", "identity-providers", "object-storage")
-# The value of the output of a check whose cache is written when missing.
-CACHE = "cache"
 
 
 class CodeRead(NamedTuple):
@@ -145,20 +122,21 @@ def checks_to_run(event_name, changed, scope, code_reads):
     return frozenset(needed.difference(PUSH_ONLY_CHECKS))
 
 
-def on_main(event_name, ref):
-    """Return the output of every code check for a push to `main` (CIN-1.13)."""
-    if event_name != PUSH_EVENT or ref != MAIN_REF:
-        return None
-    return {
-        check: "true" if check in MAIN_CHECKS or check not in CI_CHECKS
-        else CACHE if check in CACHED_CHECKS
-        else "false"
-        for check in CODE_CHECKS
-    }
+def part_checks(part):
+    """Return the code checks of the part `part` of a release run, or None for no part."""
+    if part == "linux":
+        return frozenset(CODE_CHECKS).difference(PUSH_ONLY_CHECKS)
+    if part == "platforms":
+        return frozenset(PUSH_ONLY_CHECKS)
+    return None
 
 
-def decide(event_name):
-    """Return the code checks that run for the event of this workflow run."""
+def decide(event_name, part=""):
+    """Return the code checks that run for the event of this workflow run and the part of a
+    release run."""
+    by_part = part_checks(part)
+    if by_part is not None:
+        return by_part
     if event_name != PULL_REQUEST_EVENT:
         return frozenset(CODE_CHECKS)
     base, head = pull_request.event_range(pull_request.load_event())
@@ -171,10 +149,7 @@ def decide(event_name):
 
 
 def outputs(running):
-    """Return the step outputs: one `<check>=true|false|cache` line per code check, in order.
-    `running` is the set of the checks that run, or the output of every check."""
-    if isinstance(running, dict):
-        return "".join(f"{check}={running[check]}\n" for check in CODE_CHECKS)
+    """Return the step outputs: one `<check>=true|false` line per code check, in order."""
     return "".join(
         f"{check}={'true' if check in running else 'false'}\n" for check in CODE_CHECKS
     )
@@ -182,15 +157,11 @@ def outputs(running):
 
 def main():
     """Entry point for the `changes` job: print and write the decision."""
-    event_name = os.environ.get("GITHUB_EVENT_NAME", "")
-    main_push = on_main(event_name, os.environ.get("GITHUB_REF", ""))
-    if main_push is not None:
-        print("CIN-1.13: a push to main runs platforms, coverage and the checks of other workflows")
-        with open(os.environ[OUTPUT_VARIABLE], "a", encoding="utf-8") as output:
-            output.write(outputs(main_push))
-        return 0
-    running = decide(event_name)
-    if running == frozenset(CODE_CHECKS):
+    part = os.environ.get(PART_VARIABLE, "")
+    running = decide(os.environ.get("GITHUB_EVENT_NAME", ""), part)
+    if part in PARTS:
+        print(f"CIN-4.3: the {part} part of the release runs {PARTS[part]}")
+    elif running == frozenset(CODE_CHECKS):
         print("CIN-1.5: every code check runs")
     elif running == frozenset(CODE_CHECKS).difference(PUSH_ONLY_CHECKS):
         print("CIN-1.5, CIN-1.7: every code check but the platforms runs")

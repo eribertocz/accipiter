@@ -2,14 +2,15 @@
 # on a commit of `main` (CIN-4.1). This workflow creates no tag and runs no agent.
 #
 # 1. `verify` checks the tag, its commit, whose push run of `main` is green, and the coverage
-#    scope; if it fails, nothing is built. `checks` then runs `ci.yml` on the tag commit: every
-#    check and the platforms (CIN-1.7, CIN-1.13, CIN-4.3), and `spec-structure` checks the
-#    specification as released (CNV-2.5).
+#    scope; if it fails, nothing is built. `checks` then runs every check of `ci.yml` on the tag
+#    commit, and `platforms` the platforms once they passed (CIN-1.7, CIN-4.3); `spec-structure`
+#    checks the specification as released (CNV-2.5).
 # 2. `build` builds both binaries on the four platforms of TEC-1.5, with `--locked`, a fixed
 #    toolchain and remapped paths, and writes one CycloneDX 1.5 bill of materials per binary.
 # 3. `attest` signs a provenance attestation for each binary and each bill of materials.
 # 4. `traceability` writes the traceability table (TST-1.4); `matrix` the compatibility matrix
-#    (CIN-5), from 0.3.0 only, from the results of `checks` in this run (CIN-5.1).
+#    (CIN-5), from 0.3.0 only, from the results of `checks` and `platforms` in this run
+#    (CIN-5.1).
 # 5. `publish` needs every other job, so it runs only when all of them succeeded, and then creates
 #    the release and attaches every asset in one step. If any job fails, no release is created
 #    and nothing is attached (CIN-4.4).
@@ -70,8 +71,9 @@ jobs:
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "matrix=$(python3 scripts/ci/build_compatibility_matrix.py --required "$version")" >> "$GITHUB_OUTPUT"
 
-  # Every check of `ci.yml` and the platforms, on the tag commit (CIN-4.3 step 1): `ci.yml` is
-  # called from this same commit, and its decision runs every check for a tag (CIN-1.5).
+  # Every check of `ci.yml` on the tag commit, then the platforms once they passed (CIN-4.3
+  # step 1, CIN-1.7): `ci.yml` is called from this same commit, in two parts. The second part
+  # writes the results of the whole run, which the matrix reads (CIN-5.1).
   checks:
     name: checks
     needs: verify
@@ -79,6 +81,18 @@ jobs:
       contents: read
       actions: read
     uses: ./.github/workflows/ci.yml
+    with:
+      part: linux
+
+  platforms:
+    name: platforms
+    needs: [verify, checks]
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      part: platforms
 
   # The structure of the specification at a release: no mark to verify stands in a rule of the
   # version released either (CNV-2.5).
@@ -218,11 +232,11 @@ jobs:
 
   # The compatibility matrix exists from 0.3.0 (CIN-5.1). Before 0.3.0 this job only checks out
   # and succeeds, and no matrix is attached. From 0.3.0 it builds the matrix from the artifact
-  # `compatibility-results` that `checks` writes in this run; if a check a row depends on did not
-  # run or did not pass, the job fails and nothing is released (CIN-5.4, CIN-4.4).
+  # `compatibility-results` that `platforms` writes in this run; if a check a row depends on did
+  # not run or did not pass, the job fails and nothing is released (CIN-5.4, CIN-4.4).
   matrix:
     name: matrix
-    needs: [verify, checks]
+    needs: [verify, platforms]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -254,7 +268,7 @@ jobs:
 
   publish:
     name: publish
-    needs: [verify, checks, spec-structure, build, attest, traceability, matrix]
+    needs: [verify, checks, platforms, spec-structure, build, attest, traceability, matrix]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
