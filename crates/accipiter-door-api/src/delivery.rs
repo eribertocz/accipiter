@@ -27,7 +27,7 @@ pub(crate) const HELD_MARGIN: usize = 8 * 1024 * 1024;
 
 /// What the delivery of one result needs besides its stream.
 pub(crate) struct Delivered {
-    /// The data request path, which keeps the receipt of an `arrow` result (API-4.2).
+    /// The data request path, which keeps the receipt of the result (RCP-5.1).
     pub(crate) path: Arc<QueryPath>,
     /// The caller, who owns the receipt.
     pub(crate) identity: Identity,
@@ -38,23 +38,33 @@ pub(crate) struct Delivered {
 /// The response that delivers `stream`.
 pub(crate) async fn deliver(delivered: Delivered, stream: ResultStream) -> Response {
     match delivered.format {
-        ResultFormat::Json => json(stream).await,
+        ResultFormat::Json => json(delivered, stream).await,
         ResultFormat::Arrow => arrow(delivered, stream).await,
     }
 }
 
 /// The `accipiter.result` document, with the receipt in its field `receipt` (API-3.9, API-4.1),
-/// or the problem of the error that ended the result.
-async fn json(mut stream: ResultStream) -> Response {
+/// or the problem of the error that ended the result. The receipt is kept once the document is
+/// built and before it is sent: when the store does not keep it, the answer is that error, with
+/// no result (API-4.1).
+async fn json(delivered: Delivered, mut stream: ResultStream) -> Response {
     let request_id = stream.request_id();
     let mut batches = Vec::new();
     loop {
         match stream.next().await {
             Some(ResultItem::Batch(batch)) => batches.push(batch),
             Some(ResultItem::Receipt(receipt)) => {
-                return match result_document(request_id, &stream.columns(), &batches, &receipt) {
-                    Ok(body) => with_body(StatusCode::OK, media_type(ResultFormat::Json), body),
-                    Err(_) => problem_of(ErrorCode::Internal, request_id, Map::new()),
+                let document = result_document(request_id, &stream.columns(), &batches, &receipt);
+                let Ok(body) = document else {
+                    return problem_of(ErrorCode::Internal, request_id, Map::new());
+                };
+                let kept = delivered
+                    .path
+                    .keep_receipt(request_id, &delivered.identity, &receipt)
+                    .await;
+                return match kept {
+                    Ok(()) => with_body(StatusCode::OK, media_type(ResultFormat::Json), body),
+                    Err(document) => document_response(&document),
                 };
             }
             Some(ResultItem::Error(document)) => return document_response(&document),

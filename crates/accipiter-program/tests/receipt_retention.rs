@@ -84,11 +84,18 @@ fn expire_at(places: &'static Places, now: i128) -> usize {
 
 #[test]
 fn rcp_5_1_the_signed_receipt_is_kept_in_the_durable_store_as_long_as_the_audit_log_of_its_day() {
-    let Some(replica) = Replica::start("receipt-retention") else {
+    for format in ["json", "arrow"] {
+        kept_as_long_as_its_day(format);
+    }
+}
+
+/// The rule for the receipt of one request whose result is in `format`.
+fn kept_as_long_as_its_day(format: &str) {
+    let Some(replica) = Replica::start(&format!("receipt-retention-{format}")) else {
         return;
     };
     let token = Some(replica.profiles[0].token.as_str());
-    let body = question("total_amount", "arrow", "");
+    let body = question("total_amount", format, "");
     let answer = replica.send(&Call::new("POST", "/v1/query", token).with_body(&body));
     assert_eq!(answer.status, 200, "{}", answer.text());
     let requested = answer.header("accipiter-request-id").unwrap();
@@ -97,7 +104,10 @@ fn rcp_5_1_the_signed_receipt_is_kept_in_the_durable_store_as_long_as_the_audit_
     let delivered = replica.send(&Call::new("GET", &path, token));
     assert_eq!(delivered.status, 200, "{}", delivered.text());
     let signed = Some(delivered.text());
-    assert_eq!(kept_receipt(&replica.root, request_id), signed);
+    assert_eq!(kept_receipt(&replica.root, request_id), signed, "{format}");
+    if format == "json" {
+        assert_eq!(answer.json()["receipt"].as_str(), signed.as_deref());
+    }
 
     let starts = start_records(&replica.root, request_id);
     let recorded = parse_instant(starts[0]["time"].as_str().unwrap()).unwrap();

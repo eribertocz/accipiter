@@ -1,5 +1,6 @@
-//! The receipts of the `arrow` format: kept in the durable store once the stream ends, and read
-//! back by the identity that made the request only (API-4.2, ERR-1.7).
+//! The receipts of the results, in every format: kept in the durable store before the result is
+//! delivered whole, and read back by the identity that made the request only (RCP-5.1, API-4.1,
+//! API-4.2, ERR-1.7).
 
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::documents::error::ErrorDocument;
@@ -10,7 +11,7 @@ use super::{QueryPath, failures};
 
 impl QueryPath {
     /// Keeps `receipt`, the receipt of the request `request_id` of `identity`, so that
-    /// [`QueryPath::kept_receipt`] gives it (API-4.2).
+    /// [`QueryPath::kept_receipt`] gives it (RCP-5.1, API-4.1, API-4.2).
     ///
     /// # Errors
     ///

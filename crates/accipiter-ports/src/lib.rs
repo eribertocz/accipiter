@@ -12,8 +12,8 @@
 //! active model the request path and the door read (ADM-3). It also holds the events the audit
 //! component records (AUD-2.1) and the cancellation of an execution (EXD-6.3), and the
 //! interfaces of the rest of the request path (REC-4): what stage 4 pins, the compiler, the
-//! executors, the receipt component and the audit log; and the receipts kept for the `arrow`
-//! format (API-4.2), and the statuses of the requests with their cancellation marks (API-6), and
+//! executors, the receipt component and the audit log; and the kept receipts
+//! (RCP-5.1, API-4.2), and the statuses of the requests with their cancellation marks (API-6), and
 //! the dependencies whose availability `/readyz` reports (API-9.2).
 //!
 //! A request identifier comes from the injected clock and randomness, so the same clock and the
