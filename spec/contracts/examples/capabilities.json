@@ -1,17 +1,17 @@
 {
   "contract": "accipiter.capabilities",
   "contract_version": "1.0.0",
-  "accipiter_version": "0.8.0",
+  "accipiter_version": "0.7.0",
   "contracts": {
     "accipiter.request": "1.0.0"
   },
-  "menura_version": "1.2.0",
+  "menura_version": "1.6.2",
   "doors": [
     "api"
   ],
   "functions": [
-    "query",
-    "catalog"
+    "getCatalog",
+    "query"
   ],
   "lane": "screen",
   "limits": {

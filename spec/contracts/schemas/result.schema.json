@@ -52,6 +52,9 @@
     "receipt": {
       "type": "string",
       "minLength": 1
+    },
+    "may_have_more": {
+      "type": "boolean"
     }
   }
 }

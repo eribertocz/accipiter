@@ -34,9 +34,12 @@ The rule prefix is DIS; `DSC` is not used because Menura uses it for its model d
 ## DIS-2 The catalog
 
 - **DIS-2.1.** The catalog of a user is the `describe` document of Menura for the pinned model and their security context, presented in the contract `accipiter.catalog` (`contracts/catalog.md`).
-- **DIS-2.2.** Each catalog has a `catalog_version`: a hash of `model_hash` and `security_fingerprint`. Two requests with the same `catalog_version` receive the same catalog.
+- **DIS-2.2.** Each catalog has a `catalog_version`: a hash of `model_hash`, `security_fingerprint` and the language used (DIS-10.2a). Two requests with the same `catalog_version` receive the same catalog.
+- **DIS-2.2a.** **Its form.** `catalog_version` is `acc-cat1:` and the SHA-256, in lower-case hexadecimal, of the canonical JSON (RFC 8785) of the array `[model_hash, security_fingerprint, language, contract_version]`, where `contract_version` is that of `accipiter.catalog`.
 - **DIS-2.3.** **Did anything change?** The client MAY send the `catalog_version` it already has. If it matches, Accipiter answers "no changes", with no content.
 - **DIS-2.4.** **In parts.** The catalog can be requested complete, or in parts: the list of datasets and metrics without detail; one dataset with its fields; one metric. Lists are delivered in pages, with a cursor.
+- **DIS-2.4a.** **Request and answer of the catalog.** `GET /v1/catalog` takes the query parameters `view` (`full`, the default, or `list`), `limit` (1 to 500, 100 when absent **[Default]**) and `cursor`. It answers an `accipiter.catalog` document. Its elements are the datasets, then the metrics, each in the order of Menura (DSC-3.4), and a page holds at most `limit` of them; a dataset counts as one element with all its fields. With `view = list`, a dataset or metric has only `reference`, `id`, `label` and, for a metric, `kind`. `ambiguous_paths` comes only in the first page of `full`. `next_cursor` is absent in the last page. An invalid `view` or `limit` answers `ACC_DIS_REQUEST_INVALID`.
+- **DIS-2.4b.** **Cursors.** A cursor is an opaque text valid only for the function, the parameters and the `catalog_version` that produced it; with any other, or damaged, it answers `ACC_DIS_CURSOR_INVALID` and the client starts again from the first page. A page therefore never mixes two catalogs.
 - **DIS-2.5.** Accipiter MAY keep the catalog in memory by `catalog_version` (CCH-8). An entry is not used for another `catalog_version`.
 - **DIS-2.6.** With a session ticket, the catalog is that of the model pinned by the session. Without a ticket, that of the active model.
 - **DIS-2.7.** Each element is identified by the reference Menura gives. If the model declares an `id` for the element (Menura extension since its 1.5.0), the catalog delivers it next to the reference, and "news of the model" shows a rename as `renamed`. Without an `id`, a rename appears as one removed and one added (Menura DEP-4.2). Accipiter creates no identifiers of its own and does not try to guess renames. **[Verified: Menura specification author, accepted for Menura 1.3.0, 2026-11-28]**
@@ -44,15 +47,19 @@ The rule prefix is DIS; `DSC` is not used because Menura uses it for its model d
 ## DIS-3 Seeing an element and what can be combined
 
 - **DIS-3.1.** **Seeing an element** returns everything `describe` contains about a dataset, a field or a metric.
+- **DIS-3.1a.** **Request and answer.** `POST /v1/catalog/element` takes `{"kind", "reference"}`: `kind` is `dataset`, `field` or `metric`, and `reference` is compared byte for byte with the references of the catalog of the user. It answers `{"catalog_version", "model", "language", "kind", "element"}`, with the element as `accipiter.catalog` writes it. A reference that is not in that catalog answers `ACC_DIS_NOT_FOUND`, whose message never says whether it exists for others (DIS-1.3).
+- **DIS-3.1b.** **Bodies.** The body of every `POST` of this folder is a JSON object; it may carry `session` (API-2.3). An unknown field, a missing one or a value of another type answers `ACC_DIS_REQUEST_INVALID` with `location`, a JSON Pointer (ERR-2.2), before the model is read.
 - **DIS-3.2.** **What can be combined.** For one metric, it returns the reachable datasets and their visible fields. For a set of metrics, the intersection. It comes from `describe` (reachable datasets), with no computation of its own over the model.
+- **DIS-3.2a.** **Request and answer.** `POST /v1/catalog/combinable` takes `{"metrics": [...]}`, 1 to 50 different metric references. It answers `{"catalog_version", "model", "language", "datasets", "ambiguous_paths"}`: the datasets every one of those metrics reaches, with their fields, in the order of the catalog, possibly none; and the ambiguous paths whose two ends are among them. One reference that is not a metric of the catalog of the user answers `ACC_DIS_NOT_FOUND` for the whole request, with its `location`.
 - **DIS-3.3.** If there is an ambiguous path between two datasets, the response states it with the two witness paths Menura gives, so that the client asks the user to choose.
 - **DIS-3.4.** "What can be combined" is a help, not a guarantee: the final validity of a request is decided by Menura when compiling. "Check and estimate" exists to confirm it (REC-6.7).
 
 ## DIS-10 Governance data and languages
 
-- **DIS-10.1.** Since Menura 1.5.0, `describe` delivers, if the model declares them, the business metadata of the `business` extension: unit, synonyms, owner, certification (status and date) and translations of label and description per language. Accipiter transmits them in the catalog, includes synonyms and translations in the search, and does not interpret them. If the model does not declare them, they do not exist: Accipiter does not invent them. **[Verified: Menura specification author, accepted for Menura 1.3.0, 2026-11-28]**
+- **DIS-10.1.** Since Menura 1.5.0, `describe` delivers, if the model declares them, the business metadata of the `business` extension: unit, owner, certification (status, date and authority) and translations of label, description and synonyms per language (BIZ-2 of Menura); the synonyms of the original language come in `ai_context` (BIZ-1.2 of Menura). Accipiter transmits them in the catalog, includes synonyms and translations in the search, and does not interpret them. If the model does not declare them, they do not exist: Accipiter does not invent them. **[Verified: Menura specification author, accepted for Menura 1.3.0, 2026-11-28]**
 - **DIS-10.1a.** `ai_context` arrives from Menura wrapped with the mark `trust: "untrusted_model_content"`. Accipiter transmits it with that wrapper, without opening or interpreting it (MCP-5.1).
 - **DIS-10.2.** The language is requested with the standard header of the protocol (`Accept-Language` in the API), with BCP 47 tags. If the element does not have that language, the original text of the model is delivered, and the response states which language was used.
+- **DIS-10.2a.** **Which language.** The language used is the first tag that the ranges of `Accept-Language`, in order of preference, find by the lookup of RFC 4647 (section 3.4) among the translation tags present in the catalog of the user; `und` when there is none, no header or an invalid one: the model does not declare the language of its original text. An element with a translation in that language carries its `display_name` as `label` and its `description`; a text without a translation stays in the original, and that element carries `"language": "und"`. References, `business` and `ai_context` never change.
 
 ## Fields, configuration and codes
 
@@ -68,6 +75,7 @@ The rule prefix is DIS; `DSC` is not used because Menura uses it for its model d
 |---|---|---|
 | `ACC_DIS_NOT_FOUND` | DIS-1.3 | `not_found` |
 | `ACC_DIS_CURSOR_INVALID` | DIS-2.4 | `invalid_request` |
+| `ACC_DIS_REQUEST_INVALID` | DIS-3.1b | `invalid_request` |
 
 ## Test cases
 
@@ -85,3 +93,10 @@ The rule prefix is DIS; `DSC` is not used because Menura uses it for its model d
 | 10 | What can be combined with a metric | Matches the reachable datasets of Menura | DIS-3.2 |
 | 11 | Two datasets with an ambiguous path | The response carries the two paths | DIS-3.3 |
 | 12 | A metric without an `id` is renamed between two versions of the model | News shows it as one removed and one added | DIS-2.7 |
+| 13 | The same catalog asked with `limit = 2` over two datasets and three metrics | Pages of 2, 2 and 1; the three pages together equal the catalog asked whole | DIS-2.4a |
+| 14 | A cursor used after another model is activated, without a session | `ACC_DIS_CURSOR_INVALID` | DIS-2.4b |
+| 15 | See an element with `kind = "table"` | `ACC_DIS_REQUEST_INVALID` on `/kind` | DIS-3.1b |
+| 16 | Two metrics that reach `{A, B}` and `{B, C}` | Only `B`, with its fields | DIS-3.2a |
+| 17 | `Accept-Language: de-CH, fr;q=0.5` over a catalog with translations `de` and `fr` | `language` = `de`; an element translated only to `fr` keeps its original text and says `und` | DIS-10.2a |
+| 18 | The same catalog in `de` and without a header | Different `catalog_version` | DIS-2.2a |
+| 19 | `view = list` | No fields, descriptions nor ambiguous paths | DIS-2.4a |

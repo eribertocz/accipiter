@@ -143,15 +143,15 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | CNV-3 | [`README.md`](README.md) | CNV-3.1, CNV-3.2 |
 | CON-1 | [`contracts/README.md`](contracts/README.md) | CON-1.1, CON-1.2, CON-1.3, CON-1.4, CON-1.5 |
 | DIS-1 | [`behavior/discover/catalog.md`](behavior/discover/catalog.md) | DIS-1.1, DIS-1.2, DIS-1.3, DIS-1.4, DIS-1.5, DIS-1.6, DIS-1.7 |
-| DIS-2 | [`behavior/discover/catalog.md`](behavior/discover/catalog.md) | DIS-2.1, DIS-2.2, DIS-2.3, DIS-2.4, DIS-2.5, DIS-2.6, DIS-2.7 |
-| DIS-3 | [`behavior/discover/catalog.md`](behavior/discover/catalog.md) | DIS-3.1, DIS-3.2, DIS-3.3, DIS-3.4 |
-| DIS-4 | [`behavior/discover/search.md`](behavior/discover/search.md) | DIS-4.1, DIS-4.2, DIS-4.3, DIS-4.4, DIS-4.5, DIS-4.6 |
-| DIS-5 | [`behavior/discover/values-and-freshness.md`](behavior/discover/values-and-freshness.md) | DIS-5.1, DIS-5.2, DIS-5.3, DIS-5.4 |
-| DIS-6 | [`behavior/discover/values-and-freshness.md`](behavior/discover/values-and-freshness.md) | DIS-6.1, DIS-6.2, DIS-6.3, DIS-6.4, DIS-6.5 |
-| DIS-7 | [`behavior/discover/values-and-freshness.md`](behavior/discover/values-and-freshness.md) | DIS-7.1, DIS-7.2, DIS-7.3 |
-| DIS-8 | [`behavior/discover/values-and-freshness.md`](behavior/discover/values-and-freshness.md) | DIS-8.1, DIS-8.2, DIS-8.3, DIS-8.4 |
-| DIS-9 | [`behavior/discover/search.md`](behavior/discover/search.md) | DIS-9.1, DIS-9.2, DIS-9.3, DIS-9.4, DIS-9.5, DIS-9.6 |
-| DIS-10 | [`behavior/discover/catalog.md`](behavior/discover/catalog.md) | DIS-10.1, DIS-10.1a, DIS-10.2 |
+| DIS-2 | [`behavior/discover/catalog.md`](behavior/discover/catalog.md) | DIS-2.1, DIS-2.2, DIS-2.2a, DIS-2.3, DIS-2.4, DIS-2.4a, DIS-2.4b, DIS-2.5, DIS-2.6, DIS-2.7 |
+| DIS-3 | [`behavior/discover/catalog.md`](behavior/discover/catalog.md) | DIS-3.1, DIS-3.1a, DIS-3.1b, DIS-3.2, DIS-3.2a, DIS-3.3, DIS-3.4 |
+| DIS-4 | [`behavior/discover/search.md`](behavior/discover/search.md) | DIS-4.1, DIS-4.2, DIS-4.2a, DIS-4.2b, DIS-4.3, DIS-4.4, DIS-4.4a, DIS-4.5, DIS-4.5a, DIS-4.6 |
+| DIS-5 | [`behavior/discover/values-and-freshness.md`](behavior/discover/values-and-freshness.md) | DIS-5.1, DIS-5.2, DIS-5.3, DIS-5.3a, DIS-5.3b, DIS-5.4 |
+| DIS-6 | [`behavior/discover/values-and-freshness.md`](behavior/discover/values-and-freshness.md) | DIS-6.1, DIS-6.1a, DIS-6.1b, DIS-6.2, DIS-6.3, DIS-6.4, DIS-6.5 |
+| DIS-7 | [`behavior/discover/values-and-freshness.md`](behavior/discover/values-and-freshness.md) | DIS-7.1, DIS-7.1a, DIS-7.2, DIS-7.3 |
+| DIS-8 | [`behavior/discover/values-and-freshness.md`](behavior/discover/values-and-freshness.md) | DIS-8.1, DIS-8.1a, DIS-8.2, DIS-8.3, DIS-8.3a, DIS-8.3b, DIS-8.4 |
+| DIS-9 | [`behavior/discover/search.md`](behavior/discover/search.md) | DIS-9.1, DIS-9.2, DIS-9.3, DIS-9.4, DIS-9.4a, DIS-9.4b, DIS-9.5, DIS-9.6 |
+| DIS-10 | [`behavior/discover/catalog.md`](behavior/discover/catalog.md) | DIS-10.1, DIS-10.1a, DIS-10.2, DIS-10.2a |
 | ENG-1 | [`architecture/components.md`](architecture/components.md) | ENG-1.1, ENG-1.2, ENG-1.3, ENG-1.4, ENG-1.5, ENG-1.6 |
 | ENG-2 | [`architecture/components.md`](architecture/components.md) | ENG-2.1, ENG-2.2, ENG-2.3, ENG-2.4, ENG-2.5, ENG-2.6, ENG-2.7, ENG-2.8 |
 | ENG-3 | [`engineering/standards.md`](engineering/standards.md) | ENG-3.1, ENG-3.2, ENG-3.3, ENG-3.4, ENG-3.5, ENG-3.6, ENG-3.7, ENG-3.8, ENG-3.9, ENG-3.10 |
