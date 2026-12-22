@@ -3,9 +3,10 @@
 //! secrets directory. Its Mergus catalog refuses connections, so it serves without a publication
 //! (API-9.2a).
 
-use std::net::{SocketAddr, TcpListener};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::{MERGUS_CATALOG, Run, Scratch, fixtures, install_executable, restrict, run_program};
 
@@ -39,10 +40,30 @@ pub struct Installation {
     pub configuration: String,
 }
 
-/// A local port that was free a moment ago.
+/// The first of the ports the tests listen on, and how many they are: below the ports the system
+/// gives by itself, to a connection or to a listener on port 0, on every platform of the tests
+/// (from 32768 on Linux and from 49152 on macOS and Windows).
+const PORTS: (u16, u16) = (20_000, 12_000);
+
+/// The ports set apart for one test program, so that two that run at once start apart.
+const PORTS_OF_A_PROGRAM: u32 = 64;
+
+/// A free local address for one test. No other program is given its port before the test, or the
+/// replica it starts, listens on it, and no other test of this program takes it: each port is
+/// looked at once.
 fn free_address() -> SocketAddr {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a local port is bound");
-    listener.local_addr().expect("the port is known")
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let (first, count) = PORTS;
+    let start = std::process::id().wrapping_mul(PORTS_OF_A_PROGRAM);
+    for _ in 0..count {
+        let place = start.wrapping_add(NEXT.fetch_add(1, Ordering::Relaxed)) % u32::from(count);
+        let port = first + u16::try_from(place).expect("it is below the count");
+        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+        if TcpListener::bind(address).is_ok() {
+            return address;
+        }
+    }
+    panic!("no port of the tests is free");
 }
 
 /// `path` as the text of a configuration: with `/` on every platform.
