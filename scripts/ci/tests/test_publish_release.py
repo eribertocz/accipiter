@@ -1,4 +1,5 @@
-"""Unit tests of the publishing of a release, on a fake of the `gh` calls (CIN-4.3, CIN-4.4)."""
+"""Unit tests of the publishing of a release, on fakes of the `gh` and `skopeo` calls (CIN-4.3,
+CIN-4.4, CIN-4.7)."""
 import contextlib
 import io
 import json
@@ -12,6 +13,8 @@ TAG = "v0.1.0"
 GUIDE = "https://github.com/example/accipiter/blob/v0.1.0/docs/verify-a-release.md"
 NOTES = "Invented release notes.\n\n- First change."
 NOT_FOUND = "release not found"
+REFERENCE = "registry.example/accipiter:0.1.0"
+DIGEST = "sha256:" + "a" * 64
 
 
 class FakeGitHub:
@@ -69,6 +72,21 @@ class FakeGitHub:
         return 0, "", ""
 
 
+class FakeRegistry:
+    """A fake of `skopeo` that records its calls and answers a digest."""
+
+    def __init__(self, digest=DIGEST, failing=None):
+        """Answer `digest`; fail the command named `failing`."""
+        self.digest, self.failing, self.calls = digest, failing, []
+
+    def __call__(self, arguments):
+        """Answer one `skopeo` call with `(return code, standard output, standard error)`."""
+        self.calls.append(list(arguments))
+        if arguments[0] == self.failing:
+            return 1, "", "denied"
+        return 0, f"{self.digest}\n" if arguments[0] == "inspect" else "", ""
+
+
 class PublishReleaseTests(unittest.TestCase):
     """How the publishing job attaches the assets, with and without an existing release."""
 
@@ -77,7 +95,7 @@ class PublishReleaseTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory()
         directory = pathlib.Path(self.temporary.name)
         self.assets = []
-        for name in ("accipiter-0.1.0-linux-x86-64", "SHA256SUMS", "traceability.md"):
+        for name in ("accipiter-0.1.0-release.json", "openapi.yaml", "traceability.md"):
             (directory / name).write_text(name, encoding="utf-8")
             self.assets.append(str(directory / name))
         self.names = [pathlib.Path(path).name for path in self.assets]
@@ -86,10 +104,15 @@ class PublishReleaseTests(unittest.TestCase):
         """Remove the directory."""
         self.temporary.cleanup()
 
-    def publish(self, github):
-        """Publish the invented assets through the fake; return the exit code."""
+    def publish(self, github, registry=None):
+        """Publish the invented assets and image through the fakes; return the exit code."""
+        registry = registry or FakeRegistry()
+
+        def push():
+            publish_release.push_image("image.oci.tar", REFERENCE, DIGEST, registry)
+
         with contextlib.redirect_stdout(io.StringIO()):
-            return publish_release.publish(TAG, self.assets, GUIDE, github)
+            return publish_release.publish(TAG, self.assets, GUIDE, push, github)
 
     def uploads(self, github):
         """Return the upload calls the fake received."""
@@ -136,6 +159,35 @@ class PublishReleaseTests(unittest.TestCase):
         self.assertEqual(github.release["body"], NOTES)
         deleted = [call[3] for call in github.calls if call[:2] == ["release", "delete-asset"]]
         self.assertEqual(sorted(deleted), sorted(self.names[:2]))
+
+    def cin_4_7_image_is_pushed_unchanged_under_its_version(self):
+        """The image goes to the registry as it is, once, after every asset is attached."""
+        github, registry = FakeGitHub({"body": NOTES, "assets": []}), FakeRegistry()
+        self.assertEqual(self.publish(github, registry), 0)
+        self.assertEqual(registry.calls[0], ["copy", "--preserve-digests",
+                                             "oci-archive:image.oci.tar", f"docker://{REFERENCE}"])
+        self.assertEqual([call[0] for call in registry.calls], ["copy", "inspect"])
+
+    def cin_4_4_failed_push_removes_the_assets_of_the_run(self):
+        """A push that fails, or that gives another digest, leaves the release as it was."""
+        for registry in (FakeRegistry(failing="copy"), FakeRegistry(failing="inspect"),
+                         FakeRegistry(digest="sha256:" + "b" * 64)):
+            github = FakeGitHub({"body": NOTES, "assets": []})
+            self.assertEqual(self.publish(github, registry), 1)
+            self.assertEqual(github.release, {"body": NOTES, "assets": []})
+
+    def cin_4_4_failed_push_leaves_an_empty_draft(self):
+        """Without a release of the maintainer, a failed push never makes the draft public."""
+        github = FakeGitHub()
+        self.assertEqual(self.publish(github, FakeRegistry(failing="copy")), 1)
+        self.assertTrue(github.release["draft"])
+        self.assertEqual(github.release["assets"], [])
+
+    def cin_4_4_failed_upload_pushes_no_image(self):
+        """Nothing reaches the registry when the assets are not attached."""
+        github, registry = FakeGitHub({"body": NOTES, "assets": []}, 1), FakeRegistry()
+        self.assertEqual(self.publish(github, registry), 1)
+        self.assertEqual(registry.calls, [])
 
     def cin_4_4_failed_view_attaches_nothing(self):
         """An error other than a missing release fails before anything is attached."""

@@ -5,15 +5,21 @@
 #    scope; if it fails, nothing is built. `checks` then runs every check of `ci.yml` on the tag
 #    commit, and `platforms` the platforms once they passed (CIN-1.7, CIN-4.3); `spec-structure`
 #    checks the specification as released (CNV-2.5).
-# 2. `build` builds both binaries on the four platforms of TEC-1.5, with `--locked`, a fixed
-#    toolchain and remapped paths, and writes one CycloneDX 1.5 bill of materials per binary.
-# 3. `attest` signs a provenance attestation for each binary and each bill of materials.
-# 4. `traceability` writes the traceability table (TST-1.4); `matrix` the compatibility matrix
+# 2. `build` builds both programs on the four platforms of TEC-1.5, reproducibly
+#    (`scripts/release/build.py`).
+# 3. `traceability` writes the traceability table (TST-1.4); `matrix` the compatibility matrix
 #    (CIN-5), from 0.3.0 only, from the results of `checks` and `platforms` in this run
 #    (CIN-5.1).
-# 5. `publish` needs every other job, so it runs only when all of them succeeded, and then creates
-#    the release and attaches every asset in one step. If any job fails, no release is created
-#    and nothing is attached (CIN-4.4).
+# 4. `assemble` makes the delivery files of CIN-4.8 and the image of CIN-4.7
+#    (`scripts/release/assemble.py`), and starts them where they must start.
+# 5. `sign` gives each of those files a signature and provenance of its own, saved beside it as
+#    `<file>.sigstore.json`: one job per file, so no bundle has a second subject.
+# 6. `check` runs `ornis-delivery` on the signed files (CIN-4.9).
+# 7. `publish` needs every other job, so it runs only when all of them succeeded. Only then is
+#    anything published: it attaches every file to the release and pushes the image. If any job
+#    fails, no release is created and nothing is attached or pushed (CIN-4.4).
+#
+# `delivery.yml` makes and checks the same files with the same scripts on a pull request.
 #
 # Actions are pinned by full commit hash (CIN-1.3). The workflow has no permission by default and
 # each job gets only what it needs. No secret is used: only the automatic token. The build of the
@@ -53,6 +59,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       matrix: ${{ steps.version.outputs.matrix }}
+      signed: ${{ steps.version.outputs.signed }}
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -70,6 +77,7 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "matrix=$(python3 scripts/ci/build_compatibility_matrix.py --required "$version")" >> "$GITHUB_OUTPUT"
+          echo "signed=$(python3 scripts/release/sheet.py signed "$version")" >> "$GITHUB_OUTPUT"
 
   # Every check of `ci.yml` on the tag commit, then the platforms once they passed (CIN-4.3
   # step 1, CIN-1.7): `ci.yml` is called from this same commit, in two parts. The second part
@@ -132,17 +140,20 @@ jobs:
         include:
           - platform: linux-x86-64
             runner: ubuntu-24.04
-            linker-flags: ""
+            target-directory: target
           - platform: macos-x86-64
             runner: macos-15-intel
-            linker-flags: ""
+            target-directory: target
           - platform: macos-arm64
             runner: macos-15
-            linker-flags: ""
-          # `/Brepro` makes the MSVC linker write no time stamp into the executable.
+            target-directory: target
+          # MSVC refuses paths longer than 260 characters, which the CMake build of DuckDB
+          # reaches under the default target directory.
           - platform: windows-x86-64
             runner: windows-2025
-            linker-flags: -Clink-arg=/Brepro
+            target-directory: D:/t
+    env:
+      CARGO_TARGET_DIR: ${{ matrix.target-directory }}
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -154,58 +165,20 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
       - name: Install the pinned Rust toolchain
         run: cargo --version
-      - name: Install cargo-cyclonedx and just
-        run: cargo install --locked "cargo-cyclonedx@${CARGO_CYCLONEDX_VERSION}" "just@${JUST_VERSION}"
-      # Paths of the checkout and of the cargo home are remapped, so the binaries do not depend
-      # on where the runner placed them; the bill of materials takes its time from the commit.
-      - name: Fix the build environment
-        run: |
-          cargo_home="${CARGO_HOME:-$HOME/.cargo}"
-          if [ "$RUNNER_OS" = "Windows" ]; then cargo_home="$(cygpath -w "$cargo_home")"; fi
-          {
-            echo "RUSTFLAGS=--remap-path-prefix=${GITHUB_WORKSPACE}=/accipiter --remap-path-prefix=${cargo_home}=/cargo ${{ matrix.linker-flags }}"
-            echo "CARGO_INCREMENTAL=0"
-            echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)"
-          } >> "$GITHUB_ENV"
-      # The signed `ducklake` extension of this platform, fetched and checked against its pinned
-      # SHA-256 before compiling; the build itself downloads nothing (EXD-2.4, decision 0096).
-      - name: Fetch the ducklake extension
+      - name: Install just
+        run: cargo install --locked "just@${JUST_VERSION}"
+      # The signed extensions of this platform, fetched and checked against their pinned SHA-256
+      # before compiling; the build itself downloads nothing (EXD-2.4, decision 0096).
+      - name: Fetch the signed extensions
         run: just ducklake
       - name: Build
-        run: cargo build --release --locked -p accipiter-program -p accipiter-worker
-      - name: Write the bills of materials
-        run: cargo cyclonedx --quiet --format json --spec-version 1.5 --describe binaries
-      - name: Stage the assets
-        run: >-
-          python scripts/ci/release_assets.py stage --platform "${{ matrix.platform }}"
-          --version "${{ needs.verify.outputs.version }}" --output release-assets
-      - name: Upload the assets
+        run: python scripts/release/build.py "${{ matrix.platform }}" "release-build/${{ matrix.platform }}"
+      - name: Upload the programs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: build-${{ matrix.platform }}
-          path: release-assets/
+          path: release-build/
           if-no-files-found: error
-
-  attest:
-    name: attest
-    needs: [verify, build]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
-    steps:
-      - name: Download the binaries and the bills of materials
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: build-*
-          path: release-assets
-          merge-multiple: true
-      - name: Attest their provenance
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: release-assets/*
 
   traceability:
     name: traceability
@@ -266,34 +239,175 @@ jobs:
           path: target/compatibility-matrix/
           if-no-files-found: error
 
-  publish:
-    name: publish
-    needs: [verify, checks, platforms, spec-structure, build, attest, traceability, matrix]
+  assemble:
+    name: assemble
+    needs: [verify, build, traceability, matrix]
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 45
     permissions:
-      contents: write
+      contents: read
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Download every asset
+      - name: Install Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install the pinned Python packages
+        run: pip install --require-hashes --no-deps -r scripts/ci/requirements.txt
+      - name: Install the pinned Rust toolchain
+        run: cargo --version
+      - name: Install cargo-cyclonedx and just
+        run: cargo install --locked "cargo-cyclonedx@${CARGO_CYCLONEDX_VERSION}" "just@${JUST_VERSION}"
+      - name: Download the programs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: release-assets
+          pattern: build-*
+          path: target/builds
           merge-multiple: true
+      - name: Download the traceability table
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: traceability
+          path: target/attached
+      - name: Download the compatibility matrix
+        if: needs.verify.outputs.matrix == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compatibility-matrix
+          path: target/attached
+      - name: Assemble the files
+        run: >-
+          python scripts/release/assemble.py --builds target/builds --attached target/attached
+          --output target/release-files
+      - name: Start the Linux programs and the image
+        run: python scripts/release/start_check.py --files target/release-files
+      - name: Upload the files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: target/release-files/
+          if-no-files-found: error
+
+  sign:
+    name: sign (${{ matrix.file }})
+    needs: [verify, assemble]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    strategy:
+      matrix:
+        file: ${{ fromJSON(needs.verify.outputs.signed) }}
+    steps:
+      - name: Download the files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: release-files
+      - name: Attest the provenance of the file
+        id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release-files/${{ matrix.file }}
+      - name: Save the bundle
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          FILE: ${{ matrix.file }}
+        run: |
+          mkdir bundle
+          cp "$BUNDLE" "bundle/${FILE}.sigstore.json"
+      - name: Upload the bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bundle-${{ matrix.file }}
+          path: bundle/
+          if-no-files-found: error
+
+  check:
+    name: check
+    needs: [verify, assemble, sign]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: release-files
+      - name: Download the bundles
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bundle-*
+          path: release-files
+          merge-multiple: true
+      - name: Run ornis-delivery on the signed files
+        run: >-
+          python3 scripts/release/delivery_check.py --files release-files
+          --report "$RUNNER_TEMP/delivery-report.json"
+
+  publish:
+    name: publish
+    needs:
+      - verify
+      - checks
+      - platforms
+      - spec-structure
+      - build
+      - traceability
+      - matrix
+      - assemble
+      - sign
+      - check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: release-files
+      - name: Download the bundles
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bundle-*
+          path: release-files
+          merge-multiple: true
+      - name: Sign in to the registry
+        env:
+          TOKEN: ${{ github.token }}
+        run: echo "$TOKEN" | skopeo login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
       # The maintainer normally creates the release from the web, with the tag and the notes:
-      # every asset is attached to it in one upload, and a failed upload removes what this run
-      # attached. Without a release (a tag pushed with git), it is created as a draft with every
-      # asset and made public only once all of them are attached (CIN-4.3, CIN-4.4).
-      - name: Attach every asset to the release
+      # every file is attached to it in one upload, and a failed upload or push removes what this
+      # run attached. Without a release (a tag pushed with git), it is created as a draft with
+      # every file and made public only once all of them are attached (CIN-4.3, CIN-4.4).
+      - name: Attach every file and push the image
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.verify.outputs.version }}
         run: |
-          python3 scripts/ci/release_assets.py list --assets release-assets --version "$VERSION" > "$RUNNER_TEMP/assets"
+          python3 scripts/release/assets.py release-files "$VERSION" > "$RUNNER_TEMP/assets"
           cat "$RUNNER_TEMP/assets"
+          digest="$(python3 scripts/release/sheet.py image-digest "release-files/accipiter-${VERSION}-release.json")"
           guide="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/docs/verify-a-release.md"
-          python3 scripts/ci/publish_release.py --tag "$GITHUB_REF_NAME" --assets "$RUNNER_TEMP/assets" --guide "$guide"
+          python3 scripts/ci/publish_release.py --tag "$GITHUB_REF_NAME" --assets "$RUNNER_TEMP/assets" --guide "$guide" \
+            --image "release-files/accipiter-${VERSION}-linux-x86-64.oci.tar" \
+            --reference "ghcr.io/eribertocz/accipiter:${VERSION}" --digest "$digest"

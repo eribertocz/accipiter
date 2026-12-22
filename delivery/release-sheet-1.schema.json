@@ -1,0 +1,965 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/eribertocz/ornis/spec/contracts/schemas/release-sheet-1.schema.json",
+  "title": "Release sheet, delivery contract C6 1.x",
+  "description": "The machine-readable description of one module release (spec/delivery/release-sheet.md, DLV-5).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "delivery_contract",
+    "module",
+    "version",
+    "kind",
+    "source",
+    "platforms",
+    "files",
+    "programs",
+    "commands",
+    "configuration",
+    "exit_codes",
+    "state",
+    "backup",
+    "upgrade",
+    "accepts",
+    "provides",
+    "resources",
+    "identity",
+    "advisories",
+    "fixes_advisories"
+  ],
+  "properties": {
+    "delivery_contract": {
+      "type": "string",
+      "enum": [
+        "1.0"
+      ]
+    },
+    "module": {
+      "$ref": "#/$defs/deliverer"
+    },
+    "version": {
+      "$ref": "#/$defs/version"
+    },
+    "kind": {
+      "enum": [
+        "service",
+        "tool"
+      ]
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repository",
+        "tag",
+        "commit",
+        "release_workflow"
+      ],
+      "properties": {
+        "repository": {
+          "type": "string",
+          "pattern": "^https://github\\.com/[A-Za-z0-9-]+/(mergus|menura|accipiter|ceyx|nucifraga|ornis)$"
+        },
+        "tag": {
+          "type": "string",
+          "pattern": "^v"
+        },
+        "commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "release_workflow": {
+          "type": "string",
+          "pattern": "^\\.github/workflows/[A-Za-z0-9._-]+\\.ya?ml$"
+        }
+      }
+    },
+    "platforms": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/platform"
+      }
+    },
+    "files": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "role",
+          "platform",
+          "sha256",
+          "size"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "role": {
+            "enum": [
+              "archive",
+              "bill_of_materials",
+              "image"
+            ]
+          },
+          "platform": {
+            "$ref": "#/$defs/platform"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "image_digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          },
+          "program_path": {
+            "type": "string",
+            "pattern": "^/"
+          },
+          "user": {
+            "type": "string",
+            "pattern": "^[0-9]+:[0-9]+$"
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "role": {
+                  "const": "image"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "image_digest",
+                "program_path",
+                "user"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "programs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "role"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^(mergus|menura|accipiter|ceyx|nucifraga|ornis)(-[a-z0-9]+)*$"
+          },
+          "role": {
+            "enum": [
+              "main",
+              "helper",
+              "mcp"
+            ]
+          }
+        }
+      }
+    },
+    "commands": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version"
+      ],
+      "properties": {
+        "start": {
+          "$ref": "#/$defs/arguments"
+        },
+        "check_configuration": {
+          "$ref": "#/$defs/arguments"
+        },
+        "version": {
+          "$ref": "#/$defs/arguments"
+        },
+        "backup": {
+          "$ref": "#/$defs/arguments"
+        },
+        "restore": {
+          "$ref": "#/$defs/arguments"
+        },
+        "migrate": {
+          "$ref": "#/$defs/arguments"
+        },
+        "serve": {
+          "$ref": "#/$defs/arguments"
+        },
+        "probe": {
+          "$ref": "#/$defs/arguments"
+        },
+        "verify_backup": {
+          "$ref": "#/$defs/arguments"
+        }
+      }
+    },
+    "configuration": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "format",
+            "reference",
+            "schema",
+            "bindings"
+          ],
+          "properties": {
+            "format": {
+              "enum": [
+                "toml"
+              ]
+            },
+            "reference": {
+              "type": "string",
+              "pattern": "^https://"
+            },
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "bindings": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "listen_address",
+                "listen_port",
+                "tls_certificate",
+                "tls_key",
+                "tls_trust_bundle",
+                "tls_reload",
+                "issuers",
+                "language",
+                "secret_reference",
+                "public_url",
+                "issuer_keys",
+                "role_mapping",
+                "generated_secrets",
+                "peers"
+              ],
+              "properties": {
+                "listen_address": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "listen_port": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "tls_certificate": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "tls_key": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "tls_trust_bundle": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "tls_reload": {
+                  "enum": [
+                    "signal",
+                    "restart",
+                    "none"
+                  ]
+                },
+                "issuers": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "language": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "secret_reference": {
+                  "enum": [
+                    "file_table"
+                  ]
+                },
+                "public_url": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "issuer_keys": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "client_id",
+                        "client_secret",
+                        "groups_claim",
+                        "scope_ceiling"
+                      ],
+                      "properties": {
+                        "client_id": {
+                          "oneOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "client_secret": {
+                          "oneOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "groups_claim": {
+                          "oneOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "scope_ceiling": {
+                          "oneOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                },
+                "role_mapping": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "key",
+                        "roles"
+                      ],
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "roles": {
+                          "type": "array",
+                          "minItems": 1,
+                          "uniqueItems": true,
+                          "items": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                "generated_secrets": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "key",
+                      "bytes"
+                    ],
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "bytes": {
+                        "type": "integer",
+                        "minimum": 16,
+                        "maximum": 64
+                      }
+                    }
+                  }
+                },
+                "peers": {
+                  "type": "object",
+                  "propertyNames": {
+                    "$ref": "#/$defs/module"
+                  },
+                  "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "stop_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 300
+    },
+    "exit_codes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "meaning"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "meaning": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "state": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "places",
+          "role",
+          "configuration_key"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          },
+          "role": {
+            "enum": [
+              "durable",
+              "cache",
+              "temporary"
+            ]
+          },
+          "configuration_key": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "places": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "directory",
+                "object_store"
+              ]
+            },
+            "contains": {
+              "const": "directory"
+            }
+          }
+        }
+      }
+    },
+    "backup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "method"
+      ],
+      "properties": {
+        "method": {
+          "enum": [
+            "none",
+            "commands",
+            "stopped_copy"
+          ]
+        }
+      }
+    },
+    "upgrade": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reads_state_from",
+        "migration",
+        "downgrade",
+        "configuration_changes"
+      ],
+      "properties": {
+        "reads_state_from": {
+          "$ref": "#/$defs/range"
+        },
+        "migration": {
+          "enum": [
+            "none",
+            "automatic",
+            "command"
+          ]
+        },
+        "downgrade": {
+          "enum": [
+            "supported",
+            "restore_only"
+          ]
+        },
+        "configuration_changes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "change",
+              "replacement"
+            ],
+            "properties": {
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
+              "change": {
+                "enum": [
+                  "renamed",
+                  "removed"
+                ]
+              },
+              "replacement": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "accepts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "module",
+          "versions",
+          "contracts"
+        ],
+        "properties": {
+          "module": {
+            "$ref": "#/$defs/module"
+          },
+          "versions": {
+            "$ref": "#/$defs/range"
+          },
+          "contracts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "versions"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "versions": {
+                  "$ref": "#/$defs/range"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "provides": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "version"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "version": {
+            "$ref": "#/$defs/version"
+          }
+        }
+      }
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "memory_mib",
+        "disk_mib"
+      ],
+      "properties": {
+        "memory_mib": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "disk_mib": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "identity": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "several_issuers"
+          ],
+          "properties": {
+            "several_issuers": {
+              "type": "boolean"
+            }
+          }
+        }
+      ]
+    },
+    "advisories": {
+      "type": "string",
+      "pattern": "^https://"
+    },
+    "fixes_advisories": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "service"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "stop_seconds"
+        ],
+        "properties": {
+          "commands": {
+            "required": [
+              "start"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "configuration": {
+            "type": "object"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "commands": {
+            "required": [
+              "check_configuration"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "backup": {
+            "properties": {
+              "method": {
+                "const": "commands"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "commands": {
+            "required": [
+              "backup",
+              "restore"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "upgrade": {
+            "properties": {
+              "migration": {
+                "const": "command"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "commands": {
+            "required": [
+              "migrate"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "service"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "commands": {
+            "required": [
+              "probe"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "backup": {
+            "properties": {
+              "method": {
+                "enum": [
+                  "commands",
+                  "stopped_copy"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "commands": {
+            "required": [
+              "verify_backup"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "commands"
+        ],
+        "properties": {
+          "commands": {
+            "required": [
+              "serve"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "kind": {
+            "const": "tool"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "deliverer": {
+      "description": "A module, or ornis for its own release (DLV-14.16).",
+      "enum": [
+        "mergus",
+        "menura",
+        "accipiter",
+        "ceyx",
+        "nucifraga",
+        "ornis"
+      ]
+    },
+    "module": {
+      "enum": [
+        "mergus",
+        "menura",
+        "accipiter",
+        "ceyx",
+        "nucifraga"
+      ]
+    },
+    "platform": {
+      "enum": [
+        "linux-x86-64",
+        "linux-arm64",
+        "macos-x86-64",
+        "macos-arm64",
+        "windows-x86-64"
+      ]
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$"
+    },
+    "range": {
+      "type": "string",
+      "pattern": "^(=|>=|<=|>|<)[0-9]+\\.[0-9]+\\.[0-9]+(, (=|>=|<=|>|<)[0-9]+\\.[0-9]+\\.[0-9]+)*$"
+    },
+    "arguments": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^(\\{(configuration|destination|source)\\}|[^{}]*)$"
+      }
+    }
+  }
+}

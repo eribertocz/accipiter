@@ -1,16 +1,23 @@
-"""Attach the assets of a release to its GitHub release (CIN-4.3 step 5, CIN-4.4, CIN-4.5).
+"""Publish a release: its files on GitHub and its image in the registry (CIN-4.3 step 5, CIN-4.4,
+CIN-4.5, CIN-4.7).
 
 Usage:
-    publish_release.py --tag <tag> --assets <file> --guide <url>
+    publish_release.py --tag <tag> --assets <file> --guide <url> --image <archive>
+                       --reference <registry>/<repository>:<version> --digest <digest>
 
-The assets file holds one path per line, as `release_assets.py list` prints them. The maintainer
+The assets file holds one path per line, as `scripts/release/assets.py` prints them. The maintainer
 normally creates the release from the web, with the tag and the notes (CIN-4.1, CIN-4.2): then
 every asset is attached to it in one upload, its title and notes are kept, and one last line
 linking the verification guide is appended to the notes once (CIN-4.5). If the upload fails,
 every asset this run attached is deleted, so the release stays without artifacts (CIN-4.4).
 If no release exists (a tag pushed with git), the release is created as a draft with every asset
-and made public only once all of them are attached. Every `gh` call goes through one function,
-so the tests replace it with a fake.
+and made public only once all of them are attached.
+
+The image is pushed once every asset is attached, unchanged, and the registry must then give the
+digest that the release sheet states. If that fails, what this run attached is deleted too, and
+the notes, or the draft, stay as they are. The image comes last because a package version
+cannot be taken back as an asset can. `skopeo` must already be signed in to the registry. Every
+`gh` and `skopeo` call goes through one function, so the tests replace it with a fake.
 """
 import json
 import pathlib
@@ -20,11 +27,11 @@ import tempfile
 
 USAGE = __doc__.split("\n\n", 2)[1]
 NOT_FOUND = "release not found"
-OPTIONS = ("--tag", "--assets", "--guide")
+OPTIONS = ("--tag", "--assets", "--guide", "--image", "--reference", "--digest")
 
 
 class PublishError(Exception):
-    """A `gh` call that failed, so the publishing fails."""
+    """A call that failed, so the publishing fails."""
 
 
 def run_gh(arguments):
@@ -33,9 +40,28 @@ def run_gh(arguments):
     return completed.returncode, completed.stdout, completed.stderr
 
 
+def run_skopeo(arguments):
+    """Run `skopeo` with the arguments; return what `run_gh` returns."""
+    completed = subprocess.run(["skopeo", *arguments], capture_output=True, text=True, check=False)
+    return completed.returncode, completed.stdout, completed.stderr
+
+
+def push_image(archive, reference, digest, registry=run_skopeo):
+    """Push the image layout archive as it is; the registry must give the digest expected."""
+    code, _, error = registry(["copy", "--preserve-digests", f"oci-archive:{archive}",
+                               f"docker://{reference}"])
+    if code != 0:
+        raise PublishError(f"skopeo copy failed: {error.strip()}")
+    code, output, error = registry(["inspect", "--format", "{{.Digest}}", f"docker://{reference}"])
+    if code != 0:
+        raise PublishError(f"skopeo inspect failed: {error.strip()}")
+    if output.strip() != digest:
+        raise PublishError(f"CIN-4.7: {reference} is {output.strip()}, the sheet states {digest}")
+
+
 def guide_line(guide):
     """Return the line of the notes that links the verification guide (CIN-4.5)."""
-    return f"How to verify the provenance and the SHA-256 sum of each binary: {guide}"
+    return f"How to verify each file of this release: {guide}"
 
 
 def call(github, arguments):
@@ -77,35 +103,41 @@ def append_guide(tag, body, guide, github):
         call(github, ["release", "edit", tag, "--notes-file", str(path)])
 
 
-def attach_to_existing(tag, release, assets, guide, github):
-    """Attach every asset to the existing release; on failure, remove what was attached."""
+def attach_to_existing(tag, release, assets, guide, push, github):
+    """Attach every asset and push the image; on failure, remove what was attached."""
     body, before = release
     names = [pathlib.Path(path).name for path in assets]
     try:
         call(github, ["release", "upload", tag, *assets])
+        push()
     except PublishError:
         remove_attached(tag, before, names, github)
         raise
     append_guide(tag, body, guide, github)
 
 
-def create_release(tag, assets, guide, github):
-    """Create the release as a draft with every asset, then make it public."""
+def create_release(tag, assets, guide, push, github):
+    """Create the release as a draft with every asset, push the image, then make it public."""
     call(github, [
         "release", "create", tag, "--verify-tag", "--draft", "--title", tag,
         "--notes", guide_line(guide), *assets,
     ])
+    try:
+        push()
+    except PublishError:
+        remove_attached(tag, [], [pathlib.Path(path).name for path in assets], github)
+        raise
     call(github, ["release", "edit", tag, "--draft=false"])
 
 
-def publish(tag, assets, guide, github=run_gh):
-    """Publish the assets of the tag; return 0, or 1 if a call failed."""
+def publish(tag, assets, guide, push, github=run_gh):
+    """Publish the assets and, with `push`, the image; return 0, or 1 if a call failed."""
     try:
         release = existing_release(tag, github)
         if release is None:
-            create_release(tag, assets, guide, github)
+            create_release(tag, assets, guide, push, github)
         else:
-            attach_to_existing(tag, release, assets, guide, github)
+            attach_to_existing(tag, release, assets, guide, push, github)
     except PublishError as error:
         print(f"FAIL publish-release\nCIN-4.4: {error}")
         return 1
@@ -121,7 +153,11 @@ def main(arguments):
         return 2
     listed = pathlib.Path(pairs["--assets"]).read_text(encoding="utf-8").splitlines()
     assets = [line for line in listed if line.strip()]
-    return publish(pairs["--tag"], assets, pairs["--guide"])
+
+    def push():
+        push_image(pairs["--image"], pairs["--reference"], pairs["--digest"])
+
+    return publish(pairs["--tag"], assets, pairs["--guide"], push)
 
 
 if __name__ == "__main__":
