@@ -22,6 +22,7 @@ use tokio_rustls::TlsAcceptor;
 use crate::activity::{Activity, First, HANDSHAKE_LIMIT, Watched, first_of};
 use crate::connections::{Listener, MAXIMUM_CONNECTIONS, Phase, Phases, serve_connections};
 use crate::handler::{Connection, Shared, handle};
+use crate::linger::Lingering;
 use crate::route::Version;
 use crate::settings::{ApiDoorSettings, DoorSwitch, Transport};
 use crate::tls::{TlsError, acceptor};
@@ -172,6 +173,7 @@ async fn serve_connection<S>(
     S: AsyncRead + AsyncWrite + Send + Unpin + 'static,
 {
     let activity = Arc::clone(&connection.activity);
+    let stream = Lingering::new(stream, Arc::clone(&activity), phases.clone());
     let answered = answer_connection(stream, tls, connection, &phases);
     let served = async {
         first_of(activity.expired(), answered).await;
