@@ -300,11 +300,13 @@ jobs:
         run: |
           "$(command -v python3 || command -v python)" scripts/ci/fetch_upstream.py
       # The output is kept so that the tests can be counted; `pipefail` keeps the test's status.
+      # `--no-fail-fast` runs every test binary after one fails, so one run lists every failure; the
+      # step still fails.
       - name: Test
         if: needs.changes.outputs.platforms == 'true'
         run: |
           mkdir -p test-logs
-          cargo test --locked --all-targets 2>&1 | tee test-logs/test.log
+          cargo test --locked --all-targets --no-fail-fast 2>&1 | tee test-logs/test.log
       - name: Count the tests
         if: needs.changes.outputs.platforms == 'true' && (github.event_name == 'push')
         run: >-
