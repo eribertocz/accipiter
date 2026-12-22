@@ -138,3 +138,4 @@ new decision supersedes it.
 | 0120 | [Accipiter 0.6.0 is delivered under the contract C6 1.0](0120-delivery-under-c6.md) | Maintainer and specification author, 2026-12-22 | ADM-10, CIN-4.2, CIN-4.3, CIN-4.5, CIN-4.7, CIN-4.8, CIN-4.9, CIN-4.10, RDM-2, RDM-5 |
 | 0121 | [A version that reviews the whole product before 1.0.0](0121-total-review-before-1-0-0.md) | Maintainer, 2026-12-22 | RDM-2, RDM-3.4 |
 | 0122 | [Accipiter serves the Apache Ossie REST API, after 1.0.0](0122-ossie-rest-api.md) | Maintainer, 2026-12-22 | RDM-7 |
+| 0123 | [0.6.0 reads the manifest contract of Mergus v0.8.0](0123-mergus-0-8-0-manifest.md) | Maintainer, 2026-12-22 | ADM-2.8, TST-3.5, RDM-5 |
