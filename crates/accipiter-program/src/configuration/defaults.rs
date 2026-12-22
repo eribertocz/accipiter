@@ -157,27 +157,35 @@ mod tests {
 
     #[test]
     fn adm_10_12_the_defaults_are_those_of_the_specification() {
-        let (table, chosen) = applied(
+        // An absolute path has a drive on Windows (OPS-2.8).
+        let durable = if cfg!(windows) {
+            "file:///C:/d"
+        } else {
+            "file:///d"
+        };
+        let (table, chosen) = applied(&format!(
             "[[identity.issuers]]\nid = \"a\"\n[doors.api]\nlisten_address = \"127.0.0.1\"\n\
              listen_port = 1\n\
              [doors.api.tls]\ncertificate = \"c\"\nprivate_key = \"secret:k\"\n\
-             [mergus]\ncatalog_url = \"/catalog\"\n[storage.durable]\nurl = \"file:///d\"\n",
-        );
-        let expected: Table = "business_time_zone = \"UTC\"\n[audit]\nretention_days = 1825\n\
+             [mergus]\ncatalog_url = \"/catalog\"\n[storage.durable]\nurl = \"{durable}\"\n",
+        ));
+        let expected: Table = format!(
+            "business_time_zone = \"UTC\"\n[audit]\nretention_days = 1825\n\
              [[identity.issuers]]\nid = \"a\"\nuser_type = \"internal\"\nlane = \"screen\"\n\
              advertise = true\n[doors.api]\nlisten_address = \"127.0.0.1\"\nlisten_port = 1\n\
              enabled = true\n\
              [doors.api.tls]\ncertificate = \"c\"\nprivate_key = \"secret:k\"\n\
              mode = \"direct\"\n[deployment]\nexpected_replicas = 1\n\
              [mergus]\ncatalog_url = \"/catalog\"\nenvironment = \"prod\"\n\
-             [storage.durable]\nurl = \"file:///d\"\nmax_bytes = \"50GB\"\n\
+             [storage.durable]\nurl = \"{durable}\"\nmax_bytes = \"50GB\"\n\
              [storage.seals]\nmax_bytes = \"5GB\"\n[storage.work]\nmax_bytes = \"50GB\"\n\
              [storage.local_temp]\nmax_bytes = \"20GB\"\n\
              [limits.defaults]\ntimeout_seconds = 30\nmax_rows = 1000000\n\
              max_result_bytes = \"512MB\"\nrequests_per_minute = 120\nconcurrent_requests = 8\n\
              workers = 2\nworker_memory = \"1GB\"\nworker_threads = 2\nworker_temp = \"4GB\"\n"
-            .parse()
-            .unwrap();
+        )
+        .parse()
+        .unwrap();
         assert_eq!(table, expected);
         assert_eq!(
             chosen,

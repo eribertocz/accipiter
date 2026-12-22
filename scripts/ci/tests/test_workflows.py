@@ -201,5 +201,19 @@ class DecisionJobTests(unittest.TestCase):
                     self.assertFalse(skipped, f"{path.name} {name}")
 
 
+class PlatformTestStepTests(unittest.TestCase):
+    """One run of the platforms lists every failing test (CIN-1.7)."""
+
+    def cin_1_7_platform_tests_run_after_a_failure_and_still_fail(self):
+        """The step runs every test binary, and no `|| true` or `continue-on-error` hides a failure."""
+        lines = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8").splitlines()
+        blocks = {name: block for name, _, block in check_workflows.job_blocks(lines)}
+        step = "\n".join(blocks["platforms"]).split("      - name: Test\n")[1]
+        step = step.split("      - name: ")[0]
+        self.assertIn("cargo test --locked --all-targets --no-fail-fast 2>&1 |", step)
+        self.assertNotIn("||", step)
+        self.assertNotIn("continue-on-error", step)
+
+
 if __name__ == "__main__":
     unittest.main()
