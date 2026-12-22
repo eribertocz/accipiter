@@ -44,6 +44,7 @@ use super::limits::byte_size;
 use super::merged::Found;
 use super::problem::Problem;
 use super::schema::SECRET_PREFIX;
+use super::seal_services::{self, TimestampServiceSettings};
 use audit::{audit_findings, audit_secret, group_commit, retention_days, seal_settings};
 
 /// The dotted key of the owner digest key, required from 0.6.0 (OPS-2.14a).
@@ -86,6 +87,8 @@ pub struct StartupSettings {
     pub audit_seals: SealSettings,
     /// `audit.seal_signing_key`: the secret of the key that signs the seals (AUD-7.2).
     pub seal_key: SecretName,
+    /// `[[audit.timestamps]]`: the time-stamp services of the seals (AUD-7.5).
+    pub audit_timestamps: Vec<TimestampServiceSettings>,
     /// The names of `[executors.duckdb.sources.<name>]`: the data sources the executor serves
     /// (EXD-4.1).
     pub sources: BTreeSet<String>,
@@ -134,11 +137,12 @@ pub fn form_findings(table: &Table, found: &mut Vec<Found>) {
         Some(_) => {}
     }
     audit_findings(table, found);
+    seal_services::findings(table, found);
 }
 
 /// Every missing key of the place `place`, from its `section`, and every value outside its
 /// form: an `s3://` place requires `credentials`, a local place refuses them (OPS-2.8).
-fn place_findings(place: &str, section: Option<&Table>, found: &mut Vec<Found>) {
+pub(super) fn place_findings(place: &str, section: Option<&Table>, found: &mut Vec<Found>) {
     let path = |key: &str| format!("storage.{place}.{key}");
     for key in PLACE_KEYS {
         match section.and_then(|section| section.get(key)) {
@@ -224,6 +228,7 @@ pub fn startup(table: &Table, s3: Option<&S3Endpoint>) -> Option<StartupSettings
                 path: PathBuf::from(text(local, "path")?),
                 max_bytes: max_bytes(&text(local, "max_bytes")?)?,
             },
+            seals_copy: seal_services::seals_copy(storage),
         },
         owner_digest_key: secret(&text(storage, "owner_digest_key")?)?,
         expected_replicas: expected_replicas(table),
@@ -235,6 +240,7 @@ pub fn startup(table: &Table, s3: Option<&S3Endpoint>) -> Option<StartupSettings
         audit_forward: audit_forward(table),
         audit_seals: seal_settings(table)?,
         seal_key: audit_secret(table, "seal_signing_key")?,
+        audit_timestamps: seal_services::timestamp_services(table)?,
         sources: sources(table),
         require_second_approver: table_at(table, "models")
             .and_then(|models| models.get("require_second_approver"))
@@ -247,7 +253,7 @@ pub fn startup(table: &Table, s3: Option<&S3Endpoint>) -> Option<StartupSettings
 
 /// The place of `section`: a local directory for `file:///<absolute path>` (OPS-2.8), else an
 /// `s3://` bucket with its credentials (OPS-2.1).
-fn place_declaration(section: &Table) -> Option<PlaceDeclaration> {
+pub(super) fn place_declaration(section: &Table) -> Option<PlaceDeclaration> {
     let text = |key: &str| section.get(key).and_then(Value::as_str);
     let url = text("url")?;
     let location = match local_path_from_url(url) {

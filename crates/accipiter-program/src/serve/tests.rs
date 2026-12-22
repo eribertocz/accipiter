@@ -363,11 +363,7 @@ fn ops_5_5_a_hanging_destination_changes_neither_the_answer_nor_its_time() {
         let _entered = span.enter();
     });
     let flushing = Arc::clone(&telemetry);
-    let (flushed_sender, flushed) = mpsc::channel();
-    std::thread::spawn(move || {
-        flushing.flush();
-        let _ = flushed_sender.send(());
-    });
+    std::thread::spawn(move || flushing.flush());
     assert!(!hanging.on(TRACES_PATH).is_empty());
     let observed = launch_with(
         configuration("hanging", UPSTREAM),
@@ -387,8 +383,8 @@ fn ops_5_5_a_hanging_destination_changes_neither_the_answer_nor_its_time() {
         let (with_telemetry, without) = awaited(&answers, path);
         assert_eq!(with_telemetry, without, "{path}");
         assert_eq!(
-            flushed.try_recv(),
-            Err(mpsc::TryRecvError::Empty),
+            hanging.waiting_on(TRACES_PATH),
+            1,
             "{path} is answered while the export to the hanging destination still waits"
         );
     }

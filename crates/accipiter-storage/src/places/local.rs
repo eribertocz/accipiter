@@ -9,8 +9,8 @@
 //!
 //! A durable, seals or work place is opened [`LocalDirectory::open_locked`]: it holds an
 //! exclusive lock of the operating system on `_accipiter/lock` for as long as it is open
-//! (OPS-2.9). Everything under `_accipiter/` belongs to Accipiter and is never listed or read as
-//! an object.
+//! (OPS-2.9), and ends the lock when it is dropped. Everything under `_accipiter/` belongs to
+//! Accipiter and is never listed or read as an object.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write as _};
@@ -60,7 +60,20 @@ pub(super) struct LocalDirectory {
     /// and replaces with no other write in between (OPS-2.10).
     moves: Mutex<()>,
     /// The locked `_accipiter/lock`, held until the place is dropped (OPS-2.9).
-    _lock: Option<File>,
+    lock: Option<File>,
+}
+
+impl Drop for LocalDirectory {
+    /// Ends the lock before its file is closed (OPS-2.9). The lock belongs to the open file,
+    /// which a child process launched meanwhile shares until its program starts: closing the
+    /// file alone would leave the lock held by that child's copy for a moment, and the same
+    /// process opening the place again in that moment would find it taken. Ending the lock
+    /// first ends it for every copy.
+    fn drop(&mut self) {
+        if let Some(lock) = &self.lock {
+            let _ = lock.unlock();
+        }
+    }
 }
 
 impl LocalDirectory {
@@ -99,7 +112,7 @@ impl LocalDirectory {
             root,
             staged: AtomicU64::new(0),
             moves: Mutex::new(()),
-            _lock: lock,
+            lock,
         }
     }
 
@@ -244,6 +257,11 @@ impl LocalDirectory {
         Ok(found)
     }
 
+    /// Protects the file of `key` as OPS-2.11 states, once it is written.
+    pub(super) fn protect(&self, key: &ObjectKey) -> super::protection::SealProtection {
+        super::protection::protect(&self.path_of(key))
+    }
+
     fn path_of(&self, key: &ObjectKey) -> PathBuf {
         key.as_str()
             .split('/')
@@ -298,4 +316,47 @@ fn sync_directory(path: &Path) -> io::Result<()> {
         .custom_flags(BACKUP_SEMANTICS)
         .open(path)?
         .sync_all()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A new, empty directory for `test`.
+    fn empty_directory(test: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "accipiter-local-lock-{}-{test}",
+            std::process::id()
+        ));
+        if path.exists() {
+            fs::remove_dir_all(&path).unwrap();
+        }
+        fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    /// A child process launched while a place is open holds a duplicate of its lock file
+    /// between its creation and the start of its program. Closing the place still ends the
+    /// lock, whatever duplicate outlives it, so the same process can open the place again.
+    #[test]
+    fn ops_2_9_a_closed_place_leaves_no_lock_in_a_duplicate_of_its_lock_file() {
+        let path = empty_directory("duplicate");
+        let first = LocalDirectory::open_locked(&path).unwrap();
+        let duplicate = first.lock.as_ref().unwrap().try_clone().unwrap();
+        drop(first);
+        let second = LocalDirectory::open_locked(&path);
+        assert!(second.is_ok(), "{second:?}");
+        drop(duplicate);
+    }
+
+    /// The lock still refuses a second opening while the place is open.
+    #[test]
+    fn ops_2_9_an_open_place_refuses_a_second_opening() {
+        let path = empty_directory("second");
+        let first = LocalDirectory::open_locked(&path).unwrap();
+        let second = LocalDirectory::open_locked(&path);
+        assert!(matches!(second, Err(LockFailure::Held)), "{second:?}");
+        drop(first);
+        assert!(LocalDirectory::open_locked(&path).is_ok());
+    }
 }

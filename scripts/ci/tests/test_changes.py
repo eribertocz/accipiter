@@ -194,7 +194,7 @@ class DecisionTests(unittest.TestCase):
         self.assertNotIn("platforms", running)
         self.assertTrue(set(QUICK_CHECKS) <= running)
 
-    def cin_1_13_push_to_main_runs_platforms_and_coverage(self):
+    def cin_1_5_push_to_main_runs_platforms_and_coverage(self):
         """Cases 17 and 23: a push to `main` runs `platforms` and `coverage` of `ci.yml`; the
         other checks of `ci.yml` do not run, those that compile Rust only write a missing
         cache (case 25); the checks of the other workflows run."""
@@ -290,7 +290,7 @@ class OutputTests(unittest.TestCase):
         environment = {"GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/tags/v0.6.0"}
         self.assertEqual(self.run_main(environment), expected)
 
-    def cin_1_13_push_to_main_writes_true_false_or_cache(self):
+    def cin_1_5_push_to_main_writes_true_false_or_cache(self):
         """A push to `main` writes the decision of CIN-1.13, one line per code check."""
         environment = {"GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/main"}
         lines = self.run_main(environment).splitlines()

@@ -131,6 +131,48 @@ What it declares:
   holds the identity in clear (OPS-2.14, OPS-2.14a). A configuration without it is invalid.
 - **Mergus.** Where the catalog of published data is read, and from which environment (ADM-2.9).
 
+### Protecting the seals: a copy and time stamps
+
+Two optional sections make the seals of the audit log harder to rewrite unseen.
+
+```toml
+[storage.seals_copy]                  # recommended with a local seals place (OPS-2.12)
+url = "file:///mnt/backup/accipiter-seals"
+max_bytes = "20GB"
+
+[[audit.timestamps]]                  # at most two, best run by two organizations (AUD-7.5)
+name = "tsa-a"
+url = "https://tsa-a.example/tsr"
+certificate = "secret:tsa_a_certificate"
+```
+
+- **The copy** (`[storage.seals_copy]`) is a second place: a `file://` directory on another
+  disk, or an `s3://` bucket with its own `credentials`, never those, nor the bucket or the
+  directory, of another place; otherwise Accipiter does not start, `ACC_OPS_SEALS_NOT_SEPARATE`
+  (OPS-2.12). After each seal, Accipiter writes the same bytes under the same name to the copy,
+  and the next seal copies whatever is missing. A copy that fails raises the alarm
+  `seal_copy_failed`; it never stops serving nor delays a seal. Verification compares each seal
+  with its copy (`seal_copy_mismatch`, `seal_copy_missing`), and a seal deleted from the seals
+  place is still read from the copy. With a local seals place, the start-up log states
+  `local_with_copy` instead of `local_only` (OPS-2.13).
+- **Time stamps** (`[[audit.timestamps]]`) come from RFC 3161 services. After each seal,
+  Accipiter sends each service only the SHA-256 of the seal and a nonce (OPS-2.7), checks the
+  response with the certificate you pin in `certificate` (RSA, or ECDSA on P-256 or P-384; no
+  chain is built), and stores it beside the seal as `seals/<seal number>.<name>.tsr`, in the
+  seals place and in its copy (AUD-7.5, AUD-7.7). A service that fails or answers a response
+  that does not pass the checks raises the alarm `seal_timestamp_failed`, and every seal of the
+  last 24 hours without its time stamp is asked for again at each seal (AUD-7.8). `name` is 1 to
+  64 characters among `a`–`z`, `0`–`9`, `_` and `-`, different for each service; `url` is
+  `https://` (AUD-7.5). Verification lists the invalid and missing time stamps in `timestamps`
+  without changing its answer, and `accipiter audit verify` prints them as `timestamp_invalid`
+  and `timestamp_missing` lines (AUD-8.3a, AUD-8.4a).
+- **A local seals place** is also protected by the operating system: each seal file is made
+  read-only for every user; on Windows an entry of its access control list denies everyone
+  writing and deleting it; on macOS the user-immutable flag is set (`chflags uchg`); on Linux the
+  immutable attribute is set (`chattr +i`) when the process holds the capability
+  `CAP_LINUX_IMMUTABLE`. These stop a mistake or another program, not the owner of the computer
+  (OPS-2.11).
+
 ### Direct TLS instead of `upstream`
 
 To let Accipiter encrypt the connections itself, declare `mode = "direct"` with the certificate
@@ -164,6 +206,7 @@ The secrets directory holds one file per secret, named as the configuration name
 | `accipiter_session_key` | `sessions.signing_key` | An Ed25519 private key in PKCS#8 PEM, another key than the receipt key (OPS-4.3) |
 | `accipiter_audit_master_key` | `audit.sealed_key` | 32 random bytes in base64url without padding: the master key of the sealed part of the audit log; any other length stops the start with `ACC_OPS_SECRET_INVALID` (AUD-5.2a) |
 | `accipiter_owner_digest_key` | `storage.owner_digest_key` | 32 random bytes in base64url without padding, another key than the master key of the audit log; any other length stops the start with `ACC_OPS_SECRET_INVALID` (OPS-2.14a, OPS-4.1a) |
+| `tsa_a_certificate` | `audit.timestamps[].certificate`, only with time stamps | One certificate in PEM (`-----BEGIN CERTIFICATE-----`): the one that signs the time stamps of that service (AUD-7.7) |
 | `accipiter_tls_key` | `doors.api.tls.private_key`, only with `mode = "direct"` | One private key in PEM (PKCS#8 `-----BEGIN PRIVATE KEY-----`, or the PKCS#1 or SEC1 forms) that matches the certificate (API-2.2) |
 
 Each use has its own key, all different (OPS-4.3). At start-up Accipiter compares the keys it
@@ -291,9 +334,13 @@ there is yours to keep or remove (OPS-2):
   receipt and ticket signing keys (OPS-2), and one probe object `_accipiter/probes/<UUIDv7>` per
   start-up (OPS-2.3). Accipiter's store offers no deletion there (OPS-2.2). The audit log is the
   record of who saw what: keep it for its retention (`audit.retention_days`) before you delete it.
-- **Seals place** (`storage.seals.url`): the seals of the audit log. The place must be append
-  only and locked against change and deletion (OPS-2), so removing them is a decision of the
-  store's owner. They are needed to verify the audit log.
+- **Seals place** (`storage.seals.url`): the seals of the audit log and their time stamps
+  (`.tsr`). The place must be append only and locked against change and deletion (OPS-2), so
+  removing them is a decision of the store's owner. They are needed to verify the audit log. On
+  a local seals place, lift the protection of the files first (OPS-2.11): `chattr -i` on Linux,
+  `chflags nouchg` on macOS, or remove the denying entry of their access control list on Windows.
+- **Copy of the seals** (`storage.seals_copy.url`, when declared): the same objects as the seals
+  place (OPS-2.12), kept as long as the seals.
 - **Work place** (`storage.work.url`): disposable objects (the list of closed session tickets,
   and the shared cache, jobs, results and exports that OPS-2 places there), each with an expiry
   that the store's own expiry rule also applies (OPS-2.5).

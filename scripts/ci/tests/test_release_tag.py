@@ -80,7 +80,7 @@ class ReleaseTagTests(unittest.TestCase):
             ],
         )
 
-    def cin_1_13_a_check_skipped_on_main_keeps_the_push_run_green(self):
+    def cin_4_3_a_check_skipped_on_main_keeps_the_push_run_green(self):
         """The checks that a push to `main` does not run end skipped: the run is green; a run
         where every check was skipped is not."""
         runs = [check_run("lint", "skipped"), check_run("platforms (macos-arm64)", "success")]

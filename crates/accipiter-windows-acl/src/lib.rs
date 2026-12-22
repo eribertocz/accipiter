@@ -1,5 +1,6 @@
 //! Read the access control list of a path on Windows: whether a security identifier other than
-//! the owner of the path, `SYSTEM` and `Administrators` may read it (OPS-4.1, TEC-1.7).
+//! the owner of the path, `SYSTEM` and `Administrators` may read it (OPS-4.1, TEC-1.7); and add
+//! to it an entry that denies everyone writing and deleting a seal file (OPS-2.11).
 //!
 //! This is the one crate of the workspace allowed to use `unsafe` (ENG-3.1, decision 0064): the
 //! root denies it and only the module that calls the Windows security functions allows it. The
@@ -46,4 +47,17 @@ mod security_descriptor;
 pub fn is_readable_by_others(path: &std::path::Path) -> std::io::Result<bool> {
     security_descriptor::read_access_control_list(path)
         .map(|list| access_control_list::grants_read_to_others(&list))
+}
+
+/// Adds to the discretionary access control list of `path` an entry that denies everyone
+/// (`S-1-1-0`) writing, appending to and deleting it (OPS-2.11). The owner of the path can still
+/// remove the entry: it stops a mistake or another program, not the owner of the computer.
+///
+/// # Errors
+///
+/// The error of the system when `path` cannot be opened to change its list, or the list cannot
+/// be changed.
+#[cfg(windows)]
+pub fn deny_writing_and_deleting(path: &std::path::Path) -> std::io::Result<()> {
+    security_descriptor::deny_writing_and_deleting(path)
 }

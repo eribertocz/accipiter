@@ -387,6 +387,7 @@ jobs:
         with:
           workspaces: . -> ${{ matrix.cache-target-directory }}
           cache-bin: "false"
+          cache-on-failure: "true"
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Cache just
         if: needs.changes.outputs.platforms == 'true'

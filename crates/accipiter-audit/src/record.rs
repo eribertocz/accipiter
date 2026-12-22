@@ -16,6 +16,8 @@ use accipiter_ports::{
     UserType,
 };
 
+mod issuers;
+
 /// How a dropped scope that is not a scope of the service is recorded (IDN-1.7).
 const FOREIGN_SCOPE: &str = "<foreign>";
 
@@ -90,6 +92,7 @@ pub(crate) fn body(event: &AuditEvent) -> Result<Map<String, Value>, AuditError>
             Ok(body)
         }
         AuditEvent::Security(event) => security(event),
+        AuditEvent::IssuersChanged { changes } => issuers::issuers_changed(changes),
     }
 }
 

@@ -3,35 +3,36 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.4.0"
+version = "0.5.1"
 edition = "2024"
 rust-version = "1.100.0"
 license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
-accipiter-audit = { path = "crates/accipiter-audit", version = "=0.4.0" }
-accipiter-cache = { path = "crates/accipiter-cache", version = "=0.4.0" }
-accipiter-catalog = { path = "crates/accipiter-catalog", version = "=0.4.0" }
-accipiter-contracts = { path = "crates/accipiter-contracts", version = "=0.4.0" }
-accipiter-core = { path = "crates/accipiter-core", version = "=0.4.0" }
-accipiter-door-api = { path = "crates/accipiter-door-api", version = "=0.4.0" }
-accipiter-door-mcp = { path = "crates/accipiter-door-mcp", version = "=0.4.0" }
-accipiter-door-sql = { path = "crates/accipiter-door-sql", version = "=0.4.0" }
-accipiter-executor-clickhouse = { path = "crates/accipiter-executor-clickhouse", version = "=0.4.0" }
-accipiter-executor-duckdb = { path = "crates/accipiter-executor-duckdb", version = "=0.4.0" }
-accipiter-identity = { path = "crates/accipiter-identity", version = "=0.4.0" }
-accipiter-jobs = { path = "crates/accipiter-jobs", version = "=0.4.0" }
-accipiter-limits = { path = "crates/accipiter-limits", version = "=0.4.0" }
-accipiter-ports = { path = "crates/accipiter-ports", version = "=0.4.0" }
-accipiter-receipt = { path = "crates/accipiter-receipt", version = "=0.4.0" }
-accipiter-semantic = { path = "crates/accipiter-semantic", version = "=0.4.0" }
-accipiter-session = { path = "crates/accipiter-session", version = "=0.4.0" }
-accipiter-storage = { path = "crates/accipiter-storage", version = "=0.4.0" }
-accipiter-windows-acl = { path = "crates/accipiter-windows-acl", version = "=0.4.0" }
+accipiter-audit = { path = "crates/accipiter-audit", version = "=0.5.1" }
+accipiter-cache = { path = "crates/accipiter-cache", version = "=0.5.1" }
+accipiter-catalog = { path = "crates/accipiter-catalog", version = "=0.5.1" }
+accipiter-contracts = { path = "crates/accipiter-contracts", version = "=0.5.1" }
+accipiter-core = { path = "crates/accipiter-core", version = "=0.5.1" }
+accipiter-door-api = { path = "crates/accipiter-door-api", version = "=0.5.1" }
+accipiter-door-mcp = { path = "crates/accipiter-door-mcp", version = "=0.5.1" }
+accipiter-door-sql = { path = "crates/accipiter-door-sql", version = "=0.5.1" }
+accipiter-executor-clickhouse = { path = "crates/accipiter-executor-clickhouse", version = "=0.5.1" }
+accipiter-executor-duckdb = { path = "crates/accipiter-executor-duckdb", version = "=0.5.1" }
+accipiter-identity = { path = "crates/accipiter-identity", version = "=0.5.1" }
+accipiter-jobs = { path = "crates/accipiter-jobs", version = "=0.5.1" }
+accipiter-limits = { path = "crates/accipiter-limits", version = "=0.5.1" }
+accipiter-ports = { path = "crates/accipiter-ports", version = "=0.5.1" }
+accipiter-receipt = { path = "crates/accipiter-receipt", version = "=0.5.1" }
+accipiter-semantic = { path = "crates/accipiter-semantic", version = "=0.5.1" }
+accipiter-session = { path = "crates/accipiter-session", version = "=0.5.1" }
+accipiter-storage = { path = "crates/accipiter-storage", version = "=0.5.1" }
+accipiter-windows-acl = { path = "crates/accipiter-windows-acl", version = "=0.5.1" }
 arrow = { version = "=60.2.0", default-features = false, features = ["ipc"] }
 axum = { version = "=0.8.9", default-features = false }
 aws-lc-rs = { version = "=1.19.0", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
+cms = { version = "=0.2.3", default-features = false }
 der = { version = "=0.7.10", default-features = false }
 duckdb = { version = "=1.20001.0", git = "https://github.com/duckdb/duckdb-rs", rev = "e3b2d244c90e9074db5e4af635bad58ab469b672", default-features = false, features = ["bundled", "icu", "parquet"] }
 hyper = { version = "=1.13.0", default-features = false, features = ["client", "http1"] }
@@ -71,5 +72,13 @@ string_slice = "deny"
 
 # Integer overflow panics in release builds as in debug builds, instead of wrapping silently
 # (audit of 2026-12-14, F-11).
+[profile.dev]
+debug = "line-tables-only"
+debug-assertions = true
+overflow-checks = true
+
+[profile.dev.package.libduckdb-sys]
+debug = false
+
 [profile.release]
 overflow-checks = true

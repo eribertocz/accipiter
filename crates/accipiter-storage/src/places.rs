@@ -12,7 +12,10 @@
 //! The durable, seals and work places may each be a local directory, `file:///<absolute path>`
 //! (OPS-2.8). A local place serves one replica ([`check_single_replica`]) and is locked while it
 //! is open (OPS-2.9); its writes are flushed to the disk before they are confirmed (OPS-2.10).
-//! [`AuditProtection`] states what the seals place protects against (OPS-2.13).
+//! [`AuditProtection`] states what the seals place protects against (OPS-2.13). Each file a
+//! local seals place writes is protected by the operating system, and what it obtained is kept
+//! ([`SealProtection`], OPS-2.11). `[storage.seals_copy]` opens a fifth place, the copy of the
+//! seals, which shares nothing with the others (OPS-2.12).
 //!
 //! Only the work place deletes: it is a [`WorkPlace`], a type of its own (OPS-2.2, OPS-2.5). The
 //! one exception is the expiry of the audit log, which deletes in the durable place through an
@@ -31,6 +34,7 @@ mod local;
 mod open;
 mod place;
 mod probe;
+mod protection;
 mod replicas;
 mod separation;
 mod store;
@@ -48,5 +52,6 @@ pub use interface::ObjectPlace;
 pub use open::{Places, open_place};
 pub use place::Place;
 pub use probe::{PROBE_PREFIX, probe_conditional_writes};
+pub use protection::SealProtection;
 pub use replicas::{AuditProtection, ExpectedReplicas, check_single_replica};
 pub use work::WorkPlace;

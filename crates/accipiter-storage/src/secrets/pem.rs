@@ -1,6 +1,6 @@
 //! The PEM encoding of a private key (RFC 7468, section 10, and the `RSA PRIVATE KEY` and
-//! `EC PRIVATE KEY` labels of PKCS#1 and SEC1). Written here as a format, not a primitive
-//! (TEC-2.2).
+//! `EC PRIVATE KEY` labels of PKCS#1 and SEC1) and of a certificate (RFC 7468, section 5).
+//! Written here as a format, not a primitive (TEC-2.2).
 
 use super::base64::{Encoding, decode};
 
@@ -19,6 +19,11 @@ pub(super) fn private_key(text: &str) -> Option<Vec<u8>> {
 /// `EC PRIVATE KEY` that `text` is, or `None` otherwise.
 pub(super) fn tls_private_key(text: &str) -> Option<Vec<u8>> {
     TLS_LABELS.iter().find_map(|label| block(text, label))
+}
+
+/// The DER bytes of the one `CERTIFICATE` block that `text` is, or `None` otherwise.
+pub(super) fn certificate(text: &str) -> Option<Vec<u8>> {
+    block(text, "CERTIFICATE")
 }
 
 /// The DER bytes of the one block labelled `label` that `text` is, or `None` otherwise.
@@ -42,7 +47,17 @@ fn block(text: &str, label: &str) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{private_key, tls_private_key};
+    use super::{certificate, private_key, tls_private_key};
+
+    #[test]
+    fn aud_7_7_a_certificate_is_one_certificate_block() {
+        let text = "-----BEGIN CERTIFICATE-----\nZm9vYmFy\n-----END CERTIFICATE-----";
+        assert_eq!(certificate(text).unwrap(), b"foobar");
+        assert!(
+            certificate("-----BEGIN PRIVATE KEY-----\nZm9vYmFy\n-----END PRIVATE KEY-----")
+                .is_none()
+        );
+    }
 
     #[test]
     fn ops_4_1a_one_block_decodes() {

@@ -5,20 +5,50 @@
 //! It covers every chain with a record whose instant is in the range, whole, and every seal
 //! whose `time` is in the range or that names one of those chains, with the chains it names.
 //! A chain whose last record is not its final record is open (AUD-6.4): reported, not a
-//! discrepancy.
+//! discrepancy. With `[storage.seals_copy]`, each seal is compared with its copy (OPS-2.12);
+//! the time stamps of the declared services are reported apart (AUD-7.8).
 
+mod copies;
 mod records;
 mod seals;
+mod stamps;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
 
-use accipiter_ports::{AuditRange, ObjectStore, StoreError, Verification};
+use accipiter_ports::{
+    AuditRange, ObjectStore, StoreError, TimestampReport, UtcTimestamp, Verification,
+};
 
 use crate::fields;
 use crate::seal::{SealKeySet, number_of, seals_prefix};
 use crate::stored::{self, StoredChain};
+use crate::timestamp::DeclaredService;
+use copies::CopiedSeals;
 use records::Kept;
 pub(crate) use seals::StoredSeal;
+
+/// The copy of the seals as verification reads it (OPS-2.12): the place, the reader's clock and
+/// `audit.seal_interval_seconds`.
+#[derive(Debug, Clone, Copy)]
+pub struct SealCopy<'a, Q: ?Sized> {
+    /// The copy place.
+    pub place: &'a Q,
+    /// The reader's clock, now.
+    pub now: UtcTimestamp,
+    /// `audit.seal_interval_seconds`.
+    pub interval: Duration,
+}
+
+/// What verification reads besides the durable and seals places: the copy of the seals, when
+/// declared, and the time-stamp services (AUD-8.3a, AUD-8.4a).
+#[derive(Debug, Clone, Copy)]
+pub struct VerifySources<'a, Q: ?Sized> {
+    /// The copy, `None` without `[storage.seals_copy]`.
+    pub copy: Option<SealCopy<'a, Q>>,
+    /// The services of `[[audit.timestamps]]`.
+    pub services: &'a [DeclaredService],
+}
 
 /// Every seal of the seals place `seals`, by number.
 ///
@@ -50,7 +80,7 @@ pub(crate) async fn stored_seals<S: ObjectStore + ?Sized>(
 }
 
 /// Verifies the chains of `durable` and the seals of `seals` that `range` covers, with the
-/// public keys of `keys` (AUD-8.3a).
+/// public keys of `keys` (AUD-8.3a), without a copy and without time-stamp services.
 ///
 /// # Errors
 ///
@@ -58,6 +88,30 @@ pub(crate) async fn stored_seals<S: ObjectStore + ?Sized>(
 pub async fn verify_places<D: ObjectStore + ?Sized, S: ObjectStore + ?Sized>(
     durable: &D,
     seals: &S,
+    keys: &SealKeySet,
+    range: &AuditRange,
+) -> Result<Verification, StoreError> {
+    let sources: VerifySources<'_, S> = VerifySources {
+        copy: None,
+        services: &[],
+    };
+    verify_installation(durable, seals, &sources, keys, range).await
+}
+
+/// Verifies as [`verify_places`] does, comparing each seal with the copy of `sources` and
+/// reporting the time stamps of its services (AUD-8.3a, OPS-2.12, AUD-7.8).
+///
+/// # Errors
+///
+/// [`StoreError::Unavailable`] when a place cannot be read.
+pub async fn verify_installation<
+    D: ObjectStore + ?Sized,
+    S: ObjectStore + ?Sized,
+    Q: ObjectStore + ?Sized,
+>(
+    durable: &D,
+    seals: &S,
+    sources: &VerifySources<'_, Q>,
     keys: &SealKeySet,
     range: &AuditRange,
 ) -> Result<Verification, StoreError> {
@@ -71,7 +125,20 @@ pub async fn verify_places<D: ObjectStore + ?Sized, S: ObjectStore + ?Sized>(
             });
         }
     }
-    let all_seals = stored_seals(seals).await?;
+    let in_place = stored_seals(seals).await?;
+    let copied = match &sources.copy {
+        Some(copy) => Some(CopiedSeals {
+            seals: stored_seals(copy.place).await?,
+            now: copy.now,
+            interval: copy.interval,
+        }),
+        None => None,
+    };
+    let stamps = if sources.services.is_empty() {
+        BTreeMap::new()
+    } else {
+        stamps::stored_stamps(seals).await?
+    };
     let kept: BTreeMap<&str, Kept<'_>> = chains
         .iter()
         .map(|chain| {
@@ -79,16 +146,73 @@ pub async fn verify_places<D: ObjectStore + ?Sized, S: ObjectStore + ?Sized>(
             (chain.chain_id.as_str(), Kept { chain, summary })
         })
         .collect();
-    Ok(verify(&kept, &all_seals, keys, range))
+    let read = ReadSeals {
+        stored: &in_place,
+        copied: copied.as_ref(),
+    };
+    let (mut verification, selected) = verify(&kept, &read, keys, range);
+    verification.timestamps = stamps::report(&selected, sources.services, &stamps);
+    Ok(verification)
 }
 
-/// The answer of AUD-8.3a over the chains `kept` and the seals `all_seals`.
+/// The seals of the seals place, and of its copy when declared.
+struct ReadSeals<'a> {
+    stored: &'a BTreeMap<u64, StoredSeal>,
+    copied: Option<&'a CopiedSeals>,
+}
+
+/// The answer of AUD-8.3a over the chains `kept` and the seals `read`, a seal missing from the
+/// seals place read from the copy, with the seals it verified.
 fn verify(
     kept: &BTreeMap<&str, Kept<'_>>,
-    all_seals: &BTreeMap<u64, StoredSeal>,
+    read: &ReadSeals<'_>,
     keys: &SealKeySet,
     range: &AuditRange,
-) -> Verification {
+) -> (Verification, Vec<StoredSeal>) {
+    let merged;
+    let all_seals = match read.copied {
+        Some(copied) => {
+            merged = copied.merged(read.stored);
+            &merged
+        }
+        None => read.stored,
+    };
+    let (selected, verified) = select(kept, all_seals, range);
+    let chains: Vec<&Kept<'_>> = verified.iter().filter_map(|name| kept.get(name)).collect();
+    let discrepancy = chains
+        .iter()
+        .find_map(|chain| chain.record_hash())
+        .or_else(|| chains.iter().find_map(|chain| chain.chaining()))
+        .or_else(|| chains.iter().find_map(|chain| chain.sequence_gap()))
+        .or_else(|| selected.iter().find_map(|seal| seal.signature(keys)))
+        .or_else(|| selected.iter().find_map(|seal| seal.chaining(all_seals)))
+        .or_else(|| {
+            let copied = read.copied?;
+            selected
+                .iter()
+                .find_map(|seal| copied.discrepancy(seal.number, read.stored))
+        })
+        .or_else(|| selected.iter().find_map(|seal| seal.mismatch(kept)));
+    let open_chains = chains
+        .iter()
+        .filter(|chain| chain.is_open())
+        .map(|chain| chain.chain.chain_id.clone())
+        .collect();
+    let verification = Verification {
+        discrepancy,
+        open_chains,
+        timestamps: TimestampReport::default(),
+    };
+    (verification, selected.into_iter().cloned().collect())
+}
+
+/// The seals to verify: those whose `time` is in `range` or that name a chain with a record in
+/// it; and the chains to verify: those chains and every chain those seals name.
+fn select<'k, 's>(
+    kept: &'k BTreeMap<&str, Kept<'_>>,
+    all_seals: &'s BTreeMap<u64, StoredSeal>,
+    range: &AuditRange,
+) -> (Vec<&'s StoredSeal>, BTreeSet<&'k str>) {
     let in_range: BTreeSet<&str> = kept
         .values()
         .filter(|chain| has_record_in(chain.chain, range))
@@ -112,24 +236,7 @@ fn verify(
             }
         }
     }
-    let chains: Vec<&Kept<'_>> = verified.iter().filter_map(|name| kept.get(name)).collect();
-    let discrepancy = chains
-        .iter()
-        .find_map(|chain| chain.record_hash())
-        .or_else(|| chains.iter().find_map(|chain| chain.chaining()))
-        .or_else(|| chains.iter().find_map(|chain| chain.sequence_gap()))
-        .or_else(|| selected.iter().find_map(|seal| seal.signature(keys)))
-        .or_else(|| selected.iter().find_map(|seal| seal.chaining(all_seals)))
-        .or_else(|| selected.iter().find_map(|seal| seal.mismatch(kept)));
-    let open_chains = chains
-        .iter()
-        .filter(|chain| chain.is_open())
-        .map(|chain| chain.chain.chain_id.clone())
-        .collect();
-    Verification {
-        discrepancy,
-        open_chains,
-    }
+    (selected, verified)
 }
 
 /// Whether `chain` has a record whose instant is in `range`.

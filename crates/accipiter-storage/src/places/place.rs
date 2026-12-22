@@ -1,6 +1,7 @@
 //! The place over its store: a bucket through the S3 client, or a local directory (OPS-2,
 //! TEC-4.3).
 
+use std::collections::BTreeMap;
 use std::future::Future;
 
 use accipiter_ports::{ConditionalWrite, ObjectEntry, ObjectKey, StoredObject, Version};
@@ -11,6 +12,7 @@ use super::declaration::PlaceKind;
 use super::error::StorageError;
 use super::interface::ObjectPlace;
 use super::local::{LocalDirectory, LocalWrite};
+use super::protection::{Protections, SealProtection};
 use crate::s3::{PutCondition, PutOutcome, S3Bucket, S3Error};
 
 /// Where the objects of a place are kept.
@@ -28,6 +30,8 @@ pub struct Place {
     kind: PlaceKind,
     store: Store,
     cap: Cap,
+    /// What each file written to a local seals place is protected with (OPS-2.11).
+    protections: Protections,
 }
 
 /// How a write treats an object already stored at its key.
@@ -50,6 +54,7 @@ impl Place {
             kind,
             store,
             cap: Cap::new(max_bytes, 0),
+            protections: Protections::default(),
         };
         let used = place
             .objects("")
@@ -142,7 +147,12 @@ impl Place {
             }
         };
         match directory.write(key, bytes, local) {
-            Ok(Some(tag)) => Ok(ConditionalWrite::Written(Version::new(Some(tag), None))),
+            Ok(Some(tag)) => {
+                if self.kind == PlaceKind::Seals {
+                    self.protections.note(key.as_str(), directory.protect(key));
+                }
+                Ok(ConditionalWrite::Written(Version::new(Some(tag), None)))
+            }
             Ok(None) => Ok(ConditionalWrite::Rejected),
             Err(_) => Err(self.unavailable()),
         }
@@ -209,6 +219,14 @@ impl Place {
         }
         self.cap.release(size);
         Ok(())
+    }
+
+    /// The protection each file this place wrote obtained from the operating system, by key:
+    /// every object of a local seals place, which is only added to (OPS-2.11, OPS-2.2). Empty
+    /// for any other place. The status reports it (ADM-6.1).
+    #[must_use]
+    pub fn seal_protections(&self) -> BTreeMap<String, SealProtection> {
+        self.protections.all()
     }
 
     /// Whether the place is a bucket.

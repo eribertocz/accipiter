@@ -30,7 +30,7 @@ pub(super) fn shared_places(
 /// # Errors
 ///
 /// [`StorageError::LocalPlaceShared`] naming the first local place, in the order durable,
-/// seals, work, when `replicas` is not [`ExpectedReplicas::One`].
+/// seals, work, copy of the seals, when `replicas` is not [`ExpectedReplicas::One`].
 pub fn check_single_replica(
     declaration: &StorageDeclaration,
     replicas: ExpectedReplicas,
@@ -38,8 +38,13 @@ pub fn check_single_replica(
     if replicas == ExpectedReplicas::One {
         return Ok(());
     }
+    let copy = declaration
+        .seals_copy
+        .as_ref()
+        .map(|place| (PlaceKind::SealsCopy, place));
     let local = shared_places(declaration)
         .into_iter()
+        .chain(copy)
         .find(|(_, place)| matches!(place.location, PlaceLocation::Local { .. }));
     match local {
         Some((place, _)) => Err(StorageError::LocalPlaceShared { place }),
@@ -47,12 +52,14 @@ pub fn check_single_replica(
     }
 }
 
-/// The protection of the audit log, from the declaration of the seals place (OPS-2.13).
-/// `local_with_copy` enters with `[storage.seals_copy]` (OPS-2.12).
+/// The protection of the audit log, from the declaration of the seals place and of its copy
+/// (OPS-2.13, OPS-2.12).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuditProtection {
     /// `object_storage`: the seals place is `s3://`.
     ObjectStorage,
+    /// `local_with_copy`: the seals place is local and `[storage.seals_copy]` is declared.
+    LocalWithCopy,
     /// `local_only`: the seals place is local, with no copy.
     LocalOnly,
 }
@@ -61,9 +68,10 @@ impl AuditProtection {
     /// The protection that `declaration` gives the audit log.
     #[must_use]
     pub const fn of(declaration: &StorageDeclaration) -> Self {
-        match declaration.seals.location {
-            PlaceLocation::S3 { .. } => Self::ObjectStorage,
-            PlaceLocation::Local { .. } => Self::LocalOnly,
+        match (&declaration.seals.location, &declaration.seals_copy) {
+            (PlaceLocation::S3 { .. }, _) => Self::ObjectStorage,
+            (PlaceLocation::Local { .. }, Some(_)) => Self::LocalWithCopy,
+            (PlaceLocation::Local { .. }, None) => Self::LocalOnly,
         }
     }
 
@@ -72,6 +80,7 @@ impl AuditProtection {
     pub const fn name(self) -> &'static str {
         match self {
             Self::ObjectStorage => "object_storage",
+            Self::LocalWithCopy => "local_with_copy",
             Self::LocalOnly => "local_only",
         }
     }
@@ -83,6 +92,9 @@ impl AuditProtection {
         match self {
             Self::ObjectStorage => {
                 "the seals are kept in object storage, apart from the audit log: a change or deletion of the seals is detected even if this computer and its disk are lost"
+            }
+            Self::LocalWithCopy => {
+                "the seals are kept on this computer and copied to another place: a change or deletion of the seals is detected while the copy survives"
             }
             Self::LocalOnly => {
                 "the seals are kept only on this computer: a change or deletion of the seals is detected only while the computer and its disk survive"
@@ -130,6 +142,7 @@ mod tests {
                 path: PathBuf::from("/tmp"),
                 max_bytes: MaxBytes::new(1_000).unwrap(),
             },
+            seals_copy: None,
         }
     }
 
@@ -172,5 +185,21 @@ mod tests {
         let object_storage = AuditProtection::of(&declaration(s3("seals")));
         assert_eq!(object_storage.name(), "object_storage");
         assert_ne!(object_storage.guards_against(), local_only.guards_against());
+        let mut copied = declaration(local("/data/seals"));
+        copied.seals_copy = Some(local("/backup/seals"));
+        assert_eq!(AuditProtection::of(&copied).name(), "local_with_copy");
+    }
+
+    #[test]
+    fn ops_2_12_a_local_copy_serves_one_replica() {
+        let mut copied = declaration(s3("seals"));
+        copied.seals_copy = Some(local("/backup/seals"));
+        assert_eq!(
+            check_single_replica(&copied, ExpectedReplicas::NotOne),
+            Err(StorageError::LocalPlaceShared {
+                place: PlaceKind::SealsCopy
+            })
+        );
+        assert_eq!(check_single_replica(&copied, ExpectedReplicas::One), Ok(()));
     }
 }

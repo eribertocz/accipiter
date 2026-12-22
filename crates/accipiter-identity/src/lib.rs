@@ -11,7 +11,8 @@
 //! (IDN-12); [`Check`] names the checks the permission simulator prints (IDN-13.4).
 //! [`clock_skews`] compares the clock with the `Date` of each issuer's discovery response at
 //! start-up (OPS-1.4). [`issuer_reachability`] checks, reading only, that each issuer gives
-//! usable keys, for `accipiter check --connect` (ADM-2.4a).
+//! usable keys, for `accipiter check --connect` (ADM-2.4a). [`ComparedIssuers`] holds the fields
+//! of the issuers whose changes are recorded in the audit log (AUD-3.6).
 //!
 //! The trusted issuers come from the `[identity]` table of the configuration (IDN-2):
 //!
@@ -42,6 +43,7 @@
 mod algorithm;
 pub mod base64url;
 mod clock_check;
+mod compared_issuers;
 mod configuration;
 mod development;
 mod explanation;
@@ -54,6 +56,7 @@ mod validation;
 
 pub use algorithm::{Algorithm, AlgorithmNameError};
 pub use clock_check::{ClockSkew, clock_skews};
+pub use compared_issuers::{ComparedIssuer, ComparedIssuers, TrustBundleUnreadable};
 pub use configuration::{
     ClaimPath, ConfigurationError, ConfigurationProblem, Environment, IdentitySettings,
     IssuerSettings, RawIdentitySection, RawIntrospection, RawIssuer, RawSenderConstraint,

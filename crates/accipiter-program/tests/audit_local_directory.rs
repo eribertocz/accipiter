@@ -87,6 +87,7 @@ fn declaration(root: &Path) -> StorageDeclaration {
             path: root.join("local_temp"),
             max_bytes,
         },
+        seals_copy: None,
     }
 }
 

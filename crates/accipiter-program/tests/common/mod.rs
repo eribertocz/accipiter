@@ -345,3 +345,28 @@ pub fn audit_reader(
         std::sync::Arc::new(NoAuditAlarms),
     ))
 }
+
+/// The owner digest key of the tests that wire the components by hand (OPS-2.14a).
+pub fn owner() -> accipiter_storage::OwnerDigestKey {
+    accipiter_storage::OwnerDigestKey::new(&[0x4f; 32])
+}
+
+/// The receipts kept in `durable`, read with [`owner`] (API-4.2, OPS-2.14).
+pub fn kept_receipts(
+    durable: &'static accipiter_storage::places::Place,
+) -> std::sync::Arc<dyn accipiter_ports::KeptReceipts> {
+    std::sync::Arc::new(accipiter_storage::receipts::DurableReceipts::new(
+        durable,
+        owner(),
+    ))
+}
+
+/// The statuses of the requests kept in `durable`, read with [`owner`] (API-6.1, OPS-2.14).
+pub fn statuses(
+    durable: &'static accipiter_storage::places::Place,
+) -> std::sync::Arc<dyn accipiter_ports::RequestStatuses> {
+    std::sync::Arc::new(accipiter_storage::requests::DurableRequestStatuses::new(
+        durable,
+        owner(),
+    ))
+}

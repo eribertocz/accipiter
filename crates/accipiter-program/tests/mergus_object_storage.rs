@@ -135,6 +135,7 @@ fn places(root: &Path) -> Places {
             path: local_directory(root, "local_temp"),
             max_bytes,
         },
+        seals_copy: None,
     };
     block_on(Places::open(
         &declaration,

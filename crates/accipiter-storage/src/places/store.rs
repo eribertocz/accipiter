@@ -21,6 +21,7 @@ pub(super) const fn store_error(error: &StorageError) -> StoreError {
         | StorageError::PlacesNested { .. }
         | StorageError::Secret(_)
         | StorageError::SealsNotSeparate { .. }
+        | StorageError::SealsCopyNotSeparate { .. }
         | StorageError::ConditionalWriteUnsupported { .. }
         | StorageError::LocalPlaceShared { .. }
         | StorageError::Unavailable { .. }
