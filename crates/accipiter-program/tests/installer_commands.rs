@@ -104,6 +104,8 @@ fn adm_10_2_the_probe_fails_on_any_other_answer_within_five_seconds() {
     ] {
         let installation = Installation::new(name);
         answering(installation.address, answer);
+        // The first run of a new file takes longer on some platforms: it is not of the probe.
+        assert_eq!(installation.run(&["--version"]).status, 0);
         let since = Stopwatch::start();
         assert_eq!(probe(&installation), 1, "{name}");
         assert!(since.elapsed() < Duration::from_secs(5), "{name}");
