@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
 use accipiter_contracts::documents::request::RequestForm;
-use accipiter_contracts::{RequestId, SignedReceipt};
+use accipiter_contracts::{RequestId, SignedReceipt, SignedSessionSummary};
 use accipiter_core::{AccessToken, ProofContext, TokenValidator, ValidatedIdentity};
 use accipiter_ports::{
     ActiveModelState, ActiveModels, AuditError, AuditEvent, AuditTrail, ByteSize, ColumnMeaning,
@@ -20,6 +20,7 @@ use accipiter_ports::{
 };
 use accipiter_ports::{
     CancelledBy, FoundStatus, Ownership, RequestOwner, RequestStatus, RequestStatuses,
+    SessionSummaryFacts,
 };
 use accipiter_ports::{DroppedScope, GroupedRejection, Scope, SecurityEvent};
 use accipiter_ports::{InvalidReceipt, ReceiptCheck, VerifyFailure};
@@ -338,6 +339,7 @@ pub struct TestReceipts {
     pub key_unavailable: AtomicBool,
     pub keys_unavailable: AtomicBool,
     pub issued: Mutex<Vec<ReceiptFacts>>,
+    pub summarized: Mutex<Vec<SessionSummaryFacts>>,
     pub pace: Pace,
     /// What [`ReceiptIssuer::verify`] finds of any receipt but `malformed`.
     pub check: Mutex<Option<ReceiptCheck>>,
@@ -371,6 +373,25 @@ impl ReceiptIssuer for TestReceipts {
             Ok(SignedReceipt::try_from(format!(
                 "receipt.{}.{}",
                 facts.request_id, facts.fingerprint
+            ))
+            .unwrap())
+        };
+        Box::pin(async move { outcome })
+    }
+
+    fn summarize<'a>(
+        &'a self,
+        facts: &'a SessionSummaryFacts,
+    ) -> PortFuture<'a, Result<SignedSessionSummary, ReceiptFailure>> {
+        let outcome = if self.key_unavailable.load(Ordering::SeqCst) {
+            Err(ReceiptFailure::SigningUnavailable)
+        } else {
+            self.summarized.lock().unwrap().push(facts.clone());
+            let receipts: Vec<&str> = facts.receipts.iter().map(SignedReceipt::as_str).collect();
+            Ok(SignedSessionSummary::try_from(format!(
+                "summary.{}.{}",
+                facts.session_id.as_str(),
+                receipts.join(",")
             ))
             .unwrap())
         };

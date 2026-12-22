@@ -287,3 +287,35 @@ async fn ses_5_1_ses_5_2_an_unreachable_store_answers_its_code() {
         assert_eq!(answered, Err(refused(ErrorCode::SesUnavailable)));
     }
 }
+
+#[tokio::test]
+async fn rcp_6_8a_the_summary_reads_the_ticket_of_the_header_and_answers_its_session() {
+    let Some(world) = world().await else { return };
+    let missing = world.call(SessionOperation::Summary, None).await;
+    assert_eq!(missing, Err(invalid("ACC_SES_TICKET_MISSING")));
+    let opened = world.open(OpenSessionBody::default()).await.unwrap();
+    let accepted = world
+        .call(SessionOperation::Summary, Some(&ticket(&opened)))
+        .await
+        .unwrap();
+    assert_eq!(accepted.reply, SessionReply::SummaryAccepted);
+    assert_eq!(accepted.record.session_id, opened.session_id);
+    assert_eq!(accepted.record.pinned.time_zone, opened.time_zone.as_str());
+    let other = owner_of("corporate", "u-9999");
+    let refused_owner = world
+        .service
+        .answer(&other, &SessionOperation::Summary, Some(&ticket(&opened)))
+        .await;
+    assert_eq!(refused_owner, Err(invalid("ACC_SES_TICKET_OWNER")));
+}
+
+#[tokio::test]
+async fn rcp_6_8a_the_summary_of_an_expired_ticket_answers_expired() {
+    let Some(world) = world().await else { return };
+    let opened = world.open(OpenSessionBody::default()).await.unwrap();
+    world.advance(9 * HOUR).await;
+    let summary = world
+        .call(SessionOperation::Summary, Some(&ticket(&opened)))
+        .await;
+    assert_eq!(summary, Err(refused(ErrorCode::SesExpired)));
+}

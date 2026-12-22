@@ -7,8 +7,10 @@
 //! deletes its groups and its period key (steps 1 to 4 of AUD-9.9), and once the days are done
 //! writes one `system` record `audit_expired` naming them (step 5) and finishes their claims. A
 //! failure stops the work; the next check resumes it, and every step can run again without harm.
-//! Seals and every other object of the durable place, active models included (AUD-9.4,
-//! AUD-9.6), are never deleted: only groups under `audit/` and period keys are.
+//! Before the groups of a day are deleted, the kept receipts of its `request` start records are
+//! (RCP-5.1a). Seals and every other object of the durable place, active models included
+//! (AUD-9.4, AUD-9.6), are never deleted: only groups under `audit/`, period keys and kept
+//! receipts are.
 //!
 //! Deletes go only through the [`DurableExpiryStore`], the durable place opened with the
 //! credential of `[storage.durable_expiry]` (OPS-2.2).

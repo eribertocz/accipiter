@@ -38,6 +38,7 @@ mod receipt_comparison;
 mod receipt_levels;
 mod receipt_verification;
 mod records;
+mod session_summary;
 mod sessions;
 mod status;
 mod stream;

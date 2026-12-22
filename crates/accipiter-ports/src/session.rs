@@ -5,7 +5,8 @@
 //! (SES-4.4).
 //!
 //! The core identifies the caller, checks the scope and writes the end record (AUD-2.5); the
-//! session component checks the ticket, opens, describes, renews and closes.
+//! session component checks the ticket, opens, describes, renews and closes. For the summary of
+//! a session (RCP-6.8a), the session component checks the ticket and the core signs the summary.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -14,7 +15,7 @@ use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::documents::session::{
     OpenSessionBody, RenewSessionBody, Session, SessionChange,
 };
-use accipiter_contracts::{SessionTicket, Timestamp, Uuid};
+use accipiter_contracts::{SessionTicket, SignedSessionSummary, Timestamp, Uuid};
 
 use crate::{ActiveModel, AdoptedPublication, CatalogDocuments, Identity, Pinned, PortFuture};
 
@@ -31,6 +32,8 @@ pub enum SessionOperation {
     Renew(RenewSessionBody),
     /// `closeSession` (SES-7.2).
     Close,
+    /// `sessionSummary` (RCP-6.8, RCP-6.8a).
+    Summary,
 }
 
 impl SessionOperation {
@@ -61,6 +64,11 @@ pub enum SessionReply {
     News(SessionNews),
     /// The session is closed: 204 without a body (SES-5.7).
     Closed,
+    /// The ticket of a summary is accepted: the core lists the receipts of the session and
+    /// signs the summary, with the session and the pin of the record (RCP-6.8a).
+    SummaryAccepted,
+    /// The signed summary of the session, as the client receives it (RCP-6.8a).
+    Summary(SignedSessionSummary),
 }
 
 /// What the end record of a session route carries (AUD-2.5).

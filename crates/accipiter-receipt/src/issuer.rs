@@ -4,11 +4,11 @@
 //! (RCP-6.2a) and reads the payload of a kept receipt (RCP-6.4a).
 
 use accipiter_contracts::documents::receipt::Dialect;
-use accipiter_contracts::{NonEmptyText, SignedReceipt};
+use accipiter_contracts::{NonEmptyText, SignedReceipt, SignedSessionSummary};
 use accipiter_ports::{
     Clock, FingerprintFailure, KeySetFailure, ObjectStore, PortFuture, PublishedTable,
     ReceiptCheck, ReceiptFacts, ReceiptFailure, ReceiptIssuer, ResultColumn, ResultFingerprinter,
-    VerifyFailure,
+    SessionSummaryFacts, VerifyFailure,
 };
 use arrow::array::RecordBatch;
 use serde_json::{Map, Value};
@@ -17,6 +17,7 @@ use crate::arrow_rows::rows;
 use crate::error::ReceiptError;
 use crate::fingerprint::{Column, FingerprintAccumulator};
 use crate::logical_type_document::logical_type;
+use crate::session_summary::summary_payload;
 use crate::signer::ReceiptSigner;
 use crate::user_receipt::{
     ColumnMeaning, EngineVersion, Publication, ReceiptInputs, ReceiptSession, StartRecord,
@@ -41,6 +42,14 @@ impl<S: ObjectStore, C: Clock> ReceiptComponent<S, C> {
     async fn sign(&self, facts: &ReceiptFacts) -> Result<SignedReceipt, ReceiptFailure> {
         let receipt = user_receipt(inputs(facts)?).map_err(failure)?;
         self.signer.sign(&receipt).await.map_err(failure)
+    }
+
+    async fn sign_summary(
+        &self,
+        facts: &SessionSummaryFacts,
+    ) -> Result<SignedSessionSummary, ReceiptFailure> {
+        let payload = summary_payload(facts, self.signer.now()).map_err(failure)?;
+        self.signer.sign_summary(&payload).await.map_err(failure)
     }
 }
 
@@ -137,6 +146,13 @@ impl<S: ObjectStore, C: Clock> ReceiptIssuer for ReceiptComponent<S, C> {
         facts: &'a ReceiptFacts,
     ) -> PortFuture<'a, Result<SignedReceipt, ReceiptFailure>> {
         Box::pin(self.sign(facts))
+    }
+
+    fn summarize<'a>(
+        &'a self,
+        facts: &'a SessionSummaryFacts,
+    ) -> PortFuture<'a, Result<SignedSessionSummary, ReceiptFailure>> {
+        Box::pin(self.sign_summary(facts))
     }
 
     fn key_set(&self) -> PortFuture<'_, Result<String, KeySetFailure>> {
