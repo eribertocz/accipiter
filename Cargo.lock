@@ -19,26 +19,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "accipiter-benchmarks"
-version = "0.5.1"
-
-[[package]]
-name = "accipiter-cache"
-version = "0.5.1"
-dependencies = [
- "accipiter-contracts",
- "accipiter-ports",
-]
-
-[[package]]
-name = "accipiter-catalog"
-version = "0.5.1"
-dependencies = [
- "accipiter-contracts",
- "accipiter-ports",
-]
-
-[[package]]
 name = "accipiter-conformance"
 version = "0.5.1"
 dependencies = [
@@ -86,30 +66,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "accipiter-door-mcp"
-version = "0.5.1"
-dependencies = [
- "accipiter-contracts",
- "accipiter-core",
-]
-
-[[package]]
-name = "accipiter-door-sql"
-version = "0.5.1"
-dependencies = [
- "accipiter-contracts",
- "accipiter-core",
-]
-
-[[package]]
-name = "accipiter-executor-clickhouse"
-version = "0.5.1"
-dependencies = [
- "accipiter-contracts",
- "accipiter-ports",
-]
-
-[[package]]
 name = "accipiter-executor-duckdb"
 version = "0.5.1"
 dependencies = [
@@ -145,14 +101,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "accipiter-jobs"
-version = "0.5.1"
-dependencies = [
- "accipiter-contracts",
- "accipiter-ports",
-]
-
-[[package]]
 name = "accipiter-limits"
 version = "0.5.1"
 dependencies = [
@@ -176,17 +124,11 @@ name = "accipiter-program"
 version = "0.5.1"
 dependencies = [
  "accipiter-audit",
- "accipiter-cache",
- "accipiter-catalog",
  "accipiter-contracts",
  "accipiter-core",
  "accipiter-door-api",
- "accipiter-door-mcp",
- "accipiter-door-sql",
- "accipiter-executor-clickhouse",
  "accipiter-executor-duckdb",
  "accipiter-identity",
- "accipiter-jobs",
  "accipiter-limits",
  "accipiter-ports",
  "accipiter-receipt",

@@ -1,5 +1,5 @@
 [package]
-name = "accipiter-door-sql"
+name = "accipiter-door-api"
 version = "0.1.0"
 edition = "2024"
 

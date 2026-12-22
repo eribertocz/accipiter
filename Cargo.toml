@@ -11,17 +11,11 @@ publish = false
 
 [workspace.dependencies]
 accipiter-audit = { path = "crates/accipiter-audit", version = "=0.5.1" }
-accipiter-cache = { path = "crates/accipiter-cache", version = "=0.5.1" }
-accipiter-catalog = { path = "crates/accipiter-catalog", version = "=0.5.1" }
 accipiter-contracts = { path = "crates/accipiter-contracts", version = "=0.5.1" }
 accipiter-core = { path = "crates/accipiter-core", version = "=0.5.1" }
 accipiter-door-api = { path = "crates/accipiter-door-api", version = "=0.5.1" }
-accipiter-door-mcp = { path = "crates/accipiter-door-mcp", version = "=0.5.1" }
-accipiter-door-sql = { path = "crates/accipiter-door-sql", version = "=0.5.1" }
-accipiter-executor-clickhouse = { path = "crates/accipiter-executor-clickhouse", version = "=0.5.1" }
 accipiter-executor-duckdb = { path = "crates/accipiter-executor-duckdb", version = "=0.5.1" }
 accipiter-identity = { path = "crates/accipiter-identity", version = "=0.5.1" }
-accipiter-jobs = { path = "crates/accipiter-jobs", version = "=0.5.1" }
 accipiter-limits = { path = "crates/accipiter-limits", version = "=0.5.1" }
 accipiter-ports = { path = "crates/accipiter-ports", version = "=0.5.1" }
 accipiter-receipt = { path = "crates/accipiter-receipt", version = "=0.5.1" }

@@ -70,13 +70,19 @@ class EngineTests(BoundariesTestCase):
         )
 
     def eng_1_5_executor_and_worker_pass(self):
-        """The DuckDB executor and the worker name DuckDB; the ClickHouse executor names its own."""
+        """The DuckDB executor and the worker name DuckDB."""
         crates = {
             "accipiter-executor-duckdb": (["duckdb"], {"src/lib.rs": "use duckdb::Connection;\n"}),
             "accipiter-worker": (["duckdb"], {"src/main.rs": "fn main() { duckdb::open(); }\n"}),
-            "accipiter-executor-clickhouse": (["clickhouse"], {"src/lib.rs": "use clickhouse::Client;\n"}),
         }
         self.assertEqual(self.violations(crates), [])
+
+    def eng_1_5_clickhouse_without_its_executor_fails(self):
+        """No crate names ClickHouse until the version that adds its executor (F-31)."""
+        self.assertEqual(
+            self.source("accipiter-executor-clickhouse", "use clickhouse::Client;\n"),
+            ["ENG-1.5: crates/accipiter-executor-clickhouse/src/lib.rs:1 names ClickHouse (clickhouse)"],
+        )
 
     def eng_1_5_comments_documentation_and_strings_pass(self):
         """Comments, documentation and string literals are not matched."""
@@ -233,6 +239,16 @@ class ProtocolTests(BoundariesTestCase):
             [
                 "ENG-1.6: crates/accipiter-door-api/Cargo.toml depends on the protocol library arrow-flight",
                 "ENG-1.6: crates/accipiter-door-api/src/lib.rs:1 names the protocol library tonic",
+            ],
+        )
+
+    def eng_1_6_mcp_and_sql_libraries_fail_without_their_doors(self):
+        """No crate names the libraries of the MCP and SQL doors until their versions (F-31)."""
+        self.assertEqual(
+            self.source("accipiter-door-mcp", "use rmcp::Service;\n", dependencies=["tonic"]),
+            [
+                "ENG-1.6: crates/accipiter-door-mcp/Cargo.toml depends on the protocol library tonic",
+                "ENG-1.6: crates/accipiter-door-mcp/src/lib.rs:1 names the protocol library rmcp",
             ],
         )
 

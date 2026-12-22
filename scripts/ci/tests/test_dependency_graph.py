@@ -74,6 +74,14 @@ class DependencyGraphTests(unittest.TestCase):
         """Edges the diagram draws pass."""
         self.assertEqual(messages("allowed"), [])
 
+    def eng_2_1_crate_outside_the_table_fails(self):
+        """A crate the table does not list, such as a crate of the diagram whose version has not
+        come yet, fails until its version adds it with its edges (F-31)."""
+        self.assertEqual(
+            graph_messages({**BASE, "accipiter-cache": []}),
+            ["ENG-2.1: accipiter-cache is not a crate of the ENG-2 table"],
+        )
+
     def eng_2_1_main_returns_failure(self):
         """The command exits with 1 on a violation."""
         root = str(fixture("graph", "cycle"))
@@ -91,11 +99,12 @@ class DependencyGraphTests(unittest.TestCase):
              "core depends only on contracts and ports"],
         )
 
-    def eng_2_3_door_on_cache_fails(self):
-        """Case 1: a door depending on `accipiter-cache` fails."""
+    def eng_2_3_door_on_component_fails(self):
+        """Case 1: a door depending on a component fails (`accipiter-limits` here, since the
+        cache of the case is not a crate of the workspace yet)."""
         self.assertEqual(
-            messages("door-on-cache"),
-            ["ENG-2.3: accipiter-door-api depends on accipiter-cache; "
+            messages("door-on-component"),
+            ["ENG-2.3: accipiter-door-api depends on accipiter-limits; "
              "a door depends only on core and contracts"],
         )
 
@@ -103,7 +112,7 @@ class DependencyGraphTests(unittest.TestCase):
         """One component depending on another fails."""
         self.assertEqual(
             messages("component-on-component"),
-            ["ENG-2.4: accipiter-jobs depends on accipiter-storage; "
+            ["ENG-2.4: accipiter-limits depends on accipiter-storage; "
              "components do not depend on each other"],
         )
 
@@ -134,11 +143,11 @@ class DependencyGraphTests(unittest.TestCase):
         """Only `accipiter-storage` depends on `accipiter-windows-acl`."""
         found = graph_messages({
             **BASE,
-            "accipiter-jobs": [WINDOWS, dependency("accipiter-windows-acl")],
+            "accipiter-limits": [WINDOWS, dependency("accipiter-windows-acl")],
             "accipiter-program": [WINDOWS, dependency("accipiter-windows-acl")],
         })
         self.assertEqual(found, [
-            "ENG-2.4: accipiter-jobs depends on accipiter-windows-acl; "
+            "ENG-2.4: accipiter-limits depends on accipiter-windows-acl; "
             "only accipiter-storage may",
             "ENG-2.4: accipiter-program depends on accipiter-windows-acl; "
             "only accipiter-storage may",
@@ -159,7 +168,7 @@ class DependencyGraphTests(unittest.TestCase):
         """Case 3: a crate other than `accipiter-semantic` depending on `menura-core` fails."""
         self.assertEqual(
             messages("menura-outside-semantic"),
-            ["ENG-2.5: accipiter-catalog depends on menura-core; only accipiter-semantic may"],
+            ["ENG-2.5: accipiter-limits depends on menura-core; only accipiter-semantic may"],
         )
 
     def eng_2_8_conformance_on_contracts_and_ports_passes(self):

@@ -28,10 +28,9 @@ ALLOWED_PLACES = {
         ("accipiter-worker", None),
         ("accipiter-contracts", "src/documents/receipt.rs"),
     ),
-    "clickhouse": (
-        ("accipiter-executor-clickhouse", None),
-        ("accipiter-contracts", "src/documents/receipt.rs"),
-    ),
+    # No ClickHouse executor is a crate of the workspace yet (audit of 2026-12-14, F-31): the
+    # version that adds `accipiter-executor-clickhouse` adds it back here.
+    "clickhouse": (("accipiter-contracts", "src/documents/receipt.rs"),),
     "door-api": (("accipiter-door-api", None),),
     # ENG-1.6 exception: `accipiter-identity` MAY use an outbound HTTPS client, only to read the
     # documents and keys of issuers (IDN-2.4, IDN-4) and to call introspection (IDN-9). It uses
@@ -49,8 +48,11 @@ ALLOWED_PLACES = {
     # TEC-3.4: the OpenTelemetry crates are used in one crate only, where the OTLP export lives
     # (decision 0056). Every other crate emits through the `tracing` facade.
     "opentelemetry": (("accipiter-program", None),),
-    "door-mcp": (("accipiter-door-mcp", None),),
-    "door-sql": (("accipiter-door-sql", None),),
+    # The MCP and SQL doors are not crates of the workspace yet (audit of 2026-12-14, F-31): no
+    # crate names their protocol libraries. The version that adds `accipiter-door-mcp` or
+    # `accipiter-door-sql` adds it back here.
+    "door-mcp": (),
+    "door-sql": (),
     "system-time": (("accipiter-ports", "src/clock/system.rs"),),
     "randomness": (("accipiter-ports", "src/randomness/system.rs"),),
 }
