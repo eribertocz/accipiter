@@ -172,18 +172,18 @@ it may ship.
 | Version | Target date |
 |---|---|
 | 0.4.0 | 2027-01-08 (freeze from 2027-01-01) |
-| 0.5.0 | 2026-12-23 (freeze on 2026-12-23; moved from 2027-02-12 on 2026-12-20, RDM-8.12) |
-| 0.6.0 | 2026-12-28 (estimate, RDM-8.12) |
-| 0.7.0 | 2027-01-02 (estimate, RDM-8.12) |
-| 0.8.0 | 2027-01-07 (estimate, RDM-8.12) |
-| 0.9.0 | 2027-01-12 (estimate, RDM-8.12) |
-| 0.10.0 | 2027-01-17 (estimate, RDM-8.12) |
-| 0.11.0 | 2027-01-22 (estimate, RDM-8.12) |
-| 0.12.0 | 2027-01-27 (estimate, RDM-8.12) |
-| 0.13.0 | 2027-02-01 (estimate, RDM-8.12) |
-| 0.14.0 | 2027-02-06 (estimate, RDM-8.12) |
-| 0.15.0 | 2027-02-11 (estimate, RDM-8.12) |
-| 1.0.0 | 2027-02-16 (estimate, RDM-8.12) |
+| 0.5.0 | 2026-12-23 (freeze on 2026-12-23; moved from 2027-02-12 on 2026-12-20, RDM-8.12); released as `v0.5.1` on 2026-12-21 |
+| 0.6.0 | 2026-12-26 (plan approved by the maintainer on 2026-12-22; freeze on 2026-12-26, RDM-8.12) |
+| 0.7.0 | 2026-12-31 (estimate, RDM-8.12) |
+| 0.8.0 | 2027-01-05 (estimate, RDM-8.12) |
+| 0.9.0 | 2027-01-10 (estimate, RDM-8.12) |
+| 0.10.0 | 2027-01-15 (estimate, RDM-8.12) |
+| 0.11.0 | 2027-01-20 (estimate, RDM-8.12) |
+| 0.12.0 | 2027-01-25 (estimate, RDM-8.12) |
+| 0.13.0 | 2027-01-30 (estimate, RDM-8.12) |
+| 0.14.0 | 2027-02-04 (estimate, RDM-8.12) |
+| 0.15.0 | 2027-02-09 (estimate, RDM-8.12) |
+| 1.0.0 | 2027-02-14 (estimate, RDM-8.12) |
 
 ## Fields, configuration and codes
 
