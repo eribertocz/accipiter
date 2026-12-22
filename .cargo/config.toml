@@ -1,0 +1,5 @@
+# The linker shipped with the pinned toolchain, in place of `link.exe`: this workspace links more
+# than a hundred test programs, many with DuckDB inside. On Linux x86-64 it is already the default of the
+# toolchain, and macOS keeps the linker of the system.
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld"
