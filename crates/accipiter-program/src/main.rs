@@ -20,6 +20,7 @@ mod telemetry;
 use std::io::Write as _;
 use std::process::ExitCode;
 
+use accipiter_core::{Clock as _, SystemClock};
 use command_line::{Command, UsageError};
 
 /// The line that follows a usage error (ADM-2.13).
@@ -58,6 +59,8 @@ fn main() -> ExitCode {
 /// (AUD-8.4a), and `backup verify` a copy of them (ADM-10.9); `receipt verify` reads its local
 /// files only (RCP-6.3a).
 fn run(arguments: impl IntoIterator<Item = std::ffi::OsString>) -> Outcome {
+    let clock = SystemClock::new();
+    let started = clock.now_monotonic();
     match command_line::parse(arguments) {
         Ok(Command::Check(files)) => {
             let report = configuration::check(&files, &configuration::reference_schema().schema);
@@ -82,7 +85,9 @@ fn run(arguments: impl IntoIterator<Item = std::ffi::OsString>) -> Outcome {
         Ok(Command::Version) => {
             Outcome::new(format!("accipiter {}\n", env!("CARGO_PKG_VERSION")), 0)
         }
-        Ok(Command::Probe(files)) => Outcome::new(String::new(), probe::run(&files)),
+        Ok(Command::Probe(files)) => {
+            Outcome::new(String::new(), probe::run(&clock, started, &files))
+        }
         Ok(Command::BackupVerify {
             config,
             source,
