@@ -15,6 +15,7 @@
 //! order ([`stop`], ADM-10.3).
 
 mod audit;
+pub mod backup;
 mod clock;
 pub mod data;
 mod failure;

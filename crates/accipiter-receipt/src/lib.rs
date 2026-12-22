@@ -32,7 +32,7 @@ pub use error::ReceiptError;
 pub use issuer::ReceiptComponent;
 pub use jws::{ALGORITHM, RECEIPT_TYPE};
 pub use key::{KeyRejected, ReceiptKey};
-pub use key_set::receipt_key_set;
+pub use key_set::{receipt_key_form, receipt_key_set};
 pub use signer::ReceiptSigner;
 pub use user_receipt::{
     ColumnMeaning, EngineVersion, PERMISSIONS_NOTICE, Publication, ReceiptInputs, ReceiptSession,

@@ -7,8 +7,8 @@ mod common;
 
 use common::{messages_of, run};
 
-const COMMANDS: &str =
-    "commands: serve, check, identity explain, audit verify, receipt verify, admin\n";
+const COMMANDS: &str = "commands: serve, check, identity explain, audit verify, receipt verify, admin, probe, \
+     backup verify, --version\n";
 
 const NOT_YET_AVAILABLE: [(&[&str], &str); 1] = [(
     &["receipt", "verify"],

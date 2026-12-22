@@ -180,3 +180,23 @@ fn api_6_2_the_first_cancellation_mark_is_kept() {
         Ok(Some(CancelledBy::Operator))
     );
 }
+
+#[test]
+fn adm_10_9_the_statuses_and_the_mark_have_their_form_and_changed_ones_have_not() {
+    let store = Memory::default();
+    let statuses = DurableRequestStatuses::new(&store);
+    let analyst = owner("analyst-1");
+    block_on(statuses.write(&analyst, &running())).unwrap();
+    block_on(statuses.write(&analyst, &cancelled())).unwrap();
+    block_on(statuses.mark_cancelled(request_id(), CancelledBy::Client)).unwrap();
+    let objects = store.0.lock().unwrap();
+    assert_eq!(objects.len(), 3);
+    for (key, (content, _)) in objects.iter() {
+        assert_eq!(request_form(key, content), ObjectForm::Valid, "{key}");
+        assert_eq!(request_form(key, b"{}"), ObjectForm::Invalid, "{key}");
+        let renamed = ObjectKey::new(&format!("{key}.part")).unwrap();
+        assert_eq!(request_form(&renamed, content), ObjectForm::Invalid);
+    }
+    let other = ObjectKey::new("receipts/other").unwrap();
+    assert_eq!(request_form(&other, b"{}"), ObjectForm::Undefined);
+}

@@ -6,7 +6,7 @@
 //! from the next newer key when the document is built (decision 0073).
 
 use accipiter_contracts::canonical::canonical_json;
-use accipiter_ports::{ObjectKey, ObjectStore};
+use accipiter_ports::{ObjectForm, ObjectKey, ObjectStore};
 use serde_json::{Map, Value};
 
 use crate::error::ReceiptError;
@@ -82,6 +82,16 @@ impl KeyRecord {
             members.insert("accipiter_signs_until".to_owned(), Value::from(until));
         }
         Value::Object(members)
+    }
+}
+
+/// The form of the object of the durable place at `key` with the content `bytes`: whether it is a
+/// record of the history of the receipt keys (ADM-10.9).
+#[must_use]
+pub fn receipt_key_form(key: &ObjectKey, bytes: &[u8]) -> ObjectForm {
+    match key.as_str().split_once('/') {
+        Some((HISTORY_FOLDER, _)) => ObjectForm::of(KeyRecord::parse(key, bytes).is_some()),
+        _ => ObjectForm::Undefined,
     }
 }
 

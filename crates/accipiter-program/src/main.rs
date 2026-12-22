@@ -11,6 +11,7 @@ mod configuration;
 mod connect;
 mod events;
 mod explain;
+mod probe;
 mod process_log;
 mod serve;
 mod telemetry;
@@ -21,8 +22,8 @@ use std::process::ExitCode;
 use command_line::{Command, UsageError};
 
 /// The line that follows a usage error (ADM-2.13).
-const COMMANDS: &str =
-    "commands: serve, check, identity explain, audit verify, receipt verify, admin";
+const COMMANDS: &str = "commands: serve, check, identity explain, audit verify, receipt verify, \
+                        admin, probe, backup verify, --version";
 
 /// What a command prints on standard output and the status it exits with.
 struct Outcome {
@@ -52,7 +53,7 @@ fn main() -> ExitCode {
 /// Run the command the arguments name. `check` only reads the files given: no network, no
 /// secret, no file written (ADM-1.5, ADM-2.4); `check --connect` also reads each target it
 /// checks, and writes nothing (ADM-2.4a); `audit verify` reads the places and writes nothing
-/// (AUD-8.4a).
+/// (AUD-8.4a), and `backup verify` a copy of them (ADM-10.9).
 fn run(arguments: impl IntoIterator<Item = std::ffi::OsString>) -> Outcome {
     match command_line::parse(arguments) {
         Ok(Command::Check(files)) => {
@@ -71,10 +72,22 @@ fn run(arguments: impl IntoIterator<Item = std::ffi::OsString>) -> Outcome {
             config,
             keys,
             range,
-        }) => match serve::verify::run(&config, &keys, &range) {
-            serve::verify::Verified::Printed(text, status) => Outcome::new(text, status),
-            serve::verify::Verified::KeysInvalid => usage(UsageError::AuditVerify),
-        },
+        }) => {
+            let verified = serve::verify::run(&config, &keys, &range);
+            answer(verified, UsageError::AuditVerify)
+        }
+        Ok(Command::Version) => {
+            Outcome::new(format!("accipiter {}\n", env!("CARGO_PKG_VERSION")), 0)
+        }
+        Ok(Command::Probe(files)) => Outcome::new(String::new(), probe::run(&files)),
+        Ok(Command::BackupVerify {
+            config,
+            source,
+            keys,
+        }) => {
+            let verified = serve::backup::run(&config, &source, keys.as_deref());
+            answer(verified, UsageError::BackupVerify)
+        }
         Ok(Command::NotYetAvailable(later)) => Outcome {
             text: format!(
                 "ACC_NOT_YET_AVAILABLE: {} arrives in {}\n",
@@ -84,6 +97,14 @@ fn run(arguments: impl IntoIterator<Item = std::ffi::OsString>) -> Outcome {
             status: 1,
         },
         Err(error) => usage(error),
+    }
+}
+
+/// The outcome of a verification; a key set that is not one is a usage error of `command`.
+fn answer(verified: serve::verify::Verified, command: UsageError) -> Outcome {
+    match verified {
+        serve::verify::Verified::Printed(text, status) => Outcome::new(text, status),
+        serve::verify::Verified::KeysInvalid => usage(command),
     }
 }
 

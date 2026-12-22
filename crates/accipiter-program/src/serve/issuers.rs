@@ -20,14 +20,25 @@ use std::time::Duration;
 
 use accipiter_identity::ComparedIssuers;
 use accipiter_ports::{
-    AuditEvent, AuditTrail, AuditWait, Clock, ConditionalWrite, ObjectKey, ObjectStore, StoreError,
-    UtcTimestamp, Version,
+    AuditEvent, AuditTrail, AuditWait, Clock, ConditionalWrite, ObjectForm, ObjectKey, ObjectStore,
+    StoreError, UtcTimestamp, Version,
 };
 
 use file::IssuersFile;
 
 /// Where the issuers last recorded are kept in the durable place (AUD-3.6).
 const ISSUERS_FILE: &str = "identity/issuers.json";
+
+/// The form of the object of the durable place at `key` with the content `bytes`: whether it is
+/// the file of the issuers (ADM-10.9).
+pub fn issuers_form(key: &ObjectKey, bytes: &[u8]) -> ObjectForm {
+    match key.as_str().split_once('/') {
+        Some(("identity", _)) => {
+            ObjectForm::of(key.as_str() == ISSUERS_FILE && IssuersFile::read(bytes).is_ok())
+        }
+        _ => ObjectForm::Undefined,
+    }
+}
 
 /// How long a start waits for a claim of its own hash before it takes it over (AUD-3.6).
 pub const CLAIM_PATIENCE: Duration = Duration::from_secs(60);

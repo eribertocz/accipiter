@@ -33,29 +33,37 @@ pub enum Verified {
 /// Runs the verification of `range` over the installation of `config`, with the trusted keys of
 /// the file `keys` (AUD-8.4a).
 pub fn run(config: &Path, keys: &Path, range: &AuditRange) -> Verified {
-    let Some(trusted) = std::fs::read(keys)
-        .ok()
-        .and_then(|bytes| SealKeySet::from_jwks(&bytes).ok())
-    else {
+    let Some(trusted) = key_set(keys) else {
         return Verified::KeysInvalid;
     };
     let configuration = match load(&[PathBuf::from(config)], &reference_schema().schema) {
         Ok(configuration) => configuration,
         Err(report) => return Verified::Printed(report.text(), 1),
     };
-    let unavailable = || Verified::Printed(format!("{}\n", ErrorCode::AudUnavailable.text()), 1);
-    let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+    printed(verify(&configuration, &trusted, range))
+}
+
+/// The key set of the file `keys`, `None` when it cannot be read as one.
+pub(super) fn key_set(keys: &Path) -> Option<SealKeySet> {
+    let bytes = std::fs::read(keys).ok()?;
+    SealKeySet::from_jwks(&bytes).ok()
+}
+
+/// Runs `verification` to its end and gives its lines and status, or those of a place that could
+/// not be read when it gives `None`.
+pub(super) fn printed(verification: impl Future<Output = Option<Verification>>) -> Verified {
+    let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
-        .build()
-    else {
-        return unavailable();
-    };
-    match runtime.block_on(verify(&configuration, &trusted, range)) {
+        .build();
+    match runtime
+        .ok()
+        .and_then(|runtime| runtime.block_on(verification))
+    {
         Some(verification) => {
             let status = u8::from(verification.discrepancy.is_some());
             Verified::Printed(lines(&verification), status)
         }
-        None => unavailable(),
+        None => Verified::Printed(format!("{}\n", ErrorCode::AudUnavailable.text()), 1),
     }
 }
 

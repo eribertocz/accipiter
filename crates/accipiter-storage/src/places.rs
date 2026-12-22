@@ -26,6 +26,7 @@
 
 mod cap;
 mod content_tag;
+mod copy;
 mod declaration;
 mod error;
 mod expiry;
@@ -42,6 +43,7 @@ mod work;
 
 pub use accipiter_ports::{ConditionalWrite, ObjectEntry, ObjectKey, StoredObject, Version};
 pub use cap::{Fill, MaxBytes};
+pub use copy::open_place_copy;
 pub use declaration::{
     BucketName, DeclarationFault, LocalDeclaration, PlaceDeclaration, PlaceKind, PlaceLocation,
     S3Endpoint, StorageDeclaration, Transport, local_path_from_url,
