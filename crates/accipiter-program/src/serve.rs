@@ -29,7 +29,7 @@ mod tls;
 pub mod verify;
 
 use std::future::{Future, poll_fn};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::pin::pin;
 use std::sync::Arc;
 use std::task::Poll;
@@ -213,11 +213,10 @@ fn serve_until_signal(configuration: Configuration) -> Result<(), ServeFailure> 
     let dispatch = tracing::dispatcher::get_default(Clone::clone);
     runtime(&dispatch).and_then(|runtime| {
         runtime.block_on(async {
-            let catalog = publication::open_catalog(
-                &configuration.mergus,
-                configuration.secrets_directory.as_deref(),
-                Arc::new(SystemClock::new()),
-            )?;
+            let secrets = SecretReader::declared(configuration.secrets_directory.as_deref())
+                .map_err(|error| secrets::failure(&error))?;
+            let clock = Arc::new(SystemClock::new());
+            let catalog = publication::open_catalog(&configuration.mergus, &secrets, clock)?;
             let adoption = publication::AdoptionSource {
                 catalog,
                 environment: configuration.mergus.environment.clone(),
@@ -289,10 +288,8 @@ pub async fn start_serving(
     if identity.development_mode() == DevelopmentMode::Enabled {
         eprint!("{DEVELOPMENT_WARNING}");
     }
-    let directory = secrets_directory
-        .as_deref()
-        .ok_or(ServeFailure::SecretInvalid)?;
-    let secrets = SecretReader::open(directory).map_err(|error| secrets::failure(&error))?;
+    let secrets = SecretReader::declared(secrets_directory.as_deref())
+        .map_err(|error| secrets::failure(&error))?;
     let door = tls::door_switch(door, &secrets)?;
     let places = data::open_places(&startup, &secrets).await?;
     clock::check(&identity).await?;
@@ -303,7 +300,7 @@ pub async fn start_serving(
         business_time_zone: startup.business_time_zone.clone(),
     };
     let issuers = ComparedIssuers::of(&identity).map_err(|_| ServeFailure::TrustBundleInvalid)?;
-    let first_stages = Arc::new(RequestPath::new(components(identity, Some(directory))?));
+    let first_stages = Arc::new(RequestPath::new(components(identity, &secrets)?));
     let inputs = data::DataInputs {
         startup: &startup,
         limits,
@@ -321,14 +318,14 @@ pub async fn start_serving(
 
 /// The system clock, the real randomness, the key source and the introspection with their
 /// HTTPS client (IDN-2.4a), the JWT validator, the test issuer in development mode, and the
-/// standard-error sink. The client secrets of introspection are read from `secrets_directory`.
+/// standard-error sink. The client secrets of introspection are read with `secrets`.
 fn components(
     identity: IdentitySettings,
-    secrets_directory: Option<&Path>,
+    secrets: &SecretReader,
 ) -> Result<Components, ServeFailure> {
     let randomness = Arc::new(SystemRandomness::new());
     let mode = identity.development_mode();
-    let secrets = secrets::introspection_secrets(&identity, secrets_directory)?;
+    let secrets = secrets::introspection_secrets(&identity, secrets)?;
     let transport = HyperTransport::new(mode, identity.tls_trust_bundle())?;
     let introspector = Introspector::new(
         &identity,

@@ -16,7 +16,7 @@ use super::form::{development_mode, table_at};
 use super::limits::count;
 use super::merged::Found;
 use super::problem::Problem;
-use super::schema::SECRET_PREFIX;
+use super::secret_files::secret_reference;
 use crate::telemetry::{EndpointProblem, OtlpEndpoint};
 
 /// The dotted name of the section.
@@ -82,10 +82,7 @@ fn endpoint(section: &Table, development: bool, found: &mut Vec<Found>) -> Optio
 /// The secret of `authorization`, if the key is present and names one.
 fn authorization(section: &Table, found: &mut Vec<Found>) -> Option<SecretReference> {
     let value = section.get("authorization")?;
-    let name = value
-        .as_str()
-        .and_then(|reference| reference.strip_prefix(SECRET_PREFIX))
-        .and_then(SecretReference::named);
+    let name = value.as_str().and_then(secret_reference);
     if name.is_none() {
         found.push((format!("{SECTION}.authorization"), Problem::ValueNotAllowed));
     }

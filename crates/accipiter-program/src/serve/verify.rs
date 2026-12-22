@@ -67,7 +67,7 @@ async fn verify(
     keys: &SealKeySet,
     range: &AuditRange,
 ) -> Option<Verification> {
-    let secrets = SecretReader::open(configuration.secrets_directory.as_deref()?).ok()?;
+    let secrets = SecretReader::declared(configuration.secrets_directory.as_deref()).ok()?;
     let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
     let startup = &configuration.startup;
     let storage = &startup.storage;

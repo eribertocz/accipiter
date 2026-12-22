@@ -1,8 +1,7 @@
 //! `[mergus]`: where Mergus publishes, reached through `[storage.s3]` (SES-6.2, OPS-2.1).
 //!
 //! In 0.3.0 `mergus.catalog_url`, `mergus.credentials`, `mergus.environment`,
-//! `storage.s3.endpoint`, `storage.s3.region` and `secrets.directory`, which holds the
-//! credentials, are required (ADM-2.9). From 0.4.0 the pointer is read every
+//! `storage.s3.endpoint` and `storage.s3.region` are required (ADM-2.9). From 0.4.0 the pointer is read every
 //! `sessions.publication_poll_seconds`, 30 by default (SES-6.1).
 
 use std::time::Duration;
@@ -16,16 +15,15 @@ use toml::{Table, Value};
 use super::form::{development_mode, table_at};
 use super::merged::Found;
 use super::problem::Problem;
-use super::schema::SECRET_PREFIX;
+use super::secret_files::secret_reference;
 
 /// The keys 0.3.0 requires for the Mergus catalog, as (table path, key) (ADM-2.9).
-const REQUIRED: [(&[&str], &str); 6] = [
+const REQUIRED: [(&[&str], &str); 5] = [
     (&["mergus"], "catalog_url"),
     (&["mergus"], "credentials"),
     (&["mergus"], "environment"),
     (&["storage", "s3"], "endpoint"),
     (&["storage", "s3"], "region"),
-    (&["secrets"], "directory"),
 ];
 
 /// `sessions.publication_poll_seconds` when it is absent (SES-6.1) **[Default]**.
@@ -79,12 +77,8 @@ pub fn mergus(table: &Table, found: &mut Vec<Found>) -> Option<MergusSettings> {
     };
     let location = text("catalog_url")
         .map(|url| allowed(CatalogLocation::from_url(url), "catalog_url", found));
-    let credentials = text("credentials").map(|reference| {
-        let name = reference
-            .strip_prefix(SECRET_PREFIX)
-            .and_then(SecretReference::named);
-        allowed(name, "credentials", found)
-    });
+    let credentials = text("credentials")
+        .map(|reference| allowed(secret_reference(reference), "credentials", found));
     let environment =
         text("environment").map(|name| allowed(MergusEnvironment::new(name), "environment", found));
     let endpoint = endpoint(table, found);
@@ -191,7 +185,6 @@ mod tests {
                 "mergus.catalog_url",
                 "mergus.credentials",
                 "mergus.environment",
-                "secrets.directory",
                 "storage.s3.endpoint",
                 "storage.s3.region"
             ]

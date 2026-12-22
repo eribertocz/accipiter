@@ -9,7 +9,7 @@
 //! [`Adopter::read_when_due`] after it advances that clock, instead of being handed to
 //! [`Adopter::watch`], which would read on a timer of wall time.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -182,7 +182,7 @@ impl Replica {
         let directory = secrets_directory.unwrap();
         let secrets = SecretReader::open(&directory).unwrap();
         let places = open_places(&startup.storage, &secrets).await;
-        let catalog = catalog(&mergus, &directory);
+        let catalog = catalog(&mergus, &secrets);
         let adoption = Adoption::first(places, catalog, &mergus, &startup, &injected).await;
         let issuers = ComparedIssuers::of(&identity).unwrap();
         let inputs = DataInputs {
@@ -203,9 +203,7 @@ impl Replica {
             issuers,
         };
         let data = adoption.data(inputs, catalog, &injected).await;
-        let first_stages = Arc::new(RequestPath::new(
-            components(identity, Some(&directory)).unwrap(),
-        ));
+        let first_stages = Arc::new(RequestPath::new(components(identity, &secrets).unwrap()));
         Self {
             clock,
             interval: mergus.poll_interval,
@@ -264,8 +262,8 @@ async fn open_places(
 }
 
 /// The Mergus catalog of `mergus`, opened as `serve` opens it, and kept.
-fn catalog(mergus: &MergusSettings, directory: &Path) -> &'static Catalog {
-    let catalog = open_catalog(mergus, Some(directory), Arc::new(SystemClock::new())).unwrap();
+fn catalog(mergus: &MergusSettings, secrets: &SecretReader) -> &'static Catalog {
+    let catalog = open_catalog(mergus, secrets, Arc::new(SystemClock::new())).unwrap();
     assert!(matches!(catalog, Catalog::Opened(_)), "the catalog opens");
     Box::leak(Box::new(catalog))
 }

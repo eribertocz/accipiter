@@ -149,7 +149,8 @@ pub struct RawIntrospection {
     /// `endpoint`: the HTTPS address of the endpoint (IDN-9.5).
     #[serde(default)]
     pub endpoint: Option<String>,
-    /// `client_secret`: the reference `secret:<name>` of the client secret (OPS-4.1a).
+    /// `client_secret`: the reference `secret:<name>` of the client secret (OPS-4.1a), or the
+    /// absolute path of its file (ADM-10.5).
     #[serde(default)]
     pub client_secret: Option<String>,
     /// `cache_seconds`: how long an answer is kept in memory, 0 by default (IDN-9.2).

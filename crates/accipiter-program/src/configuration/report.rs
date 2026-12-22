@@ -12,6 +12,7 @@ use super::key_path::KeyPath;
 use super::merged::Merged;
 use super::problem::Problem;
 use super::schema::Schema;
+use super::secret_files::{self, SecretFile, take_files};
 use super::settings::{Configuration, build};
 use super::validation::validate;
 
@@ -68,15 +69,33 @@ impl Report {
     }
 }
 
-/// Read the files in the order given and validate them: the report of `accipiter check`.
+/// Read the files in the order given, validate them, then read the file of every secret named by
+/// its path and check its content for its use (ADM-10.5): the report of `accipiter check`.
 pub fn check(paths: &[PathBuf], schema: &Schema) -> Report {
-    match load(paths, schema) {
-        Ok(_) => Report {
-            files: Vec::new(),
-            lines: Vec::new(),
-        },
-        Err(report) => report,
+    let configuration = match load(paths, schema) {
+        Ok(configuration) => configuration,
+        Err(report) => return report,
+    };
+    let lines = secret_files::problems(&configuration.secret_files, &configuration.door)
+        .into_iter()
+        .map(|(secret, code)| Line {
+            file: Some(secret.file),
+            key: Some(secret.key.clone()),
+            problem: Problem::Secret(code),
+        })
+        .collect();
+    Report {
+        files: names(paths),
+        lines: ordered(lines),
     }
+}
+
+/// The files as given.
+fn names(paths: &[PathBuf]) -> Vec<String> {
+    paths
+        .iter()
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect()
 }
 
 /// Read the files in the order given, validate them and build the settings.
@@ -88,21 +107,24 @@ pub fn check(paths: &[PathBuf], schema: &Schema) -> Report {
 ///
 /// The [`Report`] of every problem found at the first stage that finds one.
 pub fn load(paths: &[PathBuf], schema: &Schema) -> Result<Configuration, Report> {
-    let files: Vec<String> = paths
-        .iter()
-        .map(|path| path.to_string_lossy().into_owned())
-        .collect();
     let invalid = |lines| Report {
-        files: files.clone(),
+        files: names(paths),
         lines: ordered(lines),
     };
-    let tables = read_all(paths, schema).map_err(invalid)?;
+    let mut tables = read_all(paths, schema).map_err(invalid)?;
+    let secret_files: Vec<SecretFile> = tables
+        .iter_mut()
+        .enumerate()
+        .flat_map(|(file, table)| take_files(table, schema.root(), file))
+        .collect();
     let merged = Merged::new(tables);
     let found = form_findings(merged.table());
     if !found.is_empty() {
         return Err(invalid(merged.lines(found)));
     }
-    build(merged.table()).map_err(|found| invalid(merged.lines(found)))
+    let mut configuration = build(merged.table()).map_err(|found| invalid(merged.lines(found)))?;
+    configuration.secret_files = secret_files;
+    Ok(configuration)
 }
 
 /// The parsed files, or the problems of the schema (ADM-2.9, ADM-2.10).

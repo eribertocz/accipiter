@@ -399,7 +399,7 @@ fn adm_2_9_direct_mode_without_its_certificate_and_key_reports_both_as_required(
 
 #[test]
 fn adm_2_9_direct_mode_key_is_a_secret_reference() {
-    let text = direct("certificate = \"/c.pem\"\nprivate_key = \"/k.pem\"");
+    let text = direct("certificate = \"/c.pem\"\nprivate_key = \"k.pem\"");
     assert_eq!(
         check("direct-plain-key", &text),
         line(

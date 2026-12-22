@@ -176,7 +176,9 @@ impl SecretReader {
     /// The UTF-8 content of the file of `name`, without one final line break (OPS-4.1a). The
     /// file is private, wherever it is (OPS-4.1, ADM-10.5).
     fn read(&self, name: &SecretReference) -> Result<SecretText, SecretError> {
-        let path = self.path_of(name).ok_or_else(|| SecretError::invalid(name))?;
+        let path = self
+            .path_of(name)
+            .ok_or_else(|| SecretError::invalid(name))?;
         let metadata = std::fs::metadata(&path).map_err(|_| SecretError::invalid(name))?;
         if !permissions::is_private(&path, &metadata) {
             return Err(SecretError::permissions(&path));

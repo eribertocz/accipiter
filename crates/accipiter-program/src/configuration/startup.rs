@@ -20,8 +20,11 @@
 //!
 //! From 0.5.0 the durable, seals and work places may each be a local directory,
 //! `url = "file:///<absolute path>"` with no `credentials` (OPS-2.8): a relative path, or
-//! `credentials` on a local place, is `value not allowed`. `deployment.expected_replicas` is read
+//! `credentials` on a local place, is `value not allowed`. From 0.6.0 the `url` of these three
+//! may also be the absolute path itself (ADM-10.8). `deployment.expected_replicas` is read
 //! for OPS-2.9: a local place starts only when it is 1.
+
+mod places;
 
 use std::collections::BTreeSet;
 use std::num::{NonZeroU32, NonZeroUsize};
@@ -33,25 +36,23 @@ use accipiter_audit::{
     CONFIRM_TIMEOUT_MS, GROUP_COMMIT_MS, GROUP_MAX_RECORDS, GroupCommit, SealSettings,
 };
 use accipiter_storage::places::{
-    BucketName, ExpectedReplicas, LocalDeclaration, MaxBytes, PlaceDeclaration, PlaceLocation,
-    S3Endpoint, StorageDeclaration, local_path_from_url,
+    ExpectedReplicas, LocalDeclaration, S3Endpoint, StorageDeclaration,
 };
 use accipiter_storage::secrets::SecretReference;
 use toml::{Table, Value};
 
 use super::audit_forward::{AuditForwardSettings, audit_forward};
 use super::form::table_at;
-use super::limits::{byte_size, count};
+use super::limits::count;
 use super::merged::Found;
 use super::problem::Problem;
-use super::schema::SECRET_PREFIX;
 use super::seal_services::{self, TimestampServiceSettings};
+use super::secret_files::secret_reference as secret;
+use places::{max_bytes, place_value_valid};
+pub(super) use places::{place_declaration, place_findings};
 
 /// The places that are `s3://` buckets or local directories (OPS-2.1, OPS-2.8, ADM-2.9).
 const PLACES: [&str; 3] = ["durable", "seals", "work"];
-
-/// The keys every such place requires.
-const PLACE_KEYS: [&str; 2] = ["url", "max_bytes"];
 
 /// The keys of `[storage.local_temp]`.
 const LOCAL_KEYS: [&str; 2] = ["path", "max_bytes"];
@@ -183,33 +184,6 @@ fn seal_settings(table: &Table) -> Option<SealSettings> {
     Some(SealSettings::new(interval, max_delay))
 }
 
-/// Every missing key of the place `place`, from its `section`, and every value outside its
-/// form: an `s3://` place requires `credentials`, a local place refuses them (OPS-2.8).
-pub(super) fn place_findings(place: &str, section: Option<&Table>, found: &mut Vec<Found>) {
-    let path = |key: &str| format!("storage.{place}.{key}");
-    for key in PLACE_KEYS {
-        match section.and_then(|section| section.get(key)) {
-            None => found.push((path(key), Problem::Required)),
-            Some(value) if !place_value_valid(key, value) => {
-                found.push((path(key), Problem::ValueNotAllowed));
-            }
-            Some(_) => {}
-        }
-    }
-    let url = section
-        .and_then(|section| section.get("url"))
-        .and_then(Value::as_str);
-    let local = url.is_some_and(|url| url.starts_with("file:"));
-    match section.and_then(|section| section.get("credentials")) {
-        None if !local => found.push((path("credentials"), Problem::Required)),
-        Some(_) if local => found.push((path("credentials"), Problem::ValueNotAllowed)),
-        Some(value) if !place_value_valid("credentials", value) => {
-            found.push((path("credentials"), Problem::ValueNotAllowed));
-        }
-        _ => {}
-    }
-}
-
 /// The keys of group commit of `[audit]`, each with the values it accepts and its default
 /// (AUD-6.3, AUD-6.6).
 fn group_commit_keys() -> [(&'static str, RangeInclusive<u64>, u64); 3] {
@@ -274,32 +248,6 @@ fn retention_days(value: &Value) -> Option<NonZeroU32> {
         .and_then(NonZeroU32::new)
 }
 
-/// Whether `value` has the form of the key `key` of a place.
-fn place_value_valid(key: &str, value: &Value) -> bool {
-    let text = value.as_str();
-    match key {
-        "url" => text.is_some_and(|url| {
-            BucketName::from_url(url).is_some() || local_path_from_url(url).is_some()
-        }),
-        "credentials" => text.and_then(secret).is_some(),
-        "max_bytes" => text.and_then(max_bytes).is_some(),
-        "path" => text.is_some_and(|path| !path.is_empty()),
-        _ => false,
-    }
-}
-
-/// The secret a reference `secret:<name>` names.
-fn secret(reference: &str) -> Option<SecretReference> {
-    reference
-        .strip_prefix(SECRET_PREFIX)
-        .and_then(SecretReference::named)
-}
-
-/// A size cap: a byte size of at least one byte.
-fn max_bytes(text: &str) -> Option<MaxBytes> {
-    byte_size(text).and_then(MaxBytes::new)
-}
-
 /// The names of `[executors.duckdb.sources.<name>]` (EXD-4.1).
 fn sources(table: &Table) -> BTreeSet<String> {
     table_at(table, "executors")
@@ -325,7 +273,7 @@ pub fn startup(table: &Table, s3: Option<&S3Endpoint>) -> Option<StartupSettings
     let storage = table_at(table, "storage")?;
     let text =
         |section: &Table, key: &str| section.get(key).and_then(Value::as_str).map(str::to_owned);
-    let place = |name: &str| place_declaration(table_at(storage, name)?);
+    let place = |name: &str| place_declaration(name, table_at(storage, name)?);
     let local = table_at(storage, "local_temp")?;
     let defaults = table_at(table, "limits").and_then(|limits| table_at(limits, "defaults"))?;
     let count = |key: &str| defaults.get(key).and_then(Value::as_integer);
@@ -359,24 +307,6 @@ pub fn startup(table: &Table, s3: Option<&S3Endpoint>) -> Option<StartupSettings
             .unwrap_or(false),
         workers: NonZeroUsize::new(usize::try_from(count("workers")?).ok()?)?,
         worker_threads: NonZeroU32::new(u32::try_from(count("worker_threads")?).ok()?)?,
-    })
-}
-
-/// The place of `section`: a local directory for `file:///<absolute path>` (OPS-2.8), else an
-/// `s3://` bucket with its credentials (OPS-2.1).
-pub(super) fn place_declaration(section: &Table) -> Option<PlaceDeclaration> {
-    let text = |key: &str| section.get(key).and_then(Value::as_str);
-    let url = text("url")?;
-    let location = match local_path_from_url(url) {
-        Some(path) => PlaceLocation::Local { path },
-        None => PlaceLocation::S3 {
-            bucket: BucketName::from_url(url)?,
-            credentials: secret(text("credentials")?)?,
-        },
-    };
-    Some(PlaceDeclaration {
-        location,
-        max_bytes: max_bytes(text("max_bytes")?)?,
     })
 }
 

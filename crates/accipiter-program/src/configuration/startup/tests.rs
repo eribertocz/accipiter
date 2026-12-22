@@ -3,6 +3,8 @@ use std::num::NonZeroU64;
 use accipiter_audit::{GroupCommit, SealSettings};
 use accipiter_storage::places::{ExpectedReplicas, Transport};
 
+use accipiter_storage::places::{BucketName, PlaceLocation};
+
 use super::*;
 use crate::configuration::GENERAL_LIMITS;
 
@@ -95,7 +97,7 @@ fn aud_5_2a_the_master_key_of_the_audit_log_is_a_required_secret() {
 #[test]
 fn ops_2_1_a_place_is_an_s3_bucket_with_a_secret_and_a_cap() {
     let text = format!("{BUSINESS_TIME_ZONE}{STARTUP_KEYS}")
-        .replace("s3://accipiter-work", "/var/lib/work")
+        .replace("s3://accipiter-work", "var/lib/work")
         .replace("secret:storage_seals", "secret:")
         .replace("\"20GB\"", "\"0GB\"");
     let mut found = findings(&text);
@@ -226,6 +228,39 @@ fn ops_2_8_a_local_place_is_a_file_url_without_credentials() {
         PlaceLocation::S3 { .. }
     ));
     assert_eq!(settings.expected_replicas, ExpectedReplicas::One);
+}
+
+#[test]
+fn adm_10_8_the_three_places_take_an_absolute_path_as_its_file_address() {
+    let root = if cfg!(windows) { "C:/data" } else { "/data" };
+    let address = if cfg!(windows) {
+        "file:///C:/data"
+    } else {
+        "file:///data"
+    };
+    for place in ["durable", "seals", "work"] {
+        let section = |url: &str| -> Table {
+            format!("url = \"{url}/{place}\"\nmax_bytes = \"1GB\"\n")
+                .parse()
+                .unwrap()
+        };
+        let path = section(root);
+        let mut found = Vec::new();
+        place_findings(place, Some(&path), &mut found);
+        assert_eq!(found, Vec::new());
+        let declared = place_declaration(place, &path);
+        assert!(declared.is_some());
+        assert_eq!(declared, place_declaration(place, &section(address)));
+        let mut with_credentials = path;
+        with_credentials.insert("credentials".to_owned(), Value::from("secret:s"));
+        place_findings(place, Some(&with_credentials), &mut found);
+        let key = format!("storage.{place}.credentials");
+        assert_eq!(found, [(key, Problem::ValueNotAllowed)]);
+    }
+    let copy: Table = format!("url = \"{root}/copy\"\nmax_bytes = \"1GB\"\n")
+        .parse()
+        .unwrap();
+    assert_eq!(place_declaration("seals_copy", &copy), None);
 }
 
 #[test]

@@ -13,9 +13,10 @@ use accipiter_storage::secrets::SecretReference;
 use toml::{Table, Value};
 
 use super::form::{development_mode, door_enabled, table_at};
+use super::listen;
 use super::merged::Found;
 use super::problem::Problem;
-use super::schema::SECRET_PREFIX;
+use super::secret_files::secret_reference;
 
 /// The door as the configuration declares it, before its certificate and key are read.
 #[derive(Debug)]
@@ -30,7 +31,8 @@ pub enum DoorDeclaration {
 /// The settings of a door that listens, with its TLS still unread.
 #[derive(Debug)]
 pub struct DeclaredDoor {
-    /// `listen`: the address and port (API-2.2).
+    /// `listen`, or `listen_address` with `listen_port`: the address and port (API-2.2,
+    /// ADM-10.7).
     pub listen: SocketAddr,
     /// `allowed_origins` (API-2.6).
     pub allowed_origins: AllowedOrigins,
@@ -84,18 +86,15 @@ pub(super) fn door(
         return Some(DoorDeclaration::Off);
     }
     let api = table_at(table, "doors").and_then(|doors| table_at(doors, "api"));
-    let listen = api
-        .and_then(|api| api.get("listen"))
-        .and_then(Value::as_str)
-        .and_then(|listen| listen.parse::<SocketAddr>().ok());
+    let listen = api.and_then(listen::listen);
     // The form stage reports a missing or malformed `listen` first; a problem is pushed here
     // too, so that the report never ends without a line.
-    let (Some(api), Some(listen)) = (api, listen) else {
+    let (Some(api), Some((listen, listen_key))) = (api, listen) else {
         found.push(("doors.api.listen".to_owned(), Problem::Required));
         return None;
     };
     if development_mode(table) && !listen.ip().is_loopback() {
-        found.push(("doors.api.listen".to_owned(), Problem::LoopbackRequired));
+        found.push((listen_key.to_owned(), Problem::LoopbackRequired));
     }
     let origins = AllowedOrigins::new(strings(api, "allowed_origins"))
         .map_err(|error| found.push(door_error(&error)))
@@ -126,9 +125,7 @@ fn tls(tls: Option<&Table>, found: &mut Vec<Found>) -> Option<TlsDeclaration> {
         found.push(("doors.api.tls.certificate".to_owned(), Problem::Required));
     }
     let private_key = get("private_key").map(|reference| {
-        let name = reference
-            .strip_prefix(SECRET_PREFIX)
-            .and_then(SecretReference::named);
+        let name = secret_reference(reference);
         if name.is_none() {
             found.push((
                 "doors.api.tls.private_key".to_owned(),

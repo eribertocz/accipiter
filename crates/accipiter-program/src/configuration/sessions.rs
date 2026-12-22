@@ -15,7 +15,7 @@ use toml::{Table, Value};
 use super::form::table_at;
 use super::merged::Found;
 use super::problem::Problem;
-use super::schema::SECRET_PREFIX;
+use super::secret_files::secret_reference;
 
 /// `sessions.default_duration_seconds` when it is absent: 8 hours **[Default]** (SES-3.6).
 const DEFAULT_DURATION_SECONDS: u32 = 28_800;
@@ -96,9 +96,7 @@ fn signing_key(value: Option<&Value>, found: &mut Vec<Found>) -> Option<SecretRe
         found.push((SIGNING_KEY.to_owned(), Problem::Required));
         return None;
     };
-    reference
-        .strip_prefix(SECRET_PREFIX)
-        .and_then(SecretReference::named)
+    secret_reference(reference)
 }
 
 /// A whole number of seconds that fits 32 bits, `default` when absent; `None` otherwise.

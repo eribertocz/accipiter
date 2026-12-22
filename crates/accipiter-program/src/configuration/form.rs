@@ -4,15 +4,15 @@
 //! These checks run on the merged table, once the schema found no problem: every value has the
 //! TOML type the reference shows.
 
-use std::net::SocketAddr;
-
 use accipiter_door_api::ForwardedForHeader;
 use toml::{Table, Value};
 
 use super::limits;
+use super::listen;
 use super::merged::Found;
 use super::mergus;
 use super::problem::Problem;
+use super::secret_files;
 use super::startup;
 
 /// The values `environment` takes.
@@ -83,6 +83,7 @@ pub fn form_findings(table: &Table) -> Vec<Found> {
     limits::form_findings(table, &mut found);
     mergus::form_findings(table, &mut found);
     startup::form_findings(table, &mut found);
+    secret_files::directory_findings(table, &mut found);
     found
 }
 
@@ -131,14 +132,8 @@ fn door(table: &Table, found: &mut Vec<Found>) {
         return;
     };
     let tls = table_at(api, "tls");
+    listen::findings(api, door_enabled(table), found);
     if door_enabled(table) {
-        match api.get("listen").and_then(Value::as_str) {
-            None => found.push(("doors.api.listen".to_owned(), Problem::Required)),
-            Some(listen) if listen.parse::<SocketAddr>().is_err() => {
-                found.push(("doors.api.listen".to_owned(), Problem::ValueNotAllowed));
-            }
-            Some(_) => {}
-        }
         let has_mode = tls.is_some_and(|tls| tls.contains_key("mode"));
         if !has_mode && !development_mode(table) {
             found.push(("doors.api.tls.mode".to_owned(), Problem::Required));

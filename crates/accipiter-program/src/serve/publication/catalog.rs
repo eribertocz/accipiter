@@ -1,6 +1,5 @@
 //! The Mergus catalog of `[mergus]`, opened with its read-only credentials (SES-6.6).
 
-use std::path::Path;
 use std::sync::Arc;
 
 use accipiter_ports::{Clock, ObjectKey, ReadOnlyStore, StoreError};
@@ -29,19 +28,17 @@ impl ReadOnlyStore for Catalog {
     }
 }
 
-/// Opens the Mergus catalog of `mergus`, with its credentials read from `secrets_directory`.
+/// Opens the Mergus catalog of `mergus`, with its credentials read with `secrets`.
 ///
 /// # Errors
 ///
 /// [`ServeFailure::SecretsPermissions`] or [`ServeFailure::SecretInvalid`] when the credentials
-/// cannot be read from the secrets directory, as for every secret (OPS-4.1, OPS-4.1a).
+/// cannot be read, as for every secret (OPS-4.1, OPS-4.1a).
 pub fn open_catalog(
     mergus: &MergusSettings,
-    secrets_directory: Option<&Path>,
+    secrets: &SecretReader,
     clock: Arc<dyn Clock>,
 ) -> Result<Catalog, ServeFailure> {
-    let directory = secrets_directory.ok_or(ServeFailure::SecretInvalid)?;
-    let secrets = SecretReader::open(directory).map_err(|error| failure(&error))?;
     let credentials = secrets
         .s3_credentials(&mergus.credentials)
         .map_err(|error| failure(&error))?;

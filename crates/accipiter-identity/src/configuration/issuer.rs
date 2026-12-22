@@ -314,13 +314,13 @@ impl IssuerSettings {
         &self.audience
     }
 
-    /// The name of the secret of `introspection.client_secret`, without `secret:`, when the
-    /// issuer declares introspection (IDN-9.5). The program reads it from the secrets directory
-    /// (OPS-4.1a).
+    /// `introspection.client_secret`, when the issuer declares introspection (IDN-9.5):
+    /// `secret:<name>`, or the absolute path of the file of the secret (ADM-10.5). The program
+    /// reads it (OPS-4.1a).
     #[must_use]
     pub fn introspection_secret(&self) -> Option<&str> {
         self.introspection
             .as_ref()
-            .map(|introspection| introspection.secret_name.as_str())
+            .map(|introspection| introspection.secret.as_str())
     }
 }

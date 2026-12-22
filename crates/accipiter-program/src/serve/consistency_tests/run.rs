@@ -183,7 +183,7 @@ impl Run {
         let secrets = SecretReader::open(&directory).unwrap();
         let catalog = super::super::publication::open_catalog(
             &configuration.mergus,
-            Some(&directory),
+            &secrets,
             Arc::new(SystemClock::new()),
         )
         .unwrap();

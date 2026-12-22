@@ -1,11 +1,10 @@
-//! The client secrets of the introspection endpoints and the seal signing key, read from the
-//! secrets directory when the components are built (IDN-9.5, AUD-7.2, OPS-4.1, OPS-4.1a).
+//! The client secrets of the introspection endpoints and the seal signing key, read when the
+//! components are built (IDN-9.5, AUD-7.2, OPS-4.1, OPS-4.1a, ADM-10.5).
 //!
 //! Identity never reads a file: it receives each secret as a value that never prints
 //! (ENG-3.10).
 
 use std::collections::BTreeMap;
-use std::path::Path;
 
 use accipiter_audit::SealKey;
 use accipiter_core::IssuerId;
@@ -14,6 +13,7 @@ use accipiter_storage::secrets::{SecretError, SecretReader, SecretReference};
 
 use super::ServeFailure;
 use super::keys::ReadKeys;
+use crate::configuration::secret_reference;
 
 /// The configuration key of the seal signing key (AUD-7.2).
 const SEAL_SIGNING_KEY: &str = "audit.seal_signing_key";
@@ -44,32 +44,24 @@ pub(super) fn seal_key(
 }
 
 /// The client secret of every issuer of `identity` that declares introspection, read as a
-/// password from `directory` (OPS-4.1a). Without such an issuer, the directory is not opened.
+/// password with `secrets` (OPS-4.1a, ADM-10.5).
 ///
 /// # Errors
 ///
-/// [`ServeFailure::SecretsPermissions`] when the directory may be read by another user, and
+/// [`ServeFailure::SecretsPermissions`] when a file may be read by another user, and
 /// [`ServeFailure::SecretInvalid`] when a secret is missing, is not one line, or its name is
-/// not a file name; also when no directory is given, which the configuration check prevents.
+/// not a file name.
 pub fn introspection_secrets(
     identity: &IdentitySettings,
-    directory: Option<&Path>,
+    secrets: &SecretReader,
 ) -> Result<BTreeMap<IssuerId, ClientSecret>, ServeFailure> {
-    let wanted: Vec<(&IssuerId, &str)> = identity
+    identity
         .issuers()
         .iter()
         .filter_map(|issuer| Some((issuer.id(), issuer.introspection_secret()?)))
-        .collect();
-    if wanted.is_empty() {
-        return Ok(BTreeMap::new());
-    }
-    let directory = directory.ok_or(ServeFailure::SecretInvalid)?;
-    let secrets = SecretReader::open(directory).map_err(|error| failure(&error))?;
-    wanted
-        .into_iter()
-        .map(|(issuer, name)| {
-            let name = SecretReference::named(name).ok_or(ServeFailure::SecretInvalid)?;
-            let password = secrets.password(&name).map_err(|error| failure(&error))?;
+        .map(|(issuer, secret)| {
+            let secret = secret_reference(secret).ok_or(ServeFailure::SecretInvalid)?;
+            let password = secrets.password(&secret).map_err(|error| failure(&error))?;
             Ok((
                 issuer.clone(),
                 ClientSecret::new(password.as_str().to_owned()),
@@ -81,7 +73,7 @@ pub fn introspection_secrets(
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     use accipiter_contracts::codes::StartupCode;
     use accipiter_identity::RawIdentitySection;
@@ -120,6 +112,10 @@ mod tests {
         path
     }
 
+    fn reader(path: &Path) -> SecretReader {
+        SecretReader::open(path).unwrap()
+    }
+
     fn write_secret(directory: &Path, text: &str) {
         let file = directory.join("partners_introspection");
         fs::write(&file, text).unwrap();
@@ -130,7 +126,7 @@ mod tests {
     fn idn_9_5_each_client_secret_is_read_from_the_secrets_directory() {
         let path = directory("read");
         write_secret(&path, "s3cret\n");
-        let secrets = introspection_secrets(&identity(IDENTITY), Some(&path)).unwrap();
+        let secrets = introspection_secrets(&identity(IDENTITY), &reader(&path)).unwrap();
         let partners = IssuerId::new("partners".to_owned()).unwrap();
         assert_eq!(
             secrets.get(&partners),
@@ -144,7 +140,7 @@ mod tests {
     fn idn_9_5_without_introspection_no_directory_is_needed() {
         let text = IDENTITY.split("[issuers.introspection]").next().unwrap();
         assert!(
-            introspection_secrets(&identity(text), None)
+            introspection_secrets(&identity(text), &SecretReader::without_directory())
                 .unwrap()
                 .is_empty()
         );
@@ -155,16 +151,16 @@ mod tests {
         let path = directory("invalid");
         let settings = identity(IDENTITY);
         assert_eq!(
-            introspection_secrets(&settings, Some(&path)),
+            introspection_secrets(&settings, &reader(&path)),
             Err(ServeFailure::SecretInvalid)
         );
         write_secret(&path, "two\nlines\n");
         assert_eq!(
-            introspection_secrets(&settings, Some(&path)),
+            introspection_secrets(&settings, &reader(&path)),
             Err(ServeFailure::SecretInvalid)
         );
         assert_eq!(
-            introspection_secrets(&settings, None),
+            introspection_secrets(&settings, &SecretReader::without_directory()),
             Err(ServeFailure::SecretInvalid)
         );
         fs::remove_dir_all(&path).unwrap();
@@ -176,10 +172,8 @@ mod tests {
         let path = directory("open");
         write_secret(&path, "s3cret\n");
         restrict(&path, 0o755);
-        assert_eq!(
-            introspection_secrets(&identity(IDENTITY), Some(&path)),
-            Err(ServeFailure::SecretsPermissions)
-        );
+        let opened = SecretReader::open(&path).map_err(|error| failure(&error));
+        assert_eq!(opened.err(), Some(ServeFailure::SecretsPermissions));
         fs::remove_dir_all(&path).unwrap();
     }
 

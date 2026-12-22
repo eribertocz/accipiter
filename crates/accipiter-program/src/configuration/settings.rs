@@ -18,6 +18,7 @@ use super::limits::lane_limits;
 use super::merged::Found;
 use super::mergus::{MergusSettings, form_findings, mergus};
 use super::problem::Problem;
+use super::secret_files::SecretFile;
 use super::sessions::{SessionConfiguration, sessions};
 use super::startup::{StartupSettings, startup};
 use crate::telemetry::{EndpointProblem, OtlpEndpoint};
@@ -32,10 +33,11 @@ pub struct Configuration {
     /// Where the general stream of observability goes; without it, nothing is exported
     /// (OPS-5.1).
     pub telemetry: Option<OtlpEndpoint>,
-    /// `secrets.directory`: the secrets directory (OPS-4.1), required in 0.3.0 (ADM-2.9). It
-    /// holds the client secrets of introspection (IDN-9.5) and the credentials of the Mergus
-    /// catalog.
+    /// `secrets.directory`: the secrets directory (OPS-4.1), present when a key uses
+    /// `secret:<name>` (ADM-10.5).
     pub secrets_directory: Option<PathBuf>,
+    /// The secrets named by the path of their file (ADM-10.5).
+    pub secret_files: Vec<SecretFile>,
     /// The Mergus catalog whose publication is adopted at start-up (SES-6.2).
     pub mergus: MergusSettings,
     /// The limits of the one lane of 0.3.0 (LIM-1.1).
@@ -61,7 +63,6 @@ pub fn build(table: &Table) -> Result<Configuration, Vec<Found>> {
     let telemetry = telemetry(table, &mut found);
     audit_forward::findings(table, &mut found);
     let mergus = mergus(table, &mut found);
-    let secrets_directory = secrets_directory(table, identity.as_ref(), &mut found);
     let limits = lane_limits(table, &mut found);
     let executor: Option<ExecutorSettings> = super::executor::executor(table, &mut found);
     let sessions = sessions(table, &mut found);
@@ -91,7 +92,8 @@ pub fn build(table: &Table) -> Result<Configuration, Vec<Found>> {
             identity,
             door,
             telemetry,
-            secrets_directory,
+            secrets_directory: secrets_directory(table),
+            secret_files: Vec::new(),
             mergus,
             limits,
             executor,
@@ -102,27 +104,12 @@ pub fn build(table: &Table) -> Result<Configuration, Vec<Found>> {
     }
 }
 
-/// `secrets.directory`; `required` when an issuer of `identity` declares introspection, whose
-/// client secret is read from it (IDN-9.5, OPS-4.1a, ADM-2.9).
-fn secrets_directory(
-    table: &Table,
-    identity: Option<&IdentitySettings>,
-    found: &mut Vec<Found>,
-) -> Option<PathBuf> {
-    let directory = table_at(table, "secrets")
+/// `secrets.directory`; the form check reports a missing one (ADM-10.5).
+fn secrets_directory(table: &Table) -> Option<PathBuf> {
+    table_at(table, "secrets")
         .and_then(|secrets| secrets.get("directory"))
         .and_then(Value::as_str)
-        .map(PathBuf::from);
-    let introspects = identity.is_some_and(|identity| {
-        identity
-            .issuers()
-            .iter()
-            .any(|issuer| issuer.introspection_secret().is_some())
-    });
-    if introspects && directory.is_none() {
-        found.push(("secrets.directory".to_owned(), Problem::Required));
-    }
-    directory
+        .map(PathBuf::from)
 }
 
 /// `telemetry.otlp_endpoint`: an HTTPS address, or an HTTP one in development mode (OPS-5.1).

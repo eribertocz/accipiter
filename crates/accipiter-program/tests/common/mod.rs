@@ -5,6 +5,8 @@
     reason = "each test binary uses only a part of the shared helpers"
 )]
 
+pub mod installation;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -230,14 +232,14 @@ impl Scratch {
 }
 
 #[cfg(unix)]
-fn restrict(path: &Path, mode: u32) {
+pub fn restrict(path: &Path, mode: u32) {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
         .expect("the permissions are set");
 }
 
 #[cfg(not(unix))]
-fn restrict(_path: &Path, _mode: u32) {}
+pub fn restrict(_path: &Path, _mode: u32) {}
 
 impl Drop for Scratch {
     fn drop(&mut self) {

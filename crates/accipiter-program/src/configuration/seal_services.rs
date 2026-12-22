@@ -18,7 +18,7 @@ use toml::{Table, Value};
 use super::form::{development_mode, table_at};
 use super::merged::Found;
 use super::problem::Problem;
-use super::schema::SECRET_PREFIX;
+use super::secret_files::secret_reference;
 
 /// The most time-stamp services (AUD-7.5).
 const MAX_SERVICES: usize = 2;
@@ -49,7 +49,7 @@ pub fn findings(table: &Table, found: &mut Vec<Found>) {
 
 /// `[storage.seals_copy]`, when declared and valid.
 pub fn seals_copy(storage: &Table) -> Option<PlaceDeclaration> {
-    super::startup::place_declaration(table_at(storage, "seals_copy")?)
+    super::startup::place_declaration("seals_copy", table_at(storage, "seals_copy")?)
 }
 
 /// The entries of `[[audit.timestamps]]`, none when absent; `None` when one is a problem,
@@ -91,9 +91,7 @@ fn read_timestamps(table: &Table, found: &mut Vec<Found>) -> Vec<TimestampServic
         if url.is_none() {
             found.push((path("url"), missing_or_not_allowed(text("url"))));
         }
-        let certificate = text("certificate")
-            .and_then(|reference| reference.strip_prefix(SECRET_PREFIX))
-            .and_then(SecretReference::named);
+        let certificate = text("certificate").and_then(secret_reference);
         if certificate.is_none() {
             found.push((
                 path("certificate"),

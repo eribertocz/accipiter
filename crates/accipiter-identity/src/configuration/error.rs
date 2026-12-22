@@ -30,7 +30,8 @@ pub enum ConfigurationProblem {
     HttpsRequired,
     /// `introspection.endpoint` does not use HTTPS outside development mode (IDN-9.5).
     IntrospectionHttpsRequired,
-    /// `introspection.client_secret` is not a reference `secret:<name>` (ADM-2.2).
+    /// `introspection.client_secret` is neither `secret:<name>` (ADM-2.2) nor the absolute
+    /// path of a file (ADM-10.5).
     SecretReferenceRequired,
     /// `identity.dev_issuer = true` with `environment = "production"` (IDN-12.3).
     DevelopmentIssuerInProduction,
