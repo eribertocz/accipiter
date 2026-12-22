@@ -84,6 +84,7 @@ pub fn form_findings(table: &Table) -> Vec<Found> {
     mergus::form_findings(table, &mut found);
     startup::form_findings(table, &mut found);
     secret_files::directory_findings(table, &mut found);
+    super::revocations::form_findings(table, &mut found);
     found
 }
 

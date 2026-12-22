@@ -14,9 +14,8 @@
 //! as every signing key is, and `audit.sealed_key` is required: the master key of the sealed
 //! part of the audit log (AUD-5.2a). `[storage.durable_expiry]` is optional: its `credentials`
 //! name the secret of the only credential that deletes in the durable bucket, for the expiry of
-//! the audit log (OPS-2.2, AUD-9.9). `[executors.duckdb.sources]` is optional:
-//! without a source, data requests answer
-//! `ACC_REC_NO_EXECUTOR`. `models.require_second_approver` is `false` by default.
+//! the audit log (OPS-2.2, AUD-9.9). `[executors.duckdb.sources]` is optional: without a source,
+//! data requests answer `ACC_REC_NO_EXECUTOR`. `models.require_second_approver` is off by default.
 //!
 //! From 0.5.0 the durable, seals and work places may each be a local directory,
 //! `url = "file:///<absolute path>"` with no `credentials` (OPS-2.8): a relative path, or
@@ -35,6 +34,7 @@ use std::time::Duration;
 use accipiter_audit::{
     CONFIRM_TIMEOUT_MS, GROUP_COMMIT_MS, GROUP_MAX_RECORDS, GroupCommit, SealSettings,
 };
+use accipiter_receipt::Revocation;
 use accipiter_storage::places::{
     ExpectedReplicas, LocalDeclaration, S3Endpoint, StorageDeclaration,
 };
@@ -66,6 +66,8 @@ pub struct StartupSettings {
     pub expected_replicas: ExpectedReplicas,
     /// `receipts.signing_key`: the secret of the receipt signing key (RCP-4.2, OPS-4.1a).
     pub receipt_key: SecretReference,
+    /// `[[receipts.revoked]]`: the receipt keys revoked in the configuration (RCP-4.6a).
+    pub revocations: Vec<Revocation>,
     /// `business_time_zone` (REC-2.6).
     pub business_time_zone: String,
     /// `audit.retention_days`: the days the audit log is kept (RCP-2.8).
@@ -292,6 +294,7 @@ pub fn startup(table: &Table, s3: Option<&S3Endpoint>) -> Option<StartupSettings
         },
         expected_replicas: expected_replicas(table),
         receipt_key: secret(&text(table_at(table, "receipts")?, "signing_key")?)?,
+        revocations: super::revocations::revocations(table),
         business_time_zone: table.get("business_time_zone")?.as_str()?.to_owned(),
         audit_retention_days: retention_days(table_at(table, "audit")?.get("retention_days")?)?,
         audit_sealed_key: audit_secret(table, "sealed_key")?,

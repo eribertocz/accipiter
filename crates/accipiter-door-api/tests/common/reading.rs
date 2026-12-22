@@ -4,8 +4,8 @@
 use std::sync::{Arc, Mutex};
 
 use accipiter_core::interfaces::{
-    AuditRange, AuditReadError, AuditReader, MinePage, MineRequest, PortFuture, SearchPage,
-    SearchRequest, UsageCounts, UsageDays, Verification,
+    AuditLink, AuditRange, AuditReadError, AuditReader, MinePage, MineRequest, PortFuture,
+    SearchPage, SearchRequest, UsageCounts, UsageDays, Verification,
 };
 use serde_json::{Map, Value};
 
@@ -17,6 +17,8 @@ pub struct TestReader {
     pub verification: Mutex<Verification>,
     /// The number of audit records written when each read reached the reader.
     pub recorded_before: Mutex<Vec<usize>>,
+    /// The `request` start records kept, by request and position.
+    pub kept_starts: Mutex<Vec<(String, AuditLink)>>,
 }
 
 impl TestReader {
@@ -30,6 +32,7 @@ impl TestReader {
                 timestamps: accipiter_core::TimestampReport::default(),
             }),
             recorded_before: Mutex::new(Vec::new()),
+            kept_starts: Mutex::new(Vec::new()),
         }
     }
 
@@ -89,5 +92,18 @@ impl AuditReader for TestReader {
         self.note();
         let verification = self.verification.lock().unwrap().clone();
         Box::pin(async move { Ok(verification) })
+    }
+    fn is_kept_start<'a>(
+        &'a self,
+        request_id: &'a str,
+        link: &'a AuditLink,
+    ) -> PortFuture<'a, Result<bool, AuditReadError>> {
+        let kept = self
+            .kept_starts
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(kept, position)| kept == request_id && position == link);
+        Box::pin(async move { Ok(kept) })
     }
 }

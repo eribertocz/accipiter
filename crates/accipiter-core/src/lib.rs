@@ -12,7 +12,7 @@
 //! cancellation of a request from any replica (API-6); and the administration of the model
 //! registry, recorded before it is applied (ADM-1.2, ADM-3); the readiness of the replica,
 //! from a background check of its dependencies (API-9.2); and the document of the receipt keys
-//! (RCP-4.3).
+//! (RCP-4.3). In 0.6.0 it also verifies receipts (RCP-6.2a).
 //!
 //! The core re-exports the types of `ports` a door needs, so that a door depends only on the
 //! core and the contracts; [`interfaces`] re-exports what wiring the data request path takes,
@@ -39,12 +39,15 @@ pub use accipiter_ports::{
     PageRequest, RecordedUser, SearchFilter, SearchPage, SearchRequest, TimestampEntry,
     TimestampReport, UsageCounts, UsageDays, UsageEntry, UtcDay, Verification, parse_instant,
 };
-pub use accipiter_ports::{KeySetFailure, RequestOutcome, RequestState, RequestStatus};
+pub use accipiter_ports::{
+    InvalidReceipt, KeySetFailure, RequestOutcome, RequestState, RequestStatus, VerifyFailure,
+    VerifyNotice,
+};
 pub use authentication::{
     AuthenticationFailure, Components, DevelopmentTokenFailure, PresentedToken, RequestPath,
 };
 pub use query::{
     AdminAnswer, AdminReceived, AuditCaller, AuditReadAnswer, AuditReadRequest, CancelAnswer,
-    DataComponents, ModelOperation, QueryPath, READINESS_INTERVAL, ReadinessWatch, Received,
-    ResultItem, ResultStream, STATUS_RETENTION, SessionReceived,
+    DataComponents, ModelOperation, QueryPath, READINESS_INTERVAL, ReadinessWatch, ReceiptVerdict,
+    Received, ResultItem, ResultStream, STATUS_RETENTION, SessionReceived,
 };

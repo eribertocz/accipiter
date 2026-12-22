@@ -24,7 +24,7 @@ use accipiter_storage::secrets::SecretReader;
 
 use super::issuers::issuers_form;
 use super::verify::{Verified, key_set, printed};
-use crate::configuration::{Configuration, load, reference_schema};
+use crate::configuration::{Configuration, load_without_secrets, reference_schema};
 
 /// Checks the copy in the directory `source` with the seal signing key of `config` and the
 /// trusted keys of the file `keys`.
@@ -36,10 +36,11 @@ pub fn run(config: &Path, source: &Path, keys: Option<&Path>) -> Verified {
         },
         None => SealKeySet::default(),
     };
-    let configuration = match load(&[PathBuf::from(config)], &reference_schema().schema) {
-        Ok(configuration) => configuration,
-        Err(report) => return Verified::Printed(report.text(), 1),
-    };
+    let configuration =
+        match load_without_secrets(&[PathBuf::from(config)], &reference_schema().schema) {
+            Ok(configuration) => configuration,
+            Err(report) => return Verified::Printed(report.text(), 1),
+        };
     printed(async {
         let own = own_key(&configuration)?;
         verify(source, &trusted.with_key_of(&own)).await

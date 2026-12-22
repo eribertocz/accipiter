@@ -12,6 +12,7 @@ mod merged;
 mod mergus;
 mod problem;
 mod report;
+mod revocations;
 mod schema;
 mod seal_services;
 mod secret_files;
@@ -27,7 +28,7 @@ pub use limits::GENERAL_LIMITS;
 #[cfg(test)]
 pub use mergus::MERGUS_CATALOG;
 pub use mergus::MergusSettings;
-pub use report::{check, load};
+pub use report::{check, load, load_without_secrets};
 pub use schema::reference as reference_schema;
 pub use seal_services::TimestampServiceSettings;
 pub use secret_files::{problems as secret_file_problems, secret_reference};

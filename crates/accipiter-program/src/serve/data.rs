@@ -13,7 +13,7 @@
 //! seals places (AUD-8).
 
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use accipiter_audit::{AuditLog, GroupCommit, MasterKey, Sealer, Sealing, SystemWait};
@@ -32,11 +32,11 @@ use accipiter_executor_duckdb::{
 use accipiter_identity::ComparedIssuers;
 use accipiter_limits::{LaneLimits, Limits};
 use accipiter_ports::{ModelVersions, TimeZoneNames, TimeZonesUnavailable};
-use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner};
+use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner, record_revocations};
 use accipiter_semantic::{DurableModelRegistry, SecondApprover, SemanticCompiler};
 use accipiter_session::{AdoptionList, Publications};
 use accipiter_storage::places::{
-    AuditProtection, Place, Places, check_single_replica, probe_conditional_writes,
+    AuditProtection, Place, Places, StorageCode, check_single_replica, probe_conditional_writes,
 };
 use accipiter_storage::receipts::DurableReceipts;
 use accipiter_storage::requests::DurableRequestStatuses;
@@ -53,9 +53,6 @@ use super::time_zones::ReadOnceTimeZones;
 use super::{ServeFailure, tls};
 use crate::configuration::StartupSettings;
 use crate::telemetry::metrics::SealingMetrics;
-
-/// The name of the worker binary, next to the main one (OPS-1.1).
-const WORKER: &str = "accipiter-worker";
 
 /// The sealer of the audit log of the replica, over the seals place (AUD-7.3).
 pub type ReplicaSealer = Sealer<&'static Place, SystemClock, SystemWait, &'static Place>;
@@ -94,21 +91,6 @@ pub struct DataInputs<'a> {
     pub sessions: SessionInputs,
     /// The compared fields of the declared issuers, whose changes are recorded (AUD-3.6).
     pub issuers: ComparedIssuers,
-}
-
-/// The `accipiter-worker` binary in the directory of the running `accipiter` (OPS-1.1).
-///
-/// # Errors
-///
-/// [`ServeFailure::WorkerMissing`] when it is not there.
-pub fn worker_program(main: &Path) -> Result<PathBuf, ServeFailure> {
-    let name = format!("{WORKER}{}", std::env::consts::EXE_SUFFIX);
-    let worker = main.parent().ok_or(ServeFailure::WorkerMissing)?.join(name);
-    if worker.is_file() {
-        Ok(worker)
-    } else {
-        Err(ServeFailure::WorkerMissing)
-    }
 }
 
 /// Opens the places of `startup`, kept for as long as the program runs (OPS-1.2): the check that
@@ -307,16 +289,21 @@ type Signers = (Arc<dyn ReceiptIssuer>, ReadKeys, Arc<ReplicaSealer>);
 /// `audit.seal_signing_key` (AUD-7.2), stores in the seals place (AUD-7.3), reports to the
 /// metrics (OPS-5.7) and runs from now (AUD-7.1), followed by the time stamps and the copy of
 /// its seals (AUD-7.5, OPS-2.12). No two uses share a key (OPS-4.3a). The public seal key is
-/// written to the seals place first (AUD-8.3b).
+/// written to the seals place first (AUD-8.3b). The revocations of `[[receipts.revoked]]` are
+/// written to the durable place, each only if absent, before the door listens (RCP-4.6a).
 ///
 /// # Errors
 ///
-/// [`ServeFailure`] when a key cannot be read or two uses have the same key.
+/// [`ServeFailure`] when a key cannot be read, two uses have the same key, or a revocation cannot
+/// be written.
 async fn signers(
     inputs: &DataInputs<'_>,
     audit: &Arc<AuditLog<&'static Place, SystemClock>>,
 ) -> Result<Signers, ServeFailure> {
     let (receipts, mut keys) = receipts(inputs)?;
+    record_revocations(inputs.places.durable(), &inputs.startup.revocations)
+        .await
+        .map_err(|error| ServeFailure::Storage(StorageCode::Client(error.code())))?;
     let key = seal_key(inputs.secrets, &inputs.startup.seal_key, &mut keys)?;
     super::audit::publish_key(inputs.places, &key).await;
     let (seals, settings) = (inputs.places.seals(), inputs.startup.audit_seals);

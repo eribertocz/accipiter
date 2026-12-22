@@ -504,3 +504,15 @@ fn err_2_4_other_classes_carry_no_retry_after_by_default() {
         }
     }
 }
+
+#[test]
+fn rcp_6_2a_a_malformed_receipt_request_is_an_invalid_request() {
+    let code = ErrorCode::from_text("ACC_RCP_MALFORMED").unwrap();
+    assert_eq!(code, ErrorCode::RcpMalformed);
+    assert_eq!(code.class(), ErrorClass::InvalidRequest);
+    assert_eq!(
+        code.message(),
+        "The receipt or the request about receipts is malformed."
+    );
+    assert!(!code.requires_retry_after());
+}

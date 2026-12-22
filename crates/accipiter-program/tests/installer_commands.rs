@@ -144,6 +144,7 @@ fn adm_10_10_adm_2_13_wrong_usage_exits_with_status_2_and_names_every_command() 
         (&["identity", "explain"], "identity explain"),
         (&["audit", "verify"], "audit verify"),
         (&["receipt", "other"], "receipt"),
+        (&["receipt", "verify"], "receipt verify"),
         (&["admin", "other"], "admin"),
         (&["probe", "--other"], "probe"),
         (&["probe", "--config"], "probe"),
@@ -180,7 +181,9 @@ fn adm_10_10_a_command_exits_with_status_0_on_success_and_1_on_a_problem() {
         "files/token",
     ];
     assert_status(&installation, &explain, 1);
-    assert_status(&installation, &["receipt", "verify"], 1);
+    let receipt = ["receipt", "verify", "--receipt", "missing"];
+    let receipt = [&receipt[..], &["--keys", "missing"]].concat();
+    assert_status(&installation, &receipt, 1);
     let backup = ["backup", "verify", "--config", "accipiter.toml"];
     let source = [&backup[..], &["--source", "missing"]].concat();
     assert_status(&installation, &source, 1);

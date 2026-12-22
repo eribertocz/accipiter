@@ -5,6 +5,8 @@
 #[cfg(test)]
 mod common;
 
+use accipiter_receipt::ReceiptKey;
+use accipiter_storage::secrets::{SecretReader, SecretReference};
 use common::installation::{
     Installation, MASTER_KEY, RECEIPT_SEED, SEAL_SEED, SESSION_SEED, text_of,
 };
@@ -43,6 +45,27 @@ fn adm_10_5_every_secret_may_be_a_file_without_a_secrets_directory() {
     assert_eq!(
         check(&installation),
         problem("secrets.directory", "required", "ADM-2.9")
+    );
+}
+
+#[test]
+fn adm_10_5_rcp_4_6b_a_revocation_is_compared_with_a_signing_key_in_a_file() {
+    let mut installation = Installation::new("secret-revoked");
+    let file = SecretReference::file(&text_of(&installation.secret_file("receipt")))
+        .expect("the path is absolute");
+    let signing_key = SecretReader::without_directory()
+        .signing_key(&file)
+        .expect("the key is read");
+    let key = ReceiptKey::from_pkcs8(signing_key.pkcs8()).expect("it signs receipts");
+    let revoked = format!(
+        "[[receipts.revoked]]\nkid = \"{}\"\nfrom = \"2026-12-24T09:00:00Z\"\n",
+        key.kid()
+    );
+    installation.configuration.push_str(&revoked);
+    installation.configure();
+    assert_eq!(
+        check(&installation),
+        problem("receipts.revoked", "revokes the signing key", "RCP-4.6b")
     );
 }
 

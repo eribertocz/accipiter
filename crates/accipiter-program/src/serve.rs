@@ -30,6 +30,7 @@ mod time_zones;
 mod timestamps;
 mod tls;
 pub mod verify;
+pub mod worker;
 
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -128,7 +129,7 @@ fn serve_until_signal(
     clock: &Arc<dyn Clock>,
 ) -> Result<MonotonicInstant, ServeFailure> {
     let main = std::env::current_exe().map_err(|_| ServeFailure::WorkerMissing)?;
-    let worker = data::worker_program(&main)?;
+    let worker = worker::worker_program(&main)?;
     let dispatch = tracing::dispatcher::get_default(Clone::clone);
     let runtime = runtime(&dispatch)?;
     let signaled_at = Cell::new(clock.now_monotonic());

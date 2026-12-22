@@ -1,4 +1,5 @@
-//! Reading the command line of `accipiter` (ADM-1.4, ADM-2.4a, ADM-2.10, ADM-2.12, ADM-2.13).
+//! Reading the command line of `accipiter` (ADM-1.4, ADM-2.4a, ADM-2.10, ADM-2.12, ADM-2.13,
+//! RCP-6.3a).
 //!
 //! The arguments are read with the standard library only. An argument that is not understood is
 //! never kept, so it can never be printed (ADM-2.13).
@@ -52,31 +53,19 @@ pub enum Command {
         /// The JSON Web Key Set of other public seal keys the operator trusts.
         keys: Option<PathBuf>,
     },
-    /// A command or option this version does not offer yet (ADM-2.12).
-    NotYetAvailable(LaterCommand),
+    /// `accipiter receipt verify` (RCP-6.3a).
+    ReceiptVerify(ReceiptFiles),
 }
 
-/// The commands and options that arrive in a later version (ADM-2.12).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LaterCommand {
-    /// `accipiter receipt verify`.
-    ReceiptVerify,
-}
-
-impl LaterCommand {
-    /// The command as the line `ACC_NOT_YET_AVAILABLE` names it.
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::ReceiptVerify => "receipt verify",
-        }
-    }
-
-    /// The version in which the command arrives.
-    pub fn version(self) -> &'static str {
-        match self {
-            Self::ReceiptVerify => "0.6.0",
-        }
-    }
+/// The local files `receipt verify` reads (RCP-6.3a).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReceiptFiles {
+    /// `--receipt`: the compact JWS of a receipt.
+    pub receipt: PathBuf,
+    /// `--keys`: a JWKS document of the receipt keys.
+    pub keys: PathBuf,
+    /// `--result`: the result as an Arrow IPC stream, if given.
+    pub result: Option<PathBuf>,
 }
 
 /// The command that was being read when an argument was not understood (ADM-2.13).
@@ -98,6 +87,8 @@ pub enum UsageError {
     AuditVerify,
     /// The subcommand of `receipt`.
     Receipt,
+    /// An option of `receipt verify`, missing or repeated (RCP-6.3a).
+    ReceiptVerify,
     /// An option or a subcommand of `admin` (ADM-1.4).
     Admin,
     /// An option of `probe`.
@@ -120,6 +111,7 @@ impl UsageError {
             Self::Audit => "audit",
             Self::AuditVerify => "audit verify",
             Self::Receipt => "receipt",
+            Self::ReceiptVerify => "receipt verify",
             Self::Admin => "admin",
             Self::Probe => "probe",
             Self::Backup => "backup",
@@ -152,26 +144,27 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, U
             Some(name) if name.to_str() == Some("verify") => parse_backup_verify(arguments),
             _ => Err(UsageError::Backup),
         },
-        Some("receipt") => subcommand(
-            arguments,
-            "verify",
-            LaterCommand::ReceiptVerify,
-            UsageError::Receipt,
-        ),
+        Some("receipt") => match arguments.next() {
+            Some(name) if name.to_str() == Some("verify") => parse_receipt_verify(arguments),
+            _ => Err(UsageError::Receipt),
+        },
         _ => Err(UsageError::Accipiter),
     }
 }
 
-fn subcommand(
-    mut arguments: impl Iterator<Item = OsString>,
-    expected: &str,
-    later: LaterCommand,
-    error: UsageError,
-) -> Result<Command, UsageError> {
-    match arguments.next() {
-        Some(name) if name.to_str() == Some(expected) => Ok(Command::NotYetAvailable(later)),
-        _ => Err(error),
-    }
+/// Reads the options of `receipt verify`: `--receipt` and `--keys`, required, and `--result`,
+/// optional, each at most once (RCP-6.3a).
+fn parse_receipt_verify(arguments: impl Iterator<Item = OsString>) -> Result<Command, UsageError> {
+    let invalid = UsageError::ReceiptVerify;
+    let names = ["--receipt", "--keys", "--result"];
+    let [Some(receipt), Some(keys), result] = once_each(arguments, names, invalid)? else {
+        return Err(invalid);
+    };
+    Ok(Command::ReceiptVerify(ReceiptFiles {
+        receipt: PathBuf::from(receipt),
+        keys: PathBuf::from(keys),
+        result: result.map(PathBuf::from),
+    }))
 }
 
 /// The values of the options `names`, each given at most once and followed by its value, in the
@@ -385,6 +378,39 @@ mod tests {
         unknown.push("--force");
         assert_eq!(parse_text(&unknown), invalid);
         assert_eq!(UsageError::AuditVerify.command(), "audit verify");
+    }
+
+    #[test]
+    fn rcp_6_3a_receipt_verify_reads_receipt_and_keys_and_an_optional_result() {
+        let files = |result: Option<&str>| {
+            Ok(Command::ReceiptVerify(ReceiptFiles {
+                receipt: PathBuf::from("r.jws"),
+                keys: PathBuf::from("keys.json"),
+                result: result.map(PathBuf::from),
+            }))
+        };
+        let short = [
+            "receipt",
+            "verify",
+            "--keys",
+            "keys.json",
+            "--receipt",
+            "r.jws",
+        ];
+        assert_eq!(parse_text(&short), files(None));
+        let mut long = short.to_vec();
+        long.extend(["--result", "result.arrows"]);
+        assert_eq!(parse_text(&long), files(Some("result.arrows")));
+        let invalid = Err(UsageError::ReceiptVerify);
+        assert_eq!(parse_text(&short[..4]), invalid);
+        let mut repeated = long.clone();
+        repeated.extend(["--result", "other"]);
+        assert_eq!(parse_text(&repeated), invalid);
+        assert_eq!(parse_text(&["receipt", "verify", "--receipt"]), invalid);
+        let mut unknown = long;
+        unknown.push("--offline");
+        assert_eq!(parse_text(&unknown), invalid);
+        assert_eq!(UsageError::ReceiptVerify.command(), "receipt verify");
     }
 
     #[test]

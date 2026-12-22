@@ -19,7 +19,9 @@ use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{ClientConfig, DigitallySignedStruct, SignatureScheme};
 
-use crate::configuration::{DoorDeclaration, TlsDeclaration, load, reference_schema};
+use crate::configuration::{
+    DoorDeclaration, TlsDeclaration, load_without_secrets, reference_schema,
+};
 use crate::telemetry::client::FullBody;
 
 /// The longest wait for the answer, connection included (ADM-10.2).
@@ -32,7 +34,7 @@ pub fn run(files: &[PathBuf]) -> u8 {
 
 /// Whether the door answers 200; `None` when it cannot be asked.
 fn ready(files: &[PathBuf]) -> Option<bool> {
-    let configuration = load(files, &reference_schema().schema).ok()?;
+    let configuration = load_without_secrets(files, &reference_schema().schema).ok()?;
     let DoorDeclaration::On(door) = &configuration.door else {
         return None;
     };
