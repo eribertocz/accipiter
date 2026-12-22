@@ -21,7 +21,7 @@ How Accipiter reads secrets and which keys exist.
   | TLS private key of a door | One private key in PEM (PKCS#8 `-----BEGIN PRIVATE KEY-----`, or the PKCS#1 or SEC1 forms) matching its certificate |
   | Password or client secret (ClickHouse, introspection, DuckDB source) | The value itself, one line |
 
-  A file that does not match its use is a start-up failure `ACC_OPS_SECRET_INVALID`, naming the secret and never its content.
+  From 0.6.0 the two kinds of key also have the hexadecimal form of ADM-10.6. A file that does not match its use is a start-up failure `ACC_OPS_SECRET_INVALID`, naming the secret and never its content.
 - **OPS-4.2.** Secrets are read at start-up and when a key is rotated (ADM-7.3). They are never written to disk, logs, traces or memory dumps.
 - **OPS-4.3.** Each use has its own key, all different: receipt signing, session ticket signing, seal signing, cache encryption, job and spool encryption, and the audit log master key.
 - **OPS-4.3a.** **Checked at start-up.** Accipiter compares the keys it reads at start-up: two signing keys with the same public key, or two encryption keys with the same 32 bytes, prevent start-up with `ACC_OPS_KEY_REUSED`, naming the two configuration keys and never a content. A session-ticket key equal to the receipt key is refused this way.

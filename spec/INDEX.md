@@ -18,6 +18,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | [`architecture/storage.md`](architecture/storage.md) | OPS-2 Storage places, OPS-3 Consequences of having no shared state server | Where Accipiter keeps what it stores, the properties each place must have, and what follows from having no shared in-memory state server. |
 | [`architecture/threat-model.md`](architecture/threat-model.md) | THR-1 Assets, adversaries and boundaries, THR-2 Use of the catalog | What Accipiter protects, from whom, across which boundaries, and which rule and which test stand against each threat. |
 | [`behavior/admin/configuration.md`](behavior/admin/configuration.md) | ADM-1 Principles, ADM-2 Configuration | Who may administer Accipiter and through which channel; and how its configuration is written, validated, reloaded and checked at start-up. |
+| [`behavior/admin/delivery.md`](behavior/admin/delivery.md) | ADM-10 What an installer relies on | What the programs of Accipiter do so that `ornis`, the installer of the platform, can configure, start, watch, stop and check them knowing only the release sheet (delivery contract C6 1.0 of `ornis`, `DLV-6` to `DLV-11`). |
 | [`behavior/admin/models.md`](behavior/admin/models.md) | ADM-3 Models, ADM-4 Rehearsal of a model | How a model enters Accipiter, becomes active, is rolled back or withdrawn, and how a candidate model is rehearsed against the active one before activating it. |
 | [`behavior/admin/operations.md`](behavior/admin/operations.md) | ADM-6 Status, requests and alarms, ADM-7 Cache, warm plan and keys, ADM-8 Maintenance and upgrade, ADM-9 Backup | What an operator sees and does on a running Accipiter: status, requests and alarms; cache, warm plan and keys; maintenance, upgrade and backup. |
 | [`behavior/admin/repeat.md`](behavior/admin/repeat.md) | ADM-5 Repeating from the receipt | How an auditor checks that a past result can be obtained again, exactly, from its audit record and its receipt, without the auditor seeing the rows. |
@@ -98,6 +99,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | ADM-7 | [`behavior/admin/operations.md`](behavior/admin/operations.md) | ADM-7.1, ADM-7.2, ADM-7.3, ADM-7.4 |
 | ADM-8 | [`behavior/admin/operations.md`](behavior/admin/operations.md) | ADM-8.1, ADM-8.2, ADM-8.3, ADM-8.4 |
 | ADM-9 | [`behavior/admin/operations.md`](behavior/admin/operations.md) | ADM-9.1, ADM-9.2, ADM-9.3 |
+| ADM-10 | [`behavior/admin/delivery.md`](behavior/admin/delivery.md) | ADM-10.1, ADM-10.2, ADM-10.3, ADM-10.4, ADM-10.5, ADM-10.6, ADM-10.7, ADM-10.8, ADM-10.9, ADM-10.10, ADM-10.11 |
 | API-1 | [`doors/api/transport.md`](doors/api/transport.md) | API-1.1, API-1.2, API-1.3, API-1.4 |
 | API-2 | [`doors/api/transport.md`](doors/api/transport.md) | API-2.1, API-2.2, API-2.3, API-2.3a, API-2.4, API-2.5, API-2.6, API-2.7, API-2.8, API-2.9, API-2.10, API-2.11, API-2.12 |
 | API-3 | [`doors/api/query.md`](doors/api/query.md) | API-3.1, API-3.2, API-3.3, API-3.4, API-3.5, API-3.6, API-3.7, API-3.8, API-3.9 |
@@ -134,7 +136,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | CIN-1 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-1.1, CIN-1.2, CIN-1.3, CIN-1.4, CIN-1.5, CIN-1.6, CIN-1.7, CIN-1.8, CIN-1.9, CIN-1.10, CIN-1.11, CIN-1.12, CIN-1.13 |
 | CIN-2 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-2.1, CIN-2.2, CIN-2.3, CIN-2.4, CIN-2.5, CIN-2.6 |
 | CIN-3 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-3.1, CIN-3.2, CIN-3.3, CIN-3.4, CIN-3.5, CIN-3.6 |
-| CIN-4 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-4.1, CIN-4.2, CIN-4.3, CIN-4.4, CIN-4.5, CIN-4.6, CIN-4.7 |
+| CIN-4 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-4.1, CIN-4.2, CIN-4.3, CIN-4.4, CIN-4.5, CIN-4.6, CIN-4.7, CIN-4.8, CIN-4.9, CIN-4.10 |
 | CIN-5 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-5.1, CIN-5.2, CIN-5.3, CIN-5.4 |
 | CNV-1 | [`README.md`](README.md) | CNV-1.1, CNV-1.2 |
 | CNV-2 | [`README.md`](README.md) | CNV-2.1, CNV-2.2, CNV-2.3, CNV-2.4, CNV-2.5 |
