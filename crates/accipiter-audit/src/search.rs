@@ -7,11 +7,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use accipiter_contracts::RequestId;
+
 use serde_json::{Map, Value};
 
 use accipiter_ports::{
     AuditRange, AuditReadError, MinePage, MineRequest, PageRequest, SearchFilter, SearchPage,
-    SearchRequest, UsageCounts, UsageDays, UsageEntry,
+    SearchRequest, SessionRequests, UsageCounts, UsageDays, UsageEntry,
 };
 
 use crate::cursor::{self, Position};
@@ -196,6 +198,29 @@ pub(crate) fn mine(
             .collect(),
         next_cursor,
     })
+}
+
+/// The `request_id` of every start record of kind `request` of `chains` that carries the
+/// session and the user of `requests`, once each and ascending (RCP-6.8a).
+pub(crate) fn session_requests(
+    chains: &[StoredChain],
+    requests: &SessionRequests,
+) -> BTreeSet<RequestId> {
+    let filter = SearchFilter {
+        user: Some(requests.user.clone()),
+        ..SearchFilter::default()
+    };
+    chains
+        .iter()
+        .flat_map(StoredChain::records)
+        .filter(|record| {
+            fields::is_request_start(record)
+                && record.get("session_id").and_then(Value::as_str)
+                    == Some(requests.session_id.as_str())
+                && matches(record, &filter)
+        })
+        .filter_map(fields::request_id)
+        .collect()
 }
 
 /// The members of AUD-8.2a of an end record, its names from `asked` of its start record; a

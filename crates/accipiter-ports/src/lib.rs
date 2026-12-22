@@ -46,9 +46,10 @@ pub use audit::{
     OutcomeStatus, PAGE_LIMIT_DEFAULT, PAGE_LIMIT_MAX, PageLimit, PageRequest, Pinned, Plan,
     ReadAction, RecordPosition, RecordedIdentity, RecordedUser, RejectionOrigin, RequestContext,
     RequestEnd, RequestHistory, RequestStart, ResultSummary, ScopeChanges, SealedContent,
-    SearchFilter, SearchPage, SearchRequest, SecurityContext, SecurityRecord, SessionEnd, Status,
-    SystemAction, SystemEvent, SystemWait, TimestampEntry, TimestampReport, USAGE_DAYS_MAX,
-    UsageCounts, UsageDays, UsageEntry, UtcDay, Verification, parse_instant,
+    SearchFilter, SearchPage, SearchRequest, SecurityContext, SecurityRecord, SessionEnd,
+    SessionRequests, Status, SystemAction, SystemEvent, SystemWait, TimestampEntry,
+    TimestampReport, USAGE_DAYS_MAX, UsageCounts, UsageDays, UsageEntry, UtcDay, Verification,
+    parse_instant,
 };
 pub use cancellation::Cancellation;
 pub use clock::{Clock, MonotonicInstant, SystemClock, TestClock, UtcTimestamp};
@@ -86,8 +87,8 @@ pub use randomness::{Randomness, RandomnessError, SeededRandomness, SystemRandom
 pub use readiness::ReadinessProbe;
 pub use receipt::{
     AuditLink, FingerprintFailure, InvalidReceipt, KeySetFailure, KeyStanding, ReceiptCheck,
-    ReceiptFacts, ReceiptFailure, ReceiptIssuer, ResultFingerprinter, ValidReceipt, VerifyFailure,
-    VerifyNotice,
+    ReceiptFacts, ReceiptFailure, ReceiptIssuer, ResultFingerprinter, SessionSummaryFacts,
+    ValidReceipt, VerifyFailure, VerifyNotice,
 };
 pub use request_id::{RequestIdError, generate_request_id};
 pub use request_status::{

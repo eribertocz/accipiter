@@ -7,7 +7,8 @@
 //! record, because no data leaves. A rejection at any stage is that record with its exact code,
 //! the exact cause of an invalid ticket included (SES-2.6, AUD-2.2). An answer is sent only once
 //! the store confirms its record; otherwise it is `ACC_AUD_UNAVAILABLE`, and no ticket is
-//! delivered (AUD-2.5).
+//! delivered (AUD-2.5). The summary of a session (RCP-6.8a) is signed once the session
+//! component accepts its ticket, and before its end record.
 
 use std::borrow::Cow;
 use std::net::IpAddr;
@@ -159,7 +160,23 @@ impl QueryPath {
             .answer(identity, operation, ticket)
             .await;
         match answered {
-            Ok(answer) => {
+            Ok(mut answer) => {
+                if answer.reply == SessionReply::SummaryAccepted {
+                    match self.session_summary(identity, &answer.record).await {
+                        Ok(summary) => answer.reply = SessionReply::Summary(summary),
+                        Err(code) => {
+                            let exact = Cow::Borrowed(code.text());
+                            self.record_session(
+                                received,
+                                Some(identity),
+                                Some(&answer.record),
+                                exact,
+                            )
+                            .await;
+                            return Err(Box::new(failures::code(code, request_id)));
+                        }
+                    }
+                }
                 let event = session_end(received, Some(identity), Some(&answer.record), Status::Ok);
                 match self.components.audit.record(&event).await {
                     Ok(_) => Ok(answer.reply),

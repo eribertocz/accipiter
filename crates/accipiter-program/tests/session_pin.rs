@@ -2,7 +2,8 @@
 //! hand: the session component with its tickets and the list of adoptions in a local durable
 //! place, the model registry and the compiler of `accipiter-semantic`, the `DuckDB` worker
 //! processes, the audit log and the receipt component (REC-5.1, REC-5.2, SES-1.3, SES-7.4,
-//! EXD-4.4, EXD-4.8, RCP-2.1, RCP-2.3, RCP-2.4, RCP-2.8).
+//! EXD-4.4, EXD-4.8, RCP-2.1, RCP-2.3, RCP-2.4, RCP-2.8), and the signed summary of the session
+//! over the receipts kept (RCP-6.8a, TST-2.9).
 //!
 //! A `DuckLake` catalog holds the data of the Menura conformance model `cat-state-valid-001` at
 //! the commit of TEC-3 (TST-3.5). Its first snapshot is published and adopted, a session is
@@ -16,6 +17,9 @@
 #![cfg(test)]
 
 mod session_pin_support;
+
+#[path = "session_pin_support/summary.rs"]
+mod summary;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -345,7 +349,8 @@ fn open_session(path: &QueryPath) -> SessionTicket {
     session.ticket.unwrap()
 }
 
-/// The total and the payload of the receipt of the question asked on `path`, with `ticket`.
+/// The total and the payload of the receipt of the question asked on `path`, with `ticket`; the
+/// receipt is kept, as the door keeps the receipt of an `arrow` result (API-4.2).
 fn ask(path: &QueryPath, ticket: Option<&SessionTicket>) -> (i128, Value) {
     let session = ticket.map_or_else(String::new, |ticket| {
         format!(r#", "session": "{}""#, ticket.as_str())
@@ -364,9 +369,8 @@ fn ask(path: &QueryPath, ticket: Option<&SessionTicket>) -> (i128, Value) {
     let Some(ResultItem::Receipt(receipt)) = items.last() else {
         panic!("the result ends with its receipt: {items:?}");
     };
-    let payload = receipt.as_str().split('.').nth(1).unwrap();
-    let payload = accipiter_identity::base64url::decode(payload).unwrap();
-    (total(&items), serde_json::from_slice(&payload).unwrap())
+    block_on(path.keep_receipt(received.request_id, &analyst(), receipt)).unwrap();
+    (total(&items), summary::decoded(receipt.as_str()).1)
 }
 
 /// The `request_id` of the question asked on `path` with `ticket`, whose receipt is kept as the
@@ -520,13 +524,13 @@ fn rec_5_1_ses_1_3_a_ticket_keeps_reading_its_ducklake_publication_after_a_later
     let insert = "INSERT INTO lake.shop.orders VALUES (4, DATE '2026-10-01', 'OPEN', 100);";
     assert!(replica.publish_later(insert, LATER) > first);
 
-    let (pinned, receipt) = ask(path, Some(&ticket));
+    let (pinned, receipt_of_ticket) = ask(path, Some(&ticket));
     assert_eq!(pinned, 22, "the ticket reads the snapshot it pinned");
-    assert_eq!(receipt["manifest_id"], FIRST);
-    assert!(receipt["session_id"].is_string());
-    assert_eq!(receipt["confidence"], "verifiable");
-    assert_eq!(receipt["notices"], json!([]));
-    assert!(receipt["repeatable_until"].is_string());
+    assert_eq!(receipt_of_ticket["manifest_id"], FIRST);
+    assert!(receipt_of_ticket["session_id"].is_string());
+    assert_eq!(receipt_of_ticket["confidence"], "verifiable");
+    assert_eq!(receipt_of_ticket["notices"], json!([]));
+    assert!(receipt_of_ticket["repeatable_until"].is_string());
 
     let (current, receipt) = ask(path, None);
     assert_eq!(
@@ -536,10 +540,17 @@ fn rec_5_1_ses_1_3_a_ticket_keeps_reading_its_ducklake_publication_after_a_later
     assert_eq!(receipt["manifest_id"], LATER);
     assert_eq!(receipt["session_id"], Value::Null);
 
-    let (again, _) = ask(path, Some(&ticket));
+    let (again, repeated) = ask(path, Some(&ticket));
     assert_eq!(
         again, 22,
         "the same figures for the whole session (SES-1.3)"
+    );
+    summary::tst_2_9_the_repeat_and_the_summary_of_the_session(
+        path,
+        &ticket,
+        FIRST,
+        &receipt_of_ticket,
+        &repeated,
     );
     let _ = fs::remove_dir_all(&replica.root);
 }

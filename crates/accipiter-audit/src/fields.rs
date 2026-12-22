@@ -2,6 +2,7 @@
 
 use serde_json::{Map, Value};
 
+use accipiter_contracts::RequestId;
 use accipiter_ports::{UtcDay, UtcTimestamp, parse_instant};
 
 /// The `chain_id` of `record`.
@@ -48,4 +49,15 @@ pub(crate) fn is_final(record: &Map<String, Value>) -> bool {
 pub(crate) fn is_request_end(record: &Map<String, Value>) -> bool {
     record.get("kind").and_then(Value::as_str) == Some("request")
         && record.get("phase").and_then(Value::as_str) == Some("end")
+}
+
+/// Whether `record` is a start record of kind `request` (AUD-3.2).
+pub(crate) fn is_request_start(record: &Map<String, Value>) -> bool {
+    record.get("kind").and_then(Value::as_str) == Some("request")
+        && record.get("phase").and_then(Value::as_str) == Some("start")
+}
+
+/// The `request_id` of `record`.
+pub(crate) fn request_id(record: &Map<String, Value>) -> Option<RequestId> {
+    RequestId::parse(record.get("request_id")?.as_str()?).ok()
 }

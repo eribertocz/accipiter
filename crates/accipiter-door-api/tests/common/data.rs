@@ -9,16 +9,16 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use accipiter_contracts::{RequestId, SignedReceipt};
+use accipiter_contracts::{RequestId, SignedReceipt, SignedSessionSummary};
 use accipiter_core::RequestStatus;
 use accipiter_core::interfaces::{
     ActiveModel, ActiveModelState, ActiveModels, AuditError, AuditEvent, AuditTrail, ByteSize,
     ColumnMeaning, CompileFailure, CompileRequest, CompiledPlan, Compiler, ConcurrencySlot,
     CurrentPublication, Execution, ExecutionFailure, ExecutionLimits, Executor, FingerprintFailure,
-    KeptReceipts, KeySetFailure, LimitRejection, LimitedUser, ModelRegistryError, ModelVersion,
-    PlanDetail, PlanDocument, PlanFacts, PlanLimits, PortFuture, PublicationState, ReceiptFacts,
-    ReceiptFailure, ReceiptIssuer, ReceiptOwner, RecordPosition, RequestLimits, ResultColumn,
-    ResultFingerprinter, StoreError,
+    KeySetFailure, LimitRejection, LimitedUser, ModelRegistryError, ModelVersion, PlanDetail,
+    PlanDocument, PlanFacts, PlanLimits, PortFuture, PublicationState, ReceiptFacts,
+    ReceiptFailure, ReceiptIssuer, RecordPosition, RequestLimits, ResultColumn,
+    ResultFingerprinter, SessionSummaryFacts, StoreError,
 };
 use accipiter_core::interfaces::{
     AuditLink, InvalidReceipt, KeyStanding, ReceiptCheck, ValidReceipt, VerifyFailure, VerifyNotice,
@@ -30,6 +30,7 @@ use accipiter_core::{Clock, DataComponents, UtcTimestamp};
 use arrow::array::{Array, Int64Array, RecordBatch};
 use arrow::datatypes::{DataType, Field, Schema};
 
+use super::kept::MemoryReceipts;
 use super::sessions::{TestSessions, publication};
 
 /// A batch of the column `n`.
@@ -322,6 +323,20 @@ impl ReceiptIssuer for TestReceipts {
         Box::pin(async move { Ok(SignedReceipt::try_from(receipt).unwrap()) })
     }
 
+    /// A summary that names the session and its receipts, in their order.
+    fn summarize<'a>(
+        &'a self,
+        facts: &'a SessionSummaryFacts,
+    ) -> PortFuture<'a, Result<SignedSessionSummary, ReceiptFailure>> {
+        let receipts: Vec<&str> = facts.receipts.iter().map(SignedReceipt::as_str).collect();
+        let summary = format!(
+            "summary.{}.{}",
+            facts.session_id.as_str(),
+            receipts.join(",")
+        );
+        Box::pin(async move { Ok(SignedSessionSummary::try_from(summary).unwrap()) })
+    }
+
     fn key_set(&self) -> PortFuture<'_, Result<String, KeySetFailure>> {
         let outcome = if self.unavailable.load(Ordering::SeqCst) {
             Err(KeySetFailure::Storage(StoreError::Unavailable))
@@ -378,59 +393,6 @@ pub fn test_audit_link() -> AuditLink {
         chain_id: "0193a1b0-1111-7222-8333-444455556666".to_owned(),
         seq: std::num::NonZeroU64::MIN,
         hash: format!("sha256:{}", "ab".repeat(32)),
-    }
-}
-
-/// The kept receipts, in memory; a test can make the store unavailable.
-#[derive(Default)]
-pub struct MemoryReceipts {
-    pub kept: Mutex<BTreeMap<RequestId, (ReceiptOwner, SignedReceipt)>>,
-    pub unavailable: AtomicBool,
-}
-
-impl KeptReceipts for MemoryReceipts {
-    fn keep<'a>(
-        &'a self,
-        request_id: RequestId,
-        owner: &'a ReceiptOwner,
-        receipt: &'a SignedReceipt,
-    ) -> PortFuture<'a, Result<(), StoreError>> {
-        let outcome = if self.unavailable.load(Ordering::SeqCst) {
-            Err(StoreError::Unavailable)
-        } else {
-            let mut kept = self.kept.lock().unwrap();
-            kept.insert(request_id, (owner.clone(), receipt.clone()));
-            Ok(())
-        };
-        Box::pin(async move { outcome })
-    }
-
-    fn find<'a>(
-        &'a self,
-        request_id: RequestId,
-        owner: &'a ReceiptOwner,
-    ) -> PortFuture<'a, Result<Option<SignedReceipt>, StoreError>> {
-        let found = self
-            .kept
-            .lock()
-            .unwrap()
-            .get(&request_id)
-            .filter(|(kept_owner, _)| kept_owner == owner)
-            .map(|(_, receipt)| receipt.clone());
-        Box::pin(async move { Ok(found) })
-    }
-
-    fn find_any(
-        &self,
-        request_id: RequestId,
-    ) -> PortFuture<'_, Result<Option<SignedReceipt>, StoreError>> {
-        let found = self
-            .kept
-            .lock()
-            .unwrap()
-            .get(&request_id)
-            .map(|(_, receipt)| receipt.clone());
-        Box::pin(async move { Ok(found) })
     }
 }
 

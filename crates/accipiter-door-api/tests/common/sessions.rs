@@ -107,6 +107,9 @@ impl Sessions for TestSessions {
                 Self::record(true),
             )),
             (SessionOperation::Close, _) => Ok((SessionReply::Closed, Self::record(false))),
+            (SessionOperation::Summary, _) => {
+                Ok((SessionReply::SummaryAccepted, Self::record(false)))
+            }
         };
         Box::pin(async move { answer.map(|(reply, record)| SessionAnswer { reply, record }) })
     }
