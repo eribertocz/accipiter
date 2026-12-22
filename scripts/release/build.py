@@ -7,7 +7,7 @@ already fetched (`just ducklake`). The dependencies are fetched first, from `Car
 nothing is downloaded. The paths of the checkout and of the cargo home are remapped, so the
 programs do not depend on where the machine keeps them.
 
-- Linux: the build runs in a container without network whose system has the GNU C library 2.34,
+- Linux: the build runs in a container without network whose system has the GNU C library 2.28,
   pinned by digest, with the toolchain of this machine mounted. The C++ and GCC libraries are
   linked statically (`delivery/linux-libraries/`), so the programs need only the GNU C library.
 - macOS: the programs run on macOS 14.
@@ -24,10 +24,12 @@ from commands import ROOT
 from components import PROGRAM_CRATES
 from documents import PROGRAMS
 
-# `manylinux_2_34` of the Python Packaging Authority: AlmaLinux 9, GNU C library 2.34, GCC 14.
+# `manylinux_2_28` of the Python Packaging Authority: AlmaLinux 8, GNU C library 2.28, GCC 14. Not
+# the one of 2.34: that is AlmaLinux 9, whose GNU C library 2.34 also has `_dl_find_object`, a symbol
+# of 2.35 that its GCC library uses, so the programs would not start with another 2.34.
 LINUX_IMAGE = (
-    "quay.io/pypa/manylinux_2_34_x86_64"
-    "@sha256:18b899fa6d093da1b5b8dc25ff7b006b5c8a3042adccbdfee7bf025e378f0546"
+    "quay.io/pypa/manylinux_2_28_x86_64"
+    "@sha256:70ef1f19865cfe172f19bc340a8937d119f29a00822803ae3f1880a6e5ae4de7"
 )
 LINUX_LIBRARIES = pathlib.PurePosixPath("delivery") / "linux-libraries"
 SEPARATOR = "\x1f"

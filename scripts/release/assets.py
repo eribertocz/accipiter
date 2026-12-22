@@ -21,7 +21,7 @@ def expected_names(version):
     """Return the name of every file of the release, sorted."""
     signed = sheet.signed_files(version)
     contracts = [path.name for path in sheet.CONTRACTS.iterdir()]
-    bundles = [f"{name}.sigstore.json" for name in signed]
+    bundles = [name + sheet.BUNDLE_SUFFIX for name in signed]
     return sheet.by_bytes([*signed, *bundles, *contracts, OPENAPI.name, *GENERATED])
 
 

@@ -28,6 +28,7 @@ PLACES = tuple(f"/var/lib/accipiter/{name}" for name in ("durable", "seals", "wo
 DOCUMENTS = "/usr/share/doc/accipiter"
 REPOSITORY = "https://github.com/eribertocz/accipiter"
 MANIFEST_TYPE = "application/vnd.oci.image.manifest.v1+json"
+IMAGE_NAME = "ghcr.io/eribertocz/accipiter"
 CONFIGURATION_TYPE = "application/vnd.oci.image.config.v1+json"
 LAYER_TYPE = "application/vnd.oci.image.layer.v1.tar+gzip"
 INDEX_TYPE = "application/vnd.oci.image.index.v1+json"
@@ -139,7 +140,9 @@ def layout(version, image_configuration, layers, modified):
     index = json_bytes({"schemaVersion": 2, "mediaType": INDEX_TYPE, "manifests": [{
         **descriptor(MANIFEST_TYPE, manifest),
         "platform": {"architecture": "amd64", "os": "linux"},
-        "annotations": {"org.opencontainers.image.ref.name": version},
+        # The second name is the one `docker load` gives the image.
+        "annotations": {"org.opencontainers.image.ref.name": version,
+                        "io.containerd.image.name": f"{IMAGE_NAME}:{version}"},
     }]})
     files = {"oci-layout": json_bytes({"imageLayoutVersion": "1.0.0"}), "index.json": index}
     for blob in (settings, manifest, *layers):

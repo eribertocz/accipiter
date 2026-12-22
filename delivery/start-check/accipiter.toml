@@ -2,7 +2,8 @@
 # places. `scripts/release/start_check.py` starts the release files with it (CIN-4.7, CIN-4.8).
 # The names are invented; the check writes the secrets, new each time.
 environment = "production"
-business_time_zone = "UTC"
+# The image has no time zone files: the programs carry the zones.
+business_time_zone = "America/La_Paz"
 
 [deployment]
 expected_replicas = 1

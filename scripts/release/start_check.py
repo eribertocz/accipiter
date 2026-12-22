@@ -3,13 +3,16 @@
 Usage: start_check.py --files <directory>
 
 - The programs of the archive, in containers of Ubuntu 22.04, Debian 12 and a Red Hat 9
-  equivalent, as published and with nothing added.
-- The image, with its own user, its own command and its own volumes.
+  equivalent: `accipiter check` with nothing added, then `serve`. Some of those systems come
+  without certificate authorities, which `serve` reads, so it gets those of this machine.
+- The image, with its own user, command, volumes and authorities, and nothing added.
 
-Each one runs `serve` with `delivery/start-check/accipiter.toml`, an unprivileged user, a
-read-only root file system and only the memory that the release sheet states, and must answer 200
-to `GET /healthz` and `GET /readyz` (API-9.1, API-9.2). A replica is ready only with a worker
-process ready. It prints the most memory each container used and the size of what it wrote.
+Each one runs with an unprivileged user, a read-only root file system and only the memory that the
+release sheet states. `serve`, with `delivery/start-check/accipiter.toml`, must answer 200 to
+`GET /healthz` and `GET /readyz` (API-9.1, API-9.2). A replica without a publication has no worker
+process, so `accipiter-worker` then gets its start order here, as the main process sends it: it must
+load the engine and both signed extensions, which need more libraries than the programs, and answer
+its version (EXD-2.2, EXD-2.4). It prints the most memory each container used.
 """
 import argparse
 import base64
@@ -18,6 +21,7 @@ import json
 import pathlib
 import secrets
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
@@ -26,6 +30,7 @@ import time
 import urllib.error
 import urllib.request
 
+import components
 import image
 import platforms
 import sheet
@@ -44,9 +49,14 @@ TOOLS = SYSTEMS["Debian 12"]
 CONFIGURATION = ROOT / "delivery" / "start-check" / "accipiter.toml"
 SECRETS = "/run/secrets/accipiter"
 SIGNING_KEYS = ("accipiter_receipt_key", "accipiter_session_key", "accipiter_audit_seal_key")
+AUTHORITIES = "/etc/ssl/certs/ca-certificates.crt"
 PORT = 8443
 READY_SECONDS = 60
 MEBIBYTE = 1024 * 1024
+# The most memory of a control group, in its second version and in its first.
+PEAK_FILES = ("{group}/memory.peak", "memory/{group}/memory.max_usage_in_bytes")
+WORKER_PLACES = ("/var/lib/accipiter/tmp/worker", "/var/lib/accipiter/tmp/extensions")
+MESSAGE = 1
 
 
 def write_secrets(directory):
@@ -62,22 +72,30 @@ def write_secrets(directory):
                            f"chown -R {image.USER}:{image.USER} /secrets"])
 
 
-def options(secrets_directory, memory_mib):
-    """Return the `docker run` options that every container has."""
+def confined(memory_mib):
+    """Return the `docker run` options that confine every container."""
     return ["--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
-            f"--memory={memory_mib}m", f"--memory-swap={memory_mib}m",
-            f"--publish=127.0.0.1::{PORT}",
+            f"--memory={memory_mib}m", f"--memory-swap={memory_mib}m"]
+
+
+def serving(secrets_directory):
+    """Return the `docker run` options of a container that runs `serve`."""
+    return [f"--publish=127.0.0.1::{PORT}",
             f"--volume={CONFIGURATION}:{image.CONFIGURATION}:ro",
             f"--volume={secrets_directory}:{SECRETS}:ro"]
 
 
-def system_command(system, programs, shared):
-    """Return the `docker run` arguments that serve the programs of the archive in a system."""
-    owner = f"uid={image.USER},gid={image.USER},mode=0700"
-    places = [f"--tmpfs={place}:{owner}" for place in image.PLACES]
-    return [*shared, f"--user={image.USER}:{image.USER}", *places,
-            f"--volume={programs}:/opt/accipiter:ro", system,
-            "/opt/accipiter/accipiter", "serve", "--config", image.CONFIGURATION]
+def temporary(places):
+    """Return the options that give an unprivileged user empty places; the signed extensions are
+    loaded from one of them, so they allow execution."""
+    owner = f"uid={image.USER},gid={image.USER},mode=0700,exec"
+    return [f"--user={image.USER}:{image.USER}", *(f"--tmpfs={place}:{owner}" for place in places)]
+
+
+def installed(programs):
+    """Return the options that install the programs of the archive in a system."""
+    return [f"--volume={programs}:/opt/accipiter:ro", f"--volume={AUTHORITIES}:/opt/authorities.crt:ro",
+            "--env=SSL_CERT_FILE=/opt/authorities.crt"]
 
 
 def answers(address):
@@ -109,12 +127,45 @@ def wait_until_ready(container):
 
 
 def most_memory(container):
-    """Return the most memory that a container used, in MiB, from its control group."""
+    """Return the most memory that a running container used, in MiB, from its control group."""
     process = output_of(["docker", "inspect", "--format={{.State.Pid}}", container]).strip()
-    group = pathlib.Path(f"/proc/{process}/cgroup").read_text(encoding="ascii")
-    path = group.strip().rsplit("::", 1)[-1].lstrip("/")
-    peak = pathlib.Path("/sys/fs/cgroup") / path / "memory.peak"
-    return int(peak.read_text(encoding="ascii")) // MEBIBYTE if peak.is_file() else None
+    groups = pathlib.Path(f"/proc/{process}/cgroup").read_text(encoding="ascii").splitlines()
+    group = next(line for line in groups if line.startswith("0::")).removeprefix("0::/")
+    for name in PEAK_FILES:
+        path = pathlib.Path("/sys/fs/cgroup") / name.format(group=group)
+        if path.is_file():
+            return int(path.read_text(encoding="ascii")) // MEBIBYTE
+    raise ReleaseError("the memory of a container cannot be read")
+
+
+def start_order(version):
+    """Return the first message of the main process to a worker, as one frame (EXD-1.4)."""
+    order = {"start": {"expected_engine_version": version, "preparation": {
+        "resources": {"memory_bytes": 256 * MEBIBYTE, "threads": 1,
+                      "temporary_bytes": 512 * MEBIBYTE},
+        "temporary_directory": WORKER_PLACES[0], "extension_root": WORKER_PLACES[1],
+        "source_locations": []}}}
+    content = json.dumps(order).encode("utf-8")
+    return struct.pack("<BI", MESSAGE, len(content)) + content
+
+
+def start_worker(arguments):
+    """Start a worker process in a container and return the most memory it used, in MiB."""
+    version = f"v{components.engine_version(ROOT)}"
+    command = ["docker", "run", "--interactive", "--rm", "--network=none", "--cidfile"]
+    with tempfile.TemporaryDirectory() as directory:
+        identifier = pathlib.Path(directory) / "container"
+        with subprocess.Popen([*command, str(identifier), *map(str, arguments)],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE) as worker:
+            worker.stdin.write(start_order(version))
+            worker.stdin.flush()
+            kind_and_length = worker.stdout.read(5)
+            size = struct.unpack("<BI", kind_and_length)[1] if len(kind_and_length) == 5 else 0
+            answer = json.loads(worker.stdout.read(size) or b"{}")
+            if answer.get("started", {}).get("engine_version") != version:
+                worker.stdin.close()
+                raise ReleaseError(f"EXD-2.4: the worker process does not start: {answer}")
+            return most_memory(identifier.read_text(encoding="ascii"))
 
 
 @contextlib.contextmanager
@@ -152,36 +203,53 @@ def check_programs(container, programs):
                 raise ReleaseError(f"CIN-4.7: {name} differs between the image and the archive")
 
 
-def check_answer(program, system, *arguments):
-    """Run one short command of the programs in a system; return whether it exits 0."""
+def check_runs(programs, system):
+    """Whether `accipiter check` accepts the configuration in a system with nothing added."""
     command = ["docker", "run", "--rm", "--network=none", "--read-only",
-               f"--volume={program}:/opt/accipiter:ro",
+               f"--volume={programs}:/opt/accipiter:ro",
                f"--volume={CONFIGURATION}:{image.CONFIGURATION}:ro", system,
-               "/opt/accipiter/accipiter", *arguments]
+               "/opt/accipiter/accipiter", "check", "--config", image.CONFIGURATION]
     return subprocess.run(command, capture_output=True, check=False).returncode == 0
+
+
+def start_in_system(name, system, programs, secrets_directory, memory_mib):
+    """Start the programs of the archive in one system."""
+    if not check_runs(programs, system):
+        raise ReleaseError(f"CIN-4.8: accipiter check does not run in {name}")
+    shared = [*confined(memory_mib), *installed(programs)]
+    with running([*shared, *serving(secrets_directory), *temporary(image.PLACES), system,
+                  "/opt/accipiter/accipiter", "serve", "--config",
+                  image.CONFIGURATION]) as container:
+        wait_until_ready(container)
+        used = most_memory(container)
+    worker = start_worker([*shared, *temporary(WORKER_PLACES), system,
+                           "/opt/accipiter/accipiter-worker"])
+    print(f"ok {name}: most memory of serve {used} MiB, of a worker {worker} MiB")
+
+
+def start_image(archive, programs, secrets_directory, memory_mib):
+    """Start the image as it is, then the worker process it holds."""
+    loaded = load_image(archive)
+    with running([*confined(memory_mib), *serving(secrets_directory), loaded]) as container:
+        check_programs(container, programs)
+        wait_until_ready(container)
+        used = most_memory(container)
+    worker = start_worker([*confined(memory_mib), *temporary(WORKER_PLACES), "--entrypoint",
+                           f"{image.PROGRAM_DIRECTORY}/accipiter-worker", loaded])
+    print(f"ok image: most memory of serve {used} MiB, of a worker {worker} MiB")
 
 
 def start_everywhere(files, version, work):
     """Start the programs in every system, then the image."""
     start = sheet.stem(version, platforms.IMAGE_PLATFORM)
     stated = json.loads((files / sheet.sheet_name(version)).read_text(encoding="utf-8"))
+    memory_mib = stated["resources"]["memory_mib"]
     programs, secrets_directory = work / "programs", work / "secrets"
     unpack(files / f"{start}.tar.gz", programs)
     write_secrets(secrets_directory)
-    shared = options(secrets_directory, stated["resources"]["memory_mib"])
     for name, system in SYSTEMS.items():
-        if not check_answer(programs, system, "check", "--config", image.CONFIGURATION):
-            raise ReleaseError(f"CIN-4.8: accipiter check does not run in {name}")
-        with running(system_command(system, programs, shared)) as container:
-            wait_until_ready(container)
-            print(f"ok {name}: most memory {most_memory(container)} MiB")
-    loaded = load_image(files / sheet.image_name(version))
-    with running([*shared, loaded]) as container:
-        check_programs(container, programs)
-        wait_until_ready(container)
-        written = output_of(["docker", "run", "--rm", "--network=none", "--user=0:0",
-                             f"--volumes-from={container}:ro", TOOLS, "du", "-sm", *image.PLACES])
-        print(f"ok image: most memory {most_memory(container)} MiB; MiB written:\n{written}", end="")
+        start_in_system(name, system, programs, secrets_directory, memory_mib)
+    start_image(files / sheet.image_name(version), programs, secrets_directory, memory_mib)
 
 
 def main(arguments):

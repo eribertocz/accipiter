@@ -89,9 +89,15 @@ module = "mergus"
 versions = "=0.7.0"
 contracts = [{ name = "mergus_manifest", versions = "=1.3.0" }]
 
-# Measured by `scripts/release/start_check.py` on the image of the version.
+# The smallest installation (`DLV-5.9`): the configuration `delivery/start-check/accipiter.toml`, one
+# replica with one worker process, whose query may use 256 MB of memory and 512 MB of disk.
+# `scripts/release/start_check.py` prints the memory and starts everything within this limit.
+#   Memory: `serve` 173 MiB and a worker with its engine and extensions 167 MiB, the pages of the
+#   programs included, and 245 MiB of the query: 585 MiB.
+#   Disk: the archive unpacked 319 MiB, the extensions that a worker writes 105 MiB and 489 MiB of
+#   the query: 913 MiB. The rest is for the state.
 [resources]
-memory_mib = 512
+memory_mib = 640
 disk_mib = 1024
 
 [identity]

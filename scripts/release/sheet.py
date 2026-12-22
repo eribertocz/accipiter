@@ -21,6 +21,7 @@ from image import PROGRAM_PATH, REPOSITORY, USER
 FACTS = ROOT / "delivery" / "release-sheet.toml"
 SCHEMA = ROOT / "delivery" / "release-sheet-1.schema.json"
 CONTRACTS = ROOT / "spec" / "contracts" / "schemas"
+BUNDLE_SUFFIX = ".sigstore.json"
 WORKFLOW = ".github/workflows/release.yml"
 REFERENCE = "spec/reference/configuration.md"
 

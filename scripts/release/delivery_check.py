@@ -42,8 +42,9 @@ def dry_run_problems(status, report, signed):
              if finding["code"] != MISSING_SIGNATURE]
     unsigned = sorted(finding["file"] for finding in report["findings"]
                       if finding["code"] == MISSING_SIGNATURE)
-    if unsigned != sorted(signed):
-        found.append(f"the files without a signature are {unsigned}, expected {sorted(signed)}")
+    expected = sorted(name + sheet.BUNDLE_SUFFIX for name in signed)
+    if unsigned != expected:
+        found.append(f"the missing signatures are {unsigned}, expected {expected}")
     if status != 1:
         found.append(f"ornis-delivery exited {status}, expected 1")
     return found

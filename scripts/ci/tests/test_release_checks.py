@@ -40,7 +40,7 @@ def report(*findings):
 
 def missing(*names):
     """Return the findings of files without a signature."""
-    return [(delivery_check.MISSING_SIGNATURE, name) for name in names]
+    return [(delivery_check.MISSING_SIGNATURE, f"{name}.sigstore.json") for name in names]
 
 
 class LibraryTests(unittest.TestCase):
@@ -94,7 +94,7 @@ class BuildTests(unittest.TestCase):
         """The container is pinned by digest and cannot download anything."""
         command = build.in_container(["cargo"], {}, ["/here"], "/cargo-home/bin")
         self.assertIn("--network=none", command)
-        self.assertRegex(build.LINUX_IMAGE, r"manylinux_2_34_x86_64@sha256:[0-9a-f]{64}$")
+        self.assertRegex(build.LINUX_IMAGE, r"manylinux_2_28_x86_64@sha256:[0-9a-f]{64}$")
 
 
 class DeliveryCheckTests(unittest.TestCase):
