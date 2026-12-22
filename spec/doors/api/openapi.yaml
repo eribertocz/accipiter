@@ -391,7 +391,7 @@ paths:
       summary: Catalog, complete or as a list
       x-accipiter-scopes:
       - accipiter:discover
-      x-accipiter-since: 0.7.0
+      x-accipiter-since: 0.8.0
       x-accipiter-stated-in: behavior/discover/catalog.md
       responses:
         '200':
@@ -407,7 +407,7 @@ paths:
       summary: See one element
       x-accipiter-scopes:
       - accipiter:discover
-      x-accipiter-since: 0.7.0
+      x-accipiter-since: 0.8.0
       x-accipiter-stated-in: behavior/discover/catalog.md
       requestBody:
         required: true
@@ -427,7 +427,7 @@ paths:
       summary: Search
       x-accipiter-scopes:
       - accipiter:discover
-      x-accipiter-since: 0.7.0
+      x-accipiter-since: 0.8.0
       x-accipiter-stated-in: behavior/discover/search.md
       requestBody:
         required: true
@@ -447,7 +447,7 @@ paths:
       summary: What can be combined
       x-accipiter-scopes:
       - accipiter:discover
-      x-accipiter-since: 0.7.0
+      x-accipiter-since: 0.8.0
       x-accipiter-stated-in: behavior/discover/catalog.md
       requestBody:
         required: true
@@ -467,7 +467,7 @@ paths:
       summary: News of the model
       x-accipiter-scopes:
       - accipiter:discover
-      x-accipiter-since: 0.7.0
+      x-accipiter-since: 0.8.0
       x-accipiter-stated-in: behavior/discover/values-and-freshness.md
       responses:
         '200':
@@ -483,7 +483,7 @@ paths:
       x-accipiter-scopes:
       - accipiter:discover
       - accipiter:query
-      x-accipiter-since: 0.7.0
+      x-accipiter-since: 0.8.0
       x-accipiter-stated-in: behavior/discover/values-and-freshness.md
       requestBody:
         required: true
@@ -505,7 +505,7 @@ paths:
       x-accipiter-scopes:
       - accipiter:discover
       - accipiter:query
-      x-accipiter-since: 0.7.0
+      x-accipiter-since: 0.8.0
       x-accipiter-stated-in: behavior/discover/search.md
       requestBody:
         required: true
@@ -525,7 +525,7 @@ paths:
       summary: Freshness
       x-accipiter-scopes:
       - accipiter:discover
-      x-accipiter-since: 0.7.0
+      x-accipiter-since: 0.8.0
       x-accipiter-stated-in: behavior/discover/values-and-freshness.md
       responses:
         '200':
@@ -539,7 +539,7 @@ paths:
       operationId: capabilities
       summary: Capabilities
       x-accipiter-scopes: []
-      x-accipiter-since: 0.7.0
+      x-accipiter-since: 0.8.0
       x-accipiter-stated-in: behavior/discover/values-and-freshness.md
       responses:
         '200':
@@ -556,7 +556,7 @@ paths:
       x-accipiter-scopes:
       - accipiter:audit
       - accipiter:operate
-      x-accipiter-since: 0.7.0
+      x-accipiter-since: 0.8.0
       x-accipiter-stated-in: behavior/discover/values-and-freshness.md
       requestBody:
         required: true
@@ -1140,7 +1140,7 @@ paths:
       summary: Usage of the cache
       x-accipiter-scopes:
       - accipiter:admin
-      x-accipiter-since: 0.8.0
+      x-accipiter-since: 0.7.0
       x-accipiter-stated-in: behavior/cache.md
       responses:
         '200':
@@ -1155,7 +1155,7 @@ paths:
       summary: Purge the cache
       x-accipiter-scopes:
       - accipiter:admin
-      x-accipiter-since: 0.8.0
+      x-accipiter-since: 0.7.0
       x-accipiter-stated-in: behavior/cache.md
       requestBody:
         required: true
