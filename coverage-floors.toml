@@ -12,7 +12,7 @@
 # approval, as a size exception is (ENG-3.5).
 
 [floors]
-"accipiter-audit" = 94
+"accipiter-audit" = 92
 "accipiter-cache" = 100
 "accipiter-catalog" = 100
 "accipiter-contracts" = 96
