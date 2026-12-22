@@ -80,5 +80,9 @@ overflow-checks = true
 [profile.dev.package.libduckdb-sys]
 debug = false
 
+[profile.dev.build-override]
+debug = false
+strip = "none"
+
 [profile.release]
 overflow-checks = true
