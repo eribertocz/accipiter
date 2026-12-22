@@ -5,6 +5,8 @@
 #[cfg(test)]
 mod common;
 
+use std::net::TcpStream;
+
 use common::installation::{Installation, text_of};
 use common::messages_of;
 use common::served::{Ended, Served};
@@ -49,6 +51,27 @@ fn adm_10_12_only_the_keys_of_an_installer_start_a_ready_replica() {
     installation.change("[audit]\n", "[audit]\nretention_days = 90\n");
     let ended = ready_then_stopped(&installation);
     assert_eq!(messages_of(&ended.stdout), "started\nstopping\nstopped\n");
+}
+
+#[test]
+fn adm_10_12_case_17a_listen_without_enabled_keeps_the_door_off() {
+    let mut installation = Installation::new("listen-without-enabled");
+    let address = installation.address;
+    let pair = format!(
+        "enabled = true\nlisten_address = \"{}\"\nlisten_port = {}\n",
+        address.ip(),
+        address.port()
+    );
+    installation.change(&pair, &format!("listen = \"{address}\"\n"));
+    assert_eq!(check(&installation), "ok\n");
+    let served = Served::start(&installation);
+    assert!(TcpStream::connect(address).is_err(), "the door is off");
+    let ended = served.stop();
+    assert_eq!(ended.status, Some(0), "{}", ended.stderr);
+    installation.change("listen = ", "enabled = true\nlisten = ");
+    let served = Served::start(&installation);
+    assert!(TcpStream::connect(address).is_ok(), "the key turns it on");
+    assert_eq!(served.stop().status, Some(0));
 }
 
 #[test]

@@ -107,13 +107,14 @@ fn issuers(table: &mut Table) {
     }
 }
 
-/// Turns the door on when it declares its address, and gives it `direct` TLS when it has both
+/// Turns the door on when it declares `listen_address` and `listen_port`; `listen` alone leaves it
+/// off, as before 0.6.0, so that an upgrade never opens a door by itself. Gives it `direct` TLS when it has both
 /// the certificate and its key; otherwise the mode stays required.
 fn door(table: &mut Table) {
     let Some(api) = table_at(table, "doors").and_then(|doors| table_at(doors, "api")) else {
         return;
     };
-    let listens = api.contains_key("listen") || api.contains_key("listen_address");
+    let listens = api.contains_key("listen_address") && api.contains_key("listen_port");
     let encrypts = table_at(api, "tls")
         .is_some_and(|tls| tls.contains_key("certificate") && tls.contains_key("private_key"));
     if listens {
@@ -157,13 +158,15 @@ mod tests {
     #[test]
     fn adm_10_12_the_defaults_are_those_of_the_specification() {
         let (table, chosen) = applied(
-            "[[identity.issuers]]\nid = \"a\"\n[doors.api]\nlisten = \"127.0.0.1:1\"\n\
+            "[[identity.issuers]]\nid = \"a\"\n[doors.api]\nlisten_address = \"127.0.0.1\"\n\
+             listen_port = 1\n\
              [doors.api.tls]\ncertificate = \"c\"\nprivate_key = \"secret:k\"\n\
              [mergus]\ncatalog_url = \"/catalog\"\n[storage.durable]\nurl = \"file:///d\"\n",
         );
         let expected: Table = "business_time_zone = \"UTC\"\n[audit]\nretention_days = 1825\n\
              [[identity.issuers]]\nid = \"a\"\nuser_type = \"internal\"\nlane = \"screen\"\n\
-             advertise = true\n[doors.api]\nlisten = \"127.0.0.1:1\"\nenabled = true\n\
+             advertise = true\n[doors.api]\nlisten_address = \"127.0.0.1\"\nlisten_port = 1\n\
+             enabled = true\n\
              [doors.api.tls]\ncertificate = \"c\"\nprivate_key = \"secret:k\"\n\
              mode = \"direct\"\n[deployment]\nexpected_replicas = 1\n\
              [mergus]\ncatalog_url = \"/catalog\"\nenvironment = \"prod\"\n\
@@ -191,11 +194,14 @@ mod tests {
     #[test]
     fn adm_10_12_a_default_with_a_condition_needs_it() {
         let (table, _) = applied(
-            "[doors.api]\nallowed_origins = []\n[doors.api.tls]\ncertificate = \"c\"\n\
+            "[doors.api]\nlisten = \"127.0.0.1:1\"\n[doors.api.tls]\ncertificate = \"c\"\n\
              [storage.durable]\nurl = \"s3://durable\"\n",
         );
         let api = table["doors"]["api"].as_table().unwrap();
-        assert!(!api.contains_key("enabled"), "no address is declared");
+        assert!(
+            !api.contains_key("enabled"),
+            "only the pair turns the door on"
+        );
         assert!(api["tls"].get("mode").is_none(), "the key is absent");
         assert!(!table.contains_key("deployment"), "no place is local");
         assert!(!table.contains_key("mergus"), "the section stays absent");
