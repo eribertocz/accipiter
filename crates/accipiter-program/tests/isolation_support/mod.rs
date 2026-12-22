@@ -220,9 +220,8 @@ fn first_stages() -> RequestPath {
     })
 }
 
-/// The request path of the replica under `root` over the real components.
-fn query_path(root: &Path, example: &[u8], program: PathBuf) -> QueryPath {
-    let places = places(root);
+/// The request path of the replica under `root`, with its `places`, over the real components.
+fn query_path(root: &Path, places: &'static Places, example: &[u8], program: PathBuf) -> QueryPath {
     let data = fs::read_to_string(fixtures().join("data/isolation/data.sql")).unwrap();
     let (adoptions, publications) = lake::publish_and_adopt(root, places.durable(), &data, example);
     let registry = registry(places, &publications);
@@ -301,9 +300,10 @@ pub struct Profile {
     pub token: String,
 }
 
-/// The replica of a test: the address of its door and its six profiles.
+/// The replica of a test: its places, the address of its door and its six profiles.
 pub struct Replica {
     pub root: PathBuf,
+    pub places: &'static Places,
     pub address: SocketAddr,
     pub profiles: Vec<Profile>,
 }
@@ -316,11 +316,13 @@ impl Replica {
         };
         let root = std::env::temp_dir().join(format!("accipiter-{test}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
-        let path = query_path(&root, &fs::read(example).unwrap(), program);
+        let places = places(&root);
+        let path = query_path(&root, places, &fs::read(example).unwrap(), program);
         let address = serve(path);
         let profiles = PROFILES.iter().map(|name| profile(address, name)).collect();
         Some(Self {
             root,
+            places,
             address,
             profiles,
         })
