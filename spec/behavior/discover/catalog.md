@@ -30,6 +30,9 @@ The rule prefix is DIS; `DSC` is not used because Menura uses it for its model d
 - **DIS-1.5.** Accipiter only transmits what the model declares. It MUST NOT invent descriptions, units, synonyms or examples.
 - **DIS-1.6.** Every discover function requires `accipiter:discover`, except those that state another scope.
 - **DIS-1.7.** Discover functions are recorded in the audit log as requests, with their kind. Those that execute a query (DIS-5, DIS-9) follow the complete request path.
+- **DIS-1.7a.** **Their records.** A function that executes no query has one `request` record, an end record, with `purpose = "discover"`, the `operationId` in `asked.action`, the pinned model in `pinned`, and its body, if it has one, in the sealed part (AUD-3.2); it has no start record, because no business data leaves. The clear-text part never holds a searched text. The record is confirmed by the store before the answer is sent; if it cannot be written, the answer is `ACC_AUD_UNAVAILABLE`. An answer 304 is recorded the same way. Explain has instead the `audit_read` record of DIS-8.1. A query of DIS-5 or DIS-9 has the start and end records and the receipt of a query, with `purpose = "discover"` and the `operationId` in `asked.action`.
+- **DIS-1.8.** **Limits and failures.** Every discover function passes the stages of identity and limits of a query: it counts in the requests per minute and in the simultaneous requests (LIM-4.2, LIM-4.3). Without an active model it answers `ACC_REC_NO_ACTIVE_MODEL`, except "capabilities". Only freshness, values and search by value need a publication, and the first answers without one (DIS-6.1a). A context that Menura does not admit answers the code a query gets.
+- **DIS-1.9.** **Keys of 0.7.0.** `[discover]` becomes available in 0.7.0, and every key of it is optional. Out of these ranges a value is `value not allowed`: `search_max_chars` 1 to 1000, `search_page_size` 1 to 500, `values_max` 1 to 10000, `value_search_max_distinct` 1 to 100000, `value_search_max_matches` 1 to 100. `value_search_fields` is a list of different texts of the form `<dataset>.<field>`, empty when absent.
 
 ## DIS-2 The catalog
 
@@ -93,6 +96,11 @@ The rule prefix is DIS; `DSC` is not used because Menura uses it for its model d
 | 10 | What can be combined with a metric | Matches the reachable datasets of Menura | DIS-3.2 |
 | 11 | Two datasets with an ambiguous path | The response carries the two paths | DIS-3.3 |
 | 12 | A metric without an `id` is renamed between two versions of the model | News shows it as one removed and one added | DIS-2.7 |
+| 20 | Two requests of the catalog, the second answered 304 | Two end records with `purpose = "discover"` and `asked.action = "getCatalog"`; no start record | DIS-1.7a |
+| 21 | The audit log refuses the write while a user asks for the catalog | `ACC_AUD_UNAVAILABLE`; no catalog is sent | DIS-1.7a |
+| 22 | The request over the limit per minute is one of the catalog | `ACC_LIM_RATE` | DIS-1.8 |
+| 23 | The catalog, and capabilities, without an active model | `ACC_REC_NO_ACTIVE_MODEL`; capabilities answers | DIS-1.8 |
+| 24 | `values_max = 0` | `discover.values_max: value not allowed` | DIS-1.9 |
 | 13 | The same catalog asked with `limit = 2` over two datasets and three metrics | Pages of 2, 2 and 1; the three pages together equal the catalog asked whole | DIS-2.4a |
 | 14 | A cursor used after another model is activated, without a session | `ACC_DIS_CURSOR_INVALID` | DIS-2.4b |
 | 15 | See an element with `kind = "table"` | `ACC_DIS_REQUEST_INVALID` on `/kind` | DIS-3.1b |

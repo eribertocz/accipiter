@@ -94,6 +94,7 @@ Alarm types (closed list, ADM-6.3):
 | `config_reload_rejected` | ADM-2.5 |
 | `value_search_field_too_large` | DIS-9.3 |
 | `storage_near_full` | OPS-2.6 |
+| `value_search_field_excluded` | DIS-9.2a, DIS-9.3 |
 | `seal_copy_failed` | OPS-2.12 |
 | `seal_timestamp_failed` | AUD-7.8 |
 | `clock_skew` | OPS-1.4 |

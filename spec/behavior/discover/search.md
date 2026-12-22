@@ -26,7 +26,8 @@ value, without either ever revealing something the user cannot see.
 
 - **DIS-9.1.** The administrator declares in the configuration which fields are searchable by value. No field is searchable by default.
 - **DIS-9.2.** A field marked as personal data MUST NOT be declarable as searchable; the configuration is invalid (the mark comes from AUD-4.5).
-- **DIS-9.3.** A searchable field with more than 10 000 distinct values **[Default]** is excluded from the search by value, with an alarm for the administrator.
+- **DIS-9.2a.** **When it is checked.** The list is checked against the active model and the adopted publication, at start and at each change of either. A field is **not searchable** when it does not exist, its logical type is not `text`, or it is personal (AUD-4.5). At start, one that is not searchable stops the start with `ACC_DIS_VALUE_SEARCH_FIELD_INVALID` and its reference; without an active model or a publication the check waits for them. After the start nothing stops: the field leaves the search from that change on, with the alarm `value_search_field_excluded`, and returns when it is searchable again.
+- **DIS-9.3.** A searchable field with more than 10 000 distinct values **[Default]** is excluded from the search by value, with the alarm `value_search_field_excluded` for the administrator (OPS-5.7).
 - **DIS-9.4.** The list of values of each searchable field is obtained with DIS-5, with the security context of the user who searches. Accipiter MUST NOT copy values to a separate index or share lists between different permission profiles. The result cache, with its Menura key, already avoids repeating the query.
 - **DIS-9.4a.** **How it runs.** `POST /v1/values/search` takes `{"text"}`, at most `search_max_chars` characters with at least 2 letters or digits. Every declared field that is in the catalog of the user is read in the order of the configuration, over the same model and publication, asking for one value more than `value_search_max_distinct`. Each of those lists is a request of its own, with its `request_id`, its records, its receipt and its cost in the limits. A field with more values is excluded for this answer. If one list fails, the whole function answers that error.
 - **DIS-9.4b.** **Which values match.** A value matches when, compared as in DIS-4.2a, its text contains the searched text, spaces included. Values are matched in the order of the list and the search ends at `value_search_max_matches`.
@@ -61,6 +62,8 @@ value_search_fields = ["geography.department", "geography.zone"]   # Menura refe
 | 4 | A search for "Cochabamba" by value | Returns the field "department" | DIS-9.5 |
 | 5 | A search by value for a value the user cannot see | Zero results | DIS-9.4 |
 | 6 | A searchable field with 50 000 values | Excluded, with an alarm | DIS-9.3 |
+| 13 | A new publication marks as personal the column of a declared field | The field leaves the search at once; alarm `value_search_field_excluded`; serving continues | DIS-9.2a |
+| 14 | A declared field of type `integer` | Accipiter does not start | DIS-9.2a |
 | 8 | "facturacion" over a metric labeled "Facturación" and one described "Facturación por zona" | Both; first the one of the label | DIS-4.2b, DIS-4.3 |
 | 9 | "enrgy" (5 characters) and "nrg" over "energy" | The first finds it as a typo; the second does not | DIS-4.2a |
 | 10 | Two equal matches, one with more requests in the last 30 days | First the more used; the second page keeps the order although a new day began | DIS-4.4a |
