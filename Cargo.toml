@@ -70,8 +70,6 @@ undocumented_unsafe_blocks = "deny"
 indexing_slicing = "deny"
 string_slice = "deny"
 
-# Integer overflow panics in release builds as in debug builds, instead of wrapping silently
-# (audit of 2026-12-14, F-11).
 [profile.dev]
 debug = "line-tables-only"
 debug-assertions = true
@@ -80,9 +78,14 @@ overflow-checks = true
 [profile.dev.package.libduckdb-sys]
 debug = false
 
+# Set, not left to cargo: without a value, cargo gives the dependencies of a build script the debug
+# information of the rest of the graph, so `build`, `clippy` and `test` each get another build script
+# of `libduckdb-sys` and compile DuckDB again. With a value the three share one (CIN-1.8).
 [profile.dev.build-override]
 debug = false
 strip = "none"
 
 [profile.release]
+# Integer overflow panics in release builds as in debug builds, instead of wrapping silently
+# (audit of 2026-12-14, F-11).
 overflow-checks = true
