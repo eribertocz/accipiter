@@ -158,7 +158,7 @@ fn loaded_before_external_access_is_off(preparation: &Preparation) -> Connection
 }
 
 #[test]
-fn exd_2_4_the_extensions_loaded_are_exactly_icu_parquet_ducklake_and_sqlite() {
+fn exd_2_4b_the_extensions_loaded_are_exactly_icu_parquet_ducklake_and_sqlite() {
     let connection = loaded_before_external_access_is_off(&preparation("extensions"));
     let loaded = texts(
         &connection,
@@ -195,7 +195,7 @@ fn exd_3_5a_the_extension_files_are_held_in_the_extension_directory_of_the_proce
 }
 
 #[test]
-fn exd_2_4_a_changed_embedded_extension_does_not_start_the_engine() {
+fn exd_2_4b_a_changed_embedded_extension_does_not_start_the_engine() {
     let directory = temporary("changed-extension");
     let changed = Step::LoadEmbedded(DUCKLAKE.with_bytes(b"not the signed extension"));
     assert_eq!(
@@ -358,7 +358,7 @@ fn quoted(path: &std::path::Path) -> String {
 }
 
 #[test]
-fn exd_2_4_a_ducklake_catalog_is_attached_read_only_and_read_by_a_prepared_engine() {
+fn exd_2_4b_a_ducklake_catalog_is_attached_read_only_and_read_by_a_prepared_engine() {
     let catalog = temporary("ducklake-catalog");
     let metadata = catalog.join("metadata.duckdb");
     let data = catalog.join("data");

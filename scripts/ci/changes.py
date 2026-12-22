@@ -14,7 +14,13 @@ On a pull request, the checks that run are found from its changed files:
 
 A pull request that changes nothing runs every code check. Whatever it changes, a pull request
 never runs `platforms`: the platforms run on every push to `main` and in the release workflow
-(CIN-1.7). Any other event, such as a push to `main` or a schedule, runs every check.
+(CIN-1.7). Any other event, such as a push to `main` or a schedule, runs every check
+(CIN-1.13).
+
+The release workflow calls `ci.yml` twice on the tag commit, naming the part of the run in the
+input `part`, which this program reads from `CI_PART`: `linux` runs every check but `platforms`,
+and `platforms`, called once the first part passed, runs only `platforms`, so that the platforms
+start only after the Linux checks of the release have passed (CIN-1.7, CIN-4.3).
 """
 import os
 import sys
@@ -25,6 +31,9 @@ import pull_request
 CODE_READS_FILE = pull_request.REPOSITORY_ROOT / ".github" / "code-reads-spec.txt"
 PULL_REQUEST_EVENT = "pull_request"
 OUTPUT_VARIABLE = "GITHUB_OUTPUT"
+PART_VARIABLE = "CI_PART"
+# The parts of a release run of `ci.yml`, and the checks each one runs (CIN-4.3).
+PARTS = {"linux": "every check but the platforms", "platforms": "the platforms only"}
 # The code checks of CIN-1.5, and the checks against the real servers of TST-3, which build and
 # test code the same way. A check of this list that no workflow runs yet still gets an output.
 CODE_CHECKS = (
@@ -33,6 +42,7 @@ CODE_CHECKS = (
     "unsafe",
     "size",
     "test",
+    "coverage",
     "dependencies",
     "dependency-graph",
     "boundaries",
@@ -112,8 +122,21 @@ def checks_to_run(event_name, changed, scope, code_reads):
     return frozenset(needed.difference(PUSH_ONLY_CHECKS))
 
 
-def decide(event_name):
-    """Return the code checks that run for the event of this workflow run."""
+def part_checks(part):
+    """Return the code checks of the part `part` of a release run, or None for no part."""
+    if part == "linux":
+        return frozenset(CODE_CHECKS).difference(PUSH_ONLY_CHECKS)
+    if part == "platforms":
+        return frozenset(PUSH_ONLY_CHECKS)
+    return None
+
+
+def decide(event_name, part=""):
+    """Return the code checks that run for the event of this workflow run and the part of a
+    release run."""
+    by_part = part_checks(part)
+    if by_part is not None:
+        return by_part
     if event_name != PULL_REQUEST_EVENT:
         return frozenset(CODE_CHECKS)
     base, head = pull_request.event_range(pull_request.load_event())
@@ -134,8 +157,11 @@ def outputs(running):
 
 def main():
     """Entry point for the `changes` job: print and write the decision."""
-    running = decide(os.environ.get("GITHUB_EVENT_NAME", ""))
-    if running == frozenset(CODE_CHECKS):
+    part = os.environ.get(PART_VARIABLE, "")
+    running = decide(os.environ.get("GITHUB_EVENT_NAME", ""), part)
+    if part in PARTS:
+        print(f"CIN-4.3: the {part} part of the release runs {PARTS[part]}")
+    elif running == frozenset(CODE_CHECKS):
         print("CIN-1.5: every code check runs")
     elif running == frozenset(CODE_CHECKS).difference(PUSH_ONLY_CHECKS):
         print("CIN-1.5, CIN-1.7: every code check but the platforms runs")

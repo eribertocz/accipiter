@@ -1,6 +1,8 @@
 """Unit tests of the workflow checks: pins (CIN-1.3, continuous-integration.md case 3), superseded
 runs (CIN-1.4, cases 12 and 20), caches and time limits (CIN-1.8, cases 19 and 24)."""
+import pathlib
 import re
+import tempfile
 import unittest
 
 import check_workflows
@@ -42,6 +44,27 @@ class WorkflowPinTests(unittest.TestCase):
     def cin_1_3_action_pinned_by_full_hash_passes(self):
         """Actions referenced by a full 40-character hash pass, quoted or not."""
         self.assertEqual(check_workflows.violations(fixture("workflows", "full-hash")), [])
+
+    def cin_1_3_cin_4_3_a_job_calling_a_workflow_of_the_same_directory_passes(self):
+        """A job that calls `./.github/workflows/<file>` needs no hash and no time limit; a local
+        action in a step still fails."""
+        calling = (
+            "name: release\non:\n  push:\n    tags:\n      - \"v*\"\njobs:\n"
+            "  checks:\n    name: checks\n    uses: ./.github/workflows/ci.yml\n"
+        )
+        local_step = calling.replace(
+            "    uses: ./.github/workflows/ci.yml\n",
+            "    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n"
+            "      - uses: ./.github/actions/setup\n",
+        )
+        for text, expected in [
+            (calling, []),
+            (local_step, ["CIN-1.3: release.yml:12 uses ./.github/actions/setup, "
+                          "not pinned by a full commit hash"]),
+        ]:
+            with tempfile.TemporaryDirectory() as directory:
+                pathlib.Path(directory, "release.yml").write_text(text, encoding="utf-8")
+                self.assertEqual(check_workflows.violations(pathlib.Path(directory)), expected)
 
     def cin_1_3_real_workflows_pass(self):
         """Every workflow of this repository pins its actions by full hash."""
@@ -199,6 +222,20 @@ class DecisionJobTests(unittest.TestCase):
                 if any(MATRIX.match(line) for line in block):
                     skipped = any(DECISION_IF.match(line) for line in block)
                     self.assertFalse(skipped, f"{path.name} {name}")
+
+
+class PlatformTestStepTests(unittest.TestCase):
+    """One run of the platforms lists every failing test (CIN-1.7)."""
+
+    def cin_1_7_platform_tests_run_after_a_failure_and_still_fail(self):
+        """The step runs every test binary, and no `|| true` or `continue-on-error` hides a failure."""
+        lines = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8").splitlines()
+        blocks = {name: block for name, _, block in check_workflows.job_blocks(lines)}
+        step = "\n".join(blocks["platforms"]).split("      - name: Test\n")[1]
+        step = step.split("      - name: ")[0]
+        self.assertIn("cargo test --locked --all-targets --no-fail-fast 2>&1 |", step)
+        self.assertNotIn("||", step)
+        self.assertNotIn("continue-on-error", step)
 
 
 if __name__ == "__main__":

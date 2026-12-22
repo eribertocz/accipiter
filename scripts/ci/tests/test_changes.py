@@ -25,6 +25,7 @@ CODE_CHECK_JOBS = {
     "ci.yml": {
         "quick": QUICK_CHECKS,
         "checks": ["dependencies", "dependency-graph", "fidelity"],
+        "coverage": ["coverage"],
         "platforms": ["platforms"],
         "identity-providers": ["identity-providers"],
         "object-storage": ["object-storage"],
@@ -44,7 +45,7 @@ EVERY_PULL_REQUEST_CHECK = EVERY_CHECK - {"platforms"}
 MATRIX_JOBS = {"ci.yml": ("quick", "checks", "platforms"), "conformance.yml": ("checks",)}
 # The jobs whose checks always run (CIN-1.5).
 ALWAYS_RUN_JOBS = {"conformance.yml": ("rule-coverage",), "contracts.yml": ("contracts",)}
-SERVER_AND_PLATFORM_JOBS = ("platforms", "identity-providers", "object-storage")
+SERVER_JOBS = ("identity-providers", "object-storage")
 
 
 def decide(changed, event_name="pull_request"):
@@ -193,13 +194,20 @@ class DecisionTests(unittest.TestCase):
         self.assertNotIn("platforms", running)
         self.assertTrue(set(QUICK_CHECKS) <= running)
 
-    def cin_1_7_push_to_main_runs_platforms(self):
-        """Case 23 (CIN-1.7): the push to `main` of that change runs `platforms`."""
-        self.assertIn("platforms", decide(["crates/accipiter-core/src/lib.rs"], "push"))
+    def cin_1_13_push_to_main_runs_every_check(self):
+        """Cases 17 and 23: a push to `main` runs every check, `platforms` and `coverage`
+        included, even when it changes only `spec/`."""
+        running = decide([SPECIFICATION_ONLY, "spec/INDEX.md"], "push")
+        self.assertEqual(running, EVERY_CHECK)
+        self.assertIn("platforms", running)
+        self.assertIn("coverage", running)
 
-    def cin_1_5_push_to_main_runs_every_check(self):
-        """Case 17: a push to `main` that changes only `spec/` runs every check."""
-        self.assertEqual(decide([SPECIFICATION_ONLY, "spec/INDEX.md"], "push"), EVERY_CHECK)
+    def cin_4_3_the_release_runs_the_linux_checks_then_the_platforms(self):
+        """Case 27: the first part of the release runs every check but the platforms, the
+        second only the platforms; without a part, a tag runs every check."""
+        self.assertEqual(changes.decide("push", "linux"), EVERY_CHECK - {"platforms"})
+        self.assertEqual(changes.decide("push", "platforms"), frozenset({"platforms"}))
+        self.assertEqual(changes.decide("push"), EVERY_CHECK)
 
     def cin_1_5_schedule_runs_every_check(self):
         """A scheduled run runs every check."""
@@ -273,6 +281,13 @@ class OutputTests(unittest.TestCase):
         expected = "".join(f"{check}=true\n" for check in changes.CODE_CHECKS)
         self.assertEqual(self.run_main({"GITHUB_EVENT_NAME": "push"}), expected)
 
+    def cin_4_3_a_part_of_the_release_writes_its_checks(self):
+        """The part `platforms` of the release writes `true` for the platforms only."""
+        environment = {"GITHUB_EVENT_NAME": "push", "CI_PART": "platforms"}
+        lines = self.run_main(environment).splitlines()
+        self.assertEqual([line.split("=")[0] for line in lines], list(changes.CODE_CHECKS))
+        self.assertEqual([line for line in lines if line.endswith("=true")], ["platforms=true"])
+
     def cin_1_6_pull_request_writes_one_decision_per_check(self):
         """A pull request writes `true` for the checks that run and `false` for the others."""
         with mock.patch.object(changes, "decide", return_value=frozenset({"conformance"})):
@@ -323,12 +338,17 @@ class WorkflowOrderTests(unittest.TestCase):
                 self.assertEqual(parsed[job]["needs"], [], f"{name} {job}")
                 self.assertIsNone(parsed[job]["if"], f"{name} {job}")
 
-    def cin_1_7_platforms_and_servers_wait_for_linux_checks(self):
-        """Case 18: the platforms and the server checks need the five quick Linux checks."""
+    def cin_1_7_servers_wait_for_linux_checks_and_platforms_start_at_once(self):
+        """Cases 18 and 23: the server checks need the five quick Linux checks; the platforms,
+        which no pull request runs, need only the decision, so on `main` they start at once
+        (CIN-1.13), and the release runs them in a second part, after the Linux checks."""
         self.assertEqual(matrix_checks("ci.yml", "quick"), QUICK_CHECKS)
         parsed = jobs("ci.yml")
-        for job in SERVER_AND_PLATFORM_JOBS:
+        for job in SERVER_JOBS:
             self.assertIn("quick", parsed[job]["needs"], job)
+        self.assertEqual(parsed["platforms"]["needs"], ["changes"])
+        release = jobs("release.yml")
+        self.assertIn("checks", release["platforms"]["needs"])
 
 
 if __name__ == "__main__":

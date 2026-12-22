@@ -192,6 +192,9 @@ fn secrets(configuration: &Configuration) -> Result<(), &'static str> {
     secrets
         .signing_key(&configuration.startup.seal_key)
         .map_err(code)?;
+    secrets
+        .encryption_key(&configuration.startup.owner_digest_key)
+        .map_err(code)?;
     if let Some(CatalogDeclaration::Bucket { credentials, .. }) = &configuration.mergus.catalog {
         secrets.s3_credentials(credentials).map_err(code)?;
     }

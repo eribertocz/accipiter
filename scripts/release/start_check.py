@@ -51,6 +51,7 @@ TOOLS = SYSTEMS["Debian 12"]
 CONFIGURATION = ROOT / "delivery" / "start-check" / "accipiter.toml"
 SECRETS = "/run/secrets/accipiter"
 SIGNING_KEYS = ("accipiter_receipt_key", "accipiter_session_key", "accipiter_audit_seal_key")
+ENCRYPTION_KEYS = ("accipiter_audit_master_key", "accipiter_owner_digest_key")
 AUTHORITIES = "/etc/ssl/certs/ca-certificates.crt"
 PORT = 8443
 READY_SECONDS = 60
@@ -66,8 +67,9 @@ def write_secrets(directory):
     directory.mkdir()
     for name in SIGNING_KEYS:
         output_of(["openssl", "genpkey", "-algorithm", "ed25519", "-out", directory / name])
-    master = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode("ascii").rstrip("=")
-    (directory / "accipiter_audit_master_key").write_text(master, encoding="ascii")
+    for name in ENCRYPTION_KEYS:
+        key = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode("ascii").rstrip("=")
+        (directory / name).write_text(key, encoding="ascii")
     (directory / "mergus_catalog_read").write_text("invented\ninvented\n", encoding="ascii")
     output_of(["docker", "run", "--rm", "--network=none", f"--volume={directory}:/secrets", TOOLS,
                "sh", "-c", f"chmod 0700 /secrets && chmod 0600 /secrets/* && "

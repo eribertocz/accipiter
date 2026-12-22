@@ -3,9 +3,10 @@
 //! secrets directory. Its Mergus catalog refuses connections, so it serves without a publication
 //! (API-9.2a).
 
-use std::net::{SocketAddr, TcpListener};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::{MERGUS_CATALOG, Run, Scratch, fixtures, install_executable, restrict, run_program};
 
@@ -15,18 +16,21 @@ pub const SESSION_SEED: &str = "222222222222222222222222222222222222222222222222
 pub const SEAL_SEED: &str = "3333333333333333333333333333333333333333333333333333333333333333";
 /// The invented master key of the audit log, as 64 hexadecimal digits.
 pub const MASTER_KEY: &str = "4444444444444444444444444444444444444444444444444444444444444444";
+/// The invented owner digest key, as 64 hexadecimal digits (OPS-2.14a).
+pub const OWNER_KEY: &str = "5555555555555555555555555555555555555555555555555555555555555555";
 /// The key of [`RECEIPT_SEED`] in PKCS#8 PEM.
 pub const RECEIPT_PEM: &str = "-----BEGIN PRIVATE KEY-----\n\
 MC4CAQAwBQYDK2VwBCIEIBERERERERERERERERERERERERERERERERERERERERER\n\
 -----END PRIVATE KEY-----\n";
 
 /// The keys that name a secret, the file of each, and its content.
-const SECRETS: [(&str, &str); 5] = [
+const SECRETS: [(&str, &str); 6] = [
     ("mergus", "invented-access-key\ninvented-secret-key\n"),
     ("receipt", RECEIPT_SEED),
     ("session", SESSION_SEED),
     ("seal", SEAL_SEED),
     ("master", MASTER_KEY),
+    ("owner", OWNER_KEY),
 ];
 
 /// An installed replica and its directory.
@@ -39,10 +43,30 @@ pub struct Installation {
     pub configuration: String,
 }
 
-/// A local port that was free a moment ago.
+/// The first of the ports the tests listen on, and how many they are: below the ports the system
+/// gives by itself, to a connection or to a listener on port 0, on every platform of the tests
+/// (from 32768 on Linux and from 49152 on macOS and Windows).
+const PORTS: (u16, u16) = (20_000, 12_000);
+
+/// The ports set apart for one test program, so that two that run at once start apart.
+const PORTS_OF_A_PROGRAM: u32 = 64;
+
+/// A free local address for one test. No other program is given its port before the test, or the
+/// replica it starts, listens on it, and no other test of this program takes it: each port is
+/// looked at once.
 fn free_address() -> SocketAddr {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a local port is bound");
-    listener.local_addr().expect("the port is known")
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let (first, count) = PORTS;
+    let start = std::process::id().wrapping_mul(PORTS_OF_A_PROGRAM);
+    for _ in 0..count {
+        let place = start.wrapping_add(NEXT.fetch_add(1, Ordering::Relaxed)) % u32::from(count);
+        let port = first + u16::try_from(place).expect("it is below the count");
+        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+        if TcpListener::bind(address).is_ok() {
+            return address;
+        }
+    }
+    panic!("no port of the tests is free");
 }
 
 /// `path` as the text of a configuration: with `/` on every platform.
@@ -199,6 +223,7 @@ fn configuration(root: &Path, address: SocketAddr) -> String {
         place("seals"),
         place("work"),
         format!("[storage.local_temp]\npath = \"{root}/local\"\nmax_bytes = \"1GB\"\n"),
+        format!("[storage]\nowner_digest_key = {}\n", file("owner")),
         format!("[receipts]\nsigning_key = {}\n", file("receipt")),
         format!(
             "[audit]\nretention_days = 1825\nsealed_key = {}\nseal_signing_key = {}\n",
@@ -238,6 +263,7 @@ fn minimal(root: &Path, address: SocketAddr) -> String {
         place("seals"),
         place("work"),
         format!("[storage.local_temp]\npath = \"{root}/local\"\n"),
+        format!("[storage]\nowner_digest_key = {}\n", file("owner")),
         format!("[receipts]\nsigning_key = {}\n", file("receipt")),
         format!(
             "[audit]\nsealed_key = {}\nseal_signing_key = {}\n",

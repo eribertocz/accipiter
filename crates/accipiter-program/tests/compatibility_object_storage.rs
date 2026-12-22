@@ -138,7 +138,7 @@ impl Run {
         std::fs::create_dir_all(&directory).unwrap();
         let program = inputs.previous_program();
         Replica::start(
-            "0.3.1",
+            compatibility::replica::PREVIOUS,
             &program,
             directory,
             &self.shared(),

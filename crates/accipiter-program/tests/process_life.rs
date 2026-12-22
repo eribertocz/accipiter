@@ -86,8 +86,7 @@ fn adm_10_3_a_stop_answers_the_request_in_progress_then_seals_the_closed_chain()
     let idle = served.send("GET /healthz HTTP/1.1\r\nHost: a\r\n\r\n");
     let mut request = served.send(HEADERS);
     std::thread::sleep(Duration::from_millis(300));
-    let signaled = Stopwatch::start();
-    served.signal();
+    let signaled = served.signal();
     served.wait_for("stopping");
     std::thread::sleep(Duration::from_secs(1));
     assert!(served.refuses(), "a new connection is refused");
@@ -110,14 +109,15 @@ fn adm_10_3_a_request_that_never_ends_is_cancelled_and_a_second_signal_changes_n
     let served = Served::start(&installation);
     let request = served.send(HEADERS);
     std::thread::sleep(Duration::from_millis(300));
-    let signaled = Stopwatch::start();
-    served.signal();
+    let before = Stopwatch::start();
+    let signaled = served.signal();
     served.wait_for("stopping");
     served.signal();
     let ended = served.ended(&signaled);
+    let whole = before.elapsed();
     assert_eq!(answer(request), "", "it is closed without an answer");
     assert_stopped(&ended);
-    assert!(ended.took >= Duration::from_secs(20), "{:?}", ended.took);
+    assert!(whole >= Duration::from_secs(20), "{whole:?}");
     assert_closed(&installation);
 }
 

@@ -229,3 +229,47 @@ fn adm_3_1_an_invalid_model_answers_the_diagnostics_of_menura() {
     );
     assert!(door.data.registry.entries.lock().unwrap().is_empty());
 }
+
+/// One mebibyte.
+const MIB: usize = 1024 * 1024;
+
+#[test]
+fn adm_3_1a_row_14_a_model_of_more_than_ten_mebibytes_in_utf_8_is_too_large() {
+    let door = Harness::start(Mode::Direct);
+    let model = "\u{e9}".repeat(5 * MIB + 1);
+    assert!(model.chars().count() < 10 * MIB);
+    let body = json!({ "model": model }).to_string();
+    let reply = call(&door, "POST", "/v1/admin/models", ADMIN_TOKEN, &body);
+    assert_eq!(reply.status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(reply.code(), "ACC_REC_REQUEST_TOO_LARGE");
+    assert!(door.data.registry.entries.lock().unwrap().is_empty());
+    assert_eq!(
+        records(&door),
+        vec![(
+            "adminRegisterModel".to_owned(),
+            None,
+            Some(error("ACC_REC_REQUEST_TOO_LARGE"))
+        )]
+    );
+}
+
+#[test]
+fn adm_3_1a_row_15_a_model_of_ten_mebibytes_in_a_body_of_twenty_is_validated() {
+    let door = Harness::start(Mode::Direct);
+    let model = "\"".repeat(10 * MIB);
+    let body = json!({ "model": model }).to_string();
+    assert!(body.len() > 20 * MIB);
+    let reply = call(&door, "POST", "/v1/admin/models", ADMIN_TOKEN, &body);
+    assert_eq!(reply.status, StatusCode::CREATED);
+    assert_eq!(door.data.registry.entries.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn adm_3_1a_row_16_a_body_of_twenty_two_mebibytes_is_too_large() {
+    let door = Harness::start(Mode::Direct);
+    let body = format!(r#"{{"model": "{}"}}"#, "m".repeat(22 * MIB));
+    let reply = call(&door, "POST", "/v1/admin/models", ADMIN_TOKEN, &body);
+    assert_eq!(reply.status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(reply.code(), "ACC_REC_REQUEST_TOO_LARGE");
+    assert!(door.data.registry.entries.lock().unwrap().is_empty());
+}

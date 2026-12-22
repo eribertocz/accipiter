@@ -26,6 +26,9 @@ directory = "/run/secrets/accipiter"
 endpoint = "https://127.0.0.1:9"
 region = "us-east-1"
 
+[storage]
+owner_digest_key = "secret:accipiter_owner_digest_key"
+
 [storage.durable]
 url = "file:///var/lib/accipiter/durable"
 max_bytes = "1GB"

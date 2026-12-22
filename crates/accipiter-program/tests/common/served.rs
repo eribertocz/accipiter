@@ -6,6 +6,7 @@ use std::io::{Read as _, Write as _};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use accipiter_core::{Clock as _, MonotonicInstant, SystemClock};
@@ -14,6 +15,13 @@ use super::installation::{Installation, platform};
 
 /// The longest wait for a step that takes a moment.
 const PATIENCE: Duration = Duration::from_secs(30);
+
+/// The longest wait for a start, which launches a worker process to read the time zones: many
+/// seconds on the slowest runners of the platforms.
+const START: Duration = Duration::from_secs(120);
+
+/// Held while a replica starts: starts launched together only slow one another down.
+static STARTING: Mutex<()> = Mutex::new(());
 
 /// The time since an instant, by the clock of the workspace (ENG-4.2).
 pub struct Stopwatch {
@@ -72,6 +80,7 @@ impl Served {
             .stdout(stream("stdout"))
             .stderr(stream("stderr"));
         in_own_group(&mut command);
+        let _turn = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
         let mut served = Self {
             child: command.spawn().expect("the binary runs"),
             address: installation.address,
@@ -91,7 +100,7 @@ impl Served {
         while !self.stream("stdout").contains("\"started\"") {
             let ended = self.child.try_wait().expect("the process is asked");
             assert!(
-                ended.is_none() && since.elapsed() < PATIENCE,
+                ended.is_none() && since.elapsed() < START,
                 "it does not start: {}{}",
                 self.stream("stdout"),
                 self.stream("stderr")
@@ -127,9 +136,12 @@ impl Served {
         TcpStream::connect_timeout(&self.address, Duration::from_secs(2)).is_err()
     }
 
-    /// Sends it the signal that stops it: SIGTERM, or `CTRL_BREAK_EVENT` on Windows.
-    pub fn signal(&self) {
+    /// Sends it the signal that stops it: SIGTERM, or `CTRL_BREAK_EVENT` on Windows. Gives the
+    /// time since it was sent, without that of the program that sends it, which is of seconds on
+    /// Windows.
+    pub fn signal(&self) -> Stopwatch {
         send_stop(self.child.id());
+        Stopwatch::start()
     }
 
     /// Waits until it wrote `message` on standard output.
@@ -141,7 +153,7 @@ impl Served {
         }
     }
 
-    /// Waits for its end after the signal sent at `signaled`.
+    /// Waits for its end after the signal that [`Self::signal`] sent.
     pub fn ended(mut self, signaled: &Stopwatch) -> Ended {
         let status = loop {
             if let Some(status) = self.child.try_wait().expect("the process is asked") {
@@ -163,8 +175,7 @@ impl Served {
 
     /// Stops it with one signal and waits for its end.
     pub fn stop(self) -> Ended {
-        let signaled = Stopwatch::start();
-        self.signal();
+        let signaled = self.signal();
         self.ended(&signaled)
     }
 }

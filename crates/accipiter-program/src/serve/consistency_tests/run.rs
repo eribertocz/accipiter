@@ -271,6 +271,10 @@ impl Run {
                     "accipiter_audit_master_key",
                     "WlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlo\n",
                 ),
+                (
+                    "accipiter_owner_digest_key",
+                    "T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT08\n",
+                ),
                 ("conformance_read", "invented-key\ninvented-secret\n"),
             ],
         );
@@ -295,6 +299,7 @@ impl Run {
              {stores}\n\
              [secrets]\ndirectory = \"secrets\"\n\n\
              [storage.local_temp]\npath = \"{local_temp}\"\nmax_bytes = \"1GB\"\n\n\
+             [storage]\nowner_digest_key = \"secret:accipiter_owner_digest_key\"\n\n\
              [receipts]\nsigning_key = \"secret:accipiter_receipt_key\"\n\n\
              [audit]\nretention_days = 1825\nsealed_key = \"secret:accipiter_audit_master_key\"\n\
              seal_signing_key = \"secret:accipiter_audit_seal_key\"\n\n\

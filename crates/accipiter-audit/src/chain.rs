@@ -176,7 +176,7 @@ mod tests {
     }
 
     #[test]
-    fn aud_3_5_the_key_has_the_chain_and_twenty_digits_of_seq() {
+    fn aud_3_5c_the_key_has_the_chain_and_twenty_digits_of_seq() {
         let key = record_key(&chain_id(), NonZeroU64::new(48_213).unwrap()).unwrap();
         assert_eq!(
             key.as_str(),

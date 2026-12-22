@@ -11,12 +11,18 @@
 # The first job, `changes`, decides which code checks run (CIN-1.5, CIN-1.6). The quick Linux checks
 # (`format`, `lint`, `unsafe`, `size`, `test`) run first; the platforms and the checks against
 # the real servers of TST-3 (`identity-providers`, `object-storage`) start only after they pass.
-# A pull request never runs the platforms; every push to `main` does (CIN-1.7).
+# A pull request never runs the platforms (CIN-1.7).
 #
-# On every push to `main`, `compatibility-results` runs after every other job, whatever their
-# conclusions, and uploads the artifact `compatibility-results`: the conclusion of every job, the
-# versions of the platforms' rows and their test counts. The release builds the compatibility
-# matrix of a tag from that artifact (CIN-5.1, CIN-5.4).
+# A push to `main` runs every check, `coverage` and the platforms at once: the platforms do not
+# wait for the Linux checks, which passed on the head of the pull request and run again beside
+# them (CIN-1.7, CIN-1.13).
+#
+# The release workflow calls this workflow twice on the tag commit, naming the part in the input
+# `part`: `linux` runs every check but the platforms, then `platforms` runs the platforms, so that
+# in the release they start only after the Linux checks passed (CIN-1.7, CIN-4.3). There `compatibility-results` runs after every other job,
+# whatever their conclusions, and uploads the artifact `compatibility-results`: the conclusion of
+# every job, the versions of the platforms' rows and their test counts. The release builds the
+# compatibility matrix of the tag from that artifact (CIN-5.1, CIN-5.4).
 name: ci
 
 on:
@@ -24,6 +30,12 @@ on:
   push:
     branches:
       - main
+  workflow_call:
+    inputs:
+      part:
+        description: The part of the release run, `linux` or `platforms` (CIN-4.3).
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -40,6 +52,7 @@ env:
   # `rust-toolchain.toml`.
   JUST_VERSION: 1.59.0
   CARGO_DENY_VERSION: 0.22.2
+  CARGO_LLVM_COV_VERSION: 0.9.4
 
 defaults:
   run:
@@ -62,6 +75,7 @@ jobs:
       unsafe: ${{ steps.decide.outputs.unsafe }}
       size: ${{ steps.decide.outputs.size }}
       test: ${{ steps.decide.outputs.test }}
+      coverage: ${{ steps.decide.outputs.coverage }}
       dependencies: ${{ steps.decide.outputs.dependencies }}
       dependency-graph: ${{ steps.decide.outputs.dependency-graph }}
       fidelity: ${{ steps.decide.outputs.fidelity }}
@@ -77,6 +91,8 @@ jobs:
           persist-credentials: false
       - name: Decide
         id: decide
+        env:
+          CI_PART: ${{ inputs.part }}
         run: python3 scripts/ci/changes.py
 
   # The quick Linux checks. The platforms and the checks against real servers start only after
@@ -143,12 +159,12 @@ jobs:
           CHECK_LOG_DIRECTORY: ${{ runner.temp }}/check-logs
         run: just "${{ matrix.check }}"
       - name: Count the tests
-        if: needs.changes.outputs[matrix.check] == 'true' && (matrix.check == 'test' && github.event_name == 'push')
+        if: needs.changes.outputs[matrix.check] == 'true' && (matrix.check == 'test' && startsWith(github.ref, 'refs/tags/'))
         run: >-
           python3 scripts/ci/count_tests.py --log "${RUNNER_TEMP}/check-logs/test.log"
           --platform linux-x86-64 --output test-counts
       - name: Upload the test counts
-        if: needs.changes.outputs[matrix.check] == 'true' && (matrix.check == 'test' && github.event_name == 'push')
+        if: needs.changes.outputs[matrix.check] == 'true' && (matrix.check == 'test' && startsWith(github.ref, 'refs/tags/'))
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-counts-linux-x86-64
@@ -219,12 +235,58 @@ jobs:
         if: needs.changes.outputs[matrix.check] == 'true'
         run: just "${{ matrix.check }}"
 
+  # The line coverage of each crate against its floor in `coverage-floors.toml`, on every pull
+  # request that changes code and on every push to `main` (CIN-1.11). `cargo-llvm-cov` builds the
+  # workspace instrumented in a build directory of its own, DuckDB included, so its dependency
+  # cache is its own.
+  coverage:
+    name: coverage
+    needs: changes
+    if: needs.changes.outputs.coverage == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain and its LLVM tools
+        run: |
+          cargo --version
+          rustup component add llvm-tools
+      - name: Cache the tools
+        id: tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/just
+            ~/.cargo/bin/cargo-llvm-cov
+          key: tools-${{ runner.os }}-${{ runner.arch }}-just-${{ env.JUST_VERSION }}-llvm-cov-${{ env.CARGO_LLVM_COV_VERSION }}-${{ hashFiles('rust-toolchain.toml') }}
+      - name: Install just and cargo-llvm-cov
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: cargo install --locked "just@${JUST_VERSION}" "cargo-llvm-cov@${CARGO_LLVM_COV_VERSION}"
+      # The compiled third-party dependencies and the cargo registry, never the crates of the
+      # workspace, keyed by the job, the platform, `rust-toolchain.toml` and `Cargo.lock`. Only
+      # `main` writes the cache; a pull request only reads it (CIN-1.8). The tools are cached apart.
+      - name: Cache the compiled dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: coverage
+          workspaces: . -> target/llvm-cov-target
+          cache-bin: "false"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Run the check
+        run: just coverage
+
   platforms:
     name: platforms (${{ matrix.platform }})
-    needs: [changes, quick]
+    needs: changes
     # A pull request never runs the platforms: every step is skipped and the job ends at once
     # under its own name on a Linux runner, so it takes no macOS or Windows runner. They run on
-    # every push to `main` and in the release workflow (CIN-1.7).
+    # every push to `main`, at once, beside the Linux checks (CIN-1.13), and in the release
+    # workflow, whose second part runs them once the Linux checks passed (CIN-1.7, CIN-4.3). A run whose dependency cache is
+    # cold compiles every dependency, DuckDB included, for `build` and again for `clippy` on
+    # Windows: about 45 minutes there, so the limit leaves room for the tests.
     runs-on: ${{ needs.changes.outputs.platforms == 'true' && matrix.runner || 'ubuntu-24.04' }}
     timeout-minutes: 120
     strategy:
@@ -289,6 +351,13 @@ jobs:
       - name: Build
         if: needs.changes.outputs.platforms == 'true'
         run: cargo build --locked
+      # Once the build succeeded, the dependency cache is saved at the end of the job even when
+      # a later step fails, so that the next run does not start cold again: `rust-cache` saves
+      # when the job succeeds or when `CACHE_ON_FAILURE` is `true`. It still saves only on
+      # `main` (CIN-1.8).
+      - name: Keep the dependency cache of a successful build
+        if: needs.changes.outputs.platforms == 'true'
+        run: echo "CACHE_ON_FAILURE=true" >> "$GITHUB_ENV"
       # The lints of `just lint` on Windows too, where the one module with `unsafe` code is
       # compiled (ENG-3.1, ENG-3.3); the Linux job never compiles it.
       - name: Lint
@@ -300,18 +369,20 @@ jobs:
         run: |
           "$(command -v python3 || command -v python)" scripts/ci/fetch_upstream.py
       # The output is kept so that the tests can be counted; `pipefail` keeps the test's status.
+      # `--no-fail-fast` runs every test binary after one fails, so one run lists every failure; the
+      # step still fails.
       - name: Test
         if: needs.changes.outputs.platforms == 'true'
         run: |
           mkdir -p test-logs
-          cargo test --locked --all-targets 2>&1 | tee test-logs/test.log
+          cargo test --locked --all-targets --no-fail-fast 2>&1 | tee test-logs/test.log
       - name: Count the tests
-        if: needs.changes.outputs.platforms == 'true' && (github.event_name == 'push')
+        if: needs.changes.outputs.platforms == 'true' && startsWith(github.ref, 'refs/tags/')
         run: >-
           "$(command -v python3 || command -v python)" scripts/ci/count_tests.py
           --log test-logs/test.log --platform "${{ matrix.platform }}" --output test-counts
       - name: Upload the test counts
-        if: needs.changes.outputs.platforms == 'true' && (github.event_name == 'push')
+        if: needs.changes.outputs.platforms == 'true' && startsWith(github.ref, 'refs/tags/')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-counts-${{ matrix.platform }}
@@ -483,8 +554,8 @@ jobs:
   # conclusions of the jobs of this run through the REST API.
   compatibility-results:
     name: compatibility-results
-    needs: [quick, checks, platforms, identity-providers, object-storage]
-    if: always() && github.event_name == 'push'
+    needs: [quick, checks, coverage, platforms, identity-providers, object-storage]
+    if: always() && inputs.part == 'platforms'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

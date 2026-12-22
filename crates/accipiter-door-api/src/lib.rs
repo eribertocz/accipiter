@@ -41,6 +41,19 @@
 //! result that fails after data was sent is cut without the marker and its connection aborted
 //! (API-3.7); a result whose receipt `GET /v1/receipts/{id}` does not give is invalid too
 //! (API-4.4).
+//!
+//! Every route of the door has the `operationId` that `doors/api/openapi.yaml` gives it, which the
+//! audit log records as the action of an administration request (API-8, AUD-3.5a):
+//!
+//! ```
+//! use accipiter_door_api::routes::ROUTES;
+//!
+//! let register = ROUTES
+//!     .iter()
+//!     .find(|route| route.operation() == "adminRegisterModel")
+//!     .unwrap();
+//! assert_eq!(register.path().as_str(), "/v1/admin/models");
+//! ```
 
 #![forbid(unsafe_code)]
 
