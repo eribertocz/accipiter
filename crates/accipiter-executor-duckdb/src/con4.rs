@@ -1,6 +1,8 @@
 //! Reading the texts of Menura CON-4 exactly: decimals, dates, times, timestamps and UUIDs.
 //! Nothing here goes through a binary float or reads a session setting (Menura EXE-2.1).
 
+use accipiter_contracts::calendar::parse_date;
+
 /// Microseconds in one day.
 const DAY_MICROSECONDS: i64 = 86_400_000_000;
 
@@ -34,17 +36,7 @@ pub fn decimal(text: &str, precision: u8, scale: u8) -> Option<i128> {
 /// The days since 1970-01-01 of the date `YYYY-MM-DD` of the proleptic Gregorian calendar.
 #[must_use]
 pub fn date(text: &str) -> Option<i32> {
-    let bytes = text.as_bytes();
-    if bytes.len() != 10 || bytes.get(4) != Some(&b'-') || bytes.get(7) != Some(&b'-') {
-        return None;
-    }
-    let year = number(text.get(0..4)?)?;
-    let month = number(text.get(5..7)?)?;
-    let day = number(text.get(8..10)?)?;
-    if !(1..=12).contains(&month) || day < 1 || day > month_days(year, month) {
-        return None;
-    }
-    i32::try_from(days_from_civil(year, month, day)).ok()
+    i32::try_from(parse_date(text)?).ok()
 }
 
 /// The microseconds since midnight of the time `HH:MM:SS[.f]`. A fraction of more than six
@@ -124,30 +116,6 @@ fn number(text: &str) -> Option<i64> {
     } else {
         None
     }
-}
-
-const fn is_leap(year: i64) -> bool {
-    (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
-}
-
-const fn month_days(year: i64, month: i64) -> i64 {
-    match month {
-        2 if is_leap(year) => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
-    }
-}
-
-/// The days since 1970-01-01 of a date of the proleptic Gregorian calendar.
-const fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    let year = if month <= 2 { year - 1 } else { year };
-    let era = year.div_euclid(400);
-    let year_of_era = year - era * 400;
-    let shifted_month = (month + 9) % 12;
-    let day_of_year = (153 * shifted_month + 2) / 5 + day - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    era * 146_097 + day_of_era - 719_468
 }
 
 #[cfg(test)]

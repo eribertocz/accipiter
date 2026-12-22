@@ -7,13 +7,12 @@
 //! difference above that issuer's `clock_tolerance_seconds` (IDN-3.8) is reported; the program
 //! raises the alarm. Nothing here stops the start-up.
 
+use accipiter_contracts::calendar::{NANOSECONDS_PER_SECOND, SECONDS_PER_DAY, days_from_civil};
 use accipiter_ports::{Clock, IssuerId};
 
 use crate::configuration::IdentitySettings;
 use crate::fetching::{FetchLimits, HttpsTransport};
 use crate::keys::discovery::KeyLocation;
-
-const NANOSECONDS_PER_SECOND: i128 = 1_000_000_000;
 
 /// An issuer whose clock differs from that of the replica by more than its tolerance.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -80,8 +79,9 @@ fn imf_fixdate(text: &str) -> Option<i128> {
     if !(1..=31).contains(&day) || hour > 23 || minute > 59 || second > 60 {
         return None;
     }
-    let seconds = days_from_civil(year, month, day) * 86_400 + hour * 3600 + minute * 60 + second;
-    Some(i128::from(seconds) * NANOSECONDS_PER_SECOND)
+    let days = days_from_civil(i128::from(year), i128::from(month), i128::from(day));
+    let seconds = days * SECONDS_PER_DAY + i128::from(hour * 3600 + minute * 60 + second);
+    Some(seconds * NANOSECONDS_PER_SECOND)
 }
 
 fn digits(text: &str) -> Option<i64> {
@@ -89,18 +89,6 @@ fn digits(text: &str) -> Option<i64> {
         return None;
     }
     text.parse().ok()
-}
-
-/// The days from 1970-01-01 to the date, in the proleptic Gregorian calendar (H. Hinnant,
-/// `days_from_civil`).
-fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    let year = if month <= 2 { year - 1 } else { year };
-    let era = year.div_euclid(400);
-    let year_of_era = year.rem_euclid(400);
-    let shifted_month = if month > 2 { month - 3 } else { month + 9 };
-    let day_of_year = (153 * shifted_month + 2) / 5 + day - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    era * 146_097 + day_of_era - 719_468
 }
 
 #[cfg(test)]

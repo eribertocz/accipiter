@@ -1,6 +1,7 @@
 //! The lines of a valid token: the identity, the dropped scopes and the security context
 //! (IDN-5.1, IDN-6.3, IDN-7.6, IDN-13.4).
 
+use accipiter_contracts::calendar::{FractionDigits, NANOSECONDS_PER_SECOND, date_time_text};
 use accipiter_contracts::canonical::canonical_json;
 use accipiter_core::{DroppedScope, Identity, SecurityEvent, UserType, ValidatedIdentity};
 use serde_json::{Value, json};
@@ -8,9 +9,6 @@ use serde_json::{Value, json};
 /// How a dropped scope that is not a scope of the service is shown: its text is part of the
 /// token (IDN-1.7, IDN-13.4).
 const FOREIGN_SCOPE: &str = "<foreign>";
-
-const NANOSECONDS_PER_SECOND: i128 = 1_000_000_000;
-const SECONDS_PER_DAY: i128 = 86_400;
 
 /// The three lines that follow the checks of a valid token.
 pub fn identity_lines(validated: &ValidatedIdentity) -> String {
@@ -76,39 +74,15 @@ fn security_context(identity: &Identity) -> Value {
     })
 }
 
-/// The civil date of `days` since 1970-01-01, in the proleptic Gregorian calendar.
-fn civil(days: i128) -> (i128, i128, i128) {
-    let shifted = days + 719_468;
-    let era = shifted.div_euclid(146_097);
-    let day_of_era = shifted.rem_euclid(146_097);
-    let year_of_era =
-        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let month_index = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * month_index + 2) / 5 + 1;
-    let month = if month_index < 10 {
-        month_index + 3
-    } else {
-        month_index - 9
-    };
-    let year = year_of_era + era * 400 + i128::from(month <= 2);
-    (year, month, day)
-}
-
 /// `unix_nanoseconds` as an RFC 3339 date-time in UTC, with the fraction of a second only when
 /// it is not zero, without trailing zeros.
 pub fn rfc3339(unix_nanoseconds: i128) -> String {
-    let seconds = unix_nanoseconds.div_euclid(NANOSECONDS_PER_SECOND);
-    let fraction = unix_nanoseconds.rem_euclid(NANOSECONDS_PER_SECOND);
-    let (year, month, day) = civil(seconds.div_euclid(SECONDS_PER_DAY));
-    let time = seconds.rem_euclid(SECONDS_PER_DAY);
-    let (hour, minute, second) = (time / 3600, time / 60 % 60, time % 60);
-    let mut text = format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}");
-    if fraction != 0 {
-        let digits = format!("{fraction:09}");
-        text.push('.');
-        text.push_str(digits.trim_end_matches('0'));
-    }
+    let mut text = if unix_nanoseconds.rem_euclid(NANOSECONDS_PER_SECOND) == 0 {
+        date_time_text(unix_nanoseconds, FractionDigits::None)
+    } else {
+        let written = date_time_text(unix_nanoseconds, FractionDigits::Nanoseconds);
+        written.trim_end_matches('0').to_owned()
+    };
     text.push('Z');
     text
 }
