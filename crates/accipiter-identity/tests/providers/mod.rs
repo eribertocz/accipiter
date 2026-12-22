@@ -17,10 +17,11 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
+use accipiter_contracts::base64;
 use accipiter_identity::{
     ClientSecret, DevelopmentMode, Environment, FetchLimits, FetchedKeySource, FormPost,
     HttpsResponse, HttpsTransport, HyperTransport, IdentitySettings, Introspector, JwtValidator,
-    RawIdentitySection, TransportFailure, base64url,
+    RawIdentitySection, TransportFailure,
 };
 use accipiter_ports::{
     AccessToken, Clock, IdentityRejection, IssuerId, MonotonicInstant, ProofContext, TestClock,
@@ -261,7 +262,7 @@ impl Harness {
 /// The parts of a compact JWS, decoded: header and claims.
 pub fn decoded(token: &str) -> (Value, Value) {
     let mut parts = token.split('.');
-    let mut part = || serde_json::from_slice(&base64url::decode(parts.next().unwrap()).unwrap());
+    let mut part = || serde_json::from_slice(&base64::decode_url(parts.next().unwrap()).unwrap());
     (part().unwrap(), part().unwrap())
 }
 

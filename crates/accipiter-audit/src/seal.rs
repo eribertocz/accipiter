@@ -12,7 +12,6 @@
 //! past `audit.seal_max_delay_seconds` without a stored seal,
 //! the audit log answers `ACC_AUD_UNAVAILABLE` and is not ready (AUD-7.4, AUD-1.2).
 
-mod base64;
 mod document;
 mod heads;
 mod key;
@@ -23,7 +22,6 @@ mod settings;
 mod state;
 mod watch;
 
-pub(crate) use base64::decode as decode_base64;
 pub(crate) use document::{
     PREFIX as SEALS, number_of, read, seal_key, seals_prefix, timestamp_key, timestamp_of,
 };

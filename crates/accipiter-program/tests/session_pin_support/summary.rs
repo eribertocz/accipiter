@@ -14,7 +14,7 @@ use crate::session_pin_support::{analyst, block_on};
 pub fn decoded(compact: &str) -> (Value, Value) {
     let part = |index: usize| {
         let text = compact.split('.').nth(index).unwrap();
-        let bytes = accipiter_identity::base64url::decode(text).unwrap();
+        let bytes = accipiter_contracts::base64::decode_url(text).unwrap();
         serde_json::from_slice::<Value>(&bytes).unwrap()
     };
     (part(0), part(1))

@@ -5,9 +5,10 @@
 
 mod common;
 
+use accipiter_contracts::base64;
 use accipiter_identity::{
     ConfigurationProblem, DevelopmentIssuer, DevelopmentMode, Environment, IdentitySettings,
-    JwtValidator, StaticKeySource, base64url,
+    JwtValidator, StaticKeySource,
 };
 use accipiter_ports::{
     AccessToken, DevelopmentTokenIssuer, DevelopmentTokenRequest, IdentityRejection, Scope,
@@ -51,7 +52,7 @@ fn issued(body: &str, seed: u64) -> (JwtValidator<impl accipiter_identity::KeySo
 
 fn part(token: &str, index: usize) -> Value {
     let text = token.split('.').nth(index).unwrap();
-    serde_json::from_slice(&base64url::decode(text).unwrap()).unwrap()
+    serde_json::from_slice(&base64::decode_url(text).unwrap()).unwrap()
 }
 
 #[test]

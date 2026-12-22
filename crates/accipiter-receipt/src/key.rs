@@ -6,7 +6,7 @@ use std::fmt;
 use aws_lc_rs::digest::{SHA256, digest};
 use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 
-use crate::base64url;
+use accipiter_contracts::base64;
 
 /// The key does not read as an Ed25519 private key in PKCS#8 (OPS-4.1a). It carries nothing of
 /// the key (ENG-3.10).
@@ -37,7 +37,7 @@ impl ReceiptKey {
     /// [`KeyRejected`] when `pkcs8` is not an Ed25519 private key.
     pub fn from_pkcs8(pkcs8: &[u8]) -> Result<Self, KeyRejected> {
         let pair = Ed25519KeyPair::from_pkcs8(pkcs8).map_err(|_| KeyRejected)?;
-        let x = base64url::encode(pair.public_key().as_ref());
+        let x = base64::encode_url(pair.public_key().as_ref());
         let kid = thumbprint(&x);
         Ok(Self { pair, x, kid })
     }
@@ -73,7 +73,7 @@ impl fmt::Debug for ReceiptKey {
 /// is `x`: the hash of `{"crv":"Ed25519","kty":"OKP","x":"<x>"}` (RFC 8037, appendix A.3).
 pub(crate) fn thumbprint(x: &str) -> String {
     let members = format!(r#"{{"crv":"Ed25519","kty":"OKP","x":"{x}"}}"#);
-    base64url::encode(digest(&SHA256, members.as_bytes()).as_ref())
+    base64::encode_url(digest(&SHA256, members.as_bytes()).as_ref())
 }
 
 #[cfg(test)]

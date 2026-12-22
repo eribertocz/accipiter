@@ -7,11 +7,11 @@
 
 use std::collections::BTreeMap;
 
+use accipiter_contracts::base64;
 use accipiter_contracts::canonical::canonical_json;
 use accipiter_ports::{ConditionalWrite, ObjectKey, ObjectStore, UtcTimestamp};
 use serde_json::{Map, Value};
 
-use crate::base64url;
 use crate::error::ReceiptError;
 use crate::time::{is_utc_microseconds, utc_microseconds};
 
@@ -25,7 +25,7 @@ const THUMBPRINT_LENGTH: usize = 43;
 /// the 43 symbols of 32 bytes (RCP-4.6b).
 #[must_use]
 pub fn is_thumbprint(kid: &str) -> bool {
-    kid.len() == THUMBPRINT_LENGTH && base64url::decode(kid).is_some_and(|bytes| bytes.len() == 32)
+    kid.len() == THUMBPRINT_LENGTH && base64::decode_url(kid).is_some_and(|bytes| bytes.len() == 32)
 }
 
 /// The revocation of the key `kid` from an instant (RCP-4.6a).
@@ -172,5 +172,24 @@ mod tests {
         assert_eq!(Revocation::parse(&other, &bytes), None);
         assert!(is_revocation(&key, &bytes) && !is_revocation(&other, &bytes));
         assert_eq!(Revocation::new("not-a-kid", from), None);
+    }
+
+    #[test]
+    fn rcp_6_2a_decoding_reverses_encoding_and_refuses_any_other_text() {
+        use accipiter_contracts::base64::{decode_url as decode, encode_url as encode};
+        let is_text = base64::has_url_form;
+        for bytes in ["", "f", "fo", "foo", "foob", "fooba", "foobar"] {
+            assert_eq!(
+                decode(&encode(bytes.as_bytes())),
+                Some(bytes.as_bytes().to_vec())
+            );
+        }
+        assert_eq!(decode("-_8"), Some(vec![0xfb, 0xff]));
+        for text in ["Zh", "Zm9", "Zm9vY", "Zm9v=", "Zm+v", "Zm/v"] {
+            assert_eq!(decode(text), None, "{text}");
+        }
+        assert!(is_text("Zh"));
+        assert!(!is_text("Zm9vY"));
+        assert!(!is_text("Zm9v="));
     }
 }

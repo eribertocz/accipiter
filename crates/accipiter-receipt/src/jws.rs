@@ -1,12 +1,12 @@
 //! The compact serialization of a JWS (RFC 7515, section 7.1) over a receipt (RCP-4.1) and over
 //! a session summary (RCP-6.8a).
 
+use accipiter_contracts::base64;
 use accipiter_contracts::canonical::{canonical_json, to_canonical_json};
 use accipiter_contracts::documents::receipt::Receipt;
 use accipiter_contracts::{SignedReceipt, SignedSessionSummary};
 use serde_json::{Map, Value};
 
-use crate::base64url;
 use crate::error::ReceiptError;
 use crate::key::ReceiptKey;
 
@@ -50,9 +50,31 @@ pub(crate) fn sign_summary(
 fn compact(typ: &str, payload: &str, key: &ReceiptKey) -> Result<String, ReceiptError> {
     let signing_input = format!(
         "{}.{}",
-        base64url::encode(header(key, typ)?.as_bytes()),
-        base64url::encode(payload.as_bytes())
+        base64::encode_url(header(key, typ)?.as_bytes()),
+        base64::encode_url(payload.as_bytes())
     );
-    let signature = base64url::encode(&key.sign(signing_input.as_bytes()));
+    let signature = base64::encode_url(&key.sign(signing_input.as_bytes()));
     Ok(format!("{signing_input}.{signature}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use accipiter_contracts::base64::encode_url as encode;
+
+    #[test]
+    fn rcp_4_1_the_vectors_of_rfc_4648_without_padding() {
+        let vectors = [
+            ("", ""),
+            ("f", "Zg"),
+            ("fo", "Zm8"),
+            ("foo", "Zm9v"),
+            ("foob", "Zm9vYg"),
+            ("fooba", "Zm9vYmE"),
+            ("foobar", "Zm9vYmFy"),
+        ];
+        for (bytes, text) in vectors {
+            assert_eq!(encode(bytes.as_bytes()), text);
+        }
+        assert_eq!(encode(&[0xfb, 0xff]), "-_8");
+    }
 }

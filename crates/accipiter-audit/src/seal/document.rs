@@ -5,12 +5,12 @@ use std::num::NonZeroU64;
 
 use serde_json::{Map, Value, json};
 
+use accipiter_contracts::base64::{self, Encoding};
 use accipiter_contracts::canonical::canonical_json;
 use accipiter_contracts::documents::audit_seal::AuditSeal;
 use accipiter_contracts::read_value;
 use accipiter_ports::{AuditError, ObjectKey, UtcTimestamp};
 
-use super::base64;
 use super::key::SealKey;
 use crate::time::record_time;
 
@@ -115,7 +115,7 @@ pub(crate) fn write(seal: &NewSeal<'_>, key: &SealKey) -> Result<Vec<u8>, AuditE
     document.insert("chains".to_owned(), Value::Array(chains));
     document.insert("kid".to_owned(), json!(key.kid()));
     let unsigned = canonical(&document)?;
-    let signature = base64::encode(&key.sign(unsigned.as_bytes()));
+    let signature = base64::encode(&key.sign(unsigned.as_bytes()), Encoding::StandardPadded);
     document.insert("signature".to_owned(), json!(signature));
     Ok(canonical(&document)?.into_bytes())
 }
@@ -177,5 +177,39 @@ mod tests {
                 "{other}"
             );
         }
+    }
+
+    #[test]
+    fn aud_7_1a_the_vectors_of_rfc_4648_with_padding() {
+        let (encode, decode) = (
+            |bytes: &[u8]| base64::encode(bytes, Encoding::StandardPadded),
+            |text: &str| base64::decode(text, Encoding::StandardPadded),
+        );
+        let vectors = [
+            ("", ""),
+            ("f", "Zg=="),
+            ("fo", "Zm8="),
+            ("foo", "Zm9v"),
+            ("foob", "Zm9vYg=="),
+            ("fooba", "Zm9vYmE="),
+            ("foobar", "Zm9vYmFy"),
+        ];
+        for (input, expected) in vectors {
+            assert_eq!(encode(input.as_bytes()), expected);
+        }
+        assert_eq!(encode(&[0xfb, 0xff]), "+/8=");
+        for (input, expected) in vectors {
+            assert_eq!(decode(expected).unwrap(), input.as_bytes());
+            let url = base64::encode_url(input.as_bytes());
+            assert_eq!(url, expected.trim_end_matches('='));
+            assert_eq!(base64::decode_url(&url).unwrap(), input.as_bytes());
+        }
+        assert_eq!(base64::encode_url(&[0xfb, 0xff]), "-_8");
+        assert_eq!(base64::decode_url("-_8").unwrap(), [0xfb, 0xff]);
+        for invalid in ["Zg=", "Zg", "Z===", "Zm9v!"] {
+            assert_eq!(decode(invalid), None, "{invalid}");
+        }
+        assert_eq!(base64::decode_url("+/8"), None);
+        assert_eq!(base64::decode_url("Zg=="), None);
     }
 }

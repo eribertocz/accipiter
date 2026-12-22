@@ -17,7 +17,7 @@ mod session_pin_support;
 use std::fs;
 use std::path::PathBuf;
 
-use accipiter_identity::base64url;
+use accipiter_contracts::base64;
 use isolation_support::exchanges::{Answer, Call};
 use isolation_support::{Profile, Replica, question};
 use serde_json::{Value, json};
@@ -87,9 +87,10 @@ fn routes_by_identifier() -> Vec<Route> {
 /// `ticket` with another `jti`: a ticket of the same shape that was never issued.
 fn absent_ticket(ticket: &str) -> String {
     let parts: Vec<&str> = ticket.split('.').collect();
-    let mut payload: Value = serde_json::from_slice(&base64url::decode(parts[1]).unwrap()).unwrap();
+    let mut payload: Value =
+        serde_json::from_slice(&base64::decode_url(parts[1]).unwrap()).unwrap();
     payload["jti"] = json!(ABSENT_ID);
-    let payload = base64url::encode(&serde_json::to_vec(&payload).unwrap());
+    let payload = base64::encode_url(&serde_json::to_vec(&payload).unwrap());
     format!("{}.{payload}.{}", parts[0], parts[2])
 }
 

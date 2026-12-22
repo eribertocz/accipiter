@@ -2,6 +2,7 @@
 //! header, its key, its signature and its payload, in that order, then whether the key was in
 //! force for it and the notices that apply.
 
+use accipiter_contracts::base64;
 use accipiter_contracts::documents::receipt::Receipt;
 use accipiter_contracts::{Nullable, read_str};
 use accipiter_ports::{
@@ -10,7 +11,6 @@ use accipiter_ports::{
 use aws_lc_rs::signature::{ED25519, UnparsedPublicKey};
 use serde_json::{Map, Value};
 
-use crate::base64url;
 use crate::jws::{ALGORITHM, RECEIPT_TYPE};
 use crate::published::{PublishedKey, PublishedKeys};
 use crate::time::parse_rfc3339;
@@ -34,7 +34,7 @@ impl<'a> CompactReceipt<'a> {
         let shaped = parts.next().is_none()
             && [header, payload, signature]
                 .iter()
-                .all(|part| base64url::is_text(part));
+                .all(|part| base64::has_url_form(part));
         shaped.then_some(Self {
             header,
             payload,
@@ -45,13 +45,13 @@ impl<'a> CompactReceipt<'a> {
     /// The payload, when it is a JSON object (RCP-6.4a).
     #[must_use]
     pub fn payload(&self) -> Option<Map<String, Value>> {
-        serde_json::from_slice(&base64url::decode(self.payload)?).ok()
+        serde_json::from_slice(&base64::decode_url(self.payload)?).ok()
     }
 
     /// The `kid` of a header that is that of RCP-4.1: exactly `alg = "EdDSA"`,
     /// `typ = "accipiter-receipt+jws"` and a `kid`.
     fn kid(&self) -> Option<String> {
-        let bytes = base64url::decode(self.header)?;
+        let bytes = base64::decode_url(self.header)?;
         let header: Map<String, Value> = serde_json::from_slice(&bytes).ok()?;
         let text = |name: &str| header.get(name).and_then(Value::as_str);
         let valid = header.len() == 3
@@ -63,7 +63,7 @@ impl<'a> CompactReceipt<'a> {
     /// Whether the signature verifies with `key` over the header and the payload as they were
     /// sent.
     fn is_signed_by(&self, key: &PublishedKey) -> bool {
-        let Some(signature) = base64url::decode(self.signature) else {
+        let Some(signature) = base64::decode_url(self.signature) else {
             return false;
         };
         let signing_input = format!("{}.{}", self.header, self.payload);
@@ -74,7 +74,7 @@ impl<'a> CompactReceipt<'a> {
 
     /// The payload, when it validates against `contracts/receipt.md` and its instants read.
     fn receipt(&self) -> Option<(Receipt, UtcTimestamp)> {
-        let bytes = base64url::decode(self.payload)?;
+        let bytes = base64::decode_url(self.payload)?;
         let receipt: Receipt = read_str(std::str::from_utf8(&bytes).ok()?).ok()?;
         let delivered_at = parse_rfc3339(receipt.delivered_at.as_str())?;
         Some((receipt, delivered_at))

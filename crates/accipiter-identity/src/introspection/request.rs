@@ -3,10 +3,9 @@
 
 use std::fmt;
 
-use crate::fetching::FormPost;
+use accipiter_contracts::base64::{Encoding, encode};
 
-/// The standard alphabet of RFC 4648, table 1, used by HTTP Basic (RFC 7617).
-const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+use crate::fetching::FormPost;
 
 /// The upper-case hexadecimal digits of a percent-encoded byte.
 const HEXADECIMAL: &[u8; 16] = b"0123456789ABCDEF";
@@ -41,7 +40,10 @@ impl BasicAuthorization {
     /// (RFC 6749, section 2.3.1, which RFC 7662 uses).
     pub(crate) fn new(client_id: &str, secret: &ClientSecret) -> Self {
         let pair = format!("{}:{}", form_value(client_id), form_value(&secret.0));
-        Self(format!("Basic {}", base64(pair.as_bytes())))
+        Self(format!(
+            "Basic {}",
+            encode(pair.as_bytes(), Encoding::StandardPadded)
+        ))
     }
 }
 
@@ -84,29 +86,6 @@ fn form_value(text: &str) -> String {
     encoded
 }
 
-/// `bytes` in base64 with padding (RFC 4648, section 4).
-fn base64(bytes: &[u8]) -> String {
-    let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let first = chunk.first().copied().unwrap_or(0);
-        let second = chunk.get(1).copied().unwrap_or(0);
-        let third = chunk.get(2).copied().unwrap_or(0);
-        let sextets = [
-            first >> 2,
-            ((first & 0x03) << 4) | (second >> 4),
-            ((second & 0x0f) << 2) | (third >> 6),
-            third & 0x3f,
-        ];
-        for (index, sextet) in sextets.iter().enumerate() {
-            match ALPHABET.get(usize::from(*sextet)) {
-                Some(symbol) if index <= chunk.len() => text.push(char::from(*symbol)),
-                _ => text.push('='),
-            }
-        }
-    }
-    text
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -123,9 +102,9 @@ mod tests {
             ("foobar", "Zm9vYmFy"),
         ];
         for (input, output) in vectors {
-            assert_eq!(base64(input.as_bytes()), output);
+            assert_eq!(encode(input.as_bytes(), Encoding::StandardPadded), output);
         }
-        assert_eq!(base64(&[0xfb, 0xff]), "+/8=");
+        assert_eq!(encode(&[0xfb, 0xff], Encoding::StandardPadded), "+/8=");
     }
 
     #[test]
@@ -140,7 +119,10 @@ mod tests {
         let authorization = BasicAuthorization::new("accipiter", &secret);
         assert_eq!(
             authorization.0,
-            format!("Basic {}", base64(b"accipiter:s3cr%3At"))
+            format!(
+                "Basic {}",
+                encode(b"accipiter:s3cr%3At", Encoding::StandardPadded)
+            )
         );
         assert_eq!(format!("{secret:?}"), "ClientSecret { .. }");
         assert_eq!(format!("{authorization:?}"), "BasicAuthorization { .. }");

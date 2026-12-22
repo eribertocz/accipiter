@@ -43,7 +43,6 @@
 
 mod arrow_rows;
 mod arrow_stream;
-mod base64url;
 mod error;
 pub mod fingerprint;
 mod issuer;

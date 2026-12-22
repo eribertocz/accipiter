@@ -13,9 +13,9 @@ use accipiter_ports::{
 use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 use serde_json::{Map, Value, json};
 
-use crate::base64url;
 use crate::configuration::{DEVELOPMENT_ID, DEVELOPMENT_ISSUER, IdentitySettings};
 use crate::keys::{KeySet, KeySource, KeysUnavailable};
+use accipiter_contracts::base64;
 
 /// The `kid` of the key of the test issuer (IDN-12.8).
 const KEY_ID: &str = "dev";
@@ -62,7 +62,7 @@ impl DevelopmentIssuer {
             .map_err(|_| DevelopmentIssueFailed)?;
         let key_pair =
             Ed25519KeyPair::from_seed_unchecked(&seed).map_err(|_| DevelopmentIssueFailed)?;
-        let public_key = base64url::encode(key_pair.public_key().as_ref());
+        let public_key = base64::encode_url(key_pair.public_key().as_ref());
         let document =
             json!({"keys": [{"kty": "OKP", "crv": "Ed25519", "kid": KEY_ID, "x": public_key}]});
         let keys = KeySet::from_json(document.to_string().as_bytes())
@@ -143,12 +143,12 @@ impl DevelopmentTokenIssuer for DevelopmentIssuer {
         let claims = self.claims(request, now, &uuid_v4(randomness)?);
         let encode = |value: &Value| {
             canonical_json(value)
-                .map(|text| base64url::encode(text.as_bytes()))
+                .map(|text| base64::encode_url(text.as_bytes()))
                 .map_err(|_| DevelopmentIssueFailed)
         };
         let signing_input = format!("{}.{}", encode(&header)?, encode(&claims)?);
         let signature = self.key_pair.sign(signing_input.as_bytes());
-        let token = format!("{signing_input}.{}", base64url::encode(signature.as_ref()));
+        let token = format!("{signing_input}.{}", base64::encode_url(signature.as_ref()));
         Ok(DevelopmentToken {
             access_token: AccessToken::new(token),
             expires_in_seconds: request.lifetime_seconds,

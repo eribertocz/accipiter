@@ -4,8 +4,8 @@
 #
 # The first floors are the values measured on the commit that adds the check, rounded down; a
 # crate with no line yet counts as fully covered. The crates whose code runs only on another
-# platform or only in another job have none: `accipiter-windows-acl`, `accipiter-conformance` and
-# `accipiter-benchmarks`. The eight core crates of CIN-1.11 have a floor of at least 75.
+# platform or only in another job have none: `accipiter-windows-acl` and `accipiter-conformance`.
+# The eight core crates of CIN-1.11 have a floor of at least 75.
 #
 # A floor is raised by the pull request that raises its crate's coverage by a whole point or more.
 # This file belongs to the maintainer (CODEOWNERS): a floor is lowered only with the maintainer's
@@ -13,17 +13,11 @@
 
 [floors]
 "accipiter-audit" = 92
-"accipiter-cache" = 100
-"accipiter-catalog" = 100
 "accipiter-contracts" = 96
 "accipiter-core" = 97
 "accipiter-door-api" = 91
-"accipiter-door-mcp" = 100
-"accipiter-door-sql" = 100
-"accipiter-executor-clickhouse" = 100
 "accipiter-executor-duckdb" = 94
 "accipiter-identity" = 94
-"accipiter-jobs" = 100
 "accipiter-limits" = 99
 "accipiter-ports" = 94
 "accipiter-program" = 79

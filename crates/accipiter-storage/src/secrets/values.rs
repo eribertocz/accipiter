@@ -5,8 +5,8 @@ use std::fmt;
 
 use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 
-use super::base64::{Encoding, decode};
 use super::pem;
+use accipiter_contracts::base64::{Encoding, decode};
 
 /// Overwrites `bytes` with zeros, in a way the compiler does not remove.
 fn wipe(bytes: &mut [u8]) {

@@ -2,10 +2,10 @@
 //! `/.well-known/accipiter-receipt-keys` serves it (RCP-4.3, RCP-4.6a), from a file or from the
 //! durable place.
 
+use accipiter_contracts::base64;
 use accipiter_ports::{ObjectStore, UtcTimestamp};
 use serde_json::{Map, Value};
 
-use crate::base64url;
 use crate::error::ReceiptError;
 use crate::jws::ALGORITHM;
 use crate::key::thumbprint;
@@ -36,7 +36,7 @@ impl PublishedKey {
             && text("alg") == Some(ALGORITHM);
         let x = text("x")?;
         let kid = text("kid")?;
-        let public_key = base64url::decode(x)?;
+        let public_key = base64::decode_url(x)?;
         let instant = |name: &str| text(name).and_then(parse_rfc3339);
         let signs_from = instant("accipiter_signs_from")?;
         let revoked_from = match jwk.get("accipiter_revoked_from") {

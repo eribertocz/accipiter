@@ -7,10 +7,10 @@
 
 use std::sync::{Mutex, PoisonError};
 
+use accipiter_contracts::base64::{self, Encoding};
 use accipiter_ports::{ConditionalWrite, ObjectKey, ObjectStore};
 use serde_json::Value;
 
-use crate::seal::decode_base64;
 use crate::sealing::{self, PeriodKey, Sealing};
 
 /// The first segment of the key of every stored period key (AUD-5.2a).
@@ -102,7 +102,11 @@ pub(crate) fn is_stored(period: &str, bytes: &[u8]) -> bool {
         return false;
     };
     let text = |name: &str| document.get(name).and_then(Value::as_str);
-    let encoded = |name: &str| text(name).and_then(decode_base64).is_some();
+    let encoded = |name: &str| {
+        text(name)
+            .and_then(|text| base64::decode(text, Encoding::StandardPadded))
+            .is_some()
+    };
     text("period") == Some(period) && encoded("nonce") && encoded("wrapped")
 }
 

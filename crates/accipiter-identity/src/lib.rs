@@ -41,7 +41,6 @@
 #![forbid(unsafe_code)]
 
 mod algorithm;
-pub mod base64url;
 mod clock_check;
 mod compared_issuers;
 mod configuration;

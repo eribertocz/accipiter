@@ -6,7 +6,6 @@
 //! TEC-1.7). Each use reads its file into one typed value; no value appears in `Debug`, `Display`
 //! or an error, and the bytes read are overwritten once parsed (OPS-4.2, ENG-3.10).
 
-mod base64;
 mod error;
 mod pem;
 mod permissions;

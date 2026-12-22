@@ -9,10 +9,10 @@ use std::fmt;
 use aws_lc_rs::signature::{ED25519, UnparsedPublicKey};
 use serde_json::{Map, Value, json};
 
+use accipiter_contracts::base64;
 use accipiter_contracts::canonical::canonical_json;
 use accipiter_ports::{ObjectKey, ObjectStore, StoreError};
 
-use super::base64;
 use super::key::SealKey;
 use crate::chain::sha256_reference;
 
