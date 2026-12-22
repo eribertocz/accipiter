@@ -137,3 +137,4 @@ new decision supersedes it.
 | 0119 | [How verification reports seal copies and time stamps](0119-seal-copy-and-time-stamp-reports.md) | Specification author (technical decision, FLU-11.1), 2026-12-21 | AUD-7.8, AUD-8.3a, AUD-8.4a, OPS-2.12 |
 | 0120 | [Accipiter 0.6.0 is delivered under the contract C6 1.0](0120-delivery-under-c6.md) | Maintainer and specification author, 2026-12-22 | ADM-10, CIN-4.2, CIN-4.3, CIN-4.5, CIN-4.7, CIN-4.8, CIN-4.9, CIN-4.10, RDM-2, RDM-5 |
 | 0121 | [A version that reviews the whole product before 1.0.0](0121-total-review-before-1-0-0.md) | Maintainer, 2026-12-22 | RDM-2, RDM-3.4 |
+| 0122 | [Accipiter serves the Apache Ossie REST API, after 1.0.0](0122-ossie-rest-api.md) | Maintainer, 2026-12-22 | RDM-7 |

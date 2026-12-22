@@ -157,6 +157,7 @@ What each version needs from them:
 | 1.x | Signing keys in a hardware security module or a key service (OPS-4.4) | — |
 | 1.x | Shared state server, if per-replica limits are not enough (OPS-3.4) | The maintainer's decision |
 | 1.x | mTLS | — |
+| No version yet | The Apache Ossie REST API over the registered models, off by default: first reading and validating, later writing (decision 0122) | Ossie: an official release that includes the API; for writing, also a client that needs it |
 | No version yet | Ontology questions: a question over a model's map of concepts and relationships, which Menura lowers to an ordinary query; Accipiter executes it under every existing rule and offers it through the doors (decision 0110) | The three conditions of decision 0110; the maintainer's decision |
 
 The applications that use Accipiter (Ceyx, Nucifraga, a connector for Power BI) have their own
