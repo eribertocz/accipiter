@@ -8,7 +8,7 @@ on a schedule. Branch protection makes the blocking checks required.
 
 ## Depends on
 
-[`standards.md`](standards.md), [`technology.md`](technology.md), [`testing.md`](testing.md), [`conformance-suite.md`](conformance-suite.md), [`development-workflow.md`](development-workflow.md), [`../roadmap.md`](../roadmap.md) (RDM-3, RDM-5).
+[`standards.md`](standards.md), [`technology.md`](technology.md), [`testing.md`](testing.md), [`conformance-suite.md`](conformance-suite.md), [`development-workflow.md`](development-workflow.md), [`../roadmap.md`](../roadmap.md) (RDM-3, RDM-5), [`../behavior/admin/delivery.md`](../behavior/admin/delivery.md) (ADM-10).
 
 ## CIN-1 On every pull request and every push to `main`
 
@@ -82,17 +82,26 @@ The start times are staggered with the other modules of the platform, so that no
 ## CIN-4 Releasing a version
 
 - **CIN-4.1.** **Only the maintainer releases.** A version is born when the maintainer creates the tag `vX.Y.Z` on a commit of `main` (FLU-2). No workflow creates tags, and agents are denied that command (FLU-5.2).
-- **CIN-4.2.** **Conditions.** Before tagging: every gate of the version green on that commit (RDM-3); the version's coverage scope closed (RDM-3.2); the dependencies of RDM-5 published; the release notes written, with every contract change (CON-1.5, RDM-8.10); and the roadmap row and coverage scope of the version listing exactly what ships (RDM-8.11). A patch version is tagged only under RDM-8.6.
+- **CIN-4.2.** **Conditions.** Before tagging: every gate of the version green on that commit (RDM-3); the version's coverage scope closed (RDM-3.2); the dependencies of RDM-5 published; the release notes written, with every contract change (CON-1.5, RDM-8.10); the roadmap row and coverage scope of the version listing exactly what ships (RDM-8.11); the dry run of the delivery green on that commit (CIN-4.9); and every commitment to `ornis` kept or its delay already said (CIN-4.10). A patch version is tagged only under RDM-8.6.
 - **CIN-4.3.** **What the release workflow does,** triggered by the tag, without agents:
   1. it checks that the tag points to a commit of `main` whose push run is green (CIN-1.13), and that it matches the version in `Cargo.toml`; it runs every check of `ci.yml` and the `platforms` jobs on that commit (CIN-1.7); if any fails, it publishes nothing;
-  2. it builds the binary for the four platforms of TEC-1.5, reproducibly, with `--locked`;
-  3. it generates the bill of materials (CycloneDX) of each binary;
-  4. it generates a signed provenance attestation for each binary and each bill of materials (GitHub artifact attestations);
-  5. it attaches to the release: binaries, SHA-256 sums, bills of materials, every contract schema, `openapi.yaml`, the traceability table (TST-1.4) and the compatibility matrix (CIN-5).
+  2. it builds the binaries for the four platforms of TEC-1.5, reproducibly, with `--locked`;
+  3. it assembles and signs the delivery files of CIN-4.8, each with its own provenance;
+  4. it runs `ornis-delivery check` on them (CIN-4.9);
+  5. it attaches to the release: the delivery files and their signatures, every contract schema, `openapi.yaml`, the traceability table (TST-1.4) and the compatibility matrix (CIN-5).
 - **CIN-4.4.** If any step fails, nothing partial is attached: the release stays without artifacts and is corrected with a new patch version. A published tag is never moved or reused.
-- **CIN-4.5.** **Verification by whoever installs.** The documentation of each release explains how to check the provenance of a binary with GitHub's tool and its SHA-256 sum.
+- **CIN-4.5.** **Verification by whoever installs.** The documentation of each release explains how to check a file with `ornis-delivery check`, with its Sigstore bundle, and with its SHA-256 sum.
 - **CIN-4.6.** **Installation guide.** From 0.4.0, the repository holds `docs/installation.md`, kept true for the version on `main` and checked against it before each tag (CIN-4.2). It explains, in order: downloading a release and verifying it (pointing to `docs/verify-a-release.md`, CIN-4.5); the smallest configuration that starts a replica (ADM-2.1, ADM-2.2), with every secret named and none written in it; starting the server; checking it with `GET /healthz` and `GET /readyz` (API-9.1, API-9.2); upgrading from the previous minor version, replica by replica, with both versions running at once (ADM-8.3); and uninstalling, naming what stays behind in the places the operator owns (OPS-2). For clients, it states the base address `https://<host>:<port>/v1/` (API-1.2), that `/v1` never breaks an existing client, and that before 1.0.0 the contracts may change between minor versions, each change listed in the release notes (CON-1.5): a client declares the minor versions it was tested with. The guide invents no behavior: each step cites the rule it relies on.
-- **CIN-4.7.** **Container image (from 0.5.0).** The release workflow (CIN-4.3) also publishes one official container image per release for the Linux platforms of TEC-1.5, built from the same release binaries, never rebuilt. The image holds only the binaries and what they need to run, runs as an unprivileged user with a read-only root file system, and is signed and carries its software bill of materials and provenance like the binaries. `docs/installation.md` explains how to verify and run it.
+- **CIN-4.7.** **Container image (from 0.6.0).** Every release publishes one official container image for `linux-x86-64`, built from the binaries of its archive, byte for byte, never rebuilt. It holds only the binaries and what they need to run, authorities for TLS included; runs as an unprivileged user with a read-only root file system; declares its places as volumes; and by default runs `serve` with `/etc/accipiter/accipiter.toml`, with `probe` (ADM-10.2) as its health check. It is attached as an OCI archive and pushed to `ghcr.io/eribertocz/accipiter` under the tag `<version>`, with the same digest, only after CIN-4.9 passes. `docs/installation.md` explains how to verify and run it.
+- **CIN-4.8.** **The delivery files (from 0.6.0).** A release is a delivery of kind `service` under the contract C6 1.0 of `ornis` (`spec/delivery/` of `ornis`, `DLV-2` to `DLV-5`), which decides names, contents and forms:
+  1. one archive per platform of TEC-1.5, with `accipiter`, `accipiter-worker`, `LICENSE` and `NOTICES` at its root. `NOTICES` holds the license text of every third-party component compiled into the binaries, DuckDB and what it embeds included, generated from the locked dependencies;
+  2. one CycloneDX bill of materials per archive, which describes both binaries and every component, each with an SPDX license;
+  3. the image of CIN-4.7, the release sheet and the checksums file, which replaces `SHA256SUMS`;
+  4. one Sigstore bundle per file, `<file>.sigstore.json`, with SLSA provenance whose only subject is that file, signed without a key by the release workflow on the tag.
+
+  The Linux binaries need the GNU C library 2.34 or earlier and, besides its own libraries, no other; the Windows ones need no library that Windows does not bring; the macOS ones run on macOS 14. The release sheet is generated and holds only what is true of the version: a function that the version does not offer is `null` or is not declared. It declares `stopped_copy` as its backup method, with `accipiter backup verify` (ADM-10.9). The same commit gives byte-identical files, the bundles excepted.
+- **CIN-4.9.** **The delivery check.** Before anything is published, the release workflow runs `ornis-delivery check` of the newest release of `ornis` that supports the declared contract, pinned by version and hash, on the signed files; any finding stops the release (CIN-4.4). A **dry run** builds the same files by the same scripts, without signing or publishing, and runs the same check: it passes only when the sole findings are those of the missing signatures. It runs on every pull request that changes a script or workflow of the release or the version, and on demand on `main`.
+- **CIN-4.10.** **Commitments to `ornis`.** Each thing promised to `ornis` on #348 with a version has an open issue in that version from the day it is promised. Before every tag, the specification author reads all of #348 and compares each promise with what ships. One that will not be met is said there, with its new version and date, before the tag, never after; the version is not tagged until then.
 
 ## CIN-5 Compatibility matrix
 
