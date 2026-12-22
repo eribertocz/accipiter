@@ -42,6 +42,12 @@ impl<'a> CompactReceipt<'a> {
         })
     }
 
+    /// The payload, when it is a JSON object (RCP-6.4a).
+    #[must_use]
+    pub fn payload(&self) -> Option<Map<String, Value>> {
+        serde_json::from_slice(&base64url::decode(self.payload)?).ok()
+    }
+
     /// The `kid` of a header that is that of RCP-4.1: exactly `alg = "EdDSA"`,
     /// `typ = "accipiter-receipt+jws"` and a `kid`.
     fn kid(&self) -> Option<String> {
