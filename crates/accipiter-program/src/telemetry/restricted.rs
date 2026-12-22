@@ -1,21 +1,22 @@
 //! The restricted technical log: the internal detail of an error, apart from the general
 //! stream (OPS-5.3, ERR-1.6).
 //!
-//! In 0.3.0 it is written to standard error, one JSON object per line with exactly the members
-//! `time`, `request_id`, `code` and `detail`, in that order. `time` is an RFC 3339 date-time in
+//! It is written to standard error, one JSON object per line with exactly the members
+//! `time`, `request_id`, `code` and `detail`, in that order, then those of every line of `serve`:
+//! `timestamp`, equal to `time`, `level`, `error`, and `message`, equal to `code` (ADM-10.4).
+//! `time` is an RFC 3339 date-time in
 //! UTC read from the injected clock (ENG-4.2). An entry is a `tracing` event of the target
-//! [`RESTRICTED_TARGET`](accipiter_contracts::telemetry::RESTRICTED_TARGET); it is never exported through OTLP. The lines of IDN-11.9 keep their own
-//! form: they are not written here.
+//! [`RESTRICTED_TARGET`](accipiter_contracts::telemetry::RESTRICTED_TARGET); it is never exported through OTLP. The lines of IDN-11.9 are not
+//! written here.
 
 use std::io::Write;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use accipiter_contracts::codes::ErrorCode;
-use accipiter_core::{Clock, RequestId};
-use serde_json::Value;
-
 use super::fields::Fields;
 use super::time::rfc3339;
+use crate::process_log::{LineLevel, common_members, quoted};
+use accipiter_contracts::codes::ErrorCode;
+use accipiter_core::{Clock, RequestId};
 
 /// One entry: the request, the code of the registry, and the internal detail.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,13 +57,13 @@ impl std::fmt::Debug for RestrictedLog {
 
 /// The line of `entry` written at `unix_nanoseconds`.
 pub fn line(entry: &RestrictedEntry, unix_nanoseconds: i128) -> String {
-    let text = |text: &str| Value::String(text.to_owned()).to_string();
     format!(
-        "{{\"time\":{},\"request_id\":{},\"code\":{},\"detail\":{}}}\n",
-        text(&rfc3339(unix_nanoseconds)),
-        text(&entry.request_id.to_string()),
-        text(entry.code.text()),
-        text(&entry.detail),
+        "{{\"time\":{},\"request_id\":{},\"code\":{},\"detail\":{},{}}}\n",
+        quoted(&rfc3339(unix_nanoseconds)),
+        quoted(&entry.request_id.to_string()),
+        quoted(entry.code.text()),
+        quoted(&entry.detail),
+        common_members(unix_nanoseconds, LineLevel::Error, entry.code.text()),
     )
 }
 

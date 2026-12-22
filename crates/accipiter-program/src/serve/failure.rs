@@ -23,8 +23,6 @@ pub enum ServeFailure {
     Runtime,
     /// The stop signal cannot be awaited: its handler cannot be installed.
     Signal,
-    /// The door stopped serving by itself.
-    DoorStopped,
     /// The exporters of the telemetry cannot be built (OPS-5.1).
     Telemetry,
     /// The secrets directory may be read by another user (OPS-4.1).
@@ -79,7 +77,6 @@ impl ServeFailure {
             Self::Randomness => "ACC_INTERNAL: the randomness failed\n",
             Self::Runtime => "ACC_INTERNAL: cannot start the runtime\n",
             Self::Signal => "ACC_INTERNAL: cannot wait for the stop signal\n",
-            Self::DoorStopped => "ACC_INTERNAL: the door stopped\n",
             Self::Telemetry => "ACC_INTERNAL: cannot start the telemetry export\n",
             Self::SecretsPermissions => {
                 "ACC_OPS_SECRETS_PERMISSIONS: The secrets store has unsafe permissions.\n"

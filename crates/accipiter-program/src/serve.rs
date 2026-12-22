@@ -11,8 +11,8 @@
 //! components of the request path (ENG-2.2), among them the first adoption of the publication
 //! and the periodic read of the pointer (SES-6.1, SES-6.2), the forwarding of the audit log
 //! (AUD-8.6), the record of the changes of the issuers (AUD-3.6), the read of the list of time zones from a worker process (SES-3.3) and the sealer
-//! of the audit log (AUD-7.1), and the door. On the stop signal the door stops, then the audit
-//! log writes the final record of its chain and the last seal (AUD-6.4).
+//! of the audit log (AUD-7.1), and the door. On a stop signal the replica stops in
+//! order ([`stop`], ADM-10.3).
 
 mod audit;
 mod clock;
@@ -24,59 +24,80 @@ pub mod keys;
 pub mod publication;
 mod secrets;
 pub mod sessions;
+pub mod stop;
 mod time_zones;
 mod timestamps;
 mod tls;
 pub mod verify;
 
-use std::future::{Future, poll_fn};
+use std::cell::Cell;
 use std::path::PathBuf;
-use std::pin::pin;
 use std::sync::Arc;
-use std::task::Poll;
 
 use accipiter_core::{
-    Components, DevelopmentTokenIssuer, RequestPath, SystemClock, SystemRandomness, TokenValidator,
+    Clock, Components, DevelopmentTokenIssuer, RequestPath, SystemClock, SystemRandomness,
+    TokenValidator,
 };
-use accipiter_door_api::ApiDoor;
 use accipiter_identity::{
     ComparedIssuers, DevelopmentIssuer, DevelopmentMode, FetchedKeySource, HyperTransport,
     IdentitySettings, Introspector, JwtValidator,
 };
 
+use accipiter_ports::MonotonicInstant;
 use accipiter_session::Publications;
 use accipiter_storage::secrets::SecretReader;
 
 use crate::Outcome;
 use crate::configuration::{Configuration, load, reference_schema};
 use crate::events::StandardErrorSink;
+use crate::process_log::{LineLevel, ProcessLog, STARTED, STOPPED, STOPPING};
 use crate::telemetry::{EXCHANGE_TIME, ExportFailure, OtlpEndpoint, Telemetry};
 pub use failure::ServeFailure;
+use stop::{Serving, StopSignals};
 
 /// The warning written to standard error at every start in development mode (IDN-12.4).
-const DEVELOPMENT_WARNING: &str = "WARNING: development mode: the test issuer accepts tokens from POST /dev/token; never use it in production\n";
+const DEVELOPMENT_WARNING: &str = "WARNING: development mode: the test issuer accepts tokens from POST /dev/token; never use it in production";
 
-/// Runs `accipiter serve` with the configuration `files` until SIGINT (Ctrl-C on Windows).
+/// Runs `accipiter serve` with the configuration `files` until a stop signal (ADM-10.3).
 ///
-/// An invalid configuration prints its report and exits 1, with nothing listening (ADM-2.11).
-/// Once listening, nothing is written on standard output (API-2.2). Everything the components
-/// emit goes through the telemetry of the program (OPS-5.1); what is queued is exported when
-/// `serve` stops.
+/// Everything it writes is JSON lines (ADM-10.4): `started`, `stopping` and `stopped` on standard
+/// output. An invalid configuration gives its report and the status 1, with nothing listening
+/// (ADM-2.11). Everything the components emit goes through the telemetry of the program
+/// (OPS-5.1); what is queued is exported when `serve` stops.
 pub fn run(files: &[PathBuf]) -> Outcome {
-    let configuration = match load(files, &reference_schema().schema) {
-        Ok(configuration) => configuration,
-        Err(report) => return Outcome::new(report.text(), 1),
-    };
-    let served = telemetry(configuration.telemetry.as_ref()).and_then(|telemetry| {
-        let served = tracing::dispatcher::with_default(telemetry.dispatch(), || {
-            serve_until_signal(configuration)
-        });
-        telemetry.shutdown();
-        served
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
+    let log = ProcessLog::new(Arc::clone(&clock));
+    log.take_panics();
+    match serve_files(files, &log, &clock) {
+        Ok(()) => {
+            log.life(STOPPED);
+            Outcome::new(String::new(), 0)
+        }
+        Err(report) => Outcome::new(log.report(&report), 1),
+    }
+}
+
+/// Serves the configuration `files` until a stop signal, writing its steps to `log`.
+///
+/// # Errors
+///
+/// The report of the failure: that of an invalid configuration, or the line of the start-up.
+fn serve_files(files: &[PathBuf], log: &ProcessLog, clock: &Arc<dyn Clock>) -> Result<(), String> {
+    let configuration = load(files, &reference_schema().schema).map_err(|report| report.text())?;
+    let telemetry = telemetry(configuration.telemetry.as_ref()).map_err(ServeFailure::line)?;
+    let served = tracing::dispatcher::with_default(telemetry.dispatch(), || {
+        serve_until_signal(configuration, log, clock)
     });
     match served {
-        Ok(()) => Outcome::new(String::new(), 0),
-        Err(failure) => Outcome::new(failure.line(), 1),
+        Ok(signaled_at) => {
+            let elapsed = clock.now_monotonic().duration_since(signaled_at);
+            telemetry.shutdown_within(stop::TOTAL.saturating_sub(elapsed));
+            Ok(())
+        }
+        Err(failure) => {
+            telemetry.shutdown();
+            Err(failure.line())
+        }
     }
 }
 
@@ -96,37 +117,58 @@ fn telemetry(endpoint: Option<&OtlpEndpoint>) -> Result<Telemetry, ServeFailure>
     })
 }
 
-/// Serves on a runtime of its own until SIGINT (Ctrl-C on Windows). The worker binary is
-/// checked first (OPS-1.1); the first publication is adopted before the door starts, and the
-/// pointer is read again every `sessions.publication_poll_seconds` (SES-6.1, SES-6.2).
-fn serve_until_signal(configuration: Configuration) -> Result<(), ServeFailure> {
+/// Serves on a runtime of its own until a stop signal, which it listens for first, and returns
+/// when it arrived. The worker binary is checked before anything starts (OPS-1.1); the first
+/// publication is adopted before the door starts, and the pointer is read again every
+/// `sessions.publication_poll_seconds` (SES-6.1, SES-6.2).
+fn serve_until_signal(
+    configuration: Configuration,
+    log: &ProcessLog,
+    clock: &Arc<dyn Clock>,
+) -> Result<MonotonicInstant, ServeFailure> {
     let main = std::env::current_exe().map_err(|_| ServeFailure::WorkerMissing)?;
     let worker = data::worker_program(&main)?;
     let dispatch = tracing::dispatcher::get_default(Clone::clone);
-    runtime(&dispatch).and_then(|runtime| {
-        runtime.block_on(async {
-            let secrets = SecretReader::declared(configuration.secrets_directory.as_deref())
-                .map_err(|error| secrets::failure(&error))?;
-            let clock = Arc::new(SystemClock::new());
-            let catalog = publication::open_catalog(&configuration.mergus, &secrets, clock)?;
-            let adoption = publication::AdoptionSource {
-                catalog,
-                environment: configuration.mergus.environment.clone(),
-                interval: configuration.mergus.poll_interval,
-            };
-            let publications = Arc::new(Publications::new());
-            let (door, sealer) =
-                start_serving(configuration, publications, Some(adoption), worker).await?;
-            let stopped = until_stopped(door, async {
-                tokio::signal::ctrl_c()
-                    .await
-                    .map_err(|_| ServeFailure::Signal)
-            })
-            .await;
-            let _ = sealer.shutdown().await;
-            stopped
-        })
-    })
+    let runtime = runtime(&dispatch)?;
+    let signaled_at = Cell::new(clock.now_monotonic());
+    let served = runtime.block_on(async {
+        let mut signals = StopSignals::listen()?;
+        let stopping = async {
+            signals.received().await;
+            signaled_at.set(clock.now_monotonic());
+            log.life(STOPPING);
+        };
+        let starting = Box::pin(start_adopting(configuration, worker));
+        let served = stop::run_replica(starting, stopping, || log.life(STARTED)).await;
+        // The signals are listened for until here, so that a second one changes nothing.
+        drop(signals);
+        served
+    });
+    // What still runs is past its time (ADM-10.3): the program does not wait for it.
+    runtime.shutdown_background();
+    served.map(|()| signaled_at.get())
+}
+
+/// [`start_serving`] with the publications adopted from the Mergus catalog of `configuration`
+/// (SES-6.2).
+///
+/// # Errors
+///
+/// As [`start_serving`], and [`ServeFailure`] when the credentials of the catalog cannot be read.
+async fn start_adopting(
+    configuration: Configuration,
+    worker: PathBuf,
+) -> Result<Serving, ServeFailure> {
+    let secrets = SecretReader::declared(configuration.secrets_directory.as_deref())
+        .map_err(|error| secrets::failure(&error))?;
+    let clock = Arc::new(SystemClock::new());
+    let adoption = publication::AdoptionSource {
+        catalog: publication::open_catalog(&configuration.mergus, &secrets, clock)?,
+        environment: configuration.mergus.environment.clone(),
+        interval: configuration.mergus.poll_interval,
+    };
+    let publications = Arc::new(Publications::new());
+    start_serving(configuration, publications, Some(adoption), worker).await
 }
 
 /// The runtime of `serve`: several threads, so that a request that waits for an issuer holds
@@ -152,7 +194,7 @@ fn runtime(dispatch: &tracing::Dispatch) -> Result<tokio::runtime::Runtime, Serv
 
 /// Builds the real components over the places and the publication offered `publications`,
 /// adopting from `adoption` when there is one (SES-6.2), with the worker binary `worker`, and
-/// starts the door, which it returns with the sealer of the audit log. In development mode it
+/// starts the door, which it returns with what its stop closes. In development mode it
 /// first writes the warning of IDN-12.4 on standard error. The places are kept for as long as
 /// the program runs (OPS-1.2: nothing irreplaceable is on the replica).
 ///
@@ -165,7 +207,7 @@ pub async fn start_serving(
     publications: Arc<Publications>,
     adoption: Option<publication::AdoptionSource>,
     worker: PathBuf,
-) -> Result<data::Serving, ServeFailure> {
+) -> Result<Serving, ServeFailure> {
     let Configuration {
         identity,
         door,
@@ -178,7 +220,8 @@ pub async fn start_serving(
         ..
     } = configuration;
     if identity.development_mode() == DevelopmentMode::Enabled {
-        eprint!("{DEVELOPMENT_WARNING}");
+        ProcessLog::new(Arc::new(SystemClock::new()))
+            .error_stream(LineLevel::Warn, DEVELOPMENT_WARNING);
     }
     let secrets = SecretReader::declared(secrets_directory.as_deref())
         .map_err(|error| secrets::failure(&error))?;
@@ -244,37 +287,9 @@ fn components(
         clock: Arc::new(SystemClock::new()),
         randomness,
         validator,
-        events: Arc::new(StandardErrorSink),
+        events: Arc::new(StandardErrorSink::new(Arc::new(SystemClock::new()))),
         development,
     })
-}
-
-/// Serves `door`, if it listens, until `shutdown` completes; then the listener is closed.
-/// Turned off, nothing listens and only `shutdown` is awaited (API-1.4).
-///
-/// # Errors
-///
-/// The error of `shutdown` when the stop signal cannot be awaited, and
-/// [`ServeFailure::DoorStopped`] when the door stops serving by itself (API-2.2).
-pub async fn until_stopped(
-    door: Option<ApiDoor>,
-    shutdown: impl Future<Output = Result<(), ServeFailure>>,
-) -> Result<(), ServeFailure> {
-    let mut shutdown = pin!(shutdown);
-    let Some(door) = door else {
-        return shutdown.await;
-    };
-    let mut serving = pin!(door.serve());
-    poll_fn(|context| {
-        if let Poll::Ready(stopped) = shutdown.as_mut().poll(context) {
-            return Poll::Ready(stopped);
-        }
-        match serving.as_mut().poll(context) {
-            Poll::Ready(()) => Poll::Ready(Err(ServeFailure::DoorStopped)),
-            Poll::Pending => Poll::Pending,
-        }
-    })
-    .await
 }
 
 #[cfg(test)]

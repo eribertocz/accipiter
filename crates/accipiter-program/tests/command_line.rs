@@ -5,7 +5,7 @@
 #[cfg(test)]
 mod common;
 
-use common::run;
+use common::{messages_of, run};
 
 const COMMANDS: &str =
     "commands: serve, check, identity explain, audit verify, receipt verify, admin\n";
@@ -175,7 +175,7 @@ fn adm_2_13_unexpected_argument_of_check_is_a_usage_error() {
 fn adm_2_12_serve_and_identity_explain_are_available_in_0_2_0() {
     let serve = run(&["serve"]);
     assert_eq!(
-        serve.stdout,
+        messages_of(&serve.stdout),
         "-: -: no configuration file (ADM-2.10)\nACC_ADM_CONFIG_INVALID\n"
     );
     assert_eq!(serve.status, 1);

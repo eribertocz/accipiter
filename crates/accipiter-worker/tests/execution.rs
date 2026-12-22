@@ -234,6 +234,30 @@ fn exd_6_2_the_time_limit_also_holds_in_the_main_process() {
 }
 
 #[test]
+fn adm_10_3_a_stopped_pool_cancels_its_query_and_starts_no_process() {
+    let (pool, _) = pool("stopped", 2, 100);
+    let pool = std::sync::Arc::new(pool);
+    let running = {
+        let pool = std::sync::Arc::clone(&pool);
+        let plan = simple(LONG_QUERY, &[("n", bigint(), false)]);
+        std::thread::spawn(move || run(&pool, &plan))
+    };
+    std::thread::sleep(Duration::from_millis(300));
+    pool.stop();
+    assert!(!pool.has_ready_worker());
+    assert_eq!(pool.process_ids(), Vec::<u32>::new());
+    assert_eq!(
+        running.join().unwrap().unwrap_err(),
+        ExecutionError::Cancelled
+    );
+    let later = run(
+        &pool,
+        &simple("SELECT 1::BIGINT AS n", &[("n", bigint(), false)]),
+    );
+    assert_eq!(later.unwrap_err(), ExecutionError::WorkerLost);
+}
+
+#[test]
 fn exd_6_3_cancelling_interrupts_the_query_in_the_engine() {
     let (pool, _) = pool("cancel", 1, 100);
     let before = pool.process_ids();

@@ -6,6 +6,7 @@
 )]
 
 pub mod installation;
+pub mod served;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -154,6 +155,34 @@ pub fn run_program(
             .code()
             .expect("the binary exits with a status"),
     }
+}
+
+/// The objects of `stream`, a stream of `serve`, each with the three members every line has
+/// (ADM-10.4).
+pub fn lines(stream: &str) -> Vec<serde_json::Value> {
+    let lines: Vec<serde_json::Value> = stream
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap_or_else(|_| panic!("not JSON: {line}")))
+        .collect();
+    for line in &lines {
+        let timestamp = line["timestamp"].as_str().expect("it has its time");
+        assert!(timestamp.ends_with('Z'), "{line}");
+        assert!(accipiter_core::parse_instant(timestamp).is_some(), "{line}");
+        let level = line["level"].as_str().expect("it has its level");
+        assert!(["error", "warn", "info", "debug", "trace"].contains(&level));
+        assert!(line["message"].is_string(), "{line}");
+    }
+    lines
+}
+
+/// The messages of the lines of `stream`, a stream of `serve`, one per line (ADM-10.4).
+pub fn messages_of(stream: &str) -> String {
+    let mut messages = String::new();
+    for line in lines(stream) {
+        messages.push_str(line["message"].as_str().unwrap_or_default());
+        messages.push('\n');
+    }
+    messages
 }
 
 /// A fresh, empty directory that is removed when dropped.

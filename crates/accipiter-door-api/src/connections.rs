@@ -1,5 +1,6 @@
 //! Accepting connections: at most [`MAXIMUM_CONNECTIONS`] open at once, and a pause after a
-//! failure to accept (API-2.12).
+//! failure to accept (API-2.12). A stop closes the listener, lets the open connections end, and
+//! closes those left after its grace period (ADM-10.3).
 
 use std::future::Future;
 use std::io;
@@ -9,10 +10,12 @@ use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, watch};
+
+use crate::activity::first_of;
 
 /// The largest number of connections the door holds open at once (API-2.12) **[Default]**.
-pub(crate) const MAXIMUM_CONNECTIONS: usize = 4096;
+pub(crate) const MAXIMUM_CONNECTIONS: u32 = 4096;
 
 /// The pause after a failure to accept a connection, before the next accept (API-2.12)
 /// **[Default]**.
@@ -40,20 +43,73 @@ impl Listener for TcpListener {
     }
 }
 
+/// What the door does with its open connections (ADM-10.3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Phase {
+    /// It serves them.
+    Serving,
+    /// It ends each one once its requests in progress are answered.
+    Finishing,
+    /// It closes them.
+    Closing,
+}
+
+/// The phase of the door, as each connection reads it.
+#[derive(Clone)]
+pub(crate) struct Phases(watch::Receiver<Phase>);
+
+impl Phases {
+    /// Ends once the door reached `phase`. The end of the door is the end of every phase.
+    pub(crate) async fn reached(&self, phase: Phase) {
+        let _ = self.0.clone().wait_for(|current| *current >= phase).await;
+    }
+}
+
+/// Serves the connections of `listener`, at most `maximum` at once, until `stop` ends; then
+/// closes `listener`, gives the open connections up to `grace` to end, and closes the rest
+/// (ADM-10.3). `serve` serves one connection and follows the phases it is given. It returns
+/// when no connection is open.
+pub(crate) async fn serve_connections<L, F, S>(
+    listener: L,
+    maximum: u32,
+    serve: F,
+    stop: impl Future<Output = ()>,
+    grace: Duration,
+) where
+    L: Listener + Sync,
+    F: Fn(L::Stream, SocketAddr, Phases) -> S + Send,
+    S: Future<Output = ()> + Send + 'static,
+{
+    let open = Arc::new(Semaphore::new(maximum as usize));
+    let (phase, phases) = watch::channel(Phase::Serving);
+    let phases = Phases(phases);
+    let accepting = accept_connections(&listener, &open, move |stream, peer| {
+        serve(stream, peer, phases.clone())
+    });
+    first_of(stop, accepting).await;
+    drop(listener);
+    phase.send_replace(Phase::Finishing);
+    // Every place of the count is free once no connection is open.
+    let ended = tokio::time::timeout(grace, open.acquire_many(maximum)).await;
+    if ended.is_err() {
+        phase.send_replace(Phase::Closing);
+        let _ = open.acquire_many(maximum).await;
+    }
+}
+
 /// Accepts the connections of `listener` and serves each one in its own task with `serve`.
 ///
-/// While `maximum` connections are open, it accepts none until one of them closes. A failure to
+/// While no place of `open` is free, it accepts none until a connection closes. A failure to
 /// accept does not stop it: it accepts again after [`ACCEPT_PAUSE`]. It returns only if its
 /// count of open connections is closed, which never happens.
-pub(crate) async fn accept_connections<L, F, S>(listener: &L, maximum: usize, serve: F)
+async fn accept_connections<L, F, S>(listener: &L, open: &Arc<Semaphore>, serve: F)
 where
     L: Listener + Sync,
     F: Fn(L::Stream, SocketAddr) -> S + Send,
     S: Future<Output = ()> + Send + 'static,
 {
-    let open = Arc::new(Semaphore::new(maximum));
     loop {
-        let Ok(place) = Arc::clone(&open).acquire_owned().await else {
+        let Ok(place) = Arc::clone(open).acquire_owned().await else {
             return;
         };
         match listener.accept().await {
@@ -98,13 +154,14 @@ mod tests {
     }
 
     impl Door {
-        fn open(maximum: usize) -> Self {
+        fn open(maximum: u32) -> Self {
             let (connections, queue) = mpsc::unbounded_channel();
             let accepted = Arc::new(AtomicUsize::new(0));
             let counted = Arc::clone(&accepted);
             tokio::spawn(async move {
                 let listener = Queued(Mutex::new(queue));
-                accept_connections(&listener, maximum, |mut stream, _| {
+                let open = Arc::new(Semaphore::new(maximum as usize));
+                accept_connections(&listener, &open, |mut stream, _| {
                     counted.fetch_add(1, Ordering::SeqCst);
                     async move {
                         let mut buffer = [0_u8; 64];
@@ -157,18 +214,61 @@ mod tests {
     fn api_2_12_the_next_connection_waits_until_one_of_4096_closes() {
         paused().block_on(async {
             let door = Door::open(MAXIMUM_CONNECTIONS);
-            let mut clients: Vec<_> = (0..MAXIMUM_CONNECTIONS).map(|_| door.connect()).collect();
+            let maximum = MAXIMUM_CONNECTIONS as usize;
+            let mut clients: Vec<_> = (0..maximum).map(|_| door.connect()).collect();
             let mut waiting = door.connect();
             sleep(Duration::from_secs(1)).await;
-            assert_eq!(door.accepted(), MAXIMUM_CONNECTIONS);
+            assert_eq!(door.accepted(), maximum);
             assert!(answers(&mut clients[0]).await);
-            assert!(answers(&mut clients[MAXIMUM_CONNECTIONS - 1]).await);
+            assert!(answers(&mut clients[maximum - 1]).await);
             sleep(Duration::from_secs(60)).await;
-            assert_eq!(door.accepted(), MAXIMUM_CONNECTIONS);
+            assert_eq!(door.accepted(), maximum);
             drop(clients.swap_remove(7));
             assert!(answers(&mut waiting).await);
-            assert_eq!(door.accepted(), MAXIMUM_CONNECTIONS + 1);
+            assert_eq!(door.accepted(), maximum + 1);
             assert!(answers(&mut clients[7]).await);
+        });
+    }
+
+    /// Serves two connections, one that ends when the door finishes and one that never does,
+    /// stops after a second and returns when the door ended.
+    #[test]
+    fn adm_10_3_a_stop_waits_for_the_connections_then_closes_the_rest() {
+        paused().block_on(async {
+            let (connections, queue) = mpsc::unbounded_channel();
+            let listener = Queued(Mutex::new(queue));
+            let mut clients = Vec::new();
+            for _ in 0..2 {
+                let (client, server) = duplex(64);
+                connections.send(Ok(server)).unwrap();
+                clients.push(client);
+            }
+            let served = AtomicUsize::new(0);
+            let serve = |stream: DuplexStream, _, phases: Phases| {
+                let last = served.fetch_add(1, Ordering::SeqCst) == 1;
+                async move {
+                    let phase = if last {
+                        Phase::Closing
+                    } else {
+                        Phase::Finishing
+                    };
+                    phases.reached(phase).await;
+                    drop(stream);
+                }
+            };
+            let stop = sleep(Duration::from_secs(1));
+            let grace = Duration::from_secs(20);
+            let mut serving = std::pin::pin!(serve_connections(listener, 8, serve, stop, grace));
+            let before = tokio::time::timeout(Duration::from_millis(20_900), serving.as_mut());
+            assert!(before.await.is_err());
+            let after = tokio::time::timeout(Duration::from_millis(200), serving);
+            assert!(after.await.is_ok());
+            assert_eq!(served.load(Ordering::SeqCst), 2);
+            let mut rest = Vec::new();
+            for client in &mut clients {
+                assert!(matches!(client.read_to_end(&mut rest).await, Ok(0)));
+            }
+            assert!(connections.send(Err(io::ErrorKind::Other.into())).is_err());
         });
     }
 

@@ -197,20 +197,19 @@ impl Replica {
                 .build()
                 .unwrap();
             runtime.block_on(async move {
-                let (door, sealer) = start_serving(configuration, publications, None, worker)
+                let serving = start_serving(configuration, publications, None, worker)
                     .await
                     .unwrap();
                 sender
-                    .send(door.as_ref().unwrap().local_address().unwrap())
+                    .send(serving.door.as_ref().unwrap().local_address().unwrap())
                     .unwrap();
-                let _ = until_stopped(door, async move {
-                    while !flag.load(Ordering::SeqCst) {
-                        tokio::time::sleep(Duration::from_millis(10)).await;
-                    }
-                    Ok(())
-                })
-                .await;
-                let _ = sealer.shutdown().await;
+                serving
+                    .until(async move {
+                        while !flag.load(Ordering::SeqCst) {
+                            tokio::time::sleep(Duration::from_millis(10)).await;
+                        }
+                    })
+                    .await;
             });
         });
         let address = awaited(&receiver, "the address of the started replica");

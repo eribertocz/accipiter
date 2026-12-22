@@ -6,7 +6,7 @@ mod common;
 
 use common::{
     BUSINESS_TIME_ZONE, GENERAL_LIMITS, MERGUS_CATALOG, SECRETS_DIRECTORY, STARTUP_TABLES, Scratch,
-    run_in,
+    messages_of, run_in,
 };
 
 const INVALID: &str = "ACC_ADM_CONFIG_INVALID\n";
@@ -436,7 +436,7 @@ fn adm_2_12_serve_with_an_invalid_configuration_prints_the_report_and_listens_on
     let text = BASE.replacen("mode = \"upstream\"", "mode = \"plain\"", 1);
     let (output, status) = report("serve", "serve-invalid", &text);
     assert_eq!(
-        output,
+        messages_of(&output),
         line("doors.api.tls.mode", "value not allowed", "ADM-2.3")
     );
     assert_eq!(status, 1);
@@ -454,7 +454,7 @@ fn idn_12_3_serve_does_not_start_with_the_development_issuer_in_production() {
         .replacen("[identity]\n", "[identity]\ndev_issuer = true\n", 1);
     let (output, status) = report("serve", "serve-production", &text);
     assert_eq!(
-        output,
+        messages_of(&output),
         line(
             "identity.dev_issuer",
             "development issuer not allowed in production",

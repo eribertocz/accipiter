@@ -11,6 +11,7 @@ mod configuration;
 mod connect;
 mod events;
 mod explain;
+mod process_log;
 mod serve;
 mod telemetry;
 

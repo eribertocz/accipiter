@@ -5,7 +5,7 @@ mod common;
 
 use common::{
     BUSINESS_TIME_ZONE, GENERAL_LIMITS, MERGUS_CATALOG, SECRETS_DIRECTORY, STARTUP_TABLES, Scratch,
-    fixtures, reference_blocks, run, run_in, run_with,
+    fixtures, messages_of, reference_blocks, run, run_in, run_with,
 };
 
 const INVALID: &str = "ACC_ADM_CONFIG_INVALID\n";
@@ -329,7 +329,11 @@ fn lim_1_1_a_configuration_without_a_general_timeout_does_not_start() {
         format!("{path}: limits.defaults.timeout_seconds: required (ADM-2.9)\n{INVALID}");
     for command in ["check", "serve"] {
         let result = run_in(scratch.path(), &[command, "--config", path]);
-        assert_eq!(result.stdout, expected, "{command}");
+        let report = match command {
+            "serve" => messages_of(&result.stdout),
+            _ => result.stdout,
+        };
+        assert_eq!(report, expected, "{command}");
         assert_eq!(result.status, 1, "{command}");
     }
 }

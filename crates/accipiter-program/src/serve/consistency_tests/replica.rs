@@ -118,7 +118,7 @@ impl Adoption {
         let durable = inputs.places.durable();
         let (receipts, keys) = receipts(&inputs).unwrap();
         let time_zones = time_zones(&inputs, clock).await;
-        let (executors, workers) = executors(&inputs, clock).unwrap();
+        let (executor, workers) = executors(&inputs, clock).unwrap();
         let audit = Arc::clone(&self.audit);
         let readiness = readiness(
             Arc::clone(&audit) as Arc<dyn ReadinessProbe>,
@@ -145,7 +145,7 @@ impl Adoption {
             registry: Arc::clone(&self.registry) as _,
             publication: Arc::clone(&self.publications) as Arc<dyn CurrentPublication>,
             compiler: Arc::new(SemanticCompiler::new()),
-            executors,
+            executors: executor.into_iter().map(|executor| executor as _).collect(),
             receipts,
             audit,
             audit_reader: crate::serve::audit::reader(
