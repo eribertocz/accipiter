@@ -9,7 +9,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use common::installation::Installation;
+use common::installation::{Installation, RECEIPT_PEM, RECEIPT_SEED, SESSION_SEED};
 use common::served::{Ended, Served, Stopwatch, answer};
 use common::{lines, messages_of};
 use serde_json::Value;
@@ -207,3 +207,17 @@ fn read_only(directory: &Path, only: bool) {
 /// files alone.
 #[cfg(windows)]
 fn read_only(_directory: &Path, _only: bool) {}
+
+#[test]
+fn adm_10_6_ops_4_3a_a_seed_and_a_pem_of_the_same_key_are_one_key_for_two_uses() {
+    let installation = Installation::new("key-reused");
+    installation.write_secret("receipt", RECEIPT_PEM);
+    installation.write_secret("session", RECEIPT_SEED);
+    let run = installation.run(&["serve", "--config", "accipiter.toml"]);
+    assert_eq!(run.status, 1);
+    let written = messages_of(&run.stdout);
+    assert!(written.starts_with("ACC_OPS_KEY_REUSED"), "{written}");
+    assert!(!(run.stdout + &run.stderr).contains(RECEIPT_SEED));
+    installation.write_secret("session", SESSION_SEED);
+    assert_stopped(&Served::start(&installation).stop());
+}

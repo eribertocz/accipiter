@@ -5,8 +5,9 @@
 
 use std::net::{SocketAddr, TcpListener};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
-use super::{MERGUS_CATALOG, Run, Scratch, copy_executable, restrict, run_program};
+use super::{MERGUS_CATALOG, Run, Scratch, install_executable, restrict, run_program};
 
 /// The invented private seeds of the three signing keys, as 64 hexadecimal digits (ADM-10.6).
 pub const RECEIPT_SEED: &str = "1111111111111111111111111111111111111111111111111111111111111111";
@@ -120,6 +121,24 @@ impl Installation {
     }
 }
 
+impl Drop for Installation {
+    /// Lets the directory be removed: the replica made its seal files immutable where the system
+    /// allows it (OPS-2.11).
+    fn drop(&mut self) {
+        let (program, flag) = if cfg!(target_os = "macos") {
+            ("chflags", "nouchg")
+        } else {
+            ("chattr", "-i")
+        };
+        let _ = Command::new(program)
+            .args(["-R", flag])
+            .arg(self.root().join("seals"))
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+}
+
 /// The only variables a program of the tests is given: `SystemRoot`, without which Windows cannot
 /// open a socket.
 pub fn platform() -> Vec<(&'static str, &'static str)> {
@@ -140,7 +159,7 @@ fn installed_with_worker(directory: &Path) -> PathBuf {
     if built.is_file() {
         let worker = program.with_file_name(&name);
         std::fs::remove_file(&worker).expect("the empty worker file is removed");
-        copy_executable(&built, &worker);
+        install_executable(&built, &worker);
     }
     program
 }

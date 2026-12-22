@@ -458,7 +458,7 @@ fn adm_10_9_every_object_of_the_registry_has_its_form_and_a_changed_one_has_not(
         let content = store.0.bytes(&name).unwrap();
         let form = |name: &str, bytes: &[u8]| model_form(&ObjectKey::new(name).unwrap(), bytes);
         assert_eq!(form(&name, &content), ObjectForm::Valid, "{name}");
-        assert_eq!(form(&name, b"[1]"), ObjectForm::Invalid, "{name}");
+        assert_eq!(form(&name, b"\xff"), ObjectForm::Invalid, "{name}");
         let renamed = format!("{name}.part");
         assert_eq!(form(&renamed, &content), ObjectForm::Invalid, "{renamed}");
     }

@@ -82,7 +82,7 @@ pub fn run_with(directory: &Path, arguments: &[&str], environment: &[(&str, &str
     )
 }
 
-/// A copy of the `accipiter` binary in the directory `bin` of `directory`, with an
+/// The `accipiter` binary in the directory `bin` of `directory`, with an
 /// `accipiter-worker` file beside it when `with_worker`, as a release archive installs them
 /// (OPS-1.1).
 pub fn installed(directory: &Path, with_worker: bool) -> PathBuf {
@@ -90,12 +90,20 @@ pub fn installed(directory: &Path, with_worker: bool) -> PathBuf {
     std::fs::create_dir_all(&bin).expect("the bin directory is created");
     let suffix = std::env::consts::EXE_SUFFIX;
     let program = bin.join(format!("accipiter{suffix}"));
-    copy_executable(Path::new(env!("CARGO_BIN_EXE_accipiter")), &program);
+    install_executable(Path::new(env!("CARGO_BIN_EXE_accipiter")), &program);
     if with_worker {
         let worker = bin.join(format!("accipiter-worker{suffix}"));
         std::fs::write(&worker, b"").expect("the worker file is written");
     }
     program
+}
+
+/// Installs the executable `source` as `destination`: a second name of the same file, since the
+/// binaries of a debug build are large, or a copy when the two are on different file systems.
+pub fn install_executable(source: &Path, destination: &Path) {
+    if std::fs::hard_link(source, destination).is_err() {
+        copy_executable(source, destination);
+    }
 }
 
 /// Copy the executable `source` to `destination`, so that `destination` can run at once.
