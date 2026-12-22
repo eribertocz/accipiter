@@ -1,6 +1,6 @@
 //! What the detailed levels of a receipt show of a plan, through the real compiler, on the
 //! Menura conformance model `cat-state-valid-001` (RCP-6.4a, RCP-6.5a): the SQL, the parameters
-//! without their values, and `lineage`, `explanation` and `warnings` as the plan has them.
+//! and their logical types, and `lineage`, `explanation` and `warnings` as the plan has them.
 
 #![cfg(test)]
 
@@ -10,8 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use accipiter_contracts::documents::request::RequestForm;
 use accipiter_ports::{
-    ActiveModel, CompileFailure, CompileRequest, Compiler, Identity, IssuerId, Lane, ModelVersion,
-    PlanDocument, PublicationState, Scope, Subject, UserType, UtcTimestamp,
+    ActiveModel, CompileFailure, CompileRequest, CompiledPlan, Compiler, Identity, IssuerId, Lane,
+    ModelVersion, PlanDocument, PublicationState, Scope, Subject, UserType, UtcTimestamp,
 };
 use accipiter_semantic::SemanticCompiler;
 use serde_json::Value;
@@ -34,7 +34,7 @@ fn identity() -> Identity {
 }
 
 #[test]
-fn rcp_6_4a_rcp_6_5a_the_detail_is_the_plan_unchanged_without_values() {
+fn rcp_6_4a_rcp_6_5a_the_detail_is_the_plan_unchanged() {
     let (Some(content), Some(PublicationState::Adopted(publication))) =
         (common::model(MODEL), common::publication(MODEL))
     else {
@@ -48,17 +48,18 @@ fn rcp_6_4a_rcp_6_5a_the_detail_is_the_plan_unchanged_without_values() {
     let question = serde_json::json!({"dimensions": ["orders.status"],
         "metrics": [{"metric": "total_amount", "alias": "total_amount"}]});
     let question = RequestForm::Query(question.as_object().unwrap().clone());
-    let plan = SemanticCompiler
-        .compile(&CompileRequest {
-            model: &model,
-            publication: &publication,
-            question: &question,
-            time_zone: "America/La_Paz",
-            reference_time: "2026-11-15T12:00:00-04:00",
-            identity: &identity(),
-        })
-        .unwrap();
-    let detail = SemanticCompiler.detail(&plan.document).unwrap();
+    let identity = identity();
+    let request = CompileRequest {
+        model: &model,
+        publication: &publication,
+        question: &question,
+        time_zone: "America/La_Paz",
+        reference_time: "2026-11-15T12:00:00-04:00",
+        identity: &identity,
+    };
+    let compiler = SemanticCompiler::new();
+    let plan = compiler.compile(&request).unwrap();
+    let detail = compiler.detail(&request, &plan).unwrap();
     let document: Value = serde_json::from_slice(plan.document.bytes()).unwrap();
     assert_eq!(detail.sql, document["sql"].as_str().unwrap());
     assert_eq!(detail.lineage, document["lineage"]);
@@ -72,17 +73,16 @@ fn rcp_6_4a_rcp_6_5a_the_detail_is_the_plan_unchanged_without_values() {
     }
     assert!(!format!("{detail:?}").contains("SELECT"));
     assert_eq!(
-        SemanticCompiler.producer().as_deref(),
+        compiler.producer().as_deref(),
         Some(plan.facts.producer.as_str()),
         "RCP-5.2: the producer is known without compiling"
     );
-}
-
-#[test]
-fn rcp_6_5a_a_document_that_is_not_a_plan_has_no_detail() {
-    let document = PlanDocument::new(br#"{"sql": "SELECT 1"}"#.to_vec());
+    let broken = CompiledPlan {
+        document: PlanDocument::new(br#"{"sql": "SELECT 1"}"#.to_vec()),
+        facts: plan.facts.clone(),
+    };
     assert_eq!(
-        SemanticCompiler.detail(&document),
+        compiler.detail(&request, &broken),
         Err(CompileFailure::Internal)
     );
 }

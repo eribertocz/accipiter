@@ -29,6 +29,7 @@ impl TestReader {
             verification: Mutex::new(Verification {
                 discrepancy: None,
                 open_chains: Vec::new(),
+                timestamps: accipiter_core::TimestampReport::default(),
             }),
             recorded_before: Mutex::new(Vec::new()),
             kept_starts: Mutex::new(Vec::new()),

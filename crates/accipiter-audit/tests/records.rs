@@ -11,8 +11,9 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use accipiter_audit::{
-    AdminAction, Asked, AuditError, AuditEvent, CancelledBy, Form, GroupCommit, Pinned, Plan,
-    RecordedIdentity, RequestEnd, RequestStart, ResultSummary, SessionEnd, Status,
+    AdminAction, Asked, AskedFilter, AuditError, AuditEvent, CancelledBy, FilterValue, Form,
+    GroupCommit, Pinned, Plan, RecordedIdentity, RequestEnd, RequestStart, ResultSummary,
+    SessionEnd, Status,
 };
 use accipiter_contracts::Uuid;
 use common::{
@@ -137,17 +138,23 @@ fn aud_1_4_no_token_value_or_sql_in_a_thousand_records() {
     assert!(identity.attributes.values().any(|value| value == VALUE));
     for number in 0..1_000_u16 {
         let event = match number % 3 {
-            0 => AuditEvent::RequestStart(RequestStart {
+            0 => AuditEvent::RequestStart(Box::new(RequestStart {
                 context: context(number),
                 pinned: None,
                 asked: Some(Asked {
                     metrics: vec!["energy".to_owned()],
                     dimensions: vec!["zone.name".to_owned()],
+                    filters: vec![AskedFilter {
+                        fields: vec!["ZONE.NAME".to_owned()],
+                        operator: "=".to_owned(),
+                        values: vec![FilterValue::Masked],
+                        inlined: false,
+                    }],
                     form: Form::Sql,
                 }),
                 plan: Some(plan()),
                 sealed: None,
-            }),
+            })),
             1 => AuditEvent::RequestEnd(end(number, Status::Ok)),
             _ => AuditEvent::Rejection {
                 context: context(number),
@@ -201,7 +208,7 @@ fn aud_2_2_a_rejection_has_one_end_record_with_its_exact_code() {
 #[test]
 fn aud_3_1_the_clear_text_fields_of_a_request() {
     let (store, log) = new_log();
-    block_on(log.record(&AuditEvent::RequestStart(RequestStart {
+    block_on(log.record(&AuditEvent::RequestStart(Box::new(RequestStart {
         context: context(1),
         pinned: Some(Pinned {
             model: "energy@3".to_owned(),
@@ -212,11 +219,12 @@ fn aud_3_1_the_clear_text_fields_of_a_request() {
         asked: Some(Asked {
             metrics: vec!["energy".to_owned()],
             dimensions: vec!["zone.name".to_owned()],
+            filters: Vec::new(),
             form: Form::Query,
         }),
         plan: Some(plan()),
         sealed: None,
-    })))
+    }))))
     .unwrap();
     let record = &check_chain(&store, &log)[1];
     assert_eq!(record["phase"], "start");
@@ -236,20 +244,66 @@ fn aud_3_1_the_clear_text_fields_of_a_request() {
     assert_eq!(record["roles"], serde_json::json!(["zone_analyst"]));
     assert_eq!(record["attribute_names"], serde_json::json!(["zone"]));
     assert_eq!(record["pinned"]["manifest_id"], "manifest-42");
-    assert!(record["asked"].get("filters").is_none(), "decision 0087");
     assert_eq!(record["asked"]["form"], "query");
+}
+
+#[test]
+fn aud_4_11_aud_4_12_asked_filters_are_written_with_their_masks() {
+    let (store, log) = new_log();
+    block_on(log.record(&AuditEvent::RequestStart(Box::new(RequestStart {
+        context: context(1),
+        pinned: None,
+        asked: Some(Asked {
+            metrics: Vec::new(),
+            dimensions: vec!["customers.zone".to_owned()],
+            filters: vec![
+                AskedFilter {
+                    fields: vec!["CUSTOMERS.ZONE".to_owned()],
+                    operator: "=".to_owned(),
+                    values: vec![FilterValue::Bound(serde_json::json!("North"))],
+                    inlined: false,
+                },
+                AskedFilter {
+                    fields: vec!["CUSTOMERS.EMAIL".to_owned()],
+                    operator: "LIKE".to_owned(),
+                    values: vec![FilterValue::Masked],
+                    inlined: false,
+                },
+                AskedFilter {
+                    fields: vec!["CUSTOMERS.ZONE".to_owned()],
+                    operator: "=".to_owned(),
+                    values: Vec::new(),
+                    inlined: true,
+                },
+            ],
+            form: Form::Query,
+        }),
+        plan: None,
+        sealed: None,
+    }))))
+    .unwrap();
+    let record = &check_chain(&store, &log)[1];
+    assert_eq!(
+        record["asked"]["filters"],
+        serde_json::json!([
+            {"fields": ["CUSTOMERS.ZONE"], "operator": "=", "values": ["North"], "inlined": false},
+            {"fields": ["CUSTOMERS.EMAIL"], "operator": "LIKE", "values": ["<masked>"],
+             "inlined": false},
+            {"fields": ["CUSTOMERS.ZONE"], "operator": "=", "values": [], "inlined": true},
+        ])
+    );
 }
 
 #[test]
 fn aud_3_3_the_plan_is_recorded_by_its_hash_only() {
     let (store, log) = new_log();
-    block_on(log.record(&AuditEvent::RequestStart(RequestStart {
+    block_on(log.record(&AuditEvent::RequestStart(Box::new(RequestStart {
         context: context(1),
         pinned: None,
         asked: None,
         plan: Some(plan()),
         sealed: None,
-    })))
+    }))))
     .unwrap();
     let record = &check_chain(&store, &log)[1];
     let plan = record["plan"].as_object().unwrap();

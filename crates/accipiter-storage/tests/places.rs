@@ -126,6 +126,7 @@ fn local_declaration(test: &str, max_bytes: u64) -> (PathBuf, StorageDeclaration
             path: place("local_temp"),
             max_bytes: cap(max_bytes),
         },
+        seals_copy: None,
     };
     (root, declaration)
 }
@@ -181,6 +182,7 @@ fn s3_declaration(seals: PlaceDeclaration) -> StorageDeclaration {
             path: temporary,
             max_bytes: cap(1_000),
         },
+        seals_copy: None,
     }
 }
 
@@ -283,7 +285,7 @@ fn ops_2_1_separate_places_open_each_on_its_own() {
         PlaceKind::Work,
         PlaceKind::LocalTemporary,
     ] {
-        let place = places.place(kind);
+        let place = places.place(kind).unwrap();
         assert_eq!(place.kind(), kind);
         block_on(place.write(&key("object"), kind.name().as_bytes().to_vec())).unwrap();
         let stored = fs::read(root.join(kind.name()).join("object")).unwrap();
@@ -568,7 +570,7 @@ fn ops_2_2_only_the_type_of_the_work_place_offers_deletion() {
     let durable: &Place = places.durable();
     let seals: &Place = places.seals();
     let work: &WorkPlace = places.work();
-    let unchanged: &Place = places.place(PlaceKind::Work);
+    let unchanged: &Place = places.place(PlaceKind::Work).unwrap();
     assert_eq!(durable.kind(), PlaceKind::Durable);
     assert_eq!(seals.kind(), PlaceKind::Seals);
     assert_eq!(work.kind(), PlaceKind::Work);

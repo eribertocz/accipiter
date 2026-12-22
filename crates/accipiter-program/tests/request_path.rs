@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use accipiter_audit::{AuditLog, MasterKey, Sealing};
+use accipiter_audit::AuditLog;
 use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_contracts::stage_one::{RequestSizeLimit, check_request};
@@ -52,7 +52,7 @@ use arrow::compute::cast;
 use arrow::datatypes::DataType;
 
 /// The Menura commit of TEC-3.
-const MENURA_COMMIT: &str = "7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b";
+const MENURA_COMMIT: &str = "04a916933bbbce2856a49359893b8e0d786353f8";
 /// The conformance model of the test.
 const MODEL: &str = "cat-state-valid-001";
 /// The session settings under which Menura fills the data of a case (Menura CS-4.2).
@@ -179,6 +179,7 @@ fn places(root: &Path) -> &'static Places {
             path: new_directory(root, "local_temp"),
             max_bytes: MaxBytes::new(1 << 24).unwrap(),
         },
+        seals_copy: None,
     };
     let secrets = SecretsDirectory::open(new_directory(root, "secrets")).unwrap();
     let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
@@ -330,11 +331,7 @@ fn query_path(model: &Path, program: PathBuf, root: &Path) -> QueryPath {
     let places = places(root);
     let publication = adopted_publication(model, tables(model, &new_directory(root, "data")));
     let registry = Arc::new(registry(places, model, &publication));
-    let sealing = Sealing::new(
-        MasterKey::new([0x5a; 32]),
-        Arc::new(SystemRandomness::new()),
-    );
-    let audit = AuditLog::new(places.durable(), SystemClock::new(), sealing).unwrap();
+    let audit = AuditLog::new(places.durable(), SystemClock::new(), common::sealing()).unwrap();
     block_on(audit.start()).unwrap();
     let identity_stage = RequestPath::new(Components {
         clock: Arc::new(SystemClock::new()),
@@ -352,7 +349,7 @@ fn query_path(model: &Path, program: PathBuf, root: &Path) -> QueryPath {
             regeneration: common::regeneration(places, Arc::clone(&registry) as _),
             registry,
             publication: Arc::new(publication),
-            compiler: Arc::new(SemanticCompiler),
+            compiler: Arc::new(SemanticCompiler::new()),
             executors: vec![Arc::new(executor(program, root))],
             receipts: Arc::new(receipts(places)),
             audit: Arc::new(audit),
@@ -563,11 +560,7 @@ fn api_9_2_the_real_dependencies_answer_the_background_check() {
     };
     let root = fresh_root("readiness");
     let places = places(&root);
-    let sealing = Sealing::new(
-        MasterKey::new([0x5a; 32]),
-        Arc::new(SystemRandomness::new()),
-    );
-    let audit = AuditLog::new(places.durable(), SystemClock::new(), sealing).unwrap();
+    let audit = AuditLog::new(places.durable(), SystemClock::new(), common::sealing()).unwrap();
     let pool = worker_pool(program, &root);
     let durable = StoreReadiness::new(places.durable());
     assert!(

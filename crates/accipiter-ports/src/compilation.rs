@@ -6,7 +6,7 @@ mod plan;
 
 use accipiter_contracts::documents::request::RequestForm;
 
-use crate::{ActiveModel, AdoptedPublication, Identity};
+use crate::{ActiveModel, AdoptedPublication, AskedFilter, Identity};
 
 pub use failure::{CompileDiagnostic, CompileFailure};
 pub use plan::{
@@ -40,16 +40,38 @@ pub trait Compiler: Send + Sync {
     /// (REC-6.4, ERR-2.3); [`CompileFailure::Internal`] for any other failure (ERR-1.9).
     fn compile(&self, request: &CompileRequest<'_>) -> Result<CompiledPlan, CompileFailure>;
 
-    /// What the auditor and operator levels of a receipt show of `plan`, a document this
-    /// compiler produced: its SQL, its parameters without their values, and its lineage,
-    /// explanation and warnings unchanged (RCP-6.4a, RCP-6.5a).
+    /// What the auditor and operator levels of a receipt show of `plan`, compiled for
+    /// `request`: its SQL, its parameters, each with its value only when the comparisons the
+    /// compiler lists tie it to fields none of which is personal, and its lineage, explanation
+    /// and warnings unchanged (RCP-6.4a, RCP-6.5a, AUD-4.11, AUD-4.12).
     ///
     /// # Errors
     ///
     /// [`CompileFailure::Internal`] when `plan` cannot be read.
-    fn detail(&self, plan: &PlanDocument) -> Result<PlanDetail, CompileFailure>;
+    fn detail(
+        &self,
+        request: &CompileRequest<'_>,
+        plan: &CompiledPlan,
+    ) -> Result<PlanDetail, CompileFailure>;
 
     /// The producer this compiler writes in every plan, as [`PlanFacts::producer`] holds it;
     /// `None` when it cannot be told without compiling (RCP-5.2).
     fn producer(&self) -> Option<String>;
+
+    /// The members of `asked.filters` of `plan`, compiled for `request`: one per comparison of
+    /// its filters against values, in the compiler's order, with the values masked where the
+    /// comparison reads personal data (AUD-4.11, AUD-4.12). A compiler that lists no comparison,
+    /// such as a test double, keeps this default and gives none.
+    ///
+    /// # Errors
+    ///
+    /// [`CompileFailure::Internal`] when the comparisons or the values of `plan` cannot be read.
+    fn asked_filters(
+        &self,
+        request: &CompileRequest<'_>,
+        plan: &CompiledPlan,
+    ) -> Result<Vec<AskedFilter>, CompileFailure> {
+        let _ = (request, plan);
+        Ok(Vec::new())
+    }
 }

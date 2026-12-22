@@ -43,7 +43,7 @@ fn compile(
     let question = serde_json::json!({"dimensions": ["orders.status"],
         "metrics": [{"metric": "total_amount", "alias": "total_amount"}]});
     let question = RequestForm::Query(question.as_object().unwrap().clone());
-    SemanticCompiler
+    SemanticCompiler::new()
         .compile(&CompileRequest {
             model,
             publication,

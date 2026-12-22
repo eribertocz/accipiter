@@ -5,20 +5,34 @@
 mod detail;
 mod documents;
 mod facts;
+mod filters;
 
 use accipiter_ports::{
-    CompileDiagnostic, CompileFailure, CompileRequest, CompiledPlan, Compiler, PlanDetail,
-    PlanDocument,
+    AskedFilter, CompileDiagnostic, CompileFailure, CompileRequest, CompiledPlan, Compiler,
+    PlanDetail, PlanDocument,
 };
 use menura_core::{
-    CompileOptions, CompileResult, Diagnostic, LoadOptions, build_producer, compile, load,
-    plan_json,
+    CompileOptions, CompileResult, CompiledPlanDocument, Diagnostic, LoadOptions, build_producer,
+    compile, load, plan_json,
 };
 
+use crate::MarkTable;
+
 /// The compiler of the request path, with Menura's default options: the `duckdb` dialect and
-/// the time limit of `compile` (REC-6.2).
-#[derive(Debug, Clone, Copy, Default)]
-pub struct SemanticCompiler;
+/// the time limit of `compile` (REC-6.2). It keeps the table of personal-data marks with which
+/// it masks the members of `asked.filters` (AUD-4.10, AUD-4.12).
+#[derive(Debug, Default)]
+pub struct SemanticCompiler {
+    marks: MarkTable,
+}
+
+impl SemanticCompiler {
+    /// A compiler whose table of marks is computed at its first plan.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
 
 impl Compiler for SemanticCompiler {
     fn compile(&self, request: &CompileRequest<'_>) -> Result<CompiledPlan, CompileFailure> {
@@ -51,13 +65,32 @@ impl Compiler for SemanticCompiler {
         }
     }
 
-    fn detail(&self, plan: &PlanDocument) -> Result<PlanDetail, CompileFailure> {
-        detail::detail(plan)
+    fn detail(
+        &self,
+        request: &CompileRequest<'_>,
+        plan: &CompiledPlan,
+    ) -> Result<PlanDetail, CompileFailure> {
+        let marks = self.marks.marks(request.model, request.publication);
+        detail::detail(&document(plan)?, &marks)
     }
 
     fn producer(&self) -> Option<String> {
         build_producer().map(|producer| facts::producer(&producer.compiler_version))
     }
+
+    fn asked_filters(
+        &self,
+        request: &CompileRequest<'_>,
+        plan: &CompiledPlan,
+    ) -> Result<Vec<AskedFilter>, CompileFailure> {
+        let marks = self.marks.marks(request.model, request.publication);
+        filters::asked_filters(&document(plan)?, &marks)
+    }
+}
+
+/// The Menura document of `plan`.
+fn document(plan: &CompiledPlan) -> Result<CompiledPlanDocument, CompileFailure> {
+    serde_json::from_slice(plan.document.bytes()).map_err(|_| CompileFailure::Internal)
 }
 
 /// The compile options of `request`: Menura's defaults, with the actor of its identity, which

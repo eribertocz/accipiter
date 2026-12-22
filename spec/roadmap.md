@@ -87,8 +87,8 @@ published yet is not kept here: it is on the dependency board (`eribertocz/ornis
 |---|---|---|
 | 0.3.x | 1.2.2 (DuckDB 2.0.0) | Commit `d69708fd`, manifest contract 1.0.0 |
 | 0.4.0 | 1.5.0 (DuckDB 2.0.1) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 (`catalogs[].data_path`) |
-| 0.5.0 | 1.5.0 (DuckDB 2.0.1), and 1.6.0 if it is released before 0.5.0 ships (RDM-5.3) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 (`tables[].pii`, since contract 1.1.0) |
-| 0.6.0 | 1.5.0 (DuckDB 2.0.1), and 1.6.0 if it is released before 0.6.0 ships (RDM-5.3) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 |
+| 0.5.0 | 1.6.2, tag `v1.6.2`, commit `04a91693`, compiled-plan contract 1.5.0 (`filter_terms`, PLN-9) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 (`tables[].pii`, since contract 1.1.0) |
+| 0.6.0 | 1.6.2, tag `v1.6.2`, commit `04a91693` | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 |
 | 0.7.0 and later | Set when the version is planned | Set when the version is planned |
 
 What each version needs from them:
@@ -101,8 +101,7 @@ What each version needs from them:
 | 0.4.0 | `catalogs[]`, `freshness`, `readable_until`, pins | Mergus, first issue of its phase 0.5 |
 | 0.5.0 | Personal-data tags per column in the manifest; `dependencies` | Mergus (MG-REQ-1037); Menura |
 | 0.5.0, else 0.6.0 | Delivery contract C6 1.0 and its check `ornis-delivery` | `ornis` 0.1.0 |
-| 0.6.0, optional | The comparisons of a compiled filter (menura#863), so that the technical receipt shows the parameter values that are not personal (RCP-6.5a) | Menura 1.6.0 |
-| 0.5.0, if released before it ships | Menura 1.6.0 (RDM-5.3) | Menura |
+| 0.5.0 | The comparisons of a compiled filter (menura#863, `filter_terms`), for `asked.filters` (AUD-4.11) and, in 0.6.0, the values of the technical receipt (RCP-6.5a) | Menura 1.6.0 |
 | 0.8.0 | Withdrawn-publication marker | Mergus phase 0.7 (MG-REQ-0256) |
 | 0.8.0 | Cache separation by engine, declared | Menura 1.2.0 |
 | 0.7.0 | Metrics per dataset in `describe`; `sources` in `dependencies` | Menura 1.2.0 |
@@ -160,7 +159,7 @@ it may ship.
 - **RDM-8.1.** **Theme first.** Each minor version (X.Y.0) has one theme, planned in this roadmap before work starts: a coherent set of features that a user adopts together (the "What enters" column of RDM-2 and RDM-7).
 - **RDM-8.2.** **Target date.** Each minor version has a target date in the table below, set by the maintainer no later than when its work starts. On that date the version ships with what is complete; any unfinished item moves to the next version. The date moves later only for a defect that would make the release unsafe. When every item of the version's theme is complete (RDM-8.3) and every gate passes before the target date, the version MAY ship earlier; the freeze of RDM-8.5 then starts when the maintainer announces the early date.
 - **RDM-8.3.** **Release only complete items.** An item ships only when it is merged, tested and documented. A single feature never justifies a release by itself.
-- **RDM-8.4.** **Accumulate on `main`.** Between releases, finished work stays on `main` unreleased. Unfinished items are never shipped half-done (RDM-1.3).
+- **RDM-8.4.** **Accumulate on `main`.** Between releases, finished work stays on `main` unreleased. Unfinished items are never shipped half-done (RDM-1.3). No pull request of the next version is merged before the current version is tagged: its work waits, reviewed and green, and merges after the tag (FLU-14.1).
 - **RDM-8.5.** **Freeze.** On the last day of a version, the day of its target date (RDM-8.12), only fixes are merged: no new feature, contract field or rule.
 - **RDM-8.6.** **Patches are for fixes only.** A patch version (X.Y.Z) corrects a bug, a security issue, or an engine or dependency pin that another project needs. It never adds a feature, a contract field or a rule. It is tagged from `main` when `main` holds no unreleased feature; otherwise the fix ships in the next minor version.
 - **RDM-8.7.** **No maintenance branches.** Only the latest version is supported. A fix that cannot wait for the target date is shipped by tagging the next minor version early from `main`, which only ever holds complete items (RDM-8.3, RDM-8.4). The compatibility gate (ADM-8.3) still applies between consecutive versions.
@@ -173,18 +172,18 @@ it may ship.
 | Version | Target date |
 |---|---|
 | 0.4.0 | 2027-01-08 (freeze from 2027-01-01) |
-| 0.5.0 | 2026-12-23 (freeze on 2026-12-23; moved from 2027-02-12 on 2026-12-20, RDM-8.12) |
-| 0.6.0 | 2026-12-28 (estimate, RDM-8.12) |
-| 0.7.0 | 2027-01-02 (estimate, RDM-8.12) |
-| 0.8.0 | 2027-01-07 (estimate, RDM-8.12) |
-| 0.9.0 | 2027-01-12 (estimate, RDM-8.12) |
-| 0.10.0 | 2027-01-17 (estimate, RDM-8.12) |
-| 0.11.0 | 2027-01-22 (estimate, RDM-8.12) |
-| 0.12.0 | 2027-01-27 (estimate, RDM-8.12) |
-| 0.13.0 | 2027-02-01 (estimate, RDM-8.12) |
-| 0.14.0 | 2027-02-06 (estimate, RDM-8.12) |
-| 0.15.0 | 2027-02-11 (estimate, RDM-8.12) |
-| 1.0.0 | 2027-02-16 (estimate, RDM-8.12) |
+| 0.5.0 | 2026-12-23 (freeze on 2026-12-23; moved from 2027-02-12 on 2026-12-20, RDM-8.12); released as `v0.5.1` on 2026-12-21 |
+| 0.6.0 | 2026-12-26 (plan approved by the maintainer on 2026-12-22; freeze on 2026-12-26, RDM-8.12) |
+| 0.7.0 | 2026-12-31 (estimate, RDM-8.12) |
+| 0.8.0 | 2027-01-05 (estimate, RDM-8.12) |
+| 0.9.0 | 2027-01-10 (estimate, RDM-8.12) |
+| 0.10.0 | 2027-01-15 (estimate, RDM-8.12) |
+| 0.11.0 | 2027-01-20 (estimate, RDM-8.12) |
+| 0.12.0 | 2027-01-25 (estimate, RDM-8.12) |
+| 0.13.0 | 2027-01-30 (estimate, RDM-8.12) |
+| 0.14.0 | 2027-02-04 (estimate, RDM-8.12) |
+| 0.15.0 | 2027-02-09 (estimate, RDM-8.12) |
+| 1.0.0 | 2027-02-14 (estimate, RDM-8.12) |
 
 ## Fields, configuration and codes
 

@@ -18,6 +18,7 @@ use accipiter_core::interfaces::{
     ActiveModels, AuditReader, AuditTrail, CurrentPublication, ReadinessProbe,
 };
 use accipiter_core::{Clock, DataComponents, QueryPath, Regeneration, RequestPath, SystemClock};
+use accipiter_identity::ComparedIssuers;
 use accipiter_limits::Limits;
 use accipiter_ports::{ModelVersions, ObjectStore, TestClock};
 use accipiter_semantic::{DurableModelRegistry, SemanticCompiler};
@@ -119,14 +120,11 @@ impl Adoption {
             MasterKey::new([0x5a; 32]),
             Arc::new(accipiter_core::SystemRandomness::new()),
         );
-        let reader = crate::serve::audit::reader(inputs.places, sealing);
-        let environment = inputs.sessions.environment.clone();
-        let durable = inputs.places.durable();
-        let regeneration = Regeneration {
-            history: Arc::clone(&reader) as _,
-            model_versions: Arc::clone(&self.registry) as Arc<dyn ModelVersions>,
-            adoptions: Arc::new(AdoptionList::new(durable, catalog, environment)),
-        };
+        let interval = accipiter_audit::SealSettings::default().interval();
+        let (reader, history) =
+            crate::serve::audit::reader(inputs.places, interval, Vec::new(), sealing);
+        let regeneration =
+            crate::serve::audit::regeneration(inputs, catalog, &self.registry, history);
         (reader, regeneration)
     }
 
@@ -168,7 +166,7 @@ impl Adoption {
             models: Arc::clone(&self.registry) as Arc<dyn ActiveModels>,
             registry: Arc::clone(&self.registry) as _,
             publication: Arc::clone(&self.publications) as Arc<dyn CurrentPublication>,
-            compiler: Arc::new(SemanticCompiler),
+            compiler: Arc::new(SemanticCompiler::new()),
             executors,
             receipts,
             audit,
@@ -205,6 +203,7 @@ impl Replica {
         let places = open_places(&startup.storage, &secrets).await;
         let catalog = catalog(&mergus, &directory);
         let adoption = Adoption::first(places, catalog, &mergus, &startup, &injected).await;
+        let issuers = ComparedIssuers::of(&identity).unwrap();
         let inputs = DataInputs {
             startup: &startup,
             limits,
@@ -220,6 +219,7 @@ impl Replica {
                 environment: mergus.environment,
                 business_time_zone: startup.business_time_zone.clone(),
             },
+            issuers,
         };
         let data = adoption.data(inputs, catalog, &injected).await;
         let first_stages = Arc::new(RequestPath::new(

@@ -96,15 +96,28 @@ pub struct CompiledPlan {
     pub facts: PlanFacts,
 }
 
-/// One parameter of a plan, without its value (RCP-6.5a): the value is shown only when the
-/// parameter is tied to fields and metrics none of which is personal, and the compiler lists no
-/// such tie, so no value ever leaves the compiler (AUD-4.9).
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// One parameter of a plan (RCP-6.5a): its value is given only when the comparisons the
+/// compiler lists tie it to fields and metrics none of which is personal; otherwise it is masked
+/// (AUD-4.9, AUD-4.12).
+#[derive(Clone, PartialEq, Eq)]
 pub struct PlanParameter {
     /// `position`, from 1.
     pub position: u64,
     /// `logical_type`, as the plan writes it.
     pub logical_type: Value,
+    /// The value as bound, or `None` when it is masked.
+    pub value: Option<Value>,
+}
+
+/// The position and logical type only: a value never appears in a log (ENG-3.10).
+impl fmt::Debug for PlanParameter {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("PlanParameter")
+            .field("position", &self.position)
+            .field("logical_type", &self.logical_type)
+            .finish_non_exhaustive()
+    }
 }
 
 /// What the auditor and operator levels of a receipt show of a regenerated plan (RCP-6.4a,

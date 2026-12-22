@@ -5,8 +5,10 @@
 
 mod error;
 mod event;
+mod filters;
 mod grouped;
 mod history;
+mod issuers;
 mod reading;
 mod sealed;
 mod trail;
@@ -18,13 +20,15 @@ pub use event::{
     RecordedIdentity, RequestContext, RequestEnd, RequestStart, ResultSummary, SessionEnd, Status,
     SystemAction, SystemEvent,
 };
+pub use filters::{AskedFilter, FilterValue};
 pub use grouped::{GroupedRejection, RejectionOrigin, SecurityRecord};
 pub use history::{KeptRequest, RequestHistory};
+pub use issuers::{IssuerChange, IssuerChangeKind, ScopeChanges};
 pub use reading::{
     AuditRange, AuditReadError, AuditReader, Discrepancy, DiscrepancyKind, MinePage, MineRequest,
     OutcomeStatus, PAGE_LIMIT_DEFAULT, PAGE_LIMIT_MAX, PageLimit, PageRequest, RecordedUser,
-    SearchFilter, SearchPage, SearchRequest, USAGE_DAYS_MAX, UsageCounts, UsageDays, UsageEntry,
-    UtcDay, Verification, parse_instant,
+    SearchFilter, SearchPage, SearchRequest, TimestampEntry, TimestampReport, USAGE_DAYS_MAX,
+    UsageCounts, UsageDays, UsageEntry, UtcDay, Verification, parse_instant,
 };
 pub use sealed::{SealedContent, SecurityContext};
 pub use trail::{AuditTrail, RecordPosition};

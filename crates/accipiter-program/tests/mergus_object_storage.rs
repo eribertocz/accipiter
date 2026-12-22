@@ -41,7 +41,7 @@ const DURABLE_BUCKET: &str = "accipiter-durable";
 const WORK_BUCKET: &str = "accipiter-work";
 
 const MERGUS_COMMIT: &str = "c0279481571c0c95d87bc5159cd49ab878b48c78";
-const MENURA_COMMIT: &str = "7763df36b6a3a9cfbf6d225dedc7dae0ac7e211b";
+const MENURA_COMMIT: &str = "04a916933bbbce2856a49359893b8e0d786353f8";
 
 fn block_on<F: Future>(future: F) -> F::Output {
     tokio::runtime::Builder::new_current_thread()
@@ -135,6 +135,7 @@ fn places(root: &Path) -> Places {
             path: local_directory(root, "local_temp"),
             max_bytes,
         },
+        seals_copy: None,
     };
     block_on(Places::open(
         &declaration,

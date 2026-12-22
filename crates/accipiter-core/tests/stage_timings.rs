@@ -1,5 +1,5 @@
 //! The clear-text fields of the `request` records that the request path fills: the time of each
-//! stage in the end record, and no filters (AUD-3.1, AUD-3.5, decision 0087).
+//! stage in the end record, and the filters the compiler gives (AUD-3.1, AUD-3.5, AUD-4.11).
 
 #![cfg(test)]
 
@@ -8,7 +8,7 @@ mod query_support;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use accipiter_ports::{AuditEvent, CompileFailure, Scope};
+use accipiter_ports::{AskedFilter, AuditEvent, CompileFailure, FilterValue, Scope};
 use query_support::{Harness, ORIGIN, end_outcome, header, query_body, request};
 
 fn milliseconds(entries: &[(&str, u64)]) -> BTreeMap<String, u64> {
@@ -110,8 +110,15 @@ fn aud_3_1_a_rejection_at_identity_carries_its_stage() {
 }
 
 #[test]
-fn aud_3_5_the_start_record_names_what_was_asked_without_filters() {
+fn aud_4_11_the_start_record_carries_the_filters_the_compiler_gives() {
     let harness = Harness::new();
+    let filters = vec![AskedFilter {
+        fields: vec!["SALES.REGION".to_owned()],
+        operator: "=".to_owned(),
+        values: vec![FilterValue::Masked],
+        inlined: false,
+    }];
+    *harness.compiler.asked_filters.lock().unwrap() = Ok(filters.clone());
     let (_, outcome) = harness.run(&query_body(r#", "time_zone": "UTC""#));
     assert!(outcome.is_ok());
     let events = harness.audit.events();
@@ -123,5 +130,20 @@ fn aud_3_5_the_start_record_names_what_was_asked_without_filters() {
         })
         .unwrap();
     assert_eq!(asked.metrics, ["sales.n"]);
-    assert!(!format!("{asked:?}").contains("filter"), "{asked:?}");
+    assert_eq!(asked.filters, filters);
+}
+
+#[test]
+fn aud_4_11_filters_that_cannot_be_read_refuse_the_request_before_its_start_record() {
+    let harness = Harness::new();
+    *harness.compiler.asked_filters.lock().unwrap() = Err(CompileFailure::Internal);
+    let (_, outcome) = harness.run(&query_body(r#", "time_zone": "UTC""#));
+    assert!(outcome.is_err());
+    assert!(
+        !harness
+            .audit
+            .events()
+            .iter()
+            .any(|event| matches!(event, AuditEvent::RequestStart(_)))
+    );
 }

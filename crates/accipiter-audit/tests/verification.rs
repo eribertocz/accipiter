@@ -62,7 +62,8 @@ fn aud_8_4a_test_case_4e_an_intact_range_with_a_closed_chain() {
         verify(&places),
         Verification {
             discrepancy: None,
-            open_chains: Vec::new()
+            open_chains: Vec::new(),
+            timestamps: accipiter_ports::TimestampReport::default(),
         }
     );
 }
@@ -289,7 +290,8 @@ fn aud_6_5_chain_and_seals_case_11_a_chain_of_0_4_0_continued_by_groups_is_intac
         verify(&places),
         Verification {
             discrepancy: None,
-            open_chains: Vec::new()
+            open_chains: Vec::new(),
+            timestamps: accipiter_ports::TimestampReport::default(),
         }
     );
     assert_eq!(

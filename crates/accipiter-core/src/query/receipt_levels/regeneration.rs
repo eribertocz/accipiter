@@ -90,19 +90,20 @@ impl QueryPath {
         let question: Request =
             accipiter_contracts::read_value(unsealed.0.request()).map_err(|_| internal())?;
         let compiler = &self.components.compiler;
-        let outcome = compiler.compile(&CompileRequest {
+        let compiling = CompileRequest {
             model: &model,
             publication: publication.publication(),
             question: &question.form,
             time_zone: &pinned.time_zone,
             reference_time: &pinned.reference_time,
             identity: &identity,
-        });
+        };
+        let outcome = compiler.compile(&compiling);
         let Ok(plan) = outcome else {
             return Err(self.not_compiled(start, reading).await);
         };
         let notice = self.check(start, &plan, reading).await?;
-        let detail = compiler.detail(&plan.document).map_err(|_| internal())?;
+        let detail = compiler.detail(&compiling, &plan).map_err(|_| internal())?;
         Ok(Regenerated {
             notice,
             detail,

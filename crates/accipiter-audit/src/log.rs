@@ -14,12 +14,14 @@ use accipiter_ports::{
 
 use crate::chain::{self, Position};
 use crate::floods;
+use crate::follow::SealFollower;
 use crate::forward::{AuditDestination, ForwardSettings, Forwarder};
 use crate::group::Body;
 use crate::record;
 use crate::seal::SealWatch;
 use crate::sealing::Sealing;
 use crate::settings::GroupCommit;
+use crate::timestamp::TimestampAuthority;
 use crate::writer::{Joining, Reply, Writer};
 
 /// The audit component of one replica (AUD-1.5): it alone writes the audit log, through the
@@ -97,6 +99,25 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static> Audit
         settings: ForwardSettings,
     ) -> Forwarder<S, C, W, D> {
         Forwarder::new(Arc::clone(&self.writer), destination, settings)
+    }
+
+    /// The follower of the seals stored in `seals`: the time stamps of `authorities`, each
+    /// request with a nonce drawn from `randomness`, and the copy to `copy` (AUD-7.5, AUD-7.8,
+    /// OPS-2.12). Its alarms are recorded in this log. It does nothing until it runs.
+    pub fn seal_follower<P: ObjectStore, Q: ObjectStore>(
+        &self,
+        seals: P,
+        copy: Option<Q>,
+        authorities: Vec<TimestampAuthority>,
+        randomness: Arc<dyn accipiter_ports::Randomness>,
+    ) -> SealFollower<S, C, W, P, Q> {
+        SealFollower::new(
+            Arc::clone(&self.writer),
+            seals,
+            copy,
+            authorities,
+            randomness,
+        )
     }
 
     /// Whether the audit log can record: the start-up record is confirmed, the last write

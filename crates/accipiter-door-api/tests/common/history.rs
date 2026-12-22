@@ -9,7 +9,8 @@ use accipiter_contracts::{RequestId, SignedReceipt};
 use accipiter_core::interfaces::{
     AdoptedPublications, AdoptionEntry, AdoptionLookupError, AuditLink, AuditReadError,
     KeptRequest, ListedPublication, ManifestId, ModelRegistryError, ModelVersion, ModelVersions,
-    PortFuture, ReceiptOwner, RequestHistory, SealedContent, SecurityContext,
+    PlanDetail, PlanParameter, PortFuture, ReceiptOwner, RequestHistory, SealedContent,
+    SecurityContext,
 };
 use accipiter_core::{Identity, Regeneration, UtcTimestamp};
 use serde_json::{Map, Value, json};
@@ -186,5 +187,20 @@ pub fn regeneration(history: &Arc<TestHistory>) -> Regeneration {
         history: history.clone(),
         model_versions: Arc::new(TestVersions),
         adoptions: Arc::new(TestAdoptions),
+    }
+}
+
+/// The detail of the one plan of the test compiler: its one parameter is masked.
+pub fn plan_detail() -> PlanDetail {
+    PlanDetail {
+        sql: "SELECT count(*) AS n FROM sales.orders WHERE email = $1".to_owned(),
+        parameters: vec![PlanParameter {
+            position: 1,
+            logical_type: json!({"kind": "string"}),
+            value: None,
+        }],
+        lineage: json!([{"output": "n"}]),
+        explanation: json!([]),
+        warnings: json!([]),
     }
 }

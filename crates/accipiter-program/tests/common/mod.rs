@@ -377,8 +377,16 @@ pub fn regeneration(
         std::sync::Arc::new(NoAuditAlarms),
     );
     accipiter_core::Regeneration {
-        history: std::sync::Arc::new(reader),
+        history: std::sync::Arc::new(reader.with_sealing(sealing())),
         model_versions,
         adoptions: std::sync::Arc::new(NoAdoptions),
     }
+}
+
+/// What the audit log of these tests seals with: the invented master key `[0x5a; 32]`.
+pub fn sealing() -> accipiter_audit::Sealing {
+    accipiter_audit::Sealing::new(
+        accipiter_audit::MasterKey::new([0x5a; 32]),
+        std::sync::Arc::new(accipiter_core::SystemRandomness::new()),
+    )
 }

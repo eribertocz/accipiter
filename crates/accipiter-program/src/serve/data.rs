@@ -3,7 +3,8 @@
 //! the receipt component, the audit log, the kept receipts and the statuses of the requests, all
 //! over the declared places (OPS-1.1, OPS-2, API-4.2, API-6). The audit log and the model
 //! registry come first, so that the first adoption validates the active model and records its
-//! failure (SES-6.2, SES-6.4). The executor and the receipts read the publication each request
+//! failure (SES-6.2, SES-6.4); the changes of the issuers are recorded right after the start-up
+//! record of the audit log (AUD-3.6). The executor and the receipts read the publication each request
 //! pinned, whichever adopted publication it is (EXD-4.8, REC-5.4); the worker processes start
 //! prepared for the publication adopted at start-up. The list of time zones is read from a worker process before the worker processes
 //! of the lane start, whether or not a publication was adopted (SES-3.3). The sealer of the audit
@@ -17,8 +18,8 @@ use std::sync::Arc;
 
 use accipiter_audit::{AuditLog, GroupCommit, MasterKey, Sealer, Sealing, SystemWait};
 use accipiter_core::interfaces::{
-    ActiveModels, AuditTrail, CurrentPublication, Executor, PortFuture, ReadinessProbe,
-    ReceiptIssuer,
+    ActiveModels, AuditReader, AuditTrail, CurrentPublication, Executor, PortFuture,
+    ReadinessProbe, ReceiptIssuer, RequestHistory,
 };
 use accipiter_core::{
     Clock, DataComponents, QueryPath, RequestPath, SystemClock, SystemRandomness,
@@ -28,6 +29,7 @@ use accipiter_executor_duckdb::{
     ExecutorMode, ExecutorSettings, LaneResources, PoolDeclaration, PoolExecutor, Publication,
     SecretText, SourceKeys, TimeZoneReading, WorkerPool, read_time_zone_names,
 };
+use accipiter_identity::ComparedIssuers;
 use accipiter_limits::{LaneLimits, Limits};
 use accipiter_ports::{ModelVersions, TimeZoneNames, TimeZonesUnavailable};
 use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner, record_revocations};
@@ -41,6 +43,7 @@ use accipiter_storage::requests::DurableRequestStatuses;
 use accipiter_storage::secrets::SecretsDirectory;
 use accipiter_storage::{PlatformDirectoryCheck, StoreReadiness};
 
+use super::issuers::{ClaimTime, record_issuer_changes};
 use super::keys::{RECEIPT_SIGNING_KEY, ReadKeys};
 use super::publication::{Adopter, AdoptionServices, AdoptionSource, Catalog};
 use super::secrets::{failure, seal_key};
@@ -80,6 +83,8 @@ pub struct DataInputs<'a> {
     pub worker: PathBuf,
     /// What the session component is built from (SES-2.9, SES-3).
     pub sessions: SessionInputs,
+    /// The compared fields of the declared issuers, whose changes are recorded (AUD-3.6).
+    pub issuers: ComparedIssuers,
 }
 
 /// The `accipiter-worker` binary in the directory of the running `accipiter` (OPS-1.1).
@@ -153,7 +158,7 @@ pub async fn data_components(
         clock: Arc::clone(&clock),
     };
     let catalog = adopt_from(&mut inputs, services).await;
-    let (receipts, keys, sealer) = audit_tasks(&inputs, &audit).await?;
+    let ((receipts, keys, sealer), (audit_reader, history)) = audit_tasks(&inputs, &audit).await?;
     let time_zones = time_zones(&inputs, &clock).await;
     let (executors, workers) = executors(&inputs, &clock)?;
     let sources = SessionSources {
@@ -167,7 +172,7 @@ pub async fn data_components(
         time_zones,
         clock: Arc::clone(&clock),
     };
-    let (audit_reader, regeneration) = super::audit::reading(&inputs, catalog, &registry)?;
+    let regeneration = super::audit::regeneration(&inputs, catalog, &registry, history);
     let sessions = session_service(inputs.sessions, sources).await?;
     let components = DataComponents {
         clock: Arc::clone(&clock),
@@ -175,7 +180,7 @@ pub async fn data_components(
         models: Arc::clone(&registry) as Arc<dyn ActiveModels>,
         registry,
         publication: Arc::clone(&inputs.publications) as Arc<dyn CurrentPublication>,
-        compiler: Arc::new(SemanticCompiler),
+        compiler: Arc::new(SemanticCompiler::new()),
         executors,
         receipts,
         kept_receipts: Arc::new(DurableReceipts::new(durable)),
@@ -190,6 +195,28 @@ pub async fn data_components(
     };
     Ok((components, sealer))
 }
+
+/// The reader of the audit log of `inputs`, with the copy of the seals and the time-stamp
+/// services it verifies (AUD-8.3a, OPS-2.12, AUD-7.8), and the same reader as the history of
+/// the kept requests, decrypting with the master key `audit.sealed_key` (AUD-5.3).
+///
+/// # Errors
+///
+/// [`ServeFailure`] when the certificate of a service or the master key cannot be read.
+fn audit_reader(inputs: &DataInputs<'_>) -> Result<Readers, ServeFailure> {
+    let startup = inputs.startup;
+    let services = super::timestamps::declared_services(&startup.audit_timestamps, inputs.secrets)?;
+    let sealing = audit_sealing(inputs.secrets, startup)?;
+    Ok(super::audit::reader(
+        inputs.places,
+        startup.audit_seals.interval(),
+        services,
+        sealing,
+    ))
+}
+
+/// The reader of the audit log, and the same reader as the history of the kept requests.
+type Readers = (Arc<dyn AuditReader>, Arc<dyn RequestHistory>);
 
 /// The door over `first_stages` and the data components of `inputs`, and the sealer.
 pub(super) async fn start_door(
@@ -218,23 +245,25 @@ async fn adopt_from(inputs: &mut DataInputs<'_>, services: AdoptionServices) -> 
     .await
 }
 
-/// The signers of [`signers`], once the expiry of `audit` started too (AUD-9.7).
+/// The signers of [`signers`], once the expiry of `audit` started too (AUD-9.7), and the
+/// reader of the audit log.
 ///
 /// # Errors
 ///
-/// As [`signers`].
+/// As [`signers`] and [`audit_reader`].
 async fn audit_tasks(
     inputs: &DataInputs<'_>,
     audit: &Arc<AuditLog<&'static Place, SystemClock>>,
-) -> Result<Signers, ServeFailure> {
+) -> Result<(Signers, Readers), ServeFailure> {
     let signers = signers(inputs, audit).await?;
+    let reader = audit_reader(inputs)?;
     super::audit::start_expiry(
         inputs.places,
         Arc::clone(audit) as Arc<dyn AuditTrail>,
         audit.chain_id().to_string(),
         inputs.startup.audit_retention_days,
     );
-    Ok(signers)
+    Ok((signers, reader))
 }
 
 /// The receipt component, the keys read so far and the sealer of the audit log.
@@ -242,10 +271,10 @@ type Signers = (Arc<dyn ReceiptIssuer>, ReadKeys, Arc<ReplicaSealer>);
 
 /// The receipt component, the keys read so far, and the sealer of `audit`, which signs with
 /// `audit.seal_signing_key` (AUD-7.2), stores in the seals place (AUD-7.3), reports to the
-/// metrics (OPS-5.7) and runs from now (AUD-7.1). No two uses share a key (OPS-4.3a). The public
-/// seal key is written to the seals place first (AUD-8.3b). The revocations of
-/// `[[receipts.revoked]]` are written to the durable place, each only if absent, before the door
-/// listens (RCP-4.6a).
+/// metrics (OPS-5.7) and runs from now (AUD-7.1), followed by the time stamps and the copy of
+/// its seals (AUD-7.5, OPS-2.12). No two uses share a key (OPS-4.3a). The public seal key is
+/// written to the seals place first (AUD-8.3b). The revocations of `[[receipts.revoked]]` are
+/// written to the durable place, each only if absent, before the door listens (RCP-4.6a).
 ///
 /// # Errors
 ///
@@ -263,8 +292,11 @@ async fn signers(
     super::audit::publish_key(inputs.places, &key).await;
     let (seals, settings) = (inputs.places.seals(), inputs.startup.audit_seals);
     let monitor = Arc::new(SealingMetrics);
+    let authorities =
+        super::timestamps::authorities(&inputs.startup.audit_timestamps, inputs.secrets)?;
     let sealer = Sealer::start(Arc::clone(audit), seals, key, settings, monitor)
         .map_err(|_| ServeFailure::AuditUnavailable)?;
+    super::timestamps::start_follower(audit, inputs.places, &sealer, authorities)?;
     Ok((receipts, keys, sealer))
 }
 
@@ -288,19 +320,29 @@ pub(super) fn audit_sealing(
 }
 
 /// The audit log of `inputs`, started with its group commit and its master key (AUD-5.2a,
-/// AUD-6.3), and forwarded to the security system when `[audit.forward]` is configured
+/// AUD-6.3), with the changes of the issuers recorded right after its start-up record (AUD-3.6),
+/// and forwarded to the security system when `[audit.forward]` is configured
 /// (AUD-8.6).
 ///
 /// # Errors
 ///
-/// [`ServeFailure::SecretInvalid`] when the master key cannot be read, and [`ServeFailure`]
-/// when the log or its forwarding cannot start.
+/// [`ServeFailure::SecretInvalid`] when the master key cannot be read,
+/// [`ServeFailure::AuditUnavailable`] when the changes of the issuers cannot be recorded
+/// (AUD-1.2), and [`ServeFailure`] when the log or its forwarding cannot start.
 async fn forwarded_audit(
     inputs: &DataInputs<'_>,
 ) -> Result<Arc<AuditLog<&'static Place, SystemClock>>, ServeFailure> {
     let sealing = audit_sealing(inputs.secrets, inputs.startup)?;
     let durable = inputs.places.durable();
     let audit = started_audit_with(durable, inputs.startup.audit_group_commit, sealing).await?;
+    let (clock, wait) = (SystemClock::new(), SystemWait::new());
+    let time = ClaimTime {
+        clock: &clock,
+        wait: &wait,
+    };
+    record_issuer_changes(durable, audit.as_ref(), &inputs.issuers, time)
+        .await
+        .map_err(|_| ServeFailure::AuditUnavailable)?;
     let settings = inputs.startup.audit_forward.as_ref();
     super::forward::start_forwarding(settings, inputs.secrets, &audit)?;
     Ok(audit)

@@ -6,9 +6,10 @@
 //! two requests (RCP-5.2a, RCP-6.7a, AUD-5.3).
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use accipiter_ports::{
-    AuditLink, AuditRange, AuditReadError, AuditReader, KeptRequest, MinePage, MineRequest,
+    AuditLink, AuditRange, AuditReadError, AuditReader, Clock, KeptRequest, MinePage, MineRequest,
     ObjectStore, PortFuture, RequestHistory, SealedContent, SearchPage, SearchRequest, UsageCounts,
     UsageDays, Verification,
 };
@@ -18,14 +19,22 @@ use crate::seal::SealKeySet;
 use crate::sealing::Sealing;
 use crate::search;
 use crate::stored;
-use crate::verify::verify_places;
+use crate::timestamp::DeclaredService;
+use crate::verify::{SealCopy, VerifySources, verify_installation};
 
-/// The reader of the audit log of a replica.
-pub struct AuditReading<D, S> {
+/// The reader of the audit log of a replica, with the copy of the seals `Q` when declared.
+pub struct AuditReading<D, S, Q = S> {
     durable: D,
     seals: S,
     monitor: Arc<dyn AuditMonitor>,
+    sources: ReadSources<Q>,
     sealing: Option<Sealing>,
+}
+
+/// What verification reads besides the two places (AUD-8.3a).
+struct ReadSources<Q> {
+    copy: Option<(Q, Arc<dyn Clock>, Duration)>,
+    services: Vec<DeclaredService>,
 }
 
 impl<D: ObjectStore, S: ObjectStore> AuditReading<D, S> {
@@ -36,7 +45,35 @@ impl<D: ObjectStore, S: ObjectStore> AuditReading<D, S> {
             durable,
             seals,
             monitor,
+            sources: ReadSources {
+                copy: None,
+                services: Vec::new(),
+            },
             sealing: None,
+        }
+    }
+}
+
+impl<D: ObjectStore, S: ObjectStore, Q: ObjectStore> AuditReading<D, S, Q> {
+    /// This reader, verifying each seal against the copy `copy` by the clock `clock` and the
+    /// seal interval `interval` (OPS-2.12), and reporting the time stamps of `services`
+    /// (AUD-7.8).
+    pub fn with_sources<R: ObjectStore>(
+        self,
+        copy: Option<R>,
+        clock: Arc<dyn Clock>,
+        interval: Duration,
+        services: Vec<DeclaredService>,
+    ) -> AuditReading<D, S, R> {
+        AuditReading {
+            durable: self.durable,
+            seals: self.seals,
+            monitor: self.monitor,
+            sources: ReadSources {
+                copy: copy.map(|copy| (copy, clock, interval)),
+                services,
+            },
+            sealing: self.sealing,
         }
     }
 
@@ -58,7 +95,19 @@ impl<D: ObjectStore, S: ObjectStore> AuditReading<D, S> {
         let keys = SealKeySet::from_place(&self.seals)
             .await
             .map_err(|_| AuditReadError::Unavailable)?;
-        let verification = verify_places(&self.durable, &self.seals, &keys, range)
+        let sources = VerifySources {
+            copy: self
+                .sources
+                .copy
+                .as_ref()
+                .map(|(place, clock, interval)| SealCopy {
+                    place,
+                    now: clock.now_utc(),
+                    interval: *interval,
+                }),
+            services: &self.sources.services,
+        };
+        let verification = verify_installation(&self.durable, &self.seals, &sources, &keys, range)
             .await
             .map_err(|_| AuditReadError::Unavailable)?;
         if verification.discrepancy.is_some() {
@@ -68,7 +117,7 @@ impl<D: ObjectStore, S: ObjectStore> AuditReading<D, S> {
     }
 }
 
-impl<D: ObjectStore, S: ObjectStore> AuditReader for AuditReading<D, S> {
+impl<D: ObjectStore, S: ObjectStore, Q: ObjectStore> AuditReader for AuditReading<D, S, Q> {
     fn search<'a>(
         &'a self,
         request: &'a SearchRequest,
@@ -110,7 +159,7 @@ impl<D: ObjectStore, S: ObjectStore> AuditReader for AuditReading<D, S> {
     }
 }
 
-impl<D: ObjectStore, S: ObjectStore> RequestHistory for AuditReading<D, S> {
+impl<D: ObjectStore, S: ObjectStore, Q: ObjectStore> RequestHistory for AuditReading<D, S, Q> {
     fn kept_request<'a>(
         &'a self,
         request_id: &'a str,
@@ -134,7 +183,7 @@ impl<D: ObjectStore, S: ObjectStore> RequestHistory for AuditReading<D, S> {
     }
 }
 
-impl<D, S> std::fmt::Debug for AuditReading<D, S> {
+impl<D, S, Q> std::fmt::Debug for AuditReading<D, S, Q> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("AuditReading")

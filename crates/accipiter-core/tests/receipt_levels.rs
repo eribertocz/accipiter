@@ -358,3 +358,14 @@ fn alarms(harness: &Harness) -> Vec<&'static str> {
         })
         .collect()
 }
+
+#[test]
+fn rcp_6_5a_a_value_the_compiler_ties_to_no_personal_field_is_shown() {
+    let harness = kept();
+    *harness.compiler.parameter_value.lock().unwrap() = Some(json!("North"));
+    let answer = technical(&harness, FIRST).unwrap();
+    assert_eq!(
+        answer["parameters"],
+        json!([{"position": 1, "logical_type": {"kind": "string"}, "value": "North"}])
+    );
+}

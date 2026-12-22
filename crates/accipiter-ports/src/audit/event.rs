@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
 
-use super::{SealedContent, SecurityRecord};
+use super::{AskedFilter, IssuerChange, SealedContent, SecurityRecord};
 use crate::{Identity, UserType};
 use accipiter_contracts::common::{Door, Lane};
 use accipiter_contracts::documents::audit_record::Purpose;
@@ -22,8 +22,9 @@ use accipiter_contracts::{RequestId, Uuid};
 /// One event to record.
 #[derive(Debug, Clone, PartialEq)]
 pub enum AuditEvent {
-    /// The start of a request, after stage 6 and before stage 7 (REC-11.2, AUD-3.5).
-    RequestStart(RequestStart),
+    /// The start of a request, after stage 6 and before stage 7 (REC-11.2, AUD-3.5); boxed, as
+    /// the largest event by far.
+    RequestStart(Box<RequestStart>),
     /// The end of a request that started.
     RequestEnd(RequestEnd),
     /// A request rejected at any stage: its one record, an end record with its exact code
@@ -66,6 +67,12 @@ pub enum AuditEvent {
     AuditExpired {
         /// `asked.periods`: the UTC days removed, `YYYY-MM-DD`, ascending.
         periods: Vec<String>,
+    },
+    /// The `system` record of a change of the trusted issuers (AUD-3.6):
+    /// `asked.action = "issuers_changed"` and `asked.changes`, sorted by issuer `id`.
+    IssuersChanged {
+        /// `asked.changes`.
+        changes: Vec<IssuerChange>,
     },
 }
 
@@ -205,15 +212,18 @@ pub enum Form {
     Sql,
 }
 
-/// What was asked, by names only (AUD-3.1, AUD-3.5). `asked.filters` is not recorded yet: its
-/// members need a function of the compiler that reads the filter expression, which Accipiter
-/// never parses itself (PRI-5, AUD-4.1).
+/// What was asked (AUD-3.1, AUD-3.5): the metrics and dimensions by name, and the filters as
+/// the compiler lists their comparisons, never by parsing the filter expression (PRI-5,
+/// AUD-4.11).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Asked {
     /// The names of the metrics.
     pub metrics: Vec<String>,
     /// The names of the dimensions.
     pub dimensions: Vec<String>,
+    /// The members of `asked.filters`, in order, masked where they read personal data
+    /// (AUD-4.11, AUD-4.12).
+    pub filters: Vec<AskedFilter>,
     /// The form of the question.
     pub form: Form,
 }

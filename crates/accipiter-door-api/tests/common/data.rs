@@ -16,9 +16,9 @@ use accipiter_core::interfaces::{
     ColumnMeaning, CompileFailure, CompileRequest, CompiledPlan, Compiler, ConcurrencySlot,
     CurrentPublication, Execution, ExecutionFailure, ExecutionLimits, Executor, FingerprintFailure,
     KeptReceipts, KeySetFailure, LimitRejection, LimitedUser, ModelRegistryError, ModelVersion,
-    PlanDetail, PlanDocument, PlanFacts, PlanLimits, PlanParameter, PortFuture, PublicationState,
-    ReceiptFacts, ReceiptFailure, ReceiptIssuer, ReceiptOwner, RecordPosition, RequestLimits,
-    ResultColumn, ResultFingerprinter, StoreError,
+    PlanDetail, PlanDocument, PlanFacts, PlanLimits, PortFuture, PublicationState, ReceiptFacts,
+    ReceiptFailure, ReceiptIssuer, ReceiptOwner, RecordPosition, RequestLimits, ResultColumn,
+    ResultFingerprinter, StoreError,
 };
 use accipiter_core::interfaces::{
     AuditLink, InvalidReceipt, KeyStanding, ReceiptCheck, ValidReceipt, VerifyFailure, VerifyNotice,
@@ -222,17 +222,12 @@ impl Compiler for TestCompiler {
         Some("compiler 1.0.0".to_owned())
     }
 
-    fn detail(&self, _plan: &PlanDocument) -> Result<PlanDetail, CompileFailure> {
-        Ok(PlanDetail {
-            sql: "SELECT count(*) AS n FROM sales.orders WHERE email = $1".to_owned(),
-            parameters: vec![PlanParameter {
-                position: 1,
-                logical_type: serde_json::json!({"kind": "string"}),
-            }],
-            lineage: serde_json::json!([{"output": "n"}]),
-            explanation: serde_json::json!([]),
-            warnings: serde_json::json!([]),
-        })
+    fn detail(
+        &self,
+        _request: &CompileRequest<'_>,
+        _plan: &CompiledPlan,
+    ) -> Result<PlanDetail, CompileFailure> {
+        Ok(super::history::plan_detail())
     }
 }
 

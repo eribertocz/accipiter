@@ -116,6 +116,17 @@ impl SecretsDirectory {
         TlsPrivateKey::parse(&text).ok_or_else(|| SecretError::invalid(name))
     }
 
+    /// The DER bytes of the certificate of the secret `name`, one PEM block labelled
+    /// `CERTIFICATE`: the certificate pinned for a time-stamp service (AUD-7.7).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::signing_key`], for a file that is not one such block.
+    pub fn certificate(&self, name: &SecretName) -> Result<Vec<u8>, SecretError> {
+        let text = self.read(name)?;
+        pem::certificate(text.as_str()).ok_or_else(|| SecretError::invalid(name))
+    }
+
     /// The UTF-8 content of the file `name`, without one final line break (OPS-4.1a).
     fn read(&self, name: &SecretName) -> Result<SecretText, SecretError> {
         let path = self.path.join(name.as_str());

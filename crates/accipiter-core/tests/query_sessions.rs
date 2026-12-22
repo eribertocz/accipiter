@@ -28,7 +28,7 @@ fn starts(harness: &Harness) -> Vec<accipiter_ports::RequestStart> {
         .events()
         .into_iter()
         .filter_map(|event| match event {
-            AuditEvent::RequestStart(start) => Some(start),
+            AuditEvent::RequestStart(start) => Some(*start),
             _ => None,
         })
         .collect()

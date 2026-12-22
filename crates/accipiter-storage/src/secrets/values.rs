@@ -44,7 +44,7 @@ impl SecretText {
         (!text.is_empty() && !text.contains(['\n', '\r'])).then(|| Self(text.to_owned()))
     }
 
-    fn as_str(&self) -> &str {
+    pub(super) fn as_str(&self) -> &str {
         &self.0
     }
 }

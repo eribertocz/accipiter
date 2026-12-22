@@ -10,10 +10,13 @@ use serde_json::{Map, Value, json};
 
 use accipiter_contracts::documents::audit_record::{AuditKind, Phase};
 use accipiter_ports::{
-    AdminAction, Asked, AuditError, AuditEvent, AuditRead, CancelledBy, DroppedScope, Form, Pinned,
-    Plan, RecordedIdentity, RequestContext, RequestEnd, RequestStart, ResultSummary, SealedContent,
-    SecurityRecord, SessionEnd, Status, SystemAction, SystemEvent, UserType,
+    AdminAction, Asked, AskedFilter, AuditError, AuditEvent, AuditRead, CancelledBy, DroppedScope,
+    FilterValue, Form, Pinned, Plan, RecordedIdentity, RequestContext, RequestEnd, RequestStart,
+    ResultSummary, SealedContent, SecurityRecord, SessionEnd, Status, SystemAction, SystemEvent,
+    UserType,
 };
+
+mod issuers;
 
 /// How a dropped scope that is not a scope of the service is recorded (IDN-1.7).
 const FOREIGN_SCOPE: &str = "<foreign>";
@@ -90,6 +93,7 @@ pub(crate) fn body(event: &AuditEvent) -> Result<Map<String, Value>, AuditError>
             Ok(body)
         }
         AuditEvent::Security(event) => security(event),
+        AuditEvent::IssuersChanged { changes } => issuers::issuers_changed(changes),
     }
 }
 
@@ -202,7 +206,19 @@ fn asked_value(asked: &Asked) -> Value {
     json!({
         "metrics": asked.metrics,
         "dimensions": asked.dimensions,
+        "filters": asked.filters.iter().map(filter_value).collect::<Vec<_>>(),
         "form": form,
+    })
+}
+
+/// One member of `asked.filters`: its fields, operator and `inlined` always, its values as the
+/// request path masked them (AUD-4.2, AUD-4.11, AUD-4.12).
+fn filter_value(filter: &AskedFilter) -> Value {
+    json!({
+        "fields": filter.fields,
+        "operator": filter.operator,
+        "values": filter.values.iter().map(FilterValue::to_json).collect::<Vec<_>>(),
+        "inlined": filter.inlined,
     })
 }
 

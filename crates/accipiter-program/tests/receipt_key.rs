@@ -80,6 +80,7 @@ fn open_places(root: &Path, secrets: &SecretsDirectory) -> Places {
             path: new_directory(root, "local_temp"),
             max_bytes: MaxBytes::new(1 << 20).unwrap(),
         },
+        seals_copy: None,
     };
     block_on(Places::open(
         &declaration,

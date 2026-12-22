@@ -5,7 +5,7 @@ use std::sync::Mutex;
 
 use accipiter_contracts::documents::request::RequestForm;
 use accipiter_ports::{
-    ColumnMeaning, CompileFailure, CompileRequest, CompiledPlan, Compiler, PlanDetail,
+    AskedFilter, ColumnMeaning, CompileFailure, CompileRequest, CompiledPlan, Compiler, PlanDetail,
     PlanDocument, PlanFacts, PlanLimits, PlanParameter, ResultColumn,
 };
 
@@ -56,7 +56,6 @@ fn or(set: &Mutex<Option<String>>, default: &str) -> String {
 }
 
 /// A compiler that gives one plan of the column `n`, or a set failure.
-#[derive(Default)]
 pub struct TestCompiler {
     pub failure: Mutex<Option<CompileFailure>>,
     /// Outcomes taken one per compilation, before `failure`: a failure, or none.
@@ -71,7 +70,30 @@ pub struct TestCompiler {
     pub plan_hash: Mutex<Option<String>>,
     /// The producer of every plan, in place of `compiler 1.0.0`.
     pub producer: Mutex<Option<String>>,
+    /// The value the detail shows for its parameter; masked when none is set.
+    pub parameter_value: Mutex<Option<serde_json::Value>>,
+    /// The members of `asked.filters` given for every plan, or a failure to read them.
+    pub asked_filters: Mutex<Result<Vec<AskedFilter>, CompileFailure>>,
     pub pace: Pace,
+}
+
+impl Default for TestCompiler {
+    fn default() -> Self {
+        Self {
+            failure: Mutex::default(),
+            sequence: Mutex::default(),
+            seen: Mutex::default(),
+            plan_limits: Mutex::default(),
+            column_type: Mutex::default(),
+            column_types: Mutex::default(),
+            data_source: Mutex::default(),
+            plan_hash: Mutex::default(),
+            producer: Mutex::default(),
+            parameter_value: Mutex::default(),
+            asked_filters: Mutex::new(Ok(Vec::new())),
+            pace: Pace::default(),
+        }
+    }
 }
 
 impl TestCompiler {
@@ -129,21 +151,36 @@ impl Compiler for TestCompiler {
         Some(or(&self.producer, PRODUCER))
     }
 
-    fn detail(&self, plan: &PlanDocument) -> Result<PlanDetail, CompileFailure> {
-        assert_eq!(plan.bytes(), PLAN_DOCUMENT);
-        Ok(Self::plan_detail())
+    fn detail(
+        &self,
+        _request: &CompileRequest<'_>,
+        plan: &CompiledPlan,
+    ) -> Result<PlanDetail, CompileFailure> {
+        assert_eq!(plan.document.bytes(), PLAN_DOCUMENT);
+        let mut detail = Self::plan_detail();
+        detail.parameters[0].value = self.parameter_value.lock().unwrap().clone();
+        Ok(detail)
+    }
+
+    fn asked_filters(
+        &self,
+        _request: &CompileRequest<'_>,
+        _plan: &CompiledPlan,
+    ) -> Result<Vec<AskedFilter>, CompileFailure> {
+        self.asked_filters.lock().unwrap().clone()
     }
 }
 
 impl TestCompiler {
-    /// The detail of every plan: one parameter, and the lineage, explanation and warnings of
-    /// the plan.
+    /// The detail of every plan: one parameter, masked, and the lineage, explanation and
+    /// warnings of the plan.
     pub fn plan_detail() -> PlanDetail {
         PlanDetail {
             sql: DETAIL_SQL.to_owned(),
             parameters: vec![PlanParameter {
                 position: 1,
                 logical_type: serde_json::json!({"kind": "string"}),
+                value: None,
             }],
             lineage: serde_json::json!([{"output": "n", "model_inputs": ["sales.n"]}]),
             explanation: serde_json::json!([{"stage": "plan", "decision": "count"}]),

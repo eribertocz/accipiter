@@ -171,8 +171,9 @@ fn full(detail: &KeptDetail, regenerated: &Regenerated) -> Map<String, Value> {
     answer
 }
 
-/// The answer of RCP-6.5a. Every parameter value is masked: the compiler lists no comparison
-/// that ties a parameter to fields or metrics (menura#863), so none can be shown (AUD-4.9).
+/// The answer of RCP-6.5a. A parameter value is shown only when the compiler gives it: the
+/// comparisons it lists tie the parameter to fields none of which is personal; otherwise it is
+/// the mark (AUD-4.9, AUD-4.12).
 fn technical(detail: &KeptDetail, regenerated: &Regenerated) -> Map<String, Value> {
     let start = detail.request.start();
     let end = detail.request.end();
@@ -212,12 +213,12 @@ fn common(detail: &KeptDetail, regenerated: &Regenerated) -> Map<String, Value> 
     answer
 }
 
-/// One parameter, with its value masked (RCP-6.5a, AUD-4.9).
+/// One parameter, with its value or the mark (RCP-6.5a).
 fn parameter(parameter: &PlanParameter) -> Value {
     json!({
         "position": parameter.position,
         "logical_type": parameter.logical_type,
-        "value": MASKED,
+        "value": parameter.value.clone().unwrap_or_else(|| Value::from(MASKED)),
     })
 }
 
