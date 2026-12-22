@@ -24,10 +24,10 @@ use crate::failure::AdoptionFailure;
 use crate::tickets::{strict_json, time};
 
 /// The folder of the list in the durable place.
-const ADOPTIONS_FOLDER: &str = "adoptions";
+pub(crate) const ADOPTIONS_FOLDER: &str = "adoptions";
 
 /// The suffix of the key of an entry.
-const SUFFIX: &str = ".json";
+pub(crate) const SUFFIX: &str = ".json";
 
 /// The list of the publications adopted in one environment, over the durable place `store`,
 /// whose publications are read again from the Mergus catalog `catalog`.
@@ -107,8 +107,7 @@ impl<S: ObjectStore, C: ReadOnlyStore> AdoptionList<S, C> {
         else {
             return Ok(None);
         };
-        let entry = self
-            .decode(manifest_id, &object.bytes)
+        let entry = decode(self.environment.as_str(), manifest_id, &object.bytes)
             .ok_or(AdoptionLookupError::EntryCorrupt)?;
         self.keep(entry.clone());
         Ok(Some(entry))
@@ -232,19 +231,22 @@ impl<S: ObjectStore, C: ReadOnlyStore> AdoptionList<S, C> {
             .ok()
             .map(String::into_bytes)
     }
+}
 
-    /// The entry of `manifest_id` when `bytes` are its document: exactly the four members, with
-    /// this environment, this manifest and the instants in their form.
-    fn decode(&self, manifest_id: &ManifestId, bytes: &[u8]) -> Option<AdoptionEntry> {
-        let members = strict_json::object(bytes)?;
-        let text = |name: &str| members.get(name).and_then(Value::as_str);
-        let same = text("environment")? == self.environment.as_str()
-            && text("manifest_id")? == manifest_id.as_str();
-        let adopted_at = time::parse(text("adopted_at")?)?;
-        let published_at = Timestamp::try_from(text("published_at")?.to_owned()).ok()?;
-        (members.len() == 4 && same)
-            .then(|| AdoptionEntry::new(manifest_id.clone(), adopted_at, published_at))
-    }
+/// The entry of `manifest_id` when `bytes` are its document: exactly the four members, with the
+/// environment `environment`, this manifest and the instants in their form.
+pub(crate) fn decode(
+    environment: &str,
+    manifest_id: &ManifestId,
+    bytes: &[u8],
+) -> Option<AdoptionEntry> {
+    let members = strict_json::object(bytes)?;
+    let text = |name: &str| members.get(name).and_then(Value::as_str);
+    let same = text("environment")? == environment && text("manifest_id")? == manifest_id.as_str();
+    let adopted_at = time::parse(text("adopted_at")?)?;
+    let published_at = Timestamp::try_from(text("published_at")?.to_owned()).ok()?;
+    (members.len() == 4 && same)
+        .then(|| AdoptionEntry::new(manifest_id.clone(), adopted_at, published_at))
 }
 
 /// The lookup of a session in the past (SES-4.1, SES-4.2).

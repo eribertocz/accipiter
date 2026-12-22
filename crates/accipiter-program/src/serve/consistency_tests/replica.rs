@@ -9,7 +9,7 @@
 //! [`Adopter::read_when_due`] after it advances that clock, instead of being handed to
 //! [`Adopter::watch`], which would read on a timer of wall time.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -26,7 +26,7 @@ use accipiter_session::{AdoptionList, Publications};
 use accipiter_storage::places::{Place, Places};
 use accipiter_storage::receipts::DurableReceipts;
 use accipiter_storage::requests::DurableRequestStatuses;
-use accipiter_storage::secrets::SecretsDirectory;
+use accipiter_storage::secrets::SecretReader;
 use serde_json::Value;
 
 use super::super::components;
@@ -100,7 +100,9 @@ impl Adoption {
             mergus.poll_interval,
             services,
         ));
-        adopter.read().await;
+        if mergus.catalog.is_some() {
+            adopter.read().await;
+        }
         Self {
             audit,
             registry,
@@ -139,7 +141,7 @@ impl Adoption {
         let durable = inputs.places.durable();
         let (receipts, keys) = receipts(&inputs).unwrap();
         let time_zones = time_zones(&inputs, clock).await;
-        let (executors, workers) = executors(&inputs, clock).unwrap();
+        let (executor, workers) = executors(&inputs, clock).unwrap();
         let audit = Arc::clone(&self.audit);
         let readiness = readiness(
             Arc::clone(&audit) as Arc<dyn ReadinessProbe>,
@@ -167,7 +169,7 @@ impl Adoption {
             registry: Arc::clone(&self.registry) as _,
             publication: Arc::clone(&self.publications) as Arc<dyn CurrentPublication>,
             compiler: Arc::new(SemanticCompiler::new()),
-            executors,
+            executors: executor.into_iter().map(|executor| executor as _).collect(),
             receipts,
             audit,
             audit_reader,
@@ -199,9 +201,9 @@ impl Replica {
             ..
         } = configuration;
         let directory = secrets_directory.unwrap();
-        let secrets = SecretsDirectory::open(&directory).unwrap();
+        let secrets = SecretReader::open(&directory).unwrap();
         let places = open_places(&startup.storage, &secrets).await;
-        let catalog = catalog(&mergus, &directory);
+        let catalog = catalog(&mergus, &secrets);
         let adoption = Adoption::first(places, catalog, &mergus, &startup, &injected).await;
         let issuers = ComparedIssuers::of(&identity).unwrap();
         let inputs = DataInputs {
@@ -222,9 +224,7 @@ impl Replica {
             issuers,
         };
         let data = adoption.data(inputs, catalog, &injected).await;
-        let first_stages = Arc::new(RequestPath::new(
-            components(identity, Some(&directory)).unwrap(),
-        ));
+        let first_stages = Arc::new(RequestPath::new(components(identity, &secrets).unwrap()));
         Self {
             clock,
             interval: mergus.poll_interval,
@@ -274,7 +274,7 @@ fn sequence(key: &str) -> u64 {
 /// The places of `storage`, kept for as long as the test process runs, as `serve` keeps them.
 async fn open_places(
     storage: &accipiter_storage::places::StorageDeclaration,
-    secrets: &SecretsDirectory,
+    secrets: &SecretReader,
 ) -> &'static Places {
     let places = Places::open(storage, secrets, Arc::new(SystemClock::new()))
         .await
@@ -282,9 +282,16 @@ async fn open_places(
     Box::leak(Box::new(places))
 }
 
-/// The Mergus catalog of `mergus`, opened as `serve` opens it, and kept.
-fn catalog(mergus: &MergusSettings, directory: &Path) -> &'static Catalog {
-    let catalog = open_catalog(mergus, Some(directory), Arc::new(SystemClock::new())).unwrap();
-    assert!(matches!(catalog, Catalog::Opened(_)), "the catalog opens");
+/// The Mergus catalog of `mergus`, opened as `serve` opens it, and kept; without one, the
+/// catalog `serve` gives the sessions (ADM-10.13).
+fn catalog(mergus: &MergusSettings, secrets: &SecretReader) -> &'static Catalog {
+    let Some(declared) = &mergus.catalog else {
+        return Box::leak(Box::new(Catalog::Unreachable));
+    };
+    let catalog = open_catalog(declared, secrets, Arc::new(SystemClock::new())).unwrap();
+    assert!(
+        !matches!(catalog, Catalog::Unreachable),
+        "the catalog opens"
+    );
     Box::leak(Box::new(catalog))
 }

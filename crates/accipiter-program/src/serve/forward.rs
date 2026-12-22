@@ -11,7 +11,7 @@ use std::sync::Arc;
 use accipiter_audit::{AuditLog, ForwardStatus};
 use accipiter_core::{Clock, SystemClock};
 use accipiter_ports::{AuditWait, ObjectStore};
-use accipiter_storage::secrets::{Password, SecretsDirectory};
+use accipiter_storage::secrets::{Password, SecretReader};
 
 use super::ServeFailure;
 use super::secrets::failure;
@@ -29,7 +29,7 @@ use crate::telemetry::{EXCHANGE_TIME, ExportFailure};
 /// exporter cannot be built.
 pub fn start_forwarding<S, C, W>(
     settings: Option<&AuditForwardSettings>,
-    secrets: &SecretsDirectory,
+    secrets: &SecretReader,
     audit: &AuditLog<S, C, W>,
 ) -> Result<Option<ForwardStatus>, ServeFailure>
 where

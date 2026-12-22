@@ -4,7 +4,7 @@
 use std::sync::Mutex;
 
 use accipiter_contracts::codes::StartupCode;
-use accipiter_storage::places::{AuditProtection, ExpectedReplicas};
+use accipiter_storage::places::{AuditProtection, ExpectedReplicas, StorageCode};
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};
 use tracing::{Event, Metadata, Subscriber};

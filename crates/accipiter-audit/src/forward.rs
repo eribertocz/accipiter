@@ -34,6 +34,7 @@ use crate::log::confirmed;
 use crate::record;
 use crate::writer::{Joining, Writer};
 use cursor::Cursor;
+pub(crate) use cursor::{PREFIX as CURSORS, is_cursor};
 
 pub use alarm::{FORWARD_FAILED_ALARM, ForwardStatus};
 pub use settings::{DEFAULT_BATCH_MAX_RECORDS, ForwardSettings};

@@ -8,10 +8,11 @@
 
 use accipiter_contracts::{RequestId, SignedReceipt};
 use accipiter_ports::{
-    ConditionalWrite, KeptReceipts, ObjectKey, ObjectStore, PortFuture, ReceiptOwner, StoreError,
+    ConditionalWrite, KeptReceipts, ObjectForm, ObjectKey, ObjectStore, PortFuture, ReceiptOwner,
+    StoreError,
 };
 
-use crate::owner_digest::owner_digest;
+use crate::owner_digest::{is_owner_digest, owner_digest};
 
 /// The prefix of the key of every kept receipt.
 const PREFIX: &str = "receipts";
@@ -63,12 +64,8 @@ impl<S: ObjectStore> DurableReceipts<S> {
         let Some(object) = self.store.read(&key(request_id)?).await? else {
             return Ok(None);
         };
-        let text = String::from_utf8(object.bytes).map_err(|_| StoreError::Unavailable)?;
-        let mut lines = text.lines();
-        let (Some(stored_owner), Some(receipt)) = (lines.next(), lines.next()) else {
-            return Err(StoreError::Unavailable);
-        };
-        Ok(Some((stored_owner.to_owned(), receipt.to_owned())))
+        let (owner, receipt) = lines(&object.bytes).ok_or(StoreError::Unavailable)?;
+        Ok(Some((owner.to_owned(), receipt.to_owned())))
     }
 }
 
@@ -108,6 +105,25 @@ fn signed(receipt: &str) -> Result<Option<SignedReceipt>, StoreError> {
     SignedReceipt::try_from(receipt.to_owned())
         .map(Some)
         .map_err(|_| StoreError::Unavailable)
+}
+
+/// The two lines of the content `bytes`: the digest of the owner and the receipt.
+fn lines(bytes: &[u8]) -> Option<(&str, &str)> {
+    let mut lines = std::str::from_utf8(bytes).ok()?.lines();
+    Some((lines.next()?, lines.next()?))
+}
+
+/// The form of the object of the durable place at `key` with the content `bytes`: whether it is
+/// a kept receipt (ADM-10.9).
+#[must_use]
+pub fn kept_receipt_form(key: &ObjectKey, bytes: &[u8]) -> ObjectForm {
+    let Some((PREFIX, name)) = key.as_str().split_once('/') else {
+        return ObjectForm::Undefined;
+    };
+    let is_receipt = lines(bytes).is_some_and(|(owner, receipt)| {
+        is_owner_digest(owner) && SignedReceipt::try_from(receipt.to_owned()).is_ok()
+    });
+    ObjectForm::of(is_receipt && RequestId::parse(name).is_ok())
 }
 
 /// The key of the receipt of `request_id`.

@@ -24,10 +24,13 @@ mod state;
 mod watch;
 
 pub(crate) use base64::decode as decode_base64;
-pub(crate) use document::{number_of, seal_key, seals_prefix, timestamp_key, timestamp_of};
+pub(crate) use document::{
+    PREFIX as SEALS, number_of, read, seal_key, seals_prefix, timestamp_key, timestamp_of,
+};
 pub use key::{SealKey, SealKeyRejected};
 pub use monitor::SealingMonitor;
 pub use public_key::{KeySetRejected, SealKeySet, publish_seal_key};
+pub(crate) use public_key::{PREFIX as PUBLIC_KEYS, is_public_key};
 pub use sealer::{SealRound, Sealer};
 pub use settings::SealSettings;
 pub(crate) use watch::SealWatch;

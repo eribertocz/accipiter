@@ -3,7 +3,7 @@
 use std::fmt;
 use std::path::PathBuf;
 
-use crate::secrets::SecretName;
+use crate::secrets::SecretReference;
 
 use super::cap::MaxBytes;
 
@@ -93,7 +93,7 @@ pub enum PlaceLocation {
         /// The bucket.
         bucket: BucketName,
         /// The secret that holds the S3 credentials of this place (OPS-4.1a).
-        credentials: SecretName,
+        credentials: SecretReference,
     },
     /// A local directory, which must exist: `file:///<absolute path>` (OPS-2.8).
     Local {
@@ -214,7 +214,7 @@ pub struct StorageDeclaration {
     /// `[storage.durable_expiry].credentials`: the secret of the credential of the expiry of the
     /// audit log over the durable bucket, the only one that deletes there (OPS-2.2, AUD-9.9).
     /// Unused for a local durable place.
-    pub durable_expiry: Option<SecretName>,
+    pub durable_expiry: Option<SecretReference>,
     /// `[storage.seals]`.
     pub seals: PlaceDeclaration,
     /// `[storage.work]`.

@@ -7,6 +7,7 @@
 
 mod active;
 mod entries;
+mod form;
 mod layout;
 mod reading;
 mod records;
@@ -29,6 +30,7 @@ use records::{
 };
 
 pub use active::REREAD_INTERVAL;
+pub use form::model_form;
 
 /// Whether activating a version requires the approval of a second administrator
 /// (`models.require_second_approver`, ADM-3.4).

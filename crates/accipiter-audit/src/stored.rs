@@ -119,7 +119,7 @@ pub(crate) async fn latest_summaries<S: ObjectStore + ?Sized>(
 }
 
 /// The chain and the summary of `bytes`.
-fn read_summary(bytes: &[u8]) -> Option<(String, Summary)> {
+pub(crate) fn read_summary(bytes: &[u8]) -> Option<(String, Summary)> {
     let value: Value = serde_json::from_slice(bytes).ok()?;
     let summary = Summary {
         period: value.get("period")?.as_str()?.to_owned(),

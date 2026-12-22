@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use accipiter_contracts::codes::StartupCode;
 
-use super::SecretName;
+use super::SecretReference;
 
 /// A failure that stops Accipiter from starting (OPS-4.1, OPS-4.1a).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,7 +18,7 @@ pub enum SecretError {
     /// `ACC_OPS_SECRET_INVALID`: the file of the secret does not have the form of its use.
     Invalid {
         /// The secret at fault.
-        name: SecretName,
+        name: SecretReference,
     },
 }
 
@@ -29,7 +29,7 @@ impl SecretError {
         }
     }
 
-    pub(super) fn invalid(name: &SecretName) -> Self {
+    pub(super) fn invalid(name: &SecretReference) -> Self {
         Self::Invalid { name: name.clone() }
     }
 

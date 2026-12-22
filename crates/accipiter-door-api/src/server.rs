@@ -1,10 +1,14 @@
 //! Listening: the socket of the door, TLS when it terminates it, and HTTP/2 and HTTP/1.1 on
-//! each connection (API-1.4, API-2.1, API-2.2), within the limits of a connection (API-2.12).
+//! each connection (API-1.4, API-2.1, API-2.2), within the limits of a connection (API-2.12), until
+//! the program stops (ADM-10.3).
 
 use std::fmt;
+use std::future::{Future, pending};
 use std::io;
 use std::net::SocketAddr;
+use std::pin::pin;
 use std::sync::Arc;
+use std::time::Duration;
 
 use accipiter_core::QueryPath;
 use axum::Router;
@@ -15,8 +19,8 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
 
-use crate::activity::{Activity, HANDSHAKE_LIMIT, Watched, first_of};
-use crate::connections::{Listener, MAXIMUM_CONNECTIONS, accept_connections};
+use crate::activity::{Activity, First, HANDSHAKE_LIMIT, Watched, first_of};
+use crate::connections::{Listener, MAXIMUM_CONNECTIONS, Phase, Phases, serve_connections};
 use crate::handler::{Connection, Shared, handle};
 use crate::route::Version;
 use crate::settings::{ApiDoorSettings, DoorSwitch, Transport};
@@ -111,12 +115,20 @@ impl ApiDoor {
     /// It holds at most 4096 connections open, pauses 100 milliseconds after a failure to accept,
     /// and closes without a response a connection that passes a time limit of API-2.12.
     pub async fn serve(self) {
+        self.serve_until(pending(), Duration::ZERO).await;
+    }
+
+    /// Serves as [`serve`](Self::serve) does until `stop` ends. Then it closes its socket, so
+    /// that a new connection is refused, gives the requests in progress up to `grace` to be
+    /// answered, closing each connection after its last answer, and closes the connections left
+    /// (ADM-10.3). It returns when no connection is open.
+    pub async fn serve_until(self, stop: impl Future<Output = ()>, grace: Duration) {
         let Self {
             listener,
             tls,
             shared,
         } = self;
-        serve_all(&listener, tls, shared).await;
+        serve_all(listener, tls, shared, stop, grace).await;
     }
 
     /// Serves, as [`serve`](Self::serve) does, the connections of `listener` instead of those of
@@ -124,61 +136,78 @@ impl ApiDoor {
     /// API-2.12 on a paused clock, with no byte in flight outside the runtime.
     pub async fn serve_from<L: Listener + Sync>(self, listener: L) {
         let Self { tls, shared, .. } = self;
-        serve_all(&listener, tls, shared).await;
+        serve_all(listener, tls, shared, pending(), Duration::ZERO).await;
     }
 }
 
-/// Accepts and serves the connections of `listener`, while the core checks its readiness.
+/// Accepts and serves the connections of `listener` until `stop` ends and the open ones ended,
+/// at most `grace` later, while the core checks its readiness.
 async fn serve_all<L: Listener + Sync>(
-    listener: &L,
+    listener: L,
     tls: Option<TlsAcceptor>,
     shared: Arc<Shared>,
+    stop: impl Future<Output = ()>,
+    grace: Duration,
 ) {
     let _readiness = shared.query.watch_readiness();
-    accept_connections(listener, MAXIMUM_CONNECTIONS, |stream, peer| {
+    let serve = |stream, peer, phases| {
         let connection = Connection {
             shared: Arc::clone(&shared),
             peer,
             activity: Arc::new(Activity::default()),
         };
-        serve_connection(stream, tls.clone(), connection)
-    })
-    .await;
+        serve_connection(stream, tls.clone(), connection, phases)
+    };
+    serve_connections(listener, MAXIMUM_CONNECTIONS, serve, stop, grace).await;
 }
 
-/// Serves one connection until it ends or passes a time limit of API-2.12; past a limit, it is
-/// dropped, and so closed without a response.
-async fn serve_connection<S>(stream: S, tls: Option<TlsAcceptor>, connection: Connection)
-where
+/// Serves one connection until it ends, passes a time limit of API-2.12 or the door closes it
+/// (ADM-10.3); in the last two cases it is dropped, and so closed without a response.
+async fn serve_connection<S>(
+    stream: S,
+    tls: Option<TlsAcceptor>,
+    connection: Connection,
+    phases: Phases,
+) where
     S: AsyncRead + AsyncWrite + Send + Unpin + 'static,
 {
     let activity = Arc::clone(&connection.activity);
-    first_of(
-        activity.expired(),
-        answer_connection(stream, tls, connection),
-    )
-    .await;
+    let answered = answer_connection(stream, tls, connection, &phases);
+    let served = async {
+        first_of(activity.expired(), answered).await;
+    };
+    first_of(phases.reached(Phase::Closing), served).await;
 }
 
 /// Serves one connection, after its TLS handshake when the door terminates TLS. A handshake not
-/// finished within [`HANDSHAKE_LIMIT`] closes the connection.
-async fn answer_connection<S>(stream: S, tls: Option<TlsAcceptor>, connection: Connection)
-where
+/// finished within [`HANDSHAKE_LIMIT`], or before the door stops, closes the connection.
+async fn answer_connection<S>(
+    stream: S,
+    tls: Option<TlsAcceptor>,
+    connection: Connection,
+    phases: &Phases,
+) where
     S: AsyncRead + AsyncWrite + Send + Unpin + 'static,
 {
     match tls {
         Some(acceptor) => {
-            let handshake = tokio::time::timeout(HANDSHAKE_LIMIT, acceptor.accept(stream)).await;
-            if let Ok(Ok(stream)) = handshake {
-                serve_http(stream, connection).await;
+            let mut accepted = None;
+            let handshake = async {
+                let accepting = tokio::time::timeout(HANDSHAKE_LIMIT, acceptor.accept(stream));
+                accepted = accepting.await.ok().and_then(Result::ok);
+            };
+            first_of(phases.reached(Phase::Finishing), handshake).await;
+            if let Some(stream) = accepted {
+                serve_http(stream, connection, phases).await;
             }
         }
-        None => serve_http(stream, connection).await,
+        None => serve_http(stream, connection, phases).await,
     }
 }
 
-/// Serves HTTP/2 or HTTP/1.1 on `stream`, as the client chooses.
-async fn serve_http<S>(stream: S, connection: Connection)
+/// Serves HTTP/2 or HTTP/1.1 on `stream`, as the client chooses. Once the door stops, it reads no
+/// new request and ends after the answers of those in progress (ADM-10.3).
+async fn serve_http<S>(stream: S, connection: Connection, phases: &Phases)
 where
     S: AsyncRead + AsyncWrite + Send + Unpin + 'static,
 {
@@ -188,7 +217,13 @@ where
         inner: TowerToHyperService::new(router),
         activity,
     };
-    let _closed = Builder::new(TokioExecutor::new())
-        .serve_connection(TokioIo::new(stream), service)
-        .await;
+    let builder = Builder::new(TokioExecutor::new());
+    let mut serving = pin!(builder.serve_connection(TokioIo::new(stream), service));
+    let served = async {
+        let _closed = serving.as_mut().await;
+    };
+    if first_of(phases.reached(Phase::Finishing), served).await == First::Left {
+        serving.as_mut().graceful_shutdown();
+        let _closed = serving.await;
+    }
 }

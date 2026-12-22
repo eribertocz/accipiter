@@ -1,10 +1,13 @@
 //! Validation of one parsed configuration file against the schema (ADM-2.2, ADM-2.3, ADM-2.9).
 
+use std::path::Path;
+
 use toml::{Table, Value};
 
 use super::key_path::KeyPath;
 use super::problem::Problem;
-use super::schema::{SECRET_PREFIX, Schema, SecretUse, Shape, TableShape};
+use super::schema::{SECRET_PREFIX, Schema, SecretUse, Shape, TableShape, ValueKind};
+use super::secret_files::FILE;
 
 /// A problem found at a key of a file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,7 +55,7 @@ impl Validation {
                 self.report(&key_path, Problem::UnknownKey);
                 continue;
             };
-            if top_level && !matches!(value, Value::Table(_)) {
+            if top_level && is_defined_here(value, key_shape) {
                 self.defined.push(key_path.clone());
             }
             self.check_value(value, key_shape, &key_path, top_level);
@@ -62,7 +65,7 @@ impl Validation {
     fn check_named_keys(&mut self, table: &Table, entry: &Shape, path: &KeyPath, top_level: bool) {
         for (key, value) in table {
             let key_path = path.key(key);
-            if top_level && !matches!(value, Value::Table(_)) {
+            if top_level && is_defined_here(value, entry) {
                 self.defined.push(key_path.clone());
             }
             self.check_value(value, entry, &key_path, top_level);
@@ -73,7 +76,8 @@ impl Validation {
         match (shape, value) {
             (Shape::Text(secret), Value::String(text)) => {
                 match (secret, is_secret_reference(text)) {
-                    (SecretUse::Required, false) => {
+                    (SecretUse::RequiredOrPath, false) if Path::new(text).is_absolute() => {}
+                    (SecretUse::Required | SecretUse::RequiredOrPath, false) => {
                         self.report(path, Problem::SecretReferenceRequired);
                     }
                     (SecretUse::NotAllowed, true) => {
@@ -81,6 +85,9 @@ impl Validation {
                     }
                     _ => {}
                 }
+            }
+            (Shape::Text(secret), Value::Table(table)) if secret.is_secret() => {
+                self.check_secret_file(table, path);
             }
             (Shape::Integer, Value::Integer(_))
             | (Shape::Float, Value::Float(_))
@@ -99,6 +106,26 @@ impl Validation {
             _ => self.report(path, Problem::WrongType(shape.kind())),
         }
     }
+
+    /// The table `{ file = "<absolute path>" }` of a secret, with that one member (ADM-10.5).
+    fn check_secret_file(&mut self, table: &Table, path: &KeyPath) {
+        for key in table.keys().filter(|key| *key != FILE) {
+            self.report(&path.key(key), Problem::UnknownKey);
+        }
+        let problem = match table.get(FILE) {
+            None => Problem::Required,
+            Some(Value::String(file)) if Path::new(file).is_absolute() => return,
+            Some(Value::String(_)) => Problem::ValueNotAllowed,
+            Some(_) => Problem::WrongType(ValueKind::String),
+        };
+        self.report(&path.key(FILE), problem);
+    }
+}
+
+/// Whether `value`, of the shape `shape`, defines its key by itself: a table joins the tables of
+/// the other files, unless it names the file of a secret (ADM-2.10, ADM-10.5).
+fn is_defined_here(value: &Value, shape: &Shape) -> bool {
+    !matches!(value, Value::Table(_)) || matches!(shape, Shape::Text(_))
 }
 
 #[cfg(test)]
@@ -170,14 +197,42 @@ mod tests {
     }
 
     #[test]
+    fn adm_10_5_a_secret_file_has_one_member_an_absolute_path() {
+        let path = if cfg!(windows) { "C:/k" } else { "/k" };
+        let of = |value: &str| findings("key = \"secret:k\"\n", &format!("key = {value}\n"));
+        assert_eq!(of(&format!("{{ file = \"{path}\" }}")), Vec::new());
+        assert_eq!(
+            of("{ file = \"relative\" }"),
+            [("key.file".to_owned(), Problem::ValueNotAllowed)]
+        );
+        assert_eq!(
+            of(&format!("{{ file = \"{path}\", other = 1 }}")),
+            [("key.other".to_owned(), Problem::UnknownKey)]
+        );
+        assert_eq!(of("{}"), [("key.file".to_owned(), Problem::Required)]);
+        assert_eq!(
+            of("{ file = 1 }"),
+            [("key.file".to_owned(), Problem::WrongType(ValueKind::String))]
+        );
+        let plain = findings("key = \"text\"\n", "key = { file = \"/k\" }\n");
+        let wrong = Problem::WrongType(ValueKind::String);
+        assert_eq!(plain, [("key".to_owned(), wrong)]);
+    }
+
+    #[test]
     fn adm_2_10_defined_keys_are_the_values_outside_lists() {
-        let schema = derive("```toml\n[a]\nx = 1\n[[l]]\ny = 1\n```\n").schema;
-        let table: Table = "[a]\nx = 1\n[[l]]\ny = 2\n".parse().expect("TOML");
+        let schema = derive("```toml\n[a]\nx = 1\nk = \"secret:k\"\n[[l]]\ny = 1\n```\n").schema;
+        let table: Table = "[a]\nx = 1\nk = { file = \"/k\" }\n[[l]]\ny = 2\n"
+            .parse()
+            .expect("TOML");
         let defined: Vec<String> = validate(&table, &schema)
             .defined
             .iter()
             .map(KeyPath::text)
             .collect();
-        assert_eq!(defined, vec!["a.x".to_owned(), "l".to_owned()]);
+        assert_eq!(
+            defined,
+            vec!["a.k".to_owned(), "a.x".to_owned(), "l".to_owned()]
+        );
     }
 }

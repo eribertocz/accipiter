@@ -19,7 +19,7 @@ const CONTRACT: &str = "accipiter.audit_seal";
 /// The `contract_version` this component writes.
 const CONTRACT_VERSION: &str = "1.0.0";
 /// The first segment of every seal key.
-const PREFIX: &str = "seals";
+pub(crate) const PREFIX: &str = "seals";
 /// The extension of the object of a seal; time stamps beside it have their own (AUD-7.5).
 const EXTENSION: &str = ".json";
 /// The digits of a seal number in its key.

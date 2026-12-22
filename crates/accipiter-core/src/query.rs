@@ -26,6 +26,7 @@
 mod administration;
 mod admission;
 mod audit_reading;
+mod deliveries;
 mod delivery;
 mod failures;
 mod identification;
@@ -144,6 +145,7 @@ pub struct QueryPath {
     identity: Arc<RequestPath>,
     components: Arc<DataComponents>,
     readiness: readiness::Readiness,
+    deliveries: deliveries::Deliveries,
 }
 
 impl QueryPath {
@@ -155,6 +157,7 @@ impl QueryPath {
             identity,
             components: Arc::new(components),
             readiness: readiness::Readiness::default(),
+            deliveries: deliveries::Deliveries::default(),
         }
     }
 

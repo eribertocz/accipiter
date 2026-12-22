@@ -16,7 +16,7 @@ use crate::error::ReceiptError;
 use crate::time::{is_utc_microseconds, utc_microseconds};
 
 /// The folder of the revocations in the durable place.
-const REVOCATION_FOLDER: &str = "receipt-key-revocations";
+pub(crate) const REVOCATION_FOLDER: &str = "receipt-key-revocations";
 
 /// The length of an RFC 7638 thumbprint with SHA-256 in base64url: 32 bytes, 43 symbols.
 const THUMBPRINT_LENGTH: usize = 43;
@@ -84,6 +84,11 @@ impl Revocation {
             && is_utc_microseconds(&revocation.revoked_from);
         valid.then_some(revocation)
     }
+}
+
+/// Whether the object at `key` with the content `bytes` is a revocation (ADM-10.9).
+pub(crate) fn is_revocation(key: &ObjectKey, bytes: &[u8]) -> bool {
+    Revocation::parse(key, bytes).is_some()
 }
 
 /// Writes the object of each of `revocations` to `store`, only if absent (RCP-4.6a). An object
@@ -165,6 +170,7 @@ mod tests {
         assert_eq!(Revocation::parse(&key, &bytes), Some(revocation));
         let other = Revocation::object_key(&KID.replace('k', "j")).unwrap();
         assert_eq!(Revocation::parse(&other, &bytes), None);
+        assert!(is_revocation(&key, &bytes) && !is_revocation(&other, &bytes));
         assert_eq!(Revocation::new("not-a-kid", from), None);
     }
 }

@@ -269,6 +269,12 @@ impl LocalDirectory {
     }
 }
 
+/// The content of the object at `key` of the existing directory `root`, only read, or `None` when
+/// there is none: a directory that is not a place of Accipiter (ADM-10.13).
+pub(crate) fn read_from_directory(root: &Path, key: &ObjectKey) -> io::Result<Option<Vec<u8>>> {
+    LocalDirectory::open(root)?.read(key)
+}
+
 /// The canonical form of `path`, which must be an existing directory.
 fn canonical_directory(path: &Path) -> io::Result<PathBuf> {
     let root = fs::canonicalize(path)?;

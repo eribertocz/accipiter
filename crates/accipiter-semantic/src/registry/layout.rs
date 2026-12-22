@@ -16,6 +16,12 @@ use accipiter_ports::{ModelRegistryError, ModelVersion, ObjectKey};
 /// The prefix of every version.
 const VERSIONS: &str = "models/versions";
 
+/// The last segment of the copy of a model.
+pub(crate) const MODEL: &str = "model";
+
+/// The last segment of a proposal.
+pub(crate) const PROPOSAL: &str = "proposal";
+
 /// The last segment of a registration.
 pub(crate) const REGISTRATION: &str = "registration";
 
@@ -43,7 +49,7 @@ pub(crate) fn of_version(
 
 /// The key of the copy of the model document of `version`.
 pub(crate) fn model(version: &ModelVersion) -> Result<ObjectKey, ModelRegistryError> {
-    of_version(version, "model")
+    of_version(version, MODEL)
 }
 
 /// The key of the registration of `version`.
@@ -53,7 +59,7 @@ pub(crate) fn registration(version: &ModelVersion) -> Result<ObjectKey, ModelReg
 
 /// The key of the proposal of `version`.
 pub(crate) fn proposal(version: &ModelVersion) -> Result<ObjectKey, ModelRegistryError> {
-    of_version(version, "proposal")
+    of_version(version, PROPOSAL)
 }
 
 /// The version whose registration is at `key`, or `None` for any other key.

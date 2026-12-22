@@ -1,13 +1,13 @@
-//! The Mergus catalog of `[mergus]`, opened with its read-only credentials (SES-6.6).
+//! The Mergus catalog of `[mergus]`: a bucket opened with its read-only credentials (SES-6.6), or a
+//! local directory (ADM-10.13).
 
-use std::path::Path;
 use std::sync::Arc;
 
 use accipiter_ports::{Clock, ObjectKey, ReadOnlyStore, StoreError};
-use accipiter_storage::mergus::MergusCatalog;
-use accipiter_storage::secrets::SecretsDirectory;
+use accipiter_storage::mergus::{MergusCatalog, MergusDirectory};
+use accipiter_storage::secrets::SecretReader;
 
-use crate::configuration::MergusSettings;
+use crate::configuration::CatalogDeclaration;
 use crate::serve::ServeFailure;
 use crate::serve::secrets::failure;
 
@@ -16,6 +16,8 @@ use crate::serve::secrets::failure;
 pub enum Catalog {
     /// The catalog, reached through `[storage.s3]`.
     Opened(Box<MergusCatalog>),
+    /// The catalog in a local directory.
+    Directory(MergusDirectory),
     /// A catalog that cannot be reached.
     Unreachable,
 }
@@ -24,34 +26,38 @@ impl ReadOnlyStore for Catalog {
     async fn read(&self, key: &ObjectKey) -> Result<Option<Vec<u8>>, StoreError> {
         match self {
             Self::Opened(catalog) => catalog.read(key).await,
+            Self::Directory(catalog) => catalog.read(key).await,
             Self::Unreachable => Err(StoreError::Unavailable),
         }
     }
 }
 
-/// Opens the Mergus catalog of `mergus`, with its credentials read from `secrets_directory`.
+/// Opens the Mergus catalog `declared`; the credentials of a bucket are read with `secrets`.
 ///
 /// # Errors
 ///
 /// [`ServeFailure::SecretsPermissions`] or [`ServeFailure::SecretInvalid`] when the credentials
-/// cannot be read from the secrets directory, as for every secret (OPS-4.1, OPS-4.1a).
+/// cannot be read, as for every secret (OPS-4.1, OPS-4.1a).
 pub fn open_catalog(
-    mergus: &MergusSettings,
-    secrets_directory: Option<&Path>,
+    declared: &CatalogDeclaration,
+    secrets: &SecretReader,
     clock: Arc<dyn Clock>,
 ) -> Result<Catalog, ServeFailure> {
-    let directory = secrets_directory.ok_or(ServeFailure::SecretInvalid)?;
-    let secrets = SecretsDirectory::open(directory).map_err(|error| failure(&error))?;
+    let (location, credentials, endpoint) = match declared {
+        CatalogDeclaration::Directory(root) => {
+            return Ok(Catalog::Directory(MergusDirectory::new(root.clone())));
+        }
+        CatalogDeclaration::Bucket {
+            location,
+            credentials,
+            endpoint,
+        } => (location, credentials, endpoint),
+    };
     let credentials = secrets
-        .s3_credentials(&mergus.credentials)
+        .s3_credentials(credentials)
         .map_err(|error| failure(&error))?;
     Ok(
-        match MergusCatalog::new(
-            mergus.location.clone(),
-            &mergus.endpoint,
-            credentials,
-            clock,
-        ) {
+        match MergusCatalog::new(location.clone(), endpoint, credentials, clock) {
             Ok(catalog) => Catalog::Opened(Box::new(catalog)),
             Err(_) => Catalog::Unreachable,
         },

@@ -121,6 +121,21 @@ fn api_4_2_a_receipt_is_kept_once_and_its_owner_is_not_in_clear() {
 }
 
 #[test]
+fn adm_10_9_a_kept_receipt_has_its_form_and_a_changed_one_has_not() {
+    let store = Memory::default();
+    let receipts = DurableReceipts::new(&store);
+    block_on(receipts.keep(request_id(), &owner("company", "a"), &receipt())).unwrap();
+    let objects = store.0.lock().unwrap();
+    let (key, content) = objects.iter().next().unwrap();
+    assert_eq!(kept_receipt_form(key, content), ObjectForm::Valid);
+    assert_eq!(kept_receipt_form(key, &content[1..]), ObjectForm::Invalid);
+    let renamed = ObjectKey::new("receipts/other").unwrap();
+    assert_eq!(kept_receipt_form(&renamed, content), ObjectForm::Invalid);
+    let other = ObjectKey::new("receipt-keys/other").unwrap();
+    assert_eq!(kept_receipt_form(&other, content), ObjectForm::Undefined);
+}
+
+#[test]
 fn rcp_6_4a_an_auditor_finds_a_receipt_whoever_made_it() {
     let receipts = DurableReceipts::new(Memory::default());
     let analyst = owner("company", "analyst-1");

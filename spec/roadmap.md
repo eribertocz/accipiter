@@ -35,7 +35,8 @@ the gates a version must pass, what it needs from Menura and Mergus, and what 1.
 | 0.12.0 | **Administer and repeat:** rehearsal, rollback and withdrawal of models, repeat, status, alarms, configuration reload, key rotation, maintenance and backup; moving storage places from a local directory to object storage (decision 0111); receiving the aliases of persons after a change of identity provider (request of `ornis`, #348) | `behavior/admin/` | Operate safely and audit in depth |
 | 0.13.0 | **ClickHouse:** executor, option C for the version, live tables | `executors/clickhouse.md` | Use the second data store |
 | 0.14.0 | **SQL door:** Flight SQL and ADBC | `doors/sql.md` | An analyst can query from Python |
-| 0.15.0 | **Hardening:** measured performance targets, continuous garbage requests, injected failures, coexistence of versions, full parity tests | `engineering/performance.md`, `engineering/testing.md` | Release candidate |
+| 0.15.0 | **Hardening:** measured performance targets, continuous garbage requests, injected failures, coexistence of versions, full parity tests | `engineering/performance.md`, `engineering/testing.md` | Trust it under load and failures |
+| 0.16.0 | **Total review:** the whole product reviewed in seven areas, each closed with its findings fixed and tested (RDM-3.4, decision 0121) | Every file | Release candidate |
 | **1.0.0** | Nothing new. Every gate; contracts frozen | — | **MVP** |
 
 - **RDM-2.1.** "Part" and "rest" in the specification column mean: the rules of those files the version needs. Exactly which rules is stated by the coverage scope of each version (RDM-3.2), which is the authority: every rule enters exactly one version.
@@ -68,6 +69,17 @@ the gates a version must pass, what it needs from Menura and Mergus, and what 1.
   - **Operation.** The installation guide (CIN-4.6) followed from scratch on a clean machine of each platform of TEC-1.5 works as written.
 
   The review is written in `spec/reviews/<version>.md`, inside the specification scope (FLU-5.6), so that the specification author writes it: each finding with its severity, the rule or practice it breaks, and its resolution. A finding is closed when it is fixed and tested, or when the maintainer records a decision that accepts it with its reason. A lighter review of the same headings is made before 0.5.0 and before 0.10.0, so that drift is found early; 1.0.0 is tagged only after a full review with no open finding (CIN-4.2).
+
+- **RDM-3.4.** **Total review.** 0.16.0 reviews the whole product with every function already built. It has one phase per area, in this order, and each phase has its own issues (FLU-4.3):
+  1. **Security.** Every row of the threat model and of the attack catalog, tried against the release binary; permissions, keys and dependencies.
+  2. **Unbreakable data.** Power loss, full disk, damaged files, backup and restore, upgrade and return; how the publications of Mergus are read. Nothing is lost or altered without being detected.
+  3. **Lineage.** Every number followed from the result, through its receipt, model and publication, to its source tables, with third-party tools.
+  4. **Quality of results.** Exact values and the same fingerprints on the four platforms and through every door.
+  5. **Speed.** The targets of OPS-7 measured again on the final product, and the slowest paths improved.
+  6. **Scalability.** Many users, replicas and large results at once, with fairness between them.
+  7. **Maintainability.** The engineering review of RDM-3.3, which this phase carries out, and the guides.
+
+  A phase is written in `spec/reviews/0.16.0.md` and closes as RDM-3.3 says: every finding is fixed and tested, or accepted by a recorded decision of the maintainer. A new function enters 0.16.0 only when its plan names it (RDM-8.1). Accipiter has no screens (ADM-1.6) and does not own the data store: the review covers what it gives to the applications that show it, and what it reads from Mergus.
 
 ## RDM-4 What each version leaves out
 
@@ -183,7 +195,8 @@ it may ship.
 | 0.13.0 | 2027-01-30 (estimate, RDM-8.12) |
 | 0.14.0 | 2027-02-04 (estimate, RDM-8.12) |
 | 0.15.0 | 2027-02-09 (estimate, RDM-8.12) |
-| 1.0.0 | 2027-02-14 (estimate, RDM-8.12) |
+| 0.16.0 | 2027-02-14 (estimate, RDM-8.12) |
+| 1.0.0 | 2027-02-19 (estimate, RDM-8.12) |
 
 ## Fields, configuration and codes
 

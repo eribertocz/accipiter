@@ -7,6 +7,7 @@ use std::io::{BufReader, BufWriter};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::Duration;
 
@@ -43,6 +44,28 @@ pub enum RunFailure {
     Unconfirmed(ExecutionError),
 }
 
+/// How long a process has to confirm an interruption (EXD-6.3), and whether the program stops
+/// its processes, which ends the wait at once (ADM-10.3).
+#[derive(Debug, Clone, Copy)]
+pub struct Grace<'a> {
+    /// The grace period.
+    pub period: Duration,
+    /// Set once the program stops its processes.
+    pub stopping: &'a AtomicBool,
+}
+
+impl Grace<'_> {
+    /// Whether a process asked `waited` ago may still confirm.
+    fn lasts(self, waited: Duration) -> bool {
+        !self.is_stopping() && waited <= self.period
+    }
+
+    /// Whether the program stops its processes.
+    fn is_stopping(self) -> bool {
+        self.stopping.load(Ordering::Acquire)
+    }
+}
+
 /// One frame read by the reader thread of a process.
 type ReadFrame = Result<Option<Frame<Report>>, ChannelError>;
 
@@ -61,8 +84,11 @@ pub struct WorkerProcess {
 
 impl WorkerProcess {
     /// Launches `program` and sends it `start`; returns once its engine is prepared. The
-    /// process has no channel but its standard input and output, read on a thread of its own;
-    /// its standard error is that of the main process.
+    /// process has no channel but its standard input and output, read on a thread of its own
+    /// (EXD-1.4): what it writes on standard error is dropped, because it is no log line and
+    /// could hold SQL or values (ADM-10.4, OPS-5.2). It is in a process group of its own, so that
+    /// a stop signal sent to the group of the main process does not reach it: the main process
+    /// ends it after the requests in progress (ADM-10.3).
     ///
     /// # Errors
     ///
@@ -72,12 +98,13 @@ impl WorkerProcess {
         start: StartOrder,
         clock: &Arc<dyn Clock>,
     ) -> Result<Self, StartFailure> {
-        let mut child = Command::new(program)
+        let mut command = Command::new(program);
+        command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .spawn()
-            .map_err(|_| StartFailure::Launch)?;
+            .stderr(Stdio::null());
+        in_own_group(&mut command);
+        let mut child = command.spawn().map_err(|_| StartFailure::Launch)?;
         let (Some(input), Some(output)) = (child.stdin.take(), child.stdout.take()) else {
             stop_child(&mut child);
             return Err(StartFailure::Launch);
@@ -147,7 +174,7 @@ impl WorkerProcess {
         &mut self,
         query: &WorkerQuery,
         meter: &mut Meter<'_>,
-        grace: Duration,
+        grace: Grace<'_>,
         deliver: &mut dyn FnMut(RecordBatch) -> Result<(), ExecutionError>,
     ) -> Result<(), RunFailure> {
         self.queries += 1;
@@ -166,7 +193,8 @@ impl WorkerProcess {
                 Err(RecvTimeoutError::Timeout) => meter.check().err(),
                 Ok(_) | Err(RecvTimeoutError::Disconnected) => return Err(RunFailure::Lost),
             };
-            if let Some(stop) = stop {
+            let stopping = || grace.is_stopping().then_some(ExecutionError::Cancelled);
+            if let Some(stop) = stop.or_else(stopping) {
                 return Err(self.interrupt(stop, meter.clock(), grace));
             }
         }
@@ -205,7 +233,7 @@ impl WorkerProcess {
         &mut self,
         stop: ExecutionError,
         clock: &dyn Clock,
-        grace: Duration,
+        grace: Grace<'_>,
     ) -> RunFailure {
         if write_message(&mut self.input, &Order::Cancel).is_err() {
             return RunFailure::Unconfirmed(stop);
@@ -218,7 +246,7 @@ impl WorkerProcess {
                     return RunFailure::Stopped(stop);
                 }
                 Err(RecvTimeoutError::Timeout)
-                    if clock.now_monotonic().duration_since(asked) <= grace => {}
+                    if grace.lasts(clock.now_monotonic().duration_since(asked)) => {}
                 _ => return RunFailure::Unconfirmed(stop),
             }
         }
@@ -267,6 +295,22 @@ fn read_frames(output: ChildStdout) -> Receiver<ReadFrame> {
         }
     });
     receiver
+}
+
+/// Puts the process of `command` in a process group of its own.
+#[cfg(unix)]
+fn in_own_group(command: &mut Command) {
+    use std::os::unix::process::CommandExt as _;
+    command.process_group(0);
+}
+
+/// Puts the process of `command` in a process group of its own.
+#[cfg(windows)]
+fn in_own_group(command: &mut Command) {
+    use std::os::windows::process::CommandExt as _;
+    /// `CREATE_NEW_PROCESS_GROUP` of the Windows API.
+    const NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    command.creation_flags(NEW_PROCESS_GROUP);
 }
 
 fn stop_child(child: &mut Child) {

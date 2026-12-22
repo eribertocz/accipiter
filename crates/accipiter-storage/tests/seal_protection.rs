@@ -17,7 +17,7 @@ use accipiter_storage::places::{
     PlaceDeclaration, PlaceKind, PlaceLocation, Places, S3Endpoint, Shared, StorageDeclaration,
     StorageError, Transport,
 };
-use accipiter_storage::secrets::{SecretName, SecretsDirectory};
+use accipiter_storage::secrets::{SecretReader, SecretReference};
 
 /// 2026-11-28T00:00:00Z, in nanoseconds since the Unix epoch.
 const START: i128 = 1_795_824_000_000_000_000;
@@ -85,7 +85,7 @@ fn declaration(test: &str) -> (PathBuf, StorageDeclaration) {
 }
 
 fn open(declaration: &StorageDeclaration, test: &str) -> Result<Places, StorageError> {
-    let secrets = SecretsDirectory::open(directory(&format!("{test}-secrets"))).unwrap();
+    let secrets = SecretReader::open(directory(&format!("{test}-secrets"))).unwrap();
     block_on(Places::open(
         declaration,
         &secrets,
@@ -219,7 +219,7 @@ fn ops_2_12_test_case_17a_a_copy_that_nests_with_another_place_does_not_start() 
 }
 
 /// A secrets directory with one S3 credentials file per `(name, access key id)`.
-fn secrets(test: &str, files: &[(&str, &str)]) -> SecretsDirectory {
+fn secrets(test: &str, files: &[(&str, &str)]) -> SecretReader {
     let path = directory(&format!("{test}-secrets"));
     for (name, access_key_id) in files {
         let file = path.join(name);
@@ -234,14 +234,14 @@ fn secrets(test: &str, files: &[(&str, &str)]) -> SecretsDirectory {
             fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
         }
     }
-    SecretsDirectory::open(path).unwrap()
+    SecretReader::open(path).unwrap()
 }
 
 fn s3(bucket: &str, credentials: &str) -> PlaceDeclaration {
     PlaceDeclaration {
         location: PlaceLocation::S3 {
             bucket: BucketName::from_url(&format!("s3://{bucket}")).unwrap(),
-            credentials: SecretName::new(credentials).unwrap(),
+            credentials: SecretReference::named(credentials).unwrap(),
         },
         max_bytes: MaxBytes::new(1_000).unwrap(),
     }
@@ -272,7 +272,7 @@ fn s3_declaration(seals: PlaceDeclaration) -> StorageDeclaration {
 
 fn open_with(
     declaration: &StorageDeclaration,
-    secrets: &SecretsDirectory,
+    secrets: &SecretReader,
 ) -> Result<Places, StorageError> {
     block_on(Places::open(
         declaration,

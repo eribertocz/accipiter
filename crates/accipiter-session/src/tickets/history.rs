@@ -15,7 +15,7 @@ use super::key::{TicketKey, public_key, thumbprint};
 use super::{strict_json, time};
 
 /// The folder of the history in the durable place.
-const HISTORY_FOLDER: &str = "session-keys";
+pub(crate) const HISTORY_FOLDER: &str = "session-keys";
 
 const NANOSECONDS_PER_SECOND: i128 = 1_000_000_000;
 
@@ -83,6 +83,11 @@ impl KeyRecord {
     pub(crate) fn public(&self) -> &[u8] {
         &self.public
     }
+}
+
+/// Whether the object at `key` with the content `bytes` is a record of the history.
+pub(crate) fn is_key_record(key: &ObjectKey, bytes: &[u8]) -> bool {
+    KeyRecord::parse(key, bytes).is_some()
 }
 
 /// The keys of the history this replica knows, by `kid`.

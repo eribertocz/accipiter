@@ -9,14 +9,14 @@
 use std::num::NonZeroUsize;
 
 use accipiter_audit::ForwardSettings;
-use accipiter_storage::secrets::SecretName;
+use accipiter_storage::secrets::SecretReference;
 use toml::{Table, Value};
 
 use super::form::{development_mode, table_at};
 use super::limits::count;
 use super::merged::Found;
 use super::problem::Problem;
-use super::schema::SECRET_PREFIX;
+use super::secret_files::secret_reference;
 use crate::telemetry::{EndpointProblem, OtlpEndpoint};
 
 /// The dotted name of the section.
@@ -28,7 +28,7 @@ pub struct AuditForwardSettings {
     /// `otlp_endpoint`: the receiver, distinct from `telemetry.otlp_endpoint` (AUD-8.7).
     pub endpoint: OtlpEndpoint,
     /// `authorization`: the secret whose value is sent as the `Authorization` header.
-    pub authorization: Option<SecretName>,
+    pub authorization: Option<SecretReference>,
     /// `batch_max_records`.
     pub settings: ForwardSettings,
 }
@@ -80,12 +80,9 @@ fn endpoint(section: &Table, development: bool, found: &mut Vec<Found>) -> Optio
 }
 
 /// The secret of `authorization`, if the key is present and names one.
-fn authorization(section: &Table, found: &mut Vec<Found>) -> Option<SecretName> {
+fn authorization(section: &Table, found: &mut Vec<Found>) -> Option<SecretReference> {
     let value = section.get("authorization")?;
-    let name = value
-        .as_str()
-        .and_then(|reference| reference.strip_prefix(SECRET_PREFIX))
-        .and_then(SecretName::new);
+    let name = value.as_str().and_then(secret_reference);
     if name.is_none() {
         found.push((format!("{SECTION}.authorization"), Problem::ValueNotAllowed));
     }

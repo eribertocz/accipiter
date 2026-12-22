@@ -15,10 +15,10 @@ use std::task::Poll;
 use std::time::Duration;
 
 use accipiter_ports::{
-    ActiveModelState, ModelRegistry, ModelRegistryError, ModelVersion, ModelVersions,
-    PublicationState, TestClock, UtcTimestamp,
+    ActiveModelState, ModelRegistry, ModelRegistryError, ModelVersion, ModelVersions, ObjectForm,
+    ObjectKey, PublicationState, TestClock, UtcTimestamp,
 };
-use accipiter_semantic::{DurableModelRegistry, REREAD_INTERVAL, SecondApprover};
+use accipiter_semantic::{DurableModelRegistry, REREAD_INTERVAL, SecondApprover, model_form};
 use common::{NOW, Shared, administrator, block_on, model, publication};
 
 const FIRST: &str = "cat-state-valid-001";
@@ -434,4 +434,34 @@ fn adm_3_5_a_reader_sees_the_complete_previous_or_new_model() {
         assert_eq!(active.content(), model(name).unwrap());
         clock.advance(Duration::from_secs(1));
     }
+}
+
+#[test]
+fn adm_10_9_every_object_of_the_registry_has_its_form_and_a_changed_one_has_not() {
+    let Some(publication) = publication(FIRST) else {
+        return;
+    };
+    let store = Shared::default();
+    let replica = replica(&store, &clock(), SecondApprover::Required);
+    let version = replica.register(FIRST, &publication);
+    let (alice, bob) = (
+        administrator("company", "alice"),
+        administrator("company", "bob"),
+    );
+    let registry = &replica.registry;
+    block_on(registry.propose(&version, &alice)).unwrap();
+    block_on(registry.approve(&version, &bob)).unwrap();
+    block_on(registry.activate(&version, &publication, &alice)).unwrap();
+    let keys = store.0.keys();
+    assert_eq!(keys.len(), 4, "{keys:?}");
+    for name in keys {
+        let content = store.0.bytes(&name).unwrap();
+        let form = |name: &str, bytes: &[u8]| model_form(&ObjectKey::new(name).unwrap(), bytes);
+        assert_eq!(form(&name, &content), ObjectForm::Valid, "{name}");
+        assert_eq!(form(&name, b"\xff"), ObjectForm::Invalid, "{name}");
+        let renamed = format!("{name}.part");
+        assert_eq!(form(&renamed, &content), ObjectForm::Invalid, "{renamed}");
+    }
+    let other = ObjectKey::new("receipts/other").unwrap();
+    assert_eq!(model_form(&other, b"{}"), ObjectForm::Undefined);
 }

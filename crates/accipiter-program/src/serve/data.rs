@@ -13,7 +13,7 @@
 //! seals places (AUD-8).
 
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use accipiter_audit::{AuditLog, GroupCommit, MasterKey, Sealer, Sealing, SystemWait};
@@ -24,7 +24,7 @@ use accipiter_core::interfaces::{
 use accipiter_core::{
     Clock, DataComponents, QueryPath, RequestPath, SystemClock, SystemRandomness,
 };
-use accipiter_door_api::{ApiDoor, DoorError, DoorSwitch, start};
+use accipiter_door_api::{DoorError, DoorSwitch, start};
 use accipiter_executor_duckdb::{
     ExecutorMode, ExecutorSettings, LaneResources, PoolDeclaration, PoolExecutor, Publication,
     SecretText, SourceKeys, TimeZoneReading, WorkerPool, read_time_zone_names,
@@ -34,33 +34,39 @@ use accipiter_limits::{LaneLimits, Limits};
 use accipiter_ports::{ModelVersions, TimeZoneNames, TimeZonesUnavailable};
 use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner, record_revocations};
 use accipiter_semantic::{DurableModelRegistry, SecondApprover, SemanticCompiler};
-use accipiter_session::{AdoptionList, Publications};
+use accipiter_session::Publications;
 use accipiter_storage::places::{
     AuditProtection, Place, Places, StorageCode, check_single_replica, probe_conditional_writes,
 };
 use accipiter_storage::receipts::DurableReceipts;
 use accipiter_storage::requests::DurableRequestStatuses;
-use accipiter_storage::secrets::SecretsDirectory;
+use accipiter_storage::secrets::SecretReader;
 use accipiter_storage::{PlatformDirectoryCheck, StoreReadiness};
 
 use super::issuers::{ClaimTime, record_issuer_changes};
 use super::keys::{RECEIPT_SIGNING_KEY, ReadKeys};
-use super::publication::{Adopter, AdoptionServices, AdoptionSource, Catalog};
+use super::publication::{AdoptionServices, AdoptionSource, Catalog, adopt};
 use super::secrets::{failure, seal_key};
 use super::sessions::{SessionInputs, SessionSources, session_service};
+use super::stop::Serving;
 use super::time_zones::ReadOnceTimeZones;
 use super::{ServeFailure, tls};
 use crate::configuration::StartupSettings;
 use crate::telemetry::metrics::SealingMetrics;
 
-/// The name of the worker binary, next to the main one (OPS-1.1).
-const WORKER: &str = "accipiter-worker";
-
 /// The sealer of the audit log of the replica, over the seals place (AUD-7.3).
 pub type ReplicaSealer = Sealer<&'static Place, SystemClock, SystemWait, &'static Place>;
 
-/// The door of a replica, `None` when turned off (API-1.4), and the sealer of its audit log.
-pub type Serving = (Option<ApiDoor>, Arc<ReplicaSealer>);
+/// The components of the data request path, and what a stop closes after its requests: the
+/// executor over the worker processes, if any, and the sealer of the audit log (ADM-10.3).
+pub struct DataPath {
+    /// The components the core calls.
+    pub components: DataComponents,
+    /// The executor over the worker processes.
+    pub workers: Option<Arc<PoolExecutor>>,
+    /// The sealer of the audit log.
+    pub sealer: Arc<ReplicaSealer>,
+}
 
 /// What the data request path is built from.
 pub struct DataInputs<'a> {
@@ -73,7 +79,7 @@ pub struct DataInputs<'a> {
     /// The opened places, kept for as long as the program serves.
     pub places: &'static Places,
     /// The secrets directory.
-    pub secrets: &'a SecretsDirectory,
+    pub secrets: &'a SecretReader,
     /// The publication offered, shared with the request path (SES-6.2, SES-6.5).
     pub publications: Arc<Publications>,
     /// Where publications are adopted from, at start-up and then periodically (SES-6.1); `None`
@@ -87,21 +93,6 @@ pub struct DataInputs<'a> {
     pub issuers: ComparedIssuers,
 }
 
-/// The `accipiter-worker` binary in the directory of the running `accipiter` (OPS-1.1).
-///
-/// # Errors
-///
-/// [`ServeFailure::WorkerMissing`] when it is not there.
-pub fn worker_program(main: &Path) -> Result<PathBuf, ServeFailure> {
-    let name = format!("{WORKER}{}", std::env::consts::EXE_SUFFIX);
-    let worker = main.parent().ok_or(ServeFailure::WorkerMissing)?.join(name);
-    if worker.is_file() {
-        Ok(worker)
-    } else {
-        Err(ServeFailure::WorkerMissing)
-    }
-}
-
 /// Opens the places of `startup`, kept for as long as the program runs (OPS-1.2): the check that
 /// a local place serves one replica (OPS-2.9), the places with the lock of each local one
 /// (OPS-2.1, OPS-2.9), the probe of conditional writes (OPS-2.3), then the start-up log line of
@@ -112,7 +103,7 @@ pub fn worker_program(main: &Path) -> Result<PathBuf, ServeFailure> {
 /// [`ServeFailure::Storage`] with the code of the first check that fails.
 pub async fn open_places(
     startup: &StartupSettings,
-    secrets: &SecretsDirectory,
+    secrets: &SecretReader,
 ) -> Result<&'static Places, ServeFailure> {
     check_single_replica(&startup.storage, startup.expected_replicas)?;
     let places = Places::open(&startup.storage, secrets, Arc::new(SystemClock::new())).await?;
@@ -137,7 +128,7 @@ pub fn log_audit_protection(protection: AuditProtection) {
     );
 }
 
-/// The components of the data request path over `inputs`, and the sealer of the audit log,
+/// The components of the data request path over `inputs`, with the sealer of the audit log,
 /// which runs in the background from the moment it is built (AUD-7.1).
 ///
 /// # Errors
@@ -145,22 +136,16 @@ pub fn log_audit_protection(protection: AuditProtection) {
 /// [`ServeFailure`] when the receipt key or the seal key cannot be read, the audit log cannot
 /// start, its forwarding
 /// cannot start or the worker processes cannot start.
-pub async fn data_components(
-    mut inputs: DataInputs<'_>,
-) -> Result<(DataComponents, Arc<ReplicaSealer>), ServeFailure> {
+pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, ServeFailure> {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
     let durable = inputs.places.durable();
     let audit = forwarded_audit(&inputs).await?;
     let registry = model_registry(&inputs, &clock);
-    let services = AdoptionServices {
-        models: Arc::clone(&registry) as Arc<dyn ActiveModels>,
-        audit: Arc::clone(&audit) as Arc<dyn AuditTrail>,
-        clock: Arc::clone(&clock),
-    };
+    let services = adoption_services(&registry, &audit, &clock);
     let catalog = adopt_from(&mut inputs, services).await;
     let ((receipts, keys, sealer), (audit_reader, history)) = audit_tasks(&inputs, &audit).await?;
     let time_zones = time_zones(&inputs, &clock).await;
-    let (executors, workers) = executors(&inputs, &clock)?;
+    let (executor, pool) = executors(&inputs, &clock)?;
     let sources = SessionSources {
         places: inputs.places,
         secrets: inputs.secrets,
@@ -181,19 +166,43 @@ pub async fn data_components(
         registry,
         publication: Arc::clone(&inputs.publications) as Arc<dyn CurrentPublication>,
         compiler: Arc::new(SemanticCompiler::new()),
-        executors,
+        executors: offered(executor.as_ref()),
         receipts,
         kept_receipts: Arc::new(DurableReceipts::new(durable)),
         statuses: Arc::new(DurableRequestStatuses::new(durable)),
         sessions,
         business_time_zone: inputs.startup.business_time_zone.clone(),
         audit_retention_days: inputs.startup.audit_retention_days,
-        readiness: readiness(Arc::clone(&audit) as _, durable, workers),
+        readiness: readiness(Arc::clone(&audit) as _, durable, pool),
         audit_reader,
         regeneration,
         audit,
     };
-    Ok((components, sealer))
+    Ok(DataPath {
+        components,
+        workers: executor,
+        sealer,
+    })
+}
+
+/// What the adoption of a publication calls: the active model, validated against it, the audit
+/// log and the clock (SES-6.2, SES-6.4).
+fn adoption_services(
+    registry: &Arc<DurableModelRegistry<&'static Place>>,
+    audit: &Arc<AuditLog<&'static Place, SystemClock>>,
+    clock: &Arc<dyn Clock>,
+) -> AdoptionServices {
+    AdoptionServices {
+        models: Arc::clone(registry) as Arc<dyn ActiveModels>,
+        audit: Arc::clone(audit) as Arc<dyn AuditTrail>,
+        clock: Arc::clone(clock),
+    }
+}
+
+/// `executor` as the core calls it: one executor, or none.
+fn offered(executor: Option<&Arc<PoolExecutor>>) -> Vec<Arc<dyn Executor>> {
+    let offered = executor.map(|executor| Arc::clone(executor) as _);
+    offered.into_iter().collect()
 }
 
 /// The reader of the audit log of `inputs`, with the copy of the seals and the time-stamp
@@ -218,19 +227,30 @@ fn audit_reader(inputs: &DataInputs<'_>) -> Result<Readers, ServeFailure> {
 /// The reader of the audit log, and the same reader as the history of the kept requests.
 type Readers = (Arc<dyn AuditReader>, Arc<dyn RequestHistory>);
 
-/// The door over `first_stages` and the data components of `inputs`, and the sealer.
+/// The door over `first_stages` and the data components of `inputs`, with what its stop closes.
 pub(super) async fn start_door(
     door: DoorSwitch,
     first_stages: Arc<RequestPath>,
     inputs: DataInputs<'_>,
 ) -> Result<Serving, ServeFailure> {
-    let (components, sealer) = data_components(inputs).await?;
+    let DataPath {
+        components,
+        workers,
+        sealer,
+    } = data_components(inputs).await?;
     let path = Arc::new(QueryPath::new(first_stages, components));
-    let door = start(door, path).await.map_err(|error| match error {
-        DoorError::Tls(error) => tls::failure(error),
-        DoorError::Listen(_) => ServeFailure::Listen,
-    })?;
-    Ok((door, sealer))
+    let door = start(door, Arc::clone(&path))
+        .await
+        .map_err(|error| match error {
+            DoorError::Tls(error) => tls::failure(error),
+            DoorError::Listen(_) => ServeFailure::Listen,
+        })?;
+    Ok(Serving {
+        door,
+        path,
+        workers,
+        sealer,
+    })
 }
 
 /// Adopts the publication of `inputs` with `services`, as [`adopt`] does, over the durable place.
@@ -309,7 +329,7 @@ async fn signers(
 /// [`ServeFailure::SecretInvalid`] when the secret is missing or is not 32 bytes, which stops the
 /// start with `ACC_OPS_SECRET_INVALID` naming no content (AUD-5.2a).
 pub(super) fn audit_sealing(
-    secrets: &SecretsDirectory,
+    secrets: &SecretReader,
     startup: &StartupSettings,
 ) -> Result<Sealing, ServeFailure> {
     let key = secrets
@@ -406,33 +426,6 @@ pub(super) fn readiness(
     readiness
 }
 
-/// Adopts the publication `source` names at start-up, then watches its pointer in the
-/// background (SES-6.1, SES-6.2). The list of adoptions is kept in the durable place `durable`
-/// (SES-6.6). The catalog is kept for as long as the program serves, and returned, so that the
-/// sessions read the adopted publications from it too (SES-4.1); without a source, it is a
-/// catalog that cannot be reached, and nothing is adopted.
-async fn adopt(
-    durable: &'static Place,
-    source: Option<AdoptionSource>,
-    publications: &Arc<Publications>,
-    services: AdoptionServices,
-) -> &'static Catalog {
-    let Some(source) = source else {
-        return Box::leak(Box::new(Catalog::Unreachable));
-    };
-    let catalog: &'static Catalog = Box::leak(Box::new(source.catalog));
-    let list = AdoptionList::new(durable, catalog, source.environment);
-    let adopter = Arc::new(Adopter::new(
-        list,
-        Arc::clone(publications),
-        source.interval,
-        services,
-    ));
-    adopter.read().await;
-    adopter.watch();
-    catalog
-}
-
 /// The receipt signing key as a dependency of `/readyz` (API-9.2): it is read once at start-up,
 /// which fails without it, and held in memory until the program stops, so it stays available.
 struct SigningKeyHeld;
@@ -489,8 +482,9 @@ pub(super) const fn second_approver(startup: &StartupSettings) -> SecondApprover
     }
 }
 
-/// The executors and the pool of their worker processes, which `/readyz` asks (API-9.2).
-pub(super) type Executors = (Vec<Arc<dyn Executor>>, Option<Arc<WorkerPool>>);
+/// The executor of the worker processes, if any, and their pool once it started, which `/readyz`
+/// asks (API-9.2).
+pub(super) type Executors = (Option<Arc<PoolExecutor>>, Option<Arc<WorkerPool>>);
 
 /// The executor of the worker processes and its pool. With a publication adopted at start-up,
 /// its processes start now, prepared for that publication, and `/readyz` asks them (API-9.2);
@@ -503,7 +497,7 @@ pub(super) fn executors(
     clock: &Arc<dyn Clock>,
 ) -> Result<Executors, ServeFailure> {
     if inputs.executor.mode() != ExecutorMode::Workers {
-        return Ok((Vec::new(), None));
+        return Ok((None, None));
     }
     let sources = inputs.startup.sources.clone();
     let Some(offered) = inputs.publications.offered() else {
@@ -516,7 +510,7 @@ pub(super) fn executors(
             sources,
             Arc::new(NoTableKeys),
         );
-        return Ok((vec![Arc::new(executor)], None));
+        return Ok((Some(Arc::new(executor)), None));
     };
     let locations = Publication::from_manifest(offered.manifest_id.as_str(), &offered.manifest())
         .readable_locations();
@@ -525,7 +519,7 @@ pub(super) fn executors(
         .map(Arc::new)
         .map_err(|_| ServeFailure::WorkersUnavailable)?;
     let executor = PoolExecutor::new(Arc::clone(&pool), sources, Arc::new(NoTableKeys));
-    Ok((vec![Arc::new(executor)], Some(pool)))
+    Ok((Some(Arc::new(executor)), Some(pool)))
 }
 
 /// The declaration of the worker processes of the lane, prepared for `locations` (EXD-3.1,

@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 use accipiter_core::parse_instant;
 use accipiter_receipt::{ReceiptKey, Revocation, is_thumbprint};
-use accipiter_storage::secrets::SecretsDirectory;
+use accipiter_storage::secrets::SecretReader;
 use toml::{Table, Value};
 
 use super::form::table_at;
@@ -69,17 +69,15 @@ pub fn revocations(table: &Table) -> Vec<Revocation> {
 }
 
 /// `revokes the signing key` on `receipts.revoked` when an entry of `configuration` names the key
-/// that `receipts.signing_key` names, read from the secrets directory (RCP-4.6b). A key that
+/// that `receipts.signing_key` names (RCP-4.6b). A key that
 /// cannot be read is not compared here: the start fails on it with its own code (OPS-4.1a).
 pub fn revoked_signing_key(configuration: &Configuration) -> Vec<Found> {
     let startup = &configuration.startup;
     if startup.revocations.is_empty() {
         return Vec::new();
     }
-    let key = configuration
-        .secrets_directory
-        .as_ref()
-        .and_then(|directory| SecretsDirectory::open(directory).ok())
+    let key = SecretReader::declared(configuration.secrets_directory.as_deref())
+        .ok()
         .and_then(|secrets| secrets.signing_key(&startup.receipt_key).ok())
         .and_then(|key| ReceiptKey::from_pkcs8(key.pkcs8()).ok());
     key.map_or_else(Vec::new, |key| {
