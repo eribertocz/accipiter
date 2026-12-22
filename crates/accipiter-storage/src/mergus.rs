@@ -1,15 +1,17 @@
 //! The Mergus catalog: the place where Mergus publishes, which Accipiter only reads (SES-6.6).
 //!
-//! It is reached through `[storage.s3]`, like Accipiter's own places (OPS-2.1), with the
-//! credentials of `mergus.credentials`. It is not one of Accipiter's places: it has no size cap
+//! A bucket is reached through `[storage.s3]`, like Accipiter's own places (OPS-2.1), with the
+//! credentials of `mergus.credentials`; a local directory is read as it is (ADM-10.13). It is not one of Accipiter's places: it has no size cap
 //! and is never written (OPS-2.6 and OPS-2.7 do not apply to it).
 
 use std::fmt;
+use std::future::{Future, ready};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use accipiter_ports::{Clock, ObjectKey, ReadOnlyStore, StoreError};
 
-use crate::places::{BucketName, S3Endpoint};
+use crate::places::{BucketName, S3Endpoint, read_from_directory};
 use crate::s3::{BucketAddress, S3Bucket};
 use crate::secrets::S3Credentials;
 
@@ -109,6 +111,30 @@ impl ReadOnlyStore for MergusCatalog {
     }
 }
 
+/// The Mergus catalog in a local directory, its root (ADM-10.13): the object of a key is the file
+/// at that path under it.
+#[derive(Debug)]
+pub struct MergusDirectory(PathBuf);
+
+impl MergusDirectory {
+    /// The catalog whose root is `root`, which is looked for at each read.
+    #[must_use]
+    pub const fn new(root: PathBuf) -> Self {
+        Self(root)
+    }
+}
+
+impl ReadOnlyStore for MergusDirectory {
+    /// The content of the file of `key`, or `None` when there is none. A directory that is
+    /// missing or cannot be read is a catalog that does not answer.
+    fn read(
+        &self,
+        key: &ObjectKey,
+    ) -> impl Future<Output = Result<Option<Vec<u8>>, StoreError>> + Send {
+        ready(read_from_directory(&self.0, key).map_err(|_| StoreError::Unavailable))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -145,5 +171,23 @@ mod tests {
         ] {
             assert_eq!(CatalogLocation::from_url(url), None, "{url:?}");
         }
+    }
+
+    #[test]
+    fn adm_10_13_a_local_catalog_is_read_and_a_missing_one_does_not_answer() {
+        let root = std::env::temp_dir().join(format!("accipiter-mergus-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let catalog = MergusDirectory::new(root.clone());
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let read = |name: &str| runtime.block_on(catalog.read(&key(name)));
+        assert_eq!(read("envs/prod/latest"), Err(StoreError::Unavailable));
+        std::fs::create_dir_all(root.join("envs/prod")).unwrap();
+        assert_eq!(read("envs/prod/latest"), Ok(None));
+        std::fs::write(root.join("envs/prod/latest"), b"{}").unwrap();
+        assert_eq!(read("envs/prod/latest"), Ok(Some(b"{}".to_vec())));
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(read("envs/prod/latest"), Err(StoreError::Unavailable));
     }
 }

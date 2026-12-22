@@ -60,6 +60,10 @@ use stop::{Serving, StopSignals};
 /// The warning written to standard error at every start in development mode (IDN-12.4).
 const DEVELOPMENT_WARNING: &str = "WARNING: development mode: the test issuer accepts tokens from POST /dev/token; never use it in production";
 
+/// The start of the line that names the choices of the company that took their default
+/// (ADM-10.12).
+const DEFAULT_CHOICES: &str = "default values: ";
+
 /// Runs `accipiter serve` with the configuration `files` until a stop signal (ADM-10.3).
 ///
 /// Everything it writes is JSON lines (ADM-10.4): `started`, `stopping` and `stopped` on standard
@@ -86,6 +90,10 @@ pub fn run(files: &[PathBuf]) -> Outcome {
 /// The report of the failure: that of an invalid configuration, or the line of the start-up.
 fn serve_files(files: &[PathBuf], log: &ProcessLog, clock: &Arc<dyn Clock>) -> Result<(), String> {
     let configuration = load(files, &reference_schema().schema).map_err(|report| report.text())?;
+    if !configuration.default_choices.is_empty() {
+        let choices = configuration.default_choices.join(", ");
+        log.life(&format!("{DEFAULT_CHOICES}{choices}"));
+    }
     let telemetry = telemetry(configuration.telemetry.as_ref()).map_err(ServeFailure::line)?;
     let served = tracing::dispatcher::with_default(telemetry.dispatch(), || {
         serve_until_signal(configuration, log, clock)
@@ -152,7 +160,7 @@ fn serve_until_signal(
 }
 
 /// [`start_serving`] with the publications adopted from the Mergus catalog of `configuration`
-/// (SES-6.2).
+/// (SES-6.2); without a catalog, none is adopted (ADM-10.13).
 ///
 /// # Errors
 ///
@@ -163,14 +171,17 @@ async fn start_adopting(
 ) -> Result<Serving, ServeFailure> {
     let secrets = SecretReader::declared(configuration.secrets_directory.as_deref())
         .map_err(|error| secrets::failure(&error))?;
-    let clock = Arc::new(SystemClock::new());
-    let adoption = publication::AdoptionSource {
-        catalog: publication::open_catalog(&configuration.mergus, &secrets, clock)?,
-        environment: configuration.mergus.environment.clone(),
-        interval: configuration.mergus.poll_interval,
+    let mergus = &configuration.mergus;
+    let adoption = match &mergus.catalog {
+        Some(declared) => Some(publication::AdoptionSource {
+            catalog: publication::open_catalog(declared, &secrets, Arc::new(SystemClock::new()))?,
+            environment: mergus.environment.clone(),
+            interval: mergus.poll_interval,
+        }),
+        None => None,
     };
     let publications = Arc::new(Publications::new());
-    start_serving(configuration, publications, Some(adoption), worker).await
+    start_serving(configuration, publications, adoption, worker).await
 }
 
 /// The runtime of `serve`: several threads, so that a request that waits for an issuer holds

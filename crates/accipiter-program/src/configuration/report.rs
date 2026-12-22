@@ -141,13 +141,15 @@ fn build_all(paths: &[PathBuf], schema: &Schema) -> Result<(Configuration, Merge
         .enumerate()
         .flat_map(|(file, table)| take_files(table, schema.root(), file))
         .collect();
-    let merged = Merged::new(tables);
+    let mut merged = Merged::new(tables);
+    let default_choices = merged.take_defaults();
     let found = form_findings(merged.table());
     if !found.is_empty() {
         return Err(invalid(merged.lines(found)));
     }
     let mut configuration = build(merged.table()).map_err(|found| invalid(merged.lines(found)))?;
     configuration.secret_files = secret_files;
+    configuration.default_choices = default_choices;
     Ok((configuration, merged))
 }
 

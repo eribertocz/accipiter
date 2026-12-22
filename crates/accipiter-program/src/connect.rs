@@ -18,14 +18,15 @@ use accipiter_identity::{HyperTransport, IdentitySettings, issuer_reachability};
 use accipiter_ports::ModelRegistry;
 use accipiter_semantic::{DurableModelRegistry, SecondApprover};
 use accipiter_session::{Publication, read_publication};
-use accipiter_storage::mergus::MergusCatalog;
 use accipiter_storage::places::{PlaceKind, PlaceLocation, open_place};
 use accipiter_storage::secrets::{SecretError, SecretReader};
 
 use crate::Outcome;
 use crate::configuration::{
-    Configuration, load, reference_schema, secret_file_problems, secret_reference,
+    CatalogDeclaration, Configuration, load, reference_schema, secret_file_problems,
+    secret_reference,
 };
+use crate::serve::publication::open_catalog;
 
 /// The outcome of one target: `None` when it is reachable, or the code of its failure.
 type Checked = Option<&'static str>;
@@ -191,9 +192,9 @@ fn secrets(configuration: &Configuration) -> Result<(), &'static str> {
     secrets
         .signing_key(&configuration.startup.seal_key)
         .map_err(code)?;
-    secrets
-        .s3_credentials(&configuration.mergus.credentials)
-        .map_err(code)?;
+    if let Some(CatalogDeclaration::Bucket { credentials, .. }) = &configuration.mergus.catalog {
+        secrets.s3_credentials(credentials).map_err(code)?;
+    }
     let storage = &configuration.startup.storage;
     for place in [&storage.durable, &storage.seals, &storage.work] {
         if let PlaceLocation::S3 { credentials, .. } = &place.location {
@@ -235,14 +236,7 @@ async fn active_model(configuration: &Configuration) -> Checked {
 pub async fn configured_publication(configuration: &Configuration) -> Option<Publication> {
     let mergus = &configuration.mergus;
     let secrets = SecretReader::declared(configuration.secrets_directory.as_deref()).ok()?;
-    let credentials = secrets.s3_credentials(&mergus.credentials).ok()?;
     let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
-    let catalog = MergusCatalog::new(
-        mergus.location.clone(),
-        &mergus.endpoint,
-        credentials,
-        clock,
-    )
-    .ok()?;
+    let catalog = open_catalog(mergus.catalog.as_ref()?, &secrets, clock).ok()?;
     read_publication(&catalog, &mergus.environment).await.ok()
 }

@@ -18,15 +18,9 @@ use super::startup;
 /// The values `environment` takes.
 pub const ENVIRONMENTS: [&str; 3] = ["production", "test", "development"];
 
-/// The keys every issuer declares (ADM-2.9).
-const ISSUER_KEYS: [&str; 6] = [
-    "id",
-    "issuer",
-    "user_type",
-    "lane",
-    "advertise",
-    "max_scopes",
-];
+/// The keys every issuer declares (ADM-2.9). `user_type`, `lane` and `advertise` took their
+/// default before when absent (ADM-10.12).
+const ISSUER_KEYS: [&str; 3] = ["id", "issuer", "max_scopes"];
 
 /// The keys of an issuer declared together or not at all; one without the other is `required`
 /// on the missing key (IDN-8.3).
@@ -181,15 +175,6 @@ mod tests {
             vec![
                 ("identity.resource".to_owned(), Problem::Required),
                 ("identity.issuers[0].issuer".to_owned(), Problem::Required),
-                (
-                    "identity.issuers[0].user_type".to_owned(),
-                    Problem::Required
-                ),
-                ("identity.issuers[0].lane".to_owned(), Problem::Required),
-                (
-                    "identity.issuers[0].advertise".to_owned(),
-                    Problem::Required
-                ),
                 (
                     "identity.issuers[0].max_scopes".to_owned(),
                     Problem::Required

@@ -98,7 +98,9 @@ impl Adoption {
             mergus.poll_interval,
             services,
         ));
-        adopter.read().await;
+        if mergus.catalog.is_some() {
+            adopter.read().await;
+        }
         Self {
             audit,
             registry,
@@ -261,9 +263,16 @@ async fn open_places(
     Box::leak(Box::new(places))
 }
 
-/// The Mergus catalog of `mergus`, opened as `serve` opens it, and kept.
+/// The Mergus catalog of `mergus`, opened as `serve` opens it, and kept; without one, the
+/// catalog `serve` gives the sessions (ADM-10.13).
 fn catalog(mergus: &MergusSettings, secrets: &SecretReader) -> &'static Catalog {
-    let catalog = open_catalog(mergus, secrets, Arc::new(SystemClock::new())).unwrap();
-    assert!(matches!(catalog, Catalog::Opened(_)), "the catalog opens");
+    let Some(declared) = &mergus.catalog else {
+        return Box::leak(Box::new(Catalog::Unreachable));
+    };
+    let catalog = open_catalog(declared, secrets, Arc::new(SystemClock::new())).unwrap();
+    assert!(
+        !matches!(catalog, Catalog::Unreachable),
+        "the catalog opens"
+    );
     Box::leak(Box::new(catalog))
 }

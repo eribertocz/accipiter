@@ -7,7 +7,7 @@ use std::net::{SocketAddr, TcpListener};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use super::{MERGUS_CATALOG, Run, Scratch, install_executable, restrict, run_program};
+use super::{MERGUS_CATALOG, Run, Scratch, fixtures, install_executable, restrict, run_program};
 
 /// The invented private seeds of the three signing keys, as 64 hexadecimal digits (ADM-10.6).
 pub const RECEIPT_SEED: &str = "1111111111111111111111111111111111111111111111111111111111111111";
@@ -72,6 +72,18 @@ impl Installation {
         for (name, content) in SECRETS {
             installation.write_secret(name, content);
         }
+        installation.configure();
+        installation
+    }
+
+    /// An installation whose configuration holds only the keys an installer writes (ADM-10.12),
+    /// without the section of the Mergus catalog: production, one issuer that refuses
+    /// connections, and the door with its own certificate.
+    pub fn minimal(name: &str) -> Self {
+        let mut installation = Self::new(name);
+        let key = std::fs::read_to_string(fixtures().join("tls-key.pem")).expect("it is read");
+        installation.write_secret("tls", &key);
+        installation.configuration = minimal(installation.root(), installation.address);
         installation.configure();
         installation
     }
@@ -190,6 +202,45 @@ fn configuration(root: &Path, address: SocketAddr) -> String {
         format!("[receipts]\nsigning_key = {}\n", file("receipt")),
         format!(
             "[audit]\nretention_days = 1825\nsealed_key = {}\nseal_signing_key = {}\n",
+            file("master"),
+            file("seal")
+        ),
+        format!("[sessions]\nsigning_key = {}\n", file("session")),
+    ]
+    .concat()
+}
+
+/// The configuration of [`Installation::minimal`].
+fn minimal(root: &Path, address: SocketAddr) -> String {
+    let root = text_of(root);
+    let fixtures = text_of(&fixtures());
+    let place = |name: &str| format!("[storage.{name}]\nurl = \"{root}/{name}\"\n");
+    let file = |name: &str| format!("{{ file = \"{root}/files/{name}\" }}");
+    [
+        format!(
+            "[identity]\nresource = \"https://a.test.example\"\n\
+             tls_trust_bundle = \"{fixtures}/trust-authority.pem\"\n"
+        ),
+        "[[identity.issuers]]\nid = \"company\"\nissuer = \"https://127.0.0.1:9\"\n\
+         roles_claim = \"roles\"\nmax_scopes = [\"accipiter:query\"]\n"
+            .to_owned(),
+        format!(
+            "[doors.api]\nlisten_address = \"{}\"\nlisten_port = {}\n",
+            address.ip(),
+            address.port()
+        ),
+        format!(
+            "[doors.api.tls]\ncertificate = \"{fixtures}/tls-certificate.pem\"\n\
+             private_key = {}\n",
+            file("tls")
+        ),
+        place("durable"),
+        place("seals"),
+        place("work"),
+        format!("[storage.local_temp]\npath = \"{root}/local\"\n"),
+        format!("[receipts]\nsigning_key = {}\n", file("receipt")),
+        format!(
+            "[audit]\nsealed_key = {}\nseal_signing_key = {}\n",
             file("master"),
             file("seal")
         ),

@@ -3,6 +3,9 @@
 //! of the `DuckDB` executor, the second approver of models and the worker processes of the one
 //! lane (OPS-2.1, RCP-4.2, REC-2.6, RCP-2.8, EXD-4.1, ADM-3.4, LIM-1.1).
 //!
+//! The time zone, the retention and the size caps have a default from 0.6.0 (ADM-10.12), which
+//! is in the table before it is read here.
+//!
 //! In 0.3.0 every key of `[storage.durable]`, `[storage.seals]`, `[storage.work]` and
 //! `[storage.local_temp]`, `receipts.signing_key` and `business_time_zone` are required
 //! (ADM-2.9). From 0.4.0 `audit.retention_days` is required too, an integer of at least 1: the
@@ -21,7 +24,7 @@
 //! `url = "file:///<absolute path>"` with no `credentials` (OPS-2.8): a relative path, or
 //! `credentials` on a local place, is `value not allowed`. From 0.6.0 the `url` of these three
 //! may also be the absolute path itself (ADM-10.8). `deployment.expected_replicas` is read
-//! for OPS-2.9: a local place starts only when it is 1.
+//! for OPS-2.9: a local place starts only when it is 1, which it is when absent (ADM-10.12).
 
 mod places;
 
@@ -48,8 +51,8 @@ use super::merged::Found;
 use super::problem::Problem;
 use super::seal_services::{self, TimestampServiceSettings};
 use super::secret_files::secret_reference as secret;
+pub(super) use places::{declares_local_place, local_directory, place_declaration, place_findings};
 use places::{max_bytes, place_value_valid};
-pub(super) use places::{place_declaration, place_findings};
 
 /// The places that are `s3://` buckets or local directories (OPS-2.1, OPS-2.8, ADM-2.9).
 const PLACES: [&str; 3] = ["durable", "seals", "work"];
@@ -109,11 +112,11 @@ pub fn form_findings(table: &Table, found: &mut Vec<Found>) {
     for key in LOCAL_KEYS {
         let path = format!("storage.local_temp.{key}");
         match local.and_then(|section| section.get(key)) {
-            None => found.push((path, Problem::Required)),
+            None if key == "path" => found.push((path, Problem::Required)),
             Some(value) if !place_value_valid(key, value) => {
                 found.push((path, Problem::ValueNotAllowed));
             }
-            Some(_) => {}
+            _ => {}
         }
     }
     let receipts = table_at(table, "receipts");
@@ -123,10 +126,8 @@ pub fn form_findings(table: &Table, found: &mut Vec<Found>) {
     {
         found.push(("receipts.signing_key".to_owned(), Problem::Required));
     }
-    match table.get("business_time_zone").and_then(Value::as_str) {
-        None => found.push(("business_time_zone".to_owned(), Problem::Required)),
-        Some("") => found.push(("business_time_zone".to_owned(), Problem::ValueNotAllowed)),
-        Some(_) => {}
+    if table.get("business_time_zone").and_then(Value::as_str) == Some("") {
+        found.push(("business_time_zone".to_owned(), Problem::ValueNotAllowed));
     }
     audit_findings(table, found);
     seal_services::findings(table, found);
@@ -136,12 +137,10 @@ pub fn form_findings(table: &Table, found: &mut Vec<Found>) {
 /// AUD-6.3, AUD-6.6).
 fn audit_findings(table: &Table, found: &mut Vec<Found>) {
     let audit = table_at(table, "audit");
-    match audit.and_then(|audit| audit.get("retention_days")) {
-        None => found.push((RETENTION_DAYS.to_owned(), Problem::Required)),
-        Some(value) if retention_days(value).is_none() => {
-            found.push((RETENTION_DAYS.to_owned(), Problem::ValueNotAllowed));
-        }
-        Some(_) => {}
+    if let Some(value) = audit.and_then(|audit| audit.get("retention_days"))
+        && retention_days(value).is_none()
+    {
+        found.push((RETENTION_DAYS.to_owned(), Problem::ValueNotAllowed));
     }
     if audit.and_then(|audit| audit.get("sealed_key")).is_none() {
         found.push((SEALED_KEY.to_owned(), Problem::Required));
@@ -313,8 +312,8 @@ pub fn startup(table: &Table, s3: Option<&S3Endpoint>) -> Option<StartupSettings
     })
 }
 
-/// `deployment.expected_replicas` as OPS-2.9 reads it: [`ExpectedReplicas::One`] only for 1. An
-/// absent key is not 1 (#372).
+/// `deployment.expected_replicas` as OPS-2.9 reads it: [`ExpectedReplicas::One`] only for 1. With
+/// a local place, an absent key took its default, 1, before (ADM-10.12).
 fn expected_replicas(table: &Table) -> ExpectedReplicas {
     let declared = table_at(table, "deployment")
         .and_then(|deployment| deployment.get("expected_replicas"))

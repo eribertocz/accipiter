@@ -502,17 +502,18 @@ fn adm_2_9_without_the_secrets_directory_it_is_required() {
 }
 
 #[test]
-fn adm_2_9_the_keys_of_the_mergus_catalog_are_required() {
+fn adm_2_9_the_keys_of_a_mergus_catalog_in_a_bucket_are_required() {
     let scratch = Scratch::new("mergus-required");
     scratch.write(
         "accipiter.toml",
-        &format!("{BUSINESS_TIME_ZONE}{BASE}{GENERAL_LIMITS}{STARTUP_TABLES}"),
+        &format!(
+            "{BUSINESS_TIME_ZONE}{BASE}{GENERAL_LIMITS}{STARTUP_TABLES}\n[mergus]\nenvironment = \"prod\"\n"
+        ),
     );
     let result = run_in(scratch.path(), &["check", "--config", "accipiter.toml"]);
     let expected = [
         "mergus.catalog_url",
         "mergus.credentials",
-        "mergus.environment",
         "secrets.directory",
         "storage.s3.endpoint",
         "storage.s3.region",

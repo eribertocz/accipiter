@@ -29,21 +29,15 @@ fn ops_1_1_the_keys_of_the_start_up_are_required_in_0_3_0() {
     let mut found = findings("");
     found.sort_by(|left, right| left.0.cmp(&right.0));
     let mut expected: Vec<Found> = [
-        "audit.retention_days",
         "audit.sealed_key",
         "audit.seal_signing_key",
-        "business_time_zone",
         "receipts.signing_key",
         "storage.durable.credentials",
-        "storage.durable.max_bytes",
         "storage.durable.url",
-        "storage.local_temp.max_bytes",
         "storage.local_temp.path",
         "storage.seals.credentials",
-        "storage.seals.max_bytes",
         "storage.seals.url",
         "storage.work.credentials",
-        "storage.work.max_bytes",
         "storage.work.url",
     ]
     .iter()
@@ -55,13 +49,8 @@ fn ops_1_1_the_keys_of_the_start_up_are_required_in_0_3_0() {
 }
 
 #[test]
-fn rcp_2_8_the_retention_of_the_audit_log_is_required_and_at_least_one_day() {
+fn rcp_2_8_the_retention_of_the_audit_log_is_at_least_one_day() {
     let keys = format!("{BUSINESS_TIME_ZONE}{STARTUP_KEYS}");
-    let without = keys.replace("retention_days = 1825\n", "");
-    assert_eq!(
-        findings(&without),
-        [("audit.retention_days".to_owned(), Problem::Required)]
-    );
     for value in ["0", "-1", "\"1825\"", "4294967296"] {
         let text = keys.replace(
             "retention_days = 1825",

@@ -8,13 +8,15 @@ use accipiter_storage::places::{
 };
 use toml::{Table, Value};
 
+use super::super::form::table_at;
 use super::super::limits::byte_size;
 use super::super::merged::Found;
 use super::super::problem::Problem;
 use super::super::secret_files::secret_reference as secret;
 use super::PLACES;
 
-/// The keys every such place requires.
+/// The keys of every such place; the `max_bytes` of the durable, seals and work places has a
+/// default (ADM-10.12), that of the copy of the seals has none.
 const PLACE_KEYS: [&str; 2] = ["url", "max_bytes"];
 
 /// Every missing key of the place `place`, from its `section`, and every value outside its
@@ -23,11 +25,13 @@ pub fn place_findings(place: &str, section: Option<&Table>, found: &mut Vec<Foun
     let path = |key: &str| format!("storage.{place}.{key}");
     for key in PLACE_KEYS {
         match section.and_then(|section| section.get(key)) {
-            None => found.push((path(key), Problem::Required)),
+            None if key == "url" || !PLACES.contains(&place) => {
+                found.push((path(key), Problem::Required));
+            }
             Some(value) if !is_place_value(place, key, value) => {
                 found.push((path(key), Problem::ValueNotAllowed));
             }
-            Some(_) => {}
+            _ => {}
         }
     }
     let url = section
@@ -45,12 +49,33 @@ pub fn place_findings(place: &str, section: Option<&Table>, found: &mut Vec<Foun
     }
 }
 
+/// Whether the durable, the seals or the work place is a local directory (OPS-2.8).
+pub fn declares_local_place(table: &Table) -> bool {
+    let storage = table_at(table, "storage");
+    PLACES.iter().any(|place| {
+        storage
+            .and_then(|storage| table_at(storage, place))
+            .and_then(|section| section.get("url"))
+            .and_then(Value::as_str)
+            .is_some_and(|url| local_place(place, url).is_some())
+    })
+}
+
 /// The directory of the local place `place` at `url`: `file:///<absolute path>` (OPS-2.8) or, for
 /// the durable, seals and work places, the absolute path itself (ADM-10.8). `None` for any other
 /// text.
 fn local_place(place: &str, url: &str) -> Option<PathBuf> {
-    let path = || (PLACES.contains(&place) && Path::new(url).is_absolute()).then(|| url.into());
-    local_path_from_url(url).or_else(path)
+    if PLACES.contains(&place) {
+        local_directory(url)
+    } else {
+        local_path_from_url(url)
+    }
+}
+
+/// The local directory at `url`: `file:///<absolute path>`, or the absolute path itself
+/// (ADM-10.8, ADM-10.13).
+pub fn local_directory(url: &str) -> Option<PathBuf> {
+    local_path_from_url(url).or_else(|| Path::new(url).is_absolute().then(|| url.into()))
 }
 
 /// Whether `value` has the form of the key `key` of the place `place`.

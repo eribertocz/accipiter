@@ -16,7 +16,7 @@ use super::door::{DoorDeclaration, door, door_error};
 use super::form::{development_mode, table_at};
 use super::limits::lane_limits;
 use super::merged::Found;
-use super::mergus::{MergusSettings, form_findings, mergus};
+use super::mergus::{MergusSettings, endpoint, form_findings, mergus};
 use super::problem::Problem;
 use super::secret_files::SecretFile;
 use super::sessions::{SessionConfiguration, sessions};
@@ -38,7 +38,10 @@ pub struct Configuration {
     pub secrets_directory: Option<PathBuf>,
     /// The secrets named by the path of their file (ADM-10.5).
     pub secret_files: Vec<SecretFile>,
-    /// The Mergus catalog whose publication is adopted at start-up (SES-6.2).
+    /// The choices of the company that took their default, each as `<key> = <value>`
+    /// (ADM-10.12).
+    pub default_choices: Vec<String>,
+    /// The Mergus catalog whose publication is adopted at start-up, if any (SES-6.2, ADM-10.13).
     pub mergus: MergusSettings,
     /// The limits of the one lane of 0.3.0 (LIM-1.1).
     pub limits: LaneLimits,
@@ -62,7 +65,8 @@ pub fn build(table: &Table) -> Result<Configuration, Vec<Found>> {
     let door = door(table, metadata, &mut found);
     let telemetry = telemetry(table, &mut found);
     audit_forward::findings(table, &mut found);
-    let mergus = mergus(table, &mut found);
+    let endpoint = endpoint(table, &mut found);
+    let mergus = mergus(table, endpoint.as_ref(), &mut found);
     let limits = lane_limits(table, &mut found);
     let executor: Option<ExecutorSettings> = super::executor::executor(table, &mut found);
     let sessions = sessions(table, &mut found);
@@ -70,7 +74,7 @@ pub fn build(table: &Table) -> Result<Configuration, Vec<Found>> {
         // A missing key the form check reports, when the settings are built without it.
         form_findings(table, &mut found);
     }
-    let startup = startup(table, mergus.as_ref().map(|mergus| &mergus.endpoint));
+    let startup = startup(table, endpoint.as_ref());
     if startup.is_none() {
         // A missing key the form check reports, when the settings are built without it.
         super::startup::form_findings(table, &mut found);
@@ -94,6 +98,7 @@ pub fn build(table: &Table) -> Result<Configuration, Vec<Found>> {
             telemetry,
             secrets_directory: secrets_directory(table),
             secret_files: Vec::new(),
+            default_choices: Vec::new(),
             mergus,
             limits,
             executor,
