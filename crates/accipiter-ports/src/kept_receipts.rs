@@ -53,4 +53,15 @@ pub trait KeptReceipts: Send + Sync {
         request_id: RequestId,
         owner: &'a ReceiptOwner,
     ) -> PortFuture<'a, Result<Option<SignedReceipt>, StoreError>>;
+
+    /// The receipt of the request `request_id`, whoever made it, for an auditor (RCP-6.4a,
+    /// RCP-6.7a); `None` when there is no such receipt.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when the store cannot be read.
+    fn find_any(
+        &self,
+        request_id: RequestId,
+    ) -> PortFuture<'_, Result<Option<SignedReceipt>, StoreError>>;
 }

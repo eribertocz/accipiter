@@ -504,3 +504,38 @@ fn err_2_4_other_classes_carry_no_retry_after_by_default() {
         }
     }
 }
+
+#[test]
+fn rcp_6_2a_a_malformed_receipt_request_is_an_invalid_request() {
+    let code = ErrorCode::from_text("ACC_RCP_MALFORMED").unwrap();
+    assert_eq!(code, ErrorCode::RcpMalformed);
+    assert_eq!(code.class(), ErrorClass::InvalidRequest);
+    assert_eq!(
+        code.message(),
+        "The receipt or the request about receipts is malformed."
+    );
+    assert!(!code.requires_retry_after());
+}
+
+#[test]
+fn rcp_5_2_a_regeneration_that_does_not_match_is_internal() {
+    let code = ErrorCode::from_text("ACC_RCP_REGENERATION_MISMATCH").unwrap();
+    assert_eq!(code, ErrorCode::RcpRegenerationMismatch);
+    assert_eq!(code.class(), ErrorClass::Internal);
+    assert_eq!(
+        code.message(),
+        "The receipt detail could not be regenerated faithfully."
+    );
+}
+
+#[test]
+fn rcp_5_2a_regeneration_that_cannot_read_its_inputs_is_unavailable() {
+    let code = ErrorCode::from_text("ACC_RCP_REGENERATION_UNAVAILABLE").unwrap();
+    assert_eq!(code, ErrorCode::RcpRegenerationUnavailable);
+    assert_eq!(code.class(), ErrorClass::Unavailable);
+    assert_eq!(
+        code.message(),
+        "The receipt detail cannot be regenerated now. Try again later."
+    );
+    assert!(code.requires_retry_after());
+}

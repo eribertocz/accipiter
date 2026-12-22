@@ -135,3 +135,4 @@ new decision supersedes it.
 | 0117 | [`asked.filters` from the filter terms of Menura 1.6.0](0117-asked-filters-from-filter-terms.md) | Specification author (technical decision, FLU-11.1), 2026-12-20 | AUD-4.11, AUD-4.12 |
 | 0118 | [A push to `main` runs every check at once; small receipt details](0118-main-runs-every-check-at-once.md) | Maintainer and specification author, 2026-12-21 | CIN-1.13, CIN-1.8, CIN-5.1, RCP-5.2a, RCP-6.3a, RCP-6.6 |
 | 0119 | [How verification reports seal copies and time stamps](0119-seal-copy-and-time-stamp-reports.md) | Specification author (technical decision, FLU-11.1), 2026-12-21 | AUD-7.8, AUD-8.3a, AUD-8.4a, OPS-2.12 |
+| 0120 | [Accipiter 0.6.0 is delivered under the contract C6 1.0](0120-delivery-under-c6.md) | Maintainer and specification author, 2026-12-22 | ADM-10, CIN-4.2, CIN-4.3, CIN-4.5, CIN-4.7, CIN-4.8, CIN-4.9, CIN-4.10, RDM-2, RDM-5 |

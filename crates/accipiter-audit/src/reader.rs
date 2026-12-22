@@ -1,17 +1,22 @@
-//! The audit log as its readers read it (AUD-8): search, "my queries", usage statistics and
-//! verification, over the durable place and the seals place. The core writes the `audit_read`
-//! record of each read before it calls the reader (AUD-2.4).
+//! The audit log as its readers read it (AUD-8): search, "my queries", usage statistics,
+//! verification and the start record a receipt names (RCP-6.2a), over the durable place and the
+//! seals place. The core writes the `audit_read` record of each read before it calls the reader
+//! (AUD-2.4). It also gives the records of a kept request and, with the master key, decrypts the
+//! sealed part of its start record for the detailed levels of a receipt and the comparison of
+//! two requests (RCP-5.2a, RCP-6.7a, AUD-5.3).
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use accipiter_ports::{
-    AuditRange, AuditReadError, AuditReader, Clock, MinePage, MineRequest, ObjectStore, PortFuture,
-    SearchPage, SearchRequest, UsageCounts, UsageDays, Verification,
+    AuditLink, AuditRange, AuditReadError, AuditReader, Clock, KeptRequest, MinePage, MineRequest,
+    ObjectStore, PortFuture, RequestHistory, SealedContent, SearchPage, SearchRequest, UsageCounts,
+    UsageDays, Verification,
 };
 
 use crate::monitor::AuditMonitor;
 use crate::seal::SealKeySet;
+use crate::sealing::Sealing;
 use crate::search;
 use crate::stored;
 use crate::timestamp::DeclaredService;
@@ -23,6 +28,7 @@ pub struct AuditReading<D, S, Q = S> {
     seals: S,
     monitor: Arc<dyn AuditMonitor>,
     sources: ReadSources<Q>,
+    sealing: Option<Sealing>,
 }
 
 /// What verification reads besides the two places (AUD-8.3a).
@@ -43,6 +49,7 @@ impl<D: ObjectStore, S: ObjectStore> AuditReading<D, S> {
                 copy: None,
                 services: Vec::new(),
             },
+            sealing: None,
         }
     }
 }
@@ -66,7 +73,16 @@ impl<D: ObjectStore, S: ObjectStore, Q: ObjectStore> AuditReading<D, S, Q> {
                 copy: copy.map(|copy| (copy, clock, interval)),
                 services,
             },
+            sealing: self.sealing,
         }
+    }
+
+    /// The same reader, which decrypts sealed parts with the master key of `sealing`
+    /// (AUD-5.2a, AUD-5.3). Without it, no sealed part is decrypted.
+    #[must_use]
+    pub fn with_sealing(mut self, sealing: Sealing) -> Self {
+        self.sealing = Some(sealing);
+        self
     }
 
     async fn chains(&self) -> Result<Vec<stored::StoredChain>, AuditReadError> {
@@ -128,6 +144,42 @@ impl<D: ObjectStore, S: ObjectStore, Q: ObjectStore> AuditReader for AuditReadin
         range: &'a AuditRange,
     ) -> PortFuture<'a, Result<Verification, AuditReadError>> {
         Box::pin(self.verified(range))
+    }
+
+    fn is_kept_start<'a>(
+        &'a self,
+        request_id: &'a str,
+        link: &'a AuditLink,
+    ) -> PortFuture<'a, Result<bool, AuditReadError>> {
+        Box::pin(async move {
+            crate::kept_start::is_kept_start(&self.durable, request_id, link)
+                .await
+                .map_err(|_| AuditReadError::Unavailable)
+        })
+    }
+}
+
+impl<D: ObjectStore, S: ObjectStore, Q: ObjectStore> RequestHistory for AuditReading<D, S, Q> {
+    fn kept_request<'a>(
+        &'a self,
+        request_id: &'a str,
+        link: &'a AuditLink,
+    ) -> PortFuture<'a, Result<Option<KeptRequest>, AuditReadError>> {
+        Box::pin(async move {
+            crate::history::kept_request(&self.durable, request_id, link)
+                .await
+                .map_err(|_| AuditReadError::Unavailable)
+        })
+    }
+
+    fn unseal<'a>(
+        &'a self,
+        request: &'a KeptRequest,
+    ) -> PortFuture<'a, Result<SealedContent, AuditReadError>> {
+        Box::pin(async move {
+            let sealing = self.sealing.as_ref().ok_or(AuditReadError::Unavailable)?;
+            crate::history::unseal(&self.durable, sealing, request).await
+        })
     }
 }
 

@@ -44,7 +44,7 @@ Standards and contracts this file relies on:
   7. fields of later versions: `session` (0.4.0), `idempotency_key` (0.11.0) and `allow_background = true` (0.11.0) answer `ACC_NOT_YET_AVAILABLE` on that field, with `operation` `query` and `available_in` (API-2.11). `allow_background = false` is the default and is accepted.
 - **REC-2.4.** The request MUST NOT be able to set: roles, attributes, subject, actor, dialect, data source, model version, table versions, or limits above those of its lane. Those values come from the identity, the session and the configuration.
 - **REC-2.5.** The request has a maximum size of 1 MiB **[Default]**. It is checked before parsing.
-- **REC-2.6.** `time_zone`, if missing, takes the business time zone (`business_time_zone`, mandatory in the configuration). If present, it MUST be an IANA name; Menura validates it (`EQRY-02`).
+- **REC-2.6.** `time_zone`, if missing, takes the business time zone (`business_time_zone`, mandatory in the configuration before 0.6.0; from then its default is `UTC`, ADM-10.12). If present, it MUST be an IANA name; Menura validates it (`EQRY-02`).
 - **REC-2.7.** `reference_time`, if missing, takes that of the session; without a session, the instant the request was received according to the injected clock. Accipiter always hands a `reference_time` to Menura.
 - **REC-2.8.** `result_format` is `arrow` (the default) or `json`. The `json` format is allowed only if the result does not exceed 10 000 rows **[Default]**; if it does, the request fails with `ACC_REC_RESULT_FORMAT_TOO_LARGE`. It is never truncated.
 - **REC-2.9.** The content of the result is the same in both formats: same values, same columns, same fingerprint in the receipt.
