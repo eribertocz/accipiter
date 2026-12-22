@@ -1,0 +1,3 @@
+/* A linker script (CIN-4.8): `-lstdc++` links the C++ library statically, so that the Linux
+   programs need only the GNU C library. `scripts/release/build.py` puts this directory first. */
+INPUT(-l:libstdc++.a)

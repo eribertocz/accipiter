@@ -9,6 +9,7 @@ import unittest
 import check_workflows
 import workspace
 
+DRY_RUN = workspace.REPOSITORY_ROOT / ".github" / "workflows" / "delivery.yml"
 WORKFLOW = workspace.REPOSITORY_ROOT / ".github" / "workflows" / "release.yml"
 KEY = re.compile(r"^(?P<indent> *)(?P<key>[A-Za-z0-9_-]+):\s*(?P<value>.*)$")
 ITEM = re.compile(r"^ *- +(?P<value>.+)$")
@@ -97,8 +98,45 @@ class ReleaseWorkflowTests(unittest.TestCase):
         """The build job runs on the four platforms of `ci.yml`, with `--locked`."""
         for platform in ("linux-x86-64", "macos-x86-64", "macos-arm64", "windows-x86-64"):
             self.assertIn(f"- platform: {platform}", self.text)
-        self.assertIn("cargo build --release --locked", self.text)
-        self.assertIn("--spec-version 1.5", self.text)
+        self.assertIn("python scripts/release/build.py", self.text)
+
+    def cin_4_9_nothing_is_published_before_the_check(self):
+        """Only `publish` writes to the release or the registry, and it needs `check`, which has
+        no condition and no `--dry-run`, so any finding stops the release."""
+        self.assertIn("check", self.jobs["publish"]["needs"])
+        self.assertIn("sign", self.jobs["check"]["needs"])
+        self.assertIsNone(self.jobs["check"]["if"])
+        before = self.text[:self.text.index("  publish:\n")]
+        self.assertNotRegex(before, r"\n[^#\n]*(gh release|publish_release|skopeo|docker push)")
+        self.assertIn("scripts/release/delivery_check.py", before)
+        self.assertNotIn("--dry-run", self.text)
+
+    def cin_4_8_every_file_is_signed_alone(self):
+        """One job per file, with one subject, whose bundle takes the name of the file."""
+        self.assertIn("file: ${{ fromJSON(needs.verify.outputs.signed) }}", self.text)
+        subjects = re.findall(r"subject-path: (.+)", self.text)
+        self.assertEqual(subjects, ["release-files/${{ matrix.file }}"])
+        self.assertIn('"bundle/${FILE}.sigstore.json"', self.text)
+
+    def cin_4_9_dry_run_builds_as_the_release_does(self):
+        """The build job of the dry run has the steps of the release, on the commit proposed; it
+        signs nothing and can write nothing."""
+        dry_run = DRY_RUN.read_text(encoding="utf-8")
+        steps = [text[text.index("    runs-on: ${{ matrix.runner }}"):] for text in
+                 (self.text, dry_run)]
+        released, tried = (text[:text.index("\n\n")].splitlines() for text in steps)
+        added = [line.strip() for line in tried if line not in released]
+        self.assertEqual(added, ["ref: ${{ github.event.pull_request.head.sha || github.sha }}"])
+        self.assertEqual([line for line in released if line not in tried], [])
+        self.assertNotRegex(dry_run, r"attest|: write")
+        self.assertIn("just release-dry-run", dry_run)
+
+    def cin_4_9_dry_run_and_release_share_their_scripts(self):
+        """The recipe of the dry run calls the scripts that the release calls."""
+        justfile = (workspace.REPOSITORY_ROOT / "justfile").read_text(encoding="utf-8")
+        for script in ("assemble", "start_check", "delivery_check"):
+            self.assertIn(f"scripts/release/{script}.py", self.text)
+            self.assertIn(f"scripts/release/{script}.py", justfile)
 
     def cin_4_1_runs_only_on_version_tags(self):
         """The workflow runs only on `push` of tags `v*.*.*` and creates no tag."""
@@ -113,8 +151,8 @@ class ReleaseWorkflowTests(unittest.TestCase):
             self.assertTrue(permissions, name)
             writes = sorted(key for key, value in permissions.items() if value == "write")
             expected = {
-                "publish": ["contents"],
-                "attest": ["attestations", "id-token"],
+                "publish": ["contents", "packages"],
+                "sign": ["attestations", "id-token"],
             }.get(name, [])
             self.assertEqual(writes, expected, name)
 

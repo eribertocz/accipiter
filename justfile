@@ -227,23 +227,24 @@ object-storage: ducklake upstream
 traceability:
     @python3 scripts/ci/check_rule_coverage.py --traceability target/traceability.md
 
-# The release assets of this platform in `target/release-assets/`, and the check of their list
-# (CIN-4.3). It publishes nothing. Needs `cargo-cyclonedx` 0.5.10, as `release.yml` pins it.
-release-dry-run: ducklake
+# The programs of one platform of a release, on a machine of that platform, in
+# `target/builds/<platform>/` (CIN-4.3 step 2). On Linux it needs Docker.
+release-build platform: ducklake
+    python3 scripts/release/build.py "{{platform}}" "target/builds/{{platform}}"
+
+# The files of a release from the programs of the four platforms in `target/builds/`, checked with
+# `ornis-delivery` and started (CIN-4.9). It signs and publishes nothing. Needs Docker, `objdump`,
+# `cargo-cyclonedx` 0.5.10, as `release.yml` pins it, and `scripts/ci/requirements.txt`.
+release-dry-run:
     #!/usr/bin/env bash
     set -euo pipefail
-    assets=target/release-assets
-    version="$(python3 scripts/ci/release_assets.py version)"
-    platform="$(python3 scripts/ci/release_assets.py platform)"
-    cargo build --quiet --release --locked -p accipiter-program -p accipiter-worker
-    cargo cyclonedx --quiet --format json --spec-version 1.5 --describe binaries
-    rm -rf "$assets"
-    status=0
-    python3 scripts/ci/release_assets.py stage --platform "$platform" --version "$version" --output "$assets" || status=1
-    rm -f crates/*/*_bin.cdx.json
-    [ "$status" -eq 0 ]
-    python3 scripts/ci/check_rule_coverage.py --traceability "$assets/traceability.md" > /dev/null
-    python3 scripts/ci/release_assets.py list --assets "$assets" --version "$version" --platforms "$platform"
+    rm -rf target/attached target/release-files
+    mkdir -p target/attached
+    python3 scripts/ci/check_rule_coverage.py --traceability target/attached/traceability.md > /dev/null
+    python3 scripts/release/assemble.py --builds target/builds --attached target/attached --output target/release-files
+    (cd target/release-files && sha256sum -- *)
+    python3 scripts/release/delivery_check.py --files target/release-files --report target/delivery-report.json --dry-run
+    python3 scripts/release/start_check.py --files target/release-files
 
 # The API description against the route table of the code, its examples and the compatibility of
 # `/v1` with the base branch (API-8.2, API-1.2, TEC-5.2). Needs `scripts/ci/requirements.txt`.

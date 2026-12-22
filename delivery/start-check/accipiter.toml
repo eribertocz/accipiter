@@ -1,0 +1,69 @@
+# The smallest installation (`DLV-5.9` of `ornis`): one replica, one worker process and local
+# places. `scripts/release/start_check.py` starts the release files with it (CIN-4.7, CIN-4.8).
+# The names are invented; the check writes the secrets, new each time.
+environment = "production"
+business_time_zone = "UTC"
+
+[deployment]
+expected_replicas = 1
+
+[identity]
+resource = "https://accipiter.company.example"
+
+[doors.api]
+enabled = true
+listen = "0.0.0.0:8443"
+
+[doors.api.tls]
+mode = "upstream"
+
+[secrets]
+directory = "/run/secrets/accipiter"
+
+# Nothing listens there: without a publication a replica is ready all the same (API-9.2a).
+[storage.s3]
+endpoint = "https://127.0.0.1:9"
+region = "us-east-1"
+
+[storage.durable]
+url = "file:///var/lib/accipiter/durable"
+max_bytes = "1GB"
+
+[storage.seals]
+url = "file:///var/lib/accipiter/seals"
+max_bytes = "1GB"
+
+[storage.work]
+url = "file:///var/lib/accipiter/work"
+max_bytes = "1GB"
+
+[storage.local_temp]
+path = "/var/lib/accipiter/tmp"
+max_bytes = "1GB"
+
+[mergus]
+catalog_url = "s3://mergus-catalog"
+credentials = "secret:mergus_catalog_read"
+environment = "prod"
+
+[receipts]
+signing_key = "secret:accipiter_receipt_key"
+
+[sessions]
+signing_key = "secret:accipiter_session_key"
+
+[audit]
+retention_days = 1825
+sealed_key = "secret:accipiter_audit_master_key"
+seal_signing_key = "secret:accipiter_audit_seal_key"
+
+[limits.defaults]
+timeout_seconds = 30
+max_rows = 100000
+max_result_bytes = "64MB"
+requests_per_minute = 120
+concurrent_requests = 2
+workers = 1
+worker_memory = "256MB"
+worker_threads = 1
+worker_temp = "512MB"
