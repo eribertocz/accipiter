@@ -259,8 +259,11 @@ impl WorkerPool {
     /// Takes a free slot for the publication `publication`, whose locations are `locations`,
     /// waiting until one is free (LIM-5.5, EXD-4.8).
     fn take(&self, publication: &str, locations: &BTreeSet<String>) -> Taken {
-        let mut slots = self.lock();
         loop {
+            let mut slots = self
+                .freed
+                .wait_while(self.lock(), |slots| slots.iter().all(|slot| slot.busy))
+                .unwrap_or_else(PoisonError::into_inner);
             let free = slots.iter().enumerate().filter(|(_, slot)| !slot.busy);
             let candidates: Vec<Candidate<'_>> = free
                 .map(|(index, slot)| Candidate {
@@ -284,10 +287,6 @@ impl WorkerPool {
                     prepare,
                 };
             }
-            slots = self
-                .freed
-                .wait(slots)
-                .unwrap_or_else(PoisonError::into_inner);
         }
     }
 

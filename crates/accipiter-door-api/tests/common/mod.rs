@@ -10,6 +10,7 @@
 mod data;
 mod history;
 mod kept;
+pub mod memory;
 mod reading;
 mod registry;
 mod sessions;

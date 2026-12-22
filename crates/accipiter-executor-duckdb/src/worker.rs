@@ -130,25 +130,19 @@ fn read_orders(
     interrupt: &InterruptHandle,
 ) -> Result<(), ChannelError> {
     loop {
-        match read_frame::<Order>(input)? {
+        let work = match read_frame::<Order>(input)? {
             None => return Ok(()),
-            Some(Frame::Message(Order::Query(query))) => {
-                if orders.send(Work::Query(query)).is_err() {
-                    return Err(ChannelError::Broken);
-                }
-            }
-            Some(Frame::Message(Order::TimeZoneNames)) => {
-                if orders.send(Work::TimeZoneNames).is_err() {
-                    return Err(ChannelError::Broken);
-                }
-            }
+            Some(Frame::Message(Order::Query(query))) => Work::Query(query),
+            Some(Frame::Message(Order::TimeZoneNames)) => Work::TimeZoneNames,
             Some(Frame::Message(Order::Cancel)) => {
                 if running.load(Ordering::SeqCst) {
                     interrupt.interrupt();
                 }
+                continue;
             }
             Some(_) => return Err(ChannelError::Broken),
-        }
+        };
+        orders.send(work).map_err(|_| ChannelError::Broken)?;
     }
 }
 
@@ -185,3 +179,6 @@ fn answer_time_zones(engine: &Engine, output: &mut impl Write) -> Result<(), Cha
         ),
     }
 }
+
+#[cfg(test)]
+mod tests;

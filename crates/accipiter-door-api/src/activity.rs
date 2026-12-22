@@ -15,7 +15,7 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use axum::body::{Body, Bytes, HttpBody};
-use axum::http::{Request, Response};
+use axum::http::{Request, Response, Version};
 use hyper::body::{Frame, Incoming, SizeHint};
 use tokio::sync::Notify;
 
@@ -50,6 +50,9 @@ struct State {
     answered: bool,
     /// Whether a limit was passed.
     closing: bool,
+    /// Whether the last HTTP/1.1 request was answered, or given up, before its whole body was
+    /// read.
+    body_left_unread: bool,
 }
 
 /// What the connection waits for, given its [`State`].
@@ -84,6 +87,12 @@ impl Activity {
         self.state().closing = true;
         self.changed.notify_one();
         pending().await
+    }
+
+    /// Whether the body of the last HTTP/1.1 request was not read whole, so that its client may
+    /// still be sending it.
+    pub(crate) fn body_left_unread(&self) -> bool {
+        self.state().body_left_unread
     }
 
     /// What the connection waits for now.
@@ -139,7 +148,7 @@ pub(crate) struct Watched<S> {
 
 impl<S> hyper::service::Service<Request<Incoming>> for Watched<S>
 where
-    S: hyper::service::Service<Request<Incoming>, Response = Response<Body>>,
+    S: hyper::service::Service<Request<Body>, Response = Response<Body>>,
     S::Future: Send + 'static,
 {
     type Response = Response<Body>;
@@ -148,11 +157,65 @@ where
 
     fn call(&self, request: Request<Incoming>) -> Self::Future {
         let open = self.activity.begin();
+        // Over HTTP/2 only the stream of the request ends, and the connection goes on.
+        let request = if request.version() == Version::HTTP_2 {
+            request.map(Body::new)
+        } else {
+            let activity = Arc::clone(&self.activity);
+            request.map(|body| Body::new(Received::new(body, activity)))
+        };
         let response = self.inner.call(request);
         Box::pin(async move {
             let response = response.await?;
             Ok(response.map(|body| Body::new(Tracked { body, _open: open })))
         })
+    }
+}
+
+/// The body of an HTTP/1.1 request, which notes in `activity` whether it was read whole when it
+/// is dropped.
+struct Received {
+    body: Incoming,
+    ended: bool,
+    activity: Arc<Activity>,
+}
+
+impl Received {
+    const fn new(body: Incoming, activity: Arc<Activity>) -> Self {
+        Self {
+            body,
+            ended: false,
+            activity,
+        }
+    }
+}
+
+impl HttpBody for Received {
+    type Data = Bytes;
+    type Error = hyper::Error;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, hyper::Error>>> {
+        let frame = Pin::new(&mut self.body).poll_frame(context);
+        self.ended = matches!(frame, Poll::Ready(None));
+        frame
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.body.is_end_stream()
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        self.body.size_hint()
+    }
+}
+
+impl Drop for Received {
+    fn drop(&mut self) {
+        let unread = !self.ended && !self.body.is_end_stream();
+        self.activity.state().body_left_unread = unread;
     }
 }
 
