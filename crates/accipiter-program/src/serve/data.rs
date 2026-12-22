@@ -40,7 +40,7 @@ use accipiter_storage::places::{
 };
 use accipiter_storage::receipts::DurableReceipts;
 use accipiter_storage::requests::DurableRequestStatuses;
-use accipiter_storage::secrets::SecretsDirectory;
+use accipiter_storage::secrets::SecretReader;
 use accipiter_storage::{PlatformDirectoryCheck, StoreReadiness};
 
 use super::issuers::{ClaimTime, record_issuer_changes};
@@ -73,7 +73,7 @@ pub struct DataInputs<'a> {
     /// The opened places, kept for as long as the program serves.
     pub places: &'static Places,
     /// The secrets directory.
-    pub secrets: &'a SecretsDirectory,
+    pub secrets: &'a SecretReader,
     /// The publication offered, shared with the request path (SES-6.2, SES-6.5).
     pub publications: Arc<Publications>,
     /// Where publications are adopted from, at start-up and then periodically (SES-6.1); `None`
@@ -112,7 +112,7 @@ pub fn worker_program(main: &Path) -> Result<PathBuf, ServeFailure> {
 /// [`ServeFailure::Storage`] with the code of the first check that fails.
 pub async fn open_places(
     startup: &StartupSettings,
-    secrets: &SecretsDirectory,
+    secrets: &SecretReader,
 ) -> Result<&'static Places, ServeFailure> {
     check_single_replica(&startup.storage, startup.expected_replicas)?;
     let places = Places::open(&startup.storage, secrets, Arc::new(SystemClock::new())).await?;
@@ -300,7 +300,7 @@ async fn signers(
 /// [`ServeFailure::SecretInvalid`] when the secret is missing or is not 32 bytes, which stops the
 /// start with `ACC_OPS_SECRET_INVALID` naming no content (AUD-5.2a).
 pub(super) fn audit_sealing(
-    secrets: &SecretsDirectory,
+    secrets: &SecretReader,
     startup: &StartupSettings,
 ) -> Result<Sealing, ServeFailure> {
     let key = secrets

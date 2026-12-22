@@ -9,7 +9,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use accipiter_door_api::{AllowedOrigins, ForwardedForHeader, ResourceMetadata, SettingsError};
-use accipiter_storage::secrets::SecretName;
+use accipiter_storage::secrets::SecretReference;
 use toml::{Table, Value};
 
 use super::form::{development_mode, door_enabled, table_at};
@@ -48,7 +48,7 @@ pub enum TlsDeclaration {
         /// `tls.certificate`: the file of the certificate chain, in PEM.
         certificate: PathBuf,
         /// `tls.private_key`: the secret of the private key (OPS-4.1a).
-        private_key: SecretName,
+        private_key: SecretReference,
     },
     /// `upstream`: equipment in front terminates TLS.
     Upstream {
@@ -128,7 +128,7 @@ fn tls(tls: Option<&Table>, found: &mut Vec<Found>) -> Option<TlsDeclaration> {
     let private_key = get("private_key").map(|reference| {
         let name = reference
             .strip_prefix(SECRET_PREFIX)
-            .and_then(SecretName::new);
+            .and_then(SecretReference::named);
         if name.is_none() {
             found.push((
                 "doors.api.tls.private_key".to_owned(),

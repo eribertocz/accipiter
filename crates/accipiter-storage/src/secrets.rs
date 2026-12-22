@@ -20,14 +20,14 @@ pub use values::{EncryptionKey, Password, S3Credentials, SigningKey, TlsPrivateK
 
 use values::SecretText;
 
-/// The name of a secret: exactly one file name, never a path (OPS-4.1).
+/// The reference to a secret: exactly one file name, never a path (OPS-4.1).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct SecretName(String);
+pub struct SecretReference(String);
 
-impl SecretName {
+impl SecretReference {
     /// The name `text`, or `None` when `text` is empty, `.`, `..` or holds a path separator.
     #[must_use]
-    pub fn new(text: &str) -> Option<Self> {
+    pub fn named(text: &str) -> Option<Self> {
         if text.contains(['/', '\\']) {
             return None;
         }
@@ -45,13 +45,13 @@ impl SecretName {
     }
 }
 
-/// An open secrets directory whose permissions were checked (OPS-4.1).
+/// Reads secrets from the secrets directory, whose permissions were checked (OPS-4.1).
 #[derive(Debug)]
-pub struct SecretsDirectory {
+pub struct SecretReader {
     path: PathBuf,
 }
 
-impl SecretsDirectory {
+impl SecretReader {
     /// Opens the directory at `path`.
     ///
     /// # Errors
@@ -70,7 +70,7 @@ impl SecretsDirectory {
     ///
     /// [`SecretError`] with `ACC_OPS_SECRETS_PERMISSIONS` when the file became readable by
     /// another user, or `ACC_OPS_SECRET_INVALID` when it is not a PKCS#8 PEM Ed25519 key.
-    pub fn signing_key(&self, name: &SecretName) -> Result<SigningKey, SecretError> {
+    pub fn signing_key(&self, name: &SecretReference) -> Result<SigningKey, SecretError> {
         let text = self.read(name)?;
         SigningKey::parse(&text).ok_or_else(|| SecretError::invalid(name))
     }
@@ -80,7 +80,7 @@ impl SecretsDirectory {
     /// # Errors
     ///
     /// As [`Self::signing_key`], for a file that is not 32 bytes in base64url without padding.
-    pub fn encryption_key(&self, name: &SecretName) -> Result<EncryptionKey, SecretError> {
+    pub fn encryption_key(&self, name: &SecretReference) -> Result<EncryptionKey, SecretError> {
         let text = self.read(name)?;
         EncryptionKey::parse(&text).ok_or_else(|| SecretError::invalid(name))
     }
@@ -90,7 +90,7 @@ impl SecretsDirectory {
     /// # Errors
     ///
     /// As [`Self::signing_key`], for a file that is not two non-empty lines.
-    pub fn s3_credentials(&self, name: &SecretName) -> Result<S3Credentials, SecretError> {
+    pub fn s3_credentials(&self, name: &SecretReference) -> Result<S3Credentials, SecretError> {
         let text = self.read(name)?;
         S3Credentials::parse(&text).ok_or_else(|| SecretError::invalid(name))
     }
@@ -100,7 +100,7 @@ impl SecretsDirectory {
     /// # Errors
     ///
     /// As [`Self::signing_key`], for a file that is not one non-empty line.
-    pub fn password(&self, name: &SecretName) -> Result<Password, SecretError> {
+    pub fn password(&self, name: &SecretReference) -> Result<Password, SecretError> {
         let text = self.read(name)?;
         Password::parse(&text).ok_or_else(|| SecretError::invalid(name))
     }
@@ -111,7 +111,7 @@ impl SecretsDirectory {
     ///
     /// As [`Self::signing_key`], for a file that is not one PEM private key: one block labelled
     /// `PRIVATE KEY`, `RSA PRIVATE KEY` or `EC PRIVATE KEY`.
-    pub fn tls_private_key(&self, name: &SecretName) -> Result<TlsPrivateKey, SecretError> {
+    pub fn tls_private_key(&self, name: &SecretReference) -> Result<TlsPrivateKey, SecretError> {
         let text = self.read(name)?;
         TlsPrivateKey::parse(&text).ok_or_else(|| SecretError::invalid(name))
     }
@@ -122,13 +122,13 @@ impl SecretsDirectory {
     /// # Errors
     ///
     /// As [`Self::signing_key`], for a file that is not one such block.
-    pub fn certificate(&self, name: &SecretName) -> Result<Vec<u8>, SecretError> {
+    pub fn certificate(&self, name: &SecretReference) -> Result<Vec<u8>, SecretError> {
         let text = self.read(name)?;
         pem::certificate(text.as_str()).ok_or_else(|| SecretError::invalid(name))
     }
 
     /// The UTF-8 content of the file `name`, without one final line break (OPS-4.1a).
-    fn read(&self, name: &SecretName) -> Result<SecretText, SecretError> {
+    fn read(&self, name: &SecretReference) -> Result<SecretText, SecretError> {
         let path = self.path.join(name.as_str());
         let metadata = std::fs::metadata(&path).map_err(|_| SecretError::invalid(name))?;
         if !permissions::is_private(&path, &metadata) {

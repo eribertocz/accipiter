@@ -110,7 +110,7 @@ mod tests {
     use super::*;
     use crate::places::cap::MaxBytes;
     use crate::places::declaration::{BucketName, LocalDeclaration};
-    use crate::secrets::SecretName;
+    use crate::secrets::SecretReference;
 
     fn local(path: &str) -> PlaceDeclaration {
         PlaceDeclaration {
@@ -125,7 +125,7 @@ mod tests {
         PlaceDeclaration {
             location: PlaceLocation::S3 {
                 bucket: BucketName::new(bucket).unwrap(),
-                credentials: SecretName::new(&format!("storage_{bucket}")).unwrap(),
+                credentials: SecretReference::named(&format!("storage_{bucket}")).unwrap(),
             },
             max_bytes: MaxBytes::new(1_000).unwrap(),
         }

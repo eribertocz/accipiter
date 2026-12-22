@@ -24,7 +24,7 @@ use accipiter_session::{AdoptionList, Publications};
 use accipiter_storage::places::{Place, Places};
 use accipiter_storage::receipts::DurableReceipts;
 use accipiter_storage::requests::DurableRequestStatuses;
-use accipiter_storage::secrets::SecretsDirectory;
+use accipiter_storage::secrets::SecretReader;
 use serde_json::Value;
 
 use super::super::components;
@@ -180,7 +180,7 @@ impl Replica {
             ..
         } = configuration;
         let directory = secrets_directory.unwrap();
-        let secrets = SecretsDirectory::open(&directory).unwrap();
+        let secrets = SecretReader::open(&directory).unwrap();
         let places = open_places(&startup.storage, &secrets).await;
         let catalog = catalog(&mergus, &directory);
         let adoption = Adoption::first(places, catalog, &mergus, &startup, &injected).await;
@@ -255,7 +255,7 @@ fn sequence(key: &str) -> u64 {
 /// The places of `storage`, kept for as long as the test process runs, as `serve` keeps them.
 async fn open_places(
     storage: &accipiter_storage::places::StorageDeclaration,
-    secrets: &SecretsDirectory,
+    secrets: &SecretReader,
 ) -> &'static Places {
     let places = Places::open(storage, secrets, Arc::new(SystemClock::new()))
         .await

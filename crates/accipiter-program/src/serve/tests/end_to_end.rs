@@ -24,7 +24,7 @@ use accipiter_ports::{Administrator, ModelRegistry, PersonalColumns, PublishedTa
 use accipiter_semantic::{DurableModelRegistry, SecondApprover};
 use accipiter_session::{Publication, Publications};
 use accipiter_storage::places::Places;
-use accipiter_storage::secrets::SecretsDirectory;
+use accipiter_storage::secrets::SecretReader;
 use serde_json::Value;
 
 use super::super::*;
@@ -135,7 +135,7 @@ fn prepare(model: &Path, configuration: &Configuration, state: &PublicationState
         .unwrap();
     runtime.block_on(async {
         let secrets =
-            SecretsDirectory::open(configuration.secrets_directory.as_ref().unwrap()).unwrap();
+            SecretReader::open(configuration.secrets_directory.as_ref().unwrap()).unwrap();
         let clock = Arc::new(SystemClock::new());
         let places = Places::open(&configuration.startup.storage, &secrets, clock.clone())
             .await

@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use crate::secrets::{S3Credentials, SecretName};
+use crate::secrets::{S3Credentials, SecretReference};
 
 use super::declaration::{BucketName, PlaceKind};
 use super::error::{Shared, StorageError};
@@ -12,7 +12,7 @@ use super::error::{Shared, StorageError};
 pub(super) enum Resolved<'place> {
     S3 {
         bucket: &'place BucketName,
-        secret: &'place SecretName,
+        secret: &'place SecretReference,
         credentials: &'place S3Credentials,
     },
     Local {

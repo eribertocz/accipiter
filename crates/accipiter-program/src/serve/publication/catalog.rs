@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use accipiter_ports::{Clock, ObjectKey, ReadOnlyStore, StoreError};
 use accipiter_storage::mergus::MergusCatalog;
-use accipiter_storage::secrets::SecretsDirectory;
+use accipiter_storage::secrets::SecretReader;
 
 use crate::configuration::MergusSettings;
 use crate::serve::ServeFailure;
@@ -41,7 +41,7 @@ pub fn open_catalog(
     clock: Arc<dyn Clock>,
 ) -> Result<Catalog, ServeFailure> {
     let directory = secrets_directory.ok_or(ServeFailure::SecretInvalid)?;
-    let secrets = SecretsDirectory::open(directory).map_err(|error| failure(&error))?;
+    let secrets = SecretReader::open(directory).map_err(|error| failure(&error))?;
     let credentials = secrets
         .s3_credentials(&mergus.credentials)
         .map_err(|error| failure(&error))?;

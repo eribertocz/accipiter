@@ -18,7 +18,7 @@ use accipiter_semantic::{DurableModelRegistry, SecondApprover};
 use accipiter_session::{Publications, read_manifest};
 use accipiter_storage::places::Places;
 use accipiter_storage::s3::{BucketAddress, PutCondition, PutOutcome, S3Bucket};
-use accipiter_storage::secrets::{SecretName, SecretsDirectory};
+use accipiter_storage::secrets::{SecretReader, SecretReference};
 use serde_json::json;
 use tokio::runtime::Runtime;
 
@@ -88,9 +88,9 @@ impl Run {
             .collect();
         let setup = private_directory(&root, "setup");
         let secrets = write_secrets(&setup, &[("storage", &store_credentials())]);
-        let credentials = SecretsDirectory::open(&secrets)
+        let credentials = SecretReader::open(&secrets)
             .unwrap()
-            .s3_credentials(&SecretName::new("storage").unwrap())
+            .s3_credentials(&SecretReference::named("storage").unwrap())
             .unwrap();
         let endpoint = variable("ACCIPITER_TEST_S3_ENDPOINT");
         let address = BucketAddress {
@@ -180,7 +180,7 @@ impl Run {
     pub(super) fn activate_model(&self, first: &str) {
         let configuration = self.configuration("model");
         let directory = configuration.secrets_directory.clone().unwrap();
-        let secrets = SecretsDirectory::open(&directory).unwrap();
+        let secrets = SecretReader::open(&directory).unwrap();
         let catalog = super::super::publication::open_catalog(
             &configuration.mergus,
             Some(&directory),

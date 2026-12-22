@@ -134,7 +134,7 @@ fn ops_1_1_the_start_up_settings_are_built_from_the_reference_keys() {
         settings.storage.durable.location,
         PlaceLocation::S3 {
             bucket: BucketName::new("accipiter-durable").unwrap(),
-            credentials: SecretName::new("storage_durable").unwrap(),
+            credentials: SecretReference::named("storage_durable").unwrap(),
         }
     );
     assert_eq!(settings.storage.seals.max_bytes.bytes(), 20 << 30);
@@ -352,7 +352,7 @@ fn ops_2_2_the_expiry_credential_is_optional() {
     let settings = startup(&with_expiry.parse().unwrap(), Some(&endpoint())).unwrap();
     assert_eq!(
         settings.storage.durable_expiry,
-        Some(SecretName::new("storage_durable_expiry").unwrap())
+        Some(SecretReference::named("storage_durable_expiry").unwrap())
     );
 }
 

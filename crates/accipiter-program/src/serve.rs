@@ -46,7 +46,7 @@ use accipiter_identity::{
 
 use accipiter_session::Publications;
 use accipiter_storage::places::{StorageCode, StorageError};
-use accipiter_storage::secrets::SecretsDirectory;
+use accipiter_storage::secrets::SecretReader;
 
 use crate::Outcome;
 use crate::configuration::{Configuration, load, reference_schema};
@@ -292,7 +292,7 @@ pub async fn start_serving(
     let directory = secrets_directory
         .as_deref()
         .ok_or(ServeFailure::SecretInvalid)?;
-    let secrets = SecretsDirectory::open(directory).map_err(|error| secrets::failure(&error))?;
+    let secrets = SecretReader::open(directory).map_err(|error| secrets::failure(&error))?;
     let door = tls::door_switch(door, &secrets)?;
     let places = data::open_places(&startup, &secrets).await?;
     clock::check(&identity).await?;

@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 
 use accipiter_audit::ServiceName;
 use accipiter_storage::places::PlaceDeclaration;
-use accipiter_storage::secrets::SecretName;
+use accipiter_storage::secrets::SecretReference;
 use toml::{Table, Value};
 
 use super::form::{development_mode, table_at};
@@ -34,7 +34,7 @@ pub struct TimestampServiceSettings {
     /// `url`: where requests are sent (RFC 3161, section 3.4).
     pub url: String,
     /// `certificate`: the secret of the PEM certificate that signs its time stamps.
-    pub certificate: SecretName,
+    pub certificate: SecretReference,
 }
 
 /// Every problem of `[storage.seals_copy]` and of `[[audit.timestamps]]`.
@@ -93,7 +93,7 @@ fn read_timestamps(table: &Table, found: &mut Vec<Found>) -> Vec<TimestampServic
         }
         let certificate = text("certificate")
             .and_then(|reference| reference.strip_prefix(SECRET_PREFIX))
-            .and_then(SecretName::new);
+            .and_then(SecretReference::named);
         if certificate.is_none() {
             found.push((
                 path("certificate"),

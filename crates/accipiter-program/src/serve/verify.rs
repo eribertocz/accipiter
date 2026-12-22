@@ -17,7 +17,7 @@ use accipiter_audit::{SealCopy, SealKeySet, VerifySources, verify_installation};
 use accipiter_contracts::codes::{AlarmCode, ErrorCode};
 use accipiter_core::{AuditRange, Clock, Discrepancy, SystemClock, Verification};
 use accipiter_storage::places::{PlaceKind, open_place};
-use accipiter_storage::secrets::SecretsDirectory;
+use accipiter_storage::secrets::SecretReader;
 
 use super::timestamps::declared_services;
 use crate::configuration::{Configuration, load, reference_schema};
@@ -67,7 +67,7 @@ async fn verify(
     keys: &SealKeySet,
     range: &AuditRange,
 ) -> Option<Verification> {
-    let secrets = SecretsDirectory::open(configuration.secrets_directory.as_deref()?).ok()?;
+    let secrets = SecretReader::open(configuration.secrets_directory.as_deref()?).ok()?;
     let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
     let startup = &configuration.startup;
     let storage = &startup.storage;

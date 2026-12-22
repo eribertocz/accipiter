@@ -6,7 +6,7 @@ use std::sync::Arc;
 use accipiter_ports::Clock;
 
 use crate::s3::{BucketAddress, S3Bucket};
-use crate::secrets::{S3Credentials, SecretsDirectory};
+use crate::secrets::{S3Credentials, SecretReader};
 
 use super::declaration::{
     BucketName, DeclarationFault, PlaceDeclaration, PlaceKind, PlaceLocation, S3Endpoint,
@@ -35,7 +35,7 @@ pub struct Places {
 enum Target<'declaration> {
     S3 {
         bucket: &'declaration BucketName,
-        secret: &'declaration crate::secrets::SecretName,
+        secret: &'declaration crate::secrets::SecretReference,
         credentials: S3Credentials,
     },
     Local {
@@ -66,7 +66,7 @@ impl Places {
     /// dropped (OPS-2.9).
     pub async fn open(
         declaration: &StorageDeclaration,
-        secrets: &SecretsDirectory,
+        secrets: &SecretReader,
         clock: Arc<dyn Clock>,
     ) -> Result<Self, StorageError> {
         let places = declaration.places();
@@ -180,7 +180,7 @@ impl Places {
 pub async fn open_place(
     kind: PlaceKind,
     declaration: &StorageDeclaration,
-    secrets: &SecretsDirectory,
+    secrets: &SecretReader,
     clock: Arc<dyn Clock>,
 ) -> Result<Place, StorageError> {
     let places = declaration.places();
@@ -206,7 +206,7 @@ pub async fn open_place(
 /// that credential (OPS-2.2, AUD-9.9).
 async fn open_expiry(
     declaration: &StorageDeclaration,
-    secrets: &SecretsDirectory,
+    secrets: &SecretReader,
     clock: &Arc<dyn Clock>,
 ) -> Result<Option<ExpiryPlace>, StorageError> {
     let durable = &declaration.durable;
@@ -235,7 +235,7 @@ fn target<'declaration>(
     kind: PlaceKind,
     place: &'declaration PlaceDeclaration,
     endpoint: Option<&S3Endpoint>,
-    secrets: &SecretsDirectory,
+    secrets: &SecretReader,
 ) -> Result<Target<'declaration>, StorageError> {
     match &place.location {
         PlaceLocation::S3 {

@@ -36,7 +36,7 @@ use accipiter_storage::places::{
     BucketName, ExpectedReplicas, LocalDeclaration, MaxBytes, PlaceDeclaration, PlaceLocation,
     S3Endpoint, StorageDeclaration, local_path_from_url,
 };
-use accipiter_storage::secrets::SecretName;
+use accipiter_storage::secrets::SecretReference;
 use toml::{Table, Value};
 
 use super::audit_forward::{AuditForwardSettings, audit_forward};
@@ -64,14 +64,14 @@ pub struct StartupSettings {
     /// `deployment.expected_replicas`, as OPS-2.9 reads it.
     pub expected_replicas: ExpectedReplicas,
     /// `receipts.signing_key`: the secret of the receipt signing key (RCP-4.2, OPS-4.1a).
-    pub receipt_key: SecretName,
+    pub receipt_key: SecretReference,
     /// `business_time_zone` (REC-2.6).
     pub business_time_zone: String,
     /// `audit.retention_days`: the days the audit log is kept (RCP-2.8).
     pub audit_retention_days: NonZeroU32,
     /// `audit.sealed_key`: the secret of the master key of the sealed part (AUD-5.2a,
     /// OPS-4.1a).
-    pub audit_sealed_key: SecretName,
+    pub audit_sealed_key: SecretReference,
     /// `audit.group_commit_ms`, `audit.group_max_records` and `audit.confirm_timeout_ms`, each
     /// with its default when absent (AUD-6.3, AUD-6.6).
     pub audit_group_commit: GroupCommit,
@@ -81,7 +81,7 @@ pub struct StartupSettings {
     /// when absent (AUD-7.1, AUD-7.4).
     pub audit_seals: SealSettings,
     /// `audit.seal_signing_key`: the secret of the key that signs the seals (AUD-7.2).
-    pub seal_key: SecretName,
+    pub seal_key: SecretReference,
     /// `[[audit.timestamps]]`: the time-stamp services of the seals (AUD-7.5).
     pub audit_timestamps: Vec<TimestampServiceSettings>,
     /// The names of `[executors.duckdb.sources.<name>]`: the data sources the executor serves
@@ -289,10 +289,10 @@ fn place_value_valid(key: &str, value: &Value) -> bool {
 }
 
 /// The secret a reference `secret:<name>` names.
-fn secret(reference: &str) -> Option<SecretName> {
+fn secret(reference: &str) -> Option<SecretReference> {
     reference
         .strip_prefix(SECRET_PREFIX)
-        .and_then(SecretName::new)
+        .and_then(SecretReference::named)
 }
 
 /// A size cap: a byte size of at least one byte.
@@ -309,13 +309,13 @@ fn sources(table: &Table) -> BTreeSet<String> {
 }
 
 /// The secret of `[storage.durable_expiry].credentials`, if declared (OPS-2.2, AUD-9.9).
-fn expiry_credentials(storage: &Table) -> Option<SecretName> {
+fn expiry_credentials(storage: &Table) -> Option<SecretReference> {
     let section = table_at(storage, "durable_expiry")?;
     secret(section.get("credentials")?.as_str()?)
 }
 
 /// The secret the key `key` of `[audit]` names.
-fn audit_secret(table: &Table, key: &str) -> Option<SecretName> {
+fn audit_secret(table: &Table, key: &str) -> Option<SecretReference> {
     secret(table_at(table, "audit")?.get(key)?.as_str()?)
 }
 

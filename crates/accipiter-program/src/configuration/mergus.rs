@@ -10,7 +10,7 @@ use std::time::Duration;
 use accipiter_session::MergusEnvironment;
 use accipiter_storage::mergus::CatalogLocation;
 use accipiter_storage::places::{DeclarationFault, S3Endpoint, Transport};
-use accipiter_storage::secrets::SecretName;
+use accipiter_storage::secrets::SecretReference;
 use toml::{Table, Value};
 
 use super::form::{development_mode, table_at};
@@ -46,7 +46,7 @@ pub struct MergusSettings {
     /// `mergus.catalog_url`: the catalog root.
     pub location: CatalogLocation,
     /// `mergus.credentials`: the secret of the read-only S3 credentials.
-    pub credentials: SecretName,
+    pub credentials: SecretReference,
     /// `mergus.environment`: whose pointer is read.
     pub environment: MergusEnvironment,
     /// `[storage.s3]`: how the catalog is reached (OPS-2.1).
@@ -82,7 +82,7 @@ pub fn mergus(table: &Table, found: &mut Vec<Found>) -> Option<MergusSettings> {
     let credentials = text("credentials").map(|reference| {
         let name = reference
             .strip_prefix(SECRET_PREFIX)
-            .and_then(SecretName::new);
+            .and_then(SecretReference::named);
         allowed(name, "credentials", found)
     });
     let environment =

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use accipiter_contracts::codes::StartupCode;
-use accipiter_storage::secrets::{SecretError, SecretName, SecretsDirectory};
+use accipiter_storage::secrets::{SecretError, SecretReader, SecretReference};
 
 /// The Ed25519 private key of RFC 8410, section 10.3.
 const SIGNING_KEY: &str = "-----BEGIN PRIVATE KEY-----\n\
@@ -114,15 +114,15 @@ fn write(directory: &Path, name: &str, content: &str) {
     restrict(&path, false);
 }
 
-fn name(text: &str) -> SecretName {
-    SecretName::new(text).unwrap()
+fn name(text: &str) -> SecretReference {
+    SecretReference::named(text).unwrap()
 }
 
 /// A directory holding one file `name` with `content`, opened.
-fn open_with(test: &str, file: &str, content: &str) -> SecretsDirectory {
+fn open_with(test: &str, file: &str, content: &str) -> SecretReader {
     let path = directory(test);
     write(&path, file, content);
-    SecretsDirectory::open(&path).unwrap()
+    SecretReader::open(&path).unwrap()
 }
 
 fn assert_invalid(error: &SecretError, secret: &str) {
@@ -144,7 +144,7 @@ fn assert_permissions(error: &SecretError, path: &Path) {
 fn ops_4_1_private_directory_with_private_files_opens() {
     let path = directory("private");
     write(&path, "password", PASSWORD);
-    let secrets = SecretsDirectory::open(&path).unwrap();
+    let secrets = SecretReader::open(&path).unwrap();
     assert_eq!(
         secrets.password(&name("password")).unwrap().as_str(),
         PASSWORD
@@ -154,7 +154,7 @@ fn ops_4_1_private_directory_with_private_files_opens() {
 #[test]
 fn ops_4_1_name_is_one_file_name() {
     for text in ["", ".", "..", "a/b", "../password", "a\\b", "/password"] {
-        assert!(SecretName::new(text).is_none(), "{text:?}");
+        assert!(SecretReference::named(text).is_none(), "{text:?}");
     }
     assert_eq!(name("receipt-signing").as_str(), "receipt-signing");
 }
@@ -165,7 +165,7 @@ fn ops_4_1_directory_with_a_group_or_other_bit_does_not_open() {
     for mode in [0o710, 0o750, 0o701, 0o705, 0o740, 0o704, 0o720, 0o702] {
         let path = directory("directory-mode");
         set_mode(&path, mode);
-        let error = SecretsDirectory::open(&path).unwrap_err();
+        let error = SecretReader::open(&path).unwrap_err();
         assert_permissions(&error, &path);
         set_mode(&path, 0o700);
     }
@@ -178,7 +178,7 @@ fn ops_4_1_file_with_a_group_or_other_bit_does_not_open() {
         let path = directory("file-mode");
         write(&path, "password", PASSWORD);
         set_mode(&path.join("password"), mode);
-        let error = SecretsDirectory::open(&path).unwrap_err();
+        let error = SecretReader::open(&path).unwrap_err();
         assert_permissions(&error, &path.join("password"));
     }
 }
@@ -190,13 +190,13 @@ fn ops_4_1_symbolic_link_is_checked_on_its_target() {
     write(&outside, "target", PASSWORD);
     let path = directory("link");
     std::os::unix::fs::symlink(outside.join("target"), path.join("password")).unwrap();
-    let secrets = SecretsDirectory::open(&path).unwrap();
+    let secrets = SecretReader::open(&path).unwrap();
     assert_eq!(
         secrets.password(&name("password")).unwrap().as_str(),
         PASSWORD
     );
     set_mode(&outside.join("target"), 0o644);
-    let error = SecretsDirectory::open(&path).unwrap_err();
+    let error = SecretReader::open(&path).unwrap_err();
     assert_permissions(&error, &path.join("password"));
 }
 
@@ -209,16 +209,16 @@ fn ops_4_1_subdirectory_is_checked_on_its_own_mode_only() {
     set_mode(&inner, 0o700);
     fs::write(inner.join("loose"), PASSWORD).unwrap();
     set_mode(&inner.join("loose"), 0o644);
-    assert!(SecretsDirectory::open(&path).is_ok());
+    assert!(SecretReader::open(&path).is_ok());
     set_mode(&inner, 0o750);
-    let error = SecretsDirectory::open(&path).unwrap_err();
+    let error = SecretReader::open(&path).unwrap_err();
     assert_permissions(&error, &inner);
 }
 
 #[test]
 fn ops_4_1_missing_directory_does_not_open() {
     let path = directory("missing").join("absent");
-    let error = SecretsDirectory::open(&path).unwrap_err();
+    let error = SecretReader::open(&path).unwrap_err();
     assert_permissions(&error, &path);
 }
 
@@ -229,7 +229,7 @@ fn ops_4_1_directory_readable_by_everyone_or_users_does_not_open() {
         let path = directory("directory-list");
         write(&path, "password", PASSWORD);
         grant_read(&path, identifier);
-        let error = SecretsDirectory::open(&path).unwrap_err();
+        let error = SecretReader::open(&path).unwrap_err();
         assert_permissions(&error, &path);
     }
 }
@@ -241,7 +241,7 @@ fn ops_4_1_file_readable_by_everyone_or_users_does_not_open() {
         let path = directory("file-list");
         write(&path, "password", PASSWORD);
         grant_read(&path.join("password"), identifier);
-        let error = SecretsDirectory::open(&path).unwrap_err();
+        let error = SecretReader::open(&path).unwrap_err();
         assert_permissions(&error, &path.join("password"));
     }
 }
@@ -252,7 +252,7 @@ fn ops_4_1_owner_system_and_administrators_only_opens() {
     let path = directory("restricted-list");
     write(&path, "password", PASSWORD);
     write(&path, "cache", ENCRYPTION_KEY);
-    let secrets = SecretsDirectory::open(&path).unwrap();
+    let secrets = SecretReader::open(&path).unwrap();
     assert_eq!(
         secrets.password(&name("password")).unwrap().as_str(),
         PASSWORD
@@ -265,7 +265,7 @@ fn ops_4_1_owner_system_and_administrators_only_opens() {
 fn ops_4_1_file_made_readable_after_open_is_refused_when_read() {
     let path = directory("list-after-open");
     write(&path, "password", PASSWORD);
-    let secrets = SecretsDirectory::open(&path).unwrap();
+    let secrets = SecretReader::open(&path).unwrap();
     grant_read(&path.join("password"), EVERYONE);
     let error = secrets.password(&name("password")).unwrap_err();
     assert_permissions(&error, &path.join("password"));
@@ -278,13 +278,13 @@ fn ops_4_1_symbolic_link_is_checked_on_its_target_list() {
     write(&outside, "target", PASSWORD);
     let path = directory("list-link");
     std::os::windows::fs::symlink_file(outside.join("target"), path.join("password")).unwrap();
-    let secrets = SecretsDirectory::open(&path).unwrap();
+    let secrets = SecretReader::open(&path).unwrap();
     assert_eq!(
         secrets.password(&name("password")).unwrap().as_str(),
         PASSWORD
     );
     grant_read(&outside.join("target"), USERS);
-    let error = SecretsDirectory::open(&path).unwrap_err();
+    let error = SecretReader::open(&path).unwrap_err();
     assert_permissions(&error, &path.join("password"));
 }
 
@@ -423,14 +423,14 @@ fn ops_4_1a_a_file_that_is_not_utf_8_is_refused() {
     let file = path.join("password");
     fs::write(&file, [0x66, 0xff, 0x66]).unwrap();
     restrict(&file, false);
-    let secrets = SecretsDirectory::open(&path).unwrap();
+    let secrets = SecretReader::open(&path).unwrap();
     let error = secrets.password(&name("password")).unwrap_err();
     assert_invalid(&error, "password");
 }
 
 #[test]
 fn ops_4_1a_a_missing_file_is_refused() {
-    let secrets = SecretsDirectory::open(directory("missing-file")).unwrap();
+    let secrets = SecretReader::open(directory("missing-file")).unwrap();
     let error = secrets.password(&name("absent")).unwrap_err();
     assert_invalid(&error, "absent");
 }
@@ -476,7 +476,7 @@ fn ops_4_2_debug_of_each_value_shows_no_content() {
         &format!("{ACCESS_KEY_ID}\n{SECRET_ACCESS_KEY}"),
     );
     write(&path, "password", PASSWORD);
-    let secrets = SecretsDirectory::open(&path).unwrap();
+    let secrets = SecretReader::open(&path).unwrap();
     assert_hidden(&format!(
         "{:?}",
         secrets.signing_key(&name("signing")).unwrap()
@@ -505,7 +505,7 @@ fn ops_4_2_errors_show_no_content() {
         &format!("{PASSWORD}\n{SECRET_ACCESS_KEY}"),
     );
     write(&path, "cache", &format!("{SECRET_ACCESS_KEY}\n"));
-    let secrets = SecretsDirectory::open(&path).unwrap();
+    let secrets = SecretReader::open(&path).unwrap();
     for error in [
         secrets.password(&name("password")).unwrap_err(),
         secrets.encryption_key(&name("cache")).unwrap_err(),
@@ -526,7 +526,7 @@ fn ops_4_2_messages_are_the_fixed_messages() {
         StartupCode::OpsSecretsPermissions.message(),
         "The secrets store has unsafe permissions."
     );
-    let secrets = SecretsDirectory::open(directory("message")).unwrap();
+    let secrets = SecretReader::open(directory("message")).unwrap();
     let error = secrets.password(&name("absent")).unwrap_err();
     assert!(error.to_string().starts_with(error.code().message()));
 }
@@ -570,7 +570,7 @@ fn ops_4_1a_a_tls_private_key_that_is_not_one_pem_private_key_is_refused() {
 
 #[test]
 fn ops_4_1a_a_missing_tls_private_key_is_refused() {
-    let secrets = SecretsDirectory::open(directory("tls-key-missing")).unwrap();
+    let secrets = SecretReader::open(directory("tls-key-missing")).unwrap();
     let error = secrets.tls_private_key(&name("tls")).unwrap_err();
     assert_invalid(&error, "tls");
 }
@@ -580,7 +580,7 @@ fn ops_4_1a_a_missing_tls_private_key_is_refused() {
 fn ops_4_1_a_tls_private_key_made_readable_after_open_is_refused_when_read() {
     let path = directory("tls-key-open");
     write(&path, "tls", SIGNING_KEY);
-    let secrets = SecretsDirectory::open(&path).unwrap();
+    let secrets = SecretReader::open(&path).unwrap();
     set_mode(&path.join("tls"), 0o640);
     let error = secrets.tls_private_key(&name("tls")).unwrap_err();
     assert_permissions(&error, &path.join("tls"));

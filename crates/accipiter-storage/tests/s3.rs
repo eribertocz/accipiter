@@ -19,7 +19,7 @@ use accipiter_storage::s3::{
     AmzDate, BucketAddress, EMPTY_PAYLOAD_SHA256, PutCondition, PutOutcome, S3Bucket, S3Error,
     SignedRequest, SigningCredentials, authorization, canonical_request, payload_sha256,
 };
-use accipiter_storage::secrets::{S3Credentials, SecretName, SecretsDirectory};
+use accipiter_storage::secrets::{S3Credentials, SecretReader, SecretReference};
 
 /// The example credentials of the AWS documentation.
 const CREDENTIALS: SigningCredentials<'static> = SigningCredentials {
@@ -286,9 +286,9 @@ fn credentials() -> S3Credentials {
         std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700)).unwrap();
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
     }
-    SecretsDirectory::open(&directory)
+    SecretReader::open(&directory)
         .unwrap()
-        .s3_credentials(&SecretName::new("storage_durable").unwrap())
+        .s3_credentials(&SecretReference::named("storage_durable").unwrap())
         .unwrap()
 }
 
@@ -483,7 +483,7 @@ fn tec_4_3_an_endpoint_is_https_unless_http_is_allowed() {
 
 /// The durable place declared on the bucket `accipiter-durable` at `endpoint`, with the
 /// invented credentials of [`credentials`]; the other places are local.
-fn durable_declaration(endpoint: &str) -> (StorageDeclaration, SecretsDirectory) {
+fn durable_declaration(endpoint: &str) -> (StorageDeclaration, SecretReader) {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let root = std::env::temp_dir().join(format!(
         "accipiter-s3-place-{}-{}",
@@ -520,7 +520,7 @@ fn durable_declaration(endpoint: &str) -> (StorageDeclaration, SecretsDirectory)
         durable: PlaceDeclaration {
             location: PlaceLocation::S3 {
                 bucket: BucketName::from_url("s3://accipiter-durable").unwrap(),
-                credentials: SecretName::new("storage_durable").unwrap(),
+                credentials: SecretReference::named("storage_durable").unwrap(),
             },
             max_bytes: MaxBytes::new(1 << 20).unwrap(),
         },
@@ -533,7 +533,7 @@ fn durable_declaration(endpoint: &str) -> (StorageDeclaration, SecretsDirectory)
         },
         seals_copy: None,
     };
-    (declaration, SecretsDirectory::open(secrets).unwrap())
+    (declaration, SecretReader::open(secrets).unwrap())
 }
 
 #[test]

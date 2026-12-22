@@ -10,7 +10,7 @@ use std::path::Path;
 use accipiter_audit::SealKey;
 use accipiter_core::IssuerId;
 use accipiter_identity::{ClientSecret, IdentitySettings};
-use accipiter_storage::secrets::{SecretError, SecretName, SecretsDirectory};
+use accipiter_storage::secrets::{SecretError, SecretReader, SecretReference};
 
 use super::ServeFailure;
 use super::keys::ReadKeys;
@@ -34,8 +34,8 @@ pub(super) const fn failure(error: &SecretError) -> ServeFailure {
 /// [`ServeFailure`] when the secret cannot be read or is not an Ed25519 key, and
 /// [`ServeFailure::KeyReused`] when a key read before is the same key.
 pub(super) fn seal_key(
-    secrets: &SecretsDirectory,
-    name: &SecretName,
+    secrets: &SecretReader,
+    name: &SecretReference,
     keys: &mut ReadKeys,
 ) -> Result<SealKey, ServeFailure> {
     let signing_key = secrets.signing_key(name).map_err(|error| failure(&error))?;
@@ -64,11 +64,11 @@ pub fn introspection_secrets(
         return Ok(BTreeMap::new());
     }
     let directory = directory.ok_or(ServeFailure::SecretInvalid)?;
-    let secrets = SecretsDirectory::open(directory).map_err(|error| failure(&error))?;
+    let secrets = SecretReader::open(directory).map_err(|error| failure(&error))?;
     wanted
         .into_iter()
         .map(|(issuer, name)| {
-            let name = SecretName::new(name).ok_or(ServeFailure::SecretInvalid)?;
+            let name = SecretReference::named(name).ok_or(ServeFailure::SecretInvalid)?;
             let password = secrets.password(&name).map_err(|error| failure(&error))?;
             Ok((
                 issuer.clone(),
