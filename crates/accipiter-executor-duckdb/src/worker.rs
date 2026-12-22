@@ -179,3 +179,6 @@ fn answer_time_zones(engine: &Engine, output: &mut impl Write) -> Result<(), Cha
         ),
     }
 }
+
+#[cfg(test)]
+mod tests;
