@@ -44,7 +44,6 @@
 
 #![forbid(unsafe_code)]
 
-mod base64;
 mod chain;
 mod confirmed;
 mod cursor;

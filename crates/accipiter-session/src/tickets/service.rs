@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use accipiter_contracts::base64;
 use accipiter_contracts::codes::TicketCause;
 use accipiter_contracts::{SessionTicket, Timestamp, Uuid};
 use accipiter_ports::{
@@ -16,7 +17,7 @@ use super::form::{self, ALGORITHM, ReadTicket, SessionKind, TICKET_TYPE, TicketC
 use super::history::{self, KeyHistory};
 use super::key::{TicketKey, public_key, verifies};
 use super::rejection::{IssueError, TicketRejection};
-use super::{base64url, time};
+use super::time;
 
 /// The largest ticket, in bytes of its compact serialization (SES-2.4).
 const MAXIMUM_TICKET_BYTES: usize = 4096;
@@ -229,10 +230,10 @@ impl<D: ObjectStore, W: WorkStore> SessionTickets<D, W> {
         let payload = accipiter_contracts::canonical::canonical_json(&claims.to_value()).ok()?;
         let signing_input = format!(
             "{}.{}",
-            base64url::encode(header.as_bytes()),
-            base64url::encode(payload.as_bytes())
+            base64::encode_url(header.as_bytes()),
+            base64::encode_url(payload.as_bytes())
         );
-        let signature = base64url::encode(&self.key.sign(signing_input.as_bytes()));
+        let signature = base64::encode_url(&self.key.sign(signing_input.as_bytes()));
         SessionTicket::try_from(format!("{signing_input}.{signature}")).ok()
     }
 

@@ -5,13 +5,13 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
 
+use accipiter_contracts::base64::{self, Encoding};
 use accipiter_contracts::canonical::canonical_json;
 use accipiter_ports::{Discrepancy, DiscrepancyKind, UtcTimestamp, parse_instant};
 
 use super::records::Kept;
 use crate::chain::sha256_reference;
 use crate::seal::SealKeySet;
-use crate::seal::decode_base64;
 
 /// One stored seal: its number and its bytes.
 #[derive(Debug, Clone)]
@@ -65,9 +65,11 @@ impl StoredSeal {
     /// signature does not verify over the canonical form without it (AUD-7.1a, AUD-8.3b).
     pub(super) fn signature(&self, keys: &SealKeySet) -> Option<Discrepancy> {
         let verified = self.document().is_some_and(|mut document| {
-            let signature = document
-                .remove("signature")
-                .and_then(|signature| signature.as_str().and_then(decode_base64));
+            let signature = document.remove("signature").and_then(|signature| {
+                signature
+                    .as_str()
+                    .and_then(|text| base64::decode(text, Encoding::StandardPadded))
+            });
             let kid = document
                 .get("kid")
                 .and_then(Value::as_str)

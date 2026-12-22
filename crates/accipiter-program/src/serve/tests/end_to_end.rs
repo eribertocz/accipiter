@@ -302,7 +302,7 @@ fn verifies(receipt: &str) -> bool {
         return false;
     };
     let key = Ed25519KeyPair::from_pkcs8(&super::receipt_key_der()).unwrap();
-    let Ok(signature) = accipiter_identity::base64url::decode(signature) else {
+    let Some(signature) = accipiter_contracts::base64::decode_url(signature) else {
         return false;
     };
     UnparsedPublicKey::new(&ED25519, key.public_key().as_ref())
@@ -391,7 +391,7 @@ fn arrow_query(address: SocketAddr, token: &str) -> (String, String) {
 /// The fingerprint a receipt states.
 fn fingerprint(receipt: &str) -> Value {
     let payload = receipt.split('.').nth(1).unwrap();
-    let payload = accipiter_identity::base64url::decode(payload).unwrap();
+    let payload = accipiter_contracts::base64::decode_url(payload).unwrap();
     let payload: Value = serde_json::from_slice(&payload).unwrap();
     payload["result"]["fingerprint"].clone()
 }

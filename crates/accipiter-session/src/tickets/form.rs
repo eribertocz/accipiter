@@ -5,11 +5,12 @@
 //! malformed (`ACC_SES_TICKET_MALFORMED`). The values are checked afterwards, each by its own
 //! check of SES-2.4. Members the contract does not name are ignored (SES-2.10).
 
+use accipiter_contracts::base64;
 use accipiter_contracts::canonical::canonical_json;
 use accipiter_contracts::{RequestId, Timestamp, Uuid};
 use serde_json::{Map, Value};
 
-use super::{base64url, strict_json};
+use super::strict_json;
 
 /// The `typ` of a session ticket (SES-2.1).
 pub(crate) const TICKET_TYPE: &str = "accipiter-session+jwt";
@@ -153,7 +154,7 @@ pub(crate) fn header(kid: &str) -> Option<String> {
 
 /// Whether `kid` has the form of a `kid`: 43 symbols of base64url.
 fn is_kid(kid: &str) -> bool {
-    kid.len() == KID_LENGTH && base64url::decode(kid).is_some()
+    kid.len() == KID_LENGTH && base64::decode_url(kid).is_some()
 }
 
 /// Reads the compact serialization `text`, or `None` when it is malformed.
@@ -164,9 +165,9 @@ pub(crate) fn read(text: &str) -> Option<ReadTicket> {
     else {
         return None;
     };
-    let header_members = strict_json::object(&base64url::decode(header)?)?;
-    let payload_members = strict_json::object(&base64url::decode(payload)?)?;
-    let signature = base64url::decode(signature)?;
+    let header_members = strict_json::object(&base64::decode_url(header)?)?;
+    let payload_members = strict_json::object(&base64::decode_url(payload)?)?;
+    let signature = base64::decode_url(signature)?;
     if header_members.contains_key("crit") {
         return None;
     }
@@ -180,4 +181,35 @@ pub(crate) fn read(text: &str) -> Option<ReadTicket> {
         signing_input: format!("{header}.{payload}"),
         signature,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use accipiter_contracts::base64::{decode_url as decode, encode_url as encode};
+
+    #[test]
+    fn ses_2_1_the_vectors_of_rfc_4648_without_padding() {
+        let vectors = [
+            ("", ""),
+            ("f", "Zg"),
+            ("fo", "Zm8"),
+            ("foo", "Zm9v"),
+            ("foob", "Zm9vYg"),
+            ("fooba", "Zm9vYmE"),
+            ("foobar", "Zm9vYmFy"),
+        ];
+        for (bytes, text) in vectors {
+            assert_eq!(encode(bytes.as_bytes()), text);
+            assert_eq!(decode(text).unwrap(), bytes.as_bytes());
+        }
+        assert_eq!(encode(&[0xfb, 0xff]), "-_8");
+        assert_eq!(decode("-_8").unwrap(), [0xfb, 0xff]);
+    }
+
+    #[test]
+    fn ses_2_10_padding_other_alphabets_and_stray_bits_are_not_base64url() {
+        for text in ["Zg==", "Zm9v+", "Zm9v/", "Z", "Zh", "Zm9 v", "Zm9vY"] {
+            assert_eq!(decode(text), None, "{text}");
+        }
+    }
 }

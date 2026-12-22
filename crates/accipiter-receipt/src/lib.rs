@@ -16,7 +16,6 @@
 #![forbid(unsafe_code)]
 
 mod arrow_rows;
-mod base64url;
 mod error;
 pub mod fingerprint;
 mod issuer;

@@ -226,7 +226,7 @@ struct Answered {
 /// The payload or the header of the compact JWS `receipt`, by its position.
 fn jws_part(receipt: &str, position: usize) -> Value {
     let part = receipt.split('.').nth(position).unwrap();
-    serde_json::from_slice(&accipiter_identity::base64url::decode(part).unwrap()).unwrap()
+    serde_json::from_slice(&accipiter_contracts::base64::decode_url(part).unwrap()).unwrap()
 }
 
 /// Whether `answer` is the `ACC_REC_NO_ACTIVE_MODEL` of a replica that read the registry before
@@ -315,8 +315,8 @@ fn published_keys(replica: &Replica) -> Vec<Value> {
 fn verifies_with(receipt: &str, jwk: &Value) -> bool {
     use aws_lc_rs::signature::{ED25519, UnparsedPublicKey};
     let (input, signature) = receipt.rsplit_once('.').unwrap();
-    let key = accipiter_identity::base64url::decode(jwk["x"].as_str().unwrap()).unwrap();
-    let signature = accipiter_identity::base64url::decode(signature).unwrap();
+    let key = accipiter_contracts::base64::decode_url(jwk["x"].as_str().unwrap()).unwrap();
+    let signature = accipiter_contracts::base64::decode_url(signature).unwrap();
     UnparsedPublicKey::new(&ED25519, key)
         .verify(input.as_bytes(), &signature)
         .is_ok()

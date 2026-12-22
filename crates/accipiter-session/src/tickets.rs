@@ -5,7 +5,6 @@
 //! Only this crate holds the ticket key (ENG-1.4). No ticket appears whole in an error or in
 //! `Debug` output: a session is named by its `session_id` (SES-2.8).
 
-mod base64url;
 mod closed;
 mod form;
 mod history;

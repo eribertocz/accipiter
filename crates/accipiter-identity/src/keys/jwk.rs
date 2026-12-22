@@ -3,7 +3,7 @@
 use serde_json::{Map, Value};
 
 use crate::algorithm::Algorithm;
-use crate::base64url;
+use accipiter_contracts::base64;
 
 /// Bytes of a P-256 coordinate.
 const P256_COORDINATE_LENGTH: usize = 32;
@@ -35,7 +35,7 @@ fn text<'a>(members: &'a Map<String, Value>, name: &str) -> Option<&'a str> {
 }
 
 fn bytes(members: &Map<String, Value>, name: &str) -> Option<Vec<u8>> {
-    base64url::decode(text(members, name)?).ok()
+    base64::decode_url(text(members, name)?)
 }
 
 fn sized(members: &Map<String, Value>, name: &str, length: usize) -> Option<Vec<u8>> {
@@ -130,7 +130,7 @@ mod tests {
 
     #[test]
     fn idn_3_5_symmetric_and_unusable_keys_are_not_read() {
-        let x = base64url::encode(&[7; 32]);
+        let x = base64::encode_url(&[7; 32]);
         assert!(read(&json!({"kty": "OKP", "crv": "Ed25519", "kid": "a", "x": x})).is_some());
         assert!(read(&json!({"kty": "oct", "kid": "a", "k": "c2VjcmV0"})).is_none());
         assert!(read(&json!({"kty": "OKP", "crv": "Ed25519", "x": x})).is_none());

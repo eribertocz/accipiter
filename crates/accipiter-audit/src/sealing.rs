@@ -9,10 +9,9 @@ use std::sync::Arc;
 use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
 use serde_json::{Value, json};
 
+use accipiter_contracts::base64::{self, Encoding};
 use accipiter_contracts::canonical::canonical_json;
 use accipiter_ports::{AuditError, Randomness};
-
-use crate::base64;
 
 /// The length in bytes of the master key and of a period key (AUD-5.2a).
 pub const KEY_LENGTH: usize = 32;
@@ -114,16 +113,18 @@ fn encrypt(
         )
         .map_err(|_| AuditError::Internal)?;
     Ok(Sealed {
-        nonce: base64::encode(&nonce),
-        ciphertext: base64::encode(&in_out),
+        nonce: base64::encode(&nonce, Encoding::StandardPadded),
+        ciphertext: base64::encode(&in_out, Encoding::StandardPadded),
     })
 }
 
 /// Decrypts the ciphertext `sealed` of `key` with `associated` as associated data; `None` when
 /// it is not one, or was moved to other associated data.
 fn decrypt(key: &[u8; KEY_LENGTH], sealed: &Sealed, associated: &[u8]) -> Option<Vec<u8>> {
-    let nonce = <[u8; NONCE_LEN]>::try_from(base64::decode(&sealed.nonce)?).ok()?;
-    let mut in_out = base64::decode(&sealed.ciphertext)?;
+    let nonce =
+        <[u8; NONCE_LEN]>::try_from(base64::decode(&sealed.nonce, Encoding::StandardPadded)?)
+            .ok()?;
+    let mut in_out = base64::decode(&sealed.ciphertext, Encoding::StandardPadded)?;
     let key = UnboundKey::new(&AES_256_GCM, key).ok()?;
     let clear = LessSafeKey::new(key)
         .open_in_place(
@@ -247,9 +248,12 @@ mod tests {
         let members: Vec<&String> = document.as_object().unwrap().keys().collect();
         assert_eq!(members, ["nonce", "period", "wrapped"]);
         assert_eq!(
-            base64::decode(document["nonce"].as_str().unwrap())
-                .unwrap()
-                .len(),
+            base64::decode(
+                document["nonce"].as_str().unwrap(),
+                Encoding::StandardPadded
+            )
+            .unwrap()
+            .len(),
             12
         );
         assert_eq!(unwrap(&sealing.master, "2026-11-28", &stored), Some(key));
@@ -288,5 +292,49 @@ mod tests {
         let key = PeriodKey::draw(sealing.randomness.as_ref()).unwrap();
         let printed = format!("{sealing:?} {key:?} {:?}", sealing.master);
         assert_eq!(printed, "Sealing(..) PeriodKey(..) MasterKey(..)");
+    }
+
+    #[test]
+    fn aud_5_2b_the_vectors_of_rfc_4648_with_padding() {
+        let vectors = [
+            ("", ""),
+            ("f", "Zg=="),
+            ("fo", "Zm8="),
+            ("foo", "Zm9v"),
+            ("foob", "Zm9vYg=="),
+            ("fooba", "Zm9vYmE="),
+            ("foobar", "Zm9vYmFy"),
+        ];
+        for (bytes, text) in vectors {
+            assert_eq!(
+                base64::encode(bytes.as_bytes(), Encoding::StandardPadded),
+                text
+            );
+            assert_eq!(
+                base64::decode(text, Encoding::StandardPadded).unwrap(),
+                bytes.as_bytes()
+            );
+        }
+        assert_eq!(
+            base64::encode(&[0xfb, 0xff], Encoding::StandardPadded),
+            "+/8="
+        );
+        assert_eq!(
+            base64::decode("+/8=", Encoding::StandardPadded).unwrap(),
+            [0xfb, 0xff]
+        );
+    }
+
+    #[test]
+    fn aud_5_2b_other_alphabets_missing_padding_and_stray_bits_are_refused() {
+        for text in [
+            "Zg", "Zm9v-_8=", "Zh==", "Z===", "Zm=v", "Zm9 v", "Zg==Zg==",
+        ] {
+            assert_eq!(
+                base64::decode(text, Encoding::StandardPadded),
+                None,
+                "{text}"
+            );
+        }
     }
 }

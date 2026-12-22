@@ -12,7 +12,7 @@ mod providers;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use accipiter_identity::base64url;
+use accipiter_contracts::base64;
 use accipiter_ports::{
     DroppedScope, IdentityRejection, ProofContext, Scope, SecurityEvent, TokenScheme, UserType,
 };
@@ -60,9 +60,9 @@ fn idn_3_6_a_signature_altered_by_one_byte_is_rejected() {
     for (provider, token) in valid_tokens() {
         assert!(harness.validate(token).is_ok(), "{provider}");
         let (input, signature) = token.rsplit_once('.').unwrap();
-        let mut bytes = base64url::decode(signature).unwrap();
+        let mut bytes = base64::decode_url(signature).unwrap();
         bytes[10] ^= 0x01;
-        let altered = format!("{input}.{}", base64url::encode(&bytes));
+        let altered = format!("{input}.{}", base64::encode_url(&bytes));
         assert_eq!(
             rejection(&harness, &altered),
             IdentityRejection::SignatureInvalid,
@@ -294,7 +294,7 @@ fn idn_8_3_a_keycloak_service_account_is_marked_by_machine_claim() {
 }
 
 fn token_hash(token: &str) -> String {
-    base64url::encode(digest(&SHA256, token.as_bytes()).as_ref())
+    base64::encode_url(digest(&SHA256, token.as_bytes()).as_ref())
 }
 
 /// A `DPoP` proof of the client key `es256()` for `POST` on `uri`, issued at `issued_at`; `label`

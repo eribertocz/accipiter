@@ -365,7 +365,7 @@ fn ask(path: &QueryPath, ticket: Option<&SessionTicket>) -> (i128, Value) {
         panic!("the result ends with its receipt: {items:?}");
     };
     let payload = receipt.as_str().split('.').nth(1).unwrap();
-    let payload = accipiter_identity::base64url::decode(payload).unwrap();
+    let payload = accipiter_contracts::base64::decode_url(payload).unwrap();
     (total(&items), serde_json::from_slice(&payload).unwrap())
 }
 

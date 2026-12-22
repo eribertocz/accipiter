@@ -14,9 +14,9 @@ use accipiter_ports::{IdentityRejection, ProofContext, TokenScheme, UtcTimestamp
 use aws_lc_rs::digest::{SHA256, digest};
 use serde_json::{Map, Value};
 
-use crate::base64url;
 use crate::configuration::{IssuerSettings, SenderConstraint};
 use crate::validation::numeric_date::Exact;
+use accipiter_contracts::base64;
 
 /// The request a token arrived with, as the sender checks read it.
 pub(crate) struct BoundRequest<'a> {
@@ -92,7 +92,7 @@ fn verify(
     };
     let confirmation = request.claims.get("cnf")?.get("jkt")?.as_str()?;
     let proof = proof::verify(proof, &issuer.algorithms)?;
-    let token_hash = base64url::encode(digest(&SHA256, request.token.as_bytes()).as_ref());
+    let token_hash = base64::encode_url(digest(&SHA256, request.token.as_bytes()).as_ref());
     let bound = proof.thumbprint == confirmation
         && proof.method == context.method()
         && without_query_and_fragment(&proof.uri) == without_query_and_fragment(context.uri())

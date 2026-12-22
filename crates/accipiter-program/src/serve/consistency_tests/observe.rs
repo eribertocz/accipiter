@@ -109,7 +109,7 @@ pub(super) async fn ask(path: &QueryPath, ticket: Option<&SessionTicket>) -> Ans
         panic!("the result ends with its receipt: {items:?}");
     };
     let payload = receipt.as_str().split('.').nth(1).unwrap();
-    let payload = accipiter_identity::base64url::decode(payload).unwrap();
+    let payload = accipiter_contracts::base64::decode_url(payload).unwrap();
     let payload: Value = serde_json::from_slice(&payload).unwrap();
     Answer {
         rows: statuses(&items),

@@ -2,7 +2,7 @@
 //! `EC PRIVATE KEY` labels of PKCS#1 and SEC1) and of a certificate (RFC 7468, section 5).
 //! Written here as a format, not a primitive (TEC-2.2).
 
-use super::base64::{Encoding, decode};
+use accipiter_contracts::base64::{Encoding, decode};
 
 /// The label of a PKCS#8 private key.
 const PKCS8: &str = "PRIVATE KEY";
@@ -47,6 +47,8 @@ fn block(text: &str, label: &str) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    use accipiter_contracts::base64::{Encoding, decode};
+
     use super::{certificate, private_key, tls_private_key};
 
     #[test]
@@ -93,5 +95,48 @@ mod tests {
         assert!(tls_private_key(text).is_none());
         let text = "-----BEGIN RSA PRIVATE KEY-----\nZm9vYmFy\n-----END RSA PRIVATE KEY-----";
         assert!(private_key(text).is_none());
+    }
+
+    /// The test vectors of RFC 4648, section 10.
+    const VECTORS: [(&str, &str, &str); 7] = [
+        ("", "", ""),
+        ("f", "Zg==", "Zg"),
+        ("fo", "Zm8=", "Zm8"),
+        ("foo", "Zm9v", "Zm9v"),
+        ("foob", "Zm9vYg==", "Zm9vYg"),
+        ("fooba", "Zm9vYmE=", "Zm9vYmE"),
+        ("foobar", "Zm9vYmFy", "Zm9vYmFy"),
+    ];
+
+    #[test]
+    fn ops_4_1a_rfc_4648_vectors_decode() {
+        for (plain, padded, unpadded) in VECTORS {
+            let plain = plain.as_bytes();
+            assert_eq!(decode(padded, Encoding::StandardPadded).unwrap(), plain);
+            assert_eq!(decode(unpadded, Encoding::UrlUnpadded).unwrap(), plain);
+        }
+    }
+
+    #[test]
+    fn ops_4_1a_the_alphabets_are_apart() {
+        assert_eq!(decode("-_8", Encoding::UrlUnpadded).unwrap(), [0xfb, 0xff]);
+        assert_eq!(
+            decode("+/8=", Encoding::StandardPadded).unwrap(),
+            [0xfb, 0xff]
+        );
+        assert!(decode("+/8", Encoding::UrlUnpadded).is_none());
+        assert!(decode("-_8=", Encoding::StandardPadded).is_none());
+    }
+
+    #[test]
+    fn ops_4_1a_non_canonical_text_is_refused() {
+        for text in ["Zh", "Zm9", "Z", "Zg=", "Zm9vY", "Zg==", "Zm 9v", "Zm9v\n"] {
+            assert!(decode(text, Encoding::UrlUnpadded).is_none(), "{text:?}");
+        }
+        for text in [
+            "Zh==", "Zg", "Zg=", "Z===", "Zm9vYg=a", "====", "Zm=v", "Zm9v\n",
+        ] {
+            assert!(decode(text, Encoding::StandardPadded).is_none(), "{text:?}");
+        }
     }
 }
