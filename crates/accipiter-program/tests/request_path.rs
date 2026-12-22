@@ -179,6 +179,7 @@ fn places(root: &Path) -> &'static Places {
             path: new_directory(root, "local_temp"),
             max_bytes: MaxBytes::new(1 << 24).unwrap(),
         },
+        seals_copy: None,
     };
     let secrets = SecretsDirectory::open(new_directory(root, "secrets")).unwrap();
     let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());

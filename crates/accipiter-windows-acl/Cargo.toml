@@ -1,6 +1,6 @@
 [package]
 name = "accipiter-windows-acl"
-description = "Read the access control list of a path on Windows (OPS-4.1, TEC-1.7); the one crate with unsafe code (ENG-3.1)"
+description = "Read the access control list of a path on Windows (OPS-4.1, TEC-1.7) and deny writing a seal file (OPS-2.11); the one crate with unsafe code (ENG-3.1)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

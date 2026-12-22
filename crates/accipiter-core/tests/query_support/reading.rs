@@ -93,6 +93,7 @@ impl AuditReader for TestReader {
             Ok(Verification {
                 discrepancy: None,
                 open_chains: Vec::new(),
+                timestamps: accipiter_core::TimestampReport::default(),
             })
         })
     }

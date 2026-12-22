@@ -36,8 +36,8 @@ pub use accipiter_ports::{
 };
 pub use accipiter_ports::{
     AuditRange, AuditReadError, Discrepancy, DiscrepancyKind, MinePage, OutcomeStatus, PageLimit,
-    PageRequest, RecordedUser, SearchFilter, SearchPage, SearchRequest, UsageCounts, UsageDays,
-    UsageEntry, UtcDay, Verification, parse_instant,
+    PageRequest, RecordedUser, SearchFilter, SearchPage, SearchRequest, TimestampEntry,
+    TimestampReport, UsageCounts, UsageDays, UsageEntry, UtcDay, Verification, parse_instant,
 };
 pub use accipiter_ports::{
     InvalidReceipt, KeySetFailure, RequestOutcome, RequestState, RequestStatus, VerifyFailure,

@@ -4,24 +4,27 @@ version = 4
 
 [[package]]
 name = "accipiter-audit"
-version = "0.4.0"
+version = "0.5.1"
 dependencies = [
  "accipiter-contracts",
  "accipiter-ports",
  "aws-lc-rs",
+ "cms",
+ "der",
  "serde",
  "serde_json",
  "tokio",
  "tracing",
+ "x509-cert",
 ]
 
 [[package]]
 name = "accipiter-benchmarks"
-version = "0.4.0"
+version = "0.5.1"
 
 [[package]]
 name = "accipiter-cache"
-version = "0.4.0"
+version = "0.5.1"
 dependencies = [
  "accipiter-contracts",
  "accipiter-ports",
@@ -29,7 +32,7 @@ dependencies = [
 
 [[package]]
 name = "accipiter-catalog"
-version = "0.4.0"
+version = "0.5.1"
 dependencies = [
  "accipiter-contracts",
  "accipiter-ports",
@@ -37,7 +40,7 @@ dependencies = [
 
 [[package]]
 name = "accipiter-conformance"
-version = "0.4.0"
+version = "0.5.1"
 dependencies = [
  "accipiter-contracts",
  "toml",
@@ -45,7 +48,7 @@ dependencies = [
 
 [[package]]
 name = "accipiter-contracts"
-version = "0.4.0"
+version = "0.5.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -54,7 +57,7 @@ dependencies = [
 
 [[package]]
 name = "accipiter-core"
-version = "0.4.0"
+version = "0.5.1"
 dependencies = [
  "accipiter-contracts",
  "accipiter-ports",
@@ -67,7 +70,7 @@ dependencies = [
 
 [[package]]
 name = "accipiter-door-api"
-version = "0.4.0"
+version = "0.5.1"
 dependencies = [
  "accipiter-contracts",
  "accipiter-core",
@@ -84,7 +87,7 @@ dependencies = [
 
 [[package]]
 name = "accipiter-door-mcp"
-version = "0.4.0"
+version = "0.5.1"
 dependencies = [
  "accipiter-contracts",
  "accipiter-core",
@@ -92,7 +95,7 @@ dependencies = [
 
 [[package]]
 name = "accipiter-door-sql"
-version = "0.4.0"
+version = "0.5.1"
 dependencies = [
  "accipiter-contracts",
  "accipiter-core",
@@ -100,7 +103,7 @@ dependencies = [
 
 [[package]]
 name = "accipiter-executor-clickhouse"
-version = "0.4.0"
+version = "0.5.1"
 dependencies = [
  "accipiter-contracts",
  "accipiter-ports",
@@ -108,7 +111,7 @@ dependencies = [
 
 [[package]]
 name = "accipiter-executor-duckdb"
-version = "0.4.0"
+version = "0.5.1"
 dependencies = [
  "accipiter-contracts",
  "accipiter-ports",
@@ -122,7 +125,7 @@ dependencies = [
 
 [[package]]
 name = "accipiter-identity"
-version = "0.4.0"
+version = "0.5.1"
 dependencies = [
  "accipiter-contracts",
  "accipiter-ports",
@@ -143,7 +146,7 @@ dependencies = [
 
 [[package]]
 name = "accipiter-jobs"
-version = "0.4.0"
+version = "0.5.1"
 dependencies = [
  "accipiter-contracts",
  "accipiter-ports",
@@ -151,7 +154,7 @@ dependencies = [
 
 [[package]]
 name = "accipiter-limits"
-version = "0.4.0"
+version = "0.5.1"
 dependencies = [
  "accipiter-contracts",
  "accipiter-ports",
@@ -160,7 +163,7 @@ dependencies = [
 
 [[package]]
 name = "accipiter-ports"
-version = "0.4.0"
+version = "0.5.1"
 dependencies = [
  "accipiter-contracts",
  "arrow",
@@ -170,7 +173,7 @@ dependencies = [
 
 [[package]]
 name = "accipiter-program"
-version = "0.4.0"
+version = "0.5.1"
 dependencies = [
  "accipiter-audit",
  "accipiter-cache",
@@ -208,7 +211,7 @@ dependencies = [
 
 [[package]]
 name = "accipiter-receipt"
-version = "0.4.0"
+version = "0.5.1"
 dependencies = [
  "accipiter-contracts",
  "accipiter-ports",
@@ -221,7 +224,7 @@ dependencies = [
 
 [[package]]
 name = "accipiter-semantic"
-version = "0.4.0"
+version = "0.5.1"
 dependencies = [
  "accipiter-contracts",
  "accipiter-ports",
@@ -233,7 +236,7 @@ dependencies = [
 
 [[package]]
 name = "accipiter-session"
-version = "0.4.0"
+version = "0.5.1"
 dependencies = [
  "accipiter-contracts",
  "accipiter-ports",
@@ -245,7 +248,7 @@ dependencies = [
 
 [[package]]
 name = "accipiter-storage"
-version = "0.4.0"
+version = "0.5.1"
 dependencies = [
  "accipiter-contracts",
  "accipiter-ports",
@@ -261,14 +264,14 @@ dependencies = [
 
 [[package]]
 name = "accipiter-windows-acl"
-version = "0.4.0"
+version = "0.5.1"
 dependencies = [
  "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "accipiter-worker"
-version = "0.4.0"
+version = "0.5.1"
 dependencies = [
  "accipiter-executor-duckdb",
  "arrow",
@@ -721,6 +724,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "cms"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7b77c319abfd5219629c45c34c89ba945ed3c5e49fcde9d16b6c3885f118a730"
+dependencies = [
+ "const-oid 0.9.6",
+ "der",
+ "spki",
+ "x509-cert",
+]
+
+[[package]]
 name = "comfy-table"
 version = "8.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -844,6 +859,7 @@ dependencies = [
  "const-oid 0.9.6",
  "der_derive",
  "flagset",
+ "pem-rfc7468",
  "zeroize",
 ]
 
@@ -1816,6 +1832,15 @@ dependencies = [
  "portable-atomic",
  "rand 0.9.5",
  "thiserror",
+]
+
+[[package]]
+name = "pem-rfc7468"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "88b39c9bfcfc231068454382784bb460aae594343fb030d46e9f50a645418412"
+dependencies = [
+ "base64ct",
 ]
 
 [[package]]

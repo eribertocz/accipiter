@@ -5,6 +5,7 @@
 pub mod raw;
 pub mod reading;
 pub mod seals;
+pub mod tsa;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;

@@ -10,8 +10,8 @@ mod instant;
 mod request;
 
 pub use answer::{
-    AuditReadError, Discrepancy, DiscrepancyKind, MinePage, SearchPage, UsageCounts, UsageEntry,
-    Verification,
+    AuditReadError, Discrepancy, DiscrepancyKind, MinePage, SearchPage, TimestampEntry,
+    TimestampReport, UsageCounts, UsageEntry, Verification,
 };
 pub use instant::{UtcDay, parse_instant};
 pub use request::{

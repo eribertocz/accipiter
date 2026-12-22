@@ -27,5 +27,6 @@ pub(crate) fn local_storage(root: &Path) -> StorageDeclaration {
             path: private_directory(root, "local_temp"),
             max_bytes: cap,
         },
+        seals_copy: None,
     }
 }

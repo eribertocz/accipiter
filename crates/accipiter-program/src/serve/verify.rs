@@ -1,8 +1,11 @@
 //! `accipiter audit verify` (AUD-8.4, AUD-8.4a): the verification of the audit log without a
-//! running Accipiter. It reads the configuration only for its durable and seals places and its
-//! secrets directory, trusts only the keys of `--keys`, and writes nothing.
+//! running Accipiter. It reads the configuration only for its durable and seals places, the copy
+//! of its seals (OPS-2.12), its time-stamp services (AUD-7.5) and its secrets directory, trusts
+//! only the keys of `--keys`, and writes nothing.
 //!
-//! It prints one line `open <chain_id>` per open chain, then `intact` (status 0) or
+//! It prints one line `open <chain_id>` per open chain, one line `timestamp_invalid <seal_seq>
+//! <service>` and one line `timestamp_missing <seal_seq> <service>` per entry of the report of
+//! the time stamps, which do not change the status (AUD-7.8), then `intact` (status 0) or
 //! `ACC_AUD_INTEGRITY_BROKEN: <kind> <chain_id> <seq>` (or `<kind> seal <seal_seq>`) (status
 //! 1). A place that cannot be read prints `ACC_AUD_UNAVAILABLE` (status 1).
 
@@ -10,12 +13,13 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use accipiter_audit::{SealKeySet, verify_places};
+use accipiter_audit::{SealCopy, SealKeySet, VerifySources, verify_installation};
 use accipiter_contracts::codes::{AlarmCode, ErrorCode};
 use accipiter_core::{AuditRange, Clock, Discrepancy, SystemClock, Verification};
 use accipiter_storage::places::{PlaceKind, open_place};
 use accipiter_storage::secrets::SecretsDirectory;
 
+use super::timestamps::declared_services;
 use crate::configuration::{Configuration, load, reference_schema};
 
 /// What the command prints and the status it exits with.
@@ -55,8 +59,9 @@ pub fn run(config: &Path, keys: &Path, range: &AuditRange) -> Verified {
     }
 }
 
-/// The verification over the durable and seals places of `configuration`; `None` when a place
-/// cannot be opened or read.
+/// The verification over the durable and seals places of `configuration`, the copy of its
+/// seals by the system clock and its seal interval, and its time-stamp services; `None` when a
+/// place cannot be opened or read, or a certificate cannot be read.
 async fn verify(
     configuration: &Configuration,
     keys: &SealKeySet,
@@ -64,14 +69,27 @@ async fn verify(
 ) -> Option<Verification> {
     let secrets = SecretsDirectory::open(configuration.secrets_directory.as_deref()?).ok()?;
     let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
-    let storage = &configuration.startup.storage;
-    let durable = open_place(PlaceKind::Durable, storage, &secrets, Arc::clone(&clock))
+    let startup = &configuration.startup;
+    let storage = &startup.storage;
+    let open = |kind| open_place(kind, storage, &secrets, Arc::clone(&clock));
+    let durable = open(PlaceKind::Durable).await.ok()?;
+    let seals = open(PlaceKind::Seals).await.ok()?;
+    let copy = match storage.seals_copy {
+        Some(_) => Some(open(PlaceKind::SealsCopy).await.ok()?),
+        None => None,
+    };
+    let services = declared_services(&startup.audit_timestamps, &secrets).ok()?;
+    let sources = VerifySources {
+        copy: copy.as_ref().map(|place| SealCopy {
+            place,
+            now: clock.now_utc(),
+            interval: startup.audit_seals.interval(),
+        }),
+        services: &services,
+    };
+    verify_installation(&durable, &seals, &sources, keys, range)
         .await
-        .ok()?;
-    let seals = open_place(PlaceKind::Seals, storage, &secrets, clock)
-        .await
-        .ok()?;
-    verify_places(&durable, &seals, keys, range).await.ok()
+        .ok()
 }
 
 /// The lines of `verification` (AUD-8.4a).
@@ -79,6 +97,15 @@ fn lines(verification: &Verification) -> String {
     let mut text = String::new();
     for chain_id in &verification.open_chains {
         let _ = writeln!(text, "open {chain_id}");
+    }
+    let report = &verification.timestamps;
+    for (word, entries) in [
+        ("timestamp_invalid", &report.invalid),
+        ("timestamp_missing", &report.missing),
+    ] {
+        for entry in entries {
+            let _ = writeln!(text, "{word} {} {}", entry.seal_seq, entry.service);
+        }
     }
     match &verification.discrepancy {
         None => text.push_str("intact\n"),
@@ -105,6 +132,26 @@ mod tests {
     use accipiter_core::DiscrepancyKind;
 
     #[test]
+    fn aud_8_4a_aud_7_8_test_case_20_the_time_stamps_come_before_the_answer() {
+        let entry = |seal_seq, service: &str| accipiter_core::TimestampEntry {
+            seal_seq,
+            service: service.to_owned(),
+        };
+        let intact = Verification {
+            discrepancy: None,
+            open_chains: vec!["a".to_owned()],
+            timestamps: accipiter_core::TimestampReport {
+                invalid: vec![entry(4, "tsa-a")],
+                missing: vec![entry(3, "tsa-b")],
+            },
+        };
+        assert_eq!(
+            lines(&intact),
+            "open a\ntimestamp_invalid 4 tsa-a\ntimestamp_missing 3 tsa-b\nintact\n"
+        );
+    }
+
+    #[test]
     fn aud_8_4a_the_lines_name_the_open_chains_then_the_answer() {
         let broken = Verification {
             discrepancy: Some(Discrepancy::Seal {
@@ -112,6 +159,7 @@ mod tests {
                 seal_seq: 3,
             }),
             open_chains: vec!["a".to_owned(), "b".to_owned()],
+            timestamps: accipiter_core::TimestampReport::default(),
         };
         assert_eq!(
             lines(&broken),
@@ -124,6 +172,7 @@ mod tests {
                 seq: 9,
             }),
             open_chains: Vec::new(),
+            timestamps: accipiter_core::TimestampReport::default(),
         };
         assert_eq!(
             lines(&record),
@@ -132,6 +181,7 @@ mod tests {
         let intact = Verification {
             discrepancy: None,
             open_chains: Vec::new(),
+            timestamps: accipiter_core::TimestampReport::default(),
         };
         assert_eq!(lines(&intact), "intact\n");
     }

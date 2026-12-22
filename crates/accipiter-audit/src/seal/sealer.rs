@@ -20,6 +20,7 @@ use super::key::SealKey;
 use super::monitor::SealingMonitor;
 use super::settings::SealSettings;
 use super::state::SealState;
+use crate::follow::SealNotice;
 use crate::log::AuditLog;
 
 /// What a round of sealing did.
@@ -52,6 +53,7 @@ pub struct Sealer<S, C, W, P> {
     monitor: Arc<dyn SealingMonitor>,
     state: Mutex<SealState>,
     stopped: AtomicBool,
+    notice: SealNotice,
 }
 
 impl<S, C, W, P> Sealer<S, C, W, P>
@@ -82,6 +84,7 @@ where
             monitor,
             state: Mutex::new(SealState::default()),
             stopped: AtomicBool::new(false),
+            notice: SealNotice::default(),
         }
     }
 
@@ -112,6 +115,13 @@ where
     #[must_use]
     pub fn kid(&self) -> &str {
         self.key.kid()
+    }
+
+    /// The signal given after each seal this sealer stores, for its follower (OPS-2.12,
+    /// AUD-7.5).
+    #[must_use]
+    pub fn notice(&self) -> SealNotice {
+        self.notice.clone()
     }
 
     /// The time since the last stored seal (AUD-7.4).
@@ -210,6 +220,7 @@ where
                 Ok(ConditionalWrite::Written(_)) => {
                     let covered = chains.into_iter().map(|head| (head.chain_id, head.seq));
                     state.accept(number, covered, &bytes);
+                    self.notice.notify();
                     self.issued(occasion).await;
                     return Ok(SealRound::Stored(number));
                 }

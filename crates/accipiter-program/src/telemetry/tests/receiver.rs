@@ -1,10 +1,18 @@
 //! A local OTLP receiver for the tests: it records every request, and answers 200, 503 or
-//! never, as the test switches it.
+//! never, as the test switches it. While it does not answer, it knows whether the exporter
+//! still holds the exchange open.
 
-use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+use std::io::{BufRead as _, BufReader, ErrorKind, Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+/// How often a hanging receiver looks whether the exporter still holds the exchange open.
+const POLL_INTERVAL: Duration = Duration::from_millis(20);
+
+/// How many times it looks before answering: about an hour, counted without reading the
+/// system time (ENG-4.2).
+const HANGING_POLLS: u32 = 3600 * 50;
 
 /// One request the receiver read.
 #[derive(Clone, Debug)]
@@ -20,11 +28,12 @@ pub struct Received {
 }
 
 /// How the receiver behaves.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Behavior {
     /// It answers every request with 200.
+    #[default]
     Answering,
-    /// It accepts connections and never answers.
+    /// It accepts connections and answers none before an hour.
     Hanging,
     /// It answers every request with 503, and records nothing.
     Refusing,
@@ -36,6 +45,15 @@ pub struct Receiver {
     pub endpoint: String,
     received: Arc<Mutex<Vec<Received>>>,
     behavior: Arc<Mutex<Behavior>>,
+    waiting: Arc<Mutex<Vec<String>>>,
+}
+
+/// What every connection of a receiver shares.
+#[derive(Clone, Default)]
+struct Shared {
+    received: Arc<Mutex<Vec<Received>>>,
+    behavior: Arc<Mutex<Behavior>>,
+    waiting: Arc<Mutex<Vec<String>>>,
 }
 
 fn read_request(stream: &TcpStream) -> Option<Received> {
@@ -69,14 +87,44 @@ fn read_request(stream: &TcpStream) -> Option<Received> {
     })
 }
 
-fn serve(mut stream: TcpStream, behavior: &Mutex<Behavior>, received: &Mutex<Vec<Received>>) {
+/// Whether the peer still holds `stream` open: it has neither closed nor reset it.
+fn held_open(stream: &TcpStream) -> bool {
+    let mut byte = [0];
+    match stream.peek(&mut byte) {
+        Ok(read) => read > 0,
+        Err(error) => error.kind() == ErrorKind::WouldBlock,
+    }
+}
+
+/// Withholds the answer to the request on `path` for about an hour, or until the peer
+/// gives the exchange up; then takes `path`, which the caller added, out of `waiting`.
+fn withhold(stream: &TcpStream, path: &str, waiting: &Mutex<Vec<String>>) {
+    stream.set_nonblocking(true).unwrap();
+    for _ in 0..HANGING_POLLS {
+        if !held_open(stream) {
+            break;
+        }
+        std::thread::sleep(POLL_INTERVAL);
+    }
+    stream.set_nonblocking(false).unwrap();
+    let mut waiting = waiting.lock().unwrap();
+    if let Some(index) = waiting.iter().position(|held| held == path) {
+        waiting.remove(index);
+    }
+}
+
+fn serve(mut stream: TcpStream, shared: &Shared) {
     while let Some(request) = read_request(&stream) {
-        let behavior = *behavior.lock().unwrap();
+        let behavior = *shared.behavior.lock().unwrap();
+        let path = request.path.clone();
+        if behavior == Behavior::Hanging {
+            shared.waiting.lock().unwrap().push(path.clone());
+        }
         if behavior != Behavior::Refusing {
-            received.lock().unwrap().push(request);
+            shared.received.lock().unwrap().push(request);
         }
         if behavior == Behavior::Hanging {
-            std::thread::sleep(Duration::from_secs(3600));
+            withhold(&stream, &path, &shared.waiting);
         }
         let answer = if behavior == Behavior::Refusing {
             "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n"
@@ -94,19 +142,26 @@ impl Receiver {
     pub fn start(behavior: Behavior) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let endpoint = format!("http://{}", listener.local_addr().unwrap());
-        let received = Arc::new(Mutex::new(Vec::new()));
-        let behavior = Arc::new(Mutex::new(behavior));
-        let (shared, switch) = (Arc::clone(&received), Arc::clone(&behavior));
+        let shared = Shared {
+            behavior: Arc::new(Mutex::new(behavior)),
+            ..Shared::default()
+        };
+        let Shared {
+            received,
+            behavior,
+            waiting,
+        } = shared.clone();
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
-                let (shared, switch) = (Arc::clone(&shared), Arc::clone(&switch));
-                std::thread::spawn(move || serve(stream, &switch, &shared));
+                let shared = shared.clone();
+                std::thread::spawn(move || serve(stream, &shared));
             }
         });
         Self {
             endpoint,
             received,
             behavior,
+            waiting,
         }
     }
 
@@ -118,6 +173,17 @@ impl Receiver {
     /// Every request read so far.
     pub fn received(&self) -> Vec<Received> {
         self.received.lock().unwrap().clone()
+    }
+
+    /// How many requests on `path` wait for their answer, their exchange still held open by
+    /// the exporter.
+    pub fn waiting_on(&self, path: &str) -> usize {
+        self.waiting
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|held| *held == path)
+            .count()
     }
 
     /// The requests read on `path`, waiting about five seconds at most for at least one.

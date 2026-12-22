@@ -32,6 +32,9 @@
 //! (AUD-2.3, module `floods`). On an orderly shutdown, [`AuditLog::close`] writes the minute in
 //! progress, then the final record of the chain (AUD-6.4).
 //! The [`Sealer`] stores the seals of every chain in the seals place (AUD-7, module `seal`).
+//! After each seal, a [`SealFollower`] asks the declared services for its time stamp and
+//! writes the seals to their copy, apart from sealing (AUD-7.5, AUD-7.8, OPS-2.12, modules
+//! `timestamp` and `follow`).
 //!
 //! [`AuditReading`] reads the log for search, "my queries" and usage statistics (AUD-8.1a,
 //! AUD-8.2a, AUD-8.5a) and verifies it (AUD-8.3a); [`verify_places`] verifies with only the
@@ -48,6 +51,7 @@ mod cursor;
 mod expiry;
 mod fields;
 mod floods;
+mod follow;
 mod forward;
 mod group;
 mod kept_start;
@@ -63,6 +67,7 @@ mod search;
 mod settings;
 mod stored;
 mod time;
+mod timestamp;
 mod verify;
 mod writer;
 
@@ -74,6 +79,9 @@ pub use accipiter_ports::{
 };
 pub use confirmed::{ConfirmedRecord, chains, records_after, search_json};
 pub use expiry::{EXPIRY_INTERVAL, Expiry, ExpiryRound};
+pub use follow::{
+    FollowRound, SEAL_COPY_FAILED_ALARM, SEAL_TIMESTAMP_FAILED_ALARM, SealFollower, SealNotice,
+};
 pub use forward::{
     AuditDestination, BatchRefused, DEFAULT_BATCH_MAX_RECORDS, FORWARD_FAILED_ALARM,
     ForwardSettings, ForwardStatus, Forwarder,
@@ -88,4 +96,8 @@ pub use seal::{
 };
 pub use sealing::{KEY_LENGTH, MasterKey, Sealing};
 pub use settings::{CONFIRM_TIMEOUT_MS, GROUP_COMMIT_MS, GROUP_MAX_RECORDS, GroupCommit};
-pub use verify::verify_places;
+pub use timestamp::{
+    CertificateRejected, DeclaredService, ExchangeFailed, PinnedCertificate, Refusal, ServiceName,
+    TimestampAuthority, TimestampExchange,
+};
+pub use verify::{SealCopy, VerifySources, verify_installation, verify_places};
