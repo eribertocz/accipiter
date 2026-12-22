@@ -2,11 +2,13 @@
 //! `accipiter check` (ADM-2).
 
 mod audit_forward;
+mod defaults;
 mod door;
 mod executor;
 mod form;
 mod key_path;
 mod limits;
+mod listen;
 mod merged;
 mod mergus;
 mod problem;
@@ -14,6 +16,7 @@ mod report;
 mod revocations;
 mod schema;
 mod seal_services;
+mod secret_files;
 mod sessions;
 mod settings;
 mod startup;
@@ -23,12 +26,13 @@ pub use audit_forward::AuditForwardSettings;
 pub use door::{DeclaredDoor, DoorDeclaration, TlsDeclaration};
 #[cfg(test)]
 pub use limits::GENERAL_LIMITS;
+pub use mergus::CatalogDeclaration;
 #[cfg(test)]
-pub use mergus::MERGUS_CATALOG;
-pub use mergus::MergusSettings;
-pub use report::{check, load};
+pub use mergus::{MERGUS_CATALOG, MergusSettings};
+pub use report::{check, load, load_without_secrets};
 pub use schema::reference as reference_schema;
 pub use seal_services::TimestampServiceSettings;
+pub use secret_files::{problems as secret_file_problems, secret_reference};
 #[cfg(test)]
 pub use sessions::SESSION_KEYS;
 pub use sessions::SessionConfiguration;

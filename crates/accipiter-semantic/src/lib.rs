@@ -30,5 +30,5 @@ mod version;
 
 pub use compiler::SemanticCompiler;
 pub use marks::{MarkTable, PersonalDataMarks};
-pub use registry::{DurableModelRegistry, REREAD_INTERVAL, SecondApprover};
+pub use registry::{DurableModelRegistry, REREAD_INTERVAL, SecondApprover, model_form};
 pub use validation::{ModelRejected, validate_model};

@@ -15,7 +15,7 @@ use accipiter_storage::places::{
     PlaceDeclaration, PlaceKind, PlaceLocation, Places, Shared, StorageDeclaration, StorageError,
     check_single_replica, probe_conditional_writes,
 };
-use accipiter_storage::secrets::SecretsDirectory;
+use accipiter_storage::secrets::SecretReader;
 
 /// 2026-11-28T00:00:00Z, in nanoseconds since the Unix epoch.
 const START: i128 = 1_795_824_000_000_000_000;
@@ -53,8 +53,8 @@ fn restrict(path: &Path) {
 #[cfg(not(unix))]
 fn restrict(_path: &Path) {}
 
-fn secrets(test: &str) -> SecretsDirectory {
-    SecretsDirectory::open(directory(&format!("{test}-secrets"))).unwrap()
+fn secrets(test: &str) -> SecretReader {
+    SecretReader::open(directory(&format!("{test}-secrets"))).unwrap()
 }
 
 fn key(text: &str) -> ObjectKey {

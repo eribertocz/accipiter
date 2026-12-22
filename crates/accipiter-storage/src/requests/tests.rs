@@ -218,3 +218,42 @@ fn ops_2_14c_a_status_written_by_0_6_0_has_an_unkeyed_owner() {
 fn key_of(request_id: RequestId, name: &str) -> ObjectKey {
     super::key(request_id, name).unwrap()
 }
+
+#[test]
+fn adm_10_9_the_statuses_and_the_mark_have_their_form_and_changed_ones_have_not() {
+    let store = Memory::default();
+    let statuses = DurableRequestStatuses::new(&store, key());
+    let analyst = owner("analyst-1");
+    block_on(statuses.write(&analyst, &running())).unwrap();
+    block_on(statuses.write(&analyst, &cancelled())).unwrap();
+    block_on(statuses.mark_cancelled(request_id(), CancelledBy::Client)).unwrap();
+    let objects = store.0.lock().unwrap();
+    assert_eq!(objects.len(), 3);
+    for (key, (content, _)) in objects.iter() {
+        assert_eq!(request_form(key, content), ObjectForm::Valid, "{key}");
+        assert_eq!(request_form(key, b"{}"), ObjectForm::Invalid, "{key}");
+        let renamed = ObjectKey::new(&format!("{key}.part")).unwrap();
+        assert_eq!(request_form(&renamed, content), ObjectForm::Invalid);
+    }
+    let other = ObjectKey::new("receipts/other").unwrap();
+    assert_eq!(request_form(&other, b"{}"), ObjectForm::Undefined);
+}
+
+#[test]
+fn adm_10_9_ops_2_14b_a_status_has_its_form_with_either_owner_digest() {
+    let analyst = owner("analyst-1");
+    let status_key = key_of(request_id(), "status/00000000000000000000");
+    for digest in [
+        unkeyed(&analyst.issuer_id, &analyst.subject),
+        key().keyed(&analyst.issuer_id, &analyst.subject),
+    ] {
+        let bytes = format::status_bytes(&digest, &running()).unwrap();
+        assert_eq!(
+            request_form(&status_key, &bytes),
+            ObjectForm::Valid,
+            "{digest}"
+        );
+    }
+    let bytes = format::status_bytes("k2:00", &running()).unwrap();
+    assert_eq!(request_form(&status_key, &bytes), ObjectForm::Invalid);
+}

@@ -112,6 +112,6 @@ pub use session::{
     TimeZonesUnavailable,
 };
 pub use storage::{
-    ConditionalWrite, DurableExpiryStore, ObjectEntry, ObjectKey, ObjectStore, ReadOnlyStore,
-    StoreError, StoredObject, Version, WorkStore,
+    ConditionalWrite, DurableExpiryStore, ObjectEntry, ObjectForm, ObjectKey, ObjectStore,
+    ReadOnlyStore, StoreError, StoredObject, Version, WorkStore,
 };

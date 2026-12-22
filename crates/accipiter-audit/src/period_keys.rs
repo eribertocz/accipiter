@@ -8,11 +8,13 @@
 use std::sync::{Mutex, PoisonError};
 
 use accipiter_ports::{ConditionalWrite, ObjectKey, ObjectStore};
+use serde_json::Value;
 
+use crate::seal::decode_base64;
 use crate::sealing::{self, PeriodKey, Sealing};
 
 /// The first segment of the key of every stored period key (AUD-5.2a).
-const PREFIX: &str = "audit-keys";
+pub(crate) const PREFIX: &str = "audit-keys";
 
 /// Why the key of a period could not be had: the records of its period then fail like an
 /// unavailable store (AUD-1.2, AUD-5.2a).
@@ -91,6 +93,17 @@ impl PeriodKeys {
             Err(_) => Err(KeyUnavailable),
         }
     }
+}
+
+/// Whether `bytes` have the form of the key of `period`, which only the master key unwraps
+/// (AUD-5.2a).
+pub(crate) fn is_stored(period: &str, bytes: &[u8]) -> bool {
+    let Ok(document) = serde_json::from_slice::<Value>(bytes) else {
+        return false;
+    };
+    let text = |name: &str| document.get(name).and_then(Value::as_str);
+    let encoded = |name: &str| text(name).and_then(decode_base64).is_some();
+    text("period") == Some(period) && encoded("nonce") && encoded("wrapped")
 }
 
 /// `audit-keys/<period>.json` (AUD-5.2a).

@@ -18,7 +18,7 @@ use accipiter_storage::places::{
     ObjectPlace, PROBE_PREFIX, PlaceDeclaration, PlaceKind, PlaceLocation, Places, S3Endpoint,
     Shared, StorageDeclaration, StorageError, Transport, probe_conditional_writes,
 };
-use accipiter_storage::secrets::{SecretName, SecretsDirectory};
+use accipiter_storage::secrets::{SecretReader, SecretReference};
 
 /// 2026-11-28T00:00:00Z, in nanoseconds since the Unix epoch.
 const START: i128 = 1_795_824_000_000_000_000;
@@ -57,7 +57,7 @@ fn restrict(path: &Path, mode: u32) {
 fn restrict(_path: &Path, _mode: u32) {}
 
 /// A secrets directory with one S3 credentials file per `(name, access key id)`.
-fn secrets(test: &str, files: &[(&str, &str)]) -> SecretsDirectory {
+fn secrets(test: &str, files: &[(&str, &str)]) -> SecretReader {
     let path = directory(&format!("{test}-secrets"));
     for (name, access_key_id) in files {
         let file = path.join(name);
@@ -68,7 +68,7 @@ fn secrets(test: &str, files: &[(&str, &str)]) -> SecretsDirectory {
         .unwrap();
         restrict(&file, 0o600);
     }
-    SecretsDirectory::open(path).unwrap()
+    SecretReader::open(path).unwrap()
 }
 
 fn cap(bytes: u64) -> MaxBytes {
@@ -83,7 +83,7 @@ fn s3(bucket: &str, credentials: &str) -> PlaceDeclaration {
     PlaceDeclaration {
         location: PlaceLocation::S3 {
             bucket: BucketName::from_url(&format!("s3://{bucket}")).unwrap(),
-            credentials: SecretName::new(credentials).unwrap(),
+            credentials: SecretReference::named(credentials).unwrap(),
         },
         max_bytes: cap(1_000),
     }
@@ -131,10 +131,7 @@ fn local_declaration(test: &str, max_bytes: u64) -> (PathBuf, StorageDeclaration
     (root, declaration)
 }
 
-fn open(
-    declaration: &StorageDeclaration,
-    secrets: &SecretsDirectory,
-) -> Result<Places, StorageError> {
+fn open(declaration: &StorageDeclaration, secrets: &SecretReader) -> Result<Places, StorageError> {
     block_on(Places::open(
         declaration,
         secrets,
@@ -186,7 +183,7 @@ fn s3_declaration(seals: PlaceDeclaration) -> StorageDeclaration {
     }
 }
 
-fn s3_secrets(test: &str) -> SecretsDirectory {
+fn s3_secrets(test: &str) -> SecretReader {
     secrets(
         test,
         &[

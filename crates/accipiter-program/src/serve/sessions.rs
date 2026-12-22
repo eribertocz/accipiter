@@ -19,7 +19,7 @@ use accipiter_session::{
     SessionSettings, SessionTickets, TicketKey, TicketSettings,
 };
 use accipiter_storage::places::{Place, Places, StorageCode, WorkPlace};
-use accipiter_storage::secrets::SecretsDirectory;
+use accipiter_storage::secrets::SecretReader;
 
 use super::ServeFailure;
 use super::keys::{ReadKeys, SESSION_SIGNING_KEY};
@@ -48,7 +48,7 @@ pub struct SessionSources<'a> {
     /// The opened places.
     pub places: &'static Places,
     /// The secrets directory.
-    pub secrets: &'a SecretsDirectory,
+    pub secrets: &'a SecretReader,
     /// The signing keys read before the ticket-signing key, which it must differ from
     /// (OPS-4.3a).
     pub keys: ReadKeys,

@@ -214,7 +214,7 @@ fn ops_5_2_values_sql_and_tokens_never_leave() {
 }
 
 #[test]
-fn ops_5_3_the_restricted_log_has_exactly_four_members() {
+fn ops_5_3_adm_10_4_the_restricted_log_has_exactly_its_members() {
     let (telemetry, captured) = started(None, EXCHANGE_TIME);
     tracing::dispatcher::with_default(telemetry.dispatch(), || {
         let span = tracing::info_span!("request", request_id = REQUEST_ID);
@@ -230,13 +230,26 @@ fn ops_5_3_the_restricted_log_has_exactly_four_members() {
         captured.text(),
         format!(
             "{{\"time\":\"2027-01-15T08:00:00.000000000Z\",\"request_id\":\"{REQUEST_ID}\",\
-             \"code\":\"ACC_INTERNAL\",\"detail\":\"the worker \\\"duckdb\\\" ended\"}}\n"
+             \"code\":\"ACC_INTERNAL\",\"detail\":\"the worker \\\"duckdb\\\" ended\",\
+             \"timestamp\":\"2027-01-15T08:00:00.000000000Z\",\"level\":\"error\",\
+             \"message\":\"ACC_INTERNAL\"}}\n"
         )
     );
     let line: serde_json::Value = serde_json::from_str(captured.text().trim_end()).unwrap();
     let mut members: Vec<&String> = line.as_object().unwrap().keys().collect();
     members.sort();
-    assert_eq!(members, ["code", "detail", "request_id", "time"]);
+    assert_eq!(
+        members,
+        [
+            "code",
+            "detail",
+            "level",
+            "message",
+            "request_id",
+            "time",
+            "timestamp"
+        ]
+    );
 }
 
 #[test]

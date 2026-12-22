@@ -3,6 +3,7 @@
 
 use toml::{Table, Value};
 
+use super::defaults;
 use super::problem::Problem;
 use super::report::Line;
 
@@ -26,6 +27,13 @@ impl Merged {
             join(&mut table, file);
         }
         Self { files, table }
+    }
+
+    /// Adds its default to every absent key that has one (ADM-10.12), and returns the choices of
+    /// the company that took theirs. The files stay as they are: a problem names the file that
+    /// defines its key.
+    pub fn take_defaults(&mut self) -> Vec<String> {
+        defaults::apply(&mut self.table)
     }
 
     /// The merged table.

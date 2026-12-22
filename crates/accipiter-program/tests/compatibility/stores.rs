@@ -13,7 +13,7 @@ use std::sync::Arc;
 use accipiter_contracts::documents::audit_record::AuditRecord;
 use accipiter_ports::SystemClock;
 use accipiter_storage::s3::{BucketAddress, PutCondition, PutOutcome, S3Bucket};
-use accipiter_storage::secrets::{SecretName, SecretsDirectory};
+use accipiter_storage::secrets::{SecretReader, SecretReference};
 use serde_json::{Value, json};
 
 use super::{block_on, variable};
@@ -52,9 +52,9 @@ pub fn endpoint() -> String {
 
 /// The client of `bucket`, with the credentials of the secret `storage` of `secrets`.
 pub fn bucket(secrets: &Path, bucket: &str) -> S3Bucket {
-    let secrets = SecretsDirectory::open(secrets).unwrap();
+    let secrets = SecretReader::open(secrets).unwrap();
     let credentials = secrets
-        .s3_credentials(&SecretName::new("storage").unwrap())
+        .s3_credentials(&SecretReference::named("storage").unwrap())
         .unwrap();
     let endpoint = endpoint();
     let address = BucketAddress {
@@ -228,7 +228,7 @@ pub fn verify_audit(secrets: &Path, local_temp: &Path) -> accipiter_core::Verifi
     let place = |bucket: &str, secret: &str| PlaceDeclaration {
         location: PlaceLocation::S3 {
             bucket: BucketName::new(bucket).unwrap(),
-            credentials: SecretName::new(secret).unwrap(),
+            credentials: SecretReference::named(secret).unwrap(),
         },
         max_bytes: MaxBytes::new(1 << 30).unwrap(),
     };
@@ -246,7 +246,7 @@ pub fn verify_audit(secrets: &Path, local_temp: &Path) -> accipiter_core::Verifi
         },
         seals_copy: None,
     };
-    let secrets = SecretsDirectory::open(secrets).unwrap();
+    let secrets = SecretReader::open(secrets).unwrap();
     block_on(async {
         let clock: Arc<dyn accipiter_ports::Clock> = Arc::new(SystemClock::new());
         let open = |kind| open_place(kind, &declaration, &secrets, Arc::clone(&clock));

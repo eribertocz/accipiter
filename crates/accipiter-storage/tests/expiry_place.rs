@@ -13,7 +13,7 @@ use accipiter_ports::{
 use accipiter_storage::places::{
     LocalDeclaration, MaxBytes, PlaceDeclaration, PlaceLocation, Places, StorageDeclaration,
 };
-use accipiter_storage::secrets::SecretsDirectory;
+use accipiter_storage::secrets::SecretReader;
 
 fn block_on<F: std::future::Future>(future: F) -> F::Output {
     tokio::runtime::Builder::new_current_thread()
@@ -61,7 +61,7 @@ fn local_places(root: &str) -> Places {
         },
         seals_copy: None,
     };
-    let secrets = SecretsDirectory::open(directory(&format!("{root}-secrets"))).unwrap();
+    let secrets = SecretReader::open(directory(&format!("{root}-secrets"))).unwrap();
     let clock = Arc::new(TestClock::new(UtcTimestamp::from_unix_nanoseconds(0)));
     block_on(Places::open(&declaration, &secrets, clock)).unwrap()
 }

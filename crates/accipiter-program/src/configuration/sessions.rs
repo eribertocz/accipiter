@@ -9,13 +9,13 @@
 
 use std::time::Duration;
 
-use accipiter_storage::secrets::SecretName;
+use accipiter_storage::secrets::SecretReference;
 use toml::{Table, Value};
 
 use super::form::table_at;
 use super::merged::Found;
 use super::problem::Problem;
-use super::schema::SECRET_PREFIX;
+use super::secret_files::secret_reference;
 
 /// `sessions.default_duration_seconds` when it is absent: 8 hours **[Default]** (SES-3.6).
 const DEFAULT_DURATION_SECONDS: u32 = 28_800;
@@ -43,7 +43,7 @@ pub const SESSION_KEYS: &str = "\n[sessions]\nsigning_key = \"secret:accipiter_s
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionConfiguration {
     /// `sessions.signing_key`: the secret of the ticket-signing key (SES-2.9, OPS-4.1a).
-    pub signing_key: SecretName,
+    pub signing_key: SecretReference,
     /// `sessions.default_duration_seconds` (SES-3.6).
     pub default_duration_seconds: u32,
     /// `sessions.max_duration_seconds` (SES-3.6).
@@ -91,14 +91,12 @@ pub fn sessions(table: &Table, found: &mut Vec<Found>) -> Option<SessionConfigur
 
 /// `sessions.signing_key`: a secret reference, required (ADM-2.9). A plain value is reported by
 /// the form check.
-fn signing_key(value: Option<&Value>, found: &mut Vec<Found>) -> Option<SecretName> {
+fn signing_key(value: Option<&Value>, found: &mut Vec<Found>) -> Option<SecretReference> {
     let Some(reference) = value.and_then(Value::as_str) else {
         found.push((SIGNING_KEY.to_owned(), Problem::Required));
         return None;
     };
-    reference
-        .strip_prefix(SECRET_PREFIX)
-        .and_then(SecretName::new)
+    secret_reference(reference)
 }
 
 /// A whole number of seconds that fits 32 bits, `default` when absent; `None` otherwise.
@@ -148,7 +146,7 @@ mod tests {
         assert_eq!(
             settings,
             Some(SessionConfiguration {
-                signing_key: SecretName::new("accipiter_session_key").unwrap(),
+                signing_key: SecretReference::named("accipiter_session_key").unwrap(),
                 default_duration_seconds: 28_800,
                 max_duration_seconds: 86_400,
                 allow_client_time_zone: false,

@@ -3,6 +3,8 @@ use std::num::NonZeroU64;
 use accipiter_audit::{GroupCommit, SealSettings};
 use accipiter_storage::places::{ExpectedReplicas, Transport};
 
+use accipiter_storage::places::{BucketName, PlaceLocation};
+
 use super::*;
 use crate::configuration::GENERAL_LIMITS;
 
@@ -27,22 +29,16 @@ fn ops_1_1_the_keys_of_the_start_up_are_required_in_0_3_0() {
     let mut found = findings("");
     found.sort_by(|left, right| left.0.cmp(&right.0));
     let mut expected: Vec<Found> = [
-        "audit.retention_days",
         "audit.sealed_key",
         "audit.seal_signing_key",
-        "business_time_zone",
         "receipts.signing_key",
         "storage.durable.credentials",
-        "storage.durable.max_bytes",
         "storage.durable.url",
-        "storage.local_temp.max_bytes",
         "storage.local_temp.path",
         "storage.owner_digest_key",
         "storage.seals.credentials",
-        "storage.seals.max_bytes",
         "storage.seals.url",
         "storage.work.credentials",
-        "storage.work.max_bytes",
         "storage.work.url",
     ]
     .iter()
@@ -54,13 +50,8 @@ fn ops_1_1_the_keys_of_the_start_up_are_required_in_0_3_0() {
 }
 
 #[test]
-fn rcp_2_8_the_retention_of_the_audit_log_is_required_and_at_least_one_day() {
+fn rcp_2_8_the_retention_of_the_audit_log_is_at_least_one_day() {
     let keys = format!("{BUSINESS_TIME_ZONE}{STARTUP_KEYS}");
-    let without = keys.replace("retention_days = 1825\n", "");
-    assert_eq!(
-        findings(&without),
-        [("audit.retention_days".to_owned(), Problem::Required)]
-    );
     for value in ["0", "-1", "\"1825\"", "4294967296"] {
         let text = keys.replace(
             "retention_days = 1825",
@@ -96,7 +87,7 @@ fn aud_5_2a_the_master_key_of_the_audit_log_is_a_required_secret() {
 #[test]
 fn ops_2_1_a_place_is_an_s3_bucket_with_a_secret_and_a_cap() {
     let text = format!("{BUSINESS_TIME_ZONE}{STARTUP_KEYS}")
-        .replace("s3://accipiter-work", "/var/lib/work")
+        .replace("s3://accipiter-work", "var/lib/work")
         .replace("secret:storage_seals", "secret:")
         .replace("\"20GB\"", "\"0GB\"");
     let mut found = findings(&text);
@@ -135,7 +126,7 @@ fn ops_1_1_the_start_up_settings_are_built_from_the_reference_keys() {
         settings.storage.durable.location,
         PlaceLocation::S3 {
             bucket: BucketName::new("accipiter-durable").unwrap(),
-            credentials: SecretName::new("storage_durable").unwrap(),
+            credentials: SecretReference::named("storage_durable").unwrap(),
         }
     );
     assert_eq!(settings.storage.seals.max_bytes.bytes(), 20 << 30);
@@ -227,6 +218,39 @@ fn ops_2_8_a_local_place_is_a_file_url_without_credentials() {
         PlaceLocation::S3 { .. }
     ));
     assert_eq!(settings.expected_replicas, ExpectedReplicas::One);
+}
+
+#[test]
+fn adm_10_8_the_three_places_take_an_absolute_path_as_its_file_address() {
+    let root = if cfg!(windows) { "C:/data" } else { "/data" };
+    let address = if cfg!(windows) {
+        "file:///C:/data"
+    } else {
+        "file:///data"
+    };
+    for place in ["durable", "seals", "work"] {
+        let section = |url: &str| -> Table {
+            format!("url = \"{url}/{place}\"\nmax_bytes = \"1GB\"\n")
+                .parse()
+                .unwrap()
+        };
+        let path = section(root);
+        let mut found = Vec::new();
+        place_findings(place, Some(&path), &mut found);
+        assert_eq!(found, Vec::new());
+        let declared = place_declaration(place, &path);
+        assert!(declared.is_some());
+        assert_eq!(declared, place_declaration(place, &section(address)));
+        let mut with_credentials = path;
+        with_credentials.insert("credentials".to_owned(), Value::from("secret:s"));
+        place_findings(place, Some(&with_credentials), &mut found);
+        let key = format!("storage.{place}.credentials");
+        assert_eq!(found, [(key, Problem::ValueNotAllowed)]);
+    }
+    let copy: Table = format!("url = \"{root}/copy\"\nmax_bytes = \"1GB\"\n")
+        .parse()
+        .unwrap();
+    assert_eq!(place_declaration("seals_copy", &copy), None);
 }
 
 #[test]
@@ -353,7 +377,7 @@ fn ops_2_2_the_expiry_credential_is_optional() {
     let settings = startup(&with_expiry.parse().unwrap(), Some(&endpoint())).unwrap();
     assert_eq!(
         settings.storage.durable_expiry,
-        Some(SecretName::new("storage_durable_expiry").unwrap())
+        Some(SecretReference::named("storage_durable_expiry").unwrap())
     );
 }
 
@@ -362,24 +386,4 @@ fn aud_9_1_the_retention_stays_required() {
     let text = format!("{BUSINESS_TIME_ZONE}{STARTUP_KEYS}\n{GENERAL_LIMITS}")
         .replace("\nretention_days = 1825\n", "\n");
     assert_eq!(startup(&text.parse().unwrap(), Some(&endpoint())), None);
-}
-
-#[test]
-fn ops_2_14a_row_23_the_owner_digest_key_is_a_required_secret() {
-    let keys = format!("{BUSINESS_TIME_ZONE}{STARTUP_KEYS}");
-    let without = keys.replace(
-        "owner_digest_key = \"secret:accipiter_owner_digest_key\"\n",
-        "",
-    );
-    assert_ne!(without, keys);
-    assert_eq!(
-        findings(&without),
-        [("storage.owner_digest_key".to_owned(), Problem::Required)]
-    );
-    let complete = format!("{keys}\n{GENERAL_LIMITS}");
-    let settings = startup(&complete.parse().unwrap(), Some(&endpoint())).unwrap();
-    assert_eq!(
-        settings.owner_digest_key.as_str(),
-        "accipiter_owner_digest_key"
-    );
 }

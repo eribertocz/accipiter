@@ -319,50 +319,19 @@ fn adm_2_10_a_source_defined_in_two_files_is_reported() {
 }
 
 #[test]
-fn lim_1_1_a_configuration_without_a_general_timeout_does_not_start() {
-    let scratch = Scratch::new("no-general-timeout");
-    let valid = std::fs::read_to_string(fixtures().join("valid.toml")).expect("the fixture reads");
-    let text = valid.replace("timeout_seconds = 30\n", "");
-    let path = scratch.write("accipiter.toml", &text);
-    let path = path.to_str().expect("the path is UTF-8");
-    let expected =
-        format!("{path}: limits.defaults.timeout_seconds: required (ADM-2.9)\n{INVALID}");
-    for command in ["check", "serve"] {
-        let result = run_in(scratch.path(), &[command, "--config", path]);
-        assert_eq!(result.stdout, expected, "{command}");
-        assert_eq!(result.status, 1, "{command}");
-    }
-}
-
-#[test]
-fn lim_1_1_every_general_limit_is_reported_when_missing() {
+fn adm_10_12_lim_1_1_the_general_limits_have_defaults() {
     let scratch = Scratch::new("no-general-limits");
     let valid = std::fs::read_to_string(fixtures().join("valid.toml")).expect("the fixture reads");
-    let (without, _) = valid
+    let (without_any, _) = valid
         .split_once("[limits.defaults]")
         .expect("the fixture has general limits");
-    let path = scratch.write("accipiter.toml", without);
-    let path = path.to_str().expect("the path is UTF-8");
-    let result = run_in(scratch.path(), &["check", "--config", path]);
-    let keys = [
-        "concurrent_requests",
-        "max_result_bytes",
-        "max_rows",
-        "requests_per_minute",
-        "timeout_seconds",
-        "worker_memory",
-        "worker_temp",
-        "worker_threads",
-        "workers",
-    ];
-    let lines: Vec<String> = keys
-        .iter()
-        .map(|key| format!("{path}: limits.defaults.{key}: required (ADM-2.9)\n"))
-        .collect();
-    let mut expected = lines.concat();
-    expected.push_str(INVALID);
-    assert_eq!(result.stdout, expected);
-    assert_eq!(result.status, 1);
+    let without_one = valid.replace("timeout_seconds = 30\n", "");
+    for text in [without_any, &without_one] {
+        let path = scratch.write("accipiter.toml", text);
+        let path = path.to_str().expect("the path is UTF-8");
+        let result = run_in(scratch.path(), &["check", "--config", path]);
+        assert_eq!((result.stdout.as_str(), result.status), ("ok\n", 0));
+    }
 }
 
 #[test]

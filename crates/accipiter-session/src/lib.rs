@@ -27,6 +27,7 @@
 mod adoptions;
 mod catalog;
 mod failure;
+mod form;
 mod publications;
 mod sessions;
 mod tickets;
@@ -34,6 +35,7 @@ mod tickets;
 pub use adoptions::AdoptionList;
 pub use catalog::{MergusEnvironment, Publication, read_manifest, read_pointer, read_publication};
 pub use failure::AdoptionFailure;
+pub use form::session_form;
 pub use publications::Publications;
 pub use sessions::{SessionService, SessionServices, SessionSettings};
 pub use tickets::{

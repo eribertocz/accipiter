@@ -7,7 +7,7 @@
 //! one PEM private key is `ACC_OPS_SECRET_INVALID`.
 
 use accipiter_door_api::{ApiDoorSettings, DoorSwitch, TlsError, TlsIdentity, Transport};
-use accipiter_storage::secrets::SecretsDirectory;
+use accipiter_storage::secrets::SecretReader;
 
 use super::{ServeFailure, secrets};
 use crate::configuration::{DeclaredDoor, DoorDeclaration, TlsDeclaration};
@@ -23,7 +23,7 @@ use crate::configuration::{DeclaredDoor, DoorDeclaration, TlsDeclaration};
 /// became readable by another user (OPS-4.1).
 pub(super) fn door_switch(
     declaration: DoorDeclaration,
-    secrets: &SecretsDirectory,
+    secrets: &SecretReader,
 ) -> Result<DoorSwitch, ServeFailure> {
     let DoorDeclaration::On(door) = declaration else {
         return Ok(DoorSwitch::Off);

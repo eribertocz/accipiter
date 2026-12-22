@@ -11,7 +11,7 @@ use std::path::Path;
 use accipiter_receipt::ReceiptKey;
 use common::{
     BUSINESS_TIME_ZONE, GENERAL_LIMITS, MERGUS_CATALOG, SECRETS_DIRECTORY, STARTUP_TABLES, Scratch,
-    run_in,
+    messages_of, run_in,
 };
 
 const INVALID: &str = "ACC_ADM_CONFIG_INVALID\n";
@@ -92,6 +92,7 @@ fn rcp_4_6b_test_case_17_revoking_the_signing_key_is_reported_and_stops_the_star
     let (stdout, status) = report("check", "revoked-signing-check", &revoked);
     assert_eq!((stdout.as_str(), status), (expected.as_str(), 1));
     let (stdout, status) = report("serve", "revoked-signing-serve", &revoked);
+    let stdout = messages_of(&stdout);
     assert_eq!((stdout.as_str(), status), (expected.as_str(), 1));
     assert!(!stdout.contains(&receipt_kid()));
 }

@@ -7,13 +7,13 @@
 //! comes from the revocations of the durable place, read again for every document (RCP-4.6a).
 
 use accipiter_contracts::canonical::canonical_json;
-use accipiter_ports::{ObjectKey, ObjectStore};
+use accipiter_ports::{ObjectForm, ObjectKey, ObjectStore};
 use serde_json::{Map, Value};
 
 use crate::error::ReceiptError;
 use crate::jws::ALGORITHM;
 use crate::key::thumbprint;
-use crate::revocation::revocations;
+use crate::revocation::{REVOCATION_FOLDER, is_revocation, revocations};
 use crate::time::is_utc_microseconds;
 
 /// The folder of the history in the durable place.
@@ -90,6 +90,17 @@ impl KeyRecord {
             );
         }
         Value::Object(members)
+    }
+}
+
+/// The form of the object of the durable place at `key` with the content `bytes`: whether it is a
+/// record of the history of the receipt keys or of their revocations (ADM-10.9).
+#[must_use]
+pub fn receipt_key_form(key: &ObjectKey, bytes: &[u8]) -> ObjectForm {
+    match key.as_str().split_once('/') {
+        Some((HISTORY_FOLDER, _)) => ObjectForm::of(KeyRecord::parse(key, bytes).is_some()),
+        Some((REVOCATION_FOLDER, _)) => ObjectForm::of(is_revocation(key, bytes)),
+        _ => ObjectForm::Undefined,
     }
 }
 

@@ -67,6 +67,14 @@ pub(crate) fn unkeyed(issuer_id: &IssuerId, subject: &Subject) -> String {
     hexadecimal(digest(&SHA256, &input(issuer_id, subject)).as_ref())
 }
 
+/// Whether `text` is an owner digest in one of the forms this version reads (OPS-2.14b, ADM-10.9):
+/// the unkeyed form, 64 lower-case hexadecimal digits, or the keyed form, `k1:` and 64 of them.
+pub(crate) fn is_owner_digest(text: &str) -> bool {
+    let digit = |byte: u8| matches!(byte, b'0'..=b'9' | b'a'..=b'f');
+    let digits = text.strip_prefix(KEYED_PREFIX).unwrap_or(text);
+    digits.len() == 64 && digits.bytes().all(digit)
+}
+
 /// The input of a digest: each part as the 8-byte big-endian count of its UTF-8 bytes followed
 /// by those bytes, so that no two owners share an input.
 fn input(issuer_id: &IssuerId, subject: &Subject) -> Vec<u8> {

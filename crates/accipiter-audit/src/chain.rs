@@ -17,7 +17,7 @@ const CONTRACT: &str = "accipiter.audit_record";
 /// The `contract_version` this component writes.
 const CONTRACT_VERSION: &str = "1.0.0";
 /// The first segment of every record key (AUD-3.5).
-const PREFIX: &str = "audit";
+pub(crate) const PREFIX: &str = "audit";
 
 /// Where the next record of a chain goes.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -31,7 +31,7 @@ use accipiter_storage::places::{
     S3Endpoint, StorageDeclaration, Transport,
 };
 use accipiter_storage::s3::{BucketAddress, PutCondition, PutOutcome, S3Bucket};
-use accipiter_storage::secrets::{S3Credentials, SecretName, SecretsDirectory};
+use accipiter_storage::secrets::{S3Credentials, SecretReader, SecretReference};
 
 /// The bucket the `object-storage` job creates for the Mergus catalog.
 const CATALOG_BUCKET: &str = "mergus-catalog";
@@ -75,7 +75,7 @@ fn restrict(_path: &Path, _mode: u32) {}
 
 /// A secrets directory under `root` with the credentials of the server, as `mergus_catalog_read`
 /// and as `storage`.
-fn secrets(root: &Path) -> SecretsDirectory {
+fn secrets(root: &Path) -> SecretReader {
     let directory = root.join("secrets");
     fs::create_dir_all(&directory).unwrap();
     restrict(&directory, 0o700);
@@ -92,13 +92,13 @@ fn secrets(root: &Path) -> SecretsDirectory {
         .unwrap();
         restrict(&file, 0o600);
     }
-    SecretsDirectory::open(directory).unwrap()
+    SecretReader::open(directory).unwrap()
 }
 
 /// The credentials of the server, read as Accipiter reads `mergus.credentials`.
 fn credentials(root: &Path) -> S3Credentials {
     secrets(root)
-        .s3_credentials(&SecretName::new("mergus_catalog_read").unwrap())
+        .s3_credentials(&SecretReference::named("mergus_catalog_read").unwrap())
         .unwrap()
 }
 
@@ -116,7 +116,7 @@ fn places(root: &Path) -> Places {
     let bucket = |name: &str| PlaceDeclaration {
         location: PlaceLocation::S3 {
             bucket: BucketName::new(name).unwrap(),
-            credentials: SecretName::new("storage").unwrap(),
+            credentials: SecretReference::named("storage").unwrap(),
         },
         max_bytes,
     };

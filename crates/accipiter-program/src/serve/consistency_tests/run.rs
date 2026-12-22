@@ -17,21 +17,17 @@ use accipiter_ports::{
 use accipiter_semantic::{DurableModelRegistry, SecondApprover};
 use accipiter_session::{Publications, read_manifest};
 use accipiter_storage::places::Places;
-use accipiter_storage::s3::{BucketAddress, PutCondition, PutOutcome, S3Bucket};
-use accipiter_storage::secrets::{SecretName, SecretsDirectory};
+use accipiter_storage::secrets::SecretReader;
 use serde_json::json;
 use tokio::runtime::Runtime;
 
 use super::documents::DATA_SOURCE;
 use super::observe::{Answer, Events, ask, open_session};
 use super::replica::Replica;
-use super::upstream::{Inputs, private_directory, variable, write_secrets};
+use super::stores::Stores;
+use super::upstream::{Inputs, private_directory, write_secrets};
 use crate::configuration::{Configuration, load, reference_schema};
 
-/// The bucket of the Mergus catalog, which the `object-storage` job creates.
-const CATALOG_BUCKET: &str = "mergus-catalog";
-/// The S3 region of the signatures.
-const REGION: &str = "us-east-1";
 /// The ticket-signing key of every replica: an invented Ed25519 key (SES-2.3).
 const SESSION_KEY: &str = "-----BEGIN PRIVATE KEY-----\n\
 MC4CAQAwBQYDK2VwBCIEIERERERERERERERERERERERERERERERERERERERERERE\n\
@@ -62,8 +58,7 @@ pub(super) struct Run {
     root: PathBuf,
     inputs: Inputs,
     worker: PathBuf,
-    writer: S3Bucket,
-    prefix: String,
+    stores: Stores,
     environment: String,
     snapshots: BTreeMap<String, u64>,
 }
@@ -75,32 +70,32 @@ impl Run {
     /// processes attach the `DuckLake` catalog, a `DuckDB` file, and while they hold it no
     /// writer can commit to it.
     pub(super) fn new(name: &str, publications: &[&str]) -> Option<Self> {
+        Self::with_stores(name, publications, true)
+    }
+
+    /// [`Self::new`] with every place and the catalog in directories of the run: nothing needs
+    /// a server.
+    pub(super) fn on_disk(name: &str, publications: &[&str]) -> Option<Self> {
+        Self::with_stores(name, publications, false)
+    }
+
+    fn with_stores(name: &str, publications: &[&str], server: bool) -> Option<Self> {
         let clock = SystemClock::new();
         let id = generate_request_id(&clock, &SystemRandomness::new())
             .unwrap()
             .to_string();
         let root = std::env::temp_dir().join(format!("accipiter-consistency-{name}-{id}"));
         let _ = fs::remove_dir_all(&root);
-        let (inputs, worker) = super::upstream::inputs(&root)?;
+        let (inputs, worker) = super::upstream::inputs(&root, server)?;
         let snapshots = publications
             .iter()
             .map(|id| ((*id).to_owned(), inputs.commit(id)))
             .collect();
-        let setup = private_directory(&root, "setup");
-        let secrets = write_secrets(&setup, &[("storage", &store_credentials())]);
-        let credentials = SecretsDirectory::open(&secrets)
-            .unwrap()
-            .s3_credentials(&SecretName::new("storage").unwrap())
-            .unwrap();
-        let endpoint = variable("ACCIPITER_TEST_S3_ENDPOINT");
-        let address = BucketAddress {
-            endpoint: &endpoint,
-            region: REGION,
-            path_style: true,
-            bucket: CATALOG_BUCKET,
-            allow_http: true,
+        let stores = if server {
+            Stores::in_buckets(&root, &format!("runs/{id}/catalog"))
+        } else {
+            Stores::on_disk(&root)
         };
-        let writer = S3Bucket::new(&address, credentials, Arc::new(clock)).unwrap();
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -111,8 +106,7 @@ impl Run {
             root,
             inputs,
             worker,
-            writer,
-            prefix: format!("runs/{id}/catalog"),
+            stores,
             environment: format!("run-{id}"),
             snapshots,
         })
@@ -170,9 +164,7 @@ impl Run {
     }
 
     async fn put(&self, key: &str, bytes: Vec<u8>) {
-        let key = format!("{}/{key}", self.prefix);
-        let written = self.writer.put(&key, bytes, PutCondition::None).await;
-        assert!(matches!(written, Ok(PutOutcome::Written(_))), "{key}");
+        self.stores.put(key, bytes).await;
     }
 
     /// Registers the conformance model under a description of this run and activates it,
@@ -180,10 +172,10 @@ impl Run {
     pub(super) fn activate_model(&self, first: &str) {
         let configuration = self.configuration("model");
         let directory = configuration.secrets_directory.clone().unwrap();
-        let secrets = SecretsDirectory::open(&directory).unwrap();
+        let secrets = SecretReader::open(&directory).unwrap();
         let catalog = super::super::publication::open_catalog(
-            &configuration.mergus,
-            Some(&directory),
+            configuration.mergus.catalog.as_ref().unwrap(),
+            &secrets,
             Arc::new(SystemClock::new()),
         )
         .unwrap();
@@ -225,7 +217,17 @@ impl Run {
 
     /// Starts the replica `name`, with a directory of its own and the shared stores.
     pub(super) fn replica(&self, name: &str) -> Replica {
-        let configuration = self.configuration(name);
+        self.start(self.configuration(name))
+    }
+
+    /// Starts the replica `name` without the section `[mergus]` (ADM-10.13).
+    pub(super) fn replica_without_catalog(&self, name: &str) -> Replica {
+        let mut configuration = self.configuration(name);
+        configuration.mergus.catalog = None;
+        self.start(configuration)
+    }
+
+    fn start(&self, configuration: Configuration) -> Replica {
         let worker = self.worker.clone();
         self.events
             .watch(|| self.runtime.block_on(Replica::start(configuration, worker)))
@@ -259,19 +261,10 @@ impl Run {
     fn configuration(&self, name: &str) -> Configuration {
         let directory = private_directory(&self.root, name);
         let local_temp = private_directory(&directory, "local_temp");
-        let store = store_credentials();
-        let seals = format!(
-            "{}\n{}\n",
-            variable("ACCIPITER_TEST_S3_SEALS_ACCESS_KEY_ID"),
-            variable("ACCIPITER_TEST_S3_SEALS_SECRET_ACCESS_KEY")
-        );
+        self.stores.write_secrets(&directory);
         write_secrets(
             &directory,
             &[
-                ("mergus_catalog_read", &store),
-                ("storage_durable", &store),
-                ("storage_work", &store),
-                ("storage_seals", &seals),
                 ("accipiter_receipt_key", RECEIPT_KEY),
                 ("accipiter_session_key", SESSION_KEY),
                 (
@@ -293,7 +286,7 @@ impl Run {
     }
 
     fn configuration_text(&self, local_temp: &Path) -> String {
-        let catalog = format!("s3://{CATALOG_BUCKET}/{}/", self.prefix);
+        let stores = self.stores.configuration(&self.environment);
         let local_temp = local_temp.to_string_lossy().replace('\\', "/");
         format!(
             "business_time_zone = \"UTC\"\nenvironment = \"development\"\n\n\
@@ -303,16 +296,8 @@ impl Run {
              max_result_bytes = \"512MB\"\nrequests_per_minute = 100000\n\
              concurrent_requests = 8\nworkers = 1\nworker_memory = \"1GB\"\n\
              worker_threads = 1\nworker_temp = \"1GB\"\n\n\
-             [mergus]\ncatalog_url = \"{catalog}\"\ncredentials = \"secret:mergus_catalog_read\"\n\
-             environment = \"{environment}\"\n\n\
-             [storage.s3]\nendpoint = \"{endpoint}\"\nregion = \"{REGION}\"\npath_style = true\n\n\
+             {stores}\n\
              [secrets]\ndirectory = \"secrets\"\n\n\
-             [storage.durable]\nurl = \"s3://accipiter-durable\"\n\
-             credentials = \"secret:storage_durable\"\nmax_bytes = \"1GB\"\n\n\
-             [storage.seals]\nurl = \"s3://accipiter-seals\"\n\
-             credentials = \"secret:storage_seals\"\nmax_bytes = \"1GB\"\n\n\
-             [storage.work]\nurl = \"s3://accipiter-work\"\ncredentials = \"secret:storage_work\"\n\
-             max_bytes = \"1GB\"\n\n\
              [storage.local_temp]\npath = \"{local_temp}\"\nmax_bytes = \"1GB\"\n\n\
              [storage]\nowner_digest_key = \"secret:accipiter_owner_digest_key\"\n\n\
              [receipts]\nsigning_key = \"secret:accipiter_receipt_key\"\n\n\
@@ -321,9 +306,7 @@ impl Run {
              [sessions]\nsigning_key = \"secret:accipiter_session_key\"\n\
              publication_poll_seconds = 10\n\n\
              [executors.duckdb.sources.\"{DATA_SOURCE}\"]\n\
-             credentials = \"secret:conformance_read\"\n",
-            environment = self.environment,
-            endpoint = variable("ACCIPITER_TEST_S3_ENDPOINT"),
+             credentials = \"secret:conformance_read\"\n"
         )
     }
 }
@@ -341,13 +324,4 @@ impl Drop for Run {
 pub(super) async fn read_pointer(replica: &Replica) {
     replica.clock.advance(replica.interval);
     replica.adopter.read_when_due().await;
-}
-
-/// The credentials of the durable, work and catalog buckets, as a secrets file holds them.
-fn store_credentials() -> String {
-    format!(
-        "{}\n{}\n",
-        variable("ACCIPITER_TEST_S3_ACCESS_KEY_ID"),
-        variable("ACCIPITER_TEST_S3_SECRET_ACCESS_KEY")
-    )
 }

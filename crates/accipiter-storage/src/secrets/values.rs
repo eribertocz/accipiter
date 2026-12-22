@@ -55,7 +55,26 @@ impl Drop for SecretText {
     }
 }
 
-/// An Ed25519 signing key, read from PKCS#8 PEM (OPS-4.1a).
+/// The DER bytes that come before the 32-byte private key in the PKCS#8 document of an Ed25519
+/// key without attributes (RFC 8410, section 7).
+const ED25519_PKCS8_PREFIX: [u8; 16] = [
+    0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20,
+];
+
+/// The 32 bytes of the 64 hexadecimal digits `text`, or `None` for any other text (ADM-10.6).
+fn hexadecimal(text: &str) -> Option<[u8; 32]> {
+    let digits = text.as_bytes();
+    let digit = |index: usize| char::from(*digits.get(index)?).to_digit(16);
+    let mut key = [0; 32];
+    for (index, byte) in key.iter_mut().enumerate() {
+        let value = digit(2 * index)? * 16 + digit(2 * index + 1)?;
+        *byte = u8::try_from(value).ok()?;
+    }
+    (digits.len() == 2 * key.len()).then_some(key)
+}
+
+/// An Ed25519 signing key, read from PKCS#8 PEM (OPS-4.1a) or from the 64 hexadecimal digits of
+/// its private key (ADM-10.6).
 ///
 /// It holds the checked PKCS#8 document and never signs: the one component that signs with the
 /// key builds its own key pair from [`Self::pkcs8`] (RCP-1.5). The document is overwritten when
@@ -67,7 +86,14 @@ pub struct SigningKey {
 
 impl SigningKey {
     pub(super) fn parse(text: &SecretText) -> Option<Self> {
-        let mut pkcs8 = pem::private_key(text.as_str())?;
+        let mut pkcs8 = match hexadecimal(text.as_str()) {
+            Some(mut seed) => {
+                let document = [ED25519_PKCS8_PREFIX.as_slice(), &seed].concat();
+                wipe(&mut seed);
+                document
+            }
+            None => pem::private_key(text.as_str())?,
+        };
         let public_key = Ed25519KeyPair::from_pkcs8(&pkcs8)
             .ok()
             .and_then(|pair| <[u8; 32]>::try_from(pair.public_key().as_ref()).ok());
@@ -105,11 +131,15 @@ impl fmt::Debug for SigningKey {
     }
 }
 
-/// A 32-byte encryption key, read from base64url without padding (OPS-4.1a).
+/// A 32-byte encryption key, read from base64url without padding (OPS-4.1a) or from 64
+/// hexadecimal digits (ADM-10.6).
 pub struct EncryptionKey([u8; 32]);
 
 impl EncryptionKey {
     pub(super) fn parse(text: &SecretText) -> Option<Self> {
+        if let Some(key) = hexadecimal(text.as_str()) {
+            return Some(Self(key));
+        }
         let mut bytes = decode(text.as_str(), Encoding::UrlUnpadded)?;
         let key = <[u8; 32]>::try_from(bytes.as_slice()).ok();
         wipe(&mut bytes);

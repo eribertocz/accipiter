@@ -241,7 +241,20 @@ fn idn_9_5_introspection_is_available_and_names_its_secret() {
         .iter()
         .map(|issuer| issuer.introspection_secret())
         .collect();
-    assert_eq!(secrets, [None, Some("partners_introspection")]);
+    assert_eq!(secrets, [None, Some("secret:partners_introspection")]);
+}
+
+#[test]
+fn adm_10_5_the_client_secret_may_be_the_absolute_path_of_its_file() {
+    let path = if cfg!(windows) {
+        "C:/run/partners"
+    } else {
+        "/run/partners"
+    };
+    let text =
+        format!("{CONFIGURATION}{INTROSPECTION}").replace("secret:partners_introspection", path);
+    let settings = IdentitySettings::from_raw(raw(&text)).unwrap();
+    assert_eq!(settings.issuers()[1].introspection_secret(), Some(path));
 }
 
 #[test]

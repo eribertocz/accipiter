@@ -61,7 +61,7 @@ pub use error::ReceiptError;
 pub use issuer::ReceiptComponent;
 pub use jws::{ALGORITHM, RECEIPT_TYPE};
 pub use key::{KeyRejected, ReceiptKey};
-pub use key_set::receipt_key_set;
+pub use key_set::{receipt_key_form, receipt_key_set};
 pub use published::PublishedKeys;
 pub use revocation::{Revocation, is_thumbprint, record_revocations};
 pub use signer::ReceiptSigner;

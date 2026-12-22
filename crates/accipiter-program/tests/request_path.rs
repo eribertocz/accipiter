@@ -44,7 +44,7 @@ use accipiter_storage::StoreReadiness;
 use accipiter_storage::places::{
     LocalDeclaration, MaxBytes, PlaceDeclaration, PlaceLocation, Places, StorageDeclaration,
 };
-use accipiter_storage::secrets::SecretsDirectory;
+use accipiter_storage::secrets::SecretReader;
 use arrow::array::{Array, Int64Array};
 use arrow::compute::cast;
 use arrow::datatypes::DataType;
@@ -179,7 +179,7 @@ fn places(root: &Path) -> &'static Places {
         },
         seals_copy: None,
     };
-    let secrets = SecretsDirectory::open(new_directory(root, "secrets")).unwrap();
+    let secrets = SecretReader::open(new_directory(root, "secrets")).unwrap();
     let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
     Box::leak(Box::new(
         block_on(Places::open(&declaration, &secrets, clock)).unwrap(),
