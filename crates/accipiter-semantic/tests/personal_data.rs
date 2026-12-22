@@ -16,7 +16,7 @@ use accipiter_semantic::{MarkTable, PersonalDataMarks};
 use serde_json::{Value, json};
 
 /// The Mergus commit of TEC-3.
-const MERGUS_COMMIT: &str = "c0279481571c0c95d87bc5159cd49ab878b48c78";
+const MERGUS_COMMIT: &str = "9989f3944adb52786f3e6400269cd0a18324c770";
 
 /// A model over the tables of `with_pii.json`, and a dataset over a relation no manifest table
 /// has.

@@ -25,7 +25,7 @@ use common::{
 };
 
 /// The Mergus commit of TEC-3, as `scripts/ci/fetch_upstream.py` pins it.
-const MERGUS_COMMIT: &str = "c0279481571c0c95d87bc5159cd49ab878b48c78";
+const MERGUS_COMMIT: &str = "9989f3944adb52786f3e6400269cd0a18324c770";
 
 /// The root of the workspace.
 fn workspace() -> PathBuf {

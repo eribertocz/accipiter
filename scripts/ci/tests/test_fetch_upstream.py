@@ -109,10 +109,10 @@ class FetchUpstreamTest(unittest.TestCase):
         self.assertIn(f"the fetched commit is not {commit}", message)
         self.assertEqual(self.pauses, [])
 
-    def tst_3_5_mergus_is_pinned_at_the_commit_of_release_v0_7_0(self):
+    def tst_3_5_mergus_is_pinned_at_the_commit_of_release_v0_8_0(self):
         url, commit = fetch_upstream.PROJECTS["mergus"]
         self.assertEqual(url, "https://github.com/eribertocz/mergus")
-        self.assertEqual(commit, "c0279481571c0c95d87bc5159cd49ab878b48c78")
+        self.assertEqual(commit, "9989f3944adb52786f3e6400269cd0a18324c770")
 
     def tst_3_5_without_the_data_ci_fails_and_elsewhere_skips(self):
         failing = {"invented": ("file:///nowhere/at/all", "0" * 40)}

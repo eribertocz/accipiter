@@ -97,10 +97,30 @@ fn api_4_1_in_json_the_receipt_is_the_field_receipt() {
     let document: serde_json::Value = serde_json::from_slice(&reply.body).unwrap();
     let receipt = document["receipt"].as_str().unwrap();
     assert!(receipt.starts_with("receipt."), "{receipt}");
-    assert!(
-        door.data.kept.kept.lock().unwrap().is_empty(),
-        "json keeps no receipt"
+    let request_id = reply.header("accipiter-request-id").unwrap();
+    let kept = receipt_of(&door, request_id, QUERY_TOKEN);
+    assert_eq!(kept.status, StatusCode::OK);
+    assert_eq!(
+        kept.body,
+        receipt.as_bytes(),
+        "the kept receipt is the same"
     );
+}
+
+#[test]
+fn api_4_1_a_json_result_whose_receipt_is_not_kept_is_the_error_of_the_store() {
+    let door = Harness::start(Mode::Direct);
+    door.data
+        .kept
+        .unavailable
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let reply = post(&door, "json", &[]);
+    assert_eq!(reply.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(reply.code(), "ACC_OPS_STORAGE_UNAVAILABLE");
+    let problem = reply.problem();
+    for member in ["rows", "columns", "receipt"] {
+        assert_eq!(problem.get(member), None, "{member}");
+    }
 }
 
 #[test]
