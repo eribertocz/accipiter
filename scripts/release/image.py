@@ -20,6 +20,9 @@ import urllib.request
 from archive import DIRECTORY_MODE, FILE_MODE, PRIVATE_MODE, PROGRAM_MODE, compressed, tar_entry
 from commands import ROOT, ReleaseError
 
+sys.path.append(str(ROOT / "scripts" / "ci"))
+import attempts
+
 USER = 65532
 PROGRAM_DIRECTORY = "/usr/local/bin"
 PROGRAM_PATH = f"{PROGRAM_DIRECTORY}/accipiter"
@@ -42,13 +45,17 @@ def digest_of(content):
 
 
 def fetch(address, token=None):
-    """Return the bytes of an https address."""
+    """Return the bytes of an https address, tried again when the network fails."""
     request = urllib.request.Request(address)
     if token:
         # Not sent to the storage host that the registry redirects a blob to.
         request.add_unredirected_header("Authorization", f"Bearer {token}")
-    with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
-        return response.read()
+
+    def once():
+        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+            return response.read()
+
+    return attempts.attempt(once)
 
 
 def base_layers(root=ROOT, read=fetch):

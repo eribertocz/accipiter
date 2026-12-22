@@ -21,6 +21,7 @@ import sys
 import urllib.error
 import urllib.request
 
+import attempts
 import workspace
 
 # The version the coexistence test runs beside the branch, and its tag (ADM-8.3): 0.3.1, the
@@ -93,9 +94,13 @@ def verify(checksums, name, data):
 def download(name):
     """Return the bytes of the release asset `name` of the previous version."""
     url = f"{RELEASES}/{PREVIOUS_TAG}/{name}"
-    try:
+
+    def once():
         with urllib.request.urlopen(url, timeout=TIMEOUT_SECONDS) as response:
             return response.read()
+
+    try:
+        return attempts.attempt(once)
     except urllib.error.HTTPError as error:
         raise Unreachable(f"{PREVIOUS_TAG} {name} returned {error.code}") from None
     except (urllib.error.URLError, TimeoutError, OSError) as error:

@@ -1,9 +1,13 @@
 """Run a container for a check and ask an address of it."""
 import contextlib
+import sys
 import urllib.error
 import urllib.request
 
-from commands import output_of
+from commands import ROOT, ReleaseError, output_of
+
+sys.path.append(str(ROOT / "scripts" / "ci"))
+import pull_image
 
 
 def answers(address):
@@ -15,6 +19,14 @@ def answers(address):
         return error.code
     except OSError:
         return None
+
+
+def fetch_image(name):
+    """Pull an image, tried again when the network fails."""
+    try:
+        pull_image.pull(name)
+    except pull_image.PullError as error:
+        raise ReleaseError(str(error)) from error
 
 
 @contextlib.contextmanager

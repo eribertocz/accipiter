@@ -8,6 +8,8 @@ import os
 import urllib.error
 import urllib.request
 
+import attempts
+
 TIMEOUT_SECONDS = 30
 
 
@@ -27,9 +29,13 @@ def fetch_json(path):
             "X-GitHub-Api-Version": "2022-11-28",
         },
     )
-    try:
+
+    def once():
         with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
             return json.load(response)
+
+    try:
+        return attempts.attempt(once)
     except urllib.error.HTTPError as error:
         raise ApiError(f"GitHub API returned {error.code} for {path}") from None
     except (urllib.error.URLError, TimeoutError, ValueError) as error:

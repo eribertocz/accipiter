@@ -3,13 +3,14 @@
 //! place. Its standard output and error go to `serve.log` of that directory.
 
 use std::fs;
-use std::net::{SocketAddr, TcpListener};
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 use super::http::try_send;
 use super::stores::{CATALOG_BUCKET, DURABLE_BUCKET, REGION, endpoint};
+use crate::common::installation::free_address;
 
 /// The receipt signing key of the 0.3.1 replica: an invented Ed25519 key (RCP-4.2).
 pub const PREVIOUS_RECEIPT_KEY: &str = "-----BEGIN PRIVATE KEY-----\n\
@@ -136,12 +137,6 @@ pub fn write_secrets(directory: &Path, files: &[(&str, &str)]) -> PathBuf {
         restrict(&file, 0o600);
     }
     secrets
-}
-
-/// A local address no listener holds now.
-fn free_address() -> SocketAddr {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.local_addr().unwrap()
 }
 
 /// A running replica; it is stopped when dropped.

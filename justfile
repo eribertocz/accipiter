@@ -18,7 +18,8 @@ check: ducklake
 # fetched from the address that `crates/accipiter-executor-duckdb/extensions.pins` pins,
 # decompressed, checked against its pinned SHA-256 and written to `extensions/<platform>/`
 # (EXD-2.4, decisions 0096 and 0103). Any difference fails. It runs before compilation: the
-# build never downloads anything. A file already there with the pinned hash is kept.
+# build never downloads anything. A download that fails is tried at most three times. A file
+# already there with the pinned hash is kept.
 ducklake platform="":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -45,11 +46,13 @@ ducklake platform="":
             continue
         fi
         rm -f "$target" "$target.part"
-        if ! curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$address" | gzip -dc > "$target.part"; then
-            rm -f "$target.part"
+        # Into a file, not a pipe: a second try starts the file again.
+        if ! curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 --retry 2 --retry-all-errors --output "$target.gz" "$address" || ! gzip -dc "$target.gz" > "$target.part"; then
+            rm -f "$target.part" "$target.gz"
             echo "FAIL ducklake (cannot fetch $address)"
             exit 1
         fi
+        rm -f "$target.gz"
         found="$(sha256 "$target.part")"
         if [ "$found" != "$pinned" ]; then
             rm -f "$target.part"
@@ -215,7 +218,9 @@ identity-providers: ducklake
 # coexistence test runs the binaries of 0.3.1 in `ACCIPITER_TEST_PREVIOUS_RELEASE`, which
 # `scripts/ci/fetch_previous_release.py` fetches in CI; without them it skips, or fails when
 # `CI` is set. Without the container the recipe prints one skip line, or fails when `CI` is
-# set, since in CI the container is always started.
+# set, since in CI the container is always started. Every command names the same three packages, so
+# that cargo compiles one graph and DuckDB once; the first builds the worker, which the tests of
+# `accipiter-program` start.
 object-storage: ducklake upstream
     #!/usr/bin/env bash
     set -uo pipefail
@@ -229,7 +234,8 @@ object-storage: ducklake upstream
         echo "skip object-storage ($reason)"
         exit 0
     fi
-    {{run}} object-storage "cargo test --locked -p accipiter-storage --test object_storage -- --ignored" "cargo test --locked -p accipiter-program --test audit_object_storage -- --ignored" "cargo test --locked -p accipiter-program --test mergus_object_storage -- --ignored" "cargo test --locked -p accipiter-program --test model_registry_object_storage -- --ignored" "cargo test --locked -p accipiter-program --test closed_sessions_object_storage -- --ignored" "cargo build --locked -p accipiter-worker" "cargo test --locked -p accipiter-program --test compatibility_object_storage -- --ignored" "cargo test --locked -p accipiter-program --bin accipiter consistency_tests -- --ignored"
+    packages="-p accipiter-storage -p accipiter-program -p accipiter-worker"
+    {{run}} object-storage "cargo build --locked $packages" "cargo test --locked $packages --test object_storage --test audit_object_storage --test mergus_object_storage --test model_registry_object_storage --test closed_sessions_object_storage --test compatibility_object_storage -- --ignored" "cargo test --locked $packages --bin accipiter consistency_tests -- --ignored"
 
 # The traceability table of the version in progress, in `target/traceability.md`, never
 # committed (TST-1.4, CFS-6.3).

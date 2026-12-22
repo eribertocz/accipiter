@@ -285,8 +285,8 @@ jobs:
     # under its own name on a Linux runner, so it takes no macOS or Windows runner. They run on
     # every push to `main`, at once, beside the Linux checks (CIN-1.13), and in the release
     # workflow, whose second part runs them once the Linux checks passed (CIN-1.7, CIN-4.3). A run whose dependency cache is
-    # cold compiles every dependency, DuckDB included, for `build` and again for `clippy` on
-    # Windows: about 45 minutes there, so the limit leaves room for the tests.
+    # cold compiles every dependency, DuckDB included, once: `build`, `clippy` and `test` share its
+    # build (`profile.dev.build-override` of `Cargo.toml`).
     runs-on: ${{ needs.changes.outputs.platforms == 'true' && matrix.runner || 'ubuntu-24.04' }}
     timeout-minutes: 120
     strategy:
@@ -331,7 +331,6 @@ jobs:
         with:
           workspaces: . -> ${{ matrix.cache-target-directory }}
           cache-bin: "false"
-          cache-on-failure: "true"
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Cache just
         if: needs.changes.outputs.platforms == 'true'
@@ -348,6 +347,12 @@ jobs:
       - name: Fetch the ducklake extension
         if: needs.changes.outputs.platforms == 'true'
         run: just ducklake
+      # Before the build, so that a network that fails ends the job in a minute, not after half an
+      # hour. Windows runners may name the interpreter `python` only.
+      - name: Fetch the upstream test data
+        if: needs.changes.outputs.platforms == 'true'
+        run: |
+          "$(command -v python3 || command -v python)" scripts/ci/fetch_upstream.py
       - name: Build
         if: needs.changes.outputs.platforms == 'true'
         run: cargo build --locked
@@ -363,11 +368,6 @@ jobs:
       - name: Lint
         if: needs.changes.outputs.platforms == 'true' && matrix.platform == 'windows-x86-64'
         run: cargo clippy --locked --all-targets -- -D warnings
-      # Windows runners may name the interpreter `python` only.
-      - name: Fetch the upstream test data
-        if: needs.changes.outputs.platforms == 'true'
-        run: |
-          "$(command -v python3 || command -v python)" scripts/ci/fetch_upstream.py
       # The output is kept so that the tests can be counted; `pipefail` keeps the test's status.
       # `--no-fail-fast` runs every test binary after one fails, so one run lists every failure; the
       # step still fails.
@@ -426,6 +426,8 @@ jobs:
         with:
           cache-bin: "false"
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Pull the images
+        run: python3 scripts/ci/pull_image.py "$KEYCLOAK_IMAGE" "$HYDRA_IMAGE"
       - name: Start the identity providers
         run: |
           password="$(openssl rand -hex 24)"
@@ -498,6 +500,8 @@ jobs:
         with:
           cache-bin: "false"
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Pull the image
+        run: python3 scripts/ci/pull_image.py "$OBJECT_STORAGE_IMAGE"
       - name: Start the object storage server
         run: |
           access_key="$(openssl rand -hex 12)"

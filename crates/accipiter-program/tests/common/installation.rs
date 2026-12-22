@@ -54,7 +54,7 @@ const PORTS_OF_A_PROGRAM: u32 = 64;
 /// A free local address for one test. No other program is given its port before the test, or the
 /// replica it starts, listens on it, and no other test of this program takes it: each port is
 /// looked at once.
-fn free_address() -> SocketAddr {
+pub fn free_address() -> SocketAddr {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let (first, count) = PORTS;
     let start = std::process::id().wrapping_mul(PORTS_OF_A_PROGRAM);
