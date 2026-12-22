@@ -8,9 +8,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use accipiter_contracts::documents::request::RequestForm;
 use accipiter_ports::{
-    ActiveModel, AdoptedPublication, AskedFilter, CatalogDocuments, CompileRequest, Compiler,
-    FilterValue, Identity, IssuerId, Lane, ManifestId, ModelVersion, PersonalColumns, Scope,
-    Subject, UserType, UtcTimestamp,
+    ActiveModel, AdoptedPublication, AskedFilter, CatalogDocuments, CompileRequest, CompiledPlan,
+    Compiler, FilterValue, Identity, IssuerId, Lane, ManifestId, ModelVersion, PersonalColumns,
+    Scope, Subject, UserType, UtcTimestamp,
 };
 use accipiter_semantic::SemanticCompiler;
 use serde_json::{Value, json};
@@ -105,6 +105,28 @@ fn identity() -> Identity {
 
 /// The members of `asked.filters` of `question`, compiled by one compiler.
 fn asked_filters(question: &RequestForm) -> Vec<AskedFilter> {
+    compiled(question, |compiler, request, plan| {
+        compiler.asked_filters(request, plan).unwrap()
+    })
+}
+
+/// The values of the parameters of the detail of `question`, by position (RCP-6.5a).
+fn detail_values(question: &RequestForm) -> Vec<Option<Value>> {
+    compiled(question, |compiler, request, plan| {
+        let detail = compiler.detail(request, plan).unwrap();
+        detail
+            .parameters
+            .into_iter()
+            .map(|parameter| parameter.value)
+            .collect()
+    })
+}
+
+/// What `read` reads of the plan of `question`, compiled by one compiler.
+fn compiled<T>(
+    question: &RequestForm,
+    read: impl FnOnce(&SemanticCompiler, &CompileRequest<'_>, &CompiledPlan) -> T,
+) -> T {
     let model = ActiveModel::new(
         ModelVersion::new(&"c".repeat(64)).unwrap(),
         UtcTimestamp::from_unix_nanoseconds(0),
@@ -122,7 +144,7 @@ fn asked_filters(question: &RequestForm) -> Vec<AskedFilter> {
     };
     let compiler = SemanticCompiler::new();
     let plan = compiler.compile(&request).unwrap();
-    compiler.asked_filters(&request, &plan).unwrap()
+    read(&compiler, &request, &plan)
 }
 
 fn query(filter: Option<&str>) -> RequestForm {
@@ -250,4 +272,20 @@ fn aud_4_2_the_fields_operator_and_inlined_of_a_masked_entry_are_written() {
             ),
         ]
     );
+}
+
+#[test]
+fn rcp_6_5a_a_value_tied_to_a_field_that_is_not_personal_is_shown() {
+    let values = detail_values(&query(Some("customers.zone = 'North'")));
+    assert_eq!(values, vec![Some(json!("North"))]);
+}
+
+#[test]
+fn rcp_6_5a_a_value_tied_to_a_personal_field_is_masked() {
+    let values = detail_values(&query(Some(
+        "customers.zone = 'North' AND customers.email LIKE '%@example.org'",
+    )));
+    assert_eq!(values, vec![Some(json!("North")), None]);
+    let values = detail_values(&query(Some("customers.email = 'ana@example.org'")));
+    assert_eq!(values, vec![None]);
 }

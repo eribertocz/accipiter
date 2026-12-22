@@ -56,15 +56,3 @@ fn compact(typ: &str, payload: &str, key: &ReceiptKey) -> Result<String, Receipt
     let signature = base64url::encode(&key.sign(signing_input.as_bytes()));
     Ok(format!("{signing_input}.{signature}"))
 }
-
-/// The decoded payload of the compact JWS `compact`, as a JSON object; `None` when it is not
-/// three parts or its payload is not a base64url JSON object.
-pub(crate) fn payload(compact: &str) -> Option<Map<String, Value>> {
-    let mut parts = compact.split('.');
-    let (Some(_), Some(payload), Some(_), None) =
-        (parts.next(), parts.next(), parts.next(), parts.next())
-    else {
-        return None;
-    };
-    serde_json::from_slice(&base64url::decode(payload)?).ok()
-}

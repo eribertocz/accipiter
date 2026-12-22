@@ -18,6 +18,9 @@
 
 mod session_pin_support;
 
+#[path = "session_pin_support/summary.rs"]
+mod summary;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
@@ -32,7 +35,7 @@ use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_contracts::documents::session::OpenSessionBody;
 use accipiter_contracts::stage_one::{RequestSizeLimit, check_request};
 use accipiter_core::interfaces::{CurrentPublication, SessionOperation, SessionReply};
-use accipiter_core::{Components, DataComponents, QueryPath, RequestPath, ResultItem};
+use accipiter_core::{AuditCaller, Components, DataComponents, QueryPath, RequestPath, ResultItem};
 use accipiter_executor_duckdb::fixtures::write_ducklake;
 use accipiter_executor_duckdb::{
     LaneResources, PoolDeclaration, PoolExecutor, Recycling, WorkerPool,
@@ -53,7 +56,7 @@ use accipiter_storage::requests::DurableRequestStatuses;
 use serde_json::{Value, json};
 use session_pin_support::{
     Compatible, Directories, Ignored, NoKeys, NoTokens, Zones, analyst, block_on, limits,
-    new_directory, places, total,
+    new_directory, places, regeneration, total,
 };
 
 /// The Menura commit of TEC-3.
@@ -367,32 +370,25 @@ fn ask(path: &QueryPath, ticket: Option<&SessionTicket>) -> (i128, Value) {
         panic!("the result ends with its receipt: {items:?}");
     };
     block_on(path.keep_receipt(received.request_id, &analyst(), receipt)).unwrap();
-    (total(&items), decoded(receipt.as_str()).1)
+    (total(&items), summary::decoded(receipt.as_str()).1)
 }
 
-/// The header and the payload of the compact JWS `compact`.
-fn decoded(compact: &str) -> (Value, Value) {
-    let part = |index: usize| {
-        let text = compact.split('.').nth(index).unwrap();
-        let bytes = accipiter_identity::base64url::decode(text).unwrap();
-        serde_json::from_slice::<Value>(&bytes).unwrap()
-    };
-    (part(0), part(1))
-}
-
-/// The signed summary of the session of `ticket` on `path`, decoded (RCP-6.8a).
-fn summarize(path: &QueryPath, ticket: &SessionTicket) -> (Value, Value) {
-    let received = path.received_session(
-        path.receive(Door::Api, Purpose::Query).unwrap().request_id,
-        Door::Api,
-        "sessionSummary",
-    );
-    let operation = SessionOperation::Summary;
-    let reply = block_on(path.session(&received, &analyst(), &operation, Some(ticket))).unwrap();
-    let SessionReply::Summary(summary) = reply else {
-        panic!("the summary answers a summary");
-    };
-    decoded(summary.as_str())
+/// The `request_id` of the question asked on `path` with `ticket`, whose receipt is kept as the
+/// door keeps it (API-4.2, RCP-5.1).
+fn ask_and_keep(path: &QueryPath, ticket: &SessionTicket) -> String {
+    let body = QUESTION.replace("SESSION", &format!(r#", "session": "{}""#, ticket.as_str()));
+    let request = check_request(body.as_bytes(), RequestSizeLimit::DEFAULT).unwrap();
+    let received = path.receive(Door::Api, Purpose::Query).unwrap();
+    block_on(async {
+        let mut stream = path.query(&received, &analyst(), &request).await.unwrap();
+        while let Some(item) = stream.next().await {
+            if let ResultItem::Receipt(receipt) = item {
+                let id = received.request_id;
+                path.keep_receipt(id, &analyst(), &receipt).await.unwrap();
+            }
+        }
+    });
+    received.request_id.to_string()
 }
 
 /// The request path of one replica over the real components and the session component.
@@ -402,6 +398,7 @@ fn query_path(
     registry: Arc<Registry>,
     sessions: Arc<dyn accipiter_core::interfaces::Sessions>,
     executor: PoolExecutor,
+    adoptions: Arc<Adoptions>,
 ) -> QueryPath {
     let audit = AuditLog::new(
         places.durable(),
@@ -431,6 +428,7 @@ fn query_path(
             clock: Arc::new(SystemClock::new()),
             limits: Arc::new(limits()),
             models: Arc::clone(&registry) as _,
+            regeneration: regeneration(places, Arc::clone(&registry) as _, adoptions),
             registry,
             publication: Arc::clone(publications) as Arc<dyn CurrentPublication>,
             compiler: Arc::new(SemanticCompiler::new()),
@@ -485,7 +483,8 @@ impl Replica {
         let registry = registry(places, &inputs.model, &publications);
         let sessions = sessions(places, &publications, Arc::clone(&adoptions), &registry);
         let executor = executor(program, &root, &lake_directory);
-        let path = query_path(places, &publications, registry, sessions, executor);
+        let adopted = Arc::clone(&adoptions);
+        let path = query_path(places, &publications, registry, sessions, executor, adopted);
         let replica = Self {
             root,
             inputs,
@@ -546,35 +545,51 @@ fn rec_5_1_ses_1_3_a_ticket_keeps_reading_its_ducklake_publication_after_a_later
         again, 22,
         "the same figures for the whole session (SES-1.3)"
     );
-    tst_2_9_the_repeat_and_the_summary_of_the_session(path, &ticket, &receipt_of_ticket, &repeated);
+    summary::tst_2_9_the_repeat_and_the_summary_of_the_session(
+        path,
+        &ticket,
+        FIRST,
+        &receipt_of_ticket,
+        &repeated,
+    );
     let _ = fs::remove_dir_all(&replica.root);
 }
 
-/// TST-2.9 and RCP-6.8a: the same request twice in one session has one fingerprint, and the
-/// signed summary of the session lists both receipts, and no receipt of a request without the
-/// ticket.
-fn tst_2_9_the_repeat_and_the_summary_of_the_session(
-    path: &QueryPath,
-    ticket: &SessionTicket,
-    first: &Value,
-    second: &Value,
-) {
-    assert_eq!(
-        first["result"]["fingerprint"],
-        second["result"]["fingerprint"]
-    );
-    assert_ne!(first["receipt_id"], second["receipt_id"]);
-    let (header, payload) = summarize(path, ticket);
-    assert_eq!(header["typ"], "accipiter-session-summary+jws");
-    assert_eq!(header["alg"], "EdDSA");
-    assert_eq!(payload["session_id"], first["session_id"]);
-    assert_eq!(payload["pinned"]["manifest_id"], FIRST);
-    let entry = |receipt: &Value| {
-        json!({
-            "receipt_id": receipt["receipt_id"],
-            "delivered_at": receipt["delivered_at"],
-            "fingerprint": receipt["result"]["fingerprint"],
-        })
+#[test]
+fn rcp_5_2_test_case_20_a_pinned_request_is_regenerated_with_its_publication_of_then() {
+    let (Some((model, example)), Some(program)) = (upstream(), worker_program()) else {
+        return;
     };
-    assert_eq!(payload["receipts"], json!([entry(first), entry(second)]));
+    let inputs = Inputs {
+        example: fs::read(&example).unwrap(),
+        model,
+    };
+    let root = std::env::temp_dir().join(format!("accipiter-regeneration-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let (replica, _) = Replica::start(root, inputs, program);
+    let path = &replica.path;
+    let ticket = open_session(path);
+    replica.publish_later(
+        "INSERT INTO lake.shop.orders VALUES (5, DATE '2026-10-02', 'OPEN', 1);",
+        LATER,
+    );
+    let request_id = ask_and_keep(path, &ticket);
+    let auditor = accipiter_core::Identity {
+        subject: Subject::new("auditor-1".to_owned()).unwrap(),
+        scopes: BTreeSet::from([accipiter_core::Scope::Audit, accipiter_core::Scope::Operate]),
+        ..analyst()
+    };
+    let caller = AuditCaller {
+        request_id: path.receive(Door::Api, Purpose::Query).unwrap().request_id,
+        door: Door::Api,
+        identity: &auditor,
+    };
+    let full = block_on(path.full_receipt(caller, &request_id)).unwrap();
+    assert_eq!(full["regeneration_notice"], Value::Null, "same plan_hash");
+    assert_eq!(full["receipt"]["manifest_id"], FIRST);
+    assert_ne!(full["tables"], json!([]));
+    assert_ne!(full["lineage"], json!([]));
+    let technical = block_on(path.technical_receipt(caller, &request_id)).unwrap();
+    assert_eq!(technical["outcome"]["status"], "ok");
+    let _ = fs::remove_dir_all(&replica.root);
 }

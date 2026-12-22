@@ -49,7 +49,7 @@ pub(super) fn plan_facts(
         },
         plan_hash: plan.cache_key.plan_hash.as_str().to_owned(),
         cache_key: plan.cache_key.key.as_str().to_owned(),
-        producer: format!("menura {}", plan.producer.compiler_version),
+        producer: producer(&plan.producer.compiler_version),
         warnings: plan
             .warnings
             .iter()
@@ -60,6 +60,11 @@ pub(super) fn plan_facts(
         metrics,
         dimensions,
     })
+}
+
+/// The producer as the request path records it: `menura <compiler_version>` (AUD-3.1).
+pub(super) fn producer(compiler_version: &impl std::fmt::Display) -> String {
+    format!("menura {compiler_version}")
 }
 
 /// The relations the plan reads, as the catalog names them (RCP-2.10).

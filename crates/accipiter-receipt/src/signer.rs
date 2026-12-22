@@ -5,14 +5,18 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use accipiter_contracts::documents::receipt::Receipt;
 use accipiter_contracts::{SignedReceipt, SignedSessionSummary};
-use accipiter_ports::{Clock, ConditionalWrite, ObjectStore, UtcTimestamp};
+use accipiter_ports::{
+    Clock, ConditionalWrite, ObjectStore, ReceiptCheck, UtcTimestamp, VerifyFailure,
+};
 use serde_json::Value;
 
 use crate::error::ReceiptError;
 use crate::jws;
 use crate::key::ReceiptKey;
 use crate::key_set::{KeyRecord, receipt_key_set};
+use crate::published::PublishedKeys;
 use crate::time::utc_microseconds;
+use crate::verification::{CompactReceipt, check};
 
 /// The receipt component of a replica: it alone holds the signing key (RCP-1.5).
 #[derive(Debug)]
@@ -78,6 +82,27 @@ impl<S: ObjectStore, C: Clock> ReceiptSigner<S, C> {
     /// As [`receipt_key_set`].
     pub async fn key_set(&self) -> Result<String, ReceiptError> {
         receipt_key_set(&self.store).await
+    }
+
+    /// What Verify finds of `receipt` against the keys of the durable place, with their
+    /// revocations, at the current instant of the clock (RCP-6.2a).
+    ///
+    /// # Errors
+    ///
+    /// [`VerifyFailure::Malformed`] when `receipt` is not three base64url parts separated by
+    /// `.`, and [`VerifyFailure::Storage`] or [`VerifyFailure::Internal`] when the published keys
+    /// cannot be read.
+    pub async fn verify(&self, receipt: &str) -> Result<ReceiptCheck, VerifyFailure> {
+        let compact = CompactReceipt::parse(receipt).ok_or(VerifyFailure::Malformed)?;
+        let keys = PublishedKeys::from_store(&self.store)
+            .await
+            .map_err(|error| match error {
+                ReceiptError::Storage(error) => VerifyFailure::Storage(error),
+                ReceiptError::SigningUnavailable | ReceiptError::Internal => {
+                    VerifyFailure::Internal
+                }
+            })?;
+        Ok(check(&compact, &keys, self.clock.now_utc()))
     }
 
     /// The `kid` of the signing key.

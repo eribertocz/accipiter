@@ -6,8 +6,8 @@ use accipiter_ports::{SessionSummaryFacts, UtcTimestamp};
 use serde_json::{Map, Value, json};
 
 use crate::error::ReceiptError;
-use crate::jws;
 use crate::time::{parse_rfc3339, utc_microseconds};
+use crate::verification::CompactReceipt;
 
 /// One entry of `receipts`, with the instant it is sorted by.
 struct Entry {
@@ -52,7 +52,9 @@ pub(crate) fn summary_payload(
 /// The entry of the receipt `compact`: its `receipt_id`, `delivered_at` and the fingerprint of
 /// its result.
 fn entry(compact: &str) -> Result<Entry, ReceiptError> {
-    let payload = jws::payload(compact).ok_or(ReceiptError::Internal)?;
+    let payload = CompactReceipt::parse(compact)
+        .and_then(|receipt| receipt.payload())
+        .ok_or(ReceiptError::Internal)?;
     let text = |member: Option<&Value>| {
         member
             .and_then(Value::as_str)

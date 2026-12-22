@@ -7,6 +7,7 @@ mod error;
 mod event;
 mod filters;
 mod grouped;
+mod history;
 mod issuers;
 mod reading;
 mod sealed;
@@ -21,6 +22,7 @@ pub use event::{
 };
 pub use filters::{AskedFilter, FilterValue};
 pub use grouped::{GroupedRejection, RejectionOrigin, SecurityRecord};
+pub use history::{KeptRequest, RequestHistory};
 pub use issuers::{IssuerChange, IssuerChangeKind, ScopeChanges};
 pub use reading::{
     AuditRange, AuditReadError, AuditReader, Discrepancy, DiscrepancyKind, MinePage, MineRequest,

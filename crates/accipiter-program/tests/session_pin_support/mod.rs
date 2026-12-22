@@ -201,3 +201,27 @@ pub fn audit_reader(
         Arc::new(NoAuditAlarms),
     ))
 }
+
+/// What the detailed levels of a receipt read over `places` (RCP-5.2a): the audit log, whose
+/// sealed parts open with the master key of the tests, the model versions `model_versions` and
+/// the adopted publications `adoptions`.
+pub fn regeneration(
+    places: &'static accipiter_storage::places::Places,
+    model_versions: Arc<dyn accipiter_core::interfaces::ModelVersions>,
+    adoptions: Arc<dyn accipiter_core::interfaces::AdoptedPublications>,
+) -> accipiter_core::Regeneration {
+    let sealing = accipiter_audit::Sealing::new(
+        accipiter_audit::MasterKey::new([0x5a; 32]),
+        Arc::new(accipiter_core::SystemRandomness::new()),
+    );
+    let reader = accipiter_audit::AuditReading::new(
+        places.durable(),
+        places.seals(),
+        Arc::new(NoAuditAlarms),
+    );
+    accipiter_core::Regeneration {
+        history: Arc::new(reader.with_sealing(sealing)),
+        model_versions,
+        adoptions,
+    }
+}

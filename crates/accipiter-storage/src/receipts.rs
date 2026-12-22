@@ -4,9 +4,10 @@
 //! Each receipt is one object, `receipts/<request_id>`, written "only if absent" (OPS-2.3). Its
 //! content is two lines: the SHA-256 of the owner, in lower-case hexadecimal, and the compact
 //! JWS of the receipt. The owner is kept only as that digest, so the durable place never holds
-//! the identity in clear. Nothing here deletes: the expiry of the audit log deletes a kept
-//! receipt with the start record of its request (RCP-5.1a), and a receipt deleted so reads as
-//! one that never existed (RCP-6.1).
+//! the identity in clear. An auditor reads a receipt whoever made it (RCP-6.4a, RCP-6.7a).
+//! Nothing here deletes: the expiry of the audit log deletes a kept receipt with the start record
+//! of its request (RCP-5.1a), and a receipt deleted so reads as one that never existed
+//! (RCP-6.1).
 
 use accipiter_contracts::{RequestId, SignedReceipt};
 use accipiter_ports::{
@@ -53,6 +54,15 @@ impl<S: ObjectStore> DurableReceipts<S> {
         request_id: RequestId,
         owner: &ReceiptOwner,
     ) -> Result<Option<SignedReceipt>, StoreError> {
+        let expected = owner_digest(&owner.issuer_id, &owner.subject);
+        match self.stored(request_id).await? {
+            Some((stored_owner, receipt)) if stored_owner == expected => signed(&receipt),
+            _ => Ok(None),
+        }
+    }
+
+    /// The digest of the owner and the compact JWS kept for `request_id`, if any.
+    async fn stored(&self, request_id: RequestId) -> Result<Option<(String, String)>, StoreError> {
         let Some(object) = self.store.read(&key(request_id)?).await? else {
             return Ok(None);
         };
@@ -61,12 +71,7 @@ impl<S: ObjectStore> DurableReceipts<S> {
         let (Some(stored_owner), Some(receipt)) = (lines.next(), lines.next()) else {
             return Err(StoreError::Unavailable);
         };
-        if stored_owner != owner_digest(&owner.issuer_id, &owner.subject) {
-            return Ok(None);
-        }
-        SignedReceipt::try_from(receipt.to_owned())
-            .map(Some)
-            .map_err(|_| StoreError::Unavailable)
+        Ok(Some((stored_owner.to_owned(), receipt.to_owned())))
     }
 }
 
@@ -87,6 +92,25 @@ impl<S: ObjectStore> KeptReceipts for DurableReceipts<S> {
     ) -> PortFuture<'a, Result<Option<SignedReceipt>, StoreError>> {
         Box::pin(self.read(request_id, owner))
     }
+
+    fn find_any(
+        &self,
+        request_id: RequestId,
+    ) -> PortFuture<'_, Result<Option<SignedReceipt>, StoreError>> {
+        Box::pin(async move {
+            match self.stored(request_id).await? {
+                Some((_, receipt)) => signed(&receipt),
+                None => Ok(None),
+            }
+        })
+    }
+}
+
+/// The kept compact JWS `receipt`.
+fn signed(receipt: &str) -> Result<Option<SignedReceipt>, StoreError> {
+    SignedReceipt::try_from(receipt.to_owned())
+        .map(Some)
+        .map_err(|_| StoreError::Unavailable)
 }
 
 /// The key of the receipt of `request_id`.

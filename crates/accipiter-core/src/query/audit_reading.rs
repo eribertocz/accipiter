@@ -96,7 +96,7 @@ impl QueryPath {
 
     /// Records the read of `reader` by `action` with `filter`, and waits for its confirmation
     /// (AUD-2.4, AUD-1.1).
-    async fn record_read(
+    pub(super) async fn record_read(
         &self,
         reader: AuditCaller<'_>,
         action: ReadAction,

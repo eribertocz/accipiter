@@ -8,6 +8,8 @@
 )]
 
 mod data;
+mod history;
+mod kept;
 mod reading;
 mod registry;
 mod sessions;
@@ -40,7 +42,7 @@ use tokio_rustls::TlsConnector;
     unused_imports,
     reason = "each test file uses only part of the shared helpers"
 )]
-pub use data::{Behavior, Data, TEST_KID, batch};
+pub use data::{Behavior, Data, TEST_KID, TEST_RECEIPT_ID, batch, test_audit_link};
 #[allow(
     unused_imports,
     reason = "each test file uses only part of the shared helpers"
@@ -132,7 +134,7 @@ impl TokenValidator for TestIdentity {
     }
 }
 
-fn identity(scopes: &[Scope]) -> Identity {
+pub fn identity(scopes: &[Scope]) -> Identity {
     Identity {
         issuer_id: IssuerId::new("company".to_owned()).unwrap(),
         subject: Subject::new("alice".to_owned()).unwrap(),

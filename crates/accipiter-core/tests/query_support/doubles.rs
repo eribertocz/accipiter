@@ -23,6 +23,7 @@ use accipiter_ports::{
     SessionSummaryFacts,
 };
 use accipiter_ports::{DroppedScope, GroupedRejection, Scope, SecurityEvent};
+use accipiter_ports::{InvalidReceipt, ReceiptCheck, VerifyFailure};
 use arrow::array::{Array, Int64Array, RecordBatch};
 use arrow::datatypes::DataType;
 
@@ -340,6 +341,10 @@ pub struct TestReceipts {
     pub issued: Mutex<Vec<ReceiptFacts>>,
     pub summarized: Mutex<Vec<SessionSummaryFacts>>,
     pub pace: Pace,
+    /// What [`ReceiptIssuer::verify`] finds of any receipt but `malformed`.
+    pub check: Mutex<Option<ReceiptCheck>>,
+    /// The payload of each kept receipt, by its compact form.
+    pub payloads: Mutex<Vec<(String, serde_json::Map<String, serde_json::Value>)>>,
 }
 
 impl ReceiptIssuer for TestReceipts {
@@ -401,6 +406,30 @@ impl ReceiptIssuer for TestReceipts {
         };
         Box::pin(async move { outcome })
     }
+
+    fn verify<'a>(
+        &'a self,
+        receipt: &'a str,
+    ) -> PortFuture<'a, Result<ReceiptCheck, VerifyFailure>> {
+        let outcome = match (receipt, self.check.lock().unwrap().clone()) {
+            ("malformed", _) => Err(VerifyFailure::Malformed),
+            (_, Some(check)) => Ok(check),
+            (_, None) => Ok(ReceiptCheck::Invalid(InvalidReceipt::UnknownKey)),
+        };
+        Box::pin(async move { outcome })
+    }
+
+    fn payload(
+        &self,
+        receipt: &SignedReceipt,
+    ) -> Option<serde_json::Map<String, serde_json::Value>> {
+        self.payloads
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(kept, _)| kept == receipt.as_str())
+            .map(|(_, payload)| payload.clone())
+    }
 }
 
 /// The kept receipts, in memory; a test can make the store unavailable.
@@ -441,6 +470,24 @@ impl KeptReceipts for TestKept {
                 .unwrap()
                 .iter()
                 .find(|(id, kept_owner, _)| *id == request_id && kept_owner == owner)
+                .map(|(_, _, receipt)| receipt.clone()))
+        };
+        Box::pin(async move { outcome })
+    }
+
+    fn find_any(
+        &self,
+        request_id: RequestId,
+    ) -> PortFuture<'_, Result<Option<SignedReceipt>, StoreError>> {
+        let outcome = if self.unavailable.load(Ordering::SeqCst) {
+            Err(StoreError::Unavailable)
+        } else {
+            Ok(self
+                .kept
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|(id, _, _)| *id == request_id)
                 .map(|(_, _, receipt)| receipt.clone()))
         };
         Box::pin(async move { outcome })

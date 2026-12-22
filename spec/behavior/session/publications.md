@@ -25,7 +25,7 @@ happens when a publication or a model is withdrawn.
 
 ```toml
 [mergus]
-catalog_url = "s3://mergus-catalog"   # the place where Mergus publishes (SES-6.1)
+catalog_url = "s3://mergus-catalog"   # the place where Mergus publishes (SES-6.1); from 0.6.0 also a local directory (ADM-10.13)
 credentials = "secret:mergus_catalog_read"   # read only
 environment = "prod"                  # reads catalog/envs/<environment>/latest
 ```
