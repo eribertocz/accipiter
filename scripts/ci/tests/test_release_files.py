@@ -50,7 +50,8 @@ def invented_image():
 def blobs(content):
     """Return the files of an image layout archive, by name."""
     with tarfile.open(fileobj=io.BytesIO(content)) as opened:
-        return {member.name: opened.extractfile(member).read() for member in opened}
+        return {member.name: opened.extractfile(member).read() for member in opened
+                if member.isfile()}
 
 
 class ArchiveTests(unittest.TestCase):
@@ -158,6 +159,19 @@ class ImageTests(unittest.TestCase):
         self.assertEqual(settings["Healthcheck"]["Test"][:3],
                          ["CMD", "/usr/local/bin/accipiter", "probe"])
         self.assertEqual(sorted(settings["Volumes"]), sorted(image.PLACES))
+
+    def cin_4_7_every_directory_has_an_entry_before_its_files(self):
+        """Without it, `skopeo` gives the directory to root, which an ordinary user cannot."""
+        seen = set()
+        with tarfile.open(fileobj=io.BytesIO(self.content)) as opened:
+            for member in opened:
+                parents = {str(parent) for parent in pathlib.PurePosixPath(member.name).parents}
+                self.assertLessEqual(parents - {"."}, seen, member.name)
+                self.assertEqual((member.uid, member.gid, member.mtime), (0, 0, MODIFIED))
+                if member.isdir():
+                    self.assertEqual(member.mode, archive.DIRECTORY_MODE)
+                    seen.add(member.name)
+        self.assertEqual(seen, {"blobs", "blobs/sha256"})
 
     def cin_4_7_digest_is_that_of_the_layout(self):
         """The digest given to the sheet is the one the archive names."""

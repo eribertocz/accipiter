@@ -149,6 +149,11 @@ def layout(version, image_configuration, layers, modified):
         files["blobs/sha256/" + digest_of(blob).removeprefix("sha256:")] = blob
     raw = io.BytesIO()
     with tarfile.open(fileobj=raw, mode="w", format=tarfile.USTAR_FORMAT) as archive:
+        # `skopeo` gives a directory without an entry to root, which an ordinary user cannot do.
+        for name in ("blobs", "blobs/sha256"):
+            information = tar_entry(name, DIRECTORY_MODE, modified)
+            information.type = tarfile.DIRTYPE
+            archive.addfile(information)
         for name, content in sorted(files.items()):
             archive.addfile(tar_entry(name, FILE_MODE, modified, len(content)),
                             io.BytesIO(content))
