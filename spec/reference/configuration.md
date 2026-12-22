@@ -65,7 +65,7 @@ require_second_approver = false       # ADM-3.4
 
 ```toml
 [audit]
-retention_days = 1825                 # mandatory, no default value
+retention_days = 1825                 # default from 0.6.0 (ADM-10.12)
 group_commit_ms = 5
 group_max_records = 256
 confirm_timeout_ms = 2000
@@ -288,7 +288,7 @@ from = "2026-12-24T09:00:00Z"
 
 ```toml
 [mergus]
-catalog_url = "s3://mergus-catalog"   # the place where Mergus publishes (SES-6.1)
+catalog_url = "s3://mergus-catalog"   # the place where Mergus publishes (SES-6.1); from 0.6.0 also a local directory (ADM-10.13)
 credentials = "secret:mergus_catalog_read"   # read only
 environment = "prod"                  # reads catalog/envs/<environment>/latest
 ```

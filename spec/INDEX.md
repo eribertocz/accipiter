@@ -99,7 +99,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | ADM-7 | [`behavior/admin/operations.md`](behavior/admin/operations.md) | ADM-7.1, ADM-7.2, ADM-7.3, ADM-7.4 |
 | ADM-8 | [`behavior/admin/operations.md`](behavior/admin/operations.md) | ADM-8.1, ADM-8.2, ADM-8.3, ADM-8.4 |
 | ADM-9 | [`behavior/admin/operations.md`](behavior/admin/operations.md) | ADM-9.1, ADM-9.2, ADM-9.3 |
-| ADM-10 | [`behavior/admin/delivery.md`](behavior/admin/delivery.md) | ADM-10.1, ADM-10.2, ADM-10.3, ADM-10.4, ADM-10.5, ADM-10.6, ADM-10.7, ADM-10.8, ADM-10.9, ADM-10.10, ADM-10.11 |
+| ADM-10 | [`behavior/admin/delivery.md`](behavior/admin/delivery.md) | ADM-10.1, ADM-10.2, ADM-10.3, ADM-10.4, ADM-10.5, ADM-10.6, ADM-10.7, ADM-10.8, ADM-10.9, ADM-10.10, ADM-10.11, ADM-10.12, ADM-10.13 |
 | API-1 | [`doors/api/transport.md`](doors/api/transport.md) | API-1.1, API-1.2, API-1.3, API-1.4 |
 | API-2 | [`doors/api/transport.md`](doors/api/transport.md) | API-2.1, API-2.2, API-2.3, API-2.3a, API-2.4, API-2.5, API-2.6, API-2.7, API-2.8, API-2.9, API-2.10, API-2.11, API-2.12 |
 | API-3 | [`doors/api/query.md`](doors/api/query.md) | API-3.1, API-3.2, API-3.3, API-3.4, API-3.5, API-3.6, API-3.7, API-3.8, API-3.9 |

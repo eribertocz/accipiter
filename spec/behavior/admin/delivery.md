@@ -23,6 +23,25 @@ start, watch, stop and check them knowing only the release sheet (delivery contr
 - **ADM-10.9.** **Checking a stopped copy.** `accipiter backup verify --config <file> --source <directory> [--keys <file>]` checks a copy made while Accipiter was stopped. `<directory>` holds `durable/` and `seals/`, each with the content of that place at its root. It runs the checks of AUD-8.3a over every period the copy holds, without the seal copy and the time-stamp services, and also reads every object of both directories whose form Accipiter defines. The trusted public seal keys are that of `audit.seal_signing_key` and, with `--keys`, those of that set (AUD-8.4a); the keys inside the copy are never trusted. It prints and exits as AUD-8.4a states; an object that cannot be read or has another form prints `ACC_AUD_UNAVAILABLE` and exits with status 1. From the configuration it uses only that key. It opens no network connection, takes no lock, does not touch the configured places and writes nothing.
 - **ADM-10.10.** **Exit codes.** `accipiter` exits only with the statuses its commands state: 0, success; 1, the command failed or found a problem; 2, usage (ADM-2.13). A command that states another status lists it in the release sheet.
 - **ADM-10.11.** **Nothing outside its places.** `accipiter serve` writes only in the places of `[storage]`, `storage.local_temp.path` included, and works with its own directory read-only.
+- **ADM-10.12.** **A default for every other key.** From 0.6.0, a configuration that holds only the keys an installer writes is valid and starts: `identity.resource`; the `id`, `issuer`, `roles_claim` and `max_scopes` of each issuer; the address, port, certificate and key of the API door; `identity.tls_trust_bundle`; the four places as local directories; and the generated keys. The keys that ADM-2.9a to ADM-2.9d require and that are not in that list take the default of the table "Defaults" below when absent. A key that is present keeps its rules. At start, one `info` log line (ADM-10.4) names every key that took a default of the group "choices of the company", with its value.
+- **ADM-10.13.** **Mergus catalog in a local directory.** `mergus.catalog_url` also accepts the address `file:///<absolute path>` or the absolute path of a local directory, without `mergus.credentials`. The directory is the catalog root, read with the same keys, forms and checks as an object store (SES-6.1 to SES-6.8). Accipiter only reads it. A directory that is missing or cannot be read counts as a catalog that does not answer. The section `[mergus]` may be absent: the replica then starts, is ready (API-9.2a) and has no adopted publication, so data requests answer `ACC_REC_NO_DATA_PUBLICATION`. With `s3://`, `mergus.credentials` stays required.
+
+## Defaults
+
+The values of ADM-10.12, all **[Default]**.
+
+| Group | Key | Default |
+|---|---|---|
+| Choices of the company | `business_time_zone` | `"UTC"` |
+| Choices of the company | `audit.retention_days` | `1825` (five years) |
+| Issuer | `user_type`, `lane`, `advertise` | `"internal"`, `"screen"`, `true` |
+| API door | `doors.api.enabled` | `true` when an address is declared, `false` otherwise |
+| API door | `doors.api.tls.mode` | `"direct"` when `certificate` and `private_key` are present; otherwise it stays required |
+| Installation | `deployment.expected_replicas`, with a local place | `1` |
+| Mergus | `mergus.environment` | `"prod"` |
+| Size caps | `max_bytes` of `storage.durable`, `storage.seals`, `storage.work`, `storage.local_temp` | `"50GB"`, `"5GB"`, `"50GB"`, `"20GB"` |
+| Limits | `limits.defaults`: `timeout_seconds`, `max_rows`, `max_result_bytes`, `requests_per_minute`, `concurrent_requests` | `30`, `1000000`, `"512MB"`, `120`, `8` |
+| Limits | `limits.defaults`: `workers`, `worker_memory`, `worker_threads`, `worker_temp` | `2`, `"1GB"`, `2`, `"4GB"` |
 
 ## Test cases
 
@@ -44,3 +63,8 @@ start, watch, stop and check them knowing only the release sheet (delivery contr
 | 14 | `backup verify` while the replica runs, with the network off | The same answer; the running places are unchanged | ADM-10.9 |
 | 15 | Every command, with success, a problem and wrong usage | Status 0, 1 and 2 | ADM-10.10 |
 | 16 | A run with the program directory read-only | It serves; no file appears outside the declared places | ADM-10.11 |
+| 17 | A configuration with only the keys of ADM-10.12 | `check` prints `ok`; `serve` starts and `/readyz` answers 200; the log names the time zone and the retention | ADM-10.12 |
+| 18 | The same with `max_rows = 0`, and with `doors.api.tls.certificate` but no key | `value not allowed`; `required` on `doors.api.tls.mode` | ADM-10.12 |
+| 19 | A Mergus catalog published in a local directory, then a new publication | The first is adopted at start and the second at the next read of the pointer | ADM-10.13 |
+| 20 | No section `[mergus]` | Ready; a data request answers `ACC_REC_NO_DATA_PUBLICATION` | ADM-10.13 |
+| 21 | Every place, the catalog and the data on local disk, with no object store reachable | A query is answered with its receipt | ADM-10.12, ADM-10.13 |

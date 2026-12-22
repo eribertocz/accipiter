@@ -18,6 +18,12 @@ contract for 0.5.0 and then, on #348, for 0.6.0, but opened no issue for it. No 
   The keys inside a copy are not trusted, as in AUD-8.4a.
 - An installer generates random bytes, not PEM files, and writes an address and a port, a path or
   a secret file; ADM-10.5 to ADM-10.8 accept those forms and keep the earlier ones.
+- `ornis` writes only the declared keys and asks that every other key have a default (#348,
+  2026-12-22), so ADM-10.12 gives them. Two are choices of the company, proposed to the
+  maintainer: time zone `UTC` and retention of five years. The log names both, and `ornis` is
+  asked to make them bindings.
+- The Mergus catalog could only be read from an object store, so an installation on one computer
+  could not serve data: ADM-10.13 reads it from a local directory.
 - A promise to `ornis` has an issue from the first day, and a delay is said before the tag
   (CIN-4.10).
 
