@@ -100,7 +100,7 @@ published yet is not kept here: it is on the dependency board (`eribertocz/ornis
 | 0.3.x | 1.2.2 (DuckDB 2.0.0) | Commit `d69708fd`, manifest contract 1.0.0 |
 | 0.4.0 | 1.5.0 (DuckDB 2.0.1) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 (`catalogs[].data_path`) |
 | 0.5.0 | 1.6.2, tag `v1.6.2`, commit `04a91693`, compiled-plan contract 1.5.0 (`filter_terms`, PLN-9) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 (`tables[].pii`, since contract 1.1.0) |
-| 0.6.0 | 1.6.2, tag `v1.6.2`, commit `04a91693` | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 |
+| 0.6.0 | 1.6.2, tag `v1.6.2`, commit `04a91693` | Release v0.8.0, commit `9989f394`, manifest contract 1.4.0; also reads the manifests of v0.7.0, contract 1.3.0 (decision 0123) |
 | 0.7.0 and later | Set when the version is planned | Set when the version is planned |
 
 What each version needs from them:
@@ -112,7 +112,7 @@ What each version needs from them:
 | 0.3.0 | An example manifest with a `live` table of engine `duckdb` | Mergus |
 | 0.4.0 | `catalogs[]`, `freshness`, `readable_until`, pins | Mergus, first issue of its phase 0.5 |
 | 0.5.0 | Personal-data tags per column in the manifest; `dependencies` | Mergus (MG-REQ-1037); Menura |
-| 0.6.0 | Delivery contract C6 1.0 and its check `ornis-delivery` | `ornis` 0.1.1 (published) |
+| 0.6.0 | Delivery contract C6 1.0 and its check `ornis-delivery` | `ornis` 0.2.1 (published) |
 | 0.5.0 | The comparisons of a compiled filter (menura#863, `filter_terms`), for `asked.filters` (AUD-4.11) and, in 0.6.0, the values of the technical receipt (RCP-6.5a) | Menura 1.6.0 |
 | 0.8.0 | Withdrawn-publication marker | Mergus phase 0.7 (MG-REQ-0256) |
 | 0.8.0 | Cache separation by engine, declared | Menura 1.2.0 |
