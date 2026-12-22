@@ -11,6 +11,7 @@ mod configuration;
 mod connect;
 mod events;
 mod explain;
+mod receipt_verify;
 mod serve;
 mod telemetry;
 
@@ -48,10 +49,11 @@ fn main() -> ExitCode {
     }
 }
 
-/// Run the command the arguments name. `check` only reads the files given: no network, no
-/// secret, no file written (ADM-1.5, ADM-2.4); `check --connect` also reads each target it
+/// Run the command the arguments name. `check` only reads the files given and, when a key is
+/// revoked in the configuration, the receipt signing key it compares with (RCP-4.6b): no
+/// network, no file written (ADM-1.5, ADM-2.4); `check --connect` also reads each target it
 /// checks, and writes nothing (ADM-2.4a); `audit verify` reads the places and writes nothing
-/// (AUD-8.4a).
+/// (AUD-8.4a); `receipt verify` reads its local files only (RCP-6.3a).
 fn run(arguments: impl IntoIterator<Item = std::ffi::OsString>) -> Outcome {
     match command_line::parse(arguments) {
         Ok(Command::Check(files)) => {
@@ -74,14 +76,10 @@ fn run(arguments: impl IntoIterator<Item = std::ffi::OsString>) -> Outcome {
             serve::verify::Verified::Printed(text, status) => Outcome::new(text, status),
             serve::verify::Verified::KeysInvalid => usage(UsageError::AuditVerify),
         },
-        Ok(Command::NotYetAvailable(later)) => Outcome {
-            text: format!(
-                "ACC_NOT_YET_AVAILABLE: {} arrives in {}\n",
-                later.name(),
-                later.version()
-            ),
-            status: 1,
-        },
+        Ok(Command::ReceiptVerify(files)) => {
+            let printed = receipt_verify::run(&files);
+            Outcome::new(printed.text, printed.status)
+        }
         Err(error) => usage(error),
     }
 }

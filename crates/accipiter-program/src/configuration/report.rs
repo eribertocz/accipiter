@@ -11,6 +11,7 @@ use super::form::form_findings;
 use super::key_path::KeyPath;
 use super::merged::Merged;
 use super::problem::Problem;
+use super::revocations::revoked_signing_key;
 use super::schema::Schema;
 use super::settings::{Configuration, build};
 use super::validation::validate;
@@ -82,7 +83,8 @@ pub fn check(paths: &[PathBuf], schema: &Schema) -> Report {
 /// Read the files in the order given, validate them and build the settings.
 ///
 /// The schema comes first (ADM-2.9, ADM-2.10); only when it finds no problem are the required
-/// keys and the enumerations checked, and only then the constraints of IDN-2, IDN-12 and API-2.
+/// keys and the enumerations checked, then the constraints of IDN-2, IDN-12 and API-2, and only
+/// then whether a revocation names the receipt signing key (RCP-4.6b).
 ///
 /// # Errors
 ///
@@ -102,7 +104,12 @@ pub fn load(paths: &[PathBuf], schema: &Schema) -> Result<Configuration, Report>
     if !found.is_empty() {
         return Err(invalid(merged.lines(found)));
     }
-    build(merged.table()).map_err(|found| invalid(merged.lines(found)))
+    let configuration = build(merged.table()).map_err(|found| invalid(merged.lines(found)))?;
+    let found = revoked_signing_key(&configuration);
+    if !found.is_empty() {
+        return Err(invalid(merged.lines(found)));
+    }
+    Ok(configuration)
 }
 
 /// The parsed files, or the problems of the schema (ADM-2.9, ADM-2.10).

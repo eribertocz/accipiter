@@ -21,6 +21,9 @@ use accipiter_core::interfaces::{
     ResultFingerprinter, StoreError,
 };
 use accipiter_core::interfaces::{
+    AuditLink, InvalidReceipt, KeyStanding, ReceiptCheck, ValidReceipt, VerifyFailure, VerifyNotice,
+};
+use accipiter_core::interfaces::{
     CancelledBy, FoundStatus, Ownership, ReadinessProbe, RequestOwner, RequestStatuses,
 };
 use accipiter_core::{Clock, DataComponents, UtcTimestamp};
@@ -312,6 +315,43 @@ impl ReceiptIssuer for TestReceipts {
             Ok(self.document())
         };
         Box::pin(async move { outcome })
+    }
+
+    /// `in-force.x.y` is valid and signed by a key in force, `revoked-later.x.y` by a key revoked
+    /// after its delivery; any other three parts have a bad signature, and anything else is
+    /// malformed.
+    fn verify<'a>(
+        &'a self,
+        receipt: &'a str,
+    ) -> PortFuture<'a, Result<ReceiptCheck, VerifyFailure>> {
+        let valid = |standing| {
+            ReceiptCheck::Valid(ValidReceipt {
+                receipt_id: TEST_RECEIPT_ID.to_owned(),
+                kid: TEST_KID.to_owned(),
+                standing,
+                audit_link: test_audit_link(),
+                notices: vec![VerifyNotice::RepeatUnavailable],
+            })
+        };
+        let outcome = match receipt.split('.').collect::<Vec<_>>().as_slice() {
+            ["in-force", _, _] => Ok(valid(KeyStanding::InForce)),
+            ["revoked-later", _, _] => Ok(valid(KeyStanding::RevokedLater)),
+            [_, _, _] => Ok(ReceiptCheck::Invalid(InvalidReceipt::BadSignature)),
+            _ => Err(VerifyFailure::Malformed),
+        };
+        Box::pin(async move { outcome })
+    }
+}
+
+/// The `receipt_id` of the receipts [`TestReceipts`] finds valid.
+pub const TEST_RECEIPT_ID: &str = "0193a1b2-7c3d-7e4f-8a5b-6c7d8e9f0a1b";
+
+/// The `audit_link` of the receipts [`TestReceipts`] finds valid.
+pub fn test_audit_link() -> AuditLink {
+    AuditLink {
+        chain_id: "0193a1b0-1111-7222-8333-444455556666".to_owned(),
+        seq: std::num::NonZeroU64::MIN,
+        hash: format!("sha256:{}", "ab".repeat(32)),
     }
 }
 

@@ -32,6 +32,8 @@
 //! (AUD-2.4): `POST /v1/audit/search`, `GET /v1/audit/mine`, `POST /v1/audit/verify` and
 //! `GET /v1/usage` (AUD-8.1a, AUD-8.2a, AUD-8.3a, AUD-8.5a).
 //!
+//! From 0.6.0 it also serves `POST /v1/receipts/verify`, with any valid token (RCP-6.2a).
+//!
 //! **An Arrow stream without its end-of-stream marker MUST be treated as invalid (API-3.8).** A
 //! result that fails after data was sent is cut without the marker and its connection aborted
 //! (API-3.7); a result whose receipt `GET /v1/receipts/{id}` does not give is invalid too
@@ -79,6 +81,7 @@ pub mod problem;
 mod protected;
 mod query;
 mod receipt;
+mod receipt_verification;
 mod request_count;
 mod request_status;
 mod responses;

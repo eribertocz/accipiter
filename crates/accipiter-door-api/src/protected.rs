@@ -262,6 +262,10 @@ async fn serve(
             crate::receipt::answer(door.query, identity, request.path, request.request_id).await
         }
         (Some(ServedFunction::Description), _) => crate::description::answer(),
+        (Some(ServedFunction::VerifyReceipt), _) => {
+            let body = request.body.bytes();
+            crate::receipt_verification::answer(door.query, body, request.request_id).await
+        }
         (Some(function), Caller::Session(query, received)) => {
             let call = crate::sessions::SessionCall {
                 path: query,
