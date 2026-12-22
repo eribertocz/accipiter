@@ -19,7 +19,7 @@ pub use request::{
     PageRequest, RecordedUser, SearchFilter, SearchRequest, USAGE_DAYS_MAX, UsageDays,
 };
 
-use crate::PortFuture;
+use crate::{AuditLink, PortFuture};
 
 /// The audit log as its readers read it (AUD-8). It never returns the sealed part (AUD-5.3).
 pub trait AuditReader: Send + Sync {
@@ -64,4 +64,16 @@ pub trait AuditReader: Send + Sync {
         &'a self,
         range: &'a AuditRange,
     ) -> PortFuture<'a, Result<Verification, AuditReadError>>;
+    /// Whether the durable place keeps the start record of kind `request` of the request
+    /// `request_id` at the position `link` names, with that `hash` (RCP-6.2a). A record that
+    /// expired is not kept (AUD-9).
+    ///
+    /// # Errors
+    ///
+    /// [`AuditReadError::Unavailable`] when the durable place cannot be read.
+    fn is_kept_start<'a>(
+        &'a self,
+        request_id: &'a str,
+        link: &'a AuditLink,
+    ) -> PortFuture<'a, Result<bool, AuditReadError>>;
 }
