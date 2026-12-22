@@ -13,12 +13,21 @@ use crate::messages::{EffectiveLimits, StartOrder};
 use crate::preparation::{LaneResources, Preparation};
 use crate::publication::PublicationSources;
 
+/// A directory of a test, removed when it is dropped: each holds the extensions of an engine.
+struct Directory(PathBuf);
+
+impl Drop for Directory {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
 /// An empty directory of its own for the test `test`.
-fn directory(test: &str) -> PathBuf {
+fn directory(test: &str) -> Directory {
     let path = std::env::temp_dir().join(format!("accipiter-worker-{}-{test}", std::process::id()));
     let _ = fs::remove_dir_all(&path);
     fs::create_dir_all(&path).unwrap();
-    path
+    Directory(path)
 }
 
 /// The order to start an engine of `version` with the temporary directory `temporary`.
@@ -64,6 +73,8 @@ struct Served {
     orders: PipeWriter,
     reports: PipeReader,
     exit: JoinHandle<WorkerExit>,
+    /// Its temporary directory and that of its extensions.
+    directories: [Directory; 2],
 }
 
 impl Served {
@@ -72,13 +83,16 @@ impl Served {
         let (mut input, orders) = pipe().unwrap();
         let (reports, mut output) = pipe().unwrap();
         let exit = spawn(move || serve(&mut input, &mut output));
+        let directories = [directory(test), directory(&format!("{test}-extensions"))];
+        let [temporary, extensions] = &directories;
+        let order = start(EXPECTED_ENGINE_VERSION, &temporary.0, &extensions.0);
         let mut worker = Self {
             orders,
             reports,
             exit,
+            directories,
         };
-        let (temporary, extensions) = (directory(test), directory(&format!("{test}-extensions")));
-        worker.order(&start(EXPECTED_ENGINE_VERSION, &temporary, &extensions));
+        worker.order(&order);
         let Frame::Message(Report::Started(started)) = worker.report() else {
             panic!("the worker starts");
         };
@@ -96,14 +110,21 @@ impl Served {
 
     /// Closes the channel and returns how the worker ended.
     fn close(self) -> WorkerExit {
-        drop(self.orders);
-        self.exit.join().unwrap()
+        let Self {
+            orders,
+            exit,
+            directories: _held,
+            ..
+        } = self;
+        drop(orders);
+        exit.join().unwrap()
     }
 }
 
 #[test]
 fn exd_2_2_another_engine_version_is_refused() {
-    let order = start("v0.0.1", &directory("version"), &directory("version-x"));
+    let (temporary, extensions) = (directory("version"), directory("version-extensions"));
+    let order = start("v0.0.1", &temporary.0, &extensions.0);
     let (exit, answer) = served(&order);
     assert_eq!(exit, WorkerExit::Refused(StartRefusal::EngineVersion));
     assert_eq!(exit.status(), 2);
@@ -116,8 +137,8 @@ fn exd_2_2_another_engine_version_is_refused() {
 #[test]
 fn exd_3_an_engine_that_cannot_be_prepared_is_refused() {
     let present = directory("prepared");
-    let missing = present.join("missing");
-    for (temporary, extensions) in [(&missing, &present), (&present, &missing)] {
+    let missing = present.0.join("missing");
+    for (temporary, extensions) in [(&missing, &present.0), (&present.0, &missing)] {
         let (exit, answer) = served(&start(EXPECTED_ENGINE_VERSION, temporary, extensions));
         assert_eq!(exit, WorkerExit::Refused(StartRefusal::Preparation));
         assert!(matches!(
@@ -139,7 +160,7 @@ fn exd_1_4_a_worker_whose_first_message_is_no_start_order_ends() {
 fn exd_1_4_an_order_the_protocol_does_not_allow_ends_the_worker() {
     let mut worker = Served::started("second-start");
     let second = directory("second");
-    worker.order(&start(EXPECTED_ENGINE_VERSION, &second, &second));
+    worker.order(&start(EXPECTED_ENGINE_VERSION, &second.0, &second.0));
     assert_eq!(worker.close(), WorkerExit::ChannelBroken);
 }
 
@@ -148,16 +169,16 @@ fn exd_1_4_a_worker_that_cannot_answer_ends() {
     let mut worker = Served::started("unanswered");
     worker.order(&query("SELECT 1 AS n"));
     let Served {
-        orders,
+        mut orders,
         mut reports,
         exit,
+        directories: _held,
     } = worker;
     assert!(matches!(
         read_frame::<Report>(&mut reports).unwrap(),
         Some(Frame::Batch(_))
     ));
     drop(reports);
-    let mut orders = orders;
     write_message(&mut orders, &Order::TimeZoneNames).unwrap();
     drop(orders);
     assert_eq!(exit.join().unwrap(), WorkerExit::ChannelBroken);
