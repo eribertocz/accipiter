@@ -23,8 +23,8 @@ is followed and cancelled.
 
 ## API-4 Receipt
 
-- **API-4.1.** In the `json` format, the receipt goes inside the `accipiter.result` document, in the field `receipt`.
-- **API-4.2.** In the `arrow` format, the receipt is obtained with `GET /v1/receipts/{request_id}`, available as soon as the stream ends successfully. This way works in every client and is the guaranteed one. **In 0.3.0** the signed receipt is kept in the durable store under its `request_id` for the retention period of the audit log (AUD-9.6), and only the identity that made the request (issuer and subject, IDN-2.5) can read it; for anyone else, and for an unknown identifier, the answer is the same 404 `ACC_RCP_NOT_FOUND` (not authorized and nonexistent are indistinguishable). Reading others' receipts with `accipiter:audit` arrives with `behavior/receipt/levels-and-functions.md`.
+- **API-4.1.** In the `json` format, the receipt goes inside the `accipiter.result` document, in the field `receipt`. From 0.6.0 it is also kept in the durable store, as in the `arrow` format (RCP-5.1, API-4.2), once the document is built and before it is sent; if the store does not keep it, the answer is the error of the store and carries no result.
+- **API-4.2.** In the `arrow` format, the receipt is obtained with `GET /v1/receipts/{request_id}`, available as soon as the stream ends successfully. This way works in every client and is the guaranteed one. **From 0.3.0** the signed receipt is kept in the durable store under its `request_id` for the retention period of the audit log (AUD-9.6), and only the identity that made the request (issuer and subject, IDN-2.5) can read it; for anyone else, and for an unknown identifier, the answer is the same 404 `ACC_RCP_NOT_FOUND` (not authorized and nonexistent are indistinguishable). Reading others' receipts with `accipiter:audit` arrives with `behavior/receipt/levels-and-functions.md`.
 - **API-4.3.** Reserved. The Arrow format allows metadata per batch, but not every reader exposes it: Python does; the standard Rust reader does not keep it. It is not used in the MVP, and the way of API-4.2 is the only one.
 - **API-4.4.** A result whose receipt does not exist (the call of API-4.2 answers 404) MUST be considered invalid (REC-11.4).
 
@@ -56,6 +56,8 @@ is followed and cancelled.
 | 6 | The receipt after a correct stream | Available at once | API-4.2 |
 | 7 | The `json` format | The receipt goes in the document | API-4.1 |
 | 8 | The connection is closed during a query | The query is cancelled in the data store | API-6.3 |
+| 9 | A `json` query, then `GET /v1/receipts/{request_id}` by the same identity | The same receipt as the field `receipt` of the document | API-4.1 |
+| 10 | A `json` query while the durable store does not keep the receipt | The error of the store, with no result | API-4.1 |
 
 ## Open verification
 
