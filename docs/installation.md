@@ -34,14 +34,17 @@ What the programs need from the system (CIN-4.8):
 - **macOS:** macOS 14 or later.
 - **Windows:** no library that Windows does not bring.
 
-## 2. Write the smallest configuration
+`/opt/accipiter/accipiter --version` prints `accipiter 0.6.0` and needs no configuration (ADM-10.1).
+
+## 2. Write the configuration
 
 The configuration lives in TOML files (ADM-2.1). Secrets never go in them: a key that holds a
 secret names it with `secret:<name>`, and Accipiter reads it from the file `<name>` of the
-secrets directory (ADM-2.2, OPS-4.1). This is the smallest configuration that starts a replica.
-Every key in it is required (ADM-2.9), except three: `environment`, which counts as
-`"production"` when missing (ADM-2.9); `doors.api.enabled`, which is `false` unless configured
-(API-1.4); and the issuer, without which no access token is accepted (IDN-1.3).
+secrets directory (ADM-2.2, OPS-4.1). This is a small configuration for a production replica with
+its places in an object store. From 0.6.0 many of its keys have a default, among them
+`business_time_zone`, `audit.retention_days` and `[limits.defaults]`; the list is in
+[ADM-10](../spec/behavior/admin/delivery.md#defaults), and the start log names the values it took
+for the first two (ADM-10.12). They are written here because the company should choose them.
 
 ```toml
 environment = "production"
@@ -268,8 +271,9 @@ Run the server as the user that owns the secrets directory:
 
 At start-up Accipiter checks, in order, the configuration, the engine version, the contract
 versions of the Mergus manifest it supports, and the availability of the audit log and the keys
-(ADM-2.8). An invalid configuration prints the report of `check`; any other failure prints
-`<code>: <message>` on standard output; either way it exits 1 (ADM-2.8). Other start-up failures
+(ADM-2.8). Everything `serve` writes is one JSON object per line, with `timestamp`, `level` and
+`message` (ADM-10.4). A start-up failure is one line of level `error` for each line of the report
+of `check`, or one whose `message` is `<code>: <message>`; either way it exits 1. Start-up failures
 are the secrets (`ACC_OPS_SECRETS_PERMISSIONS`, `ACC_OPS_SECRET_INVALID`, OPS-4.1, OPS-4.1a), a
 seals place shared with another place (`ACC_OPS_SEALS_NOT_SEPARATE`, OPS-2.1), a durable store
 without conditional writes (`ACC_OPS_CONDITIONAL_WRITE_UNSUPPORTED`, OPS-2.3) and two uses that
@@ -277,10 +281,13 @@ share a key (`ACC_OPS_KEY_REUSED`, OPS-4.3a). With `doors.api.tls.mode = "direct
 file that cannot be read or holds no PEM certificate, or a private key that does not match the
 certificate, prints `ACC_INTERNAL: cannot use the TLS certificate of doors.api.tls`, naming no
 path and no content; a private key secret that is not one PEM private key is
-`ACC_OPS_SECRET_INVALID` (API-2.2, OPS-4.1a). Once listening, it writes nothing on standard
-output (API-2.2).
+`ACC_OPS_SECRET_INVALID` (API-2.2, OPS-4.1a). Once it listens, standard output carries the line
+`started`, and later `stopping` and `stopped`; standard error carries the restricted technical log
+(ADM-10.4, OPS-5.3).
 
-It stops on the signal SIGINT (Ctrl-C on Windows) and then exits 0 (API-2.2).
+It stops on SIGTERM or SIGINT (Ctrl-C on Windows): it gives the requests in progress up to 20
+seconds, closes its audit chain, issues a seal and exits 0, all within 30 seconds (ADM-10.3). Do not
+kill it before that.
 
 ### The container image
 
@@ -309,10 +316,21 @@ docker run --detach --name accipiter --read-only --cap-drop=ALL \
 - The image also declares the volumes `/var/lib/accipiter/durable`, `/var/lib/accipiter/seals` and
   `/var/lib/accipiter/work`, for places that are local directories (OPS-2.8). Give a named volume to
   each one you use: a volume without a name can be deleted with its container.
-- `docker kill --signal SIGINT accipiter` stops it as this section states.
+- `docker stop --timeout 35 accipiter` stops it as this section states; the 10 seconds that Docker
+  waits by default may be too short.
+- Its health check runs `accipiter probe` (section 4): `docker ps` shows `healthy` when the replica
+  is ready.
 
-`accipiter-<version>-linux-x86-64.oci.tar`, a file of the release, is the same image for a machine
-without access to the registry: `docker load --input accipiter-0.6.0-linux-x86-64.oci.tar`.
+`accipiter-<version>-linux-x86-64.oci.tar`, a file of the release, is the same image for machines
+without access to `ghcr.io`. Copy it to a registry of your own, which keeps its digest:
+
+```sh
+skopeo copy --preserve-digests oci-archive:accipiter-0.6.0-linux-x86-64.oci.tar \
+  docker://registry.company.example/accipiter:0.6.0
+```
+
+`docker load` reads this file only when Docker uses the containerd image store; with the classic
+store it fails.
 
 ## 4. Check it is healthy and ready
 
@@ -333,6 +351,14 @@ curl -s -o /dev/null -w '%{http_code}\n' https://accipiter.company.example/ready
   `ACC_REC_NO_DATA_PUBLICATION` (API-9.2a).
 
 Send traffic to a replica only while its `/readyz` answers 200.
+
+On the machine of the replica, `accipiter probe` asks `/readyz` of the door that the configuration
+declares. It prints nothing and exits 0 when the answer is 200, and 1 in every other case
+(ADM-10.2):
+
+```sh
+/opt/accipiter/accipiter probe --config /etc/accipiter/accipiter.toml
+```
 
 ## 5. Upgrade from the previous minor version
 
