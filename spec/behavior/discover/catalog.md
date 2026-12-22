@@ -26,6 +26,7 @@ The rule prefix is DIS; `DSC` is not used because Menura uses it for its model d
 - **DIS-1.1.** Everything Accipiter says about the model comes from `describe` of Menura, called with the security context of the request. Accipiter MUST NOT keep a catalog of its own or read the model another way to answer a user.
 - **DIS-1.2.** No discover function MUST reveal the existence of an object `describe` did not return for that user. This includes: results, correction suggestions, counts, error messages and the order of the results.
 - **DIS-1.3.** Requesting an unauthorized object and requesting a nonexistent one MUST give the same response (ERR-1.7).
+- **DIS-1.3a.** **Nor by the time it takes.** Every reference a user sends is looked up only in the catalog of that user (DIS-2.1). An unauthorized reference and a nonexistent one therefore take the same steps, in the same order, with the same record; no step, log line or metric finds out which of the two it was, and none reads the whole model to answer.
 - **DIS-1.4.** Accipiter adds no artificial intelligence and no natural-language interpretation. Search is by text.
 - **DIS-1.5.** Accipiter only transmits what the model declares. It MUST NOT invent descriptions, units, synonyms or examples.
 - **DIS-1.6.** Every discover function requires `accipiter:discover`, except those that state another scope.
@@ -88,6 +89,7 @@ The rule prefix is DIS; `DSC` is not used because Menura uses it for its model d
 | 2 | A search for the exact name of an unauthorized metric | Zero results, no suggestion | DIS-1.2 |
 | 3 | A search with a typo close to an unauthorized name | No "did you mean" toward that name | DIS-1.2 |
 | 4 | Seeing an unauthorized element and a nonexistent one | Identical responses | DIS-1.3 |
+| 25 | An unauthorized reference and a nonexistent one, in element, combinable and values | The same bodies apart from `request_id`, the same record apart from the sealed part, the same calls to the interfaces | DIS-1.3a |
 | 5 | Two users with the same permissions | Same `catalog_version` and same catalog | DIS-2.2 |
 | 6 | The client sends its current `catalog_version` | "No changes", no content | DIS-2.3 |
 | 7 | Another model is activated | A different `catalog_version` | DIS-2.2 |
