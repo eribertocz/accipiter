@@ -22,7 +22,7 @@ use accipiter_audit::{
 use accipiter_core::interfaces::PortFuture;
 use accipiter_core::{SystemClock, SystemRandomness};
 use accipiter_storage::places::{Place, Places};
-use accipiter_storage::secrets::SecretsDirectory;
+use accipiter_storage::secrets::SecretReader;
 use hyper::body::Incoming;
 use hyper::header::{ACCEPT, CONTENT_TYPE};
 use hyper::{Method, Request, StatusCode};
@@ -57,7 +57,7 @@ const MAXIMUM_RESPONSE_BYTES: usize = 64 * 1024;
 /// cannot be read or is not one of AUD-7.7.
 pub fn declared_services(
     settings: &[TimestampServiceSettings],
-    secrets: &SecretsDirectory,
+    secrets: &SecretReader,
 ) -> Result<Vec<DeclaredService>, ServeFailure> {
     settings
         .iter()
@@ -84,7 +84,7 @@ pub fn declared_services(
 /// authorities of the platform cannot be read.
 pub fn authorities(
     settings: &[TimestampServiceSettings],
-    secrets: &SecretsDirectory,
+    secrets: &SecretReader,
 ) -> Result<Vec<TimestampAuthority>, ServeFailure> {
     let declared = declared_services(settings, secrets)?;
     let mut found = Vec::with_capacity(declared.len());

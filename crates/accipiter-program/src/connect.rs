@@ -18,12 +18,15 @@ use accipiter_identity::{HyperTransport, IdentitySettings, issuer_reachability};
 use accipiter_ports::ModelRegistry;
 use accipiter_semantic::{DurableModelRegistry, SecondApprover};
 use accipiter_session::{Publication, read_publication};
-use accipiter_storage::mergus::MergusCatalog;
 use accipiter_storage::places::{PlaceKind, PlaceLocation, open_place};
-use accipiter_storage::secrets::{SecretError, SecretName, SecretsDirectory};
+use accipiter_storage::secrets::{SecretError, SecretReader};
 
 use crate::Outcome;
-use crate::configuration::{Configuration, load, reference_schema};
+use crate::configuration::{
+    CatalogDeclaration, Configuration, load, reference_schema, secret_file_problems,
+    secret_reference,
+};
+use crate::serve::publication::open_catalog;
 
 /// The outcome of one target: `None` when it is reachable, or the code of its failure.
 type Checked = Option<&'static str>;
@@ -165,7 +168,7 @@ async fn open(
     configuration: &Configuration,
     kind: PlaceKind,
 ) -> Option<accipiter_storage::places::Place> {
-    let secrets = SecretsDirectory::open(configuration.secrets_directory.as_deref()?).ok()?;
+    let secrets = SecretReader::declared(configuration.secrets_directory.as_deref()).ok()?;
     let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
     open_place(kind, &configuration.startup.storage, &secrets, clock)
         .await
@@ -173,11 +176,15 @@ async fn open(
 }
 
 /// The secrets store: its permissions, then every secret `serve` reads at start-up, in the form
-/// of its use (OPS-4.1, OPS-4.1a).
+/// of its use (OPS-4.1, OPS-4.1a), and every secret named by the path of its file (ADM-10.5).
 fn secrets(configuration: &Configuration) -> Result<(), &'static str> {
     let invalid = StartupCode::OpsSecretInvalid.text();
-    let directory = configuration.secrets_directory.as_deref().ok_or(invalid)?;
-    let secrets = SecretsDirectory::open(directory).map_err(|error| secret_code(&error))?;
+    let directory = configuration.secrets_directory.as_deref();
+    let secrets = SecretReader::declared(directory).map_err(|error| secret_code(&error))?;
+    let files = secret_file_problems(&configuration.secret_files, &configuration.door);
+    if let Some((_, code)) = files.first() {
+        return Err(code.text());
+    }
     let code = |error: SecretError| secret_code(&error);
     secrets
         .signing_key(&configuration.startup.receipt_key)
@@ -185,9 +192,9 @@ fn secrets(configuration: &Configuration) -> Result<(), &'static str> {
     secrets
         .signing_key(&configuration.startup.seal_key)
         .map_err(code)?;
-    secrets
-        .s3_credentials(&configuration.mergus.credentials)
-        .map_err(code)?;
+    if let Some(CatalogDeclaration::Bucket { credentials, .. }) = &configuration.mergus.catalog {
+        secrets.s3_credentials(credentials).map_err(code)?;
+    }
     let storage = &configuration.startup.storage;
     for place in [&storage.durable, &storage.seals, &storage.work] {
         if let PlaceLocation::S3 { credentials, .. } = &place.location {
@@ -195,9 +202,9 @@ fn secrets(configuration: &Configuration) -> Result<(), &'static str> {
         }
     }
     for issuer in configuration.identity.issuers() {
-        if let Some(name) = issuer.introspection_secret() {
-            let name = SecretName::new(name).ok_or(invalid)?;
-            secrets.password(&name).map_err(code)?;
+        if let Some(secret) = issuer.introspection_secret() {
+            let secret = secret_reference(secret).ok_or(invalid)?;
+            secrets.password(&secret).map_err(code)?;
         }
     }
     Ok(())
@@ -228,15 +235,8 @@ async fn active_model(configuration: &Configuration) -> Checked {
 /// checked as `serve` adopts it, without raising an alarm (SES-6.2).
 pub async fn configured_publication(configuration: &Configuration) -> Option<Publication> {
     let mergus = &configuration.mergus;
-    let secrets = SecretsDirectory::open(configuration.secrets_directory.as_deref()?).ok()?;
-    let credentials = secrets.s3_credentials(&mergus.credentials).ok()?;
+    let secrets = SecretReader::declared(configuration.secrets_directory.as_deref()).ok()?;
     let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
-    let catalog = MergusCatalog::new(
-        mergus.location.clone(),
-        &mergus.endpoint,
-        credentials,
-        clock,
-    )
-    .ok()?;
+    let catalog = open_catalog(mergus.catalog.as_ref()?, &secrets, clock).ok()?;
     read_publication(&catalog, &mergus.environment).await.ok()
 }

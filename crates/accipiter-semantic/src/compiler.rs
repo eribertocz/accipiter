@@ -1,17 +1,19 @@
 //! The compiler of the request path (`Compiler` of `accipiter-ports`): Menura's public `load`,
-//! `compile` and `describe` on the pinned model and publication (REC-6.1 to REC-6.3).
+//! `compile` and `describe` on the pinned model and publication (REC-6.1 to REC-6.3), and what the
+//! detailed levels of a receipt show of a plan (RCP-6.4a, RCP-6.5a).
 
+mod detail;
 mod documents;
 mod facts;
 mod filters;
 
 use accipiter_ports::{
     AskedFilter, CompileDiagnostic, CompileFailure, CompileRequest, CompiledPlan, Compiler,
-    PlanDocument,
+    PlanDetail, PlanDocument,
 };
 use menura_core::{
-    CompileOptions, CompileResult, CompiledPlanDocument, Diagnostic, LoadOptions, compile, load,
-    plan_json,
+    CompileOptions, CompileResult, CompiledPlanDocument, Diagnostic, LoadOptions, build_producer,
+    compile, load, plan_json,
 };
 
 use crate::MarkTable;
@@ -63,16 +65,32 @@ impl Compiler for SemanticCompiler {
         }
     }
 
+    fn detail(
+        &self,
+        request: &CompileRequest<'_>,
+        plan: &CompiledPlan,
+    ) -> Result<PlanDetail, CompileFailure> {
+        let marks = self.marks.marks(request.model, request.publication);
+        detail::detail(&document(plan)?, &marks)
+    }
+
+    fn producer(&self) -> Option<String> {
+        build_producer().map(|producer| facts::producer(&producer.compiler_version))
+    }
+
     fn asked_filters(
         &self,
         request: &CompileRequest<'_>,
         plan: &CompiledPlan,
     ) -> Result<Vec<AskedFilter>, CompileFailure> {
-        let document: CompiledPlanDocument =
-            serde_json::from_slice(plan.document.bytes()).map_err(|_| CompileFailure::Internal)?;
         let marks = self.marks.marks(request.model, request.publication);
-        filters::asked_filters(&document, &marks)
+        filters::asked_filters(&document(plan)?, &marks)
     }
+}
+
+/// The Menura document of `plan`.
+fn document(plan: &CompiledPlan) -> Result<CompiledPlanDocument, CompileFailure> {
+    serde_json::from_slice(plan.document.bytes()).map_err(|_| CompileFailure::Internal)
 }
 
 /// The compile options of `request`: Menura's defaults, with the actor of its identity, which

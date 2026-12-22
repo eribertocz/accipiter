@@ -10,12 +10,14 @@
 //! opened with its own credential (OPS-2.2, AUD-9.9).
 
 mod error;
+mod form;
 mod key;
 mod object;
 
 use std::future::Future;
 
 pub use error::StoreError;
+pub use form::ObjectForm;
 pub use key::ObjectKey;
 pub use object::{ConditionalWrite, ObjectEntry, StoredObject, Version};
 

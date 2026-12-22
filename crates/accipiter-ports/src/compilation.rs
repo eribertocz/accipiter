@@ -9,7 +9,9 @@ use accipiter_contracts::documents::request::RequestForm;
 use crate::{ActiveModel, AdoptedPublication, AskedFilter, Identity};
 
 pub use failure::{CompileDiagnostic, CompileFailure};
-pub use plan::{ColumnMeaning, CompiledPlan, PlanDocument, PlanFacts, ResultColumn};
+pub use plan::{
+    ColumnMeaning, CompiledPlan, PlanDetail, PlanDocument, PlanFacts, PlanParameter, ResultColumn,
+};
 
 /// What one compilation receives (REC-6.1, REC-6.2).
 #[derive(Debug, Clone, Copy)]
@@ -37,6 +39,24 @@ pub trait Compiler: Send + Sync {
     /// [`CompileFailure::Rejected`] with every diagnostic of the compiler, in its order
     /// (REC-6.4, ERR-2.3); [`CompileFailure::Internal`] for any other failure (ERR-1.9).
     fn compile(&self, request: &CompileRequest<'_>) -> Result<CompiledPlan, CompileFailure>;
+
+    /// What the auditor and operator levels of a receipt show of `plan`, compiled for
+    /// `request`: its SQL, its parameters, each with its value only when the comparisons the
+    /// compiler lists tie it to fields none of which is personal, and its lineage, explanation
+    /// and warnings unchanged (RCP-6.4a, RCP-6.5a, AUD-4.11, AUD-4.12).
+    ///
+    /// # Errors
+    ///
+    /// [`CompileFailure::Internal`] when `plan` cannot be read.
+    fn detail(
+        &self,
+        request: &CompileRequest<'_>,
+        plan: &CompiledPlan,
+    ) -> Result<PlanDetail, CompileFailure>;
+
+    /// The producer this compiler writes in every plan, as [`PlanFacts::producer`] holds it;
+    /// `None` when it cannot be told without compiling (RCP-5.2).
+    fn producer(&self) -> Option<String>;
 
     /// The members of `asked.filters` of `plan`, compiled for `request`: one per comparison of
     /// its filters against values, in the compiler's order, with the values masked where the

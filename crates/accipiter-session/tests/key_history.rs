@@ -7,8 +7,8 @@ mod common;
 
 use accipiter_contracts::SessionTicket;
 use accipiter_contracts::codes::{ErrorCode, TicketCause};
-use accipiter_ports::StoreError;
-use accipiter_session::{IssueError, TicketRejection};
+use accipiter_ports::{ObjectForm, ObjectKey, StoreError};
+use accipiter_session::{IssueError, TicketRejection, session_form};
 use common::*;
 use serde_json::Value;
 
@@ -177,4 +177,20 @@ async fn ses_2_9_the_history_is_read_again_at_each_poll() {
     assert!(first.poll_if_due().await);
     MemoryStore::set(&durable.0.reads_fail, true);
     assert_eq!(check(&first, &ticket).await, Ok(()));
+}
+
+#[tokio::test]
+async fn adm_10_9_a_key_of_the_history_has_its_form_and_a_changed_one_has_not() {
+    let (durable, work, clock) = (Shared::default(), Shared::default(), clock());
+    let replica = replica(&durable, &work, &clock, 1).await;
+    replica.issue(&description(START)).await.unwrap();
+    let object = format!("session-keys/{}.json", kid_of(1));
+    let content = durable.0.object(&object).unwrap();
+    let key = ObjectKey::new(&object).unwrap();
+    assert_eq!(session_form(&key, &content), ObjectForm::Valid);
+    assert_eq!(session_form(&key, b"{}"), ObjectForm::Invalid);
+    let renamed = ObjectKey::new("session-keys/other.json").unwrap();
+    assert_eq!(session_form(&renamed, &content), ObjectForm::Invalid);
+    let other = ObjectKey::new("receipt-keys/other.json").unwrap();
+    assert_eq!(session_form(&other, &content), ObjectForm::Undefined);
 }

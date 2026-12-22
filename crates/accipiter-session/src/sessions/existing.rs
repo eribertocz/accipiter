@@ -1,5 +1,5 @@
 //! The functions of an existing session, read from its ticket (SES-5, SES-7.2): describe, news,
-//! renew and close.
+//! renew and close; and the check of the ticket of its summary (RCP-6.8a).
 
 use accipiter_contracts::SessionTicket;
 use accipiter_contracts::codes::ErrorCode;
@@ -201,6 +201,25 @@ impl<D: ObjectStore, W: WorkStore> SessionService<D, W> {
             .map_err(|error| SessionRefusal::of(error.code()))?;
         Ok(SessionAnswer {
             reply: SessionReply::Closed,
+            record: record(&claims, None),
+        })
+    }
+
+    /// Accepts the ticket of a summary (RCP-6.8a): a ticket that passes every check of SES-2.4,
+    /// expiry included, since SES-5.6 accepts an expired ticket only for describe, news and
+    /// renew. The core lists the receipts and signs the summary.
+    pub(super) async fn summary(
+        &self,
+        owner: &Identity,
+        ticket: &SessionTicket,
+    ) -> Result<SessionAnswer, SessionRefusal> {
+        let claims = self
+            .tickets
+            .validate(ticket, &owner.issuer_id, &owner.subject)
+            .await
+            .map_err(ticket_refusal)?;
+        Ok(SessionAnswer {
+            reply: SessionReply::SummaryAccepted,
             record: record(&claims, None),
         })
     }

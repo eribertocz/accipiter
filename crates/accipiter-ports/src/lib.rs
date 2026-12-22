@@ -42,19 +42,20 @@ mod storage;
 pub use audit::{
     AdminAction, Asked, AskedFilter, AuditError, AuditEvent, AuditRange, AuditRead, AuditReadError,
     AuditReader, AuditTrail, AuditWait, CancelledBy, Discrepancy, DiscrepancyKind, FilterValue,
-    Form, GroupedRejection, IssuerChange, IssuerChangeKind, MinePage, MineRequest, OutcomeStatus,
-    PAGE_LIMIT_DEFAULT, PAGE_LIMIT_MAX, PageLimit, PageRequest, Pinned, Plan, ReadAction,
-    RecordPosition, RecordedIdentity, RecordedUser, RejectionOrigin, RequestContext, RequestEnd,
-    RequestStart, ResultSummary, ScopeChanges, SealedContent, SearchFilter, SearchPage,
-    SearchRequest, SecurityContext, SecurityRecord, SessionEnd, Status, SystemAction, SystemEvent,
-    SystemWait, TimestampEntry, TimestampReport, USAGE_DAYS_MAX, UsageCounts, UsageDays,
-    UsageEntry, UtcDay, Verification, parse_instant,
+    Form, GroupedRejection, IssuerChange, IssuerChangeKind, KeptRequest, MinePage, MineRequest,
+    OutcomeStatus, PAGE_LIMIT_DEFAULT, PAGE_LIMIT_MAX, PageLimit, PageRequest, Pinned, Plan,
+    ReadAction, RecordPosition, RecordedIdentity, RecordedUser, RejectionOrigin, RequestContext,
+    RequestEnd, RequestHistory, RequestStart, ResultSummary, ScopeChanges, SealedContent,
+    SearchFilter, SearchPage, SearchRequest, SecurityContext, SecurityRecord, SessionEnd,
+    SessionRequests, Status, SystemAction, SystemEvent, SystemWait, TimestampEntry,
+    TimestampReport, USAGE_DAYS_MAX, UsageCounts, UsageDays, UsageEntry, UtcDay, Verification,
+    parse_instant,
 };
 pub use cancellation::Cancellation;
 pub use clock::{Clock, MonotonicInstant, SystemClock, TestClock, UtcTimestamp};
 pub use compilation::{
     ColumnMeaning, CompileDiagnostic, CompileFailure, CompileRequest, CompiledPlan, Compiler,
-    PlanDocument, PlanFacts, ResultColumn,
+    PlanDetail, PlanDocument, PlanFacts, PlanParameter, ResultColumn,
 };
 pub use execution::{EngineDetail, Execution, ExecutionFailure, Executor};
 pub use identity::{
@@ -85,8 +86,9 @@ pub use publication::{
 pub use randomness::{Randomness, RandomnessError, SeededRandomness, SystemRandomness};
 pub use readiness::ReadinessProbe;
 pub use receipt::{
-    FingerprintFailure, KeySetFailure, ReceiptFacts, ReceiptFailure, ReceiptIssuer,
-    ResultFingerprinter,
+    AuditLink, FingerprintFailure, InvalidReceipt, KeySetFailure, KeyStanding, ReceiptCheck,
+    ReceiptFacts, ReceiptFailure, ReceiptIssuer, ResultFingerprinter, SessionSummaryFacts,
+    ValidReceipt, VerifyFailure, VerifyNotice,
 };
 pub use request_id::{RequestIdError, generate_request_id};
 pub use request_status::{
@@ -99,6 +101,6 @@ pub use session::{
     TimeZonesUnavailable,
 };
 pub use storage::{
-    ConditionalWrite, DurableExpiryStore, ObjectEntry, ObjectKey, ObjectStore, ReadOnlyStore,
-    StoreError, StoredObject, Version, WorkStore,
+    ConditionalWrite, DurableExpiryStore, ObjectEntry, ObjectForm, ObjectKey, ObjectStore,
+    ReadOnlyStore, StoreError, StoredObject, Version, WorkStore,
 };

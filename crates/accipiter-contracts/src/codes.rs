@@ -1,10 +1,9 @@
-//! The error codes that 0.1.0 to 0.5.0 emit (ERR-1.1, `spec/reference/error-codes.md`).
+//! The error codes that 0.1.0 to 0.6.0 emit (ERR-1.1, `spec/reference/error-codes.md`).
 //!
 //! Six types keep the codes apart (ENG-3.8):
 //!
-//! - [`ErrorCode`]: the codes a client may receive. Each has its class (ERR-3, ERR-3.5) and its
-//!   fixed message (ERR-1.5, ERR-1.10). Only these build an error document
-//!   ([`crate::failure::AccipiterError`]).
+//! - [`ErrorCode`]: the codes a client may receive, each with its class (ERR-3, ERR-3.5) and
+//!   fixed message (ERR-1.5, ERR-1.10). Only these build an [`crate::failure::AccipiterError`].
 //! - [`IdentityCause`]: the exact identity codes that only the audit log receives (IDN-11.4).
 //!   They have no message, and the client sees each of them as [`ErrorCode::IdnTokenInvalid`].
 //! - [`TicketCause`]: the exact causes of an invalid session ticket that only the audit log
@@ -19,8 +18,10 @@
 
 use crate::documents::error::ErrorClass;
 
+mod alarm;
 mod execution;
 
+pub use alarm::AlarmCode;
 pub use execution::{COMPILATION_CLASS, ExecutionCode, RUNTIME_CLASS, RUNTIME_MESSAGE};
 
 /// Declares [`ErrorCode`] from one line per code: variant, text, class and fixed message.
@@ -167,6 +168,12 @@ client_codes! {
         "The model registration request is invalid.";
     RcpNotFound => "ACC_RCP_NOT_FOUND", NotFound,
         "The receipt does not exist.";
+    RcpMalformed => "ACC_RCP_MALFORMED", InvalidRequest,
+        "The receipt or the request about receipts is malformed.";
+    RcpRegenerationMismatch => "ACC_RCP_REGENERATION_MISMATCH", Internal,
+        "The receipt detail could not be regenerated faithfully.";
+    RcpRegenerationUnavailable => "ACC_RCP_REGENERATION_UNAVAILABLE", Unavailable,
+        "The receipt detail cannot be regenerated now. Try again later.";
     RecRequestNotFound => "ACC_REC_REQUEST_NOT_FOUND", NotFound,
         "The request does not exist.";
     RecSessionConflict => "ACC_REC_SESSION_CONFLICT", InvalidRequest,
@@ -352,48 +359,4 @@ startup_codes! {
         "The version of the data store engine is not supported.";
     IdnTrustBundleInvalid => "ACC_IDN_TRUST_BUNDLE_INVALID",
         "The file of trusted authorities is not valid.";
-}
-
-/// A code that raises an alarm (class "Alarm" of the registry, OPS-5.7), with its fixed message
-/// (ERR-1.10). It never reaches a client: the client sees the code of what fails afterwards, such
-/// as [`ErrorCode::AudUnavailable`] once sealing is too late (AUD-7.4).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum AlarmCode {
-    /// `ACC_AUD_INTEGRITY_BROKEN`: also the `code` of a broken verification (AUD-8.3a).
-    AudIntegrityBroken,
-    /// `ACC_AUD_SEAL_DELAYED`: Sealing of the audit log is delayed.
-    AudSealDelayed,
-}
-
-impl AlarmCode {
-    /// Every code, in the order of the registry.
-    pub const ALL: &'static [Self] = &[Self::AudIntegrityBroken, Self::AudSealDelayed];
-
-    /// The text of the code, as the registry writes it.
-    #[must_use]
-    pub const fn text(self) -> &'static str {
-        match self {
-            Self::AudIntegrityBroken => "ACC_AUD_INTEGRITY_BROKEN",
-            Self::AudSealDelayed => "ACC_AUD_SEAL_DELAYED",
-        }
-    }
-
-    /// The fixed English message of the code (ERR-1.5, ERR-1.10).
-    #[must_use]
-    pub const fn message(self) -> &'static str {
-        match self {
-            Self::AudIntegrityBroken => "The audit log failed its integrity check.",
-            Self::AudSealDelayed => "Sealing of the audit log is delayed.",
-        }
-    }
-
-    /// The type of the alarm it raises, from the closed list of ADM-6.3, as the label `type`
-    /// of `accipiter_alarms_total` carries it (OPS-5.7).
-    #[must_use]
-    pub const fn alarm_type(self) -> &'static str {
-        match self {
-            Self::AudIntegrityBroken => "audit_integrity_broken",
-            Self::AudSealDelayed => "audit_seal_delayed",
-        }
-    }
 }

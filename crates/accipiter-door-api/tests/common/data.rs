@@ -9,16 +9,19 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use accipiter_contracts::{RequestId, SignedReceipt};
+use accipiter_contracts::{RequestId, SignedReceipt, SignedSessionSummary};
 use accipiter_core::RequestStatus;
 use accipiter_core::interfaces::{
     ActiveModel, ActiveModelState, ActiveModels, AuditError, AuditEvent, AuditTrail, ByteSize,
     ColumnMeaning, CompileFailure, CompileRequest, CompiledPlan, Compiler, ConcurrencySlot,
     CurrentPublication, Execution, ExecutionFailure, ExecutionLimits, Executor, FingerprintFailure,
-    KeptReceipts, KeySetFailure, LimitRejection, LimitedUser, ModelRegistryError, ModelVersion,
+    KeySetFailure, LimitRejection, LimitedUser, ModelRegistryError, ModelVersion, PlanDetail,
     PlanDocument, PlanFacts, PlanLimits, PortFuture, PublicationState, ReceiptFacts,
-    ReceiptFailure, ReceiptIssuer, ReceiptOwner, RecordPosition, RequestLimits, ResultColumn,
-    ResultFingerprinter, StoreError,
+    ReceiptFailure, ReceiptIssuer, RecordPosition, RequestLimits, ResultColumn,
+    ResultFingerprinter, SessionSummaryFacts, StoreError,
+};
+use accipiter_core::interfaces::{
+    AuditLink, InvalidReceipt, KeyStanding, ReceiptCheck, ValidReceipt, VerifyFailure, VerifyNotice,
 };
 use accipiter_core::interfaces::{
     CancelledBy, FoundStatus, Ownership, ReadinessProbe, RequestOwner, RequestStatuses,
@@ -27,6 +30,7 @@ use accipiter_core::{Clock, DataComponents, UtcTimestamp};
 use arrow::array::{Array, Int64Array, RecordBatch};
 use arrow::datatypes::{DataType, Field, Schema};
 
+use super::kept::MemoryReceipts;
 use super::sessions::{TestSessions, publication};
 
 /// A batch of the column `n`.
@@ -214,6 +218,18 @@ impl Compiler for TestCompiler {
             },
         })
     }
+
+    fn producer(&self) -> Option<String> {
+        Some("compiler 1.0.0".to_owned())
+    }
+
+    fn detail(
+        &self,
+        _request: &CompileRequest<'_>,
+        _plan: &CompiledPlan,
+    ) -> Result<PlanDetail, CompileFailure> {
+        Ok(super::history::plan_detail())
+    }
 }
 
 /// An audit log in memory.
@@ -275,6 +291,8 @@ pub const TEST_KID: &str = "test-receipt-key";
 pub struct TestReceipts {
     pub signed: AtomicBool,
     pub unavailable: AtomicBool,
+    /// The payload of each kept receipt, by its compact form.
+    pub payloads: Mutex<Vec<(String, serde_json::Map<String, serde_json::Value>)>>,
 }
 
 impl TestReceipts {
@@ -305,6 +323,20 @@ impl ReceiptIssuer for TestReceipts {
         Box::pin(async move { Ok(SignedReceipt::try_from(receipt).unwrap()) })
     }
 
+    /// A summary that names the session and its receipts, in their order.
+    fn summarize<'a>(
+        &'a self,
+        facts: &'a SessionSummaryFacts,
+    ) -> PortFuture<'a, Result<SignedSessionSummary, ReceiptFailure>> {
+        let receipts: Vec<&str> = facts.receipts.iter().map(SignedReceipt::as_str).collect();
+        let summary = format!(
+            "summary.{}.{}",
+            facts.session_id.as_str(),
+            receipts.join(",")
+        );
+        Box::pin(async move { Ok(SignedSessionSummary::try_from(summary).unwrap()) })
+    }
+
     fn key_set(&self) -> PortFuture<'_, Result<String, KeySetFailure>> {
         let outcome = if self.unavailable.load(Ordering::SeqCst) {
             Err(KeySetFailure::Storage(StoreError::Unavailable))
@@ -313,45 +345,54 @@ impl ReceiptIssuer for TestReceipts {
         };
         Box::pin(async move { outcome })
     }
-}
 
-/// The kept receipts, in memory; a test can make the store unavailable.
-#[derive(Default)]
-pub struct MemoryReceipts {
-    pub kept: Mutex<BTreeMap<RequestId, (ReceiptOwner, SignedReceipt)>>,
-    pub unavailable: AtomicBool,
-}
-
-impl KeptReceipts for MemoryReceipts {
-    fn keep<'a>(
+    /// `in-force.x.y` is valid and signed by a key in force, `revoked-later.x.y` by a key revoked
+    /// after its delivery; any other three parts have a bad signature, and anything else is
+    /// malformed.
+    fn verify<'a>(
         &'a self,
-        request_id: RequestId,
-        owner: &'a ReceiptOwner,
-        receipt: &'a SignedReceipt,
-    ) -> PortFuture<'a, Result<(), StoreError>> {
-        let outcome = if self.unavailable.load(Ordering::SeqCst) {
-            Err(StoreError::Unavailable)
-        } else {
-            let mut kept = self.kept.lock().unwrap();
-            kept.insert(request_id, (owner.clone(), receipt.clone()));
-            Ok(())
+        receipt: &'a str,
+    ) -> PortFuture<'a, Result<ReceiptCheck, VerifyFailure>> {
+        let valid = |standing| {
+            ReceiptCheck::Valid(ValidReceipt {
+                receipt_id: TEST_RECEIPT_ID.to_owned(),
+                kid: TEST_KID.to_owned(),
+                standing,
+                audit_link: test_audit_link(),
+                notices: vec![VerifyNotice::RepeatUnavailable],
+            })
+        };
+        let outcome = match receipt.split('.').collect::<Vec<_>>().as_slice() {
+            ["in-force", _, _] => Ok(valid(KeyStanding::InForce)),
+            ["revoked-later", _, _] => Ok(valid(KeyStanding::RevokedLater)),
+            [_, _, _] => Ok(ReceiptCheck::Invalid(InvalidReceipt::BadSignature)),
+            _ => Err(VerifyFailure::Malformed),
         };
         Box::pin(async move { outcome })
     }
 
-    fn find<'a>(
-        &'a self,
-        request_id: RequestId,
-        owner: &'a ReceiptOwner,
-    ) -> PortFuture<'a, Result<Option<SignedReceipt>, StoreError>> {
-        let found = self
-            .kept
+    fn payload(
+        &self,
+        receipt: &SignedReceipt,
+    ) -> Option<serde_json::Map<String, serde_json::Value>> {
+        self.payloads
             .lock()
             .unwrap()
-            .get(&request_id)
-            .filter(|(kept_owner, _)| kept_owner == owner)
-            .map(|(_, receipt)| receipt.clone());
-        Box::pin(async move { Ok(found) })
+            .iter()
+            .find(|(kept, _)| kept == receipt.as_str())
+            .map(|(_, payload)| payload.clone())
+    }
+}
+
+/// The `receipt_id` of the receipts [`TestReceipts`] finds valid.
+pub const TEST_RECEIPT_ID: &str = "0193a1b2-7c3d-7e4f-8a5b-6c7d8e9f0a1b";
+
+/// The `audit_link` of the receipts [`TestReceipts`] finds valid.
+pub fn test_audit_link() -> AuditLink {
+    AuditLink {
+        chain_id: "0193a1b0-1111-7222-8333-444455556666".to_owned(),
+        seq: std::num::NonZeroU64::MIN,
+        hash: format!("sha256:{}", "ab".repeat(32)),
     }
 }
 
@@ -440,6 +481,7 @@ pub struct Data {
     pub dependency: Arc<TestDependency>,
     pub sessions: Arc<TestSessions>,
     pub reads: Arc<Reads>,
+    pub history: Arc<super::history::TestHistory>,
 }
 
 /// The one dependency of readiness of the test door; a test can make it unavailable (API-9.2).
@@ -482,6 +524,7 @@ impl Data {
             dependency: Arc::new(TestDependency(AtomicBool::new(true))),
             sessions: Arc::new(TestSessions::default()),
             reads: reads.clone(),
+            history: Arc::new(super::history::TestHistory::default()),
         };
         let publication = PublicationState::Adopted(publication());
         let components = DataComponents {
@@ -496,6 +539,7 @@ impl Data {
             audit: data.audit.clone(),
             audit_reader: data.reader.clone(),
             kept_receipts: data.kept.clone(),
+            regeneration: super::history::regeneration(&data.history),
             statuses: data.statuses.clone(),
             sessions: data.sessions.clone(),
             business_time_zone: "UTC".to_owned(),

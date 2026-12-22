@@ -1,4 +1,4 @@
-//! Build and sign receipts; the result fingerprint. Verification arrives in 0.6.0.
+//! Build, sign and verify receipts; the result fingerprint.
 //!
 //! - [`fingerprint`]: the result fingerprint `acc-fp1` (RCP-3).
 //! - [`user_receipt`]: the user-level receipt of a result (RCP-1, RCP-2), from
@@ -8,14 +8,18 @@
 //!   record no receipt is signed and no result may be delivered (RCP-4.7).
 //! - [`ReceiptComponent`]: the receipt component of the request path, over Arrow batches
 //!   (REC-11.4, RCP-1.1).
-//! - [`receipt_key_set`]: the JWKS document of every key that has signed (RCP-4.3, RCP-4.4).
-//!
-//! This crate does not yet verify a receipt: `receipt verify` arrives in 0.6.0, and until then
-//! `accipiter` reports it as not yet available.
+//! - [`receipt_key_set`]: the JWKS document of every key that has signed, with the revocations
+//!   of [`record_revocations`] (RCP-4.3, RCP-4.4, RCP-4.6a).
+//! - [`verify_receipt`]: a receipt checked against the published keys ([`PublishedKeys`]), as
+//!   Verify and `accipiter receipt verify` do (RCP-6.2a, RCP-6.3a), and
+//!   [`stream_has_fingerprint`]: the fingerprint of a result saved as an Arrow IPC stream.
+//! - The session summary (RCP-6.8a): signed by [`ReceiptComponent`] with the receipt key, as a
+//!   JWS of type [`SESSION_SUMMARY_TYPE`].
 
 #![forbid(unsafe_code)]
 
 mod arrow_rows;
+mod arrow_stream;
 mod error;
 pub mod fingerprint;
 mod issuer;
@@ -23,17 +27,25 @@ mod jws;
 mod key;
 mod key_set;
 mod logical_type_document;
+mod published;
+mod revocation;
+mod session_summary;
 mod signer;
 mod time;
 mod user_receipt;
+mod verification;
 
+pub use arrow_stream::{StreamUnreadable, stream_has_fingerprint};
 pub use error::ReceiptError;
 pub use issuer::ReceiptComponent;
-pub use jws::{ALGORITHM, RECEIPT_TYPE};
+pub use jws::{ALGORITHM, RECEIPT_TYPE, SESSION_SUMMARY_TYPE};
 pub use key::{KeyRejected, ReceiptKey};
-pub use key_set::receipt_key_set;
+pub use key_set::{receipt_key_form, receipt_key_set};
+pub use published::PublishedKeys;
+pub use revocation::{Revocation, is_thumbprint, record_revocations};
 pub use signer::ReceiptSigner;
 pub use user_receipt::{
     ColumnMeaning, EngineVersion, PERMISSIONS_NOTICE, Publication, ReceiptInputs, ReceiptSession,
     StartRecord, TableRead, data_versions_hash, user_receipt,
 };
+pub use verification::{CompactReceipt, VerifiedReceipt, verify_receipt};

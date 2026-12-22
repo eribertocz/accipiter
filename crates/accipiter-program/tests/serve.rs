@@ -9,7 +9,7 @@ use std::net::TcpListener;
 
 use common::{
     BUSINESS_TIME_ZONE, GENERAL_LIMITS, MERGUS_CATALOG, Run, SECRETS_DIRECTORY, STARTUP_TABLES,
-    Scratch, installed, run_program,
+    Scratch, installed, messages_of, run_program,
 };
 
 const WARNING: &str = "WARNING: development mode: the test issuer accepts tokens from POST /dev/token; never use it in production\n";
@@ -51,7 +51,7 @@ fn serve_installed(name: &str, identity: &str, tls: &str, with_worker: bool) -> 
 #[test]
 fn ops_1_1_serve_refuses_to_start_without_the_worker_binary_beside_it() {
     let result = serve_installed("no-worker", "dev_issuer = true\n", "", false);
-    assert_eq!(result.stdout, WORKER_MISSING);
+    assert_eq!(messages_of(&result.stdout), WORKER_MISSING);
     assert_eq!(result.stderr, "");
     assert_eq!(result.status, 1);
 }
@@ -59,8 +59,8 @@ fn ops_1_1_serve_refuses_to_start_without_the_worker_binary_beside_it() {
 #[test]
 fn idn_12_4_every_start_in_development_mode_writes_the_warning_on_standard_error() {
     let result = serve_installed("warning", "dev_issuer = true\n", "", true);
-    assert_eq!(result.stderr, WARNING);
-    assert_eq!(result.stdout, STORAGE_UNAVAILABLE);
+    assert_eq!(messages_of(&result.stderr), WARNING);
+    assert_eq!(messages_of(&result.stdout), STORAGE_UNAVAILABLE);
     assert_eq!(result.status, 1);
 }
 
@@ -69,7 +69,7 @@ fn idn_12_4_outside_development_mode_no_warning_is_written() {
     let upstream = "[doors.api.tls]\nmode = \"upstream\"\n";
     let result = serve_installed("no-warning", "", upstream, true);
     assert_eq!(result.stderr, "");
-    assert_eq!(result.stdout, STORAGE_UNAVAILABLE);
+    assert_eq!(messages_of(&result.stdout), STORAGE_UNAVAILABLE);
     assert_eq!(result.status, 1);
 }
 

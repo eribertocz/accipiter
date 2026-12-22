@@ -8,9 +8,12 @@
 //! same locations, which detaches and attaches again; otherwise a free process, replaced by one
 //! prepared for the locations of the publication.
 
+mod stop;
+
 use std::collections::BTreeSet;
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 use accipiter_contracts::telemetry::METRIC_TARGET;
@@ -25,7 +28,7 @@ use crate::failure::{ExecutionError, ExecutorStartFailure};
 use crate::messages::{QueryFailure, StartOrder};
 use crate::meter::Meter;
 use crate::preparation::{LaneResources, Preparation};
-use crate::process::{RunFailure, StartFailure, WorkerProcess};
+use crate::process::{Grace, RunFailure, StartFailure, WorkerProcess};
 use crate::request::{ExecutionRequest, conformed, prepare};
 use crate::settings::Recycling;
 
@@ -79,6 +82,7 @@ pub struct WorkerPool {
     clock: Arc<dyn Clock>,
     slots: Mutex<Vec<Slot>>,
     freed: Condvar,
+    stopping: AtomicBool,
 }
 
 impl std::fmt::Debug for WorkerPool {
@@ -145,6 +149,7 @@ impl WorkerPool {
             clock,
             slots: Mutex::new(Vec::new()),
             freed: Condvar::new(),
+            stopping: AtomicBool::new(false),
         };
         for slot in &mut slots {
             let order = StartOrder {
@@ -206,7 +211,11 @@ impl WorkerPool {
         };
         let mut meter = Meter::start(self.clock.as_ref(), request.limits, request.cancellation);
         let mut typed = |batch: RecordBatch| conformed(&batch, &schema).map(&mut *deliver);
-        let outcome = process.run(&query, &mut meter, self.cancel_grace, &mut typed);
+        let grace = Grace {
+            period: self.cancel_grace,
+            stopping: &self.stopping,
+        };
+        let outcome = process.run(&query, &mut meter, grace, &mut typed);
         let kept = self.after(index, process, &outcome);
         self.give_back(index, kept, Some(publication));
         outcome.map_err(|failure| match failure {
@@ -291,11 +300,15 @@ impl WorkerPool {
             slot.publication = publication.map(str::to_owned);
         }
         drop(slots);
-        self.freed.notify_one();
+        self.freed.notify_all();
     }
 
-    /// Starts a new process for the slot `index`, or `None` when it does not start.
+    /// Starts a new process for the slot `index`, or `None` when it does not start or the pool
+    /// stops.
     fn launch(&self, index: usize) -> Option<WorkerProcess> {
+        if self.stopping.load(Ordering::Acquire) {
+            return None;
+        }
         let preparation = self.lock().get(index)?.preparation.clone();
         let order = StartOrder {
             expected_engine_version: self.expected_engine_version.clone(),
@@ -352,13 +365,6 @@ impl ReadinessProbe for WorkerPool {
     fn is_available(&self) -> PortFuture<'_, bool> {
         let ready = self.has_ready_worker();
         Box::pin(async move { ready })
-    }
-}
-
-impl Drop for WorkerPool {
-    fn drop(&mut self) {
-        let slots = std::mem::take(&mut *self.lock());
-        stop_all(slots);
     }
 }
 

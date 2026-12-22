@@ -10,7 +10,7 @@ use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_contracts::failure::AccipiterError;
 use accipiter_core::{
     AdminReceived, AuthenticationFailure, Identity, PresentedToken, QueryPath, Received, RequestId,
-    RequestPath, SessionReceived,
+    RequestPath, Scope, SessionReceived,
 };
 use axum::http::header::ALLOW;
 use axum::http::{HeaderMap, HeaderValue};
@@ -172,9 +172,14 @@ impl<'a> Caller<'a> {
                 .require_admin_scopes(received, identity, route.scopes())
                 .await
                 .is_ok(),
-            Self::Other(path) => path
-                .require_scopes(&request_id, identity, route.scopes())
-                .is_ok(),
+            Self::Other(path) => {
+                let any = ServedFunction::of(route).is_some_and(ServedFunction::accepts_any_scope);
+                let held = |scope: &Scope| identity.require_scope(*scope).is_ok();
+                (any && route.scopes().iter().any(held))
+                    || path
+                        .require_scopes(&request_id, identity, route.scopes())
+                        .is_ok()
+            }
         }
     }
 }
@@ -262,6 +267,10 @@ async fn serve(
             crate::receipt::answer(door.query, identity, request.path, request.request_id).await
         }
         (Some(ServedFunction::Description), _) => crate::description::answer(),
+        (Some(ServedFunction::VerifyReceipt), _) => {
+            let body = request.body.bytes();
+            crate::receipt_verification::answer(door.query, body, request.request_id).await
+        }
         (Some(function), Caller::Session(query, received)) => {
             let call = crate::sessions::SessionCall {
                 path: query,
@@ -276,20 +285,24 @@ async fn serve(
         (Some(function), Caller::Admin(query, received)) => {
             crate::admin_models::answer(query, received, identity, function, request.body).await
         }
-        (Some(function), _) if function.is_audit_read() => {
-            read_audit(door, request, identity, function).await
+        (Some(function), _) if function.is_audit_read() || function.is_receipt_level() => {
+            read_recorded(door, request, identity, function).await
         }
         _ => not_yet_available(route, door.running, request.request_id),
     }
 }
 
-/// The answer of a read of the audit log (AUD-8).
-async fn read_audit(
+/// The answer of a function whose read is recorded before it is delivered: a read of the audit
+/// log (AUD-2.4), a detailed level of a receipt or a comparison (RCP-6.6, RCP-6.7a).
+async fn read_recorded(
     door: &Door<'_>,
     request: &ProtectedRequest<'_>,
     identity: &Identity,
     function: ServedFunction,
 ) -> Response {
+    if function.is_receipt_level() {
+        return receipt_level(door, request, identity, function).await;
+    }
     let call = crate::audit_reading::ReadCall {
         path: door.query,
         identity,
@@ -299,6 +312,25 @@ async fn read_audit(
         request_id: request.request_id,
     };
     crate::audit_reading::answer(&call).await
+}
+
+/// The answer of a detailed level of a receipt or of a comparison (RCP-6.4a, RCP-6.5a,
+/// RCP-6.7a).
+async fn receipt_level(
+    door: &Door<'_>,
+    request: &ProtectedRequest<'_>,
+    identity: &Identity,
+    function: ServedFunction,
+) -> Response {
+    let call = crate::receipt_levels::LevelCall {
+        path: door.query,
+        identity,
+        function,
+        request_path: request.path,
+        body: request.body.bytes(),
+        request_id: request.request_id,
+    };
+    crate::receipt_levels::answer(&call).await
 }
 
 /// The answer 405, with the methods of the path in `Allow` (RFC 9110, section 15.5.6).

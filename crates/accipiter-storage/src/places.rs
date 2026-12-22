@@ -26,6 +26,7 @@
 
 mod cap;
 mod content_tag;
+mod copy;
 mod declaration;
 mod error;
 mod expiry;
@@ -42,6 +43,7 @@ mod work;
 
 pub use accipiter_ports::{ConditionalWrite, ObjectEntry, ObjectKey, StoredObject, Version};
 pub use cap::{Fill, MaxBytes};
+pub use copy::open_place_copy;
 pub use declaration::{
     BucketName, DeclarationFault, LocalDeclaration, PlaceDeclaration, PlaceKind, PlaceLocation,
     S3Endpoint, StorageDeclaration, Transport, local_path_from_url,
@@ -49,6 +51,7 @@ pub use declaration::{
 pub use error::{Shared, StorageCode, StorageError};
 pub use expiry::ExpiryPlace;
 pub use interface::ObjectPlace;
+pub(crate) use local::read_from_directory;
 pub use open::{Places, open_place};
 pub use place::Place;
 pub use probe::{PROBE_PREFIX, probe_conditional_writes};

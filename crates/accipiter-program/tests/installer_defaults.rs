@@ -1,0 +1,129 @@
+//! A configuration that holds only the keys an installer writes, run by the real binary: every
+//! other key takes its default (ADM-10.12), and the Mergus catalog is a local directory or absent
+//! (ADM-10.13).
+
+#[cfg(test)]
+mod common;
+
+use std::net::TcpStream;
+
+use common::installation::{Installation, text_of};
+use common::messages_of;
+use common::served::{Ended, Served};
+
+const CHECK: [&str; 3] = ["check", "--config", "accipiter.toml"];
+
+/// What `check` prints for `installation`.
+#[cfg(test)]
+fn check(installation: &Installation) -> String {
+    installation.run(&CHECK).stdout
+}
+
+/// The report of the one problem `message` of `rule` on `key`.
+#[cfg(test)]
+fn problem(key: &str, message: &str, rule: &str) -> String {
+    format!("accipiter.toml: {key}: {message} ({rule})\nACC_ADM_CONFIG_INVALID\n")
+}
+
+/// Starts `installation`, sees that `/readyz` answers 200, and stops it.
+#[cfg(test)]
+fn ready_then_stopped(installation: &Installation) -> Ended {
+    let served = Served::start(installation);
+    let probe = installation.run(&["probe", "--config", "accipiter.toml"]);
+    assert_eq!(probe.status, 0, "it is ready");
+    let ended = served.stop();
+    assert_eq!(ended.status, Some(0), "{}", ended.stderr);
+    ended
+}
+
+#[test]
+fn adm_10_12_only_the_keys_of_an_installer_start_a_ready_replica() {
+    let mut installation = Installation::minimal("defaults");
+    assert_eq!(check(&installation), "ok\n");
+    let ended = ready_then_stopped(&installation);
+    let named = "default values: business_time_zone = \"UTC\", audit.retention_days = 1825";
+    assert_eq!(
+        messages_of(&ended.stdout),
+        format!("{named}\nstarted\nstopping\nstopped\n")
+    );
+    let zone = "business_time_zone = \"America/La_Paz\"\n";
+    installation.configuration.insert_str(0, zone);
+    installation.change("[audit]\n", "[audit]\nretention_days = 90\n");
+    let ended = ready_then_stopped(&installation);
+    assert_eq!(messages_of(&ended.stdout), "started\nstopping\nstopped\n");
+}
+
+#[test]
+fn adm_10_12_case_17a_listen_without_enabled_keeps_the_door_off() {
+    let mut installation = Installation::new("listen-without-enabled");
+    let address = installation.address;
+    let pair = format!(
+        "enabled = true\nlisten_address = \"{}\"\nlisten_port = {}\n",
+        address.ip(),
+        address.port()
+    );
+    installation.change(&pair, &format!("listen = \"{address}\"\n"));
+    assert_eq!(check(&installation), "ok\n");
+    let served = Served::start(&installation);
+    assert!(TcpStream::connect(address).is_err(), "the door is off");
+    let ended = served.stop();
+    assert_eq!(ended.status, Some(0), "{}", ended.stderr);
+    installation.change("listen = ", "enabled = true\nlisten = ");
+    let served = Served::start(&installation);
+    assert!(TcpStream::connect(address).is_ok(), "the key turns it on");
+    assert_eq!(served.stop().status, Some(0));
+}
+
+#[test]
+fn adm_10_12_a_key_that_is_present_keeps_its_rules() {
+    let mut installation = Installation::minimal("defaults-present");
+    let limits = "[limits.defaults]\nmax_rows = 0\n";
+    installation.configuration.push_str(limits);
+    installation.configure();
+    let expected = problem("limits.defaults.max_rows", "value not allowed", "ADM-2.3");
+    assert_eq!(check(&installation), expected);
+    installation.change(limits, "");
+    let key = format!(
+        "private_key = {{ file = \"{}\" }}\n",
+        text_of(&installation.secret_file("tls"))
+    );
+    installation.change(&key, "");
+    let expected = problem("doors.api.tls.mode", "required", "ADM-2.9");
+    assert_eq!(check(&installation), expected);
+}
+
+#[test]
+fn adm_10_13_the_catalog_is_a_local_directory_without_credentials() {
+    let mut installation = Installation::minimal("local-catalog");
+    let root = text_of(installation.root());
+    let address = format!("file:///{}/catalog", root.trim_start_matches('/'));
+    let mut url = format!("{root}/catalog");
+    let section = format!("[mergus]\ncatalog_url = \"{url}\"\n");
+    installation.configuration.push_str(&section);
+    installation.configure();
+    assert_eq!(check(&installation), "ok\n");
+    // The directory is missing: a catalog that does not answer.
+    ready_then_stopped(&installation);
+    installation.change(&format!("\"{url}\""), &format!("\"{address}\""));
+    url = address;
+    assert_eq!(check(&installation), "ok\n");
+    let credentials = format!(
+        "credentials = {{ file = \"{}\" }}\n",
+        text_of(&installation.secret_file("mergus"))
+    );
+    installation.configuration.push_str(&credentials);
+    installation.configure();
+    let expected = problem("mergus.credentials", "value not allowed", "ADM-2.3");
+    assert_eq!(check(&installation), expected);
+    installation.change(&credentials, "");
+    installation.change(&url, "s3://mergus-catalog");
+    let report = check(&installation);
+    for key in [
+        "mergus.credentials",
+        "storage.s3.endpoint",
+        "storage.s3.region",
+    ] {
+        let line = format!("accipiter.toml: {key}: required (ADM-2.9)\n");
+        assert!(report.contains(&line), "{report}");
+    }
+}

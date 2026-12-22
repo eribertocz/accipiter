@@ -5,6 +5,9 @@
     reason = "each test binary uses only a part of the shared helpers"
 )]
 
+pub mod installation;
+pub mod served;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -79,7 +82,7 @@ pub fn run_with(directory: &Path, arguments: &[&str], environment: &[(&str, &str
     )
 }
 
-/// A copy of the `accipiter` binary in the directory `bin` of `directory`, with an
+/// The `accipiter` binary in the directory `bin` of `directory`, with an
 /// `accipiter-worker` file beside it when `with_worker`, as a release archive installs them
 /// (OPS-1.1).
 pub fn installed(directory: &Path, with_worker: bool) -> PathBuf {
@@ -87,12 +90,20 @@ pub fn installed(directory: &Path, with_worker: bool) -> PathBuf {
     std::fs::create_dir_all(&bin).expect("the bin directory is created");
     let suffix = std::env::consts::EXE_SUFFIX;
     let program = bin.join(format!("accipiter{suffix}"));
-    copy_executable(Path::new(env!("CARGO_BIN_EXE_accipiter")), &program);
+    install_executable(Path::new(env!("CARGO_BIN_EXE_accipiter")), &program);
     if with_worker {
         let worker = bin.join(format!("accipiter-worker{suffix}"));
         std::fs::write(&worker, b"").expect("the worker file is written");
     }
     program
+}
+
+/// Installs the executable `source` as `destination`: a second name of the same file, since the
+/// binaries of a debug build are large, or a copy when the two are on different file systems.
+pub fn install_executable(source: &Path, destination: &Path) {
+    if std::fs::hard_link(source, destination).is_err() {
+        copy_executable(source, destination);
+    }
 }
 
 /// Copy the executable `source` to `destination`, so that `destination` can run at once.
@@ -152,6 +163,34 @@ pub fn run_program(
             .code()
             .expect("the binary exits with a status"),
     }
+}
+
+/// The objects of `stream`, a stream of `serve`, each with the three members every line has
+/// (ADM-10.4).
+pub fn lines(stream: &str) -> Vec<serde_json::Value> {
+    let lines: Vec<serde_json::Value> = stream
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap_or_else(|_| panic!("not JSON: {line}")))
+        .collect();
+    for line in &lines {
+        let timestamp = line["timestamp"].as_str().expect("it has its time");
+        assert!(timestamp.ends_with('Z'), "{line}");
+        assert!(accipiter_core::parse_instant(timestamp).is_some(), "{line}");
+        let level = line["level"].as_str().expect("it has its level");
+        assert!(["error", "warn", "info", "debug", "trace"].contains(&level));
+        assert!(line["message"].is_string(), "{line}");
+    }
+    lines
+}
+
+/// The messages of the lines of `stream`, a stream of `serve`, one per line (ADM-10.4).
+pub fn messages_of(stream: &str) -> String {
+    let mut messages = String::new();
+    for line in lines(stream) {
+        messages.push_str(line["message"].as_str().unwrap_or_default());
+        messages.push('\n');
+    }
+    messages
 }
 
 /// A fresh, empty directory that is removed when dropped.
@@ -230,14 +269,14 @@ impl Scratch {
 }
 
 #[cfg(unix)]
-fn restrict(path: &Path, mode: u32) {
+pub fn restrict(path: &Path, mode: u32) {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
         .expect("the permissions are set");
 }
 
 #[cfg(not(unix))]
-fn restrict(_path: &Path, _mode: u32) {}
+pub fn restrict(_path: &Path, _mode: u32) {}
 
 impl Drop for Scratch {
     fn drop(&mut self) {
@@ -332,4 +371,61 @@ pub fn audit_reader(
         places.seals(),
         std::sync::Arc::new(NoAuditAlarms),
     ))
+}
+
+/// No publication was adopted through the list of adoptions: these tests offer one directly.
+pub struct NoAdoptions;
+
+impl accipiter_core::interfaces::AdoptedPublications for NoAdoptions {
+    fn by_manifest_id<'a>(
+        &'a self,
+        _manifest_id: &'a accipiter_core::interfaces::ManifestId,
+    ) -> accipiter_core::interfaces::PortFuture<
+        'a,
+        Result<
+            Option<accipiter_core::interfaces::ListedPublication>,
+            accipiter_core::interfaces::AdoptionLookupError,
+        >,
+    > {
+        Box::pin(async { Ok(None) })
+    }
+
+    fn by_instant(
+        &self,
+        _at: accipiter_core::UtcTimestamp,
+    ) -> accipiter_core::interfaces::PortFuture<
+        '_,
+        Result<
+            Option<accipiter_core::interfaces::ListedPublication>,
+            accipiter_core::interfaces::AdoptionLookupError,
+        >,
+    > {
+        Box::pin(async { Ok(None) })
+    }
+}
+
+/// What the detailed levels of a receipt read over `places` (RCP-5.2a): the audit log, the
+/// model versions `model_versions`, and no list of adoptions.
+pub fn regeneration(
+    places: &'static accipiter_storage::places::Places,
+    model_versions: std::sync::Arc<dyn accipiter_core::interfaces::ModelVersions>,
+) -> accipiter_core::Regeneration {
+    let reader = accipiter_audit::AuditReading::new(
+        places.durable(),
+        places.seals(),
+        std::sync::Arc::new(NoAuditAlarms),
+    );
+    accipiter_core::Regeneration {
+        history: std::sync::Arc::new(reader.with_sealing(sealing())),
+        model_versions,
+        adoptions: std::sync::Arc::new(NoAdoptions),
+    }
+}
+
+/// What the audit log of these tests seals with: the invented master key `[0x5a; 32]`.
+pub fn sealing() -> accipiter_audit::Sealing {
+    accipiter_audit::Sealing::new(
+        accipiter_audit::MasterKey::new([0x5a; 32]),
+        std::sync::Arc::new(accipiter_core::SystemRandomness::new()),
+    )
 }

@@ -17,7 +17,7 @@ use super::key::SealKey;
 use crate::chain::sha256_reference;
 
 /// The first segment of the keys of the public seal keys (AUD-8.3b).
-const PREFIX: &str = "seal-keys";
+pub(crate) const PREFIX: &str = "seal-keys";
 /// The length of an Ed25519 public key.
 const PUBLIC_KEY_BYTES: usize = 32;
 
@@ -61,6 +61,14 @@ impl SealKeySet {
         Ok(set)
     }
 
+    /// Adds the public key of `key`, the seal signing key of an installation (ADM-10.9).
+    #[must_use]
+    pub fn with_key_of(mut self, key: &SealKey) -> Self {
+        self.keys
+            .insert(key.kid().to_owned(), key.public_key().to_vec());
+        self
+    }
+
     /// The keys of `seal-keys/` in the seals place `seals` (AUD-8.3b). A file that does not read
     /// as a key is left out: a seal signed with it fails its signature.
     ///
@@ -93,6 +101,18 @@ impl SealKeySet {
                 .is_ok()
         })
     }
+}
+
+/// Whether `bytes` are the public key that the key `object` of the seals place names (AUD-8.3b).
+pub(crate) fn is_public_key(object: &ObjectKey, bytes: &[u8]) -> bool {
+    let Some((kid, _)) = serde_json::from_slice(bytes)
+        .ok()
+        .and_then(|jwk| read_jwk(&jwk))
+    else {
+        return false;
+    };
+    let digits = kid.strip_prefix("sha256:").unwrap_or(&kid);
+    object.as_str() == format!("{PREFIX}/{digits}.json")
 }
 
 /// The `kid` and the public key of the JWK `jwk`, when it is an Ed25519 key whose `kid`, if

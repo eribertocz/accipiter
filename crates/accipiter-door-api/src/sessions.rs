@@ -1,7 +1,7 @@
 //! The session routes once their caller is identified with the scope `query` or `discover`:
 //! `POST /v1/sessions`, `GET` and `DELETE /v1/sessions/current`,
-//! `GET /v1/sessions/current/news` and `POST /v1/sessions/current/renew` (SES-3 to SES-5,
-//! SES-7.2).
+//! `GET /v1/sessions/current/news`, `POST /v1/sessions/current/renew` (SES-3 to SES-5,
+//! SES-7.2) and `GET /v1/sessions/current/summary`, the signed summary of a session (RCP-6.8a).
 //!
 //! The door reads the body (SES-3.10, SES-5.4) and the header `Accipiter-Session`, which the
 //! routes under `/v1/sessions/current` read the ticket from (SES-5.7, API-2.3); the core answers
@@ -24,8 +24,11 @@ use crate::served::ServedFunction;
 /// The header of the session ticket (API-2.3).
 pub(crate) const ACCIPITER_SESSION: HeaderName = HeaderName::from_static("accipiter-session");
 
-/// The media type of every answer with a body.
+/// The media type of every answer with a body but the summary.
 const JSON: &str = "application/json";
+
+/// The media type of the summary, a compact JWS (RFC 7515, section 9.2.1).
+const JOSE: &str = "application/jose";
 
 /// The ticket of `Accipiter-Session`: none without the header, the ticket of one header, and a
 /// malformed request for a repeated header (API-2.3a). An empty header carries no ticket.
@@ -88,12 +91,16 @@ pub(crate) async fn answer(call: &SessionCall<'_>) -> Response {
         },
         Ok(SessionReply::News(news)) => respond(&news_value(&news)),
         Ok(SessionReply::Closed) => bare(StatusCode::NO_CONTENT),
+        Ok(SessionReply::Summary(summary)) => {
+            with_body(StatusCode::OK, JOSE, summary.as_str().as_bytes().to_vec())
+        }
+        Ok(SessionReply::SummaryAccepted) => internal(),
         Err(document) => document_response(&document),
     }
 }
 
-/// The function of `function` with what its body carries (SES-3.10, SES-5.4); describe, news
-/// and close take no body.
+/// The function of `function` with what its body carries (SES-3.10, SES-5.4); describe, news,
+/// close and the summary take no body.
 fn operation(
     function: ServedFunction,
     body: RequestBody<'_>,
@@ -109,6 +116,7 @@ fn operation(
         }
         ServedFunction::SessionNews => SessionOperation::News,
         ServedFunction::CloseSession => SessionOperation::Close,
+        ServedFunction::SessionSummary => SessionOperation::Summary,
         _ => SessionOperation::Describe,
     })
 }

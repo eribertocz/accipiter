@@ -1,15 +1,23 @@
 //! The interface of the receipt component: the result fingerprint while the batches pass,
 //! the signed receipt at the end (REC-11.4, RCP-1), and the document of the public keys
-//! (RCP-4.3). Only the component holds the key (RCP-1.5).
+//! (RCP-4.3), and what it finds of a receipt presented to Verify (RCP-6.2a). Only the component
+//! holds the key (RCP-1.5).
+
+mod verification;
 
 use std::fmt;
 
 use accipiter_contracts::codes::ErrorCode;
-use accipiter_contracts::{RequestId, SignedReceipt, Timestamp, Uuid};
+use accipiter_contracts::{RequestId, SignedReceipt, SignedSessionSummary, Timestamp, Uuid};
 use arrow::array::RecordBatch;
+use serde_json::{Map, Value};
+
+pub use verification::{
+    AuditLink, InvalidReceipt, KeyStanding, ReceiptCheck, ValidReceipt, VerifyFailure, VerifyNotice,
+};
 
 use crate::{
-    ColumnMeaning, ManifestId, ModelVersion, PortFuture, PublishedTable, RecordPosition,
+    ColumnMeaning, ManifestId, ModelVersion, Pinned, PortFuture, PublishedTable, RecordPosition,
     ResultColumn, StoreError, UtcTimestamp,
 };
 
@@ -136,6 +144,17 @@ pub struct ReceiptFacts {
     pub start_record: RecordPosition,
 }
 
+/// What the summary of a session covers (RCP-6.8, RCP-6.8a).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionSummaryFacts {
+    /// The `jti` of the session ticket.
+    pub session_id: Uuid,
+    /// What the session pinned.
+    pub pinned: Pinned,
+    /// The receipts kept of the caller's requests of the session, in any order.
+    pub receipts: Vec<SignedReceipt>,
+}
+
 /// Fingerprints results, signs their receipts and publishes the public keys that verify them.
 pub trait ReceiptIssuer: Send + Sync {
     /// A fingerprint of a result with the columns `columns` (RCP-3).
@@ -158,6 +177,16 @@ pub trait ReceiptIssuer: Send + Sync {
         facts: &'a ReceiptFacts,
     ) -> PortFuture<'a, Result<SignedReceipt, ReceiptFailure>>;
 
+    /// The signed summary of the session of `facts`, dated by the injected clock (RCP-6.8a).
+    ///
+    /// # Errors
+    ///
+    /// [`ReceiptFailure`] when it cannot be signed, or a receipt of `facts` cannot be read.
+    fn summarize<'a>(
+        &'a self,
+        facts: &'a SessionSummaryFacts,
+    ) -> PortFuture<'a, Result<SignedSessionSummary, ReceiptFailure>>;
+
     /// The JWKS document of the receipt keys, current and previous, as it is published at
     /// `/.well-known/accipiter-receipt-keys` (RCP-4.3, RCP-4.4).
     ///
@@ -165,4 +194,22 @@ pub trait ReceiptIssuer: Send + Sync {
     ///
     /// [`KeySetFailure`] when the document cannot be built.
     fn key_set(&self) -> PortFuture<'_, Result<String, KeySetFailure>>;
+    /// What the receipt `receipt`, a compact JWS, is: valid or not and why, its key and whether
+    /// that key was in force for it, and the notices that apply at the current instant
+    /// (RCP-6.2a). The published keys are those of [`Self::key_set`], with their revocations
+    /// (RCP-4.6a).
+    ///
+    /// # Errors
+    ///
+    /// [`VerifyFailure::Malformed`] when `receipt` is not three base64url parts separated by `.`,
+    /// and [`VerifyFailure`] when the published keys cannot be read.
+    fn verify<'a>(
+        &'a self,
+        receipt: &'a str,
+    ) -> PortFuture<'a, Result<ReceiptCheck, VerifyFailure>>;
+
+    /// The payload of `receipt`, a receipt this component signed and the durable place kept,
+    /// as the JSON object of `contracts/receipt.md` (RCP-6.4a); `None` when it is not a compact
+    /// JWS whose payload is a JSON object.
+    fn payload(&self, receipt: &SignedReceipt) -> Option<Map<String, Value>>;
 }

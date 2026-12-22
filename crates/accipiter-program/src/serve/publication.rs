@@ -13,6 +13,7 @@
 //! `ACC_REC_NO_DATA_PUBLICATION` until a publication is adopted (REC-5.3).
 
 mod catalog;
+mod start;
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -29,6 +30,7 @@ use accipiter_session::{
 };
 
 pub use catalog::{Catalog, open_catalog};
+pub use start::adopt;
 
 /// How often the background task asks whether a read of the pointer is due. The interval of
 /// the reads themselves is measured with the injected clock (ENG-4.2).

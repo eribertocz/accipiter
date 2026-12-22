@@ -1,4 +1,5 @@
-//! Reading the command line of `accipiter` (ADM-1.4, ADM-2.4a, ADM-2.10, ADM-2.12, ADM-2.13).
+//! Reading the command line of `accipiter` (ADM-1.4, ADM-2.4a, ADM-2.10, ADM-2.12, ADM-2.13,
+//! RCP-6.3a).
 //!
 //! The arguments are read with the standard library only. An argument that is not understood is
 //! never kept, so it can never be printed (ADM-2.13).
@@ -39,31 +40,32 @@ pub enum Command {
         /// The range of `--from` and `--to`.
         range: AuditRange,
     },
-    /// A command or option this version does not offer yet (ADM-2.12).
-    NotYetAvailable(LaterCommand),
+    /// `accipiter --version` (ADM-10.1).
+    Version,
+    /// `accipiter probe`, with the configuration files in the order given (ADM-10.2).
+    Probe(Vec<PathBuf>),
+    /// `accipiter backup verify` (ADM-10.9).
+    BackupVerify {
+        /// The configuration of the installation, read for its seal signing key only.
+        config: PathBuf,
+        /// The directory that holds the copies `durable/` and `seals/`.
+        source: PathBuf,
+        /// The JSON Web Key Set of other public seal keys the operator trusts.
+        keys: Option<PathBuf>,
+    },
+    /// `accipiter receipt verify` (RCP-6.3a).
+    ReceiptVerify(ReceiptFiles),
 }
 
-/// The commands and options that arrive in a later version (ADM-2.12).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LaterCommand {
-    /// `accipiter receipt verify`.
-    ReceiptVerify,
-}
-
-impl LaterCommand {
-    /// The command as the line `ACC_NOT_YET_AVAILABLE` names it.
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::ReceiptVerify => "receipt verify",
-        }
-    }
-
-    /// The version in which the command arrives.
-    pub fn version(self) -> &'static str {
-        match self {
-            Self::ReceiptVerify => "0.6.0",
-        }
-    }
+/// The local files `receipt verify` reads (RCP-6.3a).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReceiptFiles {
+    /// `--receipt`: the compact JWS of a receipt.
+    pub receipt: PathBuf,
+    /// `--keys`: a JWKS document of the receipt keys.
+    pub keys: PathBuf,
+    /// `--result`: the result as an Arrow IPC stream, if given.
+    pub result: Option<PathBuf>,
 }
 
 /// The command that was being read when an argument was not understood (ADM-2.13).
@@ -85,8 +87,16 @@ pub enum UsageError {
     AuditVerify,
     /// The subcommand of `receipt`.
     Receipt,
+    /// An option of `receipt verify`, missing or repeated (RCP-6.3a).
+    ReceiptVerify,
     /// An option or a subcommand of `admin` (ADM-1.4).
     Admin,
+    /// An option of `probe`.
+    Probe,
+    /// The subcommand of `backup`.
+    Backup,
+    /// An option of `backup verify`, missing, repeated or invalid (ADM-10.9).
+    BackupVerify,
 }
 
 impl UsageError {
@@ -101,7 +111,11 @@ impl UsageError {
             Self::Audit => "audit",
             Self::AuditVerify => "audit verify",
             Self::Receipt => "receipt",
+            Self::ReceiptVerify => "receipt verify",
             Self::Admin => "admin",
+            Self::Probe => "probe",
+            Self::Backup => "backup",
+            Self::BackupVerify => "backup verify",
         }
     }
 }
@@ -114,7 +128,9 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, U
     };
     match command.to_str() {
         Some("check") => parse_check(arguments),
-        Some("serve") => parse_serve(arguments),
+        Some("serve") => files(arguments, UsageError::Serve).map(Command::Serve),
+        Some("probe") => files(arguments, UsageError::Probe).map(Command::Probe),
+        Some("--version") if arguments.next().is_none() => Ok(Command::Version),
         Some("admin") => admin::parse_admin(arguments),
         Some("identity") => match arguments.next() {
             Some(name) if name.to_str() == Some("explain") => parse_explain(arguments),
@@ -124,49 +140,61 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, U
             Some(name) if name.to_str() == Some("verify") => parse_audit_verify(arguments),
             _ => Err(UsageError::Audit),
         },
-        Some("receipt") => subcommand(
-            arguments,
-            "verify",
-            LaterCommand::ReceiptVerify,
-            UsageError::Receipt,
-        ),
+        Some("backup") => match arguments.next() {
+            Some(name) if name.to_str() == Some("verify") => parse_backup_verify(arguments),
+            _ => Err(UsageError::Backup),
+        },
+        Some("receipt") => match arguments.next() {
+            Some(name) if name.to_str() == Some("verify") => parse_receipt_verify(arguments),
+            _ => Err(UsageError::Receipt),
+        },
         _ => Err(UsageError::Accipiter),
     }
 }
 
-fn subcommand(
-    mut arguments: impl Iterator<Item = OsString>,
-    expected: &str,
-    later: LaterCommand,
-    error: UsageError,
-) -> Result<Command, UsageError> {
-    match arguments.next() {
-        Some(name) if name.to_str() == Some(expected) => Ok(Command::NotYetAvailable(later)),
-        _ => Err(error),
-    }
+/// Reads the options of `receipt verify`: `--receipt` and `--keys`, required, and `--result`,
+/// optional, each at most once (RCP-6.3a).
+fn parse_receipt_verify(arguments: impl Iterator<Item = OsString>) -> Result<Command, UsageError> {
+    let invalid = UsageError::ReceiptVerify;
+    let names = ["--receipt", "--keys", "--result"];
+    let [Some(receipt), Some(keys), result] = once_each(arguments, names, invalid)? else {
+        return Err(invalid);
+    };
+    Ok(Command::ReceiptVerify(ReceiptFiles {
+        receipt: PathBuf::from(receipt),
+        keys: PathBuf::from(keys),
+        result: result.map(PathBuf::from),
+    }))
 }
 
-/// Reads the options of `audit verify`: `--config`, `--keys`, `--from` and `--to`, each once
-/// and required; `--from` and `--to` are RFC 3339 instants, `--from` before `--to` (AUD-8.4a).
-fn parse_audit_verify(
+/// The values of the options `names`, each given at most once and followed by its value, in the
+/// order of `names`.
+fn once_each<const COUNT: usize>(
     mut arguments: impl Iterator<Item = OsString>,
-) -> Result<Command, UsageError> {
-    let invalid = UsageError::AuditVerify;
-    let mut values: [Option<OsString>; 4] = [None, None, None, None];
+    names: [&str; COUNT],
+    invalid: UsageError,
+) -> Result<[Option<OsString>; COUNT], UsageError> {
+    let mut values = [const { None }; COUNT];
     while let Some(argument) = arguments.next() {
-        let index = match argument.to_str() {
-            Some("--config") => 0,
-            Some("--keys") => 1,
-            Some("--from") => 2,
-            Some("--to") => 3,
-            _ => return Err(invalid),
-        };
-        let value = values.get_mut(index).ok_or(invalid)?;
+        let found = names
+            .iter()
+            .zip(values.iter_mut())
+            .find(|(name, _)| argument.to_str() == Some(**name));
+        let (_, value) = found.ok_or(invalid)?;
         if value.replace(arguments.next().ok_or(invalid)?).is_some() {
             return Err(invalid);
         }
     }
-    let [Some(config), Some(keys), Some(from), Some(to)] = values else {
+    Ok(values)
+}
+
+/// Reads the options of `audit verify`: `--config`, `--keys`, `--from` and `--to`, each once
+/// and required; `--from` and `--to` are RFC 3339 instants, `--from` before `--to` (AUD-8.4a).
+fn parse_audit_verify(arguments: impl Iterator<Item = OsString>) -> Result<Command, UsageError> {
+    let invalid = UsageError::AuditVerify;
+    let names = ["--config", "--keys", "--from", "--to"];
+    let [Some(config), Some(keys), Some(from), Some(to)] = once_each(arguments, names, invalid)?
+    else {
         return Err(invalid);
     };
     let instant = |text: OsString| text.to_str().and_then(parse_instant).ok_or(invalid);
@@ -178,16 +206,34 @@ fn parse_audit_verify(
     })
 }
 
-/// Reads the `--config <path>` options of `serve`, in the order given.
-fn parse_serve(mut arguments: impl Iterator<Item = OsString>) -> Result<Command, UsageError> {
+/// Reads the options of `backup verify`: `--config` and `--source`, required, and `--keys`, each
+/// once (ADM-10.9).
+fn parse_backup_verify(arguments: impl Iterator<Item = OsString>) -> Result<Command, UsageError> {
+    let invalid = UsageError::BackupVerify;
+    let names = ["--config", "--source", "--keys"];
+    let [Some(config), Some(source), keys] = once_each(arguments, names, invalid)? else {
+        return Err(invalid);
+    };
+    Ok(Command::BackupVerify {
+        config: PathBuf::from(config),
+        source: PathBuf::from(source),
+        keys: keys.map(PathBuf::from),
+    })
+}
+
+/// Reads the `--config <path>` options of a command that has no other, in the order given.
+fn files(
+    mut arguments: impl Iterator<Item = OsString>,
+    invalid: UsageError,
+) -> Result<Vec<PathBuf>, UsageError> {
     let mut files = Vec::new();
     while let Some(argument) = arguments.next() {
         if argument.to_str() != Some("--config") {
-            return Err(UsageError::Serve);
+            return Err(invalid);
         }
-        files.push(PathBuf::from(arguments.next().ok_or(UsageError::Serve)?));
+        files.push(PathBuf::from(arguments.next().ok_or(invalid)?));
     }
-    Ok(Command::Serve(files))
+    Ok(files)
 }
 
 /// Reads the options of `identity explain`: `--config <path>`, repeated, and one
@@ -332,6 +378,39 @@ mod tests {
         unknown.push("--force");
         assert_eq!(parse_text(&unknown), invalid);
         assert_eq!(UsageError::AuditVerify.command(), "audit verify");
+    }
+
+    #[test]
+    fn rcp_6_3a_receipt_verify_reads_receipt_and_keys_and_an_optional_result() {
+        let files = |result: Option<&str>| {
+            Ok(Command::ReceiptVerify(ReceiptFiles {
+                receipt: PathBuf::from("r.jws"),
+                keys: PathBuf::from("keys.json"),
+                result: result.map(PathBuf::from),
+            }))
+        };
+        let short = [
+            "receipt",
+            "verify",
+            "--keys",
+            "keys.json",
+            "--receipt",
+            "r.jws",
+        ];
+        assert_eq!(parse_text(&short), files(None));
+        let mut long = short.to_vec();
+        long.extend(["--result", "result.arrows"]);
+        assert_eq!(parse_text(&long), files(Some("result.arrows")));
+        let invalid = Err(UsageError::ReceiptVerify);
+        assert_eq!(parse_text(&short[..4]), invalid);
+        let mut repeated = long.clone();
+        repeated.extend(["--result", "other"]);
+        assert_eq!(parse_text(&repeated), invalid);
+        assert_eq!(parse_text(&["receipt", "verify", "--receipt"]), invalid);
+        let mut unknown = long;
+        unknown.push("--offline");
+        assert_eq!(parse_text(&unknown), invalid);
+        assert_eq!(UsageError::ReceiptVerify.command(), "receipt verify");
     }
 
     #[test]

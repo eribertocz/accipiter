@@ -24,7 +24,7 @@ use accipiter_ports::{Administrator, ModelRegistry, PersonalColumns, PublishedTa
 use accipiter_semantic::{DurableModelRegistry, SecondApprover};
 use accipiter_session::{Publication, Publications};
 use accipiter_storage::places::Places;
-use accipiter_storage::secrets::SecretsDirectory;
+use accipiter_storage::secrets::SecretReader;
 use serde_json::Value;
 
 use super::super::*;
@@ -135,7 +135,7 @@ fn prepare(model: &Path, configuration: &Configuration, state: &PublicationState
         .unwrap();
     runtime.block_on(async {
         let secrets =
-            SecretsDirectory::open(configuration.secrets_directory.as_ref().unwrap()).unwrap();
+            SecretReader::open(configuration.secrets_directory.as_ref().unwrap()).unwrap();
         let clock = Arc::new(SystemClock::new());
         let places = Places::open(&configuration.startup.storage, &secrets, clock.clone())
             .await
@@ -197,20 +197,19 @@ impl Replica {
                 .build()
                 .unwrap();
             runtime.block_on(async move {
-                let (door, sealer) = start_serving(configuration, publications, None, worker)
+                let serving = start_serving(configuration, publications, None, worker)
                     .await
                     .unwrap();
                 sender
-                    .send(door.as_ref().unwrap().local_address().unwrap())
+                    .send(serving.door.as_ref().unwrap().local_address().unwrap())
                     .unwrap();
-                let _ = until_stopped(door, async move {
-                    while !flag.load(Ordering::SeqCst) {
-                        tokio::time::sleep(Duration::from_millis(10)).await;
-                    }
-                    Ok(())
-                })
-                .await;
-                let _ = sealer.shutdown().await;
+                serving
+                    .until(async move {
+                        while !flag.load(Ordering::SeqCst) {
+                            tokio::time::sleep(Duration::from_millis(10)).await;
+                        }
+                    })
+                    .await;
             });
         });
         let address = awaited(&receiver, "the address of the started replica");

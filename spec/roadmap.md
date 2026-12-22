@@ -25,8 +25,8 @@ the gates a version must pass, what it needs from Menura and Mergus, and what 1.
 | 0.2.0 | **Full identity:** issuers, validation, ceilings, scopes, roles and attributes, RFC 9728 metadata, attack catalog, simulator, development mode; the transport of the API door, so that there is something to accept or reject. Introspection (IDN-9) comes in 0.3.0, with the secrets store its client secret needs | `behavior/identity/`, `doors/api/transport.md` | Accept or reject any request correctly |
 | 0.3.0 | **First query:** ten-stage request path, errors, basic API door (`/v1/query`), DuckDB executor with one worker process, limits per query and per user, start and end records, signed user-level receipt; registering and activating a model; one publication adopted at start-up, over live sources; object storage, secrets and observability | `architecture/` (rest), `behavior/admin/models.md` (part), `behavior/request-path.md`, `behavior/errors.md`, `executors/duckdb*.md`, `behavior/limits/basic.md`, `doors/api/` (part), `behavior/audit/records.md`, `behavior/receipt/user-receipt.md`, `behavior/receipt/result-fingerprint.md` | The first number, over test data, with its receipt |
 | 0.4.0 | **Session and real Mergus data:** tickets, adoption of publications, reads pinned by catalog (DuckLake catalogs of the Mergus manifest contract 1.3.0), `readable_until`, live tables; upgrade without stopping between consecutive versions; start-up key checks; direct TLS and bounded connections of the API door; issuer exchanges that hold only the requests that need them; the installation guide | `behavior/session/`, `executors/duckdb.md` (part), `doors/api/transport.md` (part), `behavior/identity/token-validation.md` (part), `behavior/admin/operations.md` (part), `architecture/` (part) | Read real Mergus data, all from the same moment |
-| 0.5.0 | **Full audit log:** chain, seals, encrypted sealed part, personal-data marks, reading, verification and expiry; storage places on a local directory for a single replica (decision 0111). **What a one-computer installation needs** (requests of `ornis`, #348): trusting an issuer certified by an authority of the operator; a copy of the seals outside the computer, with RFC 3161 time stamps; a record of every change of issuers and scope ceilings; verifying a backup through the audit chain; delivery under the contract C6 1.0 of `ornis`, if it is published in time (RDM-5.1) | `behavior/audit/`, `architecture/storage.md` (part) | Audit everything that happened |
-| 0.6.0 | **Full receipt:** auditor and operator levels, verify, compare, session summary, key rotation and revocation | `behavior/receipt/` | Show where every number comes from |
+| 0.5.0 | **Full audit log:** chain, seals, encrypted sealed part, personal-data marks, reading, verification and expiry; storage places on a local directory for a single replica (decision 0111). **What a one-computer installation needs** (requests of `ornis`, #348): trusting an issuer certified by an authority of the operator; a copy of the seals outside the computer, with RFC 3161 time stamps; a record of every change of issuers and scope ceilings; verifying a backup through the audit chain | `behavior/audit/`, `architecture/storage.md` (part) | Audit everything that happened |
+| 0.6.0 | **Full receipt:** auditor and operator levels, verify, compare, session summary, key rotation and revocation. **Delivery under the contract C6 1.0 of `ornis`** (#348): archives, release sheet, signatures and container image, and what an installer relies on (decision 0120) | `behavior/receipt/`, `behavior/admin/delivery.md` | Show where every number comes from |
 | 0.7.0 | **Discover:** catalog, search, what can be combined, values, search by value, freshness, news, capabilities, explain | `behavior/discover/` | Know what can be asked |
 | 0.8.0 | **Cache:** two tiers, encryption, partition by engine, withdrawn publication, purge | `behavior/cache.md` | Answer at once what was already computed |
 | 0.9.0 | **Lanes and fairness:** six lanes, process groups, fair queuing, quotas, circuit breaker, slow clients | `behavior/limits/` | Serve many without one delaying another |
@@ -35,7 +35,8 @@ the gates a version must pass, what it needs from Menura and Mergus, and what 1.
 | 0.12.0 | **Administer and repeat:** rehearsal, rollback and withdrawal of models, repeat, status, alarms, configuration reload, key rotation, maintenance and backup; moving storage places from a local directory to object storage (decision 0111); receiving the aliases of persons after a change of identity provider (request of `ornis`, #348) | `behavior/admin/` | Operate safely and audit in depth |
 | 0.13.0 | **ClickHouse:** executor, option C for the version, live tables | `executors/clickhouse.md` | Use the second data store |
 | 0.14.0 | **SQL door:** Flight SQL and ADBC | `doors/sql.md` | An analyst can query from Python |
-| 0.15.0 | **Hardening:** measured performance targets, continuous garbage requests, injected failures, coexistence of versions, full parity tests | `engineering/performance.md`, `engineering/testing.md` | Release candidate |
+| 0.15.0 | **Hardening:** measured performance targets, continuous garbage requests, injected failures, coexistence of versions, full parity tests | `engineering/performance.md`, `engineering/testing.md` | Trust it under load and failures |
+| 0.16.0 | **Total review:** the whole product reviewed in seven areas, each closed with its findings fixed and tested (RDM-3.4, decision 0121) | Every file | Release candidate |
 | **1.0.0** | Nothing new. Every gate; contracts frozen | — | **MVP** |
 
 - **RDM-2.1.** "Part" and "rest" in the specification column mean: the rules of those files the version needs. Exactly which rules is stated by the coverage scope of each version (RDM-3.2), which is the authority: every rule enters exactly one version.
@@ -69,6 +70,17 @@ the gates a version must pass, what it needs from Menura and Mergus, and what 1.
 
   The review is written in `spec/reviews/<version>.md`, inside the specification scope (FLU-5.6), so that the specification author writes it: each finding with its severity, the rule or practice it breaks, and its resolution. A finding is closed when it is fixed and tested, or when the maintainer records a decision that accepts it with its reason. A lighter review of the same headings is made before 0.5.0 and before 0.10.0, so that drift is found early; 1.0.0 is tagged only after a full review with no open finding (CIN-4.2).
 
+- **RDM-3.4.** **Total review.** 0.16.0 reviews the whole product with every function already built. It has one phase per area, in this order, and each phase has its own issues (FLU-4.3):
+  1. **Security.** Every row of the threat model and of the attack catalog, tried against the release binary; permissions, keys and dependencies.
+  2. **Unbreakable data.** Power loss, full disk, damaged files, backup and restore, upgrade and return; how the publications of Mergus are read. Nothing is lost or altered without being detected.
+  3. **Lineage.** Every number followed from the result, through its receipt, model and publication, to its source tables, with third-party tools.
+  4. **Quality of results.** Exact values and the same fingerprints on the four platforms and through every door.
+  5. **Speed.** The targets of OPS-7 measured again on the final product, and the slowest paths improved.
+  6. **Scalability.** Many users, replicas and large results at once, with fairness between them.
+  7. **Maintainability.** The engineering review of RDM-3.3, which this phase carries out, and the guides.
+
+  A phase is written in `spec/reviews/0.16.0.md` and closes as RDM-3.3 says: every finding is fixed and tested, or accepted by a recorded decision of the maintainer. A new function enters 0.16.0 only when its plan names it (RDM-8.1). Accipiter has no screens (ADM-1.6) and does not own the data store: the review covers what it gives to the applications that show it, and what it reads from Mergus.
+
 ## RDM-4 What each version leaves out
 
 - **RDM-4.1.** Before 1.0.0, a function that does not yet exist in the version answers `ACC_NOT_YET_AVAILABLE`, naming the function and the version that will add it. A function never answers partially, nor without a rule it needs.
@@ -100,7 +112,7 @@ What each version needs from them:
 | 0.3.0 | An example manifest with a `live` table of engine `duckdb` | Mergus |
 | 0.4.0 | `catalogs[]`, `freshness`, `readable_until`, pins | Mergus, first issue of its phase 0.5 |
 | 0.5.0 | Personal-data tags per column in the manifest; `dependencies` | Mergus (MG-REQ-1037); Menura |
-| 0.5.0, else 0.6.0 | Delivery contract C6 1.0 and its check `ornis-delivery` | `ornis` 0.1.0 |
+| 0.6.0 | Delivery contract C6 1.0 and its check `ornis-delivery` | `ornis` 0.1.1 (published) |
 | 0.5.0 | The comparisons of a compiled filter (menura#863, `filter_terms`), for `asked.filters` (AUD-4.11) and, in 0.6.0, the values of the technical receipt (RCP-6.5a) | Menura 1.6.0 |
 | 0.8.0 | Withdrawn-publication marker | Mergus phase 0.7 (MG-REQ-0256) |
 | 0.8.0 | Cache separation by engine, declared | Menura 1.2.0 |
@@ -145,6 +157,7 @@ What each version needs from them:
 | 1.x | Signing keys in a hardware security module or a key service (OPS-4.4) | — |
 | 1.x | Shared state server, if per-replica limits are not enough (OPS-3.4) | The maintainer's decision |
 | 1.x | mTLS | — |
+| No version yet | The Apache Ossie REST API over the registered models, off by default: first reading and validating, later writing (decision 0122) | Ossie: an official release that includes the API; for writing, also a client that needs it |
 | No version yet | Ontology questions: a question over a model's map of concepts and relationships, which Menura lowers to an ordinary query; Accipiter executes it under every existing rule and offers it through the doors (decision 0110) | The three conditions of decision 0110; the maintainer's decision |
 
 The applications that use Accipiter (Ceyx, Nucifraga, a connector for Power BI) have their own
@@ -172,18 +185,19 @@ it may ship.
 | Version | Target date |
 |---|---|
 | 0.4.0 | 2027-01-08 (freeze from 2027-01-01) |
-| 0.5.0 | 2026-12-23 (freeze on 2026-12-23; moved from 2027-02-12 on 2026-12-20, RDM-8.12) |
-| 0.6.0 | 2026-12-28 (estimate, RDM-8.12) |
-| 0.7.0 | 2027-01-02 (estimate, RDM-8.12) |
-| 0.8.0 | 2027-01-07 (estimate, RDM-8.12) |
-| 0.9.0 | 2027-01-12 (estimate, RDM-8.12) |
-| 0.10.0 | 2027-01-17 (estimate, RDM-8.12) |
-| 0.11.0 | 2027-01-22 (estimate, RDM-8.12) |
-| 0.12.0 | 2027-01-27 (estimate, RDM-8.12) |
-| 0.13.0 | 2027-02-01 (estimate, RDM-8.12) |
-| 0.14.0 | 2027-02-06 (estimate, RDM-8.12) |
-| 0.15.0 | 2027-02-11 (estimate, RDM-8.12) |
-| 1.0.0 | 2027-02-16 (estimate, RDM-8.12) |
+| 0.5.0 | 2026-12-23 (freeze on 2026-12-23; moved from 2027-02-12 on 2026-12-20, RDM-8.12); released as `v0.5.1` on 2026-12-21 |
+| 0.6.0 | 2026-12-26 (plan approved by the maintainer on 2026-12-22; freeze on 2026-12-26, RDM-8.12) |
+| 0.7.0 | 2026-12-31 (estimate, RDM-8.12) |
+| 0.8.0 | 2027-01-05 (estimate, RDM-8.12) |
+| 0.9.0 | 2027-01-10 (estimate, RDM-8.12) |
+| 0.10.0 | 2027-01-15 (estimate, RDM-8.12) |
+| 0.11.0 | 2027-01-20 (estimate, RDM-8.12) |
+| 0.12.0 | 2027-01-25 (estimate, RDM-8.12) |
+| 0.13.0 | 2027-01-30 (estimate, RDM-8.12) |
+| 0.14.0 | 2027-02-04 (estimate, RDM-8.12) |
+| 0.15.0 | 2027-02-09 (estimate, RDM-8.12) |
+| 0.16.0 | 2027-02-14 (estimate, RDM-8.12) |
+| 1.0.0 | 2027-02-19 (estimate, RDM-8.12) |
 
 ## Fields, configuration and codes
 

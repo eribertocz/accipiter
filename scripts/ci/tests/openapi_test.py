@@ -261,6 +261,44 @@ class CompatibilityTests(unittest.TestCase):
         self.head["paths"]["/v1/other"] = copy.deepcopy(self.head["paths"]["/healthz"])
         self.assertEqual(self.violations(), [])
 
+    def api_1_2_an_operation_later_than_the_released_version_may_change(self):
+        """`getThing`, since 0.4.0, may change its outputs and inputs while 0.3.0 is released."""
+        del thing(self.head)["properties"]["name"]
+        self.head["paths"]["/v1/things/{id}"]["get"]["parameters"][1]["required"] = True
+        self.assertEqual(
+            check_openapi.compatibility_violations(self.base, self.head, "0.3.0"),
+            [
+                "API-1.2: post /v1/things response 200 application/json: "
+                "output property name was removed",
+            ],
+        )
+
+    def api_1_2_an_operation_of_the_released_version_may_not_change(self):
+        """Once 0.4.0 is released, `getThing`, since 0.4.0, breaks like any other operation."""
+        self.head["paths"]["/v1/things/{id}"]["get"]["parameters"][1]["required"] = True
+        expected = ["API-1.2: get /v1/things/{id} query parameter detail is newly required"]
+        for released in ("0.4.0", "0.10.0", None):
+            self.assertEqual(
+                check_openapi.compatibility_violations(self.base, self.head, released),
+                expected,
+                released,
+            )
+
+    def api_1_2_an_unreleased_operation_cannot_be_removed_silently(self):
+        """Only inputs and outputs may change: removing an unreleased operation still fails."""
+        del self.head["paths"]["/v1/things/{id}"]
+        self.assertEqual(
+            check_openapi.compatibility_violations(self.base, self.head, "0.3.0"),
+            ["API-1.2: path /v1/things/{id} was removed"],
+        )
+
+    def api_1_2_the_released_version_is_the_version_of_the_workspace(self):
+        """The released version is `[workspace.package] version` of the base `Cargo.toml`."""
+        text = '[workspace]\nmembers = []\n\n[workspace.package]\nversion = "0.5.0"\n'
+        self.assertEqual(check_openapi.released_version(text), "0.5.0")
+        with self.assertRaises(check_openapi.CheckError):
+            check_openapi.released_version('[workspace.package]\nversion = "next"\n')
+
     def api_8_2_added_optional_input_property_passes(self):
         """An optional input property and an output property added pass."""
         self.head["components"]["schemas"]["ThingInput"]["properties"]["size"] = {"type": "integer"}

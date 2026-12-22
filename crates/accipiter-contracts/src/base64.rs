@@ -108,6 +108,17 @@ pub fn decode_url(text: &str) -> Option<Vec<u8>> {
     decode(text, Encoding::UrlUnpadded)
 }
 
+/// Whether `text` has the form of base64url without padding: symbols of the URL alphabet only,
+/// and a length some bytes encode to (never one symbol more than a multiple of four), whether or
+/// not the unused bits of its last symbol are zero.
+#[must_use]
+pub fn has_url_form(text: &str) -> bool {
+    text.len() % 4 != 1
+        && text
+            .bytes()
+            .all(|symbol| Encoding::UrlUnpadded.value(symbol).is_some())
+}
+
 /// The symbols of `text` without its padding, or `None` when the padding is wrong.
 fn unpadded(text: &[u8], encoding: Encoding) -> Option<&[u8]> {
     match encoding {
@@ -128,7 +139,7 @@ fn unpadded(text: &[u8], encoding: Encoding) -> Option<&[u8]> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Encoding, decode, decode_url, encode, encode_url};
+    use super::{Encoding, decode, decode_url, encode, encode_url, has_url_form};
 
     /// The test vectors of RFC 4648, section 10: bytes, padded text, unpadded text.
     const VECTORS: [(&str, &str, &str); 7] = [
@@ -171,6 +182,10 @@ mod tests {
             "Zh", "Zm9", "Z", "Zg=", "Zg==", "Zm9vY", "Zm+v", "Zm/v", "Zm9 v", "Zm9v\n",
         ] {
             assert_eq!(decode_url(text), None, "{text:?}");
+        }
+        assert!(has_url_form("Zh"));
+        for text in ["Zm9vY", "Zm9v=", "Zm+v", "Zm 9"] {
+            assert!(!has_url_form(text), "{text:?}");
         }
         for text in [
             "Zh==", "Zg", "Zg=", "Z===", "====", "Zm=v", "Zm9vYg=a", "Zg==Zg==", "Zm9v-_8=",

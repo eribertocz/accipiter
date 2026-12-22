@@ -27,7 +27,7 @@ use accipiter_ports::{
 use accipiter_storage::places::{
     LocalDeclaration, MaxBytes, PlaceDeclaration, PlaceLocation, Places, StorageDeclaration,
 };
-use accipiter_storage::secrets::SecretsDirectory;
+use accipiter_storage::secrets::SecretReader;
 use arrow::array::Int64Array;
 use arrow::compute::cast;
 use arrow::datatypes::DataType;
@@ -71,7 +71,7 @@ pub fn places(root: &Path) -> &'static Places {
         },
         seals_copy: None,
     };
-    let secrets = SecretsDirectory::open(new_directory(root, "secrets")).unwrap();
+    let secrets = SecretReader::open(new_directory(root, "secrets")).unwrap();
     let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
     Box::leak(Box::new(
         block_on(Places::open(&declaration, &secrets, clock)).unwrap(),
@@ -200,4 +200,28 @@ pub fn audit_reader(
         places.seals(),
         Arc::new(NoAuditAlarms),
     ))
+}
+
+/// What the detailed levels of a receipt read over `places` (RCP-5.2a): the audit log, whose
+/// sealed parts open with the master key of the tests, the model versions `model_versions` and
+/// the adopted publications `adoptions`.
+pub fn regeneration(
+    places: &'static accipiter_storage::places::Places,
+    model_versions: Arc<dyn accipiter_core::interfaces::ModelVersions>,
+    adoptions: Arc<dyn accipiter_core::interfaces::AdoptedPublications>,
+) -> accipiter_core::Regeneration {
+    let sealing = accipiter_audit::Sealing::new(
+        accipiter_audit::MasterKey::new([0x5a; 32]),
+        Arc::new(accipiter_core::SystemRandomness::new()),
+    );
+    let reader = accipiter_audit::AuditReading::new(
+        places.durable(),
+        places.seals(),
+        Arc::new(NoAuditAlarms),
+    );
+    accipiter_core::Regeneration {
+        history: Arc::new(reader.with_sealing(sealing)),
+        model_versions,
+        adoptions,
+    }
 }

@@ -12,7 +12,7 @@ use accipiter_contracts::canonical::canonical_json;
 use accipiter_ports::{ConditionalWrite, ObjectKey, ObjectStore, Version};
 
 /// The first segment of every cursor key.
-const PREFIX: &str = "audit-forward";
+pub(crate) const PREFIX: &str = "audit-forward";
 
 /// How many times a write that lost a race with another replica is tried again.
 const WRITE_ATTEMPTS: usize = 3;
@@ -47,6 +47,11 @@ fn stored_seq(bytes: &[u8], chain_id: &RequestId) -> Result<u64, CursorFailure> 
         .get("seq")
         .and_then(Value::as_u64)
         .ok_or(CursorFailure)
+}
+
+/// Whether `bytes` have the form of the cursor of `chain_id`.
+pub(crate) fn is_cursor(chain_id: &RequestId, bytes: &[u8]) -> bool {
+    stored_seq(bytes, chain_id).is_ok()
 }
 
 impl Cursor {

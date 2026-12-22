@@ -3,9 +3,10 @@
 
 use std::sync::{Arc, Mutex};
 
+use accipiter_contracts::RequestId;
 use accipiter_core::interfaces::{
-    AuditRange, AuditReadError, AuditReader, MinePage, MineRequest, PortFuture, SearchPage,
-    SearchRequest, UsageCounts, UsageDays, Verification,
+    AuditEvent, AuditLink, AuditRange, AuditReadError, AuditReader, MinePage, MineRequest,
+    PortFuture, SearchPage, SearchRequest, SessionRequests, UsageCounts, UsageDays, Verification,
 };
 use serde_json::{Map, Value};
 
@@ -17,6 +18,8 @@ pub struct TestReader {
     pub verification: Mutex<Verification>,
     /// The number of audit records written when each read reached the reader.
     pub recorded_before: Mutex<Vec<usize>>,
+    /// The `request` start records kept, by request and position.
+    pub kept_starts: Mutex<Vec<(String, AuditLink)>>,
 }
 
 impl TestReader {
@@ -30,6 +33,7 @@ impl TestReader {
                 timestamps: accipiter_core::TimestampReport::default(),
             }),
             recorded_before: Mutex::new(Vec::new()),
+            kept_starts: Mutex::new(Vec::new()),
         }
     }
 
@@ -82,6 +86,37 @@ impl AuditReader for TestReader {
         Box::pin(async { Ok(UsageCounts::default()) })
     }
 
+    /// The start records of the test audit log with the session and the user of `requests`.
+    fn session_requests<'a>(
+        &'a self,
+        requests: &'a SessionRequests,
+    ) -> PortFuture<'a, Result<Vec<RequestId>, AuditReadError>> {
+        let mut listed: Vec<RequestId> = self
+            .audit
+            .events()
+            .into_iter()
+            .filter_map(|event| match event {
+                AuditEvent::RequestStart(start) => Some(start.context),
+                _ => None,
+            })
+            .filter(|context| {
+                context
+                    .session_id
+                    .as_ref()
+                    .map(accipiter_contracts::Uuid::as_str)
+                    == Some(requests.session_id.as_str())
+                    && context.identity.as_ref().is_some_and(|identity| {
+                        identity.issuer_id == requests.user.issuer_id
+                            && identity.subject == requests.user.subject
+                    })
+            })
+            .map(|context| context.request_id)
+            .collect();
+        listed.sort();
+        listed.dedup();
+        Box::pin(async move { Ok(listed) })
+    }
+
     fn verify<'a>(
         &'a self,
         _range: &'a AuditRange,
@@ -89,5 +124,18 @@ impl AuditReader for TestReader {
         self.note();
         let verification = self.verification.lock().unwrap().clone();
         Box::pin(async move { Ok(verification) })
+    }
+    fn is_kept_start<'a>(
+        &'a self,
+        request_id: &'a str,
+        link: &'a AuditLink,
+    ) -> PortFuture<'a, Result<bool, AuditReadError>> {
+        let kept = self
+            .kept_starts
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(kept, position)| kept == request_id && position == link);
+        Box::pin(async move { Ok(kept) })
     }
 }

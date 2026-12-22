@@ -50,7 +50,7 @@ detected, and how signed seals stored elsewhere protect the chain against being 
 
 ```toml
 [audit]
-retention_days = 1825                 # mandatory, no default value
+retention_days = 1825                 # default from 0.6.0 (ADM-10.12)
 group_commit_ms = 5
 group_max_records = 256
 confirm_timeout_ms = 2000

@@ -37,10 +37,13 @@
 //! `timestamp` and `follow`).
 //!
 //! [`AuditReading`] reads the log for search, "my queries" and usage statistics (AUD-8.1a,
-//! AUD-8.2a, AUD-8.5a) and verifies it (AUD-8.3a); [`verify_places`] verifies with only the
+//! AUD-8.2a, AUD-8.5a) and verifies it (AUD-8.3a); with the master key it also gives the records of
+//! a kept request and decrypts the sealed part of its start record, for the detailed levels of a
+//! receipt and the comparison of two requests only (RCP-5.2a, RCP-6.7a, AUD-5.3); [`verify_places`] verifies with only the
 //! stores and a set of public keys, as `accipiter audit verify` does (AUD-8.4a). Each replica
 //! writes its public seal key with [`publish_seal_key`] (AUD-8.3b). [`Expiry`] removes expired
 //! days, one at a time, through the durable place opened for the expiry (AUD-9).
+//! [`durable_form`] and [`seals_form`] check the form of a stored object alone (ADM-10.9).
 
 #![forbid(unsafe_code)]
 
@@ -51,8 +54,11 @@ mod expiry;
 mod fields;
 mod floods;
 mod follow;
+mod form;
 mod forward;
 mod group;
+mod history;
+mod kept_start;
 mod log;
 mod monitor;
 mod period_keys;
@@ -80,6 +86,7 @@ pub use expiry::{EXPIRY_INTERVAL, Expiry, ExpiryRound};
 pub use follow::{
     FollowRound, SEAL_COPY_FAILED_ALARM, SEAL_TIMESTAMP_FAILED_ALARM, SealFollower, SealNotice,
 };
+pub use form::{durable_form, seals_form};
 pub use forward::{
     AuditDestination, BatchRefused, DEFAULT_BATCH_MAX_RECORDS, FORWARD_FAILED_ALARM,
     ForwardSettings, ForwardStatus, Forwarder,

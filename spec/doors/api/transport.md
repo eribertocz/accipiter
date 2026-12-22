@@ -57,6 +57,8 @@ Standards the API door relies on:
 [doors.api]
 enabled = true
 listen = "0.0.0.0:8443"
+listen_address = "0.0.0.0"            # with listen_port, instead of listen (ADM-10.7)
+listen_port = 8443
 allowed_origins = ["https://ceyx.company.example"]
 buffer_before_first_byte = "8MB"
 batch_max_requests = 50

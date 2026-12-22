@@ -19,6 +19,7 @@ use accipiter_ports::{
 use tokio::sync::mpsc;
 
 use super::admission::{Admitted, Started};
+use super::deliveries::DeliveryInProgress;
 use super::progress::Progress;
 use super::stream::{ResultColumns, ResultItem, ResultStream};
 use super::timings::{Stage, StageTimer};
@@ -39,11 +40,13 @@ enum Ending {
     Cancelled,
 }
 
-/// Starts the delivery of `started`, whose status is `progress`, and returns its stream.
+/// Starts the delivery of `started`, whose status is `progress`, and returns its stream. The
+/// delivery is `in_progress` until its request ended.
 pub(super) fn start(
     components: Arc<DataComponents>,
     started: Started,
     progress: Progress,
+    in_progress: DeliveryInProgress,
 ) -> ResultStream {
     let (items, receiver) = mpsc::channel(CHANNEL_CAPACITY);
     let cancellation = Cancellation::default();
@@ -59,7 +62,10 @@ pub(super) fn start(
         columns,
         cancellation,
     };
-    tokio::spawn(deliver(components, started, progress, output));
+    tokio::spawn(async move {
+        deliver(components, started, progress, output).await;
+        drop(in_progress);
+    });
     stream
 }
 

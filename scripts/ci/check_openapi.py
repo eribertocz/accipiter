@@ -8,7 +8,10 @@ when a path is outside
 `/v1/`, other than `/.well-known/...`, `/healthz` and `/readyz` (API-1.2); when an `example` or
 `examples` value does not validate against its schema, with `$ref` resolved; and when, against the
 description of the base branch, a change under `/v1` breaks a client (API-1.2): a removed path or
-operation, a removed output property, a newly required input, or a changed `type`.
+operation, a removed output property, a newly required input, or a changed `type`. An operation
+whose `x-accipiter-since` in the base description is later than the `version` of the workspace
+`Cargo.toml` of the base branch, the last released version, has no existing client: its inputs and
+outputs may change until it is released (API-1.2).
 
 Usage: check_openapi.py <git revision of the base branch>. The route table is printed by the
 example `routes` of `accipiter-door-api`.
@@ -18,6 +21,7 @@ import json
 import pathlib
 import subprocess
 import sys
+import tomllib
 import urllib.parse
 
 import jsonschema
@@ -365,9 +369,30 @@ def operation_breaks(base_pair, head_pair, sides, where):
     return messages
 
 
-def compatibility_violations(base, head):
+def version_key(text):
+    """The `(major, minor, patch)` of a version `MAJOR.MINOR.PATCH`, or `None` for another text."""
+    parts = str(text).split(".")
+    if len(parts) != 3 or not all(part.isdigit() for part in parts):
+        return None
+    return tuple(int(part) for part in parts)
+
+
+def unreleased(operation, released):
+    """Whether `operation` of the base description arrives after the version `released`.
+
+    Such an operation has no existing client, so its inputs and outputs may change (API-1.2).
+    Without a released version, or with a version that does not read, every operation counts as
+    released.
+    """
+    since, last = version_key(operation.get("x-accipiter-since")), version_key(released)
+    return since is not None and last is not None and since > last
+
+
+def compatibility_violations(base, head, released=None):
     """A change under `/v1` breaks no existing client (API-1.2).
 
+    `released` is the `version` of the workspace `Cargo.toml` of the base branch: the inputs and
+    outputs of an operation of the base whose `x-accipiter-since` is later are not compared.
     `$ref` inside the description is followed; a reference to another file is not.
     """
     sides = (Side(base, head, "input"), Side(base, head, "output"))
@@ -385,19 +410,22 @@ def compatibility_violations(base, head):
             if method not in head_item:
                 messages.append(f"API-1.2: operation {method} {path} was removed")
                 continue
+            if unreleased(base_item[method], released):
+                continue
             messages.extend(operation_breaks((base_item, base_item[method]),
                                              (head_item, head_item[method]), sides,
                                              f"{method} {path}"))
     return messages
 
 
-def violations(routes, description, base, location):
-    """Return every violation of the check, in a fixed order."""
+def violations(routes, description, base, location, released=None):
+    """Return every violation of the check, in a fixed order; `released` as in
+    `compatibility_violations`."""
     return (
         table_violations(routes, description)
         + path_violations(description)
         + example_violations(description, location)
-        + compatibility_violations(base, description)
+        + compatibility_violations(base, description, released)
     )
 
 
@@ -415,13 +443,26 @@ def print_route_table():
     return run(list(PRINT_ROUTES))
 
 
+def released_version(text):
+    """The `version` of `[workspace.package]` of a workspace `Cargo.toml` (API-1.2)."""
+    try:
+        manifest = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        raise CheckError(f"the base Cargo.toml is not valid TOML: {error}") from error
+    version = manifest.get("workspace", {}).get("package", {}).get("version")
+    if version_key(version) is None:
+        raise CheckError("the base Cargo.toml has no version MAJOR.MINOR.PATCH")
+    return version
+
+
 def collect(revision):
     """Read the inputs of the check and return its violations."""
     location = workspace.REPOSITORY_ROOT / DESCRIPTION_PATH
     description = load_description(location.read_text(encoding="utf-8"))
     base = load_description(run(["git", "show", f"{revision}:{DESCRIPTION_PATH}"]))
+    released = released_version(run(["git", "show", f"{revision}:Cargo.toml"]))
     routes = parse_routes(print_route_table())
-    return violations(routes, description, base, location)
+    return violations(routes, description, base, location, released)
 
 
 def main(arguments):

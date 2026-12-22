@@ -15,6 +15,7 @@ pub(crate) mod strict_json;
 pub(crate) mod time;
 
 pub use form::{SessionKind, TicketClaims};
+pub(crate) use history::{HISTORY_FOLDER, is_key_record};
 pub use key::{KeyRejected, TicketKey};
 pub use rejection::{IssueError, TicketRejection};
 pub use service::{IssuedTicket, SessionDescription, SessionTickets, TicketSettings, ValidTicket};

@@ -11,14 +11,16 @@
 //! publication in the status of its orders, and each case asserts the publication of every row
 //! returned and the `manifest_id` of each receipt.
 //!
-//! The cases need the server, so they are ignored by `cargo test` and run by
+//! The cases on local disk ([`local`]) need no server. The others need it, so they are ignored by `cargo test` and run by
 //! `just object-storage`. They run one at a time, because the replicas of every run share the
 //! active model of the durable bucket (ADM-3.4).
 
 mod documents;
+mod local;
 mod observe;
 mod replica;
 mod run;
+mod stores;
 mod upstream;
 
 use std::cell::{Cell, RefCell};

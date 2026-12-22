@@ -413,6 +413,30 @@ fn rec_12_1_dropping_the_stream_cancels_the_execution() {
 }
 
 #[test]
+fn adm_10_3_the_deliveries_end_once_a_cancelled_request_recorded_its_end() {
+    let harness = Harness::new();
+    harness.executor.set(Behavior::UntilCancelled);
+    let received = harness.receive();
+    harness.runtime.block_on(async {
+        harness.path.deliveries_ended().await;
+        let mut stream = harness
+            .path
+            .query(&received, &identity(), &request(&query_body("")))
+            .await
+            .unwrap();
+        assert!(matches!(stream.next().await, Some(ResultItem::Batch(_))));
+        let waited = std::time::Duration::from_millis(50);
+        let ended = tokio::time::timeout(waited, harness.path.deliveries_ended()).await;
+        assert!(ended.is_err(), "a delivery is in progress");
+        drop(stream);
+        harness.path.deliveries_ended().await;
+        let events = harness.audit.events.lock().unwrap();
+        let last = format!("{:?}", events.last().unwrap());
+        assert!(last.contains("Cancelled"), "{last}");
+    });
+}
+
+#[test]
 fn rec_12_2_a_cancelled_request_is_recorded_with_who_cancelled_it() {
     let harness = Harness::new();
     harness.executor.set(Behavior::UntilCancelled);

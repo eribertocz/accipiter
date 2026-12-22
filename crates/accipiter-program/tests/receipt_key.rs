@@ -1,6 +1,7 @@
 //! The receipt signing key goes from the secrets directory to the receipt component, which alone
 //! signs with it (RCP-1.5, OPS-4.1a), its history lands in a real local durable place, and the
-//! receipt component publishes it, with or without an adopted publication (RCP-4.3).
+//! receipt component publishes it, with or without an adopted publication (RCP-4.3). A restart
+//! with a new key keeps both keys published, and a receipt of each verifies (RCP-4.5, RCP-4.5a).
 
 #![cfg(test)]
 
@@ -11,7 +12,9 @@ use std::sync::Arc;
 
 use accipiter_contracts::RequestId;
 use accipiter_contracts::documents::receipt::Dialect;
-use accipiter_ports::{ReceiptIssuer, SystemClock, TestClock, UtcTimestamp};
+use accipiter_ports::{
+    KeyStanding, ReceiptCheck, ReceiptIssuer, SystemClock, TestClock, UtcTimestamp,
+};
 use accipiter_receipt::fingerprint::{Column, FingerprintAccumulator, LogicalType};
 use accipiter_receipt::{
     ColumnMeaning, EngineVersion, Publication, ReceiptComponent, ReceiptInputs, ReceiptKey,
@@ -20,12 +23,17 @@ use accipiter_receipt::{
 use accipiter_storage::places::{
     LocalDeclaration, MaxBytes, PlaceDeclaration, PlaceLocation, Places, StorageDeclaration,
 };
-use accipiter_storage::secrets::{SecretName, SecretsDirectory};
+use accipiter_storage::secrets::{SecretReader, SecretReference};
 use serde_json::Value;
 
 /// The Ed25519 private key of RFC 8410, section 10.3.
 const SIGNING_KEY: &str = "-----BEGIN PRIVATE KEY-----\n\
 MC4CAQAwBQYDK2VwBCIEINTuctv5E1hK1bbY8fdp+K06/nwoy/HU++CXqI9EdVhC\n\
+-----END PRIVATE KEY-----\n";
+
+/// Another Ed25519 private key, of the seed 0x2a repeated: the key after a rotation.
+const ROTATED_KEY: &str = "-----BEGIN PRIVATE KEY-----\n\
+MC4CAQAwBQYDK2VwBCIEICoqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioq\n\
 -----END PRIVATE KEY-----\n";
 
 /// 2026-11-28T12:00:03.120000Z.
@@ -61,7 +69,7 @@ fn local(path: PathBuf) -> PlaceDeclaration {
     }
 }
 
-fn open_places(root: &Path, secrets: &SecretsDirectory) -> Places {
+fn open_places(root: &Path, secrets: &SecretReader) -> Places {
     let declaration = StorageDeclaration {
         s3: None,
         durable: local(new_directory(root, "durable")),
@@ -161,9 +169,9 @@ fn rcp_1_5_the_receipt_key_of_the_secrets_directory_signs_in_the_receipt_compone
     let secret = secrets_path.join("accipiter_receipt_key");
     fs::write(&secret, SIGNING_KEY).unwrap();
     restrict(&secret, 0o600);
-    let secrets = SecretsDirectory::open(&secrets_path).unwrap();
+    let secrets = SecretReader::open(&secrets_path).unwrap();
     let signing_key = secrets
-        .signing_key(&SecretName::new("accipiter_receipt_key").unwrap())
+        .signing_key(&SecretReference::named("accipiter_receipt_key").unwrap())
         .unwrap();
     let key = ReceiptKey::from_pkcs8(signing_key.pkcs8()).unwrap();
     let public_key = signing_key.public_key().to_vec();
@@ -194,20 +202,20 @@ fn rcp_1_5_the_receipt_key_of_the_secrets_directory_signs_in_the_receipt_compone
 
 /// A new secrets directory under `root` that holds the receipt key, and the places of the
 /// replica.
-fn secrets_and_places(root: &Path) -> (SecretsDirectory, Places) {
+fn secrets_and_places(root: &Path) -> (SecretReader, Places) {
     let secrets_path = new_directory(root, "secrets");
     let secret = secrets_path.join("accipiter_receipt_key");
     fs::write(&secret, SIGNING_KEY).unwrap();
     restrict(&secret, 0o600);
-    let secrets = SecretsDirectory::open(&secrets_path).unwrap();
+    let secrets = SecretReader::open(&secrets_path).unwrap();
     let places = open_places(root, &secrets);
     (secrets, places)
 }
 
 /// The receipt key, read from `secrets` as the program reads it.
-fn receipt_key(secrets: &SecretsDirectory) -> ReceiptKey {
+fn receipt_key(secrets: &SecretReader) -> ReceiptKey {
     let signing_key = secrets
-        .signing_key(&SecretName::new("accipiter_receipt_key").unwrap())
+        .signing_key(&SecretReference::named("accipiter_receipt_key").unwrap())
         .unwrap();
     ReceiptKey::from_pkcs8(signing_key.pkcs8()).unwrap()
 }
@@ -264,8 +272,8 @@ fn ops_4_3_each_use_reads_its_own_secret_and_the_receipt_key_signs_only_receipts
         fs::write(&path, content).unwrap();
         restrict(&path, 0o600);
     }
-    let secrets = SecretsDirectory::open(&secrets_path).unwrap();
-    let name = |text: &str| SecretName::new(text).unwrap();
+    let secrets = SecretReader::open(&secrets_path).unwrap();
+    let name = |text: &str| SecretReference::named(text).unwrap();
     assert!(secrets.signing_key(&name("accipiter_receipt_key")).is_ok());
     assert!(
         secrets
@@ -290,5 +298,50 @@ fn ops_4_3_each_use_reads_its_own_secret_and_the_receipt_key_signs_only_receipts
         header["typ"], "accipiter-receipt+jws",
         "a receipt, and nothing else"
     );
+    let _ = fs::remove_dir_all(root);
+}
+
+/// The receipt key of the secrets directory `secrets_path`, written with `pem`, as a restarted
+/// replica reads it.
+fn key_of(secrets_path: &Path, pem: &str) -> ReceiptKey {
+    let secret = secrets_path.join("accipiter_receipt_key");
+    fs::write(&secret, pem).unwrap();
+    restrict(&secret, 0o600);
+    receipt_key(&SecretReader::open(secrets_path).unwrap())
+}
+
+#[test]
+fn rcp_4_5a_test_case_15_a_restart_with_a_new_key_publishes_both_and_both_verify() {
+    let root = std::env::temp_dir().join(format!("accipiter-rotation-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let (secrets, places) = secrets_and_places(&root);
+    let first = ReceiptSigner::new(receipt_key(&secrets), places.durable(), clock());
+    let old = block_on(first.sign(&user_receipt(inputs()).unwrap())).unwrap();
+    let rotated_at = NOW + 3_600_000_000_000;
+    let at = |instant| TestClock::new(UtcTimestamp::from_unix_nanoseconds(instant));
+    let rotated = key_of(&root.join("secrets"), ROTATED_KEY);
+    let second = ReceiptSigner::new(rotated, places.durable(), at(rotated_at));
+    let later = ReceiptInputs {
+        delivered_at: UtcTimestamp::from_unix_nanoseconds(rotated_at),
+        ..inputs()
+    };
+    let new = block_on(second.sign(&user_receipt(later).unwrap())).unwrap();
+    let key_set: Value = serde_json::from_str(&block_on(second.key_set()).unwrap()).unwrap();
+    let keys = key_set["keys"].as_array().unwrap();
+    assert_eq!(keys.len(), 2);
+    assert_eq!(keys[0]["kid"], second.kid());
+    assert!(keys[0].get("accipiter_signs_until").is_none());
+    assert_eq!(keys[1]["kid"], first.kid());
+    assert_eq!(
+        keys[1]["accipiter_signs_until"],
+        "2026-11-28T13:00:03.120000Z"
+    );
+    let component = ReceiptComponent::new(second);
+    for receipt in [&old, &new] {
+        let Ok(ReceiptCheck::Valid(valid)) = block_on(component.verify(receipt.as_str())) else {
+            panic!("the receipt verifies");
+        };
+        assert_eq!(valid.standing, KeyStanding::InForce);
+    }
     let _ = fs::remove_dir_all(root);
 }

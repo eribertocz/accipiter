@@ -32,19 +32,23 @@ pub struct PoolExecutor {
 /// The worker processes of the lane: started, or started at the first execution.
 enum Lane {
     Started(Arc<WorkerPool>),
-    Deferred {
-        declaration: PoolDeclaration,
-        directories: Arc<dyn PrivateDirectoryCheck>,
-        clock: Arc<dyn Clock>,
-        started: Mutex<Option<Arc<WorkerPool>>>,
-    },
+    /// Boxed: a lane is as small as its other variant on every platform.
+    Deferred(Box<DeferredPool>),
+}
+
+/// What starts the worker processes of a lane at its first execution, and whether it did.
+struct DeferredPool {
+    declaration: PoolDeclaration,
+    directories: Arc<dyn PrivateDirectoryCheck>,
+    clock: Arc<dyn Clock>,
+    state: Mutex<Deferred>,
 }
 
 impl std::fmt::Debug for Lane {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
             Self::Started(_) => "Lane::Started",
-            Self::Deferred { .. } => "Lane::Deferred",
+            Self::Deferred(_) => "Lane::Deferred",
         })
     }
 }
@@ -54,29 +58,66 @@ impl Lane {
     ///
     /// # Errors
     ///
-    /// `ACC_EXD_WORKER_LOST` when the processes do not start.
+    /// `ACC_EXD_WORKER_LOST` when the processes do not start, or the program stopped them.
     fn pool(&self) -> Result<Arc<WorkerPool>, ExecutionFailure> {
         match self {
             Self::Started(pool) => Ok(Arc::clone(pool)),
-            Self::Deferred {
-                declaration,
-                directories,
-                clock,
-                started,
-            } => {
-                let mut started = started.lock().unwrap_or_else(PoisonError::into_inner);
-                if let Some(pool) = started.as_ref() {
-                    return Ok(Arc::clone(pool));
+            Self::Deferred(deferred) => deferred.pool(),
+        }
+    }
+
+    /// The pool to stop, if its processes started; from now on none starts.
+    fn stopped(&self) -> Option<Arc<WorkerPool>> {
+        match self {
+            Self::Started(pool) => Some(Arc::clone(pool)),
+            Self::Deferred(deferred) => {
+                let mut state = deferred
+                    .state
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                match std::mem::replace(&mut *state, Deferred::Stopped) {
+                    Deferred::Started(pool) => Some(pool),
+                    Deferred::NotStarted | Deferred::Stopped => None,
                 }
-                let pool =
-                    WorkerPool::start(declaration.clone(), directories.as_ref(), Arc::clone(clock))
-                        .map(Arc::new)
-                        .map_err(|_| ExecutionFailure::Accipiter(ErrorCode::ExdWorkerLost))?;
-                *started = Some(Arc::clone(&pool));
-                Ok(pool)
             }
         }
     }
+}
+
+impl DeferredPool {
+    /// The pool, started now if it is not started yet.
+    ///
+    /// # Errors
+    ///
+    /// `ACC_EXD_WORKER_LOST` when the processes do not start, or the program stopped them.
+    fn pool(&self) -> Result<Arc<WorkerPool>, ExecutionFailure> {
+        let lost = ExecutionFailure::Accipiter(ErrorCode::ExdWorkerLost);
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        match &*state {
+            Deferred::Started(pool) => return Ok(Arc::clone(pool)),
+            Deferred::Stopped => return Err(lost),
+            Deferred::NotStarted => {}
+        }
+        let pool = WorkerPool::start(
+            self.declaration.clone(),
+            self.directories.as_ref(),
+            Arc::clone(&self.clock),
+        )
+        .map(Arc::new)
+        .map_err(|_| lost)?;
+        *state = Deferred::Started(Arc::clone(&pool));
+        Ok(pool)
+    }
+}
+
+/// The state of the deferred worker processes of a lane.
+enum Deferred {
+    /// No execution started them yet.
+    NotStarted,
+    /// They serve.
+    Started(Arc<WorkerPool>),
+    /// The program stopped them, or stopped before they started (ADM-10.3).
+    Stopped,
 }
 
 impl PoolExecutor {
@@ -107,14 +148,22 @@ impl PoolExecutor {
         keys: Arc<dyn SourceKeys>,
     ) -> Self {
         Self {
-            pool: Lane::Deferred {
+            pool: Lane::Deferred(Box::new(DeferredPool {
                 declaration,
                 directories,
                 clock,
-                started: Mutex::new(None),
-            },
+                state: Mutex::new(Deferred::NotStarted),
+            })),
             data_sources,
             keys,
+        }
+    }
+
+    /// Stops the worker processes and returns once none is left; an execution still running is
+    /// cancelled, and a later one fails with `ACC_EXD_WORKER_LOST` (ADM-10.3).
+    pub fn stop(&self) {
+        if let Some(pool) = self.pool.stopped() {
+            pool.stop();
         }
     }
 }

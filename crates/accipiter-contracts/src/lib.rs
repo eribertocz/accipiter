@@ -35,6 +35,6 @@ pub use read::{Contract, ReadError, read_str, read_value};
 pub use request_id::RequestId;
 pub use text::{
     IdempotencyKey, NonEmptyText, ResultFingerprint, SessionTicket, Sha256Reference, Signature,
-    SignedReceipt, TimeStampToken, Timestamp, Uuid, ValueError,
+    SignedReceipt, SignedSessionSummary, TimeStampToken, Timestamp, Uuid, ValueError,
 };
 pub use version::ContractVersion;

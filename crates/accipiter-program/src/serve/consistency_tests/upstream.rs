@@ -51,8 +51,9 @@ pub(super) fn variable(name: &str) -> String {
 
 /// The inputs of a run whose lake lives under `root`, and the worker binary; `None` when one
 /// is absent outside CI.
-pub(super) fn inputs(root: &Path) -> Option<(Inputs, PathBuf)> {
-    if std::env::var_os(ENDPOINT).is_none() {
+/// Without `server`, the run needs no S3-compatible server.
+pub(super) fn inputs(root: &Path, server: bool) -> Option<(Inputs, PathBuf)> {
+    if server && std::env::var_os(ENDPOINT).is_none() {
         assert!(
             std::env::var_os("CI").is_none(),
             "the S3-compatible server is not configured: {ENDPOINT} is not set"

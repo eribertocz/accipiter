@@ -3,9 +3,10 @@
 
 use std::sync::{Arc, Mutex};
 
+use accipiter_contracts::RequestId;
 use accipiter_ports::{
-    AuditRange, AuditReadError, AuditReader, MinePage, MineRequest, PortFuture, SearchPage,
-    SearchRequest, UsageCounts, UsageDays, Verification,
+    AuditLink, AuditRange, AuditReadError, AuditReader, MinePage, MineRequest, PortFuture,
+    SearchPage, SearchRequest, SessionRequests, UsageCounts, UsageDays, Verification,
 };
 
 use super::TestAudit;
@@ -14,15 +15,27 @@ use super::TestAudit;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Asked {
     Search,
-    Mine { issuer_id: String, subject: String },
+    Mine {
+        issuer_id: String,
+        subject: String,
+    },
     Usage,
     Verify,
+    Session {
+        session_id: String,
+        issuer_id: String,
+        subject: String,
+    },
 }
 
 pub struct TestReader {
     audit: Arc<TestAudit>,
     /// Each read, with the number of audit records written before it.
     pub reads: Mutex<Vec<(Asked, usize)>>,
+    /// The requests of a session it answers, or `None` for an unavailable audit log.
+    pub session_requests: Mutex<Option<Vec<RequestId>>>,
+    /// The `request` start records kept, by request and position.
+    pub kept_starts: Mutex<Vec<(String, AuditLink)>>,
 }
 
 impl TestReader {
@@ -30,6 +43,8 @@ impl TestReader {
         Self {
             audit,
             reads: Mutex::new(Vec::new()),
+            session_requests: Mutex::new(Some(Vec::new())),
+            kept_starts: Mutex::new(Vec::new()),
         }
     }
 
@@ -81,6 +96,19 @@ impl AuditReader for TestReader {
         Box::pin(async { Ok(UsageCounts::default()) })
     }
 
+    fn session_requests<'a>(
+        &'a self,
+        requests: &'a SessionRequests,
+    ) -> PortFuture<'a, Result<Vec<RequestId>, AuditReadError>> {
+        self.note(Asked::Session {
+            session_id: requests.session_id.clone(),
+            issuer_id: requests.user.issuer_id.clone(),
+            subject: requests.user.subject.clone(),
+        });
+        let listed = self.session_requests.lock().unwrap().clone();
+        Box::pin(async move { listed.ok_or(AuditReadError::Unavailable) })
+    }
+
     fn verify<'a>(
         &'a self,
         _range: &'a AuditRange,
@@ -93,5 +121,18 @@ impl AuditReader for TestReader {
                 timestamps: accipiter_core::TimestampReport::default(),
             })
         })
+    }
+    fn is_kept_start<'a>(
+        &'a self,
+        request_id: &'a str,
+        link: &'a AuditLink,
+    ) -> PortFuture<'a, Result<bool, AuditReadError>> {
+        let kept = self
+            .kept_starts
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(kept, position)| kept == request_id && position == link);
+        Box::pin(async move { Ok(kept) })
     }
 }

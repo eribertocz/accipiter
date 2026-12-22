@@ -20,6 +20,7 @@ mod end_to_end;
 mod issuers;
 mod key_reuse;
 mod local_places;
+mod revocations;
 mod shutdown;
 mod storage;
 mod time_zones;
@@ -143,21 +144,21 @@ fn launch_with(configuration: Configuration, dispatch: tracing::Dispatch) -> Run
         let runtime = runtime(&dispatch).unwrap();
         runtime.block_on(async move {
             let worker = PathBuf::from("accipiter-worker");
-            let (door, sealer) =
-                start_serving(configuration, Arc::new(Publications::new()), None, worker)
-                    .await
-                    .unwrap();
-            let address = door.as_ref().map(|door| door.local_address().unwrap());
+            let serving = start_serving(configuration, Arc::new(Publications::new()), None, worker)
+                .await
+                .unwrap();
+            let address = serving
+                .door
+                .as_ref()
+                .map(|door| door.local_address().unwrap());
             sender.send(address).unwrap();
-            let stopped = until_stopped(door, async move {
-                while !flag.load(Ordering::SeqCst) {
-                    tokio::time::sleep(Duration::from_millis(10)).await;
-                }
-                Ok(())
-            })
-            .await;
-            sealer.shutdown().await.unwrap();
-            assert_eq!(stopped, Ok(()));
+            serving
+                .until(async move {
+                    while !flag.load(Ordering::SeqCst) {
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
+                })
+                .await;
         });
     });
     let address = awaited(&receiver, "the address of the started serve");
@@ -281,25 +282,15 @@ fn idn_12_4_every_start_in_development_mode_writes_one_warning_line() {
     assert_eq!(DEVELOPMENT_WARNING.lines().count(), 1);
     assert_eq!(
         DEVELOPMENT_WARNING,
-        "WARNING: development mode: the test issuer accepts tokens from POST /dev/token; never use it in production\n"
+        "WARNING: development mode: the test issuer accepts tokens from POST /dev/token; never use it in production"
     );
 }
 
 #[test]
-fn api_2_2_a_stop_signal_that_cannot_be_awaited_is_a_failure() {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    let stopped = runtime.block_on(until_stopped(None, async { Err(ServeFailure::Signal) }));
-    assert_eq!(stopped, Err(ServeFailure::Signal));
+fn api_2_2_a_stop_signal_that_cannot_be_awaited_has_its_line() {
     assert_eq!(
         ServeFailure::Signal.line(),
         "ACC_INTERNAL: cannot wait for the stop signal\n"
-    );
-    assert_eq!(
-        ServeFailure::DoorStopped.line(),
-        "ACC_INTERNAL: the door stopped\n"
     );
 }
 
