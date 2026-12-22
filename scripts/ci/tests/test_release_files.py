@@ -211,8 +211,7 @@ class SheetTests(unittest.TestCase):
         self.assertIsNone(bindings["issuer_keys"]["client_secret"])
         self.assertEqual(document["backup"], {"method": "stopped_copy"})
         self.assertEqual(document["source"]["tag"], f"v{VERSION}")
-        self.assertIn({"name": "accipiter.receipt", "version": "1.0"},
-                      [{**entry, "version": "1.0"} for entry in document["provides"]])
+        self.assertIn("accipiter.receipt", [entry["name"] for entry in document["provides"]])
 
     def cin_4_8_sheet_of_another_version_fails(self):
         """The facts of one version are never published for the next one unreviewed."""
