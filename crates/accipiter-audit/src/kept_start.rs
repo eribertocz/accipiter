@@ -44,7 +44,7 @@ pub(crate) async fn is_kept_start<S: ObjectStore + ?Sized>(
 }
 
 /// Whether `record` is the `request` start record of `request_id` at `link`.
-fn names(record: &Map<String, Value>, request_id: &str, link: &AuditLink) -> bool {
+pub(crate) fn names(record: &Map<String, Value>, request_id: &str, link: &AuditLink) -> bool {
     let text = |name: &str| record.get(name).and_then(Value::as_str);
     text("kind") == Some("request")
         && text("phase") == Some("start")

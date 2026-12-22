@@ -134,3 +134,16 @@ fn adm_10_9_a_kept_receipt_has_its_form_and_a_changed_one_has_not() {
     let other = ObjectKey::new("receipt-keys/other").unwrap();
     assert_eq!(kept_receipt_form(&other, content), ObjectForm::Undefined);
 }
+
+#[test]
+fn rcp_6_4a_an_auditor_finds_a_receipt_whoever_made_it() {
+    let receipts = DurableReceipts::new(Memory::default());
+    let analyst = owner("company", "analyst-1");
+    block_on(receipts.keep(request_id(), &analyst, &receipt())).unwrap();
+    assert_eq!(
+        block_on(receipts.find_any(request_id())),
+        Ok(Some(receipt()))
+    );
+    let unknown = RequestId::parse("01890a5d-ac96-774b-bcce-b302099a8058").unwrap();
+    assert_eq!(block_on(receipts.find_any(unknown)), Ok(None));
+}

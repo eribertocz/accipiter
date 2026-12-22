@@ -42,19 +42,19 @@ mod storage;
 pub use audit::{
     AdminAction, Asked, AskedFilter, AuditError, AuditEvent, AuditRange, AuditRead, AuditReadError,
     AuditReader, AuditTrail, AuditWait, CancelledBy, Discrepancy, DiscrepancyKind, FilterValue,
-    Form, GroupedRejection, IssuerChange, IssuerChangeKind, MinePage, MineRequest, OutcomeStatus,
-    PAGE_LIMIT_DEFAULT, PAGE_LIMIT_MAX, PageLimit, PageRequest, Pinned, Plan, ReadAction,
-    RecordPosition, RecordedIdentity, RecordedUser, RejectionOrigin, RequestContext, RequestEnd,
-    RequestStart, ResultSummary, ScopeChanges, SealedContent, SearchFilter, SearchPage,
-    SearchRequest, SecurityContext, SecurityRecord, SessionEnd, Status, SystemAction, SystemEvent,
-    SystemWait, TimestampEntry, TimestampReport, USAGE_DAYS_MAX, UsageCounts, UsageDays,
-    UsageEntry, UtcDay, Verification, parse_instant,
+    Form, GroupedRejection, IssuerChange, IssuerChangeKind, KeptRequest, MinePage, MineRequest,
+    OutcomeStatus, PAGE_LIMIT_DEFAULT, PAGE_LIMIT_MAX, PageLimit, PageRequest, Pinned, Plan,
+    ReadAction, RecordPosition, RecordedIdentity, RecordedUser, RejectionOrigin, RequestContext,
+    RequestEnd, RequestHistory, RequestStart, ResultSummary, ScopeChanges, SealedContent,
+    SearchFilter, SearchPage, SearchRequest, SecurityContext, SecurityRecord, SessionEnd, Status,
+    SystemAction, SystemEvent, SystemWait, TimestampEntry, TimestampReport, USAGE_DAYS_MAX,
+    UsageCounts, UsageDays, UsageEntry, UtcDay, Verification, parse_instant,
 };
 pub use cancellation::Cancellation;
 pub use clock::{Clock, MonotonicInstant, SystemClock, TestClock, UtcTimestamp};
 pub use compilation::{
     ColumnMeaning, CompileDiagnostic, CompileFailure, CompileRequest, CompiledPlan, Compiler,
-    PlanDocument, PlanFacts, ResultColumn,
+    PlanDetail, PlanDocument, PlanFacts, PlanParameter, ResultColumn,
 };
 pub use execution::{EngineDetail, Execution, ExecutionFailure, Executor};
 pub use identity::{

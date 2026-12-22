@@ -9,6 +9,8 @@
 
 mod compiler;
 mod doubles;
+mod history;
+mod kept;
 mod pacing;
 mod reading;
 mod registry;
@@ -42,6 +44,8 @@ pub use doubles::{
     Behavior, KEY_SET, PLAN_DOCUMENT, TestAudit, TestCompiler, TestExecutor, TestKept, TestLimits,
     TestModels, TestReceipts, TestStatuses, TestValidator,
 };
+pub use history::{Regenerated, TestAdoptions, TestHistory, TestVersions};
+pub use kept::{CHAIN, Kept, listed_pinned, pinned_model};
 pub use pacing::{Pace, TestProbe};
 pub use reading::{Asked, TestReader};
 pub use registry::{RegistryCall, TestRegistry, entry, registered_version};
@@ -108,6 +112,7 @@ pub struct Harness {
     pub statuses: Arc<TestStatuses>,
     pub sessions: Arc<TestSessions>,
     pub publication: Arc<TestPublication>,
+    pub regeneration: Regenerated,
     pub probes: Vec<Arc<TestProbe>>,
     pub runtime: Runtime,
 }
@@ -167,6 +172,21 @@ fn doubles(
     )
 }
 
+/// The test implementations that hold no reference to the others.
+fn parts() -> (
+    Arc<TestCompiler>,
+    Arc<TestReceipts>,
+    Arc<TestKept>,
+    Arc<TestSessions>,
+) {
+    (
+        Arc::new(TestCompiler::default()),
+        Arc::new(TestReceipts::default()),
+        Arc::new(TestKept::default()),
+        Arc::new(TestSessions::default()),
+    )
+}
+
 impl Harness {
     pub fn new() -> Self {
         Self::with_publication(PublicationState::Adopted(publication()))
@@ -186,11 +206,9 @@ impl Harness {
         let audit = Arc::new(TestAudit::default());
         let limits = Arc::new(TestLimits::default());
         let (models, registry, executor, reader) = doubles(&audit);
-        let compiler = Arc::new(TestCompiler::default());
-        let receipts = Arc::new(TestReceipts::default());
-        let kept = Arc::new(TestKept::default());
-        let sessions = Arc::new(TestSessions::default());
+        let (compiler, receipts, kept, sessions) = parts();
         let publication = Arc::new(TestPublication::new(publication));
+        let regeneration = Regenerated::default();
         let probes: Vec<Arc<TestProbe>> = (0..4).map(|_| Arc::new(TestProbe::default())).collect();
         let path = QueryPath::new(
             Arc::new(first_stages(clock.clone())),
@@ -206,6 +224,7 @@ impl Harness {
                 audit: audit.clone(),
                 audit_reader: reader.clone(),
                 kept_receipts: kept.clone(),
+                regeneration: regeneration.components(),
                 statuses: statuses.clone(),
                 sessions: sessions.clone(),
                 business_time_zone: BUSINESS_TIME_ZONE.to_owned(),
@@ -228,6 +247,7 @@ impl Harness {
             statuses,
             sessions,
             publication,
+            regeneration,
             probes,
             runtime: runtime(),
         }

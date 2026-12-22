@@ -19,7 +19,7 @@ use std::sync::Arc;
 use accipiter_audit::{AuditLog, GroupCommit, MasterKey, Sealer, Sealing, SystemWait};
 use accipiter_core::interfaces::{
     ActiveModels, AuditReader, AuditTrail, CurrentPublication, Executor, PortFuture,
-    ReadinessProbe, ReceiptIssuer,
+    ReadinessProbe, ReceiptIssuer, RequestHistory,
 };
 use accipiter_core::{
     Clock, DataComponents, QueryPath, RequestPath, SystemClock, SystemRandomness,
@@ -34,7 +34,7 @@ use accipiter_limits::{LaneLimits, Limits};
 use accipiter_ports::{ModelVersions, TimeZoneNames, TimeZonesUnavailable};
 use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner, record_revocations};
 use accipiter_semantic::{DurableModelRegistry, SecondApprover, SemanticCompiler};
-use accipiter_session::{AdoptionList, Publications};
+use accipiter_session::Publications;
 use accipiter_storage::places::{
     AuditProtection, Place, Places, StorageCode, check_single_replica, probe_conditional_writes,
 };
@@ -45,7 +45,7 @@ use accipiter_storage::{PlatformDirectoryCheck, StoreReadiness};
 
 use super::issuers::{ClaimTime, record_issuer_changes};
 use super::keys::{RECEIPT_SIGNING_KEY, ReadKeys};
-use super::publication::{Adopter, AdoptionServices, AdoptionSource, Catalog};
+use super::publication::{AdoptionServices, AdoptionSource, Catalog, adopt};
 use super::secrets::{failure, seal_key};
 use super::sessions::{SessionInputs, SessionSources, session_service};
 use super::stop::Serving;
@@ -140,14 +140,10 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
     let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
     let durable = inputs.places.durable();
     let audit = forwarded_audit(&inputs).await?;
-    let registry = Arc::new(DurableModelRegistry::new(
-        durable,
-        Arc::clone(&clock),
-        second_approver(inputs.startup),
-    ));
+    let registry = model_registry(&inputs, &clock);
     let services = adoption_services(&registry, &audit, &clock);
     let catalog = adopt_from(&mut inputs, services).await;
-    let ((receipts, keys, sealer), audit_reader) = audit_tasks(&inputs, &audit).await?;
+    let ((receipts, keys, sealer), (audit_reader, history)) = audit_tasks(&inputs, &audit).await?;
     let time_zones = time_zones(&inputs, &clock).await;
     let (executor, pool) = executors(&inputs, &clock)?;
     let sources = SessionSources {
@@ -161,6 +157,7 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
         time_zones,
         clock: Arc::clone(&clock),
     };
+    let regeneration = super::audit::regeneration(&inputs, catalog, &registry, history);
     let sessions = session_service(inputs.sessions, sources).await?;
     let components = DataComponents {
         clock: Arc::clone(&clock),
@@ -178,6 +175,7 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
         audit_retention_days: inputs.startup.audit_retention_days,
         readiness: readiness(Arc::clone(&audit) as _, durable, pool),
         audit_reader,
+        regeneration,
         audit,
     };
     Ok(DataPath {
@@ -208,20 +206,26 @@ fn offered(executor: Option<&Arc<PoolExecutor>>) -> Vec<Arc<dyn Executor>> {
 }
 
 /// The reader of the audit log of `inputs`, with the copy of the seals and the time-stamp
-/// services it verifies (AUD-8.3a, OPS-2.12, AUD-7.8).
+/// services it verifies (AUD-8.3a, OPS-2.12, AUD-7.8), and the same reader as the history of
+/// the kept requests, decrypting with the master key `audit.sealed_key` (AUD-5.3).
 ///
 /// # Errors
 ///
-/// [`ServeFailure`] when the certificate of a service cannot be read.
-fn audit_reader(inputs: &DataInputs<'_>) -> Result<Arc<dyn AuditReader>, ServeFailure> {
+/// [`ServeFailure`] when the certificate of a service or the master key cannot be read.
+fn audit_reader(inputs: &DataInputs<'_>) -> Result<Readers, ServeFailure> {
     let startup = inputs.startup;
     let services = super::timestamps::declared_services(&startup.audit_timestamps, inputs.secrets)?;
+    let sealing = audit_sealing(inputs.secrets, startup)?;
     Ok(super::audit::reader(
         inputs.places,
         startup.audit_seals.interval(),
         services,
+        sealing,
     ))
 }
+
+/// The reader of the audit log, and the same reader as the history of the kept requests.
+type Readers = (Arc<dyn AuditReader>, Arc<dyn RequestHistory>);
 
 /// The door over `first_stages` and the data components of `inputs`, with what its stop closes.
 pub(super) async fn start_door(
@@ -270,7 +274,7 @@ async fn adopt_from(inputs: &mut DataInputs<'_>, services: AdoptionServices) -> 
 async fn audit_tasks(
     inputs: &DataInputs<'_>,
     audit: &Arc<AuditLog<&'static Place, SystemClock>>,
-) -> Result<(Signers, Arc<dyn AuditReader>), ServeFailure> {
+) -> Result<(Signers, Readers), ServeFailure> {
     let signers = signers(inputs, audit).await?;
     let reader = audit_reader(inputs)?;
     super::audit::start_expiry(
@@ -422,33 +426,6 @@ pub(super) fn readiness(
     readiness
 }
 
-/// Adopts the publication `source` names at start-up, then watches its pointer in the
-/// background (SES-6.1, SES-6.2). The list of adoptions is kept in the durable place `durable`
-/// (SES-6.6). The catalog is kept for as long as the program serves, and returned, so that the
-/// sessions read the adopted publications from it too (SES-4.1); without a source, it is a
-/// catalog that cannot be reached, and nothing is adopted.
-async fn adopt(
-    durable: &'static Place,
-    source: Option<AdoptionSource>,
-    publications: &Arc<Publications>,
-    services: AdoptionServices,
-) -> &'static Catalog {
-    let Some(source) = source else {
-        return Box::leak(Box::new(Catalog::Unreachable));
-    };
-    let catalog: &'static Catalog = Box::leak(Box::new(source.catalog));
-    let list = AdoptionList::new(durable, catalog, source.environment);
-    let adopter = Arc::new(Adopter::new(
-        list,
-        Arc::clone(publications),
-        source.interval,
-        services,
-    ));
-    adopter.read().await;
-    adopter.watch();
-    catalog
-}
-
 /// The receipt signing key as a dependency of `/readyz` (API-9.2): it is read once at start-up,
 /// which fails without it, and held in memory until the program stops, so it stays available.
 struct SigningKeyHeld;
@@ -481,6 +458,19 @@ pub(super) fn receipts(
     drop(signing_key);
     let signer = ReceiptSigner::new(key, inputs.places.durable(), SystemClock::new());
     Ok((Arc::new(ReceiptComponent::new(signer)), keys))
+}
+
+/// The model registry over the durable place of `inputs`, with the second approver its
+/// configuration declares (ADM-3).
+fn model_registry(
+    inputs: &DataInputs<'_>,
+    clock: &Arc<dyn Clock>,
+) -> Arc<DurableModelRegistry<&'static Place>> {
+    Arc::new(DurableModelRegistry::new(
+        inputs.places.durable(),
+        Arc::clone(clock),
+        second_approver(inputs.startup),
+    ))
 }
 
 /// Whether a model needs a second approver, as the configuration declares it (ADM-3).
