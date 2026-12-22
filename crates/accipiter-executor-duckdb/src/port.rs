@@ -32,19 +32,23 @@ pub struct PoolExecutor {
 /// The worker processes of the lane: started, or started at the first execution.
 enum Lane {
     Started(Arc<WorkerPool>),
-    Deferred {
-        declaration: PoolDeclaration,
-        directories: Arc<dyn PrivateDirectoryCheck>,
-        clock: Arc<dyn Clock>,
-        state: Mutex<Deferred>,
-    },
+    /// Boxed: a lane is as small as its other variant on every platform.
+    Deferred(Box<DeferredPool>),
+}
+
+/// What starts the worker processes of a lane at its first execution, and whether it did.
+struct DeferredPool {
+    declaration: PoolDeclaration,
+    directories: Arc<dyn PrivateDirectoryCheck>,
+    clock: Arc<dyn Clock>,
+    state: Mutex<Deferred>,
 }
 
 impl std::fmt::Debug for Lane {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
             Self::Started(_) => "Lane::Started",
-            Self::Deferred { .. } => "Lane::Deferred",
+            Self::Deferred(_) => "Lane::Deferred",
         })
     }
 }
@@ -58,26 +62,7 @@ impl Lane {
     fn pool(&self) -> Result<Arc<WorkerPool>, ExecutionFailure> {
         match self {
             Self::Started(pool) => Ok(Arc::clone(pool)),
-            Self::Deferred {
-                declaration,
-                directories,
-                clock,
-                state,
-            } => {
-                let lost = ExecutionFailure::Accipiter(ErrorCode::ExdWorkerLost);
-                let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
-                match &*state {
-                    Deferred::Started(pool) => return Ok(Arc::clone(pool)),
-                    Deferred::Stopped => return Err(lost),
-                    Deferred::NotStarted => {}
-                }
-                let pool =
-                    WorkerPool::start(declaration.clone(), directories.as_ref(), Arc::clone(clock))
-                        .map(Arc::new)
-                        .map_err(|_| lost)?;
-                *state = Deferred::Started(Arc::clone(&pool));
-                Ok(pool)
-            }
+            Self::Deferred(deferred) => deferred.pool(),
         }
     }
 
@@ -85,14 +70,43 @@ impl Lane {
     fn stopped(&self) -> Option<Arc<WorkerPool>> {
         match self {
             Self::Started(pool) => Some(Arc::clone(pool)),
-            Self::Deferred { state, .. } => {
-                let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
+            Self::Deferred(deferred) => {
+                let mut state = deferred
+                    .state
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
                 match std::mem::replace(&mut *state, Deferred::Stopped) {
                     Deferred::Started(pool) => Some(pool),
                     Deferred::NotStarted | Deferred::Stopped => None,
                 }
             }
         }
+    }
+}
+
+impl DeferredPool {
+    /// The pool, started now if it is not started yet.
+    ///
+    /// # Errors
+    ///
+    /// `ACC_EXD_WORKER_LOST` when the processes do not start, or the program stopped them.
+    fn pool(&self) -> Result<Arc<WorkerPool>, ExecutionFailure> {
+        let lost = ExecutionFailure::Accipiter(ErrorCode::ExdWorkerLost);
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        match &*state {
+            Deferred::Started(pool) => return Ok(Arc::clone(pool)),
+            Deferred::Stopped => return Err(lost),
+            Deferred::NotStarted => {}
+        }
+        let pool = WorkerPool::start(
+            self.declaration.clone(),
+            self.directories.as_ref(),
+            Arc::clone(&self.clock),
+        )
+        .map(Arc::new)
+        .map_err(|_| lost)?;
+        *state = Deferred::Started(Arc::clone(&pool));
+        Ok(pool)
     }
 }
 
@@ -134,12 +148,12 @@ impl PoolExecutor {
         keys: Arc<dyn SourceKeys>,
     ) -> Self {
         Self {
-            pool: Lane::Deferred {
+            pool: Lane::Deferred(Box::new(DeferredPool {
                 declaration,
                 directories,
                 clock,
                 state: Mutex::new(Deferred::NotStarted),
-            },
+            })),
             data_sources,
             keys,
         }
