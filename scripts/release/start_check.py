@@ -3,13 +3,16 @@
 Usage: start_check.py --files <directory>
 
 - The programs of the archive, in containers of Ubuntu 22.04, Debian 12 and a Red Hat 9
-  equivalent: `accipiter check` with nothing added, then `serve`. Some of those systems come
-  without certificate authorities, which `serve` reads, so it gets those of this machine.
-- The image, with its own user, command, volumes and authorities, and nothing added.
+  equivalent: `accipiter --version` with nothing added (ADM-10.1), then `serve`. Some of those
+  systems come without certificate authorities, which `serve` reads, so it gets those of this
+  machine.
+- The image, pulled by the digest of the release sheet (`local_registry.py`), with its own user,
+  command, volumes and authorities, and nothing added.
 
 Each one runs with an unprivileged user, a read-only root file system and only the memory that the
 release sheet states. `serve`, with `delivery/start-check/accipiter.toml`, must answer 200 to
-`GET /healthz` and `GET /readyz` (API-9.1, API-9.2). A replica without a publication has no worker
+`GET /healthz` and `GET /readyz` (API-9.1, API-9.2), and `accipiter probe` must exit 0 inside the
+container (ADM-10.2); in the image, the health check of the image itself runs it. A replica without a publication has no worker
 process, so `accipiter-worker` then gets its start order here, as the main process sends it: it must
 load the engine and both signed extensions, which need more libraries than the programs, and answer
 its version (EXD-2.2, EXD-2.4). It prints the most memory each container used.
@@ -29,6 +32,7 @@ import time
 
 import components
 import image
+import local_registry
 import platforms
 import sheet
 from commands import ROOT, ReleaseError, output_of, workspace_version
@@ -161,13 +165,26 @@ def unpack(archive, directory):
         opened.extractall(directory, filter="data")
 
 
-def load_image(archive):
-    """Load the image into Docker, check its user, and return its name."""
-    loaded = output_of(["docker", "load", "--quiet", "--input", archive]).split()[-1]
-    user = output_of(["docker", "inspect", "--format={{.Config.User}}", loaded]).strip()
+def pull_image(archive, stated):
+    """Pull the image by the digest of the sheet, check its user, and return its name."""
+    digest = next(entry["image_digest"] for entry in stated["files"] if entry["role"] == "image")
+    name = local_registry.pull(archive, digest)
+    user = output_of(["docker", "inspect", "--format={{.Config.User}}", name]).strip()
     if user != f"{image.USER}:{image.USER}":
         raise ReleaseError(f"CIN-4.7: the image runs as {user}")
-    return loaded
+    return name
+
+
+def wait_until_healthy(container):
+    """Wait until Docker, with the health check that the image declares, finds it healthy."""
+    last = time.monotonic() + READY_SECONDS
+    status = "starting"
+    while status == "starting" and time.monotonic() < last:
+        time.sleep(0.5)
+        status = output_of(["docker", "inspect", "--format={{.State.Health.Status}}",
+                            container]).strip()
+    if status != "healthy":
+        raise ReleaseError(f"CIN-4.7: the health check of the image says {status}")
 
 
 def check_programs(container, programs):
@@ -180,39 +197,41 @@ def check_programs(container, programs):
                 raise ReleaseError(f"CIN-4.7: {name} differs between the image and the archive")
 
 
-def check_runs(programs, system):
-    """Whether `accipiter check` accepts the configuration in a system with nothing added."""
-    command = ["docker", "run", "--rm", "--network=none", "--read-only",
-               f"--volume={programs}:/opt/accipiter:ro",
-               f"--volume={CONFIGURATION}:{image.CONFIGURATION}:ro", system,
-               "/opt/accipiter/accipiter", "check", "--config", image.CONFIGURATION]
-    return subprocess.run(command, capture_output=True, check=False).returncode == 0
+def check_version(name, system, programs):
+    """Check that `accipiter --version` answers in a system with nothing added (ADM-10.1)."""
+    answer = output_of(["docker", "run", "--rm", "--network=none", "--read-only",
+                        f"--volume={programs}:/opt/accipiter:ro", system,
+                        "/opt/accipiter/accipiter", "--version"])
+    if answer != f"accipiter {workspace_version()}\n":
+        raise ReleaseError(f"ADM-10.1: accipiter --version prints {answer!r} in {name}")
 
 
 def start_in_system(name, system, programs, secrets_directory, memory_mib):
     """Start the programs of the archive in one system."""
-    if not check_runs(programs, system):
-        raise ReleaseError(f"CIN-4.8: accipiter check does not run in {name}")
+    check_version(name, system, programs)
     shared = [*confined(memory_mib), *installed(programs)]
     with running([*shared, *serving(secrets_directory), *temporary(image.PLACES), system,
                   "/opt/accipiter/accipiter", "serve", "--config",
                   image.CONFIGURATION]) as container:
         wait_until_ready(container)
+        output_of(["docker", "exec", container, "/opt/accipiter/accipiter", "probe", "--config",
+                   image.CONFIGURATION])
         used = most_memory(container)
     worker = start_worker([*shared, *temporary(WORKER_PLACES), system,
                            "/opt/accipiter/accipiter-worker"])
     print(f"ok {name}: most memory of serve {used} MiB, of a worker {worker} MiB")
 
 
-def start_image(archive, programs, secrets_directory, memory_mib):
+def start_image(archive, stated, programs, secrets_directory):
     """Start the image as it is, then the worker process it holds."""
-    loaded = load_image(archive)
-    with running([*confined(memory_mib), *serving(secrets_directory), loaded]) as container:
+    name, memory_mib = pull_image(archive, stated), stated["resources"]["memory_mib"]
+    with running([*confined(memory_mib), *serving(secrets_directory), name]) as container:
         check_programs(container, programs)
         wait_until_ready(container)
+        wait_until_healthy(container)
         used = most_memory(container)
     worker = start_worker([*confined(memory_mib), *temporary(WORKER_PLACES), "--entrypoint",
-                           f"{image.PROGRAM_DIRECTORY}/accipiter-worker", loaded])
+                           f"{image.PROGRAM_DIRECTORY}/accipiter-worker", name])
     print(f"ok image: most memory of serve {used} MiB, of a worker {worker} MiB")
 
 
@@ -226,7 +245,7 @@ def start_everywhere(files, version, work):
     write_secrets(secrets_directory)
     for name, system in SYSTEMS.items():
         start_in_system(name, system, programs, secrets_directory, memory_mib)
-    start_image(files / sheet.image_name(version), programs, secrets_directory, memory_mib)
+    start_image(files / sheet.image_name(version), stated, programs, secrets_directory)
 
 
 def main(arguments):

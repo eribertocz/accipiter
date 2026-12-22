@@ -8,6 +8,7 @@ import build
 import commands
 import delivery_check
 import libraries
+import local_registry
 import platforms
 
 ELF = """
@@ -124,6 +125,38 @@ class DeliveryCheckTests(unittest.TestCase):
         """The program runs only when its archive has the pinned SHA-256."""
         with self.assertRaisesRegex(commands.ReleaseError, "SHA-256"):
             delivery_check.install(pathlib.Path("/nonexistent"), lambda address: b"invented")
+
+
+class LocalRegistryTests(unittest.TestCase):
+    """The image goes to a registry of this machine as a release publishes it."""
+
+    def setUp(self):
+        """Record the calls of `skopeo` and the settings each one gets."""
+        self.calls = []
+        self.settings = []
+
+    def skopeo(self, digest):
+        """Return a fake `skopeo` whose registry gives a digest."""
+        def run(arguments):
+            self.settings.append(pathlib.Path(arguments[1]).read_text(encoding="utf-8"))
+            self.calls.append(arguments[2:])
+            return 0, f"{digest}\n", ""
+        return run
+
+    def cin_4_7_image_is_pushed_unchanged_and_named_by_its_digest(self):
+        """`--preserve-digests`, and only that address without TLS."""
+        address, digest = "127.0.0.1:5000", "sha256:" + "a" * 64
+        name = local_registry.push("image.oci.tar", address, digest, self.skopeo(digest))
+        self.assertEqual(name, f"{address}/accipiter@{digest}")
+        self.assertEqual(self.calls[0][:3],
+                         ["copy", "--preserve-digests", "oci-archive:image.oci.tar"])
+        self.assertEqual(self.settings, [local_registry.plain_http(address)] * 2)
+
+    def cin_4_7_another_digest_in_the_registry_is_refused(self):
+        """The registry must give the digest of the release sheet."""
+        with self.assertRaisesRegex(commands.ReleaseError, "CIN-4.7"):
+            local_registry.push("image.oci.tar", "127.0.0.1:5000", "sha256:" + "a" * 64,
+                                self.skopeo("sha256:" + "b" * 64))
 
 
 if __name__ == "__main__":
