@@ -30,6 +30,7 @@ mod pinning;
 mod progress;
 mod readiness;
 mod records;
+mod session_summary;
 mod sessions;
 mod status;
 mod stream;

@@ -3,9 +3,10 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use accipiter_contracts::SignedReceipt;
 use accipiter_contracts::documents::receipt::Receipt;
-use accipiter_ports::{Clock, ConditionalWrite, ObjectStore};
+use accipiter_contracts::{SignedReceipt, SignedSessionSummary};
+use accipiter_ports::{Clock, ConditionalWrite, ObjectStore, UtcTimestamp};
+use serde_json::Value;
 
 use crate::error::ReceiptError;
 use crate::jws;
@@ -49,6 +50,25 @@ impl<S: ObjectStore, C: Clock> ReceiptSigner<S, C> {
     pub async fn sign(&self, receipt: &Receipt) -> Result<SignedReceipt, ReceiptError> {
         self.record_key().await?;
         jws::sign(receipt, &self.key)
+    }
+
+    /// The summary `payload` as a JWS in compact serialization, signed like a receipt, after
+    /// the same record of the key (RCP-6.8a, RCP-4.3).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::sign`].
+    pub async fn sign_summary(
+        &self,
+        payload: &Value,
+    ) -> Result<SignedSessionSummary, ReceiptError> {
+        self.record_key().await?;
+        jws::sign_summary(payload, &self.key)
+    }
+
+    /// The current instant of the injected clock (ENG-4.2).
+    pub(crate) fn now(&self) -> UtcTimestamp {
+        self.clock.now_utc()
     }
 
     /// The JWKS document of the receipt keys of the durable place (RCP-4.3).

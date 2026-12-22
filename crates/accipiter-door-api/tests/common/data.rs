@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use accipiter_contracts::{RequestId, SignedReceipt};
+use accipiter_contracts::{RequestId, SignedReceipt, SignedSessionSummary};
 use accipiter_core::RequestStatus;
 use accipiter_core::interfaces::{
     ActiveModel, ActiveModelState, ActiveModels, AuditError, AuditEvent, AuditTrail, ByteSize,
@@ -18,7 +18,7 @@ use accipiter_core::interfaces::{
     KeptReceipts, KeySetFailure, LimitRejection, LimitedUser, ModelRegistryError, ModelVersion,
     PlanDocument, PlanFacts, PlanLimits, PortFuture, PublicationState, ReceiptFacts,
     ReceiptFailure, ReceiptIssuer, ReceiptOwner, RecordPosition, RequestLimits, ResultColumn,
-    ResultFingerprinter, StoreError,
+    ResultFingerprinter, SessionSummaryFacts, StoreError,
 };
 use accipiter_core::interfaces::{
     CancelledBy, FoundStatus, Ownership, ReadinessProbe, RequestOwner, RequestStatuses,
@@ -303,6 +303,20 @@ impl ReceiptIssuer for TestReceipts {
         let receipt = format!("receipt.{}.{}", facts.request_id, facts.fingerprint);
         self.signed.store(true, Ordering::SeqCst);
         Box::pin(async move { Ok(SignedReceipt::try_from(receipt).unwrap()) })
+    }
+
+    /// A summary that names the session and its receipts, in their order.
+    fn summarize<'a>(
+        &'a self,
+        facts: &'a SessionSummaryFacts,
+    ) -> PortFuture<'a, Result<SignedSessionSummary, ReceiptFailure>> {
+        let receipts: Vec<&str> = facts.receipts.iter().map(SignedReceipt::as_str).collect();
+        let summary = format!(
+            "summary.{}.{}",
+            facts.session_id.as_str(),
+            receipts.join(",")
+        );
+        Box::pin(async move { Ok(SignedSessionSummary::try_from(summary).unwrap()) })
     }
 
     fn key_set(&self) -> PortFuture<'_, Result<String, KeySetFailure>> {

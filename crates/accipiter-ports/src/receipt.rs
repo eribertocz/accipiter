@@ -5,11 +5,11 @@
 use std::fmt;
 
 use accipiter_contracts::codes::ErrorCode;
-use accipiter_contracts::{RequestId, SignedReceipt, Timestamp, Uuid};
+use accipiter_contracts::{RequestId, SignedReceipt, SignedSessionSummary, Timestamp, Uuid};
 use arrow::array::RecordBatch;
 
 use crate::{
-    ColumnMeaning, ManifestId, ModelVersion, PortFuture, PublishedTable, RecordPosition,
+    ColumnMeaning, ManifestId, ModelVersion, Pinned, PortFuture, PublishedTable, RecordPosition,
     ResultColumn, StoreError, UtcTimestamp,
 };
 
@@ -136,6 +136,17 @@ pub struct ReceiptFacts {
     pub start_record: RecordPosition,
 }
 
+/// What the summary of a session covers (RCP-6.8, RCP-6.8a).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionSummaryFacts {
+    /// The `jti` of the session ticket.
+    pub session_id: Uuid,
+    /// What the session pinned.
+    pub pinned: Pinned,
+    /// The receipts kept of the caller's requests of the session, in any order.
+    pub receipts: Vec<SignedReceipt>,
+}
+
 /// Fingerprints results, signs their receipts and publishes the public keys that verify them.
 pub trait ReceiptIssuer: Send + Sync {
     /// A fingerprint of a result with the columns `columns` (RCP-3).
@@ -157,6 +168,16 @@ pub trait ReceiptIssuer: Send + Sync {
         &'a self,
         facts: &'a ReceiptFacts,
     ) -> PortFuture<'a, Result<SignedReceipt, ReceiptFailure>>;
+
+    /// The signed summary of the session of `facts`, dated by the injected clock (RCP-6.8a).
+    ///
+    /// # Errors
+    ///
+    /// [`ReceiptFailure`] when it cannot be signed, or a receipt of `facts` cannot be read.
+    fn summarize<'a>(
+        &'a self,
+        facts: &'a SessionSummaryFacts,
+    ) -> PortFuture<'a, Result<SignedSessionSummary, ReceiptFailure>>;
 
     /// The JWKS document of the receipt keys, current and previous, as it is published at
     /// `/.well-known/accipiter-receipt-keys` (RCP-4.3, RCP-4.4).

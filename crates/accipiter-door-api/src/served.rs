@@ -1,7 +1,7 @@
 //! The functions of a token that this version serves, rather than answering
 //! `ACC_NOT_YET_AVAILABLE` (API-2.11): the query, the status and the cancellation of a request,
 //! its receipt, the API description, the session routes, the administration of the model
-//! registry and, from 0.5.0, the reads of the audit log.
+//! registry, from 0.5.0, the reads of the audit log and, from 0.6.0, the session summary.
 
 use crate::route::{Method, Route};
 
@@ -28,6 +28,8 @@ pub(crate) enum ServedFunction {
     RenewSession,
     /// `DELETE /v1/sessions/current` (SES-7.2).
     CloseSession,
+    /// `GET /v1/sessions/current/summary` (RCP-6.8a).
+    SessionSummary,
     /// `GET /v1/admin/models` (ADM-3.3).
     ListModels,
     /// `POST /v1/admin/models` (ADM-3.1).
@@ -62,6 +64,7 @@ impl ServedFunction {
             (Method::Get, "/v1/sessions/current/news") => Some(Self::SessionNews),
             (Method::Post, "/v1/sessions/current/renew") => Some(Self::RenewSession),
             (Method::Delete, "/v1/sessions/current") => Some(Self::CloseSession),
+            (Method::Get, "/v1/sessions/current/summary") => Some(Self::SessionSummary),
             (Method::Get, "/v1/admin/models") => Some(Self::ListModels),
             (Method::Post, "/v1/admin/models") => Some(Self::RegisterModel),
             (Method::Post, "/v1/admin/models/{version}/propose") => Some(Self::ProposeModel),
@@ -84,6 +87,7 @@ impl ServedFunction {
                 | Self::SessionNews
                 | Self::RenewSession
                 | Self::CloseSession
+                | Self::SessionSummary
         )
     }
 

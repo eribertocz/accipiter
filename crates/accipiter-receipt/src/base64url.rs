@@ -26,9 +26,61 @@ pub(crate) fn encode(bytes: &[u8]) -> String {
     text
 }
 
+/// The bytes of `text`, base64url without padding; `None` for a symbol outside the alphabet, a
+/// length that no encoding has, or unused bits that are not zero.
+pub(crate) fn decode(text: &str) -> Option<Vec<u8>> {
+    if text.len() % 4 == 1 {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(text.len() / 4 * 3 + 2);
+    for chunk in text.as_bytes().chunks(4) {
+        let sextets = chunk
+            .iter()
+            .map(|symbol| {
+                ALPHABET
+                    .iter()
+                    .position(|known| known == symbol)
+                    .and_then(|index| u32::try_from(index).ok())
+            })
+            .collect::<Option<Vec<u32>>>()?;
+        let word = sextets
+            .iter()
+            .chain(std::iter::repeat(&0))
+            .take(4)
+            .fold(0_u32, |word, sextet| (word << 6) | sextet);
+        let [_, first, second, third] = word.to_be_bytes();
+        let decoded = [first, second, third];
+        let kept = chunk.len().saturating_sub(1);
+        if decoded.iter().skip(kept).any(|byte| *byte != 0) {
+            return None;
+        }
+        bytes.extend(decoded.iter().take(kept));
+    }
+    Some(bytes)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::encode;
+    use super::{decode, encode};
+
+    #[test]
+    fn rcp_6_8a_decoding_reverses_encoding_and_refuses_other_text() {
+        for bytes in [
+            &b""[..],
+            b"f",
+            b"fo",
+            b"foo",
+            b"foob",
+            b"fooba",
+            &[0xfb, 0xff],
+        ] {
+            assert_eq!(decode(&encode(bytes)).as_deref(), Some(bytes));
+        }
+        assert_eq!(decode("Zh"), None);
+        assert_eq!(decode("Z"), None);
+        assert_eq!(decode("Zm9v+"), None);
+        assert_eq!(decode("Zg=="), None);
+    }
 
     #[test]
     fn rcp_4_1_the_vectors_of_rfc_4648_without_padding() {

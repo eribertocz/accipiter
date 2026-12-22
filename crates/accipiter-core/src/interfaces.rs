@@ -15,6 +15,6 @@ pub use accipiter_ports::{
     ReceiptFacts, ReceiptFailure, ReceiptIssuer, ReceiptOwner, RecordPosition, Registration,
     RequestEnd, RequestLimits, RequestOwner, RequestStatuses, RequestedPin, ResultColumn,
     ResultFingerprinter, SearchPage, SearchRequest, SessionAnswer, SessionEnd, SessionNews,
-    SessionOperation, SessionPin, SessionRecord, SessionRefusal, SessionReply, Sessions, Status,
-    StoreError, UsageCounts, UsageDays, Verification,
+    SessionOperation, SessionPin, SessionRecord, SessionRefusal, SessionReply, SessionRequests,
+    SessionSummaryFacts, Sessions, Status, StoreError, UsageCounts, UsageDays, Verification,
 };

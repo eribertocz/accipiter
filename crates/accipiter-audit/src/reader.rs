@@ -1,13 +1,14 @@
 //! The audit log as its readers read it (AUD-8): search, "my queries", usage statistics and
-//! verification, over the durable place and the seals place. The core writes the `audit_read`
+//! verification, and the requests of a session that its summary covers (RCP-6.8a), over the durable place and the seals place. The core writes the `audit_read`
 //! record of each read before it calls the reader (AUD-2.4).
 
 use std::sync::Arc;
 use std::time::Duration;
 
+use accipiter_contracts::RequestId;
 use accipiter_ports::{
     AuditRange, AuditReadError, AuditReader, Clock, MinePage, MineRequest, ObjectStore, PortFuture,
-    SearchPage, SearchRequest, UsageCounts, UsageDays, Verification,
+    SearchPage, SearchRequest, SessionRequests, UsageCounts, UsageDays, Verification,
 };
 
 use crate::monitor::AuditMonitor;
@@ -121,6 +122,18 @@ impl<D: ObjectStore, S: ObjectStore, Q: ObjectStore> AuditReader for AuditReadin
         days: &'a UsageDays,
     ) -> PortFuture<'a, Result<UsageCounts, AuditReadError>> {
         Box::pin(async move { Ok(search::usage(&self.chains().await?, days)) })
+    }
+
+    fn session_requests<'a>(
+        &'a self,
+        requests: &'a SessionRequests,
+    ) -> PortFuture<'a, Result<Vec<RequestId>, AuditReadError>> {
+        Box::pin(async move {
+            let chains = self.chains().await?;
+            Ok(search::session_requests(&chains, requests)
+                .into_iter()
+                .collect())
+        })
     }
 
     fn verify<'a>(

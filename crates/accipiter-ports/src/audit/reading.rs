@@ -16,8 +16,11 @@ pub use answer::{
 pub use instant::{UtcDay, parse_instant};
 pub use request::{
     AuditRange, MineRequest, OutcomeStatus, PAGE_LIMIT_DEFAULT, PAGE_LIMIT_MAX, PageLimit,
-    PageRequest, RecordedUser, SearchFilter, SearchRequest, USAGE_DAYS_MAX, UsageDays,
+    PageRequest, RecordedUser, SearchFilter, SearchRequest, SessionRequests, USAGE_DAYS_MAX,
+    UsageDays,
 };
+
+use accipiter_contracts::RequestId;
 
 use crate::PortFuture;
 
@@ -53,6 +56,18 @@ pub trait AuditReader: Send + Sync {
         &'a self,
         days: &'a UsageDays,
     ) -> PortFuture<'a, Result<UsageCounts, AuditReadError>>;
+
+    /// The `request_id` of every kept start record of kind `request` of `requests`, once each
+    /// and in ascending order (RCP-6.8a). A start record removed by the expiry (AUD-9) is not
+    /// listed.
+    ///
+    /// # Errors
+    ///
+    /// [`AuditReadError::Unavailable`] when the durable place cannot be read.
+    fn session_requests<'a>(
+        &'a self,
+        requests: &'a SessionRequests,
+    ) -> PortFuture<'a, Result<Vec<RequestId>, AuditReadError>>;
 
     /// The verification of the chains and seals of `range` (AUD-8.3a), with the public seal keys
     /// of the seals place (AUD-8.3b).
