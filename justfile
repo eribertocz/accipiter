@@ -18,7 +18,8 @@ check: ducklake
 # fetched from the address that `crates/accipiter-executor-duckdb/extensions.pins` pins,
 # decompressed, checked against its pinned SHA-256 and written to `extensions/<platform>/`
 # (EXD-2.4, decisions 0096 and 0103). Any difference fails. It runs before compilation: the
-# build never downloads anything. A file already there with the pinned hash is kept.
+# build never downloads anything. A download that fails is tried at most three times. A file
+# already there with the pinned hash is kept.
 ducklake platform="":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -45,11 +46,13 @@ ducklake platform="":
             continue
         fi
         rm -f "$target" "$target.part"
-        if ! curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$address" | gzip -dc > "$target.part"; then
-            rm -f "$target.part"
+        # Into a file, not a pipe: a second try starts the file again.
+        if ! curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 --retry 2 --retry-all-errors --output "$target.gz" "$address" || ! gzip -dc "$target.gz" > "$target.part"; then
+            rm -f "$target.part" "$target.gz"
             echo "FAIL ducklake (cannot fetch $address)"
             exit 1
         fi
+        rm -f "$target.gz"
         found="$(sha256 "$target.part")"
         if [ "$found" != "$pinned" ]; then
             rm -f "$target.part"

@@ -29,6 +29,14 @@ class BuildTimeTests(unittest.TestCase):
         build = platforms.index("run: cargo build --locked")
         self.assertGreater(platforms.index("CACHE_ON_FAILURE=true"), build)
 
+    def cin_1_8_the_downloads_of_the_platforms_come_before_their_build(self):
+        workflow = workspace.REPOSITORY_ROOT / ".github" / "workflows" / "ci.yml"
+        text = workflow.read_text(encoding="utf-8")
+        platforms = text[text.index("\n  platforms:\n") : text.index("\n  identity-providers:\n")]
+        build = platforms.index("run: cargo build --locked")
+        for download in ("run: just ducklake", "scripts/ci/fetch_upstream.py"):
+            self.assertLess(platforms.index(download), build, download)
+
 
 if __name__ == "__main__":
     unittest.main()

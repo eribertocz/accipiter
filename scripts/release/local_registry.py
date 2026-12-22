@@ -11,7 +11,7 @@ import tempfile
 import time
 
 from commands import ROOT, ReleaseError, output_of
-from containers import answers, running
+from containers import answers, fetch_image, running
 
 sys.path.append(str(ROOT / "scripts" / "ci"))
 import publish_release
@@ -55,6 +55,7 @@ def wait_for(address):
 
 def pull(archive, digest):
     """Push the archive to a registry of this machine only, pull it by digest, return its name."""
+    fetch_image(REGISTRY)
     with running([f"--publish=127.0.0.1::{PORT}", REGISTRY]) as container:
         address = output_of(["docker", "port", container, str(PORT)]).split()[0]
         wait_for(address)

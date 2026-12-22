@@ -36,7 +36,7 @@ import local_registry
 import platforms
 import sheet
 from commands import ROOT, ReleaseError, output_of, workspace_version
-from containers import answers, running
+from containers import answers, fetch_image, running
 
 SYSTEMS = {
     "Ubuntu 22.04": "mirror.gcr.io/library/ubuntu"
@@ -244,6 +244,8 @@ def start_everywhere(files, version, work):
     memory_mib = stated["resources"]["memory_mib"]
     programs, secrets_directory = work / "programs", work / "secrets"
     unpack(files / f"{start}.tar.gz", programs)
+    for system in SYSTEMS.values():
+        fetch_image(system)
     write_secrets(secrets_directory)
     for name, system in SYSTEMS.items():
         start_in_system(name, system, programs, secrets_directory, memory_mib)

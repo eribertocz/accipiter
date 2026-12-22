@@ -347,6 +347,12 @@ jobs:
       - name: Fetch the ducklake extension
         if: needs.changes.outputs.platforms == 'true'
         run: just ducklake
+      # Before the build, so that a network that fails ends the job in a minute, not after half an
+      # hour. Windows runners may name the interpreter `python` only.
+      - name: Fetch the upstream test data
+        if: needs.changes.outputs.platforms == 'true'
+        run: |
+          "$(command -v python3 || command -v python)" scripts/ci/fetch_upstream.py
       - name: Build
         if: needs.changes.outputs.platforms == 'true'
         run: cargo build --locked
@@ -362,11 +368,6 @@ jobs:
       - name: Lint
         if: needs.changes.outputs.platforms == 'true' && matrix.platform == 'windows-x86-64'
         run: cargo clippy --locked --all-targets -- -D warnings
-      # Windows runners may name the interpreter `python` only.
-      - name: Fetch the upstream test data
-        if: needs.changes.outputs.platforms == 'true'
-        run: |
-          "$(command -v python3 || command -v python)" scripts/ci/fetch_upstream.py
       # The output is kept so that the tests can be counted; `pipefail` keeps the test's status.
       # `--no-fail-fast` runs every test binary after one fails, so one run lists every failure; the
       # step still fails.
@@ -425,6 +426,8 @@ jobs:
         with:
           cache-bin: "false"
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Pull the images
+        run: python3 scripts/ci/pull_image.py "$KEYCLOAK_IMAGE" "$HYDRA_IMAGE"
       - name: Start the identity providers
         run: |
           password="$(openssl rand -hex 24)"
@@ -497,6 +500,8 @@ jobs:
         with:
           cache-bin: "false"
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Pull the image
+        run: python3 scripts/ci/pull_image.py "$OBJECT_STORAGE_IMAGE"
       - name: Start the object storage server
         run: |
           access_key="$(openssl rand -hex 12)"

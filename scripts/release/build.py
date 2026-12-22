@@ -22,6 +22,7 @@ import sys
 import platforms
 from commands import ROOT
 from components import PROGRAM_CRATES
+from containers import fetch_image
 from documents import PROGRAMS
 
 # `manylinux_2_28` of the Python Packaging Authority: AlmaLinux 8, GNU C library 2.28, GCC 14. Not
@@ -94,6 +95,7 @@ def build(platform, output, run=subprocess.run):
                       "HOME": "/tmp"}
         target.mkdir(parents=True, exist_ok=True)
         directories = (ROOT, cargo_home, rustup_home, target)
+        fetch_image(LINUX_IMAGE)
         run(in_container(command, variables, directories, cargo_home / "bin"), check=True)
     else:
         run(command, cwd=ROOT, env={**os.environ, **variables}, check=True)
