@@ -18,6 +18,6 @@ pub use accipiter_ports::{
     RequestEnd, RequestHistory, RequestLimits, RequestOwner, RequestStatuses, RequestedPin,
     ResultColumn, ResultFingerprinter, SealedContent, SearchPage, SearchRequest, SecurityContext,
     SessionAnswer, SessionEnd, SessionNews, SessionOperation, SessionPin, SessionRecord,
-    SessionRefusal, SessionReply, Sessions, Status, StoreError, UsageCounts, UsageDays,
-    ValidReceipt, Verification, VerifyFailure, VerifyNotice,
+    SessionRefusal, SessionReply, SessionRequests, SessionSummaryFacts, Sessions, Status,
+    StoreError, UsageCounts, UsageDays, ValidReceipt, Verification, VerifyFailure, VerifyNotice,
 };

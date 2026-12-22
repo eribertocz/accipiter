@@ -13,6 +13,8 @@
 //! - [`verify_receipt`]: a receipt checked against the published keys ([`PublishedKeys`]), as
 //!   Verify and `accipiter receipt verify` do (RCP-6.2a, RCP-6.3a), and
 //!   [`stream_has_fingerprint`]: the fingerprint of a result saved as an Arrow IPC stream.
+//! - The session summary (RCP-6.8a): signed by [`ReceiptComponent`] with the receipt key, as a
+//!   JWS of type [`SESSION_SUMMARY_TYPE`].
 //!
 //! The fingerprint of a result does not depend on the order of its rows (RCP-3.2):
 //!
@@ -51,6 +53,7 @@ mod key_set;
 mod logical_type_document;
 mod published;
 mod revocation;
+mod session_summary;
 mod signer;
 mod time;
 mod user_receipt;
@@ -59,7 +62,7 @@ mod verification;
 pub use arrow_stream::{StreamUnreadable, stream_has_fingerprint};
 pub use error::ReceiptError;
 pub use issuer::ReceiptComponent;
-pub use jws::{ALGORITHM, RECEIPT_TYPE};
+pub use jws::{ALGORITHM, RECEIPT_TYPE, SESSION_SUMMARY_TYPE};
 pub use key::{KeyRejected, ReceiptKey};
 pub use key_set::{receipt_key_form, receipt_key_set};
 pub use published::PublishedKeys;

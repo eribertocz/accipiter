@@ -3,15 +3,17 @@
 //! seals place. The core writes the `audit_read` record of each read before it calls the reader
 //! (AUD-2.4). It also gives the records of a kept request and, with the master key, decrypts the
 //! sealed part of its start record for the detailed levels of a receipt and the comparison of
-//! two requests (RCP-5.2a, RCP-6.7a, AUD-5.3).
+//! two requests (RCP-5.2a, RCP-6.7a, AUD-5.3); and the requests of a session that its summary
+//! covers (RCP-6.8a).
 
 use std::sync::Arc;
 use std::time::Duration;
 
+use accipiter_contracts::RequestId;
 use accipiter_ports::{
     AuditLink, AuditRange, AuditReadError, AuditReader, Clock, KeptRequest, MinePage, MineRequest,
-    ObjectStore, PortFuture, RequestHistory, SealedContent, SearchPage, SearchRequest, UsageCounts,
-    UsageDays, Verification,
+    ObjectStore, PortFuture, RequestHistory, SealedContent, SearchPage, SearchRequest,
+    SessionRequests, UsageCounts, UsageDays, Verification,
 };
 
 use crate::monitor::AuditMonitor;
@@ -137,6 +139,18 @@ impl<D: ObjectStore, S: ObjectStore, Q: ObjectStore> AuditReader for AuditReadin
         days: &'a UsageDays,
     ) -> PortFuture<'a, Result<UsageCounts, AuditReadError>> {
         Box::pin(async move { Ok(search::usage(&self.chains().await?, days)) })
+    }
+
+    fn session_requests<'a>(
+        &'a self,
+        requests: &'a SessionRequests,
+    ) -> PortFuture<'a, Result<Vec<RequestId>, AuditReadError>> {
+        Box::pin(async move {
+            let chains = self.chains().await?;
+            Ok(search::session_requests(&chains, requests)
+                .into_iter()
+                .collect())
+        })
     }
 
     fn verify<'a>(

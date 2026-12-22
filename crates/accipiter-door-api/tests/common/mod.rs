@@ -9,6 +9,7 @@
 
 mod data;
 mod history;
+mod kept;
 mod reading;
 mod registry;
 mod sessions;

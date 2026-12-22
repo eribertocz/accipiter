@@ -135,6 +135,7 @@ impl<D: ObjectStore, W: WorkStore> SessionService<D, W> {
             SessionOperation::News => self.news(owner, ticket).await,
             SessionOperation::Renew(body) => self.renew(owner, ticket, body).await,
             SessionOperation::Close => self.close(owner, ticket).await,
+            SessionOperation::Summary => self.summary(owner, ticket).await,
         }
     }
 }

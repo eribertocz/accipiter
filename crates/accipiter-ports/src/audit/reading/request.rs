@@ -155,6 +155,16 @@ pub struct MineRequest {
     pub page: PageRequest,
 }
 
+/// The requests of one session made by one user: the start records of kind `request` that
+/// carry `session_id` and the user's `issuer_id` and `subject` (RCP-6.8a).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionRequests {
+    /// The `session_id` of the start records.
+    pub session_id: String,
+    /// The user of the start records.
+    pub user: RecordedUser,
+}
+
 /// The days of a usage request: two UTC days, both included, `from` not after `to`, at most
 /// [`USAGE_DAYS_MAX`] days apart (AUD-8.5a).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

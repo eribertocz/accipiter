@@ -205,6 +205,15 @@ constrained_string!(
 debug_hides_text!(SignedReceipt);
 
 constrained_string!(
+    /// A signed session summary, as a JWS (`minLength: 1`) of `contracts/session-summary.md`
+    /// (RCP-6.8a). `Debug` hides it.
+    SignedSessionSummary,
+    is_non_empty,
+    "a non-empty string"
+);
+debug_hides_text!(SignedSessionSummary);
+
+constrained_string!(
     /// A signature (`minLength: 1`). `Debug` hides it.
     Signature,
     is_non_empty,
