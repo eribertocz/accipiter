@@ -14,7 +14,7 @@ use accipiter_ports::{
 };
 
 /// The first segment of the keys of the claims.
-const PREFIX: &str = "audit-expiry";
+pub(crate) const PREFIX: &str = "audit-expiry";
 /// How long a claim of another replica is left alone (AUD-9.8) **[Default]**.
 pub(super) const CLAIM_HOLD: Duration = Duration::from_hours(1);
 
@@ -91,6 +91,17 @@ pub(super) async fn is_done<S: ObjectStore + ?Sized>(
 ) -> Result<bool, StoreError> {
     let stored = store.read(&key(day)?).await?;
     Ok(stored.is_some_and(|stored| finished(&stored.bytes)))
+}
+
+/// Whether `bytes` have the form of the claim of `day`.
+pub(crate) fn is_claim(day: UtcDay, bytes: &[u8]) -> bool {
+    let Ok(claim) = serde_json::from_slice::<Value>(bytes) else {
+        return false;
+    };
+    let text = |name: &str| claim.get(name).and_then(Value::as_str);
+    text("period") == Some(day.text().as_str())
+        && text("chain_id").is_some()
+        && text("time").and_then(parse_instant).is_some()
 }
 
 fn finished(bytes: &[u8]) -> bool {

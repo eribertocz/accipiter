@@ -109,6 +109,17 @@ impl Telemetry {
         }
     }
 
+    /// [`Self::shutdown`], waiting for it at most `limit`: a destination that does not answer
+    /// does not delay the stop of the program further (ADM-10.3).
+    pub fn shutdown_within(self, limit: Duration) {
+        let (sender, ended) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            self.shutdown();
+            let _ = sender.send(());
+        });
+        let _ = ended.recv_timeout(limit);
+    }
+
     /// Exports what is queued and stops the exporters.
     pub fn shutdown(&self) {
         if let Some(providers) = &self.providers {

@@ -13,6 +13,7 @@ use super::merged::Merged;
 use super::problem::Problem;
 use super::revocations::revoked_signing_key;
 use super::schema::Schema;
+use super::secret_files::{self, SecretFile, take_files};
 use super::settings::{Configuration, build};
 use super::validation::validate;
 
@@ -69,47 +70,87 @@ impl Report {
     }
 }
 
-/// Read the files in the order given and validate them: the report of `accipiter check`.
+/// Read the files in the order given, validate them, then read the file of every secret named by
+/// its path and check its content for its use (ADM-10.5): the report of `accipiter check`.
 pub fn check(paths: &[PathBuf], schema: &Schema) -> Report {
-    match load(paths, schema) {
-        Ok(_) => Report {
-            files: Vec::new(),
-            lines: Vec::new(),
-        },
-        Err(report) => report,
+    let configuration = match load(paths, schema) {
+        Ok(configuration) => configuration,
+        Err(report) => return report,
+    };
+    let lines = secret_files::problems(&configuration.secret_files, &configuration.door)
+        .into_iter()
+        .map(|(secret, code)| Line {
+            file: Some(secret.file),
+            key: Some(secret.key.clone()),
+            problem: Problem::Secret(code),
+        })
+        .collect();
+    Report {
+        files: names(paths),
+        lines: ordered(lines),
     }
 }
 
-/// Read the files in the order given, validate them and build the settings.
-///
-/// The schema comes first (ADM-2.9, ADM-2.10); only when it finds no problem are the required
-/// keys and the enumerations checked, then the constraints of IDN-2, IDN-12 and API-2, and only
-/// then whether a revocation names the receipt signing key (RCP-4.6b).
+/// The files as given.
+fn names(paths: &[PathBuf]) -> Vec<String> {
+    paths
+        .iter()
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect()
+}
+
+/// Reads the configuration as [`load_without_secrets`] does, then checks whether a revocation names
+/// the receipt signing key, which is read only when there is one (RCP-4.6b).
 ///
 /// # Errors
 ///
 /// The [`Report`] of every problem found at the first stage that finds one.
 pub fn load(paths: &[PathBuf], schema: &Schema) -> Result<Configuration, Report> {
-    let files: Vec<String> = paths
-        .iter()
-        .map(|path| path.to_string_lossy().into_owned())
-        .collect();
+    let (configuration, merged) = build_all(paths, schema)?;
+    let found = revoked_signing_key(&configuration);
+    if found.is_empty() {
+        return Ok(configuration);
+    }
+    Err(Report {
+        files: names(paths),
+        lines: ordered(merged.lines(found)),
+    })
+}
+
+/// Read the files in the order given, validate them and build the settings, reading no secret.
+///
+/// The schema comes first (ADM-2.9, ADM-2.10); only when it finds no problem are the required
+/// keys and the enumerations checked, then the constraints of IDN-2, IDN-12 and API-2.
+///
+/// # Errors
+///
+/// The [`Report`] of every problem found at the first stage that finds one.
+pub fn load_without_secrets(paths: &[PathBuf], schema: &Schema) -> Result<Configuration, Report> {
+    build_all(paths, schema).map(|(configuration, _)| configuration)
+}
+
+/// The settings of the files, with the merged files, which name the file of each key.
+fn build_all(paths: &[PathBuf], schema: &Schema) -> Result<(Configuration, Merged), Report> {
     let invalid = |lines| Report {
-        files: files.clone(),
+        files: names(paths),
         lines: ordered(lines),
     };
-    let tables = read_all(paths, schema).map_err(invalid)?;
-    let merged = Merged::new(tables);
+    let mut tables = read_all(paths, schema).map_err(invalid)?;
+    let secret_files: Vec<SecretFile> = tables
+        .iter_mut()
+        .enumerate()
+        .flat_map(|(file, table)| take_files(table, schema.root(), file))
+        .collect();
+    let mut merged = Merged::new(tables);
+    let default_choices = merged.take_defaults();
     let found = form_findings(merged.table());
     if !found.is_empty() {
         return Err(invalid(merged.lines(found)));
     }
-    let configuration = build(merged.table()).map_err(|found| invalid(merged.lines(found)))?;
-    let found = revoked_signing_key(&configuration);
-    if !found.is_empty() {
-        return Err(invalid(merged.lines(found)));
-    }
-    Ok(configuration)
+    let mut configuration = build(merged.table()).map_err(|found| invalid(merged.lines(found)))?;
+    configuration.secret_files = secret_files;
+    configuration.default_choices = default_choices;
+    Ok((configuration, merged))
 }
 
 /// The parsed files, or the problems of the schema (ADM-2.9, ADM-2.10).

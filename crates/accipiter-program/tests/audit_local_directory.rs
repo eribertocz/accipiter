@@ -24,7 +24,7 @@ use accipiter_ports::{
 use accipiter_storage::places::{
     LocalDeclaration, MaxBytes, PlaceDeclaration, PlaceLocation, Places, StorageDeclaration,
 };
-use accipiter_storage::secrets::SecretsDirectory;
+use accipiter_storage::secrets::SecretReader;
 use common::run_with;
 
 fn block_on<F: std::future::Future>(future: F) -> F::Output {
@@ -96,7 +96,7 @@ fn open(root: &Path) -> &'static Places {
     for name in ["durable", "seals", "work", "local_temp"] {
         private_directory(root.join(name));
     }
-    let secrets = SecretsDirectory::open(private_directory(root.join("secrets"))).unwrap();
+    let secrets = SecretReader::open(private_directory(root.join("secrets"))).unwrap();
     let clock = Arc::new(SystemClock::new());
     let opened = block_on(Places::open(&declaration(root), &secrets, clock)).unwrap();
     Box::leak(Box::new(opened))

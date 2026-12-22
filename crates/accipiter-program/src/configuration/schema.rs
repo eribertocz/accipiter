@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 
 use toml::{Table, Value};
 
+mod later_keys;
 mod named_keys;
 
 /// The specification page the schema is derived from, embedded at build time.
@@ -52,10 +53,20 @@ impl ValueKind {
 /// Whether a string key takes a secret reference (ADM-2.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SecretUse {
-    /// The reference shows `secret:<name>`: only a secret reference is accepted.
+    /// The reference shows `secret:<name>`: only a secret reference, by name or by file, is
+    /// accepted.
     Required,
+    /// A secret reference, or the absolute path of its file as a string (ADM-10.7).
+    RequiredOrPath,
     /// The reference shows a plain string: a secret reference is refused.
     NotAllowed,
+}
+
+impl SecretUse {
+    /// Whether the key holds a secret.
+    pub fn is_secret(self) -> bool {
+        self != Self::NotAllowed
+    }
 }
 
 /// What a key accepts.
@@ -101,6 +112,12 @@ impl TableShape {
     /// The shape of `key`, or `None` when the key is unknown.
     pub fn get(&self, key: &str) -> Option<&Shape> {
         self.keys.get(key)
+    }
+
+    /// Every key with its shape.
+    #[cfg(test)]
+    pub fn iter(&self) -> impl Iterator<Item = (&String, &Shape)> {
+        self.keys.iter()
     }
 }
 
@@ -157,6 +174,7 @@ pub struct Derivation {
 pub fn reference() -> Derivation {
     let mut derivation = derive(REFERENCE);
     named_keys::apply(&mut derivation.schema.root, &mut derivation.defects);
+    later_keys::apply(&mut derivation.schema.root);
     derivation
 }
 

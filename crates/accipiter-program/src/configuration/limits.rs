@@ -1,5 +1,5 @@
-//! The general limits, `[limits.defaults]`: every key is required, and the settings of the one
-//! lane of 0.3.0 are built from them (LIM-1.1, ADM-2.9, ADM-2.12).
+//! The general limits, `[limits.defaults]`: every key has a default (ADM-10.12), and the
+//! settings of the one lane of 0.3.0 are built from them (LIM-1.1, ADM-2.9, ADM-2.12).
 
 use std::num::NonZeroU64;
 use std::time::Duration;
@@ -53,27 +53,23 @@ fn defaults(table: &Table) -> Option<&Table> {
     table_at(table, "limits").and_then(|limits| table_at(limits, "defaults"))
 }
 
-/// Every key of `[limits.defaults]` missing, and every value outside its form (LIM-1.1,
-/// ADM-2.9).
+/// Every value of `[limits.defaults]` outside its form (LIM-1.1, ADM-2.9). An absent key took
+/// its default before (ADM-10.12).
 pub fn form_findings(table: &Table, found: &mut Vec<Found>) {
     let defaults = defaults(table);
     let key = |name: &str| format!("limits.defaults.{name}");
     for name in BYTE_KEYS {
-        match defaults.and_then(|defaults| defaults.get(name)) {
-            None => found.push((key(name), Problem::Required)),
-            Some(value) if value.as_str().and_then(byte_size).is_none() => {
-                found.push((key(name), Problem::ValueNotAllowed));
-            }
-            Some(_) => {}
+        if let Some(value) = defaults.and_then(|defaults| defaults.get(name))
+            && value.as_str().and_then(byte_size).is_none()
+        {
+            found.push((key(name), Problem::ValueNotAllowed));
         }
     }
     for name in COUNT_KEYS {
-        match defaults.and_then(|defaults| defaults.get(name)) {
-            None => found.push((key(name), Problem::Required)),
-            Some(value) if count(value).is_none() => {
-                found.push((key(name), Problem::ValueNotAllowed));
-            }
-            Some(_) => {}
+        if let Some(value) = defaults.and_then(|defaults| defaults.get(name))
+            && count(value).is_none()
+        {
+            found.push((key(name), Problem::ValueNotAllowed));
         }
     }
 }
@@ -154,22 +150,12 @@ mod tests {
     }
 
     #[test]
-    fn lim_1_1_every_general_limit_is_required() {
-        let all: Vec<&str> = BYTE_KEYS.into_iter().chain(COUNT_KEYS).collect();
-        let missing = findings("[identity]\nresource = \"r\"\n");
-        assert_eq!(missing.len(), all.len());
-        for name in all {
-            assert!(missing.contains(&(format!("limits.defaults.{name}"), Problem::Required)));
-        }
+    fn adm_10_12_lim_1_1_no_general_limit_is_required() {
+        assert_eq!(findings("[identity]\nresource = \"r\"\n"), vec![]);
         assert_eq!(findings(DEFAULTS), vec![]);
-        let without_timeout = DEFAULTS.replace("timeout_seconds = 30\n", "");
-        assert_eq!(
-            findings(&without_timeout),
-            vec![(
-                "limits.defaults.timeout_seconds".to_owned(),
-                Problem::Required
-            )]
-        );
+        let mut table = Table::new();
+        crate::configuration::defaults::apply(&mut table);
+        assert!(lane_limits(&table, &mut Vec::new()).is_some());
     }
 
     #[test]

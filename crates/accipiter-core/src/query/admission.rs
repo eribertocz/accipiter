@@ -125,6 +125,7 @@ impl QueryPath {
                 Arc::clone(&self.components),
                 started,
                 progress,
+                self.deliveries.begin(),
             )),
             Err(refusal) => {
                 let grouped = match received.origin.get() {

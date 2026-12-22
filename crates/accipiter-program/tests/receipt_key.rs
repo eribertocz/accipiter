@@ -23,7 +23,7 @@ use accipiter_receipt::{
 use accipiter_storage::places::{
     LocalDeclaration, MaxBytes, PlaceDeclaration, PlaceLocation, Places, StorageDeclaration,
 };
-use accipiter_storage::secrets::{SecretName, SecretsDirectory};
+use accipiter_storage::secrets::{SecretReader, SecretReference};
 use serde_json::Value;
 
 /// The Ed25519 private key of RFC 8410, section 10.3.
@@ -69,7 +69,7 @@ fn local(path: PathBuf) -> PlaceDeclaration {
     }
 }
 
-fn open_places(root: &Path, secrets: &SecretsDirectory) -> Places {
+fn open_places(root: &Path, secrets: &SecretReader) -> Places {
     let declaration = StorageDeclaration {
         s3: None,
         durable: local(new_directory(root, "durable")),
@@ -169,9 +169,9 @@ fn rcp_1_5_the_receipt_key_of_the_secrets_directory_signs_in_the_receipt_compone
     let secret = secrets_path.join("accipiter_receipt_key");
     fs::write(&secret, SIGNING_KEY).unwrap();
     restrict(&secret, 0o600);
-    let secrets = SecretsDirectory::open(&secrets_path).unwrap();
+    let secrets = SecretReader::open(&secrets_path).unwrap();
     let signing_key = secrets
-        .signing_key(&SecretName::new("accipiter_receipt_key").unwrap())
+        .signing_key(&SecretReference::named("accipiter_receipt_key").unwrap())
         .unwrap();
     let key = ReceiptKey::from_pkcs8(signing_key.pkcs8()).unwrap();
     let public_key = signing_key.public_key().to_vec();
@@ -202,20 +202,20 @@ fn rcp_1_5_the_receipt_key_of_the_secrets_directory_signs_in_the_receipt_compone
 
 /// A new secrets directory under `root` that holds the receipt key, and the places of the
 /// replica.
-fn secrets_and_places(root: &Path) -> (SecretsDirectory, Places) {
+fn secrets_and_places(root: &Path) -> (SecretReader, Places) {
     let secrets_path = new_directory(root, "secrets");
     let secret = secrets_path.join("accipiter_receipt_key");
     fs::write(&secret, SIGNING_KEY).unwrap();
     restrict(&secret, 0o600);
-    let secrets = SecretsDirectory::open(&secrets_path).unwrap();
+    let secrets = SecretReader::open(&secrets_path).unwrap();
     let places = open_places(root, &secrets);
     (secrets, places)
 }
 
 /// The receipt key, read from `secrets` as the program reads it.
-fn receipt_key(secrets: &SecretsDirectory) -> ReceiptKey {
+fn receipt_key(secrets: &SecretReader) -> ReceiptKey {
     let signing_key = secrets
-        .signing_key(&SecretName::new("accipiter_receipt_key").unwrap())
+        .signing_key(&SecretReference::named("accipiter_receipt_key").unwrap())
         .unwrap();
     ReceiptKey::from_pkcs8(signing_key.pkcs8()).unwrap()
 }
@@ -272,8 +272,8 @@ fn ops_4_3_each_use_reads_its_own_secret_and_the_receipt_key_signs_only_receipts
         fs::write(&path, content).unwrap();
         restrict(&path, 0o600);
     }
-    let secrets = SecretsDirectory::open(&secrets_path).unwrap();
-    let name = |text: &str| SecretName::new(text).unwrap();
+    let secrets = SecretReader::open(&secrets_path).unwrap();
+    let name = |text: &str| SecretReference::named(text).unwrap();
     assert!(secrets.signing_key(&name("accipiter_receipt_key")).is_ok());
     assert!(
         secrets
@@ -307,7 +307,7 @@ fn key_of(secrets_path: &Path, pem: &str) -> ReceiptKey {
     let secret = secrets_path.join("accipiter_receipt_key");
     fs::write(&secret, pem).unwrap();
     restrict(&secret, 0o600);
-    receipt_key(&SecretsDirectory::open(secrets_path).unwrap())
+    receipt_key(&SecretReader::open(secrets_path).unwrap())
 }
 
 #[test]

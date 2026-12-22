@@ -30,6 +30,7 @@ use accipiter_ports::{
 use crate::monitor::AuditMonitor;
 use crate::stored;
 use claim::Claim;
+pub(crate) use claim::{PREFIX as CLAIMS, is_claim};
 
 /// How often the expired days are checked (AUD-9.7).
 pub const EXPIRY_INTERVAL: Duration = Duration::from_hours(1);

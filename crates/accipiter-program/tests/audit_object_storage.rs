@@ -33,7 +33,7 @@ use accipiter_storage::places::{
     BucketName, LocalDeclaration, MaxBytes, PlaceDeclaration, PlaceLocation, Places, S3Endpoint,
     StorageDeclaration, Transport,
 };
-use accipiter_storage::secrets::{SecretName, SecretsDirectory};
+use accipiter_storage::secrets::{SecretReader, SecretReference};
 use serde_json::Value;
 
 /// The bucket the `object-storage` job creates for the durable place.
@@ -87,7 +87,7 @@ fn bucket(name: &str, credentials: &str, max_bytes: MaxBytes) -> PlaceDeclaratio
     PlaceDeclaration {
         location: PlaceLocation::S3 {
             bucket: BucketName::new(name).unwrap(),
-            credentials: SecretName::new(credentials).unwrap(),
+            credentials: SecretReference::named(credentials).unwrap(),
         },
         max_bytes,
     }
@@ -109,7 +109,7 @@ fn open_replica(root: &Path) -> Places {
         "ACCIPITER_TEST_S3_SEALS_ACCESS_KEY_ID",
         "ACCIPITER_TEST_S3_SEALS_SECRET_ACCESS_KEY",
     );
-    let secrets = SecretsDirectory::open(secrets).unwrap();
+    let secrets = SecretReader::open(secrets).unwrap();
     let max_bytes = MaxBytes::new(1 << 20).unwrap();
     let local = |place: &str| PlaceDeclaration {
         location: PlaceLocation::Local {

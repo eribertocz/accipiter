@@ -16,11 +16,11 @@ mod format;
 
 use accipiter_contracts::RequestId;
 use accipiter_ports::{
-    CancelledBy, ConditionalWrite, FoundStatus, ObjectEntry, ObjectKey, ObjectStore, Ownership,
-    PortFuture, RequestOwner, RequestStatus, RequestStatuses, StoreError,
+    CancelledBy, ConditionalWrite, FoundStatus, ObjectEntry, ObjectForm, ObjectKey, ObjectStore,
+    Ownership, PortFuture, RequestOwner, RequestStatus, RequestStatuses, StoreError,
 };
 
-use crate::owner_digest::owner_digest;
+use crate::owner_digest::{is_owner_digest, owner_digest};
 
 /// The prefix of the keys of every request.
 const PREFIX: &str = "requests";
@@ -125,6 +125,35 @@ impl<S: ObjectStore> RequestStatuses for DurableRequestStatuses<S> {
     ) -> PortFuture<'_, Result<Option<CancelledBy>, StoreError>> {
         Box::pin(self.read_mark(request_id))
     }
+}
+
+/// The form of the object of the durable place at `key` with the content `bytes`: whether it is a
+/// status or a cancellation mark of a request (ADM-10.9).
+#[must_use]
+pub fn request_form(key: &ObjectKey, bytes: &[u8]) -> ObjectForm {
+    let Some((PREFIX, name)) = key.as_str().split_once('/') else {
+        return ObjectForm::Undefined;
+    };
+    let named = name
+        .split_once('/')
+        .and_then(|(request_id, object)| Some((RequestId::parse(request_id).ok()?, object)));
+    let valid = match named {
+        Some((_, "cancel")) => format::parse_mark(bytes).is_ok(),
+        Some((request_id, object)) => {
+            is_status_name(object)
+                && format::parse_status(bytes, request_id)
+                    .is_ok_and(|(owner, _)| is_owner_digest(&owner))
+        }
+        None => false,
+    };
+    ObjectForm::of(valid)
+}
+
+/// Whether `object` is `status/<n>`, with `n` in 20 decimal digits.
+fn is_status_name(object: &str) -> bool {
+    object.strip_prefix("status/").is_some_and(|number| {
+        number.len() == 20 && number.bytes().all(|byte| byte.is_ascii_digit())
+    })
 }
 
 /// The key of the object `name` of the request `request_id`.

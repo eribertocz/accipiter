@@ -32,7 +32,7 @@ use accipiter_storage::places::{
     BucketName, LocalDeclaration, MaxBytes, Place, PlaceDeclaration, PlaceLocation, Places,
     S3Endpoint, StorageDeclaration, Transport, WorkPlace,
 };
-use accipiter_storage::secrets::{SecretName, SecretsDirectory};
+use accipiter_storage::secrets::{SecretReader, SecretReference};
 
 /// The bucket the `object-storage` job creates for the durable place.
 const DURABLE_BUCKET: &str = "accipiter-durable";
@@ -72,7 +72,7 @@ fn new_directory(root: &Path, name: &str) -> PathBuf {
 }
 
 /// A secrets directory under `root` with the credentials of the server in `storage`.
-fn secrets(root: &Path) -> SecretsDirectory {
+fn secrets(root: &Path) -> SecretReader {
     let secrets = new_directory(root, "secrets");
     let credentials = secrets.join("storage");
     fs::write(
@@ -85,7 +85,7 @@ fn secrets(root: &Path) -> SecretsDirectory {
     )
     .unwrap();
     restrict(&credentials, 0o600);
-    SecretsDirectory::open(secrets).unwrap()
+    SecretReader::open(secrets).unwrap()
 }
 
 /// The places of one replica: the durable and work places in the real buckets, the others
@@ -98,7 +98,7 @@ fn open_replica(name: &str) -> Places {
     let bucket = |name: &str| PlaceDeclaration {
         location: PlaceLocation::S3 {
             bucket: BucketName::new(name).unwrap(),
-            credentials: SecretName::new("storage").unwrap(),
+            credentials: SecretReference::named("storage").unwrap(),
         },
         max_bytes,
     };

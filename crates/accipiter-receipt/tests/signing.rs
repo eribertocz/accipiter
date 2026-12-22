@@ -8,10 +8,10 @@ use std::sync::atomic::Ordering;
 
 use accipiter_contracts::canonical::to_canonical_json;
 use accipiter_contracts::codes::ErrorCode;
-use accipiter_ports::{KeySetFailure, ReceiptIssuer, StoreError};
+use accipiter_ports::{KeySetFailure, ObjectForm, ObjectKey, ReceiptIssuer, StoreError};
 use accipiter_receipt::{
-    KeyRejected, ReceiptComponent, ReceiptError, ReceiptKey, ReceiptSigner, receipt_key_set,
-    user_receipt,
+    KeyRejected, ReceiptComponent, ReceiptError, ReceiptKey, ReceiptSigner, receipt_key_form,
+    receipt_key_set, user_receipt,
 };
 use common::{
     COMPUTED_AT, FIRST_KID, FIRST_SEED, FIRST_X, SECOND_SEED, Shared, block_on, clock, inputs, key,
@@ -226,4 +226,19 @@ fn rcp_4_7_without_its_record_the_key_signs_nothing() {
     assert_eq!(store.0.keys(), Vec::<String>::new());
     let signed = block_on(unrecorded.sign(&receipt)).unwrap();
     open(&signed, FIRST_X);
+}
+
+#[test]
+fn adm_10_9_a_key_of_the_history_has_its_form_and_a_changed_one_has_not() {
+    let store = Shared::default();
+    let receipt = user_receipt(inputs()).unwrap();
+    block_on(signer(FIRST_SEED, &store, COMPUTED_AT).sign(&receipt)).unwrap();
+    let objects = store.0.objects.lock().unwrap();
+    let (key, content) = objects.iter().next().unwrap();
+    assert_eq!(receipt_key_form(key, content), ObjectForm::Valid);
+    assert_eq!(receipt_key_form(key, b"{}"), ObjectForm::Invalid);
+    let renamed = ObjectKey::new("receipt-keys/other.json").unwrap();
+    assert_eq!(receipt_key_form(&renamed, content), ObjectForm::Invalid);
+    let other = ObjectKey::new("receipts/other").unwrap();
+    assert_eq!(receipt_key_form(&other, content), ObjectForm::Undefined);
 }

@@ -1,32 +1,32 @@
-//! `[mergus]`: where Mergus publishes, reached through `[storage.s3]` (SES-6.2, OPS-2.1).
+//! `[mergus]`: where Mergus publishes (SES-6.2, OPS-2.1, ADM-10.13).
 //!
-//! In 0.3.0 `mergus.catalog_url`, `mergus.credentials`, `mergus.environment`,
-//! `storage.s3.endpoint`, `storage.s3.region` and `secrets.directory`, which holds the
-//! credentials, are required (ADM-2.9). From 0.4.0 the pointer is read every
-//! `sessions.publication_poll_seconds`, 30 by default (SES-6.1).
+//! The catalog is a bucket, reached through `[storage.s3]` with `mergus.credentials`, or a local
+//! directory, `file:///<absolute path>` or the absolute path itself, without credentials. Without
+//! the section there is no catalog. `storage.s3.endpoint` and `storage.s3.region` are required
+//! when the catalog or a place is a bucket (ADM-2.9, ADM-10.12). From 0.4.0 the pointer is read
+//! every `sessions.publication_poll_seconds`, 30 by default (SES-6.1).
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 use accipiter_session::MergusEnvironment;
 use accipiter_storage::mergus::CatalogLocation;
 use accipiter_storage::places::{DeclarationFault, S3Endpoint, Transport};
-use accipiter_storage::secrets::SecretName;
+use accipiter_storage::secrets::SecretReference;
 use toml::{Table, Value};
 
+use super::defaults::MERGUS_ENVIRONMENT;
 use super::form::{development_mode, table_at};
 use super::merged::Found;
 use super::problem::Problem;
-use super::schema::SECRET_PREFIX;
+use super::secret_files::secret_reference;
+use super::startup::local_directory;
 
-/// The keys 0.3.0 requires for the Mergus catalog, as (table path, key) (ADM-2.9).
-const REQUIRED: [(&[&str], &str); 6] = [
-    (&["mergus"], "catalog_url"),
-    (&["mergus"], "credentials"),
-    (&["mergus"], "environment"),
-    (&["storage", "s3"], "endpoint"),
-    (&["storage", "s3"], "region"),
-    (&["secrets"], "directory"),
-];
+/// The keys of `[storage.s3]` a bucket requires (ADM-2.9).
+const ENDPOINT_KEYS: [&str; 2] = ["endpoint", "region"];
+
+/// The sections of `[storage]` whose `url` may be a bucket.
+const BUCKET_SECTIONS: [&str; 4] = ["durable", "seals", "work", "seals_copy"];
 
 /// `sessions.publication_poll_seconds` when it is absent (SES-6.1) **[Default]**.
 const DEFAULT_POLL_SECONDS: u64 = 30;
@@ -40,61 +40,128 @@ pub const MERGUS_CATALOG: &str = "\n[mergus]\ncatalog_url = \"s3://mergus-catalo
                                   path_style = true\n\n[secrets]\n\
                                   directory = \"/run/secrets/accipiter\"\n";
 
-/// The Mergus catalog of `[mergus]`, with the endpoint of `[storage.s3]`.
+/// Where the Mergus catalog is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CatalogDeclaration {
+    /// A bucket.
+    Bucket {
+        /// `mergus.catalog_url`: the catalog root.
+        location: CatalogLocation,
+        /// `mergus.credentials`: the secret of the read-only S3 credentials.
+        credentials: SecretReference,
+        /// `[storage.s3]`: how the catalog is reached (OPS-2.1).
+        endpoint: S3Endpoint,
+    },
+    /// The local directory that is the catalog root (ADM-10.13).
+    Directory(PathBuf),
+}
+
+/// The settings of `[mergus]`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MergusSettings {
-    /// `mergus.catalog_url`: the catalog root.
-    pub location: CatalogLocation,
-    /// `mergus.credentials`: the secret of the read-only S3 credentials.
-    pub credentials: SecretName,
+    /// Where the catalog is; `None` without the section (ADM-10.13).
+    pub catalog: Option<CatalogDeclaration>,
     /// `mergus.environment`: whose pointer is read.
     pub environment: MergusEnvironment,
-    /// `[storage.s3]`: how the catalog is reached (OPS-2.1).
-    pub endpoint: S3Endpoint,
     /// `sessions.publication_poll_seconds`: how often the pointer is read (SES-6.1).
     pub poll_interval: Duration,
 }
 
-/// Every missing key of [`REQUIRED`], reported on its dotted key with `required` (ADM-2.9).
+/// The text at `key` of `section`.
+fn text<'a>(section: &'a Table, key: &str) -> Option<&'a str> {
+    section.get(key).and_then(Value::as_str)
+}
+
+/// Whether `url` is meant as a local directory, well formed or not.
+fn is_local(url: &str) -> bool {
+    url.starts_with("file:") || local_directory(url).is_some()
+}
+
+/// Every missing key of `[mergus]`, when the section is present, and of `[storage.s3]`, when a
+/// bucket is declared, reported on its dotted key with `required` (ADM-2.9); a local directory
+/// takes no credentials (ADM-10.13).
 pub fn form_findings(table: &Table, found: &mut Vec<Found>) {
-    for (path, key) in REQUIRED {
-        let section = path
-            .iter()
-            .try_fold(table, |table, name| table_at(table, name));
-        if section.and_then(|section| section.get(key)).is_none() {
-            found.push((format!("{}.{key}", path.join(".")), Problem::Required));
+    if let Some(section) = table_at(table, "mergus") {
+        let mut report = |key: &str, problem| found.push((format!("mergus.{key}"), problem));
+        let local = text(section, "catalog_url").is_some_and(is_local);
+        if !section.contains_key("catalog_url") {
+            report("catalog_url", Problem::Required);
+        }
+        match (section.contains_key("credentials"), local) {
+            (false, false) => report("credentials", Problem::Required),
+            (true, true) => report("credentials", Problem::ValueNotAllowed),
+            _ => {}
+        }
+    }
+    if declares_bucket(table) {
+        let storage = table_at(table, "storage");
+        let section = storage.and_then(|storage| table_at(storage, "s3"));
+        for key in ENDPOINT_KEYS {
+            if section.is_none_or(|section| !section.contains_key(key)) {
+                found.push((format!("storage.s3.{key}"), Problem::Required));
+            }
         }
     }
 }
 
-/// The settings of `[mergus]` and `[storage.s3]`, or `None` when a key is missing, which the
-/// form check reports, or a value is outside its form, which is added to `found` as `value not
-/// allowed`.
-pub fn mergus(table: &Table, found: &mut Vec<Found>) -> Option<MergusSettings> {
-    let section = table_at(table, "mergus");
-    let text = |key: &str| {
+/// Whether the catalog or a place is a bucket, which `[storage.s3]` reaches (OPS-2.1).
+fn declares_bucket(table: &Table) -> bool {
+    let is_bucket = |section: Option<&Table>, key| {
         section
-            .and_then(|section| section.get(key))
-            .and_then(Value::as_str)
+            .and_then(|section| text(section, key))
+            .is_some_and(|url| url.starts_with("s3://"))
     };
-    let location = text("catalog_url")
-        .map(|url| allowed(CatalogLocation::from_url(url), "catalog_url", found));
-    let credentials = text("credentials").map(|reference| {
-        let name = reference
-            .strip_prefix(SECRET_PREFIX)
-            .and_then(SecretName::new);
-        allowed(name, "credentials", found)
-    });
-    let environment =
-        text("environment").map(|name| allowed(MergusEnvironment::new(name), "environment", found));
-    let endpoint = endpoint(table, found);
+    let storage = table_at(table, "storage");
+    is_bucket(table_at(table, "mergus"), "catalog_url")
+        || BUCKET_SECTIONS
+            .iter()
+            .any(|name| is_bucket(storage.and_then(|storage| table_at(storage, name)), "url"))
+}
+
+/// The settings of `[mergus]`, with the `endpoint` of `[storage.s3]`, or `None` when a key is
+/// missing, which the form check reports, or a value is outside its form, which is added to
+/// `found` as `value not allowed`.
+pub fn mergus(
+    table: &Table,
+    endpoint: Option<&S3Endpoint>,
+    found: &mut Vec<Found>,
+) -> Option<MergusSettings> {
     let poll_interval = poll_interval(table, found);
+    let Some(section) = table_at(table, "mergus") else {
+        return Some(MergusSettings {
+            catalog: None,
+            environment: MergusEnvironment::new(MERGUS_ENVIRONMENT)?,
+            poll_interval: poll_interval?,
+        });
+    };
+    let environment = text(section, "environment")
+        .map(|name| allowed(MergusEnvironment::new(name), "environment", found));
+    let catalog = catalog(section, endpoint, found);
     Some(MergusSettings {
-        location: location??,
-        credentials: credentials??,
+        catalog: Some(catalog?),
         environment: environment??,
-        endpoint: endpoint?,
         poll_interval: poll_interval?,
+    })
+}
+
+/// Where the catalog of `section`, `[mergus]`, is.
+fn catalog(
+    section: &Table,
+    endpoint: Option<&S3Endpoint>,
+    found: &mut Vec<Found>,
+) -> Option<CatalogDeclaration> {
+    let url = text(section, "catalog_url")?;
+    if is_local(url) {
+        let directory = allowed(local_directory(url), "catalog_url", found)?;
+        return Some(CatalogDeclaration::Directory(directory));
+    }
+    let location = allowed(CatalogLocation::from_url(url), "catalog_url", found);
+    let credentials = text(section, "credentials")
+        .map(|reference| allowed(secret_reference(reference), "credentials", found));
+    Some(CatalogDeclaration::Bucket {
+        location: location?,
+        credentials: credentials??,
+        endpoint: endpoint?.clone(),
     })
 }
 
@@ -126,10 +193,10 @@ fn allowed<T>(value: Option<T>, key: &str, found: &mut Vec<Found>) -> Option<T> 
     value
 }
 
-/// `[storage.s3]`, which the catalog is reached through: an HTTPS endpoint, or an HTTP one in
-/// development mode, and a region (OPS-2.1). Without `path_style`, requests are
+/// `[storage.s3]`, which the buckets are reached through: an HTTPS endpoint, or an HTTP one in
+/// development mode, and a region (OPS-2.1); `None` without them. Without `path_style`, requests are
 /// virtual-hosted, the S3 default.
-fn endpoint(table: &Table, found: &mut Vec<Found>) -> Option<S3Endpoint> {
+pub fn endpoint(table: &Table, found: &mut Vec<Found>) -> Option<S3Endpoint> {
     let section = table_at(table, "storage").and_then(|storage| table_at(storage, "s3"))?;
     let endpoint = section.get("endpoint").and_then(Value::as_str)?;
     let region = section.get("region").and_then(Value::as_str)?;
@@ -172,7 +239,9 @@ mod tests {
 
     fn settings(text: &str) -> (Option<MergusSettings>, Vec<Found>) {
         let mut found = Vec::new();
-        (mergus(&table(text), &mut found), found)
+        let table = table(text);
+        let endpoint = endpoint(&table, &mut found);
+        (mergus(&table, endpoint.as_ref(), &mut found), found)
     }
 
     fn keys(found: &[Found]) -> Vec<&str> {
@@ -181,17 +250,29 @@ mod tests {
         keys
     }
 
+    /// Where a catalog that is a bucket is, its credentials and its endpoint.
+    fn bucket(settings: Option<MergusSettings>) -> (CatalogLocation, SecretReference, S3Endpoint) {
+        match settings.unwrap().catalog {
+            Some(CatalogDeclaration::Bucket {
+                location,
+                credentials,
+                endpoint,
+            }) => (location, credentials, endpoint),
+            other => panic!("the catalog is a bucket: {other:?}"),
+        }
+    }
+
     #[test]
-    fn adm_2_9_the_keys_of_the_mergus_catalog_are_required_in_0_3_0() {
+    fn adm_2_9_the_keys_of_a_catalog_in_a_bucket_are_required() {
         let mut found = Vec::new();
-        form_findings(&Table::new(), &mut found);
+        form_findings(
+            &table("[mergus]\ncatalog_url = \"s3://mergus-catalog\"\n"),
+            &mut found,
+        );
         assert_eq!(
             keys(&found),
             [
-                "mergus.catalog_url",
                 "mergus.credentials",
-                "mergus.environment",
-                "secrets.directory",
                 "storage.s3.endpoint",
                 "storage.s3.region"
             ]
@@ -217,18 +298,19 @@ mod tests {
     fn ses_6_2_the_catalog_is_read_from_mergus_through_storage_s3() {
         let (read, found) = settings(&format!("{CATALOG}{S3}"));
         assert_eq!(found, Vec::new());
-        let parsed = read.unwrap();
-        assert_eq!(parsed.location.bucket().as_str(), "mergus-catalog");
-        assert_eq!(parsed.credentials.as_str(), "mergus_catalog_read");
+        let parsed = read.clone().unwrap();
         assert_eq!(parsed.environment.as_str(), "prod");
-        assert_eq!(parsed.endpoint.endpoint(), "https://s3.test.example");
-        assert!(parsed.endpoint.path_style());
         assert_eq!(parsed.poll_interval, Duration::from_secs(30));
+        let (location, credentials, endpoint) = bucket(read);
+        assert_eq!(location.bucket().as_str(), "mergus-catalog");
+        assert_eq!(credentials.as_str(), "mergus_catalog_read");
+        assert_eq!(endpoint.endpoint(), "https://s3.test.example");
+        assert!(endpoint.path_style());
         let (virtual_hosted, _) = settings(&format!(
             "{CATALOG}{}",
             S3.replace("path_style = true\n", "")
         ));
-        assert!(!virtual_hosted.unwrap().endpoint.path_style());
+        assert!(!bucket(virtual_hosted).2.path_style());
     }
 
     #[test]
@@ -288,5 +370,30 @@ mod tests {
         let (settings, found) = settings(&development);
         assert_eq!(found, Vec::new());
         assert!(settings.is_some());
+    }
+
+    #[test]
+    fn adm_10_13_the_catalog_is_a_local_directory_or_absent() {
+        let root = if cfg!(windows) { "C:/m" } else { "/m" };
+        for url in [
+            root.to_owned(),
+            format!("file:///{}", root.trim_start_matches('/')),
+        ] {
+            let text = format!("[mergus]\ncatalog_url = \"{url}\"\nenvironment = \"prod\"\n");
+            let mut required = Vec::new();
+            form_findings(&table(&text), &mut required);
+            assert_eq!(required, Vec::new());
+            let (read, found) = settings(&text);
+            assert_eq!(found, Vec::new());
+            let expected = CatalogDeclaration::Directory(PathBuf::from(root));
+            assert_eq!(read.unwrap().catalog, Some(expected));
+        }
+        let (relative, found) = settings("[mergus]\ncatalog_url = \"file://m\"\n");
+        assert_eq!(relative, None);
+        assert_eq!(keys(&found), ["mergus.catalog_url"]);
+        let mut found = Vec::new();
+        form_findings(&Table::new(), &mut found);
+        assert_eq!(found, Vec::new());
+        assert_eq!(settings("").0.unwrap().catalog, None);
     }
 }
