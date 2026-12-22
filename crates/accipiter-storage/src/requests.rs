@@ -6,7 +6,8 @@
 //!
 //! - `requests/<request_id>/status/<n>`: the `n`-th status of the request, `n` in 20 decimal
 //!   digits from 0, so that the last in key order is the current one. Each holds the digest of
-//!   the owner, never the identity in clear. Only the replica that runs the request writes them.
+//!   the owner, never the identity in clear, written in the unkeyed form and read in both forms
+//!   (OPS-2.14 to OPS-2.14c). Only the replica that runs the request writes them.
 //! - `requests/<request_id>/cancel`: its cancellation mark; the first mark is kept.
 //!
 //! Nothing here deletes: in 0.3.0 the statuses are not deleted, and the core stops answering for
@@ -20,7 +21,7 @@ use accipiter_ports::{
     Ownership, PortFuture, RequestOwner, RequestStatus, RequestStatuses, StoreError,
 };
 
-use crate::owner_digest::{is_owner_digest, owner_digest};
+use crate::owner_digest::{OwnerDigestKey, is_owner_digest, unkeyed};
 
 /// The prefix of the keys of every request.
 const PREFIX: &str = "requests";
@@ -29,12 +30,14 @@ const PREFIX: &str = "requests";
 #[derive(Debug)]
 pub struct DurableRequestStatuses<S> {
     store: S,
+    owner_key: OwnerDigestKey,
 }
 
 impl<S: ObjectStore> DurableRequestStatuses<S> {
-    /// The statuses kept in `store`, the durable place (OPS-2).
-    pub const fn new(store: S) -> Self {
-        Self { store }
+    /// The statuses kept in `store`, the durable place (OPS-2), whose owners are read with the
+    /// owner digest key `owner_key` (OPS-2.14b).
+    pub const fn new(store: S, owner_key: OwnerDigestKey) -> Self {
+        Self { store, owner_key }
     }
 
     async fn write_status(
@@ -45,7 +48,7 @@ impl<S: ObjectStore> DurableRequestStatuses<S> {
         let written = self.statuses(status.request_id).await?;
         let next = u64::try_from(written.len()).map_err(|_| StoreError::Unavailable)?;
         let key = key(status.request_id, &format!("status/{next:020}"))?;
-        let digest = owner_digest(&owner.issuer_id, &owner.subject);
+        let digest = unkeyed(&owner.issuer_id, &owner.subject);
         let bytes = format::status_bytes(&digest, status)?;
         match self.store.create(&key, bytes).await? {
             ConditionalWrite::Written(_) => Ok(()),
@@ -65,7 +68,10 @@ impl<S: ObjectStore> DurableRequestStatuses<S> {
             return Err(StoreError::Unavailable);
         };
         let (digest, status) = format::parse_status(&object.bytes, request_id)?;
-        let ownership = if digest == owner_digest(&reader.issuer_id, &reader.subject) {
+        let ownership = if self
+            .owner_key
+            .matches(&digest, &reader.issuer_id, &reader.subject)
+        {
             Ownership::Owner
         } else {
             Ownership::Other

@@ -151,6 +151,17 @@ impl EncryptionKey {
     pub fn as_bytes(&self) -> &[u8; 32] {
         &self.0
     }
+
+    /// The SHA-256 of the key: two keys with the same 32 bytes have the same fingerprint, so
+    /// that they are compared without keeping a copy of either (OPS-4.3a).
+    #[must_use]
+    pub fn fingerprint(&self) -> [u8; 32] {
+        let mut fingerprint = [0; 32];
+        fingerprint.copy_from_slice(
+            aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, &self.0).as_ref(),
+        );
+        fingerprint
+    }
 }
 
 impl Drop for EncryptionKey {

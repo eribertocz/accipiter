@@ -97,7 +97,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ses_2_9_the_thumbprint_of_rfc_8037_appendix_a_3() {
+    fn ses_2_9b_the_thumbprint_of_rfc_8037_appendix_a_3() {
         assert_eq!(
             thumbprint("11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"),
             "kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k"

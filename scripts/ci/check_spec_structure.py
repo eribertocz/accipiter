@@ -9,7 +9,16 @@
 - reference: every reference with a prefix of the CNV-2.3 table names a rule or a section that
   exists; files under `decisions/` are not checked;
 - coverage: every rule is in exactly one of `coverage/<version>.md` and `coverage/exempt.md`;
-- count: the counts of `coverage/README.md` and of the first paragraph of each version file.
+- count: the counts of `coverage/README.md` and of the first paragraph of each version file;
+- rule size: a rule, from its identifier to the end of its line, has at most 2,000 characters
+  (CNV-2.4);
+- mark to verify: no `[To verify]` mark stands in a delivered rule, that is a rule of a version
+  earlier than the workspace version of `Cargo.toml` (CFS-4.5) or an exempt rule (CFS-4.3), in
+  its text (its line and the indented lines under it) or in a table row of its own file that
+  cites it; with `--release`, the rules of the workspace version count as delivered too
+  (CNV-2.5). A mark in inline code (`` `[To verify]` ``) names the mark and is not one.
+
+Usage: check_spec_structure.py [--release].
 
 Rules and sections are found with the patterns of `scripts/build_index.py`, so that both agree.
 """
@@ -18,6 +27,7 @@ import re
 import sys
 
 import pull_request
+import workspace
 
 sys.path.insert(0, str(pull_request.REPOSITORY_ROOT / "scripts"))
 import build_index  # Imported after the path: its patterns are the one definition of a rule.
@@ -36,6 +46,9 @@ LAST_SECTION = "Open verification"
 COVERAGE = pathlib.PurePosixPath("coverage")
 EXEMPT = COVERAGE / "exempt.md"
 COVERAGE_README = COVERAGE / "README.md"
+RULE_CHARACTER_LIMIT = 2000
+TO_VERIFY = "[To verify]"
+INLINE_CODE = re.compile(r"`[^`\n]*`")
 
 
 def load(root=SPECIFICATION):
@@ -203,8 +216,98 @@ def count_violations(files, lists):
     return found
 
 
-def violations(files):
-    """Return every violation of the structure of the specification."""
+def rule_files(files):
+    """Yield every file that defines rules, with its text outside code blocks."""
+    for path, text in files.items():
+        if path.parts[0] in build_index.SKIP_DIRS or path.name == "INDEX.md":
+            continue
+        yield path, FENCE.sub("", text)
+
+
+def rule_starts(line):
+    """Return the identifier and its position of every rule the line defines."""
+    found = [(match.group(1), match.start(1)) for match in build_index.RULE.finditer(line)]
+    row = build_index.RULE_ROW.match(line)
+    if row:
+        found.append((row.group(1), row.start(1)))
+    return found
+
+
+def rule_size_violations(files):
+    """Return the rules longer than the limit, from their identifier to the end of their line."""
+    found = []
+    for path, text in rule_files(files):
+        for line in text.splitlines():
+            for rule, start in rule_starts(line):
+                length = len(line) - start
+                if length > RULE_CHARACTER_LIMIT:
+                    found.append(
+                        f"rule size: {path} {rule} has {length} characters; "
+                        f"a rule has at most {RULE_CHARACTER_LIMIT} (CNV-2.4)"
+                    )
+    return found
+
+
+def delivered_rules(lists, version, release):
+    """Return the rules delivered by `version`: those of an earlier version, those of `version`
+    itself at a release, and the exempt rules (CNV-2.5)."""
+    delivered = set()
+    for path, listed in lists.items():
+        if path == EXEMPT:
+            delivered.update(listed)
+            continue
+        listed_version = tuple(int(number) for number in path.stem.split("."))
+        if listed_version < version or (release and listed_version == version):
+            delivered.update(listed)
+    return delivered
+
+
+def rule_blocks(text):
+    """Yield the rules each block of the text defines, with the block: a rule line and the
+    indented lines under it."""
+    lines = text.splitlines()
+    for index, line in enumerate(lines):
+        defined = [rule for rule, _ in rule_starts(line)]
+        if not defined:
+            continue
+        block = [line]
+        for following in lines[index + 1:]:
+            if following and not following[0].isspace():
+                break
+            block.append(following)
+        yield defined, "\n".join(block)
+
+
+def mark_violations(files, lists, version, release):
+    """Return the `[To verify]` marks in a delivered rule or in a table row of its file citing
+    it."""
+    delivered = delivered_rules(lists, version, release)
+    found = []
+    for path, text in rule_files(files):
+        text = INLINE_CODE.sub("", text)
+        owned = {rule for defined, _ in rule_blocks(text) for rule in defined} & delivered
+        for defined, block in rule_blocks(text):
+            if TO_VERIFY in block:
+                found += [
+                    f"mark to verify: {path} {rule} is delivered and holds '{TO_VERIFY}' (CNV-2.5)"
+                    for rule in defined
+                    if rule in delivered
+                ]
+        for line in text.splitlines():
+            if not line.startswith("|") or TO_VERIFY not in line or rule_starts(line):
+                continue
+            cited = [rule for rule in dict.fromkeys(RULE_ID.findall(line)) if rule in owned]
+            found += [
+                f"mark to verify: {path} has '{TO_VERIFY}' in a table row of {rule}, "
+                f"which is delivered (CNV-2.5)"
+                for rule in cited
+            ]
+    return found
+
+
+def violations(files, version=(0, 0, 0), release=False):
+    """Return every violation of the structure of the specification, for the workspace version
+    `version`, at a release when `release` is true."""
     rules, sections = definitions(files)
     lists = coverage_lists(files)
     return (
@@ -213,16 +316,25 @@ def violations(files):
         + reference_violations(files, rules, sections)
         + coverage_violations(lists, rules)
         + count_violations(files, lists)
+        + rule_size_violations(files)
+        + mark_violations(files, lists, version, release)
     )
 
 
-def main():
+def workspace_version():
+    """Return the workspace version of `Cargo.toml` as three numbers (CFS-4.5)."""
+    manifest = workspace.read_toml(pull_request.REPOSITORY_ROOT / "Cargo.toml")
+    text = manifest["workspace"]["package"]["version"]
+    return tuple(int(number) for number in text.split("."))
+
+
+def main(arguments):
     """Entry point: print every violation and return 1 if there is any."""
-    found = violations(load())
+    found = violations(load(), workspace_version(), "--release" in arguments)
     for message in found:
         print(message)
     return 1 if found else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

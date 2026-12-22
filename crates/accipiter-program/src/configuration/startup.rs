@@ -25,6 +25,8 @@
 //! `credentials` on a local place, is `value not allowed`. From 0.6.0 the `url` of these three
 //! may also be the absolute path itself (ADM-10.8). `deployment.expected_replicas` is read
 //! for OPS-2.9: a local place starts only when it is 1, which it is when absent (ADM-10.12).
+//! From 0.6.0 `storage.owner_digest_key`, the secret of the owner digest key, is required: it is
+//! one of the keys an installer generates (OPS-2.14a, ADM-10.12).
 
 mod places;
 
@@ -65,6 +67,8 @@ const LOCAL_KEYS: [&str; 2] = ["path", "max_bytes"];
 pub struct StartupSettings {
     /// The storage places (OPS-2.1).
     pub storage: StorageDeclaration,
+    /// `storage.owner_digest_key`: the secret of the owner digest key (OPS-2.14a, OPS-4.1a).
+    pub owner_digest_key: SecretReference,
     /// `deployment.expected_replicas`, as OPS-2.9 reads it.
     pub expected_replicas: ExpectedReplicas,
     /// `receipts.signing_key`: the secret of the receipt signing key (RCP-4.2, OPS-4.1a).
@@ -101,12 +105,21 @@ pub struct StartupSettings {
     pub worker_threads: NonZeroU32,
 }
 
+/// The dotted key of the owner digest key, required from 0.6.0 (OPS-2.14a).
+const OWNER_DIGEST_KEY: &str = "storage.owner_digest_key";
+
 /// Every missing key that 0.3.0 requires for start-up, and every value outside its form.
 pub fn form_findings(table: &Table, found: &mut Vec<Found>) {
     let storage = table_at(table, "storage");
     for place in PLACES {
         let section = storage.and_then(|storage| table_at(storage, place));
         place_findings(place, section, found);
+    }
+    if storage
+        .and_then(|storage| storage.get("owner_digest_key"))
+        .is_none()
+    {
+        found.push((OWNER_DIGEST_KEY.to_owned(), Problem::Required));
     }
     let local = storage.and_then(|storage| table_at(storage, "local_temp"));
     for key in LOCAL_KEYS {
@@ -291,6 +304,7 @@ pub fn startup(table: &Table, s3: Option<&S3Endpoint>) -> Option<StartupSettings
             },
             seals_copy: seal_services::seals_copy(storage),
         },
+        owner_digest_key: secret(storage.get("owner_digest_key")?.as_str()?)?,
         expected_replicas: expected_replicas(table),
         receipt_key: secret(&text(table_at(table, "receipts")?, "signing_key")?)?,
         revocations: super::revocations::revocations(table),
@@ -332,7 +346,8 @@ pub const BUSINESS_TIME_ZONE: &str = "business_time_zone = \"America/La_Paz\"\n"
 
 /// The tables of the start-up of the reference, for the tests of whole configurations.
 #[cfg(test)]
-pub const STARTUP_KEYS: &str = "\n[storage.durable]\nurl = \"s3://accipiter-durable\"\ncredentials = \"secret:storage_durable\"\n\
+pub const STARTUP_KEYS: &str = "\n[storage]\nowner_digest_key = \"secret:accipiter_owner_digest_key\"\n\n\
+     [storage.durable]\nurl = \"s3://accipiter-durable\"\ncredentials = \"secret:storage_durable\"\n\
      max_bytes = \"200GB\"\n\n[storage.seals]\nurl = \"s3://accipiter-seals\"\n\
      credentials = \"secret:storage_seals\"\nmax_bytes = \"20GB\"\n\n[storage.work]\n\
      url = \"s3://accipiter-work\"\ncredentials = \"secret:storage_work\"\nmax_bytes = \"600GB\"\n\n\

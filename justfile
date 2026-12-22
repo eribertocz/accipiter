@@ -100,9 +100,16 @@ unsafe:
 size:
     @{{run}} size "python3 scripts/ci/check_size.py"
 
-# Rust tests and the unit tests of the checks. The upstream test data is fetched first.
+# Rust tests, the documentation examples, which every library crate has (CIN-1.12), and the unit
+# tests of the checks. The upstream test data is fetched first.
 test: ducklake upstream
-    @{{run}} test "cargo test --locked --all-targets" "python3 scripts/ci/tests/run_tests.py"
+    @{{run}} test "cargo test --locked --all-targets" "cargo test --locked --doc" "python3 scripts/ci/check_doc_examples.py" "python3 scripts/ci/tests/run_tests.py"
+
+# The line coverage of each crate against its floor in `coverage-floors.toml` (CIN-1.11), measured
+# by `cargo-llvm-cov` over the tests of `test`. Needs `cargo-llvm-cov` and the `llvm-tools`
+# component of the toolchain.
+coverage: ducklake upstream
+    @{{run}} coverage "cargo llvm-cov --locked --workspace --all-targets --json --summary-only --output-path target/coverage.json" "python3 scripts/ci/check_coverage.py target/coverage.json"
 
 # The upstream test data at the pinned commits, in `target/upstream/<project>/<commit>/`
 # (TST-3.5): the example manifests of Mergus and the conformance models of Menura. Without
@@ -137,9 +144,11 @@ contracts: ducklake
 fingerprint-reference:
     @{{run}} fingerprint-reference "python3 scripts/fingerprint_reference.py"
 
-# Structure of the specification: index, examples, template, size, references, coverage (CNV).
-spec-structure:
-    @{{run}} spec-structure "python3 scripts/build_index.py --check" "python3 scripts/check_examples.py" "python3 scripts/ci/check_spec_structure.py"
+# Structure of the specification: index, examples, template, size, references, coverage, the size
+# of a rule (CNV-2.4) and no mark to verify in a delivered rule (CNV-2.5). With `--release`, the
+# rules of the workspace version count as delivered too (CIN-4.2).
+spec-structure *mode:
+    @{{run}} spec-structure "python3 scripts/build_index.py --check" "python3 scripts/check_examples.py" "python3 scripts/ci/check_spec_structure.py {{mode}}"
 
 # Engines, protocols, the clock and randomness stay in their crates (ENG-1.5, ENG-1.6, ENG-4.2).
 boundaries:

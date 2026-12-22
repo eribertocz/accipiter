@@ -108,6 +108,29 @@ mod tests {
     }
 
     #[test]
+    fn lim_1_4_no_limit_code_is_unauthenticated_or_forbidden() {
+        use accipiter_contracts::codes::ErrorCode;
+        use accipiter_contracts::documents::error::ErrorClass;
+
+        let limit_codes: Vec<ErrorCode> = ErrorCode::ALL
+            .iter()
+            .copied()
+            .filter(|code| code.text().split('_').nth(1) == Some("LIM"))
+            .collect();
+        assert_ne!(limit_codes.len(), 0);
+        for code in limit_codes {
+            assert!(
+                !matches!(
+                    code.class(),
+                    ErrorClass::Unauthenticated | ErrorClass::Forbidden
+                ),
+                "{}",
+                code.text()
+            );
+        }
+    }
+
+    #[test]
     fn lim_4_2_the_component_counts_with_the_injected_clock() {
         let (limits, clock) = limits();
         let alice = LimitedUser::of(&identity(&[], &[], "north"));

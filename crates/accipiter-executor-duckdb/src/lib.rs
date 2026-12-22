@@ -23,6 +23,14 @@
 //! The time-zone names of the engine, against which a session's time zone is checked, are read
 //! in a worker process of their own with one fixed request ([`read_time_zone_names`], SES-3.3,
 //! EXD-2.5).
+//!
+//! The extensions present are a closed list, fixed when Accipiter is built (EXD-2.4):
+//!
+//! ```
+//! use accipiter_executor_duckdb::EXTENSIONS;
+//!
+//! assert_eq!(EXTENSIONS, ["icu", "parquet", "ducklake", "sqlite_scanner"]);
+//! ```
 
 #![forbid(unsafe_code)]
 

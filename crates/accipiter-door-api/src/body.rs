@@ -56,4 +56,44 @@ mod tests {
         assert!(matches!(read("123456", 5), ReadBody::TooLarge));
         assert!(matches!(read("", 5), ReadBody::Complete(bytes) if bytes.is_empty()));
     }
+
+    /// A body of `remaining` chunks of one mebibyte that counts the chunks read from it.
+    struct Chunks {
+        remaining: usize,
+        read: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl HttpBody for Chunks {
+        type Data = axum::body::Bytes;
+        type Error = std::convert::Infallible;
+
+        fn poll_frame(
+            mut self: Pin<&mut Self>,
+            _context: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<Option<Result<hyper::body::Frame<Self::Data>, Self::Error>>> {
+            if self.remaining == 0 {
+                return std::task::Poll::Ready(None);
+            }
+            self.remaining -= 1;
+            self.read.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let chunk = axum::body::Bytes::from(vec![b'm'; 1024 * 1024]);
+            std::task::Poll::Ready(Some(Ok(hyper::body::Frame::data(chunk))))
+        }
+    }
+
+    #[test]
+    fn adm_3_1a_row_16_a_registration_body_is_not_read_past_twenty_one_mebibytes() {
+        let read = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let body = Body::new(Chunks {
+            remaining: 22 * 4,
+            read: std::sync::Arc::clone(&read),
+        });
+        let limit = crate::admin_models::MAXIMUM_REGISTRATION_BODY;
+        let outcome = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(read_body(body, limit));
+        assert!(matches!(outcome, ReadBody::TooLarge));
+        assert_eq!(read.load(std::sync::atomic::Ordering::SeqCst), 22);
+    }
 }

@@ -131,7 +131,7 @@ mod tests {
     }
 
     #[test]
-    fn adm_2_9_a_problem_names_the_file_that_defines_its_key() {
+    fn adm_2_9b_a_problem_names_the_file_that_defines_its_key() {
         let merged = Merged::new(vec![
             table("environment = \"production\"\n"),
             table("[identity]\nresource = \"r\"\n[[identity.issuers]]\nid = \"a\"\n"),

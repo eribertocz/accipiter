@@ -36,7 +36,8 @@ pub const STARTUP_TABLES: &str = "\n[storage.durable]\nurl = \"s3://accipiter-du
      url = \"s3://accipiter-seals\"\ncredentials = \"secret:storage_seals\"\nmax_bytes = \"20GB\"\n\n\
      [storage.work]\nurl = \"s3://accipiter-work\"\ncredentials = \"secret:storage_work\"\n\
      max_bytes = \"600GB\"\n\n[storage.local_temp]\npath = \"/var/lib/accipiter/tmp\"\n\
-     max_bytes = \"100GB\"\n\n[receipts]\nsigning_key = \"secret:accipiter_receipt_key\"\n\n\
+     max_bytes = \"100GB\"\n\n[storage]\nowner_digest_key = \"secret:accipiter_owner_digest_key\"\n\n\
+     [receipts]\nsigning_key = \"secret:accipiter_receipt_key\"\n\n\
      [audit]\nretention_days = 1825\nsealed_key = \"secret:accipiter_audit_master_key\"\n\
      seal_signing_key = \"secret:accipiter_audit_seal_key\"\n\n\
      [sessions]\nsigning_key = \"secret:accipiter_session_key\"\n";
@@ -140,18 +141,29 @@ pub fn copy_executable(source: &Path, destination: &Path) {
     std::fs::copy(source, destination).expect("the executable is copied");
 }
 
-/// Run `program` with `arguments`, in `directory`, with only the variables of `environment`.
+/// The variable by which `cargo-llvm-cov` tells an instrumented binary where to write its
+/// profile, an absolute path (CIN-1.11). It is the one variable a run keeps beside those of its
+/// environment, so that a measured run writes nothing in its working directory.
+const PROFILE_FILE: &str = "LLVM_PROFILE_FILE";
+
+/// Run `program` with `arguments`, in `directory`, with only the variables of `environment`
+/// and, when the coverage check measures the run, [`PROFILE_FILE`].
 pub fn run_program(
     program: &Path,
     directory: &Path,
     arguments: &[&str],
     environment: &[(&str, &str)],
 ) -> Run {
-    let output = Command::new(program)
+    let mut command = Command::new(program);
+    command
         .args(arguments)
         .current_dir(directory)
         .env_clear()
-        .envs(environment.iter().copied())
+        .envs(environment.iter().copied());
+    if let Some(profile) = std::env::var_os(PROFILE_FILE) {
+        command.env(PROFILE_FILE, profile);
+    }
+    let output = command
         .stdin(Stdio::null())
         .output()
         .expect("the binary runs");
@@ -370,6 +382,31 @@ pub fn audit_reader(
         places.durable(),
         places.seals(),
         std::sync::Arc::new(NoAuditAlarms),
+    ))
+}
+
+/// The owner digest key of the tests that wire the components by hand (OPS-2.14a).
+pub fn owner() -> accipiter_storage::OwnerDigestKey {
+    accipiter_storage::OwnerDigestKey::new(&[0x4f; 32])
+}
+
+/// The receipts kept in `durable`, read with [`owner`] (API-4.2, OPS-2.14).
+pub fn kept_receipts(
+    durable: &'static accipiter_storage::places::Place,
+) -> std::sync::Arc<dyn accipiter_ports::KeptReceipts> {
+    std::sync::Arc::new(accipiter_storage::receipts::DurableReceipts::new(
+        durable,
+        owner(),
+    ))
+}
+
+/// The statuses of the requests kept in `durable`, read with [`owner`] (API-6.1, OPS-2.14).
+pub fn statuses(
+    durable: &'static accipiter_storage::places::Place,
+) -> std::sync::Arc<dyn accipiter_ports::RequestStatuses> {
+    std::sync::Arc::new(accipiter_storage::requests::DurableRequestStatuses::new(
+        durable,
+        owner(),
     ))
 }
 

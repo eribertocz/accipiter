@@ -183,6 +183,60 @@ class SpecStructureTests(unittest.TestCase):
         )
         self.assertEqual(violations(**{"rules.md": RULES + "\n## Open verification\n"}), [])
 
+    def cnv_2_4_a_rule_of_2001_characters_fails(self):
+        """A rule of 2,000 characters from its identifier passes; one of 2,001 fails."""
+        prefix = "XMP-1.1.** "
+        fitting = "x" * (2000 - len(prefix))
+        text = RULES.replace("- **XMP-1.1.** A rule.", f"- **{prefix}{fitting}")
+        self.assertEqual(violations(**{"rules.md": text}), [])
+        text = RULES.replace("- **XMP-1.1.** A rule.", f"- **{prefix}{fitting}x")
+        self.assertEqual(
+            violations(**{"rules.md": text}),
+            ["rule size: rules.md XMP-1.1 has 2001 characters; a rule has at most 2000 (CNV-2.4)"],
+        )
+
+    def cnv_2_5_a_mark_in_a_delivered_rule_fails(self):
+        """A mark in a rule of a version earlier than the workspace version fails; in a rule of
+        the workspace version it fails only at a release."""
+        text = RULES.replace("A rule.", "A rule. **[To verify]**")
+        files = specification(**{"rules.md": text})
+        message = "mark to verify: rules.md XMP-1.1 is delivered and holds '[To verify]' (CNV-2.5)"
+        self.assertEqual(check_spec_structure.violations(files, (0, 2, 0)), [message])
+        self.assertEqual(check_spec_structure.violations(files, (0, 1, 0)), [])
+        self.assertEqual(
+            check_spec_structure.violations(files, (0, 1, 0), release=True), [message]
+        )
+
+    def cnv_2_5_a_mark_in_an_exempt_rule_fails(self):
+        """A mark in an exempt rule fails whatever the version."""
+        readme = README.replace("Every rule has an identifier.", "Every rule. **[To verify]**")
+        self.assertEqual(
+            violations(**{"README.md": readme}),
+            ["mark to verify: README.md CNV-2.1 is delivered and holds '[To verify]' (CNV-2.5)"],
+        )
+
+    def cnv_2_5_a_mark_under_a_delivered_rule_or_in_its_table_fails(self):
+        """A mark in an indented line under a delivered rule, or in a table row of its file that
+        cites it, fails; a mark in inline code is not a mark."""
+        indented = RULES.replace("A rule.", "A rule:\n\n  | Use |\n  |---|\n  | x [To verify] |")
+        row = RULES.replace("| 1 | A case | XMP-1.2 |", "| 1 | A case [To verify] | XMP-1.2 |")
+        code = RULES.replace("A rule.", "A rule naming `[To verify]`.")
+        version = (0, 2, 0)
+        self.assertEqual(
+            check_spec_structure.violations(specification(**{"rules.md": indented}), version),
+            ["mark to verify: rules.md XMP-1.1 is delivered and holds '[To verify]' (CNV-2.5)"],
+        )
+        self.assertEqual(
+            check_spec_structure.violations(specification(**{"rules.md": row}), version),
+            [
+                "mark to verify: rules.md has '[To verify]' in a table row of XMP-1.2, "
+                "which is delivered (CNV-2.5)"
+            ],
+        )
+        self.assertEqual(
+            check_spec_structure.violations(specification(**{"rules.md": code}), version), []
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

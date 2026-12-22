@@ -136,7 +136,7 @@ fn adm_1_2_a_target_that_is_not_a_version_names_no_model() {
 }
 
 #[test]
-fn aud_3_5_a_route_without_a_path_parameter_records_no_target() {
+fn aud_3_5a_a_route_without_a_path_parameter_records_no_target() {
     let harness = Harness::new();
     let received = received(&harness, "adminListModels", None);
     let answer = harness
