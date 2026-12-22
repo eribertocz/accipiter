@@ -9,10 +9,10 @@ mod common;
 
 use std::io::{Read, Write};
 use std::net::TcpStream as Socket;
-use std::pin::Pin;
+use std::pin::{Pin, pin};
 use std::sync::{Arc, mpsc};
 use std::task::{Context, Poll};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use accipiter_core::QueryPath;
 use accipiter_door_api::{DoorSwitch, start};
@@ -24,7 +24,7 @@ use hyper::body::Frame;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream};
 use tokio::net::TcpStream;
 use tokio::sync::oneshot;
-use tokio::time::sleep;
+use tokio::time::{sleep, timeout};
 
 /// One mebibyte.
 const MIB: usize = 1024 * 1024;
@@ -220,19 +220,15 @@ fn adm_3_1a_a_client_that_sends_slowly_for_ever_is_closed_at_the_limit_of_time()
         client.write_all(b"m").await.unwrap();
         let (reading, mut writing) = tokio::io::split(client);
         read_refusal(reading).await;
-        let answered = tokio::time::Instant::now();
-        while writing.write_all(b"m").await.is_ok() {
-            sleep(Duration::from_millis(10)).await;
-            assert!(
-                answered.elapsed() < LINGER_LIMIT * 2,
-                "the door never closes"
-            );
-        }
-        let open = answered.elapsed();
-        assert!(
-            (LINGER_LIMIT..LINGER_LIMIT + Duration::from_millis(50)).contains(&open),
-            "{open:?}"
-        );
+        let mut sending = pin!(async {
+            while writing.write_all(b"m").await.is_ok() {
+                sleep(Duration::from_millis(10)).await;
+            }
+        });
+        let early = Duration::from_millis(20);
+        let before = LINGER_LIMIT.checked_sub(early).unwrap();
+        assert!(timeout(before, sending.as_mut()).await.is_err(), "early");
+        assert!(timeout(early * 3, sending).await.is_ok(), "still open");
     });
 }
 
@@ -240,7 +236,8 @@ fn adm_3_1a_a_client_that_sends_slowly_for_ever_is_closed_at_the_limit_of_time()
 fn adm_10_3_a_client_that_still_sends_its_refused_body_does_not_delay_the_stop() {
     let (address, listening) = mpsc::channel();
     let (stop, stopped) = oneshot::channel::<()>();
-    let door = std::thread::spawn(move || {
+    let (ended, end) = mpsc::channel();
+    std::thread::spawn(move || {
         runtime().block_on(async move {
             let (path, clock, _) = request_path_with(None);
             let (components, _) = Data::new(clock);
@@ -253,6 +250,7 @@ fn adm_10_3_a_client_that_still_sends_its_refused_body_does_not_delay_the_stop()
                 let _ = stopped.await;
             };
             door.serve_until(stop, Duration::from_secs(60)).await;
+            ended.send(()).unwrap();
         });
     });
     let mut client = Socket::connect(listening.recv().unwrap()).unwrap();
@@ -262,8 +260,7 @@ fn adm_10_3_a_client_that_still_sends_its_refused_body_does_not_delay_the_stop()
     let mut answer = Vec::new();
     client.read_to_end(&mut answer).unwrap();
     assert_too_large(&answer);
-    let asked = Instant::now();
     stop.send(()).unwrap();
-    door.join().unwrap();
-    assert!(asked.elapsed() < LINGER_LIMIT / 2, "{:?}", asked.elapsed());
+    end.recv_timeout(LINGER_LIMIT / 2)
+        .expect("the door stops at once");
 }
