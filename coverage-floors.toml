@@ -1,0 +1,28 @@
+# The floors of the check `coverage`, read by `scripts/ci/check_coverage.py` (CIN-1.11): the line
+# coverage, in whole percent, that `cargo-llvm-cov` measures for the files of `crates/<crate>/src/`
+# over `cargo test --locked --all-targets` on Linux x86-64. A crate below its floor fails the check.
+#
+# The first floors are the values measured on the commit that adds the check, rounded down; a
+# crate with no line yet counts as fully covered. The crates whose code runs only on another
+# platform or only in another job have none: `accipiter-windows-acl` and `accipiter-conformance`.
+# The eight core crates of CIN-1.11 have a floor of at least 75.
+#
+# A floor is raised by the pull request that raises its crate's coverage by a whole point or more.
+# This file belongs to the maintainer (CODEOWNERS): a floor is lowered only with the maintainer's
+# approval, as a size exception is (ENG-3.5).
+
+[floors]
+"accipiter-audit" = 92
+"accipiter-contracts" = 96
+"accipiter-core" = 97
+"accipiter-door-api" = 91
+"accipiter-executor-duckdb" = 94
+"accipiter-identity" = 94
+"accipiter-limits" = 99
+"accipiter-ports" = 94
+"accipiter-program" = 79
+"accipiter-receipt" = 89
+"accipiter-semantic" = 97
+"accipiter-session" = 96
+"accipiter-storage" = 90
+"accipiter-worker" = 100

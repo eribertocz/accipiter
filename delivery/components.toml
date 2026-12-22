@@ -1,0 +1,250 @@
+# The components compiled or embedded into the programs that `Cargo.lock` does not name
+# (CIN-4.8): what the DuckDB engine and its signed extensions embed, and the standard libraries of
+# the languages. `scripts/release/components.py` reads this file into the bills of materials and
+# `NOTICES`; a directory of `third_party/` of the DuckDB sources that is not here fails it.
+#
+# Each `[[component]]` has:
+#   name, license   its name and its license, an SPDX expression
+#   version         its version; without one, it is the DuckDB version that embeds it, `{duckdb}`
+#   texts           the files of its license text, each `<root>:<path>`; the roots are `duckdb`
+#                   (the DuckDB sources of `libduckdb-sys`), `rust` (the documentation of the
+#                   pinned toolchain) and `delivery` (this directory)
+#   directory       its directory in `third_party/`, when it has one
+#   systems         the systems whose programs hold it; without it, every one
+
+# Directories of `third_party/` that no program holds: test data and a test library.
+not_compiled = ["catch", "imdb"]
+
+[[component]]
+name = "duckdb-engine"
+license = "MIT"
+texts = ["duckdb:LICENSE"]
+
+[[component]]
+name = "alp"
+license = "MIT"
+texts = ["duckdb:src/include/duckdb/storage/compression/alp/algorithm/LICENSE", "duckdb:src/include/duckdb/storage/compression/alprd/algorithm/LICENSE"]
+
+[[component]]
+name = "brotli"
+license = "MIT"
+texts = ["duckdb:third_party/brotli/LICENSE"]
+directory = "brotli"
+
+[[component]]
+name = "concurrentqueue"
+license = "(BSD-2-Clause OR BSL-1.0) AND Zlib"
+texts = ["duckdb:third_party/concurrentqueue/LICENSE"]
+directory = "concurrentqueue"
+
+[[component]]
+name = "fast_float"
+license = "MIT"
+texts = ["duckdb:third_party/fast_float/LICENSE"]
+directory = "fast_float"
+
+[[component]]
+name = "fastpforlib"
+license = "Apache-2.0"
+texts = ["duckdb:third_party/fastpforlib/LICENSE"]
+directory = "fastpforlib"
+
+[[component]]
+name = "fmt"
+license = "MIT"
+version = "6.1.2"
+texts = ["duckdb:third_party/fmt/LICENSE"]
+directory = "fmt"
+
+[[component]]
+name = "fsst"
+license = "MIT"
+texts = ["duckdb:third_party/fsst/LICENSE"]
+directory = "fsst"
+
+[[component]]
+name = "httplib"
+license = "MIT"
+version = "0.53.1"
+texts = ["duckdb:third_party/httplib/LICENSE"]
+directory = "httplib"
+
+[[component]]
+name = "hyperloglog"
+license = "MIT"
+texts = ["duckdb:third_party/hyperloglog/LICENSE"]
+directory = "hyperloglog"
+
+[[component]]
+name = "jaro_winkler"
+license = "MIT"
+texts = ["duckdb:third_party/jaro_winkler/LICENSE"]
+directory = "jaro_winkler"
+
+[[component]]
+name = "lz4"
+license = "BSD-2-Clause"
+texts = ["duckdb:third_party/lz4/LICENSE"]
+directory = "lz4"
+
+[[component]]
+name = "mbedtls"
+license = "Apache-2.0"
+texts = ["duckdb:third_party/mbedtls/LICENSE"]
+directory = "mbedtls"
+
+[[component]]
+name = "miniz"
+license = "MIT"
+version = "10.0.3"
+texts = ["duckdb:third_party/miniz/LICENSE"]
+directory = "miniz"
+
+[[component]]
+name = "parquet"
+license = "Apache-2.0"
+texts = ["duckdb:third_party/parquet/LICENSE"]
+directory = "parquet"
+
+[[component]]
+name = "pcg"
+license = "MIT"
+texts = ["duckdb:third_party/pcg/LICENSE"]
+directory = "pcg"
+
+[[component]]
+name = "pdqsort"
+license = "Zlib"
+texts = ["duckdb:third_party/pdqsort/LICENSE"]
+directory = "pdqsort"
+
+[[component]]
+name = "re2"
+license = "BSD-3-Clause"
+texts = ["duckdb:third_party/re2/LICENSE"]
+directory = "re2"
+
+[[component]]
+name = "ska_sort"
+license = "BSL-1.0"
+texts = ["duckdb:third_party/ska_sort/LICENSE"]
+directory = "ska_sort"
+
+[[component]]
+name = "skiplist"
+license = "MIT"
+texts = ["duckdb:third_party/skiplist/LICENSE"]
+directory = "skiplist"
+
+[[component]]
+name = "snappy"
+license = "BSD-3-Clause"
+texts = ["duckdb:third_party/snappy/LICENSE"]
+directory = "snappy"
+
+[[component]]
+name = "tdigest"
+license = "Apache-2.0"
+texts = ["duckdb:third_party/tdigest/LICENSE", "duckdb:third_party/tdigest/NOTICES"]
+directory = "tdigest"
+
+[[component]]
+name = "thrift"
+license = "Apache-2.0"
+texts = ["duckdb:third_party/thrift/thrift/LICENSE"]
+directory = "thrift"
+
+[[component]]
+name = "utf8proc"
+license = "MIT AND Unicode-DFS-2015"
+texts = ["duckdb:third_party/utf8proc/LICENSE"]
+directory = "utf8proc"
+
+[[component]]
+name = "vergesort"
+license = "MIT"
+texts = ["duckdb:third_party/vergesort/LICENSE"]
+directory = "vergesort"
+
+[[component]]
+name = "yyjson"
+license = "MIT"
+texts = ["duckdb:third_party/yyjson/LICENSE"]
+directory = "yyjson"
+
+[[component]]
+name = "zstd"
+license = "BSD-3-Clause"
+texts = ["duckdb:third_party/zstd/LICENSE"]
+directory = "zstd"
+
+[[component]]
+name = "jemalloc"
+license = "BSD-2-Clause"
+texts = ["duckdb:third_party/jemalloc/LICENSE"]
+directory = "jemalloc"
+systems = ["linux"]
+
+# The Unicode data of the `icu` extension: CLDR 48, UCD 17.0.0 and the time zones of IANA 2026f.
+[[component]]
+name = "unicode-cldr"
+license = "Unicode-3.0"
+version = "48"
+texts = ["rust:licenses/Unicode-3.0.txt"]
+
+[[component]]
+name = "unicode-ucd"
+license = "Unicode-3.0"
+version = "17.0.0"
+texts = ["rust:licenses/Unicode-3.0.txt"]
+
+[[component]]
+name = "unicode-time-zones"
+license = "Unicode-3.0"
+version = "2026f"
+texts = ["rust:licenses/Unicode-3.0.txt"]
+
+# The signed extensions of the DuckDB project (EXD-2.4), and SQLite inside `sqlite_scanner`.
+[[component]]
+name = "ducklake"
+license = "MIT"
+texts = ["duckdb:LICENSE"]
+
+[[component]]
+name = "sqlite_scanner"
+license = "MIT"
+texts = ["duckdb:LICENSE"]
+
+[[component]]
+name = "sqlite"
+license = "blessing"
+version = "3.38.1"
+texts = ["delivery:licenses/blessing.txt"]
+
+# The standard libraries.
+[[component]]
+name = "rust-std"
+license = "MIT OR Apache-2.0"
+version = "{rust}"
+texts = ["rust:licenses/MIT.txt", "rust:licenses/Apache-2.0.txt", "rust:COPYRIGHT-library.html"]
+
+[[component]]
+name = "libstdc++"
+license = "GPL-3.0-or-later WITH GCC-exception-3.1"
+version = "14.2.1"
+texts = ["rust:licenses/GCC-exception-3.1.txt", "rust:licenses/GPL-3.0-or-later.txt"]
+systems = ["linux"]
+
+[[component]]
+name = "libgcc"
+license = "GPL-3.0-or-later WITH GCC-exception-3.1"
+version = "14.2.1"
+texts = ["rust:licenses/GCC-exception-3.1.txt", "rust:licenses/GPL-3.0-or-later.txt"]
+systems = ["linux"]
+
+[[component]]
+name = "microsoft-visual-c++-runtime"
+license = "LicenseRef-Microsoft-Visual-Studio"
+version = "14"
+texts = ["delivery:licenses/microsoft-visual-studio.txt"]
+systems = ["windows"]

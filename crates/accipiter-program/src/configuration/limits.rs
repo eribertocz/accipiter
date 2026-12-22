@@ -136,7 +136,7 @@ mod tests {
     }
 
     #[test]
-    fn adm_2_9_byte_sizes_are_an_integer_and_one_unit_of_powers_of_1024() {
+    fn adm_2_9b_byte_sizes_are_an_integer_and_one_unit_of_powers_of_1024() {
         assert_eq!(byte_size("512MB"), Some(536_870_912));
         assert_eq!(byte_size("0B"), Some(0));
         assert_eq!(byte_size("1KB"), Some(1024));
@@ -147,6 +147,29 @@ mod tests {
             assert_eq!(byte_size(invalid), None, "{invalid}");
         }
         assert_eq!(byte_size("17179869184TB"), None);
+    }
+
+    #[test]
+    fn lim_1_4_no_limit_is_declared_by_role_scope_or_attribute() {
+        let reference = include_str!("../../../../spec/reference/configuration.md");
+        let mut in_limits = false;
+        let mut keys = 0;
+        for line in reference.lines().map(str::trim) {
+            if line.starts_with('[') {
+                in_limits = line.trim_start_matches('[').starts_with("limits");
+                continue;
+            }
+            let Some((key, _)) = line.split_once('=') else {
+                continue;
+            };
+            if in_limits && !key.trim_start().starts_with('#') {
+                keys += 1;
+                for word in ["role", "scope", "attribute", "claim"] {
+                    assert!(!key.contains(word), "{key}");
+                }
+            }
+        }
+        assert!(keys > 0);
     }
 
     #[test]
@@ -184,7 +207,7 @@ mod tests {
     }
 
     #[test]
-    fn adm_2_9_counts_and_durations_are_integers_of_at_least_1() {
+    fn adm_2_9b_counts_and_durations_are_integers_of_at_least_1() {
         for name in COUNT_KEYS {
             let with_value = |value: &str| {
                 let (before, rest) = DEFAULTS.split_once(&format!("{name} = ")).unwrap();

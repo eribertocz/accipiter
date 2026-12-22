@@ -39,6 +39,7 @@ use accipiter_session::{
     Publications, SessionService, SessionServices, SessionSettings, SessionTickets, TicketKey,
     TicketSettings,
 };
+use accipiter_storage::OwnerDigestKey;
 use accipiter_storage::places::{Place, Places};
 use accipiter_storage::receipts::DurableReceipts;
 use accipiter_storage::requests::DurableRequestStatuses;
@@ -239,6 +240,7 @@ fn query_path(root: &Path, example: &[u8], program: PathBuf) -> QueryPath {
         places.durable(),
         SystemClock::new(),
     );
+    let owner = OwnerDigestKey::new(&[0x4f; 32]);
     QueryPath::new(
         Arc::new(first_stages()),
         DataComponents {
@@ -253,8 +255,8 @@ fn query_path(root: &Path, example: &[u8], program: PathBuf) -> QueryPath {
             audit: Arc::new(audit),
             audit_reader: crate::session_pin_support::audit_reader(places),
             regeneration,
-            kept_receipts: Arc::new(DurableReceipts::new(places.durable())),
-            statuses: Arc::new(DurableRequestStatuses::new(places.durable())),
+            kept_receipts: Arc::new(DurableReceipts::new(places.durable(), owner.clone())),
+            statuses: Arc::new(DurableRequestStatuses::new(places.durable(), owner)),
             sessions,
             business_time_zone: "UTC".to_owned(),
             audit_retention_days: NonZeroU32::new(1825).unwrap(),

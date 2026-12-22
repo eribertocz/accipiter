@@ -11,25 +11,24 @@ impl WorkerPool {
     /// cancelled and its process ends, and none starts any more. It returns once none is left.
     pub fn stop(&self) {
         self.stopping.store(true, Ordering::Release);
-        let mut slots = self.lock();
         loop {
+            let mut slots = self
+                .freed
+                .wait_while(self.lock(), |slots| {
+                    slots.iter().any(|slot| slot.busy)
+                        && slots.iter().all(|slot| slot.process.is_none())
+                })
+                .unwrap_or_else(PoisonError::into_inner);
             let free: Vec<WorkerProcess> = slots
                 .iter_mut()
                 .filter_map(|slot| slot.process.take())
                 .collect();
-            if free.is_empty() && !slots.iter().any(|slot| slot.busy) {
+            drop(slots);
+            // The wait ended with no free process, so no slot is busy either.
+            if free.is_empty() {
                 return;
             }
-            if free.is_empty() {
-                slots = self
-                    .freed
-                    .wait(slots)
-                    .unwrap_or_else(PoisonError::into_inner);
-                continue;
-            }
-            drop(slots);
             free.into_iter().for_each(WorkerProcess::stop);
-            slots = self.lock();
         }
     }
 }

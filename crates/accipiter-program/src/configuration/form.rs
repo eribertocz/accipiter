@@ -169,7 +169,7 @@ mod tests {
     }
 
     #[test]
-    fn adm_2_9_required_keys_of_0_2_0_are_reported() {
+    fn adm_2_9a_required_keys_of_0_2_0_are_reported() {
         assert_eq!(
             findings("[doors.api]\nenabled = true\n[[identity.issuers]]\nid = \"a\"\n"),
             vec![
@@ -190,7 +190,7 @@ mod tests {
     }
 
     #[test]
-    fn adm_2_9_direct_tls_requires_its_certificate_and_private_key() {
+    fn adm_2_9c_direct_tls_requires_its_certificate_and_private_key() {
         let door = "[identity]\nresource = \"r\"\n[doors.api]\nenabled = true\n\
                     listen = \"127.0.0.1:8443\"\n[doors.api.tls]\n";
         assert_eq!(
@@ -208,7 +208,7 @@ mod tests {
     }
 
     #[test]
-    fn adm_2_9_values_outside_their_enumeration_or_form_are_not_allowed() {
+    fn adm_2_9b_values_outside_their_enumeration_or_form_are_not_allowed() {
         let text = "environment = \"staging\"\n[identity]\nresource = \"r\"\n\
                     [[identity.issuers]]\nid = \"a\"\nissuer = \"i\"\nuser_type = \"robot\"\n\
                     lane = \"l\"\nadvertise = true\nmax_scopes = []\nsender_constraint = \"x\"\n\

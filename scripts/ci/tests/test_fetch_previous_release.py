@@ -10,22 +10,21 @@ import unittest
 from unittest import mock
 
 import fetch_previous_release
-import release_assets
 
 PLATFORM = "linux-x86-64"
-PROGRAM = release_assets.binary_name("accipiter", "0.3.1", PLATFORM)
-WORKER = release_assets.binary_name("accipiter-worker", "0.3.1", PLATFORM)
+PROGRAM = fetch_previous_release.binary_name("accipiter", "0.3.1", PLATFORM)
+WORKER = fetch_previous_release.binary_name("accipiter-worker", "0.3.1", PLATFORM)
 INVENTED = {PROGRAM: b"invented program", WORKER: b"invented worker"}
 
 
 def checksums(files):
-    """Return the `SHA256SUMS` text of the invented `files`, as `release_assets.py` writes it."""
+    """Return the `SHA256SUMS` text of the invented `files`, as the release holds it."""
     return "".join(f"{hashlib.sha256(data).hexdigest()}  {name}\n" for name, data in files.items())
 
 
 def assets(files, listed):
     """Return a fetch of the invented release: `files` and the `SHA256SUMS` of `listed`."""
-    published = {**files, release_assets.CHECKSUMS: checksums(listed).encode("utf-8")}
+    published = {**files, fetch_previous_release.CHECKSUMS: checksums(listed).encode("utf-8")}
     return lambda name: published[name]
 
 
@@ -46,7 +45,7 @@ class FetchPreviousReleaseTest(unittest.TestCase):
     def run_main(self, fetch_asset, environment):
         """Run the script on this platform; return its status and its output."""
         output = io.StringIO()
-        platform = mock.patch.object(release_assets, "current_platform", return_value=PLATFORM)
+        platform = mock.patch.object(fetch_previous_release, "current_platform", return_value=PLATFORM)
         with platform, mock.patch.dict(os.environ, environment, clear=True):
             with contextlib.redirect_stdout(output):
                 status = fetch_previous_release.main(self.arguments, fetch_asset)

@@ -6,7 +6,11 @@ Usage: write_compatibility_results.py --run <run id> --commit <sha> --counts <di
 The file has the format that `build_compatibility_matrix.py` documents:
 
 - `checks`: the conclusion of every job of the run, by its job name, except this script's own
-  job, `compatibility-results`, which is still running.
+  job, `compatibility-results`, which is still running. The run is the release workflow, which
+  calls `ci.yml` on the tag commit (CIN-4.3, CIN-5.1): GitHub names a job of a called workflow
+  `<calling job> / <job>`, and the name of the job is read after the last ` / `. The release
+  calls `ci.yml` twice, so each job appears twice, skipped in the part that does not run it: a
+  job that ran in either part keeps the conclusion of the part that ran it.
 - `rows`: one row per platform of TEC-1.5 on which the run executes the test suite (CIN-5.3).
   Linux x86-64 runs it in the job `test` and depends on the checks `test`, `fidelity`,
   `identity-providers` and `contracts` that are in the run; every other platform runs it in, and
@@ -30,6 +34,8 @@ import github_api
 import workspace
 
 OWN_JOB = "compatibility-results"
+CALLED_SEPARATOR = " / "
+SKIPPED = "skipped"
 LINUX = "linux-x86-64"
 PLATFORMS = (LINUX, "macos-x86-64", "macos-arm64", "windows-x86-64")
 LINUX_TEST_JOB = "test"
@@ -93,6 +99,11 @@ def identity_providers(root):
     return providers
 
 
+def job_name(name):
+    """Return the name of a job without the name of the job that called its workflow."""
+    return name.rsplit(CALLED_SEPARATOR, 1)[-1]
+
+
 def fetch_checks(run_id, fetch_json):
     """Return the conclusion of every job of the run, by job name, following the pages."""
     jobs, page = [], 1
@@ -103,11 +114,13 @@ def fetch_checks(run_id, fetch_json):
         if len(batch) < JOBS_PER_PAGE or len(jobs) >= document.get("total_count", 0):
             break
         page += 1
-    return {
-        job["name"]: job.get("conclusion") or job.get("status", "unknown")
-        for job in jobs
-        if job["name"] != OWN_JOB
-    }
+    checks = {}
+    for job in jobs:
+        name = job_name(job["name"])
+        conclusion = job.get("conclusion") or job.get("status", "unknown")
+        if name != OWN_JOB and (name not in checks or checks[name] == SKIPPED):
+            checks[name] = conclusion
+    return checks
 
 
 def platform_checks(platform, checks):

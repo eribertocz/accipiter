@@ -309,7 +309,7 @@ fn idn_12_4_development_mode_listens_only_on_the_loopback_interface() {
 }
 
 #[test]
-fn adm_2_9_a_configuration_without_identity_reports_the_resource_as_required() {
+fn adm_2_9a_a_configuration_without_identity_reports_the_resource_as_required() {
     assert_eq!(
         check("no-identity", "environment = \"test\"\n"),
         line("identity.resource", "required", "ADM-2.9")
@@ -317,7 +317,7 @@ fn adm_2_9_a_configuration_without_identity_reports_the_resource_as_required() {
 }
 
 #[test]
-fn adm_2_9_every_constraint_problem_is_reported_and_no_value_is_printed() {
+fn adm_2_9b_every_constraint_problem_is_reported_and_no_value_is_printed() {
     let text = BASE
         .replacen(
             "\"https://ceyx.test.example\"",
@@ -336,7 +336,7 @@ fn adm_2_9_every_constraint_problem_is_reported_and_no_value_is_printed() {
 }
 
 #[test]
-fn adm_2_9_a_problem_names_the_file_that_defines_its_key() {
+fn adm_2_9b_a_problem_names_the_file_that_defines_its_key() {
     let scratch = Scratch::new("two-files");
     let (identity, door) = BASE.split_at(BASE.find("[doors.api]").unwrap());
     scratch.write(
@@ -379,7 +379,7 @@ fn direct(keys: &str) -> String {
 }
 
 #[test]
-fn adm_2_9_direct_mode_with_its_certificate_and_key_is_ok() {
+fn adm_2_9c_direct_mode_with_its_certificate_and_key_is_ok() {
     let text = direct(
         "certificate = \"/etc/accipiter/tls/cert.pem\"\nprivate_key = \"secret:accipiter_tls_key\"",
     );
@@ -387,7 +387,7 @@ fn adm_2_9_direct_mode_with_its_certificate_and_key_is_ok() {
 }
 
 #[test]
-fn adm_2_9_direct_mode_without_its_certificate_and_key_reports_both_as_required() {
+fn adm_2_9c_direct_mode_without_its_certificate_and_key_reports_both_as_required() {
     assert_eq!(
         check("direct-missing", &direct("")),
         format!(
@@ -398,7 +398,7 @@ fn adm_2_9_direct_mode_without_its_certificate_and_key_reports_both_as_required(
 }
 
 #[test]
-fn adm_2_9_direct_mode_key_is_a_secret_reference() {
+fn adm_2_9c_direct_mode_key_is_a_secret_reference() {
     let text = direct("certificate = \"/c.pem\"\nprivate_key = \"k.pem\"");
     assert_eq!(
         check("direct-plain-key", &text),
@@ -411,7 +411,7 @@ fn adm_2_9_direct_mode_key_is_a_secret_reference() {
 }
 
 #[test]
-fn adm_2_9_upstream_mode_reads_no_certificate_or_key() {
+fn adm_2_9c_upstream_mode_reads_no_certificate_or_key() {
     let text = BASE.replacen(
         "mode = \"upstream\"",
         "mode = \"upstream\"\ncertificate = \"/missing/cert.pem\"\n\
@@ -485,7 +485,7 @@ fn idn_9_5_introspection_is_accepted_with_the_secrets_directory() {
 }
 
 #[test]
-fn adm_2_9_without_the_secrets_directory_it_is_required() {
+fn adm_2_9c_without_the_secrets_directory_it_is_required() {
     let scratch = Scratch::new("secrets-required");
     scratch.write(
         "accipiter.toml",
@@ -502,7 +502,7 @@ fn adm_2_9_without_the_secrets_directory_it_is_required() {
 }
 
 #[test]
-fn adm_2_9_the_keys_of_a_mergus_catalog_in_a_bucket_are_required() {
+fn adm_2_9c_the_keys_of_a_mergus_catalog_in_a_bucket_are_required() {
     let scratch = Scratch::new("mergus-required");
     scratch.write(
         "accipiter.toml",
@@ -537,4 +537,28 @@ fn idn_9_5_introspection_declares_its_endpoint_client_and_secret() {
          {prefix}.endpoint: required (ADM-2.9)\n{INVALID}"
     );
     assert_eq!(check("introspection-keys", &text), expected);
+}
+
+#[test]
+fn ops_2_14a_row_23_without_the_owner_digest_key_the_configuration_is_invalid() {
+    let scratch = Scratch::new("owner-digest-required");
+    let complete = format!("{GENERAL_LIMITS}{MERGUS_CATALOG}{STARTUP_TABLES}");
+    let without = complete.replace(
+        "owner_digest_key = \"secret:accipiter_owner_digest_key\"\n",
+        "",
+    );
+    assert_ne!(without, complete);
+    scratch.write(
+        "accipiter.toml",
+        &format!("{BUSINESS_TIME_ZONE}[identity]\nresource = \"r\"\n{without}"),
+    );
+    let result = run_in(scratch.path(), &["check", "--config", "accipiter.toml"]);
+    assert!(
+        result
+            .stdout
+            .contains("accipiter.toml: storage.owner_digest_key: required"),
+        "{}",
+        result.stdout
+    );
+    assert_eq!(result.status, 1);
 }

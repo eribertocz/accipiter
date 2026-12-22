@@ -133,6 +133,26 @@ fn aud_6_3_aud_6_5_three_hundred_records_make_groups_of_256_and_44_after_the_one
 }
 
 #[test]
+fn aud_6_3_records_submitted_with_no_write_in_flight_take_at_most_ceil_n_over_the_maximum() {
+    let bench = bench(GroupCommit::default());
+    let answers = block_on(async {
+        started(&bench).await;
+        let before = bench.store.creates.load(Ordering::SeqCst);
+        let tasks = (1..=300)
+            .map(|number| spawn_record(&bench, number))
+            .collect();
+        settle().await;
+        advance(&bench.time, Duration::from_millis(20)).await;
+        let answers = answers(tasks).await;
+        let writes = bench.store.creates.load(Ordering::SeqCst) - before;
+        assert!(writes <= 300_usize.div_ceil(256), "{writes} writes");
+        answers
+    });
+    assert!(answers.iter().all(|(answer, _)| answer.is_ok()));
+    assert!(group_sizes(&bench.store).iter().all(|size| *size <= 256));
+}
+
+#[test]
 fn aud_6_5_a_failed_group_confirms_none_of_its_records_and_the_next_starts_at_its_position() {
     let bench = bench(GroupCommit::default());
     let answers = block_on(async {

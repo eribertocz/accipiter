@@ -22,12 +22,33 @@ use crate::served::ServedFunction;
 /// The media type of every answer.
 const JSON: &str = "application/json";
 
-/// The largest model document, in characters: 10 MiB **[Default]** (ADM-3.1).
-const MAXIMUM_MODEL_CHARACTERS: usize = 10 * 1024 * 1024;
+/// The largest model document, in bytes of its UTF-8 form once its JSON string is decoded:
+/// 10 MiB **[Default]** (ADM-3.1a).
+const MAXIMUM_MODEL_BYTES: usize = 10 * 1024 * 1024;
 
-/// The largest body of a registration the door reads, in bytes: a model of the largest size
-/// whose every character is written as a six-byte JSON escape, and room for the label.
-pub(crate) const MAXIMUM_REGISTRATION_BODY: usize = 6 * MAXIMUM_MODEL_CHARACTERS + 64 * 1024;
+/// The largest body of a registration the door reads, in bytes: twice the model limit, for the
+/// JSON escapes, plus 1 MiB, 21 MiB in all (ADM-3.1a).
+pub(crate) const MAXIMUM_REGISTRATION_BODY: usize = 2 * MAXIMUM_MODEL_BYTES + 1024 * 1024;
+
+/// Why a body is not a registration.
+#[derive(Debug, PartialEq, Eq)]
+enum NotRegistration {
+    /// The body passed [`MAXIMUM_REGISTRATION_BODY`], or its decoded model passed
+    /// [`MAXIMUM_MODEL_BYTES`] (ADM-3.1a).
+    TooLarge,
+    /// The body is not the object of ADM-3.1.
+    Invalid,
+}
+
+impl NotRegistration {
+    /// The code the door answers.
+    const fn code(&self) -> ErrorCode {
+        match self {
+            Self::TooLarge => ErrorCode::RecRequestTooLarge,
+            Self::Invalid => ErrorCode::AdmModelRequestInvalid,
+        }
+    }
+}
 
 /// The administration request to `route` at `path`, received as `request_id`: its action is the
 /// `operationId` of the route and its target the value of its path parameter (AUD-3.5).
@@ -62,15 +83,15 @@ pub(crate) async fn answer(
     body: RequestBody<'_>,
 ) -> Response {
     let operation = match function {
-        ServedFunction::RegisterModel => {
-            let Some(operation) = registration(body) else {
-                let code = ErrorCode::AdmModelRequestInvalid;
+        ServedFunction::RegisterModel => match registration(body) {
+            Ok(operation) => operation,
+            Err(refused) => {
+                let code = refused.code();
                 path.record_admin_rejected(received, Some(identity), code)
                     .await;
                 return problem_of(code, received.request_id, Map::new());
-            };
-            operation
-        }
+            }
+        },
         ServedFunction::ProposeModel => ModelOperation::Propose,
         ServedFunction::ApproveModel => ModelOperation::Approve,
         ServedFunction::ActivateModel => ModelOperation::Activate,
@@ -87,25 +108,30 @@ pub(crate) async fn answer(
     }
 }
 
-/// The registration a body asks: `{"model": <string>, "label": <optional string>}`, the model
-/// of at most 10 MiB, and no other member (ADM-3.1); `None` for any other body.
-fn registration(body: RequestBody<'_>) -> Option<ModelOperation> {
+/// The registration a body asks: `{"model": <string>, "label": <optional string>}` and no
+/// other member (ADM-3.1), the model of at most 10 MiB in UTF-8 bytes once decoded (ADM-3.1a).
+fn registration(body: RequestBody<'_>) -> Result<ModelOperation, NotRegistration> {
     let RequestBody::Read(bytes) = body else {
-        return None;
+        return Err(NotRegistration::TooLarge);
     };
-    let Value::Object(mut members) = serde_json::from_slice(bytes).ok()? else {
-        return None;
+    let Ok(Value::Object(mut members)) = serde_json::from_slice(bytes) else {
+        return Err(NotRegistration::Invalid);
     };
     let Some(Value::String(model)) = members.remove("model") else {
-        return None;
+        return Err(NotRegistration::Invalid);
     };
     let label = match members.remove("label") {
         None => None,
         Some(Value::String(label)) => Some(label),
-        Some(_) => return None,
+        Some(_) => return Err(NotRegistration::Invalid),
     };
-    let fits = model.chars().count() <= MAXIMUM_MODEL_CHARACTERS;
-    (members.is_empty() && fits).then_some(ModelOperation::Register { model, label })
+    if !members.is_empty() {
+        return Err(NotRegistration::Invalid);
+    }
+    if model.len() > MAXIMUM_MODEL_BYTES {
+        return Err(NotRegistration::TooLarge);
+    }
+    Ok(ModelOperation::Register { model, label })
 }
 
 /// The entry of a version as ADM-3.3 writes it.
@@ -145,7 +171,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn aud_3_5_the_target_is_the_value_of_the_path_parameter() {
+    fn aud_3_5a_the_target_is_the_value_of_the_path_parameter() {
         let template = "/v1/admin/models/{version}/activate";
         assert_eq!(
             path_parameter(template, "/v1/admin/models/abc/activate").as_deref(),
@@ -159,14 +185,14 @@ mod tests {
         let read = |text: &'static str| registration(RequestBody::Read(text.as_bytes()));
         assert_eq!(
             read(r#"{"model": "m", "label": "r4"}"#),
-            Some(ModelOperation::Register {
+            Ok(ModelOperation::Register {
                 model: "m".to_owned(),
                 label: Some("r4".to_owned())
             })
         );
         assert_eq!(
             read(r#"{"model": "m"}"#),
-            Some(ModelOperation::Register {
+            Ok(ModelOperation::Register {
                 model: "m".to_owned(),
                 label: None
             })
@@ -180,15 +206,43 @@ mod tests {
             r#"{"model": "m", "location": "/etc"}"#,
             r#"{"label": "r4"}"#,
         ] {
-            assert_eq!(read(body), None, "{body}");
+            assert_eq!(read(body), Err(NotRegistration::Invalid), "{body}");
         }
-        assert_eq!(registration(RequestBody::TooLarge), None);
     }
 
     #[test]
-    fn adm_3_1_a_model_above_ten_mebibytes_is_not_a_registration() {
-        let model = "m".repeat(MAXIMUM_MODEL_CHARACTERS + 1);
+    fn adm_3_1a_the_body_limit_is_twice_the_model_limit_plus_one_mebibyte() {
+        assert_eq!(MAXIMUM_REGISTRATION_BODY, 21 * 1024 * 1024);
+        assert_eq!(
+            registration(RequestBody::TooLarge),
+            Err(NotRegistration::TooLarge)
+        );
+        assert_eq!(
+            NotRegistration::TooLarge.code(),
+            ErrorCode::RecRequestTooLarge
+        );
+    }
+
+    #[test]
+    fn adm_3_1a_row_14_the_model_is_counted_in_decoded_utf_8_bytes() {
+        let model = "\u{e9}".repeat(5 * 1024 * 1024 + 1);
+        assert!(model.chars().count() < MAXIMUM_MODEL_BYTES);
         let body = serde_json::to_vec(&json!({ "model": model })).unwrap();
-        assert_eq!(registration(RequestBody::Read(&body)), None);
+        assert_eq!(
+            registration(RequestBody::Read(&body)),
+            Err(NotRegistration::TooLarge)
+        );
+    }
+
+    #[test]
+    fn adm_3_1a_row_15_a_model_of_exactly_ten_mebibytes_in_escapes_fits() {
+        let model = "\"".repeat(MAXIMUM_MODEL_BYTES);
+        let body = serde_json::to_vec(&json!({ "model": model })).unwrap();
+        assert!(body.len() > 2 * MAXIMUM_MODEL_BYTES);
+        assert!(body.len() <= MAXIMUM_REGISTRATION_BODY);
+        assert!(matches!(
+            registration(RequestBody::Read(&body)),
+            Ok(ModelOperation::Register { .. })
+        ));
     }
 }

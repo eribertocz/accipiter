@@ -213,18 +213,7 @@ impl WorkerProcess {
         clock: &dyn Clock,
     ) -> Result<Vec<String>, RunFailure> {
         write_message(&mut self.input, &Order::TimeZoneNames).map_err(|_| RunFailure::Lost)?;
-        let asked = clock.now_monotonic();
-        loop {
-            match self.frames.recv_timeout(POLL_INTERVAL) {
-                Ok(Ok(Some(Frame::Message(Report::TimeZoneNames(names))))) => return Ok(names),
-                Ok(Ok(Some(Frame::Message(Report::Failed(failure))))) => {
-                    return Err(RunFailure::Query(failure));
-                }
-                Err(RecvTimeoutError::Timeout)
-                    if clock.now_monotonic().duration_since(asked) <= timeout => {}
-                _ => return Err(RunFailure::Lost),
-            }
-        }
+        names_within(&self.frames, timeout, clock)
     }
 
     /// Asks the process to interrupt its query and waits `grace` for it to confirm, that is,
@@ -238,18 +227,7 @@ impl WorkerProcess {
         if write_message(&mut self.input, &Order::Cancel).is_err() {
             return RunFailure::Unconfirmed(stop);
         }
-        let asked = clock.now_monotonic();
-        loop {
-            match self.frames.recv_timeout(POLL_INTERVAL) {
-                Ok(Ok(Some(Frame::Batch(_)))) => {}
-                Ok(Ok(Some(Frame::Message(Report::Finished | Report::Failed(_))))) => {
-                    return RunFailure::Stopped(stop);
-                }
-                Err(RecvTimeoutError::Timeout)
-                    if grace.lasts(clock.now_monotonic().duration_since(asked)) => {}
-                _ => return RunFailure::Unconfirmed(stop),
-            }
-        }
+        confirmation(&self.frames, stop, clock, grace)
     }
 
     /// Whether the process is still running: it has not exited.
@@ -278,6 +256,48 @@ impl WorkerProcess {
         stop_child(&mut self.child);
         let _ = empty_directory(&self.temporary_directory);
         let _ = extension_directory::remove(&self.extension_directory);
+    }
+}
+
+/// Waits for the time-zone names among `frames`, at most `timeout` by `clock`.
+fn names_within(
+    frames: &Receiver<ReadFrame>,
+    timeout: Duration,
+    clock: &dyn Clock,
+) -> Result<Vec<String>, RunFailure> {
+    let asked = clock.now_monotonic();
+    loop {
+        match frames.recv_timeout(POLL_INTERVAL) {
+            Ok(Ok(Some(Frame::Message(Report::TimeZoneNames(names))))) => return Ok(names),
+            Ok(Ok(Some(Frame::Message(Report::Failed(failure))))) => {
+                return Err(RunFailure::Query(failure));
+            }
+            Err(RecvTimeoutError::Timeout)
+                if clock.now_monotonic().duration_since(asked) <= timeout => {}
+            _ => return Err(RunFailure::Lost),
+        }
+    }
+}
+
+/// Waits, during `grace` by `clock`, for the end of the query stopped by `stop` among `frames`,
+/// dropping the batches that still arrive (EXD-6.3).
+fn confirmation(
+    frames: &Receiver<ReadFrame>,
+    stop: ExecutionError,
+    clock: &dyn Clock,
+    grace: Grace<'_>,
+) -> RunFailure {
+    let asked = clock.now_monotonic();
+    loop {
+        match frames.recv_timeout(POLL_INTERVAL) {
+            Ok(Ok(Some(Frame::Batch(_)))) => {}
+            Ok(Ok(Some(Frame::Message(Report::Finished | Report::Failed(_))))) => {
+                return RunFailure::Stopped(stop);
+            }
+            Err(RecvTimeoutError::Timeout)
+                if grace.lasts(clock.now_monotonic().duration_since(asked)) => {}
+            _ => return RunFailure::Unconfirmed(stop),
+        }
     }
 }
 
@@ -317,3 +337,6 @@ fn stop_child(child: &mut Child) {
     let _ = child.kill();
     let _ = child.wait();
 }
+
+#[cfg(test)]
+mod tests;

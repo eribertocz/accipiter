@@ -44,6 +44,17 @@
 //! writes its public seal key with [`publish_seal_key`] (AUD-8.3b). [`Expiry`] removes expired
 //! days, one at a time, through the durable place opened for the expiry (AUD-9).
 //! [`durable_form`] and [`seals_form`] check the form of a stored object alone (ADM-10.9).
+//!
+//! The settings of group commit take only values within their ranges, and default to 5 ms, 256
+//! records and 2,000 ms (AUD-6.3, AUD-6.6):
+//!
+//! ```
+//! use accipiter_audit::GroupCommit;
+//!
+//! assert_eq!(GroupCommit::new(5, 256, 2_000), Some(GroupCommit::default()));
+//! assert_eq!(GroupCommit::new(101, 256, 2_000), None);
+//! assert_eq!(GroupCommit::default().max_records().get(), 256);
+//! ```
 
 #![forbid(unsafe_code)]
 

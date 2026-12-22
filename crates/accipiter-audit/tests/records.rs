@@ -332,7 +332,7 @@ fn aud_3_4_the_instant_is_utc_with_microseconds_from_the_injected_clock() {
 }
 
 #[test]
-fn aud_3_5_the_chain_follows_the_profile_of_0_3_0() {
+fn aud_3_5c_the_first_record_is_startup_and_hashes_are_sha256_hex() {
     let (store, log) = new_log();
     block_on(log.start()).unwrap();
     block_on(log.record(&start(1))).unwrap();
@@ -352,6 +352,8 @@ fn aud_3_5_the_chain_follows_the_profile_of_0_3_0() {
     );
     assert_eq!(records[0]["outcome"], serde_json::json!({ "status": "ok" }));
     let hash = records[1]["hash"].as_str().unwrap();
+    assert!(hash.starts_with("sha256:"));
+    assert_eq!(records[2]["prev_hash"].as_str(), Some(hash));
     assert_eq!(hash.len(), 71);
     assert!(
         hash.bytes()
@@ -365,7 +367,7 @@ fn aud_3_5_the_chain_follows_the_profile_of_0_3_0() {
 }
 
 #[test]
-fn aud_3_5_the_outcome_has_its_status_and_a_code_exactly_when_not_ok() {
+fn aud_3_5c_the_outcome_has_its_status_and_a_code_exactly_when_not_ok() {
     let (store, log) = new_log();
     block_on(log.record(&AuditEvent::RequestEnd(end(1, Status::Ok)))).unwrap();
     let cancelled = Status::Cancelled {
@@ -395,7 +397,7 @@ fn aud_3_5_the_outcome_has_its_status_and_a_code_exactly_when_not_ok() {
 }
 
 #[test]
-fn aud_3_5_an_admin_record_carries_the_action_its_target_and_the_outcome() {
+fn aud_3_5a_an_admin_record_carries_the_action_its_target_and_the_outcome() {
     let (store, log) = new_log();
     let action = AdminAction {
         request_id: Some(request_id(3)),
@@ -431,7 +433,7 @@ fn aud_3_5_an_admin_record_carries_the_action_its_target_and_the_outcome() {
 }
 
 #[test]
-fn aud_3_5_an_admin_route_without_a_path_parameter_has_no_target() {
+fn aud_3_5a_an_admin_route_without_a_path_parameter_has_no_target() {
     let (store, log) = new_log();
     let action = AdminAction {
         request_id: Some(request_id(4)),

@@ -41,12 +41,12 @@ use accipiter_storage::places::{
 use accipiter_storage::receipts::DurableReceipts;
 use accipiter_storage::requests::DurableRequestStatuses;
 use accipiter_storage::secrets::SecretReader;
-use accipiter_storage::{PlatformDirectoryCheck, StoreReadiness};
+use accipiter_storage::{OwnerDigestKey, PlatformDirectoryCheck, StoreReadiness};
 
 use super::issuers::{ClaimTime, record_issuer_changes};
 use super::keys::{RECEIPT_SIGNING_KEY, ReadKeys};
 use super::publication::{AdoptionServices, AdoptionSource, Catalog, adopt};
-use super::secrets::{failure, seal_key};
+use super::secrets::{failure, owner_digest_key, seal_key};
 use super::sessions::{SessionInputs, SessionSources, session_service};
 use super::stop::Serving;
 use super::time_zones::ReadOnceTimeZones;
@@ -143,7 +143,8 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
     let registry = model_registry(&inputs, &clock);
     let services = adoption_services(&registry, &audit, &clock);
     let catalog = adopt_from(&mut inputs, services).await;
-    let ((receipts, keys, sealer), (audit_reader, history)) = audit_tasks(&inputs, &audit).await?;
+    let ((receipts, keys, sealer, owner_key), (audit_reader, history)) =
+        audit_tasks(&inputs, &audit).await?;
     let time_zones = time_zones(&inputs, &clock).await;
     let (executor, pool) = executors(&inputs, &clock)?;
     let sources = SessionSources {
@@ -168,8 +169,8 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
         compiler: Arc::new(SemanticCompiler::new()),
         executors: offered(executor.as_ref()),
         receipts,
-        kept_receipts: Arc::new(DurableReceipts::new(durable)),
-        statuses: Arc::new(DurableRequestStatuses::new(durable)),
+        kept_receipts: Arc::new(DurableReceipts::new(durable, owner_key.clone())),
+        statuses: Arc::new(DurableRequestStatuses::new(durable, owner_key)),
         sessions,
         business_time_zone: inputs.startup.business_time_zone.clone(),
         audit_retention_days: inputs.startup.audit_retention_days,
@@ -286,15 +287,22 @@ async fn audit_tasks(
     Ok((signers, reader))
 }
 
-/// The receipt component, the keys read so far and the sealer of the audit log.
-type Signers = (Arc<dyn ReceiptIssuer>, ReadKeys, Arc<ReplicaSealer>);
+/// The receipt component, the keys read so far, the sealer of the audit log and the owner digest
+/// key.
+type Signers = (
+    Arc<dyn ReceiptIssuer>,
+    ReadKeys,
+    Arc<ReplicaSealer>,
+    OwnerDigestKey,
+);
 
 /// The receipt component, the keys read so far, and the sealer of `audit`, which signs with
 /// `audit.seal_signing_key` (AUD-7.2), stores in the seals place (AUD-7.3), reports to the
 /// metrics (OPS-5.7) and runs from now (AUD-7.1), followed by the time stamps and the copy of
-/// its seals (AUD-7.5, OPS-2.12). No two uses share a key (OPS-4.3a). The public seal key is
-/// written to the seals place first (AUD-8.3b). The revocations of `[[receipts.revoked]]` are
-/// written to the durable place, each only if absent, before the door listens (RCP-4.6a).
+/// its seals (AUD-7.5, OPS-2.12), and the owner digest key (OPS-2.14a). No two uses share a key
+/// (OPS-4.3a). The public seal key is written to the seals place first (AUD-8.3b). The
+/// revocations of `[[receipts.revoked]]` are written to the durable place, each only if absent,
+/// before the door listens (RCP-4.6a).
 ///
 /// # Errors
 ///
@@ -317,7 +325,8 @@ async fn signers(
     let sealer = Sealer::start(Arc::clone(audit), seals, key, settings, monitor)
         .map_err(|_| ServeFailure::AuditUnavailable)?;
     super::timestamps::start_follower(audit, inputs.places, &sealer, authorities)?;
-    Ok((receipts, keys, sealer))
+    let owner_key = owner_digest_key(inputs.secrets, inputs.startup, &mut keys)?;
+    Ok((receipts, keys, sealer, owner_key))
 }
 
 /// What the audit log seals with: the master key of `audit.sealed_key`, read from `secrets` as an

@@ -253,7 +253,7 @@ mod tests {
     }
 
     #[test]
-    fn adm_2_9_direct_mode_is_available_and_its_key_names_one_file() {
+    fn adm_2_9c_direct_mode_is_available_and_its_key_names_one_file() {
         let text = direct("certificate = \"c.pem\"\nprivate_key = \"secret:a/b\"\n");
         assert_eq!(
             problems(&text),
@@ -265,7 +265,7 @@ mod tests {
     }
 
     #[test]
-    fn adm_2_9_upstream_mode_reads_no_certificate_or_key() {
+    fn adm_2_9c_upstream_mode_reads_no_certificate_or_key() {
         let text = VALID.replace(
             "\"upstream\"\n",
             "\"upstream\"\ncertificate = \"c.pem\"\nprivate_key = \"secret:a/b\"\n",

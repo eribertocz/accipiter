@@ -109,7 +109,7 @@ mod tests {
     }
 
     #[test]
-    fn exd_2_4_the_embedded_extensions_are_written_with_their_pinned_hash() {
+    fn exd_2_4a_the_embedded_extensions_are_written_with_their_pinned_hash() {
         let directory = directory("pinned");
         for extension in [DUCKLAKE, SQLITE] {
             let path = extension.write_checked(&directory).unwrap();
@@ -121,7 +121,7 @@ mod tests {
     }
 
     #[test]
-    fn exd_2_4_the_sqlite_extension_has_the_file_name_of_the_duckdb_project() {
+    fn exd_2_4a_the_sqlite_extension_has_the_file_name_of_the_duckdb_project() {
         assert_eq!(
             SQLITE.path_in(Path::new("x")),
             Path::new("x").join("sqlite_scanner.duckdb_extension")
@@ -129,7 +129,7 @@ mod tests {
     }
 
     #[test]
-    fn exd_2_4_a_changed_embedded_file_is_refused() {
+    fn exd_2_4b_a_changed_embedded_file_is_refused() {
         let directory = directory("changed");
         for extension in [DUCKLAKE, SQLITE] {
             let changed = extension.with_bytes(b"not the signed extension");
@@ -140,7 +140,7 @@ mod tests {
     }
 
     #[test]
-    fn exd_2_4_the_hash_is_lower_case_hexadecimal() {
+    fn exd_2_4a_the_hash_is_lower_case_hexadecimal() {
         assert_eq!(
             sha256_hex(b"abc"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"

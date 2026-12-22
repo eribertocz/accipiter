@@ -13,6 +13,30 @@
 //! start-up (OPS-1.4). [`issuer_reachability`] checks, reading only, that each issuer gives
 //! usable keys, for `accipiter check --connect` (ADM-2.4a). [`ComparedIssuers`] holds the fields
 //! of the issuers whose changes are recorded in the audit log (AUD-3.6).
+//!
+//! The trusted issuers come from the `[identity]` table of the configuration (IDN-2):
+//!
+//! ```
+//! use accipiter_identity::{IdentitySettings, RawIdentitySection};
+//!
+//! let raw: RawIdentitySection = toml::from_str(
+//!     r#"
+//!     resource = "https://a.test.example"
+//!
+//!     [[issuers]]
+//!     id = "partners"
+//!     issuer = "https://login.test.example/p"
+//!     user_type = "external"
+//!     lane = "external"
+//!     advertise = false
+//!     max_scopes = []
+//!     "#,
+//! )
+//! .unwrap();
+//! let settings = IdentitySettings::from_raw(raw).unwrap();
+//! assert_eq!(settings.issuers().len(), 1);
+//! assert_eq!(settings.issuers()[0].id().as_str(), "partners");
+//! ```
 
 #![forbid(unsafe_code)]
 

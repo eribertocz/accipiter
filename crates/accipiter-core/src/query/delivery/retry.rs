@@ -11,7 +11,8 @@ use tokio::sync::mpsc;
 
 use super::super::admission::{self, Admitted, Attempt};
 use super::super::stream::ResultItem;
-use super::super::{DataComponents, records};
+use super::super::timings::StageTimings;
+use super::super::{DataComponents, Received, records};
 use super::passage::Passage;
 
 /// What follows the execution of an attempt.
@@ -62,8 +63,9 @@ fn is_version_expired(outcome: &Result<(), ExecutionFailure>) -> bool {
 
 /// The retry of `previous` (SES-7.5): stages 4 to 6 and a start record again, with the same
 /// `request_id`, identity and turn of stage 3, pinning the active model and the publication
-/// offered now. A retry that fails ends the request with its own code, sent through `items`
-/// and recorded; there is no second retry.
+/// offered now. The retry times its own stages afresh, so that its end record holds only the
+/// stages it ran again, from `pin` (AUD-3.5b). A retry that fails ends the request with its own
+/// code, sent through `items` and recorded; there is no second retry.
 ///
 /// # Errors
 ///
@@ -74,7 +76,10 @@ pub(super) async fn readmit(
     previous: &Admitted,
     items: &mpsc::Sender<ResultItem>,
 ) -> Result<(Admitted, Box<dyn ResultFingerprinter>), RequestOutcome> {
-    let received = &previous.received;
+    let received = &Received {
+        timings: StageTimings::default(),
+        ..previous.received.clone()
+    };
     let mut context = records::context(received, Some(&previous.identity));
     let prepared = admission::prepare(
         components,

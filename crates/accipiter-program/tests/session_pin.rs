@@ -50,6 +50,7 @@ use accipiter_session::{
     AdoptionList, MergusEnvironment, Publications, SessionService, SessionServices,
     SessionSettings, SessionTickets, TicketKey, TicketSettings, read_manifest,
 };
+use accipiter_storage::OwnerDigestKey;
 use accipiter_storage::places::{Place, Places, WorkPlace};
 use accipiter_storage::receipts::DurableReceipts;
 use accipiter_storage::requests::DurableRequestStatuses;
@@ -422,6 +423,7 @@ fn query_path(
         events: Arc::new(Ignored),
         development: None,
     });
+    let owner = OwnerDigestKey::new(&[0x4f; 32]);
     QueryPath::new(
         Arc::new(identity_stage),
         DataComponents {
@@ -436,8 +438,8 @@ fn query_path(
             receipts: Arc::new(ReceiptComponent::new(signer)),
             audit: Arc::new(audit),
             audit_reader: session_pin_support::audit_reader(places),
-            kept_receipts: Arc::new(DurableReceipts::new(places.durable())),
-            statuses: Arc::new(DurableRequestStatuses::new(places.durable())),
+            kept_receipts: Arc::new(DurableReceipts::new(places.durable(), owner.clone())),
+            statuses: Arc::new(DurableRequestStatuses::new(places.durable(), owner)),
             sessions,
             business_time_zone: "UTC".to_owned(),
             audit_retention_days: NonZeroU32::new(1825).unwrap(),

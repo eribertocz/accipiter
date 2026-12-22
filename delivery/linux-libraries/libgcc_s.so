@@ -1,0 +1,4 @@
+/* A linker script (CIN-4.8): `-lgcc_s` links the GCC support library statically, so that the
+   Linux programs need only the GNU C library. `scripts/release/build.py` puts this directory
+   first. */
+INPUT(-l:libgcc_eh.a -l:libgcc.a)
