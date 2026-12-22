@@ -3,7 +3,10 @@
 
 Every `uses:` in a workflow file of `.github/workflows/` MUST name its action as
 `<owner>/<repository>[/<path>]@<40 hexadecimal characters>`. A tag, a branch, an abbreviated hash,
-a local action or a container reference fails (continuous-integration.md case 3).
+a local action or a container reference fails (continuous-integration.md case 3). The one
+exception is a job that calls a workflow of the same directory, `uses: ./.github/workflows/<file>`,
+as the release calls `ci.yml` on the tag commit (CIN-4.3): it runs the file of the same commit,
+which nothing can move.
 
 No `actions/cache` step (including `actions/cache/restore` and `actions/cache/save`) may list a
 path with a `target` component: a restored build directory can hold artifacts newer, by file time,
@@ -18,7 +21,9 @@ the workspace before saving. Every such step MUST write the cache only on `main`
 (`save-if: ${{ github.ref == 'refs/heads/main' }}`), so that a pull request only reads it, and
 MUST NOT turn on `cache-all-crates` or `cache-workspace-crates` (CIN-1.8, case 24).
 
-Every job has a time limit, `timeout-minutes` (CIN-1.8, continuous-integration.md case 19).
+Every job has a time limit, `timeout-minutes` (CIN-1.8, continuous-integration.md case 19), except
+a job that calls a workflow, which GitHub refuses one: every job of the called workflow has its
+own.
 
 Every workflow that runs on `pull_request` has a top-level `concurrency` whose group is keyed by
 the workflow and the pull request and cancels the run in progress (CIN-1.4, case 12). When the
@@ -51,6 +56,8 @@ WORKSPACE_CRATE_INPUTS = ("cache-all-crates", "cache-workspace-crates")
 TOP_LEVEL_KEY = re.compile(r"^(?P<key>[A-Za-z0-9_-]+)\s*:\s*(?P<value>.*)$")
 JOB_KEY = re.compile(r"^  (?P<key>[A-Za-z0-9_-]+)\s*:\s*$")
 TIMEOUT_KEY = re.compile(r"^    timeout-minutes\s*:\s*\S")
+LOCAL_WORKFLOW = re.compile(r"^\./\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml$")
+CALLED_WORKFLOW = re.compile(r"^    uses\s*:\s*(?P<value>.*)$")
 NESTED_KEY = re.compile(r"^  (?P<key>[A-Za-z0-9_-]+)\s*:\s*(?P<value>.*)$")
 PULL_REQUEST_TRIGGER = "pull_request"
 PUSH_TRIGGER = "push"
@@ -154,7 +161,8 @@ def unpinned_actions(directory):
             if match is None:
                 continue
             reference = action_reference(match.group("value"))
-            if not PINNED.match(reference):
+            called = CALLED_WORKFLOW.match(line) and LOCAL_WORKFLOW.match(reference)
+            if not PINNED.match(reference) and not called:
                 messages.append(
                     f"CIN-1.3: {path.name}:{number} uses {reference}, "
                     "not pinned by a full commit hash"
@@ -261,7 +269,8 @@ def missing_time_limits(directory):
     for path in workflow_files(directory):
         lines = path.read_text(encoding="utf-8").splitlines()
         for name, number, block in job_blocks(lines):
-            if not any(TIMEOUT_KEY.match(line) for line in block):
+            calls_workflow = any(CALLED_WORKFLOW.match(line) for line in block)
+            if not calls_workflow and not any(TIMEOUT_KEY.match(line) for line in block):
                 messages.append(f"CIN-1.8: {path.name}:{number} job {name} has no timeout-minutes")
     return messages
 

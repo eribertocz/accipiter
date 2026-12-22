@@ -108,3 +108,31 @@ fn rcp_4_2_the_receipt_key_is_used_for_nothing_else() {
     }
     assert_eq!(started(configuration("receipt-alone", UPSTREAM)), Ok(()));
 }
+
+#[test]
+fn ops_2_14a_row_24_an_owner_digest_key_equal_to_the_audit_master_key_stops_the_start() {
+    let configuration = configuration("owner-key-reused", UPSTREAM);
+    let secrets = configuration.secrets_directory.clone().unwrap();
+    std::fs::write(
+        secrets.join("accipiter_owner_digest_key"),
+        audit_key::MASTER_KEY,
+    )
+    .unwrap();
+    let failure = started(configuration).unwrap_err();
+    assert_eq!(
+        failure,
+        ServeFailure::KeyReused {
+            first: "audit.sealed_key",
+            second: "storage.owner_digest_key",
+        }
+    );
+    assert!(!failure.line().contains("WlpaWlpa"));
+}
+
+#[test]
+fn ops_2_14a_an_owner_digest_key_that_is_not_32_bytes_stops_the_start() {
+    let configuration = configuration("owner-key-invalid", UPSTREAM);
+    let secrets = configuration.secrets_directory.clone().unwrap();
+    std::fs::write(secrets.join("accipiter_owner_digest_key"), "c2hvcnQ\n").unwrap();
+    assert_eq!(started(configuration), Err(ServeFailure::SecretInvalid));
+}

@@ -85,7 +85,7 @@ async fn ses_2_9_no_ticket_is_issued_before_its_key_is_in_the_history() {
 }
 
 #[tokio::test]
-async fn ses_2_9_case_24_case_34_case_43_a_retired_key_verifies_until_the_end_of_its_window() {
+async fn ses_2_9a_case_24_case_34_case_43_a_retired_key_verifies_until_the_end_of_its_window() {
     let (durable, work, clock) = (Shared::default(), Shared::default(), clock());
     let old = replica(&durable, &work, &clock, 1).await;
     let ticket = old.issue(&description(START)).await.unwrap().ticket;
@@ -108,7 +108,7 @@ async fn ses_2_9_case_24_case_34_case_43_a_retired_key_verifies_until_the_end_of
 }
 
 #[tokio::test]
-async fn ses_2_9_case_35_a_new_key_of_another_replica_is_read_once_and_accepted() {
+async fn ses_2_9a_case_35_a_new_key_of_another_replica_is_read_once_and_accepted() {
     let (durable, work, clock) = (Shared::default(), Shared::default(), clock());
     let first = replica(&durable, &work, &clock, 1).await;
     let second = replica(&durable, &work, &clock, 2).await;
@@ -117,7 +117,7 @@ async fn ses_2_9_case_35_a_new_key_of_another_replica_is_read_once_and_accepted(
 }
 
 #[tokio::test]
-async fn ses_2_9_case_41_an_unknown_kid_while_the_durable_place_is_unreachable() {
+async fn ses_2_9a_case_41_an_unknown_kid_while_the_durable_place_is_unreachable() {
     let (durable, work, clock) = (Shared::default(), Shared::default(), clock());
     let first = replica(&durable, &work, &clock, 1).await;
     let second = replica(&durable, &work, &clock, 2).await;
@@ -131,7 +131,7 @@ async fn ses_2_9_case_41_an_unknown_kid_while_the_durable_place_is_unreachable()
 }
 
 #[tokio::test]
-async fn ses_2_9_case_42_an_invalid_record_is_ignored() {
+async fn ses_2_9b_case_42_an_invalid_record_is_ignored() {
     let (durable, work, clock) = (Shared::default(), Shared::default(), clock());
     let object = format!("session-keys/{}.json", kid_of(3));
     let wrong = format!(
@@ -168,7 +168,7 @@ async fn ses_2_9_case_42_an_invalid_record_is_ignored() {
 }
 
 #[tokio::test]
-async fn ses_2_9_the_history_is_read_again_at_each_poll() {
+async fn ses_2_9a_the_history_is_read_again_at_each_poll() {
     let (durable, work, clock) = (Shared::default(), Shared::default(), clock());
     let first = replica(&durable, &work, &clock, 1).await;
     let second = replica(&durable, &work, &clock, 2).await;

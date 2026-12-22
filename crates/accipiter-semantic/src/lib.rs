@@ -8,6 +8,17 @@
 //! and metrics of the model that read personal data, from Menura's `dependencies` and the
 //! personal columns of the manifest, for the masking of the audit log (AUD-4.5 to AUD-4.10):
 //! [`PersonalDataMarks`], kept up to date by [`MarkTable`].
+//!
+//! A model that Menura cannot load is not registered, and its diagnostics say why (ADM-3.1):
+//!
+//! ```
+//! use accipiter_ports::CatalogDocuments;
+//! use accipiter_semantic::{ModelRejected, validate_model};
+//!
+//! let catalog = CatalogDocuments::new(b"{}".to_vec(), b"{}".to_vec());
+//! let rejected = validate_model(b"model: [", &catalog);
+//! assert!(matches!(rejected, Err(ModelRejected::NotLoaded(_))));
+//! ```
 
 #![forbid(unsafe_code)]
 

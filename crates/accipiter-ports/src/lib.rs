@@ -15,6 +15,18 @@
 //! executors, the receipt component and the audit log; and the receipts kept for the `arrow`
 //! format (API-4.2), and the statuses of the requests with their cancellation marks (API-6), and
 //! the dependencies whose availability `/readyz` reports (API-9.2).
+//!
+//! A request identifier comes from the injected clock and randomness, so the same clock and the
+//! same randomness give the same identifier (REC-3.1, ENG-4.1):
+//!
+//! ```
+//! use accipiter_ports::{SeededRandomness, TestClock, UtcTimestamp, generate_request_id};
+//!
+//! let clock = TestClock::new(UtcTimestamp::from_unix_nanoseconds(1_800_000_000_000_000_000));
+//! let first = generate_request_id(&clock, &SeededRandomness::new(7)).unwrap();
+//! let again = generate_request_id(&clock, &SeededRandomness::new(7)).unwrap();
+//! assert_eq!(first, again);
+//! ```
 
 #![forbid(unsafe_code)]
 

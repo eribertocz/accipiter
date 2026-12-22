@@ -18,6 +18,56 @@
 //! The core re-exports the types of `ports` a door needs, so that a door depends only on the
 //! core and the contracts; [`interfaces`] re-exports what wiring the data request path takes,
 //! for the program and for the test implementations of a door.
+//!
+//! The program injects the components; a door then asks for the identifier of each request and
+//! authenticates it before anything else (REC-3.1, IDN-1.2):
+//!
+//! ```
+//! use std::future::Future;
+//! use std::net::{IpAddr, Ipv4Addr};
+//! use std::sync::Arc;
+//! use std::task::{Context, Poll, Waker};
+//!
+//! use accipiter_core::{
+//!     AccessToken, AuthenticationFailure, Components, EventSink, IdentityRecord, IdentityRejection,
+//!     PresentedToken, ProofContext, RequestPath, SeededRandomness, TestClock, TokenValidator,
+//!     UtcTimestamp, ValidatedIdentity,
+//! };
+//!
+//! /// A validator that accepts no token.
+//! struct NoTokens;
+//!
+//! impl TokenValidator for NoTokens {
+//!     fn validate(
+//!         &self,
+//!         _token: &AccessToken,
+//!         _proof: Option<&ProofContext>,
+//!         _now: UtcTimestamp,
+//!     ) -> Result<ValidatedIdentity, IdentityRejection> {
+//!         Err(IdentityRejection::TokenMalformed)
+//!     }
+//! }
+//!
+//! /// A sink that keeps nothing.
+//! struct Ignored;
+//!
+//! impl EventSink for Ignored {
+//!     fn record(&self, _record: &IdentityRecord) {}
+//! }
+//!
+//! let path = RequestPath::new(Components {
+//!     clock: Arc::new(TestClock::new(UtcTimestamp::from_unix_nanoseconds(0))),
+//!     randomness: Arc::new(SeededRandomness::new(7)),
+//!     validator: Arc::new(NoTokens),
+//!     events: Arc::new(Ignored),
+//!     development: None,
+//! });
+//! let request_id = path.start().unwrap();
+//! let origin = IpAddr::V4(Ipv4Addr::LOCALHOST);
+//! let mut answer = std::pin::pin!(path.authenticate(&request_id, origin, PresentedToken::Absent));
+//! let polled = answer.as_mut().poll(&mut Context::from_waker(Waker::noop()));
+//! assert!(matches!(polled, Poll::Ready(Err(AuthenticationFailure::TokenMissing))));
+//! ```
 
 #![forbid(unsafe_code)]
 

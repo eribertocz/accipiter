@@ -263,7 +263,7 @@ mod tests {
     }
 
     #[test]
-    fn adm_2_9_the_keys_of_a_catalog_in_a_bucket_are_required() {
+    fn adm_2_9c_the_keys_of_a_catalog_in_a_bucket_are_required() {
         let mut found = Vec::new();
         form_findings(
             &table("[mergus]\ncatalog_url = \"s3://mergus-catalog\"\n"),

@@ -10,6 +10,17 @@
 //! - [`case`] and [`validate`]: the case format and its checks.
 //! - [`run`]: the outcome of each case and the report.
 //! - [`services`]: the test services a run needs.
+//!
+//! A case whose `since` is later than the workspace version is pending (CFS-4.4):
+//!
+//! ```
+//! use accipiter_conformance::version::Version;
+//!
+//! let since = Version::parse("0.6.0").unwrap();
+//! let workspace = Version::parse("0.5.0").unwrap();
+//! assert!(since > workspace);
+//! assert_eq!(Version::parse("0.06.0"), None);
+//! ```
 
 #![forbid(unsafe_code)]
 
