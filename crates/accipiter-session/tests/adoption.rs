@@ -25,7 +25,7 @@ use common::{MemoryStore, Shared};
 use serde_json::Value;
 
 /// The Mergus commit of TST-3.5.
-const MERGUS_COMMIT: &str = "c0279481571c0c95d87bc5159cd49ab878b48c78";
+const MERGUS_COMMIT: &str = "9989f3944adb52786f3e6400269cd0a18324c770";
 
 /// The keys of the catalog documents both example manifests name: `ducklake:prod` at `42`.
 const SCHEMA_KEY: &str = "ducklake%3Aprod/schema/42.json";

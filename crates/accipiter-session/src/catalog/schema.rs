@@ -1,11 +1,13 @@
-//! The Mergus manifest contract, schema v1 at `VERSION` 1.3.0
+//! The Mergus manifest contract, schema v1 at `VERSION` 1.4.0
 //! (`schemas/mergus_manifest/v1/schema.json` of Mergus, MG-REQ-0253, ADM-2.8), and the check of a
 //! document against it.
 //!
 //! The schema uses a subset of JSON Schema: each node has one type, every object is closed
 //! (`additionalProperties: false`) and lists its required members, and a string may be limited
 //! to a constant or a list of values. The tables below are that schema, node for node; a manifest
-//! that does not match them is not adopted (SES-6.2).
+//! that does not match them is not adopted (SES-6.2). The optional members that a version adds are
+//! listed, so a manifest of an earlier version matches too; `base_manifest_id` and
+//! `source_commit`, of 1.4.0, are accepted and never read.
 
 use serde_json::{Map, Value};
 
@@ -134,6 +136,7 @@ pub(super) const MANIFEST: Node = Node::Object(&[
     required("manifest_id", Node::Text),
     required("environment", Node::Text),
     optional("previous_manifest_id", Node::Text),
+    optional("base_manifest_id", Node::Text),
     required("schema_document_id", DOCUMENT_ID),
     required("state_document_id", DOCUMENT_ID),
     required("published_at", Node::Text),
@@ -143,6 +146,7 @@ pub(super) const MANIFEST: Node = Node::Object(&[
     required("model_hash", Node::Text),
     required("run_id", Node::Text),
     required("mergus_version", Node::Text),
+    optional("source_commit", Node::Text),
     optional("previous_hash", Node::Text),
     required("hash", Node::Text),
 ]);
