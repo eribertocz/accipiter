@@ -35,7 +35,7 @@ expire without breaking the chain.
 
 ## AUD-9 Expiry
 
-- **AUD-9.1.** The retention period is mandatory in the configuration. It has no default value.
+- **AUD-9.1.** The retention period is declared in the configuration. Before 0.6.0 it is mandatory; from 0.6.0 its default is five years (ADM-10.12), and the start-up log names it when it was not declared.
 - **AUD-9.2.** Deletion is by whole periods. When a period expires, its records are removed and **its period key is destroyed**.
 - **AUD-9.3.** Of each chain, for each deleted period, a summary is kept: `chain_id`, first and last sequence number, and the hash of the last record. With it, verification checks that what is kept continues what was deleted.
 - **AUD-9.4.** Seals are not deleted.

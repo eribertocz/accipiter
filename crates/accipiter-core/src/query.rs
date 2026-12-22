@@ -18,7 +18,10 @@
 //! (AUD-2.5). So does the document of the receipt keys ([`QueryPath::receipt_keys`], RCP-4.3).
 //! So does every read of the audit log ([`QueryPath::read_audit`]), recorded before it is
 //! delivered (AUD-2.4), and the verification of a receipt ([`QueryPath::verify_receipt`],
-//! RCP-6.2a).
+//! RCP-6.2a). So do the auditor and operator levels of a receipt ([`QueryPath::full_receipt`],
+//! [`QueryPath::technical_receipt`]), regenerated from the sealed request and recorded before they
+//! are delivered (RCP-5.2, RCP-6.6), and the comparison of two requests
+//! ([`QueryPath::compare_receipts`], RCP-6.7a).
 
 mod administration;
 mod admission;
@@ -30,6 +33,8 @@ mod kept;
 mod pinning;
 mod progress;
 mod readiness;
+mod receipt_comparison;
+mod receipt_levels;
 mod receipt_verification;
 mod records;
 mod sessions;
@@ -43,9 +48,10 @@ use accipiter_contracts::RequestId;
 use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_ports::{
-    ActiveModels, AuditReader, AuditTrail, Clock, Compiler, CurrentPublication, Executor,
-    KeptReceipts, KeySetFailure, ModelAdministration, ReadinessProbe, ReceiptIssuer,
-    RequestIdError, RequestLimits, RequestStatuses, Sessions, UtcTimestamp,
+    ActiveModels, AdoptedPublications, AuditReader, AuditTrail, Clock, Compiler,
+    CurrentPublication, Executor, KeptReceipts, KeySetFailure, ModelAdministration, ModelVersions,
+    ReadinessProbe, ReceiptIssuer, RequestHistory, RequestIdError, RequestLimits, RequestStatuses,
+    Sessions, UtcTimestamp,
 };
 
 use crate::RequestPath;
@@ -54,6 +60,7 @@ use timings::{Stage, StageTimings};
 pub use administration::{AdminAnswer, AdminReceived, ModelOperation};
 pub use audit_reading::{AuditCaller, AuditReadAnswer, AuditReadRequest};
 pub use readiness::{READINESS_INTERVAL, ReadinessWatch};
+pub use receipt_comparison::Comparison;
 pub use receipt_verification::ReceiptVerdict;
 pub use sessions::SessionReceived;
 pub use status::{CancelAnswer, STATUS_RETENTION};
@@ -85,6 +92,8 @@ pub struct DataComponents {
     pub audit_reader: Arc<dyn AuditReader>,
     /// Where the receipts of the `arrow` format are kept (API-4.2).
     pub kept_receipts: Arc<dyn KeptReceipts>,
+    /// What the detailed levels of a receipt and the comparison read (RCP-5.2a, RCP-6.7a).
+    pub regeneration: Regeneration,
     /// Where the status of each request and its cancellation mark are kept (API-6).
     pub statuses: Arc<dyn RequestStatuses>,
     /// The functions of the session routes (SES-3 to SES-5, SES-7.2).
@@ -96,6 +105,18 @@ pub struct DataComponents {
     /// The dependencies whose availability `/readyz` reports: the audit log, the signing keys,
     /// the durable storage and the worker processes (API-9.2).
     pub readiness: Vec<Arc<dyn ReadinessProbe>>,
+}
+
+/// What the detailed levels of a receipt and the comparison of two requests read, and only they
+/// (RCP-5.2a, RCP-6.7a, AUD-5.3).
+pub struct Regeneration {
+    /// The records of the kept requests and the decryption of their sealed part.
+    pub history: Arc<dyn RequestHistory>,
+    /// Every registered model version, which a request is compiled again with (AUD-9.6).
+    pub model_versions: Arc<dyn ModelVersions>,
+    /// The adopted publications, read again from Mergus, whose catalog state a request is
+    /// compiled again with.
+    pub adoptions: Arc<dyn AdoptedPublications>,
 }
 
 /// A request as a door received it: its identifier, the door and the purpose of its route,

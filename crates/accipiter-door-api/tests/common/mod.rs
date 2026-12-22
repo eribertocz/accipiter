@@ -8,6 +8,7 @@
 )]
 
 mod data;
+mod history;
 mod reading;
 mod registry;
 mod sessions;
@@ -132,7 +133,7 @@ impl TokenValidator for TestIdentity {
     }
 }
 
-fn identity(scopes: &[Scope]) -> Identity {
+pub fn identity(scopes: &[Scope]) -> Identity {
     Identity {
         issuer_id: IssuerId::new("company".to_owned()).unwrap(),
         subject: Subject::new("alice".to_owned()).unwrap(),

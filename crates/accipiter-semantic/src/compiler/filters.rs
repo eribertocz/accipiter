@@ -33,11 +33,7 @@ fn member(
     term: &FilterTerm,
     marks: &PersonalDataMarks,
 ) -> Result<AskedFilter, CompileFailure> {
-    let masked = term.objects.iter().any(|object| {
-        object
-            .strip_prefix(FIELD)
-            .is_none_or(|field| marks.is_personal_field(field))
-    });
+    let masked = is_masked(term, marks);
     let values = term
         .parameters
         .iter()
@@ -63,6 +59,16 @@ fn member(
         operator: operator(term)?,
         values,
         inlined: term.inlined,
+    })
+}
+
+/// Whether the values of `term` are masked: one of its objects is not a field, or is a field
+/// that is personal or unknown to `marks` (AUD-4.12, AUD-4.9).
+pub(super) fn is_masked(term: &FilterTerm, marks: &PersonalDataMarks) -> bool {
+    term.objects.iter().any(|object| {
+        object
+            .strip_prefix(FIELD)
+            .is_none_or(|field| marks.is_personal_field(field))
     })
 }
 

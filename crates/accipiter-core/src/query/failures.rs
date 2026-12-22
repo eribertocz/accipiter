@@ -96,6 +96,16 @@ pub(super) fn execution(failure: &ExecutionFailure, request_id: RequestId) -> Er
     }
 }
 
+/// Counts the alarm `alarm_type` on `accipiter_alarms_total` (OPS-5.7).
+pub(super) fn alarm(alarm_type: &'static str) {
+    tracing::info!(
+        target: METRIC_TARGET,
+        metric = "accipiter_alarms_total",
+        "type" = alarm_type,
+        value = 1_u64
+    );
+}
+
 /// `ACC_REC_RESULT_SCHEMA_MISMATCH`, with its alarm (REC-8.5, OPS-5.7).
 pub(super) fn schema_mismatch(request_id: RequestId) -> ErrorDocument {
     tracing::info!(

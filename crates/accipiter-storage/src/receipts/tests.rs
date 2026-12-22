@@ -215,3 +215,16 @@ fn ops_2_14_ops_2_14a_row_27_no_object_holds_the_identity_or_the_key() {
         }
     }
 }
+
+#[test]
+fn rcp_6_4a_an_auditor_finds_a_receipt_whoever_made_it() {
+    let receipts = DurableReceipts::new(Memory::default(), key());
+    let analyst = owner("company", "analyst-1");
+    block_on(receipts.keep(request_id(), &analyst, &receipt())).unwrap();
+    assert_eq!(
+        block_on(receipts.find_any(request_id())),
+        Ok(Some(receipt()))
+    );
+    let unknown = RequestId::parse("01890a5d-ac96-774b-bcce-b302099a8058").unwrap();
+    assert_eq!(block_on(receipts.find_any(unknown)), Ok(None));
+}

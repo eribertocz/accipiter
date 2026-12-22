@@ -1,7 +1,7 @@
 //! The receipt component as the request path uses it (`ReceiptIssuer` of `accipiter-ports`): a
 //! thin adapter over [`FingerprintAccumulator`], [`user_receipt`] and [`ReceiptSigner`], which
-//! also publishes the document of the receipt keys (RCP-4.3) and verifies receipts against it
-//! (RCP-6.2a).
+//! also publishes the document of the receipt keys (RCP-4.3), verifies receipts against it
+//! (RCP-6.2a) and reads the payload of a kept receipt (RCP-6.4a).
 
 use accipiter_contracts::documents::receipt::Dialect;
 use accipiter_contracts::{NonEmptyText, SignedReceipt};
@@ -11,6 +11,7 @@ use accipiter_ports::{
     VerifyFailure,
 };
 use arrow::array::RecordBatch;
+use serde_json::{Map, Value};
 
 use crate::arrow_rows::rows;
 use crate::error::ReceiptError;
@@ -21,6 +22,7 @@ use crate::user_receipt::{
     ColumnMeaning, EngineVersion, Publication, ReceiptInputs, ReceiptSession, StartRecord,
     TableRead, user_receipt,
 };
+use crate::verification::CompactReceipt;
 
 /// The receipt component of a replica: its signer. The publication a receipt states is the one
 /// its request pinned, which the facts carry (REC-5.4).
@@ -146,6 +148,10 @@ impl<S: ObjectStore, C: Clock> ReceiptIssuer for ReceiptComponent<S, C> {
         receipt: &'a str,
     ) -> PortFuture<'a, Result<ReceiptCheck, VerifyFailure>> {
         Box::pin(self.signer.verify(receipt))
+    }
+
+    fn payload(&self, receipt: &SignedReceipt) -> Option<Map<String, Value>> {
+        CompactReceipt::parse(receipt.as_str())?.payload()
     }
 }
 

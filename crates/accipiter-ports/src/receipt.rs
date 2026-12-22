@@ -10,6 +10,7 @@ use std::fmt;
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::{RequestId, SignedReceipt, Timestamp, Uuid};
 use arrow::array::RecordBatch;
+use serde_json::{Map, Value};
 
 pub use verification::{
     AuditLink, InvalidReceipt, KeyStanding, ReceiptCheck, ValidReceipt, VerifyFailure, VerifyNotice,
@@ -185,4 +186,9 @@ pub trait ReceiptIssuer: Send + Sync {
         &'a self,
         receipt: &'a str,
     ) -> PortFuture<'a, Result<ReceiptCheck, VerifyFailure>>;
+
+    /// The payload of `receipt`, a receipt this component signed and the durable place kept,
+    /// as the JSON object of `contracts/receipt.md` (RCP-6.4a); `None` when it is not a compact
+    /// JWS whose payload is a JSON object.
+    fn payload(&self, receipt: &SignedReceipt) -> Option<Map<String, Value>>;
 }

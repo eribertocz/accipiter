@@ -99,6 +99,47 @@ impl SealedContent {
             "security_context": Value::Object(self.security_context.members()),
         })
     }
+
+    /// The content whose decrypted document is `document`, as [`Self::document`] writes it;
+    /// `None` when it is not of that form. Only the regeneration of a receipt's detail and the
+    /// comparison of two requests decrypt a sealed part (AUD-5.3).
+    #[must_use]
+    pub fn from_document(document: &Value) -> Option<Self> {
+        let request = document
+            .get("request")
+            .filter(|request| request.is_object())?;
+        let context = document.get("security_context")?;
+        let roles = context
+            .get("roles")?
+            .as_array()?
+            .iter()
+            .map(|role| role.as_str().map(str::to_owned))
+            .collect::<Option<BTreeSet<_>>>()?;
+        let attributes = context.get("attributes")?.as_object()?;
+        Some(Self {
+            request: request.clone(),
+            security_context: SecurityContext {
+                subject: context.get("subject")?.as_str()?.to_owned(),
+                roles,
+                attributes: attributes
+                    .iter()
+                    .map(|(name, value)| (name.clone(), value.clone()))
+                    .collect(),
+            },
+        })
+    }
+
+    /// The original request, without its member `session` (AUD-3.2).
+    #[must_use]
+    pub const fn request(&self) -> &Value {
+        &self.request
+    }
+
+    /// The security context handed to the compiler (AUD-3.2).
+    #[must_use]
+    pub const fn security_context(&self) -> &SecurityContext {
+        &self.security_context
+    }
 }
 
 /// Nothing of the content: it holds values (AUD-1.4, ENG-3.10).
@@ -156,6 +197,15 @@ mod tests {
                 "attributes": {"zone": "north-7731"}
             })
         );
+    }
+
+    #[test]
+    fn aud_5_3_a_decrypted_document_gives_back_the_same_content() {
+        let content = SealedContent::new(&request(), SecurityContext::of(&identity())).unwrap();
+        let opened = SealedContent::from_document(&content.document()).unwrap();
+        assert_eq!(opened, content);
+        assert_eq!(opened.security_context().subject, "company:u-123");
+        assert!(SealedContent::from_document(&json!({"request": 1})).is_none());
     }
 
     #[test]

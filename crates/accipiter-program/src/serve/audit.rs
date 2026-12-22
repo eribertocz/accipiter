@@ -7,29 +7,59 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use accipiter_audit::{
-    AuditMonitor, AuditReading, DeclaredService, Expiry, SealKey, SystemWait, publish_seal_key,
+    AuditMonitor, AuditReading, DeclaredService, Expiry, SealKey, Sealing, SystemWait,
+    publish_seal_key,
 };
-use accipiter_core::SystemClock;
-use accipiter_core::interfaces::{AuditReader, AuditTrail};
-use accipiter_storage::places::Places;
+use accipiter_core::interfaces::{AuditReader, AuditTrail, ModelVersions, RequestHistory};
+use accipiter_core::{Regeneration, SystemClock};
+use accipiter_semantic::DurableModelRegistry;
+use accipiter_session::AdoptionList;
+use accipiter_storage::places::{Place, Places};
 
+use super::data::DataInputs;
+use super::publication::Catalog;
 use crate::telemetry::metrics::AuditMetrics;
 
 /// The reader of the audit log over the durable and seals places, which compares each seal with
 /// its copy by the system clock and `interval` (OPS-2.12), reports the time stamps of `services`
-/// (AUD-7.8) and raises the alarm of a broken verification (AUD-8.3a).
+/// (AUD-7.8) and raises the alarm of a broken verification (AUD-8.3a); the same reader also
+/// gives the records of a kept request and decrypts their sealed part with the master key of
+/// `sealing`, for the detailed levels of a receipt and the comparison only (AUD-5.3).
 pub(super) fn reader(
     places: &'static Places,
     interval: Duration,
     services: Vec<DeclaredService>,
-) -> Arc<dyn AuditReader> {
+    sealing: Sealing,
+) -> (Arc<dyn AuditReader>, Arc<dyn RequestHistory>) {
     let reading = AuditReading::new(places.durable(), places.seals(), Arc::new(AuditMetrics));
-    Arc::new(reading.with_sources(
-        places.seals_copy(),
-        Arc::new(SystemClock::new()),
-        interval,
-        services,
-    ))
+    let reading = Arc::new(
+        reading
+            .with_sources(
+                places.seals_copy(),
+                Arc::new(SystemClock::new()),
+                interval,
+                services,
+            )
+            .with_sealing(sealing),
+    );
+    (Arc::clone(&reading) as _, reading)
+}
+
+/// What the detailed levels of a receipt read: `history`, every version of `registry` and the
+/// list of adoptions of `inputs` read again from `catalog` (RCP-5.2a).
+pub(super) fn regeneration(
+    inputs: &DataInputs<'_>,
+    catalog: &'static Catalog,
+    registry: &Arc<DurableModelRegistry<&'static Place>>,
+    history: Arc<dyn RequestHistory>,
+) -> Regeneration {
+    let environment = inputs.sessions.environment.clone();
+    let durable = inputs.places.durable();
+    Regeneration {
+        history,
+        model_versions: Arc::clone(registry) as Arc<dyn ModelVersions>,
+        adoptions: Arc::new(AdoptionList::new(durable, catalog, environment)),
+    }
 }
 
 /// Writes the public key of `key` to the seals place, only if absent (AUD-8.3b). A seals place

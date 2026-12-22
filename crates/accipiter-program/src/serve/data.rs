@@ -19,7 +19,7 @@ use std::sync::Arc;
 use accipiter_audit::{AuditLog, GroupCommit, MasterKey, Sealer, Sealing, SystemWait};
 use accipiter_core::interfaces::{
     ActiveModels, AuditReader, AuditTrail, CurrentPublication, Executor, PortFuture,
-    ReadinessProbe, ReceiptIssuer,
+    ReadinessProbe, ReceiptIssuer, RequestHistory,
 };
 use accipiter_core::{
     Clock, DataComponents, QueryPath, RequestPath, SystemClock, SystemRandomness,
@@ -151,18 +151,15 @@ pub async fn data_components(
     let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
     let durable = inputs.places.durable();
     let audit = forwarded_audit(&inputs).await?;
-    let registry = Arc::new(DurableModelRegistry::new(
-        durable,
-        Arc::clone(&clock),
-        second_approver(inputs.startup),
-    ));
+    let registry = model_registry(&inputs, &clock);
     let services = AdoptionServices {
         models: Arc::clone(&registry) as Arc<dyn ActiveModels>,
         audit: Arc::clone(&audit) as Arc<dyn AuditTrail>,
         clock: Arc::clone(&clock),
     };
     let catalog = adopt_from(&mut inputs, services).await;
-    let ((receipts, keys, sealer, owner_key), audit_reader) = audit_tasks(&inputs, &audit).await?;
+    let ((receipts, keys, sealer, owner_key), (audit_reader, history)) =
+        audit_tasks(&inputs, &audit).await?;
     let time_zones = time_zones(&inputs, &clock).await;
     let (executors, workers) = executors(&inputs, &clock)?;
     let sources = SessionSources {
@@ -176,6 +173,7 @@ pub async fn data_components(
         time_zones,
         clock: Arc::clone(&clock),
     };
+    let regeneration = super::audit::regeneration(&inputs, catalog, &registry, history);
     let sessions = session_service(inputs.sessions, sources).await?;
     let components = DataComponents {
         clock: Arc::clone(&clock),
@@ -193,26 +191,33 @@ pub async fn data_components(
         audit_retention_days: inputs.startup.audit_retention_days,
         readiness: readiness(Arc::clone(&audit) as _, durable, workers),
         audit_reader,
+        regeneration,
         audit,
     };
     Ok((components, sealer))
 }
 
 /// The reader of the audit log of `inputs`, with the copy of the seals and the time-stamp
-/// services it verifies (AUD-8.3a, OPS-2.12, AUD-7.8).
+/// services it verifies (AUD-8.3a, OPS-2.12, AUD-7.8), and the same reader as the history of
+/// the kept requests, decrypting with the master key `audit.sealed_key` (AUD-5.3).
 ///
 /// # Errors
 ///
-/// [`ServeFailure`] when the certificate of a service cannot be read.
-fn audit_reader(inputs: &DataInputs<'_>) -> Result<Arc<dyn AuditReader>, ServeFailure> {
+/// [`ServeFailure`] when the certificate of a service or the master key cannot be read.
+fn audit_reader(inputs: &DataInputs<'_>) -> Result<Readers, ServeFailure> {
     let startup = inputs.startup;
     let services = super::timestamps::declared_services(&startup.audit_timestamps, inputs.secrets)?;
+    let sealing = audit_sealing(inputs.secrets, startup)?;
     Ok(super::audit::reader(
         inputs.places,
         startup.audit_seals.interval(),
         services,
+        sealing,
     ))
 }
+
+/// The reader of the audit log, and the same reader as the history of the kept requests.
+type Readers = (Arc<dyn AuditReader>, Arc<dyn RequestHistory>);
 
 /// The door over `first_stages` and the data components of `inputs`, and the sealer.
 pub(super) async fn start_door(
@@ -250,7 +255,7 @@ async fn adopt_from(inputs: &mut DataInputs<'_>, services: AdoptionServices) -> 
 async fn audit_tasks(
     inputs: &DataInputs<'_>,
     audit: &Arc<AuditLog<&'static Place, SystemClock>>,
-) -> Result<(Signers, Arc<dyn AuditReader>), ServeFailure> {
+) -> Result<(Signers, Readers), ServeFailure> {
     let signers = signers(inputs, audit).await?;
     let reader = audit_reader(inputs)?;
     super::audit::start_expiry(
@@ -469,6 +474,19 @@ pub(super) fn receipts(
     drop(signing_key);
     let signer = ReceiptSigner::new(key, inputs.places.durable(), SystemClock::new());
     Ok((Arc::new(ReceiptComponent::new(signer)), keys))
+}
+
+/// The model registry over the durable place of `inputs`, with the second approver its
+/// configuration declares (ADM-3).
+fn model_registry(
+    inputs: &DataInputs<'_>,
+    clock: &Arc<dyn Clock>,
+) -> Arc<DurableModelRegistry<&'static Place>> {
+    Arc::new(DurableModelRegistry::new(
+        inputs.places.durable(),
+        Arc::clone(clock),
+        second_approver(inputs.startup),
+    ))
 }
 
 /// Whether a model needs a second approver, as the configuration declares it (ADM-3).
