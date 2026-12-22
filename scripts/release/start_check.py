@@ -16,7 +16,6 @@ its version (EXD-2.2, EXD-2.4). It prints the most memory each container used.
 """
 import argparse
 import base64
-import contextlib
 import json
 import pathlib
 import secrets
@@ -27,14 +26,13 @@ import sys
 import tarfile
 import tempfile
 import time
-import urllib.error
-import urllib.request
 
 import components
 import image
 import platforms
 import sheet
 from commands import ROOT, ReleaseError, output_of, workspace_version
+from containers import answers, running
 
 SYSTEMS = {
     "Ubuntu 22.04": "mirror.gcr.io/library/ubuntu"
@@ -98,17 +96,6 @@ def installed(programs):
             "--env=SSL_CERT_FILE=/opt/authorities.crt"]
 
 
-def answers(address):
-    """Return the status that an address answers, or None while it does not answer."""
-    try:
-        with urllib.request.urlopen(address, timeout=5) as response:
-            return response.status
-    except urllib.error.HTTPError as error:
-        return error.code
-    except OSError:
-        return None
-
-
 def wait_until_ready(container):
     """Wait until both health checks of a container answer 200."""
     published = output_of(["docker", "port", container, str(PORT)]).splitlines()[0]
@@ -166,16 +153,6 @@ def start_worker(arguments):
                 worker.stdin.close()
                 raise ReleaseError(f"EXD-2.4: the worker process does not start: {answer}")
             return most_memory(identifier.read_text(encoding="ascii"))
-
-
-@contextlib.contextmanager
-def running(arguments):
-    """Run a container for the time of the block, then remove it with its volumes."""
-    container = output_of(["docker", "run", "--detach", *arguments]).strip()
-    try:
-        yield container
-    finally:
-        output_of(["docker", "rm", "--force", "--volumes", container])
 
 
 def unpack(archive, directory):
