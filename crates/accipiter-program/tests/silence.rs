@@ -8,6 +8,10 @@
 //! of `Accipiter-Session` (SES-5.7). Each is asked by a profile of TST-2.4a that holds one of its
 //! scopes, other than the first reader, which owns the objects: a request it ran and its session.
 //! A route that still answers 501 is reported as skipped, by name.
+//!
+//! The scopes of the detailed levels of a receipt give the receipts of every identity (RCP-6.4,
+//! RCP-6.5): nothing is hidden from who holds them. There the holder receives the object, and
+//! the answers compared are those of a profile that does not hold the scope.
 
 #![cfg(test)]
 
@@ -152,17 +156,22 @@ const CANDIDATES: [&str; 4] = [
     "operator",
 ];
 
-/// The first profile of [`CANDIDATES`] that holds one of the scopes of `route`.
-fn asker<'a>(replica: &'a Replica, route: &Route) -> Option<&'a Profile> {
+/// The routes whose scope gives the objects of every identity (RCP-6.4, RCP-6.5).
+const OF_EVERY_IDENTITY: [&str; 2] = ["/v1/receipts/{id}/full", "/v1/receipts/{id}/technical"];
+
+/// The first profile of [`CANDIDATES`] that holds one of the scopes of `route`, or, with
+/// `holds` false, that holds none.
+fn asker<'a>(replica: &'a Replica, route: &Route, holds: bool) -> Option<&'a Profile> {
     CANDIDATES
         .iter()
         .map(|name| replica.profile(name))
         .find(|profile| {
             let held = profile.fixture["scopes"].as_array().unwrap();
-            route
+            let found = route
                 .scopes
                 .iter()
-                .any(|scope| held.iter().any(|one| one == scope))
+                .any(|scope| held.iter().any(|one| one == scope));
+            found == holds
         })
 }
 
@@ -170,7 +179,19 @@ fn asker<'a>(replica: &'a Replica, route: &Route) -> Option<&'a Profile> {
 /// are alike; the status of the answer, or `None` when the route was skipped.
 fn check_route(replica: &Replica, route: &Route, owner: &Owned, absent: &str) -> Option<u16> {
     let name = format!("{} {}", route.method, route.path);
-    let Some(profile) = asker(replica, route) else {
+    let of_every_identity = OF_EVERY_IDENTITY.contains(&route.path.as_str());
+    if of_every_identity {
+        let holder = asker(replica, route, true).unwrap();
+        let found = ask(
+            replica,
+            route,
+            &holder.token,
+            &owner.request_id,
+            &owner.ticket,
+        );
+        assert_eq!(found.status, 200, "{name} as {}", holder.name);
+    }
+    let Some(profile) = asker(replica, route, !of_every_identity) else {
         println!("skipped: {name} (no profile of TST-2.4a holds its scopes)");
         return None;
     };
