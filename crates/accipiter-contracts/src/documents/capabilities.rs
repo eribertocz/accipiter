@@ -66,37 +66,77 @@ impl Capabilities {
     }
 }
 
-/// The version of each `accipiter.*` contract in this version of Accipiter, by its name: the
-/// member `contracts` of the capabilities.
+/// A version of Accipiter: major, minor and patch.
+type Release = (u64, u64, u64);
+
+/// The version whose functions this code already serves. The workspace has a lower number until
+/// that version is released, and from then on its own number counts.
+const SERVING: Release = (0, 7, 0);
+
+/// The version of each `accipiter.*` contract that a function of this version of Accipiter
+/// answers or reads, by its name: the member `contracts` of the capabilities (DIS-7.1a).
 ///
 /// # Errors
 ///
 /// [`ValueError`] for a contract whose version is empty.
 pub fn contract_versions() -> Result<BTreeMap<String, NonEmptyText>, ValueError> {
+    served_at(running()?.max(SERVING))
+}
+
+/// The version of the workspace.
+fn running() -> Result<Release, ValueError> {
+    let part = |text: &str| text.parse().map_err(|_| ValueError::new("a version"));
+    Ok((
+        part(env!("CARGO_PKG_VERSION_MAJOR"))?,
+        part(env!("CARGO_PKG_VERSION_MINOR"))?,
+        part(env!("CARGO_PKG_VERSION_PATCH"))?,
+    ))
+}
+
+/// The contracts a function of `release` answers or reads, each here with the version of
+/// Accipiter that first serves it.
+fn served_at(release: Release) -> Result<BTreeMap<String, NonEmptyText>, ValueError> {
     [
-        version::<AuditRecord>(),
-        version::<AuditSeal>(),
-        version::<Capabilities>(),
-        version::<Catalog>(),
-        version::<ErrorDocument>(),
-        version::<Job>(),
-        version::<QueryResult>(),
-        version::<Receipt>(),
-        version::<Request>(),
-        version::<Session>(),
+        since::<ErrorDocument>((0, 2, 0)),
+        since::<Request>((0, 3, 0)),
+        since::<QueryResult>((0, 3, 0)),
+        since::<Receipt>((0, 3, 0)),
+        since::<Session>((0, 4, 0)),
+        since::<AuditRecord>((0, 5, 0)),
+        since::<AuditSeal>((0, 5, 0)),
+        since::<Capabilities>((0, 7, 0)),
+        since::<Catalog>((0, 7, 0)),
+        since::<Job>((0, 11, 0)),
     ]
     .into_iter()
-    .map(|(name, version)| Ok((name.to_owned(), version.to_owned().try_into()?)))
+    .filter(|(first, _, _)| *first <= release)
+    .map(|(_, name, version)| Ok((name.to_owned(), version.to_owned().try_into()?)))
     .collect()
 }
 
-/// The name and the version of the contract `C`.
-const fn version<C: Contract>() -> (&'static str, &'static str) {
-    (C::NAME, C::VERSION)
+/// The contract `C`, which `first` serves for the first time: that version, its name and its own
+/// version.
+const fn since<C: Contract>(first: Release) -> (Release, &'static str, &'static str) {
+    (first, C::NAME, C::VERSION)
 }
 
 impl Contract for Capabilities {
     const NAME: &'static str = CapabilitiesContract::TEXT;
     const VERSION: &'static str = "1.0.0";
     const MAJOR_VERSION: u64 = 1;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dis_7_1a_a_contract_is_stated_from_the_version_that_first_serves_it() {
+        let states = |release, name: &str| served_at(release).unwrap().contains_key(name);
+        assert!(!states((0, 10, 9), "accipiter.job"));
+        assert!(states((0, 11, 0), "accipiter.job"));
+        assert!(!states((0, 6, 0), "accipiter.catalog"));
+        assert_eq!(served_at((1, 0, 0)).unwrap().len(), 10);
+        assert!(running().unwrap() >= (0, 6, 0));
+    }
 }

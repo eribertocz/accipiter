@@ -86,7 +86,7 @@ fn without_version(mut document: Value) -> String {
 }
 
 #[test]
-fn dis_7_1_the_capabilities_state_the_version_of_every_contract() {
+fn dis_7_1a_the_capabilities_state_the_version_of_every_contract_but_the_one_of_jobs() {
     let mut written = BTreeMap::new();
     macro_rules! version {
         ($stem:literal, $type:ty) => {
@@ -94,6 +94,8 @@ fn dis_7_1_the_capabilities_state_the_version_of_every_contract() {
         };
     }
     for_each_contract!(version);
+    // No function answers or reads it before 0.11.0.
+    assert!(written.remove("accipiter.job").is_some());
     let stated = contract_versions().unwrap().into_iter();
     let stated: BTreeMap<String, String> = stated
         .map(|(name, version)| (name, version.as_str().to_owned()))

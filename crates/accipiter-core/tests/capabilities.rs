@@ -41,6 +41,7 @@ fn dis_7_1a_the_capabilities_state_the_configuration_in_force_and_the_functions_
     let document = serde_json::to_value(run(&harness, "external").unwrap()).unwrap();
     let contracts = document["contracts"].as_object().unwrap();
     assert_eq!(contracts["accipiter.capabilities"], "1.0.0");
+    assert!(!contracts.contains_key("accipiter.job"));
     let expected = json!({
         "contract": "accipiter.capabilities",
         "contract_version": "1.0.0",
