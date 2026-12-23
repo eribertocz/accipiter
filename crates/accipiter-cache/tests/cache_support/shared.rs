@@ -1,0 +1,152 @@
+//! Replicas over one shared tier.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::time::Duration;
+
+use accipiter_cache::{
+    CacheKey, CacheSizes, ReplicaCache, SharedParts, SharedSettings, SharedTier,
+};
+use accipiter_ports::{
+    ByteSize, CacheMonitor, PortFuture, ResultCache, SeededRandomness, TestClock,
+};
+use arrow::array::RecordBatch;
+
+use super::store::MemoryStore;
+use super::{MIB, at, batch, key, store, versions};
+
+/// Counts the entries that did not verify.
+#[derive(Default)]
+pub struct Corrupt(AtomicUsize);
+
+impl Corrupt {
+    pub fn told(&self) -> usize {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+impl CacheMonitor for Corrupt {
+    fn entry_corrupt(&self) -> PortFuture<'_, ()> {
+        Box::pin(async {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        })
+    }
+}
+
+/// How a replica is configured.
+#[derive(Clone, Copy)]
+pub struct Replica {
+    pub encryption: u8,
+    pub max_entry: u64,
+    pub max_memory: u64,
+    pub max_bytes: u64,
+    pub max_entries: u64,
+}
+
+impl Default for Replica {
+    fn default() -> Self {
+        Self {
+            encryption: 1,
+            max_entry: MIB,
+            max_memory: 64 * MIB,
+            max_bytes: 1 << 30,
+            max_entries: 100_000,
+        }
+    }
+}
+
+/// The work place that the replicas of a test share.
+pub struct Installation {
+    pub clock: Arc<TestClock>,
+    pub store: Arc<MemoryStore>,
+    pub corrupt: Arc<Corrupt>,
+    replicas: AtomicU64,
+}
+
+impl Installation {
+    /// An empty work place on 28 November 2026.
+    pub fn new() -> Self {
+        let clock = Arc::new(TestClock::new(at(1_795_824_000)));
+        Self {
+            store: MemoryStore::new(Arc::clone(&clock)),
+            clock,
+            corrupt: Arc::default(),
+            replicas: AtomicU64::new(0),
+        }
+    }
+
+    /// One more replica, with nothing in memory.
+    pub fn replica(&self) -> ReplicaCache {
+        self.replica_of(Replica::default())
+    }
+
+    /// As [`Self::replica`], of the configuration `replica`.
+    pub fn replica_of(&self, replica: Replica) -> ReplicaCache {
+        let sizes = CacheSizes {
+            max_entry: ByteSize::new(replica.max_entry),
+            max_memory: ByteSize::new(replica.max_memory),
+        };
+        let settings = SharedSettings {
+            max_bytes: ByteSize::new(replica.max_bytes),
+            max_entries: replica.max_entries,
+            lookup_timeout: Duration::from_millis(50),
+            read_timeout: Duration::from_secs(2),
+        };
+        let number = self.replicas.fetch_add(1, Ordering::SeqCst);
+        let parts = SharedParts {
+            store: Arc::clone(&self.store) as _,
+            key: CacheKey::new(&[replica.encryption; 32]).unwrap(),
+            clock: Arc::clone(&self.clock) as _,
+            randomness: Arc::new(SeededRandomness::new(number)),
+            monitor: Arc::clone(&self.corrupt) as _,
+            engine_versions: vec![key("k").partition.engine_version],
+        };
+        ReplicaCache::with_shared(sizes, settings, parts)
+    }
+
+    /// Stores `rows` under `name` from a new replica, and waits until it is in the shared tier.
+    pub async fn stored(&self, name: &str, rows: i64) -> Vec<RecordBatch> {
+        let batches = vec![batch(0, rows), batch(rows, 7)];
+        let sales = versions(&[("secret.table", "secret-token")]);
+        let writer = self.replica_of(Replica {
+            max_entry: 8 * MIB,
+            ..Replica::default()
+        });
+        store(&writer, &key(name), sales, &batches).unwrap();
+        settle().await;
+        batches
+    }
+
+    /// The name of the only object of the shared tier.
+    pub fn only_name(&self) -> String {
+        let names = self.store.names();
+        assert_eq!(names.len(), 1, "{names:?}");
+        names[0].clone()
+    }
+}
+
+/// The shared tier of `cache`.
+pub fn tier(cache: &ReplicaCache) -> &Arc<SharedTier> {
+    cache.shared().unwrap()
+}
+
+/// The batches `cache` finds under `name`.
+pub async fn found(cache: &ReplicaCache, name: &str) -> Option<Vec<RecordBatch>> {
+    let found = cache.find(&key(name)).await?;
+    let batches = found.batches.iter();
+    Some(batches.map(|kept| kept.batch.clone()).collect())
+}
+
+/// Lets everything in the background end, if it needs less than ten seconds.
+pub async fn settle() {
+    tokio::time::sleep(Duration::from_secs(10)).await;
+}
+
+/// Runs `test` where time passes only when nothing else can be done.
+pub fn run<T>(test: impl Future<Output = T>) -> T {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .start_paused(true)
+        .build();
+    runtime.unwrap().block_on(test)
+}

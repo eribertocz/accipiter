@@ -4,60 +4,10 @@
 
 mod cache_support;
 
-use std::collections::BTreeMap;
-use std::fmt::Debug;
-use std::sync::{Arc, Mutex};
-
 use accipiter_cache::ReplicaCache;
-use accipiter_contracts::telemetry::METRIC_TARGET;
 use accipiter_ports::ResultCache;
+use cache_support::events::{Events, Fields};
 use cache_support::{MIB, batch, cache, key, store, versions};
-use tracing::field::{Field, Visit};
-use tracing::span::{Attributes, Id, Record};
-use tracing::{Event, Metadata, Subscriber};
-
-/// One event: its fields, by name.
-type Fields = BTreeMap<String, String>;
-
-/// The events of the thread of the test.
-#[derive(Clone, Default)]
-struct Events(Arc<Mutex<Vec<Fields>>>);
-
-struct Reading(Fields);
-
-impl Visit for Reading {
-    fn record_str(&mut self, field: &Field, value: &str) {
-        self.0.insert(field.name().to_owned(), value.to_owned());
-    }
-
-    fn record_debug(&mut self, field: &Field, value: &dyn Debug) {
-        self.0.insert(field.name().to_owned(), format!("{value:?}"));
-    }
-}
-
-impl Subscriber for Events {
-    fn enabled(&self, metadata: &Metadata<'_>) -> bool {
-        metadata.target() == METRIC_TARGET
-    }
-
-    fn new_span(&self, _span: &Attributes<'_>) -> Id {
-        Id::from_u64(1)
-    }
-
-    fn record(&self, _span: &Id, _values: &Record<'_>) {}
-
-    fn record_follows_from(&self, _span: &Id, _follows: &Id) {}
-
-    fn event(&self, event: &Event<'_>) {
-        let mut reading = Reading(Fields::new());
-        event.record(&mut reading);
-        self.0.lock().unwrap().push(reading.0);
-    }
-
-    fn enter(&self, _span: &Id) {}
-
-    fn exit(&self, _span: &Id) {}
-}
 
 /// The events of a cache in which there is one entry, one miss, one hit, one eviction and one
 /// result of each reason not to store it.
@@ -79,8 +29,7 @@ fn events() -> Vec<Fields> {
         let held = cache.held(&key("another"));
         assert!(held.is_some() && put(&cache, "no room", 900).is_none());
     });
-    let seen = events.0.lock().unwrap();
-    seen.clone()
+    events.all()
 }
 
 /// The memory a result of 1 000 rows takes.

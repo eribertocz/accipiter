@@ -38,7 +38,10 @@ dependencies = [
  "accipiter-contracts",
  "accipiter-ports",
  "arrow",
+ "aws-lc-rs",
  "proptest",
+ "serde_json",
+ "tokio",
  "tracing",
 ]
 
