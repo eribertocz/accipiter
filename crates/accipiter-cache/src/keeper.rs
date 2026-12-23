@@ -81,9 +81,9 @@ impl<S: ObjectStore> CacheKeeper<S> {
                 Ok(Some(introduced)) => {
                     applied.push(self.cache.memory.withdraw(manifest_id, introduced));
                 }
-                // The catalog no longer has it: there is nothing to know of it (CCH-6.3a).
-                Ok(None) => {}
-                Err(CatalogUnread) => complete = Err(CatalogUnread),
+                // One that is gone says no longer until when it can be pinned: it is one that
+                // cannot be read (CCH-6.3a). Those read before are not asked for again.
+                Ok(None) | Err(CatalogUnread) => complete = Err(CatalogUnread),
             }
         }
         if complete.is_ok() {

@@ -154,25 +154,60 @@ fn cch_6_3a_a_version_stays_withdrawn_while_a_later_publication_has_it() {
 }
 
 #[test]
-fn cch_6_3a_what_the_catalog_no_longer_has_leaves_the_set_and_does_not_stop_the_cache() {
+fn cch_6_3a_without_its_marker_a_publication_leaves_the_set() {
     let world = World::of(1);
     world.publish('b', &[("sales", "2")]);
     world.catalog.withdraw('b');
-    // Of this one there is a marker and no manifest.
-    world.catalog.withdraw('c');
     let replica = &world.replicas[0];
     assert_eq!(replica.refresh().len(), 1);
     replica.store("k", &[("sales", "2")]);
-    replica.store("other", &[("sales", "1")]);
-    assert_eq!(replica.found(&["k", "other"]), ["other"]);
-    // If its manifest comes back, so does what it introduced.
-    world.publish('c', &[("sales", "1")]);
-    assert_eq!(replica.refresh().len(), 1);
-    assert_eq!(replica.found(&["other"]), [""; 0]);
+    assert_eq!(replica.found(&["k"]), [""; 0]);
     world.catalog.withdrawn.lock().unwrap().clear();
     assert_eq!(replica.refresh(), []);
     replica.store("k", &[("sales", "2")]);
-    assert_eq!(replica.found(&["k"]), ["k"], "no marker, no withdrawal");
+    assert_eq!(replica.found(&["k"]), ["k"]);
+}
+
+// Covers: behavior/cache.md#40
+#[test]
+fn cch_6_3a_a_manifest_that_is_gone_stops_only_the_replicas_that_never_read_it() {
+    let world = World::of(1);
+    world.publish('b', &[("sales", "2")]);
+    world.catalog.withdraw('b');
+    let knows = &world.replicas[0];
+    assert_eq!(knows.refresh().len(), 1);
+    let manifests = std::mem::take(&mut *world.catalog.introduced.lock().unwrap());
+    // Whether the publication can still be pinned is written only in what is gone.
+    let started = Replica::start(&world.durable, &world.catalog, clock());
+    for _ in 0..3 {
+        for replica in [knows, &started] {
+            replica.clock.advance(INTERVAL);
+            assert_eq!(replica.refresh(), []);
+            replica.store("other", &[("sales", "1")]);
+            replica.store("withdrawn", &[("sales", "2")]);
+        }
+        assert_eq!(knows.found(&["other", "withdrawn"]), ["other"]);
+        assert_eq!(started.found(&["other", "withdrawn"]), [""; 0]);
+    }
+    *world.catalog.introduced.lock().unwrap() = manifests;
+    assert_eq!(started.refresh().len(), 1);
+    started.store("other", &[("sales", "1")]);
+    assert_eq!(started.found(&["other"]), ["other"]);
+}
+
+// Covers: behavior/cache.md#47
+#[test]
+fn cch_6_3a_a_new_withdrawal_whose_manifest_is_gone_leaves_the_last_set_two_intervals() {
+    let world = World::of(1);
+    let replica = &world.replicas[0];
+    replica.store("k", &[("sales", "1")]);
+    world.catalog.withdraw('c');
+    replica.clock.advance(INTERVAL);
+    assert_eq!(replica.refresh(), []);
+    assert_eq!(replica.found(&["k"]), ["k"]);
+    replica.clock.advance(INTERVAL);
+    replica.refresh();
+    assert_eq!(replica.found(&["k"]), [""; 0]);
 }
 
 #[test]
