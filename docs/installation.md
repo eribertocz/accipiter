@@ -4,7 +4,7 @@ This guide installs one replica of Accipiter, checks it, upgrades it from the pr
 version and removes it. It is kept true for the version on `main` and checked against it before
 each tag (CIN-4.6). Each step names the rule it relies on; the rules are in [`spec/`](../spec/README.md).
 
-The examples use version `0.6.1` on Linux x86-64, and invented names and addresses. Replace them
+The examples use version `0.7.0` on Linux x86-64, and invented names and addresses. Replace them
 with yours. A release brings the same programs in two forms: an archive for each platform, which
 this guide follows, and a [container image](#the-container-image) for Linux x86-64.
 
@@ -22,7 +22,7 @@ exits 1.
 
 ```sh
 mkdir -p /opt/accipiter
-tar -xzf accipiter-0.6.1-linux-x86-64.tar.gz -C /opt/accipiter
+tar -xzf accipiter-0.7.0-linux-x86-64.tar.gz -C /opt/accipiter
 ```
 
 What the programs need from the system (CIN-4.8):
@@ -34,7 +34,7 @@ What the programs need from the system (CIN-4.8):
 - **macOS:** macOS 14 or later.
 - **Windows:** no library that Windows does not bring.
 
-`/opt/accipiter/accipiter --version` prints `accipiter 0.6.1` and needs no configuration (ADM-10.1).
+`/opt/accipiter/accipiter --version` prints `accipiter 0.7.0` and needs no configuration (ADM-10.1).
 
 ## 2. Write the configuration
 
@@ -391,8 +391,8 @@ docker run --detach --name accipiter --read-only --cap-drop=ALL \
 without access to `ghcr.io`. Copy it to a registry of your own, which keeps its digest:
 
 ```sh
-skopeo copy --preserve-digests oci-archive:accipiter-0.6.1-linux-x86-64.oci.tar \
-  docker://registry.company.example/accipiter:0.6.1
+skopeo copy --preserve-digests oci-archive:accipiter-0.7.0-linux-x86-64.oci.tar \
+  docker://registry.company.example/accipiter:0.7.0
 ```
 
 `docker load` reads this file only when Docker uses the containerd image store; with the classic
@@ -432,18 +432,22 @@ Two consecutive versions coexist: a replica of the new version reads what the pr
 and what it writes stays readable by the previous one while the upgrade lasts (ADM-8.3). Upgrade
 one replica at a time, with both versions running at once:
 
-1. Download and verify the archive of 0.6.1 (section 1). Releases before 0.6.0 brought each program
-   as a file of its own; 0.6.0 brings both in one archive (CIN-4.8).
-2. Add the new required key `storage.owner_digest_key` and its secret `accipiter_owner_digest_key`
-   (section 2), the same on every replica, to the configuration (OPS-2.14a). Version 0.5.1 accepts
-   the key and does not read it, so every replica reads the same configuration.
+1. Download and verify the archive of 0.7.0 (section 1).
+2. No key is required, renamed or removed. If you want the optional section `[discover]`
+   (section 2), add it now, the same on every replica: version 0.6.1 accepts it and does not read
+   it, so every replica reads the same configuration.
 3. Check that configuration with `accipiter check` of the new version (ADM-2.4).
 4. For each replica in turn: take it out of the load balancer, stop it (section 3), replace both
    programs, start it with the same configuration, and put it back once `/readyz` answers 200
    (section 4). Then go on with the next replica.
 
-While both versions run, a replica of 0.5 answers `ACC_NOT_YET_AVAILABLE` to a function that 0.6.0
+While both versions run, a replica of 0.6 answers `ACC_NOT_YET_AVAILABLE` to a function that 0.7.0
 adds: that is expected, and is not a failure of the upgrade (ADM-8.3).
+
+You can go back to 0.6 in the same way: it reads what 0.7.0 wrote. **Do not run 0.5 or earlier over
+the same places once 0.7.0 has run.** The receipts that 0.7.0 keeps name their owner in a form that
+only 0.6.0 and later read (OPS-2.14b), so an earlier version answers that they do not exist. From
+0.5, upgrade to 0.6.1 first, with the guide of that version.
 
 ## 6. Uninstall
 
