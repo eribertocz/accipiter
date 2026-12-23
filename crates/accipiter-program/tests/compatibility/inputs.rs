@@ -1,6 +1,6 @@
 //! What the coexistence test needs before it starts: the binaries of the previous release, which
-//! `scripts/ci/fetch_previous_release.py` downloads and checks against the release's
-//! `SHA256SUMS` (TST-2.14, CIN-4.3), the worker binary built from the branch, and the upstream
+//! `scripts/ci/fetch_previous_release.py` downloads and checks against their
+//! pinned SHA-256 (TST-2.14, CIN-4.3), the worker binary built from the branch, and the upstream
 //! test data of TST-3.5. Without one of them the test prints one line that starts with `skip`,
 //! or fails when `CI` is set.
 
@@ -73,7 +73,7 @@ impl Inputs {
 fn previous_release() -> Option<PathBuf> {
     let Some(directory) = std::env::var_os(PREVIOUS_RELEASE) else {
         return absent(&format!(
-            "{PREVIOUS_RELEASE} is not set: scripts/ci/fetch_previous_release.py fetches v0.3.1"
+            "{PREVIOUS_RELEASE} is not set: scripts/ci/fetch_previous_release.py fetches v0.6.1"
         ));
     };
     let directory = PathBuf::from(directory);

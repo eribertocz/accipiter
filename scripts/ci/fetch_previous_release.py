@@ -1,44 +1,51 @@
 """Fetch the release binaries of the previous version for the coexistence test (TST-2.14).
 
 The test of ADM-8.3 runs a replica of the previous version beside one built from the branch. This
-script downloads the two binaries of that version for this platform (`accipiter` and
-`accipiter-worker`, published alone until 0.5) and the release's `SHA256SUMS`
-from this repository's GitHub release. It checks the SHA-256 of each binary against
-`SHA256SUMS` before anything can run it, then writes both, executable, side by side into the
-ignored directory `target/previous-release/<version>/bin/`, as a release installs them (OPS-1.1).
-Nothing is built from source and nothing is committed.
+script downloads the archive of that version for this platform from this repository's GitHub
+release. It checks the SHA-256 of the archive against the one pinned here, which is the one the
+release publishes, before it opens the archive or anything can run. Then it writes the two
+programs (`accipiter` and `accipiter-worker`), executable, side by side into the ignored directory
+`target/previous-release/<version>/bin/`, as an installer unpacks them (OPS-1.1). Nothing is built
+from source and nothing is committed.
 
-A binary whose SHA-256 differs from `SHA256SUMS`, or that `SHA256SUMS` does not list, fails.
-An unreachable release prints one `skip` line and exits 0, or fails when `CI` is set.
+An archive with another SHA-256 fails, and so does one that lacks a program. An unreachable release
+prints one `skip` line and exits 0, or fails when `CI` is set.
 
 Usage: fetch_previous_release.py [--root <repository>]
 """
 import hashlib
+import io
 import os
 import platform as host
-import re
 import sys
+import tarfile
 import urllib.error
 import urllib.request
+import zipfile
 
 import attempts
 import workspace
 
-# The version the coexistence test runs beside the branch, and its tag (ADM-8.3): 0.3.1, the
-# release that shipped the 0.3 line, since the release of v0.3.0 has no assets.
-PREVIOUS_VERSION = "0.3.1"
+# The version the coexistence test runs beside the branch, and its tag: the last release before the
+# version in progress (ADM-8.3). A new minor version changes it, together with the pinned sums.
+PREVIOUS_VERSION = "0.6.1"
 PREVIOUS_TAG = f"v{PREVIOUS_VERSION}"
 # This repository's releases; the release assets are public.
 RELEASES = "https://github.com/eribertocz/accipiter/releases/download"
 TIMEOUT_SECONDS = 120
-# The files of that release: two programs for each platform of TEC-1.5, whose name ends with the
-# suffix given here, and the file of their sums.
-BINARIES = ("accipiter", "accipiter-worker")
-PLATFORMS = {
-    "linux-x86-64": "",
-    "macos-x86-64": "",
-    "macos-arm64": "",
-    "windows-x86-64": ".exe",
+# The programs of an archive, without the suffix they have on Windows.
+PROGRAMS = ("accipiter", "accipiter-worker")
+# The archive of each platform of TEC-1.5: the suffix of its name and its SHA-256, as
+# `accipiter-0.6.1-sha256sums.txt` of the release lists it.
+ARCHIVES = {
+    "linux-x86-64": (
+        ".tar.gz", "f0bae5f6a5216b7a8a8808af91539656752fb60203ce172ec99268692e8e7c3b"),
+    "macos-x86-64": (
+        ".tar.gz", "341703f212b55222098a8ff2b4830a4acc29a0faac138394ebc045bbdf44bebf"),
+    "macos-arm64": (
+        ".tar.gz", "dcd679da21d86e4fb2b253aff95a75adbb0b2f2057d1bfa842317260a4a5f05b"),
+    "windows-x86-64": (
+        ".zip", "6e6f2ecaa2982aa4c7bd1d8b4c457ff52994b377ef75276426a4a5618beb0227"),
 }
 HOSTS = {
     ("Linux", "x86_64"): "linux-x86-64",
@@ -46,23 +53,20 @@ HOSTS = {
     ("Darwin", "arm64"): "macos-arm64",
     ("Windows", "AMD64"): "windows-x86-64",
 }
-CHECKSUMS = "SHA256SUMS"
 CHECK = "previous-release"
-# One line of `sha256sum`: the digest, a space, a space or `*`, and the file name.
-CHECKSUM_LINE = re.compile(r"^(?P<digest>[0-9A-Fa-f]{64}) [ *](?P<name>.+)$")
 
 
-class ChecksumError(Exception):
-    """A binary whose SHA-256 does not match the release's `SHA256SUMS`."""
+class ArchiveError(Exception):
+    """An archive that does not have its pinned SHA-256, or that lacks a program."""
 
 
 class Unreachable(Exception):
     """A release asset that cannot be downloaded."""
 
 
-def binary_name(binary, version, platform):
-    """Return the release name of one binary."""
-    return f"{binary}-{version}-{platform}{PLATFORMS[platform]}"
+def archive_name(platform):
+    """Return the name of the archive of one platform in the release."""
+    return f"accipiter-{PREVIOUS_VERSION}-{platform}{ARCHIVES[platform][0]}"
 
 
 def current_platform():
@@ -70,25 +74,28 @@ def current_platform():
     return HOSTS.get((host.system(), host.machine()))
 
 
-def parse_checksums(text):
-    """Return the `{name: digest}` of a `SHA256SUMS` text in the format of `sha256sum`."""
-    checksums = {}
-    for line in text.splitlines():
-        found = CHECKSUM_LINE.match(line)
-        if found:
-            checksums[found.group("name")] = found.group("digest").lower()
-    return checksums
+def program_names(platform):
+    """Return the file names of the programs of one platform."""
+    suffix = ".exe" if platform.startswith("windows") else ""
+    return [f"{program}{suffix}" for program in PROGRAMS]
 
 
-def verify(checksums, name, data):
-    """Raise `ChecksumError` unless `data` has the SHA-256 that `checksums` lists for `name`."""
-    expected = checksums.get(name)
-    if expected is None:
-        raise ChecksumError(f"TST-2.14: {name} is not listed in {CHECKSUMS}")
-    if hashlib.sha256(data).hexdigest() != expected:
-        raise ChecksumError(
-            f"TST-2.14: the SHA-256 of {name} does not match {CHECKSUMS}"
-        )
+def verify(name, data, digest):
+    """Raise `ArchiveError` unless `data` has the SHA-256 `digest`."""
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise ArchiveError(f"TST-2.14: the SHA-256 of {name} is not the pinned one")
+
+
+def read_member(data, archive, member):
+    """Return the bytes of the file `member` of the archive `data`, named `archive`."""
+    try:
+        if archive.endswith(".zip"):
+            with zipfile.ZipFile(io.BytesIO(data)) as opened:
+                return opened.read(member)
+        with tarfile.open(fileobj=io.BytesIO(data)) as opened:
+            return opened.extractfile(member).read()
+    except KeyError:
+        raise ArchiveError(f"TST-2.14: {archive} lacks {member}") from None
 
 
 def download(name):
@@ -113,33 +120,29 @@ def destination(root):
 
 
 def fetch(root, platform, fetch_asset):
-    """Download, check and install the binaries of `platform`; return their directory."""
-    checksums = parse_checksums(fetch_asset(CHECKSUMS).decode("utf-8"))
-    suffix = PLATFORMS[platform]
-    binaries = {}
-    for binary in BINARIES:
-        name = binary_name(binary, PREVIOUS_VERSION, platform)
-        data = fetch_asset(name)
-        verify(checksums, name, data)
-        binaries[f"{binary}{suffix}"] = data
+    """Download, check and unpack the programs of `platform`; return their directory."""
+    name = archive_name(platform)
+    data = fetch_asset(name)
+    verify(name, data, ARCHIVES[platform][1])
+    programs = {program: read_member(data, name, program) for program in program_names(platform)}
     directory = destination(root)
     directory.mkdir(parents=True, exist_ok=True)
-    for name, data in binaries.items():
-        path = directory / name
-        path.write_bytes(data)
+    for program, content in programs.items():
+        path = directory / program
+        path.write_bytes(content)
         path.chmod(0o755)
     return directory
 
 
 def main(arguments, fetch_asset=download):
-    """Entry point: return 1 on a checksum failure, or on an unreachable release in CI."""
+    """Entry point: return 1 on a wrong archive, or on an unreachable release in CI."""
     root = workspace.root_from_arguments(arguments)
     platform = current_platform()
     try:
         if platform is None:
             raise Unreachable("this machine is not a platform of TEC-1.5")
         fetch(root, platform, fetch_asset)
-    except ChecksumError as error:
+    except ArchiveError as error:
         print(f"FAIL {CHECK}\n{error}")
         return 1
     except Unreachable as error:
