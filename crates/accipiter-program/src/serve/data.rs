@@ -21,10 +21,7 @@ use accipiter_core::interfaces::{
     ActiveModels, AuditReader, AuditTrail, CurrentPublication, Executor, PortFuture,
     ReadinessProbe, ReceiptIssuer, RequestHistory,
 };
-use accipiter_core::{
-    Clock, DataComponents, QueryPath, RequestPath, SystemClock, SystemRandomness,
-};
-use accipiter_door_api::{DoorError, DoorSwitch, start};
+use accipiter_core::{Clock, DataComponents, SystemClock, SystemRandomness};
 use accipiter_executor_duckdb::{
     ExecutorMode, ExecutorSettings, LaneResources, PoolDeclaration, PoolExecutor, Publication,
     SecretText, SourceKeys, TimeZoneReading, WorkerPool, read_time_zone_names,
@@ -43,16 +40,15 @@ use accipiter_storage::requests::DurableRequestStatuses;
 use accipiter_storage::secrets::SecretReader;
 use accipiter_storage::{OwnerDigestKey, PlatformDirectoryCheck, StoreReadiness};
 
-use super::cache::{check_shared_key, replica_cache};
+use super::ServeFailure;
+use super::cache::check_shared_key;
 use super::installation::{DiscoverInputs, discovered};
 use super::issuers::{ClaimTime, record_issuer_changes};
 use super::keys::{RECEIPT_SIGNING_KEY, ReadKeys};
 use super::publication::{AdoptionServices, AdoptionSource, Catalog, adopt};
 use super::secrets::{failure, owner_digest_key, seal_key};
 use super::sessions::{SessionInputs, SessionSources, session_service};
-use super::stop::Serving;
 use super::time_zones::ReadOnceTimeZones;
-use super::{ServeFailure, tls};
 use crate::configuration::{CacheConfiguration, StartupSettings};
 use crate::telemetry::metrics::SealingMetrics;
 
@@ -234,34 +230,6 @@ fn audit_reader(inputs: &DataInputs<'_>) -> Result<Readers, ServeFailure> {
 
 /// The reader of the audit log, and the same reader as the history of the kept requests.
 type Readers = (Arc<dyn AuditReader>, Arc<dyn RequestHistory>);
-
-/// The door over `first_stages` and the data components of `inputs`, with what its stop closes.
-pub(super) async fn start_door(
-    door: DoorSwitch,
-    first_stages: Arc<RequestPath>,
-    inputs: DataInputs<'_>,
-) -> Result<Serving, ServeFailure> {
-    let cache = inputs.cache.clone();
-    let DataPath {
-        components,
-        workers,
-        sealer,
-    } = data_components(inputs).await?;
-    let cache = replica_cache(&cache, &components.clock);
-    let path = Arc::new(QueryPath::new(first_stages, components).with_cache(cache));
-    let door = start(door, Arc::clone(&path))
-        .await
-        .map_err(|error| match error {
-            DoorError::Tls(error) => tls::failure(error),
-            DoorError::Listen(_) => ServeFailure::Listen,
-        })?;
-    Ok(Serving {
-        door,
-        path,
-        workers,
-        sealer,
-    })
-}
 
 /// Adopts the publication of `inputs` with `services`, as [`adopt`] does, over the durable place.
 async fn adopt_from(inputs: &mut DataInputs<'_>, services: AdoptionServices) -> &'static Catalog {

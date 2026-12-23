@@ -1,0 +1,39 @@
+//! The door of `serve`, over the data request path and the result cache of the replica.
+
+use std::sync::Arc;
+
+use accipiter_core::{QueryPath, RequestPath};
+use accipiter_door_api::{DoorError, DoorSwitch, start};
+
+use super::cache::replica_cache;
+use super::data::{DataInputs, DataPath, data_components};
+use super::stop::Serving;
+use super::{ServeFailure, tls};
+
+/// The door over `first_stages` and the data components of `inputs`, with what its stop closes.
+pub(super) async fn start_door(
+    door: DoorSwitch,
+    first_stages: Arc<RequestPath>,
+    inputs: DataInputs<'_>,
+) -> Result<Serving, ServeFailure> {
+    let cache = inputs.cache.clone();
+    let DataPath {
+        components,
+        workers,
+        sealer,
+    } = data_components(inputs).await?;
+    let cache = replica_cache(&cache, &components.clock);
+    let path = Arc::new(QueryPath::new(first_stages, components).with_cache(cache));
+    let door = start(door, Arc::clone(&path))
+        .await
+        .map_err(|error| match error {
+            DoorError::Tls(error) => tls::failure(error),
+            DoorError::Listen(_) => ServeFailure::Listen,
+        })?;
+    Ok(Serving {
+        door,
+        path,
+        workers,
+        sealer,
+    })
+}
