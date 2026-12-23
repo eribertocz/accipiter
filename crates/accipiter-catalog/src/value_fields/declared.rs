@@ -2,8 +2,8 @@
 
 use std::collections::BTreeSet;
 
-/// The longest name of a dataset or of a field, in characters: no model has a longer one.
-const MAX_NAME_CHARACTERS: usize = 128;
+/// The longest reference of a field, in characters: no model has a longer one.
+const MAX_CHARACTERS: usize = 257;
 
 /// The references of the declared fields, in the order of the configuration: each could be that
 /// of a field in some model, and none is written twice. No field is declared by default.
@@ -42,17 +42,13 @@ impl DeclaredFields {
     }
 }
 
-/// Whether `text` has exactly two parts, each a well-formed name.
+/// Whether `text` has a `.` with text on both sides, no control character and at most
+/// [`MAX_CHARACTERS`]. A name may hold a `.` itself, so which one parts them is not known.
 fn is_reference(text: &str) -> bool {
-    let parts: Vec<_> = text.split('.').collect();
-    parts.len() == 2 && parts.into_iter().all(is_name)
-}
-
-/// Whether `text` can be the name of a dataset or of a field: 1 to 128 characters, none of them
-/// a control character.
-fn is_name(text: &str) -> bool {
-    let length = text.chars().count();
-    (1..=MAX_NAME_CHARACTERS).contains(&length) && !text.chars().any(char::is_control)
+    let mut inner = text.chars();
+    let _ends = (inner.next(), inner.next_back());
+    let parted = inner.any(|character| character == '.');
+    parted && text.chars().count() <= MAX_CHARACTERS && !text.chars().any(char::is_control)
 }
 
 #[cfg(test)]
@@ -65,13 +61,14 @@ mod tests {
 
     #[test]
     fn dis_9_2a_a_text_that_is_no_reference_in_any_model_or_is_repeated_is_invalid() {
-        let long = format!("GEOGRAPHY.{}", "N".repeat(129));
+        let long = format!("GEOGRAPHY.{}", "N".repeat(248));
         for texts in [
             &["GEOGRAPHY"][..],
             &[""],
             &["GEOGRAPHY."],
             &[".ZONE"],
-            &["A.B.C"],
+            &["."],
+            &[".."],
             &["GEOGRAPHY.ZO\nNE"],
             &[&long],
             &["GEOGRAPHY.ZONE", "GEOGRAPHY.NAME", "GEOGRAPHY.ZONE"],
@@ -82,7 +79,15 @@ mod tests {
 
     #[test]
     fn dis_9_1_the_declared_fields_keep_the_order_of_the_configuration() {
-        let texts = ["ZONES.Seg Ment", "AREAS.NAME", "zones.name", "ZONES.NAME"];
+        let longest = format!("GEOGRAPHY.{}", "N".repeat(247));
+        let texts = [
+            "ZONES.Seg Ment",
+            "A.B.C",
+            ".A.B",
+            "zones.name",
+            "ZONES.NAME",
+            &longest,
+        ];
         assert_eq!(declared(&texts).unwrap().references(), texts);
         assert_eq!(declared(&[]), Ok(DeclaredFields::default()));
     }
