@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use accipiter_ports::{ObjectKey, UtcTimestamp};
 
-use super::local::{LocalDirectory, OWN_DIRECTORY, is_own};
+use super::local::{LocalDirectory, OWN_DIRECTORY, STAGING_PREFIX, is_own};
 use crate::s3::ListedObject;
 
 impl LocalDirectory {
@@ -44,6 +44,28 @@ impl LocalDirectory {
             }
         }
         Ok(found)
+    }
+
+    /// Deletes the staging files of a process that was killed while it wrote, which no key names
+    /// and no count holds (OPS-2.6). Only for a place whose lock is held: nobody else writes there.
+    pub(super) fn delete_staging(&self) -> io::Result<()> {
+        let mut pending = vec![self.root.clone()];
+        while let Some(directory) = pending.pop() {
+            for entry in entries(&directory)? {
+                let entry = entry?;
+                let kind = entry.file_type()?;
+                let name = entry.file_name();
+                let staging = name
+                    .to_str()
+                    .is_some_and(|name| name.starts_with(STAGING_PREFIX));
+                if kind.is_dir() {
+                    pending.push(entry.path());
+                } else if kind.is_file() && staging {
+                    fs::remove_file(entry.path())?;
+                }
+            }
+        }
+        Ok(())
     }
 }
 

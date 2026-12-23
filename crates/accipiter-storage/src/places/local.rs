@@ -23,7 +23,7 @@ use accipiter_ports::ObjectKey;
 use super::content_tag::content_tag;
 
 /// The start of the name of every staging file.
-const STAGING_PREFIX: &str = ".accipiter-staging-";
+pub(super) const STAGING_PREFIX: &str = ".accipiter-staging-";
 
 /// The directory of Accipiter's own files in a local place: never an object (OPS-2.9).
 pub(super) const OWN_DIRECTORY: &str = "_accipiter";

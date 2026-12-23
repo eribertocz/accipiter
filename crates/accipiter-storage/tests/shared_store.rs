@@ -304,3 +304,25 @@ fn cch_3_5_a_directory_that_is_gone_is_a_store_that_fails_and_not_an_empty_one()
         assert_eq!(places.work().fill().used_bytes, 30, "the count stays");
     });
 }
+
+#[test]
+fn ops_2_6_the_opening_of_the_work_place_deletes_what_a_killed_writing_left() {
+    block_on(async {
+        let path = directory("work");
+        let folder = path.join("cache/t/1/f");
+        fs::create_dir_all(&folder).unwrap();
+        let left = [
+            path.join(".accipiter-staging-1-0"),
+            folder.join(".accipiter-staging-1-1"),
+        ];
+        let kept = [folder.join("a"), folder.join(".other")];
+        for file in left.iter().chain(&kept) {
+            fs::write(file, [0; 10]).unwrap();
+        }
+        let location = PlaceLocation::Local { path: path.clone() };
+        let places = places(location, None, 1_000).await;
+        assert!(left.iter().all(|file| !file.exists()));
+        assert!(kept.iter().all(|file| file.exists()));
+        assert_eq!(places.work().fill().used_bytes, 10);
+    });
+}
