@@ -292,7 +292,7 @@ fn run_invalid(harness: &Harness, code: &str) -> (Answer, DiscoverReceived) {
 
 #[test]
 fn rec_4_3_the_check_runs_after_the_limits_and_before_the_active_model() {
-    const INVALID: &str = "ACC_DIS_REQUEST_INVALID";
+    const INVALID: &str = "ACC_REC_REQUEST_MALFORMED";
     let harness = Harness::new();
     *harness.models.0.lock().unwrap() = ActiveModelState::None;
     assert_eq!(code(run_invalid(&harness, INVALID).0), INVALID);
@@ -311,7 +311,7 @@ fn rec_4_3_the_check_runs_after_the_limits_and_before_the_active_model() {
 fn aud_2_2_a_rejection_the_door_decides_has_the_one_record_of_the_function() {
     let harness = Harness::new();
     let received = received(&harness.path);
-    let document = refusal("ACC_API_BODY_TOO_LARGE", &received);
+    let document = refusal("ACC_REC_REQUEST_TOO_LARGE", &received);
     let caller = identity();
     harness
         .runtime
@@ -325,13 +325,16 @@ fn aud_2_2_a_rejection_the_door_decides_has_the_one_record_of_the_function() {
         (end.action, end.context.purpose),
         (ACTION, Purpose::Discover)
     );
-    assert_eq!(end.status, exact("ACC_API_BODY_TOO_LARGE"));
+    assert_eq!(end.status, exact("ACC_REC_REQUEST_TOO_LARGE"));
     assert!(end.context.identity.is_some());
 }
 
 #[test]
 fn aud_1_1_a_refusal_of_the_work_is_not_given_without_its_record() {
-    for (unavailable, expected) in [(false, "ACC_DIS_NOT_FOUND"), (true, "ACC_AUD_UNAVAILABLE")] {
+    for (unavailable, expected) in [
+        (false, "ACC_REC_NO_DATA_PUBLICATION"),
+        (true, "ACC_AUD_UNAVAILABLE"),
+    ] {
         let harness = Harness::new();
         harness
             .audit
@@ -343,11 +346,11 @@ fn aud_1_1_a_refusal_of_the_work_is_not_given_without_its_record() {
             &identity(),
             None,
             valid(None),
-            async |_, ()| Err(refusal("ACC_DIS_NOT_FOUND", &received)),
+            async |_, ()| Err(refusal("ACC_REC_NO_DATA_PUBLICATION", &received)),
         ));
         assert_eq!(code(answer), expected);
         if !unavailable {
-            assert_eq!(end(&harness).status, exact("ACC_DIS_NOT_FOUND"));
+            assert_eq!(end(&harness).status, exact("ACC_REC_NO_DATA_PUBLICATION"));
         }
     }
 }

@@ -1,22 +1,30 @@
 //! What one identity may ask of a model: Menura's public `describe` (DIS-1.1).
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use accipiter_ports::{
-    CompileFailure, CompilerDocument, DescribeAnswer, DescribeFailure, DescribeRequest,
-    DescribedModel, ModelDescriber, ModelDescription, ModelRegistryError, ModelVersions,
-    PortFuture,
+    CatalogDocuments, CompileFailure, CompilerDocument, DescribeAnswer, DescribeFailure,
+    DescribeRequest, DescribedModel, ModelDescriber, ModelDescription, ModelRegistryError,
+    ModelVersion, ModelVersions, PortFuture,
 };
 use menura_core::{DescribeResult, Handle, ModelDescriptionDocument, describe, description_json};
+use tokio::sync::OnceCell;
 
 use crate::LoadedModels;
 use crate::compiler::{rejected, security_context};
+use crate::loaded::Key;
+
+/// What the registry and Menura made of one stored version: the model, loaded, or `None` for one
+/// that the registry does not hold whole or that Menura does not load.
+type Read = Result<Option<Handle>, ModelRegistryError>;
 
 /// Describes models with Menura, reading the registered versions from the registry unless they
-/// are already loaded.
+/// are already loaded. Simultaneous requests for one version read it once.
 pub struct SemanticDescriber {
     versions: Arc<dyn ModelVersions>,
     loaded: Arc<LoadedModels>,
+    /// The versions being read: each stays while a request holds it.
+    reading: Mutex<Vec<(Key, Weak<OnceCell<Read>>)>>,
 }
 
 impl SemanticDescriber {
@@ -24,7 +32,11 @@ impl SemanticDescriber {
     /// models `loaded`.
     #[must_use]
     pub fn new(versions: Arc<dyn ModelVersions>, loaded: Arc<LoadedModels>) -> Self {
-        Self { versions, loaded }
+        Self {
+            versions,
+            loaded,
+            reading: Mutex::default(),
+        }
     }
 
     /// The models already loaded.
@@ -32,24 +44,45 @@ impl SemanticDescriber {
         &self.loaded
     }
 
-    /// The model of `request`, loaded; `None` for one that the registry does not hold whole or
-    /// that Menura does not load. A description reads no catalog state (Menura DSC-3.5), so the
-    /// handle has none.
-    async fn model(
-        &self,
-        request: &DescribeRequest<'_>,
-    ) -> Result<Option<Handle>, DescribeFailure> {
+    /// The model of `request`, loaded. A description reads no catalog state (Menura DSC-3.5), so
+    /// the handle has none.
+    async fn model(&self, request: &DescribeRequest<'_>) -> Read {
         let version = match request.model {
             DescribedModel::Read(model) => return Ok(self.loaded.active(model, request.catalog)),
             DescribedModel::Stored(version) => version,
         };
-        if let Some(handle) = self.loaded.held(version, request.catalog) {
-            return Ok(Some(handle));
+        let key = Key::new(version, request.catalog);
+        if let Some(known) = self.loaded.known(&key) {
+            return Ok(known.ok());
+        }
+        let reading = self.reading(&key);
+        let read = reading.get_or_init(|| self.read(version, &key, request.catalog));
+        read.await.clone()
+    }
+
+    /// The reading of `key` in progress, or a new one. The list is not locked while a version is
+    /// read, and a request that is dropped leaves the reading to those that wait for it.
+    fn reading(&self, key: &Key) -> Arc<OnceCell<Read>> {
+        let mut list = self.reading.lock().unwrap_or_else(PoisonError::into_inner);
+        list.retain(|(_, reading)| reading.strong_count() > 0);
+        let mut held = list.iter().filter(|(held, _)| held == key);
+        if let Some(reading) = held.find_map(|(_, reading)| reading.upgrade()) {
+            return reading;
+        }
+        let reading = Arc::default();
+        list.push((key.clone(), Arc::downgrade(&reading)));
+        reading
+    }
+
+    /// The model `version`, read from the registry and loaded, unless it was meanwhile.
+    async fn read(&self, version: &ModelVersion, key: &Key, catalog: &CatalogDocuments) -> Read {
+        if let Some(known) = self.loaded.known(key) {
+            return Ok(known.ok());
         }
         match self.versions.model_content(version).await {
-            Ok(content) => Ok(self.loaded.of_content(version, &content, request.catalog)),
+            Ok(content) => Ok(self.loaded.of_content(key, &content, catalog)),
             Err(ModelRegistryError::NotFound | ModelRegistryError::Corrupt) => Ok(None),
-            Err(error) => Err(DescribeFailure::Registry(error)),
+            Err(error) => Err(error),
         }
     }
 
@@ -58,7 +91,8 @@ impl SemanticDescriber {
         request: DescribeRequest<'_>,
     ) -> Result<DescribeAnswer, DescribeFailure> {
         let context = security_context(request.identity).map_err(DescribeFailure::Compiler)?;
-        match self.model(&request).await? {
+        let model = self.model(&request).await;
+        match model.map_err(DescribeFailure::Registry)? {
             Some(handle) => described(&handle, &context)
                 .map(DescribeAnswer::Described)
                 .map_err(DescribeFailure::Compiler),
