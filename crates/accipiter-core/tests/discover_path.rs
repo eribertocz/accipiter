@@ -292,7 +292,7 @@ fn run_invalid(harness: &Harness, code: &str) -> (Answer, DiscoverReceived) {
 
 #[test]
 fn rec_4_3_the_check_runs_after_the_limits_and_before_the_active_model() {
-    const INVALID: &str = "ACC_REC_REQUEST_INVALID";
+    const INVALID: &str = "ACC_REC_REQUEST_MALFORMED";
     let harness = Harness::new();
     *harness.models.0.lock().unwrap() = ActiveModelState::None;
     assert_eq!(code(run_invalid(&harness, INVALID).0), INVALID);
