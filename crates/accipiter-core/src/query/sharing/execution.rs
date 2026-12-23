@@ -96,6 +96,12 @@ impl PassedBatch {
         }
     }
 
+    /// Gives its place to the next one: the batch no longer waits for the client, but for the end
+    /// of the result, whose rows are bounded (REC-2.8).
+    pub(in crate::query) fn kept(self) -> Self {
+        Self { room: None, ..self }
+    }
+
     /// Gives its place to the next one, once the client took it.
     pub(in crate::query) fn taken(self) -> Option<MemoryHold> {
         drop(self.room);

@@ -1,5 +1,6 @@
-//! Stages 6 to 10 of a started request: obtain its result and pass it to the client, sign the receipt, record the end and respond (REC-8, REC-11, REC-12), keeping the
-//! status of the request and watching its cancellation mark (API-6.1, API-6.2).
+//! Stages 6 to 10 of a started request: obtain its result and pass it to the client, sign the
+//! receipt, record the end and respond (REC-7, REC-8, REC-9, REC-11, REC-12), keeping the status
+//! of the request and watching its cancellation mark (API-6.1, API-6.2).
 
 mod ending;
 mod obtaining;

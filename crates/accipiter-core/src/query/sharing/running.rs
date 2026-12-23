@@ -85,9 +85,12 @@ impl Running {
 
     /// Gives the turn to the first request that waits, if any (REC-9.1b).
     pub(super) fn next_turn(running: &Arc<Self>) {
-        let next = running.queue().pop_front();
+        let next = {
+            let mut queue = running.queue();
+            std::iter::from_fn(|| queue.pop_front()).find(|request| !request.is_closed())
+        };
         if let Some(next) = next {
-            // A request that went away drops its turn, which passes to the one after it.
+            // One that goes away right now drops its turn, which passes to the one after it.
             let _ = next.send(Waited::Alone(Turn(Arc::clone(running))));
         }
     }
@@ -183,5 +186,16 @@ mod tests {
         assert_eq!(running.queue().len(), 1, "the second had left");
         assert!(matches!(received(third), Some(Waited::Alone(_))));
         assert!(matches!(received(fourth), Some(Waited::Alone(_))));
+    }
+
+    #[test]
+    fn rec_9_1b_the_turn_passes_over_any_number_of_requests_that_left() {
+        let running = Arc::new(Running::began_at(CacheMark::default()));
+        for _ in 0..200_000 {
+            drop(running.wait());
+        }
+        let last = running.wait();
+        Running::next_turn(&running);
+        assert!(matches!(received(last), Some(Waited::Alone(_))));
     }
 }

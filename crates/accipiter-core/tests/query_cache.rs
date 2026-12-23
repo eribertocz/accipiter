@@ -121,6 +121,21 @@ fn rec_7_2_without_data_versions_nothing_is_looked_up_nor_stored() {
 }
 
 #[test]
+fn rec_2_8_a_json_result_of_many_batches_that_is_not_gathered_arrives_whole() {
+    let harness = Harness::new();
+    let many = (0..20).map(|value| vec![value]).collect();
+    harness.executor.set(Behavior::Rows(many));
+    let body = query_body(r#", "result_format": "json""#);
+    let stream = harness.start(&body);
+    let whole = harness.runtime.block_on(async {
+        tokio::time::timeout(Duration::from_secs(5), query_support::drain(stream)).await
+    });
+    let items = whole.expect("the batches held for `json` do not stop the execution");
+    assert_eq!(batches(&items).len(), 20);
+    assert!(receipt(&items).is_some());
+}
+
+#[test]
 fn cch_1_7_a_cache_that_is_off_is_not_looked_up_and_stores_nothing() {
     let harness = Harness::versioned();
     harness.cache.on.store(false, Ordering::SeqCst);

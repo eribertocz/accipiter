@@ -91,7 +91,7 @@ impl<'a> Passage<'a> {
         self.count_rows(&batch.batch)?;
         match self.format {
             ResultFormat::Json => {
-                self.held.push(batch);
+                self.held.push(batch.kept());
                 Ok(())
             }
             ResultFormat::Arrow => self.send(batch).await,
