@@ -46,6 +46,14 @@ pub(crate) fn header_ticket(headers: &HeaderMap) -> Result<Option<SessionTicket>
     Ok(SessionTicket::try_from(text).ok())
 }
 
+/// The rejection of a request with a ticket in `Accipiter-Session` and in its body, equal or not
+/// (API-2.3a).
+pub(crate) fn ticket_in_two_places() -> Rejection {
+    Rejection::Malformed {
+        location: "/session".to_owned(),
+    }
+}
+
 /// A session route whose caller is identified and holds its scope.
 pub(crate) struct SessionCall<'a> {
     /// The data request path.
