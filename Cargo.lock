@@ -170,6 +170,7 @@ version = "0.6.0"
 dependencies = [
  "accipiter-contracts",
  "accipiter-ports",
+ "aws-lc-rs",
  "menura-core",
  "serde",
  "serde_json",

@@ -1,36 +1,66 @@
 //! The compiler of the request path (`Compiler` of `accipiter-ports`): Menura's public `load`,
-//! `compile` and `describe` on the pinned model and publication (REC-6.1 to REC-6.3), and what the
-//! detailed levels of a receipt show of a plan (RCP-6.4a, RCP-6.5a).
+//! `compile`, `describe` and `explain` on the pinned model and publication (REC-6.1 to REC-6.3,
+//! DIS-8.1a), and what the detailed levels of a receipt show of a plan (RCP-6.4a, RCP-6.5a).
 
 mod detail;
 mod documents;
 mod facts;
 mod filters;
 
+use std::sync::Arc;
+
+pub(crate) use documents::security_context;
+
 use accipiter_ports::{
     AskedFilter, CompileDiagnostic, CompileFailure, CompileRequest, CompiledPlan, Compiler,
-    PlanDetail, PlanDocument,
+    CompilerDocument, Explainer, PlanDetail, PlanDocument,
 };
 use menura_core::{
     CompileErrorDocument, CompileOptions, CompileResult, CompiledPlanDocument, Diagnostic, Handle,
-    LoadOptions, build_producer, compile, load, plan_json,
+    build_producer, compile, explain, plan_json, with_state,
 };
 
-use crate::MarkTable;
+use crate::{LoadedModels, MarkTable};
 
 /// The compiler of the request path, with Menura's default options: the `duckdb` dialect and
 /// the time limit of `compile` (REC-6.2). It keeps the table of personal-data marks with which
-/// it masks the members of `asked.filters` (AUD-4.10, AUD-4.12).
+/// it masks the members of `asked.filters` (AUD-4.10, AUD-4.12), and reads the models from the
+/// ones already loaded.
 #[derive(Debug, Default)]
 pub struct SemanticCompiler {
+    loaded: Arc<LoadedModels>,
     marks: MarkTable,
 }
 
 impl SemanticCompiler {
-    /// A compiler whose table of marks is computed at its first plan.
+    /// A compiler with its own loaded models, whose table of marks is computed at its first
+    /// plan.
     #[must_use]
     pub fn new() -> Self {
-        Self::default()
+        Self::sharing(Arc::default())
+    }
+
+    /// A compiler that shares the models `loaded`.
+    #[must_use]
+    pub fn sharing(loaded: Arc<LoadedModels>) -> Self {
+        Self {
+            marks: MarkTable::sharing(Arc::clone(&loaded)),
+            loaded,
+        }
+    }
+
+    /// The inputs of `request` (REC-6.1, REC-6.2).
+    fn inputs(&self, request: &CompileRequest<'_>) -> Result<Inputs, CompileFailure> {
+        let catalog = request.publication.catalog();
+        let model = self
+            .loaded
+            .active(request.model, catalog)
+            .ok_or(CompileFailure::Internal)?;
+        Ok(Inputs {
+            handle: with_state(&model, catalog.state()),
+            query: documents::query(request)?,
+            context: documents::security_context(request.identity)?,
+        })
     }
 }
 
@@ -40,7 +70,7 @@ impl Compiler for SemanticCompiler {
             handle,
             query,
             context,
-        } = inputs(request)?;
+        } = self.inputs(request)?;
         match compile(&handle, &query, &context, &options(request)).result {
             CompileResult::Plan(plan) => {
                 let document = plan_json(&plan).map_err(|_| CompileFailure::Internal)?;
@@ -76,6 +106,19 @@ impl Compiler for SemanticCompiler {
     }
 }
 
+impl Explainer for SemanticCompiler {
+    fn explain(&self, request: &CompileRequest<'_>) -> Result<CompilerDocument, CompileFailure> {
+        let inputs = self.inputs(request)?;
+        let options = options(request);
+        match explain(&inputs.handle, &inputs.query, &inputs.context, &options) {
+            CompileResult::Plan(explanation) => plan_json(&explanation)
+                .map(|text| CompilerDocument::new(text.into_bytes()))
+                .map_err(|_| CompileFailure::Internal),
+            CompileResult::Error(error) => Err(rejected(error)),
+        }
+    }
+}
+
 /// What Menura reads of a compile request.
 struct Inputs {
     /// The pinned model, loaded with the catalog of the pinned publication.
@@ -86,25 +129,8 @@ struct Inputs {
     context: Vec<u8>,
 }
 
-/// The inputs of `request` (REC-6.1, REC-6.2).
-fn inputs(request: &CompileRequest<'_>) -> Result<Inputs, CompileFailure> {
-    let catalog = request.publication.catalog();
-    let handle = load(
-        request.model.content(),
-        catalog.schema(),
-        Some(catalog.state()),
-        &LoadOptions::default(),
-    )
-    .map_err(|_| CompileFailure::Internal)?;
-    Ok(Inputs {
-        handle,
-        query: documents::query(request)?,
-        context: documents::security_context(request.identity)?,
-    })
-}
-
 /// The compile error `error` of Menura, with every diagnostic in its order (REC-6.4).
-fn rejected(error: CompileErrorDocument) -> CompileFailure {
+pub(crate) fn rejected(error: CompileErrorDocument) -> CompileFailure {
     CompileFailure::Rejected {
         diagnostics: error.errors.into_iter().map(diagnostic).collect(),
         warnings: error
