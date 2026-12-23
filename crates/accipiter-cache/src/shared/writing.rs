@@ -3,7 +3,9 @@
 
 use std::sync::Arc;
 
-use accipiter_ports::{CacheMark, CachedResult, DataVersions, ObjectKey, ResultKey, StoreError};
+use accipiter_ports::{
+    CacheMark, CachedResult, DataVersions, ObjectKey, ResultKey, StoreError, StoreRoom,
+};
 use tokio::runtime::Handle;
 use tokio::sync::OwnedSemaphorePermit;
 
@@ -32,6 +34,8 @@ struct Pending {
     clear: Clear,
     result: Arc<CachedResult>,
     ticket: Ticket,
+    /// Its room in the work place.
+    room: Box<dyn StoreRoom>,
     /// The memory of the object.
     memory: Reservation,
     permit: OwnedSemaphorePermit,
@@ -62,21 +66,21 @@ impl SharedTier {
         let Some(ticket) = self.breaker.admit_write() else {
             return Ok(None);
         };
-        // The work place keeps its room for the closed sessions (CCH-5.4b).
-        if self.store.is_near_full() {
-            return Err(Discarded::NoRoom);
-        }
         let permit = Arc::clone(&self.writes).try_acquire_owned();
         let permit = permit.map_err(|_| Discarded::Pending)?;
         let metadata = Metadata::of(&finished.result, finished.versions, finished.mark);
         let clear = Clear::new(finished.key, &metadata, finished.stream);
         let clear = clear.ok_or(Discarded::TooLarge)?;
-        let memory = self.memory.reserve(length(clear.size()));
+        let size = length(clear.size());
+        // The work place keeps its room for the closed sessions (CCH-5.4b).
+        let room = self.store.admit(size).ok_or(Discarded::NoRoom)?;
+        let memory = self.memory.reserve(size);
         Ok(Some(Pending {
             name,
             clear,
             result: finished.result,
             ticket,
+            room,
             memory: memory.ok_or(Discarded::NoRoom)?,
             permit,
         }))
@@ -90,6 +94,7 @@ impl SharedTier {
             clear,
             result,
             ticket,
+            room,
             memory,
             permit,
         } = pending;
@@ -103,7 +108,7 @@ impl SharedTier {
             tracing::warn!("an entry of the shared cache could not be encrypted");
             return;
         };
-        match self.store.create(&name, object).await {
+        match self.store.create_in(room, &name, object).await {
             Ok(_) => ticket.answered(),
             Err(StoreError::Full) => metrics::discarded(Tier::Shared, Discarded::NoRoom),
             Err(StoreError::Unavailable) => {

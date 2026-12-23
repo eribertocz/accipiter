@@ -37,6 +37,12 @@ pub trait ObjectContent: Send {
     fn next_part(&mut self) -> PortFuture<'_, Result<Option<Vec<u8>>, StoreError>>;
 }
 
+/// The room of one object in the place, taken before its writing. Dropping it gives the room back.
+pub trait StoreRoom: Send {
+    /// The object was written: its room is taken for good.
+    fn keep(self: Box<Self>);
+}
+
 /// The work place, for the entries of the cache. No wait of it holds the thread that asks.
 pub trait SharedStore: Send + Sync {
     /// Begins to read the object at `key`, or `None` when there is none.
@@ -57,6 +63,23 @@ pub trait SharedStore: Send + Sync {
     /// [`StoreError::Unavailable`] when the place cannot be reached.
     fn create<'a>(
         &'a self,
+        key: &'a ObjectKey,
+        bytes: Vec<u8>,
+    ) -> PortFuture<'a, Result<bool, StoreError>>;
+
+    /// Takes the room of an entry of `bytes` bytes, or `None` when the place, with everything that
+    /// is being written there, would then hold more than 80 % of its cap: the rest is for the
+    /// closed sessions (CCH-5.4b, OPS-2.6).
+    fn admit(&self, bytes: u64) -> Option<Box<dyn StoreRoom>>;
+
+    /// As [`Self::create`], in `room`, which [`Self::admit`] gave for the size of `bytes`.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Unavailable`] when the place cannot be reached.
+    fn create_in<'a>(
+        &'a self,
+        room: Box<dyn StoreRoom>,
         key: &'a ObjectKey,
         bytes: Vec<u8>,
     ) -> PortFuture<'a, Result<bool, StoreError>>;
@@ -83,9 +106,6 @@ pub trait SharedStore: Send + Sync {
         &'a self,
         folders: &'a [ObjectKey],
     ) -> PortFuture<'a, Result<Vec<DatedEntry>, StoreError>>;
-
-    /// Whether the place holds 80 % of its cap or more (CCH-5.4b, OPS-2.6).
-    fn is_near_full(&self) -> bool;
 }
 
 impl<T: SharedStore + ?Sized> SharedStore for &T {
@@ -104,6 +124,19 @@ impl<T: SharedStore + ?Sized> SharedStore for &T {
         (**self).create(key, bytes)
     }
 
+    fn admit(&self, bytes: u64) -> Option<Box<dyn StoreRoom>> {
+        (**self).admit(bytes)
+    }
+
+    fn create_in<'a>(
+        &'a self,
+        room: Box<dyn StoreRoom>,
+        key: &'a ObjectKey,
+        bytes: Vec<u8>,
+    ) -> PortFuture<'a, Result<bool, StoreError>> {
+        (**self).create_in(room, key, bytes)
+    }
+
     fn remove<'a>(
         &'a self,
         key: &'a ObjectKey,
@@ -117,9 +150,5 @@ impl<T: SharedStore + ?Sized> SharedStore for &T {
         folders: &'a [ObjectKey],
     ) -> PortFuture<'a, Result<Vec<DatedEntry>, StoreError>> {
         (**self).recount(folders)
-    }
-
-    fn is_near_full(&self) -> bool {
-        (**self).is_near_full()
     }
 }

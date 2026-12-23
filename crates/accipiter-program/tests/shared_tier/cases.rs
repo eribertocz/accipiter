@@ -120,7 +120,10 @@ pub async fn a_store_that_is_down_or_slow_is_a_miss(installation: &Installation)
     };
     for (slowness, limit) in [(down, 900), (slow(1_000, 0), 900), (slow(0, 9_000), 5_000)] {
         installation.stores[1].set(slowness);
-        let replica = installation.replica(Replica::number(1));
+        let replica = installation.replica(Replica {
+            lookup: 50,
+            ..Replica::number(1)
+        });
         misses_within(&replica, "abc", limit).await;
         assert_eq!(replica.bytes(), 0);
     }
@@ -133,7 +136,10 @@ pub async fn a_store_that_is_down_is_left_alone(installation: &Installation) {
     store(&installation.replica(Replica::number(0)), "abc", 1_000);
     installation.wait_for(1).await;
     let opened = || slowed.opened.load(Ordering::SeqCst);
-    let replica = installation.replica(Replica::number(1));
+    let replica = installation.replica(Replica {
+        lookup: 200,
+        ..Replica::number(1)
+    });
     let slow = Slowness {
         begins_after: Duration::from_secs(1),
         ..Slowness::default()

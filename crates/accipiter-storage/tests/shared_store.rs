@@ -150,10 +150,10 @@ fn cch_5_4b_a_recount_sees_what_others_wrote_and_removed() {
             .create(&key("cache/t/1/f/b"), vec![0; 399])
             .await
             .unwrap();
-        assert!(!store.is_near_full());
+        assert!(!work.fill().is_near_full());
         fs::write(path.join("cache/t/1/f/c"), [0]).unwrap();
         let listed = store.recount(&[key("cache")]).await.unwrap();
-        assert!(store.is_near_full(), "800 of 1000");
+        assert!(work.fill().is_near_full(), "800 of 1000");
         let mut found: Vec<_> = listed.iter().map(|e| (e.key.as_str(), e.size)).collect();
         found.sort_unstable();
         assert_eq!(
@@ -172,7 +172,7 @@ fn cch_5_4b_a_recount_sees_what_others_wrote_and_removed() {
         fs::remove_file(path.join("cache/t/1/f/b")).unwrap();
         assert_eq!(store.recount(&[]).await.unwrap(), []);
         assert_eq!(work.fill().used_bytes, 401);
-        assert!(!store.is_near_full());
+        assert!(!work.fill().is_near_full());
     });
 }
 
@@ -184,6 +184,28 @@ fn cch_5_4b_a_full_place_refuses_an_entry_and_writes_nothing() {
         let refused = store.create(&key("cache/t/1/f/a"), vec![0; 101]).await;
         assert_eq!(refused, Err(StoreError::Full));
         assert_eq!(read(store, "cache/t/1/f/a").await, Ok(None));
+    });
+}
+
+#[test]
+fn cch_5_4b_entries_leave_the_closed_sessions_their_room() {
+    block_on(async {
+        let (_, places) = local_places(1_000).await;
+        let work = places.work();
+        let store: &dyn SharedStore = work;
+        let rooms: Vec<_> = (0..10).filter_map(|_| store.admit(300)).collect();
+        assert_eq!(rooms.len(), 2, "600 of 1000, and 900 would pass 800");
+        for (number, room) in rooms.into_iter().enumerate() {
+            let entry = key(&format!("cache/t/1/f/{number}"));
+            assert_eq!(store.create_in(room, &entry, vec![0; 300]).await, Ok(true));
+        }
+        let again = store.admit(200).unwrap();
+        let first = key("cache/t/1/f/0");
+        let written = store.create_in(again, &first, vec![0; 200]).await;
+        assert_eq!(written, Ok(false));
+        assert_eq!(work.fill().used_bytes, 600, "its room was given back");
+        let closed = ObjectStore::create(work, &key("closed-sessions/a"), vec![0; 400]).await;
+        assert!(closed.is_ok());
     });
 }
 

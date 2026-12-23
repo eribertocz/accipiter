@@ -137,6 +137,6 @@ pub use session::{
 };
 pub use storage::{
     ConditionalWrite, DatedEntry, DurableExpiryStore, ObjectContent, ObjectEntry, ObjectForm,
-    ObjectKey, ObjectStore, OpenedObject, ReadOnlyStore, SharedStore, StoreError, StoredObject,
-    Version, WorkStore,
+    ObjectKey, ObjectStore, OpenedObject, ReadOnlyStore, SharedStore, StoreError, StoreRoom,
+    StoredObject, Version, WorkStore,
 };

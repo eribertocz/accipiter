@@ -6,7 +6,9 @@
 //! replica writes or deletes is counted when the place is opened again, or when the whole place is
 //! listed again ([`Cap::recount`]), as the replicas do with the work place (CCH-5.4b).
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use accipiter_ports::StoreRoom;
 
 /// The share of the cap at which `storage_near_full` is raised: 80 % (OPS-2.6).
 const NEAR_FULL_NUMERATOR: u128 = 4;
@@ -53,7 +55,7 @@ impl Fill {
 #[derive(Debug)]
 pub(super) struct Cap {
     max_bytes: MaxBytes,
-    count: Mutex<Count>,
+    count: Arc<Mutex<Count>>,
 }
 
 /// What a place counts.
@@ -81,10 +83,10 @@ impl Cap {
     pub(super) fn new(max_bytes: MaxBytes, used_bytes: u64) -> Self {
         Self {
             max_bytes,
-            count: Mutex::new(Count {
+            count: Arc::new(Mutex::new(Count {
                 stored: used_bytes,
                 ..Count::default()
-            }),
+            })),
         }
     }
 
@@ -99,7 +101,7 @@ impl Cap {
     /// when the place would then hold more than its cap. An empty object is never refused:
     /// a place above its cap, which other replicas filled, can still be claimed by the pass that
     /// lowers it (CCH-5.4).
-    pub(super) fn reserve(&self, bytes: u64, replaced_bytes: u64) -> Result<Reservation<'_>, Full> {
+    pub(super) fn reserve(&self, bytes: u64, replaced_bytes: u64) -> Result<Reservation, Full> {
         let mut count = self.lock();
         let after = count
             .used()
@@ -109,13 +111,27 @@ impl Cap {
         if bytes > 0 && after > self.max_bytes.bytes() {
             return Err(Full);
         }
+        Ok(self.reserved(&mut count, bytes, replaced_bytes))
+    }
+
+    /// Reserves `bytes` for a new entry of the cache, or `None` when the place would then hold
+    /// more than 80 % of its cap: it never takes the room of the others (CCH-5.4b).
+    pub(super) fn reserve_entry(&self, bytes: u64) -> Option<Reservation> {
+        let mut count = self.lock();
+        let after = count.used().checked_add(bytes)?;
+        let within = u128::from(after) * NEAR_FULL_DENOMINATOR
+            <= u128::from(self.max_bytes.bytes()) * NEAR_FULL_NUMERATOR;
+        within.then(|| self.reserved(&mut count, bytes, 0))
+    }
+
+    fn reserved(&self, count: &mut Count, bytes: u64, replaced_bytes: u64) -> Reservation {
         count.reserved = count.reserved.saturating_add(bytes);
-        Ok(Reservation {
-            cap: self,
+        Reservation {
+            count: Arc::clone(&self.count),
             bytes,
             replaced_bytes,
             kept: false,
-        })
+        }
     }
 
     /// Frees `bytes`, the size of a deleted object.
@@ -131,9 +147,13 @@ impl Cap {
         Recount { cap: self }
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Count> {
-        self.count.lock().unwrap_or_else(PoisonError::into_inner)
+    fn lock(&self) -> MutexGuard<'_, Count> {
+        lock(&self.count)
     }
+}
+
+fn lock(count: &Mutex<Count>) -> MutexGuard<'_, Count> {
+    count.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// A listing of the whole place in progress.
@@ -160,18 +180,18 @@ impl Drop for Recount<'_> {
 
 /// Bytes reserved for one write. Dropped without [`Reservation::keep`], it gives them back.
 #[derive(Debug)]
-pub(super) struct Reservation<'cap> {
-    cap: &'cap Cap,
+pub(super) struct Reservation {
+    count: Arc<Mutex<Count>>,
     bytes: u64,
     replaced_bytes: u64,
     kept: bool,
 }
 
-impl Reservation<'_> {
+impl Reservation {
     /// The write succeeded: the bytes of the replaced object are freed.
     pub(super) fn keep(mut self) {
         self.kept = true;
-        let mut count = self.cap.lock();
+        let mut count = lock(&self.count);
         count.reserved = count.reserved.saturating_sub(self.bytes);
         count.stored = count
             .stored
@@ -183,10 +203,16 @@ impl Reservation<'_> {
     }
 }
 
-impl Drop for Reservation<'_> {
+impl StoreRoom for Reservation {
+    fn keep(self: Box<Self>) {
+        Self::keep(*self);
+    }
+}
+
+impl Drop for Reservation {
     fn drop(&mut self) {
         if !self.kept {
-            let mut count = self.cap.lock();
+            let mut count = lock(&self.count);
             count.reserved = count.reserved.saturating_sub(self.bytes);
         }
     }
@@ -223,6 +249,22 @@ mod tests {
             "the claim of the pass that makes room"
         );
         assert_eq!(full.reserve(1, 0).unwrap_err(), Full);
+    }
+
+    #[test]
+    fn cch_5_4b_an_entry_and_those_in_course_stay_within_80_percent() {
+        let cap = cap(1_000, 0);
+        let first = cap.reserve_entry(500).unwrap();
+        assert!(cap.reserve_entry(301).is_none(), "with that in course");
+        let second = cap.reserve_entry(300).unwrap();
+        first.keep();
+        assert!(cap.reserve_entry(1).is_none());
+        assert!(
+            cap.reserve(200, 0).is_ok(),
+            "the room of the closed sessions"
+        );
+        drop(second);
+        assert!(cap.reserve_entry(300).is_some(), "given back");
     }
 
     #[test]

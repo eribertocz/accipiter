@@ -111,6 +111,18 @@ impl Place {
         Ok(outcome)
     }
 
+    /// Writes `bytes` at `key` of `bucket`, the store of this place, only if no object is there;
+    /// the caller counts them.
+    pub(super) async fn create_in_bucket(
+        &self,
+        bucket: &S3Bucket,
+        key: &ObjectKey,
+        bytes: Vec<u8>,
+    ) -> Result<ConditionalWrite, StorageError> {
+        self.put_s3(bucket, key, bytes, WriteMode::OnlyIfAbsent)
+            .await
+    }
+
     async fn put_s3(
         &self,
         bucket: &S3Bucket,

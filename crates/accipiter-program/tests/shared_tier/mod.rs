@@ -4,6 +4,8 @@
 //! The place really stores, lists and removes; how long it takes, and whether it answers, is what
 //! a test says, because a real store is not slow when a test asks.
 
+#![allow(dead_code, reason = "each test file uses a part of the helpers")]
+
 pub mod cases;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -14,9 +16,9 @@ use accipiter_cache::{CacheKey, CacheSizes, ReplicaCache, SharedParts, SharedSet
 use accipiter_ports::{
     ByteSize, CacheMonitor, CachePartition, DataVersion, DatedEntry, ObjectContent, ObjectKey,
     OpenedObject, PortFuture, ResultCache, ResultFacts, ResultKey, SharedStore, StoreError,
-    SystemRandomness, TestClock, UtcTimestamp,
+    StoreRoom, SystemRandomness, TestClock, UtcTimestamp,
 };
-use accipiter_storage::places::{Places, WorkPlace};
+use accipiter_storage::places::{ObjectPlace as _, Places, WorkPlace};
 use arrow::array::{Int64Array, RecordBatch};
 use arrow::datatypes::{DataType, Field, Schema};
 
@@ -39,6 +41,11 @@ pub struct Slowed {
 impl Slowed {
     pub fn set(&self, slowness: Slowness) {
         *self.slowness.lock().unwrap() = slowness;
+    }
+
+    /// Whether this replica believes that the place holds 80 % of its cap.
+    pub fn is_near_full(&self) -> bool {
+        self.work.fill().is_near_full()
     }
 
     async fn begin(&self) -> Result<Duration, StoreError> {
@@ -92,6 +99,22 @@ impl SharedStore for Slowed {
         })
     }
 
+    fn admit(&self, bytes: u64) -> Option<Box<dyn StoreRoom>> {
+        self.work.admit(bytes)
+    }
+
+    fn create_in<'a>(
+        &'a self,
+        room: Box<dyn StoreRoom>,
+        key: &'a ObjectKey,
+        bytes: Vec<u8>,
+    ) -> PortFuture<'a, Result<bool, StoreError>> {
+        Box::pin(async {
+            self.begin().await?;
+            self.work.create_in(room, key, bytes).await
+        })
+    }
+
     fn remove<'a>(
         &'a self,
         key: &'a ObjectKey,
@@ -106,10 +129,6 @@ impl SharedStore for Slowed {
         folders: &'a [ObjectKey],
     ) -> PortFuture<'a, Result<Vec<DatedEntry>, StoreError>> {
         self.work.recount(folders)
-    }
-
-    fn is_near_full(&self) -> bool {
-        self.work.is_near_full()
     }
 }
 
@@ -145,6 +164,9 @@ pub struct Replica {
     pub encryption: u8,
     pub max_bytes: u64,
     pub max_entries: u64,
+    /// How many milliseconds it waits for the store to begin to answer. Long unless a case is
+    /// about it: a loaded machine is not a store that fails.
+    pub lookup: u64,
 }
 
 impl Replica {
@@ -154,6 +176,7 @@ impl Replica {
             encryption: 1,
             max_bytes: 1 << 30,
             max_entries: 100_000,
+            lookup: 1_000,
         }
     }
 }
@@ -195,7 +218,7 @@ impl Installation {
         let settings = SharedSettings {
             max_bytes: ByteSize::new(replica.max_bytes),
             max_entries: replica.max_entries,
-            lookup_timeout: Duration::from_millis(50),
+            lookup_timeout: Duration::from_millis(replica.lookup),
             read_timeout: Duration::from_secs(2),
         };
         let parts = SharedParts {

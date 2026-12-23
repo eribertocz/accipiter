@@ -204,9 +204,9 @@ writing it takes memory of `cache.memory.max_bytes`.
 
 Every ten minutes one of the replicas lists the tier and removes the oldest results until 90 % of
 `max_bytes` and of `max_entries` remain; between two passes the tier may take more (CCH-5.4). Over
-100 000 results that is about a hundred requests to list and one for each result removed. While
-the work place holds 80 % of its own maximum, no result is written, so that closed sessions keep
-their room (CCH-5.4b). The credentials of the work place need to read, write, list and delete.
+100 000 results that is about a hundred requests to list and one for each result removed. A
+result that would take the work place over 80 % of its own maximum is not written, so that closed
+sessions keep their room (CCH-5.4b). The credentials of the work place need to read, write, list and delete.
 
 With or without the section, identical requests that arrive at once on one replica share one
 execution (REC-9). To share it, a replica holds the result of each execution, of at most 64 MiB,

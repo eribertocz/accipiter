@@ -299,12 +299,12 @@ fn cch_5_4b_no_entry_is_written_while_the_work_place_is_nearly_full() {
         let events = Events::default();
         let _guard = tracing::subscriber::set_default(events.clone());
         let installation = Installation::new();
-        installation.store.set_near_full(true);
+        installation.store.leave_room(100);
         installation.stored("abc", 10).await;
         assert_eq!(installation.store.names(), Vec::<String>::new());
         let discarded = "accipiter_cache_discarded_total";
         assert_eq!(events.sum(discarded, Some("shared"), Some("no_room")), 1);
-        installation.store.set_near_full(false);
+        installation.store.leave_room(1 << 20);
         installation.stored("abc", 10).await;
         assert_eq!(installation.store.names().len(), 1);
     });
@@ -345,5 +345,34 @@ fn cch_2_3_an_entry_of_the_greatest_size_goes_and_comes_back() {
         settle().await;
         let reader = installation.replica_of(large);
         assert_eq!(found(&reader, "k").await.unwrap(), stored);
+    });
+}
+
+#[test]
+fn cch_5_4b_the_writes_in_course_count_in_the_room_of_the_work_place() {
+    run(async {
+        let installation = Installation::new();
+        installation.stored("k", 5).await;
+        let size = installation
+            .store
+            .get(&installation.only_name())
+            .unwrap()
+            .len();
+        installation.store.empty();
+        installation.store.behave(Behavior {
+            begins_after: Duration::from_millis(500),
+            ..Behavior::default()
+        });
+        installation
+            .store
+            .leave_room(u64::try_from(size).unwrap() * 2);
+        let replica = installation.replica();
+        for number in 0..6 {
+            let batches = [batch(0, 5), batch(5, 7)];
+            let sales = versions(&[("secret.table", "secret-token")]);
+            store(&replica, &key(&format!("{number}")), sales, &batches).unwrap();
+        }
+        settle().await;
+        assert_eq!(installation.store.names().len(), 2);
     });
 }

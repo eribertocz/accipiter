@@ -22,7 +22,7 @@ pub use error::StoreError;
 pub use form::ObjectForm;
 pub use key::ObjectKey;
 pub use object::{ConditionalWrite, ObjectEntry, StoredObject, Version};
-pub use shared::{DatedEntry, ObjectContent, OpenedObject, SharedStore};
+pub use shared::{DatedEntry, ObjectContent, OpenedObject, SharedStore, StoreRoom};
 
 /// A place of objects, as a component uses it.
 pub trait ObjectStore: Send + Sync {

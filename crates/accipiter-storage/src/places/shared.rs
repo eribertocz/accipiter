@@ -9,10 +9,9 @@ use std::sync::Arc;
 
 use accipiter_ports::{
     ConditionalWrite, DatedEntry, ObjectContent, ObjectKey, OpenedObject, PortFuture, SharedStore,
-    StoreError,
+    StoreError, StoreRoom,
 };
 
-use super::interface::ObjectPlace;
 use super::local::{LocalDirectory, LocalWrite, is_own};
 use super::place::Store;
 use super::store::store_error;
@@ -58,18 +57,39 @@ impl SharedStore for WorkPlace {
         bytes: Vec<u8>,
     ) -> PortFuture<'a, Result<bool, StoreError>> {
         Box::pin(async move {
-            let place = self.place();
-            let Store::Local(directory) = &place.store else {
-                let written = ObjectPlace::create(place, key, bytes).await;
-                let written = written.map_err(|error| store_error(&error))?;
-                return Ok(matches!(written, ConditionalWrite::Written(_)));
-            };
             let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-            let reservation = place.cap.reserve(size, 0).map_err(|_| StoreError::Full)?;
-            let (directory, key) = (Arc::clone(directory), key.clone());
-            let written = blocking(move || create_file(&directory, &key, &bytes)).await?;
+            let reservation = self.place().cap.reserve(size, 0);
+            let room = reservation.map_err(|_| StoreError::Full)?;
+            self.create_in(Box::new(room), key, bytes).await
+        })
+    }
+
+    fn admit(&self, bytes: u64) -> Option<Box<dyn StoreRoom>> {
+        let room = self.place().cap.reserve_entry(bytes)?;
+        Some(Box::new(room))
+    }
+
+    fn create_in<'a>(
+        &'a self,
+        room: Box<dyn StoreRoom>,
+        key: &'a ObjectKey,
+        bytes: Vec<u8>,
+    ) -> PortFuture<'a, Result<bool, StoreError>> {
+        Box::pin(async move {
+            let place = self.place();
+            let written = match &place.store {
+                Store::S3(bucket) => {
+                    let written = place.create_in_bucket(bucket, key, bytes).await;
+                    let written = written.map_err(|error| store_error(&error))?;
+                    matches!(written, ConditionalWrite::Written(_))
+                }
+                Store::Local(directory) => {
+                    let (directory, key) = (Arc::clone(directory), key.clone());
+                    blocking(move || create_file(&directory, &key, &bytes)).await?
+                }
+            };
             if written {
-                reservation.keep();
+                room.keep();
             }
             Ok(written)
         })
@@ -124,10 +144,6 @@ impl SharedStore for WorkPlace {
             recount.ended(listing.total);
             Ok(listing.entries)
         })
-    }
-
-    fn is_near_full(&self) -> bool {
-        self.fill().is_near_full()
     }
 }
 

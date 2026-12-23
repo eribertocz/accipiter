@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use accipiter_ports::{
     Clock, DatedEntry, ObjectContent, ObjectKey, OpenedObject, PortFuture, SharedStore, StoreError,
-    TestClock, UtcTimestamp,
+    StoreRoom, TestClock, UtcTimestamp,
 };
 
 /// How the store answers.
@@ -33,7 +33,8 @@ pub struct MemoryStore {
     clock: Arc<TestClock>,
     objects: Mutex<Objects>,
     behavior: Mutex<Behavior>,
-    near_full: AtomicBool,
+    /// The bytes that entries may still take, those being written included.
+    room: Arc<Mutex<u64>>,
     refuses_removals: AtomicBool,
     refuses_listings: AtomicBool,
     refuses_results: AtomicBool,
@@ -53,7 +54,7 @@ impl MemoryStore {
             clock,
             objects: Mutex::default(),
             behavior: Mutex::default(),
-            near_full: AtomicBool::new(false),
+            room: Arc::new(Mutex::new(u64::MAX)),
             refuses_removals: AtomicBool::new(false),
             refuses_listings: AtomicBool::new(false),
             refuses_results: AtomicBool::new(false),
@@ -70,8 +71,9 @@ impl MemoryStore {
         *self.behavior.lock().unwrap() = behavior;
     }
 
-    pub fn set_near_full(&self, near_full: bool) {
-        self.near_full.store(near_full, Ordering::SeqCst);
+    /// Leaves room for entries of `bytes` bytes from now on.
+    pub fn leave_room(&self, bytes: u64) {
+        *self.room.lock().unwrap() = bytes;
     }
 
     /// Fails every removal from now on, if `refuse`.
@@ -151,6 +153,24 @@ impl ObjectContent for Content {
     }
 }
 
+/// The room of one entry, given back unless it was kept.
+struct Room {
+    left: Arc<Mutex<u64>>,
+    bytes: u64,
+}
+
+impl StoreRoom for Room {
+    fn keep(mut self: Box<Self>) {
+        self.bytes = 0;
+    }
+}
+
+impl Drop for Room {
+    fn drop(&mut self) {
+        *self.left.lock().unwrap() += self.bytes;
+    }
+}
+
 impl SharedStore for MemoryStore {
     fn open<'a>(
         &'a self,
@@ -193,6 +213,28 @@ impl SharedStore for MemoryStore {
             }
             self.put(key.as_str(), bytes);
             Ok(true)
+        })
+    }
+
+    fn admit(&self, bytes: u64) -> Option<Box<dyn StoreRoom>> {
+        let mut room = self.room.lock().unwrap();
+        *room = room.checked_sub(bytes)?;
+        let left = Arc::clone(&self.room);
+        Some(Box::new(Room { left, bytes }))
+    }
+
+    fn create_in<'a>(
+        &'a self,
+        room: Box<dyn StoreRoom>,
+        key: &'a ObjectKey,
+        bytes: Vec<u8>,
+    ) -> PortFuture<'a, Result<bool, StoreError>> {
+        Box::pin(async move {
+            let written = self.create(key, bytes).await?;
+            if written {
+                room.keep();
+            }
+            Ok(written)
         })
     }
 
@@ -241,9 +283,5 @@ impl SharedStore for MemoryStore {
                 .filter(|entry| folders.iter().any(|folder| entry.key.is_under(folder)))
                 .collect())
         })
-    }
-
-    fn is_near_full(&self) -> bool {
-        self.near_full.load(Ordering::SeqCst)
     }
 }
