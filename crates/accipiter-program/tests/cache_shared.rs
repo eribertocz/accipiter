@@ -100,6 +100,26 @@ fn cch_4_3_an_altered_entry_gives_no_data_and_the_answer_is_that_of_the_executio
 }
 
 #[test]
+fn cch_1_2_two_users_of_different_rows_do_not_share_an_entry() {
+    let Some(([first, second], north, _, work)) = two("cache-shared-users") else {
+        return;
+    };
+    let south = second.token("reader-2", &READER, "SOUTH");
+    let of_north = ask(&first, &north, QUERY, "json");
+    entry(work);
+    let of_south = ask(&second, &south, QUERY, "json");
+    assert_eq!(receipt(&second, &south, &of_south)["cache"], false);
+    assert_ne!(of_north.json()["rows"], of_south.json()["rows"]);
+    let entries = entries(work, 2);
+    assert_ne!(entries[0].key, entries[1].key);
+    for (replica, token, executed) in [(&second, &north, &of_north), (&first, &south, &of_south)] {
+        let found = ask(replica, token, QUERY, "json");
+        assert_eq!(receipt(replica, token, &found)["cache"], true);
+        assert_eq!(found.json()["rows"], executed.json()["rows"]);
+    }
+}
+
+#[test]
 fn cch_3_3_a_result_with_no_rows_is_found_by_the_second_replica() {
     let Some(([first, second], token, _, work)) = two("cache-shared-empty") else {
         return;
