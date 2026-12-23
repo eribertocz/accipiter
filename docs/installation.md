@@ -146,6 +146,19 @@ What it declares:
   holds the identity in clear (OPS-2.14, OPS-2.14a). A configuration without it is invalid.
 - **Mergus.** Where the catalog of published data is read, and from which environment (ADM-2.9).
 
+The discover functions work without any key. From 0.7.0 the optional section `[discover]` changes
+their limits (DIS-1.9); these are the defaults, and a value out of its range stops the start:
+
+```toml
+[discover]
+search_max_chars = 200                # 1 to 1000: characters of a search
+search_page_size = 50                 # 1 to 500: results of a page
+values_max = 1000                     # 1 to 10000: values of a field in one answer
+value_search_max_distinct = 10000     # 1 to 100000: different values of a field searched by value
+value_search_max_matches = 20         # 1 to 100: values found in one field
+value_search_fields = []              # the fields searched by value, as the catalog writes them
+```
+
 ### Protecting the seals: a copy and time stamps
 
 Two optional sections make the seals of the audit log harder to rewrite unseen.
