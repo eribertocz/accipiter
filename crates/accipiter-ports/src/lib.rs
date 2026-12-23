@@ -15,7 +15,8 @@
 //! executors, the receipt component and the audit log; and the kept receipts
 //! (RCP-5.1, API-4.2), and the statuses of the requests with their cancellation marks (API-6), and
 //! the dependencies whose availability `/readyz` reports (API-9.2); and what the compiler says of
-//! a model or of a question without executing anything (DIS-1.1, DIS-8.1a).
+//! a model or of a question without executing anything (DIS-1.1, DIS-8.1a), and the
+//! catalog of a user made of it (DIS-2, DIS-3, DIS-8.2).
 //!
 //! A request identifier comes from the injected clock and randomness, so the same clock and the
 //! same randomness give the same identifier (REC-3.1, ENG-4.1):
@@ -33,6 +34,7 @@
 
 mod audit;
 mod cancellation;
+mod catalog;
 mod clock;
 mod compilation;
 mod description;
@@ -66,6 +68,10 @@ pub use audit::{
     parse_instant,
 };
 pub use cancellation::Cancellation;
+pub use catalog::{
+    CatalogKey, CatalogPage, CatalogPageRequest, CatalogRefusal, CatalogView, Catalogs,
+    KnownVersions, UserCatalog,
+};
 pub use clock::{Clock, MonotonicInstant, SystemClock, TestClock, UtcTimestamp};
 pub use compilation::{
     ColumnMeaning, CompileDiagnostic, CompileFailure, CompileRequest, CompiledPlan, Compiler,
