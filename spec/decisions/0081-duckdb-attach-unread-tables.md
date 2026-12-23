@@ -1,6 +1,6 @@
 # 0081 — Tables a DuckDB request scans without reading columns
 
-**Decided by:** Specification author (technical decision, FLU-11.1). **Date:** 2026-12-06. **Status:** accepted.
+**Decided by:** Specification author (technical decision, FLU-11.1). **Date:** 2026-12-06. **Status:** accepted; changed by decision 0126 (0.6.0).
 
 ## Context
 
