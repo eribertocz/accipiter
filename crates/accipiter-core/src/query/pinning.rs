@@ -124,11 +124,24 @@ pub(super) async fn active_model(
     components: &DataComponents,
     request_id: RequestId,
 ) -> Result<ActiveModel, Box<ErrorDocument>> {
-    let refused = |code| Box::new(failures::code(code, request_id));
+    model_offered(components, request_id)
+        .await?
+        .ok_or_else(|| Box::new(failures::code(ErrorCode::RecNoActiveModel, request_id)))
+}
+
+/// The active model now, if there is one.
+///
+/// # Errors
+///
+/// The code of the registry when it cannot be read.
+pub(super) async fn model_offered(
+    components: &DataComponents,
+    request_id: RequestId,
+) -> Result<Option<ActiveModel>, Box<ErrorDocument>> {
     match components.models.active_model().await {
-        Ok(ActiveModelState::Active(model)) => Ok(model),
-        Ok(ActiveModelState::None) => Err(refused(ErrorCode::RecNoActiveModel)),
-        Err(error) => Err(refused(error.code())),
+        Ok(ActiveModelState::Active(model)) => Ok(Some(model)),
+        Ok(ActiveModelState::None) => Ok(None),
+        Err(error) => Err(Box::new(failures::code(error.code(), request_id))),
     }
 }
 

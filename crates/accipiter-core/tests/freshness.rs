@@ -8,7 +8,7 @@ mod query_support;
 use accipiter_contracts::SessionTicket;
 use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::error::ErrorDocument;
-use accipiter_core::{DiscoverAsked, Freshness};
+use accipiter_core::{DiscoverChecked, DiscoverFunction, Freshness};
 use accipiter_ports::{ActiveModelState, AuditEvent, PublicationState, Status, UtcTimestamp};
 use query_support::{Harness, MANIFEST, PINNED_MANIFEST, RECEIVED_AT, identity};
 
@@ -16,12 +16,17 @@ const TICKET: &str = "eyJhbGciOiJFZERTQSJ9.e30.c2lnbmF0dXJl";
 
 fn run(harness: &Harness, ticket: Option<&SessionTicket>) -> Result<Freshness, Box<ErrorDocument>> {
     let request_id = harness.path.first_stages().start().unwrap();
-    let received = harness
-        .path
-        .received_discover(request_id, Door::Api, "freshness");
-    let asked = DiscoverAsked { ticket, body: None };
+    let received =
+        harness
+            .path
+            .received_discover(request_id, Door::Api, DiscoverFunction::new("freshness"));
     let caller = identity();
-    let answer = harness.path.freshness(&received, &caller, asked);
+    let answer = harness.path.freshness(&received, &caller, || {
+        Ok(DiscoverChecked {
+            ticket: ticket.cloned(),
+            request: (),
+        })
+    });
     harness.runtime.block_on(answer)
 }
 

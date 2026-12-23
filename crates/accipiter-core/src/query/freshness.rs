@@ -6,7 +6,7 @@ use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_ports::{DatasetFreshness, Identity, ManifestId, PublicationState};
 
 use super::description::describe;
-use super::{DiscoverAsked, DiscoverPin, DiscoverReceived, QueryPath, failures};
+use super::{DiscoverChecked, DiscoverPin, DiscoverReceived, QueryPath, failures};
 
 /// The answer of freshness (DIS-6.1a).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,7 +20,7 @@ pub struct Freshness {
 
 impl QueryPath {
     /// The freshness, by the clock of Accipiter, of every dataset `identity` sees, for
-    /// `received`, which presents the ticket `asked` (DIS-6.1).
+    /// `received`, whose ticket `check` reads (DIS-6.1).
     ///
     /// # Errors
     ///
@@ -30,9 +30,9 @@ impl QueryPath {
         &self,
         received: &DiscoverReceived,
         identity: &Identity,
-        asked: DiscoverAsked<'_>,
+        check: impl FnOnce() -> Result<DiscoverChecked<()>, Box<ErrorDocument>>,
     ) -> Result<Freshness, Box<ErrorDocument>> {
-        self.discover(received, identity, asked, |pin| {
+        self.discover(received, identity, None, check, |pin, ()| {
             self.freshness_of(received, identity, pin)
         })
         .await
@@ -52,8 +52,9 @@ impl QueryPath {
             });
         };
         let components = &self.components;
+        let model = pin.active()?;
         let catalog = publication.catalog();
-        let description = describe(components, identity, &pin.model, catalog, request_id)
+        let description = describe(components, identity, model, catalog, request_id)
             .await
             .map_err(|refusal| refusal.document)?;
         let internal = || Box::new(failures::code(ErrorCode::Internal, request_id));
@@ -61,7 +62,7 @@ impl QueryPath {
         let discover = &components.discover;
         let sources = discover
             .sources
-            .sources(&pin.model, catalog)
+            .sources(model, catalog)
             .ok_or_else(internal)?;
         let now = components.clock.now_utc();
         let datasets = discover

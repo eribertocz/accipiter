@@ -23,7 +23,7 @@ use accipiter_ports::{
     SessionReply, Status,
 };
 
-use super::{QueryPath, Received, Stage, failures, records};
+use super::{QueryPath, Received, failures, records};
 use crate::{AuthenticationFailure, PresentedToken};
 
 /// A request to a session route, as a door received it (AUD-2.5).
@@ -89,29 +89,10 @@ impl QueryPath {
         identity: &Identity,
         scopes: &[Scope],
     ) -> Result<(), ScopeInsufficient> {
-        let stage = self.time(&received.received, Stage::Identify);
-        if scopes
-            .iter()
-            .any(|scope| identity.require_scope(*scope).is_ok())
-        {
-            return Ok(());
-        }
-        let checked = self.identity.require_scopes(
-            &received.request_id(),
-            identity,
-            scopes.get(..1).unwrap_or_default(),
-        );
-        drop(stage);
-        if let Err(refused) = checked {
-            self.record_session(
-                received,
-                Some(identity),
-                None,
-                Cow::Borrowed(refused.code()),
-            )
-            .await;
-        }
-        checked
+        self.require_one_scope(&received.received, identity, scopes, |status| {
+            session_end(received, Some(identity), None, status)
+        })
+        .await
     }
 
     /// Records the rejection of `received` with the error `document`, for a check the door

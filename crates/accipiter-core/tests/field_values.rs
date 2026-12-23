@@ -15,7 +15,7 @@ use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_contracts::documents::request::RequestForm;
 use accipiter_contracts::failure::AccipiterError;
 use accipiter_contracts::{RequestId, SessionTicket};
-use accipiter_core::{DiscoverAsked, DiscoverReceived, ResultItem};
+use accipiter_core::{DiscoverChecked, DiscoverFunction, DiscoverReceived, ResultItem};
 use accipiter_ports::{
     ActiveModelState, AuditEvent, CompileDiagnostic, CompileFailure, DescribeFailure, DiscoverEnd,
     ExecutionFailure, LimitRejection, PublicationState, RequestStart, Scope, Status, ValuesAsked,
@@ -49,7 +49,7 @@ fn received(harness: &Harness) -> DiscoverReceived {
     let request_id = harness.path.first_stages().start().unwrap();
     harness
         .path
-        .received_discover(request_id, Door::Api, "fieldValues")
+        .received_discover(request_id, Door::Api, DiscoverFunction::new("fieldValues"))
 }
 
 type Outcome = Result<Vec<ResultItem>, Box<ErrorDocument>>;
@@ -62,19 +62,18 @@ fn invalid(request_id: RequestId) -> Box<ErrorDocument> {
 /// Runs the values of `ZONES.NAME` with `ticket`; the body is not valid when `valid` is false.
 fn run(harness: &Harness, ticket: Option<&SessionTicket>, valid: bool) -> Outcome {
     let (received, body) = (received(harness), body());
-    let asked_with = DiscoverAsked {
-        ticket,
-        body: Some(&body),
-    };
     let request_id = received.request_id();
     let outcome = harness.runtime.block_on(async {
         let caller = identity();
         let stream = harness
             .path
-            .field_values(&received, &caller, asked_with, |settings| {
+            .field_values(&received, &caller, Some(&body), |settings| {
                 assert_eq!(settings.values_max, VALUES_MAX);
                 if valid {
-                    Ok(asked(settings.values_max))
+                    Ok(DiscoverChecked {
+                        ticket: ticket.cloned(),
+                        request: asked(settings.values_max),
+                    })
                 } else {
                     Err(invalid(request_id))
                 }
@@ -275,7 +274,7 @@ fn dis_5_2_without_either_scope_nothing_runs() {
         let required = [Scope::Discover, Scope::Query];
         let checked = harness
             .path
-            .require_discover_scopes(&received, &caller, &required);
+            .require_every_discover_scope(&received, &caller, &required);
         assert!(harness.runtime.block_on(checked).is_err(), "{held:?} alone");
     }
 }
