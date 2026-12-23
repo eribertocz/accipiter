@@ -84,6 +84,8 @@ pub struct SharedTier {
     flights: Mutex<HashMap<ResultKey, Flight>>,
     /// The entries that did not verify and could not be removed (CCH-4.3).
     unremoved: Unremoved,
+    /// The one opening that ends although nobody waits for it any more.
+    lingering: Arc<Semaphore>,
     /// The writes that may still be pending.
     writes: Arc<Semaphore>,
     passes: Passes,
@@ -112,6 +114,7 @@ impl SharedTier {
             engine_versions: parts.engine_versions,
             flights: Mutex::default(),
             unremoved: Unremoved::default(),
+            lingering: Arc::new(Semaphore::new(1)),
             writes: Arc::new(Semaphore::new(PENDING_WRITES)),
             passes: Passes::default(),
         }

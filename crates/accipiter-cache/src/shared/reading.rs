@@ -5,9 +5,10 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use accipiter_ports::{
-    CacheMark, CachedResult, GatheredBatch, MemoryHold, ObjectKey, ResultKey,
+    CacheMark, CachedResult, GatheredBatch, MemoryHold, ObjectKey, OpenedObject, ResultKey,
     StoreError,
 };
 use arrow::buffer::MutableBuffer;
@@ -21,6 +22,9 @@ use crate::budget::Reservation;
 use crate::gathering::{around, length, surroundings};
 use crate::memory::Entry;
 use crate::metrics::{self, Discarded, Tier};
+
+/// How long an opening that nobody waits for may take to end.
+const LINGER: Duration = Duration::from_secs(20);
 
 /// What a read ended with, once it ended.
 type Outcome = Option<Option<Arc<CachedResult>>>;
@@ -157,8 +161,7 @@ impl SharedTier {
     /// The object at `name`, or `None` when there is none, it is too large to be an entry or
     /// memory has no room for it.
     async fn fetch(&self, name: &ObjectKey) -> Result<Option<Fetched>, StoreError> {
-        let opened = timeout(self.settings.lookup_timeout, self.store.open(name)).await;
-        let Some(mut opened) = opened.map_err(|_| StoreError::Unavailable)?? else {
+        let Some(mut opened) = self.begin(name).await? else {
             return Ok(None);
         };
         if opened.size > object::max_object(self.max_entry) {
@@ -181,6 +184,32 @@ impl SharedTier {
             return Err(StoreError::Unavailable);
         }
         Ok(Some(Fetched { bytes, memory }))
+    }
+
+    /// Begins to read the object at `name`, within the wait of CCH-3.5.
+    ///
+    /// Leaving an opening closes its connection. A store that takes longer than the wait only to
+    /// connect would then never be found connected, and every read would begin again: the opening
+    /// ends by itself in the background, one at a time, and leaves its connection for the next.
+    async fn begin(&self, name: &ObjectKey) -> Result<Option<OpenedObject>, StoreError> {
+        let (store, name) = (Arc::clone(&self.store), name.clone());
+        let mut opening = Box::pin(async move { store.open(&name).await });
+        if let Ok(opened) = timeout(self.settings.lookup_timeout, &mut opening).await {
+            return opened;
+        }
+        if let Ok(alone) = Arc::clone(&self.lingering).try_acquire_owned() {
+            tokio::spawn(async move {
+                let _ended = timeout(LINGER, async move {
+                    if let Ok(Some(mut opened)) = opening.await {
+                        // A connection serves again once its response was read to the end.
+                        while let Ok(Some(_)) = opened.content.next_part().await {}
+                    }
+                })
+                .await;
+                drop(alone);
+            });
+        }
+        Err(StoreError::Unavailable)
     }
 
     /// Verifies the whole entry of `key` that was fetched and copies it to the memory tier.
