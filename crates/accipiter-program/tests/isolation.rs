@@ -274,8 +274,17 @@ fn dis_1_1_each_reader_sees_only_the_catalog_of_its_roles() {
     let absent = catalog_answers(&replica, &without, ["absent", "absent.absent", "absent"]);
     let part = hidden[0].json();
     assert_eq!(language(&hidden[0]).as_deref(), Some("und"));
-    assert_eq!(part["datasets"], json!([whole["datasets"][0]]));
+    // Over the whole catalog, in German, what is not translated says so; over this one, whose
+    // texts are all the original ones, nothing does (DIS-10.2a).
+    let original = |element: &mut Value| {
+        let language = element.as_object_mut().unwrap().remove("language");
+        assert_eq!(language, Some(json!("und")), "{element}");
+    };
+    let mut orders = whole["datasets"][0].clone();
+    original(&mut orders["fields"][2]);
+    assert_eq!(part["datasets"], json!([orders]));
     let mut amount = whole["metrics"][0].clone();
+    original(&mut amount);
     amount["reachable_datasets"] = part["metrics"][0]["reachable_datasets"].clone();
     assert_eq!(part["metrics"], json!([amount]));
     for (hidden, absent) in hidden.iter().zip(&absent) {
