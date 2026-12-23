@@ -14,7 +14,9 @@
 //! interfaces of the rest of the request path (REC-4): what stage 4 pins, the compiler, the
 //! executors, the receipt component and the audit log; and the kept receipts
 //! (RCP-5.1, API-4.2), and the statuses of the requests with their cancellation marks (API-6), and
-//! the dependencies whose availability `/readyz` reports (API-9.2).
+//! the dependencies whose availability `/readyz` reports (API-9.2). It also holds the limits of
+//! the discover functions (DIS-1.9) and what the component of the catalog computes for them
+//! (DIS-5, DIS-6).
 //!
 //! A request identifier comes from the injected clock and randomness, so the same clock and the
 //! same randomness give the same identifier (REC-3.1, ENG-4.1):
@@ -34,6 +36,7 @@ mod audit;
 mod cancellation;
 mod clock;
 mod compilation;
+mod discover;
 mod execution;
 mod identity;
 mod kept_receipts;
@@ -68,6 +71,10 @@ pub use clock::{Clock, MonotonicInstant, SystemClock, TestClock, UtcTimestamp};
 pub use compilation::{
     ColumnMeaning, CompileDiagnostic, CompileFailure, CompileRequest, CompiledPlan, Compiler,
     PlanDetail, PlanDocument, PlanFacts, PlanParameter, ResultColumn,
+};
+pub use discover::{
+    DatasetFreshness, DatasetFreshnesses, DatasetSources, DiscoverSettings, FreshnessStatus,
+    ValuesAsked, ValuesQuestions, ValuesRefusal,
 };
 pub use execution::{EngineDetail, Execution, ExecutionFailure, Executor};
 pub use identity::{

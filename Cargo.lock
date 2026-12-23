@@ -19,6 +19,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "accipiter-catalog"
+version = "0.6.0"
+dependencies = [
+ "accipiter-contracts",
+ "accipiter-ports",
+ "proptest",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "accipiter-conformance"
 version = "0.6.0"
 dependencies = [
