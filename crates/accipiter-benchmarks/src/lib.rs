@@ -5,6 +5,7 @@
 //! - [`documents`]: its model and catalog documents.
 //! - [`compilation`]: the time of `compile` when each request loads the model and when the loaded
 //!   model is kept.
+//! - [`search`]: the time of a search over the catalog of the model.
 //!
 //! ```
 //! use accipiter_benchmarks::documents;
@@ -19,4 +20,5 @@
 
 pub mod compilation;
 pub mod documents;
+pub mod search;
 pub mod shape;

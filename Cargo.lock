@@ -22,6 +22,7 @@ dependencies = [
 name = "accipiter-benchmarks"
 version = "0.6.0"
 dependencies = [
+ "accipiter-catalog",
  "accipiter-contracts",
  "accipiter-ports",
  "accipiter-semantic",

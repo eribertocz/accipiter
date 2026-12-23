@@ -12,6 +12,7 @@ name = "accipiter-benchmarks"
 path = "src/main.rs"
 
 [dependencies]
+accipiter-catalog.workspace = true
 accipiter-contracts.workspace = true
 accipiter-ports.workspace = true
 accipiter-semantic.workspace = true
