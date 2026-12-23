@@ -91,6 +91,15 @@ class BuildTests(unittest.TestCase):
             flags = build.rust_flags(platform, pathlib.PurePosixPath("/here"), "/cargo-home")
             self.assertIn("--remap-path-prefix=/here=/accipiter", flags)
 
+    def cin_4_3_only_windows_links_without_debug_information(self):
+        """The linker obeys the last `/DEBUG`; without a PDB, two builds give the same programs."""
+        for platform in platforms.PLATFORMS:
+            flags = build.rust_flags(platform, pathlib.PurePosixPath("/here"), "/cargo-home")
+            if platform.system == "windows":
+                self.assertEqual(flags[-2:], ["-Clink-arg=/Brepro", "-Clink-arg=/DEBUG:NONE"])
+            else:
+                self.assertNotIn("/DEBUG", " ".join(flags))
+
     def cin_4_8_linux_builds_without_network_on_a_pinned_system(self):
         """The container is pinned by digest and cannot download anything."""
         command = build.in_container(["cargo"], {}, ["/here"], "/cargo-home/bin")

@@ -11,7 +11,9 @@ programs do not depend on where the machine keeps them.
   pinned by digest, with the toolchain of this machine mounted. The C++ and GCC libraries are
   linked statically (`delivery/linux-libraries/`), so the programs need only the GNU C library.
 - macOS: the programs run on macOS 14.
-- Windows: the C runtime is linked statically, and the linker writes no time stamp.
+- Windows: the C runtime is linked statically, and the linker writes no time stamp
+  and no PDB: a PDB records a temporary directory of `rustc` with a random name, and the program
+  holds a hash of it, so two builds would differ. Nobody ships the PDB.
 """
 import os
 import pathlib
@@ -47,7 +49,8 @@ def rust_flags(platform, root, cargo_home):
     if platform.system == "linux":
         flags.append(f"-Lnative={root / LINUX_LIBRARIES}")
     if platform.system == "windows":
-        flags += ["-Ctarget-feature=+crt-static", "-Clink-arg=/Brepro"]
+        flags += ["-Ctarget-feature=+crt-static", "-Clink-arg=/Brepro",
+                  "-Clink-arg=/DEBUG:NONE"]
     return flags
 
 
