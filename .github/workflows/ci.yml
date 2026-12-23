@@ -555,7 +555,8 @@ jobs:
 
   # The results the release builds its compatibility matrix from (CIN-5.1). It runs after every
   # other job even when some failed, so that the builder reports CIN-5.4 itself; it reads the
-  # conclusions of the jobs of this run through the REST API.
+  # conclusions of the jobs of this run through the REST API. A push to `main` ends it as skipped:
+  # a job that only the release runs is named in `RELEASE_ONLY_JOBS` of `check_release_tag.py`.
   compatibility-results:
     name: compatibility-results
     needs: [quick, checks, coverage, platforms, identity-providers, object-storage]

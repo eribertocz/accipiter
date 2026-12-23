@@ -3,9 +3,13 @@
 # when the sole findings are the missing signatures. The compatibility matrix is the one file it
 # leaves out: its results come from the run of `ci` on a commit of `main` (CIN-5.1).
 #
-# It runs on every pull request that changes a script or workflow of the release or the version,
-# and on demand. It builds the commit of the pull request itself, not its test merge, so that two
-# runs on one commit must give the same files; `check` prints the SHA-256 of each one.
+# Outside pull requests, `verify` also runs the check of the tag of the release, for the version of
+# `Cargo.toml`, once the other checks of the commit have ended.
+#
+# It runs on every pull request that changes a script or workflow of the release or the version, on
+# every push to `main` that changes the release sheet, as each version does, and on demand. It
+# builds the commit of the pull request itself, not its test merge, so that two runs on one commit
+# must give the same files; `check` prints the SHA-256 of each one.
 #
 # Actions are pinned by full commit hash and the workflow reads the repository only (CIN-1.3).
 # Nothing is cached, as in the release.
@@ -24,6 +28,11 @@ on:
       - "scripts/ci/publish_release.py"
       - "scripts/ci/requirements.txt"
       - "scripts/release/**"
+  push:
+    branches:
+      - main
+    paths:
+      - "delivery/release-sheet.toml"
   workflow_dispatch:
 
 permissions:
@@ -31,7 +40,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: never
@@ -45,6 +54,30 @@ defaults:
     shell: bash
 
 jobs:
+  # The first job of the release, for the tag that this commit would get (CIN-4.3 step 1). It waits
+  # up to 120 minutes for the other checks of the commit, which start with this run.
+  verify:
+    name: verify
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 135
+    permissions:
+      contents: read
+      checks: read
+      actions: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the version, its commit and the coverage scope
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          version="$(PYTHONPATH=scripts/release python3 -c 'import commands; print(commands.workspace_version())')"
+          python3 scripts/ci/check_release_tag.py \
+            --tag "v${version}" --commit "$GITHUB_SHA" --run "$GITHUB_RUN_ID" --wait
+
   build:
     name: build (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
