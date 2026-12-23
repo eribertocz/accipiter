@@ -5,7 +5,7 @@ use std::sync::Arc;
 use accipiter_core::{QueryPath, RequestPath};
 use accipiter_door_api::{DoorError, DoorSwitch, start};
 
-use super::cache::replica_cache;
+use super::cache::{CacheParts, replica_cache};
 use super::data::{DataInputs, DataPath, data_components};
 use super::stop::Serving;
 use super::{ServeFailure, tls};
@@ -16,13 +16,15 @@ pub(super) async fn start_door(
     first_stages: Arc<RequestPath>,
     inputs: DataInputs<'_>,
 ) -> Result<Serving, ServeFailure> {
-    let cache = inputs.cache.clone();
+    let (cache, work) = (inputs.cache.clone(), inputs.places.work());
     let DataPath {
         components,
         workers,
         sealer,
+        cache_key,
     } = data_components(inputs).await?;
-    let cache = replica_cache(&cache, &components.clock);
+    let parts = CacheParts::new(&components, work, cache_key);
+    let cache = replica_cache(&cache, parts);
     let path = Arc::new(QueryPath::new(first_stages, components).with_cache(cache));
     let door = start(door, Arc::clone(&path))
         .await

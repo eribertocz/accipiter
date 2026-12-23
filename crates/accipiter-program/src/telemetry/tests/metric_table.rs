@@ -146,6 +146,26 @@ fn ops_5_7_the_alarm_metric_has_the_label_type() {
     assert_eq!(row.labels, ["type"]);
 }
 
+// Covers: behavior/cache.md#13
+#[test]
+fn cch_4_3_an_entry_that_does_not_verify_raises_its_alarm() {
+    use super::super::metrics::cache_entry_corrupt;
+
+    let receiver = Receiver::start(Behavior::Answering);
+    let (telemetry, _) = started(Some(&receiver.endpoint), EXCHANGE_TIME);
+    tracing::dispatcher::with_default(telemetry.dispatch(), || {
+        cache_entry_corrupt("cache_entry_corrupt");
+    });
+    telemetry.flush();
+    let body = &receiver.on(METRICS_PATH)[0].body;
+    let exported = exported_metrics(body);
+    let names: Vec<&str> = exported.iter().map(|metric| metric.name.as_str()).collect();
+    assert_eq!(names, ["accipiter_alarms_total"]);
+    let label = b"cache_entry_corrupt";
+    assert!(body.windows(label.len()).any(|window| window == label));
+    telemetry.shutdown();
+}
+
 #[test]
 fn aud_7_4_the_reports_of_the_sealer_are_the_delay_and_the_alarm_of_the_table() {
     use std::time::Duration;

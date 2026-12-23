@@ -17,6 +17,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use accipiter_audit::{AuditLog, GroupCommit, MasterKey, Sealer, Sealing, SystemWait};
+use accipiter_cache::CacheKey;
 use accipiter_core::interfaces::{
     ActiveModels, AuditReader, AuditTrail, CurrentPublication, Executor, PortFuture,
     ReadinessProbe, ReceiptIssuer, RequestHistory,
@@ -41,7 +42,7 @@ use accipiter_storage::secrets::SecretReader;
 use accipiter_storage::{OwnerDigestKey, PlatformDirectoryCheck, StoreReadiness};
 
 use super::ServeFailure;
-use super::cache::check_shared_key;
+use super::cache::shared_key;
 use super::installation::{DiscoverInputs, discovered};
 use super::issuers::{ClaimTime, record_issuer_changes};
 use super::keys::{RECEIPT_SIGNING_KEY, ReadKeys};
@@ -64,6 +65,8 @@ pub struct DataPath {
     pub workers: Option<Arc<PoolExecutor>>,
     /// The sealer of the audit log.
     pub sealer: Arc<ReplicaSealer>,
+    /// The key of the shared tier of the cache (CCH-4.1).
+    pub cache_key: Option<CacheKey>,
 }
 
 /// What the data request path is built from.
@@ -144,7 +147,7 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
     let audit = forwarded_audit(&inputs).await?;
     let registry = model_registry(&inputs, &clock);
     let catalog = adopt_from(&mut inputs, adoption_services(&registry, &audit, &clock)).await;
-    let ((receipts, keys, sealer, owner_key), (audit_reader, history)) =
+    let ((receipts, keys, sealer, owner_key, cache_key), (audit_reader, history)) =
         audit_tasks(&inputs, &audit).await?;
     let time_zones = time_zones(&inputs, &clock).await;
     let (executor, pool) = executors(&inputs, &clock)?;
@@ -161,7 +164,6 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
     };
     let regeneration = super::audit::regeneration(&inputs, catalog, &registry, history);
     let (compiler, discover) = discovered(&inputs, &registry);
-    let sessions = session_service(inputs.sessions, sources).await?;
     let components = DataComponents {
         clock: Arc::clone(&clock),
         limits: Arc::new(Limits::new(inputs.limits, Arc::clone(&clock))),
@@ -174,7 +176,7 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
         receipts,
         kept_receipts: Arc::new(DurableReceipts::new(durable, owner_key.clone())),
         statuses: Arc::new(DurableRequestStatuses::new(durable, owner_key)),
-        sessions,
+        sessions: session_service(inputs.sessions, sources).await?,
         business_time_zone: inputs.startup.business_time_zone.clone(),
         audit_retention_days: inputs.startup.audit_retention_days,
         readiness: readiness(Arc::clone(&audit) as _, durable, pool),
@@ -186,6 +188,7 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
         components,
         workers: executor,
         sealer,
+        cache_key,
     })
 }
 
@@ -264,20 +267,21 @@ async fn audit_tasks(
     Ok((signers, reader))
 }
 
-/// The receipt component, the keys read so far, the sealer of the audit log and the owner digest
-/// key.
+/// The receipt component, the keys read so far, the sealer of the audit log, the owner digest
+/// key and the key of the shared tier of the cache.
 type Signers = (
     Arc<dyn ReceiptIssuer>,
     ReadKeys,
     Arc<ReplicaSealer>,
     OwnerDigestKey,
+    Option<CacheKey>,
 );
 
 /// The receipt component, the keys read so far, and the sealer of `audit`, which signs with
 /// `audit.seal_signing_key` (AUD-7.2), stores in the seals place (AUD-7.3), reports to the
 /// metrics (OPS-5.7) and runs from now (AUD-7.1), followed by the time stamps and the copy of
-/// its seals (AUD-7.5, OPS-2.12), and the owner digest key (OPS-2.14a). No two uses share a key
-/// (OPS-4.3a). The public seal key is written to the seals place first (AUD-8.3b). The
+/// its seals (AUD-7.5, OPS-2.12), the owner digest key (OPS-2.14a) and the key of the shared cache
+/// (CCH-4.1). No two uses share a key (OPS-4.3a). The public seal key is written to the seals place first (AUD-8.3b). The
 /// revocations of `[[receipts.revoked]]` are written to the durable place, each only if absent,
 /// before the door listens (RCP-4.6a).
 ///
@@ -303,8 +307,8 @@ async fn signers(
         .map_err(|_| ServeFailure::AuditUnavailable)?;
     super::timestamps::start_follower(audit, inputs.places, &sealer, authorities)?;
     let owner_key = owner_digest_key(inputs.secrets, inputs.startup, &mut keys)?;
-    check_shared_key(&inputs.cache, inputs.secrets, &mut keys)?;
-    Ok((receipts, keys, sealer, owner_key))
+    let cache_key = shared_key(&inputs.cache, inputs.secrets, &mut keys)?;
+    Ok((receipts, keys, sealer, owner_key, cache_key))
 }
 
 /// What the audit log seals with: the master key of `audit.sealed_key`, read from `secrets` as an
