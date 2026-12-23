@@ -5,7 +5,7 @@ import unittest
 
 import check_coverage
 
-CRATES = ("accipiter-core", "accipiter-cache", "accipiter-windows-acl")
+CRATES = ("accipiter-core", "accipiter-cache", "accipiter-windows-acl", "accipiter-benchmarks")
 FLOORS = '[floors]\n"accipiter-core" = 75\n"accipiter-cache" = 100\n'
 
 
@@ -32,7 +32,7 @@ def report(root, core_covered, core_count=100):
 
 
 def violations(core_covered, floors=FLOORS):
-    """Run the check on an invented workspace of three crates."""
+    """Run the check on an invented workspace of four crates."""
     with tempfile.TemporaryDirectory() as directory:
         root = pathlib.Path(directory).resolve()
         (root / "Cargo.toml").write_text(
@@ -53,7 +53,7 @@ class CoverageTests(unittest.TestCase):
     """Each crate is compared with its floor."""
 
     def cin_1_11_a_crate_at_its_floor_passes(self):
-        """A crate at its floor passes; a crate with no line and the excepted crate pass."""
+        """A crate at its floor passes; a crate with no line and the excepted crates pass."""
         self.assertEqual(violations(75), [])
 
     def cin_1_11_a_crate_below_its_floor_fails(self):

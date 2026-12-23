@@ -13,7 +13,8 @@
 //! registry, recorded before it is applied (ADM-1.2, ADM-3); the readiness of the replica,
 //! from a background check of its dependencies (API-9.2); and the document of the receipt keys
 //! (RCP-4.3). In 0.6.0 it also verifies receipts (RCP-6.2a), regenerates the auditor and operator
-//! levels of a receipt (RCP-5.2, RCP-6.4a, RCP-6.5a) and compares two requests (RCP-6.7a).
+//! levels of a receipt (RCP-5.2, RCP-6.4a, RCP-6.5a) and compares two requests (RCP-6.7a). For
+//! 0.7.0 it holds the path every discover function that executes no query takes (DIS-1.7a).
 //!
 //! The core re-exports the types of `ports` a door needs, so that a door depends only on the
 //! core and the contracts; [`interfaces`] re-exports what wiring the data request path takes,
@@ -99,7 +100,7 @@ pub use authentication::{
 };
 pub use query::{
     AdminAnswer, AdminReceived, AuditCaller, AuditReadAnswer, AuditReadRequest, CancelAnswer,
-    Comparison, DataComponents, ModelOperation, QueryPath, READINESS_INTERVAL, ReadinessWatch,
-    ReceiptVerdict, Received, Regeneration, ResultItem, ResultStream, STATUS_RETENTION,
-    SessionReceived,
+    Comparison, DataComponents, DiscoverChecked, DiscoverFunction, DiscoverPin, DiscoverReceived,
+    ModelOperation, QueryPath, READINESS_INTERVAL, ReadinessWatch, ReceiptVerdict, Received,
+    Regeneration, ResultItem, ResultStream, STATUS_RETENTION, SessionReceived,
 };

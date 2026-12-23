@@ -5,7 +5,7 @@
 //! column, in the member `pii` of each manifest table (MG-REQ-1037). A field or a metric is
 //! personal when one entry `{source, column}` of its `physical_inputs`, as Menura's
 //! `dependencies` gives them (DEP-3.6, DEP-3.7), is a personal column of the manifest table whose
-//! `physical` is that `source` (AUD-4.5). Columns match after one pair of surrounding double
+//! `name` is that `source` (AUD-4.5). Columns match after one pair of surrounding double
 //! quotes is removed and ASCII letters are lower-cased (AUD-4.6). Whatever cannot be determined
 //! is personal (AUD-4.9). [`MarkTable`] recomputes the table when the active model or the
 //! adopted publication changes (AUD-4.10).
@@ -15,7 +15,7 @@ mod table;
 use std::collections::BTreeMap;
 
 use accipiter_ports::{CatalogDocuments, PersonalColumns};
-use menura_core::{LoadOptions, dependencies, load};
+use menura_core::{Handle, LoadOptions, dependencies, load};
 
 pub use table::MarkTable;
 
@@ -43,10 +43,14 @@ impl PersonalDataMarks {
         catalog: &CatalogDocuments,
         columns: Option<&PersonalColumns>,
     ) -> Self {
-        let Ok(handle) = load(model, catalog.schema(), None, &LoadOptions::default()) else {
-            return Self::default();
-        };
-        let Ok(document) = dependencies(&handle) else {
+        let loaded = load(model, catalog.schema(), None, &LoadOptions::default());
+        Self::of(loaded.ok().as_ref(), columns)
+    }
+
+    /// The marks of the loaded model `model`, as [`Self::build`] gives them; `None` for a model
+    /// that does not load.
+    pub(crate) fn of(model: Option<&Handle>, columns: Option<&PersonalColumns>) -> Self {
+        let Some(Ok(document)) = model.map(dependencies) else {
             return Self::default();
         };
         let fields = document
