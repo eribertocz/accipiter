@@ -287,7 +287,7 @@ fn rec_6_1_an_explanation_is_the_document_menura_gives_and_a_rejection_that_of_c
 }
 
 #[test]
-fn rec_6_1_compile_explain_describe_and_the_marks_share_one_loaded_model() {
+fn dis_2_5a_compile_explain_describe_and_the_marks_share_one_loaded_model() {
     let (Some(content), Some(catalog)) = (common::model(QUERY_MODEL), catalog(QUERY_MODEL)) else {
         return;
     };

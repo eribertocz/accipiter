@@ -82,7 +82,9 @@ fn assert_found(reader: &Replica, records: &[Value], request_id: &str, phases: &
 /// whole audit log.
 pub fn assert_discover_records_read(previous: &Replica, current: &Replica) {
     let values = json!({ "field": "ORDERS.STATUS" }).to_string();
-    // A function that reads no data has only the record of its end.
+    let text = json!({ "text": "open" }).to_string();
+    // A function that reads no data has only the record of its end. So has a search by value: each
+    // list it reads is a request of its own.
     let functions = [
         ("GET", "/v1/catalog", None, &["end"][..]),
         (
@@ -91,6 +93,8 @@ pub fn assert_discover_records_read(previous: &Replica, current: &Replica) {
             Some(values.as_str()),
             &["start", "end"],
         ),
+        ("POST", "/v1/catalog/search", Some(text.as_str()), &["end"]),
+        ("POST", "/v1/values/search", Some(text.as_str()), &["end"]),
     ];
     let mut asked = Vec::new();
     for (method, path, body, phases) in functions {

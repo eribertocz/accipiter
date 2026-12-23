@@ -167,7 +167,7 @@ fn dis_1_7a_the_text_is_sealed_and_each_list_has_its_records_and_its_receipt() {
 }
 
 #[test]
-fn dis_9_4a_both_scopes_are_required() {
+fn dis_9_6_both_scopes_are_required() {
     let Some(replica) = replica("value-search-scopes") else {
         return;
     };

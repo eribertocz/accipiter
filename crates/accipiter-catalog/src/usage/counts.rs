@@ -124,7 +124,7 @@ mod tests {
     }
 
     #[test]
-    fn dis_4_4a_the_document_holds_names_and_counts_only() {
+    fn dis_4_4_the_document_holds_names_and_counts_and_no_identity() {
         let mut counts = UseCounts::default();
         let (metric, field) = (["ENERGY".to_owned()], ["ZONES.NAME".to_owned()]);
         counts.count(&metric, &field);

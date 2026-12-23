@@ -60,7 +60,7 @@ fn etag() -> String {
 }
 
 #[test]
-fn api_7_1_api_7_2_the_catalog_carries_its_version_and_its_language() {
+fn api_7_2_api_7_1_the_catalog_carries_its_language_and_its_version() {
     let door = Harness::start(Mode::Direct);
     let reply = get(&door, CATALOG, &[("accept-language", "de")]);
     let page = json_of(&reply);

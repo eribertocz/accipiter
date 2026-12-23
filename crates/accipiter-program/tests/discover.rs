@@ -362,7 +362,7 @@ fn dis_6_3_dis_6_4_dis_6_5_the_freshness_names_the_datasets_of_the_reader_and_no
 
 // Covers: behavior/discover/values-and-freshness.md#5, behavior/discover/values-and-freshness.md#9
 #[test]
-fn dis_7_2_dis_7_3_the_capabilities_hold_nothing_of_the_model_nor_of_the_installation() {
+fn dis_7_3_dis_7_2_the_capabilities_hold_nothing_of_the_model_nor_of_the_installation() {
     let Some(replica) = replica("discover-capabilities") else {
         return;
     };
@@ -374,6 +374,9 @@ fn dis_7_2_dis_7_3_the_capabilities_hold_nothing_of_the_model_nor_of_the_install
         assert!(answer.json().get("jobs").is_none(), "{scopes:?}");
         let text = answer.text().to_lowercase();
         for name in ["places", "readings", "segment", "place_count", "n-1"] {
+            assert!(!text.contains(name), "{name}: {text}");
+        }
+        for name in ["http", "127.0.0.1", "issuer", "duckdb", "ducklake"] {
             assert!(!text.contains(name), "{name}: {text}");
         }
     }
