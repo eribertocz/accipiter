@@ -39,7 +39,7 @@ use accipiter_ports::{
     SystemRandomness, UserType, UtcTimestamp,
 };
 use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner};
-use accipiter_semantic::{DurableModelRegistry, SecondApprover, SemanticCompiler};
+use accipiter_semantic::{DurableModelRegistry, SecondApprover};
 use accipiter_storage::StoreReadiness;
 use accipiter_storage::places::{
     LocalDeclaration, MaxBytes, PlaceDeclaration, PlaceLocation, Places, StorageDeclaration,
@@ -338,6 +338,7 @@ fn query_path(model: &Path, program: PathBuf, root: &Path) -> QueryPath {
         events: Arc::new(Ignored),
         development: None,
     });
+    let (compiler, discover) = common::over_models(Arc::clone(&registry) as _);
     QueryPath::new(
         Arc::new(identity_stage),
         DataComponents {
@@ -347,7 +348,8 @@ fn query_path(model: &Path, program: PathBuf, root: &Path) -> QueryPath {
             regeneration: common::regeneration(places, Arc::clone(&registry) as _),
             registry,
             publication: Arc::new(publication),
-            compiler: Arc::new(SemanticCompiler::new()),
+            compiler,
+            discover,
             executors: vec![Arc::new(executor(program, root))],
             receipts: Arc::new(receipts(places)),
             audit: Arc::new(audit),

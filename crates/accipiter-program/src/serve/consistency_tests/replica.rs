@@ -21,7 +21,7 @@ use accipiter_core::{Clock, DataComponents, QueryPath, Regeneration, RequestPath
 use accipiter_identity::ComparedIssuers;
 use accipiter_limits::Limits;
 use accipiter_ports::{ModelVersions, ObjectStore, TestClock};
-use accipiter_semantic::{DurableModelRegistry, SemanticCompiler};
+use accipiter_semantic::DurableModelRegistry;
 use accipiter_session::{AdoptionList, Publications};
 use accipiter_storage::places::{Place, Places};
 use accipiter_storage::receipts::DurableReceipts;
@@ -164,13 +164,16 @@ impl Adoption {
         let (lane, startup) = (inputs.limits, inputs.startup);
         let (audit_reader, regeneration) = self.reading(&inputs, catalog);
         let sessions = session_service(inputs.sessions, sources).await.unwrap();
+        let versions = Arc::clone(&self.registry) as _;
+        let (compiler, discover) = crate::serve::discover::over_models(versions);
         DataComponents {
             clock: Arc::clone(clock),
             limits: Arc::new(Limits::new(lane, Arc::clone(clock))),
             models: Arc::clone(&self.registry) as Arc<dyn ActiveModels>,
             registry: Arc::clone(&self.registry) as _,
             publication: Arc::clone(&self.publications) as Arc<dyn CurrentPublication>,
-            compiler: Arc::new(SemanticCompiler::new()),
+            compiler,
+            discover,
             executors: executor.into_iter().map(|executor| executor as _).collect(),
             receipts,
             audit,

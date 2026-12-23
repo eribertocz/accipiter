@@ -33,7 +33,7 @@ use accipiter_identity::ComparedIssuers;
 use accipiter_limits::{LaneLimits, Limits};
 use accipiter_ports::{ModelVersions, TimeZoneNames, TimeZonesUnavailable};
 use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner, record_revocations};
-use accipiter_semantic::{DurableModelRegistry, SecondApprover, SemanticCompiler};
+use accipiter_semantic::{DurableModelRegistry, SecondApprover};
 use accipiter_session::Publications;
 use accipiter_storage::places::{
     AuditProtection, Place, Places, StorageCode, check_single_replica, probe_conditional_writes,
@@ -160,13 +160,15 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
     };
     let regeneration = super::audit::regeneration(&inputs, catalog, &registry, history);
     let sessions = session_service(inputs.sessions, sources).await?;
+    let (compiler, discover) = super::discover::over_models(Arc::clone(&registry) as _);
     let components = DataComponents {
         clock: Arc::clone(&clock),
         limits: Arc::new(Limits::new(inputs.limits, Arc::clone(&clock))),
         models: Arc::clone(&registry) as Arc<dyn ActiveModels>,
         registry,
         publication: Arc::clone(&inputs.publications) as Arc<dyn CurrentPublication>,
-        compiler: Arc::new(SemanticCompiler::new()),
+        compiler,
+        discover,
         executors: offered(executor.as_ref()),
         receipts,
         kept_receipts: Arc::new(DurableReceipts::new(durable, owner_key.clone())),

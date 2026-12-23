@@ -9,20 +9,24 @@ use std::io::Write as _;
 use std::process::ExitCode;
 use std::time::Duration;
 
+use accipiter_benchmarks::catalog::{FirstPage, Found};
 use accipiter_benchmarks::compilation::{SIMULTANEOUS, Workload};
 use accipiter_benchmarks::shape::Shape;
 use accipiter_ports::{CompileFailure, SystemClock};
 
 /// The requests measured one after the other, each way.
 const REQUESTS: usize = 30;
+/// The requests of the first page of the catalog measured one after the other, each way.
+const PAGES: usize = 200;
 
 fn main() -> ExitCode {
     let Some(workload) = Workload::of(&Shape::TARGET) else {
         return ExitCode::FAILURE;
     };
-    let Ok(text) = report(&workload) else {
+    let (Ok(mut text), Some(pages)) = (report(&workload), first_page(&workload)) else {
         return ExitCode::FAILURE;
     };
+    text.push_str(&pages);
     match std::io::stdout().lock().write_all(text.as_bytes()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(_) => ExitCode::FAILURE,
@@ -58,6 +62,29 @@ fn report(workload: &Workload) -> Result<String, CompileFailure> {
         );
     }
     Ok(text)
+}
+
+/// The table of the first page of the catalog over `workload`, in milliseconds.
+fn first_page(workload: &Workload) -> Option<String> {
+    let (clock, page) = (SystemClock::new(), FirstPage::of(workload));
+    let mut text = "first page of the catalog over the same model (ms)\n".to_owned();
+    for (name, found) in [
+        ("model loaded, catalog not in memory", Found::ModelOnly),
+        ("catalog in memory", Found::InMemory),
+        ("catalog in memory, no changes", Found::Known),
+    ] {
+        let mut times = page.times(&clock, PAGES, found)?;
+        times.sort_unstable();
+        let at = |hundredths: usize| times.get(times.len() * hundredths / 100).copied();
+        // Writing to a string never fails.
+        let _ = writeln!(
+            text,
+            "{name}: median {}, p99 {}",
+            milliseconds(at(50)?),
+            milliseconds(at(99)?)
+        );
+    }
+    Some(text)
 }
 
 fn milliseconds(time: Duration) -> String {
