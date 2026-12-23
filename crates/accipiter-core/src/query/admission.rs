@@ -270,7 +270,7 @@ impl Asker<'_> {
         let request = &question
             .request(components, identity, &pinned, request_id)
             .await?;
-        let (plan, filters) = compile(components, received, identity, request, &pinned)?;
+        let (plan, filters) = compile(components, received, identity, request, &pinned).await?;
         let facts = &plan.facts;
         let executor = executor_of(components, facts, request_id)?;
         let fingerprinter = components
@@ -324,7 +324,7 @@ fn executor_of(
 
 /// Stage 5: the question goes to the compiler unchanged, with what stage 4 pinned (REC-6.1);
 /// the compiler also gives the members of `asked.filters` of the plan (AUD-4.11).
-fn compile(
+async fn compile(
     components: &DataComponents,
     received: &Received,
     identity: &Identity,
@@ -341,6 +341,7 @@ fn compile(
         reference_time: &pinned.facts.reference_time,
         identity,
     };
+    components.compiler.prepare(&compile_request).await;
     let compiled = components
         .compiler
         .compile(&compile_request)

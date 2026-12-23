@@ -27,9 +27,11 @@
 
 mod compiler;
 mod description;
+mod inputs;
 mod loaded;
 mod marks;
 mod registry;
+mod shared;
 mod sources;
 mod validation;
 mod version;

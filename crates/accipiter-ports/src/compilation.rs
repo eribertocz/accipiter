@@ -6,7 +6,7 @@ mod plan;
 
 use accipiter_contracts::documents::request::RequestForm;
 
-use crate::{ActiveModel, AdoptedPublication, AskedFilter, Identity};
+use crate::{ActiveModel, AdoptedPublication, AskedFilter, Identity, PortFuture};
 
 pub use failure::{CompileDiagnostic, CompileFailure};
 pub use plan::{
@@ -32,6 +32,15 @@ pub struct CompileRequest<'a> {
 
 /// Compiles questions (REC-6).
 pub trait Compiler: Send + Sync {
+    /// Readies what the compiler reads of the model of `request`, which may take long the first
+    /// time, without holding a thread that serves other requests: it comes before
+    /// [`Compiler::compile`]. A compiler that needs nothing, such as a test double, keeps this
+    /// default.
+    fn prepare<'a>(&'a self, request: &'a CompileRequest<'a>) -> PortFuture<'a, ()> {
+        let _ = request;
+        Box::pin(std::future::ready(()))
+    }
+
     /// Compiles `request`.
     ///
     /// # Errors

@@ -1,5 +1,5 @@
-//! Generated models: their documents, as Menura reads them, and the same ones with elements that
-//! a role may not see.
+//! The generated models of the property tests of the catalog: datasets, fields, joins and metrics
+//! that some roles may read and others not, each with texts that carry its name.
 
 use std::collections::BTreeSet;
 
@@ -67,6 +67,37 @@ pub fn extension(data: &Value) -> Value {
     json!([{"vendor_name": "COMMON", "data": data.to_string()}])
 }
 
+/// The language tag that only the element `name` has a translation in, such as `da-900` for the
+/// dataset 900.
+pub fn own_tag(name: &str) -> String {
+    let kind: String = name.chars().take(2).collect();
+    let number: String = name.chars().filter(char::is_ascii_digit).collect();
+    format!("{}-{number}", kind.to_lowercase())
+}
+
+/// What an element `name` says of itself: an `id`, and translations in its own tag and in the
+/// tag `de`, which every third element lacks and some have only in part.
+pub fn metadata(name: &str) -> Value {
+    let last = name.trim_end_matches('Z').bytes().last().unwrap();
+    let mut translations = json!({
+        (own_tag(name)): {"display_name": format!("own {name}"), "synonyms": [name]},
+    });
+    match last % 3 {
+        0 => {}
+        1 => translations["de"] = json!({"display_name": format!("das {name}")}),
+        _ => {
+            translations["de"] = json!({"display_name": format!("das {name}"),
+                "description": format!("alles von {name}")});
+        }
+    }
+    json!({"namespace": "menura", "version": 1, "id": format!("id-{name}"),
+        "business": {"owner": format!("owner of {name}"), "translations": translations}})
+}
+
+pub fn ai_context(name: &str) -> Value {
+    json!({"instructions": format!("how to use {name}"), "synonyms": [format!("like {name}")]})
+}
+
 pub fn expression(text: &str) -> Value {
     json!({"dialects": [{"dialect": "ANSI_SQL", "expression": text}]})
 }
@@ -84,7 +115,8 @@ impl TestDataset {
         let name = dataset_name(self.number);
         let field = |(number, _): &(usize, Readers)| {
             let name = field_name(*number);
-            json!({"name": name, "expression": expression(&name), "label": format!("the {name}")})
+            json!({"name": name, "expression": expression(&name), "label": format!("the {name}"),
+                "ai_context": ai_context(&name), "custom_extensions": extension(&metadata(&name))})
         };
         let restricted: Vec<Value> = self
             .fields
@@ -97,14 +129,16 @@ impl TestDataset {
         if !restricted.is_empty() {
             access["fields"] = json!(restricted);
         }
+        let mut metadata = metadata(&name);
+        metadata["access"] = access;
         json!({
             "name": name,
+            "ai_context": ai_context(&name),
             "source": format!("main.{name}"),
             "description": format!("rows of {name}"),
             "primary_key": [field_name(self.fields[0].0)],
             "fields": self.fields.iter().map(field).collect::<Vec<_>>(),
-            "custom_extensions":
-                extension(&json!({"namespace": "menura", "version": 1, "access": access})),
+            "custom_extensions": extension(&metadata),
         })
     }
 
@@ -136,7 +170,10 @@ impl TestModel {
         let metric = |(number, dataset, field): &(usize, usize, usize)| {
             let (dataset, field, _) = self.field(*dataset, *field);
             let count = format!("COUNT({}.{field})", dataset_name(dataset.number));
-            json!({"name": metric_name(*number), "expression": expression(&count)})
+            let name = metric_name(*number);
+            json!({"name": name, "expression": expression(&count),
+                "description": format!("count of {name}"), "ai_context": ai_context(&name),
+                "custom_extensions": extension(&metadata(&name))})
         };
         let security = json!({"namespace": "menura", "version": 1, "security_context":
             {"roles": ["analyst", "keeper", "nobody"], "attributes": []}});

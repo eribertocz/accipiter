@@ -98,6 +98,7 @@ impl QueryPath {
             reference_time: &pinned.reference_time,
             identity: &identity,
         };
+        compiler.prepare(&compiling).await;
         let outcome = compiler.compile(&compiling);
         let Ok(plan) = outcome else {
             return Err(self.not_compiled(start, reading).await);

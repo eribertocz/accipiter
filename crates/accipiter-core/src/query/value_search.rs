@@ -18,10 +18,11 @@ use arrow::array::{Array, RecordBatch, StringArray};
 use serde_json::{Map, Value};
 
 use super::catalog::{Answered, internal, rejected};
-use super::discover::{DiscoverChecked, DiscoverReceived, RefusedAt};
+use super::discover::{DiscoverChecked, DiscoverReceived};
 use super::discover_pin::DiscoverPin;
 use super::pinning::{Pin, pin_for_queries};
 use super::question::{Question, ValueList};
+use super::refusal::RefusedAt;
 use super::{QueryPath, ResultItem, ResultStream, failures};
 
 impl QueryPath {
@@ -39,8 +40,8 @@ impl QueryPath {
         received: &DiscoverReceived,
         identity: &Identity,
         body: Option<&Map<String, Value>>,
-        check: impl FnOnce() -> Answered<DiscoverChecked<String>>,
-    ) -> Answered<ValueSearchAnswer> {
+        check: impl FnOnce() -> Result<DiscoverChecked<String>, Box<ErrorDocument>>,
+    ) -> Result<ValueSearchAnswer, Box<ErrorDocument>> {
         let request_id = received.request_id();
         let searches = &self.components.discover.value_searches;
         let check = || {
@@ -49,11 +50,11 @@ impl QueryPath {
             let request = text.map_err(|one| rejected(&one, request_id))?;
             Ok(DiscoverChecked { ticket, request })
         };
-        self.discover_or_refuse(received, identity, body, check, async |pin, text| {
+        self.discover_refused_at(received, identity, body, check, async |pin, text| {
             let search = self.value_search(received, identity, &pin, text).await?;
-            search.answer().await.map_err(|mut document| {
-                document.request_id = Uuid::from(request_id);
-                RefusedAt::ByWork(document)
+            search.answer().await.map_err(|mut refusal| {
+                refusal.document.request_id = Uuid::from(request_id);
+                RefusedAt::ByWork(refusal)
             })
         })
         .await
@@ -69,7 +70,8 @@ impl QueryPath {
     ) -> Result<ValueSearch<'a>, RefusedAt> {
         let request_id = received.request_id();
         let components = &self.components;
-        let catalog = self.user_catalog(pin, identity, request_id).await?;
+        let catalog = self.user_catalog(pin, identity, request_id).await;
+        let catalog = catalog.map_err(RefusedAt::ByWork)?;
         let pin = pin_for_queries(components, pin, received.received.received_at, request_id)?;
         let scope = scope(&pin, &*catalog);
         let searched = components.discover.value_searches.fields(&scope);
@@ -202,7 +204,7 @@ impl ValueSearch<'_> {
         let started = path.run_admitted(&received.received, self.identity, admission);
         match started.await {
             Ok(stream) => self.rows(request_id, stream).await,
-            Err(refused) => Err(path.refuse(&received.received, *refused).await),
+            Err(refused) => Err(path.refuse(&received.received, *refused).await.into()),
         }
     }
 
@@ -221,7 +223,7 @@ impl ValueSearch<'_> {
                 ResultItem::Error(document) if is_of_rows(&document) => {
                     return Ok(List::TooManyRows);
                 }
-                ResultItem::Error(document) => return Err(Box::new(document)),
+                ResultItem::Error(document) => return Err(document.into()),
             }
         }
         Err(internal(request_id))

@@ -23,7 +23,7 @@ use accipiter_ports::{
     ModelRegistryError, ModelVersion, ModelVersions, PageLimit, PortFuture, SearchedField,
     SearchedFields, Subject, UserCatalog, UserType, UtcTimestamp, ValueSearchScope,
 };
-use catalog_leaks_support::{Readers, TestDataset, TestModel, dataset_name, models};
+use catalog_leaks_support::{Readers, TestDataset, TestModel, dataset_name, models, own_tag};
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
@@ -63,15 +63,16 @@ struct Given {
 }
 
 impl Given {
-    /// Every page of the search of `text`, in pages of `limit`.
-    fn searched(&self, text: &str, limit: u64) -> Vec<Value> {
+    /// Every page of the search of `text`, in pages of `limit`, for
+    /// `languages`.
+    fn searched(&self, text: &str, languages: Option<&str>, limit: u64) -> Vec<Value> {
         let mut asked = json!({"text": text, "limit": limit});
         let mut pages = Vec::new();
         loop {
             let search = self
                 .catalogs
                 .check_search(&body::<SearchBody>(&asked).unwrap());
-            let page = written(self.catalog.search(None, &search.unwrap()));
+            let page = written(self.catalog.search(languages, &search.unwrap()));
             let next = page.get("next_cursor").cloned();
             pages.push(page);
             match next {
@@ -92,7 +93,7 @@ impl Given {
 
     /// The references that a search of `text` finds.
     fn found(&self, text: &str) -> Vec<String> {
-        let pages = self.searched(text, 50);
+        let pages = self.searched(text, None, 50);
         let matches = pages
             .iter()
             .flat_map(|page| page["matches"].as_array().unwrap());
@@ -135,7 +136,11 @@ fn given_to(
         catalog: &catalog_documents,
         identity,
     };
-    let catalog = components.catalogs.keep(&key, &description).unwrap();
+    let answer = DescribeAnswer::Described(description.clone());
+    let catalog = components
+        .catalogs
+        .catalog(key, Box::pin(async { Ok(answer) }));
+    let catalog = runtime.block_on(catalog).unwrap().unwrap();
     Given {
         description,
         publication: AdoptedPublication::new(
@@ -189,8 +194,8 @@ fn body<B: DiscoverBody>(body: &Value) -> Result<B, DiscoverRejection> {
     B::read(&bytes, RequestSizeLimit::DEFAULT).map(|(body, _, _)| body)
 }
 
-/// Every page of the catalog in both views, in pages of `limit`.
-fn pages(catalog: &dyn UserCatalog, limit: u64) -> Vec<Value> {
+/// Every page of the catalog in both views, in pages of `limit`, for `languages`.
+fn pages(catalog: &dyn UserCatalog, languages: &str, limit: u64) -> Vec<Value> {
     let mut pages = Vec::new();
     for view in [CatalogView::Full, CatalogView::List] {
         let mut cursor = None;
@@ -201,7 +206,7 @@ fn pages(catalog: &dyn UserCatalog, limit: u64) -> Vec<Value> {
                 cursor,
                 known: KnownVersions::These(Vec::new()),
             };
-            let CatalogPage::Page(page) = catalog.page(None, &request).unwrap() else {
+            let CatalogPage::Page(page) = catalog.page(Some(languages), &request).unwrap() else {
                 panic!("the client knows no version");
             };
             cursor = page
@@ -217,12 +222,24 @@ fn pages(catalog: &dyn UserCatalog, limit: u64) -> Vec<Value> {
     pages
 }
 
+/// The languages to ask in: none, one that many elements have, and those that one element of
+/// `model` alone has, authorized or not.
+fn languages(model: &TestModel) -> Vec<String> {
+    let own = model
+        .elements()
+        .into_iter()
+        .map(|(_, _, name)| own_tag(&name));
+    let shared = ["", "de", "zz, de;q=0.5"].map(str::to_owned);
+    shared.into_iter().chain(own).collect()
+}
+
 /// What the user of `given` receives when they ask for everything `model` has, authorized or
-/// not: every page, every element, what combines with every metric and pair of metrics, and what
-/// a search finds of every name, whole and with a typo, and of words that many elements have.
-fn answers(given: &Given, model: &TestModel, limit: u64) -> Vec<(String, Value)> {
+/// not, for `languages`: every page, every element, what combines with every metric and pair of
+/// metrics, and what a search finds of every name, whole and with a typo, and of words that many
+/// elements have. Each has its `language`, which the door sends as `Content-Language`.
+fn answers(given: &Given, model: &TestModel, languages: &str, limit: u64) -> Vec<(String, Value)> {
     let catalog = given.catalog.as_ref();
-    let mut answers: Vec<(String, Value)> = pages(catalog, limit)
+    let mut answers: Vec<(String, Value)> = pages(catalog, languages, limit)
         .into_iter()
         .enumerate()
         .map(|(number, page)| (format!("page {number}"), page))
@@ -230,7 +247,7 @@ fn answers(given: &Given, model: &TestModel, limit: u64) -> Vec<(String, Value)>
     let elements = model.elements();
     for (kind, reference, _) in &elements {
         let asked: ElementBody = body(&json!({"kind": kind, "reference": reference})).unwrap();
-        let answer = written(catalog.element(None, &asked));
+        let answer = written(catalog.element(Some(languages), &asked));
         answers.push((format!("{kind} {reference}"), answer));
     }
     let metrics = elements.iter().filter(|(kind, _, _)| *kind == "metric");
@@ -240,7 +257,7 @@ fn answers(given: &Given, model: &TestModel, limit: u64) -> Vec<(String, Value)>
             let mut asked = vec![first, second];
             asked.dedup();
             let asked: CombinableBody = body(&json!({"metrics": asked})).unwrap();
-            let answer = written(catalog.combinable(None, &asked));
+            let answer = written(catalog.combinable(Some(languages), &asked));
             answers.push((format!("{first} and {second}"), answer));
         }
     }
@@ -250,7 +267,7 @@ fn answers(given: &Given, model: &TestModel, limit: u64) -> Vec<(String, Value)>
     });
     let words = ["the", "rows of", "metric", "field the", "z"].map(str::to_owned);
     for text in names.chain(words) {
-        let pages = given.searched(&text, limit).into_iter();
+        let pages = given.searched(&text, Some(languages), limit).into_iter();
         answers.extend(pages.map(|page| (format!("search {text}"), page)));
     }
     answers
@@ -287,7 +304,7 @@ fn dis_2_2_two_users_with_the_same_permissions_have_the_same_catalog() {
         // Each user asks a replica of their own, so that nothing kept is shared.
         let (_, components) = unwatched_support::over_models(Arc::new(NoVersions));
         let given = given_to(&components, &model, 'a', &identity(subject, role));
-        answers(&given, &model, 1)
+        answers(&given, &model, "de", 1)
     };
     let alice = answers_to("alice", "analyst");
     assert!(alice[0].1["catalog_version"].is_string());
@@ -338,7 +355,7 @@ fn dis_1_2_the_exact_name_of_a_hidden_metric_finds_nothing() {
     let keeper = given(&components, &model, 'a', "keeper");
     assert_eq!(keeper.found("METRIC777Z"), ["METRIC777Z"]);
     let analyst = given(&components, &model, 'a', "analyst");
-    let answer = analyst.searched("METRIC777Z", 50).remove(0);
+    let answer = analyst.searched("METRIC777Z", None, 50).remove(0);
     assert_eq!(answer["matches"], json!([]));
     assert_eq!(answer.as_object().unwrap().len(), 4, "nothing is suggested");
 }
@@ -377,16 +394,24 @@ proptest! {
             let is_hidden = hidden.contains(&dataset_name(dataset.number));
             prop_assert_eq!(is_hidden, !dataset.readers.include(role));
         }
-        let answers = answers(&given, &model, limit);
-        for (kind, reference, name) in model.elements() {
-            let asked = format!("{kind} {reference}");
-            let (_, answer) = answers.iter().find(|(other, _)| *other == asked).unwrap();
-            prop_assert_eq!(answer.get("refused").is_some(), hidden.contains(&name));
-        }
-        for (asked, answer) in answers {
-            let text = answer.to_string();
-            for name in &hidden {
-                prop_assert!(!text.contains(name.as_str()), "{} shows {}: {}", asked, name, text);
+        for languages in languages(&model) {
+            let answers = answers(&given, &model, &languages, limit);
+            for (kind, reference, name) in model.elements() {
+                let asked = format!("{kind} {reference}");
+                let (_, answer) = answers.iter().find(|(other, _)| *other == asked).unwrap();
+                prop_assert_eq!(answer.get("refused").is_some(), hidden.contains(&name));
+                if languages == own_tag(&name) {
+                    let used = if hidden.contains(&name) { "und" } else { &languages };
+                    prop_assert_eq!(&answers[0].1["language"], used);
+                }
+            }
+            for (asked, answer) in answers {
+                let text = answer.to_string();
+                for name in &hidden {
+                    for shown in [name, &own_tag(name)] {
+                        prop_assert!(!text.contains(shown), "{asked} shows {shown}: {text}");
+                    }
+                }
             }
         }
         let changes = components.catalogs.changes(&given.description, &given.description);
@@ -405,7 +430,7 @@ proptest! {
         let components = searching_by_value(&more);
         let before = given(&components, &model, 'a', role);
         let after = given(&components, &more, 'b', role);
-        let catalog = pages(before.catalog.as_ref(), 50).remove(0).to_string();
+        let catalog = pages(before.catalog.as_ref(), "", 50).remove(0).to_string();
         let covered = before.covered(&components);
         let visible = model.elements().into_iter().filter(|(kind, _, name)| {
             *kind == "field" && catalog.contains(&format!("{name}\""))
@@ -436,11 +461,14 @@ proptest! {
             let strip = |(asked, answer)| (asked, without_versions(answer));
             answers.into_iter().map(strip).collect()
         };
-        // Both are asked for the elements of the smaller model.
-        prop_assert_eq!(
-            strip(answers(&before, &model, limit)),
-            strip(answers(&after, &model, limit))
-        );
+        // Both are asked for the elements of the smaller model, in the languages of the larger:
+        // `language`, the marks and the texts are compared too.
+        for languages in languages(&more) {
+            prop_assert_eq!(
+                strip(answers(&before, &model, &languages, limit)),
+                strip(answers(&after, &model, &languages, limit))
+            );
+        }
         let changes = components.catalogs.changes(&before.description, &after.description);
         prop_assert_eq!(changes, Some(Vec::new()));
         // A hidden reference is the same as one that does not exist, in every model.

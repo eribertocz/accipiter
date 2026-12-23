@@ -3,11 +3,14 @@
 
 use std::fmt;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use accipiter_ports::{ActiveModel, CatalogDocuments, ModelVersion};
 use aws_lc_rs::digest::{SHA256, SHA256_OUTPUT_LEN, digest};
-use menura_core::{Handle, LoadOptions, load};
+use menura_core::{LoadOptions, load};
+
+use crate::inputs::LoadedModel;
+use crate::shared::Shared;
 
 /// How many loaded models are kept: enough for the active model and those the sessions still
 /// pin, each over the catalog schema of its publication.
@@ -40,21 +43,20 @@ const MAX_FAILED_MODELS: usize = 16;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct DoesNotLoad;
 
-/// One model while it loads; the outcome is `None` if Menura does not load it.
-type Loading<M> = OnceLock<Option<M>>;
-
 /// The loaded models, at most [`MAX_LOADED_MODELS`]; the least recently used leaves first, and
 /// only once another one is loaded. The compiler, the describer and the table of personal-data
 /// marks share one, and simultaneous requests for a model that is missing load it once: the
 /// others wait for it.
 ///
-/// A handle is kept without catalog state, because a state may change while the schema does not:
+/// A model is kept with what its elements read, once computed, and without catalog state, because a state may change while the schema does not:
 /// each request adds that of its publication. Of a model that does not load only that is
 /// remembered, for the last few of them: the version is the hash of the content, so the same
 /// model never loads later.
-pub struct LoadedModels<M = Handle> {
-    models: Mutex<Models<M>>,
-    loads: AtomicUsize,
+pub struct LoadedModels<M = LoadedModel> {
+    models: Arc<Mutex<Models<M>>>,
+    loads: Arc<AtomicUsize>,
+    /// How many times what the elements of a model read was computed.
+    computations: Arc<AtomicUsize>,
 }
 
 /// What is known of each model.
@@ -64,7 +66,7 @@ struct Models<M> {
     /// Those that do not load, the most recently asked for first.
     failed: Vec<Key>,
     /// Those being loaded: each stays while a request holds it.
-    loading: Vec<(Key, Weak<Loading<M>>)>,
+    loading: Vec<(Key, Weak<Shared<M>>)>,
 }
 
 impl<M> Default for LoadedModels<M> {
@@ -75,8 +77,9 @@ impl<M> Default for LoadedModels<M> {
             loading: Vec::new(),
         };
         Self {
-            models: Mutex::new(models),
-            loads: AtomicUsize::new(0),
+            models: Arc::new(Mutex::new(models)),
+            loads: Arc::default(),
+            computations: Arc::default(),
         }
     }
 }
@@ -90,29 +93,65 @@ impl LoadedModels {
 
     /// `model` loaded against the catalog schema of `catalog`, without catalog state; `None` if
     /// Menura does not load it.
-    pub(crate) fn active(&self, model: &ActiveModel, catalog: &CatalogDocuments) -> Option<Handle> {
-        self.of_content(
-            &Key::new(model.version(), catalog),
-            model.content(),
-            catalog,
-        )
+    pub(crate) fn active(
+        &self,
+        model: &ActiveModel,
+        catalog: &CatalogDocuments,
+    ) -> Option<LoadedModel> {
+        self.get(&Key::new(model.version(), catalog), || {
+            self.load_of(model.content().to_vec(), catalog.schema().to_vec())()
+        })
+    }
+
+    /// As [`Self::active`], without holding a thread that serves other requests while the model
+    /// loads.
+    pub(crate) async fn active_awaited(
+        &self,
+        model: &ActiveModel,
+        catalog: &CatalogDocuments,
+    ) -> Option<LoadedModel> {
+        let key = Key::new(model.version(), catalog);
+        self.of_content(&key, model.content(), catalog).await
     }
 
     /// The model of `key`, whose content is `content` and whose catalog is `catalog`, as
-    /// [`Self::active`] gives it.
-    pub(crate) fn of_content(
+    /// [`Self::active_awaited`] gives it.
+    pub(crate) async fn of_content(
         &self,
         key: &Key,
         content: &[u8],
         catalog: &CatalogDocuments,
-    ) -> Option<Handle> {
-        self.get(key, || {
-            load(content, catalog.schema(), None, &LoadOptions::default()).ok()
-        })
+    ) -> Option<LoadedModel> {
+        let loading = match self.known_or_loading(key) {
+            Ok(known) => return known,
+            Err(loading) => loading,
+        };
+        let load = self.load_of(content.to_vec(), catalog.schema().to_vec());
+        loading.awaited(self.kept(key, load)).await
+    }
+
+    /// The load of the model `content` against the catalog schema `schema`.
+    fn load_of(
+        &self,
+        content: Vec<u8>,
+        schema: Vec<u8>,
+    ) -> impl FnOnce() -> Option<LoadedModel> + Send + 'static {
+        let computations = Arc::clone(&self.computations);
+        move || {
+            let handle = load(&content, &schema, None, &LoadOptions::default()).ok()?;
+            Some(LoadedModel::new(handle, computations))
+        }
+    }
+
+    /// How many times Menura's `dependencies` were computed since this was created: once for
+    /// each model that needed them.
+    #[must_use]
+    pub fn dependency_computations(&self) -> usize {
+        self.computations.load(Ordering::Relaxed)
     }
 }
 
-impl<M: Clone> LoadedModels<M> {
+impl<M: Clone + Send + Sync + 'static> LoadedModels<M> {
     /// The outcome of the model of `key` if it was loaded before: the model, or that it
     /// does not load.
     pub(crate) fn known(&self, key: &Key) -> Option<Result<M, DoesNotLoad>> {
@@ -122,19 +161,36 @@ impl<M: Clone> LoadedModels<M> {
     /// The model of `key`, loaded by `load` if no request loaded it before. Nothing is locked
     /// while a model loads.
     fn get(&self, key: &Key, load: impl FnOnce() -> Option<M>) -> Option<M> {
-        let loading = {
-            let mut models = self.lock();
-            if let Some(known) = models.known(key) {
-                return known.ok();
-            }
-            models.loading(key)
-        };
-        let model = loading.get_or_init(|| {
-            self.loads.fetch_add(1, Ordering::Relaxed);
-            load()
-        });
-        self.lock().keep(key, model.as_ref());
-        model.clone()
+        match self.known_or_loading(key) {
+            Ok(known) => known,
+            Err(loading) => loading.now(self.kept(key, load)),
+        }
+    }
+
+    /// The model of `key` if its outcome is known, or else its load.
+    fn known_or_loading(&self, key: &Key) -> Result<Option<M>, Arc<Shared<M>>> {
+        let mut models = self.lock();
+        match models.known(key) {
+            Some(known) => Ok(known.ok()),
+            None => Err(models.loading(key)),
+        }
+    }
+
+    /// `load` of the model of `key`, counted, whose outcome is kept as soon as it ends, also when
+    /// the request that began it went away.
+    fn kept<L: FnOnce() -> Option<M>>(
+        &self,
+        key: &Key,
+        load: L,
+    ) -> impl FnOnce() -> Option<M> + use<L, M> {
+        let (key, models) = (key.clone(), Arc::clone(&self.models));
+        let loads = Arc::clone(&self.loads);
+        move || {
+            loads.fetch_add(1, Ordering::Relaxed);
+            let model = load();
+            locked(&models).keep(&key, model.as_ref());
+            model
+        }
     }
 }
 
@@ -146,8 +202,12 @@ impl<M> LoadedModels<M> {
     }
 
     fn lock(&self) -> MutexGuard<'_, Models<M>> {
-        self.models.lock().unwrap_or_else(PoisonError::into_inner)
+        locked(&self.models)
     }
+}
+
+fn locked<M>(models: &Mutex<Models<M>>) -> MutexGuard<'_, Models<M>> {
+    models.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl<M: Clone> Models<M> {
@@ -166,7 +226,7 @@ impl<M: Clone> Models<M> {
     }
 
     /// The load of `key` in progress, or a new one.
-    fn loading(&mut self, key: &Key) -> Arc<Loading<M>> {
+    fn loading(&mut self, key: &Key) -> Arc<Shared<M>> {
         self.loading
             .retain(|(_, loading)| loading.strong_count() > 0);
         let mut held = self.loading.iter().filter(|(held, _)| held == key);
@@ -247,6 +307,36 @@ mod tests {
                 });
             }
         });
+        assert_eq!(models.loads(), 1);
+    }
+
+    #[test]
+    fn rec_6_1_a_model_whose_request_went_away_is_kept_when_it_ends_to_load() {
+        let models = LoadedModels::default();
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let (key, serving) = (key('a', b"{}"), std::thread::current().id());
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let Err(loading) = models.known_or_loading(&key) else {
+                panic!("nobody loaded it");
+            };
+            let load = models.kept(&key, move || {
+                held.recv().unwrap();
+                assert_ne!(std::thread::current().id(), serving);
+                Some(1)
+            });
+            let request = tokio::spawn(async move { loading.awaited(load).await });
+            // The only thread of the runtime goes on while the model loads.
+            tokio::task::yield_now().await;
+            request.abort();
+            assert!(request.await.unwrap_err().is_cancelled());
+        });
+        release.send(()).unwrap();
+        // The runtime waits for its blocking threads when it is dropped.
+        drop(runtime);
+        assert_eq!(models.known(&key), Some(Ok(1)));
         assert_eq!(models.loads(), 1);
     }
 

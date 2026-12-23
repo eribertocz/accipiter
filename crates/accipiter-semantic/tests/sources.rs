@@ -12,6 +12,7 @@ use accipiter_ports::{
     PortFuture, UtcTimestamp,
 };
 use accipiter_semantic::SemanticDescriber;
+use common::block_on;
 
 /// Relations of the models without a registry behind them.
 struct NoVersions;
@@ -41,7 +42,7 @@ fn dis_6_5_a_dataset_is_backed_by_its_relation_and_those_its_row_rules_read() {
     };
     let describer = SemanticDescriber::new(Arc::new(NoVersions), Arc::default());
     let catalog = CatalogDocuments::new(schema, b"{}".to_vec());
-    let sources = describer.sources(&active(model), &catalog).unwrap();
+    let sources = block_on(describer.sources(&active(model), &catalog)).unwrap();
     let of = |dataset: &str| {
         let found = sources.iter().find(|entry| entry.dataset == dataset);
         found.unwrap_or_else(|| panic!("{dataset}")).sources.clone()
@@ -56,5 +57,5 @@ fn dis_6_5_a_model_that_cannot_be_read_has_no_sources() {
     let describer = SemanticDescriber::new(Arc::new(NoVersions), Arc::default());
     let catalog = CatalogDocuments::new(b"{}".to_vec(), b"{}".to_vec());
     let model = active(b"no model".to_vec());
-    assert!(describer.sources(&model, &catalog).is_none());
+    assert!(block_on(describer.sources(&model, &catalog)).is_none());
 }

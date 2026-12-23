@@ -2,6 +2,7 @@
 //! catalog, the freshness of one dataset with every member and of one without any, and an
 //! explanation.
 
+use std::future::ready;
 use std::num::NonZeroU64;
 use std::sync::{Arc, Mutex};
 
@@ -11,7 +12,7 @@ use accipiter_contracts::documents::request::RequestForm;
 use accipiter_core::interfaces::{
     ActiveModel, CatalogDocuments, CompileFailure, CompileRequest, CompilerDocument,
     DatasetFreshness, DatasetFreshnesses, DatasetSources, DiscoverSettings, Explainer,
-    FreshnessStatus, Installation, ModelSources, PublicationManifest, SearchedFields,
+    FreshnessStatus, Installation, ModelSources, PortFuture, PublicationManifest, SearchedFields,
     SearchedValue, ValueSearchScope, ValueSearches, ValuesAsked, ValuesQuestions, ValuesRefusal,
 };
 use accipiter_core::{DiscoverComponents, UtcTimestamp};
@@ -60,12 +61,12 @@ impl TestDiscover {
 }
 
 impl ModelSources for TestDiscover {
-    fn sources(
-        &self,
-        _model: &ActiveModel,
-        _catalog: &CatalogDocuments,
-    ) -> Option<Vec<DatasetSources>> {
-        Some(Vec::new())
+    fn sources<'a>(
+        &'a self,
+        _model: &'a ActiveModel,
+        _catalog: &'a CatalogDocuments,
+    ) -> PortFuture<'a, Option<Arc<[DatasetSources]>>> {
+        Box::pin(ready(Some(Arc::default())))
     }
 }
 
@@ -113,12 +114,16 @@ impl DatasetFreshnesses for TestDiscover {
 }
 
 impl Explainer for TestDiscover {
-    fn explain(&self, request: &CompileRequest<'_>) -> Result<CompilerDocument, CompileFailure> {
+    fn explain<'a>(
+        &'a self,
+        request: &'a CompileRequest<'a>,
+    ) -> PortFuture<'a, Result<CompilerDocument, CompileFailure>> {
         self.explained
             .lock()
             .unwrap()
             .push(request.question.clone());
-        Ok(CompilerDocument::new(EXPLANATION.as_bytes().to_vec()))
+        let explanation = CompilerDocument::new(EXPLANATION.as_bytes().to_vec());
+        Box::pin(ready(Ok(explanation)))
     }
 }
 

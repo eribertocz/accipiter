@@ -374,7 +374,7 @@ fn not_admitted() -> DescribeFailure {
             message: "The security context is not admitted.".to_owned(),
             location: None,
         }],
-        warnings: Vec::new(),
+        warnings: vec!["WMOD-01".to_owned()],
     })
 }
 
@@ -385,6 +385,7 @@ fn dis_1_8_a_context_not_admitted_answers_what_a_query_gets() {
     let document = ask(&harness, &Ok(asked(first_page()))).unwrap_err();
     assert_eq!(document.code.as_str(), "RSEC-01");
     assert_eq!(document.diagnostics.unwrap().len(), 1);
+    assert_eq!(ends(&harness)[0].warnings, ["WMOD-01"], "REC-6.6");
     assert_eq!(harness.discover.catalogs.made.load(Ordering::SeqCst), 0);
     for (answer, code) in [
         (Ok(DescribeAnswer::Unreadable), ErrorCode::Internal),

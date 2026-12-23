@@ -10,9 +10,9 @@ use accipiter_contracts::discover::{CombinableBody, DiscoverBody, ElementBody};
 use accipiter_contracts::documents::catalog::Catalog;
 use accipiter_contracts::stage_one::RequestSizeLimit;
 use accipiter_ports::{
-    CatalogDocuments, CatalogKey, CatalogPage, CatalogPageRequest, CatalogView, Catalogs,
-    CompilerDocument, Identity, IssuerId, KnownVersions, Lane, ModelDescription, ModelVersion,
-    PageLimit, Subject, UserCatalog, UserType, UtcTimestamp,
+    CatalogDocuments, CatalogKey, CatalogPage, CatalogPageRequest, CatalogView, CompilerDocument,
+    Identity, IssuerId, KnownVersions, Lane, ModelDescription, ModelVersion, PageLimit, Subject,
+    UserCatalog, UserType, UtcTimestamp,
 };
 use serde_json::{Map, Value, json};
 

@@ -26,7 +26,7 @@ use serde_json::{Map, Value};
 
 use super::discover_pin::DiscoverPin;
 use super::discover_record::{OpenRecord, Record};
-use super::refusal::Refusal;
+use super::refusal::{Refusal, RefusedAt};
 use super::{QueryPath, Received, Stage, failures, pinning, records};
 use crate::{AuthenticationFailure, PresentedToken};
 
@@ -99,20 +99,6 @@ pub struct DiscoverChecked<C> {
     pub ticket: Option<SessionTicket>,
     /// The checked request, for the work.
     pub request: C,
-}
-
-/// Where a request that has no answer was refused.
-pub(super) enum RefusedAt {
-    /// Before the work: by a limit, the check or the pin.
-    Before(Refusal),
-    /// By the work.
-    ByWork(Box<ErrorDocument>),
-}
-
-impl<R: Into<Refusal>> From<R> for RefusedAt {
-    fn from(refusal: R) -> Self {
-        Self::Before(refusal.into())
-    }
 }
 
 impl QueryPath {
@@ -207,17 +193,36 @@ impl QueryPath {
         W: FnOnce(DiscoverPin, C) -> F,
         F: Future<Output = Result<T, Box<ErrorDocument>>>,
     {
-        let work = |pin, request| {
-            let answer = work(pin, request);
-            async { answer.await.map_err(RefusedAt::ByWork) }
-        };
+        let work = async |pin, asked| work(pin, asked).await.map_err(Refusal::from);
         self.discover_or_refuse(received, identity, body, check, work)
             .await
     }
 
-    /// Answers `received` as [`QueryPath::discover`], with a `work` that says itself whether it
-    /// was refused before it began.
+    /// As [`QueryPath::discover`], for a `work` whose refusals may carry the warnings of the
+    /// compiler, which the record of the request holds (REC-6.6, AUD-2.2).
     pub(super) async fn discover_or_refuse<C, T, W, F>(
+        &self,
+        received: &DiscoverReceived,
+        identity: &Identity,
+        body: Option<&Map<String, Value>>,
+        check: impl FnOnce() -> Result<DiscoverChecked<C>, Box<ErrorDocument>>,
+        work: W,
+    ) -> Result<T, Box<ErrorDocument>>
+    where
+        W: FnOnce(DiscoverPin, C) -> F,
+        F: Future<Output = Result<T, Refusal>>,
+    {
+        let work = |pin, asked| {
+            let answer = work(pin, asked);
+            async { answer.await.map_err(RefusedAt::ByWork) }
+        };
+        self.discover_refused_at(received, identity, body, check, work)
+            .await
+    }
+
+    /// As [`QueryPath::discover`], for a `work` that says itself whether it was refused before it
+    /// began.
+    pub(super) async fn discover_refused_at<C, T, W, F>(
         &self,
         received: &DiscoverReceived,
         identity: &Identity,
@@ -284,10 +289,9 @@ impl QueryPath {
                 });
                 (written.await, Ok(answer))
             }
-            Err(RefusedAt::ByWork(document)) => {
-                let status = records::error_status(&document);
-                let written = open.write(|record| record.event(status));
-                (written.await, Err(document))
+            Err(RefusedAt::ByWork(refusal)) => {
+                let written = open.write(|record| record.refused(&refusal));
+                (written.await, Err(refusal.document))
             }
             Err(RefusedAt::Before(refusal)) => {
                 return Err(self
@@ -360,7 +364,7 @@ impl QueryPath {
         {
             open.counted_elsewhere();
         } else {
-            open.write(|record| record.event(refusal.status())).await;
+            open.write(|record| record.refused(&refusal)).await;
         }
         refusal.document
     }

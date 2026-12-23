@@ -13,7 +13,8 @@ use accipiter_contracts::documents::catalog::Catalog;
 use accipiter_contracts::{CatalogVersion, NonEmptyText};
 
 use crate::{
-    CatalogDocuments, FieldValueList, Identity, ModelDescription, ModelVersion, PageLimit,
+    CatalogDocuments, DescribeAnswer, DescribeFailure, FieldValueList, Identity, ModelDescription,
+    ModelVersion, PageLimit, PortFuture,
 };
 
 /// What a catalog depends on before it is described: the loaded model, which is a version and a
@@ -175,18 +176,24 @@ pub trait UserCatalog: Send + Sync {
     fn permissions(&self) -> &str;
 }
 
+/// The catalog of a key; `None` when the model cannot be read or its description does not have
+/// its form.
+pub type CatalogOutcome = Result<Option<Arc<dyn UserCatalog>>, DescribeFailure>;
+
 /// Makes the catalogs of the users and keeps the last ones used (DIS-2.5).
 pub trait Catalogs: Send + Sync {
-    /// The catalog of `key`, if it is kept.
-    fn kept(&self, key: &CatalogKey<'_>) -> Option<Arc<dyn UserCatalog>>;
-
-    /// The catalog that `description`, given for `key`, says; it is kept from now on. `None`
-    /// when the description does not have its form.
-    fn keep(
-        &self,
-        key: &CatalogKey<'_>,
-        description: &ModelDescription,
-    ) -> Option<Arc<dyn UserCatalog>>;
+    /// The catalog of `key`: the one kept, or the one made of what `describe` gives, which is
+    /// kept from then on. `describe` runs only when it is needed, and simultaneous requests for
+    /// one key describe and make its catalog once: the others wait for it.
+    ///
+    /// # Errors
+    ///
+    /// The failure of `describe`, which is not kept.
+    fn catalog<'a>(
+        &'a self,
+        key: CatalogKey<'a>,
+        describe: PortFuture<'a, Result<DescribeAnswer, DescribeFailure>>,
+    ) -> PortFuture<'a, CatalogOutcome>;
 
     /// What changed from `previous` to `current`, two descriptions for the same security context
     /// (DIS-8.3a). `None` when one of them does not have its form.

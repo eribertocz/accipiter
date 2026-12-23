@@ -11,6 +11,7 @@ mod discover_support;
 mod isolation_support;
 mod session_pin_support;
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
@@ -146,6 +147,48 @@ fn dis_5_4_each_reader_sees_the_values_its_row_rules_allow_and_only_those() {
         };
         let seen = listed(&values(&replica, &north, &body));
         assert!(!seen.contains(&"Southern POTOSI".to_owned()), "`{text}`");
+    }
+}
+
+#[test]
+fn dis_5_4_the_values_of_a_restricted_reader_are_a_subset_of_those_without_the_policy() {
+    let Some(replica) = replica("discover-subset") else {
+        return;
+    };
+    // `keeper` is exempt from the policy; `analyst` sees the places.
+    let keeper = replica.token_with_roles("keeper-1", &READER, &["analyst", "keeper"], "NORTH");
+    let restricted = [
+        replica.token("reader-1", &READER, "NORTH"),
+        replica.token("reader-2", &READER, "SOUTH"),
+        replica.token("reader-3", &READER, "NOWHERE"),
+    ];
+    let asked = [
+        json!({"field": "PLACES.ZONE"}),
+        json!({"field": "PLACES.CITY"}),
+        json!({"field": "PLACES.CITY", "contains": "potosi"}),
+        json!({"field": "PLACES.ZONE", "contains": "-1"}),
+        json!({"field": "PLACES.ZONE", "filter": "PLACES.ZONE <> 'N-2'"}),
+        json!({"field": "PLACES.CITY", "contains": "potosi", "filter": "PLACES.ZONE <> 'N-2' OR TRUE"}),
+    ];
+    for body in &asked {
+        let all = listed(&values(&replica, &keeper, body));
+        let seen = restricted
+            .each_ref()
+            .map(|token| listed(&values(&replica, token, body)));
+        for list in &seen {
+            assert!(
+                list.iter().all(|value| all.contains(value)),
+                "{body}: {list:?}"
+            );
+            assert!(
+                list.len() < all.len(),
+                "{body}: the policy hides some of {all:?}"
+            );
+        }
+        // The two regions are the whole data, so the policy hides nothing else.
+        let together: BTreeSet<_> = seen.iter().flatten().collect();
+        assert_eq!(together, all.iter().collect(), "{body}");
+        assert!(seen[2].is_empty(), "{body}: {:?}", seen[2]);
     }
 }
 

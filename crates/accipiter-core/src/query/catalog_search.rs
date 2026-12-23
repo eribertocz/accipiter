@@ -2,10 +2,11 @@
 //! [`super::catalog`], over the same catalog.
 
 use accipiter_contracts::discover::{DiscoverRejection, SearchAnswer, SearchBody};
+use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_ports::Identity;
 
 use super::QueryPath;
-use super::catalog::{Answered, CatalogAsked, internal, refused, rejected};
+use super::catalog::{CatalogAsked, internal, refused, rejected};
 use super::discover::{DiscoverChecked, DiscoverReceived};
 
 impl QueryPath {
@@ -22,7 +23,7 @@ impl QueryPath {
         received: &DiscoverReceived,
         identity: &Identity,
         asked: &Result<CatalogAsked<SearchBody>, DiscoverRejection>,
-    ) -> Answered<SearchAnswer> {
+    ) -> Result<SearchAnswer, Box<ErrorDocument>> {
         let request_id = received.request_id();
         let catalogs = &self.components.discover.catalogs;
         let body = asked.as_ref().ok().and_then(|asked| asked.body.as_ref());
@@ -37,7 +38,7 @@ impl QueryPath {
                 ),
             })
         };
-        self.discover(received, identity, body, check, async |pin, request| {
+        self.discover_or_refuse(received, identity, body, check, async |pin, request| {
             let (languages, search) = request;
             let catalog = self.user_catalog(&pin, identity, request_id).await?;
             // It only computes, for tens of milliseconds, so it takes no thread that serves the

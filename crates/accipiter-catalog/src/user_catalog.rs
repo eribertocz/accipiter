@@ -75,13 +75,19 @@ impl MadeCatalog {
             dataset_places: places(&read.datasets, |dataset| &dataset.described),
             field_places: field_places(&read.datasets),
             metric_places: places(&read.metrics, |metric| &metric.described),
-            paths: PathTable::new(&read.ambiguous_paths),
+            paths: PathTable::new(&read.ambiguous_paths)?,
             datasets: read.datasets,
             metrics: read.metrics,
             searched: OnceLock::new(),
             search: Arc::clone(search),
             permissions: description.security_fingerprint.clone(),
         })
+    }
+
+    /// Its version in the original language, which tells it from any other catalog of its loaded
+    /// model.
+    pub(crate) const fn version(&self) -> &CatalogVersion {
+        &self.original.version
     }
 
     /// The language that the header value `languages` chooses (DIS-10.2a).

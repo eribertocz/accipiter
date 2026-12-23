@@ -2,11 +2,12 @@
 
 use std::collections::BTreeSet;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use accipiter_contracts::documents::request::RequestForm;
 use accipiter_ports::{
     AskedFilter, ColumnMeaning, CompileFailure, CompileRequest, CompiledPlan, Compiler, PlanDetail,
-    PlanDocument, PlanFacts, PlanLimits, PlanParameter, ResultColumn,
+    PlanDocument, PlanFacts, PlanLimits, PlanParameter, PortFuture, ResultColumn,
 };
 
 use super::{PLAN_DOCUMENT, Pace};
@@ -74,6 +75,8 @@ pub struct TestCompiler {
     pub parameter_value: Mutex<Option<serde_json::Value>>,
     /// The members of `asked.filters` given for every plan, or a failure to read them.
     pub asked_filters: Mutex<Result<Vec<AskedFilter>, CompileFailure>>,
+    /// How many requests were prepared and not yet compiled.
+    pub prepared: AtomicUsize,
     pub pace: Pace,
 }
 
@@ -91,6 +94,7 @@ impl Default for TestCompiler {
             producer: Mutex::default(),
             parameter_value: Mutex::default(),
             asked_filters: Mutex::new(Ok(Vec::new())),
+            prepared: AtomicUsize::new(0),
             pace: Pace::default(),
         }
     }
@@ -104,6 +108,8 @@ impl TestCompiler {
 
 impl Compiler for TestCompiler {
     fn compile(&self, request: &CompileRequest<'_>) -> Result<CompiledPlan, CompileFailure> {
+        let prepared = self.prepared.fetch_sub(1, Ordering::SeqCst);
+        assert!(prepared > 0, "it was not prepared");
         self.pace.pass();
         self.seen.lock().unwrap().push(Seen::of(request));
         let next = self.sequence.lock().unwrap().pop_front();
@@ -160,6 +166,12 @@ impl Compiler for TestCompiler {
         let mut detail = Self::plan_detail();
         detail.parameters[0].value = self.parameter_value.lock().unwrap().clone();
         Ok(detail)
+    }
+
+    fn prepare<'a>(&'a self, _request: &'a CompileRequest<'a>) -> PortFuture<'a, ()> {
+        Box::pin(async {
+            self.prepared.fetch_add(1, Ordering::SeqCst);
+        })
     }
 
     fn asked_filters(

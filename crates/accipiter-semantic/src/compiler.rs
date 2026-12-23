@@ -14,7 +14,7 @@ pub(crate) use documents::security_context;
 use accipiter_ports::{
     ActiveModel, AdoptedPublication, AskedFilter, CompileDiagnostic, CompileFailure,
     CompileRequest, CompiledPlan, Compiler, CompilerDocument, Explainer, FieldPrivacy, PlanDetail,
-    PlanDocument,
+    PlanDocument, PortFuture,
 };
 use menura_core::{
     CompileErrorDocument, CompileOptions, CompileResult, CompiledPlanDocument, Diagnostic, Handle,
@@ -58,7 +58,7 @@ impl SemanticCompiler {
             .active(request.model, catalog)
             .ok_or(CompileFailure::Internal)?;
         Ok(Inputs {
-            handle: with_state(&model, catalog.state()),
+            handle: with_state(&model.handle, catalog.state()),
             query: documents::query(request)?,
             context: documents::security_context(request.identity)?,
         })
@@ -106,6 +106,15 @@ impl Compiler for SemanticCompiler {
         detail::detail(&document(plan)?, &marks)
     }
 
+    fn prepare<'a>(&'a self, request: &'a CompileRequest<'a>) -> PortFuture<'a, ()> {
+        Box::pin(async move {
+            let catalog = request.publication.catalog();
+            if let Some(model) = self.loaded.active_awaited(request.model, catalog).await {
+                model.inputs_awaited().await;
+            }
+        })
+    }
+
     fn producer(&self) -> Option<String> {
         build_producer().map(|producer| facts::producer(&producer.compiler_version))
     }
@@ -121,7 +130,22 @@ impl Compiler for SemanticCompiler {
 }
 
 impl Explainer for SemanticCompiler {
-    fn explain(&self, request: &CompileRequest<'_>) -> Result<CompilerDocument, CompileFailure> {
+    fn explain<'a>(
+        &'a self,
+        request: &'a CompileRequest<'a>,
+    ) -> PortFuture<'a, Result<CompilerDocument, CompileFailure>> {
+        Box::pin(async move {
+            let catalog = request.publication.catalog();
+            // It stays loaded, so what follows only reads it.
+            self.loaded.active_awaited(request.model, catalog).await;
+            self.explained(request)
+        })
+    }
+}
+
+impl SemanticCompiler {
+    /// The explanation of `request`, whose model is loaded.
+    fn explained(&self, request: &CompileRequest<'_>) -> Result<CompilerDocument, CompileFailure> {
         let inputs = self.inputs(request)?;
         let options = options(request);
         match explain(&inputs.handle, &inputs.query, &inputs.context, &options) {
