@@ -108,6 +108,7 @@ impl QueryPath {
             identity: RecordedIdentity::from(reader.identity),
             action,
             filter,
+            sealed: None,
         });
         self.components
             .audit

@@ -30,6 +30,7 @@ mod audit_reading;
 mod deliveries;
 mod delivery;
 mod discover;
+mod discover_record;
 mod failures;
 mod identification;
 mod kept;
@@ -63,7 +64,7 @@ use timings::{Stage, StageTimings};
 
 pub use administration::{AdminAnswer, AdminReceived, ModelOperation};
 pub use audit_reading::{AuditCaller, AuditReadAnswer, AuditReadRequest};
-pub use discover::{DiscoverAsked, DiscoverPin, DiscoverReceived};
+pub use discover::{DiscoverChecked, DiscoverFunction, DiscoverPin, DiscoverReceived};
 pub use readiness::{READINESS_INTERVAL, ReadinessWatch};
 pub use receipt_comparison::Comparison;
 pub use receipt_verification::ReceiptVerdict;

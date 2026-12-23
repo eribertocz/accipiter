@@ -141,22 +141,6 @@ impl QueryPath {
         identity: &Identity,
         scopes: &[Scope],
     ) -> Result<(), ScopeInsufficient> {
-        self.require_scopes_recorded(received, identity, scopes, |status| {
-            let context = records::context(received, Some(identity));
-            records::rejection(received, context, status, Vec::new())
-        })
-        .await
-    }
-
-    /// The check of the scopes of any function whose rejection is one `request` end record,
-    /// which `record` writes from its status (AUD-2.2).
-    pub(super) async fn require_scopes_recorded(
-        &self,
-        received: &Received,
-        identity: &Identity,
-        scopes: &[Scope],
-        record: impl FnOnce(Status) -> AuditEvent,
-    ) -> Result<(), ScopeInsufficient> {
         let stage = self.time(received, Stage::Identify);
         let checked = self
             .identity
@@ -164,7 +148,9 @@ impl QueryPath {
         drop(stage);
         if let Err(refused) = checked {
             let code = Cow::Borrowed(refused.code());
-            self.record_quietly(&record(Status::Error { code })).await;
+            let context = records::context(received, Some(identity));
+            let event = records::rejection(received, context, Status::Error { code }, Vec::new());
+            self.record_quietly(&event).await;
         }
         checked
     }
