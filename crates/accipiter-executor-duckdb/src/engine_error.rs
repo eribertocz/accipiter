@@ -9,7 +9,6 @@ use std::path::Path;
 
 use crate::failure::RuntimeCode;
 use crate::messages::QueryFailure;
-use crate::publication::AttachedDatabase;
 
 /// How the engine starts the message of a value the SQL raised with `error(…)` (Menura
 /// EXE-5.2).
@@ -43,11 +42,11 @@ pub fn classify_engine_error(message: &str) -> QueryFailure {
 }
 
 /// The reason of the engine error whose message is `message`, raised while attaching
-/// `database`: the pinned snapshot of a `DuckLake` catalog does not exist (EXD-4.7), or the
-/// source cannot be attached (EXD-6.7).
+/// or naming the tables of a pinned `DuckLake` catalog: its snapshot does not exist (EXD-4.7), or
+/// it cannot be read (EXD-6.7, EXD-4.1b).
 #[must_use]
-pub fn classify_attach_error(database: &AttachedDatabase, message: &str) -> QueryFailure {
-    if database.pinned.is_some() && message.starts_with(NO_SNAPSHOT) {
+pub fn classify_catalog_error(message: &str) -> QueryFailure {
+    if message.starts_with(NO_SNAPSHOT) {
         QueryFailure::VersionExpired
     } else {
         QueryFailure::SourceUnavailable
@@ -110,33 +109,15 @@ mod tests {
         );
     }
 
-    fn database(pinned: bool) -> AttachedDatabase {
-        AttachedDatabase {
-            name: "gold".to_owned(),
-            location: "ducklake:/lake/gold.ducklake".to_owned(),
-            default: false,
-            required: true,
-            encryption_key: None,
-            pinned: pinned.then_some(crate::publication::PinnedSnapshot {
-                snapshot_id: 9,
-                data_path: None,
-            }),
-        }
-    }
-
     #[test]
     fn exd_4_7_a_snapshot_the_catalog_does_not_have_has_expired() {
         let message = "Invalid Input Error: No snapshot found at version 9";
         assert_eq!(
-            classify_attach_error(&database(true), message),
+            classify_catalog_error(message),
             QueryFailure::VersionExpired
         );
         assert_eq!(
-            classify_attach_error(&database(false), message),
-            QueryFailure::SourceUnavailable
-        );
-        assert_eq!(
-            classify_attach_error(&database(true), "IO Error: Cannot open database"),
+            classify_catalog_error("IO Error: Cannot open database"),
             QueryFailure::SourceUnavailable
         );
     }

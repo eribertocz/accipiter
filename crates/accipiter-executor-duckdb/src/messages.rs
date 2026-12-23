@@ -166,6 +166,8 @@ mod tests {
             publication: PublicationSources {
                 publication: "publication-7".to_owned(),
                 databases: Vec::new(),
+                catalogs: Vec::new(),
+                default_database: None,
             },
         }
     }

@@ -5,7 +5,9 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use accipiter_contracts::documents::request::RequestForm;
-use accipiter_ports::{ColumnMeaning, CompileFailure, PlanFacts, PlanLimits, ResultColumn};
+use accipiter_ports::{
+    ColumnMeaning, CompileFailure, PlanFacts, PlanLimits, PublishedTable, ResultColumn,
+};
 use menura_core::{CompiledPlanDocument, DescribeResult, Handle, describe};
 use serde::Serialize;
 use serde_json::Value;
@@ -73,13 +75,20 @@ pub(super) fn producer(compiler_version: &impl std::fmt::Display) -> String {
     format!("menura {compiler_version}")
 }
 
-/// The relations the plan reads, as the catalog names them (RCP-2.10).
+/// The relations the plan needs, as the catalog names them: those the executor reads (EXD-4.1,
+/// RCP-2.3).
 fn tables_read(plan: &CompiledPlanDocument) -> BTreeSet<String> {
-    plan.lineage
+    let inputs = plan
+        .lineage
         .iter()
         .flat_map(|entry| &entry.physical_inputs)
-        .map(|input| input.source.clone())
-        .collect()
+        .map(|input| input.source.as_str());
+    let versions = plan
+        .cache_key
+        .data_versions
+        .as_ref()
+        .map(|versions| versions.iter().map(|version| version.source.as_str()));
+    PublishedTable::needed_sources(inputs, versions)
 }
 
 /// The meaning of the column `name`: that of the element it shows, empty without one (RCP-2.6a).

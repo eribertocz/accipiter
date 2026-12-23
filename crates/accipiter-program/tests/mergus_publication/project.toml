@@ -1,0 +1,16 @@
+#:schema https://mergus.dev/schemas/project.schema.json
+name = "shop"
+
+[gold]
+profile = "shared"
+location = "gold"
+
+[raw]
+profile = "local"
+location = "lake/raw"
+catalog = "../shop-raw.ducklake"
+
+[ops]
+profile = "local"
+location = "lake/ops"
+catalog = "../shop-ops.ducklake"

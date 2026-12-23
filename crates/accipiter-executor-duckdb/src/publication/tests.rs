@@ -1,8 +1,15 @@
 //! EXD-4.1, EXD-4.7, EXD-4.9, EXD-4.12 and EXD-4.13 on publications built by hand.
 
+use std::collections::BTreeSet;
+
 use accipiter_ports::{PublishedCatalog, TablePin, TableVersion, UtcTimestamp};
 
 use super::*;
+use crate::failure::ExecutionError;
+
+mod ducklake;
+
+use ducklake::ducklake_table;
 
 #[derive(Debug)]
 struct Keys(Option<&'static str>);
@@ -13,12 +20,8 @@ impl SourceKeys for Keys {
     }
 }
 
-fn table(physical: &str, location: &str) -> PublishedTable {
-    PublishedTable::live(
-        physical.to_owned(),
-        "duckdb".to_owned(),
-        location.to_owned(),
-    )
+fn table(name: &str, location: &str) -> PublishedTable {
+    PublishedTable::live(name.to_owned(), "duckdb".to_owned(), location.to_owned())
 }
 
 fn publication(tables: Vec<PublishedTable>) -> Publication {
@@ -33,17 +36,57 @@ fn needed(sources: &[&str]) -> BTreeSet<String> {
     sources.iter().map(|source| (*source).to_owned()).collect()
 }
 
+/// What a request that needs `sources` reads, whose plan is tied to no version, at `now`.
+fn sources_at(
+    publication: &Publication,
+    sources: &[&str],
+    now: i128,
+    keys: &Keys,
+) -> Result<PublicationSources, ExecutionError> {
+    let needed = NeededTables {
+        sources: &needed(sources),
+        all_listed: false,
+        data_source: "conformance:sample",
+    };
+    let now = UtcTimestamp::from_unix_nanoseconds(now);
+    sources_for(publication, &needed, now, keys)
+}
+
 fn resolve(
     publication: &Publication,
     sources: &[&str],
 ) -> Result<PublicationSources, ExecutionError> {
-    sources_for(
-        publication,
-        &needed(sources),
-        "conformance:sample",
-        UtcTimestamp::from_unix_nanoseconds(1_000),
-        &Keys(None),
-    )
+    sources_at(publication, sources, 1_000, &Keys(None))
+}
+
+/// What a request that needs `sources` reads, whose plan lists every relation it scans.
+fn resolve_listed(
+    publication: &Publication,
+    sources: &[&str],
+) -> Result<PublicationSources, ExecutionError> {
+    let needed = NeededTables {
+        sources: &needed(sources),
+        all_listed: true,
+        data_source: "conformance:sample",
+    };
+    let now = UtcTimestamp::from_unix_nanoseconds(1_000);
+    sources_for(publication, &needed, now, &Keys(None))
+}
+
+/// The names given in `catalog`: the relation, its table and whether it is needed.
+fn names(catalog: &AttachedCatalog) -> Vec<(String, &str, bool)> {
+    catalog
+        .relations
+        .iter()
+        .map(|relation| {
+            let source = [&relation.database, &relation.schema, &relation.name];
+            (
+                source.map(String::as_str).join("/"),
+                relation.physical.as_str(),
+                relation.required,
+            )
+        })
+        .collect()
 }
 
 #[test]
@@ -59,23 +102,21 @@ fn exd_4_1_two_part_sources_share_the_default_database_and_three_part_ones_their
         &["shop.orders", "shop.balances", "gold.main.entries"],
     )
     .unwrap();
-    let names: Vec<(&str, &str, bool)> = sources
+    let names: Vec<(&str, &str)> = sources
         .databases
         .iter()
-        .map(|database| {
-            (
-                database.name.as_str(),
-                database.location.as_str(),
-                database.default,
-            )
-        })
+        .map(|database| (database.name.as_str(), database.location.as_str()))
         .collect();
     assert_eq!(
         names,
         [
-            ("conformance:sample", "/data/default.duckdb", true),
-            ("gold", "/data/gold.duckdb", false),
+            ("conformance:sample", "/data/default.duckdb"),
+            ("gold", "/data/gold.duckdb"),
         ]
+    );
+    assert_eq!(
+        sources.default_database.as_deref(),
+        Some("conformance:sample")
     );
     assert_eq!(sources.publication, publication.id);
 }
@@ -140,15 +181,7 @@ fn exd_4_12_any_other_pin_is_not_supported() {
 #[test]
 fn exd_4_7_after_readable_until_the_version_has_expired() {
     let publication = publication(vec![table("shop.orders", "/data/a.duckdb")]);
-    let at = |nanoseconds| {
-        sources_for(
-            &publication,
-            &needed(&["shop.orders"]),
-            "d",
-            UtcTimestamp::from_unix_nanoseconds(nanoseconds),
-            &Keys(None),
-        )
-    };
+    let at = |nanoseconds| sources_at(&publication, &["shop.orders"], nanoseconds, &Keys(None));
     assert!(at(1_000).is_ok());
     assert_eq!(at(1_001), Err(ExecutionError::VersionExpired));
 }
@@ -158,15 +191,7 @@ fn exd_4_13_an_encrypted_table_needs_its_key() {
     let mut encrypted = table("shop.orders", "/data/a.duckdb");
     encrypted.encrypted = true;
     let publication = publication(vec![encrypted]);
-    let with = |keys: &Keys| {
-        sources_for(
-            &publication,
-            &needed(&["shop.orders"]),
-            "d",
-            UtcTimestamp::from_unix_nanoseconds(0),
-            keys,
-        )
-    };
+    let with = |keys: &Keys| sources_at(&publication, &["shop.orders"], 0, keys);
     assert_eq!(with(&Keys(None)), Err(ExecutionError::SourceUnavailable));
     let sources = with(&Keys(Some("key-1"))).unwrap();
     assert_eq!(
@@ -187,7 +212,7 @@ fn exd_4_11_engine_and_location_come_from_the_manifest_and_a_local_file_needs_no
 }
 
 #[test]
-fn exd_4_1_the_other_live_tables_are_attached_without_raising_failures() {
+fn exd_4_1a_the_other_live_tables_are_attached_without_raising_failures() {
     let mut pinned = table("silver.main.pinned", "s3://lake/silver/");
     pinned.pin.kind = PinKind::DucklakeSnapshot;
     let mut locked = table("bronze.main.locked", "/data/bronze.duckdb");
@@ -203,15 +228,16 @@ fn exd_4_1_the_other_live_tables_are_attached_without_raising_failures() {
         locked,
     ]);
     let sources = resolve(&publication, &[]).unwrap();
-    let attached: Vec<(&str, &str, bool, bool)> = sources
+    let attached: Vec<(&str, &str, bool)> = sources
         .databases
         .iter()
         .map(|database| {
             let names = (database.name.as_str(), database.location.as_str());
-            (names.0, names.1, database.default, database.required)
+            (names.0, names.1, database.required)
         })
         .collect();
-    assert_eq!(attached, [("gold", "/data/gold.duckdb", false, false)]);
+    assert_eq!(attached, [("gold", "/data/gold.duckdb", false)]);
+    assert_eq!(sources.default_database, None);
     let sources = resolve(&publication, &["shop.orders"]).unwrap();
     let names: Vec<(&str, &str, bool)> = sources
         .databases
@@ -241,116 +267,11 @@ fn exd_4_1_the_default_database_is_attached_when_its_tables_share_one_location()
     ]);
     let sources = resolve(&publication, &[]).unwrap();
     assert_eq!(sources.databases.len(), 1);
-    assert!(sources.databases[0].default);
+    assert_eq!(
+        sources.default_database.as_deref(),
+        Some("conformance:sample")
+    );
     assert!(!sources.databases[0].required);
-}
-
-fn ducklake_table(physical: &str, location: &str) -> PublishedTable {
-    PublishedTable {
-        pin: TablePin {
-            kind: PinKind::DucklakeSnapshot,
-            snapshot_id: Some("8".to_owned()),
-            version: TableVersion::DataToken("8".to_owned()),
-        },
-        catalog: Some(PublishedCatalog {
-            engine: "ducklake".to_owned(),
-            location: location.to_owned(),
-            snapshot_id: "8".to_owned(),
-            data_path: Some("/lake/files/".to_owned()),
-        }),
-        ..PublishedTable::live(
-            physical.to_owned(),
-            "ducklake".to_owned(),
-            location.to_owned(),
-        )
-    }
-}
-
-#[test]
-fn exd_4_5_each_catalog_is_attached_once_under_its_name_at_its_snapshot() {
-    let publication = publication(vec![
-        ducklake_table("gold.main.orders", "ducklake:/lake/gold.ducklake"),
-        ducklake_table("gold.main.customers", "ducklake:/lake/gold.ducklake"),
-        ducklake_table("shop.orders", "ducklake:/lake/shop.ducklake"),
-    ]);
-    let sources = resolve(
-        &publication,
-        &["gold.main.orders", "gold.main.customers", "shop.orders"],
-    )
-    .unwrap();
-    let attached: Vec<(&str, &str, bool, Option<u64>)> = sources
-        .databases
-        .iter()
-        .map(|database| {
-            (
-                database.name.as_str(),
-                database.location.as_str(),
-                database.default,
-                database.pinned.as_ref().map(|pinned| pinned.snapshot_id),
-            )
-        })
-        .collect();
-    assert_eq!(
-        attached,
-        [
-            (
-                "conformance:sample",
-                "ducklake:/lake/shop.ducklake",
-                true,
-                Some(8)
-            ),
-            ("gold", "ducklake:/lake/gold.ducklake", false, Some(8)),
-        ]
-    );
-    assert_eq!(
-        sources.databases[1].pinned.as_ref().unwrap().data_path,
-        Some("/lake/files/".to_owned())
-    );
-}
-
-#[test]
-fn exd_2_4_a_catalog_of_another_form_fails_only_the_requests_that_need_it() {
-    let mut remote = ducklake_table("silver.main.orders", "ducklake:postgres:dbname=gold");
-    remote.catalog.as_mut().unwrap().data_path = None;
-    let publication = publication(vec![
-        remote,
-        ducklake_table("gold.main.orders", "ducklake:/lake/gold.ducklake"),
-    ]);
-    assert_eq!(
-        resolve(&publication, &["silver.main.orders"]),
-        Err(ExecutionError::PinKindUnsupported)
-    );
-    assert!(resolve(&publication, &["gold.main.orders"]).is_ok());
-}
-
-#[test]
-fn exd_4_5_a_catalog_is_never_attached_for_a_relation_the_lineage_does_not_name() {
-    let publication = publication(vec![ducklake_table(
-        "gold.main.orders",
-        "ducklake:/lake/gold.ducklake",
-    )]);
-    assert_eq!(resolve(&publication, &[]).unwrap().databases, []);
-}
-
-#[test]
-fn exd_4_13_an_encrypted_ducklake_table_needs_its_key_which_the_attach_does_not_carry() {
-    let mut encrypted = ducklake_table("gold.main.orders", "ducklake:/lake/gold.ducklake");
-    encrypted.encrypted = true;
-    let publication = publication(vec![encrypted]);
-    let with = |keys: &Keys| {
-        sources_for(
-            &publication,
-            &needed(&["gold.main.orders"]),
-            "d",
-            UtcTimestamp::from_unix_nanoseconds(0),
-            keys,
-        )
-    };
-    assert_eq!(with(&Keys(None)), Err(ExecutionError::SourceUnavailable));
-    assert_eq!(
-        with(&Keys(Some("k"))).unwrap().databases[0].encryption_key,
-        None
-    );
 }
 
 #[test]

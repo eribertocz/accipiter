@@ -39,6 +39,15 @@ impl<S: ObjectStore, C: Clock> ReceiptComponent<S, C> {
         Self { signer }
     }
 
+    /// Records the signing key in the history, as [`ReceiptSigner::record_key`] does (RCP-4.3).
+    ///
+    /// # Errors
+    ///
+    /// [`ReceiptError::SigningUnavailable`] when the durable place cannot be written.
+    pub async fn record_key(&self) -> Result<(), ReceiptError> {
+        self.signer.record_key().await
+    }
+
     async fn sign(&self, facts: &ReceiptFacts) -> Result<SignedReceipt, ReceiptFailure> {
         let receipt = user_receipt(inputs(facts)?).map_err(failure)?;
         self.signer.sign(&receipt).await.map_err(failure)

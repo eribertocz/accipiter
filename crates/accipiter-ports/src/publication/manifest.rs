@@ -5,6 +5,8 @@
 //! schema v1; these facts are what it found there, unchanged. They name no engine of their own:
 //! `engine` and the kind of the recipe are the texts of the manifest.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use accipiter_contracts::Timestamp;
 
 use crate::clock::UtcTimestamp;
@@ -144,9 +146,11 @@ impl TableHealth {
 /// executors read and the receipt states.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PublishedTable {
-    /// `name`: the logical name the receipt states (RCP-2.3).
+    /// `name`: the logical name, which a plan writes as a `source` and the receipt states
+    /// (EXD-4.1, RCP-2.3).
     pub name: String,
-    /// `physical`: the relation a plan names as a `source` (EXD-4.1).
+    /// `physical`: the relation its rows are read from. It says only where to read, and finds no
+    /// table (EXD-4.1, EXD-4.1b).
     pub physical: String,
     /// `engine`: the engine it is read with.
     pub engine: String,
@@ -168,13 +172,14 @@ pub struct PublishedTable {
 }
 
 impl PublishedTable {
-    /// A healthy live table that is not encrypted, named `physical`, read with `engine` from
-    /// `location`: no snapshot, no version, no catalog and no freshness.
+    /// A healthy live table that is not encrypted, named `name`, read with `engine` from
+    /// `location`: its `physical` is its `name` (EXD-4.1a), and it has no snapshot, no version,
+    /// no catalog and no freshness.
     #[must_use]
-    pub const fn live(physical: String, engine: String, location: String) -> Self {
+    pub fn live(name: String, engine: String, location: String) -> Self {
         Self {
-            name: String::new(),
-            physical,
+            physical: name.clone(),
+            name,
             engine,
             location,
             encrypted: false,
@@ -184,6 +189,31 @@ impl PublishedTable {
             fresh: None,
             health: TableHealth::Healthy,
         }
+    }
+
+    /// The table of `tables` that the relation `source` of a plan names: the one whose `name` is
+    /// `source`, never the one whose `physical` is (EXD-4.1, RCP-2.3).
+    #[must_use]
+    pub fn of_source<'a>(tables: &'a [Self], source: &str) -> Option<&'a Self> {
+        entry_of_source(
+            tables.iter().map(|table| (table.name.as_str(), table)),
+            source,
+        )
+    }
+
+    /// The relations a plan needs (EXD-4.1, RCP-2.3), one definition for the executor and the
+    /// receipt: `inputs`, the sources of its `lineage[].physical_inputs`, and `versions`, those
+    /// of its `cache_key.data_versions`, which also lists a relation read without any of its
+    /// columns; `None` when the plan is tied to no version.
+    pub fn needed_sources<'a>(
+        inputs: impl IntoIterator<Item = &'a str>,
+        versions: Option<impl IntoIterator<Item = &'a str>>,
+    ) -> BTreeSet<String> {
+        inputs
+            .into_iter()
+            .chain(versions.into_iter().flatten())
+            .map(str::to_owned)
+            .collect()
     }
 
     /// Its version: its `data_token` when it has one and `live = false`, and none for a live
@@ -212,34 +242,51 @@ pub struct PublicationManifest {
 }
 
 impl PublicationManifest {
-    /// The tables a plan read: those whose `physical` equals one of `sources`, each once, in the
-    /// order of the manifest (RCP-2.3).
+    /// The tables a plan read: those `sources` name, each once, in the order of the manifest
+    /// (RCP-2.3).
     pub fn tables_read<'a>(
         &'a self,
-        sources: &'a std::collections::BTreeSet<String>,
+        sources: &BTreeSet<String>,
     ) -> impl Iterator<Item = &'a PublishedTable> + 'a {
-        self.tables
+        let named = || self.tables.iter().enumerate();
+        let read: BTreeMap<usize, &PublishedTable> = sources
             .iter()
-            .filter(move |table| sources.contains(&table.physical))
+            .filter_map(|source| {
+                entry_of_source(
+                    named().map(|(at, table)| (table.name.as_str(), (at, table))),
+                    source,
+                )
+            })
+            .collect();
+        read.into_values()
     }
+}
+
+/// The entry of `tables`, given with the `name` of its manifest table, that the relation `source`
+/// of a plan or of a model names (EXD-4.1, RCP-2.3, AUD-4.5): the one way to find a table.
+pub(super) fn entry_of_source<'a, T>(
+    tables: impl IntoIterator<Item = (&'a str, T)>,
+    source: &str,
+) -> Option<T> {
+    tables
+        .into_iter()
+        .find_map(|(name, entry)| (name == source).then_some(entry))
 }
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
-
     use super::*;
 
     fn table(name: &str, physical: &str, live: bool, token: Option<&str>) -> PublishedTable {
         PublishedTable {
-            name: name.to_owned(),
+            physical: physical.to_owned(),
             pin: TablePin {
                 kind: PinKind::DucklakeSnapshot,
                 snapshot_id: None,
                 version: TableVersion::from_manifest(live, token.map(str::to_owned)),
             },
             ..PublishedTable::live(
-                physical.to_owned(),
+                name.to_owned(),
                 "duckdb".to_owned(),
                 "/lake/a.duckdb".to_owned(),
             )
@@ -275,20 +322,54 @@ mod tests {
     }
 
     #[test]
-    fn rcp_2_3_the_tables_read_are_those_whose_physical_is_a_source() {
+    fn rcp_2_3_the_tables_read_are_those_whose_name_is_a_source() {
         let manifest = PublicationManifest {
             published_at: Timestamp::try_from("2026-11-28T06:00:00Z".to_owned()).unwrap(),
             readable_until: UtcTimestamp::from_unix_nanoseconds(0),
             tables: vec![
-                table("sales", "gold.sales", false, Some("1")),
-                table("customers", "gold.customers", true, None),
+                table("gold.sales", "gold.sales__4f6c20f8", false, Some("1")),
+                table("gold.customers", "gold.customers", true, None),
+                table("gold.areas", "gold.areas__0a1b2c3d", false, Some("2")),
             ],
         };
-        let sources = BTreeSet::from(["gold.customers".to_owned(), "other".to_owned()]);
+        let sources = BTreeSet::from(["gold.areas", "gold.sales", "other"].map(str::to_owned));
         let read: Vec<&str> = manifest
             .tables_read(&sources)
             .map(|table| table.name.as_str())
             .collect();
-        assert_eq!(read, ["customers"]);
+        assert_eq!(read, ["gold.sales", "gold.areas"]);
+    }
+
+    #[test]
+    fn exd_4_1_a_source_equal_to_a_physical_finds_no_table() {
+        let tables = [table(
+            "gold.sales",
+            "gold.sales__4f6c20f8",
+            false,
+            Some("1"),
+        )];
+        assert_eq!(
+            PublishedTable::of_source(&tables, "gold.sales"),
+            Some(&tables[0])
+        );
+        assert_eq!(
+            PublishedTable::of_source(&tables, "gold.sales__4f6c20f8"),
+            None
+        );
+        let manifest = PublicationManifest {
+            published_at: Timestamp::try_from("2026-11-28T06:00:00Z".to_owned()).unwrap(),
+            readable_until: UtcTimestamp::from_unix_nanoseconds(0),
+            tables: tables.to_vec(),
+        };
+        let physical = BTreeSet::from(["gold.sales__4f6c20f8".to_owned()]);
+        assert_eq!(manifest.tables_read(&physical).count(), 0);
+    }
+
+    #[test]
+    fn exd_4_1_a_plan_needs_the_sources_of_its_lineage_and_of_its_data_versions() {
+        let needed = PublishedTable::needed_sources(["b", "a", "b"], Some(["c", "a"]));
+        assert_eq!(needed, BTreeSet::from(["a", "b", "c"].map(str::to_owned)));
+        let unversioned = PublishedTable::needed_sources(["a"], None::<[&str; 0]>);
+        assert_eq!(unversioned, BTreeSet::from(["a".to_owned()]));
     }
 }

@@ -40,6 +40,22 @@ pub fn block_on<F: std::future::Future>(future: F) -> F::Output {
         .block_on(future)
 }
 
+/// The `physical` Mergus gives the `DuckLake` table `name`: `<name>__<8 hexadecimal digits>`
+/// (MG-REQ-1201.2, TST-3.5).
+pub fn physical(name: &str) -> String {
+    format!("{name}__4f6c20f8")
+}
+
+/// The statements that store each table of `names`, created under that name in the default
+/// database, as Mergus stores it: one identifier with dots, its `physical`, in the default schema
+/// of the catalog (EXD-4.1b).
+pub fn store_as_mergus(names: &[&str]) -> String {
+    names.iter().fold(String::new(), |script, name| {
+        let physical = physical(name);
+        format!("{script}CREATE TABLE main.\"{physical}\" AS FROM {name};\nDROP TABLE {name};\n")
+    })
+}
+
 pub fn new_directory(root: &Path, name: &str) -> PathBuf {
     let path = root.join(name);
     fs::create_dir_all(&path).unwrap();
