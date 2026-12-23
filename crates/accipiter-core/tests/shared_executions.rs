@@ -11,8 +11,8 @@ use accipiter_contracts::codes::ErrorCode;
 use accipiter_core::{ResultItem, ResultStream};
 use accipiter_ports::{AuditEvent, CancelledBy, ExecutionFailure, PlanLimits, Status};
 use query_support::{
-    Behavior, Harness, NEWER_MANIFEST, batches, error_code, publication_of, query_body, receipt,
-    table,
+    Behavior, Harness, NEWER_MANIFEST, PINNED_MANIFEST, batches, error_code, publication_of,
+    query_body, receipt, table,
 };
 
 /// An execution that delivers `[1]`, waits for the gate, then delivers `[2]`.
@@ -387,6 +387,65 @@ fn ses_7_5_each_request_that_shared_an_expired_execution_is_retried_once() {
     let results = drained(&harness, streams);
     assert!(results.iter().all(|items| receipt(items).is_some()));
     assert_eq!(harness.audit.starts(), 6);
+}
+
+#[test]
+fn cch_1_1_a_shared_result_past_the_window_of_who_waits_is_not_given() {
+    let harness = Harness::versioned();
+    harness.executor.set(gated());
+    let mut streams = started(&harness, 2);
+    executing(&harness, 1);
+    harness.clock.advance(Duration::from_hours(8 * 24));
+    harness.executor.open_gate();
+    let second = drained(&harness, vec![streams.remove(1)]);
+    assert_eq!(
+        error_code(&second[0]).as_deref(),
+        Some("ACC_EXD_VERSION_EXPIRED")
+    );
+    assert_eq!(batches(&second[0]).len(), 0);
+}
+
+#[test]
+fn rec_9_4_the_expiry_of_one_publication_does_not_reach_who_reads_another() {
+    let ticket = r#", "session": "eyJhbGciOiJFZERTQSJ9.e30.c2lnbmF0dXJl""#;
+    for (extra, manifest) in [("", NEWER_MANIFEST), (ticket, PINNED_MANIFEST)] {
+        let harness = Harness::versioned();
+        let expired = ExecutionFailure::Accipiter(ErrorCode::ExdVersionExpired);
+        let first = Behavior::Gated(Vec::new(), Vec::new(), Some(expired));
+        harness.executor.sequence.lock().unwrap().push_back(first);
+        let old = started(&harness, 2);
+        executing(&harness, 1);
+        if extra.is_empty() {
+            let orders = table("orders", "sales.orders", Some("t-1"));
+            harness
+                .publication
+                .adopt(publication_of(NEWER_MANIFEST, vec![orders]));
+        }
+        let body = query_body(extra);
+        let other: Vec<_> = (0..3).map(|_| harness.start(&body)).collect();
+        harness.executor.open_gate();
+        for items in drained(&harness, other) {
+            assert!(receipt(&items).is_some(), "{:?}", error_code(&items));
+        }
+        drained(&harness, old);
+        // Only the two that read the expired publication end with its code, retried or not.
+        assert_eq!(expired_ends(&harness), 2);
+        let issued = harness.receipts.issued.lock().unwrap().clone();
+        let read = issued
+            .iter()
+            .filter(|facts| facts.manifest_id.as_str() == manifest);
+        assert!(read.count() >= 3);
+    }
+}
+
+/// How many attempts ended with `ACC_EXD_VERSION_EXPIRED`.
+fn expired_ends(harness: &Harness) -> usize {
+    let events = harness.audit.events();
+    let ends = events.iter().filter(|event| {
+        matches!(event, AuditEvent::RequestEnd(end)
+            if matches!(&end.status, Status::Error { code } if code == "ACC_EXD_VERSION_EXPIRED"))
+    });
+    ends.count()
 }
 
 #[test]

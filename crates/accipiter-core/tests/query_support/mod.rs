@@ -418,6 +418,11 @@ pub fn publication() -> AdoptedPublication {
 
 /// The publication of the manifest `id`, with the tables `tables`.
 pub fn publication_of(id: &str, tables: Vec<PublishedTable>) -> AdoptedPublication {
+    readable_until(id, tables, READABLE_UNTIL)
+}
+
+/// As [`publication_of`], readable until the instant `until` in nanoseconds.
+pub fn readable_until(id: &str, tables: Vec<PublishedTable>, until: i128) -> AdoptedPublication {
     AdoptedPublication::new(
         ManifestId::new(id).unwrap(),
         UtcTimestamp::from_unix_nanoseconds(0),
@@ -425,7 +430,7 @@ pub fn publication_of(id: &str, tables: Vec<PublishedTable>) -> AdoptedPublicati
     )
     .with_manifest(PublicationManifest {
         published_at: Timestamp::try_from("2027-01-15T06:00:00Z".to_owned()).unwrap(),
-        readable_until: UtcTimestamp::from_unix_nanoseconds(READABLE_UNTIL),
+        readable_until: UtcTimestamp::from_unix_nanoseconds(until),
         tables,
     })
 }

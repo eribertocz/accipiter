@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use accipiter_contracts::codes::ExecutionCode;
+use accipiter_contracts::codes::{ErrorCode, ExecutionCode};
 use accipiter_ports::{CachedResult, ExecutionFailure, ResultFacts, ResultFingerprinter};
 
 use super::super::admission::Admitted;
@@ -109,8 +109,20 @@ impl Obtaining<'_, '_> {
         })
     }
 
-    /// Passes the complete `result`, once the limits of who asks admit it (CCH-2.4a).
+    /// Whether the publication of the request can still be read, as its execution would find
+    /// (CCH-1.1, EXD-4.7).
+    fn is_readable(&self) -> bool {
+        let now = self.run.components.clock.now_utc();
+        let manifest = self.started.publication.manifest();
+        manifest.is_none_or(|manifest| now <= manifest.readable_until)
+    }
+
+    /// Passes the complete `result`, once the publication of the request can still be read
+    /// (CCH-1.1) and the limits of who asks admit it (CCH-2.4a).
     async fn pass_whole(&mut self, result: &Arc<CachedResult>) -> Result<(), Stopped> {
+        if !self.is_readable() {
+            return Err(Failure::code(ErrorCode::ExdVersionExpired).into());
+        }
         self.passage.admit_stored(result, &self.started.limits)?;
         for batch in &result.batches {
             let hold = batch.hold.clone();

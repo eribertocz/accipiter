@@ -68,4 +68,10 @@ impl KeptVersions {
         let mut versions = versions.as_slice().iter();
         versions.all(|version| self.versions.contains(version))
     }
+
+    /// The publications it knows.
+    #[cfg(test)]
+    pub(crate) fn publications(&self) -> usize {
+        self.publications.len()
+    }
 }

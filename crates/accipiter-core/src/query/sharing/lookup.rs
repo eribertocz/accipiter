@@ -47,6 +47,7 @@ pub(in crate::query) async fn look_up(
             },
             key: facts.cache_key.clone(),
         },
+        publication: publication.manifest_id().clone(),
         versions,
     };
     let stored = if cache.is_on() {

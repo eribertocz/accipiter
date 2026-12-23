@@ -25,7 +25,7 @@ pub struct ResultFacts {
 /// Keeps the memory of a gathered batch counted in the cap of the cache until its last clone is
 /// dropped (CCH-2.1a, CCH-3.1).
 #[derive(Clone)]
-pub struct MemoryHold(#[expect(dead_code, reason = "it is held only to be dropped")] Arc<Held>);
+pub struct MemoryHold(Arc<Held>);
 
 /// What a hold keeps.
 type Held = dyn Send + Sync;
@@ -35,6 +35,12 @@ impl MemoryHold {
     #[must_use]
     pub fn new(held: impl Send + Sync + 'static) -> Self {
         Self(Arc::new(held))
+    }
+
+    /// Whether another clone holds the same memory.
+    #[must_use]
+    pub fn is_shared(&self) -> bool {
+        Arc::strong_count(&self.0) > 1
     }
 }
 

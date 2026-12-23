@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use accipiter_contracts::codes::ErrorCode;
-use accipiter_ports::{ExecutionFailure, PublicationState, RequestOutcome, ResultFingerprinter};
+use accipiter_ports::{PublicationState, RequestOutcome, ResultFingerprinter};
 use tokio::sync::mpsc;
 
 use super::super::admission::{self, Admitted, Attempt};
@@ -31,7 +31,7 @@ pub(super) fn after_expiry(
     sent: bool,
     failure: Failure,
 ) -> Expiry {
-    if !is_version_expired(&failure) {
+    if !failure.is_version_expired() {
         return Expiry::Keep(failure);
     }
     if started.pinned.session_id.is_some() {
@@ -46,20 +46,6 @@ pub(super) fn after_expiry(
     } else {
         Expiry::Keep(failure)
     }
-}
-
-/// Whether the executor reported that a pinned version no longer exists (EXD-4.7).
-const fn is_version_expired(failure: &Failure) -> bool {
-    matches!(
-        failure,
-        Failure::Execution(
-            ExecutionFailure::Accipiter(ErrorCode::ExdVersionExpired)
-                | ExecutionFailure::Engine {
-                    code: ErrorCode::ExdVersionExpired,
-                    ..
-                }
-        )
-    )
 }
 
 /// The retry of `previous` (SES-7.5): stages 4 to 6 and a start record again, with the same

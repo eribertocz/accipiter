@@ -25,6 +25,15 @@ pub(crate) struct Entry {
     pub(crate) _surroundings: Reservation,
 }
 
+impl Entry {
+    /// Whether a delivery still holds the result or one of its batches, such as that of the
+    /// request that computed it. Its memory would not be given back if it left (CCH-5.3).
+    fn is_delivered(&self) -> bool {
+        let batches = &self.result.batches;
+        Arc::strong_count(&self.result) > 1 || batches.iter().any(|batch| batch.hold.is_shared())
+    }
+}
+
 /// The place of an entry in the order of eviction: the least leaves first (CCH-5.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Place {
@@ -76,10 +85,12 @@ impl Memory {
         self.budget.used()
     }
 
-    /// Takes note of the versions of `publication`, which a request pinned.
+    /// Takes note of the versions of `publication`, which a request pinned, and forgets the
+    /// publications whose window ended: the list never holds more than those that can be read.
     pub(crate) fn pinned(&self, publication: &AdoptedPublication) {
         let mut state = self.state();
         if state.kept.note(publication) {
+            state.kept.expire(self.clock.now_utc());
             state.place_again();
         }
     }
@@ -188,7 +199,7 @@ impl State {
     fn evict(&mut self) -> Option<Evicted> {
         let (place, key) = self.order.iter().find(|(_, key)| {
             let slot = self.entries.get(*key);
-            slot.is_none_or(|slot| Arc::strong_count(&slot.entry.result) == 1)
+            slot.is_none_or(|slot| !slot.entry.is_delivered())
         })?;
         let (place, key) = (*place, Arc::clone(key));
         self.order.remove(&place);
@@ -212,9 +223,37 @@ impl State {
 
 #[cfg(test)]
 mod tests {
-    use accipiter_ports::{CachePartition, DataVersion, ResultFacts, TestClock, UtcTimestamp};
+    use accipiter_contracts::Timestamp;
+    use accipiter_ports::{
+        CachePartition, CatalogDocuments, DataVersion, ManifestId, PublicationManifest,
+        ResultFacts, TestClock, UtcTimestamp,
+    };
 
     use super::*;
+
+    /// A publication adopted `hour` hours after the epoch and readable for two.
+    fn publication(hour: i128) -> AdoptedPublication {
+        let at = |hour: i128| UtcTimestamp::from_unix_nanoseconds(hour * 3_600_000_000_000);
+        let manifest = PublicationManifest {
+            published_at: Timestamp::try_from("2026-11-28T06:00:00Z".to_owned()).unwrap(),
+            readable_until: at(hour + 2),
+            tables: Vec::new(),
+        };
+        let id = ManifestId::new(&format!("{:032x}", hour + 1)).unwrap();
+        AdoptedPublication::new(id, at(hour), CatalogDocuments::new(Vec::new(), Vec::new()))
+            .with_manifest(manifest)
+    }
+
+    #[test]
+    fn cch_3_1_the_publications_past_their_window_are_forgotten_with_room_to_spare() {
+        let clock = Arc::new(TestClock::new(UtcTimestamp::from_unix_nanoseconds(0)));
+        let memory = Memory::new(ByteSize::new(100), Arc::clone(&clock) as _);
+        for hour in 0..50 {
+            memory.pinned(&publication(hour));
+            assert!(memory.state().kept.publications() <= 2, "hour {hour}");
+            clock.advance(std::time::Duration::from_hours(1));
+        }
+    }
 
     // Covers: behavior/cache.md#11
     #[test]

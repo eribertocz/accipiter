@@ -111,6 +111,22 @@ fn cch_5_3_an_entry_being_delivered_is_not_evicted() {
 }
 
 #[test]
+fn cch_5_3_an_entry_that_its_first_request_still_delivers_is_not_evicted() {
+    let cache = cache(MIB, room_for(3));
+    let mut gathering = cache.gather(&key("a"), Some(versions(&[("sales", "1")])));
+    let sending = gathering.add(&batch(0, 1_000), 8).unwrap();
+    assert!(gathering.finish(facts(1_000)).is_some());
+    for name in ["b", "c", "d"] {
+        put(&cache, name, "1");
+    }
+    assert_eq!(present(&cache, &["a", "b", "c", "d"]), ["a", "c", "d"]);
+    drop(sending);
+    // Once its client took it, it leaves in its turn.
+    put(&cache, "e", "1");
+    assert_eq!(present(&cache, &["a", "c", "d", "e"]), ["c", "d", "e"]);
+}
+
+#[test]
 fn cch_2_1a_without_room_after_eviction_the_gathering_is_dropped_and_goes_no_further() {
     let cache = cache(MIB, room_for(1));
     put(&cache, "a", "1");

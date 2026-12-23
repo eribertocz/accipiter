@@ -9,8 +9,8 @@ use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_ports::{
     AdoptedPublication, Clock, CompiledPlan, Execution, ExecutionFailure, ExecutionLimits,
-    Executor, FingerprintFailure, LimitRejection, MemoryHold, ResultByteCount, ResultFacts,
-    ResultFingerprinter, ResultGathering,
+    Executor, FingerprintFailure, LimitRejection, ManifestId, MemoryHold, ResultByteCount,
+    ResultFacts, ResultFingerprinter, ResultGathering,
 };
 use arrow::array::RecordBatch;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
@@ -52,6 +52,20 @@ impl Failure {
     /// The failure with the Accipiter code `code`.
     pub(in crate::query) const fn code(code: ErrorCode) -> Self {
         Self::Execution(ExecutionFailure::Accipiter(code))
+    }
+
+    /// Whether the executor reported that a pinned version no longer exists (EXD-4.7).
+    pub(in crate::query) const fn is_version_expired(&self) -> bool {
+        matches!(
+            self,
+            Self::Execution(
+                ExecutionFailure::Accipiter(ErrorCode::ExdVersionExpired)
+                    | ExecutionFailure::Engine {
+                        code: ErrorCode::ExdVersionExpired,
+                        ..
+                    }
+            )
+        )
     }
 
     /// The error of the request `request_id` (REC-9.4).
@@ -145,6 +159,7 @@ pub(in crate::query) fn begin(
     };
     let passing = Passing {
         end,
+        publication: order.publication.manifest_id().clone(),
         passed,
         places: Arc::new(Semaphore::new(CHANNEL_CAPACITY)),
         gathering,
@@ -187,6 +202,18 @@ impl End {
         self.running.tell(ended);
     }
 
+    /// Tells `failure` to every request that waits. When it is the expiry of `publication`, which
+    /// the execution read, those that pinned another go on by themselves (REC-9.4).
+    fn fail(&mut self, failure: &Failure, publication: &ManifestId) {
+        if !failure.is_version_expired() {
+            return self.tell(|| Waited::Failed(failure.clone()));
+        }
+        self.close();
+        self.running
+            .tell_readers(publication, || Waited::Failed(failure.clone()));
+        self.stop_sharing();
+    }
+
     /// The requests that wait go on by themselves, in their order (REC-9.1b).
     fn stop_sharing(&mut self) {
         self.close();
@@ -216,6 +243,8 @@ struct Executing {
 /// The passage of the batches of an execution.
 struct Passing {
     end: End,
+    /// The publication the execution reads.
+    publication: ManifestId,
     passed: mpsc::UnboundedSender<Passed>,
     places: Arc<Semaphore>,
     /// What is gathered, while it can be shared.
@@ -329,7 +358,7 @@ impl Passing {
                     Some(result) => self.end.tell(|| Waited::Complete(Arc::clone(&result))),
                     None => self.end.stop_sharing(),
                 },
-                Err(failure) => self.end.tell(|| Waited::Failed(failure.clone())),
+                Err(failure) => self.end.fail(failure, &self.publication),
             }
         }
         let _ = self.passed.send(Passed::End(ended));

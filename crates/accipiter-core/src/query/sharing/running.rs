@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use accipiter_ports::{CacheMark, CachedResult, Cancellation};
+use accipiter_ports::{CacheMark, CachedResult, Cancellation, ManifestId};
 use tokio::sync::{oneshot, watch};
 
 use super::{ExecutionKey, Failure, Sharing};
@@ -18,9 +18,16 @@ pub(super) struct Running {
     /// The requests that take part, changed only under the lock of the executions.
     participants: AtomicUsize,
     /// The requests that wait, in the order in which they came.
-    waiting: Mutex<VecDeque<oneshot::Sender<Waited>>>,
+    waiting: Mutex<VecDeque<Request>>,
     /// Whether the execution stopped.
     stopped: watch::Sender<bool>,
+}
+
+/// A request that waits.
+struct Request {
+    /// The publication it pinned, which may be another than the one the execution reads.
+    publication: ManifestId,
+    waited: oneshot::Sender<Waited>,
 }
 
 /// What a request that waited receives.
@@ -67,31 +74,46 @@ impl Running {
         }
     }
 
-    /// One more request waits, after those that already do.
-    pub(super) fn wait(&self) -> Waiting {
-        let (sender, receiver) = oneshot::channel();
-        self.queue().push_back(sender);
+    /// One more request, which pinned `publication`, waits after those that already do.
+    pub(super) fn wait(&self, publication: ManifestId) -> Waiting {
+        let (waited, receiver) = oneshot::channel();
+        self.queue().push_back(Request {
+            publication,
+            waited,
+        });
         Waiting(receiver)
     }
 
     /// Tells every request that waits what `ended` gives.
     pub(super) fn tell(&self, ended: impl Fn() -> Waited) {
         let waiting = std::mem::take(&mut *self.queue());
-        for request in waiting {
-            // A request that went away does not listen.
-            let _ = request.send(ended());
-        }
+        send(waiting, ended);
+    }
+
+    /// Tells what `ended` gives to the requests that wait and pinned `publication`; the others
+    /// keep their order.
+    pub(super) fn tell_readers(&self, publication: &ManifestId, ended: impl Fn() -> Waited) {
+        let readers = {
+            let mut queue = self.queue();
+            let waiting = std::mem::take(&mut *queue);
+            let (readers, others) = waiting
+                .into_iter()
+                .partition(|request| request.publication == *publication);
+            *queue = others;
+            readers
+        };
+        send(readers, ended);
     }
 
     /// Gives the turn to the first request that waits, if any (REC-9.1b).
     pub(super) fn next_turn(running: &Arc<Self>) {
         let next = {
             let mut queue = running.queue();
-            std::iter::from_fn(|| queue.pop_front()).find(|request| !request.is_closed())
+            std::iter::from_fn(|| queue.pop_front()).find(|request| !request.waited.is_closed())
         };
         if let Some(next) = next {
             // One that goes away right now drops its turn, which passes to the one after it.
-            let _ = next.send(Waited::Alone(Turn(Arc::clone(running))));
+            let _ = next.waited.send(Waited::Alone(Turn(Arc::clone(running))));
         }
     }
 
@@ -100,8 +122,16 @@ impl Running {
         self.stopped.send_replace(true);
     }
 
-    fn queue(&self) -> std::sync::MutexGuard<'_, VecDeque<oneshot::Sender<Waited>>> {
+    fn queue(&self) -> std::sync::MutexGuard<'_, VecDeque<Request>> {
         self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// Sends what `ended` gives to each of `requests`.
+fn send(requests: VecDeque<Request>, ended: impl Fn() -> Waited) {
+    for request in requests {
+        // A request that went away does not listen.
+        let _ = request.waited.send(ended());
     }
 }
 
@@ -163,6 +193,10 @@ mod tests {
 
     use super::*;
 
+    fn publication() -> ManifestId {
+        ManifestId::new(&"a".repeat(32)).unwrap()
+    }
+
     /// What `waiting` received, if anything.
     fn received(waiting: Waiting) -> Option<Waited> {
         let mut context = Context::from_waker(Waker::noop());
@@ -175,7 +209,7 @@ mod tests {
     #[test]
     fn rec_9_1b_the_turns_pass_in_the_order_of_arrival_and_over_who_left() {
         let running = Arc::new(Running::began_at(CacheMark::default()));
-        let [first, second, third, fourth] = [(); 4].map(|()| running.wait());
+        let [first, second, third, fourth] = [(); 4].map(|()| running.wait(publication()));
         drop(second);
         Running::next_turn(&running);
         let Some(Waited::Alone(turn)) = received(first) else {
@@ -192,9 +226,9 @@ mod tests {
     fn rec_9_1b_the_turn_passes_over_any_number_of_requests_that_left() {
         let running = Arc::new(Running::began_at(CacheMark::default()));
         for _ in 0..200_000 {
-            drop(running.wait());
+            drop(running.wait(publication()));
         }
-        let last = running.wait();
+        let last = running.wait(publication());
         Running::next_turn(&running);
         assert!(matches!(received(last), Some(Waited::Alone(_))));
     }

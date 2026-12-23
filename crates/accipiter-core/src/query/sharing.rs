@@ -16,7 +16,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use accipiter_ports::{
-    ByteSize, CacheMark, CachedResult, DataVersions, ExecutionLimits, ResultCache, ResultKey,
+    ByteSize, CacheMark, CachedResult, DataVersions, ExecutionLimits, ManifestId, ResultCache,
+    ResultKey,
 };
 
 pub(super) use execution::{Computed, Failure, Order, Passed, PassedBatch, begin};
@@ -36,6 +37,8 @@ pub(super) struct Sharing {
 #[derive(Debug, Clone)]
 pub(super) struct Shareable {
     pub(super) key: ResultKey,
+    /// The publication the request pinned.
+    pub(super) publication: ManifestId,
     pub(super) versions: Option<DataVersions>,
 }
 
@@ -99,7 +102,7 @@ impl Sharing {
         if let Some(running) = executions.get(&key)
             && cache.may_share(versions, running.began)
         {
-            let waiting = running.wait();
+            let waiting = running.wait(shareable.publication.clone());
             let participation = Participation::new(self, Some(key), Arc::clone(running));
             return Joined::Waiting(participation, waiting);
         }

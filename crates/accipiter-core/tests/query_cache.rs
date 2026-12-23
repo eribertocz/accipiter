@@ -12,8 +12,8 @@ use std::time::Duration;
 use accipiter_contracts::codes::ExecutionCode;
 use accipiter_core::ResultItem;
 use accipiter_ports::{
-    AuditEvent, CompileFailure, ExecutionFailure, LimitRejection, PlanVersions, RequestEnd,
-    ResultSummary, Status, UtcTimestamp,
+    AuditEvent, Clock as _, CompileFailure, ExecutionFailure, LimitRejection, PlanVersions,
+    RequestEnd, ResultSummary, Status, UtcTimestamp,
 };
 use query_support::{
     Behavior, Harness, NEWER_MANIFEST, RECEIVED_AT, batches, error_code, publication_of,
@@ -349,4 +349,47 @@ fn rec_11_2_a_hit_delivers_nothing_without_its_start_record() {
     harness.audit.unavailable.store(true, Ordering::SeqCst);
     let error = harness.run(&query_body("")).1.unwrap_err();
     assert_eq!(error.code.as_str(), "ACC_AUD_UNAVAILABLE");
+}
+
+/// The time from the start of a test until after the window of its publications.
+const PAST_THE_WINDOW: Duration = Duration::from_hours(8 * 24);
+
+#[test]
+fn cch_1_1_a_hit_past_the_window_of_its_publication_ends_as_its_execution_would() {
+    let ticket = r#", "session": "eyJhbGciOiJFZERTQSJ9.e30.c2lnbmF0dXJl""#;
+    for (extra, code) in [
+        ("", "ACC_EXD_VERSION_EXPIRED"),
+        (ticket, "ACC_SES_PINNED_STATE_GONE"),
+    ] {
+        let harness = Harness::versioned();
+        let body = query_body(extra);
+        assert!(receipt(&harness.run(&body).1.unwrap()).is_some());
+        assert!(receipt(&harness.run(&body).1.unwrap()).is_some());
+        assert!(last_result(&harness).cache, "within the window it is a hit");
+        harness.clock.advance(PAST_THE_WINDOW);
+        let items = harness.run(&body).1.unwrap();
+        assert_eq!(error_code(&items).as_deref(), Some(code));
+        assert_eq!(batches(&items).len(), 0);
+        assert_eq!(harness.executor.executions(), 1);
+    }
+}
+
+#[test]
+fn cch_1_1_a_hit_past_the_window_is_retried_once_over_the_publication_that_replaced_it() {
+    let harness = Harness::versioned();
+    ask(&harness);
+    harness.clock.advance(PAST_THE_WINDOW);
+    let later = harness.clock.now_utc().unix_nanoseconds() + 1;
+    let orders = table("orders", "sales.orders", Some("t-1"));
+    let newer = query_support::readable_until(NEWER_MANIFEST, vec![orders], later);
+    harness.publication.adopt_after_next_read(newer);
+    let items = ask(&harness);
+    assert!(receipt(&items).is_some());
+    assert!(last_result(&harness).cache);
+    let issued = harness.receipts.issued.lock().unwrap().clone();
+    assert_eq!(issued[1].manifest_id.as_str(), NEWER_MANIFEST);
+    assert_eq!(
+        (harness.audit.starts(), harness.executor.executions()),
+        (3, 1)
+    );
 }
