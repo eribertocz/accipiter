@@ -176,9 +176,13 @@ max_bytes = 2147483648                # mandatory, from 64 MiB: all the results 
 `cache.memory.max_bytes` is memory of the main process, added to what it takes without a cache
 and to that of the worker processes: size the machine for the sum. Entries leave only for space,
 those of data no longer published first (CCH-5). The memory is not encrypted and is never written
-to disk (CCH-4.5). With or without the section, identical requests that arrive at once on one
-replica share one execution (REC-9); without it, what they share takes at most 256 MiB for as long
-as they last.
+to disk (CCH-4.5).
+
+With or without the section, identical requests that arrive at once on one replica share one
+execution (REC-9). To share it, a replica holds the result of each execution, of at most 64 MiB,
+while it runs and is delivered. **A query that nobody shares takes that memory too.** Without the
+section it is at most 256 MiB for all of them together, more than 0.7.0 took: count it when you
+size the machine. With the section it is part of `cache.memory.max_bytes`.
 
 The metrics `accipiter_cache_hits_total` and `accipiter_cache_misses_total` tell whether it is
 worth its memory, and `accipiter_cache_evictions_total` with the reason `space` whether it is too
