@@ -6,6 +6,7 @@ use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_ports::{DatasetFreshness, Identity, ManifestId, PublicationState};
 
 use super::description::describe;
+use super::refusal::Refusal;
 use super::{DiscoverChecked, DiscoverPin, DiscoverReceived, QueryPath, failures};
 
 /// The answer of freshness (DIS-6.1a).
@@ -32,7 +33,7 @@ impl QueryPath {
         identity: &Identity,
         check: impl FnOnce() -> Result<DiscoverChecked<()>, Box<ErrorDocument>>,
     ) -> Result<Freshness, Box<ErrorDocument>> {
-        self.discover(received, identity, None, check, |pin, ()| {
+        self.discover_or_refuse(received, identity, None, check, |pin, ()| {
             self.freshness_of(received, identity, pin)
         })
         .await
@@ -43,7 +44,7 @@ impl QueryPath {
         received: &DiscoverReceived,
         identity: &Identity,
         pin: DiscoverPin,
-    ) -> Result<Freshness, Box<ErrorDocument>> {
+    ) -> Result<Freshness, Refusal> {
         let request_id = received.request_id();
         let PublicationState::Adopted(publication) = &pin.publication else {
             return Ok(Freshness {
@@ -54,10 +55,8 @@ impl QueryPath {
         let components = &self.components;
         let model = pin.active()?;
         let catalog = publication.catalog();
-        let description = describe(components, identity, model, catalog, request_id)
-            .await
-            .map_err(|refusal| refusal.document)?;
-        let internal = || Box::new(failures::code(ErrorCode::Internal, request_id));
+        let description = describe(components, identity, model, catalog, request_id).await?;
+        let internal = || Refusal::from(failures::code(ErrorCode::Internal, request_id));
         let manifest = publication.manifest().ok_or_else(internal)?;
         let discover = &components.discover;
         let sources = discover

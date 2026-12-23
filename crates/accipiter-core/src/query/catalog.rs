@@ -24,6 +24,7 @@ use serde_json::{Map, Value};
 
 use super::description::{describe, description_failure};
 use super::discover::{DiscoverChecked, DiscoverPin, DiscoverReceived};
+use super::refusal::Refusal;
 use super::{QueryPath, failures};
 
 /// A function over the catalog of a user, with what its request asks.
@@ -77,7 +78,8 @@ pub enum CatalogReply {
     Changes(ChangesAnswer),
 }
 
-type Answered<T> = Result<T, Box<ErrorDocument>>;
+/// What a step of the work gives: its refusal may carry the warnings of the compiler.
+type Answered<T> = Result<T, Refusal>;
 
 impl QueryPath {
     /// Answers `received` of `identity` with the function over the catalog that `asked` names.
@@ -94,7 +96,7 @@ impl QueryPath {
         received: &DiscoverReceived,
         identity: &Identity,
         asked: &Result<CatalogAsked, DiscoverRejection>,
-    ) -> Answered<CatalogReply> {
+    ) -> Result<CatalogReply, Box<ErrorDocument>> {
         let request_id = received.request_id();
         let body = asked.as_ref().ok().and_then(|asked| asked.body.as_ref());
         let check = || match asked {
@@ -107,7 +109,7 @@ impl QueryPath {
                 Err(Box::new(failures::document(error, request_id)))
             }
         };
-        self.discover(received, identity, body, check, async |pin, asked| {
+        self.discover_or_refuse(received, identity, body, check, async |pin, asked| {
             self.catalog_reply(&pin, identity, asked, request_id).await
         })
         .await
@@ -173,9 +175,7 @@ impl QueryPath {
         request_id: RequestId,
     ) -> Answered<ModelDescription> {
         let (model, catalog) = (pin.active()?, pin.adopted()?.catalog());
-        describe(&self.components, identity, model, catalog, request_id)
-            .await
-            .map_err(|refusal| refusal.document)
+        describe(&self.components, identity, model, catalog, request_id).await
     }
 
     /// The news from the previous active model to the one of `pin`, both read against the same
@@ -225,16 +225,16 @@ impl QueryPath {
             Ok(DescribeAnswer::Described(description)) => Ok(Some((version, description))),
             Ok(DescribeAnswer::Unreadable)
             | Err(DescribeFailure::Compiler(CompileFailure::Rejected { .. })) => Ok(None),
-            Err(failure) => Err(description_failure(failure, request_id).document),
+            Err(failure) => Err(description_failure(failure, request_id)),
         }
     }
 }
 
-fn internal(request_id: RequestId) -> Box<ErrorDocument> {
-    Box::new(failures::code(ErrorCode::Internal, request_id))
+fn internal(request_id: RequestId) -> Refusal {
+    failures::code(ErrorCode::Internal, request_id).into()
 }
 
-fn refused(refusal: CatalogRefusal, request_id: RequestId) -> Box<ErrorDocument> {
+fn refused(refusal: CatalogRefusal, request_id: RequestId) -> Refusal {
     let error = match refusal {
         CatalogRefusal::CursorInvalid => {
             AccipiterError::new(ErrorCode::DisCursorInvalid, request_id)
@@ -247,7 +247,7 @@ fn refused(refusal: CatalogRefusal, request_id: RequestId) -> Box<ErrorDocument>
             }
         }
     };
-    Box::new(failures::document(error, request_id))
+    failures::document(error, request_id).into()
 }
 
 fn version_text(version: &ModelVersion, request_id: RequestId) -> Answered<NonEmptyText> {

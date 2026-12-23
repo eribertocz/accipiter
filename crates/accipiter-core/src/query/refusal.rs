@@ -62,6 +62,20 @@ impl From<Box<ErrorDocument>> for Refusal {
     }
 }
 
+/// Where a request that has no answer was refused.
+pub(super) enum RefusedAt {
+    /// Before the work: by a limit, the check or the pin.
+    Before(Refusal),
+    /// By the work.
+    ByWork(Refusal),
+}
+
+impl<R: Into<Refusal>> From<R> for RefusedAt {
+    fn from(refusal: R) -> Self {
+        Self::Before(refusal.into())
+    }
+}
+
 /// A request refused before it started, whose refusal is still to be recorded: the context of
 /// its record and its status.
 pub(super) struct Refused {

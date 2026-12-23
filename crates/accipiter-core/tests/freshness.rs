@@ -10,7 +10,8 @@ use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_core::{DiscoverChecked, DiscoverFunction, Freshness};
 use accipiter_ports::{
-    ActiveModelState, AuditEvent, DescribeAnswer, PublicationState, Status, UtcTimestamp,
+    ActiveModelState, AuditEvent, CompileDiagnostic, CompileFailure, DescribeAnswer,
+    DescribeFailure, PublicationState, Status, UtcTimestamp,
 };
 use query_support::{Harness, MANIFEST, PINNED_MANIFEST, RECEIVED_AT, identity};
 
@@ -88,4 +89,28 @@ fn dis_6_1_a_description_that_cannot_be_read_is_an_unexpected_failure() {
         run(&harness, None).unwrap_err().code.as_str(),
         "ACC_INTERNAL"
     );
+}
+
+#[test]
+fn rec_6_6_a_context_the_compiler_does_not_admit_leaves_its_warnings_in_the_record() {
+    let harness = Harness::new();
+    let rejected = CompileFailure::Rejected {
+        diagnostics: vec![CompileDiagnostic {
+            code: "RSEC-01".to_owned(),
+            message: "The security context is not admitted.".to_owned(),
+            location: None,
+        }],
+        warnings: vec!["WMOD-01".to_owned()],
+    };
+    let describer = &harness.discover.describer;
+    describer.answer('a', Err(DescribeFailure::Compiler(rejected)));
+    let error = run(&harness, None).unwrap_err();
+    assert_eq!(error.code.as_str(), "RSEC-01");
+    let events = harness.audit.events();
+    let [AuditEvent::DiscoverEnd(end)] = events.as_slice() else {
+        panic!("one end record, not {events:?}");
+    };
+    let code = "RSEC-01".into();
+    assert_eq!(end.status, Status::Error { code });
+    assert_eq!(end.warnings, ["WMOD-01"]);
 }

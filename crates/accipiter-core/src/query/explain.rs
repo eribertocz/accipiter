@@ -7,8 +7,8 @@ use accipiter_contracts::documents::request::Request;
 use accipiter_ports::{CompileFailure, CompileRequest, CompilerDocument, Identity};
 use serde_json::{Map, Value};
 
-use super::discover::RefusedAt;
 use super::pinning::{Pin, pin};
+use super::refusal::RefusedAt;
 use super::{DiscoverReceived, QueryPath, Stage, failures, records};
 
 impl QueryPath {
@@ -81,7 +81,7 @@ impl QueryPath {
             }
             Err(CompileFailure::Internal) => {
                 let document = failures::code(ErrorCode::Internal, request_id);
-                Err(RefusedAt::ByWork(Box::new(document)))
+                Err(RefusedAt::ByWork(document.into()))
             }
         }
     }

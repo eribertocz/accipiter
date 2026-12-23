@@ -25,7 +25,7 @@ use accipiter_ports::{
 use serde_json::{Map, Value};
 
 use super::discover_record::{OpenRecord, Record};
-use super::refusal::Refusal;
+use super::refusal::{Refusal, RefusedAt};
 use super::{QueryPath, Received, Stage, failures, pinning, records};
 use crate::{AuthenticationFailure, PresentedToken};
 
@@ -142,20 +142,6 @@ impl DiscoverPin {
     }
 }
 
-/// Where a request that has no answer was refused.
-pub(super) enum RefusedAt {
-    /// Before the work: by a limit, the check or the pin.
-    Before(Refusal),
-    /// By the work.
-    ByWork(Box<ErrorDocument>),
-}
-
-impl<R: Into<Refusal>> From<R> for RefusedAt {
-    fn from(refusal: R) -> Self {
-        Self::Before(refusal.into())
-    }
-}
-
 impl QueryPath {
     /// The request `request_id` to `function`, received now at `door` (AUD-2.1a).
     #[must_use]
@@ -248,6 +234,25 @@ impl QueryPath {
         W: FnOnce(DiscoverPin, C) -> F,
         F: Future<Output = Result<T, Box<ErrorDocument>>>,
     {
+        let work = async |pin, asked| work(pin, asked).await.map_err(Refusal::from);
+        self.discover_or_refuse(received, identity, body, check, work)
+            .await
+    }
+
+    /// As [`QueryPath::discover`], for a `work` whose refusals may carry the warnings of the
+    /// compiler, which the record of the request holds (REC-6.6, AUD-2.2).
+    pub(super) async fn discover_or_refuse<C, T, W, F>(
+        &self,
+        received: &DiscoverReceived,
+        identity: &Identity,
+        body: Option<&Map<String, Value>>,
+        check: impl FnOnce() -> Result<DiscoverChecked<C>, Box<ErrorDocument>>,
+        work: W,
+    ) -> Result<T, Box<ErrorDocument>>
+    where
+        W: FnOnce(DiscoverPin, C) -> F,
+        F: Future<Output = Result<T, Refusal>>,
+    {
         let mut open = self.open_discover(received, identity, body);
         // Held until the record is written: the request is in progress until then (LIM-4.3).
         let mut slot = None;
@@ -305,10 +310,9 @@ impl QueryPath {
                 });
                 (written.await, Ok(answer))
             }
-            Err(RefusedAt::ByWork(document)) => {
-                let status = records::error_status(&document);
-                let written = open.write(|record| record.event(status));
-                (written.await, Err(document))
+            Err(RefusedAt::ByWork(refusal)) => {
+                let written = open.write(|record| record.refused(&refusal));
+                (written.await, Err(refusal.document))
             }
             Err(RefusedAt::Before(refusal)) => {
                 return Err(self
