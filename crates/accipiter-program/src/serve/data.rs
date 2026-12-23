@@ -14,6 +14,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use accipiter_audit::{AuditLog, GroupCommit, MasterKey, Sealer, Sealing, SystemWait};
 use accipiter_core::interfaces::{
@@ -39,12 +40,12 @@ use accipiter_storage::requests::DurableRequestStatuses;
 use accipiter_storage::secrets::SecretReader;
 use accipiter_storage::{OwnerDigestKey, StoreReadiness};
 
-use super::cache::{check_shared_key, replica_cache};
+use super::cache::{KeptCache, check_shared_key};
 use super::installation::{DiscoverInputs, discovered};
 use super::issuers::{ClaimTime, record_issuer_changes};
 use super::keys::{RECEIPT_SIGNING_KEY, ReadKeys};
 use super::pool::{executors, time_zones};
-use super::publication::{AdoptionServices, AdoptionSource, Catalog, adopt};
+use super::publication::{AdoptionSource, adopted_with_cache};
 use super::secrets::{failure, owner_digest_key, seal_key};
 use super::sessions::{SessionInputs, SessionSources, session_service};
 use super::stop::Serving;
@@ -60,6 +61,8 @@ pub type ReplicaSealer = Sealer<&'static Place, SystemClock, SystemWait, &'stati
 pub struct DataPath {
     /// The components the core calls.
     pub components: DataComponents,
+    /// The result cache.
+    cache: KeptCache,
     /// The executor over the worker processes.
     pub workers: Option<Arc<PoolExecutor>>,
     /// The sealer of the audit log.
@@ -83,6 +86,8 @@ pub struct DataInputs<'a> {
     /// Where publications are adopted from, at start-up and then periodically (SES-6.1); `None`
     /// keeps the publication of `publications` as it is.
     pub adoption: Option<AdoptionSource>,
+    /// `sessions.publication_poll_seconds`: how often the pointer is read (SES-6.1).
+    pub poll_interval: Duration,
     /// The `accipiter-worker` binary (OPS-1.1).
     pub worker: PathBuf,
     /// What the session component is built from (SES-2.9, SES-3).
@@ -143,7 +148,7 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
     let durable = inputs.places.durable();
     let audit = forwarded_audit(&inputs).await?;
     let registry = model_registry(&inputs, &clock);
-    let catalog = adopt_from(&mut inputs, adoption_services(&registry, &audit, &clock)).await;
+    let (cache, catalog) = adopted_with_cache(&mut inputs, &registry, &audit, &clock).await;
     let ((receipts, keys, sealer, owner_key), (audit_reader, history)) =
         audit_tasks(&inputs, &audit).await?;
     let time_zones = time_zones(&inputs, &clock).await;
@@ -159,10 +164,9 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
         time_zones,
         clock: Arc::clone(&clock),
     };
-    let regeneration = super::audit::regeneration(&inputs, catalog, &registry, history);
     let (compiler, discover) = discovered(&inputs, &registry);
-    let sessions = session_service(inputs.sessions, sources).await?;
     let components = DataComponents {
+        regeneration: super::audit::regeneration(&inputs, catalog, &registry, history),
         clock: Arc::clone(&clock),
         limits: Arc::new(Limits::new(inputs.limits, Arc::clone(&clock))),
         models: Arc::clone(&registry) as Arc<dyn ActiveModels>,
@@ -174,33 +178,19 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
         receipts,
         kept_receipts: Arc::new(DurableReceipts::new(durable, owner_key.clone())),
         statuses: Arc::new(DurableRequestStatuses::new(durable, owner_key)),
-        sessions,
+        sessions: session_service(inputs.sessions, sources).await?,
         business_time_zone: inputs.startup.business_time_zone.clone(),
         audit_retention_days: inputs.startup.audit_retention_days,
         readiness: readiness(Arc::clone(&audit) as _, durable, pool),
         audit_reader,
-        regeneration,
         audit,
     };
     Ok(DataPath {
         components,
+        cache,
         workers: executor,
         sealer,
     })
-}
-
-/// What the adoption of a publication calls: the active model, validated against it, the audit
-/// log and the clock (SES-6.2, SES-6.4).
-fn adoption_services(
-    registry: &Arc<DurableModelRegistry<&'static Place>>,
-    audit: &Arc<AuditLog<&'static Place, SystemClock>>,
-    clock: &Arc<dyn Clock>,
-) -> AdoptionServices {
-    AdoptionServices {
-        models: Arc::clone(registry) as Arc<dyn ActiveModels>,
-        audit: Arc::clone(audit) as Arc<dyn AuditTrail>,
-        clock: Arc::clone(clock),
-    }
 }
 
 /// `executor` as the core calls it: one executor, or none.
@@ -237,14 +227,13 @@ pub(super) async fn start_door(
     first_stages: Arc<RequestPath>,
     inputs: DataInputs<'_>,
 ) -> Result<Serving, ServeFailure> {
-    let cache = inputs.cache.clone();
     let DataPath {
         components,
+        cache,
         workers,
         sealer,
     } = data_components(inputs).await?;
-    let cache = replica_cache(&cache, &components.clock);
-    let path = Arc::new(QueryPath::new(first_stages, components).with_cache(cache));
+    let path = Arc::new(cache.serve(QueryPath::new(first_stages, components)));
     let door = start(door, Arc::clone(&path))
         .await
         .map_err(|error| match error {
@@ -257,18 +246,6 @@ pub(super) async fn start_door(
         workers,
         sealer,
     })
-}
-
-/// Adopts the publication of `inputs` with `services`, as [`adopt`] does, over the durable place.
-async fn adopt_from(inputs: &mut DataInputs<'_>, services: AdoptionServices) -> &'static Catalog {
-    let adoption = inputs.adoption.take();
-    adopt(
-        inputs.places.durable(),
-        adoption,
-        &inputs.publications,
-        services,
-    )
-    .await
 }
 
 /// The signers of [`signers`], once the expiry of `audit` started too (AUD-9.7), and the

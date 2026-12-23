@@ -64,6 +64,7 @@
 
 mod accept;
 mod activity;
+mod admin_cache;
 mod admin_models;
 mod arrow_stream;
 mod audit_reading;

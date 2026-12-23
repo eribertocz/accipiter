@@ -239,6 +239,7 @@ pub(super) fn admin_action(received: &AdminReceived, identity: Option<&Identity>
         identity: identity.map(RecordedIdentity::from),
         action: received.action.to_owned(),
         target: received.target.clone(),
+        purge: None,
     }
 }
 

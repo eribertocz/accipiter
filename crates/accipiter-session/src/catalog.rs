@@ -5,6 +5,8 @@ mod keys;
 mod read;
 mod schema;
 mod tables;
+mod versions;
 
 pub use keys::MergusEnvironment;
 pub use read::{Publication, read_manifest, read_pointer, read_publication};
+pub use versions::MergusVersions;

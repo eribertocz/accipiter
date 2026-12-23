@@ -162,6 +162,10 @@ impl ReadOnlyStore for &Catalog {
     async fn read(&self, key: &ObjectKey) -> Result<Option<Vec<u8>>, StoreError> {
         (**self).read(key).await
     }
+
+    async fn list(&self, prefix: &ObjectKey) -> Result<Vec<ObjectKey>, StoreError> {
+        (**self).list(prefix).await
+    }
 }
 
 /// Menura's validation of a model against the catalog state of a publication, in strict mode

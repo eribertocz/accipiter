@@ -6,13 +6,17 @@ use accipiter_contracts::telemetry::METRIC_TARGET;
 /// The label `tier` of the memory tier.
 const MEMORY: &str = "memory";
 
-/// Why an entry left the memory tier for space (CCH-5.1, CCH-5.2).
+/// Why an entry left the memory tier (CCH-5.1, CCH-5.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Evicted {
     /// It was the least recently used.
     Space,
     /// No kept publication has one of its versions.
     Version,
+    /// A withdrawn publication introduced one of its versions (CCH-6.1).
+    Withdrawn,
+    /// A purge covers it, or the marks of the purges are not known (CCH-7.3, CCH-7.4).
+    Purge,
 }
 
 /// Why a result was not stored (CCH-2.1a).
@@ -41,6 +45,8 @@ pub(crate) fn evicted(reason: Evicted, count: u64) {
     let reason = match reason {
         Evicted::Space => "space",
         Evicted::Version => "version",
+        Evicted::Withdrawn => "withdrawn",
+        Evicted::Purge => "purge",
     };
     tracing::info!(
         target: METRIC_TARGET,

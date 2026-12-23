@@ -9,10 +9,12 @@ use std::time::Duration;
 
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_core::{ResultItem, ResultStream};
-use accipiter_ports::{AuditEvent, CancelledBy, ExecutionFailure, PlanLimits, Status};
+use accipiter_ports::{
+    AuditEvent, CancelledBy, ExecutionFailure, PlanLimits, PlanVersions, Status,
+};
 use query_support::{
-    Behavior, Harness, NEWER_MANIFEST, PINNED_MANIFEST, batches, error_code, publication_of,
-    query_body, receipt, table,
+    Behavior, Harness, MANIFEST, NEWER_MANIFEST, PINNED_MANIFEST, batches, error_code,
+    publication_of, query_body, receipt, table,
 };
 
 /// An execution that delivers `[1]`, waits for the gate, then delivers `[2]`.
@@ -457,4 +459,48 @@ fn rec_9_1_the_memory_of_the_shared_result_is_given_back() {
     harness.executor.open_gate();
     drained(&harness, streams);
     harness.until(|| harness.cache.held() == 0);
+}
+
+#[test]
+fn rec_9_1a_the_cache_is_told_which_versions_are_known_and_whether_they_are_all() {
+    let cases = [
+        // The tables that the summaries are computed from are not known.
+        (None, vec!["orders=t-1"], false),
+        (Some(vec![]), vec!["orders=t-1"], true),
+        // A summary whose base table is live, or is not in the publication.
+        (Some(vec!["web.visits"]), vec!["orders=t-1"], false),
+        (Some(vec!["web.unknown"]), vec!["orders=t-1"], false),
+        (
+            Some(vec!["base.lines"]),
+            vec!["lines=t-3", "orders=t-1"],
+            true,
+        ),
+    ];
+    for (also, known, complete) in cases {
+        let tables = vec![
+            table("orders", "sales.orders", Some("t-1")),
+            table("visits", "web.visits", None),
+            table("lines", "base.lines", Some("t-3")),
+        ];
+        let harness = Harness::versioned();
+        harness.publication.adopt(publication_of(MANIFEST, tables));
+        let relations = also.map(|also| also.into_iter().map(str::to_owned).collect());
+        *harness.compiler.versions.lock().unwrap() = PlanVersions::Known { relations };
+        harness.executor.set(gated());
+        let streams = started(&harness, 2);
+        harness.until(|| !harness.cache.shareable.lock().unwrap().is_empty());
+        harness.executor.open_gate();
+        drained(&harness, streams);
+        let asked = harness.cache.shareable.lock().unwrap()[0].clone();
+        let read = asked.known.as_slice().iter();
+        let read: Vec<String> = read
+            .map(|version| format!("{}={}", version.table, version.token))
+            .collect();
+        assert_eq!(
+            (read, asked.complete),
+            (known.iter().map(ToString::to_string).collect(), complete)
+        );
+        // Only a result whose versions are all known is stored.
+        assert_eq!(harness.cache.stored().len(), usize::from(complete));
+    }
 }

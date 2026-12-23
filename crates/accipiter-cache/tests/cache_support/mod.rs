@@ -2,6 +2,8 @@
 
 #![allow(dead_code, reason = "each test file uses a part of the helpers")]
 
+pub mod replicas;
+
 use std::sync::Arc;
 
 use accipiter_cache::{CacheSizes, ReplicaCache};

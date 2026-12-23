@@ -1,5 +1,6 @@
 //! Adopting the publications of Mergus: once at start-up, then at every read of the pointer,
-//! every `sessions.publication_poll_seconds` by the injected clock (SES-6.1 to SES-6.6).
+//! every `sessions.publication_poll_seconds` by the injected clock (SES-6.1 to SES-6.6). Each read
+//! tells the cache of the withdrawn publications and of the purges first (SES-6.8).
 //!
 //! A read takes the pointer of `mergus.environment`; when it names a manifest other than the one
 //! offered, the publication is adopted with the steps of SES-6.2, in their order: the manifest,
@@ -21,7 +22,7 @@ use std::time::Duration;
 use accipiter_contracts::telemetry::METRIC_TARGET;
 use accipiter_ports::{
     ActiveModelState, ActiveModels, AuditEvent, AuditTrail, Clock, MonotonicInstant, ObjectStore,
-    ReadOnlyStore, Status, SystemAction, SystemEvent,
+    ReadOnlyStore, Status, SystemAction, SystemEvent, WithdrawalWatch,
 };
 use accipiter_semantic::validate_model;
 use accipiter_session::{
@@ -30,21 +31,19 @@ use accipiter_session::{
 };
 
 pub use catalog::{Catalog, open_catalog};
-pub use start::adopt;
+pub(super) use start::adopted_with_cache;
 
 /// How often the background task asks whether a read of the pointer is due. The interval of
 /// the reads themselves is measured with the injected clock (ENG-4.2).
 const WAKE_INTERVAL: Duration = Duration::from_secs(1);
 
-/// Where the publications are adopted from: the Mergus catalog, the environment whose pointer is
-/// read, and how often (SES-6.1).
+/// Where the publications are adopted from: the Mergus catalog and the environment whose pointer
+/// is read (SES-6.1).
 pub struct AdoptionSource {
-    /// The Mergus catalog.
-    pub catalog: Catalog,
+    /// The Mergus catalog, kept for as long as the program serves.
+    pub catalog: &'static Catalog,
     /// `mergus.environment`.
     pub environment: MergusEnvironment,
-    /// `sessions.publication_poll_seconds`.
-    pub interval: Duration,
 }
 
 /// What an adoption reads and writes besides the catalog and the list.
@@ -53,6 +52,9 @@ pub struct AdoptionServices {
     pub models: Arc<dyn ActiveModels>,
     /// The audit log, where a failed adoption is recorded (AUD-3.5).
     pub audit: Arc<dyn AuditTrail>,
+    /// The cache, told of the withdrawn publications and of the purges before each read of the
+    /// pointer (SES-6.8, CCH-7.4b).
+    pub cache: Arc<dyn WithdrawalWatch>,
     /// The injected clock: the time of an adoption and of each read (ENG-4.2).
     pub clock: Arc<dyn Clock>,
 }
@@ -106,8 +108,25 @@ impl<S: ObjectStore, C: ReadOnlyStore> Adopter<S, C> {
             .last_read
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = Some(now);
+        self.withdraw().await;
         if let Err(failure) = self.adopt_named().await {
             self.reject(failure).await;
+        }
+    }
+
+    /// Tells the cache of the publications withdrawn since the last read, and of the purges,
+    /// before any request sees the pointer of this read (SES-6.8), and records each withdrawal
+    /// (CCH-6.4). What cannot be read stops the cache by itself once it is too old, not the
+    /// adoption (CCH-6.3a, CCH-7.3).
+    async fn withdraw(&self) {
+        for withdrawal in self.services.cache.refresh().await {
+            let event = AuditEvent::PublicationWithdrawn(withdrawal);
+            if self.services.audit.record(&event).await.is_err() {
+                tracing::warn!(
+                    event = "publication_withdrawn",
+                    reason = "the audit log did not confirm the record"
+                );
+            }
         }
     }
 
@@ -165,12 +184,15 @@ impl<S: ObjectStore, C: ReadOnlyStore> Adopter<S, C> {
 
 impl<S: ObjectStore + 'static, C: ReadOnlyStore + 'static> Adopter<S, C> {
     /// Reads the pointer in the background whenever a read is due, until the runtime stops
-    /// (SES-6.1).
+    /// (SES-6.1). In between it gives back the memory of the entries that left the cache.
     pub fn watch(self: Arc<Self>) {
         drop(tokio::spawn(async move {
             loop {
                 tokio::time::sleep(WAKE_INTERVAL).await;
                 self.read_when_due().await;
+                while self.services.cache.tidy() {
+                    tokio::task::yield_now().await;
+                }
             }
         }));
     }

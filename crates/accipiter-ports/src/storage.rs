@@ -105,6 +105,17 @@ pub trait ReadOnlyStore: Send + Sync {
         &self,
         key: &ObjectKey,
     ) -> impl Future<Output = Result<Option<Vec<u8>>, StoreError>> + Send;
+
+    /// The key of every object that starts with the segments of `prefix`, ordered. A prefix under
+    /// which nothing was ever written has none.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Unavailable`] when the place cannot be reached.
+    fn list(
+        &self,
+        prefix: &ObjectKey,
+    ) -> impl Future<Output = Result<Vec<ObjectKey>, StoreError>> + Send;
 }
 
 /// A reference to a store is the store, so that a component can write through a place it does

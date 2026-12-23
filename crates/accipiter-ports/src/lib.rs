@@ -63,16 +63,18 @@ pub use audit::{
     AuditReader, AuditTrail, AuditWait, CancelledBy, DiscoverEnd, Discrepancy, DiscrepancyKind,
     FilterValue, Form, GroupedRejection, IssuerChange, IssuerChangeKind, KeptRequest, MinePage,
     MineRequest, OutcomeStatus, PAGE_LIMIT_DEFAULT, PAGE_LIMIT_MAX, PageLimit, PageRequest, Pinned,
-    Plan, ReadAction, RecordPosition, RecordedIdentity, RecordedUser, RejectionOrigin,
-    RequestContext, RequestEnd, RequestHistory, RequestStart, ResultSummary, ScopeChanges,
-    SealedContent, SearchFilter, SearchPage, SearchRequest, SecurityContext, SecurityRecord,
-    SessionEnd, SessionRequests, Status, SystemAction, SystemEvent, SystemWait, TimestampEntry,
-    TimestampReport, USAGE_DAYS_MAX, UsageCounts, UsageDays, UsageEntry, UtcDay, Verification,
-    parse_instant,
+    Plan, ReadAction, RecordPosition, RecordedIdentity, RecordedPurge, RecordedUser,
+    RejectionOrigin, RequestContext, RequestEnd, RequestHistory, RequestStart, ResultSummary,
+    ScopeChanges, SealedContent, SearchFilter, SearchPage, SearchRequest, SecurityContext,
+    SecurityRecord, SessionEnd, SessionRequests, Status, SystemAction, SystemEvent, SystemWait,
+    TimestampEntry, TimestampReport, USAGE_DAYS_MAX, UsageCounts, UsageDays, UsageEntry, UtcDay,
+    Verification, parse_instant,
 };
 pub use cache::{
-    CacheMark, CachePartition, CachedResult, DataVersion, DataVersions, GatheredBatch, MemoryHold,
-    ResultCache, ResultFacts, ResultGathering, ResultKey,
+    CacheAdministration, CacheMark, CachePartition, CacheUsage, CachedResult, CatalogUnread,
+    DataVersion, DataVersions, GatheredBatch, IntroducedVersions, MemoryHold, MemoryUsage,
+    PublicationVersions, PurgeFailure, PurgeRange, Purged, ReadVersions, ResultCache, ResultFacts,
+    ResultGathering, ResultKey, Withdrawal, WithdrawalWatch,
 };
 pub use cancellation::Cancellation;
 pub use catalog::{

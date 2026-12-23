@@ -13,6 +13,7 @@ use accipiter_ports::{
     ActiveModel, ActiveModelState, ActiveModels, AuditError, AuditEvent, AuditTrail,
     ConditionalWrite, ModelRegistryError, ModelVersion, ObjectEntry, ObjectKey, ObjectStore,
     PortFuture, ReadOnlyStore, RecordPosition, StoreError, StoredObject, UtcTimestamp, Version,
+    Withdrawal, WithdrawalWatch,
 };
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};
@@ -118,6 +119,16 @@ impl ReadOnlyStore for Shared<MemoryCatalog> {
         }
         ready(Ok(self.objects.lock().unwrap().get(key.as_str()).cloned()))
     }
+
+    fn list(
+        &self,
+        prefix: &ObjectKey,
+    ) -> impl std::future::Future<Output = Result<Vec<ObjectKey>, StoreError>> + Send {
+        let folder = format!("{}/", prefix.as_str());
+        let objects = self.objects.lock().unwrap();
+        let keys = objects.keys().filter(|key| key.starts_with(&folder));
+        std::future::ready(Ok(keys.filter_map(|key| ObjectKey::new(key)).collect()))
+    }
 }
 
 /// A double shared between the adopter and the test.
@@ -202,6 +213,30 @@ impl ObjectStore for Shared<Durable> {
         _prefix: Option<&ObjectKey>,
     ) -> impl Future<Output = Result<Vec<ObjectEntry>, StoreError>> + Send {
         ready(Err(StoreError::Unavailable))
+    }
+}
+
+/// A cache that keeps how often the pointer had been read each time it was told of the
+/// withdrawals, and gives those of the test once.
+#[derive(Default)]
+pub(super) struct ToldCache {
+    pub(super) catalog: Mutex<Option<Shared<MemoryCatalog>>>,
+    pub(super) pointer_reads: Mutex<Vec<usize>>,
+    pub(super) withdrawn: Mutex<Vec<Withdrawal>>,
+}
+
+impl WithdrawalWatch for ToldCache {
+    fn refresh(&self) -> PortFuture<'_, Vec<Withdrawal>> {
+        if let Some(catalog) = &*self.catalog.lock().unwrap() {
+            let reads = catalog.pointer_reads.load(Ordering::SeqCst);
+            self.pointer_reads.lock().unwrap().push(reads);
+        }
+        let withdrawn = std::mem::take(&mut *self.withdrawn.lock().unwrap());
+        Box::pin(ready(withdrawn))
+    }
+
+    fn tidy(&self) -> bool {
+        false
     }
 }
 

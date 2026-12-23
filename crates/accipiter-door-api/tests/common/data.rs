@@ -500,6 +500,7 @@ pub struct Data {
     pub reads: Arc<Reads>,
     pub history: Arc<super::history::TestHistory>,
     pub discover: Arc<super::TestDiscover>,
+    pub cache: Arc<super::cache::TestCache>,
 }
 
 /// The one dependency of readiness of the test door; a test can make it unavailable (API-9.2).
@@ -535,6 +536,7 @@ impl Data {
             reads: reads.clone(),
             history: Arc::new(super::history::TestHistory::default()),
             discover: Arc::new(super::TestDiscover::default()),
+            cache: Arc::default(),
         };
         let publication = PublicationState::Adopted(publication());
         let components = DataComponents {

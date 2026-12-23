@@ -6,22 +6,35 @@
 //! compiled the plan, holds the key (CCH-1.4). Nothing that is stored names a person
 //! (CCH-2.5, CCH-8.2).
 
+mod administration;
 mod gathering;
 mod key;
 mod result;
+mod withdrawal;
 
 use std::sync::Arc;
 
-use crate::{AdoptedPublication, PortFuture};
+use crate::{AdoptedPublication, MonotonicInstant, PortFuture};
 
+pub use administration::{
+    CacheAdministration, CacheUsage, MemoryUsage, PurgeFailure, PurgeRange, Purged,
+};
 pub use gathering::ResultGathering;
-pub use key::{CachePartition, DataVersion, DataVersions, ResultKey};
+pub use key::{CachePartition, DataVersion, DataVersions, ReadVersions, ResultKey};
 pub use result::{CachedResult, GatheredBatch, MemoryHold, ResultFacts};
+pub use withdrawal::{
+    CatalogUnread, IntroducedVersions, PublicationVersions, Withdrawal, WithdrawalWatch,
+};
 
-/// The mark an execution begins at. A cache whose entries can be purged gives a greater one after
-/// each purge; one that cannot always gives the same.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
-pub struct CacheMark(pub u64);
+/// When an execution began, as the cache tells what came before a purge (CCH-7.4).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CacheMark {
+    /// The number of the last mark the replica knew. No clock takes part in it.
+    pub number: u64,
+    /// The instant, for a replica that can no longer read the marks (CCH-7.4b); `None` for a
+    /// cache without purges.
+    pub began: Option<MonotonicInstant>,
+}
 
 /// The result cache of a replica.
 pub trait ResultCache: Send + Sync {
@@ -53,10 +66,10 @@ pub trait ResultCache: Send + Sync {
     }
 
     /// Whether a request that arrives now may share an execution that began at `began` and reads
-    /// `versions` (REC-9.1a): not after a purge that covers it, nor when a withdrawn publication
-    /// introduced one of them. A cache without purges nor withdrawals keeps this default.
-    fn may_share(&self, versions: Option<&DataVersions>, began: CacheMark) -> bool {
-        let _ = (versions, began);
+    /// `reads` (REC-9.1a): not after a purge that covers it, nor when a withdrawn publication
+    /// introduced one of its versions. A cache without purges nor withdrawals keeps this default.
+    fn may_share(&self, reads: &ReadVersions, began: CacheMark) -> bool {
+        let _ = (reads, began);
         true
     }
 }

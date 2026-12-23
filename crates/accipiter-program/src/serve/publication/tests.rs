@@ -3,6 +3,7 @@
 //! `just upstream`. Without them the tests skip with one line, or fail when `CI` is set.
 
 mod doubles;
+mod withdrawals;
 
 use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
@@ -13,7 +14,7 @@ use accipiter_ports::{ModelRegistryError, PublicationState, StoreError, TestCloc
 
 use super::*;
 use doubles::{
-    Audit, Durable, Events, MemoryCatalog, Models, Shared, manifest_id, menura_model,
+    Audit, Durable, Events, MemoryCatalog, Models, Shared, ToldCache, manifest_id, menura_model,
     mergus_example,
 };
 
@@ -32,6 +33,7 @@ struct Replica {
     catalog: Shared<MemoryCatalog>,
     durable: Shared<Durable>,
     audit: Arc<Audit>,
+    cache: Arc<ToldCache>,
     clock: Arc<TestClock>,
     publications: Arc<Publications>,
     adopter: Adopter<Shared<Durable>, Shared<MemoryCatalog>>,
@@ -53,9 +55,11 @@ impl Replica {
             catalog.clone(),
             MergusEnvironment::new("prod").unwrap(),
         );
+        let cache = Arc::new(ToldCache::default());
         let services = AdoptionServices {
             models: Arc::new(models),
             audit: Arc::clone(&audit) as Arc<dyn AuditTrail>,
+            cache: Arc::clone(&cache) as Arc<dyn WithdrawalWatch>,
             clock: Arc::clone(&clock) as Arc<dyn Clock>,
         };
         let adopter = Adopter::new(
@@ -68,6 +72,7 @@ impl Replica {
             catalog,
             durable,
             audit,
+            cache,
             clock,
             publications,
             adopter,

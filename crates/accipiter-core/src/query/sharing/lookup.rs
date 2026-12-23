@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use accipiter_ports::{
-    AdoptedPublication, CachePartition, CachedResult, DataVersion, DataVersions, PlanVersions,
+    AdoptedPublication, CachePartition, CachedResult, PlanVersions, PublishedTable, ReadVersions,
     ResultKey,
 };
 
@@ -36,9 +36,7 @@ pub(in crate::query) async fn look_up(
     };
     let facts = &started.plan.facts;
     let publication = &started.publication;
-    let versions = relations
-        .as_ref()
-        .and_then(|also| versions(publication, &facts.tables_read, also));
+    let versions = versions(publication, &facts.tables_read, relations.as_ref());
     let shareable = Shareable {
         key: ResultKey {
             partition: CachePartition {
@@ -64,23 +62,28 @@ pub(in crate::query) async fn look_up(
     }
 }
 
-/// The versions of the relations `read` and of the relations `also` in `publication`; `None` when
-/// one of them is not a table of its manifest or is a live table.
+/// The versions of the relations `read` and of the relations `also` in `publication`. They are not
+/// all when `also` is not known, and when one of the relations is not a table of the manifest or
+/// is a live table.
 fn versions(
     publication: &AdoptedPublication,
     read: &BTreeSet<String>,
-    also: &BTreeSet<String>,
-) -> Option<DataVersions> {
-    let manifest = publication.manifest()?;
-    let relations: BTreeSet<String> = read.union(also).cloned().collect();
-    let mut known = BTreeSet::new();
-    let versions = manifest.tables_read(&relations).map(|table| {
-        known.insert(table.physical.as_str());
-        Some(DataVersion {
-            table: table.name.clone(),
-            token: table.version()?.to_owned(),
-        })
-    });
-    let versions = versions.collect::<Option<DataVersions>>()?;
-    (known.len() == relations.len()).then_some(versions)
+    also: Option<&BTreeSet<String>>,
+) -> ReadVersions {
+    let Some(manifest) = publication.manifest() else {
+        return ReadVersions::default();
+    };
+    let relations: BTreeSet<String> = read
+        .iter()
+        .chain(also.into_iter().flatten())
+        .cloned()
+        .collect();
+    let tables: Vec<&PublishedTable> = manifest.tables_read(&relations).collect();
+    let named: BTreeSet<&str> = tables.iter().map(|table| table.physical.as_str()).collect();
+    let versions = tables.iter().map(|table| table.data_version());
+    let is_whole = versions.clone().all(|version| version.is_some());
+    ReadVersions {
+        known: versions.flatten().collect(),
+        complete: also.is_some() && is_whole && named.len() == relations.len(),
+    }
 }

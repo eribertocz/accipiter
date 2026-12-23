@@ -117,6 +117,7 @@ async fn with_body(
                 Some(
                     ServedFunction::Query
                         | ServedFunction::RegisterModel
+                        | ServedFunction::PurgeCache
                         | ServedFunction::OpenSession
                         | ServedFunction::RenewSession
                         | ServedFunction::FieldValues

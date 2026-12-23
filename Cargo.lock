@@ -39,6 +39,7 @@ dependencies = [
  "accipiter-ports",
  "arrow",
  "proptest",
+ "serde_json",
  "tracing",
 ]
 

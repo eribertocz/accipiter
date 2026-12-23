@@ -44,7 +44,7 @@ use arrow::datatypes::{DataType, Field, Schema};
 use std::sync::Mutex;
 use tokio::runtime::Runtime;
 
-pub use cache::TestCache;
+pub use cache::{TestCache, TestCacheAdministration};
 pub use catalog::description;
 pub use discover::{EXPLANATION, TestDiscover, VALUES_MAX};
 pub use doubles::{
@@ -112,6 +112,7 @@ pub struct Harness {
     pub models: Arc<TestModels>,
     pub registry: Arc<TestRegistry>,
     pub cache: Arc<TestCache>,
+    pub administration: Arc<TestCacheAdministration>,
     pub compiler: Arc<TestCompiler>,
     pub discover: Arc<TestDiscover>,
     pub executor: Arc<TestExecutor>,
@@ -197,6 +198,21 @@ fn parts() -> (
     )
 }
 
+/// The path of `components`, with `cache` and its administration.
+fn path(
+    clock: &Arc<TestClock>,
+    components: DataComponents,
+    cache: &Arc<TestCache>,
+    audit: &Arc<TestAudit>,
+) -> (QueryPath, Arc<TestCacheAdministration>) {
+    let administration = Arc::new(TestCacheAdministration::new(audit.clone()));
+    let first_stages = Arc::new(first_stages(clock.clone()));
+    let path = QueryPath::new(first_stages, components)
+        .with_cache(cache.clone())
+        .with_cache_administration(administration.clone());
+    (path, administration)
+}
+
 impl Harness {
     pub fn new() -> Self {
         Self::with_publication(PublicationState::Adopted(publication()))
@@ -260,8 +276,7 @@ impl Harness {
             discover: discover.components(),
             readiness: probes.iter().map(|probe| probe.clone() as _).collect(),
         };
-        let first_stages = Arc::new(first_stages(clock.clone()));
-        let path = QueryPath::new(first_stages, components).with_cache(cache.clone());
+        let (path, administration) = path(&clock, components, &cache, &audit);
         Self {
             path,
             clock,
@@ -269,6 +284,7 @@ impl Harness {
             models,
             registry,
             cache,
+            administration,
             compiler,
             discover,
             executor,

@@ -51,6 +51,24 @@ impl FromIterator<DataVersion> for DataVersions {
     }
 }
 
+/// The versions of what a plan reads, as far as they are known.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReadVersions {
+    /// The versions known.
+    pub known: DataVersions,
+    /// Whether they are all: `false` when a relation has no version, such as a live table, or is
+    /// not known.
+    pub complete: bool,
+}
+
+impl ReadVersions {
+    /// The list of versions a result is stored with: only a complete one (CCH-2.4c).
+    #[must_use]
+    pub fn stored(&self) -> Option<&DataVersions> {
+        self.complete.then_some(&self.known)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

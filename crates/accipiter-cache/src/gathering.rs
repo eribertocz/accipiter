@@ -14,7 +14,8 @@ use arrow::ipc::reader::StreamDecoder;
 use arrow::ipc::writer::StreamEncoder;
 
 use crate::budget::Reservation;
-use crate::memory::{Entry, Memory};
+use crate::entries::Entry;
+use crate::memory::Memory;
 use crate::metrics::{self, Discarded};
 
 /// The bytes of the mark that ends an Arrow IPC stream.
@@ -26,8 +27,9 @@ const SURROUNDINGS: u64 = 1024;
 /// What a result is gathered for.
 #[derive(Debug)]
 pub(crate) enum Purpose {
-    /// To be stored, with this list of versions, and shared.
-    Store(DataVersions),
+    /// To be stored, with this list of versions and the last mark known when the execution began
+    /// (CCH-7.4), and shared.
+    Store(DataVersions, u64),
     /// Only for the requests that share its execution (REC-9.1b).
     Share,
 }
@@ -94,7 +96,7 @@ impl Gathering {
     /// The memory of what surrounds the batches: the key, the versions and the facts.
     fn surroundings(&self) -> u64 {
         let versions = match &self.purpose {
-            Purpose::Store(versions) => versions.as_slice(),
+            Purpose::Store(versions, _) => versions.as_slice(),
             Purpose::Share => &[],
         };
         let texts = versions
@@ -107,7 +109,7 @@ impl Gathering {
 
     /// Counts that the result is not stored, if it was to be.
     fn discarded(&self, reason: Discarded) {
-        if matches!(self.purpose, Purpose::Store(_)) {
+        if matches!(self.purpose, Purpose::Store(..)) {
             metrics::discarded(reason);
         }
     }
@@ -186,10 +188,11 @@ impl ResultGathering for Gathering {
             facts,
             batches: gathered.batches,
         });
-        if let Purpose::Store(versions) = self.purpose {
+        if let Purpose::Store(versions, mark) = self.purpose {
             let entry = Entry {
                 result: Arc::clone(&result),
                 versions,
+                mark,
                 _surroundings: gathered.surroundings,
             };
             self.memory.insert(self.key, entry);

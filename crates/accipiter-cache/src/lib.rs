@@ -6,6 +6,9 @@
 //! memory of the cache: the entries, what is being gathered while a result is delivered, and what
 //! a delivery still holds. It never exceeds the cap of the configuration.
 //!
+//! A replica that uses it is told of the purges and of the withdrawn publications by a
+//! [`CacheKeeper`], and uses no entry while it does not know them (CCH-6, CCH-7).
+//!
 //! The same component gathers the result of an execution for the identical requests that wait for
 //! it (REC-9.1b), also when the cache is off (CCH-1.7):
 //!
@@ -24,20 +27,31 @@
 #![forbid(unsafe_code)]
 
 mod budget;
+mod entries;
 mod gathering;
+mod groups;
+mod keeper;
 mod kept;
+mod marks;
 mod memory;
 mod metrics;
+mod rules;
+mod together;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use accipiter_ports::{
-    AdoptedPublication, ByteSize, CachedResult, Clock, DataVersions, PortFuture, ResultCache,
-    ResultGathering, ResultKey,
+    AdoptedPublication, ByteSize, CacheMark, CachedResult, Clock, DataVersions, PortFuture,
+    ReadVersions, ResultCache, ResultGathering, ResultKey,
 };
 
 use gathering::{Gathering, Purpose};
 use memory::Memory;
+use rules::Rules;
+
+pub use keeper::{CacheKeeper, NoPublications};
+pub use marks::mark_form;
 
 /// The maximum per entry, and per shared result without a cache, 64 MiB **[Default]** (CCH-2.3,
 /// REC-9.1b).
@@ -64,24 +78,45 @@ pub struct ReplicaCache {
 }
 
 impl ReplicaCache {
-    /// A cache of the sizes `sizes`, empty, whose kept publications expire by `clock`.
+    /// A cache of the sizes `sizes`, empty, whose kept publications expire by `clock`. Nobody
+    /// tells it of purges and withdrawals: a replica uses [`Self::told_every`].
     #[must_use]
     pub fn new(sizes: CacheSizes, clock: Arc<dyn Clock>) -> Self {
-        Self {
-            memory: Arc::new(Memory::new(sizes.max_memory, clock)),
-            max_entry: sizes.max_entry,
-            on: true,
-        }
+        Self::with_rules(Some(sizes), Rules::default(), clock)
+    }
+
+    /// The cache of a replica that reads the pointer every `interval`, of the sizes `sizes`, or
+    /// none, as [`Self::off`]. It uses no entry until a [`CacheKeeper`] told it of the purges and
+    /// the withdrawals, nor when it was last told more than two intervals ago (CCH-6.3a, CCH-7.3).
+    #[must_use]
+    pub fn told_every(
+        interval: Duration,
+        sizes: Option<CacheSizes>,
+        clock: Arc<dyn Clock>,
+    ) -> Self {
+        Self::with_rules(sizes, Rules::told_every(interval), clock)
     }
 
     /// No cache: nothing is looked up nor stored, and results are gathered only for the requests
     /// that share an execution (CCH-1.7, REC-9.1b).
     #[must_use]
     pub fn off(clock: Arc<dyn Clock>) -> Self {
-        Self {
-            memory: Arc::new(Memory::new(SHARING_MEMORY, clock)),
+        Self::with_rules(None, Rules::default(), clock)
+    }
+
+    fn with_rules(sizes: Option<CacheSizes>, rules: Rules, clock: Arc<dyn Clock>) -> Self {
+        let sharing = CacheSizes {
             max_entry: DEFAULT_MAX_ENTRY,
-            on: false,
+            max_memory: SHARING_MEMORY,
+        };
+        let CacheSizes {
+            max_entry,
+            max_memory,
+        } = sizes.unwrap_or(sharing);
+        Self {
+            memory: Arc::new(Memory::new(max_memory, clock, rules)),
+            max_entry,
+            on: sizes.is_some(),
         }
     }
 
@@ -128,7 +163,7 @@ impl ResultCache for ReplicaCache {
 
     fn gather(&self, key: &ResultKey, versions: Option<DataVersions>) -> Box<dyn ResultGathering> {
         let purpose = match versions.filter(|_| self.on) {
-            Some(versions) => Purpose::Store(versions),
+            Some(versions) => Purpose::Store(versions, self.memory.mark().number),
             None => Purpose::Share,
         };
         Box::new(Gathering::begin(
@@ -137,5 +172,13 @@ impl ResultCache for ReplicaCache {
             purpose,
             self.max_entry,
         ))
+    }
+
+    fn mark(&self) -> CacheMark {
+        self.memory.mark()
+    }
+
+    fn may_share(&self, reads: &ReadVersions, began: CacheMark) -> bool {
+        self.memory.may_share(reads, began)
     }
 }

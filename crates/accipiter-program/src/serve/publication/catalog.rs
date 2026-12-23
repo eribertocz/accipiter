@@ -30,6 +30,14 @@ impl ReadOnlyStore for Catalog {
             Self::Unreachable => Err(StoreError::Unavailable),
         }
     }
+
+    async fn list(&self, prefix: &ObjectKey) -> Result<Vec<ObjectKey>, StoreError> {
+        match self {
+            Self::Opened(catalog) => catalog.list(prefix).await,
+            Self::Directory(catalog) => catalog.list(prefix).await,
+            Self::Unreachable => Err(StoreError::Unavailable),
+        }
+    }
 }
 
 /// Opens the Mergus catalog `declared`; the credentials of a bucket are read with `secrets`.

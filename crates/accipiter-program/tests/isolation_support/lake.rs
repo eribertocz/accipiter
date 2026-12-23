@@ -107,6 +107,16 @@ impl ReadOnlyStore for MemoryCatalog {
     ) -> impl std::future::Future<Output = Result<Option<Vec<u8>>, StoreError>> + Send {
         std::future::ready(Ok(self.0.lock().unwrap().get(key.as_str()).cloned()))
     }
+
+    fn list(
+        &self,
+        prefix: &ObjectKey,
+    ) -> impl std::future::Future<Output = Result<Vec<ObjectKey>, StoreError>> + Send {
+        let folder = format!("{}/", prefix.as_str());
+        let objects = self.0.lock().unwrap();
+        let keys = objects.keys().filter(|key| key.starts_with(&folder));
+        std::future::ready(Ok(keys.filter_map(|key| ObjectKey::new(key)).collect()))
+    }
 }
 
 /// The list of adoptions of the test, over its durable place and its catalog.

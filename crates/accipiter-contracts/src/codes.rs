@@ -194,6 +194,10 @@ client_codes! {
         "The active model is not compatible with the requested data publication.";
     SesPinnedStateGone => "ACC_SES_PINNED_STATE_GONE", Gone,
         "What the session pinned is no longer available. Open a new session.";
+    CchPurgeInvalid => "ACC_CCH_PURGE_INVALID", InvalidRequest,
+        "The cache purge request is invalid.";
+    CchPurgeUnavailable => "ACC_CCH_PURGE_UNAVAILABLE", Unavailable,
+        "The cache cannot be purged right now. Try again later.";
     DisNotFound => "ACC_DIS_NOT_FOUND", NotFound,
         "The element does not exist.";
     DisCursorInvalid => "ACC_DIS_CURSOR_INVALID", InvalidRequest,

@@ -1,0 +1,161 @@
+//! The withdrawn publications (CCH-6, SES-6.8): what they introduced is not used, and what is
+//! known of them has an age.
+
+#![cfg(test)]
+
+mod cache_support;
+
+use std::sync::atomic::Ordering;
+
+use accipiter_ports::{CacheMark, ReadVersions, ResultCache, Withdrawal};
+use cache_support::replicas::{INTERVAL, Replica, World, manifest};
+use cache_support::{at, batch, clock, facts, key, versions};
+
+/// What a plan reads, all of it known.
+fn reads(pairs: &[(&str, &str)]) -> ReadVersions {
+    ReadVersions {
+        known: versions(pairs),
+        complete: true,
+    }
+}
+
+// Covers: behavior/cache.md#20, behavior/cache.md#41
+#[test]
+fn cch_6_1_the_entries_of_what_a_withdrawn_publication_introduced_are_not_used() {
+    let world = World::of(1);
+    let replica = &world.replicas[0];
+    // The first has sales 1 and stock 1; the second changes sales.
+    world.publish('b', &[("sales", "2")]);
+    replica.store("of the second", &[("sales", "2")]);
+    replica.store("with one of the second", &[("sales", "2"), ("stock", "1")]);
+    replica.store("of the first", &[("sales", "1")]);
+    replica.store("of both", &[("stock", "1")]);
+    world.catalog.withdraw('b');
+    assert_eq!(
+        replica.refresh(),
+        [Withdrawal {
+            manifest_id: manifest('b'),
+            removed: 2
+        }]
+    );
+    let names = [
+        "of the second",
+        "with one of the second",
+        "of the first",
+        "of both",
+    ];
+    assert_eq!(replica.found(&names), ["of the first", "of both"]);
+    assert_eq!(replica.cache.entries(), 2);
+    // Asked again, from the publication after it that still has the version, it is not stored.
+    replica.store("of the second", &[("sales", "2")]);
+    assert_eq!(replica.found(&["of the second"]), [""; 0]);
+}
+
+// Covers: behavior/cache.md#21
+#[test]
+fn cch_6_3_a_result_in_progress_during_the_withdrawal_is_given_and_not_stored() {
+    let world = World::of(1);
+    let replica = &world.replicas[0];
+    world.publish('b', &[("sales", "2")]);
+    let own = reads(&[("sales", "2")]);
+    let began = replica.cache.mark();
+    let mut gathering = replica.cache.gather(&key("k"), own.stored().cloned());
+    gathering.add(&batch(0, 3), 8).unwrap();
+    assert!(replica.cache.may_share(&own, began));
+    world.catalog.withdraw('b');
+    assert_eq!(replica.refresh().len(), 1);
+    assert!(!replica.cache.may_share(&own, began), "REC-9.1a");
+    assert!(
+        replica
+            .cache
+            .may_share(&reads(&[("sales", "1")]), CacheMark::default())
+    );
+    assert!(gathering.finish(facts(3)).is_some(), "its request has it");
+    assert!(replica.find("k").is_none());
+}
+
+#[test]
+fn cch_6_4_each_withdrawal_is_told_once_by_each_replica() {
+    let world = World::of(2);
+    world.publish('b', &[("sales", "2")]);
+    world.replicas[0].store("k", &[("sales", "2")]);
+    world.catalog.withdraw('b');
+    let removed = |replica: &Replica| {
+        let told = replica.refresh();
+        told.iter().map(|told| told.removed).collect::<Vec<_>>()
+    };
+    assert_eq!(removed(&world.replicas[0]), [1]);
+    assert_eq!(removed(&world.replicas[1]), [0]);
+    assert_eq!(removed(&world.replicas[0]), [0; 0]);
+}
+
+// Covers: behavior/cache.md#40
+#[test]
+fn cch_6_3a_a_replica_starts_without_the_cache_until_it_knows_every_withdrawal() {
+    let world = World::of(0);
+    world.publish('b', &[("sales", "2")]);
+    world.publish('c', &[("stock", "7")]);
+    world.catalog.withdraw('b');
+    world.catalog.withdraw('c');
+    world.catalog.manifests_fail.store(true, Ordering::SeqCst);
+    let replica = Replica::start(&world.durable, &world.catalog, clock());
+    replica.store("k", &[("sales", "1")]);
+    assert_eq!(replica.refresh(), []);
+    replica.store("k", &[("sales", "1")]);
+    assert_eq!(
+        (replica.cache.entries(), replica.found(&["k"]).len()),
+        (0, 0)
+    );
+    world.catalog.manifests_fail.store(false, Ordering::SeqCst);
+    replica.refresh();
+    replica.store("k", &[("sales", "1")]);
+    replica.store("withdrawn", &[("stock", "7")]);
+    assert_eq!(replica.found(&["k", "withdrawn"]), ["k"]);
+}
+
+// Covers: behavior/cache.md#47
+#[test]
+fn cch_6_3a_without_the_catalog_the_cache_serves_for_less_than_two_intervals() {
+    let world = World::of(1);
+    let replica = &world.replicas[0];
+    replica.store("k", &[("sales", "1")]);
+    world.catalog.fails.store(true, Ordering::SeqCst);
+    replica.clock.advance(INTERVAL);
+    replica.refresh();
+    assert_eq!(replica.found(&["k"]), ["k"]);
+    replica.clock.advance(INTERVAL);
+    assert_eq!(replica.found(&["k"]), [""; 0], "looked at in each lookup");
+    replica.refresh();
+    replica.store("another", &[("sales", "1")]);
+    assert_eq!(replica.found(&["k", "another"]), [""; 0]);
+    // The entries stayed: once the catalog answers they are used again.
+    world.catalog.fails.store(false, Ordering::SeqCst);
+    replica.refresh();
+    assert_eq!(replica.found(&["k", "another"]), ["k"]);
+}
+
+#[test]
+fn cch_6_3a_only_the_publications_within_their_window_are_kept() {
+    let world = World::of(1);
+    let replica = &world.replicas[0];
+    world.catalog.publish('b', &[("sales", "2")], at(40));
+    world.catalog.withdraw('b');
+    assert_eq!(replica.refresh().len(), 1);
+    replica.store("k", &[("sales", "2")]);
+    assert!(replica.find("k").is_none());
+    replica.clock.advance(INTERVAL);
+    replica.refresh();
+    replica.clock.advance(INTERVAL);
+    assert_eq!(replica.refresh(), [], "it is not told again");
+    replica.store("k", &[("sales", "2")]);
+    assert!(replica.find("k").is_some(), "its window ended");
+    // One whose window had ended when the replica first saw it is told only if it had entries.
+    world.catalog.publish('c', &[("stock", "1")], at(40));
+    world.catalog.publish('d', &[("sales", "2")], at(40));
+    world.catalog.withdraw('c');
+    world.catalog.withdraw('d');
+    let told = replica.refresh();
+    assert_eq!(told.len(), 1);
+    assert_eq!((&told[0].manifest_id, told[0].removed), (&manifest('d'), 1));
+    assert!(replica.find("k").is_none());
+}
