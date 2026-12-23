@@ -47,6 +47,7 @@ fn event(sealed: bool, status: Status) -> AuditEvent {
         sealed: sealed.then(sealed_body),
         status,
         timings_ms: BTreeMap::from([("limit".to_owned(), 2)]),
+        warnings: Vec::new(),
     }))
 }
 
@@ -69,6 +70,21 @@ fn aud_2_1a_the_end_record_names_the_function_and_the_pinned_model() {
     assert_eq!(record["pinned"], json!({"model": "a".repeat(64)}));
     assert_eq!(record["outcome"], json!({"status": "ok"}));
     assert_eq!(record["timings_ms"], json!({"limit": 2}));
+    assert!(!record.contains_key("warnings"));
+}
+
+#[test]
+fn rec_6_6_the_end_record_holds_the_warnings_of_a_rejected_question() {
+    let (store, log) = common::new_log();
+    let code = "EQRY-07".into();
+    let mut event = event(false, Status::Error { code });
+    let AuditEvent::DiscoverEnd(end) = &mut event else {
+        unreachable!("it is an end record");
+    };
+    end.warnings = vec!["WMOD-01".to_owned(), "WQRY-02".to_owned()];
+    block_on(log.record(&event)).unwrap();
+    let record = record_of("request", &check_chain(&store, &log));
+    assert_eq!(record["warnings"], json!(["WMOD-01", "WQRY-02"]));
 }
 
 #[test]

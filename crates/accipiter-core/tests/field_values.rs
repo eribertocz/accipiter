@@ -211,7 +211,7 @@ fn rejected() -> CompileFailure {
             message: "The filter is not valid.".to_owned(),
             location: Some("/filters/1".to_owned()),
         }],
-        warnings: Vec::new(),
+        warnings: vec!["WMOD-01".to_owned()],
     }
 }
 
@@ -222,7 +222,9 @@ fn dis_5_3_a_filter_the_compiler_rejects_answers_its_own_error() {
     let error = run(&harness, None, true).unwrap_err();
     assert_eq!(error.code.as_str(), "EQRY-07");
     let code = "EQRY-07".into();
-    assert_eq!(refused(&harness).status, Status::Error { code });
+    let end = refused(&harness);
+    assert_eq!(end.status, Status::Error { code });
+    assert_eq!(end.warnings, ["WMOD-01"], "REC-6.6");
 }
 
 #[test]

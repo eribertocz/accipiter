@@ -379,7 +379,7 @@ impl QueryPath {
         {
             open.counted_elsewhere();
         } else {
-            open.write(|record| record.event(refusal.status())).await;
+            open.write(|record| record.refused(&refusal)).await;
         }
         refusal.document
     }

@@ -39,6 +39,7 @@ impl Record {
             sealed: None,
             status: Status::Ok,
             timings_ms: BTreeMap::new(),
+            warnings: Vec::new(),
         };
         Self {
             end: Box::new(end),
@@ -51,6 +52,13 @@ impl Record {
         self.end.status = status;
         self.end.timings_ms = self.timings.milliseconds();
         AuditEvent::DiscoverEnd(self.end)
+    }
+
+    /// The end record of a request refused with `refusal`: its exact code (SES-2.6) and the
+    /// warnings of the compiler (REC-6.6).
+    pub(super) fn refused(mut self, refusal: &Refusal) -> AuditEvent {
+        self.end.warnings.clone_from(&refusal.warnings);
+        self.event(refusal.status())
     }
 
     /// The `audit_read` record of an answer to `identity` by `action`, with the body of the
