@@ -145,6 +145,8 @@ What it declares:
   durable place records the owner of a kept receipt and of a request status, so that it never
   holds the identity in clear (OPS-2.14, OPS-2.14a). A configuration without it is invalid.
 - **Mergus.** Where the catalog of published data is read, and from which environment (ADM-2.9).
+  In place of `catalog_url`, `location` takes the same value as the `location` of `[gold]` in
+  Mergus: the catalog is then read from `catalog/` under it. Give one of the two (ADM-10.14).
 
 The discover functions work without any key. From 0.7.0 the optional section `[discover]` changes
 their limits (DIS-1.9); these are the defaults, and a value out of its range stops the start:
