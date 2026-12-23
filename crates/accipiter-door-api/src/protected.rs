@@ -72,7 +72,8 @@ impl<'a> RequestBody<'a> {
 /// How a request is authenticated: a query through the data request path, which records every
 /// rejection in the audit log (REC-11.1, AUD-2.2); a session function and an administration
 /// function through the core as well, which records it as `request` (AUD-2.5) or `admin`
-/// (AUD-2.2); a discover function through the core too (DIS-1.7a); any other function through the first stages.
+/// (AUD-2.2); a discover function through the core too (DIS-1.7a); any other function through the
+/// first stages.
 enum Caller<'a> {
     Query(&'a Arc<QueryPath>, Received),
     Session(&'a Arc<QueryPath>, SessionReceived),

@@ -2,8 +2,8 @@
 //! `ACC_NOT_YET_AVAILABLE` (API-2.11): the query, the status and the cancellation of a request,
 //! its receipt, the API description, the session routes, the administration of the model
 //! registry, from 0.5.0, the reads of the audit log and, from 0.6.0, the verification of a
-//! receipt, its auditor and operator levels, the comparison of two requests the session
-//! summary and, from 0.7.0, the functions over the catalog of a user.
+//! receipt, its auditor and operator levels, the comparison of two requests and the session
+//! summary, and, from 0.7.0, the functions over the catalog of a user.
 
 use crate::route::{Method, Route};
 
