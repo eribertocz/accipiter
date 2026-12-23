@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::future::Future;
+use std::sync::Arc;
 
 use accipiter_ports::{ConditionalWrite, ObjectEntry, ObjectKey, StoredObject, Version};
 
@@ -13,23 +14,23 @@ use super::error::StorageError;
 use super::interface::ObjectPlace;
 use super::local::{LocalDirectory, LocalWrite};
 use super::protection::{Protections, SealProtection};
-use crate::s3::{PutCondition, PutOutcome, S3Bucket, S3Error};
+use crate::s3::{ListedObject, PutCondition, PutOutcome, S3Bucket, S3Error};
 
 /// Where the objects of a place are kept.
 #[derive(Debug)]
 pub(super) enum Store {
     /// A bucket.
     S3(Box<S3Bucket>),
-    /// A local directory.
-    Local(LocalDirectory),
+    /// A local directory, shared with the threads that read and write its large files.
+    Local(Arc<LocalDirectory>),
 }
 
 /// An open place over its store.
 #[derive(Debug)]
 pub struct Place {
-    kind: PlaceKind,
-    store: Store,
-    cap: Cap,
+    pub(super) kind: PlaceKind,
+    pub(super) store: Store,
+    pub(super) cap: Cap,
     /// What each file written to a local seals place is protected with (OPS-2.11).
     protections: Protections,
 }
@@ -56,29 +57,31 @@ impl Place {
             cap: Cap::new(max_bytes, 0),
             protections: Protections::default(),
         };
-        let used = place
-            .objects("")
-            .await?
-            .iter()
-            .fold(0_u64, |total, (_, size)| total.saturating_add(*size));
+        let mut used = 0_u64;
+        place
+            .each_object(None, |object| used = used.saturating_add(object.size))
+            .await?;
         place.cap = Cap::new(max_bytes, used);
         Ok(place)
     }
 
-    /// The key text and size of every object whose key starts with `prefix`.
-    async fn objects(&self, prefix: &str) -> Result<Vec<(String, u64)>, StorageError> {
+    /// Hands to `each` every object that may lie under `prefix`, or every one for `None`.
+    pub(super) async fn each_object(
+        &self,
+        prefix: Option<&ObjectKey>,
+        mut each: impl FnMut(ListedObject) + Send,
+    ) -> Result<(), StorageError> {
         match &self.store {
-            Store::S3(bucket) => bucket
-                .list(prefix)
-                .await
-                .map(|objects| {
-                    objects
-                        .into_iter()
-                        .map(|object| (object.key, object.size))
-                        .collect()
-                })
-                .map_err(|_| self.unavailable()),
-            Store::Local(directory) => directory.list().map_err(|_| self.unavailable()),
+            Store::S3(bucket) => {
+                let prefix = prefix.map_or("", ObjectKey::as_str);
+                let listed = bucket.list_each(prefix, each).await;
+                listed.map_err(|_| self.unavailable())
+            }
+            Store::Local(directory) => {
+                let listed = directory.list(prefix).map_err(|_| self.unavailable())?;
+                listed.into_iter().for_each(&mut each);
+                Ok(())
+            }
         }
     }
 
@@ -194,14 +197,16 @@ impl Place {
         &self,
         prefix: Option<&ObjectKey>,
     ) -> Result<Vec<ObjectEntry>, StorageError> {
-        let text = prefix.map_or("", ObjectKey::as_str);
-        let mut entries: Vec<ObjectEntry> = self
-            .objects(text)
-            .await?
-            .into_iter()
-            .filter_map(|(key, size)| ObjectKey::new(&key).map(|key| ObjectEntry { key, size }))
-            .filter(|entry| prefix.is_none_or(|prefix| entry.key.is_under(prefix)))
-            .collect();
+        let mut entries = Vec::new();
+        self.each_object(prefix, |object| {
+            let key = ObjectKey::new(&object.key);
+            let key = key.filter(|key| prefix.is_none_or(|prefix| key.is_under(prefix)));
+            entries.extend(key.map(|key| ObjectEntry {
+                key,
+                size: object.size,
+            }));
+        })
+        .await?;
         entries.sort_by(|left, right| left.key.cmp(&right.key));
         Ok(entries)
     }
@@ -234,7 +239,7 @@ impl Place {
         matches!(self.store, Store::S3(_))
     }
 
-    const fn unavailable(&self) -> StorageError {
+    pub(super) const fn unavailable(&self) -> StorageError {
         StorageError::Unavailable { place: self.kind }
     }
 

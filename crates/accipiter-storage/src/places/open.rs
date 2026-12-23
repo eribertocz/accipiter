@@ -377,13 +377,13 @@ fn store(
         )),
         (Target::Local { directory }, _) => match (lock, kind) {
             (Lock::Leave, _) | (_, PlaceKind::LocalTemporary) => LocalDirectory::open(&directory)
-                .map(Store::Local)
+                .map(|directory| Store::Local(Arc::new(directory)))
                 .map_err(|_| unavailable),
             (
                 Lock::Take,
                 PlaceKind::Durable | PlaceKind::Seals | PlaceKind::Work | PlaceKind::SealsCopy,
             ) => LocalDirectory::open_locked(&directory)
-                .map(Store::Local)
+                .map(|directory| Store::Local(Arc::new(directory)))
                 .map_err(|failure| match failure {
                     LockFailure::Held => StorageError::LocalPlaceShared { place: kind },
                     LockFailure::Unavailable => unavailable,

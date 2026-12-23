@@ -9,7 +9,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use accipiter_ports::Clock;
-use hyper::body::Bytes;
+use hyper::body::{Bytes, Incoming};
+use hyper::header::{CONTENT_LENGTH, ETAG, HeaderName};
 use hyper::{Method, StatusCode};
 use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
 use hyper_util::client::legacy::Client;
@@ -23,10 +24,11 @@ use super::body::{RequestBody, read_body};
 use super::date::AmzDate;
 use super::encoding::encode_path;
 use super::list::{ListedObject, parse_page};
-use super::signing::{SignedRequest, SigningCredentials, authorization, payload_sha256};
+use super::payload::hashed;
+use super::signing::{SignedRequest, SigningCredentials, authorization};
 
 /// The longest an exchange with the store may take.
-const REQUEST_TIME_LIMIT: Duration = Duration::from_secs(30);
+pub(super) const REQUEST_TIME_LIMIT: Duration = Duration::from_secs(30);
 
 /// The most keys one page of a listing asks for.
 const PAGE_SIZE: &str = "1000";
@@ -234,6 +236,21 @@ impl S3Bucket {
     /// As [`Self::get`], and when a page is not a listing.
     pub async fn list(&self, prefix: &str) -> Result<Vec<ListedObject>, S3Error> {
         let mut objects = Vec::new();
+        self.list_each(prefix, |object| objects.push(object))
+            .await?;
+        Ok(objects)
+    }
+
+    /// Hands to `each` every object whose key starts with `prefix`, holding one page at a time.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::list`].
+    pub async fn list_each(
+        &self,
+        prefix: &str,
+        mut each: impl FnMut(ListedObject) + Send,
+    ) -> Result<(), S3Error> {
         let mut token: Option<String> = None;
         loop {
             let mut query = vec![("list-type", "2"), ("max-keys", PAGE_SIZE)];
@@ -249,10 +266,10 @@ impl S3Bucket {
             }
             let text = String::from_utf8(response.body).map_err(|_| S3Error::Unavailable)?;
             let page = parse_page(&text).ok_or(S3Error::Unavailable)?;
-            objects.extend(page.objects);
+            page.objects.into_iter().for_each(&mut each);
             match page.next {
                 Some(next) => token = Some(next),
-                None => return Ok(objects),
+                None => return Ok(()),
             }
         }
     }
@@ -272,8 +289,8 @@ impl S3Bucket {
         }
     }
 
-    /// Signs and sends one request for `key` (the bucket itself when empty), bounded by the
-    /// time limit.
+    /// Sends one request for `key` (the bucket itself when empty) and reads its response whole,
+    /// bounded by the time limit.
     async fn send(
         &self,
         method: Method,
@@ -282,8 +299,23 @@ impl S3Bucket {
         body: Vec<u8>,
         condition: Option<(&str, &str)>,
     ) -> Result<Response, S3Error> {
+        let request = self.request(method, key, query, body, condition).await?;
+        tokio::time::timeout(REQUEST_TIME_LIMIT, self.exchange(request))
+            .await
+            .map_err(|_| S3Error::Unavailable)?
+    }
+
+    /// The signed request for `key` (the bucket itself when empty).
+    pub(super) async fn request(
+        &self,
+        method: Method,
+        key: &str,
+        query: &[(&str, &str)],
+        body: Vec<u8>,
+        condition: Option<(&str, &str)>,
+    ) -> Result<hyper::Request<RequestBody>, S3Error> {
+        let (body, payload) = hashed(body).await?;
         let date = AmzDate::from_timestamp(self.clock.now_utc()).ok_or(S3Error::Unavailable)?;
-        let payload = payload_sha256(&body);
         let path = if key.is_empty() {
             format!("{}/", self.path_prefix)
         } else {
@@ -318,30 +350,25 @@ impl S3Bucket {
         for (name, value) in &headers {
             request = request.header(*name, *value);
         }
-        let request = request
+        request
             .header("authorization", authorization)
             .body(RequestBody::new(Bytes::from(body)))
-            .map_err(|_| S3Error::Unavailable)?;
-        tokio::time::timeout(REQUEST_TIME_LIMIT, self.exchange(request))
-            .await
-            .map_err(|_| S3Error::Unavailable)?
+            .map_err(|_| S3Error::Unavailable)
+    }
+
+    /// The response to `request`, with its body still to be read.
+    pub(super) async fn answer(
+        &self,
+        request: hyper::Request<RequestBody>,
+    ) -> Result<hyper::Response<Incoming>, S3Error> {
+        let answer = self.client.request(request).await;
+        answer.map_err(|_| S3Error::Unavailable)
     }
 
     async fn exchange(&self, request: hyper::Request<RequestBody>) -> Result<Response, S3Error> {
-        let response = self
-            .client
-            .request(request)
-            .await
-            .map_err(|_| S3Error::Unavailable)?;
-        let header = |name| {
-            response
-                .headers()
-                .get(name)
-                .and_then(|value| value.to_str().ok())
-                .map(str::to_owned)
-        };
-        let entity_tag = header(hyper::header::ETAG);
-        let length = header(hyper::header::CONTENT_LENGTH).and_then(|text| text.parse().ok());
+        let response = self.answer(request).await?;
+        let entity_tag = header(&response, &ETAG).map(str::to_owned);
+        let length = content_length(&response);
         let status = response.status();
         let body = read_body(response.into_body())
             .await
@@ -353,4 +380,14 @@ impl S3Bucket {
             body,
         })
     }
+}
+
+/// The text of the header `name` of `response`.
+fn header<'a>(response: &'a hyper::Response<Incoming>, name: &HeaderName) -> Option<&'a str> {
+    response.headers().get(name)?.to_str().ok()
+}
+
+/// The size `response` states for its body.
+pub(super) fn content_length(response: &hyper::Response<Incoming>) -> Option<u64> {
+    header(response, &CONTENT_LENGTH)?.parse().ok()
 }
