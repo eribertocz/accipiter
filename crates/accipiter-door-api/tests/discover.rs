@@ -160,6 +160,12 @@ fn api_2_3a_a_ticket_in_two_places_or_twice_is_malformed() {
             assert_eq!(reply.problem()["location"], location, "{path}");
         }
     }
+    // The form of the body answers first (DIS-3.1c).
+    let ranged = json!({"field": DESCRIBED_FIELD, "limit": 0, "session": "ticket"}).to_string();
+    let header = [("accipiter-session", "ticket")];
+    let reply = post(&door, "/v1/values", BOTH, &ranged, &header);
+    assert_eq!(reply.code(), "ACC_DIS_REQUEST_INVALID");
+    assert_eq!(reply.problem()["location"], "/limit");
 }
 
 #[test]
