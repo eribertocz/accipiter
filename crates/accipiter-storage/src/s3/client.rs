@@ -18,9 +18,10 @@ use hyper_util::rt::TokioExecutor;
 
 use crate::secrets::S3Credentials;
 
+use super::address::{query_string, split_endpoint};
 use super::body::{RequestBody, read_body};
 use super::date::AmzDate;
-use super::encoding::{encode_path, uri_encode};
+use super::encoding::encode_path;
 use super::list::{ListedObject, parse_page};
 use super::signing::{SignedRequest, SigningCredentials, authorization, payload_sha256};
 
@@ -352,37 +353,4 @@ impl S3Bucket {
             body,
         })
     }
-}
-
-/// The scheme and the `host[:port]` of `endpoint`, which has no path other than `/`.
-fn split_endpoint(endpoint: &str, allow_http: bool) -> Result<(&'static str, &str), S3Error> {
-    let (scheme, rest) = if let Some(rest) = endpoint.strip_prefix("https://") {
-        ("https", rest)
-    } else if let Some(rest) = endpoint.strip_prefix("http://").filter(|_| allow_http) {
-        ("http", rest)
-    } else {
-        return Err(S3Error::Unavailable);
-    };
-    let host = rest.strip_suffix('/').unwrap_or(rest);
-    let valid = !host.is_empty()
-        && !host.chars().any(|character| {
-            matches!(character, '/' | '?' | '#' | '@') || character.is_whitespace()
-        });
-    if valid {
-        Ok((scheme, host))
-    } else {
-        Err(S3Error::Unavailable)
-    }
-}
-
-/// `?name=value&…`, encoded as the signature encodes it, or empty without parameters.
-fn query_string(query: &[(&str, &str)]) -> String {
-    if query.is_empty() {
-        return String::new();
-    }
-    let pairs: Vec<String> = query
-        .iter()
-        .map(|(name, value)| format!("{}={}", uri_encode(name), uri_encode(value)))
-        .collect();
-    format!("?{}", pairs.join("&"))
 }
