@@ -183,6 +183,21 @@ class DependencyGraphTests(unittest.TestCase):
              "an edge the ENG-2 diagram does not draw"],
         )
 
+    def eng_2_8_the_benchmarks_depend_on_libraries_and_no_crate_depends_on_them(self):
+        """The measurements may use any shipped library, and none uses them."""
+        crates = {**BASE, "accipiter-semantic": []}
+        crates["accipiter-benchmarks"] = [
+            "[dependencies]", dependency("accipiter-ports"), dependency("accipiter-semantic"),
+        ]
+        self.assertEqual(graph_messages(crates), [])
+        crates["accipiter-benchmarks"] = []
+        crates["accipiter-semantic"] = ["[dependencies]", dependency("accipiter-benchmarks")]
+        self.assertEqual(
+            graph_messages(crates),
+            ["ENG-2.1: accipiter-semantic depends on accipiter-benchmarks, "
+             "an edge the ENG-2 diagram does not draw"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -12,6 +12,12 @@ prove to be a widening (`type` or `enum` gaining values, a constraint removed, `
 a name, `additionalProperties: false` removed) counts as narrowing. Annotations (`title`,
 `description`, ...) need only a new version.
 
+The schema of a contract that no function serves yet may change without a new version, and in any
+way, because nobody ever received a document of it: only its `$id` and its example must agree.
+Those contracts are the list `not_served` of `crates/accipiter-contracts/tests/contracts-ahead.json`,
+which the tests of that crate read too, and which fail once the workspace reaches the version that
+serves one of them.
+
 Usage: check_contract_versions.py [--base <git ref>]. The base defaults to `origin/main`; the
 schemas are compared with those of the merge base of `HEAD` and that ref.
 """
@@ -24,6 +30,8 @@ REPOSITORY_ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCHEMAS = "spec/contracts/schemas"
 EXAMPLES = "spec/contracts/examples"
 SUFFIX = ".schema.json"
+AHEAD = "crates/accipiter-contracts/tests/contracts-ahead.json"
+OWNER = "accipiter."
 
 NONE, PATCH, MINOR, MAJOR = 0, 1, 2, 3
 LEVEL_NAMES = {PATCH: "a new version", MINOR: "a new minor version", MAJOR: "a new major version"}
@@ -137,15 +145,18 @@ def text(version):
     return ".".join(str(part) for part in version)
 
 
-def schema_violations(name, old, new, example):
-    """The violations of one schema that differs from its base (`old` is None if it is new)."""
+def schema_violations(name, old, new, example, served):
+    """The violations of one schema that differs from its base (`old` is None if it is new).
+
+    `served` is whether a function serves the contract: before, no change needs a new version.
+    """
     version = schema_version(new)
     if version is None:
         return [f"CON-1.1: {name}: the $id does not end with a version x.y.z"]
     messages = []
     if example is None or example.get("contract_version") != text(version):
         messages.append(f"CON-1.4: {name}: the example's contract_version is not {text(version)}")
-    if old is None:
+    if old is None or not served:
         return messages
     old_version = schema_version(old)
     required = change_level(old, new)
@@ -157,13 +168,15 @@ def schema_violations(name, old, new, example):
     return messages
 
 
-def violations(old_schemas, new_schemas, examples):
-    """The violations of every schema that differs from its base. Arguments map names to JSON."""
+def violations(old_schemas, new_schemas, examples, not_served=frozenset()):
+    """The violations of every schema that differs from its base. The first three arguments map
+    names to JSON; `not_served` holds the names of the contracts no function serves yet."""
     messages = []
     for name in sorted(new_schemas):
         old = old_schemas.get(name)
         if old != new_schemas[name]:
-            messages.extend(schema_violations(name, old, new_schemas[name], examples.get(name)))
+            messages.extend(schema_violations(name, old, new_schemas[name], examples.get(name),
+                                              name not in not_served))
     return messages
 
 
@@ -173,6 +186,12 @@ def read_directory(root, directory, suffix):
         path.name.removesuffix(suffix): json.loads(path.read_text(encoding="utf-8"))
         for path in sorted((root / directory).glob(f"*{suffix}"))
     }
+
+
+def read_not_served(root):
+    """The names of the contracts no function serves yet, without their owner."""
+    lists = json.loads((root / AHEAD).read_text(encoding="utf-8"))
+    return frozenset(contract.removeprefix(OWNER) for contract in lists["not_served"])
 
 
 def git(root, *arguments):
@@ -199,7 +218,8 @@ def check_repository(root, base):
         old = base_schemas(root, base)
     except subprocess.CalledProcessError as error:
         return [f"cannot read the schemas of {base}: {error.stderr.strip()}"]
-    return violations(old, read_directory(root, SCHEMAS, SUFFIX), read_directory(root, EXAMPLES, ".json"))
+    return violations(old, read_directory(root, SCHEMAS, SUFFIX),
+                      read_directory(root, EXAMPLES, ".json"), read_not_served(root))
 
 
 def main(arguments):

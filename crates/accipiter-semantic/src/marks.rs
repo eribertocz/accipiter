@@ -15,7 +15,7 @@ mod table;
 use std::collections::BTreeMap;
 
 use accipiter_ports::{CatalogDocuments, PersonalColumns};
-use menura_core::{LoadOptions, dependencies, load};
+use menura_core::{Handle, LoadOptions, dependencies, load};
 
 pub use table::MarkTable;
 
@@ -43,10 +43,14 @@ impl PersonalDataMarks {
         catalog: &CatalogDocuments,
         columns: Option<&PersonalColumns>,
     ) -> Self {
-        let Ok(handle) = load(model, catalog.schema(), None, &LoadOptions::default()) else {
-            return Self::default();
-        };
-        let Ok(document) = dependencies(&handle) else {
+        let loaded = load(model, catalog.schema(), None, &LoadOptions::default());
+        Self::of(loaded.ok().as_ref(), columns)
+    }
+
+    /// The marks of the loaded model `model`, as [`Self::build`] gives them; `None` for a model
+    /// that does not load.
+    pub(crate) fn of(model: Option<&Handle>, columns: Option<&PersonalColumns>) -> Self {
+        let Some(Ok(document)) = model.map(dependencies) else {
             return Self::default();
         };
         let fields = document

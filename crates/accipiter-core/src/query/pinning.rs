@@ -3,11 +3,12 @@
 //! without one, the active model and the publication offered at that instant (REC-5.2).
 
 use accipiter_contracts::codes::ErrorCode;
+use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_contracts::documents::request::Request;
 use accipiter_contracts::{RequestId, SessionTicket, Uuid};
 use accipiter_ports::{
-    ActiveModel, AdoptedPublication, Identity, RequestContext, RequestedPin, SessionPin,
-    UtcTimestamp,
+    ActiveModel, ActiveModelState, AdoptedPublication, Identity, RequestContext, RequestedPin,
+    SessionPin, UtcTimestamp,
 };
 
 use super::admission::Refusal;
@@ -75,15 +76,7 @@ async fn pin_session(
         reference_time,
         time_zone,
         past,
-    } = components
-        .sessions
-        .pin(identity, ticket, requested)
-        .await
-        .map_err(|refused| {
-            let refusal = refused.refusal;
-            let refusal = Refusal::exactly(refusal.code, refusal.exact, request_id);
-            (refusal, refused.session_id)
-        })?;
+    } = ticket_pin(components, identity, ticket, requested, request_id).await?;
     let facts = PinnedFacts {
         session_id: Some(session_id),
         past_session: past,
@@ -101,6 +94,57 @@ async fn pin_session(
     with_manifest(pin, request_id).map_err(|refusal| (refusal, session_id))
 }
 
+/// What `ticket`, presented by `identity` with a request that asks `requested`, pinned. A
+/// refusal carries the session of a ticket that passed its checks (SES-2.8).
+pub(super) async fn ticket_pin(
+    components: &DataComponents,
+    identity: &Identity,
+    ticket: &SessionTicket,
+    requested: RequestedPin<'_>,
+    request_id: RequestId,
+) -> Result<SessionPin, (Refusal, Option<Uuid>)> {
+    components
+        .sessions
+        .pin(identity, ticket, requested)
+        .await
+        .map_err(|refused| {
+            let refusal = refused.refusal;
+            let refusal = Refusal::exactly(refusal.code, refusal.exact, request_id);
+            (refusal, refused.session_id)
+        })
+}
+
+/// The active model now (REC-5.2).
+///
+/// # Errors
+///
+/// `ACC_REC_NO_ACTIVE_MODEL` without one (REC-5.3); the code of the registry when it cannot be
+/// read.
+pub(super) async fn active_model(
+    components: &DataComponents,
+    request_id: RequestId,
+) -> Result<ActiveModel, Box<ErrorDocument>> {
+    model_offered(components, request_id)
+        .await?
+        .ok_or_else(|| Box::new(failures::code(ErrorCode::RecNoActiveModel, request_id)))
+}
+
+/// The active model now, if there is one.
+///
+/// # Errors
+///
+/// The code of the registry when it cannot be read.
+pub(super) async fn model_offered(
+    components: &DataComponents,
+    request_id: RequestId,
+) -> Result<Option<ActiveModel>, Box<ErrorDocument>> {
+    match components.models.active_model().await {
+        Ok(ActiveModelState::Active(model)) => Ok(Some(model)),
+        Ok(ActiveModelState::None) => Ok(None),
+        Err(error) => Err(Box::new(failures::code(error.code(), request_id))),
+    }
+}
+
 /// The pin of a request without a ticket (REC-5.2): the active model and the publication
 /// offered now, the time zone and the reference time of the request or their defaults
 /// (REC-2.6, REC-2.7).
@@ -110,15 +154,7 @@ async fn pin_current(
     received_at: UtcTimestamp,
     request_id: RequestId,
 ) -> Result<Pin, Refusal> {
-    let models = components
-        .models
-        .active_model()
-        .await
-        .map_err(|error| failures::code(error.code(), request_id))?;
-    let model = models
-        .require()
-        .map_err(|code| failures::code(code, request_id))?
-        .clone();
+    let model = active_model(components, request_id).await?;
     let state = components.publication.current();
     let publication = state
         .require()

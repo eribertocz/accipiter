@@ -19,6 +19,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "accipiter-benchmarks"
+version = "0.6.1"
+dependencies = [
+ "accipiter-contracts",
+ "accipiter-ports",
+ "accipiter-semantic",
+ "serde_json",
+]
+
+[[package]]
 name = "accipiter-conformance"
 version = "0.6.1"
 dependencies = [
@@ -170,6 +180,7 @@ version = "0.6.1"
 dependencies = [
  "accipiter-contracts",
  "accipiter-ports",
+ "aws-lc-rs",
  "menura-core",
  "serde",
  "serde_json",

@@ -30,7 +30,7 @@ pub(super) fn query(request: &CompileRequest<'_>) -> Result<Vec<u8>, CompileFail
 /// The `menura.security_context` document of `identity`: the members of its
 /// [`SecurityContext`], its Menura subject, its roles and its attributes (IDN-7, REC-6.2). The
 /// audit log seals the same [`SecurityContext`] (AUD-3.2).
-pub(super) fn security_context(identity: &Identity) -> Result<Vec<u8>, CompileFailure> {
+pub(crate) fn security_context(identity: &Identity) -> Result<Vec<u8>, CompileFailure> {
     let mut document = SecurityContext::of(identity).members();
     document.insert("contract".to_owned(), json!("menura.security_context"));
     document.insert(
