@@ -1,0 +1,12 @@
+#:schema https://mergus.dev/schemas/source.schema.json
+kind = "files"
+location = "data"
+
+[tables.orders]
+path = "orders/*.csv"
+format = "csv"
+key = "order_id"
+columns = { order_id = "INTEGER", customer_id = "INTEGER", email = "VARCHAR", region = "VARCHAR", product_id = "INTEGER", placed_on = "DATE", amount = "INTEGER" }
+
+[pii]
+"orders.email" = { allow = true, reason = "invented addresses of a test project" }

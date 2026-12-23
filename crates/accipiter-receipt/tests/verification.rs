@@ -6,11 +6,15 @@
 
 mod common;
 
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
 use accipiter_contracts::SignedReceipt;
 use accipiter_contracts::canonical::canonical_json;
 use accipiter_ports::{
-    InvalidReceipt, KeyStanding, ReceiptCheck, ReceiptIssuer, TestClock, VerifyFailure,
-    VerifyNotice,
+    Clock, InvalidReceipt, KeyStanding, MonotonicInstant, ReceiptCheck, ReceiptIssuer, TestClock,
+    UtcTimestamp, VerifyFailure, VerifyNotice,
 };
 use accipiter_receipt::{
     CompactReceipt, PublishedKeys, ReceiptComponent, ReceiptInputs, ReceiptSigner, Revocation,
@@ -226,6 +230,50 @@ fn rcp_4_5_test_cases_6_and_15_a_receipt_of_each_key_verifies_after_a_rotation()
     let rolling = signed(FIRST_SEED, &store, rotated_at, delivered(rotated_at + 1));
     let found = valid(verify(&store, rotated_at, rolling.as_str()));
     assert_eq!(found.standing, KeyStanding::InForce, "RCP-4.5a");
+}
+
+/// A clock the test moves while the signer holds it.
+#[derive(Debug, Clone)]
+struct MovedClock(Arc<TestClock>);
+
+impl Clock for MovedClock {
+    fn now_utc(&self) -> UtcTimestamp {
+        self.0.now_utc()
+    }
+
+    fn now_monotonic(&self) -> MonotonicInstant {
+        self.0.now_monotonic()
+    }
+}
+
+/// The standing of the first receipt of a new key: the replica read the key at `COMPUTED_AT`, the
+/// receipt was delivered at `DELIVERED_AT` and it is signed an hour after the read.
+fn first_receipt_standing(store: &Shared, down_at_start: bool) -> KeyStanding {
+    let time = MovedClock(Arc::new(clock(COMPUTED_AT)));
+    let first = ReceiptSigner::new(key(FIRST_SEED), store.clone(), time.clone());
+    store.0.down.store(down_at_start, Ordering::SeqCst);
+    assert_eq!(block_on(first.record_key()).is_err(), down_at_start);
+    store.0.down.store(false, Ordering::SeqCst);
+    time.0.advance(Duration::from_hours(1));
+    let receipt = block_on(first.sign(&user_receipt(inputs()).unwrap())).unwrap();
+    let keys = block_on(first.key_set()).unwrap();
+    assert!(
+        keys.contains(r#""accipiter_signs_from":"2026-11-28T12:00:03.120000Z""#),
+        "the instant the key was read: {keys}"
+    );
+    valid(verify(store, DELIVERED_AT + DAY, receipt.as_str())).standing
+}
+
+#[test]
+fn rcp_4_3_the_first_receipt_of_a_new_key_is_in_force() {
+    let store = Shared::default();
+    assert_eq!(first_receipt_standing(&store, false), KeyStanding::InForce);
+}
+
+#[test]
+fn rcp_4_3_a_place_closed_at_start_up_keeps_the_instant_the_key_was_read() {
+    let store = Shared::default();
+    assert_eq!(first_receipt_standing(&store, true), KeyStanding::InForce);
 }
 
 #[test]

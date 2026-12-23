@@ -72,7 +72,7 @@ fn live_tables(database: &Path) -> Value {
     let location = database.to_string_lossy();
     let table = |name: &str| {
         json!({
-            "name": name,
+            "name": format!("shop.{name}"),
             "physical": format!("shop.{name}"),
             "level": "A",
             "engine": "duckdb",

@@ -2,3 +2,4 @@
 *.png binary
 *.parquet binary
 *.arrow binary
+crates/accipiter-program/tests/mergus_publication/gold/*.sqlite binary

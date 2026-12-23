@@ -1,6 +1,7 @@
 """Unit tests of the release tag verification (CIN-4.2, CIN-4.3 step 1, CFS-4.5)."""
 import contextlib
 import io
+import json
 import unittest
 
 import check_release_tag
@@ -10,6 +11,10 @@ CLOSED = fixture("release", "closed")
 OPEN = fixture("release", "open")
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 OWN_SUITE = 900
+# The check runs of 5b9baa0 when the tag `v0.6.0` failed, as the API returned them, reduced to
+# their names, conclusions and suites, and the suite of that release run.
+REAL_CHECK_RUNS = fixture("release-tag", "check-runs-v0.6.0.json")
+REAL_RELEASE_SUITE = 138751998035
 
 
 def check_run(name, conclusion, suite=1, status="completed"):
@@ -76,6 +81,24 @@ class ReleaseTagTests(unittest.TestCase):
             ],
         )
 
+    def cin_4_3_check_runs_of_a_real_push_to_main_pass(self):
+        """The commit of `v0.6.0`: every check green, and one skipped by design."""
+        runs = json.loads(REAL_CHECK_RUNS.read_text(encoding="utf-8"))["check_runs"]
+        self.assertEqual(
+            check_release_tag.check_run_problems(COMMIT, runs, REAL_RELEASE_SUITE), []
+        )
+
+    def cin_4_3_release_only_job_passes_skipped_or_green_only(self):
+        """A job that only the release runs may be skipped; any other conclusion fails."""
+        name = check_release_tag.RELEASE_ONLY_JOBS[0]
+        for conclusion in ("skipped", "success"):
+            self.assertEqual(problems(check_runs=[check_run(name, conclusion)]), [])
+        for conclusion in ("failure", "cancelled", "neutral", "timed_out"):
+            self.assertEqual(
+                problems(check_runs=[check_run(name, conclusion)]),
+                [f"CIN-4.3: check run '{name}' on {COMMIT} is {conclusion}"],
+            )
+
     def cin_4_3_own_release_runs_are_not_counted(self):
         """The running jobs of the release workflow itself do not block it."""
         runs = [check_run("format", "success"), check_run("verify", None, OWN_SUITE, "in_progress")]
@@ -137,6 +160,93 @@ class ReleaseTagTests(unittest.TestCase):
         """Missing arguments are a usage error."""
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(check_release_tag.main(["--tag", "v0.3.0"]), 2)
+
+
+class FakeCommit:
+    """A fake REST API and clock: each sleep moves the commit to its next state."""
+
+    def __init__(self, *states):
+        """Take the states `(check runs, unfinished workflow runs of other workflows)`."""
+        self.states, self.now, self.sleeps = list(states), 0, 0
+
+    def clock(self):
+        """Return the invented time."""
+        return self.now
+
+    def sleep(self, seconds):
+        """Pass the time and move to the next state, if there is one."""
+        self.now += seconds
+        self.sleeps += 1
+        if len(self.states) > 1:
+            self.states.pop(0)
+
+    def fetch(self, path):
+        """Answer one call of the API."""
+        check_runs, unfinished = self.states[0]
+        if path.startswith("compare/"):
+            return {"status": "identical"}
+        if path.startswith("commits/"):
+            return {"total_count": len(check_runs), "check_runs": check_runs}
+        if path.startswith("actions/runs?"):
+            runs = [{"name": name, "workflow_id": 1, "status": "queued"} for name in unfinished]
+            own = {"name": "delivery", "workflow_id": 2, "status": "pending"}
+            return {"workflow_runs": [*runs, own, {"name": "ci", "workflow_id": 1,
+                                                   "status": "completed"}]}
+        return {"check_suite_id": OWN_SUITE, "workflow_id": 2}
+
+    def wait(self):
+        """Wait for the facts of the commit and return the problems of its check runs."""
+        found = check_release_tag.wait_for_facts(COMMIT, "7", self.fetch, self.clock, self.sleep)
+        return [
+            *check_release_tag.check_run_problems(COMMIT, found["check_runs"], OWN_SUITE),
+            *check_release_tag.unfinished_problems(COMMIT, found["unfinished_runs"]),
+        ]
+
+
+class RehearsalWaitTests(unittest.TestCase):
+    """The rehearsal waits for the other checks of the commit (CIN-4.9)."""
+
+    GREEN = check_run("format", "success")
+    RUNNING = check_run("test", None, status="in_progress")
+    OWN = check_run("verify", None, OWN_SUITE, "in_progress")
+
+    def cin_4_9_rehearsal_waits_for_running_checks(self):
+        """It goes on once every other check run has ended, and does not wait for its own."""
+        commit = FakeCommit(([self.GREEN, self.RUNNING, self.OWN], ["ci"]),
+                            ([self.GREEN, check_run("test", "success"), self.OWN], []))
+        self.assertEqual((commit.wait(), commit.sleeps), ([], 1))
+
+    def cin_4_9_rehearsal_waits_for_jobs_not_listed_yet(self):
+        """Between two jobs no check run is unfinished, but the workflow run is."""
+        commit = FakeCommit(([self.GREEN], ["ci"]), ([self.GREEN, self.RUNNING], ["ci"]),
+                            ([self.GREEN, check_run("test", "failure")], []))
+        self.assertEqual(commit.wait(), [f"CIN-4.3: check run 'test' on {COMMIT} is failure"])
+        self.assertEqual(commit.sleeps, 2)
+
+    def cin_4_9_rehearsal_fails_at_once_when_a_check_failed(self):
+        """It does not wait for the rest once one check run failed."""
+        commit = FakeCommit(([check_run("lint", "failure"), self.RUNNING], ["ci"]))
+        self.assertIn(f"CIN-4.3: check run 'lint' on {COMMIT} is failure", commit.wait())
+        self.assertEqual(commit.sleeps, 0)
+
+    def cin_4_9_rehearsal_stops_waiting_at_its_limit(self):
+        """After 120 minutes, what has not finished fails."""
+        commit = FakeCommit(([self.GREEN, self.RUNNING], ["ci"]))
+        self.assertEqual(commit.wait(), [
+            f"CIN-4.3: check run 'test' on {COMMIT} is in_progress",
+            f"CIN-4.3: workflow run 'ci' on {COMMIT} has not finished",
+        ])
+        self.assertEqual(commit.now, 120 * 60)
+
+    def cin_4_3_release_never_waits(self):
+        """Without `--wait`, a running check fails at once; with it, a settled commit passes."""
+        arguments = ["--tag", "v0.3.0", "--commit", COMMIT, "--run", "7"]
+        with contextlib.redirect_stdout(io.StringIO()):
+            running = FakeCommit(([self.GREEN, self.RUNNING], ["ci"]))
+            self.assertEqual(check_release_tag.main(arguments, running.fetch, CLOSED), 1)
+            green = FakeCommit(([self.GREEN], []))
+            code = check_release_tag.main([*arguments, "--wait"], green.fetch, CLOSED)
+        self.assertEqual(code, 0)
 
 
 if __name__ == "__main__":

@@ -101,7 +101,7 @@ fn aud_3_5b_a_retried_request_has_records_per_attempt_and_the_retry_times_only_i
         ));
     harness.publication.adopt_after_next_read(publication_of(
         NEWER_MANIFEST,
-        vec![table("orders", "sales.orders", Some("t-9"))],
+        vec![table("sales.orders", Some("t-9"))],
     ));
     let (received, outcome) = harness.run(&query_body(""));
     assert!(outcome.is_ok());

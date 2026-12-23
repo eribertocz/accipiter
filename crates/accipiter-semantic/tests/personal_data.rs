@@ -18,14 +18,14 @@ use serde_json::{Value, json};
 /// The Mergus commit of TEC-3.
 const MERGUS_COMMIT: &str = "9989f3944adb52786f3e6400269cd0a18324c770";
 
-/// A model over the tables of `with_pii.json`, and a dataset over a relation no manifest table
+/// A model over the tables of `with_pii.json`, by their `name` (AUD-4.5), and a dataset over a relation no manifest table
 /// has.
 const MODEL: &str = r#"version: "0.1.1"
 semantic_model:
   - name: shop
     datasets:
       - name: orders
-        source: gold.orders
+        source: orders
         primary_key: [order_id]
         fields:
           - name: order_id
@@ -39,7 +39,7 @@ semantic_model:
           - name: tax_id
             expression: {dialects: [{dialect: ANSI_SQL, expression: 'tax_id'}]}
       - name: events
-        source: gold.events
+        source: events
         primary_key: [event_id]
         fields:
           - name: event_id
@@ -47,7 +47,7 @@ semantic_model:
           - name: user_email
             expression: {dialects: [{dialect: ANSI_SQL, expression: 'user_email'}]}
       - name: visits
-        source: gold.visits
+        source: visits
         primary_key: [visit_id]
         fields:
           - name: visit_id
@@ -70,7 +70,7 @@ semantic_model:
         data: '{"namespace": "menura", "version": 1, "security_context": {"roles": ["teller"], "attributes": [{"name": "email", "type": "text"}]}}'
     datasets:
       - name: accounts
-        source: gold.orders
+        source: orders
         primary_key: [order_id]
         fields:
           - name: order_id
@@ -102,10 +102,10 @@ fn catalog() -> CatalogDocuments {
         "document_id": {"origin": "test:shop", "snapshot": "1"},
         "engine": {"name": "duckdb", "version": "2.0.0"},
         "relations": [
-            {"source": "gold.orders", "columns": [integer("order_id"), integer("amount"),
+            {"source": "orders", "columns": [integer("order_id"), integer("amount"),
                 text("Email"), text("tax_id")]},
-            {"source": "gold.events", "columns": [integer("event_id"), text("user_email")]},
-            {"source": "gold.visits", "columns": [integer("visit_id")]}
+            {"source": "events", "columns": [integer("event_id"), text("user_email")]},
+            {"source": "visits", "columns": [integer("visit_id")]}
         ]
     });
     CatalogDocuments::new(serde_json::to_vec(&schema).unwrap(), b"{}".to_vec())
@@ -135,7 +135,7 @@ fn personal_columns(manifest: &Value) -> PersonalColumns {
     for table in manifest["tables"].as_array().unwrap() {
         let listed = table["pii"].as_array().into_iter().flatten();
         columns.add_table(
-            table["physical"].as_str().unwrap(),
+            table["name"].as_str().unwrap(),
             listed.map(|entry| entry["column"].as_str().unwrap().to_owned()),
         );
     }
@@ -189,9 +189,9 @@ fn aud_4_6_a_column_quoted_and_in_another_case_in_the_model_is_marked() {
     let Some(marks) = marks() else { return };
     assert!(marks.is_personal_field("ORDERS.EMAIL"));
     let mut upper = PersonalColumns::new();
-    upper.add_table("gold.orders", ["\"EMAIL\"".to_owned()]);
-    upper.add_table("gold.events", []);
-    upper.add_table("gold.visits", []);
+    upper.add_table("orders", ["\"EMAIL\"".to_owned()]);
+    upper.add_table("events", []);
+    upper.add_table("visits", []);
     let marks = PersonalDataMarks::build(MODEL.as_bytes(), &catalog(), Some(&upper));
     assert!(marks.is_personal_field("ORDERS.EMAIL"));
     assert!(!marks.is_personal_field("ORDERS.TAX_ID"));
@@ -255,12 +255,9 @@ fn publication(manifest_id: &str, columns: PersonalColumns) -> AdoptedPublicatio
 
 fn columns(personal: &[&str]) -> PersonalColumns {
     let mut columns = PersonalColumns::new();
-    columns.add_table(
-        "gold.orders",
-        personal.iter().map(|column| (*column).to_owned()),
-    );
-    columns.add_table("gold.events", []);
-    columns.add_table("gold.visits", []);
+    columns.add_table("orders", personal.iter().map(|column| (*column).to_owned()));
+    columns.add_table("events", []);
+    columns.add_table("visits", []);
     columns
 }
 

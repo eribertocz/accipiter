@@ -23,7 +23,16 @@ It grows and is never rewritten whole. One rule per entry.
   change: pair it with the implementation and say so in both pull requests.
 - `gh api` commands containing the word `merge` are denied (even `merged`); read `.state` instead.
 
+- Before saying "ready to tag", the rehearsal must be green on that commit, its `verify` job
+  included. `v0.6.0` published nothing because no rehearsal ran the check of the tag (#502).
+- A pull request that adds a crate goes stale when the version changes: `Cargo.lock` merges
+  without a conflict and every `--locked` build then fails. Try the merged tree before giving it.
+- `spec/reference/` is generated: edit the rule file or `scripts/build_index.py`, never the output.
+- A published class or message of an error code is never replaced (ERR-1.4): only extended.
+
 ## Implementation sessions and the maintainer
+
+- A command denied in a session is lifted only by the maintainer, typing in that session.
 
 - An implementation session's auto-mode check may refuse reading a pull request; give it what it
   needs on main, or in the issue.

@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "accipiter-audit"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "accipiter-contracts",
  "accipiter-ports",
@@ -20,7 +20,7 @@ dependencies = [
 
 [[package]]
 name = "accipiter-benchmarks"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "accipiter-catalog",
  "accipiter-contracts",
@@ -31,7 +31,7 @@ dependencies = [
 
 [[package]]
 name = "accipiter-catalog"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "accipiter-contracts",
  "accipiter-ports",
@@ -44,7 +44,7 @@ dependencies = [
 
 [[package]]
 name = "accipiter-conformance"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "accipiter-contracts",
  "toml",
@@ -52,7 +52,7 @@ dependencies = [
 
 [[package]]
 name = "accipiter-contracts"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -61,7 +61,7 @@ dependencies = [
 
 [[package]]
 name = "accipiter-core"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "accipiter-contracts",
  "accipiter-ports",
@@ -74,7 +74,7 @@ dependencies = [
 
 [[package]]
 name = "accipiter-door-api"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "accipiter-contracts",
  "accipiter-core",
@@ -92,7 +92,7 @@ dependencies = [
 
 [[package]]
 name = "accipiter-executor-duckdb"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "accipiter-contracts",
  "accipiter-ports",
@@ -106,7 +106,7 @@ dependencies = [
 
 [[package]]
 name = "accipiter-identity"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "accipiter-contracts",
  "accipiter-ports",
@@ -127,7 +127,7 @@ dependencies = [
 
 [[package]]
 name = "accipiter-limits"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "accipiter-contracts",
  "accipiter-ports",
@@ -136,7 +136,7 @@ dependencies = [
 
 [[package]]
 name = "accipiter-ports"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "accipiter-contracts",
  "arrow",
@@ -146,7 +146,7 @@ dependencies = [
 
 [[package]]
 name = "accipiter-program"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "accipiter-audit",
  "accipiter-catalog",
@@ -181,7 +181,7 @@ dependencies = [
 
 [[package]]
 name = "accipiter-receipt"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "accipiter-contracts",
  "accipiter-ports",
@@ -194,7 +194,7 @@ dependencies = [
 
 [[package]]
 name = "accipiter-semantic"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "accipiter-contracts",
  "accipiter-ports",
@@ -207,7 +207,7 @@ dependencies = [
 
 [[package]]
 name = "accipiter-session"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "accipiter-contracts",
  "accipiter-ports",
@@ -219,7 +219,7 @@ dependencies = [
 
 [[package]]
 name = "accipiter-storage"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "accipiter-contracts",
  "accipiter-ports",
@@ -235,14 +235,14 @@ dependencies = [
 
 [[package]]
 name = "accipiter-windows-acl"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "accipiter-worker"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "accipiter-executor-duckdb",
  "arrow",

@@ -269,7 +269,7 @@ fn ses_7_5_a_request_without_a_ticket_is_retried_once_with_the_most_recent_state
         ));
     harness.publication.adopt_after_next_read(publication_of(
         NEWER_MANIFEST,
-        vec![table("orders", "sales.orders", Some("t-9"))],
+        vec![table("sales.orders", Some("t-9"))],
     ));
     let (received, outcome) = harness.run(&query_body(""));
     let items = outcome.unwrap();
@@ -436,7 +436,7 @@ fn rec_5_4_the_receipt_states_the_session_and_the_tables_read_of_the_pinned_publ
         .iter()
         .map(|table| (table.name.as_str(), table.version()))
         .collect();
-    assert_eq!(read, [("orders", Some("t-5"))]);
+    assert_eq!(read, [("sales.orders", Some("t-5"))]);
     assert_eq!(facts.published_at.as_str(), "2027-01-15T06:00:00Z");
 }
 
