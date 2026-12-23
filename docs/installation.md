@@ -224,8 +224,8 @@ uses a result computed from the versions they introduced (CCH-6). For anything e
 corrected in place, an administrator with the scope `accipiter:admin` has two functions
 (CCH-7, CCH-10):
 
-- `GET /v1/admin/cache` says what the cache of the replica that answers holds, and the last purge
-  it knows.
+- `GET /v1/admin/cache` says what the cache of the replica that answers holds, the last purge it
+  knows, and what the last pass left in the shared tier.
 - `POST /v1/admin/cache/purge` purges everything, `{"range": "all"}`; a table,
   `{"range": "table", "table": "sales"}`, with its name in the manifest; or what a publication
   introduced, `{"range": "publication", "manifest_id": "…"}`. A table whose name the publication
@@ -236,6 +236,10 @@ A purge holds at once on the replica that answers, and on the others within
 `effective_everywhere_in_seconds` of the answer, twice the interval of the reads. Both functions
 are in the audit log. Each purge writes a small object under `cache-marks/` of the durable place,
 also with the cache off: never delete them, and keep them in the backups.
+
+Both reach the shared tier too: a result there that a purge or a withdrawal covers is not used, and
+is removed when a replica finds it or when its age or the size of the tier takes it out (CCH-6.1,
+CCH-7.4).
 
 A replica that cannot read the withdrawals or the purges for two intervals executes every question
 until it can: the cache never answers with what it cannot confirm (CCH-6.3a, CCH-7.4b). It warns

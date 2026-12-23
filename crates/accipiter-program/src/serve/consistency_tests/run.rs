@@ -114,7 +114,8 @@ impl Run {
         })
     }
 
-    /// The same run, whose replicas have the result cache on or off (CCH-1.7).
+    /// The same run, whose replicas have the result cache on, with its shared tier, or off
+    /// (CCH-1.7). The tier has a key of the run: no run finds the results of another.
     pub(super) const fn cached(mut self, cached: bool) -> Self {
         self.cached = cached;
         self
@@ -292,6 +293,7 @@ impl Run {
                     "T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT08\n",
                 ),
                 ("conformance_read", "invented-key\ninvented-secret\n"),
+                ("accipiter_cache_key", &self.cache_key()),
             ],
         );
         let path = directory.join("accipiter.toml");
@@ -301,10 +303,22 @@ impl Run {
         configuration
     }
 
+    /// The key of the shared tier: 32 bytes in base64url that only this run has.
+    fn cache_key(&self) -> String {
+        let id: String = self
+            .environment
+            .chars()
+            .filter(char::is_ascii_hexdigit)
+            .collect();
+        format!("{id:A<43.42}\n")
+    }
+
     fn configuration_text(&self, local_temp: &Path) -> String {
         let stores = self.stores.configuration(&self.environment);
         let cache = if self.cached {
-            "[cache]\nenabled = true\n\n[cache.memory]\nmax_bytes = 134217728\n\n"
+            "[cache]\nenabled = true\n\n[cache.memory]\nmax_bytes = 134217728\n\n\
+             [cache.shared]\nmax_bytes = 134217728\nlookup_timeout_ms = 1000\n\
+             encryption_key = \"secret:accipiter_cache_key\"\n\n"
         } else {
             ""
         };

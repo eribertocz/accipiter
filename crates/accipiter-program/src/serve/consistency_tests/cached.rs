@@ -9,9 +9,10 @@ use super::replica::Replica;
 use super::run::{Kind, Run};
 use super::{P1, P2, P3, one_at_a_time, runs_on_p1};
 
-/// The entries of the cache of `replica`, and its last mark.
+/// The entries of the memory tier of `replica`, whose shared tier answers, and its last mark.
 fn entries(run: &Run, replica: &Replica) -> (u64, Option<u64>) {
     let usage = run.runtime.block_on(cache_usage(&replica.path)).unwrap();
+    assert!(usage.shared.is_some_and(|shared| shared.available));
     (usage.memory.entries, usage.last_mark)
 }
 
