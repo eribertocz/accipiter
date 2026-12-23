@@ -4,6 +4,8 @@
 
 mod common;
 
+use std::sync::Arc;
+
 use accipiter_catalog::{KeptCatalogs, MAX_KEPT_CATALOGS};
 use accipiter_ports::{CatalogDocuments, CatalogKey, Catalogs, Identity, ModelVersion};
 use common::{dataset, description, field, identity, version, whole};
@@ -38,7 +40,9 @@ impl Kept {
 
     fn keep(&self, identity: &Identity, name: &str) {
         let zones = dataset("ZONES", &[field(name)]);
-        let description = description(&[zones], &[], &[]);
+        let mut description = description(&[zones], &[], &[]);
+        // As Menura does: another fingerprint for the permissions that give another catalog.
+        description.security_fingerprint = format!("sha256:{name}");
         assert!(
             self.catalogs
                 .keep(&self.key(identity), &description)
@@ -75,6 +79,28 @@ fn dis_2_5_a_catalog_is_kept_for_every_role_and_attribute() {
     ] {
         assert_eq!(kept.field(&other), None);
     }
+}
+
+#[test]
+fn cch_8_2_users_of_the_same_permissions_share_one_catalog() {
+    let mut kept = Kept::new();
+    let user = |name: &str| identity(name, &["reader"], json!({"employee": name}));
+    let (ana, luis, eva) = (user("ana"), user("luis"), user("eva"));
+    kept.keep(&ana, "ZONES.NAME");
+    kept.keep(&luis, "ZONES.NAME");
+    kept.keep(&eva, "ZONES.OTHER");
+    let held = |kept: &Kept, user: &Identity| kept.catalogs.kept(&kept.key(user)).unwrap();
+    let of_ana = held(&kept, &ana);
+    assert!(Arc::ptr_eq(&of_ana, &held(&kept, &luis)));
+    assert!(!Arc::ptr_eq(&of_ana, &held(&kept, &eva)));
+    // Never the catalog of another loaded model, even if Menura gives it the same version.
+    kept.documents = documents("{ }");
+    kept.keep(&luis, "ZONES.NAME");
+    assert!(!Arc::ptr_eq(&of_ana, &held(&kept, &luis)));
+    kept.documents = documents("{}");
+    kept.version = ModelVersion::new(&"b2".repeat(32)).unwrap();
+    kept.keep(&luis, "ZONES.NAME");
+    assert!(!Arc::ptr_eq(&of_ana, &held(&kept, &luis)));
 }
 
 #[test]
