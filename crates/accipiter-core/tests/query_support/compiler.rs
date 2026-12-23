@@ -2,11 +2,12 @@
 
 use std::collections::BTreeSet;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use accipiter_contracts::documents::request::RequestForm;
 use accipiter_ports::{
     AskedFilter, ColumnMeaning, CompileFailure, CompileRequest, CompiledPlan, Compiler, PlanDetail,
-    PlanDocument, PlanFacts, PlanLimits, PlanParameter, ResultColumn,
+    PlanDocument, PlanFacts, PlanLimits, PlanParameter, PortFuture, ResultColumn,
 };
 
 use super::{PLAN_DOCUMENT, Pace};
@@ -74,6 +75,8 @@ pub struct TestCompiler {
     pub parameter_value: Mutex<Option<serde_json::Value>>,
     /// The members of `asked.filters` given for every plan, or a failure to read them.
     pub asked_filters: Mutex<Result<Vec<AskedFilter>, CompileFailure>>,
+    /// How many times the reading of the filters was readied and not yet used.
+    pub readied: AtomicUsize,
     pub pace: Pace,
 }
 
@@ -91,6 +94,7 @@ impl Default for TestCompiler {
             producer: Mutex::default(),
             parameter_value: Mutex::default(),
             asked_filters: Mutex::new(Ok(Vec::new())),
+            readied: AtomicUsize::new(0),
             pace: Pace::default(),
         }
     }
@@ -162,11 +166,23 @@ impl Compiler for TestCompiler {
         Ok(detail)
     }
 
+    fn prepare_filters<'a>(&'a self, _request: &'a CompileRequest<'a>) -> PortFuture<'a, ()> {
+        Box::pin(async {
+            self.readied.fetch_add(1, Ordering::SeqCst);
+        })
+    }
+
+    /// The filters are read only once readied, which a thread that serves requests does not do
+    /// itself.
     fn asked_filters(
         &self,
         _request: &CompileRequest<'_>,
         _plan: &CompiledPlan,
     ) -> Result<Vec<AskedFilter>, CompileFailure> {
+        assert!(
+            self.readied.fetch_sub(1, Ordering::SeqCst) > 0,
+            "not readied"
+        );
         self.asked_filters.lock().unwrap().clone()
     }
 }

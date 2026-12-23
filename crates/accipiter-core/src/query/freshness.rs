@@ -63,6 +63,7 @@ impl QueryPath {
         let sources = discover
             .sources
             .sources(model, catalog)
+            .await
             .ok_or_else(internal)?;
         let now = components.clock.now_utc();
         let datasets = discover

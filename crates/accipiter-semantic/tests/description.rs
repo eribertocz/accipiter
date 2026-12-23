@@ -14,8 +14,8 @@ use accipiter_contracts::documents::request::RequestForm;
 use accipiter_ports::{
     ActiveModel, AdoptedPublication, CatalogDocuments, CompileFailure, CompileRequest, Compiler,
     DescribeAnswer, DescribeFailure, DescribeRequest, DescribedModel, Explainer, Identity,
-    IssuerId, Lane, ManifestId, ModelDescriber, ModelDescription, ModelRegistryError, ModelVersion,
-    ModelVersions, PortFuture, StoreError, Subject, UserType, UtcTimestamp,
+    IssuerId, Lane, ManifestId, ModelDescriber, ModelDescription, ModelRegistryError, ModelSources,
+    ModelVersion, ModelVersions, PortFuture, StoreError, Subject, UserType, UtcTimestamp,
 };
 use accipiter_semantic::{LoadedModels, SemanticCompiler, SemanticDescriber};
 use common::block_on;
@@ -423,4 +423,34 @@ fn rec_6_4_a_version_that_does_not_load_is_read_and_loaded_once() {
     }
     let reads = versions.1.load(Ordering::SeqCst);
     assert_eq!((reads, loaded.loads()), (1, 1));
+}
+
+#[test]
+fn dis_6_5_64_freshness_requests_and_a_query_compute_the_inputs_of_a_model_once() {
+    let (Some(content), Some(catalog)) = (common::model(QUERY_MODEL), catalog(QUERY_MODEL)) else {
+        return;
+    };
+    let loaded = Arc::new(LoadedModels::new());
+    let describer = SemanticDescriber::new(Versions::new(Ok(Vec::new())), Arc::clone(&loaded));
+    let compiler = SemanticCompiler::sharing(Arc::clone(&loaded));
+    let (analyst, question) = (identity("auditor"), question());
+    let (model, publication) = (active('a', content), publication(catalog));
+    let request = request(&model, &publication, &question, &analyst);
+    let together = Barrier::new(65);
+    std::thread::scope(|scope| {
+        for _ in 0..64 {
+            scope.spawn(|| {
+                together.wait();
+                let sources = block_on(describer.sources(&model, publication.catalog()));
+                assert!(!sources.unwrap().is_empty());
+            });
+        }
+        scope.spawn(|| {
+            together.wait();
+            let plan = compiler.compile(&request).unwrap();
+            block_on(compiler.prepare_filters(&request));
+            compiler.asked_filters(&request, &plan).unwrap();
+        });
+    });
+    assert_eq!((loaded.loads(), loaded.dependency_computations()), (1, 1));
 }

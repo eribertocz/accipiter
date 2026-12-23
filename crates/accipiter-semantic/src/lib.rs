@@ -27,6 +27,7 @@
 
 mod compiler;
 mod description;
+mod inputs;
 mod loaded;
 mod marks;
 mod registry;

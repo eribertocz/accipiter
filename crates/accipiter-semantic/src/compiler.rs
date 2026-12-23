@@ -13,7 +13,7 @@ pub(crate) use documents::security_context;
 
 use accipiter_ports::{
     AskedFilter, CompileDiagnostic, CompileFailure, CompileRequest, CompiledPlan, Compiler,
-    CompilerDocument, Explainer, PlanDetail, PlanDocument,
+    CompilerDocument, Explainer, PlanDetail, PlanDocument, PortFuture,
 };
 use menura_core::{
     CompileErrorDocument, CompileOptions, CompileResult, CompiledPlanDocument, Diagnostic, Handle,
@@ -57,7 +57,7 @@ impl SemanticCompiler {
             .active(request.model, catalog)
             .ok_or(CompileFailure::Internal)?;
         Ok(Inputs {
-            handle: with_state(&model, catalog.state()),
+            handle: with_state(&model.handle, catalog.state()),
             query: documents::query(request)?,
             context: documents::security_context(request.identity)?,
         })
@@ -90,6 +90,15 @@ impl Compiler for SemanticCompiler {
     ) -> Result<PlanDetail, CompileFailure> {
         let marks = self.marks.marks(request.model, request.publication);
         detail::detail(&document(plan)?, &marks)
+    }
+
+    fn prepare_filters<'a>(&'a self, request: &'a CompileRequest<'a>) -> PortFuture<'a, ()> {
+        Box::pin(async move {
+            let catalog = request.publication.catalog();
+            if let Some(model) = self.loaded.active(request.model, catalog) {
+                model.inputs_awaited().await;
+            }
+        })
     }
 
     fn producer(&self) -> Option<String> {

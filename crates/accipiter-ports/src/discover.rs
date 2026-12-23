@@ -4,12 +4,13 @@
 
 use std::fmt;
 use std::num::NonZeroU64;
+use std::sync::Arc;
 
 use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::request::RequestForm;
 use serde_json::{Map, Value};
 
-use crate::{ActiveModel, CatalogDocuments, PublicationManifest, UtcTimestamp};
+use crate::{ActiveModel, CatalogDocuments, PortFuture, PublicationManifest, UtcTimestamp};
 
 /// The keys of `[discover]`, each within its range (DIS-1.9).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -121,15 +122,16 @@ pub struct DatasetSources {
 }
 
 /// Reads the relations of every dataset of a model (DIS-6.5). They do not depend on who asks, so
-/// they are used only inside Accipiter: an answer never names them.
+/// they are used only inside Accipiter: an answer never names them. Their first reading of a
+/// model may be long: it is shared, and holds no thread that serves other requests.
 pub trait ModelSources: Send + Sync {
     /// The relations of the datasets of `model`, read against the schema of `catalog`; `None`
     /// when the model cannot be read, an unexpected failure (ERR-1.9).
-    fn sources(
-        &self,
-        model: &ActiveModel,
-        catalog: &CatalogDocuments,
-    ) -> Option<Vec<DatasetSources>>;
+    fn sources<'a>(
+        &'a self,
+        model: &'a ActiveModel,
+        catalog: &'a CatalogDocuments,
+    ) -> PortFuture<'a, Option<Arc<[DatasetSources]>>>;
 }
 
 /// The status of a dataset in the answer of freshness (DIS-6.1a, DIS-6.4).

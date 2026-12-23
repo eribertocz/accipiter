@@ -1,6 +1,7 @@
 //! The test implementations the discover functions call: those of the catalog, the relations of the
 //! datasets, the question of "values of a field" and the freshness.
 
+use std::future::ready;
 use std::num::NonZeroU64;
 use std::sync::{Arc, Mutex};
 
@@ -10,8 +11,8 @@ use accipiter_core::DiscoverComponents;
 use accipiter_ports::{
     ActiveModel, CatalogDocuments, CompileFailure, CompileRequest, CompilerDocument,
     DatasetFreshness, DatasetFreshnesses, DatasetSources, DiscoverSettings, Explainer,
-    FreshnessStatus, Installation, ModelSources, PublicationManifest, UtcTimestamp, ValuesAsked,
-    ValuesQuestions, ValuesRefusal,
+    FreshnessStatus, Installation, ModelSources, PortFuture, PublicationManifest, UtcTimestamp,
+    ValuesAsked, ValuesQuestions, ValuesRefusal,
 };
 use serde_json::json;
 
@@ -61,15 +62,16 @@ impl TestDiscover {
 }
 
 impl ModelSources for TestDiscover {
-    fn sources(
-        &self,
-        _model: &ActiveModel,
-        _catalog: &CatalogDocuments,
-    ) -> Option<Vec<DatasetSources>> {
-        Some(vec![DatasetSources {
+    fn sources<'a>(
+        &'a self,
+        _model: &'a ActiveModel,
+        _catalog: &'a CatalogDocuments,
+    ) -> PortFuture<'a, Option<Arc<[DatasetSources]>>> {
+        let sources = DatasetSources {
             dataset: "SALES".to_owned(),
             sources: vec!["sales.orders".to_owned()],
-        }])
+        };
+        Box::pin(ready(Some(Arc::from([sources]))))
     }
 }
 

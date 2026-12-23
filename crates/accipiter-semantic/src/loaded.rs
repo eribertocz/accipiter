@@ -7,7 +7,9 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 use accipiter_ports::{ActiveModel, CatalogDocuments, ModelVersion};
 use aws_lc_rs::digest::{SHA256, SHA256_OUTPUT_LEN, digest};
-use menura_core::{Handle, LoadOptions, load};
+use menura_core::{LoadOptions, load};
+
+use crate::inputs::LoadedModel;
 
 /// How many loaded models are kept: enough for the active model and those the sessions still
 /// pin, each over the catalog schema of its publication.
@@ -48,13 +50,15 @@ type Loading<M> = OnceLock<Option<M>>;
 /// marks share one, and simultaneous requests for a model that is missing load it once: the
 /// others wait for it.
 ///
-/// A handle is kept without catalog state, because a state may change while the schema does not:
+/// A model is kept with what its elements read, once computed, and without catalog state, because a state may change while the schema does not:
 /// each request adds that of its publication. Of a model that does not load only that is
 /// remembered, for the last few of them: the version is the hash of the content, so the same
 /// model never loads later.
-pub struct LoadedModels<M = Handle> {
+pub struct LoadedModels<M = LoadedModel> {
     models: Mutex<Models<M>>,
     loads: AtomicUsize,
+    /// How many times what the elements of a model read was computed.
+    computations: Arc<AtomicUsize>,
 }
 
 /// What is known of each model.
@@ -77,6 +81,7 @@ impl<M> Default for LoadedModels<M> {
         Self {
             models: Mutex::new(models),
             loads: AtomicUsize::new(0),
+            computations: Arc::default(),
         }
     }
 }
@@ -90,7 +95,11 @@ impl LoadedModels {
 
     /// `model` loaded against the catalog schema of `catalog`, without catalog state; `None` if
     /// Menura does not load it.
-    pub(crate) fn active(&self, model: &ActiveModel, catalog: &CatalogDocuments) -> Option<Handle> {
+    pub(crate) fn active(
+        &self,
+        model: &ActiveModel,
+        catalog: &CatalogDocuments,
+    ) -> Option<LoadedModel> {
         self.of_content(
             &Key::new(model.version(), catalog),
             model.content(),
@@ -105,10 +114,18 @@ impl LoadedModels {
         key: &Key,
         content: &[u8],
         catalog: &CatalogDocuments,
-    ) -> Option<Handle> {
+    ) -> Option<LoadedModel> {
         self.get(key, || {
-            load(content, catalog.schema(), None, &LoadOptions::default()).ok()
+            let handle = load(content, catalog.schema(), None, &LoadOptions::default()).ok()?;
+            Some(LoadedModel::new(handle, Arc::clone(&self.computations)))
         })
+    }
+
+    /// How many times Menura's `dependencies` were computed since this was created: once for
+    /// each model that needed them.
+    #[must_use]
+    pub fn dependency_computations(&self) -> usize {
+        self.computations.load(Ordering::Relaxed)
     }
 }
 
