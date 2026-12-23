@@ -24,7 +24,7 @@ use serde::Serialize;
 use crate::protected::RequestBody;
 use crate::responses::{bare, document_response, internal, with_body};
 use crate::served::ServedFunction;
-use crate::sessions::{ACCIPITER_SESSION, header_ticket};
+use crate::sessions::{ACCIPITER_SESSION, header_ticket, ticket_in_two_places};
 
 /// The media type of every answer with a body.
 const JSON: &str = "application/json";
@@ -114,9 +114,7 @@ fn with_ticket<B: DiscoverBody, O>(
     let (body, in_body, members) = B::read(bytes, RequestSizeLimit::DEFAULT)?;
     let in_header = header_ticket(call.headers).map_err(DiscoverRejection::Request)?;
     if in_body.is_some() && call.headers.contains_key(ACCIPITER_SESSION) {
-        let location = "/session".to_owned();
-        let twice = Rejection::Malformed { location };
-        return Err(DiscoverRejection::Request(twice));
+        return Err(DiscoverRejection::Request(ticket_in_two_places()));
     }
     Ok(CatalogAsked {
         operation: operation(body),
