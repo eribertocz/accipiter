@@ -14,7 +14,8 @@ and only `accipiter-storage` depends on it, in a dependency table of the Windows
 
 The table lists the crates of the workspace only. A crate of the diagram that has no code yet,
 such as the cache, the jobs, the ClickHouse executor or the MCP and SQL doors, is not
-a crate of the workspace (audit of 2026-12-14, F-31): the version that adds it adds it back here, in `COMPONENTS`, `DOORS` or its own entry, with its edges.
+a crate of the workspace (audit of 2026-12-14, F-31): the version that adds it adds it back here,
+in `COMPONENTS`, `DOORS` or its own entry, with its edges.
 
 Every edge between workspace crates that the diagram does not draw fails, and so does every cycle.
 Only `accipiter-semantic` may depend on `menura-core`.
