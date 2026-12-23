@@ -11,6 +11,12 @@ use super::*;
 
 mod one_computer;
 
+const EVERY_TRANSPORT: [InstallationTransport; 3] = [
+    InstallationTransport::Https,
+    InstallationTransport::OneComputer,
+    InstallationTransport::Development,
+];
+
 /// A fixture of `crates/accipiter-program/tests/fixtures/`, where the test certificates live.
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -88,10 +94,7 @@ fn idn_2_4_plain_http_is_refused_by_the_client_outside_development_mode() {
 #[test]
 fn idn_2_4a_an_issuer_certified_by_an_authority_of_the_bundle_is_reached() {
     let bundle = fixture("trust-authority.pem");
-    for mode in [
-        InstallationTransport::Https,
-        InstallationTransport::Development,
-    ] {
+    for mode in EVERY_TRANSPORT {
         let transport = HyperTransport::new(mode, Some(&bundle)).unwrap();
         let address = serve_once("trust-issuer-certificate.pem", "trust-issuer-key.pem");
         assert_eq!(
@@ -104,10 +107,7 @@ fn idn_2_4a_an_issuer_certified_by_an_authority_of_the_bundle_is_reached() {
 
 #[test]
 fn idn_2_4a_without_the_bundle_the_same_issuer_is_refused_in_every_mode() {
-    for mode in [
-        InstallationTransport::Https,
-        InstallationTransport::Development,
-    ] {
+    for mode in EVERY_TRANSPORT {
         let transport = HyperTransport::new(mode, None).unwrap();
         let address = serve_once("trust-issuer-certificate.pem", "trust-issuer-key.pem");
         assert_eq!(
@@ -121,15 +121,18 @@ fn idn_2_4a_without_the_bundle_the_same_issuer_is_refused_in_every_mode() {
 #[test]
 fn idn_2_4a_an_authority_constrained_to_office_example_does_not_certify_the_loopback_address() {
     let bundle = fixture("trust-office-authority.pem");
-    let transport = HyperTransport::new(InstallationTransport::Development, Some(&bundle)).unwrap();
-    let address = serve_once(
-        "trust-office-loopback-certificate.pem",
-        "trust-office-loopback-key.pem",
-    );
-    assert_eq!(
-        fetched(&transport, &address),
-        Err(TransportFailure::Connection)
-    );
+    for mode in EVERY_TRANSPORT {
+        let transport = HyperTransport::new(mode, Some(&bundle)).unwrap();
+        let address = serve_once(
+            "trust-office-loopback-certificate.pem",
+            "trust-office-loopback-key.pem",
+        );
+        assert_eq!(
+            fetched(&transport, &address),
+            Err(TransportFailure::Connection),
+            "{mode:?}"
+        );
+    }
 }
 
 #[test]
@@ -172,9 +175,12 @@ fn built_with(name: &str, content: &[u8]) -> Result<(), HyperTransportError> {
     std::fs::create_dir_all(&directory).unwrap();
     let path = directory.join("bundle.pem");
     std::fs::write(&path, content).unwrap();
-    let built = HyperTransport::new(InstallationTransport::Https, Some(&path)).map(drop);
+    let [https, one_computer, development] =
+        EVERY_TRANSPORT.map(|mode| HyperTransport::new(mode, Some(&path)).map(drop));
     let _ = std::fs::remove_dir_all(&directory);
-    built
+    assert_eq!(one_computer, https);
+    assert_eq!(development, https);
+    https
 }
 
 fn read_fixture(name: &str) -> Vec<u8> {

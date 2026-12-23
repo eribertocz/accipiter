@@ -6,7 +6,7 @@
 
 mod common;
 
-use accipiter_identity::{IdentitySettings, JwtValidator};
+use accipiter_identity::JwtValidator;
 use accipiter_ports::{AccessToken, IdentityRejection, TokenValidator, ValidatedIdentity};
 use common::*;
 use serde_json::json;
@@ -16,8 +16,8 @@ const MOVED: &str = "https://login.office.test.example/realms/internal";
 
 /// The validator of the configuration after the move: the same `id`, another `issuer`.
 fn moved_validator() -> JwtValidator<accipiter_identity::StaticKeySource> {
-    let text = CONFIGURATION.replacen(COMPANY, MOVED, 1);
-    JwtValidator::new(IdentitySettings::from_raw(raw(&text)).unwrap(), keys())
+    let text = CONFIGURATION.replacen("https://login.test.example/realms/internal", MOVED, 1);
+    JwtValidator::new(settings_of(&text), keys())
 }
 
 fn validate_moved(token: &str) -> Result<ValidatedIdentity, IdentityRejection> {

@@ -18,6 +18,8 @@ mod introspection;
 mod issuer_exchanges;
 #[path = "issuer_keys.rs"]
 mod issuer_keys;
+#[path = "moving_an_issuer.rs"]
+mod moving_an_issuer;
 #[path = "resulting_identity.rs"]
 mod resulting_identity;
 #[path = "sender_constraint.rs"]
@@ -28,8 +30,8 @@ mod validation_order;
 use std::sync::{Arc, Mutex};
 
 use accipiter_identity::{
-    FetchLimits, FetchedKeySource, FormPost, HttpsResponse, HttpsTransport, JwtValidator,
-    TransportFailure,
+    ConfigurationError, Environment, FetchLimits, FetchedKeySource, FormPost, HttpsResponse,
+    HttpsTransport, JwtValidator, TransportFailure,
 };
 use accipiter_ports::{AccessToken, IdentityRejection, TestClock, TokenValidator};
 use common::*;
@@ -78,6 +80,15 @@ fn validated_with_keys_at(keys: &'static str) -> (Result<(), IdentityRejection>,
     let outcome = JwtValidator::new(settings(), source).validate(&token, None, at(NOW));
     let requested = requested.lock().unwrap().clone();
     (outcome.map(drop), requested)
+}
+
+#[test]
+fn idn_2_6_an_external_issuer_with_the_administration_scope_is_refused_on_one_computer() {
+    let external = "max_scopes = [\"accipiter:discover\", \"accipiter:query\"]\nexpected";
+    let text = CONFIGURATION.replacen(external, "max_scopes = [\"accipiter:admin\"]\nexpected", 1);
+    let problems = checked(raw(&text), Environment::Production).unwrap_err();
+    let keys: Vec<&str> = problems.iter().map(ConfigurationError::key).collect();
+    assert_eq!(keys, ["identity.issuers[1].max_scopes"]);
 }
 
 // Covers: behavior/identity/attack-catalog.md#47
