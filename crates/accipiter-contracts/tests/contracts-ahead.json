@@ -1,7 +1,6 @@
 {
   "not_served": {
-    "accipiter.capabilities": "0.7.0",
-    "accipiter.catalog": "0.7.0"
+    "accipiter.capabilities": "0.7.0"
   },
   "one_minor_ahead": {
     "accipiter.result": "0.7.0"

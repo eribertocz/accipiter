@@ -1,12 +1,11 @@
 //! The tables of usage a replica holds (DIS-4.4a, DIS-4.4b).
 
-use std::fmt::Write;
 use std::sync::Arc;
 
 use accipiter_ports::UtcDay;
-use aws_lc_rs::digest::{SHA256, digest};
 
 use super::counts::UseCounts;
+use crate::digest::{hexadecimal, of_bytes};
 
 /// How many requests of the last 30 days asked for each metric and field. Replicas that add up
 /// the same counts have the same table, with the same digest.
@@ -26,7 +25,7 @@ impl UsageTable {
     /// The table of `counts`.
     pub(super) fn of(counts: UseCounts) -> Self {
         let document = counts.document().unwrap_or_default();
-        let digest = hexadecimal(digest(&SHA256, &document).as_ref());
+        let digest = hexadecimal(&of_bytes(&document));
         Self { counts, digest }
     }
 
@@ -84,12 +83,4 @@ impl Tables {
         let days = [day, day.plus(-1)];
         self.0.iter().filter(move |(held, _)| days.contains(held))
     }
-}
-
-/// `bytes` in lower-case hexadecimal.
-fn hexadecimal(bytes: &[u8]) -> String {
-    bytes.iter().fold(String::new(), |mut text, byte| {
-        let _ = write!(text, "{byte:02x}");
-        text
-    })
 }

@@ -18,6 +18,7 @@ mod audit;
 pub mod backup;
 mod clock;
 pub mod data;
+pub mod discover;
 mod failure;
 mod forward;
 mod issuers;

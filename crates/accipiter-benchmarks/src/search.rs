@@ -4,9 +4,9 @@
 use std::time::Duration;
 
 use accipiter_catalog::{
-    ElementKind, Place, SearchLimits, SearchText, SearchTextRefused, SearchedCatalog, UsageTable,
-    search,
+    Place, SearchLimits, SearchText, SearchTextRefused, SearchedCatalog, UsageTable, search,
 };
+use accipiter_contracts::discover::ElementKind;
 use accipiter_ports::Clock;
 
 use crate::shape::Shape;

@@ -5,6 +5,7 @@
 //! - [`documents`]: its model and catalog documents.
 //! - [`compilation`]: the time of `compile` when each request loads the model and when the loaded
 //!   model is kept.
+//! - [`catalog`]: the time of the first page of the catalog, made for the request or in memory.
 //! - [`search`]: the time of a search over the catalog of the model.
 //!
 //! ```
@@ -18,6 +19,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod catalog;
 pub mod compilation;
 pub mod documents;
 pub mod search;

@@ -16,8 +16,8 @@ accipiter-contracts.workspace = true
 accipiter-ports.workspace = true
 accipiter-identity.workspace = true
 accipiter-session.workspace = true
-accipiter-catalog.workspace = true
 accipiter-semantic.workspace = true
+accipiter-catalog.workspace = true
 accipiter-limits.workspace = true
 accipiter-receipt.workspace = true
 accipiter-audit.workspace = true
@@ -40,6 +40,8 @@ tracing.workspace = true
 
 [dev-dependencies]
 aws-lc-rs.workspace = true
+proptest.workspace = true
+serde.workspace = true
 accipiter-executor-duckdb = { workspace = true, features = ["fixtures"] }
 arrow.workspace = true
 tokio = { workspace = true, features = ["rt", "test-util"] }

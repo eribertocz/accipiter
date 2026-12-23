@@ -34,7 +34,7 @@ use accipiter_executor_duckdb::{
 use accipiter_ports::{Administrator, IssuerId, ModelRegistry, ModelVersions, Subject};
 use accipiter_ports::{Clock, SystemClock, SystemRandomness};
 use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner};
-use accipiter_semantic::{DurableModelRegistry, SecondApprover, SemanticCompiler};
+use accipiter_semantic::{DurableModelRegistry, SecondApprover};
 use accipiter_session::{
     Publications, SessionService, SessionServices, SessionSettings, SessionTickets, TicketKey,
     TicketSettings,
@@ -240,6 +240,7 @@ fn query_path(root: &Path, places: &'static Places, example: &[u8], program: Pat
         SystemClock::new(),
     );
     let owner = OwnerDigestKey::new(&[0x4f; 32]);
+    let (compiler, discover) = crate::session_pin_support::over_models(Arc::clone(&registry) as _);
     QueryPath::new(
         Arc::new(first_stages()),
         DataComponents {
@@ -248,7 +249,8 @@ fn query_path(root: &Path, places: &'static Places, example: &[u8], program: Pat
             models: Arc::clone(&registry) as _,
             registry,
             publication: publications as Arc<dyn CurrentPublication>,
-            compiler: Arc::new(SemanticCompiler::new()),
+            compiler,
+            discover,
             executors: vec![Arc::new(executor(program, root))],
             receipts: Arc::new(ReceiptComponent::new(signer)),
             audit: Arc::new(audit),

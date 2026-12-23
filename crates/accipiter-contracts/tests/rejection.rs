@@ -203,16 +203,39 @@ fn con_1_2_conditional_rules_of_the_schemas_hold() {
 
 #[test]
 fn con_1_2_nested_objects_keep_their_additional_properties() {
-    // Written here: the published example of a contract not served yet may not read as its type.
-    let document = json!({
-        "contract": "accipiter.catalog",
-        "contract_version": "1.0.0",
-        "catalog_version": "v",
-        "model": "m",
-        "language": "en",
-        "datasets": [{"reference": "ZONES", "label": "Zone"}],
-    });
+    let mut document = example("catalog");
+    document["datasets"][0]["new_optional"] = json!("kept");
+    document["datasets"][0]["fields"][0]["type"]["scale"] = json!(2);
     let catalog = read_value::<Catalog>(&document).unwrap();
-    let datasets = catalog.datasets.unwrap();
-    assert_eq!(datasets[0].additional["label"], json!("Zone"));
+    let dataset = &catalog.datasets[0];
+    assert_eq!(dataset.described.label.as_deref(), Some("Zone"));
+    assert_eq!(dataset.additional.len(), 1);
+    assert_eq!(dataset.additional["new_optional"], json!("kept"));
+    assert_eq!(serde_json::to_value(&catalog).unwrap(), document);
+}
+
+#[test]
+fn dis_10_1a_an_ai_context_with_its_source_does_not_read() {
+    let mut document = example("catalog");
+    document["metrics"][0]["ai_context"] =
+        json!({"value": {"synonyms": ["load"]}, "trust": "untrusted_model_content"});
+    assert!(read_value::<Catalog>(&document).is_ok());
+    document["metrics"][0]["ai_context"]["source"] = json!({"pointer": "/metrics/4"});
+    assert!(read_value::<Catalog>(&document).is_err());
+}
+
+#[test]
+fn dis_2_2a_a_catalog_version_of_another_form_does_not_read() {
+    let digits = "4f2a".repeat(16);
+    let versions = [
+        "v".to_owned(),
+        digits.clone(),
+        format!("acc-cat2:{digits}"),
+        format!("acc-cat1:{}", digits.to_uppercase()),
+        format!("acc-cat1:{digits}0"),
+    ];
+    for version in versions {
+        let document = changed("catalog", "catalog_version", json!(version));
+        assert!(read_value::<Catalog>(&document).is_err(), "{version}");
+    }
 }

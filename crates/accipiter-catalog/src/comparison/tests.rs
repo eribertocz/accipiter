@@ -4,6 +4,8 @@
 use super::element::Place::{AiContext, Description, Name, Synonym};
 use super::folding::{folded, words};
 use super::matching::{Class, Classes};
+use accipiter_contracts::discover::ElementKind;
+
 use super::*;
 use crate::UsageTable;
 

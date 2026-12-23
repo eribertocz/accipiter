@@ -1,6 +1,8 @@
 //! The matches of a search and their order (DIS-4.3).
 
-use super::element::{ElementKind, Place, SearchedCatalog, SearchedElement};
+use accipiter_contracts::discover::ElementKind;
+
+use super::element::{Place, SearchedCatalog, SearchedElement};
 use super::matching::{Classes, ElementMatch};
 use super::text::SearchText;
 use crate::UsageTable;

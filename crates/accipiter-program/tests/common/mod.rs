@@ -2,12 +2,16 @@
 
 #![allow(
     dead_code,
+    unused_imports,
     reason = "each test binary uses only a part of the shared helpers"
 )]
 
+#[path = "../../src/serve/discover.rs"]
+mod discover;
 pub mod installation;
 pub mod served;
 
+pub use discover::over_models;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 

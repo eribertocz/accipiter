@@ -3,18 +3,9 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 
-use super::folding::{folded, words};
+use accipiter_contracts::discover::ElementKind;
 
-/// The kind of an element, in the order of DIS-4.3.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum ElementKind {
-    /// `dataset`.
-    Dataset,
-    /// `field`.
-    Field,
-    /// `metric`.
-    Metric,
-}
+use super::folding::{folded, words};
 
 /// Where a text of an element is, from best to worst (DIS-4.2b).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
