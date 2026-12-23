@@ -213,7 +213,12 @@ fn rec_9_1_sixty_four_requests_at_once_receive_what_they_receive_one_at_a_time()
         assert_eq!(answers(replica, &calls(replica), true), expected);
     }
     assert_eq!(uncached.cache.entries(), 0);
-    assert_eq!(uncached.cache.bytes(), 0, "what was shared is given back");
+    // The replica gives it back once it closes the answer, just after the client read all of it.
+    let given_back = (0..1_000).any(|_| {
+        std::thread::sleep(Duration::from_millis(10));
+        uncached.cache.bytes() == 0
+    });
+    assert!(given_back, "what was shared is given back");
 }
 
 // Covers: behavior/limits/circuit-breaker.md#2
