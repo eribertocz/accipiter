@@ -1,6 +1,7 @@
 //! A store that is slow only until it is connected (CCH-3.5, CCH-3.5a): the reads that gave up
 //! leave a connection for those that follow. The store is a server of this test that answers as
-//! S3 does, and that begins to serve each connection late, as a handshake far away does.
+//! S3 does, and that serves a connection only once the test lets it, as if its handshake lasted
+//! until then: no time is compared with another.
 
 #![cfg(test)]
 
@@ -9,6 +10,7 @@ mod shared_tier;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -21,19 +23,53 @@ use accipiter_storage::secrets::{SecretReader, SecretReference};
 use shared_tier::{Installation, Replica, found, store};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::watch;
 use tokio::task::JoinSet;
 
-/// How long the server takes to begin to serve a connection.
-const HANDSHAKE: Duration = Duration::from_millis(900);
+/// How long the replica waits for an answer, in milliseconds. The first reads wait for it whole,
+/// because nothing answers them; the last one is answered, and has it for a loaded machine.
+const LOOKUP: u64 = 5_000;
 
-/// How long the replica waits for an answer, in milliseconds.
-const LOOKUP: u64 = 300;
+/// How long the replica waits for a whole entry, in milliseconds: longer than [`LOOKUP`], which is
+/// the wait of this test.
+const READ: u64 = 60_000;
 
 type Objects = Arc<Mutex<BTreeMap<String, Vec<u8>>>>;
 
-/// Serves one connection, late.
+/// The server, as the test governs it.
+struct Server {
+    endpoint: String,
+    objects: Objects,
+    /// The connections that arrived.
+    arrived: Arc<AtomicUsize>,
+    /// How many of them, from the first, are served; the others are held.
+    served: watch::Sender<usize>,
+}
+
+impl Server {
+    fn arrived(&self) -> usize {
+        self.arrived.load(Ordering::SeqCst)
+    }
+
+    /// Serves the connections that arrived until now, and holds those that arrive later.
+    fn serve_arrived(&self) {
+        self.served.send_replace(self.arrived());
+    }
+}
+
+/// Waits until `condition` holds.
+async fn until(what: &str, condition: impl Fn() -> bool) {
+    for _ in 0..6_000 {
+        if condition() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("in a minute, never {what}");
+}
+
+/// Serves one connection until it closes.
 async fn serve(stream: TcpStream, objects: Objects) -> Option<()> {
-    tokio::time::sleep(HANDSHAKE).await;
     let mut stream = BufReader::new(stream);
     loop {
         let mut request = String::new();
@@ -82,17 +118,30 @@ async fn serve(stream: TcpStream, objects: Objects) -> Option<()> {
     }
 }
 
-/// The address of a server with no object.
-async fn server() -> String {
+/// A server with no object, which serves every connection until the test says otherwise.
+async fn server() -> Server {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    let objects = Objects::default();
+    let server = Server {
+        endpoint: format!("http://{address}"),
+        objects: Objects::default(),
+        arrived: Arc::default(),
+        served: watch::Sender::new(usize::MAX),
+    };
+    let (objects, arrived) = (Arc::clone(&server.objects), Arc::clone(&server.arrived));
+    let limit = server.served.subscribe();
     tokio::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
-            tokio::spawn(serve(stream, Arc::clone(&objects)));
+            let number = arrived.fetch_add(1, Ordering::SeqCst);
+            let (objects, mut limit) = (Arc::clone(&objects), limit.clone());
+            tokio::spawn(async move {
+                if limit.wait_for(|served| number < *served).await.is_ok() {
+                    serve(stream, objects).await;
+                }
+            });
         }
     });
-    format!("http://{address}")
+    server
 }
 
 #[cfg(unix)]
@@ -157,33 +206,38 @@ fn cch_3_5a_a_store_that_is_slow_only_to_connect_is_asked_again_after_the_pause(
         .enable_all()
         .build();
     runtime.unwrap().block_on(async {
-        let endpoint = server().await;
-        let writer = open_replica("writer", &endpoint).await;
-        let reader = open_replica("reader", &endpoint).await;
+        let server = server().await;
+        let writer = open_replica("writer", &server.endpoint).await;
+        let reader = open_replica("reader", &server.endpoint).await;
         let now = SystemClock::new().now_utc();
         let installation = Installation::over(&[writer, reader], now).await;
         store(&installation.replica(Replica::number(0)), "abc", 1_000);
+        let written = || !server.objects.lock().unwrap().is_empty();
+        until("the entry was written", written).await;
         let replica = installation.replica(Replica {
             lookup: LOOKUP,
+            read: READ,
             ..Replica::number(1)
         });
+        // Every connection from here on is held.
+        let before = server.arrived();
+        server.serve_arrived();
         let mut reads = JoinSet::new();
         for number in 0..6 {
             let replica = Arc::clone(&replica);
             reads.spawn(async move { found(&replica, &format!("k{number}")).await });
         }
         assert_eq!(reads.join_all().await, [None; 6]);
-        tokio::time::sleep(HANDSHAKE * 2).await;
         let tier = replica.shared().unwrap();
-        for _ in 0..2 {
-            installation.clock.advance(Duration::from_secs(30));
-            if found(&replica, "abc").await.is_some() {
-                break;
-            }
-            tokio::time::sleep(HANDSHAKE * 2).await;
-        }
-        assert!(tier.is_available());
-        replica.clear();
+        assert!(!tier.is_available());
+        let answered = || installation.stores[1].answered.load(Ordering::SeqCst);
+        assert_eq!(answered(), 0, "all of them gave up");
+        until("the six arrived", || server.arrived() >= before + 6).await;
+        server.serve_arrived();
+        until("the opening that was left ended", || answered() == 1).await;
+        // A new connection would be held: only the one that was left can answer.
+        installation.clock.advance(Duration::from_secs(30));
         assert_eq!(found(&replica, "abc").await, Some(1_000));
+        assert!(tier.is_available());
     });
 }

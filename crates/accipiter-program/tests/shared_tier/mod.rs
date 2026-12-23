@@ -35,6 +35,8 @@ pub struct Slowed {
     work: &'static WorkPlace,
     slowness: Mutex<Slowness>,
     pub opened: AtomicUsize,
+    /// The openings that ended with an answer of the place, waited for or not.
+    pub answered: AtomicUsize,
     pub removed: AtomicUsize,
 }
 
@@ -81,6 +83,7 @@ impl SharedStore for Slowed {
             self.opened.fetch_add(1, Ordering::SeqCst);
             let wait = self.begin().await?;
             let opened = self.work.open(key).await?;
+            self.answered.fetch_add(1, Ordering::SeqCst);
             Ok(opened.map(|OpenedObject { size, content }| OpenedObject {
                 size,
                 content: Box::new(SlowedContent { content, wait }),
@@ -167,6 +170,8 @@ pub struct Replica {
     /// How many milliseconds it waits for the store to begin to answer. Long unless a case is
     /// about it: a loaded machine is not a store that fails.
     pub lookup: u64,
+    /// How many milliseconds it waits for a whole entry.
+    pub read: u64,
 }
 
 impl Replica {
@@ -177,6 +182,7 @@ impl Replica {
             max_bytes: 1 << 30,
             max_entries: 100_000,
             lookup: 1_000,
+            read: 2_000,
         }
     }
 }
@@ -189,6 +195,7 @@ impl Installation {
                 work: places.work(),
                 slowness: Mutex::default(),
                 opened: AtomicUsize::new(0),
+                answered: AtomicUsize::new(0),
                 removed: AtomicUsize::new(0),
             })
         });
@@ -219,7 +226,7 @@ impl Installation {
             max_bytes: ByteSize::new(replica.max_bytes),
             max_entries: replica.max_entries,
             lookup_timeout: Duration::from_millis(replica.lookup),
-            read_timeout: Duration::from_secs(2),
+            read_timeout: Duration::from_millis(replica.read),
         };
         let parts = SharedParts {
             store: Arc::clone(&self.stores[replica.number]) as _,
