@@ -43,7 +43,7 @@ const MANIFEST: &str = "4bf92f3577b34da6a3ce929d0e0e4736";
 /// The data source of the plans of the model.
 const DATA_SOURCE: &str = "conformance:catalog";
 /// A door in development mode, behind equipment that terminates TLS.
-const DEVELOPMENT: &str = "environment = \"development\"\n[identity]\n\
+pub(super) const DEVELOPMENT: &str = "environment = \"development\"\n[identity]\n\
                            resource = \"https://a.test.example\"\ndev_issuer = true\n\
                            [doors.api]\nenabled = true\nlisten = \"127.0.0.1:0\"\n";
 /// The question of the tests: the total amount of the orders, 22.
@@ -129,6 +129,14 @@ fn prepare(model: &Path, configuration: &Configuration, state: &PublicationState
         std::fs::read_to_string(model.join("data.sql")).unwrap()
     );
     accipiter_executor_duckdb::fixtures::create_database(&database, &[], &script).unwrap();
+    let content = std::fs::read(model.join("model.yaml")).unwrap();
+    activate(content, configuration, state);
+    database
+}
+
+/// Registers and activates the model `content` in the durable place of `configuration`, checked
+/// against the publication `state` (ADM-3.1, ADM-3.4).
+pub(super) fn activate(content: Vec<u8>, configuration: &Configuration, state: &PublicationState) {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -146,7 +154,6 @@ fn prepare(model: &Path, configuration: &Configuration, state: &PublicationState
             IssuerId::new("company".to_owned()).unwrap(),
             Subject::new("admin-1".to_owned()).unwrap(),
         );
-        let content = std::fs::read(model.join("model.yaml")).unwrap();
         let registered = registry
             .register(content, None, state, &administrator)
             .await
@@ -157,7 +164,6 @@ fn prepare(model: &Path, configuration: &Configuration, state: &PublicationState
             .await
             .unwrap();
     });
-    database
 }
 
 /// Held while a serve of these tests starts, so that one starts at a time.
@@ -187,6 +193,17 @@ impl Replica {
         publications: Arc<Publications>,
         worker: PathBuf,
     ) -> Self {
+        Self::start_adopting(configuration, publications, None, worker)
+    }
+
+    /// Starts `serve` with `configuration` over `publications`, adopting from `adoption` when
+    /// there is one (SES-6.2).
+    pub(super) fn start_adopting(
+        configuration: Configuration,
+        publications: Arc<Publications>,
+        adoption: Option<super::super::publication::AdoptionSource>,
+        worker: PathBuf,
+    ) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = Arc::clone(&stop);
         let (sender, receiver) = mpsc::channel();
@@ -197,7 +214,7 @@ impl Replica {
                 .build()
                 .unwrap();
             runtime.block_on(async move {
-                let serving = start_serving(configuration, publications, None, worker)
+                let serving = start_serving(configuration, publications, adoption, worker)
                     .await
                     .unwrap();
                 sender
@@ -295,7 +312,7 @@ pub(super) fn serving(name: &str) -> Option<(Configuration, Arc<Publications>, P
 }
 
 /// Verifies the compact JWS `receipt` with the receipt key of the tests (RCP-4.1).
-fn verifies(receipt: &str) -> bool {
+pub(super) fn verifies(receipt: &str) -> bool {
     use aws_lc_rs::signature::{ED25519, Ed25519KeyPair, KeyPair, UnparsedPublicKey};
     let Some((input, signature)) = receipt.rsplit_once('.') else {
         return false;

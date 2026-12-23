@@ -18,6 +18,8 @@
 
 mod session_pin_support;
 
+#[path = "session_pin_support/lake.rs"]
+mod lake;
 #[path = "session_pin_support/summary.rs"]
 mod summary;
 
@@ -36,7 +38,6 @@ use accipiter_contracts::documents::session::OpenSessionBody;
 use accipiter_contracts::stage_one::{RequestSizeLimit, check_request};
 use accipiter_core::interfaces::{CurrentPublication, SessionOperation, SessionReply};
 use accipiter_core::{AuditCaller, Components, DataComponents, QueryPath, RequestPath, ResultItem};
-use accipiter_executor_duckdb::fixtures::write_ducklake;
 use accipiter_executor_duckdb::{
     LaneResources, PoolDeclaration, PoolExecutor, Recycling, WorkerPool,
 };
@@ -54,6 +55,7 @@ use accipiter_storage::OwnerDigestKey;
 use accipiter_storage::places::{Place, Places, WorkPlace};
 use accipiter_storage::receipts::DurableReceipts;
 use accipiter_storage::requests::DurableRequestStatuses;
+use lake::{Lake, catalog_state, manifest};
 use serde_json::{Value, json};
 use session_pin_support::{
     Compatible, Directories, Ignored, NoKeys, NoTokens, Zones, analyst, block_on, limits,
@@ -149,67 +151,6 @@ impl ReadOnlyStore for MemoryCatalog {
     ) -> impl std::future::Future<Output = Result<Option<Vec<u8>>, StoreError>> + Send {
         std::future::ready(Ok(self.0.lock().unwrap().get(key.as_str()).cloned()))
     }
-}
-
-/// The `DuckLake` catalog of the test: its metadata file, its data and the directory of the
-/// embedded extension the fixture loads.
-struct Lake {
-    metadata: PathBuf,
-    data: PathBuf,
-    extensions: PathBuf,
-}
-
-impl Lake {
-    /// Commits `script` and returns the latest snapshot.
-    fn commit(&self, script: &str) -> u64 {
-        write_ducklake(&self.metadata, Some(&self.data), &self.extensions, script).unwrap()
-    }
-
-    fn location(&self) -> String {
-        format!("ducklake:{}", self.metadata.to_string_lossy())
-    }
-}
-
-/// The catalog state of the model with one version per relation, `snapshot`, named by its own
-/// `document_id` snapshot `state-<snapshot>`.
-fn catalog_state(model: &Path, snapshot: u64) -> Vec<u8> {
-    let mut state: Value =
-        serde_json::from_slice(&fs::read(model.join("catalog-state.json")).unwrap()).unwrap();
-    state["document_id"]["snapshot"] = json!(format!("state-{snapshot}"));
-    for relation in state["relations"].as_array_mut().unwrap() {
-        let relation = relation.as_object_mut().unwrap();
-        relation.remove("partitions");
-        relation.insert(
-            "version".to_owned(),
-            json!({"origin": DATA_SOURCE, "snapshot": snapshot.to_string()}),
-        );
-    }
-    serde_json::to_vec(&state).unwrap()
-}
-
-/// The manifest `id`, derived from the example `example`, over the two `DuckLake` tables of
-/// `lake` at `snapshot`, whose `data_token` is `snapshot`.
-fn manifest(example: &[u8], id: &str, lake: &Lake, snapshot: u64) -> Value {
-    let mut manifest: Value = serde_json::from_slice(example).unwrap();
-    let snapshot = snapshot.to_string();
-    let location = lake.location();
-    let table = |name: &str| {
-        json!({
-            "name": name, "physical": format!("shop.{name}"), "level": "A",
-            "engine": "ducklake", "location": location, "encrypted": false,
-            "data_version": snapshot, "data_token": snapshot, "live": false,
-            "freshness": {}, "pin": {"kind": "ducklake_snapshot", "snapshot_id": snapshot},
-            "quality": {"status": "passed", "passed": 0, "warned": 0, "failed": 0},
-            "health": {"status": "healthy"}
-        })
-    };
-    manifest["manifest_id"] = json!(id);
-    manifest["state_document_id"]["snapshot"] = json!(format!("state-{snapshot}"));
-    manifest["readable_until"] = json!("2999-12-31T00:00:00.000Z");
-    manifest["catalogs"] =
-        json!([{"engine": "ducklake", "location": location, "snapshot_id": snapshot}]);
-    manifest["tables"] = json!([table("orders"), table("customers")]);
-    manifest
 }
 
 /// Publishes, as Mergus would, the manifest `id` over `lake` at `snapshot`, with the catalog
