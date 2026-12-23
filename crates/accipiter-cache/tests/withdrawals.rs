@@ -8,7 +8,7 @@ mod cache_support;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use accipiter_ports::{CacheMark, ReadVersions, ResultCache, Withdrawal};
+use accipiter_ports::{CacheMark, PurgeRange, ReadVersions, ResultCache, Withdrawal};
 use cache_support::replicas::{INTERVAL, Replica, World, manifest};
 use cache_support::{batch, clock, facts, key, versions};
 
@@ -173,4 +173,26 @@ fn cch_6_3a_what_the_catalog_no_longer_has_leaves_the_set_and_does_not_stop_the_
     assert_eq!(replica.refresh(), []);
     replica.store("k", &[("sales", "2")]);
     assert_eq!(replica.found(&["k"]), ["k"], "no marker, no withdrawal");
+}
+
+#[test]
+fn cch_7_4_the_purge_of_a_publication_that_is_gone_covers_everything_for_who_reads_it_later() {
+    let world = World::of(2);
+    world.publish('b', &[("sales", "2")]);
+    let purged = PurgeRange::Publication(manifest('b'));
+    assert_eq!(world.replicas[0].purge(&purged).unwrap().mark, 1);
+    world.catalog.introduced.lock().unwrap().clear();
+    let late = &world.replicas[1];
+    for replica in &world.replicas {
+        replica.store("other", &[("stock", "1")]);
+        replica.refresh();
+    }
+    assert_eq!(world.replicas[0].found(&["other"]), ["other"]);
+    assert_eq!(
+        late.found(&["other"]),
+        [""; 0],
+        "it cannot know what it covers"
+    );
+    late.store("other", &[("stock", "1")]);
+    assert_eq!(late.found(&["other"]), ["other"], "computed after the mark");
 }
