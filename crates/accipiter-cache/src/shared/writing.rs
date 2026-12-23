@@ -100,12 +100,14 @@ impl SharedTier {
         } = pending;
         let mut nonce = [0; _];
         if self.randomness.fill(&mut nonce).is_err() {
+            metrics::shared_failure();
             return;
         }
         let key = Arc::clone(&self.key);
         let sealed = tokio::task::spawn_blocking(move || clear.seal(&result, &key, nonce)).await;
         let Ok(Some(object)) = sealed else {
             tracing::warn!("an entry of the shared cache could not be encrypted");
+            metrics::shared_failure();
             return;
         };
         match self.store.create_in(room, &name, object).await {

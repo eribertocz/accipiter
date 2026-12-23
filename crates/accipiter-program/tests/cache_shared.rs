@@ -30,16 +30,20 @@ fn shared_place(test: &str) -> (PathBuf, &'static WorkPlace) {
 
 /// The only entry of the shared tier, once it was written.
 fn entry(work: &WorkPlace) -> DatedEntry {
+    entries(work, 1).remove(0)
+}
+
+/// The entries of the shared tier, once there are `count`.
+fn entries(work: &WorkPlace, count: usize) -> Vec<DatedEntry> {
     let folder = [ObjectKey::new("cache").unwrap()];
     for _ in 0..500 {
-        let mut entries = block_on(work.recount(&folder)).unwrap();
-        if let Some(entry) = entries.pop() {
-            assert_eq!(entries, []);
-            return entry;
+        let entries = block_on(work.recount(&folder)).unwrap();
+        if entries.len() == count {
+            return entries;
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    panic!("no entry was written in ten seconds");
+    panic!("the tier did not have {count} entries in ten seconds");
 }
 
 /// Two replicas over one work place, their user, and the directory of that place.
@@ -91,6 +95,22 @@ fn cch_4_3_an_altered_entry_gives_no_data_and_the_answer_is_that_of_the_executio
     assert_eq!(receipt(&second, &token, &answer)["cache"], false);
     assert_eq!(
         delivered(&second, &token, &answer),
+        delivered(&first, &token, &executed)
+    );
+}
+
+#[test]
+fn cch_3_3_a_result_with_no_rows_is_found_by_the_second_replica() {
+    let Some(([first, second], token, _, work)) = two("cache-shared-empty") else {
+        return;
+    };
+    let none = r#"{"dimensions": ["orders.order_id"], "filter": "orders.amount > 100000"}"#;
+    let executed = ask(&first, &token, none, "json");
+    entry(work);
+    let found = ask(&second, &token, none, "json");
+    assert_eq!(receipt(&second, &token, &found)["cache"], true);
+    assert_eq!(
+        delivered(&second, &token, &found),
         delivered(&first, &token, &executed)
     );
 }

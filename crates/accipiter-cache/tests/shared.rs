@@ -349,6 +349,22 @@ fn cch_2_3_an_entry_of_the_greatest_size_goes_and_comes_back() {
 }
 
 #[test]
+fn cch_3_3_a_result_with_no_rows_goes_and_comes_back() {
+    run(async {
+        let installation = Installation::new();
+        let writer = installation.replica();
+        store(&writer, &key("none"), versions(&[]), &[]).unwrap();
+        settle().await;
+        assert_eq!(installation.store.names().len(), 1);
+        assert_eq!(
+            found(&installation.replica(), "none").await,
+            Some(Vec::new())
+        );
+        assert_eq!(installation.corrupt.told(), 0);
+    });
+}
+
+#[test]
 fn cch_5_4b_the_writes_in_course_count_in_the_room_of_the_work_place() {
     run(async {
         let installation = Installation::new();

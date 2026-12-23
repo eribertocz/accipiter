@@ -18,6 +18,9 @@ const LENGTH: usize = 4;
 /// The most bytes of the metadata.
 const MAX_METADATA: usize = 1 << 20;
 
+/// The mark that ends an Arrow IPC stream, which is the whole stream of a result without batches.
+const END_OF_STREAM: [u8; 8] = [0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0];
+
 /// The most bytes of the object of an entry whose Arrow IPC stream has at most `max_entry`.
 pub(crate) fn max_object(max_entry: ByteSize) -> u64 {
     let around = HEADER + LENGTH + MAX_METADATA + TAG;
@@ -84,7 +87,12 @@ fn write_stream<'a>(
         let parts = encoder.as_mut()?.encode(batch).ok()?;
         append(parts, object, limit)?;
     }
-    append(encoder?.finish().ok()?, object, limit)
+    let end = match encoder {
+        Some(encoder) => encoder.finish().ok()?,
+        // A result with no rows has no batch, and its schema is known to nobody here.
+        None => vec![Buffer::from(&END_OF_STREAM)],
+    };
+    append(end, object, limit)
 }
 
 fn append(parts: Vec<Buffer>, object: &mut Vec<u8>, limit: usize) -> Option<()> {
