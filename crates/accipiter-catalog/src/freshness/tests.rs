@@ -105,6 +105,7 @@ fn dis_6_1a_without_a_target_nothing_says_whether_it_is_met() {
     assert_eq!((found.target_seconds, found.meets_target), (None, None));
 }
 
+// Covers: behavior/discover/values-and-freshness.md#12
 #[test]
 fn dis_6_1b_row_12_the_oldest_instant_the_smallest_target_and_the_worst_status() {
     let recent = table("zones", Some("2026-11-29T11:00:00.000Z"), Some("2h"));

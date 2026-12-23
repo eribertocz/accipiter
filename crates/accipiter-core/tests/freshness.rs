@@ -59,6 +59,7 @@ fn dis_6_2_freshness_queries_no_data_and_has_one_record() {
     assert_eq!((end.action, &end.status), ("freshness", &Status::Ok));
 }
 
+// Covers: behavior/discover/values-and-freshness.md#18
 #[test]
 fn dis_6_1a_row_18_without_a_publication_the_answer_is_empty() {
     let harness = Harness::with_publication(PublicationState::None);

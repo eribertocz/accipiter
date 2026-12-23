@@ -91,6 +91,7 @@ fn dis_5_3a_no_other_answer_states_whether_there_may_be_more() {
     assert_eq!(document(&reply).get("may_have_more"), None);
 }
 
+// Covers: behavior/discover/values-and-freshness.md#3
 #[test]
 fn dis_5_2_the_values_need_both_scopes() {
     let door = Harness::start(Mode::Direct);

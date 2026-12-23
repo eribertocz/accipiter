@@ -118,6 +118,7 @@ mod tests {
         }
     }
 
+    // Covers: behavior/discover/catalog.md#24
     #[test]
     fn dis_1_9_row_24_values_max_0_names_its_key_and_problem() {
         let (_, found) = read("[discover]\nvalues_max = 0\n");
