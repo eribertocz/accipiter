@@ -32,6 +32,13 @@ use arrow::array::Int64Array;
 use arrow::compute::cast;
 use arrow::datatypes::DataType;
 
+/// No count of the use: these tests search nothing.
+pub struct NoUsage;
+
+impl accipiter_ports::UsageCounter for NoUsage {
+    fn count(&self, _metrics: &[String], _dimensions: &[String]) {}
+}
+
 pub fn block_on<F: std::future::Future>(future: F) -> F::Output {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()

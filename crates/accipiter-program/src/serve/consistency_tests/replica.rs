@@ -36,6 +36,7 @@ use super::super::data::{
 use super::super::publication::{Adopter, AdoptionServices, Catalog, open_catalog};
 use super::super::secrets::owner_digest_key;
 use super::super::sessions::{SessionInputs, SessionSources, session_service};
+use super::super::usage::start_usage;
 use crate::configuration::{Configuration, MergusSettings, StartupSettings};
 
 /// The adopter of a replica, over the durable place and the Mergus catalog.
@@ -164,6 +165,8 @@ impl Adoption {
         let (lane, startup) = (inputs.limits, inputs.startup);
         let (audit_reader, regeneration) = self.reading(&inputs, catalog);
         let sessions = session_service(inputs.sessions, sources).await.unwrap();
+        let start = self.audit.chain_id().to_string();
+        let usage = start_usage(inputs.places, Arc::clone(clock), start);
         DataComponents {
             clock: Arc::clone(clock),
             limits: Arc::new(Limits::new(lane, Arc::clone(clock))),
@@ -182,6 +185,7 @@ impl Adoption {
             business_time_zone: startup.business_time_zone.clone(),
             audit_retention_days: startup.audit_retention_days,
             readiness,
+            usage,
         }
     }
 }

@@ -444,6 +444,7 @@ fn query_path(
             business_time_zone: "UTC".to_owned(),
             audit_retention_days: NonZeroU32::new(1825).unwrap(),
             readiness: Vec::new(),
+            usage: Arc::new(session_pin_support::NoUsage),
         },
     )
 }

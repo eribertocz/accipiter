@@ -15,6 +15,7 @@ mod pacing;
 mod reading;
 mod registry;
 mod sessions;
+mod usage;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, Ipv4Addr};
@@ -52,6 +53,7 @@ pub use registry::{RegistryCall, TestRegistry, entry, registered_version};
 pub use sessions::{
     PINNED_REFERENCE_TIME, PINNED_TIME_ZONE, PRESENTED_ID, PinCall, SESSION_ID, TestSessions,
 };
+pub use usage::TestUsage;
 
 /// 2027-01-15T08:00:00Z.
 pub const RECEIVED_AT: i128 = 1_800_000_000_000_000_000;
@@ -114,6 +116,7 @@ pub struct Harness {
     pub publication: Arc<TestPublication>,
     pub regeneration: Regenerated,
     pub probes: Vec<Arc<TestProbe>>,
+    pub usage: Arc<TestUsage>,
     pub runtime: Runtime,
 }
 
@@ -172,6 +175,21 @@ fn doubles(
     )
 }
 
+/// The test clock, and the test implementations that only keep what they are told.
+fn observers() -> (
+    Arc<TestClock>,
+    Arc<TestAudit>,
+    Arc<TestLimits>,
+    Arc<TestUsage>,
+) {
+    (
+        Arc::new(TestClock::new(received_at())),
+        Arc::new(TestAudit::default()),
+        Arc::new(TestLimits::default()),
+        Arc::new(TestUsage::default()),
+    )
+}
+
 /// The test implementations that hold no reference to the others.
 fn parts() -> (
     Arc<TestCompiler>,
@@ -202,9 +220,7 @@ impl Harness {
     }
 
     fn wired(publication: PublicationState, statuses: Arc<TestStatuses>) -> Self {
-        let clock = Arc::new(TestClock::new(received_at()));
-        let audit = Arc::new(TestAudit::default());
-        let limits = Arc::new(TestLimits::default());
+        let (clock, audit, limits, usage) = observers();
         let (models, registry, executor, reader) = doubles(&audit);
         let (compiler, receipts, kept, sessions) = parts();
         let publication = Arc::new(TestPublication::new(publication));
@@ -230,6 +246,7 @@ impl Harness {
                 business_time_zone: BUSINESS_TIME_ZONE.to_owned(),
                 audit_retention_days: std::num::NonZeroU32::new(1825).unwrap(),
                 readiness: probes.iter().map(|probe| probe.clone() as _).collect(),
+                usage: usage.clone(),
             },
         );
         Self {
@@ -249,6 +266,7 @@ impl Harness {
             publication,
             regeneration,
             probes,
+            usage,
             runtime: runtime(),
         }
         .paced()

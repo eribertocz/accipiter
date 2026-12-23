@@ -260,6 +260,7 @@ fn query_path(root: &Path, places: &'static Places, example: &[u8], program: Pat
             business_time_zone: "UTC".to_owned(),
             audit_retention_days: NonZeroU32::new(1825).unwrap(),
             readiness: Vec::new(),
+            usage: Arc::new(crate::session_pin_support::NoUsage),
         },
     )
 }

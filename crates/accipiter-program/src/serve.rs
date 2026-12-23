@@ -29,6 +29,7 @@ pub mod stop;
 mod time_zones;
 mod timestamps;
 mod tls;
+pub mod usage;
 pub mod verify;
 pub mod worker;
 

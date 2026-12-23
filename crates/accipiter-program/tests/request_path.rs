@@ -358,6 +358,7 @@ fn query_path(model: &Path, program: PathBuf, root: &Path) -> QueryPath {
             business_time_zone: "UTC".to_owned(),
             audit_retention_days: NonZeroU32::new(1825).unwrap(),
             readiness: Vec::new(),
+            usage: Arc::new(common::NoUsage),
         },
     )
 }

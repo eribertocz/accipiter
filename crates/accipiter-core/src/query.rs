@@ -55,7 +55,7 @@ use accipiter_ports::{
     ActiveModels, AdoptedPublications, AuditReader, AuditTrail, Clock, Compiler,
     CurrentPublication, Executor, KeptReceipts, KeySetFailure, ModelAdministration, ModelVersions,
     ReadinessProbe, ReceiptIssuer, RequestHistory, RequestIdError, RequestLimits, RequestStatuses,
-    Sessions, UtcTimestamp,
+    Sessions, UsageCounter, UtcTimestamp,
 };
 
 use crate::RequestPath;
@@ -110,6 +110,8 @@ pub struct DataComponents {
     /// The dependencies whose availability `/readyz` reports: the audit log, the signing keys,
     /// the durable storage and the worker processes (API-9.2).
     pub readiness: Vec<Arc<dyn ReadinessProbe>>,
+    /// The count of the metrics and fields the queries ask for (DIS-4.4a).
+    pub usage: Arc<dyn UsageCounter>,
 }
 
 /// What the detailed levels of a receipt and the comparison of two requests read, and only they

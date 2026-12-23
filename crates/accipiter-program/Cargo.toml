@@ -16,6 +16,7 @@ accipiter-contracts.workspace = true
 accipiter-ports.workspace = true
 accipiter-identity.workspace = true
 accipiter-session.workspace = true
+accipiter-catalog.workspace = true
 accipiter-semantic.workspace = true
 accipiter-limits.workspace = true
 accipiter-receipt.workspace = true

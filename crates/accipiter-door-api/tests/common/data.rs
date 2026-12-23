@@ -545,6 +545,7 @@ impl Data {
             business_time_zone: "UTC".to_owned(),
             audit_retention_days: std::num::NonZeroU32::new(1825).unwrap(),
             readiness: vec![data.dependency.clone()],
+            usage: Arc::new(NoUsage),
         };
         (components, data)
     }
@@ -553,4 +554,11 @@ impl Data {
     pub fn set(&self, behavior: Behavior) {
         *self.executor.behavior.lock().unwrap() = behavior;
     }
+}
+
+/// No count of the use: these tests search nothing.
+struct NoUsage;
+
+impl accipiter_core::interfaces::UsageCounter for NoUsage {
+    fn count(&self, _metrics: &[String], _dimensions: &[String]) {}
 }

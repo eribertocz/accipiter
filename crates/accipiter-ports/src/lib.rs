@@ -15,7 +15,8 @@
 //! executors, the receipt component and the audit log; and the kept receipts
 //! (RCP-5.1, API-4.2), and the statuses of the requests with their cancellation marks (API-6), and
 //! the dependencies whose availability `/readyz` reports (API-9.2); and what the compiler says of
-//! a model or of a question without executing anything (DIS-1.1, DIS-8.1a).
+//! a model or of a question without executing anything (DIS-1.1, DIS-8.1a); and the count of what
+//! the queries ask for (DIS-4.4a).
 //!
 //! A request identifier comes from the injected clock and randomness, so the same clock and the
 //! same randomness give the same identifier (REC-3.1, ENG-4.1):
@@ -52,6 +53,7 @@ mod request_id;
 mod request_status;
 mod session;
 mod storage;
+mod usage;
 
 pub use audit::{
     AdminAction, Asked, AskedFilter, AuditError, AuditEvent, AuditRange, AuditRead, AuditReadError,
@@ -122,3 +124,4 @@ pub use storage::{
     ConditionalWrite, DurableExpiryStore, ObjectEntry, ObjectForm, ObjectKey, ObjectStore,
     ReadOnlyStore, StoreError, StoredObject, Version, WorkStore,
 };
+pub use usage::UsageCounter;

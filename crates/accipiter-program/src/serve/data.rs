@@ -50,6 +50,7 @@ use super::secrets::{failure, owner_digest_key, seal_key};
 use super::sessions::{SessionInputs, SessionSources, session_service};
 use super::stop::Serving;
 use super::time_zones::ReadOnceTimeZones;
+use super::usage::{ReplicaUsage, start_usage};
 use super::{ServeFailure, tls};
 use crate::configuration::StartupSettings;
 use crate::telemetry::metrics::SealingMetrics;
@@ -66,6 +67,8 @@ pub struct DataPath {
     pub workers: Option<Arc<PoolExecutor>>,
     /// The sealer of the audit log.
     pub sealer: Arc<ReplicaSealer>,
+    /// The usage of the metrics and fields, whose last day a stop writes (DIS-4.4a).
+    pub usage: Arc<ReplicaUsage>,
 }
 
 /// What the data request path is built from.
@@ -160,6 +163,8 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
     };
     let regeneration = super::audit::regeneration(&inputs, catalog, &registry, history);
     let sessions = session_service(inputs.sessions, sources).await?;
+    let start = audit.chain_id().to_string();
+    let usage = start_usage(inputs.places, Arc::clone(&clock), start);
     let components = DataComponents {
         clock: Arc::clone(&clock),
         limits: Arc::new(Limits::new(inputs.limits, Arc::clone(&clock))),
@@ -177,12 +182,14 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
         readiness: readiness(Arc::clone(&audit) as _, durable, pool),
         audit_reader,
         regeneration,
+        usage: Arc::clone(&usage) as _,
         audit,
     };
     Ok(DataPath {
         components,
         workers: executor,
         sealer,
+        usage,
     })
 }
 
@@ -238,6 +245,7 @@ pub(super) async fn start_door(
         components,
         workers,
         sealer,
+        usage,
     } = data_components(inputs).await?;
     let path = Arc::new(QueryPath::new(first_stages, components));
     let door = start(door, Arc::clone(&path))
@@ -251,6 +259,7 @@ pub(super) async fn start_door(
         path,
         workers,
         sealer,
+        usage,
     })
 }
 
