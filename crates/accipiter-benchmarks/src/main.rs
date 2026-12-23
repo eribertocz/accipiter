@@ -107,9 +107,10 @@ fn results() -> Option<String> {
         // Writing to a string never fails.
         let _ = writeln!(
             text,
-            "{} rows: median of a miss, gathered and stored {}, of a hit {}",
+            "{} rows: median of a miss, gathered and stored {}, of a plain copy {}, of a hit {}",
             results.rows(),
             median(results.misses(&clock, LOOKUPS)?)?,
+            median(results.copies(&clock, LOOKUPS))?,
             median(results.hits(&clock, LOOKUPS)?)?
         );
     }

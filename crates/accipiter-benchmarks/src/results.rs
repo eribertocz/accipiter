@@ -12,7 +12,8 @@ use accipiter_ports::{
     ByteSize, CachePartition, CachedResult, Clock, DataVersion, DataVersions, ResultCache,
     ResultFacts, ResultKey, SystemClock, UtcTimestamp,
 };
-use arrow::array::{ArrayRef, Float64Array, Int64Array, RecordBatch, StringArray};
+use arrow::array::{ArrayData, ArrayRef, Float64Array, Int64Array, RecordBatch, StringArray};
+use arrow::buffer::Buffer;
 
 /// The rows of one batch.
 const BATCH_ROWS: u32 = 1_000;
@@ -67,6 +68,20 @@ impl StoredResults {
         (0..count).map(|_| miss()).collect()
     }
 
+    /// The time of each of `count` plain copies of the buffers of the batches, one block of memory
+    /// for each batch: what a miss is compared with.
+    #[must_use]
+    pub fn copies(&self, clock: &SystemClock, count: usize) -> Vec<Duration> {
+        let copy = || {
+            let started = clock.now_monotonic();
+            let copied: Vec<Vec<u8>> = self.batches.iter().map(copied).collect();
+            let time = clock.now_monotonic().duration_since(started);
+            drop(std::hint::black_box(copied));
+            time
+        };
+        (0..count).map(|_| copy()).collect()
+    }
+
     /// The time of each of `count` hits; `None` when one is a miss or has other rows.
     #[must_use]
     pub fn hits(&self, clock: &SystemClock, count: usize) -> Option<Vec<Duration>> {
@@ -115,6 +130,21 @@ impl StoredResults {
     }
 }
 
+/// The buffers of `batch`, whose columns are not nested, one after the other.
+fn copied(batch: &RecordBatch) -> Vec<u8> {
+    let columns: Vec<ArrayData> = batch
+        .columns()
+        .iter()
+        .map(|column| column.to_data())
+        .collect();
+    let buffers = || columns.iter().flat_map(ArrayData::buffers);
+    let mut copied = Vec::with_capacity(buffers().map(Buffer::len).sum());
+    for buffer in buffers() {
+        copied.extend_from_slice(buffer.as_slice());
+    }
+    copied
+}
+
 /// The batch `index`, whose rows follow those of the batch before it.
 fn batch(index: u32) -> Option<RecordBatch> {
     let rows = index * BATCH_ROWS..(index + 1) * BATCH_ROWS;
@@ -138,6 +168,7 @@ mod tests {
         let (results, clock) = (StoredResults::of(2), SystemClock::new());
         assert_eq!(results.rows(), 2_000);
         assert_eq!(results.misses(&clock, 3).map(|times| times.len()), Some(3));
+        assert_eq!(results.copies(&clock, 3).len(), 3);
         assert_eq!(results.hits(&clock, 3).map(|times| times.len()), Some(3));
     }
 }
