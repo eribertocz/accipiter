@@ -147,7 +147,6 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
     let catalog = adopt_from(&mut inputs, adoption_services(&registry, &audit, &clock)).await;
     let ((receipts, keys, sealer, owner_key), (audit_reader, history)) =
         audit_tasks(&inputs, &audit).await?;
-    let time_zones = time_zones(&inputs, &clock).await;
     let (executor, pool) = executors(&inputs, &clock)?;
     let sources = SessionSources {
         places: inputs.places,
@@ -157,7 +156,7 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
         catalog,
         models: Arc::clone(&registry) as Arc<dyn ActiveModels>,
         versions: Arc::clone(&registry) as Arc<dyn ModelVersions>,
-        time_zones,
+        time_zones: time_zones(&inputs, &clock).await,
         clock: Arc::clone(&clock),
     };
     let regeneration = super::audit::regeneration(&inputs, catalog, &registry, history);
