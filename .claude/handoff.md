@@ -1,55 +1,47 @@
 # Hand-over (FLU-14.2)
 
-Rewritten whole at every release; at most one page. Written 2026-12-20, during 0.5.0.
+Rewritten whole at every release; at most one page. Written 2026-12-23, after 0.6.1.
 
 ## Released
 
-0.4.0, tag `v0.4.0`, 2026-12-18.
+0.6.1, tag `v0.6.1`, 2026-12-23: the content of 0.6.0. `v0.6.0` has no files (#502).
 
-## Next version: 0.5.0, the full audit log
+## Next version: 0.7.0, Discover
 
-Implementation 2026-12-20 to 2026-12-22, freeze and tag 2026-12-23 (earlier if every gate passes).
-Issues in order: #385 (PR #399, record content and masking), #369 (PR #382, local directories),
-#371 (reading, verification, expiry), all merged; the last issue is the Menura 1.6.0 upgrade with
-`asked.filters` (#396, decision 0117). After the tag of 0.5.0:
-0.6.0 (full receipt, 2026-12-28) must be left specified, with its issues by area (FLU-14.1).
+Specified in #464. Order: #489 (#470, the base), then #464, then the pull requests of #465
+(catalog), #466 (values, freshness, capabilities, explain) and #467 (search), whose branches are
+built and reviewed; each one brings in `main` first. Then a release issue: version, release sheet,
+guides. The three branches overlap: one opens at a time.
 
-## Neighbors, read 2026-12-20
+## 0.8.0, the cache: specified on `spec/cache-0-8`
 
-Menura v1.6.2 (tagged 2026-12-21, commit `04a91693`; 1.6.0 of 2026-12-20 added `filter_terms`, 1.6.1 and 1.6.2 only fix its release packaging and signing); Mergus v0.7.0; Ornis has no tag.
-Dependency board: https://github.com/eribertocz/ornis/issues/28.
-Status of the needs of RDM-5 (moved out of the roadmap, #288): published, except the delivery
-contract C6 1.0 of `ornis` (promised 2026-12-26, board row 2), the example manifest
-with a `live` table of engine `duckdb` (requested from Mergus), and versioned ClickHouse tables
-(Mergus phase 1.5) and parameters in the SQL form (Menura 1.6.0), both after the MVP.
-For 0.6.0 both neighbors are released (checked 2026-12-21, Menura v1.6.2); C6 1.0 moves to 0.6.0;
-menura#863 is delivered in Menura 1.6.0 (`filter_terms`, PLN-9).
+#492, #493 and #494 are built on their branches. Nothing of it merges before the tag `v0.7.0`.
+
+## Neighbors, read 2026-12-23
+
+Menura v1.6.2; Mergus v0.8.0 (its `main` still writes manifest contract 1.4.0); ornis v0.2.1, C6
+1.0. C6 1.1 is defined; declare it only when ornis says on #348 which delivery check knows it.
 
 ## Open items
 
-- #404 is red on `openapi` by design: the routes change in #371. Merge #404, then #371.
-- #383 (TST-2.4a fixtures) is an open spec defect; #396 is decided (0117) and implemented with the
-  Menura 1.6.0 upgrade.
-- #354 / PR #356 is paused; #269, #271, #272, #277 carry the label 0.5.0 and need a check against
-  what merged (#379 quality gates).
+- `loopback_http` of C6 1.1 (#348): specify it and say its version there.
+- #348, 2026-12-23, without a date: `scope_claim` as the ceiling of the person (IDN-6.2).
+- #501 (Nucifraga): personal mark of a field, additive metric, higher is better. Needs a version.
+- A HUGEINT of 39 digits ends in `ACC_EXD_ENGINE_ERROR`; `scripts/ci/find_compatibility_results.py`
+  has no caller; `scripts/release/build.py` does not try `cargo fetch` again. Put them in the next
+  issue that has those files.
 
 ## Requests to other modules
 
-- menura#863: delivered in Menura 1.6.0 as `filter_terms` (PLN-9).
-- Ornis #348: answered through 0.5.0 (trust bundle, seals outside the computer, local storage).
+- Menura: the element that each output column references; a bound for `ambiguous_paths`; a visited
+  set in `dependencies`, which is exponential on dense graphs with a row policy.
+- Mergus: `pin_sources` creates the view as one identifier (MG-0210); given to the maintainer.
 
 ## Maintainer's decisions since the last hand-over
 
-- 0.5.0 ends on 2026-12-23; a version lasts five days from 0.6.0 (RDM-8.12).
-- Never cut a version's scope to meet a date.
-- Issues are medium or large, by area: the first rule of `AGENTS.md`.
-- The version hand-over of the platform (FLU-14), 2026-12-20.
+- Mergus 0.8.0 data in 0.6.0; `unicode-normalization` for the search of 0.7.0.
+- A total review before 1.0.0 (decision 0121).
 
 ## Decisions pending
 
-- None.
-
-## Points to verify
-
-- Whether Ornis published C6 1.0 and its check (step 14 of the 0.5.0 plan moves to 0.6.0 if not).
-- That every 0.5.0 rule has a merged test before the tag (`check_rule_coverage.py`).
+- The versions of `loopback_http` and of #501.
