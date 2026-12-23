@@ -357,7 +357,8 @@ fn rec_6_1_64_requests_at_once_get_the_answers_of_one_at_a_time() {
     };
     let roles = ["analyst", "admin", "stranger", "analyst"];
     let alone = roles.map(|role| stored(Ok(content.clone()), &catalog, &identity(role)));
-    let describer = SemanticDescriber::new(Versions::new(Ok(content)), Arc::default());
+    let (versions, loaded) = (Versions::new(Ok(content)), Arc::new(LoadedModels::new()));
+    let describer = SemanticDescriber::new(versions.clone(), Arc::clone(&loaded));
     let together = Barrier::new(64);
     std::thread::scope(|scope| {
         for number in 0..64 {
@@ -375,4 +376,51 @@ fn rec_6_1_64_requests_at_once_get_the_answers_of_one_at_a_time() {
             });
         }
     });
+    assert_eq!(versions.1.load(Ordering::SeqCst), 1, "one read");
+    assert_eq!(loaded.loads(), 1, "one load");
+}
+
+#[test]
+fn rec_6_1_64_simultaneous_queries_after_an_activation_load_the_model_once() {
+    let (Some(content), Some(catalog)) = (common::model(QUERY_MODEL), catalog(QUERY_MODEL)) else {
+        return;
+    };
+    let (analyst, question) = (identity("auditor"), question());
+    let publication = publication(catalog);
+    let loaded = Arc::new(LoadedModels::new());
+    let compiler = SemanticCompiler::sharing(Arc::clone(&loaded));
+    let model = active('a', content);
+    let request = request(&model, &publication, &question, &analyst);
+    let alone = SemanticCompiler::new().compile(&request).unwrap().document;
+    let together = Barrier::new(64);
+    std::thread::scope(|scope| {
+        for _ in 0..64 {
+            scope.spawn(|| {
+                together.wait();
+                assert_eq!(compiler.compile(&request).unwrap().document, alone);
+            });
+        }
+    });
+    assert_eq!(loaded.loads(), 1);
+}
+
+#[test]
+fn rec_6_4_a_version_that_does_not_load_is_read_and_loaded_once() {
+    let Some(catalog) = catalog(MODEL) else {
+        return;
+    };
+    let (analyst, version) = (identity("analyst"), version('a'));
+    let versions = Versions::new(Ok(b"model: [".to_vec()));
+    let loaded = Arc::new(LoadedModels::new());
+    let describer = SemanticDescriber::new(versions.clone(), Arc::clone(&loaded));
+    for _ in 0..4 {
+        let answer = block_on(describer.describe(DescribeRequest {
+            model: DescribedModel::Stored(&version),
+            catalog: &catalog,
+            identity: &analyst,
+        }));
+        assert_eq!(answer, Ok(DescribeAnswer::Unreadable));
+    }
+    let reads = versions.1.load(Ordering::SeqCst);
+    assert_eq!((reads, loaded.loads()), (1, 1));
 }

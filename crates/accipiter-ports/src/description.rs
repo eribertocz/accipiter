@@ -78,8 +78,10 @@ pub struct ModelDescription {
 pub enum DescribeAnswer {
     /// The description.
     Described(ModelDescription),
-    /// The version is withdrawn, is not registered, or cannot be read by this version of the
-    /// compiler or against the catalog given: there is nothing to describe (DIS-8.3b).
+    /// The version is not registered, or cannot be read by this version of the compiler or
+    /// against the catalog given: there is nothing to describe (DIS-8.3b). No version can be
+    /// withdrawn yet; when one can (0.12.0), it is to answer this too, also while a replica
+    /// still keeps it loaded, which today is described without asking the registry.
     Unreadable,
 }
 
