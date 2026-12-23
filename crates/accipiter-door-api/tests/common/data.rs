@@ -378,6 +378,7 @@ impl ReceiptIssuer for TestReceipts {
                 kid: TEST_KID.to_owned(),
                 standing,
                 audit_link: test_audit_link(),
+                manifest_id: ManifestId::new(&"d".repeat(32)),
                 notices: vec![VerifyNotice::RepeatUnavailable],
             })
         };
