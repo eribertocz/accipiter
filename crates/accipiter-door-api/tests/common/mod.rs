@@ -52,9 +52,26 @@ pub use registry::{INVALID_MODEL, TestRegistry, version_of};
 
 pub const CERTIFICATE: &[u8] = include_bytes!("../fixtures/test-certificate.pem");
 pub const PRIVATE_KEY: &[u8] = include_bytes!("../fixtures/test-key.pem");
-pub const RESOURCE: &str = "https://accipiter.test.example";
-pub const METADATA_ADDRESS: &str =
-    "https://accipiter.test.example/.well-known/oauth-protected-resource";
+
+/// Whether the tests run in the binary `plain_http_on_one_computer`, where the door serves an
+/// installation with plain HTTP on one computer (API-2.2a). Every other binary uses HTTPS.
+const ONE_COMPUTER: bool = matches!(
+    env!("CARGO_CRATE_NAME").as_bytes(),
+    b"plain_http_on_one_computer"
+);
+
+/// The origin of the address of the door under test.
+pub const RESOURCE: &str = if ONE_COMPUTER {
+    "http://localhost:8443"
+} else {
+    "https://accipiter.test.example"
+};
+/// [`RESOURCE`] with the path of the protected resource metadata.
+pub const METADATA_ADDRESS: &str = if ONE_COMPUTER {
+    "http://localhost:8443/.well-known/oauth-protected-resource"
+} else {
+    "https://accipiter.test.example/.well-known/oauth-protected-resource"
+};
 pub const ALLOWED_ORIGIN: &str = "https://ceyx.company.example";
 
 /// A token with `accipiter:query` only.
@@ -87,7 +104,7 @@ fn is_bound(proof: Option<&ProofContext>) -> bool {
         proof.scheme() == TokenScheme::Dpop
             && proof.expose_proofs() == [DPOP_PROOF]
             && proof.method() == "POST"
-            && proof.uri() == "https://accipiter.test.example/v1/query"
+            && proof.uri() == format!("{RESOURCE}/v1/query")
     })
 }
 
@@ -173,7 +190,7 @@ impl Recorded {
 /// How the door under test listens.
 #[derive(Clone, Copy)]
 pub enum Mode {
-    /// TLS 1.3, terminated by the door.
+    /// TLS 1.3, terminated by the door; without TLS with plain HTTP on one computer.
     Direct,
     /// Unencrypted, behind equipment; with the forwarded header, if any.
     Upstream(Option<&'static str>),
@@ -202,6 +219,9 @@ pub fn settings_for(
     resource_name: Option<&str>,
 ) -> ApiDoorSettings {
     let transport = match mode {
+        Mode::Direct if ONE_COMPUTER => Transport::Upstream {
+            forwarded_for_header: None,
+        },
         Mode::Direct => {
             Transport::Direct(TlsIdentity::new(CERTIFICATE.to_vec(), PRIVATE_KEY.to_vec()))
         }
@@ -209,11 +229,16 @@ pub fn settings_for(
             forwarded_for_header: header.map(|name| ForwardedForHeader::new(name).unwrap()),
         },
     };
+    let metadata = if ONE_COMPUTER {
+        ResourceMetadata::on_one_computer
+    } else {
+        ResourceMetadata::new
+    };
     ApiDoorSettings {
         listen,
         allowed_origins: AllowedOrigins::new(vec![ALLOWED_ORIGIN.to_owned()]).unwrap(),
         transport,
-        metadata: ResourceMetadata::new(
+        metadata: metadata(
             resource,
             &["https://login.company.example".to_owned()],
             resource_name,
@@ -278,7 +303,7 @@ impl Harness {
         resource_name: Option<&str>,
         development: Option<Arc<dyn DevelopmentTokenIssuer>>,
     ) -> Self {
-        let tls = matches!(mode, Mode::Direct);
+        let tls = matches!(mode, Mode::Direct) && !ONE_COMPUTER;
         let (path, clock, events) = request_path_with(development);
         let (components, data) = Data::new(clock.clone());
         let path = Arc::new(QueryPath::new(path, components));
