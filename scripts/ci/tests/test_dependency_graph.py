@@ -78,8 +78,8 @@ class DependencyGraphTests(unittest.TestCase):
         """A crate the table does not list, such as a crate of the diagram whose version has not
         come yet, fails until its version adds it with its edges (F-31)."""
         self.assertEqual(
-            graph_messages({**BASE, "accipiter-cache": []}),
-            ["ENG-2.1: accipiter-cache is not a crate of the ENG-2 table"],
+            graph_messages({**BASE, "accipiter-jobs": []}),
+            ["ENG-2.1: accipiter-jobs is not a crate of the ENG-2 table"],
         )
 
     def eng_2_1_main_returns_failure(self):
@@ -100,12 +100,30 @@ class DependencyGraphTests(unittest.TestCase):
         )
 
     def eng_2_3_door_on_component_fails(self):
-        """Case 1: a door depending on a component fails (`accipiter-limits` here, since the
-        cache of the case is not a crate of the workspace yet)."""
+        """Case 1: a door depending on a component, such as the cache, fails."""
         self.assertEqual(
             messages("door-on-component"),
             ["ENG-2.3: accipiter-door-api depends on accipiter-limits; "
              "a door depends only on core and contracts"],
+        )
+        cache = ["[dependencies]", dependency("accipiter-ports")]
+        door = ["[dependencies]", dependency("accipiter-cache")]
+        self.assertEqual(
+            graph_messages({**BASE, "accipiter-cache": cache, "accipiter-door-api": door}),
+            ["ENG-2.3: accipiter-door-api depends on accipiter-cache; "
+             "a door depends only on core and contracts"],
+        )
+
+    def eng_2_4_cache_on_ports_passes_and_on_another_component_fails(self):
+        """The cache is a component: it depends on contracts and ports only, and never on the
+        storage it will read."""
+        ports = ["[dependencies]", dependency("accipiter-ports")]
+        self.assertEqual(graph_messages({**BASE, "accipiter-cache": ports}), [])
+        storage = ["[dependencies]", dependency("accipiter-storage")]
+        self.assertEqual(
+            graph_messages({**BASE, "accipiter-storage": ports, "accipiter-cache": storage}),
+            ["ENG-2.4: accipiter-cache depends on accipiter-storage; "
+             "components do not depend on each other"],
         )
 
     def eng_2_4_component_on_component_fails(self):
