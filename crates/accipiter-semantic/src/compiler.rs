@@ -4,8 +4,10 @@
 
 mod detail;
 mod documents;
+mod elements;
 mod facts;
 mod filters;
+mod names;
 
 use accipiter_ports::{
     AskedFilter, CompileDiagnostic, CompileFailure, CompileRequest, CompiledPlan, Compiler,
@@ -50,7 +52,7 @@ impl Compiler for SemanticCompiler {
             CompileResult::Plan(plan) => {
                 let document = plan_json(&plan).map_err(|_| CompileFailure::Internal)?;
                 Ok(CompiledPlan {
-                    facts: facts::plan_facts(&plan, &handle, &context)?,
+                    facts: facts::plan_facts(&plan, request.question, &handle, &context)?,
                     document: PlanDocument::new(document.into_bytes()),
                 })
             }
