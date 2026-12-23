@@ -1,12 +1,12 @@
 //! The one record of a request to a function that has no start record: an end record that names
-//! the function in `asked.action` (AUD-2.5).
+//! the function in `asked.action` (AUD-2.5, DIS-1.7a).
 
 use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
 
 use accipiter_contracts::documents::audit_record::Phase;
-use accipiter_ports::{AuditError, RequestContext, SessionEnd, Status};
+use accipiter_ports::{AuditError, DiscoverEnd, RequestContext, SessionEnd, Status};
 
 use super::{outcome, pinned_value, request};
 
@@ -31,6 +31,20 @@ pub(super) fn session_end(end: &SessionEnd) -> Result<Map<String, Value>, AuditE
         action: end.action,
         target: end.target.as_deref(),
         pinned: end.pinned.as_ref().map(pinned_value),
+        status: &end.status,
+        timings_ms: &end.timings_ms,
+    })
+}
+
+/// The record of a discover function that executes no query: `pinned` holds the pinned model
+/// (DIS-1.7a).
+pub(super) fn discover_end(end: &DiscoverEnd) -> Result<Map<String, Value>, AuditError> {
+    let model = end.model.as_ref();
+    function_end(FunctionEnd {
+        context: &end.context,
+        action: end.action,
+        target: None,
+        pinned: model.map(|model| json!({ "model": model.as_str() })),
         status: &end.status,
         timings_ms: &end.timings_ms,
     })

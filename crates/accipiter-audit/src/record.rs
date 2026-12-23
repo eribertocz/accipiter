@@ -73,6 +73,7 @@ pub(crate) fn body(event: &AuditEvent) -> Result<Map<String, Value>, AuditError>
             Ok(body)
         }
         AuditEvent::SessionEnd(end) => function::session_end(end),
+        AuditEvent::DiscoverEnd(end) => function::discover_end(end),
         AuditEvent::AdminStart(action) => admin(action, Phase::Start),
         AuditEvent::AdminEnd { action, status } => {
             let mut body = admin(action, Phase::End)?;
@@ -98,10 +99,12 @@ pub(crate) fn body(event: &AuditEvent) -> Result<Map<String, Value>, AuditError>
 }
 
 /// The document the sealed part of the record of `event` encrypts: the request and the security
-/// context of a start record (AUD-3.2); `None` for a record with nothing to seal (AUD-5.2b).
+/// context of a start record, or the body and that context of the one record of a discover
+/// function (AUD-3.2, DIS-1.7a); `None` for a record with nothing to seal (AUD-5.2b).
 pub(crate) fn sealed(event: &AuditEvent) -> Option<Value> {
     match event {
         AuditEvent::RequestStart(start) => start.sealed.as_ref().map(SealedContent::document),
+        AuditEvent::DiscoverEnd(end) => end.sealed.as_ref().map(SealedContent::document),
         _ => None,
     }
 }

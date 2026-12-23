@@ -55,13 +55,13 @@ mod storage;
 
 pub use audit::{
     AdminAction, Asked, AskedFilter, AuditError, AuditEvent, AuditRange, AuditRead, AuditReadError,
-    AuditReader, AuditTrail, AuditWait, CancelledBy, Discrepancy, DiscrepancyKind, FilterValue,
-    Form, GroupedRejection, IssuerChange, IssuerChangeKind, KeptRequest, MinePage, MineRequest,
-    OutcomeStatus, PAGE_LIMIT_DEFAULT, PAGE_LIMIT_MAX, PageLimit, PageRequest, Pinned, Plan,
-    ReadAction, RecordPosition, RecordedIdentity, RecordedUser, RejectionOrigin, RequestContext,
-    RequestEnd, RequestHistory, RequestStart, ResultSummary, ScopeChanges, SealedContent,
-    SearchFilter, SearchPage, SearchRequest, SecurityContext, SecurityRecord, SessionEnd,
-    SessionRequests, Status, SystemAction, SystemEvent, SystemWait, TimestampEntry,
+    AuditReader, AuditTrail, AuditWait, CancelledBy, DiscoverEnd, Discrepancy, DiscrepancyKind,
+    FilterValue, Form, GroupedRejection, IssuerChange, IssuerChangeKind, KeptRequest, MinePage,
+    MineRequest, OutcomeStatus, PAGE_LIMIT_DEFAULT, PAGE_LIMIT_MAX, PageLimit, PageRequest, Pinned,
+    Plan, ReadAction, RecordPosition, RecordedIdentity, RecordedUser, RejectionOrigin,
+    RequestContext, RequestEnd, RequestHistory, RequestStart, ResultSummary, ScopeChanges,
+    SealedContent, SearchFilter, SearchPage, SearchRequest, SecurityContext, SecurityRecord,
+    SessionEnd, SessionRequests, Status, SystemAction, SystemEvent, SystemWait, TimestampEntry,
     TimestampReport, USAGE_DAYS_MAX, UsageCounts, UsageDays, UsageEntry, UtcDay, Verification,
     parse_instant,
 };
