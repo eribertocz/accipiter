@@ -47,13 +47,13 @@ fn api_4_1_the_receipt_goes_in_the_result_document() {
         batch(vec!["South"], vec![None]),
     ];
     let receipt = SignedReceipt::try_from("a.b.c".to_owned()).unwrap();
-    let body = result_document(request_id(), &columns(), &batches, &receipt).unwrap();
+    let body = result_document(request_id(), &columns(), &batches, &receipt, None).unwrap();
     let document: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(
         document,
         json!({
             "contract": "accipiter.result",
-            "contract_version": "1.0.0",
+            "contract_version": "1.1.0",
             "request_id": "0193a1b2-7c3d-7e4f-8a5b-6c7d8e9f0a1b",
             "columns": [
                 {"name": "zone", "type": "text", "nullable": false},
@@ -64,8 +64,21 @@ fn api_4_1_the_receipt_goes_in_the_result_document() {
             "receipt": "a.b.c"
         })
     );
-    let again = result_document(request_id(), &columns(), &batches, &receipt).unwrap();
+    let again = result_document(request_id(), &columns(), &batches, &receipt, None).unwrap();
     assert_eq!(body, again, "the same result gives the same bytes");
+}
+
+#[test]
+fn dis_5_3a_only_values_of_a_field_state_whether_there_may_be_more() {
+    let batches = [batch(vec!["North", "South"], vec![None, None])];
+    let receipt = SignedReceipt::try_from("a.b.c".to_owned()).unwrap();
+    let written = |limit| {
+        let body = result_document(request_id(), &columns(), &batches, &receipt, limit).unwrap();
+        serde_json::from_slice::<Value>(&body).unwrap()
+    };
+    assert_eq!(written(None).get("may_have_more"), None);
+    assert_eq!(written(Some(3))["may_have_more"], false);
+    assert_eq!(written(Some(2))["may_have_more"], true);
 }
 
 #[test]

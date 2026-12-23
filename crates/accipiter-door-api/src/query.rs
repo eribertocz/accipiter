@@ -79,6 +79,7 @@ pub(crate) async fn answer(call: &QueryCall<'_>) -> Response {
                 path: Arc::clone(call.path),
                 identity: call.identity.clone(),
                 format,
+                values_limit: None,
             };
             deliver(delivered, stream).await
         }
