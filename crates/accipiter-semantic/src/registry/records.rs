@@ -76,6 +76,12 @@ impl PointerRecord {
     pub(crate) fn current(&self) -> Option<&ActivationRecord> {
         self.activations.last()
     }
+
+    /// The version active immediately before the active one, if any was (DIS-8.3a).
+    pub(crate) fn previous(&self) -> Result<Option<ModelVersion>, ModelRegistryError> {
+        let previous = self.activations.iter().rev().nth(1);
+        previous.map(ActivationRecord::version).transpose()
+    }
 }
 
 /// The JSON of `record`.
