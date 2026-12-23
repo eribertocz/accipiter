@@ -4,12 +4,14 @@ use std::sync::Mutex;
 
 use accipiter_core::interfaces::{
     CacheAdministration, CacheUsage, MemoryUsage, PortFuture, PurgeFailure, PurgeRange, Purged,
+    SharedUsage,
 };
 
 /// A cache that is on once a test says so.
 #[derive(Default)]
 pub struct TestCache {
     pub on: Mutex<bool>,
+    pub shared: Mutex<Option<SharedUsage>>,
     pub failure: Mutex<Option<PurgeFailure>>,
     pub purges: Mutex<Vec<PurgeRange>>,
 }
@@ -23,6 +25,7 @@ impl CacheAdministration for TestCache {
                 bytes: 734_003_200,
                 max_bytes: 2_147_483_648,
             },
+            shared: *self.shared.lock().unwrap(),
             last_mark,
         })
     }

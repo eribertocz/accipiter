@@ -145,6 +145,7 @@ fn cch_10_1_the_usage_is_recorded_like_every_action() {
             bytes: 2,
             max_bytes: 3,
         },
+        shared: None,
         last_mark: Some(0),
     };
     let ask = || {

@@ -26,6 +26,6 @@ pub use accipiter_ports::{
     ResultFingerprinter, ResultGathering, ResultKey, SealedContent, SearchPage, SearchRequest,
     SecurityContext, SessionAnswer, SessionEnd, SessionNews, SessionOperation, SessionPin,
     SessionRecord, SessionRefusal, SessionReply, SessionRequests, SessionSummaryFacts, Sessions,
-    Status, StoreError, UsageCounts, UsageDays, UserCatalog, ValidReceipt, ValuesAsked,
-    ValuesQuestions, ValuesRefusal, Verification, VerifyFailure, VerifyNotice,
+    SharedUsage, Status, StoreError, TierCount, UsageCounts, UsageDays, UserCatalog, ValidReceipt,
+    ValuesAsked, ValuesQuestions, ValuesRefusal, Verification, VerifyFailure, VerifyNotice,
 };

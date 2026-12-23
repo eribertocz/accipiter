@@ -7,7 +7,7 @@
 use accipiter_contracts::cache_purge::{InvalidPurge, PurgeBody};
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::failure::AccipiterError;
-use accipiter_core::interfaces::{ManifestId, PurgeRange};
+use accipiter_core::interfaces::{ManifestId, PurgeRange, SharedUsage};
 use accipiter_core::{AdminReceived, CachePurge, CacheState, Identity, QueryPath, RequestId};
 use axum::http::StatusCode;
 use axum::response::Response;
@@ -70,8 +70,7 @@ fn range(
     })
 }
 
-/// The usage as CCH-10.1 writes it; `None` for a cache that is off. This version has no shared
-/// tier.
+/// The usage as CCH-10.1 writes it; `None` for a cache that is off.
 fn usage_value(state: Option<&CacheState>) -> Value {
     let partition = state.and_then(|state| state.partition.as_ref());
     let usage = state.map(|state| &state.usage);
@@ -86,8 +85,20 @@ fn usage_value(state: Option<&CacheState>) -> Value {
             "bytes": usage.memory.bytes,
             "max_bytes": usage.memory.max_bytes,
         })),
-        "shared": null,
+        "shared": usage.and_then(|usage| usage.shared.as_ref()).map(shared_value),
         "last_mark": usage.and_then(|usage| usage.last_mark),
+    })
+}
+
+/// The shared tier as the last pass left it; before the first one nobody counted it.
+fn shared_value(shared: &SharedUsage) -> Value {
+    let counted = shared.counted.as_ref();
+    json!({
+        "entries": counted.map(|counted| counted.entries),
+        "bytes": counted.map(|counted| counted.bytes),
+        "max_bytes": shared.max_bytes,
+        "counted_at": counted.map(|counted| counted.counted_at.rfc3339_microseconds()),
+        "available": shared.available,
     })
 }
 

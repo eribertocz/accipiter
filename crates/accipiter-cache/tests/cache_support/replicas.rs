@@ -17,6 +17,8 @@ use accipiter_ports::{
     WithdrawalWatch,
 };
 
+use super::shared::{self, Installation};
+use super::store::MemoryStore;
 use super::{MIB, batch, key, store, versions};
 
 /// How often the replicas read the pointer.
@@ -278,6 +280,8 @@ impl Replica {
 
 /// `count` replicas that were told once, their durable place and their catalog.
 pub struct World {
+    /// The work place, for replicas with the shared tier.
+    pub installation: Option<Installation>,
     pub durable: Arc<Durable>,
     pub catalog: Arc<Catalog>,
     pub replicas: Vec<Replica>,
@@ -285,17 +289,42 @@ pub struct World {
 
 impl World {
     pub fn of(count: usize) -> Self {
-        let (durable, catalog) = <(Arc<Durable>, Arc<Catalog>)>::default();
-        let replicas = (0..count).map(|_| {
-            let replica = Replica::start(&durable, &catalog, super::clock());
+        Self::with(count, None)
+    }
+
+    /// As [`Self::of`], over one shared tier.
+    pub fn sharing(count: usize) -> Self {
+        Self::with(count, Some(Installation::new()))
+    }
+
+    fn with(count: usize, installation: Option<Installation>) -> Self {
+        let mut world = Self {
+            installation,
+            durable: Arc::default(),
+            catalog: Arc::default(),
+            replicas: Vec::new(),
+        };
+        for _ in 0..count {
+            let replica = world.start(super::clock());
             assert_eq!(replica.refresh(), []);
-            replica
-        });
-        Self {
-            replicas: replicas.collect(),
-            durable,
-            catalog,
+            world.replicas.push(replica);
         }
+        world
+    }
+
+    /// One more replica, which starts at `clock` and was told of nothing yet.
+    pub fn start(&self, clock: Arc<TestClock>) -> Replica {
+        let replica = Replica::start(&self.durable, &self.catalog, Arc::clone(&clock));
+        if let Some(installation) = &self.installation {
+            let (settings, parts) = installation.tier_of(shared::Replica::default(), clock);
+            replica.keeper.share(settings, parts);
+        }
+        replica
+    }
+
+    /// The work place of the shared tier.
+    pub fn store(&self) -> &MemoryStore {
+        &self.installation.as_ref().unwrap().store
     }
 
     /// Publishes `digit`, which introduced `introduced`.

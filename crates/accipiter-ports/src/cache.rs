@@ -18,7 +18,8 @@ use std::sync::Arc;
 use crate::{AdoptedPublication, MonotonicInstant, PortFuture};
 
 pub use administration::{
-    CacheAdministration, CacheUsage, MemoryUsage, PurgeFailure, PurgeRange, Purged,
+    CacheAdministration, CacheUsage, MemoryUsage, PurgeFailure, PurgeRange, Purged, SharedUsage,
+    TierCount,
 };
 pub use gathering::ResultGathering;
 pub use key::{CachePartition, DataVersion, DataVersions, ReadVersions, ResultKey};

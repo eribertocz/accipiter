@@ -71,7 +71,7 @@ impl KeptCache {
     /// keeps its size in the background of the current runtime (CCH-5.4).
     pub(super) fn serve(self, path: QueryPath, parts: CacheParts) -> QueryPath {
         if let (Some(settings), Some(parts)) = (self.shared, parts.shared()) {
-            let tier = self.cache.share(settings, parts);
+            let tier = self.keeper.share(settings, parts);
             tokio::spawn(Arc::clone(tier).keep_size());
         }
         path.with_cache(self.cache)

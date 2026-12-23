@@ -4,7 +4,9 @@
 
 use std::sync::Arc;
 
-use accipiter_ports::{Clock, ObjectStore, PublicationVersions, PurgeFailure, PurgeRange};
+use accipiter_ports::{
+    Clock, ObjectStore, PortFuture, PublicationVersions, PurgeFailure, PurgeRange,
+};
 
 use crate::marks::{MarkStore, MarksUnread};
 use crate::memory::Memory;
@@ -14,6 +16,21 @@ use crate::together::together;
 
 /// The marks read at the same time when a replica starts.
 const READ_TOGETHER: u64 = 16;
+
+/// Who reads the marks again when an entry of the shared tier names one that this replica does not
+/// know (CCH-7.4).
+pub(crate) trait MarksAgain: Send + Sync {
+    /// Reads the new marks and applies them. A failure is no answer: the mark stays unknown.
+    fn read_again(&self) -> PortFuture<'_, ()>;
+}
+
+impl<S: ObjectStore> MarksAgain for MarkReader<S> {
+    fn read_again(&self) -> PortFuture<'_, ()> {
+        Box::pin(async {
+            let _told = self.read().await;
+        })
+    }
+}
 
 /// The marks of an installation, as one replica reads them.
 pub(crate) struct MarkReader<S> {

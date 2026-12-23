@@ -50,13 +50,14 @@ use accipiter_ports::{
 };
 
 use gathering::{Gathering, Purpose, Storing};
+use mark_reader::MarksAgain;
 use memory::Memory;
 use metrics::Tier;
 use rules::Rules;
 
 pub use keeper::{CacheKeeper, NoPublications};
 pub use marks::mark_form;
-pub use shared::{CacheKey, SharedParts, SharedSettings, SharedTier, TierCount};
+pub use shared::{CacheKey, SharedParts, SharedSettings, SharedTier};
 
 /// The maximum per entry, and per shared result without a cache, 64 MiB **[Default]** (CCH-2.3,
 /// REC-9.1b).
@@ -109,16 +110,27 @@ impl ReplicaCache {
     #[must_use]
     pub fn with_shared(sizes: CacheSizes, settings: SharedSettings, parts: SharedParts) -> Self {
         let cache = Self::new(sizes, Arc::clone(&parts.clock));
-        cache.share(settings, parts);
+        cache.share(settings, parts, None);
         cache
     }
 
     /// Gives this cache the shared tier of `settings` over `parts`, unless it has one already; the
-    /// one it has.
-    pub fn share(&self, settings: SharedSettings, parts: SharedParts) -> &Arc<SharedTier> {
+    /// one it has. `marks` reads the marks of the purges again when an entry asks for it.
+    pub(crate) fn share(
+        &self,
+        settings: SharedSettings,
+        parts: SharedParts,
+        marks: Option<Arc<dyn MarksAgain>>,
+    ) -> &Arc<SharedTier> {
         self.shared.get_or_init(|| {
             let memory = Arc::clone(&self.memory);
-            Arc::new(SharedTier::new(memory, self.max_entry, settings, parts))
+            Arc::new(SharedTier::new(
+                memory,
+                self.max_entry,
+                settings,
+                parts,
+                marks,
+            ))
         })
     }
 
@@ -187,7 +199,7 @@ impl ResultCache for ReplicaCache {
             metrics::lookup(Tier::Memory, found.is_some());
         }
         match self.shared() {
-            Some(shared) if found.is_none() => Box::pin(shared.find(key, self.mark().number)),
+            Some(shared) if found.is_none() => Box::pin(shared.find(key)),
             _ => Box::pin(std::future::ready(found)),
         }
     }

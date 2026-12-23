@@ -5,7 +5,10 @@
 
 mod common;
 
-use accipiter_core::interfaces::{AdminAction, AuditEvent, PurgeFailure, PurgeRange, Status};
+use accipiter_core::UtcTimestamp;
+use accipiter_core::interfaces::{
+    AdminAction, AuditEvent, PurgeFailure, PurgeRange, SharedUsage, Status, TierCount,
+};
 use axum::http::StatusCode;
 use common::*;
 use serde_json::{Value, json};
@@ -88,6 +91,32 @@ fn cch_10_1_the_usage_of_the_cache_and_of_one_that_is_off() {
         "last_mark": 0,
     });
     assert_eq!(usage(), on);
+}
+
+#[test]
+fn cch_10_1_the_usage_of_the_shared_tier_before_and_after_its_first_pass() {
+    let door = Harness::start(Mode::Direct);
+    *door.data.cache.on.lock().unwrap() = true;
+    let counted = TierCount {
+        entries: 7,
+        bytes: 9_000,
+        counted_at: UtcTimestamp::from_unix_nanoseconds(1_000),
+    };
+    let expected = [
+        json!({"entries": null, "bytes": null, "max_bytes": 53_687_091_200_u64,
+            "counted_at": null, "available": true}),
+        json!({"entries": 7, "bytes": 9_000, "max_bytes": 53_687_091_200_u64,
+            "counted_at": "1970-01-01T00:00:00.000001Z", "available": false}),
+    ];
+    for (counted, expected) in [None, Some(counted)].into_iter().zip(expected) {
+        *door.data.cache.shared.lock().unwrap() = Some(SharedUsage {
+            counted,
+            max_bytes: 53_687_091_200,
+            available: counted.is_none(),
+        });
+        let reply = call(&door, "GET", USAGE, ADMIN_TOKEN, "");
+        assert_eq!(body(&reply)["shared"], expected);
+    }
 }
 
 #[test]

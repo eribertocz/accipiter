@@ -74,7 +74,7 @@ pub use cache::{
     CacheAdministration, CacheMark, CacheMonitor, CachePartition, CacheUsage, CachedResult,
     CatalogUnread, DataVersion, DataVersions, GatheredBatch, MemoryHold, MemoryUsage,
     PublicationVersions, PurgeFailure, PurgeRange, Purged, ReadVersions, ResultCache, ResultFacts,
-    ResultGathering, ResultKey, Withdrawal, WithdrawalWatch,
+    ResultGathering, ResultKey, SharedUsage, TierCount, Withdrawal, WithdrawalWatch,
 };
 pub use cancellation::Cancellation;
 pub use catalog::{

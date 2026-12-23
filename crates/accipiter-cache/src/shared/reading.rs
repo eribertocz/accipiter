@@ -8,7 +8,8 @@ use std::sync::{Arc, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use accipiter_ports::{
-    CachedResult, GatheredBatch, MemoryHold, ObjectKey, OpenedObject, ResultKey, StoreError,
+    CachedResult, DataVersions, GatheredBatch, MemoryHold, ObjectKey, OpenedObject, ResultKey,
+    StoreError,
 };
 use arrow::buffer::MutableBuffer;
 use tokio::runtime::Handle;
@@ -20,13 +21,22 @@ use super::{SharedTier, object};
 use crate::budget::Reservation;
 use crate::entries::Entry;
 use crate::gathering::{around, length, surroundings};
-use crate::metrics::{self, Discarded, Tier};
+use crate::metrics::{self, Discarded, Evicted, Tier};
+use crate::rules::Verdict;
 
 /// How long an opening that nobody waits for may take to end.
 const LINGER: Duration = Duration::from_secs(20);
 
 /// What a read ended with, once it ended.
-type Outcome = Option<Option<Arc<CachedResult>>>;
+type Outcome = Option<Option<Found>>;
+
+/// An entry that was read, with what says whether it can still be used.
+#[derive(Debug, Clone)]
+struct Found {
+    result: Arc<CachedResult>,
+    versions: Arc<DataVersions>,
+    mark: u64,
+}
 
 /// A read in progress.
 pub(super) struct Flight {
@@ -39,8 +49,6 @@ pub(super) struct Flight {
 struct Reading {
     key: ResultKey,
     name: ObjectKey,
-    /// The last mark this replica knows (CCH-7.4).
-    known: u64,
     ticket: Ticket,
 }
 
@@ -52,18 +60,20 @@ struct Fetched {
 
 impl SharedTier {
     /// The entry of `key`, copied to the memory tier; `None` when there is none or it could not
-    /// be had in time. `known` is the last mark this replica knows.
-    pub(crate) async fn find(
-        self: &Arc<Self>,
-        key: &ResultKey,
-        known: u64,
-    ) -> Option<Arc<CachedResult>> {
-        let found = match self.join(key, known) {
+    /// be had in time, or cannot be used (CCH-6.1, CCH-7.4).
+    pub(crate) async fn find(self: &Arc<Self>, key: &ResultKey) -> Option<Arc<CachedResult>> {
+        let found = match self.join(key) {
             Joined::Ended(found) => found,
             Joined::Reading(mut outcome) => {
                 // The error is that of a read that ended without an outcome: a miss.
                 let ended = outcome.wait_for(Option::is_some).await;
-                ended.ok().and_then(|outcome| outcome.clone().flatten())
+                let found = ended.ok().and_then(|outcome| outcome.clone().flatten());
+                // A purge may have been applied since it was read, before this request came.
+                found
+                    .filter(|found| {
+                        self.memory.verdict(&found.versions, found.mark) == Verdict::Usable
+                    })
+                    .map(|found| found.result)
             }
         };
         metrics::lookup(Tier::Shared, found.is_some());
@@ -71,7 +81,10 @@ impl SharedTier {
     }
 
     /// Joins the read of `key` in progress, or begins it.
-    fn join(self: &Arc<Self>, key: &ResultKey, known: u64) -> Joined {
+    fn join(self: &Arc<Self>, key: &ResultKey) -> Joined {
+        if !self.memory.is_told() {
+            return Joined::Ended(None);
+        }
         let mut flights = self.flights();
         if let Some(flight) = flights.get(key) {
             return if flight.trial {
@@ -88,7 +101,7 @@ impl SharedTier {
         let (Some(name), Ok(runtime)) = (self.names.entry(key), Handle::try_current()) else {
             return Joined::Ended(None);
         };
-        // It was told already, and the store still has it (CCH-4.3).
+        // It cannot be used, and the store still has it.
         if self.unremoved.size(&name).is_some() {
             return Joined::Ended(None);
         }
@@ -109,7 +122,6 @@ impl SharedTier {
         let reading = Reading {
             key: key.clone(),
             name,
-            known,
             ticket,
         };
         runtime.spawn(async move {
@@ -121,14 +133,10 @@ impl SharedTier {
     }
 
     /// Reads the entry and tells `outcome` as soon as it is known. An entry that does not verify
-    /// is removed before the read ends, so that no other request finds it meanwhile.
+    /// or cannot be used any more is removed before the read ends, so that no other request finds
+    /// it meanwhile.
     async fn read(&self, reading: Reading, outcome: &watch::Sender<Outcome>) {
-        let Reading {
-            key,
-            name,
-            known,
-            ticket,
-        } = reading;
+        let Reading { key, name, ticket } = reading;
         let fetched = timeout(self.settings.read_timeout, self.fetch(&name)).await;
         let Ok(Ok(fetched)) = fetched else {
             metrics::shared_failure();
@@ -142,7 +150,7 @@ impl SharedTier {
             return;
         };
         let size = length(fetched.bytes.len());
-        match self.open(key, fetched, known).await {
+        match self.open(key, fetched).await {
             Opened::Entry(found) => {
                 outcome.send_replace(Some(Some(found)));
             }
@@ -152,7 +160,18 @@ impl SharedTier {
             Opened::Corrupt => {
                 outcome.send_replace(Some(None));
                 metrics::discarded(Tier::Shared, Discarded::Corrupt);
-                self.remove_corrupt(name, size).await;
+                self.take_away(name, size).await;
+                self.monitor.entry_corrupt().await;
+            }
+            Opened::Covered(reason) => {
+                outcome.send_replace(Some(None));
+                if self.take_away(name, size).await {
+                    metrics::evicted(Tier::Shared, reason, 1);
+                }
+            }
+            Opened::Ahead => {
+                outcome.send_replace(Some(None));
+                self.read_marks_again().await;
             }
         }
     }
@@ -212,7 +231,7 @@ impl SharedTier {
     }
 
     /// Verifies the whole entry of `key` that was fetched and copies it to the memory tier.
-    async fn open(&self, key: ResultKey, fetched: Fetched, known: u64) -> Opened {
+    async fn open(&self, key: ResultKey, fetched: Fetched) -> Opened {
         let Fetched { bytes, memory } = fetched;
         let (cipher, place) = (Arc::clone(&self.key), key.clone());
         let opened = tokio::task::spawn_blocking(move || object::open(bytes, &place, &cipher));
@@ -222,9 +241,6 @@ impl SharedTier {
         let Some((metadata, batches)) = opened else {
             return Opened::Corrupt;
         };
-        if metadata.mark > known {
-            return Opened::Unused;
-        }
         let surroundings = surroundings(&key, &metadata.versions);
         let arrays = batches.iter().map(around).fold(0, u64::saturating_add);
         let Some(surroundings) = self.memory.reserve(surroundings.saturating_add(arrays)) else {
@@ -244,22 +260,40 @@ impl SharedTier {
         });
         let entry = Entry {
             result: Arc::clone(&result),
-            versions: metadata.versions,
+            versions: metadata.versions.clone(),
             mark: metadata.mark,
             _surroundings: surroundings,
         };
-        self.memory.insert(key, entry);
-        Opened::Entry(result)
+        match self.memory.insert(key, entry) {
+            Verdict::Usable => Opened::Entry(Found {
+                result,
+                versions: Arc::new(metadata.versions),
+                mark: metadata.mark,
+            }),
+            Verdict::Purged => Opened::Covered(Evicted::Purge),
+            Verdict::Withdrawn => Opened::Covered(Evicted::Withdrawn),
+            Verdict::Ahead => Opened::Ahead,
+            Verdict::Unknown => Opened::Unused,
+        }
     }
 
-    /// Removes the entry at `name`, of `size` bytes, that did not verify, or remembers that it is
-    /// still there, so that it is told once (CCH-4.3).
-    async fn remove_corrupt(&self, name: ObjectKey, size: u64) {
-        if self.store.remove(&name, size).await.is_err() {
+    /// Removes the entry at `name`, of `size` bytes, which nobody may use, or remembers that it is
+    /// still there, so that it is neither read nor told again (CCH-4.3, CCH-7.4); whether it was
+    /// removed.
+    async fn take_away(&self, name: ObjectKey, size: u64) -> bool {
+        let removed = self.store.remove(&name, size).await.is_ok();
+        if !removed {
             metrics::shared_failure();
             self.unremoved.remember(name, size);
         }
-        self.monitor.entry_corrupt().await;
+        removed
+    }
+
+    /// Reads the marks again, unless they are being read for another entry (CCH-7.4).
+    async fn read_marks_again(&self) {
+        if let (Some(marks), Ok(_alone)) = (&self.marks, self.rereading.try_lock()) {
+            marks.read_again().await;
+        }
     }
 
     fn flights(&self) -> MutexGuard<'_, HashMap<ResultKey, Flight>> {
@@ -277,7 +311,11 @@ enum Joined {
 
 /// What a fetched object is.
 enum Opened {
-    Entry(Arc<CachedResult>),
+    Entry(Found),
+    /// A valid entry that a purge or a withdrawal covers.
+    Covered(Evicted),
+    /// A valid entry of a mark that this replica does not know.
+    Ahead,
     /// A valid entry that this replica cannot use now.
     Unused,
     /// Not what was written under its name.

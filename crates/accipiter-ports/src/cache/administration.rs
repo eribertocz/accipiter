@@ -1,6 +1,6 @@
 //! The two functions of the administrator over the cache: its usage and its purge (CCH-7, CCH-10).
 
-use crate::{ManifestId, PortFuture};
+use crate::{ManifestId, PortFuture, UtcTimestamp};
 
 /// What a purge covers (CCH-7.1).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -60,11 +60,35 @@ pub struct MemoryUsage {
     pub max_bytes: u64,
 }
 
+/// What a pass over the shared tier left in it (CCH-5.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TierCount {
+    /// The entries.
+    pub entries: u64,
+    /// The bytes of their objects.
+    pub bytes: u64,
+    /// When they were counted, by the clock of the replica that did.
+    pub counted_at: UtcTimestamp,
+}
+
+/// What is known of the shared tier (CCH-10.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SharedUsage {
+    /// What the last pass left, or `None` before the first one.
+    pub counted: Option<TierCount>,
+    /// The cap in bytes.
+    pub max_bytes: u64,
+    /// Whether the replica asks the tier now (CCH-3.5a).
+    pub available: bool,
+}
+
 /// The usage of a cache that is on (CCH-10.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CacheUsage {
     /// The memory tier of the replica.
     pub memory: MemoryUsage,
+    /// The tier the replicas share, if there is one.
+    pub shared: Option<SharedUsage>,
     /// The number of the last mark known, 0 when there is none; `None` until the replica read
     /// the marks.
     pub last_mark: Option<u64>,

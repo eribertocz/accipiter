@@ -1,11 +1,13 @@
 //! Nothing that was withdrawn or purged comes back (CCH-6.3, CCH-7.4b): three replicas with
 //! publications, withdrawals, purges, executions in progress, replicas that start, and stores that
-//! fail, in any order. What the test knows of each answer is when its execution began.
+//! fail, in any order, with the memory tier alone and with the shared tier too. What the test
+//! knows of each answer is when its execution began.
 
 #![cfg(test)]
 
 mod cache_support;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -14,9 +16,13 @@ use accipiter_ports::{
     CacheMark, Clock, DataVersion, DataVersions, MonotonicInstant, PurgeRange, ReadVersions,
     ResultCache, ResultGathering, TestClock,
 };
-use cache_support::replicas::{INTERVAL, Replica, World, manifest, table};
+use cache_support::events::Events;
+use cache_support::replicas::{INTERVAL, World, manifest, table};
+use cache_support::shared::{paused, settle};
+use cache_support::store::Behavior;
 use cache_support::{batch, facts, key};
 use proptest::prelude::*;
+use tokio::runtime::Runtime;
 
 /// The tables of the publications.
 const TABLES: [&str; 3] = ["sales", "stock", "zones"];
@@ -71,6 +77,32 @@ enum Step {
         manifests: bool,
         fails: bool,
     },
+    Work(Work),
+}
+
+/// What happens to the work place, where the shared tier is.
+#[derive(Debug, Clone)]
+enum Work {
+    /// Everything in the background ends.
+    Settle,
+    Empty,
+    /// Every object there ever was is there again, over what is there.
+    PutBack,
+    Fails(bool),
+    /// It removes nothing.
+    RefusesRemovals(bool),
+}
+
+/// The steps of replicas with the shared tier.
+fn sharing_step() -> impl Strategy<Value = Step> {
+    let work = prop_oneof![
+        6 => Just(Work::Settle),
+        1 => Just(Work::Empty),
+        2 => Just(Work::PutBack),
+        1 => any::<bool>().prop_map(Work::Fails),
+        1 => any::<bool>().prop_map(Work::RefusesRemovals),
+    ];
+    prop_oneof![5 => step(), 2 => work.prop_map(Step::Work)]
 }
 
 fn step() -> impl Strategy<Value = Step> {
@@ -132,6 +164,10 @@ impl Covered {
 
 struct Model {
     world: World,
+    /// Where the requests and what they leave in the background run.
+    runtime: Runtime,
+    /// Every object the work place ever had, by name.
+    objects: BTreeMap<String, Vec<u8>>,
     clocks: Vec<Arc<TestClock>>,
     /// The versions of each publication, and what it introduced.
     publications: Vec<(Vec<DataVersion>, Vec<DataVersion>)>,
@@ -145,8 +181,8 @@ struct Model {
 }
 
 impl Model {
-    fn new() -> Self {
-        let world = World::of(3);
+    /// Three replicas over `world`.
+    fn new(world: World) -> Self {
         let clocks = world
             .replicas
             .iter()
@@ -154,6 +190,8 @@ impl Model {
         let mut model = Self {
             clocks: clocks.collect(),
             world,
+            runtime: paused(),
+            objects: BTreeMap::new(),
             publications: Vec::new(),
             running: (0..3).map(|_| Vec::new()).collect(),
             events: Vec::new(),
@@ -260,8 +298,8 @@ impl Model {
         };
         // The key covers the versions of what the plan reads.
         let name = format!("{query} {:?}", reads.known.as_slice());
-        let cache = &self.world.replicas[replica].cache;
-        if let Some(found) = self.world.replicas[replica].find(&name) {
+        let cache = Arc::clone(&self.world.replicas[replica].cache);
+        if let Some(found) = self.runtime.block_on(cache.find(&key(&name))) {
             self.hits += 1;
             return self.check(replica, found.facts.rows, &reads.known);
         }
@@ -320,9 +358,31 @@ impl Model {
 
     fn restart(&mut self, replica: usize) {
         let clock = Arc::clone(&self.clocks[replica]);
-        let started = Replica::start(&self.world.durable, &self.world.catalog, clock);
+        let started = self.world.start(clock);
         self.world.replicas[replica] = started;
         self.running[replica].clear();
+    }
+
+    fn work(&mut self, work: &Work) {
+        let store = self.world.store();
+        match *work {
+            Work::Settle => self.runtime.block_on(settle()),
+            Work::Empty => store.empty(),
+            Work::PutBack => {
+                for (name, bytes) in &self.objects {
+                    store.put(name, bytes.clone());
+                }
+            }
+            Work::Fails(down) => store.behave(Behavior {
+                down,
+                ..Behavior::default()
+            }),
+            Work::RefusesRemovals(refuses) => store.refuse_removals(refuses),
+        }
+        for name in store.names() {
+            let bytes = store.get(&name).unwrap();
+            self.objects.entry(name).or_insert(bytes);
+        }
     }
 
     fn take(&mut self, step: &Step) -> Result<(), TestCaseError> {
@@ -344,6 +404,7 @@ impl Model {
                 if !self.running[replica].is_empty() {
                     let ended = self.running[replica].remove(0);
                     // The rows of the result say when its execution began.
+                    let _running = self.runtime.enter();
                     ended.gathering.finish(facts(ended.began));
                     prop_assert!(ended.reads.complete);
                 }
@@ -368,6 +429,7 @@ impl Model {
                 };
                 failing.store(fails, Ordering::SeqCst);
             }
+            Step::Work(ref work) => self.work(work),
         }
         Ok(())
     }
@@ -380,7 +442,19 @@ proptest! {
     fn cch_7_4b_nothing_computed_before_a_purge_or_a_withdrawal_comes_back(
         steps in prop::collection::vec(step(), 1..250)
     ) {
-        let mut model = Model::new();
+        let mut model = Model::new(World::of(3));
+        for step in &steps {
+            model.take(step)?;
+        }
+    }
+
+    // Covers: behavior/cache.md#36, behavior/cache.md#44
+    #[test]
+    fn cch_7_4_nothing_covered_comes_back_through_the_shared_tier(
+        steps in prop::collection::vec(sharing_step(), 1..250)
+    ) {
+        let _listening = tracing::subscriber::set_default(Events::default());
+        let mut model = Model::new(World::sharing(3));
         for step in &steps {
             model.take(step)?;
         }
@@ -391,7 +465,7 @@ proptest! {
 /// purge.
 #[test]
 fn cch_1_1_the_model_of_the_replicas_gives_stored_and_shared_answers() {
-    let mut model = Model::new();
+    let mut model = Model::new(World::of(3));
     let ask = Step::Ask {
         replica: 0,
         query: 2,
@@ -409,4 +483,39 @@ fn cch_1_1_the_model_of_the_replicas_gives_stored_and_shared_answers() {
     assert_eq!((model.hits, model.shared), (2, 2));
 
     assert_eq!(model.world.durable.keys().len(), 1);
+}
+
+/// The steps over the shared tier do give what another replica computed, until it is purged.
+#[test]
+fn cch_3_3_the_model_of_the_replicas_gives_what_another_computed() {
+    let mut model = Model::new(World::sharing(3));
+    let ask = |replica| Step::Ask {
+        replica,
+        query: 2,
+        publication: 0,
+    };
+    let purge = Step::Purge {
+        replica: 2,
+        range: 2,
+        publication: 0,
+    };
+    let settle = || Step::Work(Work::Settle);
+    for step in [ask(0), Step::End { replica: 0 }, settle(), ask(1), ask(2)] {
+        model.take(&step).unwrap();
+    }
+    assert_eq!(model.hits, 2);
+    assert_eq!(model.objects.len(), 1);
+    for step in [
+        purge,
+        ask(2),
+        settle(),
+        Step::Work(Work::PutBack),
+        Step::Restart { replica: 1 },
+        Step::Refresh { replica: 1 },
+        ask(1),
+        ask(2),
+    ] {
+        model.take(&step).unwrap();
+    }
+    assert_eq!((model.hits, model.shared), (2, 1));
 }

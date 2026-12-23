@@ -51,6 +51,21 @@ pub(crate) enum Knowledge {
     NoMarks,
 }
 
+/// Whether a stored result can be used now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Verdict {
+    /// It can.
+    Usable,
+    /// A purge written after its execution began covers it (CCH-7.4).
+    Purged,
+    /// A withdrawn publication introduced one of its versions (CCH-6.1).
+    Withdrawn,
+    /// Its execution knew a mark that this replica does not (CCH-7.4).
+    Ahead,
+    /// The marks or the withdrawals are not known (CCH-6.3a, CCH-7.3).
+    Unknown,
+}
+
 /// The marks known, as the last number that covers each thing.
 #[derive(Debug, Default)]
 struct Marks {
@@ -115,11 +130,17 @@ impl Rules {
     }
 
     /// Whether a result of `versions`, whose execution began when the last mark known was
-    /// `number`, can be used (CCH-6.3, CCH-7.4). A number that is not known yet says that a mark
-    /// was not read.
-    pub(crate) fn allow(&self, versions: &DataVersions, number: u64) -> bool {
-        let is_after = self.marks.covering(versions) <= number && number <= self.last_mark();
-        is_after && !self.is_withdrawn(versions)
+    /// `number`, can be used by what is known, which is enough (CCH-6.3, CCH-7.4).
+    pub(crate) fn verdict(&self, versions: &DataVersions, number: u64) -> Verdict {
+        if self.is_withdrawn(versions) {
+            Verdict::Withdrawn
+        } else if self.marks.covering(versions) > number {
+            Verdict::Purged
+        } else if number > self.last_mark() {
+            Verdict::Ahead
+        } else {
+            Verdict::Usable
+        }
     }
 
     fn is_withdrawn(&self, versions: &DataVersions) -> bool {

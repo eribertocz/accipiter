@@ -14,11 +14,11 @@ use accipiter_ports::{
     WithdrawalWatch,
 };
 
-use crate::ReplicaCache;
 use crate::mark_reader::MarkReader;
 use crate::marks::{MarkStore, MarksUnread};
 use crate::rules::Covered;
 use crate::source::Source;
+use crate::{ReplicaCache, SharedParts, SharedSettings, SharedTier};
 
 /// The marks after the last of range `all` that make the next purge one of range `all`
 /// **[Default]** (CCH-7.4a).
@@ -58,6 +58,16 @@ impl<S: ObjectStore> CacheKeeper<S> {
             clock,
             withdrawals: Source::new("the withdrawn publications cannot be read"),
         }
+    }
+
+    /// Gives the cache the shared tier of `settings` over `parts`, unless it has one already; the
+    /// one it has. The marks and the withdrawals known hold for it too.
+    pub fn share(&self, settings: SharedSettings, parts: SharedParts) -> &Arc<SharedTier>
+    where
+        S: 'static,
+    {
+        let marks = Arc::clone(&self.marks);
+        self.cache.share(settings, parts, Some(marks))
     }
 
     /// Reads the withdrawn publications and applies those not known, each as it is read; those
@@ -152,6 +162,7 @@ impl<S: ObjectStore> CacheAdministration for CacheKeeper<S> {
                 bytes: memory.bytes(),
                 max_bytes: memory.maximum(),
             },
+            shared: self.cache.shared().map(|tier| tier.usage()),
             last_mark,
         })
     }

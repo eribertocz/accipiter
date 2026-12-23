@@ -17,6 +17,7 @@ use crate::budget::Reservation;
 use crate::entries::Entry;
 use crate::memory::Memory;
 use crate::metrics::{self, Discarded, Tier};
+use crate::rules::Verdict;
 use crate::shared::{Finished, SharedTier};
 
 /// The bytes of the mark that ends an Arrow IPC stream.
@@ -198,8 +199,10 @@ impl ResultGathering for Gathering {
                 mark: storing.mark,
                 _surroundings: gathered.surroundings,
             };
-            self.memory.insert(self.key.clone(), entry);
-            if let Some(shared) = storing.shared {
+            let verdict = self.memory.insert(self.key.clone(), entry);
+            if verdict == Verdict::Usable
+                && let Some(shared) = storing.shared
+            {
                 shared.store(Finished {
                     key: self.key,
                     result: Arc::clone(&result),

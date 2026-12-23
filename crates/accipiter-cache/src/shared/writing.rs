@@ -120,8 +120,8 @@ impl SharedTier {
         drop((memory, permit));
     }
 
-    /// Tries once more to remove the entry at `name` if it did not verify and is still there, so
-    /// that another takes its place (CCH-4.3).
+    /// Tries once more to remove the entry at `name` if nobody may use it and it is still there,
+    /// so that another takes its place (CCH-4.3).
     async fn remove_unremoved(&self, name: &ObjectKey) {
         let Some(size) = self.unremoved.size(name) else {
             return;

@@ -11,14 +11,14 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use accipiter_ports::{
-    AdoptedPublication, ByteSize, CacheMark, CachedResult, Clock, DataVersion, ManifestId,
-    MonotonicInstant, ReadVersions, ResultKey, Withdrawal,
+    AdoptedPublication, ByteSize, CacheMark, CachedResult, Clock, DataVersion, DataVersions,
+    ManifestId, MonotonicInstant, ReadVersions, ResultKey, Withdrawal,
 };
 
 use crate::budget::{Budget, Reservation};
 use crate::entries::{Entry, State};
 use crate::metrics::{self, Evicted, Tier};
-use crate::rules::{Covered, Rules, any_of};
+use crate::rules::{Covered, Knowledge, Rules, Verdict, any_of};
 
 /// The entries whose memory is given back at most while the lock is held once.
 const TIDIED_AT_ONCE: usize = 256;
@@ -80,19 +80,40 @@ impl Memory {
         found
     }
 
-    /// Stores `entry` under `key`, unless a purge or a withdrawal it does not know of may cover
-    /// it; an entry that is already there stays.
-    pub(crate) fn insert(&self, key: ResultKey, entry: Entry) {
-        let (entries, removed) = {
+    /// Stores `entry` under `key` if it can be used, which it says; an entry that is already there
+    /// stays.
+    pub(crate) fn insert(&self, key: ResultKey, entry: Entry) -> Verdict {
+        let (verdict, entries, removed) = {
             let mut state = self.state();
             let known = state.knowledge(self.clock.now_monotonic());
-            if known.is_ok() && state.rules.allow(&entry.versions, entry.mark) {
+            let verdict = match known {
+                Ok(()) => state.rules.verdict(&entry.versions, entry.mark),
+                Err(_) => Verdict::Unknown,
+            };
+            if verdict == Verdict::Usable {
                 state.insert(Arc::new(key), entry);
             }
-            (state.groups.entries(), known.err().unwrap_or(0))
+            (verdict, state.groups.entries(), known.err().unwrap_or(0))
         };
         metrics::evicted(Tier::Memory, Evicted::Purge, removed);
         self.observe(entries);
+        verdict
+    }
+
+    /// Whether a result of `versions`, whose execution began when the last mark known was `mark`,
+    /// can be used now.
+    pub(crate) fn verdict(&self, versions: &DataVersions, mark: u64) -> Verdict {
+        let state = self.state();
+        match state.rules.knowledge(self.clock.now_monotonic()) {
+            Knowledge::Enough => state.rules.verdict(versions, mark),
+            Knowledge::NoWithdrawals | Knowledge::NoMarks => Verdict::Unknown,
+        }
+    }
+
+    /// Whether what is known of purges and withdrawals lets the cache be used now.
+    pub(crate) fn is_told(&self) -> bool {
+        let known = self.state().rules.knowledge(self.clock.now_monotonic());
+        known == Knowledge::Enough
     }
 
     /// Removes every entry, whose memory is given back at once.
