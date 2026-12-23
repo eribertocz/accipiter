@@ -14,9 +14,7 @@ aws-lc-rs.workspace = true
 menura-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-
-[dev-dependencies]
-tokio.workspace = true
+tokio = { workspace = true, features = ["sync"] }
 
 [lints]
 workspace = true
