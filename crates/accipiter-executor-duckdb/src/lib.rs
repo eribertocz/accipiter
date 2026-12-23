@@ -34,6 +34,7 @@
 
 #![forbid(unsafe_code)]
 
+mod attachment;
 mod channel;
 mod con4;
 mod ducklake;
@@ -82,7 +83,8 @@ pub use pool::{PoolDeclaration, WorkerPool};
 pub use port::PoolExecutor;
 pub use preparation::{EXTENSIONS, LaneResources, Preparation};
 pub use publication::{
-    AttachedDatabase, PinnedSnapshot, Publication, PublicationSources, SourceKeys, read_paths,
+    AttachedCatalog, AttachedDatabase, NamedRelation, PinnedSnapshot, Publication,
+    PublicationSources, SourceKeys, read_paths,
 };
 pub use request::ExecutionRequest;
 pub use secret::SecretText;

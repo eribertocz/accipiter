@@ -95,9 +95,9 @@ fn first(batches: &[RecordBatch]) -> i64 {
 fn catalogs(directory: &Path) -> [(String, PathBuf, PathBuf, u64); 2] {
     let extensions = directory.join("fixture-extensions");
     fs::create_dir_all(&extensions).unwrap();
-    let script = "CREATE TABLE lake.main.orders (id INTEGER, amount INTEGER); \
-                  INSERT INTO lake.main.orders VALUES (1, 1), (2, 2);";
-    let later = "INSERT INTO lake.main.orders VALUES (3, 30);";
+    let script = "CREATE TABLE lake.\"gold.main.orders__4f6c20f8\" (id INTEGER, amount INTEGER); \
+                  INSERT INTO lake.\"gold.main.orders__4f6c20f8\" VALUES (1, 1), (2, 2);";
+    let later = "INSERT INTO lake.\"gold.main.orders__4f6c20f8\" VALUES (3, 30);";
     let (local, local_data) = (
         directory.join("gold.ducklake"),
         directory.join("local-files"),

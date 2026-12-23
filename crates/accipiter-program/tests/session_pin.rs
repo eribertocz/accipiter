@@ -10,14 +10,17 @@
 //! opened, then a later snapshot is published and adopted: the ticket still reads the first one,
 //! and a request without a ticket reads the later one. Each manifest is derived from the example
 //! Mergus publishes, with the `DuckLake` tables of the test; the catalog state of each
-//! publication is the model's, with one version per relation, the `data_token` of its table, so
-//! that the version guarantee of the plan holds (EXD-4.6). Without the upstream data or the
+//! publication is the model's, whose orders are partitioned by month: each period has the snapshot
+//! in which it last changed, and the customers their `data_token`, so that the version guarantee
+//! of the plan holds (EXD-4.6). Without the upstream data or the
 //! worker binary, the test prints one skip line, or fails when `CI` is set.
 
 #![cfg(test)]
 
 mod session_pin_support;
 
+#[path = "session_pin_support/lake.rs"]
+mod lake;
 #[path = "session_pin_support/summary.rs"]
 mod summary;
 
@@ -36,7 +39,6 @@ use accipiter_contracts::documents::session::OpenSessionBody;
 use accipiter_contracts::stage_one::{RequestSizeLimit, check_request};
 use accipiter_core::interfaces::{CurrentPublication, SessionOperation, SessionReply};
 use accipiter_core::{AuditCaller, Components, DataComponents, QueryPath, RequestPath, ResultItem};
-use accipiter_executor_duckdb::fixtures::write_ducklake;
 use accipiter_executor_duckdb::{
     LaneResources, PoolDeclaration, PoolExecutor, Recycling, WorkerPool,
 };
@@ -54,10 +56,11 @@ use accipiter_storage::OwnerDigestKey;
 use accipiter_storage::places::{Place, Places, WorkPlace};
 use accipiter_storage::receipts::DurableReceipts;
 use accipiter_storage::requests::DurableRequestStatuses;
+use lake::{Lake, Snapshots, catalog_state, manifest};
 use serde_json::{Value, json};
 use session_pin_support::{
     Compatible, Directories, Ignored, NoKeys, NoTokens, Zones, analyst, block_on, limits,
-    new_directory, places, regeneration, total,
+    new_directory, physical, places, regeneration, store_as_mergus, total,
 };
 
 /// The Menura commit of TEC-3.
@@ -71,6 +74,9 @@ const MODEL: &str = "cat-state-valid-001";
 const DATA_SOURCE: &str = "conformance:catalog";
 /// The Mergus environment of the test.
 const ENVIRONMENT: &str = "prod";
+/// The tables of the model, by their `name`.
+const ORDERS: &str = "shop.orders";
+const CUSTOMERS: &str = "shop.customers";
 /// The first publication and the later one.
 const FIRST: &str = "1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a";
 const LATER: &str = "2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b";
@@ -151,76 +157,15 @@ impl ReadOnlyStore for MemoryCatalog {
     }
 }
 
-/// The `DuckLake` catalog of the test: its metadata file, its data and the directory of the
-/// embedded extension the fixture loads.
-struct Lake {
-    metadata: PathBuf,
-    data: PathBuf,
-    extensions: PathBuf,
-}
-
-impl Lake {
-    /// Commits `script` and returns the latest snapshot.
-    fn commit(&self, script: &str) -> u64 {
-        write_ducklake(&self.metadata, Some(&self.data), &self.extensions, script).unwrap()
-    }
-
-    fn location(&self) -> String {
-        format!("ducklake:{}", self.metadata.to_string_lossy())
-    }
-}
-
-/// The catalog state of the model with one version per relation, `snapshot`, named by its own
-/// `document_id` snapshot `state-<snapshot>`.
-fn catalog_state(model: &Path, snapshot: u64) -> Vec<u8> {
-    let mut state: Value =
-        serde_json::from_slice(&fs::read(model.join("catalog-state.json")).unwrap()).unwrap();
-    state["document_id"]["snapshot"] = json!(format!("state-{snapshot}"));
-    for relation in state["relations"].as_array_mut().unwrap() {
-        let relation = relation.as_object_mut().unwrap();
-        relation.remove("partitions");
-        relation.insert(
-            "version".to_owned(),
-            json!({"origin": DATA_SOURCE, "snapshot": snapshot.to_string()}),
-        );
-    }
-    serde_json::to_vec(&state).unwrap()
-}
-
-/// The manifest `id`, derived from the example `example`, over the two `DuckLake` tables of
-/// `lake` at `snapshot`, whose `data_token` is `snapshot`.
-fn manifest(example: &[u8], id: &str, lake: &Lake, snapshot: u64) -> Value {
-    let mut manifest: Value = serde_json::from_slice(example).unwrap();
-    let snapshot = snapshot.to_string();
-    let location = lake.location();
-    let table = |name: &str| {
-        json!({
-            "name": name, "physical": format!("shop.{name}"), "level": "A",
-            "engine": "ducklake", "location": location, "encrypted": false,
-            "data_version": snapshot, "data_token": snapshot, "live": false,
-            "freshness": {}, "pin": {"kind": "ducklake_snapshot", "snapshot_id": snapshot},
-            "quality": {"status": "passed", "passed": 0, "warned": 0, "failed": 0},
-            "health": {"status": "healthy"}
-        })
-    };
-    manifest["manifest_id"] = json!(id);
-    manifest["state_document_id"]["snapshot"] = json!(format!("state-{snapshot}"));
-    manifest["readable_until"] = json!("2999-12-31T00:00:00.000Z");
-    manifest["catalogs"] =
-        json!([{"engine": "ducklake", "location": location, "snapshot_id": snapshot}]);
-    manifest["tables"] = json!([table("orders"), table("customers")]);
-    manifest
-}
-
-/// Publishes, as Mergus would, the manifest `id` over `lake` at `snapshot`, with the catalog
+/// Publishes, as Mergus would, the manifest `id` over `lake` at `snapshots`, with the catalog
 /// documents it names.
-fn publish(catalog: &MemoryCatalog, inputs: &Inputs, id: &str, lake: &Lake, snapshot: u64) {
-    let manifest = manifest(&inputs.example, id, lake, snapshot);
+fn publish(catalog: &MemoryCatalog, inputs: &Inputs, id: &str, lake: &Lake, snapshots: Snapshots) {
+    let manifest = manifest(&inputs.example, id, lake, snapshots);
     let schema = fs::read(inputs.model.join("catalog-schema.json")).unwrap();
     catalog.put("ducklake%3Aprod/schema/42.json", schema);
     catalog.put(
-        &format!("ducklake%3Aprod/state/state-{snapshot}.json"),
-        catalog_state(&inputs.model, snapshot),
+        &format!("ducklake%3Aprod/state/state-{}.json", snapshots.own),
+        catalog_state(&inputs.model, snapshots),
     );
     catalog.put(
         &format!("manifests/{id}.json"),
@@ -455,6 +400,8 @@ struct Replica {
     root: PathBuf,
     inputs: Inputs,
     lake: Lake,
+    /// The first snapshot published.
+    first: u64,
     catalog: MemoryCatalog,
     adoptions: Arc<Adoptions>,
     publications: Arc<Publications>,
@@ -473,7 +420,8 @@ impl Replica {
             extensions: new_directory(&root, "fixture-extensions"),
         };
         let data = fs::read_to_string(inputs.model.join("data.sql")).unwrap();
-        let first = lake.commit(&format!("USE lake;\n{data}\nUSE memory;"));
+        let stored = store_as_mergus(&[ORDERS, CUSTOMERS]);
+        let first = lake.commit(&format!("USE lake;\n{data}\n{stored}USE memory;"));
         let catalog = MemoryCatalog::default();
         let environment = MergusEnvironment::new(ENVIRONMENT).unwrap();
         let adoptions = Arc::new(AdoptionList::new(
@@ -482,7 +430,8 @@ impl Replica {
             environment,
         ));
         let publications = Arc::new(Publications::new());
-        publish(&catalog, &inputs, FIRST, &lake, first);
+        let snapshots = Snapshots { first, own: first };
+        publish(&catalog, &inputs, FIRST, &lake, snapshots);
         adopt(&adoptions, &publications, &catalog, FIRST);
         let registry = registry(places, &inputs.model, &publications);
         let sessions = sessions(places, &publications, Arc::clone(&adoptions), &registry);
@@ -493,6 +442,7 @@ impl Replica {
             root,
             inputs,
             lake,
+            first,
             catalog,
             adoptions,
             publications,
@@ -501,12 +451,20 @@ impl Replica {
         (replica, first)
     }
 
-    /// Commits `script` to the lake, publishes its snapshot as `id` and adopts it.
-    fn publish_later(&self, script: &str, id: &str) -> u64 {
-        let snapshot = self.lake.commit(script);
-        publish(&self.catalog, &self.inputs, id, &self.lake, snapshot);
+    /// Commits the order `order`, of 2026-10, to the lake, publishes its snapshot as `id` and
+    /// adopts it.
+    fn publish_later(&self, order: &str, id: &str) -> u64 {
+        let own = self.lake.commit(&format!(
+            "INSERT INTO lake.main.\"{}\" VALUES {order};",
+            physical(ORDERS)
+        ));
+        let snapshots = Snapshots {
+            first: self.first,
+            own,
+        };
+        publish(&self.catalog, &self.inputs, id, &self.lake, snapshots);
         adopt(&self.adoptions, &self.publications, &self.catalog, id);
-        snapshot
+        own
     }
 }
 
@@ -525,8 +483,8 @@ fn rec_5_1_ses_1_3_a_ticket_keeps_reading_its_ducklake_publication_after_a_later
     let path = &replica.path;
 
     let ticket = open_session(path);
-    let insert = "INSERT INTO lake.shop.orders VALUES (4, DATE '2026-10-01', 'OPEN', 100);";
-    assert!(replica.publish_later(insert, LATER) > first);
+    let order = "(4, DATE '2026-10-01', 'OPEN', 100)";
+    assert!(replica.publish_later(order, LATER) > first);
 
     let (pinned, receipt_of_ticket) = ask(path, Some(&ticket));
     assert_eq!(pinned, 22, "the ticket reads the snapshot it pinned");
@@ -573,10 +531,7 @@ fn rcp_5_2_test_case_20_a_pinned_request_is_regenerated_with_its_publication_of_
     let (replica, _) = Replica::start(root, inputs, program);
     let path = &replica.path;
     let ticket = open_session(path);
-    replica.publish_later(
-        "INSERT INTO lake.shop.orders VALUES (5, DATE '2026-10-02', 'OPEN', 1);",
-        LATER,
-    );
+    replica.publish_later("(5, DATE '2026-10-02', 'OPEN', 1)", LATER);
     let request_id = ask_and_keep(path, &ticket);
     let auditor = accipiter_core::Identity {
         subject: Subject::new("auditor-1".to_owned()).unwrap(),

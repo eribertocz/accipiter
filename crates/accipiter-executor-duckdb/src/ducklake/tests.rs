@@ -13,16 +13,17 @@ fn catalog(location: &str, snapshot_id: &str, data_path: Option<&str>) -> Publis
     }
 }
 
-fn table(physical: &str, catalog: PublishedCatalog) -> PublishedTable {
+fn table(name: &str, catalog: PublishedCatalog) -> PublishedTable {
     let location = catalog.location.clone();
     PublishedTable {
+        physical: format!("{name}__0a1b2c3d"),
         pin: TablePin {
             kind: PinKind::DucklakeSnapshot,
             snapshot_id: Some(catalog.snapshot_id.clone()),
             version: TableVersion::DataToken("3".to_owned()),
         },
         catalog: Some(catalog),
-        ..PublishedTable::live(physical.to_owned(), "ducklake".to_owned(), location)
+        ..PublishedTable::live(name.to_owned(), "ducklake".to_owned(), location)
     }
 }
 
@@ -260,4 +261,36 @@ fn exd_4_6_a_pinned_table_without_a_data_token_has_no_version_to_match() {
         ),
         Err(ExecutionError::VersionMismatch)
     );
+}
+
+/// The version `snapshot` of the period `period` of `source`.
+fn period(source: &str, period: &str, snapshot: &str) -> DataVersion {
+    DataVersion {
+        period: period.to_owned(),
+        ..version(source, snapshot)
+    }
+}
+
+#[test]
+fn exd_4_6_the_periods_of_a_table_have_versions_of_their_own_up_to_the_snapshot() {
+    let publication = publication(vec![table(
+        "gold.main.orders",
+        catalog("ducklake:/lake/gold.ducklake", "12", None),
+    )]);
+    let sources = needed(&["gold.main.orders"]);
+    let check = |snapshots: &[&str]| {
+        let versions: Vec<DataVersion> = snapshots
+            .iter()
+            .map(|snapshot| period("gold.main.orders", "2026-11-01", snapshot))
+            .collect();
+        check_versions(&publication, &sources, Some(&versions))
+    };
+    assert_eq!(check(&["1", "3", "12"]), Ok(()));
+    for wrong in ["13", "", "-1", "1.0", "orders-1", "99999999999999999999999"] {
+        assert_eq!(
+            check(&["3", wrong]),
+            Err(ExecutionError::VersionMismatch),
+            "{wrong:?}"
+        );
+    }
 }

@@ -55,6 +55,7 @@ use crate::configuration::{Configuration, load, reference_schema};
 use crate::events::StandardErrorSink;
 use crate::process_log::{LineLevel, ProcessLog, STARTED, STOPPED, STOPPING};
 use crate::telemetry::{EXCHANGE_TIME, ExportFailure, OtlpEndpoint, Telemetry};
+use clock::ReplicaClock;
 pub use failure::ServeFailure;
 use stop::{Serving, StopSignals};
 
@@ -222,6 +223,23 @@ pub async fn start_serving(
     adoption: Option<publication::AdoptionSource>,
     worker: PathBuf,
 ) -> Result<Serving, ServeFailure> {
+    let clock = ReplicaClock::system();
+    start_serving_at(clock, configuration, publications, adoption, worker).await
+}
+
+/// [`start_serving`] with the clock `clock` for every component of the replica (ENG-4.2). The
+/// program has only the system clock; a test may give another.
+///
+/// # Errors
+///
+/// As [`start_serving`].
+async fn start_serving_at(
+    clock: ReplicaClock,
+    configuration: Configuration,
+    publications: Arc<Publications>,
+    adoption: Option<publication::AdoptionSource>,
+    worker: PathBuf,
+) -> Result<Serving, ServeFailure> {
     let Configuration {
         identity,
         door,
@@ -234,14 +252,13 @@ pub async fn start_serving(
         ..
     } = configuration;
     if identity.development_mode() == DevelopmentMode::Enabled {
-        ProcessLog::new(Arc::new(SystemClock::new()))
-            .error_stream(LineLevel::Warn, DEVELOPMENT_WARNING);
+        ProcessLog::new(clock.shared()).error_stream(LineLevel::Warn, DEVELOPMENT_WARNING);
     }
     let secrets = SecretReader::declared(secrets_directory.as_deref())
         .map_err(|error| secrets::failure(&error))?;
     let door = tls::door_switch(door, &secrets)?;
-    let places = data::open_places(&startup, &secrets).await?;
-    clock::check(&identity).await?;
+    let places = data::open_places(&startup, &secrets, &clock).await?;
+    clock::check(&identity, clock.clone()).await?;
     let sessions = sessions::SessionInputs {
         configuration: sessions,
         resource: identity.resource().to_owned(),
@@ -249,8 +266,9 @@ pub async fn start_serving(
         business_time_zone: startup.business_time_zone.clone(),
     };
     let issuers = ComparedIssuers::of(&identity).map_err(|_| ServeFailure::TrustBundleInvalid)?;
-    let first_stages = Arc::new(RequestPath::new(components(identity, &secrets)?));
+    let first_stages = Arc::new(RequestPath::new(components(identity, &secrets, &clock)?));
     let inputs = data::DataInputs {
+        clock,
         startup: &startup,
         limits,
         executor,
@@ -265,25 +283,21 @@ pub async fn start_serving(
     data::start_door(door, first_stages, inputs).await
 }
 
-/// The system clock, the real randomness, the key source and the introspection with their
+/// The clock `clock`, the real randomness, the key source and the introspection with their
 /// HTTPS client (IDN-2.4a), the JWT validator, the test issuer in development mode, and the
 /// standard-error sink. The client secrets of introspection are read with `secrets`.
 fn components(
     identity: IdentitySettings,
     secrets: &SecretReader,
+    clock: &ReplicaClock,
 ) -> Result<Components, ServeFailure> {
     let randomness = Arc::new(SystemRandomness::new());
     let mode = identity.development_mode();
     let secrets = secrets::introspection_secrets(&identity, secrets)?;
     let transport = HyperTransport::new(mode, identity.tls_trust_bundle())?;
-    let introspector = Introspector::new(
-        &identity,
-        &secrets,
-        transport.clone(),
-        SystemClock::new(),
-        mode,
-    );
-    let keys = FetchedKeySource::new(&identity, transport, SystemClock::new(), mode);
+    let introspector =
+        Introspector::new(&identity, &secrets, transport.clone(), clock.clone(), mode);
+    let keys = FetchedKeySource::new(&identity, transport, clock.clone(), mode);
     let development = DevelopmentIssuer::generate(&identity, randomness.as_ref())
         .map_err(|_| ServeFailure::Randomness)?;
     let (validator, development): (
@@ -298,10 +312,10 @@ fn components(
         (Arc::new(validator), None)
     };
     Ok(Components {
-        clock: Arc::new(SystemClock::new()),
+        clock: clock.shared(),
         randomness,
         validator,
-        events: Arc::new(StandardErrorSink::new(Arc::new(SystemClock::new()))),
+        events: Arc::new(StandardErrorSink::new(clock.shared())),
         development,
     })
 }

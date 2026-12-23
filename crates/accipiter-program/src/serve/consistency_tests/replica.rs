@@ -29,6 +29,7 @@ use accipiter_storage::requests::DurableRequestStatuses;
 use accipiter_storage::secrets::SecretReader;
 use serde_json::Value;
 
+use super::super::clock::ReplicaClock;
 use super::super::components;
 use super::super::data::{
     DataInputs, executors, readiness, receipts, second_approver, started_audit, time_zones,
@@ -42,7 +43,7 @@ use crate::configuration::{Configuration, MergusSettings, StartupSettings};
 pub(super) type ReplicaAdopter = Adopter<&'static Place, &'static Catalog>;
 
 /// The audit log of a replica.
-type ReplicaAudit = AuditLog<&'static Place, SystemClock>;
+type ReplicaAudit = AuditLog<&'static Place, ReplicaClock>;
 
 /// A running replica of a case.
 pub(super) struct Replica {
@@ -124,8 +125,13 @@ impl Adoption {
             Arc::new(accipiter_core::SystemRandomness::new()),
         );
         let interval = accipiter_audit::SealSettings::default().interval();
-        let (reader, history) =
-            crate::serve::audit::reader(inputs.places, interval, Vec::new(), sealing);
+        let (reader, history) = crate::serve::audit::reader(
+            inputs.places,
+            interval,
+            Vec::new(),
+            sealing,
+            inputs.clock.shared(),
+        );
         let regeneration =
             crate::serve::audit::regeneration(inputs, catalog, &self.registry, history);
         (reader, regeneration)
@@ -212,6 +218,7 @@ impl Replica {
         let adoption = Adoption::first(places, catalog, &mergus, &startup, &injected).await;
         let issuers = ComparedIssuers::of(&identity).unwrap();
         let inputs = DataInputs {
+            clock: ReplicaClock::system(),
             startup: &startup,
             limits,
             executor,
@@ -229,7 +236,9 @@ impl Replica {
             issuers,
         };
         let data = adoption.data(inputs, catalog, &injected).await;
-        let first_stages = Arc::new(RequestPath::new(components(identity, &secrets).unwrap()));
+        let first_stages = Arc::new(RequestPath::new(
+            components(identity, &secrets, &ReplicaClock::system()).unwrap(),
+        ));
         Self {
             clock,
             interval: mergus.poll_interval,
