@@ -9,30 +9,47 @@ use std::collections::BTreeMap;
 
 use accipiter_audit::{AuditEvent, GroupCommit, SealedContent, SecurityContext, Status};
 use accipiter_contracts::documents::audit_record::{AuditRecord, Purpose};
-use accipiter_ports::{DiscoverEnd, ModelVersion};
+use accipiter_ports::{AuditRead, DiscoverEnd, ModelVersion, ReadAction, RecordedIdentity};
 use common::{block_on, check_chain, context, group_records, identity, open_sealed, period_key};
 use serde_json::{Map, Value, json};
 
 /// A searched text, which only the sealed part may hold.
 const SEARCHED: &str = "searched-text-6620";
 
+fn sealed_body() -> SealedContent {
+    let body = json!({"text": SEARCHED, "session": "ticket.never-stored.sig"});
+    let body = body.as_object().unwrap().clone();
+    SealedContent::of_body(body, SecurityContext::of(&identity()))
+}
+
+fn explanation() -> AuditEvent {
+    let context = context(1);
+    AuditEvent::AuditRead(AuditRead {
+        request_id: context.request_id,
+        door: context.door,
+        identity: RecordedIdentity::from(&identity()),
+        action: ReadAction::Explain,
+        filter: Map::new(),
+        sealed: Some(sealed_body()),
+    })
+}
+
 fn event(sealed: bool, status: Status) -> AuditEvent {
     let mut context = context(1);
     context.purpose = Purpose::Discover;
-    let body = json!({"text": SEARCHED, "session": "ticket.never-stored.sig"});
-    let body = body.as_object().unwrap().clone();
     AuditEvent::DiscoverEnd(Box::new(DiscoverEnd {
         context,
         action: "searchCatalog",
         model: ModelVersion::new(&"a".repeat(64)),
-        sealed: sealed.then(|| SealedContent::of_body(body, SecurityContext::of(&identity()))),
+        sealed: sealed.then(sealed_body),
         status,
         timings_ms: BTreeMap::from([("limit".to_owned(), 2)]),
     }))
 }
 
-fn request_record(records: &[Map<String, Value>]) -> Map<String, Value> {
-    let mut found = records.iter().filter(|record| record["kind"] == "request");
+/// The one record of `kind` in `records`.
+fn record_of(kind: &str, records: &[Map<String, Value>]) -> Map<String, Value> {
+    let mut found = records.iter().filter(|record| record["kind"] == kind);
     let record = found.next().unwrap().clone();
     assert!(found.next().is_none(), "one record");
     record
@@ -42,7 +59,7 @@ fn request_record(records: &[Map<String, Value>]) -> Map<String, Value> {
 fn aud_2_1a_the_end_record_names_the_function_and_the_pinned_model() {
     let (store, log) = common::new_log();
     block_on(log.record(&event(false, Status::Ok))).unwrap();
-    let record = request_record(&check_chain(&store, &log));
+    let record = record_of("request", &check_chain(&store, &log));
     assert_eq!(record["phase"], "end");
     assert_eq!(record["purpose"], "discover");
     assert_eq!(record["asked"], json!({"action": "searchCatalog"}));
@@ -51,25 +68,38 @@ fn aud_2_1a_the_end_record_names_the_function_and_the_pinned_model() {
     assert_eq!(record["timings_ms"], json!({"limit": 2}));
 }
 
-#[test]
-fn aud_3_2_the_body_is_only_in_the_sealed_part_of_the_end_record() {
+/// Writes `event` and gives its record of `kind`, whose sealed part holds the body without its
+/// ticket, and whose clear part holds nothing of it.
+fn sealed_record(event: &AuditEvent, kind: &str) -> Map<String, Value> {
     let bench = common::bench(GroupCommit::new(0, 256, 2_000).unwrap());
-    let code = Cow::Borrowed("ACC_LIM_CONCURRENCY");
-    block_on(bench.log.record(&event(true, Status::Error { code }))).unwrap();
+    block_on(bench.log.record(event)).unwrap();
     let stored: Vec<_> = bench.store.stored().into_iter().map(|(_, b)| b).collect();
     let records: Vec<_> = stored
         .iter()
         .flat_map(|bytes| group_records(bytes))
         .collect();
-    let mut record = request_record(&records);
+    let mut record = record_of(kind, &records);
     let key = period_key(&bench.store, "2026-11-28");
     let name = format!("{}:{}", bench.log.chain_id(), record["seq"]);
     let clear = open_sealed(&key, &record, &name).unwrap();
     assert_eq!(clear["request"], json!({"text": SEARCHED}), "no ticket");
     assert_eq!(clear["security_context"]["subject"], "company:u-123");
-    assert_eq!(record["outcome"]["code"], "ACC_LIM_CONCURRENCY");
     let read = accipiter_contracts::read_value::<AuditRecord>(&Value::Object(record.clone()));
     assert!(read.is_ok(), "the record is of the contract");
     record.remove("sealed");
-    assert!(!Value::Object(record).to_string().contains(SEARCHED));
+    assert!(!Value::Object(record.clone()).to_string().contains(SEARCHED));
+    record
+}
+
+#[test]
+fn aud_3_2_the_body_is_only_in_the_sealed_part_of_the_end_record() {
+    let code = Cow::Borrowed("ACC_LIM_CONCURRENCY");
+    let record = sealed_record(&event(true, Status::Error { code }), "request");
+    assert_eq!(record["outcome"]["code"], "ACC_LIM_CONCURRENCY");
+}
+
+#[test]
+fn aud_2_4_the_question_of_an_explanation_is_only_in_the_sealed_part_of_its_record() {
+    let record = sealed_record(&explanation(), "audit_read");
+    assert_eq!(record["asked"], json!({"action": "explain", "filter": {}}));
 }

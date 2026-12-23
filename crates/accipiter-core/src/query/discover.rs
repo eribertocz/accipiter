@@ -1,14 +1,17 @@
 //! The path of a discover function that executes no query (DIS-1.7a, DIS-1.8): identity, scopes,
-//! limits, the model pinned by the ticket or the active one, the work of the function, and the
-//! one end record of the request.
+//! limits, the check of the request, the model pinned by the ticket or the active one, the work
+//! of the function, and the one record of the request.
 //!
-//! Every function gives only its work; what they all share is here. The record has
-//! `purpose = "discover"`, the `operationId` of the function in `asked.action`, the pinned model
-//! and, in its sealed part, the body of the request (AUD-3.2). It has no start record, because no
-//! business data leaves. An answer is given only once the store confirms its record; otherwise it
-//! is `ACC_AUD_UNAVAILABLE` (AUD-1.1). Every refusal before the work is decided without it.
+//! Every function gives only its check and its work; what they all share is here, in the order
+//! of DIS-3.1c. The record is an end record with `purpose = "discover"`, the `operationId` of the
+//! function in `asked.action`, the pinned model and, in its sealed part, the body of the request
+//! (AUD-3.2); an explanation has an `audit_read` record instead (DIS-8.1). There is no start
+//! record, because no business data leaves. What the work gives, an answer or a refusal, is
+//! answered only once the store confirms its record; otherwise the answer is
+//! `ACC_AUD_UNAVAILABLE` (AUD-1.1). Every refusal before the work is decided without it.
 
 use std::net::IpAddr;
+use std::sync::Arc;
 
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::common::Door;
@@ -16,20 +19,63 @@ use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_contracts::{RequestId, SessionTicket, Uuid};
 use accipiter_ports::{
-    ActiveModel, AdoptedPublication, AuditEvent, DiscoverEnd, Identity, PublicationState,
-    RequestedPin, Scope, ScopeInsufficient, SealedContent, SecurityContext, Status,
+    ActiveModel, AdoptedPublication, Identity, PublicationState, ReadAction, RequestedPin, Scope,
+    ScopeInsufficient, SealedContent, SecurityContext, Status,
 };
 use serde_json::{Map, Value};
 
 use super::admission::Refusal;
+use super::discover_record::{OpenRecord, Record};
 use super::{QueryPath, Received, Stage, failures, pinning, records};
 use crate::{AuthenticationFailure, PresentedToken};
+
+/// A discover function that executes no query: its `operationId`, whether it answers without an
+/// active model, and the record of its answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DiscoverFunction {
+    action: &'static str,
+    needs_model: bool,
+    read: Option<ReadAction>,
+}
+
+impl DiscoverFunction {
+    /// The function whose `operationId` is `action`. Without an active model it answers
+    /// `ACC_REC_NO_ACTIVE_MODEL` (DIS-1.8), and its record is an end record (DIS-1.7a).
+    #[must_use]
+    pub const fn new(action: &'static str) -> Self {
+        Self {
+            action,
+            needs_model: true,
+            read: None,
+        }
+    }
+
+    /// The function `action`, whose answers have an `audit_read` record (DIS-8.1). Any other
+    /// end of a request to it has the end record of every function (AUD-2.2).
+    #[must_use]
+    pub const fn read(action: ReadAction) -> Self {
+        Self {
+            read: Some(action),
+            ..Self::new(action.operation())
+        }
+    }
+
+    /// The same function, which answers without an active model too, as the capabilities do
+    /// (DIS-1.8).
+    #[must_use]
+    pub const fn without_model(self) -> Self {
+        Self {
+            needs_model: false,
+            ..self
+        }
+    }
+}
 
 /// A request to a discover function, as a door received it (DIS-1.7a).
 #[derive(Debug, Clone)]
 pub struct DiscoverReceived {
     received: Received,
-    action: &'static str,
+    function: DiscoverFunction,
 }
 
 impl DiscoverReceived {
@@ -38,16 +84,20 @@ impl DiscoverReceived {
     pub const fn request_id(&self) -> RequestId {
         self.received.request_id
     }
+
+    /// Its record, by `identity` once known.
+    fn record(&self, identity: Option<&Identity>) -> Record {
+        Record::new(&self.received, self.function.action, identity)
+    }
 }
 
-/// What a request to a discover function carries besides its caller.
-#[derive(Clone, Copy, Default)]
-pub struct DiscoverAsked<'a> {
-    /// The session ticket, if it presents one (DIS-2.6).
-    pub ticket: Option<&'a SessionTicket>,
-    /// Its body, if the function has one: only the sealed part of the record holds it, without
-    /// its member `session` (AUD-3.2).
-    pub body: Option<&'a Map<String, Value>>,
+/// What the check of a request gives (DIS-3.1c).
+#[derive(Clone)]
+pub struct DiscoverChecked<C> {
+    /// The session ticket, if the request presents one (DIS-2.6).
+    pub ticket: Option<SessionTicket>,
+    /// The checked request, for the work.
+    pub request: C,
 }
 
 /// What a discover function works on, pinned until the request ends (REC-5.2, DIS-2.6).
@@ -55,8 +105,9 @@ pub struct DiscoverAsked<'a> {
 pub struct DiscoverPin {
     /// The session of the ticket, if the request presented one.
     pub session_id: Option<Uuid>,
-    /// The model of the ticket, or the active model.
-    pub model: ActiveModel,
+    /// The model of the ticket, or the active model; `None` only without an active model, for a
+    /// function that answers without one.
+    pub model: Option<ActiveModel>,
     /// The publication of the ticket, or the one offered at that instant. The path does not
     /// require one: a function that needs it asks for [`DiscoverPin::adopted`] (DIS-1.8).
     pub publication: PublicationState,
@@ -64,6 +115,17 @@ pub struct DiscoverPin {
 }
 
 impl DiscoverPin {
+    /// The pinned model, for a function that needs one.
+    ///
+    /// # Errors
+    ///
+    /// The document of `ACC_REC_NO_ACTIVE_MODEL` without one (REC-5.3).
+    pub fn active(&self) -> Result<&ActiveModel, Box<ErrorDocument>> {
+        self.model
+            .as_ref()
+            .ok_or_else(|| self.refused(ErrorCode::RecNoActiveModel))
+    }
+
     /// The adopted publication, for a function that needs one (DIS-1.8).
     ///
     /// # Errors
@@ -72,23 +134,40 @@ impl DiscoverPin {
     pub fn adopted(&self) -> Result<&AdoptedPublication, Box<ErrorDocument>> {
         self.publication
             .require()
-            .map_err(|code| Box::new(failures::code(code, self.request_id)))
+            .map_err(|code| self.refused(code))
+    }
+
+    fn refused(&self, code: ErrorCode) -> Box<ErrorDocument> {
+        Box::new(failures::code(code, self.request_id))
+    }
+}
+
+/// Where a request that has no answer was refused.
+enum Refused {
+    /// Before the work: by a limit, the check or the pin.
+    Before(Refusal),
+    /// By the work.
+    ByWork(Box<ErrorDocument>),
+}
+
+impl<R: Into<Refusal>> From<R> for Refused {
+    fn from(refusal: R) -> Self {
+        Self::Before(refusal.into())
     }
 }
 
 impl QueryPath {
-    /// The request `request_id` to the discover function whose `operationId` is `action`,
-    /// received now at `door` (AUD-2.1a).
+    /// The request `request_id` to `function`, received now at `door` (AUD-2.1a).
     #[must_use]
     pub fn received_discover(
         &self,
         request_id: RequestId,
         door: Door,
-        action: &'static str,
+        function: DiscoverFunction,
     ) -> DiscoverReceived {
         DiscoverReceived {
             received: self.received(request_id, door, Purpose::Discover),
-            action,
+            function,
         }
     }
 
@@ -105,84 +184,114 @@ impl QueryPath {
         presented: PresentedToken,
     ) -> Result<Identity, AuthenticationFailure> {
         self.identify_recorded(&received.received, origin, presented, |status| {
-            Record::new(received, None).event(status)
+            received.record(None).event(status)
         })
         .await
     }
 
-    /// Checks that the caller holds every scope of the function (DIS-1.6). A rejection is
-    /// recorded like any other (AUD-2.2).
+    /// Checks that the caller holds one of the scopes of the function (DIS-1.6, DIS-8.1); a
+    /// function without scopes takes any caller (DIS-7.2). A rejection is recorded like any
+    /// other (AUD-2.2).
     ///
     /// # Errors
     ///
-    /// [`ScopeInsufficient`] naming the first missing scope.
+    /// [`ScopeInsufficient`] naming the first scope of the function.
     pub async fn require_discover_scopes(
         &self,
         received: &DiscoverReceived,
         identity: &Identity,
         scopes: &[Scope],
     ) -> Result<(), ScopeInsufficient> {
-        self.require_scopes_recorded(&received.received, identity, scopes, |status| {
-            Record::new(received, Some(identity)).event(status)
+        self.require_one_scope(&received.received, identity, scopes, |status| {
+            received.record(Some(identity)).event(status)
         })
         .await
     }
 
-    /// Answers `received` of `identity` with what `work` gives, after the limits of the user and
-    /// the pin (DIS-1.8), once the record of the request is confirmed (DIS-1.7a). `work` runs
-    /// only when nothing refused the request before; it gives its own refusals as error
-    /// documents.
+    /// Records the rejection of `received` with the error `document`, for a check the door
+    /// makes itself before it calls [`QueryPath::discover`], such as the size of the body
+    /// (AUD-2.2).
+    pub async fn record_discover_rejected(
+        &self,
+        received: &DiscoverReceived,
+        identity: Option<&Identity>,
+        document: &ErrorDocument,
+    ) {
+        let status = records::error_status(document);
+        self.record_quietly(&received.record(identity).event(status))
+            .await;
+    }
+
+    /// Answers `received` of `identity` with what `work` gives, once the record of the request
+    /// is confirmed (DIS-1.7a). In the order of DIS-3.1c: the limits of the user, `check`, the
+    /// session or the active model, and `work`, which runs only when nothing refused the request
+    /// before. `check` and `work` give their refusals as error documents. `body` is the body of
+    /// the request, if it has one: only the sealed part of the record holds it, without its
+    /// member `session` (AUD-3.2).
+    ///
+    /// A request dropped before its end is recorded as cancelled (REC-11.1).
     ///
     /// # Errors
     ///
     /// The document of the first check that fails, recorded with its exact code: a limit
-    /// (LIM-3.1), an invalid ticket (SES-2.6), `ACC_REC_NO_ACTIVE_MODEL` (REC-5.3), or the
-    /// refusal of `work`; `ACC_AUD_UNAVAILABLE` when the store does not confirm the record of an
-    /// answer.
-    pub async fn discover<T, W, F>(
+    /// (LIM-3.1), the refusal of `check`, an invalid ticket (SES-2.6),
+    /// `ACC_REC_NO_ACTIVE_MODEL` (REC-5.3), or the refusal of `work`; `ACC_AUD_UNAVAILABLE` when
+    /// the store does not confirm the record of what `work` gave.
+    pub async fn discover<C, T, W, F>(
         &self,
         received: &DiscoverReceived,
         identity: &Identity,
-        asked: DiscoverAsked<'_>,
+        body: Option<&Map<String, Value>>,
+        check: impl FnOnce() -> Result<DiscoverChecked<C>, Box<ErrorDocument>>,
         work: W,
     ) -> Result<T, Box<ErrorDocument>>
     where
-        W: FnOnce(DiscoverPin) -> F,
+        W: FnOnce(DiscoverPin, C) -> F,
         F: Future<Output = Result<T, Box<ErrorDocument>>>,
     {
-        let mut record = Record::new(received, Some(identity));
-        record.seal(asked.body, identity);
-        let slot = match self.limit(&received.received, identity) {
-            Ok(slot) => slot,
-            Err(document) => return Err(self.refuse_discover(record, document.into()).await),
-        };
-        let answered = match self.pin_discover(received, identity, asked.ticket).await {
-            Ok(pin) => {
-                record.pinned(&pin);
-                work(pin).await.map_err(Refusal::from)
-            }
-            Err((refusal, session_id)) => {
-                record.end.context.session_id = session_id;
-                Err(refusal)
-            }
-        };
-        let answer = match answered {
-            Ok(answer) => answer,
-            Err(refusal) => return Err(self.refuse_discover(record, refusal).await),
-        };
-        let confirmed = self
-            .components
-            .audit
-            .record(&record.event(Status::Ok))
-            .await;
-        drop(slot);
-        match confirmed {
-            Ok(_) => Ok(answer),
-            Err(_) => Err(Box::new(failures::code(
-                ErrorCode::AudUnavailable,
-                received.request_id(),
-            ))),
+        let mut record = received.record(Some(identity));
+        record.end.sealed =
+            body.map(|body| SealedContent::of_body(body.clone(), SecurityContext::of(identity)));
+        let components = Arc::clone(&self.components);
+        let mut open = OpenRecord::new(components, record, self.deliveries.begin());
+        // Held until the record is written: the request is in progress until then (LIM-4.3).
+        let mut slot = None;
+        let ended = async {
+            slot = Some(self.limit(&received.received, identity)?);
+            let checked = self.read_request(&received.received, check)?;
+            let ticket = checked.ticket.as_ref();
+            let pinned = self.pin_discover(received, identity, ticket).await;
+            open.pinned(&pinned);
+            work(pinned.map_err(|(refusal, _)| refusal)?, checked.request)
+                .await
+                .map_err(Refused::ByWork)
         }
+        .await;
+        let read = received.function.read;
+        let (confirmed, answer) = match ended {
+            Ok(answer) => {
+                let written = open.write(|record| match read {
+                    Some(action) => record.read(action, identity),
+                    None => record.event(Status::Ok),
+                });
+                (written.await, Ok(answer))
+            }
+            Err(Refused::ByWork(document)) => {
+                let status = records::error_status(&document);
+                let written = open.write(|record| record.event(status));
+                (written.await, Err(document))
+            }
+            Err(Refused::Before(refusal)) => {
+                return Err(self
+                    .refuse_discover(received, identity, open, refusal)
+                    .await);
+            }
+        };
+        if confirmed {
+            return answer;
+        }
+        let unavailable = failures::code(ErrorCode::AudUnavailable, received.request_id());
+        Err(Box::new(unavailable))
     }
 
     /// Stage 4: what `ticket` pinned, or the active model and the publication offered now. A
@@ -197,7 +306,12 @@ impl QueryPath {
         let components = &self.components;
         let _stage = self.time(&received.received, Stage::Pin);
         let Some(ticket) = ticket else {
-            let model = pinning::active_model(components, request_id).await;
+            let model = if received.function.needs_model {
+                let model = pinning::active_model(components, request_id).await;
+                model.map(Some)
+            } else {
+                pinning::model_offered(components, request_id).await
+            };
             return Ok(DiscoverPin {
                 session_id: None,
                 model: model.map_err(|document| (document.into(), None))?,
@@ -213,64 +327,31 @@ impl QueryPath {
             pinning::ticket_pin(components, identity, ticket, requested, request_id).await?;
         Ok(DiscoverPin {
             session_id: Some(pinned.session_id),
-            model: pinned.model,
+            model: Some(pinned.model),
             publication: PublicationState::Adopted(pinned.publication),
             request_id,
         })
     }
 
-    /// Records the refusal of the request of `record` with its exact code, or counts it in the
-    /// record of its origin and minute (AUD-2.2, AUD-2.3), and gives its error document.
-    async fn refuse_discover(&self, record: Record<'_>, refusal: Refusal) -> Box<ErrorDocument> {
-        if !self
-            .refusal_grouped(record.received, &refusal.document, &record.end.context)
+    /// Records a refusal decided before the work with its exact code, or counts it in the
+    /// record of its origin and minute (AUD-2.2, AUD-2.3), and gives its error document: it is
+    /// answered as a query is, also when the store does not confirm the record.
+    async fn refuse_discover(
+        &self,
+        received: &DiscoverReceived,
+        identity: &Identity,
+        open: OpenRecord,
+        refusal: Refusal,
+    ) -> Box<ErrorDocument> {
+        let context = records::context(&received.received, Some(identity));
+        if self
+            .refusal_grouped(&received.received, &refusal.document, &context)
             .await
         {
-            self.record_quietly(&record.event(refusal.status())).await;
+            open.counted_elsewhere();
+        } else {
+            open.write(|record| record.event(refusal.status())).await;
         }
         refusal.document
-    }
-}
-
-/// The one record of a request, as it is known so far, and the request, whose times it takes
-/// when it is written.
-struct Record<'a> {
-    end: Box<DiscoverEnd>,
-    received: &'a Received,
-}
-
-impl<'a> Record<'a> {
-    fn new(received: &'a DiscoverReceived, identity: Option<&Identity>) -> Self {
-        let end = DiscoverEnd {
-            context: records::context(&received.received, identity),
-            action: received.action,
-            model: None,
-            sealed: None,
-            status: Status::Ok,
-            timings_ms: std::collections::BTreeMap::new(),
-        };
-        Self {
-            end: Box::new(end),
-            received: &received.received,
-        }
-    }
-
-    /// Takes the body of the request and the security context of `identity` (AUD-3.2).
-    fn seal(&mut self, body: Option<&Map<String, Value>>, identity: &Identity) {
-        self.end.sealed =
-            body.map(|body| SealedContent::of_body(body.clone(), SecurityContext::of(identity)));
-    }
-
-    /// Takes the model and the session of `pin`.
-    fn pinned(&mut self, pin: &DiscoverPin) {
-        self.end.model = Some(pin.model.version().clone());
-        self.end.context.session_id.clone_from(&pin.session_id);
-    }
-
-    /// The event of the record, with `status` and the time of the stages that ran.
-    fn event(mut self, status: Status) -> AuditEvent {
-        self.end.status = status;
-        self.end.timings_ms = self.received.timings.milliseconds();
-        AuditEvent::DiscoverEnd(self.end)
     }
 }
