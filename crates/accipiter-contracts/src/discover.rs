@@ -14,7 +14,7 @@ use crate::text::{CatalogVersion, NonEmptyText};
 
 mod body;
 
-pub use body::{COMBINABLE_METRICS_MAX, CombinableBody, DiscoverBody, ElementBody};
+pub use body::{COMBINABLE_METRICS_MAX, CombinableBody, DiscoverBody, ElementBody, ReadBody};
 
 /// The kind of an element of the catalog. Their order is that of an answer that mixes them
 /// (DIS-8.3a).

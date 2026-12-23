@@ -18,6 +18,9 @@ pub const COMBINABLE_METRICS_MAX: usize = 50;
 /// The member that every body may carry (API-2.3).
 const SESSION: &str = "session";
 
+/// A body as it was read: what it asks, its ticket if it has one, and its members as they came.
+pub type ReadBody<B> = (B, Option<SessionTicket>, Map<String, Value>);
+
 /// The body of a discover function.
 pub trait DiscoverBody: Sized {
     /// The members of its rule, in their order, without `session`.
@@ -38,10 +41,7 @@ pub trait DiscoverBody: Sized {
     /// # Errors
     ///
     /// The [`DiscoverRejection`] of the first check that fails.
-    fn read(
-        bytes: &[u8],
-        limit: RequestSizeLimit,
-    ) -> Result<(Self, Option<SessionTicket>, Map<String, Value>), DiscoverRejection> {
+    fn read(bytes: &[u8], limit: RequestSizeLimit) -> Result<ReadBody<Self>, DiscoverRejection> {
         if bytes.len() > limit.bytes() {
             return Err(DiscoverRejection::Request(Rejection::TooLarge));
         }
