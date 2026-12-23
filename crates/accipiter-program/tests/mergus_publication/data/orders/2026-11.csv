@@ -1,0 +1,7 @@
+order_id,customer_id,email,region,product_id,placed_on,amount
+25,2,ben@shop.example,SOUTH,1,2026-10-20,250
+26,3,eva@shop.example,NORTH,2,2026-10-20,260
+27,1,ana@shop.example,NORTH,2,2026-11-05,270
+28,2,ben@shop.example,SOUTH,3,2026-11-05,280
+29,3,eva@shop.example,NORTH,3,2026-11-05,290
+30,1,ana@shop.example,NORTH,1,2026-10-20,300

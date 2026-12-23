@@ -1,0 +1,7 @@
+#:schema https://mergus.dev/schemas/folder.schema.json
+[orders]
+refresh = "incremental"
+partition_by = "placed_on:day"
+
+[customers]
+pii = { email = { allow = true, reason = "invented addresses of a test project" } }

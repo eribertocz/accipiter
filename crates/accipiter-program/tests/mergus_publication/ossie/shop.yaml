@@ -1,0 +1,93 @@
+version: "0.1.1"
+semantic_model:
+  - name: shop
+    description: The orders of an invented shop, their customers and their products.
+    custom_extensions:
+      - vendor_name: COMMON
+        data: '{"namespace": "menura", "version": 1, "security_context": {"roles": ["analyst"], "attributes": []}}'
+    datasets:
+      - name: orders
+        source: gold.sales.orders
+        primary_key: [order_id]
+        fields:
+          - name: order_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: order_id}]}
+          - name: customer_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: customer_id}]}
+          - name: product_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: product_id}]}
+          - name: placed_on
+            expression: {dialects: [{dialect: ANSI_SQL, expression: placed_on}]}
+            dimension: {is_time: true}
+          - name: amount
+            expression: {dialects: [{dialect: ANSI_SQL, expression: amount}]}
+          - name: every_row
+            expression: {dialects: [{dialect: ANSI_SQL, expression: '1'}]}
+        custom_extensions:
+          - vendor_name: COMMON
+            data: '{"namespace": "menura", "version": 1, "access": {"mode": "roles", "roles": ["analyst"]}}'
+      - name: customers
+        source: gold.sales.customers
+        primary_key: [customer_id]
+        fields:
+          - name: customer_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: customer_id}]}
+          - name: email
+            expression: {dialects: [{dialect: ANSI_SQL, expression: email}]}
+            dimension: {is_time: false}
+          - name: region
+            expression: {dialects: [{dialect: ANSI_SQL, expression: region}]}
+            dimension: {is_time: false}
+        custom_extensions:
+          - vendor_name: COMMON
+            data: '{"namespace": "menura", "version": 1, "access": {"mode": "roles", "roles": ["analyst"]}}'
+      - name: products
+        source: gold.sales.products
+        primary_key: [product_id]
+        fields:
+          - name: product_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: product_id}]}
+          - name: category
+            expression: {dialects: [{dialect: ANSI_SQL, expression: category}]}
+            dimension: {is_time: false}
+        custom_extensions:
+          - vendor_name: COMMON
+            data: '{"namespace": "menura", "version": 1, "access": {"mode": "roles", "roles": ["analyst"]}}'
+      - name: stores
+        source: gold.sales.stores
+        primary_key: [store_id]
+        fields:
+          - name: store_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: store_id}]}
+          - name: city
+            expression: {dialects: [{dialect: ANSI_SQL, expression: city}]}
+            dimension: {is_time: false}
+        custom_extensions:
+          - vendor_name: COMMON
+            data: '{"namespace": "menura", "version": 1, "access": {"mode": "roles", "roles": ["analyst"]}}'
+    relationships:
+      - name: orders_to_customers
+        from: orders
+        to: customers
+        from_columns: [customer_id]
+        to_columns: [customer_id]
+      - name: orders_to_products
+        from: orders
+        to: products
+        from_columns: [product_id]
+        to_columns: [product_id]
+    metrics:
+      - name: total_amount
+        expression: {dialects: [{dialect: ANSI_SQL, expression: SUM(orders.amount)}]}
+      - name: order_count
+        expression: {dialects: [{dialect: ANSI_SQL, expression: COUNT(orders.order_id)}]}
+      - name: order_rows
+        expression: {dialects: [{dialect: ANSI_SQL, expression: COUNT(orders.every_row)}]}
+      - name: largest_amount
+        expression: {dialects: [{dialect: ANSI_SQL, expression: MAX(orders.amount)}]}
+      - name: customer_count
+        expression: {dialects: [{dialect: ANSI_SQL, expression: COUNT(customers.customer_id)}]}
+      - name: product_count
+        expression: {dialects: [{dialect: ANSI_SQL, expression: COUNT(products.product_id)}]}
+      - name: store_count
+        expression: {dialects: [{dialect: ANSI_SQL, expression: COUNT(stores.store_id)}]}

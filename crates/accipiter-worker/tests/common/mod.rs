@@ -192,25 +192,33 @@ pub fn text() -> serde_json::Value {
     serde_json::json!({"kind": "text"})
 }
 
-/// A live `duckdb` table of the publication.
-pub fn live_table(physical: &str, location: &Path) -> PublishedTable {
+/// A live `duckdb` table of the publication, whose `physical` is its `name` (EXD-4.1a).
+pub fn live_table(name: &str, location: &Path) -> PublishedTable {
     PublishedTable::live(
-        physical.to_owned(),
+        name.to_owned(),
         "duckdb".to_owned(),
         location.to_string_lossy().into_owned(),
     )
 }
 
+/// The `physical` Mergus gives the table `name`: `<name>__<8 hexadecimal digits>`, stored as one
+/// identifier with its dots (MG-REQ-1201.2, TST-3.5).
+pub fn physical(name: &str) -> String {
+    format!("{name}__4f6c20f8")
+}
+
 /// A `DuckLake` table of the publication, of the catalog `ducklake:<metadata>` pinned at
-/// `snapshot_id`, with its data in `data_path` when given; its `data_token` is `snapshot_id`.
+/// `snapshot_id`, with its data in `data_path` when given; its `data_token` is `snapshot_id`,
+/// and its `physical` is that of [`physical`].
 pub fn ducklake_table(
-    physical: &str,
+    name: &str,
     metadata: &Path,
     snapshot_id: u64,
     data_path: Option<&Path>,
 ) -> PublishedTable {
     let location = format!("ducklake:{}", metadata.to_string_lossy());
     PublishedTable {
+        physical: physical(name),
         pin: TablePin {
             kind: PinKind::DucklakeSnapshot,
             snapshot_id: Some(snapshot_id.to_string()),
@@ -222,7 +230,7 @@ pub fn ducklake_table(
             snapshot_id: snapshot_id.to_string(),
             data_path: data_path.map(|path| path.to_string_lossy().into_owned()),
         }),
-        ..PublishedTable::live(physical.to_owned(), "ducklake".to_owned(), location)
+        ..PublishedTable::live(name.to_owned(), "ducklake".to_owned(), location)
     }
 }
 

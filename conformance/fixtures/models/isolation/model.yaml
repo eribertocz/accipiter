@@ -13,6 +13,8 @@ semantic_model:
           - name: order_id
             expression: {dialects: [{dialect: ANSI_SQL, expression: 'order_id'}]}
           - name: region
+            label: Region
+            description: The region of the order
             expression: {dialects: [{dialect: ANSI_SQL, expression: 'region'}]}
           - name: amount
             expression: {dialects: [{dialect: ANSI_SQL, expression: 'amount'}]}
@@ -32,6 +34,7 @@ semantic_model:
             data: '{"namespace": "menura", "version": 1, "access": {"mode": "roles", "roles": ["stock_keeper"]}}'
     metrics:
       - name: total_amount
+        description: The sum of the order amounts
         expression: {dialects: [{dialect: ANSI_SQL, expression: 'SUM(orders.amount)'}]}
       - name: total_quantity
         expression: {dialects: [{dialect: ANSI_SQL, expression: 'SUM(stock.quantity)'}]}

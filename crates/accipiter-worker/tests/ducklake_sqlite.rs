@@ -37,8 +37,8 @@ impl Lake {
         };
         fs::create_dir_all(&lake.extensions).unwrap();
         let snapshot = lake.commit(
-            "CREATE TABLE lake.main.orders (id INTEGER, amount INTEGER); \
-             INSERT INTO lake.main.orders VALUES (1, 1), (2, 2);",
+            "CREATE TABLE lake.\"gold.main.orders__4f6c20f8\" (id INTEGER, amount INTEGER); \
+             INSERT INTO lake.\"gold.main.orders__4f6c20f8\" VALUES (1, 1), (2, 2);",
         );
         (lake, snapshot)
     }
@@ -100,7 +100,7 @@ fn exd_2_4_a_sqlite_catalog_is_read_at_the_snapshot_of_the_manifest_after_a_late
     let declaration = declaration("ducklake-sqlite-pinned", 1, 100);
     let (lake, first_snapshot) = Lake::create(&data_directory(&declaration));
     let later = lake.commit(
-        "INSERT INTO lake.main.orders VALUES (3, 30); DELETE FROM lake.main.orders WHERE id = 1;",
+        "INSERT INTO lake.\"gold.main.orders__4f6c20f8\" VALUES (3, 30); DELETE FROM lake.\"gold.main.orders__4f6c20f8\" WHERE id = 1;",
     );
     assert!(later > first_snapshot);
     let (pool, _) = pool_of(declaration);
@@ -128,14 +128,14 @@ fn exd_2_4_mergus_commits_to_a_sqlite_catalog_a_worker_holds_attached() {
     let (pool, _) = pool_of(declaration);
     let pinned = context(vec![lake.orders(first_snapshot, true)]);
     assert_eq!(total(&pool, &pinned), Ok(3));
-    let later = lake.commit("INSERT INTO lake.main.orders VALUES (3, 30);");
+    let later = lake.commit("INSERT INTO lake.\"gold.main.orders__4f6c20f8\" VALUES (3, 30);");
     assert!(later > first_snapshot, "the commit succeeds");
     assert_eq!(
         total(&pool, &pinned),
         Ok(3),
         "the next request still reads at its snapshot"
     );
-    let again = lake.commit("INSERT INTO lake.main.orders VALUES (4, 400);");
+    let again = lake.commit("INSERT INTO lake.\"gold.main.orders__4f6c20f8\" VALUES (4, 400);");
     assert!(again > later);
     assert_eq!(
         total(&pool, &context(vec![lake.orders(again, true)])),
@@ -167,7 +167,7 @@ fn exd_4_5_a_sqlite_catalog_whose_file_is_not_sqlite_is_an_engine_mismatch() {
         &metadata,
         None,
         &extensions,
-        "CREATE TABLE lake.main.orders (id INTEGER, amount INTEGER);",
+        "CREATE TABLE lake.\"gold.main.orders__4f6c20f8\" (id INTEGER, amount INTEGER);",
     )
     .unwrap();
     let (pool, _) = pool_of(declaration);

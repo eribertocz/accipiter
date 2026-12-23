@@ -5,7 +5,7 @@
 //! column, in the member `pii` of each manifest table (MG-REQ-1037). A field or a metric is
 //! personal when one entry `{source, column}` of its `physical_inputs`, as Menura's
 //! `dependencies` gives them (DEP-3.6, DEP-3.7), is a personal column of the manifest table whose
-//! `physical` is that `source` (AUD-4.5). Columns match after one pair of surrounding double
+//! `name` is that `source` (AUD-4.5). Columns match after one pair of surrounding double
 //! quotes is removed and ASCII letters are lower-cased (AUD-4.6). Whatever cannot be determined
 //! is personal (AUD-4.9). [`MarkTable`] recomputes the table when the active model or the
 //! adopted publication changes (AUD-4.10).
