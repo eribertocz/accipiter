@@ -6,6 +6,7 @@ mod detail;
 mod documents;
 mod facts;
 mod filters;
+mod versions;
 
 use std::sync::Arc;
 
@@ -13,7 +14,7 @@ pub(crate) use documents::security_context;
 
 use accipiter_ports::{
     AskedFilter, CompileDiagnostic, CompileFailure, CompileRequest, CompiledPlan, Compiler,
-    CompilerDocument, Explainer, PlanDetail, PlanDocument, PortFuture,
+    CompilerDocument, Explainer, PlanDetail, PlanDocument, PlanVersions, PortFuture,
 };
 use menura_core::{
     CompileErrorDocument, CompileOptions, CompileResult, CompiledPlanDocument, Diagnostic, Handle,
@@ -98,6 +99,18 @@ impl Compiler for SemanticCompiler {
             if let Some(model) = self.loaded.active_awaited(request.model, catalog).await {
                 model.inputs_awaited().await;
             }
+        })
+    }
+
+    fn versions<'a>(
+        &'a self,
+        request: &'a CompileRequest<'a>,
+        plan: &'a CompiledPlan,
+    ) -> PortFuture<'a, PlanVersions> {
+        Box::pin(async move {
+            let catalog = request.publication.catalog();
+            let model = self.loaded.active_awaited(request.model, catalog).await;
+            versions::plan_versions(plan, model).await
         })
     }
 

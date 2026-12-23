@@ -30,15 +30,15 @@ pub(in crate::query) async fn look_up(
     sharing: &Sharing,
     started: &Admitted,
 ) -> LookedUp {
-    let (Some(cache), PlanVersions::Known { summary_bases }) = (sharing.cache(), &started.versions)
+    let (Some(cache), PlanVersions::Known { relations }) = (sharing.cache(), &started.versions)
     else {
         return LookedUp::default();
     };
     let facts = &started.plan.facts;
     let publication = &started.publication;
-    let versions = summary_bases
+    let versions = relations
         .as_ref()
-        .and_then(|bases| versions(publication, &facts.tables_read, bases));
+        .and_then(|also| versions(publication, &facts.tables_read, also));
     let shareable = Shareable {
         key: ResultKey {
             partition: CachePartition {
@@ -63,15 +63,15 @@ pub(in crate::query) async fn look_up(
     }
 }
 
-/// The versions of the relations `read` and of the relations `bases` in `publication`; `None` when
+/// The versions of the relations `read` and of the relations `also` in `publication`; `None` when
 /// one of them is not a table of its manifest or is a live table.
 fn versions(
     publication: &AdoptedPublication,
     read: &BTreeSet<String>,
-    bases: &BTreeSet<String>,
+    also: &BTreeSet<String>,
 ) -> Option<DataVersions> {
     let manifest = publication.manifest()?;
-    let relations: BTreeSet<String> = read.union(bases).cloned().collect();
+    let relations: BTreeSet<String> = read.union(also).cloned().collect();
     let mut known = BTreeSet::new();
     let versions = manifest.tables_read(&relations).map(|table| {
         known.insert(table.physical.as_str());

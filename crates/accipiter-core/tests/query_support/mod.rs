@@ -212,7 +212,7 @@ impl Harness {
             publication_of(MANIFEST, vec![table("orders", "sales.orders", Some("t-1"))]);
         let harness = Self::with_publication(PublicationState::Adopted(publication));
         *harness.compiler.versions.lock().unwrap() = PlanVersions::Known {
-            summary_bases: Some(BTreeSet::new()),
+            relations: Some(BTreeSet::new()),
         };
         harness
     }

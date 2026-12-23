@@ -95,9 +95,10 @@ pub enum PlanVersions {
     Unknown,
     /// The key covers the versions of everything the plan reads.
     Known {
-        /// The relations, as the catalog names them, that the summaries the plan reads are
-        /// computed from; `None` when they cannot be known, and then the result is not stored.
-        summary_bases: Option<BTreeSet<String>>,
+        /// The relations, as the catalog names them, that the plan reads, and those that the
+        /// summaries among them are computed from; `None` when these cannot be known, and then
+        /// the result is not stored.
+        relations: Option<BTreeSet<String>>,
     },
 }
 

@@ -175,7 +175,7 @@ fn cch_2_4c_the_base_table_of_a_summary_is_in_the_list_of_versions() {
     let relation = |name: &str| BTreeSet::from([name.to_owned()]);
     *harness.compiler.tables_read.lock().unwrap() = Some(relation("sales.daily"));
     *harness.compiler.versions.lock().unwrap() = PlanVersions::Known {
-        summary_bases: Some(relation("sales.orders")),
+        relations: Some(relation("sales.orders")),
     };
     ask(&harness);
     assert_eq!(harness.cache.stored()[0].1, ["daily=t-9", "orders=t-1"]);
@@ -184,9 +184,7 @@ fn cch_2_4c_the_base_table_of_a_summary_is_in_the_list_of_versions() {
 #[test]
 fn cch_2_4c_a_result_whose_versions_cannot_be_known_is_not_stored() {
     let relation = |name: &str| Some(BTreeSet::from([name.to_owned()]));
-    let known = |bases| PlanVersions::Known {
-        summary_bases: bases,
-    };
+    let known = |relations| PlanVersions::Known { relations };
     for (read, versions) in [
         // The base of the summary is not known.
         (None, known(None)),
