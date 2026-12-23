@@ -71,23 +71,10 @@ impl QueryPath {
         origin: IpAddr,
         presented: PresentedToken,
     ) -> Result<Identity, AuthenticationFailure> {
-        let stage = self.time(&received.received, Stage::Identify);
-        let authenticated = self
-            .identity
-            .authenticate_exactly(&received.request_id(), origin, presented)
-            .await;
-        drop(stage);
-        match authenticated {
-            Ok(authenticated) => Ok(self.accepted(authenticated).await),
-            Err(refused) => {
-                let context = records::context(&received.received, None);
-                if !self.grouped(origin, &refused, &context).await {
-                    self.record_session(received, None, None, Cow::Borrowed(refused.code))
-                        .await;
-                }
-                Err(refused.failure)
-            }
-        }
+        self.identify_recorded(&received.received, origin, presented, |status| {
+            session_end(received, None, None, status)
+        })
+        .await
     }
 
     /// Checks that the caller holds one of the scopes of the session route, `accipiter:query`
