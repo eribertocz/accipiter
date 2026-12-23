@@ -188,6 +188,29 @@ The metrics `accipiter_cache_hits_total` and `accipiter_cache_misses_total` tell
 worth its memory, and `accipiter_cache_evictions_total` with the reason `space` whether it is too
 small (CCH-9).
 
+A publication that Mergus withdraws leaves the cache by itself: with each read of the pointer
+(`sessions.publication_poll_seconds`) a replica reads the publications withdrawn, and never again
+uses a result computed from the versions they introduced (CCH-6). For anything else, such as data
+corrected in place, an administrator with the scope `accipiter:admin` has two functions
+(CCH-7, CCH-10):
+
+- `GET /v1/admin/cache` says what the cache of the replica that answers holds, and the last purge
+  it knows.
+- `POST /v1/admin/cache/purge` purges everything, `{"range": "all"}`; a table,
+  `{"range": "table", "table": "sales"}`, with its name in the manifest; or what a publication
+  introduced, `{"range": "publication", "manifest_id": "…"}`. A table whose name the publication
+  in use does not have is purged too, and the answer says so with `"table_in_publication": false`:
+  check the name.
+
+A purge holds at once on the replica that answers, and on the others within
+`effective_everywhere_in_seconds` of the answer, twice the interval of the reads. Both functions
+are in the audit log. Each purge writes a small object under `cache-marks/` of the durable place,
+also with the cache off: never delete them, and keep them in the backups.
+
+A replica that cannot read the withdrawals or the purges for two intervals executes every question
+until it can: the cache never answers with what it cannot confirm (CCH-6.3a, CCH-7.4b). It warns
+in its log when that begins and says when it ends.
+
 ### Protecting the seals: a copy and time stamps
 
 Two optional sections make the seals of the audit log harder to rewrite unseen.
