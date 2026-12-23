@@ -13,12 +13,12 @@ use std::io::Read;
 
 use duckdb::Connection;
 
-use crate::ducklake::{MetadataFormat, metadata_file};
+use crate::ducklake::{MetadataFormat, metadata_file, pinned_snapshot};
 use crate::engine::literal;
 use crate::engine_error::classify_catalog_error;
 use crate::failure::ExecutionError;
 use crate::messages::QueryFailure;
-use accipiter_ports::PinKind;
+use accipiter_ports::{PinKind, PublishedTable};
 
 use crate::publication::{AttachedCatalog, AttachedDatabase, Publication};
 
@@ -66,37 +66,68 @@ pub fn attach_catalog(
 }
 
 /// Checks, reading only, that the data source `name` can be read in `publication`: it has at
-/// least one `live` `duckdb` table whose `physical` is its `name` (EXD-4.1a), and the file of each is a `DuckDB` database that can be read
-/// (EXD-4.1, EXD-4.9, EXD-4.10). A two-part table belongs to every source, since it is read from
-/// the database the plan's `data_source` names (EXD-4.11). The check of `accipiter check
-/// --connect` (ADM-2.4a): nothing is attached and nothing is written.
+/// least one table this version reads, and the file of each of its tables, that of the metadata
+/// for a `DuckLake` table, is a database of its format that can be read (EXD-4.1, EXD-4.1a,
+/// EXD-4.5, EXD-4.10). The check of `accipiter check --connect` (ADM-2.4a): nothing is attached
+/// and nothing is written.
+///
+/// `name` is the first part of the three-part names of its tables, or the `data_source` of the
+/// plans (EXD-4.11). A two-part table belongs to every source, since it is read from the
+/// database the plan's `data_source` names. When no table has `name` as its first part, it can
+/// only be that `data_source`, which the manifest does not relate to its tables: every `DuckLake`
+/// table is then checked, as Mergus names them with three parts under another name than its
+/// `data_source`.
 ///
 /// # Errors
 ///
 /// [`ExecutionError::SourceUnavailable`] when the source has no such table or a file cannot be
-/// read as a `DuckDB` database.
+/// read as a database of its format.
 pub fn check_source(publication: &Publication, name: &str) -> Result<(), ExecutionError> {
-    let locations: BTreeSet<&str> = publication
+    let is_first_part = publication
         .tables
         .iter()
-        .filter(|table| table.pin.kind == PinKind::Live && table.engine == "duckdb")
-        .filter(|table| table.physical == table.name)
-        .filter(
-            |table| match table.name.split('.').collect::<Vec<_>>().as_slice() {
-                [catalog, _, _] => *catalog == name,
-                [_, _] => true,
-                _ => false,
-            },
-        )
-        .map(|table| table.location.as_str())
+        .any(|table| first_of_three_parts(&table.name) == Some(name));
+    let files: BTreeSet<(&str, MetadataFormat)> = publication
+        .tables
+        .iter()
+        .filter_map(|table| Some((table, file_to_check(table)?)))
+        .filter(|(table, _)| match first_of_three_parts(&table.name) {
+            Some(first) if is_first_part => first == name,
+            Some(_) => table.pin.kind == PinKind::DucklakeSnapshot,
+            None => table.name.split('.').count() == 2,
+        })
+        .map(|(_, file)| file)
         .collect();
-    if locations.is_empty() {
+    if files.is_empty() {
         return Err(ExecutionError::SourceUnavailable);
     }
-    locations
+    files
         .into_iter()
-        .try_for_each(|location| check_engine(location, MetadataFormat::DuckDb))
+        .try_for_each(|(location, format)| check_engine(location, format))
         .map_err(|_| ExecutionError::SourceUnavailable)
+}
+
+/// The first part of `name` when it has three.
+fn first_of_three_parts(name: &str) -> Option<&str> {
+    match name.split('.').collect::<Vec<_>>().as_slice() {
+        [first, _, _] => Some(first),
+        _ => None,
+    }
+}
+
+/// The file `table` is read from, with its format, or `None` when this version cannot read the
+/// table (EXD-4.1a, EXD-4.5).
+fn file_to_check(table: &PublishedTable) -> Option<(&str, MetadataFormat)> {
+    match (table.pin.kind, table.engine.as_str()) {
+        (PinKind::Live, "duckdb") if table.physical == table.name => {
+            Some((table.location.as_str(), MetadataFormat::DuckDb))
+        }
+        (PinKind::DucklakeSnapshot, "ducklake") => {
+            pinned_snapshot(table).ok()?;
+            metadata_file(&table.location)
+        }
+        _ => None,
+    }
 }
 
 /// Checks that the file at `location` is a database of `format` before it is read

@@ -28,7 +28,7 @@ const REMOTE: &str = "://";
 const WHOLE_TABLE: &str = "*";
 
 /// The format of the metadata file of a `DuckLake` catalog (EXD-2.4).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum MetadataFormat {
     /// A `DuckDB` database file, `ducklake:<file>` (Mergus profile `local`).
     DuckDb,

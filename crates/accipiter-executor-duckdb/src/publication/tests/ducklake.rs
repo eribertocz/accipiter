@@ -2,6 +2,7 @@
 //! hand.
 
 use super::*;
+use crate::sources::check_source;
 
 /// A `DuckLake` table named `name`, stored as Mergus stores it.
 pub(super) fn ducklake_table(name: &str, location: &str) -> PublishedTable {
@@ -158,4 +159,48 @@ fn exd_4_13_an_encrypted_ducklake_table_needs_its_key_which_the_attach_does_not_
     assert_eq!(with(&Keys(None)), Err(ExecutionError::SourceUnavailable));
     let sources = serde_json::to_string(&with(&Keys(Some("k-7d1e"))).unwrap()).unwrap();
     assert!(!sources.contains("k-7d1e"), "{sources}");
+}
+
+#[test]
+fn adm_2_4a_a_ducklake_source_is_checked_by_the_metadata_file_of_its_catalog() {
+    let directory =
+        std::env::temp_dir().join(format!("accipiter-check-lake-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let file = |name: &str, bytes: &[u8]| {
+        let path = directory.join(name);
+        std::fs::write(&path, bytes).unwrap();
+        path.to_string_lossy().into_owned()
+    };
+    let gold = format!("ducklake:{}", file("gold.ducklake", b"01234567DUCK"));
+    let bronze = format!(
+        "ducklake:sqlite:{}",
+        file("bronze.sqlite", b"SQLite format 3\0")
+    );
+    let silver = format!(
+        "ducklake:sqlite:{}",
+        file("silver.sqlite", b"01234567DUCK5678")
+    );
+    let healthy = vec![
+        ducklake_table("gold.sales.orders", &gold),
+        ducklake_table("bronze.sales.orders", &bronze),
+    ];
+    let mut broken = healthy.clone();
+    broken.push(ducklake_table("silver.sales.orders", &silver));
+    let check = |tables: &[PublishedTable], name| check_source(&publication(tables.to_vec()), name);
+    let failed = Err(ExecutionError::SourceUnavailable);
+    for name in ["gold", "bronze", "ducklake:prod"] {
+        assert_eq!(check(&healthy, name), Ok(()), "{name}");
+    }
+    assert_eq!(
+        check(&broken, "gold"),
+        Ok(()),
+        "only the tables of the source"
+    );
+    assert_eq!(check(&broken, "silver"), failed, "another format");
+    assert_eq!(
+        check(&broken, "ducklake:prod"),
+        failed,
+        "the data_source reads every table"
+    );
+    let _ = std::fs::remove_dir_all(&directory);
 }
