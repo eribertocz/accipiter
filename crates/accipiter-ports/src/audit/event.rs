@@ -79,7 +79,8 @@ pub enum AuditEvent {
     },
 }
 
-/// The function that read the audit log: `asked.action` of its `audit_read` record (AUD-2.4).
+/// The function whose record is an `audit_read` one, and its `asked.action`: those that read the
+/// audit log (AUD-2.4), and the explanation of a question (DIS-8.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ReadAction {
     /// `searchAudit` (AUD-8.1a).
@@ -96,6 +97,8 @@ pub enum ReadAction {
     GetTechnicalReceipt,
     /// `compareReceipts`, by an auditor over a request of another identity (RCP-6.7a).
     CompareReceipts,
+    /// `explain`, whose answer names access rules (DIS-8.1).
+    Explain,
 }
 
 impl ReadAction {
@@ -110,6 +113,7 @@ impl ReadAction {
             Self::GetFullReceipt => "getFullReceipt",
             Self::GetTechnicalReceipt => "getTechnicalReceipt",
             Self::CompareReceipts => "compareReceipts",
+            Self::Explain => "explain",
         }
     }
 }
@@ -127,6 +131,9 @@ pub struct AuditRead {
     pub action: ReadAction,
     /// `asked.filter`: the filters and the range of the request, the cursor excluded.
     pub filter: Map<String, Value>,
+    /// The request to explain and the security context, which only the sealed part of the record
+    /// holds (DIS-8.1); `None` for a read of the audit log.
+    pub sealed: Option<SealedContent>,
 }
 
 /// The identity of the caller as the audit log keeps it (AUD-3.1).

@@ -12,6 +12,7 @@ use accipiter_contracts::discover::{
 };
 use accipiter_contracts::documents::catalog::{Catalog, CatalogContract, Described, Metric};
 use accipiter_contracts::{CatalogVersion, NonEmptyText};
+use accipiter_core::DiscoverComponents;
 use accipiter_ports::{
     CatalogKey, CatalogPage, CatalogPageRequest, CatalogRefusal, Catalogs, CompilerDocument,
     DescribeAnswer, DescribeFailure, DescribeRequest, DescribedModel, ModelDescriber,
@@ -76,23 +77,21 @@ pub struct TestCatalog {
     lookups: Arc<AtomicUsize>,
 }
 
-impl TestCatalog {
-    fn metric(&self) -> Metric {
-        Metric {
-            described: Described {
-                reference: text("ENERGY"),
-                id: None,
-                label: None,
-                description: None,
-                language: None,
-                ai_context: None,
-                business: None,
-            },
-            logical_type: None,
-            kind: None,
-            reachable_datasets: None,
-            additional: Map::new(),
-        }
+fn energy() -> Metric {
+    Metric {
+        described: Described {
+            reference: text("ENERGY"),
+            id: None,
+            label: None,
+            description: None,
+            language: None,
+            ai_context: None,
+            business: None,
+        },
+        logical_type: None,
+        kind: None,
+        reachable_datasets: None,
+        additional: Map::new(),
     }
 }
 
@@ -123,7 +122,7 @@ impl UserCatalog for TestCatalog {
             model: self.model.clone(),
             language,
             datasets: Vec::new(),
-            metrics: vec![self.metric()],
+            metrics: vec![energy()],
             next_cursor: None,
             additional: Map::new(),
         })))
@@ -143,7 +142,7 @@ impl UserCatalog for TestCatalog {
             model: self.model.clone(),
             language: text(languages.unwrap_or("und")),
             kind: body.kind,
-            element: Element::Metric(self.metric()),
+            element: Element::Metric(energy()),
         })
     }
 
@@ -220,5 +219,21 @@ impl Catalogs for TestCatalogs {
             change: ChangeKind::Changed,
             previous_reference: None,
         }])
+    }
+}
+
+/// The test implementations of what the discover functions read.
+#[derive(Default)]
+pub struct Discovered {
+    pub describer: Arc<TestDescriber>,
+    pub catalogs: Arc<TestCatalogs>,
+}
+
+impl Discovered {
+    pub fn components(&self) -> DiscoverComponents {
+        DiscoverComponents {
+            describer: self.describer.clone(),
+            catalogs: self.catalogs.clone(),
+        }
     }
 }

@@ -50,8 +50,7 @@ pub(crate) struct CatalogCall<'a> {
 /// The answer to `call`: what the function answers, 304 for a catalog the client already has,
 /// or the problem of the first check that fails.
 pub(crate) async fn answer(call: &CatalogCall<'_>) -> Response {
-    let received = call.received.received();
-    let asked = call.path.read_request(received, || asked(call));
+    let asked = asked(call);
     match call
         .path
         .catalog(call.received, call.identity, &asked)

@@ -22,7 +22,7 @@ use accipiter_ports::{
 };
 use serde_json::{Map, Value};
 
-use super::discover::{DiscoverAsked, DiscoverPin, DiscoverReceived};
+use super::discover::{DiscoverChecked, DiscoverPin, DiscoverReceived};
 use super::{QueryPath, failures};
 
 /// The components of the discover functions, and only of them.
@@ -61,6 +61,16 @@ pub struct CatalogAsked {
     pub body: Option<Map<String, Value>>,
 }
 
+impl CatalogAsked {
+    /// The ticket the function reads: none for the news (DIS-8.3a).
+    fn ticket_read(&self) -> Option<&SessionTicket> {
+        match self.operation {
+            CatalogOperation::Changes => None,
+            _ => self.ticket.as_ref(),
+        }
+    }
+}
+
 /// The answer of a function over the catalog.
 #[derive(Debug, Clone, PartialEq)]
 pub enum CatalogReply {
@@ -92,18 +102,20 @@ impl QueryPath {
         identity: &Identity,
         asked: &Result<CatalogAsked, DiscoverRejection>,
     ) -> Answered<CatalogReply> {
-        let request = asked.as_ref().ok();
-        let discover = DiscoverAsked {
-            rejected: asked.as_ref().err(),
-            ticket: request
-                .filter(|asked| asked.operation != CatalogOperation::Changes)
-                .and_then(|asked| asked.ticket.as_ref()),
-            body: request.and_then(|asked| asked.body.as_ref()),
-        };
         let request_id = received.request_id();
-        self.discover(received, identity, discover, async |pin| match request {
-            Some(asked) => self.catalog_reply(&pin, identity, asked, request_id).await,
-            None => Err(internal(request_id)),
+        let body = asked.as_ref().ok().and_then(|asked| asked.body.as_ref());
+        let check = || match asked {
+            Ok(asked) => Ok(DiscoverChecked {
+                ticket: asked.ticket_read().cloned(),
+                request: asked,
+            }),
+            Err(rejection) => {
+                let error = rejection.error(request_id);
+                Err(Box::new(failures::document(error, request_id)))
+            }
+        };
+        self.discover(received, identity, body, check, async |pin, asked| {
+            self.catalog_reply(&pin, identity, asked, request_id).await
         })
         .await
     }
@@ -147,14 +159,14 @@ impl QueryPath {
     ) -> Answered<Arc<dyn UserCatalog>> {
         let catalogs = &self.components.discover.catalogs;
         let key = CatalogKey {
-            version: pin.model.version(),
+            version: pin.active()?.version(),
             catalog: pin.adopted()?.catalog(),
             identity,
         };
         if let Some(kept) = catalogs.kept(&key) {
             return Ok(kept);
         }
-        let model = DescribedModel::Read(&pin.model);
+        let model = DescribedModel::Read(pin.active()?);
         let description = self.described(model, pin, identity, request_id).await?;
         catalogs
             .keep(&key, &description)
@@ -199,9 +211,9 @@ impl QueryPath {
         identity: &Identity,
         request_id: RequestId,
     ) -> Answered<ChangesAnswer> {
-        let model = DescribedModel::Read(&pin.model);
+        let model = DescribedModel::Read(pin.active()?);
         let current = self.described(model, pin, identity, request_id).await?;
-        let model = version_text(pin.model.version(), request_id)?;
+        let model = version_text(pin.active()?.version(), request_id)?;
         let Some((version, previous)) = self.previous(pin, identity, request_id).await? else {
             return Ok(ChangesAnswer {
                 model,
@@ -227,7 +239,7 @@ impl QueryPath {
         identity: &Identity,
         request_id: RequestId,
     ) -> Answered<Option<(&'a ModelVersion, ModelDescription)>> {
-        let Some(version) = pin.model.previous() else {
+        let Some(version) = pin.active()?.previous() else {
             return Ok(None);
         };
         match self

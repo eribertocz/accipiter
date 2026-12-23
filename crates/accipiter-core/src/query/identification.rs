@@ -141,16 +141,28 @@ impl QueryPath {
         identity: &Identity,
         scopes: &[Scope],
     ) -> Result<(), ScopeInsufficient> {
-        self.require_scopes_recorded(received, identity, scopes, |status| {
+        let stage = self.time(received, Stage::Identify);
+        let checked = self
+            .identity
+            .require_scopes(&received.request_id, identity, scopes);
+        drop(stage);
+        if let Err(refused) = checked {
+            let code = Cow::Borrowed(refused.code());
             let context = records::context(received, Some(identity));
-            records::rejection(received, context, status, Vec::new())
-        })
-        .await
+            let event = records::rejection(received, context, Status::Error { code }, Vec::new());
+            self.record_quietly(&event).await;
+        }
+        checked
     }
 
-    /// The check of the scopes of any function whose rejection is one `request` end record,
-    /// which `record` writes from its status (AUD-2.2).
-    pub(super) async fn require_scopes_recorded(
+    /// Checks that `identity` holds one of `scopes`, which all pass when there are none, for a
+    /// function whose rejection is one `request` end record, which `record` writes from its
+    /// status (AUD-2.2).
+    ///
+    /// # Errors
+    ///
+    /// [`ScopeInsufficient`] naming the first of `scopes`.
+    pub(super) async fn require_one_scope(
         &self,
         received: &Received,
         identity: &Identity,
@@ -158,9 +170,14 @@ impl QueryPath {
         record: impl FnOnce(Status) -> AuditEvent,
     ) -> Result<(), ScopeInsufficient> {
         let stage = self.time(received, Stage::Identify);
+        let holds = |scope: &Scope| identity.require_scope(*scope).is_ok();
+        if scopes.iter().any(holds) {
+            return Ok(());
+        }
+        let first = scopes.get(..1).unwrap_or_default();
         let checked = self
             .identity
-            .require_scopes(&received.request_id, identity, scopes);
+            .require_scopes(&received.request_id, identity, first);
         drop(stage);
         if let Err(refused) = checked {
             let code = Cow::Borrowed(refused.code());

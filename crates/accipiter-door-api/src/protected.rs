@@ -9,8 +9,8 @@ use accipiter_contracts::common::Door as DoorName;
 use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_contracts::failure::AccipiterError;
 use accipiter_core::{
-    AdminReceived, AuthenticationFailure, DiscoverReceived, Identity, PresentedToken, QueryPath,
-    Received, RequestId, RequestPath, Scope, SessionReceived,
+    AdminReceived, AuthenticationFailure, DiscoverFunction, DiscoverReceived, Identity,
+    PresentedToken, QueryPath, Received, RequestId, RequestPath, Scope, SessionReceived,
 };
 use axum::http::header::ALLOW;
 use axum::http::{HeaderMap, HeaderValue};
@@ -103,8 +103,11 @@ impl<'a> Caller<'a> {
             ),
             (Some(function), Some(route)) if function.is_discover() => Self::Discover(
                 door.query,
-                door.query
-                    .received_discover(request_id, DoorName::Api, route.operation()),
+                door.query.received_discover(
+                    request_id,
+                    DoorName::Api,
+                    DiscoverFunction::new(route.operation()),
+                ),
             ),
             _ => Self::Other(door.path),
         }
@@ -160,7 +163,7 @@ impl<'a> Caller<'a> {
             Self::Discover(query, received) => {
                 if let Ok(document) = AccipiterError::new(code, request_id).document() {
                     query
-                        .record_discover_rejected(received, identity, &document)
+                        .record_discover_rejected(received, Some(identity), &document)
                         .await;
                 }
             }
@@ -264,6 +267,7 @@ async fn serve(
     identity: &Identity,
     route: Route,
 ) -> Response {
+    let (path, request_id) = (request.path, request.request_id);
     match (ServedFunction::of(route), caller) {
         (Some(ServedFunction::Query), Caller::Query(query, received)) => {
             let call = crate::query::QueryCall {
@@ -276,20 +280,18 @@ async fn serve(
             crate::query::answer(&call).await
         }
         (Some(ServedFunction::RequestStatus), _) => {
-            crate::request_status::status(door.query, identity, request.path, request.request_id)
-                .await
+            crate::request_status::status(door.query, identity, path, request_id).await
         }
         (Some(ServedFunction::CancelRequest), _) => {
-            crate::request_status::cancel(door.query, identity, request.path, request.request_id)
-                .await
+            crate::request_status::cancel(door.query, identity, path, request_id).await
         }
         (Some(ServedFunction::Receipt), _) => {
-            crate::receipt::answer(door.query, identity, request.path, request.request_id).await
+            crate::receipt::answer(door.query, identity, path, request_id).await
         }
         (Some(ServedFunction::Description), _) => crate::description::answer(),
         (Some(ServedFunction::VerifyReceipt), _) => {
             let body = request.body.bytes();
-            crate::receipt_verification::answer(door.query, body, request.request_id).await
+            crate::receipt_verification::answer(door.query, body, request_id).await
         }
         (Some(function), Caller::Session(query, received)) => {
             let call = crate::sessions::SessionCall {
@@ -306,22 +308,33 @@ async fn serve(
             crate::admin_models::answer(query, received, identity, function, request.body).await
         }
         (Some(function), Caller::Discover(query, received)) => {
-            let call = crate::catalog::CatalogCall {
-                path: query,
-                received,
-                identity,
-                function,
-                headers: request.headers,
-                query: request.query,
-                body: request.body,
-            };
-            crate::catalog::answer(&call).await
+            discover(query, received, request, identity, function).await
         }
         (Some(function), _) if function.is_audit_read() || function.is_receipt_level() => {
             read_recorded(door, request, identity, function).await
         }
-        _ => not_yet_available(route, door.running, request.request_id),
+        _ => not_yet_available(route, door.running, request_id),
     }
+}
+
+/// The answer of a function over the catalog of a user (DIS-2, DIS-3, DIS-8.2).
+async fn discover(
+    path: &QueryPath,
+    received: &DiscoverReceived,
+    request: &ProtectedRequest<'_>,
+    identity: &Identity,
+    function: ServedFunction,
+) -> Response {
+    let call = crate::catalog::CatalogCall {
+        path,
+        received,
+        identity,
+        function,
+        headers: request.headers,
+        query: request.query,
+        body: request.body,
+    };
+    crate::catalog::answer(&call).await
 }
 
 /// The answer of a function whose read is recorded before it is delivered: a read of the audit

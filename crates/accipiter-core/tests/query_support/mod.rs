@@ -27,9 +27,8 @@ use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_contracts::documents::request::Request;
 use accipiter_contracts::stage_one::{RequestSizeLimit, check_request};
 use accipiter_core::{
-    AccessToken, Components, DataComponents, DiscoverComponents, EventSink, IdentityRecord,
-    PresentedToken, QueryPath, Received, RequestPath, ResultItem, ResultStream, SeededRandomness,
-    TestClock,
+    AccessToken, Components, DataComponents, EventSink, IdentityRecord, PresentedToken, QueryPath,
+    Received, RequestPath, ResultItem, ResultStream, SeededRandomness, TestClock,
 };
 use accipiter_ports::{
     ActiveModel, ActiveModelState, AdoptedPublication, AuditEvent, CatalogDocuments,
@@ -42,7 +41,7 @@ use arrow::datatypes::{DataType, Field, Schema};
 use std::sync::Mutex;
 use tokio::runtime::Runtime;
 
-pub use catalog::{TestCatalogs, TestDescriber, description};
+pub use catalog::{Discovered, TestCatalogs, TestDescriber, description};
 pub use doubles::{
     Behavior, KEY_SET, PLAN_DOCUMENT, TestAudit, TestCompiler, TestExecutor, TestKept, TestLimits,
     TestModels, TestReceipts, TestStatuses, TestValidator,
@@ -116,8 +115,7 @@ pub struct Harness {
     pub sessions: Arc<TestSessions>,
     pub publication: Arc<TestPublication>,
     pub regeneration: Regenerated,
-    pub describer: Arc<TestDescriber>,
-    pub catalogs: Arc<TestCatalogs>,
+    pub discover: Discovered,
     pub probes: Vec<Arc<TestProbe>>,
     pub runtime: Runtime,
 }
@@ -198,24 +196,22 @@ impl Harness {
     }
 
     pub fn with_publication(publication: PublicationState) -> Self {
+        let publication = Arc::new(TestPublication::new(publication));
         Self::wired(publication, Arc::new(TestStatuses::default()))
     }
 
     /// A replica whose statuses are `statuses`, which other replicas may share (OPS-1.3).
     pub fn with_statuses(statuses: Arc<TestStatuses>) -> Self {
-        Self::wired(PublicationState::Adopted(publication()), statuses)
+        let publication = PublicationState::Adopted(publication());
+        Self::wired(Arc::new(TestPublication::new(publication)), statuses)
     }
 
-    fn wired(publication: PublicationState, statuses: Arc<TestStatuses>) -> Self {
+    fn wired(publication: Arc<TestPublication>, statuses: Arc<TestStatuses>) -> Self {
         let clock = Arc::new(TestClock::new(received_at()));
-        let audit = Arc::new(TestAudit::default());
-        let limits = Arc::new(TestLimits::default());
+        let (audit, limits) = <(Arc<TestAudit>, Arc<TestLimits>)>::default();
         let (models, registry, executor, reader) = doubles(&audit);
         let (compiler, receipts, kept, sessions) = parts();
-        let publication = Arc::new(TestPublication::new(publication));
-        let regeneration = Regenerated::default();
-        let describer = Arc::new(TestDescriber::default());
-        let catalogs = Arc::new(TestCatalogs::default());
+        let (regeneration, discover) = <(Regenerated, Discovered)>::default();
         let probes: Vec<Arc<TestProbe>> = (0..4).map(|_| Arc::new(TestProbe::default())).collect();
         let path = QueryPath::new(
             Arc::new(first_stages(clock.clone())),
@@ -234,10 +230,7 @@ impl Harness {
                 regeneration: regeneration.components(),
                 statuses: statuses.clone(),
                 sessions: sessions.clone(),
-                discover: DiscoverComponents {
-                    describer: describer.clone(),
-                    catalogs: catalogs.clone(),
-                },
+                discover: discover.components(),
                 business_time_zone: BUSINESS_TIME_ZONE.to_owned(),
                 audit_retention_days: std::num::NonZeroU32::new(1825).unwrap(),
                 readiness: probes.iter().map(|probe| probe.clone() as _).collect(),
@@ -259,8 +252,7 @@ impl Harness {
             sessions,
             publication,
             regeneration,
-            describer,
-            catalogs,
+            discover,
             probes,
             runtime: runtime(),
         }

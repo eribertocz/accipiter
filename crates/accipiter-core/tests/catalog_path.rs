@@ -18,7 +18,7 @@ use accipiter_contracts::stage_one::RequestSizeLimit;
 use accipiter_contracts::{Nullable, SessionTicket};
 use accipiter_core::{
     CatalogAsked, CatalogOperation, CatalogPage, CatalogPageRequest, CatalogReply, CatalogView,
-    DiscoverReceived, KnownVersions, PageLimit, QueryPath,
+    DiscoverFunction, DiscoverReceived, KnownVersions, PageLimit, QueryPath,
 };
 use accipiter_ports::{
     ActiveModelState, AuditEvent, CompileDiagnostic, CompileFailure, DescribeAnswer,
@@ -32,7 +32,7 @@ type Asked = Result<CatalogAsked, DiscoverRejection>;
 
 fn received(path: &QueryPath) -> DiscoverReceived {
     let request_id = path.receive(Door::Api, Purpose::Query).unwrap().request_id;
-    path.received_discover(request_id, Door::Api, "getCatalog")
+    path.received_discover(request_id, Door::Api, DiscoverFunction::new("getCatalog"))
 }
 
 fn asked(operation: CatalogOperation) -> CatalogAsked {
@@ -122,7 +122,7 @@ fn with_previous() -> Harness {
 
 // Covers: behavior/discover/catalog.md#20
 #[test]
-fn dis_1_7a_an_answer_with_content_and_one_without_have_one_end_record_each() {
+fn dis_1_7_dis_1_7a_an_answer_with_content_and_one_without_have_one_end_record_each() {
     let harness = Harness::new();
     let CatalogReply::Page(CatalogPage::Page(first)) = reply(&harness, asked(first_page())) else {
         panic!("the first answer has content");
@@ -175,8 +175,8 @@ fn dis_2_5_a_catalog_is_described_once_and_then_kept() {
     let first = reply(&harness, asked(first_page()));
     assert_eq!(reply(&harness, asked(first_page())), first);
     reply(&harness, element("ENERGY"));
-    assert_eq!(harness.describer.calls(), [('a', false)]);
-    assert_eq!(harness.catalogs.made.load(Ordering::SeqCst), 1);
+    assert_eq!(harness.discover.describer.calls(), [('a', false)]);
+    assert_eq!(harness.discover.catalogs.made.load(Ordering::SeqCst), 1);
 }
 
 // Covers: behavior/discover/catalog.md#8
@@ -222,6 +222,14 @@ fn dis_10_2_the_languages_reach_every_function() {
     }
 }
 
+/// It is a help and no guarantee: nothing is compiled for it, so it says nothing of a request.
+#[test]
+fn dis_3_4_what_combines_compiles_nothing() {
+    let harness = Harness::new();
+    reply(&harness, combinable(&["ENERGY"]));
+    assert!(harness.compiler.seen.lock().unwrap().is_empty());
+}
+
 /// Each request fails a check and every later one; the first answers.
 #[test]
 fn dis_3_1c_the_first_check_that_fails_answers() {
@@ -241,7 +249,7 @@ fn dis_3_1c_the_first_check_that_fails_answers() {
     assert_eq!(refusal(&harness, &cursor).0, "ACC_REC_NO_ACTIVE_MODEL");
     *harness.models.0.lock().unwrap() = ActiveModelState::Active(model('a'));
     assert_eq!(refusal(&harness, &cursor).0, "ACC_REC_NO_DATA_PUBLICATION");
-    assert_eq!(harness.describer.calls(), []);
+    assert_eq!(harness.discover.describer.calls(), []);
     harness.publication.adopt(query_support::publication());
     assert_eq!(refusal(&harness, &cursor).0, "ACC_DIS_CURSOR_INVALID");
     let released = harness.limits.released.load(Ordering::SeqCst);
@@ -250,6 +258,23 @@ fn dis_3_1c_the_first_check_that_fails_answers() {
         released + refused,
         harness.limits.admitted.load(Ordering::SeqCst)
     );
+}
+
+// Covers: behavior/discover/catalog.md#22
+#[test]
+fn dis_1_8_the_request_over_the_limit_per_minute_is_refused() {
+    let harness = Harness::new();
+    assert!(ask(&harness, &Ok(asked(first_page()))).is_ok());
+    let rate = LimitRejection::Rate {
+        retry_after_seconds: 3,
+    };
+    *harness.limits.refusal.lock().unwrap() = Some(rate);
+    let described = harness.discover.describer.calls().len();
+    assert_eq!(
+        refusal(&harness, &Ok(asked(first_page()))).0,
+        "ACC_LIM_RATE"
+    );
+    assert_eq!(harness.discover.describer.calls().len(), described);
 }
 
 #[test]
@@ -296,7 +321,7 @@ fn dis_1_8_without_an_adopted_publication_no_function_answers() {
             let refused = refusal(&harness, &Ok(asked));
             assert_eq!(refused.0, "ACC_REC_NO_DATA_PUBLICATION");
         }
-        assert_eq!(harness.describer.calls(), []);
+        assert_eq!(harness.discover.describer.calls(), []);
     }
 }
 
@@ -315,9 +340,9 @@ fn dis_1_3a_an_unauthorized_reference_and_a_nonexistent_one_are_the_same() {
         let mut end = ends(&harness).remove(0);
         assert!(end.sealed.take().is_some());
         let calls = (
-            harness.describer.calls(),
-            harness.catalogs.made.load(Ordering::SeqCst),
-            harness.catalogs.lookups.load(Ordering::SeqCst),
+            harness.discover.describer.calls(),
+            harness.discover.catalogs.made.load(Ordering::SeqCst),
+            harness.discover.catalogs.lookups.load(Ordering::SeqCst),
             harness.limits.admitted.load(Ordering::SeqCst),
         );
         (answer, format!("{end:?}"), calls)
@@ -356,11 +381,11 @@ fn not_admitted() -> DescribeFailure {
 #[test]
 fn dis_1_8_a_context_not_admitted_answers_what_a_query_gets() {
     let harness = Harness::new();
-    harness.describer.answer('a', Err(not_admitted()));
+    harness.discover.describer.answer('a', Err(not_admitted()));
     let document = ask(&harness, &Ok(asked(first_page()))).unwrap_err();
     assert_eq!(document.code.as_str(), "RSEC-01");
     assert_eq!(document.diagnostics.unwrap().len(), 1);
-    assert_eq!(harness.catalogs.made.load(Ordering::SeqCst), 0);
+    assert_eq!(harness.discover.catalogs.made.load(Ordering::SeqCst), 0);
     for (answer, code) in [
         (Ok(DescribeAnswer::Unreadable), ErrorCode::Internal),
         (
@@ -374,7 +399,7 @@ fn dis_1_8_a_context_not_admitted_answers_what_a_query_gets() {
             ModelRegistryError::Storage(StoreError::Unavailable).code(),
         ),
     ] {
-        harness.describer.answer('a', answer);
+        harness.discover.describer.answer('a', answer);
         assert_eq!(refusal(&harness, &Ok(asked(first_page()))).0, code.text());
     }
 }
@@ -397,7 +422,7 @@ fn news(harness: &Harness, asked: CatalogAsked) -> (String, Nullable<String>, us
 }
 
 #[test]
-fn dis_8_3a_the_active_model_is_compared_with_the_one_before_it_whatever_the_session() {
+fn dis_8_2_dis_8_3a_the_active_model_is_compared_with_the_one_before_it_whatever_the_session() {
     let harness = with_previous();
     let ticket = SessionTicket::try_from("ticket".to_owned()).unwrap();
     let in_session = CatalogAsked {
@@ -406,8 +431,11 @@ fn dis_8_3a_the_active_model_is_compared_with_the_one_before_it_whatever_the_ses
     };
     let expected = ("c".repeat(64), Nullable::Value("a".repeat(64)), 1);
     assert_eq!(news(&harness, in_session), expected);
-    assert_eq!(harness.describer.calls(), [('c', false), ('a', true)]);
-    let compared = harness.catalogs.compared.lock().unwrap().clone();
+    assert_eq!(
+        harness.discover.describer.calls(),
+        [('c', false), ('a', true)]
+    );
+    let compared = harness.discover.catalogs.compared.lock().unwrap().clone();
     assert_eq!(compared, [("a".to_owned(), "c".to_owned())]);
     assert!(harness.sessions.pins.lock().unwrap().is_empty());
 }
@@ -420,12 +448,12 @@ fn dis_8_3b_without_a_previous_model_that_can_be_read_there_are_no_changes() {
     assert_eq!(news(&Harness::new(), changes()), nothing("a"));
     let harness = with_previous();
     for answer in [Ok(DescribeAnswer::Unreadable), Err(not_admitted())] {
-        harness.describer.answer('a', answer);
+        harness.discover.describer.answer('a', answer);
         assert_eq!(news(&harness, changes()), nothing("c"));
     }
     let unavailable =
         DescribeFailure::Registry(ModelRegistryError::Storage(StoreError::Unavailable));
-    harness.describer.answer('a', Err(unavailable));
+    harness.discover.describer.answer('a', Err(unavailable));
     let refused = refusal(&harness, &Ok(changes()));
     assert_eq!(
         refused.0,
@@ -433,7 +461,7 @@ fn dis_8_3b_without_a_previous_model_that_can_be_read_there_are_no_changes() {
             .code()
             .text()
     );
-    harness.describer.answer('c', Err(not_admitted()));
+    harness.discover.describer.answer('c', Err(not_admitted()));
     assert_eq!(refusal(&harness, &Ok(changes())).0, "RSEC-01");
 }
 
