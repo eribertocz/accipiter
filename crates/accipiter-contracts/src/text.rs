@@ -213,6 +213,15 @@ constrained_string!(
 );
 debug_hides_text!(SessionTicket);
 
+impl SessionTicket {
+    /// What stands for a value that was presented as a ticket and is not one, not even as text:
+    /// it is refused like any other malformed ticket, and never read as no ticket (API-2.3a).
+    #[must_use]
+    pub fn unreadable() -> Self {
+        Self(".".to_owned())
+    }
+}
+
 constrained_string!(
     /// A signed receipt, as a JWS (`minLength: 1`). `Debug` hides it.
     SignedReceipt,
