@@ -191,6 +191,9 @@ pub struct RequestContext {
     pub identity: Option<RecordedIdentity>,
     /// The session, if the request belongs to one.
     pub session_id: Option<Uuid>,
+    /// `asked.action` of the start and end records of a query that a discover function runs: the
+    /// `operationId` of that function (DIS-1.7a); `None` for the query of a client.
+    pub action: Option<&'static str>,
 }
 
 /// What the request pinned (AUD-3.1).

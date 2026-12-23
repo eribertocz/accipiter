@@ -1,4 +1,4 @@
-//! The error codes that 0.1.0 to 0.6.0 emit (ERR-1.1, `spec/reference/error-codes.md`).
+//! The error codes that 0.1.0 to 0.7.0 emit (ERR-1.1, `spec/reference/error-codes.md`).
 //!
 //! Six types keep the codes apart (ENG-3.8):
 //!
@@ -194,6 +194,10 @@ client_codes! {
         "The active model is not compatible with the requested data publication.";
     SesPinnedStateGone => "ACC_SES_PINNED_STATE_GONE", Gone,
         "What the session pinned is no longer available. Open a new session.";
+    DisNotFound => "ACC_DIS_NOT_FOUND", NotFound,
+        "The element does not exist.";
+    DisRequestInvalid => "ACC_DIS_REQUEST_INVALID", InvalidRequest,
+        "The discover request is invalid.";
 }
 
 impl ErrorCode {

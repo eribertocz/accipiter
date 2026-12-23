@@ -8,6 +8,7 @@
 )]
 
 mod compiler;
+mod discover;
 mod doubles;
 mod history;
 mod kept;
@@ -40,6 +41,7 @@ use arrow::datatypes::{DataType, Field, Schema};
 use std::sync::Mutex;
 use tokio::runtime::Runtime;
 
+pub use discover::{DESCRIPTION, TestDiscover, VALUES_MAX};
 pub use doubles::{
     Behavior, KEY_SET, PLAN_DOCUMENT, TestAudit, TestCompiler, TestExecutor, TestKept, TestLimits,
     TestModels, TestReceipts, TestStatuses, TestValidator,
@@ -104,6 +106,7 @@ pub struct Harness {
     pub models: Arc<TestModels>,
     pub registry: Arc<TestRegistry>,
     pub compiler: Arc<TestCompiler>,
+    pub discover: Arc<TestDiscover>,
     pub executor: Arc<TestExecutor>,
     pub receipts: Arc<TestReceipts>,
     pub audit: Arc<TestAudit>,
@@ -209,6 +212,7 @@ impl Harness {
         let (compiler, receipts, kept, sessions) = parts();
         let publication = Arc::new(TestPublication::new(publication));
         let regeneration = Regenerated::default();
+        let discover = Arc::new(TestDiscover::default());
         let probes: Vec<Arc<TestProbe>> = (0..4).map(|_| Arc::new(TestProbe::default())).collect();
         let path = QueryPath::new(
             Arc::new(first_stages(clock.clone())),
@@ -229,6 +233,7 @@ impl Harness {
                 sessions: sessions.clone(),
                 business_time_zone: BUSINESS_TIME_ZONE.to_owned(),
                 audit_retention_days: std::num::NonZeroU32::new(1825).unwrap(),
+                discover: discover.components(),
                 readiness: probes.iter().map(|probe| probe.clone() as _).collect(),
             },
         );
@@ -239,6 +244,7 @@ impl Harness {
             models,
             registry,
             compiler,
+            discover,
             executor,
             receipts,
             audit,

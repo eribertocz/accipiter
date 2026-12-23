@@ -27,6 +27,11 @@ impl SemanticDescriber {
         Self { versions, loaded }
     }
 
+    /// The models already loaded.
+    pub(crate) fn loaded(&self) -> &LoadedModels {
+        &self.loaded
+    }
+
     /// The model of `request`, loaded; `None` for one that the registry does not hold whole or
     /// that Menura does not load. A description reads no catalog state (Menura DSC-3.5), so the
     /// handle has none.

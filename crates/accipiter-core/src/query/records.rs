@@ -23,6 +23,7 @@ pub(super) fn context(received: &Received, identity: Option<&Identity>) -> Reque
         }),
         identity: identity.map(RecordedIdentity::from),
         session_id: None,
+        action: received.action,
     }
 }
 

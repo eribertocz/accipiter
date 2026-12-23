@@ -47,6 +47,24 @@ pub enum RequestForm {
     Sql(NonEmptyText),
 }
 
+impl Request {
+    /// The request Accipiter itself writes to ask `form`, with no other member.
+    #[must_use]
+    pub fn asking(form: RequestForm) -> Self {
+        Self {
+            contract: RequestContract,
+            contract_version: ContractVersion::fixed(<Self as Contract>::VERSION),
+            form,
+            time_zone: None,
+            reference_time: None,
+            session: None,
+            result_format: None,
+            idempotency_key: None,
+            allow_background: None,
+        }
+    }
+}
+
 impl Contract for Request {
     const NAME: &'static str = RequestContract::TEXT;
     const VERSION: &'static str = "1.0.0";

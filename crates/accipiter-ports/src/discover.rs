@@ -6,7 +6,7 @@ use std::fmt;
 
 use accipiter_contracts::documents::request::RequestForm;
 
-use crate::{PublicationManifest, UtcTimestamp};
+use crate::{ActiveModel, CatalogDocuments, PublicationManifest, UtcTimestamp};
 
 /// The keys of `[discover]`, each within its range (DIS-1.9).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,6 +99,18 @@ pub struct DatasetSources {
     /// The physical relations: its own, those of its summaries and those its row visibility
     /// reads.
     pub sources: Vec<String>,
+}
+
+/// Reads the relations of every dataset of a model (DIS-6.5). They do not depend on who asks, so
+/// they are used only inside Accipiter: an answer never names them.
+pub trait ModelSources: Send + Sync {
+    /// The relations of the datasets of `model`, read against the schema of `catalog`; `None`
+    /// when the model cannot be read, an unexpected failure (ERR-1.9).
+    fn sources(
+        &self,
+        model: &ActiveModel,
+        catalog: &CatalogDocuments,
+    ) -> Option<Vec<DatasetSources>>;
 }
 
 /// The status of a dataset in the answer of freshness (DIS-6.1a, DIS-6.4).

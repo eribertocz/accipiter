@@ -21,14 +21,14 @@ use accipiter_ports::{
 };
 use serde_json::{Map, Value};
 
-use super::admission::Refusal;
+use super::refusal::Refusal;
 use super::{QueryPath, Received, Stage, failures, pinning, records};
 use crate::{AuthenticationFailure, PresentedToken};
 
 /// A request to a discover function, as a door received it (DIS-1.7a).
 #[derive(Debug, Clone)]
 pub struct DiscoverReceived {
-    received: Received,
+    pub(super) received: Received,
     action: &'static str,
 }
 
@@ -86,10 +86,9 @@ impl QueryPath {
         door: Door,
         action: &'static str,
     ) -> DiscoverReceived {
-        DiscoverReceived {
-            received: self.received(request_id, door, Purpose::Discover),
-            action,
-        }
+        let mut received = self.received(request_id, door, Purpose::Discover);
+        received.action = Some(action);
+        DiscoverReceived { received, action }
     }
 
     /// Authenticates the caller of `received` (stage 2). A rejection is the one end record of
@@ -221,7 +220,11 @@ impl QueryPath {
 
     /// Records the refusal of the request of `record` with its exact code, or counts it in the
     /// record of its origin and minute (AUD-2.2, AUD-2.3), and gives its error document.
-    async fn refuse_discover(&self, record: Record<'_>, refusal: Refusal) -> Box<ErrorDocument> {
+    pub(super) async fn refuse_discover(
+        &self,
+        record: Record<'_>,
+        refusal: Refusal,
+    ) -> Box<ErrorDocument> {
         if !self
             .refusal_grouped(record.received, &refusal.document, &record.end.context)
             .await
@@ -234,13 +237,13 @@ impl QueryPath {
 
 /// The one record of a request, as it is known so far, and the request, whose times it takes
 /// when it is written.
-struct Record<'a> {
-    end: Box<DiscoverEnd>,
+pub(super) struct Record<'a> {
+    pub(super) end: Box<DiscoverEnd>,
     received: &'a Received,
 }
 
 impl<'a> Record<'a> {
-    fn new(received: &'a DiscoverReceived, identity: Option<&Identity>) -> Self {
+    pub(super) fn new(received: &'a DiscoverReceived, identity: Option<&Identity>) -> Self {
         let end = DiscoverEnd {
             context: records::context(&received.received, identity),
             action: received.action,
@@ -256,7 +259,7 @@ impl<'a> Record<'a> {
     }
 
     /// Takes the body of the request and the security context of `identity` (AUD-3.2).
-    fn seal(&mut self, body: Option<&Map<String, Value>>, identity: &Identity) {
+    pub(super) fn seal(&mut self, body: Option<&Map<String, Value>>, identity: &Identity) {
         self.end.sealed =
             body.map(|body| SealedContent::of_body(body.clone(), SecurityContext::of(identity)));
     }

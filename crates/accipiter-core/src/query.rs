@@ -23,28 +23,36 @@
 //! [`QueryPath::technical_receipt`]), regenerated from the sealed request and recorded before they
 //! are delivered (RCP-5.2, RCP-6.6), and the comparison of two requests
 //! ([`QueryPath::compare_receipts`], RCP-6.7a).
+//!
+//! "Values of a field" is a query whose question the core writes ([`QueryPath::field_values`],
+//! DIS-5); the freshness of the datasets executes none ([`QueryPath::freshness`], DIS-6).
 
 mod administration;
 mod admission;
 mod audit_reading;
 mod deliveries;
 mod delivery;
+mod description;
 mod discover;
 mod failures;
+mod freshness;
 mod identification;
 mod kept;
 mod pinning;
 mod progress;
+mod question;
 mod readiness;
 mod receipt_comparison;
 mod receipt_levels;
 mod receipt_verification;
 mod records;
+mod refusal;
 mod session_summary;
 mod sessions;
 mod status;
 mod stream;
 mod timings;
+mod values;
 
 use std::sync::Arc;
 
@@ -53,9 +61,10 @@ use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_ports::{
     ActiveModels, AdoptedPublications, AuditReader, AuditTrail, Clock, Compiler,
-    CurrentPublication, Executor, KeptReceipts, KeySetFailure, ModelAdministration, ModelVersions,
+    CurrentPublication, DatasetFreshnesses, DiscoverSettings, Executor, KeptReceipts,
+    KeySetFailure, ModelAdministration, ModelDescriber, ModelSources, ModelVersions,
     ReadinessProbe, ReceiptIssuer, RequestHistory, RequestIdError, RequestLimits, RequestStatuses,
-    Sessions, UtcTimestamp,
+    Sessions, UtcTimestamp, ValuesQuestions,
 };
 
 use crate::RequestPath;
@@ -64,6 +73,7 @@ use timings::{Stage, StageTimings};
 pub use administration::{AdminAnswer, AdminReceived, ModelOperation};
 pub use audit_reading::{AuditCaller, AuditReadAnswer, AuditReadRequest};
 pub use discover::{DiscoverAsked, DiscoverPin, DiscoverReceived};
+pub use freshness::Freshness;
 pub use readiness::{READINESS_INTERVAL, ReadinessWatch};
 pub use receipt_comparison::Comparison;
 pub use receipt_verification::ReceiptVerdict;
@@ -107,9 +117,25 @@ pub struct DataComponents {
     pub business_time_zone: String,
     /// The days the audit log is kept, `audit.retention_days` of the configuration (RCP-2.8).
     pub audit_retention_days: std::num::NonZeroU32,
+    /// What the discover functions call (DIS).
+    pub discover: DiscoverComponents,
     /// The dependencies whose availability `/readyz` reports: the audit log, the signing keys,
     /// the durable storage and the worker processes (API-9.2).
     pub readiness: Vec<Arc<dyn ReadinessProbe>>,
+}
+
+/// What only the discover functions call (DIS).
+pub struct DiscoverComponents {
+    /// What one identity may ask of a model (DIS-1.1).
+    pub describer: Arc<dyn ModelDescriber>,
+    /// The relations that back each dataset of a model (DIS-6.5).
+    pub sources: Arc<dyn ModelSources>,
+    /// The question of "values of a field" (DIS-5.3a).
+    pub values: Arc<dyn ValuesQuestions>,
+    /// The freshness of the datasets (DIS-6).
+    pub freshness: Arc<dyn DatasetFreshnesses>,
+    /// `[discover]` of the configuration (DIS-1.9).
+    pub settings: DiscoverSettings,
 }
 
 /// What the detailed levels of a receipt and the comparison of two requests read, and only they
@@ -137,6 +163,9 @@ pub struct Received {
     pub purpose: Purpose,
     /// When it was received, by the injected clock (REC-2.7).
     pub received_at: UtcTimestamp,
+    /// The `operationId` of the discover function that runs it as a query, for its records
+    /// (DIS-1.7a).
+    action: Option<&'static str>,
     /// The time of each stage that started.
     timings: StageTimings,
     /// The network address the door gave at stage 2, by which the rejections of the per-minute
@@ -184,6 +213,7 @@ impl QueryPath {
             door,
             purpose,
             received_at: self.components.clock.now_utc(),
+            action: None,
             timings: StageTimings::default(),
             origin: std::sync::OnceLock::new(),
         }
