@@ -430,7 +430,7 @@ fn query_path(
         Arc::new(identity_stage),
         DataComponents {
             clock: Arc::new(SystemClock::new()),
-            limits: Arc::new(limits()),
+            limits: Arc::new(limits((60, 2))),
             models: Arc::clone(&registry) as _,
             regeneration: regeneration(places, Arc::clone(&registry) as _, adoptions),
             registry,

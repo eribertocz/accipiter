@@ -166,6 +166,7 @@ dependencies = [
  "opentelemetry-http",
  "opentelemetry-otlp",
  "opentelemetry_sdk",
+ "proptest",
  "rustls",
  "serde_json",
  "tokio",
