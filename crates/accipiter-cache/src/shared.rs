@@ -93,8 +93,8 @@ pub struct SharedTier {
     passes: Passes,
     /// Who reads the marks again; `None` for a cache that nobody tells of purges.
     marks: Option<Arc<dyn MarksAgain>>,
-    /// Held while the marks are read again: once at a time, whatever the entries that ask for it.
-    rereading: tokio::sync::Mutex<()>,
+    /// The one reading of the marks again at a time, whatever the entries that ask for it.
+    rereading: Semaphore,
 }
 
 impl SharedTier {
@@ -125,7 +125,7 @@ impl SharedTier {
             writes: Arc::new(Semaphore::new(PENDING_WRITES)),
             passes: Passes::default(),
             marks,
-            rereading: tokio::sync::Mutex::default(),
+            rereading: Semaphore::new(1),
         }
     }
 

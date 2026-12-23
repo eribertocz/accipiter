@@ -291,7 +291,7 @@ impl SharedTier {
 
     /// Reads the marks again, unless they are being read for another entry (CCH-7.4).
     async fn read_marks_again(&self) {
-        if let (Some(marks), Ok(_alone)) = (&self.marks, self.rereading.try_lock()) {
+        if let (Some(marks), Ok(_alone)) = (&self.marks, self.rereading.try_acquire()) {
             marks.read_again().await;
         }
     }
