@@ -109,6 +109,8 @@ of each error class to the protocol of each door.
 | `ACC_SES_MODEL_INCOMPATIBLE` | The active model is not compatible with the requested data publication. |
 | `ACC_SES_PINNED_STATE_GONE` | What the session pinned is no longer available. Open a new session. |
 | `ACC_SES_UNAVAILABLE` | The state of sessions cannot be checked right now. Try again later. |
+| `ACC_CCH_PURGE_INVALID` | The cache purge request is invalid. |
+| `ACC_CCH_PURGE_UNAVAILABLE` | The cache cannot be purged right now. Try again later. |
 | `ACC_DIS_NOT_FOUND` | The element does not exist. |
 | `ACC_DIS_CURSOR_INVALID` | The cursor is not valid. Start again from the first page. |
 | `ACC_DIS_REQUEST_INVALID` | The discover request is invalid. |
