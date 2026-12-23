@@ -202,3 +202,36 @@ fn api_2_2a_a_replica_on_one_computer_serves_without_a_certificate() {
     assert_eq!(warnings.len(), 1, "{}", ended.stderr);
     assert_eq!(warnings[0]["level"], "warn");
 }
+
+#[test]
+fn idn_6_2a_the_simulator_shows_the_scopes_that_are_in_both_claims() {
+    let issuer = LocalIssuer::start();
+    let mut installation = on_one_computer("plain-both-claims", &issuer.address);
+    let token = issuer.token(
+        &format!("http://localhost:{}", installation.address.port()),
+        "accipiter:query accipiter:admin",
+    );
+    installation.write_secret("token", &token);
+    let explained = |installation: &Installation| {
+        let explain = ["identity", "explain", "--config", "accipiter.toml"];
+        let command = [&explain[..], &["--token-file", "files/token"]].concat();
+        let ended = installation.run(&command);
+        assert_eq!(ended.status, 0, "{}", ended.stdout);
+        ended.stdout
+    };
+    let one = explained(&installation);
+    let both = "\"scopes\":[\"accipiter:query\",\"accipiter:admin\"]";
+    assert!(one.contains(both), "{one}");
+    let setting = "id = \"company\"\nscope_claim = \"permissions\"\nscopes_in_both_claims = true\n";
+    installation.change("id = \"company\"\n", setting);
+    let result = explained(&installation);
+    assert!(
+        result.contains("\"scopes\":[\"accipiter:query\"]"),
+        "{result}"
+    );
+    assert!(result.contains("\ndropped_scopes: []\n"), "{result}");
+
+    installation.change("scope_claim = \"permissions\"\n", "");
+    let key = "identity.issuers[0].scope_claim";
+    assert_eq!(refused(&installation), problem(key, "required", "ADM-2.9"));
+}

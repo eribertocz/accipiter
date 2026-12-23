@@ -128,7 +128,9 @@ worker_temp = "8GB"
 What it declares:
 
 - **Identity.** `identity.resource` is the address clients see. Each issuer names the identity
-  provider whose access tokens are accepted (IDN-2).
+  provider whose access tokens are accepted (IDN-2). Turn on `scopes_in_both_claims`, with a
+  `scope_claim` other than `scope`, when the provider lists in that claim what the person may have
+  and in `scope` what was asked for the token: only the scopes in both are granted (IDN-6.2a).
 - **The API door.** `doors.api.enabled` is `false` unless configured (API-1.4). With
   `doors.api.tls.mode = "upstream"`, equipment in front of Accipiter terminates TLS, and
   Accipiter listens only on the interface of `doors.api.listen` (API-2.2). To let Accipiter

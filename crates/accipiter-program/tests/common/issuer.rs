@@ -9,6 +9,9 @@ use accipiter_core::{Clock as _, SystemClock};
 use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair as _};
 use serde_json::{Value, json};
 
+/// What `alice` may have, in the claim `permissions` of every token (IDN-6.2a).
+const PERMISSIONS: &str = "accipiter:query accipiter:discover";
+
 /// A running issuer. It serves until the test program ends.
 pub struct LocalIssuer {
     /// Its address, the `iss` of its tokens.
@@ -36,13 +39,17 @@ impl LocalIssuer {
     pub fn token(&self, audience: &str, scope: &str) -> String {
         let now = SystemClock::new().now_utc().unix_nanoseconds() / 1_000_000_000;
         let now = i64::try_from(now).expect("the time fits");
-        let header = json!({"alg": "EdDSA", "kid": "local-1"});
-        let claims = json!({
+        self.sign(&json!({
             "iss": self.address, "sub": "alice", "aud": audience, "scope": scope,
-            "iat": now, "exp": now + 300, "roles": ["analyst"],
-        });
+            "iat": now, "exp": now + 300, "roles": ["analyst"], "permissions": PERMISSIONS,
+        }))
+    }
+
+    /// The token of `claims`.
+    fn sign(&self, claims: &Value) -> String {
+        let header = json!({"alg": "EdDSA", "kid": "local-1"});
         let part = |value: &Value| base64::encode_url(value.to_string().as_bytes());
-        let input = format!("{}.{}", part(&header), part(&claims));
+        let input = format!("{}.{}", part(&header), part(claims));
         let signature = self.key.sign(input.as_bytes());
         format!("{input}.{}", base64::encode_url(signature.as_ref()))
     }

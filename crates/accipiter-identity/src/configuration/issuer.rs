@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use accipiter_ports::{IssuerId, Lane, Scope, UserType};
 
 use super::introspection::{IntrospectionSettings, introspection};
-use super::raw::{RawIssuer, RawSenderConstraint, RawUserType};
+use super::raw::{RawIssuer, RawSenderConstraint, RawUserType, SCOPE};
 use super::{ClaimPath, ConfigurationError, ConfigurationProblem};
 use crate::algorithm::{Algorithm, AlgorithmNameError};
 use crate::installation_transport::InstallationTransport;
@@ -20,6 +20,15 @@ pub(crate) enum SenderConstraint {
     None,
     /// A `DPoP` proof on every request (RFC 9449, IDN-10.3).
     Dpop,
+}
+
+/// Where the scopes of a token are read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ScopeSource {
+    /// The one claim `scope_claim` (IDN-6.2).
+    Claim(String),
+    /// Only what is both in `scope` and in this other claim (IDN-6.2a).
+    AlsoIn(String),
 }
 
 /// Where the attributes of the identity come from (IDN-7.4, IDN-12.8).
@@ -58,7 +67,7 @@ pub struct IssuerSettings {
     pub(crate) clock_tolerance_seconds: u64,
     pub(crate) max_token_lifetime_seconds: u64,
     pub(crate) require_at_jwt: bool,
-    pub(crate) scope_claim: String,
+    pub(crate) scopes: ScopeSource,
     pub(crate) roles_claim: Option<ClaimPath>,
     pub(crate) roles_allow: Option<BTreeSet<String>>,
     pub(crate) roles_map: BTreeMap<String, String>,
@@ -174,6 +183,20 @@ fn machine_clients(prefix: &str, raw: &RawIssuer) -> Result<BTreeSet<String>, Co
     Ok(clients.iter().cloned().collect())
 }
 
+/// Where the scopes are read; `scopes_in_both_claims` requires a `scope_claim` other than `scope`
+/// (IDN-6.2a).
+fn scope_source(prefix: &str, raw: &RawIssuer) -> Result<ScopeSource, ConfigurationError> {
+    let claim = raw.scope_claim.clone();
+    if !raw.scopes_in_both_claims {
+        return Ok(ScopeSource::Claim(claim));
+    }
+    if claim == SCOPE {
+        let problem = ConfigurationProblem::Required;
+        return Err(invalid(prefix, "scope_claim", problem));
+    }
+    Ok(ScopeSource::AlsoIn(claim))
+}
+
 /// `machine_claim` and `machine_claim_prefix`, declared together or not at all; one without the
 /// other is `required` on the missing key (IDN-8.3, ADM-2.9).
 fn machine_marker(
@@ -240,10 +263,12 @@ impl IssuerSettings {
         let user_type = user_type(raw.user_type);
         let algorithms = algorithms(prefix, raw.algorithms.clone());
         let max_scopes = max_scopes(prefix, &raw.max_scopes, user_type);
+        let scopes = scope_source(prefix, &raw);
         let mut problems: Vec<ConfigurationError> = [
             id.as_ref().err(),
             algorithms.as_ref().err(),
             max_scopes.as_ref().err(),
+            scopes.as_ref().err(),
         ]
         .into_iter()
         .flatten()
@@ -251,17 +276,15 @@ impl IssuerSettings {
         .collect();
         problems.append(&mut checks(prefix, &raw, mode));
         let introspection = declared_introspection(prefix, &mut raw, mode, &mut problems);
-        let (Ok(id), Ok(algorithms), Ok(max_scopes), true) =
-            (id, algorithms, max_scopes, problems.is_empty())
+        let (Ok(id), Ok(algorithms), Ok(max_scopes), Ok(scopes), true) =
+            (id, algorithms, max_scopes, scopes, problems.is_empty())
         else {
             return Err(problems);
         };
         let machine_clients = raw.machine_clients.iter().flatten().cloned().collect();
         let machine_marker = machine_marker(prefix, &raw).ok().flatten();
-        let sender_constraint = match raw.sender_constraint {
-            RawSenderConstraint::Dpop => SenderConstraint::Dpop,
-            RawSenderConstraint::None | RawSenderConstraint::Mtls => SenderConstraint::None,
-        };
+        let sender_constraint =
+            sender_constraint(prefix, raw.sender_constraint).unwrap_or(SenderConstraint::None);
         Ok(Self {
             id,
             user_type,
@@ -279,7 +302,7 @@ impl IssuerSettings {
             clock_tolerance_seconds: raw.clock_tolerance_seconds,
             max_token_lifetime_seconds: raw.max_token_lifetime_seconds,
             require_at_jwt: raw.require_at_jwt,
-            scope_claim: raw.scope_claim,
+            scopes,
             roles_allow: raw.roles_allow.map(|roles| roles.into_iter().collect()),
             roles_map: raw.roles_map,
             jwks_uri: raw.jwks_uri,

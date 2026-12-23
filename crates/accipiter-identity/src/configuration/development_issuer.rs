@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use accipiter_ports::{IssuerId, Lane, Scope, UserType};
 
-use super::{AttributeMapping, ClaimPath, IssuerSettings, SenderConstraint};
+use super::{AttributeMapping, ClaimPath, IssuerSettings, ScopeSource, SenderConstraint};
 use crate::algorithm::Algorithm;
 
 /// The `id` of the test issuer.
@@ -35,7 +35,7 @@ pub(crate) fn settings(resource: &str) -> Option<IssuerSettings> {
         clock_tolerance_seconds: CLOCK_TOLERANCE_SECONDS,
         max_token_lifetime_seconds: MAXIMUM_LIFETIME_SECONDS,
         require_at_jwt: false,
-        scope_claim: "scope".to_owned(),
+        scopes: ScopeSource::Claim("scope".to_owned()),
         roles_claim: Some(ClaimPath::new("roles")),
         roles_allow: None,
         roles_map: BTreeMap::new(),

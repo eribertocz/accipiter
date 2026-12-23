@@ -22,6 +22,8 @@ mod issuer_keys;
 mod moving_an_issuer;
 #[path = "resulting_identity.rs"]
 mod resulting_identity;
+#[path = "scopes_in_both_claims.rs"]
+mod scopes_in_both_claims;
 #[path = "sender_constraint.rs"]
 mod sender_constraint;
 #[path = "validation_order.rs"]

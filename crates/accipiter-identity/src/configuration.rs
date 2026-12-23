@@ -15,7 +15,8 @@ pub use claim_path::ClaimPath;
 pub(crate) use development_issuer::{ID as DEVELOPMENT_ID, ISSUER as DEVELOPMENT_ISSUER};
 pub use error::{ConfigurationError, ConfigurationProblem};
 pub use issuer::IssuerSettings;
-pub(crate) use issuer::{AttributeMapping, MachineMarker, SenderConstraint};
+pub(crate) use issuer::{AttributeMapping, MachineMarker, ScopeSource, SenderConstraint};
+pub(crate) use raw::SCOPE;
 pub use raw::{RawIdentitySection, RawIntrospection, RawIssuer, RawSenderConstraint, RawUserType};
 
 use std::collections::BTreeSet;
