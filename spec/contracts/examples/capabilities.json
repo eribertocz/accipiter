@@ -1,17 +1,42 @@
 {
   "contract": "accipiter.capabilities",
   "contract_version": "1.0.0",
-  "accipiter_version": "0.8.0",
+  "accipiter_version": "0.7.0",
   "contracts": {
     "accipiter.request": "1.0.0"
   },
-  "menura_version": "1.2.0",
+  "menura_version": "1.6.2",
   "doors": [
     "api"
   ],
   "functions": [
+    "cancelRequest",
+    "capabilities",
+    "catalogChanges",
+    "closeSession",
+    "combinable",
+    "compareReceipts",
+    "describeSession",
+    "fieldValues",
+    "freshness",
+    "getCatalog",
+    "getCatalogElement",
+    "getOpenApi",
+    "getReceipt",
+    "getRequest",
+    "healthz",
+    "myQueries",
+    "openSession",
     "query",
-    "catalog"
+    "readyz",
+    "receiptKeys",
+    "renewSession",
+    "resourceMetadata",
+    "searchCatalog",
+    "searchValues",
+    "sessionNews",
+    "sessionSummary",
+    "verifyReceipt"
   ],
   "lane": "screen",
   "limits": {

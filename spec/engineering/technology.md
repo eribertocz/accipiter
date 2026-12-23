@@ -58,6 +58,7 @@ lock file of the repository is the source of truth.
 | TLS for the server and the HTTPS client | `tokio-rustls`, `hyper-rustls`, `rustls-pki-types`, `rustls-native-certs` | 0.26, 0.27, 1.x, 0.8 | rustls organization | Yes |
 | Observability | `opentelemetry`, `opentelemetry_sdk`, `opentelemetry-otlp` (without default features; `http-proto`, `trace`, `metrics`, `logs`; its HTTP client is Accipiter's `hyper` client), `opentelemetry-http` (only for its `HttpClient` trait, without default features) | 0.32 | OpenTelemetry (CNCF) | Yes, with a note (TEC-3.4) |
 | Serialization and configuration | `serde`, `serde_json`, `toml` | 1.x | Long-standing ecosystem maintainers | Yes, by wide use |
+| Unicode normalization of the texts that are searched (DIS-4.2a), from 0.7.0 | `unicode-normalization` | 0.1 | unicode-rs organization; over 700 million downloads | Yes, by wide use |
 | Identifiers | `uuid` (version 7) | 1.x | uuid-rs organization | Yes, by wide use |
 | Formats of RFC 3161 time stamps (AUD-7.5) and the basic constraints of the authorities of `tls_trust_bundle` (IDN-2.4a), reading and writing DER only; no cryptography | `der`, `x509-cert`, `cms` | 0.7, 0.2, 0.2 | RustCrypto organization | Yes |
 | Windows system calls (the access control list of OPS-4.1 only, Windows targets only) | `windows-sys` | 0.61 | Microsoft | Yes |

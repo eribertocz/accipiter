@@ -139,3 +139,4 @@ new decision supersedes it.
 | 0121 | [A version that reviews the whole product before 1.0.0](0121-total-review-before-1-0-0.md) | Maintainer, 2026-12-22 | RDM-2, RDM-3.4 |
 | 0122 | [Accipiter serves the Apache Ossie REST API, after 1.0.0](0122-ossie-rest-api.md) | Maintainer, 2026-12-22 | RDM-7 |
 | 0123 | [0.6.0 reads the manifest contract of Mergus v0.8.0](0123-mergus-0-8-0-manifest.md) | Maintainer, 2026-12-22 | ADM-2.8, TST-3.5, RDM-5 |
+| 0124 | [How the discover functions of 0.7.0 are asked and answered](0124-discover-0-7-0.md) | Specification author, 2026-12-22 | DIS-2 to DIS-10, API-7.1 |

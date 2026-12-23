@@ -53,3 +53,9 @@ instead of repeating its rows.
 | 24 | A security advisory published for a dependency after it was approved | An issue names the advisory, the crate and its version by the next day | CIN-2.1 |
 | 25 | A release archive altered after publication | Its checksum and attestation do not verify | CIN-4.3 |
 | 26 | A personal value used in a filter | Masked in the clear part of the audit record | AUD-4.1 |
+| 27 | A cursor that is damaged, invented, of another user or older than a change | `ACC_DIS_CURSOR_INVALID`, or a page of the catalog of who sends it; nothing more is read than for a first page | DIS-2.4b, DIS-4.4b |
+| 28 | Hidden elements inferred from positions, order, counts, limits or the records of an answer | Adding a hidden element changes nothing but identifiers of the model, versions and cursors | DIS-1.2, DIS-9.1a, DIS-10.1a |
+| 29 | A searched text looked for in every output after a run | Found only in the sealed part of its record | DIS-4.6, DIS-9.4a |
+| 30 | The most expensive text the search admits, repeated up to the limit per minute | Answered within the target; other clients are served | DIS-4.5, DIS-1.8 |
+| 31 | A catalog in memory asked by a user with the same roles and other attributes | Never shared | DIS-2.5 |
+| 32 | A change of the data or of the model that makes a declared field personal | The field is not read; every replica can still start | DIS-9.2, DIS-9.2a |

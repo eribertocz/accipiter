@@ -1,33 +1,40 @@
 {
   "contract": "accipiter.catalog",
   "contract_version": "1.0.0",
-  "catalog_version": "cv-91be",
+  "catalog_version": "acc-cat1:4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a",
   "model": "mh-4f2a",
-  "language": "en",
+  "language": "und",
   "datasets": [
     {
-      "reference": "distribution.zone",
+      "reference": "ZONES",
       "label": "Zone",
       "description": "Distribution zones",
       "fields": [
         {
-          "reference": "name",
+          "reference": "ZONES.NAME",
           "label": "Name",
           "description": "Name of the zone",
-          "type": "string",
-          "is_time": false
+          "type": {
+            "kind": "text"
+          },
+          "is_time": false,
+          "grains": []
         }
       ]
     }
   ],
   "metrics": [
     {
-      "reference": "energy",
+      "reference": "ENERGY",
       "description": "Billed energy",
-      "type": "decimal",
+      "type": {
+        "kind": "decimal",
+        "precision": 18,
+        "scale": 2
+      },
       "kind": "base",
       "reachable_datasets": [
-        "distribution.zone"
+        "ZONES"
       ]
     }
   ]
