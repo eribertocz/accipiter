@@ -57,10 +57,12 @@ mod records;
 mod refusal;
 mod session_summary;
 mod sessions;
+mod sharing;
 mod status;
 mod stream;
 mod timings;
 mod values;
+mod withdrawal;
 
 use std::sync::Arc;
 
@@ -72,10 +74,11 @@ use accipiter_ports::{
     CurrentPublication, DatasetFreshnesses, DiscoverSettings, Executor, Explainer, Installation,
     KeptReceipts, KeySetFailure, ModelAdministration, ModelDescriber, ModelSources, ModelVersions,
     ReadinessProbe, ReceiptIssuer, RequestHistory, RequestIdError, RequestLimits, RequestStatuses,
-    Sessions, UtcTimestamp, ValuesQuestions,
+    ResultCache, Sessions, UtcTimestamp, ValuesQuestions,
 };
 
 use crate::RequestPath;
+use sharing::Sharing;
 use timings::{Stage, StageTimings};
 
 pub use administration::{AdminAnswer, AdminReceived, ModelOperation};
@@ -192,6 +195,7 @@ pub struct Received {
 pub struct QueryPath {
     identity: Arc<RequestPath>,
     components: Arc<DataComponents>,
+    sharing: Arc<Sharing>,
     readiness: readiness::Readiness,
     deliveries: deliveries::Deliveries,
 }
@@ -204,9 +208,19 @@ impl QueryPath {
         Self {
             identity,
             components: Arc::new(components),
+            sharing: Arc::default(),
             readiness: readiness::Readiness::default(),
             deliveries: deliveries::Deliveries::default(),
         }
+    }
+
+    /// The same path with `cache`: it looks up and stores results in it when it is on (REC-7), and
+    /// identical requests share the execution whose result it gathers (REC-9). A path without one
+    /// executes every request by itself.
+    #[must_use]
+    pub fn with_cache(mut self, cache: Arc<dyn ResultCache>) -> Self {
+        self.sharing = Arc::new(Sharing::over(cache));
+        self
     }
 
     /// Receives a request at `door` for a route of `purpose`: its identifier and the instant it

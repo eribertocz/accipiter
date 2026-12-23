@@ -14,7 +14,7 @@ use super::super::admission::Admitted;
 use super::super::stream::ResultItem;
 use super::super::timings::{Stage, StageTimer};
 use super::super::{DataComponents, failures, records};
-use super::passage::Passage;
+use super::obtaining::Obtained;
 
 /// The end of a request that failed with `document`: the error to the client and the end
 /// record with its exact code (REC-11.3).
@@ -54,12 +54,11 @@ pub(super) async fn cancelled(
 pub(super) async fn complete(
     components: &DataComponents,
     started: &Admitted,
-    passage: &Passage,
-    computed_at: UtcTimestamp,
+    obtained: &Obtained,
     items: &mpsc::Sender<ResultItem>,
 ) -> RequestOutcome {
     let request_id = started.received.request_id;
-    let Some(receipt_facts) = receipt_facts(components, started, passage, computed_at) else {
+    let Some(receipt_facts) = receipt_facts(components, started, obtained) else {
         let document = failures::code(ErrorCode::Internal, request_id);
         return failed(components, started, document, items).await;
     };
@@ -71,12 +70,12 @@ pub(super) async fn complete(
         }
     };
     let summary = ResultSummary {
-        rows: passage.rows(),
-        bytes: passage.bytes(),
-        cache: false,
+        rows: obtained.facts.rows,
+        bytes: obtained.facts.bytes,
+        cache: obtained.cache,
         result_fingerprint: receipt_facts.fingerprint.clone(),
         receipt_id: request_id.to_string(),
-        shared_execution: false,
+        shared_execution: obtained.shared,
     };
     let (item, outcome) = match components
         .audit
@@ -99,8 +98,7 @@ pub(super) async fn complete(
 fn receipt_facts(
     components: &DataComponents,
     started: &Admitted,
-    passage: &Passage,
-    computed_at: UtcTimestamp,
+    obtained: &Obtained,
 ) -> Option<ReceiptFacts> {
     let facts = &started.plan.facts;
     let manifest = started.publication.manifest()?;
@@ -108,7 +106,7 @@ fn receipt_facts(
         request_id: started.received.request_id,
         session_id: started.pinned.session_id.clone(),
         past_session: started.pinned.past_session,
-        computed_at,
+        computed_at: obtained.facts.computed_at,
         delivered_at: components.clock.now_utc(),
         model: started.pinned.model.clone(),
         manifest_id: started.pinned.manifest_id.clone(),
@@ -119,10 +117,11 @@ fn receipt_facts(
         reference_time: started.pinned.reference_time.clone(),
         time_zone: started.pinned.time_zone.clone(),
         columns: facts.columns.clone(),
-        rows: passage.rows(),
-        fingerprint: passage.fingerprint(),
+        rows: obtained.facts.rows,
+        fingerprint: obtained.facts.fingerprint.clone(),
         dialect: facts.dialect.clone(),
         engine_version: started.executor.engine_version().to_owned(),
+        cache: obtained.cache,
         start_record: started.start_record.clone(),
     })
 }

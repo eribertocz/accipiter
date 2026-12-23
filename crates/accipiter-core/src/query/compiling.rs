@@ -7,6 +7,7 @@ use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::documents::request::Request;
 use accipiter_ports::{
     AskedFilter, CompileFailure, CompileRequest, CompiledPlan, Executor, Identity, PlanFacts,
+    PlanVersions,
 };
 
 use super::pinning::Pin;
@@ -28,17 +29,25 @@ pub(super) fn executor_of(
         .ok_or_else(|| failures::code(ErrorCode::RecNoExecutor, request_id).into())
 }
 
+/// What stage 5 gives.
+pub(super) struct Compiled {
+    pub(super) plan: CompiledPlan,
+    pub(super) filters: Vec<AskedFilter>,
+    pub(super) versions: PlanVersions,
+}
+
 /// Stage 5: the question goes to the compiler unchanged, with what stage 4 pinned (REC-6.1);
-/// the compiler also gives the members of `asked.filters` of the plan (AUD-4.11).
+/// the compiler also gives the members of `asked.filters` of the plan (AUD-4.11), and what the
+/// plan states of the versions of its data (CCH-2.4c).
 pub(super) async fn compile(
     components: &DataComponents,
     received: &Received,
     identity: &Identity,
     request: &Request,
     pinned: &Pin,
-) -> Result<(CompiledPlan, Vec<AskedFilter>), Refusal> {
+) -> Result<Compiled, Refusal> {
     let request_id = received.request_id;
-    let stage = received.timings.start(Stage::Compile, &components.clock);
+    let _stage = received.timings.start(Stage::Compile, &components.clock);
     let compile_request = CompileRequest {
         model: &pinned.model,
         publication: &pinned.publication,
@@ -55,9 +64,12 @@ pub(super) async fn compile(
             let filters = components.compiler.asked_filters(&compile_request, &plan)?;
             Ok((plan, filters))
         });
-    drop(stage);
     match compiled {
-        Ok(compiled) => Ok(compiled),
+        Ok((plan, filters)) => Ok(Compiled {
+            versions: components.compiler.versions(&compile_request, &plan).await,
+            plan,
+            filters,
+        }),
         Err(CompileFailure::Rejected {
             diagnostics,
             warnings,

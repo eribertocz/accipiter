@@ -11,8 +11,8 @@ use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_contracts::documents::request::{Request, RequestForm};
 use accipiter_ports::{
     AdoptedPublication, AskedFilter, AuditEvent, CompiledPlan, ConcurrencySlot, ExecutionLimits,
-    Executor, Form, Identity, LimitedUser, RecordPosition, RequestContext, RequestOutcome,
-    RequestStart, ResultFingerprinter, SealedContent, SecurityContext,
+    Executor, Form, Identity, LimitedUser, PlanVersions, RecordPosition, RequestContext,
+    RequestOutcome, RequestStart, ResultFingerprinter, SealedContent, SecurityContext,
 };
 
 use super::compiling::{compile, executor_of};
@@ -43,6 +43,8 @@ pub(super) struct Admitted {
     pub(super) pinned: PinnedFacts,
     pub(super) publication: AdoptedPublication,
     pub(super) plan: CompiledPlan,
+    /// What the plan states of the versions of its data (CCH-2.4c).
+    pub(super) versions: PlanVersions,
     pub(super) executor: Arc<dyn Executor>,
     pub(super) limits: ExecutionLimits,
     pub(super) start_record: RecordPosition,
@@ -119,6 +121,7 @@ impl QueryPath {
         match self.admit(received, identity, question, &mut context).await {
             Ok(started) => Ok(delivery::start(
                 Arc::clone(&self.components),
+                Arc::clone(&self.sharing),
                 started,
                 progress,
                 self.deliveries.begin(),
@@ -245,8 +248,8 @@ impl Asker<'_> {
         let request = &question
             .request(components, identity, &pinned, request_id)
             .await?;
-        let (plan, filters) = compile(components, received, identity, request, &pinned).await?;
-        let facts = &plan.facts;
+        let compiled = compile(components, received, identity, request, &pinned).await?;
+        let facts = &compiled.plan.facts;
         let executor = executor_of(components, facts, request_id)?;
         let fingerprinter = components
             .receipts
@@ -260,8 +263,8 @@ impl Asker<'_> {
             identity,
             request,
             pinned: &pinned.facts,
-            plan: &plan,
-            filters: &filters,
+            plan: &compiled.plan,
+            filters: &compiled.filters,
         };
         let start_record = record_start(components, &start).await?;
         let retriable = attempt == Attempt::First && pinned.facts.session_id.is_none();
@@ -272,7 +275,8 @@ impl Asker<'_> {
             context: context.clone(),
             pinned: pinned.facts,
             publication: pinned.publication,
-            plan,
+            plan: compiled.plan,
+            versions: compiled.versions,
             executor,
             limits,
             start_record,

@@ -74,6 +74,8 @@ pub struct TestLimits {
     pub admitted: AtomicU32,
     pub released: Arc<AtomicU32>,
     pub max_result_bytes: Mutex<Option<u64>>,
+    /// The maximum of rows of the lane, in place of 100.
+    pub max_rows: Mutex<Option<u64>>,
     pub pace: Pace,
 }
 
@@ -93,11 +95,12 @@ impl RequestLimits for TestLimits {
 
     fn execution_limits(&self, _user: &LimitedUser, plan: PlanLimits) -> ExecutionLimits {
         let lane_timeout = Duration::from_secs(10);
+        let lane_rows = self.max_rows.lock().unwrap().unwrap_or(100);
         let bytes = self.max_result_bytes.lock().unwrap().unwrap_or(1 << 30);
         ExecutionLimits::new(
             plan.timeout
                 .map_or(lane_timeout, |timeout| timeout.min(lane_timeout)),
-            plan.max_rows.map_or(100, |rows| rows.min(100)),
+            plan.max_rows.map_or(lane_rows, |rows| rows.min(lane_rows)),
             ByteSize::new(bytes),
             ByteSize::new(1 << 30),
             ByteSize::new(1 << 30),
@@ -131,6 +134,9 @@ pub enum Behavior {
     Fail(Vec<Vec<i64>>, ExecutionFailure),
     /// Delivers one batch, then waits until it is cancelled.
     UntilCancelled,
+    /// Delivers the first batches, waits until its gate opens or it is cancelled, then delivers
+    /// the others and ends as the failure says, if any.
+    Gated(Vec<Vec<i64>>, Vec<Vec<i64>>, Option<ExecutionFailure>),
     /// Panics: an unexpected failure (ERR-1.9).
     Panic,
 }
@@ -147,6 +153,8 @@ pub struct TestExecutor {
     pub limits: Mutex<Vec<ExecutionLimits>>,
     pub started_before_execution: AtomicBool,
     pub cancelled: AtomicBool,
+    /// Whether the executions of [`Behavior::Gated`] go on.
+    pub gate: AtomicBool,
     pub pace: Pace,
 }
 
@@ -161,12 +169,34 @@ impl TestExecutor {
             limits: Mutex::new(Vec::new()),
             started_before_execution: AtomicBool::new(false),
             cancelled: AtomicBool::new(false),
+            gate: AtomicBool::new(false),
             pace: Pace::default(),
         }
     }
 
     pub fn set(&self, behavior: Behavior) {
         *self.behavior.lock().unwrap() = behavior;
+    }
+
+    /// Lets the executions of [`Behavior::Gated`] go on.
+    pub fn open_gate(&self) {
+        self.gate.store(true, Ordering::SeqCst);
+    }
+
+    /// Waits for the gate: whether the execution was not cancelled meanwhile.
+    fn pass_gate(&self, execution: &Execution<'_>) -> bool {
+        // At most five seconds, so that a test that failed ends.
+        for _ in 0..5_000 {
+            if self.gate.load(Ordering::SeqCst) {
+                return true;
+            }
+            if execution.cancellation.is_cancelled() {
+                self.cancelled.store(true, Ordering::SeqCst);
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        false
     }
 
     pub fn executions(&self) -> usize {
@@ -218,6 +248,18 @@ impl Executor for TestExecutor {
                 }
                 self.cancelled.store(true, Ordering::SeqCst);
                 Err(ExecutionFailure::Cancelled)
+            }
+            Behavior::Gated(before, after, failure) => {
+                for values in &before {
+                    deliver(batch(values));
+                }
+                if !self.pass_gate(execution) {
+                    return Err(ExecutionFailure::Cancelled);
+                }
+                for values in &after {
+                    deliver(batch(values));
+                }
+                failure.map_or(Ok(()), Err)
             }
             Behavior::Panic => panic!("disk /var/lib/accipiter/x.db is corrupt"),
         }
