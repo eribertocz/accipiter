@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use accipiter_catalog::KeptCatalogs;
 use accipiter_ports::{
-    CatalogKey, CatalogPage, CatalogPageRequest, CatalogView, Catalogs, Clock, DescribeAnswer,
+    CatalogKey, CatalogPage, CatalogPageRequest, CatalogView, Clock, DescribeAnswer,
     DescribeRequest, DescribedModel, KnownVersions, ModelDescriber, ModelDescription,
     ModelRegistryError, ModelVersion, ModelVersions, PageLimit, PortFuture,
 };

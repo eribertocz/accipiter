@@ -10,9 +10,9 @@ use accipiter_contracts::discover::{
 use accipiter_contracts::documents::catalog::{Catalog, CatalogContract, Described, Metric};
 use accipiter_contracts::{CatalogVersion, NonEmptyText};
 use accipiter_core::interfaces::{
-    CatalogKey, CatalogPage, CatalogPageRequest, CatalogRefusal, Catalogs, CompilerDocument,
-    DescribeAnswer, DescribeFailure, DescribeRequest, ModelDescriber, ModelDescription, PortFuture,
-    UserCatalog,
+    CatalogKey, CatalogOutcome, CatalogPage, CatalogPageRequest, CatalogRefusal, Catalogs,
+    CompilerDocument, DescribeAnswer, DescribeFailure, DescribeRequest, ModelDescriber,
+    ModelDescription, PortFuture, UserCatalog,
 };
 use serde_json::Map;
 
@@ -50,20 +50,17 @@ impl ModelDescriber for TestCatalogs {
 }
 
 impl Catalogs for TestCatalogs {
-    fn kept(&self, _key: &CatalogKey<'_>) -> Option<Arc<dyn UserCatalog>> {
-        None
-    }
-
-    fn keep(
-        &self,
-        key: &CatalogKey<'_>,
-        _description: &ModelDescription,
-    ) -> Option<Arc<dyn UserCatalog>> {
-        Some(Arc::new(TestCatalog {
+    fn catalog<'a>(
+        &'a self,
+        key: CatalogKey<'a>,
+        _describe: PortFuture<'a, Result<DescribeAnswer, DescribeFailure>>,
+    ) -> PortFuture<'a, CatalogOutcome> {
+        let catalog = Arc::new(TestCatalog {
             model: text(key.version.as_str()),
             version: TEST_CATALOG_VERSION.to_owned().try_into().unwrap(),
             asked: Arc::clone(&self.asked),
-        }))
+        });
+        Box::pin(async move { Ok(Some(catalog as _)) })
     }
 
     fn changes(

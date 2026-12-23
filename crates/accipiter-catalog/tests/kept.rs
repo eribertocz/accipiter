@@ -4,10 +4,17 @@
 
 mod common;
 
-use std::sync::Arc;
+use std::future::pending;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Barrier};
+use std::task::{Context, Poll, Waker};
+use std::time::Duration;
 
 use accipiter_catalog::{KeptCatalogs, MAX_KEPT_CATALOGS};
-use accipiter_ports::{CatalogDocuments, CatalogKey, Catalogs, Identity, ModelVersion};
+use accipiter_ports::{
+    CatalogDocuments, CatalogKey, CatalogOutcome, Catalogs, DescribeAnswer, DescribeFailure,
+    Identity, ModelRegistryError, ModelVersion, PortFuture,
+};
 use common::{dataset, description, field, identity, version, whole};
 use serde_json::json;
 
@@ -134,4 +141,74 @@ fn dis_2_5_sixty_four_are_kept_and_the_least_recently_used_leaves_first() {
     );
     kept.keep(&user(64), "ZONES.NAME");
     assert_eq!(format!("{:?}", kept.catalogs), "KeptCatalogs { held: 64 }");
+}
+
+fn block_on<T>(future: PortFuture<'_, T>) -> T {
+    let runtime = tokio::runtime::Builder::new_current_thread().build();
+    runtime.unwrap().block_on(future)
+}
+
+fn zones() -> DescribeAnswer {
+    let zones = dataset("ZONES", &[field("ZONES.NAME")]);
+    DescribeAnswer::Described(description(&[zones], &[], &[]))
+}
+
+#[test]
+fn dis_2_5_64_simultaneous_requests_of_one_key_make_its_catalog_once() {
+    let kept = Kept::new();
+    let user = identity("ana", &["reader"], json!({}));
+    let (described, together) = (AtomicUsize::new(0), Barrier::new(64));
+    let ask = || {
+        together.wait();
+        let describe = Box::pin(async {
+            described.fetch_add(1, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(20));
+            Ok(zones())
+        });
+        block_on(kept.catalogs.catalog(kept.key(&user), describe))
+            .unwrap()
+            .unwrap()
+    };
+    let catalogs: Vec<_> = std::thread::scope(|scope| {
+        let requests: Vec<_> = (0..64).map(|_| scope.spawn(ask)).collect();
+        let requests = requests.into_iter();
+        requests.map(|request| request.join().unwrap()).collect()
+    });
+    assert_eq!(described.into_inner(), 1);
+    assert!(catalogs.iter().all(|one| Arc::ptr_eq(one, &catalogs[0])));
+}
+
+#[test]
+fn dis_2_5_a_request_that_is_dropped_leaves_the_making_to_the_next() {
+    let kept = Kept::new();
+    let user = identity("ana", &["reader"], json!({}));
+    let mut context = Context::from_waker(Waker::noop());
+    let mut first = kept.catalogs.catalog(kept.key(&user), Box::pin(pending()));
+    let mut second = kept
+        .catalogs
+        .catalog(kept.key(&user), Box::pin(async { Ok(zones()) }));
+    assert!(first.as_mut().poll(&mut context).is_pending());
+    assert!(second.as_mut().poll(&mut context).is_pending());
+    drop(first);
+    assert!(matches!(
+        second.as_mut().poll(&mut context),
+        Poll::Ready(Ok(Some(_)))
+    ));
+}
+
+#[test]
+fn dis_2_5_a_model_that_was_not_described_is_asked_for_again() {
+    let kept = Kept::new();
+    let user = identity("ana", &["reader"], json!({}));
+    let ask = |answer: Result<DescribeAnswer, DescribeFailure>| -> CatalogOutcome {
+        block_on(
+            kept.catalogs
+                .catalog(kept.key(&user), Box::pin(async { answer })),
+        )
+    };
+    let failure = DescribeFailure::Registry(ModelRegistryError::NotFound);
+    assert_eq!(ask(Err(failure.clone())).err(), Some(failure));
+    assert!(ask(Ok(DescribeAnswer::Unreadable)).unwrap().is_none());
+    assert!(ask(Ok(zones())).unwrap().is_some());
+    assert!(ask(Ok(DescribeAnswer::Unreadable)).unwrap().is_some());
 }
