@@ -59,7 +59,7 @@ fn etag() -> String {
 }
 
 #[test]
-fn api_7_1_the_catalog_carries_its_version_and_its_language() {
+fn api_7_1_api_7_2_the_catalog_carries_its_version_and_its_language() {
     let door = Harness::start(Mode::Direct);
     let reply = get(&door, CATALOG, &[("accept-language", "de")]);
     let page = json_of(&reply);
@@ -83,7 +83,7 @@ fn api_7_1_an_equal_if_none_match_answers_304_without_a_body() {
         let headers = [("if-none-match", known), ("accept-language", "fr")];
         let reply = get(&door, CATALOG, &headers);
         assert_eq!(reply.status, StatusCode::NOT_MODIFIED, "{known}");
-        assert!(reply.body.is_empty());
+        assert_eq!(reply.body, b"");
         assert_eq!(reply.header("etag"), Some(etag().as_str()));
         assert_eq!(reply.header("vary"), Some("Accept-Language"));
         assert_eq!(reply.header("content-language"), Some("fr"));
@@ -194,7 +194,7 @@ fn dis_3_1b_an_invalid_body_answers_the_place_of_what_is_wrong() {
         let expected = ("ACC_DIS_REQUEST_INVALID".to_owned(), json!(location));
         assert_eq!(refusal(&reply), expected, "{path} {body}");
     }
-    assert!(door.data.catalogs.asked().is_empty());
+    assert_eq!(door.data.catalogs.asked(), []);
     assert!(ends(&door).iter().all(|end| end.model.is_none()));
 }
 
@@ -284,4 +284,25 @@ fn aud_2_2_each_refusal_of_the_door_has_the_one_record_of_the_function() {
     assert_eq!(typed.code(), "ACC_API_UNSUPPORTED_MEDIA_TYPE");
     let actions: Vec<&str> = ends(&door).iter().map(|end| end.action).collect();
     assert_eq!(actions, ["getCatalog", "getCatalog", "getCatalogElement"]);
+}
+
+#[test]
+fn dis_1_6_every_function_requires_the_scope_of_discover() {
+    let door = Harness::start(Mode::Direct);
+    let authorization = bearer(QUERY_TOKEN);
+    for (method, path, body) in [
+        ("GET", CATALOG, ""),
+        ("GET", CHANGES, ""),
+        ("POST", ELEMENT, ENERGY),
+        ("POST", COMBINABLE, r#"{"metrics": ["ENERGY"]}"#),
+    ] {
+        let headers = [
+            ("authorization", authorization.as_str()),
+            ("content-type", "application/json"),
+        ];
+        let reply = door.send(request(method, path, &headers, body));
+        assert_eq!(reply.status, StatusCode::FORBIDDEN, "{path}");
+        assert_eq!(reply.code(), "ACC_IDN_SCOPE_INSUFFICIENT", "{path}");
+    }
+    assert_eq!(door.data.catalogs.asked(), []);
 }

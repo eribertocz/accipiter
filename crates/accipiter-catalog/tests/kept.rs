@@ -37,7 +37,7 @@ impl Kept {
     }
 
     fn keep(&self, identity: &Identity, name: &str) {
-        let zones = dataset("ZONES", vec![field(name)]);
+        let zones = dataset("ZONES", &[field(name)]);
         let description = description(&[zones], &[], &[]);
         assert!(
             self.catalogs

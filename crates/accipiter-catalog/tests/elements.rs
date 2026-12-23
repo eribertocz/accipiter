@@ -17,8 +17,8 @@ fn dis_3_1_an_element_is_as_the_catalog_writes_it() {
     let german = json!({"business": translated(json!({"de": ["Tag", null]}))});
     let day = with(field("ORDERS.DAY"), json!({"label": "Day"}));
     let datasets = [
-        dataset("ZONES", vec![field("ZONES.NAME")]),
-        dataset("ORDERS", vec![field("ORDERS.ID"), with(day, german)]),
+        dataset("ZONES", &[field("ZONES.NAME")]),
+        dataset("ORDERS", &[field("ORDERS.ID"), with(day, german)]),
     ];
     let catalog = made(&description(
         &datasets,
@@ -56,7 +56,7 @@ fn dis_3_1_an_element_is_as_the_catalog_writes_it() {
 // Covers: behavior/discover/catalog.md#4
 #[test]
 fn dis_1_3_a_reference_that_is_not_in_the_catalog_is_not_found_byte_for_byte() {
-    let datasets = [dataset("ZONES", vec![field("ZONES.NAME")])];
+    let datasets = [dataset("ZONES", &[field("ZONES.NAME")])];
     let catalog = made(&description(&datasets, &[metric("ENERGY", &[])], &[]));
     for (kind, reference) in [
         ("dataset", "zones"),
@@ -72,13 +72,34 @@ fn dis_1_3_a_reference_that_is_not_in_the_catalog_is_not_found_byte_for_byte() {
     }
 }
 
+/// A request is not interpreted: only a reference finds an element, not its texts.
+#[test]
+fn dis_1_4_the_texts_of_an_element_do_not_find_it() {
+    let texts = json!({"id": "m-1", "label": "Energy", "description": "Energy sold"});
+    let catalog = made(&description(
+        &[],
+        &[with(metric("ENERGY", &[]), texts)],
+        &[],
+    ));
+    assert!(
+        catalog
+            .element(None, &element_body("metric", "ENERGY"))
+            .is_ok()
+    );
+    for text in ["Energy", "Energy sold", "m-1", "the energy sold in May"] {
+        let answer = catalog.element(None, &element_body("metric", text));
+        let refusal = CatalogRefusal::NotFound { location: None };
+        assert_eq!(answer, Err(refusal), "{text}");
+    }
+}
+
 // Covers: behavior/discover/catalog.md#26
 #[test]
 fn dis_10_1a_the_place_of_an_element_in_the_model_never_leaves() {
     let context = |pointer| json!({"ai_context": ai_context(&json!("A note"), pointer)});
     let element = |pointer| {
         let name = with(field("ZONES.NAME"), context(pointer));
-        let catalog = made(&description(&[dataset("ZONES", vec![name])], &[], &[]));
+        let catalog = made(&description(&[dataset("ZONES", &[name])], &[], &[]));
         let answer = catalog.element(None, &element_body("field", "ZONES.NAME"));
         serde_json::to_string(&answer.unwrap().element).unwrap()
     };
@@ -101,7 +122,7 @@ fn references(answer: &accipiter_contracts::discover::CombinableAnswer) -> Vec<&
 // Covers: behavior/discover/catalog.md#10, behavior/discover/catalog.md#16
 #[test]
 fn dis_3_2_the_datasets_every_metric_reaches_with_their_fields() {
-    let datasets = ["C", "B", "A"].map(|name| dataset(name, vec![field(&format!("{name}.F"))]));
+    let datasets = ["C", "B", "A"].map(|name| dataset(name, &[field(&format!("{name}.F"))]));
     let metrics = [
         metric("LEFT", &["A", "B"]),
         metric("RIGHT", &["B", "C"]),
@@ -116,12 +137,13 @@ fn dis_3_2_the_datasets_every_metric_reaches_with_their_fields() {
     assert_eq!(left.datasets, whole.datasets[1..]);
     assert_eq!(left.catalog_version, whole.catalog_version);
     assert_eq!(references(&combinable(&["LEFT", "RIGHT"])), ["B"]);
-    assert!(references(&combinable(&["NONE", "LEFT"])).is_empty());
+    let none: [&str; 0] = [];
+    assert_eq!(references(&combinable(&["NONE", "LEFT"])), none);
 }
 
 #[test]
 fn dis_3_2a_the_first_reference_that_is_not_a_metric_answers_with_its_place() {
-    let datasets = [dataset("ZONES", vec![])];
+    let datasets = [dataset("ZONES", &[])];
     let catalog = made(&description(
         &datasets,
         &[metric("ENERGY", &["ZONES"])],
@@ -144,7 +166,7 @@ fn path(from: &str, to: &str) -> Value {
 // Covers: behavior/discover/catalog.md#11
 #[test]
 fn dis_3_3_an_ambiguous_path_between_two_of_them_comes_with_its_witnesses() {
-    let datasets = ["A", "B", "C"].map(|name| dataset(name, vec![]));
+    let datasets = ["A", "B", "C"].map(|name| dataset(name, &[]));
     let metrics = [metric("BOTH", &["A", "B"]), metric("ONE", &["A"])];
     let paths = [
         path("A", "B"),
@@ -165,13 +187,13 @@ fn dis_3_3_an_ambiguous_path_between_two_of_them_comes_with_its_witnesses() {
     let answer = catalog
         .combinable(None, &combinable_body(&["BOTH", "ONE"]))
         .unwrap();
-    assert!(answer.ambiguous_paths.is_empty());
+    assert_eq!(answer.ambiguous_paths, []);
 }
 
 #[test]
 fn dis_3_2a_at_most_a_hundred_ambiguous_paths_and_whether_there_are_more() {
     let names: Vec<String> = (0..12).map(|n| format!("D{n:02}")).collect();
-    let datasets: Vec<Value> = names.iter().map(|name| dataset(name, vec![])).collect();
+    let datasets: Vec<Value> = names.iter().map(|name| dataset(name, &[])).collect();
     let mut paths = Vec::new();
     for from in &names {
         let others = names.iter().filter(|to| *to != from);

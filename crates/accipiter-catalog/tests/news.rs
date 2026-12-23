@@ -78,7 +78,10 @@ fn dis_8_3a_a_reference_taken_by_a_new_element_after_a_rename() {
 #[test]
 fn dis_8_3a_an_element_that_receives_an_id_changed() {
     let (bare, identified) = (metric("A", &[]), identified("A", "m-1"));
-    let there = news(&metrics(&[bare.clone()]), &metrics(&[identified.clone()]));
+    let there = news(
+        &metrics(std::slice::from_ref(&bare)),
+        &metrics(std::slice::from_ref(&identified)),
+    );
     assert_eq!(there, ["metric changed A"]);
     let back = news(&metrics(&[identified]), &metrics(&[bare]));
     assert_eq!(back, ["metric changed A"]);
@@ -89,7 +92,10 @@ fn dis_8_3a_what_the_description_says_of_an_element_decides_whether_it_changed()
     let before = metric("ENERGY", &["A"]);
     let nothing: [&str; 0] = [];
     assert_eq!(
-        news(&metrics(&[before.clone()]), &metrics(&[before.clone()])),
+        news(
+            &metrics(std::slice::from_ref(&before)),
+            &metrics(std::slice::from_ref(&before))
+        ),
         nothing
     );
     for members in [
@@ -101,7 +107,7 @@ fn dis_8_3a_what_the_description_says_of_an_element_decides_whether_it_changed()
         json!({"ai_context": ai_context(&json!("note"), "/m/0")}),
     ] {
         let after = with(before.clone(), members);
-        let news = news(&metrics(&[before.clone()]), &metrics(&[after]));
+        let news = news(&metrics(std::slice::from_ref(&before)), &metrics(&[after]));
         assert_eq!(news, ["metric changed ENERGY"]);
     }
 }
@@ -111,7 +117,7 @@ fn dis_8_3a_the_source_of_a_context_and_the_sql_metrics_change_nothing() {
     let zones = |pointer: &str, sql: &[&str]| {
         let context = json!({"ai_context": ai_context(&json!("note"), pointer)});
         let name = with(field("ZONES.NAME"), context.clone());
-        let zones = with(dataset("ZONES", vec![name]), context);
+        let zones = with(dataset("ZONES", &[name]), context);
         description(&[with(zones, json!({"sql_metrics": sql}))], &[], &[])
     };
     let nothing: [&str; 0] = [];
@@ -125,8 +131,8 @@ fn dis_8_3a_the_source_of_a_context_and_the_sql_metrics_change_nothing() {
 fn dis_8_3a_a_dataset_does_not_change_with_its_fields_and_the_order_is_fixed() {
     let previous = description(
         &[
-            dataset("ZONES", vec![field("ZONES.OLD"), field("ZONES.NAME")]),
-            dataset("AREAS", vec![field("AREAS.NAME")]),
+            dataset("ZONES", &[field("ZONES.OLD"), field("ZONES.NAME")]),
+            dataset("AREAS", &[field("AREAS.NAME")]),
         ],
         &[metric("Z", &[]), metric("A", &[])],
         &[],
@@ -134,8 +140,8 @@ fn dis_8_3a_a_dataset_does_not_change_with_its_fields_and_the_order_is_fixed() {
     let labelled = with(field("ZONES.NAME"), json!({"label": "Name"}));
     let current = description(
         &[
-            dataset("ZONES", vec![labelled, field("ZONES.CODE")]),
-            dataset("PLACES", vec![]),
+            dataset("ZONES", &[labelled, field("ZONES.CODE")]),
+            dataset("PLACES", &[]),
         ],
         &[metric("B", &[])],
         &[],

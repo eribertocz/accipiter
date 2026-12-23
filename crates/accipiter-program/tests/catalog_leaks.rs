@@ -319,10 +319,10 @@ impl ModelVersions for NoVersions {
     }
 }
 
-fn identity(role: &str) -> Identity {
+fn identity(subject: &str, role: &str) -> Identity {
     Identity {
         issuer_id: IssuerId::new("company".to_owned()).unwrap(),
-        subject: Subject::new("alice".to_owned()).unwrap(),
+        subject: Subject::new(subject.to_owned()).unwrap(),
         user_type: UserType::Internal,
         lane: Lane::new("screen".to_owned()),
         scopes: BTreeSet::new(),
@@ -341,17 +341,26 @@ struct Given {
 }
 
 fn given(components: &DiscoverComponents, model: &TestModel, digit: char, role: &str) -> Given {
+    given_to(components, model, digit, &identity("alice", role))
+}
+
+fn given_to(
+    components: &DiscoverComponents,
+    model: &TestModel,
+    digit: char,
+    identity: &Identity,
+) -> Given {
     let version = ModelVersion::new(&digit.to_string().repeat(64)).unwrap();
     let read = ActiveModel::new(
         version.clone(),
         UtcTimestamp::from_unix_nanoseconds(0),
         model.document(),
     );
-    let (catalog, identity) = (model.catalog(), identity(role));
+    let catalog = model.catalog();
     let answer = components.describer.describe(DescribeRequest {
         model: DescribedModel::Read(&read),
         catalog: &catalog,
-        identity: &identity,
+        identity,
     });
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()
@@ -362,7 +371,7 @@ fn given(components: &DiscoverComponents, model: &TestModel, digit: char, role: 
     let key = CatalogKey {
         version: &version,
         catalog: &catalog,
-        identity: &identity,
+        identity,
     };
     let catalog = components.catalogs.keep(&key, &description).unwrap();
     Given {
@@ -450,6 +459,64 @@ fn without_versions(mut answer: Value) -> Value {
     answer
 }
 
+/// One dataset with a field, and the metric `METRIC000Z` for `readers` beside one for everyone.
+fn two_metrics(readers: Readers) -> TestModel {
+    let fields = vec![(0, Readers::Everyone), (1, readers)];
+    TestModel {
+        datasets: vec![TestDataset {
+            number: 0,
+            readers: Readers::Everyone,
+            fields,
+        }],
+        joins: Vec::new(),
+        metrics: vec![(0, 0, 1), (1, 0, 0)],
+    }
+}
+
+// Covers: behavior/discover/catalog.md#5
+#[test]
+fn dis_2_2_two_users_with_the_same_permissions_have_the_same_catalog() {
+    let model = two_metrics(Readers::Analyst);
+    let answers_to = |subject: &str, role: &str| {
+        // Each user asks a replica of their own, so that nothing kept is shared.
+        let (_, components) = common::over_models(Arc::new(NoVersions));
+        let given = given_to(&components, &model, 'a', &identity(subject, role));
+        answers(&given, &model, 1)
+    };
+    let alice = answers_to("alice", "analyst");
+    assert!(alice[0].1["catalog_version"].is_string());
+    assert_eq!(alice, answers_to("luis", "analyst"));
+    let keeper = answers_to("alice", "keeper");
+    assert_ne!(
+        alice[0].1["catalog_version"],
+        keeper[0].1["catalog_version"]
+    );
+}
+
+// Covers: behavior/discover/values-and-freshness.md#7
+#[test]
+fn dis_8_4_a_metric_the_user_lost_and_one_that_is_gone_are_the_same_news() {
+    let (_, components) = common::over_models(Arc::new(NoVersions));
+    let before = given(&components, &two_metrics(Readers::Everyone), 'a', "analyst");
+    let lost = given(&components, &two_metrics(Readers::Keeper), 'b', "analyst");
+    let mut without = two_metrics(Readers::Everyone);
+    without.datasets[0].fields.pop();
+    without.metrics.remove(0);
+    let gone = given(&components, &without, 'c', "analyst");
+    let news = |after: &Given| {
+        let catalogs = &components.catalogs;
+        let changes = catalogs.changes(&before.description, &after.description);
+        serde_json::to_value(changes.unwrap()).unwrap()
+    };
+    let removed = |kind: &str, reference: &str| json!({"kind": kind, "reference": reference, "change": "removed"});
+    let expected = json!([
+        removed("field", "DATASET000Z.FIELD001Z"),
+        removed("metric", "METRIC000Z"),
+    ]);
+    assert_eq!(news(&lost), expected);
+    assert_eq!(news(&gone), expected);
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(96))]
 
@@ -489,6 +556,7 @@ proptest! {
         prop_assert_eq!(changes, Some(Vec::new()));
     }
 
+    // Covers: behavior/discover/values-and-freshness.md#8
     #[test]
     fn dis_1_2_an_element_added_where_the_user_may_not_see_changes_no_answer(
         model in models(),

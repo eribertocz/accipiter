@@ -46,7 +46,7 @@ pub fn with(mut element: Value, members: Value) -> Value {
     element
 }
 
-pub fn dataset(name: &str, fields: Vec<Value>) -> Value {
+pub fn dataset(name: &str, fields: &[Value]) -> Value {
     json!({"name": name, "fields": fields})
 }
 

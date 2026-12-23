@@ -20,8 +20,8 @@ use serde_json::{Value, json};
 fn two_datasets_and_three_metrics() -> ModelDescription {
     description(
         &[
-            dataset("ORDERS", vec![field("ORDERS.ID"), field("ORDERS.DAY")]),
-            dataset("ZONES", vec![field("ZONES.NAME")]),
+            dataset("ORDERS", &[field("ORDERS.ID"), field("ORDERS.DAY")]),
+            dataset("ZONES", &[field("ZONES.NAME")]),
         ],
         &[
             metric("ENERGY", &["ORDERS"]),
@@ -105,7 +105,7 @@ fn dis_2_4a_the_list_has_only_the_reference_the_id_the_label_and_the_kind() {
     let detail = json!({"ai_context": ai_context(&json!({"synonyms": ["x"]}), "/a"),
         "business": {"owner": "team"}});
     let datasets = [with(
-        with(dataset("ORDERS", vec![field("ORDERS.ID")]), texts),
+        with(dataset("ORDERS", &[field("ORDERS.ID")]), texts),
         detail.clone(),
     )];
     let metrics = [with(metric("ENERGY", &["ORDERS"]), detail)];
@@ -147,7 +147,7 @@ fn delivered(element: &Value) -> Value {
 }
 
 #[test]
-fn dis_10_1_every_member_of_the_description_passes_without_change() {
+fn dis_1_5_dis_10_1_every_member_of_the_description_passes_without_change() {
     let texts = json!({"id": "x-1", "label": "Label", "description": "Description"});
     let context = json!({"synonyms": ["load", "demand"], "examples": [1.5, null, {"a": []}]});
     let business = json!({"business": {
@@ -168,7 +168,7 @@ fn dis_10_1_every_member_of_the_description_passes_without_change() {
         json!({"logical_type": {"kind": "timestamp", "precision": 6},
             "is_time": true, "time_grains": ["day", "month"]}),
     );
-    let orders = dataset("ORDERS", vec![full(time, "/f/1"), field("ORDERS.ID")]);
+    let orders = dataset("ORDERS", &[full(time, "/f/1"), field("ORDERS.ID")]);
     let orders = with(full(orders, "/d/0"), json!({"sql_metrics": ["ENERGY"]}));
     let metrics = [full(metric("ENERGY", &["ORDERS"]), "/m/3")];
     let catalog = made(&description(std::slice::from_ref(&orders), &metrics, &[]));
@@ -221,6 +221,7 @@ fn dis_2_3_a_known_version_gives_no_content_whatever_the_page() {
     }
 }
 
+// Covers: behavior/discover/catalog.md#14
 #[test]
 fn dis_2_4b_a_cursor_is_not_valid_for_another_limit_view_language_or_model() {
     let mut document = two_datasets_and_three_metrics();
@@ -243,17 +244,17 @@ fn dis_2_4b_a_cursor_is_not_valid_for_another_limit_view_language_or_model() {
 /// An element translated to `de` and `fr`, one only to `fr`, one without texts.
 fn translated_description() -> ModelDescription {
     let texts = json!({"label": "Orders", "description": "All orders"});
-    let orders = with(dataset("ORDERS", vec![]), texts.clone());
+    let orders = with(dataset("ORDERS", &[]), texts.clone());
     let both = json!({"de": ["Aufträge", "Alle Aufträge"], "fr": ["Commandes", null]});
     let french = json!({"fr": ["Zones", "Toutes"]});
     description(
         &[
             with(orders, json!({"business": translated(both)})),
             with(
-                with(dataset("ZONES", vec![]), texts),
+                with(dataset("ZONES", &[]), texts),
                 json!({"business": translated(french)}),
             ),
-            dataset("PLAIN", vec![]),
+            dataset("PLAIN", &[]),
         ],
         &[],
         &[],
@@ -375,7 +376,7 @@ proptest! {
         metrics in 0_usize..7,
     ) {
         let datasets: Vec<Value> =
-            (0..datasets).map(|n| dataset(&format!("D{n}"), vec![field(&format!("D{n}.F"))])).collect();
+            (0..datasets).map(|n| dataset(&format!("D{n}"), &[field(&format!("D{n}.F"))])).collect();
         let metrics: Vec<Value> = (0..metrics).map(|n| metric(&format!("M{n}"), &[])).collect();
         let catalog = made(&description(&datasets, &metrics, &[]));
         let whole = whole(&*catalog, "");
