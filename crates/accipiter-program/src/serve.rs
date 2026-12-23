@@ -25,6 +25,7 @@ mod forward;
 pub mod installation;
 mod issuers;
 pub mod keys;
+pub mod pool;
 pub mod publication;
 mod secrets;
 pub mod sessions;

@@ -32,10 +32,9 @@ use serde_json::Value;
 
 use super::super::cache::replica_cache;
 use super::super::components;
-use super::super::data::{
-    DataInputs, executors, readiness, receipts, second_approver, started_audit, time_zones,
-};
+use super::super::data::{DataInputs, readiness, receipts, second_approver, started_audit};
 use super::super::installation::{DiscoverInputs, discovered};
+use super::super::pool::{executors, time_zones};
 use super::super::publication::{Adopter, AdoptionServices, Catalog, open_catalog};
 use super::super::secrets::owner_digest_key;
 use super::super::sessions::{SessionInputs, SessionSources, session_service};
