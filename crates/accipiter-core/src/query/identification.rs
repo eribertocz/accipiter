@@ -169,6 +169,37 @@ impl QueryPath {
         checked
     }
 
+    /// Checks that `identity` holds one of `scopes`, which all pass when there are none, for a
+    /// function whose rejection is one `request` end record, which `record` writes from its
+    /// status (AUD-2.2).
+    ///
+    /// # Errors
+    ///
+    /// [`ScopeInsufficient`] naming the first of `scopes`.
+    pub(super) async fn require_one_scope(
+        &self,
+        received: &Received,
+        identity: &Identity,
+        scopes: &[Scope],
+        record: impl FnOnce(Status) -> AuditEvent,
+    ) -> Result<(), ScopeInsufficient> {
+        let stage = self.time(received, Stage::Identify);
+        let holds = |scope: &Scope| identity.require_scope(*scope).is_ok();
+        if scopes.iter().any(holds) {
+            return Ok(());
+        }
+        let first = scopes.get(..1).unwrap_or_default();
+        let checked = self
+            .identity
+            .require_scopes(&received.request_id, identity, first);
+        drop(stage);
+        if let Err(refused) = checked {
+            let code = Cow::Borrowed(refused.code());
+            self.record_quietly(&record(Status::Error { code })).await;
+        }
+        checked
+    }
+
     /// Records the rejection of `received` with the error `document`, for a check the door
     /// makes itself, such as stage 1 (REC-11.1).
     pub async fn record_rejected(
