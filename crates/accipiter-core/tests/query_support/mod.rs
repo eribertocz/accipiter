@@ -7,6 +7,7 @@
     reason = "each test file uses a part of the helpers"
 )]
 
+mod catalog;
 mod compiler;
 mod doubles;
 mod history;
@@ -26,8 +27,9 @@ use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_contracts::documents::request::Request;
 use accipiter_contracts::stage_one::{RequestSizeLimit, check_request};
 use accipiter_core::{
-    AccessToken, Components, DataComponents, EventSink, IdentityRecord, PresentedToken, QueryPath,
-    Received, RequestPath, ResultItem, ResultStream, SeededRandomness, TestClock,
+    AccessToken, Components, DataComponents, DiscoverComponents, EventSink, IdentityRecord,
+    PresentedToken, QueryPath, Received, RequestPath, ResultItem, ResultStream, SeededRandomness,
+    TestClock,
 };
 use accipiter_ports::{
     ActiveModel, ActiveModelState, AdoptedPublication, AuditEvent, CatalogDocuments,
@@ -40,6 +42,7 @@ use arrow::datatypes::{DataType, Field, Schema};
 use std::sync::Mutex;
 use tokio::runtime::Runtime;
 
+pub use catalog::{TestCatalogs, TestDescriber, description};
 pub use doubles::{
     Behavior, KEY_SET, PLAN_DOCUMENT, TestAudit, TestCompiler, TestExecutor, TestKept, TestLimits,
     TestModels, TestReceipts, TestStatuses, TestValidator,
@@ -113,6 +116,8 @@ pub struct Harness {
     pub sessions: Arc<TestSessions>,
     pub publication: Arc<TestPublication>,
     pub regeneration: Regenerated,
+    pub describer: Arc<TestDescriber>,
+    pub catalogs: Arc<TestCatalogs>,
     pub probes: Vec<Arc<TestProbe>>,
     pub runtime: Runtime,
 }
@@ -209,6 +214,8 @@ impl Harness {
         let (compiler, receipts, kept, sessions) = parts();
         let publication = Arc::new(TestPublication::new(publication));
         let regeneration = Regenerated::default();
+        let describer = Arc::new(TestDescriber::default());
+        let catalogs = Arc::new(TestCatalogs::default());
         let probes: Vec<Arc<TestProbe>> = (0..4).map(|_| Arc::new(TestProbe::default())).collect();
         let path = QueryPath::new(
             Arc::new(first_stages(clock.clone())),
@@ -227,6 +234,10 @@ impl Harness {
                 regeneration: regeneration.components(),
                 statuses: statuses.clone(),
                 sessions: sessions.clone(),
+                discover: DiscoverComponents {
+                    describer: describer.clone(),
+                    catalogs: catalogs.clone(),
+                },
                 business_time_zone: BUSINESS_TIME_ZONE.to_owned(),
                 audit_retention_days: std::num::NonZeroU32::new(1825).unwrap(),
                 readiness: probes.iter().map(|probe| probe.clone() as _).collect(),
@@ -248,6 +259,8 @@ impl Harness {
             sessions,
             publication,
             regeneration,
+            describer,
+            catalogs,
             probes,
             runtime: runtime(),
         }

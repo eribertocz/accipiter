@@ -12,6 +12,7 @@ use std::net::IpAddr;
 
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::common::Door;
+use accipiter_contracts::discover::DiscoverRejection;
 use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_contracts::{RequestId, SessionTicket, Uuid};
@@ -38,11 +39,20 @@ impl DiscoverReceived {
     pub const fn request_id(&self) -> RequestId {
         self.received.request_id
     }
+
+    /// The request as any function receives it, whose reading a door times (AUD-3.1).
+    #[must_use]
+    pub const fn received(&self) -> &Received {
+        &self.received
+    }
 }
 
 /// What a request to a discover function carries besides its caller.
 #[derive(Clone, Copy, Default)]
 pub struct DiscoverAsked<'a> {
+    /// Why the door rejects the form of the request, if it does: that answers after the limits
+    /// and before the pin, and no work runs (DIS-3.1c).
+    pub rejected: Option<&'a DiscoverRejection>,
     /// The session ticket, if it presents one (DIS-2.6).
     pub ticket: Option<&'a SessionTicket>,
     /// Its body, if the function has one: only the sealed part of the record holds it, without
@@ -136,7 +146,7 @@ impl QueryPath {
     /// # Errors
     ///
     /// The document of the first check that fails, recorded with its exact code: a limit
-    /// (LIM-3.1), an invalid ticket (SES-2.6), `ACC_REC_NO_ACTIVE_MODEL` (REC-5.3), or the
+    /// (LIM-3.1), the form of the request (DIS-3.1b), an invalid ticket (SES-2.6), `ACC_REC_NO_ACTIVE_MODEL` (REC-5.3), or the
     /// refusal of `work`; `ACC_AUD_UNAVAILABLE` when the store does not confirm the record of an
     /// answer.
     pub async fn discover<T, W, F>(
@@ -156,6 +166,11 @@ impl QueryPath {
             Ok(slot) => slot,
             Err(document) => return Err(self.refuse_discover(record, document.into()).await),
         };
+        if let Some(rejection) = asked.rejected {
+            let request_id = received.request_id();
+            let document = failures::document(rejection.error(request_id), request_id);
+            return Err(self.refuse_discover(record, document.into()).await);
+        }
         let answered = match self.pin_discover(received, identity, asked.ticket).await {
             Ok(pin) => {
                 record.pinned(&pin);
@@ -183,6 +198,19 @@ impl QueryPath {
                 received.request_id(),
             ))),
         }
+    }
+
+    /// Records the rejection of `received` with the error `document`, for a check the door makes
+    /// itself before the function, such as the media type of the body (AUD-2.2).
+    pub async fn record_discover_rejected(
+        &self,
+        received: &DiscoverReceived,
+        identity: &Identity,
+        document: &ErrorDocument,
+    ) {
+        let record = Record::new(received, Some(identity));
+        let event = record.event(records::error_status(document));
+        self.record_quietly(&event).await;
     }
 
     /// Stage 4: what `ticket` pinned, or the active model and the publication offered now. A

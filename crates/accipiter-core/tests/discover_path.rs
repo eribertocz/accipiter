@@ -59,6 +59,7 @@ fn run(harness: &Harness, ticket: Option<&SessionTicket>) -> (Answer, usize) {
     let (worked, body) = (AtomicUsize::new(0), body());
     let received = received(&harness.path);
     let asked = DiscoverAsked {
+        rejected: None,
         ticket,
         body: Some(&body),
     };
@@ -286,6 +287,7 @@ fn rec_5_2_64_requests_at_once_get_the_answers_of_one_at_a_time() {
                     let ticket = (number % 2 == 1).then(ticket);
                     let received = received(&path);
                     let asked = DiscoverAsked {
+                        rejected: None,
                         ticket: ticket.as_ref(),
                         body: None,
                     };
