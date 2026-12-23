@@ -2,19 +2,17 @@
 //! computed, sign the receipt, record the end and respond (REC-8, REC-11, REC-12), keeping the
 //! status of the request and watching its cancellation mark (API-6.1, API-6.2).
 
+mod ending;
 mod passage;
 mod retry;
 mod watch;
 
 use std::sync::Arc;
 
-use accipiter_contracts::SignedReceipt;
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_ports::{
-    AuditEvent, Cancellation, CancelledBy, Execution, ExecutionFailure, ReceiptFacts,
-    ReceiptFailure, RequestEnd, RequestOutcome, ResultFingerprinter, ResultSummary, Status,
-    UtcTimestamp,
+    Cancellation, CancelledBy, Execution, ExecutionFailure, RequestOutcome, ResultFingerprinter,
 };
 use tokio::sync::mpsc;
 
@@ -22,8 +20,9 @@ use super::admission::{Admitted, Started};
 use super::deliveries::DeliveryInProgress;
 use super::progress::Progress;
 use super::stream::{ResultColumns, ResultItem, ResultStream};
-use super::timings::{Stage, StageTimer};
+use super::timings::Stage;
 use super::{DataComponents, failures, records};
+use ending::{cancelled, complete, end, failed, timed};
 use passage::Passage;
 use watch::MarkWatch;
 
@@ -220,38 +219,6 @@ async fn pass(
         .unwrap_or(Err(ExecutionFailure::Accipiter(ErrorCode::Internal)))
 }
 
-/// The end of a request that failed with `document`: the error to the client and the end
-/// record with its exact code (REC-11.3).
-async fn failed(
-    components: &DataComponents,
-    started: &Admitted,
-    document: ErrorDocument,
-    items: &mpsc::Sender<ResultItem>,
-) -> RequestOutcome {
-    let status = records::error_status(&document);
-    let _ = items.send(ResultItem::Error(document.clone())).await;
-    let _ = components.audit.record(&end(started, status, None)).await;
-    RequestOutcome::Failed(Box::new(document))
-}
-
-/// The end of a cancelled request: `ACC_REC_CANCELLED` to a client still there, and the end
-/// record with who cancelled it (REC-12.2).
-async fn cancelled(
-    components: &DataComponents,
-    started: &Admitted,
-    by: CancelledBy,
-    items: &mpsc::Sender<ResultItem>,
-) -> RequestOutcome {
-    let document = failures::code(ErrorCode::RecCancelled, started.received.request_id);
-    let _ = items.send(ResultItem::Error(document.clone())).await;
-    let status = Status::Cancelled {
-        code: ErrorCode::RecCancelled.text().into(),
-        by,
-    };
-    let _ = components.audit.record(&end(started, status, None)).await;
-    RequestOutcome::Cancelled(Box::new(document))
-}
-
 /// Runs the executor on a blocking thread; its batches come through `batches`. If the core
 /// stops taking them, the execution is cancelled (REC-12.1).
 fn execute(
@@ -275,121 +242,5 @@ fn execute(
                 cancellation.cancel();
             }
         })
-    })
-}
-
-/// Stages 8 to 10 of a complete result: the receipt, then the end record, then the receipt to
-/// the client. Without either, the result ends with an explicit error and no receipt
-/// (REC-11.5, RCP-4.7). Returns how the request ended.
-async fn complete(
-    components: &DataComponents,
-    started: &Admitted,
-    passage: &Passage,
-    computed_at: UtcTimestamp,
-    items: &mpsc::Sender<ResultItem>,
-) -> RequestOutcome {
-    let request_id = started.received.request_id;
-    let Some(receipt_facts) = receipt_facts(components, started, passage, computed_at) else {
-        let document = failures::code(ErrorCode::Internal, request_id);
-        return failed(components, started, document, items).await;
-    };
-    let receipt = match sign(components, started, &receipt_facts).await {
-        Ok(receipt) => receipt,
-        Err(failure) => {
-            let document = failures::code(failure.code(), request_id);
-            return failed(components, started, document, items).await;
-        }
-    };
-    let summary = ResultSummary {
-        rows: passage.rows(),
-        bytes: passage.bytes(),
-        cache: false,
-        result_fingerprint: receipt_facts.fingerprint.clone(),
-        receipt_id: request_id.to_string(),
-        shared_execution: false,
-    };
-    let (item, outcome) = match components
-        .audit
-        .record(&end(started, Status::Ok, Some(summary)))
-        .await
-    {
-        Ok(_) => (ResultItem::Receipt(receipt), RequestOutcome::Succeeded),
-        Err(error) => {
-            let document = failures::code(error.code(), request_id);
-            let outcome = RequestOutcome::Failed(Box::new(document.clone()));
-            (ResultItem::Error(document), outcome)
-        }
-    };
-    let _ = items.send(item).await;
-    outcome
-}
-
-/// What the receipt of the complete result of `started` states (RCP-2.1): what was pinned, with
-/// the facts of its manifest; `None` for a publication without them.
-fn receipt_facts(
-    components: &DataComponents,
-    started: &Admitted,
-    passage: &Passage,
-    computed_at: UtcTimestamp,
-) -> Option<ReceiptFacts> {
-    let facts = &started.plan.facts;
-    let manifest = started.publication.manifest()?;
-    Some(ReceiptFacts {
-        request_id: started.received.request_id,
-        session_id: started.pinned.session_id.clone(),
-        past_session: started.pinned.past_session,
-        computed_at,
-        delivered_at: components.clock.now_utc(),
-        model: started.pinned.model.clone(),
-        manifest_id: started.pinned.manifest_id.clone(),
-        published_at: manifest.published_at.clone(),
-        readable_until: manifest.readable_until,
-        retention_ends_at: retention_end(started, components.audit_retention_days),
-        tables_read: manifest.tables_read(&facts.tables_read).cloned().collect(),
-        reference_time: started.pinned.reference_time.clone(),
-        time_zone: started.pinned.time_zone.clone(),
-        columns: facts.columns.clone(),
-        rows: passage.rows(),
-        fingerprint: passage.fingerprint(),
-        dialect: facts.dialect.clone(),
-        engine_version: started.executor.engine_version().to_owned(),
-        start_record: started.start_record.clone(),
-    })
-}
-
-/// The end of the retention of the audit log for the start record of `started` (RCP-2.8): the
-/// start of its period, 00:00:00Z of the UTC day of its instant, plus `days` days of 86400 s
-/// (decision 0101).
-fn retention_end(started: &Admitted, days: std::num::NonZeroU32) -> UtcTimestamp {
-    const DAY: i128 = 86_400 * 1_000_000_000;
-    let instant = started.start_record.recorded_at.unix_nanoseconds();
-    let period_start = instant.div_euclid(DAY) * DAY;
-    UtcTimestamp::from_unix_nanoseconds(period_start + i128::from(days.get()) * DAY)
-}
-
-/// Stage 8: the receipt of `facts`, timed (AUD-3.1).
-async fn sign(
-    components: &DataComponents,
-    started: &Admitted,
-    facts: &ReceiptFacts,
-) -> Result<SignedReceipt, ReceiptFailure> {
-    let _stage = timed(components, started, Stage::Receipt);
-    components.receipts.issue(facts).await
-}
-
-/// Starts timing `stage` of `started` (AUD-3.1).
-fn timed(components: &DataComponents, started: &Admitted, stage: Stage) -> StageTimer {
-    started.received.timings.start(stage, &components.clock)
-}
-
-/// The end record of a started request, with the time of each stage that started (AUD-3.1)
-/// and the codes of the warnings of its plan (REC-11.3, REC-6.6).
-fn end(started: &Admitted, status: Status, result: Option<ResultSummary>) -> AuditEvent {
-    AuditEvent::RequestEnd(RequestEnd {
-        context: started.context.clone(),
-        status,
-        result,
-        timings_ms: started.received.timings.milliseconds(),
-        warnings: started.plan.facts.warnings.clone(),
     })
 }
