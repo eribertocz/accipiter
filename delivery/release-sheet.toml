@@ -1,5 +1,5 @@
 # What the release sheet says of the version it names, `describes` (CIN-4.8, delivery contract
-# C6 1.0 of `ornis`). `scripts/release/sheet.py` adds the version, its commit, its files and its
+# C6 1.1 of `ornis`). `scripts/release/sheet.py` adds the version, its commit, its files and its
 # contracts. Each version reviews this file: the sheet holds only what is true of the version.
 describes = "0.6.1"
 # The whole stop, in seconds (ADM-10.3).
@@ -38,10 +38,14 @@ tls_key = "doors.api.tls.private_key"
 tls_trust_bundle = "identity.tls_trust_bundle"
 tls_reload = "restart"
 issuers = "identity.issuers"
-issuer_keys = { groups_claim = "roles_claim", scope_ceiling = "max_scopes" }
+issuer_keys = { groups_claim = "roles_claim", scope_ceiling = "max_scopes", scope_claim = "scope_claim" }
 public_url = "identity.resource"
 secret_reference = "file_table"
 peers = {}
+# The place that Mergus publishes in, read by Accipiter (ADM-10.14).
+peer_places = [{ module = "mergus", place = "gold", key = "mergus.location" }]
+# Plain HTTP on one computer (API-2.2a).
+loopback_http = true
 generated_secrets = [
     { key = "receipts.signing_key", bytes = 32 },
     { key = "sessions.signing_key", bytes = 32 },
