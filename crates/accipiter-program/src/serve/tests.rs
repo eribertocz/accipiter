@@ -20,6 +20,7 @@ mod end_to_end;
 mod issuers;
 mod key_reuse;
 mod local_places;
+mod mergus_publication;
 mod revocations;
 mod shutdown;
 mod storage;
