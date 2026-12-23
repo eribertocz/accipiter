@@ -36,12 +36,12 @@ status (ERR-3). Menura codes are delivered unchanged and are not listed here (ER
 | `ACC_AUD_SEAL_DELAYED` | Alarm; afterwards, `unavailable` | AUD-7.4 | [`behavior/audit/chain-and-seals.md`](../behavior/audit/chain-and-seals.md) |
 | `ACC_AUD_SEARCH_INVALID` | `invalid_request` | AUD-8.1a, AUD-8.2a | [`behavior/audit/reading-and-expiry.md`](../behavior/audit/reading-and-expiry.md) |
 | `ACC_AUD_UNAVAILABLE` | `unavailable` | AUD-1.2, REC-11.2 | [`behavior/audit/records.md`](../behavior/audit/records.md), [`behavior/request-path.md`](../behavior/request-path.md) |
-| `ACC_CCH_ENTRY_CORRUPT` | None: it is an event, and no client receives it | CCH-4.3 | [`behavior/cache.md`](../behavior/cache.md) |
-| `ACC_CCH_PUBLICATION_WITHDRAWN` | None: it is an event, and no client receives it | CCH-6.4 | [`behavior/cache.md`](../behavior/cache.md) |
-| `ACC_CCH_PURGED` | None: it is an event, and no client receives it | CCH-7.2 | [`behavior/cache.md`](../behavior/cache.md) |
+| `ACC_CCH_ENTRY_CORRUPT` | None: it is an event, and no client receives it; Event (no error to the client) | CCH-4.3 | [`behavior/cache.md`](../behavior/cache.md) |
+| `ACC_CCH_PUBLICATION_WITHDRAWN` | None: it is an event, and no client receives it; Event (no error to the client) | CCH-6.4 | [`behavior/cache.md`](../behavior/cache.md) |
+| `ACC_CCH_PURGED` | None: it is an event, and no client receives it; Event (no error to the client) | CCH-7.2 | [`behavior/cache.md`](../behavior/cache.md) |
 | `ACC_CCH_PURGE_INVALID` | `invalid_request` | CCH-10.3 | [`behavior/cache.md`](../behavior/cache.md) |
 | `ACC_CCH_PURGE_UNAVAILABLE` | `unavailable` | CCH-10.3 | [`behavior/cache.md`](../behavior/cache.md) |
-| `ACC_CCH_SHARED_UNAVAILABLE` | None: it is an event, and no client receives it | CCH-3.5 | [`behavior/cache.md`](../behavior/cache.md) |
+| `ACC_CCH_SHARED_UNAVAILABLE` | None: it is an event, and no client receives it; Event (no error to the client) | CCH-3.5 | [`behavior/cache.md`](../behavior/cache.md) |
 | `ACC_DIS_CURSOR_INVALID` | `invalid_request` | DIS-2.4 | [`behavior/discover/catalog.md`](../behavior/discover/catalog.md) |
 | `ACC_DIS_NOT_FOUND` | `not_found` | DIS-1.3 | [`behavior/discover/catalog.md`](../behavior/discover/catalog.md) |
 | `ACC_DIS_REQUEST_INVALID` | `invalid_request` | DIS-3.1b | [`behavior/discover/catalog.md`](../behavior/discover/catalog.md) |
