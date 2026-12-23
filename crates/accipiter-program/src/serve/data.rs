@@ -161,14 +161,12 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
         time_zones,
         clock: Arc::clone(&clock),
     };
-    let regeneration = super::audit::regeneration(&inputs, catalog, &registry, history);
-    let sessions = session_service(inputs.sessions, sources).await?;
-    let start = audit.chain_id().to_string();
-    let usage = start_usage(inputs.places, Arc::clone(&clock), start);
+    let usage = start_usage(inputs.places, &clock, &audit);
     let components = DataComponents {
         clock: Arc::clone(&clock),
         limits: Arc::new(Limits::new(inputs.limits, Arc::clone(&clock))),
         models: Arc::clone(&registry) as Arc<dyn ActiveModels>,
+        regeneration: super::audit::regeneration(&inputs, catalog, &registry, history),
         registry,
         publication: Arc::clone(&inputs.publications) as Arc<dyn CurrentPublication>,
         compiler: Arc::new(SemanticCompiler::new()),
@@ -176,12 +174,11 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
         receipts,
         kept_receipts: Arc::new(DurableReceipts::new(durable, owner_key.clone())),
         statuses: Arc::new(DurableRequestStatuses::new(durable, owner_key)),
-        sessions,
+        sessions: session_service(inputs.sessions, sources).await?,
         business_time_zone: inputs.startup.business_time_zone.clone(),
         audit_retention_days: inputs.startup.audit_retention_days,
         readiness: readiness(Arc::clone(&audit) as _, durable, pool),
         audit_reader,
-        regeneration,
         usage: Arc::clone(&usage) as _,
         audit,
     };

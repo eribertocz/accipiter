@@ -12,7 +12,7 @@ use accipiter_audit::{
     AdminAction, AuditEvent, GroupCommit, RecordedIdentity, RequestEnd, SessionEnd, Status,
 };
 use accipiter_contracts::documents::audit_record::Purpose;
-use accipiter_ports::AlarmChange;
+use accipiter_ports::{AlarmChange, AlarmEvent};
 use common::{
     block_on, check_chain, context, group_records, identity, log_over, new_log, recomputed_hash,
     request_id, sealed_start, shutdown, start,
@@ -61,7 +61,7 @@ fn ops_5_7_an_alarm_that_opens_and_closes_leaves_two_system_records_without_deta
     let (store, log) = new_log();
     for change in [AlarmChange::Opened, AlarmChange::Closed] {
         let alarm_type = "value_search_field_excluded";
-        block_on(log.record(&AuditEvent::Alarm { alarm_type, change })).unwrap();
+        block_on(log.record(&AuditEvent::Alarm(AlarmEvent { alarm_type, change }))).unwrap();
     }
     let records = check_chain(&store, &log);
     for (record, state) in records[1..].iter().zip(["open", "closed"]) {

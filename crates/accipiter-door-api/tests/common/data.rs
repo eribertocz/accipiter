@@ -494,6 +494,17 @@ impl ReadinessProbe for TestDependency {
     }
 }
 
+impl TestExecutor {
+    /// An executor that delivers two batches of rows.
+    fn new() -> Self {
+        Self {
+            behavior: Mutex::new(Behavior::Rows(vec![vec![1, 2], vec![3]])),
+            cancelled: AtomicBool::new(false),
+            executions: AtomicUsize::new(0),
+        }
+    }
+}
+
 impl Data {
     /// The components, with an active model and an adopted publication, and their handles.
     pub fn new(clock: Arc<dyn Clock>) -> (DataComponents, Self) {
@@ -506,11 +517,7 @@ impl Data {
         let reads = Arc::new(Reads::default());
         let audit = Arc::new(TestAudit::default());
         let data = Self {
-            executor: Arc::new(TestExecutor {
-                behavior: Mutex::new(Behavior::Rows(vec![vec![1, 2], vec![3]])),
-                cancelled: AtomicBool::new(false),
-                executions: AtomicUsize::new(0),
-            }),
+            executor: Arc::new(TestExecutor::new()),
             models: Arc::new(TestModels(
                 Mutex::new(ActiveModelState::Active(model)),
                 reads.clone(),

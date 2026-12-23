@@ -107,11 +107,11 @@ impl AuditTrail for World {
             if self.audit_down.load(Ordering::SeqCst) {
                 return Err(AuditError::Unavailable);
             }
-            let AuditEvent::Alarm { alarm_type, change } = event else {
+            let AuditEvent::Alarm(alarm) = event else {
                 panic!("only alarms are recorded");
             };
-            assert_eq!(*alarm_type, "value_search_field_excluded");
-            self.changes.lock().unwrap().push(*change);
+            assert_eq!(alarm.alarm_type, "value_search_field_excluded");
+            self.changes.lock().unwrap().push(alarm.change);
             Ok(position())
         })
     }

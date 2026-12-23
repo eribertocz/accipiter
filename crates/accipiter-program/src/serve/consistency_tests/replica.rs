@@ -165,8 +165,7 @@ impl Adoption {
         let (lane, startup) = (inputs.limits, inputs.startup);
         let (audit_reader, regeneration) = self.reading(&inputs, catalog);
         let sessions = session_service(inputs.sessions, sources).await.unwrap();
-        let start = self.audit.chain_id().to_string();
-        let usage = start_usage(inputs.places, Arc::clone(clock), start);
+        let usage = start_usage(inputs.places, clock, &self.audit);
         DataComponents {
             clock: Arc::clone(clock),
             limits: Arc::new(Limits::new(lane, Arc::clone(clock))),

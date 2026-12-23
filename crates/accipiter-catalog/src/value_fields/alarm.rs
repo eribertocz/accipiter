@@ -6,7 +6,7 @@ use std::sync::Mutex;
 
 use accipiter_contracts::codes::AlarmCode;
 use accipiter_contracts::telemetry::METRIC_TARGET;
-use accipiter_ports::{AlarmChange, AuditEvent, AuditTrail};
+use accipiter_ports::{AlarmChange, AlarmEvent, AuditEvent, AuditTrail};
 
 use super::held;
 
@@ -40,7 +40,7 @@ impl ExcludedAlarm {
 /// Records `change` in `audit`; whether it was confirmed.
 async fn recorded(audit: &dyn AuditTrail, change: AlarmChange) -> bool {
     let alarm_type = CODE.alarm_type();
-    let event = AuditEvent::Alarm { alarm_type, change };
+    let event = AuditEvent::Alarm(AlarmEvent { alarm_type, change });
     audit.record(&event).await.is_ok()
 }
 
