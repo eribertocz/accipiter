@@ -1,6 +1,6 @@
 [package]
 name = "accipiter-catalog"
-description = "What the discover functions compute from the description of the model and the manifest"
+description = "What the discover functions make of the model description and the manifest"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 accipiter-contracts.workspace = true
 accipiter-ports.workspace = true
+aws-lc-rs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

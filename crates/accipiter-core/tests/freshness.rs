@@ -9,7 +9,9 @@ use accipiter_contracts::SessionTicket;
 use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_core::{DiscoverChecked, DiscoverFunction, Freshness};
-use accipiter_ports::{ActiveModelState, AuditEvent, PublicationState, Status, UtcTimestamp};
+use accipiter_ports::{
+    ActiveModelState, AuditEvent, DescribeAnswer, PublicationState, Status, UtcTimestamp,
+};
 use query_support::{Harness, MANIFEST, PINNED_MANIFEST, RECEIVED_AT, identity};
 
 const TICKET: &str = "eyJhbGciOiJFZERTQSJ9.e30.c2lnbmF0dXJl";
@@ -66,7 +68,7 @@ fn dis_6_1a_row_18_without_a_publication_the_answer_is_empty() {
     let answer = run(&harness, None).unwrap();
     assert_eq!(answer.publication, None);
     assert_eq!(answer.datasets, Vec::new());
-    assert!(harness.discover.described.lock().unwrap().is_empty());
+    assert_eq!(harness.discover.describer.calls(), []);
 }
 
 #[test]
@@ -80,7 +82,8 @@ fn dis_1_8_without_an_active_model_freshness_is_refused() {
 #[test]
 fn dis_6_1_a_description_that_cannot_be_read_is_an_unexpected_failure() {
     let harness = Harness::new();
-    *harness.discover.unreadable.lock().unwrap() = true;
+    let describer = &harness.discover.describer;
+    describer.answer('a', Ok(DescribeAnswer::Unreadable));
     assert_eq!(
         run(&harness, None).unwrap_err().code.as_str(),
         "ACC_INTERNAL"

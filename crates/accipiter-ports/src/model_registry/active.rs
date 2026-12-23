@@ -7,12 +7,14 @@ use accipiter_contracts::codes::ErrorCode;
 use super::ModelVersion;
 use crate::clock::UtcTimestamp;
 
-/// The active model: its version and its complete content, as registered (ADM-3.1, ADM-3.5).
+/// The active model: its version and its complete content, as registered (ADM-3.1, ADM-3.5),
+/// and the version active before it.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ActiveModel {
     version: ModelVersion,
     activated_at: UtcTimestamp,
     content: Vec<u8>,
+    previous: Option<ModelVersion>,
 }
 
 impl ActiveModel {
@@ -23,7 +25,21 @@ impl ActiveModel {
             version,
             activated_at,
             content,
+            previous: None,
         }
+    }
+
+    /// The same model, active immediately after `previous`.
+    #[must_use]
+    pub fn with_previous(mut self, previous: Option<ModelVersion>) -> Self {
+        self.previous = previous;
+        self
+    }
+
+    /// The version active immediately before this one, if any was (DIS-8.3a).
+    #[must_use]
+    pub const fn previous(&self) -> Option<&ModelVersion> {
+        self.previous.as_ref()
     }
 
     /// Its version.
@@ -52,6 +68,7 @@ impl fmt::Debug for ActiveModel {
             .field("version", &self.version)
             .field("activated_at", &self.activated_at)
             .field("size", &self.content.len())
+            .field("previous", &self.previous)
             .finish()
     }
 }

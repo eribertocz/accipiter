@@ -43,7 +43,7 @@ use accipiter_storage::requests::DurableRequestStatuses;
 use accipiter_storage::secrets::SecretReader;
 use accipiter_storage::{OwnerDigestKey, PlatformDirectoryCheck, StoreReadiness};
 
-use super::discover::{DiscoverInputs, compiling};
+use super::installation::{DiscoverInputs, discovered};
 use super::issuers::{ClaimTime, record_issuer_changes};
 use super::keys::{RECEIPT_SIGNING_KEY, ReadKeys};
 use super::publication::{AdoptionServices, AdoptionSource, Catalog, adopt};
@@ -161,7 +161,7 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
         clock: Arc::clone(&clock),
     };
     let regeneration = super::audit::regeneration(&inputs, catalog, &registry, history);
-    let (compiler, discover) = compiling(&inputs, &registry);
+    let (compiler, discover) = discovered(&inputs, &registry);
     let sessions = session_service(inputs.sessions, sources).await?;
     let components = DataComponents {
         clock: Arc::clone(&clock),

@@ -16,7 +16,8 @@
 //! ([`QueryPath::administer`]), so that every action is recorded before it is applied
 //! (ADM-1.2). So do the session routes ([`QueryPath::session`]), each with its one end record
 //! (AUD-2.5); and the discover functions that execute no query ([`QueryPath::discover`]), each
-//! with its one end record too (DIS-1.7a). So does the document of the receipt keys ([`QueryPath::receipt_keys`], RCP-4.3).
+//! with its one end record too (DIS-1.7a), and the functions over the catalog of a user among
+//! them ([`QueryPath::catalog`]). So does the document of the receipt keys ([`QueryPath::receipt_keys`], RCP-4.3).
 //! So does every read of the audit log ([`QueryPath::read_audit`]), recorded before it is
 //! delivered (AUD-2.4), and the verification of a receipt ([`QueryPath::verify_receipt`],
 //! RCP-6.2a). So do the auditor and operator levels of a receipt ([`QueryPath::full_receipt`],
@@ -33,6 +34,7 @@ mod administration;
 mod admission;
 mod audit_reading;
 mod capabilities;
+mod catalog;
 mod deliveries;
 mod delivery;
 mod description;
@@ -65,7 +67,7 @@ use accipiter_contracts::RequestId;
 use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_ports::{
-    ActiveModels, AdoptedPublications, AuditReader, AuditTrail, Clock, Compiler,
+    ActiveModels, AdoptedPublications, AuditReader, AuditTrail, Catalogs, Clock, Compiler,
     CurrentPublication, DatasetFreshnesses, DiscoverSettings, Executor, Explainer, Installation,
     KeptReceipts, KeySetFailure, ModelAdministration, ModelDescriber, ModelSources, ModelVersions,
     ReadinessProbe, ReceiptIssuer, RequestHistory, RequestIdError, RequestLimits, RequestStatuses,
@@ -77,6 +79,7 @@ use timings::{Stage, StageTimings};
 
 pub use administration::{AdminAnswer, AdminReceived, ModelOperation};
 pub use audit_reading::{AuditCaller, AuditReadAnswer, AuditReadRequest};
+pub use catalog::{CatalogAsked, CatalogOperation, CatalogReply};
 pub use discover::{DiscoverChecked, DiscoverFunction, DiscoverPin, DiscoverReceived};
 pub use freshness::Freshness;
 pub use readiness::{READINESS_INTERVAL, ReadinessWatch};
@@ -133,6 +136,8 @@ pub struct DataComponents {
 pub struct DiscoverComponents {
     /// What one identity may ask of a model (DIS-1.1).
     pub describer: Arc<dyn ModelDescriber>,
+    /// The catalogs made of it (DIS-2.5).
+    pub catalogs: Arc<dyn Catalogs>,
     /// The relations that back each dataset of a model (DIS-6.5).
     pub sources: Arc<dyn ModelSources>,
     /// The question of "values of a field" (DIS-5.3a).

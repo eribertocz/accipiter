@@ -34,7 +34,7 @@ use super::super::components;
 use super::super::data::{
     DataInputs, executors, readiness, receipts, second_approver, started_audit, time_zones,
 };
-use super::super::discover::{DiscoverInputs, compiling};
+use super::super::installation::{DiscoverInputs, discovered};
 use super::super::publication::{Adopter, AdoptionServices, Catalog, open_catalog};
 use super::super::secrets::owner_digest_key;
 use super::super::sessions::{SessionInputs, SessionSources, session_service};
@@ -165,7 +165,7 @@ impl Adoption {
         };
         let (lane, startup) = (inputs.limits, inputs.startup);
         let (audit_reader, regeneration) = self.reading(&inputs, catalog);
-        let (compiler, discover) = compiling(&inputs, &self.registry);
+        let (compiler, discover) = discovered(&inputs, &self.registry);
         let sessions = session_service(inputs.sessions, sources).await.unwrap();
         DataComponents {
             clock: Arc::clone(clock),

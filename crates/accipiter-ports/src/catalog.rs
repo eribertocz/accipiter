@@ -1,0 +1,170 @@
+//! The interfaces of the catalog of a user (DIS-2, DIS-3, DIS-8.2): what a component makes of a
+//! model description, which holds only what that user may see (DIS-1.1). `accipiter-catalog`
+//! implements them without I/O and without a clock.
+
+use std::sync::Arc;
+
+use accipiter_contracts::discover::{
+    CatalogChange, CombinableAnswer, CombinableBody, ElementAnswer, ElementBody,
+};
+use accipiter_contracts::documents::catalog::Catalog;
+use accipiter_contracts::{CatalogVersion, NonEmptyText};
+
+use crate::{CatalogDocuments, Identity, ModelDescription, ModelVersion, PageLimit};
+
+/// What a catalog depends on before it is described: the loaded model, which is a version and a
+/// catalog schema, and every role and attribute of the admitted security context (DIS-2.5).
+#[derive(Debug, Clone, Copy)]
+pub struct CatalogKey<'a> {
+    /// The version of the model.
+    pub version: &'a ModelVersion,
+    /// The catalog documents it is read against. Only their schema counts.
+    pub catalog: &'a CatalogDocuments,
+    /// The identity, for its roles and attributes.
+    pub identity: &'a Identity,
+}
+
+/// How much of each element a page has (DIS-2.4a).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CatalogView {
+    /// `full`: everything the catalog holds.
+    #[default]
+    Full,
+    /// `list`: datasets and metrics without detail.
+    List,
+}
+
+/// The versions of the catalog a client already has (DIS-2.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KnownVersions {
+    /// Any version it may have (`*`).
+    Any,
+    /// These ones, as the client wrote them.
+    These(Vec<String>),
+}
+
+impl KnownVersions {
+    /// Whether the client already has `version`.
+    #[must_use]
+    pub fn hold(&self, version: &CatalogVersion) -> bool {
+        match self {
+            Self::Any => true,
+            Self::These(known) => known.iter().any(|known| known == version.as_str()),
+        }
+    }
+}
+
+/// One page of the catalog, as a client asks for it (DIS-2.4a).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CatalogPageRequest {
+    /// `view`.
+    pub view: CatalogView,
+    /// `limit`: the most elements of the page.
+    pub limit: PageLimit,
+    /// `cursor`: the `next_cursor` of the previous page.
+    pub cursor: Option<String>,
+    /// The versions the client has. They are compared last (DIS-3.1c).
+    pub known: KnownVersions,
+}
+
+/// The answer of a page (DIS-2.3).
+#[derive(Debug, Clone, PartialEq)]
+pub enum CatalogPage {
+    /// The page.
+    Page(Box<Catalog>),
+    /// The client has this version of the catalog: no content.
+    NotModified {
+        /// The version.
+        catalog_version: CatalogVersion,
+        /// The language of the catalog.
+        language: NonEmptyText,
+    },
+}
+
+/// Why a catalog does not answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CatalogRefusal {
+    /// The cursor is damaged, or not of this function, these parameters and this version
+    /// (DIS-2.4b).
+    CursorInvalid,
+    /// A reference is not in the catalog of this user, whether it exists for others or not
+    /// (DIS-1.3).
+    NotFound {
+        /// Its place in the request, when the request has several.
+        location: Option<String>,
+    },
+}
+
+/// The catalog of one user in one model. `languages` is the text of `Accept-Language`, if the
+/// request has one: the language of each answer is chosen from it (DIS-10.2a).
+pub trait UserCatalog: Send + Sync {
+    /// One page (DIS-2.4a).
+    ///
+    /// # Errors
+    ///
+    /// [`CatalogRefusal::CursorInvalid`].
+    fn page(
+        &self,
+        languages: Option<&str>,
+        request: &CatalogPageRequest,
+    ) -> Result<CatalogPage, CatalogRefusal>;
+
+    /// One element (DIS-3.1a).
+    ///
+    /// # Errors
+    ///
+    /// [`CatalogRefusal::NotFound`].
+    fn element(
+        &self,
+        languages: Option<&str>,
+        body: &ElementBody,
+    ) -> Result<ElementAnswer, CatalogRefusal>;
+
+    /// What can be combined with some metrics (DIS-3.2a).
+    ///
+    /// # Errors
+    ///
+    /// [`CatalogRefusal::NotFound`] on the first reference that is not a metric of the catalog.
+    fn combinable(
+        &self,
+        languages: Option<&str>,
+        body: &CombinableBody,
+    ) -> Result<CombinableAnswer, CatalogRefusal>;
+}
+
+/// Makes the catalogs of the users and keeps the last ones used (DIS-2.5).
+pub trait Catalogs: Send + Sync {
+    /// The catalog of `key`, if it is kept.
+    fn kept(&self, key: &CatalogKey<'_>) -> Option<Arc<dyn UserCatalog>>;
+
+    /// The catalog that `description`, given for `key`, says; it is kept from now on. `None`
+    /// when the description does not have its form.
+    fn keep(
+        &self,
+        key: &CatalogKey<'_>,
+        description: &ModelDescription,
+    ) -> Option<Arc<dyn UserCatalog>>;
+
+    /// What changed from `previous` to `current`, two descriptions for the same security context
+    /// (DIS-8.3a). `None` when one of them does not have its form.
+    fn changes(
+        &self,
+        previous: &ModelDescription,
+        current: &ModelDescription,
+    ) -> Option<Vec<CatalogChange>>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::KnownVersions;
+
+    #[test]
+    fn dis_2_3_a_known_version_is_equal_or_any() {
+        let text = format!("acc-cat1:{}", "0f".repeat(32));
+        let version = text.clone().try_into().unwrap();
+        assert!(KnownVersions::Any.hold(&version));
+        assert!(KnownVersions::These(vec!["x".to_owned(), text]).hold(&version));
+        assert!(!KnownVersions::These(vec!["x".to_owned()]).hold(&version));
+        assert!(!KnownVersions::These(Vec::new()).hold(&version));
+    }
+}

@@ -1,4 +1,4 @@
-//! The test implementations the discover functions call: a catalog of one field, the freshness of
+//! The test implementations the discover functions call: a question for one field, those of the catalog, the freshness of
 //! one dataset with every member and of one without any, and an explanation.
 
 use std::num::NonZeroU64;
@@ -8,13 +8,14 @@ use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::request::RequestForm;
 use accipiter_core::interfaces::{
     ActiveModel, CatalogDocuments, CompileFailure, CompileRequest, CompilerDocument,
-    DatasetFreshness, DatasetFreshnesses, DatasetSources, DescribeAnswer, DescribeFailure,
-    DescribeRequest, DiscoverSettings, Explainer, FreshnessStatus, Installation, ModelDescriber,
-    ModelDescription, ModelSources, PortFuture, PublicationManifest, ValuesAsked, ValuesQuestions,
+    DatasetFreshness, DatasetFreshnesses, DatasetSources, DiscoverSettings, Explainer,
+    FreshnessStatus, Installation, ModelSources, PublicationManifest, ValuesAsked, ValuesQuestions,
     ValuesRefusal,
 };
 use accipiter_core::{DiscoverComponents, UtcTimestamp};
 use serde_json::json;
+
+use super::TestCatalogs;
 
 /// The one field of the catalog.
 pub const DESCRIBED_FIELD: &str = "ZONES.NAME";
@@ -26,6 +27,7 @@ pub const VALUES_MAX: u32 = 1_000;
 /// What the discover functions call.
 #[derive(Default)]
 pub struct TestDiscover {
+    pub catalogs: Arc<TestCatalogs>,
     pub values_asked: Mutex<Vec<ValuesAsked>>,
     pub explained: Mutex<Vec<RequestForm>>,
 }
@@ -33,7 +35,8 @@ pub struct TestDiscover {
 impl TestDiscover {
     pub fn components(self: &Arc<Self>) -> DiscoverComponents {
         DiscoverComponents {
-            describer: self.clone(),
+            describer: self.catalogs.clone(),
+            catalogs: self.catalogs.clone(),
             sources: self.clone(),
             values: self.clone(),
             freshness: self.clone(),
@@ -50,20 +53,6 @@ impl TestDiscover {
                 ..DiscoverSettings::default()
             },
         }
-    }
-}
-
-impl ModelDescriber for TestDiscover {
-    fn describe<'a>(
-        &'a self,
-        _request: DescribeRequest<'a>,
-    ) -> PortFuture<'a, Result<DescribeAnswer, DescribeFailure>> {
-        let described = DescribeAnswer::Described(ModelDescription {
-            model_hash: "a".repeat(64),
-            security_fingerprint: "b".repeat(64),
-            document: CompilerDocument::new(b"{}".to_vec()),
-        });
-        Box::pin(async move { Ok(described) })
     }
 }
 

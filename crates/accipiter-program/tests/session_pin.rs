@@ -425,7 +425,7 @@ fn query_path(
         development: None,
     });
     let owner = OwnerDigestKey::new(&[0x4f; 32]);
-    let (compiler, discover) = discover_support::compiling(Arc::clone(&registry) as _);
+    let (compiler, discover) = discover_support::over_models(Arc::clone(&registry) as _);
     QueryPath::new(
         Arc::new(identity_stage),
         DataComponents {

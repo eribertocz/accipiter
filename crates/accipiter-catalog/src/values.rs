@@ -74,18 +74,23 @@ impl<'a> Field<'a> {
         let (dataset, field) = description
             .datasets
             .iter()
-            .flat_map(|dataset| dataset.fields.iter().map(move |field| (dataset, field)))
-            .find(|(_, field)| field.reference == reference)
+            .flat_map(|dataset| {
+                let fields = dataset.fields.iter().flatten();
+                fields.map(move |field| (&dataset.described.reference, field))
+            })
+            .find(|(_, field)| field.described.reference.as_str() == reference)
             .ok_or(ValuesRefusal::NotFound)?;
         let name = field
+            .described
             .reference
-            .strip_prefix(dataset.name.as_str())
+            .as_str()
+            .strip_prefix(dataset.as_str())
             .and_then(|rest| rest.strip_prefix('.'))
             .ok_or(ValuesRefusal::Unreadable)?;
         Ok(Self {
-            dataset: &dataset.name,
+            dataset: dataset.as_str(),
             name,
-            is_text: field.logical_type.kind == TEXT,
+            is_text: field.logical_type.kind.as_str() == TEXT,
         })
     }
 

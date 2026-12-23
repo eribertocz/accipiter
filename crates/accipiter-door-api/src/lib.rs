@@ -70,6 +70,7 @@ mod audit_reading;
 mod body;
 mod calendar;
 mod caller;
+mod catalog;
 mod connections;
 mod cors;
 mod delivery;

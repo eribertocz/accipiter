@@ -16,7 +16,7 @@ mod session_pin_support;
 
 use isolation_support::exchanges::{Answer, Call};
 use isolation_support::{Profile, Replica, question};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// The objects of one profile.
 #[derive(Default)]
@@ -192,5 +192,96 @@ fn tst_2_4a_each_reader_receives_only_the_rows_and_datasets_its_profile_allows()
     for name in ["auditor", "operator"] {
         let answer = ask(name, "total_amount");
         assert_ne!(answer.status, 200, "{name} has no query scope");
+    }
+}
+
+/// A token of the test issuer for the profile `name`, with the scope `accipiter:discover`.
+fn discover_token(replica: &Replica, name: &str) -> String {
+    let fixture = &replica.profile(name).fixture;
+    let body = json!({"subject": fixture["subject"], "scopes": ["accipiter:discover"],
+        "roles": fixture["roles"], "attributes": fixture["attributes"]});
+    let body = body.to_string();
+    let answer = replica.send(&Call::new("POST", "/dev/token", None).with_body(&body));
+    assert_eq!(answer.status, 200, "{name}: {}", answer.text());
+    answer.json()["access_token"].as_str().unwrap().to_owned()
+}
+
+/// Every answer of the functions over the catalog to a user with `token` who names the
+/// dataset, the field and the metric of `named`.
+fn catalog_answers(replica: &Replica, token: &str, named: [&str; 3]) -> Vec<Answer> {
+    let [dataset, field, metric] = named;
+    let get = |path: &str| replica.send(&Call::new("GET", path, Some(token)));
+    let post = |path: &str, body: &Value| {
+        let body = body.to_string();
+        replica.send(&Call::new("POST", path, Some(token)).with_body(&body))
+    };
+    let element = |kind: &str, reference: &str| {
+        let body = json!({"kind": kind, "reference": reference});
+        post("/v1/catalog/element", &body)
+    };
+    vec![
+        get("/v1/catalog"),
+        get("/v1/catalog?view=list&limit=1"),
+        get("/v1/catalog/changes"),
+        element("dataset", dataset),
+        element("field", field),
+        element("metric", metric),
+        post(
+            "/v1/catalog/combinable",
+            &json!({"metrics": ["TOTAL_AMOUNT", metric]}),
+        ),
+    ]
+}
+
+// Covers: behavior/discover/catalog.md#1, behavior/discover/catalog.md#25
+#[test]
+fn dis_1_1_each_reader_sees_only_the_catalog_of_its_roles() {
+    let Some(replica) = Replica::start("isolation-catalog") else {
+        return;
+    };
+    let stock = ["STOCK", "STOCK.QUANTITY", "TOTAL_QUANTITY"];
+    let keeper = discover_token(&replica, "reader-north");
+    let answers = catalog_answers(&replica, &keeper, stock);
+    for answer in &answers {
+        assert_eq!(answer.status, 200, "{}", answer.text());
+    }
+    let whole = answers[0].json();
+    assert_eq!(whole["datasets"].as_array().unwrap().len(), 2);
+    assert_eq!(whole["metrics"].as_array().unwrap().len(), 2);
+
+    let without = discover_token(&replica, "reader-without-stock");
+    let hidden = catalog_answers(&replica, &without, stock);
+    let absent = catalog_answers(&replica, &without, ["absent", "absent.absent", "absent"]);
+    let part = hidden[0].json();
+    assert_eq!(part["datasets"], json!([whole["datasets"][0]]));
+    let mut amount = whole["metrics"][0].clone();
+    amount["reachable_datasets"] = part["metrics"][0]["reachable_datasets"].clone();
+    assert_eq!(part["metrics"], json!([amount]));
+    for (hidden, absent) in hidden.iter().zip(&absent) {
+        let text = format!("{}{}", hidden.headers, hidden.text()).to_lowercase();
+        for name in ["stock", "quantity", "item_id"] {
+            assert!(!text.contains(name), "{text}");
+        }
+        assert_eq!(hidden.status, absent.status);
+        let same = |answer: &Answer| {
+            let id = request_id(answer);
+            (
+                answer.headers.replace(&id, ""),
+                answer.text().replace(&id, ""),
+            )
+        };
+        let without_date = |(headers, text): (String, String)| {
+            let headers: Vec<String> = headers
+                .lines()
+                .filter(|line| !line.starts_with("date: "))
+                .map(str::to_owned)
+                .collect();
+            (headers, text)
+        };
+        assert_eq!(without_date(same(hidden)), without_date(same(absent)));
+    }
+    for refused in &hidden[3..] {
+        assert_eq!(refused.status, 404, "{}", refused.text());
+        assert_eq!(refused.json()["code"], "ACC_DIS_NOT_FOUND");
     }
 }

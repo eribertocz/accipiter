@@ -64,7 +64,7 @@ struct Plans {
 
 impl Plans {
     fn new() -> Self {
-        let (compiler, discover) = discover_support::compiling(Arc::new(NoVersions));
+        let (compiler, discover) = discover_support::over_models(Arc::new(NoVersions));
         let since = UtcTimestamp::from_unix_nanoseconds(0);
         let version = ModelVersion::new(&"a".repeat(64)).unwrap();
         let model = ActiveModel::new(version, since, isolation_support::model(&DISCOVER));

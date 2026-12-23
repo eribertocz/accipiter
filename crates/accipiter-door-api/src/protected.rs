@@ -126,6 +126,7 @@ async fn serve(
     identity: &Identity,
     route: Route,
 ) -> Response {
+    let (path, request_id) = (request.path, request.request_id);
     match (ServedFunction::of(route), caller) {
         (Some(ServedFunction::Query), Caller::Query(query, received)) => {
             let call = crate::query::QueryCall {
@@ -138,20 +139,18 @@ async fn serve(
             crate::query::answer(&call).await
         }
         (Some(ServedFunction::RequestStatus), _) => {
-            crate::request_status::status(door.query, identity, request.path, request.request_id)
-                .await
+            crate::request_status::status(door.query, identity, path, request_id).await
         }
         (Some(ServedFunction::CancelRequest), _) => {
-            crate::request_status::cancel(door.query, identity, request.path, request.request_id)
-                .await
+            crate::request_status::cancel(door.query, identity, path, request_id).await
         }
         (Some(ServedFunction::Receipt), _) => {
-            crate::receipt::answer(door.query, identity, request.path, request.request_id).await
+            crate::receipt::answer(door.query, identity, path, request_id).await
         }
         (Some(ServedFunction::Description), _) => crate::description::answer(),
         (Some(ServedFunction::VerifyReceipt), _) => {
             let body = request.body.bytes();
-            crate::receipt_verification::answer(door.query, body, request.request_id).await
+            crate::receipt_verification::answer(door.query, body, request_id).await
         }
         (Some(function), Caller::Session(query, received)) => {
             session(request, identity, function, query, received).await
@@ -165,7 +164,7 @@ async fn serve(
         (Some(function), _) if function.is_audit_read() || function.is_receipt_level() => {
             read_recorded(door, request, identity, function).await
         }
-        _ => not_yet_available(route, door.running, request.request_id),
+        _ => not_yet_available(route, door.running, request_id),
     }
 }
 
@@ -196,6 +195,18 @@ async fn discover(
     path: &Arc<QueryPath>,
     received: &DiscoverReceived,
 ) -> Response {
+    if function.is_catalog() {
+        let call = crate::catalog::CatalogCall {
+            path,
+            received,
+            identity,
+            function,
+            headers: request.headers,
+            query: request.query,
+            body: request.body,
+        };
+        return crate::catalog::answer(&call).await;
+    }
     let call = crate::discover::DiscoverCall {
         path,
         received,

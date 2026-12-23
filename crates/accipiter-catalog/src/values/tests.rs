@@ -1,22 +1,22 @@
 use proptest::prelude::*;
 
 use super::*;
+use crate::fixtures;
 
 fn description() -> Vec<u8> {
-    let field = |reference: &str, kind: &str| json!({ "reference": reference, "logical_type": { "kind": kind }, "is_time": false });
-    let document = json!({
-        "contract": "menura.model_description",
-        "datasets": [
-            { "name": "CUSTOMERS", "fields": [
-                field("CUSTOMERS.SEGMENT", "text"),
-                field("CUSTOMERS.segment", "text"),
-                field("CUSTOMERS.Seg Ment", "text"),
-                field("CUSTOMERS.OPENED", "date"),
-            ]},
-            { "name": "a.b \"c\"", "fields": [field("a.b \"c\".d.e", "text")] },
-        ],
-    });
-    serde_json::to_vec(&document).unwrap()
+    let field = |reference: &str, kind: &str| {
+        let logical_type = json!({ "kind": kind });
+        json!({ "reference": reference, "logical_type": logical_type, "is_time": false, "time_grains": [] })
+    };
+    fixtures::description(&json!([
+        { "name": "CUSTOMERS", "fields": [
+            field("CUSTOMERS.SEGMENT", "text"),
+            field("CUSTOMERS.segment", "text"),
+            field("CUSTOMERS.Seg Ment", "text"),
+            field("CUSTOMERS.OPENED", "date"),
+        ]},
+        { "name": "a.b \"c\"", "fields": [field("a.b \"c\".d.e", "text")] },
+    ]))
 }
 
 fn asked(field: &str) -> ValuesAsked {

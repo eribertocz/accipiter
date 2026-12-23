@@ -31,19 +31,26 @@ pub(super) async fn describe(
     };
     match components.discover.describer.describe(request).await {
         Ok(DescribeAnswer::Described(description)) => Ok(description),
-        Err(DescribeFailure::Compiler(CompileFailure::Rejected {
-            diagnostics,
-            warnings,
-        })) => Err(Refusal {
-            warnings,
-            ..failures::compilation(&diagnostics, request_id).into()
-        }),
-        Err(DescribeFailure::Registry(error)) => {
-            Err(failures::code(error.code(), request_id).into())
-        }
-        Ok(DescribeAnswer::Unreadable)
-        | Err(DescribeFailure::Compiler(CompileFailure::Internal)) => {
+        Ok(DescribeAnswer::Unreadable) => {
             Err(failures::code(ErrorCode::Internal, request_id).into())
         }
+        Err(failure) => Err(description_failure(failure, request_id)),
+    }
+}
+
+/// The error of a `failure` of the description, for the request `request_id` (DIS-1.8).
+pub(super) fn description_failure(failure: DescribeFailure, request_id: RequestId) -> Refusal {
+    match failure {
+        DescribeFailure::Compiler(CompileFailure::Rejected {
+            diagnostics,
+            warnings,
+        }) => Refusal {
+            warnings,
+            ..failures::compilation(&diagnostics, request_id).into()
+        },
+        DescribeFailure::Compiler(CompileFailure::Internal) => {
+            failures::code(ErrorCode::Internal, request_id).into()
+        }
+        DescribeFailure::Registry(error) => failures::code(error.code(), request_id).into(),
     }
 }

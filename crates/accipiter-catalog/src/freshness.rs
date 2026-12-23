@@ -36,12 +36,13 @@ impl DatasetFreshnesses for ManifestFreshness {
             .map(|entry| (entry.dataset.as_str(), entry.sources.as_slice()))
             .collect();
         let datasets = description.datasets.into_iter().map(|dataset| {
+            let name = dataset.described.reference.as_str().to_owned();
             let backing = sources
-                .get(dataset.name.as_str())
+                .get(name.as_str())
                 .and_then(|sources| versioned(sources, &tables));
             match backing {
-                Some(backing) => of_tables(dataset.name, &backing, now),
-                None => unknown(dataset.name),
+                Some(backing) => of_tables(name, &backing, now),
+                None => unknown(name),
             }
         });
         Some(datasets.collect())

@@ -32,8 +32,8 @@ MENURA = "menura-core"
 COMPONENTS = frozenset(
     f"accipiter-{name}"
     for name in (
-        "identity", "session", "semantic", "limits", "receipt", "audit", "storage",
-        "executor-duckdb", "catalog",
+        "identity", "session", "semantic", "catalog", "limits", "receipt", "audit", "storage",
+        "executor-duckdb",
     )
 )
 DOORS = frozenset({"accipiter-door-api"})

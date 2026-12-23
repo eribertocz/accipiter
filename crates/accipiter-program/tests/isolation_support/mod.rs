@@ -258,7 +258,7 @@ fn query_path(
         SystemClock::new(),
     );
     let owner = OwnerDigestKey::new(&[0x4f; 32]);
-    let (compiler, discover) = crate::discover_support::compiling(Arc::clone(&registry) as _);
+    let (compiler, discover) = crate::discover_support::over_models(Arc::clone(&registry) as _);
     QueryPath::new(
         Arc::new(first_stages()),
         DataComponents {

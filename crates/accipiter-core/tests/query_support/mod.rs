@@ -7,6 +7,7 @@
     reason = "each test file uses a part of the helpers"
 )]
 
+mod catalog;
 mod compiler;
 mod discover;
 mod doubles;
@@ -41,7 +42,8 @@ use arrow::datatypes::{DataType, Field, Schema};
 use std::sync::Mutex;
 use tokio::runtime::Runtime;
 
-pub use discover::{DESCRIPTION, EXPLANATION, TestDiscover, VALUES_MAX};
+pub use catalog::description;
+pub use discover::{EXPLANATION, TestDiscover, VALUES_MAX};
 pub use doubles::{
     Behavior, KEY_SET, PLAN_DOCUMENT, TestAudit, TestCompiler, TestExecutor, TestKept, TestLimits,
     TestModels, TestReceipts, TestStatuses, TestValidator,
@@ -196,22 +198,22 @@ impl Harness {
     }
 
     pub fn with_publication(publication: PublicationState) -> Self {
+        let publication = Arc::new(TestPublication::new(publication));
         Self::wired(publication, Arc::new(TestStatuses::default()))
     }
 
     /// A replica whose statuses are `statuses`, which other replicas may share (OPS-1.3).
     pub fn with_statuses(statuses: Arc<TestStatuses>) -> Self {
-        Self::wired(PublicationState::Adopted(publication()), statuses)
+        let publication = PublicationState::Adopted(publication());
+        Self::wired(Arc::new(TestPublication::new(publication)), statuses)
     }
 
-    fn wired(publication: PublicationState, statuses: Arc<TestStatuses>) -> Self {
+    fn wired(publication: Arc<TestPublication>, statuses: Arc<TestStatuses>) -> Self {
         let clock = Arc::new(TestClock::new(received_at()));
-        let audit = Arc::new(TestAudit::default());
-        let limits = Arc::new(TestLimits::default());
+        let (audit, limits) = <(Arc<TestAudit>, Arc<TestLimits>)>::default();
         let (models, registry, executor, reader) = doubles(&audit);
         let (compiler, receipts, kept, sessions) = parts();
-        let publication = Arc::new(TestPublication::new(publication));
-        let (regeneration, discover) = (Regenerated::default(), Arc::<TestDiscover>::default());
+        let (regeneration, discover) = <(Regenerated, Arc<TestDiscover>)>::default();
         let probes: Vec<Arc<TestProbe>> = (0..4).map(|_| Arc::new(TestProbe::default())).collect();
         let components = DataComponents {
             clock: clock.clone(),

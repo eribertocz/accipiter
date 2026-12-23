@@ -8,6 +8,7 @@
 //! - [`canonical`]: canonical JSON, RFC 8785 (TEC-4).
 //! - [`codes`]: the error codes, their classes and fixed messages (ERR-1); [`failure`] builds
 //!   the error document of a code (ERR-2.1).
+//! - [`discover`]: the bodies and the answers of the discover functions (DIS-3).
 //! - [`stage_one`]: stage 1 of the request path, the check of the request document (REC-2.3).
 //! - [`telemetry`]: the targets of the restricted technical log and of the metric observations
 //!   (ERR-1.6, OPS-5.2).
@@ -31,6 +32,7 @@ pub mod calendar;
 pub mod canonical;
 pub mod codes;
 pub mod common;
+pub mod discover;
 pub mod documents;
 pub mod failure;
 mod presence;
@@ -46,7 +48,8 @@ pub use presence::{Nullable, UniqueItems};
 pub use read::{Contract, ReadError, read_str, read_value};
 pub use request_id::RequestId;
 pub use text::{
-    IdempotencyKey, NonEmptyText, ResultFingerprint, SessionTicket, Sha256Reference, Signature,
-    SignedReceipt, SignedSessionSummary, TimeStampToken, Timestamp, Uuid, ValueError,
+    CatalogVersion, IdempotencyKey, NonEmptyText, ResultFingerprint, SessionTicket,
+    Sha256Reference, Signature, SignedReceipt, SignedSessionSummary, TimeStampToken, Timestamp,
+    Uuid, ValueError,
 };
 pub use version::ContractVersion;

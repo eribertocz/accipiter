@@ -17,9 +17,9 @@ use accipiter_contracts::failure::AccipiterError;
 use accipiter_contracts::{RequestId, SessionTicket};
 use accipiter_core::{DiscoverChecked, DiscoverFunction, DiscoverReceived, ResultItem};
 use accipiter_ports::{
-    ActiveModelState, AuditEvent, CompileDiagnostic, CompileFailure, DescribeFailure, DiscoverEnd,
-    ExecutionFailure, LimitRejection, PublicationState, RequestStart, Scope, Status, ValuesAsked,
-    ValuesRefusal,
+    ActiveModelState, AuditEvent, CompileDiagnostic, CompileFailure, DescribeAnswer,
+    DescribeFailure, DiscoverEnd, ExecutionFailure, LimitRejection, PublicationState, RequestStart,
+    Scope, Status, ValuesAsked, ValuesRefusal,
 };
 use query_support::{
     Behavior, Harness, MANIFEST, PINNED_MANIFEST, SESSION_ID, VALUES_MAX, drain, error_code,
@@ -144,8 +144,9 @@ fn dis_2_6_a_ticket_pins_the_model_the_field_is_looked_for_in() {
     let harness = Harness::new();
     let ticket = SessionTicket::try_from(TICKET.to_owned()).unwrap();
     run(&harness, Some(&ticket), true).unwrap();
-    let described = harness.discover.described.lock().unwrap().clone();
-    assert_eq!(described, [("b".repeat(64), "company:alice".to_owned())]);
+    let describer = &harness.discover.describer;
+    assert_eq!(describer.calls(), [('b', false)]);
+    assert_eq!(*describer.subjects.lock().unwrap(), ["company:alice"]);
     let start = starts(&harness).remove(0);
     assert_eq!(start.pinned.unwrap().manifest_id, PINNED_MANIFEST);
     assert_eq!(start.context.session_id.unwrap().as_str(), SESSION_ID);
@@ -193,7 +194,7 @@ fn dis_3_1c_the_limits_come_before_the_body_and_the_body_before_the_model() {
         retry_after_seconds: 17,
     });
     assert_eq!(code(run(&harness, None, false)), "ACC_LIM_RATE");
-    assert!(harness.discover.described.lock().unwrap().is_empty());
+    assert_eq!(harness.discover.describer.calls(), []);
 }
 
 #[test]
@@ -227,13 +228,12 @@ fn dis_5_3_a_filter_the_compiler_rejects_answers_its_own_error() {
 #[test]
 fn dis_1_8_a_context_the_compiler_does_not_admit_answers_what_a_query_gets() {
     let harness = Harness::new();
-    let set = |failure| *harness.discover.failure.lock().unwrap() = Some(failure);
-    set(DescribeFailure::Compiler(rejected()));
+    let set = |answer| harness.discover.describer.answer('a', answer);
+    set(Err(DescribeFailure::Compiler(rejected())));
     assert_eq!(code(run(&harness, None, true)), "EQRY-07");
-    set(DescribeFailure::Compiler(CompileFailure::Internal));
+    set(Err(DescribeFailure::Compiler(CompileFailure::Internal)));
     assert_eq!(code(run(&harness, None, true)), "ACC_INTERNAL");
-    *harness.discover.failure.lock().unwrap() = None;
-    *harness.discover.unreadable.lock().unwrap() = true;
+    set(Ok(DescribeAnswer::Unreadable));
     assert_eq!(code(run(&harness, None, true)), "ACC_INTERNAL");
 }
 

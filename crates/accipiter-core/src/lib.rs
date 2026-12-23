@@ -91,6 +91,7 @@ pub use accipiter_ports::{
     PageRequest, RecordedUser, SearchFilter, SearchPage, SearchRequest, TimestampEntry,
     TimestampReport, UsageCounts, UsageDays, UsageEntry, UtcDay, Verification, parse_instant,
 };
+pub use accipiter_ports::{CatalogPage, CatalogPageRequest, CatalogView, KnownVersions};
 pub use accipiter_ports::{
     InvalidReceipt, KeySetFailure, RequestOutcome, RequestState, RequestStatus, VerifyFailure,
     VerifyNotice,
@@ -100,8 +101,8 @@ pub use authentication::{
 };
 pub use query::{
     AdminAnswer, AdminReceived, AuditCaller, AuditReadAnswer, AuditReadRequest, CancelAnswer,
-    Comparison, DataComponents, DiscoverChecked, DiscoverComponents, DiscoverFunction, DiscoverPin,
-    DiscoverReceived, Freshness, ModelOperation, QueryPath, READINESS_INTERVAL, ReadinessWatch,
-    ReceiptVerdict, Received, Regeneration, ResultItem, ResultStream, STATUS_RETENTION,
-    SessionReceived,
+    CatalogAsked, CatalogOperation, CatalogReply, Comparison, DataComponents, DiscoverChecked,
+    DiscoverComponents, DiscoverFunction, DiscoverPin, DiscoverReceived, Freshness, ModelOperation,
+    QueryPath, READINESS_INTERVAL, ReadinessWatch, ReceiptVerdict, Received, Regeneration,
+    ResultItem, ResultStream, STATUS_RETENTION, SessionReceived,
 };

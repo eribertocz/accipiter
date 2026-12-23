@@ -108,7 +108,8 @@ pub const ROUTES: &[Route] = &[
         &[OPERATE],
         V0_6,
     ),
-    route(Get, "/v1/catalog", "getCatalog", &[DISCOVER], V0_7),
+    route(Get, "/v1/catalog", "getCatalog", &[DISCOVER], V0_7)
+        .with_query_parameters(&["view", "limit", "cursor"]),
     route(
         Post,
         "/v1/catalog/element",

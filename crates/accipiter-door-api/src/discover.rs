@@ -8,12 +8,13 @@
 
 use std::sync::Arc;
 
+use accipiter_contracts::SessionTicket;
 use accipiter_contracts::common::ResultFormat;
+use accipiter_contracts::discover::{DiscoverBody, DiscoverRejection, ReadBody, ValuesBody};
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_contracts::documents::request::Request;
-use accipiter_contracts::documents::values::{BodyRejection, ValuesBody};
 use accipiter_contracts::failure::{AccipiterError, unexpected_failure};
-use accipiter_contracts::stage_one::Rejection;
+use accipiter_contracts::stage_one::{Rejection, RequestSizeLimit};
 use accipiter_core::interfaces::{DatasetFreshness, DiscoverSettings, ReadAction, ValuesAsked};
 use accipiter_core::{
     DiscoverChecked, DiscoverFunction, DiscoverReceived, Freshness, Identity, QueryPath, RequestId,
@@ -79,7 +80,7 @@ fn object(body: RequestBody<'_>) -> Option<Map<String, Value>> {
 async fn field_values(call: &DiscoverCall<'_>, body: Option<&Map<String, Value>>) -> Response {
     let mut values_limit = None;
     let check = |settings: &DiscoverSettings| {
-        let checked = read_values(call, body, settings)?;
+        let checked = read_values(call, settings)?;
         values_limit = Some(checked.request.limit);
         Ok(checked)
     };
@@ -100,35 +101,51 @@ async fn field_values(call: &DiscoverCall<'_>, body: Option<&Map<String, Value>>
     }
 }
 
-/// The checks of the ticket and of `body` before anything is pinned (API-2.3a, DIS-3.1b).
+/// The checks of the body and of the ticket before anything is pinned (API-2.3a, DIS-3.1c).
 fn read_values(
     call: &DiscoverCall<'_>,
-    body: Option<&Map<String, Value>>,
     settings: &DiscoverSettings,
 ) -> Result<DiscoverChecked<ValuesAsked>, Box<ErrorDocument>> {
-    let request_id = call.received.request_id();
-    let rejected = |rejection: &Rejection| rejection_document(rejection, request_id);
-    let ticket = header_ticket(call.headers).map_err(|rejection| rejected(&rejection))?;
-    if matches!(call.body, RequestBody::TooLarge) {
-        return Err(rejected(&Rejection::TooLarge));
-    }
-    let in_header = call.headers.contains_key(ACCIPITER_SESSION);
-    let not_an_object = || BodyRejection::Invalid {
-        location: String::new(),
+    let read = || {
+        let (body, in_body, _) = read_body::<ValuesBody>(call.body)?;
+        let limit = body.limit(settings.values_max)?;
+        Ok(DiscoverChecked {
+            ticket: only_ticket(call.headers, in_body)?,
+            request: ValuesAsked {
+                field: body.field,
+                contains: body.contains,
+                filter: body.filter,
+                limit,
+            },
+        })
     };
-    let read = body
-        .ok_or_else(not_an_object)
-        .and_then(|body| ValuesBody::read(body, settings.values_max, in_header))
-        .map_err(|rejection| document(rejection.error(request_id), request_id))?;
-    Ok(DiscoverChecked {
-        ticket: read.session.or(ticket),
-        request: ValuesAsked {
-            field: read.field,
-            contains: read.contains,
-            filter: read.filter,
-            limit: read.limit,
-        },
-    })
+    let request_id = call.received.request_id();
+    read().map_err(|rejection: DiscoverRejection| document(rejection.error(request_id), request_id))
+}
+
+/// Reads the body of a discover function: its size, its members and their form (DIS-3.1b).
+pub(crate) fn read_body<B: DiscoverBody>(
+    body: RequestBody<'_>,
+) -> Result<ReadBody<B>, DiscoverRejection> {
+    let RequestBody::Read(bytes) = body else {
+        return Err(DiscoverRejection::Request(Rejection::TooLarge));
+    };
+    B::read(bytes, RequestSizeLimit::DEFAULT)
+}
+
+/// The ticket of the request: `in_body` or the one of the header `Accipiter-Session`, never both
+/// (API-2.3a). It is read after the form of the body (DIS-3.1c).
+pub(crate) fn only_ticket(
+    headers: &HeaderMap,
+    in_body: Option<SessionTicket>,
+) -> Result<Option<SessionTicket>, DiscoverRejection> {
+    let in_header = header_ticket(headers).map_err(DiscoverRejection::Request)?;
+    if in_body.is_some() && headers.contains_key(ACCIPITER_SESSION) {
+        let location = "/session".to_owned();
+        let twice = Rejection::Malformed { location };
+        return Err(DiscoverRejection::Request(twice));
+    }
+    Ok(in_body.or(in_header))
 }
 
 /// The check of a function without a body: the ticket of the header (API-2.3a).

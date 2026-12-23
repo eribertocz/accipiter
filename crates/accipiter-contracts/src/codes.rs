@@ -196,6 +196,8 @@ client_codes! {
         "What the session pinned is no longer available. Open a new session.";
     DisNotFound => "ACC_DIS_NOT_FOUND", NotFound,
         "The element does not exist.";
+    DisCursorInvalid => "ACC_DIS_CURSOR_INVALID", InvalidRequest,
+        "The cursor is not valid. Start again from the first page.";
     DisRequestInvalid => "ACC_DIS_REQUEST_INVALID", InvalidRequest,
         "The discover request is invalid.";
 }

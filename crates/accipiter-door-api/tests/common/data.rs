@@ -479,6 +479,12 @@ impl RequestStatuses for MemoryStatuses {
     }
 }
 
+fn active_model() -> ActiveModel {
+    let version = ModelVersion::new(&"a".repeat(64)).unwrap();
+    let since = UtcTimestamp::from_unix_nanoseconds(0);
+    ActiveModel::new(version, since, b"m".to_vec())
+}
+
 /// The handles a test keeps on the components of the data request path.
 pub struct Data {
     pub executor: Arc<TestExecutor>,
@@ -509,12 +515,7 @@ impl ReadinessProbe for TestDependency {
 impl Data {
     /// The components, with an active model and an adopted publication, and their handles.
     pub fn new(clock: Arc<dyn Clock>) -> (DataComponents, Self) {
-        let version = ModelVersion::new(&"a".repeat(64)).unwrap();
-        let model = ActiveModel::new(
-            version,
-            UtcTimestamp::from_unix_nanoseconds(0),
-            b"m".to_vec(),
-        );
+        let model = active_model();
         let reads = Arc::new(Reads::default());
         let audit = Arc::new(TestAudit::default());
         let data = Self {

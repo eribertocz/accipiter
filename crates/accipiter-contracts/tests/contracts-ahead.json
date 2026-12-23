@@ -1,6 +1,4 @@
 {
-  "not_served": {
-    "accipiter.catalog": "0.7.0"
-  },
+  "not_served": {},
   "one_minor_ahead": {}
 }

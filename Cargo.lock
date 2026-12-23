@@ -22,6 +22,7 @@ dependencies = [
 name = "accipiter-benchmarks"
 version = "0.6.0"
 dependencies = [
+ "accipiter-catalog",
  "accipiter-contracts",
  "accipiter-ports",
  "accipiter-semantic",
@@ -34,6 +35,7 @@ version = "0.6.0"
 dependencies = [
  "accipiter-contracts",
  "accipiter-ports",
+ "aws-lc-rs",
  "proptest",
  "serde",
  "serde_json",
@@ -80,6 +82,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "rustls",
+ "serde",
  "serde_json",
  "tokio",
  "tokio-rustls",
@@ -168,6 +171,7 @@ dependencies = [
  "opentelemetry_sdk",
  "proptest",
  "rustls",
+ "serde",
  "serde_json",
  "tokio",
  "toml",

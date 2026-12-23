@@ -3,6 +3,7 @@ use accipiter_ports::{PinKind, TablePin, TableVersion};
 use serde_json::json;
 
 use super::*;
+use crate::fixtures;
 
 const HOUR: u64 = 3_600;
 
@@ -32,7 +33,7 @@ fn table(name: &str, data_as_of: Option<&str>, fresh: Option<&str>) -> Published
 /// The freshness of the dataset `ZONES`, backed by the tables named `sources`, over a
 /// publication of `tables`.
 fn zones(sources: &[&str], tables: Vec<PublishedTable>) -> DatasetFreshness {
-    let description = json!({ "datasets": [{ "name": "ZONES", "fields": [] }] });
+    let description = json!([{ "name": "ZONES", "fields": [] }]);
     let sources = [DatasetSources {
         dataset: "ZONES".to_owned(),
         sources: sources
@@ -55,9 +56,13 @@ fn freshness(
         readable_until: now(),
         tables,
     };
-    let description = serde_json::to_vec(description).unwrap();
     ManifestFreshness
-        .freshness(&description, sources, &manifest, now())
+        .freshness(
+            &fixtures::description(description),
+            sources,
+            &manifest,
+            now(),
+        )
         .unwrap()
 }
 
@@ -178,10 +183,10 @@ fn dis_6_4_row_19_a_live_or_a_missing_table_leaves_the_freshness_unknown() {
 
 #[test]
 fn dis_6_5_row_20_the_most_delayed_table_counts_and_only_the_visible_datasets_are_answered() {
-    let description = json!({ "datasets": [
+    let description = json!([
         { "name": "ZONES", "fields": [] },
         { "name": "NEW", "fields": [] },
-    ]});
+    ]);
     let entry = |dataset: &str, sources: &[&str]| DatasetSources {
         dataset: dataset.to_owned(),
         sources: sources.iter().map(|&source| source.to_owned()).collect(),
