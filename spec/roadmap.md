@@ -101,7 +101,8 @@ published yet is not kept here: it is on the dependency board (`eribertocz/ornis
 | 0.4.0 | 1.5.0 (DuckDB 2.0.1) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 (`catalogs[].data_path`) |
 | 0.5.0 | 1.6.2, tag `v1.6.2`, commit `04a91693`, compiled-plan contract 1.5.0 (`filter_terms`, PLN-9) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 (`tables[].pii`, since contract 1.1.0) |
 | 0.6.0 | 1.6.2, tag `v1.6.2`, commit `04a91693` | Release v0.8.0, commit `9989f394`, manifest contract 1.4.0; also reads the manifests of v0.7.0, contract 1.3.0 (decision 0123) |
-| 0.7.0 and later | Set when the version is planned | Set when the version is planned |
+| 0.7.0 | As 0.6.0 | As 0.6.0 |
+| 0.8.0 and later | Set when the version is planned | Set when the version is planned |
 
 What each version needs from them:
 
@@ -186,7 +187,7 @@ it may ship.
 |---|---|
 | 0.4.0 | 2027-01-08 (freeze from 2027-01-01) |
 | 0.5.0 | 2026-12-23 (freeze on 2026-12-23; moved from 2027-02-12 on 2026-12-20, RDM-8.12); released as `v0.5.1` on 2026-12-21 |
-| 0.6.0 | 2026-12-26 (plan approved by the maintainer on 2026-12-22; freeze on 2026-12-26, RDM-8.12) |
+| 0.6.0 | 2026-12-26 (plan approved by the maintainer on 2026-12-22; freeze on 2026-12-26, RDM-8.12); released as `v0.6.1` on 2026-12-23 |
 | 0.7.0 | 2026-12-31 (estimate, RDM-8.12) |
 | 0.8.0 | 2027-01-05 (estimate, RDM-8.12) |
 | 0.9.0 | 2027-01-10 (estimate, RDM-8.12) |

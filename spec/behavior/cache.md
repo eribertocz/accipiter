@@ -76,7 +76,7 @@ What this file relies on:
 
 | Cache | Key | Stops being valid | Stated in |
 |---|---|---|---|
-| Loaded model | Model version | When no ticket can pin it (SES-6.7) | `admin/models.md` |
+| Loaded model | Model version and catalog schema document (DIS-2.5a) | When no ticket can pin it (SES-6.7) | `admin/models.md` |
 | Catalog per permission profile | Model and permissions fingerprint (`catalog_version`) | When the model changes | `discover/catalog.md` |
 | Lists of values | As a result: it is one more query | As a result | `discover/values-and-freshness.md` |
 | Issuer keys | Issuer | IDN-4 | `identity/token-validation.md` |

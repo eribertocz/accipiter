@@ -57,7 +57,7 @@ queries. The list of tools is in `mcp-tools.md`.
 ## MCP-5 Protection against hidden instructions in data
 
 - **MCP-5.1.** Every text that comes from the model (labels, descriptions, `ai_context`) or from the data (values) is delivered **only** as the value of a field of `structuredContent` whose schema declares it as data. Accipiter MUST NOT insert it into explanatory texts, tool descriptions or error messages.
-- **MCP-5.1a.** `ai_context` is delivered with the wrapper of Menura (`trust: "untrusted_model_content"`), without opening it (DIS-10.1a).
+- **MCP-5.1a.** `ai_context` is delivered as in the catalog: its `value` with the mark `trust: "untrusted_model_content"` of Menura, without its `source` and without interpreting it (DIS-10.1a).
 - **MCP-5.2.** Accipiter writes no prose in its results. The text block is the JSON of MCP-4.2, with no added sentences.
 - **MCP-5.3.** Each `outputSchema` marks the fields of external origin with the property `x-accipiter-origin`, with the value `model` or `data`, so that the client can treat them as untrusted content.
 - **MCP-5.4.** Error messages are fixed texts per code (ERR-1.5). They repeat neither the text the agent sent nor data values.
