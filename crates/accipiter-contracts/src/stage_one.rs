@@ -204,14 +204,30 @@ pub fn check_request(bytes: &[u8], limit: RequestSizeLimit) -> Result<Request, R
 
 /// The members of the request, which must be a JSON object in UTF-8 (REC-2.3 step 2).
 fn json_object(bytes: &[u8]) -> Result<Map<String, Value>, Rejection> {
-    let root = || Rejection::Malformed {
+    object_members(bytes).ok_or_else(|| Rejection::Malformed {
         location: String::new(),
-    };
-    let text = std::str::from_utf8(bytes).map_err(|_| root())?;
-    match serde_json::from_str(text) {
-        Ok(Value::Object(members)) => Ok(members),
-        _ => Err(root()),
+    })
+}
+
+/// The members of `bytes`, if they are a JSON object in UTF-8.
+pub(crate) fn object_members(bytes: &[u8]) -> Option<Map<String, Value>> {
+    match serde_json::from_str(std::str::from_utf8(bytes).ok()?) {
+        Ok(Value::Object(members)) => Some(members),
+        _ => None,
     }
+}
+
+/// The first member of `members` that `known` does not name, in the lexicographic order of
+/// member names.
+pub(crate) fn first_unknown<'a>(
+    members: &'a Map<String, Value>,
+    known: &[&str],
+) -> Option<&'a str> {
+    members
+        .keys()
+        .map(String::as_str)
+        .filter(|name| !known.contains(name))
+        .min()
 }
 
 /// `contract`, then `contract_version` (REC-2.3 step 3).
@@ -230,11 +246,7 @@ fn check_contract(members: &Map<String, Value>) -> Result<(), Rejection> {
 
 /// The first unknown member in the lexicographic order of member names (REC-2.3 step 4).
 fn check_unknown_fields(members: &Map<String, Value>) -> Result<(), Rejection> {
-    let first_unknown = members
-        .keys()
-        .filter(|name| !KNOWN_FIELDS.contains(&name.as_str()))
-        .min();
-    first_unknown.map_or(Ok(()), |name| Err(malformed(name)))
+    first_unknown(members, &KNOWN_FIELDS).map_or(Ok(()), |name| Err(malformed(name)))
 }
 
 /// The known fields after `contract` and `contract_version`, each of its type and form.
@@ -284,6 +296,6 @@ fn malformed(name: &str) -> Rejection {
 }
 
 /// The JSON Pointer of the top-level member `name` (RFC 6901).
-fn pointer(name: &str) -> String {
+pub(crate) fn pointer(name: &str) -> String {
     format!("/{}", name.replace('~', "~0").replace('/', "~1"))
 }

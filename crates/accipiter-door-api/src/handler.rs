@@ -119,6 +119,8 @@ async fn with_body(
                         | ServedFunction::RegisterModel
                         | ServedFunction::OpenSession
                         | ServedFunction::RenewSession
+                        | ServedFunction::CatalogElement
+                        | ServedFunction::Combinable
                 )
             ) =>
         {

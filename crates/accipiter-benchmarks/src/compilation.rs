@@ -21,10 +21,10 @@ pub const SIMULTANEOUS: usize = 64;
 
 /// What every measured request reads.
 pub struct Workload {
-    model: ActiveModel,
-    publication: AdoptedPublication,
+    pub(crate) model: ActiveModel,
+    pub(crate) publication: AdoptedPublication,
     question: RequestForm,
-    identity: Identity,
+    pub(crate) identity: Identity,
 }
 
 impl Workload {

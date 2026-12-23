@@ -196,7 +196,8 @@ impl<S: ObjectStore> DurableModelRegistry<S> {
         });
         self.write(&layout::pointer()?, encode(&pointer)?, stored.as_ref())
             .await?;
-        let model = ActiveModel::new(version.clone(), activated_at, content);
+        let model = ActiveModel::new(version.clone(), activated_at, content)
+            .with_previous(pointer.previous()?);
         self.active
             .keep(self.clock.as_ref(), ActiveModelState::Active(model));
         reading::entry_under(&self.store, version, &pointer).await
@@ -234,7 +235,8 @@ impl<S: ObjectStore> DurableModelRegistry<S> {
             Some(current) => {
                 let version = current.version()?;
                 let content = reading::model(&self.store, &version).await?;
-                ActiveModelState::Active(ActiveModel::new(version, current.activated_at(), content))
+                let model = ActiveModel::new(version, current.activated_at(), content);
+                ActiveModelState::Active(model.with_previous(pointer.previous()?))
             }
         };
         self.active.keep(self.clock.as_ref(), state.clone());

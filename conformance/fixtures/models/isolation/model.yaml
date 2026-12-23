@@ -20,7 +20,7 @@ semantic_model:
             expression: {dialects: [{dialect: ANSI_SQL, expression: 'amount'}]}
         custom_extensions:
           - vendor_name: COMMON
-            data: '{"namespace": "menura", "version": 1, "access": {"mode": "roles", "roles": ["analyst"]}, "row_access": [{"name": "own_region", "condition": "region = USER_ATTRIBUTE(''region'')", "roles": ["analyst"]}]}'
+            data: '{"namespace": "menura", "version": 1, "access": {"mode": "roles", "roles": ["analyst"]}, "row_access": [{"name": "own_region", "condition": "region = USER_ATTRIBUTE(''region'')", "roles": ["analyst"]}], "id": "ds-orders", "business": {"translations": {"fr": {"display_name": "Commandes"}}}}'
       - name: stock
         source: public.stock
         primary_key: [item_id]
@@ -31,7 +31,7 @@ semantic_model:
             expression: {dialects: [{dialect: ANSI_SQL, expression: 'quantity'}]}
         custom_extensions:
           - vendor_name: COMMON
-            data: '{"namespace": "menura", "version": 1, "access": {"mode": "roles", "roles": ["stock_keeper"]}}'
+            data: '{"namespace": "menura", "version": 1, "access": {"mode": "roles", "roles": ["stock_keeper"]}, "id": "ds-stock", "business": {"translations": {"de": {"display_name": "Lagerbestand"}}}}'
     metrics:
       - name: total_amount
         description: The sum of the order amounts

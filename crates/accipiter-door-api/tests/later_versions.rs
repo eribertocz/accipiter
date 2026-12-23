@@ -2,7 +2,7 @@
 //! (API-2.11, RDM-4.1, RDM-4.3, RDM-4.4). The functions the door serves (query, request status,
 //! receipt, description, the session routes and the session summary, the administration of the
 //! model registry, the reads of the audit log, the verification of a receipt, its detailed levels
-//! and the comparison) answer whatever the version of the workspace says.
+//! and the comparison, and those over the catalog of a user) answer whatever the version of the workspace says.
 
 #![cfg(test)]
 
@@ -16,7 +16,7 @@ use axum::http::StatusCode;
 use common::*;
 
 /// The operations the door serves.
-const SERVED: [&str; 24] = [
+const SERVED: [&str; 28] = [
     "query",
     "openSession",
     "describeSession",
@@ -41,22 +41,26 @@ const SERVED: [&str; 24] = [
     "getFullReceipt",
     "getTechnicalReceipt",
     "compareReceipts",
+    "getCatalog",
+    "getCatalogElement",
+    "combinable",
+    "catalogChanges",
 ];
 
 #[test]
 fn api_2_11_scopes_are_checked_first_then_501_names_the_operation() {
     let door = Harness::start(Mode::Direct);
     let none = bearer(NO_SCOPE_TOKEN);
-    let refused = door.get("/v1/catalog", &[("authorization", &none)]);
+    let refused = door.get("/v1/freshness", &[("authorization", &none)]);
     assert_eq!(refused.status, StatusCode::FORBIDDEN);
     assert_eq!(refused.code(), "ACC_IDN_SCOPE_INSUFFICIENT");
     let all = bearer(ALL_TOKEN);
-    let reply = door.get("/v1/catalog", &[("authorization", &all)]);
+    let reply = door.get("/v1/freshness", &[("authorization", &all)]);
     assert_eq!(reply.status, StatusCode::NOT_IMPLEMENTED);
     let problem = reply.problem();
     assert_eq!(problem["code"], "ACC_NOT_YET_AVAILABLE");
     assert_eq!(problem["class"], "not_implemented");
-    assert_eq!(problem["operation"], "getCatalog");
+    assert_eq!(problem["operation"], "freshness");
     assert_eq!(problem["available_in"], "0.7.0");
 }
 
@@ -83,7 +87,7 @@ fn api_2_11_every_later_route_answers_501_with_every_scope() {
     }
 }
 
-/// The version of RDM-2 that brings each function the door does not serve yet.
+/// The version of RDM-2 that brings each function after 0.6.0.
 const LATER: [(&str, &[&str]); 4] = [
     (
         "0.7.0",

@@ -41,6 +41,7 @@ pub struct Call<'a> {
     pub path: &'a str,
     pub token: Option<&'a str>,
     pub ticket: Option<&'a str>,
+    pub languages: Option<&'a str>,
     pub body: Option<&'a str>,
 }
 
@@ -52,6 +53,7 @@ impl<'a> Call<'a> {
             path,
             token,
             ticket: None,
+            languages: None,
             body: None,
         }
     }
@@ -72,6 +74,14 @@ impl<'a> Call<'a> {
         }
     }
 
+    /// The call with `languages` in `Accept-Language`.
+    pub const fn with_languages(self, languages: &'a str) -> Self {
+        Self {
+            languages: Some(languages),
+            ..self
+        }
+    }
+
     fn text(&self) -> String {
         let mut head = format!(
             "{} {} HTTP/1.1\r\nHost: a.test.example\r\n",
@@ -82,6 +92,9 @@ impl<'a> Call<'a> {
         }
         if let Some(ticket) = self.ticket {
             let _ = write!(head, "Accipiter-Session: {ticket}\r\n");
+        }
+        if let Some(languages) = self.languages {
+            let _ = write!(head, "Accept-Language: {languages}\r\n");
         }
         let body = self.body.unwrap_or("");
         if self.body.is_some() {

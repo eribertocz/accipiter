@@ -292,6 +292,37 @@ fn ses_6_7_a_version_activated_then_replaced_stays_readable_by_version() {
     }
 }
 
+#[test]
+fn dis_8_3a_the_active_model_knows_the_one_active_immediately_before_it() {
+    let Some(publication) = publication(FIRST) else {
+        return;
+    };
+    let store = Shared::default();
+    let clock = clock();
+    let writer = replica(&store, &clock, SecondApprover::NotRequired);
+    let reader = replica(&store, &clock, SecondApprover::NotRequired);
+    let versions = [FIRST, SECOND, THIRD].map(|name| writer.register(name, &publication));
+    let [first, second, third] = &versions;
+    let alice = administrator("company", "alice");
+    // An activation of the active version changes nothing; one of an older version is a new one.
+    let activations = [
+        (first, None),
+        (second, Some(first)),
+        (second, Some(first)),
+        (third, Some(second)),
+        (first, Some(third)),
+    ];
+    for (version, previous) in activations {
+        block_on(writer.registry.activate(version, &publication, &alice)).unwrap();
+        clock.advance(REREAD_INTERVAL);
+        for registry in [&writer.registry, &reader.registry] {
+            let state = block_on(registry.active()).unwrap();
+            let active = state.require().unwrap();
+            assert_eq!((active.version(), active.previous()), (version, previous));
+        }
+    }
+}
+
 /// Runs `one` and `two` together, polling each until both are done.
 async fn join<A: Future, B: Future>(one: A, two: B) -> (A::Output, B::Output) {
     let (mut one, mut two) = (pin!(one), pin!(two));
