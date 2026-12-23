@@ -12,6 +12,7 @@ use accipiter_ports::{
 };
 use arrow::array::RecordBatch;
 
+use super::events::Events;
 use super::store::MemoryStore;
 use super::{MIB, at, batch, key, store, versions};
 
@@ -143,7 +144,12 @@ pub async fn settle() {
 }
 
 /// Runs `test` where time passes only when nothing else can be done.
+///
+/// Its thread listens even when `test` reads no event: while only one subscriber is alive,
+/// `tracing` asks that of the thread that first reaches a call whether anyone listens to it, and
+/// keeps a `never` for the threads of the other tests too.
 pub fn run<T>(test: impl Future<Output = T>) -> T {
+    let _listening = tracing::subscriber::set_default(Events::default());
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_time()
         .start_paused(true)
