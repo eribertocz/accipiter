@@ -87,6 +87,20 @@ pub struct PlanFacts {
     pub dimensions: Vec<String>,
 }
 
+/// The versions of the data a plan reads, as far as the plan states them (CCH-2.1, CCH-2.4c).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlanVersions {
+    /// `cache_key.data_versions` is null: the result is neither looked up, stored nor shared
+    /// (REC-7.2, REC-9.5).
+    Unknown,
+    /// The key covers the versions of everything the plan reads.
+    Known {
+        /// The relations, as the catalog names them, that the summaries the plan reads are
+        /// computed from; `None` when they cannot be known, and then the result is not stored.
+        summary_bases: Option<BTreeSet<String>>,
+    },
+}
+
 /// A compiled plan: its document and what the request path reads of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompiledPlan {

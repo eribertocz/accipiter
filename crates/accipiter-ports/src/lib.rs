@@ -17,7 +17,7 @@
 //! the dependencies whose availability `/readyz` reports (API-9.2); and what the compiler says of
 //! a model or of a question without executing anything (DIS-1.1, DIS-8.1a). It also holds the
 //! limits of the discover functions (DIS-1.9) and what the component of the catalog computes for
-//! them (DIS-2, DIS-3, DIS-5, DIS-6, DIS-8.2).
+//! them (DIS-2, DIS-3, DIS-5, DIS-6, DIS-8.2), and the result cache of a replica (CCH, REC-7).
 //!
 //! A request identifier comes from the injected clock and randomness, so the same clock and the
 //! same randomness give the same identifier (REC-3.1, ENG-4.1):
@@ -34,6 +34,7 @@
 #![forbid(unsafe_code)]
 
 mod audit;
+mod cache;
 mod cancellation;
 mod catalog;
 mod clock;
@@ -69,6 +70,10 @@ pub use audit::{
     TimestampReport, USAGE_DAYS_MAX, UsageCounts, UsageDays, UsageEntry, UtcDay, Verification,
     parse_instant,
 };
+pub use cache::{
+    CacheMark, CachePartition, CachedResult, DataVersion, DataVersions, GatheredBatch, MemoryHold,
+    ResultCache, ResultFacts, ResultGathering, ResultKey,
+};
 pub use cancellation::Cancellation;
 pub use catalog::{
     CatalogKey, CatalogOutcome, CatalogPage, CatalogPageRequest, CatalogRefusal, CatalogView,
@@ -77,7 +82,7 @@ pub use catalog::{
 pub use clock::{Clock, MonotonicInstant, SystemClock, TestClock, UtcTimestamp};
 pub use compilation::{
     ColumnMeaning, CompileDiagnostic, CompileFailure, CompileRequest, CompiledPlan, Compiler,
-    PlanDetail, PlanDocument, PlanFacts, PlanParameter, ResultColumn,
+    PlanDetail, PlanDocument, PlanFacts, PlanParameter, PlanVersions, ResultColumn,
 };
 pub use description::{
     CompilerDocument, DescribeAnswer, DescribeFailure, DescribeRequest, DescribedModel, Explainer,

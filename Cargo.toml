@@ -11,6 +11,7 @@ publish = false
 
 [workspace.dependencies]
 accipiter-audit = { path = "crates/accipiter-audit", version = "=0.6.0" }
+accipiter-cache = { path = "crates/accipiter-cache", version = "=0.6.0" }
 accipiter-catalog = { path = "crates/accipiter-catalog", version = "=0.6.0" }
 accipiter-contracts = { path = "crates/accipiter-contracts", version = "=0.6.0" }
 accipiter-core = { path = "crates/accipiter-core", version = "=0.6.0" }
