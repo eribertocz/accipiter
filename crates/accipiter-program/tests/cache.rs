@@ -392,42 +392,68 @@ fn cch_8_1_the_values_of_a_field_use_the_result_cache() {
     assert_ne!(south, north);
 }
 
-/// The questions measured each way.
-const MEASURED: usize = 100;
+/// The rounds measured: each asks every replica once, so that a drift of the machine reaches all.
+const ROUNDS: usize = 200;
 
-/// The median time of [`MEASURED`] questions to `replica`, with its cache emptied before each
-/// one when `emptied`.
-fn median(replica: &Replica, emptied: bool) -> Duration {
-    let reader = replica.token("reader-1", &READER, "NORTH");
+/// The time of one question of `token` to `replica`.
+fn timed(replica: &Replica, token: &str) -> Duration {
     let query = r#"{"dimensions": ["readings.code"], "filter": "readings.reading_id < 900"}"#;
     let clock = SystemClock::new();
-    let mut times: Vec<Duration> = (0..=MEASURED)
-        .map(|_| {
-            if emptied {
-                replica.cache.clear();
-            }
-            let started = clock.now_monotonic();
-            assert_eq!(ask(replica, &reader, query, "arrow").status, 200);
-            clock.now_monotonic().duration_since(started)
-        })
-        .skip(1)
-        .collect();
-    times.sort_unstable();
-    times[times.len() / 2]
+    let started = clock.now_monotonic();
+    assert_eq!(ask(replica, token, query, "arrow").status, 200);
+    clock.now_monotonic().duration_since(started)
+}
+
+/// The median of `values`, in milliseconds.
+fn median(values: impl Iterator<Item = f64>) -> f64 {
+    let mut values: Vec<f64> = values.collect();
+    values.sort_unstable_by(f64::total_cmp);
+    values[values.len() / 2]
 }
 
 /// The whole request, by the clock of this machine: `cargo test --release -p accipiter-program
-/// -p accipiter-worker --test cache -- --ignored --nocapture`. It gates nothing.
+/// -p accipiter-worker --test cache -- --ignored --nocapture`. It gates nothing. The second
+/// replica without a cache is the control: what it differs from the first is noise. Hits are asked
+/// apart, so that until then every replica answered the same number of requests.
 #[test]
 #[ignore = "a measurement: its figures depend on the machine"]
 fn measure_a_hit_a_miss_and_an_execution_without_a_cache() {
-    let (Some(cached), Some(uncached)) = (
+    let (Some(cached), Some(uncached), Some(control)) = (
         Replica::start_cached("measure-cached", &DISCOVER),
         Replica::start_with("measure-uncached", &DISCOVER),
+        Replica::start_with("measure-control", &DISCOVER),
     ) else {
         return;
     };
-    println!("without a cache: median {:?}", median(&uncached, false));
-    println!("miss: median {:?}", median(&cached, true));
-    println!("hit: median {:?}", median(&cached, false));
+    let replicas = [&uncached, &control, &cached];
+    let tokens = replicas.map(|replica| replica.token("reader-1", &READER, "NORTH"));
+    let round = |number: usize| {
+        cached.cache.clear();
+        let mut times = [0.0; 3];
+        // Each round begins with another replica, so that none has always the same place.
+        for place in 0..replicas.len() {
+            let which = (number + place) % replicas.len();
+            times[which] = timed(replicas[which], &tokens[which]).as_secs_f64() * 1e3;
+        }
+        times
+    };
+    let rounds: Vec<[f64; 3]> = (0..=ROUNDS).map(round).skip(1).collect();
+    let hits = (0..ROUNDS).map(|_| timed(&cached, &tokens[2]).as_secs_f64() * 1e3);
+    let of = |which: usize| median(rounds.iter().map(|times| times[which]));
+    let over = |which: usize| median(rounds.iter().map(|times| times[which] - times[0]));
+    println!(
+        "median without a cache {:.2} ms, control {:.2} ms",
+        of(0),
+        of(1)
+    );
+    println!(
+        "median of a miss {:.2} ms, of a hit {:.2} ms",
+        of(2),
+        median(hits)
+    );
+    println!(
+        "median added in a round: control {:.2} ms, miss {:.2} ms",
+        over(1),
+        over(2)
+    );
 }
