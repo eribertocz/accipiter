@@ -11,9 +11,10 @@ mod order;
 mod text;
 mod typo;
 
-pub use element::{Place, SearchedCatalog};
-pub use order::{Found, Match, search};
-pub use text::{SearchLimits, SearchText, SearchTextRefused, ValueText};
+pub(crate) use element::SearchedCatalog;
+pub(crate) use order::{Match, search};
+pub(crate) use text::searched_words;
+pub use text::{SearchLimits, ValueText};
 
 #[cfg(test)]
 mod tests;

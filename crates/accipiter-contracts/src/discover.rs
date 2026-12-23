@@ -1,5 +1,5 @@
 //! What the discover functions that read the catalog of a user receive and answer (DIS-3.1a,
-//! DIS-3.1b, DIS-3.2a, DIS-8.3a), the same through every door. The answer of the catalog itself
+//! DIS-3.1b, DIS-3.2a, DIS-4.5a, DIS-8.3a), the same through every door. The answer of the catalog itself
 //! is the contract [`crate::documents::catalog`].
 
 use serde::{Deserialize, Serialize};
@@ -13,8 +13,10 @@ use crate::stage_one::Rejection;
 use crate::text::{CatalogVersion, NonEmptyText};
 
 mod body;
+mod search;
 
 pub use body::{COMBINABLE_METRICS_MAX, CombinableBody, DiscoverBody, ElementBody, ReadBody};
+pub use search::{Place, SearchAnswer, SearchBody, SearchMatch};
 
 /// The kind of an element of the catalog. Their order is that of an answer that mixes them
 /// (DIS-8.3a).
@@ -144,6 +146,9 @@ pub enum DiscoverRejection {
         /// parameter.
         location: String,
     },
+    /// `ACC_DIS_SEARCH_TOO_LONG`: a searched text with too many characters or too many different
+    /// words (DIS-4.5).
+    SearchTooLong,
 }
 
 impl DiscoverRejection {
@@ -164,6 +169,7 @@ impl DiscoverRejection {
                 AccipiterError::new(ErrorCode::DisRequestInvalid, request_id)
                     .with_location(location.clone())
             }
+            Self::SearchTooLong => AccipiterError::new(ErrorCode::DisSearchTooLong, request_id),
         }
     }
 }

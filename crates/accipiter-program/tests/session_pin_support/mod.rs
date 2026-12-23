@@ -7,7 +7,15 @@
 #[path = "../../src/serve/discover.rs"]
 mod discover;
 
-pub use discover::over_models;
+/// The compiler and the discover components, whose searches have no usage.
+pub fn over_models(
+    versions: std::sync::Arc<dyn accipiter_ports::ModelVersions>,
+) -> (
+    std::sync::Arc<dyn accipiter_core::interfaces::Compiler>,
+    accipiter_core::DiscoverComponents,
+) {
+    discover::over_models(versions, accipiter_catalog::SearchSettings::default().usage)
+}
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::num::NonZeroU64;

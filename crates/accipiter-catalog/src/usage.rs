@@ -70,6 +70,27 @@ impl Counted {
     }
 }
 
+/// The tables of usage that a search reads, in memory only (DIS-4.4a).
+pub trait UsageTables: Send + Sync {
+    /// The table that orders a search now: that of today, or that of the day before until today's
+    /// is added up. Without either, an empty one (DIS-4.4a).
+    fn table(&self) -> Arc<UsageTable>;
+
+    /// The table whose SHA-256 is `digest`, which ordered the first page of a search; `None` when
+    /// this replica does not hold it, today's or that of the day before (DIS-4.4b).
+    fn table_of(&self, digest: &[u8; 32]) -> Option<Arc<UsageTable>>;
+}
+
+impl<W: WorkStore> UsageTables for Usage<W> {
+    fn table(&self) -> Arc<UsageTable> {
+        held(&self.tables).current(self.table_day())
+    }
+
+    fn table_of(&self, digest: &[u8; 32]) -> Option<Arc<UsageTable>> {
+        held(&self.tables).of_digest(digest, self.table_day())
+    }
+}
+
 impl<W: WorkStore> Usage<W> {
     /// The usage counted by the replica whose start is `replica`, a text no other start has, over
     /// the work place `work`. It has no table until [`Self::advance`] adds one up.
@@ -87,20 +108,6 @@ impl<W: WorkStore> Usage<W> {
             tables: Mutex::default(),
             failed_at: Mutex::default(),
         }
-    }
-
-    /// The table that orders a search now: that of today, or that of the day before until today's
-    /// is added up. Without either, an empty one (DIS-4.4a).
-    #[must_use]
-    pub fn table(&self) -> Arc<UsageTable> {
-        held(&self.tables).current(self.table_day())
-    }
-
-    /// The table whose SHA-256 is `digest`, which ordered the first page of a search; `None` when
-    /// this replica does not hold it, today's or that of the day before (DIS-4.4b).
-    #[must_use]
-    pub fn table_of(&self, digest: &str) -> Option<Arc<UsageTable>> {
-        held(&self.tables).of_digest(digest, self.table_day())
     }
 
     /// Does what is due: writes the days that ended, and adds up the table of today. The program

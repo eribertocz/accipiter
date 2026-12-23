@@ -72,8 +72,8 @@ pub use audit::{
 };
 pub use cancellation::Cancellation;
 pub use catalog::{
-    CatalogKey, CatalogPage, CatalogPageRequest, CatalogRefusal, CatalogView, Catalogs,
-    KnownVersions, UserCatalog,
+    CatalogKey, CatalogPage, CatalogPageRequest, CatalogRefusal, CatalogSearch, CatalogView,
+    Catalogs, KnownVersions, UserCatalog,
 };
 pub use clock::{Clock, MonotonicInstant, SystemClock, TestClock, UtcTimestamp};
 pub use compilation::{

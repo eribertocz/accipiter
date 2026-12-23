@@ -1,16 +1,16 @@
 //! The matches and the order of a search, and the values that match (DIS-4.1 to DIS-4.5,
 //! DIS-9.4b).
 
-use super::element::Place::{AiContext, Description, Name, Synonym};
+use Place::{AiContext, Description, Name, Synonym};
+use accipiter_contracts::discover::{DiscoverRejection, ElementKind, Place};
+
 use super::folding::{folded, words};
 use super::matching::{Class, Classes};
-use accipiter_contracts::discover::ElementKind;
-
 use super::*;
 use crate::UsageTable;
 
-fn text(searched: &str) -> SearchText {
-    SearchText::new(searched, SearchLimits::default()).unwrap()
+fn text(searched: &str) -> Vec<String> {
+    searched_words(searched, SearchLimits::default()).unwrap()
 }
 
 /// A catalog of metrics, each a reference with its texts.
@@ -84,8 +84,8 @@ fn dis_4_2a_a_word_ends_at_every_character_that_is_neither_a_letter_nor_a_digit(
 #[test]
 fn dis_4_2a_a_text_without_words_is_refused() {
     for searched in ["--", "", " \n"] {
-        let refused = SearchText::new(searched, SearchLimits::default());
-        assert_eq!(refused, Err(SearchTextRefused::TooFewCharacters));
+        let refused = searched_words(searched, SearchLimits::default());
+        assert_eq!(refused, Err(DiscoverRejection::on("text")));
     }
 }
 
@@ -151,14 +151,14 @@ fn dis_4_3_equal_matches_go_by_reference_and_then_by_kind_whatever_the_order_giv
 fn dis_4_5_a_text_beyond_either_limit_is_refused() {
     let limits = SearchLimits::default();
     let long = "ñ".repeat(200);
-    assert!(SearchText::new(&long, limits).is_ok());
-    let too_long = Err(SearchTextRefused::TooLong);
-    assert_eq!(SearchText::new(&format!("{long}ñ"), limits), too_long);
+    assert!(searched_words(&long, limits).is_ok());
+    let too_long = Err(DiscoverRejection::SearchTooLong);
+    assert_eq!(searched_words(&format!("{long}ñ"), limits), too_long);
     let ten = "a b c d e f g h i j";
-    assert!(SearchText::new(&format!("{ten} A b."), limits).is_ok());
-    assert_eq!(SearchText::new(&format!("{ten} k"), limits), too_long);
+    assert!(searched_words(&format!("{ten} A b."), limits).is_ok());
+    assert_eq!(searched_words(&format!("{ten} k"), limits), too_long);
     let value = ValueText::new(&format!("{ten} k"), limits);
-    assert_eq!(value, Err(SearchTextRefused::TooLong));
+    assert_eq!(value, Err(DiscoverRejection::SearchTooLong));
 }
 
 #[test]
@@ -172,13 +172,12 @@ fn dis_9_4b_a_value_matches_when_it_contains_the_text_spaces_included() {
 #[test]
 fn dis_9_4a_a_value_is_searched_by_at_least_two_letters_or_digits() {
     let refused = ValueText::new("a - ", SearchLimits::default());
-    assert_eq!(refused, Err(SearchTextRefused::TooFewCharacters));
+    assert_eq!(refused, Err(DiscoverRejection::on("text")));
     assert!(ValueText::new("a-1", SearchLimits::default()).is_ok());
 }
 
 #[test]
 fn dis_4_6_a_searched_text_is_not_in_its_debug_form() {
-    assert_eq!(format!("{:?}", text("marker")), "SearchText(..)");
     let value = ValueText::new("marker", SearchLimits::default()).unwrap();
     assert_eq!(format!("{value:?}"), "ValueText(..)");
 }

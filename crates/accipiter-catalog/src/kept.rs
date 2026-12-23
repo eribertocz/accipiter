@@ -3,13 +3,14 @@
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use accipiter_contracts::discover::CatalogChange;
-use accipiter_ports::{CatalogKey, Catalogs, ModelDescription, UserCatalog};
+use accipiter_contracts::discover::{CatalogChange, DiscoverRejection, SearchBody};
+use accipiter_ports::{CatalogKey, CatalogSearch, Catalogs, ModelDescription, UserCatalog};
 use serde_json::json;
 
 use crate::description::Description;
 use crate::digest::{self, Digest};
 use crate::news;
+use crate::search::SearchSettings;
 use crate::user_catalog::MadeCatalog;
 
 /// How many catalogs are kept.
@@ -24,13 +25,23 @@ pub const MAX_KEPT_CATALOGS: usize = 64;
 pub struct KeptCatalogs {
     /// The most recently used first.
     held: Mutex<Vec<(Digest, Arc<MadeCatalog>)>>,
+    search: Arc<SearchSettings>,
 }
 
 impl KeptCatalogs {
-    /// No catalog kept.
+    /// No catalog kept, whose searches have no usage and the default limits.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// No catalog kept, whose searches are as `search` says.
+    #[must_use]
+    pub fn searched(search: SearchSettings) -> Self {
+        Self {
+            search: Arc::new(search),
+            ..Self::default()
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, Vec<(Digest, Arc<MadeCatalog>)>> {
@@ -62,7 +73,7 @@ impl Catalogs for KeptCatalogs {
         key: &CatalogKey<'_>,
         description: &ModelDescription,
     ) -> Option<Arc<dyn UserCatalog>> {
-        let catalog = Arc::new(MadeCatalog::new(key.version, description)?);
+        let catalog = Arc::new(MadeCatalog::new(key.version, description, &self.search)?);
         if let Some(key) = digest_of(key) {
             self.put(key, Arc::clone(&catalog));
         }
@@ -77,6 +88,10 @@ impl Catalogs for KeptCatalogs {
         let previous = Description::read(previous.document.bytes())?;
         let current = Description::read(current.document.bytes())?;
         Some(news::changes(&previous, &current))
+    }
+
+    fn check_search(&self, body: &SearchBody) -> Result<CatalogSearch, DiscoverRejection> {
+        self.search.check(body)
     }
 }
 

@@ -5,14 +5,14 @@ use std::sync::Arc;
 use accipiter_ports::UtcDay;
 
 use super::counts::UseCounts;
-use crate::digest::{hexadecimal, of_bytes};
+use crate::digest::{Digest, of_bytes};
 
 /// How many requests of the last 30 days asked for each metric and field. Replicas that add up
 /// the same counts have the same table, with the same digest.
 #[derive(Debug, PartialEq, Eq)]
 pub struct UsageTable {
     counts: UseCounts,
-    digest: String,
+    digest: Digest,
 }
 
 impl Default for UsageTable {
@@ -25,7 +25,7 @@ impl UsageTable {
     /// The table of `counts`.
     pub(super) fn of(counts: UseCounts) -> Self {
         let document = counts.document().unwrap_or_default();
-        let digest = hexadecimal(&of_bytes(&document));
+        let digest = of_bytes(&document);
         Self { counts, digest }
     }
 
@@ -41,9 +41,9 @@ impl UsageTable {
         self.counts.dimension(reference)
     }
 
-    /// The SHA-256 of the table, in lower-case hexadecimal, which a cursor carries (DIS-4.4b).
+    /// The SHA-256 of the table, which a cursor carries (DIS-4.4b).
     #[must_use]
-    pub fn digest(&self) -> &str {
+    pub const fn digest(&self) -> &[u8; 32] {
         &self.digest
     }
 }
@@ -72,7 +72,7 @@ impl Tables {
 
     /// The table of [`Self::usable`] whose digest is `digest`; that of no table when there is
     /// none, so that a search without tables has pages too.
-    pub(super) fn of_digest(&self, digest: &str, day: UtcDay) -> Option<Arc<UsageTable>> {
+    pub(super) fn of_digest(&self, digest: &Digest, day: UtcDay) -> Option<Arc<UsageTable>> {
         let mut tables = self.usable(day).map(|(_, table)| table);
         let found = tables.find(|table| table.digest() == digest).cloned();
         found.or_else(|| Some(self.current(day)).filter(|table| table.digest() == digest))

@@ -11,7 +11,15 @@ mod discover;
 pub mod installation;
 pub mod served;
 
-pub use discover::over_models;
+/// The compiler and the discover components, whose searches have no usage.
+pub fn over_models(
+    versions: std::sync::Arc<dyn accipiter_ports::ModelVersions>,
+) -> (
+    std::sync::Arc<dyn accipiter_core::interfaces::Compiler>,
+    accipiter_core::DiscoverComponents,
+) {
+    discover::over_models(versions, accipiter_catalog::SearchSettings::default().usage)
+}
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 

@@ -72,7 +72,6 @@ async fn dis_4_4a_the_replicas_write_a_day_when_it_ends_and_add_it_up_an_hour_la
     }
     let digests = replicas.map(|replica| replica.usage.table().digest().to_owned());
     assert_eq!(digests[0], digests[1]);
-    assert_eq!(digests[0].len(), 64);
 }
 
 #[tokio::test]
@@ -123,11 +122,11 @@ async fn dis_4_4b_a_table_is_held_until_the_end_of_the_next_day() {
         replica.usage.advance().await;
         digests.push(replica.usage.table().digest().to_owned());
     }
-    let held = |digest: &String| replica.usage.table_of(digest);
+    let held = |digest: &[u8; 32]| replica.usage.table_of(digest);
     assert!(held(&digests[0]).is_none());
     assert_eq!(held(&digests[1]).unwrap().metric("ENERGY"), 2);
     assert_eq!(held(&digests[2]).unwrap().metric("ENERGY"), 3);
-    assert!(held(&"0".repeat(64)).is_none());
+    assert!(held(&[0; 32]).is_none());
     let other = Replica::start(&work, &replica.clock, "late");
     assert!(other.usage.table_of(&digests[2]).is_none());
 }

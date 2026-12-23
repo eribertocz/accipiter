@@ -43,6 +43,7 @@ use accipiter_storage::requests::DurableRequestStatuses;
 use accipiter_storage::secrets::SecretReader;
 use accipiter_storage::{OwnerDigestKey, PlatformDirectoryCheck, StoreReadiness};
 
+use super::discover::over_models;
 use super::issuers::{ClaimTime, record_issuer_changes};
 use super::keys::{RECEIPT_SIGNING_KEY, ReadKeys};
 use super::publication::{AdoptionServices, AdoptionSource, Catalog, adopt};
@@ -161,7 +162,7 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
         clock: Arc::clone(&clock),
     };
     let usage = start_usage(inputs.places, &clock, &audit);
-    let (compiler, discover) = super::discover::over_models(Arc::clone(&registry) as _);
+    let (compiler, discover) = over_models(registry.clone(), usage.clone());
     Ok(DataPath {
         components: DataComponents {
             clock: Arc::clone(&clock),

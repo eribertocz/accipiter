@@ -7,7 +7,7 @@ pub use accipiter_ports::{
     AdoptedPublication, AdoptedPublications, AdoptionEntry, AdoptionLookupError, AuditError,
     AuditEvent, AuditLink, AuditRange, AuditReadError, AuditReader, AuditTrail, ByteSize,
     CancelledBy, CatalogDocuments, CatalogKey, CatalogPage, CatalogPageRequest, CatalogRefusal,
-    Catalogs, ColumnMeaning, CompileFailure, CompileRequest, CompiledPlan, Compiler,
+    CatalogSearch, Catalogs, ColumnMeaning, CompileFailure, CompileRequest, CompiledPlan, Compiler,
     CompilerDocument, ConcurrencySlot, CurrentPublication, DescribeAnswer, DescribeFailure,
     DescribeRequest, DescribedModel, DiscoverEnd, Execution, ExecutionFailure, ExecutionLimits,
     Executor, FingerprintFailure, FoundStatus, InvalidReceipt, KeptReceipts, KeptRequest,

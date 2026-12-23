@@ -122,6 +122,14 @@ pub fn made(description: &ModelDescription) -> Arc<dyn UserCatalog> {
 }
 
 pub fn try_made(description: &ModelDescription) -> Option<Arc<dyn UserCatalog>> {
+    kept_in(&KeptCatalogs::new(), description)
+}
+
+/// The catalog that `catalogs` makes of `description` and keeps.
+pub fn kept_in(
+    catalogs: &KeptCatalogs,
+    description: &ModelDescription,
+) -> Option<Arc<dyn UserCatalog>> {
     let documents = CatalogDocuments::new(b"{}".to_vec(), b"{}".to_vec());
     let identity = identity("ana", &[], json!({}));
     let key = CatalogKey {
@@ -129,7 +137,7 @@ pub fn try_made(description: &ModelDescription) -> Option<Arc<dyn UserCatalog>> 
         catalog: &documents,
         identity: &identity,
     };
-    KeptCatalogs::new().keep(&key, description)
+    catalogs.keep(&key, description)
 }
 
 pub fn request(view: CatalogView, limit: u64, cursor: Option<String>) -> CatalogPageRequest {
@@ -162,7 +170,7 @@ pub fn combinable_body(metrics: &[&str]) -> CombinableBody {
     body(&json!({"metrics": metrics}))
 }
 
-fn body<B: DiscoverBody>(body: &Value) -> B {
+pub fn body<B: DiscoverBody>(body: &Value) -> B {
     let bytes = body.to_string().into_bytes();
     B::read(&bytes, RequestSizeLimit::DEFAULT).unwrap().0
 }

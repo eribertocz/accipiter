@@ -49,9 +49,9 @@ pub enum CatalogOperation {
 
 /// What a request to a function over the catalog asks.
 #[derive(Clone)]
-pub struct CatalogAsked {
-    /// The function.
-    pub operation: CatalogOperation,
+pub struct CatalogAsked<O = CatalogOperation> {
+    /// The function, or the body of a function with an answer of its own.
+    pub operation: O,
     /// The session ticket, if it presents one (DIS-2.6). The news do not read it.
     pub ticket: Option<SessionTicket>,
     /// The languages of the user, as the text of `Accept-Language` (DIS-10.2).
@@ -84,7 +84,7 @@ pub enum CatalogReply {
     Changes(ChangesAnswer),
 }
 
-type Answered<T> = Result<T, Box<ErrorDocument>>;
+pub(super) type Answered<T> = Result<T, Box<ErrorDocument>>;
 
 impl QueryPath {
     /// Answers `received` of `identity` with the function over the catalog that `asked` names.
@@ -109,10 +109,7 @@ impl QueryPath {
                 ticket: asked.ticket_read().cloned(),
                 request: asked,
             }),
-            Err(rejection) => {
-                let error = rejection.error(request_id);
-                Err(Box::new(failures::document(error, request_id)))
-            }
+            Err(rejection) => Err(rejected(rejection, request_id)),
         };
         self.discover(received, identity, body, check, async |pin, asked| {
             self.catalog_reply(&pin, identity, asked, request_id).await
@@ -151,7 +148,7 @@ impl QueryPath {
     }
 
     /// The catalog of `identity` in what `pin` holds, kept or described now (DIS-2.5).
-    async fn user_catalog(
+    pub(super) async fn user_catalog(
         &self,
         pin: &DiscoverPin,
         identity: &Identity,
@@ -254,6 +251,11 @@ impl QueryPath {
     }
 }
 
+/// The document of a request whose form was rejected.
+pub(super) fn rejected(rejection: &DiscoverRejection, request_id: RequestId) -> Box<ErrorDocument> {
+    Box::new(failures::document(rejection.error(request_id), request_id))
+}
+
 fn internal(request_id: RequestId) -> Box<ErrorDocument> {
     Box::new(failures::code(ErrorCode::Internal, request_id))
 }
@@ -271,7 +273,7 @@ fn described_failure(failure: &DescribeFailure, request_id: RequestId) -> Box<Er
     })
 }
 
-fn refused(refusal: CatalogRefusal, request_id: RequestId) -> Box<ErrorDocument> {
+pub(super) fn refused(refusal: CatalogRefusal, request_id: RequestId) -> Box<ErrorDocument> {
     let error = match refusal {
         CatalogRefusal::CursorInvalid => {
             AccipiterError::new(ErrorCode::DisCursorInvalid, request_id)

@@ -4,19 +4,27 @@
 
 use std::sync::Arc;
 
-use accipiter_catalog::KeptCatalogs;
+use accipiter_catalog::{KeptCatalogs, SearchLimits, SearchSettings, UsageTables};
 use accipiter_core::DiscoverComponents;
 use accipiter_core::interfaces::Compiler;
 use accipiter_ports::ModelVersions;
 use accipiter_semantic::{LoadedModels, SemanticCompiler, SemanticDescriber};
 
-/// The compiler and the discover components over the registered model versions `versions`.
+/// The compiler and the discover components over the registered model versions `versions`, whose
+/// searches are ordered by `usage`.
 #[must_use]
-pub fn over_models(versions: Arc<dyn ModelVersions>) -> (Arc<dyn Compiler>, DiscoverComponents) {
+pub fn over_models(
+    versions: Arc<dyn ModelVersions>,
+    usage: Arc<dyn UsageTables>,
+) -> (Arc<dyn Compiler>, DiscoverComponents) {
     let loaded = Arc::new(LoadedModels::new());
+    let search = SearchSettings {
+        usage,
+        limits: SearchLimits::default(),
+    };
     let discover = DiscoverComponents {
         describer: Arc::new(SemanticDescriber::new(versions, Arc::clone(&loaded))),
-        catalogs: Arc::new(KeptCatalogs::new()),
+        catalogs: Arc::new(KeptCatalogs::searched(search)),
     };
     (Arc::new(SemanticCompiler::sharing(loaded)), discover)
 }

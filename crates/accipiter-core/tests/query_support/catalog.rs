@@ -7,16 +7,16 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use accipiter_contracts::discover::{
-    CatalogChange, ChangeKind, CombinableAnswer, CombinableBody, Element, ElementAnswer,
-    ElementBody, ElementKind,
+    CatalogChange, ChangeKind, CombinableAnswer, CombinableBody, DiscoverRejection, Element,
+    ElementAnswer, ElementBody, ElementKind, Place, SearchAnswer, SearchBody, SearchMatch,
 };
 use accipiter_contracts::documents::catalog::{Catalog, CatalogContract, Described, Metric};
 use accipiter_contracts::{CatalogVersion, NonEmptyText};
 use accipiter_core::DiscoverComponents;
 use accipiter_ports::{
-    CatalogKey, CatalogPage, CatalogPageRequest, CatalogRefusal, Catalogs, CompilerDocument,
-    DescribeAnswer, DescribeFailure, DescribeRequest, DescribedModel, ModelDescriber,
-    ModelDescription, PortFuture, UserCatalog,
+    CatalogKey, CatalogPage, CatalogPageRequest, CatalogRefusal, CatalogSearch, Catalogs,
+    CompilerDocument, DescribeAnswer, DescribeFailure, DescribeRequest, DescribedModel,
+    ModelDescriber, ModelDescription, PortFuture, UserCatalog,
 };
 use serde_json::Map;
 
@@ -166,6 +166,32 @@ impl UserCatalog for TestCatalog {
             more_ambiguous_paths: false,
         })
     }
+
+    /// Finds `ENERGY` for any words.
+    fn search(
+        &self,
+        languages: Option<&str>,
+        search: &CatalogSearch,
+    ) -> Result<SearchAnswer, CatalogRefusal> {
+        self.lookups.fetch_add(1, Ordering::SeqCst);
+        if search.cursor.is_some() {
+            return Err(CatalogRefusal::CursorInvalid);
+        }
+        Ok(SearchAnswer {
+            catalog_version: self.version.clone(),
+            model: self.model.clone(),
+            language: text(languages.unwrap_or("und")),
+            matches: vec![SearchMatch {
+                kind: ElementKind::Metric,
+                reference: text("ENERGY"),
+                id: None,
+                label: None,
+                description: None,
+                matched_in: Place::Name,
+            }],
+            next_cursor: None,
+        })
+    }
 }
 
 /// Keeps the last catalog made for each version. The news between two different models are one
@@ -219,6 +245,19 @@ impl Catalogs for TestCatalogs {
             change: ChangeKind::Changed,
             previous_reference: None,
         }])
+    }
+
+    /// Refuses a text of more than 200 characters.
+    fn check_search(&self, body: &SearchBody) -> Result<CatalogSearch, DiscoverRejection> {
+        if body.text.chars().count() > 200 {
+            return Err(DiscoverRejection::SearchTooLong);
+        }
+        Ok(CatalogSearch {
+            text: body.text.clone(),
+            words: vec![body.text.clone()],
+            limit: 50,
+            cursor: body.cursor.clone(),
+        })
     }
 }
 

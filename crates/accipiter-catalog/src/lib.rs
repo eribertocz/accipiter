@@ -1,9 +1,8 @@
 //! The catalog of a user: what `describe` of Menura returns for one model and one security
 //! context, presented as `accipiter.catalog` (DIS-2), one element of it and what can be combined
 //! (DIS-3), and what changed between two models (DIS-8.2); and what the two searches over it
-//! need: the comparison of texts ([`search`], [`ValueText`]), the count of the use that orders
-//! equal matches ([`Usage`], DIS-4.4) and the fields searchable by value ([`ValueFields`],
-//! DIS-9.2).
+//! need: the comparison of texts ([`ValueText`]), the count of the use that orders equal matches
+//! ([`Usage`], DIS-4.4) and the fields searchable by value ([`ValueFields`], DIS-9.2).
 //!
 //! What is made of a description is pure: no I/O and no clock. Nothing outside the
 //! description is known here, so no answer can tell that something else exists (DIS-1.2), and an
@@ -30,16 +29,15 @@ mod language;
 mod news;
 mod page;
 mod presentation;
+mod search;
 mod usage;
 mod user_catalog;
 mod value_fields;
 mod version;
 
-pub use comparison::{
-    Found, Match, Place, SearchLimits, SearchText, SearchTextRefused, SearchedCatalog, ValueText,
-    search,
-};
+pub use comparison::{SearchLimits, ValueText};
 pub use kept::{KeptCatalogs, MAX_KEPT_CATALOGS};
 pub use language::LanguagePreference;
-pub use usage::{Usage, UsageTable};
+pub use search::SearchSettings;
+pub use usage::{Usage, UsageTable, UsageTables};
 pub use value_fields::{DeclaredFields, InvalidFields, ValueFieldServices, ValueFields};

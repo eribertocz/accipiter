@@ -5,14 +5,15 @@
 use std::sync::{Arc, Mutex};
 
 use accipiter_contracts::discover::{
-    CatalogChange, CombinableAnswer, CombinableBody, Element, ElementAnswer, ElementBody,
+    CatalogChange, CombinableAnswer, CombinableBody, DiscoverRejection, Element, ElementAnswer,
+    ElementBody, ElementKind, Place, SearchAnswer, SearchBody, SearchMatch,
 };
 use accipiter_contracts::documents::catalog::{Catalog, CatalogContract, Described, Metric};
 use accipiter_contracts::{CatalogVersion, NonEmptyText};
 use accipiter_core::interfaces::{
-    CatalogKey, CatalogPage, CatalogPageRequest, CatalogRefusal, Catalogs, CompilerDocument,
-    DescribeAnswer, DescribeFailure, DescribeRequest, ModelDescriber, ModelDescription, PortFuture,
-    UserCatalog,
+    CatalogKey, CatalogPage, CatalogPageRequest, CatalogRefusal, CatalogSearch, Catalogs,
+    CompilerDocument, DescribeAnswer, DescribeFailure, DescribeRequest, ModelDescriber,
+    ModelDescription, PortFuture, UserCatalog,
 };
 use serde_json::Map;
 
@@ -72,6 +73,15 @@ impl Catalogs for TestCatalogs {
         _current: &ModelDescription,
     ) -> Option<Vec<CatalogChange>> {
         Some(Vec::new())
+    }
+
+    fn check_search(&self, body: &SearchBody) -> Result<CatalogSearch, DiscoverRejection> {
+        Ok(CatalogSearch {
+            text: body.text.clone(),
+            words: vec![body.text.clone()],
+            limit: 50,
+            cursor: body.cursor.clone(),
+        })
     }
 }
 
@@ -176,6 +186,32 @@ impl UserCatalog for TestCatalog {
             datasets: Vec::new(),
             ambiguous_paths: Vec::new(),
             more_ambiguous_paths: false,
+        })
+    }
+
+    /// Finds `ENERGY` for any words.
+    fn search(
+        &self,
+        languages: Option<&str>,
+        search: &CatalogSearch,
+    ) -> Result<SearchAnswer, CatalogRefusal> {
+        let language = self.language(languages, None);
+        if search.cursor.is_some() {
+            return Err(CatalogRefusal::CursorInvalid);
+        }
+        Ok(SearchAnswer {
+            catalog_version: self.version.clone(),
+            model: self.model.clone(),
+            language,
+            matches: vec![SearchMatch {
+                kind: ElementKind::Metric,
+                reference: text("ENERGY"),
+                id: None,
+                label: None,
+                description: None,
+                matched_in: Place::Name,
+            }],
+            next_cursor: None,
         })
     }
 }

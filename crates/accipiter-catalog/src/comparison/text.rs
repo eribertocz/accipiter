@@ -1,21 +1,24 @@
 //! The searched text of each search, checked against its limits (DIS-4.2a, DIS-4.5, DIS-9.4a).
-//! Neither shows its text in its `Debug` form: a searched text may be personal data (DIS-4.6).
 
 use std::collections::BTreeSet;
 use std::fmt;
+
+use accipiter_contracts::discover::DiscoverRejection;
 
 use super::folding::{folded, words};
 
 /// The fewest letters or digits in the text of a search by value (DIS-9.4a).
 const MIN_VALUE_CHARACTERS: usize = 2;
 
-/// The limits of a searched text (DIS-4.5).
+/// The limits of a searched text and of a page of matches (DIS-4.5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SearchLimits {
     /// The characters of the text, `search_max_chars`.
     pub characters: usize,
     /// Its different words.
     pub words: usize,
+    /// The matches of a page, `search_page_size`.
+    pub page: usize,
 }
 
 impl Default for SearchLimits {
@@ -23,43 +26,28 @@ impl Default for SearchLimits {
         Self {
             characters: 200,
             words: 10,
+            page: 50,
         }
     }
 }
 
-/// Why a searched text is refused.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SearchTextRefused {
-    /// It has no word, or too few letters and digits for a search by value:
-    /// `ACC_DIS_REQUEST_INVALID` on `/text`.
-    TooFewCharacters,
-    /// It is beyond one of the [`SearchLimits`]: `ACC_DIS_SEARCH_TOO_LONG`.
-    TooLong,
-}
-
-/// The text of a search of the catalog: its different words, in the order of their code points.
-#[derive(Clone, PartialEq, Eq)]
-pub struct SearchText(Vec<String>);
-
-impl SearchText {
-    /// The words of `text`, within `limits`.
-    ///
-    /// # Errors
-    ///
-    /// [`SearchTextRefused`] when it is too long or has no word.
-    pub fn new(text: &str, limits: SearchLimits) -> Result<Self, SearchTextRefused> {
-        let folded = folded_within(text, limits)?;
-        let different: BTreeSet<_> = words(&folded).collect();
-        if different.is_empty() {
-            return Err(SearchTextRefused::TooFewCharacters);
-        }
-        Ok(Self(different.into_iter().map(str::to_owned).collect()))
+/// The different words of `text`, the text of a search of the catalog, in the order of their
+/// code points.
+///
+/// # Errors
+///
+/// `ACC_DIS_SEARCH_TOO_LONG` when it is beyond `limits`, and `ACC_DIS_REQUEST_INVALID` on
+/// `/text` when it has no word.
+pub(crate) fn searched_words(
+    text: &str,
+    limits: SearchLimits,
+) -> Result<Vec<String>, DiscoverRejection> {
+    let folded = folded_within(text, limits)?;
+    let different: BTreeSet<_> = words(&folded).collect();
+    if different.is_empty() {
+        return Err(DiscoverRejection::on("text"));
     }
-
-    /// The words.
-    pub(super) fn words(&self) -> &[String] {
-        &self.0
-    }
+    Ok(different.into_iter().map(str::to_owned).collect())
 }
 
 /// The text of a search by value, which a value must contain, spaces included (DIS-9.4b).
@@ -71,14 +59,15 @@ impl ValueText {
     ///
     /// # Errors
     ///
-    /// [`SearchTextRefused`] when it is too long or has fewer than 2 letters or digits.
-    pub fn new(text: &str, limits: SearchLimits) -> Result<Self, SearchTextRefused> {
+    /// `ACC_DIS_SEARCH_TOO_LONG` when it is beyond `limits`, and `ACC_DIS_REQUEST_INVALID` on
+    /// `/text` when it has fewer than 2 letters or digits.
+    pub fn new(text: &str, limits: SearchLimits) -> Result<Self, DiscoverRejection> {
         let folded = folded_within(text, limits)?;
         let counted = folded
             .chars()
             .filter(|character| character.is_alphanumeric());
         if counted.count() < MIN_VALUE_CHARACTERS {
-            return Err(SearchTextRefused::TooFewCharacters);
+            return Err(DiscoverRejection::on("text"));
         }
         Ok(Self(folded))
     }
@@ -92,24 +81,19 @@ impl ValueText {
 
 /// `text` as it is compared, once it is within `limits`. The characters are counted before any
 /// other work.
-fn folded_within(text: &str, limits: SearchLimits) -> Result<String, SearchTextRefused> {
+fn folded_within(text: &str, limits: SearchLimits) -> Result<String, DiscoverRejection> {
     if text.chars().nth(limits.characters).is_some() {
-        return Err(SearchTextRefused::TooLong);
+        return Err(DiscoverRejection::SearchTooLong);
     }
     let folded = folded(text);
     let different: BTreeSet<_> = words(&folded).collect();
     if different.len() > limits.words {
-        return Err(SearchTextRefused::TooLong);
+        return Err(DiscoverRejection::SearchTooLong);
     }
     Ok(folded)
 }
 
-impl fmt::Debug for SearchText {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("SearchText(..)")
-    }
-}
-
+/// The searched text may be personal data, so it is not shown (DIS-4.6).
 impl fmt::Debug for ValueText {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("ValueText(..)")

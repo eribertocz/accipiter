@@ -10,21 +10,21 @@ use accipiter_ports::{
 };
 
 #[derive(Default)]
-pub(super) struct Memory {
-    pub(super) objects: Mutex<BTreeMap<ObjectKey, Vec<u8>>>,
+pub struct Memory {
+    pub objects: Mutex<BTreeMap<ObjectKey, Vec<u8>>>,
     /// Whether every call fails.
-    pub(super) down: AtomicBool,
+    pub down: AtomicBool,
     /// How many calls it received.
-    pub(super) calls: AtomicUsize,
+    pub calls: AtomicUsize,
 }
 
 impl Memory {
-    pub(super) fn keys(&self) -> Vec<String> {
+    pub fn keys(&self) -> Vec<String> {
         let objects = self.objects.lock().unwrap();
         objects.keys().map(|key| key.as_str().to_owned()).collect()
     }
 
-    pub(super) fn put(&self, key: &str, text: &str) {
+    pub fn put(&self, key: &str, text: &str) {
         let key = ObjectKey::new(key).unwrap();
         self.objects.lock().unwrap().insert(key, text.into());
     }
@@ -41,7 +41,7 @@ impl Memory {
 
 /// The work place as one replica holds it.
 #[derive(Clone, Default)]
-pub(super) struct Shared(pub(super) Arc<Memory>);
+pub struct Shared(pub Arc<Memory>);
 
 impl ObjectStore for Shared {
     async fn create(

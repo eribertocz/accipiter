@@ -62,6 +62,8 @@ pub(crate) enum ServedFunction {
     Catalog,
     /// `POST /v1/catalog/element` (DIS-3.1a).
     CatalogElement,
+    /// `POST /v1/catalog/search` (DIS-4.5a).
+    SearchCatalog,
     /// `POST /v1/catalog/combinable` (DIS-3.2a).
     Combinable,
     /// `GET /v1/catalog/changes` (DIS-8.3a).
@@ -98,6 +100,7 @@ impl ServedFunction {
             (Method::Post, "/v1/receipts/compare") => Some(Self::CompareReceipts),
             (Method::Get, "/v1/catalog") => Some(Self::Catalog),
             (Method::Post, "/v1/catalog/element") => Some(Self::CatalogElement),
+            (Method::Post, "/v1/catalog/search") => Some(Self::SearchCatalog),
             (Method::Post, "/v1/catalog/combinable") => Some(Self::Combinable),
             (Method::Get, "/v1/catalog/changes") => Some(Self::CatalogChanges),
             _ => None,
@@ -122,7 +125,11 @@ impl ServedFunction {
     pub(crate) const fn is_discover(self) -> bool {
         matches!(
             self,
-            Self::Catalog | Self::CatalogElement | Self::Combinable | Self::CatalogChanges
+            Self::Catalog
+                | Self::CatalogElement
+                | Self::SearchCatalog
+                | Self::Combinable
+                | Self::CatalogChanges
         )
     }
 

@@ -120,6 +120,7 @@ async fn with_body(
                         | ServedFunction::OpenSession
                         | ServedFunction::RenewSession
                         | ServedFunction::CatalogElement
+                        | ServedFunction::SearchCatalog
                         | ServedFunction::Combinable
                 )
             ) =>

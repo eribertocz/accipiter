@@ -200,6 +200,8 @@ client_codes! {
         "The cursor is not valid. Start again from the first page.";
     DisRequestInvalid => "ACC_DIS_REQUEST_INVALID", InvalidRequest,
         "The discover request is invalid.";
+    DisSearchTooLong => "ACC_DIS_SEARCH_TOO_LONG", InvalidRequest,
+        "The search text is too long.";
 }
 
 impl ErrorCode {

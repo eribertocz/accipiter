@@ -10,13 +10,15 @@ mod common;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use accipiter_contracts::discover::{CombinableBody, DiscoverBody, DiscoverRejection, ElementBody};
+use accipiter_contracts::discover::{
+    CombinableBody, DiscoverBody, DiscoverRejection, ElementBody, SearchBody,
+};
 use accipiter_contracts::stage_one::RequestSizeLimit;
 use accipiter_core::DiscoverComponents;
 use accipiter_ports::{
     ActiveModel, CatalogKey, CatalogPage, CatalogPageRequest, CatalogRefusal, CatalogView,
-    DescribeAnswer, DescribeRequest, DescribedModel, Identity, IssuerId, KnownVersions, Lane,
-    ModelDescription, ModelRegistryError, ModelVersion, ModelVersions, PageLimit, PortFuture,
+    Catalogs, DescribeAnswer, DescribeRequest, DescribedModel, Identity, IssuerId, KnownVersions,
+    Lane, ModelDescription, ModelRegistryError, ModelVersion, ModelVersions, PageLimit, PortFuture,
     Subject, UserCatalog, UserType, UtcTimestamp,
 };
 use catalog_leaks_support::{Readers, TestDataset, TestModel, dataset_name, models};
@@ -52,7 +54,39 @@ fn identity(subject: &str, role: &str) -> Identity {
 /// What a user is given for one model.
 struct Given {
     description: ModelDescription,
+    catalogs: Arc<dyn Catalogs>,
     catalog: Arc<dyn UserCatalog>,
+}
+
+impl Given {
+    /// Every page of the search of `text`, in pages of `limit`.
+    fn searched(&self, text: &str, limit: u64) -> Vec<Value> {
+        let mut asked = json!({"text": text, "limit": limit});
+        let mut pages = Vec::new();
+        loop {
+            let search = self
+                .catalogs
+                .check_search(&body::<SearchBody>(&asked).unwrap());
+            let page = written(self.catalog.search(None, &search.unwrap()));
+            let next = page.get("next_cursor").cloned();
+            pages.push(page);
+            match next {
+                Some(next) => asked["cursor"] = next,
+                None => return pages,
+            }
+        }
+    }
+
+    /// The references that a search of `text` finds.
+    fn found(&self, text: &str) -> Vec<String> {
+        let pages = self.searched(text, 50);
+        let matches = pages
+            .iter()
+            .flat_map(|page| page["matches"].as_array().unwrap());
+        matches
+            .map(|found| found["reference"].as_str().unwrap().to_owned())
+            .collect()
+    }
 }
 
 fn given(components: &DiscoverComponents, model: &TestModel, digit: char, role: &str) -> Given {
@@ -91,6 +125,7 @@ fn given_to(
     let catalog = components.catalogs.keep(&key, &description).unwrap();
     Given {
         description,
+        catalogs: Arc::clone(&components.catalogs),
         catalog,
     }
 }
@@ -137,7 +172,8 @@ fn pages(catalog: &dyn UserCatalog, limit: u64) -> Vec<Value> {
 }
 
 /// What the user of `given` receives when they ask for everything `model` has, authorized or
-/// not: every page, every element, and what combines with every metric and pair of metrics.
+/// not: every page, every element, what combines with every metric and pair of metrics, and what
+/// a search finds of every name, whole and with a typo, and of words that many elements have.
 fn answers(given: &Given, model: &TestModel, limit: u64) -> Vec<(String, Value)> {
     let catalog = given.catalog.as_ref();
     let mut answers: Vec<(String, Value)> = pages(catalog, limit)
@@ -161,6 +197,15 @@ fn answers(given: &Given, model: &TestModel, limit: u64) -> Vec<(String, Value)>
             let answer = written(catalog.combinable(None, &asked));
             answers.push((format!("{first} and {second}"), answer));
         }
+    }
+    let names = elements.iter().flat_map(|(_, _, name)| {
+        let typo = name.replacen('0', "", 1);
+        [name.clone(), typo]
+    });
+    let words = ["the", "rows of", "metric", "field the", "z"].map(str::to_owned);
+    for text in names.chain(words) {
+        let pages = given.searched(&text, limit).into_iter();
+        answers.extend(pages.map(|page| (format!("search {text}"), page)));
     }
     answers
 }
@@ -230,6 +275,37 @@ fn dis_8_4_a_metric_the_user_lost_and_one_that_is_gone_are_the_same_news() {
     ]);
     assert_eq!(news(&lost), expected);
     assert_eq!(news(&gone), expected);
+}
+
+/// The metric `METRIC777Z`, which only `readers` may see, beside one for everyone.
+fn a_metric_unlike_the_others(readers: Readers) -> TestModel {
+    let mut model = two_metrics(readers);
+    model.metrics = vec![(777, 0, 1), (0, 0, 0)];
+    model
+}
+
+// Covers: behavior/discover/catalog.md#2
+#[test]
+fn dis_1_2_the_exact_name_of_a_hidden_metric_finds_nothing() {
+    let (_, components) = common::over_models(Arc::new(NoVersions));
+    let model = a_metric_unlike_the_others(Readers::Keeper);
+    let keeper = given(&components, &model, 'a', "keeper");
+    assert_eq!(keeper.found("METRIC777Z"), ["METRIC777Z"]);
+    let analyst = given(&components, &model, 'a', "analyst");
+    let answer = analyst.searched("METRIC777Z", 50).remove(0);
+    assert_eq!(answer["matches"], json!([]));
+    assert_eq!(answer.as_object().unwrap().len(), 4, "nothing is suggested");
+}
+
+// Covers: behavior/discover/catalog.md#3
+#[test]
+fn dis_1_2_a_typo_close_to_a_hidden_name_finds_nothing() {
+    let (_, components) = common::over_models(Arc::new(NoVersions));
+    let model = a_metric_unlike_the_others(Readers::Keeper);
+    let keeper = given(&components, &model, 'a', "keeper");
+    assert_eq!(keeper.found("METRIC77Z"), ["METRIC777Z"]);
+    let analyst = given(&components, &model, 'a', "analyst");
+    assert_eq!(analyst.found("METRIC77Z"), [""; 0]);
 }
 
 proptest! {

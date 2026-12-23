@@ -33,6 +33,7 @@ use super::super::components;
 use super::super::data::{
     DataInputs, executors, readiness, receipts, second_approver, started_audit, time_zones,
 };
+use super::super::discover::over_models;
 use super::super::publication::{Adopter, AdoptionServices, Catalog, open_catalog};
 use super::super::secrets::owner_digest_key;
 use super::super::sessions::{SessionInputs, SessionSources, session_service};
@@ -165,8 +166,8 @@ impl Adoption {
         let (lane, startup) = (inputs.limits, inputs.startup);
         let (audit_reader, regeneration) = self.reading(&inputs, catalog);
         let sessions = session_service(inputs.sessions, sources).await.unwrap();
-        let (compiler, discover) =
-            crate::serve::discover::over_models(Arc::clone(&self.registry) as _);
+        let usage = start_usage(inputs.places, clock, &self.audit);
+        let (compiler, discover) = over_models(self.registry.clone(), usage.clone());
         DataComponents {
             clock: Arc::clone(clock),
             limits: Arc::new(Limits::new(lane, Arc::clone(clock))),
@@ -186,7 +187,7 @@ impl Adoption {
             business_time_zone: startup.business_time_zone.clone(),
             audit_retention_days: startup.audit_retention_days,
             readiness,
-            usage: start_usage(inputs.places, clock, &self.audit),
+            usage,
         }
     }
 }

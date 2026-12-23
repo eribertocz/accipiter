@@ -1,7 +1,8 @@
 //! How well an element matches the words searched (DIS-4.2a, DIS-4.2b).
 
-use super::element::{Place, SearchedCatalog, SearchedElement};
-use super::text::SearchText;
+use accipiter_contracts::discover::Place;
+
+use super::element::{SearchedCatalog, SearchedElement};
 use super::typo;
 
 /// The fewest characters of a searched word that another may contain.
@@ -32,9 +33,9 @@ pub(super) struct ElementMatch(pub(super) Vec<WordMatch>);
 pub(super) struct Classes(Vec<Vec<Option<Class>>>);
 
 impl Classes {
-    /// The classes of the words of `text` over those of `catalog`.
-    pub(super) fn of(text: &SearchText, catalog: &SearchedCatalog) -> Self {
-        let searched = text.words().iter().map(|searched| {
+    /// The classes of the words `searched` over those of `catalog`.
+    pub(super) fn of(searched: &[String], catalog: &SearchedCatalog) -> Self {
+        let searched = searched.iter().map(|searched| {
             let length = searched.chars().count();
             let words = catalog.words().iter();
             words.map(|word| class_of(searched, length, word)).collect()

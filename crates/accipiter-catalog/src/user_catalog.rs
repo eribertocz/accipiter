@@ -1,19 +1,25 @@
 //! The catalog of one user in one model, as it is kept: its elements in the original language,
 //! where each reference is, and its version in each language.
 
+use std::sync::{Arc, OnceLock};
+
 use accipiter_contracts::discover::{
     CombinableAnswer, CombinableBody, Element, ElementAnswer, ElementBody, ElementKind,
+    SearchAnswer,
 };
-use accipiter_contracts::documents::catalog::{Dataset, Described, Metric};
+use accipiter_contracts::documents::catalog::{Dataset, DatasetField, Described, Metric};
 use accipiter_contracts::{CatalogVersion, NonEmptyText};
 use accipiter_ports::{
-    CatalogPage, CatalogPageRequest, CatalogRefusal, ModelDescription, ModelVersion, UserCatalog,
+    CatalogPage, CatalogPageRequest, CatalogRefusal, CatalogSearch, ModelDescription, ModelVersion,
+    UserCatalog,
 };
 
 use crate::combinable::PathTable;
+use crate::comparison::SearchedCatalog;
 use crate::description::Description;
 use crate::language::{LanguagePreference, ORIGINAL, is_original};
 use crate::presentation::{Presentation, translations};
+use crate::search::{SearchSettings, searched_catalog};
 use crate::version::catalog_version;
 
 /// The catalog of one user in one model.
@@ -30,6 +36,9 @@ pub(crate) struct MadeCatalog {
     dataset_places: Vec<usize>,
     field_places: Vec<(usize, usize)>,
     metric_places: Vec<usize>,
+    /// The texts of the elements, made by the first search: most catalogs are never searched.
+    searched: OnceLock<SearchedCatalog>,
+    search: Arc<SearchSettings>,
 }
 
 /// One language of a catalog, with the version of the catalog in it.
@@ -40,7 +49,11 @@ pub(crate) struct Spoken {
 
 impl MadeCatalog {
     /// The catalog that `description` of `model` says; `None` when it does not have its form.
-    pub(crate) fn new(model: &ModelVersion, description: &ModelDescription) -> Option<Self> {
+    pub(crate) fn new(
+        model: &ModelVersion,
+        description: &ModelDescription,
+        search: &Arc<SearchSettings>,
+    ) -> Option<Self> {
         let read = Description::read(description.document.bytes())?;
         let spoken = |language: &str| {
             let version = catalog_version(
@@ -63,6 +76,8 @@ impl MadeCatalog {
             paths: PathTable::new(&read.ambiguous_paths),
             datasets: read.datasets,
             metrics: read.metrics,
+            searched: OnceLock::new(),
+            search: Arc::clone(search),
         })
     }
 
@@ -103,6 +118,35 @@ impl MadeCatalog {
         self.metrics.get(place)
     }
 
+    /// The texts of the elements, as a search reads them.
+    pub(crate) fn searched(&self) -> &SearchedCatalog {
+        let make = || searched_catalog(&self.datasets, &self.metrics);
+        self.searched.get_or_init(make)
+    }
+
+    /// The field `reference`.
+    pub(crate) fn field(&self, reference: &str) -> Option<&DatasetField> {
+        let field = |&(dataset, field): &(usize, usize)| {
+            self.datasets.get(dataset)?.fields.as_ref()?.get(field)
+        };
+        let place = place(&self.field_places, reference, |place| {
+            Some(&field(place)?.described)
+        })?;
+        field(&place)
+    }
+
+    /// What every element has, of the element `reference` of `kind`.
+    pub(crate) fn described(&self, kind: ElementKind, reference: &str) -> Option<&Described> {
+        match kind {
+            ElementKind::Dataset => {
+                let place = self.dataset_place(reference)?;
+                Some(&self.datasets.get(place)?.described)
+            }
+            ElementKind::Field => Some(&self.field(reference)?.described),
+            ElementKind::Metric => Some(&self.metric(reference)?.described),
+        }
+    }
+
     /// The element `reference` of `kind`, as `presentation` writes it.
     fn find(
         &self,
@@ -116,13 +160,8 @@ impl MadeCatalog {
                 Some(Element::Dataset(presentation.dataset(dataset)))
             }
             ElementKind::Field => {
-                let field = |&(dataset, field): &(usize, usize)| {
-                    self.datasets.get(dataset)?.fields.as_ref()?.get(field)
-                };
-                let place = place(&self.field_places, reference, |place| {
-                    Some(&field(place)?.described)
-                })?;
-                Some(Element::Field(presentation.field(field(&place)?)))
+                let field = self.field(reference)?;
+                Some(Element::Field(presentation.field(field)))
             }
             ElementKind::Metric => {
                 let metric = self.metric(reference)?;
@@ -164,6 +203,15 @@ impl UserCatalog for MadeCatalog {
         body: &CombinableBody,
     ) -> Result<CombinableAnswer, CatalogRefusal> {
         crate::combinable::combinable(self, self.spoken(languages), body)
+    }
+
+    fn search(
+        &self,
+        languages: Option<&str>,
+        search: &CatalogSearch,
+    ) -> Result<SearchAnswer, CatalogRefusal> {
+        let spoken = self.spoken(languages);
+        crate::search::page(self, spoken, &*self.search.usage, search)
     }
 }
 

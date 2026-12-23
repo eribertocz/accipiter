@@ -1,29 +1,15 @@
 //! The catalog of a user as the search reads it (DIS-4.1, DIS-4.2b).
 
 use std::collections::{BTreeMap, HashMap};
-use std::fmt;
 
-use accipiter_contracts::discover::ElementKind;
+use accipiter_contracts::discover::{ElementKind, Place};
 
 use super::folding::{folded, words};
-
-/// Where a text of an element is, from best to worst (DIS-4.2b).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Place {
-    /// `name`: the reference, or a label in any language.
-    Name,
-    /// `synonym`.
-    Synonym,
-    /// `description`.
-    Description,
-    /// `ai_context`: any other text of its `value`.
-    AiContext,
-}
 
 /// The texts of a catalog, ready to be searched: each different word once, however many
 /// elements have it, so that a searched word is compared with it once.
 #[derive(Default)]
-pub struct SearchedCatalog {
+pub(crate) struct SearchedCatalog {
     /// The different words of every element.
     words: Vec<String>,
     /// The position of each word in `words`, while elements are added.
@@ -44,7 +30,7 @@ impl SearchedCatalog {
     /// Adds the element `reference` of `kind`, with `texts`, each with its place. The reference
     /// is one of its texts without being named among them. What a search finds does not depend
     /// on the order in which the elements are added.
-    pub fn add<'a>(
+    pub(crate) fn add<'a>(
         &mut self,
         kind: ElementKind,
         reference: &'a str,
@@ -75,6 +61,13 @@ impl SearchedCatalog {
         position
     }
 
+    /// The kind and the reference of the element at `position`, the number of those added before
+    /// it.
+    pub(crate) fn element(&self, position: usize) -> Option<(ElementKind, &str)> {
+        let element = self.elements.get(position)?;
+        Some((element.kind, &element.reference))
+    }
+
     /// The different words.
     pub(super) fn words(&self) -> &[String] {
         &self.words
@@ -83,12 +76,5 @@ impl SearchedCatalog {
     /// The elements, in the order in which they were added.
     pub(super) fn elements(&self) -> &[SearchedElement] {
         &self.elements
-    }
-}
-
-impl fmt::Debug for SearchedCatalog {
-    /// Shows nothing of the catalog of the user (ENG-3.10).
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("SearchedCatalog(..)")
     }
 }

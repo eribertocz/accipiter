@@ -29,6 +29,7 @@ mod administration;
 mod admission;
 mod audit_reading;
 mod catalog;
+mod catalog_search;
 mod deliveries;
 mod delivery;
 mod discover;

@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 const CATALOG: &str = "/v1/catalog";
 const ELEMENT: &str = "/v1/catalog/element";
 const COMBINABLE: &str = "/v1/catalog/combinable";
+const SEARCH: &str = "/v1/catalog/search";
 const CHANGES: &str = "/v1/catalog/changes";
 const ENERGY: &str = r#"{"kind": "metric", "reference": "ENERGY"}"#;
 
@@ -243,7 +244,7 @@ fn api_2_3a_a_ticket_comes_once_from_the_header_or_from_the_body() {
 fn rec_2_5_a_body_over_the_limit_is_refused_after_its_token() {
     let door = Harness::start(Mode::Upstream(None));
     let large = " ".repeat(2 << 20);
-    for path in [ELEMENT, COMBINABLE] {
+    for path in [ELEMENT, COMBINABLE, SEARCH] {
         let reply = call(&door, "POST", path, &[], &large);
         assert_eq!(reply.code(), "ACC_REC_REQUEST_TOO_LARGE");
         let headers = [("content-type", "application/json")];
@@ -295,6 +296,7 @@ fn dis_1_6_every_function_requires_the_scope_of_discover() {
         ("GET", CHANGES, ""),
         ("POST", ELEMENT, ENERGY),
         ("POST", COMBINABLE, r#"{"metrics": ["ENERGY"]}"#),
+        ("POST", SEARCH, r#"{"text": "energy"}"#),
     ] {
         let headers = [
             ("authorization", authorization.as_str()),
@@ -305,4 +307,48 @@ fn dis_1_6_every_function_requires_the_scope_of_discover() {
         assert_eq!(reply.code(), "ACC_IDN_SCOPE_INSUFFICIENT", "{path}");
     }
     assert_eq!(door.data.catalogs.asked(), []);
+}
+
+#[test]
+fn dis_4_5a_a_search_answers_its_matches_with_their_language() {
+    let door = Harness::start(Mode::Direct);
+    let headers = [("accept-language", "de"), ("accipiter-session", "ticket")];
+    let reply = call(&door, "POST", SEARCH, &headers, r#"{"text": "energy"}"#);
+    let expected = json!({
+        "catalog_version": TEST_CATALOG_VERSION,
+        "model": "a".repeat(64),
+        "language": "de",
+        "matches": [{"kind": "metric", "reference": "ENERGY", "matched_in": "name"}],
+    });
+    assert_eq!(json_of(&reply), expected);
+    assert_eq!(reply.header("vary"), Some("Accept-Language"));
+    assert_eq!(reply.header("content-language"), Some("de"));
+    assert_eq!(reply.header("cache-control"), Some("no-store"));
+    assert!(reply.header("etag").is_none());
+    let end = ends(&door).remove(0);
+    assert_eq!(end.action, "searchCatalog");
+    assert!(end.context.session_id.is_some());
+}
+
+#[test]
+fn dis_4_5a_an_invalid_search_answers_the_place_of_what_is_wrong() {
+    let door = Harness::start(Mode::Direct);
+    for (body, location) in [
+        ("{}", "/text"),
+        (r#"{"text": 7}"#, "/text"),
+        (r#"{"text": "marker", "limit": "5"}"#, "/limit"),
+        (r#"{"text": "marker", "limit": 1.5}"#, "/limit"),
+        (r#"{"text": "marker", "limit": null}"#, "/limit"),
+        (r#"{"text": "marker", "cursor": 5}"#, "/cursor"),
+        (r#"{"text": "marker", "more": 5}"#, "/more"),
+    ] {
+        let reply = call(&door, "POST", SEARCH, &[], body);
+        assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+        let expected = ("ACC_DIS_REQUEST_INVALID".to_owned(), json!(location));
+        assert_eq!(refusal(&reply), expected, "{body}");
+        assert!(!String::from_utf8(reply.body).unwrap().contains("marker"));
+    }
+    let cursor = r#"{"text": "marker", "cursor": "damaged"}"#;
+    let cursor = call(&door, "POST", SEARCH, &[], cursor);
+    assert_eq!(cursor.code(), "ACC_DIS_CURSOR_INVALID");
 }

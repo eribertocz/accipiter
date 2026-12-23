@@ -2,10 +2,12 @@
 //! model description, which holds only what that user may see (DIS-1.1). `accipiter-catalog`
 //! implements them without I/O and without a clock.
 
+use std::fmt;
 use std::sync::Arc;
 
 use accipiter_contracts::discover::{
-    CatalogChange, CombinableAnswer, CombinableBody, ElementAnswer, ElementBody,
+    CatalogChange, CombinableAnswer, CombinableBody, DiscoverRejection, ElementAnswer, ElementBody,
+    SearchAnswer, SearchBody,
 };
 use accipiter_contracts::documents::catalog::Catalog;
 use accipiter_contracts::{CatalogVersion, NonEmptyText};
@@ -65,6 +67,26 @@ pub struct CatalogPageRequest {
     pub cursor: Option<String>,
     /// The versions the client has. They are compared last (DIS-3.1c).
     pub known: KnownVersions,
+}
+
+/// A search whose text and limit are within their ranges (DIS-4.5).
+#[derive(Clone, PartialEq, Eq)]
+pub struct CatalogSearch {
+    /// The text as it came, for which a cursor is valid (DIS-2.4b).
+    pub text: String,
+    /// Its different words, as they are compared (DIS-4.2a).
+    pub words: Vec<String>,
+    /// The most matches of the page.
+    pub limit: usize,
+    /// `cursor`: the `next_cursor` of the previous page.
+    pub cursor: Option<String>,
+}
+
+/// The searched text may be personal data, so it is not shown (DIS-4.6).
+impl fmt::Debug for CatalogSearch {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("CatalogSearch(..)")
+    }
 }
 
 /// The answer of a page (DIS-2.3).
@@ -130,6 +152,18 @@ pub trait UserCatalog: Send + Sync {
         languages: Option<&str>,
         body: &CombinableBody,
     ) -> Result<CombinableAnswer, CatalogRefusal>;
+
+    /// One page of what `search` finds, in the order of DIS-4.3. It reads only memory.
+    ///
+    /// # Errors
+    ///
+    /// [`CatalogRefusal::CursorInvalid`], also when this replica does not hold the count of the
+    /// use that ordered the first page (DIS-4.4b).
+    fn search(
+        &self,
+        languages: Option<&str>,
+        search: &CatalogSearch,
+    ) -> Result<SearchAnswer, CatalogRefusal>;
 }
 
 /// Makes the catalogs of the users and keeps the last ones used (DIS-2.5).
@@ -152,6 +186,14 @@ pub trait Catalogs: Send + Sync {
         previous: &ModelDescription,
         current: &ModelDescription,
     ) -> Option<Vec<CatalogChange>>;
+
+    /// Checks the text and the limit of `body`, before any catalog is looked for (DIS-3.1c,
+    /// DIS-4.5).
+    ///
+    /// # Errors
+    ///
+    /// The [`DiscoverRejection`] of the first one that is out of its range.
+    fn check_search(&self, body: &SearchBody) -> Result<CatalogSearch, DiscoverRejection>;
 }
 
 #[cfg(test)]
