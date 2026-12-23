@@ -58,9 +58,11 @@ impl MarkTable {
             inputs.as_deref(),
             publication.personal_columns(),
         ));
-        let mut held = self.held();
-        held.truncate(MAX_LOADED_MODELS - 1);
         let (version, manifest_id) = (model.version().clone(), publication.manifest_id().clone());
+        let mut held = self.held();
+        // Another request may have computed the same ones meanwhile.
+        held.retain(|(of, over, _)| (of, over) != (&version, &manifest_id));
+        held.truncate(MAX_LOADED_MODELS - 1);
         held.insert(0, (version, manifest_id, Arc::clone(&marks)));
         drop(held);
         marks
@@ -95,12 +97,16 @@ impl FieldPrivacy for MarkTable {
         references: &'a [String],
     ) -> PortFuture<'a, Vec<bool>> {
         Box::pin(async move {
-            // It stays loaded with its inputs, so what follows only reads them.
-            let loaded = self.loaded.active_awaited(model, publication.catalog());
-            if let Some(loaded) = loaded.await {
-                loaded.inputs_awaited().await;
-            }
-            let marks = self.marks(model, publication);
+            let marks = if let Some(marks) = self.kept(model, publication) {
+                marks
+            } else {
+                // It stays loaded with its inputs, so what follows only reads them.
+                let loaded = self.loaded.active_awaited(model, publication.catalog());
+                if let Some(loaded) = loaded.await {
+                    loaded.inputs_awaited().await;
+                }
+                self.marks(model, publication)
+            };
             let known = |reference: &String| !marks.is_personal_field(reference);
             references.iter().map(known).collect()
         })
