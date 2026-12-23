@@ -32,7 +32,7 @@ use crate::responses::{document_response, internal, with_body};
 use crate::route::Route;
 use crate::routes::ROUTES;
 use crate::served::ServedFunction;
-use crate::sessions::{ACCIPITER_SESSION, header_ticket};
+use crate::sessions::{ACCIPITER_SESSION, header_ticket, ticket_in_two_places};
 
 /// A discover function whose caller is identified and holds its scopes.
 pub(crate) struct DiscoverCall<'a> {
@@ -141,9 +141,7 @@ pub(crate) fn only_ticket(
 ) -> Result<Option<SessionTicket>, DiscoverRejection> {
     let in_header = header_ticket(headers).map_err(DiscoverRejection::Request)?;
     if in_body.is_some() && headers.contains_key(ACCIPITER_SESSION) {
-        let location = "/session".to_owned();
-        let twice = Rejection::Malformed { location };
-        return Err(DiscoverRejection::Request(twice));
+        return Err(DiscoverRejection::Request(ticket_in_two_places()));
     }
     Ok(in_body.or(in_header))
 }

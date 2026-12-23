@@ -26,7 +26,7 @@ use crate::accept::accepts;
 use crate::delivery::{Delivered, deliver};
 use crate::protected::RequestBody;
 use crate::responses::{document_response, internal};
-use crate::sessions::{ACCIPITER_SESSION, header_ticket};
+use crate::sessions::{ACCIPITER_SESSION, header_ticket, ticket_in_two_places};
 
 /// The header of API-3.2.
 const IDEMPOTENCY_KEY: HeaderName = HeaderName::from_static("idempotency-key");
@@ -133,9 +133,7 @@ fn in_two_places(bytes: &[u8], checked: Result<Request, Rejection>) -> Result<Re
         Err(Rejection::TooLarge) => false,
     };
     if later {
-        Err(Rejection::Malformed {
-            location: "/session".to_owned(),
-        })
+        Err(ticket_in_two_places())
     } else {
         checked
     }
