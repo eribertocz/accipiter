@@ -13,41 +13,61 @@ use crate::user_catalog::{MadeCatalog, Spoken};
 const AMBIGUOUS_PATHS_MAX: usize = 100;
 
 /// The ambiguous paths of a catalog, in the order of Menura. Their number can grow with the
-/// square of the datasets, so each name is held once and a path is the places of its names.
+/// square of the datasets, so each name is held once and everything else is places: a path takes
+/// a few numbers and no memory of its own.
 pub(crate) struct PathTable {
     names: Vec<NonEmptyText>,
     paths: Vec<NamedPath>,
+    /// Where each witness ends in `steps`; it starts where the one before it ends.
+    witnesses: Vec<u32>,
+    /// The places in `names` of the steps of every witness, one witness after the other.
+    steps: Vec<u32>,
 }
 
+/// One path: the places of its two ends in `names`, and where its witnesses end in `witnesses`.
 struct NamedPath {
-    from: usize,
-    to: usize,
-    witnesses: Box<[Box<[usize]>]>,
+    from: u32,
+    to: u32,
+    witnesses: u32,
 }
 
 impl PathTable {
-    pub(crate) fn new(ambiguous_paths: &[AmbiguousPath]) -> Self {
+    /// The table of `ambiguous_paths`; `None` when they are too many to count.
+    pub(crate) fn new(ambiguous_paths: &[AmbiguousPath]) -> Option<Self> {
         let mut names = Vec::new();
         let mut places = BTreeMap::new();
         let mut place = |name: &NonEmptyText| {
-            *places.entry(name.clone()).or_insert_with(|| {
-                names.push(name.clone());
-                names.len() - 1
-            })
+            if let Some(place) = places.get(name) {
+                return Some(*place);
+            }
+            let place = u32::try_from(names.len()).ok()?;
+            names.push(name.clone());
+            places.insert(name.clone(), place);
+            Some(place)
         };
-        let paths = ambiguous_paths
-            .iter()
-            .map(|path| NamedPath {
-                from: place(&path.from),
-                to: place(&path.to),
-                witnesses: path
-                    .paths
-                    .iter()
-                    .map(|witness| witness.iter().map(&mut place).collect())
-                    .collect(),
-            })
-            .collect();
-        Self { names, paths }
+        let mut paths = Vec::with_capacity(ambiguous_paths.len());
+        let (mut witnesses, mut steps) = (Vec::new(), Vec::new());
+        for path in ambiguous_paths {
+            for witness in &path.paths {
+                for step in witness {
+                    steps.push(place(step)?);
+                }
+                witnesses.push(u32::try_from(steps.len()).ok()?);
+            }
+            paths.push(NamedPath {
+                from: place(&path.from)?,
+                to: place(&path.to)?,
+                witnesses: u32::try_from(witnesses.len()).ok()?,
+            });
+        }
+        witnesses.shrink_to_fit();
+        steps.shrink_to_fit();
+        Some(Self {
+            names,
+            paths,
+            witnesses,
+            steps,
+        })
     }
 
     /// The paths whose two ends `included` accepts, in the order of Menura.
@@ -56,25 +76,47 @@ impl PathTable {
         included: impl Fn(&NonEmptyText) -> bool,
     ) -> impl Iterator<Item = AmbiguousPath> {
         let included: Vec<bool> = self.names.iter().map(included).collect();
-        let holds = move |place: usize| included.get(place) == Some(&true);
+        let holds = move |place: u32| of(&included, place) == Some(&true);
         self.paths
             .iter()
-            .filter(move |path| holds(path.from) && holds(path.to))
-            .filter_map(|path| self.named(path))
+            .enumerate()
+            .filter(move |(_, path)| holds(path.from) && holds(path.to))
+            .filter_map(|(index, path)| self.named(index, path))
     }
 
-    fn named(&self, path: &NamedPath) -> Option<AmbiguousPath> {
-        let name = |place: &usize| self.names.get(*place).cloned();
+    /// The path `path`, the one at `index`, with its names.
+    fn named(&self, index: usize, path: &NamedPath) -> Option<AmbiguousPath> {
+        let before = index.checked_sub(1).and_then(|index| self.paths.get(index));
+        let first = before.map_or(0, |before| before.witnesses);
         Some(AmbiguousPath {
-            from: name(&path.from)?,
-            to: name(&path.to)?,
-            paths: path
-                .witnesses
-                .iter()
-                .map(|witness| witness.iter().map(name).collect())
+            from: self.name(path.from)?,
+            to: self.name(path.to)?,
+            paths: (first..path.witnesses)
+                .map(|witness| self.witness(witness))
                 .collect::<Option<_>>()?,
         })
     }
+
+    /// The names of the steps of the witness at `index`.
+    fn witness(&self, index: u32) -> Option<Vec<NonEmptyText>> {
+        let start = match index.checked_sub(1) {
+            None => 0,
+            Some(before) => *of(&self.witnesses, before)?,
+        };
+        let end = *of(&self.witnesses, index)?;
+        let steps = usize::try_from(start).ok()?..usize::try_from(end).ok()?;
+        let steps = self.steps.get(steps)?.iter();
+        steps.map(|place| self.name(*place)).collect()
+    }
+
+    fn name(&self, place: u32) -> Option<NonEmptyText> {
+        of(&self.names, place).cloned()
+    }
+}
+
+/// The item of `items` at `place`.
+fn of<T>(items: &[T], place: u32) -> Option<&T> {
+    items.get(usize::try_from(place).ok()?)
 }
 
 /// What can be combined with the metrics of `body` in `catalog`, in the language of `spoken`.

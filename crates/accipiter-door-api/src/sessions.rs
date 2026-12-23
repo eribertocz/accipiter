@@ -31,7 +31,8 @@ const JSON: &str = "application/json";
 const JOSE: &str = "application/jose";
 
 /// The ticket of `Accipiter-Session`: none without the header, the ticket of one header, and a
-/// malformed request for a repeated header (API-2.3a). An empty header carries no ticket.
+/// malformed request for a repeated header (API-2.3a). A header that is there and is empty or is
+/// not text is a ticket that is not valid, never no ticket.
 pub(crate) fn header_ticket(headers: &HeaderMap) -> Result<Option<SessionTicket>, Rejection> {
     let mut values = headers.get_all(ACCIPITER_SESSION).iter();
     let Some(first) = values.next() else {
@@ -43,7 +44,8 @@ pub(crate) fn header_ticket(headers: &HeaderMap) -> Result<Option<SessionTicket>
         });
     }
     let text = first.to_str().unwrap_or_default().to_owned();
-    Ok(SessionTicket::try_from(text).ok())
+    let ticket = SessionTicket::try_from(text).unwrap_or_else(|_| SessionTicket::unreadable());
+    Ok(Some(ticket))
 }
 
 /// The rejection of a request with a ticket in `Accipiter-Session` and in its body, equal or not

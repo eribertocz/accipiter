@@ -60,12 +60,12 @@ fn api_2_6_a_preflight_from_an_allowed_origin_answers_204_without_a_token() {
     );
     assert_eq!(
         reply.header("access-control-allow-headers"),
-        Some("Authorization, Content-Type, DPoP, Accipiter-Session")
+        Some("Authorization, Content-Type, DPoP, Accipiter-Session, If-None-Match")
     );
     assert_eq!(reply.header("access-control-max-age"), Some("600"));
     assert_eq!(
         reply.header("access-control-expose-headers"),
-        Some("Accipiter-Request-Id")
+        Some("Accipiter-Request-Id, Content-Language, ETag")
     );
     assert!(reply.header("access-control-allow-credentials").is_none());
     assert!(reply.header("accipiter-request-id").is_some());
@@ -90,7 +90,7 @@ fn api_2_6_a_preflight_to_a_path_outside_the_table_has_no_allowed_methods() {
 }
 
 #[test]
-fn api_2_6_every_response_to_an_allowed_origin_exposes_the_request_id() {
+fn api_2_6_every_response_to_an_allowed_origin_exposes_its_headers() {
     let door = Harness::start(Mode::Direct);
     let origin = ("origin", ALLOWED_ORIGIN);
     for reply in [
@@ -103,7 +103,7 @@ fn api_2_6_every_response_to_an_allowed_origin_exposes_the_request_id() {
         );
         assert_eq!(
             reply.header("access-control-expose-headers"),
-            Some("Accipiter-Request-Id")
+            Some("Accipiter-Request-Id, Content-Language, ETag")
         );
         assert!(reply.header("access-control-allow-credentials").is_none());
         assert!(reply.header("access-control-allow-methods").is_none());
