@@ -29,36 +29,40 @@ pub fn block_on<F: Future>(future: F) -> F::Output {
         .block_on(future)
 }
 
-/// The directory of one conformance model of Menura, or `None` when the upstream data is
-/// absent outside CI.
-fn conformance_directory(name: &str) -> Option<PathBuf> {
+/// The file `path` of the conformance data of Menura, or `None` when the upstream data is absent
+/// outside CI.
+pub fn upstream(path: &str) -> Option<Vec<u8>> {
     let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/upstream/menura")
         .join(MENURA_COMMIT)
-        .join("conformance/models")
-        .join(name);
+        .join("conformance");
     if directory.is_dir() {
-        return Some(directory);
+        return Some(std::fs::read(directory.join(path)).unwrap());
     }
     assert!(
         std::env::var_os("CI").is_none(),
-        "the Menura conformance models are absent: run `just upstream`"
+        "the Menura conformance data is absent: run `just upstream`"
     );
-    println!("skip: the Menura conformance models are absent; run `just upstream`");
+    println!("skip: the Menura conformance data is absent; run `just upstream`");
     None
+}
+
+/// The file `file` of the conformance model `name`.
+pub fn file(name: &str, file: &str) -> Option<Vec<u8>> {
+    upstream(&format!("models/{name}/{file}"))
 }
 
 /// The model document of the conformance model `name`.
 pub fn model(name: &str) -> Option<Vec<u8>> {
-    let directory = conformance_directory(name)?;
-    Some(std::fs::read(directory.join("model.yaml")).unwrap())
+    file(name, "model.yaml")
 }
 
 /// A publication adopted with the catalog documents of the conformance model `name`.
 pub fn publication(name: &str) -> Option<PublicationState> {
-    let directory = conformance_directory(name)?;
-    let read = |file: &str| std::fs::read(directory.join(file)).unwrap();
-    let catalog = CatalogDocuments::new(read("catalog-schema.json"), read("catalog-state.json"));
+    let catalog = CatalogDocuments::new(
+        file(name, "catalog-schema.json")?,
+        file(name, "catalog-state.json")?,
+    );
     Some(PublicationState::Adopted(AdoptedPublication::new(
         ManifestId::new("4bf92f3577b34da6a3ce929d0e0e4736").unwrap(),
         UtcTimestamp::from_unix_nanoseconds(NOW),

@@ -12,8 +12,8 @@ use accipiter_ports::{
     PlanDetail, PlanDocument,
 };
 use menura_core::{
-    CompileOptions, CompileResult, CompiledPlanDocument, Diagnostic, LoadOptions, build_producer,
-    compile, load, plan_json,
+    CompileErrorDocument, CompileOptions, CompileResult, CompiledPlanDocument, Diagnostic, Handle,
+    LoadOptions, build_producer, compile, load, plan_json,
 };
 
 use crate::MarkTable;
@@ -36,16 +36,11 @@ impl SemanticCompiler {
 
 impl Compiler for SemanticCompiler {
     fn compile(&self, request: &CompileRequest<'_>) -> Result<CompiledPlan, CompileFailure> {
-        let catalog = request.publication.catalog();
-        let handle = load(
-            request.model.content(),
-            catalog.schema(),
-            Some(catalog.state()),
-            &LoadOptions::default(),
-        )
-        .map_err(|_| CompileFailure::Internal)?;
-        let query = documents::query(request)?;
-        let context = documents::security_context(request.identity)?;
+        let Inputs {
+            handle,
+            query,
+            context,
+        } = inputs(request)?;
         match compile(&handle, &query, &context, &options(request)).result {
             CompileResult::Plan(plan) => {
                 let document = plan_json(&plan).map_err(|_| CompileFailure::Internal)?;
@@ -54,14 +49,7 @@ impl Compiler for SemanticCompiler {
                     document: PlanDocument::new(document.into_bytes()),
                 })
             }
-            CompileResult::Error(error) => Err(CompileFailure::Rejected {
-                diagnostics: error.errors.into_iter().map(diagnostic).collect(),
-                warnings: error
-                    .warnings
-                    .into_iter()
-                    .map(|warning| warning.code)
-                    .collect(),
-            }),
+            CompileResult::Error(error) => Err(rejected(error)),
         }
     }
 
@@ -85,6 +73,45 @@ impl Compiler for SemanticCompiler {
     ) -> Result<Vec<AskedFilter>, CompileFailure> {
         let marks = self.marks.marks(request.model, request.publication);
         filters::asked_filters(&document(plan)?, &marks)
+    }
+}
+
+/// What Menura reads of a compile request.
+struct Inputs {
+    /// The pinned model, loaded with the catalog of the pinned publication.
+    handle: Handle,
+    /// The `menura.query` document.
+    query: Vec<u8>,
+    /// The `menura.security_context` document.
+    context: Vec<u8>,
+}
+
+/// The inputs of `request` (REC-6.1, REC-6.2).
+fn inputs(request: &CompileRequest<'_>) -> Result<Inputs, CompileFailure> {
+    let catalog = request.publication.catalog();
+    let handle = load(
+        request.model.content(),
+        catalog.schema(),
+        Some(catalog.state()),
+        &LoadOptions::default(),
+    )
+    .map_err(|_| CompileFailure::Internal)?;
+    Ok(Inputs {
+        handle,
+        query: documents::query(request)?,
+        context: documents::security_context(request.identity)?,
+    })
+}
+
+/// The compile error `error` of Menura, with every diagnostic in its order (REC-6.4).
+fn rejected(error: CompileErrorDocument) -> CompileFailure {
+    CompileFailure::Rejected {
+        diagnostics: error.errors.into_iter().map(diagnostic).collect(),
+        warnings: error
+            .warnings
+            .into_iter()
+            .map(|warning| warning.code)
+            .collect(),
     }
 }
 
