@@ -8,7 +8,7 @@ use super::introspection::{IntrospectionSettings, introspection};
 use super::raw::{RawIssuer, RawSenderConstraint, RawUserType};
 use super::{ClaimPath, ConfigurationError, ConfigurationProblem};
 use crate::algorithm::{Algorithm, AlgorithmNameError};
-use crate::fetching::DevelopmentMode;
+use crate::installation_transport::InstallationTransport;
 
 /// The largest clock tolerance, in seconds (IDN-3.8).
 const MAXIMUM_CLOCK_TOLERANCE_SECONDS: u64 = 300;
@@ -136,7 +136,11 @@ fn attributes(raw: BTreeMap<String, String>) -> AttributeMapping {
 }
 
 /// The issuer addresses, which use HTTPS outside development mode (IDN-2.4).
-fn addresses(prefix: &str, raw: &RawIssuer, mode: DevelopmentMode) -> Vec<ConfigurationError> {
+fn addresses(
+    prefix: &str,
+    raw: &RawIssuer,
+    mode: InstallationTransport,
+) -> Vec<ConfigurationError> {
     let issuer = Some(raw.issuer.as_str());
     [("issuer", issuer), ("jwks_uri", raw.jwks_uri.as_deref())]
         .into_iter()
@@ -147,7 +151,7 @@ fn addresses(prefix: &str, raw: &RawIssuer, mode: DevelopmentMode) -> Vec<Config
 }
 
 /// The checks of `raw` that build nothing, in the order of the file.
-fn checks(prefix: &str, raw: &RawIssuer, mode: DevelopmentMode) -> Vec<ConfigurationError> {
+fn checks(prefix: &str, raw: &RawIssuer, mode: InstallationTransport) -> Vec<ConfigurationError> {
     let mut problems = addresses(prefix, raw, mode);
     if raw.clock_tolerance_seconds > MAXIMUM_CLOCK_TOLERANCE_SECONDS {
         let problem = ConfigurationProblem::ClockToleranceTooLarge;
@@ -215,7 +219,7 @@ fn sender_constraint(
 fn declared_introspection(
     prefix: &str,
     raw: &mut RawIssuer,
-    mode: DevelopmentMode,
+    mode: InstallationTransport,
     problems: &mut Vec<ConfigurationError>,
 ) -> Option<IntrospectionSettings> {
     let declared = raw.introspection.take()?;
@@ -230,7 +234,7 @@ impl IssuerSettings {
         prefix: &str,
         mut raw: RawIssuer,
         resource: &str,
-        mode: DevelopmentMode,
+        mode: InstallationTransport,
     ) -> Result<Self, Vec<ConfigurationError>> {
         let id = issuer_id(prefix, raw.id.clone());
         let user_type = user_type(raw.user_type);

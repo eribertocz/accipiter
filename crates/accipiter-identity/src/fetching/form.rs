@@ -3,7 +3,8 @@
 use accipiter_ports::Clock;
 
 use super::document::checked;
-use super::{DevelopmentMode, FetchFailure, FetchLimits, FormPost, HttpsTransport};
+use super::{FetchFailure, FetchLimits, FormPost, HttpsTransport};
+use crate::installation_transport::InstallationTransport;
 
 /// Posts `form` to `address` with the limits of IDN-4.4, and returns the body of the answer.
 ///
@@ -12,7 +13,7 @@ use super::{DevelopmentMode, FetchFailure, FetchLimits, FormPost, HttpsTransport
 pub(crate) fn post_form<T: HttpsTransport, C: Clock>(
     transport: &T,
     clock: &C,
-    mode: DevelopmentMode,
+    mode: InstallationTransport,
     address: &str,
     form: &FormPost,
 ) -> Result<Vec<u8>, FetchFailure> {

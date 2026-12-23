@@ -4,7 +4,7 @@ use std::path::Path;
 
 use super::raw::RawIntrospection;
 use super::{ConfigurationError, ConfigurationProblem};
-use crate::fetching::DevelopmentMode;
+use crate::installation_transport::InstallationTransport;
 
 /// The prefix of a secret reference (ADM-2.2).
 const SECRET_PREFIX: &str = "secret:";
@@ -43,7 +43,7 @@ fn required(
 pub(crate) fn introspection(
     prefix: &str,
     raw: RawIntrospection,
-    mode: DevelopmentMode,
+    mode: InstallationTransport,
 ) -> Result<IntrospectionSettings, Vec<ConfigurationError>> {
     let mut problems = Vec::new();
     let client_id = required(prefix, "client_id", raw.client_id, &mut problems);

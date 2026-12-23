@@ -63,20 +63,20 @@ fn fetched(transport: &HyperTransport, address: &str) -> Result<Vec<u8>, Transpo
 
 #[test]
 fn idn_4_4_an_address_that_is_not_a_uri_fails_without_a_request() {
-    let transport = HyperTransport::new(DevelopmentMode::Disabled, None).unwrap();
+    let transport = HyperTransport::new(InstallationTransport::Https, None).unwrap();
     assert_eq!(
         transport.get("not an address", FetchLimits::ISSUER),
         Err(TransportFailure::Connection)
     );
     assert_eq!(
         format!("{transport:?}"),
-        "HyperTransport { mode: Disabled, .. }"
+        "HyperTransport { mode: Https, .. }"
     );
 }
 
 #[test]
 fn idn_2_4_plain_http_is_refused_by_the_client_outside_development_mode() {
-    let transport = HyperTransport::new(DevelopmentMode::Disabled, None).unwrap();
+    let transport = HyperTransport::new(InstallationTransport::Https, None).unwrap();
     assert_eq!(
         transport.get("http://127.0.0.1:9/certs", FetchLimits::ISSUER),
         Err(TransportFailure::Connection)
@@ -86,7 +86,10 @@ fn idn_2_4_plain_http_is_refused_by_the_client_outside_development_mode() {
 #[test]
 fn idn_2_4a_an_issuer_certified_by_an_authority_of_the_bundle_is_reached() {
     let bundle = fixture("trust-authority.pem");
-    for mode in [DevelopmentMode::Disabled, DevelopmentMode::Enabled] {
+    for mode in [
+        InstallationTransport::Https,
+        InstallationTransport::Development,
+    ] {
         let transport = HyperTransport::new(mode, Some(&bundle)).unwrap();
         let address = serve_once("trust-issuer-certificate.pem", "trust-issuer-key.pem");
         assert_eq!(
@@ -99,7 +102,10 @@ fn idn_2_4a_an_issuer_certified_by_an_authority_of_the_bundle_is_reached() {
 
 #[test]
 fn idn_2_4a_without_the_bundle_the_same_issuer_is_refused_in_every_mode() {
-    for mode in [DevelopmentMode::Disabled, DevelopmentMode::Enabled] {
+    for mode in [
+        InstallationTransport::Https,
+        InstallationTransport::Development,
+    ] {
         let transport = HyperTransport::new(mode, None).unwrap();
         let address = serve_once("trust-issuer-certificate.pem", "trust-issuer-key.pem");
         assert_eq!(
@@ -113,7 +119,7 @@ fn idn_2_4a_without_the_bundle_the_same_issuer_is_refused_in_every_mode() {
 #[test]
 fn idn_2_4a_an_authority_constrained_to_office_example_does_not_certify_the_loopback_address() {
     let bundle = fixture("trust-office-authority.pem");
-    let transport = HyperTransport::new(DevelopmentMode::Enabled, Some(&bundle)).unwrap();
+    let transport = HyperTransport::new(InstallationTransport::Development, Some(&bundle)).unwrap();
     let address = serve_once(
         "trust-office-loopback-certificate.pem",
         "trust-office-loopback-key.pem",
@@ -164,7 +170,7 @@ fn built_with(name: &str, content: &[u8]) -> Result<(), HyperTransportError> {
     std::fs::create_dir_all(&directory).unwrap();
     let path = directory.join("bundle.pem");
     std::fs::write(&path, content).unwrap();
-    let built = HyperTransport::new(DevelopmentMode::Disabled, Some(&path)).map(drop);
+    let built = HyperTransport::new(InstallationTransport::Https, Some(&path)).map(drop);
     let _ = std::fs::remove_dir_all(&directory);
     built
 }
@@ -220,7 +226,7 @@ fn idn_2_4a_a_missing_or_unreadable_bundle_is_refused_with_its_code() {
     // A directory cannot be read as a file.
     for path in [fixture("no-such-bundle.pem"), fixture("")] {
         assert_eq!(
-            HyperTransport::new(DevelopmentMode::Disabled, Some(&path)).map(drop),
+            HyperTransport::new(InstallationTransport::Https, Some(&path)).map(drop),
             Err(HyperTransportError::TrustBundleInvalid),
             "{}",
             path.display()

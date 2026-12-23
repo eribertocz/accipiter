@@ -41,8 +41,8 @@ use accipiter_core::{
     TokenValidator,
 };
 use accipiter_identity::{
-    ComparedIssuers, DevelopmentIssuer, DevelopmentMode, FetchedKeySource, HyperTransport,
-    IdentitySettings, Introspector, JwtValidator,
+    ComparedIssuers, DevelopmentIssuer, FetchedKeySource, HyperTransport, IdentitySettings,
+    InstallationTransport, Introspector, JwtValidator,
 };
 
 use accipiter_ports::MonotonicInstant;
@@ -250,7 +250,7 @@ async fn start_serving_at(
         mergus,
         ..
     } = configuration;
-    if identity.development_mode() == DevelopmentMode::Enabled {
+    if identity.installation_transport() == InstallationTransport::Development {
         ProcessLog::new(clock.shared()).error_stream(LineLevel::Warn, DEVELOPMENT_WARNING);
     }
     let secrets = SecretReader::declared(secrets_directory.as_deref())
@@ -291,7 +291,7 @@ fn components(
     clock: &ReplicaClock,
 ) -> Result<Components, ServeFailure> {
     let randomness = Arc::new(SystemRandomness::new());
-    let mode = identity.development_mode();
+    let mode = identity.installation_transport();
     let secrets = secrets::introspection_secrets(&identity, secrets)?;
     let transport = HyperTransport::new(mode, identity.tls_trust_bundle())?;
     let introspector =

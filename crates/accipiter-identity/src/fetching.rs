@@ -5,7 +5,6 @@
 //! request that carries the token, to the introspection endpoint of its issuer (IDN-9.5, the
 //! exception to IDN-1.8).
 
-mod address;
 mod document;
 mod form;
 mod hyper_transport;
@@ -13,7 +12,6 @@ mod transport;
 mod trust_bundle;
 mod waiting;
 
-pub use address::DevelopmentMode;
 pub(crate) use document::{FetchFailure, fetch_document};
 pub(crate) use form::post_form;
 pub use hyper_transport::{HyperTransport, HyperTransportError};

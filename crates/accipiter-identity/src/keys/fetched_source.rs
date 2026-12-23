@@ -11,16 +11,15 @@ use super::freshness::freshness;
 use super::issuer_cache::{IssuerKeys, Need, RefreshInProgress, Step, StoredKeys};
 use super::{KeySet, KeySource, KeysUnavailable};
 use crate::configuration::IdentitySettings;
-use crate::fetching::{
-    DevelopmentMode, FetchFailure, HttpsTransport, fetch_document, on_blocking_thread,
-};
+use crate::fetching::{FetchFailure, HttpsTransport, fetch_document, on_blocking_thread};
+use crate::installation_transport::InstallationTransport;
 
 /// How the source talks to the issuers: the transport, the clock and the mode.
 #[derive(Debug)]
 struct Exchange<T, C> {
     transport: T,
     clock: C,
-    mode: DevelopmentMode,
+    mode: InstallationTransport,
 }
 
 /// Fetches the keys of the trusted issuers and keeps them in memory (IDN-4).
@@ -119,7 +118,12 @@ impl<T: HttpsTransport, C: Clock> FetchedKeySource<T, C> {
     /// Creates a source for the issuers of `settings`, with no keys yet. The transport is used
     /// only for the addresses `mode` permits (IDN-2.4).
     #[must_use]
-    pub fn new(settings: &IdentitySettings, transport: T, clock: C, mode: DevelopmentMode) -> Self {
+    pub fn new(
+        settings: &IdentitySettings,
+        transport: T,
+        clock: C,
+        mode: InstallationTransport,
+    ) -> Self {
         let issuers = settings
             .issuers()
             .iter()
@@ -309,7 +313,7 @@ expected_audience = "https://a.test.example"
         let raw = toml::from_str::<Document>(CONFIGURATION).unwrap().identity;
         let settings = IdentitySettings::check(raw, Environment::Test).unwrap();
         let clock = TestClock::new(UtcTimestamp::from_unix_nanoseconds(0));
-        let source = FetchedKeySource::new(&settings, Down, clock, DevelopmentMode::Disabled);
+        let source = FetchedKeySource::new(&settings, Down, clock, InstallationTransport::Https);
         let captured = Captured::default();
         let issuer = IssuerId::new("partners".to_owned()).unwrap();
         tracing::subscriber::with_default(captured.clone(), || {

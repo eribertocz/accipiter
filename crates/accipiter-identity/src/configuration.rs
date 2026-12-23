@@ -21,7 +21,7 @@ pub use raw::{RawIdentitySection, RawIntrospection, RawIssuer, RawSenderConstrai
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use crate::fetching::DevelopmentMode;
+use crate::installation_transport::InstallationTransport;
 
 /// `environment`: where this Accipiter runs. A configuration without it runs in production
 /// (ADM-2.9, PRI-3).
@@ -43,7 +43,7 @@ pub struct IdentitySettings {
     resource: String,
     resource_name: Option<String>,
     issuers: Vec<IssuerSettings>,
-    mode: DevelopmentMode,
+    mode: InstallationTransport,
     tls_trust_bundle: Option<PathBuf>,
 }
 
@@ -92,14 +92,14 @@ impl IdentitySettings {
                 let problem = ConfigurationProblem::DevelopmentIssuerInProduction;
                 problems.push(ConfigurationError::new("identity.dev_issuer", problem));
             }
-            DevelopmentMode::Enabled
+            InstallationTransport::Development
         } else {
-            DevelopmentMode::Disabled
+            InstallationTransport::Https
         };
         let mut addresses = BTreeSet::new();
         let mut identifiers = BTreeSet::new();
         let mut issuers = Vec::with_capacity(raw.issuers.len() + 1);
-        if mode == DevelopmentMode::Enabled {
+        if mode == InstallationTransport::Development {
             addresses.insert(development_issuer::ISSUER.to_owned());
             identifiers.insert(development_issuer::ID.to_owned());
             issuers.extend(development_issuer::settings(&raw.resource));
@@ -139,10 +139,10 @@ impl IdentitySettings {
         self.tls_trust_bundle.as_deref()
     }
 
-    /// Whether development mode is on (IDN-12.2): issuer addresses may then use HTTP
-    /// (IDN-2.4).
+    /// The transport of the installation, which says the issuer addresses that may be requested
+    /// (IDN-2.4, IDN-12.2).
     #[must_use]
-    pub const fn development_mode(&self) -> DevelopmentMode {
+    pub const fn installation_transport(&self) -> InstallationTransport {
         self.mode
     }
 

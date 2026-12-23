@@ -27,9 +27,8 @@ use rustls::pki_types::CertificateDer;
 use rustls::{ClientConfig, RootCertStore};
 
 use super::trust_bundle;
-use super::{
-    DevelopmentMode, FetchLimits, FormPost, HttpsResponse, HttpsTransport, TransportFailure,
-};
+use super::{FetchLimits, FormPost, HttpsResponse, HttpsTransport, TransportFailure};
+use crate::installation_transport::InstallationTransport;
 
 /// The content type of the introspection form (RFC 7662, section 2.1).
 const FORM_CONTENT_TYPE: &str = "application/x-www-form-urlencoded";
@@ -107,7 +106,7 @@ enum Outgoing<'a> {
 #[derive(Clone)]
 pub struct HyperTransport {
     connector: HttpsConnector<HttpConnector>,
-    mode: DevelopmentMode,
+    mode: InstallationTransport,
 }
 
 impl fmt::Debug for HyperTransport {
@@ -130,7 +129,7 @@ impl HyperTransport {
     /// checked first; [`HyperTransportError::RootCertificatesUnavailable`] when the
     /// certificate authorities of the platform cannot be read.
     pub fn new(
-        mode: DevelopmentMode,
+        mode: InstallationTransport,
         trust_bundle: Option<&Path>,
     ) -> Result<Self, HyperTransportError> {
         let roots = root_store(trust_bundle)?;
@@ -142,8 +141,8 @@ impl HyperTransport {
             .with_no_client_auth();
         let builder = HttpsConnectorBuilder::new().with_tls_config(configuration);
         let builder = match mode {
-            DevelopmentMode::Disabled => builder.https_only(),
-            DevelopmentMode::Enabled => builder.https_or_http(),
+            InstallationTransport::Https => builder.https_only(),
+            InstallationTransport::Development => builder.https_or_http(),
         };
         Ok(Self {
             connector: builder.enable_http1().build(),

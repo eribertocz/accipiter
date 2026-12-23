@@ -95,7 +95,7 @@ pub fn report(lines: &[Line]) -> Outcome {
 pub fn issuer_lines(identity: &IdentitySettings) -> Vec<Line> {
     let unavailable = IdentityCause::KeysUnavailable.text();
     let trust_bundle = identity.tls_trust_bundle();
-    let transport = match HyperTransport::new(identity.development_mode(), trust_bundle) {
+    let transport = match HyperTransport::new(identity.installation_transport(), trust_bundle) {
         Ok(transport) => transport,
         Err(error) => {
             let failure = error.startup_code().map_or(unavailable, StartupCode::text);

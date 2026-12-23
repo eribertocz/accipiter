@@ -16,7 +16,12 @@ pub fn issuer_reachability<T: HttpsTransport + 'static, C: Clock + 'static>(
     transport: T,
     clock: C,
 ) -> Vec<(IssuerId, bool)> {
-    let keys = FetchedKeySource::new(settings, transport, clock, settings.development_mode());
+    let keys = FetchedKeySource::new(
+        settings,
+        transport,
+        clock,
+        settings.installation_transport(),
+    );
     settings
         .issuers()
         .iter()

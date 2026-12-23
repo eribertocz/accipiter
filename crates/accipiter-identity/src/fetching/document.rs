@@ -2,7 +2,8 @@
 
 use accipiter_ports::{Clock, MonotonicInstant};
 
-use super::{DevelopmentMode, FetchLimits, HttpsResponse, HttpsTransport, TransportFailure};
+use super::{FetchLimits, HttpsResponse, HttpsTransport, TransportFailure};
+use crate::installation_transport::InstallationTransport;
 
 /// The only status code whose body is read.
 const OK: u16 = 200;
@@ -41,7 +42,7 @@ pub(crate) enum FetchFailure {
 pub(crate) fn fetch_document<T: HttpsTransport, C: Clock>(
     transport: &T,
     clock: &C,
-    mode: DevelopmentMode,
+    mode: InstallationTransport,
     address: &str,
 ) -> Result<FetchedDocument, FetchFailure> {
     if !mode.permits(address) {

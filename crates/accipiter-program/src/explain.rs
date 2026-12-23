@@ -31,7 +31,7 @@ pub fn run(files: &[PathBuf], token_file: &Path) -> Outcome {
         return Outcome::new(TOKEN_FILE_UNREADABLE.to_owned(), 1);
     };
     let identity = configuration.identity;
-    let mode = identity.development_mode();
+    let mode = identity.installation_transport();
     let transport = match HyperTransport::new(mode, identity.tls_trust_bundle()) {
         Ok(transport) => transport,
         Err(error) => return Outcome::new(transport_line(error), 1),

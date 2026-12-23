@@ -14,8 +14,8 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use accipiter_identity::{
-    DevelopmentMode, Environment, FetchLimits, FetchedKeySource, FormPost, HttpsResponse,
-    HttpsTransport, IdentitySettings, Introspector, JwtValidator, TransportFailure,
+    Environment, FetchLimits, FetchedKeySource, FormPost, HttpsResponse, HttpsTransport,
+    IdentitySettings, InstallationTransport, Introspector, JwtValidator, TransportFailure,
 };
 use accipiter_ports::{AccessToken, IdentityRejection, TestClock, TokenValidator};
 use common::*;
@@ -209,7 +209,7 @@ fn validator_with_held_issuer(
         &settings,
         transport,
         SharedClock(clock),
-        DevelopmentMode::Disabled,
+        InstallationTransport::Https,
     );
     let validator = Arc::new(JwtValidator::new(settings, source));
     (
@@ -319,7 +319,7 @@ fn introspecting_validator() -> (
         &secrets(),
         Held(Arc::clone(&issuer)),
         SharedClock(Arc::new(TestClock::new(at(NOW)))),
-        DevelopmentMode::Disabled,
+        InstallationTransport::Https,
     );
     let validator = JwtValidator::new(settings, keys()).with_introspection(introspector);
     (Arc::new(validator), issuer, started)
