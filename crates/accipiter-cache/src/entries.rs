@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-use accipiter_ports::{CachePartition, CachedResult, DataVersions, MonotonicInstant, ResultKey};
+use accipiter_ports::{CachedResult, DataVersions, MonotonicInstant, ResultKey};
 
 use crate::budget::Reservation;
 use crate::groups::{GroupId, Groups};
@@ -61,8 +61,6 @@ pub(crate) struct State {
     uses: u64,
     pub(crate) kept: KeptVersions,
     pub(crate) rules: Rules,
-    /// The partition of the last result looked up (CCH-10.1).
-    pub(crate) partition: Option<CachePartition>,
 }
 
 impl State {

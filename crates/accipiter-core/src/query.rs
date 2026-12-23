@@ -85,7 +85,7 @@ use timings::{Stage, StageTimings};
 
 pub use administration::{AdminAnswer, AdminReceived, ModelOperation};
 pub use audit_reading::{AuditCaller, AuditReadAnswer, AuditReadRequest};
-pub use cache::CachePurge;
+pub use cache::{CachePurge, CacheState};
 pub use catalog::{CatalogAsked, CatalogOperation, CatalogReply};
 pub use discover::{DiscoverChecked, DiscoverFunction, DiscoverPin, DiscoverReceived};
 pub use freshness::Freshness;

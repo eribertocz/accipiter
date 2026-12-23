@@ -3,8 +3,7 @@
 use std::sync::Mutex;
 
 use accipiter_core::interfaces::{
-    CacheAdministration, CachePartition, CacheUsage, MemoryUsage, PortFuture, PurgeFailure,
-    PurgeRange, Purged,
+    CacheAdministration, CacheUsage, MemoryUsage, PortFuture, PurgeFailure, PurgeRange, Purged,
 };
 
 /// A cache that is on once a test says so.
@@ -19,10 +18,6 @@ impl CacheAdministration for TestCache {
     fn usage(&self) -> Option<CacheUsage> {
         let last_mark = u64::try_from(self.purges.lock().unwrap().len()).ok();
         self.on.lock().unwrap().then(|| CacheUsage {
-            partition: Some(CachePartition {
-                dialect: "TEST".to_owned(),
-                engine_version: "1.0.0".to_owned(),
-            }),
             memory: MemoryUsage {
                 entries: 1_200,
                 bytes: 734_003_200,

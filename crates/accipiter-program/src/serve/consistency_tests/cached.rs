@@ -44,7 +44,10 @@ fn ses_6_8_a_withdrawn_publication_leaves_the_cache_with_the_read_of_the_pointer
     assert_eq!(entries(&run, &replica), (1, Some(0)), "that of P1");
     run.ask(&replica, None)
         .assert_only(P3, "after the withdrawal");
-    assert_eq!(run.system_actions(&replica), ["publication_withdrawn"]);
+    assert_eq!(
+        run.system_actions(&replica),
+        ["cache_publication_withdrawn"]
+    );
     assert_eq!(run.events.alarms(), Vec::<String>::new());
 }
 

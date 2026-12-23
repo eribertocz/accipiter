@@ -11,8 +11,8 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use accipiter_ports::{
-    AdoptedPublication, ByteSize, CacheMark, CachePartition, CachedResult, Clock,
-    IntroducedVersions, ManifestId, MonotonicInstant, ReadVersions, ResultKey, Withdrawal,
+    AdoptedPublication, ByteSize, CacheMark, CachedResult, Clock, IntroducedVersions, ManifestId,
+    MonotonicInstant, ReadVersions, ResultKey, Withdrawal,
 };
 
 use crate::budget::{Budget, Reservation};
@@ -51,12 +51,6 @@ impl Memory {
         self.budget.maximum()
     }
 
-    /// The partition of the last result looked up, and the last mark when the marks were read.
-    pub(crate) fn seen(&self) -> (Option<CachePartition>, Option<u64>) {
-        let state = self.state();
-        (state.partition.clone(), state.rules.known_mark())
-    }
-
     /// The bytes in use.
     pub(crate) fn bytes(&self) -> u64 {
         self.budget.used()
@@ -77,9 +71,6 @@ impl Memory {
     pub(crate) fn find(&self, key: &ResultKey) -> Option<Arc<CachedResult>> {
         let (found, removed) = {
             let mut state = self.state();
-            if state.partition.as_ref() != Some(&key.partition) {
-                state.partition = Some(key.partition.clone());
-            }
             match state.knowledge(self.clock.now_monotonic()) {
                 Ok(()) => (state.find(key), 0),
                 Err(removed) => (None, removed),

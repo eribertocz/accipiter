@@ -227,9 +227,8 @@ impl<S: ObjectStore> CacheAdministration for CacheKeeper<S> {
         }
         let memory = &self.cache.memory;
         memory.check_age();
-        let (partition, last_mark) = memory.seen();
+        let (last_mark, _) = memory.marks();
         Some(CacheUsage {
-            partition,
             memory: MemoryUsage {
                 entries: u64::try_from(memory.entries()).unwrap_or(u64::MAX),
                 bytes: memory.bytes(),

@@ -64,7 +64,7 @@ fn cch_6_4_the_record_of_a_withdrawal_has_the_publication_and_the_entries_remove
     .unwrap();
     let record = &check_chain(&store, &log)[1];
     assert_eq!(record["kind"], "system");
-    let asked = serde_json::json!({ "action": "publication_withdrawn", "manifest_id": id });
+    let asked = serde_json::json!({ "action": "cache_publication_withdrawn", "manifest_id": id });
     assert_eq!(record["asked"], asked);
     let outcome = serde_json::json!({ "status": "ok", "entries_removed": 7 });
     assert_eq!(record["outcome"], outcome);

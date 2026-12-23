@@ -7,10 +7,10 @@ mod query_support;
 
 use std::sync::atomic::Ordering;
 
-use accipiter_core::{AdminReceived, CachePurge};
+use accipiter_core::{AdminReceived, CachePurge, CacheState};
 use accipiter_ports::{
-    AdminAction, AuditEvent, CacheUsage, ManifestId, MemoryUsage, PurgeFailure, PurgeRange, Purged,
-    RecordedIdentity, RecordedPurge, Status,
+    AdminAction, AuditEvent, CachePartition, CacheUsage, ManifestId, MemoryUsage, PurgeFailure,
+    PurgeRange, Purged, RecordedIdentity, RecordedPurge, Status,
 };
 use query_support::{Harness, administrator};
 
@@ -140,7 +140,6 @@ fn cch_10_2_a_table_that_the_publication_in_use_does_not_have_is_said() {
 fn cch_10_1_the_usage_is_recorded_like_every_action() {
     let harness = Harness::new();
     let usage = CacheUsage {
-        partition: None,
         memory: MemoryUsage {
             entries: 1,
             bytes: 2,
@@ -155,8 +154,12 @@ fn cch_10_1_the_usage_is_recorded_like_every_action() {
         harness.runtime.block_on(asked)
     };
     assert_eq!(ask().unwrap(), None, "off");
-    *harness.administration.usage.lock().unwrap() = Some(usage.clone());
-    assert_eq!(ask().unwrap(), Some(usage));
+    *harness.administration.usage.lock().unwrap() = Some(usage);
+    let partition = Some(CachePartition {
+        dialect: "test".to_owned(),
+        engine_version: "1.0.0".to_owned(),
+    });
+    assert_eq!(ask().unwrap(), Some(CacheState { partition, usage }));
     assert_eq!(harness.audit.events().len(), 4);
     harness.audit.unavailable.store(true, Ordering::SeqCst);
     assert_eq!(ask().unwrap_err().code.as_str(), "ACC_AUD_UNAVAILABLE");

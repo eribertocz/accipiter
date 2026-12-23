@@ -129,7 +129,8 @@ fn administration(path: &QueryPath, action: &'static str) -> AdminReceived {
 /// The usage of the cache of `path` (CCH-10.1).
 pub(super) async fn cache_usage(path: &QueryPath) -> Option<CacheUsage> {
     let received = administration(path, "adminCache");
-    path.cache_usage(&received, &analyst()).await.unwrap()
+    let state = path.cache_usage(&received, &analyst()).await.unwrap();
+    state.map(|state| state.usage)
 }
 
 /// Purges `range` of the cache of `path` (CCH-10.2).

@@ -208,7 +208,7 @@ impl TestCacheAdministration {
 
 impl CacheAdministration for TestCacheAdministration {
     fn usage(&self) -> Option<CacheUsage> {
-        self.usage.lock().unwrap().clone()
+        *self.usage.lock().unwrap()
     }
 
     fn purge<'a>(&'a self, range: &'a PurgeRange) -> PortFuture<'a, Result<Purged, PurgeFailure>> {

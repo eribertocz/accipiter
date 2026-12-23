@@ -82,7 +82,7 @@ fn cch_10_1_the_usage_of_the_cache_and_of_one_that_is_off() {
     *door.data.cache.on.lock().unwrap() = true;
     let on = json!({
         "enabled": true,
-        "partition": {"dialect": "TEST", "engine_version": "1.0.0"},
+        "partition": {"dialect": "test", "engine_version": "1.0.0"},
         "memory": {"entries": 1_200, "bytes": 734_003_200, "max_bytes": 2_147_483_648_u64},
         "shared": null,
         "last_mark": 0,

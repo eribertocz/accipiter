@@ -82,7 +82,11 @@ impl TestExecutor {
 
 impl Executor for TestExecutor {
     fn serves(&self, dialect: &str, _data_source: &str) -> bool {
-        dialect == "test"
+        dialect == self.dialect()
+    }
+
+    fn dialect(&self) -> &'static str {
+        "test"
     }
 
     fn engine_version(&self) -> &'static str {

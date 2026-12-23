@@ -6,7 +6,8 @@ use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_contracts::failure::AccipiterError;
 use accipiter_ports::{
-    CacheUsage, Identity, PublicationState, PurgeFailure, PurgeRange, Purged, RecordedPurge, Status,
+    CachePartition, CacheUsage, Identity, PublicationState, PurgeFailure, PurgeRange, Purged,
+    RecordedPurge, Status,
 };
 
 use super::administration::{admin_action, error_status};
@@ -22,6 +23,15 @@ pub struct CachePurge {
     pub table_in_publication: Option<bool>,
 }
 
+/// The usage of a cache that is on (CCH-10.1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CacheState {
+    /// The partition of the engine of the replica; `None` for a replica without one.
+    pub partition: Option<CachePartition>,
+    /// What the cache takes, and the last purge it knows.
+    pub usage: CacheUsage,
+}
+
 impl QueryPath {
     /// The usage of the cache, asked by `received` for `identity`, who holds `accipiter:admin`;
     /// `None` when the cache is off (CCH-10.1).
@@ -33,12 +43,23 @@ impl QueryPath {
         &self,
         received: &AdminReceived,
         identity: &Identity,
-    ) -> Result<Option<CacheUsage>, Box<ErrorDocument>> {
+    ) -> Result<Option<CacheState>, Box<ErrorDocument>> {
         let action = admin_action(received, Some(identity));
         self.start_action(received, &action).await?;
         let usage = self.cache.as_ref().and_then(|cache| cache.usage());
         self.end_action(action, Status::Ok).await;
-        Ok(usage)
+        Ok(usage.map(|usage| CacheState {
+            partition: self.partition(),
+            usage,
+        }))
+    }
+
+    fn partition(&self) -> Option<CachePartition> {
+        let executor = self.components.executors.first()?;
+        Some(CachePartition {
+            dialect: executor.dialect().to_owned(),
+            engine_version: executor.engine_version().to_owned(),
+        })
     }
 
     /// Purges `range` of the cache, asked by `received` for `identity`, who holds

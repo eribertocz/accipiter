@@ -35,7 +35,7 @@ pub(super) fn withdrawn(withdrawal: &Withdrawal) -> Result<Map<String, Value>, A
     let mut body = Map::new();
     insert(&mut body, "kind", &AuditKind::System)?;
     let asked = json!({
-        "action": "publication_withdrawn",
+        "action": "cache_publication_withdrawn",
         "manifest_id": withdrawal.manifest_id.as_str(),
     });
     body.insert("asked".to_owned(), asked);

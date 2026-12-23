@@ -1,6 +1,5 @@
 //! The two functions of the administrator over the cache: its usage and its purge (CCH-7, CCH-10).
 
-use super::CachePartition;
 use crate::{ManifestId, PortFuture};
 
 /// What a purge covers (CCH-7.1).
@@ -62,10 +61,8 @@ pub struct MemoryUsage {
 }
 
 /// The usage of a cache that is on (CCH-10.1).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CacheUsage {
-    /// The partition of the engine; `None` until the replica looked up a result.
-    pub partition: Option<CachePartition>,
     /// The memory tier of the replica.
     pub memory: MemoryUsage,
     /// The number of the last mark known, 0 when there is none; `None` until the replica read

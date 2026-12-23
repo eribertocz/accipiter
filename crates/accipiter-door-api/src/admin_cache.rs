@@ -7,8 +7,8 @@
 use accipiter_contracts::cache_purge::{InvalidPurge, PurgeBody};
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::failure::AccipiterError;
-use accipiter_core::interfaces::{CacheUsage, ManifestId, PurgeRange};
-use accipiter_core::{AdminReceived, CachePurge, Identity, QueryPath, RequestId};
+use accipiter_core::interfaces::{ManifestId, PurgeRange};
+use accipiter_core::{AdminReceived, CachePurge, CacheState, Identity, QueryPath, RequestId};
 use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::{Map, Value, json};
@@ -72,8 +72,9 @@ fn range(
 
 /// The usage as CCH-10.1 writes it; `None` for a cache that is off. This version has no shared
 /// tier.
-fn usage_value(usage: Option<&CacheUsage>) -> Value {
-    let partition = usage.and_then(|usage| usage.partition.as_ref());
+fn usage_value(state: Option<&CacheState>) -> Value {
+    let partition = state.and_then(|state| state.partition.as_ref());
+    let usage = state.map(|state| &state.usage);
     json!({
         "enabled": usage.is_some(),
         "partition": partition.map(|partition| json!({
