@@ -30,6 +30,7 @@ use accipiter_storage::requests::DurableRequestStatuses;
 use accipiter_storage::secrets::SecretReader;
 use serde_json::Value;
 
+use super::super::cache::replica_cache;
 use super::super::components;
 use super::super::data::{
     DataInputs, executors, readiness, receipts, second_approver, started_audit, time_zones,
@@ -38,7 +39,7 @@ use super::super::installation::{DiscoverInputs, discovered};
 use super::super::publication::{Adopter, AdoptionServices, Catalog, open_catalog};
 use super::super::secrets::owner_digest_key;
 use super::super::sessions::{SessionInputs, SessionSources, session_service};
-use crate::configuration::{Configuration, MergusSettings, StartupSettings};
+use crate::configuration::{CacheConfiguration, Configuration, MergusSettings, StartupSettings};
 
 /// The adopter of a replica, over the durable place and the Mergus catalog.
 pub(super) type ReplicaAdopter = Adopter<&'static Place, &'static Catalog>;
@@ -190,6 +191,16 @@ impl Adoption {
     }
 }
 
+/// The request path over `data`, with the cache of the configuration.
+fn path_of(
+    stages: Arc<RequestPath>,
+    data: DataComponents,
+    cache: &CacheConfiguration,
+) -> QueryPath {
+    let cache = replica_cache(cache, &data.clock);
+    QueryPath::new(stages, data).with_cache(cache)
+}
+
 impl Replica {
     /// Starts the replica of `configuration`, with the worker binary `worker`: its first
     /// adoption runs before it serves, as at the start of `serve` (SES-6.2).
@@ -205,10 +216,10 @@ impl Replica {
             sessions,
             mergus,
             discover,
+            cache,
             ..
         } = configuration;
-        let directory = secrets_directory.unwrap();
-        let secrets = SecretReader::open(&directory).unwrap();
+        let secrets = SecretReader::open(secrets_directory.unwrap()).unwrap();
         let places = open_places(&startup.storage, &secrets).await;
         let catalog = catalog(&mergus, &secrets);
         let adoption = Adoption::first(places, catalog, &mergus, &startup, &injected).await;
@@ -230,6 +241,7 @@ impl Replica {
             },
             issuers,
             discover: DiscoverInputs::new(discover, vec![Door::Api]),
+            cache: cache.clone(),
         };
         let data = adoption.data(inputs, catalog, &injected).await;
         let first_stages = Arc::new(RequestPath::new(components(identity, &secrets).unwrap()));
@@ -237,7 +249,7 @@ impl Replica {
             clock,
             interval: mergus.poll_interval,
             adopter: adoption.adopter,
-            path: QueryPath::new(first_stages, data),
+            path: path_of(first_stages, data, &cache),
             places,
             audit: adoption.audit,
         }

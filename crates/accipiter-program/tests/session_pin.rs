@@ -32,6 +32,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use accipiter_audit::{AuditLog, MasterKey, Sealing};
+use accipiter_cache::{CacheSizes, ReplicaCache};
 use accipiter_contracts::SessionTicket;
 use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::audit_record::Purpose;
@@ -43,7 +44,7 @@ use accipiter_executor_duckdb::{
     LaneResources, PoolDeclaration, PoolExecutor, Recycling, WorkerPool,
 };
 use accipiter_ports::{
-    Administrator, Clock, IssuerId, ManifestId, ModelRegistry, ModelVersions, Subject,
+    Administrator, ByteSize, Clock, IssuerId, ManifestId, ModelRegistry, ModelVersions, Subject,
     SystemClock, SystemRandomness,
 };
 use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner};
@@ -77,6 +78,8 @@ const ENVIRONMENT: &str = "prod";
 /// The first publication and the later one.
 const FIRST: &str = "1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a";
 const LATER: &str = "2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b";
+/// A publication after [`FIRST`] that changes no table.
+const UNCHANGED: &str = "5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d";
 /// The Ed25519 private key of RFC 8410, section 10.3, in PKCS#8 DER: the receipt key.
 const RECEIPT_KEY: [u8; 48] = [
     0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20,
@@ -405,9 +408,14 @@ impl Replica {
     /// Commits `script` to the lake, publishes its snapshot as `id` and adopts it.
     fn publish_later(&self, script: &str, id: &str) -> u64 {
         let snapshot = self.lake.commit(script);
+        self.publish_at(snapshot, id);
+        snapshot
+    }
+
+    /// Publishes `snapshot` as `id` and adopts it.
+    fn publish_at(&self, snapshot: u64, id: &str) {
         publish(&self.catalog, &self.inputs, id, &self.lake, snapshot);
         adopt(&self.adoptions, &self.publications, &self.catalog, id);
-        snapshot
     }
 }
 
@@ -457,6 +465,45 @@ fn rec_5_1_ses_1_3_a_ticket_keeps_reading_its_ducklake_publication_after_a_later
         &receipt_of_ticket,
         &repeated,
     );
+    let _ = fs::remove_dir_all(&replica.root);
+}
+
+// Covers: behavior/cache.md#6, behavior/cache.md#7, behavior/cache.md#27
+#[test]
+fn cch_1_2_a_stored_result_is_served_until_a_publication_changes_its_table() {
+    let (Some((model, example)), Some(program)) = (upstream(), worker_program()) else {
+        return;
+    };
+    let inputs = Inputs {
+        example: fs::read(&example).unwrap(),
+        model,
+    };
+    let root = std::env::temp_dir().join(format!("accipiter-cache-pin-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let (mut replica, first) = Replica::start(root, inputs, program);
+    let sizes = CacheSizes {
+        max_entry: ByteSize::new(1 << 20),
+        max_memory: ByteSize::new(4 << 20),
+    };
+    let cache = Arc::new(ReplicaCache::new(sizes, Arc::new(SystemClock::new())));
+    replica.path = replica.path.with_cache(cache);
+
+    // Committed before any worker process holds the lake, and published at the end.
+    let insert = "INSERT INTO lake.shop.orders VALUES (6, DATE '2026-10-03', 'OPEN', 100);";
+    let changed = replica.lake.commit(insert);
+
+    let (total, executed) = ask(&replica.path, None);
+    assert_eq!((total, &executed["cache"]), (22, &json!(false)));
+    replica.publish_at(first, UNCHANGED);
+    let (total, hit) = ask(&replica.path, None);
+    assert_eq!((total, &hit["cache"]), (22, &json!(true)));
+    assert_eq!(hit["manifest_id"], UNCHANGED);
+    assert_eq!(hit["computed_at"], executed["computed_at"]);
+    assert_eq!(hit["result"], executed["result"]);
+
+    replica.publish_at(changed, LATER);
+    let (total, receipt) = ask(&replica.path, None);
+    assert_eq!((total, &receipt["cache"]), (122, &json!(false)));
     let _ = fs::remove_dir_all(&replica.root);
 }
 

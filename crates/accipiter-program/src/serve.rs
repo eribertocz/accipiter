@@ -16,6 +16,7 @@
 
 mod audit;
 pub mod backup;
+mod cache;
 mod clock;
 pub mod data;
 pub mod discover;
@@ -233,6 +234,7 @@ pub async fn start_serving(
         sessions,
         mergus,
         discover,
+        cache,
         ..
     } = configuration;
     if identity.development_mode() == DevelopmentMode::Enabled {
@@ -265,6 +267,7 @@ pub async fn start_serving(
         sessions,
         issuers,
         discover,
+        cache,
     };
     data::start_door(door, first_stages, inputs).await
 }

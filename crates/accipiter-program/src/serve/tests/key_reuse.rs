@@ -5,6 +5,9 @@
 
 use super::*;
 
+/// Thirty-two bytes that no other use of the test has, in base64url.
+const OWN_KEY: &str = "Y2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2M";
+
 /// What `start_serving` answers for `configuration`; the door is dropped at once.
 fn started(configuration: Configuration) -> Result<(), ServeFailure> {
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -135,4 +138,41 @@ fn ops_2_14a_an_owner_digest_key_that_is_not_32_bytes_stops_the_start() {
     let secrets = configuration.secrets_directory.clone().unwrap();
     std::fs::write(secrets.join("accipiter_owner_digest_key"), "c2hvcnQ\n").unwrap();
     assert_eq!(started(configuration), Err(ServeFailure::SecretInvalid));
+}
+
+/// `[cache]` with a shared tier whose key is `accipiter_cache_key`.
+const SHARED_CACHE: &str = r#"
+[cache.memory]
+max_bytes = 67108864
+
+[cache.shared]
+max_bytes = 67108864
+encryption_key = "secret:accipiter_cache_key"
+"#;
+
+#[test]
+fn ops_4_3a_a_cache_key_equal_to_another_encryption_key_stops_the_start() {
+    for (name, content, expected) in [
+        (
+            "cache-key-reused",
+            audit_key::MASTER_KEY,
+            Err(ServeFailure::KeyReused {
+                first: "audit.sealed_key",
+                second: "cache.shared.encryption_key",
+            }),
+        ),
+        (
+            "cache-key-invalid",
+            "c2hvcnQ",
+            Err(ServeFailure::SecretInvalid),
+        ),
+        ("cache-key-own", OWN_KEY, Ok(())),
+    ] {
+        let configuration = configuration(name, &format!("{UPSTREAM}{SHARED_CACHE}"));
+        let secrets = configuration.secrets_directory.clone().unwrap();
+        let file = secrets.join("accipiter_cache_key");
+        std::fs::write(&file, content).unwrap();
+        restrict(&file, 0o600);
+        assert_eq!(started(configuration), expected, "{name}");
+    }
 }

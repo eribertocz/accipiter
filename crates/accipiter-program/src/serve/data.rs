@@ -43,6 +43,7 @@ use accipiter_storage::requests::DurableRequestStatuses;
 use accipiter_storage::secrets::SecretReader;
 use accipiter_storage::{OwnerDigestKey, PlatformDirectoryCheck, StoreReadiness};
 
+use super::cache::{check_shared_key, replica_cache};
 use super::installation::{DiscoverInputs, discovered};
 use super::issuers::{ClaimTime, record_issuer_changes};
 use super::keys::{RECEIPT_SIGNING_KEY, ReadKeys};
@@ -52,7 +53,7 @@ use super::sessions::{SessionInputs, SessionSources, session_service};
 use super::stop::Serving;
 use super::time_zones::ReadOnceTimeZones;
 use super::{ServeFailure, tls};
-use crate::configuration::StartupSettings;
+use crate::configuration::{CacheConfiguration, StartupSettings};
 use crate::telemetry::metrics::SealingMetrics;
 
 /// The sealer of the audit log of the replica, over the seals place (AUD-7.3).
@@ -94,6 +95,8 @@ pub struct DataInputs<'a> {
     pub issuers: ComparedIssuers,
     /// What the discover functions take from the configuration (DIS-1.9, DIS-7.1).
     pub discover: DiscoverInputs,
+    /// The result cache (CCH-11.1).
+    pub cache: CacheConfiguration,
 }
 
 /// Opens the places of `startup`, kept for as long as the program runs (OPS-1.2): the check that
@@ -238,12 +241,14 @@ pub(super) async fn start_door(
     first_stages: Arc<RequestPath>,
     inputs: DataInputs<'_>,
 ) -> Result<Serving, ServeFailure> {
+    let cache = inputs.cache.clone();
     let DataPath {
         components,
         workers,
         sealer,
     } = data_components(inputs).await?;
-    let path = Arc::new(QueryPath::new(first_stages, components));
+    let cache = replica_cache(&cache, &components.clock);
+    let path = Arc::new(QueryPath::new(first_stages, components).with_cache(cache));
     let door = start(door, Arc::clone(&path))
         .await
         .map_err(|error| match error {
@@ -330,6 +335,7 @@ async fn signers(
         .map_err(|_| ServeFailure::AuditUnavailable)?;
     super::timestamps::start_follower(audit, inputs.places, &sealer, authorities)?;
     let owner_key = owner_digest_key(inputs.secrets, inputs.startup, &mut keys)?;
+    check_shared_key(&inputs.cache, inputs.secrets, &mut keys)?;
     Ok((receipts, keys, sealer, owner_key))
 }
 

@@ -54,7 +54,7 @@ const fn row(
 }
 
 /// The table of OPS-5.4, with `accipiter_alarms_total` of OPS-5.7.
-pub const METRIC_TABLE: [MetricDefinition; 14] = [
+pub const METRIC_TABLE: [MetricDefinition; 20] = [
     row(
         "accipiter_requests_total",
         MetricType::Counter,
@@ -66,6 +66,28 @@ pub const METRIC_TABLE: [MetricDefinition; 14] = [
         &["stage"],
     ),
     row("accipiter_cache_hits_total", MetricType::Counter, &["tier"]),
+    row(
+        "accipiter_cache_misses_total",
+        MetricType::Counter,
+        &["tier"],
+    ),
+    row("accipiter_cache_entries", MetricType::Gauge, &["tier"]),
+    row("accipiter_cache_bytes", MetricType::Gauge, &["tier"]),
+    row(
+        "accipiter_cache_evictions_total",
+        MetricType::Counter,
+        &["tier", "reason"],
+    ),
+    row(
+        "accipiter_cache_discarded_total",
+        MetricType::Counter,
+        &["tier", "reason"],
+    ),
+    row(
+        "accipiter_cache_shared_failures_total",
+        MetricType::Counter,
+        &[],
+    ),
     row(
         "accipiter_rows_delivered_total",
         MetricType::Counter,

@@ -22,10 +22,12 @@ dependencies = [
 name = "accipiter-benchmarks"
 version = "0.6.0"
 dependencies = [
+ "accipiter-cache",
  "accipiter-catalog",
  "accipiter-contracts",
  "accipiter-ports",
  "accipiter-semantic",
+ "arrow",
  "serde_json",
 ]
 
@@ -160,6 +162,7 @@ name = "accipiter-program"
 version = "0.6.0"
 dependencies = [
  "accipiter-audit",
+ "accipiter-cache",
  "accipiter-catalog",
  "accipiter-contracts",
  "accipiter-core",
