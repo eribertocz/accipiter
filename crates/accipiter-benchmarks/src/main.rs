@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use accipiter_benchmarks::catalog::{FirstPage, Found};
 use accipiter_benchmarks::compilation::{SIMULTANEOUS, Workload};
-use accipiter_benchmarks::search::{Searched, TYPICAL, most_expensive};
+use accipiter_benchmarks::search::{Searched, TYPICAL, elements, most_expensive};
 use accipiter_benchmarks::shape::Shape;
 use accipiter_ports::{CompileFailure, SystemClock};
 
@@ -25,8 +25,8 @@ const SEARCHES: usize = 200;
 fn main() -> ExitCode {
     // Each table is written once it is measured: the compilations take minutes.
     let measured = || {
-        written(search_report())?;
         let workload = Workload::of(&Shape::TARGET)?;
+        written(search_report(&workload))?;
         written(first_page(&workload))?;
         written(report(&workload).ok())
     };
@@ -73,20 +73,20 @@ fn report(workload: &Workload) -> Result<String, CompileFailure> {
     Ok(text)
 }
 
-/// The table of the searches over the catalog of the model, in milliseconds; `None` if a text is
-/// refused.
-fn search_report() -> Option<String> {
+/// The table of the searches over the catalog of a model as that of `workload`, in milliseconds.
+fn search_report(workload: &Workload) -> Option<String> {
     let clock = SystemClock::new();
-    let searched = Searched::of(&Shape::TARGET);
-    let mut report = format!("search over {} elements (ms)\n", searched.elements());
-    for (name, text) in [
-        ("typical text", TYPICAL),
-        ("most expensive text", &most_expensive()),
+    let searched = Searched::of(workload, &Shape::TARGET)?;
+    let mut report = format!("search over {} elements (ms)\n", elements(&Shape::TARGET));
+    for (name, text, count) in [
+        ("first search of a catalog", TYPICAL, 1),
+        ("typical text", TYPICAL, SEARCHES),
+        ("most expensive text", &most_expensive(), SEARCHES),
     ] {
-        let (mut times, steps) = searched.times(&clock, text, SEARCHES).ok()?;
+        let mut times = searched.times(&clock, text, count)?;
         times.sort_unstable();
         // Writing to a string never fails.
-        let _ = writeln!(report, "{name}: {}, {steps} steps", summary(&times)?);
+        let _ = writeln!(report, "{name}: {}", summary(&times)?);
     }
     Some(report)
 }
