@@ -59,3 +59,6 @@ instead of repeating its rows.
 | 30 | The most expensive text the search admits, repeated up to the limit per minute | Answered within the target; other clients are served | DIS-4.5, DIS-1.8 |
 | 31 | A catalog in memory asked by a user with the same roles and other attributes | Never shared | DIS-2.5 |
 | 32 | A change of the data or of the model that makes a declared field personal | The field is not read; every replica can still start | DIS-9.2, DIS-9.2a |
+| 33 | An object of the shared tier altered, copied under another key or engine, or an old one put back after a purge | Never delivered; the first two leave a `security` event | CCH-4.2, CCH-4.3, CCH-7.4 |
+| 34 | A lane with lower limits asks for a result that another lane stored | The limits of who asks | CCH-2.4a |
+| 35 | The same expensive question from many clients at once, with the cache empty | One execution per replica | REC-9.1 |

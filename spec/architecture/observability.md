@@ -22,7 +22,13 @@ What Accipiter emits for monitoring, and what it must never emit.
 |---|---|---|
 | `accipiter_requests_total` | counter | `door`, `lane`, `outcome` (`ok` or the error class) |
 | `accipiter_stage_duration_seconds` | histogram | `stage` (1 to 10) |
-| `accipiter_cache_hits_total` | counter | `tier` |
+| `accipiter_cache_hits_total` | counter | `tier` (`memory` or `shared`) |
+| `accipiter_cache_misses_total` | counter | `tier` |
+| `accipiter_cache_entries` | gauge | `tier` |
+| `accipiter_cache_bytes` | gauge | `tier` |
+| `accipiter_cache_evictions_total` | counter | `tier`, `reason` (`space`, `version`, `withdrawn` or `purge`) |
+| `accipiter_cache_discarded_total` | counter | `tier`, `reason` (`corrupt`, `too_large`, `no_room` or `pending`) |
+| `accipiter_cache_shared_failures_total` | counter | none |
 | `accipiter_rows_delivered_total` | counter | `door` |
 | `accipiter_bytes_delivered_total` | counter | `door` |
 | `accipiter_lane_occupancy` | gauge | `lane` |

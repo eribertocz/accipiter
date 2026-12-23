@@ -114,6 +114,8 @@ The stages run in this order. If one fails, the following do not run, except 9 (
 ## REC-9 One execution for identical requests
 
 - **REC-9.1.** If a replica receives a request whose `cache_key.key` equals that of an execution in progress **on that same replica**, and `data_versions` is not null, the request MUST wait for that result instead of starting another execution. Replicas do not coordinate with each other (OPS-3.2).
+- **REC-9.1a.** **With which execution it is shared.** Only with one that has the same effective timeout, maximum of rows and maximum of bytes (REC-8.2, LIM-6.2): otherwise the limit of one lane would decide the answer of another. The request that waits holds its turn and no worker process, and its own timeout runs while it waits.
+- **REC-9.1b.** **What is shared is the complete result.** The first request receives it while it is computed; those that wait receive it when it ends, under the maximum per entry of the cache (CCH-2.3), or 64 MiB without a cache. When a result exceeds it, those that wait stop sharing and execute by themselves, one after another in the order in which they came and each in its turn.
 - **REC-9.2.** Every request that shares an execution passes through its own stages 1 to 5 and 8 to 10: its own identity, its own turn, its own receipt and its own audit record.
 - **REC-9.3.** Cancelling a request that shares an execution withdraws only that request. The execution is cancelled when no request is left waiting for it.
 - **REC-9.4.** If the shared execution fails, every request that waited for it receives the same error, each with its own `request_id`.
@@ -186,6 +188,8 @@ The stages run in this order. If one fails, the following do not run, except 9 (
 | 16 | One hundred identical simultaneous requests on one replica | One execution; one hundred receipts and one hundred audit records | REC-9.1, REC-9.2 |
 | 17 | One of two requests that share an execution is cancelled | The other receives its result | REC-9.3 |
 | 18 | Identical requests with null `data_versions` | Two executions | REC-9.5 |
+| 18a | Two identical simultaneous requests from lanes with different timeouts | Two executions | REC-9.1a |
+| 18b | Two identical simultaneous requests whose result is 65 MiB | Both receive it, each with its receipt; two executions | REC-9.1b |
 | 19 | A retry with the same key and the same content | One execution | REC-10.3 |
 | 20 | Same key, different content | `ACC_REC_IDEMPOTENCY_CONFLICT` | REC-10.4 |
 | 21 | The same key in two users | Two independent executions | REC-10.2 |

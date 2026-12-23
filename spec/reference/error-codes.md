@@ -39,6 +39,8 @@ status (ERR-3). Menura codes are delivered unchanged and are not listed here (ER
 | `ACC_CCH_ENTRY_CORRUPT` | Event (no error to the client) | CCH-4.3 | [`behavior/cache.md`](../behavior/cache.md) |
 | `ACC_CCH_PUBLICATION_WITHDRAWN` | Event (no error to the client) | CCH-6.4 | [`behavior/cache.md`](../behavior/cache.md) |
 | `ACC_CCH_PURGED` | Event (no error to the client) | CCH-7.2 | [`behavior/cache.md`](../behavior/cache.md) |
+| `ACC_CCH_PURGE_INVALID` | `invalid_request` | CCH-10.3 | [`behavior/cache.md`](../behavior/cache.md) |
+| `ACC_CCH_PURGE_UNAVAILABLE` | `unavailable` | CCH-10.3 | [`behavior/cache.md`](../behavior/cache.md) |
 | `ACC_CCH_SHARED_UNAVAILABLE` | Event (no error to the client) | CCH-3.5 | [`behavior/cache.md`](../behavior/cache.md) |
 | `ACC_DIS_CURSOR_INVALID` | `invalid_request` | DIS-2.4 | [`behavior/discover/catalog.md`](../behavior/discover/catalog.md) |
 | `ACC_DIS_NOT_FOUND` | `not_found` | DIS-1.3 | [`behavior/discover/catalog.md`](../behavior/discover/catalog.md) |

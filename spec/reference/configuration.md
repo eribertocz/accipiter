@@ -100,7 +100,9 @@ max_bytes = 2147483648                # mandatory
 
 [cache.shared]                        # optional
 max_bytes = 53687091200               # mandatory if the section exists
+max_entries = 100000
 lookup_timeout_ms = 50
+read_timeout_ms = 2000
 encryption_key = "secret:accipiter_cache_key"
 ```
 
