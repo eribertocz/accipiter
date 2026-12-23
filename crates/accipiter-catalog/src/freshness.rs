@@ -29,7 +29,7 @@ impl DatasetFreshnesses for ManifestFreshness {
         let tables: HashMap<&str, &PublishedTable> = manifest
             .tables
             .iter()
-            .map(|table| (table.physical.as_str(), table))
+            .map(|table| (table.name.as_str(), table))
             .collect();
         let sources: BTreeMap<&str, &[String]> = sources
             .iter()

@@ -10,10 +10,10 @@ fn now() -> UtcTimestamp {
     parse_instant("2026-11-29T12:00:00Z").unwrap()
 }
 
-/// The versioned table `lake.<name>`, with `data_as_of` and `fresh`.
+/// The versioned table `lake.<name>`, whose relation has another name, with `data_as_of` and `fresh`.
 fn table(name: &str, data_as_of: Option<&str>, fresh: Option<&str>) -> PublishedTable {
     PublishedTable {
-        name: name.to_owned(),
+        name: format!("lake.{name}"),
         pin: TablePin {
             kind: PinKind::DucklakeSnapshot,
             snapshot_id: Some("7".to_owned()),
@@ -22,7 +22,7 @@ fn table(name: &str, data_as_of: Option<&str>, fresh: Option<&str>) -> Published
         data_as_of: data_as_of.map(str::to_owned),
         fresh: fresh.map(str::to_owned),
         ..PublishedTable::live(
-            format!("lake.{name}"),
+            format!("physical.{name}"),
             "engine".to_owned(),
             "/lake".to_owned(),
         )
