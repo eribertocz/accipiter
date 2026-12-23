@@ -15,9 +15,9 @@
 //! executors, the receipt component and the audit log; and the kept receipts
 //! (RCP-5.1, API-4.2), and the statuses of the requests with their cancellation marks (API-6), and
 //! the dependencies whose availability `/readyz` reports (API-9.2); and what the compiler says of
-//! a model or of a question without executing anything (DIS-1.1, DIS-8.1a), and the
-//! catalog of a user made of it (DIS-2, DIS-3, DIS-8.2); and the count of what the queries ask
-//! for (DIS-4.4a).
+//! a model or of a question without executing anything (DIS-1.1, DIS-8.1a). It also holds the
+//! limits of the discover functions (DIS-1.9), what the component of the catalog computes for
+//! them (DIS-2 to DIS-6, DIS-8.2) and the count of what the queries ask for (DIS-4.4a).
 //!
 //! A request identifier comes from the injected clock and randomness, so the same clock and the
 //! same randomness give the same identifier (REC-3.1, ENG-4.1):
@@ -39,6 +39,7 @@ mod catalog;
 mod clock;
 mod compilation;
 mod description;
+mod discover;
 mod execution;
 mod field_privacy;
 mod identity;
@@ -84,6 +85,10 @@ pub use description::{
     CompilerDocument, DescribeAnswer, DescribeFailure, DescribeRequest, DescribedModel, Explainer,
     ModelDescriber, ModelDescription,
 };
+pub use discover::{
+    DatasetFreshness, DatasetFreshnesses, DatasetSources, DiscoverSettings, FreshnessStatus,
+    Installation, ModelSources, ValuesAsked, ValuesQuestions, ValuesRefusal,
+};
 pub use execution::{EngineDetail, Execution, ExecutionFailure, Executor};
 pub use field_privacy::FieldPrivacy;
 pub use identity::{
@@ -109,7 +114,7 @@ pub use private_directory::{DirectoryNotPrivate, PrivateDirectoryCheck};
 pub use publication::{
     AdoptedPublication, AdoptedPublications, AdoptionEntry, AdoptionLookupError, CatalogDocuments,
     ListedPublication, ManifestId, PersonalColumns, PinKind, PublicationManifest, PublicationState,
-    PublishedCatalog, PublishedTable, TableHealth, TablePin, TableVersion,
+    PublishedCatalog, PublishedTable, TableHealth, TablePin, TableVersion, fresh_seconds,
 };
 pub use randomness::{Randomness, RandomnessError, SeededRandomness, SystemRandomness};
 pub use readiness::ReadinessProbe;

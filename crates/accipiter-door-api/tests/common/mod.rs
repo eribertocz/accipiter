@@ -9,6 +9,7 @@
 
 mod catalog;
 mod data;
+mod discover;
 mod history;
 mod kept;
 pub mod memory;
@@ -54,6 +55,11 @@ pub use data::{Behavior, Data, TEST_KID, TEST_RECEIPT_ID, batch, test_audit_link
     unused_imports,
     reason = "each test file uses only part of the shared helpers"
 )]
+pub use discover::{DESCRIBED_FIELD, EXPLANATION, TestDiscover, VALUES_MAX};
+#[allow(
+    unused_imports,
+    reason = "each test file uses only part of the shared helpers"
+)]
 pub use registry::{INVALID_MODEL, TestRegistry, version_of};
 
 pub const CERTIFICATE: &[u8] = include_bytes!("../fixtures/test-certificate.pem");
@@ -71,6 +77,24 @@ pub const OTHER_QUERY_TOKEN: &str = "test-token-query-other";
 pub const ALL_TOKEN: &str = "test-token-all";
 /// A token with no scope.
 pub const NO_SCOPE_TOKEN: &str = "test-token-none";
+/// The start of a token with exactly the scopes it lists ([`token_with`]).
+const SCOPES_TOKEN: &str = "test-token-scopes";
+
+/// A token with exactly `scopes`.
+pub fn token_with(scopes: &[Scope]) -> String {
+    let short = |scope: &Scope| scope.name().replace("accipiter:", "-");
+    let listed: String = scopes.iter().map(short).collect();
+    format!("{SCOPES_TOKEN}{listed}")
+}
+
+/// The scopes [`token_with`] listed in `token`.
+fn scopes_of(token: &str) -> Vec<Scope> {
+    let listed = token.trim_start_matches(SCOPES_TOKEN).split('-');
+    listed
+        .filter_map(|name| Scope::from_name(&format!("accipiter:{name}")))
+        .collect()
+}
+
 /// A token invalid by its signature.
 pub const FORGED_SIGNATURE: &str = "test-token-forged-signature";
 /// A token invalid by its audience.
@@ -78,6 +102,8 @@ pub const OTHER_AUDIENCE: &str = "test-token-other-audience";
 
 /// A token with the one scope `accipiter:admin` (ADM-1.1).
 pub const ADMIN_TOKEN: &str = "test-token-admin";
+/// A token with the one scope `accipiter:operate`.
+pub const OPERATE_TOKEN: &str = "test-token-operate";
 /// A token of another administrator, `bob`, with the one scope `accipiter:admin`.
 pub const OTHER_ADMIN_TOKEN: &str = "test-token-admin-other";
 
@@ -118,6 +144,7 @@ impl TokenValidator for TestIdentity {
                 });
             }
             ADMIN_TOKEN => &[Scope::Admin],
+            OPERATE_TOKEN => &[Scope::Operate],
             OTHER_ADMIN_TOKEN => {
                 let mut identity = identity(&[Scope::Admin]);
                 identity.subject = Subject::new("bob".to_owned()).unwrap();
@@ -132,6 +159,12 @@ impl TokenValidator for TestIdentity {
             NO_SCOPE_TOKEN => &[],
             FORGED_SIGNATURE => return Err(IdentityRejection::SignatureInvalid),
             OTHER_AUDIENCE => return Err(IdentityRejection::AudienceMismatch),
+            listed if listed.starts_with(SCOPES_TOKEN) => {
+                return Ok(ValidatedIdentity {
+                    identity: identity(&scopes_of(listed)),
+                    events: Vec::new(),
+                });
+            }
             _ => return Err(IdentityRejection::TokenMalformed),
         };
         Ok(ValidatedIdentity {

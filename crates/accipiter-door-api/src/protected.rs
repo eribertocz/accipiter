@@ -1,22 +1,19 @@
 //! The requests that require a token: identity first, then the path, the method and the checks
 //! of the function (IDN-1.2, API-2.9, API-2.11), then the function itself.
 
-use std::net::{IpAddr, SocketAddr};
+use std::net::SocketAddr;
 use std::sync::Arc;
 
 use accipiter_contracts::codes::ErrorCode;
-use accipiter_contracts::common::Door as DoorName;
-use accipiter_contracts::documents::audit_record::Purpose;
-use accipiter_contracts::failure::AccipiterError;
 use accipiter_core::{
-    AdminReceived, AuthenticationFailure, DiscoverFunction, DiscoverReceived, Identity,
-    PresentedToken, QueryPath, Received, RequestId, RequestPath, Scope, SessionReceived,
+    DiscoverReceived, Identity, QueryPath, RequestId, RequestPath, SessionReceived,
 };
 use axum::http::header::ALLOW;
 use axum::http::{HeaderMap, HeaderValue};
 use axum::response::Response;
 use serde_json::Map;
 
+use crate::caller::Caller;
 use crate::form::has_unknown_field;
 use crate::identity_responses::{authentication_failure, scope_insufficient};
 use crate::later::not_yet_available;
@@ -65,145 +62,6 @@ impl<'a> RequestBody<'a> {
         match self {
             Self::Read(bytes) => bytes,
             Self::TooLarge => &[],
-        }
-    }
-}
-
-/// How a request is authenticated: a query through the data request path, which records every
-/// rejection in the audit log (REC-11.1, AUD-2.2); a session function and an administration
-/// function through the core as well, which records it as `request` (AUD-2.5) or `admin`
-/// (AUD-2.2); a discover function through the core too (DIS-1.7a); any other function through the
-/// first stages.
-enum Caller<'a> {
-    Query(&'a Arc<QueryPath>, Received),
-    Session(&'a Arc<QueryPath>, SessionReceived),
-    Admin(&'a Arc<QueryPath>, AdminReceived),
-    Discover(&'a Arc<QueryPath>, DiscoverReceived),
-    Other(&'a RequestPath),
-}
-
-impl<'a> Caller<'a> {
-    /// The caller of a request at `path` to the route `route`, if the path names one.
-    fn of(door: &Door<'a>, route: Option<Route>, path: &str, request_id: RequestId) -> Self {
-        let served = route.and_then(ServedFunction::of);
-        match (served, route) {
-            (Some(ServedFunction::Query), _) => {
-                let received = door
-                    .query
-                    .received(request_id, DoorName::Api, Purpose::Query);
-                Self::Query(door.query, received)
-            }
-            (Some(function), Some(route)) if function.is_session() => Self::Session(
-                door.query,
-                door.query
-                    .received_session(request_id, DoorName::Api, route.operation()),
-            ),
-            (Some(function), Some(route)) if function.is_administration() => Self::Admin(
-                door.query,
-                crate::admin_models::received(route, path, request_id),
-            ),
-            (Some(function), Some(route)) if function.is_discover() => Self::Discover(
-                door.query,
-                door.query.received_discover(
-                    request_id,
-                    DoorName::Api,
-                    DiscoverFunction::new(route.operation()),
-                ),
-            ),
-            _ => Self::Other(door.path),
-        }
-    }
-
-    async fn identify(
-        &self,
-        request_id: RequestId,
-        origin: IpAddr,
-        presented: PresentedToken,
-    ) -> Result<Identity, AuthenticationFailure> {
-        match self {
-            Self::Query(query, received) => query.identify(received, origin, presented).await,
-            Self::Session(query, received) => {
-                query.identify_session(received, origin, presented).await
-            }
-            Self::Admin(query, received) => query.identify_admin(received, origin, presented).await,
-            Self::Discover(query, received) => {
-                query.identify_discover(received, origin, presented).await
-            }
-            Self::Other(path) => path.authenticate(&request_id, origin, presented).await,
-        }
-    }
-
-    /// The answer `code`, recorded in the audit log for a query and an administration function
-    /// (REC-11.1, AUD-2.2).
-    async fn refuse(
-        &self,
-        identity: &Identity,
-        code: ErrorCode,
-        request_id: RequestId,
-    ) -> Response {
-        match self {
-            Self::Query(query, received) => {
-                if let Ok(document) = AccipiterError::new(code, request_id).document() {
-                    query
-                        .record_rejected(received, Some(identity), &document)
-                        .await;
-                }
-            }
-            Self::Session(query, received) => {
-                if let Ok(document) = AccipiterError::new(code, request_id).document() {
-                    query
-                        .record_session_rejected(received, Some(identity), &document)
-                        .await;
-                }
-            }
-            Self::Admin(query, received) => {
-                query
-                    .record_admin_rejected(received, Some(identity), code)
-                    .await;
-            }
-            Self::Discover(query, received) => {
-                if let Ok(document) = AccipiterError::new(code, request_id).document() {
-                    query
-                        .record_discover_rejected(received, Some(identity), &document)
-                        .await;
-                }
-            }
-            Self::Other(_) => {}
-        }
-        problem_of(code, request_id, Map::new())
-    }
-
-    async fn require_scopes(
-        &self,
-        request_id: RequestId,
-        identity: &Identity,
-        route: Route,
-    ) -> bool {
-        match self {
-            Self::Query(query, received) => query
-                .require_scopes(received, identity, route.scopes())
-                .await
-                .is_ok(),
-            Self::Session(query, received) => query
-                .require_session_scopes(received, identity, route.scopes())
-                .await
-                .is_ok(),
-            Self::Admin(query, received) => query
-                .require_admin_scopes(received, identity, route.scopes())
-                .await
-                .is_ok(),
-            Self::Discover(query, received) => query
-                .require_discover_scopes(received, identity, route.scopes())
-                .await
-                .is_ok(),
-            Self::Other(path) => {
-                let any = ServedFunction::of(route).is_some_and(ServedFunction::accepts_any_scope);
-                let held = |scope: &Scope| identity.require_scope(*scope).is_ok();
-                (any && route.scopes().iter().any(held))
-                    || path
-                        .require_scopes(&request_id, identity, route.scopes())
-                        .is_ok()
-            }
         }
     }
 }
@@ -295,21 +153,13 @@ async fn serve(
             crate::receipt_verification::answer(door.query, body, request_id).await
         }
         (Some(function), Caller::Session(query, received)) => {
-            let call = crate::sessions::SessionCall {
-                path: query,
-                received,
-                identity,
-                function,
-                headers: request.headers,
-                body: request.body,
-            };
-            crate::sessions::answer(&call).await
+            session(request, identity, function, query, received).await
+        }
+        (Some(function), Caller::Discover(query, received)) => {
+            discover(request, identity, function, query, received).await
         }
         (Some(function), Caller::Admin(query, received)) => {
             crate::admin_models::answer(query, received, identity, function, request.body).await
-        }
-        (Some(function), Caller::Discover(query, received)) => {
-            discover(query, received, request, identity, function).await
         }
         (Some(function), _) if function.is_audit_read() || function.is_receipt_level() => {
             read_recorded(door, request, identity, function).await
@@ -318,24 +168,54 @@ async fn serve(
     }
 }
 
-/// The answer of a function over the catalog of a user (DIS-2, DIS-3, DIS-8.2).
-async fn discover(
-    path: &QueryPath,
-    received: &DiscoverReceived,
+/// The answer of a session route (SES-3 to SES-5, SES-7.2, RCP-6.8a).
+async fn session(
     request: &ProtectedRequest<'_>,
     identity: &Identity,
     function: ServedFunction,
+    path: &QueryPath,
+    received: &SessionReceived,
 ) -> Response {
-    let call = crate::catalog::CatalogCall {
+    let call = crate::sessions::SessionCall {
         path,
         received,
         identity,
         function,
         headers: request.headers,
-        query: request.query,
         body: request.body,
     };
-    crate::catalog::answer(&call).await
+    crate::sessions::answer(&call).await
+}
+
+/// The answer of a discover function (DIS-1.7a).
+async fn discover(
+    request: &ProtectedRequest<'_>,
+    identity: &Identity,
+    function: ServedFunction,
+    path: &Arc<QueryPath>,
+    received: &DiscoverReceived,
+) -> Response {
+    if function.is_catalog() {
+        let call = crate::catalog::CatalogCall {
+            path,
+            received,
+            identity,
+            function,
+            headers: request.headers,
+            query: request.query,
+            body: request.body,
+        };
+        return crate::catalog::answer(&call).await;
+    }
+    let call = crate::discover::DiscoverCall {
+        path,
+        received,
+        identity,
+        function,
+        headers: request.headers,
+        body: request.body,
+    };
+    crate::discover::answer(&call).await
 }
 
 /// The answer of a function whose read is recorded before it is delivered: a read of the audit

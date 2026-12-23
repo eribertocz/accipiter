@@ -3,6 +3,7 @@
 
 #![cfg(test)]
 mod common;
+mod discover_support;
 mod request_path_support;
 
 use std::fmt::Write as _;

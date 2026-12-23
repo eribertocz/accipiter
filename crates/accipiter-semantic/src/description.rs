@@ -39,6 +39,11 @@ impl SemanticDescriber {
         }
     }
 
+    /// The models already loaded.
+    pub(crate) fn loaded(&self) -> &LoadedModels {
+        &self.loaded
+    }
+
     /// The model of `request`, loaded. A description reads no catalog state (Menura DSC-3.5), so
     /// the handle has none.
     async fn model(&self, request: &DescribeRequest<'_>) -> Read {

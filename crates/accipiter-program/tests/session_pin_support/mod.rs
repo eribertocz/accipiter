@@ -4,18 +4,6 @@
 
 #![allow(dead_code, reason = "the test uses only part of the helpers")]
 
-#[path = "../../src/serve/discover.rs"]
-mod discover;
-
-/// The compiler and the discover components, whose searches have no usage.
-pub fn over_models(
-    versions: std::sync::Arc<dyn accipiter_ports::ModelVersions>,
-) -> (
-    std::sync::Arc<dyn accipiter_core::interfaces::Compiler>,
-    accipiter_core::DiscoverComponents,
-) {
-    discover::over_models(versions, accipiter_catalog::SearchSettings::default().usage)
-}
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::num::NonZeroU64;
@@ -172,13 +160,13 @@ pub fn analyst() -> Identity {
     }
 }
 
-pub fn limits() -> Limits {
+pub fn limits((requests_per_minute, concurrent_requests): (u64, u64)) -> Limits {
     let lane = LaneLimits {
         timeout: Duration::from_secs(30),
         max_rows: 1_000,
         max_result_bytes: ByteSize::new(1 << 20),
-        requests_per_minute: NonZeroU64::new(60).unwrap(),
-        concurrent_requests: NonZeroU64::new(2).unwrap(),
+        requests_per_minute: NonZeroU64::new(requests_per_minute).unwrap(),
+        concurrent_requests: NonZeroU64::new(concurrent_requests).unwrap(),
         worker_memory: ByteSize::new(256 << 20),
         worker_temp: ByteSize::new(64 << 20),
     };

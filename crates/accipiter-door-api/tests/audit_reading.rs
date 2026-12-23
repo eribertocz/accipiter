@@ -115,6 +115,18 @@ fn aud_8_1_the_reads_require_their_scopes() {
 }
 
 #[test]
+fn aud_8_5_either_scope_alone_reads_the_usage_statistics() {
+    let door = Harness::start(Mode::Direct);
+    let usage = "/v1/usage?from=2026-11-28&to=2026-11-29";
+    for token in [OPERATE_TOKEN, ADMIN_TOKEN] {
+        json_of(&door.get(usage, &[("authorization", &bearer(token))]));
+    }
+    assert_eq!(audit_reads(&door), ["usage", "usage"]);
+    let reply = door.get(usage, &[("authorization", &bearer(NO_SCOPE_TOKEN))]);
+    assert_eq!(reply.code(), "ACC_IDN_SCOPE_INSUFFICIENT");
+}
+
+#[test]
 fn aud_8_3a_verify_answers_intact_or_the_first_discrepancy_after_its_record() {
     let door = Harness::start(Mode::Direct);
     let body = format!("{{{RANGE}}}");

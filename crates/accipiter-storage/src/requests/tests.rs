@@ -10,6 +10,7 @@ use accipiter_ports::{
 };
 
 use super::*;
+use crate::owner_digest::unkeyed;
 
 /// A durable place in memory, whose versions count the writes of each object.
 #[derive(Default)]
@@ -202,7 +203,7 @@ fn ops_2_14b_a_status_with_a_keyed_owner_is_read_by_its_owner_only() {
 }
 
 #[test]
-fn ops_2_14c_a_status_written_by_0_6_0_has_an_unkeyed_owner() {
+fn ops_2_14c_a_status_written_by_0_7_0_has_a_keyed_owner() {
     let store = Memory::default();
     let statuses = DurableRequestStatuses::new(&store, key());
     let analyst = owner("analyst-1");
@@ -210,8 +211,22 @@ fn ops_2_14c_a_status_written_by_0_6_0_has_an_unkeyed_owner() {
     let objects = store.0.lock().unwrap();
     let (content, _) = objects.values().next().unwrap();
     let (stored, _) = format::parse_status(content, request_id()).unwrap();
-    assert_eq!(stored, unkeyed(&analyst.issuer_id, &analyst.subject));
-    assert_eq!(stored.len(), 64);
+    assert_eq!(stored, key().keyed(&analyst.issuer_id, &analyst.subject));
+}
+
+#[test]
+fn ops_2_14c_a_status_of_0_6_0_with_an_unkeyed_owner_is_still_read() {
+    let store = Memory::default();
+    let analyst = owner("analyst-1");
+    let digest = unkeyed(&analyst.issuer_id, &analyst.subject);
+    let bytes = format::status_bytes(&digest, &running()).unwrap();
+    let status_key = key_of(request_id(), "status/00000000000000000000");
+    store.0.lock().unwrap().insert(status_key, (bytes, 1));
+    let statuses = DurableRequestStatuses::new(&store, key());
+    let found = block_on(statuses.read(request_id(), &analyst)).unwrap();
+    assert_eq!(found.unwrap().ownership, Ownership::Owner);
+    let found = block_on(statuses.read(request_id(), &owner("analyst-2"))).unwrap();
+    assert_eq!(found.unwrap().ownership, Ownership::Other);
 }
 
 /// The key of the object `name` of the request `request_id`.

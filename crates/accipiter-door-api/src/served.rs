@@ -3,7 +3,10 @@
 //! its receipt, the API description, the session routes, the administration of the model
 //! registry, from 0.5.0, the reads of the audit log and, from 0.6.0, the verification of a
 //! receipt, its auditor and operator levels, the comparison of two requests and the session
-//! summary, and, from 0.7.0, the functions over the catalog of a user.
+//! summary; from 0.7.0, the functions over the catalog of a user, the values of a field, the
+//! freshness, the capabilities and the explanation of a question.
+
+use accipiter_core::{Identity, Scope};
 
 use crate::route::{Method, Route};
 
@@ -68,6 +71,14 @@ pub(crate) enum ServedFunction {
     Combinable,
     /// `GET /v1/catalog/changes` (DIS-8.3a).
     CatalogChanges,
+    /// `POST /v1/values` (DIS-5.3a).
+    FieldValues,
+    /// `GET /v1/freshness` (DIS-6.1a).
+    Freshness,
+    /// `GET /v1/capabilities` (DIS-7.1a).
+    Capabilities,
+    /// `POST /v1/explain` (DIS-8.1a).
+    Explain,
 }
 
 impl ServedFunction {
@@ -103,6 +114,10 @@ impl ServedFunction {
             (Method::Post, "/v1/catalog/search") => Some(Self::SearchCatalog),
             (Method::Post, "/v1/catalog/combinable") => Some(Self::Combinable),
             (Method::Get, "/v1/catalog/changes") => Some(Self::CatalogChanges),
+            (Method::Post, "/v1/values") => Some(Self::FieldValues),
+            (Method::Get, "/v1/freshness") => Some(Self::Freshness),
+            (Method::Get, "/v1/capabilities") => Some(Self::Capabilities),
+            (Method::Post, "/v1/explain") => Some(Self::Explain),
             _ => None,
         }
     }
@@ -120,9 +135,8 @@ impl ServedFunction {
         )
     }
 
-    /// Whether it is a discover function that executes no query, whose one end record the core
-    /// writes (DIS-1.7a).
-    pub(crate) const fn is_discover(self) -> bool {
+    /// Whether it is a function over the catalog of a user (DIS-2, DIS-3, DIS-8.2).
+    pub(crate) const fn is_catalog(self) -> bool {
         matches!(
             self,
             Self::Catalog
@@ -151,10 +165,33 @@ impl ServedFunction {
         )
     }
 
+    /// Whether it is a discover function, whose record the core writes (DIS-1.7a).
+    pub(crate) const fn is_discover(self) -> bool {
+        self.is_catalog()
+            || matches!(
+                self,
+                Self::FieldValues | Self::Freshness | Self::Capabilities | Self::Explain
+            )
+    }
+
     /// Whether any one of its scopes is enough, rather than all of them: Compare, with
-    /// `accipiter:query` over one's own requests or `accipiter:audit` over any (RCP-6.7).
+    /// `accipiter:query` over one's own requests or `accipiter:audit` over any (RCP-6.7), the
+    /// usage statistics, with `accipiter:operate` or `accipiter:admin` (AUD-8.5), explain, with
+    /// `accipiter:audit` or `accipiter:operate` (DIS-8.1), and the session routes, with
+    /// `accipiter:query` or `accipiter:discover` (SES-3).
     pub(crate) const fn accepts_any_scope(self) -> bool {
-        matches!(self, Self::CompareReceipts)
+        self.is_session() || matches!(self, Self::CompareReceipts | Self::Usage | Self::Explain)
+    }
+
+    /// Whether the scopes of `identity` are enough to call it at `route`: what the check of its
+    /// scopes admits, and what the capabilities list (DIS-7.1a).
+    pub(crate) fn permits(self, route: Route, identity: &Identity) -> bool {
+        let held = |scope: &Scope| identity.require_scope(*scope).is_ok();
+        if self.accepts_any_scope() {
+            route.scopes().iter().any(held)
+        } else {
+            route.scopes().iter().all(held)
+        }
     }
 
     /// Whether it is an administration function, recorded in the audit log as `admin`

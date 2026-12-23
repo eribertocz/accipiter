@@ -5,7 +5,7 @@
 #![cfg(test)]
 
 mod catalog_leaks_support;
-mod common;
+mod discover_support;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -239,7 +239,7 @@ fn dis_2_2_two_users_with_the_same_permissions_have_the_same_catalog() {
     let model = two_metrics(Readers::Analyst);
     let answers_to = |subject: &str, role: &str| {
         // Each user asks a replica of their own, so that nothing kept is shared.
-        let (_, components) = common::over_models(Arc::new(NoVersions));
+        let (_, components) = discover_support::over_models(Arc::new(NoVersions));
         let given = given_to(&components, &model, 'a', &identity(subject, role));
         answers(&given, &model, 1)
     };
@@ -256,7 +256,7 @@ fn dis_2_2_two_users_with_the_same_permissions_have_the_same_catalog() {
 // Covers: behavior/discover/values-and-freshness.md#7
 #[test]
 fn dis_8_4_a_metric_the_user_lost_and_one_that_is_gone_are_the_same_news() {
-    let (_, components) = common::over_models(Arc::new(NoVersions));
+    let (_, components) = discover_support::over_models(Arc::new(NoVersions));
     let before = given(&components, &two_metrics(Readers::Everyone), 'a', "analyst");
     let lost = given(&components, &two_metrics(Readers::Keeper), 'b', "analyst");
     let mut without = two_metrics(Readers::Everyone);
@@ -287,7 +287,7 @@ fn a_metric_unlike_the_others(readers: Readers) -> TestModel {
 // Covers: behavior/discover/catalog.md#2
 #[test]
 fn dis_1_2_the_exact_name_of_a_hidden_metric_finds_nothing() {
-    let (_, components) = common::over_models(Arc::new(NoVersions));
+    let (_, components) = discover_support::over_models(Arc::new(NoVersions));
     let model = a_metric_unlike_the_others(Readers::Keeper);
     let keeper = given(&components, &model, 'a', "keeper");
     assert_eq!(keeper.found("METRIC777Z"), ["METRIC777Z"]);
@@ -300,7 +300,7 @@ fn dis_1_2_the_exact_name_of_a_hidden_metric_finds_nothing() {
 // Covers: behavior/discover/catalog.md#3
 #[test]
 fn dis_1_2_a_typo_close_to_a_hidden_name_finds_nothing() {
-    let (_, components) = common::over_models(Arc::new(NoVersions));
+    let (_, components) = discover_support::over_models(Arc::new(NoVersions));
     let model = a_metric_unlike_the_others(Readers::Keeper);
     let keeper = given(&components, &model, 'a', "keeper");
     assert_eq!(keeper.found("METRIC77Z"), ["METRIC777Z"]);
@@ -318,7 +318,7 @@ proptest! {
         keeper in any::<bool>(),
     ) {
         let role = if keeper { "keeper" } else { "analyst" };
-        let (_, components) = common::over_models(Arc::new(NoVersions));
+        let (_, components) = discover_support::over_models(Arc::new(NoVersions));
         let given = given(&components, &model, 'a', role);
         let description = String::from_utf8(given.description.document.bytes().to_vec()).unwrap();
         let hidden: Vec<String> = model
@@ -356,7 +356,7 @@ proptest! {
         place in 0_usize..64,
     ) {
         let role = if keeper { "keeper" } else { "analyst" };
-        let (_, components) = common::over_models(Arc::new(NoVersions));
+        let (_, components) = discover_support::over_models(Arc::new(NoVersions));
         let more = model.with_hidden(role, place);
         let before = given(&components, &model, 'a', role);
         let after = given(&components, &more, 'b', role);

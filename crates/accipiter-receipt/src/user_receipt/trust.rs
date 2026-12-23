@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use accipiter_contracts::canonical::to_canonical_json;
 use accipiter_contracts::documents::receipt::{Confidence, Notice};
 use accipiter_contracts::{NonEmptyText, Nullable, Sha256Reference, Timestamp};
-use accipiter_ports::{TableHealth, TableVersion, UtcTimestamp};
+use accipiter_ports::{TableHealth, TableVersion, UtcTimestamp, fresh_seconds};
 use aws_lc_rs::digest::{SHA256, digest};
 use serde_json::{Map, Value};
 
@@ -154,26 +154,6 @@ fn is_stale(table: &TableRead, delivered_at: UtcTimestamp) -> bool {
     };
     let age = delivered_at.unix_nanoseconds() - data_as_of.unix_nanoseconds();
     age > i128::from(target) * NANOSECONDS_PER_SECOND
-}
-
-/// The seconds of `fresh` in the grammar of Mergus (MG-REQ-0366.5): a positive integer in ASCII
-/// decimal digits, without sign or leading zero, then exactly one unit, `m`, `h` or `d`; `None`
-/// outside the grammar or above 2^63 − 1 seconds.
-fn fresh_seconds(fresh: &str) -> Option<i64> {
-    let (digits, unit) = fresh.split_at_checked(fresh.len().checked_sub(1)?)?;
-    let unit: i64 = match unit {
-        "m" => 60,
-        "h" => 3_600,
-        "d" => 86_400,
-        _ => return None,
-    };
-    let well_formed = !digits.is_empty()
-        && !digits.starts_with('0')
-        && digits.bytes().all(|byte| byte.is_ascii_digit());
-    if !well_formed {
-        return None;
-    }
-    digits.parse::<i64>().ok()?.checked_mul(unit)
 }
 
 #[cfg(test)]

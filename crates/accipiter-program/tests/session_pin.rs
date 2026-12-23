@@ -15,7 +15,7 @@
 //! worker binary, the test prints one skip line, or fails when `CI` is set.
 
 #![cfg(test)]
-
+mod discover_support;
 mod session_pin_support;
 
 #[path = "session_pin_support/summary.rs"]
@@ -424,12 +424,12 @@ fn query_path(
         development: None,
     });
     let owner = OwnerDigestKey::new(&[0x4f; 32]);
-    let (compiler, discover) = session_pin_support::over_models(Arc::clone(&registry) as _);
+    let (compiler, discover) = discover_support::over_models(Arc::clone(&registry) as _);
     QueryPath::new(
         Arc::new(identity_stage),
         DataComponents {
             clock: Arc::new(SystemClock::new()),
-            limits: Arc::new(limits()),
+            limits: Arc::new(limits((60, 2))),
             models: Arc::clone(&registry) as _,
             regeneration: regeneration(places, Arc::clone(&registry) as _, adoptions),
             registry,

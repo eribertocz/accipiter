@@ -1,7 +1,7 @@
 //! The data and the publication of the isolation model, created by the test as the consistency
 //! suite creates them (TST-2.8a): a local `DuckLake` catalog that holds the data of
 //! `conformance/fixtures/data/isolation/`, the catalog documents of that data, and the manifest
-//! derived from the Mergus example `with_pii.json`, whose two tables it replaces with the two
+//! derived from the Mergus example `with_pii.json`, whose tables it replaces with the
 //! `DuckLake` tables of the test (TST-3.5). Nothing of the publication is committed.
 
 use std::collections::BTreeMap;
@@ -9,7 +9,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use accipiter_executor_duckdb::fixtures::write_ducklake;
-use accipiter_ports::{Clock, ManifestId, ObjectKey, ReadOnlyStore, StoreError, SystemClock};
+use accipiter_ports::{
+    Clock, ManifestId, ObjectKey, ReadOnlyStore, StoreError, SystemClock, UtcTimestamp,
+};
 use accipiter_session::{AdoptionList, MergusEnvironment, Publications, read_manifest};
 use accipiter_storage::places::Place;
 use serde_json::{Value, json};
@@ -26,33 +28,67 @@ pub const ENVIRONMENT: &str = "prod";
 /// The publication of the test.
 pub const MANIFEST: &str = "3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c";
 
-/// The two tables of the publication: the logical name, the relation and its columns, each with
-/// its logical type and its physical type. They keep the names of the first two tables of the
-/// Mergus example.
-const TABLES: [Table; 2] = [
-    (
-        "orders",
-        "gold.orders",
-        &[
-            ("order_id", "INTEGER"),
-            ("region", "VARCHAR"),
-            ("amount", "INTEGER"),
-        ],
-    ),
-    (
-        "stock",
-        "public.stock",
-        &[("item_id", "INTEGER"), ("quantity", "INTEGER")],
-    ),
-];
+/// The model, the data and the published tables of a replica.
+#[derive(Clone, Copy)]
+pub struct Fixture {
+    /// The directory of the model and of the data under `conformance/fixtures/`.
+    pub name: &'static str,
+    /// The relations of the model.
+    pub relations: &'static [Relation],
+    /// The requests one user can make a minute and at the same time.
+    pub requests: (u64, u64),
+}
 
-/// A table of the publication: its logical name, its relation and its columns, each with its
-/// name and its physical type.
-type Table = (
-    &'static str,
-    &'static str,
-    &'static [(&'static str, &'static str)],
-);
+/// A relation of the model and what the publication says of its table.
+#[derive(Clone, Copy)]
+pub struct Relation {
+    /// The logical name of the table, one of the Mergus example in the isolation fixture.
+    pub name: &'static str,
+    /// The relation: its schema and its table.
+    pub source: &'static str,
+    /// Each column with its name and its physical type.
+    pub columns: &'static [(&'static str, &'static str)],
+    /// How the table is published.
+    pub published: Published,
+}
+
+/// How the manifest publishes a table.
+#[derive(Clone, Copy)]
+pub enum Published {
+    /// Pinned to the snapshot, without freshness.
+    Pinned,
+    /// Pinned, with data of this many hours ago and this target.
+    Fresh(i64, &'static str),
+    /// Live: without a version.
+    Live,
+    /// Not in the manifest.
+    Absent,
+}
+
+/// The fixture of the isolation tests. Its tables keep the names of the first two of the Mergus
+/// example.
+pub const ISOLATION: Fixture = Fixture {
+    name: "isolation",
+    relations: &[
+        Relation {
+            name: "orders",
+            source: "gold.orders",
+            columns: &[
+                ("order_id", "INTEGER"),
+                ("region", "VARCHAR"),
+                ("amount", "INTEGER"),
+            ],
+            published: Published::Pinned,
+        },
+        Relation {
+            name: "stock",
+            source: "public.stock",
+            columns: &[("item_id", "INTEGER"), ("quantity", "INTEGER")],
+            published: Published::Pinned,
+        },
+    ],
+    requests: (60, 2),
+};
 
 /// The Mergus catalog of the test, in memory: what Mergus publishes, read only by Accipiter.
 #[derive(Clone, Default)]
@@ -105,18 +141,20 @@ fn logical_type(physical: &str) -> Value {
 }
 
 /// The catalog schema of the data of the test (Menura `catalog_schema`).
-fn catalog_schema() -> Vec<u8> {
-    let relations: Vec<Value> = TABLES
+pub fn catalog_schema(fixture: &Fixture) -> Vec<u8> {
+    let relations: Vec<Value> = fixture
+        .relations
         .iter()
-        .map(|(_, source, columns)| {
-            let columns: Vec<Value> = columns
+        .map(|relation| {
+            let columns: Vec<Value> = relation
+                .columns
                 .iter()
                 .map(|(name, physical)| {
                     json!({"name": name, "logical_type": logical_type(physical),
                            "physical_type": physical, "nullable": false})
                 })
                 .collect();
-            json!({"source": source, "columns": columns})
+            json!({"source": relation.source, "columns": columns})
         })
         .collect();
     serde_json::to_vec(&json!({
@@ -130,11 +168,12 @@ fn catalog_schema() -> Vec<u8> {
 
 /// The catalog state of the data at `snapshot`, one version per relation (Menura
 /// `catalog_state`), so that the version guarantee of the plan holds (EXD-4.6).
-fn catalog_state(snapshot: u64) -> Vec<u8> {
-    let relations: Vec<Value> = TABLES
+pub fn catalog_state(fixture: &Fixture, snapshot: u64) -> Vec<u8> {
+    let relations: Vec<Value> = fixture
+        .relations
         .iter()
-        .map(|(_, source, _)| {
-            json!({"source": source, "row_count_estimate": 3,
+        .map(|relation| {
+            json!({"source": relation.source, "row_count_estimate": 3,
                    "version": {"origin": DATA_SOURCE, "snapshot": snapshot.to_string()}})
         })
         .collect();
@@ -147,24 +186,50 @@ fn catalog_state(snapshot: u64) -> Vec<u8> {
     .unwrap()
 }
 
-/// The manifest derived from the Mergus example `example`, over the two tables of `lake` at
+/// The table of the manifest for `relation`, whose file is that of `location` at `snapshot`;
+/// `None` when it is not published.
+fn table(relation: &Relation, location: &str, snapshot: &str) -> Option<Value> {
+    let (live, freshness) = match relation.published {
+        Published::Pinned => (false, json!({})),
+        Published::Fresh(hours, fresh) => {
+            let ago = i128::from(hours) * 3_600_000_000_000;
+            let now = SystemClock::new().now_utc().unix_nanoseconds();
+            let data_as_of = UtcTimestamp::from_unix_nanoseconds(now - ago);
+            (
+                false,
+                json!({"data_as_of": data_as_of.rfc3339_microseconds(), "fresh": fresh}),
+            )
+        }
+        Published::Live => (true, json!({})),
+        Published::Absent => return None,
+    };
+    let mut table = json!({
+        "name": relation.name, "physical": relation.source, "level": "A",
+        "engine": "ducklake", "location": location, "encrypted": false,
+        "live": live, "freshness": freshness,
+        "quality": {"status": "passed", "passed": 0, "warned": 0, "failed": 0},
+        "health": {"status": "healthy"}
+    });
+    if live {
+        table["pin"] = json!({"kind": "live"});
+    } else {
+        table["data_version"] = json!(snapshot);
+        table["data_token"] = json!(snapshot);
+        table["pin"] = json!({"kind": "ducklake_snapshot", "snapshot_id": snapshot});
+    }
+    Some(table)
+}
+
+/// The manifest derived from the Mergus example `example`, over the tables of `lake` at
 /// `snapshot`.
-fn manifest(example: &[u8], lake: &Lake, snapshot: u64) -> Value {
+fn manifest(example: &[u8], fixture: &Fixture, lake: &Lake, snapshot: u64) -> Value {
     let mut manifest: Value = serde_json::from_slice(example).unwrap();
     let snapshot = snapshot.to_string();
     let location = lake.location();
-    let tables: Vec<Value> = TABLES
+    let tables: Vec<Value> = fixture
+        .relations
         .iter()
-        .map(|(name, physical, _)| {
-            json!({
-                "name": name, "physical": physical, "level": "A",
-                "engine": "ducklake", "location": location, "encrypted": false,
-                "data_version": snapshot, "data_token": snapshot, "live": false,
-                "freshness": {}, "pin": {"kind": "ducklake_snapshot", "snapshot_id": snapshot},
-                "quality": {"status": "passed", "passed": 0, "warned": 0, "failed": 0},
-                "health": {"status": "healthy"}
-            })
-        })
+        .filter_map(|relation| table(relation, &location, &snapshot))
         .collect();
     manifest["manifest_id"] = json!(MANIFEST);
     manifest["state_document_id"]["snapshot"] = json!(format!("state-{snapshot}"));
@@ -180,6 +245,7 @@ fn manifest(example: &[u8], lake: &Lake, snapshot: u64) -> Value {
 pub fn publish_and_adopt(
     root: &Path,
     durable: &'static Place,
+    fixture: &Fixture,
     data: &str,
     example: &[u8],
 ) -> (Arc<Adoptions>, Arc<Publications>) {
@@ -191,12 +257,12 @@ pub fn publish_and_adopt(
     };
     let snapshot = lake.commit(&format!("USE lake;\n{data}\nUSE memory;"));
     let catalog = MemoryCatalog::default();
-    catalog.put("ducklake%3Aprod/schema/42.json", catalog_schema());
+    catalog.put("ducklake%3Aprod/schema/42.json", catalog_schema(fixture));
     catalog.put(
         &format!("ducklake%3Aprod/state/state-{snapshot}.json"),
-        catalog_state(snapshot),
+        catalog_state(fixture, snapshot),
     );
-    let manifest = manifest(example, &lake, snapshot);
+    let manifest = manifest(example, fixture, &lake, snapshot);
     catalog.put(
         &format!("manifests/{MANIFEST}.json"),
         serde_json::to_vec(&manifest).unwrap(),

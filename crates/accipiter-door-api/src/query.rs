@@ -49,7 +49,9 @@ pub(crate) struct QueryCall<'a> {
 /// that fails.
 pub(crate) async fn answer(call: &QueryCall<'_>) -> Response {
     let request_id = call.received.request_id;
-    let checked = call.path.read_request(call.received, || read(call));
+    let checked = call
+        .path
+        .read_request(call.received, || read_request(call.headers, call.body));
     let request = match checked {
         Ok(request) => request,
         Err(rejection) => {
@@ -79,6 +81,7 @@ pub(crate) async fn answer(call: &QueryCall<'_>) -> Response {
                 path: Arc::clone(call.path),
                 identity: call.identity.clone(),
                 format,
+                values_limit: None,
             };
             deliver(delivered, stream).await
         }
@@ -86,16 +89,19 @@ pub(crate) async fn answer(call: &QueryCall<'_>) -> Response {
     }
 }
 
-/// Stage 1 of `call`: a repeated `Accipiter-Session` (API-2.3a), then the body (REC-2.3), and a
+/// Stage 1 of a request with `headers` and `body`: a repeated `Accipiter-Session` (API-2.3a), then the body (REC-2.3), and a
 /// ticket in the header and in the body (API-2.3a). A ticket in the header alone is the
 /// `session` of the request (API-2.3).
-fn read(call: &QueryCall<'_>) -> Result<Request, Rejection> {
-    let ticket = header_ticket(call.headers)?;
-    let RequestBody::Read(bytes) = call.body else {
+pub(crate) fn read_request(
+    headers: &HeaderMap,
+    body: RequestBody<'_>,
+) -> Result<Request, Rejection> {
+    let ticket = header_ticket(headers)?;
+    let RequestBody::Read(bytes) = body else {
         return Err(Rejection::TooLarge);
     };
     let checked = check_request(bytes, RequestSizeLimit::DEFAULT);
-    if !call.headers.contains_key(ACCIPITER_SESSION) {
+    if !headers.contains_key(ACCIPITER_SESSION) {
         return checked;
     }
     let mut request = in_two_places(bytes, checked)?;

@@ -1,5 +1,8 @@
 """Unit tests of the version check of the contract schemas (CON-1.4, CON-1.5)."""
 import copy
+import json
+import pathlib
+import tempfile
 import unittest
 
 import check_contract_versions
@@ -156,9 +159,18 @@ class ContractVersionTests(unittest.TestCase):
         """The names of the list are schemas of this repository."""
         not_served = check_contract_versions.read_not_served(REPOSITORY_ROOT)
         schemas = REPOSITORY_ROOT / check_contract_versions.SCHEMAS
-        self.assertTrue(not_served)
         for name in not_served:
             self.assertTrue((schemas / f"{name}.schema.json").exists(), name)
+
+    def con_1_5_the_shared_list_is_read_without_the_owner_of_its_names(self):
+        """The names of the list are those of the schemas, whatever contracts it holds."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            lists = root / check_contract_versions.AHEAD
+            lists.parent.mkdir(parents=True)
+            document = {"not_served": {"accipiter.job": "0.11.0"}, "one_minor_ahead": {}}
+            lists.write_text(json.dumps(document), encoding="utf-8")
+            self.assertEqual(check_contract_versions.read_not_served(root), {"job"})
 
     def con_1_5_real_schemas_pass_against_head(self):
         """The schemas of this repository, compared with themselves, pass."""

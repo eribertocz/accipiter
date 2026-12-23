@@ -1,0 +1,78 @@
+version: "0.1.1"
+semantic_model:
+  - name: discover
+    description: 'The model of the discover tests: the places take the row policy of areas, a dataset the readers do not see; readings has 5 000 values; a live table and one that is not published back the last two'
+    custom_extensions:
+      - vendor_name: COMMON
+        data: '{"namespace": "menura", "version": 1, "security_context": {"roles": ["analyst", "keeper"], "attributes": [{"name": "region", "type": "text"}]}}'
+    datasets:
+      - name: areas
+        source: gold.areas
+        primary_key: [area_id]
+        fields:
+          - name: area_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'area_id'}]}
+          - name: region
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'region'}]}
+        custom_extensions:
+          - vendor_name: COMMON
+            data: '{"namespace": "menura", "version": 1, "access": {"mode": "roles", "roles": ["keeper"]}, "row_access": [{"name": "own_region", "condition": "region = USER_ATTRIBUTE(''region'')", "roles": ["analyst"], "exempt_roles": ["keeper"]}]}'
+      - name: places
+        source: gold.places
+        primary_key: [place_id]
+        fields:
+          - name: place_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'place_id'}]}
+          - name: area_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'area_id'}]}
+          - name: zone
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'zone'}]}
+          - name: city
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'city'}]}
+          - name: '"segment"'
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'segment_lower'}]}
+          - name: 'SEGMENT'
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'segment_upper'}]}
+          - name: '"Seg Ment"'
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'segment_spaced'}]}
+        custom_extensions:
+          - vendor_name: COMMON
+            data: '{"namespace": "menura", "version": 1, "access": {"mode": "roles", "roles": ["analyst"]}}'
+      - name: readings
+        source: gold.readings
+        primary_key: [reading_id]
+        fields:
+          - name: reading_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'reading_id'}]}
+          - name: code
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'code'}]}
+        custom_extensions:
+          - vendor_name: COMMON
+            data: '{"namespace": "menura", "version": 1, "access": {"mode": "roles", "roles": ["analyst"]}}'
+      - name: visits
+        source: public.visits
+        primary_key: [visit_id]
+        fields:
+          - name: visit_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'visit_id'}]}
+        custom_extensions:
+          - vendor_name: COMMON
+            data: '{"namespace": "menura", "version": 1, "access": {"mode": "roles", "roles": ["analyst"]}}'
+      - name: orphans
+        source: public.orphans
+        primary_key: [orphan_id]
+        fields:
+          - name: orphan_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'orphan_id'}]}
+        custom_extensions:
+          - vendor_name: COMMON
+            data: '{"namespace": "menura", "version": 1, "access": {"mode": "roles", "roles": ["analyst"]}}'
+    relationships:
+      - name: places_areas
+        from: places
+        to: areas
+        from_columns: [area_id]
+        to_columns: [area_id]
+    metrics:
+      - name: place_count
+        expression: {dialects: [{dialect: ANSI_SQL, expression: 'COUNT(places.place_id)'}]}

@@ -6,7 +6,7 @@
 //!
 //! - `requests/<request_id>/status/<n>`: the `n`-th status of the request, `n` in 20 decimal
 //!   digits from 0, so that the last in key order is the current one. Each holds the digest of
-//!   the owner, never the identity in clear, written in the unkeyed form and read in both forms
+//!   the owner, never the identity in clear, written in the keyed form and read in both forms
 //!   (OPS-2.14 to OPS-2.14c). Only the replica that runs the request writes them.
 //! - `requests/<request_id>/cancel`: its cancellation mark; the first mark is kept.
 //!
@@ -21,7 +21,7 @@ use accipiter_ports::{
     Ownership, PortFuture, RequestOwner, RequestStatus, RequestStatuses, StoreError,
 };
 
-use crate::owner_digest::{OwnerDigestKey, is_owner_digest, unkeyed};
+use crate::owner_digest::{OwnerDigestKey, is_owner_digest};
 
 /// The prefix of the keys of every request.
 const PREFIX: &str = "requests";
@@ -34,8 +34,8 @@ pub struct DurableRequestStatuses<S> {
 }
 
 impl<S: ObjectStore> DurableRequestStatuses<S> {
-    /// The statuses kept in `store`, the durable place (OPS-2), whose owners are read with the
-    /// owner digest key `owner_key` (OPS-2.14b).
+    /// The statuses kept in `store`, the durable place (OPS-2), whose owners are written and
+    /// read with the owner digest key `owner_key` (OPS-2.14b, OPS-2.14c).
     pub const fn new(store: S, owner_key: OwnerDigestKey) -> Self {
         Self { store, owner_key }
     }
@@ -48,7 +48,7 @@ impl<S: ObjectStore> DurableRequestStatuses<S> {
         let written = self.statuses(status.request_id).await?;
         let next = u64::try_from(written.len()).map_err(|_| StoreError::Unavailable)?;
         let key = key(status.request_id, &format!("status/{next:020}"))?;
-        let digest = unkeyed(&owner.issuer_id, &owner.subject);
+        let digest = self.owner_key.keyed(&owner.issuer_id, &owner.subject);
         let bytes = format::status_bytes(&digest, status)?;
         match self.store.create(&key, bytes).await? {
             ConditionalWrite::Written(_) => Ok(()),

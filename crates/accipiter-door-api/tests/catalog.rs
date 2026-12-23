@@ -108,7 +108,7 @@ fn dis_2_4a_the_parameters_reach_the_catalog() {
         "/v1/catalog?view=list&limit=7&cursor=next",
         &[],
     ));
-    let (languages, page) = door.data.catalogs.asked().remove(0);
+    let (languages, page) = door.data.discover.catalogs.asked().remove(0);
     let page = page.unwrap();
     assert_eq!(languages, None);
     assert_eq!(page.view, accipiter_core::CatalogView::List);
@@ -195,7 +195,7 @@ fn dis_3_1b_an_invalid_body_answers_the_place_of_what_is_wrong() {
         let expected = ("ACC_DIS_REQUEST_INVALID".to_owned(), json!(location));
         assert_eq!(refusal(&reply), expected, "{path} {body}");
     }
-    assert_eq!(door.data.catalogs.asked(), []);
+    assert_eq!(door.data.discover.catalogs.asked(), []);
     assert!(ends(&door).iter().all(|end| end.model.is_none()));
 }
 
@@ -306,7 +306,7 @@ fn dis_1_6_every_function_requires_the_scope_of_discover() {
         assert_eq!(reply.status, StatusCode::FORBIDDEN, "{path}");
         assert_eq!(reply.code(), "ACC_IDN_SCOPE_INSUFFICIENT", "{path}");
     }
-    assert_eq!(door.data.catalogs.asked(), []);
+    assert_eq!(door.data.discover.catalogs.asked(), []);
 }
 
 #[test]

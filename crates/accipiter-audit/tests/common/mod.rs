@@ -414,6 +414,7 @@ pub fn context(number: u16) -> RequestContext {
         lane: Some(Lane::Screen),
         identity: Some(RecordedIdentity::from(&identity())),
         session_id: None,
+        action: None,
     }
 }
 

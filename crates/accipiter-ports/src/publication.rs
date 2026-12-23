@@ -21,7 +21,7 @@ pub use catalog::CatalogDocuments;
 pub use listed::{AdoptedPublications, AdoptionEntry, AdoptionLookupError, ListedPublication};
 pub use manifest::{
     PinKind, PublicationManifest, PublishedCatalog, PublishedTable, TableHealth, TablePin,
-    TableVersion,
+    TableVersion, fresh_seconds,
 };
 pub use manifest_id::ManifestId;
 pub use personal::PersonalColumns;

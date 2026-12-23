@@ -31,7 +31,7 @@ use accipiter_executor_duckdb::{
 };
 use accipiter_identity::ComparedIssuers;
 use accipiter_limits::{LaneLimits, Limits};
-use accipiter_ports::{ModelVersions, TimeZoneNames, TimeZonesUnavailable};
+use accipiter_ports::{TimeZoneNames, TimeZonesUnavailable};
 use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner, record_revocations};
 use accipiter_semantic::{DurableModelRegistry, SecondApprover};
 use accipiter_session::Publications;
@@ -43,7 +43,7 @@ use accipiter_storage::requests::DurableRequestStatuses;
 use accipiter_storage::secrets::SecretReader;
 use accipiter_storage::{OwnerDigestKey, PlatformDirectoryCheck, StoreReadiness};
 
-use super::discover::over_models;
+use super::installation::{DiscoverInputs, discovered};
 use super::issuers::{ClaimTime, record_issuer_changes};
 use super::keys::{RECEIPT_SIGNING_KEY, ReadKeys};
 use super::publication::{AdoptionServices, AdoptionSource, Catalog, adopt};
@@ -95,6 +95,8 @@ pub struct DataInputs<'a> {
     pub sessions: SessionInputs,
     /// The compared fields of the declared issuers, whose changes are recorded (AUD-3.6).
     pub issuers: ComparedIssuers,
+    /// What the discover functions take from the configuration (DIS-1.9, DIS-7.1).
+    pub discover: DiscoverInputs,
 }
 
 /// Opens the places of `startup`, kept for as long as the program runs (OPS-1.2): the check that
@@ -148,43 +150,35 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
     let catalog = adopt_from(&mut inputs, adoption_services(&registry, &audit, &clock)).await;
     let ((receipts, keys, sealer, owner_key), (audit_reader, history)) =
         audit_tasks(&inputs, &audit).await?;
-    let time_zones = time_zones(&inputs, &clock).await;
     let (executor, pool) = executors(&inputs, &clock)?;
-    let sources = SessionSources {
-        places: inputs.places,
-        secrets: inputs.secrets,
-        keys,
-        publications: Arc::clone(&inputs.publications),
-        catalog,
-        models: Arc::clone(&registry) as Arc<dyn ActiveModels>,
-        versions: Arc::clone(&registry) as Arc<dyn ModelVersions>,
-        time_zones,
-        clock: Arc::clone(&clock),
-    };
+    let sources = SessionSources::of(&inputs, keys, catalog, &registry, &clock).await;
+    let regeneration = super::audit::regeneration(&inputs, catalog, &registry, history);
     let usage = start_usage(inputs.places, &clock, &audit);
-    let (compiler, discover) = over_models(registry.clone(), usage.clone());
+    let (compiler, discover) = discovered(&inputs, &registry, usage.clone());
+    let sessions = session_service(inputs.sessions, sources).await?;
+    let components = DataComponents {
+        clock: Arc::clone(&clock),
+        limits: Arc::new(Limits::new(inputs.limits, Arc::clone(&clock))),
+        models: Arc::clone(&registry) as Arc<dyn ActiveModels>,
+        registry,
+        publication: Arc::clone(&inputs.publications) as Arc<dyn CurrentPublication>,
+        compiler,
+        discover,
+        executors: offered(executor.as_ref()),
+        receipts,
+        kept_receipts: Arc::new(DurableReceipts::new(durable, owner_key.clone())),
+        statuses: Arc::new(DurableRequestStatuses::new(durable, owner_key)),
+        sessions,
+        business_time_zone: inputs.startup.business_time_zone.clone(),
+        audit_retention_days: inputs.startup.audit_retention_days,
+        readiness: readiness(Arc::clone(&audit) as _, durable, pool),
+        audit_reader,
+        regeneration,
+        usage: usage.clone(),
+        audit,
+    };
     Ok(DataPath {
-        components: DataComponents {
-            clock: Arc::clone(&clock),
-            limits: Arc::new(Limits::new(inputs.limits, Arc::clone(&clock))),
-            models: Arc::clone(&registry) as Arc<dyn ActiveModels>,
-            regeneration: super::audit::regeneration(&inputs, catalog, &registry, history),
-            registry,
-            publication: Arc::clone(&inputs.publications) as Arc<dyn CurrentPublication>,
-            compiler,
-            discover,
-            executors: offered(executor.as_ref()),
-            receipts,
-            kept_receipts: Arc::new(DurableReceipts::new(durable, owner_key.clone())),
-            statuses: Arc::new(DurableRequestStatuses::new(durable, owner_key)),
-            sessions: session_service(inputs.sessions, sources).await?,
-            business_time_zone: inputs.startup.business_time_zone.clone(),
-            audit_retention_days: inputs.startup.audit_retention_days,
-            readiness: readiness(Arc::clone(&audit) as _, durable, pool),
-            audit_reader,
-            usage: Arc::clone(&usage) as _,
-            audit,
-        },
+        components,
         workers: executor,
         sealer,
         usage,

@@ -1,7 +1,8 @@
 //! The constraints of identity, of the API door, of the telemetry endpoint, of the limits, of
 //! the executor, of the Mergus catalog and of forwarding the audit log, and the settings they
 //! build (IDN-2, IDN-9.5, IDN-11.2, IDN-12.3, IDN-12.4, API-1.4, API-2.2, API-2.6, ADM-2.12,
-//! LIM-1.1, OPS-4.1, OPS-5.1, EXD-1.6, SES-6.2, AUD-8.7).
+//! LIM-1.1, OPS-4.1, OPS-5.1, EXD-1.6, SES-6.2, AUD-8.7,
+//! DIS-1.9).
 
 use std::path::PathBuf;
 
@@ -9,9 +10,11 @@ use accipiter_door_api::ResourceMetadata;
 use accipiter_executor_duckdb::ExecutorSettings;
 use accipiter_identity::{Environment, IdentitySettings, RawIdentitySection};
 use accipiter_limits::LaneLimits;
+use accipiter_ports::DiscoverSettings;
 use toml::{Table, Value};
 
 use super::audit_forward;
+use super::discover::discover;
 use super::door::{DoorDeclaration, door, door_error};
 use super::form::{development_mode, table_at};
 use super::limits::lane_limits;
@@ -51,6 +54,8 @@ pub struct Configuration {
     pub startup: StartupSettings,
     /// The settings of sessions (SES-2.9, SES-3, OPS-3.3).
     pub sessions: SessionConfiguration,
+    /// The limits of the discover functions (DIS-1.9).
+    pub discover: DiscoverSettings,
 }
 
 /// Builds the settings of a merged configuration whose form is valid.
@@ -70,6 +75,7 @@ pub fn build(table: &Table) -> Result<Configuration, Vec<Found>> {
     let limits = lane_limits(table, &mut found);
     let executor: Option<ExecutorSettings> = super::executor::executor(table, &mut found);
     let sessions = sessions(table, &mut found);
+    let discover = discover(table, &mut found);
     if mergus.is_none() {
         // A missing key the form check reports, when the settings are built without it.
         form_findings(table, &mut found);
@@ -104,6 +110,7 @@ pub fn build(table: &Table) -> Result<Configuration, Vec<Found>> {
             executor,
             startup,
             sessions,
+            discover,
         }),
         _ => Err(found),
     }

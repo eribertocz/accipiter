@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use accipiter_contracts::discover::DiscoverRejection;
+use accipiter_ports::DiscoverSettings;
 
 use super::folding::{folded, words};
 
@@ -21,13 +22,22 @@ pub struct SearchLimits {
     pub page: usize,
 }
 
+impl SearchLimits {
+    /// The limits that `settings` configures (DIS-1.9), and the ten words of every search.
+    #[must_use]
+    pub fn of(settings: &DiscoverSettings) -> Self {
+        let size = |setting| usize::try_from(setting).unwrap_or(usize::MAX);
+        Self {
+            characters: size(settings.search_max_chars),
+            words: 10,
+            page: size(settings.search_page_size),
+        }
+    }
+}
+
 impl Default for SearchLimits {
     fn default() -> Self {
-        Self {
-            characters: 200,
-            words: 10,
-            page: 50,
-        }
+        Self::of(&DiscoverSettings::default())
     }
 }
 

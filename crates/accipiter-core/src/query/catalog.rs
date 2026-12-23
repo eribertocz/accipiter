@@ -16,22 +16,15 @@ use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_contracts::failure::AccipiterError;
 use accipiter_contracts::{NonEmptyText, Nullable, RequestId, SessionTicket};
 use accipiter_ports::{
-    CatalogKey, CatalogPage, CatalogPageRequest, CatalogRefusal, Catalogs, CompileFailure,
-    DescribeAnswer, DescribeFailure, DescribeRequest, DescribedModel, Identity, ModelDescriber,
-    ModelDescription, ModelVersion, UserCatalog,
+    CatalogKey, CatalogPage, CatalogPageRequest, CatalogRefusal, CompileFailure, DescribeAnswer,
+    DescribeFailure, DescribeRequest, DescribedModel, Identity, ModelDescription, ModelVersion,
+    UserCatalog,
 };
 use serde_json::{Map, Value};
 
+use super::description::{describe, description_failure};
 use super::discover::{DiscoverChecked, DiscoverPin, DiscoverReceived};
 use super::{QueryPath, failures};
-
-/// The components of the discover functions, and only of them.
-pub struct DiscoverComponents {
-    /// What one identity may ask of a model (DIS-1.1).
-    pub describer: Arc<dyn ModelDescriber>,
-    /// The catalogs made of it (DIS-2.5).
-    pub catalogs: Arc<dyn Catalogs>,
-}
 
 /// A function over the catalog of a user, with what its request asks.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -163,41 +156,23 @@ impl QueryPath {
         if let Some(kept) = catalogs.kept(&key) {
             return Ok(kept);
         }
-        let model = DescribedModel::Read(pin.active()?);
-        let description = self.described(model, pin, identity, request_id).await?;
+        let description = self.described(pin, identity, request_id).await?;
         catalogs
             .keep(&key, &description)
             .ok_or_else(|| internal(request_id))
     }
 
-    /// What `identity` may ask of the pinned `model`, which every function needs.
+    /// What `identity` may ask of the model of `pin`, over its publication.
     async fn described(
         &self,
-        model: DescribedModel<'_>,
         pin: &DiscoverPin,
         identity: &Identity,
         request_id: RequestId,
     ) -> Answered<ModelDescription> {
-        match self.describe(model, pin, identity).await? {
-            Ok(DescribeAnswer::Described(description)) => Ok(description),
-            Ok(DescribeAnswer::Unreadable) => Err(internal(request_id)),
-            Err(failure) => Err(described_failure(&failure, request_id)),
-        }
-    }
-
-    /// The answer of the describer over the catalog schema of the pinned publication.
-    async fn describe(
-        &self,
-        model: DescribedModel<'_>,
-        pin: &DiscoverPin,
-        identity: &Identity,
-    ) -> Answered<Result<DescribeAnswer, DescribeFailure>> {
-        let request = DescribeRequest {
-            model,
-            catalog: pin.adopted()?.catalog(),
-            identity,
-        };
-        Ok(self.components.discover.describer.describe(request).await)
+        let (model, catalog) = (pin.active()?, pin.adopted()?.catalog());
+        describe(&self.components, identity, model, catalog, request_id)
+            .await
+            .map_err(|refusal| refusal.document)
     }
 
     /// The news from the previous active model to the one of `pin`, both read against the same
@@ -208,8 +183,7 @@ impl QueryPath {
         identity: &Identity,
         request_id: RequestId,
     ) -> Answered<ChangesAnswer> {
-        let model = DescribedModel::Read(pin.active()?);
-        let current = self.described(model, pin, identity, request_id).await?;
+        let current = self.described(pin, identity, request_id).await?;
         let model = version_text(pin.active()?.version(), request_id)?;
         let Some((version, previous)) = self.previous(pin, identity, request_id).await? else {
             return Ok(ChangesAnswer {
@@ -239,14 +213,16 @@ impl QueryPath {
         let Some(version) = pin.active()?.previous() else {
             return Ok(None);
         };
-        match self
-            .describe(DescribedModel::Stored(version), pin, identity)
-            .await?
-        {
+        let request = DescribeRequest {
+            model: DescribedModel::Stored(version),
+            catalog: pin.adopted()?.catalog(),
+            identity,
+        };
+        match self.components.discover.describer.describe(request).await {
             Ok(DescribeAnswer::Described(description)) => Ok(Some((version, description))),
             Ok(DescribeAnswer::Unreadable)
             | Err(DescribeFailure::Compiler(CompileFailure::Rejected { .. })) => Ok(None),
-            Err(failure) => Err(described_failure(&failure, request_id)),
+            Err(failure) => Err(description_failure(failure, request_id).document),
         }
     }
 }
@@ -258,19 +234,6 @@ pub(super) fn rejected(rejection: &DiscoverRejection, request_id: RequestId) -> 
 
 pub(super) fn internal(request_id: RequestId) -> Box<ErrorDocument> {
     Box::new(failures::code(ErrorCode::Internal, request_id))
-}
-
-/// A context the compiler does not admit answers what a query gets (DIS-1.8).
-fn described_failure(failure: &DescribeFailure, request_id: RequestId) -> Box<ErrorDocument> {
-    Box::new(match failure {
-        DescribeFailure::Compiler(CompileFailure::Rejected { diagnostics, .. }) => {
-            failures::compilation(diagnostics, request_id)
-        }
-        DescribeFailure::Compiler(CompileFailure::Internal) => {
-            failures::code(ErrorCode::Internal, request_id)
-        }
-        DescribeFailure::Registry(error) => failures::code(error.code(), request_id),
-    })
 }
 
 pub(super) fn refused(refusal: CatalogRefusal, request_id: RequestId) -> Box<ErrorDocument> {
