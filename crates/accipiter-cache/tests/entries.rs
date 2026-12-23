@@ -5,11 +5,12 @@
 mod cache_support;
 
 use std::sync::Arc;
+use std::task::{Context, Poll, Waker};
 
 use accipiter_cache::ReplicaCache;
 use accipiter_ports::ResultCache;
 use arrow::array::RecordBatch;
-use cache_support::{MIB, batch, cache, clock, facts, key, key_of, store, versions};
+use cache_support::{MIB, at, batch, cache, clock, facts, key, key_of, store, versions};
 
 /// The batches of `found`.
 fn batches(found: &accipiter_ports::CachedResult) -> Vec<RecordBatch> {
@@ -80,6 +81,36 @@ fn cch_2_1_a_result_without_its_versions_is_shared_and_not_stored() {
     assert!(gathering.finish(facts(10)).is_some());
     assert!(cache.held(&key("k")).is_none());
     assert_eq!(cache.bytes(), 0);
+}
+
+#[test]
+fn cch_2_4_an_entry_keeps_its_result_and_what_a_later_receipt_states() {
+    let cache = cache(MIB, 64 * MIB);
+    let stored = [batch(0, 10), batch(10, 5)];
+    store(&cache, &key("k"), versions(&[("sales", "1")]), &stored).unwrap();
+    let found = cache.held(&key("k")).unwrap();
+    assert_eq!(batches(&found), stored);
+    let known = &found.facts;
+    assert_eq!((known.rows, known.fingerprint.as_str()), (15, "fp-15"));
+    assert_eq!(known.computed_at, at(5));
+    assert_eq!(known.plan_hash, "a".repeat(64));
+}
+
+#[test]
+fn cch_3_3_a_lookup_finds_in_memory_what_was_gathered() {
+    let cache = cache(MIB, 64 * MIB);
+    let look_up = |name: &str| {
+        let key = key(name);
+        let mut lookup = cache.find(&key);
+        let mut context = Context::from_waker(Waker::noop());
+        let Poll::Ready(found) = lookup.as_mut().poll(&mut context) else {
+            panic!("the memory tier answers without waiting");
+        };
+        found
+    };
+    assert!(look_up("k").is_none());
+    store(&cache, &key("k"), versions(&[]), &[batch(0, 3)]).unwrap();
+    assert_eq!(batches(&look_up("k").unwrap()), [batch(0, 3)]);
 }
 
 #[test]

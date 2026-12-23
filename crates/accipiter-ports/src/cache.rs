@@ -34,7 +34,8 @@ pub trait ResultCache: Send + Sync {
     fn pinned(&self, publication: &AdoptedPublication);
 
     /// The result stored under `key`, unchanged (CCH-1.3, REC-7.1). Any failure of the cache is a
-    /// miss (REC-7.4).
+    /// miss, no answer included: an implementation that waits for a service stops waiting by
+    /// itself and misses (REC-7.4).
     fn find<'a>(&'a self, key: &'a ResultKey) -> PortFuture<'a, Option<Arc<CachedResult>>>;
 
     /// The result stored under `key` in the memory of the replica, without waiting and without

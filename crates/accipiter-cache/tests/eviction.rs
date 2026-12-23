@@ -85,6 +85,19 @@ fn cch_1_5_an_entry_does_not_expire_by_time() {
 }
 
 #[test]
+fn cch_5_1_with_room_no_entry_leaves_whatever_happens_to_its_version() {
+    let clock = clock();
+    let cache = cache_at(MIB, room_for(3), Arc::clone(&clock));
+    put(&cache, "a", "1");
+    put(&cache, "b", "2");
+    cache.pinned(&publication('a', 0, 10, &[("sales", "3")]));
+    clock.advance(Duration::from_hours(1));
+    cache.pinned(&publication('b', 3_600, 7_200, &[("sales", "4")]));
+    put(&cache, "c", "4");
+    assert_eq!(present(&cache, &["a", "b", "c"]), ["a", "b", "c"]);
+}
+
+#[test]
 fn cch_5_3_an_entry_being_delivered_is_not_evicted() {
     let cache = cache(MIB, room_for(2));
     put(&cache, "a", "1");

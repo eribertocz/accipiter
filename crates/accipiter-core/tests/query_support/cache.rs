@@ -29,6 +29,8 @@ struct Kept {
 pub struct TestCache {
     kept: Arc<Kept>,
     pub on: AtomicBool,
+    /// Whether every read of an entry fails, which is a miss (REC-7.4).
+    pub failing: AtomicBool,
     pub lookups: AtomicUsize,
     pub pinned: Mutex<Vec<String>>,
     /// The mark given now, and the least an execution must have begun at to be shared.
@@ -43,6 +45,7 @@ impl Default for TestCache {
         Self {
             kept: Arc::default(),
             on: AtomicBool::new(true),
+            failing: AtomicBool::new(false),
             lookups: AtomicUsize::new(0),
             pinned: Mutex::default(),
             mark: AtomicU64::new(0),
@@ -102,6 +105,9 @@ impl ResultCache for TestCache {
     }
 
     fn held(&self, key: &ResultKey) -> Option<Arc<CachedResult>> {
+        if self.failing.load(Ordering::SeqCst) {
+            return None;
+        }
         let entries = self.kept.entries.lock().unwrap();
         entries.get(key).map(|(_, result)| Arc::clone(result))
     }

@@ -145,6 +145,21 @@ fn rec_9_3_a_cancelled_request_withdraws_alone_whichever_it_is() {
 }
 
 #[test]
+fn cch_2_1b_a_result_whose_first_client_left_is_stored_for_the_others() {
+    let harness = Harness::versioned();
+    harness.executor.set(gated());
+    let mut streams = started(&harness, 2);
+    executing(&harness, 1);
+    drop(streams.remove(0));
+    harness.until(|| harness.audit.ends_after_start() == 1);
+    harness.executor.open_gate();
+    drained(&harness, streams);
+    let later = harness.run(&query_body("")).1.unwrap();
+    assert_eq!(rows(&later), [1, 1]);
+    assert_eq!(harness.executor.executions(), 1);
+}
+
+#[test]
 fn rec_9_3_the_execution_is_cancelled_when_no_request_is_left() {
     let harness = Harness::versioned();
     harness.executor.set(Behavior::UntilCancelled);

@@ -12,7 +12,8 @@ use std::time::Duration;
 use accipiter_contracts::codes::ExecutionCode;
 use accipiter_core::ResultItem;
 use accipiter_ports::{
-    AuditEvent, ExecutionFailure, PlanVersions, RequestEnd, ResultSummary, Status, UtcTimestamp,
+    AuditEvent, CompileFailure, ExecutionFailure, LimitRejection, PlanVersions, RequestEnd,
+    ResultSummary, Status, UtcTimestamp,
 };
 use query_support::{
     Behavior, Harness, NEWER_MANIFEST, RECEIVED_AT, batches, error_code, publication_of,
@@ -72,6 +73,7 @@ fn rec_7_3_a_hit_has_its_own_receipt_and_audit_record_and_executes_nothing() {
     assert_eq!(summary.receipt_id, issued[1].request_id.to_string());
 }
 
+// Covers: behavior/cache.md#6, behavior/cache.md#27
 #[test]
 fn cch_2_4b_the_receipt_of_a_hit_takes_its_instant_from_the_entry_and_the_rest_from_the_request() {
     let harness = Harness::versioned();
@@ -181,6 +183,7 @@ fn cch_2_4c_the_base_table_of_a_summary_is_in_the_list_of_versions() {
     assert_eq!(harness.cache.stored()[0].1, ["daily=t-9", "orders=t-1"]);
 }
 
+// Covers: behavior/cache.md#8
 #[test]
 fn cch_2_4c_a_result_whose_versions_cannot_be_known_is_not_stored() {
     let relation = |name: &str| Some(BTreeSet::from([name.to_owned()]));
@@ -208,6 +211,45 @@ fn cch_2_4c_a_result_whose_versions_cannot_be_known_is_not_stored() {
         assert!(receipt(&ask(&harness)).is_some());
         assert_eq!(harness.cache.stored(), [], "{versions:?}");
     }
+}
+
+// Covers: behavior/cache.md#4
+#[test]
+fn cch_1_4_a_request_refused_before_its_plan_reaches_no_stored_result() {
+    let harness = Harness::versioned();
+    ask(&harness);
+    let looked_up = || harness.cache.lookups.load(Ordering::SeqCst);
+    assert_eq!(looked_up(), 1);
+    *harness.limits.refusal.lock().unwrap() = Some(LimitRejection::Concurrency);
+    assert!(harness.run(&query_body("")).1.is_err());
+    *harness.limits.refusal.lock().unwrap() = None;
+    *harness.compiler.failure.lock().unwrap() = Some(CompileFailure::Internal);
+    assert!(harness.run(&query_body("")).1.is_err());
+    assert_eq!(looked_up(), 1);
+}
+
+#[test]
+fn cch_2_6_a_hit_is_compiled_with_the_permissions_of_its_own_request() {
+    let harness = Harness::versioned();
+    ask(&harness);
+    ask(&harness);
+    assert_eq!(harness.executor.executions(), 1);
+    let seen = harness.compiler.seen.lock().unwrap();
+    assert_eq!(seen.len(), 2);
+    let subjects: Vec<_> = seen.iter().map(|seen| seen.subject.as_str()).collect();
+    assert_eq!(subjects, ["company:alice"; 2]);
+}
+
+#[test]
+fn rec_7_4_a_result_the_cache_no_longer_gives_is_executed_again() {
+    let harness = Harness::versioned();
+    let first = ask(&harness);
+    harness.cache.failing.store(true, Ordering::SeqCst);
+    let second = ask(&harness);
+    assert_eq!(batches(&second), batches(&first));
+    assert!(receipt(&second).is_some());
+    assert_eq!(harness.executor.executions(), 2);
+    assert!(!last_result(&harness).cache);
 }
 
 #[test]
