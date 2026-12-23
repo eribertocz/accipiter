@@ -30,6 +30,7 @@ use serde_json::Value;
 use super::super::*;
 use super::{awaited, configuration};
 
+mod receipt_key;
 mod replicas;
 
 /// The Menura commit of TEC-3.

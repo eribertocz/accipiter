@@ -8,7 +8,7 @@
 //!   record no receipt is signed and no result may be delivered (RCP-4.7).
 //! - [`ReceiptComponent`]: the receipt component of the request path, over Arrow batches
 //!   (REC-11.4, RCP-1.1).
-//! - [`receipt_key_set`]: the JWKS document of every key that has signed, with the revocations
+//! - [`receipt_key_set`]: the JWKS document of every recorded key, with the revocations
 //!   of [`record_revocations`] (RCP-4.3, RCP-4.4, RCP-4.6a).
 //! - [`verify_receipt`]: a receipt checked against the published keys ([`PublishedKeys`]), as
 //!   Verify and `accipiter receipt verify` do (RCP-6.2a, RCP-6.3a), and

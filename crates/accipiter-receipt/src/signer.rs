@@ -1,5 +1,5 @@
-//! The signer of receipts: it records the key in the history before its first receipt, then
-//! signs (RCP-4.1, RCP-4.3, RCP-4.7).
+//! The signer of receipts: it records the key in the history at start-up, or at the latest before
+//! its first receipt, then signs (RCP-4.1, RCP-4.3, RCP-4.7).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -24,27 +24,30 @@ pub struct ReceiptSigner<S, C> {
     key: ReceiptKey,
     store: S,
     clock: C,
+    /// The instant at which the replica read the key, as its history states it (RCP-4.3).
+    signs_from: String,
     recorded: AtomicBool,
 }
 
 impl<S: ObjectStore, C: Clock> ReceiptSigner<S, C> {
     /// The signer that signs with `key`, keeps the history of keys in `store`, the durable
-    /// place, and dates the first signature of the key with `clock`.
+    /// place, and takes the current instant of `clock` as the one at which the replica read the
+    /// key (RCP-4.3): it is created as soon as the key is read.
     #[must_use]
-    pub const fn new(key: ReceiptKey, store: S, clock: C) -> Self {
+    pub fn new(key: ReceiptKey, store: S, clock: C) -> Self {
+        let signs_from = utc_microseconds(clock.now_utc());
         Self {
             key,
             store,
             clock,
+            signs_from,
             recorded: AtomicBool::new(false),
         }
     }
 
     /// `receipt` as a JWS in compact serialization (RCP-4.1).
     ///
-    /// Before the first receipt of the key, its object of the history is written only if
-    /// absent, with the current instant as `accipiter_signs_from` (RCP-4.3). An object already
-    /// there, written by another replica or an earlier start, is kept as it is.
+    /// The key is recorded first when the start-up could not do it ([`Self::record_key`]).
     ///
     /// # Errors
     ///
@@ -111,14 +114,22 @@ impl<S: ObjectStore, C: Clock> ReceiptSigner<S, C> {
         self.key.kid()
     }
 
-    async fn record_key(&self) -> Result<(), ReceiptError> {
+    /// Writes the key to the history, only if absent, with the instant at which the replica read
+    /// it as `accipiter_signs_from` (RCP-4.3). The replica calls it at start-up; the first
+    /// receipt calls it again when the place could not be written then. An object already there,
+    /// written by another replica or an earlier start, is kept as it is.
+    ///
+    /// # Errors
+    ///
+    /// [`ReceiptError::SigningUnavailable`] when the place cannot be written.
+    pub async fn record_key(&self) -> Result<(), ReceiptError> {
         if self.recorded.load(Ordering::Acquire) {
             return Ok(());
         }
         let record = KeyRecord {
             kid: self.key.kid().to_owned(),
             x: self.key.x().to_owned(),
-            signs_from: utc_microseconds(self.clock.now_utc()),
+            signs_from: self.signs_from.clone(),
         };
         let object = KeyRecord::object_key(&record.kid).ok_or(ReceiptError::Internal)?;
         match self.store.create(&object, record.to_bytes()?).await {

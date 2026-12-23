@@ -312,7 +312,7 @@ async fn signers(
     inputs: &DataInputs<'_>,
     audit: &Arc<AuditLog<&'static Place, SystemClock>>,
 ) -> Result<Signers, ServeFailure> {
-    let (receipts, mut keys) = receipts(inputs)?;
+    let (receipts, mut keys) = receipts(inputs).await?;
     record_revocations(inputs.places.durable(), &inputs.startup.revocations)
         .await
         .map_err(|error| ServeFailure::Storage(StorageCode::Client(error.code())))?;
@@ -447,13 +447,15 @@ impl ReadinessProbe for SigningKeyHeld {
 
 /// The receipt component, with the receipt signing key read from the secrets directory. It states
 /// the publication each request pinned, and still publishes the receipt keys without an adopted
-/// publication (RCP-4.3). The keys read so far are returned with it, so that the keys read
+/// publication (RCP-4.3). The key is recorded in the durable place here, before the door listens; a
+/// place that cannot be written does not stop the start, and the first receipt records the key
+/// (RCP-4.3, RCP-4.7). The keys read so far are returned with it, so that the keys read
 /// later are compared with it (OPS-4.3a).
 ///
 /// # Errors
 ///
 /// [`ServeFailure`] when the key cannot be read.
-pub(super) fn receipts(
+pub(super) async fn receipts(
     inputs: &DataInputs<'_>,
 ) -> Result<(Arc<dyn ReceiptIssuer>, ReadKeys), ServeFailure> {
     let mut keys = ReadKeys::default();
@@ -466,6 +468,7 @@ pub(super) fn receipts(
         ReceiptKey::from_pkcs8(signing_key.pkcs8()).map_err(|_| ServeFailure::SecretInvalid)?;
     drop(signing_key);
     let signer = ReceiptSigner::new(key, inputs.places.durable(), SystemClock::new());
+    let _ = signer.record_key().await;
     Ok((Arc::new(ReceiptComponent::new(signer)), keys))
 }
 
