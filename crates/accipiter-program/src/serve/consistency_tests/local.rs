@@ -3,12 +3,12 @@
 
 use super::observe::refused;
 use super::run::{Kind, Run};
-use super::{P1, P2};
+use super::{P1, P2, P3};
 
 /// A run on local disk whose pointer names `P1`, with the conformance model active, or `None`
 /// when an input is absent outside CI.
-fn run_on_p1(name: &str) -> Option<Run> {
-    let run = Run::on_disk(name, &[P1, P2])?;
+pub(super) fn run_on_p1(name: &str) -> Option<Run> {
+    let run = Run::on_disk(name, &[P1, P2, P3])?;
     run.publish(P1, Kind::Valid);
     run.activate_model(P1);
     Some(run)

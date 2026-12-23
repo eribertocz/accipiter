@@ -10,8 +10,8 @@ use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_contracts::documents::session::OpenSessionBody;
 use accipiter_contracts::stage_one::{RequestSizeLimit, check_request};
-use accipiter_core::interfaces::{SessionOperation, SessionReply};
-use accipiter_core::{QueryPath, ResultItem};
+use accipiter_core::interfaces::{CacheUsage, PurgeRange, SessionOperation, SessionReply};
+use accipiter_core::{AdminReceived, CachePurge, QueryPath, ResultItem};
 use accipiter_ports::{Identity, IssuerId, Lane, Scope, Subject, UserType, UtcTimestamp};
 use arrow::array::{Array, StringArray};
 use arrow::compute::cast;
@@ -115,6 +115,28 @@ pub(super) async fn ask(path: &QueryPath, ticket: Option<&SessionTicket>) -> Ans
         rows: statuses(&items),
         manifest_id: payload["manifest_id"].as_str().unwrap().to_owned(),
     }
+}
+
+/// A request of the administrator to `action`.
+fn administration(path: &QueryPath, action: &'static str) -> AdminReceived {
+    AdminReceived {
+        request_id: path.receive(Door::Api, Purpose::Query).unwrap().request_id,
+        action,
+        target: None,
+    }
+}
+
+/// The usage of the cache of `path` (CCH-10.1).
+pub(super) async fn cache_usage(path: &QueryPath) -> Option<CacheUsage> {
+    let received = administration(path, "adminCache");
+    path.cache_usage(&received, &analyst()).await.unwrap()
+}
+
+/// Purges `range` of the cache of `path` (CCH-10.2).
+pub(super) async fn purge(path: &QueryPath, range: PurgeRange) -> CachePurge {
+    let received = administration(path, "adminPurgeCache");
+    let purged = path.purge_cache(&received, &analyst(), range).await;
+    purged.unwrap()
 }
 
 /// The code that refuses the question of the cases on `path`, without a ticket.
