@@ -4,9 +4,8 @@
 //! The input of a digest is the issuer identifier and the subject, each preceded by the 8-byte
 //! big-endian count of its UTF-8 bytes. Two forms exist: the **keyed form**, `k1:` followed by
 //! the HMAC-SHA-256 of the input under the owner digest key, and the **unkeyed form**, the
-//! SHA-256 of the input with no prefix, both in lower-case hexadecimal. This version writes the
-//! unkeyed form, so that a replica of 0.5.0 still reads what it writes (OPS-2.14c), and reads
-//! both (OPS-2.14b).
+//! SHA-256 of the input with no prefix, both in lower-case hexadecimal. From 0.7.0
+//! only the keyed form is written (OPS-2.14c), and both are read (OPS-2.14b).
 
 use std::fmt;
 use std::fmt::Write as _;
@@ -32,8 +31,7 @@ impl OwnerDigestKey {
     }
 
     /// The owner digest of the issuer `issuer_id` and the subject `subject` in the keyed form
-    /// (OPS-2.14). This version writes the unkeyed form ([`unkeyed`]); the keyed form is
-    /// written from 0.7.0 (OPS-2.14c).
+    /// (OPS-2.14), the one this version writes (OPS-2.14c).
     #[must_use]
     pub fn keyed(&self, issuer_id: &IssuerId, subject: &Subject) -> String {
         let tag = hmac::sign(&self.0, &input(issuer_id, subject));
@@ -62,7 +60,7 @@ impl fmt::Debug for OwnerDigestKey {
 }
 
 /// The owner digest of the issuer `issuer_id` and the subject `subject` in the unkeyed form,
-/// the one this version writes (OPS-2.14, OPS-2.14c): 64 lower-case hexadecimal characters.
+/// the one written before 0.7.0 (OPS-2.14, OPS-2.14b): 64 lower-case hexadecimal characters.
 pub(crate) fn unkeyed(issuer_id: &IssuerId, subject: &Subject) -> String {
     hexadecimal(digest(&SHA256, &input(issuer_id, subject)).as_ref())
 }
