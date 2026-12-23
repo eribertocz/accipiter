@@ -72,7 +72,7 @@ pub enum AuditEvent {
         periods: Vec<String>,
     },
     /// The `system` record of a withdrawal this replica took note of (CCH-6.4):
-    /// `asked.action = "publication_withdrawn"`, `asked.manifest_id` and
+    /// `asked.action = "cache_publication_withdrawn"`, `asked.manifest_id` and
     /// `outcome.entries_removed`.
     PublicationWithdrawn(Withdrawal),
     /// The `system` record of a change of the trusted issuers (AUD-3.6):
