@@ -3,7 +3,9 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use accipiter_ports::{ActiveModel, AdoptedPublication, FieldPrivacy, ManifestId, ModelVersion};
+use accipiter_ports::{
+    ActiveModel, AdoptedPublication, FieldPrivacy, ManifestId, ModelVersion, PortFuture,
+};
 
 use super::PersonalDataMarks;
 use crate::{LoadedModels, MAX_LOADED_MODELS};
@@ -86,14 +88,21 @@ impl MarkTable {
 }
 
 impl FieldPrivacy for MarkTable {
-    fn known_not_personal(
-        &self,
-        model: &ActiveModel,
-        publication: &AdoptedPublication,
-        references: &[String],
-    ) -> Vec<bool> {
-        let marks = self.marks(model, publication);
-        let known = |reference: &String| !marks.is_personal_field(reference);
-        references.iter().map(known).collect()
+    fn known_not_personal<'a>(
+        &'a self,
+        model: &'a ActiveModel,
+        publication: &'a AdoptedPublication,
+        references: &'a [String],
+    ) -> PortFuture<'a, Vec<bool>> {
+        Box::pin(async move {
+            // It stays loaded with its inputs, so what follows only reads them.
+            let loaded = self.loaded.active_awaited(model, publication.catalog());
+            if let Some(loaded) = loaded.await {
+                loaded.inputs_awaited().await;
+            }
+            let marks = self.marks(model, publication);
+            let known = |reference: &String| !marks.is_personal_field(reference);
+            references.iter().map(known).collect()
+        })
     }
 }

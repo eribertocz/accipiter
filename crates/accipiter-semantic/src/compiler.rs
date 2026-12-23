@@ -67,12 +67,12 @@ impl SemanticCompiler {
 
 /// Over the same table of marks.
 impl FieldPrivacy for SemanticCompiler {
-    fn known_not_personal(
-        &self,
-        model: &ActiveModel,
-        publication: &AdoptedPublication,
-        references: &[String],
-    ) -> Vec<bool> {
+    fn known_not_personal<'a>(
+        &'a self,
+        model: &'a ActiveModel,
+        publication: &'a AdoptedPublication,
+        references: &'a [String],
+    ) -> PortFuture<'a, Vec<bool>> {
         self.marks
             .known_not_personal(model, publication, references)
     }

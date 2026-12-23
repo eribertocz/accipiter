@@ -137,8 +137,8 @@ impl ValueSearches for TestDiscover {
         Ok(Arc::new(Nothing))
     }
 
-    fn fields(&self, _scope: &ValueSearchScope<'_>) -> SearchedFields {
-        SearchedFields::default()
+    fn fields<'a>(&'a self, _scope: &'a ValueSearchScope<'a>) -> PortFuture<'a, SearchedFields> {
+        Box::pin(ready(SearchedFields::default()))
     }
 
     fn admits(&self, _scope: &ValueSearchScope<'_>, _reference: &str, _values: usize) -> bool {

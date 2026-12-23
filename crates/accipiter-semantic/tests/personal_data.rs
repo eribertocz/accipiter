@@ -348,11 +348,13 @@ fn dis_9_2_only_a_field_known_not_to_be_personal_may_be_searched_by_value() {
         "ORDERS.UNKNOWN",
         "orders.email",
     ];
-    let known = table.known_not_personal(&active, &adopted, &fields.map(str::to_owned));
+    let known = &fields.map(str::to_owned);
+    let known = common::block_on(table.known_not_personal(&active, &adopted, known));
     assert_eq!(known, [true, false, false, false]);
     let ruled = model(&"5b3c".repeat(16), RULED_MODEL);
     let adopted = publication("4bf92f3577b34da6a3ce929d0e0e4736", columns(&["email"]));
-    let known = table.known_not_personal(&ruled, &adopted, &["ACCOUNTS.AMOUNT".to_owned()]);
+    let known = &["ACCOUNTS.AMOUNT".to_owned()];
+    let known = common::block_on(table.known_not_personal(&ruled, &adopted, known));
     assert_eq!(
         known,
         [false],

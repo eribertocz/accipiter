@@ -1,12 +1,13 @@
 //! The test implementation of the fields searched by value: a test chooses which lists a search
 //! reads and what it costs.
 
+use std::future::ready;
 use std::sync::{Arc, Mutex};
 
 use accipiter_contracts::discover::DiscoverRejection;
 use accipiter_contracts::documents::request::RequestForm;
 use accipiter_ports::{
-    SearchedField, SearchedFields, SearchedValue, ValueSearchScope, ValueSearches,
+    PortFuture, SearchedField, SearchedFields, SearchedValue, ValueSearchScope, ValueSearches,
 };
 use serde_json::json;
 
@@ -60,11 +61,11 @@ impl ValueSearches for TestValueSearches {
         Ok(Arc::new(Text(text.to_owned())))
     }
 
-    fn fields(&self, scope: &ValueSearchScope<'_>) -> SearchedFields {
+    fn fields<'a>(&'a self, scope: &'a ValueSearchScope<'a>) -> PortFuture<'a, SearchedFields> {
         let model = scope.model.version().as_str().to_owned();
         let manifest_id = scope.publication.manifest_id().as_str().to_owned();
         self.scopes.lock().unwrap().push((model, manifest_id));
-        self.covered.lock().unwrap().clone()
+        Box::pin(ready(self.covered.lock().unwrap().clone()))
     }
 
     fn admits(&self, _scope: &ValueSearchScope<'_>, reference: &str, values: usize) -> bool {

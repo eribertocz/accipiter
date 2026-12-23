@@ -25,6 +25,15 @@ struct World {
     audit_down: AtomicBool,
 }
 
+/// What `future`, which waits for nothing in these tests, gives.
+fn ready<T>(mut future: PortFuture<'_, T>) -> T {
+    let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+    match future.as_mut().poll(&mut context) {
+        std::task::Poll::Ready(given) => given,
+        std::task::Poll::Pending => panic!("it waits"),
+    }
+}
+
 const FIELDS: [&str; 2] = ["ZONES.NAME", "PEOPLE.EMAIL"];
 /// The most distinct values of these tests.
 const MAX_DISTINCT: u32 = 3;
@@ -93,12 +102,12 @@ impl CurrentPublication for World {
 }
 
 impl FieldPrivacy for World {
-    fn known_not_personal(
-        &self,
-        model: &ActiveModel,
-        publication: &AdoptedPublication,
-        references: &[String],
-    ) -> Vec<bool> {
+    fn known_not_personal<'a>(
+        &'a self,
+        model: &'a ActiveModel,
+        publication: &'a AdoptedPublication,
+        references: &'a [String],
+    ) -> PortFuture<'a, Vec<bool>> {
         let personal = self.personal.lock().unwrap();
         let is_personal = |reference: &String| {
             personal.iter().any(|(version, manifest_id, field)| {
@@ -107,7 +116,8 @@ impl FieldPrivacy for World {
                     && field == reference
             })
         };
-        references.iter().map(|field| !is_personal(field)).collect()
+        let known = references.iter().map(|field| !is_personal(field)).collect();
+        Box::pin(std::future::ready(known))
     }
 }
 
@@ -184,7 +194,7 @@ impl<'a> Search<'a> {
 
     /// The cost of the search, the fields read and those known to be too large.
     fn covers(&self, fields: &ValueFields) -> (usize, Vec<String>, Vec<String>) {
-        let searched = fields.fields(&self.scope());
+        let searched = ready(fields.fields(&self.scope()));
         let (mut read, mut too_large) = (Vec::new(), Vec::new());
         for field in searched.fields {
             match field {
@@ -272,7 +282,7 @@ async fn dis_9_1a_the_cost_is_every_declared_field_of_the_catalog_of_the_user() 
 async fn dis_9_4a_a_list_asks_for_two_values_more_than_the_maximum() {
     let (_, fields) = World::new(&[]);
     let user = both();
-    let searched = fields.fields(&Search::over('1', &user).scope());
+    let searched = fields.fields(&Search::over('1', &user).scope()).await;
     for (field, expected) in searched.fields.iter().zip(FIELDS) {
         let SearchedField::Read {
             reference,

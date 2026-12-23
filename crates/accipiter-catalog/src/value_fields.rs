@@ -16,7 +16,7 @@ use accipiter_contracts::codes::AlarmCode;
 use accipiter_contracts::discover::DiscoverRejection;
 use accipiter_ports::{
     ActiveModel, ActiveModelState, ActiveModels, AdoptedPublication, AuditTrail,
-    CurrentPublication, DeclaredFields, DiscoverSettings, FieldPrivacy, FieldValueList,
+    CurrentPublication, DeclaredFields, DiscoverSettings, FieldPrivacy, FieldValueList, PortFuture,
     PublicationState, SearchedField, SearchedFields, SearchedValue, ValueSearchScope,
     ValueSearches,
 };
@@ -69,14 +69,16 @@ impl ValueFields {
 
     /// The declared fields, in the order of the configuration, each with whether it exists in
     /// `model` and is not personal over `publication` (DIS-9.2).
-    fn known(
+    async fn known(
         &self,
         model: &ActiveModel,
         publication: &AdoptedPublication,
     ) -> impl Iterator<Item = (&str, bool)> {
         let references = self.declared.references();
         let privacy = &self.services.privacy;
-        let known = privacy.known_not_personal(model, publication, references);
+        let known = privacy
+            .known_not_personal(model, publication, references)
+            .await;
         references.iter().map(String::as_str).zip(known)
     }
 
@@ -88,7 +90,7 @@ impl ValueFields {
         if let Ok(ActiveModelState::Active(model)) = self.services.models.active_model().await
             && let PublicationState::Adopted(publication) = self.services.publication.current()
         {
-            self.check(&model, &publication);
+            self.check(&model, &publication).await;
         }
         let (excluded, too_large) = {
             let left_out = held(&self.left_out);
@@ -101,17 +103,38 @@ impl ValueFields {
 
     /// Checks the declared fields against `model` and `publication`, unless they were the last
     /// ones checked.
-    fn check(&self, model: &ActiveModel, publication: &AdoptedPublication) {
+    async fn check(&self, model: &ActiveModel, publication: &AdoptedPublication) {
         let checked = Checked::new(model, publication);
         if held(&self.left_out).is_checked(&checked) {
             return;
         }
-        let known = self.known(model, publication);
+        let known = self.known(model, publication).await;
         let unknown_or_personal: BTreeSet<String> = known
             .filter(|(_, known)| !known)
             .map(|(reference, _)| reference.to_owned())
             .collect();
         held(&self.left_out).check(checked, unknown_or_personal);
+    }
+
+    /// What a search over `scope` covers. A list has room for the null and for one value more than
+    /// the maximum, so that a list tells whether its field has too many (DIS-9.4a).
+    async fn fields_of(&self, scope: &ValueSearchScope<'_>) -> SearchedFields {
+        let limit = self.max_distinct.saturating_add(2);
+        let checked = Checked::new(scope.model, scope.publication);
+        let mut searched = SearchedFields::default();
+        for (reference, known) in self.known(scope.model, scope.publication).await {
+            let Some(list) = scope.catalog.value_list(reference, limit) else {
+                continue;
+            };
+            searched.cost += 1;
+            let is_text = list != FieldValueList::OtherType;
+            held(&self.left_out).note_type(&checked, reference, is_text);
+            if known {
+                let field = self.searched(scope, reference, list);
+                searched.fields.extend(field);
+            }
+        }
+        searched
     }
 
     /// What the search of the field `reference`, whose list is `list`, does over `scope`; `None`
@@ -143,25 +166,8 @@ impl ValueSearches for ValueFields {
         Ok(Arc::new(ValueText::new(text, self.limits)?))
     }
 
-    /// A list has room for the null and for one value more than the maximum, so that a list
-    /// tells whether its field has too many (DIS-9.4a).
-    fn fields(&self, scope: &ValueSearchScope<'_>) -> SearchedFields {
-        let limit = self.max_distinct.saturating_add(2);
-        let checked = Checked::new(scope.model, scope.publication);
-        let mut searched = SearchedFields::default();
-        for (reference, known) in self.known(scope.model, scope.publication) {
-            let Some(list) = scope.catalog.value_list(reference, limit) else {
-                continue;
-            };
-            searched.cost += 1;
-            let is_text = list != FieldValueList::OtherType;
-            held(&self.left_out).note_type(&checked, reference, is_text);
-            if known {
-                let field = self.searched(scope, reference, list);
-                searched.fields.extend(field);
-            }
-        }
-        searched
+    fn fields<'a>(&'a self, scope: &'a ValueSearchScope<'a>) -> PortFuture<'a, SearchedFields> {
+        Box::pin(self.fields_of(scope))
     }
 
     fn admits(&self, scope: &ValueSearchScope<'_>, reference: &str, values: usize) -> bool {

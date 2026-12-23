@@ -84,11 +84,15 @@ impl Given {
 
     /// What a search by value covers: the lists it reads, what they cost and what it excludes.
     fn covered(&self, components: &DiscoverComponents) -> SearchedFields {
-        components.value_searches.fields(&ValueSearchScope {
+        let scope = ValueSearchScope {
             model: &self.model,
             publication: &self.publication,
             catalog: self.catalog.as_ref(),
-        })
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread().build();
+        runtime
+            .unwrap()
+            .block_on(components.value_searches.fields(&scope))
     }
 
     /// The references that a search of `text` finds.

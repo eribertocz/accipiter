@@ -74,7 +74,7 @@ impl QueryPath {
         let catalog = catalog.map_err(RefusedAt::ByWork)?;
         let pin = pin_for_queries(components, pin, received.received.received_at, request_id)?;
         let scope = scope(&pin, &*catalog);
-        let searched = components.discover.value_searches.fields(&scope);
+        let searched = components.discover.value_searches.fields(&scope).await;
         components
             .limits
             .admit_lists(&LimitedUser::of(identity), searched.cost)

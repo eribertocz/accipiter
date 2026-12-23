@@ -6,7 +6,7 @@ use std::sync::Arc;
 use accipiter_contracts::discover::DiscoverRejection;
 use accipiter_contracts::documents::request::RequestForm;
 
-use crate::{ActiveModel, AdoptedPublication, UserCatalog};
+use crate::{ActiveModel, AdoptedPublication, PortFuture, UserCatalog};
 
 /// What a search by value is pinned to, and the catalog of its user there.
 #[derive(Clone, Copy)]
@@ -79,7 +79,7 @@ pub trait ValueSearches: Send + Sync {
 
     /// The fields a search over `scope` covers, checked against its model and its publication
     /// (DIS-9.2a).
-    fn fields(&self, scope: &ValueSearchScope<'_>) -> SearchedFields;
+    fn fields<'a>(&'a self, scope: &'a ValueSearchScope<'a>) -> PortFuture<'a, SearchedFields>;
 
     /// Whether a list of `values` values, without the null, of the field `reference` over
     /// `scope` is searched. A field with more than the maximum is remembered, and its alarm
