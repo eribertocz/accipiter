@@ -168,6 +168,56 @@ fn api_2_3a_a_ticket_in_two_places_or_twice_is_malformed() {
     assert_eq!(reply.problem()["location"], "/limit");
 }
 
+/// Each body has its ticket in two places too; its text or its limit answers first.
+#[test]
+fn dis_3_1c_both_searches_check_the_text_and_the_limit_before_the_ticket() {
+    let door = Harness::start(Mode::Direct);
+    let long = "a".repeat(201);
+    let (by_text, by_value) = ("/v1/catalog/search", "/v1/values/search");
+    let invalid = "ACC_DIS_REQUEST_INVALID";
+    for (path, body, code, location) in [
+        (
+            by_text,
+            json!({"text": long}),
+            "ACC_DIS_SEARCH_TOO_LONG",
+            json!(null),
+        ),
+        (by_text, json!({"text": "-"}), invalid, json!("/text")),
+        (
+            by_text,
+            json!({"text": "energy", "limit": 0}),
+            invalid,
+            json!("/limit"),
+        ),
+        (
+            by_text,
+            json!({"text": "energy"}),
+            "ACC_REC_REQUEST_MALFORMED",
+            json!("/session"),
+        ),
+        (
+            by_value,
+            json!({"text": long}),
+            "ACC_DIS_SEARCH_TOO_LONG",
+            json!(null),
+        ),
+        (by_value, json!({"text": "-"}), invalid, json!("/text")),
+        (
+            by_value,
+            json!({"text": "energy"}),
+            "ACC_REC_REQUEST_MALFORMED",
+            json!("/session"),
+        ),
+    ] {
+        let mut body = body;
+        body["session"] = json!("ticket");
+        let ticket = [("accipiter-session", "ticket")];
+        let reply = post(&door, path, BOTH, &body.to_string(), &ticket);
+        assert_eq!(reply.code(), code, "{path} {body}");
+        assert_eq!(reply.problem()["location"], location, "{path} {body}");
+    }
+}
+
 #[test]
 fn dis_5_3a_a_field_out_of_the_catalog_is_not_found() {
     let door = Harness::start(Mode::Direct);

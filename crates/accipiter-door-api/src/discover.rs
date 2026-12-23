@@ -129,22 +129,16 @@ fn read_values(
 
 /// The values that contain a text (DIS-9.5).
 async fn search_values(call: &DiscoverCall<'_>, body: Option<&Map<String, Value>>) -> Response {
-    let request_id = call.received.request_id();
-    let read = || {
-        let (body, in_body, _) = read_body::<ValueSearchBody>(call.body)?;
-        Ok(DiscoverChecked {
-            ticket: only_ticket(call.headers, in_body)?,
-            request: body.text,
-        })
-    };
-    let check = || {
-        read().map_err(|rejection: DiscoverRejection| {
-            document(rejection.error(request_id), request_id)
-        })
-    };
     let answer = call
         .path
-        .search_values(call.received, call.identity, body, check);
+        .search_values(call.received, call.identity, body, |searches| {
+            let (body, in_body, _) = read_body::<ValueSearchBody>(call.body)?;
+            let request = searches.text(&body.text)?;
+            Ok(DiscoverChecked {
+                ticket: only_ticket(call.headers, in_body)?,
+                request,
+            })
+        });
     match answer.await {
         Ok(answer) => respond(&answer),
         Err(document) => document_response(&document),

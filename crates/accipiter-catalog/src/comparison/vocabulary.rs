@@ -56,20 +56,18 @@ impl Vocabulary {
         Self(vocabulary)
     }
 
-    /// How many words there are.
-    pub(super) const fn len(&self) -> usize {
-        self.0.len()
-    }
-
-    /// The class in which `searched` matches each word, in their order.
-    pub(super) fn classes(&self, searched: &str) -> Vec<Option<Class>> {
+    /// The class in which `searched` matches each word, in their order. `steps` grows by one for
+    /// each word classed and for each of its characters read.
+    pub(super) fn classes(&self, searched: &str, steps: &mut u64) -> Vec<Option<Class>> {
         let searched = SearchedWord::new(searched);
         // What is known after each character of the word being read, from none.
         let mut read = vec![searched.nothing_read()];
         let classes = self.0.iter().map(|word| {
+            *steps += 1;
             read.truncate(word.shared_characters + 1);
             let own = word.text.get(word.shared_bytes..).unwrap_or_default();
             for character in own.chars() {
+                *steps += 1;
                 let next = searched.after(&read, character);
                 read.push(next);
             }
@@ -293,9 +291,9 @@ mod tests {
 
     fn assert_as_defined(searched: &BTreeSet<String>, words: &BTreeSet<String>) {
         let vocabulary = Vocabulary::new(words.iter().cloned());
-        assert_eq!(vocabulary.len(), words.len());
         for searched in searched {
-            let classes = vocabulary.classes(searched);
+            let classes = vocabulary.classes(searched, &mut 0);
+            assert_eq!(classes.len(), words.len());
             for (word, class) in words.iter().zip(classes) {
                 assert_eq!(class, defined(searched, word), "{searched} {word}");
             }
@@ -354,6 +352,6 @@ mod tests {
     fn dis_4_2a_no_part_of_a_word_is_changed_twice() {
         // The unrestricted distance is 2: a swap, then a letter inside it.
         let words = Vocabulary::new(["abcdefgh".to_owned()]);
-        assert_eq!(words.classes("cadefgh"), [None]);
+        assert_eq!(words.classes("cadefgh", &mut 0), [None]);
     }
 }

@@ -1,18 +1,21 @@
 //! The search of the catalog of a user (DIS-4): the work of a discover function, as those of
 //! [`super::catalog`], over the same catalog.
 
-use accipiter_contracts::discover::{DiscoverRejection, SearchAnswer, SearchBody};
+use accipiter_contracts::discover::{DiscoverRejection, SearchAnswer};
 use accipiter_contracts::documents::error::ErrorDocument;
-use accipiter_ports::Identity;
+use accipiter_ports::{CatalogSearch, Catalogs, Identity};
+use serde_json::{Map, Value};
 
 use super::QueryPath;
-use super::catalog::{CatalogAsked, internal, refused, rejected};
+use super::catalog::{internal, refused, rejected};
 use super::discover::{DiscoverChecked, DiscoverReceived};
 
 impl QueryPath {
-    /// Answers `received` of `identity` with the matches of the search `asked`. Its text and its
-    /// limit are checked before the model is read (DIS-3.1c), and the text is only in the sealed
-    /// part of the record (DIS-4.6).
+    /// Answers `received` of `identity`, whose body has the members `body`, with the matches of
+    /// its search, in the language that `languages`, the text of `Accept-Language`, asks for.
+    /// `check` reads the body, checks its text and its limit with [`Catalogs::check_search`] and
+    /// then reads the ticket, once the limits admitted the request and before the model is read
+    /// (DIS-3.1c). The text is only in the sealed part of the record (DIS-4.6).
     ///
     /// # Errors
     ///
@@ -22,24 +25,14 @@ impl QueryPath {
         &self,
         received: &DiscoverReceived,
         identity: &Identity,
-        asked: &Result<CatalogAsked<SearchBody>, DiscoverRejection>,
+        body: Option<&Map<String, Value>>,
+        languages: Option<String>,
+        check: impl FnOnce(&dyn Catalogs) -> Result<DiscoverChecked<CatalogSearch>, DiscoverRejection>,
     ) -> Result<SearchAnswer, Box<ErrorDocument>> {
         let request_id = received.request_id();
         let catalogs = &self.components.discover.catalogs;
-        let body = asked.as_ref().ok().and_then(|asked| asked.body.as_ref());
-        let check = || {
-            let asked = asked.as_ref().map_err(|one| rejected(one, request_id))?;
-            let search = catalogs.check_search(&asked.operation);
-            Ok(DiscoverChecked {
-                ticket: asked.ticket.clone(),
-                request: (
-                    asked.languages.clone(),
-                    search.map_err(|one| rejected(&one, request_id))?,
-                ),
-            })
-        };
-        self.discover_or_refuse(received, identity, body, check, async |pin, request| {
-            let (languages, search) = request;
+        let check = || check(&**catalogs).map_err(|one| rejected(&one, request_id));
+        self.discover_or_refuse(received, identity, body, check, async |pin, search| {
             let catalog = self.user_catalog(&pin, identity, request_id).await?;
             // It only computes, for tens of milliseconds, so it takes no thread that serves the
             // other requests.

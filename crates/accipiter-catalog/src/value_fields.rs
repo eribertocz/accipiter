@@ -150,6 +150,9 @@ impl ValueFields {
         };
         let reference = reference.to_owned();
         Some(if self.too_large.hold(scope, &reference) {
+            // The active model and the adopted publication may be these only since it was
+            // remembered, or again: the alarm follows what each search finds.
+            self.note_size(scope, &reference, false);
             SearchedField::TooLarge { reference }
         } else {
             SearchedField::Read {
@@ -158,6 +161,12 @@ impl ValueFields {
                 question,
             }
         })
+    }
+
+    /// Notes, for the alarm, whether the list of `reference` over `scope` was `admitted`.
+    fn note_size(&self, scope: &ValueSearchScope<'_>, reference: &str, admitted: bool) {
+        let checked = Checked::new(scope.model, scope.publication);
+        held(&self.left_out).note_size(checked, reference, admitted);
     }
 }
 
@@ -175,8 +184,7 @@ impl ValueSearches for ValueFields {
         if !admitted {
             self.too_large.remember(scope, reference);
         }
-        let checked = Checked::new(scope.model, scope.publication);
-        held(&self.left_out).note_size(checked, reference, admitted);
+        self.note_size(scope, reference, admitted);
         admitted
     }
 }

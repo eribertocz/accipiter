@@ -1,214 +1,16 @@
 //! The declared fields over models and publications that change: what a search covers and the
 //! alarms (DIS-9.1a, DIS-9.2a, DIS-9.3).
 
-use std::sync::atomic::{AtomicBool, Ordering};
+mod world;
 
-use accipiter_ports::{
-    AlarmChange, AuditError, AuditEvent, CatalogDocuments, CompilerDocument, ManifestId,
-    ModelDescription, ModelRegistryError, ModelVersion, PortFuture, RecordPosition, UtcTimestamp,
-};
+use std::sync::atomic::Ordering;
 
+use accipiter_ports::AlarmChange;
 use serde_json::json;
 
 use super::*;
-use crate::fixtures;
-use crate::search::SearchSettings;
 use crate::user_catalog::MadeCatalog;
-
-/// The audit log, the active model and the publication of a test, and the personal fields of
-/// each model and publication.
-struct World {
-    model: Mutex<ActiveModel>,
-    publication: Mutex<PublicationState>,
-    personal: Mutex<Vec<(char, char, &'static str)>>,
-    changes: Mutex<Vec<(&'static str, AlarmChange)>>,
-    audit_down: AtomicBool,
-}
-
-/// What `future`, which waits for nothing in these tests, gives.
-fn ready<T>(mut future: PortFuture<'_, T>) -> T {
-    let mut context = std::task::Context::from_waker(std::task::Waker::noop());
-    match future.as_mut().poll(&mut context) {
-        std::task::Poll::Ready(given) => given,
-        std::task::Poll::Pending => panic!("it waits"),
-    }
-}
-
-const FIELDS: [&str; 2] = ["ZONES.NAME", "PEOPLE.EMAIL"];
-/// The most distinct values of these tests.
-const MAX_DISTINCT: u32 = 3;
-
-fn model(digit: char) -> ActiveModel {
-    let version = ModelVersion::new(&digit.to_string().repeat(64)).unwrap();
-    ActiveModel::new(version, UtcTimestamp::from_unix_nanoseconds(0), Vec::new())
-}
-
-fn publication(digit: char) -> AdoptedPublication {
-    AdoptedPublication::new(
-        ManifestId::new(&digit.to_string().repeat(32)).unwrap(),
-        UtcTimestamp::from_unix_nanoseconds(0),
-        CatalogDocuments::new(Vec::new(), Vec::new()),
-    )
-}
-
-impl World {
-    /// The declared [`FIELDS`] over a world where `PEOPLE.EMAIL` is personal in the publications
-    /// `personal`.
-    fn new(personal: &[char]) -> (Arc<Self>, ValueFields) {
-        let personal = personal.iter().map(|digit| ('a', *digit, FIELDS[1]));
-        let world = Arc::new(Self {
-            model: Mutex::new(model('a')),
-            publication: Mutex::new(PublicationState::Adopted(publication('1'))),
-            personal: Mutex::new(personal.collect()),
-            changes: Mutex::default(),
-            audit_down: AtomicBool::new(false),
-        });
-        let services = ValueFieldServices {
-            models: Arc::clone(&world) as _,
-            publication: Arc::clone(&world) as _,
-            privacy: Arc::clone(&world) as _,
-            audit: Arc::clone(&world) as _,
-        };
-        let declared = FIELDS.map(str::to_owned).to_vec();
-        let settings = DiscoverSettings {
-            value_search_fields: DeclaredFields::new(declared).unwrap(),
-            value_search_max_distinct: MAX_DISTINCT,
-            ..DiscoverSettings::default()
-        };
-        (world, ValueFields::new(&settings, services))
-    }
-
-    fn adopt(&self, digit: char) {
-        *self.publication.lock().unwrap() = PublicationState::Adopted(publication(digit));
-    }
-
-    /// The changes of the alarms since the last call, each with its type.
-    fn changes(&self) -> Vec<(&'static str, AlarmChange)> {
-        std::mem::take(&mut self.changes.lock().unwrap())
-    }
-}
-
-impl ActiveModels for World {
-    fn active_model(&self) -> PortFuture<'_, Result<ActiveModelState, ModelRegistryError>> {
-        let model = self.model.lock().unwrap().clone();
-        Box::pin(async { Ok(ActiveModelState::Active(model)) })
-    }
-}
-
-impl CurrentPublication for World {
-    fn current(&self) -> PublicationState {
-        self.publication.lock().unwrap().clone()
-    }
-}
-
-impl FieldPrivacy for World {
-    fn known_not_personal<'a>(
-        &'a self,
-        model: &'a ActiveModel,
-        publication: &'a AdoptedPublication,
-        references: &'a [String],
-    ) -> PortFuture<'a, Vec<bool>> {
-        let personal = self.personal.lock().unwrap();
-        let is_personal = |reference: &String| {
-            personal.iter().any(|(version, manifest_id, field)| {
-                model.version().as_str().starts_with(*version)
-                    && publication.manifest_id().as_str().starts_with(*manifest_id)
-                    && field == reference
-            })
-        };
-        let known = references.iter().map(|field| !is_personal(field)).collect();
-        Box::pin(std::future::ready(known))
-    }
-}
-
-impl AuditTrail for World {
-    fn record<'a>(
-        &'a self,
-        event: &'a AuditEvent,
-    ) -> PortFuture<'a, Result<RecordPosition, AuditError>> {
-        Box::pin(async move {
-            if self.audit_down.load(Ordering::SeqCst) {
-                return Err(AuditError::Unavailable);
-            }
-            let AuditEvent::Alarm(alarm) = event else {
-                panic!("only alarms are recorded");
-            };
-            let change = (alarm.alarm_type, alarm.change);
-            self.changes.lock().unwrap().push(change);
-            Ok(position())
-        })
-    }
-}
-
-/// The catalog of a user with the permissions `permissions`, who sees the fields `fields`, each a
-/// reference and a type.
-fn catalog(permissions: &str, fields: &[(&str, &str)]) -> MadeCatalog {
-    let datasets: Vec<_> = fields
-        .iter()
-        .map(|(reference, kind)| {
-            let (dataset, _) = reference.split_once('.').unwrap();
-            let field = json!({
-                "reference": reference, "logical_type": { "kind": kind },
-                "is_time": false, "time_grains": [],
-            });
-            json!({ "name": dataset, "fields": [field] })
-        })
-        .collect();
-    let description = ModelDescription {
-        model_hash: "m".to_owned(),
-        security_fingerprint: permissions.to_owned(),
-        document: CompilerDocument::new(fixtures::description(&json!(datasets))),
-    };
-    let settings = Arc::new(SearchSettings::default());
-    MadeCatalog::new(model('a').version(), &description, &settings).unwrap()
-}
-
-/// The catalog of a user who sees both [`FIELDS`], of type `text`.
-fn both() -> MadeCatalog {
-    catalog("both", &FIELDS.map(|field| (field, "text")))
-}
-
-/// A search over the model `a` and a publication.
-struct Search<'a> {
-    model: ActiveModel,
-    publication: AdoptedPublication,
-    catalog: &'a MadeCatalog,
-}
-
-impl<'a> Search<'a> {
-    fn over(publication_digit: char, catalog: &'a MadeCatalog) -> Self {
-        Self {
-            model: model('a'),
-            publication: publication(publication_digit),
-            catalog,
-        }
-    }
-
-    fn scope(&self) -> ValueSearchScope<'_> {
-        ValueSearchScope {
-            model: &self.model,
-            publication: &self.publication,
-            catalog: self.catalog,
-        }
-    }
-
-    /// The cost of the search, the fields read and those known to be too large.
-    fn covers(&self, fields: &ValueFields) -> (usize, Vec<String>, Vec<String>) {
-        let searched = ready(fields.fields(&self.scope()));
-        let (mut read, mut too_large) = (Vec::new(), Vec::new());
-        for field in searched.fields {
-            match field {
-                SearchedField::Read { reference, .. } => read.push(reference),
-                SearchedField::TooLarge { reference } => too_large.push(reference),
-            }
-        }
-        (searched.cost, read, too_large)
-    }
-
-    fn read(&self, fields: &ValueFields) -> Vec<String> {
-        self.covers(fields).1
-    }
-}
+use world::{FIELDS, MAX_DISTINCT, Search, World, both, catalog, model};
 
 const EXCLUDED: &str = "value_search_field_excluded";
 const TOO_LARGE: &str = "value_search_field_too_large";
@@ -267,6 +69,43 @@ async fn dis_9_2a_the_type_a_search_finds_opens_and_closes_the_alarm() {
         fields.advance().await;
         assert_eq!(world.changes(), [(EXCLUDED, change)]);
     }
+}
+
+#[tokio::test]
+async fn dis_9_2a_a_new_model_or_publication_forgets_the_type_until_a_search_finds_it() {
+    let (world, fields) = World::new(&[]);
+    fields.advance().await;
+    let user = catalog("user", &[(FIELDS[0], "integer")]);
+    let opened_by_a_search = async |digit| {
+        Search::over(digit, &user).read(&fields);
+        fields.advance().await;
+        assert_eq!(world.changes(), [(EXCLUDED, Opened)]);
+    };
+    opened_by_a_search('1').await;
+    world.adopt('2');
+    fields.advance().await;
+    assert_eq!(world.changes(), [(EXCLUDED, Closed)]);
+    opened_by_a_search('2').await;
+    *world.model.lock().unwrap() = model('b');
+    fields.advance().await;
+    assert_eq!(world.changes(), [(EXCLUDED, Closed)]);
+}
+
+#[tokio::test]
+async fn dis_9_3_a_field_that_stops_being_text_is_no_longer_too_large() {
+    let (world, fields) = World::new(&[]);
+    fields.advance().await;
+    let (text, number) = (both(), catalog("user", &[(FIELDS[0], "integer")]));
+    fields.admits(&Search::over('1', &text).scope(), FIELDS[0], 4);
+    fields.advance().await;
+    world.adopt('2');
+    fields.advance().await;
+    Search::over('2', &number).read(&fields);
+    fields.advance().await;
+    world.changes();
+    world.adopt('3');
+    fields.advance().await;
+    assert_eq!(world.changes(), [(EXCLUDED, Closed)]);
 }
 
 #[tokio::test]
@@ -346,6 +185,37 @@ async fn dis_9_3_the_alarm_closes_when_a_later_publication_has_fewer_values() {
 }
 
 #[tokio::test]
+async fn dis_9_3_a_field_found_too_large_before_the_check_raises_its_alarm_at_the_next_search() {
+    let (world, fields) = World::new(&[]);
+    let user = both();
+    let search = Search::over('1', &user);
+    assert!(!fields.admits(&search.scope(), FIELDS[0], 4));
+    fields.advance().await;
+    assert_eq!(world.changes(), [], "nothing was checked when it was found");
+    assert_eq!(search.read(&fields), [FIELDS[1]]);
+    fields.advance().await;
+    assert_eq!(world.changes(), [(TOO_LARGE, Opened)]);
+}
+
+#[tokio::test]
+async fn dis_9_3_a_publication_that_returns_raises_the_alarm_again() {
+    let (world, fields) = World::new(&[]);
+    let user = both();
+    for (digit, values, change) in [('1', 4, Opened), ('2', 2, Closed)] {
+        world.adopt(digit);
+        fields.advance().await;
+        fields.admits(&Search::over(digit, &user).scope(), FIELDS[0], values);
+        fields.advance().await;
+        assert_eq!(world.changes(), [(TOO_LARGE, change)]);
+    }
+    world.adopt('1');
+    fields.advance().await;
+    assert_eq!(Search::over('1', &user).read(&fields), [FIELDS[1]]);
+    fields.advance().await;
+    assert_eq!(world.changes(), [(TOO_LARGE, Opened)]);
+}
+
+#[tokio::test]
 async fn dis_9_3_at_most_1_000_fields_are_remembered_and_the_first_leaves_first() {
     let (_, fields) = World::new(&[]);
     let names: Vec<String> = (0..=1_000).map(|user| format!("user-{user}")).collect();
@@ -379,13 +249,4 @@ async fn dis_9_2a_without_a_publication_nothing_is_checked() {
     *world.publication.lock().unwrap() = PublicationState::None;
     fields.advance().await;
     assert_eq!(world.changes(), []);
-}
-
-fn position() -> RecordPosition {
-    RecordPosition {
-        chain_id: "accipiter-0/test".to_owned(),
-        seq: std::num::NonZeroU64::MIN,
-        hash: format!("sha256:{}", "0".repeat(64)),
-        recorded_at: UtcTimestamp::from_unix_nanoseconds(0),
-    }
 }

@@ -15,12 +15,12 @@ use accipiter_semantic::SemanticCompiler;
 use crate::discover_support::{DiscoverSources, over};
 
 /// The compiler and the components of the discover functions, which share the loaded models,
-/// without fields searched by value.
+/// with the settings `settings`.
 pub fn over_models(
     versions: Arc<dyn ModelVersions>,
+    settings: DiscoverSettings,
 ) -> (Arc<SemanticCompiler>, DiscoverComponents) {
-    let sources = unwatched(versions);
-    let (compiler, discover, _) = over(sources, DiscoverSettings::default());
+    let (compiler, discover, _) = over(unwatched(versions), settings);
     (compiler, discover)
 }
 

@@ -29,9 +29,10 @@ pub(super) struct ElementMatch(pub(super) Vec<WordMatch>);
 pub(super) struct Classes(Vec<Vec<Option<Class>>>);
 
 impl Classes {
-    /// The classes of the words `searched` over those of `catalog`.
-    pub(super) fn of(searched: &[String], catalog: &SearchedCatalog) -> Self {
-        let classes = |searched: &String| catalog.vocabulary().classes(searched);
+    /// The classes of the words `searched` over those of `catalog`. `steps` grows with the
+    /// work, as [`Vocabulary::classes`](super::vocabulary::Vocabulary::classes) says.
+    pub(super) fn of(searched: &[String], catalog: &SearchedCatalog, steps: &mut u64) -> Self {
+        let classes = |searched: &String| catalog.vocabulary().classes(searched, steps);
         Self(searched.iter().map(classes).collect())
     }
 

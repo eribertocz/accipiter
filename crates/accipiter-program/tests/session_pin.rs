@@ -42,8 +42,8 @@ use accipiter_executor_duckdb::{
     LaneResources, PoolDeclaration, PoolExecutor, Recycling, WorkerPool,
 };
 use accipiter_ports::{
-    Administrator, Clock, IssuerId, ManifestId, ModelRegistry, ModelVersions, ObjectKey,
-    ReadOnlyStore, StoreError, Subject, SystemClock, SystemRandomness,
+    Administrator, Clock, DiscoverSettings, IssuerId, ManifestId, ModelRegistry, ModelVersions,
+    ObjectKey, ReadOnlyStore, StoreError, Subject, SystemClock, SystemRandomness,
 };
 use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner};
 use accipiter_semantic::{DurableModelRegistry, SecondApprover};
@@ -422,7 +422,8 @@ fn query_path(
         development: None,
     });
     let owner = OwnerDigestKey::new(&[0x4f; 32]);
-    let (compiler, discover) = unwatched_support::over_models(Arc::clone(&registry) as _);
+    let (compiler, discover) =
+        unwatched_support::over_models(Arc::clone(&registry) as _, DiscoverSettings::default());
     QueryPath::new(
         Arc::new(identity_stage),
         DataComponents {

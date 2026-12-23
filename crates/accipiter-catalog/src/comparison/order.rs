@@ -20,8 +20,9 @@ pub(crate) struct Match {
 pub(crate) struct Found {
     /// The matches, in their order.
     pub(crate) matches: Vec<Match>,
-    /// The work done: the pairs of words compared and the words of the elements looked at. It
-    /// is at most twice the words searched times those of the elements (OPS-7.2).
+    /// The work done, counted where it is done: for each word searched, the different words of
+    /// the catalog, their characters read and the words of the elements looked at. It grows at
+    /// most linearly with the elements (OPS-7.2).
     pub(crate) steps: u64,
 }
 
@@ -36,9 +37,8 @@ struct Ranked<'a> {
 /// The elements of `catalog` that match every word of `searched`: the best match first; at equal
 /// match, the more used according to `usage`; then by reference and by kind (DIS-4.3).
 pub(crate) fn search(catalog: &SearchedCatalog, searched: &[String], usage: &UsageTable) -> Found {
-    let classes = Classes::of(searched, catalog);
-    let pairs = searched.len() * catalog.vocabulary().len();
-    let mut steps = u64::try_from(pairs).unwrap_or(u64::MAX);
+    let mut steps = 0;
+    let classes = Classes::of(searched, catalog, &mut steps);
     let mut ranked = Vec::new();
     for (position, element) in catalog.elements().iter().enumerate() {
         let Some(found) = classes.match_of(element, &mut steps) else {

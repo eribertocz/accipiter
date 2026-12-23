@@ -36,7 +36,7 @@ fn found<'a>(catalog: &'a SearchedCatalog, searched: &str) -> Vec<&'a str> {
 /// The class in which `searched` matches the only word `word`.
 fn class(searched: &str, word: &str) -> Option<Class> {
     let catalog = metrics(&[(word, &[])]);
-    let classes = Classes::of(&text(searched), &catalog);
+    let classes = Classes::of(&text(searched), &catalog, &mut 0);
     let found = classes.match_of(&catalog.elements()[0], &mut 0)?;
     assert_eq!(found.0.len(), 1);
     Some(found.0[0].0)
@@ -199,7 +199,10 @@ fn ops_7_2_the_work_grows_linearly_with_the_model() {
         search(&catalog.finish(), &searched, &UsageTable::default()).steps
     };
     let hundred = steps(100);
-    assert_eq!(hundred, 2 * 100 * 10 * 11);
+    // For each word searched, every word is classed and looked at, and what it does not share
+    // with the word before it is read.
+    let read = 10 * (6 + 99 + 9) + 1 + (11 + 99 + 9);
+    assert_eq!(hundred, 10 * (2 * 100 * 11 + read));
     assert!(steps(1_000) <= hundred * 10);
     assert!(steps(10_000) <= hundred * 100);
 }

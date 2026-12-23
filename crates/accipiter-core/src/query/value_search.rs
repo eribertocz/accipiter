@@ -6,13 +6,13 @@
 use std::sync::Arc;
 
 use accipiter_contracts::codes::ExecutionCode;
-use accipiter_contracts::discover::{ValueMatch, ValueSearchAnswer};
+use accipiter_contracts::discover::{DiscoverRejection, ValueMatch, ValueSearchAnswer};
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_contracts::documents::request::RequestForm;
 use accipiter_contracts::{RequestId, Uuid};
 use accipiter_ports::{
     ConcurrencySlot, Identity, LimitedUser, SearchedField, SearchedValue, UserCatalog,
-    ValueSearchScope,
+    ValueSearchScope, ValueSearches,
 };
 use arrow::array::{Array, RecordBatch, StringArray};
 use serde_json::{Map, Value};
@@ -27,29 +27,28 @@ use super::{QueryPath, ResultItem, ResultStream, failures};
 
 impl QueryPath {
     /// Answers `received` of `identity` with the values that contain a text, whose body is
-    /// `body`. `check` reads the text and the ticket once the limits admitted the request; the
-    /// text is checked before anything is pinned (DIS-3.1c).
+    /// `body`. `check` reads the body, checks its text with [`ValueSearches::text`] and then
+    /// reads the ticket, once the limits admitted the request and before anything is pinned
+    /// (DIS-3.1c).
     ///
     /// # Errors
     ///
     /// The document of the first check that fails, recorded with its exact code: a limit, the
-    /// refusal of `check` or of the text, the pin, `ACC_LIM_RATE` when the lists do not all fit
+    /// refusal of `check`, the pin, `ACC_LIM_RATE` when the lists do not all fit
     /// (DIS-9.1a), or the error of a list that was not read (DIS-9.4a).
     pub async fn search_values(
         &self,
         received: &DiscoverReceived,
         identity: &Identity,
         body: Option<&Map<String, Value>>,
-        check: impl FnOnce() -> Result<DiscoverChecked<String>, Box<ErrorDocument>>,
+        check: impl FnOnce(
+            &dyn ValueSearches,
+        )
+            -> Result<DiscoverChecked<Arc<dyn SearchedValue>>, DiscoverRejection>,
     ) -> Result<ValueSearchAnswer, Box<ErrorDocument>> {
         let request_id = received.request_id();
         let searches = &self.components.discover.value_searches;
-        let check = || {
-            let DiscoverChecked { ticket, request } = check()?;
-            let text = searches.text(&request);
-            let request = text.map_err(|one| rejected(&one, request_id))?;
-            Ok(DiscoverChecked { ticket, request })
-        };
+        let check = || check(&**searches).map_err(|one| rejected(&one, request_id));
         self.discover_refused_at(received, identity, body, check, async |pin, text| {
             let search = self.value_search(received, identity, &pin, text).await?;
             search.answer().await.map_err(|mut refusal| {

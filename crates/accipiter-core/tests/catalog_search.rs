@@ -8,33 +8,35 @@ mod query_support;
 use std::sync::atomic::Ordering;
 
 use accipiter_contracts::common::Door;
-use accipiter_contracts::discover::{DiscoverBody, DiscoverRejection, SearchAnswer, SearchBody};
+use accipiter_contracts::discover::{DiscoverBody, SearchAnswer, SearchBody};
 use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_contracts::stage_one::RequestSizeLimit;
-use accipiter_core::{CatalogAsked, DiscoverFunction};
+use accipiter_core::{DiscoverChecked, DiscoverFunction};
 use accipiter_ports::{ActiveModelState, AuditEvent, DiscoverEnd, PublicationState, Status};
 use query_support::{Harness, SESSION_ID, identity, model};
 use serde_json::{Value, json};
-
-fn asked(body: &Value) -> Result<CatalogAsked<SearchBody>, DiscoverRejection> {
-    let bytes = body.to_string().into_bytes();
-    let (operation, ticket, members) = SearchBody::read(&bytes, RequestSizeLimit::DEFAULT)?;
-    Ok(CatalogAsked {
-        operation,
-        ticket,
-        languages: Some("de".to_owned()),
-        body: Some(members),
-    })
-}
 
 fn search(harness: &Harness, body: &Value) -> Result<SearchAnswer, Box<ErrorDocument>> {
     let path = &harness.path;
     let request_id = path.receive(Door::Api, Purpose::Query).unwrap().request_id;
     let function = DiscoverFunction::new("searchCatalog");
     let received = path.received_discover(request_id, Door::Api, function);
-    let (identity, asked) = (identity(), asked(body));
-    let answer = path.search_catalog(&received, &identity, &asked);
+    let bytes = body.to_string().into_bytes();
+    let read = SearchBody::read(&bytes, RequestSizeLimit::DEFAULT);
+    let members = read.as_ref().ok().map(|(_, _, members)| members.clone());
+    let (identity, languages) = (identity(), Some("de".to_owned()));
+    let answer = path.search_catalog(
+        &received,
+        &identity,
+        members.as_ref(),
+        languages,
+        |catalogs| {
+            let (body, ticket, _) = read?;
+            let request = catalogs.check_search(&body)?;
+            Ok(DiscoverChecked { ticket, request })
+        },
+    );
     harness.runtime.block_on(answer)
 }
 

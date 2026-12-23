@@ -24,8 +24,8 @@ pub(super) struct LeftOut {
     checked: Option<Checked>,
     /// Those that do not exist or are personal.
     unknown_or_personal: BTreeSet<String>,
-    /// Those whose type is not `text`, as the last search that saw each one found: only the
-    /// catalog of a user gives the type.
+    /// Those whose type is not `text`, as the last search over `checked` that saw each one found:
+    /// only the catalog of a user gives the type.
     not_text: BTreeSet<String>,
     /// Those with too many values for some user, each with where it was last found so.
     too_large: BTreeMap<String, Checked>,
@@ -37,9 +37,11 @@ impl LeftOut {
         self.checked.as_ref() == Some(checked)
     }
 
-    /// Takes what the check against `checked` found.
+    /// Takes what the check against `checked` found. The types found over the earlier model or
+    /// publication are forgotten: they may be others now, and the next search finds them.
     pub(super) fn check(&mut self, checked: Checked, unknown_or_personal: BTreeSet<String>) {
         self.unknown_or_personal = unknown_or_personal;
+        self.not_text.clear();
         self.checked = Some(checked);
     }
 
@@ -53,6 +55,8 @@ impl LeftOut {
             self.not_text.remove(reference);
         } else {
             self.not_text.insert(reference.to_owned());
+            // How many values it had when it was text says nothing of a later model.
+            self.too_large.remove(reference);
         }
     }
 

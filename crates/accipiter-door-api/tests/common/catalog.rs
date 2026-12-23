@@ -72,7 +72,12 @@ impl Catalogs for TestCatalogs {
         Some(Vec::new())
     }
 
+    /// Refuses the text `-`, one of more than 200 bytes, and the limit 0.
     fn check_search(&self, body: &SearchBody) -> Result<CatalogSearch, DiscoverRejection> {
+        super::discover::check_text(&body.text)?;
+        if body.limit == Some(0) {
+            return Err(DiscoverRejection::on("limit"));
+        }
         Ok(CatalogSearch {
             text: body.text.clone(),
             words: vec![body.text.clone()],

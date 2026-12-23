@@ -12,8 +12,8 @@ mod parameters;
 use accipiter_contracts::discover::{DiscoverBody, DiscoverRejection, SearchBody};
 use accipiter_contracts::{CatalogVersion, NonEmptyText};
 use accipiter_core::{
-    CatalogAsked, CatalogOperation, CatalogPage, CatalogReply, DiscoverReceived, Identity,
-    KnownVersions, QueryPath,
+    CatalogAsked, CatalogOperation, CatalogPage, CatalogReply, DiscoverChecked, DiscoverReceived,
+    Identity, KnownVersions, QueryPath,
 };
 use axum::http::header::{ACCEPT_LANGUAGE, CONTENT_LANGUAGE, ETAG, IF_NONE_MATCH, VARY};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
@@ -66,12 +66,24 @@ pub(crate) async fn answer(call: &CatalogCall<'_>) -> Response {
 
 /// The answer to a search (DIS-4.5a), likewise.
 async fn search(call: &CatalogCall<'_>) -> Response {
-    let asked = with_ticket::<SearchBody, _>(call, |body| body);
-    let answer = call
-        .path
-        .search_catalog(call.received, call.identity, &asked)
-        .await;
-    match answer {
+    let read = read_body::<SearchBody>(call.body);
+    let members = read.as_ref().ok().map(|(_, _, members)| members);
+    let languages = languages(call.headers);
+    let answer = call.path.search_catalog(
+        call.received,
+        call.identity,
+        members,
+        languages,
+        |catalogs| {
+            let (body, in_body, _) = read.as_ref().map_err(Clone::clone)?;
+            let request = catalogs.check_search(body)?;
+            Ok(DiscoverChecked {
+                ticket: only_ticket(call.headers, in_body.clone())?,
+                request,
+            })
+        },
+    );
+    match answer.await {
         Ok(answer) => in_language(ok(&answer), &answer.language),
         Err(document) => document_response(&document),
     }
@@ -104,10 +116,10 @@ fn asked(call: &CatalogCall<'_>) -> Result<CatalogAsked, DiscoverRejection> {
 
 /// What the body of `call` asks, made an `operation`, with the ticket of the body
 /// or of `Accipiter-Session`, never of both (API-2.3a).
-fn with_ticket<B: DiscoverBody, O>(
+fn with_ticket<B: DiscoverBody>(
     call: &CatalogCall<'_>,
-    operation: fn(B) -> O,
-) -> Result<CatalogAsked<O>, DiscoverRejection> {
+    operation: fn(B) -> CatalogOperation,
+) -> Result<CatalogAsked, DiscoverRejection> {
     let (body, in_body, members) = read_body::<B>(call.body)?;
     Ok(CatalogAsked {
         operation: operation(body),

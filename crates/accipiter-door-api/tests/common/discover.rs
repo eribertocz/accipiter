@@ -127,13 +127,19 @@ impl Explainer for TestDiscover {
     }
 }
 
-/// Covers no field, and accepts every text but `-`.
+/// Refuses the text `-`, as one without words, and one of more than 200 bytes, as too long.
+pub fn check_text(text: &str) -> Result<(), DiscoverRejection> {
+    match text {
+        "-" => Err(DiscoverRejection::on("text")),
+        long if long.len() > 200 => Err(DiscoverRejection::SearchTooLong),
+        _ => Ok(()),
+    }
+}
+
+/// Covers no field, and accepts the texts of [`check_text`].
 impl ValueSearches for TestDiscover {
     fn text(&self, text: &str) -> Result<Arc<dyn SearchedValue>, DiscoverRejection> {
-        if text == "-" {
-            let location = "/text".to_owned();
-            return Err(DiscoverRejection::Invalid { location });
-        }
+        check_text(text)?;
         Ok(Arc::new(Nothing))
     }
 

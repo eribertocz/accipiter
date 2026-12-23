@@ -17,9 +17,9 @@ use std::sync::Arc;
 use accipiter_catalog::FieldQuestions;
 use accipiter_ports::{
     ActiveModel, AdoptedPublication, CatalogDocuments, CompileRequest, Compiler, DescribeAnswer,
-    DescribeRequest, DescribedModel, Identity, IssuerId, Lane, ManifestId, ModelRegistryError,
-    ModelVersion, ModelVersions, PortFuture, Scope, Subject, UserType, UtcTimestamp, ValuesAsked,
-    ValuesQuestions as _,
+    DescribeRequest, DescribedModel, DiscoverSettings, Identity, IssuerId, Lane, ManifestId,
+    ModelRegistryError, ModelVersion, ModelVersions, PortFuture, Scope, Subject, UserType,
+    UtcTimestamp, ValuesAsked, ValuesQuestions as _,
 };
 use discover_fixture::DISCOVER;
 use isolation_support::lake::{catalog_schema, catalog_state};
@@ -65,7 +65,8 @@ struct Plans {
 
 impl Plans {
     fn new() -> Self {
-        let (compiler, discover) = unwatched_support::over_models(Arc::new(NoVersions));
+        let (compiler, discover) =
+            unwatched_support::over_models(Arc::new(NoVersions), DiscoverSettings::default());
         let since = UtcTimestamp::from_unix_nanoseconds(0);
         let version = ModelVersion::new(&"a".repeat(64)).unwrap();
         let model = ActiveModel::new(version, since, isolation_support::model(&DISCOVER));

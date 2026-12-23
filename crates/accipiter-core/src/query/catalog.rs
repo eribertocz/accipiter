@@ -44,9 +44,9 @@ pub enum CatalogOperation {
 
 /// What a request to a function over the catalog asks.
 #[derive(Clone)]
-pub struct CatalogAsked<O = CatalogOperation> {
-    /// The function, or the body of a function with an answer of its own.
-    pub operation: O,
+pub struct CatalogAsked {
+    /// The function.
+    pub operation: CatalogOperation,
     /// The session ticket, if it presents one (DIS-2.6). The news do not read it.
     pub ticket: Option<SessionTicket>,
     /// The languages of the user, as the text of `Accept-Language` (DIS-10.2).

@@ -22,10 +22,10 @@ use accipiter_executor_duckdb::{
 };
 use accipiter_limits::{LaneLimits, Limits};
 use accipiter_ports::{
-    Administrator, AdoptedPublication, ByteSize, CatalogDocuments, Clock, Identity,
-    IdentityRejection, IssuerId, Lane, ManifestId, ModelRegistry, PublicationManifest,
-    PublicationState, PublishedTable, Scope, Subject, SystemClock, SystemRandomness, UserType,
-    UtcTimestamp,
+    Administrator, AdoptedPublication, ByteSize, CatalogDocuments, Clock, DiscoverSettings,
+    Identity, IdentityRejection, IssuerId, Lane, ManifestId, ModelRegistry, PersonalColumns,
+    PublicationManifest, PublicationState, PublishedTable, Scope, Subject, SystemClock,
+    SystemRandomness, UserType, UtcTimestamp,
 };
 use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner};
 use accipiter_semantic::{DurableModelRegistry, SecondApprover};
@@ -251,11 +251,16 @@ pub fn total(items: &[ResultItem]) -> i128 {
         .sum()
 }
 
+/// The publication of `tables`, none of whose columns is personal.
 pub fn adopted_publication(model: &Path, tables: Vec<PublishedTable>) -> PublicationState {
     let catalog = CatalogDocuments::new(
         fs::read(model.join("catalog-schema.json")).unwrap(),
         fs::read(model.join("catalog-state.json")).unwrap(),
     );
+    let mut personal = PersonalColumns::new();
+    for table in &tables {
+        personal.add_table(&table.physical, []);
+    }
     let manifest = PublicationManifest {
         published_at: "2026-11-28T06:00:00Z".to_owned().try_into().unwrap(),
         readable_until: UtcTimestamp::from_unix_nanoseconds(i128::from(i64::MAX)),
@@ -267,7 +272,8 @@ pub fn adopted_publication(model: &Path, tables: Vec<PublishedTable>) -> Publica
             UtcTimestamp::from_unix_nanoseconds(0),
             catalog,
         )
-        .with_manifest(manifest),
+        .with_manifest(manifest)
+        .with_personal_columns(personal),
     )
 }
 
@@ -314,6 +320,16 @@ pub fn receipts(
 
 /// The request path of one replica over the real components.
 pub fn query_path(model: &Path, program: PathBuf, root: &Path) -> QueryPath {
+    query_path_with(model, program, root, DiscoverSettings::default())
+}
+
+/// The same, whose discover functions have the settings `settings`.
+pub fn query_path_with(
+    model: &Path,
+    program: PathBuf,
+    root: &Path,
+    settings: DiscoverSettings,
+) -> QueryPath {
     let places = places(root);
     let publication = adopted_publication(model, tables(model, &new_directory(root, "data")));
     let registry = Arc::new(registry(places, model, &publication));
@@ -331,7 +347,8 @@ pub fn query_path(model: &Path, program: PathBuf, root: &Path) -> QueryPath {
         events: Arc::new(Ignored),
         development: None,
     });
-    let (compiler, discover) = crate::unwatched_support::over_models(Arc::clone(&registry) as _);
+    let (compiler, discover) =
+        crate::unwatched_support::over_models(Arc::clone(&registry) as _, settings);
     QueryPath::new(
         Arc::new(identity_stage),
         DataComponents {

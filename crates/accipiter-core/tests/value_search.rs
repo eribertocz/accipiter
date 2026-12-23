@@ -54,15 +54,14 @@ fn search_with(
 ) -> (RequestId, Outcome) {
     let received = received(harness);
     let (caller, body) = (identity(), body(text));
-    let check = || {
-        Ok(DiscoverChecked {
-            ticket: ticket.cloned(),
-            request: text.to_owned(),
-        })
-    };
     let searching = harness
         .path
-        .search_values(&received, &caller, Some(&body), check);
+        .search_values(&received, &caller, Some(&body), |searches| {
+            Ok(DiscoverChecked {
+                request: searches.text(text)?,
+                ticket: ticket.cloned(),
+            })
+        });
     let outcome = harness.runtime.block_on(searching);
     harness.settle();
     let events = format!("{:?}", harness.audit.events());
@@ -373,13 +372,14 @@ fn rec_12_1_a_search_its_client_leaves_stops_its_list_and_both_are_recorded() {
     *harness.executor.sequence.lock().unwrap() = lists;
     let received = received(&harness);
     let caller = identity();
-    let check = || {
-        Ok(DiscoverChecked {
-            ticket: None,
-            request: TEXT.to_owned(),
-        })
-    };
-    let searching = harness.path.search_values(&received, &caller, None, check);
+    let searching = harness
+        .path
+        .search_values(&received, &caller, None, |searches| {
+            Ok(DiscoverChecked {
+                request: searches.text(TEXT)?,
+                ticket: None,
+            })
+        });
     harness.runtime.block_on(async {
         let left = tokio::time::timeout(Duration::from_millis(200), searching).await;
         assert!(left.is_err());
