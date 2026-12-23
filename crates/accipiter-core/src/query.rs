@@ -45,6 +45,7 @@ mod sessions;
 mod status;
 mod stream;
 mod timings;
+mod usage;
 
 use std::sync::Arc;
 

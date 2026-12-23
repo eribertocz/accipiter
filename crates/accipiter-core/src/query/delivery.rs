@@ -10,7 +10,6 @@ use std::sync::Arc;
 
 use accipiter_contracts::SignedReceipt;
 use accipiter_contracts::codes::ErrorCode;
-use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_ports::{
     AuditEvent, Cancellation, CancelledBy, Execution, ExecutionFailure, ReceiptFacts,
@@ -315,7 +314,7 @@ async fn complete(
         .await
     {
         Ok(_) => {
-            count_usage(components, started);
+            components.count_usage(&started.received, &started.plan.facts);
             (ResultItem::Receipt(receipt), RequestOutcome::Succeeded)
         }
         Err(error) => {
@@ -326,14 +325,6 @@ async fn complete(
     };
     let _ = items.send(item).await;
     outcome
-}
-
-/// Counts what `started`, which ended `ok`, asked for, when its purpose is `query` (DIS-4.4a).
-fn count_usage(components: &DataComponents, started: &Admitted) {
-    if started.received.purpose == Purpose::Query {
-        let facts = &started.plan.facts;
-        components.usage.count(&facts.metrics, &facts.dimensions);
-    }
 }
 
 /// What the receipt of the complete result of `started` states (RCP-2.1): what was pinned, with
