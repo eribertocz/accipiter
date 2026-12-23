@@ -3,7 +3,10 @@
 It fails when a route of the table of `accipiter-door-api` is not an operation of the
 description or the reverse; when its `since` differs from `x-accipiter-since`, its `operation`
 from `operationId`, its `scopes` from `x-accipiter-scopes` (same scopes, same order, IDN-11.3,
-API-2.11) or its `query_parameters` from the parameters `in: query` of the operation (API-2.5);
+API-2.11) or its `query_parameters` from the parameters `in: query` of the operation (API-2.5),
+except that the `since` and the query parameters of an operation later than the `version` of the
+workspace `Cargo.toml`, both in the code and in the description, are not compared, since no
+version serves it yet and its contract may be written before its code;
 when a path is outside
 `/v1/`, other than `/.well-known/...`, `/healthz` and `/readyz` (API-1.2); when an `example` or
 `examples` value does not validate against its schema, with `$ref` resolved; and when, against the
@@ -113,11 +116,16 @@ def described_route(path, method, description):
                  tuple(operation.get("x-accipiter-scopes") or ()), tuple(query_parameters))
 
 
-def route_differences(method, path, code, described):
-    """The messages for the fields of one route that differ between code and description."""
+def route_differences(method, path, code, described, version):
+    """The messages for the fields of one route that differ between code and description.
+
+    While the route is later than the workspace version `version` on both sides, its `since` and
+    its query parameters may differ: its contract is written before its code.
+    """
     where = f"route {method} {path}"
     messages = []
-    if code.since != described.since:
+    written_first = is_later(code.since, version) and is_later(described.since, version)
+    if not written_first and code.since != described.since:
         messages.append(f"API-8.2: {where} is since {code.since} in the code "
                         f"and since {described.since} in the description")
     if code.operation != described.operation:
@@ -126,14 +134,15 @@ def route_differences(method, path, code, described):
     if code.scopes != described.scopes:
         messages.append(f"API-2.11: {where} has scopes {list(code.scopes)} in the code "
                         f"and {list(described.scopes)} in x-accipiter-scopes")
-    if code.query_parameters != described.query_parameters:
+    if not written_first and code.query_parameters != described.query_parameters:
         messages.append(f"API-2.5: {where} has query parameters {list(code.query_parameters)} "
                         f"in the code and {list(described.query_parameters)} in the description")
     return messages
 
 
-def table_violations(routes, description):
-    """Compare the route table with the operations of the description (API-8.2)."""
+def table_violations(routes, description, version):
+    """Compare the route table with the operations of the description (API-8.2); `version` is the
+    `version` of the workspace, as in `route_differences`."""
     described = operations(description)
     messages = [f"API-8.2: route {method} {path} of the code is not in the description"
                 for method, path in routes if (method, path) not in described]
@@ -144,7 +153,8 @@ def table_violations(routes, description):
             )
         else:
             messages.extend(route_differences(method, path, routes[(method, path)],
-                                              described_route(path, method, description)))
+                                              described_route(path, method, description),
+                                              version))
     return messages
 
 
@@ -377,6 +387,12 @@ def version_key(text):
     return tuple(int(part) for part in parts)
 
 
+def is_later(since, version):
+    """Whether the version `since` is later than `version`; `False` when either does not read."""
+    since, version = version_key(since), version_key(version)
+    return since is not None and version is not None and since > version
+
+
 def unreleased(operation, released):
     """Whether `operation` of the base description arrives after the version `released`.
 
@@ -384,8 +400,7 @@ def unreleased(operation, released):
     Without a released version, or with a version that does not read, every operation counts as
     released.
     """
-    since, last = version_key(operation.get("x-accipiter-since")), version_key(released)
-    return since is not None and last is not None and since > last
+    return is_later(operation.get("x-accipiter-since"), released)
 
 
 def compatibility_violations(base, head, released=None):
@@ -418,11 +433,11 @@ def compatibility_violations(base, head, released=None):
     return messages
 
 
-def violations(routes, description, base, location, released=None):
-    """Return every violation of the check, in a fixed order; `released` as in
-    `compatibility_violations`."""
+def violations(routes, description, base, location, version, released=None):
+    """Return every violation of the check, in a fixed order; `version` as in
+    `table_violations` and `released` as in `compatibility_violations`."""
     return (
-        table_violations(routes, description)
+        table_violations(routes, description, version)
         + path_violations(description)
         + example_violations(description, location)
         + compatibility_violations(base, description, released)
@@ -443,15 +458,15 @@ def print_route_table():
     return run(list(PRINT_ROUTES))
 
 
-def released_version(text):
-    """The `version` of `[workspace.package]` of a workspace `Cargo.toml` (API-1.2)."""
+def workspace_version(text):
+    """The `version` of `[workspace.package]` of a workspace `Cargo.toml` (API-1.2, API-8.2)."""
     try:
         manifest = tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:
-        raise CheckError(f"the base Cargo.toml is not valid TOML: {error}") from error
+        raise CheckError(f"the workspace Cargo.toml is not valid TOML: {error}") from error
     version = manifest.get("workspace", {}).get("package", {}).get("version")
     if version_key(version) is None:
-        raise CheckError("the base Cargo.toml has no version MAJOR.MINOR.PATCH")
+        raise CheckError("the workspace Cargo.toml has no version MAJOR.MINOR.PATCH")
     return version
 
 
@@ -460,9 +475,11 @@ def collect(revision):
     location = workspace.REPOSITORY_ROOT / DESCRIPTION_PATH
     description = load_description(location.read_text(encoding="utf-8"))
     base = load_description(run(["git", "show", f"{revision}:{DESCRIPTION_PATH}"]))
-    released = released_version(run(["git", "show", f"{revision}:Cargo.toml"]))
+    manifest = workspace.REPOSITORY_ROOT / "Cargo.toml"
+    version = workspace_version(manifest.read_text(encoding="utf-8"))
+    released = workspace_version(run(["git", "show", f"{revision}:Cargo.toml"]))
     routes = parse_routes(print_route_table())
-    return violations(routes, description, base, location, released)
+    return violations(routes, description, base, location, version, released)
 
 
 def main(arguments):

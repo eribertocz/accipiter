@@ -8,6 +8,8 @@
 
 mod common;
 
+use std::collections::BTreeMap;
+
 use accipiter_door_api::route::Version;
 use accipiter_door_api::routes::ROUTES;
 use axum::http::StatusCode;
@@ -55,7 +57,7 @@ fn api_2_11_scopes_are_checked_first_then_501_names_the_operation() {
     assert_eq!(problem["code"], "ACC_NOT_YET_AVAILABLE");
     assert_eq!(problem["class"], "not_implemented");
     assert_eq!(problem["operation"], "getCatalog");
-    assert_eq!(problem["available_in"], "0.8.0");
+    assert_eq!(problem["available_in"], "0.7.0");
 }
 
 #[test]
@@ -79,6 +81,83 @@ fn api_2_11_every_later_route_answers_501_with_every_scope() {
         assert_eq!(reply.problem()["operation"], route.operation());
         assert_eq!(reply.problem()["available_in"], route.since().to_string());
     }
+}
+
+/// The version of RDM-2 that brings each function the door does not serve yet.
+const LATER: [(&str, &[&str]); 4] = [
+    (
+        "0.7.0",
+        &[
+            "getCatalog",
+            "getCatalogElement",
+            "searchCatalog",
+            "combinable",
+            "catalogChanges",
+            "fieldValues",
+            "searchValues",
+            "freshness",
+            "capabilities",
+            "explain",
+        ],
+    ),
+    ("0.8.0", &["adminCache", "adminPurgeCache"]),
+    (
+        "0.11.0",
+        &[
+            "checkQuery",
+            "createBatch",
+            "getBatchResult",
+            "createJob",
+            "listJobs",
+            "getJob",
+            "cancelJob",
+            "getJobResult",
+            "createExport",
+            "getExport",
+            "downloadExport",
+            "createPages",
+            "getPage",
+        ],
+    ),
+    (
+        "0.12.0",
+        &[
+            "adminStatus",
+            "adminRequests",
+            "adminCancelRequest",
+            "adminAlarms",
+            "adminAcknowledgeAlarm",
+            "adminReloadConfig",
+            "adminRehearseModel",
+            "adminWithdrawModel",
+            "adminRollbackModel",
+            "adminPublications",
+            "adminGetWarmPlan",
+            "adminPutWarmPlan",
+            "adminRotateKey",
+            "adminRevokeKey",
+            "adminDrain",
+            "adminRepeat",
+        ],
+    ),
+];
+
+#[test]
+fn rdm_4_1_each_later_function_names_the_version_of_the_roadmap_that_brings_it() {
+    let expected: BTreeMap<&str, String> = LATER
+        .iter()
+        .flat_map(|(version, operations)| {
+            operations
+                .iter()
+                .map(|operation| (*operation, (*version).to_owned()))
+        })
+        .collect();
+    let stated: BTreeMap<&str, String> = ROUTES
+        .iter()
+        .filter(|route| route.since() > Version::new(0, 6, 0))
+        .map(|route| (route.operation(), route.since().to_string()))
+        .collect();
+    assert_eq!(stated, expected);
 }
 
 #[test]
@@ -133,7 +212,7 @@ fn api_2_11_a_later_function_without_scopes_skips_no_step() {
     let reply = door.send(request("GET", "/v1/capabilities", &plain, ""));
     assert_eq!(reply.status, StatusCode::NOT_IMPLEMENTED);
     assert_eq!(reply.problem()["operation"], "capabilities");
-    assert_eq!(reply.problem()["available_in"], "0.8.0");
+    assert_eq!(reply.problem()["available_in"], "0.7.0");
 }
 
 #[test]

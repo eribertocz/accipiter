@@ -23,7 +23,7 @@ import workspace
 
 FLOORS_FILE = "coverage-floors.toml"
 # Crates whose code runs only on another platform or only in another job (CIN-1.11).
-WITHOUT_FLOOR = ("accipiter-windows-acl", "accipiter-conformance")
+WITHOUT_FLOOR = ("accipiter-windows-acl", "accipiter-conformance", "accipiter-benchmarks")
 # The core crates and their least floor (CIN-1.11).
 CORE_CRATES = (
     "accipiter-core",

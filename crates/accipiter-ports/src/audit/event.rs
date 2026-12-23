@@ -3,8 +3,8 @@
 //! Every field is a name, an identifier, a count or a code. None can hold a token, a whole
 //! ticket, a credential, a key or the SQL (AUD-1.4, AUD-3.3), and the identity keeps the names of
 //! the attributes, never their values (AUD-4.3). The one exception is the [`SealedContent`] of a
-//! start record, with the values of the request and of the security context, which the audit
-//! component writes only encrypted (AUD-3.2, AUD-5).
+//! start record, or of the one record of a discover function, with the values of the request and
+//! of the security context, which the audit component writes only encrypted (AUD-3.2, AUD-5).
 //! The filter of a read of the audit log is kept in its `audit_read` record (AUD-2.4): names,
 //! instants, codes and the user filtered on, never a data value.
 
@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
 
-use super::{AskedFilter, IssuerChange, SealedContent, SecurityRecord};
+use super::{AskedFilter, DiscoverEnd, IssuerChange, SealedContent, SecurityRecord};
 use crate::{Identity, UserType};
 use accipiter_contracts::common::{Door, Lane};
 use accipiter_contracts::documents::audit_record::Purpose;
@@ -39,6 +39,9 @@ pub enum AuditEvent {
     /// The one record of a request to a session route, an end record, whatever its outcome
     /// (AUD-2.5).
     SessionEnd(SessionEnd),
+    /// The one record of a request to a discover function that executes no query, an end record,
+    /// whatever its outcome (DIS-1.7a).
+    DiscoverEnd(Box<DiscoverEnd>),
     /// The start record of an administration action that passed its checks, confirmed before
     /// the action is applied (ADM-1.2, AUD-3.5).
     AdminStart(AdminAction),

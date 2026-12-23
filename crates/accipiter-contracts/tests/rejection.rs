@@ -203,7 +203,16 @@ fn con_1_2_conditional_rules_of_the_schemas_hold() {
 
 #[test]
 fn con_1_2_nested_objects_keep_their_additional_properties() {
-    let catalog = read_value::<Catalog>(&example("catalog")).unwrap();
+    // Written here: the published example of a contract not served yet may not read as its type.
+    let document = json!({
+        "contract": "accipiter.catalog",
+        "contract_version": "1.0.0",
+        "catalog_version": "v",
+        "model": "m",
+        "language": "en",
+        "datasets": [{"reference": "ZONES", "label": "Zone"}],
+    });
+    let catalog = read_value::<Catalog>(&document).unwrap();
     let datasets = catalog.datasets.unwrap();
     assert_eq!(datasets[0].additional["label"], json!("Zone"));
 }
