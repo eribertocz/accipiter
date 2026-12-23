@@ -11,7 +11,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use accipiter_ports::{
-    AdoptedPublication, ByteSize, CacheMark, CachedResult, Clock, IntroducedVersions, ManifestId,
+    AdoptedPublication, ByteSize, CacheMark, CachedResult, Clock, DataVersion, ManifestId,
     MonotonicInstant, ReadVersions, ResultKey, Withdrawal,
 };
 
@@ -167,37 +167,32 @@ impl Memory {
     }
 
     /// Those of `named` whose withdrawal is not known yet.
-    pub(crate) fn unknown(&self, named: Vec<ManifestId>) -> Vec<ManifestId> {
+    pub(crate) fn unknown(&self, named: &[ManifestId]) -> Vec<ManifestId> {
         self.state().rules.unknown(named)
     }
 
-    /// Withdraws `manifest_id`, which introduced `introduced` (CCH-6.3). It gives nothing when
-    /// that has no effect: the window of the publication ended and no entry was of it.
+    /// Withdraws `manifest_id`, which introduced `introduced` (CCH-6.3).
     pub(crate) fn withdraw(
         &self,
         manifest_id: ManifestId,
-        introduced: IntroducedVersions,
-    ) -> Option<Withdrawal> {
-        let now = self.clock.now_utc();
-        let ended = introduced.readable_until <= now;
+        introduced: Vec<DataVersion>,
+    ) -> Withdrawal {
         let removed = {
             let mut state = self.state();
-            let versions = &introduced.versions;
-            let removed = state.groups.detach(|own| any_of(own, versions));
-            state.rules.withdraw(manifest_id.clone(), introduced, now);
+            let removed = state.groups.detach(|own| any_of(own, &introduced));
+            state.rules.withdraw(manifest_id.clone(), introduced);
             removed
         };
         self.observe_removed(Evicted::Withdrawn, removed);
-        (!ended || removed > 0).then_some(Withdrawal {
+        Withdrawal {
             manifest_id,
             removed,
-        })
+        }
     }
 
-    /// Takes note that every publication withdrawn before `began` is known.
-    pub(crate) fn withdrawals_read(&self, began: MonotonicInstant) {
-        let now = self.clock.now_utc();
-        self.state().rules.withdrawals_read(began, now);
+    /// Takes note that the publications withdrawn before `began` are known, and are `named`.
+    pub(crate) fn withdrawals_read(&self, began: MonotonicInstant, named: &[ManifestId]) {
+        self.state().rules.withdrawals_read(began, named);
     }
 
     /// Takes `bytes`, evicting entries while they do not fit; `None` when they do not fit after

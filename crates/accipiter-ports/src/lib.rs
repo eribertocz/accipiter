@@ -72,9 +72,9 @@ pub use audit::{
 };
 pub use cache::{
     CacheAdministration, CacheMark, CacheMonitor, CachePartition, CacheUsage, CachedResult,
-    CatalogUnread, DataVersion, DataVersions, GatheredBatch, IntroducedVersions, MemoryHold,
-    MemoryUsage, PublicationVersions, PurgeFailure, PurgeRange, Purged, ReadVersions, ResultCache,
-    ResultFacts, ResultGathering, ResultKey, Withdrawal, WithdrawalWatch,
+    CatalogUnread, DataVersion, DataVersions, GatheredBatch, MemoryHold, MemoryUsage,
+    PublicationVersions, PurgeFailure, PurgeRange, Purged, ReadVersions, ResultCache, ResultFacts,
+    ResultGathering, ResultKey, Withdrawal, WithdrawalWatch,
 };
 pub use cancellation::Cancellation;
 pub use catalog::{

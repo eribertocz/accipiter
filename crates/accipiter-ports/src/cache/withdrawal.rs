@@ -3,17 +3,7 @@
 use std::fmt;
 
 use super::DataVersion;
-use crate::{ManifestId, PortFuture, UtcTimestamp};
-
-/// The versions a publication introduced: those its manifest has and the manifest it names as the
-/// previous one does not (CCH-6.1).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct IntroducedVersions {
-    /// The versions.
-    pub versions: Vec<DataVersion>,
-    /// The end of the rollback window of the publication (CCH-6.3a).
-    pub readable_until: UtcTimestamp,
-}
+use crate::{ManifestId, PortFuture};
 
 /// The catalog did not answer, or holds something that cannot be read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,8 +26,9 @@ pub trait PublicationVersions: Send + Sync {
     /// [`CatalogUnread`] when the markers cannot be listed.
     fn withdrawn(&self) -> PortFuture<'_, Result<Vec<ManifestId>, CatalogUnread>>;
 
-    /// What the publication `manifest_id` introduced; `None` when the catalog does not have its
-    /// manifest.
+    /// The versions the publication `manifest_id` introduced: those its manifest has and the
+    /// manifest it names as the previous one does not, or all of its own when the catalog does
+    /// not have that one (CCH-6.1). `None` when the catalog does not have its manifest.
     ///
     /// # Errors
     ///
@@ -45,7 +36,7 @@ pub trait PublicationVersions: Send + Sync {
     fn introduced<'a>(
         &'a self,
         manifest_id: &'a ManifestId,
-    ) -> PortFuture<'a, Result<Option<IntroducedVersions>, CatalogUnread>>;
+    ) -> PortFuture<'a, Result<Option<Vec<DataVersion>>, CatalogUnread>>;
 }
 
 /// A withdrawal the replica took note of (CCH-6.4).

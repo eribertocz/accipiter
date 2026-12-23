@@ -8,8 +8,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Duration;
 
 use accipiter_ports::{
-    CacheMark, DataVersion, DataVersions, IntroducedVersions, ManifestId, MonotonicInstant,
-    ReadVersions, UtcTimestamp,
+    CacheMark, DataVersion, DataVersions, ManifestId, MonotonicInstant, ReadVersions,
 };
 
 /// What a mark covers, once the versions of its publication are known.
@@ -82,8 +81,8 @@ pub(crate) struct Rules {
     /// Twice the interval at which the pointer is read; `None` when nobody tells the cache of
     /// purges and withdrawals.
     limit: Option<Duration>,
-    /// Each withdrawn publication known, with what it introduced while its window lasts.
-    withdrawn: HashMap<ManifestId, Option<IntroducedVersions>>,
+    /// What each withdrawn publication known introduced.
+    withdrawn: HashMap<ManifestId, Vec<DataVersion>>,
     withdrawn_versions: HashSet<DataVersion>,
     withdrawals_read: Option<MonotonicInstant>,
     marks: Marks,
@@ -200,41 +199,31 @@ impl Rules {
     }
 
     /// Those of `named` that are not known yet.
-    pub(crate) fn unknown(&self, named: Vec<ManifestId>) -> Vec<ManifestId> {
-        let unknown = named.into_iter();
-        unknown
-            .filter(|named| !self.withdrawn.contains_key(named))
-            .collect()
+    pub(crate) fn unknown(&self, named: &[ManifestId]) -> Vec<ManifestId> {
+        let unknown = named
+            .iter()
+            .filter(|named| !self.withdrawn.contains_key(named));
+        unknown.cloned().collect()
     }
 
-    /// Takes note that `manifest_id`, which introduced `introduced`, is withdrawn. Past its
-    /// window no request can pin it, and only its name is kept (CCH-6.3a).
-    pub(crate) fn withdraw(
-        &mut self,
-        manifest_id: ManifestId,
-        introduced: IntroducedVersions,
-        now: UtcTimestamp,
-    ) {
-        let kept = (now < introduced.readable_until).then_some(introduced);
-        if let Some(kept) = &kept {
-            let versions = kept.versions.iter().cloned();
-            self.withdrawn_versions.extend(versions);
-        }
-        self.withdrawn.insert(manifest_id, kept);
+    /// Takes note that `manifest_id`, which introduced `introduced`, is withdrawn.
+    pub(crate) fn withdraw(&mut self, manifest_id: ManifestId, introduced: Vec<DataVersion>) {
+        let versions = introduced.iter().cloned();
+        self.withdrawn_versions.extend(versions);
+        self.withdrawn.insert(manifest_id, introduced);
     }
 
-    /// Takes note that every publication withdrawn before `began` is known, and forgets what
-    /// those past their window at `now` introduced.
-    pub(crate) fn withdrawals_read(&mut self, began: MonotonicInstant, now: UtcTimestamp) {
+    /// Takes note that the publications withdrawn before `began` are known and are `named`, and
+    /// forgets those that are withdrawn no more (CCH-6.3a).
+    pub(crate) fn withdrawals_read(&mut self, began: MonotonicInstant, named: &[ManifestId]) {
         self.withdrawals_read = self.withdrawals_read.max(Some(began));
-        let mut forgotten = false;
-        for kept in self.withdrawn.values_mut() {
-            forgotten |= kept.take_if(|kept| kept.readable_until <= now).is_some();
+        let known = self.withdrawn.len();
+        if known > 0 {
+            let named: HashSet<&ManifestId> = named.iter().collect();
+            self.withdrawn.retain(|known, _| named.contains(known));
         }
-        if forgotten {
-            let kept = self.withdrawn.values().flatten();
-            let versions = kept.flat_map(|kept| kept.versions.iter().cloned());
-            self.withdrawn_versions = versions.collect();
+        if self.withdrawn.len() < known {
+            self.withdrawn_versions = self.withdrawn.values().flatten().cloned().collect();
         }
     }
 }

@@ -6,10 +6,11 @@
 mod cache_support;
 
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 use accipiter_ports::{CacheMark, ReadVersions, ResultCache, Withdrawal};
 use cache_support::replicas::{INTERVAL, Replica, World, manifest};
-use cache_support::{at, batch, clock, facts, key, versions};
+use cache_support::{batch, clock, facts, key, versions};
 
 /// What a plan reads, all of it known.
 fn reads(pairs: &[(&str, &str)]) -> ReadVersions {
@@ -135,27 +136,41 @@ fn cch_6_3a_without_the_catalog_the_cache_serves_for_less_than_two_intervals() {
 }
 
 #[test]
-fn cch_6_3a_only_the_publications_within_their_window_are_kept() {
+fn cch_6_3a_a_version_stays_withdrawn_while_a_later_publication_has_it() {
     let world = World::of(1);
-    let replica = &world.replicas[0];
-    world.catalog.publish('b', &[("sales", "2")], at(40));
+    world.publish('b', &[("sales", "2")]);
     world.catalog.withdraw('b');
+    // The later publication, which is not withdrawn, still has sales 2, long after nobody can pin
+    // the one that introduced it.
+    let started = Replica::start(&world.durable, &world.catalog, clock());
+    for replica in [&world.replicas[0], &started] {
+        for _ in 0..3 {
+            replica.refresh();
+            replica.store("k", &[("sales", "2"), ("stock", "9")]);
+            assert_eq!(replica.found(&["k"]), [""; 0]);
+            replica.clock.advance(Duration::from_hours(24 * 365));
+        }
+    }
+}
+
+#[test]
+fn cch_6_3a_what_the_catalog_no_longer_has_leaves_the_set_and_does_not_stop_the_cache() {
+    let world = World::of(1);
+    world.publish('b', &[("sales", "2")]);
+    world.catalog.withdraw('b');
+    // Of this one there is a marker and no manifest.
+    world.catalog.withdraw('c');
+    let replica = &world.replicas[0];
     assert_eq!(replica.refresh().len(), 1);
     replica.store("k", &[("sales", "2")]);
-    assert!(replica.find("k").is_none());
-    replica.clock.advance(INTERVAL);
-    replica.refresh();
-    replica.clock.advance(INTERVAL);
-    assert_eq!(replica.refresh(), [], "it is not told again");
+    replica.store("other", &[("sales", "1")]);
+    assert_eq!(replica.found(&["k", "other"]), ["other"]);
+    // If its manifest comes back, so does what it introduced.
+    world.publish('c', &[("sales", "1")]);
+    assert_eq!(replica.refresh().len(), 1);
+    assert_eq!(replica.found(&["other"]), [""; 0]);
+    world.catalog.withdrawn.lock().unwrap().clear();
+    assert_eq!(replica.refresh(), []);
     replica.store("k", &[("sales", "2")]);
-    assert!(replica.find("k").is_some(), "its window ended");
-    // One whose window had ended when the replica first saw it is told only if it had entries.
-    world.catalog.publish('c', &[("stock", "1")], at(40));
-    world.catalog.publish('d', &[("sales", "2")], at(40));
-    world.catalog.withdraw('c');
-    world.catalog.withdraw('d');
-    let told = replica.refresh();
-    assert_eq!(told.len(), 1);
-    assert_eq!((&told[0].manifest_id, told[0].removed), (&manifest('d'), 1));
-    assert!(replica.find("k").is_none());
+    assert_eq!(replica.found(&["k"]), ["k"], "no marker, no withdrawal");
 }

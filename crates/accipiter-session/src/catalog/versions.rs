@@ -4,14 +4,14 @@
 use std::collections::BTreeSet;
 
 use accipiter_ports::{
-    CatalogUnread, DataVersion, IntroducedVersions, ManifestId, PortFuture, PublicationVersions,
-    PublishedTable, ReadOnlyStore,
+    CatalogUnread, DataVersion, ManifestId, PortFuture, PublicationVersions, PublishedTable,
+    ReadOnlyStore,
 };
 use serde_json::Value;
 
 use super::keys::{self, MergusEnvironment};
 use super::read::checked_manifest;
-use super::tables::{readable_until, tables};
+use super::tables::tables;
 
 /// The publications of one environment of the Mergus catalog, for the cache.
 #[derive(Debug)]
@@ -41,7 +41,7 @@ impl<C: ReadOnlyStore> MergusVersions<C> {
     async fn read_introduced(
         &self,
         manifest_id: &ManifestId,
-    ) -> Result<Option<IntroducedVersions>, CatalogUnread> {
+    ) -> Result<Option<Vec<DataVersion>>, CatalogUnread> {
         let Some(manifest) = self.manifest(manifest_id).await? else {
             return Ok(None);
         };
@@ -49,15 +49,12 @@ impl<C: ReadOnlyStore> MergusVersions<C> {
         if let Some(previous) = manifest.get("previous_manifest_id") {
             let previous = previous.as_str().and_then(ManifestId::new);
             let previous = self.manifest(&previous.ok_or(CatalogUnread)?).await?;
-            // Mergus never deletes a manifest: one that is missing cannot be read now.
-            for version in versions(&previous.ok_or(CatalogUnread)?)? {
-                introduced.remove(&version);
+            // Without the previous one, no version is known to come from before (CCH-6.3a).
+            if let Some(previous) = previous {
+                introduced = &introduced - &versions(&previous)?;
             }
         }
-        Ok(Some(IntroducedVersions {
-            versions: introduced.into_iter().collect(),
-            readable_until: readable_until(&manifest).ok_or(CatalogUnread)?,
-        }))
+        Ok(Some(introduced.into_iter().collect()))
     }
 
     /// The manifest `manifest_id`, checked against its contract; `None` when there is none.
@@ -77,7 +74,7 @@ impl<C: ReadOnlyStore> PublicationVersions for MergusVersions<C> {
     fn introduced<'a>(
         &'a self,
         manifest_id: &'a ManifestId,
-    ) -> PortFuture<'a, Result<Option<IntroducedVersions>, CatalogUnread>> {
+    ) -> PortFuture<'a, Result<Option<Vec<DataVersion>>, CatalogUnread>> {
         Box::pin(self.read_introduced(manifest_id))
     }
 }

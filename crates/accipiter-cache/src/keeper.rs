@@ -10,8 +10,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use accipiter_ports::{
-    CacheAdministration, CacheUsage, CatalogUnread, Clock, ManifestId, MemoryUsage, ObjectStore,
-    PortFuture, PublicationVersions, PurgeFailure, PurgeRange, Purged, Withdrawal, WithdrawalWatch,
+    CacheAdministration, CacheUsage, CatalogUnread, Clock, DataVersion, ManifestId, MemoryUsage,
+    ObjectStore, PortFuture, PublicationVersions, PurgeFailure, PurgeRange, Purged, Withdrawal,
+    WithdrawalWatch,
 };
 
 use crate::ReplicaCache;
@@ -90,16 +91,18 @@ impl<S: ObjectStore> CacheKeeper<S> {
         let began = self.clock.now_monotonic();
         let named = self.publications.withdrawn().await?;
         let mut complete = Ok(());
-        for manifest_id in self.cache.memory.unknown(named) {
+        for manifest_id in self.cache.memory.unknown(&named) {
             match self.publications.introduced(&manifest_id).await {
                 Ok(Some(introduced)) => {
-                    applied.extend(self.cache.memory.withdraw(manifest_id, introduced));
+                    applied.push(self.cache.memory.withdraw(manifest_id, introduced));
                 }
-                Ok(None) | Err(CatalogUnread) => complete = Err(CatalogUnread),
+                // The catalog no longer has it: there is nothing to know of it (CCH-6.3a).
+                Ok(None) => {}
+                Err(CatalogUnread) => complete = Err(CatalogUnread),
             }
         }
         if complete.is_ok() {
-            self.cache.memory.withdrawals_read(began);
+            self.cache.memory.withdrawals_read(began, &named);
         }
         complete
     }
@@ -154,7 +157,12 @@ impl<S: ObjectStore> CacheKeeper<S> {
         let Some(range) = self.marks.read(number).await? else {
             return Ok(None);
         };
-        self.covered(range).await.map_err(|_| MarksUnread).map(Some)
+        match self.covered(range).await {
+            Ok(covered) => Ok(Some(covered)),
+            // The catalog no longer says what the publication introduced: it may be anything.
+            Err(PurgeFailure::ManifestUnknown) => Ok(Some(Covered::All)),
+            Err(PurgeFailure::Unavailable) => Err(MarksUnread),
+        }
     }
 
     async fn covered(&self, range: PurgeRange) -> Result<Covered, PurgeFailure> {
@@ -164,7 +172,7 @@ impl<S: ObjectStore> CacheKeeper<S> {
             PurgeRange::Publication(manifest_id) => {
                 let introduced = self.publications.introduced(&manifest_id).await;
                 let introduced = introduced.map_err(|_| PurgeFailure::Unavailable)?;
-                Covered::Versions(introduced.ok_or(PurgeFailure::ManifestUnknown)?.versions)
+                Covered::Versions(introduced.ok_or(PurgeFailure::ManifestUnknown)?)
             }
         })
     }
@@ -275,7 +283,7 @@ impl PublicationVersions for NoPublications {
     fn introduced<'a>(
         &'a self,
         _manifest_id: &'a ManifestId,
-    ) -> PortFuture<'a, Result<Option<accipiter_ports::IntroducedVersions>, CatalogUnread>> {
+    ) -> PortFuture<'a, Result<Option<Vec<DataVersion>>, CatalogUnread>> {
         Box::pin(std::future::ready(Err(CatalogUnread)))
     }
 }

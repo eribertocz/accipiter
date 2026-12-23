@@ -11,7 +11,7 @@ use std::sync::atomic::Ordering;
 
 use accipiter_ports::{CatalogUnread, DataVersion, ManifestId, PublicationVersions};
 use accipiter_session::{MergusEnvironment, MergusVersions};
-use common::world::{READABLE_UNTIL, SharedCatalog, examples, seconds};
+use common::world::{SharedCatalog, examples};
 
 const FIRST: &str = "4bf92f3577b34da6a3ce929d0e0e4736";
 const SECOND: &str = "00f067aa0ba902b7a3ce929d0e0e4736";
@@ -56,11 +56,7 @@ impl World {
 
     fn introduced(&self, id: &str) -> Result<Option<Vec<DataVersion>>, CatalogUnread> {
         let id = ManifestId::new(id).unwrap();
-        let read = self.runtime.block_on(self.versions.introduced(&id))?;
-        Ok(read.map(|introduced| {
-            assert_eq!(introduced.readable_until, seconds(READABLE_UNTIL));
-            introduced.versions
-        }))
+        self.runtime.block_on(self.versions.introduced(&id))
     }
 }
 
@@ -102,9 +98,17 @@ fn cch_6_3a_a_manifest_that_cannot_be_read_is_not_a_publication_without_versions
     let Some(world) = World::new() else { return };
     let absent = "a".repeat(32);
     assert_eq!(world.introduced(&absent), Ok(None));
-    world.remove(&manifest_key(FIRST));
-    assert_eq!(world.introduced(SECOND), Err(CatalogUnread));
     world.put(&manifest_key(FIRST), b"{}");
     assert_eq!(world.introduced(SECOND), Err(CatalogUnread));
     assert_eq!(world.introduced(FIRST), Err(CatalogUnread));
+}
+
+#[test]
+fn cch_6_3a_without_the_manifest_before_it_a_publication_introduced_all_it_has() {
+    let Some(world) = World::new() else { return };
+    let introduced = world.introduced(SECOND).unwrap().unwrap();
+    world.remove(&manifest_key(FIRST));
+    let all = world.introduced(SECOND).unwrap().unwrap();
+    assert!(all.len() > introduced.len());
+    assert!(introduced.iter().all(|version| all.contains(version)));
 }

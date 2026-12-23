@@ -14,8 +14,8 @@ use accipiter_ports::{
     CacheMark, Clock, DataVersion, DataVersions, MonotonicInstant, PurgeRange, ReadVersions,
     ResultCache, ResultGathering, TestClock,
 };
-use cache_support::replicas::{INTERVAL, Replica, WINDOW_END, World, manifest, table};
-use cache_support::{at, batch, facts, key};
+use cache_support::replicas::{INTERVAL, Replica, World, manifest, table};
+use cache_support::{batch, facts, key};
 use proptest::prelude::*;
 
 /// The tables of the publications.
@@ -193,7 +193,7 @@ impl Model {
             }
         }
         let catalog = &self.world.catalog;
-        catalog.publish_versions(manifest(*digit), introduced.clone(), at(WINDOW_END));
+        catalog.publish(*digit, introduced.clone());
         self.publications.push((versions, introduced));
     }
 

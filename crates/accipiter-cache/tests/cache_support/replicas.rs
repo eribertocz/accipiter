@@ -12,18 +12,15 @@ use std::time::Duration;
 use accipiter_cache::{CacheKeeper, CacheSizes, ReplicaCache};
 use accipiter_ports::{
     ByteSize, CacheAdministration, CachedResult, CatalogUnread, ConditionalWrite, DataVersion,
-    IntroducedVersions, ManifestId, ObjectEntry, ObjectKey, ObjectStore, PortFuture,
-    PublicationVersions, PurgeFailure, PurgeRange, Purged, ResultCache, StoreError, StoredObject,
-    TestClock, UtcTimestamp, Version, Withdrawal, WithdrawalWatch,
+    ManifestId, ObjectEntry, ObjectKey, ObjectStore, PortFuture, PublicationVersions, PurgeFailure,
+    PurgeRange, Purged, ResultCache, StoreError, StoredObject, TestClock, Version, Withdrawal,
+    WithdrawalWatch,
 };
 
-use super::{MIB, at, batch, key, store, versions};
+use super::{MIB, batch, key, store, versions};
 
 /// How often the replicas read the pointer.
 pub const INTERVAL: Duration = Duration::from_secs(30);
-
-/// The end of the window of every publication of the tests, unless they say another.
-pub const WINDOW_END: i128 = 1_000_000;
 
 /// What `future` gives; nothing in these tests waits.
 pub fn now<F: Future>(future: F) -> F::Output {
@@ -154,7 +151,7 @@ impl ObjectStore for Reached {
 /// The Mergus catalog: what each publication introduced, and which are withdrawn.
 #[derive(Default)]
 pub struct Catalog {
-    pub introduced: Mutex<BTreeMap<ManifestId, IntroducedVersions>>,
+    pub introduced: Mutex<BTreeMap<ManifestId, Vec<DataVersion>>>,
     pub withdrawn: Mutex<Vec<ManifestId>>,
     pub fails: AtomicBool,
     /// Whether only the manifests fail.
@@ -162,23 +159,10 @@ pub struct Catalog {
 }
 
 impl Catalog {
-    /// Publishes `digit`, which introduced `versions`, readable until `until`.
-    pub fn publish(&self, digit: char, introduced: &[(&str, &str)], until: UtcTimestamp) {
-        let versions = versions(introduced).as_slice().to_vec();
-        self.publish_versions(manifest(digit), versions, until);
-    }
-
-    pub fn publish_versions(
-        &self,
-        id: ManifestId,
-        versions: Vec<DataVersion>,
-        until: UtcTimestamp,
-    ) {
-        let introduced = IntroducedVersions {
-            versions,
-            readable_until: until,
-        };
-        self.introduced.lock().unwrap().insert(id, introduced);
+    /// Publishes `digit`, which introduced `versions`.
+    pub fn publish(&self, digit: char, versions: Vec<DataVersion>) {
+        let mut introduced = self.introduced.lock().unwrap();
+        introduced.insert(manifest(digit), versions);
     }
 
     /// Marks `digit` as withdrawn.
@@ -201,7 +185,7 @@ impl PublicationVersions for Catalog {
     fn introduced<'a>(
         &'a self,
         manifest_id: &'a ManifestId,
-    ) -> PortFuture<'a, Result<Option<IntroducedVersions>, CatalogUnread>> {
+    ) -> PortFuture<'a, Result<Option<Vec<DataVersion>>, CatalogUnread>> {
         let fails = [&self.fails, &self.manifests_fail];
         let fails = fails.iter().any(|fails| fails.load(Ordering::SeqCst));
         let introduced = self.introduced.lock().unwrap().get(manifest_id).cloned();
@@ -314,8 +298,9 @@ impl World {
         }
     }
 
-    /// Publishes `digit`, which introduced `introduced`, with the window of the tests.
+    /// Publishes `digit`, which introduced `introduced`.
     pub fn publish(&self, digit: char, introduced: &[(&str, &str)]) {
-        self.catalog.publish(digit, introduced, at(WINDOW_END));
+        let introduced = versions(introduced).as_slice().to_vec();
+        self.catalog.publish(digit, introduced);
     }
 }
