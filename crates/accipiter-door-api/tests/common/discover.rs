@@ -111,11 +111,15 @@ impl DatasetFreshnesses for TestDiscover {
 }
 
 impl Explainer for TestDiscover {
-    fn explain(&self, request: &CompileRequest<'_>) -> Result<CompilerDocument, CompileFailure> {
+    fn explain<'a>(
+        &'a self,
+        request: &'a CompileRequest<'a>,
+    ) -> PortFuture<'a, Result<CompilerDocument, CompileFailure>> {
         self.explained
             .lock()
             .unwrap()
             .push(request.question.clone());
-        Ok(CompilerDocument::new(EXPLANATION.as_bytes().to_vec()))
+        let explanation = CompilerDocument::new(EXPLANATION.as_bytes().to_vec());
+        Box::pin(ready(Ok(explanation)))
     }
 }

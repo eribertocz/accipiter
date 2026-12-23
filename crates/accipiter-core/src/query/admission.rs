@@ -318,14 +318,14 @@ async fn compile(
         reference_time: &pinned.facts.reference_time,
         identity,
     };
-    let compiled = match components.compiler.compile(&compile_request) {
-        Ok(plan) => {
-            components.compiler.prepare_filters(&compile_request).await;
-            let filters = components.compiler.asked_filters(&compile_request, &plan);
-            filters.map(|filters| (plan, filters))
-        }
-        Err(failure) => Err(failure),
-    };
+    components.compiler.prepare(&compile_request).await;
+    let compiled = components
+        .compiler
+        .compile(&compile_request)
+        .and_then(|plan| {
+            let filters = components.compiler.asked_filters(&compile_request, &plan)?;
+            Ok((plan, filters))
+        });
     drop(stage);
     match compiled {
         Ok(compiled) => Ok(compiled),

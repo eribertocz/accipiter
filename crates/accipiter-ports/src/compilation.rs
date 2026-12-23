@@ -32,6 +32,15 @@ pub struct CompileRequest<'a> {
 
 /// Compiles questions (REC-6).
 pub trait Compiler: Send + Sync {
+    /// Readies what the compiler reads of the model of `request`, which may take long the first
+    /// time, without holding a thread that serves other requests: it comes before
+    /// [`Compiler::compile`]. A compiler that needs nothing, such as a test double, keeps this
+    /// default.
+    fn prepare<'a>(&'a self, request: &'a CompileRequest<'a>) -> PortFuture<'a, ()> {
+        let _ = request;
+        Box::pin(std::future::ready(()))
+    }
+
     /// Compiles `request`.
     ///
     /// # Errors
@@ -57,14 +66,6 @@ pub trait Compiler: Send + Sync {
     /// The producer this compiler writes in every plan, as [`PlanFacts::producer`] holds it;
     /// `None` when it cannot be told without compiling (RCP-5.2).
     fn producer(&self) -> Option<String>;
-
-    /// Readies what [`Compiler::asked_filters`] and [`Compiler::detail`] read of the model of
-    /// `request`, which may take long the first time, without holding a thread that serves other
-    /// requests. A compiler that needs nothing, such as a test double, keeps this default.
-    fn prepare_filters<'a>(&'a self, request: &'a CompileRequest<'a>) -> PortFuture<'a, ()> {
-        let _ = request;
-        Box::pin(std::future::ready(()))
-    }
 
     /// The members of `asked.filters` of `plan`, compiled for `request`: one per comparison of
     /// its filters against values, in the compiler's order, with the values masked where the

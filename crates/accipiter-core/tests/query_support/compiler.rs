@@ -75,8 +75,8 @@ pub struct TestCompiler {
     pub parameter_value: Mutex<Option<serde_json::Value>>,
     /// The members of `asked.filters` given for every plan, or a failure to read them.
     pub asked_filters: Mutex<Result<Vec<AskedFilter>, CompileFailure>>,
-    /// How many times the reading of the filters was readied and not yet used.
-    pub readied: AtomicUsize,
+    /// How many requests were prepared and not yet compiled.
+    pub prepared: AtomicUsize,
     pub pace: Pace,
 }
 
@@ -94,7 +94,7 @@ impl Default for TestCompiler {
             producer: Mutex::default(),
             parameter_value: Mutex::default(),
             asked_filters: Mutex::new(Ok(Vec::new())),
-            readied: AtomicUsize::new(0),
+            prepared: AtomicUsize::new(0),
             pace: Pace::default(),
         }
     }
@@ -108,6 +108,8 @@ impl TestCompiler {
 
 impl Compiler for TestCompiler {
     fn compile(&self, request: &CompileRequest<'_>) -> Result<CompiledPlan, CompileFailure> {
+        let prepared = self.prepared.fetch_sub(1, Ordering::SeqCst);
+        assert!(prepared > 0, "it was not prepared");
         self.pace.pass();
         self.seen.lock().unwrap().push(Seen::of(request));
         let next = self.sequence.lock().unwrap().pop_front();
@@ -166,23 +168,17 @@ impl Compiler for TestCompiler {
         Ok(detail)
     }
 
-    fn prepare_filters<'a>(&'a self, _request: &'a CompileRequest<'a>) -> PortFuture<'a, ()> {
+    fn prepare<'a>(&'a self, _request: &'a CompileRequest<'a>) -> PortFuture<'a, ()> {
         Box::pin(async {
-            self.readied.fetch_add(1, Ordering::SeqCst);
+            self.prepared.fetch_add(1, Ordering::SeqCst);
         })
     }
 
-    /// The filters are read only once readied, which a thread that serves requests does not do
-    /// itself.
     fn asked_filters(
         &self,
         _request: &CompileRequest<'_>,
         _plan: &CompiledPlan,
     ) -> Result<Vec<AskedFilter>, CompileFailure> {
-        assert!(
-            self.readied.fetch_sub(1, Ordering::SeqCst) > 0,
-            "not readied"
-        );
         self.asked_filters.lock().unwrap().clone()
     }
 }

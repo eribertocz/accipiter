@@ -48,7 +48,7 @@ impl QueryPath {
             drop(stage);
             let model = pinned.as_ref().ok().map(|pin| pin.facts.model.clone());
             open.pinned_as_query(model, context.session_id.clone());
-            self.explained(received, identity, &request, &pinned?)
+            self.explained(received, identity, &request, &pinned?).await
         }
         .await;
         self.conclude(received, identity, open, ended).await?
@@ -56,7 +56,7 @@ impl QueryPath {
 
     /// What the compiler answers of `request` over `pinned`: its explanation or the error of the
     /// question.
-    fn explained(
+    async fn explained(
         &self,
         received: &DiscoverReceived,
         identity: &Identity,
@@ -65,15 +65,15 @@ impl QueryPath {
     ) -> Result<Result<CompilerDocument, Box<ErrorDocument>>, RefusedAt> {
         let request_id = received.request_id();
         let _stage = self.time(&received.received, Stage::Compile);
-        let explained = self.components.discover.explainer.explain(&CompileRequest {
+        let asked = CompileRequest {
             model: &pinned.model,
             publication: &pinned.publication,
             question: &request.form,
             time_zone: &pinned.facts.time_zone,
             reference_time: &pinned.facts.reference_time,
             identity,
-        });
-        match explained {
+        };
+        match self.components.discover.explainer.explain(&asked).await {
             Ok(explanation) => Ok(Ok(explanation)),
             Err(CompileFailure::Rejected { diagnostics, .. }) => {
                 let document = failures::compilation(&diagnostics, request_id);

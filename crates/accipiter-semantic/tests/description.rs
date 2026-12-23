@@ -269,9 +269,8 @@ fn rec_6_1_an_explanation_is_the_document_menura_gives_and_a_rejection_that_of_c
     let (auditor, publication) = (identity("auditor"), publication(catalog.clone()));
     let (model, question) = (active('a', content.clone()), question());
     let compiler = SemanticCompiler::new();
-    let explained = compiler
-        .explain(&request(&model, &publication, &question, &auditor))
-        .unwrap();
+    let asked = request(&model, &publication, &question, &auditor);
+    let explained = block_on(compiler.explain(&asked)).unwrap();
     let expected = menura_explanation(&content, &catalog, &auditor);
     assert_eq!(explained.bytes(), expected.as_bytes());
     assert!(!format!("{explained:?}").contains("SELECT"));
@@ -283,7 +282,7 @@ fn rec_6_1_an_explanation_is_the_document_menura_gives_and_a_rejection_that_of_c
         let request = request(&model, &publication, question, identity);
         let rejected = compiler.compile(&request).unwrap_err();
         assert!(matches!(rejected, CompileFailure::Rejected { .. }));
-        assert_eq!(compiler.explain(&request).unwrap_err(), rejected);
+        assert_eq!(block_on(compiler.explain(&request)).unwrap_err(), rejected);
     }
 }
 
@@ -307,7 +306,7 @@ fn rec_6_1_compile_explain_describe_and_the_marks_share_one_loaded_model() {
     let unread = active('a', b"model: [".to_vec());
     let again = request(&unread, &publication, &question, &auditor);
     assert_eq!(compiler.compile(&again).unwrap().document, plan.document);
-    assert!(compiler.explain(&again).is_ok());
+    assert!(block_on(compiler.explain(&again)).is_ok());
     assert_eq!(compiler.asked_filters(&again, &plan), Ok(Vec::new()));
     let version = version('a');
     let description = described(block_on(describer.describe(DescribeRequest {
@@ -448,7 +447,7 @@ fn dis_6_5_64_freshness_requests_and_a_query_compute_the_inputs_of_a_model_once(
         scope.spawn(|| {
             together.wait();
             let plan = compiler.compile(&request).unwrap();
-            block_on(compiler.prepare_filters(&request));
+            block_on(compiler.prepare(&request));
             compiler.asked_filters(&request, &plan).unwrap();
         });
     });

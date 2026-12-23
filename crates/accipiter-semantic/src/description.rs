@@ -49,7 +49,9 @@ impl SemanticDescriber {
     /// the handle has none.
     async fn model(&self, request: &DescribeRequest<'_>) -> Read {
         let version = match request.model {
-            DescribedModel::Read(model) => return Ok(self.loaded.active(model, request.catalog)),
+            DescribedModel::Read(model) => {
+                return Ok(self.loaded.active_awaited(model, request.catalog).await);
+            }
             DescribedModel::Stored(version) => version,
         };
         let key = Key::new(version, request.catalog);
@@ -81,7 +83,7 @@ impl SemanticDescriber {
             return Ok(known.ok());
         }
         match self.versions.model_content(version).await {
-            Ok(content) => Ok(self.loaded.of_content(key, &content, catalog)),
+            Ok(content) => Ok(self.loaded.of_content(key, &content, catalog).await),
             Err(ModelRegistryError::NotFound | ModelRegistryError::Corrupt) => Ok(None),
             Err(error) => Err(error),
         }

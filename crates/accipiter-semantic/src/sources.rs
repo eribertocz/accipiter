@@ -13,7 +13,7 @@ impl ModelSources for SemanticDescriber {
         catalog: &'a CatalogDocuments,
     ) -> PortFuture<'a, Option<Arc<[DatasetSources]>>> {
         Box::pin(async move {
-            let loaded = self.loaded().active(model, catalog)?;
+            let loaded = self.loaded().active_awaited(model, catalog).await?;
             let inputs = loaded.inputs_awaited().await?;
             Some(Arc::clone(&inputs.datasets))
         })

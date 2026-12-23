@@ -122,16 +122,20 @@ impl DatasetFreshnesses for TestDiscover {
 }
 
 impl Explainer for TestDiscover {
-    fn explain(&self, request: &CompileRequest<'_>) -> Result<CompilerDocument, CompileFailure> {
+    fn explain<'a>(
+        &'a self,
+        request: &'a CompileRequest<'a>,
+    ) -> PortFuture<'a, Result<CompilerDocument, CompileFailure>> {
         self.explained.lock().unwrap().push((
             request.question.clone(),
             request.model.version().as_str().to_owned(),
             request.time_zone.to_owned(),
             request.identity.menura_subject(),
         ));
-        match self.explain_failure.lock().unwrap().clone() {
+        let failure = self.explain_failure.lock().unwrap().clone();
+        Box::pin(ready(match failure {
             Some(failure) => Err(failure),
             None => Ok(CompilerDocument::new(EXPLANATION.to_vec())),
-        }
+        }))
     }
 }
