@@ -287,3 +287,44 @@ fn cch_5_5_a_pass_over_100_000_entries_lists_once_and_removes_without_asking() {
         assert_eq!(tier(&replica).count().unwrap().counted_at, now);
     });
 }
+
+#[test]
+fn cch_5_4_a_listing_that_fails_is_made_again_by_the_replica_that_claimed_the_pass() {
+    run(async {
+        let installation = Installation::new();
+        let folder = folder(&installation).await;
+        put(&installation, &folder, 1_200, START);
+        let store = &installation.store;
+        let replica = replica(&installation, 1_000, 1 << 30);
+        store.refuse_listings(true);
+        for _ in 0..2 {
+            assert_eq!(tier(&replica).pass().await, Duration::from_secs(30));
+            assert!(store.get(&format!("{PASS}/claim")).is_some());
+        }
+        store.refuse_listings(false);
+        assert_eq!(tier(&replica).pass().await, Duration::from_mins(10));
+        assert_eq!(entries(&installation).len(), 900);
+        assert!(store.get(&format!("{PASS}/result")).is_some());
+        let listed = store.listed.load(Ordering::SeqCst);
+        assert_eq!(tier(&replica).pass().await, Duration::from_mins(10));
+        assert_eq!(store.listed.load(Ordering::SeqCst), listed, "it ended");
+    });
+}
+
+#[test]
+fn cch_5_4_a_result_that_could_not_be_written_is_written_without_listing_again() {
+    run(async {
+        let installation = Installation::new();
+        let folder = folder(&installation).await;
+        put(&installation, &folder, 1_200, START);
+        let store = &installation.store;
+        store.refuse_results(true);
+        let replica = replica(&installation, 1_000, 1 << 30);
+        assert_eq!(tier(&replica).pass().await, Duration::from_secs(30));
+        assert_eq!(entries(&installation).len(), 900);
+        store.refuse_results(false);
+        assert_eq!(tier(&replica).pass().await, Duration::from_mins(10));
+        assert!(store.get(&format!("{PASS}/result")).is_some());
+        assert_eq!(store.listed.load(Ordering::SeqCst), 1);
+    });
+}

@@ -62,6 +62,10 @@ enum Step {
     /// Nobody is known to have claimed the pass.
     #[default]
     Unclaimed,
+    /// This replica claimed the pass and has not made it yet.
+    Claimed,
+    /// This replica made it, and has not stated yet that this remains.
+    Made(TierCount),
     /// Another replica makes it.
     Waiting,
     /// As [`Step::Waiting`], and the work place was counted without its result.
@@ -134,11 +138,10 @@ impl SharedTier {
                 step: Step::Unclaimed,
             };
         }
-        let step = self.advance(progress.step, start, now).await;
-        progress.step = step.unwrap_or_else(|_| {
+        // What fails is tried again until the period ends, from the step where it was.
+        if self.advance(&mut progress.step, start, now).await.is_err() {
             metrics::shared_failure();
-            progress.step
-        });
+        }
         let now = self.clock.now_utc();
         let left = nanoseconds(PERIOD) - (now.unix_nanoseconds() - start.unix_nanoseconds());
         let left = u64::try_from(left).map_or(Duration::ZERO, Duration::from_nanos);
@@ -149,27 +152,51 @@ impl SharedTier {
         }
     }
 
-    /// The step after `step` in the period that began at `start`.
+    /// Goes on from `step` in the period that began at `start`, and leaves there how far it went.
     async fn advance(
+        &self,
+        step: &mut Step,
+        start: UtcTimestamp,
+        now: UtcTimestamp,
+    ) -> Result<(), StoreError> {
+        let folder = folder_name(start);
+        if *step == Step::Unclaimed
+            && let Some(claim) = name::of_pass(&folder, "claim")
+            && self.store.create(&claim, Vec::new()).await?
+        {
+            *step = Step::Claimed;
+        }
+        if *step == Step::Claimed {
+            *step = Step::Made(self.keep_cap(start, now).await?);
+        }
+        match *step {
+            Step::Ended => {}
+            Step::Made(count) => {
+                if let Some(name) = name::of_pass(&folder, "result") {
+                    self.store.create(&name, result_text(count)).await?;
+                }
+                *step = Step::Ended;
+            }
+            Step::Unclaimed | Step::Claimed | Step::Waiting | Step::Counted => {
+                *step = self.follow(*step, start, now).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The step after `step` of a replica that waits for the pass of another.
+    async fn follow(
         &self,
         step: Step,
         start: UtcTimestamp,
         now: UtcTimestamp,
     ) -> Result<Step, StoreError> {
-        let folder = folder_name(start);
-        if step == Step::Unclaimed
-            && let Some(claim) = name::of_pass(&folder, "claim")
-            && self.store.create(&claim, Vec::new()).await?
-        {
-            self.keep_cap(&folder, start, now).await?;
-            return Ok(Step::Ended);
-        }
         if self.passes.count().is_none() {
             let before = start.unix_nanoseconds() - nanoseconds(PERIOD);
             let before = UtcTimestamp::from_unix_nanoseconds(before);
             self.note_result(&folder_name(before)).await?;
         }
-        let ended = self.note_result(&folder).await?;
+        let ended = self.note_result(&folder_name(start)).await?;
         let late = now.unix_nanoseconds() - start.unix_nanoseconds() >= nanoseconds(RESULT_LATE);
         if ended || (late && step != Step::Counted) {
             self.store.recount(&[]).await?;
@@ -201,17 +228,15 @@ impl SharedTier {
         Ok(true)
     }
 
-    /// Makes the pass `folder` of the period that began at `start`: lists, removes, and states
-    /// what remains (CCH-5.4).
+    /// Makes the pass of the period that began at `start`: lists, removes, and gives what remains
+    /// (CCH-5.4).
     async fn keep_cap(
         &self,
-        folder: &str,
         start: UtcTimestamp,
         now: UtcTimestamp,
-    ) -> Result<(), StoreError> {
-        let (Some(entries), Some(passes)) = (name::entries(), name::passes()) else {
-            return Ok(());
-        };
+    ) -> Result<TierCount, StoreError> {
+        let folders = name::entries().zip(name::passes());
+        let (entries, passes) = folders.ok_or(StoreError::Unavailable)?;
         let listed = self.store.recount(&[entries, passes.clone()]).await?;
         let versions = self.engine_versions.iter();
         let own: Vec<String> = versions
@@ -229,10 +254,7 @@ impl SharedTier {
             counted_at: now,
         };
         self.passes.note(count);
-        if let Some(name) = name::of_pass(folder, "result") {
-            self.store.create(&name, result_text(count)).await?;
-        }
-        Ok(())
+        Ok(count)
     }
 
     /// Removes what `plan` says, some at once, until the period that began at `start` ends or the

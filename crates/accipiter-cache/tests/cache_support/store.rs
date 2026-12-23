@@ -35,6 +35,8 @@ pub struct MemoryStore {
     behavior: Mutex<Behavior>,
     near_full: AtomicBool,
     refuses_removals: AtomicBool,
+    refuses_listings: AtomicBool,
+    refuses_results: AtomicBool,
     pub opened: AtomicUsize,
     pub created: AtomicUsize,
     pub removed: AtomicUsize,
@@ -53,6 +55,8 @@ impl MemoryStore {
             behavior: Mutex::default(),
             near_full: AtomicBool::new(false),
             refuses_removals: AtomicBool::new(false),
+            refuses_listings: AtomicBool::new(false),
+            refuses_results: AtomicBool::new(false),
             opened: AtomicUsize::new(0),
             created: AtomicUsize::new(0),
             removed: AtomicUsize::new(0),
@@ -73,6 +77,16 @@ impl MemoryStore {
     /// Fails every removal from now on, if `refuse`.
     pub fn refuse_removals(&self, refuse: bool) {
         self.refuses_removals.store(refuse, Ordering::SeqCst);
+    }
+
+    /// Fails every listing from now on, if `refuse`.
+    pub fn refuse_listings(&self, refuse: bool) {
+        self.refuses_listings.store(refuse, Ordering::SeqCst);
+    }
+
+    /// Fails every writing of the result of a pass from now on, if `refuse`.
+    pub fn refuse_results(&self, refuse: bool) {
+        self.refuses_results.store(refuse, Ordering::SeqCst);
     }
 
     /// Takes every object away and forgets what was asked.
@@ -168,6 +182,9 @@ impl SharedStore for MemoryStore {
         Box::pin(async {
             self.created.fetch_add(1, Ordering::SeqCst);
             self.answer().await?;
+            if key.as_str().ends_with("/result") && self.refuses_results.load(Ordering::SeqCst) {
+                return Err(StoreError::Unavailable);
+            }
             if self.behavior.lock().unwrap().full {
                 return Err(StoreError::Full);
             }
@@ -209,6 +226,9 @@ impl SharedStore for MemoryStore {
         Box::pin(async {
             self.listed.fetch_add(1, Ordering::SeqCst);
             self.answer().await?;
+            if self.refuses_listings.load(Ordering::SeqCst) {
+                return Err(StoreError::Unavailable);
+            }
             let objects = self.objects();
             let entries = objects
                 .iter()
