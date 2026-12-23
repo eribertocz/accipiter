@@ -13,6 +13,9 @@ from fixtures import fixture
 
 DESCRIPTION = fixture("openapi", "description.yaml")
 ROUTES = fixture("openapi", "routes.jsonl")
+# The version of the invented workspace: every invented operation but `getThing`, since 0.4.0, is
+# served at it.
+VERSION = "0.3.0"
 REAL_DESCRIPTION = workspace.REPOSITORY_ROOT / "spec" / "doors" / "api" / "openapi.yaml"
 
 
@@ -34,14 +37,14 @@ class RouteTableTests(unittest.TestCase):
     def api_8_2_matching_table_and_description_pass(self):
         """The invented table against its own description passes."""
         description, routes = invented()
-        self.assertEqual(check_openapi.table_violations(routes, description), [])
+        self.assertEqual(check_openapi.table_violations(routes, description, VERSION), [])
 
     def api_8_2_route_missing_from_the_description_fails(self):
         """A route of the code that the description lacks fails (endpoints.md case 2)."""
         description, routes = invented()
         routes[("delete", "/v1/things/{id}")] = routes[("get", "/v1/things/{id}")]
         self.assertEqual(
-            check_openapi.table_violations(routes, description),
+            check_openapi.table_violations(routes, description, VERSION),
             ["API-8.2: route delete /v1/things/{id} of the code is not in the description"],
         )
 
@@ -50,7 +53,7 @@ class RouteTableTests(unittest.TestCase):
         description, routes = invented()
         del routes[("get", "/healthz")]
         self.assertEqual(
-            check_openapi.table_violations(routes, description),
+            check_openapi.table_violations(routes, description, VERSION),
             ["API-8.2: operation get /healthz of the description is not in the route table"],
         )
 
@@ -59,7 +62,7 @@ class RouteTableTests(unittest.TestCase):
         description, routes = invented()
         routes[("post", "/v1/things")] = routes[("post", "/v1/things")]._replace(since="0.5.0")
         self.assertEqual(
-            check_openapi.table_violations(routes, description),
+            check_openapi.table_violations(routes, description, VERSION),
             [
                 "API-8.2: route post /v1/things is since 0.5.0 in the code "
                 "and since 0.3.0 in the description"
@@ -71,7 +74,7 @@ class RouteTableTests(unittest.TestCase):
         description, routes = invented()
         routes[("get", "/healthz")] = routes[("get", "/healthz")]._replace(operation="alive")
         self.assertEqual(
-            check_openapi.table_violations(routes, description),
+            check_openapi.table_violations(routes, description, VERSION),
             [
                 "API-8.2: route get /healthz is operation alive in the code "
                 "and healthz in the description"
@@ -84,7 +87,7 @@ class RouteTableTests(unittest.TestCase):
         key = ("post", "/v1/things")
         routes[key] = routes[key]._replace(scopes=("accipiter:discover", "accipiter:query"))
         self.assertEqual(
-            check_openapi.table_violations(routes, description),
+            check_openapi.table_violations(routes, description, VERSION),
             [
                 "API-2.11: route post /v1/things has scopes "
                 "['accipiter:discover', 'accipiter:query'] in the code and "
@@ -97,7 +100,7 @@ class RouteTableTests(unittest.TestCase):
         description, routes = invented()
         key = ("get", "/v1/things/{id}")
         routes[key] = routes[key]._replace(scopes=())
-        self.assertEqual(len(check_openapi.table_violations(routes, description)), 1)
+        self.assertEqual(len(check_openapi.table_violations(routes, description, VERSION)), 1)
 
     def api_2_5_query_parameters_must_equal_the_description(self):
         """A route whose query parameters differ from the parameters `in: query` fails."""
@@ -105,11 +108,52 @@ class RouteTableTests(unittest.TestCase):
         key = ("get", "/v1/things/{id}")
         routes[key] = routes[key]._replace(query_parameters=())
         self.assertEqual(
-            check_openapi.table_violations(routes, description),
+            check_openapi.table_violations(routes, description, "0.4.0"),
             [
                 "API-2.5: route get /v1/things/{id} has query parameters [] in the code "
                 "and ['detail'] in the description"
             ],
+        )
+
+    def later(self, version, **code):
+        """The violations at the workspace version `version` when the code states `code` for
+        `getThing`, since 0.4.0 in the description, with the query parameter `detail`."""
+        description, routes = invented()
+        key = ("get", "/v1/things/{id}")
+        routes[key] = routes[key]._replace(**code)
+        return check_openapi.table_violations(routes, description, version)
+
+    def api_8_2_a_contract_may_differ_while_both_versions_are_later(self):
+        """An operation that no version up to the workspace serves may differ in its version and
+        its query parameters: its contract is written before its code."""
+        self.assertEqual(self.later("0.3.0", since="0.5.0", query_parameters=("page",)), [])
+
+    def api_8_2_a_contract_may_not_differ_once_one_version_is_not_later(self):
+        """The difference fails as soon as the version of the code, of the description, or both,
+        is the workspace version or earlier, or does not read."""
+        since = "API-8.2: route get /v1/things/{id} is since %s in the code and since 0.4.0 "
+        for version, code in (("0.4.0", "0.5.0"), ("0.3.0", "0.3.0"), ("0.10.0", "0.5.0"),
+                              ("0.3.0", "next"), (None, "0.5.0")):
+            with self.subTest(version=version, code=code):
+                messages = self.later(version, since=code, query_parameters=("page",))
+                self.assertEqual(messages, [
+                    since % code + "in the description",
+                    "API-2.5: route get /v1/things/{id} has query parameters ['page'] in the "
+                    "code and ['detail'] in the description",
+                ])
+
+    def api_8_2_a_later_operation_keeps_its_operation_and_scopes(self):
+        """The operation, the scopes, the method and the path of a later operation are compared
+        as those of any other."""
+        messages = self.later("0.3.0", since="0.5.0", operation="readThing", scopes=())
+        self.assertEqual([message.split(":")[0] for message in messages], ["API-8.2", "API-2.11"])
+        self.assertIn("is operation readThing in the code", messages[0])
+        description, routes = invented()
+        routes[("put", "/v1/things/{id}")] = routes.pop(("get", "/v1/things/{id}"))
+        self.assertEqual(
+            check_openapi.table_violations(routes, description, VERSION),
+            ["API-8.2: route put /v1/things/{id} of the code is not in the description",
+             "API-8.2: operation get /v1/things/{id} of the description is not in the route table"],
         )
 
     def api_8_2_route_line_without_scopes_fails(self):
@@ -295,9 +339,9 @@ class CompatibilityTests(unittest.TestCase):
     def api_1_2_the_released_version_is_the_version_of_the_workspace(self):
         """The released version is `[workspace.package] version` of the base `Cargo.toml`."""
         text = '[workspace]\nmembers = []\n\n[workspace.package]\nversion = "0.5.0"\n'
-        self.assertEqual(check_openapi.released_version(text), "0.5.0")
+        self.assertEqual(check_openapi.workspace_version(text), "0.5.0")
         with self.assertRaises(check_openapi.CheckError):
-            check_openapi.released_version('[workspace.package]\nversion = "next"\n')
+            check_openapi.workspace_version('[workspace.package]\nversion = "next"\n')
 
     def api_8_2_added_optional_input_property_passes(self):
         """An optional input property and an output property added pass."""
@@ -315,12 +359,14 @@ class RealDescriptionTests(unittest.TestCase):
         cls.description = check_openapi.load_description(
             REAL_DESCRIPTION.read_text(encoding="utf-8")
         )
+        manifest = workspace.REPOSITORY_ROOT / "Cargo.toml"
+        cls.version = check_openapi.workspace_version(manifest.read_text(encoding="utf-8"))
 
     def api_8_2_real_table_against_real_description_passes(self):
         """Every check passes on the real table and description, with themselves as the base."""
         self.assertEqual(
             check_openapi.violations(
-                self.routes, self.description, self.description, REAL_DESCRIPTION
+                self.routes, self.description, self.description, REAL_DESCRIPTION, self.version
             ),
             [],
         )

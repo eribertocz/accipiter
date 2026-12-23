@@ -1,0 +1,98 @@
+version: "0.1.1"
+semantic_model:
+  - name: shop
+    custom_extensions:
+      - vendor_name: COMMON
+        data: '{"namespace": "menura", "version": 1, "security_context": {"roles": ["admin", "analyst"], "attributes": [{"name": "region", "type": "text"}]}}'
+    datasets:
+      - name: orders
+        source: shop.orders
+        primary_key: [order_id]
+        fields:
+          - name: order_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: order_id}]}
+          - name: customer_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: customer_id}]}
+          - name: store_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: store_id}]}
+          - name: ordered_on
+            label: Order day
+            description: The day of the order
+            expression: {dialects: [{dialect: ANSI_SQL, expression: ordered_on}]}
+            dimension: {is_time: true}
+          - name: status
+            label: Status
+            description: The state of the order
+            expression: {dialects: [{dialect: ANSI_SQL, expression: status}]}
+          - name: region
+            expression: {dialects: [{dialect: ANSI_SQL, expression: region}]}
+          - name: amount
+            expression: {dialects: [{dialect: ANSI_SQL, expression: amount}]}
+          - name: cost
+            label: Secret cost
+            description: Secret
+            expression: {dialects: [{dialect: ANSI_SQL, expression: cost}]}
+        custom_extensions:
+          - vendor_name: COMMON
+            data: '{"namespace": "menura", "version": 1, "access": {"mode": "roles", "roles": ["admin", "analyst"], "fields": [{"names": ["cost"], "roles": ["admin"]}]}, "row_access": [{"name": "own_region", "condition": "region = USER_ATTRIBUTE(''region'')", "roles": ["analyst"]}]}'
+      - name: customers
+        source: shop.customers
+        primary_key: [customer_id, valid_from]
+        fields:
+          - name: customer_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: customer_id}]}
+          - name: segment
+            label: Segment
+            description: The segment at the time of the order
+            expression: {dialects: [{dialect: ANSI_SQL, expression: segment}]}
+          - name: valid_from
+            expression: {dialects: [{dialect: ANSI_SQL, expression: valid_from}]}
+            dimension: {is_time: true}
+          - name: valid_to
+            expression: {dialects: [{dialect: ANSI_SQL, expression: valid_to}]}
+            dimension: {is_time: true}
+        custom_extensions:
+          - vendor_name: COMMON
+            data: '{"namespace": "menura", "version": 1, "access": {"mode": "roles", "roles": ["admin", "analyst"]}, "populations": [{"name": "customer_history", "mode": "validity", "entity": ["customer_id"], "valid_from": "valid_from", "valid_to": "valid_to", "partial_period": "any_day", "valid_to_bound": "exclusive"}]}'
+      - name: stores
+        source: shop.stores
+        primary_key: [store_id]
+        fields:
+          - name: store_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: store_id}]}
+          - name: city
+            label: City
+            expression: {dialects: [{dialect: ANSI_SQL, expression: city}]}
+        custom_extensions:
+          - vendor_name: COMMON
+            data: '{"namespace": "menura", "version": 1, "access": {"mode": "roles", "roles": ["admin", "analyst"]}}'
+    relationships:
+      - name: order_store
+        from: orders
+        to: stores
+        from_columns: [store_id]
+        to_columns: [store_id]
+      - name: order_customer
+        from: orders
+        to: customers
+        from_columns: [customer_id]
+        to_columns: [customer_id]
+        custom_extensions:
+          - vendor_name: COMMON
+            data: '{"namespace": "menura", "version": 1, "temporal": {"from_time": "ordered_on", "population": "customer_history"}}'
+    metrics:
+      - name: total_amount
+        description: The sum of the order amounts
+        expression: {dialects: [{dialect: ANSI_SQL, expression: SUM(orders.amount)}]}
+      - name: order_count
+        description: The number of orders
+        expression: {dialects: [{dialect: ANSI_SQL, expression: COUNT(orders.order_id)}]}
+      - name: total_cost
+        description: Secret total
+        expression: {dialects: [{dialect: ANSI_SQL, expression: SUM(orders.cost)}]}
+      - name: average_amount
+        description: Amount per order
+        expression: {dialects: [{dialect: ANSI_SQL, expression: 'AGG(total_amount) / AGG(order_count)'}]}
+        custom_extensions:
+          - vendor_name: COMMON
+            data: '{"namespace": "menura", "version": 1, "derived": {"on_division_by_zero": "null"}}'

@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use accipiter_audit::{AuditLog, ForwardStatus};
-use accipiter_core::{Clock, SystemClock};
+use accipiter_core::Clock;
 use accipiter_ports::{AuditWait, ObjectStore};
 use accipiter_storage::secrets::{Password, SecretReader};
 
@@ -31,6 +31,7 @@ pub fn start_forwarding<S, C, W>(
     settings: Option<&AuditForwardSettings>,
     secrets: &SecretReader,
     audit: &AuditLog<S, C, W>,
+    clock: Arc<dyn Clock>,
 ) -> Result<Option<ForwardStatus>, ServeFailure>
 where
     S: ObjectStore + 'static,
@@ -53,11 +54,9 @@ where
         exchange_time: EXCHANGE_TIME,
     };
     let destination =
-        OtlpAuditDestination::new(&target, Arc::new(SystemClock::new())).map_err(|failure| {
-            match failure {
-                ExportFailure::CertificateAuthorities => ServeFailure::CertificateAuthorities,
-                ExportFailure::Exporter => ServeFailure::Telemetry,
-            }
+        OtlpAuditDestination::new(&target, clock).map_err(|failure| match failure {
+            ExportFailure::CertificateAuthorities => ServeFailure::CertificateAuthorities,
+            ExportFailure::Exporter => ServeFailure::Telemetry,
         })?;
     let forwarder = audit.forwarder(destination, settings.settings);
     let status = forwarder.status();

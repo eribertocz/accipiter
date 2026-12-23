@@ -28,9 +28,9 @@ the gates a version must pass, what it needs from Menura and Mergus, and what 1.
 | 0.5.0 | **Full audit log:** chain, seals, encrypted sealed part, personal-data marks, reading, verification and expiry; storage places on a local directory for a single replica (decision 0111). **What a one-computer installation needs** (requests of `ornis`, #348): trusting an issuer certified by an authority of the operator; a copy of the seals outside the computer, with RFC 3161 time stamps; a record of every change of issuers and scope ceilings; verifying a backup through the audit chain | `behavior/audit/`, `architecture/storage.md` (part) | Audit everything that happened |
 | 0.6.0 | **Full receipt:** auditor and operator levels, verify, compare, session summary, key rotation and revocation. **Delivery under the contract C6 1.0 of `ornis`** (#348): archives, release sheet, signatures and container image, and what an installer relies on (decision 0120) | `behavior/receipt/`, `behavior/admin/delivery.md` | Show where every number comes from |
 | 0.7.0 | **Discover:** catalog, search, what can be combined, values, search by value, freshness, news, capabilities, explain | `behavior/discover/` | Know what can be asked |
-| 0.8.0 | **Cache:** two tiers, encryption, partition by engine, withdrawn publication, purge | `behavior/cache.md` | Answer at once what was already computed |
+| 0.8.0 | **Cache:** two tiers, encryption, partition by engine, withdrawn publication, purge. **Plain HTTP on one computer** (request of `ornis`, #348, decision 0127) | `behavior/cache.md`, `doors/api/transport.md` (part) | Answer at once what was already computed |
 | 0.9.0 | **Lanes and fairness:** six lanes, process groups, fair queuing, quotas, circuit breaker, slow clients | `behavior/limits/` | Serve many without one delaying another |
-| 0.10.0 | **MCP door** | `doors/mcp.md`, `doors/mcp-tools.md` | An AI agent can query |
+| 0.10.0 | **MCP door.** The catalog says which fields are personal and, when Menura gives them, whether a metric adds and whether higher is better (request of Nucifraga, #501) | `doors/mcp.md`, `doors/mcp-tools.md`, `behavior/discover/` (part) | An AI agent can query |
 | 0.11.0 | **Jobs:** background, export, pages, batch, check and estimate, warm | `behavior/jobs/`, `doors/api/` (rest) | Heavy reports and instant dashboards |
 | 0.12.0 | **Administer and repeat:** rehearsal, rollback and withdrawal of models, repeat, status, alarms, configuration reload, key rotation, maintenance and backup; moving storage places from a local directory to object storage (decision 0111); receiving the aliases of persons after a change of identity provider (request of `ornis`, #348) | `behavior/admin/` | Operate safely and audit in depth |
 | 0.13.0 | **ClickHouse:** executor, option C for the version, live tables | `executors/clickhouse.md` | Use the second data store |
@@ -101,7 +101,8 @@ published yet is not kept here: it is on the dependency board (`eribertocz/ornis
 | 0.4.0 | 1.5.0 (DuckDB 2.0.1) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 (`catalogs[].data_path`) |
 | 0.5.0 | 1.6.2, tag `v1.6.2`, commit `04a91693`, compiled-plan contract 1.5.0 (`filter_terms`, PLN-9) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 (`tables[].pii`, since contract 1.1.0) |
 | 0.6.0 | 1.6.2, tag `v1.6.2`, commit `04a91693` | Release v0.8.0, commit `9989f394`, manifest contract 1.4.0; also reads the manifests of v0.7.0, contract 1.3.0 (decision 0123) |
-| 0.7.0 and later | Set when the version is planned | Set when the version is planned |
+| 0.7.0 | As 0.6.0 | As 0.6.0 |
+| 0.8.0 and later | Set when the version is planned | Set when the version is planned |
 
 What each version needs from them:
 
@@ -118,6 +119,7 @@ What each version needs from them:
 | 0.8.0 | Cache separation by engine, declared | Menura 1.2.0 |
 | 0.7.0 | Metrics per dataset in `describe`; `sources` in `dependencies` | Menura 1.2.0 |
 | 0.7.0, later | Stable identifier `id`; `business` extension | Menura 1.5.0 |
+| 0.10.0, if published | Whether a metric adds and whether higher is better (menura#1008) | Menura |
 | 0.13.0 | ClickHouse dialect | Menura 1.1.0 |
 | After the MVP | Versioned tables in ClickHouse | Mergus phase 1.5 (MG-REQ-0244) |
 | After the MVP | Parameters in the SQL form | Menura 1.6.0 |
@@ -186,7 +188,7 @@ it may ship.
 |---|---|
 | 0.4.0 | 2027-01-08 (freeze from 2027-01-01) |
 | 0.5.0 | 2026-12-23 (freeze on 2026-12-23; moved from 2027-02-12 on 2026-12-20, RDM-8.12); released as `v0.5.1` on 2026-12-21 |
-| 0.6.0 | 2026-12-26 (plan approved by the maintainer on 2026-12-22; freeze on 2026-12-26, RDM-8.12) |
+| 0.6.0 | 2026-12-26 (plan approved by the maintainer on 2026-12-22; freeze on 2026-12-26, RDM-8.12); released as `v0.6.1` on 2026-12-23 |
 | 0.7.0 | 2026-12-31 (estimate, RDM-8.12) |
 | 0.8.0 | 2027-01-05 (estimate, RDM-8.12) |
 | 0.9.0 | 2027-01-10 (estimate, RDM-8.12) |

@@ -15,7 +15,8 @@
 //! The administration routes of the model registry go through the core as well
 //! ([`QueryPath::administer`]), so that every action is recorded before it is applied
 //! (ADM-1.2). So do the session routes ([`QueryPath::session`]), each with its one end record
-//! (AUD-2.5). So does the document of the receipt keys ([`QueryPath::receipt_keys`], RCP-4.3).
+//! (AUD-2.5); and the discover functions that execute no query ([`QueryPath::discover`]), each
+//! with its one end record too (DIS-1.7a). So does the document of the receipt keys ([`QueryPath::receipt_keys`], RCP-4.3).
 //! So does every read of the audit log ([`QueryPath::read_audit`]), recorded before it is
 //! delivered (AUD-2.4), and the verification of a receipt ([`QueryPath::verify_receipt`],
 //! RCP-6.2a). So do the auditor and operator levels of a receipt ([`QueryPath::full_receipt`],
@@ -28,6 +29,8 @@ mod admission;
 mod audit_reading;
 mod deliveries;
 mod delivery;
+mod discover;
+mod discover_record;
 mod failures;
 mod identification;
 mod kept;
@@ -61,6 +64,7 @@ use timings::{Stage, StageTimings};
 
 pub use administration::{AdminAnswer, AdminReceived, ModelOperation};
 pub use audit_reading::{AuditCaller, AuditReadAnswer, AuditReadRequest};
+pub use discover::{DiscoverChecked, DiscoverFunction, DiscoverPin, DiscoverReceived};
 pub use readiness::{READINESS_INTERVAL, ReadinessWatch};
 pub use receipt_comparison::Comparison;
 pub use receipt_verification::ReceiptVerdict;

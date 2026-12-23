@@ -3,6 +3,7 @@
 //!
 //! `accipiter-audit` writes them; every other crate only builds them.
 
+mod discover;
 mod error;
 mod event;
 mod filters;
@@ -14,6 +15,7 @@ mod sealed;
 mod trail;
 mod wait;
 
+pub use discover::DiscoverEnd;
 pub use error::AuditError;
 pub use event::{
     AdminAction, Asked, AuditEvent, AuditRead, CancelledBy, Form, Pinned, Plan, ReadAction,

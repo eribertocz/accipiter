@@ -73,8 +73,10 @@ Messages of a configuration report (ADM-2.11):
 | `row maximum not below 2^32` | RCP-3.3a |
 | `required` | ADM-2.9 |
 | `value not allowed` | ADM-2.3 |
-| `HTTPS required`, also for `identity.resource` and, outside development mode, for an issuer's `issuer` and `jwks_uri` | IDN-2.4, IDN-11.2 |
+| `HTTPS required`, also for `identity.resource` that is not the address of API-2.2a and, outside development mode, for an issuer's `issuer`, `jwks_uri` and `introspection.endpoint` that IDN-2.4c does not accept | IDN-2.4, IDN-2.4c, IDN-11.2, API-2.2a |
 | `development mode listens only on the local interface`, on `doors.api.listen` | IDN-12.4 |
+| `plain HTTP listens only on the local interface`, on the address of each door that listens elsewhere | API-2.2a |
+| `value not allowed`, on `doors.api.tls`, with plain HTTP on one computer | API-2.2a |
 
 ## Test cases
 

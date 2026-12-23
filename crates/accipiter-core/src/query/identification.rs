@@ -34,6 +34,23 @@ impl QueryPath {
         origin: IpAddr,
         presented: PresentedToken,
     ) -> Result<Identity, AuthenticationFailure> {
+        self.identify_recorded(received, origin, presented, |status| {
+            let context = records::context(received, None);
+            records::rejection(received, context, status, Vec::new())
+        })
+        .await
+    }
+
+    /// Stage 2 of a request to any function whose rejection is one `request` end record, which
+    /// `record` writes from its status (AUD-2.2); a rejection by the brake is counted in the
+    /// record of its origin and minute instead (AUD-2.3).
+    pub(super) async fn identify_recorded(
+        &self,
+        received: &Received,
+        origin: IpAddr,
+        presented: PresentedToken,
+        record: impl FnOnce(Status) -> AuditEvent,
+    ) -> Result<Identity, AuthenticationFailure> {
         let _ = received.origin.set(origin);
         let stage = self.time(received, Stage::Identify);
         let authenticated = self
@@ -46,8 +63,8 @@ impl QueryPath {
             Err(refused) => {
                 let context = records::context(received, None);
                 if !self.grouped(origin, &refused, &context).await {
-                    self.record_rejection(received, None, Cow::Borrowed(refused.code))
-                        .await;
+                    let code = Cow::Borrowed(refused.code);
+                    self.record_quietly(&record(Status::Error { code })).await;
                 }
                 Err(refused.failure)
             }
@@ -130,8 +147,41 @@ impl QueryPath {
             .require_scopes(&received.request_id, identity, scopes);
         drop(stage);
         if let Err(refused) = checked {
-            self.record_rejection(received, Some(identity), Cow::Borrowed(refused.code()))
-                .await;
+            let code = Cow::Borrowed(refused.code());
+            let context = records::context(received, Some(identity));
+            let event = records::rejection(received, context, Status::Error { code }, Vec::new());
+            self.record_quietly(&event).await;
+        }
+        checked
+    }
+
+    /// Checks that `identity` holds one of `scopes`, which all pass when there are none, for a
+    /// function whose rejection is one `request` end record, which `record` writes from its
+    /// status (AUD-2.2).
+    ///
+    /// # Errors
+    ///
+    /// [`ScopeInsufficient`] naming the first of `scopes`.
+    pub(super) async fn require_one_scope(
+        &self,
+        received: &Received,
+        identity: &Identity,
+        scopes: &[Scope],
+        record: impl FnOnce(Status) -> AuditEvent,
+    ) -> Result<(), ScopeInsufficient> {
+        let stage = self.time(received, Stage::Identify);
+        let holds = |scope: &Scope| identity.require_scope(*scope).is_ok();
+        if scopes.iter().any(holds) {
+            return Ok(());
+        }
+        let first = scopes.get(..1).unwrap_or_default();
+        let checked = self
+            .identity
+            .require_scopes(&received.request_id, identity, first);
+        drop(stage);
+        if let Err(refused) = checked {
+            let code = Cow::Borrowed(refused.code());
+            self.record_quietly(&record(Status::Error { code })).await;
         }
         checked
     }
@@ -153,19 +203,21 @@ impl QueryPath {
         self.record_quietly(&event).await;
     }
 
-    async fn record_rejection(
+    /// Whether the refusal with the error `document` of the request `received`, with `context`, was
+    /// counted in the record of its origin and minute (AUD-2.3), and so has no record of its own.
+    pub(super) async fn refusal_grouped(
         &self,
         received: &Received,
-        identity: Option<&Identity>,
-        code: Cow<'static, str>,
-    ) {
-        let event = records::rejection(
-            received,
-            records::context(received, identity),
-            Status::Error { code },
-            Vec::new(),
-        );
-        self.record_quietly(&event).await;
+        document: &ErrorDocument,
+        context: &RequestContext,
+    ) -> bool {
+        match received.origin.get() {
+            Some(origin) => {
+                self.count_if_grouped(*origin, document.code.as_str(), context)
+                    .await
+            }
+            None => false,
+        }
     }
 
     /// Records `event` for a request that already fails: if the audit log does not confirm it,

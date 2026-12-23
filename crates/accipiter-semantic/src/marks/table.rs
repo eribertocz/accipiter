@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use accipiter_ports::{ActiveModel, AdoptedPublication, ManifestId, ModelVersion};
 
 use super::PersonalDataMarks;
+use crate::LoadedModels;
 
 /// The marks computed last, with the model and the publication they were computed for.
 type Computed = (ModelVersion, ManifestId, Arc<PersonalDataMarks>);
@@ -17,6 +18,7 @@ type Computed = (ModelVersion, ManifestId, Arc<PersonalDataMarks>);
 #[derive(Debug, Default)]
 pub struct MarkTable {
     computed: Mutex<Option<Computed>>,
+    loaded: Arc<LoadedModels>,
 }
 
 impl MarkTable {
@@ -24,6 +26,15 @@ impl MarkTable {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// An empty table that reads the model from the models `loaded`.
+    #[must_use]
+    pub fn sharing(loaded: Arc<LoadedModels>) -> Self {
+        Self {
+            computed: Mutex::default(),
+            loaded,
+        }
     }
 
     /// The marks of `model` over `publication`: those computed last when they are for the same
@@ -40,9 +51,8 @@ impl MarkTable {
         {
             return Arc::clone(marks);
         }
-        let marks = Arc::new(PersonalDataMarks::build(
-            model.content(),
-            publication.catalog(),
+        let marks = Arc::new(PersonalDataMarks::of(
+            self.loaded.active(model, publication.catalog()).as_ref(),
             publication.personal_columns(),
         ));
         *self.held() = Some((

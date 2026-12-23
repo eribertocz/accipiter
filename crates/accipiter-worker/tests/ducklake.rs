@@ -13,7 +13,7 @@ use accipiter_executor_duckdb::fixtures::{create_database, write_ducklake};
 use accipiter_executor_duckdb::{ExecutionError, RecordBatch, UtcTimestamp, WorkerPool};
 use arrow::array::{Array, Int64Array};
 use common::{
-    Context, bigint, data_directory, declaration, ducklake_table, live_table, plan,
+    Context, bigint, data_directory, declaration, ducklake_table, live_table, physical, plan,
     plan_with_versions, pool_of, publication, run_in,
 };
 
@@ -37,8 +37,8 @@ impl Lake {
         };
         fs::create_dir_all(&lake.extensions).unwrap();
         let snapshot = lake.commit(
-            "CREATE TABLE lake.main.orders (id INTEGER, amount INTEGER); \
-             INSERT INTO lake.main.orders VALUES (1, 1), (2, 2);",
+            "CREATE TABLE lake.\"gold.main.orders__4f6c20f8\" (id INTEGER, amount INTEGER); \
+             INSERT INTO lake.\"gold.main.orders__4f6c20f8\" VALUES (1, 1), (2, 2);",
         );
         (lake, snapshot)
     }
@@ -107,7 +107,7 @@ fn exd_4_4_the_pinned_snapshot_is_read_after_mergus_commits_a_later_one() {
     assert_eq!(total(&pool, &pinned), Ok(3));
     detach(&pool);
     let later = lake.commit(
-        "INSERT INTO lake.main.orders VALUES (3, 30); DELETE FROM lake.main.orders WHERE id = 1;",
+        "INSERT INTO lake.\"gold.main.orders__4f6c20f8\" VALUES (3, 30); DELETE FROM lake.\"gold.main.orders__4f6c20f8\" WHERE id = 1;",
     );
     assert!(later > first_snapshot);
     assert_eq!(
@@ -130,7 +130,7 @@ fn exd_4_4_the_pinned_snapshot_is_read_after_mergus_commits_a_later_one() {
 fn exd_4_5_a_catalog_with_a_local_data_path_is_read_at_the_snapshot_of_the_manifest() {
     let declaration = declaration("ducklake-data-path", 1, 100);
     let (lake, snapshot) = Lake::create(&data_directory(&declaration));
-    lake.commit("INSERT INTO lake.main.orders VALUES (3, 100);");
+    lake.commit("INSERT INTO lake.\"gold.main.orders__4f6c20f8\" VALUES (3, 100);");
     let (pool, _) = pool_of(declaration);
     assert_eq!(
         total(&pool, &context(vec![lake.orders(snapshot, true)])),
@@ -142,7 +142,7 @@ fn exd_4_5_a_catalog_with_a_local_data_path_is_read_at_the_snapshot_of_the_manif
 fn exd_4_5_without_a_data_path_the_data_path_of_the_catalog_metadata_applies() {
     let declaration = declaration("ducklake-no-data-path", 1, 100);
     let (lake, snapshot) = Lake::create(&data_directory(&declaration));
-    lake.commit("INSERT INTO lake.main.orders VALUES (3, 100);");
+    lake.commit("INSERT INTO lake.\"gold.main.orders__4f6c20f8\" VALUES (3, 100);");
     let (pool, _) = pool_of(declaration);
     assert_eq!(
         total(&pool, &context(vec![lake.orders(snapshot, false)])),
@@ -172,7 +172,8 @@ fn exd_4_5_a_relation_of_two_parts_reads_the_catalog_as_the_default_database() {
     let declaration = declaration("ducklake-default", 1, 100);
     let (lake, snapshot) = Lake::create(&data_directory(&declaration));
     let (pool, _) = pool_of(declaration);
-    let table = ducklake_table("main.orders", &lake.metadata, snapshot, Some(&lake.data));
+    let mut table = ducklake_table("main.orders", &lake.metadata, snapshot, Some(&lake.data));
+    table.physical = physical("gold.main.orders");
     let plan = plan(
         "SELECT CAST(sum(amount) AS BIGINT) AS total FROM main.orders",
         &[("total", bigint(), true)],
@@ -282,9 +283,8 @@ fn exd_4_7_a_version_outside_the_window_or_gone_from_the_store_has_expired() {
         total(&pool, &context(vec![unknown])),
         Err(ExecutionError::VersionExpired)
     );
-    for file in fs::read_dir(lake.data.join("main").join("orders")).unwrap() {
-        fs::remove_file(file.unwrap().path()).unwrap();
-    }
+    fs::remove_dir_all(&lake.data).unwrap();
+    fs::create_dir_all(&lake.data).unwrap();
     assert_eq!(
         total(&pool, &context(vec![lake.orders(snapshot, true)])),
         Err(ExecutionError::VersionExpired)
