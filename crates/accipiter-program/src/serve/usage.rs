@@ -6,8 +6,10 @@ use std::time::Duration;
 
 use accipiter_audit::AuditLog;
 use accipiter_catalog::Usage;
-use accipiter_core::{Clock, SystemClock};
+use accipiter_core::Clock;
 use accipiter_storage::places::{Place, Places, WorkPlace};
+
+use super::clock::ReplicaClock;
 
 /// How often the background task asks whether something is due. What is due is decided with the
 /// injected clock (ENG-4.2).
@@ -21,7 +23,7 @@ pub type ReplicaUsage = Usage<&'static WorkPlace>;
 pub(super) fn start_usage(
     places: &'static Places,
     clock: &Arc<dyn Clock>,
-    audit: &AuditLog<&'static Place, SystemClock>,
+    audit: &AuditLog<&'static Place, ReplicaClock>,
 ) -> Arc<ReplicaUsage> {
     let replica = audit.chain_id().to_string();
     let usage = Arc::new(Usage::new(places.work(), Arc::clone(clock), replica));

@@ -362,14 +362,11 @@ impl accipiter_ports::Sessions for NoSessions {
 
 /// The live `duckdb` table `shop.<name>` of the file `file`, healthy, as a manifest states it.
 pub fn live_table(name: &str, file: &std::path::Path) -> accipiter_ports::PublishedTable {
-    accipiter_ports::PublishedTable {
-        name: name.to_owned(),
-        ..accipiter_ports::PublishedTable::live(
-            format!("shop.{name}"),
-            "duckdb".to_owned(),
-            file.to_string_lossy().into_owned(),
-        )
-    }
+    accipiter_ports::PublishedTable::live(
+        format!("shop.{name}"),
+        "duckdb".to_owned(),
+        file.to_string_lossy().into_owned(),
+    )
 }
 
 /// No alarm of the audit log is kept: these tests read no audit log.

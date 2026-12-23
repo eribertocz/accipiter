@@ -11,13 +11,11 @@ pub const DISCOVER: Fixture = Fixture {
     relations: &[
         Relation {
             name: "gold.areas",
-            source: "gold.areas",
             columns: &[("area_id", "INTEGER"), ("region", "VARCHAR")],
             published: Published::Fresh(72, "6h"),
         },
         Relation {
             name: "gold.places",
-            source: "gold.places",
             columns: &[
                 ("place_id", "INTEGER"),
                 ("area_id", "INTEGER"),
@@ -31,19 +29,16 @@ pub const DISCOVER: Fixture = Fixture {
         },
         Relation {
             name: "gold.readings",
-            source: "gold.readings",
             columns: &[("reading_id", "INTEGER"), ("code", "VARCHAR")],
             published: Published::Fresh(1, "2h"),
         },
         Relation {
             name: "public.visits",
-            source: "public.visits",
             columns: &[("visit_id", "INTEGER")],
             published: Published::Live,
         },
         Relation {
             name: "public.orphans",
-            source: "public.orphans",
             columns: &[("orphan_id", "INTEGER")],
             published: Published::Absent,
         },

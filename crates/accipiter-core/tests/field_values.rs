@@ -248,7 +248,7 @@ fn ses_7_5_the_retry_writes_the_question_again_over_what_it_pins() {
     ));
     let newer = publication_of(
         query_support::NEWER_MANIFEST,
-        vec![table("orders", "sales.orders", Some("t-9"))],
+        vec![table("sales.orders", Some("t-9"))],
     );
     harness.publication.adopt_after_next_read(newer);
     let items = run(&harness, None, true).unwrap();

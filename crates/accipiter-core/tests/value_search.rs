@@ -300,7 +300,7 @@ fn dis_9_4a_every_list_is_over_the_publication_of_the_search_and_none_is_retried
         Behavior::Fail(Vec::new(), expired),
     ];
     *harness.executor.sequence.lock().unwrap() = lists.into();
-    let tables = vec![table("orders", "sales.orders", Some("t-9"))];
+    let tables = vec![table("orders", Some("t-9"))];
     let newer = publication_of(NEWER_MANIFEST, tables);
     harness.publication.adopt_after_next_read(newer);
     assert_eq!(code(&search(&harness)), "ACC_EXD_VERSION_EXPIRED");

@@ -399,7 +399,7 @@ pub fn model(digit: char) -> ActiveModel {
 /// The publication offered by default, [`MANIFEST`], whose one table read, `sales.orders`, is a
 /// live table.
 pub fn publication() -> AdoptedPublication {
-    publication_of(MANIFEST, vec![table("orders", "sales.orders", None)])
+    publication_of(MANIFEST, vec![table("sales.orders", None)])
 }
 
 /// The publication of the manifest `id`, with the tables `tables`.
@@ -420,31 +420,28 @@ pub fn publication_of(id: &str, tables: Vec<PublishedTable>) -> AdoptedPublicati
 /// `t-5`, and a live table it does not read.
 pub fn pinned_tables() -> Vec<PublishedTable> {
     vec![
-        table("orders", "sales.orders", Some("t-5")),
-        table("visits", "web.visits", None),
+        table("sales.orders", Some("t-5")),
+        table("web.visits", None),
     ]
 }
 
-/// A healthy table of the logical name `name` and the relation `physical`, with the version
-/// `version`, or live without one.
-pub fn table(name: &str, physical: &str, version: Option<&str>) -> PublishedTable {
+/// A healthy table of the logical name `name`, with the version `version` and the `physical`
+/// Mergus gives such a table, or live without one.
+pub fn table(name: &str, version: Option<&str>) -> PublishedTable {
     let kind = if version.is_some() {
         PinKind::DucklakeSnapshot
     } else {
         PinKind::Live
     };
+    let live = PublishedTable::live(name.to_owned(), "test".to_owned(), "/data/test".to_owned());
     PublishedTable {
-        name: name.to_owned(),
+        physical: version.map_or_else(|| name.to_owned(), |_| format!("{name}__4f6c20f8")),
         pin: TablePin {
             kind,
             snapshot_id: None,
             version: TableVersion::from_manifest(version.is_none(), version.map(str::to_owned)),
         },
-        ..PublishedTable::live(
-            physical.to_owned(),
-            "test".to_owned(),
-            "/data/test".to_owned(),
-        )
+        ..live
     }
 }
 

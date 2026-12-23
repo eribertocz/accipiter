@@ -23,6 +23,7 @@ use menura_core::{
     build_producer, compile, explain, plan_json, with_state,
 };
 
+use crate::inputs::LoadedModel;
 use crate::{LoadedModels, MarkTable};
 
 /// The compiler of the request path, with Menura's default options: the `duckdb` dialect and
@@ -61,6 +62,7 @@ impl SemanticCompiler {
             .ok_or(CompileFailure::Internal)?;
         Ok(Inputs {
             handle: with_state(&model.handle, catalog.state()),
+            model,
             query: documents::query(request)?,
             context: documents::security_context(request.identity)?,
         })
@@ -83,6 +85,7 @@ impl FieldPrivacy for SemanticCompiler {
 impl Compiler for SemanticCompiler {
     fn compile(&self, request: &CompileRequest<'_>) -> Result<CompiledPlan, CompileFailure> {
         let Inputs {
+            model,
             handle,
             query,
             context,
@@ -91,7 +94,7 @@ impl Compiler for SemanticCompiler {
             CompileResult::Plan(plan) => {
                 let document = plan_json(&plan).map_err(|_| CompileFailure::Internal)?;
                 Ok(CompiledPlan {
-                    facts: facts::plan_facts(&plan, request.question, &handle, &context)?,
+                    facts: facts::plan_facts(&plan, request.question, &model, &handle, &context)?,
                     document: PlanDocument::new(document.into_bytes()),
                 })
             }
@@ -167,6 +170,8 @@ pub fn menura_version() -> Option<String> {
 
 /// What Menura reads of a compile request.
 struct Inputs {
+    /// The pinned model, loaded without catalog state.
+    model: LoadedModel,
     /// The pinned model, loaded with the catalog of the pinned publication.
     handle: Handle,
     /// The `menura.query` document.

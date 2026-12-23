@@ -5,24 +5,29 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use accipiter_contracts::documents::request::RequestForm;
-use accipiter_ports::{ColumnMeaning, CompileFailure, PlanFacts, PlanLimits, ResultColumn};
+use accipiter_ports::{
+    ColumnMeaning, CompileFailure, PlanFacts, PlanLimits, PublishedTable, ResultColumn,
+};
 use menura_core::{CompiledPlanDocument, DescribeResult, Handle, describe};
 use serde::Serialize;
 use serde_json::Value;
 
 use super::elements::{Element, elements};
+use crate::inputs::LoadedModel;
 
-/// The facts of `plan`, compiled from `question` on `handle` for the security context `context`.
+/// The facts of `plan`, compiled from `question` on `handle`, which is `model` with
+/// its catalog state, for the security context `context`.
 pub(super) fn plan_facts(
     plan: &CompiledPlanDocument,
     question: &RequestForm,
+    model: &LoadedModel,
     handle: &Handle,
     context: &[u8],
 ) -> Result<PlanFacts, CompileFailure> {
     let DescribeResult::Description(described) = describe(handle, context) else {
         return Err(CompileFailure::Internal);
     };
-    let elements = elements(plan, question, handle, &described)?;
+    let elements = elements(plan, question, model, &described)?;
     let mut metrics = Vec::new();
     let mut dimensions = Vec::new();
     let mut result_schema = Vec::new();
@@ -73,13 +78,20 @@ pub(super) fn producer(compiler_version: &impl std::fmt::Display) -> String {
     format!("menura {compiler_version}")
 }
 
-/// The relations the plan reads, as the catalog names them (RCP-2.10).
+/// The relations the plan needs, as the catalog names them: those the executor reads (EXD-4.1,
+/// RCP-2.3).
 fn tables_read(plan: &CompiledPlanDocument) -> BTreeSet<String> {
-    plan.lineage
+    let inputs = plan
+        .lineage
         .iter()
         .flat_map(|entry| &entry.physical_inputs)
-        .map(|input| input.source.clone())
-        .collect()
+        .map(|input| input.source.as_str());
+    let versions = plan
+        .cache_key
+        .data_versions
+        .as_ref()
+        .map(|versions| versions.iter().map(|version| version.source.as_str()));
+    PublishedTable::needed_sources(inputs, versions)
 }
 
 /// The meaning of the column `name`: that of the element it shows, empty without one (RCP-2.6a).

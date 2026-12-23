@@ -1,6 +1,6 @@
 //! The `DuckDB` engine of one process: compiled into the binary (EXD-2.1), checked for its
 //! version (EXD-2.2), and prepared in the order of EXD-3.2 on an in-memory database in which
-//! nothing is created (EXD-3.6).
+//! nothing is created (EXD-3.6): the names of EXD-4.1b are in databases of their own.
 
 use std::fs::{self, File};
 use std::io;
@@ -10,14 +10,13 @@ use std::sync::Arc;
 use arrow::array::RecordBatch;
 use duckdb::{Config, Connection, InterruptHandle, params_from_iter};
 
+use crate::attachment::Attachment;
 use crate::embedded::WriteFailure;
 use crate::engine_error::{classify_engine_error, classify_pinned_read_error};
 use crate::extension_directory;
 use crate::messages::{QueryFailure, WorkerQuery};
 use crate::parameters::bound_values;
 use crate::preparation::{Preparation, Step};
-use crate::publication::PublicationSources;
-use crate::sources::{attach_all, detach_all};
 use crate::statement::check_single_read_query;
 
 /// The version of the engine compiled into this build, as the engine reports it (EXD-2.1,
@@ -43,7 +42,7 @@ pub enum OpenFailure {
 /// A prepared engine.
 pub struct Engine {
     connection: Connection,
-    attached: Option<PublicationSources>,
+    attached: Attachment,
     /// The extension files the engine loaded, held open with a shared lock while the process
     /// lives, so that no sweep removes them (EXD-3.5a).
     held_extensions: Vec<File>,
@@ -74,7 +73,7 @@ impl Engine {
             Connection::open_in_memory_with_flags(config).map_err(|_| OpenFailure::Preparation)?;
         let mut engine = Self {
             connection,
-            attached: None,
+            attached: Attachment::default(),
             held_extensions: Vec::new(),
         };
         let version = engine.version().map_err(|_| OpenFailure::Preparation)?;
@@ -155,7 +154,9 @@ impl Engine {
         check_single_read_query(&query.sql).map_err(|_| failed(QueryFailure::NotAQuery))?;
         let values =
             bound_values(&query.parameters).map_err(|_| failed(QueryFailure::ParameterType))?;
-        self.attach(&query.publication).map_err(failed)?;
+        self.attached
+            .attach(&self.connection, &query.publication)
+            .map_err(failed)?;
         let mut statement = self
             .connection
             .prepare(&query.sql)
@@ -170,30 +171,13 @@ impl Engine {
         Ok(())
     }
 
-    /// Attaches the databases of `sources`, unless they are those attached already (EXD-4.8).
-    fn attach(&mut self, sources: &PublicationSources) -> Result<(), QueryFailure> {
-        if self.attached.as_ref() == Some(sources) {
-            return Ok(());
-        }
-        if let Some(attached) = self.attached.take() {
-            detach_all(&self.connection, &attached)?;
-        }
-        attach_all(&self.connection, sources)?;
-        self.attached = Some(sources.clone());
-        Ok(())
-    }
-
     /// The reason of an error of the engine (EXD-4.7, EXD-6.4, EXD-6.5), checking after an
     /// exhaustion of resources whether the engine still answers.
     fn classify(&self, error: &duckdb::Error) -> QueryFailure {
         let message = error.to_string();
-        let pinned = self.attached.as_ref().is_some_and(|attached| {
-            attached
-                .databases
-                .iter()
-                .any(|database| database.pinned.is_some())
-        });
-        if let Some(failure) = pinned
+        if let Some(failure) = self
+            .attached
+            .has_catalog()
             .then(|| classify_pinned_read_error(&message))
             .flatten()
         {

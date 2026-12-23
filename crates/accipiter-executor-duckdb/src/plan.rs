@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use accipiter_ports::PlanLimits;
+use accipiter_ports::{PlanLimits, PublishedTable};
 use serde::{Deserialize, Serialize};
 
 use crate::logical_type::LogicalType;
@@ -40,15 +40,22 @@ impl ExecutablePlan {
         serde_json::from_slice(json)
     }
 
-    /// The relations the plan reads: the `source` values of `lineage[].physical_inputs`, in
-    /// order and without duplicates (EXD-4.1, Menura PLN-4.5).
+    /// The relations the plan needs: the `source` values of `lineage[].physical_inputs` and of
+    /// `cache_key.data_versions`, in order and without duplicates (EXD-4.1, Menura PLN-4.5,
+    /// PLN-3.3).
     #[must_use]
     pub fn needed_sources(&self) -> BTreeSet<String> {
-        self.lineage
+        let inputs = self
+            .lineage
             .iter()
             .flat_map(|entry| &entry.physical_inputs)
-            .map(|input| input.source.clone())
-            .collect()
+            .map(|input| input.source.as_str());
+        let versions = self
+            .cache_key
+            .data_versions
+            .as_ref()
+            .map(|versions| versions.iter().map(|version| version.source.as_str()));
+        PublishedTable::needed_sources(inputs, versions)
     }
 
     /// The limits the plan declares, for the limits component (LIM-6.1).
@@ -127,7 +134,8 @@ pub struct DataVersion {
 }
 
 /// A data version of the catalog state, `{origin, snapshot}` (Menura PLN-3.3). For a table of
-/// a Mergus publication, `snapshot` is its `data_token` (MG-REQ-0218.1).
+/// a Mergus publication, `snapshot` is its `data_token`, or, for a named period, the catalog
+/// version in which that period last changed (MG-REQ-0218).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct VersionToken {
     /// The storage and environment the version comes from.
@@ -153,7 +161,9 @@ mod tests {
                 "limits": {"timeout_ms": 30000, "max_rows": null},
                 "cache_key": {"key": "k", "plan_hash": "p", "data_versions": [
                     {"source": "shop.orders", "period": "*",
-                     "version": {"origin": "ducklake:prod", "snapshot": "7"}}]},
+                     "version": {"origin": "ducklake:prod", "snapshot": "7"}},
+                    {"source": "shop.visits", "period": "2026-11-01",
+                     "version": {"origin": "ducklake:prod", "snapshot": "6"}}]},
                 "lineage": [
                     {"output": "n", "physical_inputs": [
                         {"source": "shop.orders", "column": "b"},
@@ -168,24 +178,28 @@ mod tests {
     }
 
     #[test]
-    fn exd_4_1_the_needed_tables_are_the_sources_of_the_lineage() {
+    fn exd_4_1_the_needed_tables_are_those_of_the_lineage_and_of_the_data_versions() {
         let sources: Vec<String> = plan().needed_sources().into_iter().collect();
-        assert_eq!(sources, ["shop.balances", "shop.orders"]);
+        assert_eq!(sources, ["shop.balances", "shop.orders", "shop.visits"]);
     }
 
     #[test]
     fn exd_4_6_the_data_versions_of_the_cache_key_are_read() {
         let versions = plan().cache_key.data_versions.unwrap();
+        let version = |source: &str, period: &str, snapshot: &str| DataVersion {
+            source: source.to_owned(),
+            period: period.to_owned(),
+            version: VersionToken {
+                origin: "ducklake:prod".to_owned(),
+                snapshot: snapshot.to_owned(),
+            },
+        };
         assert_eq!(
             versions,
-            [DataVersion {
-                source: "shop.orders".to_owned(),
-                period: "*".to_owned(),
-                version: VersionToken {
-                    origin: "ducklake:prod".to_owned(),
-                    snapshot: "7".to_owned(),
-                },
-            }]
+            [
+                version("shop.orders", "*", "7"),
+                version("shop.visits", "2026-11-01", "6"),
+            ]
         );
     }
 

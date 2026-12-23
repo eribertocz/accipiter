@@ -125,7 +125,7 @@ fn rcp_6_4a_tables_are_the_tables_read_with_their_versions() {
     let answer = full(&harness, FIRST).unwrap();
     assert_eq!(
         answer["tables"],
-        json!([{"table": "orders", "version": "t-5"}])
+        json!([{"table": "sales.orders", "version": "t-5"}])
     );
 }
 

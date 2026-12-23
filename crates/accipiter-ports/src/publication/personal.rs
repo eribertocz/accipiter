@@ -3,7 +3,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-/// For each table of a manifest, by its `physical`, the columns its member `pii` lists, as the
+use super::manifest::entry_of_source;
+
+/// For each table of a manifest, by its `name`, the columns its member `pii` lists, as the
 /// manifest writes them, whatever their labels: `pii`, `pseudonymized` or both (AUD-4.5). A
 /// table without the member `pii` is present with no column (MG-REQ-1037.1, AUD-4.9).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -18,19 +20,24 @@ impl PersonalColumns {
         Self::default()
     }
 
-    /// Adds the table `physical` with its personal columns `columns`, possibly none.
-    pub fn add_table(&mut self, physical: &str, columns: impl IntoIterator<Item = String>) {
+    /// Adds the table `name` with its personal columns `columns`, possibly none.
+    pub fn add_table(&mut self, name: &str, columns: impl IntoIterator<Item = String>) {
         self.tables
-            .entry(physical.to_owned())
+            .entry(name.to_owned())
             .or_default()
             .extend(columns);
     }
 
-    /// The personal columns of the table `physical`, as the manifest writes them; `None` when no
-    /// table of the manifest has that `physical`.
+    /// The personal columns of the table that `source` names, as the manifest writes them;
+    /// `None` when no table of the manifest has that `name` (AUD-4.5, AUD-4.9).
     #[must_use]
-    pub fn of_table(&self, physical: &str) -> Option<&BTreeSet<String>> {
-        self.tables.get(physical)
+    pub fn of_table(&self, source: &str) -> Option<&BTreeSet<String>> {
+        entry_of_source(
+            self.tables
+                .iter()
+                .map(|(name, columns)| (name.as_str(), columns)),
+            source,
+        )
     }
 }
 

@@ -23,13 +23,13 @@ pub(super) fn tables(manifest: &Value) -> Option<Vec<PublishedTable>> {
         .collect()
 }
 
-/// The personal columns of `manifest`: for each table, by its `physical`, every column its
+/// The personal columns of `manifest`: for each table, by its `name`, every column its
 /// member `pii` lists, whatever its labels; a table without `pii` has none (MG-REQ-1037.1,
 /// AUD-4.5). `None` when a table does not have the form of schema v1.
 pub(super) fn personal_columns(manifest: &Value) -> Option<PersonalColumns> {
     let mut columns = PersonalColumns::new();
     for table in manifest.get("tables")?.as_array()? {
-        let physical = table.get("physical")?.as_str()?;
+        let name = table.get("name")?.as_str()?;
         let listed = match table.get("pii") {
             None => Vec::new(),
             Some(entries) => entries
@@ -38,7 +38,7 @@ pub(super) fn personal_columns(manifest: &Value) -> Option<PersonalColumns> {
                 .map(|entry| entry.get("column")?.as_str().map(str::to_owned))
                 .collect::<Option<Vec<_>>>()?,
         };
-        columns.add_table(physical, listed);
+        columns.add_table(name, listed);
     }
     Some(columns)
 }
@@ -131,7 +131,7 @@ mod tests {
 
     /// A table of schema v1 at `location`, with the members `extra` added.
     fn table(location: &str, extra: &Value) -> Value {
-        let mut table = json!({"name": "orders", "physical": "gold.main.orders",
+        let mut table = json!({"name": "gold.main.orders", "physical": "gold.main.orders__4f6c20f8",
             "level": "A", "engine": "ducklake", "location": location, "encrypted": false,
             "live": false, "freshness": {}, "pin": {"kind": "ducklake_snapshot"},
             "quality": {"status": "passed", "passed": 1, "warned": 0, "failed": 0},
@@ -147,7 +147,7 @@ mod tests {
         let manifest = json!({
             "readable_until": "2026-11-29T12:00:00.250Z",
             "catalogs": [],
-            "tables": [table("/data/shop.duckdb", &json!({"physical": "shop.orders",
+            "tables": [table("/data/shop.duckdb", &json!({"name": "shop.orders", "physical": "shop.orders",
                 "engine": "duckdb", "live": true, "pin": {"kind": "live"},
                 "freshness": {"data_as_of": "2026-11-28T05:40:00Z", "fresh": "6h"},
                 "health": {"status": "stale", "reason": "late"}}))]
@@ -161,7 +161,7 @@ mod tests {
         assert_eq!(
             tables(&manifest),
             Some(vec![PublishedTable {
-                name: "orders".to_owned(),
+                name: "shop.orders".to_owned(),
                 physical: "shop.orders".to_owned(),
                 engine: "duckdb".to_owned(),
                 location: "/data/shop.duckdb".to_owned(),
@@ -178,11 +178,13 @@ mod tests {
     #[test]
     fn aud_4_5_every_column_of_pii_is_personal_whatever_its_labels() {
         let manifest = json!({"catalogs": [], "tables": [
-            table("x", &json!({"physical": "gold.orders", "pii": [
+            table("x", &json!({"name": "gold.orders",
+                "physical": "gold.orders__4f6c20f8", "pii": [
                 {"column": "email", "labels": ["pii"]},
                 {"column": "tax_id", "labels": ["pseudonymized"]},
                 {"column": "\"Phone\"", "labels": ["pii", "pseudonymized"]}]})),
-            table("y", &json!({"physical": "gold.events"}))
+            table("y", &json!({"name": "gold.events",
+                "physical": "gold.events__0a1b2c3d"}))
         ]});
         let columns = personal_columns(&manifest).unwrap();
         let orders: Vec<&str> = columns
@@ -194,6 +196,7 @@ mod tests {
         assert_eq!(orders, ["\"Phone\"", "email", "tax_id"]);
         assert!(columns.of_table("gold.events").unwrap().is_empty());
         assert_eq!(columns.of_table("gold.other"), None);
+        assert_eq!(columns.of_table("gold.orders__4f6c20f8"), None);
     }
 
     #[test]
