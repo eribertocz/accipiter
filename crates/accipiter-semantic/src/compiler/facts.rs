@@ -4,36 +4,42 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
+use accipiter_contracts::documents::request::RequestForm;
 use accipiter_ports::{
     ColumnMeaning, CompileFailure, PlanFacts, PlanLimits, PublishedTable, ResultColumn,
 };
-use menura_core::{
-    CompiledPlanDocument, DescribeResult, Handle, ModelDescriptionDocument, describe,
-};
+use menura_core::{CompiledPlanDocument, DescribeResult, Handle, describe};
 use serde::Serialize;
 use serde_json::Value;
 
-/// The facts of `plan`, compiled on `handle` for the security context `context`.
+use super::elements::{Element, elements};
+
+/// The facts of `plan`, compiled from `question` on `handle` for the security context `context`.
 pub(super) fn plan_facts(
     plan: &CompiledPlanDocument,
+    question: &RequestForm,
     handle: &Handle,
     context: &[u8],
 ) -> Result<PlanFacts, CompileFailure> {
-    let description = match describe(handle, context) {
-        DescribeResult::Description(description) => Some(description),
-        DescribeResult::Error(_) => None,
+    let DescribeResult::Description(described) = describe(handle, context) else {
+        return Err(CompileFailure::Internal);
     };
+    let elements = elements(plan, question, handle, &described)?;
     let mut metrics = Vec::new();
     let mut dimensions = Vec::new();
     let mut result_schema = Vec::new();
     let mut columns = Vec::new();
-    for column in &plan.result_schema {
-        let reference = model_reference(plan, &column.name);
+    for (column, element) in plan.result_schema.iter().zip(elements) {
+        let asked = element
+            .as_ref()
+            .map_or(&column.name, |element| &element.reference);
         match text(&column.role)?.as_str() {
-            "metric" => metrics.push(reference.clone()),
-            _ => dimensions.push(reference.clone()),
+            "metric" => metrics.push(asked.clone()),
+            "dimension" => dimensions.push(asked.clone()),
+            // A rank is no element of the model: it is in neither list (AUD-3.1b).
+            _ => {}
         }
-        columns.push(meaning(description.as_deref(), &column.name, &reference));
+        columns.push(meaning(&column.name, element));
         result_schema.push(ResultColumn {
             name: column.name.clone(),
             logical_type: serde_json::to_value(&column.logical_type)
@@ -85,46 +91,14 @@ fn tables_read(plan: &CompiledPlanDocument) -> BTreeSet<String> {
     PublishedTable::needed_sources(inputs, versions)
 }
 
-/// The element of the model a column computes: the one model input of its lineage, or the
-/// column name when it has none or several.
-fn model_reference(plan: &CompiledPlanDocument, column: &str) -> String {
-    plan.lineage
-        .iter()
-        .find(|entry| entry.output == column)
-        .and_then(|entry| match entry.model_inputs.as_slice() {
-            [input] => Some(input.clone()),
-            _ => None,
-        })
-        .unwrap_or_else(|| column.to_owned())
-}
-
-/// The label and description of `reference` in the description the user can see (RCP-2.6);
-/// empty when the description does not name it.
-fn meaning(
-    description: Option<&ModelDescriptionDocument>,
-    name: &str,
-    reference: &str,
-) -> ColumnMeaning {
-    let found = description.and_then(|description| {
-        let fields = description
-            .datasets
-            .iter()
-            .flat_map(|dataset| &dataset.fields)
-            .find(|field| field.reference == reference)
-            .map(|field| (field.label.clone(), field.description.clone()));
-        fields.or_else(|| {
-            description
-                .metrics
-                .iter()
-                .find(|metric| metric.reference == reference)
-                .map(|metric| (metric.label.clone(), metric.description.clone()))
-        })
-    });
-    let (label, text) = found.unwrap_or_default();
+/// The meaning of the column `name`: that of the element it shows, empty without one (RCP-2.6a).
+fn meaning(name: &str, element: Option<Element>) -> ColumnMeaning {
+    let (label, description) =
+        element.map_or_default(|element| (element.label, element.description));
     ColumnMeaning {
         name: name.to_owned(),
-        label: label.unwrap_or_default(),
-        description: text.unwrap_or_default(),
+        label,
+        description,
     }
 }
 
