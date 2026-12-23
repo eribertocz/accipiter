@@ -26,7 +26,7 @@ use accipiter_core::interfaces::{
 use accipiter_core::interfaces::{
     CancelledBy, FoundStatus, Ownership, ReadinessProbe, RequestOwner, RequestStatuses,
 };
-use accipiter_core::{Clock, DataComponents, UtcTimestamp};
+use accipiter_core::{Clock, DataComponents, DiscoverComponents, UtcTimestamp};
 use arrow::array::{Array, Int64Array, RecordBatch};
 use arrow::datatypes::{DataType, Field, Schema};
 
@@ -482,6 +482,7 @@ pub struct Data {
     pub sessions: Arc<TestSessions>,
     pub reads: Arc<Reads>,
     pub history: Arc<super::history::TestHistory>,
+    pub catalogs: Arc<super::TestCatalogs>,
 }
 
 /// The one dependency of readiness of the test door; a test can make it unavailable (API-9.2).
@@ -525,6 +526,7 @@ impl Data {
             sessions: Arc::new(TestSessions::default()),
             reads: reads.clone(),
             history: Arc::new(super::history::TestHistory::default()),
+            catalogs: Arc::new(super::TestCatalogs::default()),
         };
         let publication = PublicationState::Adopted(publication());
         let components = DataComponents {
@@ -542,6 +544,10 @@ impl Data {
             regeneration: super::history::regeneration(&data.history),
             statuses: data.statuses.clone(),
             sessions: data.sessions.clone(),
+            discover: DiscoverComponents {
+                describer: data.catalogs.clone(),
+                catalogs: data.catalogs.clone(),
+            },
             business_time_zone: "UTC".to_owned(),
             audit_retention_days: std::num::NonZeroU32::new(1825).unwrap(),
             readiness: vec![data.dependency.clone()],

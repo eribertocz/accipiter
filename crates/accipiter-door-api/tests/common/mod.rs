@@ -7,6 +7,7 @@
     reason = "each test file uses only part of the shared helpers"
 )]
 
+mod catalog;
 mod data;
 mod history;
 mod kept;
@@ -39,6 +40,11 @@ use rustls::{ClientConfig, RootCertStore, SupportedProtocolVersion};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 
+#[allow(
+    unused_imports,
+    reason = "each test file uses only part of the shared helpers"
+)]
+pub use catalog::{TEST_CATALOG_VERSION, TestCatalogs};
 #[allow(
     unused_imports,
     reason = "each test file uses only part of the shared helpers"

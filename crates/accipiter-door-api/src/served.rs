@@ -2,8 +2,8 @@
 //! `ACC_NOT_YET_AVAILABLE` (API-2.11): the query, the status and the cancellation of a request,
 //! its receipt, the API description, the session routes, the administration of the model
 //! registry, from 0.5.0, the reads of the audit log and, from 0.6.0, the verification of a
-//! receipt, its auditor and operator levels, the comparison of two requests and the session
-//! summary.
+//! receipt, its auditor and operator levels, the comparison of two requests the session
+//! summary and, from 0.7.0, the functions over the catalog of a user.
 
 use crate::route::{Method, Route};
 
@@ -58,6 +58,14 @@ pub(crate) enum ServedFunction {
     TechnicalReceipt,
     /// `POST /v1/receipts/compare` (RCP-6.7a).
     CompareReceipts,
+    /// `GET /v1/catalog` (DIS-2.4a).
+    Catalog,
+    /// `POST /v1/catalog/element` (DIS-3.1a).
+    CatalogElement,
+    /// `POST /v1/catalog/combinable` (DIS-3.2a).
+    Combinable,
+    /// `GET /v1/catalog/changes` (DIS-8.3a).
+    CatalogChanges,
 }
 
 impl ServedFunction {
@@ -88,6 +96,10 @@ impl ServedFunction {
             (Method::Get, "/v1/receipts/{id}/full") => Some(Self::FullReceipt),
             (Method::Get, "/v1/receipts/{id}/technical") => Some(Self::TechnicalReceipt),
             (Method::Post, "/v1/receipts/compare") => Some(Self::CompareReceipts),
+            (Method::Get, "/v1/catalog") => Some(Self::Catalog),
+            (Method::Post, "/v1/catalog/element") => Some(Self::CatalogElement),
+            (Method::Post, "/v1/catalog/combinable") => Some(Self::Combinable),
+            (Method::Get, "/v1/catalog/changes") => Some(Self::CatalogChanges),
             _ => None,
         }
     }
@@ -102,6 +114,15 @@ impl ServedFunction {
                 | Self::RenewSession
                 | Self::CloseSession
                 | Self::SessionSummary
+        )
+    }
+
+    /// Whether it is a discover function that executes no query, whose one end record the core
+    /// writes (DIS-1.7a).
+    pub(crate) const fn is_discover(self) -> bool {
+        matches!(
+            self,
+            Self::Catalog | Self::CatalogElement | Self::Combinable | Self::CatalogChanges
         )
     }
 
