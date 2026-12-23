@@ -227,6 +227,21 @@ impl Run {
         self.start(configuration)
     }
 
+    /// Starts the replica `name` of a run on disk with the place of Mergus, written with `end`, in
+    /// `mergus.location` (ADM-10.14).
+    pub(super) fn replica_of_the_place_of_mergus(&self, name: &str, end: &str) -> Replica {
+        let mut configuration = self.configuration(name);
+        let path = self.root.join(name).join("accipiter.toml");
+        let root = self.root.to_string_lossy().replace('\\', "/");
+        let catalog = format!("catalog_url = \"{root}/catalog\"");
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains(&catalog), "the catalog of the run is on disk");
+        let text = text.replacen(&catalog, &format!("location = \"{root}{end}\""), 1);
+        fs::write(&path, text).unwrap();
+        configuration.mergus = load(&[path], &reference_schema().schema).unwrap().mergus;
+        self.start(configuration)
+    }
+
     fn start(&self, configuration: Configuration) -> Replica {
         let worker = self.worker.clone();
         self.events
