@@ -216,6 +216,7 @@ mod tests {
 
     use super::*;
 
+    // Covers: behavior/cache.md#11
     #[test]
     fn cch_2_5_an_entry_has_nothing_of_who_computed_it() {
         let clock = Arc::new(TestClock::new(UtcTimestamp::from_unix_nanoseconds(0)));

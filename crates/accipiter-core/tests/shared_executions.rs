@@ -63,6 +63,7 @@ fn executing(harness: &Harness, count: usize) {
     harness.until(|| harness.executor.executions() == count);
 }
 
+// Covers: behavior/request-path.md#16
 #[test]
 fn rec_9_1_one_hundred_identical_requests_execute_once() {
     for on in [true, false] {
@@ -125,6 +126,7 @@ fn rec_9_1b_a_first_client_that_does_not_read_does_not_hold_the_others() {
     assert!(receipt(&results[0]).is_some());
 }
 
+// Covers: behavior/request-path.md#17
 #[test]
 fn rec_9_3_a_cancelled_request_withdraws_alone_whichever_it_is() {
     for leaving in [0, 1] {
@@ -231,6 +233,7 @@ fn rec_9_4_an_unexpected_failure_reaches_every_request_and_the_next_one_executes
     assert!(receipt(&harness.run(&query_body("")).1.unwrap()).is_some());
 }
 
+// Covers: behavior/request-path.md#18
 #[test]
 fn rec_9_5_without_data_versions_no_execution_is_shared() {
     let harness = Harness::new();
@@ -243,6 +246,7 @@ fn rec_9_5_without_data_versions_no_execution_is_shared() {
     assert_eq!(shared(&harness), 0);
 }
 
+// Covers: behavior/request-path.md#18a
 #[test]
 fn rec_9_1a_only_executions_of_the_same_limits_are_shared() {
     let timeout = |seconds| PlanLimits {
@@ -311,6 +315,7 @@ fn rec_9_1a_the_timeout_of_a_request_runs_while_it_waits() {
     assert!(receipt(&drained(&harness, streams)[0]).is_some());
 }
 
+// Covers: behavior/request-path.md#18b, behavior/cache.md#10
 #[test]
 fn rec_9_1b_a_result_that_cannot_be_gathered_is_executed_by_each() {
     let harness = Harness::versioned();

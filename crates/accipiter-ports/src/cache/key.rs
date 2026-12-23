@@ -62,6 +62,7 @@ mod tests {
         }
     }
 
+    // Covers: behavior/cache.md#42
     #[test]
     fn cch_2_4c_the_versions_are_whole_pairs_sorted_by_table_each_once() {
         let versions: DataVersions = [

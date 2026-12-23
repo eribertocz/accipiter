@@ -174,6 +174,7 @@ mod tests {
         vec![(key.to_owned(), Problem::ValueNotAllowed)]
     }
 
+    // Covers: behavior/cache.md#25
     #[test]
     fn cch_1_7_without_the_section_or_with_enabled_false_there_is_no_cache() {
         let off = ON.replace("true", "false");
@@ -198,6 +199,7 @@ mod tests {
         assert_eq!(configuration.shared_key, None);
     }
 
+    // Covers: behavior/cache.md#39
     #[test]
     fn cch_11_1_the_size_of_an_entry_is_in_its_range_and_not_above_the_memory() {
         let with = |memory: u64, entry: i64| {

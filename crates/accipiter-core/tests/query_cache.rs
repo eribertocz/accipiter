@@ -267,6 +267,7 @@ fn rec_7_4_a_result_the_cache_no_longer_gives_is_executed_again() {
     assert!(!last_result(&harness).cache);
 }
 
+// Covers: behavior/cache.md#26
 #[test]
 fn cch_2_4a_a_hit_over_the_limits_of_who_asks_ends_as_its_execution_would() {
     let harness = Harness::versioned();
@@ -289,6 +290,7 @@ fn cch_2_4a_a_hit_over_the_limits_of_who_asks_ends_as_its_execution_would() {
     assert_eq!(harness.executor.executions(), 1);
 }
 
+// Covers: behavior/cache.md#26
 #[test]
 fn cch_2_4a_a_hit_asked_in_json_keeps_the_rows_of_its_format() {
     let harness = Harness::versioned();

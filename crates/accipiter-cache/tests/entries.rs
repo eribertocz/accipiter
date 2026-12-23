@@ -7,9 +7,9 @@ mod cache_support;
 use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
-use accipiter_cache::ReplicaCache;
+use accipiter_cache::{DEFAULT_MAX_ENTRY, ReplicaCache};
 use accipiter_ports::ResultCache;
-use arrow::array::RecordBatch;
+use arrow::array::{ArrayRef, RecordBatch, StringArray};
 use cache_support::{MIB, at, batch, cache, clock, facts, key, key_of, store, versions};
 
 /// The batches of `found`.
@@ -124,6 +124,7 @@ fn cch_2_2_a_gathering_that_does_not_end_stores_nothing() {
     assert_eq!(cache.bytes(), 0);
 }
 
+// Covers: behavior/cache.md#10
 #[test]
 fn cch_2_3_a_result_over_the_maximum_per_entry_is_dropped_whole() {
     let cache = cache(MIB, 64 * MIB);
@@ -134,6 +135,23 @@ fn cch_2_3_a_result_over_the_maximum_per_entry_is_dropped_whole() {
     assert!(gathering.add(&batch(0, 1), 8).is_none());
     assert!(gathering.finish(facts(40_001)).is_none());
     assert!(cache.held(&key("k")).is_none());
+}
+
+// Covers: behavior/request-path.md#18b
+#[test]
+fn cch_2_3_a_result_of_65_mib_is_neither_stored_nor_shared_by_default() {
+    let text = |mebibytes: usize| {
+        let text = StringArray::from_iter_values(["x".repeat(mebibytes << 20)]);
+        RecordBatch::try_from_iter([("text", Arc::new(text) as ArrayRef)]).unwrap()
+    };
+    let stored = cache(DEFAULT_MAX_ENTRY.bytes(), 256 * MIB);
+    let shared = ReplicaCache::off(clock());
+    for cache in [&stored, &shared] {
+        assert!(store(cache, &key("63"), versions(&[]), &[text(63)]).is_some());
+        assert!(store(cache, &key("65"), versions(&[]), &[text(65)]).is_none());
+        assert!(cache.held(&key("65")).is_none());
+    }
+    assert_eq!((shared.entries(), shared.bytes()), (0, 0));
 }
 
 #[test]

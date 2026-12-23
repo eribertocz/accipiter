@@ -42,6 +42,7 @@ fn cch_3_1_cch_5_2_a_full_cache_evicts_the_least_recently_used() {
     assert_eq!(present(&cache, &["a", "b", "c", "d"]), ["a", "c", "d"]);
 }
 
+// Covers: behavior/cache.md#19
 #[test]
 fn cch_5_2_versions_no_longer_kept_leave_first() {
     let clock = clock();
@@ -75,6 +76,7 @@ fn cch_5_2_the_publication_offered_is_kept_after_its_window() {
     );
 }
 
+// Covers: behavior/cache.md#5
 #[test]
 fn cch_1_5_an_entry_does_not_expire_by_time() {
     let clock = clock();
