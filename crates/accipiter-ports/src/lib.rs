@@ -106,7 +106,7 @@ pub use private_directory::{DirectoryNotPrivate, PrivateDirectoryCheck};
 pub use publication::{
     AdoptedPublication, AdoptedPublications, AdoptionEntry, AdoptionLookupError, CatalogDocuments,
     ListedPublication, ManifestId, PersonalColumns, PinKind, PublicationManifest, PublicationState,
-    PublishedCatalog, PublishedTable, TableHealth, TablePin, TableVersion,
+    PublishedCatalog, PublishedTable, TableHealth, TablePin, TableVersion, fresh_seconds,
 };
 pub use randomness::{Randomness, RandomnessError, SeededRandomness, SystemRandomness};
 pub use readiness::ReadinessProbe;
