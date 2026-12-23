@@ -126,6 +126,7 @@ clock_tolerance_seconds = 60
 max_token_lifetime_seconds = 3600
 require_at_jwt = false
 scope_claim = "scope"
+scopes_in_both_claims = false            # true: only what is in `scope` and in `scope_claim` (IDN-6.2a)
 roles_claim = "realm_access.roles"
 roles_allow = ["zone_analyst", "management", "auditor"]
 machine_clients = ["weekly-report"]

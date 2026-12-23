@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The read-only door for AI agents (Nucifraga and others), over the Model Context Protocol
+The read-only door for AI agents of other makers (Nucifraga uses the API door), over the Model Context Protocol
 2026-07-28: transport, results, protection against hidden instructions in data, errors, and long
 queries. The list of tools is in `mcp-tools.md`.
 
