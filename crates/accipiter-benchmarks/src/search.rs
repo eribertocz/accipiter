@@ -17,11 +17,15 @@ use crate::shape::Shape;
 /// A text a person writes, with a typo.
 pub const TYPICAL: &str = "consolidated revenu";
 
-/// A synonym of every element, of 19 characters: the most a searched word can have when there are ten.
+/// A synonym of every element, of 19 characters: the most that each of ten searched words can
+/// have. A character that the normalization makes longer adds no work, because the cost is that of
+/// the characters of the catalog read.
 const REPEATED: &str = "aaaaaaaaaaaaaaaaaaa";
-/// The words of the description of each element. No two elements share one, so that
+/// The words of the description of each element, but its last. No two elements share one, so that
 /// nothing is saved by sharing it: real descriptions repeat their words.
 const DESCRIPTION_WORDS: usize = 14;
+/// The last word of every description: its accent makes the whole text be normalized (DIS-4.2a).
+const ACCENTED: &str = "período";
 
 /// The catalog searched, as a user who sees the whole model has it.
 pub struct Searched {
@@ -127,6 +131,7 @@ fn described(number: usize, name: &str, reference: &str, members: Value) -> Valu
     let first = number * DESCRIPTION_WORDS;
     let numbers = first..first + DESCRIPTION_WORDS;
     let words = numbers.map(|number| format!("aaaaaaaaaaaaaa{number:05}"));
+    let words = words.chain([ACCENTED.to_owned()]);
     let mut element = json!({
         "label": "Consolidated revenue of the period",
         "description": words.collect::<Vec<_>>().join(" "),

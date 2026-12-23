@@ -4,6 +4,8 @@
 use Place::{AiContext, Description, Name, Synonym};
 use accipiter_contracts::discover::{DiscoverRejection, ElementKind, Place};
 use accipiter_ports::SearchedValue as _;
+use unicode_normalization::UnicodeNormalization as _;
+use unicode_normalization::char::is_combining_mark;
 
 use super::folding::{folded, words};
 use super::matching::{Class, Classes};
@@ -72,6 +74,67 @@ fn dis_4_2a_case_is_ignored_in_every_script() {
     ] {
         assert_eq!(class(searched, word), Some(Class::Equal), "{searched}");
     }
+}
+
+// Covers: behavior/discover/search.md#24
+#[test]
+fn dis_4_2a_accents_and_compatible_forms_are_ignored() {
+    for (searched, word) in [
+        ("strasse", "Straße"),
+        ("ΣΑΣ", "σας"),
+        ("facturacion", "Facturación"),
+        ("Facturación", "FACTURACION"),
+        ("FI", "ﬁ"),
+        // The same letters, written whole and as a letter and its marks.
+        ("potosí", "potosi\u{301}"),
+        ("NANDU", "ñandú"),
+        ("istanbul", "İstanbul"),
+        ("ΑΙ", "άΐ"),
+        ("2", "²"),
+        ("한국", "\u{1112}\u{1161}\u{11ab}\u{1100}\u{116e}\u{11a8}"),
+    ] {
+        assert_eq!(class(searched, word), Some(Class::Equal), "{searched}");
+    }
+}
+
+#[test]
+fn dis_4_2a_two_combining_marks_are_ignored_in_either_order() {
+    let forms = [
+        "a\u{323}\u{308}b",
+        "a\u{308}\u{323}b",
+        "ạ\u{308}b",
+        "ä\u{323}b",
+        "ab",
+    ];
+    for form in forms {
+        assert_eq!(folded(form), "ab", "{form}");
+    }
+}
+
+/// The definition of the rule, over every character before and after a mark, a letter and a digit.
+#[test]
+fn dis_4_2a_every_character_is_folded_as_the_definition_says() {
+    let defined = |text: &str| -> String {
+        text.nfkd()
+            .filter(|character| !is_combining_mark(*character))
+            .flat_map(char::to_uppercase)
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    for character in '\0'..=char::MAX {
+        let text = format!("a{character}\u{323}\u{301}{character}1");
+        assert_eq!(folded(&text), defined(&text), "{character:?}");
+    }
+}
+
+// Covers: behavior/discover/search.md#8
+#[test]
+fn dis_4_2b_a_label_with_an_accent_comes_before_a_description() {
+    let elements = metrics(&[
+        ("A_ZONE", &[(Description, "Facturación por zona")]),
+        ("B_TOTAL", &[(Name, "Facturación")]),
+    ]);
+    assert_eq!(found(&elements, "facturacion"), ["B_TOTAL", "A_ZONE"]);
 }
 
 #[test]
@@ -168,6 +231,17 @@ fn dis_9_4b_a_value_matches_when_it_contains_the_text_spaces_included() {
     assert!(of("santa cruz").matches("Departamento de SANTA CRUZ"));
     assert!(!of("santa cruz").matches("Santa  Cruz"));
     assert!(!of("santa cruz ").matches("Santa Cruz"));
+}
+
+// Covers: behavior/discover/search.md#16
+#[test]
+fn dis_9_4b_a_value_matches_without_its_accents() {
+    let of = |searched| ValueText::new(searched, SearchLimits::default()).unwrap();
+    for value in ["Potosí", "Potosi\u{301}", "POTOSÍ", "Cerro de Potosí"] {
+        assert!(of("potosi").matches(value), "{value}");
+        assert!(of("potosí").matches(value), "{value}");
+    }
+    assert!(!of("potosi").matches("Potos"));
 }
 
 #[test]

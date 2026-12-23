@@ -221,8 +221,9 @@ HTTP/1.1, and refuses earlier versions (API-2.1).
 
 ### Fields searchable by value
 
-From 0.7.0 a user can search a value, such as `Cochabamba`, and learn which field holds it. No
-field is searchable by value until you declare it (DIS-9.1):
+From 0.7.0 a user can search a value, such as `Potosí`, and learn which field holds it. Case and
+accents are ignored: `potosi` finds it too (DIS-9.4b). No field is searchable by value until you
+declare it (DIS-9.1):
 
 ```toml
 [discover]
