@@ -19,6 +19,10 @@ pub struct Behavior {
     pub begins_after: Duration,
     /// It takes this long to give the content.
     pub ends_after: Duration,
+    /// What it states of the size of an object that is not its size.
+    pub misstated: i64,
+    /// It has no room for another object.
+    pub full: bool,
 }
 
 /// The content of each object and when it was written, by name.
@@ -141,9 +145,12 @@ impl SharedStore for MemoryStore {
         Box::pin(async {
             self.opened.fetch_add(1, Ordering::SeqCst);
             let wait = self.answer().await?;
+            let misstated = self.behavior.lock().unwrap().misstated;
             let bytes = self.get(key.as_str());
             Ok(bytes.map(|bytes| OpenedObject {
-                size: u64::try_from(bytes.len()).unwrap(),
+                size: u64::try_from(bytes.len())
+                    .unwrap()
+                    .saturating_add_signed(misstated),
                 content: Box::new(Content {
                     bytes: Arc::new(bytes),
                     given: 0,
@@ -161,6 +168,9 @@ impl SharedStore for MemoryStore {
         Box::pin(async {
             self.created.fetch_add(1, Ordering::SeqCst);
             self.answer().await?;
+            if self.behavior.lock().unwrap().full {
+                return Err(StoreError::Full);
+            }
             if self.get(key.as_str()).is_some() {
                 return Ok(false);
             }

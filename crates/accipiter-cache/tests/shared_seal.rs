@@ -6,6 +6,8 @@ mod cache_support;
 
 use std::sync::LazyLock;
 
+use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
+use cache_support::key;
 use cache_support::shared::{Installation, found, run, settle};
 use proptest::prelude::*;
 
@@ -55,6 +57,64 @@ fn damage() -> impl Strategy<Value = Damage> {
         (at(), any::<u8>()).prop_map(|(at, byte)| Damage::Insert(at, byte)),
         prop::collection::vec(any::<u8>(), 1..100).prop_map(Damage::Lengthen),
     ]
+}
+
+/// `object` of the entry `abc`, opened as CCH-4.1 to CCH-4.2a state, with `from` replaced by `to`,
+/// of the same length, and sealed again.
+fn resealed(object: &[u8], from: &str, to: &str) -> Vec<u8> {
+    let place = key("abc").partition;
+    let place = format!(
+        r#"{{"dialect":"{}","engine_version":"{}","format":1,"key":"abc"}}"#,
+        place.dialect, place.engine_version
+    );
+    let cipher = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, &[1; 32]).unwrap());
+    let (header, sealed) = object.split_at(29);
+    let nonce = |bytes: &[u8]| Nonce::try_assume_unique_for_key(bytes).unwrap();
+    let mut clear = sealed.to_vec();
+    let opened = cipher.open_in_place(nonce(&header[17..]), Aad::from(&place), &mut clear);
+    let mut clear = opened.unwrap().to_vec();
+    let at = clear
+        .windows(from.len())
+        .position(|text| text == from.as_bytes());
+    clear[at.unwrap()..][..to.len()].copy_from_slice(to.as_bytes());
+    let fresh = [9; 12];
+    cipher
+        .seal_in_place_append_tag(nonce(&fresh), Aad::from(&place), &mut clear)
+        .unwrap();
+    [&header[..17], &fresh, &clear].concat()
+}
+
+#[test]
+fn cch_4_2a_an_entry_of_a_mark_this_replica_does_not_know_is_a_miss_and_stays() {
+    let (name, whole) = &*ENTRY;
+    run(async {
+        let installation = Installation::new();
+        installation
+            .store
+            .put(name, resealed(whole, r#""mark":0"#, r#""mark":0"#));
+        assert!(found(&installation.replica(), "abc").await.is_some());
+        installation
+            .store
+            .put(name, resealed(whole, r#""mark":0"#, r#""mark":3"#));
+        assert_eq!(found(&installation.replica(), "abc").await, None);
+        settle().await;
+        assert_eq!(installation.corrupt.told(), 0);
+        assert_eq!(installation.only_name(), *name);
+    });
+}
+
+#[test]
+fn cch_4_3_an_entry_whose_metadata_does_not_describe_its_rows_does_not_verify() {
+    let (name, whole) = &*ENTRY;
+    run(async {
+        for (from, to) in [(r#""rows":"#, r#""rows";"#), (r#""table":"#, r#""tablo":"#)] {
+            let installation = Installation::new();
+            installation.store.put(name, resealed(whole, from, to));
+            assert_eq!(found(&installation.replica(), "abc").await, None, "{to}");
+            settle().await;
+            assert_eq!(installation.corrupt.told(), 1);
+        }
+    });
 }
 
 proptest! {

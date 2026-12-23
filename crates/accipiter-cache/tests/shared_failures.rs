@@ -24,6 +24,8 @@ const DOWN: Behavior = Behavior {
     down: true,
     begins_after: Duration::ZERO,
     ends_after: Duration::ZERO,
+    misstated: 0,
+    full: false,
 };
 
 /// A store that takes one second to answer.
@@ -31,6 +33,8 @@ const SLOW: Behavior = Behavior {
     down: false,
     begins_after: Duration::from_secs(1),
     ends_after: Duration::ZERO,
+    misstated: 0,
+    full: false,
 };
 
 const FAILURES: &str = "accipiter_cache_shared_failures_total";
@@ -281,5 +285,70 @@ fn cch_3_5_64_requests_at_once_get_the_answers_of_one_at_a_time() {
             assert_eq!(answer.as_ref(), Some(&stored[number]));
         }
         assert_eq!(installation.store.opened.load(Ordering::SeqCst), 8);
+    });
+}
+
+#[test]
+fn cch_3_5_a_content_of_another_size_than_stated_is_a_failure_and_not_a_corrupt_entry() {
+    run(async {
+        let installation = Installation::new();
+        installation.stored("abc", 10).await;
+        for misstated in [-1, 1] {
+            installation.store.behave(Behavior {
+                misstated,
+                ..Behavior::default()
+            });
+            let replica = installation.replica();
+            assert_eq!(found(&replica, "abc").await, None, "{misstated}");
+            settle().await;
+            assert_eq!((replica.bytes(), installation.corrupt.told()), (0, 0));
+            assert_eq!(installation.store.names().len(), 1);
+        }
+    });
+}
+
+#[test]
+fn cch_3_4_a_write_that_cannot_be_made_is_counted_and_the_result_stays_in_memory() {
+    run(async {
+        let events = Events::default();
+        let _guard = tracing::subscriber::set_default(events.clone());
+        let installation = Installation::new();
+        let mute = Replica {
+            without_randomness: true,
+            ..Replica::default()
+        };
+        installation.store.behave(Behavior {
+            full: true,
+            ..Behavior::default()
+        });
+        for replica in [Replica::default(), mute] {
+            let replica = installation.replica_of(replica);
+            store(&replica, &key("abc"), versions(&[]), &[batch(0, 5)]).unwrap();
+            settle().await;
+            assert!(found(&replica, "abc").await.is_some());
+            assert!(tier(&replica).is_available());
+        }
+        assert_eq!(installation.store.names(), Vec::<String>::new());
+        let discarded = "accipiter_cache_discarded_total";
+        assert_eq!(events.sum(discarded, Some("shared"), Some("no_room")), 1);
+        assert_eq!(installation.store.created.load(Ordering::SeqCst), 1);
+    });
+}
+
+#[test]
+fn cch_4_3_a_corrupt_entry_that_cannot_be_removed_gives_no_data_either() {
+    run(async {
+        let installation = Installation::new();
+        installation.stored("abc", 10).await;
+        let name = installation.only_name();
+        let mut object = installation.store.get(&name).unwrap();
+        object[40] ^= 1;
+        installation.store.put(&name, object);
+        installation.store.refuse_removals(true);
+        for told in 1..=2 {
+            assert_eq!(found(&installation.replica(), "abc").await, None);
+            settle().await;
+            assert_eq!(installation.corrupt.told(), told);
+        }
     });
 }

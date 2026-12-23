@@ -8,7 +8,8 @@ use accipiter_cache::{
     CacheKey, CacheSizes, ReplicaCache, SharedParts, SharedSettings, SharedTier,
 };
 use accipiter_ports::{
-    ByteSize, CacheMonitor, PortFuture, ResultCache, SeededRandomness, TestClock,
+    ByteSize, CacheMonitor, PortFuture, Randomness, RandomnessError, ResultCache, SeededRandomness,
+    TestClock,
 };
 use arrow::array::RecordBatch;
 
@@ -42,6 +43,17 @@ pub struct Replica {
     pub max_memory: u64,
     pub max_bytes: u64,
     pub max_entries: u64,
+    /// Whether its source of random bytes gives none.
+    pub without_randomness: bool,
+}
+
+/// A source that gives no random bytes.
+struct NoRandomness;
+
+impl Randomness for NoRandomness {
+    fn fill(&self, _buffer: &mut [u8]) -> Result<(), RandomnessError> {
+        Err(RandomnessError)
+    }
 }
 
 impl Default for Replica {
@@ -52,6 +64,7 @@ impl Default for Replica {
             max_memory: 64 * MIB,
             max_bytes: 1 << 30,
             max_entries: 100_000,
+            without_randomness: false,
         }
     }
 }
@@ -94,11 +107,16 @@ impl Installation {
             read_timeout: Duration::from_secs(2),
         };
         let number = self.replicas.fetch_add(1, Ordering::SeqCst);
+        let randomness: Arc<dyn Randomness> = if replica.without_randomness {
+            Arc::new(NoRandomness)
+        } else {
+            Arc::new(SeededRandomness::new(number))
+        };
         let parts = SharedParts {
             store: Arc::clone(&self.store) as _,
             key: CacheKey::new(&[replica.encryption; 32]).unwrap(),
             clock: Arc::clone(&self.clock) as _,
-            randomness: Arc::new(SeededRandomness::new(number)),
+            randomness,
             monitor: Arc::clone(&self.corrupt) as _,
             engine_versions: vec![key("k").partition.engine_version],
         };
