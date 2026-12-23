@@ -157,7 +157,7 @@ fn con_1_2_the_lists_hold_only_the_contracts_written_for_0_7_0() {
         let entry = |contract: &&str| ((*contract).to_owned(), (0, 7, 0));
         contracts.iter().map(entry).collect()
     };
-    let not_served = expected(&["accipiter.capabilities", "accipiter.catalog"]);
+    let not_served = expected(&["accipiter.capabilities"]);
     assert_eq!(ahead.not_served, not_served);
     assert_eq!(ahead.one_minor_ahead, expected(&["accipiter.result"]));
     let schema = read_json("schemas/result.schema.json");
