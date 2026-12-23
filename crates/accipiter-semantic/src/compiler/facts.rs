@@ -13,18 +13,21 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::elements::{Element, elements};
+use crate::inputs::LoadedModel;
 
-/// The facts of `plan`, compiled from `question` on `handle` for the security context `context`.
+/// The facts of `plan`, compiled from `question` on `handle`, which is `model` with
+/// its catalog state, for the security context `context`.
 pub(super) fn plan_facts(
     plan: &CompiledPlanDocument,
     question: &RequestForm,
+    model: &LoadedModel,
     handle: &Handle,
     context: &[u8],
 ) -> Result<PlanFacts, CompileFailure> {
     let DescribeResult::Description(described) = describe(handle, context) else {
         return Err(CompileFailure::Internal);
     };
-    let elements = elements(plan, question, handle, &described)?;
+    let elements = elements(plan, question, model, &described)?;
     let mut metrics = Vec::new();
     let mut dimensions = Vec::new();
     let mut result_schema = Vec::new();
