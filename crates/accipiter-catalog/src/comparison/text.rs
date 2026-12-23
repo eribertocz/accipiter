@@ -39,14 +39,7 @@ pub enum SearchTextRefused {
 
 /// The text of a search of the catalog: its different words, in the order of their code points.
 #[derive(Clone, PartialEq, Eq)]
-pub struct SearchText(Vec<SearchedWord>);
-
-/// One word searched.
-#[derive(Clone, PartialEq, Eq)]
-pub(super) struct SearchedWord {
-    pub(super) text: String,
-    pub(super) characters: Vec<char>,
-}
+pub struct SearchText(Vec<String>);
 
 impl SearchText {
     /// The words of `text`, within `limits`.
@@ -60,15 +53,11 @@ impl SearchText {
         if different.is_empty() {
             return Err(SearchTextRefused::TooFewCharacters);
         }
-        let searched = different.into_iter().map(|word| SearchedWord {
-            text: word.to_owned(),
-            characters: word.chars().collect(),
-        });
-        Ok(Self(searched.collect()))
+        Ok(Self(different.into_iter().map(str::to_owned).collect()))
     }
 
     /// The words.
-    pub(super) fn words(&self) -> &[SearchedWord] {
+    pub(super) fn words(&self) -> &[String] {
         &self.0
     }
 }

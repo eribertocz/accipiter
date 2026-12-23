@@ -3,7 +3,7 @@
 
 use super::element::Place::{AiContext, Description, Name, Synonym};
 use super::folding::{folded, words};
-use super::matching::{Class, match_of};
+use super::matching::{Class, Classes};
 use super::*;
 use crate::UsageTable;
 
@@ -11,23 +11,30 @@ fn text(searched: &str) -> SearchText {
     SearchText::new(searched, SearchLimits::default()).unwrap()
 }
 
-fn metric(reference: &str, texts: &[(Place, &str)]) -> SearchedElement {
-    SearchedElement::new(ElementKind::Metric, reference, texts.iter().copied())
+/// A catalog of metrics, each a reference with its texts.
+fn metrics(metrics: &[(&str, &[(Place, &str)])]) -> SearchedCatalog {
+    let mut catalog = SearchedCatalog::default();
+    for (reference, texts) in metrics {
+        catalog.add(ElementKind::Metric, reference, texts.iter().copied());
+    }
+    catalog
 }
 
-/// The references that `searched` finds in `elements`, in their order.
-fn found<'a>(elements: &'a [SearchedElement], searched: &str) -> Vec<&'a str> {
-    let answer = search(elements, &text(searched), &UsageTable::default());
+/// The references that `searched` finds in `catalog`, in their order.
+fn found<'a>(catalog: &'a SearchedCatalog, searched: &str) -> Vec<&'a str> {
+    let answer = search(catalog, &text(searched), &UsageTable::default());
     let matches = answer.matches.iter();
+    let element = |found: &Match| &catalog.elements()[found.element];
     matches
-        .map(|found| elements[found.element].reference())
+        .map(|found| element(found).reference.as_str())
         .collect()
 }
 
 /// The class in which `searched` matches the only word `word`.
 fn class(searched: &str, word: &str) -> Option<Class> {
-    let element = metric(word, &[]);
-    let found = match_of(&element, &text(searched), &mut 0)?;
+    let catalog = metrics(&[(word, &[])]);
+    let classes = Classes::of(&text(searched), &catalog);
+    let found = classes.match_of(&catalog.elements()[0], &mut 0)?;
     assert_eq!(found.0.len(), 1);
     Some(found.0[0].0)
 }
@@ -35,7 +42,7 @@ fn class(searched: &str, word: &str) -> Option<Class> {
 // Covers: behavior/discover/search.md#1
 #[test]
 fn dis_4_2_a_typo_is_tolerated() {
-    let elements = [metric("COLLECTION", &[]), metric("ENERGY", &[])];
+    let elements = metrics(&[("COLLECTION", &[]), ("ENERGY", &[])]);
     assert_eq!(found(&elements, "colection"), ["COLLECTION"]);
 }
 
@@ -82,10 +89,10 @@ fn dis_4_2a_a_text_without_words_is_refused() {
 
 #[test]
 fn dis_4_2b_every_word_must_match_and_the_worst_one_decides_the_place() {
-    let elements = [
-        metric("A", &[(Name, "energy"), (Description, "sold by zone")]),
-        metric("B", &[(Name, "energy")]),
-    ];
+    let elements = metrics(&[
+        ("A", &[(Name, "energy"), (Description, "sold by zone")]),
+        ("B", &[(Name, "energy")]),
+    ]);
     let answer = search(&elements, &text("zone energy"), &UsageTable::default());
     let expected = Match {
         element: 0,
@@ -96,47 +103,45 @@ fn dis_4_2b_every_word_must_match_and_the_worst_one_decides_the_place() {
 
 #[test]
 fn dis_4_2b_the_class_comes_before_the_place_and_the_worst_word_first() {
-    let elements = [
-        metric("START_NAME", &[(Name, "energyx zone")]),
-        metric("EQUAL_AI", &[(AiContext, "energy zone")]),
-        metric("EQUAL_SYNONYM", &[(Synonym, "energy zone")]),
-        metric("ONE_AI", &[(AiContext, "energy"), (Name, "zone")]),
-        metric(
+    let elements = metrics(&[
+        ("START_NAME", &[(Name, "energyx zone")]),
+        ("EQUAL_AI", &[(AiContext, "energy zone")]),
+        ("EQUAL_SYNONYM", &[(Synonym, "energy zone")]),
+        ("ONE_AI", &[(AiContext, "energy"), (Name, "zone")]),
+        (
             "BOTH",
             &[(AiContext, "energy"), (Description, "energy, zone")],
         ),
-    ];
+    ]);
     let expected = ["EQUAL_SYNONYM", "BOTH", "ONE_AI", "EQUAL_AI", "START_NAME"];
     assert_eq!(found(&elements, "energy zone"), expected);
 }
 
 #[test]
 fn dis_4_3_equal_matches_go_by_reference_and_then_by_kind_whatever_the_order_given() {
-    let of = |kind, reference: &str| SearchedElement::new(kind, reference, [(Name, "energy")]);
-    let mut elements = vec![
-        of(ElementKind::Metric, "SALES"),
-        of(ElementKind::Field, "SALES.KWH"),
-        of(ElementKind::Dataset, "SALES"),
-        of(ElementKind::Metric, "COST"),
+    let mut elements = [
+        (ElementKind::Metric, "SALES"),
+        (ElementKind::Field, "SALES.KWH"),
+        (ElementKind::Dataset, "SALES"),
+        (ElementKind::Metric, "COST"),
     ];
-    let order = |elements: &[SearchedElement]| {
-        let answer = search(elements, &text("energy"), &UsageTable::default());
-        let kinds = answer.matches.iter().map(|found| {
-            let element = &elements[found.element];
-            (element.reference().to_owned(), element.kind())
-        });
-        kinds.collect::<Vec<_>>()
-    };
     let expected = [
-        ("COST", ElementKind::Metric),
-        ("SALES", ElementKind::Dataset),
-        ("SALES", ElementKind::Metric),
-        ("SALES.KWH", ElementKind::Field),
-    ]
-    .map(|(reference, kind)| (reference.to_owned(), kind));
-    assert_eq!(order(&elements), expected);
-    elements.reverse();
-    assert_eq!(order(&elements), expected);
+        (ElementKind::Metric, "COST"),
+        (ElementKind::Dataset, "SALES"),
+        (ElementKind::Metric, "SALES"),
+        (ElementKind::Field, "SALES.KWH"),
+    ];
+    for _ in 0..elements.len() {
+        elements.rotate_left(1);
+        let mut catalog = SearchedCatalog::default();
+        for (kind, reference) in elements {
+            catalog.add(kind, reference, [(Name, "energy")]);
+        }
+        let answer = search(&catalog, &text("energy"), &UsageTable::default());
+        let matches = answer.matches.iter();
+        let order: Vec<_> = matches.map(|found| elements[found.element]).collect();
+        assert_eq!(order, expected);
+    }
 }
 
 // Covers: behavior/discover/search.md#18
@@ -177,17 +182,35 @@ fn dis_4_6_a_searched_text_is_not_in_its_debug_form() {
 }
 
 #[test]
-fn ops_7_2_the_comparisons_grow_linearly_with_the_model() {
+fn ops_7_2_the_work_grows_linearly_with_the_model() {
     // The text with the most words, each compared with every word of every element.
     let searched = text("qa qb qc qd qe qf qg qh qi qj");
-    let comparisons = |elements: usize| {
-        let described = [(Description, "qax qbx qcx qdx qex qfx qgx qhx qix qjx")];
-        let of = |number| metric(&format!("METRIC_{number:05}"), &described);
-        let elements: Vec<_> = (0..elements).map(of).collect();
-        search(&elements, &searched, &UsageTable::default()).comparisons
+    let steps = |elements: usize| {
+        let mut catalog = SearchedCatalog::default();
+        for number in 0..elements {
+            // No two elements share a word, so that nothing is saved by sharing it.
+            let own = |start| format!("q{start}{number:05}");
+            let description = ('a'..='j').map(own).collect::<Vec<_>>().join(" ");
+            let texts = [(Description, description.as_str())];
+            catalog.add(ElementKind::Metric, &format!("METRIC{number:05}"), texts);
+        }
+        search(&catalog, &searched, &UsageTable::default()).steps
     };
-    let hundred = comparisons(100);
-    assert_eq!(hundred, 100 * 10 * 12);
-    assert!(comparisons(1_000) <= hundred * 10);
-    assert!(comparisons(10_000) <= hundred * 100);
+    let hundred = steps(100);
+    assert_eq!(hundred, 2 * 100 * 10 * 11);
+    assert!(steps(1_000) <= hundred * 10);
+    assert!(steps(10_000) <= hundred * 100);
+}
+
+#[test]
+fn dis_4_2a_the_tolerance_depends_on_the_characters_of_the_searched_word() {
+    for (searched, word, expected) in [
+        ("zon", "zen", None),
+        ("zome", "zone", Some(Class::Typo)),
+        ("colecti", "collectio", None),
+        ("colectin", "collection", Some(Class::Typo)),
+        ("colectin", "collections", None),
+    ] {
+        assert_eq!(class(searched, word), expected, "{searched} {word}");
+    }
 }

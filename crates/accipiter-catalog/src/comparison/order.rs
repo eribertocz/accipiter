@@ -1,14 +1,14 @@
 //! The matches of a search and their order (DIS-4.3).
 
-use super::element::{ElementKind, Place, SearchedElement};
-use super::matching::{ElementMatch, match_of};
+use super::element::{ElementKind, Place, SearchedCatalog, SearchedElement};
+use super::matching::{Classes, ElementMatch};
 use super::text::SearchText;
 use crate::UsageTable;
 
 /// An element that matches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Match {
-    /// The position of the element among those searched.
+    /// The position of the element: how many were added to the catalog before it.
     pub element: usize,
     /// `matched_in`: the place of its worst word (DIS-4.5a).
     pub matched_in: Place,
@@ -19,50 +19,61 @@ pub struct Match {
 pub struct Found {
     /// The matches, in their order.
     pub matches: Vec<Match>,
-    /// The pairs of words compared: at most the words searched times those of the elements
-    /// (OPS-7.2).
-    pub comparisons: u64,
+    /// The work done: the pairs of words compared and the words of the elements looked at. It
+    /// is at most twice the words searched times those of the elements (OPS-7.2).
+    pub steps: u64,
 }
 
-/// The elements that match `text`: the best match first; at equal match, the more used
-/// according to `usage`; then by reference and by kind (DIS-4.3).
+/// An element that matches, with what orders it.
+struct Ranked<'a> {
+    element: &'a SearchedElement,
+    found: ElementMatch,
+    used: u64,
+    delivered: Match,
+}
+
+/// The elements of `catalog` that match `text`: the best match first; at equal match, the more
+/// used according to `usage`; then by reference and by kind (DIS-4.3).
 #[must_use]
-pub fn search(elements: &[SearchedElement], text: &SearchText, usage: &UsageTable) -> Found {
-    let mut comparisons = 0;
-    let mut matching: Vec<(&SearchedElement, ElementMatch, u64, Match)> = Vec::new();
-    for (position, element) in elements.iter().enumerate() {
-        let Some(found) = match_of(element, text, &mut comparisons) else {
+pub fn search(catalog: &SearchedCatalog, text: &SearchText, usage: &UsageTable) -> Found {
+    let classes = Classes::of(text, catalog);
+    let pairs = text.words().len() * catalog.words().len();
+    let mut steps = u64::try_from(pairs).unwrap_or(u64::MAX);
+    let mut ranked = Vec::new();
+    for (position, element) in catalog.elements().iter().enumerate() {
+        let Some(found) = classes.match_of(element, &mut steps) else {
             continue;
         };
         let Some((_, matched_in)) = found.0.first().copied() else {
             continue;
         };
-        let delivered = Match {
-            element: position,
-            matched_in,
-        };
-        matching.push((element, found, used(element, usage), delivered));
+        ranked.push(Ranked {
+            element,
+            found,
+            used: used(element, usage),
+            delivered: Match {
+                element: position,
+                matched_in,
+            },
+        });
     }
-    matching.sort_by(
-        |(one, found, uses, _), (other, other_found, other_uses, _)| {
-            found
-                .cmp(other_found)
-                .then_with(|| other_uses.cmp(uses))
-                .then_with(|| one.reference().cmp(other.reference()))
-                .then_with(|| one.kind().cmp(&other.kind()))
-        },
-    );
+    ranked.sort_by(|one, other| {
+        (one.found.cmp(&other.found))
+            .then_with(|| other.used.cmp(&one.used))
+            .then_with(|| one.element.reference.cmp(&other.element.reference))
+            .then_with(|| one.element.kind.cmp(&other.element.kind))
+    });
     Found {
-        matches: matching.into_iter().map(|(.., found)| found).collect(),
-        comparisons,
+        matches: ranked.into_iter().map(|ranked| ranked.delivered).collect(),
+        steps,
     }
 }
 
 /// How often `element` was asked for; a dataset counts zero (DIS-4.4a).
 fn used(element: &SearchedElement, usage: &UsageTable) -> u64 {
-    match element.kind() {
+    match element.kind {
         ElementKind::Dataset => 0,
-        ElementKind::Field => usage.field(element.reference()),
-        ElementKind::Metric => usage.metric(element.reference()),
+        ElementKind::Field => usage.field(&element.reference),
+        ElementKind::Metric => usage.metric(&element.reference),
     }
 }

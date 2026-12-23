@@ -17,7 +17,7 @@ mod usage;
 mod value_fields;
 
 pub use comparison::{
-    ElementKind, Found, Match, Place, SearchLimits, SearchText, SearchTextRefused, SearchedElement,
+    ElementKind, Found, Match, Place, SearchLimits, SearchText, SearchTextRefused, SearchedCatalog,
     ValueText, search,
 };
 pub use usage::{Usage, UsageTable};

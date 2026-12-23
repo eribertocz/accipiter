@@ -2,8 +2,10 @@
 //! insertion, deletion, substitution and transposition of two neighbours costs one, and no part
 //! of the text is changed twice.
 
-/// The largest distance at which a word of `characters` characters is a typo of another.
-const fn tolerated(characters: usize) -> usize {
+use std::str::Chars;
+
+/// The most changes that make a typo of a word of `characters` characters.
+pub(super) const fn tolerated(characters: usize) -> usize {
     match characters {
         0..=3 => 0,
         4..=7 => 1,
@@ -11,80 +13,93 @@ const fn tolerated(characters: usize) -> usize {
     }
 }
 
-/// Whether `word` is at a tolerated distance of the word `searched`, from which it differs.
-pub(super) fn is_typo(searched: &[char], word: &str) -> bool {
-    let limit = tolerated(searched.len());
-    // The length alone tells most words apart, and no distance is computed for them.
-    limit > 0
-        && word.chars().count().abs_diff(searched.len()) <= limit
-        && distance(searched, word) <= limit
-}
-
-/// The optimal string alignment distance between `one` and `other`.
-fn distance(one: &[char], other: &str) -> usize {
-    let mut before_previous: Vec<usize> = Vec::new();
-    let mut previous: Vec<usize> = (0..=one.len()).collect();
-    let mut last = None;
-    for (row, character) in other.chars().enumerate() {
-        let mut current = Vec::with_capacity(previous.len());
-        let mut left = row + 1;
-        current.push(left);
-        let above = previous.iter().zip(previous.iter().skip(1));
-        for (column, (expected, (diagonal, above))) in one.iter().zip(above).enumerate() {
-            let changed = diagonal + usize::from(*expected != character);
-            let mut cost = changed.min(above + 1).min(left + 1);
-            let neighbour = column.checked_sub(1).and_then(|before| one.get(before));
-            if neighbour == Some(&character)
-                && last == Some(*expected)
-                && let Some(swapped) = column
-                    .checked_sub(1)
-                    .and_then(|before| before_previous.get(before))
-            {
-                cost = cost.min(swapped + 1);
-            }
-            current.push(cost);
-            left = cost;
+/// Whether at most `changes` changes make `other` of `one`.
+///
+/// Up to the first difference nothing is gained by a change, so only there is each change
+/// tried. As the changes are at most two, the time is that of reading the words a few times.
+pub(super) fn within(mut one: Chars<'_>, mut other: Chars<'_>, changes: usize) -> bool {
+    loop {
+        let (from_one, from_other) = (one.clone(), other.clone());
+        let (first, second) = match (one.next(), other.next()) {
+            (None, None) => return true,
+            (Some(first), Some(second)) if first == second => continue,
+            differing => differing,
+        };
+        let Some(left) = changes.checked_sub(1) else {
+            return false;
+        };
+        if first.is_some() && within(one.clone(), from_other, left)
+            || second.is_some() && within(from_one, other.clone(), left)
+        {
+            return true;
         }
-        before_previous = std::mem::replace(&mut previous, current);
-        last = Some(character);
+        if first.is_none() || second.is_none() {
+            return false;
+        }
+        return within(one.clone(), other.clone(), left)
+            || one.next() == second && other.next() == first && within(one, other, left);
     }
-    previous.last().copied().unwrap_or_default()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn between(one: &str, other: &str) -> usize {
-        distance(&one.chars().collect::<Vec<_>>(), other)
+    /// The distance by its definition, over the whole table.
+    fn distance(one: &[char], other: &[char]) -> usize {
+        let mut table = vec![vec![0; other.len() + 1]; one.len() + 1];
+        for i in 0..=one.len() {
+            for j in 0..=other.len() {
+                table[i][j] = if i == 0 || j == 0 {
+                    i + j
+                } else {
+                    let changed = usize::from(one[i - 1] != other[j - 1]);
+                    let mut cost = (table[i - 1][j - 1] + changed)
+                        .min(table[i - 1][j] + 1)
+                        .min(table[i][j - 1] + 1);
+                    if i > 1 && j > 1 && one[i - 1] == other[j - 2] && one[i - 2] == other[j - 1] {
+                        cost = cost.min(table[i - 2][j - 2] + 1);
+                    }
+                    cost
+                };
+            }
+        }
+        table[one.len()][other.len()]
+    }
+
+    /// Every word of at most `length` characters of `abc`.
+    fn every_word(length: usize) -> Vec<String> {
+        let mut words = vec![String::new()];
+        let mut from = 0;
+        for _ in 0..length {
+            let longest = words[from..].to_vec();
+            from = words.len();
+            for word in longest {
+                words.extend(['a', 'b', 'c'].map(|letter| format!("{word}{letter}")));
+            }
+        }
+        words
     }
 
     #[test]
     fn dis_4_2a_the_distance_is_the_optimal_string_alignment_one() {
-        for (one, other, expected) in [
-            ("energy", "energy", 0),
-            ("enrgy", "energy", 1),
-            ("energgy", "energy", 1),
-            ("enerky", "energy", 1),
-            ("eenrg", "energy", 2),
-            ("enegry", "energy", 1),
-            // Optimal string alignment changes no part twice; the unrestricted distance is 2.
-            ("ca", "abc", 3),
-            ("колонки", "колнки", 1),
-        ] {
-            assert_eq!(between(one, other), expected, "{one} {other}");
-            assert_eq!(between(other, one), expected, "{other} {one}");
+        let words = every_word(5);
+        let characters: Vec<Vec<char>> = words.iter().map(|word| word.chars().collect()).collect();
+        for (one, of_one) in words.iter().zip(&characters) {
+            for (other, of_other) in words.iter().zip(&characters) {
+                let expected = distance(of_one, of_other);
+                for changes in 0..=2 {
+                    let within = within(one.chars(), other.chars(), changes);
+                    assert_eq!(within, expected <= changes, "{one} {other} {changes}");
+                }
+            }
         }
     }
 
     #[test]
-    fn dis_4_2a_the_tolerance_depends_on_the_characters_of_the_searched_word() {
-        let typo =
-            |searched: &str, word: &str| is_typo(&searched.chars().collect::<Vec<_>>(), word);
-        assert!(!typo("zon", "zone"), "3 characters");
-        assert!(typo("zome", "zone"), "4 characters");
-        assert!(!typo("colecti", "collectio"), "7 characters, distance 2");
-        assert!(typo("colectin", "collection"), "8 characters, distance 2");
-        assert!(!typo("colectin", "collections"), "distance 3");
+    fn dis_4_2a_no_part_of_a_word_is_changed_twice() {
+        // The unrestricted distance is 2: a swap, then a letter inside it.
+        assert!(!within("ca".chars(), "abc".chars(), 2));
+        assert!(within("ca".chars(), "abc".chars(), 3));
     }
 }

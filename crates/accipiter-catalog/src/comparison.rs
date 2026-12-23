@@ -11,7 +11,7 @@ mod order;
 mod text;
 mod typo;
 
-pub use element::{ElementKind, Place, SearchedElement};
+pub use element::{ElementKind, Place, SearchedCatalog};
 pub use order::{Found, Match, search};
 pub use text::{SearchLimits, SearchText, SearchTextRefused, ValueText};
 
