@@ -19,14 +19,16 @@
 mod discover_support;
 mod session_pin_support;
 
+#[path = "session_pin_support/publishing.rs"]
+mod publishing;
 #[path = "session_pin_support/summary.rs"]
 mod summary;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fs;
 use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use accipiter_audit::{AuditLog, MasterKey, Sealing};
@@ -37,13 +39,12 @@ use accipiter_contracts::documents::session::OpenSessionBody;
 use accipiter_contracts::stage_one::{RequestSizeLimit, check_request};
 use accipiter_core::interfaces::{CurrentPublication, SessionOperation, SessionReply};
 use accipiter_core::{AuditCaller, Components, DataComponents, QueryPath, RequestPath, ResultItem};
-use accipiter_executor_duckdb::fixtures::write_ducklake;
 use accipiter_executor_duckdb::{
     LaneResources, PoolDeclaration, PoolExecutor, Recycling, WorkerPool,
 };
 use accipiter_ports::{
-    Administrator, Clock, IssuerId, ManifestId, ModelRegistry, ModelVersions, ObjectKey,
-    ReadOnlyStore, StoreError, Subject, SystemClock, SystemRandomness,
+    Administrator, Clock, IssuerId, ManifestId, ModelRegistry, ModelVersions, Subject,
+    SystemClock, SystemRandomness,
 };
 use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner};
 use accipiter_semantic::{DurableModelRegistry, SecondApprover};
@@ -55,6 +56,7 @@ use accipiter_storage::OwnerDigestKey;
 use accipiter_storage::places::{Place, Places, WorkPlace};
 use accipiter_storage::receipts::DurableReceipts;
 use accipiter_storage::requests::DurableRequestStatuses;
+use publishing::{Inputs, Lake, MemoryCatalog, publish};
 use serde_json::{Value, json};
 use session_pin_support::{
     Compatible, Directories, Ignored, NoKeys, NoTokens, Zones, analyst, block_on, limits,
@@ -131,108 +133,6 @@ fn worker_program() -> Option<PathBuf> {
         .find(|candidate| candidate.is_file())
         .unwrap_or_else(|| PathBuf::from(&name));
     present(binary, "the accipiter-worker binary (build the workspace)")
-}
-
-/// The Mergus catalog of the test, in memory: what Mergus publishes, read only by Accipiter.
-#[derive(Clone, Default)]
-struct MemoryCatalog(Arc<Mutex<BTreeMap<String, Vec<u8>>>>);
-
-impl MemoryCatalog {
-    fn put(&self, key: &str, bytes: Vec<u8>) {
-        self.0.lock().unwrap().insert(key.to_owned(), bytes);
-    }
-}
-
-impl ReadOnlyStore for MemoryCatalog {
-    fn read(
-        &self,
-        key: &ObjectKey,
-    ) -> impl std::future::Future<Output = Result<Option<Vec<u8>>, StoreError>> + Send {
-        std::future::ready(Ok(self.0.lock().unwrap().get(key.as_str()).cloned()))
-    }
-}
-
-/// The `DuckLake` catalog of the test: its metadata file, its data and the directory of the
-/// embedded extension the fixture loads.
-struct Lake {
-    metadata: PathBuf,
-    data: PathBuf,
-    extensions: PathBuf,
-}
-
-impl Lake {
-    /// Commits `script` and returns the latest snapshot.
-    fn commit(&self, script: &str) -> u64 {
-        write_ducklake(&self.metadata, Some(&self.data), &self.extensions, script).unwrap()
-    }
-
-    fn location(&self) -> String {
-        format!("ducklake:{}", self.metadata.to_string_lossy())
-    }
-}
-
-/// The catalog state of the model with one version per relation, `snapshot`, named by its own
-/// `document_id` snapshot `state-<snapshot>`.
-fn catalog_state(model: &Path, snapshot: u64) -> Vec<u8> {
-    let mut state: Value =
-        serde_json::from_slice(&fs::read(model.join("catalog-state.json")).unwrap()).unwrap();
-    state["document_id"]["snapshot"] = json!(format!("state-{snapshot}"));
-    for relation in state["relations"].as_array_mut().unwrap() {
-        let relation = relation.as_object_mut().unwrap();
-        relation.remove("partitions");
-        relation.insert(
-            "version".to_owned(),
-            json!({"origin": DATA_SOURCE, "snapshot": snapshot.to_string()}),
-        );
-    }
-    serde_json::to_vec(&state).unwrap()
-}
-
-/// The manifest `id`, derived from the example `example`, over the two `DuckLake` tables of
-/// `lake` at `snapshot`, whose `data_token` is `snapshot`.
-fn manifest(example: &[u8], id: &str, lake: &Lake, snapshot: u64) -> Value {
-    let mut manifest: Value = serde_json::from_slice(example).unwrap();
-    let snapshot = snapshot.to_string();
-    let location = lake.location();
-    let table = |name: &str| {
-        json!({
-            "name": name, "physical": format!("shop.{name}"), "level": "A",
-            "engine": "ducklake", "location": location, "encrypted": false,
-            "data_version": snapshot, "data_token": snapshot, "live": false,
-            "freshness": {}, "pin": {"kind": "ducklake_snapshot", "snapshot_id": snapshot},
-            "quality": {"status": "passed", "passed": 0, "warned": 0, "failed": 0},
-            "health": {"status": "healthy"}
-        })
-    };
-    manifest["manifest_id"] = json!(id);
-    manifest["state_document_id"]["snapshot"] = json!(format!("state-{snapshot}"));
-    manifest["readable_until"] = json!("2999-12-31T00:00:00.000Z");
-    manifest["catalogs"] =
-        json!([{"engine": "ducklake", "location": location, "snapshot_id": snapshot}]);
-    manifest["tables"] = json!([table("orders"), table("customers")]);
-    manifest
-}
-
-/// Publishes, as Mergus would, the manifest `id` over `lake` at `snapshot`, with the catalog
-/// documents it names.
-fn publish(catalog: &MemoryCatalog, inputs: &Inputs, id: &str, lake: &Lake, snapshot: u64) {
-    let manifest = manifest(&inputs.example, id, lake, snapshot);
-    let schema = fs::read(inputs.model.join("catalog-schema.json")).unwrap();
-    catalog.put("ducklake%3Aprod/schema/42.json", schema);
-    catalog.put(
-        &format!("ducklake%3Aprod/state/state-{snapshot}.json"),
-        catalog_state(&inputs.model, snapshot),
-    );
-    catalog.put(
-        &format!("manifests/{id}.json"),
-        serde_json::to_vec(&manifest).unwrap(),
-    );
-}
-
-/// The upstream inputs of the test.
-struct Inputs {
-    model: PathBuf,
-    example: Vec<u8>,
 }
 
 /// The list of adoptions of the test, over its durable place and its catalog.

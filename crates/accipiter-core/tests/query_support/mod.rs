@@ -12,6 +12,7 @@ mod catalog;
 mod compiler;
 mod discover;
 mod doubles;
+mod executor;
 mod history;
 mod kept;
 mod pacing;
@@ -47,9 +48,10 @@ pub use cache::TestCache;
 pub use catalog::description;
 pub use discover::{EXPLANATION, TestDiscover, VALUES_MAX};
 pub use doubles::{
-    Behavior, KEY_SET, PLAN_DOCUMENT, TestAudit, TestCompiler, TestExecutor, TestKept, TestLimits,
-    TestModels, TestReceipts, TestStatuses, TestValidator,
+    KEY_SET, PLAN_DOCUMENT, TestAudit, TestCompiler, TestKept, TestLimits, TestModels,
+    TestReceipts, TestStatuses, TestValidator,
 };
+pub use executor::{Behavior, TestExecutor};
 pub use history::{Regenerated, TestAdoptions, TestHistory, TestVersions};
 pub use kept::{CHAIN, Kept, listed_pinned, pinned_model};
 pub use pacing::{Pace, TestProbe};
