@@ -20,12 +20,19 @@ use accipiter_ports::{
 use common::*;
 use serde_json::{Value, json};
 
-const ISSUER: &str = "https://login.test.example/realms/internal";
-const DISCOVERY: &str =
-    "https://login.test.example/realms/internal/.well-known/openid-configuration";
-const AUTHORIZATION_SERVER: &str =
-    "https://login.test.example/realms/internal/.well-known/oauth-authorization-server";
-const CERTS: &str = "https://login.test.example/realms/internal/certs";
+const ISSUER: &str = COMPANY;
+const DISCOVERY: &str = address(
+    "https://login.test.example/realms/internal/.well-known/openid-configuration",
+    "http://localhost:8445/realms/internal/.well-known/openid-configuration",
+);
+const AUTHORIZATION_SERVER: &str = address(
+    "https://login.test.example/realms/internal/.well-known/oauth-authorization-server",
+    "http://localhost:8445/realms/internal/.well-known/oauth-authorization-server",
+);
+const CERTS: &str = address(
+    "https://login.test.example/realms/internal/certs",
+    "http://localhost:8445/realms/internal/certs",
+);
 const DECLARED_CERTS: &str = "https://keys.test.example/partners/certs";
 
 const MINUTE: Duration = Duration::from_secs(60);
@@ -179,8 +186,7 @@ impl World {
         if partner_keys.starts_with("http://") {
             text = text.replacen("[identity]\n", "[identity]\ndev_issuer = true\n", 1);
         }
-        let settings =
-            accipiter_identity::IdentitySettings::check(raw(&text), Environment::Test).unwrap();
+        let settings = checked(raw(&text), Environment::Test).unwrap();
         let source = FetchedKeySource::new(
             &settings,
             Transport(Arc::clone(&issuer)),
@@ -195,7 +201,7 @@ impl World {
     }
 
     fn production() -> Self {
-        Self::new(DECLARED_CERTS, InstallationTransport::Https)
+        Self::new(DECLARED_CERTS, TRANSPORT)
     }
 
     fn validate(&self, token: &str) -> Result<(), IdentityRejection> {
@@ -268,7 +274,7 @@ fn idn_2_4_an_http_address_is_refused_outside_development_mode() {
     let keys = json!({"keys": [partner_signer().jwk("partner-1")]});
     let token = partner_token(&partner_signer(), "partner-1");
 
-    let production = World::new(insecure, InstallationTransport::Https);
+    let production = World::new(insecure, TRANSPORT);
     production.issuer.answer(insecure, ok(None, &keys));
     assert_eq!(
         production.validate(&token),

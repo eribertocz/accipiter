@@ -4,7 +4,7 @@
 
 mod common;
 
-use accipiter_identity::{GRANT_AUTHENTICATED_TO_ALL, IdentitySettings, JwtValidator};
+use accipiter_identity::{GRANT_AUTHENTICATED_TO_ALL, JwtValidator};
 use accipiter_ports::{
     AccessToken, DroppedScope, IdentityRejection, Scope, SecurityEvent, TokenValidator, UserType,
 };
@@ -131,10 +131,7 @@ fn idn_6_2_scopes_come_from_the_declared_claim() {
         "advertise = false\nscope_claim = \"scp\"",
         1,
     );
-    let validator = JwtValidator::new(
-        accipiter_identity::IdentitySettings::from_raw(raw(&text)).unwrap(),
-        keys(),
-    );
+    let validator = JwtValidator::new(settings_of(&text), keys());
     let token = AccessToken::new(partner_token(
         &json!({"scope": null, "scp": "accipiter:discover"}),
     ));
@@ -385,7 +382,7 @@ fn validate_marked(claims: &serde_json::Value) -> Result<UserType, IdentityRejec
                   machine_claim = \"preferred_username\"\n\
                   machine_claim_prefix = \"service-account-\"";
     let text = CONFIGURATION.replace("machine_clients = [\"weekly-report\"]", marker);
-    let settings = IdentitySettings::from_raw(raw(&text)).unwrap();
+    let settings = settings_of(&text);
     let token = AccessToken::new(company_token(&claims_with(claims)));
     JwtValidator::new(settings, keys())
         .validate(&token, None, at(NOW))

@@ -66,7 +66,7 @@ pub use development::{DevelopmentIssuer, DevelopmentKeySource};
 pub use explanation::Check;
 pub use fetching::{
     FetchLimits, FormPost, HttpsResponse, HttpsTransport, HyperTransport, HyperTransportError,
-    TransportFailure,
+    LoopbackTarget, TransportFailure, loopback_targets,
 };
 pub use installation_transport::InstallationTransport;
 pub use introspection::{ClientSecret, Introspection, Introspector, NoIntrospection};

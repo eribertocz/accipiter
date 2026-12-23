@@ -76,8 +76,8 @@ impl IdentitySettings {
         Self::check(raw, Environment::Production).map_err(|mut problems| problems.remove(0))
     }
 
-    /// Checks the `[identity]` section for `environment`, and builds the typed issuers. With
-    /// `dev_issuer = true` the test issuer of IDN-12.8 comes first among the issuers.
+    /// Checks the `[identity]` section for `environment` without the door it is served behind, so
+    /// never as plain HTTP on one computer: [`Self::check_with`] takes the transport.
     ///
     /// # Errors
     ///
@@ -86,20 +86,32 @@ impl IdentitySettings {
         raw: RawIdentitySection,
         environment: Environment,
     ) -> Result<Self, Vec<ConfigurationError>> {
+        let mode = InstallationTransport::read(&raw.resource, raw.dev_issuer, None);
+        Self::check_with(raw, environment, mode)
+    }
+
+    /// Checks the `[identity]` section for `environment` in an installation whose transport is
+    /// `mode`, and builds the typed issuers. In development mode the test issuer of IDN-12.8
+    /// comes first among the issuers.
+    ///
+    /// # Errors
+    ///
+    /// Every invalid key, in the order of the file; never an empty list.
+    pub fn check_with(
+        raw: RawIdentitySection,
+        environment: Environment,
+        mode: InstallationTransport,
+    ) -> Result<Self, Vec<ConfigurationError>> {
         let mut problems = Vec::new();
-        let mode = if raw.dev_issuer {
-            if environment == Environment::Production {
-                let problem = ConfigurationProblem::DevelopmentIssuerInProduction;
-                problems.push(ConfigurationError::new("identity.dev_issuer", problem));
-            }
-            InstallationTransport::Development
-        } else {
-            InstallationTransport::Https
-        };
+        let development = mode == InstallationTransport::Development;
+        if development && environment == Environment::Production {
+            let problem = ConfigurationProblem::DevelopmentIssuerInProduction;
+            problems.push(ConfigurationError::new("identity.dev_issuer", problem));
+        }
         let mut addresses = BTreeSet::new();
         let mut identifiers = BTreeSet::new();
         let mut issuers = Vec::with_capacity(raw.issuers.len() + 1);
-        if mode == InstallationTransport::Development {
+        if development {
             addresses.insert(development_issuer::ISSUER.to_owned());
             identifiers.insert(development_issuer::ID.to_owned());
             issuers.extend(development_issuer::settings(&raw.resource));

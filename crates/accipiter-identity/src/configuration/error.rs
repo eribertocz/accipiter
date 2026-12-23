@@ -26,9 +26,9 @@ pub enum ConfigurationProblem {
     MachineClientsNotAllowed,
     /// A function this version does not provide yet.
     NotAvailableInThisVersion,
-    /// An issuer address that does not use HTTPS outside development mode (IDN-2.4).
+    /// An issuer address without HTTPS that the installation does not permit (IDN-2.4).
     HttpsRequired,
-    /// `introspection.endpoint` does not use HTTPS outside development mode (IDN-9.5).
+    /// `introspection.endpoint` without HTTPS that the installation does not permit (IDN-9.5).
     IntrospectionHttpsRequired,
     /// `introspection.client_secret` is neither `secret:<name>` (ADM-2.2) nor the absolute
     /// path of a file (ADM-10.5).

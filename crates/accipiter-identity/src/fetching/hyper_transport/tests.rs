@@ -9,6 +9,8 @@ use rustls::pki_types::{PrivateKeyDer, ServerName, UnixTime};
 
 use super::*;
 
+mod one_computer;
+
 /// A fixture of `crates/accipiter-program/tests/fixtures/`, where the test certificates live.
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))

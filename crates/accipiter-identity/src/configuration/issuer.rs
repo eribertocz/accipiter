@@ -135,7 +135,7 @@ fn attributes(raw: BTreeMap<String, String>) -> AttributeMapping {
     )
 }
 
-/// The issuer addresses, which use HTTPS outside development mode (IDN-2.4).
+/// The issuer addresses, which the transport of the installation permits (IDN-2.4, IDN-2.4c).
 fn addresses(
     prefix: &str,
     raw: &RawIssuer,

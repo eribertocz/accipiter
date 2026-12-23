@@ -19,7 +19,7 @@ pub(crate) struct FetchedDocument {
 /// (`ACC_IDN_KEYS_UNAVAILABLE`, IDN-4.2) unless stored keys are still within their maximum.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FetchFailure {
-    /// The address does not use HTTPS outside development mode (IDN-2.4).
+    /// The transport of the installation does not permit the address (IDN-2.4, IDN-2.4c).
     InsecureAddress,
     /// The transport obtained no response.
     Transport(TransportFailure),

@@ -5,18 +5,21 @@
 mod common;
 
 use accipiter_contracts::base64;
-use accipiter_identity::{IdentitySettings, JwtValidator, StaticKeySource};
+use accipiter_identity::{JwtValidator, StaticKeySource};
 use accipiter_ports::{
     AccessToken, IdentityRejection, ProofContext, TokenScheme, TokenValidator, ValidatedIdentity,
 };
 use aws_lc_rs::digest::{SHA256, digest};
 use common::{
-    CONFIGURATION, NOW, Signer, at, claims_with, company_token, ed25519, es256, keys, raw,
-    validator,
+    CONFIGURATION, NOW, Signer, address, at, claims_with, company_token, ed25519, es256, keys,
+    settings_of, validator,
 };
 use serde_json::{Value, json};
 
-const URI: &str = "https://accipiter.test.example/v1/query";
+const URI: &str = address(
+    "https://accipiter.test.example/v1/query",
+    "http://localhost:8443/v1/query",
+);
 
 /// The company issuer requires `DPoP`.
 fn dpop_validator() -> JwtValidator<StaticKeySource> {
@@ -25,7 +28,7 @@ fn dpop_validator() -> JwtValidator<StaticKeySource> {
         "id = \"company\"\nsender_constraint = \"dpop\"\n",
         1,
     );
-    JwtValidator::new(IdentitySettings::from_raw(raw(&text)).unwrap(), keys())
+    JwtValidator::new(settings_of(&text), keys())
 }
 
 fn client() -> Signer {
@@ -233,7 +236,7 @@ fn idn_10_3_the_algorithm_must_be_in_the_list_of_the_issuer() {
         "id = \"company\"\nsender_constraint = \"dpop\"\nalgorithms = [\"EdDSA\"]\n",
         1,
     );
-    let validator = JwtValidator::new(IdentitySettings::from_raw(raw(&text)).unwrap(), keys());
+    let validator = JwtValidator::new(settings_of(&text), keys());
     let mut header = proof_header();
     header["alg"] = json!("ES256");
     header["jwk"] = embedded(es256());
@@ -299,7 +302,10 @@ fn idn_10_3_htm_is_the_method_of_the_request() {
 fn idn_10_3_htu_is_the_uri_of_the_request_without_query_and_fragment() {
     let token = bound_token();
     for htu in [
-        json!("https://accipiter.test.example/v1/models"),
+        json!(address(
+            "https://accipiter.test.example/v1/models",
+            "http://localhost:8443/v1/models"
+        )),
         json!("https://other.test.example/v1/query"),
         json!(null),
     ] {

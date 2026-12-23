@@ -19,6 +19,7 @@ use std::task::{Context, Poll};
 use accipiter_contracts::codes::StartupCode;
 use hyper::body::{Body, Bytes, Frame, Incoming, SizeHint};
 use hyper::header::{self, HeaderValue};
+use hyper::{Response, Uri};
 use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
 use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
@@ -26,9 +27,10 @@ use hyper_util::rt::TokioExecutor;
 use rustls::pki_types::CertificateDer;
 use rustls::{ClientConfig, RootCertStore};
 
+use super::loopback::{LoopbackTarget, Resolve, resolved_targets, system};
 use super::trust_bundle;
 use super::{FetchLimits, FormPost, HttpsResponse, HttpsTransport, TransportFailure};
-use crate::installation_transport::InstallationTransport;
+use crate::installation_transport::{InstallationTransport, is_plain_http};
 
 /// The content type of the introspection form (RFC 7662, section 2.1).
 const FORM_CONTENT_TYPE: &str = "application/x-www-form-urlencoded";
@@ -107,6 +109,7 @@ enum Outgoing<'a> {
 pub struct HyperTransport {
     connector: HttpsConnector<HttpConnector>,
     mode: InstallationTransport,
+    resolve: Resolve,
 }
 
 impl fmt::Debug for HyperTransport {
@@ -120,8 +123,9 @@ impl fmt::Debug for HyperTransport {
 
 impl HyperTransport {
     /// Builds the client with the certificate authorities of the platform and, with
-    /// `trust_bundle`, those of that file (IDN-2.4a). In development mode it also speaks plain
-    /// HTTP (IDN-2.4); every certificate check still applies to HTTPS.
+    /// `trust_bundle`, those of that file (IDN-2.4a). It speaks plain HTTP only to the addresses
+    /// `mode` permits (IDN-2.4), and with plain HTTP on one computer only to a loopback address
+    /// (IDN-2.4c); every certificate check still applies to HTTPS.
     ///
     /// # Errors
     ///
@@ -142,11 +146,14 @@ impl HyperTransport {
         let builder = HttpsConnectorBuilder::new().with_tls_config(configuration);
         let builder = match mode {
             InstallationTransport::Https => builder.https_only(),
-            InstallationTransport::Development => builder.https_or_http(),
+            InstallationTransport::OneComputer | InstallationTransport::Development => {
+                builder.https_or_http()
+            }
         };
         Ok(Self {
             connector: builder.enable_http1().build(),
             mode,
+            resolve: system,
         })
     }
 
@@ -161,11 +168,61 @@ impl HyperTransport {
             .enable_all()
             .build()
             .map_err(|_| TransportFailure::Connection)?;
-        let request = request(address, outgoing)?;
-        let exchange = exchange(self.connector.clone(), request, limits.maximum_body_bytes);
+        let exchange = self.exchange(address, outgoing, limits.maximum_body_bytes);
         runtime
             .block_on(async { tokio::time::timeout(limits.total_time, exchange).await })
             .map_err(|_| TransportFailure::TimedOut)?
+    }
+
+    /// Sends the request to the first destination of `address` that accepts the connection, and
+    /// reads the response.
+    async fn exchange(
+        &self,
+        address: &str,
+        outgoing: &Outgoing<'_>,
+        maximum_body_bytes: usize,
+    ) -> Result<HttpsResponse, TransportFailure> {
+        for destination in self.destinations(address).await? {
+            let request = request(&destination, outgoing)?;
+            let client = Client::builder(TokioExecutor::new())
+                .build::<_, RequestBody>(self.connector.clone());
+            match client.request(request).await {
+                Ok(response) => return received(response, maximum_body_bytes).await,
+                Err(failure) if failure.is_connect() => {}
+                Err(_) => return Err(TransportFailure::Connection),
+            }
+        }
+        Err(TransportFailure::Connection)
+    }
+
+    /// Where a request to `address` may connect: nowhere when the transport of the installation
+    /// does not permit the address (IDN-2.4), and only to loopback addresses when it is plain
+    /// HTTP on one computer (IDN-2.4c).
+    async fn destinations(&self, address: &str) -> Result<Vec<Destination>, TransportFailure> {
+        if !self.mode.permits(address) {
+            return Err(TransportFailure::Connection);
+        }
+        if self.mode == InstallationTransport::OneComputer && is_plain_http(address) {
+            let targets = resolved_targets(address, self.resolve).await;
+            return Ok(targets.into_iter().map(Destination::from).collect());
+        }
+        let uri = address.parse().map_err(|_| TransportFailure::Connection)?;
+        Ok(vec![Destination { uri, host: None }])
+    }
+}
+
+/// Where one request goes: its address, and its `Host` header when it differs from it.
+struct Destination {
+    uri: Uri,
+    host: Option<HeaderValue>,
+}
+
+impl From<LoopbackTarget> for Destination {
+    fn from(target: LoopbackTarget) -> Self {
+        Self {
+            uri: target.uri,
+            host: Some(target.host),
+        }
     }
 }
 
@@ -191,14 +248,14 @@ fn root_store(trust_bundle: Option<&Path>) -> Result<RootCertStore, HyperTranspo
     Ok(roots)
 }
 
-/// The request to `address`: a `GET` with no header of its own, or the `POST` of a form with
+/// The request to `destination`: a `GET` with no header of its own, or the `POST` of a form with
 /// its `Authorization` header, marked sensitive, and its content type.
 fn request(
-    address: &str,
+    destination: &Destination,
     outgoing: &Outgoing<'_>,
 ) -> Result<hyper::Request<RequestBody>, TransportFailure> {
-    let uri: hyper::Uri = address.parse().map_err(|_| TransportFailure::Connection)?;
-    let request = match outgoing {
+    let uri = destination.uri.clone();
+    let mut request = match outgoing {
         Outgoing::Get => hyper::Request::get(uri).body(RequestBody(None)),
         Outgoing::Post(form) => {
             let mut authorization = HeaderValue::from_str(form.authorization())
@@ -210,21 +267,19 @@ fn request(
                 .header(header::ACCEPT, JSON_CONTENT_TYPE)
                 .body(RequestBody(Some(Bytes::copy_from_slice(form.body()))))
         }
-    };
-    request.map_err(|_| TransportFailure::Connection)
+    }
+    .map_err(|_| TransportFailure::Connection)?;
+    if let Some(host) = &destination.host {
+        request.headers_mut().insert(header::HOST, host.clone());
+    }
+    Ok(request)
 }
 
-/// Sends `request` and reads the response.
-async fn exchange(
-    connector: HttpsConnector<HttpConnector>,
-    request: hyper::Request<RequestBody>,
+/// Reads `response`.
+async fn received(
+    response: Response<Incoming>,
     maximum_body_bytes: usize,
 ) -> Result<HttpsResponse, TransportFailure> {
-    let client = Client::builder(TokioExecutor::new()).build::<_, RequestBody>(connector);
-    let response = client
-        .request(request)
-        .await
-        .map_err(|_| TransportFailure::Connection)?;
     let status = response.status().as_u16();
     let cache_control = response
         .headers()
