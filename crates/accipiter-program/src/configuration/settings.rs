@@ -7,13 +7,15 @@ use std::path::PathBuf;
 
 use accipiter_door_api::ResourceMetadata;
 use accipiter_executor_duckdb::ExecutorSettings;
-use accipiter_identity::{Environment, IdentitySettings, RawIdentitySection};
+use accipiter_identity::{
+    Environment, IdentitySettings, InstallationTransport, RawIdentitySection,
+};
 use accipiter_limits::LaneLimits;
 use toml::{Table, Value};
 
 use super::audit_forward;
 use super::door::{DoorDeclaration, door, door_error};
-use super::form::{development_mode, table_at};
+use super::form::{development_mode, installation_transport, resource, table_at};
 use super::limits::lane_limits;
 use super::merged::Found;
 use super::mergus::{MergusSettings, endpoint, form_findings, mergus};
@@ -148,7 +150,7 @@ fn identity(table: &Table, found: &mut Vec<Found>) -> Option<IdentitySettings> {
         found.push(("identity".to_owned(), Problem::ValueNotAllowed));
         return None;
     };
-    match IdentitySettings::check(raw, environment(table)) {
+    match IdentitySettings::check_with(raw, environment(table), installation_transport(table)) {
         Ok(settings) => Some(settings),
         Err(problems) => {
             found.extend(
@@ -162,18 +164,13 @@ fn identity(table: &Table, found: &mut Vec<Found>) -> Option<IdentitySettings> {
 }
 
 /// The protected resource metadata, served by the advertised issuers (IDN-11.2). The resource
-/// is checked even when the identity settings are not valid.
+/// is an HTTPS address except with plain HTTP on one computer (API-2.2a), and is checked even when the identity settings are not valid.
 fn metadata(
     table: &Table,
     identity: Option<&IdentitySettings>,
     found: &mut Vec<Found>,
 ) -> Option<ResourceMetadata> {
-    let section = table_at(table, "identity");
-    let resource = section
-        .and_then(|section| section.get("resource"))
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    let name = section
+    let name = table_at(table, "identity")
         .and_then(|section| section.get("resource_name"))
         .and_then(Value::as_str);
     let servers: Vec<String> = identity
@@ -182,7 +179,11 @@ fn metadata(
         .filter(|issuer| issuer.advertise())
         .map(|issuer| issuer.issuer().to_owned())
         .collect();
-    ResourceMetadata::new(resource, &servers, name)
+    let document = match installation_transport(table) {
+        InstallationTransport::OneComputer => ResourceMetadata::on_one_computer,
+        InstallationTransport::Https | InstallationTransport::Development => ResourceMetadata::new,
+    };
+    document(resource(table), &servers, name)
         .map_err(|error| found.push(door_error(&error)))
         .ok()
 }

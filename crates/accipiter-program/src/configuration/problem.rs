@@ -35,6 +35,10 @@ pub enum Problem {
     NotYetAvailable,
     /// `doors.api.listen` is not a loopback address in development mode (IDN-12.4).
     LoopbackRequired,
+    /// The door does not listen on a loopback address with plain HTTP on one computer (API-2.2a).
+    PlainHttpLoopbackRequired,
+    /// `[doors.api.tls]` is present with plain HTTP on one computer (API-2.2a).
+    TlsWithPlainHttp,
     /// `telemetry.otlp_endpoint` is an HTTP address outside development mode (OPS-5.1).
     TelemetryHttpsRequired,
     /// `audit.forward.otlp_endpoint` is an HTTP address outside development mode (AUD-8.7).
@@ -63,10 +67,13 @@ impl Problem {
             Self::SecretReferenceNotAllowed => "secret reference not allowed".to_owned(),
             Self::DefinedInMoreThanOneFile => "defined in more than one file".to_owned(),
             Self::Required => "required".to_owned(),
-            Self::ValueNotAllowed => "value not allowed".to_owned(),
+            Self::ValueNotAllowed | Self::TlsWithPlainHttp => "value not allowed".to_owned(),
             Self::NotYetAvailable => "not yet available".to_owned(),
             Self::LoopbackRequired => {
                 "development mode listens only on the local interface".to_owned()
+            }
+            Self::PlainHttpLoopbackRequired => {
+                "plain HTTP listens only on the local interface".to_owned()
             }
             Self::TelemetryHttpsRequired | Self::AuditForwardHttpsRequired => {
                 "HTTPS required".to_owned()
@@ -87,6 +94,7 @@ impl Problem {
             Self::NotValidToml | Self::UnknownKey | Self::ValueNotAllowed => "ADM-2.3",
             Self::NotYetAvailable => "ADM-2.12",
             Self::LoopbackRequired => "IDN-12.4",
+            Self::PlainHttpLoopbackRequired | Self::TlsWithPlainHttp => "API-2.2a",
             Self::TelemetryHttpsRequired => "OPS-5.1",
             Self::AuditForwardHttpsRequired => "AUD-8.7",
             Self::Secret(StartupCode::OpsSecretsPermissions) => "OPS-4.1",
@@ -135,6 +143,12 @@ mod tests {
                 "defined in more than one file",
                 "ADM-2.10",
             ),
+            (
+                Problem::PlainHttpLoopbackRequired,
+                "plain HTTP listens only on the local interface",
+                "API-2.2a",
+            ),
+            (Problem::TlsWithPlainHttp, "value not allowed", "API-2.2a"),
             (Problem::TelemetryHttpsRequired, "HTTPS required", "OPS-5.1"),
             (
                 Problem::AuditForwardHttpsRequired,

@@ -66,6 +66,15 @@ impl Served {
     /// Starts `accipiter serve` of `installation` in the directory `directory`, with its streams
     /// in files of the installation, and waits until it answers.
     pub fn start_in(installation: &Installation, directory: &Path) -> Self {
+        Self::start_with(installation, directory, &[])
+    }
+
+    /// [`Self::start_in`], with the environment variables `variables`.
+    pub fn start_with(
+        installation: &Installation,
+        directory: &Path,
+        variables: &[(&str, &str)],
+    ) -> Self {
         let streams = installation.root().join("streams");
         std::fs::create_dir_all(&streams).expect("the directory of the streams is created");
         let stream = |name: &str| File::create(streams.join(name)).expect("the stream is created");
@@ -76,6 +85,7 @@ impl Served {
             .current_dir(directory)
             .env_clear()
             .envs(platform())
+            .envs(variables.iter().copied())
             .stdin(Stdio::null())
             .stdout(stream("stdout"))
             .stderr(stream("stderr"));

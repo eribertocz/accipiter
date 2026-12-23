@@ -11,6 +11,8 @@ mod limits;
 mod listen;
 mod merged;
 mod mergus;
+#[cfg(test)]
+mod one_computer_tests;
 mod problem;
 mod report;
 mod revocations;

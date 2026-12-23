@@ -6,6 +6,7 @@
 )]
 
 pub mod installation;
+pub mod issuer;
 pub mod served;
 
 use std::path::{Path, PathBuf};

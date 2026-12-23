@@ -9,10 +9,11 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use accipiter_door_api::{AllowedOrigins, ForwardedForHeader, ResourceMetadata, SettingsError};
+use accipiter_identity::InstallationTransport;
 use accipiter_storage::secrets::SecretReference;
 use toml::{Table, Value};
 
-use super::form::{development_mode, door_enabled, table_at};
+use super::form::{api_door, door_enabled, installation_transport, table_at};
 use super::listen;
 use super::merged::Found;
 use super::problem::Problem;
@@ -52,7 +53,8 @@ pub enum TlsDeclaration {
         /// `tls.private_key`: the secret of the private key (OPS-4.1a).
         private_key: SecretReference,
     },
-    /// `upstream`: equipment in front terminates TLS.
+    /// The door itself does not encrypt: with `upstream`, equipment in front terminates TLS; in
+    /// development mode and with plain HTTP on one computer, nothing does (IDN-12.4, API-2.2a).
     Upstream {
         /// `tls.forwarded_for_header`, if set (API-2.10).
         forwarded_for_header: Option<ForwardedForHeader>,
@@ -85,7 +87,7 @@ pub(super) fn door(
     if !door_enabled(table) {
         return Some(DoorDeclaration::Off);
     }
-    let api = table_at(table, "doors").and_then(|doors| table_at(doors, "api"));
+    let api = api_door(table);
     let listen = api.and_then(listen::listen);
     // The form stage reports a missing or malformed `listen` first; a problem is pushed here
     // too, so that the report never ends without a line.
@@ -93,13 +95,24 @@ pub(super) fn door(
         found.push(("doors.api.listen".to_owned(), Problem::Required));
         return None;
     };
-    if development_mode(table) && !listen.ip().is_loopback() {
-        found.push((listen_key.to_owned(), Problem::LoopbackRequired));
+    let transport = installation_transport(table);
+    let elsewhere = match transport {
+        InstallationTransport::Https => None,
+        InstallationTransport::OneComputer => Some(Problem::PlainHttpLoopbackRequired),
+        InstallationTransport::Development => Some(Problem::LoopbackRequired),
+    };
+    if let Some(problem) = elsewhere.filter(|_| !listen.ip().is_loopback()) {
+        found.push((listen_key.to_owned(), problem));
     }
     let origins = AllowedOrigins::new(strings(api, "allowed_origins"))
         .map_err(|error| found.push(door_error(&error)))
         .ok();
-    let tls = tls(table_at(api, "tls"), found);
+    let section = table_at(api, "tls");
+    if transport == InstallationTransport::OneComputer && section.is_some() {
+        found.push(("doors.api.tls".to_owned(), Problem::TlsWithPlainHttp));
+        return None;
+    }
+    let tls = tls(section, found);
     Some(DoorDeclaration::On(Box::new(DeclaredDoor {
         listen,
         allowed_origins: origins?,
@@ -110,7 +123,8 @@ pub(super) fn door(
 
 /// `[doors.api.tls]`. With `mode = "direct"`, its certificate file and its key secret: a
 /// missing one is `required` (ADM-2.9), a reference that names no file is `value not allowed`.
-/// Otherwise upstream, which is also development mode without a mode (IDN-12.4).
+/// Otherwise upstream, which is also development mode without a mode (IDN-12.4) and plain HTTP on
+/// one computer, which has no section (API-2.2a).
 fn tls(tls: Option<&Table>, found: &mut Vec<Found>) -> Option<TlsDeclaration> {
     let get = |key: &str| tls.and_then(|tls| tls.get(key)).and_then(Value::as_str);
     if get("mode") != Some("direct") {

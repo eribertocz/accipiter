@@ -61,6 +61,20 @@ use stop::{Serving, StopSignals};
 /// The warning written to standard error at every start in development mode (IDN-12.4).
 const DEVELOPMENT_WARNING: &str = "WARNING: development mode: the test issuer accepts tokens from POST /dev/token; never use it in production";
 
+/// The warning written to standard error at every start with plain HTTP on one computer
+/// (API-2.2a).
+const ONE_COMPUTER_WARNING: &str =
+    "plain HTTP on this computer only: no other computer can connect";
+
+/// The warning of every start in an installation whose transport is `transport`, if it has one.
+const fn transport_warning(transport: InstallationTransport) -> Option<&'static str> {
+    match transport {
+        InstallationTransport::Https => None,
+        InstallationTransport::OneComputer => Some(ONE_COMPUTER_WARNING),
+        InstallationTransport::Development => Some(DEVELOPMENT_WARNING),
+    }
+}
+
 /// The start of the line that names the choices of the company that took their default
 /// (ADM-10.12).
 const DEFAULT_CHOICES: &str = "default values: ";
@@ -250,8 +264,8 @@ async fn start_serving_at(
         mergus,
         ..
     } = configuration;
-    if identity.installation_transport() == InstallationTransport::Development {
-        ProcessLog::new(clock.shared()).error_stream(LineLevel::Warn, DEVELOPMENT_WARNING);
+    if let Some(warning) = transport_warning(identity.installation_transport()) {
+        ProcessLog::new(clock.shared()).error_stream(LineLevel::Warn, warning);
     }
     let secrets = SecretReader::declared(secrets_directory.as_deref())
         .map_err(|error| secrets::failure(&error))?;

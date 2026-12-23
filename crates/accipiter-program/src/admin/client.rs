@@ -1,15 +1,18 @@
 //! The HTTPS client of `accipiter admin`: `hyper` over `rustls` with the `aws-lc-rs` provider,
 //! the one outbound use ENG-1.6 allows the program besides the OTLP export.
 //!
-//! Plain HTTP is spoken only to a loopback address, which the command line checks (ADM-1.4).
+//! Plain HTTP is spoken only to a loopback address: the command line checks the address (ADM-1.4),
+//! and the client connects to `localhost` only at a loopback address, whatever it resolves to.
 
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
 use accipiter_core::AccessToken;
+use accipiter_identity::{LoopbackTarget, loopback_targets};
+use hyper::Uri;
 use hyper::body::{Body as _, Incoming};
-use hyper::header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue};
+use hyper::header::{AUTHORIZATION, CONTENT_TYPE, HOST, HeaderValue};
 use hyper_rustls::HttpsConnectorBuilder;
 use hyper_util::client::legacy::Client;
 use hyper_util::rt::TokioExecutor;
@@ -76,7 +79,6 @@ pub fn exchange(
         .https_or_http()
         .enable_http1()
         .build();
-    let outgoing = outgoing(address, request, token)?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -84,13 +86,18 @@ pub fn exchange(
     runtime.block_on(async {
         let client = Client::builder(TokioExecutor::new()).build::<_, FullBody>(connector);
         let exchange = async {
-            let response = client
-                .request(outgoing)
-                .await
-                .map_err(|_| ExchangeFailure::Unreachable)?;
-            let status = response.status().as_u16();
-            let body = read_body(response.into_body()).await?;
-            Ok(Answer { status, body })
+            for (uri, host) in destinations(address).await? {
+                match client.request(outgoing(uri, host, request, token)?).await {
+                    Ok(response) => {
+                        let status = response.status().as_u16();
+                        let body = read_body(response.into_body()).await?;
+                        return Ok(Answer { status, body });
+                    }
+                    Err(failure) if failure.is_connect() => {}
+                    Err(_) => return Err(ExchangeFailure::Unreachable),
+                }
+            }
+            Err(ExchangeFailure::Unreachable)
         };
         tokio::time::timeout(EXCHANGE_TIME, exchange)
             .await
@@ -98,14 +105,29 @@ pub fn exchange(
     })
 }
 
-/// The HTTP request: the token in `Authorization`, marked sensitive, and the media type of a
-/// body.
+/// Where a request to `address` may connect, in the order to try, each with its `Host` header when
+/// it differs from the address: for plain HTTP, the loopback addresses of its host (ADM-1.4).
+async fn destinations(address: &str) -> Result<Vec<(Uri, Option<HeaderValue>)>, ExchangeFailure> {
+    if address.starts_with("http://") {
+        let named = |target: LoopbackTarget| (target.uri, Some(target.host));
+        return Ok(loopback_targets(address)
+            .await
+            .into_iter()
+            .map(named)
+            .collect());
+    }
+    let uri = address.parse().map_err(|_| ExchangeFailure::Unreachable)?;
+    Ok(vec![(uri, None)])
+}
+
+/// The HTTP request to `uri`: its `Host` header, if given, the token in `Authorization`, marked
+/// sensitive, and the media type of a body.
 fn outgoing(
-    address: &str,
+    uri: Uri,
+    host: Option<HeaderValue>,
     request: &AdminRequest,
     token: &AccessToken,
 ) -> Result<hyper::Request<FullBody>, ExchangeFailure> {
-    let uri: hyper::Uri = address.parse().map_err(|_| ExchangeFailure::Unreachable)?;
     let mut authorization = HeaderValue::from_str(&format!("Bearer {}", token.expose()))
         .map_err(|_| ExchangeFailure::Unreachable)?;
     authorization.set_sensitive(true);
@@ -117,6 +139,9 @@ fn outgoing(
         .method(method)
         .uri(uri)
         .header(AUTHORIZATION, authorization);
+    if let Some(host) = host {
+        builder = builder.header(HOST, host);
+    }
     if request.body.is_some() {
         builder = builder.header(CONTENT_TYPE, "application/json");
     }
