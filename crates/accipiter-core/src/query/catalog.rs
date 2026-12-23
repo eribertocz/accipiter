@@ -23,7 +23,8 @@ use accipiter_ports::{
 use serde_json::{Map, Value};
 
 use super::description::{describe, description_failure};
-use super::discover::{DiscoverChecked, DiscoverPin, DiscoverReceived};
+use super::discover::{DiscoverChecked, DiscoverReceived};
+use super::discover_pin::DiscoverPin;
 use super::{QueryPath, failures};
 
 /// A function over the catalog of a user, with what its request asks.

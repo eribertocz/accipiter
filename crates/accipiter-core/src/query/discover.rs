@@ -19,11 +19,12 @@ use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_contracts::{RequestId, SessionTicket, Uuid};
 use accipiter_ports::{
-    ActiveModel, AdoptedPublication, Identity, PublicationState, ReadAction, RequestedPin, Scope,
-    ScopeInsufficient, SealedContent, SecurityContext, Status,
+    Identity, PublicationState, ReadAction, RequestedPin, Scope, ScopeInsufficient, SealedContent,
+    SecurityContext, Status,
 };
 use serde_json::{Map, Value};
 
+use super::discover_pin::DiscoverPin;
 use super::discover_record::{OpenRecord, Record};
 use super::refusal::Refusal;
 use super::{QueryPath, Received, Stage, failures, pinning, records};
@@ -98,48 +99,6 @@ pub struct DiscoverChecked<C> {
     pub ticket: Option<SessionTicket>,
     /// The checked request, for the work.
     pub request: C,
-}
-
-/// What a discover function works on, pinned until the request ends (REC-5.2, DIS-2.6).
-#[derive(Debug, Clone)]
-pub struct DiscoverPin {
-    /// The session of the ticket, if the request presented one.
-    pub session_id: Option<Uuid>,
-    /// The model of the ticket, or the active model; `None` only without an active model, for a
-    /// function that answers without one.
-    pub model: Option<ActiveModel>,
-    /// The publication of the ticket, or the one offered at that instant. The path does not
-    /// require one: a function that needs it asks for [`DiscoverPin::adopted`] (DIS-1.8).
-    pub publication: PublicationState,
-    request_id: RequestId,
-}
-
-impl DiscoverPin {
-    /// The pinned model, for a function that needs one.
-    ///
-    /// # Errors
-    ///
-    /// The document of `ACC_REC_NO_ACTIVE_MODEL` without one (REC-5.3).
-    pub fn active(&self) -> Result<&ActiveModel, Box<ErrorDocument>> {
-        self.model
-            .as_ref()
-            .ok_or_else(|| self.refused(ErrorCode::RecNoActiveModel))
-    }
-
-    /// The adopted publication, for a function that needs one (DIS-1.8).
-    ///
-    /// # Errors
-    ///
-    /// The document of `ACC_REC_NO_DATA_PUBLICATION` without one (REC-5.3).
-    pub fn adopted(&self) -> Result<&AdoptedPublication, Box<ErrorDocument>> {
-        self.publication
-            .require()
-            .map_err(|code| self.refused(code))
-    }
-
-    fn refused(&self, code: ErrorCode) -> Box<ErrorDocument> {
-        Box::new(failures::code(code, self.request_id))
-    }
 }
 
 /// Where a request that has no answer was refused.
