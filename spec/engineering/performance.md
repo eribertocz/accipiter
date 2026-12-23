@@ -19,6 +19,9 @@ process and excluding the time of the data store:
 | Request served from the memory cache tier, result ≤ 1 MiB, 99th percentile | < 30 ms |
 | Validation of an access token with keys already loaded, 99th percentile | < 1 ms |
 | Memory of the main process while delivering a result of any size | Constant |
+| First page of the catalog, model of 1,000 metrics, 5,000 fields, 100 datasets and 200 relationships, model loaded and catalog not in memory, 99th percentile | < 200 ms |
+| The same page with the catalog in memory, or a 304, 99th percentile | < 20 ms |
+| Search over that catalog, 99th percentile | < 100 ms |
 | Start-up until ready, with model and publication available | < 10 s |
 | Adoption of a publication | < 5 s |
 

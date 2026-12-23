@@ -119,7 +119,7 @@ def build_configuration(files):
 
 def build_alarms(files):
     text = dict((str(r), t) for r, t in files)["behavior/admin/operations.md"]
-    rows = re.findall(r"^\| `([a-z_]+)` \| ([A-Z]{3}-[\d.]+) \|$", text, re.M)
+    rows = re.findall(r"^\| `([a-z_]+)` \| ([A-Z]{3}-[\d.]+[a-z]*) \|$", text, re.M)
     if not rows:
         raise SystemExit("no alarm table found in behavior/admin/operations.md")
     out = [GENERATED_NOTE, "# Alarms", "",

@@ -22,7 +22,7 @@ and work places instead (decision 0111, OPS-2.8 to OPS-2.13).
 |---|---|---|
 | **Durable** | Audit log, receipts, registered models, active model and its history, list of adopted publications (SES-6.6), warm plan, withdrawal and revocation marks, public history of the receipt and ticket signing keys (RCP-4.3, SES-2.9) | No automatic expiry; backed up; conditional writes |
 | **Seals** | Seals of the audit log | Another bucket and other credentials; append only; locked against change and deletion |
-| **Work** | Shared cache tier, job queue and results, exports, list of closed session tickets | Automatic expiry; disposable |
+| **Work** | Shared cache tier, job queue and results, exports, list of closed session tickets, daily counts of the use of the metrics and fields (`usage/`, 31 days, DIS-4.4a) | Automatic expiry; disposable |
 | **Secrets** | Private keys and credentials | Read only for Accipiter; each component reads only its own |
 | **Local temporary disk** | DuckDB temporary directories and slow-client spools | Deleted at the end of each request and at start-up |
 

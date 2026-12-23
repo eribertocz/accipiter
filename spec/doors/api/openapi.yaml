@@ -391,8 +391,27 @@ paths:
       summary: Catalog, complete or as a list
       x-accipiter-scopes:
       - accipiter:discover
-      x-accipiter-since: 0.8.0
+      x-accipiter-since: 0.7.0
       x-accipiter-stated-in: behavior/discover/catalog.md
+      parameters:
+      - name: view
+        in: query
+        required: false
+        description: Complete or list (DIS-2.4a)
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        description: Maximum number of elements (DIS-2.4a)
+        schema:
+          type: string
+      - name: cursor
+        in: query
+        required: false
+        description: Cursor of the next page (DIS-2.4b)
+        schema:
+          type: string
       responses:
         '200':
           description: Catalog
@@ -407,19 +426,83 @@ paths:
       summary: See one element
       x-accipiter-scopes:
       - accipiter:discover
-      x-accipiter-since: 0.8.0
+      x-accipiter-since: 0.7.0
       x-accipiter-stated-in: behavior/discover/catalog.md
       requestBody:
         required: true
         content:
           application/json:
-            schema: *id002
+            schema:
+              type: object
+              required:
+              - kind
+              - reference
+              properties:
+                kind:
+                  enum:
+                  - dataset
+                  - field
+                  - metric
+                reference:
+                  type: string
+                  minLength: 1
+                session:
+                  type: string
+                  minLength: 1
+              additionalProperties: false
+            example:
+              kind: dataset
+              reference: ZONES
       responses:
         '200':
           description: Element
           content:
             application/json:
-              schema: *id002
+              schema:
+                type: object
+                required:
+                - catalog_version
+                - model
+                - language
+                - kind
+                - element
+                properties:
+                  catalog_version:
+                    type: string
+                    pattern: ^acc-cat1:[0-9a-f]{64}$
+                  model:
+                    type: string
+                    minLength: 1
+                  language:
+                    type: string
+                    minLength: 1
+                  kind:
+                    enum:
+                    - dataset
+                    - field
+                    - metric
+                  element:
+                    type: object
+                    required:
+                    - reference
+                    properties:
+                      reference:
+                        type: string
+                        minLength: 1
+              example:
+                catalog_version: acc-cat1:4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a
+                model: '1111111111111111111111111111111111111111111111111111111111111111'
+                language: und
+                kind: dataset
+                element:
+                  reference: ZONES
+                  label: Zone
+                  fields:
+                  - reference: ZONES.NAME
+                    type:
+                      kind: text
+                    is_time: false
+                    grains: []
         default: *id001
   /v1/catalog/search:
     post:
@@ -427,19 +510,99 @@ paths:
       summary: Search
       x-accipiter-scopes:
       - accipiter:discover
-      x-accipiter-since: 0.8.0
+      x-accipiter-since: 0.7.0
       x-accipiter-stated-in: behavior/discover/search.md
       requestBody:
         required: true
         content:
           application/json:
-            schema: *id002
+            schema:
+              type: object
+              required:
+              - text
+              properties:
+                text:
+                  type: string
+                  minLength: 1
+                limit:
+                  type: integer
+                  minimum: 1
+                cursor:
+                  type: string
+                  minLength: 1
+                session:
+                  type: string
+                  minLength: 1
+              additionalProperties: false
+            example:
+              text: energia zona
+              limit: 20
       responses:
         '200':
           description: Matches
           content:
             application/json:
-              schema: *id002
+              schema:
+                type: object
+                required:
+                - catalog_version
+                - model
+                - language
+                - matches
+                properties:
+                  catalog_version:
+                    type: string
+                    pattern: ^acc-cat1:[0-9a-f]{64}$
+                  model:
+                    type: string
+                    minLength: 1
+                  language:
+                    type: string
+                    minLength: 1
+                  matches:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                      - kind
+                      - reference
+                      - matched_in
+                      properties:
+                        kind:
+                          enum:
+                          - dataset
+                          - field
+                          - metric
+                        reference:
+                          type: string
+                          minLength: 1
+                        id:
+                          type: string
+                          minLength: 1
+                        label:
+                          type: string
+                          minLength: 1
+                        description:
+                          type: string
+                        matched_in:
+                          enum:
+                          - name
+                          - synonym
+                          - description
+                          - ai_context
+                  next_cursor:
+                    type: string
+                    minLength: 1
+              example:
+                catalog_version: acc-cat1:4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a
+                model: '1111111111111111111111111111111111111111111111111111111111111111'
+                language: und
+                matches:
+                - kind: metric
+                  reference: ENERGY
+                  label: Energía
+                  description: Energía facturada por zona
+                  matched_in: description
         default: *id001
   /v1/catalog/combinable:
     post:
@@ -447,19 +610,106 @@ paths:
       summary: What can be combined
       x-accipiter-scopes:
       - accipiter:discover
-      x-accipiter-since: 0.8.0
+      x-accipiter-since: 0.7.0
       x-accipiter-stated-in: behavior/discover/catalog.md
       requestBody:
         required: true
         content:
           application/json:
-            schema: *id002
+            schema:
+              type: object
+              required:
+              - metrics
+              properties:
+                metrics:
+                  type: array
+                  items:
+                    type: string
+                    minLength: 1
+                  minItems: 1
+                  maxItems: 50
+                  uniqueItems: true
+                session:
+                  type: string
+                  minLength: 1
+              additionalProperties: false
+            example:
+              metrics:
+              - ENERGY
       responses:
         '200':
           description: Reachable datasets and fields
           content:
             application/json:
-              schema: *id002
+              schema:
+                type: object
+                required:
+                - catalog_version
+                - model
+                - language
+                - datasets
+                - ambiguous_paths
+                - more_ambiguous_paths
+                properties:
+                  catalog_version:
+                    type: string
+                    pattern: ^acc-cat1:[0-9a-f]{64}$
+                  model:
+                    type: string
+                    minLength: 1
+                  language:
+                    type: string
+                    minLength: 1
+                  datasets:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                      - reference
+                      properties:
+                        reference:
+                          type: string
+                          minLength: 1
+                  more_ambiguous_paths:
+                    type: boolean
+                  ambiguous_paths:
+                    type: array
+                    maxItems: 100
+                    items:
+                      type: object
+                      required:
+                      - from
+                      - to
+                      - paths
+                      properties:
+                        from:
+                          type: string
+                          minLength: 1
+                        to:
+                          type: string
+                          minLength: 1
+                        paths:
+                          type: array
+                          items:
+                            type: array
+                            items:
+                              type: string
+                              minLength: 1
+              example:
+                catalog_version: acc-cat1:4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a
+                model: '1111111111111111111111111111111111111111111111111111111111111111'
+                language: und
+                datasets:
+                - reference: ZONES
+                  label: Zone
+                  fields:
+                  - reference: ZONES.NAME
+                    type:
+                      kind: text
+                    is_time: false
+                    grains: []
+                ambiguous_paths: []
+                more_ambiguous_paths: false
         default: *id001
   /v1/catalog/changes:
     get:
@@ -467,14 +717,64 @@ paths:
       summary: News of the model
       x-accipiter-scopes:
       - accipiter:discover
-      x-accipiter-since: 0.8.0
+      x-accipiter-since: 0.7.0
       x-accipiter-stated-in: behavior/discover/values-and-freshness.md
       responses:
         '200':
           description: Added, removed and changed
           content:
             application/json:
-              schema: *id002
+              schema:
+                type: object
+                required:
+                - model
+                - previous_model
+                - changes
+                properties:
+                  model:
+                    type: string
+                    minLength: 1
+                  previous_model:
+                    type:
+                    - string
+                    - 'null'
+                  changes:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                      - kind
+                      - reference
+                      - change
+                      properties:
+                        kind:
+                          enum:
+                          - dataset
+                          - field
+                          - metric
+                        reference:
+                          type: string
+                          minLength: 1
+                        change:
+                          enum:
+                          - added
+                          - removed
+                          - changed
+                          - renamed
+                        previous_reference:
+                          type: string
+                          minLength: 1
+              example:
+                model: '1111111111111111111111111111111111111111111111111111111111111111'
+                previous_model: '2222222222222222222222222222222222222222222222222222222222222222'
+                changes:
+                - kind: field
+                  reference: ZONES.NAME
+                  change: renamed
+                  previous_reference: ZONES.TITLE
+                - kind: metric
+                  reference: ENERGY
+                  change: changed
         default: *id001
   /v1/values:
     post:
@@ -483,13 +783,38 @@ paths:
       x-accipiter-scopes:
       - accipiter:discover
       - accipiter:query
-      x-accipiter-since: 0.8.0
+      x-accipiter-since: 0.7.0
       x-accipiter-stated-in: behavior/discover/values-and-freshness.md
       requestBody:
         required: true
         content:
           application/json:
-            schema: *id002
+            schema:
+              type: object
+              required:
+              - field
+              properties:
+                field:
+                  type: string
+                  minLength: 1
+                contains:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                filter:
+                  type: string
+                  minLength: 1
+                limit:
+                  type: integer
+                  minimum: 1
+                session:
+                  type: string
+                  minLength: 1
+              additionalProperties: false
+            example:
+              field: ZONES.NAME
+              contains: nor
+              limit: 100
       responses:
         '200':
           description: Values
@@ -505,19 +830,74 @@ paths:
       x-accipiter-scopes:
       - accipiter:discover
       - accipiter:query
-      x-accipiter-since: 0.8.0
+      x-accipiter-since: 0.7.0
       x-accipiter-stated-in: behavior/discover/search.md
       requestBody:
         required: true
         content:
           application/json:
-            schema: *id002
+            schema:
+              type: object
+              required:
+              - text
+              properties:
+                text:
+                  type: string
+                  minLength: 2
+                session:
+                  type: string
+                  minLength: 1
+              additionalProperties: false
+            example:
+              text: cochabamba
       responses:
         '200':
           description: Matches
           content:
             application/json:
-              schema: *id002
+              schema:
+                type: object
+                required:
+                - matches
+                - may_have_more
+                - excluded_fields
+                properties:
+                  matches:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                      - field
+                      - dataset
+                      - value
+                      - request_id
+                      properties:
+                        field:
+                          type: string
+                          minLength: 1
+                        dataset:
+                          type: string
+                          minLength: 1
+                        value:
+                          type: string
+                        request_id:
+                          type: string
+                          minLength: 1
+                  may_have_more:
+                    type: boolean
+                  excluded_fields:
+                    type: array
+                    items:
+                      type: string
+                      minLength: 1
+              example:
+                matches:
+                - field: GEOGRAPHY.DEPARTMENT
+                  dataset: GEOGRAPHY
+                  value: Cochabamba
+                  request_id: 4bf92f3577b34da6a3ce929d0e0e4736
+                may_have_more: false
+                excluded_fields: []
         default: *id001
   /v1/freshness:
     get:
@@ -525,21 +905,94 @@ paths:
       summary: Freshness
       x-accipiter-scopes:
       - accipiter:discover
-      x-accipiter-since: 0.8.0
+      x-accipiter-since: 0.7.0
       x-accipiter-stated-in: behavior/discover/values-and-freshness.md
       responses:
         '200':
           description: Freshness per dataset
           content:
             application/json:
-              schema: *id002
+              schema:
+                type: object
+                required:
+                - publication
+                - datasets
+                properties:
+                  publication:
+                    type:
+                    - object
+                    - 'null'
+                    required:
+                    - manifest_id
+                    - published_at
+                    properties:
+                      manifest_id:
+                        type: string
+                        minLength: 1
+                      published_at:
+                        type: string
+                        minLength: 1
+                  datasets:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                      - dataset
+                      - data_as_of
+                      - target_seconds
+                      - age_seconds
+                      - meets_target
+                      - status
+                      properties:
+                        dataset:
+                          type: string
+                          minLength: 1
+                        data_as_of:
+                          type:
+                          - string
+                          - 'null'
+                        target_seconds:
+                          type:
+                          - integer
+                          - 'null'
+                        age_seconds:
+                          type:
+                          - integer
+                          - 'null'
+                        meets_target:
+                          type:
+                          - boolean
+                          - 'null'
+                        status:
+                          enum:
+                          - healthy
+                          - stale
+                          - degraded
+                          - unknown
+              example:
+                publication:
+                  manifest_id: 00f067aa0ba902b7a3ce929d0e0e4736
+                  published_at: '2026-11-29T12:00:00.000Z'
+                datasets:
+                - dataset: ZONES
+                  data_as_of: '2026-11-29T11:58:00.000Z'
+                  target_seconds: 3600
+                  age_seconds: 120
+                  meets_target: true
+                  status: healthy
+                - dataset: READINGS_LIVE
+                  data_as_of: null
+                  target_seconds: null
+                  age_seconds: null
+                  meets_target: null
+                  status: unknown
         default: *id001
   /v1/capabilities:
     get:
       operationId: capabilities
       summary: Capabilities
       x-accipiter-scopes: []
-      x-accipiter-since: 0.8.0
+      x-accipiter-since: 0.7.0
       x-accipiter-stated-in: behavior/discover/values-and-freshness.md
       responses:
         '200':
@@ -556,7 +1009,7 @@ paths:
       x-accipiter-scopes:
       - accipiter:audit
       - accipiter:operate
-      x-accipiter-since: 0.8.0
+      x-accipiter-since: 0.7.0
       x-accipiter-stated-in: behavior/discover/values-and-freshness.md
       requestBody:
         required: true
@@ -1140,7 +1593,7 @@ paths:
       summary: Usage of the cache
       x-accipiter-scopes:
       - accipiter:admin
-      x-accipiter-since: 0.7.0
+      x-accipiter-since: 0.8.0
       x-accipiter-stated-in: behavior/cache.md
       responses:
         '200':
@@ -1155,7 +1608,7 @@ paths:
       summary: Purge the cache
       x-accipiter-scopes:
       - accipiter:admin
-      x-accipiter-since: 0.7.0
+      x-accipiter-since: 0.8.0
       x-accipiter-stated-in: behavior/cache.md
       requestBody:
         required: true
