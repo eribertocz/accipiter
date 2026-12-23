@@ -3,8 +3,11 @@
 //! "values of a field" (DIS-5) and the freshness of the datasets (DIS-6).
 
 use std::fmt;
+use std::num::NonZeroU64;
 
+use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::request::RequestForm;
+use serde_json::{Map, Value};
 
 use crate::{ActiveModel, CatalogDocuments, PublicationManifest, UtcTimestamp};
 
@@ -38,6 +41,22 @@ impl Default for DiscoverSettings {
             value_search_fields: Vec::new(),
         }
     }
+}
+
+/// What the capabilities state of the configuration in force, the same for every identity
+/// (DIS-7.1, DIS-7.1a).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Installation {
+    /// The doors that are turned on.
+    pub doors: Vec<Door>,
+    /// The version of Menura.
+    pub menura_version: String,
+    /// The limits of the one lane, with the names of `[limits.defaults]`.
+    pub limits: Map<String, Value>,
+    /// Whether a client may choose its time zone (SES-3.3).
+    pub client_time_zone_allowed: bool,
+    /// The longest session (SES-3.6).
+    pub max_session_seconds: NonZeroU64,
 }
 
 /// What "values of a field" asks, read from the body of its request (DIS-5.3a). Its `Debug` form

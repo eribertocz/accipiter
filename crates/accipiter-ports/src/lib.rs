@@ -80,7 +80,7 @@ pub use description::{
 };
 pub use discover::{
     DatasetFreshness, DatasetFreshnesses, DatasetSources, DiscoverSettings, FreshnessStatus,
-    ModelSources, ValuesAsked, ValuesQuestions, ValuesRefusal,
+    Installation, ModelSources, ValuesAsked, ValuesQuestions, ValuesRefusal,
 };
 pub use execution::{EngineDetail, Execution, ExecutionFailure, Executor};
 pub use identity::{

@@ -5,6 +5,9 @@ use std::fmt;
 
 use serde_json::{Map, Value};
 
+use crate::codes::ErrorCode;
+use crate::failure::AccipiterError;
+use crate::request_id::RequestId;
 use crate::text::SessionTicket;
 
 /// The members of the body, in the order their form is checked (DIS-3.1c, DIS-5.3a), and
@@ -40,45 +43,73 @@ impl fmt::Debug for ValuesBody {
     }
 }
 
-/// A body of a discover function that is not valid: `ACC_DIS_REQUEST_INVALID` (DIS-3.1b).
+/// The first check that the body of a discover function fails (DIS-3.1b, DIS-3.1c). It carries
+/// no value of the body (ENG-3.10).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BodyInvalid {
-    /// The JSON Pointer of the member that fails, `""` for the whole body (ERR-2.2).
-    pub location: String,
+pub enum BodyRejection {
+    /// `ACC_DIS_REQUEST_INVALID`.
+    Invalid {
+        /// The JSON Pointer of the member that fails, `""` for the whole body (ERR-2.2).
+        location: String,
+    },
+    /// A ticket in the header and in the body: `ACC_REC_REQUEST_MALFORMED` on `/session`, as in
+    /// a query (API-2.3a).
+    TicketTwice,
 }
 
-impl BodyInvalid {
+impl BodyRejection {
     /// The failure of the top-level member `name`.
     #[must_use]
     pub fn at(name: &str) -> Self {
-        Self {
+        Self::Invalid {
             location: format!("/{}", name.replace('~', "~0").replace('/', "~1")),
+        }
+    }
+
+    /// The error of the rejection for the request `request_id`, with its `location`.
+    #[must_use]
+    pub fn error(&self, request_id: RequestId) -> AccipiterError {
+        match self {
+            Self::Invalid { location } => {
+                AccipiterError::new(ErrorCode::DisRequestInvalid, request_id)
+                    .with_location(location.clone())
+            }
+            Self::TicketTwice => AccipiterError::new(ErrorCode::RecRequestMalformed, request_id)
+                .with_location("/session".to_owned()),
         }
     }
 }
 
 impl ValuesBody {
-    /// Reads `body`, whose `limit` is at most `values_max` (DIS-3.1c): first an unknown member,
+    /// Reads `body`, whose `limit` is at most `values_max`, of a request with the header
+    /// `Accipiter-Session` when `ticket_in_header` (DIS-3.1c): first an unknown member,
     /// the first in byte order of the names; then each member and its type, in the order of
     /// DIS-5.3a; then their lengths and ranges, in the same order.
     ///
     /// # Errors
     ///
-    /// [`BodyInvalid`] on the first member that fails.
-    pub fn read(body: &Map<String, Value>, values_max: u32) -> Result<Self, BodyInvalid> {
+    /// [`BodyRejection`] on the first member that fails.
+    pub fn read(
+        body: &Map<String, Value>,
+        values_max: u32,
+        ticket_in_header: bool,
+    ) -> Result<Self, BodyRejection> {
         let unknown = body
             .keys()
             .filter(|name| !MEMBERS.contains(&name.as_str()))
             .min();
         if let Some(name) = unknown {
-            return Err(BodyInvalid::at(name));
+            return Err(BodyRejection::at(name));
         }
-        let field = text(body, "field")?.ok_or_else(|| BodyInvalid::at("field"))?;
+        let field = text(body, "field")?.ok_or_else(|| BodyRejection::at("field"))?;
         let contains = text(body, "contains")?;
         let filter = text(body, "filter")?;
         let limit = body.get("limit");
         if limit.is_some_and(|limit| !limit.is_i64() && !limit.is_u64()) {
-            return Err(BodyInvalid::at("limit"));
+            return Err(BodyRejection::at("limit"));
+        }
+        if ticket_in_header && body.contains_key("session") {
+            return Err(BodyRejection::TicketTwice);
         }
         let session = text(body, "session")?;
         let lengths = [
@@ -88,7 +119,7 @@ impl ValuesBody {
         ];
         for (name, value, longest) in lengths {
             if value.is_some_and(|value| value.is_empty() || value.chars().count() > longest) {
-                return Err(BodyInvalid::at(name));
+                return Err(BodyRejection::at(name));
             }
         }
         Ok(Self {
@@ -98,7 +129,7 @@ impl ValuesBody {
             limit: limit.map_or(Ok(values_max), |limit| within(limit, values_max))?,
             session: session
                 .map(|ticket| {
-                    SessionTicket::try_from(ticket).map_err(|_| BodyInvalid::at("session"))
+                    SessionTicket::try_from(ticket).map_err(|_| BodyRejection::at("session"))
                 })
                 .transpose()?,
         })
@@ -106,21 +137,21 @@ impl ValuesBody {
 }
 
 /// The text of the member `name` of `body`, `None` when it is absent.
-fn text(body: &Map<String, Value>, name: &str) -> Result<Option<String>, BodyInvalid> {
+fn text(body: &Map<String, Value>, name: &str) -> Result<Option<String>, BodyRejection> {
     match body.get(name) {
         None => Ok(None),
         Some(Value::String(text)) => Ok(Some(text.clone())),
-        Some(_) => Err(BodyInvalid::at(name)),
+        Some(_) => Err(BodyRejection::at(name)),
     }
 }
 
 /// The integer `limit`, from 1 to `values_max`.
-fn within(limit: &Value, values_max: u32) -> Result<u32, BodyInvalid> {
+fn within(limit: &Value, values_max: u32) -> Result<u32, BodyRejection> {
     limit
         .as_u64()
         .and_then(|limit| u32::try_from(limit).ok())
         .filter(|limit| (1..=values_max).contains(limit))
-        .ok_or_else(|| BodyInvalid::at("limit"))
+        .ok_or_else(|| BodyRejection::at("limit"))
 }
 
 #[cfg(test)]
@@ -129,12 +160,15 @@ mod tests {
 
     use super::*;
 
-    fn read(body: &Value) -> Result<ValuesBody, BodyInvalid> {
-        ValuesBody::read(body.as_object().unwrap(), 1_000)
+    fn read(body: &Value) -> Result<ValuesBody, BodyRejection> {
+        ValuesBody::read(body.as_object().unwrap(), 1_000, false)
     }
 
     fn fails(body: &Value) -> String {
-        read(body).unwrap_err().location
+        match read(body).unwrap_err() {
+            BodyRejection::Invalid { location } => location,
+            BodyRejection::TicketTwice => panic!("no ticket in the header"),
+        }
     }
 
     #[test]
@@ -206,5 +240,24 @@ mod tests {
         let body = json!({"field": "A.B", "contains": "north-6620", "filter": "x = 'north-6620'"});
         let shown = format!("{:?}", read(&body).unwrap());
         assert!(!shown.contains("6620") && !shown.contains("A.B"), "{shown}");
+    }
+
+    #[test]
+    fn api_2_3a_a_ticket_in_two_places_fails_after_the_types_and_before_the_ranges() {
+        let twice = |body: &Value| {
+            let read = ValuesBody::read(body.as_object().unwrap(), 1_000, true);
+            read.unwrap_err()
+        };
+        let body = json!({"field": "A.B", "limit": 0, "session": "ticket"});
+        assert_eq!(twice(&body), BodyRejection::TicketTwice);
+        let body = json!({"field": "A.B", "limit": "x", "session": "ticket"});
+        assert_eq!(twice(&body), BodyRejection::at("limit"));
+        let request_id = RequestId::parse("01890a5d-ac96-774b-bcce-b302099a8057").unwrap();
+        let document = BodyRejection::TicketTwice
+            .error(request_id)
+            .document()
+            .unwrap();
+        assert_eq!(document.code.as_str(), "ACC_REC_REQUEST_MALFORMED");
+        assert_eq!(document.location.as_deref(), Some("/session"));
     }
 }

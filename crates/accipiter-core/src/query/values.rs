@@ -7,12 +7,10 @@ use std::sync::Arc;
 
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_ports::{
-    DiscoverSettings, Identity, RequestOutcome, Scope, ScopeInsufficient, SealedContent,
-    SecurityContext, ValuesAsked,
+    DiscoverSettings, Identity, RequestOutcome, Scope, ScopeInsufficient, ValuesAsked,
 };
 use serde_json::{Map, Value};
 
-use super::discover_record::OpenRecord;
 use super::question::{FieldValues, Question};
 use super::refusal::Refusal;
 use super::{DiscoverChecked, DiscoverReceived, QueryPath, ResultStream};
@@ -54,11 +52,7 @@ impl QueryPath {
             &DiscoverSettings,
         ) -> Result<DiscoverChecked<ValuesAsked>, Box<ErrorDocument>>,
     ) -> Result<ResultStream, Box<ErrorDocument>> {
-        let mut record = received.record(Some(identity));
-        record.end.sealed =
-            body.map(|body| SealedContent::of_body(body.clone(), SecurityContext::of(identity)));
-        let components = Arc::clone(&self.components);
-        let mut open = OpenRecord::new(components, record, self.deliveries.begin());
+        let mut open = self.open_discover(received, identity, body);
         let question = || {
             let settings = &self.components.discover.settings;
             let checked = self.read_request(&received.received, || check(settings));
@@ -74,7 +68,8 @@ impl QueryPath {
             }
             Err(refused) => refused,
         };
-        open.refused(&refused);
+        let session_id = refused.context.session_id.clone();
+        open.pinned_as_query(refused.refusal.model.clone(), session_id);
         let document = self
             .refuse_discover(received, identity, open, refused.refusal)
             .await;

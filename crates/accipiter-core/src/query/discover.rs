@@ -143,14 +143,14 @@ impl DiscoverPin {
 }
 
 /// Where a request that has no answer was refused.
-enum Refused {
+pub(super) enum RefusedAt {
     /// Before the work: by a limit, the check or the pin.
     Before(Refusal),
     /// By the work.
     ByWork(Box<ErrorDocument>),
 }
 
-impl<R: Into<Refusal>> From<R> for Refused {
+impl<R: Into<Refusal>> From<R> for RefusedAt {
     fn from(refusal: R) -> Self {
         Self::Before(refusal.into())
     }
@@ -248,11 +248,7 @@ impl QueryPath {
         W: FnOnce(DiscoverPin, C) -> F,
         F: Future<Output = Result<T, Box<ErrorDocument>>>,
     {
-        let mut record = received.record(Some(identity));
-        record.end.sealed =
-            body.map(|body| SealedContent::of_body(body.clone(), SecurityContext::of(identity)));
-        let components = Arc::clone(&self.components);
-        let mut open = OpenRecord::new(components, record, self.deliveries.begin());
+        let mut open = self.open_discover(received, identity, body);
         // Held until the record is written: the request is in progress until then (LIM-4.3).
         let mut slot = None;
         let ended = async {
@@ -263,9 +259,43 @@ impl QueryPath {
             open.pinned(&pinned);
             work(pinned.map_err(|(refusal, _)| refusal)?, checked.request)
                 .await
-                .map_err(Refused::ByWork)
+                .map_err(RefusedAt::ByWork)
         }
         .await;
+        self.conclude(received, identity, open, ended).await
+    }
+
+    /// The record of `received` of `identity`, open until the request ends. `body` is only in
+    /// its sealed part, without its member `session` (AUD-3.2).
+    pub(super) fn open_discover(
+        &self,
+        received: &DiscoverReceived,
+        identity: &Identity,
+        body: Option<&Map<String, Value>>,
+    ) -> OpenRecord {
+        let mut record = received.record(Some(identity));
+        record.end.sealed =
+            body.map(|body| SealedContent::of_body(body.clone(), SecurityContext::of(identity)));
+        OpenRecord::new(
+            Arc::clone(&self.components),
+            record,
+            self.deliveries.begin(),
+        )
+    }
+
+    /// Gives what the request `ended` with, once `open`, its record, is written.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of `ended`, or `ACC_AUD_UNAVAILABLE` when the store does not confirm the
+    /// record of what the work gave (DIS-1.7a).
+    pub(super) async fn conclude<T>(
+        &self,
+        received: &DiscoverReceived,
+        identity: &Identity,
+        open: OpenRecord,
+        ended: Result<T, RefusedAt>,
+    ) -> Result<T, Box<ErrorDocument>> {
         let read = received.function.read;
         let (confirmed, answer) = match ended {
             Ok(answer) => {
@@ -275,12 +305,12 @@ impl QueryPath {
                 });
                 (written.await, Ok(answer))
             }
-            Err(Refused::ByWork(document)) => {
+            Err(RefusedAt::ByWork(document)) => {
                 let status = records::error_status(&document);
                 let written = open.write(|record| record.event(status));
                 (written.await, Err(document))
             }
-            Err(Refused::Before(refusal)) => {
+            Err(RefusedAt::Before(refusal)) => {
                 return Err(self
                     .refuse_discover(received, identity, open, refusal)
                     .await);

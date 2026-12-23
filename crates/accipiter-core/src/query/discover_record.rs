@@ -7,13 +7,14 @@ use std::sync::Arc;
 use accipiter_contracts::Uuid;
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_ports::{
-    AuditEvent, AuditRead, CancelledBy, DiscoverEnd, Identity, ReadAction, RecordedIdentity, Status,
+    AuditEvent, AuditRead, CancelledBy, DiscoverEnd, Identity, ModelVersion, ReadAction,
+    RecordedIdentity, Status,
 };
 use serde_json::Map;
 use tokio::runtime::Handle;
 
 use super::deliveries::DeliveryInProgress;
-use super::refusal::{Refusal, Refused};
+use super::refusal::Refusal;
 use super::timings::StageTimings;
 use super::{DataComponents, DiscoverPin, Received, records};
 
@@ -102,12 +103,15 @@ impl OpenRecord {
         }
     }
 
-    /// Takes the model and the session that a query, `refused` before it started, had pinned.
-    pub(super) fn refused(&mut self, refused: &Refused) {
+    /// Takes the model and the session that a request pinned as a query does.
+    pub(super) fn pinned_as_query(
+        &mut self,
+        model: Option<ModelVersion>,
+        session_id: Option<Uuid>,
+    ) {
         if let Some((Record { end, .. }, _)) = &mut self.open {
-            end.model.clone_from(&refused.refusal.model);
-            let session_id = &refused.context.session_id;
-            end.context.session_id.clone_from(session_id);
+            end.model = model;
+            end.context.session_id = session_id;
         }
     }
 

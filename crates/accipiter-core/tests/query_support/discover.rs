@@ -1,24 +1,30 @@
 //! The test implementations the discover functions call: a description, the relations of the
 //! datasets, the question of "values of a field" and the freshness.
 
+use std::num::NonZeroU64;
 use std::sync::{Arc, Mutex};
 
+use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::request::RequestForm;
 use accipiter_core::DiscoverComponents;
 use accipiter_ports::{
-    ActiveModel, CatalogDocuments, CompilerDocument, DatasetFreshness, DatasetFreshnesses,
-    DatasetSources, DescribeAnswer, DescribeFailure, DescribeRequest, DescribedModel,
-    DiscoverSettings, FreshnessStatus, ModelDescriber, ModelDescription, ModelSources, PortFuture,
-    PublicationManifest, UtcTimestamp, ValuesAsked, ValuesQuestions, ValuesRefusal,
+    ActiveModel, CatalogDocuments, CompileFailure, CompileRequest, CompilerDocument,
+    DatasetFreshness, DatasetFreshnesses, DatasetSources, DescribeAnswer, DescribeFailure,
+    DescribeRequest, DescribedModel, DiscoverSettings, Explainer, FreshnessStatus, Installation,
+    ModelDescriber, ModelDescription, ModelSources, PortFuture, PublicationManifest, UtcTimestamp,
+    ValuesAsked, ValuesQuestions, ValuesRefusal,
 };
 use serde_json::json;
 
 /// The document of every description.
 pub const DESCRIPTION: &[u8] = b"the description of alice";
+/// The document of every explanation.
+pub const EXPLANATION: &[u8] = b"the explanation of alice";
 /// The most values a test configures.
 pub const VALUES_MAX: u32 = 40;
 
 /// What the discover functions call, and what each received.
+#[derive(Default)]
 pub struct TestDiscover {
     pub failure: Mutex<Option<DescribeFailure>>,
     pub unreadable: Mutex<bool>,
@@ -28,19 +34,9 @@ pub struct TestDiscover {
     pub values_asked: Mutex<Vec<ValuesAsked>>,
     /// The instants freshness was computed at, and how many tables the manifest had.
     pub freshness_asked: Mutex<Vec<(UtcTimestamp, usize)>>,
-}
-
-impl Default for TestDiscover {
-    fn default() -> Self {
-        Self {
-            failure: Mutex::default(),
-            unreadable: Mutex::default(),
-            described: Mutex::default(),
-            values_refusal: Mutex::default(),
-            values_asked: Mutex::default(),
-            freshness_asked: Mutex::default(),
-        }
-    }
+    pub explain_failure: Mutex<Option<CompileFailure>>,
+    /// The questions explained, with the version of their model, their time zone and who asked.
+    pub explained: Mutex<Vec<(RequestForm, String, String, String)>>,
 }
 
 impl TestDiscover {
@@ -50,6 +46,14 @@ impl TestDiscover {
             sources: self.clone(),
             values: self.clone(),
             freshness: self.clone(),
+            explainer: self.clone(),
+            installation: Installation {
+                doors: vec![Door::Api],
+                menura_version: "1.6.2".to_owned(),
+                limits: json!({"max_rows": 1_000}).as_object().unwrap().clone(),
+                client_time_zone_allowed: true,
+                max_session_seconds: NonZeroU64::new(3_600).unwrap(),
+            },
             settings: DiscoverSettings {
                 values_max: VALUES_MAX,
                 ..DiscoverSettings::default()
@@ -140,5 +144,20 @@ impl DatasetFreshnesses for TestDiscover {
                 })
                 .collect()
         })
+    }
+}
+
+impl Explainer for TestDiscover {
+    fn explain(&self, request: &CompileRequest<'_>) -> Result<CompilerDocument, CompileFailure> {
+        self.explained.lock().unwrap().push((
+            request.question.clone(),
+            request.model.version().as_str().to_owned(),
+            request.time_zone.to_owned(),
+            request.identity.menura_subject(),
+        ));
+        match self.explain_failure.lock().unwrap().clone() {
+            Some(failure) => Err(failure),
+            None => Ok(CompilerDocument::new(EXPLANATION.to_vec())),
+        }
     }
 }

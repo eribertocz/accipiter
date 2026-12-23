@@ -41,7 +41,7 @@ use arrow::datatypes::{DataType, Field, Schema};
 use std::sync::Mutex;
 use tokio::runtime::Runtime;
 
-pub use discover::{DESCRIPTION, TestDiscover, VALUES_MAX};
+pub use discover::{DESCRIPTION, EXPLANATION, TestDiscover, VALUES_MAX};
 pub use doubles::{
     Behavior, KEY_SET, PLAN_DOCUMENT, TestAudit, TestCompiler, TestExecutor, TestKept, TestLimits,
     TestModels, TestReceipts, TestStatuses, TestValidator,

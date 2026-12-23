@@ -25,16 +25,20 @@
 //! ([`QueryPath::compare_receipts`], RCP-6.7a).
 //!
 //! "Values of a field" is a query whose question the core writes ([`QueryPath::field_values`],
-//! DIS-5); the freshness of the datasets executes none ([`QueryPath::freshness`], DIS-6).
+//! DIS-5); the freshness of the datasets executes none ([`QueryPath::freshness`], DIS-6),
+//! nor do the capabilities ([`QueryPath::capabilities`], DIS-7) or an explanation
+//! ([`QueryPath::explain`], DIS-8.1), which has an `audit_read` record.
 
 mod administration;
 mod admission;
 mod audit_reading;
+mod capabilities;
 mod deliveries;
 mod delivery;
 mod description;
 mod discover;
 mod discover_record;
+mod explain;
 mod failures;
 mod freshness;
 mod identification;
@@ -62,8 +66,8 @@ use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_ports::{
     ActiveModels, AdoptedPublications, AuditReader, AuditTrail, Clock, Compiler,
-    CurrentPublication, DatasetFreshnesses, DiscoverSettings, Executor, KeptReceipts,
-    KeySetFailure, ModelAdministration, ModelDescriber, ModelSources, ModelVersions,
+    CurrentPublication, DatasetFreshnesses, DiscoverSettings, Executor, Explainer, Installation,
+    KeptReceipts, KeySetFailure, ModelAdministration, ModelDescriber, ModelSources, ModelVersions,
     ReadinessProbe, ReceiptIssuer, RequestHistory, RequestIdError, RequestLimits, RequestStatuses,
     Sessions, UtcTimestamp, ValuesQuestions,
 };
@@ -135,6 +139,10 @@ pub struct DiscoverComponents {
     pub values: Arc<dyn ValuesQuestions>,
     /// The freshness of the datasets (DIS-6).
     pub freshness: Arc<dyn DatasetFreshnesses>,
+    /// The explanation of a question (DIS-8.1a).
+    pub explainer: Arc<dyn Explainer>,
+    /// What the capabilities state of the configuration in force (DIS-7.1).
+    pub installation: Installation,
     /// `[discover]` of the configuration (DIS-1.9).
     pub settings: DiscoverSettings,
 }

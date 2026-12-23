@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use accipiter_contracts::Contract;
 use accipiter_contracts::canonical::{canonical_json, to_canonical_json};
+use accipiter_contracts::documents::capabilities::contract_versions;
 use common::{contracts_directory, read_json};
 use serde_json::Value;
 
@@ -82,6 +83,22 @@ fn without_version(mut document: Value) -> String {
     let members = document.as_object_mut().unwrap();
     assert!(members.remove("contract_version").is_some());
     canonical_json(&document).unwrap()
+}
+
+#[test]
+fn dis_7_1_the_capabilities_state_the_version_of_every_contract() {
+    let mut written = BTreeMap::new();
+    macro_rules! version {
+        ($stem:literal, $type:ty) => {
+            written.insert(<$type>::NAME.to_owned(), <$type>::VERSION.to_owned());
+        };
+    }
+    for_each_contract!(version);
+    let stated = contract_versions().unwrap().into_iter();
+    let stated: BTreeMap<String, String> = stated
+        .map(|(name, version)| (name, version.as_str().to_owned()))
+        .collect();
+    assert_eq!(stated, written);
 }
 
 #[test]
