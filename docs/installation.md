@@ -131,9 +131,11 @@ What it declares:
   provider whose access tokens are accepted (IDN-2).
 - **The API door.** `doors.api.enabled` is `false` unless configured (API-1.4). With
   `doors.api.tls.mode = "upstream"`, equipment in front of Accipiter terminates TLS, and
-  Accipiter listens only on the interface of `doors.api.listen` (API-2.2). There is no
-  unencrypted mode without that declaration (API-2.2). To let Accipiter encrypt the connections
-  itself, see [Direct TLS instead of `upstream`](#direct-tls-instead-of-upstream).
+  Accipiter listens only on the interface of `doors.api.listen` (API-2.2). To let Accipiter
+  encrypt the connections itself, see
+  [Direct TLS instead of `upstream`](#direct-tls-instead-of-upstream). Without either declaration
+  there is no unencrypted mode, except for
+  [a trial on one computer](#a-trial-on-one-computer) (API-2.2, API-2.2a).
 - **Storage.** Each place is declared on its own, with its own credentials, and reached through
   `[storage.s3]` (OPS-2.1). The seals place uses another bucket and other credentials than every
   other place (OPS-2.1). Each place has a size cap, `max_bytes` (OPS-2.6). The local temporary
@@ -205,6 +207,38 @@ private_key = "secret:accipiter_tls_key"
 a secret and stays outside the secrets directory. `private_key` names the secret of the private
 key that matches it (API-2.2, OPS-4.1a). Accipiter then offers TLS 1.3 only, with HTTP/2 and
 HTTP/1.1, and refuses earlier versions (API-2.1).
+
+### A trial on one computer
+
+To try Accipiter without certificates, with its clients and its identity provider on the same
+computer, give it the address `http://localhost:<port>`, where `<port>` is the port of its door,
+and write no `[doors.api.tls]` (API-2.2a):
+
+```toml
+[identity]
+resource = "http://localhost:8443"
+
+[[identity.issuers]]
+id = "company"
+issuer = "http://localhost:8445"
+max_scopes = ["accipiter:query"]
+
+[doors.api]
+enabled = true
+listen = "127.0.0.1:8443"
+```
+
+- The door must listen on a loopback address, and no other `http://` address is accepted (API-2.2a).
+- The addresses of an issuer may use `http://` only with the host `localhost`, `127.0.0.1` or
+  `[::1]`; any other host needs HTTPS (IDN-2.4c).
+- Every token is checked as in any other installation. Each start writes one line of level `warn`:
+  `plain HTTP on this computer only: no other computer can connect`.
+
+**Other people need an installation with HTTPS.** On one computer nothing travels over a network.
+From another computer, tokens and data would cross the network without encryption, and anyone on the
+way could read them and use the tokens as their owner. That is why no other computer can connect.
+To serve other people, change `identity.resource` to an `https://` address, use HTTPS for the
+issuers, and declare `[doors.api.tls]` with `mode = "upstream"` or `"direct"`.
 
 ### The secrets
 
