@@ -110,6 +110,7 @@ impl SharedTier {
             metrics::shared_failure();
             return;
         };
+        self.remove_unremoved(&name).await;
         match self.store.create_in(room, &name, object).await {
             Ok(_) => ticket.answered(),
             Err(StoreError::Full) => metrics::discarded(Tier::Shared, Discarded::NoRoom),
@@ -119,5 +120,17 @@ impl SharedTier {
             }
         }
         drop((memory, permit));
+    }
+
+    /// Tries once more to remove the entry at `name` if it did not verify and is still there, so
+    /// that another takes its place (CCH-4.3).
+    async fn remove_unremoved(&self, name: &ObjectKey) {
+        let Some(size) = self.unremoved.size(name) else {
+            return;
+        };
+        match self.store.remove(name, size).await {
+            Ok(()) => self.unremoved.forget(name),
+            Err(_) => metrics::shared_failure(),
+        }
     }
 }

@@ -352,3 +352,34 @@ fn cch_4_3_a_corrupt_entry_that_cannot_be_removed_gives_no_data_either() {
         }
     });
 }
+
+#[test]
+fn cch_4_3_a_corrupt_entry_that_cannot_be_removed_is_told_and_read_once() {
+    run(async {
+        let events = Events::default();
+        let _guard = tracing::subscriber::set_default(events.clone());
+        let installation = Installation::new();
+        installation.stored("abc", 10).await;
+        let name = installation.only_name();
+        let store_place = &installation.store;
+        store_place.put(&name, vec![7; 200]);
+        store_place.refuse_removals(true);
+        let replica = installation.replica();
+        for _ in 0..200 {
+            assert_eq!(found(&replica, "abc").await, None);
+        }
+        settle().await;
+        assert_eq!(installation.corrupt.told(), 1);
+        assert_eq!(store_place.opened.load(Ordering::SeqCst), 1);
+        let discarded = "accipiter_cache_discarded_total";
+        assert_eq!(events.sum(discarded, Some("shared"), Some("corrupt")), 1);
+        // The execution that follows takes it away once the store lets it.
+        store_place.refuse_removals(false);
+        replica.clear();
+        store(&replica, &key("abc"), versions(&[]), &[batch(0, 5)]).unwrap();
+        settle().await;
+        replica.clear();
+        assert_eq!(found(&replica, "abc").await, Some(vec![batch(0, 5)]));
+        assert_eq!(installation.corrupt.told(), 1);
+    });
+}

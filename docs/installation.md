@@ -194,7 +194,7 @@ encryption_key = "secret:accipiter_cache_key"  # mandatory, unlike every other k
 Every replica has the same `encryption_key`, which encrypts each result with AES-256-GCM
 (CCH-4). After the key changes, the earlier results are not read again and leave by themselves
 (CCH-4.4). A result that was altered is removed, is never delivered, and leaves a
-`security` record and the alarm `cache_entry_corrupt`.
+`security` record and the alarm `cache_entry_corrupt`, once even when the store does not remove it.
 
 The tier never makes a request fail: a store that is down or slower than the two limits is as if
 the result were not there, and after five failures in a row a replica does not ask it for 30

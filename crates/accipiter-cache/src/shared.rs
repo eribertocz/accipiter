@@ -12,6 +12,7 @@ mod object;
 mod pass;
 mod reading;
 mod sealing;
+mod unremoved;
 mod writing;
 
 use std::collections::HashMap;
@@ -26,6 +27,7 @@ use breaker::Breaker;
 use name::Names;
 use pass::Passes;
 use reading::Flight;
+use unremoved::Unremoved;
 
 pub(crate) use writing::Finished;
 
@@ -80,6 +82,8 @@ pub struct SharedTier {
     breaker: Arc<Breaker>,
     /// The reads in progress, one for each key (CCH-3.5).
     flights: Mutex<HashMap<ResultKey, Flight>>,
+    /// The entries that did not verify and could not be removed (CCH-4.3).
+    unremoved: Unremoved,
     /// The writes that may still be pending.
     writes: Arc<Semaphore>,
     passes: Passes,
@@ -107,6 +111,7 @@ impl SharedTier {
             monitor: parts.monitor,
             engine_versions: parts.engine_versions,
             flights: Mutex::default(),
+            unremoved: Unremoved::default(),
             writes: Arc::new(Semaphore::new(PENDING_WRITES)),
             passes: Passes::default(),
         }

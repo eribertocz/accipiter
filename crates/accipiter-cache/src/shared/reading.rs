@@ -7,7 +7,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, MutexGuard, PoisonError};
 
 use accipiter_ports::{
-    CacheMark, CachedResult, GatheredBatch, MemoryHold, ObjectKey, ResultKey, StoreError,
+    CacheMark, CachedResult, GatheredBatch, MemoryHold, ObjectKey, ResultKey,
+    StoreError,
 };
 use arrow::buffer::MutableBuffer;
 use tokio::runtime::Handle;
@@ -84,6 +85,10 @@ impl SharedTier {
         let (Some(name), Ok(runtime)) = (self.names.entry(key), Handle::try_current()) else {
             return Joined::Ended(None);
         };
+        // It was told already, and the store still has it (CCH-4.3).
+        if self.unremoved.size(&name).is_some() {
+            return Joined::Ended(None);
+        }
         let Some(ticket) = self.breaker.admit_read() else {
             return Joined::Ended(None);
         };
@@ -144,7 +149,7 @@ impl SharedTier {
             Opened::Corrupt => {
                 outcome.send_replace(Some(None));
                 metrics::discarded(Tier::Shared, Discarded::Corrupt);
-                self.remove_corrupt(&name, size).await;
+                self.remove_corrupt(name, size).await;
             }
         }
     }
@@ -218,10 +223,12 @@ impl SharedTier {
         Opened::Entry(result)
     }
 
-    /// Removes the entry at `name`, of `size` bytes, that did not verify (CCH-4.3).
-    async fn remove_corrupt(&self, name: &ObjectKey, size: u64) {
-        if self.store.remove(name, size).await.is_err() {
+    /// Removes the entry at `name`, of `size` bytes, that did not verify, or remembers that it is
+    /// still there, so that it is told once (CCH-4.3).
+    async fn remove_corrupt(&self, name: ObjectKey, size: u64) {
+        if self.store.remove(&name, size).await.is_err() {
             metrics::shared_failure();
+            self.unremoved.remember(name, size);
         }
         self.monitor.entry_corrupt().await;
     }
