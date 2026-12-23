@@ -24,6 +24,9 @@ const POSTGRES: &str = "postgres:";
 /// What marks a remote location (EXD-2.4).
 const REMOTE: &str = "://";
 
+/// The `period` of a version of a whole table (Menura PLN-3.3).
+const WHOLE_TABLE: &str = "*";
+
 /// The format of the metadata file of a `DuckLake` catalog (EXD-2.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MetadataFormat {
@@ -95,9 +98,8 @@ fn decimal_integer(text: &str) -> Option<u64> {
 /// The version guarantee (`REXE-04`, EXD-4.6), checked with the pinned manifest only: the
 /// `pin.snapshot_id` of each needed `DuckLake` table equals the `snapshot_id` of its catalog,
 /// the one it is attached at; and each version of `data_versions` given for a `DuckLake` table
-/// is the version the manifest gives that table, its `data_token` (RCP-2.3): its `snapshot`, which
-/// Mergus writes from that `data_token` (MG-REQ-0218.1); a table without a version matches none. A plan whose `data_versions` is `null`
-/// is tied to no version (Menura EXE-7.3).
+/// holds, as [`holds`] states. A plan whose `data_versions` is `null` is tied to no version
+/// (Menura EXE-7.3).
 ///
 /// # Errors
 ///
@@ -107,11 +109,8 @@ pub fn check_versions(
     sources: &BTreeSet<String>,
     data_versions: Option<&[DataVersion]>,
 ) -> Result<(), ExecutionError> {
-    let pinned_table = |physical: &str| {
-        publication
-            .tables
-            .iter()
-            .find(|table| table.physical == physical)
+    let pinned_table = |source: &str| {
+        PublishedTable::of_source(&publication.tables, source)
             .filter(|table| table.pin.kind == PinKind::DucklakeSnapshot)
     };
     for table in sources.iter().filter_map(|source| pinned_table(source)) {
@@ -123,12 +122,31 @@ pub fn check_versions(
     }
     for version in data_versions.unwrap_or_default() {
         if let Some(table) = pinned_table(&version.source)
-            && table.version() != Some(version.version.snapshot.as_str())
+            && !holds(version, table)
         {
             return Err(ExecutionError::VersionMismatch);
         }
     }
     Ok(())
+}
+
+/// Whether `version` is a version the manifest of `table` states (EXD-4.6): for the whole table,
+/// its `data_token` (MG-REQ-0218.1), and a table without one matches none; for a named period, of
+/// a partitioned table or of a summary, the catalog version in which that period last changed
+/// (MG-REQ-0218.3, MG-REQ-0237.8), a decimal integer not greater than the `snapshot_id` of the
+/// catalog.
+fn holds(version: &DataVersion, table: &PublishedTable) -> bool {
+    let snapshot = version.version.snapshot.as_str();
+    if version.period == WHOLE_TABLE {
+        return table.version() == Some(snapshot);
+    }
+    let catalog = table
+        .catalog
+        .as_ref()
+        .and_then(|catalog| decimal_integer(&catalog.snapshot_id));
+    decimal_integer(snapshot)
+        .zip(catalog)
+        .is_some_and(|(changed, catalog)| changed <= catalog)
 }
 
 #[cfg(test)]

@@ -14,7 +14,7 @@ use accipiter_session::{AdoptionList, MergusEnvironment, Publications, read_mani
 use accipiter_storage::places::Place;
 use serde_json::{Value, json};
 
-use crate::session_pin_support::block_on;
+use crate::session_pin_support::{block_on, physical, store_as_mergus};
 
 /// The data source of the plans of the model: the origin of its catalog documents, the database
 /// the `DuckLake` catalog is attached as (EXD-4.1).
@@ -26,12 +26,10 @@ pub const ENVIRONMENT: &str = "prod";
 /// The publication of the test.
 pub const MANIFEST: &str = "3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c";
 
-/// The two tables of the publication: the logical name, the relation and its columns, each with
-/// its logical type and its physical type. They keep the names of the first two tables of the
-/// Mergus example.
+/// The two tables of the publication: the logical name, as the model writes it (EXD-4.1), and its
+/// columns, each with its physical type.
 const TABLES: [Table; 2] = [
     (
-        "orders",
         "gold.orders",
         &[
             ("order_id", "INTEGER"),
@@ -40,19 +38,14 @@ const TABLES: [Table; 2] = [
         ],
     ),
     (
-        "stock",
         "public.stock",
         &[("item_id", "INTEGER"), ("quantity", "INTEGER")],
     ),
 ];
 
-/// A table of the publication: its logical name, its relation and its columns, each with its
-/// name and its physical type.
-type Table = (
-    &'static str,
-    &'static str,
-    &'static [(&'static str, &'static str)],
-);
+/// A table of the publication: its logical name and its columns, each with its name and its
+/// physical type.
+type Table = (&'static str, &'static [(&'static str, &'static str)]);
 
 /// The Mergus catalog of the test, in memory: what Mergus publishes, read only by Accipiter.
 #[derive(Clone, Default)]
@@ -108,7 +101,7 @@ fn logical_type(physical: &str) -> Value {
 fn catalog_schema() -> Vec<u8> {
     let relations: Vec<Value> = TABLES
         .iter()
-        .map(|(_, source, columns)| {
+        .map(|(source, columns)| {
             let columns: Vec<Value> = columns
                 .iter()
                 .map(|(name, physical)| {
@@ -133,7 +126,7 @@ fn catalog_schema() -> Vec<u8> {
 fn catalog_state(snapshot: u64) -> Vec<u8> {
     let relations: Vec<Value> = TABLES
         .iter()
-        .map(|(_, source, _)| {
+        .map(|(source, _)| {
             json!({"source": source, "row_count_estimate": 3,
                    "version": {"origin": DATA_SOURCE, "snapshot": snapshot.to_string()}})
         })
@@ -155,9 +148,9 @@ fn manifest(example: &[u8], lake: &Lake, snapshot: u64) -> Value {
     let location = lake.location();
     let tables: Vec<Value> = TABLES
         .iter()
-        .map(|(name, physical, _)| {
+        .map(|(name, _)| {
             json!({
-                "name": name, "physical": physical, "level": "A",
+                "name": name, "physical": physical(name), "level": "A",
                 "engine": "ducklake", "location": location, "encrypted": false,
                 "data_version": snapshot, "data_token": snapshot, "live": false,
                 "freshness": {}, "pin": {"kind": "ducklake_snapshot", "snapshot_id": snapshot},
@@ -189,7 +182,8 @@ pub fn publish_and_adopt(
         data: lake_directory.join("files"),
         extensions: crate::session_pin_support::new_directory(root, "fixture-extensions"),
     };
-    let snapshot = lake.commit(&format!("USE lake;\n{data}\nUSE memory;"));
+    let stored = store_as_mergus(&TABLES.map(|(name, _)| name));
+    let snapshot = lake.commit(&format!("USE lake;\n{data}\n{stored}USE memory;"));
     let catalog = MemoryCatalog::default();
     catalog.put("ducklake%3Aprod/schema/42.json", catalog_schema());
     catalog.put(

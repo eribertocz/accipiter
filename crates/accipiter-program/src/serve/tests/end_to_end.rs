@@ -88,10 +88,9 @@ pub(super) fn worker_binary() -> Option<PathBuf> {
 /// The adopted publication of the model: its catalog documents, and its two tables read live
 /// from the `DuckDB` file `database`.
 fn publications(model: &Path, database: &Path) -> Arc<Publications> {
-    let table = |physical: &str| PublishedTable {
-        name: physical.rsplit('.').next().unwrap_or(physical).to_owned(),
-        ..PublishedTable::live(
-            physical.to_owned(),
+    let table = |name: &str| {
+        PublishedTable::live(
+            name.to_owned(),
             "duckdb".to_owned(),
             database.to_string_lossy().into_owned(),
         )

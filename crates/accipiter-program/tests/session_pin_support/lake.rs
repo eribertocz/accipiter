@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 use accipiter_executor_duckdb::fixtures::write_ducklake;
 use serde_json::{Value, json};
 
-use crate::DATA_SOURCE;
+use crate::session_pin_support::physical;
+use crate::{CUSTOMERS, DATA_SOURCE, ORDERS};
 
 /// The `DuckLake` catalog of the test: its metadata file, its data and the directory of the
 /// embedded extension the fixture loads.
@@ -28,34 +29,50 @@ impl Lake {
     }
 }
 
-/// The catalog state of the model with one version per relation, `snapshot`, named by its own
-/// `document_id` snapshot `state-<snapshot>`.
-pub fn catalog_state(model: &Path, snapshot: u64) -> Vec<u8> {
+/// The snapshots a publication of the test stands on: the first one, which wrote the data of the
+/// model, and its own, whose later rows are all of one more period, 2026-10.
+#[derive(Clone, Copy)]
+pub struct Snapshots {
+    pub first: u64,
+    pub own: u64,
+}
+
+/// The catalog state of the model at `snapshots`, named by its own `document_id` snapshot
+/// `state-<own>`: the orders keep their `partitions`, whose periods changed in different
+/// snapshots, and the customers have the version of the first one.
+pub fn catalog_state(model: &Path, snapshots: Snapshots) -> Vec<u8> {
     let mut state: Value =
         serde_json::from_slice(&fs::read(model.join("catalog-state.json")).unwrap()).unwrap();
-    state["document_id"]["snapshot"] = json!(format!("state-{snapshot}"));
+    let Snapshots { first, own } = snapshots;
+    state["document_id"]["snapshot"] = json!(format!("state-{own}"));
+    let version = |snapshot: u64| json!({"origin": DATA_SOURCE, "snapshot": snapshot.to_string()});
+    let mut periods = vec![json!({"period": "2026-09", "version": version(first - 1)})];
+    if own > first {
+        periods.push(json!({"period": "2026-10", "version": version(own)}));
+    }
+    periods.push(json!({"period": "2026-11", "version": version(first)}));
     for relation in state["relations"].as_array_mut().unwrap() {
-        let relation = relation.as_object_mut().unwrap();
-        relation.remove("partitions");
-        relation.insert(
-            "version".to_owned(),
-            json!({"origin": DATA_SOURCE, "snapshot": snapshot.to_string()}),
-        );
+        if relation["source"] == ORDERS {
+            relation["partitions"]["versions"] = json!(periods);
+        } else {
+            relation["version"] = version(first);
+        }
     }
     serde_json::to_vec(&state).unwrap()
 }
 
 /// The manifest `id`, derived from the example `example`, over the two `DuckLake` tables of
-/// `lake` at `snapshot`, whose `data_token` is `snapshot`.
-pub fn manifest(example: &[u8], id: &str, lake: &Lake, snapshot: u64) -> Value {
+/// `lake` at `snapshots`: the `data_token` of the orders is their latest snapshot, and that of the
+/// customers the first one.
+pub fn manifest(example: &[u8], id: &str, lake: &Lake, snapshots: Snapshots) -> Value {
     let mut manifest: Value = serde_json::from_slice(example).unwrap();
-    let snapshot = snapshot.to_string();
+    let snapshot = snapshots.own.to_string();
     let location = lake.location();
-    let table = |name: &str| {
+    let table = |name: &str, token: u64| {
         json!({
-            "name": name, "physical": format!("shop.{name}"), "level": "A",
+            "name": name, "physical": physical(name), "level": "A",
             "engine": "ducklake", "location": location, "encrypted": false,
-            "data_version": snapshot, "data_token": snapshot, "live": false,
+            "data_version": snapshot, "data_token": token.to_string(), "live": false,
             "freshness": {}, "pin": {"kind": "ducklake_snapshot", "snapshot_id": snapshot},
             "quality": {"status": "passed", "passed": 0, "warned": 0, "failed": 0},
             "health": {"status": "healthy"}
@@ -66,6 +83,9 @@ pub fn manifest(example: &[u8], id: &str, lake: &Lake, snapshot: u64) -> Value {
     manifest["readable_until"] = json!("2999-12-31T00:00:00.000Z");
     manifest["catalogs"] =
         json!([{"engine": "ducklake", "location": location, "snapshot_id": snapshot}]);
-    manifest["tables"] = json!([table("orders"), table("customers")]);
+    manifest["tables"] = json!([
+        table(ORDERS, snapshots.own),
+        table(CUSTOMERS, snapshots.first)
+    ]);
     manifest
 }

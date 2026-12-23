@@ -1,7 +1,6 @@
 //! Attaching the databases of a publication to the engine of a worker process, read-only and
-//! under the names of EXD-4.1, a `DuckLake` catalog pinned to the snapshot of the publication,
-//! and detaching them to read another (EXD-4.2, EXD-4.4, EXD-4.5, EXD-4.8 to EXD-4.10,
-//! EXD-4.13).
+//! one by one: a file of `live` tables under its name of EXD-4.1, a `DuckLake` catalog pinned to
+//! the snapshot of the publication (EXD-4.2, EXD-4.4, EXD-4.5, EXD-4.9, EXD-4.10, EXD-4.13).
 //!
 //! Only the location, the name, the snapshot, the data path and the key of a source enter these
 //! statements, as literals, a decimal integer and a quoted identifier; no value of a request
@@ -16,12 +15,12 @@ use duckdb::Connection;
 
 use crate::ducklake::{MetadataFormat, metadata_file};
 use crate::engine::literal;
-use crate::engine_error::classify_attach_error;
+use crate::engine_error::classify_catalog_error;
 use crate::failure::ExecutionError;
 use crate::messages::QueryFailure;
 use accipiter_ports::PinKind;
 
-use crate::publication::{AttachedDatabase, Publication, PublicationSources};
+use crate::publication::{AttachedCatalog, AttachedDatabase, Publication};
 
 /// Where a `DuckDB` database file has its magic bytes.
 const MAGIC_OFFSET: usize = 8;
@@ -29,83 +28,45 @@ const MAGIC_OFFSET: usize = 8;
 const MAGIC: &[u8; 4] = b"DUCK";
 /// The header a `SQLite` database file starts with.
 const SQLITE_HEADER: &[u8; 16] = b"SQLite format 3\0";
-/// The name of the in-memory working database (EXD-3.6).
-const WORKING_DATABASE: &str = "memory";
 
-/// Attaches every database of `sources` read-only, and makes the default one, if any, the
-/// default database of the connection (EXD-4.1). A database no needed table is read from is
-/// left out when it cannot be attached (decision 0081); on any other failure nothing stays
-/// attached.
+/// Attaches the file of `database` read-only under its name (EXD-4.1a, EXD-4.2).
 ///
 /// # Errors
 ///
-/// [`QueryFailure::SourceEngineMismatch`] when a file is not a `DuckDB` database (EXD-4.10),
-/// [`QueryFailure::VersionExpired`] when the pinned snapshot of a catalog does not exist
-/// (EXD-4.7), and [`QueryFailure::SourceUnavailable`] when a file cannot be read or attached
-/// (EXD-6.7, EXD-4.13).
-pub fn attach_all(
+/// [`QueryFailure::SourceEngineMismatch`] when it is not a `DuckDB` database (EXD-4.10), and
+/// [`QueryFailure::SourceUnavailable`] when it cannot be read or attached (EXD-6.7, EXD-4.13).
+pub fn attach_file(
     connection: &Connection,
-    sources: &PublicationSources,
+    database: &AttachedDatabase,
 ) -> Result<(), QueryFailure> {
-    let mut attached = Vec::new();
-    for database in &sources.databases {
-        let (file, format) = engine_file(database);
-        let outcome = check_engine(file, format).and_then(|()| {
-            connection
-                .execute_batch(&attach_statement(database))
-                .map_err(|error| classify_attach_error(database, &error.to_string()))
-        });
-        match outcome {
-            Ok(()) => attached.push(database.clone()),
-            Err(_) if !database.required => {}
-            Err(failure) => {
-                let _ = detach(connection, &attached);
-                return Err(failure);
-            }
-        }
-    }
-    let default = attached.iter().find(|database| database.default);
-    if let Some(default) = default
-        && connection
-            .execute_batch(&format!("USE {}", identifier(&default.name)))
-            .is_err()
-    {
-        let _ = detach(connection, &attached);
-        return Err(QueryFailure::SourceUnavailable);
-    }
-    Ok(())
-}
-
-/// Detaches every database of `sources`, once the working database is the default again
-/// (EXD-4.8).
-///
-/// # Errors
-///
-/// [`QueryFailure::SourceUnavailable`] when one cannot be detached.
-pub fn detach_all(
-    connection: &Connection,
-    sources: &PublicationSources,
-) -> Result<(), QueryFailure> {
-    detach(connection, &sources.databases)
-}
-
-fn detach(connection: &Connection, databases: &[AttachedDatabase]) -> Result<(), QueryFailure> {
+    check_engine(&database.location, MetadataFormat::DuckDb)?;
     connection
-        .execute_batch(&format!("USE {WORKING_DATABASE}"))
-        .map_err(|_| QueryFailure::SourceUnavailable)?;
-    for database in databases {
-        connection
-            .execute_batch(&format!(
-                "DETACH DATABASE IF EXISTS {}",
-                identifier(&database.name)
-            ))
-            .map_err(|_| QueryFailure::SourceUnavailable)?;
-    }
-    Ok(())
+        .execute_batch(&file_statement(database))
+        .map_err(|_| QueryFailure::SourceUnavailable)
+}
+
+/// Attaches `catalog` read-only under `name`, at its pinned snapshot (EXD-4.4, EXD-4.5).
+///
+/// # Errors
+///
+/// [`QueryFailure::SourceEngineMismatch`] when its metadata file is not of the format its attach
+/// string names (EXD-4.10), [`QueryFailure::VersionExpired`] when the snapshot does not exist
+/// (EXD-4.7), and [`QueryFailure::SourceUnavailable`] when it cannot be read or attached
+/// (EXD-6.7).
+pub fn attach_catalog(
+    connection: &Connection,
+    catalog: &AttachedCatalog,
+    name: &str,
+) -> Result<(), QueryFailure> {
+    let (file, format) = metadata_file(&catalog.location).ok_or(QueryFailure::SourceUnavailable)?;
+    check_engine(file, format)?;
+    connection
+        .execute_batch(&catalog_statement(catalog, name))
+        .map_err(|error| classify_catalog_error(&error.to_string()))
 }
 
 /// Checks, reading only, that the data source `name` can be read in `publication`: it has at
-/// least one `live` `duckdb` table, and the file of each is a `DuckDB` database that can be read
+/// least one `live` `duckdb` table whose `physical` is its `name` (EXD-4.1a), and the file of each is a `DuckDB` database that can be read
 /// (EXD-4.1, EXD-4.9, EXD-4.10). A two-part table belongs to every source, since it is read from
 /// the database the plan's `data_source` names (EXD-4.11). The check of `accipiter check
 /// --connect` (ADM-2.4a): nothing is attached and nothing is written.
@@ -119,8 +80,9 @@ pub fn check_source(publication: &Publication, name: &str) -> Result<(), Executi
         .tables
         .iter()
         .filter(|table| table.pin.kind == PinKind::Live && table.engine == "duckdb")
+        .filter(|table| table.physical == table.name)
         .filter(
-            |table| match table.physical.split('.').collect::<Vec<_>>().as_slice() {
+            |table| match table.name.split('.').collect::<Vec<_>>().as_slice() {
                 [catalog, _, _] => *catalog == name,
                 [_, _] => true,
                 _ => false,
@@ -135,17 +97,6 @@ pub fn check_source(publication: &Publication, name: &str) -> Result<(), Executi
         .into_iter()
         .try_for_each(|location| check_engine(location, MetadataFormat::DuckDb))
         .map_err(|_| ExecutionError::SourceUnavailable)
-}
-
-/// The database file of `database` and the format it must have: its location, a `DuckDB`
-/// file, or the metadata file of a `DuckLake` catalog, of the format its attach string names
-/// (EXD-2.4, EXD-4.5, EXD-4.10).
-fn engine_file(database: &AttachedDatabase) -> (&str, MetadataFormat) {
-    match database.pinned {
-        Some(_) => metadata_file(&database.location)
-            .unwrap_or((&database.location, MetadataFormat::DuckDb)),
-        None => (&database.location, MetadataFormat::DuckDb),
-    }
 }
 
 /// Checks that the file at `location` is a database of `format` before it is read
@@ -174,23 +125,29 @@ fn check_engine(location: &str, format: MetadataFormat) -> Result<(), QueryFailu
 }
 
 /// `ATTACH '<location>' AS "<name>" (READ_ONLY[, ENCRYPTION_KEY '<key>'])` (EXD-4.2,
-/// EXD-4.13), or, for a `DuckLake` catalog, `ATTACH '<location>' AS "<name>" (READ_ONLY,
-/// SNAPSHOT_VERSION <snapshot_id>[, DATA_PATH '<data_path>'])` (EXD-4.4, EXD-4.5).
-fn attach_statement(database: &AttachedDatabase) -> String {
-    let options = match &database.pinned {
-        Some(pinned) => {
-            let data_path = pinned
-                .data_path
-                .as_ref()
-                .map_or_else(String::new, |path| format!(", DATA_PATH {}", literal(path)));
-            format!(", SNAPSHOT_VERSION {}{data_path}", pinned.snapshot_id)
-        }
-        None => key_option(database),
-    };
+/// EXD-4.13).
+fn file_statement(database: &AttachedDatabase) -> String {
     format!(
-        "ATTACH {} AS {} (READ_ONLY{options})",
+        "ATTACH {} AS {} (READ_ONLY{})",
         literal(&database.location),
-        identifier(&database.name)
+        identifier(&database.name),
+        key_option(database)
+    )
+}
+
+/// `ATTACH '<location>' AS "<name>" (READ_ONLY, SNAPSHOT_VERSION <snapshot_id>[, DATA_PATH
+/// '<data_path>'])` (EXD-4.4, EXD-4.5).
+fn catalog_statement(catalog: &AttachedCatalog, name: &str) -> String {
+    let pinned = &catalog.pinned;
+    let data_path = pinned
+        .data_path
+        .as_ref()
+        .map_or_else(String::new, |path| format!(", DATA_PATH {}", literal(path)));
+    format!(
+        "ATTACH {} AS {} (READ_ONLY, SNAPSHOT_VERSION {}{data_path})",
+        literal(&catalog.location),
+        identifier(name),
+        pinned.snapshot_id
     )
 }
 
@@ -205,7 +162,7 @@ fn key_option(database: &AttachedDatabase) -> String {
 }
 
 /// `name` as a quoted identifier: between double quotes, each double quote doubled.
-fn identifier(name: &str) -> String {
+pub fn identifier(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 
@@ -214,9 +171,9 @@ mod tests {
     use super::*;
     use crate::secret::SecretText;
 
-    fn table(physical: &str, location: &str) -> accipiter_ports::PublishedTable {
+    fn table(name: &str, location: &str) -> accipiter_ports::PublishedTable {
         accipiter_ports::PublishedTable::live(
-            physical.to_owned(),
+            name.to_owned(),
             "duckdb".to_owned(),
             location.to_owned(),
         )
@@ -259,39 +216,33 @@ mod tests {
         let database = AttachedDatabase {
             name: "conformance:sample".to_owned(),
             location: "/data/it's.duckdb".to_owned(),
-            default: true,
             required: true,
             encryption_key: None,
-            pinned: None,
         };
         assert_eq!(
-            attach_statement(&database),
+            file_statement(&database),
             "ATTACH '/data/it''s.duckdb' AS \"conformance:sample\" (READ_ONLY)"
         );
     }
 
-    fn pinned_database(location: &str, data_path: Option<&str>) -> AttachedDatabase {
-        AttachedDatabase {
-            name: "gold".to_owned(),
+    /// The statement that attaches the catalog `location` at the snapshot 42.
+    fn pinned_statement(location: &str, data_path: Option<&str>) -> String {
+        let catalog = AttachedCatalog {
             location: location.to_owned(),
-            default: false,
-            required: true,
-            encryption_key: None,
-            pinned: Some(crate::publication::PinnedSnapshot {
+            pinned: crate::publication::PinnedSnapshot {
                 snapshot_id: 42,
                 data_path: data_path.map(str::to_owned),
-            }),
-        }
+            },
+            relations: Vec::new(),
+        };
+        catalog_statement(&catalog, "accipiter.catalog.0")
     }
 
     #[test]
     fn exd_4_4_a_ducklake_catalog_is_attached_read_only_at_its_snapshot() {
         assert_eq!(
-            attach_statement(&pinned_database(
-                "ducklake:/lake/gold.ducklake",
-                Some("/lake/files/")
-            )),
-            "ATTACH 'ducklake:/lake/gold.ducklake' AS \"gold\" \
+            pinned_statement("ducklake:/lake/gold.ducklake", Some("/lake/files/")),
+            "ATTACH 'ducklake:/lake/gold.ducklake' AS \"accipiter.catalog.0\" \
              (READ_ONLY, SNAPSHOT_VERSION 42, DATA_PATH '/lake/files/')"
         );
     }
@@ -299,34 +250,20 @@ mod tests {
     #[test]
     fn exd_4_5_without_a_data_path_the_catalog_metadata_applies() {
         assert_eq!(
-            attach_statement(&pinned_database("ducklake:/lake/gold.ducklake", None)),
-            "ATTACH 'ducklake:/lake/gold.ducklake' AS \"gold\" (READ_ONLY, SNAPSHOT_VERSION 42)"
+            pinned_statement("ducklake:/lake/gold.ducklake", None),
+            "ATTACH 'ducklake:/lake/gold.ducklake' AS \"accipiter.catalog.0\" (READ_ONLY, SNAPSHOT_VERSION 42)"
         );
     }
 
     #[test]
     fn exd_4_5_a_quote_in_a_location_or_a_data_path_stays_a_literal() {
         assert_eq!(
-            attach_statement(&pinned_database(
+            pinned_statement(
                 "ducklake:/lake/it's', SNAPSHOT_VERSION 1); --.ducklake",
                 Some("/lake/o'files/")
-            )),
-            "ATTACH 'ducklake:/lake/it''s'', SNAPSHOT_VERSION 1); --.ducklake' AS \"gold\" \
+            ),
+            "ATTACH 'ducklake:/lake/it''s'', SNAPSHOT_VERSION 1); --.ducklake' AS \"accipiter.catalog.0\" \
              (READ_ONLY, SNAPSHOT_VERSION 42, DATA_PATH '/lake/o''files/')"
-        );
-    }
-
-    #[test]
-    fn exd_4_10_the_metadata_file_of_a_ducklake_catalog_is_checked() {
-        let database = pinned_database("ducklake:/lake/gold.ducklake", None);
-        assert_eq!(
-            engine_file(&database),
-            ("/lake/gold.ducklake", MetadataFormat::DuckDb)
-        );
-        let database = pinned_database("ducklake:sqlite:/lake/gold.sqlite", None);
-        assert_eq!(
-            engine_file(&database),
-            ("/lake/gold.sqlite", MetadataFormat::Sqlite)
         );
     }
 
@@ -357,11 +294,8 @@ mod tests {
     #[test]
     fn exd_4_5_a_sqlite_catalog_is_attached_read_only_at_its_snapshot() {
         assert_eq!(
-            attach_statement(&pinned_database(
-                "ducklake:sqlite:/lake/it's.sqlite",
-                Some("/lake/files/")
-            )),
-            "ATTACH 'ducklake:sqlite:/lake/it''s.sqlite' AS \"gold\" \
+            pinned_statement("ducklake:sqlite:/lake/it's.sqlite", Some("/lake/files/")),
+            "ATTACH 'ducklake:sqlite:/lake/it''s.sqlite' AS \"accipiter.catalog.0\" \
              (READ_ONLY, SNAPSHOT_VERSION 42, DATA_PATH '/lake/files/')"
         );
     }
@@ -371,13 +305,11 @@ mod tests {
         let database = AttachedDatabase {
             name: "gold".to_owned(),
             location: "/data/gold.duckdb".to_owned(),
-            default: false,
             required: true,
             encryption_key: Some(SecretText::new("k'1".to_owned())),
-            pinned: None,
         };
         assert_eq!(
-            attach_statement(&database),
+            file_statement(&database),
             "ATTACH '/data/gold.duckdb' AS \"gold\" (READ_ONLY, ENCRYPTION_KEY 'k''1')"
         );
         assert!(!format!("{database:?}").contains("k'1"));
@@ -420,13 +352,11 @@ mod tests {
         let database = AttachedDatabase {
             name: "gold".to_owned(),
             location: file.to_string_lossy().into_owned(),
-            default: false,
             required: true,
             encryption_key: None,
-            pinned: None,
         };
         connection
-            .execute_batch(&attach_statement(&database))
+            .execute_batch(&file_statement(&database))
             .unwrap();
         let count: i64 = connection
             .query_row("SELECT count(*) FROM gold.orders", [], |row| row.get(0))

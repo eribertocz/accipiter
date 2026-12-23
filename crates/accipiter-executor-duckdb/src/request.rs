@@ -11,7 +11,7 @@ use crate::failure::ExecutionError;
 use crate::messages::{EffectiveLimits, WorkerQuery};
 use crate::meter::Cancellation;
 use crate::plan::ExecutablePlan;
-use crate::publication::{Publication, SourceKeys, sources_for};
+use crate::publication::{NeededTables, Publication, SourceKeys, sources_for};
 use crate::results::{conform, result_schema};
 
 /// One execution of a plan.
@@ -42,17 +42,16 @@ pub fn prepare(
     clock: &dyn Clock,
 ) -> Result<(WorkerQuery, SchemaRef), ExecutionError> {
     let plan = request.plan;
-    let needed = plan.needed_sources();
-    let publication = sources_for(
-        request.publication,
-        &needed,
-        &plan.data_source,
-        clock.now_utc(),
-        request.keys,
-    )?;
+    let sources = plan.needed_sources();
+    let needed = NeededTables {
+        sources: &sources,
+        all_listed: plan.cache_key.data_versions.is_some(),
+        data_source: &plan.data_source,
+    };
+    let publication = sources_for(request.publication, &needed, clock.now_utc(), request.keys)?;
     check_versions(
         request.publication,
-        &needed,
+        &sources,
         plan.cache_key.data_versions.as_deref(),
     )?;
     let schema =
