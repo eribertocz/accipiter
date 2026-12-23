@@ -50,8 +50,9 @@ impl Attachment {
     }
 
     /// Attaches what `sources` names, and creates the names its catalogs lack. What is attached
-    /// for the same publication, files and catalogs is kept with its names; anything else is
-    /// detached first (EXD-4.8). On a failure nothing stays attached.
+    /// for the same publication, files and catalogs is kept with its names, unless `sources` lacks
+    /// one of their databases; anything else is detached first (EXD-4.8). On a failure nothing
+    /// stays attached.
     ///
     /// # Errors
     ///
@@ -188,8 +189,9 @@ impl Attachment {
     }
 }
 
-/// Whether `attached` and `wanted` are of one publication with the same files and catalogs,
-/// whatever the names of their relations and the default database.
+/// Whether what is attached for `attached` serves `wanted`: one publication, the same files and
+/// catalogs, and no database name that `wanted` lacks. A name left from an earlier request could
+/// be read as the first part of a source of two parts, whose schema has that name (EXD-4.1).
 fn shares_attachments(attached: &PublicationSources, wanted: &PublicationSources) -> bool {
     attached.publication == wanted.publication
         && attached.databases == wanted.databases
@@ -199,6 +201,18 @@ fn shares_attachments(attached: &PublicationSources, wanted: &PublicationSources
             .iter()
             .zip(&wanted.catalogs)
             .all(|(left, right)| left.location == right.location && left.pinned == right.pinned)
+        && database_names(attached).is_subset(&database_names(wanted))
+}
+
+/// The database names of the relations of `sources`.
+fn database_names(sources: &PublicationSources) -> BTreeSet<&str> {
+    let relations = sources
+        .catalogs
+        .iter()
+        .flat_map(|catalog| &catalog.relations);
+    relations
+        .map(|relation| relation.database.as_str())
+        .collect()
 }
 
 /// The name the catalog at `position` is attached under. It holds dots, so no part of a `source`

@@ -282,3 +282,54 @@ fn exd_4_6_a_summary_whose_versions_are_those_of_its_base_table_is_read() {
     );
     assert_eq!(value(&pool, &plan, &context), Ok(3));
 }
+
+#[test]
+fn exd_4_1b_no_request_depends_on_an_earlier_one_whatever_the_parts_of_its_names() {
+    const TWO_PARTS: &str = "gold.orders";
+    const ITEMS: &str = "silver.items";
+    let declaration = declaration("names-parts", 1, 1000);
+    let (lake, _) = Lake::with_two_tables(&data_directory(&declaration), "gold");
+    let snapshot = lake.commit(&format!(
+        "CREATE TABLE lake.{} AS SELECT 1 AS id; CREATE TABLE lake.{} AS SELECT 1 AS id;",
+        quoted(&physical(TWO_PARTS)),
+        quoted(&physical(ITEMS)),
+    ));
+    let (pool, _) = pool_of(declaration);
+    let version = snapshot.to_string();
+    let request = |relations: &str, sources: &[&str]| {
+        let versions: Vec<_> = sources
+            .iter()
+            .map(|source| (*source, "*", version.as_str()))
+            .collect();
+        with_versions(&format!("SELECT COUNT(*) AS n FROM {relations}"), &versions)
+    };
+    let requests = [
+        request(TWO_PARTS, &[TWO_PARTS]),
+        request(ORDERS, &[ORDERS]),
+        request(ITEMS, &[ITEMS]),
+        request("gold.main.orders, silver.items", &[ORDERS, ITEMS]),
+        request("gold.orders, silver.items", &[TWO_PARTS, ITEMS]),
+    ];
+    let mut publications = 0_u32;
+    // Another publication detaches everything, so its first request finds nothing attached.
+    let mut fresh = || {
+        publications += 1;
+        let names = [TWO_PARTS, ORDERS, ITEMS];
+        let mut context = context(names.map(|name| lake.table(name, snapshot)).to_vec());
+        context.publication.id = format!("{publications:032x}");
+        context
+    };
+    let alone: Vec<_> = requests
+        .iter()
+        .map(|request| value(&pool, request, &fresh()))
+        .collect();
+    assert_eq!(alone, [Ok(1), Ok(2), Ok(1), Ok(2), Ok(1)]);
+    for earlier in &requests {
+        for (request, expected) in requests.iter().zip(&alone) {
+            let context = fresh();
+            value(&pool, earlier, &context).unwrap();
+            let after = value(&pool, request, &context);
+            assert_eq!(after, *expected, "{} after {}", request.sql, earlier.sql);
+        }
+    }
+}
