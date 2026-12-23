@@ -35,6 +35,7 @@ mod admission;
 mod audit_reading;
 mod capabilities;
 mod catalog;
+mod compiling;
 mod deliveries;
 mod delivery;
 mod description;
