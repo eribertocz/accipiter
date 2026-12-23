@@ -84,10 +84,15 @@ pub(super) fn door(
     metadata: Option<ResourceMetadata>,
     found: &mut Vec<Found>,
 ) -> Option<DoorDeclaration> {
+    let api = api_door(table);
+    let transport = installation_transport(table);
+    let mut section = api.and_then(|api| table_at(api, "tls"));
+    if transport == InstallationTransport::OneComputer && section.take().is_some() {
+        found.push(("doors.api.tls".to_owned(), Problem::TlsWithPlainHttp));
+    }
     if !door_enabled(table) {
         return Some(DoorDeclaration::Off);
     }
-    let api = api_door(table);
     let listen = api.and_then(listen::listen);
     // The form stage reports a missing or malformed `listen` first; a problem is pushed here
     // too, so that the report never ends without a line.
@@ -95,7 +100,6 @@ pub(super) fn door(
         found.push(("doors.api.listen".to_owned(), Problem::Required));
         return None;
     };
-    let transport = installation_transport(table);
     let elsewhere = match transport {
         InstallationTransport::Https => None,
         InstallationTransport::OneComputer => Some(Problem::PlainHttpLoopbackRequired),
@@ -107,11 +111,6 @@ pub(super) fn door(
     let origins = AllowedOrigins::new(strings(api, "allowed_origins"))
         .map_err(|error| found.push(door_error(&error)))
         .ok();
-    let section = table_at(api, "tls");
-    if transport == InstallationTransport::OneComputer && section.is_some() {
-        found.push(("doors.api.tls".to_owned(), Problem::TlsWithPlainHttp));
-        return None;
-    }
     let tls = tls(section, found);
     Some(DoorDeclaration::On(Box::new(DeclaredDoor {
         listen,

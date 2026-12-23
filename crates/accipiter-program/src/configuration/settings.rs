@@ -164,7 +164,8 @@ fn identity(table: &Table, found: &mut Vec<Found>) -> Option<IdentitySettings> {
 }
 
 /// The protected resource metadata, served by the advertised issuers (IDN-11.2). The resource
-/// is an HTTPS address except with plain HTTP on one computer (API-2.2a), and is checked even when the identity settings are not valid.
+/// is an HTTPS address except with plain HTTP on one computer (API-2.2a), and is checked even when
+/// the identity settings are not valid.
 fn metadata(
     table: &Table,
     identity: Option<&IdentitySettings>,

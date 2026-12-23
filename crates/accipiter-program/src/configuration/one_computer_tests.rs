@@ -215,3 +215,26 @@ fn idn_2_4c_each_problem_of_one_computer_names_its_rule_and_its_message() {
     ];
     assert_eq!(found, expected);
 }
+
+#[test]
+fn api_2_2a_a_section_of_tls_is_not_allowed_with_the_door_off_either() {
+    let resource = "http://localhost:8443";
+    let https = "https://login.test.example";
+    let tls = "[doors.api.tls]\nmode = \"direct\"\n";
+    let mut table = table(
+        Asked::OneComputer,
+        resource,
+        "0.0.0.0",
+        "issuer",
+        https,
+        tls,
+    );
+    let api = table["doors"]["api"].as_table_mut().unwrap();
+    api.insert("enabled".to_owned(), false.into());
+    let expected = (
+        "doors.api.tls".to_owned(),
+        "API-2.2a",
+        "value not allowed".to_owned(),
+    );
+    assert_eq!(problems(&table), [expected]);
+}
