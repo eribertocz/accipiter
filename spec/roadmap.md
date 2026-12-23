@@ -119,7 +119,7 @@ What each version needs from them:
 | 0.8.0 | Cache separation by engine, declared | Menura 1.2.0 |
 | 0.7.0 | Metrics per dataset in `describe`; `sources` in `dependencies` | Menura 1.2.0 |
 | 0.7.0, later | Stable identifier `id`; `business` extension | Menura 1.5.0 |
-| 0.12.0, if published | The format of the proof of a person (FMT-6) and a source of the public keys of persons that is not Nucifraga (#505, REQ-3.6) | Nucifraga; `ornis` |
+| 0.12.0, if published | The format of the proof of a person (FMT-6) with its test kit; Accipiter keeps its own list of accepted keys in the configuration (#505, REQ-3.6) | Nucifraga 0.5 |
 | 0.10.0, if published | Whether a metric adds and whether higher is better (menura#1008) | Menura |
 | 0.13.0 | ClickHouse dialect | Menura 1.1.0 |
 | After the MVP | Versioned tables in ClickHouse | Mergus phase 1.5 (MG-REQ-0244) |
