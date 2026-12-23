@@ -35,6 +35,11 @@ impl RequestLimits for Limits {
         self.rate.admit(user, self.clock.now_monotonic())
     }
 
+    fn admit_lists(&self, user: &LimitedUser, lists: usize) -> Result<(), LimitRejection> {
+        self.rate
+            .admit_more(user, lists, self.clock.now_monotonic())
+    }
+
     fn admit_concurrent(&self, user: &LimitedUser) -> Result<ConcurrencySlot, LimitRejection> {
         self.concurrent.admit(user)
     }

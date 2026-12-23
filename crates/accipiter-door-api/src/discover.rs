@@ -1,6 +1,6 @@
 //! The discover functions once their caller is identified with their scopes: `POST /v1/values`
-//! (DIS-5), `GET /v1/freshness` (DIS-6), `GET /v1/capabilities` (DIS-7) and `POST /v1/explain`
-//! (DIS-8.1).
+//! (DIS-5), `POST /v1/values/search` (DIS-9), `GET /v1/freshness` (DIS-6), `GET /v1/capabilities`
+//! (DIS-7) and `POST /v1/explain` (DIS-8.1).
 //!
 //! The door reads the header `Accipiter-Session` and the body, and writes the answer. The core
 //! does the rest: it calls the check of the door only after the limits of the caller, and
@@ -10,7 +10,9 @@ use std::sync::Arc;
 
 use accipiter_contracts::SessionTicket;
 use accipiter_contracts::common::ResultFormat;
-use accipiter_contracts::discover::{DiscoverBody, DiscoverRejection, ReadBody, ValuesBody};
+use accipiter_contracts::discover::{
+    DiscoverBody, DiscoverRejection, ReadBody, ValueSearchBody, ValuesBody,
+};
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_contracts::documents::request::Request;
 use accipiter_contracts::failure::{AccipiterError, unexpected_failure};
@@ -21,6 +23,7 @@ use accipiter_core::{
 };
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::accept::JSON;
@@ -64,6 +67,7 @@ pub(crate) async fn answer(call: &DiscoverCall<'_>) -> Response {
     let body = object(call.body);
     match call.function {
         ServedFunction::FieldValues => field_values(call, body.as_ref()).await,
+        ServedFunction::SearchValues => search_values(call, body.as_ref()).await,
         ServedFunction::Freshness => freshness(call).await,
         ServedFunction::Capabilities => capabilities(call).await,
         ServedFunction::Explain => explain(call, body.as_ref()).await,
@@ -121,6 +125,30 @@ fn read_values(
     };
     let request_id = call.received.request_id();
     read().map_err(|rejection: DiscoverRejection| document(rejection.error(request_id), request_id))
+}
+
+/// The values that contain a text (DIS-9.5).
+async fn search_values(call: &DiscoverCall<'_>, body: Option<&Map<String, Value>>) -> Response {
+    let request_id = call.received.request_id();
+    let read = || {
+        let (body, in_body, _) = read_body::<ValueSearchBody>(call.body)?;
+        Ok(DiscoverChecked {
+            ticket: only_ticket(call.headers, in_body)?,
+            request: body.text,
+        })
+    };
+    let check = || {
+        read().map_err(|rejection: DiscoverRejection| {
+            document(rejection.error(request_id), request_id)
+        })
+    };
+    let answer = call
+        .path
+        .search_values(call.received, call.identity, body, check);
+    match answer.await {
+        Ok(answer) => respond(&answer),
+        Err(document) => document_response(&document),
+    }
 }
 
 /// Reads the body of a discover function: its size, its members and their form (DIS-3.1b).
@@ -262,7 +290,7 @@ fn document(error: AccipiterError, request_id: RequestId) -> Box<ErrorDocument> 
 }
 
 /// The answer 200 with the JSON `content`.
-fn respond(content: &Value) -> Response {
+fn respond(content: &impl Serialize) -> Response {
     match serde_json::to_vec(content) {
         Ok(bytes) => with_body(StatusCode::OK, JSON, bytes),
         Err(_) => internal(),

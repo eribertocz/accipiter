@@ -58,6 +58,7 @@ mod request_status;
 mod session;
 mod storage;
 mod usage;
+mod value_search;
 
 pub use audit::{
     AdminAction, AlarmChange, AlarmEvent, Asked, AskedFilter, AuditError, AuditEvent, AuditRange,
@@ -86,8 +87,9 @@ pub use description::{
     ModelDescriber, ModelDescription,
 };
 pub use discover::{
-    DatasetFreshness, DatasetFreshnesses, DatasetSources, DiscoverSettings, FreshnessStatus,
-    Installation, ModelSources, ValuesAsked, ValuesQuestions, ValuesRefusal,
+    DatasetFreshness, DatasetFreshnesses, DatasetSources, DeclaredFields, DiscoverSettings,
+    FreshnessStatus, Installation, InvalidFields, ModelSources, ValuesAsked, ValuesQuestions,
+    ValuesRefusal,
 };
 pub use execution::{EngineDetail, Execution, ExecutionFailure, Executor};
 pub use field_privacy::FieldPrivacy;
@@ -138,3 +140,6 @@ pub use storage::{
     ReadOnlyStore, StoreError, StoredObject, Version, WorkStore,
 };
 pub use usage::UsageCounter;
+pub use value_search::{
+    FieldValueList, SearchedField, SearchedFields, SearchedValue, ValueSearchScope, ValueSearches,
+};

@@ -365,6 +365,8 @@ startup_codes! {
         "Two uses of keys share the same key.";
     ExdEngineVersion => "ACC_EXD_ENGINE_VERSION",
         "The version of the data store engine is not supported.";
+    DisValueSearchFieldInvalid => "ACC_DIS_VALUE_SEARCH_FIELD_INVALID",
+        "A field listed for the search by value cannot be searched.";
     IdnTrustBundleInvalid => "ACC_IDN_TRUST_BUNDLE_INVALID",
         "The file of trusted authorities is not valid.";
 }

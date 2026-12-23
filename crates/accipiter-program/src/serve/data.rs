@@ -4,11 +4,12 @@
 //! over the declared places (OPS-1.1, OPS-2, API-4.2, API-6). The audit log and the model
 //! registry come first, so that the first adoption validates the active model and records its
 //! failure (SES-6.2, SES-6.4); the changes of the issuers are recorded right after the start-up
-//! record of the audit log (AUD-3.6). The executor and the receipts read the publication each request
-//! pinned, whichever adopted publication it is (EXD-4.8, REC-5.4); the worker processes start
-//! prepared for the publication adopted at start-up. The list of time zones is read from a worker process before the worker processes
-//! of the lane start, whether or not a publication was adopted (SES-3.3). The sealer of the audit
-//! log comes with them, and runs in the background from the moment it is built (AUD-7.1), and so
+//! record of the audit log (AUD-3.6). The executor and the receipts read the publication each
+//! request pinned, whichever adopted publication it is (EXD-4.8, REC-5.4); the worker processes
+//! start prepared for the publication adopted at start-up. The list of time zones is read from a
+//! worker process before the worker processes of the lane start, whether or not a publication was
+//! adopted (SES-3.3). The sealer of the audit log comes with them, and runs in the background from
+//! the moment it is built (AUD-7.1), and so
 //! does the expiry of the audit log (AUD-9.7); the reader of the audit log reads the durable and
 //! seals places (AUD-8).
 
@@ -43,6 +44,7 @@ use accipiter_storage::requests::DurableRequestStatuses;
 use accipiter_storage::secrets::SecretReader;
 use accipiter_storage::{OwnerDigestKey, PlatformDirectoryCheck, StoreReadiness};
 
+use super::discover::DiscoverSources;
 use super::installation::{DiscoverInputs, discovered};
 use super::issuers::{ClaimTime, record_issuer_changes};
 use super::keys::{RECEIPT_SIGNING_KEY, ReadKeys};
@@ -154,7 +156,8 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
     let sources = SessionSources::of(&inputs, keys, catalog, &registry, &clock).await;
     let regeneration = super::audit::regeneration(&inputs, catalog, &registry, history);
     let usage = start_usage(inputs.places, &clock, &audit);
-    let (compiler, discover) = discovered(&inputs, &registry, usage.clone());
+    let discover = DiscoverSources::of(&inputs, &registry, &audit, usage.clone());
+    let (compiler, discover) = discovered(&inputs, discover);
     let sessions = session_service(inputs.sessions, sources).await?;
     let components = DataComponents {
         clock: Arc::clone(&clock),

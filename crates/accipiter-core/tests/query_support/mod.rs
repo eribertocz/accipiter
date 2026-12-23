@@ -13,11 +13,13 @@ mod discover;
 mod doubles;
 mod history;
 mod kept;
+mod limits;
 mod pacing;
 mod reading;
 mod registry;
 mod sessions;
 mod usage;
+pub mod value_search;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, Ipv4Addr};
@@ -44,13 +46,14 @@ use std::sync::Mutex;
 use tokio::runtime::Runtime;
 
 pub use catalog::description;
-pub use discover::{EXPLANATION, TestDiscover, VALUES_MAX};
+pub use discover::{EXPLANATION, MATCHES_MAX, TestDiscover, VALUES_MAX};
 pub use doubles::{
-    Behavior, KEY_SET, PLAN_DOCUMENT, TestAudit, TestCompiler, TestExecutor, TestKept, TestLimits,
-    TestModels, TestReceipts, TestStatuses, TestValidator,
+    Behavior, KEY_SET, PLAN_DOCUMENT, TestAudit, TestCompiler, TestExecutor, TestKept, TestModels,
+    TestReceipts, TestStatuses, TestValidator,
 };
 pub use history::{Regenerated, TestAdoptions, TestHistory, TestVersions};
 pub use kept::{CHAIN, Kept, listed_pinned, pinned_model};
+pub use limits::TestLimits;
 pub use pacing::{Pace, TestProbe};
 pub use reading::{Asked, TestReader};
 pub use registry::{RegistryCall, TestRegistry, entry, registered_version};

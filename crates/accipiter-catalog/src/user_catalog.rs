@@ -10,8 +10,8 @@ use accipiter_contracts::discover::{
 use accipiter_contracts::documents::catalog::{Dataset, DatasetField, Described, Metric};
 use accipiter_contracts::{CatalogVersion, NonEmptyText};
 use accipiter_ports::{
-    CatalogPage, CatalogPageRequest, CatalogRefusal, CatalogSearch, ModelDescription, ModelVersion,
-    UserCatalog,
+    CatalogPage, CatalogPageRequest, CatalogRefusal, CatalogSearch, FieldValueList,
+    ModelDescription, ModelVersion, UserCatalog,
 };
 
 use crate::combinable::PathTable;
@@ -39,6 +39,8 @@ pub(crate) struct MadeCatalog {
     /// The texts of the elements, made by the first search: most catalogs are never searched.
     searched: OnceLock<SearchedCatalog>,
     search: Arc<SearchSettings>,
+    /// The fingerprint of the permissions it was described for.
+    permissions: String,
 }
 
 /// One language of a catalog, with the version of the catalog in it.
@@ -78,6 +80,7 @@ impl MadeCatalog {
             metrics: read.metrics,
             searched: OnceLock::new(),
             search: Arc::clone(search),
+            permissions: description.security_fingerprint.clone(),
         })
     }
 
@@ -126,11 +129,17 @@ impl MadeCatalog {
 
     /// The field `reference`.
     pub(crate) fn field(&self, reference: &str) -> Option<&DatasetField> {
+        self.field_of_dataset(reference).map(|(_, field)| field)
+    }
+
+    /// The field `reference`, after its dataset.
+    fn field_of_dataset(&self, reference: &str) -> Option<(&Dataset, &DatasetField)> {
         let field = |&(dataset, field): &(usize, usize)| {
-            self.datasets.get(dataset)?.fields.as_ref()?.get(field)
+            let dataset = self.datasets.get(dataset)?;
+            Some((dataset, dataset.fields.as_ref()?.get(field)?))
         };
         let place = place(&self.field_places, reference, |place| {
-            Some(&field(place)?.described)
+            Some(&field(place)?.1.described)
         })?;
         field(&place)
     }
@@ -212,6 +221,15 @@ impl UserCatalog for MadeCatalog {
     ) -> Result<SearchAnswer, CatalogRefusal> {
         let spoken = self.spoken(languages);
         crate::search::page(self, spoken, &*self.search.usage, search)
+    }
+
+    fn value_list(&self, reference: &str, limit: u32) -> Option<FieldValueList> {
+        let (dataset, field) = self.field_of_dataset(reference)?;
+        crate::values::value_list(&dataset.described, field, limit)
+    }
+
+    fn permissions(&self) -> &str {
+        &self.permissions
     }
 }
 

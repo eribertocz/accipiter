@@ -336,3 +336,28 @@ fn dis_1_7a_a_check_before_the_scopes_is_recorded_once_with_the_function() {
     assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
     assert_eq!(actions(&door), ["freshness"; 2]);
 }
+
+#[test]
+fn dis_9_5_the_search_by_value_answers_its_three_members_and_reads_only_its_body() {
+    let door = Harness::start(Mode::Direct);
+    let search = |body: &str| post(&door, "/v1/values/search", BOTH, body, &[]);
+    let found = search(r#"{"text": "potosi"}"#);
+    assert_eq!(found.status, StatusCode::OK);
+    let expected = json!({"matches": [], "may_have_more": false, "excluded_fields": []});
+    assert_eq!(document(&found), expected);
+    for (body, location) in [
+        (r#"{"text": "-"}"#, "/text"),
+        (r#"{"text": "potosi", "limit": 5}"#, "/limit"),
+        ("{}", "/text"),
+    ] {
+        let refused = document(&search(body));
+        assert_eq!(refused["code"], "ACC_DIS_REQUEST_INVALID", "{body}");
+        assert_eq!(refused["location"], location, "{body}");
+    }
+    assert_eq!(actions(&door), ["searchValues"; 4]);
+    for scope in BOTH {
+        let body = r#"{"text": "potosi"}"#;
+        let refused = post(&door, "/v1/values/search", &[*scope], body, &[]);
+        assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    }
+}

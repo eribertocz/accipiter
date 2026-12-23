@@ -47,5 +47,5 @@ pub use kept::{KeptCatalogs, MAX_KEPT_CATALOGS};
 pub use language::LanguagePreference;
 pub use search::SearchSettings;
 pub use usage::{Usage, UsageTable, UsageTables};
-pub use value_fields::{DeclaredFields, InvalidFields, ValueFieldServices, ValueFields};
+pub use value_fields::{ValueFieldServices, ValueFields};
 pub use values::FieldQuestions;

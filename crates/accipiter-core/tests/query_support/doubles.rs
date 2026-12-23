@@ -4,19 +4,19 @@ use std::collections::BTreeSet;
 use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use accipiter_contracts::documents::request::RequestForm;
 use accipiter_contracts::{RequestId, SignedReceipt, SignedSessionSummary};
 use accipiter_core::{AccessToken, ProofContext, TokenValidator, ValidatedIdentity};
 use accipiter_ports::{
-    ActiveModelState, ActiveModels, AuditError, AuditEvent, AuditTrail, ByteSize, ColumnMeaning,
-    CompileFailure, CompileRequest, CompiledPlan, Compiler, ConcurrencySlot, Execution,
-    ExecutionFailure, ExecutionLimits, Executor, FingerprintFailure, IdentityRejection,
-    KeptReceipts, KeySetFailure, LimitRejection, LimitedUser, ModelRegistryError, PlanDocument,
-    PlanFacts, PlanLimits, PortFuture, ReceiptFacts, ReceiptFailure, ReceiptIssuer, ReceiptOwner,
-    RecordPosition, RequestLimits, ResultColumn, ResultFingerprinter, StoreError, UtcTimestamp,
+    ActiveModelState, ActiveModels, AuditError, AuditEvent, AuditTrail, ColumnMeaning,
+    CompileFailure, CompileRequest, CompiledPlan, Compiler, Execution, ExecutionFailure,
+    ExecutionLimits, Executor, FingerprintFailure, IdentityRejection, KeptReceipts, KeySetFailure,
+    ModelRegistryError, PlanDocument, PlanFacts, PortFuture, ReceiptFacts, ReceiptFailure,
+    ReceiptIssuer, ReceiptOwner, RecordPosition, ResultColumn, ResultFingerprinter, StoreError,
+    UtcTimestamp,
 };
 use accipiter_ports::{
     CancelledBy, FoundStatus, Ownership, RequestOwner, RequestStatus, RequestStatuses,
@@ -24,8 +24,8 @@ use accipiter_ports::{
 };
 use accipiter_ports::{DroppedScope, GroupedRejection, Scope, SecurityEvent};
 use accipiter_ports::{InvalidReceipt, ReceiptCheck, VerifyFailure};
-use arrow::array::{Array, Int64Array, RecordBatch};
-use arrow::datatypes::DataType;
+use arrow::array::{Array, Int64Array, RecordBatch, StringArray};
+use arrow::datatypes::{DataType, Field, Schema};
 
 pub use super::compiler::{Seen, TestCompiler};
 use super::{Pace, administrator, batch, identity};
@@ -67,44 +67,6 @@ impl TokenValidator for TestValidator {
     }
 }
 
-/// Limits of a lane of 10 seconds and 100 rows; a rejection can be set.
-#[derive(Default)]
-pub struct TestLimits {
-    pub refusal: Mutex<Option<LimitRejection>>,
-    pub admitted: AtomicU32,
-    pub released: Arc<AtomicU32>,
-    pub max_result_bytes: Mutex<Option<u64>>,
-    pub pace: Pace,
-}
-
-impl RequestLimits for TestLimits {
-    fn admit_rate(&self, _user: &LimitedUser) -> Result<(), LimitRejection> {
-        self.pace.pass();
-        self.admitted.fetch_add(1, Ordering::SeqCst);
-        self.refusal.lock().unwrap().map_or(Ok(()), Err)
-    }
-
-    fn admit_concurrent(&self, _user: &LimitedUser) -> Result<ConcurrencySlot, LimitRejection> {
-        let released = Arc::clone(&self.released);
-        Ok(ConcurrencySlot::new(Box::new(move || {
-            released.fetch_add(1, Ordering::SeqCst);
-        })))
-    }
-
-    fn execution_limits(&self, _user: &LimitedUser, plan: PlanLimits) -> ExecutionLimits {
-        let lane_timeout = Duration::from_secs(10);
-        let bytes = self.max_result_bytes.lock().unwrap().unwrap_or(1 << 30);
-        ExecutionLimits::new(
-            plan.timeout
-                .map_or(lane_timeout, |timeout| timeout.min(lane_timeout)),
-            plan.max_rows.map_or(100, |rows| rows.min(100)),
-            ByteSize::new(bytes),
-            ByteSize::new(1 << 30),
-            ByteSize::new(1 << 30),
-        )
-    }
-}
-
 /// The active model, which a test can change.
 pub struct TestModels(pub Mutex<ActiveModelState>, pub Pace);
 
@@ -127,6 +89,8 @@ impl ActiveModels for TestModels {
 pub enum Behavior {
     /// Delivers these batches, then succeeds.
     Rows(Vec<Vec<i64>>),
+    /// Delivers one batch of texts, then succeeds.
+    Texts(Vec<Option<&'static str>>),
     /// Delivers these batches, then fails.
     Fail(Vec<Vec<i64>>, ExecutionFailure),
     /// Delivers one batch, then waits until it is cancelled.
@@ -203,6 +167,10 @@ impl Executor for TestExecutor {
                 for values in &rows {
                     deliver(batch(values));
                 }
+                Ok(())
+            }
+            Behavior::Texts(texts) => {
+                deliver(texts_batch(&texts));
                 Ok(())
             }
             Behavior::Fail(rows, failure) => {
@@ -298,6 +266,13 @@ impl AuditTrail for TestAudit {
     }
 }
 
+/// A batch of `texts`, the column `n` of a list of values.
+fn texts_batch(texts: &[Option<&str>]) -> RecordBatch {
+    let schema = Schema::new(vec![Field::new("n", DataType::Utf8, true)]);
+    let column = Arc::new(StringArray::from(texts.to_vec()));
+    RecordBatch::try_new(Arc::new(schema), vec![column]).unwrap()
+}
+
 /// A fingerprint of the column `n` that does not depend on the order of the rows: the count and
 /// the sum.
 struct SumFingerprint {
@@ -308,6 +283,10 @@ struct SumFingerprint {
 impl ResultFingerprinter for SumFingerprint {
     fn add(&mut self, batch: &RecordBatch) -> Result<(), FingerprintFailure> {
         let schema = batch.schema();
+        if schema.field(0).data_type() == &DataType::Utf8 {
+            self.rows += u64::try_from(batch.num_rows()).unwrap();
+            return Ok(());
+        }
         if schema.fields().len() != 1
             || schema.field(0).name() != "n"
             || schema.field(0).data_type() != &DataType::Int64

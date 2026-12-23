@@ -17,10 +17,11 @@
 //! (ADM-1.2). So do the session routes ([`QueryPath::session`]), each with its one end record
 //! (AUD-2.5); and the discover functions that execute no query ([`QueryPath::discover`]), each
 //! with its one end record too (DIS-1.7a), and the functions over the catalog of a user among
-//! them ([`QueryPath::catalog`]). So does the document of the receipt keys ([`QueryPath::receipt_keys`], RCP-4.3).
-//! So does every read of the audit log ([`QueryPath::read_audit`]), recorded before it is
-//! delivered (AUD-2.4), and the verification of a receipt ([`QueryPath::verify_receipt`],
-//! RCP-6.2a). So do the auditor and operator levels of a receipt ([`QueryPath::full_receipt`],
+//! them ([`QueryPath::catalog`]). So does the document of the receipt keys
+//! ([`QueryPath::receipt_keys`], RCP-4.3). So does every read of the audit log
+//! ([`QueryPath::read_audit`]), recorded before it is delivered (AUD-2.4), and the verification of
+//! a receipt ([`QueryPath::verify_receipt`], RCP-6.2a). So do the auditor and operator levels of a
+//! receipt ([`QueryPath::full_receipt`],
 //! [`QueryPath::technical_receipt`]), regenerated from the sealed request and recorded before they
 //! are delivered (RCP-5.2, RCP-6.6), and the comparison of two requests
 //! ([`QueryPath::compare_receipts`], RCP-6.7a).
@@ -63,6 +64,7 @@ mod status;
 mod stream;
 mod timings;
 mod usage;
+mod value_search;
 mod values;
 
 use std::sync::Arc;
@@ -75,7 +77,7 @@ use accipiter_ports::{
     CurrentPublication, DatasetFreshnesses, DiscoverSettings, Executor, Explainer, Installation,
     KeptReceipts, KeySetFailure, ModelAdministration, ModelDescriber, ModelSources, ModelVersions,
     ReadinessProbe, ReceiptIssuer, RequestHistory, RequestIdError, RequestLimits, RequestStatuses,
-    Sessions, UsageCounter, UtcTimestamp, ValuesQuestions,
+    Sessions, UsageCounter, UtcTimestamp, ValueSearches, ValuesQuestions,
 };
 
 use crate::RequestPath;
@@ -147,6 +149,8 @@ pub struct DiscoverComponents {
     pub catalogs: Arc<dyn Catalogs>,
     /// The relations that back each dataset of a model (DIS-6.5).
     pub sources: Arc<dyn ModelSources>,
+    /// The fields searchable by value (DIS-9.2).
+    pub value_searches: Arc<dyn ValueSearches>,
     /// The question of "values of a field" (DIS-5.3a).
     pub values: Arc<dyn ValuesQuestions>,
     /// The freshness of the datasets (DIS-6).

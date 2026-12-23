@@ -34,6 +34,7 @@ use super::super::components;
 use super::super::data::{
     DataInputs, executors, readiness, receipts, second_approver, started_audit, time_zones,
 };
+use super::super::discover::DiscoverSources;
 use super::super::installation::{DiscoverInputs, discovered};
 use super::super::publication::{Adopter, AdoptionServices, Catalog, open_catalog};
 use super::super::secrets::owner_digest_key;
@@ -148,11 +149,8 @@ impl Adoption {
         let time_zones = time_zones(&inputs, clock).await;
         let (executor, workers) = executors(&inputs, clock).unwrap();
         let audit = Arc::clone(&self.audit);
-        let readiness = readiness(
-            Arc::clone(&audit) as Arc<dyn ReadinessProbe>,
-            durable,
-            workers,
-        );
+        let probe = Arc::clone(&audit) as Arc<dyn ReadinessProbe>;
+        let readiness = readiness(probe, durable, workers);
         let sources = SessionSources {
             places: inputs.places,
             secrets: inputs.secrets,
@@ -167,7 +165,8 @@ impl Adoption {
         let (lane, startup) = (inputs.limits, inputs.startup);
         let (audit_reader, regeneration) = self.reading(&inputs, catalog);
         let usage = start_usage(inputs.places, clock, &self.audit);
-        let (compiler, discover) = discovered(&inputs, &self.registry, usage.clone());
+        let discover = DiscoverSources::of(&inputs, &self.registry, &self.audit, usage.clone());
+        let (compiler, discover) = discovered(&inputs, discover);
         let sessions = session_service(inputs.sessions, sources).await.unwrap();
         DataComponents {
             clock: Arc::clone(clock),

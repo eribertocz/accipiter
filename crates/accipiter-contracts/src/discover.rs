@@ -1,6 +1,6 @@
 //! What the discover functions that read the catalog of a user receive and answer (DIS-3.1a,
-//! DIS-3.1b, DIS-3.2a, DIS-4.5a, DIS-5.3a, DIS-8.3a), the same through every door. The answer of the catalog itself
-//! is the contract [`crate::documents::catalog`].
+//! DIS-3.1b, DIS-3.2a, DIS-4.5a, DIS-5.3a, DIS-8.3a, DIS-9.5), the same through every door. The
+//! answer of the catalog itself is the contract [`crate::documents::catalog`].
 
 use serde::{Deserialize, Serialize};
 
@@ -14,10 +14,12 @@ use crate::text::{CatalogVersion, NonEmptyText};
 
 mod body;
 mod search;
+mod value_search;
 mod values;
 
 pub use body::{COMBINABLE_METRICS_MAX, CombinableBody, DiscoverBody, ElementBody, ReadBody};
 pub use search::{Place, SearchAnswer, SearchBody, SearchMatch};
+pub use value_search::{ValueMatch, ValueSearchAnswer, ValueSearchBody};
 pub use values::ValuesBody;
 
 /// The kind of an element of the catalog. Their order is that of an answer that mixes them

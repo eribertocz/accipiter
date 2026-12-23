@@ -3,6 +3,7 @@
 
 use Place::{AiContext, Description, Name, Synonym};
 use accipiter_contracts::discover::{DiscoverRejection, ElementKind, Place};
+use accipiter_ports::SearchedValue as _;
 
 use super::folding::{folded, words};
 use super::matching::{Class, Classes};

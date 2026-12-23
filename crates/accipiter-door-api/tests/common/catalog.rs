@@ -12,8 +12,8 @@ use accipiter_contracts::documents::catalog::{Catalog, CatalogContract, Describe
 use accipiter_contracts::{CatalogVersion, NonEmptyText};
 use accipiter_core::interfaces::{
     CatalogKey, CatalogPage, CatalogPageRequest, CatalogRefusal, CatalogSearch, Catalogs,
-    CompilerDocument, DescribeAnswer, DescribeFailure, DescribeRequest, ModelDescriber,
-    ModelDescription, PortFuture, UserCatalog,
+    CompilerDocument, DescribeAnswer, DescribeFailure, DescribeRequest, FieldValueList,
+    ModelDescriber, ModelDescription, PortFuture, UserCatalog,
 };
 use serde_json::Map;
 
@@ -213,5 +213,13 @@ impl UserCatalog for TestCatalog {
             }],
             next_cursor: None,
         })
+    }
+
+    fn value_list(&self, _reference: &str, _limit: u32) -> Option<FieldValueList> {
+        None
+    }
+
+    fn permissions(&self) -> &'static str {
+        "of alice"
     }
 }

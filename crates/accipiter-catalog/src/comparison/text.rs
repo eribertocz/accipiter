@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use accipiter_contracts::discover::DiscoverRejection;
-use accipiter_ports::DiscoverSettings;
+use accipiter_ports::{DiscoverSettings, SearchedValue};
 
 use super::folding::{folded, words};
 
@@ -81,10 +81,10 @@ impl ValueText {
         }
         Ok(Self(folded))
     }
+}
 
-    /// Whether `value` contains the text.
-    #[must_use]
-    pub fn matches(&self, value: &str) -> bool {
+impl SearchedValue for ValueText {
+    fn matches(&self, value: &str) -> bool {
         folded(value).contains(&self.0)
     }
 }

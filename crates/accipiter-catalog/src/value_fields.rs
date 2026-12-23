@@ -1,24 +1,30 @@
-//! The fields searchable by value: which the configuration declares, which of them may be read,
-//! and the alarm of those left out (DIS-9.1, DIS-9.2, DIS-9.2a).
+//! The fields searchable by value: which the configuration declares, which of them each search
+//! reads, and the alarms of those left out (DIS-9.1 to DIS-9.3).
 //!
-//! Each search asks [`ValueFields::readable`] about the model and the publication it is pinned
-//! to, so a field leaves the search at once. The alarms follow the active model and the adopted
-//! publication, and are raised in the background by [`ValueFields::advance`]: no search waits for
-//! them.
+//! Each search is checked against the model and the publication it is pinned to, so a field leaves
+//! it at once. The alarms follow the active model and the adopted publication, and are raised in
+//! the background by [`ValueFields::advance`]: no search waits for them.
 
 mod alarm;
-mod declared;
+mod left_out;
+mod too_large;
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use accipiter_contracts::codes::AlarmCode;
+use accipiter_contracts::discover::DiscoverRejection;
 use accipiter_ports::{
     ActiveModel, ActiveModelState, ActiveModels, AdoptedPublication, AuditTrail,
-    CurrentPublication, FieldPrivacy, ManifestId, ModelVersion, PublicationState,
+    CurrentPublication, DeclaredFields, DiscoverSettings, FieldPrivacy, FieldValueList,
+    PublicationState, SearchedField, SearchedFields, SearchedValue, ValueSearchScope,
+    ValueSearches,
 };
 
-use alarm::ExcludedAlarm;
-pub use declared::{DeclaredFields, InvalidFields};
+use crate::comparison::{SearchLimits, ValueText};
+use alarm::FieldAlarm;
+use left_out::{Checked, LeftOut};
+use too_large::TooLargeFields;
 
 /// What the check of the declared fields reads and writes.
 pub struct ValueFieldServices {
@@ -35,112 +41,137 @@ pub struct ValueFieldServices {
 /// The fields the configuration declares, and why some are left out now.
 pub struct ValueFields {
     declared: DeclaredFields,
+    limits: SearchLimits,
+    /// The most distinct values of a searched field, `value_search_max_distinct`.
+    max_distinct: u32,
     services: ValueFieldServices,
     left_out: Mutex<LeftOut>,
-    alarm: ExcludedAlarm,
-}
-
-/// The declared fields left out over the active model and the adopted publication.
-#[derive(Default)]
-struct LeftOut {
-    /// What the active model and the adopted publication were when they were checked last.
-    checked: Option<(ModelVersion, ManifestId)>,
-    /// Those that do not exist or are personal.
-    unknown_or_personal: BTreeSet<String>,
-    /// Those whose type is not `text`, as the last search that saw each one found: only the
-    /// catalog of a user gives the type.
-    not_text: BTreeSet<String>,
+    too_large: TooLargeFields,
+    excluded_alarm: FieldAlarm,
+    too_large_alarm: FieldAlarm,
 }
 
 impl ValueFields {
-    /// The fields `declared`, checked with `services`.
+    /// The fields that `settings` declares, with its limits, checked with `services`.
     #[must_use]
-    pub fn new(declared: DeclaredFields, services: ValueFieldServices) -> Self {
+    pub fn new(settings: &DiscoverSettings, services: ValueFieldServices) -> Self {
         Self {
-            declared,
+            declared: settings.value_search_fields.clone(),
+            limits: SearchLimits::of(settings),
+            max_distinct: settings.value_search_max_distinct,
             services,
             left_out: Mutex::default(),
-            alarm: ExcludedAlarm::default(),
+            too_large: TooLargeFields::default(),
+            excluded_alarm: FieldAlarm::new(AlarmCode::DisValueSearchFieldExcluded),
+            too_large_alarm: FieldAlarm::new(AlarmCode::DisValueSearchFieldTooLarge),
         }
     }
 
-    /// The declared fields that exist in `model` and are not personal over `publication`, in the
-    /// order of the configuration (DIS-9.2, DIS-9.4a). A search reads those of them that are in
-    /// the catalog of its user with the type `text`.
-    #[must_use]
-    pub fn readable(&self, model: &ActiveModel, publication: &AdoptedPublication) -> Vec<&str> {
-        let references = self.declared.references();
-        let known = self
-            .services
-            .privacy
-            .known_not_personal(model, publication, references);
-        let fields = references.iter().zip(known);
-        fields
-            .filter_map(|(reference, known)| known.then_some(reference.as_str()))
-            .collect()
-    }
-
-    /// Notes whether the type of `reference` is `text`, as a search over `model` and
-    /// `publication` saw it in the catalog of its user. It counts only for the active model and
-    /// the adopted publication: a session pinned to other ones raises no alarm.
-    pub fn note_type(
+    /// The declared fields, in the order of the configuration, each with whether it exists in
+    /// `model` and is not personal over `publication` (DIS-9.2).
+    fn known(
         &self,
         model: &ActiveModel,
         publication: &AdoptedPublication,
-        reference: &str,
-        is_text: bool,
-    ) {
-        let mut left_out = held(&self.left_out);
-        let seen = (model.version(), publication.manifest_id());
-        let checked = left_out.checked.as_ref();
-        if checked.is_none_or(|(version, manifest_id)| (version, manifest_id) != seen) {
-            return;
-        }
-        if is_text {
-            left_out.not_text.remove(reference);
-        } else if self.declared.contains(reference) {
-            left_out.not_text.insert(reference.to_owned());
-        }
+    ) -> impl Iterator<Item = (&str, bool)> {
+        let references = self.declared.references();
+        let privacy = &self.services.privacy;
+        let known = privacy.known_not_personal(model, publication, references);
+        references.iter().map(String::as_str).zip(known)
     }
 
     /// Checks the declared fields when the active model or the adopted publication changed since
-    /// the last call, and raises and closes the alarms (DIS-9.2a). The program calls it at start
-    /// and every few seconds. Without a model or a publication there is nothing to check.
+    /// the last call, and raises and closes the alarms (DIS-9.2a, DIS-9.3). The program calls it
+    /// at start and every few seconds. Without a model or a publication there is nothing to
+    /// check.
     pub async fn advance(&self) {
         if let Ok(ActiveModelState::Active(model)) = self.services.models.active_model().await
             && let PublicationState::Adopted(publication) = self.services.publication.current()
         {
             self.check(&model, &publication);
         }
-        let excluded = held(&self.left_out).excluded();
-        self.alarm.follow(&excluded, &*self.services.audit).await;
+        let (excluded, too_large) = {
+            let left_out = held(&self.left_out);
+            (left_out.excluded(), left_out.too_large())
+        };
+        let audit = &*self.services.audit;
+        self.excluded_alarm.follow(&excluded, audit).await;
+        self.too_large_alarm.follow(&too_large, audit).await;
     }
 
     /// Checks the declared fields against `model` and `publication`, unless they were the last
     /// ones checked.
     fn check(&self, model: &ActiveModel, publication: &AdoptedPublication) {
-        let pair = (model.version().clone(), publication.manifest_id().clone());
-        if held(&self.left_out).checked.as_ref() == Some(&pair) {
+        let checked = Checked::new(model, publication);
+        if held(&self.left_out).is_checked(&checked) {
             return;
         }
-        let readable: BTreeSet<_> = self.readable(model, publication).into_iter().collect();
-        let references = self.declared.references().iter();
-        let unknown_or_personal = references
-            .filter(|reference| !readable.contains(reference.as_str()))
-            .cloned()
+        let known = self.known(model, publication);
+        let unknown_or_personal: BTreeSet<String> = known
+            .filter(|(_, known)| !known)
+            .map(|(reference, _)| reference.to_owned())
             .collect();
-        let mut left_out = held(&self.left_out);
-        left_out.unknown_or_personal = unknown_or_personal;
-        left_out.checked = Some(pair);
+        held(&self.left_out).check(checked, unknown_or_personal);
+    }
+
+    /// What the search of the field `reference`, whose list is `list`, does over `scope`; `None`
+    /// when it is not searched.
+    fn searched(
+        &self,
+        scope: &ValueSearchScope<'_>,
+        reference: &str,
+        list: FieldValueList,
+    ) -> Option<SearchedField> {
+        let FieldValueList::Text { dataset, question } = list else {
+            return None;
+        };
+        let reference = reference.to_owned();
+        Some(if self.too_large.hold(scope, &reference) {
+            SearchedField::TooLarge { reference }
+        } else {
+            SearchedField::Read {
+                reference,
+                dataset,
+                question,
+            }
+        })
     }
 }
 
-impl LeftOut {
-    fn excluded(&self) -> BTreeSet<String> {
-        self.unknown_or_personal
-            .union(&self.not_text)
-            .cloned()
-            .collect()
+impl ValueSearches for ValueFields {
+    fn text(&self, text: &str) -> Result<Arc<dyn SearchedValue>, DiscoverRejection> {
+        Ok(Arc::new(ValueText::new(text, self.limits)?))
+    }
+
+    /// A list has room for the null and for one value more than the maximum, so that a list
+    /// tells whether its field has too many (DIS-9.4a).
+    fn fields(&self, scope: &ValueSearchScope<'_>) -> SearchedFields {
+        let limit = self.max_distinct.saturating_add(2);
+        let checked = Checked::new(scope.model, scope.publication);
+        let mut searched = SearchedFields::default();
+        for (reference, known) in self.known(scope.model, scope.publication) {
+            let Some(list) = scope.catalog.value_list(reference, limit) else {
+                continue;
+            };
+            searched.cost += 1;
+            let is_text = list != FieldValueList::OtherType;
+            held(&self.left_out).note_type(&checked, reference, is_text);
+            if known {
+                let field = self.searched(scope, reference, list);
+                searched.fields.extend(field);
+            }
+        }
+        searched
+    }
+
+    fn admits(&self, scope: &ValueSearchScope<'_>, reference: &str, values: usize) -> bool {
+        let admitted = u32::try_from(values).is_ok_and(|values| values <= self.max_distinct);
+        if !admitted {
+            self.too_large.remember(scope, reference);
+        }
+        let checked = Checked::new(scope.model, scope.publication);
+        held(&self.left_out).note_size(checked, reference, admitted);
+        admitted
     }
 }
 

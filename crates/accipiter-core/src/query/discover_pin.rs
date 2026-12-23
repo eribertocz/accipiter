@@ -6,6 +6,7 @@ use accipiter_contracts::{RequestId, Uuid};
 use accipiter_ports::{ActiveModel, AdoptedPublication, PublicationState};
 
 use super::failures;
+use super::records::PinnedFacts;
 
 /// What a discover function works on, pinned until the request ends (REC-5.2, DIS-2.6).
 #[derive(Debug, Clone)]
@@ -18,6 +19,8 @@ pub struct DiscoverPin {
     /// The publication of the ticket, or the one offered at that instant. The path does not
     /// require one: a function that needs it asks for [`DiscoverPin::adopted`] (DIS-1.8).
     pub publication: PublicationState,
+    /// What the ticket pinned, if the request presented one.
+    pub(super) session: Option<PinnedFacts>,
     pub(super) request_id: RequestId,
 }
 

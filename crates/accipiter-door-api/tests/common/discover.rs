@@ -1,16 +1,18 @@
-//! The test implementations the discover functions call: a question for one field, those of the catalog, the freshness of
-//! one dataset with every member and of one without any, and an explanation.
+//! The test implementations the discover functions call: a question for one field, those of the
+//! catalog, the freshness of one dataset with every member and of one without any, and an
+//! explanation.
 
 use std::num::NonZeroU64;
 use std::sync::{Arc, Mutex};
 
 use accipiter_contracts::common::Door;
+use accipiter_contracts::discover::DiscoverRejection;
 use accipiter_contracts::documents::request::RequestForm;
 use accipiter_core::interfaces::{
     ActiveModel, CatalogDocuments, CompileFailure, CompileRequest, CompilerDocument,
     DatasetFreshness, DatasetFreshnesses, DatasetSources, DiscoverSettings, Explainer,
-    FreshnessStatus, Installation, ModelSources, PublicationManifest, ValuesAsked, ValuesQuestions,
-    ValuesRefusal,
+    FreshnessStatus, Installation, ModelSources, PublicationManifest, SearchedFields,
+    SearchedValue, ValueSearchScope, ValueSearches, ValuesAsked, ValuesQuestions, ValuesRefusal,
 };
 use accipiter_core::{DiscoverComponents, UtcTimestamp};
 use serde_json::json;
@@ -38,6 +40,7 @@ impl TestDiscover {
             describer: self.catalogs.clone(),
             catalogs: self.catalogs.clone(),
             sources: self.clone(),
+            value_searches: self.clone(),
             values: self.clone(),
             freshness: self.clone(),
             explainer: self.clone(),
@@ -116,5 +119,33 @@ impl Explainer for TestDiscover {
             .unwrap()
             .push(request.question.clone());
         Ok(CompilerDocument::new(EXPLANATION.as_bytes().to_vec()))
+    }
+}
+
+/// Covers no field, and accepts every text but `-`.
+impl ValueSearches for TestDiscover {
+    fn text(&self, text: &str) -> Result<Arc<dyn SearchedValue>, DiscoverRejection> {
+        if text == "-" {
+            let location = "/text".to_owned();
+            return Err(DiscoverRejection::Invalid { location });
+        }
+        Ok(Arc::new(Nothing))
+    }
+
+    fn fields(&self, _scope: &ValueSearchScope<'_>) -> SearchedFields {
+        SearchedFields::default()
+    }
+
+    fn admits(&self, _scope: &ValueSearchScope<'_>, _reference: &str, _values: usize) -> bool {
+        true
+    }
+}
+
+/// A text no value contains.
+struct Nothing;
+
+impl SearchedValue for Nothing {
+    fn matches(&self, _value: &str) -> bool {
+        false
     }
 }

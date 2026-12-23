@@ -12,6 +12,7 @@
 mod common;
 mod discover_support;
 mod request_path_support;
+mod unwatched_support;
 
 use std::fs;
 use std::time::Duration;

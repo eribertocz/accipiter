@@ -145,6 +145,10 @@ impl RequestLimits for OpenLimits {
         Ok(())
     }
 
+    fn admit_lists(&self, _user: &LimitedUser, _lists: usize) -> Result<(), LimitRejection> {
+        Ok(())
+    }
+
     fn admit_concurrent(&self, _user: &LimitedUser) -> Result<ConcurrencySlot, LimitRejection> {
         Ok(ConcurrencySlot::new(Box::new(|| {})))
     }

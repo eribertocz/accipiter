@@ -12,7 +12,9 @@ use accipiter_contracts::discover::{
 use accipiter_contracts::documents::catalog::Catalog;
 use accipiter_contracts::{CatalogVersion, NonEmptyText};
 
-use crate::{CatalogDocuments, Identity, ModelDescription, ModelVersion, PageLimit};
+use crate::{
+    CatalogDocuments, FieldValueList, Identity, ModelDescription, ModelVersion, PageLimit,
+};
 
 /// What a catalog depends on before it is described: the loaded model, which is a version and a
 /// catalog schema, and every role and attribute of the admitted security context (DIS-2.5).
@@ -164,6 +166,13 @@ pub trait UserCatalog: Send + Sync {
         languages: Option<&str>,
         search: &CatalogSearch,
     ) -> Result<SearchAnswer, CatalogRefusal>;
+
+    /// The list of at most `limit` values of the field `reference`; `None` when this catalog has
+    /// no such field.
+    fn value_list(&self, reference: &str, limit: u32) -> Option<FieldValueList>;
+
+    /// The fingerprint of the permissions it was described for (DIS-9.3).
+    fn permissions(&self) -> &str;
 }
 
 /// Makes the catalogs of the users and keeps the last ones used (DIS-2.5).

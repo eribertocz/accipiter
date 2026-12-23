@@ -1,19 +1,27 @@
 //! `[discover]`: the limits of the discover functions and the fields searched by value
 //! (DIS-1.9). Every key is optional; a value out of its range is `value not allowed`.
 
-use std::collections::BTreeSet;
+use std::num::NonZeroU64;
 use std::ops::RangeInclusive;
 
-use accipiter_ports::DiscoverSettings;
+use accipiter_ports::{DeclaredFields, DiscoverSettings};
 use toml::{Table, Value};
 
 use super::form::table_at;
 use super::merged::Found;
 use super::problem::Problem;
 
+/// The most fields searched by value (DIS-9.1a).
+const VALUE_SEARCH_FIELDS_MAX: u64 = 20;
+
 /// The settings of `[discover]` of `table`, a configuration whose form is valid, with the default
-/// of every absent key. A value out of its range is reported on its key and keeps the default.
-pub fn discover(table: &Table, found: &mut Vec<Found>) -> DiscoverSettings {
+/// of every absent key. `admitted` is the requests per minute of a user, when they are valid. A
+/// value out of its range is reported on its key and keeps the default.
+pub fn discover(
+    table: &Table,
+    admitted: Option<NonZeroU64>,
+    found: &mut Vec<Found>,
+) -> DiscoverSettings {
     let Some(section) = table_at(table, "discover") else {
         return DiscoverSettings::default();
     };
@@ -45,12 +53,19 @@ pub fn discover(table: &Table, found: &mut Vec<Found>) -> DiscoverSettings {
             1..=100,
             default.value_search_max_matches,
         ),
-        value_search_fields: value_search_fields(section, found),
+        value_search_fields: value_search_fields(section, admitted, found),
     }
 }
 
-/// `discover.value_search_fields`: a list of different references, empty when absent.
-fn value_search_fields(section: &Table, found: &mut Vec<Found>) -> Vec<String> {
+/// `discover.value_search_fields`: none when absent. Each could be the reference of a field in some
+/// model, and none is written twice (DIS-9.2a); and they are at most [`VALUE_SEARCH_FIELDS_MAX`]
+/// and fewer than `admitted`, the requests per minute of a user, or no search would fit in it
+/// (DIS-9.1a).
+fn value_search_fields(
+    section: &Table,
+    admitted: Option<NonZeroU64>,
+    found: &mut Vec<Found>,
+) -> DeclaredFields {
     let key = "value_search_fields";
     let fields: Vec<String> = section
         .get(key)
@@ -60,11 +75,15 @@ fn value_search_fields(section: &Table, found: &mut Vec<Found>) -> Vec<String> {
         .filter_map(Value::as_str)
         .map(str::to_owned)
         .collect();
-    let different: BTreeSet<&String> = fields.iter().collect();
-    if different.len() != fields.len() {
+    let count = u64::try_from(fields.len()).unwrap_or(u64::MAX);
+    if count > VALUE_SEARCH_FIELDS_MAX || admitted.is_some_and(|admitted| count >= admitted.get()) {
         found.push(not_allowed(key));
+        return DeclaredFields::default();
     }
-    fields
+    DeclaredFields::new(fields).unwrap_or_else(|_| {
+        found.push((format!("discover.{key}"), Problem::ValueSearchFieldInvalid));
+        DeclaredFields::default()
+    })
 }
 
 /// `value not allowed` on `discover.<key>`.
@@ -76,9 +95,18 @@ fn not_allowed(key: &str) -> Found {
 mod tests {
     use super::*;
 
+    /// `[discover]` of `text`, with 120 requests per minute.
     fn read(text: &str) -> (DiscoverSettings, Vec<Found>) {
+        read_with(text, 120)
+    }
+
+    fn read_with(text: &str, admitted: u64) -> (DiscoverSettings, Vec<Found>) {
         let mut found = Vec::new();
-        let settings = discover(&text.parse().unwrap(), &mut found);
+        let settings = discover(
+            &text.parse().unwrap(),
+            NonZeroU64::new(admitted),
+            &mut found,
+        );
         (settings, found)
     }
 
@@ -90,7 +118,7 @@ mod tests {
             values_max: 1_000,
             value_search_max_distinct: 10_000,
             value_search_max_matches: 20,
-            value_search_fields: Vec::new(),
+            value_search_fields: DeclaredFields::default(),
         };
         for text in ["", "[discover]\n"] {
             assert_eq!(read(text), (expected.clone(), Vec::new()), "{text}");
@@ -143,14 +171,39 @@ mod tests {
             values_max: 3,
             value_search_max_distinct: 4,
             value_search_max_matches: 5,
-            value_search_fields: vec!["ZONES.NAME".to_owned(), "ZONES.Name".to_owned()],
+            value_search_fields: DeclaredFields::new(vec![
+                "ZONES.NAME".to_owned(),
+                "ZONES.Name".to_owned(),
+            ])
+            .unwrap(),
         };
         assert_eq!(settings, expected);
     }
 
+    // Covers: behavior/discover/search.md#23
     #[test]
-    fn dis_1_9_a_reference_twice_is_not_allowed() {
-        let (_, found) = read("[discover]\nvalue_search_fields = [\"A.B\", \"A.B\"]\n");
-        assert_eq!(found, vec![not_allowed("value_search_fields")]);
+    fn dis_9_2a_row_23_a_text_that_is_no_reference_or_a_repeated_one_stops_the_start() {
+        for fields in ["[\"GEOGRAPHY\"]", "[\"A.B\", \"C.D\", \"A.B\"]"] {
+            let (_, found) = read(&format!("[discover]\nvalue_search_fields = {fields}\n"));
+            let key = "discover.value_search_fields".to_owned();
+            assert_eq!(found, [(key, Problem::ValueSearchFieldInvalid)]);
+        }
+        let message = Problem::ValueSearchFieldInvalid.message();
+        assert_eq!(message, "ACC_DIS_VALUE_SEARCH_FIELD_INVALID");
+    }
+
+    #[test]
+    fn dis_9_1a_at_most_20_fields_and_fewer_than_the_requests_per_minute() {
+        let declared = |count: u32, admitted| {
+            let fields: Vec<String> = (0..count).map(|one| format!("\"A.F{one}\"")).collect();
+            let text = format!("[discover]\nvalue_search_fields = [{}]\n", fields.join(","));
+            read_with(&text, admitted).1
+        };
+        let refused = [not_allowed("value_search_fields")];
+        assert_eq!(declared(20, 120), []);
+        assert_eq!(declared(21, 120), refused);
+        assert_eq!(declared(4, 5), []);
+        assert_eq!(declared(5, 5), refused);
+        assert_eq!(declared(0, 1), []);
     }
 }

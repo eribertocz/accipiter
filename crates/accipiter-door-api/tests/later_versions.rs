@@ -17,7 +17,8 @@ use axum::http::StatusCode;
 use common::*;
 
 /// The operations the door serves.
-const SERVED: [&str; 33] = [
+const SERVED: [&str; 34] = [
+    "searchValues",
     "query",
     "openSession",
     "describeSession",

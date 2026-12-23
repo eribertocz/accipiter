@@ -5,6 +5,7 @@
 mod common;
 mod discover_support;
 mod request_path_support;
+mod unwatched_support;
 
 use std::fmt::Write as _;
 use std::sync::Arc;

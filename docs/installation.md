@@ -155,7 +155,7 @@ search_max_chars = 200                # 1 to 1000: characters of a search
 search_page_size = 50                 # 1 to 500: results of a page
 values_max = 1000                     # 1 to 10000: values of a field in one answer
 value_search_max_distinct = 10000     # 1 to 100000: different values of a field searched by value
-value_search_max_matches = 20         # 1 to 100: values found in one field
+value_search_max_matches = 20         # 1 to 100: values found that one search delivers
 value_search_fields = []              # the fields searched by value, as the catalog writes them
 ```
 

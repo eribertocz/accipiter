@@ -20,6 +20,7 @@ mod session_pin_support;
 
 #[path = "session_pin_support/summary.rs"]
 mod summary;
+mod unwatched_support;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -411,11 +412,8 @@ fn query_path(
     )
     .unwrap();
     block_on(audit.start()).unwrap();
-    let signer = ReceiptSigner::new(
-        ReceiptKey::from_pkcs8(&RECEIPT_KEY).unwrap(),
-        places.durable(),
-        SystemClock::new(),
-    );
+    let key = ReceiptKey::from_pkcs8(&RECEIPT_KEY).unwrap();
+    let signer = ReceiptSigner::new(key, places.durable(), SystemClock::new());
     let identity_stage = RequestPath::new(Components {
         clock: Arc::new(SystemClock::new()),
         randomness: Arc::new(SystemRandomness::new()),
@@ -424,7 +422,7 @@ fn query_path(
         development: None,
     });
     let owner = OwnerDigestKey::new(&[0x4f; 32]);
-    let (compiler, discover) = discover_support::over_models(Arc::clone(&registry) as _);
+    let (compiler, discover) = unwatched_support::over_models(Arc::clone(&registry) as _);
     QueryPath::new(
         Arc::new(identity_stage),
         DataComponents {

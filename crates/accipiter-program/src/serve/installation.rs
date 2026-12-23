@@ -3,20 +3,25 @@
 
 use std::num::NonZeroU64;
 use std::sync::Arc;
+use std::time::Duration;
 
 use accipiter_catalog::UsageTables;
 use accipiter_contracts::common::Door;
 use accipiter_core::DiscoverComponents;
 use accipiter_door_api::DoorSwitch;
 use accipiter_limits::LaneLimits;
-use accipiter_ports::{DiscoverSettings, Installation};
+use accipiter_ports::{AuditTrail, DiscoverSettings, Installation};
 use accipiter_semantic::{DurableModelRegistry, SemanticCompiler, menura_version};
 use accipiter_storage::places::Place;
 use serde_json::{Map, Value};
 
 use super::data::DataInputs;
-use super::discover::over_models;
+use super::discover::{DiscoverSources, model_readers};
 use crate::configuration::SessionConfiguration;
+
+/// How often the background task checks the fields searched by value again. What changed is
+/// decided by the active model and the publication offered.
+const WAKE_INTERVAL: Duration = Duration::from_secs(10);
 
 /// What the discover functions take from the configuration.
 pub struct DiscoverInputs {
@@ -72,17 +77,42 @@ fn stated_limits(limits: &LaneLimits) -> Map<String, Value> {
     stated.into_iter().map(member).collect()
 }
 
-/// The compiler and the components of the discover functions over the versions of `registry`,
-/// with what `inputs` holds of the configuration, whose searches are ordered by `usage`.
+impl DiscoverSources {
+    /// The sources of the replica of `inputs`, whose alarms are recorded in `audit`.
+    pub fn of(
+        inputs: &DataInputs<'_>,
+        registry: &Arc<DurableModelRegistry<&'static Place>>,
+        audit: &Arc<impl AuditTrail + 'static>,
+        usage: Arc<dyn UsageTables>,
+    ) -> Self {
+        Self {
+            versions: Arc::clone(registry) as _,
+            models: Arc::clone(registry) as _,
+            publication: Arc::clone(&inputs.publications) as _,
+            audit: Arc::clone(audit) as _,
+            usage,
+        }
+    }
+}
+
+/// The compiler and the components of the discover functions over `sources`, with what `inputs`
+/// holds of the configuration. The fields searched by value are checked from now on in the
+/// background, until the runtime stops (DIS-9.2a).
 pub fn discovered(
     inputs: &DataInputs<'_>,
-    registry: &Arc<DurableModelRegistry<&'static Place>>,
-    usage: Arc<dyn UsageTables>,
+    sources: DiscoverSources,
 ) -> (Arc<SemanticCompiler>, DiscoverComponents) {
     let doors = inputs.discover.doors.clone();
     let installation = installation(doors, &inputs.limits, &inputs.sessions.configuration);
     let settings = inputs.discover.settings.clone();
-    over_models(Arc::clone(registry) as _, installation, settings, usage)
+    let (compiler, discover, fields) = model_readers(sources, installation, settings);
+    drop(tokio::spawn(async move {
+        loop {
+            fields.advance().await;
+            tokio::time::sleep(WAKE_INTERVAL).await;
+        }
+    }));
+    (compiler, discover)
 }
 
 #[cfg(test)]

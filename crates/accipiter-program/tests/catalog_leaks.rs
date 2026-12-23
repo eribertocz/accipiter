@@ -6,6 +6,7 @@
 
 mod catalog_leaks_support;
 mod discover_support;
+mod unwatched_support;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -16,10 +17,11 @@ use accipiter_contracts::discover::{
 use accipiter_contracts::stage_one::RequestSizeLimit;
 use accipiter_core::DiscoverComponents;
 use accipiter_ports::{
-    ActiveModel, CatalogKey, CatalogPage, CatalogPageRequest, CatalogRefusal, CatalogView,
-    Catalogs, DescribeAnswer, DescribeRequest, DescribedModel, Identity, IssuerId, KnownVersions,
-    Lane, ModelDescription, ModelRegistryError, ModelVersion, ModelVersions, PageLimit, PortFuture,
-    Subject, UserCatalog, UserType, UtcTimestamp,
+    ActiveModel, AdoptedPublication, CatalogKey, CatalogPage, CatalogPageRequest, CatalogRefusal,
+    CatalogView, Catalogs, DeclaredFields, DescribeAnswer, DescribeRequest, DescribedModel,
+    DiscoverSettings, Identity, IssuerId, KnownVersions, Lane, ManifestId, ModelDescription,
+    ModelRegistryError, ModelVersion, ModelVersions, PageLimit, PortFuture, SearchedField,
+    SearchedFields, Subject, UserCatalog, UserType, UtcTimestamp, ValueSearchScope,
 };
 use catalog_leaks_support::{Readers, TestDataset, TestModel, dataset_name, models};
 use proptest::prelude::*;
@@ -54,6 +56,8 @@ fn identity(subject: &str, role: &str) -> Identity {
 /// What a user is given for one model.
 struct Given {
     description: ModelDescription,
+    model: ActiveModel,
+    publication: AdoptedPublication,
     catalogs: Arc<dyn Catalogs>,
     catalog: Arc<dyn UserCatalog>,
 }
@@ -75,6 +79,15 @@ impl Given {
                 None => return pages,
             }
         }
+    }
+
+    /// What a search by value covers: the lists it reads, what they cost and what it excludes.
+    fn covered(&self, components: &DiscoverComponents) -> SearchedFields {
+        components.value_searches.fields(&ValueSearchScope {
+            model: &self.model,
+            publication: &self.publication,
+            catalog: self.catalog.as_ref(),
+        })
     }
 
     /// The references that a search of `text` finds.
@@ -105,10 +118,10 @@ fn given_to(
         UtcTimestamp::from_unix_nanoseconds(0),
         model.document(),
     );
-    let catalog = model.catalog();
+    let catalog_documents = model.catalog();
     let answer = components.describer.describe(DescribeRequest {
         model: DescribedModel::Read(&read),
-        catalog: &catalog,
+        catalog: &catalog_documents,
         identity,
     });
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -119,15 +132,48 @@ fn given_to(
     };
     let key = CatalogKey {
         version: &version,
-        catalog: &catalog,
+        catalog: &catalog_documents,
         identity,
     };
     let catalog = components.catalogs.keep(&key, &description).unwrap();
     Given {
         description,
+        publication: AdoptedPublication::new(
+            ManifestId::new(&digit.to_string().repeat(32)).unwrap(),
+            UtcTimestamp::from_unix_nanoseconds(0),
+            catalog_documents,
+        )
+        .with_personal_columns(model.personal_columns()),
+        model: read,
         catalogs: Arc::clone(&components.catalogs),
         catalog,
     }
+}
+
+/// Components whose fields searched by value are every field of `model` and one that is
+/// not in it.
+fn searching_by_value(model: &TestModel) -> DiscoverComponents {
+    let elements = model.elements().into_iter();
+    let fields = elements.filter(|(kind, _, _)| *kind == "field");
+    let mut declared: Vec<String> = fields.map(|(_, reference, _)| reference).collect();
+    declared.push("ABSENT.FIELD".to_owned());
+    let settings = DiscoverSettings {
+        value_search_fields: DeclaredFields::new(declared).unwrap(),
+        ..DiscoverSettings::default()
+    };
+    discover_support::over(unwatched_support::unwatched(Arc::new(NoVersions)), settings).1
+}
+
+/// The references of the lists that a search by value reads.
+fn lists(covered: &SearchedFields) -> Vec<&str> {
+    let fields = covered.fields.iter();
+    fields
+        .map(|field| match field {
+            SearchedField::Read { reference, .. } | SearchedField::TooLarge { reference } => {
+                reference.as_str()
+            }
+        })
+        .collect()
 }
 
 /// The answer of a function, or its refusal, as a client reads it.
@@ -239,7 +285,7 @@ fn dis_2_2_two_users_with_the_same_permissions_have_the_same_catalog() {
     let model = two_metrics(Readers::Analyst);
     let answers_to = |subject: &str, role: &str| {
         // Each user asks a replica of their own, so that nothing kept is shared.
-        let (_, components) = discover_support::over_models(Arc::new(NoVersions));
+        let (_, components) = unwatched_support::over_models(Arc::new(NoVersions));
         let given = given_to(&components, &model, 'a', &identity(subject, role));
         answers(&given, &model, 1)
     };
@@ -256,7 +302,7 @@ fn dis_2_2_two_users_with_the_same_permissions_have_the_same_catalog() {
 // Covers: behavior/discover/values-and-freshness.md#7
 #[test]
 fn dis_8_4_a_metric_the_user_lost_and_one_that_is_gone_are_the_same_news() {
-    let (_, components) = discover_support::over_models(Arc::new(NoVersions));
+    let (_, components) = unwatched_support::over_models(Arc::new(NoVersions));
     let before = given(&components, &two_metrics(Readers::Everyone), 'a', "analyst");
     let lost = given(&components, &two_metrics(Readers::Keeper), 'b', "analyst");
     let mut without = two_metrics(Readers::Everyone);
@@ -287,7 +333,7 @@ fn a_metric_unlike_the_others(readers: Readers) -> TestModel {
 // Covers: behavior/discover/catalog.md#2
 #[test]
 fn dis_1_2_the_exact_name_of_a_hidden_metric_finds_nothing() {
-    let (_, components) = discover_support::over_models(Arc::new(NoVersions));
+    let (_, components) = unwatched_support::over_models(Arc::new(NoVersions));
     let model = a_metric_unlike_the_others(Readers::Keeper);
     let keeper = given(&components, &model, 'a', "keeper");
     assert_eq!(keeper.found("METRIC777Z"), ["METRIC777Z"]);
@@ -300,7 +346,7 @@ fn dis_1_2_the_exact_name_of_a_hidden_metric_finds_nothing() {
 // Covers: behavior/discover/catalog.md#3
 #[test]
 fn dis_1_2_a_typo_close_to_a_hidden_name_finds_nothing() {
-    let (_, components) = discover_support::over_models(Arc::new(NoVersions));
+    let (_, components) = unwatched_support::over_models(Arc::new(NoVersions));
     let model = a_metric_unlike_the_others(Readers::Keeper);
     let keeper = given(&components, &model, 'a', "keeper");
     assert_eq!(keeper.found("METRIC77Z"), ["METRIC777Z"]);
@@ -318,7 +364,7 @@ proptest! {
         keeper in any::<bool>(),
     ) {
         let role = if keeper { "keeper" } else { "analyst" };
-        let (_, components) = discover_support::over_models(Arc::new(NoVersions));
+        let (_, components) = unwatched_support::over_models(Arc::new(NoVersions));
         let given = given(&components, &model, 'a', role);
         let description = String::from_utf8(given.description.document.bytes().to_vec()).unwrap();
         let hidden: Vec<String> = model
@@ -347,6 +393,32 @@ proptest! {
         prop_assert_eq!(changes, Some(Vec::new()));
     }
 
+    #[test]
+    fn dis_9_4_a_search_by_value_reads_only_what_the_user_sees_and_nothing_hidden_changes_it(
+        model in models(),
+        keeper in any::<bool>(),
+        place in 0_usize..64,
+    ) {
+        let role = if keeper { "keeper" } else { "analyst" };
+        let more = model.with_hidden(role, place);
+        // Every field is declared, the hidden ones among them.
+        let components = searching_by_value(&more);
+        let before = given(&components, &model, 'a', role);
+        let after = given(&components, &more, 'b', role);
+        let catalog = pages(before.catalog.as_ref(), 50).remove(0).to_string();
+        let covered = before.covered(&components);
+        let visible = model.elements().into_iter().filter(|(kind, _, name)| {
+            *kind == "field" && catalog.contains(&format!("{name}\""))
+        });
+        let mut visible: Vec<String> = visible.map(|(_, reference, _)| reference).collect();
+        visible.sort_unstable();
+        let mut read = lists(&covered);
+        read.sort_unstable();
+        prop_assert_eq!(read, visible);
+        prop_assert_eq!(covered.cost, covered.fields.len());
+        prop_assert_eq!(covered, after.covered(&components));
+    }
+
     // Covers: behavior/discover/values-and-freshness.md#8
     #[test]
     fn dis_1_2_an_element_added_where_the_user_may_not_see_changes_no_answer(
@@ -356,7 +428,7 @@ proptest! {
         place in 0_usize..64,
     ) {
         let role = if keeper { "keeper" } else { "analyst" };
-        let (_, components) = discover_support::over_models(Arc::new(NoVersions));
+        let (_, components) = unwatched_support::over_models(Arc::new(NoVersions));
         let more = model.with_hidden(role, place);
         let before = given(&components, &model, 'a', role);
         let after = given(&components, &more, 'b', role);

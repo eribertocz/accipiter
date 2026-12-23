@@ -76,7 +76,7 @@ impl DiscoverFunction {
 #[derive(Debug, Clone)]
 pub struct DiscoverReceived {
     pub(super) received: Received,
-    function: DiscoverFunction,
+    pub(super) function: DiscoverFunction,
 }
 
 impl DiscoverReceived {
@@ -207,6 +207,28 @@ impl QueryPath {
         W: FnOnce(DiscoverPin, C) -> F,
         F: Future<Output = Result<T, Box<ErrorDocument>>>,
     {
+        let work = |pin, request| {
+            let answer = work(pin, request);
+            async { answer.await.map_err(RefusedAt::ByWork) }
+        };
+        self.discover_or_refuse(received, identity, body, check, work)
+            .await
+    }
+
+    /// Answers `received` as [`QueryPath::discover`], with a `work` that says itself whether it
+    /// was refused before it began.
+    pub(super) async fn discover_or_refuse<C, T, W, F>(
+        &self,
+        received: &DiscoverReceived,
+        identity: &Identity,
+        body: Option<&Map<String, Value>>,
+        check: impl FnOnce() -> Result<DiscoverChecked<C>, Box<ErrorDocument>>,
+        work: W,
+    ) -> Result<T, Box<ErrorDocument>>
+    where
+        W: FnOnce(DiscoverPin, C) -> F,
+        F: Future<Output = Result<T, RefusedAt>>,
+    {
         let mut open = self.open_discover(received, identity, body);
         // Held until the record is written: the request is in progress until then (LIM-4.3).
         let mut slot = None;
@@ -216,9 +238,7 @@ impl QueryPath {
             let ticket = checked.ticket.as_ref();
             let pinned = self.pin_discover(received, identity, ticket).await;
             open.pinned(&pinned);
-            work(pinned.map_err(|(refusal, _)| refusal)?, checked.request)
-                .await
-                .map_err(RefusedAt::ByWork)
+            work(pinned.map_err(|(refusal, _)| refusal)?, checked.request).await
         }
         .await;
         self.conclude(received, identity, open, ended).await
@@ -304,6 +324,7 @@ impl QueryPath {
                 session_id: None,
                 model: model.map_err(|document| (document.into(), None))?,
                 publication: components.publication.current(),
+                session: None,
                 request_id,
             });
         };
@@ -314,6 +335,7 @@ impl QueryPath {
         let pinned =
             pinning::ticket_pin(components, identity, ticket, requested, request_id).await?;
         Ok(DiscoverPin {
+            session: Some(pinning::session_facts(&pinned)),
             session_id: Some(pinned.session_id),
             model: Some(pinned.model),
             publication: PublicationState::Adopted(pinned.publication),

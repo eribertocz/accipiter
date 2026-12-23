@@ -35,6 +35,8 @@ pub struct Fixture {
     pub name: &'static str,
     /// The relations of the model.
     pub relations: &'static [Relation],
+    /// The fields searched by value, and the most distinct values of each.
+    pub searched: (&'static [&'static str], u32),
     /// The requests one user can make a minute and at the same time.
     pub requests: (u64, u64),
 }
@@ -87,6 +89,7 @@ pub const ISOLATION: Fixture = Fixture {
             published: Published::Pinned,
         },
     ],
+    searched: (&[], 100),
     requests: (60, 2),
 };
 

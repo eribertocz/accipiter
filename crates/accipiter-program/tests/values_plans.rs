@@ -9,6 +9,7 @@ mod discover_fixture;
 mod discover_support;
 mod isolation_support;
 mod session_pin_support;
+mod unwatched_support;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -64,7 +65,7 @@ struct Plans {
 
 impl Plans {
     fn new() -> Self {
-        let (compiler, discover) = discover_support::over_models(Arc::new(NoVersions));
+        let (compiler, discover) = unwatched_support::over_models(Arc::new(NoVersions));
         let since = UtcTimestamp::from_unix_nanoseconds(0);
         let version = ModelVersion::new(&"a".repeat(64)).unwrap();
         let model = ActiveModel::new(version, since, isolation_support::model(&DISCOVER));

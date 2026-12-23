@@ -17,7 +17,7 @@ use accipiter_ports::{
     RequestOutcome, ResultFingerprinter,
 };
 
-use super::pinning::{Pin, pin};
+use super::pinning::Pin;
 use super::progress::Progress;
 use super::question::Question;
 use super::records::{self, PinnedFacts};
@@ -63,6 +63,13 @@ pub(super) enum Attempt {
     Retry,
 }
 
+impl Attempt {
+    /// Whether this attempt of `question`, which pinned `facts`, may be retried (SES-7.5).
+    fn is_retriable(self, question: &Question, facts: &PinnedFacts) -> bool {
+        self == Self::First && facts.session_id.is_none() && question.follows_the_current_state()
+    }
+}
+
 impl QueryPath {
     /// Runs `request` of the caller `identity`, already received and identified (stages 3 to
     /// 10 of REC-4), whose status is kept from the start (API-6.1). The SQL and the parameters
@@ -82,25 +89,28 @@ impl QueryPath {
         let question = || Ok(Question::Client(Arc::new(request.clone())));
         match self.run(received, identity, question).await {
             Ok(stream) => Ok(stream),
-            Err(refused) => {
-                let Refused {
-                    refusal,
-                    context,
-                    mut progress,
-                } = *refused;
-                if !self
-                    .refusal_grouped(received, &refusal.document, &context)
-                    .await
-                {
-                    self.record_quietly(&refusal.record(received, context))
-                        .await;
-                }
-                progress
-                    .end(RequestOutcome::Failed(refusal.document.clone()))
-                    .await;
-                Err(refusal.document)
-            }
+            Err(refused) => Err(self.refuse(received, *refused).await),
         }
+    }
+
+    /// Records that `received` was `refused`, and gives its error document.
+    pub(super) async fn refuse(&self, received: &Received, refused: Refused) -> Box<ErrorDocument> {
+        let Refused {
+            refusal,
+            context,
+            mut progress,
+        } = refused;
+        if !self
+            .refusal_grouped(received, &refusal.document, &context)
+            .await
+        {
+            self.record_quietly(&refusal.record(received, context))
+                .await;
+        }
+        progress
+            .end(RequestOutcome::Failed(refusal.document.clone()))
+            .await;
+        refusal.document
     }
 
     /// Runs what `question` gives, once the limits admit the request, and keeps its status from
@@ -115,10 +125,29 @@ impl QueryPath {
         identity: &Identity,
         question: impl FnOnce() -> Result<Question, Refusal>,
     ) -> Result<ResultStream, Box<Refused>> {
+        let admission = || Ok((self.limit(received, identity)?, question()?));
+        self.run_admitted(received, identity, admission).await
+    }
+
+    /// Runs the question that `admission` gives, with the slot it holds until the request ends,
+    /// and keeps its status from the start (API-6.1).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::run`].
+    pub(super) async fn run_admitted(
+        &self,
+        received: &Received,
+        identity: &Identity,
+        admission: impl FnOnce() -> Result<(ConcurrencySlot, Question), Refusal>,
+    ) -> Result<ResultStream, Box<Refused>> {
         let mut context = records::context(received, Some(identity));
         let mut progress = Progress::new(&self.components, received.request_id, identity);
         progress.running().await;
-        match self.admit(received, identity, question, &mut context).await {
+        match self
+            .admit(received, identity, admission, &mut context)
+            .await
+        {
             Ok(started) => Ok(delivery::start(
                 Arc::clone(&self.components),
                 started,
@@ -137,11 +166,10 @@ impl QueryPath {
         &self,
         received: &Received,
         identity: &Identity,
-        question: impl FnOnce() -> Result<Question, Refusal>,
+        admission: impl FnOnce() -> Result<(ConcurrencySlot, Question), Refusal>,
         context: &mut RequestContext,
     ) -> Result<Started, Refusal> {
-        let slot = self.limit(received, identity)?;
-        let question = question()?;
+        let (slot, question) = admission()?;
         let (admitted, fingerprinter) = prepare(
             &self.components,
             received,
@@ -195,14 +223,9 @@ pub(super) async fn prepare(
     attempt: Attempt,
 ) -> Result<(Admitted, Box<dyn ResultFingerprinter>), Refusal> {
     let stage = received.timings.start(Stage::Pin, &components.clock);
-    let pinned = pin(
-        components,
-        identity,
-        question.pinned_with(),
-        received,
-        context,
-    )
-    .await?;
+    let pinned = question
+        .pin(components, identity, received, context)
+        .await?;
     drop(stage);
     let asker = Asker {
         components,
@@ -266,7 +289,7 @@ impl Asker<'_> {
             filters: &filters,
         };
         let start_record = record_start(components, &start).await?;
-        let retriable = attempt == Attempt::First && pinned.facts.session_id.is_none();
+        let retriable = attempt.is_retriable(question, &pinned.facts);
         let admitted = Admitted {
             received: received.clone(),
             identity: identity.clone(),

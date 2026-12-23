@@ -3,8 +3,8 @@
 //! its receipt, the API description, the session routes, the administration of the model
 //! registry, from 0.5.0, the reads of the audit log and, from 0.6.0, the verification of a
 //! receipt, its auditor and operator levels, the comparison of two requests and the session
-//! summary; from 0.7.0, the functions over the catalog of a user, the values of a field, the
-//! freshness, the capabilities and the explanation of a question.
+//! summary; from 0.7.0, the functions over the catalog of a user, the values of a field and
+//! the search over them, the freshness, the capabilities and the explanation of a question.
 
 use accipiter_core::{Identity, Scope};
 
@@ -73,6 +73,8 @@ pub(crate) enum ServedFunction {
     CatalogChanges,
     /// `POST /v1/values` (DIS-5.3a).
     FieldValues,
+    /// `POST /v1/values/search` (DIS-9.4a).
+    SearchValues,
     /// `GET /v1/freshness` (DIS-6.1a).
     Freshness,
     /// `GET /v1/capabilities` (DIS-7.1a).
@@ -115,6 +117,7 @@ impl ServedFunction {
             (Method::Post, "/v1/catalog/combinable") => Some(Self::Combinable),
             (Method::Get, "/v1/catalog/changes") => Some(Self::CatalogChanges),
             (Method::Post, "/v1/values") => Some(Self::FieldValues),
+            (Method::Post, "/v1/values/search") => Some(Self::SearchValues),
             (Method::Get, "/v1/freshness") => Some(Self::Freshness),
             (Method::Get, "/v1/capabilities") => Some(Self::Capabilities),
             (Method::Post, "/v1/explain") => Some(Self::Explain),
@@ -170,7 +173,11 @@ impl ServedFunction {
         self.is_catalog()
             || matches!(
                 self,
-                Self::FieldValues | Self::Freshness | Self::Capabilities | Self::Explain
+                Self::FieldValues
+                    | Self::SearchValues
+                    | Self::Freshness
+                    | Self::Capabilities
+                    | Self::Explain
             )
     }
 

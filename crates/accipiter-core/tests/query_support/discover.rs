@@ -16,17 +16,21 @@ use accipiter_ports::{
 use serde_json::json;
 
 use super::catalog::{DESCRIPTION, TestCatalogs, TestDescriber};
+use super::value_search::TestValueSearches;
 
 /// The document of every explanation.
 pub const EXPLANATION: &[u8] = b"the explanation of alice";
 /// The most values a test configures.
 pub const VALUES_MAX: u32 = 40;
+/// The most matches of an answer of the search by value.
+pub const MATCHES_MAX: u32 = 3;
 
 /// What the discover functions call, and what each received.
 #[derive(Default)]
 pub struct TestDiscover {
     pub describer: Arc<TestDescriber>,
     pub catalogs: Arc<TestCatalogs>,
+    pub value_searches: Arc<TestValueSearches>,
     pub values_refusal: Mutex<Option<ValuesRefusal>>,
     pub values_asked: Mutex<Vec<ValuesAsked>>,
     /// The instants freshness was computed at, and how many tables the manifest had.
@@ -42,6 +46,7 @@ impl TestDiscover {
             describer: self.describer.clone(),
             catalogs: self.catalogs.clone(),
             sources: self.clone(),
+            value_searches: self.value_searches.clone(),
             values: self.clone(),
             freshness: self.clone(),
             explainer: self.clone(),
@@ -54,6 +59,7 @@ impl TestDiscover {
             },
             settings: DiscoverSettings {
                 values_max: VALUES_MAX,
+                value_search_max_matches: MATCHES_MAX,
                 ..DiscoverSettings::default()
             },
         }

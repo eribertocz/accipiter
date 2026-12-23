@@ -37,7 +37,8 @@ impl DeclaredFields {
     }
 
     /// Whether `reference` is one of them.
-    pub(super) fn contains(&self, reference: &str) -> bool {
+    #[must_use]
+    pub fn contains(&self, reference: &str) -> bool {
         self.0.iter().any(|declared| declared == reference)
     }
 }

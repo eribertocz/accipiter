@@ -23,6 +23,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use accipiter_audit::{AuditLog, MasterKey, Sealing};
+use accipiter_catalog::SearchSettings;
 use accipiter_core::interfaces::CurrentPublication;
 use accipiter_core::{Components, DataComponents, QueryPath, RequestPath};
 use accipiter_door_api::{
@@ -31,7 +32,10 @@ use accipiter_door_api::{
 use accipiter_executor_duckdb::{
     LaneResources, PoolDeclaration, PoolExecutor, Recycling, WorkerPool,
 };
-use accipiter_ports::{Administrator, IssuerId, ModelRegistry, ModelVersions, Subject};
+use accipiter_ports::{
+    Administrator, DeclaredFields, DiscoverSettings, IssuerId, ModelRegistry, ModelVersions,
+    Subject,
+};
 use accipiter_ports::{Clock, SystemClock, SystemRandomness};
 use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner};
 use accipiter_semantic::{DurableModelRegistry, SecondApprover};
@@ -45,6 +49,7 @@ use accipiter_storage::receipts::DurableReceipts;
 use accipiter_storage::requests::DurableRequestStatuses;
 use serde_json::{Value, json};
 
+use crate::discover_support::{self, DiscoverSources};
 use crate::session_pin_support::{
     Compatible, Directories, Ignored, NoKeys, Zones, block_on, limits, places,
 };
@@ -230,6 +235,28 @@ fn first_stages() -> RequestPath {
     })
 }
 
+/// The audit log of the replica, started.
+fn audit_log(places: &'static Places) -> Arc<AuditLog<&'static Place, SystemClock>> {
+    let sealing = Sealing::new(
+        MasterKey::new([0x5a; 32]),
+        Arc::new(SystemRandomness::new()),
+    );
+    let audit = AuditLog::new(places.durable(), SystemClock::new(), sealing).unwrap();
+    block_on(audit.start()).unwrap();
+    Arc::new(audit)
+}
+
+/// `[discover]` with the fields searched by value of `fixture`.
+fn searched(fixture: &Fixture) -> DiscoverSettings {
+    let (fields, max_distinct) = fixture.searched;
+    let fields = fields.iter().map(|&field| field.to_owned()).collect();
+    DiscoverSettings {
+        value_search_fields: DeclaredFields::new(fields).unwrap(),
+        value_search_max_distinct: max_distinct,
+        ..DiscoverSettings::default()
+    }
+}
+
 /// The request path of the replica under `root`, with its `places`, over the real components.
 fn query_path(
     root: &Path,
@@ -246,19 +273,21 @@ fn query_path(
     let sessions = sessions(places, &publications, Arc::clone(&adoptions), &registry);
     let versions = Arc::clone(&registry) as _;
     let regeneration = crate::session_pin_support::regeneration(places, versions, adoptions);
-    let sealing = Sealing::new(
-        MasterKey::new([0x5a; 32]),
-        Arc::new(SystemRandomness::new()),
-    );
-    let audit = AuditLog::new(places.durable(), SystemClock::new(), sealing).unwrap();
-    block_on(audit.start()).unwrap();
+    let audit = audit_log(places);
     let signer = ReceiptSigner::new(
         ReceiptKey::from_pkcs8(&RECEIPT_KEY).unwrap(),
         places.durable(),
         SystemClock::new(),
     );
     let owner = OwnerDigestKey::new(&[0x4f; 32]);
-    let (compiler, discover) = crate::discover_support::over_models(Arc::clone(&registry) as _);
+    let sources = DiscoverSources {
+        versions: Arc::clone(&registry) as _,
+        models: Arc::clone(&registry) as _,
+        publication: Arc::clone(&publications) as _,
+        audit: Arc::clone(&audit) as _,
+        usage: SearchSettings::default().usage,
+    };
+    let (compiler, discover, _) = discover_support::over(sources, searched(fixture));
     QueryPath::new(
         Arc::new(first_stages()),
         DataComponents {
@@ -271,7 +300,7 @@ fn query_path(
             discover,
             executors: vec![Arc::new(executor(program, root))],
             receipts: Arc::new(ReceiptComponent::new(signer)),
-            audit: Arc::new(audit),
+            audit,
             audit_reader: crate::session_pin_support::audit_reader(places),
             regeneration,
             kept_receipts: Arc::new(DurableReceipts::new(places.durable(), owner.clone())),

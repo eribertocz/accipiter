@@ -75,7 +75,8 @@ pub fn build(table: &Table) -> Result<Configuration, Vec<Found>> {
     let limits = lane_limits(table, &mut found);
     let executor: Option<ExecutorSettings> = super::executor::executor(table, &mut found);
     let sessions = sessions(table, &mut found);
-    let discover = discover(table, &mut found);
+    let admitted = limits.as_ref().map(|limits| limits.requests_per_minute);
+    let discover = discover(table, admitted, &mut found);
     if mergus.is_none() {
         // A missing key the form check reports, when the settings are built without it.
         form_findings(table, &mut found);
