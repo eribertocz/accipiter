@@ -363,7 +363,18 @@ impl Replica {
 
     /// A token of `subject` with these scopes, the role `analyst` and the attribute `region`.
     pub fn token(&self, subject: &str, scopes: &[&str], region: &str) -> String {
-        let identity = json!({"subject": subject, "scopes": scopes, "roles": ["analyst"],
+        self.token_with_roles(subject, scopes, &["analyst"], region)
+    }
+
+    /// As [`Self::token`], with `roles`.
+    pub fn token_with_roles(
+        &self,
+        subject: &str,
+        scopes: &[&str],
+        roles: &[&str],
+        region: &str,
+    ) -> String {
+        let identity = json!({"subject": subject, "scopes": scopes, "roles": roles,
                               "attributes": {"region": region}});
         development_token(self.address, &identity)
     }
