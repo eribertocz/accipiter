@@ -72,6 +72,8 @@ pub const OTHER_AUDIENCE: &str = "test-token-other-audience";
 
 /// A token with the one scope `accipiter:admin` (ADM-1.1).
 pub const ADMIN_TOKEN: &str = "test-token-admin";
+/// A token with the one scope `accipiter:operate`.
+pub const OPERATE_TOKEN: &str = "test-token-operate";
 /// A token of another administrator, `bob`, with the one scope `accipiter:admin`.
 pub const OTHER_ADMIN_TOKEN: &str = "test-token-admin-other";
 
@@ -112,6 +114,7 @@ impl TokenValidator for TestIdentity {
                 });
             }
             ADMIN_TOKEN => &[Scope::Admin],
+            OPERATE_TOKEN => &[Scope::Operate],
             OTHER_ADMIN_TOKEN => {
                 let mut identity = identity(&[Scope::Admin]);
                 identity.subject = Subject::new("bob".to_owned()).unwrap();

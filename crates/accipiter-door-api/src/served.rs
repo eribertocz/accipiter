@@ -124,9 +124,10 @@ impl ServedFunction {
     }
 
     /// Whether any one of its scopes is enough, rather than all of them: Compare, with
-    /// `accipiter:query` over one's own requests or `accipiter:audit` over any (RCP-6.7).
+    /// `accipiter:query` over one's own requests or `accipiter:audit` over any (RCP-6.7), and the
+    /// usage statistics, with `accipiter:operate` or `accipiter:admin` (AUD-8.5).
     pub(crate) const fn accepts_any_scope(self) -> bool {
-        matches!(self, Self::CompareReceipts)
+        matches!(self, Self::CompareReceipts | Self::Usage)
     }
 
     /// Whether it is an administration function, recorded in the audit log as `admin`
