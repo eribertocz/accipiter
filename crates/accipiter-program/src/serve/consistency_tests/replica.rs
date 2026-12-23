@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use accipiter_audit::{AuditLog, MasterKey, Sealing};
+use accipiter_contracts::common::Door;
 use accipiter_core::interfaces::{
     ActiveModels, AuditReader, AuditTrail, CurrentPublication, ReadinessProbe,
 };
@@ -21,7 +22,7 @@ use accipiter_core::{Clock, DataComponents, QueryPath, Regeneration, RequestPath
 use accipiter_identity::ComparedIssuers;
 use accipiter_limits::Limits;
 use accipiter_ports::{ModelVersions, ObjectStore, TestClock};
-use accipiter_semantic::{DurableModelRegistry, SemanticCompiler};
+use accipiter_semantic::DurableModelRegistry;
 use accipiter_session::{AdoptionList, Publications};
 use accipiter_storage::places::{Place, Places};
 use accipiter_storage::receipts::DurableReceipts;
@@ -33,6 +34,7 @@ use super::super::components;
 use super::super::data::{
     DataInputs, executors, readiness, receipts, second_approver, started_audit, time_zones,
 };
+use super::super::discover::{DiscoverInputs, compiling};
 use super::super::publication::{Adopter, AdoptionServices, Catalog, open_catalog};
 use super::super::secrets::owner_digest_key;
 use super::super::sessions::{SessionInputs, SessionSources, session_service};
@@ -163,6 +165,7 @@ impl Adoption {
         };
         let (lane, startup) = (inputs.limits, inputs.startup);
         let (audit_reader, regeneration) = self.reading(&inputs, catalog);
+        let (compiler, discover) = compiling(&inputs, &self.registry);
         let sessions = session_service(inputs.sessions, sources).await.unwrap();
         DataComponents {
             clock: Arc::clone(clock),
@@ -170,7 +173,8 @@ impl Adoption {
             models: Arc::clone(&self.registry) as Arc<dyn ActiveModels>,
             registry: Arc::clone(&self.registry) as _,
             publication: Arc::clone(&self.publications) as Arc<dyn CurrentPublication>,
-            compiler: Arc::new(SemanticCompiler::new()),
+            compiler,
+            discover,
             executors: executor.into_iter().map(|executor| executor as _).collect(),
             receipts,
             audit,
@@ -200,6 +204,7 @@ impl Replica {
             startup,
             sessions,
             mergus,
+            discover,
             ..
         } = configuration;
         let directory = secrets_directory.unwrap();
@@ -224,6 +229,7 @@ impl Replica {
                 business_time_zone: startup.business_time_zone.clone(),
             },
             issuers,
+            discover: DiscoverInputs::new(discover, vec![Door::Api]),
         };
         let data = adoption.data(inputs, catalog, &injected).await;
         let first_stages = Arc::new(RequestPath::new(components(identity, &secrets).unwrap()));

@@ -16,6 +16,7 @@
 
 #![cfg(test)]
 
+mod discover_support;
 mod session_pin_support;
 
 #[path = "session_pin_support/summary.rs"]
@@ -45,7 +46,7 @@ use accipiter_ports::{
     ReadOnlyStore, StoreError, Subject, SystemClock, SystemRandomness,
 };
 use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner};
-use accipiter_semantic::{DurableModelRegistry, SecondApprover, SemanticCompiler};
+use accipiter_semantic::{DurableModelRegistry, SecondApprover};
 use accipiter_session::{
     AdoptionList, MergusEnvironment, Publications, SessionService, SessionServices,
     SessionSettings, SessionTickets, TicketKey, TicketSettings, read_manifest,
@@ -424,6 +425,7 @@ fn query_path(
         development: None,
     });
     let owner = OwnerDigestKey::new(&[0x4f; 32]);
+    let (compiler, discover) = discover_support::compiling(Arc::clone(&registry) as _);
     QueryPath::new(
         Arc::new(identity_stage),
         DataComponents {
@@ -433,7 +435,8 @@ fn query_path(
             regeneration: regeneration(places, Arc::clone(&registry) as _, adoptions),
             registry,
             publication: Arc::clone(publications) as Arc<dyn CurrentPublication>,
-            compiler: Arc::new(SemanticCompiler::new()),
+            compiler,
+            discover,
             executors: vec![Arc::new(executor)],
             receipts: Arc::new(ReceiptComponent::new(signer)),
             audit: Arc::new(audit),

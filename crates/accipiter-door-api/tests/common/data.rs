@@ -69,6 +69,17 @@ pub struct TestExecutor {
     pub executions: AtomicUsize,
 }
 
+impl TestExecutor {
+    /// An executor that delivers three rows in two batches.
+    fn new() -> Self {
+        Self {
+            behavior: Mutex::new(Behavior::Rows(vec![vec![1, 2], vec![3]])),
+            cancelled: AtomicBool::new(false),
+            executions: AtomicUsize::new(0),
+        }
+    }
+}
+
 impl Executor for TestExecutor {
     fn serves(&self, dialect: &str, _data_source: &str) -> bool {
         dialect == "test"
@@ -507,11 +518,7 @@ impl Data {
         let reads = Arc::new(Reads::default());
         let audit = Arc::new(TestAudit::default());
         let data = Self {
-            executor: Arc::new(TestExecutor {
-                behavior: Mutex::new(Behavior::Rows(vec![vec![1, 2], vec![3]])),
-                cancelled: AtomicBool::new(false),
-                executions: AtomicUsize::new(0),
-            }),
+            executor: Arc::new(TestExecutor::new()),
             models: Arc::new(TestModels(
                 Mutex::new(ActiveModelState::Active(model)),
                 reads.clone(),

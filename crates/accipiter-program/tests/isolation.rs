@@ -10,6 +10,7 @@
 
 #![cfg(test)]
 
+mod discover_support;
 mod isolation_support;
 mod session_pin_support;
 

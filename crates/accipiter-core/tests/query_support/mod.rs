@@ -211,32 +211,29 @@ impl Harness {
         let (models, registry, executor, reader) = doubles(&audit);
         let (compiler, receipts, kept, sessions) = parts();
         let publication = Arc::new(TestPublication::new(publication));
-        let regeneration = Regenerated::default();
-        let discover = Arc::new(TestDiscover::default());
+        let (regeneration, discover) = (Regenerated::default(), Arc::<TestDiscover>::default());
         let probes: Vec<Arc<TestProbe>> = (0..4).map(|_| Arc::new(TestProbe::default())).collect();
-        let path = QueryPath::new(
-            Arc::new(first_stages(clock.clone())),
-            DataComponents {
-                clock: clock.clone(),
-                limits: limits.clone(),
-                models: models.clone(),
-                registry: registry.clone(),
-                publication: publication.clone(),
-                compiler: compiler.clone(),
-                executors: vec![executor.clone()],
-                receipts: receipts.clone(),
-                audit: audit.clone(),
-                audit_reader: reader.clone(),
-                kept_receipts: kept.clone(),
-                regeneration: regeneration.components(),
-                statuses: statuses.clone(),
-                sessions: sessions.clone(),
-                business_time_zone: BUSINESS_TIME_ZONE.to_owned(),
-                audit_retention_days: std::num::NonZeroU32::new(1825).unwrap(),
-                discover: discover.components(),
-                readiness: probes.iter().map(|probe| probe.clone() as _).collect(),
-            },
-        );
+        let components = DataComponents {
+            clock: clock.clone(),
+            limits: limits.clone(),
+            models: models.clone(),
+            registry: registry.clone(),
+            publication: publication.clone(),
+            compiler: compiler.clone(),
+            executors: vec![executor.clone()],
+            receipts: receipts.clone(),
+            audit: audit.clone(),
+            audit_reader: reader.clone(),
+            kept_receipts: kept.clone(),
+            regeneration: regeneration.components(),
+            statuses: statuses.clone(),
+            sessions: sessions.clone(),
+            business_time_zone: BUSINESS_TIME_ZONE.to_owned(),
+            audit_retention_days: std::num::NonZeroU32::new(1825).unwrap(),
+            discover: discover.components(),
+            readiness: probes.iter().map(|probe| probe.clone() as _).collect(),
+        };
+        let path = QueryPath::new(Arc::new(first_stages(clock.clone())), components);
         Self {
             path,
             clock,

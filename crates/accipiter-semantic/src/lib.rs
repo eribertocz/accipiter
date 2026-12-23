@@ -33,7 +33,7 @@ mod sources;
 mod validation;
 mod version;
 
-pub use compiler::SemanticCompiler;
+pub use compiler::{SemanticCompiler, menura_version};
 pub use description::SemanticDescriber;
 pub use loaded::{LoadedModels, MAX_LOADED_MODELS};
 pub use marks::{MarkTable, PersonalDataMarks};

@@ -145,6 +145,7 @@ name = "accipiter-program"
 version = "0.6.0"
 dependencies = [
  "accipiter-audit",
+ "accipiter-catalog",
  "accipiter-contracts",
  "accipiter-core",
  "accipiter-door-api",

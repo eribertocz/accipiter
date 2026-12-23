@@ -18,6 +18,7 @@ mod audit;
 pub mod backup;
 mod clock;
 pub mod data;
+pub mod discover;
 mod failure;
 mod forward;
 mod issuers;
@@ -230,6 +231,7 @@ pub async fn start_serving(
         startup,
         sessions,
         mergus,
+        discover,
         ..
     } = configuration;
     if identity.development_mode() == DevelopmentMode::Enabled {
@@ -249,6 +251,7 @@ pub async fn start_serving(
     };
     let issuers = ComparedIssuers::of(&identity).map_err(|_| ServeFailure::TrustBundleInvalid)?;
     let first_stages = Arc::new(RequestPath::new(components(identity, &secrets)?));
+    let discover = discover::DiscoverInputs::new(discover, discover::doors_on(&door));
     let inputs = data::DataInputs {
         startup: &startup,
         limits,
@@ -260,6 +263,7 @@ pub async fn start_serving(
         worker,
         sessions,
         issuers,
+        discover,
     };
     data::start_door(door, first_stages, inputs).await
 }

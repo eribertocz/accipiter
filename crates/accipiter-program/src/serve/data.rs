@@ -33,7 +33,7 @@ use accipiter_identity::ComparedIssuers;
 use accipiter_limits::{LaneLimits, Limits};
 use accipiter_ports::{ModelVersions, TimeZoneNames, TimeZonesUnavailable};
 use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner, record_revocations};
-use accipiter_semantic::{DurableModelRegistry, SecondApprover, SemanticCompiler};
+use accipiter_semantic::{DurableModelRegistry, SecondApprover};
 use accipiter_session::Publications;
 use accipiter_storage::places::{
     AuditProtection, Place, Places, StorageCode, check_single_replica, probe_conditional_writes,
@@ -43,6 +43,7 @@ use accipiter_storage::requests::DurableRequestStatuses;
 use accipiter_storage::secrets::SecretReader;
 use accipiter_storage::{OwnerDigestKey, PlatformDirectoryCheck, StoreReadiness};
 
+use super::discover::{DiscoverInputs, compiling};
 use super::issuers::{ClaimTime, record_issuer_changes};
 use super::keys::{RECEIPT_SIGNING_KEY, ReadKeys};
 use super::publication::{AdoptionServices, AdoptionSource, Catalog, adopt};
@@ -91,6 +92,8 @@ pub struct DataInputs<'a> {
     pub sessions: SessionInputs,
     /// The compared fields of the declared issuers, whose changes are recorded (AUD-3.6).
     pub issuers: ComparedIssuers,
+    /// What the discover functions take from the configuration (DIS-1.9, DIS-7.1).
+    pub discover: DiscoverInputs,
 }
 
 /// Opens the places of `startup`, kept for as long as the program runs (OPS-1.2): the check that
@@ -141,8 +144,7 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
     let durable = inputs.places.durable();
     let audit = forwarded_audit(&inputs).await?;
     let registry = model_registry(&inputs, &clock);
-    let services = adoption_services(&registry, &audit, &clock);
-    let catalog = adopt_from(&mut inputs, services).await;
+    let catalog = adopt_from(&mut inputs, adoption_services(&registry, &audit, &clock)).await;
     let ((receipts, keys, sealer, owner_key), (audit_reader, history)) =
         audit_tasks(&inputs, &audit).await?;
     let time_zones = time_zones(&inputs, &clock).await;
@@ -159,6 +161,7 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
         clock: Arc::clone(&clock),
     };
     let regeneration = super::audit::regeneration(&inputs, catalog, &registry, history);
+    let (compiler, discover) = compiling(&inputs, &registry);
     let sessions = session_service(inputs.sessions, sources).await?;
     let components = DataComponents {
         clock: Arc::clone(&clock),
@@ -166,7 +169,8 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
         models: Arc::clone(&registry) as Arc<dyn ActiveModels>,
         registry,
         publication: Arc::clone(&inputs.publications) as Arc<dyn CurrentPublication>,
-        compiler: Arc::new(SemanticCompiler::new()),
+        compiler,
+        discover,
         executors: offered(executor.as_ref()),
         receipts,
         kept_receipts: Arc::new(DurableReceipts::new(durable, owner_key.clone())),

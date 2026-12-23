@@ -119,6 +119,12 @@ impl Explainer for SemanticCompiler {
     }
 }
 
+/// The version of Menura (DIS-7.1); `None` only when it is not `MAJOR.MINOR.PATCH`.
+#[must_use]
+pub fn menura_version() -> Option<String> {
+    build_producer().map(|producer| producer.compiler_version.to_string())
+}
+
 /// What Menura reads of a compile request.
 struct Inputs {
     /// The pinned model, loaded with the catalog of the pinned publication.
