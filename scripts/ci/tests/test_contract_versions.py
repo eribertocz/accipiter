@@ -136,6 +136,30 @@ class ContractVersionTests(unittest.TestCase):
         self.assertEqual(violations({}, {NAME: schema("1.0.0")}, {NAME: example("1.0.0")}), [])
         self.assertEqual(len(violations({}, {NAME: schema("1.0.0")}, {})), 1)
 
+    def con_1_5_a_contract_not_served_changes_without_a_new_version(self):
+        """Any change of a contract nobody received passes, and only with its name in the list."""
+        old, new = schema("1.0.0"), with_property(schema("1.0.0"), "extra", {}, required=True)
+        del new["properties"]["note"]
+        documents = {NAME: old}, {NAME: new}, {NAME: example("1.0.0")}
+        self.assertEqual(violations(*documents, {NAME}), [])
+        self.assertEqual(len(violations(*documents, {"another"})), 1)
+
+    def con_1_4_a_contract_not_served_keeps_a_matching_example(self):
+        """The example of a contract nobody received still has the version of its schema."""
+        new = with_property(schema("1.0.0"), "extra", {"type": "string"})
+        self.assertEqual(
+            violations({NAME: schema("1.0.0")}, {NAME: new}, {NAME: example("1.1.0")}, {NAME}),
+            ["CON-1.4: job: the example's contract_version is not 1.0.0"],
+        )
+
+    def con_1_5_the_contracts_not_served_are_those_of_the_shared_list(self):
+        """The names of the list are schemas of this repository."""
+        not_served = check_contract_versions.read_not_served(REPOSITORY_ROOT)
+        schemas = REPOSITORY_ROOT / check_contract_versions.SCHEMAS
+        self.assertTrue(not_served)
+        for name in not_served:
+            self.assertTrue((schemas / f"{name}.schema.json").exists(), name)
+
     def con_1_5_real_schemas_pass_against_head(self):
         """The schemas of this repository, compared with themselves, pass."""
         self.assertEqual(check_contract_versions.check_repository(REPOSITORY_ROOT, "HEAD"), [])

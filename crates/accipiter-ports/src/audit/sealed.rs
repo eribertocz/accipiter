@@ -84,11 +84,18 @@ impl SealedContent {
         let Value::Object(members) = &mut request else {
             return Err(AuditError::Internal);
         };
-        members.remove(SESSION);
-        Ok(Self {
-            request,
+        Ok(Self::of_body(std::mem::take(members), security_context))
+    }
+
+    /// The content of the request with the JSON body `body`, sent with `security_context`: the
+    /// body of a function that is not a query (DIS-1.7a).
+    #[must_use]
+    pub fn of_body(mut body: Map<String, Value>, security_context: SecurityContext) -> Self {
+        body.remove(SESSION);
+        Self {
+            request: Value::Object(body),
             security_context,
-        })
+        }
     }
 
     /// The document that is encrypted: `{"request": ..., "security_context": ...}` (AUD-5.2b).
@@ -197,6 +204,17 @@ mod tests {
                 "attributes": {"zone": "north-7731"}
             })
         );
+    }
+
+    #[test]
+    fn aud_3_2_the_sealed_body_of_a_function_is_complete_without_its_session() {
+        let body = json!({"text": "north-7731", "session": "ticket.never-stored.sig"});
+        let Value::Object(body) = body else {
+            panic!("an object");
+        };
+        let content = SealedContent::of_body(body, SecurityContext::of(&identity()));
+        assert_eq!(content.request(), &json!({"text": "north-7731"}));
+        assert_eq!(content.security_context().subject, "company:u-123");
     }
 
     #[test]

@@ -6,15 +6,16 @@ The allowed edges are those of the ENG-2 diagram of `spec/architecture/component
     core <- { doors }                           { all } <- program
     worker <- executor-duckdb (the worker binary uses the executor)
     contracts, ports <- conformance (ENG-2.8: the suite runner)
+    { any shipped library } <- benchmarks (ENG-2.8: the measurements)
     windows-acl <- storage (Windows targets only)
 
 `accipiter-windows-acl` is not a component (ENG-2.4): it depends on no crate of the workspace,
 and only `accipiter-storage` depends on it, in a dependency table of the Windows targets only.
 
 The table lists the crates of the workspace only. A crate of the diagram that has no code yet,
-such as the cache, the jobs, the ClickHouse executor, the MCP and SQL doors or the
-benchmarks, is not a crate of the workspace (audit of 2026-12-14, F-31): the version that adds it
-adds it back here, in `COMPONENTS`, `DOORS` or its own entry, with its edges.
+such as the cache, the jobs, the ClickHouse executor or the MCP and SQL doors, is not a crate of
+the workspace (audit of 2026-12-14, F-31): the version that adds it adds it back here, in
+`COMPONENTS`, `DOORS` or its own entry, with its edges.
 
 Every edge between workspace crates that the diagram does not draw fails, and so does every cycle.
 Only `accipiter-semantic` may depend on `menura-core`.
@@ -39,6 +40,7 @@ DOORS = frozenset({"accipiter-door-api"})
 PROGRAM = "accipiter-program"
 WORKER = "accipiter-worker"
 CONFORMANCE = "accipiter-conformance"
+BENCHMARKS = "accipiter-benchmarks"
 STORAGE = "accipiter-storage"
 WINDOWS_ACL = "accipiter-windows-acl"
 WINDOWS_TARGETS = frozenset({"cfg(windows)", 'cfg(target_os = "windows")'})
@@ -52,6 +54,7 @@ ALLOWED = {
     **{component: frozenset({CONTRACTS, PORTS}) for component in COMPONENTS},
     **{door: frozenset({CORE, CONTRACTS}) for door in DOORS},
     CONFORMANCE: frozenset({CONTRACTS, PORTS}),
+    BENCHMARKS: SHIPPED_LIBRARIES,
     WINDOWS_ACL: frozenset(),
 }
 ALLOWED[STORAGE] = frozenset({CONTRACTS, PORTS, WINDOWS_ACL})
