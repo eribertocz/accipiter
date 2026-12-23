@@ -14,7 +14,7 @@ in JSON without loss.
 ```json
 {
   "contract": "accipiter.result",
-  "contract_version": "1.0.0",
+  "contract_version": "1.1.0",
   "request_id": "…",
   "columns": [
     { "name": "zone", "type": "text", "nullable": false },

@@ -44,7 +44,7 @@ status (ERR-3). Menura codes are delivered unchanged and are not listed here (ER
 | `ACC_DIS_NOT_FOUND` | `not_found` | DIS-1.3 | [`behavior/discover/catalog.md`](../behavior/discover/catalog.md) |
 | `ACC_DIS_REQUEST_INVALID` | `invalid_request` | DIS-3.1b | [`behavior/discover/catalog.md`](../behavior/discover/catalog.md) |
 | `ACC_DIS_SEARCH_TOO_LONG` | `invalid_request` | DIS-4.5 | [`behavior/discover/search.md`](../behavior/discover/search.md) |
-| `ACC_DIS_VALUE_SEARCH_FIELD_INVALID` | Does not start | DIS-9.2 | [`behavior/discover/search.md`](../behavior/discover/search.md) |
+| `ACC_DIS_VALUE_SEARCH_FIELD_INVALID` | Alarm | DIS-9.2a | [`behavior/discover/search.md`](../behavior/discover/search.md) |
 | `ACC_DIS_VALUE_SEARCH_FIELD_TOO_LARGE` | Alarm | DIS-9.3 | [`behavior/discover/search.md`](../behavior/discover/search.md) |
 | `ACC_EXC_ENGINE_ERROR` | `internal` | EXC-6.3 | [`executors/clickhouse.md`](../executors/clickhouse.md) |
 | `ACC_EXC_ENGINE_VERSION` | `unavailable` | EXC-2.2 | [`executors/clickhouse.md`](../executors/clickhouse.md) |

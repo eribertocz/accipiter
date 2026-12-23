@@ -489,7 +489,6 @@ paths:
                       reference:
                         type: string
                         minLength: 1
-                additionalProperties: false
               example:
                 catalog_version: acc-cat1:4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a
                 model: '1111111111111111111111111111111111111111111111111111111111111111'
@@ -591,11 +590,9 @@ paths:
                           - synonym
                           - description
                           - ai_context
-                      additionalProperties: false
                   next_cursor:
                     type: string
                     minLength: 1
-                additionalProperties: false
               example:
                 catalog_version: acc-cat1:4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a
                 model: '1111111111111111111111111111111111111111111111111111111111111111'
@@ -652,6 +649,7 @@ paths:
                 - language
                 - datasets
                 - ambiguous_paths
+                - more_ambiguous_paths
                 properties:
                   catalog_version:
                     type: string
@@ -672,8 +670,11 @@ paths:
                         reference:
                           type: string
                           minLength: 1
+                  more_ambiguous_paths:
+                    type: boolean
                   ambiguous_paths:
                     type: array
+                    maxItems: 100
                     items:
                       type: object
                       required:
@@ -694,7 +695,6 @@ paths:
                             items:
                               type: string
                               minLength: 1
-                additionalProperties: false
               example:
                 catalog_version: acc-cat1:4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a
                 model: '1111111111111111111111111111111111111111111111111111111111111111'
@@ -709,6 +709,7 @@ paths:
                     is_time: false
                     grains: []
                 ambiguous_paths: []
+                more_ambiguous_paths: false
         default: *id001
   /v1/catalog/changes:
     get:
@@ -763,8 +764,6 @@ paths:
                         previous_reference:
                           type: string
                           minLength: 1
-                      additionalProperties: false
-                additionalProperties: false
               example:
                 model: '1111111111111111111111111111111111111111111111111111111111111111'
                 previous_model: '2222222222222222222222222222222222222222222222222222222222222222'
@@ -860,6 +859,7 @@ paths:
                 type: object
                 required:
                 - matches
+                - may_have_more
                 - excluded_fields
                 properties:
                   matches:
@@ -883,19 +883,20 @@ paths:
                         request_id:
                           type: string
                           minLength: 1
-                      additionalProperties: false
+                  may_have_more:
+                    type: boolean
                   excluded_fields:
                     type: array
                     items:
                       type: string
                       minLength: 1
-                additionalProperties: false
               example:
                 matches:
                 - field: GEOGRAPHY.DEPARTMENT
                   dataset: GEOGRAPHY
                   value: Cochabamba
                   request_id: 4bf92f3577b34da6a3ce929d0e0e4736
+                may_have_more: false
                 excluded_fields: []
         default: *id001
   /v1/freshness:
@@ -968,8 +969,6 @@ paths:
                           - stale
                           - degraded
                           - unknown
-                      additionalProperties: false
-                additionalProperties: false
               example:
                 publication:
                   manifest_id: 00f067aa0ba902b7a3ce929d0e0e4736
