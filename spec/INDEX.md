@@ -26,7 +26,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | [`behavior/audit/personal-data.md`](behavior/audit/personal-data.md) | AUD-4 Personal data in filters | When the value of a filter may be written in clear text in the audit log, and how Accipiter decides that a field or a metric holds personal data. |
 | [`behavior/audit/reading-and-expiry.md`](behavior/audit/reading-and-expiry.md) | AUD-8 Reading and verification, AUD-9 Expiry | Who may read the audit log and what they receive, how its integrity is verified, and how records expire without breaking the chain. |
 | [`behavior/audit/records.md`](behavior/audit/records.md) | AUD-1 Principles, AUD-2 What is recorded, AUD-3 Content of a request record | What the audit log is for, what is recorded in it and what an audit record of a request holds. |
-| [`behavior/cache.md`](behavior/cache.md) | CCH-1 Principles, CCH-2 What is stored and what is not, CCH-3 Two tiers, CCH-4 Encryption and seal, CCH-5 Eviction, CCH-6 Withdrawn publication, CCH-7 Purge, CCH-8 The other caches, CCH-9 Measurement | How Accipiter stores results to answer faster without ever changing an answer: what is stored, under which key, in which tiers, how entries are encrypted, evicted, withdrawn and purged. |
+| [`behavior/cache.md`](behavior/cache.md) | CCH-1 Principles, CCH-2 What is stored and what is not, CCH-3 Two tiers, CCH-4 Encryption and seal, CCH-5 Eviction, CCH-6 Withdrawn publication, CCH-7 Purge, CCH-8 The other caches, CCH-9 Measurement, CCH-10 The two functions of the administrator, CCH-11 The configuration | How Accipiter stores results to answer faster without ever changing an answer: what is stored, under which key, in which tiers, how entries are encrypted, evicted, withdrawn and purged. |
 | [`behavior/discover/catalog.md`](behavior/discover/catalog.md) | DIS-1 Principles, DIS-2 The catalog, DIS-3 Seeing an element and what can be combined, DIS-10 Governance data and languages | How a client learns what it may ask: the catalog of each user, how it is versioned and paged, what an element shows, what can be combined, and the governance data and languages of the model. |
 | [`behavior/discover/search.md`](behavior/discover/search.md) | DIS-4 Search, DIS-9 Search by value | How a user finds a metric or a field by text, and how a user finds which field holds a given value, without either ever revealing something the user cannot see. |
 | [`behavior/discover/values-and-freshness.md`](behavior/discover/values-and-freshness.md) | DIS-5 Values of a field, DIS-6 Freshness, DIS-7 Capabilities, DIS-8 Explain and news | The discover functions that are not the catalog or the search: the values of a field, how fresh the data is, what this Accipiter can do, the explanation of a request, and what changed in the model. |
@@ -118,15 +118,17 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | AUD-7 | [`behavior/audit/chain-and-seals.md`](behavior/audit/chain-and-seals.md) | AUD-7.1, AUD-7.1a, AUD-7.2, AUD-7.3, AUD-7.4, AUD-7.5, AUD-7.6, AUD-7.7, AUD-7.8 |
 | AUD-8 | [`behavior/audit/reading-and-expiry.md`](behavior/audit/reading-and-expiry.md) | AUD-8.1, AUD-8.1a, AUD-8.2, AUD-8.2a, AUD-8.3, AUD-8.3a, AUD-8.3b, AUD-8.4, AUD-8.4a, AUD-8.5, AUD-8.5a, AUD-8.6, AUD-8.7, AUD-8.8, AUD-8.9 |
 | AUD-9 | [`behavior/audit/reading-and-expiry.md`](behavior/audit/reading-and-expiry.md) | AUD-9.1, AUD-9.2, AUD-9.3, AUD-9.4, AUD-9.5, AUD-9.6, AUD-9.7, AUD-9.8, AUD-9.9, AUD-9.10 |
-| CCH-1 | [`behavior/cache.md`](behavior/cache.md) | CCH-1.1, CCH-1.2, CCH-1.3, CCH-1.3a, CCH-1.4, CCH-1.5, CCH-1.6 |
-| CCH-2 | [`behavior/cache.md`](behavior/cache.md) | CCH-2.1, CCH-2.2, CCH-2.3, CCH-2.4, CCH-2.5, CCH-2.6 |
-| CCH-3 | [`behavior/cache.md`](behavior/cache.md) | CCH-3.1, CCH-3.2, CCH-3.3, CCH-3.4, CCH-3.5 |
-| CCH-4 | [`behavior/cache.md`](behavior/cache.md) | CCH-4.1, CCH-4.2, CCH-4.3, CCH-4.4, CCH-4.5 |
-| CCH-5 | [`behavior/cache.md`](behavior/cache.md) | CCH-5.1, CCH-5.2, CCH-5.3 |
-| CCH-6 | [`behavior/cache.md`](behavior/cache.md) | CCH-6.1, CCH-6.2, CCH-6.3, CCH-6.4 |
-| CCH-7 | [`behavior/cache.md`](behavior/cache.md) | CCH-7.1, CCH-7.2, CCH-7.3 |
+| CCH-1 | [`behavior/cache.md`](behavior/cache.md) | CCH-1.1, CCH-1.2, CCH-1.3, CCH-1.3a, CCH-1.4, CCH-1.5, CCH-1.6, CCH-1.7, CCH-1.8 |
+| CCH-2 | [`behavior/cache.md`](behavior/cache.md) | CCH-2.1, CCH-2.1a, CCH-2.1b, CCH-2.2, CCH-2.3, CCH-2.4, CCH-2.4a, CCH-2.4b, CCH-2.4c, CCH-2.5, CCH-2.6 |
+| CCH-3 | [`behavior/cache.md`](behavior/cache.md) | CCH-3.1, CCH-3.2, CCH-3.3, CCH-3.4, CCH-3.4a, CCH-3.5, CCH-3.5a |
+| CCH-4 | [`behavior/cache.md`](behavior/cache.md) | CCH-4.1, CCH-4.2, CCH-4.2a, CCH-4.3, CCH-4.4, CCH-4.5 |
+| CCH-5 | [`behavior/cache.md`](behavior/cache.md) | CCH-5.1, CCH-5.2, CCH-5.3, CCH-5.4, CCH-5.4a, CCH-5.4b, CCH-5.5 |
+| CCH-6 | [`behavior/cache.md`](behavior/cache.md) | CCH-6.1, CCH-6.2, CCH-6.3, CCH-6.3a, CCH-6.4 |
+| CCH-7 | [`behavior/cache.md`](behavior/cache.md) | CCH-7.1, CCH-7.2, CCH-7.3, CCH-7.4, CCH-7.4a, CCH-7.4b |
 | CCH-8 | [`behavior/cache.md`](behavior/cache.md) | CCH-8.1, CCH-8.2 |
-| CCH-9 | [`behavior/cache.md`](behavior/cache.md) | CCH-9.1, CCH-9.2 |
+| CCH-9 | [`behavior/cache.md`](behavior/cache.md) | CCH-9.1, CCH-9.2, CCH-9.3 |
+| CCH-10 | [`behavior/cache.md`](behavior/cache.md) | CCH-10.1, CCH-10.2, CCH-10.3 |
+| CCH-11 | [`behavior/cache.md`](behavior/cache.md) | CCH-11.1 |
 | CFS-1 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-1.1, CFS-1.2, CFS-1.3, CFS-1.4, CFS-1.5 |
 | CFS-2 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-2.1, CFS-2.2 |
 | CFS-3 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-3.1, CFS-3.2, CFS-3.3, CFS-3.4, CFS-3.5, CFS-3.6, CFS-3.7, CFS-3.8, CFS-3.9, CFS-3.10, CFS-3.11, CFS-3.12 |
@@ -274,7 +276,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | REC-6 | [`behavior/request-path.md`](behavior/request-path.md) | REC-6.1, REC-6.2, REC-6.3, REC-6.4, REC-6.5, REC-6.6, REC-6.7 |
 | REC-7 | [`behavior/request-path.md`](behavior/request-path.md) | REC-7.1, REC-7.2, REC-7.3, REC-7.4 |
 | REC-8 | [`behavior/request-path.md`](behavior/request-path.md) | REC-8.1, REC-8.2, REC-8.3, REC-8.4, REC-8.5, REC-8.6, REC-8.7 |
-| REC-9 | [`behavior/request-path.md`](behavior/request-path.md) | REC-9.1, REC-9.2, REC-9.3, REC-9.4, REC-9.5 |
+| REC-9 | [`behavior/request-path.md`](behavior/request-path.md) | REC-9.1, REC-9.1a, REC-9.1b, REC-9.2, REC-9.3, REC-9.4, REC-9.5 |
 | REC-10 | [`behavior/request-path.md`](behavior/request-path.md) | REC-10.1, REC-10.2, REC-10.3, REC-10.4, REC-10.5, REC-10.6 |
 | REC-11 | [`behavior/request-path.md`](behavior/request-path.md) | REC-11.1, REC-11.2, REC-11.3, REC-11.4, REC-11.5, REC-11.6, REC-11.7 |
 | REC-12 | [`behavior/request-path.md`](behavior/request-path.md) | REC-12.1, REC-12.2, REC-12.3 |
