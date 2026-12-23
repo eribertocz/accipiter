@@ -197,7 +197,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | IDN-3 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-3.1, IDN-3.2, IDN-3.3, IDN-3.4, IDN-3.5, IDN-3.6, IDN-3.7, IDN-3.8, IDN-3.9, IDN-3.10, IDN-3.11, IDN-3.12 |
 | IDN-4 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-4.1, IDN-4.2, IDN-4.3, IDN-4.4, IDN-4.5, IDN-4.6 |
 | IDN-5 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-5.1, IDN-5.2, IDN-5.3 |
-| IDN-6 | [`behavior/identity/scopes-and-claims.md`](behavior/identity/scopes-and-claims.md) | IDN-6.1, IDN-6.2, IDN-6.3, IDN-6.4, IDN-6.5, IDN-6.6, IDN-6.7 |
+| IDN-6 | [`behavior/identity/scopes-and-claims.md`](behavior/identity/scopes-and-claims.md) | IDN-6.1, IDN-6.2, IDN-6.2a, IDN-6.3, IDN-6.4, IDN-6.5, IDN-6.6, IDN-6.7 |
 | IDN-7 | [`behavior/identity/scopes-and-claims.md`](behavior/identity/scopes-and-claims.md) | IDN-7.1, IDN-7.2, IDN-7.3, IDN-7.4, IDN-7.5, IDN-7.6, IDN-7.7, IDN-7.8 |
 | IDN-8 | [`behavior/identity/scopes-and-claims.md`](behavior/identity/scopes-and-claims.md) | IDN-8.1, IDN-8.2, IDN-8.3, IDN-8.4, IDN-8.5 |
 | IDN-9 | [`behavior/identity/optional.md`](behavior/identity/optional.md) | IDN-9.1, IDN-9.2, IDN-9.3, IDN-9.4, IDN-9.5 |
