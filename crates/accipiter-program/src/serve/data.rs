@@ -33,7 +33,7 @@ use accipiter_identity::ComparedIssuers;
 use accipiter_limits::{LaneLimits, Limits};
 use accipiter_ports::{ModelVersions, TimeZoneNames, TimeZonesUnavailable};
 use accipiter_receipt::record_revocations;
-use accipiter_semantic::{DurableModelRegistry, SecondApprover, SemanticCompiler};
+use accipiter_semantic::{DurableModelRegistry, SecondApprover};
 use accipiter_session::Publications;
 use accipiter_storage::places::{
     AuditProtection, Place, Places, StorageCode, check_single_replica, probe_conditional_writes,
@@ -144,11 +144,9 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
     let durable = inputs.places.durable();
     let audit = forwarded_audit(&inputs).await?;
     let registry = model_registry(&inputs, &clock);
-    let services = adoption_services(&registry, &audit, &clock);
-    let catalog = adopt_from(&mut inputs, services).await;
+    let catalog = adopt_from(&mut inputs, adoption_services(&registry, &audit, &clock)).await;
     let ((receipts, keys, sealer, owner_key), (audit_reader, history)) =
         audit_tasks(&inputs, &audit).await?;
-    let time_zones = time_zones(&inputs, &clock).await;
     let (executor, pool) = executors(&inputs, &clock)?;
     let sources = SessionSources {
         places: inputs.places,
@@ -158,18 +156,20 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
         catalog,
         models: Arc::clone(&registry) as Arc<dyn ActiveModels>,
         versions: Arc::clone(&registry) as Arc<dyn ModelVersions>,
-        time_zones,
+        time_zones: time_zones(&inputs, &clock).await,
         clock: Arc::clone(&clock),
     };
     let regeneration = super::audit::regeneration(&inputs, catalog, &registry, history);
     let sessions = session_service(inputs.sessions, sources).await?;
+    let (compiler, discover) = super::discover::over_models(Arc::clone(&registry) as _);
     let components = DataComponents {
         clock: Arc::clone(&clock),
         limits: Arc::new(Limits::new(inputs.limits, Arc::clone(&clock))),
         models: Arc::clone(&registry) as Arc<dyn ActiveModels>,
         registry,
         publication: Arc::clone(&inputs.publications) as Arc<dyn CurrentPublication>,
-        compiler: Arc::new(SemanticCompiler::new()),
+        compiler,
+        discover,
         executors: offered(executor.as_ref()),
         receipts: Arc::clone(&receipts) as Arc<dyn ReceiptIssuer>,
         kept_receipts: Arc::new(DurableReceipts::new(durable, owner_key.clone())),

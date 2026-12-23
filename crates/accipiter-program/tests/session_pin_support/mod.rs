@@ -4,6 +4,10 @@
 
 #![allow(dead_code, reason = "the test uses only part of the helpers")]
 
+#[path = "../../src/serve/discover.rs"]
+mod discover;
+
+pub use discover::over_models;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::num::NonZeroU64;

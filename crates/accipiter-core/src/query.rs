@@ -16,7 +16,8 @@
 //! ([`QueryPath::administer`]), so that every action is recorded before it is applied
 //! (ADM-1.2). So do the session routes ([`QueryPath::session`]), each with its one end record
 //! (AUD-2.5); and the discover functions that execute no query ([`QueryPath::discover`]), each
-//! with its one end record too (DIS-1.7a). So does the document of the receipt keys ([`QueryPath::receipt_keys`], RCP-4.3).
+//! with its one end record too (DIS-1.7a), and the functions over the catalog of a user among
+//! them ([`QueryPath::catalog`]). So does the document of the receipt keys ([`QueryPath::receipt_keys`], RCP-4.3).
 //! So does every read of the audit log ([`QueryPath::read_audit`]), recorded before it is
 //! delivered (AUD-2.4), and the verification of a receipt ([`QueryPath::verify_receipt`],
 //! RCP-6.2a). So do the auditor and operator levels of a receipt ([`QueryPath::full_receipt`],
@@ -27,6 +28,7 @@
 mod administration;
 mod admission;
 mod audit_reading;
+mod catalog;
 mod deliveries;
 mod delivery;
 mod discover;
@@ -64,6 +66,7 @@ use timings::{Stage, StageTimings};
 
 pub use administration::{AdminAnswer, AdminReceived, ModelOperation};
 pub use audit_reading::{AuditCaller, AuditReadAnswer, AuditReadRequest};
+pub use catalog::{CatalogAsked, CatalogOperation, CatalogReply, DiscoverComponents};
 pub use discover::{DiscoverChecked, DiscoverFunction, DiscoverPin, DiscoverReceived};
 pub use readiness::{READINESS_INTERVAL, ReadinessWatch};
 pub use receipt_comparison::Comparison;
@@ -104,6 +107,8 @@ pub struct DataComponents {
     pub statuses: Arc<dyn RequestStatuses>,
     /// The functions of the session routes (SES-3 to SES-5, SES-7.2).
     pub sessions: Arc<dyn Sessions>,
+    /// What the discover functions read (DIS-1.1, DIS-2.5).
+    pub discover: DiscoverComponents,
     /// The business time zone, `business_time_zone` of the configuration (REC-2.6).
     pub business_time_zone: String,
     /// The days the audit log is kept, `audit.retention_days` of the configuration (RCP-2.8).

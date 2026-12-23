@@ -26,7 +26,7 @@ use accipiter_core::interfaces::{
 use accipiter_core::interfaces::{
     CancelledBy, FoundStatus, Ownership, ReadinessProbe, RequestOwner, RequestStatuses,
 };
-use accipiter_core::{Clock, DataComponents, UtcTimestamp};
+use accipiter_core::{Clock, DataComponents, DiscoverComponents, UtcTimestamp};
 use arrow::array::{Array, Int64Array, RecordBatch};
 use arrow::datatypes::{DataType, Field, Schema};
 
@@ -468,6 +468,12 @@ impl RequestStatuses for MemoryStatuses {
     }
 }
 
+fn active_model() -> ActiveModel {
+    let version = ModelVersion::new(&"a".repeat(64)).unwrap();
+    let since = UtcTimestamp::from_unix_nanoseconds(0);
+    ActiveModel::new(version, since, b"m".to_vec())
+}
+
 /// The handles a test keeps on the components of the data request path.
 pub struct Data {
     pub executor: Arc<TestExecutor>,
@@ -482,6 +488,7 @@ pub struct Data {
     pub sessions: Arc<TestSessions>,
     pub reads: Arc<Reads>,
     pub history: Arc<super::history::TestHistory>,
+    pub catalogs: Arc<super::TestCatalogs>,
 }
 
 /// The one dependency of readiness of the test door; a test can make it unavailable (API-9.2).
@@ -497,12 +504,7 @@ impl ReadinessProbe for TestDependency {
 impl Data {
     /// The components, with an active model and an adopted publication, and their handles.
     pub fn new(clock: Arc<dyn Clock>) -> (DataComponents, Self) {
-        let version = ModelVersion::new(&"a".repeat(64)).unwrap();
-        let model = ActiveModel::new(
-            version,
-            UtcTimestamp::from_unix_nanoseconds(0),
-            b"m".to_vec(),
-        );
+        let model = active_model();
         let reads = Arc::new(Reads::default());
         let audit = Arc::new(TestAudit::default());
         let data = Self {
@@ -525,6 +527,7 @@ impl Data {
             sessions: Arc::new(TestSessions::default()),
             reads: reads.clone(),
             history: Arc::new(super::history::TestHistory::default()),
+            catalogs: Arc::new(super::TestCatalogs::default()),
         };
         let publication = PublicationState::Adopted(publication());
         let components = DataComponents {
@@ -542,11 +545,19 @@ impl Data {
             regeneration: super::history::regeneration(&data.history),
             statuses: data.statuses.clone(),
             sessions: data.sessions.clone(),
+            discover: data.discover(),
             business_time_zone: "UTC".to_owned(),
             audit_retention_days: std::num::NonZeroU32::new(1825).unwrap(),
             readiness: vec![data.dependency.clone()],
         };
         (components, data)
+    }
+
+    fn discover(&self) -> DiscoverComponents {
+        DiscoverComponents {
+            describer: self.catalogs.clone(),
+            catalogs: self.catalogs.clone(),
+        }
     }
 
     /// Sets what the executor delivers.

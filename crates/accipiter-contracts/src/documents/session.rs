@@ -8,7 +8,7 @@ use serde_json::{Map, Value};
 
 use crate::presence::{UniqueItems, present};
 use crate::read::Contract;
-use crate::stage_one::{Rejection, RequestSizeLimit};
+use crate::stage_one::{Rejection, RequestSizeLimit, first_unknown, object_members, pointer};
 use crate::text::{NonEmptyText, SessionTicket, Timestamp, Uuid};
 use crate::version::{ContractVersion, contract_name};
 
@@ -199,15 +199,8 @@ fn body_members(
     if bytes.len() > limit.bytes() {
         return Err(Rejection::TooLarge);
     }
-    let text = std::str::from_utf8(bytes).map_err(|_| malformed(""))?;
-    let Ok(Value::Object(members)) = serde_json::from_str(text) else {
-        return Err(malformed(""));
-    };
-    let unknown = members
-        .keys()
-        .filter(|name| !known.contains(&name.as_str()))
-        .min();
-    match unknown {
+    let members = object_members(bytes).ok_or_else(|| malformed(""))?;
+    match first_unknown(&members, known) {
         Some(name) => Err(malformed(&pointer(name))),
         None => Ok(Some(members)),
     }
@@ -229,11 +222,6 @@ fn malformed(location: &str) -> Rejection {
     Rejection::Malformed {
         location: location.to_owned(),
     }
-}
-
-/// The JSON Pointer of the top-level member `name` (RFC 6901).
-fn pointer(name: &str) -> String {
-    format!("/{}", name.replace('~', "~0").replace('/', "~1"))
 }
 
 #[cfg(test)]

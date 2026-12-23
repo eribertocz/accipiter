@@ -121,6 +121,15 @@ fn is_result_fingerprint(text: &str) -> bool {
     text.starts_with("acc-fp1:")
 }
 
+fn is_catalog_version(text: &str) -> bool {
+    text.strip_prefix("acc-cat1:").is_some_and(|digits| {
+        digits.len() == 64
+            && digits
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    })
+}
+
 fn is_idempotency_key(text: &str) -> bool {
     (1..=128).contains(&text.len()) && text.bytes().all(|byte| (0x20..=0x7E).contains(&byte))
 }
@@ -181,6 +190,14 @@ constrained_string!(
 debug_shows_text!(ResultFingerprint);
 
 constrained_string!(
+    /// A version of a catalog (DIS-2.2a): the pattern `^acc-cat1:[0-9a-f]{64}$`.
+    CatalogVersion,
+    is_catalog_version,
+    "acc-cat1: and 64 lower-case hexadecimal digits"
+);
+debug_shows_text!(CatalogVersion);
+
+constrained_string!(
     /// An idempotency key: 1 to 128 printable ASCII characters (`^[\x20-\x7E]{1,128}$`).
     IdempotencyKey,
     is_idempotency_key,
@@ -195,6 +212,15 @@ constrained_string!(
     "a non-empty string"
 );
 debug_hides_text!(SessionTicket);
+
+impl SessionTicket {
+    /// What stands for a value that was presented as a ticket and is not one, not even as text:
+    /// it is refused like any other malformed ticket, and never read as no ticket (API-2.3a).
+    #[must_use]
+    pub fn unreadable() -> Self {
+        Self(".".to_owned())
+    }
+}
 
 constrained_string!(
     /// A signed receipt, as a JWS (`minLength: 1`). `Debug` hides it.
