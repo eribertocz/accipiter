@@ -148,6 +148,23 @@ fn con_1_2_a_contract_leaves_the_lists_when_its_version_arrives() {
     }
 }
 
+/// A served contract in the list `not_served` could change without a new version, so what the
+/// lists hold is fixed here too: adding to them takes a change of this test.
+#[test]
+fn con_1_2_the_lists_hold_only_the_contracts_written_for_0_7_0() {
+    let ahead = Ahead::read();
+    let expected = |contracts: &[&str]| -> BTreeMap<String, Version> {
+        let entry = |contract: &&str| ((*contract).to_owned(), (0, 7, 0));
+        contracts.iter().map(entry).collect()
+    };
+    let not_served = expected(&["accipiter.capabilities", "accipiter.catalog"]);
+    assert_eq!(ahead.not_served, not_served);
+    assert_eq!(ahead.one_minor_ahead, expected(&["accipiter.result"]));
+    let schema = read_json("schemas/result.schema.json");
+    let written = schema["$id"].as_str().unwrap().rsplit('/').next().unwrap();
+    assert!(["1.0.0", "1.1.0"].contains(&written), "{written}");
+}
+
 #[test]
 fn con_1_2_only_a_listed_contract_may_be_ahead_and_by_one_minor_version() {
     let ahead = Ahead {
