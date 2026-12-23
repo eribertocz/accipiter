@@ -5,8 +5,8 @@ use std::fmt;
 
 use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 
-use super::base64::{Encoding, decode};
 use super::pem;
+use accipiter_contracts::base64::{Encoding, decode};
 
 /// Overwrites `bytes` with zeros, in a way the compiler does not remove.
 fn wipe(bytes: &mut [u8]) {
@@ -150,6 +150,17 @@ impl EncryptionKey {
     #[must_use]
     pub fn as_bytes(&self) -> &[u8; 32] {
         &self.0
+    }
+
+    /// The SHA-256 of the key: two keys with the same 32 bytes have the same fingerprint, so
+    /// that they are compared without keeping a copy of either (OPS-4.3a).
+    #[must_use]
+    pub fn fingerprint(&self) -> [u8; 32] {
+        let mut fingerprint = [0; 32];
+        fingerprint.copy_from_slice(
+            aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, &self.0).as_ref(),
+        );
+        fingerprint
     }
 }
 

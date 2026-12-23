@@ -18,7 +18,8 @@ check: ducklake
 # fetched from the address that `crates/accipiter-executor-duckdb/extensions.pins` pins,
 # decompressed, checked against its pinned SHA-256 and written to `extensions/<platform>/`
 # (EXD-2.4, decisions 0096 and 0103). Any difference fails. It runs before compilation: the
-# build never downloads anything. A file already there with the pinned hash is kept.
+# build never downloads anything. A download that fails is tried at most three times. A file
+# already there with the pinned hash is kept.
 ducklake platform="":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -45,11 +46,13 @@ ducklake platform="":
             continue
         fi
         rm -f "$target" "$target.part"
-        if ! curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$address" | gzip -dc > "$target.part"; then
-            rm -f "$target.part"
+        # Into a file, not a pipe: a second try starts the file again.
+        if ! curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 --retry 2 --retry-all-errors --output "$target.gz" "$address" || ! gzip -dc "$target.gz" > "$target.part"; then
+            rm -f "$target.part" "$target.gz"
             echo "FAIL ducklake (cannot fetch $address)"
             exit 1
         fi
+        rm -f "$target.gz"
         found="$(sha256 "$target.part")"
         if [ "$found" != "$pinned" ]; then
             rm -f "$target.part"
@@ -100,9 +103,16 @@ unsafe:
 size:
     @{{run}} size "python3 scripts/ci/check_size.py"
 
-# Rust tests and the unit tests of the checks. The upstream test data is fetched first.
+# Rust tests, the documentation examples, which every library crate has (CIN-1.12), and the unit
+# tests of the checks. The upstream test data is fetched first.
 test: ducklake upstream
-    @{{run}} test "cargo test --locked --all-targets" "python3 scripts/ci/tests/run_tests.py"
+    @{{run}} test "cargo test --locked --all-targets" "cargo test --locked --doc" "python3 scripts/ci/check_doc_examples.py" "python3 scripts/ci/tests/run_tests.py"
+
+# The line coverage of each crate against its floor in `coverage-floors.toml` (CIN-1.11), measured
+# by `cargo-llvm-cov` over the tests of `test`. Needs `cargo-llvm-cov` and the `llvm-tools`
+# component of the toolchain.
+coverage: ducklake upstream
+    @{{run}} coverage "cargo llvm-cov --locked --workspace --all-targets --json --summary-only --output-path target/coverage.json" "python3 scripts/ci/check_coverage.py target/coverage.json"
 
 # The upstream test data at the pinned commits, in `target/upstream/<project>/<commit>/`
 # (TST-3.5): the example manifests of Mergus and the conformance models of Menura. Without
@@ -137,9 +147,11 @@ contracts: ducklake
 fingerprint-reference:
     @{{run}} fingerprint-reference "python3 scripts/fingerprint_reference.py"
 
-# Structure of the specification: index, examples, template, size, references, coverage (CNV).
-spec-structure:
-    @{{run}} spec-structure "python3 scripts/build_index.py --check" "python3 scripts/check_examples.py" "python3 scripts/ci/check_spec_structure.py"
+# Structure of the specification: index, examples, template, size, references, coverage, the size
+# of a rule (CNV-2.4) and no mark to verify in a delivered rule (CNV-2.5). With `--release`, the
+# rules of the workspace version count as delivered too (CIN-4.2).
+spec-structure *mode:
+    @{{run}} spec-structure "python3 scripts/build_index.py --check" "python3 scripts/check_examples.py" "python3 scripts/ci/check_spec_structure.py {{mode}}"
 
 # Engines, protocols, the clock and randomness stay in their crates (ENG-1.5, ENG-1.6, ENG-4.2).
 boundaries:
@@ -206,7 +218,9 @@ identity-providers: ducklake
 # coexistence test runs the binaries of 0.3.1 in `ACCIPITER_TEST_PREVIOUS_RELEASE`, which
 # `scripts/ci/fetch_previous_release.py` fetches in CI; without them it skips, or fails when
 # `CI` is set. Without the container the recipe prints one skip line, or fails when `CI` is
-# set, since in CI the container is always started.
+# set, since in CI the container is always started. Every command names the same three packages, so
+# that cargo compiles one graph and DuckDB once; the first builds the worker, which the tests of
+# `accipiter-program` start.
 object-storage: ducklake upstream
     #!/usr/bin/env bash
     set -uo pipefail
@@ -220,30 +234,32 @@ object-storage: ducklake upstream
         echo "skip object-storage ($reason)"
         exit 0
     fi
-    {{run}} object-storage "cargo test --locked -p accipiter-storage --test object_storage -- --ignored" "cargo test --locked -p accipiter-program --test audit_object_storage -- --ignored" "cargo test --locked -p accipiter-program --test mergus_object_storage -- --ignored" "cargo test --locked -p accipiter-program --test model_registry_object_storage -- --ignored" "cargo test --locked -p accipiter-program --test closed_sessions_object_storage -- --ignored" "cargo build --locked -p accipiter-worker" "cargo test --locked -p accipiter-program --test compatibility_object_storage -- --ignored" "cargo test --locked -p accipiter-program --bin accipiter consistency_tests -- --ignored"
+    packages="-p accipiter-storage -p accipiter-program -p accipiter-worker"
+    {{run}} object-storage "cargo build --locked $packages" "cargo test --locked $packages --test object_storage --test audit_object_storage --test mergus_object_storage --test model_registry_object_storage --test closed_sessions_object_storage --test compatibility_object_storage -- --ignored" "cargo test --locked $packages --bin accipiter consistency_tests -- --ignored"
 
 # The traceability table of the version in progress, in `target/traceability.md`, never
 # committed (TST-1.4, CFS-6.3).
 traceability:
     @python3 scripts/ci/check_rule_coverage.py --traceability target/traceability.md
 
-# The release assets of this platform in `target/release-assets/`, and the check of their list
-# (CIN-4.3). It publishes nothing. Needs `cargo-cyclonedx` 0.5.10, as `release.yml` pins it.
-release-dry-run: ducklake
+# The programs of one platform of a release, on a machine of that platform, in
+# `target/builds/<platform>/` (CIN-4.3 step 2). On Linux it needs Docker.
+release-build platform: ducklake
+    python3 scripts/release/build.py "{{platform}}" "target/builds/{{platform}}"
+
+# The files of a release from the programs of the four platforms in `target/builds/`, checked with
+# `ornis-delivery` and started (CIN-4.9). It signs and publishes nothing. Needs Docker, `objdump`,
+# `cargo-cyclonedx` 0.5.10, as `release.yml` pins it, and `scripts/ci/requirements.txt`.
+release-dry-run:
     #!/usr/bin/env bash
     set -euo pipefail
-    assets=target/release-assets
-    version="$(python3 scripts/ci/release_assets.py version)"
-    platform="$(python3 scripts/ci/release_assets.py platform)"
-    cargo build --quiet --release --locked -p accipiter-program -p accipiter-worker
-    cargo cyclonedx --quiet --format json --spec-version 1.5 --describe binaries
-    rm -rf "$assets"
-    status=0
-    python3 scripts/ci/release_assets.py stage --platform "$platform" --version "$version" --output "$assets" || status=1
-    rm -f crates/*/*_bin.cdx.json
-    [ "$status" -eq 0 ]
-    python3 scripts/ci/check_rule_coverage.py --traceability "$assets/traceability.md" > /dev/null
-    python3 scripts/ci/release_assets.py list --assets "$assets" --version "$version" --platforms "$platform"
+    rm -rf target/attached target/release-files
+    mkdir -p target/attached
+    python3 scripts/ci/check_rule_coverage.py --traceability target/attached/traceability.md > /dev/null
+    python3 scripts/release/assemble.py --builds target/builds --attached target/attached --output target/release-files
+    (cd target/release-files && sha256sum -- *)
+    python3 scripts/release/delivery_check.py --files target/release-files --report target/delivery-report.json --dry-run
+    python3 scripts/release/start_check.py --files target/release-files
 
 # The API description against the route table of the code, its examples and the compatibility of
 # `/v1` with the base branch (API-8.2, API-1.2, TEC-5.2). Needs `scripts/ci/requirements.txt`.

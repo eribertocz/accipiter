@@ -1,4 +1,4 @@
-"""Run the unit tests of the checks under `scripts/ci/`.
+"""Run the unit tests of the scripts under `scripts/ci/` and `scripts/release/`.
 
 Test methods are named after the rule they cover (CFS-4.2), for example `eng_2_1_cycle_fails`,
 so the loader selects methods whose name starts with a rule identifier instead of `test`.
@@ -32,7 +32,7 @@ class RuleTestLoader(unittest.TestLoader):
 def main(arguments):
     """Entry point: run the test modules of the pattern and return 1 if any test fails."""
     pattern = arguments[0] if arguments else DEFAULT_PATTERN
-    sys.path.insert(0, str(TESTS.parent))
+    sys.path[:0] = [str(TESTS.parent), str(TESTS.parent.parent / "release")]
     suite = RuleTestLoader().discover(str(TESTS), pattern=pattern, top_level_dir=str(TESTS))
     result = unittest.TextTestRunner(verbosity=0).run(suite)
     return 0 if result.wasSuccessful() and result.testsRun > 0 else 1

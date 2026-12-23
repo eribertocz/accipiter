@@ -44,8 +44,6 @@ use accipiter_storage::StoreReadiness;
 use accipiter_storage::places::{
     LocalDeclaration, MaxBytes, PlaceDeclaration, PlaceLocation, Places, StorageDeclaration,
 };
-use accipiter_storage::receipts::DurableReceipts;
-use accipiter_storage::requests::DurableRequestStatuses;
 use accipiter_storage::secrets::SecretReader;
 use arrow::array::{Array, Int64Array};
 use arrow::compute::cast;
@@ -354,8 +352,8 @@ fn query_path(model: &Path, program: PathBuf, root: &Path) -> QueryPath {
             receipts: Arc::new(receipts(places)),
             audit: Arc::new(audit),
             audit_reader: common::audit_reader(places),
-            kept_receipts: Arc::new(DurableReceipts::new(places.durable())),
-            statuses: Arc::new(DurableRequestStatuses::new(places.durable())),
+            kept_receipts: common::kept_receipts(places.durable()),
+            statuses: common::statuses(places.durable()),
             sessions: Arc::new(common::NoSessions),
             business_time_zone: "UTC".to_owned(),
             audit_retention_days: NonZeroU32::new(1825).unwrap(),

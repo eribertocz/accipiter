@@ -184,3 +184,39 @@ fn rec_8_5_a_result_that_does_not_match_the_plan_is_refused() {
     let unsupported = [column("x", json!({"kind": "unsupported"}), true)];
     assert_eq!(result_schema(&unsupported), Err(SchemaMismatch));
 }
+
+#[test]
+fn exd_5_5_each_width_and_precision_has_its_arrow_type() {
+    let integers = [
+        (8, true, DataType::Int8),
+        (16, true, DataType::Int16),
+        (32, true, DataType::Int32),
+        (64, true, DataType::Int64),
+        (8, false, DataType::UInt8),
+        (16, false, DataType::UInt16),
+        (32, false, DataType::UInt32),
+        (64, false, DataType::UInt64),
+        (128, false, DataType::Decimal256(39, 0)),
+    ];
+    for (bits, signed, expected) in integers {
+        assert_eq!(integer_type(bits, signed), Ok(expected));
+    }
+    assert_eq!(integer_type(24, true), Err(SchemaMismatch));
+    let floats = [(32, DataType::Float32), (64, DataType::Float64)];
+    for (bits, expected) in floats {
+        assert_eq!(data_type(&LogicalType::Float { bits }), Ok(expected));
+    }
+    assert_eq!(
+        data_type(&LogicalType::Float { bits: 16 }),
+        Err(SchemaMismatch)
+    );
+    let precisions = [
+        (TimestampPrecision::Seconds, TimeUnit::Second),
+        (TimestampPrecision::Milliseconds, TimeUnit::Millisecond),
+        (TimestampPrecision::Microseconds, TimeUnit::Microsecond),
+        (TimestampPrecision::Nanoseconds, TimeUnit::Nanosecond),
+    ];
+    for (precision, expected) in precisions {
+        assert_eq!(time_unit(precision), expected);
+    }
+}

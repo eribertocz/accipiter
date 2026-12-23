@@ -6,7 +6,8 @@ mod common;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use accipiter_identity::{JwtValidator, base64url};
+use accipiter_contracts::base64;
+use accipiter_identity::JwtValidator;
 use accipiter_ports::{AccessToken, IdentityRejection, TokenValidator};
 use aws_lc_rs::hmac;
 use common::*;
@@ -125,7 +126,7 @@ fn idn_3_4_alg_none_is_rejected() {
 #[test]
 fn idn_3_4_hs256_signed_with_the_public_key_as_secret_is_rejected() {
     let public = company_signer().jwk("ed-1");
-    let secret = base64url::decode(public["x"].as_str().unwrap()).unwrap();
+    let secret = base64::decode_url(public["x"].as_str().unwrap()).unwrap();
     let input = format!(
         "{}.{}",
         encode_part(&header("HS256", "ed-1")),
@@ -135,7 +136,7 @@ fn idn_3_4_hs256_signed_with_the_public_key_as_secret_is_rejected() {
         &hmac::Key::new(hmac::HMAC_SHA256, &secret),
         input.as_bytes(),
     );
-    let token = format!("{input}.{}", base64url::encode(tag.as_ref()));
+    let token = format!("{input}.{}", base64::encode_url(tag.as_ref()));
     assert_eq!(rejection(&token), IdentityRejection::AlgorithmNotAllowed);
 }
 
@@ -183,9 +184,9 @@ fn idn_3_5_a_token_without_kid_or_with_an_unknown_kid_is_rejected() {
 fn idn_3_6_a_signature_altered_by_one_byte_is_rejected() {
     let valid = company_token(&claims());
     let (input, signature) = valid.rsplit_once('.').unwrap();
-    let mut bytes = base64url::decode(signature).unwrap();
+    let mut bytes = base64::decode_url(signature).unwrap();
     bytes[10] ^= 0x01;
-    let altered = format!("{input}.{}", base64url::encode(&bytes));
+    let altered = format!("{input}.{}", base64::encode_url(&bytes));
     assert_eq!(rejection(&altered), IdentityRejection::SignatureInvalid);
 }
 

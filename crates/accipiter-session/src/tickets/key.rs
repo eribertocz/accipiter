@@ -6,7 +6,7 @@ use std::fmt;
 use aws_lc_rs::digest::{SHA256, digest};
 use aws_lc_rs::signature::{ED25519, Ed25519KeyPair, KeyPair, UnparsedPublicKey};
 
-use super::base64url;
+use accipiter_contracts::base64;
 
 /// The length of an Ed25519 public key, in bytes (RFC 8032).
 const PUBLIC_KEY_LENGTH: usize = 32;
@@ -41,7 +41,7 @@ impl TicketKey {
     /// [`KeyRejected`] when `pkcs8` is not an Ed25519 private key.
     pub fn from_pkcs8(pkcs8: &[u8]) -> Result<Self, KeyRejected> {
         let pair = Ed25519KeyPair::from_pkcs8(pkcs8).map_err(|_| KeyRejected)?;
-        let x = base64url::encode(pair.public_key().as_ref());
+        let x = base64::encode_url(pair.public_key().as_ref());
         let kid = thumbprint(&x);
         Ok(Self { pair, x, kid })
     }
@@ -77,12 +77,12 @@ impl fmt::Debug for TicketKey {
 /// is `x`: the hash of `{"crv":"Ed25519","kty":"OKP","x":"<x>"}` (RFC 8037, appendix A.3).
 pub(crate) fn thumbprint(x: &str) -> String {
     let members = format!(r#"{{"crv":"Ed25519","kty":"OKP","x":"{x}"}}"#);
-    base64url::encode(digest(&SHA256, members.as_bytes()).as_ref())
+    base64::encode_url(digest(&SHA256, members.as_bytes()).as_ref())
 }
 
 /// The public key whose `x` is `x`, or `None` when `x` is not 32 bytes in base64url.
 pub(crate) fn public_key(x: &str) -> Option<Vec<u8>> {
-    base64url::decode(x).filter(|bytes| bytes.len() == PUBLIC_KEY_LENGTH)
+    base64::decode_url(x).filter(|bytes| bytes.len() == PUBLIC_KEY_LENGTH)
 }
 
 /// Whether `signature` is the Ed25519 signature of `message` by the public key `public`.
@@ -97,7 +97,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ses_2_9_the_thumbprint_of_rfc_8037_appendix_a_3() {
+    fn ses_2_9b_the_thumbprint_of_rfc_8037_appendix_a_3() {
         assert_eq!(
             thumbprint("11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"),
             "kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k"

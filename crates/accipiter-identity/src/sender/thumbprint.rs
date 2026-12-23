@@ -3,7 +3,7 @@
 use aws_lc_rs::digest::{SHA256, digest};
 use serde_json::{Map, Value};
 
-use crate::base64url;
+use accipiter_contracts::base64;
 
 /// The base64url SHA-256 of the required members of `jwk`, in lexicographic order and without
 /// whitespace (RFC 7638, section 3.2), or `None` for an unsupported key type or a required member
@@ -23,7 +23,7 @@ pub(super) fn of(jwk: &Map<String, Value>) -> Option<String> {
         members.push(format!("{name}:{value}"));
     }
     let canonical = format!("{{{}}}", members.join(","));
-    Some(base64url::encode(
+    Some(base64::encode_url(
         digest(&SHA256, canonical.as_bytes()).as_ref(),
     ))
 }

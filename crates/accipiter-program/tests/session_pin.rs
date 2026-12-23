@@ -50,6 +50,7 @@ use accipiter_session::{
     AdoptionList, MergusEnvironment, Publications, SessionService, SessionServices,
     SessionSettings, SessionTickets, TicketKey, TicketSettings, read_manifest,
 };
+use accipiter_storage::OwnerDigestKey;
 use accipiter_storage::places::{Place, Places, WorkPlace};
 use accipiter_storage::receipts::DurableReceipts;
 use accipiter_storage::requests::DurableRequestStatuses;
@@ -62,7 +63,7 @@ use session_pin_support::{
 /// The Menura commit of TEC-3.
 const MENURA_COMMIT: &str = "04a916933bbbce2856a49359893b8e0d786353f8";
 /// The Mergus commit of TST-3.5.
-const MERGUS_COMMIT: &str = "c0279481571c0c95d87bc5159cd49ab878b48c78";
+const MERGUS_COMMIT: &str = "9989f3944adb52786f3e6400269cd0a18324c770";
 /// The conformance model of the test.
 const MODEL: &str = "cat-state-valid-001";
 /// The data source of the plans of the model, the database the `DuckLake` catalog is attached
@@ -422,6 +423,7 @@ fn query_path(
         events: Arc::new(Ignored),
         development: None,
     });
+    let owner = OwnerDigestKey::new(&[0x4f; 32]);
     QueryPath::new(
         Arc::new(identity_stage),
         DataComponents {
@@ -436,8 +438,8 @@ fn query_path(
             receipts: Arc::new(ReceiptComponent::new(signer)),
             audit: Arc::new(audit),
             audit_reader: session_pin_support::audit_reader(places),
-            kept_receipts: Arc::new(DurableReceipts::new(places.durable())),
-            statuses: Arc::new(DurableRequestStatuses::new(places.durable())),
+            kept_receipts: Arc::new(DurableReceipts::new(places.durable(), owner.clone())),
+            statuses: Arc::new(DurableRequestStatuses::new(places.durable(), owner)),
             sessions,
             business_time_zone: "UTC".to_owned(),
             audit_retention_days: NonZeroU32::new(1825).unwrap(),

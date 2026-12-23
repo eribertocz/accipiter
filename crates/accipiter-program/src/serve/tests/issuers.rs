@@ -10,7 +10,7 @@
 use std::net::TcpListener;
 use std::sync::atomic::AtomicUsize;
 
-use accipiter_identity::base64url;
+use accipiter_contracts::base64;
 
 use super::*;
 
@@ -58,7 +58,7 @@ fn with_silent_issuer(silent: SocketAddr) -> String {
 
 /// A token of the issuer `silent` that names the key `kid`, which no stored key set holds.
 fn unknown_key_token(kid: &str) -> String {
-    let part = |value: serde_json::Value| base64url::encode(&serde_json::to_vec(&value).unwrap());
+    let part = |value: serde_json::Value| base64::encode_url(&serde_json::to_vec(&value).unwrap());
     let header = part(serde_json::json!({"alg": "EdDSA", "kid": kid}));
     let claims = part(serde_json::json!({
         "iss": "http://127.0.0.1:9",
@@ -66,7 +66,7 @@ fn unknown_key_token(kid: &str) -> String {
         "aud": "https://a.test.example",
         "exp": 4_000_000_000_u64,
     }));
-    format!("{header}.{claims}.{}", base64url::encode(&[7; 64]))
+    format!("{header}.{claims}.{}", base64::encode_url(&[7; 64]))
 }
 
 /// A token of the test issuer with the scope `accipiter:operate` (IDN-12.7).

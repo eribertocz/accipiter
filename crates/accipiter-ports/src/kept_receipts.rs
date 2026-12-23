@@ -26,7 +26,7 @@ impl ReceiptOwner {
     }
 }
 
-/// Where the signed receipts of the `arrow` results are kept (API-4.2). Nothing here deletes:
+/// Where the signed receipts of the results are kept (RCP-5.1, API-4.2). Nothing here deletes:
 /// the expiry of the audit log deletes a receipt with the start record of its request
 /// (RCP-5.1a).
 pub trait KeptReceipts: Send + Sync {

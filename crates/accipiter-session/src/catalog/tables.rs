@@ -4,6 +4,7 @@
 //! MG-REQ-0259, EXD-4, RCP-2.3 to RCP-2.5a), and the personal columns each table declares in
 //! its member `pii` (MG-REQ-1037, AUD-4.5).
 
+use accipiter_contracts::calendar::parse_instant;
 use accipiter_ports::{
     PersonalColumns, PinKind, PublishedCatalog, PublishedTable, TableHealth, TablePin,
     TableVersion, UtcTimestamp,
@@ -119,47 +120,7 @@ pub(super) fn readable_until(manifest: &Value) -> Option<UtcTimestamp> {
     if !shape {
         return None;
     }
-    let number = |from: usize, to: usize| -> Option<i64> {
-        let digits = text.get(from..to)?;
-        digits
-            .bytes()
-            .all(|byte| byte.is_ascii_digit())
-            .then(|| digits.parse().ok())?
-    };
-    let (year, month, day) = (number(0, 4)?, number(5, 7)?, number(8, 10)?);
-    let (hour, minute, second) = (number(11, 13)?, number(14, 16)?, number(17, 19)?);
-    let milliseconds = number(20, 23)?;
-    let valid = (1..=12).contains(&month)
-        && (1..=days_in_month(year, month)).contains(&day)
-        && hour < 24
-        && minute < 60
-        && second < 60;
-    if !valid {
-        return None;
-    }
-    let seconds = days_from_civil(year, month, day) * 86_400 + hour * 3_600 + minute * 60 + second;
-    let nanoseconds = i128::from(seconds) * 1_000_000_000 + i128::from(milliseconds) * 1_000_000;
-    Some(UtcTimestamp::from_unix_nanoseconds(nanoseconds))
-}
-
-const fn days_in_month(year: i64, month: i64) -> i64 {
-    match month {
-        2 if (year % 4 == 0 && year % 100 != 0) || year % 400 == 0 => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
-    }
-}
-
-/// The days from 1970-01-01 to the date (H. Hinnant, `days_from_civil`).
-fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    let year = if month <= 2 { year - 1 } else { year };
-    let era = year.div_euclid(400);
-    let year_of_era = year.rem_euclid(400);
-    let shifted_month = if month > 2 { month - 3 } else { month + 9 };
-    let day_of_year = (153 * shifted_month + 2) / 5 + day - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    era * 146_097 + day_of_era - 719_468
+    parse_instant(text).map(UtcTimestamp::from_unix_nanoseconds)
 }
 
 #[cfg(test)]

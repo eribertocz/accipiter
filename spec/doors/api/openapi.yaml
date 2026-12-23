@@ -1594,7 +1594,7 @@ paths:
       summary: Usage of the cache
       x-accipiter-scopes:
       - accipiter:admin
-      x-accipiter-since: 0.7.0
+      x-accipiter-since: 0.8.0
       x-accipiter-stated-in: behavior/cache.md
       responses:
         '200':
@@ -1609,7 +1609,7 @@ paths:
       summary: Purge the cache
       x-accipiter-scopes:
       - accipiter:admin
-      x-accipiter-since: 0.7.0
+      x-accipiter-since: 0.8.0
       x-accipiter-stated-in: behavior/cache.md
       requestBody:
         required: true

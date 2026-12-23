@@ -4,8 +4,8 @@
 
 use std::sync::Arc;
 
+use accipiter_contracts::base64;
 use accipiter_core::{DevelopmentTokenIssuer, SeededRandomness};
-use accipiter_identity::base64url;
 use accipiter_identity::{
     DevelopmentIssuer, DevelopmentKeySource, Environment, IdentitySettings, JwtValidator, KeySet,
     RawIdentitySection, StaticKeySource,
@@ -62,7 +62,7 @@ fn partner_key() -> Ed25519KeyPair {
 /// The keys of the second issuer, as its key set would publish them.
 fn partner_keys() -> KeySet {
     let key = json!({"kty": "OKP", "crv": "Ed25519", "kid": PARTNER_KID,
-                     "x": base64url::encode(partner_key().public_key().as_ref())});
+                     "x": base64::encode_url(partner_key().public_key().as_ref())});
     KeySet::from_json(json!({"keys": [key]}).to_string().as_bytes()).unwrap()
 }
 
@@ -84,7 +84,7 @@ pub fn identity(
 }
 
 fn encode(value: &Value) -> String {
-    base64url::encode(&serde_json::to_vec(value).unwrap())
+    base64::encode_url(&serde_json::to_vec(value).unwrap())
 }
 
 /// A token of the second issuer for the identity `fixture`, valid for ten minutes.
@@ -107,5 +107,5 @@ pub fn partner_token(fixture: &Value) -> String {
     let header = json!({"alg": "EdDSA", "kid": PARTNER_KID});
     let input = format!("{}.{}", encode(&header), encode(&claims));
     let signature = partner_key().sign(input.as_bytes());
-    format!("{input}.{}", base64url::encode(signature.as_ref()))
+    format!("{input}.{}", base64::encode_url(signature.as_ref()))
 }

@@ -55,6 +55,9 @@ windows-acl ← storage  (Windows targets only)
 | `accipiter-worker` | Binary of one worker process |
 | `accipiter-conformance`, `accipiter-benchmarks` | Test tooling; never shipped |
 
+A crate enters the workspace with the first version that gives it a component (RDM-2); until then
+it does not exist, not even empty.
+
 - **ENG-2.1.** Dependencies point in one direction only, as in the diagram. Cycles are forbidden. A test of the workspace dependency graph checks it.
 - **ENG-2.2.** `accipiter-core` depends only on `contracts` and `ports`. It knows no concrete component: the program wires the components into it at start-up.
 - **ENG-2.3.** A door depends only on `core` and `contracts`. No door calls a data store, the cache or the audit log.

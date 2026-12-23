@@ -9,72 +9,13 @@
 
 mod common;
 
-use std::io;
-use std::net::SocketAddr;
-use std::sync::Arc;
 use std::time::Duration;
 
-use accipiter_core::QueryPath;
-use accipiter_door_api::{DoorSwitch, Listener, start};
 use axum::http::StatusCode;
+use common::memory::{Door, paused};
 use common::*;
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt, DuplexStream, duplex};
-use tokio::sync::{Mutex, mpsc};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt, DuplexStream};
 use tokio::time::{sleep, timeout};
-
-/// A current-thread runtime with I/O and a paused clock, which advances whenever every task
-/// waits.
-fn paused() -> tokio::runtime::Runtime {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .start_paused(true)
-        .build()
-        .unwrap()
-}
-
-/// The in-memory connections a test opens to its door.
-struct Connections(Mutex<mpsc::UnboundedReceiver<DuplexStream>>);
-
-impl Listener for Connections {
-    type Stream = DuplexStream;
-
-    async fn accept(&self) -> io::Result<(DuplexStream, SocketAddr)> {
-        match self.0.lock().await.recv().await {
-            Some(stream) => Ok((stream, "192.0.2.7:40000".parse().unwrap())),
-            None => std::future::pending().await,
-        }
-    }
-}
-
-/// A door that serves in-memory connections, in the current runtime.
-struct Door {
-    connections: mpsc::UnboundedSender<DuplexStream>,
-    events: Arc<Recorded>,
-}
-
-impl Door {
-    /// Starts a door in `mode`.
-    async fn open(mode: Mode) -> Self {
-        let (path, clock, events) = request_path_with(None);
-        let (components, _) = Data::new(clock);
-        let path = Arc::new(QueryPath::new(path, components));
-        let switch = DoorSwitch::On(settings(mode, "127.0.0.1:0".parse().unwrap()));
-        let door = start(switch, path).await.unwrap().unwrap();
-        let (connections, accepted) = mpsc::unbounded_channel();
-        tokio::spawn(door.serve_from(Connections(Mutex::new(accepted))));
-        Self {
-            connections,
-            events,
-        }
-    }
-
-    /// A new connection, as its client sees it.
-    fn connect(&self) -> DuplexStream {
-        let (client, server) = duplex(64 * 1024);
-        self.connections.send(server).unwrap();
-        client
-    }
-}
 
 /// What `stream` receives until it is closed, if it is closed within `within`.
 async fn closed_within<S: AsyncRead + Unpin>(stream: &mut S, within: Duration) -> Option<Vec<u8>> {

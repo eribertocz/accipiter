@@ -106,7 +106,7 @@ mod tests {
 
     #[test]
     fn idn_3_5_a_key_set_is_read_by_kid() {
-        let x = crate::base64url::encode(&[9; 32]);
+        let x = accipiter_contracts::base64::encode_url(&[9; 32]);
         let document = format!(
             r#"{{"keys":[{{"kty":"OKP","crv":"Ed25519","kid":"one","x":"{x}"}},{{"kty":"oct","kid":"one","k":"AA"}}]}}"#
         );
@@ -118,7 +118,7 @@ mod tests {
 
     #[test]
     fn idn_4_5_only_keys_of_a_type_the_algorithms_use_are_kept() {
-        let x = crate::base64url::encode(&[9; 32]);
+        let x = accipiter_contracts::base64::encode_url(&[9; 32]);
         let document = format!(
             r#"{{"keys":[{{"kty":"OKP","crv":"Ed25519","kid":"one","x":"{x}"}},{{"kty":"RSA","kid":"one","n":"AQ","e":"AQ"}}]}}"#
         );
@@ -139,7 +139,7 @@ mod tests {
 
     #[test]
     fn idn_3_5_malformed_sets_and_repeated_kids_are_refused() {
-        let x = crate::base64url::encode(&[9; 32]);
+        let x = accipiter_contracts::base64::encode_url(&[9; 32]);
         let key = format!(r#"{{"kty":"OKP","crv":"Ed25519","kid":"one","x":"{x}"}}"#);
         let repeated = format!(r#"{{"keys":[{key},{key}]}}"#);
         assert_eq!(

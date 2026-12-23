@@ -35,6 +35,7 @@ fn ops_1_1_the_keys_of_the_start_up_are_required_in_0_3_0() {
         "storage.durable.credentials",
         "storage.durable.url",
         "storage.local_temp.path",
+        "storage.owner_digest_key",
         "storage.seals.credentials",
         "storage.seals.url",
         "storage.work.credentials",

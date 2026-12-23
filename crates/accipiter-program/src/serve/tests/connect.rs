@@ -19,7 +19,7 @@ fn issuer_up(requests: usize) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     std::thread::spawn(move || {
-        let x = accipiter_identity::base64url::encode(&[7; 32]);
+        let x = accipiter_contracts::base64::encode_url(&[7; 32]);
         let body = format!(
             r#"{{"keys":[{{"kty":"OKP","crv":"Ed25519","x":"{x}","kid":"k1","use":"sig"}}]}}"#
         );

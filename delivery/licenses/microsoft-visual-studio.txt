@@ -1,0 +1,3 @@
+The static C and C++ runtime libraries of Microsoft Visual Studio are linked into the Windows
+programs. They are distributable code of the Microsoft Software License Terms of Visual Studio,
+https://visualstudio.microsoft.com/license-terms/, copyright (c) Microsoft Corporation.

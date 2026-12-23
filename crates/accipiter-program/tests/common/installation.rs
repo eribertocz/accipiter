@@ -16,18 +16,21 @@ pub const SESSION_SEED: &str = "222222222222222222222222222222222222222222222222
 pub const SEAL_SEED: &str = "3333333333333333333333333333333333333333333333333333333333333333";
 /// The invented master key of the audit log, as 64 hexadecimal digits.
 pub const MASTER_KEY: &str = "4444444444444444444444444444444444444444444444444444444444444444";
+/// The invented owner digest key, as 64 hexadecimal digits (OPS-2.14a).
+pub const OWNER_KEY: &str = "5555555555555555555555555555555555555555555555555555555555555555";
 /// The key of [`RECEIPT_SEED`] in PKCS#8 PEM.
 pub const RECEIPT_PEM: &str = "-----BEGIN PRIVATE KEY-----\n\
 MC4CAQAwBQYDK2VwBCIEIBERERERERERERERERERERERERERERERERERERERERER\n\
 -----END PRIVATE KEY-----\n";
 
 /// The keys that name a secret, the file of each, and its content.
-const SECRETS: [(&str, &str); 5] = [
+const SECRETS: [(&str, &str); 6] = [
     ("mergus", "invented-access-key\ninvented-secret-key\n"),
     ("receipt", RECEIPT_SEED),
     ("session", SESSION_SEED),
     ("seal", SEAL_SEED),
     ("master", MASTER_KEY),
+    ("owner", OWNER_KEY),
 ];
 
 /// An installed replica and its directory.
@@ -51,7 +54,7 @@ const PORTS_OF_A_PROGRAM: u32 = 64;
 /// A free local address for one test. No other program is given its port before the test, or the
 /// replica it starts, listens on it, and no other test of this program takes it: each port is
 /// looked at once.
-fn free_address() -> SocketAddr {
+pub fn free_address() -> SocketAddr {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let (first, count) = PORTS;
     let start = std::process::id().wrapping_mul(PORTS_OF_A_PROGRAM);
@@ -220,6 +223,7 @@ fn configuration(root: &Path, address: SocketAddr) -> String {
         place("seals"),
         place("work"),
         format!("[storage.local_temp]\npath = \"{root}/local\"\nmax_bytes = \"1GB\"\n"),
+        format!("[storage]\nowner_digest_key = {}\n", file("owner")),
         format!("[receipts]\nsigning_key = {}\n", file("receipt")),
         format!(
             "[audit]\nretention_days = 1825\nsealed_key = {}\nseal_signing_key = {}\n",
@@ -259,6 +263,7 @@ fn minimal(root: &Path, address: SocketAddr) -> String {
         place("seals"),
         place("work"),
         format!("[storage.local_temp]\npath = \"{root}/local\"\n"),
+        format!("[storage]\nowner_digest_key = {}\n", file("owner")),
         format!("[receipts]\nsigning_key = {}\n", file("receipt")),
         format!(
             "[audit]\nsealed_key = {}\nseal_signing_key = {}\n",

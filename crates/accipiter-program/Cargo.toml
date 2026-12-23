@@ -18,18 +18,12 @@ accipiter-identity.workspace = true
 accipiter-session.workspace = true
 accipiter-semantic.workspace = true
 accipiter-limits.workspace = true
-accipiter-cache.workspace = true
 accipiter-receipt.workspace = true
 accipiter-audit.workspace = true
-accipiter-catalog.workspace = true
-accipiter-jobs.workspace = true
 accipiter-storage.workspace = true
 accipiter-executor-duckdb.workspace = true
-accipiter-executor-clickhouse.workspace = true
 accipiter-core.workspace = true
 accipiter-door-api.workspace = true
-accipiter-door-mcp.workspace = true
-accipiter-door-sql.workspace = true
 hyper.workspace = true
 hyper-rustls.workspace = true
 hyper-util.workspace = true
@@ -47,7 +41,7 @@ tracing.workspace = true
 aws-lc-rs.workspace = true
 accipiter-executor-duckdb = { workspace = true, features = ["fixtures"] }
 arrow.workspace = true
-tokio = { workspace = true, features = ["rt"] }
+tokio = { workspace = true, features = ["rt", "test-util"] }
 
 [lints]
 workspace = true

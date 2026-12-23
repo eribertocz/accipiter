@@ -65,9 +65,15 @@ pub(super) fn receipt_key_der() -> Vec<u8> {
     ]
 }
 
+/// The owner digest key of the tests: 32 invented bytes in base64url, other than the master key
+/// of the audit log (OPS-2.14a, OPS-4.1a).
+pub(super) const OWNER_DIGEST_KEY: &str = "T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT08
+";
+
 /// The configuration `text` with the general limits, the Mergus catalog and the start-up keys
 /// of the reference; its places are local directories of the test, for one replica (OPS-2.9); its
-/// secrets directory holds the receipt key, the ticket-signing key and the seal signing key.
+/// secrets directory holds the receipt key, the ticket-signing key, the seal signing key, the
+/// master key of the audit log and the owner digest key.
 pub(super) fn configuration(name: &str, text: &str) -> Configuration {
     let directory =
         std::env::temp_dir().join(format!("accipiter-serve-{}-{name}", std::process::id()));
@@ -90,6 +96,7 @@ pub(super) fn configuration(name: &str, text: &str) -> Configuration {
         ("accipiter_session_key", SESSION_KEY),
         ("accipiter_audit_seal_key", SEAL_KEY),
         ("accipiter_audit_master_key", audit_key::MASTER_KEY),
+        ("accipiter_owner_digest_key", OWNER_DIGEST_KEY),
     ];
     for (name, key) in keys {
         std::fs::write(secrets.join(name), key).unwrap();

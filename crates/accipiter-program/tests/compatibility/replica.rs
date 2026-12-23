@@ -3,13 +3,14 @@
 //! place. Its standard output and error go to `serve.log` of that directory.
 
 use std::fs;
-use std::net::{SocketAddr, TcpListener};
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 use super::http::try_send;
 use super::stores::{CATALOG_BUCKET, DURABLE_BUCKET, REGION, endpoint};
+use crate::common::installation::free_address;
 
 /// The receipt signing key of the 0.3.1 replica: an invented Ed25519 key (RCP-4.2).
 pub const PREVIOUS_RECEIPT_KEY: &str = "-----BEGIN PRIVATE KEY-----\n\
@@ -43,6 +44,15 @@ const READY_PAUSE: Duration = Duration::from_millis(250);
 /// of pauses (API-9.2).
 const READY_ATTEMPTS: u32 = 720;
 
+/// The name of the replica of the previous version, 0.3.1, which does not know the owner
+/// digest key (ADM-8.3).
+pub const PREVIOUS: &str = "0.3.1";
+
+/// The owner digest key, required from 0.6.0 and unknown to 0.3.1 (OPS-2.14a): the only key the
+/// configurations of the two versions do not share.
+const OWNER_DIGEST_KEY_TABLE: &str =
+    "\n[storage]\nowner_digest_key = \"secret:accipiter_owner_digest_key\"\n";
+
 /// Where the replicas of one run find their shared stores.
 pub struct Shared<'a> {
     /// The prefix of the run's catalog in the catalog bucket.
@@ -52,7 +62,8 @@ pub struct Shared<'a> {
 }
 
 /// The configuration of a replica that listens on `address` with its local place at
-/// `local_temp`: the same text for both versions otherwise (ADM-2.9).
+/// `local_temp`: the same text for both versions otherwise (ADM-2.9), but for the owner digest
+/// key that [`configuration_of`] adds to the current one.
 pub fn configuration(shared: &Shared<'_>, address: SocketAddr, local_temp: &Path) -> String {
     let catalog = format!("s3://{CATALOG_BUCKET}/{}/", shared.catalog_prefix);
     let local_temp = local_temp.to_string_lossy().replace('\\', "/");
@@ -84,6 +95,21 @@ pub fn configuration(shared: &Shared<'_>, address: SocketAddr, local_temp: &Path
     )
 }
 
+/// The configuration of the replica `name`: [`configuration`], with the owner digest key for
+/// every version but [`PREVIOUS`].
+fn configuration_of(
+    name: &str,
+    shared: &Shared<'_>,
+    address: SocketAddr,
+    local_temp: &Path,
+) -> String {
+    let mut text = configuration(shared, address, local_temp);
+    if name != PREVIOUS {
+        text.push_str(OWNER_DIGEST_KEY_TABLE);
+    }
+    text
+}
+
 #[cfg(unix)]
 fn restrict(path: &Path, mode: u32) {
     use std::os::unix::fs::PermissionsExt;
@@ -113,12 +139,6 @@ pub fn write_secrets(directory: &Path, files: &[(&str, &str)]) -> PathBuf {
     secrets
 }
 
-/// A local address no listener holds now.
-fn free_address() -> SocketAddr {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.local_addr().unwrap()
-}
-
 /// A running replica; it is stopped when dropped.
 pub struct Replica {
     /// Which version it is, for the messages of the assertions.
@@ -142,7 +162,7 @@ impl Replica {
     ) -> Self {
         let address = free_address();
         let local_temp = private_directory(&directory, "local_temp");
-        let text = configuration(shared, address, &local_temp);
+        let text = configuration_of(name, shared, address, &local_temp);
         fs::write(directory.join("accipiter.toml"), text).unwrap();
         let (store, seals) = (
             super::stores::store_credentials(),
@@ -162,6 +182,10 @@ impl Replica {
                     "WlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlo\n",
                 ),
                 ("accipiter_audit_seal_key", SEAL_KEY),
+                (
+                    "accipiter_owner_digest_key",
+                    "T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT08\n",
+                ),
                 ("conformance_read", "invented-key\ninvented-secret\n"),
             ],
         );

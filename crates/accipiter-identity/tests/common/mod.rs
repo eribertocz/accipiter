@@ -9,9 +9,10 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
+use accipiter_contracts::base64;
 use accipiter_identity::{
     IdentitySettings, JwtValidator, KeySet, KeySource, KeysUnavailable, RawIdentitySection,
-    StaticKeySource, base64url,
+    StaticKeySource,
 };
 use accipiter_ports::{
     AccessToken, IdentityRejection, IssuerId, TokenValidator, UtcTimestamp, ValidatedIdentity,
@@ -130,13 +131,13 @@ impl Signer {
         match self {
             Self::Ed25519(key) => json!({
                 "kty": "OKP", "crv": "Ed25519", "kid": kid,
-                "x": base64url::encode(key.public_key().as_ref()),
+                "x": base64::encode_url(key.public_key().as_ref()),
             }),
             Self::Es256(key) => {
                 let point = key.public_key().as_ref();
                 json!({
                     "kty": "EC", "crv": "P-256", "kid": kid,
-                    "x": base64url::encode(&point[1..33]), "y": base64url::encode(&point[33..65]),
+                    "x": base64::encode_url(&point[1..33]), "y": base64::encode_url(&point[33..65]),
                 })
             }
             Self::Rsa(key) => {
@@ -145,7 +146,7 @@ impl Signer {
                 let (exponent, _) = der_element(rest);
                 json!({
                     "kty": "RSA", "kid": kid,
-                    "n": base64url::encode(unsigned(modulus)), "e": base64url::encode(unsigned(exponent)),
+                    "n": base64::encode_url(unsigned(modulus)), "e": base64::encode_url(unsigned(exponent)),
                 })
             }
         }
@@ -172,7 +173,7 @@ impl Signer {
 }
 
 pub fn encode_part(value: &Value) -> String {
-    base64url::encode(&serde_json::to_vec(value).unwrap())
+    base64::encode_url(&serde_json::to_vec(value).unwrap())
 }
 
 /// A compact JWS of `header` and `claims`, signed by `signer`.
@@ -180,7 +181,7 @@ pub fn token(signer: &Signer, header: &Value, claims: &Value) -> String {
     let input = format!("{}.{}", encode_part(header), encode_part(claims));
     let alg = header["alg"].as_str().unwrap_or("");
     let signature = signer.sign(alg, input.as_bytes());
-    format!("{input}.{}", base64url::encode(&signature))
+    format!("{input}.{}", base64::encode_url(&signature))
 }
 
 pub fn header(alg: &str, kid: &str) -> Value {

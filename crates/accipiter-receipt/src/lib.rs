@@ -15,12 +15,34 @@
 //!   [`stream_has_fingerprint`]: the fingerprint of a result saved as an Arrow IPC stream.
 //! - The session summary (RCP-6.8a): signed by [`ReceiptComponent`] with the receipt key, as a
 //!   JWS of type [`SESSION_SUMMARY_TYPE`].
+//!
+//! The fingerprint of a result does not depend on the order of its rows (RCP-3.2):
+//!
+//! ```
+//! use accipiter_receipt::fingerprint::{Column, FingerprintAccumulator, LogicalType, Value};
+//!
+//! let columns = [Column {
+//!     name: "region".to_owned(),
+//!     logical_type: LogicalType::Text,
+//!     nullable: false,
+//! }];
+//! let rows = [Value::Text("north".to_owned()), Value::Text("south".to_owned())];
+//! let mut forward = FingerprintAccumulator::new(&columns).unwrap();
+//! let mut backward = FingerprintAccumulator::new(&columns).unwrap();
+//! for row in &rows {
+//!     forward.add_row(std::slice::from_ref(row)).unwrap();
+//! }
+//! for row in rows.iter().rev() {
+//!     backward.add_row(std::slice::from_ref(row)).unwrap();
+//! }
+//! assert_eq!(forward.finish(), backward.finish());
+//! assert!(forward.finish().as_str().starts_with("acc-fp1:"));
+//! ```
 
 #![forbid(unsafe_code)]
 
 mod arrow_rows;
 mod arrow_stream;
-mod base64url;
 mod error;
 pub mod fingerprint;
 mod issuer;

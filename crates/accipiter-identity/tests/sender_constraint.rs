@@ -4,7 +4,8 @@
 
 mod common;
 
-use accipiter_identity::{IdentitySettings, JwtValidator, StaticKeySource, base64url};
+use accipiter_contracts::base64;
+use accipiter_identity::{IdentitySettings, JwtValidator, StaticKeySource};
 use accipiter_ports::{
     AccessToken, IdentityRejection, ProofContext, TokenScheme, TokenValidator, ValidatedIdentity,
 };
@@ -51,7 +52,7 @@ fn thumbprint(jwk: &Value) -> String {
         ),
     }
     .replace("\"\"", "\"");
-    base64url::encode(digest(&SHA256, canonical.as_bytes()).as_ref())
+    base64::encode_url(digest(&SHA256, canonical.as_bytes()).as_ref())
 }
 
 /// A token of the company issuer bound to the key of `client()`.
@@ -62,7 +63,7 @@ fn bound_token() -> String {
 }
 
 fn token_hash(token: &str) -> String {
-    base64url::encode(digest(&SHA256, token.as_bytes()).as_ref())
+    base64::encode_url(digest(&SHA256, token.as_bytes()).as_ref())
 }
 
 fn proof_header() -> Value {
@@ -253,7 +254,7 @@ fn idn_10_3_the_proof_embeds_a_public_jwk() {
     let missing = with_proof(&token, &json!({"jwk": null}), &json!({}));
     assert_eq!(outcome(missing), INVALID);
     let mut private = embedded(&client());
-    private["d"] = json!(base64url::encode(&[7; 32]));
+    private["d"] = json!(base64::encode_url(&[7; 32]));
     let with_private = with_proof(&token, &json!({"jwk": private}), &json!({}));
     assert_eq!(outcome(with_private), INVALID);
     let symmetric = with_proof(
@@ -269,7 +270,7 @@ fn idn_10_3_the_signature_verifies_with_the_embedded_key() {
     let token = bound_token();
     let valid = proof(&token, &json!({}), &json!({}));
     let (input, _) = valid.rsplit_once('.').unwrap();
-    let tampered = format!("{input}.{}", base64url::encode(&[0; 64]));
+    let tampered = format!("{input}.{}", base64::encode_url(&[0; 64]));
     let proofs = context(TokenScheme::Dpop, vec![tampered]);
     assert_eq!(
         outcome(present(&dpop_validator(), &token, Some(&proofs), NOW)),

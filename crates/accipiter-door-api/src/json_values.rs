@@ -4,6 +4,7 @@
 
 use std::fmt::Write as _;
 
+use accipiter_contracts::base64::{Encoding, encode};
 use arrow::array::{
     Array, BinaryArray, BooleanArray, Date32Array, Decimal128Array, Decimal256Array,
     FixedSizeBinaryArray, Float32Array, Float64Array, Int8Array, Int16Array, Int32Array,
@@ -48,7 +49,9 @@ pub(crate) fn column_values(array: &dyn Array) -> Result<Vec<Value>, ValueError>
         DataType::Float32 => each(array, |a: &Float32Array, i| float(f64::from(a.value(i)))),
         DataType::Float64 => each(array, |a: &Float64Array, i| float(a.value(i))),
         DataType::Utf8 => each(array, |a: &StringArray, i| Value::from(a.value(i))),
-        DataType::Binary => each(array, |a: &BinaryArray, i| Value::from(base64(a.value(i)))),
+        DataType::Binary => each(array, |a: &BinaryArray, i| {
+            Value::from(encode(a.value(i), Encoding::StandardPadded))
+        }),
         DataType::FixedSizeBinary(16) => each(array, |a: &FixedSizeBinaryArray, i| {
             Value::from(uuid(a.value(i)))
         }),
@@ -162,25 +165,6 @@ fn uuid(bytes: &[u8]) -> String {
             text.push('-');
         }
         let _ = write!(text, "{byte:02x}");
-    }
-    text
-}
-
-/// Base64 with padding (RFC 4648, section 4).
-fn base64(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let triple = chunk.iter().enumerate().fold(0_u32, |acc, (index, byte)| {
-            acc | (u32::from(*byte) << (16 - 8 * index))
-        });
-        for position in 0..4 {
-            let index = usize::try_from((triple >> (18 - 6 * position)) & 0x3f).unwrap_or(0);
-            match ALPHABET.get(index) {
-                Some(symbol) if position <= chunk.len() => text.push(char::from(*symbol)),
-                _ => text.push('='),
-            }
-        }
     }
     text
 }

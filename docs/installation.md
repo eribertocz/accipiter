@@ -4,34 +4,47 @@ This guide installs one replica of Accipiter, checks it, upgrades it from the pr
 version and removes it. It is kept true for the version on `main` and checked against it before
 each tag (CIN-4.6). Each step names the rule it relies on; the rules are in [`spec/`](../spec/README.md).
 
-The examples use version `0.4.0` on Linux x86-64, and invented names and addresses. Replace them
-with yours.
+The examples use version `0.6.0` on Linux x86-64, and invented names and addresses. Replace them
+with yours. A release brings the same programs in two forms: an archive for each platform, which
+this guide follows, and a [container image](#the-container-image) for Linux x86-64.
 
 ## 1. Download and verify a release
 
-Download from the release page the two binaries of your platform, `accipiter-<version>-<platform>`
-and `accipiter-worker-<version>-<platform>` (`.exe` on Windows), and check the SHA-256 sum and the
-provenance of each one as [`verify-a-release.md`](verify-a-release.md) explains (CIN-4.5). Do not
-install a binary that fails either check.
+Download from the release page the archive of your platform,
+`accipiter-<version>-<platform>.tar.gz` (`.zip` on Windows), and verify it as
+[`verify-a-release.md`](verify-a-release.md) explains (CIN-4.5). Do not install a file that fails.
 
-Put both in the same directory, named `accipiter` and `accipiter-worker` (`accipiter.exe` and
-`accipiter-worker.exe` on Windows). `accipiter serve` starts its worker processes from the binary
-`accipiter-worker` next to itself; without it, it prints
-`ACC_INTERNAL: the accipiter-worker binary is missing` and exits 1.
+The archive holds, at its root, `accipiter` and `accipiter-worker` (`accipiter.exe` and
+`accipiter-worker.exe` on Windows), `LICENSE` and `NOTICES` (CIN-4.8). Keep the two programs in the
+same directory: `accipiter serve` starts its worker processes from the program `accipiter-worker`
+next to itself; without it, it prints `ACC_INTERNAL: the accipiter-worker binary is missing` and
+exits 1.
 
 ```sh
-install -m 0755 accipiter-0.4.0-linux-x86-64 /opt/accipiter/accipiter
-install -m 0755 accipiter-worker-0.4.0-linux-x86-64 /opt/accipiter/accipiter-worker
+mkdir -p /opt/accipiter
+tar -xzf accipiter-0.6.0-linux-x86-64.tar.gz -C /opt/accipiter
 ```
 
-## 2. Write the smallest configuration
+What the programs need from the system (CIN-4.8):
+
+- **Linux:** the GNU C library 2.34 or later, as in Ubuntu 22.04, Debian 12 and Red Hat Enterprise
+  Linux 9, and the certificate authorities of the system, usually the package `ca-certificates`. The
+  signed extensions of DuckDB that a worker process loads (EXD-2.4) also use `libstdc++.so.6` and
+  `libgcc_s.so.1`, which those systems bring.
+- **macOS:** macOS 14 or later.
+- **Windows:** no library that Windows does not bring.
+
+`/opt/accipiter/accipiter --version` prints `accipiter 0.6.0` and needs no configuration (ADM-10.1).
+
+## 2. Write the configuration
 
 The configuration lives in TOML files (ADM-2.1). Secrets never go in them: a key that holds a
 secret names it with `secret:<name>`, and Accipiter reads it from the file `<name>` of the
-secrets directory (ADM-2.2, OPS-4.1). This is the smallest configuration that starts a replica.
-Every key in it is required (ADM-2.9), except three: `environment`, which counts as
-`"production"` when missing (ADM-2.9); `doors.api.enabled`, which is `false` unless configured
-(API-1.4); and the issuer, without which no access token is accepted (IDN-1.3).
+secrets directory (ADM-2.2, OPS-4.1). This is a small configuration for a production replica with
+its places in an object store. From 0.6.0 many of its keys have a default, among them
+`business_time_zone`, `audit.retention_days` and `[limits.defaults]`; the list is in
+[ADM-10](../spec/behavior/admin/delivery.md#defaults), and the start log names the values it took
+for the first two (ADM-10.12). They are written here because the company should choose them.
 
 ```toml
 environment = "production"
@@ -81,6 +94,9 @@ max_bytes = "600GB"
 path = "/var/lib/accipiter/tmp"
 max_bytes = "100GB"
 
+[storage]
+owner_digest_key = "secret:accipiter_owner_digest_key"
+
 [mergus]
 catalog_url = "s3://mergus-catalog"
 credentials = "secret:mergus_catalog_read"
@@ -95,6 +111,7 @@ signing_key = "secret:accipiter_session_key"
 [audit]
 retention_days = 1825
 sealed_key = "secret:accipiter_audit_master_key"
+seal_signing_key = "secret:accipiter_audit_seal_key"
 
 [limits.defaults]
 timeout_seconds = 30
@@ -120,7 +137,13 @@ What it declares:
 - **Storage.** Each place is declared on its own, with its own credentials, and reached through
   `[storage.s3]` (OPS-2.1). The seals place uses another bucket and other credentials than every
   other place (OPS-2.1). Each place has a size cap, `max_bytes` (OPS-2.6). The local temporary
-  disk is the directory `storage.local_temp.path` (OPS-2.1).
+  disk is the directory `storage.local_temp.path` (OPS-2.1). The temporary files of the engine
+  live there, and Accipiter cannot encrypt them: put that directory on an encrypted local volume
+  (the disk encryption of the system) or in memory (`tmpfs` on Linux) (EXD-3.5). Do not mount it
+  with `noexec`: a worker process loads the signed extensions of DuckDB from there (EXD-3.5a).
+- **Owner digest key.** From 0.6.0, `storage.owner_digest_key` names the key under which the
+  durable place records the owner of a kept receipt and of a request status, so that it never
+  holds the identity in clear (OPS-2.14, OPS-2.14a). A configuration without it is invalid.
 - **Mergus.** Where the catalog of published data is read, and from which environment (ADM-2.9).
 
 ### Protecting the seals: a copy and time stamps
@@ -197,21 +220,25 @@ The secrets directory holds one file per secret, named as the configuration name
 | `accipiter_receipt_key` | `receipts.signing_key` | An Ed25519 private key in PKCS#8 PEM |
 | `accipiter_session_key` | `sessions.signing_key` | An Ed25519 private key in PKCS#8 PEM, another key than the receipt key (OPS-4.3) |
 | `accipiter_audit_master_key` | `audit.sealed_key` | 32 random bytes in base64url without padding: the master key of the sealed part of the audit log; any other length stops the start with `ACC_OPS_SECRET_INVALID` (AUD-5.2a) |
+| `accipiter_audit_seal_key` | `audit.seal_signing_key` | An Ed25519 private key in PKCS#8 PEM, another key than the two above (OPS-4.3): it signs the seals of the audit log (AUD-7.2) |
+| `accipiter_owner_digest_key` | `storage.owner_digest_key` | 32 random bytes in base64url without padding, another key than the master key of the audit log; any other length stops the start with `ACC_OPS_SECRET_INVALID` (OPS-2.14a, OPS-4.1a) |
 | `tsa_a_certificate` | `audit.timestamps[].certificate`, only with time stamps | One certificate in PEM (`-----BEGIN CERTIFICATE-----`): the one that signs the time stamps of that service (AUD-7.7) |
 | `accipiter_tls_key` | `doors.api.tls.private_key`, only with `mode = "direct"` | One private key in PEM (PKCS#8 `-----BEGIN PRIVATE KEY-----`, or the PKCS#1 or SEC1 forms) that matches the certificate (API-2.2) |
 
 Each use has its own key, all different (OPS-4.3). At start-up Accipiter compares the keys it
-reads, and two signing keys with the same public key stop it with `ACC_OPS_KEY_REUSED`, naming
-the two configuration keys (OPS-4.3a). One way to create a signing key:
+reads: two signing keys with the same public key, or two encryption keys with the same 32 bytes,
+such as `storage.owner_digest_key` and `audit.sealed_key`, stop it with `ACC_OPS_KEY_REUSED`,
+naming the two configuration keys (OPS-4.3a, OPS-2.14a). One way to create a signing key:
 
 ```sh
 openssl genpkey -algorithm ed25519 -out /run/secrets/accipiter/accipiter_receipt_key
 ```
 
-One way to create the master key of the audit log:
+One way to create the master key of the audit log, and the owner digest key the same way:
 
 ```sh
 openssl rand 32 | basenc --base64url | tr -d '=\n' > /run/secrets/accipiter/accipiter_audit_master_key
+openssl rand 32 | basenc --base64url | tr -d '=\n' > /run/secrets/accipiter/accipiter_owner_digest_key
 ```
 
 Accipiter does not start if the directory or a file in it is readable by other system users
@@ -256,8 +283,9 @@ Run the server as the user that owns the secrets directory:
 
 At start-up Accipiter checks, in order, the configuration, the engine version, the contract
 versions of the Mergus manifest it supports, and the availability of the audit log and the keys
-(ADM-2.8). An invalid configuration prints the report of `check`; any other failure prints
-`<code>: <message>` on standard output; either way it exits 1 (ADM-2.8). Other start-up failures
+(ADM-2.8). Everything `serve` writes is one JSON object per line, with `timestamp`, `level` and
+`message` (ADM-10.4). A start-up failure is one line of level `error` for each line of the report
+of `check`, or one whose `message` is `<code>: <message>`; either way it exits 1. Start-up failures
 are the secrets (`ACC_OPS_SECRETS_PERMISSIONS`, `ACC_OPS_SECRET_INVALID`, OPS-4.1, OPS-4.1a), a
 seals place shared with another place (`ACC_OPS_SEALS_NOT_SEPARATE`, OPS-2.1), a durable store
 without conditional writes (`ACC_OPS_CONDITIONAL_WRITE_UNSUPPORTED`, OPS-2.3) and two uses that
@@ -265,10 +293,56 @@ share a key (`ACC_OPS_KEY_REUSED`, OPS-4.3a). With `doors.api.tls.mode = "direct
 file that cannot be read or holds no PEM certificate, or a private key that does not match the
 certificate, prints `ACC_INTERNAL: cannot use the TLS certificate of doors.api.tls`, naming no
 path and no content; a private key secret that is not one PEM private key is
-`ACC_OPS_SECRET_INVALID` (API-2.2, OPS-4.1a). Once listening, it writes nothing on standard
-output (API-2.2).
+`ACC_OPS_SECRET_INVALID` (API-2.2, OPS-4.1a). Once it listens, standard output carries the line
+`started`, and later `stopping` and `stopped`; standard error carries the restricted technical log
+(ADM-10.4, OPS-5.3).
 
-It stops on the signal SIGINT (Ctrl-C on Windows) and then exits 0 (API-2.2).
+It stops on SIGTERM or SIGINT (Ctrl-C on Windows): it gives the requests in progress up to 20
+seconds, closes its audit chain, issues a seal and exits 0, all within 30 seconds (ADM-10.3). Do not
+kill it before that.
+
+### The container image
+
+The image `ghcr.io/eribertocz/accipiter:<version>` holds the programs of the Linux archive, byte for
+byte, and what they need to run, certificate authorities included (CIN-4.7). Verify it and take its
+digest as [`verify-a-release.md`](verify-a-release.md#the-container-image) explains. By default it
+runs `accipiter serve --config /etc/accipiter/accipiter.toml` as the unprivileged user
+`65532:65532`, and it works with a read-only root file system:
+
+```sh
+docker run --detach --name accipiter --read-only --cap-drop=ALL \
+  --publish 8443:8443 \
+  --volume /etc/accipiter/accipiter.toml:/etc/accipiter/accipiter.toml:ro \
+  --volume /run/secrets/accipiter:/run/secrets/accipiter:ro \
+  --volume accipiter-tmp:/var/lib/accipiter/tmp \
+  "ghcr.io/eribertocz/accipiter@${digest}"
+```
+
+- The configuration is that of section 2, with `doors.api.listen = "0.0.0.0:8443"`: the interface it
+  names is one inside the container.
+- The secrets directory and its files belong to the user `65532`, with the permissions of section 2
+  (OPS-4.1).
+- `/var/lib/accipiter/tmp` is the place of `storage.local_temp.path`. It must allow the execution of
+  its files, since a worker process loads the signed extensions of DuckDB from there (EXD-3.5a): do
+  not use `--tmpfs` without the option `exec`.
+- The image also declares the volumes `/var/lib/accipiter/durable`, `/var/lib/accipiter/seals` and
+  `/var/lib/accipiter/work`, for places that are local directories (OPS-2.8). Give a named volume to
+  each one you use: a volume without a name can be deleted with its container.
+- `docker stop --timeout 35 accipiter` stops it as this section states; the 10 seconds that Docker
+  waits by default may be too short.
+- Its health check runs `accipiter probe` (section 4): `docker ps` shows `healthy` when the replica
+  is ready.
+
+`accipiter-<version>-linux-x86-64.oci.tar`, a file of the release, is the same image for machines
+without access to `ghcr.io`. Copy it to a registry of your own, which keeps its digest:
+
+```sh
+skopeo copy --preserve-digests oci-archive:accipiter-0.6.0-linux-x86-64.oci.tar \
+  docker://registry.company.example/accipiter:0.6.0
+```
+
+`docker load` reads this file only when Docker uses the containerd image store; with the classic
+store it fails.
 
 ## 4. Check it is healthy and ready
 
@@ -290,32 +364,37 @@ curl -s -o /dev/null -w '%{http_code}\n' https://accipiter.company.example/ready
 
 Send traffic to a replica only while its `/readyz` answers 200.
 
+On the machine of the replica, `accipiter probe` asks `/readyz` of the door that the configuration
+declares. It prints nothing and exits 0 when the answer is 200, and 1 in every other case
+(ADM-10.2):
+
+```sh
+/opt/accipiter/accipiter probe --config /etc/accipiter/accipiter.toml
+```
+
 ## 5. Upgrade from the previous minor version
 
 Two consecutive versions coexist: a replica of the new version reads what the previous one wrote,
 and what it writes stays readable by the previous one while the upgrade lasts (ADM-8.3). Upgrade
 one replica at a time, with both versions running at once:
 
-1. Upgrade from 0.3.1, the last release of 0.3. It accepts the `[sessions]` table that 0.4.0
-   requires (ADM-2.9) and does not read it, so every replica reads the same configuration. A
-   replica of 0.3.0 rejects that table: bring it to 0.3.1 first, the same way.
-2. Add `[sessions]` and the secret `accipiter_session_key` (section 2) to the configuration of
-   every replica, and check it with `accipiter check`.
-3. Download and verify the binaries of 0.4.0 (section 1).
+1. Download and verify the archive of 0.6.0 (section 1). Releases before 0.6.0 brought each program
+   as a file of its own; 0.6.0 brings both in one archive (CIN-4.8).
+2. Add the new required key `storage.owner_digest_key` and its secret `accipiter_owner_digest_key`
+   (section 2), the same on every replica, to the configuration (OPS-2.14a). Version 0.5.1 accepts
+   the key and does not read it, so every replica reads the same configuration.
+3. Check that configuration with `accipiter check` of the new version (ADM-2.4).
 4. For each replica in turn: take it out of the load balancer, stop it (section 3), replace both
-   binaries, start it with the same configuration, and put it back once `/readyz` answers 200
+   programs, start it with the same configuration, and put it back once `/readyz` answers 200
    (section 4). Then go on with the next replica.
 
-From 0.3 to 0.4.0, 0.4.0 reads the audit log (chains, seals and period keys), the kept receipts,
-the receipt key history `receipt-keys/` and the model registry written by 0.3 (ADM-8.3). While
-both versions run, a 0.3.1 replica answers `ACC_NOT_YET_AVAILABLE` to the session routes and to a
-query that carries a session ticket in its `session` field: that is expected for a function the
-new version adds, and is not a failure of the upgrade (ADM-8.3).
+While both versions run, a replica of 0.5 answers `ACC_NOT_YET_AVAILABLE` to a function that 0.6.0
+adds: that is expected, and is not a failure of the upgrade (ADM-8.3).
 
 ## 6. Uninstall
 
-Stop every replica (section 3) and delete the two binaries, the configuration files and the
-service definition you created. Accipiter deletes nothing in the places you own; what stays
+Stop every replica (section 3) and delete the programs or the image, the configuration files and
+the service definition you created. Accipiter deletes nothing in the places you own; what stays
 there is yours to keep or remove (OPS-2):
 
 - **Durable place** (`storage.durable.url`): the audit log, the receipts, the registered models,

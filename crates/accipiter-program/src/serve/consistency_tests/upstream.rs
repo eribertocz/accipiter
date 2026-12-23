@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 /// The Menura commit of TEC-3.
 const MENURA_COMMIT: &str = "04a916933bbbce2856a49359893b8e0d786353f8";
 /// The Mergus commit of TST-3.5.
-const MERGUS_COMMIT: &str = "c0279481571c0c95d87bc5159cd49ab878b48c78";
+const MERGUS_COMMIT: &str = "9989f3944adb52786f3e6400269cd0a18324c770";
 /// The variable that names the server; its absence means the server is not there.
 const ENDPOINT: &str = "ACCIPITER_TEST_S3_ENDPOINT";
 
