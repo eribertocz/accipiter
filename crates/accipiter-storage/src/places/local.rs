@@ -234,27 +234,7 @@ impl LocalDirectory {
     /// The key text and size of every file under the directory, staging files and
     /// `_accipiter/` excepted.
     pub(super) fn list(&self) -> io::Result<Vec<(String, u64)>> {
-        let mut found = Vec::new();
-        let mut pending = vec![(self.root.clone(), String::new())];
-        while let Some((directory, prefix)) = pending.pop() {
-            for entry in fs::read_dir(&directory)? {
-                let entry = entry?;
-                let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
-                    continue;
-                };
-                if name.starts_with('.') || (prefix.is_empty() && name == OWN_DIRECTORY) {
-                    continue;
-                }
-                let key = format!("{prefix}{name}");
-                let file_type = entry.file_type()?;
-                if file_type.is_dir() {
-                    pending.push((entry.path(), format!("{key}/")));
-                } else if file_type.is_file() {
-                    found.push((key, entry.metadata()?.len()));
-                }
-            }
-        }
-        Ok(found)
+        list_from(self.root.clone(), String::new())
     }
 
     /// Protects the file of `key` as OPS-2.11 states, once it is written.
@@ -267,6 +247,31 @@ impl LocalDirectory {
             .split('/')
             .fold(self.root.clone(), |path, segment| path.join(segment))
     }
+}
+
+/// As [`LocalDirectory::list`], of the files under `start`, whose keys begin with `prefix`.
+fn list_from(start: PathBuf, prefix: String) -> io::Result<Vec<(String, u64)>> {
+    let mut found = Vec::new();
+    let mut pending = vec![(start, prefix)];
+    while let Some((directory, prefix)) = pending.pop() {
+        for entry in fs::read_dir(&directory)? {
+            let entry = entry?;
+            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            if name.starts_with('.') || (prefix.is_empty() && name == OWN_DIRECTORY) {
+                continue;
+            }
+            let key = format!("{prefix}{name}");
+            let file_type = entry.file_type()?;
+            if file_type.is_dir() {
+                pending.push((entry.path(), format!("{key}/")));
+            } else if file_type.is_file() {
+                found.push((key, entry.metadata()?.len()));
+            }
+        }
+    }
+    Ok(found)
 }
 
 /// The content of the object at `key` of the existing directory `root`, only read, or `None` when

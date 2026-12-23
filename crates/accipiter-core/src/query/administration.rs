@@ -144,21 +144,40 @@ impl QueryPath {
         operation: ModelOperation,
     ) -> Result<AdminAnswer, Box<ErrorDocument>> {
         let action = admin_action(received, Some(identity));
-        let start = AuditEvent::AdminStart(action.clone());
-        if let Err(error) = self.components.audit.record(&start).await {
-            let status = error_status(error.code());
-            self.record_quietly(&AuditEvent::AdminEnd { action, status })
-                .await;
-            return Err(Box::new(failures::code(error.code(), received.request_id)));
-        }
+        self.start_action(received, &action).await?;
         let outcome = self.apply(received, identity, operation).await;
         let status = match &outcome {
             Ok(_) => Status::Ok,
             Err(error) => error_status(error.code()),
         };
+        self.end_action(action, status).await;
+        outcome.map_err(|error| Box::new(registry_document(&error, received.request_id)))
+    }
+
+    /// Records that `action` of `received` starts, before it is applied (ADM-1.2).
+    ///
+    /// # Errors
+    ///
+    /// `ACC_AUD_UNAVAILABLE` when the store does not confirm the record: the action must not be
+    /// applied (AUD-1.2).
+    pub(super) async fn start_action(
+        &self,
+        received: &AdminReceived,
+        action: &AdminAction,
+    ) -> Result<(), Box<ErrorDocument>> {
+        let start = AuditEvent::AdminStart(action.clone());
+        let Err(error) = self.components.audit.record(&start).await else {
+            return Ok(());
+        };
+        let status = error_status(error.code());
+        self.end_action(action.clone(), status).await;
+        Err(Box::new(failures::code(error.code(), received.request_id)))
+    }
+
+    /// Records the end of `action` with its outcome `status` (AUD-3.5).
+    pub(super) async fn end_action(&self, action: AdminAction, status: Status) {
         self.record_quietly(&AuditEvent::AdminEnd { action, status })
             .await;
-        outcome.map_err(|error| Box::new(registry_document(&error, received.request_id)))
     }
 
     /// Calls the registry for `operation`, as the administrator `identity`.
@@ -209,14 +228,12 @@ impl QueryPath {
         code: Cow<'static, str>,
     ) {
         let action = admin_action(received, identity);
-        let status = Status::Error { code };
-        self.record_quietly(&AuditEvent::AdminEnd { action, status })
-            .await;
+        self.end_action(action, Status::Error { code }).await;
     }
 }
 
 /// What every record of the administration request `received` carries (AUD-3.5).
-fn admin_action(received: &AdminReceived, identity: Option<&Identity>) -> AdminAction {
+pub(super) fn admin_action(received: &AdminReceived, identity: Option<&Identity>) -> AdminAction {
     AdminAction {
         request_id: Some(received.request_id),
         identity: identity.map(RecordedIdentity::from),
@@ -250,7 +267,7 @@ fn registry_document(error: &ModelRegistryError, request_id: RequestId) -> Error
 }
 
 /// The status of a failure with `code`.
-fn error_status(code: ErrorCode) -> Status {
+pub(super) fn error_status(code: ErrorCode) -> Status {
     Status::Error {
         code: Cow::Borrowed(code.text()),
     }
