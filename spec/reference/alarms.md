@@ -29,5 +29,6 @@ The closed list of alarm types (ADM-6.3). An alarm carries no business data.
 | `source_circuit_open` | LIM-9.6 |
 | `source_not_read_only` | EXC-1.3 |
 | `storage_near_full` | OPS-2.6 |
+| `value_search_field_excluded` | DIS-9.2a |
 | `value_search_field_too_large` | DIS-9.3 |
 | `worker_lost` | EXD-1.5 |

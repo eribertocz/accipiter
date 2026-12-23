@@ -14,7 +14,7 @@ in JSON without loss.
 ```json
 {
   "contract": "accipiter.result",
-  "contract_version": "1.0.0",
+  "contract_version": "1.1.0",
   "request_id": "…",
   "columns": [
     { "name": "zone", "type": "text", "nullable": false },
@@ -24,6 +24,9 @@ in JSON without loss.
   "receipt": "<JWS>"
 }
 ```
+
+`may_have_more`, a boolean, comes only in the answer of "values of a field" (DIS-5.3a), from the
+contract version 1.1.0.
 
 Each column has `name`, `type`, `nullable` (always written) and the parameters of its logical type. `type` is the
 `kind` of the logical type of the column in the plan's `result_schema` (CAT-4.1 of Menura), and

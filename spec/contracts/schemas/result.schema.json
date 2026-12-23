@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://accipiter.example/contracts/result/1.0.0",
+  "$id": "https://accipiter.example/contracts/result/1.1.0",
   "title": "Result in json format",
   "type": "object",
   "required": [
@@ -52,6 +52,9 @@
     "receipt": {
       "type": "string",
       "minLength": 1
+    },
+    "may_have_more": {
+      "type": "boolean"
     }
   }
 }

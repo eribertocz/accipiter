@@ -11,7 +11,7 @@ behavior; plus the rules of the catalog version header and of the API descriptio
 
 ## API-7 Versioned catalog
 
-- **API-7.1.** `GET /v1/catalog` returns `ETag` with the `catalog_version`. With an equal `If-None-Match`, it answers 304 with no body (DIS-2.3).
+- **API-7.1.** `GET /v1/catalog` returns `ETag` with the `catalog_version`. With an equal `If-None-Match`, it answers 304 with no body (DIS-2.3). The answer carries `Vary: Accept-Language` (DIS-10.2a).
 - **API-7.2.** The language is requested with `Accept-Language`, and the response states the one used in `Content-Language` (DIS-10.2).
 
 ## API-8 Description of the API
@@ -49,7 +49,7 @@ Scopes are written without the prefix `accipiter:`.
 | `POST /v1/catalog/combinable` | What can be combined | `discover` | `behavior/discover/catalog.md` |
 | `GET /v1/catalog/changes` | News of the model | `discover` | `behavior/discover/values-and-freshness.md` |
 | `POST /v1/values` | Values of a field | `discover` and `query` | `behavior/discover/values-and-freshness.md` |
-| `POST /v1/values/search` | Search by value | `discover` and `query` | `behavior/discover/values-and-freshness.md` |
+| `POST /v1/values/search` | Search by value | `discover` and `query` | `behavior/discover/search.md` |
 | `GET /v1/freshness` | Freshness | `discover` | `behavior/discover/values-and-freshness.md` |
 | `GET /v1/capabilities` | Capabilities | Valid token | `behavior/discover/values-and-freshness.md` |
 | `POST /v1/explain` | Explain | `audit` or `operate` | `behavior/discover/values-and-freshness.md` |

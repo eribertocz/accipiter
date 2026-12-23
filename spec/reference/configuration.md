@@ -113,7 +113,7 @@ search_page_size = 50
 values_max = 1000
 value_search_max_distinct = 10000
 value_search_max_matches = 20
-value_search_fields = ["geography.department", "geography.zone"]   # Menura references
+value_search_fields = ["GEOGRAPHY.DEPARTMENT", "GEOGRAPHY.ZONE"]   # as the catalog writes them
 ```
 
 ## [`behavior/identity/token-validation.md`](../behavior/identity/token-validation.md)
