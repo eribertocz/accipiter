@@ -39,6 +39,8 @@ pub fn now<F: Future>(future: F) -> F::Output {
 pub struct Durable {
     objects: Mutex<BTreeMap<ObjectKey, Vec<u8>>>,
     pub reads: AtomicUsize,
+    /// What another replica writes right before the next object, under the same key.
+    pub rival: Mutex<Option<String>>,
 }
 
 impl Durable {
@@ -71,6 +73,14 @@ pub struct Reached {
 }
 
 impl Reached {
+    /// The place `durable`, which answers.
+    pub fn to(durable: &Arc<Durable>) -> Self {
+        Self {
+            durable: Arc::clone(durable),
+            fails: Arc::default(),
+        }
+    }
+
     fn answer<T>(
         &self,
         answer: impl FnOnce(&mut BTreeMap<ObjectKey, Vec<u8>>) -> T,
@@ -88,7 +98,11 @@ impl ObjectStore for Reached {
         key: &ObjectKey,
         bytes: Vec<u8>,
     ) -> impl Future<Output = Result<ConditionalWrite, StoreError>> + Send {
+        let rival = self.durable.rival.lock().unwrap().take();
         ready(self.answer(|objects| {
+            if let Some(rival) = rival {
+                objects.insert(key.clone(), rival.into_bytes());
+            }
             if objects.contains_key(key) {
                 return ConditionalWrite::Rejected;
             }

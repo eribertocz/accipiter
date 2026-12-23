@@ -6,11 +6,13 @@ mod cache_support;
 
 use std::collections::BTreeMap;
 use std::fmt::Debug;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use accipiter_cache::ReplicaCache;
 use accipiter_contracts::telemetry::METRIC_TARGET;
 use accipiter_ports::ResultCache;
+use cache_support::replicas::{INTERVAL, World, table};
 use cache_support::{MIB, batch, cache, key, store, versions};
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};
@@ -19,7 +21,7 @@ use tracing::{Event, Metadata, Subscriber};
 /// One event: its fields, by name.
 type Fields = BTreeMap<String, String>;
 
-/// The events of the thread of the test.
+/// The events of the thread of the test, metrics and entries of the technical log.
 #[derive(Clone, Default)]
 struct Events(Arc<Mutex<Vec<Fields>>>);
 
@@ -36,8 +38,8 @@ impl Visit for Reading {
 }
 
 impl Subscriber for Events {
-    fn enabled(&self, metadata: &Metadata<'_>) -> bool {
-        metadata.target() == METRIC_TARGET
+    fn enabled(&self, _metadata: &Metadata<'_>) -> bool {
+        true
     }
 
     fn new_span(&self, _span: &Attributes<'_>) -> Id {
@@ -51,6 +53,8 @@ impl Subscriber for Events {
     fn event(&self, event: &Event<'_>) {
         let mut reading = Reading(Fields::new());
         event.record(&mut reading);
+        let is_metric = event.metadata().target() == METRIC_TARGET;
+        assert_eq!(is_metric, reading.0.contains_key("metric"));
         self.0.lock().unwrap().push(reading.0);
     }
 
@@ -133,4 +137,48 @@ fn cch_9_3_the_labels_are_the_tier_and_the_reason_only() {
             assert!(known.contains(&label.as_str()), "{label}");
         }
     }
+}
+
+#[test]
+fn cch_9_1_a_withdrawal_and_a_purge_are_counted_and_logged_without_what_they_cover() {
+    let world = World::of(1);
+    let replica = &world.replicas[0];
+    replica.store("secret-key", &[("secret.sales", "1")]);
+    replica.store("other", &[("secret.stock", "1")]);
+    world.publish('b', &[("secret.sales", "1")]);
+    world.catalog.withdraw('b');
+    let events = Events::default();
+    tracing::subscriber::with_default(events.clone(), || {
+        replica.refresh();
+        replica.purge(&table("secret.stock")).unwrap();
+        replica.durable_fails.store(true, Ordering::SeqCst);
+        for _ in 0..3 {
+            replica.clock.advance(INTERVAL);
+            replica.refresh();
+        }
+        replica.durable_fails.store(false, Ordering::SeqCst);
+        replica.refresh();
+    });
+    let seen = events.0.lock().unwrap().clone();
+    let (metrics, logged): (Vec<_>, Vec<_>) = seen
+        .into_iter()
+        .partition(|event| event.contains_key("metric"));
+    for reason in ["withdrawn", "purge"] {
+        let evictions = values(&metrics, "accipiter_cache_evictions_total", Some(reason));
+        assert_eq!(evictions, ["1"], "{reason}");
+    }
+    let said: Vec<&String> = logged
+        .iter()
+        .map(|event| event.get("code").unwrap_or_else(|| &event["outcome"]))
+        .collect();
+    // A source that fails says it once, and not at each read.
+    let expected = [
+        "ACC_CCH_PUBLICATION_WITHDRAWN",
+        "ACC_CCH_PURGED",
+        "unavailable",
+        "recovered",
+    ];
+    assert_eq!(said, expected);
+    let text = format!("{metrics:?}{logged:?}");
+    assert!(!text.contains("secret") && !text.contains("bbbb"), "{text}");
 }

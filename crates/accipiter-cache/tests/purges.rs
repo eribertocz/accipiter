@@ -4,14 +4,16 @@
 
 mod cache_support;
 
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use accipiter_cache::{CacheKeeper, NoPublications};
 use accipiter_ports::{
     CacheAdministration, CacheMark, Clock as _, MemoryUsage, PurgeFailure, PurgeRange,
     ReadVersions, ResultCache, SystemClock, WithdrawalWatch,
 };
-use cache_support::replicas::{INTERVAL, Replica, World, manifest, table};
+use cache_support::replicas::{INTERVAL, Reached, Replica, World, manifest, now, table};
 use cache_support::{MIB, batch, clock, facts, key, versions};
 
 // Covers: behavior/cache.md#22, behavior/cache.md#42, behavior/cache.md#43
@@ -271,11 +273,10 @@ fn cch_10_1_the_usage_is_of_the_entries_that_can_be_found() {
     let replica = &world.replicas[0];
     let usage = || replica.keeper.usage().unwrap();
     let empty = usage();
-    assert_eq!((empty.partition, empty.last_mark), (None, Some(0)));
+    assert_eq!((empty.memory.entries, empty.last_mark), (0, Some(0)));
     replica.store("k", &[("sales", "1")]);
     replica.find("k").unwrap();
     let held = usage();
-    assert_eq!(held.partition, Some(key("k").partition));
     assert_eq!(
         held.memory,
         MemoryUsage {
@@ -288,6 +289,61 @@ fn cch_10_1_the_usage_is_of_the_entries_that_can_be_found() {
     assert_eq!((usage().memory.entries, usage().last_mark), (0, Some(1)));
     assert!(!replica.keeper.tidy());
     assert_eq!(usage().memory.bytes, 0);
+}
+
+#[test]
+fn cch_7_4_a_purge_that_loses_its_number_applies_the_other_and_takes_the_next() {
+    let world = World::of(1);
+    let replica = &world.replicas[0];
+    replica.store("sales", &[("sales", "1")]);
+    replica.store("stock", &[("stock", "1")]);
+    let first = r#"{"at":"2026-12-13T12:00:00.000000Z","number":1,"range":{"range":"table","table":"stock"}}"#;
+    *world.durable.rival.lock().unwrap() = Some(first.to_owned());
+    let purged = replica.purge(&table("sales")).unwrap();
+    assert_eq!((purged.mark, purged.removed_here), (2, 1));
+    assert_eq!(replica.found(&["sales", "stock"]), [""; 0]);
+    assert_eq!(world.durable.text("cache-marks/0000000001.json"), first);
+}
+
+#[test]
+fn cch_7_4_after_the_last_number_nothing_is_purged_and_the_memory_is_emptied() {
+    let world = World::of(1);
+    let last =
+        r#"{"at":"2026-12-13T12:00:00.000000Z","number":9999999999,"range":{"range":"all"}}"#;
+    world.durable.put("cache-marks/9999999999.json", last);
+    let replica = Replica::start(&world.durable, &world.catalog, clock());
+    replica.refresh();
+    replica.store("k", &[("sales", "1")]);
+    assert_eq!(
+        replica.purge(&table("sales")),
+        Err(PurgeFailure::Unavailable)
+    );
+    assert_eq!(replica.cache.entries(), 0);
+}
+
+#[test]
+fn cch_6_3a_without_a_catalog_no_result_is_used_and_a_purge_still_has_its_mark() {
+    let world = World::of(1);
+    let seen = &world.replicas[0];
+    let alone = CacheKeeper::new(
+        Arc::clone(&seen.cache),
+        Reached::to(&world.durable),
+        Arc::new(NoPublications),
+        INTERVAL,
+        Arc::clone(&seen.clock) as _,
+    );
+    seen.store("k", &[("sales", "1")]);
+    seen.clock.advance(INTERVAL * 2);
+    assert_eq!(now(alone.refresh()), []);
+    assert_eq!(seen.found(&["k"]), [""; 0]);
+    let purged = now(alone.purge(&table("sales"))).unwrap();
+    assert_eq!((purged.mark, purged.removed_here), (1, 1));
+    let publication = PurgeRange::Publication(manifest('b'));
+    let purged = now(alone.purge(&publication));
+    assert_eq!(purged, Err(PurgeFailure::Unavailable));
+    assert_eq!(world.durable.keys().len(), 1);
+    let shown = format!("{alone:?}");
+    assert!(shown.starts_with("CacheKeeper"), "{shown}");
 }
 
 /// The time of a purge that covers all of `entries` entries of two lists of versions, and the
