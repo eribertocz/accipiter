@@ -5,7 +5,7 @@ use accipiter_contracts::discover::{DiscoverRejection, SearchAnswer, SearchBody}
 use accipiter_ports::Identity;
 
 use super::QueryPath;
-use super::catalog::{Answered, CatalogAsked, refused, rejected};
+use super::catalog::{Answered, CatalogAsked, internal, refused, rejected};
 use super::discover::{DiscoverChecked, DiscoverReceived};
 
 impl QueryPath {
@@ -32,7 +32,7 @@ impl QueryPath {
             Ok(DiscoverChecked {
                 ticket: asked.ticket.clone(),
                 request: (
-                    asked.languages.as_deref(),
+                    asked.languages.clone(),
                     search.map_err(|one| rejected(&one, request_id))?,
                 ),
             })
@@ -40,8 +40,14 @@ impl QueryPath {
         self.discover(received, identity, body, check, async |pin, request| {
             let (languages, search) = request;
             let catalog = self.user_catalog(&pin, identity, request_id).await?;
-            let answer = catalog.search(languages, &search);
-            answer.map_err(|refusal| refused(refusal, request_id))
+            // It only computes, for tens of milliseconds, so it takes no thread that serves the
+            // other requests.
+            let searching =
+                tokio::task::spawn_blocking(move || catalog.search(languages.as_deref(), &search));
+            match searching.await {
+                Ok(answer) => answer.map_err(|refusal| refused(refusal, request_id)),
+                Err(_) => Err(internal(request_id)),
+            }
         })
         .await
     }

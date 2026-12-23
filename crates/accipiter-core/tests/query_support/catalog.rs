@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::thread::ThreadId;
 
 use accipiter_contracts::discover::{
     CatalogChange, ChangeKind, CombinableAnswer, CombinableBody, DiscoverRejection, Element,
@@ -75,6 +76,7 @@ pub struct TestCatalog {
     model: NonEmptyText,
     version: CatalogVersion,
     lookups: Arc<AtomicUsize>,
+    searched_on: Arc<Mutex<Vec<ThreadId>>>,
 }
 
 fn energy() -> Metric {
@@ -174,6 +176,8 @@ impl UserCatalog for TestCatalog {
         search: &CatalogSearch,
     ) -> Result<SearchAnswer, CatalogRefusal> {
         self.lookups.fetch_add(1, Ordering::SeqCst);
+        let thread = std::thread::current().id();
+        self.searched_on.lock().unwrap().push(thread);
         if search.cursor.is_some() {
             return Err(CatalogRefusal::CursorInvalid);
         }
@@ -203,6 +207,8 @@ pub struct TestCatalogs {
     pub made: AtomicUsize,
     /// How many references were looked up.
     pub lookups: Arc<AtomicUsize>,
+    /// The thread of each search.
+    pub searched_on: Arc<Mutex<Vec<ThreadId>>>,
     /// The two descriptions of each comparison, by their `model_hash`.
     pub compared: Mutex<Vec<(String, String)>>,
 }
@@ -226,6 +232,7 @@ impl Catalogs for TestCatalogs {
             model: text(version),
             version: format!("acc-cat1:{version}").try_into().unwrap(),
             lookups: Arc::clone(&self.lookups),
+            searched_on: Arc::clone(&self.searched_on),
         });
         let mut held = self.held.lock().unwrap();
         held.insert(version.to_owned(), Arc::clone(&catalog));

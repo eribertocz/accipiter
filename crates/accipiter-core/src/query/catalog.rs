@@ -256,7 +256,7 @@ pub(super) fn rejected(rejection: &DiscoverRejection, request_id: RequestId) -> 
     Box::new(failures::document(rejection.error(request_id), request_id))
 }
 
-fn internal(request_id: RequestId) -> Box<ErrorDocument> {
+pub(super) fn internal(request_id: RequestId) -> Box<ErrorDocument> {
     Box::new(failures::code(ErrorCode::Internal, request_id))
 }
 

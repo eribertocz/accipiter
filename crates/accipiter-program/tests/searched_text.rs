@@ -73,21 +73,20 @@ fn dis_4_6_a_searched_text_is_only_in_the_sealed_part_of_its_record() {
         });
         block_on(path.search_catalog(&received, &analyst(), &asked))
     };
+    // For every thread: the search runs on one of its own. This program has no other test.
     let captured = Everything::default();
-    let written = tracing::subscriber::with_default(captured.clone(), || {
-        let found = search(serde_json::json!({"text": "amount"})).unwrap();
-        assert_ne!(found.matches, []);
-        let mut written = String::new();
-        for body in [
-            serde_json::json!({"text": "zmarkerz"}),
-            serde_json::json!({"text": "zmarkerz", "cursor": "damaged"}),
-            serde_json::json!({"text": "zmarkerz", "limit": 0}),
-            serde_json::json!({"text": "zmarkerz ".repeat(30)}),
-        ] {
-            writeln!(written, "{:?}", search(body)).unwrap();
-        }
-        written
-    });
+    tracing::subscriber::set_global_default(captured.clone()).unwrap();
+    let found = search(serde_json::json!({"text": "amount"})).unwrap();
+    assert_ne!(found.matches, []);
+    let mut written = String::new();
+    for body in [
+        serde_json::json!({"text": "zmarkerz"}),
+        serde_json::json!({"text": "zmarkerz", "cursor": "damaged"}),
+        serde_json::json!({"text": "zmarkerz", "limit": 0}),
+        serde_json::json!({"text": "zmarkerz ".repeat(30)}),
+    ] {
+        writeln!(written, "{:?}", search(body)).unwrap();
+    }
     assert_eq!(written.lines().count(), 4);
     assert!(!written.contains("zmarkerz"), "{written}");
     let logged = captured.0.lock().unwrap().clone();

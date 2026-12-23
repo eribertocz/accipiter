@@ -116,3 +116,13 @@ fn dis_1_7a_without_a_confirmed_record_no_match_is_given() {
     let refused = refusal(&harness, &json!({"text": "energy"}));
     assert_eq!(refused.0, "ACC_AUD_UNAVAILABLE");
 }
+
+#[test]
+fn ops_7_a_search_takes_no_thread_that_serves_other_requests() {
+    let harness = Harness::new();
+    search(&harness, &json!({"text": "energy"})).unwrap();
+    let threads = harness.discover.catalogs.searched_on.lock().unwrap();
+    // The runtime of the test serves every request on the thread of the test.
+    assert_eq!(threads.len(), 1);
+    assert_ne!(threads[0], std::thread::current().id());
+}
