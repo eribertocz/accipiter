@@ -482,6 +482,7 @@ pub struct Data {
     pub sessions: Arc<TestSessions>,
     pub reads: Arc<Reads>,
     pub history: Arc<super::history::TestHistory>,
+    pub discover: Arc<super::TestDiscover>,
 }
 
 /// The one dependency of readiness of the test door; a test can make it unavailable (API-9.2).
@@ -525,10 +526,12 @@ impl Data {
             sessions: Arc::new(TestSessions::default()),
             reads: reads.clone(),
             history: Arc::new(super::history::TestHistory::default()),
+            discover: Arc::new(super::TestDiscover::default()),
         };
         let publication = PublicationState::Adopted(publication());
         let components = DataComponents {
             clock,
+            discover: data.discover.components(),
             limits: Arc::new(OpenLimits),
             models: data.models.clone(),
             registry: data.registry.clone(),

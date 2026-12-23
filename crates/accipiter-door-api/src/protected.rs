@@ -9,8 +9,8 @@ use accipiter_contracts::common::Door as DoorName;
 use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_contracts::failure::AccipiterError;
 use accipiter_core::{
-    AdminReceived, AuthenticationFailure, Identity, PresentedToken, QueryPath, Received, RequestId,
-    RequestPath, Scope, SessionReceived,
+    AdminReceived, AuthenticationFailure, DiscoverReceived, Identity, PresentedToken, QueryPath,
+    Received, RequestId, RequestPath, SessionReceived,
 };
 use axum::http::header::ALLOW;
 use axum::http::{HeaderMap, HeaderValue};
@@ -72,11 +72,12 @@ impl<'a> RequestBody<'a> {
 /// How a request is authenticated: a query through the data request path, which records every
 /// rejection in the audit log (REC-11.1, AUD-2.2); a session function and an administration
 /// function through the core as well, which records it as `request` (AUD-2.5) or `admin`
-/// (AUD-2.2); any other function through the first stages.
+/// (AUD-2.2), and so is a discover function, recorded as `request` too (DIS-1.7a); any other function through the first stages.
 enum Caller<'a> {
     Query(&'a Arc<QueryPath>, Received),
     Session(&'a Arc<QueryPath>, SessionReceived),
     Admin(&'a Arc<QueryPath>, AdminReceived),
+    Discover(&'a Arc<QueryPath>, DiscoverReceived),
     Other(&'a RequestPath),
 }
 
@@ -100,6 +101,13 @@ impl<'a> Caller<'a> {
                 door.query,
                 crate::admin_models::received(route, path, request_id),
             ),
+            (Some(function), Some(route)) if function.is_discover() => {
+                let called = crate::discover::core_function(function, route);
+                let received = door
+                    .query
+                    .received_discover(request_id, DoorName::Api, called);
+                Self::Discover(door.query, received)
+            }
             _ => Self::Other(door.path),
         }
     }
@@ -116,6 +124,9 @@ impl<'a> Caller<'a> {
                 query.identify_session(received, origin, presented).await
             }
             Self::Admin(query, received) => query.identify_admin(received, origin, presented).await,
+            Self::Discover(query, received) => {
+                query.identify_discover(received, origin, presented).await
+            }
             Self::Other(path) => path.authenticate(&request_id, origin, presented).await,
         }
     }
@@ -148,6 +159,13 @@ impl<'a> Caller<'a> {
                     .record_admin_rejected(received, Some(identity), code)
                     .await;
             }
+            Self::Discover(query, received) => {
+                if let Ok(document) = AccipiterError::new(code, request_id).document() {
+                    query
+                        .record_discover_rejected(received, Some(identity), &document)
+                        .await;
+                }
+            }
             Self::Other(_) => {}
         }
         problem_of(code, request_id, Map::new())
@@ -172,10 +190,19 @@ impl<'a> Caller<'a> {
                 .require_admin_scopes(received, identity, route.scopes())
                 .await
                 .is_ok(),
-            Self::Other(path) => {
+            Self::Discover(query, received) => {
                 let any = ServedFunction::of(route).is_some_and(ServedFunction::accepts_any_scope);
-                let held = |scope: &Scope| identity.require_scope(*scope).is_ok();
-                (any && route.scopes().iter().any(held))
+                let scopes = route.scopes();
+                if any {
+                    let checked = query.require_discover_scopes(received, identity, scopes);
+                    checked.await.is_ok()
+                } else {
+                    let checked = query.require_every_discover_scope(received, identity, scopes);
+                    checked.await.is_ok()
+                }
+            }
+            Self::Other(path) => {
+                ServedFunction::of(route).is_some_and(|function| function.permits(route, identity))
                     || path
                         .require_scopes(&request_id, identity, route.scopes())
                         .is_ok()
@@ -281,6 +308,17 @@ async fn serve(
                 body: request.body,
             };
             crate::sessions::answer(&call).await
+        }
+        (Some(function), Caller::Discover(query, received)) => {
+            let call = crate::discover::DiscoverCall {
+                path: query,
+                received,
+                identity,
+                function,
+                headers: request.headers,
+                body: request.body,
+            };
+            crate::discover::answer(&call).await
         }
         (Some(function), Caller::Admin(query, received)) => {
             crate::admin_models::answer(query, received, identity, function, request.body).await

@@ -16,7 +16,7 @@ use axum::http::StatusCode;
 use common::*;
 
 /// The operations the door serves.
-const SERVED: [&str; 24] = [
+const SERVED: [&str; 28] = [
     "query",
     "openSession",
     "describeSession",
@@ -41,6 +41,10 @@ const SERVED: [&str; 24] = [
     "getFullReceipt",
     "getTechnicalReceipt",
     "compareReceipts",
+    "fieldValues",
+    "freshness",
+    "capabilities",
+    "explain",
 ];
 
 #[test]
@@ -83,7 +87,7 @@ fn api_2_11_every_later_route_answers_501_with_every_scope() {
     }
 }
 
-/// The version of RDM-2 that brings each function the door does not serve yet.
+/// The version of RDM-2 that brings each function after 0.6.0.
 const LATER: [(&str, &[&str]); 4] = [
     (
         "0.7.0",
@@ -188,14 +192,13 @@ fn api_2_11_a_route_with_no_scope_needs_only_a_valid_token() {
     let door = Harness::start(Mode::Direct);
     let none = bearer(NO_SCOPE_TOKEN);
     let reply = door.get("/v1/capabilities", &[("authorization", &none)]);
-    assert_eq!(reply.status, StatusCode::NOT_IMPLEMENTED);
-    assert_eq!(reply.problem()["operation"], "capabilities");
+    assert_eq!(reply.status, StatusCode::OK);
     let reply = door.get("/v1/capabilities", &[]);
     assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
 }
 
 #[test]
-fn api_2_11_a_later_function_without_scopes_skips_no_step() {
+fn api_2_11_a_function_without_scopes_skips_no_step() {
     let door = Harness::start(Mode::Direct);
     let reply = door.send(request("GET", "/v1/capabilities", &[], "x"));
     assert_eq!(reply.code(), "ACC_IDN_TOKEN_MISSING");
@@ -210,9 +213,7 @@ fn api_2_11_a_later_function_without_scopes_skips_no_step() {
     let reply = door.send(request("GET", "/v1/capabilities?x=1", &plain, ""));
     assert_eq!(reply.code(), "ACC_API_UNKNOWN_PARAMETER");
     let reply = door.send(request("GET", "/v1/capabilities", &plain, ""));
-    assert_eq!(reply.status, StatusCode::NOT_IMPLEMENTED);
-    assert_eq!(reply.problem()["operation"], "capabilities");
-    assert_eq!(reply.problem()["available_in"], "0.7.0");
+    assert_eq!(reply.status, StatusCode::OK);
 }
 
 #[test]

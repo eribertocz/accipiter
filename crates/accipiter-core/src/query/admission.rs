@@ -6,15 +6,16 @@
 
 use std::sync::Arc;
 
+use accipiter_contracts::RequestId;
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::common::ResultFormat;
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_contracts::documents::request::{Request, RequestForm};
 use accipiter_ports::{
     AdoptedPublication, AskedFilter, AuditEvent, CompileFailure, CompileRequest, CompiledPlan,
-    ConcurrencySlot, ExecutionLimits, Executor, Form, Identity, LimitedUser, RecordPosition,
-    RequestContext, RequestOutcome, RequestStart, ResultFingerprinter, SealedContent,
-    SecurityContext,
+    ConcurrencySlot, ExecutionLimits, Executor, Form, Identity, LimitedUser, PlanFacts,
+    RecordPosition, RequestContext, RequestOutcome, RequestStart, ResultFingerprinter,
+    SealedContent, SecurityContext,
 };
 
 use super::pinning::{Pin, pin};
@@ -248,12 +249,7 @@ impl Asker<'_> {
             .await?;
         let (plan, filters) = compile(components, received, identity, request, &pinned)?;
         let facts = &plan.facts;
-        let executor = components
-            .executors
-            .iter()
-            .find(|executor| executor.serves(&facts.dialect, &facts.data_source))
-            .cloned()
-            .ok_or_else(|| failures::code(ErrorCode::RecNoExecutor, request_id))?;
+        let executor = executor_of(components, facts, request_id)?;
         let fingerprinter = components
             .receipts
             .fingerprinter(&facts.result_schema)
@@ -287,6 +283,20 @@ impl Asker<'_> {
         };
         Ok((admitted, fingerprinter))
     }
+}
+
+/// The executor of the dialect and the data source of the plan.
+fn executor_of(
+    components: &DataComponents,
+    facts: &PlanFacts,
+    request_id: RequestId,
+) -> Result<Arc<dyn Executor>, Refusal> {
+    components
+        .executors
+        .iter()
+        .find(|executor| executor.serves(&facts.dialect, &facts.data_source))
+        .cloned()
+        .ok_or_else(|| failures::code(ErrorCode::RecNoExecutor, request_id).into())
 }
 
 /// Stage 5: the question goes to the compiler unchanged, with what stage 4 pinned (REC-6.1);
