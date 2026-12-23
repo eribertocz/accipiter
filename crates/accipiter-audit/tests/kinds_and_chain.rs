@@ -12,11 +12,12 @@ use accipiter_audit::{
     AdminAction, AuditEvent, GroupCommit, RecordedIdentity, RequestEnd, SessionEnd, Status,
 };
 use accipiter_contracts::documents::audit_record::Purpose;
+use accipiter_ports::AlarmChange;
 use common::{
     block_on, check_chain, context, group_records, identity, log_over, new_log, recomputed_hash,
     request_id, sealed_start, shutdown, start,
 };
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 fn admin() -> AuditEvent {
     AuditEvent::AdminStart(AdminAction {
@@ -53,6 +54,23 @@ fn aud_2_1_request_admin_and_system_events_are_recorded_with_their_kind() {
     assert_eq!(kinds, ["system", "request", "admin", "system"]);
     assert_eq!(records[0]["asked"]["action"], "startup");
     assert_eq!(records[3]["asked"]["action"], "shutdown");
+}
+
+#[test]
+fn ops_5_7_an_alarm_that_opens_and_closes_leaves_two_system_records_without_detail() {
+    let (store, log) = new_log();
+    for change in [AlarmChange::Opened, AlarmChange::Closed] {
+        let alarm_type = "value_search_field_excluded";
+        block_on(log.record(&AuditEvent::Alarm { alarm_type, change })).unwrap();
+    }
+    let records = check_chain(&store, &log);
+    for (record, state) in records[1..].iter().zip(["open", "closed"]) {
+        assert_eq!(record["kind"], "system");
+        let asked = json!({"action": "alarm", "target": "value_search_field_excluded"});
+        assert_eq!(record["asked"], asked);
+        assert_eq!(record["outcome"], json!({"status": "ok", "alarm": state}));
+    }
+    assert_eq!(records.len(), 3);
 }
 
 #[test]

@@ -59,12 +59,14 @@ pub enum AuditEvent {
     Security(SecurityRecord),
     /// A read of the audit log, recorded before it is delivered (AUD-2.4).
     AuditRead(AuditRead),
-    /// The `system` record of an alarm that opens and has no closing condition (OPS-5.7):
-    /// `asked.action = "alarm"`, `asked.target` the type of the closed list of ADM-6.3, and
-    /// `outcome = {"status": "ok", "alarm": "open"}`, with no detail.
+    /// The `system` record of an alarm that opens or closes (OPS-5.7): `asked.action = "alarm"`,
+    /// `asked.target` the type of the closed list of ADM-6.3, and
+    /// `outcome = {"status": "ok", "alarm": "open"}` or `"closed"`, with no detail.
     Alarm {
         /// The alarm type, for example `regeneration_mismatch` (RCP-5.2).
         alarm_type: &'static str,
+        /// Whether it opens or closes. An alarm without a closing condition never closes.
+        change: AlarmChange,
     },
     /// The `system` record of an expiry (AUD-9.5, AUD-9.9): `asked.action = "audit_expired"`.
     AuditExpired {
@@ -77,6 +79,15 @@ pub enum AuditEvent {
         /// `asked.changes`.
         changes: Vec<IssuerChange>,
     },
+}
+
+/// What happens to an alarm (OPS-5.7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AlarmChange {
+    /// `open`: it is counted on `accipiter_alarms_total` too.
+    Opened,
+    /// `closed`.
+    Closed,
 }
 
 /// The function that read the audit log: `asked.action` of its `audit_read` record (AUD-2.4).

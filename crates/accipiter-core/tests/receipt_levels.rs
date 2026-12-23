@@ -237,7 +237,7 @@ fn rcp_5_2_a_plan_that_does_not_match_with_the_same_compiler_fails_with_an_alarm
         .events()
         .iter()
         .filter_map(|event| match event {
-            AuditEvent::Alarm { alarm_type } => Some(*alarm_type),
+            AuditEvent::Alarm { alarm_type, .. } => Some(*alarm_type),
             _ => None,
         })
         .collect();
@@ -353,7 +353,7 @@ fn alarms(harness: &Harness) -> Vec<&'static str> {
         .events()
         .iter()
         .filter_map(|event| match event {
-            AuditEvent::Alarm { alarm_type } => Some(*alarm_type),
+            AuditEvent::Alarm { alarm_type, .. } => Some(*alarm_type),
             _ => None,
         })
         .collect()
