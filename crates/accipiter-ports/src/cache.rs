@@ -9,6 +9,7 @@
 mod administration;
 mod gathering;
 mod key;
+mod monitor;
 mod result;
 mod withdrawal;
 
@@ -21,6 +22,7 @@ pub use administration::{
 };
 pub use gathering::ResultGathering;
 pub use key::{CachePartition, DataVersion, DataVersions, ReadVersions, ResultKey};
+pub use monitor::CacheMonitor;
 pub use result::{CachedResult, GatheredBatch, MemoryHold, ResultFacts};
 pub use withdrawal::{
     CatalogUnread, IntroducedVersions, PublicationVersions, Withdrawal, WithdrawalWatch,

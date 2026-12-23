@@ -71,10 +71,10 @@ pub use audit::{
     Verification, parse_instant,
 };
 pub use cache::{
-    CacheAdministration, CacheMark, CachePartition, CacheUsage, CachedResult, CatalogUnread,
-    DataVersion, DataVersions, GatheredBatch, IntroducedVersions, MemoryHold, MemoryUsage,
-    PublicationVersions, PurgeFailure, PurgeRange, Purged, ReadVersions, ResultCache, ResultFacts,
-    ResultGathering, ResultKey, Withdrawal, WithdrawalWatch,
+    CacheAdministration, CacheMark, CacheMonitor, CachePartition, CacheUsage, CachedResult,
+    CatalogUnread, DataVersion, DataVersions, GatheredBatch, IntroducedVersions, MemoryHold,
+    MemoryUsage, PublicationVersions, PurgeFailure, PurgeRange, Purged, ReadVersions, ResultCache,
+    ResultFacts, ResultGathering, ResultKey, Withdrawal, WithdrawalWatch,
 };
 pub use cancellation::Cancellation;
 pub use catalog::{
@@ -138,6 +138,7 @@ pub use session::{
     TimeZonesUnavailable,
 };
 pub use storage::{
-    ConditionalWrite, DurableExpiryStore, ObjectEntry, ObjectForm, ObjectKey, ObjectStore,
-    ReadOnlyStore, StoreError, StoredObject, Version, WorkStore,
+    ConditionalWrite, DatedEntry, DurableExpiryStore, ObjectContent, ObjectEntry, ObjectForm,
+    ObjectKey, ObjectStore, OpenedObject, ReadOnlyStore, SharedStore, StoreError, StoreRoom,
+    StoredObject, Version, WorkStore,
 };

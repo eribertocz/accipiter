@@ -2,7 +2,10 @@
 
 #![allow(dead_code, reason = "each test file uses a part of the helpers")]
 
+pub mod events;
 pub mod replicas;
+pub mod shared;
+pub mod store;
 
 use std::sync::Arc;
 

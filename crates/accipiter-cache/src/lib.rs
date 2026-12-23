@@ -1,5 +1,5 @@
-//! The result cache of a replica (CCH): the entries, their list of versions and the memory tier,
-//! behind the interface [`ResultCache`] of `accipiter-ports`.
+//! The result cache of a replica (CCH): the entries, their list of versions, the memory tier and
+//! the tier the replicas share, behind the interface [`ResultCache`] of `accipiter-ports`.
 //!
 //! An entry is the Arrow IPC stream of a result with what CCH-2.4 lists, under the key Menura
 //! gives and in the partition of its engine. One counter of bytes holds everything that takes
@@ -36,9 +36,10 @@ mod marks;
 mod memory;
 mod metrics;
 mod rules;
+mod shared;
 mod together;
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use accipiter_ports::{
@@ -46,12 +47,14 @@ use accipiter_ports::{
     ReadVersions, ResultCache, ResultGathering, ResultKey,
 };
 
-use gathering::{Gathering, Purpose};
+use gathering::{Gathering, Purpose, Storing};
 use memory::Memory;
+use metrics::Tier;
 use rules::Rules;
 
 pub use keeper::{CacheKeeper, NoPublications};
 pub use marks::mark_form;
+pub use shared::{CacheKey, SharedParts, SharedSettings, SharedTier, TierCount};
 
 /// The maximum per entry, and per shared result without a cache, 64 MiB **[Default]** (CCH-2.3,
 /// REC-9.1b).
@@ -73,6 +76,7 @@ pub struct CacheSizes {
 /// The cache of one replica.
 pub struct ReplicaCache {
     memory: Arc<Memory>,
+    shared: OnceLock<Arc<SharedTier>>,
     max_entry: ByteSize,
     on: bool,
 }
@@ -97,6 +101,31 @@ impl ReplicaCache {
         Self::with_rules(sizes, Rules::told_every(interval), clock)
     }
 
+    /// As [`Self::new`], with the shared tier of `settings` over `parts` (CCH-3.2). It is read and
+    /// written only from a Tokio runtime with time, and keeps its size only while
+    /// [`SharedTier::keep_size`] runs.
+    #[must_use]
+    pub fn with_shared(sizes: CacheSizes, settings: SharedSettings, parts: SharedParts) -> Self {
+        let cache = Self::new(sizes, Arc::clone(&parts.clock));
+        cache.share(settings, parts);
+        cache
+    }
+
+    /// Gives this cache the shared tier of `settings` over `parts`, unless it has one already; the
+    /// one it has.
+    pub fn share(&self, settings: SharedSettings, parts: SharedParts) -> &Arc<SharedTier> {
+        self.shared.get_or_init(|| {
+            let memory = Arc::clone(&self.memory);
+            Arc::new(SharedTier::new(memory, self.max_entry, settings, parts))
+        })
+    }
+
+    /// The shared tier, if there is one.
+    #[must_use]
+    pub fn shared(&self) -> Option<&Arc<SharedTier>> {
+        self.shared.get()
+    }
+
     /// No cache: nothing is looked up nor stored, and results are gathered only for the requests
     /// that share an execution (CCH-1.7, REC-9.1b).
     #[must_use]
@@ -115,6 +144,7 @@ impl ReplicaCache {
         } = sizes.unwrap_or(sharing);
         Self {
             memory: Arc::new(Memory::new(max_memory, clock, rules)),
+            shared: OnceLock::new(),
             max_entry,
             on: sizes.is_some(),
         }
@@ -152,9 +182,12 @@ impl ResultCache for ReplicaCache {
     fn find<'a>(&'a self, key: &'a ResultKey) -> PortFuture<'a, Option<Arc<CachedResult>>> {
         let found = self.held(key);
         if self.on {
-            metrics::lookup(found.is_some());
+            metrics::lookup(Tier::Memory, found.is_some());
         }
-        Box::pin(std::future::ready(found))
+        match self.shared() {
+            Some(shared) if found.is_none() => Box::pin(shared.find(key, self.mark().number)),
+            _ => Box::pin(std::future::ready(found)),
+        }
     }
 
     fn held(&self, key: &ResultKey) -> Option<Arc<CachedResult>> {
@@ -163,7 +196,11 @@ impl ResultCache for ReplicaCache {
 
     fn gather(&self, key: &ResultKey, versions: Option<DataVersions>) -> Box<dyn ResultGathering> {
         let purpose = match versions.filter(|_| self.on) {
-            Some(versions) => Purpose::Store(versions, self.memory.mark().number),
+            Some(versions) => Purpose::Store(Storing {
+                versions,
+                mark: self.memory.mark().number,
+                shared: self.shared().cloned(),
+            }),
             None => Purpose::Share,
         };
         Box::new(Gathering::begin(

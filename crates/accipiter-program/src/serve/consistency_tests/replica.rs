@@ -30,7 +30,7 @@ use accipiter_storage::requests::DurableRequestStatuses;
 use accipiter_storage::secrets::SecretReader;
 use serde_json::Value;
 
-use super::super::cache::KeptCache;
+use super::super::cache::{CacheParts, KeptCache, shared_key};
 use super::super::components;
 use super::super::data::{DataInputs, readiness, receipts, second_approver, started_audit};
 use super::super::installation::{DiscoverInputs, discovered};
@@ -144,16 +144,17 @@ impl Adoption {
     }
 
     /// The components of the data request path over `inputs`, in the order of
-    /// `data_components` after the first adoption.
+    /// `data_components` after the first adoption, and what the cache in front of them works with.
     async fn data(
         &self,
         inputs: DataInputs<'_>,
         catalog: &'static Catalog,
         clock: &Arc<dyn Clock>,
-    ) -> DataComponents {
+    ) -> (DataComponents, CacheParts) {
         let durable = inputs.places.durable();
         let (receipts, mut keys) = receipts(&inputs).unwrap();
         let owner_key = owner_digest_key(inputs.secrets, inputs.startup, &mut keys).unwrap();
+        let cache_key = shared_key(&inputs.cache, inputs.secrets, &mut keys).unwrap();
         let time_zones = time_zones(&inputs, clock).await;
         let (executor, workers) = executors(&inputs, clock).unwrap();
         let audit = Arc::clone(&self.audit);
@@ -176,8 +177,7 @@ impl Adoption {
         let (lane, startup) = (inputs.limits, inputs.startup);
         let (audit_reader, regeneration) = self.reading(&inputs, catalog);
         let (compiler, discover) = discovered(&inputs, &self.registry);
-        let sessions = session_service(inputs.sessions, sources).await.unwrap();
-        DataComponents {
+        let components = DataComponents {
             clock: Arc::clone(clock),
             limits: Arc::new(Limits::new(lane, Arc::clone(clock))),
             models: Arc::clone(&self.registry) as Arc<dyn ActiveModels>,
@@ -192,11 +192,13 @@ impl Adoption {
             regeneration,
             kept_receipts: Arc::new(DurableReceipts::new(durable, owner_key.clone())),
             statuses: Arc::new(DurableRequestStatuses::new(durable, owner_key)),
-            sessions,
+            sessions: session_service(inputs.sessions, sources).await.unwrap(),
             business_time_zone: startup.business_time_zone.clone(),
             audit_retention_days: startup.audit_retention_days,
             readiness,
-        }
+        };
+        let parts = CacheParts::new(&components, inputs.places.work(), cache_key);
+        (components, parts)
     }
 }
 
@@ -249,13 +251,13 @@ impl Replica {
             discover: DiscoverInputs::new(discover, vec![Door::Api]),
             cache,
         };
-        let data = adoption.data(inputs, catalog, &injected).await;
+        let (data, parts) = adoption.data(inputs, catalog, &injected).await;
         let first_stages = Arc::new(RequestPath::new(components(identity, &secrets).unwrap()));
         Self {
             clock,
             interval: mergus.poll_interval,
             adopter: adoption.adopter,
-            path: adoption.cache.serve(QueryPath::new(first_stages, data)),
+            path: (adoption.cache).serve(QueryPath::new(first_stages, data), parts),
             places,
             audit: adoption.audit,
         }

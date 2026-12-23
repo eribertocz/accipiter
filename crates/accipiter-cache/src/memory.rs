@@ -17,7 +17,7 @@ use accipiter_ports::{
 
 use crate::budget::{Budget, Reservation};
 use crate::entries::{Entry, State};
-use crate::metrics::{self, Evicted};
+use crate::metrics::{self, Evicted, Tier};
 use crate::rules::{Covered, Rules, any_of};
 
 /// The entries whose memory is given back at most while the lock is held once.
@@ -91,7 +91,7 @@ impl Memory {
             }
             (state.groups.entries(), known.err().unwrap_or(0))
         };
-        metrics::evicted(Evicted::Purge, removed);
+        metrics::evicted(Tier::Memory, Evicted::Purge, removed);
         self.observe(entries);
     }
 
@@ -231,8 +231,8 @@ impl Memory {
             (reservation, state.groups.entries())
         };
         if space + version > 0 {
-            metrics::evicted(Evicted::Space, space);
-            metrics::evicted(Evicted::Version, version);
+            metrics::evicted(Tier::Memory, Evicted::Space, space);
+            metrics::evicted(Tier::Memory, Evicted::Version, version);
             self.observe(entries);
         }
         reservation
@@ -241,13 +241,14 @@ impl Memory {
     /// Counts the `removed` entries that left for `reason`, if any.
     fn observe_removed(&self, reason: Evicted, removed: u64) {
         if removed > 0 {
-            metrics::evicted(reason, removed);
+            metrics::evicted(Tier::Memory, reason, removed);
             self.observe(self.entries());
         }
     }
 
     fn observe(&self, entries: usize) {
-        metrics::size(u64::try_from(entries).unwrap_or(u64::MAX), self.bytes());
+        let entries = u64::try_from(entries).unwrap_or(u64::MAX);
+        metrics::size(Tier::Memory, entries, self.bytes());
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
