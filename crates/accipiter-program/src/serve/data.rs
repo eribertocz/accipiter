@@ -12,7 +12,7 @@
 //! does the expiry of the audit log (AUD-9.7); the reader of the audit log reads the durable and
 //! seals places (AUD-8).
 
-mod receipt_key;
+pub(super) mod receipt_key;
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -53,8 +53,9 @@ use super::stop::Serving;
 use super::time_zones::ReadOnceTimeZones;
 use super::{ServeFailure, tls};
 use crate::configuration::StartupSettings;
+use crate::process_log::{LineLevel, ProcessLog};
 use crate::telemetry::metrics::SealingMetrics;
-pub(super) use receipt_key::receipts;
+pub(super) use receipt_key::{ReplicaReceipts, receipts};
 
 /// The sealer of the audit log of the replica, over the seals place (AUD-7.3).
 pub type ReplicaSealer = Sealer<&'static Place, ReplicaClock, SystemWait, &'static Place>;
@@ -68,6 +69,8 @@ pub struct DataPath {
     pub workers: Option<Arc<PoolExecutor>>,
     /// The sealer of the audit log.
     pub sealer: Arc<ReplicaSealer>,
+    /// The receipt component, whose key is recorded before the door listens (RCP-4.3).
+    pub receipts: Arc<ReplicaReceipts>,
 }
 
 /// What the data request path is built from.
@@ -168,7 +171,7 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
         publication: Arc::clone(&inputs.publications) as Arc<dyn CurrentPublication>,
         compiler: Arc::new(SemanticCompiler::new()),
         executors: offered(executor.as_ref()),
-        receipts,
+        receipts: Arc::clone(&receipts) as Arc<dyn ReceiptIssuer>,
         kept_receipts: Arc::new(DurableReceipts::new(durable, owner_key.clone())),
         statuses: Arc::new(DurableRequestStatuses::new(durable, owner_key)),
         sessions,
@@ -183,6 +186,7 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
         components,
         workers: executor,
         sealer,
+        receipts,
     })
 }
 
@@ -235,12 +239,15 @@ pub(super) async fn start_door(
     first_stages: Arc<RequestPath>,
     inputs: DataInputs<'_>,
 ) -> Result<Serving, ServeFailure> {
+    let log = ProcessLog::new(inputs.clock.shared());
     let DataPath {
         components,
         workers,
         sealer,
+        receipts,
     } = data_components(inputs).await?;
     let path = Arc::new(QueryPath::new(first_stages, components));
+    receipt_key::record(&receipts, |line| log.error_stream(LineLevel::Warn, line)).await;
     let door = start(door, Arc::clone(&path))
         .await
         .map_err(|error| match error {
@@ -292,7 +299,7 @@ async fn audit_tasks(
 /// The receipt component, the keys read so far, the sealer of the audit log and the owner digest
 /// key.
 type Signers = (
-    Arc<dyn ReceiptIssuer>,
+    Arc<ReplicaReceipts>,
     ReadKeys,
     Arc<ReplicaSealer>,
     OwnerDigestKey,
@@ -314,7 +321,7 @@ async fn signers(
     inputs: &DataInputs<'_>,
     audit: &Arc<AuditLog<&'static Place, ReplicaClock>>,
 ) -> Result<Signers, ServeFailure> {
-    let (receipts, mut keys) = receipts(inputs).await?;
+    let (receipts, mut keys) = receipts(inputs)?;
     record_revocations(inputs.places.durable(), &inputs.startup.revocations)
         .await
         .map_err(|error| ServeFailure::Storage(StorageCode::Client(error.code())))?;

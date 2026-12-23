@@ -3,27 +3,32 @@
 
 use std::sync::Arc;
 
-use accipiter_core::interfaces::ReceiptIssuer;
+use accipiter_contracts::codes::ErrorCode;
 use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner};
 
+use accipiter_storage::places::Place;
+
 use super::super::ServeFailure;
+use super::super::clock::ReplicaClock;
 use super::super::keys::{RECEIPT_SIGNING_KEY, ReadKeys};
 use super::super::secrets::failure;
 use super::DataInputs;
 
+/// The receipt component of a replica.
+pub(in crate::serve) type ReplicaReceipts = ReceiptComponent<&'static Place, ReplicaClock>;
+
 /// The receipt component, with the receipt signing key read from the secrets directory. It states
 /// the publication each request pinned, and still publishes the receipt keys without an adopted
-/// publication (RCP-4.3). The key is recorded in the durable place here, before the door listens; a
-/// place that cannot be written does not stop the start, and the first receipt records the key
-/// (RCP-4.3, RCP-4.7). The keys read so far are returned with it, so that the keys read
+/// publication (RCP-4.3). The instant at which the key is read is kept here, and [`record`] writes
+/// it once every check of the start has passed. The keys read so far are returned with it, so that the keys read
 /// later are compared with it (OPS-4.3a).
 ///
 /// # Errors
 ///
 /// [`ServeFailure`] when the key cannot be read.
-pub(in crate::serve) async fn receipts(
+pub(in crate::serve) fn receipts(
     inputs: &DataInputs<'_>,
-) -> Result<(Arc<dyn ReceiptIssuer>, ReadKeys), ServeFailure> {
+) -> Result<(Arc<ReplicaReceipts>, ReadKeys), ServeFailure> {
     let mut keys = ReadKeys::default();
     let signing_key = inputs
         .secrets
@@ -34,6 +39,19 @@ pub(in crate::serve) async fn receipts(
         ReceiptKey::from_pkcs8(signing_key.pkcs8()).map_err(|_| ServeFailure::SecretInvalid)?;
     drop(signing_key);
     let signer = ReceiptSigner::new(key, inputs.places.durable(), inputs.clock.clone());
-    let _ = signer.record_key().await;
     Ok((Arc::new(ReceiptComponent::new(signer)), keys))
+}
+
+/// Records the key of `receipts` in the durable place, with the instant at which it was read
+/// (RCP-4.3). It is called after every check that can refuse the start, so that a key given to
+/// this use by mistake never enters the history, which nothing rewrites (OPS-4.3a). A place that
+/// cannot be written does not stop the start: `warn` gets the line of the technical log, which
+/// names no key, and the first receipt records it (RCP-4.7).
+pub(in crate::serve) async fn record(receipts: &ReplicaReceipts, warn: impl FnOnce(&str)) {
+    if receipts.record_key().await.is_err() {
+        warn(&format!(
+            "{}: the receipt key could not be recorded at start-up; the first receipt records it",
+            ErrorCode::RcpSigningUnavailable.text()
+        ));
+    }
 }

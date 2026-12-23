@@ -187,18 +187,25 @@ pub(super) struct Replica {
 }
 
 impl Replica {
-    /// Starts `serve` with `configuration` over `publications`.
+    /// Starts `serve`, whose clock is `clock`, with `configuration` over `publications`.
     pub(super) fn start(
         configuration: Configuration,
         publications: Arc<Publications>,
         worker: PathBuf,
     ) -> Self {
-        Self::start_adopting(configuration, publications, None, worker)
+        Self::start_adopting(
+            ReplicaClock::system(),
+            configuration,
+            publications,
+            None,
+            worker,
+        )
     }
 
     /// Starts `serve` with `configuration` over `publications`, adopting from `adoption` when
     /// there is one (SES-6.2).
     pub(super) fn start_adopting(
+        clock: ReplicaClock,
         configuration: Configuration,
         publications: Arc<Publications>,
         adoption: Option<super::super::publication::AdoptionSource>,
@@ -214,9 +221,10 @@ impl Replica {
                 .build()
                 .unwrap();
             runtime.block_on(async move {
-                let serving = start_serving(configuration, publications, adoption, worker)
-                    .await
-                    .unwrap();
+                let serving =
+                    start_serving_at(clock, configuration, publications, adoption, worker)
+                        .await
+                        .unwrap();
                 sender
                     .send(serving.door.as_ref().unwrap().local_address().unwrap())
                     .unwrap();

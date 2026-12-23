@@ -2,9 +2,12 @@
 //! receipt of a new key verifies, also when the durable place could not be written at start-up.
 
 use accipiter_ports::KeyStanding;
-use accipiter_receipt::{CompactReceipt, PublishedKeys, verify_receipt};
+use accipiter_receipt::{
+    CompactReceipt, PublishedKeys, ReceiptComponent, ReceiptKey, ReceiptSigner, verify_receipt,
+};
 
 use super::*;
+use crate::serve::data::receipt_key::record;
 
 /// What Verify finds of `receipt` against the keys the replica at `address` publishes.
 fn standing(address: SocketAddr, receipt: &str) -> KeyStanding {
@@ -53,4 +56,35 @@ fn rcp_4_3_a_replica_that_cannot_write_the_history_starts_and_its_first_receipt_
     let (_, receipt) = arrow_query(replica.address, &token);
     assert_eq!(standing(replica.address, &receipt), KeyStanding::InForce);
     replica.stop();
+}
+
+#[test]
+fn rcp_4_3_a_key_that_cannot_be_recorded_at_start_up_leaves_one_line_without_the_key() {
+    let configuration = configuration("history-line", DEVELOPMENT);
+    let history = history(&configuration);
+    let secrets = SecretReader::declared(configuration.secrets_directory.as_deref()).unwrap();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let lines = runtime.block_on(async {
+        let clock = ReplicaClock::system();
+        let places = data::open_places(&configuration.startup, &secrets, &clock);
+        let key = ReceiptKey::from_pkcs8(&crate::serve::tests::receipt_key_der()).unwrap();
+        let signer = ReceiptSigner::new(key, places.await.unwrap().durable(), clock);
+        let kid = signer.kid().to_owned();
+        let receipts = ReceiptComponent::new(signer);
+        let mut lines = Vec::new();
+        std::fs::write(&history, b"").unwrap();
+        record(&receipts, |line| lines.push(line.to_owned())).await;
+        std::fs::remove_file(&history).unwrap();
+        record(&receipts, |line| lines.push(line.to_owned())).await;
+        assert!(history.join(format!("{kid}.json")).is_file());
+        assert!(!lines.concat().contains(&kid));
+        lines
+    });
+    assert_eq!(
+        lines,
+        [
+            "ACC_RCP_SIGNING_UNAVAILABLE: the receipt key could not be recorded at start-up; the \
+          first receipt records it"
+        ]
+    );
 }

@@ -25,6 +25,12 @@ impl ReplicaClock {
         Self(Arc::new(SystemClock::new()))
     }
 
+    /// The clock `clock`, for a test.
+    #[cfg(test)]
+    pub fn of(clock: Arc<dyn Clock>) -> Self {
+        Self(clock)
+    }
+
     /// The same clock, shared.
     pub fn shared(&self) -> Arc<dyn Clock> {
         Arc::clone(&self.0)

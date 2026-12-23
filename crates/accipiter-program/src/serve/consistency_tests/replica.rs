@@ -146,7 +146,7 @@ impl Adoption {
         clock: &Arc<dyn Clock>,
     ) -> DataComponents {
         let durable = inputs.places.durable();
-        let (receipts, mut keys) = receipts(&inputs).await.unwrap();
+        let (receipts, mut keys) = receipts(&inputs).unwrap();
         let owner_key = owner_digest_key(inputs.secrets, inputs.startup, &mut keys).unwrap();
         let time_zones = time_zones(&inputs, clock).await;
         let (executor, workers) = executors(&inputs, clock).unwrap();
