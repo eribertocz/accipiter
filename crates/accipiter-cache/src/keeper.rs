@@ -6,7 +6,6 @@
 //! step, and applying it twice changes nothing.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use accipiter_ports::{
@@ -16,16 +15,14 @@ use accipiter_ports::{
 };
 
 use crate::ReplicaCache;
+use crate::mark_reader::MarkReader;
 use crate::marks::{MarkStore, MarksUnread};
 use crate::rules::Covered;
-use crate::together::together;
+use crate::source::Source;
 
 /// The marks after the last of range `all` that make the next purge one of range `all`
 /// **[Default]** (CCH-7.4a).
 const MOST_MARKS: u64 = 1_000;
-
-/// The marks read at the same time when a replica starts.
-const READ_TOGETHER: u64 = 16;
 
 /// The numbers a purge tries: each one lost was taken by the purge of another.
 const MOST_ATTEMPTS: usize = 100;
@@ -33,35 +30,11 @@ const MOST_ATTEMPTS: usize = 100;
 /// The cache of a replica with what tells it of purges and withdrawals.
 pub struct CacheKeeper<S> {
     cache: Arc<ReplicaCache>,
-    marks: MarkStore<S>,
+    marks: Arc<MarkReader<S>>,
     publications: Arc<dyn PublicationVersions>,
     interval: Duration,
     clock: Arc<dyn Clock>,
     withdrawals: Source,
-    purges: Source,
-}
-
-/// One of the two things a replica reads, whose failure is logged once, not at each read.
-struct Source {
-    reason: &'static str,
-    failing: AtomicBool,
-}
-
-impl Source {
-    const fn new(reason: &'static str) -> Self {
-        Self {
-            reason,
-            failing: AtomicBool::new(false),
-        }
-    }
-
-    fn ended<T, E>(&self, read: &Result<T, E>) {
-        let failed = read.is_err();
-        if self.failing.swap(failed, Ordering::Relaxed) != failed {
-            let outcome = if failed { "unavailable" } else { "recovered" };
-            tracing::warn!(source = "cache", outcome, reason = self.reason);
-        }
-    }
 }
 
 impl<S: ObjectStore> CacheKeeper<S> {
@@ -74,14 +47,16 @@ impl<S: ObjectStore> CacheKeeper<S> {
         interval: Duration,
         clock: Arc<dyn Clock>,
     ) -> Self {
+        let memory = Arc::clone(&cache.memory);
+        let (named, time) = (Arc::clone(&publications), Arc::clone(&clock));
+        let marks = MarkReader::new(MarkStore(durable), memory, named, time);
         Self {
             cache,
-            marks: MarkStore(durable),
+            marks: Arc::new(marks),
             publications,
             interval,
             clock,
             withdrawals: Source::new("the withdrawn publications cannot be read"),
-            purges: Source::new("the marks of the purges cannot be read"),
         }
     }
 
@@ -107,82 +82,12 @@ impl<S: ObjectStore> CacheKeeper<S> {
         complete
     }
 
-    /// Reads the marks not known yet and applies them, in order.
-    async fn read_marks(&self) -> Result<(), MarksUnread> {
-        let began = self.clock.now_monotonic();
-        let (last, _) = self.cache.memory.marks();
-        let mut next = match last {
-            Some(last) => last,
-            None => self.read_first_marks().await?,
-        } + 1;
-        while let Some(covered) = self.read_mark(next).await? {
-            self.cache.memory.purge(next, covered);
-            next += 1;
-        }
-        self.cache.memory.marks_read(began);
-        Ok(())
-    }
-
-    /// Reads the marks once, from the last one back to the last of range `all` (CCH-7.4a), and
-    /// applies them together; the number of the last one.
-    async fn read_first_marks(&self) -> Result<u64, MarksUnread> {
-        let last = self.marks.last().await?;
-        let mut read = Vec::new();
-        let mut above = last;
-        while above > 0 && !read.iter().any(|(_, covered)| *covered == Covered::All) {
-            let first = above.saturating_sub(READ_TOGETHER) + 1;
-            let numbers = (first..=above).rev();
-            let marks = together(numbers.map(|number| async move {
-                let covered = self.read_mark(number).await?;
-                Ok((number, covered.ok_or(MarksUnread)?))
-            }));
-            for mark in marks.await {
-                read.push(mark?);
-            }
-            above = first - 1;
-        }
-        let all = read
-            .iter()
-            .position(|(_, covered)| *covered == Covered::All);
-        read.truncate(all.map_or(read.len(), |all| all + 1));
-        for (number, covered) in read.into_iter().rev() {
-            self.cache.memory.purge(number, covered);
-        }
-        Ok(last)
-    }
-
-    /// What the mark `number` covers, with the versions of its publication; `None` when there is
-    /// no such mark yet.
-    async fn read_mark(&self, number: u64) -> Result<Option<Covered>, MarksUnread> {
-        let Some(range) = self.marks.read(number).await? else {
-            return Ok(None);
-        };
-        match self.covered(range).await {
-            Ok(covered) => Ok(Some(covered)),
-            // The catalog no longer says what the publication introduced: it may be anything.
-            Err(PurgeFailure::ManifestUnknown) => Ok(Some(Covered::All)),
-            Err(PurgeFailure::Unavailable) => Err(MarksUnread),
-        }
-    }
-
-    async fn covered(&self, range: PurgeRange) -> Result<Covered, PurgeFailure> {
-        Ok(match range {
-            PurgeRange::All => Covered::All,
-            PurgeRange::Table(table) => Covered::Table(table),
-            PurgeRange::Publication(manifest_id) => {
-                let introduced = self.publications.introduced(&manifest_id).await;
-                let introduced = introduced.map_err(|_| PurgeFailure::Unavailable)?;
-                Covered::Versions(introduced.ok_or(PurgeFailure::ManifestUnknown)?)
-            }
-        })
-    }
-
     /// Writes the mark of `range` and applies it (CCH-7.4).
     async fn write_mark(&self, range: &PurgeRange) -> Result<Purged, PurgeFailure> {
-        let covered = self.covered(range.clone()).await?;
+        let covered = self.marks.covered(range.clone()).await?;
         let unavailable = |_: MarksUnread| PurgeFailure::Unavailable;
         for _ in 0..MOST_ATTEMPTS {
-            self.read_marks().await.map_err(unavailable)?;
+            self.marks.read_new().await.map_err(unavailable)?;
             let (last, counted) = self.cache.memory.marks();
             let mark = last.unwrap_or(0) + 1;
             let (range, covered) = if counted >= MOST_MARKS {
@@ -190,7 +95,11 @@ impl<S: ObjectStore> CacheKeeper<S> {
             } else {
                 (range.clone(), covered.clone())
             };
-            let written = self.marks.write(mark, self.clock.now_utc(), &range).await;
+            let written = self
+                .marks
+                .store
+                .write(mark, self.clock.now_utc(), &range)
+                .await;
             if written.map_err(unavailable)? {
                 let removed_here = self.cache.memory.purge(mark, covered);
                 return Ok(Purged {
@@ -212,7 +121,8 @@ impl<S: ObjectStore> WithdrawalWatch for CacheKeeper<S> {
             let mut applied = Vec::new();
             let read = self.read_withdrawals(&mut applied).await;
             self.withdrawals.ended(&read);
-            self.purges.ended(&self.read_marks().await);
+            // A failure was told: the cache stops by itself once what it knows is too old.
+            let _told = self.marks.read().await;
             for withdrawal in &applied {
                 tracing::info!(
                     code = "ACC_CCH_PUBLICATION_WITHDRAWN",
