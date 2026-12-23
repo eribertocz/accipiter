@@ -14,9 +14,9 @@ use accipiter_contracts::documents::catalog::{Catalog, CatalogContract, Describe
 use accipiter_contracts::{CatalogVersion, NonEmptyText};
 use accipiter_core::DiscoverComponents;
 use accipiter_ports::{
-    CatalogKey, CatalogPage, CatalogPageRequest, CatalogRefusal, Catalogs, CompilerDocument,
-    DescribeAnswer, DescribeFailure, DescribeRequest, DescribedModel, ModelDescriber,
-    ModelDescription, PortFuture, UserCatalog,
+    CatalogKey, CatalogOutcome, CatalogPage, CatalogPageRequest, CatalogRefusal, Catalogs,
+    CompilerDocument, DescribeAnswer, DescribeFailure, DescribeRequest, DescribedModel,
+    ModelDescriber, ModelDescription, PortFuture, UserCatalog,
 };
 use serde_json::Map;
 
@@ -182,28 +182,29 @@ pub struct TestCatalogs {
 }
 
 impl Catalogs for TestCatalogs {
-    fn kept(&self, key: &CatalogKey<'_>) -> Option<Arc<dyn UserCatalog>> {
-        let held = self.held.lock().unwrap();
-        held.get(key.version.as_str())
-            .cloned()
-            .map(|kept| kept as _)
-    }
-
-    fn keep(
-        &self,
-        key: &CatalogKey<'_>,
-        _description: &ModelDescription,
-    ) -> Option<Arc<dyn UserCatalog>> {
-        self.made.fetch_add(1, Ordering::SeqCst);
-        let version = key.version.as_str();
-        let catalog = Arc::new(TestCatalog {
-            model: text(version),
-            version: format!("acc-cat1:{version}").try_into().unwrap(),
-            lookups: Arc::clone(&self.lookups),
-        });
-        let mut held = self.held.lock().unwrap();
-        held.insert(version.to_owned(), Arc::clone(&catalog));
-        Some(catalog)
+    fn catalog<'a>(
+        &'a self,
+        key: CatalogKey<'a>,
+        describe: PortFuture<'a, Result<DescribeAnswer, DescribeFailure>>,
+    ) -> PortFuture<'a, CatalogOutcome> {
+        Box::pin(async move {
+            let version = key.version.as_str();
+            if let Some(kept) = self.held.lock().unwrap().get(version).cloned() {
+                return Ok(Some(kept as _));
+            }
+            if describe.await? == DescribeAnswer::Unreadable {
+                return Ok(None);
+            }
+            self.made.fetch_add(1, Ordering::SeqCst);
+            let catalog = Arc::new(TestCatalog {
+                model: text(version),
+                version: format!("acc-cat1:{version}").try_into().unwrap(),
+                lookups: Arc::clone(&self.lookups),
+            });
+            let mut held = self.held.lock().unwrap();
+            held.insert(version.to_owned(), Arc::clone(&catalog));
+            Ok(Some(catalog as _))
+        })
     }
 
     fn changes(

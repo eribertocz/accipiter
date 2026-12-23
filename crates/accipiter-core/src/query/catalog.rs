@@ -157,23 +157,27 @@ impl QueryPath {
         identity: &Identity,
         request_id: RequestId,
     ) -> Answered<Arc<dyn UserCatalog>> {
-        let catalogs = &self.components.discover.catalogs;
+        let model = pin.active()?;
+        let documents = pin.adopted()?.catalog();
         let key = CatalogKey {
-            version: pin.active()?.version(),
-            catalog: pin.adopted()?.catalog(),
+            version: model.version(),
+            catalog: documents,
             identity,
         };
-        if let Some(kept) = catalogs.kept(&key) {
-            return Ok(kept);
+        let request = DescribeRequest {
+            model: DescribedModel::Read(model),
+            catalog: documents,
+            identity,
+        };
+        let discover = &self.components.discover;
+        let describe = Box::pin(async move { discover.describer.describe(request).await });
+        match discover.catalogs.catalog(key, describe).await {
+            Ok(catalog) => catalog.ok_or_else(|| internal(request_id)),
+            Err(failure) => Err(described_failure(&failure, request_id)),
         }
-        let model = DescribedModel::Read(pin.active()?);
-        let description = self.described(model, pin, identity, request_id).await?;
-        catalogs
-            .keep(&key, &description)
-            .ok_or_else(|| internal(request_id))
     }
 
-    /// What `identity` may ask of the pinned `model`, which every function needs.
+    /// What `identity` may ask of the pinned `model`, which the news need.
     async fn described(
         &self,
         model: DescribedModel<'_>,

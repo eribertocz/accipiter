@@ -88,7 +88,11 @@ fn given_to(
         catalog: &catalog,
         identity,
     };
-    let catalog = components.catalogs.keep(&key, &description).unwrap();
+    let answer = DescribeAnswer::Described(description.clone());
+    let catalog = components
+        .catalogs
+        .catalog(key, Box::pin(async { Ok(answer) }));
+    let catalog = runtime.block_on(catalog).unwrap().unwrap();
     Given {
         description,
         catalog,
