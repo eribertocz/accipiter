@@ -358,5 +358,6 @@ impl Drop for Run {
 /// read at start-up, counts as stale (SES-7.3).
 pub(super) async fn read_pointer(replica: &Replica) {
     replica.clock.advance(replica.interval);
+    replica.purges.read_when_due().await;
     replica.adopter.read_when_due().await;
 }

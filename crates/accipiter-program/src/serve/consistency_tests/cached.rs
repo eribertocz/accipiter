@@ -4,7 +4,7 @@
 use accipiter_core::interfaces::PurgeRange;
 
 use super::local::run_on_p1;
-use super::observe::{cache_usage, purge};
+use super::observe::{cache_usage, purge, refused};
 use super::replica::Replica;
 use super::run::{Kind, Run};
 use super::{P1, P2, P3, one_at_a_time, runs_on_p1};
@@ -40,8 +40,11 @@ fn ses_6_8_a_withdrawn_publication_leaves_the_cache_with_the_read_of_the_pointer
     run.read_pointer(&replica);
     run.ask(&replica, None).assert_only(P2, "P2");
     assert_eq!(entries(&run, &replica), (2, Some(0)));
+    let ticket = run.open_session(&replica);
     run.withdraw(P2, P3);
     run.read_pointer(&replica);
+    let code = run.runtime.block_on(refused(&replica.path, Some(&ticket)));
+    assert_eq!(code, "ACC_SES_PUBLICATION_WITHDRAWN");
     assert_eq!(entries(&run, &replica), (1, Some(0)), "that of P1");
     run.ask(&replica, None)
         .assert_only(P3, "after the withdrawal");

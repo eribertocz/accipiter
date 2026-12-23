@@ -2,35 +2,90 @@
 //! makes fail for all of them or for one.
 
 use std::collections::BTreeMap;
-use std::future::{Future, ready};
-use std::pin::pin;
+use std::future::{Future, poll_fn, ready};
+use std::pin::{Pin, pin};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::task::{Context, Poll, Waker};
+use std::task::{self, Context, Poll, Waker};
 use std::time::Duration;
 
 use accipiter_cache::{CacheKeeper, CacheSizes, ReplicaCache};
 use accipiter_ports::{
     ByteSize, CacheAdministration, CachedResult, CatalogUnread, ConditionalWrite, DataVersion,
     ManifestId, ObjectEntry, ObjectKey, ObjectStore, PortFuture, PublicationVersions, PurgeFailure,
-    PurgeRange, Purged, ResultCache, StoreError, StoredObject, TestClock, Version, Withdrawal,
-    WithdrawalWatch,
+    PurgeRange, PurgeWatch, Purged, ResultCache, StoreError, StoredObject, TestClock, Version,
+    Withdrawal, WithdrawalWatch,
 };
 
-use super::shared::{self, Installation};
+use tokio::runtime::{Handle, Runtime};
+
+use super::shared::{self, Installation, paused};
 use super::store::MemoryStore;
 use super::{MIB, batch, key, store, versions};
 
 /// How often the replicas read the pointer.
 pub const INTERVAL: Duration = Duration::from_secs(30);
 
-/// What `future` gives; nothing in these tests waits.
+thread_local! {
+    /// Where the futures of these tests run: its time passes by itself when all of them wait.
+    static RUNTIME: Runtime = paused();
+}
+
+/// What `future` gives, without waiting for real; in a test that has a runtime of its own, nothing
+/// waits.
 pub fn now<F: Future>(future: F) -> F::Output {
-    let mut context = Context::from_waker(Waker::noop());
-    match pin!(future).poll(&mut context) {
-        Poll::Ready(output) => output,
-        Poll::Pending => panic!("nothing waits in memory"),
+    if Handle::try_current().is_ok() {
+        return poll_once(pin!(future)).expect("nothing waits in memory");
     }
+    RUNTIME.with(|runtime| runtime.block_on(future))
+}
+
+/// What `future` gives, if it needs no more than one step.
+pub fn poll_once<F: Future + ?Sized>(future: Pin<&mut F>) -> Option<F::Output> {
+    match future.poll(&mut Context::from_waker(Waker::noop())) {
+        Poll::Ready(output) => Some(output),
+        Poll::Pending => None,
+    }
+}
+
+/// What `first` and `second` give, one step of one or of the other at a time: `order` says of
+/// which, again and again.
+pub fn interleaved<A: Future, B: Future>(
+    first: A,
+    second: B,
+    order: &[bool],
+) -> (A::Output, B::Output) {
+    let (mut first, mut second) = (pin!(first), pin!(second));
+    let (mut given, mut other) = (None, None);
+    let mut order = order.iter().cycle();
+    now(poll_fn(|context| {
+        let is_first = order.next().is_none_or(|is_first| *is_first);
+        // The one that made a step is woken by what it waits for; when it ended, the other goes on.
+        if given.is_none() && (is_first || other.is_some()) {
+            given = Some(task::ready!(first.as_mut().poll(context)));
+        } else {
+            other = Some(task::ready!(second.as_mut().poll(context)));
+        }
+        if given.is_none() || other.is_none() {
+            context.waker().wake_by_ref();
+            return Poll::Pending;
+        }
+        Poll::Ready(())
+    }));
+    (given.unwrap(), other.unwrap())
+}
+
+/// Lets the others make a step, if `yields`.
+async fn step(yields: &AtomicBool) {
+    let mut waited = !yields.load(Ordering::SeqCst);
+    poll_fn(|context| {
+        if std::mem::replace(&mut waited, true) {
+            return Poll::Ready(());
+        }
+        context.waker().wake_by_ref();
+        Poll::Pending
+    })
+    .await;
 }
 
 /// The durable place that the replicas share.
@@ -40,6 +95,8 @@ pub struct Durable {
     pub reads: AtomicUsize,
     /// What another replica writes right before the next object, under the same key.
     pub rival: Mutex<Option<String>>,
+    /// Whether each reading and each writing takes several steps.
+    pub yields: AtomicBool,
 }
 
 impl Durable {
@@ -80,14 +137,18 @@ impl Reached {
         }
     }
 
-    fn answer<T>(
+    async fn answer<T>(
         &self,
-        answer: impl FnOnce(&mut BTreeMap<ObjectKey, Vec<u8>>) -> T,
+        answer: impl FnOnce(&mut BTreeMap<ObjectKey, Vec<u8>>) -> T + Send,
     ) -> Result<T, StoreError> {
-        if self.fails.load(Ordering::SeqCst) {
-            return Err(StoreError::Unavailable);
-        }
-        Ok(answer(&mut self.durable.objects.lock().unwrap()))
+        step(&self.durable.yields).await;
+        let answered = if self.fails.load(Ordering::SeqCst) {
+            Err(StoreError::Unavailable)
+        } else {
+            Ok(answer(&mut self.durable.objects.lock().unwrap()))
+        };
+        step(&self.durable.yields).await;
+        answered
     }
 }
 
@@ -97,17 +158,17 @@ impl ObjectStore for Reached {
         key: &ObjectKey,
         bytes: Vec<u8>,
     ) -> impl Future<Output = Result<ConditionalWrite, StoreError>> + Send {
-        let rival = self.durable.rival.lock().unwrap().take();
-        ready(self.answer(|objects| {
+        let (rival, key) = (self.durable.rival.lock().unwrap().take(), key.clone());
+        self.answer(move |objects| {
             if let Some(rival) = rival {
                 objects.insert(key.clone(), rival.into_bytes());
             }
-            if objects.contains_key(key) {
+            if objects.contains_key(&key) {
                 return ConditionalWrite::Rejected;
             }
-            objects.insert(key.clone(), bytes);
+            objects.insert(key, bytes);
             ConditionalWrite::Written(Version::new(None, None))
-        }))
+        })
     }
 
     fn update(
@@ -124,12 +185,13 @@ impl ObjectStore for Reached {
         key: &ObjectKey,
     ) -> impl Future<Output = Result<Option<StoredObject>, StoreError>> + Send {
         self.durable.reads.fetch_add(1, Ordering::SeqCst);
-        ready(self.answer(|objects| {
-            objects.get(key).map(|bytes| StoredObject {
+        let key = key.clone();
+        self.answer(move |objects| {
+            objects.get(&key).map(|bytes| StoredObject {
                 bytes: bytes.clone(),
                 version: Version::new(None, None),
             })
-        }))
+        })
     }
 
     fn list(
@@ -137,7 +199,7 @@ impl ObjectStore for Reached {
         prefix: Option<&ObjectKey>,
     ) -> impl Future<Output = Result<Vec<ObjectEntry>, StoreError>> + Send {
         let folder = prefix.map_or_else(String::new, |prefix| format!("{}/", prefix.as_str()));
-        ready(self.answer(|objects| {
+        self.answer(move |objects| {
             let keys = objects
                 .keys()
                 .filter(|key| key.as_str().starts_with(&folder));
@@ -146,7 +208,7 @@ impl ObjectStore for Reached {
                 size: 0,
             })
             .collect()
-        }))
+        })
     }
 }
 
@@ -158,6 +220,10 @@ pub struct Catalog {
     pub fails: AtomicBool,
     /// Whether only the manifests fail.
     pub manifests_fail: AtomicBool,
+    /// Whether it does not answer at all.
+    pub hangs: AtomicBool,
+    /// Whether each reading takes several steps.
+    pub yields: AtomicBool,
 }
 
 impl Catalog {
@@ -173,29 +239,46 @@ impl Catalog {
     }
 }
 
+impl Catalog {
+    /// What it answers once it does: `answer`, unless one of `fails` says that it fails.
+    async fn answer<T>(
+        &self,
+        fails: &[&AtomicBool],
+        answer: impl FnOnce() -> T + Send,
+    ) -> Result<T, CatalogUnread> {
+        step(&self.yields).await;
+        poll_fn(|_| {
+            if self.hangs.load(Ordering::SeqCst) {
+                Poll::Pending
+            } else {
+                Poll::Ready(())
+            }
+        })
+        .await;
+        if fails.iter().any(|fails| fails.load(Ordering::SeqCst)) {
+            return Err(CatalogUnread);
+        }
+        Ok(answer())
+    }
+}
+
 impl PublicationVersions for Catalog {
     fn withdrawn(&self) -> PortFuture<'_, Result<Vec<ManifestId>, CatalogUnread>> {
-        let fails = self.fails.load(Ordering::SeqCst);
-        let withdrawn = self.withdrawn.lock().unwrap().clone();
-        Box::pin(ready(if fails {
-            Err(CatalogUnread)
-        } else {
-            Ok(withdrawn)
-        }))
+        Box::pin(async {
+            let withdrawn = || self.withdrawn.lock().unwrap().clone();
+            self.answer(&[&self.fails], withdrawn).await
+        })
     }
 
     fn introduced<'a>(
         &'a self,
         manifest_id: &'a ManifestId,
     ) -> PortFuture<'a, Result<Option<Vec<DataVersion>>, CatalogUnread>> {
-        let fails = [&self.fails, &self.manifests_fail];
-        let fails = fails.iter().any(|fails| fails.load(Ordering::SeqCst));
-        let introduced = self.introduced.lock().unwrap().get(manifest_id).cloned();
-        Box::pin(ready(if fails {
-            Err(CatalogUnread)
-        } else {
-            Ok(introduced)
-        }))
+        Box::pin(async move {
+            let introduced = || self.introduced.lock().unwrap().get(manifest_id).cloned();
+            let fails = [&self.fails, &self.manifests_fail];
+            self.answer(&fails, introduced).await
+        })
     }
 }
 
@@ -252,9 +335,18 @@ impl Replica {
         }
     }
 
-    /// Tells the replica of the withdrawals and of the purges, as each read of the pointer does.
+    /// Tells the replica of the purges and of the withdrawals, as every interval does.
     pub fn refresh(&self) -> Vec<Withdrawal> {
-        now(self.keeper.refresh())
+        now(self.told())
+    }
+
+    /// What [`Self::refresh`] does.
+    pub async fn told(&self) -> Vec<Withdrawal> {
+        self.keeper.read_purges().await;
+        let Some(markers) = self.keeper.read_markers().await else {
+            return Vec::new();
+        };
+        self.keeper.withdraw(&markers).await
     }
 
     pub fn purge(&self, range: &PurgeRange) -> Result<Purged, PurgeFailure> {

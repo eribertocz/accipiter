@@ -22,7 +22,7 @@ fn reads(pairs: &[(&str, &str)]) -> ReadVersions {
 
 // Covers: behavior/cache.md#20, behavior/cache.md#41
 #[test]
-fn cch_6_1_the_entries_of_what_a_withdrawn_publication_introduced_are_not_used() {
+fn cch_6_1_cch_6_2_only_the_entries_of_what_a_withdrawn_publication_introduced_are_not_used() {
     let world = World::of(1);
     let replica = &world.replicas[0];
     // The first has sales 1 and stock 1; the second changes sales.

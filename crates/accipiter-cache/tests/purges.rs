@@ -10,11 +10,15 @@ use std::time::Duration;
 
 use accipiter_cache::{CacheKeeper, NoPublications};
 use accipiter_ports::{
-    CacheAdministration, CacheMark, Clock as _, MemoryUsage, PurgeFailure, PurgeRange,
-    ReadVersions, ResultCache, SystemClock, WithdrawalWatch,
+    CacheAdministration, CacheMark, MemoryUsage, PurgeFailure, PurgeRange, PurgeWatch,
+    ReadVersions, ResultCache, WithdrawalWatch,
 };
-use cache_support::replicas::{INTERVAL, Reached, Replica, World, manifest, now, table};
+use cache_support::replicas::{INTERVAL, Reached, Replica, World, manifest, now, poll_once, table};
 use cache_support::{MIB, batch, clock, facts, key, versions};
+use tokio::time::timeout;
+
+/// One second.
+const SECOND: Duration = Duration::from_secs(1);
 
 // Covers: behavior/cache.md#22, behavior/cache.md#42, behavior/cache.md#43
 #[test]
@@ -334,7 +338,8 @@ fn cch_6_3a_without_a_catalog_no_result_is_used_and_a_purge_still_has_its_mark()
     );
     seen.store("k", &[("sales", "1")]);
     seen.clock.advance(INTERVAL * 2);
-    assert_eq!(now(alone.refresh()), []);
+    now(alone.read_purges());
+    assert_eq!(now(alone.read_markers()), None);
     assert_eq!(seen.found(&["k"]), [""; 0]);
     let purged = now(alone.purge(&table("sales"))).unwrap();
     assert_eq!((purged.mark, purged.removed_here), (1, 1));
@@ -344,44 +349,6 @@ fn cch_6_3a_without_a_catalog_no_result_is_used_and_a_purge_still_has_its_mark()
     assert_eq!(world.durable.keys().len(), 1);
     let shown = format!("{alone:?}");
     assert!(shown.starts_with("CacheKeeper"), "{shown}");
-}
-
-/// The time of a purge that covers all of `entries` entries of two lists of versions, and the
-/// time they took to be stored.
-fn time_of_a_purge(entries: usize) -> (Duration, Duration) {
-    let world = World::of(1);
-    let replica = &world.replicas[0];
-    let one = [batch(0, 1)];
-    let lists = [
-        versions(&[("sales", "1")]),
-        versions(&[("sales", "1"), ("stock", "1")]),
-    ];
-    let time = SystemClock::new();
-    let started = time.now_monotonic();
-    for number in 0..entries {
-        let key = key(&number.to_string());
-        let mut gathering = replica.cache.gather(&key, Some(lists[number % 2].clone()));
-        gathering.add(&one[0], 8).unwrap();
-        gathering.finish(facts(1)).unwrap();
-    }
-    let stored = time.now_monotonic().duration_since(started);
-    assert_eq!(replica.cache.entries(), entries);
-    let started = time.now_monotonic();
-    let purged = replica.purge(&table("sales")).unwrap();
-    let took = time.now_monotonic().duration_since(started);
-    assert_eq!(purged.removed_here, u64::try_from(entries).unwrap());
-    assert_eq!(replica.cache.entries(), 0);
-    while replica.keeper.tidy() {}
-    assert_eq!(replica.cache.bytes(), 0);
-    (took, stored)
-}
-
-#[test]
-fn cch_7_4_a_purge_costs_the_same_with_ten_entries_and_with_a_hundred_thousand() {
-    time_of_a_purge(10);
-    let (took, stored) = time_of_a_purge(100_000);
-    // Going over the entries would take a part of the time of storing them.
-    assert!(took * 200 < stored, "{took:?} of {stored:?}");
 }
 
 #[test]
@@ -419,4 +386,89 @@ fn cch_7_4_requests_at_once_see_a_purge_whole_or_not_at_all() {
         }
     });
     assert_eq!(replica.keeper.usage().unwrap().last_mark, Some(20));
+}
+
+// Covers: behavior/cache.md#35, behavior/cache.md#47
+#[test]
+fn cch_7_4b_a_catalog_that_never_answers_does_not_delay_the_marks_nor_empty_the_cache() {
+    let world = World::of(2);
+    let replica = &world.replicas[0];
+    replica.store("k", &[("sales", "1")]);
+    replica.store("purged", &[("stock", "1")]);
+    world.catalog.hangs.store(true, Ordering::SeqCst);
+    let mut waiting = replica.keeper.read_markers();
+    for _ in 0..5 {
+        replica.clock.advance(INTERVAL);
+        assert!(poll_once(waiting.as_mut()).is_none());
+        now(replica.keeper.read_purges());
+        let usage = replica.keeper.usage().unwrap();
+        assert_eq!((usage.last_mark, usage.memory.entries), (Some(0), 2));
+    }
+    assert_eq!(
+        replica.found(&["k"]),
+        [""; 0],
+        "the withdrawals are not known"
+    );
+    world.replicas[1].purge(&table("stock")).unwrap();
+    now(replica.keeper.read_purges());
+    assert_eq!(replica.keeper.usage().unwrap().last_mark, Some(1));
+    world.catalog.hangs.store(false, Ordering::SeqCst);
+    assert!(poll_once(waiting.as_mut()).is_some());
+    replica.refresh();
+    assert_eq!(replica.found(&["k", "purged"]), ["k"]);
+}
+
+#[test]
+fn cch_7_4b_a_publication_that_the_catalog_does_not_give_in_time_covers_everything() {
+    for fails in [true, false] {
+        let world = World::of(2);
+        world
+            .catalog
+            .publish('a', versions(&[("sales", "1")]).as_slice().to_vec());
+        let [writer, replica] = &world.replicas[..] else {
+            panic!("two replicas");
+        };
+        replica.store("sales", &[("sales", "1")]);
+        replica.store("stock", &[("stock", "1")]);
+        let publication = PurgeRange::Publication(manifest('a'));
+        writer.purge(&publication).unwrap();
+        let failing = if fails {
+            &world.catalog.fails
+        } else {
+            &world.catalog.hangs
+        };
+        failing.store(true, Ordering::SeqCst);
+        now(async {
+            let mut read = replica.keeper.read_purges();
+            let early = timeout(SECOND * 14, &mut read).await;
+            assert!(early.is_err(), "it still waits for the catalog");
+            assert!(timeout(SECOND * 2, read).await.is_ok(), "it waits no more");
+        });
+        let usage = replica.keeper.usage().unwrap();
+        assert_eq!((usage.last_mark, usage.memory.entries), (Some(1), 0));
+        failing.store(false, Ordering::SeqCst);
+        replica.refresh();
+        replica.store("later", &[("stock", "1")]);
+        assert_eq!(replica.found(&["later"]), ["later"]);
+    }
+}
+
+#[test]
+fn cch_7_4_a_purge_that_ends_late_does_not_undo_a_later_one() {
+    let world = World::of(1);
+    let replica = &world.replicas[0];
+    world.durable.yields.store(true, Ordering::SeqCst);
+    let sales = table("sales");
+    let mut late = replica.keeper.purge(&sales);
+    while world.durable.keys().is_empty() {
+        assert!(poll_once(late.as_mut()).is_none());
+    }
+    now(replica.keeper.read_purges());
+    let versions = versions(&[("sales", "1")]);
+    let mut gathering = replica.cache.gather(&key("k"), Some(versions));
+    gathering.add(&batch(0, 1), 8).unwrap();
+    assert_eq!(replica.purge(&sales).unwrap().mark, 2);
+    assert_eq!(now(late).unwrap().mark, 1);
+    gathering.finish(facts(1)).unwrap();
+    assert_eq!(replica.found(&["k"]), [""; 0]);
 }

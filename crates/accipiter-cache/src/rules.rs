@@ -19,7 +19,7 @@ pub(crate) enum Covered {
     /// Those with a version of this table.
     Table(String),
     /// Those with one of these versions.
-    Versions(Vec<DataVersion>),
+    Versions(HashSet<DataVersion>),
 }
 
 impl Covered {
@@ -33,11 +33,11 @@ impl Covered {
     }
 }
 
-/// Whether one of `versions` is in `covered`.
-pub(crate) fn any_of(versions: &DataVersions, covered: &[DataVersion]) -> bool {
-    covered
-        .iter()
-        .any(|version| versions.as_slice().binary_search(version).is_ok())
+/// Whether one of `versions` is in `covered`: it looks for each of `versions`, which are few, and
+/// not at what is covered, which may be a whole catalog.
+pub(crate) fn any_of(versions: &DataVersions, covered: &HashSet<DataVersion>) -> bool {
+    let mut versions = versions.as_slice().iter();
+    versions.any(|version| covered.contains(version))
 }
 
 /// Whether what the replica knows lets it use the cache now.
@@ -97,7 +97,7 @@ pub(crate) struct Rules {
     /// purges and withdrawals.
     limit: Option<Duration>,
     /// What each withdrawn publication known introduced.
-    withdrawn: HashMap<ManifestId, Vec<DataVersion>>,
+    withdrawn: HashMap<ManifestId, HashSet<DataVersion>>,
     withdrawn_versions: HashSet<DataVersion>,
     withdrawals_read: Option<MonotonicInstant>,
     marks: Marks,
@@ -144,8 +144,7 @@ impl Rules {
     }
 
     fn is_withdrawn(&self, versions: &DataVersions) -> bool {
-        let mut versions = versions.as_slice().iter();
-        versions.any(|version| self.withdrawn_versions.contains(version))
+        any_of(versions, &self.withdrawn_versions)
     }
 
     /// Whether a request that arrives at `now` may share an execution of `reads` that began at
@@ -228,7 +227,7 @@ impl Rules {
     }
 
     /// Takes note that `manifest_id`, which introduced `introduced`, is withdrawn.
-    pub(crate) fn withdraw(&mut self, manifest_id: ManifestId, introduced: Vec<DataVersion>) {
+    pub(crate) fn withdraw(&mut self, manifest_id: ManifestId, introduced: HashSet<DataVersion>) {
         let versions = introduced.iter().cloned();
         self.withdrawn_versions.extend(versions);
         self.withdrawn.insert(manifest_id, introduced);

@@ -15,8 +15,8 @@ use accipiter_core::interfaces::{
     ActiveModel, ActiveModelState, ActiveModels, AuditError, AuditEvent, AuditTrail, ByteSize,
     ColumnMeaning, CompileFailure, CompileRequest, CompiledPlan, Compiler, ConcurrencySlot,
     CurrentPublication, Execution, ExecutionFailure, ExecutionLimits, Executor, FingerprintFailure,
-    KeySetFailure, LimitRejection, LimitedUser, ModelRegistryError, ModelVersion, PlanDetail,
-    PlanDocument, PlanFacts, PlanLimits, PortFuture, PublicationState, ReceiptFacts,
+    KeySetFailure, LimitRejection, LimitedUser, ManifestId, ModelRegistryError, ModelVersion,
+    PlanDetail, PlanDocument, PlanFacts, PlanLimits, PortFuture, PublicationState, ReceiptFacts,
     ReceiptFailure, ReceiptIssuer, RecordPosition, RequestLimits, ResultColumn,
     ResultFingerprinter, SessionSummaryFacts, StoreError,
 };
@@ -198,6 +198,10 @@ impl CurrentPublication for CountedPublication {
     fn current(&self) -> PublicationState {
         self.1.publications.fetch_add(1, Ordering::SeqCst);
         self.0.clone()
+    }
+
+    fn is_withdrawn(&self, _manifest_id: &ManifestId) -> bool {
+        false
     }
 }
 

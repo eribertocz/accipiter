@@ -164,7 +164,7 @@ impl<D: ObjectStore, W: WorkStore> SessionService<D, W> {
 
     /// The publication of a session in the past, from the list of adoptions (SES-4.1, SES-4.2),
     /// with its default `reference_time` (SES-3.5): the `published_at` of the manifest, or the
-    /// text of `at`.
+    /// text of `at`. A withdrawn one is refused (SES-6.8).
     async fn past_publication(
         &self,
         past: &PastPublication,
@@ -173,7 +173,10 @@ impl<D: ObjectStore, W: WorkStore> SessionService<D, W> {
         let not_available = || SessionRefusal::of(ErrorCode::SesPublicationNotAvailable);
         let found = match past {
             PastPublication::ManifestId(text) => match ManifestId::new(text.as_str()) {
-                Some(id) => adoptions.by_manifest_id(&id).await,
+                Some(id) => {
+                    self.refuse_withdrawn(Some(&id))?;
+                    adoptions.by_manifest_id(&id).await
+                }
                 None => Ok(None),
             },
             PastPublication::At(at) => {
@@ -192,6 +195,7 @@ impl<D: ObjectStore, W: WorkStore> SessionService<D, W> {
             Err(unreachable) => return Err(lookup_refusal(unreachable)),
         };
         let publication = PinnedPublication::listed(&listed);
+        self.refuse_withdrawn(Some(&publication.manifest_id))?;
         let default_time = match past {
             PastPublication::ManifestId(_) => publication.published_at.clone(),
             PastPublication::At(at) => at.clone(),

@@ -43,7 +43,7 @@ async fn adopt(
 }
 
 /// The cache of `inputs`, and the catalog of its publications, adopted as [`adopt`] does over the
-/// durable place once the cache can be told of them.
+/// durable place. The marks of the purges are read in a task of their own from now on (CCH-7.4b).
 pub(in crate::serve) async fn adopted_with_cache(
     inputs: &mut DataInputs<'_>,
     registry: &Arc<DurableModelRegistry<&'static Place>>,
@@ -51,6 +51,7 @@ pub(in crate::serve) async fn adopted_with_cache(
     clock: &Arc<dyn Clock>,
 ) -> (KeptCache, &'static Catalog) {
     let cache = replica_cache(inputs, clock);
+    cache.purges(inputs.poll_interval, clock).watch();
     let services = adoption_services(registry, audit, &cache, clock);
     let adoption = inputs.adoption.take();
     let catalog = adopt(
@@ -64,7 +65,7 @@ pub(in crate::serve) async fn adopted_with_cache(
 }
 
 /// The cache of `inputs`, before the first adoption, which tells it of the withdrawn publications
-/// and of the purges (CCH-6.3, CCH-7.4a).
+/// (CCH-6.3).
 fn replica_cache(inputs: &DataInputs<'_>, clock: &Arc<dyn Clock>) -> KeptCache {
     KeptCache::new(
         &inputs.cache,

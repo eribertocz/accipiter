@@ -56,6 +56,7 @@ impl Replica {
             MergusEnvironment::new("prod").unwrap(),
         );
         let cache = Arc::new(ToldCache::default());
+        *cache.catalog.lock().unwrap() = Some(catalog.clone());
         let services = AdoptionServices {
             models: Arc::new(models),
             audit: Arc::clone(&audit) as Arc<dyn AuditTrail>,

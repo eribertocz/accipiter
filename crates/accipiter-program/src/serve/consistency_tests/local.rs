@@ -34,7 +34,7 @@ fn adm_10_13_case_20_without_a_catalog_a_data_request_has_no_publication() {
         return;
     };
     let replica = run.replica_without_catalog("replica");
-    let code = run.runtime.block_on(refused(&replica.path));
+    let code = run.runtime.block_on(refused(&replica.path, None));
     assert_eq!(code, "ACC_REC_NO_DATA_PUBLICATION");
     assert_eq!(run.events.alarms(), Vec::<String>::new());
 }

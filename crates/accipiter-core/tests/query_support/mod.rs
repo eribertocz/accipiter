@@ -133,6 +133,7 @@ pub struct TestPublication {
     pub state: Mutex<PublicationState>,
     /// Offered in place of `state` once `state` has been read once.
     pub next: Mutex<Option<AdoptedPublication>>,
+    withdrawn: Mutex<Vec<ManifestId>>,
 }
 
 impl TestPublication {
@@ -140,7 +141,13 @@ impl TestPublication {
         Self {
             state: Mutex::new(state),
             next: Mutex::new(None),
+            withdrawn: Mutex::default(),
         }
+    }
+
+    /// Mergus withdraws `manifest_id`.
+    pub fn withdraw(&self, manifest_id: ManifestId) {
+        self.withdrawn.lock().unwrap().push(manifest_id);
     }
 
     /// Offers `publication` from now on.
@@ -163,6 +170,10 @@ impl CurrentPublication for TestPublication {
             *state = PublicationState::Adopted(next);
         }
         current
+    }
+
+    fn is_withdrawn(&self, manifest_id: &ManifestId) -> bool {
+        self.withdrawn.lock().unwrap().contains(manifest_id)
     }
 }
 

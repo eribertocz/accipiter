@@ -9,8 +9,8 @@ use accipiter_cache::{
 use accipiter_core::interfaces::AuditTrail;
 use accipiter_core::{Clock, DataComponents, QueryPath};
 use accipiter_ports::{
-    AuditEvent, CacheMonitor, PortFuture, PublicationVersions, SecurityRecord, SystemRandomness,
-    WithdrawalWatch,
+    AuditEvent, CacheMonitor, PortFuture, PublicationVersions, PurgeWatch, SecurityRecord,
+    SystemRandomness, WithdrawalWatch,
 };
 use accipiter_session::MergusVersions;
 use accipiter_storage::places::{Place, WorkPlace};
@@ -19,6 +19,7 @@ use accipiter_storage::secrets::SecretReader;
 use super::ServeFailure;
 use super::keys::{CACHE_ENCRYPTION_KEY, ReadKeys};
 use super::publication::AdoptionSource;
+use super::readings::{Readings, WAKE_INTERVAL};
 use super::secrets::failure;
 use crate::configuration::CacheConfiguration;
 use crate::telemetry::metrics::cache_entry_corrupt;
@@ -35,7 +36,7 @@ impl KeptCache {
     /// The cache of `configuration`. Without one, the same component still gathers the results
     /// that identical requests share, and stores nothing (REC-9, CCH-1.7). The marks of the
     /// purges are in the durable place `durable` and the withdrawn publications in the catalog of
-    /// `source`; both are read with the pointer, every `interval`.
+    /// `source`, each read every `interval`.
     pub(super) fn new(
         configuration: &CacheConfiguration,
         durable: &'static Place,
@@ -67,6 +68,14 @@ impl KeptCache {
         Arc::clone(&self.keeper) as _
     }
 
+    /// The readings of the marks of the purges, one every `interval` of `clock`.
+    pub(super) fn purges(&self, interval: Duration, clock: &Arc<dyn Clock>) -> PurgeReadings {
+        PurgeReadings {
+            purges: Arc::clone(&self.keeper) as _,
+            reads: Readings::every(interval, Arc::clone(clock)),
+        }
+    }
+
     /// `path` with this cache and its administration. The shared tier works with `parts`, and
     /// keeps its size in the background of the current runtime (CCH-5.4).
     pub(super) fn serve(self, path: QueryPath, parts: CacheParts) -> QueryPath {
@@ -76,6 +85,38 @@ impl KeptCache {
         }
         path.with_cache(self.cache)
             .with_cache_administration(self.keeper)
+    }
+}
+
+/// The readings of the marks of the purges, apart from those of the Mergus catalog, which may not
+/// answer (CCH-7.4b).
+pub(super) struct PurgeReadings {
+    purges: Arc<dyn PurgeWatch>,
+    reads: Readings,
+}
+
+impl PurgeReadings {
+    /// Reads the new marks when the interval has passed since the last read, or when they were
+    /// never read.
+    pub(super) async fn read_when_due(&self) {
+        if self.reads.begin_if_due() {
+            self.purges.read_purges().await;
+        }
+    }
+
+    /// Reads the marks from now on, in a task of its own until the runtime stops: the cache is not
+    /// used before the first read ends. In between it gives back the memory of the entries that
+    /// left the cache.
+    pub(super) fn watch(self) {
+        drop(tokio::spawn(async move {
+            loop {
+                self.read_when_due().await;
+                while self.purges.tidy() {
+                    tokio::task::yield_now().await;
+                }
+                tokio::time::sleep(WAKE_INTERVAL).await;
+            }
+        }));
     }
 }
 

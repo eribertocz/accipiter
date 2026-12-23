@@ -115,3 +115,52 @@ impl Groups {
         None
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use accipiter_ports::{CachePartition, DataVersion};
+
+    use super::*;
+
+    fn key(number: usize) -> Arc<ResultKey> {
+        Arc::new(ResultKey {
+            partition: CachePartition {
+                dialect: "test".to_owned(),
+                engine_version: "1".to_owned(),
+            },
+            key: number.to_string(),
+        })
+    }
+
+    fn versions(token: usize) -> DataVersions {
+        let version = DataVersion {
+            table: "sales".to_owned(),
+            token: token.to_string(),
+        };
+        [version].into_iter().collect()
+    }
+
+    /// The lists that detaching everything looks at, with `entries` entries of three lists.
+    fn looked_at(entries: usize) -> usize {
+        let mut groups = Groups::default();
+        for number in 0..entries {
+            groups.add(&versions(number % 3), key(number));
+        }
+        assert_eq!(groups.entries(), entries);
+        let looked = Cell::new(0);
+        let removed = groups.detach(|_| {
+            looked.set(looked.get() + 1);
+            true
+        });
+        assert_eq!(removed, u64::try_from(entries).unwrap());
+        assert_eq!(groups.entries(), 0);
+        looked.get()
+    }
+
+    #[test]
+    fn cch_7_4_a_purge_costs_the_same_with_ten_entries_and_with_a_hundred_thousand() {
+        assert_eq!((looked_at(10), looked_at(100_000)), (3, 3));
+    }
+}

@@ -25,7 +25,9 @@ pub use gathering::ResultGathering;
 pub use key::{CachePartition, DataVersion, DataVersions, ReadVersions, ResultKey};
 pub use monitor::CacheMonitor;
 pub use result::{CachedResult, GatheredBatch, MemoryHold, ResultFacts};
-pub use withdrawal::{CatalogUnread, PublicationVersions, Withdrawal, WithdrawalWatch};
+pub use withdrawal::{
+    CatalogUnread, Markers, PublicationVersions, PurgeWatch, Withdrawal, WithdrawalWatch,
+};
 
 /// When an execution began, as the cache tells what came before a purge (CCH-7.4).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

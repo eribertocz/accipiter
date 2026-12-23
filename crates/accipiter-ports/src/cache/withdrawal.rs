@@ -3,7 +3,7 @@
 use std::fmt;
 
 use super::DataVersion;
-use crate::{ManifestId, PortFuture};
+use crate::{ManifestId, MonotonicInstant, PortFuture};
 
 /// The catalog did not answer, or holds something that cannot be read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,12 +48,31 @@ pub struct Withdrawal {
     pub removed: u64,
 }
 
-/// What a replica does with its cache before each read of the pointer.
+/// The publications with a marker, as one complete listing found them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Markers {
+    /// When the listing began: it has every marker written before.
+    pub began: MonotonicInstant,
+    /// The publications, each once.
+    pub marked: Vec<ManifestId>,
+}
+
+/// What a replica does with the withdrawn publications after each read of the pointer (SES-6.8).
 pub trait WithdrawalWatch: Send + Sync {
-    /// Reads the withdrawn publications and the new marks, and applies them (CCH-6.3, CCH-7.4b).
-    /// It gives the withdrawals seen for the first time. A failure is no answer: the cache stops
-    /// by itself once what it knows is too old (CCH-6.3a).
-    fn refresh(&self) -> PortFuture<'_, Vec<Withdrawal>>;
+    /// Lists the publications with a marker; `None` when they cannot be listed.
+    fn read_markers(&self) -> PortFuture<'_, Option<Markers>>;
+
+    /// Applies `markers` to the cache (CCH-6.3): the withdrawals it took note of for the first
+    /// time (CCH-6.4). When what one introduced cannot be read, the cache stops by itself once
+    /// what it knows is too old (CCH-6.3a).
+    fn withdraw<'a>(&'a self, markers: &'a Markers) -> PortFuture<'a, Vec<Withdrawal>>;
+}
+
+/// What a replica does with the purges, whether or not the Mergus catalog answers (CCH-7.4b).
+pub trait PurgeWatch: Send + Sync {
+    /// Reads the new marks and applies them. A failure is no answer: the cache stops by itself
+    /// once what it knows is too old (CCH-7.3).
+    fn read_purges(&self) -> PortFuture<'_, ()>;
 
     /// Gives back a bounded part of the memory of entries that were removed; whether some is left.
     fn tidy(&self) -> bool;

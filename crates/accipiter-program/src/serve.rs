@@ -28,6 +28,7 @@ mod issuers;
 pub mod keys;
 mod pool;
 pub mod publication;
+mod readings;
 mod secrets;
 pub mod sessions;
 pub mod stop;

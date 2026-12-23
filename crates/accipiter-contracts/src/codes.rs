@@ -192,6 +192,8 @@ client_codes! {
         "The data publication is not available for a session.";
     SesModelIncompatible => "ACC_SES_MODEL_INCOMPATIBLE", Conflict,
         "The active model is not compatible with the requested data publication.";
+    SesPublicationWithdrawn => "ACC_SES_PUBLICATION_WITHDRAWN", Gone,
+        "The data publication was withdrawn. Renew the session or open a new one.";
     SesPinnedStateGone => "ACC_SES_PINNED_STATE_GONE", Gone,
         "What the session pinned is no longer available. Open a new session.";
     CchPurgeInvalid => "ACC_CCH_PURGE_INVALID", InvalidRequest,

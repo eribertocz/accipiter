@@ -1,6 +1,6 @@
 //! What a replica does so that nothing withdrawn or purged comes back: it reads the withdrawn
-//! publications and the marks before each read of the pointer (CCH-6.3, CCH-7.4b), and writes the
-//! mark of a purge it receives (CCH-7.4).
+//! publications after each read of the pointer (CCH-6.3) and the marks on their own (CCH-7.4b), and
+//! writes the mark of a purge it receives (CCH-7.4).
 //!
 //! No lock is held while a place is read or written. What is read is applied to the cache in one
 //! step, and applying it twice changes nothing.
@@ -9,9 +9,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use accipiter_ports::{
-    CacheAdministration, CacheUsage, CatalogUnread, Clock, DataVersion, ManifestId, MemoryUsage,
-    ObjectStore, PortFuture, PublicationVersions, PurgeFailure, PurgeRange, Purged, Withdrawal,
-    WithdrawalWatch,
+    CacheAdministration, CacheUsage, CatalogUnread, Clock, DataVersion, ManifestId, Markers,
+    MemoryUsage, ObjectStore, PortFuture, PublicationVersions, PurgeFailure, PurgeRange,
+    PurgeWatch, Purged, Withdrawal, WithdrawalWatch,
 };
 
 use crate::mark_reader::MarkReader;
@@ -49,7 +49,7 @@ impl<S: ObjectStore> CacheKeeper<S> {
     ) -> Self {
         let memory = Arc::clone(&cache.memory);
         let (named, time) = (Arc::clone(&publications), Arc::clone(&clock));
-        let marks = MarkReader::new(MarkStore(durable), memory, named, time);
+        let marks = MarkReader::new(MarkStore(durable), memory, named, interval, time);
         Self {
             cache,
             marks: Arc::new(marks),
@@ -70,24 +70,26 @@ impl<S: ObjectStore> CacheKeeper<S> {
         self.cache.share(settings, parts, Some(marks))
     }
 
-    /// Reads the withdrawn publications and applies those not known, each as it is read; those
-    /// applied are added to `applied`, also when a later one cannot be read.
-    async fn read_withdrawals(&self, applied: &mut Vec<Withdrawal>) -> Result<(), CatalogUnread> {
-        let began = self.clock.now_monotonic();
-        let named = self.publications.withdrawn().await?;
+    /// Reads what each publication of `markers` introduced and applies those not known, each as it
+    /// is read; those applied are added to `applied`, also when a later one cannot be read.
+    async fn apply_withdrawals(
+        &self,
+        Markers { began, marked }: &Markers,
+        applied: &mut Vec<Withdrawal>,
+    ) -> Result<(), CatalogUnread> {
         let mut complete = Ok(());
-        for manifest_id in self.cache.memory.unknown(&named) {
+        for manifest_id in self.cache.memory.unknown(marked) {
             match self.publications.introduced(&manifest_id).await {
                 Ok(Some(introduced)) => {
                     applied.push(self.cache.memory.withdraw(manifest_id, introduced));
                 }
-                // One that is gone says no longer until when it can be pinned: it is one that
-                // cannot be read (CCH-6.3a). Those read before are not asked for again.
+                // One that is missing cannot be read (CCH-6.3a). Those read before are not asked
+                // for again.
                 Ok(None) | Err(CatalogUnread) => complete = Err(CatalogUnread),
             }
         }
         if complete.is_ok() {
-            self.cache.memory.withdrawals_read(began, &named);
+            self.cache.memory.withdrawals_read(*began, marked);
         }
         complete
     }
@@ -125,14 +127,23 @@ impl<S: ObjectStore> CacheKeeper<S> {
 }
 
 impl<S: ObjectStore> WithdrawalWatch for CacheKeeper<S> {
-    fn refresh(&self) -> PortFuture<'_, Vec<Withdrawal>> {
-        Box::pin(async move {
-            self.cache.memory.check_age();
+    fn read_markers(&self) -> PortFuture<'_, Option<Markers>> {
+        Box::pin(async {
+            let began = self.clock.now_monotonic();
+            let listed = self.publications.withdrawn().await;
+            if listed.is_err() {
+                self.withdrawals.ended(&listed);
+            }
+            let marked = listed.ok()?;
+            Some(Markers { began, marked })
+        })
+    }
+
+    fn withdraw<'a>(&'a self, markers: &'a Markers) -> PortFuture<'a, Vec<Withdrawal>> {
+        Box::pin(async {
             let mut applied = Vec::new();
-            let read = self.read_withdrawals(&mut applied).await;
+            let read = self.apply_withdrawals(markers, &mut applied).await;
             self.withdrawals.ended(&read);
-            // A failure was told: the cache stops by itself once what it knows is too old.
-            let _told = self.marks.read().await;
             for withdrawal in &applied {
                 tracing::info!(
                     code = "ACC_CCH_PUBLICATION_WITHDRAWN",
@@ -140,6 +151,16 @@ impl<S: ObjectStore> WithdrawalWatch for CacheKeeper<S> {
                 );
             }
             applied
+        })
+    }
+}
+
+impl<S: ObjectStore> PurgeWatch for CacheKeeper<S> {
+    fn read_purges(&self) -> PortFuture<'_, ()> {
+        Box::pin(async move {
+            self.cache.memory.check_age();
+            // A failure was told: the cache stops by itself once what it knows is too old.
+            let _told = self.marks.read().await;
         })
     }
 

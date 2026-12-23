@@ -9,6 +9,8 @@ use std::fmt;
 pub enum AdoptionFailure {
     /// The Mergus catalog cannot be reached.
     CatalogUnavailable,
+    /// The publications with the marker of a withdrawn one cannot be listed (SES-6.8).
+    MarkersUnread,
     /// The pointer `envs/<environment>/latest` does not exist.
     PointerMissing,
     /// The pointer is not the document of MG-REQ-0253.4.
@@ -42,6 +44,7 @@ impl AdoptionFailure {
     pub const fn reason(self) -> &'static str {
         match self {
             Self::CatalogUnavailable => "the Mergus catalog cannot be reached",
+            Self::MarkersUnread => "the withdrawn publications cannot be listed",
             Self::PointerMissing => "the pointer of the environment does not exist",
             Self::PointerInvalid => "the pointer of the environment is not valid",
             Self::ManifestMissing => "the manifest named by the pointer does not exist",
@@ -80,6 +83,7 @@ mod tests {
     fn ses_6_4_only_an_invalid_model_raises_model_incompatible() {
         let failures = [
             AdoptionFailure::CatalogUnavailable,
+            AdoptionFailure::MarkersUnread,
             AdoptionFailure::PointerMissing,
             AdoptionFailure::PointerInvalid,
             AdoptionFailure::ManifestMissing,

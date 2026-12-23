@@ -7,125 +7,25 @@
 
 mod cache_support;
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use accipiter_ports::{
-    CacheMark, Clock, DataVersion, DataVersions, MonotonicInstant, PurgeRange, ReadVersions,
-    ResultCache, ResultGathering, TestClock,
+    CacheAdministration, CacheMark, Clock, DataVersion, DataVersions, MonotonicInstant,
+    PurgeFailure, PurgeRange, Purged, ReadVersions, ResultCache, ResultGathering, TestClock,
 };
 use cache_support::events::Events;
-use cache_support::replicas::{INTERVAL, World, manifest, table};
+use cache_support::replicas::{INTERVAL, World, interleaved, manifest, table};
 use cache_support::shared::{paused, settle};
+use cache_support::steps::{DIGITS, Other, QUERIES, Step, TABLES, Work, sharing_step, step};
 use cache_support::store::Behavior;
 use cache_support::{batch, facts, key};
 use proptest::prelude::*;
+use proptest::test_runner::TestRunner;
 use tokio::runtime::Runtime;
-
-/// The tables of the publications.
-const TABLES: [&str; 3] = ["sales", "stock", "zones"];
-
-/// What a query reads, as a set of tables: each query is of one or two of them.
-const QUERIES: [&[usize]; 4] = [&[0], &[1], &[0, 2], &[1, 2]];
-
-/// The digits that name the publications, in order.
-const DIGITS: [char; 15] = [
-    '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f',
-];
-
-#[derive(Debug, Clone)]
-enum Step {
-    /// The tables of `changed` get another version.
-    Publish {
-        changed: [bool; 3],
-    },
-    Withdraw {
-        publication: usize,
-    },
-    Purge {
-        replica: usize,
-        range: usize,
-        publication: usize,
-    },
-    /// Asks a query of a publication: from the memory, from an execution in progress, or
-    /// executing.
-    Ask {
-        replica: usize,
-        query: usize,
-        publication: usize,
-    },
-    /// Ends the oldest execution in progress of the replica.
-    End {
-        replica: usize,
-    },
-    Pass {
-        seconds: u64,
-    },
-    Refresh {
-        replica: usize,
-    },
-    Restart {
-        replica: usize,
-    },
-    DurableFails {
-        replica: usize,
-        fails: bool,
-    },
-    CatalogFails {
-        manifests: bool,
-        fails: bool,
-    },
-    Work(Work),
-}
-
-/// What happens to the work place, where the shared tier is.
-#[derive(Debug, Clone)]
-enum Work {
-    /// Everything in the background ends.
-    Settle,
-    Empty,
-    /// Every object there ever was is there again, over what is there.
-    PutBack,
-    Fails(bool),
-    /// It removes nothing.
-    RefusesRemovals(bool),
-}
-
-/// The steps of replicas with the shared tier.
-fn sharing_step() -> impl Strategy<Value = Step> {
-    let work = prop_oneof![
-        6 => Just(Work::Settle),
-        1 => Just(Work::Empty),
-        2 => Just(Work::PutBack),
-        1 => any::<bool>().prop_map(Work::Fails),
-        1 => any::<bool>().prop_map(Work::RefusesRemovals),
-    ];
-    prop_oneof![5 => step(), 2 => work.prop_map(Step::Work)]
-}
-
-fn step() -> impl Strategy<Value = Step> {
-    let replica = 0..3_usize;
-    let publication = 0..DIGITS.len();
-    prop_oneof![
-        2 => any::<[bool; 3]>().prop_map(|changed| Step::Publish { changed }),
-        2 => publication.clone().prop_map(|publication| Step::Withdraw { publication }),
-        3 => (replica.clone(), 0..5_usize, publication.clone())
-            .prop_map(|(replica, range, publication)| Step::Purge { replica, range, publication }),
-        12 => (replica.clone(), 0..QUERIES.len(), publication)
-            .prop_map(|(replica, query, publication)| Step::Ask { replica, query, publication }),
-        6 => replica.clone().prop_map(|replica| Step::End { replica }),
-        5 => prop::sample::select(vec![1, 15, 29, 30, 31, 60])
-            .prop_map(|seconds| Step::Pass { seconds }),
-        6 => replica.clone().prop_map(|replica| Step::Refresh { replica }),
-        1 => replica.clone().prop_map(|replica| Step::Restart { replica }),
-        2 => (replica, any::<bool>())
-            .prop_map(|(replica, fails)| Step::DurableFails { replica, fails }),
-        2 => any::<(bool, bool)>()
-            .prop_map(|(manifests, fails)| Step::CatalogFails { manifests, fails }),
-    ]
-}
 
 /// An execution in progress.
 struct Execution {
@@ -255,14 +155,10 @@ impl Model {
         });
     }
 
-    fn purge(
-        &mut self,
-        replica: usize,
-        range: usize,
-        publication: usize,
-    ) -> Result<(), TestCaseError> {
+    /// The range `range` of a purge, and what it covers.
+    fn range(&self, range: usize, publication: usize) -> (PurgeRange, Covered) {
         let publication = publication % self.publications.len();
-        let (range, covered) = match range {
+        match range {
             0 => (PurgeRange::All, Covered::All),
             1 => {
                 let introduced = self.publications[publication].1.clone();
@@ -273,8 +169,16 @@ impl Model {
                 let name = TABLES[other - 2];
                 (table(name), Covered::Table(name.to_owned()))
             }
-        };
-        let purged = self.world.replicas[replica].purge(&range);
+        }
+    }
+
+    /// Takes note of how a purge of what `covered` says ended at `replica`.
+    fn purged(
+        &mut self,
+        replica: usize,
+        covered: Covered,
+        purged: &Result<Purged, PurgeFailure>,
+    ) -> Result<(), TestCaseError> {
         if purged.is_ok() {
             self.event(Some(replica), covered);
         } else {
@@ -283,14 +187,60 @@ impl Model {
         Ok(())
     }
 
-    /// Asks `query` of `publication` at `replica`.
-    fn ask(
+    fn purge(
         &mut self,
         replica: usize,
-        query: usize,
+        range: usize,
         publication: usize,
     ) -> Result<(), TestCaseError> {
-        let versions = &self.publications[publication % self.publications.len()].0;
+        let (range, covered) = self.range(range, publication);
+        let purged = self.world.replicas[replica].purge(&range);
+        self.purged(replica, covered, &purged)
+    }
+
+    /// A purge and `other` at once, in the order `order`.
+    fn at_once(
+        &mut self,
+        (replica, range, publication): (usize, usize, usize),
+        other: &Other,
+        order: &[bool],
+    ) -> Result<(), TestCaseError> {
+        self.steps(true);
+        let (range, covered) = self.range(range, publication);
+        let replicas = &self.world.replicas;
+        let purge = replicas[replica].keeper.purge(&range);
+        match *other {
+            Other::Refresh(refreshed) => {
+                let told = replicas[refreshed].told();
+                let (purged, _) = interleaved(purge, told, order);
+                self.steps(false);
+                self.purged(replica, covered, &purged)
+            }
+            Other::Purge(second, range, publication) => {
+                let (range, second_covered) = self.range(range, publication);
+                let at_once = replicas[second].keeper.purge(&range);
+                let (purged, second_purged) = interleaved(purge, at_once, order);
+                self.steps(false);
+                if let (Ok(purged), Ok(second)) = (&purged, &second_purged) {
+                    prop_assert_ne!(purged.mark, second.mark);
+                }
+                self.purged(replica, covered, &purged)?;
+                self.purged(second, second_covered, &second_purged)
+            }
+        }
+    }
+
+    /// Whether the places take several steps to answer.
+    fn steps(&self, yields: bool) {
+        for place in [&self.world.durable.yields, &self.world.catalog.yields] {
+            place.store(yields, Ordering::SeqCst);
+        }
+    }
+
+    /// Asks `query` of `publication` at `replica`.
+    fn ask(&mut self, replica: usize, query: usize, back: usize) -> Result<(), TestCaseError> {
+        let last = self.publications.len() - 1;
+        let versions = &self.publications[last.saturating_sub(back)].0;
         let read = QUERIES[query].iter().map(|table| versions[*table].clone());
         let reads = ReadVersions {
             known: read.collect(),
@@ -385,6 +335,36 @@ impl Model {
         }
     }
 
+    /// Ends an execution in progress of `replica`, if there is one.
+    fn end(&mut self, replica: usize, newest: bool) -> Result<(), TestCaseError> {
+        let running = &mut self.running[replica];
+        let Some(last) = running.len().checked_sub(1) else {
+            return Ok(());
+        };
+        let ended = running.remove(if newest { last } else { 0 });
+        // The rows of the result say when its execution began.
+        let _running = self.runtime.enter();
+        ended.gathering.finish(facts(ended.began));
+        prop_assert!(ended.reads.complete);
+        Ok(())
+    }
+
+    fn pass(&self, time: Duration) {
+        for clock in &self.clocks {
+            clock.advance(time);
+        }
+    }
+
+    fn catalog_fails(&self, manifests: bool, fails: bool) {
+        let catalog = &self.world.catalog;
+        let failing = if manifests {
+            &catalog.manifests_fail
+        } else {
+            &catalog.fails
+        };
+        failing.store(fails, Ordering::SeqCst);
+    }
+
     fn take(&mut self, step: &Step) -> Result<(), TestCaseError> {
         self.now += 1;
         match *step {
@@ -398,67 +378,78 @@ impl Model {
             Step::Ask {
                 replica,
                 query,
-                publication,
-            } => self.ask(replica, query, publication)?,
-            Step::End { replica } => {
-                if !self.running[replica].is_empty() {
-                    let ended = self.running[replica].remove(0);
-                    // The rows of the result say when its execution began.
-                    let _running = self.runtime.enter();
-                    ended.gathering.finish(facts(ended.began));
-                    prop_assert!(ended.reads.complete);
-                }
-            }
-            Step::Pass { seconds } => {
-                for clock in &self.clocks {
-                    clock.advance(Duration::from_secs(seconds));
-                }
-            }
+                back,
+            } => self.ask(replica, query, back)?,
+            Step::End { replica, newest } => self.end(replica, newest)?,
+            Step::Pass { seconds } => self.pass(Duration::from_secs(seconds)),
             Step::Refresh { replica } => drop(self.world.replicas[replica].refresh()),
+            Step::Interval => {
+                self.pass(INTERVAL);
+                for replica in &self.world.replicas {
+                    drop(replica.refresh());
+                }
+            }
             Step::Restart { replica } => self.restart(replica),
             Step::DurableFails { replica, fails } => {
                 let durable = &self.world.replicas[replica].durable_fails;
                 durable.store(fails, Ordering::SeqCst);
             }
-            Step::CatalogFails { manifests, fails } => {
-                let catalog = &self.world.catalog;
-                let failing = if manifests {
-                    &catalog.manifests_fail
-                } else {
-                    &catalog.fails
-                };
-                failing.store(fails, Ordering::SeqCst);
-            }
+            Step::CatalogFails { manifests, fails } => self.catalog_fails(manifests, fails),
             Step::Work(ref work) => self.work(work),
+            Step::AtOnce {
+                purge,
+                starts,
+                ref other,
+                ref order,
+            } => {
+                if starts {
+                    self.restart(purge.0);
+                }
+                self.at_once(purge, other, order)?;
+            }
         }
         Ok(())
     }
 }
 
-proptest! {
-    #![proptest_config(ProptestConfig::with_cases(512))]
-
-    #[test]
-    fn cch_7_4b_nothing_computed_before_a_purge_or_a_withdrawal_comes_back(
-        steps in prop::collection::vec(step(), 1..250)
-    ) {
-        let mut model = Model::new(World::of(3));
+/// Takes many lists of steps of `strategy`, each over the replicas that `world` gives. A cache
+/// that gives nothing would pass, so the answers it gave are counted over all the lists, of which
+/// there are several times the least asked for.
+fn nothing_comes_back(strategy: impl Strategy<Value = Step>, world: fn() -> World) {
+    const LISTS: u32 = 512;
+    let config = ProptestConfig {
+        source_file: Some(file!()),
+        ..ProptestConfig::with_cases(LISTS)
+    };
+    let given = Cell::new((0, 0));
+    let ran = TestRunner::new(config).run(&prop::collection::vec(strategy, 1..250), |steps| {
+        let mut model = Model::new(world());
         for step in &steps {
             model.take(step)?;
         }
-    }
+        let (hits, shared) = given.get();
+        given.set((hits + model.hits, shared + model.shared));
+        Ok(())
+    });
+    ran.unwrap_or_else(|error| panic!("{error}"));
+    let (hits, shared) = given.get();
+    let least = usize::try_from(LISTS / 4).unwrap();
+    assert!(
+        hits >= least && shared >= least,
+        "{hits} hits, {shared} shared"
+    );
+}
 
-    // Covers: behavior/cache.md#36, behavior/cache.md#44
-    #[test]
-    fn cch_7_4_nothing_covered_comes_back_through_the_shared_tier(
-        steps in prop::collection::vec(sharing_step(), 1..250)
-    ) {
-        let _listening = tracing::subscriber::set_default(Events::default());
-        let mut model = Model::new(World::sharing(3));
-        for step in &steps {
-            model.take(step)?;
-        }
-    }
+#[test]
+fn cch_7_4b_nothing_computed_before_a_purge_or_a_withdrawal_comes_back() {
+    nothing_comes_back(step(), || World::of(3));
+}
+
+// Covers: behavior/cache.md#36, behavior/cache.md#44
+#[test]
+fn cch_7_4_nothing_covered_comes_back_through_the_shared_tier() {
+    let _listening = tracing::subscriber::set_default(Events::default());
+    nothing_comes_back(sharing_step(), || World::sharing(3));
 }
 
 /// The steps of the test above do use the cache and do share executions, before and after a
@@ -469,9 +460,12 @@ fn cch_1_1_the_model_of_the_replicas_gives_stored_and_shared_answers() {
     let ask = Step::Ask {
         replica: 0,
         query: 2,
-        publication: 0,
+        back: 0,
     };
-    let end = Step::End { replica: 0 };
+    let end = Step::End {
+        replica: 0,
+        newest: false,
+    };
     let purge = Step::Purge {
         replica: 0,
         range: 2,
@@ -492,7 +486,7 @@ fn cch_3_3_the_model_of_the_replicas_gives_what_another_computed() {
     let ask = |replica| Step::Ask {
         replica,
         query: 2,
-        publication: 0,
+        back: 0,
     };
     let purge = Step::Purge {
         replica: 2,
@@ -500,7 +494,16 @@ fn cch_3_3_the_model_of_the_replicas_gives_what_another_computed() {
         publication: 0,
     };
     let settle = || Step::Work(Work::Settle);
-    for step in [ask(0), Step::End { replica: 0 }, settle(), ask(1), ask(2)] {
+    for step in [
+        ask(0),
+        Step::End {
+            replica: 0,
+            newest: false,
+        },
+        settle(),
+        ask(1),
+        ask(2),
+    ] {
         model.take(&step).unwrap();
     }
     assert_eq!(model.hits, 2);

@@ -3,10 +3,13 @@
 //! changes nothing.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use accipiter_ports::{
-    Clock, ObjectStore, PortFuture, PublicationVersions, PurgeFailure, PurgeRange,
+    Clock, ManifestId, MonotonicInstant, ObjectStore, PortFuture, PublicationVersions,
+    PurgeFailure, PurgeRange,
 };
+use tokio::time::{sleep, timeout};
 
 use crate::marks::{MarkStore, MarksUnread};
 use crate::memory::Memory;
@@ -16,6 +19,9 @@ use crate::together::together;
 
 /// The marks read at the same time when a replica starts.
 const READ_TOGETHER: u64 = 16;
+
+/// How long to wait before asking again a catalog that failed.
+const PAUSE: Duration = Duration::from_secs(1);
 
 /// Who reads the marks again when an entry of the shared tier names one that this replica does not
 /// know (CCH-7.4).
@@ -39,16 +45,20 @@ pub(crate) struct MarkReader<S> {
     memory: Arc<Memory>,
     publications: Arc<dyn PublicationVersions>,
     clock: Arc<dyn Clock>,
+    /// How long a reading of the marks waits for the catalog: half an interval.
+    patience: Duration,
     source: Source,
 }
 
 impl<S: ObjectStore> MarkReader<S> {
     /// The reader of the marks of `store`, which applies them to `memory`. The publications of
-    /// `publications` say what a purge of one covers.
+    /// `publications` say what a purge of one covers, for at most half of `interval`, which is how
+    /// often the marks are read.
     pub(crate) fn new(
         store: MarkStore<S>,
         memory: Arc<Memory>,
         publications: Arc<dyn PublicationVersions>,
+        interval: Duration,
         clock: Arc<dyn Clock>,
     ) -> Self {
         Self {
@@ -56,6 +66,7 @@ impl<S: ObjectStore> MarkReader<S> {
             memory,
             publications,
             clock,
+            patience: interval / 2,
             source: Source::new("the marks of the purges cannot be read"),
         }
     }
@@ -77,9 +88,9 @@ impl<S: ObjectStore> MarkReader<S> {
         let (last, _) = self.memory.marks();
         let mut next = match last {
             Some(last) => last,
-            None => self.read_first_marks().await?,
+            None => self.read_first_marks(began).await?,
         } + 1;
-        while let Some(covered) = self.read_mark(next).await? {
+        while let Some(covered) = self.read_mark(next, began).await? {
             self.memory.purge(next, covered);
             next += 1;
         }
@@ -89,7 +100,7 @@ impl<S: ObjectStore> MarkReader<S> {
 
     /// Reads the marks once, from the last one back to the last of range `all` (CCH-7.4a), and
     /// applies them together; the number of the last one.
-    async fn read_first_marks(&self) -> Result<u64, MarksUnread> {
+    async fn read_first_marks(&self, began: MonotonicInstant) -> Result<u64, MarksUnread> {
         let last = self.store.last().await?;
         let mut read = Vec::new();
         let mut above = last;
@@ -97,7 +108,7 @@ impl<S: ObjectStore> MarkReader<S> {
             let first = above.saturating_sub(READ_TOGETHER) + 1;
             let numbers = (first..=above).rev();
             let marks = together(numbers.map(|number| async move {
-                let covered = self.read_mark(number).await?;
+                let covered = self.read_mark(number, began).await?;
                 Ok((number, covered.ok_or(MarksUnread)?))
             }));
             for mark in marks.await {
@@ -115,17 +126,39 @@ impl<S: ObjectStore> MarkReader<S> {
         Ok(last)
     }
 
-    /// What the mark `number` covers, with the versions of its publication; `None` when there is
-    /// no such mark yet.
-    async fn read_mark(&self, number: u64) -> Result<Option<Covered>, MarksUnread> {
+    /// What the mark `number` covers, in a reading of the marks that began at `began`; `None` when
+    /// there is no such mark yet.
+    async fn read_mark(
+        &self,
+        number: u64,
+        began: MonotonicInstant,
+    ) -> Result<Option<Covered>, MarksUnread> {
         let Some(range) = self.store.read(number).await? else {
             return Ok(None);
         };
-        match self.covered(range).await {
-            Ok(covered) => Ok(Some(covered)),
-            // The catalog no longer says what the publication introduced: it may be anything.
-            Err(PurgeFailure::ManifestUnknown) => Ok(Some(Covered::All)),
-            Err(PurgeFailure::Unavailable) => Err(MarksUnread),
+        Ok(Some(match range {
+            PurgeRange::All => Covered::All,
+            PurgeRange::Table(table) => Covered::Table(table),
+            PurgeRange::Publication(manifest_id) => {
+                let passed = self.clock.now_monotonic().duration_since(began);
+                let left = self.patience.saturating_sub(passed);
+                // What the catalog does not say in time may be anything (CCH-7.4b): the marks never
+                // wait for it.
+                let given = timeout(left, self.given(&manifest_id)).await;
+                given.unwrap_or(Covered::All)
+            }
+        }))
+    }
+
+    /// What the purge of the publication `manifest_id` covers, asked for until the catalog
+    /// answers: everything when it no longer has its manifest (CCH-7.4).
+    async fn given(&self, manifest_id: &ManifestId) -> Covered {
+        loop {
+            match self.introduced(manifest_id).await {
+                Ok(covered) => return covered,
+                Err(PurgeFailure::ManifestUnknown) => return Covered::All,
+                Err(PurgeFailure::Unavailable) => sleep(PAUSE).await,
+            }
         }
     }
 
@@ -134,11 +167,15 @@ impl<S: ObjectStore> MarkReader<S> {
         Ok(match range {
             PurgeRange::All => Covered::All,
             PurgeRange::Table(table) => Covered::Table(table),
-            PurgeRange::Publication(manifest_id) => {
-                let introduced = self.publications.introduced(&manifest_id).await;
-                let introduced = introduced.map_err(|_| PurgeFailure::Unavailable)?;
-                Covered::Versions(introduced.ok_or(PurgeFailure::ManifestUnknown)?)
-            }
+            PurgeRange::Publication(manifest_id) => self.introduced(&manifest_id).await?,
         })
+    }
+
+    /// The versions that the publication `manifest_id` introduced.
+    async fn introduced(&self, manifest_id: &ManifestId) -> Result<Covered, PurgeFailure> {
+        let introduced = self.publications.introduced(manifest_id).await;
+        let introduced = introduced.map_err(|_| PurgeFailure::Unavailable)?;
+        let introduced = introduced.ok_or(PurgeFailure::ManifestUnknown)?;
+        Ok(Covered::Versions(introduced.into_iter().collect()))
     }
 }

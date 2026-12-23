@@ -220,9 +220,13 @@ small (CCH-9).
 
 A publication that Mergus withdraws leaves the cache by itself: with each read of the pointer
 (`sessions.publication_poll_seconds`) a replica reads the publications withdrawn, and never again
-uses a result computed from the versions they introduced (CCH-6). For anything else, such as data
-corrected in place, an administrator with the scope `accipiter:admin` has two functions
-(CCH-7, CCH-10):
+uses a result computed from the versions they introduced (CCH-6). With or without the cache, it
+stops offering a withdrawn publication: until the pointer names another, a question without a
+session answers `ACC_REC_NO_DATA_PUBLICATION` and the alarm `publication_withdrawn` is raised; a
+session over it answers `ACC_SES_PUBLICATION_WITHDRAWN` until it is renewed (SES-6.8). A Mergus
+catalog whose folder `withdrawn` cannot be listed adopts nothing new. For anything else, such as
+data corrected in place, an administrator with the scope `accipiter:admin` has two functions (CCH-7,
+CCH-10):
 
 - `GET /v1/admin/cache` says what the cache of the replica that answers holds, the last purge it
   knows, and what the last pass left in the shared tier.

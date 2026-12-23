@@ -19,7 +19,7 @@ use accipiter_core::interfaces::{
     ActiveModels, AuditReader, AuditTrail, CurrentPublication, ReadinessProbe,
 };
 use accipiter_core::{Clock, DataComponents, QueryPath, Regeneration, RequestPath, SystemClock};
-use accipiter_identity::ComparedIssuers;
+use accipiter_identity::{ComparedIssuers, IdentitySettings};
 use accipiter_limits::Limits;
 use accipiter_ports::{ModelVersions, ObjectStore, TestClock};
 use accipiter_semantic::DurableModelRegistry;
@@ -30,7 +30,7 @@ use accipiter_storage::requests::DurableRequestStatuses;
 use accipiter_storage::secrets::SecretReader;
 use serde_json::Value;
 
-use super::super::cache::{CacheParts, KeptCache, shared_key};
+use super::super::cache::{CacheParts, KeptCache, PurgeReadings, shared_key};
 use super::super::components;
 use super::super::data::{DataInputs, readiness, receipts, second_approver, started_audit};
 use super::super::installation::{DiscoverInputs, discovered};
@@ -38,7 +38,9 @@ use super::super::pool::{executors, time_zones};
 use super::super::publication::{Adopter, AdoptionServices, AdoptionSource, Catalog, open_catalog};
 use super::super::secrets::owner_digest_key;
 use super::super::sessions::{SessionInputs, SessionSources, session_service};
-use crate::configuration::{CacheConfiguration, Configuration, MergusSettings, StartupSettings};
+use crate::configuration::{
+    CacheConfiguration, Configuration, MergusSettings, SessionConfiguration, StartupSettings,
+};
 
 /// The adopter of a replica, over the durable place and the Mergus catalog.
 pub(super) type ReplicaAdopter = Adopter<&'static Place, &'static Catalog>;
@@ -52,6 +54,8 @@ pub(super) struct Replica {
     pub(super) clock: Arc<TestClock>,
     /// `sessions.publication_poll_seconds`: how far the test advances the clock for a read.
     pub(super) interval: Duration,
+    /// The readings of the marks of the purges, driven by the test.
+    pub(super) purges: PurgeReadings,
     /// The adoption of the publications, driven by the test.
     pub(super) adopter: Arc<ReplicaAdopter>,
     /// The request path.
@@ -67,6 +71,7 @@ struct Adoption {
     registry: Arc<DurableModelRegistry<&'static Place>>,
     publications: Arc<Publications>,
     adopter: Arc<ReplicaAdopter>,
+    purges: PurgeReadings,
     cache: KeptCache,
 }
 
@@ -112,6 +117,8 @@ impl Adoption {
             mergus.poll_interval,
             services,
         ));
+        let purges = cache.purges(interval, clock);
+        purges.read_when_due().await;
         if mergus.catalog.is_some() {
             adopter.read().await;
         }
@@ -120,6 +127,7 @@ impl Adoption {
             registry,
             publications,
             adopter,
+            purges,
             cache,
         }
     }
@@ -202,6 +210,21 @@ impl Adoption {
     }
 }
 
+/// What the sessions of a replica take from its configuration.
+fn session_inputs(
+    configuration: SessionConfiguration,
+    identity: &IdentitySettings,
+    mergus: &MergusSettings,
+    startup: &StartupSettings,
+) -> SessionInputs {
+    SessionInputs {
+        configuration,
+        resource: identity.resource().to_owned(),
+        environment: mergus.environment.clone(),
+        business_time_zone: startup.business_time_zone.clone(),
+    }
+}
+
 /// The clock of a replica, which starts at the time of the machine, and the same one as the
 /// components take it.
 fn clocks() -> (Arc<TestClock>, Arc<dyn Clock>) {
@@ -231,6 +254,7 @@ impl Replica {
         let catalog = catalog(&mergus, &secrets);
         let adoption =
             Adoption::first(places, catalog, &mergus, (&startup, &cache), &injected).await;
+        let sessions = session_inputs(sessions, &identity, &mergus, &startup);
         let inputs = DataInputs {
             startup: &startup,
             limits,
@@ -241,23 +265,22 @@ impl Replica {
             adoption: None,
             poll_interval: mergus.poll_interval,
             worker,
-            sessions: SessionInputs {
-                configuration: sessions,
-                resource: identity.resource().to_owned(),
-                environment: mergus.environment,
-                business_time_zone: startup.business_time_zone.clone(),
-            },
+            sessions,
             issuers: ComparedIssuers::of(&identity).unwrap(),
             discover: DiscoverInputs::new(discover, vec![Door::Api]),
             cache,
         };
         let (data, parts) = adoption.data(inputs, catalog, &injected).await;
-        let first_stages = Arc::new(RequestPath::new(components(identity, &secrets).unwrap()));
+        let identity = components(identity, &secrets).unwrap();
         Self {
             clock,
             interval: mergus.poll_interval,
+            purges: adoption.purges,
             adopter: adoption.adopter,
-            path: (adoption.cache).serve(QueryPath::new(first_stages, data), parts),
+            path: (adoption.cache).serve(
+                QueryPath::new(Arc::new(RequestPath::new(identity)), data),
+                parts,
+            ),
             places,
             audit: adoption.audit,
         }

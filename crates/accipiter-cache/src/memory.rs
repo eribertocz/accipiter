@@ -8,6 +8,7 @@
 //! The lock is held only to look at or change the entries: never while a result is copied,
 //! delivered or awaited.
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use accipiter_ports::{
@@ -198,6 +199,7 @@ impl Memory {
         manifest_id: ManifestId,
         introduced: Vec<DataVersion>,
     ) -> Withdrawal {
+        let introduced: HashSet<DataVersion> = introduced.into_iter().collect();
         let removed = {
             let mut state = self.state();
             let removed = state.groups.detach(|own| any_of(own, &introduced));

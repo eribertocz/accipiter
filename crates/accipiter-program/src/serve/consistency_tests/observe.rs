@@ -94,10 +94,7 @@ pub(super) async fn open_session(path: &QueryPath) -> SessionTicket {
 
 /// Asks the question of the cases on `path`, with `ticket` when there is one.
 pub(super) async fn ask(path: &QueryPath, ticket: Option<&SessionTicket>) -> Answer {
-    let session = ticket.map_or_else(String::new, |ticket| {
-        format!(r#", "session": "{}""#, ticket.as_str())
-    });
-    let body = QUESTION.replace("SESSION", &session);
+    let body = question(ticket);
     let request = check_request(body.as_bytes(), RequestSizeLimit::DEFAULT).unwrap();
     let received = path.receive(Door::Api, Purpose::Query).unwrap();
     let mut stream = path.query(&received, &analyst(), &request).await.unwrap();
@@ -140,9 +137,17 @@ pub(super) async fn purge(path: &QueryPath, range: PurgeRange) -> CachePurge {
     purged.unwrap()
 }
 
-/// The code that refuses the question of the cases on `path`, without a ticket.
-pub(super) async fn refused(path: &QueryPath) -> String {
-    let body = QUESTION.replace("SESSION", "");
+/// The question of the cases, under `ticket` if there is one.
+fn question(ticket: Option<&SessionTicket>) -> String {
+    let session = ticket.map_or_else(String::new, |ticket| {
+        format!(r#", "session": "{}""#, ticket.as_str())
+    });
+    QUESTION.replace("SESSION", &session)
+}
+
+/// The code that refuses the question of the cases on `path`.
+pub(super) async fn refused(path: &QueryPath, ticket: Option<&SessionTicket>) -> String {
+    let body = question(ticket);
     let request = check_request(body.as_bytes(), RequestSizeLimit::DEFAULT).unwrap();
     let received = path.receive(Door::Api, Purpose::Query).unwrap();
     match path.query(&received, &analyst(), &request).await {
