@@ -15,6 +15,7 @@ mod isolation_support;
 mod session_pin_support;
 
 use isolation_support::exchanges::{Answer, Call};
+use isolation_support::lake::ISOLATION;
 use isolation_support::{Profile, Replica, question};
 use serde_json::{Value, json};
 
@@ -116,15 +117,25 @@ fn foreign_answers(replica: &Replica, asker: &Profile, objects: &Objects) -> Vec
     answers
 }
 
-#[test]
-fn tst_2_4_no_profile_receives_or_has_accepted_a_result_receipt_or_ticket_of_another() {
-    let Some(replica) = Replica::start("isolation") else {
-        return;
-    };
+/// A replica without a cache and one with it, over the same data.
+fn replicas(test: &str) -> Option<[Replica; 2]> {
+    let without = Replica::start(test)?;
+    let with = Replica::start_cached(&format!("{test}-cached"), &ISOLATION)?;
+    Some([without, with])
+}
+
+/// The status of `answer` and its body without its identifier: what the cache cannot change.
+fn told(what: String, answer: &Answer) -> (String, u16, String) {
+    (what, answer.status, comparable(answer).1)
+}
+
+/// Every profile asks for every object of the others: what each request receives.
+fn foreign(replica: &Replica) -> Vec<(String, u16, String)> {
+    let mut received = Vec::new();
     let objects: Vec<Objects> = replica
         .profiles
         .iter()
-        .map(|profile| own_objects(&replica, profile))
+        .map(|profile| own_objects(replica, profile))
         .collect();
     let readers = [
         "reader-north",
@@ -134,65 +145,90 @@ fn tst_2_4_no_profile_receives_or_has_accepted_a_result_receipt_or_ticket_of_ano
     ];
     for (profile, own) in replica.profiles.iter().zip(&objects) {
         let reader = readers.contains(&profile.name);
-        assert_eq!(
-            own.ticket.is_some(),
-            reader,
-            "{} opens a session",
-            profile.name
-        );
+        assert_eq!(own.ticket.is_some(), reader, "{}", profile.name);
     }
     for (owner, owned) in replica.profiles.iter().zip(&objects) {
-        for asker in replica
-            .profiles
-            .iter()
-            .filter(|asker| asker.name != owner.name)
-        {
-            for (call, answer) in foreign_answers(&replica, asker, owned) {
+        let others = replica.profiles.iter();
+        for asker in others.filter(|asker| asker.name != owner.name) {
+            let answers = foreign_answers(replica, asker, owned);
+            for (place, (call, answer)) in answers.iter().enumerate() {
                 let what = format!("{} asks {call} of {}", asker.name, owner.name);
                 assert_ne!(answer.status, 200, "{what}: {}", answer.text());
                 for secret in owned.receipts.iter().chain(&owned.ticket) {
                     assert!(!answer.text().contains(secret.as_str()), "{what}");
                 }
+                let what = format!("{}, {}, {place}", asker.name, owner.name);
+                received.push(told(what, answer));
             }
         }
     }
+    received
+}
+
+// Covers: behavior/cache.md#2
+#[test]
+fn tst_2_4_no_profile_receives_or_has_accepted_a_result_receipt_or_ticket_of_another() {
+    let Some([without, with]) = replicas("isolation") else {
+        return;
+    };
+    let received = foreign(&without);
+    assert_ne!(received, []);
+    assert_eq!(foreign(&with), received);
+    assert!(with.cache.entries() > 0, "the cache was used");
+}
+
+/// Each profile asks `metric`, twice: what it receives each time.
+fn asked(replica: &Replica, metric: &str) -> Vec<(&'static str, u16, String)> {
+    let ask = |profile: &Profile| {
+        let body = question(metric, "json", "");
+        let call = Call::new("POST", "/v1/query", Some(&profile.token)).with_body(&body);
+        let answer = replica.send(&call);
+        let received = if answer.status == 200 {
+            total(&answer)
+        } else {
+            comparable(&answer).1
+        };
+        (profile.name, answer.status, received)
+    };
+    let twice = replica.profiles.iter().chain(&replica.profiles);
+    twice.map(ask).collect()
 }
 
 #[test]
 fn tst_2_4a_each_reader_receives_only_the_rows_and_datasets_its_profile_allows() {
-    let Some(replica) = Replica::start("isolation-rows") else {
+    let Some([without, with]) = replicas("isolation-rows") else {
         return;
     };
-    let ask = |name: &str, metric: &str| {
-        let token = Some(replica.profile(name).token.as_str());
-        let body = question(metric, "json", "");
-        replica.send(&Call::new("POST", "/v1/query", token).with_body(&body))
-    };
-    for (name, expected) in [
-        ("reader-north", "150"),
-        ("reader-south", "2000"),
-        ("reader-without-stock", "150"),
-        ("second-issuer-reader", "150"),
+    for (metric, expected) in [
+        (
+            "total_amount",
+            [
+                ("reader-north", "150"),
+                ("reader-south", "2000"),
+                ("reader-without-stock", "150"),
+                ("second-issuer-reader", "150"),
+            ]
+            .as_slice(),
+        ),
+        (
+            "total_quantity",
+            &[
+                ("reader-north", "42"),
+                ("reader-south", "42"),
+                ("second-issuer-reader", "42"),
+            ],
+        ),
     ] {
-        let answer = ask(name, "total_amount");
-        assert_eq!(answer.status, 200, "{name}: {}", answer.text());
-        assert_eq!(
-            total(&answer),
-            expected,
-            "{name} reads the orders of its region"
-        );
+        let received = asked(&without, metric);
+        for (name, status, total) in &received {
+            match expected.iter().find(|(reader, _)| reader == name) {
+                Some((_, expected)) => assert_eq!((*status, total.as_str()), (200, *expected)),
+                None => assert_ne!(*status, 200, "{name} may not ask {metric}: {total}"),
+            }
+        }
+        assert_eq!(asked(&with, metric), received, "{metric}");
     }
-    for name in ["reader-north", "reader-south", "second-issuer-reader"] {
-        let answer = ask(name, "total_quantity");
-        assert_eq!(answer.status, 200, "{name}: {}", answer.text());
-        assert_eq!(total(&answer), "42", "{name} reads the stock");
-    }
-    let refused = ask("reader-without-stock", "total_quantity");
-    assert_ne!(refused.status, 200, "{}", refused.text());
-    for name in ["auditor", "operator"] {
-        let answer = ask(name, "total_amount");
-        assert_ne!(answer.status, 200, "{name} has no query scope");
-    }
+    assert!(with.cache.entries() > 0, "the cache was used");
 }
 
 /// A token of the test issuer for the profile `name`, with the scope `accipiter:discover`.
