@@ -121,6 +121,15 @@ fn is_result_fingerprint(text: &str) -> bool {
     text.starts_with("acc-fp1:")
 }
 
+fn is_catalog_version(text: &str) -> bool {
+    text.strip_prefix("acc-cat1:").is_some_and(|digits| {
+        digits.len() == 64
+            && digits
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    })
+}
+
 fn is_idempotency_key(text: &str) -> bool {
     (1..=128).contains(&text.len()) && text.bytes().all(|byte| (0x20..=0x7E).contains(&byte))
 }
@@ -179,6 +188,14 @@ constrained_string!(
     "a string that starts with acc-fp1:"
 );
 debug_shows_text!(ResultFingerprint);
+
+constrained_string!(
+    /// A version of a catalog (DIS-2.2a): the pattern `^acc-cat1:[0-9a-f]{64}$`.
+    CatalogVersion,
+    is_catalog_version,
+    "acc-cat1: and 64 lower-case hexadecimal digits"
+);
+debug_shows_text!(CatalogVersion);
 
 constrained_string!(
     /// An idempotency key: 1 to 128 printable ASCII characters (`^[\x20-\x7E]{1,128}$`).
