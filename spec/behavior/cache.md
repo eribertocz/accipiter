@@ -20,14 +20,14 @@ What this file relies on:
 
 ## CCH-1 Principles
 
-- **CCH-1.1.** The result cache is only an acceleration. Deleting it whole, at any moment, MUST NOT change any result or produce any error: only the response time changes.
+- **CCH-1.1.** The result cache is only an acceleration. Deleting it whole, at any moment, MUST NOT change any result or produce any error: only the response time changes. So a stored or shared result is given only while the publication of the request can be read: past its `readable_until`, by the injected clock, the request ends as its execution would (EXD-4.7, SES-7.4, SES-7.5).
 - **CCH-1.2.** Accipiter does not decide which results are equal. Two requests share a result only if Menura gave them the same `cache_key.key`.
 - **CCH-1.3.** The key is used as Menura delivers it. Accipiter MUST NOT shorten it, combine it with other values or derive another from the request.
 - **CCH-1.3a.** **Partition by engine.** The cache is divided into partitions by (dialect, exact engine version): an entry is looked up and stored only in the partition of the engine that computed it. Within a partition, the key is used unchanged. When the engine version changes, the previous partition stops being used and is evicted. The compiler version is not needed: if the SQL changes between versions, `plan_hash` changes and the key with it; if it does not change, the result is the same and sharing is correct. **[Verified: Menura specification author, executor contract of Menura 1.2.0, 2026-11-28]**
 - **CCH-1.4.** A result is reached only after the request that asks for it is identified, pinned and compiled (stages 2, 4 and 5). No function, in any door or command, reads the cache by key.
 - **CCH-1.5.** A result with data versions does not expire by time. There is no configurable time to live for the result cache.
 - **CCH-1.6.** The cache is not a data source: no query runs over it.
-- **CCH-1.7.** **Without the section, no cache.** An installation whose configuration has no `[cache]`, or has `enabled = false`, looks nothing up and stores nothing, and answers as 0.7.0 did. An upgrade therefore never takes memory that nobody declared.
+- **CCH-1.7.** **Without the section, no cache.** An installation whose configuration has no `[cache]`, or has `enabled = false`, looks nothing up and stores nothing, and answers as 0.7.0 did. An upgrade therefore takes no more memory than sharing executions does, whose total is stated in REC-9.1b.
 - **CCH-1.8.** **What a hit tells.** A stored result answers sooner, so a user can learn that someone with the same permissions asked the same question since the last change of the data. This is accepted: whoever could learn it may already see the same result.
 
 ## CCH-2 What is stored and what is not
