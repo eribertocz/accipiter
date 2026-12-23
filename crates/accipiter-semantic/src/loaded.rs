@@ -232,7 +232,7 @@ mod tests {
 
     // Covers: behavior/discover/catalog.md#29
     #[test]
-    fn rec_6_1_64_simultaneous_requests_load_a_missing_model_once() {
+    fn dis_2_5a_64_simultaneous_requests_load_a_missing_model_once() {
         let models = LoadedModels::default();
         let together = Barrier::new(64);
         std::thread::scope(|scope| {
