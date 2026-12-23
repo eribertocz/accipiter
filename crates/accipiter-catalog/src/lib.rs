@@ -10,9 +10,9 @@
 //! use accipiter_catalog::LanguagePreference;
 //!
 //! let preference = LanguagePreference::parse("de-CH, fr;q=0.5");
-//! assert_eq!(preference.choose(["de", "fr"]), Some("de"));
-//! assert_eq!(preference.choose(["en", "fr"]), Some("fr"));
-//! assert_eq!(preference.choose(["en"]), None);
+//! assert_eq!(preference.choose(&["de", "fr"]), Some("de"));
+//! assert_eq!(preference.choose(&["en", "fr"]), Some("fr"));
+//! assert_eq!(preference.choose(&["en"]), None);
 //! ```
 
 #![forbid(unsafe_code)]

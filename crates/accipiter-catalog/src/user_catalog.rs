@@ -68,13 +68,11 @@ impl MadeCatalog {
 
     /// The language that the header value `languages` chooses (DIS-10.2a).
     pub(crate) fn spoken(&self, languages: Option<&str>) -> &Spoken {
-        let preference = languages.map(LanguagePreference::parse).unwrap_or_default();
-        let tags = self
-            .translated
-            .iter()
-            .map(|spoken| spoken.language.as_str());
+        let preference = languages.map_or_default(LanguagePreference::parse);
+        let translated = self.translated.iter();
+        let tags: Vec<&str> = translated.map(|spoken| spoken.language.as_str()).collect();
         preference
-            .choose(tags)
+            .choose(&tags)
             .and_then(|tag| {
                 let mut translated = self.translated.iter();
                 translated.find(|spoken| spoken.language.as_str() == tag)

@@ -1,7 +1,9 @@
 //! One page of the catalog (DIS-2.4a): its elements are the datasets, each with all its fields,
 //! and then the metrics.
 
-use accipiter_contracts::documents::catalog::{Catalog, CatalogContract};
+use std::ops::Range;
+
+use accipiter_contracts::documents::catalog::{Catalog, CatalogContract, Dataset, Metric};
 use accipiter_ports::{CatalogPage, CatalogPageRequest, CatalogRefusal, CatalogView};
 use serde_json::Map;
 
@@ -40,25 +42,7 @@ pub(crate) fn page(
     } else {
         None
     };
-    let presentation = catalog.presentation(spoken);
-    let elements = catalog.datasets.len();
-    let datasets = catalog.datasets.iter().take(end).skip(start);
-    let metrics = catalog.metrics.iter();
-    let metrics = metrics
-        .take(end.saturating_sub(elements))
-        .skip(start.saturating_sub(elements));
-    let (datasets, metrics) = match request.view {
-        CatalogView::Full => (
-            datasets.map(|one| presentation.dataset(one)).collect(),
-            metrics.map(|one| presentation.metric(one)).collect(),
-        ),
-        CatalogView::List => (
-            datasets
-                .map(|one| presentation.listed_dataset(one))
-                .collect(),
-            metrics.map(|one| presentation.listed_metric(one)).collect(),
-        ),
-    };
+    let (datasets, metrics) = elements(catalog, spoken, request.view, start..end);
     Ok(CatalogPage::Page(Box::new(Catalog {
         contract: CatalogContract,
         contract_version: Catalog::written_version(),
@@ -70,4 +54,33 @@ pub(crate) fn page(
         next_cursor,
         additional: Map::new(),
     })))
+}
+
+/// The elements of `catalog` at the places `places`, in the language of `spoken`.
+fn elements(
+    catalog: &MadeCatalog,
+    spoken: &Spoken,
+    view: CatalogView,
+    places: Range<usize>,
+) -> (Vec<Dataset>, Vec<Metric>) {
+    let Range { start, end } = places;
+    let presentation = catalog.presentation(spoken);
+    let elements = catalog.datasets.len();
+    let datasets = catalog.datasets.iter().take(end).skip(start);
+    let metrics = catalog.metrics.iter();
+    let metrics = metrics
+        .take(end.saturating_sub(elements))
+        .skip(start.saturating_sub(elements));
+    match view {
+        CatalogView::Full => (
+            datasets.map(|one| presentation.dataset(one)).collect(),
+            metrics.map(|one| presentation.metric(one)).collect(),
+        ),
+        CatalogView::List => (
+            datasets
+                .map(|one| presentation.listed_dataset(one))
+                .collect(),
+            metrics.map(|one| presentation.listed_metric(one)).collect(),
+        ),
+    }
 }

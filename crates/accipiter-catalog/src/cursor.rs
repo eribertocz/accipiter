@@ -101,7 +101,8 @@ mod tests {
                 assert_eq!(scope.position(&changed), None, "{changed}");
             }
         }
-        for damaged in ["", "A", "AAAA", &cursor.as_str()[1..], "é"] {
+        let without_the_first: String = cursor.as_str().chars().skip(1).collect();
+        for damaged in ["", "A", "AAAA", &without_the_first, "é"] {
             assert_eq!(scope.position(damaged), None, "{damaged}");
         }
     }

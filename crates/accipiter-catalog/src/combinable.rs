@@ -65,11 +65,14 @@ impl PathTable {
 
     fn named(&self, path: &NamedPath) -> Option<AmbiguousPath> {
         let name = |place: &usize| self.names.get(*place).cloned();
-        let witness = |witness: &Box<[usize]>| witness.iter().map(name).collect();
         Some(AmbiguousPath {
             from: name(&path.from)?,
             to: name(&path.to)?,
-            paths: path.witnesses.iter().map(witness).collect::<Option<_>>()?,
+            paths: path
+                .witnesses
+                .iter()
+                .map(|witness| witness.iter().map(name).collect())
+                .collect::<Option<_>>()?,
         })
     }
 }

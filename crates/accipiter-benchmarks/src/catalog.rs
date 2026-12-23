@@ -10,9 +10,9 @@ use std::time::Duration;
 
 use accipiter_catalog::KeptCatalogs;
 use accipiter_ports::{
-    CatalogDocuments, CatalogKey, CatalogPage, CatalogPageRequest, CatalogView, Catalogs, Clock,
-    DescribeAnswer, DescribeRequest, DescribedModel, KnownVersions, ModelDescriber,
-    ModelRegistryError, ModelVersion, ModelVersions, PageLimit, PortFuture, UserCatalog,
+    CatalogKey, CatalogPage, CatalogPageRequest, CatalogView, Catalogs, Clock, DescribeAnswer,
+    DescribeRequest, DescribedModel, KnownVersions, ModelDescriber, ModelDescription,
+    ModelRegistryError, ModelVersion, ModelVersions, PageLimit, PortFuture,
 };
 use accipiter_semantic::{LoadedModels, SemanticDescriber};
 
@@ -62,27 +62,14 @@ impl<'a> FirstPage<'a> {
     /// what it makes of the description. `None` when the model has no catalog.
     #[must_use]
     pub fn body(&self, catalogs: &KeptCatalogs, known: &KnownVersions) -> Option<Vec<u8>> {
-        let documents: &CatalogDocuments = self.workload.publication.catalog();
         let key = CatalogKey {
             version: self.workload.model.version(),
-            catalog: documents,
+            catalog: self.workload.publication.catalog(),
             identity: &self.workload.identity,
         };
-        let catalog: Arc<dyn UserCatalog> = match catalogs.kept(&key) {
+        let catalog = match catalogs.kept(&key) {
             Some(kept) => kept,
-            None => {
-                let request = DescribeRequest {
-                    model: DescribedModel::Read(&self.workload.model),
-                    catalog: documents,
-                    identity: &self.workload.identity,
-                };
-                match ready(self.describer.describe(request))? {
-                    Ok(DescribeAnswer::Described(description)) => {
-                        catalogs.keep(&key, &description)?
-                    }
-                    _ => return None,
-                }
-            }
+            None => catalogs.keep(&key, &self.description()?)?,
         };
         let request = CatalogPageRequest {
             view: CatalogView::Full,
@@ -93,6 +80,19 @@ impl<'a> FirstPage<'a> {
         match catalog.page(None, &request).ok()? {
             CatalogPage::Page(page) => serde_json::to_vec(&page).ok(),
             CatalogPage::NotModified { .. } => Some(Vec::new()),
+        }
+    }
+
+    /// What the identity may ask of the model; `None` when it is not described.
+    fn description(&self) -> Option<ModelDescription> {
+        let request = DescribeRequest {
+            model: DescribedModel::Read(&self.workload.model),
+            catalog: self.workload.publication.catalog(),
+            identity: &self.workload.identity,
+        };
+        match ready(self.describer.describe(request))? {
+            Ok(DescribeAnswer::Described(description)) => Some(description),
+            _ => None,
         }
     }
 

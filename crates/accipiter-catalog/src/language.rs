@@ -35,28 +35,23 @@ impl LanguagePreference {
 
     /// The first of `tags` that the ranges find. The range `*` finds none, because it says
     /// nothing of a language; `und` is the original text and never one of the translations.
-    pub fn choose<'t, I>(&self, tags: I) -> Option<&'t str>
-    where
-        I: IntoIterator<Item = &'t str> + Clone,
-    {
+    #[must_use]
+    pub fn choose<'t>(&self, tags: &[&'t str]) -> Option<&'t str> {
         self.ranges
             .iter()
             .filter(|range| *range != "*")
-            .find_map(|range| look_up(range, &tags))
+            .find_map(|range| look_up(range, tags))
     }
 }
 
 /// The tag of `tags` that `range` finds, from the whole range to its first subtag: each step
 /// drops the last subtag, and a single letter or digit that would then be the last.
-fn look_up<'t, I>(range: &str, tags: &I) -> Option<&'t str>
-where
-    I: IntoIterator<Item = &'t str> + Clone,
-{
+fn look_up<'t>(range: &str, tags: &[&'t str]) -> Option<&'t str> {
     let mut range = range;
     loop {
         let found = tags
-            .clone()
-            .into_iter()
+            .iter()
+            .copied()
             .find(|tag| tag.eq_ignore_ascii_case(range) && !is_original(tag));
         if found.is_some() {
             return found;
@@ -122,7 +117,7 @@ mod tests {
     use super::*;
 
     fn chosen<'t>(header: &str, tags: &[&'t str]) -> Option<&'t str> {
-        LanguagePreference::parse(header).choose(tags.iter().copied())
+        LanguagePreference::parse(header).choose(tags)
     }
 
     #[test]
