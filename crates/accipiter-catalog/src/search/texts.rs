@@ -7,7 +7,7 @@ use accipiter_contracts::discover::{ElementKind, Place};
 use accipiter_contracts::documents::catalog::{Dataset, Described, Metric};
 use serde_json::Value;
 
-use crate::comparison::SearchedCatalog;
+use crate::comparison::{GatheredTexts, SearchedCatalog};
 use crate::presentation::{DESCRIPTION, DISPLAY_NAME, translations};
 
 /// The member that holds the synonyms, in `ai_context.value` for the original language (BIZ-1.2
@@ -16,9 +16,9 @@ const SYNONYMS: &str = "synonyms";
 
 /// The elements of a catalog, ready to be searched.
 pub(crate) fn searched_catalog(datasets: &[Dataset], metrics: &[Metric]) -> SearchedCatalog {
-    let mut catalog = SearchedCatalog::default();
+    let mut gathered = GatheredTexts::default();
     let mut add = |kind, element: &Described| {
-        catalog.add(kind, element.reference.as_str(), texts(element));
+        gathered.add(kind, element.reference.as_str(), texts(element));
     };
     for dataset in datasets {
         add(ElementKind::Dataset, &dataset.described);
@@ -29,7 +29,7 @@ pub(crate) fn searched_catalog(datasets: &[Dataset], metrics: &[Metric]) -> Sear
     for metric in metrics {
         add(ElementKind::Metric, &metric.described);
     }
-    catalog
+    gathered.finish()
 }
 
 /// The texts of `element`, each with its place.

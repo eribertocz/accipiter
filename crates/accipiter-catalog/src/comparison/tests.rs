@@ -15,11 +15,11 @@ fn text(searched: &str) -> Vec<String> {
 
 /// A catalog of metrics, each a reference with its texts.
 fn metrics(metrics: &[(&str, &[(Place, &str)])]) -> SearchedCatalog {
-    let mut catalog = SearchedCatalog::default();
+    let mut catalog = GatheredTexts::default();
     for (reference, texts) in metrics {
         catalog.add(ElementKind::Metric, reference, texts.iter().copied());
     }
-    catalog
+    catalog.finish()
 }
 
 /// The references that `searched` finds in `catalog`, in their order.
@@ -135,11 +135,11 @@ fn dis_4_3_equal_matches_go_by_reference_and_then_by_kind_whatever_the_order_giv
     ];
     for _ in 0..elements.len() {
         elements.rotate_left(1);
-        let mut catalog = SearchedCatalog::default();
+        let mut catalog = GatheredTexts::default();
         for (kind, reference) in elements {
             catalog.add(kind, reference, [(Name, "energy")]);
         }
-        let answer = search(&catalog, &text("energy"), &UsageTable::default());
+        let answer = search(&catalog.finish(), &text("energy"), &UsageTable::default());
         let matches = answer.matches.iter();
         let order: Vec<_> = matches.map(|found| elements[found.element]).collect();
         assert_eq!(order, expected);
@@ -187,7 +187,7 @@ fn ops_7_2_the_work_grows_linearly_with_the_model() {
     // The text with the most words, each compared with every word of every element.
     let searched = text("qa qb qc qd qe qf qg qh qi qj");
     let steps = |elements: usize| {
-        let mut catalog = SearchedCatalog::default();
+        let mut catalog = GatheredTexts::default();
         for number in 0..elements {
             // No two elements share a word, so that nothing is saved by sharing it.
             let own = |start| format!("q{start}{number:05}");
@@ -195,7 +195,7 @@ fn ops_7_2_the_work_grows_linearly_with_the_model() {
             let texts = [(Description, description.as_str())];
             catalog.add(ElementKind::Metric, &format!("METRIC{number:05}"), texts);
         }
-        search(&catalog, &searched, &UsageTable::default()).steps
+        search(&catalog.finish(), &searched, &UsageTable::default()).steps
     };
     let hundred = steps(100);
     assert_eq!(hundred, 2 * 100 * 10 * 11);

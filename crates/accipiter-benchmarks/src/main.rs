@@ -78,10 +78,15 @@ fn search_report(workload: &Workload) -> Option<String> {
     let clock = SystemClock::new();
     let searched = Searched::of(workload, &Shape::TARGET)?;
     let mut report = format!("search over {} elements (ms)\n", elements(&Shape::TARGET));
+    let expensive: &str = &most_expensive();
     for (name, text, count) in [
-        ("first search of a catalog", TYPICAL, 1),
+        (
+            "first search of a catalog, the most expensive text",
+            expensive,
+            1,
+        ),
         ("typical text", TYPICAL, SEARCHES),
-        ("most expensive text", &most_expensive(), SEARCHES),
+        ("most expensive text", expensive, SEARCHES),
     ] {
         let mut times = searched.times(&clock, text, count)?;
         times.sort_unstable();

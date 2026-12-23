@@ -37,7 +37,7 @@ struct Ranked<'a> {
 /// match, the more used according to `usage`; then by reference and by kind (DIS-4.3).
 pub(crate) fn search(catalog: &SearchedCatalog, searched: &[String], usage: &UsageTable) -> Found {
     let classes = Classes::of(searched, catalog);
-    let pairs = searched.len() * catalog.words().len();
+    let pairs = searched.len() * catalog.vocabulary().len();
     let mut steps = u64::try_from(pairs).unwrap_or(u64::MAX);
     let mut ranked = Vec::new();
     for (position, element) in catalog.elements().iter().enumerate() {

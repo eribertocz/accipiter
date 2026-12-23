@@ -9,9 +9,9 @@ mod folding;
 mod matching;
 mod order;
 mod text;
-mod typo;
+mod vocabulary;
 
-pub(crate) use element::SearchedCatalog;
+pub(crate) use element::{GatheredTexts, SearchedCatalog};
 pub(crate) use order::{Match, search};
 pub(crate) use text::searched_words;
 pub use text::{SearchLimits, ValueText};

@@ -4,6 +4,10 @@
 /// is `strasse`, and the two lower-case sigmas are one. The mapping of a single character does
 /// not depend on its neighbours nor on a language.
 pub(super) fn folded(text: &str) -> String {
+    if text.is_ascii() {
+        // The same, sooner: it is most of the text of a catalog.
+        return text.to_ascii_lowercase();
+    }
     text.chars()
         .flat_map(char::to_uppercase)
         .flat_map(char::to_lowercase)

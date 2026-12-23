@@ -5,15 +5,12 @@ use std::collections::{BTreeMap, HashMap};
 use accipiter_contracts::discover::{ElementKind, Place};
 
 use super::folding::{folded, words};
+use super::vocabulary::Vocabulary;
 
 /// The texts of a catalog, ready to be searched: each different word once, however many
 /// elements have it, so that a searched word is compared with it once.
-#[derive(Default)]
 pub(crate) struct SearchedCatalog {
-    /// The different words of every element.
-    words: Vec<String>,
-    /// The position of each word in `words`, while elements are added.
-    positions: HashMap<String, usize>,
+    vocabulary: Vocabulary,
     elements: Vec<SearchedElement>,
 }
 
@@ -26,10 +23,18 @@ pub(super) struct SearchedElement {
     pub(super) words: Vec<(usize, Place)>,
 }
 
-impl SearchedCatalog {
+/// The texts of a catalog while its elements are added. What a search finds does not depend on
+/// their order.
+#[derive(Default)]
+pub(crate) struct GatheredTexts {
+    /// The number of each different word: how many there were before it.
+    numbers: HashMap<String, usize>,
+    elements: Vec<SearchedElement>,
+}
+
+impl GatheredTexts {
     /// Adds the element `reference` of `kind`, with `texts`, each with its place. The reference
-    /// is one of its texts without being named among them. What a search finds does not depend
-    /// on the order in which the elements are added.
+    /// is one of its texts without being named among them.
     pub(crate) fn add<'a>(
         &mut self,
         kind: ElementKind,
@@ -39,7 +44,7 @@ impl SearchedCatalog {
         let mut found: BTreeMap<usize, Place> = BTreeMap::new();
         for (place, text) in std::iter::once((Place::Name, reference)).chain(texts) {
             for word in words(&folded(text)) {
-                let best = found.entry(self.position(word)).or_insert(place);
+                let best = found.entry(self.number(word)).or_insert(place);
                 *best = place.min(*best);
             }
         }
@@ -50,17 +55,38 @@ impl SearchedCatalog {
         });
     }
 
-    /// The position of `word` among the different words, where it is added if it is new.
-    fn position(&mut self, word: &str) -> usize {
-        if let Some(position) = self.positions.get(word) {
-            return *position;
+    /// The number of `word`, which has the next one if it is new.
+    fn number(&mut self, word: &str) -> usize {
+        if let Some(number) = self.numbers.get(word) {
+            return *number;
         }
-        let position = self.words.len();
-        self.words.push(word.to_owned());
-        self.positions.insert(word.to_owned(), position);
-        position
+        let number = self.numbers.len();
+        self.numbers.insert(word.to_owned(), number);
+        number
     }
 
+    /// The catalog of the elements added.
+    pub(crate) fn finish(mut self) -> SearchedCatalog {
+        let mut words: Vec<(String, usize)> = self.numbers.into_iter().collect();
+        words.sort_unstable();
+        let mut positions = vec![0; words.len()];
+        for (position, (_, number)) in words.iter().enumerate() {
+            if let Some(of_number) = positions.get_mut(*number) {
+                *of_number = position;
+            }
+        }
+        let every_word = self.elements.iter_mut();
+        for (word, _) in every_word.flat_map(|element| &mut element.words) {
+            *word = positions.get(*word).copied().unwrap_or(*word);
+        }
+        SearchedCatalog {
+            vocabulary: Vocabulary::new(words.into_iter().map(|(word, _)| word)),
+            elements: self.elements,
+        }
+    }
+}
+
+impl SearchedCatalog {
     /// The kind and the reference of the element at `position`, the number of those added before
     /// it.
     pub(crate) fn element(&self, position: usize) -> Option<(ElementKind, &str)> {
@@ -68,9 +94,9 @@ impl SearchedCatalog {
         Some((element.kind, &element.reference))
     }
 
-    /// The different words.
-    pub(super) fn words(&self) -> &[String] {
-        &self.words
+    /// The different words, by which each element names its own.
+    pub(super) const fn vocabulary(&self) -> &Vocabulary {
+        &self.vocabulary
     }
 
     /// The elements, in the order in which they were added.
