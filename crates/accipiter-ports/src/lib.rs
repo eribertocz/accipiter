@@ -75,8 +75,8 @@ pub use audit::{
     UsageCounts, UsageDays, UsageEntry, UtcDay, Verification, parse_instant,
 };
 pub use cache::{
-    CacheMark, CachePartition, CachedResult, DataVersion, DataVersions, GatheredBatch, MemoryHold,
-    ResultCache, ResultFacts, ResultGathering, ResultKey,
+    CacheMark, CacheMonitor, CachePartition, CachedResult, DataVersion, DataVersions,
+    GatheredBatch, MemoryHold, ResultCache, ResultFacts, ResultGathering, ResultKey,
 };
 pub use cancellation::Cancellation;
 pub use catalog::{
@@ -142,8 +142,9 @@ pub use session::{
     TimeZonesUnavailable,
 };
 pub use storage::{
-    ConditionalWrite, DurableExpiryStore, ObjectEntry, ObjectForm, ObjectKey, ObjectStore,
-    ReadOnlyStore, StoreError, StoredObject, Version, WorkStore,
+    ConditionalWrite, DatedEntry, DurableExpiryStore, ObjectContent, ObjectEntry, ObjectForm,
+    ObjectKey, ObjectStore, OpenedObject, ReadOnlyStore, SharedStore, StoreError, StoreRoom,
+    StoredObject, Version, WorkStore,
 };
 pub use usage::UsageCounter;
 pub use value_search::{

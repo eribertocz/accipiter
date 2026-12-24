@@ -182,6 +182,36 @@ and to that of the worker processes: size the machine for the sum. Entries leave
 those of data no longer published first (CCH-5). The memory is not encrypted and is never written
 to disk (CCH-4.5).
 
+The optional section `[cache.shared]` adds a tier that all the replicas share, in the work place:
+what one replica computed, the others find, also after a restart (CCH-3.2). With one replica and
+a local work place it is a directory of the computer.
+
+```toml
+[cache.shared]
+max_bytes = 53687091200               # mandatory, from 64 MiB, at most 80 % of storage.work.max_bytes
+max_entries = 100000                  # 1000 to 1000000
+lookup_timeout_ms = 50                # 1 to 1000: the wait for the store to begin to answer
+read_timeout_ms = 2000                # 100 to 30000: the wait for a complete result
+encryption_key = "secret:accipiter_cache_key"  # mandatory, unlike every other key
+```
+
+Every replica has the same `encryption_key`, which encrypts each result with AES-256-GCM
+(CCH-4). After the key changes, the earlier results are not read again and leave by themselves
+(CCH-4.4). A result that was altered is removed, is never delivered, and leaves a
+`security` record and the alarm `cache_entry_corrupt`, once even when the store does not remove it.
+
+The tier never makes a request fail: a store that is down or slower than the two limits is as if
+the result were not there, and after five failures in a row a replica does not ask it for 30
+seconds (CCH-3.5a). It counts them in `accipiter_cache_shared_failures_total`, and records
+`ACC_CCH_SHARED_UNAVAILABLE` once when it stops asking and once when it asks again. Reading and
+writing it takes memory of `cache.memory.max_bytes`.
+
+Every ten minutes one of the replicas lists the tier and removes the oldest results until 90 % of
+`max_bytes` and of `max_entries` remain; between two passes the tier may take more (CCH-5.4). Over
+100 000 results that is about a hundred requests to list and one for each result removed. A
+result that would take the work place over 80 % of its own maximum is not written, so that closed
+sessions keep their room (CCH-5.4b). The credentials of the work place need to read, write, list and delete.
+
 With or without the section, identical requests that arrive at once on one replica share one
 execution (REC-9). To share it, a replica holds the result of each execution, of at most 64 MiB,
 while it runs and is delivered. **A query that nobody shares takes that memory too.** Without the
@@ -309,12 +339,13 @@ The secrets directory holds one file per secret, named as the configuration name
 | `accipiter_audit_master_key` | `audit.sealed_key` | 32 random bytes in base64url without padding: the master key of the sealed part of the audit log; any other length stops the start with `ACC_OPS_SECRET_INVALID` (AUD-5.2a) |
 | `accipiter_audit_seal_key` | `audit.seal_signing_key` | An Ed25519 private key in PKCS#8 PEM, another key than the two above (OPS-4.3): it signs the seals of the audit log (AUD-7.2) |
 | `accipiter_owner_digest_key` | `storage.owner_digest_key` | 32 random bytes in base64url without padding, another key than the master key of the audit log; any other length stops the start with `ACC_OPS_SECRET_INVALID` (OPS-2.14a, OPS-4.1a) |
+| `accipiter_cache_key` | `cache.shared.encryption_key`, only with that section | 32 random bytes in base64url without padding, unlike every other key; any other length stops the start with `ACC_OPS_SECRET_INVALID` (CCH-4.1, OPS-4.1a) |
 | `tsa_a_certificate` | `audit.timestamps[].certificate`, only with time stamps | One certificate in PEM (`-----BEGIN CERTIFICATE-----`): the one that signs the time stamps of that service (AUD-7.7) |
 | `accipiter_tls_key` | `doors.api.tls.private_key`, only with `mode = "direct"` | One private key in PEM (PKCS#8 `-----BEGIN PRIVATE KEY-----`, or the PKCS#1 or SEC1 forms) that matches the certificate (API-2.2) |
 
 Each use has its own key, all different (OPS-4.3). At start-up Accipiter compares the keys it
 reads: two signing keys with the same public key, or two encryption keys with the same 32 bytes,
-such as `storage.owner_digest_key` and `audit.sealed_key`, stop it with `ACC_OPS_KEY_REUSED`,
+such as `storage.owner_digest_key`, `audit.sealed_key` and `cache.shared.encryption_key`, stop it with `ACC_OPS_KEY_REUSED`,
 naming the two configuration keys (OPS-4.3a, OPS-2.14a). One way to create a signing key:
 
 ```sh
@@ -326,6 +357,7 @@ One way to create the master key of the audit log, and the owner digest key the 
 ```sh
 openssl rand 32 | basenc --base64url | tr -d '=\n' > /run/secrets/accipiter/accipiter_audit_master_key
 openssl rand 32 | basenc --base64url | tr -d '=\n' > /run/secrets/accipiter/accipiter_owner_digest_key
+openssl rand 32 | basenc --base64url | tr -d '=\n' > /run/secrets/accipiter/accipiter_cache_key
 ```
 
 Accipiter does not start if the directory or a file in it is readable by other system users

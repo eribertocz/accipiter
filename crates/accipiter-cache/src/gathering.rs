@@ -5,8 +5,8 @@
 use std::sync::Arc;
 
 use accipiter_ports::{
-    ByteSize, CachedResult, DataVersions, GatheredBatch, MemoryHold, ResultFacts, ResultGathering,
-    ResultKey,
+    ByteSize, CacheMark, CachedResult, DataVersions, GatheredBatch, MemoryHold, ResultFacts,
+    ResultGathering, ResultKey,
 };
 use arrow::array::RecordBatch;
 use arrow::buffer::{Buffer, MutableBuffer};
@@ -15,7 +15,8 @@ use arrow::ipc::writer::StreamEncoder;
 
 use crate::budget::Reservation;
 use crate::memory::{Entry, Memory};
-use crate::metrics::{self, Discarded};
+use crate::metrics::{self, Discarded, Tier};
+use crate::shared::{Finished, SharedTier};
 
 /// The bytes of the mark that ends an Arrow IPC stream.
 const END_OF_STREAM: u64 = 8;
@@ -24,12 +25,21 @@ const END_OF_STREAM: u64 = 8;
 const SURROUNDINGS: u64 = 1024;
 
 /// What a result is gathered for.
-#[derive(Debug)]
 pub(crate) enum Purpose {
-    /// To be stored, with this list of versions, and shared.
-    Store(DataVersions),
+    /// To be stored, and shared.
+    Store(Storing),
     /// Only for the requests that share its execution (REC-9.1b).
     Share,
+}
+
+/// How a result is stored.
+pub(crate) struct Storing {
+    /// Its list of versions (CCH-2.4c).
+    pub(crate) versions: DataVersions,
+    /// The mark its execution began at (CCH-7.4).
+    pub(crate) mark: CacheMark,
+    /// The tier where it is stored besides the memory, if there is one.
+    pub(crate) shared: Option<Arc<SharedTier>>,
 }
 
 /// What was gathered so far.
@@ -91,24 +101,18 @@ impl Gathering {
         gathering
     }
 
-    /// The memory of what surrounds the batches: the key, the versions and the facts.
+    /// The memory of what surrounds the batches.
     fn surroundings(&self) -> u64 {
-        let versions = match &self.purpose {
-            Purpose::Store(versions) => versions.as_slice(),
-            Purpose::Share => &[],
-        };
-        let texts = versions
-            .iter()
-            .map(|version| version.table.len() + version.token.len() + size_of_val(version))
-            .sum::<usize>()
-            + self.key.key.len();
-        SURROUNDINGS.saturating_add(length(texts))
+        match &self.purpose {
+            Purpose::Store(storing) => surroundings(&self.key, &storing.versions),
+            Purpose::Share => surroundings(&self.key, &DataVersions::default()),
+        }
     }
 
     /// Counts that the result is not stored, if it was to be.
     fn discarded(&self, reason: Discarded) {
         if matches!(self.purpose, Purpose::Store(_)) {
-            metrics::discarded(reason);
+            metrics::discarded(Tier::Memory, reason);
         }
     }
 }
@@ -186,20 +190,39 @@ impl ResultGathering for Gathering {
             facts,
             batches: gathered.batches,
         });
-        if let Purpose::Store(versions) = self.purpose {
+        if let Purpose::Store(storing) = self.purpose {
             let entry = Entry {
                 result: Arc::clone(&result),
-                versions,
+                versions: storing.versions.clone(),
                 _surroundings: gathered.surroundings,
             };
-            self.memory.insert(self.key, entry);
+            self.memory.insert(self.key.clone(), entry);
+            if let Some(shared) = storing.shared {
+                shared.store(Finished {
+                    key: self.key,
+                    result: Arc::clone(&result),
+                    versions: storing.versions,
+                    mark: storing.mark,
+                    stream: gathered.size,
+                });
+            }
         }
         Some(result)
     }
 }
 
+/// The memory of what surrounds the batches of the result of `key`, computed from `versions`.
+pub(crate) fn surroundings(key: &ResultKey, versions: &DataVersions) -> u64 {
+    let versions = versions.as_slice().iter();
+    let texts = versions
+        .map(|version| version.table.len() + version.token.len() + size_of_val(version))
+        .sum::<usize>()
+        + key.key.len();
+    SURROUNDINGS.saturating_add(length(texts))
+}
+
 /// The memory that the arrays of `batch` take apart from their buffers.
-fn around(batch: &RecordBatch) -> u64 {
+pub(crate) fn around(batch: &RecordBatch) -> u64 {
     let arrays = batch.columns().iter().map(|column| {
         column
             .get_array_memory_size()
@@ -209,6 +232,6 @@ fn around(batch: &RecordBatch) -> u64 {
 }
 
 /// `length` as the counter holds it.
-fn length(length: usize) -> u64 {
+pub(crate) fn length(length: usize) -> u64 {
     u64::try_from(length).unwrap_or(u64::MAX)
 }

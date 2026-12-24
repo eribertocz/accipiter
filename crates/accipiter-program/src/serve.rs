@@ -20,6 +20,7 @@ mod cache;
 mod clock;
 pub mod data;
 pub mod discover;
+mod door;
 mod failure;
 mod forward;
 pub mod installation;
@@ -288,7 +289,7 @@ async fn start_serving_at(
         discover,
         cache,
     };
-    data::start_door(door, first_stages, inputs).await
+    door::start_door(door, first_stages, inputs).await
 }
 
 /// The clock `clock`, the real randomness, the key source and the introspection with their

@@ -12,7 +12,7 @@ use accipiter_ports::{AdoptedPublication, ByteSize, CachedResult, Clock, DataVer
 
 use crate::budget::{Budget, Reservation};
 use crate::kept::KeptVersions;
-use crate::metrics::{self, Evicted};
+use crate::metrics::{self, Evicted, Tier};
 
 /// A stored result, and the versions it was computed from (CCH-2.4).
 #[derive(Debug)]
@@ -149,15 +149,16 @@ impl Memory {
             (reservation, state.entries.len())
         };
         if space + version > 0 {
-            metrics::evicted(Evicted::Space, space);
-            metrics::evicted(Evicted::Version, version);
+            metrics::evicted(Tier::Memory, Evicted::Space, space);
+            metrics::evicted(Tier::Memory, Evicted::Version, version);
             self.observe(entries);
         }
         reservation
     }
 
     fn observe(&self, entries: usize) {
-        metrics::size(u64::try_from(entries).unwrap_or(u64::MAX), self.bytes());
+        let entries = u64::try_from(entries).unwrap_or(u64::MAX);
+        metrics::size(Tier::Memory, entries, self.bytes());
     }
 
     fn state(&self) -> MutexGuard<'_, State> {

@@ -7,12 +7,14 @@
 //! itself, offers deletion, as [`WorkStore`] (OPS-2.2, OPS-2.5): code that holds the durable or
 //! seals place cannot delete. A place Accipiter only reads offers [`ReadOnlyStore`]. The expiry of
 //! the audit log alone deletes in the durable place, through [`DurableExpiryStore`], a place
-//! opened with its own credential (OPS-2.2, AUD-9.9).
+//! opened with its own credential (OPS-2.2, AUD-9.9). The entries that the replicas share go
+//! through [`SharedStore`] (CCH-3.2).
 
 mod error;
 mod form;
 mod key;
 mod object;
+mod shared;
 
 use std::future::Future;
 
@@ -20,6 +22,7 @@ pub use error::StoreError;
 pub use form::ObjectForm;
 pub use key::ObjectKey;
 pub use object::{ConditionalWrite, ObjectEntry, StoredObject, Version};
+pub use shared::{DatedEntry, ObjectContent, OpenedObject, SharedStore, StoreRoom};
 
 /// A place of objects, as a component uses it.
 pub trait ObjectStore: Send + Sync {

@@ -190,3 +190,23 @@ fn ops_4_3a_a_cache_key_equal_to_another_encryption_key_stops_the_start() {
         assert_eq!(started(configuration), expected, "{name}");
     }
 }
+
+#[test]
+fn ops_4_3a_a_cache_key_equal_to_the_owner_digest_key_stops_the_start() {
+    let configuration = configuration("cache-key-owner", &format!("{UPSTREAM}{SHARED_CACHE}"));
+    let secrets = configuration.secrets_directory.clone().unwrap();
+    for name in ["accipiter_cache_key", "accipiter_owner_digest_key"] {
+        let file = secrets.join(name);
+        std::fs::write(&file, OWN_KEY).unwrap();
+        restrict(&file, 0o600);
+    }
+    let failure = started(configuration).unwrap_err();
+    assert_eq!(
+        failure,
+        ServeFailure::KeyReused {
+            first: "storage.owner_digest_key",
+            second: "cache.shared.encryption_key",
+        }
+    );
+    assert!(!failure.line().contains("Y2NjY2Nj"));
+}

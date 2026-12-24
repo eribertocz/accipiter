@@ -144,6 +144,19 @@ impl SealingMonitor for SealingMetrics {
     }
 }
 
+/// Emits the alarm `alarm_type` of an entry of the shared cache that does not verify, on
+/// `accipiter_alarms_total`, and the event `ACC_CCH_ENTRY_CORRUPT` of the technical log (CCH-4.3,
+/// OPS-5.7).
+pub fn cache_entry_corrupt(alarm_type: &'static str) {
+    tracing::warn!(code = "ACC_CCH_ENTRY_CORRUPT");
+    tracing::info!(
+        target: METRIC_TARGET,
+        metric = "accipiter_alarms_total",
+        "type" = alarm_type,
+        value = 1_u64
+    );
+}
+
 /// The type of the alarm of a failed expiry, from the closed list of ADM-6.3 (AUD-9.9): it has no
 /// code of its own.
 const AUDIT_EXPIRY_FAILED: &str = "audit_expiry_failed";

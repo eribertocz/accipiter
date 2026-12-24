@@ -1,5 +1,5 @@
-//! The result cache of a replica (CCH): the entries, their list of versions and the memory tier,
-//! behind the interface [`ResultCache`] of `accipiter-ports`.
+//! The result cache of a replica (CCH): the entries, their list of versions, the memory tier and
+//! the tier the replicas share, behind the interface [`ResultCache`] of `accipiter-ports`.
 //!
 //! An entry is the Arrow IPC stream of a result with what CCH-2.4 lists, under the key Menura
 //! gives and in the partition of its engine. One counter of bytes holds everything that takes
@@ -28,6 +28,7 @@ mod gathering;
 mod kept;
 mod memory;
 mod metrics;
+mod shared;
 
 use std::sync::Arc;
 
@@ -36,8 +37,11 @@ use accipiter_ports::{
     ResultGathering, ResultKey,
 };
 
-use gathering::{Gathering, Purpose};
+use gathering::{Gathering, Purpose, Storing};
 use memory::Memory;
+use metrics::Tier;
+
+pub use shared::{CacheKey, SharedParts, SharedSettings, SharedTier, TierCount};
 
 /// The maximum per entry, and per shared result without a cache, 64 MiB **[Default]** (CCH-2.3,
 /// REC-9.1b).
@@ -59,6 +63,7 @@ pub struct CacheSizes {
 /// The cache of one replica.
 pub struct ReplicaCache {
     memory: Arc<Memory>,
+    shared: Option<Arc<SharedTier>>,
     max_entry: ByteSize,
     on: bool,
 }
@@ -69,9 +74,28 @@ impl ReplicaCache {
     pub fn new(sizes: CacheSizes, clock: Arc<dyn Clock>) -> Self {
         Self {
             memory: Arc::new(Memory::new(sizes.max_memory, clock)),
+            shared: None,
             max_entry: sizes.max_entry,
             on: true,
         }
+    }
+
+    /// As [`Self::new`], with the shared tier of `settings` over `parts` (CCH-3.2). It is read and
+    /// written only from a Tokio runtime with time, and keeps its size only while
+    /// [`SharedTier::keep_size`] runs.
+    #[must_use]
+    pub fn with_shared(sizes: CacheSizes, settings: SharedSettings, parts: SharedParts) -> Self {
+        let mut cache = Self::new(sizes, Arc::clone(&parts.clock));
+        let memory = Arc::clone(&cache.memory);
+        let shared = SharedTier::new(memory, sizes.max_entry, settings, parts);
+        cache.shared = Some(Arc::new(shared));
+        cache
+    }
+
+    /// The shared tier, if there is one.
+    #[must_use]
+    pub const fn shared(&self) -> Option<&Arc<SharedTier>> {
+        self.shared.as_ref()
     }
 
     /// No cache: nothing is looked up nor stored, and results are gathered only for the requests
@@ -80,6 +104,7 @@ impl ReplicaCache {
     pub fn off(clock: Arc<dyn Clock>) -> Self {
         Self {
             memory: Arc::new(Memory::new(SHARING_MEMORY, clock)),
+            shared: None,
             max_entry: DEFAULT_MAX_ENTRY,
             on: false,
         }
@@ -117,9 +142,12 @@ impl ResultCache for ReplicaCache {
     fn find<'a>(&'a self, key: &'a ResultKey) -> PortFuture<'a, Option<Arc<CachedResult>>> {
         let found = self.held(key);
         if self.on {
-            metrics::lookup(found.is_some());
+            metrics::lookup(Tier::Memory, found.is_some());
         }
-        Box::pin(std::future::ready(found))
+        match &self.shared {
+            Some(shared) if found.is_none() => Box::pin(shared.find(key, self.mark())),
+            _ => Box::pin(std::future::ready(found)),
+        }
     }
 
     fn held(&self, key: &ResultKey) -> Option<Arc<CachedResult>> {
@@ -128,7 +156,11 @@ impl ResultCache for ReplicaCache {
 
     fn gather(&self, key: &ResultKey, versions: Option<DataVersions>) -> Box<dyn ResultGathering> {
         let purpose = match versions.filter(|_| self.on) {
-            Some(versions) => Purpose::Store(versions),
+            Some(versions) => Purpose::Store(Storing {
+                versions,
+                mark: self.mark(),
+                shared: self.shared.clone(),
+            }),
             None => Purpose::Share,
         };
         Box::new(Gathering::begin(
