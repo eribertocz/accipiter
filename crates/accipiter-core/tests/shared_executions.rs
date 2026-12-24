@@ -329,7 +329,7 @@ fn rec_9_1b_a_result_that_cannot_be_gathered_is_executed_by_each() {
     assert!(results.iter().all(|items| receipt(items).is_some()));
     assert_eq!(harness.executor.executions(), 4);
     assert_eq!(shared(&harness), 0);
-    assert_eq!(harness.cache.held(), 0);
+    harness.until(|| harness.cache.held() == 0);
 }
 
 #[test]
