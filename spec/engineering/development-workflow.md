@@ -226,5 +226,5 @@ calling the GitHub API directly for any of those actions.
 | 17 | The target date of a version promised to `ornis` moves | A comment on #348 the same day | FLU-12.10 |
 | 18 | The code checks of one pull request are running and a second pull request is ready | The second is pushed only after the first ends | FLU-12.11 |
 | 19 | A session blocked for 20 minutes on a missing error message | The next sweep names it and the author resolves it in that turn | FLU-12.12 |
-| 20 | Two issues are ready and both list `Cargo.lock` or the same crate | The second session starts when the first is merged | FLU-12.6 |
+| 20 | Two issues are ready and both list the same crate | The second session starts when the first is merged | FLU-12.6 |
 | 21 | A subagent reports a security error | The author reads that code before it writes the finding | FLU-12.13 |
