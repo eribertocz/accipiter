@@ -219,7 +219,7 @@ fn in_own_group(command: &mut Command) {
 
 /// Sends SIGTERM to the process `id`, through `kill`: the tests use no unsafe code.
 #[cfg(unix)]
-fn send_stop(id: u32) {
+pub fn send_stop(id: u32) {
     let status = Command::new("kill")
         .args(["-TERM", &id.to_string()])
         .status()
@@ -230,7 +230,7 @@ fn send_stop(id: u32) {
 /// Sends `CTRL_BREAK_EVENT` to the process group `id`, through a call of the Windows API that
 /// PowerShell makes on the console it shares with the tests: the tests use no unsafe code.
 #[cfg(windows)]
-fn send_stop(id: u32) {
+pub fn send_stop(id: u32) {
     let script = format!(
         "$k = Add-Type -PassThru -Name K -Namespace N -MemberDefinition \
          '[DllImport(\"kernel32.dll\")] public static extern bool \

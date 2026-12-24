@@ -16,6 +16,8 @@ use accipiter_storage::s3::{BucketAddress, PutCondition, PutOutcome, S3Bucket};
 use accipiter_storage::secrets::{SecretReader, SecretReference};
 use serde_json::{Value, json};
 
+use super::inputs::Inputs;
+use super::lake::{Lake, Publication};
 use super::{block_on, variable};
 
 /// The bucket of the Mergus catalog.
@@ -23,6 +25,9 @@ pub const CATALOG_BUCKET: &str = "mergus-catalog";
 
 /// The bucket of the durable place.
 pub const DURABLE_BUCKET: &str = "accipiter-durable";
+
+/// The bucket of the work place, which holds the shared tier of the cache (CCH-3.2).
+pub const WORK_BUCKET: &str = "accipiter-work";
 
 /// The S3 region of the signatures.
 pub const REGION: &str = "us-east-1";
@@ -67,74 +72,73 @@ pub fn bucket(secrets: &Path, bucket: &str) -> S3Bucket {
     S3Bucket::new(&address, credentials, Arc::new(SystemClock::new())).unwrap()
 }
 
-/// The two live `duckdb` tables of the conformance model, read from the file `database`.
-fn live_tables(database: &Path) -> Value {
-    let location = database.to_string_lossy();
-    let table = |name: &str| {
-        json!({
-            "name": format!("shop.{name}"),
-            "physical": format!("shop.{name}"),
-            "level": "A",
-            "engine": "duckdb",
-            "location": location,
-            "encrypted": false,
-            "live": true,
-            "freshness": {},
-            "pin": {"kind": "live"},
-            "quality": {"status": "passed", "passed": 0, "warned": 0, "failed": 0},
-            "health": {"status": "healthy"}
-        })
-    };
-    json!([table("orders"), table("customers")])
-}
-
-/// The manifest of the test, derived from the Mergus example `example` (TST-3.5: an end-to-end
-/// read builds its publication by hand, with data the test creates). Every field of the example
-/// is kept, except `catalogs` and `tables`, which become the live `duckdb` tables of
-/// `database`, and `readable_until`, which the example sets in the past: past it no table is
-/// read (EXD-4.7).
-pub fn derived_manifest(example: &[u8], database: &Path) -> Value {
-    let mut manifest: Value = serde_json::from_slice(example).unwrap();
-    manifest["catalogs"] = json!([]);
-    manifest["tables"] = live_tables(database);
-    manifest["readable_until"] = json!("2999-12-31T00:00:00.000Z");
-    manifest
-}
-
-/// Publishes, as Mergus would, `manifest` and the catalog documents of the conformance model in
-/// `model` under `prefix` of `catalog`, with the pointer of `environment` on it.
+/// Publishes, as Mergus would, `publication` of `lake` under `prefix` of `catalog`, with the
+/// catalog documents of the conformance model of `inputs`, then moves the pointer of
+/// `environment` to it.
 pub fn publish(
     catalog: &S3Bucket,
-    prefix: &str,
-    environment: &str,
-    manifest: &Value,
-    model: &Path,
+    [prefix, environment]: [&str; 2],
+    inputs: &Inputs,
+    lake: &Lake,
+    publication: &Publication,
 ) {
-    let id = manifest["manifest_id"].as_str().unwrap();
-    let document = |name: &str| std::fs::read(model.join(name)).unwrap();
+    let id = publication.id;
+    let example = std::fs::read(&inputs.manifest).unwrap();
+    let manifest = lake.manifest(&example, publication);
+    let schema = std::fs::read(inputs.model.join("catalog-schema.json")).unwrap();
+    let pointer = json!({"manifest_id": id, "moved_at": "2026-11-29T12:00:01.000Z"});
     let objects = [
-        (
-            "ducklake%3Aprod/schema/42.json".to_owned(),
-            document("catalog-schema.json"),
-        ),
-        (
-            "ducklake%3Aprod/state/42.json".to_owned(),
-            document("catalog-state.json"),
-        ),
+        ("ducklake%3Aprod/schema/42.json".to_owned(), schema),
+        lake.state(&inputs.model, publication),
         (
             format!("manifests/{id}.json"),
-            serde_json::to_vec(manifest).unwrap(),
+            serde_json::to_vec(&manifest).unwrap(),
         ),
         (
             format!("envs/{environment}/latest"),
-            format!(r#"{{"manifest_id":"{id}","moved_at":"2026-11-29T12:00:01.000Z"}}"#)
-                .into_bytes(),
+            serde_json::to_vec(&pointer).unwrap(),
         ),
     ];
     for (key, bytes) in objects {
-        let written = block_on(catalog.put(&format!("{prefix}/{key}"), bytes, PutCondition::None));
-        assert!(matches!(written, Ok(PutOutcome::Written(_))), "{key}");
+        write(catalog, &format!("{prefix}/{key}"), bytes);
     }
+}
+
+/// Marks `publication` as withdrawn, as Mergus does before it moves the pointer (MG-REQ-0256).
+pub fn mark_withdrawn(
+    catalog: &S3Bucket,
+    [prefix, environment]: [&str; 2],
+    publication: &Publication,
+) {
+    let marker = format!(
+        "{prefix}/envs/{environment}/withdrawn/{}.json",
+        publication.id
+    );
+    write(catalog, &marker, b"{}".to_vec());
+}
+
+fn write(bucket: &S3Bucket, key: &str, bytes: Vec<u8>) {
+    let written = block_on(bucket.put(key, bytes, PutCondition::None));
+    assert!(matches!(written, Ok(PutOutcome::Written(_))), "{key}");
+}
+
+/// How many results the shared tier holds in `work` that are encrypted with `key`, the text of its
+/// secret: the folder of an entry names its key (CCH-3.2, CCH-4.2a).
+pub fn shared_results(work: &S3Bucket, key: &str) -> usize {
+    use aws_lc_rs::digest::{SHA256, digest};
+    use std::fmt::Write as _;
+    let mut named = b"accipiter-cache-key".to_vec();
+    named.extend(accipiter_contracts::base64::decode_url(key.trim_end()).unwrap());
+    let folder =
+        digest(&SHA256, &named).as_ref()[..8]
+            .iter()
+            .fold("-".to_owned(), |mut text, byte| {
+                let _ = write!(text, "{byte:02x}");
+                text
+            });
+    let listed = block_on(work.list("cache/")).unwrap();
+    let of_key = |name: &str| name.contains(&format!("{folder}/"));
+    listed.iter().filter(|object| of_key(&object.key)).count()
 }
 
 /// One audit chain: each object under `audit/<chain_id>/`, by the sequence number of its first

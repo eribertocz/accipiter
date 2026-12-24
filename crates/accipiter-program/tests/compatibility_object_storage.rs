@@ -1,24 +1,30 @@
-//! The coexistence of two consecutive versions (ADM-8.3, TST-2.14, RDM-3.1): a replica of 0.6.1,
-//! the release binary of `v0.6.1`, and a replica of the binary built from the branch run at once
+//! The coexistence of two consecutive versions (ADM-8.3, TST-2.14, RDM-3.1): a replica of 0.7.0,
+//! the release binary of `v0.7.0`, and a replica of the binary built from the branch run at once
 //! against the same real stores of TST-3.6, and each reads what the other writes.
 //!
 //! What each reads of the other: the receipts kept for `GET /v1/receipts/{id}` (API-4.2), whose
-//! owner 0.6.1 writes in the unkeyed form and the branch in the keyed one (OPS-2.14b, OPS-2.14c);
-//! the receipt key history `receipt-keys/` (RCP-4.3); the model registry (ADM-3); the sessions,
+//! owner both write in the keyed form (OPS-2.14c); the receipt key history `receipt-keys/` (RCP-4.3); the model registry (ADM-3); the sessions,
 //! by their tickets; and the audit log. For the audit log the test checks that both chains stay
 //! intact side by side in the durable place, that every record of both follows the
-//! `accipiter.audit_record` contract, that each query has its start and end records, that 0.6.1
-//! finds the records of the discover functions, and that the whole log verifies with each version
-//! and with the public seal keys of `seal-keys/` (AUD-8.3a, AUD-6.5). The 0.6.1 replica answers
-//! `ACC_NOT_YET_AVAILABLE` to a discover function, which is expected (ADM-8.3).
+//! `accipiter.audit_record` contract, that each query has its start and end records, that each
+//! finds the records of the discover functions of the other, and that the whole log verifies with
+//! each version and with the public seal keys of `seal-keys/` (AUD-8.3a, AUD-6.5).
 //!
-//! The binaries of 0.6.1 are the ones of its release, checked against the sums that the release
-//! publishes. `ACCIPITER_TEST_PREVIOUS_RELEASE` names their directory. Nothing of 0.6.1 is built
+//! Both have the same configuration, with the result cache and its shared tier on: 0.7.0 accepts
+//! it and does not read it. A test of its own follows an upgrade with what 0.8.0 adds to the shared
+//! places, which 0.7.0 does not know: the results of the shared tier, the marks of `cache-marks/`
+//! and the withdrawals (CCH-3.2, CCH-6, CCH-7.4). 0.7.0 goes on answering beside them, starts over
+//! them, takes the place of the branch when an operator goes back, and leaves them as they were.
+//! It answers `ACC_NOT_YET_AVAILABLE` to the functions of the cache, which is expected (ADM-8.3).
+//!
+//! The binaries of 0.7.0 are the ones of its release, checked against the sums that the release
+//! publishes. `ACCIPITER_TEST_PREVIOUS_RELEASE` names their directory. Nothing of 0.7.0 is built
 //! from source or committed.
 //! The test needs the server running, so it is ignored by `cargo test` and run by
 //! `just object-storage`. Each run has its own catalog, environment and model versions, so runs
-//! share nothing they read. The publication is built by hand from the Mergus example, with
-//! live `duckdb` tables over data the test creates from the Menura conformance model (TST-3.5).
+//! share nothing they read. The publications are built by hand from the Mergus example, over
+//! a `DuckLake` catalog that the test creates from the Menura conformance model (TST-3.5).
+//! The active model is one for the whole storage, so the tests run one at a time.
 //!
 //! The test installs the binary of the branch by copying it. A second test, which needs no
 //! server and runs with `cargo test`, checks that such a copy runs at once while other threads
@@ -29,25 +35,22 @@
 mod common;
 mod compatibility;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use accipiter_ports::{SystemClock, SystemRandomness, generate_request_id};
 use serde_json::{Value, json};
 
+use compatibility::cached;
 use compatibility::http::{QUESTION, path_segment, send, token};
 use compatibility::inputs::Inputs;
-use compatibility::replica::{
-    CURRENT, CURRENT_RECEIPT_KEY, PREVIOUS, PREVIOUS_RECEIPT_KEY, Replica, Shared, write_secrets,
-};
+use compatibility::lake::ORDERS;
+use compatibility::replica::{LATER_CACHE_KEYS, Replica};
+use compatibility::run::Run;
 use compatibility::shared_state;
 use compatibility::stores::{self, Chain, DURABLE_BUCKET};
-
-/// The session settings under which Menura fills the data of a case (Menura CS-4.2).
-const MENURA_SESSION: &str =
-    "LOAD icu; SET TimeZone = 'America/La_Paz'; SET integer_division = true;";
 
 /// How many times the question is asked, a second apart, before a replica counts as not using
 /// a newly active model: the other replica reads the active model again every five seconds
@@ -60,132 +63,10 @@ const STARTING_THREADS: usize = 8;
 /// How many times the binary is copied and run at once.
 const FRESH_COPIES: usize = 20;
 
-/// One run of the test: its directory, its identifier and its shared stores.
-struct Run {
-    root: PathBuf,
-    id: String,
-    catalog_prefix: String,
-    environment: String,
-}
-
-impl Run {
-    /// A fresh run: the data of the conformance model in a `DuckDB` file, and the publication
-    /// built from it in the catalog bucket.
-    fn prepare(inputs: &Inputs) -> Self {
-        let id = generate_request_id(&SystemClock::new(), &SystemRandomness::new())
-            .unwrap()
-            .to_string();
-        let root = std::env::temp_dir().join(format!("accipiter-compatibility-{id}"));
-        let run = Self {
-            catalog_prefix: format!("runs/{id}/catalog"),
-            environment: format!("run-{id}"),
-            root,
-            id,
-        };
-        let database = run.fill_database(&inputs.model);
-        let example = std::fs::read(&inputs.manifest).unwrap();
-        let manifest = stores::derived_manifest(&example, &database);
-        let catalog = stores::bucket(&run.client_secrets(), stores::CATALOG_BUCKET);
-        stores::publish(
-            &catalog,
-            &run.catalog_prefix,
-            &run.environment,
-            &manifest,
-            &inputs.model,
-        );
-        run
-    }
-
-    /// The `DuckDB` file of the data of the conformance model.
-    fn fill_database(&self, model: &Path) -> PathBuf {
-        let data = self.root.join("data");
-        std::fs::create_dir_all(&data).unwrap();
-        let database = data.join("conformance.duckdb");
-        let script = format!(
-            "{MENURA_SESSION}\n{}",
-            std::fs::read_to_string(model.join("data.sql")).unwrap()
-        );
-        accipiter_executor_duckdb::fixtures::create_database(&database, &[], &script).unwrap();
-        database
-    }
-
-    /// The secrets directory of the test's own clients of the buckets.
-    fn client_secrets(&self) -> PathBuf {
-        let directory = self.root.join("client");
-        std::fs::create_dir_all(&directory).unwrap();
-        write_secrets(
-            &directory,
-            &[
-                ("storage", &stores::store_credentials()),
-                ("storage_seals", &stores::seals_credentials()),
-            ],
-        )
-    }
-
-    fn shared(&self) -> Shared<'_> {
-        Shared {
-            catalog_prefix: &self.catalog_prefix,
-            environment: &self.environment,
-        }
-    }
-
-    /// The replica of the previous version, from the binaries of its release.
-    fn start_previous(&self, inputs: &Inputs) -> Replica {
-        let directory = self.root.join("previous");
-        std::fs::create_dir_all(&directory).unwrap();
-        let program = inputs.previous_program();
-        Replica::start(
-            PREVIOUS,
-            &program,
-            directory,
-            &self.shared(),
-            PREVIOUS_RECEIPT_KEY,
-        )
-    }
-
-    /// The current replica, from the binaries of the branch, installed side by side (OPS-1.1).
-    fn start_current(&self, inputs: &Inputs) -> Replica {
-        let directory = self.root.join("current");
-        let bin = directory.join("bin");
-        std::fs::create_dir_all(&bin).unwrap();
-        let suffix = std::env::consts::EXE_SUFFIX;
-        let program = bin.join(format!("accipiter{suffix}"));
-        common::copy_executable(Path::new(env!("CARGO_BIN_EXE_accipiter")), &program);
-        common::copy_executable(
-            &inputs.worker,
-            &bin.join(format!("accipiter-worker{suffix}")),
-        );
-        Replica::start(
-            CURRENT,
-            &program,
-            directory,
-            &self.shared(),
-            CURRENT_RECEIPT_KEY,
-        )
-    }
-
-    /// The model of the conformance case under a description of this run and of `which`, so
-    /// that each run and each version registers a model version of its own (ADM-3.2).
-    fn model(&self, inputs: &Inputs, which: &str) -> String {
-        let model = std::fs::read_to_string(inputs.model.join("model.yaml")).unwrap();
-        let description =
-            "    description: Catalog state with a period without rows that is not listed\n";
-        assert!(model.contains(description), "the model has its description");
-        model.replacen(
-            description,
-            &format!(
-                "    description: The {which} model of the run {}\n",
-                self.id
-            ),
-            1,
-        )
-    }
-}
-
-impl Drop for Run {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
+/// The turn of a test over the shared storage: it has one active model (ADM-3.4).
+fn turn() -> MutexGuard<'static, ()> {
+    static TURN: Mutex<()> = Mutex::new(());
+    TURN.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Registers `model` on `replica` and activates it (ADM-3.1, ADM-3.4); returns its version.
@@ -457,8 +338,9 @@ fn tst_1_1_a_freshly_copied_binary_runs_at_once_while_other_threads_start_proces
 }
 
 #[test]
-#[ignore = "needs the S3-compatible server of `just object-storage` and the v0.6.1 binaries"]
-fn adm_8_3_tst_2_14_a_replica_of_0_6_1_and_one_of_the_branch_read_what_the_other_writes() {
+#[ignore = "needs the S3-compatible server of `just object-storage` and the v0.7.0 binaries"]
+fn adm_8_3_tst_2_14_a_replica_of_0_7_0_and_one_of_the_branch_read_what_the_other_writes() {
+    let _turn = turn();
     let Some(inputs) = Inputs::find() else {
         return;
     };
@@ -497,5 +379,69 @@ fn adm_8_3_tst_2_14_a_replica_of_0_6_1_and_one_of_the_branch_read_what_the_other
     assert_eq!(
         verification.discrepancy, None,
         "the chains verify across the upgrade"
+    );
+}
+
+#[test]
+#[ignore = "needs the S3-compatible server of `just object-storage` and the v0.7.0 binaries"]
+fn adm_8_3_tst_2_14_0_7_0_works_beside_the_cache_of_the_branch_and_after_it() {
+    let _turn = turn();
+    let Some(inputs) = Inputs::find() else {
+        return;
+    };
+    let mut run = Run::prepare(&inputs);
+    let [first, second, third] = &run.lake.publications;
+    let previous = run.start_previous(&inputs);
+    let current = run.start_current(&inputs);
+    let model = register_and_activate(&previous, &run.model(&inputs, "cached"));
+    for replica in [&previous, &current] {
+        query_with_model(replica, &model);
+    }
+    let kept = query_kept(&current, &model);
+    cached::assert_no_cache_yet(&previous);
+
+    // The shared tier: only the branch uses it, and it finds it again after a restart.
+    run.wait_for_shared(1);
+    current.stop();
+    let current = run.start_current(&inputs);
+    assert_eq!(cached::ask(&current), (first.total, true));
+    assert_eq!(cached::ask(&previous), (first.total, false));
+
+    // A purge, and then a publication that is withdrawn.
+    let mark = cached::purge(&current, ORDERS);
+    assert_eq!(cached::ask(&current), (first.total, false));
+    run.publish(&inputs, second);
+    for replica in [&previous, &current] {
+        cached::ask_until(replica, second.total);
+    }
+    run.withdraw(&inputs, second, third);
+    for replica in [&previous, &current] {
+        cached::ask_until(replica, third.total);
+    }
+
+    // The previous version starts again over all of it, and reads what the branch wrote.
+    previous.stop();
+    let previous = run.start_previous(&inputs);
+    assert_eq!(cached::ask(&previous), (third.total, false));
+    assert_receipt_read(&previous, &current, &kept);
+    shared_state::assert_cache_records_found(&previous, mark, second.id);
+    shared_state::assert_audit_log_intact(&[&previous, &current]);
+
+    // Going back: the previous version in the place of the branch.
+    current.stop();
+    let back = run.go_back(&inputs);
+    assert_eq!(cached::ask(&back), (third.total, false));
+    shared_state::assert_audit_log_intact(&[&back]);
+    back.stop();
+    previous.stop();
+
+    // The upgrade again, now with the keys that only the branch knows: what the cache wrote is
+    // still there.
+    run.more_cache_keys = LATER_CACHE_KEYS;
+    let current = run.start_current(&inputs);
+    assert_eq!(cached::last_mark(&current), mark);
+    assert_eq!(
+        cached::ask(&current),
+        (run.lake.publications[2].total, true)
     );
 }
