@@ -2,7 +2,7 @@
 //! that made the request only (API-4.2, ERR-1.7, OPS-2).
 //!
 //! Each receipt is one object, `receipts/<request_id>`, written "only if absent" (OPS-2.3). Its
-//! content is two lines: the owner digest, written in the unkeyed form and read in both forms
+//! content is two lines: the owner digest, written in the keyed form and read in both forms
 //! (OPS-2.14 to OPS-2.14c), and the compact JWS of the receipt. The owner is kept only as that
 //! digest, so the durable place never holds the identity in clear. An auditor reads a receipt
 //! whoever made it (RCP-6.4a, RCP-6.7a). Nothing here deletes: the expiry of the audit log
@@ -15,7 +15,7 @@ use accipiter_ports::{
     StoreError,
 };
 
-use crate::owner_digest::{OwnerDigestKey, is_owner_digest, unkeyed};
+use crate::owner_digest::{OwnerDigestKey, is_owner_digest};
 
 /// The prefix of the key of every kept receipt.
 const PREFIX: &str = "receipts";
@@ -28,8 +28,8 @@ pub struct DurableReceipts<S> {
 }
 
 impl<S: ObjectStore> DurableReceipts<S> {
-    /// The receipts kept in `store`, the durable place (OPS-2), whose owners are read with the
-    /// owner digest key `owner_key` (OPS-2.14b).
+    /// The receipts kept in `store`, the durable place (OPS-2), whose owners are written and
+    /// read with the owner digest key `owner_key` (OPS-2.14b, OPS-2.14c).
     pub const fn new(store: S, owner_key: OwnerDigestKey) -> Self {
         Self { store, owner_key }
     }
@@ -43,7 +43,7 @@ impl<S: ObjectStore> DurableReceipts<S> {
         let key = key(request_id)?;
         let content = format!(
             "{}\n{}\n",
-            unkeyed(&owner.issuer_id, &owner.subject),
+            self.owner_key.keyed(&owner.issuer_id, &owner.subject),
             receipt.as_str()
         );
         match self.store.create(&key, content.into_bytes()).await? {

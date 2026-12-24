@@ -51,8 +51,10 @@ impl MarkTable {
         {
             return Arc::clone(marks);
         }
+        let loaded = self.loaded.active(model, publication.catalog());
+        let inputs = loaded.and_then(|loaded| loaded.inputs());
         let marks = Arc::new(PersonalDataMarks::of(
-            self.loaded.active(model, publication.catalog()).as_ref(),
+            inputs.as_deref(),
             publication.personal_columns(),
         ));
         *self.held() = Some((

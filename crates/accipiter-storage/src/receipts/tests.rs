@@ -5,6 +5,7 @@ use std::sync::Mutex;
 use accipiter_ports::{IssuerId, ObjectEntry, StoredObject, Subject, Version};
 
 use super::*;
+use crate::owner_digest::unkeyed;
 
 /// A durable place in memory.
 #[derive(Default)]
@@ -176,15 +177,32 @@ fn ops_2_14b_a_stored_value_in_neither_form_matches_no_owner() {
 }
 
 #[test]
-fn ops_2_14c_row_25_a_receipt_written_by_0_6_0_has_an_unkeyed_owner_line() {
+fn ops_2_14c_a_receipt_written_by_0_7_0_has_a_keyed_owner_line() {
     let store = Memory::default();
     let receipts = DurableReceipts::new(&store, key());
     let analyst = owner("company", "analyst-1");
     block_on(receipts.keep(request_id(), &analyst, &receipt())).unwrap();
     let line = owner_line(&store);
-    assert_eq!(line.len(), 64);
-    assert!(line.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')));
-    assert_eq!(line, unkeyed(&analyst.issuer_id, &analyst.subject));
+    assert_eq!(line, key().keyed(&analyst.issuer_id, &analyst.subject));
+    assert_eq!(
+        block_on(receipts.find(request_id(), &analyst)),
+        Ok(Some(receipt()))
+    );
+}
+
+#[test]
+fn ops_2_14c_row_25_an_unkeyed_receipt_of_0_6_0_is_still_delivered_to_its_owner_only() {
+    let store = Memory::default();
+    let analyst = owner("company", "analyst-1");
+    written_by_another_version(&store, &unkeyed(&analyst.issuer_id, &analyst.subject));
+    assert_eq!(owner_line(&store).len(), 64);
+    let receipts = DurableReceipts::new(&store, key());
+    assert_eq!(
+        block_on(receipts.find(request_id(), &analyst)),
+        Ok(Some(receipt()))
+    );
+    let other = owner("company", "analyst-2");
+    assert_eq!(block_on(receipts.find(request_id(), &other)), Ok(None));
 }
 
 #[test]

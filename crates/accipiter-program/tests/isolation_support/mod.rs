@@ -49,7 +49,7 @@ use crate::session_pin_support::{
     Compatible, Directories, Ignored, NoKeys, Zones, block_on, limits, places,
 };
 use exchanges::{Answer, Call, send};
-use lake::{Adoptions, DATA_SOURCE, ENVIRONMENT};
+use lake::{Adoptions, DATA_SOURCE, ENVIRONMENT, Fixture, ISOLATION};
 
 /// The Mergus commit of TST-3.5.
 const MERGUS_COMMIT: &str = "9989f3944adb52786f3e6400269cd0a18324c770";
@@ -120,11 +120,21 @@ fn worker_program() -> Option<PathBuf> {
     present(binary, "the accipiter-worker binary (build the workspace)")
 }
 
+/// The model of `fixture`.
+pub fn model(fixture: &Fixture) -> Vec<u8> {
+    let path = format!("models/{}/model.yaml", fixture.name);
+    fs::read(fixtures().join(path)).unwrap()
+}
+
 /// The model registry of the test, over its durable place.
 type Registry = DurableModelRegistry<&'static Place>;
 
-/// The registry, with the isolation model registered and activated (ADM-3.1, ADM-3.4).
-fn registry(places: &'static Places, publications: &Publications) -> Arc<Registry> {
+/// The registry, with the model of `fixture` registered and activated (ADM-3.1, ADM-3.4).
+fn registry(
+    places: &'static Places,
+    fixture: &Fixture,
+    publications: &Publications,
+) -> Arc<Registry> {
     let registry = DurableModelRegistry::new(
         places.durable(),
         Arc::new(SystemClock::new()),
@@ -135,7 +145,7 @@ fn registry(places: &'static Places, publications: &Publications) -> Arc<Registr
         Subject::new("admin-1".to_owned()).unwrap(),
     );
     let state = publications.current();
-    let content = fs::read(fixtures().join("models/isolation/model.yaml")).unwrap();
+    let content = model(fixture);
     block_on(async {
         let registered = registry
             .register(content, None, &state, &administrator)
@@ -221,10 +231,18 @@ fn first_stages() -> RequestPath {
 }
 
 /// The request path of the replica under `root`, with its `places`, over the real components.
-fn query_path(root: &Path, places: &'static Places, example: &[u8], program: PathBuf) -> QueryPath {
-    let data = fs::read_to_string(fixtures().join("data/isolation/data.sql")).unwrap();
-    let (adoptions, publications) = lake::publish_and_adopt(root, places.durable(), &data, example);
-    let registry = registry(places, &publications);
+fn query_path(
+    root: &Path,
+    places: &'static Places,
+    fixture: &Fixture,
+    example: &[u8],
+    program: PathBuf,
+) -> QueryPath {
+    let data = format!("data/{}/data.sql", fixture.name);
+    let data = fs::read_to_string(fixtures().join(data)).unwrap();
+    let (adoptions, publications) =
+        lake::publish_and_adopt(root, places.durable(), fixture, &data, example);
+    let registry = registry(places, fixture, &publications);
     let sessions = sessions(places, &publications, Arc::clone(&adoptions), &registry);
     let versions = Arc::clone(&registry) as _;
     let regeneration = crate::session_pin_support::regeneration(places, versions, adoptions);
@@ -240,12 +258,12 @@ fn query_path(root: &Path, places: &'static Places, example: &[u8], program: Pat
         SystemClock::new(),
     );
     let owner = OwnerDigestKey::new(&[0x4f; 32]);
-    let (compiler, discover) = crate::session_pin_support::over_models(Arc::clone(&registry) as _);
+    let (compiler, discover) = crate::discover_support::over_models(Arc::clone(&registry) as _);
     QueryPath::new(
         Arc::new(first_stages()),
         DataComponents {
             clock: Arc::new(SystemClock::new()),
-            limits: Arc::new(limits()),
+            limits: Arc::new(limits(fixture.requests)),
             models: Arc::clone(&registry) as _,
             registry,
             publication: publications as Arc<dyn CurrentPublication>,
@@ -313,13 +331,18 @@ pub struct Replica {
 impl Replica {
     /// The replica of the test `test`; `None` when an upstream input is absent outside CI.
     pub fn start(test: &str) -> Option<Self> {
+        Self::start_with(test, &ISOLATION)
+    }
+
+    /// The replica of the test `test` over `fixture`.
+    pub fn start_with(test: &str, fixture: &Fixture) -> Option<Self> {
         let (Some(example), Some(program)) = (example(), worker_program()) else {
             return None;
         };
         let root = std::env::temp_dir().join(format!("accipiter-{test}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let places = places(&root);
-        let path = query_path(&root, places, &fs::read(example).unwrap(), program);
+        let path = query_path(&root, places, fixture, &fs::read(example).unwrap(), program);
         let address = serve(path);
         let profiles = PROFILES.iter().map(|name| profile(address, name)).collect();
         Some(Self {
@@ -338,6 +361,24 @@ impl Replica {
             .unwrap()
     }
 
+    /// A token of `subject` with these scopes, the role `analyst` and the attribute `region`.
+    pub fn token(&self, subject: &str, scopes: &[&str], region: &str) -> String {
+        self.token_with_roles(subject, scopes, &["analyst"], region)
+    }
+
+    /// As [`Self::token`], with `roles`.
+    pub fn token_with_roles(
+        &self,
+        subject: &str,
+        scopes: &[&str],
+        roles: &[&str],
+        region: &str,
+    ) -> String {
+        let identity = json!({"subject": subject, "scopes": scopes, "roles": roles,
+                              "attributes": {"region": region}});
+        development_token(self.address, &identity)
+    }
+
     /// Sends `call`.
     pub fn send(&self, call: &Call<'_>) -> Answer {
         send(self.address, call)
@@ -350,21 +391,27 @@ impl Drop for Replica {
     }
 }
 
+/// An access token of the test issuer of the replica at `address`, through `POST /dev/token`
+/// (IDN-12.7).
+fn development_token(address: SocketAddr, identity: &Value) -> String {
+    let body = json!({"subject": identity["subject"], "scopes": identity["scopes"],
+                      "roles": identity["roles"], "attributes": identity["attributes"]});
+    let body = body.to_string();
+    let answer = send(
+        address,
+        &Call::new("POST", "/dev/token", None).with_body(&body),
+    );
+    assert_eq!(answer.status, 200, "{identity}: {}", answer.text());
+    answer.json()["access_token"].as_str().unwrap().to_owned()
+}
+
 /// The profile `name`, with a token of its issuer: the test issuer of the replica at `address`
 /// through `POST /dev/token` (IDN-12.7), or the second issuer.
 fn profile(address: SocketAddr, name: &'static str) -> Profile {
     let path = fixtures().join(format!("identities/{name}.json"));
     let fixture: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
     let token = if fixture["issuer"] == "dev" {
-        let body = json!({"subject": fixture["subject"], "scopes": fixture["scopes"],
-                          "roles": fixture["roles"], "attributes": fixture["attributes"]});
-        let body = body.to_string();
-        let answer = send(
-            address,
-            &Call::new("POST", "/dev/token", None).with_body(&body),
-        );
-        assert_eq!(answer.status, 200, "{name}: {}", answer.text());
-        answer.json()["access_token"].as_str().unwrap().to_owned()
+        development_token(address, &fixture)
     } else {
         identity::partner_token(&fixture)
     };

@@ -12,7 +12,6 @@ use accipiter_contracts::discover::{
 };
 use accipiter_contracts::documents::catalog::{Catalog, CatalogContract, Described, Metric};
 use accipiter_contracts::{CatalogVersion, NonEmptyText};
-use accipiter_core::DiscoverComponents;
 use accipiter_ports::{
     CatalogKey, CatalogOutcome, CatalogPage, CatalogPageRequest, CatalogRefusal, Catalogs,
     CompilerDocument, DescribeAnswer, DescribeFailure, DescribeRequest, DescribedModel,
@@ -20,12 +19,15 @@ use accipiter_ports::{
 };
 use serde_json::Map;
 
+/// The document of every description.
+pub const DESCRIPTION: &[u8] = b"the description of alice";
+
 /// The description of the model whose versions repeat `digit`.
 pub fn description(digit: char) -> ModelDescription {
     ModelDescription {
         model_hash: digit.to_string(),
         security_fingerprint: "s".to_owned(),
-        document: CompilerDocument::new(b"{}".to_vec()),
+        document: CompilerDocument::new(DESCRIPTION.to_vec()),
     }
 }
 
@@ -35,6 +37,8 @@ pub struct TestDescriber {
     pub answers: Mutex<BTreeMap<char, Result<DescribeAnswer, DescribeFailure>>>,
     /// Each call: the first digit of the version, and whether it is read from the registry.
     pub calls: Mutex<Vec<(char, bool)>>,
+    /// Who asked in each call.
+    pub subjects: Mutex<Vec<String>>,
 }
 
 impl TestDescriber {
@@ -58,6 +62,8 @@ impl ModelDescriber for TestDescriber {
         };
         let digit = version.as_str().chars().next().unwrap();
         self.calls.lock().unwrap().push((digit, stored));
+        let subject = request.identity.menura_subject();
+        self.subjects.lock().unwrap().push(subject);
         let answer = self.answers.lock().unwrap().get(&digit).cloned();
         let described = || Ok(DescribeAnswer::Described(description(digit)));
         let answer = answer.unwrap_or_else(described);
@@ -220,21 +226,5 @@ impl Catalogs for TestCatalogs {
             change: ChangeKind::Changed,
             previous_reference: None,
         }])
-    }
-}
-
-/// The test implementations of what the discover functions read.
-#[derive(Default)]
-pub struct Discovered {
-    pub describer: Arc<TestDescriber>,
-    pub catalogs: Arc<TestCatalogs>,
-}
-
-impl Discovered {
-    pub fn components(&self) -> DiscoverComponents {
-        DiscoverComponents {
-            describer: self.describer.clone(),
-            catalogs: self.catalogs.clone(),
-        }
     }
 }

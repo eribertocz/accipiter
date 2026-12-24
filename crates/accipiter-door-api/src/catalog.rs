@@ -10,7 +10,6 @@
 mod parameters;
 
 use accipiter_contracts::discover::{DiscoverBody, DiscoverRejection};
-use accipiter_contracts::stage_one::{Rejection, RequestSizeLimit};
 use accipiter_contracts::{CatalogVersion, NonEmptyText};
 use accipiter_core::{
     CatalogAsked, CatalogOperation, CatalogPage, CatalogReply, DiscoverReceived, Identity,
@@ -21,10 +20,11 @@ use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::Response;
 use serde::Serialize;
 
+use crate::discover::{only_ticket, read_body};
 use crate::protected::RequestBody;
 use crate::responses::{bare, document_response, internal, with_body};
 use crate::served::ServedFunction;
-use crate::sessions::{ACCIPITER_SESSION, header_ticket, ticket_in_two_places};
+use crate::sessions::header_ticket;
 
 /// The media type of every answer with a body.
 const JSON: &str = "application/json";
@@ -93,17 +93,10 @@ fn with_ticket<B: DiscoverBody>(
     asked: CatalogAsked,
     operation: fn(B) -> CatalogOperation,
 ) -> Result<CatalogAsked, DiscoverRejection> {
-    let RequestBody::Read(bytes) = call.body else {
-        return Err(DiscoverRejection::Request(Rejection::TooLarge));
-    };
-    let (body, in_body, members) = B::read(bytes, RequestSizeLimit::DEFAULT)?;
-    let in_header = header_ticket(call.headers).map_err(DiscoverRejection::Request)?;
-    if in_body.is_some() && call.headers.contains_key(ACCIPITER_SESSION) {
-        return Err(DiscoverRejection::Request(ticket_in_two_places()));
-    }
+    let (body, in_body, members) = read_body::<B>(call.body)?;
     Ok(CatalogAsked {
         operation: operation(body),
-        ticket: in_body.or(in_header),
+        ticket: only_ticket(call.headers, in_body)?,
         body: Some(members),
         ..asked
     })

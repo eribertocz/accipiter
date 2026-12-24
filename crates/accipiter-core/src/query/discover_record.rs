@@ -7,13 +7,14 @@ use std::sync::Arc;
 use accipiter_contracts::Uuid;
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_ports::{
-    AuditEvent, AuditRead, CancelledBy, DiscoverEnd, Identity, ReadAction, RecordedIdentity, Status,
+    AuditEvent, AuditRead, CancelledBy, DiscoverEnd, Identity, ModelVersion, ReadAction,
+    RecordedIdentity, Status,
 };
 use serde_json::Map;
 use tokio::runtime::Handle;
 
-use super::admission::Refusal;
 use super::deliveries::DeliveryInProgress;
+use super::refusal::Refusal;
 use super::timings::StageTimings;
 use super::{DataComponents, DiscoverPin, Received, records};
 
@@ -38,6 +39,7 @@ impl Record {
             sealed: None,
             status: Status::Ok,
             timings_ms: BTreeMap::new(),
+            warnings: Vec::new(),
         };
         Self {
             end: Box::new(end),
@@ -50,6 +52,13 @@ impl Record {
         self.end.status = status;
         self.end.timings_ms = self.timings.milliseconds();
         AuditEvent::DiscoverEnd(self.end)
+    }
+
+    /// The end record of a request refused with `refusal`: its exact code (SES-2.6) and the
+    /// warnings of the compiler (REC-6.6).
+    pub(super) fn refused(mut self, refusal: &Refusal) -> AuditEvent {
+        self.end.warnings.clone_from(&refusal.warnings);
+        self.event(refusal.status())
     }
 
     /// The `audit_read` record of an answer to `identity` by `action`, with the body of the
@@ -102,6 +111,18 @@ impl OpenRecord {
         }
     }
 
+    /// Takes the model and the session that a request pinned as a query does.
+    pub(super) fn pinned_as_query(
+        &mut self,
+        model: Option<ModelVersion>,
+        session_id: Option<Uuid>,
+    ) {
+        if let Some((Record { end, .. }, _)) = &mut self.open {
+            end.model = model;
+            end.context.session_id = session_id;
+        }
+    }
+
     /// Writes the event `event` makes of the record, and answers whether the store confirmed it.
     /// The writing goes on if the request is dropped meanwhile.
     pub(super) async fn write(mut self, event: impl FnOnce(Record) -> AuditEvent) -> bool {
@@ -112,8 +133,8 @@ impl OpenRecord {
         tokio::spawn(written).await.unwrap_or(false)
     }
 
-    /// Leaves the request without a record of its own, because it was counted in the one of its
-    /// origin and minute (AUD-2.3).
+    /// Leaves the request without this record, because it was counted in the one of its origin
+    /// and minute (AUD-2.3), or started a query, which has its own records (DIS-1.7a).
     pub(super) fn counted_elsewhere(mut self) {
         self.open = None;
     }

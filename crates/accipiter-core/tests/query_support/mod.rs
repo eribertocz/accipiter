@@ -9,6 +9,7 @@
 
 mod catalog;
 mod compiler;
+mod discover;
 mod doubles;
 mod history;
 mod kept;
@@ -41,7 +42,8 @@ use arrow::datatypes::{DataType, Field, Schema};
 use std::sync::Mutex;
 use tokio::runtime::Runtime;
 
-pub use catalog::{Discovered, TestCatalogs, TestDescriber, description};
+pub use catalog::description;
+pub use discover::{EXPLANATION, TestDiscover, VALUES_MAX};
 pub use doubles::{
     Behavior, KEY_SET, PLAN_DOCUMENT, TestAudit, TestCompiler, TestExecutor, TestKept, TestLimits,
     TestModels, TestReceipts, TestStatuses, TestValidator,
@@ -106,6 +108,7 @@ pub struct Harness {
     pub models: Arc<TestModels>,
     pub registry: Arc<TestRegistry>,
     pub compiler: Arc<TestCompiler>,
+    pub discover: Arc<TestDiscover>,
     pub executor: Arc<TestExecutor>,
     pub receipts: Arc<TestReceipts>,
     pub audit: Arc<TestAudit>,
@@ -115,7 +118,6 @@ pub struct Harness {
     pub sessions: Arc<TestSessions>,
     pub publication: Arc<TestPublication>,
     pub regeneration: Regenerated,
-    pub discover: Discovered,
     pub probes: Vec<Arc<TestProbe>>,
     pub runtime: Runtime,
 }
@@ -211,31 +213,29 @@ impl Harness {
         let (audit, limits) = <(Arc<TestAudit>, Arc<TestLimits>)>::default();
         let (models, registry, executor, reader) = doubles(&audit);
         let (compiler, receipts, kept, sessions) = parts();
-        let (regeneration, discover) = <(Regenerated, Discovered)>::default();
+        let (regeneration, discover) = <(Regenerated, Arc<TestDiscover>)>::default();
         let probes: Vec<Arc<TestProbe>> = (0..4).map(|_| Arc::new(TestProbe::default())).collect();
-        let path = QueryPath::new(
-            Arc::new(first_stages(clock.clone())),
-            DataComponents {
-                clock: clock.clone(),
-                limits: limits.clone(),
-                models: models.clone(),
-                registry: registry.clone(),
-                publication: publication.clone(),
-                compiler: compiler.clone(),
-                executors: vec![executor.clone()],
-                receipts: receipts.clone(),
-                audit: audit.clone(),
-                audit_reader: reader.clone(),
-                kept_receipts: kept.clone(),
-                regeneration: regeneration.components(),
-                statuses: statuses.clone(),
-                sessions: sessions.clone(),
-                discover: discover.components(),
-                business_time_zone: BUSINESS_TIME_ZONE.to_owned(),
-                audit_retention_days: std::num::NonZeroU32::new(1825).unwrap(),
-                readiness: probes.iter().map(|probe| probe.clone() as _).collect(),
-            },
-        );
+        let components = DataComponents {
+            clock: clock.clone(),
+            limits: limits.clone(),
+            models: models.clone(),
+            registry: registry.clone(),
+            publication: publication.clone(),
+            compiler: compiler.clone(),
+            executors: vec![executor.clone()],
+            receipts: receipts.clone(),
+            audit: audit.clone(),
+            audit_reader: reader.clone(),
+            kept_receipts: kept.clone(),
+            regeneration: regeneration.components(),
+            statuses: statuses.clone(),
+            sessions: sessions.clone(),
+            business_time_zone: BUSINESS_TIME_ZONE.to_owned(),
+            audit_retention_days: std::num::NonZeroU32::new(1825).unwrap(),
+            discover: discover.components(),
+            readiness: probes.iter().map(|probe| probe.clone() as _).collect(),
+        };
+        let path = QueryPath::new(Arc::new(first_stages(clock.clone())), components);
         Self {
             path,
             clock,
@@ -243,6 +243,7 @@ impl Harness {
             models,
             registry,
             compiler,
+            discover,
             executor,
             receipts,
             audit,
@@ -252,7 +253,6 @@ impl Harness {
             sessions,
             publication,
             regeneration,
-            discover,
             probes,
             runtime: runtime(),
         }

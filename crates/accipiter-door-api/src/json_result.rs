@@ -5,18 +5,18 @@
 //! never left halfway (API-3.9), and the same result gives the same bytes (ENG-4.1).
 
 use accipiter_contracts::canonical::canonical_json;
-use accipiter_contracts::{RequestId, SignedReceipt};
+use accipiter_contracts::documents::result::QueryResult;
+use accipiter_contracts::{Contract, RequestId, SignedReceipt};
 use accipiter_core::interfaces::ResultColumn;
 use arrow::array::RecordBatch;
 use serde_json::{Map, Value};
 
 use crate::json_values::{ValueError, column_values};
 
-/// The `contract_version` of the documents written here.
-const CONTRACT_VERSION: &str = "1.0.0";
-
 /// The bytes of the `accipiter.result` document of the request `request_id`, with the columns
 /// `columns`, the rows of `batches` in order and the signed `receipt`.
+/// `values_limit` is the limit of a request for the values of a field: only then the document
+/// states whether there may be more, which is whether the rows reach it (DIS-5.3a).
 ///
 /// # Errors
 ///
@@ -27,14 +27,22 @@ pub(crate) fn result_document(
     columns: &[ResultColumn],
     batches: &[RecordBatch],
     receipt: &SignedReceipt,
+    values_limit: Option<u32>,
 ) -> Result<Vec<u8>, ValueError> {
     let mut rows = Vec::new();
     for batch in batches {
         rows.extend(batch_rows(batch)?);
     }
     let mut document = Map::new();
-    document.insert("contract".to_owned(), Value::from("accipiter.result"));
-    document.insert("contract_version".to_owned(), Value::from(CONTRACT_VERSION));
+    if let Some(limit) = values_limit {
+        let reached = u32::try_from(rows.len()).map_or(true, |rows| rows >= limit);
+        document.insert("may_have_more".to_owned(), Value::from(reached));
+    }
+    document.insert("contract".to_owned(), Value::from(QueryResult::NAME));
+    document.insert(
+        "contract_version".to_owned(),
+        Value::from(QueryResult::VERSION),
+    );
     document.insert("request_id".to_owned(), Value::from(request_id.to_string()));
     let columns = columns.iter().map(column).collect::<Result<_, _>>()?;
     document.insert("columns".to_owned(), Value::Array(columns));

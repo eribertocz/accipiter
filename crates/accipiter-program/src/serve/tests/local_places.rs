@@ -106,7 +106,7 @@ fn ops_2_13_the_start_up_log_states_the_protection_of_the_audit_log() {
     let messages = Arc::new(Messages::default());
     let dispatch = tracing::Dispatch::new(Arc::clone(&messages));
     tracing::dispatcher::with_default(&dispatch, || {
-        data::log_audit_protection(AuditProtection::of(&local_storage(
+        data::opening::log_audit_protection(AuditProtection::of(&local_storage(
             &std::env::temp_dir().join(format!("accipiter-protection-{}", std::process::id())),
         )));
     });

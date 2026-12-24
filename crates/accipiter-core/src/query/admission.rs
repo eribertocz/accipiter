@@ -13,14 +13,16 @@ use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_contracts::documents::request::{Request, RequestForm};
 use accipiter_ports::{
     AdoptedPublication, AskedFilter, AuditEvent, CompileFailure, CompileRequest, CompiledPlan,
-    ConcurrencySlot, ExecutionLimits, Executor, Form, Identity, LimitedUser, RecordPosition,
-    RequestContext, RequestOutcome, RequestStart, ResultFingerprinter, SealedContent,
-    SecurityContext, Status,
+    ConcurrencySlot, ExecutionLimits, Executor, Form, Identity, LimitedUser, PlanFacts,
+    RecordPosition, RequestContext, RequestOutcome, RequestStart, ResultFingerprinter,
+    SealedContent, SecurityContext,
 };
 
 use super::pinning::{Pin, pin};
 use super::progress::Progress;
+use super::question::Question;
 use super::records::{self, PinnedFacts};
+use super::refusal::{Refusal, Refused};
 use super::stream::ResultStream;
 use super::{DataComponents, QueryPath, Received, Stage, delivery, failures};
 
@@ -38,7 +40,7 @@ pub(super) struct Started {
 pub(super) struct Admitted {
     pub(super) received: Received,
     pub(super) identity: Identity,
-    pub(super) request: Arc<Request>,
+    pub(super) question: Question,
     pub(super) context: RequestContext,
     pub(super) pinned: PinnedFacts,
     pub(super) publication: AdoptedPublication,
@@ -61,56 +63,6 @@ pub(super) enum Attempt {
     Retry,
 }
 
-/// A request refused before it started: its error, the exact code of its end record when it
-/// differs from the code of the error (SES-2.6), and the warnings of the compiler.
-pub(super) struct Refusal {
-    pub(super) document: Box<ErrorDocument>,
-    pub(super) exact: Option<&'static str>,
-    pub(super) warnings: Vec<String>,
-}
-
-impl Refusal {
-    /// The refusal with the code `code`, whose end record carries `exact`.
-    pub(super) fn exactly(code: ErrorCode, exact: &'static str, request_id: RequestId) -> Self {
-        Self {
-            document: Box::new(failures::code(code, request_id)),
-            exact: (exact != code.text()).then_some(exact),
-            warnings: Vec::new(),
-        }
-    }
-
-    /// The end record of the refused request `received`, with `context`.
-    pub(super) fn record(&self, received: &Received, context: RequestContext) -> AuditEvent {
-        records::rejection(received, context, self.status(), self.warnings.clone())
-    }
-
-    /// The status of the end record: the exact code (SES-2.6, REC-11.3).
-    pub(super) fn status(&self) -> Status {
-        match self.exact {
-            Some(exact) => Status::Error {
-                code: std::borrow::Cow::Borrowed(exact),
-            },
-            None => records::error_status(&self.document),
-        }
-    }
-}
-
-impl From<ErrorDocument> for Refusal {
-    fn from(document: ErrorDocument) -> Self {
-        Box::new(document).into()
-    }
-}
-
-impl From<Box<ErrorDocument>> for Refusal {
-    fn from(document: Box<ErrorDocument>) -> Self {
-        Self {
-            document,
-            exact: None,
-            warnings: Vec::new(),
-        }
-    }
-}
-
 impl QueryPath {
     /// Runs `request` of the caller `identity`, already received and identified (stages 3 to
     /// 10 of REC-4), whose status is kept from the start (API-6.1). The SQL and the parameters
@@ -127,17 +79,15 @@ impl QueryPath {
         identity: &Identity,
         request: &Request,
     ) -> Result<ResultStream, Box<ErrorDocument>> {
-        let mut context = records::context(received, Some(identity));
-        let mut progress = Progress::new(&self.components, received.request_id, identity);
-        progress.running().await;
-        match self.admit(received, identity, request, &mut context).await {
-            Ok(started) => Ok(delivery::start(
-                Arc::clone(&self.components),
-                started,
-                progress,
-                self.deliveries.begin(),
-            )),
-            Err(refusal) => {
+        let question = || Ok(Question::Client(Arc::new(request.clone())));
+        match self.run(received, identity, question).await {
+            Ok(stream) => Ok(stream),
+            Err(refused) => {
+                let Refused {
+                    refusal,
+                    context,
+                    mut progress,
+                } = *refused;
                 if !self
                     .refusal_grouped(received, &refusal.document, &context)
                     .await
@@ -153,20 +103,50 @@ impl QueryPath {
         }
     }
 
+    /// Runs what `question` gives, once the limits admit the request, and keeps its status from
+    /// the start (API-6.1).
+    ///
+    /// # Errors
+    ///
+    /// What refused the request before it started, not recorded yet.
+    pub(super) async fn run(
+        &self,
+        received: &Received,
+        identity: &Identity,
+        question: impl FnOnce() -> Result<Question, Refusal>,
+    ) -> Result<ResultStream, Box<Refused>> {
+        let mut context = records::context(received, Some(identity));
+        let mut progress = Progress::new(&self.components, received.request_id, identity);
+        progress.running().await;
+        match self.admit(received, identity, question, &mut context).await {
+            Ok(started) => Ok(delivery::start(
+                Arc::clone(&self.components),
+                started,
+                progress,
+                self.deliveries.begin(),
+            )),
+            Err(refusal) => Err(Box::new(Refused {
+                refusal,
+                context,
+                progress,
+            })),
+        }
+    }
+
     async fn admit(
         &self,
         received: &Received,
         identity: &Identity,
-        request: &Request,
+        question: impl FnOnce() -> Result<Question, Refusal>,
         context: &mut RequestContext,
     ) -> Result<Started, Refusal> {
         let slot = self.limit(received, identity)?;
-        let request = Arc::new(request.clone());
+        let question = question()?;
         let (admitted, fingerprinter) = prepare(
             &self.components,
             received,
             identity,
-            &request,
+            &question,
             context,
             Attempt::First,
         )
@@ -199,7 +179,7 @@ impl QueryPath {
     }
 }
 
-/// Stages 4 to 6 of `request` and its start record: pin, compile, choose the executor and
+/// Stages 4 to 6 of `question` and its start record: pin, compile, choose the executor and
 /// write the start record before anything executes (REC-5, REC-6, REC-11.2). Once the ticket
 /// passes its checks, `context` carries its session for every later record (SES-2.8).
 ///
@@ -210,59 +190,118 @@ pub(super) async fn prepare(
     components: &DataComponents,
     received: &Received,
     identity: &Identity,
-    request: &Arc<Request>,
+    question: &Question,
     context: &mut RequestContext,
     attempt: Attempt,
 ) -> Result<(Admitted, Box<dyn ResultFingerprinter>), Refusal> {
-    let request_id = received.request_id;
     let stage = received.timings.start(Stage::Pin, &components.clock);
-    let pinned = pin(components, identity, request, received, context).await?;
+    let pinned = pin(
+        components,
+        identity,
+        question.pinned_with(),
+        received,
+        context,
+    )
+    .await?;
     drop(stage);
-    let (plan, filters) = compile(components, received, identity, request, &pinned)?;
-    let facts = &plan.facts;
-    let executor = components
+    let asker = Asker {
+        components,
+        received,
+        identity,
+        question,
+        context,
+        attempt,
+    };
+    let model = pinned.facts.model.clone();
+    asker.admitted(pinned).await.map_err(|refusal| Refusal {
+        model: Some(model),
+        ..refusal
+    })
+}
+
+/// A request whose stage 4 passed, and who asks it.
+struct Asker<'a> {
+    components: &'a DataComponents,
+    received: &'a Received,
+    identity: &'a Identity,
+    question: &'a Question,
+    context: &'a RequestContext,
+    attempt: Attempt,
+}
+
+impl Asker<'_> {
+    /// Stages 5 and 6 over `pinned`, and the start record.
+    async fn admitted(
+        self,
+        pinned: Pin,
+    ) -> Result<(Admitted, Box<dyn ResultFingerprinter>), Refusal> {
+        let Self {
+            components,
+            received,
+            identity,
+            question,
+            context,
+            attempt,
+        } = self;
+        let request_id = received.request_id;
+        let request = &question
+            .request(components, identity, &pinned, request_id)
+            .await?;
+        let (plan, filters) = compile(components, received, identity, request, &pinned).await?;
+        let facts = &plan.facts;
+        let executor = executor_of(components, facts, request_id)?;
+        let fingerprinter = components
+            .receipts
+            .fingerprinter(&facts.result_schema)
+            .map_err(|_| failures::schema_mismatch(request_id))?;
+        let limits = components
+            .limits
+            .execution_limits(&LimitedUser::of(identity), facts.limits);
+        let start = Start {
+            context,
+            identity,
+            request,
+            pinned: &pinned.facts,
+            plan: &plan,
+            filters: &filters,
+        };
+        let start_record = record_start(components, &start).await?;
+        let retriable = attempt == Attempt::First && pinned.facts.session_id.is_none();
+        let admitted = Admitted {
+            received: received.clone(),
+            identity: identity.clone(),
+            question: question.clone(),
+            context: context.clone(),
+            pinned: pinned.facts,
+            publication: pinned.publication,
+            plan,
+            executor,
+            limits,
+            start_record,
+            format: request.result_format.unwrap_or(ResultFormat::Arrow),
+            retriable,
+        };
+        Ok((admitted, fingerprinter))
+    }
+}
+
+/// The executor of the dialect and the data source of the plan.
+fn executor_of(
+    components: &DataComponents,
+    facts: &PlanFacts,
+    request_id: RequestId,
+) -> Result<Arc<dyn Executor>, Refusal> {
+    components
         .executors
         .iter()
         .find(|executor| executor.serves(&facts.dialect, &facts.data_source))
         .cloned()
-        .ok_or_else(|| failures::code(ErrorCode::RecNoExecutor, request_id))?;
-    let fingerprinter = components
-        .receipts
-        .fingerprinter(&facts.result_schema)
-        .map_err(|_| failures::schema_mismatch(request_id))?;
-    let limits = components
-        .limits
-        .execution_limits(&LimitedUser::of(identity), facts.limits);
-    let start = Start {
-        context,
-        identity,
-        request,
-        pinned: &pinned.facts,
-        plan: &plan,
-        filters: &filters,
-    };
-    let start_record = record_start(components, &start).await?;
-    let retriable = attempt == Attempt::First && pinned.facts.session_id.is_none();
-    let admitted = Admitted {
-        received: received.clone(),
-        identity: identity.clone(),
-        request: Arc::clone(request),
-        context: context.clone(),
-        pinned: pinned.facts,
-        publication: pinned.publication,
-        plan,
-        executor,
-        limits,
-        start_record,
-        format: request.result_format.unwrap_or(ResultFormat::Arrow),
-        retriable,
-    };
-    Ok((admitted, fingerprinter))
+        .ok_or_else(|| failures::code(ErrorCode::RecNoExecutor, request_id).into())
 }
 
 /// Stage 5: the question goes to the compiler unchanged, with what stage 4 pinned (REC-6.1);
 /// the compiler also gives the members of `asked.filters` of the plan (AUD-4.11).
-fn compile(
+async fn compile(
     components: &DataComponents,
     received: &Received,
     identity: &Identity,
@@ -279,6 +318,7 @@ fn compile(
         reference_time: &pinned.facts.reference_time,
         identity,
     };
+    components.compiler.prepare(&compile_request).await;
     let compiled = components
         .compiler
         .compile(&compile_request)
@@ -296,6 +336,7 @@ fn compile(
             document: Box::new(failures::compilation(&diagnostics, request_id)),
             exact: None,
             warnings,
+            model: None,
         }),
         Err(CompileFailure::Internal) => {
             Err(failures::code(ErrorCode::Internal, request_id).into())

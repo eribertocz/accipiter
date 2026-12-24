@@ -24,8 +24,8 @@ use accipiter_ports::{
 };
 use serde_json::{Map, Value};
 
-use super::admission::Refusal;
 use super::discover_record::{OpenRecord, Record};
+use super::refusal::{Refusal, RefusedAt};
 use super::{QueryPath, Received, Stage, failures, pinning, records};
 use crate::{AuthenticationFailure, PresentedToken};
 
@@ -74,7 +74,7 @@ impl DiscoverFunction {
 /// A request to a discover function, as a door received it (DIS-1.7a).
 #[derive(Debug, Clone)]
 pub struct DiscoverReceived {
-    received: Received,
+    pub(super) received: Received,
     function: DiscoverFunction,
 }
 
@@ -86,7 +86,7 @@ impl DiscoverReceived {
     }
 
     /// Its record, by `identity` once known.
-    fn record(&self, identity: Option<&Identity>) -> Record {
+    pub(super) fn record(&self, identity: Option<&Identity>) -> Record {
         Record::new(&self.received, self.function.action, identity)
     }
 }
@@ -142,20 +142,6 @@ impl DiscoverPin {
     }
 }
 
-/// Where a request that has no answer was refused.
-enum Refused {
-    /// Before the work: by a limit, the check or the pin.
-    Before(Refusal),
-    /// By the work.
-    ByWork(Box<ErrorDocument>),
-}
-
-impl<R: Into<Refusal>> From<R> for Refused {
-    fn from(refusal: R) -> Self {
-        Self::Before(refusal.into())
-    }
-}
-
 impl QueryPath {
     /// The request `request_id` to `function`, received now at `door` (AUD-2.1a).
     #[must_use]
@@ -165,10 +151,9 @@ impl QueryPath {
         door: Door,
         function: DiscoverFunction,
     ) -> DiscoverReceived {
-        DiscoverReceived {
-            received: self.received(request_id, door, Purpose::Discover),
-            function,
-        }
+        let mut received = self.received(request_id, door, Purpose::Discover);
+        received.action = Some(function.action);
+        DiscoverReceived { received, function }
     }
 
     /// Authenticates the caller of `received` (stage 2). A rejection is the one end record of
@@ -249,11 +234,26 @@ impl QueryPath {
         W: FnOnce(DiscoverPin, C) -> F,
         F: Future<Output = Result<T, Box<ErrorDocument>>>,
     {
-        let mut record = received.record(Some(identity));
-        record.end.sealed =
-            body.map(|body| SealedContent::of_body(body.clone(), SecurityContext::of(identity)));
-        let components = Arc::clone(&self.components);
-        let mut open = OpenRecord::new(components, record, self.deliveries.begin());
+        let work = async |pin, asked| work(pin, asked).await.map_err(Refusal::from);
+        self.discover_or_refuse(received, identity, body, check, work)
+            .await
+    }
+
+    /// As [`QueryPath::discover`], for a `work` whose refusals may carry the warnings of the
+    /// compiler, which the record of the request holds (REC-6.6, AUD-2.2).
+    pub(super) async fn discover_or_refuse<C, T, W, F>(
+        &self,
+        received: &DiscoverReceived,
+        identity: &Identity,
+        body: Option<&Map<String, Value>>,
+        check: impl FnOnce() -> Result<DiscoverChecked<C>, Box<ErrorDocument>>,
+        work: W,
+    ) -> Result<T, Box<ErrorDocument>>
+    where
+        W: FnOnce(DiscoverPin, C) -> F,
+        F: Future<Output = Result<T, Refusal>>,
+    {
+        let mut open = self.open_discover(received, identity, body);
         // Held until the record is written: the request is in progress until then (LIM-4.3).
         let mut slot = None;
         let ended = async {
@@ -264,9 +264,43 @@ impl QueryPath {
             open.pinned(&pinned);
             work(pinned.map_err(|(refusal, _)| refusal)?, checked.request)
                 .await
-                .map_err(Refused::ByWork)
+                .map_err(RefusedAt::ByWork)
         }
         .await;
+        self.conclude(received, identity, open, ended).await
+    }
+
+    /// The record of `received` of `identity`, open until the request ends. `body` is only in
+    /// its sealed part, without its member `session` (AUD-3.2).
+    pub(super) fn open_discover(
+        &self,
+        received: &DiscoverReceived,
+        identity: &Identity,
+        body: Option<&Map<String, Value>>,
+    ) -> OpenRecord {
+        let mut record = received.record(Some(identity));
+        record.end.sealed =
+            body.map(|body| SealedContent::of_body(body.clone(), SecurityContext::of(identity)));
+        OpenRecord::new(
+            Arc::clone(&self.components),
+            record,
+            self.deliveries.begin(),
+        )
+    }
+
+    /// Gives what the request `ended` with, once `open`, its record, is written.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of `ended`, or `ACC_AUD_UNAVAILABLE` when the store does not confirm the
+    /// record of what the work gave (DIS-1.7a).
+    pub(super) async fn conclude<T>(
+        &self,
+        received: &DiscoverReceived,
+        identity: &Identity,
+        open: OpenRecord,
+        ended: Result<T, RefusedAt>,
+    ) -> Result<T, Box<ErrorDocument>> {
         let read = received.function.read;
         let (confirmed, answer) = match ended {
             Ok(answer) => {
@@ -276,12 +310,11 @@ impl QueryPath {
                 });
                 (written.await, Ok(answer))
             }
-            Err(Refused::ByWork(document)) => {
-                let status = records::error_status(&document);
-                let written = open.write(|record| record.event(status));
-                (written.await, Err(document))
+            Err(RefusedAt::ByWork(refusal)) => {
+                let written = open.write(|record| record.refused(&refusal));
+                (written.await, Err(refusal.document))
             }
-            Err(Refused::Before(refusal)) => {
+            Err(RefusedAt::Before(refusal)) => {
                 return Err(self
                     .refuse_discover(received, identity, open, refusal)
                     .await);
@@ -336,7 +369,7 @@ impl QueryPath {
     /// Records a refusal decided before the work with its exact code, or counts it in the
     /// record of its origin and minute (AUD-2.2, AUD-2.3), and gives its error document: it is
     /// answered as a query is, also when the store does not confirm the record.
-    async fn refuse_discover(
+    pub(super) async fn refuse_discover(
         &self,
         received: &DiscoverReceived,
         identity: &Identity,
@@ -350,7 +383,7 @@ impl QueryPath {
         {
             open.counted_elsewhere();
         } else {
-            open.write(|record| record.event(refusal.status())).await;
+            open.write(|record| record.refused(&refusal)).await;
         }
         refusal.document
     }
