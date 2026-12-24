@@ -175,7 +175,7 @@ fn cch_2_2_an_error_or_a_cancelled_result_is_not_stored() {
     drop(harness.start(&query_body("")));
     harness.settle();
     assert_eq!(harness.cache.stored(), []);
-    assert_eq!(harness.cache.held(), 0);
+    harness.until(|| harness.cache.held() == 0);
 }
 
 #[test]

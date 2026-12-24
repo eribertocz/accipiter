@@ -100,6 +100,19 @@ fn profiles_ask(replica: &Replica, query: &str) -> Vec<(u16, Option<Value>, Valu
     answers
 }
 
+/// Checks that `replica`, which has no entry, holds no memory of the cache. A delivery gives its
+/// memory back once its client took everything, which can be just after the answer.
+fn assert_given_back(replica: &Replica) {
+    let given_back = (0..500).any(|_| {
+        let empty = replica.cache.bytes() == 0;
+        if !empty {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        empty
+    });
+    assert!(given_back, "{} bytes are held", replica.cache.bytes());
+}
+
 // Covers: behavior/cache.md#2
 #[test]
 fn cch_1_8_every_profile_receives_with_the_cache_what_it_receives_without_it() {
@@ -122,7 +135,8 @@ fn cch_1_8_every_profile_receives_with_the_cache_what_it_receives_without_it() {
         );
     }
     assert!(with.cache.entries() > 0);
-    assert_eq!((without.cache.entries(), without.cache.bytes()), (0, 0));
+    assert_eq!(without.cache.entries(), 0);
+    assert_given_back(&without);
 }
 
 // Covers: behavior/cache.md#9
@@ -142,7 +156,8 @@ fn cch_2_2_a_query_with_an_error_is_not_stored() {
             assert_ne!(refused.status, 200, "{}", refused.text());
         }
     }
-    assert_eq!((replica.cache.entries(), replica.cache.bytes()), (0, 0));
+    assert_eq!(replica.cache.entries(), 0);
+    assert_given_back(&replica);
 }
 
 // Covers: behavior/cache.md#1
@@ -213,7 +228,7 @@ fn rec_9_1_sixty_four_requests_at_once_receive_what_they_receive_one_at_a_time()
         assert_eq!(answers(replica, &calls(replica), true), expected);
     }
     assert_eq!(uncached.cache.entries(), 0);
-    assert_eq!(uncached.cache.bytes(), 0, "what was shared is given back");
+    assert_given_back(&uncached);
 }
 
 // Covers: behavior/limits/circuit-breaker.md#2
