@@ -1,6 +1,6 @@
 [package]
 name = "accipiter-catalog"
-description = "The catalog of a user, made of the model description"
+description = "What the discover functions make of the model description and the manifest"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -5,12 +5,11 @@
 
 use accipiter_contracts::documents::request::RequestForm;
 use accipiter_ports::CompileFailure;
-use menura_core::{
-    CompiledPlanDocument, Handle, ModelDependenciesDocument, ModelDescriptionDocument, dependencies,
-};
+use menura_core::{CompiledPlanDocument, ModelDescriptionDocument};
 use serde_json::{Map, Value};
 
 use super::names::normalized_parts;
+use crate::inputs::{LoadedModel, ModelInputs};
 
 /// The prefix of a field in `model_inputs` and in the `object` of `dependencies` (PLN-4.4).
 const FIELD: &str = "field:";
@@ -47,7 +46,7 @@ impl Element {
 pub(super) fn elements(
     plan: &CompiledPlanDocument,
     question: &RequestForm,
-    handle: &Handle,
+    model: &LoadedModel,
     described: &ModelDescriptionDocument,
 ) -> Result<Vec<Option<Element>>, CompileFailure> {
     match question {
@@ -57,7 +56,7 @@ pub(super) fn elements(
             Ok(named)
         }
         RequestForm::Sql(_) => {
-            let model = dependencies(handle).map_err(|_| CompileFailure::Internal)?;
+            let model = model.inputs().ok_or(CompileFailure::Internal)?;
             Ok(plan
                 .lineage
                 .iter()
@@ -104,7 +103,7 @@ fn references<'a>(
 /// the metric that itself reads all the others; one that reads none is the only field it reads,
 /// since a field never reads another field (Menura E0D-3). The relationships of a join
 /// (SQJ-6.2) are not read by the column, so they never decide.
-fn covering_object<'a>(inputs: &'a [String], model: &ModelDependenciesDocument) -> Option<&'a str> {
+fn covering_object<'a>(inputs: &'a [String], model: &ModelInputs) -> Option<&'a str> {
     let of_kind = |prefix: &'static str| {
         inputs
             .iter()
@@ -116,14 +115,9 @@ fn covering_object<'a>(inputs: &'a [String], model: &ModelDependenciesDocument) 
         return fields.next().filter(|_| fields.next().is_none());
     }
     of_kind(METRIC).find(|candidate| {
-        let entry = model
-            .metrics
-            .iter()
-            .find(|metric| metric.object == *candidate);
-        entry.is_some_and(|entry| {
-            of_kind(METRIC).all(|other| {
-                other == *candidate || entry.model_inputs.iter().any(|input| input == other)
-            })
+        let read = model.metric_elements.get(*candidate);
+        read.is_some_and(|read| {
+            of_kind(METRIC).all(|other| other == *candidate || read.contains(other))
         })
     })
 }

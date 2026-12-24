@@ -16,7 +16,7 @@ use crate::text::{NonEmptyText, SessionTicket};
 pub const COMBINABLE_METRICS_MAX: usize = 50;
 
 /// The member that every body may carry (API-2.3).
-const SESSION: &str = "session";
+pub(super) const SESSION: &str = "session";
 
 /// A body as it was read: what it asks, its ticket if it has one, and its members as they came.
 pub type ReadBody<B> = (B, Option<SessionTicket>, Map<String, Value>);
@@ -144,7 +144,7 @@ impl DiscoverBody for CombinableBody {
 }
 
 /// The member `name` as a `T`; a missing one is rejected like one of another type.
-fn required<T: DeserializeOwned>(
+pub(super) fn required<T: DeserializeOwned>(
     members: &Map<String, Value>,
     name: &str,
 ) -> Result<T, DiscoverRejection> {
@@ -152,7 +152,7 @@ fn required<T: DeserializeOwned>(
 }
 
 /// The member `name` as a `T`, `None` when absent.
-fn optional<T: DeserializeOwned>(
+pub(super) fn optional<T: DeserializeOwned>(
     members: &Map<String, Value>,
     name: &str,
 ) -> Result<Option<T>, DiscoverRejection> {

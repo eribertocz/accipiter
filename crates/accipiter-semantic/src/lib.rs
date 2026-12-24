@@ -6,10 +6,11 @@
 //! (ADM-3, OPS-2): [`DurableModelRegistry`]. It compiles the questions of the request path
 //! against the pinned model and publication (REC-6), and explains them (DIS-8.1a):
 //! [`SemanticCompiler`]. It describes what one identity may ask of a model (DIS-1.1):
-//! [`SemanticDescriber`]. They share the models already loaded: [`LoadedModels`]. It marks the fields
-//! and metrics of the model that read personal data, from Menura's `dependencies` and the
-//! personal columns of the manifest, for the masking of the audit log (AUD-4.5 to AUD-4.10):
-//! [`PersonalDataMarks`], kept up to date by [`MarkTable`].
+//! [`SemanticDescriber`], which also reads the relations that back each dataset (DIS-6.5). They
+//! share the models already loaded: [`LoadedModels`]. It marks the fields and metrics of the model
+//! that read personal data, from Menura's `dependencies` and the personal columns of the manifest,
+//! for the masking of the audit log (AUD-4.5 to AUD-4.10): [`PersonalDataMarks`], kept up to date
+//! by [`MarkTable`].
 //!
 //! A model that Menura cannot load is not registered, and its diagnostics say why (ADM-3.1):
 //!
@@ -26,13 +27,16 @@
 
 mod compiler;
 mod description;
+mod inputs;
 mod loaded;
 mod marks;
 mod registry;
+mod shared;
+mod sources;
 mod validation;
 mod version;
 
-pub use compiler::SemanticCompiler;
+pub use compiler::{SemanticCompiler, menura_version};
 pub use description::SemanticDescriber;
 pub use loaded::{LoadedModels, MAX_LOADED_MODELS};
 pub use marks::{MarkTable, PersonalDataMarks};

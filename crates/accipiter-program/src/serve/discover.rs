@@ -1,22 +1,34 @@
-//! What reads the active model for a request: the compiler and what the discover functions
-//! call. They share the models already loaded (REC-6.5, DIS-2.5), so that a model is loaded once
-//! for both.
+//! What reads the active model for a request: the compiler and what the discover functions call
+//! (ENG-2.2). They share the models already loaded (REC-6.5, DIS-2.5), so that a model is loaded
+//! once for all of them.
 
 use std::sync::Arc;
 
-use accipiter_catalog::KeptCatalogs;
+use accipiter_catalog::{FieldQuestions, KeptCatalogs, ManifestFreshness};
 use accipiter_core::DiscoverComponents;
-use accipiter_core::interfaces::Compiler;
-use accipiter_ports::ModelVersions;
+use accipiter_ports::{DiscoverSettings, Installation, ModelVersions};
 use accipiter_semantic::{LoadedModels, SemanticCompiler, SemanticDescriber};
 
-/// The compiler and the discover components over the registered model versions `versions`.
+/// The compiler and the discover components over the registered model versions `versions`, with
+/// what the capabilities state of the `installation` and `[discover]` (DIS-7.1, DIS-1.9).
 #[must_use]
-pub fn over_models(versions: Arc<dyn ModelVersions>) -> (Arc<dyn Compiler>, DiscoverComponents) {
+pub fn over_models(
+    versions: Arc<dyn ModelVersions>,
+    installation: Installation,
+    settings: DiscoverSettings,
+) -> (Arc<SemanticCompiler>, DiscoverComponents) {
     let loaded = Arc::new(LoadedModels::new());
+    let compiler = Arc::new(SemanticCompiler::sharing(Arc::clone(&loaded)));
+    let describer = Arc::new(SemanticDescriber::new(versions, loaded));
     let discover = DiscoverComponents {
-        describer: Arc::new(SemanticDescriber::new(versions, Arc::clone(&loaded))),
+        describer: Arc::clone(&describer) as _,
         catalogs: Arc::new(KeptCatalogs::new()),
+        sources: describer,
+        values: Arc::new(FieldQuestions),
+        freshness: Arc::new(ManifestFreshness),
+        explainer: Arc::clone(&compiler) as _,
+        installation,
+        settings,
     };
-    (Arc::new(SemanticCompiler::sharing(loaded)), discover)
+    (compiler, discover)
 }

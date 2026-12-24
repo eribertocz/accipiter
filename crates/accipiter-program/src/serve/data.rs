@@ -12,6 +12,7 @@
 //! does the expiry of the audit log (AUD-9.7); the reader of the audit log reads the durable and
 //! seals places (AUD-8).
 
+pub(super) mod opening;
 pub(super) mod receipt_key;
 
 use std::collections::BTreeSet;
@@ -35,15 +36,14 @@ use accipiter_ports::{ModelVersions, TimeZoneNames, TimeZonesUnavailable};
 use accipiter_receipt::record_revocations;
 use accipiter_semantic::{DurableModelRegistry, SecondApprover};
 use accipiter_session::Publications;
-use accipiter_storage::places::{
-    AuditProtection, Place, Places, StorageCode, check_single_replica, probe_conditional_writes,
-};
+use accipiter_storage::places::{Place, Places, StorageCode};
 use accipiter_storage::receipts::DurableReceipts;
 use accipiter_storage::requests::DurableRequestStatuses;
 use accipiter_storage::secrets::SecretReader;
 use accipiter_storage::{OwnerDigestKey, PlatformDirectoryCheck, StoreReadiness};
 
 use super::clock::ReplicaClock;
+use super::installation::{DiscoverInputs, discovered};
 use super::issuers::{ClaimTime, record_issuer_changes};
 use super::keys::ReadKeys;
 use super::publication::{AdoptionServices, AdoptionSource, Catalog, adopt};
@@ -55,6 +55,7 @@ use super::{ServeFailure, tls};
 use crate::configuration::StartupSettings;
 use crate::process_log::{LineLevel, ProcessLog};
 use crate::telemetry::metrics::SealingMetrics;
+pub use opening::open_places;
 pub(super) use receipt_key::{ReplicaReceipts, receipts};
 
 /// The sealer of the audit log of the replica, over the seals place (AUD-7.3).
@@ -98,37 +99,8 @@ pub struct DataInputs<'a> {
     pub sessions: SessionInputs,
     /// The compared fields of the declared issuers, whose changes are recorded (AUD-3.6).
     pub issuers: ComparedIssuers,
-}
-
-/// Opens the places of `startup`, kept for as long as the program runs (OPS-1.2): the check that
-/// a local place serves one replica (OPS-2.9), the places with the lock of each local one
-/// (OPS-2.1, OPS-2.9), the probe of conditional writes (OPS-2.3), then the start-up log line of
-/// the protection of the audit log (OPS-2.13).
-///
-/// # Errors
-///
-/// [`ServeFailure::Storage`] with the code of the first check that fails.
-pub async fn open_places(
-    startup: &StartupSettings,
-    secrets: &SecretReader,
-    clock: &ReplicaClock,
-) -> Result<&'static Places, ServeFailure> {
-    check_single_replica(&startup.storage, startup.expected_replicas)?;
-    let places = Places::open(&startup.storage, secrets, clock.shared()).await?;
-    probe_conditional_writes(places.durable(), clock, &SystemRandomness::new()).await?;
-    log_audit_protection(AuditProtection::of(&startup.storage));
-    Ok(Box::leak(Box::new(places)))
-}
-
-/// Writes the start-up log line of the protection of the audit log: its name and what it guards
-/// against (OPS-2.13).
-pub fn log_audit_protection(protection: AuditProtection) {
-    tracing::info!(
-        audit_protection = protection.name(),
-        "audit log protection {}: {}",
-        protection.name(),
-        protection.guards_against()
-    );
+    /// What the discover functions take from the configuration (DIS-1.9, DIS-7.1).
+    pub discover: DiscoverInputs,
 }
 
 /// The components of the data request path over `inputs`, with the sealer of the audit log,
@@ -160,8 +132,8 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
         clock: Arc::clone(&clock),
     };
     let regeneration = super::audit::regeneration(&inputs, catalog, &registry, history);
+    let (compiler, discover) = discovered(&inputs, &registry);
     let sessions = session_service(inputs.sessions, sources).await?;
-    let (compiler, discover) = super::discover::over_models(Arc::clone(&registry) as _);
     let components = DataComponents {
         clock: Arc::clone(&clock),
         limits: Arc::new(Limits::new(inputs.limits, Arc::clone(&clock))),

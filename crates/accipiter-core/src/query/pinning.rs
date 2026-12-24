@@ -11,8 +11,8 @@ use accipiter_ports::{
     SessionPin, UtcTimestamp,
 };
 
-use super::admission::Refusal;
 use super::records::PinnedFacts;
+use super::refusal::Refusal;
 use super::{DataComponents, Received, failures};
 
 /// What stage 4 pinned: the model and the publication the request reads, with their facts.

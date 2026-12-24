@@ -26,7 +26,7 @@ use accipiter_core::interfaces::{
 use accipiter_core::interfaces::{
     CancelledBy, FoundStatus, Ownership, ReadinessProbe, RequestOwner, RequestStatuses,
 };
-use accipiter_core::{Clock, DataComponents, DiscoverComponents, UtcTimestamp};
+use accipiter_core::{Clock, DataComponents, UtcTimestamp};
 use arrow::array::{Array, Int64Array, RecordBatch};
 use arrow::datatypes::{DataType, Field, Schema};
 
@@ -67,6 +67,17 @@ pub struct TestExecutor {
     pub behavior: Mutex<Behavior>,
     pub cancelled: AtomicBool,
     pub executions: AtomicUsize,
+}
+
+impl TestExecutor {
+    /// An executor that delivers three rows in two batches.
+    fn new() -> Self {
+        Self {
+            behavior: Mutex::new(Behavior::Rows(vec![vec![1, 2], vec![3]])),
+            cancelled: AtomicBool::new(false),
+            executions: AtomicUsize::new(0),
+        }
+    }
 }
 
 impl Executor for TestExecutor {
@@ -488,7 +499,7 @@ pub struct Data {
     pub sessions: Arc<TestSessions>,
     pub reads: Arc<Reads>,
     pub history: Arc<super::history::TestHistory>,
-    pub catalogs: Arc<super::TestCatalogs>,
+    pub discover: Arc<super::TestDiscover>,
 }
 
 /// The one dependency of readiness of the test door; a test can make it unavailable (API-9.2).
@@ -508,11 +519,7 @@ impl Data {
         let reads = Arc::new(Reads::default());
         let audit = Arc::new(TestAudit::default());
         let data = Self {
-            executor: Arc::new(TestExecutor {
-                behavior: Mutex::new(Behavior::Rows(vec![vec![1, 2], vec![3]])),
-                cancelled: AtomicBool::new(false),
-                executions: AtomicUsize::new(0),
-            }),
+            executor: Arc::new(TestExecutor::new()),
             models: Arc::new(TestModels(
                 Mutex::new(ActiveModelState::Active(model)),
                 reads.clone(),
@@ -527,11 +534,12 @@ impl Data {
             sessions: Arc::new(TestSessions::default()),
             reads: reads.clone(),
             history: Arc::new(super::history::TestHistory::default()),
-            catalogs: Arc::new(super::TestCatalogs::default()),
+            discover: Arc::new(super::TestDiscover::default()),
         };
         let publication = PublicationState::Adopted(publication());
         let components = DataComponents {
             clock,
+            discover: data.discover.components(),
             limits: Arc::new(OpenLimits),
             models: data.models.clone(),
             registry: data.registry.clone(),
@@ -545,19 +553,11 @@ impl Data {
             regeneration: super::history::regeneration(&data.history),
             statuses: data.statuses.clone(),
             sessions: data.sessions.clone(),
-            discover: data.discover(),
             business_time_zone: "UTC".to_owned(),
             audit_retention_days: std::num::NonZeroU32::new(1825).unwrap(),
             readiness: vec![data.dependency.clone()],
         };
         (components, data)
-    }
-
-    fn discover(&self) -> DiscoverComponents {
-        DiscoverComponents {
-            describer: self.catalogs.clone(),
-            catalogs: self.catalogs.clone(),
-        }
     }
 
     /// Sets what the executor delivers.

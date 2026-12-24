@@ -1,5 +1,5 @@
 //! A replica the test runs as its own process, `accipiter serve`, from a directory of its own:
-//! the configuration, valid for 0.3.1 and for 0.4.0 alike, the secrets directory and the local
+//! the configuration, the same for both versions, the secrets directory and the local
 //! place. Its standard output and error go to `serve.log` of that directory.
 
 use std::fs;
@@ -12,24 +12,24 @@ use super::http::try_send;
 use super::stores::{CATALOG_BUCKET, DURABLE_BUCKET, REGION, endpoint};
 use crate::common::installation::free_address;
 
-/// The receipt signing key of the 0.3.1 replica: an invented Ed25519 key (RCP-4.2).
+/// The receipt signing key of the previous replica: an invented Ed25519 key (RCP-4.2).
 pub const PREVIOUS_RECEIPT_KEY: &str = "-----BEGIN PRIVATE KEY-----\n\
 MC4CAQAwBQYDK2VwBCIEIBERERERERERERERERERERERERERERERERERERERERER\n\
 -----END PRIVATE KEY-----\n";
 
-/// The receipt signing key of the 0.4.0 replica: another invented key, so each receipt names
+/// The receipt signing key of the current replica: another invented key, so each receipt names
 /// the key of the replica that signed it.
 pub const CURRENT_RECEIPT_KEY: &str = "-----BEGIN PRIVATE KEY-----\n\
 MC4CAQAwBQYDK2VwBCIEICIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIi\n\
 -----END PRIVATE KEY-----\n";
 
-/// The ticket-signing key, another key than both receipt keys (SES-2.3); 0.3.1 does not read
-/// it.
+/// The ticket-signing key, another key than both receipt keys (SES-2.3): both
+/// replicas have it, so each accepts the tickets of the other.
 const SESSION_KEY: &str = "-----BEGIN PRIVATE KEY-----\n\
 MC4CAQAwBQYDK2VwBCIEIDMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMz\n\
 -----END PRIVATE KEY-----\n";
 
-/// The seal signing key, another key than the others (AUD-7.2); 0.3.1 does not read it.
+/// The seal signing key, another key than the others (AUD-7.2).
 const SEAL_KEY: &str = "-----BEGIN PRIVATE KEY-----\n\
 MC4CAQAwBQYDK2VwBCIEIERERERERERERERERERERERERERERERERERERERERERE\n\
 -----END PRIVATE KEY-----\n";
@@ -44,14 +44,12 @@ const READY_PAUSE: Duration = Duration::from_millis(250);
 /// of pauses (API-9.2).
 const READY_ATTEMPTS: u32 = 720;
 
-/// The name of the replica of the previous version, 0.3.1, which does not know the owner
-/// digest key (ADM-8.3).
-pub const PREVIOUS: &str = "0.3.1";
+/// The version of the previous replica: the last release before the version of the branch
+/// (ADM-8.3, TST-2.14).
+pub const PREVIOUS: &str = "0.6.1";
 
-/// The owner digest key, required from 0.6.0 and unknown to 0.3.1 (OPS-2.14a): the only key the
-/// configurations of the two versions do not share.
-const OWNER_DIGEST_KEY_TABLE: &str =
-    "\n[storage]\nowner_digest_key = \"secret:accipiter_owner_digest_key\"\n";
+/// The name of the replica of the branch, whose version may still be the previous one.
+pub const CURRENT: &str = "the branch";
 
 /// Where the replicas of one run find their shared stores.
 pub struct Shared<'a> {
@@ -62,8 +60,7 @@ pub struct Shared<'a> {
 }
 
 /// The configuration of a replica that listens on `address` with its local place at
-/// `local_temp`: the same text for both versions otherwise (ADM-2.9), but for the owner digest
-/// key that [`configuration_of`] adds to the current one.
+/// `local_temp`: the same text for both versions otherwise (ADM-2.9).
 pub fn configuration(shared: &Shared<'_>, address: SocketAddr, local_temp: &Path) -> String {
     let catalog = format!("s3://{CATALOG_BUCKET}/{}/", shared.catalog_prefix);
     let local_temp = local_temp.to_string_lossy().replace('\\', "/");
@@ -78,6 +75,7 @@ pub fn configuration(shared: &Shared<'_>, address: SocketAddr, local_temp: &Path
          environment = \"{environment}\"\n\n\
          [storage.s3]\nendpoint = \"{endpoint}\"\nregion = \"{REGION}\"\npath_style = true\n\n\
          [secrets]\ndirectory = \"secrets\"\n\n\
+         [storage]\nowner_digest_key = \"secret:accipiter_owner_digest_key\"\n\n\
          [storage.durable]\nurl = \"s3://{DURABLE_BUCKET}\"\n\
          credentials = \"secret:storage_durable\"\nmax_bytes = \"1GB\"\n\n\
          [storage.seals]\nurl = \"s3://accipiter-seals\"\ncredentials = \"secret:storage_seals\"\n\
@@ -93,21 +91,6 @@ pub fn configuration(shared: &Shared<'_>, address: SocketAddr, local_temp: &Path
         environment = shared.environment,
         endpoint = endpoint(),
     )
-}
-
-/// The configuration of the replica `name`: [`configuration`], with the owner digest key for
-/// every version but [`PREVIOUS`].
-fn configuration_of(
-    name: &str,
-    shared: &Shared<'_>,
-    address: SocketAddr,
-    local_temp: &Path,
-) -> String {
-    let mut text = configuration(shared, address, local_temp);
-    if name != PREVIOUS {
-        text.push_str(OWNER_DIGEST_KEY_TABLE);
-    }
-    text
 }
 
 #[cfg(unix)]
@@ -162,7 +145,7 @@ impl Replica {
     ) -> Self {
         let address = free_address();
         let local_temp = private_directory(&directory, "local_temp");
-        let text = configuration_of(name, shared, address, &local_temp);
+        let text = configuration(shared, address, &local_temp);
         fs::write(directory.join("accipiter.toml"), text).unwrap();
         let (store, seals) = (
             super::stores::store_credentials(),

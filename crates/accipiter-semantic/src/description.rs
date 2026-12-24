@@ -12,11 +12,12 @@ use tokio::sync::OnceCell;
 
 use crate::LoadedModels;
 use crate::compiler::{rejected, security_context};
+use crate::inputs::LoadedModel;
 use crate::loaded::Key;
 
 /// What the registry and Menura made of one stored version: the model, loaded, or `None` for one
 /// that the registry does not hold whole or that Menura does not load.
-type Read = Result<Option<Handle>, ModelRegistryError>;
+type Read = Result<Option<LoadedModel>, ModelRegistryError>;
 
 /// Describes models with Menura, reading the registered versions from the registry unless they
 /// are already loaded. Simultaneous requests for one version read it once.
@@ -39,11 +40,18 @@ impl SemanticDescriber {
         }
     }
 
+    /// The models already loaded.
+    pub(crate) fn loaded(&self) -> &LoadedModels {
+        &self.loaded
+    }
+
     /// The model of `request`, loaded. A description reads no catalog state (Menura DSC-3.5), so
     /// the handle has none.
     async fn model(&self, request: &DescribeRequest<'_>) -> Read {
         let version = match request.model {
-            DescribedModel::Read(model) => return Ok(self.loaded.active(model, request.catalog)),
+            DescribedModel::Read(model) => {
+                return Ok(self.loaded.active_awaited(model, request.catalog).await);
+            }
             DescribedModel::Stored(version) => version,
         };
         let key = Key::new(version, request.catalog);
@@ -75,7 +83,7 @@ impl SemanticDescriber {
             return Ok(known.ok());
         }
         match self.versions.model_content(version).await {
-            Ok(content) => Ok(self.loaded.of_content(key, &content, catalog)),
+            Ok(content) => Ok(self.loaded.of_content(key, &content, catalog).await),
             Err(ModelRegistryError::NotFound | ModelRegistryError::Corrupt) => Ok(None),
             Err(error) => Err(error),
         }
@@ -88,7 +96,7 @@ impl SemanticDescriber {
         let context = security_context(request.identity).map_err(DescribeFailure::Compiler)?;
         let model = self.model(&request).await;
         match model.map_err(DescribeFailure::Registry)? {
-            Some(handle) => described(&handle, &context)
+            Some(model) => described(&model.handle, &context)
                 .map(DescribeAnswer::Described)
                 .map_err(DescribeFailure::Compiler),
             None => Ok(DescribeAnswer::Unreadable),

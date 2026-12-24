@@ -10,6 +10,7 @@
 
 #![cfg(test)]
 mod common;
+mod discover_support;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -338,7 +339,7 @@ fn query_path(model: &Path, program: PathBuf, root: &Path) -> QueryPath {
         events: Arc::new(Ignored),
         development: None,
     });
-    let (compiler, discover) = common::over_models(Arc::clone(&registry) as _);
+    let (compiler, discover) = discover_support::over_models(Arc::clone(&registry) as _);
     QueryPath::new(
         Arc::new(identity_stage),
         DataComponents {

@@ -1,8 +1,4 @@
 {
-  "not_served": {
-    "accipiter.capabilities": "0.7.0"
-  },
-  "one_minor_ahead": {
-    "accipiter.result": "0.7.0"
-  }
+  "not_served": {},
+  "one_minor_ahead": {}
 }
