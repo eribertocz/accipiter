@@ -1,10 +1,12 @@
-//! `[mergus]`: where Mergus publishes (SES-6.2, OPS-2.1, ADM-10.13).
+//! `[mergus]`: where Mergus publishes (SES-6.2, OPS-2.1, ADM-10.13, ADM-10.14).
 //!
 //! The catalog is a bucket, reached through `[storage.s3]` with `mergus.credentials`, or a local
-//! directory, `file:///<absolute path>` or the absolute path itself, without credentials. Without
-//! the section there is no catalog. `storage.s3.endpoint` and `storage.s3.region` are required
-//! when the catalog or a place is a bucket (ADM-2.9, ADM-10.12). From 0.4.0 the pointer is read
-//! every `sessions.publication_poll_seconds`, 30 by default (SES-6.1).
+//! directory, `file:///<absolute path>` or the absolute path itself, without credentials. One of
+//! two keys says where it is: `catalog_url`, or `location`, the place of Mergus, which holds the
+//! catalog under `catalog/`. Without the section there is no catalog. `storage.s3.endpoint` and
+//! `storage.s3.region` are required when the catalog or a place is a bucket (ADM-2.9, ADM-10.12).
+//! From 0.4.0 the pointer is read every `sessions.publication_poll_seconds`, 30 by default
+//! (SES-6.1).
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -28,6 +30,9 @@ const ENDPOINT_KEYS: [&str; 2] = ["endpoint", "region"];
 /// The sections of `[storage]` whose `url` may be a bucket.
 const BUCKET_SECTIONS: [&str; 4] = ["durable", "seals", "work", "seals_copy"];
 
+/// Where Mergus writes its catalog, under its place (ADM-10.14).
+const CATALOG_OF_MERGUS: &str = "catalog";
+
 /// `sessions.publication_poll_seconds` when it is absent (SES-6.1) **[Default]**.
 const DEFAULT_POLL_SECONDS: u64 = 30;
 
@@ -45,7 +50,7 @@ pub const MERGUS_CATALOG: &str = "\n[mergus]\ncatalog_url = \"s3://mergus-catalo
 pub enum CatalogDeclaration {
     /// A bucket.
     Bucket {
-        /// `mergus.catalog_url`: the catalog root.
+        /// The catalog root.
         location: CatalogLocation,
         /// `mergus.credentials`: the secret of the read-only S3 credentials.
         credentials: SecretReference,
@@ -72,6 +77,57 @@ fn text<'a>(section: &'a Table, key: &str) -> Option<&'a str> {
     section.get(key).and_then(Value::as_str)
 }
 
+/// The key of `[mergus]` that says where the catalog is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CatalogKey {
+    /// `catalog_url`: the catalog root itself (ADM-10.13).
+    Url,
+    /// `location`: the place of Mergus, which holds the catalog root (ADM-10.14).
+    Location,
+}
+
+impl CatalogKey {
+    /// The key `section`, `[mergus]`, gives; `catalog_url` when it gives both or neither, which
+    /// the form check reports.
+    fn of(section: &Table) -> Self {
+        let location = Self::Location.name();
+        if section.contains_key(location) && !section.contains_key(Self::Url.name()) {
+            Self::Location
+        } else {
+            Self::Url
+        }
+    }
+
+    /// The name of the key.
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Url => "catalog_url",
+            Self::Location => "location",
+        }
+    }
+
+    /// The catalog root in the local directory `url`.
+    fn directory(self, url: &str) -> Option<PathBuf> {
+        let given = local_directory(url)?;
+        Some(match self {
+            Self::Url => given,
+            Self::Location => given.join(CATALOG_OF_MERGUS),
+        })
+    }
+
+    /// The catalog root in the bucket of `url`.
+    fn bucket(self, url: &str) -> Option<CatalogLocation> {
+        let given = CatalogLocation::from_url(url)?;
+        match self {
+            Self::Url => Some(given),
+            Self::Location => {
+                let place = url.trim_end_matches('/');
+                CatalogLocation::from_url(&format!("{place}/{CATALOG_OF_MERGUS}"))
+            }
+        }
+    }
+}
+
 /// Whether `url` is meant as a local directory, well formed or not.
 fn is_local(url: &str) -> bool {
     url.starts_with("file:") || local_directory(url).is_some()
@@ -79,13 +135,16 @@ fn is_local(url: &str) -> bool {
 
 /// Every missing key of `[mergus]`, when the section is present, and of `[storage.s3]`, when a
 /// bucket is declared, reported on its dotted key with `required` (ADM-2.9); a local directory
-/// takes no credentials (ADM-10.13).
+/// takes no credentials (ADM-10.13), and only one key says where the catalog is (ADM-10.14).
 pub fn form_findings(table: &Table, found: &mut Vec<Found>) {
     if let Some(section) = table_at(table, "mergus") {
         let mut report = |key: &str, problem| found.push((format!("mergus.{key}"), problem));
-        let local = text(section, "catalog_url").is_some_and(is_local);
-        if !section.contains_key("catalog_url") {
-            report("catalog_url", Problem::Required);
+        let local = text(section, CatalogKey::of(section).name()).is_some_and(is_local);
+        let given = |key: CatalogKey| section.contains_key(key.name());
+        match (given(CatalogKey::Url), given(CatalogKey::Location)) {
+            (true, true) => report(CatalogKey::Location.name(), Problem::ValueNotAllowed),
+            (false, false) => report(CatalogKey::Url.name(), Problem::Required),
+            _ => {}
         }
         match (section.contains_key("credentials"), local) {
             (false, false) => report("credentials", Problem::Required),
@@ -112,7 +171,8 @@ fn declares_bucket(table: &Table) -> bool {
             .is_some_and(|url| url.starts_with("s3://"))
     };
     let storage = table_at(table, "storage");
-    is_bucket(table_at(table, "mergus"), "catalog_url")
+    let mergus = table_at(table, "mergus");
+    mergus.is_some_and(|section| is_bucket(mergus, CatalogKey::of(section).name()))
         || BUCKET_SECTIONS
             .iter()
             .any(|name| is_bucket(storage.and_then(|storage| table_at(storage, name)), "url"))
@@ -150,12 +210,13 @@ fn catalog(
     endpoint: Option<&S3Endpoint>,
     found: &mut Vec<Found>,
 ) -> Option<CatalogDeclaration> {
-    let url = text(section, "catalog_url")?;
+    let key = CatalogKey::of(section);
+    let url = text(section, key.name())?;
     if is_local(url) {
-        let directory = allowed(local_directory(url), "catalog_url", found)?;
+        let directory = allowed(key.directory(url), key.name(), found)?;
         return Some(CatalogDeclaration::Directory(directory));
     }
-    let location = allowed(CatalogLocation::from_url(url), "catalog_url", found);
+    let location = allowed(key.bucket(url), key.name(), found);
     let credentials = text(section, "credentials")
         .map(|reference| allowed(secret_reference(reference), "credentials", found));
     Some(CatalogDeclaration::Bucket {
@@ -395,5 +456,85 @@ mod tests {
         form_findings(&Table::new(), &mut found);
         assert_eq!(found, Vec::new());
         assert_eq!(settings("").0.unwrap().catalog, None);
+    }
+
+    /// The findings of the form and of the values of `text`, and its settings.
+    fn read(text: &str) -> (Option<MergusSettings>, Vec<Found>) {
+        let mut found = Vec::new();
+        form_findings(&table(text), &mut found);
+        let (settings, values) = settings(text);
+        found.extend(values);
+        (settings, found)
+    }
+
+    // Covers: behavior/admin/delivery.md#22
+    #[test]
+    fn adm_10_14_the_location_of_mergus_gives_the_catalog_under_it() {
+        let root = if cfg!(windows) {
+            "C:/srv/gold"
+        } else {
+            "/srv/gold"
+        };
+        let address = format!("file:///{}", root.trim_start_matches('/'));
+        let secret = "credentials = \"secret:mergus_catalog_read\"\n";
+        for (place, credentials) in [
+            (root, ""),
+            (address.as_str(), ""),
+            ("s3://gold", secret),
+            ("s3://gold/mergus", secret),
+        ] {
+            let of = |key: &str, url: &str| {
+                read(&format!(
+                    "[mergus]\n{key} = \"{url}\"\n{credentials}environment = \"prod\"\n{S3}"
+                ))
+            };
+            let expected = of("catalog_url", &format!("{place}/catalog"));
+            assert_eq!(expected.1, Vec::new(), "{place}");
+            assert!(expected.0.is_some(), "{place}");
+            assert_eq!(of("location", place), expected);
+            assert_eq!(of("location", &format!("{place}/")), expected);
+        }
+    }
+
+    #[test]
+    fn adm_10_14_the_location_has_the_checks_of_the_catalog_url() {
+        for url in ["s3://", "s3:///", "file://m", "relative", "https://mergus"] {
+            let credentials = if is_local(url) {
+                ""
+            } else {
+                "credentials = \"secret:mergus_catalog_read\"\n"
+            };
+            let of = |key: &str| {
+                read(&format!(
+                    "[mergus]\n{key} = \"{url}\"\n{credentials}environment = \"prod\"\n{S3}"
+                ))
+            };
+            let refused = [("mergus.location".to_owned(), Problem::ValueNotAllowed)];
+            assert_eq!(of("location"), (None, refused.to_vec()), "{url}");
+            assert_eq!(keys(&of("catalog_url").1), ["mergus.catalog_url"], "{url}");
+        }
+        let bucket = "[mergus]\nlocation = \"s3://gold\"\nenvironment = \"prod\"\n";
+        let required = [
+            "mergus.credentials",
+            "storage.s3.endpoint",
+            "storage.s3.region",
+        ];
+        assert_eq!(keys(&read(bucket).1), required);
+    }
+
+    // Covers: behavior/admin/delivery.md#23
+    #[test]
+    fn adm_10_14_exactly_one_key_says_where_the_catalog_is() {
+        let both = format!("{CATALOG}{S3}").replacen(
+            "[mergus]\n",
+            "[mergus]\nlocation = \"s3://gold\"\n",
+            1,
+        );
+        let refused = [("mergus.location".to_owned(), Problem::ValueNotAllowed)];
+        assert_eq!(read(&both).1, refused);
+        let neither =
+            format!("{CATALOG}{S3}").replacen("catalog_url = \"s3://mergus-catalog\"\n", "", 1);
+        let required = [("mergus.catalog_url".to_owned(), Problem::Required)];
+        assert_eq!(read(&neither).1, required);
     }
 }

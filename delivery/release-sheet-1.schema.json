@@ -31,7 +31,8 @@
     "delivery_contract": {
       "type": "string",
       "enum": [
-        "1.0"
+        "1.0",
+        "1.1"
       ]
     },
     "module": {
@@ -425,6 +426,17 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "scope_claim": {
+                          "oneOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       }
                     }
@@ -491,6 +503,35 @@
                     "type": "string",
                     "minLength": 1
                   }
+                },
+                "peer_places": {
+                  "type": "array",
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "module",
+                      "place",
+                      "key"
+                    ],
+                    "properties": {
+                      "module": {
+                        "$ref": "#/$defs/module"
+                      },
+                      "place": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "key": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  }
+                },
+                "loopback_http": {
+                  "type": "boolean"
                 }
               }
             }
@@ -590,6 +631,25 @@
             "commands",
             "stopped_copy"
           ]
+        },
+        "while": {
+          "enum": [
+            "running",
+            "stopped",
+            "both"
+          ]
+        }
+      },
+      "if": {
+        "required": [
+          "while"
+        ]
+      },
+      "then": {
+        "properties": {
+          "method": {
+            "const": "commands"
+          }
         }
       }
     },
@@ -911,6 +971,69 @@
         "properties": {
           "kind": {
             "const": "tool"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "delivery_contract": {
+            "const": "1.0"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "configuration": {
+            "if": {
+              "type": "object"
+            },
+            "then": {
+              "properties": {
+                "bindings": {
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "peer_places"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "loopback_http"
+                        ]
+                      }
+                    ]
+                  },
+                  "properties": {
+                    "issuer_keys": {
+                      "if": {
+                        "type": "object"
+                      },
+                      "then": {
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "scope_claim"
+                              ]
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "backup": {
+            "not": {
+              "required": [
+                "while"
+              ]
+            }
           }
         }
       }

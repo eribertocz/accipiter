@@ -111,7 +111,7 @@ def sheet(directory, version, commit, image_digest):
                      "reference": f"{REPOSITORY}/blob/v{version}/{REFERENCE}",
                      "bindings": bindings}
     return {
-        "delivery_contract": "1.0",
+        "delivery_contract": "1.1",
         "module": "accipiter",
         "version": version,
         "kind": "service",

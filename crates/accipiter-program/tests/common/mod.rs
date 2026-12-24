@@ -280,6 +280,27 @@ impl Scratch {
     }
 }
 
+/// Every file under `directory`, at any depth, with its content, but the lock that a running
+/// replica keeps on each local place, `_accipiter/lock` (OPS-2.9), which Windows refuses to read
+/// and which is no object. Any other file that cannot be read fails the test.
+pub fn stored_files(directory: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut found = Vec::new();
+    let mut pending = vec![directory.to_path_buf()];
+    while let Some(next) = pending.pop() {
+        for entry in std::fs::read_dir(&next).expect("the directory is listed") {
+            let path = entry.expect("the entry is read").path();
+            if path.is_dir() {
+                pending.push(path);
+            } else if !path.ends_with("_accipiter/lock") {
+                let content = std::fs::read(&path)
+                    .unwrap_or_else(|error| panic!("{} is read: {error}", path.display()));
+                found.push((path, content));
+            }
+        }
+    }
+    found
+}
+
 #[cfg(unix)]
 pub fn restrict(path: &Path, mode: u32) {
     use std::os::unix::fs::PermissionsExt;
