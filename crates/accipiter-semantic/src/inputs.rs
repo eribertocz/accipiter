@@ -1,9 +1,8 @@
 //! What the elements of a model read, from Menura's `dependencies`: the relations that back each
 //! dataset (DIS-6.5), the physical inputs of each field and metric (AUD-4.5) and the elements each
-//! metric reads (RCP-2.6a). It depends only
-//! on the model and the catalog schema, and it takes seconds for a model whose datasets relate to
-//! many others, so it is computed once for each loaded model and never on a thread that serves
-//! other requests.
+//! metric reads (RCP-2.6a). It depends only on the model and the catalog schema, and it takes
+//! seconds for a model whose datasets relate to many others, so it is computed once for each
+//! loaded model, and the path of a request computes it on no thread that serves other requests.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;

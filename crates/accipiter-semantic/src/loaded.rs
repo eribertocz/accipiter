@@ -48,10 +48,10 @@ pub(crate) struct DoesNotLoad;
 /// marks share one, and simultaneous requests for a model that is missing load it once: the
 /// others wait for it.
 ///
-/// A model is kept with what its elements read, once computed, and without catalog state, because a state may change while the schema does not:
-/// each request adds that of its publication. Of a model that does not load only that is
-/// remembered, for the last few of them: the version is the hash of the content, so the same
-/// model never loads later.
+/// A model is kept with what its elements read, once computed, and without catalog state, because
+/// a state may change while the schema does not: each request adds that of its publication. Of a
+/// model that does not load only that is remembered, for the last few of them: the version is the
+/// hash of the content, so the same model never loads later.
 pub struct LoadedModels<M = LoadedModel> {
     models: Arc<Mutex<Models<M>>>,
     loads: Arc<AtomicUsize>,

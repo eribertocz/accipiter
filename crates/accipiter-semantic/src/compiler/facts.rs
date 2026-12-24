@@ -15,8 +15,8 @@ use serde_json::Value;
 use super::elements::{Element, elements};
 use crate::inputs::LoadedModel;
 
-/// The facts of `plan`, compiled from `question` on `handle`, which is `model` with
-/// its catalog state, for the security context `context`.
+/// The facts of `plan`, compiled from `question` on `handle`, which is `model` with its catalog
+/// state, for the security context `context`.
 pub(super) fn plan_facts(
     plan: &CompiledPlanDocument,
     question: &RequestForm,

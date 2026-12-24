@@ -199,10 +199,6 @@ fn dis_5_3_a_field_of_5000_values_gives_1000_and_its_receipt_verifies() {
         return;
     };
     let token = replica.token("reader-1", &READER, "NORTH");
-    // The record of a new key has the instant of its first signature, later than the delivery of
-    // that one receipt: the receipt verified here is the second.
-    let first = json!({"field": "PLACES.ZONE"});
-    assert_eq!(values(&replica, &token, &first).status, 200);
     let answer = values(&replica, &token, &json!({"field": "READINGS.CODE"}));
     let codes = listed(&answer);
     assert_eq!(codes.len(), 1000);

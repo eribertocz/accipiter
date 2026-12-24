@@ -4,8 +4,8 @@
 //! The input of a digest is the issuer identifier and the subject, each preceded by the 8-byte
 //! big-endian count of its UTF-8 bytes. Two forms exist: the **keyed form**, `k1:` followed by
 //! the HMAC-SHA-256 of the input under the owner digest key, and the **unkeyed form**, the
-//! SHA-256 of the input with no prefix, both in lower-case hexadecimal. From 0.7.0
-//! only the keyed form is written (OPS-2.14c), and both are read (OPS-2.14b).
+//! SHA-256 of the input with no prefix, both in lower-case hexadecimal. From
+//! 0.7.0 only the keyed form is written (OPS-2.14c), and both are read (OPS-2.14b).
 
 use std::fmt;
 use std::fmt::Write as _;

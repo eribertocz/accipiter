@@ -1,8 +1,7 @@
 //! The constraints of identity, of the API door, of the telemetry endpoint, of the limits, of
 //! the executor, of the Mergus catalog and of forwarding the audit log, and the settings they
 //! build (IDN-2, IDN-9.5, IDN-11.2, IDN-12.3, IDN-12.4, API-1.4, API-2.2, API-2.6, ADM-2.12,
-//! LIM-1.1, OPS-4.1, OPS-5.1, EXD-1.6, SES-6.2, AUD-8.7,
-//! DIS-1.9).
+//! LIM-1.1, OPS-4.1, OPS-5.1, EXD-1.6, SES-6.2, AUD-8.7, DIS-1.9).
 
 use std::path::PathBuf;
 

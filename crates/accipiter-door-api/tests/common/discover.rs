@@ -1,5 +1,5 @@
-//! The test implementations the discover functions call: a question for one field, those of the
-//! catalog, the freshness of one dataset with every member and of one without any, and an
+//! The test implementations the discover functions call: those of the catalog, a question for one
+//! field, the freshness of one dataset with every member and of one without any, and an
 //! explanation.
 
 use std::future::ready;
