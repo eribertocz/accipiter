@@ -3,12 +3,13 @@
 //! against the same real stores of TST-3.6, and each reads what the other writes.
 //!
 //! What each reads of the other: the receipts kept for `GET /v1/receipts/{id}` (API-4.2), whose
-//! owner both write in the keyed form (OPS-2.14c); the receipt key history `receipt-keys/` (RCP-4.3); the model registry (ADM-3); the sessions,
-//! by their tickets; and the audit log. For the audit log the test checks that both chains stay
-//! intact side by side in the durable place, that every record of both follows the
-//! `accipiter.audit_record` contract, that each query has its start and end records, that each
-//! finds the records of the discover functions of the other, and that the whole log verifies with
-//! each version and with the public seal keys of `seal-keys/` (AUD-8.3a, AUD-6.5).
+//! owner both write in the keyed form (OPS-2.14c); the receipt key history `receipt-keys/`
+//! (RCP-4.3); the model registry (ADM-3); the sessions, by their tickets; and the audit log. For
+//! the audit log the test checks that both chains stay intact side by side in the durable place,
+//! that every record of both follows the `accipiter.audit_record` contract, that each query has
+//! its start and end records, that each finds the records of the discover functions of the other,
+//! and that the whole log verifies with each version and with the public seal keys of
+//! `seal-keys/` (AUD-8.3a, AUD-6.5).
 //!
 //! Both have the same configuration, with the result cache and its shared tier on: 0.7.0 accepts
 //! it and does not read it. A test of its own follows an upgrade with what 0.8.0 adds to the shared

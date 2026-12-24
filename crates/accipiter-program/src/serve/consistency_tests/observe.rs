@@ -145,18 +145,25 @@ fn question(ticket: Option<&SessionTicket>) -> String {
     QUESTION.replace("SESSION", &session)
 }
 
-/// The code that refuses the question of the cases on `path`.
+/// The code that refuses the question of the cases on `path`, or that ends its result.
 pub(super) async fn refused(path: &QueryPath, ticket: Option<&SessionTicket>) -> String {
     let body = question(ticket);
     let request = check_request(body.as_bytes(), RequestSizeLimit::DEFAULT).unwrap();
     let received = path.receive(Door::Api, Purpose::Query).unwrap();
-    match path.query(&received, &analyst(), &request).await {
-        Ok(_) => panic!("the question is refused"),
-        Err(document) => serde_json::to_value(&document).unwrap()["code"]
-            .as_str()
-            .unwrap()
-            .to_owned(),
-    }
+    let document = match path.query(&received, &analyst(), &request).await {
+        Ok(mut stream) => loop {
+            match stream.next().await {
+                Some(ResultItem::Error(document)) => break document,
+                Some(ResultItem::Batch(_)) => {}
+                Some(ResultItem::Receipt(_)) | None => panic!("the question is refused"),
+            }
+        },
+        Err(document) => *document,
+    };
+    serde_json::to_value(&document).unwrap()["code"]
+        .as_str()
+        .unwrap()
+        .to_owned()
 }
 
 /// The status of every row of the result: the one text column of its batches.

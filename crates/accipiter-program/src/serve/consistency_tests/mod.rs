@@ -38,6 +38,7 @@ use run::{Kind, Run, read_pointer};
 const P1: &str = "1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a";
 const P2: &str = "2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b";
 const P3: &str = "3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c";
+const P4: &str = "4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d";
 
 /// How many answers naming the later publication each replica of case 17 gives after the move.
 const ANSWERS_AFTER_THE_MOVE: usize = 3;

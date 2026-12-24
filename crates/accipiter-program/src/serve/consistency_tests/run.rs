@@ -18,7 +18,7 @@ use accipiter_semantic::{DurableModelRegistry, SecondApprover};
 use accipiter_session::{Publications, read_manifest};
 use accipiter_storage::places::Places;
 use accipiter_storage::secrets::SecretReader;
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 
 use super::documents::DATA_SOURCE;
@@ -124,9 +124,23 @@ impl Run {
     /// Withdraws `id` as Mergus would: its marker first, and then the pointer moves to `to`
     /// (MG-REQ-0256).
     pub(super) fn withdraw(&self, id: &str, to: &str) {
+        self.mark_withdrawn(id);
+        self.publish(to, Kind::Valid);
+    }
+
+    /// Writes the marker of the withdrawal of `id` (MG-REQ-0256).
+    pub(super) fn mark_withdrawn(&self, id: &str) {
         let marker = format!("envs/{}/withdrawn/{id}.json", self.environment);
         self.runtime.block_on(self.put(&marker, b"{}".to_vec()));
-        self.publish(to, Kind::Valid);
+    }
+
+    /// Publishes `id`, whose data and versions are those of `previous`, the publication that it
+    /// names before it, with its manifest changed by `change`.
+    pub(super) fn publish_after(&self, id: &str, previous: &str, change: impl FnOnce(&mut Value)) {
+        let mut manifest = self.inputs.manifest(id, self.snapshots[previous]);
+        manifest["previous_manifest_id"] = json!(previous);
+        change(&mut manifest);
+        self.runtime.block_on(self.point_to(id, &manifest));
     }
 
     /// Publishes `id` as Mergus would, over its snapshot of the lake, then moves the pointer
@@ -167,9 +181,14 @@ impl Run {
             )
             .await;
         }
+        self.point_to(id, &manifest).await;
+    }
+
+    /// Writes `manifest`, then moves the pointer to it.
+    async fn point_to(&self, id: &str, manifest: &Value) {
         self.put(
             &format!("manifests/{id}.json"),
-            serde_json::to_vec(&manifest).unwrap(),
+            serde_json::to_vec(manifest).unwrap(),
         )
         .await;
         let pointer = json!({"manifest_id": id, "moved_at": "2026-12-13T12:00:00.000Z"});

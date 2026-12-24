@@ -3,11 +3,14 @@
 
 use accipiter_core::interfaces::PurgeRange;
 
+use serde_json::{Value, json};
+
+use super::documents::ORDERS_OF_ANOTHER_TYPE;
 use super::local::run_on_p1;
 use super::observe::{cache_usage, purge, refused};
 use super::replica::Replica;
 use super::run::{Kind, Run};
-use super::{P1, P2, P3, one_at_a_time, runs_on_p1};
+use super::{P1, P2, P3, P4, one_at_a_time, runs_on_p1};
 
 /// The entries of the memory tier of `replica`, whose shared tier answers, and its last mark.
 fn entries(run: &Run, replica: &Replica) -> (u64, Option<u64>) {
@@ -53,6 +56,65 @@ fn ses_6_8_a_withdrawn_publication_leaves_the_cache_with_the_read_of_the_pointer
         ["cache_publication_withdrawn"]
     );
     assert_eq!(run.events.alarms(), Vec::<String>::new());
+}
+
+// Covers: behavior/cache.md#20, behavior/cache.md#41
+#[test]
+fn cch_6_2_only_what_a_withdrawn_publication_introduced_leaves_the_cache() {
+    let Some(run) = run_on_p1("cache-introduced").map(|run| run.cached(true)) else {
+        return;
+    };
+    let replica = run.replica("replica");
+    run.ask(&replica, None).assert_only(P1, "before");
+    // P2 has every version of P1 and introduced none: its own withdrawal removes nothing.
+    run.publish_after(P2, P1, |_| ());
+    run.read_pointer(&replica);
+    let answer = run.ask(&replica, None);
+    assert_eq!((&answer.rows[0][..], &answer.manifest_id[..]), (P1, P2));
+    run.withdraw(P2, P3);
+    run.read_pointer(&replica);
+    assert_eq!(entries(&run, &replica).0, 1, "of P1 and P2");
+    run.ask(&replica, None).assert_only(P3, "stored");
+    assert_eq!(entries(&run, &replica).0, 2);
+    // The publication after P3 still has what P3 introduced, which does not save it.
+    run.mark_withdrawn(P3);
+    run.publish_after(P4, P3, |_| ());
+    run.read_pointer(&replica);
+    assert_eq!(entries(&run, &replica).0, 1, "of P1");
+    for _ in 0..2 {
+        let answer = run.ask(&replica, None);
+        assert_eq!((&answer.rows[0][..], &answer.manifest_id[..]), (P3, P4));
+        assert_eq!(entries(&run, &replica).0, 1, "not stored again");
+    }
+}
+
+#[test]
+fn rec_8_6_a_result_that_fails_its_checks_or_its_version_guarantee_is_not_stored() {
+    let Some(run) = run_on_p1("cache-checks").map(|run| run.cached(true)) else {
+        return;
+    };
+    let replica = run.replica("replica");
+    let of_another_type = |manifest: &mut Value| {
+        manifest["tables"][0]["physical"] = json!(ORDERS_OF_ANOTHER_TYPE);
+    };
+    let of_another_snapshot = |manifest: &mut Value| {
+        manifest["tables"][0]["pin"]["snapshot_id"] = json!("1");
+    };
+    run.publish_after(P2, P1, of_another_type);
+    run.read_pointer(&replica);
+    let code = run.runtime.block_on(refused(&replica.path, None));
+    assert_eq!(code, "ACC_REC_RESULT_SCHEMA_MISMATCH");
+    assert_eq!(entries(&run, &replica).0, 0, "REC-8.5");
+    run.publish_after(P3, P1, of_another_snapshot);
+    run.read_pointer(&replica);
+    let code = run.runtime.block_on(refused(&replica.path, None));
+    assert_eq!(code, "REXE-04");
+    assert_eq!(entries(&run, &replica).0, 0, "REXE-04");
+    // The same question, whose result is complete and passes both.
+    run.publish(P1, Kind::Valid);
+    run.read_pointer(&replica);
+    run.ask(&replica, None).assert_only(P1, "stored");
+    assert_eq!(entries(&run, &replica).0, 1);
 }
 
 // Covers: behavior/cache.md#22
