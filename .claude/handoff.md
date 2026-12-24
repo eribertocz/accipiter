@@ -16,12 +16,12 @@ One pull request at a time, in this order, each one bringing `main` first (RDM-8
 |---|---|---|---|
 | 1 | Specification, label `spec` | `spec/cache-0-8` (this one) | none |
 | 2 | #492, the cache of a replica | `issue-492-result-cache`, one commit | `session_01MFyANPmrSBmzo4fyfuCxYh` |
-| 3 | #493, the shared cache | `issue-493-shared-tier` | `session_01MFyANQmKD8uEfLuQTdhmx7` |
-| 4 | #494, withdrawals and purges | `issue-494-cache-forget` | `session_01MFyANQ4WHXnb4BVNrYRoSg` |
+| 3 | #493, the shared cache | `issue-493-shared-cache`, one commit | `session_01MFyANQmKD8uEfLuQTdhmx7` |
+| 4 | #494, withdrawals and purges | `issue-494-withdrawals-and-purges`, one commit | `session_01MFyANQ4WHXnb4BVNrYRoSg` |
 | 5 | #504, plain HTTP on one computer | `issue-504-plain-http-one-computer` | `session_01MFyANSmoY4VuuSJFhYB6ga` |
 
-#493 and #494 hold two old merge commits without a trailer: their pull requests come from a new
-branch with one commit (`.claude/lessons.md`). The last one also carries version 0.8.0 and the
+Each branch holds the one before it: after each merge, the next brings `main` and shows only its own
+work. The last one also carries version 0.8.0 and the
 release sheet with `loopback_http` (#504). Then: notes, reading #348 whole, tag.
 
 ## 0.9.0, the lanes: specified on `spec/lanes-0-9`

@@ -100,6 +100,19 @@ fn profiles_ask(replica: &Replica, query: &str) -> Vec<(u16, Option<Value>, Valu
     answers
 }
 
+/// Checks that `replica`, which has no entry, holds no memory of the cache. A delivery gives its
+/// memory back once its client took everything, which can be just after the answer.
+fn assert_given_back(replica: &Replica) {
+    let given_back = (0..500).any(|_| {
+        let empty = replica.cache.bytes() == 0;
+        if !empty {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        empty
+    });
+    assert!(given_back, "{} bytes are held", replica.cache.bytes());
+}
+
 // Covers: behavior/cache.md#2
 #[test]
 fn cch_1_8_every_profile_receives_with_the_cache_what_it_receives_without_it() {
@@ -122,7 +135,8 @@ fn cch_1_8_every_profile_receives_with_the_cache_what_it_receives_without_it() {
         );
     }
     assert!(with.cache.entries() > 0);
-    assert_eq!((without.cache.entries(), without.cache.bytes()), (0, 0));
+    assert_eq!(without.cache.entries(), 0);
+    assert_given_back(&without);
 }
 
 // Covers: behavior/cache.md#9
@@ -142,7 +156,8 @@ fn cch_2_2_a_query_with_an_error_is_not_stored() {
             assert_ne!(refused.status, 200, "{}", refused.text());
         }
     }
-    assert_eq!((replica.cache.entries(), replica.cache.bytes()), (0, 0));
+    assert_eq!(replica.cache.entries(), 0);
+    assert_given_back(&replica);
 }
 
 // Covers: behavior/cache.md#1
@@ -213,12 +228,7 @@ fn rec_9_1_sixty_four_requests_at_once_receive_what_they_receive_one_at_a_time()
         assert_eq!(answers(replica, &calls(replica), true), expected);
     }
     assert_eq!(uncached.cache.entries(), 0);
-    // The replica gives it back once it closes the answer, just after the client read all of it.
-    let given_back = (0..1_000).any(|_| {
-        std::thread::sleep(Duration::from_millis(10));
-        uncached.cache.bytes() == 0
-    });
-    assert!(given_back, "what was shared is given back");
+    assert_given_back(&uncached);
 }
 
 // Covers: behavior/limits/circuit-breaker.md#2
@@ -230,8 +240,9 @@ fn lim_9_5_a_stored_result_is_delivered_while_its_source_is_down() {
     let reader = replica.token_with_roles("reader-1", &READER, &["analyst"], "NORTH");
     let first = ask(&replica, &reader, TOTAL, "json");
     let expected = delivered(&replica, &reader, &first);
-    let lake = replica.root.join("lake");
-    fs::rename(&lake, replica.root.join("lake-down")).unwrap();
+    // The worker process keeps the catalog of the lake open, which Windows then refuses to move,
+    // and closes each data file at the end of its query.
+    fs::remove_dir_all(replica.root.join("lake/files")).unwrap();
     let other = r#"{"dimensions": ["orders.order_id"]}"#;
     let refused = ask(&replica, &reader, other, "json");
     assert_ne!(
@@ -243,6 +254,9 @@ fn lim_9_5_a_stored_result_is_delivered_while_its_source_is_down() {
     let second = ask(&replica, &reader, TOTAL, "json");
     assert_eq!(delivered(&replica, &reader, &second), expected);
     assert_eq!(receipt(&replica, &reader, &second)["cache"], true);
+    replica.cache.clear();
+    let executed = ask(&replica, &reader, TOTAL, "json");
+    assert_ne!(executed.status, 200, "only the cache answered it");
 }
 
 /// The files under `directory`, but those of the lake, that hold `bytes`.

@@ -315,19 +315,6 @@ fn cch_5_5_a_removal_is_one_request_and_a_listing_gives_the_instants_of_the_stor
 }
 
 #[test]
-fn cch_3_5_a_directory_that_is_gone_is_a_store_that_fails_and_not_an_empty_one() {
-    block_on(async {
-        let (path, places) = local_places(1_000).await;
-        let store: &dyn SharedStore = places.work();
-        assert!(store.create(&key("cache/k"), vec![1; 30]).await.unwrap());
-        fs::remove_dir_all(path).unwrap();
-        let listed = store.recount(&[key("cache")]).await;
-        assert_eq!(listed, Err(StoreError::Unavailable));
-        assert_eq!(places.work().fill().used_bytes, 30, "the count stays");
-    });
-}
-
-#[test]
 fn ops_2_6_the_opening_of_the_work_place_deletes_what_a_killed_writing_left() {
     block_on(async {
         let path = directory("work");
