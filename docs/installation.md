@@ -131,6 +131,8 @@ What it declares:
   provider whose access tokens are accepted (IDN-2). Turn on `scopes_in_both_claims`, with a
   `scope_claim` other than `scope`, when the provider lists in that claim what the person may have
   and in `scope` what was asked for the token: only the scopes in both are granted (IDN-6.2a).
+  Version 0.7.0 does not know this key and does not start with it: in an upgrade, add it only once
+  every replica runs 0.8.0.
 - **The API door.** `doors.api.enabled` is `false` unless configured (API-1.4). With
   `doors.api.tls.mode = "upstream"`, equipment in front of Accipiter terminates TLS, and
   Accipiter listens only on the interface of `doors.api.listen` (API-2.2). To let Accipiter
