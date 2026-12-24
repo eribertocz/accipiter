@@ -33,6 +33,7 @@ What Accipiter emits for monitoring, and what it must never emit.
 | `accipiter_bytes_delivered_total` | counter | `door` |
 | `accipiter_lane_occupancy` | gauge | `lane` |
 | `accipiter_queue_length` | gauge | `lane` |
+| `accipiter_queue_wait_seconds` | histogram | `lane` |
 | `accipiter_workers_alive` | gauge | `lane` |
 | `accipiter_workers_replaced_total` | counter | `lane`, `reason` |
 | `accipiter_circuit_breaker_open` | gauge | `source` (the logical data source name) |

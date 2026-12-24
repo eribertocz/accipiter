@@ -69,6 +69,7 @@ The start times are staggered with the other modules of the platform, so that no
 - **CIN-2.4.** **`upgrade`**, before each release, from 0.4.0. The coexistence test of TST-2.14 (ADM-8.3).
 - **CIN-2.5.** **`upstream-watch`**, daily at 07:47 UTC, from 0.5.0. It reads the tags of the neighbors of RDM-5.4 (Menura, Mergus and `ornis`) and opens an issue labelled `spec` and `cross-module` when one publishes a tag that no issue names yet, so that the specification author reads it (RDM-5.5).
 - **CIN-2.6.** **`mutants`**, weekly on Sundays at 04:41 UTC, from 0.10.0. It runs `cargo-mutants` over the crates with a floor of at least 75 in CIN-1.11 and publishes the mutation score of each as an artifact of the run. It reports and does not block; a surviving mutant in a function a rule names opens an issue as the other scheduled checks do.
+- **CIN-2.7.** **`load`**, weekly on Saturdays at 04:23 UTC, from 0.9.0, and on demand. The load test of TST-2.10a.
 
 ## CIN-3 Rules of CI
 

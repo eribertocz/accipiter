@@ -146,6 +146,7 @@ scopes_in_both_claims = false            # true: only what is in `scope` and in 
 roles_claim = "realm_access.roles"
 roles_allow = ["zone_analyst", "management", "auditor"]
 machine_clients = ["weekly-report"]
+agent_clients = ["company-assistant"]       # their requests go to the lane agents (LIM-2.2a)
 machine_claim = "preferred_username"        # IDN-8.3, with machine_claim_prefix
 machine_claim_prefix = "service-account-"
 sender_constraint = "none"            # none | dpop | mtls
@@ -202,18 +203,18 @@ max_ttl_seconds = 14400
 
 ```toml
 [limits]
-total_memory_budget = "48GB"          # mandatory
+total_memory_budget = "48GB"          # optional (LIM-2.6)
 main_process_reserve = "4GB"
 max_in_flight_requests = 2000
 slow_client_idle_seconds = 60
 
-[limits.defaults]                     # all mandatory
+[limits.defaults]                     # what a lane does not declare (LIM-2.4a)
 timeout_seconds = 30
 max_rows = 1000000
 max_result_bytes = "512MB"
 requests_per_minute = 120
 concurrent_requests = 8
-workers = 4                           # the single lane of 0.3.0 (RDM-4.3)
+workers = 4                           # of the lane screen, when it declares none
 worker_memory = "4GB"
 worker_threads = 4
 worker_temp = "8GB"
@@ -270,6 +271,14 @@ worker_temp = "8GB"
 timeout_seconds = 600
 queue_length = 1000
 queue_wait_seconds = 7200
+
+[[limits.overrides]]                  # LIM-4.6
+issuer = "partners"
+subject = "7c1f"                      # optional: without it, every user of the issuer
+lane = "external"                     # optional: without it, every lane
+requests_per_minute = 300
+concurrent_requests = 10
+daily_quota_seconds = 3600
 
 [limits.circuit_breaker]
 failures_to_open = 5
@@ -386,4 +395,5 @@ worker_max_lifetime_seconds = 86400
 
 [executors.duckdb.sources.gold]       # first part of a three-part source, or data_source for the default database (EXD-4.1)
 credentials = "secret:gold_readonly"  # engine and location come from the manifest (EXD-4.11)
+max_concurrent_queries = 6            # optional (LIM-9.1)
 ```

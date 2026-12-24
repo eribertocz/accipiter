@@ -1325,14 +1325,62 @@ paths:
       summary: Status
       x-accipiter-scopes:
       - accipiter:operate
-      x-accipiter-since: 0.12.0
+      x-accipiter-since: 0.9.0
       x-accipiter-stated-in: behavior/admin/operations.md
       responses:
         '200':
-          description: Status
+          description: Status of the replica that answers
           content:
             application/json:
-              schema: *id002
+              schema:
+                type: object
+                required: [accipiter_version, chain_id, lanes, main_process, memory, circuit_breakers]
+                properties:
+                  accipiter_version: {type: string, minLength: 1}
+                  chain_id: {type: string, format: uuid}
+                  lanes:
+                    type: array
+                    items:
+                      type: object
+                      required: [lane, workers, busy, queued, queue_length, in_progress]
+                      properties:
+                        lane: {enum: [screen, external, agents, background, warm]}
+                        workers: {type: integer, minimum: 1}
+                        busy: {type: integer, minimum: 0}
+                        queued: {type: integer, minimum: 0}
+                        queue_length: {type: integer, minimum: 1}
+                        in_progress: {type: integer, minimum: 0}
+                  main_process:
+                    type: object
+                    required: [in_progress, max_in_flight_requests]
+                    properties:
+                      in_progress: {type: integer, minimum: 0}
+                      max_in_flight_requests: {type: integer, minimum: 16}
+                  memory:
+                    type: object
+                    required: [declared_bytes, budget_bytes]
+                    properties:
+                      declared_bytes: {type: integer, minimum: 0}
+                      budget_bytes: {type: [integer, 'null'], minimum: 0}
+                  circuit_breakers:
+                    type: array
+                    items:
+                      type: object
+                      required: [source, open, retry_after_seconds]
+                      properties:
+                        source: {type: string, minLength: 1}
+                        open: {type: boolean}
+                        retry_after_seconds: {type: [integer, 'null'], minimum: 1}
+              example:
+                accipiter_version: 0.9.0
+                chain_id: 019b4c1e-7c1a-7d52-8a51-3f0c6b1f9d20
+                lanes:
+                - {lane: screen, workers: 6, busy: 6, queued: 2, queue_length: 60, in_progress: 8}
+                - {lane: agents, workers: 2, busy: 0, queued: 0, queue_length: 40, in_progress: 0}
+                main_process: {in_progress: 9, max_in_flight_requests: 2000}
+                memory: {declared_bytes: 32212254720, budget_bytes: 51539607552}
+                circuit_breakers:
+                - {source: gold, open: false, retry_after_seconds: null}
         default: *id001
   /v1/admin/requests:
     get:
