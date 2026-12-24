@@ -203,7 +203,7 @@ max_ttl_seconds = 14400
 
 ```toml
 [limits]
-total_memory_budget = "48GB"          # optional (LIM-2.6)
+total_memory_budget = "64GB"          # optional (LIM-2.6)
 main_process_reserve = "4GB"
 max_in_flight_requests = 2000
 slow_client_idle_seconds = 60
@@ -252,7 +252,7 @@ daily_quota_seconds = 1800
 queue_length = 40
 queue_wait_seconds = 10
 
-[limits.lanes.background]
+[limits.lanes.background]              # from 0.11.0
 workers = 2
 worker_memory = "6GB"
 worker_threads = 4
@@ -263,7 +263,7 @@ max_result_bytes = "8GB"
 queue_length = 200
 queue_wait_seconds = 3600
 
-[limits.lanes.warm]
+[limits.lanes.warm]                    # from 0.11.0
 workers = 1
 worker_memory = "4GB"
 worker_threads = 2

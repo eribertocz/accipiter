@@ -38,7 +38,7 @@ The values of ADM-10.12, all **[Default]**.
 | Issuer | `user_type`, `lane`, `advertise` | `"internal"`, `"screen"`, `true` |
 | API door | `doors.api.enabled` | `true` when `listen_address` and `listen_port` are declared (ADM-10.7); `false` otherwise, with `listen` too, as before 0.6.0 |
 | API door | `doors.api.tls.mode` | `"direct"` when `certificate` and `private_key` are present; otherwise it stays required |
-| Installation | `deployment.expected_replicas`, with a local place | `1` |
+| Installation | `deployment.expected_replicas`; before 0.9.0, only with a local place | `1` |
 | Mergus | `mergus.environment` | `"prod"` |
 | Size caps | `max_bytes` of `storage.durable`, `storage.seals`, `storage.work`, `storage.local_temp` | `"50GB"`, `"5GB"`, `"50GB"`, `"20GB"` |
 | Limits | `limits.defaults`: `timeout_seconds`, `max_rows`, `max_result_bytes`, `requests_per_minute`, `concurrent_requests` | `30`, `1000000`, `"512MB"`, `120`, `8` |

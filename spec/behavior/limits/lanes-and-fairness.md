@@ -30,24 +30,25 @@ handled.
 - **LIM-2.4.** Each lane declares: number of worker processes; memory, threads and temporary disk per process; timeout; maximum of rows and of bytes of the result; length of the queue; and maximum wait in the queue.
 - **LIM-2.4a.** **What a lane does not declare.** Every key of `[limits.lanes.<lane>]` is optional. An absent `timeout_seconds`, `max_rows`, `max_result_bytes`, `requests_per_minute`, `concurrent_requests`, `worker_memory`, `worker_threads` or `worker_temp` is the one of `[limits.defaults]` (LIM-1.1). An absent `workers` is the one of `[limits.defaults]` in `screen` and 1 in any other lane. `daily_quota_seconds` has no default: absent, there is no quota. The queue has the defaults of the table "Defaults of the queue". A configuration of 0.8.0 therefore starts in 0.9.0 without a change, and its lane `screen` is the single lane it had.
 - **LIM-2.4b.** **Lanes that arrive later.** `[limits.lanes.background]` and `[limits.lanes.warm]` are `not yet available` until 0.11.0, with the jobs and the warm plan (ADM-2.12). There is no `[limits.lanes.emergency]` in any version: the key is unknown, because that lane has no worker process (LIM-2.7).
-- **LIM-2.5.** **Guaranteed minimum.** The worker processes of a lane are its own. A lane MUST NOT use the processes of another **[Default: no borrowing between lanes in the MVP; it is simpler and more predictable]**. No lane can therefore leave another without capacity.
-- **LIM-2.5a.** **A lane that nothing can use costs nothing.** `external` starts its processes only when an issuer has `user_type = external` or `lane = external`; `agents`, only when an issuer has `user_type = machine`, `lane = agents`, `machine_clients` or `agent_clients`, or when the MCP door is turned on; `screen` always does. A lane that starts no process does not count in LIM-2.6. An installation on one computer with a single issuer of employees thus runs the same processes as before the lanes.
+- **LIM-2.5.** **Guaranteed minimum.** The worker processes of a lane are its own. A lane MUST NOT use the processes of another **[Default: no borrowing between lanes in the MVP; it is simpler and more predictable]**. No lane can therefore leave another without capacity. The one thing that lanes share is the maximum of a source, when somebody declares it (LIM-9.1).
+- **LIM-2.5a.** **A lane that nothing can use costs nothing.** `external` starts its processes only when an issuer has `user_type = external` or `lane = external`; `agents`, only when an issuer has `user_type = machine`, `lane = agents`, `machine_clients` or `agent_clients`, or when the MCP door is turned on; `screen` always does. A lane that starts no process does not count in LIM-2.6. An installation on one computer with a single issuer of employees thus runs the same processes as before the lanes. A reload (0.12.0) that would make a lane start or stop its processes needs a restart, as their number does (ADM-2.6), and is refused with that reason.
 - **LIM-2.6.** At start-up, Accipiter checks that the sum of the memory of all worker processes, plus the reserve of the main process, does not exceed `total_memory_budget`. If it does, Accipiter does not start, with `ACC_LIM_MEMORY_BUDGET`; `accipiter check` makes the same check and reports it in the same way as `ACC_OPS_SEALS_NOT_SEPARATE`. `main_process_reserve` (1 GB **[Default]**) is what the main process takes besides the cache, whose `cache.memory.max_bytes` is added to the sum when the cache is on. `total_memory_budget` is optional: without it nothing is compared, and one `info` line at start gives the sum, so that whoever installs can compare it with the memory of the computer.
-- **LIM-2.7.** **Emergency lane.** Operation and administration functions (seeing the status, cancelling, purging, reading alarms) are served by the main process with reserved capacity, and do not queue behind any other lane. They must answer even when every other lane is full. **[Default]** 64 of them run at once; one more answers `ACC_LIM_OVERLOADED` (LIM-10.2). They are the routes under `/v1/admin/` and `DELETE /v1/requests/{id}`.
+- **LIM-2.7.** **Emergency lane.** Operation and administration functions (seeing the status, cancelling, purging, reading alarms) are served by the main process with reserved capacity, and do not queue behind any other lane. They must answer even when every other lane is full. **[Default]** 64 of them run at once; one more answers `ACC_LIM_OVERLOADED` (LIM-10.2). They are the routes under `/v1/admin/`, and `DELETE /v1/requests/{id}` of a request of another user. Until its token is validated a request to those routes counts in `max_in_flight_requests`, and only an identity with `accipiter:operate`, `accipiter:admin` or `accipiter:audit` takes one of the 64: nobody without those scopes can fill them. Cancelling one's own request is served in the main process too, in the lane of its user, and takes neither a turn nor a place among the simultaneous requests, so that a user who is at their maximum can still cancel. The limits per user of the lane `emergency` are those of `[limits.defaults]`; it has no quota.
 
 ## LIM-3 Where each limit applies
 
-- **LIM-3.1.** **At stage 3 (limit),** before pinning and compiling: requests per minute and simultaneous requests of the user, and daily quota.
+- **LIM-3.1.** **At stage 3 (limit),** before pinning and compiling: requests per minute, simultaneous requests and daily quota of the user, checked in that order: the first that is exceeded answers. A request that any of the three rejects does not count in the requests per minute (LIM-4.2).
 - **LIM-3.2.** **At stage 7 (execute),** only if there was no cache hit: a turn in the queue of the lane and the assignment of a worker process.
 - **LIM-3.3.** A cache hit counts toward requests per minute, but takes no execution turn and consumes no daily quota.
 - **LIM-3.4.** A request that shares an execution in progress (REC-9) takes no other worker process.
+- **LIM-3.4a.** **A queued request looks again.** An execution can be shared from the moment a worker process takes it, never while it is queued (REC-9.1): a request never waits in the queue of another lane nor receives its queue error. When its own turn comes, a queued request looks first for its result in the cache and for an execution to share, and if it finds one the turn goes to the next.
 
 ## LIM-5 The queue and fairness
 
-- **LIM-5.1.** Each lane has a queue with a maximum length. If it is full, the request is rejected at once with `ACC_LIM_QUEUE_FULL`. The queue holds only what waits: a request that finds a free process of its lane, with nobody waiting, takes it and never enters the queue.
+- **LIM-5.1.** Each lane has a queue with a maximum length. If it is full, the request is rejected at once with `ACC_LIM_QUEUE_FULL`. The queue holds only what waits: a request that can run at once (a free process of its lane, its sources available, and nobody waiting who could also run) takes the process and never enters the queue, however full it is.
 - **LIM-5.2.** A request that exceeds the maximum wait in the queue is withdrawn with `ACC_LIM_QUEUE_TIMEOUT`. The `retry_after_seconds` of this code and of `ACC_LIM_QUEUE_FULL` is `queue_wait_seconds` of the lane, never above 60 **[Default]**: in that time the whole queue has been served or withdrawn.
 - **LIM-5.3.** **Fair queuing.** Within a lane, turns alternate among users. The users with something queued are in a ring, in the order in which they joined it; each turn serves the oldest request of the first user of the ring, who then goes to its end, or leaves it if nothing of theirs is queued. A user who queues again joins at the end. A user with a hundred requests queued does not delay one who has a single request, and with `n` users waiting nobody waits more than `n` turns for the next of their own. A user is the identity (LIM-4.1), and an assistant (LIM-2.2a) counts in its lane as its person.
-- **LIM-5.4.** Within one user, requests are served in order of arrival.
+- **LIM-5.4.** Within one user, requests are served in order of arrival; one that waits for a busy source (LIM-9.1) does not hold back the later ones that read others.
 - **LIM-5.5.** Among the free processes of the lane, one already prepared for the publication the request needs is preferred (EXD-4.8).
 - **LIM-5.6.** Time in the queue does not count toward the execution timeout.
 
@@ -66,8 +67,8 @@ handled.
 
 ## LIM-10 Overload of the main process
 
-- **LIM-10.1.** The main process has a maximum of requests in progress. Over it, it answers `ACC_LIM_OVERLOADED` at once, validating nothing but the size of the request. A request is in progress from its headers to the last byte of its answer. The answer is 503 with `retry_after_seconds` of 1 **[Default]**. It comes before stage 1, so nobody has been identified: it leaves no audit record, as a connection refused by API-2.12 leaves none, and is counted in `accipiter_requests_total` with `lane = "none"`.
-- **LIM-10.2.** That maximum always leaves capacity reserved for the emergency lane and for the health checks. `max_in_flight_requests` counts neither the functions of LIM-2.7, which have their own count, nor `/healthz` and `/readyz`, which are never refused by it. `max_in_flight_requests` goes from 16 to 100000; another value is `value not allowed`.
+- **LIM-10.1.** The main process has a maximum of requests in progress. `max_in_flight_requests`, 2000 **[Default]**. Over it, it answers `ACC_LIM_OVERLOADED` at once, validating nothing but the size of the request. A request is in progress from its headers to the last byte of its answer. The answer is 503 with `retry_after_seconds` of 1 **[Default]**. It comes before stage 1, so nobody has been identified: it leaves no audit record (the exception of REC-11.1), as a connection refused by API-2.12 leaves none. Its `request_id` is drawn like any other (REC-3.1), and it is counted in `accipiter_requests_total` with `lane = "none"`.
+- **LIM-10.2.** That maximum always leaves capacity reserved for the emergency lane and for the health checks. `max_in_flight_requests` never refuses `/healthz` nor `/readyz`, and keeps 64 **[Default]** more places for the requests to the routes of LIM-2.7 whose token is not validated yet; the identification brake (IDN-11.7) stops whoever fills them with bad tokens. `max_in_flight_requests` goes from 16 to 100000; another value is `value not allowed`.
 
 ## LIM-11 Visibility
 
@@ -89,11 +90,11 @@ Defaults of the queue **[Default]**; every other default is stated in LIM-2.4a, 
 | `background` | 200 | 3600 |
 | `warm` | 1000 | 7200 |
 
-An example for a server of 64 GB that serves a company, its partners and its assistants:
+An example for a server of 96 GB that serves a company, its partners and its assistants. The tables `background` and `warm` are those of 0.11.0 (LIM-2.4b):
 
 ```toml
 [limits]
-total_memory_budget = "48GB"          # optional (LIM-2.6)
+total_memory_budget = "64GB"          # optional (LIM-2.6)
 main_process_reserve = "4GB"
 max_in_flight_requests = 2000
 slow_client_idle_seconds = 60
@@ -142,7 +143,7 @@ daily_quota_seconds = 1800
 queue_length = 40
 queue_wait_seconds = 10
 
-[limits.lanes.background]
+[limits.lanes.background]              # from 0.11.0
 workers = 2
 worker_memory = "6GB"
 worker_threads = 4
@@ -153,7 +154,7 @@ max_result_bytes = "8GB"
 queue_length = 200
 queue_wait_seconds = 3600
 
-[limits.lanes.warm]
+[limits.lanes.warm]                    # from 0.11.0
 workers = 1
 worker_memory = "4GB"
 worker_threads = 2
@@ -204,14 +205,14 @@ probe_interval_seconds = 10
 | 15 | Cancelling a request of another user without `accipiter:operate` | The same as nonexistent | LIM-8.1 |
 | 16 | More requests in progress than the maximum of the main process | `ACC_LIM_OVERLOADED`; `/healthz` keeps answering | LIM-10 |
 | 17 | From 0.11.0: the `screen` lane saturated and jobs queued | The jobs advance | LIM-2.5 |
-| 18 | The lane `agents` full of long queries, and one request of `screen` | The request of `screen` never queues | LIM-2.5 |
+| 18 | The lane `agents` full of long queries, and one request of `screen` | The request of `screen` never queues, when no source declares a maximum | LIM-2.5 |
 | 19 | A person through a client in `agent_clients`, and the same person through another client | Lane `agents` and lane `screen`; same rows, same `cache_key`, same fingerprint | LIM-2.2a |
 | 20 | `agent_clients` in an `external` issuer; `lane = "warm"` in an issuer | `value not allowed` in both | LIM-2.2a, LIM-2.2b |
 | 21 | A configuration of 0.8.0, with one `internal` issuer and `workers = 2` | Starts; two worker processes, both of `screen` | LIM-2.4a, LIM-2.5a |
 | 22 | The same with an `external` issuer that declares no table of its lane | Three worker processes, one of `external` | LIM-2.4a, LIM-2.5a |
 | 23 | `[limits.lanes.warm]`; `[limits.lanes.emergency]` | `not yet available`; unknown key | LIM-2.4b |
 | 24 | Users A with 3 requests and B with 2, all queued in that order, and one process | A, B, A, B, A | LIM-5.3, LIM-5.4 |
-| 25 | A user who queues one request each time the one before ends, against another with 50 queued | They alternate; neither has two turns in a row | LIM-5.3 |
+| 25 | A user who queues one request each time the one before ends, against another with 50 queued | The first waits at most one turn of the other for each request | LIM-5.3 |
 | 26 | A replica stopped by force while it holds a spool, then started | The file was not readable without its key, and is gone | LIM-7.2a |
 | 27 | No room for a spool after 20 MiB were sent | The response ends with an error mark; the status says `ACC_OPS_STORAGE_FULL`; the worker process is free | LIM-7.2a |
 | 28 | A query whose data store sends nothing for 70 seconds, with a client that waits | It is not cancelled as a slow client | LIM-7.3 |

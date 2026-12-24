@@ -1,6 +1,6 @@
 # 0107 — Audit and memory-budget keys become required with their rules
 
-**Decided by:** Specification author (technical decision, FLU-11.1). **Date:** 2026-12-13. **Status:** accepted.
+**Decided by:** Specification author (technical decision, FLU-11.1). **Date:** 2026-12-13. **Status:** accepted; for `limits.total_memory_budget`, replaced by 0128, which never requires it.
 
 ## Context
 

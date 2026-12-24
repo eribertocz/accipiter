@@ -70,6 +70,13 @@ of each error class to the protocol of each door.
 | `ACC_LIM_RATE` | Too many requests. Try again later. |
 | `ACC_LIM_CONCURRENCY` | Too many requests at the same time. Try again later. |
 | `ACC_LIM_RESULT_BYTES` | The result exceeds the maximum size. |
+| `ACC_LIM_QUOTA` | The daily quota is exhausted. Try again after it resets. |
+| `ACC_LIM_QUEUE_FULL` | Too many requests are waiting. Try again later. |
+| `ACC_LIM_QUEUE_TIMEOUT` | The request waited too long for its turn. Try again later. |
+| `ACC_LIM_SLOW_CLIENT` | The client did not read the response in time. |
+| `ACC_LIM_OVERLOADED` | The service is busy. Try again later. |
+| `ACC_LIM_SOURCE_CIRCUIT_OPEN` | The data is temporarily unavailable. Try again later. |
+| `ACC_LIM_MEMORY_BUDGET` | The declared memory exceeds the budget. |
 | `ACC_EXD_ENGINE_VERSION` | The version of the data store engine is not supported. |
 | `ACC_EXD_ENGINE_ERROR` | The data store failed to run the query. |
 | `ACC_EXD_NOT_A_QUERY` | The plan is not a read-only query. |
