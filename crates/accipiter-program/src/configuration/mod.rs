@@ -3,6 +3,7 @@
 
 mod audit_forward;
 mod defaults;
+mod discover;
 mod door;
 mod executor;
 mod form;

@@ -10,9 +10,10 @@ use serde_json::{Map, Value, json};
 
 use accipiter_contracts::documents::audit_record::{AuditKind, Phase};
 use accipiter_ports::{
-    AdminAction, Asked, AskedFilter, AuditError, AuditEvent, AuditRead, CancelledBy, DroppedScope,
-    FilterValue, Form, Pinned, Plan, RecordedIdentity, RequestContext, RequestEnd, RequestStart,
-    ResultSummary, SealedContent, SecurityRecord, Status, SystemAction, SystemEvent, UserType,
+    AdminAction, AlarmChange, Asked, AskedFilter, AuditError, AuditEvent, AuditRead, CancelledBy,
+    DroppedScope, FilterValue, Form, Pinned, Plan, RecordedIdentity, RequestContext, RequestEnd,
+    RequestStart, ResultSummary, SealedContent, SecurityRecord, Status, SystemAction, SystemEvent,
+    UserType,
 };
 
 mod function;
@@ -82,7 +83,7 @@ pub(crate) fn body(event: &AuditEvent) -> Result<Map<String, Value>, AuditError>
         }
         AuditEvent::System(event) => system(event),
         AuditEvent::AuditRead(read) => audit_read(read),
-        AuditEvent::Alarm { alarm_type } => alarm(alarm_type, true),
+        AuditEvent::Alarm(event) => alarm(event.alarm_type, event.change == AlarmChange::Opened),
         AuditEvent::AuditExpired { periods } => {
             let mut body = Map::new();
             insert(&mut body, "kind", &AuditKind::System)?;
@@ -185,7 +186,7 @@ fn request_start(start: &RequestStart) -> Result<Map<String, Value>, AuditError>
         body.insert("pinned".to_owned(), pinned_value(pinned));
     }
     if let Some(asked) = &start.asked {
-        body.insert("asked".to_owned(), asked_value(asked));
+        body.insert("asked".to_owned(), asked_value(asked, start.context.action));
     }
     if let Some(plan) = &start.plan {
         body.insert("plan".to_owned(), plan_value(plan));
@@ -202,17 +203,23 @@ fn pinned_value(pinned: &Pinned) -> Value {
     })
 }
 
-fn asked_value(asked: &Asked) -> Value {
+/// `asked` of a start record: the question and, for a query that a discover function runs, the
+/// `operationId` `action` of that function (DIS-1.7a).
+fn asked_value(asked: &Asked, action: Option<&'static str>) -> Value {
     let form = match asked.form {
         Form::Query => "query",
         Form::Sql => "sql",
     };
-    json!({
+    let mut value = json!({
         "metrics": asked.metrics,
         "dimensions": asked.dimensions,
         "filters": asked.filters.iter().map(filter_value).collect::<Vec<_>>(),
         "form": form,
-    })
+    });
+    if let (Some(action), Value::Object(members)) = (action, &mut value) {
+        members.insert("action".to_owned(), json!(action));
+    }
+    value
 }
 
 /// One member of `asked.filters`: its fields, operator and `inlined` always, its values as the
@@ -238,6 +245,9 @@ fn plan_value(plan: &Plan) -> Value {
 
 fn request_end(end: &RequestEnd) -> Result<Map<String, Value>, AuditError> {
     let mut body = request(&end.context, Phase::End)?;
+    if let Some(action) = end.context.action {
+        body.insert("asked".to_owned(), json!({ "action": action }));
+    }
     body.insert(
         "outcome".to_owned(),
         outcome(&end.status, end.result.as_ref()),

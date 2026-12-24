@@ -228,7 +228,7 @@ fn idn_11_7_twenty_one_invalid_tokens_from_one_origin_answer_429_with_retry_afte
     assert_eq!(door.get("/healthz", &[]).status, StatusCode::OK);
     door.clock.advance(Duration::from_secs(58));
     let reply = door.get("/v1/catalog", &[("authorization", &bearer(ALL_TOKEN))]);
-    assert_eq!(reply.status, StatusCode::NOT_IMPLEMENTED);
+    assert_eq!(reply.status, StatusCode::OK);
 }
 
 #[test]

@@ -11,11 +11,12 @@ use accipiter_ports::{
     SessionPin, UtcTimestamp,
 };
 
-use super::admission::Refusal;
 use super::records::PinnedFacts;
-use super::{DataComponents, Received, failures};
+use super::refusal::Refusal;
+use super::{DataComponents, DiscoverPin, Received, failures};
 
 /// What stage 4 pinned: the model and the publication the request reads, with their facts.
+#[derive(Clone)]
 pub(super) struct Pin {
     /// The model the question is compiled against.
     pub(super) model: ActiveModel,
@@ -69,29 +70,26 @@ async fn pin_session(
             .as_ref()
             .map(accipiter_contracts::NonEmptyText::as_str),
     };
-    let SessionPin {
-        session_id,
-        model,
-        publication,
-        reference_time,
-        time_zone,
-        past,
-    } = ticket_pin(components, identity, ticket, requested, request_id).await?;
-    let facts = PinnedFacts {
-        session_id: Some(session_id),
-        past_session: past,
-        model: model.version().clone(),
-        manifest_id: publication.manifest_id().clone(),
-        reference_time: reference_time.as_str().to_owned(),
-        time_zone,
-    };
+    let pinned = ticket_pin(components, identity, ticket, requested, request_id).await?;
     let pin = Pin {
-        model,
-        publication,
-        facts,
+        facts: session_facts(&pinned),
+        model: pinned.model,
+        publication: pinned.publication,
     };
     let session_id = pin.facts.session_id.clone();
     with_manifest(pin, request_id).map_err(|refusal| (refusal, session_id))
+}
+
+/// What the audit log and the receipts state of a request over the session `pinned`.
+pub(super) fn session_facts(pinned: &SessionPin) -> PinnedFacts {
+    PinnedFacts {
+        session_id: Some(pinned.session_id.clone()),
+        past_session: pinned.past,
+        model: pinned.model.version().clone(),
+        manifest_id: pinned.publication.manifest_id().clone(),
+        reference_time: pinned.reference_time.as_str().to_owned(),
+        time_zone: pinned.time_zone.clone(),
+    }
 }
 
 /// What `ticket`, presented by `identity` with a request that asks `requested`, pinned. A
@@ -160,28 +158,57 @@ async fn pin_current(
         .require()
         .map_err(|code| failures::code(code, request_id))?
         .clone();
+    let mut pin = current_pin(components, model, publication, received_at);
+    if let Some(zone) = &request.time_zone {
+        zone.as_str().clone_into(&mut pin.facts.time_zone);
+    }
+    if let Some(time) = &request.reference_time {
+        time.as_str().clone_into(&mut pin.facts.reference_time);
+    }
+    with_manifest(pin, request_id)
+}
+
+/// `model` and `publication`, with the default time zone and reference time of a request
+/// received at `received_at` (REC-2.6, REC-2.7).
+fn current_pin(
+    components: &DataComponents,
+    model: ActiveModel,
+    publication: AdoptedPublication,
+    received_at: UtcTimestamp,
+) -> Pin {
     let facts = PinnedFacts {
         session_id: None,
         past_session: false,
         model: model.version().clone(),
         manifest_id: publication.manifest_id().clone(),
-        time_zone: request.time_zone.as_ref().map_or_else(
-            || components.business_time_zone.clone(),
-            |zone| zone.as_str().to_owned(),
-        ),
-        reference_time: request.reference_time.as_ref().map_or_else(
-            || received_at.rfc3339_microseconds(),
-            |time| time.as_str().to_owned(),
-        ),
+        time_zone: components.business_time_zone.clone(),
+        reference_time: received_at.rfc3339_microseconds(),
     };
-    with_manifest(
-        Pin {
-            model,
-            publication,
-            facts,
-        },
-        request_id,
-    )
+    Pin {
+        model,
+        publication,
+        facts,
+    }
+}
+
+/// What a discover function received at `received_at` pinned, `pinned`, for the queries it runs
+/// over it (DIS-9.4a).
+///
+/// # Errors
+///
+/// `ACC_REC_NO_ACTIVE_MODEL` or `ACC_REC_NO_DATA_PUBLICATION` without one (REC-5.3).
+pub(super) fn pin_for_queries(
+    components: &DataComponents,
+    pinned: &DiscoverPin,
+    received_at: UtcTimestamp,
+    request_id: RequestId,
+) -> Result<Pin, Refusal> {
+    let (model, publication) = (pinned.active()?.clone(), pinned.adopted()?.clone());
+    let mut pin = current_pin(components, model, publication, received_at);
+    if let Some(facts) = &pinned.session {
+        pin.facts.clone_from(facts);
+    }
+    with_manifest(pin, request_id)
 }
 
 /// `pin`, whose publication carries the facts of its manifest, which the executor and the

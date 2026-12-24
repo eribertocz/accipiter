@@ -14,6 +14,7 @@ path = "src/main.rs"
 [dependencies]
 accipiter-contracts.workspace = true
 accipiter-ports.workspace = true
+accipiter-catalog.workspace = true
 accipiter-semantic.workspace = true
 serde_json.workspace = true
 

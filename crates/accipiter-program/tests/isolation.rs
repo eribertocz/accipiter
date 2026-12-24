@@ -10,12 +10,13 @@
 
 #![cfg(test)]
 
+mod discover_support;
 mod isolation_support;
 mod session_pin_support;
 
 use isolation_support::exchanges::{Answer, Call};
 use isolation_support::{Profile, Replica, question};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// The objects of one profile.
 #[derive(Default)]
@@ -191,5 +192,133 @@ fn tst_2_4a_each_reader_receives_only_the_rows_and_datasets_its_profile_allows()
     for name in ["auditor", "operator"] {
         let answer = ask(name, "total_amount");
         assert_ne!(answer.status, 200, "{name} has no query scope");
+    }
+}
+
+/// A token of the test issuer for the profile `name`, with the scope `accipiter:discover`.
+fn discover_token(replica: &Replica, name: &str) -> String {
+    let fixture = &replica.profile(name).fixture;
+    let body = json!({"subject": fixture["subject"], "scopes": ["accipiter:discover"],
+        "roles": fixture["roles"], "attributes": fixture["attributes"]});
+    let body = body.to_string();
+    let answer = replica.send(&Call::new("POST", "/dev/token", None).with_body(&body));
+    assert_eq!(answer.status, 200, "{name}: {}", answer.text());
+    answer.json()["access_token"].as_str().unwrap().to_owned()
+}
+
+/// Every answer of the functions over the catalog to a user with `token` who names the
+/// dataset, the field and the metric of `named`, in German: only the stock is translated to it.
+fn catalog_answers(replica: &Replica, token: &str, named: [&str; 3]) -> Vec<Answer> {
+    let [dataset, field, metric] = named;
+    let get = |path: &str| replica.send(&Call::new("GET", path, Some(token)).with_languages("de"));
+    let post = |path: &str, body: &Value| {
+        let body = body.to_string();
+        let call = Call::new("POST", path, Some(token)).with_languages("de");
+        replica.send(&call.with_body(&body))
+    };
+    let element = |kind: &str, reference: &str| {
+        let body = json!({"kind": kind, "reference": reference});
+        post("/v1/catalog/element", &body)
+    };
+    vec![
+        get("/v1/catalog"),
+        get("/v1/catalog?view=list&limit=1"),
+        get("/v1/catalog/changes"),
+        element("dataset", dataset),
+        element("field", field),
+        element("metric", metric),
+        post(
+            "/v1/catalog/combinable",
+            &json!({"metrics": ["TOTAL_AMOUNT", metric]}),
+        ),
+    ]
+}
+
+/// The headers and the body of `answer`, without its identifier and its date.
+fn comparable(answer: &Answer) -> (Vec<String>, String) {
+    let id = request_id(answer);
+    let headers = answer.headers.replace(&id, "");
+    let headers = headers.lines().filter(|line| !line.starts_with("date: "));
+    (
+        headers.map(str::to_owned).collect(),
+        answer.text().replace(&id, ""),
+    )
+}
+
+/// The language of the texts of `answer`.
+fn language(answer: &Answer) -> Option<String> {
+    let headers = answer.headers.to_lowercase();
+    let mut lines = headers.lines();
+    lines.find_map(|line| line.strip_prefix("content-language: ").map(str::to_owned))
+}
+
+// Covers: behavior/discover/catalog.md#1, behavior/discover/catalog.md#25
+#[test]
+fn dis_1_1_each_reader_sees_only_the_catalog_of_its_roles() {
+    let Some(replica) = Replica::start("isolation-catalog") else {
+        return;
+    };
+    let stock = ["STOCK", "STOCK.QUANTITY", "TOTAL_QUANTITY"];
+    let keeper = discover_token(&replica, "reader-north");
+    let answers = catalog_answers(&replica, &keeper, stock);
+    for answer in &answers {
+        assert_eq!(answer.status, 200, "{}", answer.text());
+    }
+    let whole = answers[0].json();
+    assert_eq!(language(&answers[0]).as_deref(), Some("de"));
+    assert_eq!(whole["datasets"][1]["label"], "Lagerbestand");
+    assert_eq!(whole["datasets"].as_array().unwrap().len(), 2);
+    assert_eq!(whole["metrics"].as_array().unwrap().len(), 2);
+
+    let without = discover_token(&replica, "reader-without-stock");
+    let hidden = catalog_answers(&replica, &without, stock);
+    let absent = catalog_answers(&replica, &without, ["absent", "absent.absent", "absent"]);
+    let part = hidden[0].json();
+    assert_eq!(language(&hidden[0]).as_deref(), Some("und"));
+    // Over the whole catalog, in German, what is not translated says so; over this one, whose
+    // texts are all the original ones, nothing does (DIS-10.2a).
+    let original = |element: &mut Value| {
+        let language = element.as_object_mut().unwrap().remove("language");
+        assert_eq!(language, Some(json!("und")), "{element}");
+    };
+    let mut orders = whole["datasets"][0].clone();
+    original(&mut orders["fields"][2]);
+    assert_eq!(part["datasets"], json!([orders]));
+    let mut amount = whole["metrics"][0].clone();
+    original(&mut amount);
+    amount["reachable_datasets"] = part["metrics"][0]["reachable_datasets"].clone();
+    assert_eq!(part["metrics"], json!([amount]));
+    for (hidden, absent) in hidden.iter().zip(&absent) {
+        let text = format!("{}{}", hidden.headers, hidden.text()).to_lowercase();
+        for name in ["stock", "quantity", "item_id", "lager"] {
+            assert!(!text.contains(name), "{text}");
+        }
+        assert_eq!(hidden.status, absent.status);
+        assert_eq!(comparable(hidden), comparable(absent));
+    }
+    for refused in &hidden[3..] {
+        assert_eq!(refused.status, 404, "{}", refused.text());
+        assert_eq!(refused.json()["code"], "ACC_DIS_NOT_FOUND");
+    }
+}
+
+#[test]
+fn api_2_3a_a_header_that_is_not_a_ticket_opens_no_data() {
+    let Some(replica) = Replica::start("isolation-ticket") else {
+        return;
+    };
+    let reader = replica.profile("reader-north").token.clone();
+    let discover = discover_token(&replica, "reader-north");
+    let body = question("total_amount", "json", "");
+    for ticket in ["", "not-a-ticket", "\u{e9}"] {
+        for call in [
+            Call::new("POST", "/v1/query", Some(&reader)).with_body(&body),
+            Call::new("GET", "/v1/catalog", Some(&discover)),
+            Call::new("GET", "/v1/sessions/current", Some(&reader)),
+        ] {
+            let answer = replica.send(&call.with_ticket(ticket));
+            assert_eq!(answer.status, 400, "{ticket}: {}", answer.text());
+            assert_eq!(answer.json()["code"], "ACC_SES_TICKET_INVALID");
+        }
     }
 }

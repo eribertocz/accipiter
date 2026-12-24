@@ -208,14 +208,14 @@ identity-providers: ducklake
 # The conditional writes of OPS-2.3, the deletion in the work place (OPS-2.5), the records of
 # the audit log (AUD-1.6, decision 0071), the reading of a publication from the Mergus catalog
 # (SES-6.2), a session closed on one replica and used on another (SES-7.2, OPS-3.3) and the
-# coexistence of a 0.3.1 and a 0.4.0 replica (ADM-8.3, TST-2.14) against a real S3-compatible
-# server (TST-3.6). It runs when the container `accipiter-object-storage` is running, with the
+# coexistence of a replica of 0.6.1 and one of the branch (ADM-8.3, TST-2.14) against a real
+# S3-compatible server (TST-3.6). It runs when the container `accipiter-object-storage` is running, with the
 # buckets `accipiter-durable`, `accipiter-work` and `mergus-catalog`, and `accipiter-seals`
 # owned by credentials of its own, as the `object-storage` job of CI starts it, and reads the
 # address and the credentials of the server from `ACCIPITER_TEST_S3_ENDPOINT`,
 # `ACCIPITER_TEST_S3_ACCESS_KEY_ID`, `ACCIPITER_TEST_S3_SECRET_ACCESS_KEY`,
 # `ACCIPITER_TEST_S3_SEALS_ACCESS_KEY_ID` and `ACCIPITER_TEST_S3_SEALS_SECRET_ACCESS_KEY`. The
-# coexistence test runs the binaries of 0.3.1 in `ACCIPITER_TEST_PREVIOUS_RELEASE`, which
+# coexistence test runs the binaries of 0.6.1 in `ACCIPITER_TEST_PREVIOUS_RELEASE`, which
 # `scripts/ci/fetch_previous_release.py` fetches in CI; without them it skips, or fails when
 # `CI` is set. Without the container the recipe prints one skip line, or fails when `CI` is
 # set, since in CI the container is always started. Every command names the same three packages, so

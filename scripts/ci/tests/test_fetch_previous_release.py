@@ -5,32 +5,42 @@ import hashlib
 import io
 import os
 import pathlib
+import tarfile
 import tempfile
 import unittest
+import zipfile
 from unittest import mock
 
 import fetch_previous_release
 
 PLATFORM = "linux-x86-64"
-PROGRAM = fetch_previous_release.binary_name("accipiter", "0.3.1", PLATFORM)
-WORKER = fetch_previous_release.binary_name("accipiter-worker", "0.3.1", PLATFORM)
-INVENTED = {PROGRAM: b"invented program", WORKER: b"invented worker"}
+WINDOWS = "windows-x86-64"
+PROGRAMS = {"accipiter": b"invented program", "accipiter-worker": b"invented worker"}
 
 
-def checksums(files):
-    """Return the `SHA256SUMS` text of the invented `files`, as the release holds it."""
-    return "".join(f"{hashlib.sha256(data).hexdigest()}  {name}\n" for name, data in files.items())
+def tar_of(files):
+    """Return a compressed tar archive of the invented `files`."""
+    content = io.BytesIO()
+    with tarfile.open(fileobj=content, mode="w:gz") as archive:
+        for name, data in files.items():
+            member = tarfile.TarInfo(name)
+            member.size = len(data)
+            archive.addfile(member, io.BytesIO(data))
+    return content.getvalue()
 
 
-def assets(files, listed):
-    """Return a fetch of the invented release: `files` and the `SHA256SUMS` of `listed`."""
-    published = {**files, fetch_previous_release.CHECKSUMS: checksums(listed).encode("utf-8")}
-    return lambda name: published[name]
+def zip_of(files):
+    """Return a zip archive of the invented `files`."""
+    content = io.BytesIO()
+    with zipfile.ZipFile(content, "w") as archive:
+        for name, data in files.items():
+            archive.writestr(name, data)
+    return content.getvalue()
 
 
 def unreachable(name):
     """A fetch of a release that cannot be reached."""
-    raise fetch_previous_release.Unreachable(f"v0.3.1 {name} failed: URLError")
+    raise fetch_previous_release.Unreachable(f"v0.6.1 {name} failed: URLError")
 
 
 class FetchPreviousReleaseTest(unittest.TestCase):
@@ -42,57 +52,79 @@ class FetchPreviousReleaseTest(unittest.TestCase):
     def tearDown(self):
         self.temporary.cleanup()
 
-    def run_main(self, fetch_asset, environment):
-        """Run the script on this platform; return its status and its output."""
+    def run_main(self, fetch_asset, environment, pinned=b"", platform=PLATFORM):
+        """Run the script on `platform`, whose pinned SHA-256 is that of `pinned`; return its status
+        and its output."""
         output = io.StringIO()
-        platform = mock.patch.object(fetch_previous_release, "current_platform", return_value=PLATFORM)
-        with platform, mock.patch.dict(os.environ, environment, clear=True):
+        suffix = fetch_previous_release.ARCHIVES[platform][0]
+        archives = {platform: (suffix, hashlib.sha256(pinned).hexdigest())}
+        script = mock.patch.multiple(
+            fetch_previous_release, ARCHIVES=archives, current_platform=lambda: platform)
+        with script, mock.patch.dict(os.environ, environment, clear=True):
             with contextlib.redirect_stdout(output):
                 status = fetch_previous_release.main(self.arguments, fetch_asset)
         return status, output.getvalue()
 
-    def tst_2_14_a_binary_that_matches_its_sum_is_installed_beside_the_other(self):
-        status, output = self.run_main(assets(INVENTED, INVENTED), {})
+    def assert_nothing_installed(self):
+        """Check that no program was written."""
+        self.assertFalse(fetch_previous_release.destination(self.root).exists())
+
+    def tst_2_14_the_programs_of_the_pinned_archive_are_installed_side_by_side(self):
+        archive = tar_of({**PROGRAMS, "LICENSE": b"text"})
+        asked = []
+        status, output = self.run_main(lambda name: asked.append(name) or archive, {}, archive)
         self.assertEqual((status, output), (0, ""))
+        self.assertEqual(asked, ["accipiter-0.6.1-linux-x86-64.tar.gz"])
         directory = fetch_previous_release.destination(self.root)
-        self.assertEqual((directory / "accipiter").read_bytes(), b"invented program")
-        self.assertEqual((directory / "accipiter-worker").read_bytes(), b"invented worker")
+        self.assertEqual({path.name: path.read_bytes() for path in directory.iterdir()}, PROGRAMS)
         self.assertTrue(os.access(directory / "accipiter", os.X_OK))
 
-    def tst_2_14_a_binary_that_does_not_match_its_sum_fails_even_outside_ci(self):
-        tampered = {**INVENTED, WORKER: b"another worker"}
-        status, output = self.run_main(assets(tampered, INVENTED), {})
+    def tst_2_14_the_programs_of_windows_come_from_a_zip_archive(self):
+        files = {f"{name}.exe": data for name, data in PROGRAMS.items()}
+        archive = zip_of(files)
+        self.assertEqual(self.run_main(lambda name: archive, {}, archive, WINDOWS), (0, ""))
+        directory = fetch_previous_release.destination(self.root)
+        self.assertEqual({path.name: path.read_bytes() for path in directory.iterdir()}, files)
+
+    def tst_2_14_an_archive_with_another_sum_fails_unopened_even_outside_ci(self):
+        opened = mock.patch.object(fetch_previous_release, "read_member")
+        with opened as read_member:
+            status, output = self.run_main(lambda name: tar_of(PROGRAMS), {}, b"another")
         self.assertEqual(status, 1)
         self.assertEqual(
             output,
-            f"FAIL previous-release\nTST-2.14: the SHA-256 of {WORKER} does not match SHA256SUMS\n",
+            "FAIL previous-release\nTST-2.14: the SHA-256 of accipiter-0.6.1-linux-x86-64.tar.gz "
+            "is not the pinned one\n",
         )
-        self.assertFalse(fetch_previous_release.destination(self.root).exists())
+        read_member.assert_not_called()
+        self.assert_nothing_installed()
 
-    def tst_2_14_a_binary_missing_from_the_sums_fails(self):
-        status, output = self.run_main(assets(INVENTED, {PROGRAM: INVENTED[PROGRAM]}), {})
-        self.assertEqual(status, 1)
-        self.assertIn(f"{WORKER} is not listed in SHA256SUMS", output)
-        self.assertFalse(fetch_previous_release.destination(self.root).exists())
+    def tst_2_14_an_archive_that_lacks_a_program_fails(self):
+        for platform, pack, name in ((PLATFORM, tar_of, "accipiter"),
+                                     (WINDOWS, zip_of, "accipiter.exe")):
+            archive = pack({name: b"invented program"})
+            status, output = self.run_main(lambda _: archive, {}, archive, platform)
+            self.assertEqual(status, 1)
+            self.assertIn("lacks accipiter-worker", output)
+            self.assert_nothing_installed()
 
     def tst_2_14_an_unreachable_release_skips_with_one_line_or_fails_in_ci(self):
         status, output = self.run_main(unreachable, {})
         self.assertEqual(status, 0)
         self.assertEqual(
-            output, "skip previous-release (v0.3.1 SHA256SUMS failed: URLError)\n"
+            output,
+            "skip previous-release (v0.6.1 accipiter-0.6.1-linux-x86-64.tar.gz failed: URLError)\n",
         )
         status, output = self.run_main(unreachable, {"CI": "true"})
         self.assertEqual(status, 1)
         self.assertTrue(output.startswith("FAIL previous-release\n"))
-        self.assertFalse(fetch_previous_release.destination(self.root).exists())
+        self.assert_nothing_installed()
 
-    def tst_2_14_the_sums_are_read_in_the_format_of_sha256sum(self):
-        digest = "a" * 64
-        text = f"{digest}  {PROGRAM}\n{digest.upper()} *{WORKER}\nnot a line\n"
-        self.assertEqual(
-            fetch_previous_release.parse_checksums(text),
-            {PROGRAM: digest, WORKER: digest},
-        )
+    def tst_2_14_every_platform_has_an_archive_with_a_pinned_sum(self):
+        archives = fetch_previous_release.ARCHIVES
+        self.assertEqual(set(archives), set(fetch_previous_release.HOSTS.values()))
+        for _, digest in archives.values():
+            self.assertRegex(digest, "^[0-9a-f]{64}$")
 
 
 if __name__ == "__main__":

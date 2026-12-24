@@ -13,7 +13,9 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
 
-use super::{AskedFilter, DiscoverEnd, IssuerChange, SealedContent, SecurityRecord};
+use super::{
+    AlarmEvent, AskedFilter, DiscoverEnd, IssuerChange, ReadAction, SealedContent, SecurityRecord,
+};
 use crate::{Identity, UserType};
 use accipiter_contracts::common::{Door, Lane};
 use accipiter_contracts::documents::audit_record::Purpose;
@@ -59,13 +61,10 @@ pub enum AuditEvent {
     Security(SecurityRecord),
     /// A read of the audit log, recorded before it is delivered (AUD-2.4).
     AuditRead(AuditRead),
-    /// The `system` record of an alarm that opens and has no closing condition (OPS-5.7):
-    /// `asked.action = "alarm"`, `asked.target` the type of the closed list of ADM-6.3, and
-    /// `outcome = {"status": "ok", "alarm": "open"}`, with no detail.
-    Alarm {
-        /// The alarm type, for example `regeneration_mismatch` (RCP-5.2).
-        alarm_type: &'static str,
-    },
+    /// The `system` record of an alarm that opens or closes (OPS-5.7): `asked.action = "alarm"`,
+    /// `asked.target` the type of the closed list of ADM-6.3, and
+    /// `outcome = {"status": "ok", "alarm": "open"}` or `"closed"`, with no detail.
+    Alarm(AlarmEvent),
     /// The `system` record of an expiry (AUD-9.5, AUD-9.9): `asked.action = "audit_expired"`.
     AuditExpired {
         /// `asked.periods`: the UTC days removed, `YYYY-MM-DD`, ascending.
@@ -77,45 +76,6 @@ pub enum AuditEvent {
         /// `asked.changes`.
         changes: Vec<IssuerChange>,
     },
-}
-
-/// The function whose record is an `audit_read` one, and its `asked.action`: those that read the
-/// audit log (AUD-2.4), and the explanation of a question (DIS-8.1).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ReadAction {
-    /// `searchAudit` (AUD-8.1a).
-    SearchAudit,
-    /// `myQueries` (AUD-8.2a).
-    MyQueries,
-    /// `verifyAudit` (AUD-8.3a).
-    VerifyAudit,
-    /// `usage` (AUD-8.5a).
-    Usage,
-    /// `getFullReceipt`, the auditor level of a receipt (RCP-6.4a, RCP-6.6).
-    GetFullReceipt,
-    /// `getTechnicalReceipt`, the operator level of a receipt (RCP-6.5a, RCP-6.6).
-    GetTechnicalReceipt,
-    /// `compareReceipts`, by an auditor over a request of another identity (RCP-6.7a).
-    CompareReceipts,
-    /// `explain`, whose answer names access rules (DIS-8.1).
-    Explain,
-}
-
-impl ReadAction {
-    /// The `operationId` of its route.
-    #[must_use]
-    pub const fn operation(self) -> &'static str {
-        match self {
-            Self::SearchAudit => "searchAudit",
-            Self::MyQueries => "myQueries",
-            Self::VerifyAudit => "verifyAudit",
-            Self::Usage => "usage",
-            Self::GetFullReceipt => "getFullReceipt",
-            Self::GetTechnicalReceipt => "getTechnicalReceipt",
-            Self::CompareReceipts => "compareReceipts",
-            Self::Explain => "explain",
-        }
-    }
 }
 
 /// A read of the audit log: who read and which filter was used (AUD-2.4).
@@ -198,6 +158,9 @@ pub struct RequestContext {
     pub identity: Option<RecordedIdentity>,
     /// The session, if the request belongs to one.
     pub session_id: Option<Uuid>,
+    /// `asked.action` of the start and end records of a query that a discover function runs: the
+    /// `operationId` of that function (DIS-1.7a); `None` for the query of a client.
+    pub action: Option<&'static str>,
 }
 
 /// What the request pinned (AUD-3.1).

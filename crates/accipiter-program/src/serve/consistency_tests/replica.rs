@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use accipiter_audit::{AuditLog, MasterKey, Sealing};
+use accipiter_contracts::common::Door;
 use accipiter_core::interfaces::{
     ActiveModels, AuditReader, AuditTrail, CurrentPublication, ReadinessProbe,
 };
@@ -21,7 +22,7 @@ use accipiter_core::{Clock, DataComponents, QueryPath, Regeneration, RequestPath
 use accipiter_identity::ComparedIssuers;
 use accipiter_limits::Limits;
 use accipiter_ports::{ModelVersions, ObjectStore, TestClock};
-use accipiter_semantic::{DurableModelRegistry, SemanticCompiler};
+use accipiter_semantic::DurableModelRegistry;
 use accipiter_session::{AdoptionList, Publications};
 use accipiter_storage::places::{Place, Places};
 use accipiter_storage::receipts::DurableReceipts;
@@ -34,9 +35,12 @@ use super::super::components;
 use super::super::data::{
     DataInputs, executors, readiness, receipts, second_approver, started_audit, time_zones,
 };
+use super::super::discover::DiscoverSources;
+use super::super::installation::{DiscoverInputs, discovered};
 use super::super::publication::{Adopter, AdoptionServices, Catalog, open_catalog};
 use super::super::secrets::owner_digest_key;
 use super::super::sessions::{SessionInputs, SessionSources, session_service};
+use super::super::usage::start_usage;
 use crate::configuration::{Configuration, MergusSettings, StartupSettings};
 
 /// The adopter of a replica, over the durable place and the Mergus catalog.
@@ -151,11 +155,8 @@ impl Adoption {
         let time_zones = time_zones(&inputs, clock).await;
         let (executor, workers) = executors(&inputs, clock).unwrap();
         let audit = Arc::clone(&self.audit);
-        let readiness = readiness(
-            Arc::clone(&audit) as Arc<dyn ReadinessProbe>,
-            durable,
-            workers,
-        );
+        let probe = Arc::clone(&audit) as Arc<dyn ReadinessProbe>;
+        let readiness = readiness(probe, durable, workers);
         let sources = SessionSources {
             places: inputs.places,
             secrets: inputs.secrets,
@@ -169,6 +170,9 @@ impl Adoption {
         };
         let (lane, startup) = (inputs.limits, inputs.startup);
         let (audit_reader, regeneration) = self.reading(&inputs, catalog);
+        let usage = start_usage(inputs.places, clock, &self.audit);
+        let discover = DiscoverSources::of(&inputs, &self.registry, &self.audit, usage.clone());
+        let (compiler, discover) = discovered(&inputs, discover);
         let sessions = session_service(inputs.sessions, sources).await.unwrap();
         DataComponents {
             clock: Arc::clone(clock),
@@ -176,7 +180,8 @@ impl Adoption {
             models: Arc::clone(&self.registry) as Arc<dyn ActiveModels>,
             registry: Arc::clone(&self.registry) as _,
             publication: Arc::clone(&self.publications) as Arc<dyn CurrentPublication>,
-            compiler: Arc::new(SemanticCompiler::new()),
+            compiler,
+            discover,
             executors: executor.into_iter().map(|executor| executor as _).collect(),
             receipts,
             audit,
@@ -188,6 +193,7 @@ impl Adoption {
             business_time_zone: startup.business_time_zone.clone(),
             audit_retention_days: startup.audit_retention_days,
             readiness,
+            usage,
         }
     }
 }
@@ -206,6 +212,7 @@ impl Replica {
             startup,
             sessions,
             mergus,
+            discover,
             ..
         } = configuration;
         let directory = secrets_directory.unwrap();
@@ -231,16 +238,15 @@ impl Replica {
                 business_time_zone: startup.business_time_zone.clone(),
             },
             issuers,
+            discover: DiscoverInputs::new(discover, vec![Door::Api]),
         };
         let data = adoption.data(inputs, catalog, &injected).await;
-        let first_stages = Arc::new(RequestPath::new(
-            components(identity, &secrets, &ReplicaClock::system()).unwrap(),
-        ));
+        let first_stages = components(identity, &secrets, &ReplicaClock::system()).unwrap();
         Self {
             clock,
             interval: mergus.poll_interval,
             adopter: adoption.adopter,
-            path: QueryPath::new(first_stages, data),
+            path: QueryPath::new(Arc::new(RequestPath::new(first_stages)), data),
             places,
             audit: adoption.audit,
         }

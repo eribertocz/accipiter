@@ -27,6 +27,10 @@ pub struct QueryResult {
     pub rows: ResultRows,
     /// `receipt`: the signed receipt, a JWS. `Debug` hides it.
     pub receipt: SignedReceipt,
+    /// `may_have_more`: whether the field may have more values than the rows. Only "values of a
+    /// field" answers it (DIS-5.3a).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub may_have_more: Option<bool>,
     /// Properties the schema does not name.
     #[serde(flatten)]
     pub additional: Map<String, Value>,
@@ -58,6 +62,6 @@ impl fmt::Debug for ResultRows {
 
 impl Contract for QueryResult {
     const NAME: &'static str = ResultContract::TEXT;
-    const VERSION: &'static str = "1.0.0";
+    const VERSION: &'static str = "1.1.0";
     const MAJOR_VERSION: u64 = 1;
 }

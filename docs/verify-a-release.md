@@ -2,7 +2,7 @@
 
 Every release of Accipiter is built by the release workflow (`.github/workflows/release.yml`)
 from the tag the maintainer created on `main`. From 0.6.0 a release is a delivery under the
-contract C6 1.0 of [`ornis`](https://github.com/eribertocz/ornis) (CIN-4.8): one archive per
+contract C6 1.1 of [`ornis`](https://github.com/eribertocz/ornis) (CIN-4.8): one archive per
 platform, a container image, a bill of materials per archive, a release sheet and a checksums
 file, each with a signature of its own. Check a file before you install it, in one of these ways
 (CIN-4.5):
@@ -11,18 +11,18 @@ file, each with a signature of its own. Check a file before you install it, in o
 2. [with its Sigstore bundle](#2-with-its-sigstore-bundle), which proves where the file was built;
 3. [with its SHA-256 sum](#3-with-its-sha-256-sum), which only shows that the download is whole.
 
-The examples use version `0.6.1` on Linux x86-64. Replace the version and the platform
+The examples use version `0.7.0` on Linux x86-64. Replace the version and the platform
 (`linux-x86-64`, `macos-x86-64`, `macos-arm64` or `windows-x86-64`) with yours. A release before
 0.6.0 has other files: the guide at its own tag explains them.
 
 ## 1. With `ornis-delivery`
 
 `ornis-delivery` is a program of the [releases of `ornis`](https://github.com/eribertocz/ornis/releases),
-0.1.1 or later. It needs every file of the release, in one directory:
+0.2.2 or later. It needs every file of the release, in one directory:
 
 ```sh
-gh release download v0.6.1 --repo eribertocz/accipiter --dir accipiter-0.6.1
-ornis-delivery check accipiter-0.6.1
+gh release download v0.7.0 --repo eribertocz/accipiter --dir accipiter-0.7.0
+ornis-delivery check accipiter-0.7.0
 ```
 
 It exits 0 when every file is there, matches the release sheet and the checksums file, and has a
@@ -36,13 +36,13 @@ the release. The release workflow runs the same check before it publishes anythi
 commit of the tag. Download both and verify them with GitHub's command-line tool:
 
 ```sh
-gh release download v0.6.1 --repo eribertocz/accipiter \
-  --pattern 'accipiter-0.6.1-linux-x86-64.tar.gz*'
-gh attestation verify accipiter-0.6.1-linux-x86-64.tar.gz \
-  --bundle accipiter-0.6.1-linux-x86-64.tar.gz.sigstore.json \
+gh release download v0.7.0 --repo eribertocz/accipiter \
+  --pattern 'accipiter-0.7.0-linux-x86-64.tar.gz*'
+gh attestation verify accipiter-0.7.0-linux-x86-64.tar.gz \
+  --bundle accipiter-0.7.0-linux-x86-64.tar.gz.sigstore.json \
   --repo eribertocz/accipiter \
   --signer-workflow eribertocz/accipiter/.github/workflows/release.yml \
-  --source-ref refs/tags/v0.6.1
+  --source-ref refs/tags/v0.7.0
 ```
 
 The command succeeds and prints the verified attestation. Any failure means the provenance of
@@ -50,12 +50,12 @@ the file cannot be shown: do not install it.
 
 ## 3. With its SHA-256 sum
 
-`accipiter-0.6.1-sha256sums.txt` lists the sum of every file of the release except the bundles and
+`accipiter-0.7.0-sha256sums.txt` lists the sum of every file of the release except the bundles and
 itself. A sum is worth what its source is: verify this file with its own bundle first, as above.
 
 ```sh
-sha256sum --check --ignore-missing accipiter-0.6.1-sha256sums.txt      # Linux
-shasum -a 256 --check --ignore-missing accipiter-0.6.1-sha256sums.txt  # macOS
+sha256sum --check --ignore-missing accipiter-0.7.0-sha256sums.txt      # Linux
+shasum -a 256 --check --ignore-missing accipiter-0.7.0-sha256sums.txt  # macOS
 ```
 
 The command prints `OK` after the name of each file you downloaded. Any other answer means the
@@ -65,18 +65,18 @@ On Windows, in PowerShell, compare the output of the following command with the 
 checksums file (the comparison ignores case):
 
 ```powershell
-Get-FileHash -Algorithm SHA256 accipiter-0.6.1-windows-x86-64.zip
+Get-FileHash -Algorithm SHA256 accipiter-0.7.0-windows-x86-64.zip
 ```
 
 ## The container image
 
-The image is a file of the release, `accipiter-0.6.1-linux-x86-64.oci.tar`, and is also in the
-registry as `ghcr.io/eribertocz/accipiter:0.6.1`, with the same digest (CIN-4.7). The release sheet
+The image is a file of the release, `accipiter-0.7.0-linux-x86-64.oci.tar`, and is also in the
+registry as `ghcr.io/eribertocz/accipiter:0.7.0`, with the same digest (CIN-4.7). The release sheet
 states that digest. Verify the sheet as above, then take the image by its digest, which always
 names the same image, as a tag may not:
 
 ```sh
-digest="$(jq -r '.files[] | select(.role == "image") | .image_digest' accipiter-0.6.1-release.json)"
+digest="$(jq -r '.files[] | select(.role == "image") | .image_digest' accipiter-0.7.0-release.json)"
 docker pull "ghcr.io/eribertocz/accipiter@${digest}"
 ```
 

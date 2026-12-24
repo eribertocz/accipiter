@@ -119,6 +119,12 @@ async fn with_body(
                         | ServedFunction::RegisterModel
                         | ServedFunction::OpenSession
                         | ServedFunction::RenewSession
+                        | ServedFunction::FieldValues
+                        | ServedFunction::SearchValues
+                        | ServedFunction::Explain
+                        | ServedFunction::CatalogElement
+                        | ServedFunction::SearchCatalog
+                        | ServedFunction::Combinable
                 )
             ) =>
         {

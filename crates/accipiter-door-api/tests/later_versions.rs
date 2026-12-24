@@ -2,7 +2,8 @@
 //! (API-2.11, RDM-4.1, RDM-4.3, RDM-4.4). The functions the door serves (query, request status,
 //! receipt, description, the session routes and the session summary, the administration of the
 //! model registry, the reads of the audit log, the verification of a receipt, its detailed levels
-//! and the comparison) answer whatever the version of the workspace says.
+//! and the comparison, and the discover functions) answer whatever the version of the workspace
+//! says.
 
 #![cfg(test)]
 
@@ -16,7 +17,8 @@ use axum::http::StatusCode;
 use common::*;
 
 /// The operations the door serves.
-const SERVED: [&str; 24] = [
+const SERVED: [&str; 34] = [
+    "searchValues",
     "query",
     "openSession",
     "describeSession",
@@ -41,23 +43,32 @@ const SERVED: [&str; 24] = [
     "getFullReceipt",
     "getTechnicalReceipt",
     "compareReceipts",
+    "getCatalog",
+    "getCatalogElement",
+    "searchCatalog",
+    "combinable",
+    "catalogChanges",
+    "fieldValues",
+    "freshness",
+    "capabilities",
+    "explain",
 ];
 
 #[test]
 fn api_2_11_scopes_are_checked_first_then_501_names_the_operation() {
     let door = Harness::start(Mode::Direct);
     let none = bearer(NO_SCOPE_TOKEN);
-    let refused = door.get("/v1/catalog", &[("authorization", &none)]);
+    let refused = door.get("/v1/admin/status", &[("authorization", &none)]);
     assert_eq!(refused.status, StatusCode::FORBIDDEN);
     assert_eq!(refused.code(), "ACC_IDN_SCOPE_INSUFFICIENT");
     let all = bearer(ALL_TOKEN);
-    let reply = door.get("/v1/catalog", &[("authorization", &all)]);
+    let reply = door.get("/v1/admin/status", &[("authorization", &all)]);
     assert_eq!(reply.status, StatusCode::NOT_IMPLEMENTED);
     let problem = reply.problem();
     assert_eq!(problem["code"], "ACC_NOT_YET_AVAILABLE");
     assert_eq!(problem["class"], "not_implemented");
-    assert_eq!(problem["operation"], "getCatalog");
-    assert_eq!(problem["available_in"], "0.7.0");
+    assert_eq!(problem["operation"], "adminStatus");
+    assert_eq!(problem["available_in"], "0.12.0");
 }
 
 #[test]
@@ -83,23 +94,26 @@ fn api_2_11_every_later_route_answers_501_with_every_scope() {
     }
 }
 
-/// The version of RDM-2 that brings each function the door does not serve yet.
-const LATER: [(&str, &[&str]); 4] = [
-    (
-        "0.7.0",
-        &[
-            "getCatalog",
-            "getCatalogElement",
-            "searchCatalog",
-            "combinable",
-            "catalogChanges",
-            "fieldValues",
-            "searchValues",
-            "freshness",
-            "capabilities",
-            "explain",
-        ],
-    ),
+#[test]
+fn rdm_4_1_no_function_of_the_running_version_answers_that_it_is_not_available_yet() {
+    let door = Harness::start(Mode::Direct);
+    let all = bearer(ALL_TOKEN);
+    let headers = [
+        ("authorization", all.as_str()),
+        ("content-type", "application/json"),
+    ];
+    let running = Version::running();
+    for route in ROUTES.iter().filter(|route| route.since() <= running) {
+        let path = route.path().as_str().replace("{id}", "abc");
+        let path = path.replace("{version}", "3");
+        let method = route.method().http_name();
+        let reply = door.send(request(method, &path, &headers, ""));
+        assert_ne!(reply.status, StatusCode::NOT_IMPLEMENTED, "{method} {path}");
+    }
+}
+
+/// The version of RDM-2 that brings each function after 0.7.0.
+const LATER: [(&str, &[&str]); 3] = [
     ("0.8.0", &["adminCache", "adminPurgeCache"]),
     (
         "0.11.0",
@@ -154,7 +168,7 @@ fn rdm_4_1_each_later_function_names_the_version_of_the_roadmap_that_brings_it()
         .collect();
     let stated: BTreeMap<&str, String> = ROUTES
         .iter()
-        .filter(|route| route.since() > Version::new(0, 6, 0))
+        .filter(|route| route.since() > Version::new(0, 7, 0))
         .map(|route| (route.operation(), route.since().to_string()))
         .collect();
     assert_eq!(stated, expected);
@@ -188,14 +202,13 @@ fn api_2_11_a_route_with_no_scope_needs_only_a_valid_token() {
     let door = Harness::start(Mode::Direct);
     let none = bearer(NO_SCOPE_TOKEN);
     let reply = door.get("/v1/capabilities", &[("authorization", &none)]);
-    assert_eq!(reply.status, StatusCode::NOT_IMPLEMENTED);
-    assert_eq!(reply.problem()["operation"], "capabilities");
+    assert_eq!(reply.status, StatusCode::OK);
     let reply = door.get("/v1/capabilities", &[]);
     assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
 }
 
 #[test]
-fn api_2_11_a_later_function_without_scopes_skips_no_step() {
+fn api_2_11_a_function_without_scopes_skips_no_step() {
     let door = Harness::start(Mode::Direct);
     let reply = door.send(request("GET", "/v1/capabilities", &[], "x"));
     assert_eq!(reply.code(), "ACC_IDN_TOKEN_MISSING");
@@ -210,9 +223,7 @@ fn api_2_11_a_later_function_without_scopes_skips_no_step() {
     let reply = door.send(request("GET", "/v1/capabilities?x=1", &plain, ""));
     assert_eq!(reply.code(), "ACC_API_UNKNOWN_PARAMETER");
     let reply = door.send(request("GET", "/v1/capabilities", &plain, ""));
-    assert_eq!(reply.status, StatusCode::NOT_IMPLEMENTED);
-    assert_eq!(reply.problem()["operation"], "capabilities");
-    assert_eq!(reply.problem()["available_in"], "0.7.0");
+    assert_eq!(reply.status, StatusCode::OK);
 }
 
 #[test]

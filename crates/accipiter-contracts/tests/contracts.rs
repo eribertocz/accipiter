@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use accipiter_contracts::Contract;
 use accipiter_contracts::canonical::{canonical_json, to_canonical_json};
+use accipiter_contracts::documents::capabilities::contract_versions;
 use common::{contracts_directory, read_json};
 use serde_json::Value;
 
@@ -85,6 +86,24 @@ fn without_version(mut document: Value) -> String {
 }
 
 #[test]
+fn dis_7_1a_the_capabilities_state_the_version_of_every_contract_but_the_one_of_jobs() {
+    let mut written = BTreeMap::new();
+    macro_rules! version {
+        ($stem:literal, $type:ty) => {
+            written.insert(<$type>::NAME.to_owned(), <$type>::VERSION.to_owned());
+        };
+    }
+    for_each_contract!(version);
+    // No function answers or reads it before 0.11.0.
+    assert!(written.remove("accipiter.job").is_some());
+    let stated = contract_versions().unwrap().into_iter();
+    let stated: BTreeMap<String, String> = stated
+        .map(|(name, version)| (name, version.as_str().to_owned()))
+        .collect();
+    assert_eq!(stated, written);
+}
+
+#[test]
 fn con_1_1_every_contract_has_a_schema_an_example_and_its_type() {
     let (ahead, mut checked) = (Ahead::read(), 0);
     macro_rules! check {
@@ -148,21 +167,13 @@ fn con_1_2_a_contract_leaves_the_lists_when_its_version_arrives() {
     }
 }
 
-/// A served contract in the list `not_served` could change without a new version, so what the
-/// lists hold is fixed here too: adding to them takes a change of this test.
+/// A served contract in a list could change without a new version, so that both lists are empty
+/// is fixed here too: adding to them takes a change of this test.
 #[test]
-fn con_1_2_the_lists_hold_only_the_contracts_written_for_0_7_0() {
+fn con_1_2_no_contract_is_ahead_once_0_7_0_serves_them_all() {
     let ahead = Ahead::read();
-    let expected = |contracts: &[&str]| -> BTreeMap<String, Version> {
-        let entry = |contract: &&str| ((*contract).to_owned(), (0, 7, 0));
-        contracts.iter().map(entry).collect()
-    };
-    let not_served = expected(&["accipiter.capabilities", "accipiter.catalog"]);
-    assert_eq!(ahead.not_served, not_served);
-    assert_eq!(ahead.one_minor_ahead, expected(&["accipiter.result"]));
-    let schema = read_json("schemas/result.schema.json");
-    let written = schema["$id"].as_str().unwrap().rsplit('/').next().unwrap();
-    assert!(["1.0.0", "1.1.0"].contains(&written), "{written}");
+    assert_eq!(ahead.not_served, BTreeMap::new());
+    assert_eq!(ahead.one_minor_ahead, BTreeMap::new());
 }
 
 #[test]

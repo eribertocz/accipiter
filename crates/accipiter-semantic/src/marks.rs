@@ -15,14 +15,11 @@ mod table;
 use std::collections::BTreeMap;
 
 use accipiter_ports::{CatalogDocuments, PersonalColumns};
-use menura_core::{Handle, LoadOptions, dependencies, load};
+use menura_core::{LoadOptions, load};
+
+use crate::inputs::{Element, ModelInputs};
 
 pub use table::MarkTable;
-
-/// The prefix of the `object` of a field in Menura's `dependencies` (DEP-2).
-const FIELD: &str = "field:";
-/// The prefix of the `object` of a metric in Menura's `dependencies` (DEP-2).
-const METRIC: &str = "metric:";
 
 /// Whether each field and each metric of one model, over one publication, is personal (AUD-4.5).
 /// A field or a metric it does not list is personal (AUD-4.9).
@@ -44,40 +41,29 @@ impl PersonalDataMarks {
         columns: Option<&PersonalColumns>,
     ) -> Self {
         let loaded = load(model, catalog.schema(), None, &LoadOptions::default());
-        Self::of(loaded.ok().as_ref(), columns)
+        let inputs = loaded.ok().as_ref().and_then(ModelInputs::of);
+        Self::of(inputs.as_ref(), columns)
     }
 
-    /// The marks of the loaded model `model`, as [`Self::build`] gives them; `None` for a model
-    /// that does not load.
-    pub(crate) fn of(model: Option<&Handle>, columns: Option<&PersonalColumns>) -> Self {
-        let Some(Ok(document)) = model.map(dependencies) else {
+    /// The marks of the model whose elements read `inputs`, as [`Self::build`] gives them; `None`
+    /// for a model that does not load.
+    pub(crate) fn of(inputs: Option<&ModelInputs>, columns: Option<&PersonalColumns>) -> Self {
+        let Some(inputs) = inputs else {
             return Self::default();
         };
-        let fields = document
-            .fields
-            .iter()
-            .filter_map(|entry| {
-                let name = entry.object.strip_prefix(FIELD)?;
-                let inputs = entry
-                    .physical_inputs
+        let marks = |elements: &[Element]| {
+            let mark = |(name, inputs): &Element| {
+                let inputs = inputs
                     .iter()
-                    .map(|input| (input.source.as_str(), input.column.as_str()));
-                Some((name.to_owned(), reads_personal(inputs, columns)))
-            })
-            .collect();
-        let metrics = document
-            .metrics
-            .iter()
-            .filter_map(|entry| {
-                let name = entry.object.strip_prefix(METRIC)?;
-                let inputs = entry
-                    .physical_inputs
-                    .iter()
-                    .map(|input| (input.source.as_str(), input.column.as_str()));
-                Some((name.to_owned(), reads_personal(inputs, columns)))
-            })
-            .collect();
-        Self { fields, metrics }
+                    .map(|(source, column)| (source.as_str(), column.as_str()));
+                (name.clone(), reads_personal(inputs, columns))
+            };
+            elements.iter().map(mark).collect()
+        };
+        Self {
+            fields: marks(&inputs.fields),
+            metrics: marks(&inputs.metrics),
+        }
     }
 
     /// Whether the field `reference` is personal: also when the model has no such field
