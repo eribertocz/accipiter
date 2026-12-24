@@ -41,6 +41,9 @@ struct Known {
 #[derive(Debug)]
 pub struct Publications {
     known: RwLock<Known>,
+    /// What a test does right after the next read of what is offered.
+    #[cfg(test)]
+    pub(crate) after_next_read: std::sync::Mutex<Option<fn(&Self)>>,
 }
 
 impl Default for Publications {
@@ -60,6 +63,8 @@ impl Publications {
                 last: None,
                 marked: HashSet::new(),
             }),
+            #[cfg(test)]
+            after_next_read: std::sync::Mutex::default(),
         }
     }
 
@@ -104,7 +109,12 @@ impl Publications {
 
     /// The offer of this moment.
     fn offer(&self) -> Arc<Offer> {
-        Arc::clone(&self.known().offer)
+        let offer = Arc::clone(&self.known().offer);
+        #[cfg(test)]
+        if let Some(then) = self.after_next_read.lock().unwrap().take() {
+            then(self);
+        }
+        offer
     }
 
     /// The publication offered, as it was read, with its tables and its rollback window: what
@@ -142,12 +152,12 @@ impl CurrentPublication for Publications {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use accipiter_ports::CatalogDocuments;
 
     /// A publication named by 32 times `digit`.
-    fn publication(digit: char) -> Publication {
+    pub(crate) fn publication(digit: char) -> Publication {
         Publication {
             manifest_id: ManifestId::new(&digit.to_string().repeat(32)).unwrap(),
             catalog: CatalogDocuments::new(b"schema".to_vec(), b"state".to_vec()),

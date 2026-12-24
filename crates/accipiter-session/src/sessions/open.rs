@@ -8,13 +8,14 @@ use accipiter_contracts::documents::session::{OpenSessionBody, PastPublication, 
 use accipiter_contracts::{NonEmptyText, Timestamp};
 use accipiter_ports::{
     ActiveModel, ActiveModelState, AdoptionLookupError, CatalogDocuments, Identity,
-    ListedPublication, ManifestId, ObjectStore, PublicationState, SessionAnswer, SessionRefusal,
-    SessionReply, UtcTimestamp, WorkStore,
+    ListedPublication, ManifestId, ObjectStore, SessionAnswer, SessionRefusal, SessionReply,
+    UtcTimestamp, WorkStore,
 };
 
 use super::SessionService;
 use super::instant::{default_reference, from_seconds, instant, whole_seconds};
 use super::reply::{Described, description, record};
+use crate::publications::Publications;
 use crate::tickets::{SessionDescription, SessionKind, TicketClaims};
 
 const NANOSECONDS_PER_SECOND: i128 = 1_000_000_000;
@@ -42,6 +43,19 @@ pub(super) const fn lookup_refusal(error: AdoptionLookupError) -> SessionRefusal
 }
 
 impl PinnedPublication {
+    /// The publication that `publications` offers now; `None` when it offers none. All of it comes
+    /// from one read, so an adoption at the same time never mixes two (SES-3.2, SES-6.5).
+    fn offered(publications: &Publications) -> Option<Self> {
+        let offered = publications.offered()?;
+        Some(Self {
+            has_live_tables: offered.has_live_tables(),
+            manifest_id: offered.manifest_id,
+            published_at: offered.published_at,
+            readable_until: offered.readable_until,
+            catalog: offered.catalog,
+        })
+    }
+
     /// The publication of an entry of the list of adoptions.
     pub(super) fn listed(listed: &ListedPublication) -> Self {
         Self {
@@ -147,19 +161,8 @@ impl<D: ObjectStore, W: WorkStore> SessionService<D, W> {
 
     /// The publication offered now (SES-3.2), or `ACC_REC_NO_DATA_PUBLICATION` (REC-5.3).
     pub(super) fn current_publication(&self) -> Result<PinnedPublication, SessionRefusal> {
-        let none = || SessionRefusal::of(ErrorCode::RecNoDataPublication);
-        let state = self.services.publications.state();
-        let PublicationState::Adopted(adopted) = state else {
-            return Err(none());
-        };
-        let offered = self.services.publications.offered().ok_or_else(none)?;
-        Ok(PinnedPublication {
-            manifest_id: adopted.manifest_id().clone(),
-            has_live_tables: offered.has_live_tables(),
-            published_at: offered.published_at,
-            readable_until: offered.readable_until,
-            catalog: adopted.catalog().clone(),
-        })
+        PinnedPublication::offered(&self.services.publications)
+            .ok_or(SessionRefusal::of(ErrorCode::RecNoDataPublication))
     }
 
     /// The publication of a session in the past, from the list of adoptions (SES-4.1, SES-4.2),
@@ -286,5 +289,50 @@ impl<D: ObjectStore, W: WorkStore> SessionService<D, W> {
             return Err(not_available);
         }
         Ok((expires_at, shortened))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use accipiter_ports::{PublishedTable, UtcTimestamp};
+
+    use super::*;
+    use crate::publications::tests::publication;
+
+    const ADOPTED: UtcTimestamp = UtcTimestamp::from_unix_nanoseconds(7_000);
+
+    /// The publication adopted while a session opens: all that a pin holds differs from the first.
+    fn adopt_second(publications: &Publications) {
+        let mut second = publication('b');
+        second.catalog = CatalogDocuments::new(b"next schema".to_vec(), b"next state".to_vec());
+        second.published_at = "2026-11-29T06:00:00Z".to_owned().try_into().unwrap();
+        second.readable_until = UtcTimestamp::from_unix_nanoseconds(9_000);
+        let [name, kind, path] = ["shop.visits", "test", "/data/test"].map(str::to_owned);
+        second.tables = vec![PublishedTable::live(name, kind, path)];
+        publications.adopt(second, ADOPTED);
+    }
+
+    #[test]
+    fn ses_3_2_an_adoption_while_a_session_opens_never_mixes_two_publications() {
+        let publications = Publications::new();
+        publications.adopt(publication('a'), ADOPTED);
+        *publications.after_next_read.lock().unwrap() = Some(adopt_second);
+        for (digit, state, published_at, readable_until, has_live_tables) in [
+            (
+                "a",
+                b"state".as_slice(),
+                "2026-11-28T06:00:00Z",
+                7_000,
+                false,
+            ),
+            ("b", b"next state", "2026-11-29T06:00:00Z", 9_000, true),
+        ] {
+            let pinned = PinnedPublication::offered(&publications).unwrap();
+            assert_eq!(pinned.manifest_id.as_str(), digit.repeat(32));
+            assert_eq!(pinned.catalog.state(), state);
+            assert_eq!(pinned.published_at.as_str(), published_at);
+            assert_eq!(pinned.readable_until.unix_nanoseconds(), readable_until);
+            assert_eq!(pinned.has_live_tables, has_live_tables);
+        }
     }
 }
