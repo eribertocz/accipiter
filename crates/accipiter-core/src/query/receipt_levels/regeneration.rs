@@ -11,9 +11,9 @@ use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_contracts::documents::request::Request;
 use accipiter_ports::{
-    ActiveModel, AuditEvent, CompileRequest, CompiledPlan, Identity, IssuerId, KeptRequest, Lane,
-    ListedPublication, ManifestId, ModelVersion, PlanDetail, SealedContent, Subject, UserType,
-    UtcTimestamp,
+    ActiveModel, AlarmChange, AlarmEvent, AuditEvent, CompileRequest, CompiledPlan, Identity,
+    IssuerId, KeptRequest, Lane, ListedPublication, ManifestId, ModelVersion, PlanDetail,
+    SealedContent, Subject, UserType, UtcTimestamp,
 };
 use serde_json::{Map, Value, json};
 
@@ -184,9 +184,10 @@ impl QueryPath {
     /// OPS-5.7).
     async fn mismatch(&self, reading: RequestId) -> Box<ErrorDocument> {
         failures::alarm(MISMATCH_ALARM);
-        let alarm = AuditEvent::Alarm {
+        let alarm = AuditEvent::Alarm(AlarmEvent {
             alarm_type: MISMATCH_ALARM,
-        };
+            change: AlarmChange::Opened,
+        });
         let _recorded = self.components.audit.record(&alarm).await;
         failure(ErrorCode::RcpRegenerationMismatch, reading)
     }

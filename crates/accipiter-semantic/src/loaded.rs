@@ -341,7 +341,7 @@ mod tests {
     }
 
     #[test]
-    fn rec_6_1_a_model_is_loaded_again_for_another_version_or_another_catalog_schema() {
+    fn dis_2_5a_a_model_is_loaded_again_for_another_version_or_another_catalog_schema() {
         let models = LoadedModels::default();
         for key in [key('a', b"{}"), key('b', b"{}"), key('a', b"{ }")] {
             assert_eq!(loads(&models, &key), 1);
@@ -383,7 +383,7 @@ mod tests {
     }
 
     #[test]
-    fn rec_6_1_at_most_four_models_are_kept_and_the_least_recently_used_leaves() {
+    fn dis_2_5a_at_most_four_models_are_kept_and_the_least_recently_used_leaves() {
         let models = LoadedModels::default();
         for digit in ['a', 'b', 'c', 'd'] {
             assert_eq!(loads(&models, &key(digit, b"{}")), 1);

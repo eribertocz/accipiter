@@ -358,7 +358,7 @@ fn dis_6_3_dis_6_4_dis_6_5_the_freshness_names_the_datasets_of_the_reader_and_no
 
 // Covers: behavior/discover/values-and-freshness.md#5, behavior/discover/values-and-freshness.md#9
 #[test]
-fn dis_7_2_dis_7_3_the_capabilities_hold_nothing_of_the_model_nor_of_the_installation() {
+fn dis_7_3_dis_7_2_the_capabilities_hold_nothing_of_the_model_nor_of_the_installation() {
     let Some(replica) = replica("discover-capabilities") else {
         return;
     };
@@ -370,6 +370,9 @@ fn dis_7_2_dis_7_3_the_capabilities_hold_nothing_of_the_model_nor_of_the_install
         assert!(answer.json().get("jobs").is_none(), "{scopes:?}");
         let text = answer.text().to_lowercase();
         for name in ["places", "readings", "segment", "place_count", "n-1"] {
+            assert!(!text.contains(name), "{name}: {text}");
+        }
+        for name in ["http", "127.0.0.1", "issuer", "duckdb", "ducklake"] {
             assert!(!text.contains(name), "{name}: {text}");
         }
     }
@@ -423,11 +426,15 @@ fn steady(answer: &Answer) -> (u16, Value) {
     for dataset in body["datasets"].as_array_mut().into_iter().flatten() {
         dataset["age_seconds"] = Value::Null;
     }
+    for found in body["matches"].as_array_mut().into_iter().flatten() {
+        found.as_object_mut().unwrap().remove("request_id");
+    }
     (answer.status, body)
 }
 
 #[test]
-fn dis_5_1_dis_6_1_dis_7_1_dis_8_1a_64_simultaneous_requests_answer_as_one_at_a_time() {
+fn dis_4_1_dis_5_1_dis_6_1_dis_7_1_dis_8_1a_dis_9_4_64_simultaneous_requests_answer_as_one_at_a_time()
+ {
     let Some(replica) = replica("discover-simultaneous") else {
         return;
     };
@@ -435,6 +442,8 @@ fn dis_5_1_dis_6_1_dis_7_1_dis_8_1a_64_simultaneous_requests_answer_as_one_at_a_
     let token = replica.token("reader-1", &scopes, "NORTH");
     let question = isolation_support::question("place_count", "json", "");
     let zones = json!({"field": "PLACES.ZONE"}).to_string();
+    let by_text = json!({"text": "zone"}).to_string();
+    let by_value = json!({"text": "n-1"}).to_string();
     let calls = || {
         let call = |method, path| Call::new(method, path, Some(token.as_str()));
         [
@@ -442,6 +451,8 @@ fn dis_5_1_dis_6_1_dis_7_1_dis_8_1a_64_simultaneous_requests_answer_as_one_at_a_
             call("GET", "/v1/freshness"),
             call("GET", "/v1/capabilities"),
             call("POST", "/v1/explain").with_body(&question),
+            call("POST", "/v1/catalog/search").with_body(&by_text),
+            call("POST", "/v1/values/search").with_body(&by_value),
         ]
     };
     let alone = calls().map(|call| steady(&replica.send(&call)));
@@ -451,19 +462,21 @@ fn dis_5_1_dis_6_1_dis_7_1_dis_8_1a_64_simultaneous_requests_answer_as_one_at_a_
             .map(|index| {
                 let (replica, calls) = (&replica, &calls);
                 scope.spawn(move || {
-                    let [values, freshness, capabilities, explain] = calls();
-                    let call = match index % 4 {
+                    let [values, freshness, capabilities, explain, by_text, by_value] = calls();
+                    let call = match index % 6 {
                         0 => values,
                         1 => freshness,
                         2 => capabilities,
-                        _ => explain,
+                        3 => explain,
+                        4 => by_text,
+                        _ => by_value,
                     };
                     steady(&replica.send(&call))
                 })
             })
             .collect();
         for (index, answer) in running.into_iter().enumerate() {
-            assert_eq!(answer.join().unwrap(), alone[index % 4], "request {index}");
+            assert_eq!(answer.join().unwrap(), alone[index % 6], "request {index}");
         }
     });
 }

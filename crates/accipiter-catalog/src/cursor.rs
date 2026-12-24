@@ -1,12 +1,13 @@
-//! The cursors of the catalog (DIS-2.4b): a place in the list of elements, with a checksum over
-//! what the cursor is valid for. It holds no name; it is not secret nor signed, because it only
-//! chooses a place in the catalog of the user who sends it.
+//! The cursors of the catalog and of its search (DIS-2.4b): a place in the list of elements or of
+//! matches, with a checksum over what the cursor is valid for. It holds no name nor text; it is
+//! not secret nor signed, because it only chooses a place in the catalog of the user who sends
+//! it.
 
 use accipiter_contracts::base64::{decode_url, encode_url};
 use accipiter_contracts::{CatalogVersion, NonEmptyText};
 use accipiter_ports::CatalogView;
 
-use crate::digest;
+use crate::digest::{self, Digest};
 
 /// The bytes of the checksum: enough that damage is noticed.
 const CHECKSUM_LEN: usize = 16;
@@ -27,8 +28,7 @@ impl CursorScope<'_> {
         };
         let (version, limit) = (self.version.as_str(), self.limit);
         let content = format!("getCatalog\n{view}\n{limit}\n{version}\n{position}");
-        let digest = digest::of_bytes(content.as_bytes());
-        digest.into_iter().take(CHECKSUM_LEN).collect()
+        checksum(&content)
     }
 
     /// The cursor of the page that starts at `position`.
@@ -45,6 +45,53 @@ impl CursorScope<'_> {
         let position = usize::try_from(u64::from_be_bytes(*position)).ok()?;
         (self.checksum(position) == checksum).then_some(position)
     }
+}
+
+/// What a cursor of a search is valid for: its text, its parameters and the version of the
+/// catalog.
+#[derive(Clone, Copy)]
+pub(crate) struct SearchScope<'a> {
+    pub(crate) version: &'a CatalogVersion,
+    pub(crate) text: &'a str,
+    pub(crate) limit: usize,
+}
+
+impl SearchScope<'_> {
+    fn checksum(&self, place: &[u8]) -> Vec<u8> {
+        let (version, limit) = (self.version.as_str(), self.limit);
+        let place = encode_url(place);
+        // The text is last: it may hold a line break.
+        checksum(&format!(
+            "searchCatalog\n{limit}\n{version}\n{place}\n{}",
+            self.text
+        ))
+    }
+
+    /// The cursor of the page that starts at `position` of the matches ordered with the table of
+    /// usage whose SHA-256 is `usage` (DIS-4.4b).
+    pub(crate) fn cursor(&self, position: usize, usage: &Digest) -> Option<NonEmptyText> {
+        let mut bytes = u64::try_from(position).ok()?.to_be_bytes().to_vec();
+        bytes.extend(usage);
+        bytes.extend(self.checksum(&bytes));
+        NonEmptyText::try_from(encode_url(&bytes)).ok()
+    }
+
+    /// The position that `cursor` names, and the SHA-256 of its table, if it is valid here.
+    pub(crate) fn position(&self, cursor: &str) -> Option<(usize, Digest)> {
+        let bytes = decode_url(cursor)?;
+        let place_len = bytes.len().checked_sub(CHECKSUM_LEN)?;
+        let (place, checksum) = bytes.split_at_checked(place_len)?;
+        let (position, usage) = place.split_first_chunk()?;
+        let position = usize::try_from(u64::from_be_bytes(*position)).ok()?;
+        let usage = Digest::try_from(usage).ok()?;
+        (self.checksum(place) == checksum).then_some((position, usage))
+    }
+}
+
+/// The checksum of a cursor over `content`.
+fn checksum(content: &str) -> Vec<u8> {
+    let digest = digest::of_bytes(content.as_bytes());
+    digest.into_iter().take(CHECKSUM_LEN).collect()
 }
 
 #[cfg(test)]

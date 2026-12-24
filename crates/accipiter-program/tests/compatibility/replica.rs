@@ -60,7 +60,8 @@ pub struct Shared<'a> {
 }
 
 /// The configuration of a replica that listens on `address` with its local place at
-/// `local_temp`: the same text for both versions otherwise (ADM-2.9).
+/// `local_temp`: the same text for both versions otherwise (ADM-2.9). 0.6.1 accepts
+/// `[discover]` and does not read it.
 pub fn configuration(shared: &Shared<'_>, address: SocketAddr, local_temp: &Path) -> String {
     let catalog = format!("s3://{CATALOG_BUCKET}/{}/", shared.catalog_prefix);
     let local_temp = local_temp.to_string_lossy().replace('\\', "/");
@@ -87,7 +88,8 @@ pub fn configuration(shared: &Shared<'_>, address: SocketAddr, local_temp: &Path
          [audit]\nretention_days = 1825\nsealed_key = \"secret:accipiter_audit_master_key\"\n\
          seal_signing_key = \"secret:accipiter_audit_seal_key\"\n\n\
          [sessions]\nsigning_key = \"secret:accipiter_session_key\"\n\n\
-         [executors.duckdb.sources.\"{DATA_SOURCE}\"]\ncredentials = \"secret:conformance_read\"\n",
+         [executors.duckdb.sources.\"{DATA_SOURCE}\"]\ncredentials = \"secret:conformance_read\"\n\n\
+         [discover]\nvalue_search_fields = [\"ORDERS.STATUS\"]\n",
         environment = shared.environment,
         endpoint = endpoint(),
     )

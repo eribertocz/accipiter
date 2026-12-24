@@ -6,6 +6,7 @@
 //! - [`compilation`]: the time of `compile` when each request loads the model and when the loaded
 //!   model is kept.
 //! - [`catalog`]: the time of the first page of the catalog, made for the request or in memory.
+//! - [`search`]: the time of a search over the catalog of the model.
 //!
 //! ```
 //! use accipiter_benchmarks::documents;
@@ -21,4 +22,5 @@
 pub mod catalog;
 pub mod compilation;
 pub mod documents;
+pub mod search;
 pub mod shape;

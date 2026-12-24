@@ -108,7 +108,7 @@ mod tests {
     fn fails(body: &Value) -> String {
         match read(body).unwrap_err() {
             DiscoverRejection::Invalid { location } => location,
-            DiscoverRejection::Request(rejection) => panic!("{rejection:?}"),
+            other => panic!("{other:?}"),
         }
     }
 

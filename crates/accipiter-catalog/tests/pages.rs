@@ -180,6 +180,22 @@ fn dis_1_5_dis_10_1_every_member_of_the_description_passes_without_change() {
 }
 
 #[test]
+fn dis_10_1_the_business_metadata_passes_uninterpreted_and_none_is_invented() {
+    let business = json!({
+        "unit": {"physical": "no such unit"},
+        "certification": {"status": "deprecated", "date": "1900-01-01", "authority": "x"},
+    });
+    let metrics = [
+        with(metric("ENERGY", &[]), json!({"business": business.clone()})),
+        metric("LOAD", &[]),
+    ];
+    let catalog = made(&description(&[], &metrics, &[]));
+    let written = serde_json::to_value(whole(&*catalog, "")).unwrap();
+    assert_eq!(written["metrics"][0]["business"], business);
+    assert_eq!(written["metrics"][1].get("business"), None);
+}
+
+#[test]
 fn dis_2_1_a_description_of_another_form_makes_no_catalog() {
     let good = two_datasets_and_three_metrics();
     let mut document: Value = serde_json::from_slice(good.document.bytes()).unwrap();
