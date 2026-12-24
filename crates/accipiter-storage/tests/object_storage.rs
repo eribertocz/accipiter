@@ -17,7 +17,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use accipiter_ports::{SystemClock, SystemRandomness, generate_request_id};
+use accipiter_ports::{Clock as _, SystemClock, SystemRandomness, generate_request_id};
 use accipiter_storage::places::{
     BucketName, ConditionalWrite, LocalDeclaration, MaxBytes, ObjectKey, ObjectPlace, PROBE_PREFIX,
     PlaceDeclaration, PlaceLocation, Places, S3Endpoint, StorageDeclaration, Transport,
@@ -254,4 +254,39 @@ fn ops_2_5_the_work_place_deletes_in_its_bucket() {
     block_on(second.work().delete(&closed)).unwrap();
     assert_eq!(block_on(first.work().read(&closed)).unwrap(), None);
     block_on(first.work().delete(&closed)).unwrap();
+}
+
+/// What the shared tier of the cache needs of the real store: the size before the content, one
+/// writing for each key, the instant of the last writing, and a removal without asking first.
+#[test]
+#[ignore = "needs the S3-compatible server of `just object-storage`"]
+fn cch_3_2_the_real_store_gives_sizes_instants_and_removes_without_asking() {
+    use accipiter_ports::SharedStore;
+
+    let places = open_replica("shared-store");
+    let store: &dyn SharedStore = &places.work();
+    let folder = key(&format!("cache-store-{}", unique()));
+    let entry = key(&format!("{folder}/entry"));
+    let content: Vec<u8> = (0..=250_u8).cycle().take(300_000).collect();
+    block_on(async {
+        assert!(store.open(&entry).await.unwrap().is_none());
+        assert_eq!(store.create(&entry, content.clone()).await, Ok(true));
+        assert_eq!(store.create(&entry, vec![1]).await, Ok(false));
+        let mut opened = store.open(&entry).await.unwrap().unwrap();
+        assert_eq!(opened.size, 300_000);
+        let mut read = Vec::new();
+        while let Some(part) = opened.content.next_part().await.unwrap() {
+            read.extend(part);
+        }
+        assert!(read == content);
+        let listed = store.recount(std::slice::from_ref(&folder)).await.unwrap();
+        assert_eq!((listed.len(), listed[0].size), (1, 300_000));
+        let now = SystemClock::new().now_utc().unix_nanoseconds();
+        let late = now - listed[0].written_at.unix_nanoseconds();
+        assert!(late.abs() < 60_000_000_000, "{late}");
+        for _ in 0..2 {
+            assert_eq!(store.remove(&entry, 300_000).await, Ok(()));
+        }
+        assert_eq!(store.recount(&[folder]).await, Ok(Vec::new()));
+    });
 }

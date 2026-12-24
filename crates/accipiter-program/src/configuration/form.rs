@@ -102,6 +102,7 @@ pub fn form_findings(table: &Table) -> Vec<Found> {
     startup::form_findings(table, &mut found);
     secret_files::directory_findings(table, &mut found);
     super::revocations::form_findings(table, &mut found);
+    super::cache::form_findings(table, &mut found);
     found
 }
 

@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use accipiter_contracts::Timestamp;
 
+use crate::cache::DataVersion;
 use crate::clock::UtcTimestamp;
 
 /// One entry of `catalogs[]` (MG-REQ-0254.8).
@@ -221,6 +222,16 @@ impl PublishedTable {
     #[must_use]
     pub fn version(&self) -> Option<&str> {
         self.pin.version.data_token()
+    }
+
+    /// Its `name` with its version, as the cache compares them (CCH-2.4c); `None` for a live
+    /// table.
+    #[must_use]
+    pub fn data_version(&self) -> Option<DataVersion> {
+        Some(DataVersion {
+            table: self.name.clone(),
+            token: self.version()?.to_owned(),
+        })
     }
 
     /// The target of its `fresh` in seconds, as [`fresh_seconds`] reads it.

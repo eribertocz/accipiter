@@ -1,7 +1,9 @@
-//! The response of `ListObjectsV2`: the keys and sizes of one page, and the token of the next.
+//! The response of `ListObjectsV2`: the keys, sizes and instants of one page, and the token of the next.
 //!
 //! Only the elements the client reads are parsed; they carry no attribute in the response of
 //! S3.
+
+use accipiter_ports::{UtcTimestamp, parse_instant};
 
 /// One object of a listing.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -10,6 +12,8 @@ pub struct ListedObject {
     pub key: String,
     /// The size in bytes.
     pub size: u64,
+    /// When it was last written, if the store says so.
+    pub written_at: Option<UtcTimestamp>,
 }
 
 /// One page of a listing.
@@ -28,7 +32,13 @@ pub(super) fn parse_page(xml: &str) -> Option<ListPage> {
     while let Some((contents, after)) = element_and_rest(rest, "Contents") {
         let key = unescape(element(contents, "Key")?)?;
         let size = element(contents, "Size")?.trim().parse().ok()?;
-        objects.push(ListedObject { key, size });
+        let written_at =
+            element(contents, "LastModified").and_then(|text| parse_instant(text.trim()));
+        objects.push(ListedObject {
+            key,
+            size,
+            written_at,
+        });
         rest = after;
     }
     let truncated = element(result, "IsTruncated").is_some_and(|text| text.trim() == "true");
@@ -120,11 +130,13 @@ mod tests {
             [
                 ListedObject {
                     key: "audit/1".to_owned(),
-                    size: 30
+                    size: 30,
+                    written_at: parse_instant("2026-11-28T00:00:00Z"),
                 },
                 ListedObject {
                     key: "audit/a&b é".to_owned(),
-                    size: 0
+                    size: 0,
+                    written_at: None,
                 },
             ]
         );

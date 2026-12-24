@@ -54,7 +54,7 @@ const fn row(
 }
 
 /// The table of OPS-5.4, with `accipiter_alarms_total` of OPS-5.7.
-pub const METRIC_TABLE: [MetricDefinition; 14] = [
+pub const METRIC_TABLE: [MetricDefinition; 20] = [
     row(
         "accipiter_requests_total",
         MetricType::Counter,
@@ -66,6 +66,28 @@ pub const METRIC_TABLE: [MetricDefinition; 14] = [
         &["stage"],
     ),
     row("accipiter_cache_hits_total", MetricType::Counter, &["tier"]),
+    row(
+        "accipiter_cache_misses_total",
+        MetricType::Counter,
+        &["tier"],
+    ),
+    row("accipiter_cache_entries", MetricType::Gauge, &["tier"]),
+    row("accipiter_cache_bytes", MetricType::Gauge, &["tier"]),
+    row(
+        "accipiter_cache_evictions_total",
+        MetricType::Counter,
+        &["tier", "reason"],
+    ),
+    row(
+        "accipiter_cache_discarded_total",
+        MetricType::Counter,
+        &["tier", "reason"],
+    ),
+    row(
+        "accipiter_cache_shared_failures_total",
+        MetricType::Counter,
+        &[],
+    ),
     row(
         "accipiter_rows_delivered_total",
         MetricType::Counter,
@@ -120,6 +142,19 @@ impl SealingMonitor for SealingMetrics {
             value = 1_u64
         );
     }
+}
+
+/// Emits the alarm `alarm_type` of an entry of the shared cache that does not verify, on
+/// `accipiter_alarms_total`, and the event `ACC_CCH_ENTRY_CORRUPT` of the technical log (CCH-4.3,
+/// OPS-5.7).
+pub fn cache_entry_corrupt(alarm_type: &'static str) {
+    tracing::warn!(code = "ACC_CCH_ENTRY_CORRUPT");
+    tracing::info!(
+        target: METRIC_TARGET,
+        metric = "accipiter_alarms_total",
+        "type" = alarm_type,
+        value = 1_u64
+    );
 }
 
 /// The type of the alarm of a failed expiry, from the closed list of ADM-6.3 (AUD-9.9): it has no

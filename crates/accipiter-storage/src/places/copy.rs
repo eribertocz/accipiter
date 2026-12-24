@@ -2,6 +2,7 @@
 //! (ADM-10.9).
 
 use std::path::Path;
+use std::sync::Arc;
 
 use super::cap::MaxBytes;
 use super::declaration::PlaceKind;
@@ -19,5 +20,5 @@ pub async fn open_place_copy(kind: PlaceKind, directory: &Path) -> Result<Place,
     let unavailable = || StorageError::Unavailable { place: kind };
     let local = LocalDirectory::open(directory).map_err(|_| unavailable())?;
     let no_cap = MaxBytes::new(u64::MAX).ok_or_else(unavailable)?;
-    Place::open(kind, Store::Local(local), no_cap).await
+    Place::open(kind, Store::Local(Arc::new(local)), no_cap).await
 }

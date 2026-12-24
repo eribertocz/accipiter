@@ -171,3 +171,18 @@ fn aud_2_1_a_security_record_for_a_braked_origin_and_for_scopes_above_the_ceilin
     );
     assert_eq!(records[2]["identity"], json!({"issuer_id": "partners"}));
 }
+
+#[test]
+fn cch_4_3_the_security_record_of_a_corrupt_entry_says_nothing_of_the_data() {
+    let bench = bench();
+    let event = AuditEvent::Security(SecurityRecord::CacheEntryCorrupt);
+    block_on(bench.log.record(&event)).unwrap();
+    let records = records(&bench);
+    let record = &records[1];
+    accipiter_contracts::read_value::<AuditRecord>(&Value::Object(record.clone())).unwrap();
+    assert_eq!(record["kind"], "security");
+    assert_eq!(record["asked"], json!({"action": "cache_entry_corrupt"}));
+    for absent in ["outcome", "purpose", "identity", "sealed"] {
+        assert!(!record.contains_key(absent), "{absent}");
+    }
+}

@@ -24,8 +24,8 @@ use accipiter_ports::{
 };
 use accipiter_ports::{DroppedScope, GroupedRejection, Scope, SecurityEvent};
 use accipiter_ports::{InvalidReceipt, ReceiptCheck, VerifyFailure};
-use arrow::array::{Array, Int64Array, RecordBatch, StringArray};
-use arrow::datatypes::{DataType, Field, Schema};
+use arrow::array::{Array, Int64Array, RecordBatch};
+use arrow::datatypes::DataType;
 
 pub use super::compiler::{Seen, TestCompiler};
 use super::{Pace, administrator, batch, identity};
@@ -81,114 +81,6 @@ impl ActiveModels for TestModels {
         self.1.pass();
         let state = self.0.lock().unwrap().clone();
         Box::pin(async move { Ok(state) })
-    }
-}
-
-/// What the test executor does.
-#[derive(Debug, Clone)]
-pub enum Behavior {
-    /// Delivers these batches, then succeeds.
-    Rows(Vec<Vec<i64>>),
-    /// Delivers one batch of texts, then succeeds.
-    Texts(Vec<Option<&'static str>>),
-    /// Delivers these batches, then fails.
-    Fail(Vec<Vec<i64>>, ExecutionFailure),
-    /// Delivers one batch, then waits until it is cancelled.
-    UntilCancelled,
-    /// Panics: an unexpected failure (ERR-1.9).
-    Panic,
-}
-
-/// An executor of the dialect `test` over `warehouse`.
-pub struct TestExecutor {
-    audit: Arc<TestAudit>,
-    pub behavior: Mutex<Behavior>,
-    /// Behaviors taken one per execution, before `behavior`.
-    pub sequence: Mutex<std::collections::VecDeque<Behavior>>,
-    /// The `manifest_id` of the publication of each execution.
-    pub manifests: Mutex<Vec<String>>,
-    pub documents: Mutex<Vec<Vec<u8>>>,
-    pub limits: Mutex<Vec<ExecutionLimits>>,
-    pub started_before_execution: AtomicBool,
-    pub cancelled: AtomicBool,
-    pub pace: Pace,
-}
-
-impl TestExecutor {
-    pub fn new(audit: Arc<TestAudit>) -> Self {
-        Self {
-            audit,
-            behavior: Mutex::new(Behavior::Rows(vec![vec![1, 2], vec![3]])),
-            sequence: Mutex::new(std::collections::VecDeque::new()),
-            manifests: Mutex::new(Vec::new()),
-            documents: Mutex::new(Vec::new()),
-            limits: Mutex::new(Vec::new()),
-            started_before_execution: AtomicBool::new(false),
-            cancelled: AtomicBool::new(false),
-            pace: Pace::default(),
-        }
-    }
-
-    pub fn set(&self, behavior: Behavior) {
-        *self.behavior.lock().unwrap() = behavior;
-    }
-
-    pub fn executions(&self) -> usize {
-        self.documents.lock().unwrap().len()
-    }
-}
-
-impl Executor for TestExecutor {
-    fn serves(&self, dialect: &str, data_source: &str) -> bool {
-        dialect == "test" && data_source == "warehouse"
-    }
-
-    fn engine_version(&self) -> &'static str {
-        "1.0.0"
-    }
-
-    fn execute(
-        &self,
-        execution: &Execution<'_>,
-        deliver: &mut dyn FnMut(RecordBatch),
-    ) -> Result<(), ExecutionFailure> {
-        self.pace.pass();
-        self.started_before_execution
-            .store(self.audit.starts() > 0, Ordering::SeqCst);
-        let (document, manifest) = (execution.plan.document.bytes(), execution.publication);
-        self.documents.lock().unwrap().push(document.to_vec());
-        self.limits.lock().unwrap().push(*execution.limits);
-        let manifest = manifest.manifest_id().as_str().to_owned();
-        self.manifests.lock().unwrap().push(manifest);
-        let next = self.sequence.lock().unwrap().pop_front();
-        let behavior = next.unwrap_or_else(|| self.behavior.lock().unwrap().clone());
-        match behavior {
-            Behavior::Rows(rows) => {
-                for values in &rows {
-                    deliver(batch(values));
-                }
-                Ok(())
-            }
-            Behavior::Texts(texts) => {
-                deliver(texts_batch(&texts));
-                Ok(())
-            }
-            Behavior::Fail(rows, failure) => {
-                for values in &rows {
-                    deliver(batch(values));
-                }
-                Err(failure)
-            }
-            Behavior::UntilCancelled => {
-                deliver(batch(&[1]));
-                while !execution.cancellation.is_cancelled() {
-                    std::thread::sleep(Duration::from_millis(1));
-                }
-                self.cancelled.store(true, Ordering::SeqCst);
-                Err(ExecutionFailure::Cancelled)
-            }
-            Behavior::Panic => panic!("disk /var/lib/accipiter/x.db is corrupt"),
-        }
     }
 }
 
@@ -264,13 +156,6 @@ impl AuditTrail for TestAudit {
         self.grouped.lock().unwrap().push(rejection.clone());
         Box::pin(std::future::ready(()))
     }
-}
-
-/// A batch of `texts`, the column `n` of a list of values.
-fn texts_batch(texts: &[Option<&str>]) -> RecordBatch {
-    let schema = Schema::new(vec![Field::new("n", DataType::Utf8, true)]);
-    let column = Arc::new(StringArray::from(texts.to_vec()));
-    RecordBatch::try_new(Arc::new(schema), vec![column]).unwrap()
 }
 
 /// A fingerprint of the column `n` that does not depend on the order of the rows: the count and

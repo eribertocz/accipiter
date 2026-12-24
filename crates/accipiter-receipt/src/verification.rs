@@ -6,7 +6,8 @@ use accipiter_contracts::base64;
 use accipiter_contracts::documents::receipt::Receipt;
 use accipiter_contracts::{Nullable, read_str};
 use accipiter_ports::{
-    AuditLink, InvalidReceipt, KeyStanding, ReceiptCheck, UtcTimestamp, ValidReceipt, VerifyNotice,
+    AuditLink, InvalidReceipt, KeyStanding, ManifestId, ReceiptCheck, UtcTimestamp, ValidReceipt,
+    VerifyNotice,
 };
 use aws_lc_rs::signature::{ED25519, UnparsedPublicKey};
 use serde_json::{Map, Value};
@@ -130,8 +131,8 @@ fn standing(key: &PublishedKey, delivered_at: UtcTimestamp) -> KeyStanding {
 }
 
 /// The notices of RCP-6.2a for `receipt` at `now`: `repeat_unavailable` when `repeatable_until`
-/// is null or before `now`. No publication and no model is withdrawn in this version
-/// (RCP-6.2b, RCP-6.2c).
+/// is null or before `now`. The core adds the one of a withdrawn publication (RCP-6.2b); no model
+/// is withdrawn in this version (RCP-6.2c).
 fn notices(receipt: &Receipt, now: UtcTimestamp) -> Vec<VerifyNotice> {
     let until = match &receipt.repeatable_until {
         Nullable::Value(until) => parse_rfc3339(until.as_str()),
@@ -163,6 +164,7 @@ pub(crate) fn check(
                     seq: link.seq,
                     hash: link.hash.as_str().to_owned(),
                 },
+                manifest_id: ManifestId::new(verified.receipt.manifest_id.as_str()),
                 kid: verified.kid,
                 standing: verified.standing,
             })

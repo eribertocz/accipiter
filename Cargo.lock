@@ -22,11 +22,27 @@ dependencies = [
 name = "accipiter-benchmarks"
 version = "0.7.0"
 dependencies = [
+ "accipiter-cache",
  "accipiter-catalog",
  "accipiter-contracts",
  "accipiter-ports",
  "accipiter-semantic",
+ "arrow",
  "serde_json",
+]
+
+[[package]]
+name = "accipiter-cache"
+version = "0.7.0"
+dependencies = [
+ "accipiter-contracts",
+ "accipiter-ports",
+ "arrow",
+ "aws-lc-rs",
+ "proptest",
+ "serde_json",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -151,6 +167,7 @@ name = "accipiter-program"
 version = "0.7.0"
 dependencies = [
  "accipiter-audit",
+ "accipiter-cache",
  "accipiter-catalog",
  "accipiter-contracts",
  "accipiter-core",

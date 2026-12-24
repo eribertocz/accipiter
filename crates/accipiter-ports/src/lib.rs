@@ -17,7 +17,8 @@
 //! the dependencies whose availability `/readyz` reports (API-9.2); and what the compiler says of
 //! a model or of a question without executing anything (DIS-1.1, DIS-8.1a). It also holds the
 //! limits of the discover functions (DIS-1.9), what the component of the catalog computes for
-//! them (DIS-2 to DIS-6, DIS-8.2) and the count of what the queries ask for (DIS-4.4a).
+//! them (DIS-2 to DIS-6, DIS-8.2), the count of what the queries ask for (DIS-4.4a) and the
+//! result cache of a replica (CCH, REC-7).
 //!
 //! A request identifier comes from the injected clock and randomness, so the same clock and the
 //! same randomness give the same identifier (REC-3.1, ENG-4.1):
@@ -34,6 +35,7 @@
 #![forbid(unsafe_code)]
 
 mod audit;
+mod cache;
 mod cancellation;
 mod catalog;
 mod clock;
@@ -66,11 +68,17 @@ pub use audit::{
     Discrepancy, DiscrepancyKind, FilterValue, Form, GroupedRejection, IssuerChange,
     IssuerChangeKind, KeptRequest, MinePage, MineRequest, OutcomeStatus, PAGE_LIMIT_DEFAULT,
     PAGE_LIMIT_MAX, PageLimit, PageRequest, Pinned, Plan, ReadAction, RecordPosition,
-    RecordedIdentity, RecordedUser, RejectionOrigin, RequestContext, RequestEnd, RequestHistory,
-    RequestStart, ResultSummary, ScopeChanges, SealedContent, SearchFilter, SearchPage,
-    SearchRequest, SecurityContext, SecurityRecord, SessionEnd, SessionRequests, Status,
-    SystemAction, SystemEvent, SystemWait, TimestampEntry, TimestampReport, USAGE_DAYS_MAX,
+    RecordedIdentity, RecordedPurge, RecordedUser, RejectionOrigin, RequestContext, RequestEnd,
+    RequestHistory, RequestStart, ResultSummary, ScopeChanges, SealedContent, SearchFilter,
+    SearchPage, SearchRequest, SecurityContext, SecurityRecord, SessionEnd, SessionRequests,
+    Status, SystemAction, SystemEvent, SystemWait, TimestampEntry, TimestampReport, USAGE_DAYS_MAX,
     UsageCounts, UsageDays, UsageEntry, UtcDay, Verification, parse_instant,
+};
+pub use cache::{
+    CacheAdministration, CacheMark, CacheMonitor, CachePartition, CacheUsage, CachedResult,
+    CatalogUnread, DataVersion, DataVersions, GatheredBatch, Markers, MemoryHold, MemoryUsage,
+    PublicationVersions, PurgeFailure, PurgeRange, PurgeWatch, Purged, ReadVersions, ResultCache,
+    ResultFacts, ResultGathering, ResultKey, SharedUsage, TierCount, Withdrawal, WithdrawalWatch,
 };
 pub use cancellation::Cancellation;
 pub use catalog::{
@@ -80,7 +88,7 @@ pub use catalog::{
 pub use clock::{Clock, MonotonicInstant, SystemClock, TestClock, UtcTimestamp};
 pub use compilation::{
     ColumnMeaning, CompileDiagnostic, CompileFailure, CompileRequest, CompiledPlan, Compiler,
-    PlanDetail, PlanDocument, PlanFacts, PlanParameter, ResultColumn,
+    PlanDetail, PlanDocument, PlanFacts, PlanParameter, PlanVersions, ResultColumn,
 };
 pub use description::{
     CompilerDocument, DescribeAnswer, DescribeFailure, DescribeRequest, DescribedModel, Explainer,
@@ -136,8 +144,9 @@ pub use session::{
     TimeZonesUnavailable,
 };
 pub use storage::{
-    ConditionalWrite, DurableExpiryStore, ObjectEntry, ObjectForm, ObjectKey, ObjectStore,
-    ReadOnlyStore, StoreError, StoredObject, Version, WorkStore,
+    ConditionalWrite, DatedEntry, DurableExpiryStore, ObjectContent, ObjectEntry, ObjectForm,
+    ObjectKey, ObjectStore, OpenedObject, ReadOnlyStore, SharedStore, StoreError, StoreRoom,
+    StoredObject, Version, WorkStore,
 };
 pub use usage::UsageCounter;
 pub use value_search::{

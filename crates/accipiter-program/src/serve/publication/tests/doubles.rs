@@ -10,9 +10,10 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use accipiter_ports::{
-    ActiveModel, ActiveModelState, ActiveModels, AuditError, AuditEvent, AuditTrail,
-    ConditionalWrite, ModelRegistryError, ModelVersion, ObjectEntry, ObjectKey, ObjectStore,
-    PortFuture, ReadOnlyStore, RecordPosition, StoreError, StoredObject, UtcTimestamp, Version,
+    ActiveModel, ActiveModelState, ActiveModels, AuditError, AuditEvent, AuditTrail, Clock,
+    ConditionalWrite, ManifestId, Markers, ModelRegistryError, ModelVersion, ObjectEntry,
+    ObjectKey, ObjectStore, PortFuture, ReadOnlyStore, RecordPosition, StoreError, StoredObject,
+    TestClock, UtcTimestamp, Version, Withdrawal, WithdrawalWatch,
 };
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};
@@ -71,6 +72,9 @@ pub(super) fn manifest_id(manifest: &[u8]) -> String {
     value["manifest_id"].as_str().unwrap().to_owned()
 }
 
+/// The folder of the markers of `prod`.
+pub(super) const MARKERS: &str = "envs/prod/withdrawn";
+
 /// A Mergus catalog in memory, which counts the reads of the pointer.
 #[derive(Default)]
 pub(super) struct MemoryCatalog {
@@ -103,6 +107,21 @@ impl MemoryCatalog {
             .insert(key.to_owned(), bytes.to_vec());
     }
 
+    /// Marks `manifest_id` as withdrawn, as Mergus does before it moves the pointer.
+    pub(super) fn withdraw(&self, manifest_id: &str) {
+        self.put(&format!("{MARKERS}/{manifest_id}.json"), b"{}");
+    }
+
+    /// The publications with a marker.
+    fn marked(&self) -> Vec<ManifestId> {
+        let objects = self.objects.lock().unwrap();
+        let names = objects
+            .keys()
+            .filter_map(|key| key.strip_prefix(MARKERS)?.strip_prefix('/'));
+        let ids = names.map(|name| ManifestId::new(name.trim_end_matches(".json")).unwrap());
+        ids.collect()
+    }
+
     pub(super) fn remove(&self, key: &str) {
         self.objects.lock().unwrap().remove(key);
     }
@@ -117,6 +136,16 @@ impl ReadOnlyStore for Shared<MemoryCatalog> {
             self.pointer_reads.fetch_add(1, Ordering::SeqCst);
         }
         ready(Ok(self.objects.lock().unwrap().get(key.as_str()).cloned()))
+    }
+
+    fn list(
+        &self,
+        prefix: &ObjectKey,
+    ) -> impl std::future::Future<Output = Result<Vec<ObjectKey>, StoreError>> + Send {
+        let folder = format!("{}/", prefix.as_str());
+        let objects = self.objects.lock().unwrap();
+        let keys = objects.keys().filter(|key| key.starts_with(&folder));
+        std::future::ready(Ok(keys.filter_map(|key| ObjectKey::new(key)).collect()))
     }
 }
 
@@ -202,6 +231,44 @@ impl ObjectStore for Shared<Durable> {
         _prefix: Option<&ObjectKey>,
     ) -> impl Future<Output = Result<Vec<ObjectEntry>, StoreError>> + Send {
         ready(Err(StoreError::Unavailable))
+    }
+}
+
+/// What Mergus does at a moment of a read.
+type Move = Box<dyn FnOnce(&MemoryCatalog) + Send>;
+
+/// A cache that lists the markers of `catalog`, and gives the withdrawals of the test once.
+#[derive(Default)]
+pub(super) struct ToldCache {
+    pub(super) catalog: Mutex<Option<Shared<MemoryCatalog>>>,
+    /// Whether the markers cannot be listed.
+    pub(super) fails: AtomicBool,
+    /// What Mergus does right before the markers are listed, and right after.
+    pub(super) before: Mutex<Option<Move>>,
+    pub(super) after: Mutex<Option<Move>>,
+    pub(super) withdrawn: Mutex<Vec<Withdrawal>>,
+}
+
+impl WithdrawalWatch for ToldCache {
+    fn read_markers(&self) -> PortFuture<'_, Option<Markers>> {
+        let catalog = self.catalog.lock().unwrap().clone();
+        let mut marked = Vec::new();
+        if let Some(catalog) = catalog {
+            if let Some(first) = self.before.lock().unwrap().take() {
+                first(&catalog);
+            }
+            marked = catalog.marked();
+            if let Some(then) = self.after.lock().unwrap().take() {
+                then(&catalog);
+            }
+        }
+        let began = TestClock::new(UtcTimestamp::from_unix_nanoseconds(START)).now_monotonic();
+        let fails = self.fails.load(Ordering::SeqCst);
+        Box::pin(ready((!fails).then_some(Markers { began, marked })))
+    }
+
+    fn withdraw<'a>(&'a self, _markers: &'a Markers) -> PortFuture<'a, Vec<Withdrawal>> {
+        Box::pin(ready(std::mem::take(&mut *self.withdrawn.lock().unwrap())))
     }
 }
 

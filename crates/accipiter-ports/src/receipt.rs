@@ -109,7 +109,8 @@ pub struct ReceiptFacts {
     pub session_id: Option<Uuid>,
     /// Whether that session is a session in the past (RCP-2.5, SES-4.3).
     pub past_session: bool,
-    /// When the executor delivered the last batch (RCP-2.2).
+    /// When the executor delivered the last batch (RCP-2.2), also for a result of the cache
+    /// (CCH-2.4b).
     pub computed_at: UtcTimestamp,
     /// When the result is delivered (RCP-2.2).
     pub delivered_at: UtcTimestamp,
@@ -140,6 +141,8 @@ pub struct ReceiptFacts {
     pub dialect: String,
     /// The version of that engine.
     pub engine_version: String,
+    /// Whether the result came from the cache (REC-7.3).
+    pub cache: bool,
     /// The start record of the request in the audit log (RCP-2.9).
     pub start_record: RecordPosition,
 }

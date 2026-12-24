@@ -6,6 +6,7 @@
 //! - [`compilation`]: the time of `compile` when each request loads the model and when the loaded
 //!   model is kept.
 //! - [`catalog`]: the time of the first page of the catalog, made for the request or in memory.
+//! - [`results`]: what the result cache adds to a request: a hit, and a miss with its gathering.
 //! - [`search`]: the time of a search over the catalog of the model.
 //!
 //! ```
@@ -22,5 +23,6 @@
 pub mod catalog;
 pub mod compilation;
 pub mod documents;
+pub mod results;
 pub mod search;
 pub mod shape;

@@ -7,6 +7,8 @@
 //! SES-6.2): [`read_pointer`] reads the pointer of the environment, and [`read_manifest`] the
 //! manifest it names, checked against the Mergus manifest contract, its catalog documents, its
 //! tables and the end of its rollback window, which the executors read (EXD-4);
+//! [`MergusVersions`] tells the cache which publications were withdrawn and which versions each
+//! one introduced (SES-6.8, CCH-6.1);
 //! [`Publications`] holds the publication offered, which the request path reads (REC-5.3) and
 //! which is replaced atomically (SES-6.5); [`AdoptionList`] keeps the list of adopted
 //! publications in the durable place and looks them up (SES-4.1, SES-6.6). Validating the active
@@ -33,7 +35,9 @@ mod sessions;
 mod tickets;
 
 pub use adoptions::AdoptionList;
-pub use catalog::{MergusEnvironment, Publication, read_manifest, read_pointer, read_publication};
+pub use catalog::{
+    MergusEnvironment, MergusVersions, Publication, read_manifest, read_pointer, read_publication,
+};
 pub use failure::AdoptionFailure;
 pub use form::session_form;
 pub use publications::Publications;

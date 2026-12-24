@@ -23,10 +23,10 @@ use accipiter_ports::ObjectKey;
 use super::content_tag::content_tag;
 
 /// The start of the name of every staging file.
-const STAGING_PREFIX: &str = ".accipiter-staging-";
+pub(super) const STAGING_PREFIX: &str = ".accipiter-staging-";
 
 /// The directory of Accipiter's own files in a local place: never an object (OPS-2.9).
-const OWN_DIRECTORY: &str = "_accipiter";
+pub(super) const OWN_DIRECTORY: &str = "_accipiter";
 
 /// The file whose lock a replica holds on a local place (OPS-2.9).
 const LOCK_FILE: &str = "lock";
@@ -54,7 +54,7 @@ pub(super) enum LockFailure {
 /// A directory that holds the objects of one place.
 #[derive(Debug)]
 pub(super) struct LocalDirectory {
-    root: PathBuf,
+    pub(super) root: PathBuf,
     staged: AtomicU64,
     /// Orders every move into a name in this process, so that "only if unchanged" compares
     /// and replaces with no other write in between (OPS-2.10).
@@ -231,38 +231,12 @@ impl LocalDirectory {
         }
     }
 
-    /// The key text and size of every file under the directory, staging files and
-    /// `_accipiter/` excepted.
-    pub(super) fn list(&self) -> io::Result<Vec<(String, u64)>> {
-        let mut found = Vec::new();
-        let mut pending = vec![(self.root.clone(), String::new())];
-        while let Some((directory, prefix)) = pending.pop() {
-            for entry in fs::read_dir(&directory)? {
-                let entry = entry?;
-                let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
-                    continue;
-                };
-                if name.starts_with('.') || (prefix.is_empty() && name == OWN_DIRECTORY) {
-                    continue;
-                }
-                let key = format!("{prefix}{name}");
-                let file_type = entry.file_type()?;
-                if file_type.is_dir() {
-                    pending.push((entry.path(), format!("{key}/")));
-                } else if file_type.is_file() {
-                    found.push((key, entry.metadata()?.len()));
-                }
-            }
-        }
-        Ok(found)
-    }
-
     /// Protects the file of `key` as OPS-2.11 states, once it is written.
     pub(super) fn protect(&self, key: &ObjectKey) -> super::protection::SealProtection {
         super::protection::protect(&self.path_of(key))
     }
 
-    fn path_of(&self, key: &ObjectKey) -> PathBuf {
+    pub(super) fn path_of(&self, key: &ObjectKey) -> PathBuf {
         key.as_str()
             .split('/')
             .fold(self.root.clone(), |path, segment| path.join(segment))
@@ -273,6 +247,16 @@ impl LocalDirectory {
 /// there is none: a directory that is not a place of Accipiter (ADM-10.13).
 pub(crate) fn read_from_directory(root: &Path, key: &ObjectKey) -> io::Result<Option<Vec<u8>>> {
     LocalDirectory::open(root)?.read(key)
+}
+
+/// The keys, ordered, of the files under the directory of `prefix` in the existing directory
+/// `root`; none when `prefix` has no directory yet (ADM-10.13).
+pub(crate) fn list_of_directory(root: &Path, prefix: &ObjectKey) -> io::Result<Vec<ObjectKey>> {
+    let found = LocalDirectory::open(root)?.list(Some(prefix))?;
+    let names = found.iter().map(|listed| listed.key.as_str());
+    let mut keys: Vec<ObjectKey> = names.filter_map(ObjectKey::new).collect();
+    keys.sort_unstable();
+    Ok(keys)
 }
 
 /// The canonical form of `path`, which must be an existing directory.
@@ -294,7 +278,7 @@ fn read_file(path: &Path) -> io::Result<Option<Vec<u8>>> {
 }
 
 /// Whether `key` is under `_accipiter/`: Accipiter's own files, never read as an object.
-fn is_own(key: &ObjectKey) -> bool {
+pub(super) fn is_own(key: &ObjectKey) -> bool {
     key.as_str().split('/').next() == Some(OWN_DIRECTORY)
 }
 

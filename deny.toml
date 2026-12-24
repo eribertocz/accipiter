@@ -76,7 +76,7 @@ allow-git = ["https://github.com/duckdb/duckdb-rs", "https://github.com/eriberto
 #
 # approved-direct-dependencies-begin
 # - axum: TEC-3, ENG-1.6: the HTTP router of the API door (API-2.1), without its default features
-# - arrow: TEC-3, TEC-3.5: the Arrow batches of the results of the DuckDB executor and their IPC encoding on the channel of the worker processes (EXD-1.4), at the version the pinned duckdb uses
+# - arrow: TEC-3, TEC-3.5: the Arrow batches of the results of the DuckDB executor and their IPC encoding on the channel of the worker processes (EXD-1.4) and in the entries of the result cache (CCH-2.4), at the version the pinned duckdb uses
 # - aws-lc-rs: TEC-3, TEC-3.1: the only cryptographic library; the real randomness of accipiter-ports (ENG-4.2)
 # - cms: TEC-3: reading the CMS SignedData of RFC 3161 time stamps in DER, no cryptography, without default features, only in accipiter-audit (AUD-7.5, AUD-7.7)
 # - der: TEC-3: reading DER only, no cryptography; the basic constraints of the authorities of identity.tls_trust_bundle, only in accipiter-identity (IDN-2.4a); the RFC 3161 requests, responses and TSTInfo of the time stamps of the seals, with its derive and oid features, only in accipiter-audit (AUD-7.5, AUD-7.7)
@@ -89,7 +89,7 @@ allow-git = ["https://github.com/duckdb/duckdb-rs", "https://github.com/eriberto
 # - opentelemetry-http: TEC-3, TEC-3.4: only its HttpClient trait, which the OTLP exporters call on the HTTPS client of accipiter-program, without default features, only in accipiter-program (OPS-5.1, decision 0068)
 # - opentelemetry-otlp: TEC-3, TEC-3.4: the OTLP exporters over HTTP with protobuf bodies (http-proto, trace, metrics, logs), without default features, only in accipiter-program (OPS-5.1)
 # - opentelemetry_sdk: TEC-3, TEC-3.4: the providers, batch processors and periodic reader of traces, metrics and logs, without default features, only in accipiter-program (OPS-5.1, OPS-5.5)
-# - proptest: TEC-3, ENG-5.6: property tests, without default features, as a dev-dependency only, in accipiter-core and accipiter-receipt
+# - proptest: TEC-3, ENG-5.6: property tests, without default features, as a dev-dependency only, in accipiter-cache, accipiter-catalog, accipiter-core, accipiter-program and accipiter-receipt
 # - rustls: TEC-3, TEC-3.1: TLS of the outbound HTTPS clients of accipiter-identity and accipiter-program and TLS 1.3 of the API door (API-2.1), with the aws-lc-rs provider only
 # - rustls-native-certs: TEC-3: the certificate authorities of the platform, put in one root store with those of identity.tls_trust_bundle, only in accipiter-identity (IDN-2.4a, #370)
 # - serde: TEC-3: serialization
