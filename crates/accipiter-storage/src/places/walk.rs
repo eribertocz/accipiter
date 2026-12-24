@@ -138,3 +138,23 @@ impl OpenedFile {
         Ok((!part.is_empty()).then_some(part))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The directory is opened without its lock, whose open file could stop Windows from
+    /// deleting it.
+    #[test]
+    fn cch_3_5_a_directory_that_is_gone_is_an_error_and_not_an_empty_place() {
+        let name = format!("accipiter-walk-gone-{}", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        fs::create_dir_all(path.join("cache")).unwrap();
+        fs::write(path.join("cache/k"), [1; 30]).unwrap();
+        let directory = LocalDirectory::open(&path).unwrap();
+        let listed = directory.list(None).unwrap();
+        assert_eq!((listed[0].key.as_str(), listed[0].size), ("cache/k", 30));
+        fs::remove_dir_all(&path).unwrap();
+        assert!(directory.list(None).is_err());
+    }
+}
