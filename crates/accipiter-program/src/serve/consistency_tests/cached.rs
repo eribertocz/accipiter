@@ -70,7 +70,10 @@ fn cch_6_2_only_what_a_withdrawn_publication_introduced_leaves_the_cache() {
     run.publish_after(P2, P1, |_| ());
     run.read_pointer(&replica);
     let answer = run.ask(&replica, None);
-    assert_eq!((&answer.rows[0][..], &answer.manifest_id[..]), (P1, P2));
+    assert_eq!(
+        (answer.rows[0].as_str(), answer.manifest_id.as_str()),
+        (P1, P2)
+    );
     run.withdraw(P2, P3);
     run.read_pointer(&replica);
     assert_eq!(entries(&run, &replica).0, 1, "of P1 and P2");
@@ -83,7 +86,10 @@ fn cch_6_2_only_what_a_withdrawn_publication_introduced_leaves_the_cache() {
     assert_eq!(entries(&run, &replica).0, 1, "of P1");
     for _ in 0..2 {
         let answer = run.ask(&replica, None);
-        assert_eq!((&answer.rows[0][..], &answer.manifest_id[..]), (P3, P4));
+        assert_eq!(
+            (answer.rows[0].as_str(), answer.manifest_id.as_str()),
+            (P3, P4)
+        );
         assert_eq!(entries(&run, &replica).0, 1, "not stored again");
     }
 }
