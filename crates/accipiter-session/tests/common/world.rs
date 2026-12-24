@@ -97,6 +97,19 @@ impl ReadOnlyStore for MemoryCatalog {
         };
         std::future::ready(read)
     }
+
+    fn list(
+        &self,
+        prefix: &ObjectKey,
+    ) -> impl std::future::Future<Output = Result<Vec<ObjectKey>, StoreError>> + Send {
+        let folder = format!("{}/", prefix.as_str());
+        if self.unreachable.load(Ordering::SeqCst) {
+            return std::future::ready(Err(StoreError::Unavailable));
+        }
+        let objects = self.objects.lock().unwrap();
+        let keys = objects.keys().filter(|key| key.starts_with(&folder));
+        std::future::ready(Ok(keys.filter_map(|key| ObjectKey::new(key)).collect()))
+    }
 }
 
 /// The catalog a test shares with the list of adoptions.
@@ -109,6 +122,13 @@ impl ReadOnlyStore for SharedCatalog {
         key: &ObjectKey,
     ) -> impl Future<Output = Result<Option<Vec<u8>>, StoreError>> + Send {
         self.0.read(key)
+    }
+
+    fn list(
+        &self,
+        prefix: &ObjectKey,
+    ) -> impl Future<Output = Result<Vec<ObjectKey>, StoreError>> + Send {
+        self.0.list(prefix)
     }
 }
 

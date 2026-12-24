@@ -15,12 +15,9 @@ use axum::response::Response;
 use serde_json::{Map, Value, json};
 
 use crate::protected::RequestBody;
-use crate::responses::{document_response, internal, problem_of, with_body};
+use crate::responses::{document_response, json_response, problem_of};
 use crate::route::Route;
 use crate::served::ServedFunction;
-
-/// The media type of every answer.
-const JSON: &str = "application/json";
 
 /// The largest model document, in bytes of its UTF-8 form once its JSON string is decoded:
 /// 10 MiB **[Default]** (ADM-3.1a).
@@ -100,10 +97,10 @@ pub(crate) async fn answer(
     match path.administer(received, identity, operation).await {
         Ok(AdminAnswer::Models(entries)) => {
             let models: Vec<Value> = entries.iter().map(entry_value).collect();
-            respond(StatusCode::OK, &json!({ "models": models }))
+            json_response(StatusCode::OK, &json!({ "models": models }))
         }
-        Ok(AdminAnswer::Created(entry)) => respond(StatusCode::CREATED, &entry_value(&entry)),
-        Ok(AdminAnswer::Entry(entry)) => respond(StatusCode::OK, &entry_value(&entry)),
+        Ok(AdminAnswer::Created(entry)) => json_response(StatusCode::CREATED, &entry_value(&entry)),
+        Ok(AdminAnswer::Entry(entry)) => json_response(StatusCode::OK, &entry_value(&entry)),
         Err(document) => document_response(&document),
     }
 }
@@ -156,14 +153,6 @@ fn activation_value(activation: &Activation) -> Value {
         "activated_by": activation.activated_by.menura_subject(),
         "deactivated_at": activation.deactivated_at.map(UtcTimestamp::rfc3339_microseconds),
     })
-}
-
-/// The response `code` with the JSON body `content`.
-fn respond(code: StatusCode, content: &Value) -> Response {
-    match serde_json::to_vec(content) {
-        Ok(bytes) => with_body(code, JSON, bytes),
-        Err(_) => internal(),
-    }
 }
 
 #[cfg(test)]

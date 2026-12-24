@@ -3,7 +3,7 @@
 
 use accipiter_contracts::canonical::canonical_json;
 use accipiter_ports::{
-    CacheMark, CachedResult, DataVersion, DataVersions, ResultFacts, ResultKey, UtcTimestamp,
+    CachedResult, DataVersion, DataVersions, ResultFacts, ResultKey, UtcTimestamp,
 };
 use serde_json::{Value, json};
 
@@ -14,12 +14,14 @@ pub(crate) struct Metadata {
     /// The bytes of each batch for LIM-6.2, which are not those of its Arrow IPC form.
     pub(crate) batch_bytes: Vec<u64>,
     pub(crate) versions: DataVersions,
-    pub(crate) mark: CacheMark,
+    /// The number of the last mark known when its execution began (CCH-7.4).
+    pub(crate) mark: u64,
 }
 
 impl Metadata {
-    /// The metadata of `result`, computed from `versions` by an execution that began at `mark`.
-    pub(crate) fn of(result: &CachedResult, versions: DataVersions, mark: CacheMark) -> Self {
+    /// The metadata of `result`, computed from `versions` by an execution that began when
+    /// the last mark known was `mark`.
+    pub(crate) fn of(result: &CachedResult, versions: DataVersions, mark: u64) -> Self {
         Self {
             facts: result.facts.clone(),
             batch_bytes: result.batches.iter().map(|batch| batch.bytes).collect(),
@@ -41,7 +43,7 @@ impl Metadata {
             "dialect": place.partition.dialect,
             "engine_version": place.partition.engine_version,
             "fingerprint": self.facts.fingerprint,
-            "mark": self.mark.0,
+            "mark": self.mark,
             "plan_hash": self.facts.plan_hash,
             "rows": self.facts.rows,
             "versions": versions,
@@ -73,7 +75,7 @@ impl Metadata {
             },
             batch_bytes: batch_bytes.map(Value::as_u64).collect::<Option<_>>()?,
             versions: versions.collect::<Option<_>>()?,
-            mark: CacheMark(number("mark")?),
+            mark: number("mark")?,
         })
     }
 }

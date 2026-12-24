@@ -6,12 +6,13 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use accipiter_ports::{
-    AdoptedPublication, CacheMark, CachedResult, DataVersions, GatheredBatch, MemoryHold,
-    PortFuture, ResultCache, ResultFacts, ResultGathering, ResultKey,
+    AdoptedPublication, AuditEvent, CacheAdministration, CacheMark, CacheUsage, CachedResult,
+    DataVersions, GatheredBatch, MemoryHold, PortFuture, PurgeFailure, PurgeRange, Purged,
+    ReadVersions, ResultCache, ResultFacts, ResultGathering, ResultKey,
 };
 use arrow::array::RecordBatch;
 
-use super::Pace;
+use super::{Pace, TestAudit};
 
 /// What the cache and its gatherings share.
 #[derive(Default)]
@@ -36,6 +37,8 @@ pub struct TestCache {
     /// The mark given now, and the least an execution must have begun at to be shared.
     pub mark: AtomicU64,
     pub least_mark: AtomicU64,
+    /// What the executions that a request could have shared read.
+    pub shareable: Mutex<Vec<ReadVersions>>,
     /// The time a lookup takes.
     pub pace: Pace,
 }
@@ -50,6 +53,7 @@ impl Default for TestCache {
             pinned: Mutex::default(),
             mark: AtomicU64::new(0),
             least_mark: AtomicU64::new(0),
+            shareable: Mutex::default(),
             pace: Pace::default(),
         }
     }
@@ -122,11 +126,15 @@ impl ResultCache for TestCache {
     }
 
     fn mark(&self) -> CacheMark {
-        CacheMark(self.mark.load(Ordering::SeqCst))
+        CacheMark {
+            number: self.mark.load(Ordering::SeqCst),
+            began: None,
+        }
     }
 
-    fn may_share(&self, _versions: Option<&DataVersions>, began: CacheMark) -> bool {
-        began.0 >= self.least_mark.load(Ordering::SeqCst)
+    fn may_share(&self, reads: &ReadVersions, began: CacheMark) -> bool {
+        self.shareable.lock().unwrap().push(reads.clone());
+        began.number >= self.least_mark.load(Ordering::SeqCst)
     }
 }
 
@@ -175,5 +183,43 @@ impl ResultGathering for TestGathering {
             self.kept.entries.lock().unwrap().insert(self.key, entry);
         }
         Some(result)
+    }
+}
+
+/// The administration of a cache, as the test sets it: what it was asked, with the start records
+/// that were confirmed before.
+pub struct TestCacheAdministration {
+    pub audit: Arc<TestAudit>,
+    pub usage: Mutex<Option<CacheUsage>>,
+    pub answer: Mutex<Result<Purged, PurgeFailure>>,
+    pub purges: Mutex<Vec<(PurgeRange, usize)>>,
+}
+
+impl TestCacheAdministration {
+    pub fn new(audit: Arc<TestAudit>) -> Self {
+        Self {
+            audit,
+            usage: Mutex::default(),
+            answer: Mutex::new(Err(PurgeFailure::Unavailable)),
+            purges: Mutex::default(),
+        }
+    }
+}
+
+impl CacheAdministration for TestCacheAdministration {
+    fn usage(&self) -> Option<CacheUsage> {
+        *self.usage.lock().unwrap()
+    }
+
+    fn purge<'a>(&'a self, range: &'a PurgeRange) -> PortFuture<'a, Result<Purged, PurgeFailure>> {
+        let events = self.audit.events();
+        let starts = events
+            .iter()
+            .filter(|event| matches!(event, AuditEvent::AdminStart(_)));
+        self.purges
+            .lock()
+            .unwrap()
+            .push((range.clone(), starts.count()));
+        Box::pin(std::future::ready(self.answer.lock().unwrap().clone()))
     }
 }

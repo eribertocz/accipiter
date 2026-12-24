@@ -170,7 +170,11 @@ impl PoolExecutor {
 
 impl Executor for PoolExecutor {
     fn serves(&self, dialect: &str, data_source: &str) -> bool {
-        dialect == DIALECT && self.data_sources.contains(data_source)
+        dialect == self.dialect() && self.data_sources.contains(data_source)
+    }
+
+    fn dialect(&self) -> &str {
+        DIALECT
     }
 
     fn engine_version(&self) -> &str {

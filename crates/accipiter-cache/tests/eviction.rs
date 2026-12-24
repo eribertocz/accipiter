@@ -7,8 +7,9 @@ mod cache_support;
 use std::sync::Arc;
 use std::time::Duration;
 
-use accipiter_cache::ReplicaCache;
-use accipiter_ports::{CachedResult, GatheredBatch, ResultCache, ResultGathering};
+use accipiter_cache::{CacheSizes, ReplicaCache};
+use accipiter_ports::{ByteSize, CachedResult, GatheredBatch, ResultCache, ResultGathering};
+use cache_support::replicas::{Catalog, Durable, Replica, table};
 use cache_support::{MIB, batch, cache, cache_at, clock, facts, key, publication, store, versions};
 use proptest::prelude::*;
 
@@ -40,6 +41,34 @@ fn cch_3_1_cch_5_2_a_full_cache_evicts_the_least_recently_used() {
     assert!(cache.held(&key("a")).is_some());
     put(&cache, "d", "1");
     assert_eq!(present(&cache, &["a", "b", "c", "d"]), ["a", "c", "d"]);
+}
+
+#[test]
+fn cch_5_1_the_memory_of_what_was_purged_is_used_before_any_other_entry_leaves() {
+    let sizes = CacheSizes {
+        max_entry: ByteSize::new(MIB),
+        max_memory: ByteSize::new(room_for(3)),
+    };
+    let (durable, catalog) = <(Arc<Durable>, Arc<Catalog>)>::default();
+    let replica = Replica::of(Some(sizes), &durable, &catalog, clock());
+    replica.refresh();
+    put(&replica.cache, "a", "1");
+    let stock = versions(&[("stock", "1")]);
+    for name in ["b", "c"] {
+        store(
+            &replica.cache,
+            &key(name),
+            stock.clone(),
+            &[batch(0, 1_000)],
+        )
+        .unwrap();
+    }
+    assert_eq!(replica.purge(&table("stock")).unwrap().removed_here, 2);
+    for name in ["d", "e"] {
+        put(&replica.cache, name, "1");
+    }
+    let names = ["a", "b", "c", "d", "e"];
+    assert_eq!(present(&replica.cache, &names), ["a", "d", "e"]);
 }
 
 // Covers: behavior/cache.md#19

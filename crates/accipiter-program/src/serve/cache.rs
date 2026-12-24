@@ -1,26 +1,129 @@
 //! The result cache of the replica, as `[cache]` declares it (CCH-1.7, CCH-11.1).
 
 use std::sync::Arc;
+use std::time::Duration;
 
-use accipiter_cache::{CacheKey, ReplicaCache, SharedParts};
-use accipiter_core::interfaces::{AuditTrail, ResultCache};
-use accipiter_core::{Clock, DataComponents};
-use accipiter_ports::{
-    AlarmChange, AlarmEvent, AuditEvent, CacheMonitor, PortFuture, SecurityRecord, SystemRandomness,
+use accipiter_cache::{
+    CacheKeeper, CacheKey, NoPublications, ReplicaCache, SharedParts, SharedSettings,
 };
-use accipiter_storage::places::WorkPlace;
+use accipiter_core::interfaces::AuditTrail;
+use accipiter_core::{Clock, DataComponents, QueryPath};
+use accipiter_ports::{
+    AlarmChange, AlarmEvent, AuditEvent, CacheMonitor, PortFuture, PublicationVersions, PurgeWatch,
+    SecurityRecord, SystemRandomness, WithdrawalWatch,
+};
+use accipiter_session::MergusVersions;
+use accipiter_storage::places::{Place, WorkPlace};
 use accipiter_storage::secrets::SecretReader;
 
 use super::ServeFailure;
 use super::keys::{CACHE_ENCRYPTION_KEY, ReadKeys};
+use super::publication::AdoptionSource;
+use super::readings::{Readings, WAKE_INTERVAL};
 use super::secrets::failure;
 use crate::configuration::CacheConfiguration;
 use crate::telemetry::metrics::cache_entry_corrupt;
 
+/// The cache of the replica, and what tells it of the purges and of the withdrawn publications.
+pub(super) struct KeptCache {
+    cache: Arc<ReplicaCache>,
+    keeper: Arc<CacheKeeper<&'static Place>>,
+    /// The settings of the shared tier, if there is one.
+    shared: Option<SharedSettings>,
+}
+
+impl KeptCache {
+    /// The cache of `configuration`. Without one, the same component still gathers the results
+    /// that identical requests share, and stores nothing (REC-9, CCH-1.7). The marks of the
+    /// purges are in the durable place `durable` and the withdrawn publications in the catalog of
+    /// `source`, each read every `interval`.
+    pub(super) fn new(
+        configuration: &CacheConfiguration,
+        durable: &'static Place,
+        source: Option<&AdoptionSource>,
+        interval: Duration,
+        clock: &Arc<dyn Clock>,
+    ) -> Self {
+        let sizes = configuration.memory;
+        let cache = ReplicaCache::told_every(interval, sizes, Arc::clone(clock));
+        let cache = Arc::new(cache);
+        let publications: Arc<dyn PublicationVersions> = match source {
+            Some(source) => {
+                let environment = source.environment.clone();
+                Arc::new(MergusVersions::new(source.catalog, environment))
+            }
+            None => Arc::new(NoPublications),
+        };
+        let (kept, clock) = (Arc::clone(&cache), Arc::clone(clock));
+        let keeper = CacheKeeper::new(kept, durable, publications, interval, clock);
+        Self {
+            cache,
+            keeper: Arc::new(keeper),
+            shared: configuration.shared.as_ref().map(|shared| shared.settings),
+        }
+    }
+
+    /// What the adoption tells of each read of the pointer.
+    pub(super) fn watch(&self) -> Arc<dyn WithdrawalWatch> {
+        Arc::clone(&self.keeper) as _
+    }
+
+    /// The readings of the marks of the purges, one every `interval` of `clock`.
+    pub(super) fn purges(&self, interval: Duration, clock: &Arc<dyn Clock>) -> PurgeReadings {
+        PurgeReadings {
+            purges: Arc::clone(&self.keeper) as _,
+            reads: Readings::every(interval, Arc::clone(clock)),
+        }
+    }
+
+    /// `path` with this cache and its administration. The shared tier works with `parts`, and
+    /// keeps its size in the background of the current runtime (CCH-5.4).
+    pub(super) fn serve(self, path: QueryPath, parts: CacheParts) -> QueryPath {
+        if let (Some(settings), Some(parts)) = (self.shared, parts.shared()) {
+            let tier = self.keeper.share(settings, parts);
+            tokio::spawn(Arc::clone(tier).keep_size());
+        }
+        path.with_cache(self.cache)
+            .with_cache_administration(self.keeper)
+    }
+}
+
+/// The readings of the marks of the purges, apart from those of the Mergus catalog, which may not
+/// answer (CCH-7.4b).
+pub(super) struct PurgeReadings {
+    purges: Arc<dyn PurgeWatch>,
+    reads: Readings,
+}
+
+impl PurgeReadings {
+    /// Reads the new marks when the interval has passed since the last read, or when they were
+    /// never read.
+    pub(super) async fn read_when_due(&self) {
+        if self.reads.begin_if_due() {
+            self.purges.read_purges().await;
+        }
+    }
+
+    /// Reads the marks from now on, in a task of its own until the runtime stops: the cache is not
+    /// used before the first read ends. In between it gives back the memory of the entries that
+    /// left the cache.
+    pub(super) fn watch(self) {
+        drop(tokio::spawn(async move {
+            loop {
+                self.read_when_due().await;
+                while self.purges.tidy() {
+                    tokio::task::yield_now().await;
+                }
+                tokio::time::sleep(WAKE_INTERVAL).await;
+            }
+        }));
+    }
+}
+
 /// The type of the alarm of an entry that does not verify (ADM-6.3).
 const ENTRY_CORRUPT: &str = "cache_entry_corrupt";
 
-/// What the cache of a replica is built over.
+/// What the shared tier of the cache of a replica works with.
 pub(super) struct CacheParts {
     /// The key of the shared tier, if there is one.
     key: Option<CacheKey>,
@@ -77,35 +180,18 @@ impl CacheParts {
             audit: Arc::clone(&components.audit),
         }
     }
-}
 
-/// The cache of `configuration` over `parts`, whose shared tier keeps its size in the background
-/// of the current runtime (CCH-5.4). Without one, the same component still gathers the results
-/// that identical requests share, and stores nothing (REC-9, CCH-1.7).
-pub(super) fn replica_cache(
-    configuration: &CacheConfiguration,
-    parts: CacheParts,
-) -> Arc<dyn ResultCache> {
-    let clock = parts.clock;
-    let Some(sizes) = configuration.memory else {
-        return Arc::new(ReplicaCache::off(clock));
-    };
-    let (Some(shared), Some(key)) = (&configuration.shared, parts.key) else {
-        return Arc::new(ReplicaCache::new(sizes, clock));
-    };
-    let parts = SharedParts {
-        store: Arc::new(parts.work),
-        key,
-        clock,
-        randomness: Arc::new(SystemRandomness::new()),
-        monitor: Arc::new(CorruptEntries { audit: parts.audit }),
-        engine_versions: parts.engine_versions,
-    };
-    let cache = ReplicaCache::with_shared(sizes, shared.settings, parts);
-    if let Some(tier) = cache.shared() {
-        tokio::spawn(Arc::clone(tier).keep_size());
+    /// The parts as the tier takes them; `None` without a key.
+    fn shared(self) -> Option<SharedParts> {
+        Some(SharedParts {
+            store: Arc::new(self.work),
+            key: self.key?,
+            clock: self.clock,
+            randomness: Arc::new(SystemRandomness::new()),
+            monitor: Arc::new(CorruptEntries { audit: self.audit }),
+            engine_versions: self.engine_versions,
+        })
     }
-    Arc::new(cache)
 }
 
 /// The key of the shared tier, if there is one, once it is an encryption key unlike every other

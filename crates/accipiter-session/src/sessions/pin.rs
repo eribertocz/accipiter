@@ -20,7 +20,8 @@ impl<D: ObjectStore, W: WorkStore> SessionService<D, W> {
     ///
     /// The ticket is checked in the order of SES-2.4, with its exact cause (SES-2.6); then a
     /// `reference_time` or `time_zone` of the request that differs from the ticket's, byte for
-    /// byte, answers `ACC_REC_SESSION_CONFLICT` (REC-5.1); then the triggers of
+    /// byte, answers `ACC_REC_SESSION_CONFLICT` (REC-5.1); then a withdrawn publication answers
+    /// `ACC_SES_PUBLICATION_WITHDRAWN` (SES-6.8); then the triggers of
     /// `ACC_SES_PINNED_STATE_GONE` of stage 4, in their order (SES-7.4): the model version is not
     /// in the registry, the `manifest_id` has no entry in the list of adoptions, the manifest or
     /// a catalog document it names does not exist, and `readable_until` has passed. A store
@@ -45,7 +46,8 @@ impl<D: ObjectStore, W: WorkStore> SessionService<D, W> {
     }
 
     /// What the valid ticket of `claims` pinned, for a query that asks `requested`: the conflict
-    /// of REC-5.1, then the triggers of SES-7.4 of stage 4. A refusal carries the session.
+    /// of REC-5.1, the withdrawal of SES-6.8, then the triggers of SES-7.4 of stage 4. A refusal
+    /// carries the session.
     async fn pinned(
         &self,
         claims: TicketClaims,
@@ -55,6 +57,8 @@ impl<D: ObjectStore, W: WorkStore> SessionService<D, W> {
         if conflicts(&claims, requested) {
             return Err(refused(SessionRefusal::of(ErrorCode::RecSessionConflict)));
         }
+        let pinned = ManifestId::new(&claims.manifest);
+        self.refuse_withdrawn(pinned.as_ref()).map_err(refused)?;
         let gone = SessionRefusal::of(ErrorCode::SesPinnedStateGone);
         let model = self.pinned_model(&claims).await.map_err(refused)?;
         let model = model.ok_or_else(|| refused(gone))?;

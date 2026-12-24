@@ -16,7 +16,7 @@ use serde_json::{Map, Value};
 use super::{
     AlarmEvent, AskedFilter, DiscoverEnd, IssuerChange, ReadAction, SealedContent, SecurityRecord,
 };
-use crate::{Identity, UserType};
+use crate::{Identity, PurgeRange, UserType, Withdrawal};
 use accipiter_contracts::common::{Door, Lane};
 use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_contracts::{RequestId, Uuid};
@@ -70,6 +70,10 @@ pub enum AuditEvent {
         /// `asked.periods`: the UTC days removed, `YYYY-MM-DD`, ascending.
         periods: Vec<String>,
     },
+    /// The `system` record of a withdrawal this replica took note of (CCH-6.4):
+    /// `asked.action = "cache_publication_withdrawn"`, `asked.manifest_id` and
+    /// `outcome.entries_removed`.
+    PublicationWithdrawn(Withdrawal),
     /// The `system` record of a change of the trusted issuers (AUD-3.6):
     /// `asked.action = "issuers_changed"` and `asked.changes`, sorted by issuer `id`.
     IssuersChanged {
@@ -327,6 +331,17 @@ pub struct AdminAction {
     /// Its target: the value of the path parameter of the route, absent for a route without
     /// one (AUD-3.5).
     pub target: Option<String>,
+    /// For a purge of the cache, what it covers and its mark (CCH-7.2).
+    pub purge: Option<RecordedPurge>,
+}
+
+/// What the records of a purge of the cache state (CCH-7.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordedPurge {
+    /// The range asked, in `asked`.
+    pub range: PurgeRange,
+    /// The number of the mark, in the `outcome` of the end record of a purge that was made.
+    pub mark: Option<u64>,
 }
 
 /// A `system` event other than the start-up (AUD-2.1, AUD-3.5).
@@ -338,8 +353,6 @@ pub enum SystemAction {
     PublicationAdopted,
     /// `publication_rejected`.
     PublicationRejected,
-    /// `publication_withdrawn`.
-    PublicationWithdrawn,
     /// `model_activated`.
     ModelActivated,
     /// `model_withdrawn`.

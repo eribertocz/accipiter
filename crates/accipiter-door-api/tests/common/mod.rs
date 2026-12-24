@@ -7,6 +7,7 @@
     reason = "each test file uses only part of the shared helpers"
 )]
 
+pub mod cache;
 mod catalog;
 mod data;
 mod discover;
@@ -320,7 +321,9 @@ impl Harness {
         let tls = matches!(mode, Mode::Direct);
         let (path, clock, events) = request_path_with(development);
         let (components, data) = Data::new(clock.clone());
-        let path = Arc::new(QueryPath::new(path, components));
+        let cache = data.cache.clone();
+        let path = QueryPath::new(path, components).with_cache_administration(cache);
+        let path = Arc::new(path);
         let listen = "127.0.0.1:0".parse().unwrap();
         let switch = DoorSwitch::On(settings_for(mode, listen, resource, resource_name));
         let (sender, receiver) = mpsc::channel();

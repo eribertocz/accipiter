@@ -1,5 +1,6 @@
-//! The entries that did not verify and are still in the store, because it did not remove them
-//! (CCH-4.3): each was told once, and is a miss that nobody reads again.
+//! The entries that did not verify, or that a purge or a withdrawal covers, and are still in the
+//! store because it did not remove them (CCH-4.3, CCH-7.4): each is a miss that nobody reads nor
+//! tells again.
 
 use std::collections::VecDeque;
 use std::sync::{Mutex, MutexGuard, PoisonError};

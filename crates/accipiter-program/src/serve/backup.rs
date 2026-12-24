@@ -12,6 +12,7 @@
 use std::path::{Path, PathBuf};
 
 use accipiter_audit::{SealKey, SealKeySet, durable_form, seals_form, verify_places};
+use accipiter_cache::mark_form;
 use accipiter_core::{AuditRange, Verification};
 use accipiter_ports::{ObjectForm, ObjectKey, ObjectStore, UtcTimestamp};
 use accipiter_receipt::receipt_key_form;
@@ -102,4 +103,5 @@ fn durable_object_form(key: &ObjectKey, bytes: &[u8]) -> ObjectForm {
         .or_else(|| session_form(key, bytes))
         .or_else(|| model_form(key, bytes))
         .or_else(|| issuers_form(key, bytes))
+        .or_else(|| mark_form(key, bytes))
 }

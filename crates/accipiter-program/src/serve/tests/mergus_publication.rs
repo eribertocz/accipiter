@@ -245,20 +245,20 @@ impl Shop {
     fn open_at(name: &str, after: i128) -> Option<Self> {
         let worker = worker_binary()?;
         let Installed {
-            configuration,
+            mut configuration,
             directory,
             gold,
             environment,
             publication,
         } = Installed::new(name);
+        configuration.mergus.poll_interval = Duration::from_secs(3600);
         let clock = ReplicaClock::of(Arc::new(StartedAt {
             start: publication.readable_until.unix_nanoseconds() + after,
             system: SystemClock::new(),
         }));
         let adoption = AdoptionSource {
-            catalog: Catalog::Directory(gold.catalog()),
+            catalog: Box::leak(Box::new(Catalog::Directory(gold.catalog()))),
             environment,
-            interval: Duration::from_secs(3600),
         };
         let publications = Arc::new(Publications::new());
         let replica =

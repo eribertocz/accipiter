@@ -30,6 +30,7 @@ fn action(received: &AdminReceived, with_identity: bool) -> AdminAction {
         identity: with_identity.then(|| RecordedIdentity::from(&administrator())),
         action: received.action.to_owned(),
         target: received.target.clone(),
+        purge: None,
     }
 }
 

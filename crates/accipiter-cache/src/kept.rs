@@ -3,7 +3,9 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use accipiter_ports::{AdoptedPublication, DataVersion, DataVersions, ManifestId, UtcTimestamp};
+use accipiter_ports::{
+    AdoptedPublication, DataVersion, DataVersions, ManifestId, PublishedTable, UtcTimestamp,
+};
 
 /// A publication while a request may pin it.
 #[derive(Debug)]
@@ -30,12 +32,10 @@ impl KeptVersions {
         let Some(manifest) = publication.manifest() else {
             return false;
         };
-        let versions = manifest.tables.iter().filter_map(|table| {
-            Some(DataVersion {
-                table: table.name.clone(),
-                token: table.version()?.to_owned(),
-            })
-        });
+        let versions = manifest
+            .tables
+            .iter()
+            .filter_map(PublishedTable::data_version);
         let kept = Kept {
             adopted_at: publication.adopted_at(),
             readable_until: manifest.readable_until,

@@ -36,6 +36,19 @@ impl<D: ObjectStore, W: WorkStore> SessionService<D, W> {
             .map_err(ticket_refusal)
     }
 
+    /// As [`Self::presented`], for what needs the publication of the ticket: a withdrawn one is
+    /// refused (SES-6.8).
+    async fn usable(
+        &self,
+        owner: &Identity,
+        ticket: &SessionTicket,
+    ) -> Result<ValidTicket, SessionRefusal> {
+        let presented = self.presented(owner, ticket).await?;
+        let pinned = ManifestId::new(&presented.claims.manifest);
+        self.refuse_withdrawn(pinned.as_ref())?;
+        Ok(presented)
+    }
+
     /// The publication `claims` pinned, read again from the list of adoptions.
     ///
     /// # Errors
@@ -67,7 +80,7 @@ impl<D: ObjectStore, W: WorkStore> SessionService<D, W> {
         owner: &Identity,
         ticket: &SessionTicket,
     ) -> Result<SessionAnswer, SessionRefusal> {
-        let presented = self.presented(owner, ticket).await?;
+        let presented = self.usable(owner, ticket).await?;
         let PinnedState::Readable(listed) = self.pinned_publication(&presented.claims).await?
         else {
             return Err(SessionRefusal::of(ErrorCode::SesPinnedStateGone));
@@ -90,7 +103,7 @@ impl<D: ObjectStore, W: WorkStore> SessionService<D, W> {
         owner: &Identity,
         ticket: &SessionTicket,
     ) -> Result<SessionAnswer, SessionRefusal> {
-        let presented = self.presented(owner, ticket).await?;
+        let presented = self.usable(owner, ticket).await?;
         let claims = &presented.claims;
         let changed = self.changes_now(claims).await?;
         let usable = !presented.expired && self.still_readable(claims).await?;
@@ -218,6 +231,7 @@ impl<D: ObjectStore, W: WorkStore> SessionService<D, W> {
             .validate(ticket, &owner.issuer_id, &owner.subject)
             .await
             .map_err(ticket_refusal)?;
+        self.refuse_withdrawn(ManifestId::new(&claims.manifest).as_ref())?;
         Ok(SessionAnswer {
             reply: SessionReply::SummaryAccepted,
             record: record(&claims, None),

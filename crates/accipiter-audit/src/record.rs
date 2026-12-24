@@ -16,6 +16,7 @@ use accipiter_ports::{
     UserType,
 };
 
+mod cache;
 mod function;
 mod issuers;
 
@@ -78,10 +79,13 @@ pub(crate) fn body(event: &AuditEvent) -> Result<Map<String, Value>, AuditError>
         AuditEvent::AdminStart(action) => admin(action, Phase::Start),
         AuditEvent::AdminEnd { action, status } => {
             let mut body = admin(action, Phase::End)?;
-            body.insert("outcome".to_owned(), outcome(status, None));
+            let mut outcome = outcome(status, None);
+            cache::add_mark(&mut outcome, action);
+            body.insert("outcome".to_owned(), outcome);
             Ok(body)
         }
         AuditEvent::System(event) => system(event),
+        AuditEvent::PublicationWithdrawn(withdrawal) => cache::withdrawn(withdrawal),
         AuditEvent::AuditRead(read) => audit_read(read),
         AuditEvent::Alarm(event) => alarm(event.alarm_type, event.change == AlarmChange::Opened),
         AuditEvent::AuditExpired { periods } => {
@@ -316,6 +320,9 @@ fn admin(action: &AdminAction, phase: Phase) -> Result<Map<String, Value>, Audit
     if let Some(target) = &action.target {
         asked.insert("target".to_owned(), json!(target));
     }
+    if let Some(purge) = &action.purge {
+        cache::add_range(&mut asked, &purge.range);
+    }
     body.insert("asked".to_owned(), Value::Object(asked));
     Ok(body)
 }
@@ -325,7 +332,6 @@ fn system(event: &SystemEvent) -> Result<Map<String, Value>, AuditError> {
         SystemAction::Shutdown => "shutdown",
         SystemAction::PublicationAdopted => "publication_adopted",
         SystemAction::PublicationRejected => "publication_rejected",
-        SystemAction::PublicationWithdrawn => "publication_withdrawn",
         SystemAction::ModelActivated => "model_activated",
         SystemAction::ModelWithdrawn => "model_withdrawn",
         SystemAction::WorkerLost => "worker_lost",

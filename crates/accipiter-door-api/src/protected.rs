@@ -158,6 +158,9 @@ async fn serve(
         (Some(function), Caller::Discover(query, received)) => {
             discover(request, identity, function, query, received).await
         }
+        (Some(function), Caller::Admin(query, received)) if function.is_cache() => {
+            crate::admin_cache::answer(query, received, identity, function, request.body).await
+        }
         (Some(function), Caller::Admin(query, received)) => {
             crate::admin_models::answer(query, received, identity, function, request.body).await
         }
