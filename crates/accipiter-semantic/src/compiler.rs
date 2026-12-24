@@ -14,8 +14,9 @@ use std::sync::Arc;
 pub(crate) use documents::security_context;
 
 use accipiter_ports::{
-    AskedFilter, CompileDiagnostic, CompileFailure, CompileRequest, CompiledPlan, Compiler,
-    CompilerDocument, Explainer, PlanDetail, PlanDocument, PortFuture,
+    ActiveModel, AdoptedPublication, AskedFilter, CompileDiagnostic, CompileFailure,
+    CompileRequest, CompiledPlan, Compiler, CompilerDocument, Explainer, FieldPrivacy, PlanDetail,
+    PlanDocument, PortFuture,
 };
 use menura_core::{
     CompileErrorDocument, CompileOptions, CompileResult, CompiledPlanDocument, Diagnostic, Handle,
@@ -65,6 +66,19 @@ impl SemanticCompiler {
             query: documents::query(request)?,
             context: documents::security_context(request.identity)?,
         })
+    }
+}
+
+/// Over the same table of marks.
+impl FieldPrivacy for SemanticCompiler {
+    fn known_not_personal<'a>(
+        &'a self,
+        model: &'a ActiveModel,
+        publication: &'a AdoptedPublication,
+        references: &'a [String],
+    ) -> PortFuture<'a, Vec<bool>> {
+        self.marks
+            .known_not_personal(model, publication, references)
     }
 }
 

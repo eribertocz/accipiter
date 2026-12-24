@@ -13,10 +13,13 @@ mod discover;
 mod doubles;
 mod history;
 mod kept;
+mod limits;
 mod pacing;
 mod reading;
 mod registry;
 mod sessions;
+mod usage;
+pub mod value_search;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, Ipv4Addr};
@@ -43,19 +46,21 @@ use std::sync::Mutex;
 use tokio::runtime::Runtime;
 
 pub use catalog::description;
-pub use discover::{EXPLANATION, TestDiscover, VALUES_MAX};
+pub use discover::{EXPLANATION, MATCHES_MAX, TestDiscover, VALUES_MAX};
 pub use doubles::{
-    Behavior, KEY_SET, PLAN_DOCUMENT, TestAudit, TestCompiler, TestExecutor, TestKept, TestLimits,
-    TestModels, TestReceipts, TestStatuses, TestValidator,
+    Behavior, KEY_SET, PLAN_DOCUMENT, TestAudit, TestCompiler, TestExecutor, TestKept, TestModels,
+    TestReceipts, TestStatuses, TestValidator,
 };
 pub use history::{Regenerated, TestAdoptions, TestHistory, TestVersions};
 pub use kept::{CHAIN, Kept, listed_pinned, pinned_model};
+pub use limits::TestLimits;
 pub use pacing::{Pace, TestProbe};
 pub use reading::{Asked, TestReader};
 pub use registry::{RegistryCall, TestRegistry, entry, registered_version};
 pub use sessions::{
     PINNED_REFERENCE_TIME, PINNED_TIME_ZONE, PRESENTED_ID, PinCall, SESSION_ID, TestSessions,
 };
+pub use usage::TestUsage;
 
 /// 2027-01-15T08:00:00Z.
 pub const RECEIVED_AT: i128 = 1_800_000_000_000_000_000;
@@ -119,6 +124,7 @@ pub struct Harness {
     pub publication: Arc<TestPublication>,
     pub regeneration: Regenerated,
     pub probes: Vec<Arc<TestProbe>>,
+    pub usage: Arc<TestUsage>,
     pub runtime: Runtime,
 }
 
@@ -177,6 +183,21 @@ fn doubles(
     )
 }
 
+/// The test clock, and the test implementations that only keep what they are told.
+fn observers() -> (
+    Arc<TestClock>,
+    Arc<TestAudit>,
+    Arc<TestLimits>,
+    Arc<TestUsage>,
+) {
+    (
+        Arc::new(TestClock::new(received_at())),
+        Arc::new(TestAudit::default()),
+        Arc::new(TestLimits::default()),
+        Arc::new(TestUsage::default()),
+    )
+}
+
 /// The test implementations that hold no reference to the others.
 fn parts() -> (
     Arc<TestCompiler>,
@@ -190,6 +211,12 @@ fn parts() -> (
         Arc::new(TestKept::default()),
         Arc::new(TestSessions::default()),
     )
+}
+
+/// The test implementations that hold several interfaces each, and the probes of readiness.
+fn groups() -> (Regenerated, Arc<TestDiscover>, Vec<Arc<TestProbe>>) {
+    let probes = (0..4).map(|_| Arc::new(TestProbe::default())).collect();
+    (Regenerated::default(), Arc::default(), probes)
 }
 
 impl Harness {
@@ -209,12 +236,10 @@ impl Harness {
     }
 
     fn wired(publication: Arc<TestPublication>, statuses: Arc<TestStatuses>) -> Self {
-        let clock = Arc::new(TestClock::new(received_at()));
-        let (audit, limits) = <(Arc<TestAudit>, Arc<TestLimits>)>::default();
+        let (clock, audit, limits, usage) = observers();
         let (models, registry, executor, reader) = doubles(&audit);
         let (compiler, receipts, kept, sessions) = parts();
-        let (regeneration, discover) = <(Regenerated, Arc<TestDiscover>)>::default();
-        let probes: Vec<Arc<TestProbe>> = (0..4).map(|_| Arc::new(TestProbe::default())).collect();
+        let (regeneration, discover, probes) = groups();
         let components = DataComponents {
             clock: clock.clone(),
             limits: limits.clone(),
@@ -234,6 +259,7 @@ impl Harness {
             audit_retention_days: std::num::NonZeroU32::new(1825).unwrap(),
             discover: discover.components(),
             readiness: probes.iter().map(|probe| probe.clone() as _).collect(),
+            usage: usage.clone(),
         };
         let path = QueryPath::new(Arc::new(first_stages(clock.clone())), components);
         Self {
@@ -254,6 +280,7 @@ impl Harness {
             publication,
             regeneration,
             probes,
+            usage,
             runtime: runtime(),
         }
         .paced()

@@ -1,14 +1,14 @@
-//! DIS-1.3, DIS-3.1 to DIS-3.3, DIS-10.1a: one element, and what can be combined.
+//! DIS-1.3, DIS-2.4, DIS-3.1 to DIS-3.3, DIS-10.1a: one element, and what can be combined.
 
 #![cfg(test)]
 
 mod common;
 
 use accipiter_contracts::discover::Element;
-use accipiter_ports::CatalogRefusal;
+use accipiter_ports::{CatalogRefusal, CatalogView};
 use common::{
-    ai_context, combinable_body, dataset, description, element_body, field, made, metric,
-    translated, whole, with,
+    ai_context, combinable_body, dataset, description, element_body, field, made, metric, page,
+    request, translated, whole, with,
 };
 use serde_json::{Value, json};
 
@@ -51,6 +51,37 @@ fn dis_3_1_an_element_is_as_the_catalog_writes_it() {
             assert_eq!(answer.model, whole.model);
         }
     }
+}
+
+/// The list says what there is, and each element it names, asked for alone, is the one of the
+/// complete catalog: the parts give the same as the whole.
+#[test]
+fn dis_2_4_the_list_and_each_of_its_elements_are_the_complete_catalog() {
+    let datasets = [
+        dataset("ORDERS", &[field("ORDERS.ID"), field("ORDERS.DAY")]),
+        dataset("ZONES", &[field("ZONES.NAME")]),
+    ];
+    let metrics = [metric("ENERGY", &["ORDERS"]), metric("LOAD", &[])];
+    let catalog = made(&description(&datasets, &metrics, &[]));
+    let list = page(&*catalog, "", &request(CatalogView::List, 9, None));
+    let list = serde_json::to_value(&list).unwrap();
+    let part = |kind: &str, entry: &Value| {
+        let body = element_body(kind, entry["reference"].as_str().unwrap());
+        serde_json::to_value(catalog.element(None, &body).unwrap().element).unwrap()
+    };
+    let parts = |kind: &str, entries: &Value| -> Vec<Value> {
+        let entries = entries.as_array().unwrap().iter();
+        entries.map(|entry| part(kind, entry)).collect()
+    };
+    let complete = serde_json::to_value(whole(&*catalog, "")).unwrap();
+    assert_eq!(
+        json!(parts("dataset", &list["datasets"])),
+        complete["datasets"]
+    );
+    assert_eq!(
+        json!(parts("metric", &list["metrics"])),
+        complete["metrics"]
+    );
 }
 
 // Covers: behavior/discover/catalog.md#4

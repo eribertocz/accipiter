@@ -5,8 +5,9 @@
 //! doubled, which the compiler turns into a bound parameter. Their filter goes unread, as one
 //! more entry of `filters` (PRI-5). The names of the field come from its entry of the catalog.
 
+use accipiter_contracts::documents::catalog::{DatasetField, Described};
 use accipiter_contracts::documents::request::RequestForm;
-use accipiter_ports::{ValuesAsked, ValuesQuestions, ValuesRefusal};
+use accipiter_ports::{FieldValueList, ValuesAsked, ValuesQuestions, ValuesRefusal};
 use serde_json::{Value, json};
 
 use crate::description::Description;
@@ -36,26 +37,27 @@ impl ValuesQuestions for FieldQuestions {
             .map(|text| contains(&reference, text))
             .chain(asked.filter.clone())
             .collect();
-        let mut extension = json!({
-            "namespace": "menura",
-            "version": 1,
-            "order_by": [{ "output": field.name, "direction": "asc", "nulls": "last" }],
-            "limit": asked.limit,
-        });
-        if !narrowings.is_empty()
-            && let Value::Object(members) = &mut extension
-        {
-            members.insert("filters".to_owned(), json!(narrowings));
-        }
-        let question = json!({
-            "dimensions": [reference],
-            "nonportable_extensions": [{ "vendor_name": "COMMON", "data": extension }],
-        });
-        match question {
-            Value::Object(question) => Ok(RequestForm::Query(question)),
-            _ => Err(ValuesRefusal::Unreadable),
-        }
+        field.question(asked.limit, &narrowings)
     }
+}
+
+/// The list of at most `limit` values of `field`, a field of the dataset `dataset`, for the
+/// search by value (DIS-9.4). `None` when its reference is not the one of a field of `dataset`,
+/// which a description never holds.
+pub(crate) fn value_list(
+    dataset: &Described,
+    field: &DatasetField,
+    limit: u32,
+) -> Option<FieldValueList> {
+    let dataset = dataset.reference.as_str();
+    let field = Field::of(dataset, field)?;
+    if !field.is_text {
+        return Some(FieldValueList::OtherType);
+    }
+    Some(FieldValueList::Text {
+        dataset: dataset.to_owned(),
+        question: field.question(limit, &[]).ok()?,
+    })
 }
 
 /// A field of the catalog of the user.
@@ -68,6 +70,30 @@ struct Field<'a> {
 }
 
 impl<'a> Field<'a> {
+    /// The question whose rows are at most `limit` values of the field, in their order, narrowed
+    /// by the conditions `narrowings`.
+    fn question(&self, limit: u32, narrowings: &[String]) -> Result<RequestForm, ValuesRefusal> {
+        let mut extension = json!({
+            "namespace": "menura",
+            "version": 1,
+            "order_by": [{ "output": self.name, "direction": "asc", "nulls": "last" }],
+            "limit": limit,
+        });
+        if !narrowings.is_empty()
+            && let Value::Object(members) = &mut extension
+        {
+            members.insert("filters".to_owned(), json!(narrowings));
+        }
+        let question = json!({
+            "dimensions": [self.delimited()],
+            "nonportable_extensions": [{ "vendor_name": "COMMON", "data": extension }],
+        });
+        match question {
+            Value::Object(question) => Ok(RequestForm::Query(question)),
+            _ => Err(ValuesRefusal::Unreadable),
+        }
+    }
+
     /// The field whose reference is `reference`, byte for byte. Its own name is what follows the
     /// name of its dataset, never what follows a dot: a name may hold one.
     fn find(description: &'a Description, reference: &str) -> Result<Self, ValuesRefusal> {
@@ -80,15 +106,19 @@ impl<'a> Field<'a> {
             })
             .find(|(_, field)| field.described.reference.as_str() == reference)
             .ok_or(ValuesRefusal::NotFound)?;
+        Self::of(dataset.as_str(), field).ok_or(ValuesRefusal::Unreadable)
+    }
+
+    /// `field`, a field of `dataset`.
+    fn of(dataset: &'a str, field: &'a DatasetField) -> Option<Self> {
         let name = field
             .described
             .reference
             .as_str()
-            .strip_prefix(dataset.as_str())
-            .and_then(|rest| rest.strip_prefix('.'))
-            .ok_or(ValuesRefusal::Unreadable)?;
-        Ok(Self {
-            dataset: dataset.as_str(),
+            .strip_prefix(dataset)
+            .and_then(|rest| rest.strip_prefix('.'))?;
+        Some(Self {
+            dataset,
             name,
             is_text: field.logical_type.kind.as_str() == TEXT,
         })

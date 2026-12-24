@@ -7,12 +7,13 @@ use std::num::NonZeroU64;
 use std::sync::{Arc, Mutex};
 
 use accipiter_contracts::common::Door;
+use accipiter_contracts::discover::DiscoverRejection;
 use accipiter_contracts::documents::request::RequestForm;
 use accipiter_core::interfaces::{
     ActiveModel, CatalogDocuments, CompileFailure, CompileRequest, CompilerDocument,
     DatasetFreshness, DatasetFreshnesses, DatasetSources, DiscoverSettings, Explainer,
-    FreshnessStatus, Installation, ModelSources, PortFuture, PublicationManifest, ValuesAsked,
-    ValuesQuestions, ValuesRefusal,
+    FreshnessStatus, Installation, ModelSources, PortFuture, PublicationManifest, SearchedFields,
+    SearchedValue, ValueSearchScope, ValueSearches, ValuesAsked, ValuesQuestions, ValuesRefusal,
 };
 use accipiter_core::{DiscoverComponents, UtcTimestamp};
 use serde_json::json;
@@ -40,6 +41,7 @@ impl TestDiscover {
             describer: self.catalogs.clone(),
             catalogs: self.catalogs.clone(),
             sources: self.clone(),
+            value_searches: self.clone(),
             values: self.clone(),
             freshness: self.clone(),
             explainer: self.clone(),
@@ -122,5 +124,39 @@ impl Explainer for TestDiscover {
             .push(request.question.clone());
         let explanation = CompilerDocument::new(EXPLANATION.as_bytes().to_vec());
         Box::pin(ready(Ok(explanation)))
+    }
+}
+
+/// Refuses the text `-`, as one without words, and one of more than 200 bytes, as too long.
+pub fn check_text(text: &str) -> Result<(), DiscoverRejection> {
+    match text {
+        "-" => Err(DiscoverRejection::on("text")),
+        long if long.len() > 200 => Err(DiscoverRejection::SearchTooLong),
+        _ => Ok(()),
+    }
+}
+
+/// Covers no field, and accepts the texts of [`check_text`].
+impl ValueSearches for TestDiscover {
+    fn text(&self, text: &str) -> Result<Arc<dyn SearchedValue>, DiscoverRejection> {
+        check_text(text)?;
+        Ok(Arc::new(Nothing))
+    }
+
+    fn fields<'a>(&'a self, _scope: &'a ValueSearchScope<'a>) -> PortFuture<'a, SearchedFields> {
+        Box::pin(ready(SearchedFields::default()))
+    }
+
+    fn admits(&self, _scope: &ValueSearchScope<'_>, _reference: &str, _values: usize) -> bool {
+        true
+    }
+}
+
+/// A text no value contains.
+struct Nothing;
+
+impl SearchedValue for Nothing {
+    fn matches(&self, _value: &str) -> bool {
+        false
     }
 }

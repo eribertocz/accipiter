@@ -2,6 +2,8 @@
 //! interfaces of what the component of the catalog computes for the core: the question of
 //! "values of a field" (DIS-5) and the freshness of the datasets (DIS-6).
 
+mod declared;
+
 use std::fmt;
 use std::num::NonZeroU64;
 use std::sync::Arc;
@@ -9,6 +11,8 @@ use std::sync::Arc;
 use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::request::RequestForm;
 use serde_json::{Map, Value};
+
+pub use declared::{DeclaredFields, InvalidFields};
 
 use crate::{ActiveModel, CatalogDocuments, PortFuture, PublicationManifest, UtcTimestamp};
 
@@ -23,11 +27,11 @@ pub struct DiscoverSettings {
     pub values_max: u32,
     /// `value_search_max_distinct`: the most distinct values a field searched by value has.
     pub value_search_max_distinct: u32,
-    /// `value_search_max_matches`: the most values a search by value gives for each field.
+    /// `value_search_max_matches`: the most values an answer of the search by value
+    /// holds (DIS-9.5).
     pub value_search_max_matches: u32,
-    /// `value_search_fields`: the references of the fields searched by value, each once, as the
-    /// catalog writes them.
-    pub value_search_fields: Vec<String>,
+    /// `value_search_fields`: the fields searched by value (DIS-9.1).
+    pub value_search_fields: DeclaredFields,
 }
 
 impl Default for DiscoverSettings {
@@ -39,7 +43,7 @@ impl Default for DiscoverSettings {
             values_max: 1_000,
             value_search_max_distinct: 10_000,
             value_search_max_matches: 20,
-            value_search_fields: Vec::new(),
+            value_search_fields: DeclaredFields::default(),
         }
     }
 }

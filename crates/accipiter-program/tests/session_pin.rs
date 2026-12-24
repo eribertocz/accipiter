@@ -16,7 +16,6 @@
 //! worker binary, the test prints one skip line, or fails when `CI` is set.
 
 #![cfg(test)]
-
 mod discover_support;
 mod session_pin_support;
 
@@ -24,6 +23,7 @@ mod session_pin_support;
 mod lake;
 #[path = "session_pin_support/summary.rs"]
 mod summary;
+mod unwatched_support;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -44,8 +44,8 @@ use accipiter_executor_duckdb::{
     LaneResources, PoolDeclaration, PoolExecutor, Recycling, WorkerPool,
 };
 use accipiter_ports::{
-    Administrator, Clock, IssuerId, ManifestId, ModelRegistry, ModelVersions, ObjectKey,
-    ReadOnlyStore, StoreError, Subject, SystemClock, SystemRandomness,
+    Administrator, Clock, DiscoverSettings, IssuerId, ManifestId, ModelRegistry, ModelVersions,
+    ObjectKey, ReadOnlyStore, StoreError, Subject, SystemClock, SystemRandomness,
 };
 use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner};
 use accipiter_semantic::{DurableModelRegistry, SecondApprover};
@@ -357,11 +357,8 @@ fn query_path(
     )
     .unwrap();
     block_on(audit.start()).unwrap();
-    let signer = ReceiptSigner::new(
-        ReceiptKey::from_pkcs8(&RECEIPT_KEY).unwrap(),
-        places.durable(),
-        SystemClock::new(),
-    );
+    let key = ReceiptKey::from_pkcs8(&RECEIPT_KEY).unwrap();
+    let signer = ReceiptSigner::new(key, places.durable(), SystemClock::new());
     let identity_stage = RequestPath::new(Components {
         clock: Arc::new(SystemClock::new()),
         randomness: Arc::new(SystemRandomness::new()),
@@ -370,7 +367,8 @@ fn query_path(
         development: None,
     });
     let owner = OwnerDigestKey::new(&[0x4f; 32]);
-    let (compiler, discover) = discover_support::over_models(Arc::clone(&registry) as _);
+    let (compiler, discover) =
+        unwatched_support::over_models(Arc::clone(&registry) as _, DiscoverSettings::default());
     QueryPath::new(
         Arc::new(identity_stage),
         DataComponents {
@@ -392,6 +390,7 @@ fn query_path(
             business_time_zone: "UTC".to_owned(),
             audit_retention_days: NonZeroU32::new(1825).unwrap(),
             readiness: Vec::new(),
+            usage: Arc::new(session_pin_support::NoUsage),
         },
     )
 }

@@ -4,11 +4,12 @@
 //! over the declared places (OPS-1.1, OPS-2, API-4.2, API-6). The audit log and the model
 //! registry come first, so that the first adoption validates the active model and records its
 //! failure (SES-6.2, SES-6.4); the changes of the issuers are recorded right after the start-up
-//! record of the audit log (AUD-3.6). The executor and the receipts read the publication each request
-//! pinned, whichever adopted publication it is (EXD-4.8, REC-5.4); the worker processes start
-//! prepared for the publication adopted at start-up. The list of time zones is read from a worker process before the worker processes
-//! of the lane start, whether or not a publication was adopted (SES-3.3). The sealer of the audit
-//! log comes with them, and runs in the background from the moment it is built (AUD-7.1), and so
+//! record of the audit log (AUD-3.6). The executor and the receipts read the publication each
+//! request pinned, whichever adopted publication it is (EXD-4.8, REC-5.4); the worker processes
+//! start prepared for the publication adopted at start-up. The list of time zones is read from a
+//! worker process before the worker processes of the lane start, whether or not a publication was
+//! adopted (SES-3.3). The sealer of the audit log comes with them, and runs in the background from
+//! the moment it is built (AUD-7.1), and so
 //! does the expiry of the audit log (AUD-9.7); the reader of the audit log reads the durable and
 //! seals places (AUD-8).
 
@@ -32,7 +33,7 @@ use accipiter_executor_duckdb::{
 };
 use accipiter_identity::ComparedIssuers;
 use accipiter_limits::{LaneLimits, Limits};
-use accipiter_ports::{ModelVersions, TimeZoneNames, TimeZonesUnavailable};
+use accipiter_ports::{TimeZoneNames, TimeZonesUnavailable};
 use accipiter_receipt::record_revocations;
 use accipiter_semantic::{DurableModelRegistry, SecondApprover};
 use accipiter_session::Publications;
@@ -43,6 +44,7 @@ use accipiter_storage::secrets::SecretReader;
 use accipiter_storage::{OwnerDigestKey, PlatformDirectoryCheck, StoreReadiness};
 
 use super::clock::ReplicaClock;
+use super::discover::DiscoverSources;
 use super::installation::{DiscoverInputs, discovered};
 use super::issuers::{ClaimTime, record_issuer_changes};
 use super::keys::ReadKeys;
@@ -51,6 +53,7 @@ use super::secrets::{failure, owner_digest_key, seal_key};
 use super::sessions::{SessionInputs, SessionSources, session_service};
 use super::stop::Serving;
 use super::time_zones::ReadOnceTimeZones;
+use super::usage::{ReplicaUsage, start_usage};
 use super::{ServeFailure, tls};
 use crate::configuration::StartupSettings;
 use crate::process_log::{LineLevel, ProcessLog};
@@ -70,6 +73,8 @@ pub struct DataPath {
     pub workers: Option<Arc<PoolExecutor>>,
     /// The sealer of the audit log.
     pub sealer: Arc<ReplicaSealer>,
+    /// The usage of the metrics and fields, whose last day a stop writes (DIS-4.4a).
+    pub usage: Arc<ReplicaUsage>,
     /// The receipt component, whose key is recorded before the door listens (RCP-4.3).
     pub receipts: Arc<ReplicaReceipts>,
 }
@@ -120,19 +125,11 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
     let ((receipts, keys, sealer, owner_key), (audit_reader, history)) =
         audit_tasks(&inputs, &audit).await?;
     let (executor, pool) = executors(&inputs, &clock)?;
-    let sources = SessionSources {
-        places: inputs.places,
-        secrets: inputs.secrets,
-        keys,
-        publications: Arc::clone(&inputs.publications),
-        catalog,
-        models: Arc::clone(&registry) as Arc<dyn ActiveModels>,
-        versions: Arc::clone(&registry) as Arc<dyn ModelVersions>,
-        time_zones: time_zones(&inputs, &clock).await,
-        clock: Arc::clone(&clock),
-    };
+    let sources = SessionSources::of(&inputs, keys, catalog, &registry, &clock).await;
     let regeneration = super::audit::regeneration(&inputs, catalog, &registry, history);
-    let (compiler, discover) = discovered(&inputs, &registry);
+    let usage = start_usage(inputs.places, &clock, &audit);
+    let discover = DiscoverSources::of(&inputs, &registry, &audit, usage.clone());
+    let (compiler, discover) = discovered(&inputs, discover);
     let sessions = session_service(inputs.sessions, sources).await?;
     let components = DataComponents {
         clock: Arc::clone(&clock),
@@ -152,12 +149,14 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
         readiness: readiness(Arc::clone(&audit) as _, durable, pool),
         audit_reader,
         regeneration,
+        usage: usage.clone(),
         audit,
     };
     Ok(DataPath {
         components,
         workers: executor,
         sealer,
+        usage,
         receipts,
     })
 }
@@ -216,6 +215,7 @@ pub(super) async fn start_door(
         components,
         workers,
         sealer,
+        usage,
         receipts,
     } = data_components(inputs).await?;
     let path = Arc::new(QueryPath::new(first_stages, components));
@@ -231,6 +231,7 @@ pub(super) async fn start_door(
         path,
         workers,
         sealer,
+        usage,
     })
 }
 

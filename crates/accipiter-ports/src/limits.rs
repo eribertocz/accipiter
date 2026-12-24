@@ -29,6 +29,15 @@ pub trait RequestLimits: Send + Sync {
     /// window.
     fn admit_rate(&self, user: &LimitedUser) -> Result<(), LimitRejection>;
 
+    /// Counts `lists` more requests of `user` beside the one that [`Self::admit_rate`] just
+    /// admitted: the lists of a search by value, all in one step (DIS-9.1a).
+    ///
+    /// # Errors
+    ///
+    /// [`LimitRejection::Rate`] when they do not all fit, with the seconds until they do. None
+    /// is counted then, nor the one admitted before.
+    fn admit_lists(&self, user: &LimitedUser, lists: usize) -> Result<(), LimitRejection>;
+
     /// Takes one of the simultaneous requests of `user` in its lane, queued or executing, until
     /// the returned slot is dropped (LIM-4.3).
     ///

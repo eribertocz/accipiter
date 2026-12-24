@@ -2,8 +2,8 @@
 //! (API-2.11, RDM-4.1, RDM-4.3, RDM-4.4). The functions the door serves (query, request status,
 //! receipt, description, the session routes and the session summary, the administration of the
 //! model registry, the reads of the audit log, the verification of a receipt, its detailed levels
-//! and the comparison, and the discover functions but the searches) answer whatever the version of
-//! the workspace says.
+//! and the comparison, and the discover functions) answer whatever the version of the workspace
+//! says.
 
 #![cfg(test)]
 
@@ -17,7 +17,8 @@ use axum::http::StatusCode;
 use common::*;
 
 /// The operations the door serves.
-const SERVED: [&str; 32] = [
+const SERVED: [&str; 34] = [
+    "searchValues",
     "query",
     "openSession",
     "describeSession",
@@ -44,6 +45,7 @@ const SERVED: [&str; 32] = [
     "compareReceipts",
     "getCatalog",
     "getCatalogElement",
+    "searchCatalog",
     "combinable",
     "catalogChanges",
     "fieldValues",
@@ -92,23 +94,26 @@ fn api_2_11_every_later_route_answers_501_with_every_scope() {
     }
 }
 
-/// The version of RDM-2 that brings each function after 0.6.0.
-const LATER: [(&str, &[&str]); 4] = [
-    (
-        "0.7.0",
-        &[
-            "getCatalog",
-            "getCatalogElement",
-            "searchCatalog",
-            "combinable",
-            "catalogChanges",
-            "fieldValues",
-            "searchValues",
-            "freshness",
-            "capabilities",
-            "explain",
-        ],
-    ),
+#[test]
+fn rdm_4_1_no_function_of_the_running_version_answers_that_it_is_not_available_yet() {
+    let door = Harness::start(Mode::Direct);
+    let all = bearer(ALL_TOKEN);
+    let headers = [
+        ("authorization", all.as_str()),
+        ("content-type", "application/json"),
+    ];
+    let running = Version::running();
+    for route in ROUTES.iter().filter(|route| route.since() <= running) {
+        let path = route.path().as_str().replace("{id}", "abc");
+        let path = path.replace("{version}", "3");
+        let method = route.method().http_name();
+        let reply = door.send(request(method, &path, &headers, ""));
+        assert_ne!(reply.status, StatusCode::NOT_IMPLEMENTED, "{method} {path}");
+    }
+}
+
+/// The version of RDM-2 that brings each function after 0.7.0.
+const LATER: [(&str, &[&str]); 3] = [
     ("0.8.0", &["adminCache", "adminPurgeCache"]),
     (
         "0.11.0",
@@ -163,7 +168,7 @@ fn rdm_4_1_each_later_function_names_the_version_of_the_roadmap_that_brings_it()
         .collect();
     let stated: BTreeMap<&str, String> = ROUTES
         .iter()
-        .filter(|route| route.since() > Version::new(0, 6, 0))
+        .filter(|route| route.since() > Version::new(0, 7, 0))
         .map(|route| (route.operation(), route.since().to_string()))
         .collect();
     assert_eq!(stated, expected);

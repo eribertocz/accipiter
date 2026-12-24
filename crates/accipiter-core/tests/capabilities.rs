@@ -36,7 +36,7 @@ fn run(harness: &Harness, lane: &str) -> Result<Capabilities, Box<ErrorDocument>
 }
 
 #[test]
-fn dis_7_1a_the_capabilities_state_the_configuration_in_force_and_the_functions_sorted() {
+fn dis_7_1_the_capabilities_state_the_configuration_in_force_and_the_functions_sorted() {
     let harness = Harness::new();
     let document = serde_json::to_value(run(&harness, "external").unwrap()).unwrap();
     let contracts = document["contracts"].as_object().unwrap();

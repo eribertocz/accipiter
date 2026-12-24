@@ -43,5 +43,14 @@ pub const DISCOVER: Fixture = Fixture {
             published: Published::Absent,
         },
     ],
+    searched: (
+        &[
+            "AREAS.REGION",
+            "PLACES.CITY",
+            "PLACES.ZONE",
+            "READINGS.CODE",
+        ],
+        100,
+    ),
     requests: (10_000, 100),
 };

@@ -19,11 +19,12 @@ use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_contracts::{RequestId, SessionTicket, Uuid};
 use accipiter_ports::{
-    ActiveModel, AdoptedPublication, Identity, PublicationState, ReadAction, RequestedPin, Scope,
-    ScopeInsufficient, SealedContent, SecurityContext, Status,
+    Identity, PublicationState, ReadAction, RequestedPin, Scope, ScopeInsufficient, SealedContent,
+    SecurityContext, Status,
 };
 use serde_json::{Map, Value};
 
+use super::discover_pin::DiscoverPin;
 use super::discover_record::{OpenRecord, Record};
 use super::refusal::{Refusal, RefusedAt};
 use super::{QueryPath, Received, Stage, failures, pinning, records};
@@ -75,7 +76,7 @@ impl DiscoverFunction {
 #[derive(Debug, Clone)]
 pub struct DiscoverReceived {
     pub(super) received: Received,
-    function: DiscoverFunction,
+    pub(super) function: DiscoverFunction,
 }
 
 impl DiscoverReceived {
@@ -98,48 +99,6 @@ pub struct DiscoverChecked<C> {
     pub ticket: Option<SessionTicket>,
     /// The checked request, for the work.
     pub request: C,
-}
-
-/// What a discover function works on, pinned until the request ends (REC-5.2, DIS-2.6).
-#[derive(Debug, Clone)]
-pub struct DiscoverPin {
-    /// The session of the ticket, if the request presented one.
-    pub session_id: Option<Uuid>,
-    /// The model of the ticket, or the active model; `None` only without an active model, for a
-    /// function that answers without one.
-    pub model: Option<ActiveModel>,
-    /// The publication of the ticket, or the one offered at that instant. The path does not
-    /// require one: a function that needs it asks for [`DiscoverPin::adopted`] (DIS-1.8).
-    pub publication: PublicationState,
-    request_id: RequestId,
-}
-
-impl DiscoverPin {
-    /// The pinned model, for a function that needs one.
-    ///
-    /// # Errors
-    ///
-    /// The document of `ACC_REC_NO_ACTIVE_MODEL` without one (REC-5.3).
-    pub fn active(&self) -> Result<&ActiveModel, Box<ErrorDocument>> {
-        self.model
-            .as_ref()
-            .ok_or_else(|| self.refused(ErrorCode::RecNoActiveModel))
-    }
-
-    /// The adopted publication, for a function that needs one (DIS-1.8).
-    ///
-    /// # Errors
-    ///
-    /// The document of `ACC_REC_NO_DATA_PUBLICATION` without one (REC-5.3).
-    pub fn adopted(&self) -> Result<&AdoptedPublication, Box<ErrorDocument>> {
-        self.publication
-            .require()
-            .map_err(|code| self.refused(code))
-    }
-
-    fn refused(&self, code: ErrorCode) -> Box<ErrorDocument> {
-        Box::new(failures::code(code, self.request_id))
-    }
 }
 
 impl QueryPath {
@@ -253,6 +212,28 @@ impl QueryPath {
         W: FnOnce(DiscoverPin, C) -> F,
         F: Future<Output = Result<T, Refusal>>,
     {
+        let work = |pin, asked| {
+            let answer = work(pin, asked);
+            async { answer.await.map_err(RefusedAt::ByWork) }
+        };
+        self.discover_refused_at(received, identity, body, check, work)
+            .await
+    }
+
+    /// As [`QueryPath::discover`], for a `work` that says itself whether it was refused before it
+    /// began.
+    pub(super) async fn discover_refused_at<C, T, W, F>(
+        &self,
+        received: &DiscoverReceived,
+        identity: &Identity,
+        body: Option<&Map<String, Value>>,
+        check: impl FnOnce() -> Result<DiscoverChecked<C>, Box<ErrorDocument>>,
+        work: W,
+    ) -> Result<T, Box<ErrorDocument>>
+    where
+        W: FnOnce(DiscoverPin, C) -> F,
+        F: Future<Output = Result<T, RefusedAt>>,
+    {
         let mut open = self.open_discover(received, identity, body);
         // Held until the record is written: the request is in progress until then (LIM-4.3).
         let mut slot = None;
@@ -262,9 +243,7 @@ impl QueryPath {
             let ticket = checked.ticket.as_ref();
             let pinned = self.pin_discover(received, identity, ticket).await;
             open.pinned(&pinned);
-            work(pinned.map_err(|(refusal, _)| refusal)?, checked.request)
-                .await
-                .map_err(RefusedAt::ByWork)
+            work(pinned.map_err(|(refusal, _)| refusal)?, checked.request).await
         }
         .await;
         self.conclude(received, identity, open, ended).await
@@ -349,6 +328,7 @@ impl QueryPath {
                 session_id: None,
                 model: model.map_err(|document| (document.into(), None))?,
                 publication: components.publication.current(),
+                session: None,
                 request_id,
             });
         };
@@ -359,6 +339,7 @@ impl QueryPath {
         let pinned =
             pinning::ticket_pin(components, identity, ticket, requested, request_id).await?;
         Ok(DiscoverPin {
+            session: Some(pinning::session_facts(&pinned)),
             session_id: Some(pinned.session_id),
             model: Some(pinned.model),
             publication: PublicationState::Adopted(pinned.publication),

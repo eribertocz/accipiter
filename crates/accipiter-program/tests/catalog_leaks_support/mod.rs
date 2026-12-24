@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use accipiter_ports::CatalogDocuments;
+use accipiter_ports::{CatalogDocuments, PersonalColumns};
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
@@ -144,8 +144,8 @@ impl TestDataset {
 
     pub fn relation(&self) -> Value {
         let column = |(number, _): &(usize, Readers)| {
-            json!({"name": field_name(*number), "nullable": false, "physical_type": "INTEGER",
-                "logical_type": {"kind": "integer", "bits": 32, "signed": true}})
+            json!({"name": field_name(*number), "nullable": false, "physical_type": "VARCHAR",
+                "logical_type": {"kind": "text"}})
         };
         json!({
             "source": format!("main.{}", dataset_name(self.number)),
@@ -203,6 +203,15 @@ impl TestModel {
             "relations": relations,
         });
         CatalogDocuments::new(schema.to_string().into_bytes(), b"{}".to_vec())
+    }
+
+    /// The personal columns of its tables: none.
+    pub fn personal_columns(&self) -> PersonalColumns {
+        let mut columns = PersonalColumns::new();
+        for dataset in &self.datasets {
+            columns.add_table(&format!("main.{}", dataset_name(dataset.number)), []);
+        }
+        columns
     }
 
     /// The names of every element, each with the reference and the kind a request gives it.
