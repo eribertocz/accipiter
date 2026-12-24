@@ -7,7 +7,7 @@ use accipiter_catalog::SearchSettings;
 use accipiter_core::DiscoverComponents;
 use accipiter_ports::{
     ActiveModelState, ActiveModels, AuditError, AuditEvent, AuditTrail, CurrentPublication,
-    DiscoverSettings, ModelRegistryError, ModelVersions, PortFuture, PublicationState,
+    DiscoverSettings, ManifestId, ModelRegistryError, ModelVersions, PortFuture, PublicationState,
     RecordPosition,
 };
 use accipiter_semantic::SemanticCompiler;
@@ -48,6 +48,10 @@ impl ActiveModels for Unwatched {
 impl CurrentPublication for Unwatched {
     fn current(&self) -> PublicationState {
         PublicationState::None
+    }
+
+    fn is_withdrawn(&self, _manifest_id: &ManifestId) -> bool {
+        false
     }
 }
 

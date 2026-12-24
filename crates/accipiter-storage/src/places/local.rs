@@ -249,6 +249,16 @@ pub(crate) fn read_from_directory(root: &Path, key: &ObjectKey) -> io::Result<Op
     LocalDirectory::open(root)?.read(key)
 }
 
+/// The keys, ordered, of the files under the directory of `prefix` in the existing directory
+/// `root`; none when `prefix` has no directory yet (ADM-10.13).
+pub(crate) fn list_of_directory(root: &Path, prefix: &ObjectKey) -> io::Result<Vec<ObjectKey>> {
+    let found = LocalDirectory::open(root)?.list(Some(prefix))?;
+    let names = found.iter().map(|listed| listed.key.as_str());
+    let mut keys: Vec<ObjectKey> = names.filter_map(ObjectKey::new).collect();
+    keys.sort_unstable();
+    Ok(keys)
+}
+
 /// The canonical form of `path`, which must be an existing directory.
 fn canonical_directory(path: &Path) -> io::Result<PathBuf> {
     let root = fs::canonicalize(path)?;

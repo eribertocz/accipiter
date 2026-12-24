@@ -5,8 +5,8 @@
 use std::sync::Arc;
 
 use accipiter_ports::{
-    ByteSize, CacheMark, CachedResult, DataVersions, GatheredBatch, MemoryHold, ResultFacts,
-    ResultGathering, ResultKey,
+    ByteSize, CachedResult, DataVersions, GatheredBatch, MemoryHold, ResultFacts, ResultGathering,
+    ResultKey,
 };
 use arrow::array::RecordBatch;
 use arrow::buffer::{Buffer, MutableBuffer};
@@ -14,8 +14,10 @@ use arrow::ipc::reader::StreamDecoder;
 use arrow::ipc::writer::StreamEncoder;
 
 use crate::budget::Reservation;
-use crate::memory::{Entry, Memory};
+use crate::entries::Entry;
+use crate::memory::Memory;
 use crate::metrics::{self, Discarded, Tier};
+use crate::rules::Verdict;
 use crate::shared::{Finished, SharedTier};
 
 /// The bytes of the mark that ends an Arrow IPC stream.
@@ -36,8 +38,8 @@ pub(crate) enum Purpose {
 pub(crate) struct Storing {
     /// Its list of versions (CCH-2.4c).
     pub(crate) versions: DataVersions,
-    /// The mark its execution began at (CCH-7.4).
-    pub(crate) mark: CacheMark,
+    /// The number of the last mark known when its execution began (CCH-7.4).
+    pub(crate) mark: u64,
     /// The tier where it is stored besides the memory, if there is one.
     pub(crate) shared: Option<Arc<SharedTier>>,
 }
@@ -194,10 +196,13 @@ impl ResultGathering for Gathering {
             let entry = Entry {
                 result: Arc::clone(&result),
                 versions: storing.versions.clone(),
+                mark: storing.mark,
                 _surroundings: gathered.surroundings,
             };
-            self.memory.insert(self.key.clone(), entry);
-            if let Some(shared) = storing.shared {
+            let verdict = self.memory.insert(self.key.clone(), entry);
+            if verdict == Verdict::Usable
+                && let Some(shared) = storing.shared
+            {
                 shared.store(Finished {
                     key: self.key,
                     result: Arc::clone(&result),

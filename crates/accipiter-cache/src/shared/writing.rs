@@ -3,9 +3,7 @@
 
 use std::sync::Arc;
 
-use accipiter_ports::{
-    CacheMark, CachedResult, DataVersions, ObjectKey, ResultKey, StoreError, StoreRoom,
-};
+use accipiter_ports::{CachedResult, DataVersions, ObjectKey, ResultKey, StoreError, StoreRoom};
 use tokio::runtime::Handle;
 use tokio::sync::OwnedSemaphorePermit;
 
@@ -22,8 +20,8 @@ pub(crate) struct Finished {
     pub(crate) key: ResultKey,
     pub(crate) result: Arc<CachedResult>,
     pub(crate) versions: DataVersions,
-    /// The mark its execution began at (CCH-7.4).
-    pub(crate) mark: CacheMark,
+    /// The number of the last mark known when its execution began (CCH-7.4).
+    pub(crate) mark: u64,
     /// The size of its Arrow IPC stream.
     pub(crate) stream: u64,
 }
@@ -122,8 +120,8 @@ impl SharedTier {
         drop((memory, permit));
     }
 
-    /// Tries once more to remove the entry at `name` if it did not verify and is still there, so
-    /// that another takes its place (CCH-4.3).
+    /// Tries once more to remove the entry at `name` if nobody may use it and it is still there,
+    /// so that another takes its place (CCH-4.3).
     async fn remove_unremoved(&self, name: &ObjectKey) {
         let Some(size) = self.unremoved.size(name) else {
             return;

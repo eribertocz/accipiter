@@ -22,8 +22,9 @@ use accipiter_storage::places::{Place, Places, StorageCode, WorkPlace};
 use accipiter_storage::secrets::SecretReader;
 
 use super::ServeFailure;
-use super::data::{DataInputs, time_zones};
+use super::data::DataInputs;
 use super::keys::{ReadKeys, SESSION_SIGNING_KEY};
+use super::pool::time_zones;
 use super::publication::Catalog;
 use super::secrets::failure;
 use crate::configuration::SessionConfiguration;
@@ -185,6 +186,10 @@ fn poll(tickets: Arc<SessionTickets<&'static Place, &'static WorkPlace>>) {
 impl ReadOnlyStore for &Catalog {
     async fn read(&self, key: &ObjectKey) -> Result<Option<Vec<u8>>, StoreError> {
         (**self).read(key).await
+    }
+
+    async fn list(&self, prefix: &ObjectKey) -> Result<Vec<ObjectKey>, StoreError> {
+        (**self).list(prefix).await
     }
 }
 

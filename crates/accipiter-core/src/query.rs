@@ -14,7 +14,8 @@
 //!
 //! The administration routes of the model registry go through the core as well
 //! ([`QueryPath::administer`]), so that every action is recorded before it is applied
-//! (ADM-1.2). So do the session routes ([`QueryPath::session`]), each with its one end record
+//! (ADM-1.2), and so do the usage and the purge of the cache ([`QueryPath::cache_usage`],
+//! [`QueryPath::purge_cache`], CCH-10). So do the session routes ([`QueryPath::session`]), each with its one end record
 //! (AUD-2.5); and the discover functions that execute no query ([`QueryPath::discover`]), each
 //! with its one end record too (DIS-1.7a), and the functions over the catalog of a user among
 //! them ([`QueryPath::catalog`]). So does the document of the receipt keys
@@ -34,6 +35,7 @@
 mod administration;
 mod admission;
 mod audit_reading;
+mod cache;
 mod capabilities;
 mod catalog;
 mod catalog_search;
@@ -76,11 +78,12 @@ use accipiter_contracts::RequestId;
 use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_ports::{
-    ActiveModels, AdoptedPublications, AuditReader, AuditTrail, Catalogs, Clock, Compiler,
-    CurrentPublication, DatasetFreshnesses, DiscoverSettings, Executor, Explainer, Installation,
-    KeptReceipts, KeySetFailure, ModelAdministration, ModelDescriber, ModelSources, ModelVersions,
-    ReadinessProbe, ReceiptIssuer, RequestHistory, RequestIdError, RequestLimits, RequestStatuses,
-    ResultCache, Sessions, UsageCounter, UtcTimestamp, ValueSearches, ValuesQuestions,
+    ActiveModels, AdoptedPublications, AuditReader, AuditTrail, CacheAdministration, Catalogs,
+    Clock, Compiler, CurrentPublication, DatasetFreshnesses, DiscoverSettings, Executor, Explainer,
+    Installation, KeptReceipts, KeySetFailure, ModelAdministration, ModelDescriber, ModelSources,
+    ModelVersions, ReadinessProbe, ReceiptIssuer, RequestHistory, RequestIdError, RequestLimits,
+    RequestStatuses, ResultCache, Sessions, UsageCounter, UtcTimestamp, ValueSearches,
+    ValuesQuestions,
 };
 
 use crate::RequestPath;
@@ -89,6 +92,7 @@ use timings::{Stage, StageTimings};
 
 pub use administration::{AdminAnswer, AdminReceived, ModelOperation};
 pub use audit_reading::{AuditCaller, AuditReadAnswer, AuditReadRequest};
+pub use cache::{CachePurge, CacheState};
 pub use catalog::{CatalogAsked, CatalogOperation, CatalogReply};
 pub use discover::{DiscoverChecked, DiscoverFunction, DiscoverReceived};
 pub use discover_pin::DiscoverPin;
@@ -207,6 +211,7 @@ pub struct QueryPath {
     identity: Arc<RequestPath>,
     components: Arc<DataComponents>,
     sharing: Arc<Sharing>,
+    cache: Option<Arc<dyn CacheAdministration>>,
     readiness: readiness::Readiness,
     deliveries: deliveries::Deliveries,
 }
@@ -220,6 +225,7 @@ impl QueryPath {
             identity,
             components: Arc::new(components),
             sharing: Arc::default(),
+            cache: None,
             readiness: readiness::Readiness::default(),
             deliveries: deliveries::Deliveries::default(),
         }
@@ -231,6 +237,13 @@ impl QueryPath {
     #[must_use]
     pub fn with_cache(mut self, cache: Arc<dyn ResultCache>) -> Self {
         self.sharing = Arc::new(Sharing::over(cache));
+        self
+    }
+
+    /// The same path, whose administrator sees and purges the cache through `cache` (CCH-10).
+    #[must_use]
+    pub fn with_cache_administration(mut self, cache: Arc<dyn CacheAdministration>) -> Self {
+        self.cache = Some(cache);
         self
     }
 

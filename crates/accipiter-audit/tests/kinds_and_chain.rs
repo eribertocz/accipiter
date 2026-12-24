@@ -25,6 +25,7 @@ fn admin() -> AuditEvent {
         identity: Some(RecordedIdentity::from(&identity())),
         action: "adminActivateModel".to_owned(),
         target: None,
+        purge: None,
     })
 }
 

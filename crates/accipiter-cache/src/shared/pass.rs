@@ -7,7 +7,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use accipiter_ports::{StoreError, UtcTimestamp, parse_instant};
+use accipiter_ports::{StoreError, TierCount, UtcTimestamp, parse_instant};
 use serde_json::{Value, json};
 use tokio::task::JoinSet;
 
@@ -30,17 +30,6 @@ const REMOVALS_AT_ONCE: usize = 8;
 
 /// The most bytes of the result of a pass.
 const MAX_RESULT: u64 = 1024;
-
-/// What a pass left in the shared tier.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TierCount {
-    /// The entries.
-    pub entries: u64,
-    /// The bytes of their objects.
-    pub bytes: u64,
-    /// When they were counted, by the clock of the replica that did.
-    pub counted_at: UtcTimestamp,
-}
 
 /// The passes as this replica knows them.
 #[derive(Debug, Default)]

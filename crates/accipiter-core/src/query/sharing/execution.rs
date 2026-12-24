@@ -147,7 +147,7 @@ pub(in crate::query) fn begin(
     let (passed, computed) = mpsc::unbounded_channel();
     let gathering = match (sharing.cache(), &order.shareable, &first.key) {
         (Some(cache), Some(shareable), Some(_)) => {
-            Some(cache.gather(&shareable.key, shareable.versions.clone()))
+            Some(cache.gather(&shareable.key, shareable.versions.stored().cloned()))
         }
         _ => None,
     };

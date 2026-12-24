@@ -41,6 +41,19 @@ pub(super) fn pointer(environment: &MergusEnvironment) -> Option<ObjectKey> {
     ObjectKey::new(&format!("envs/{}/latest", environment.as_str()))
 }
 
+/// `envs/<environment>/withdrawn`, which holds the markers of the withdrawn publications
+/// (MG-REQ-0256).
+pub(super) fn withdrawn(environment: &MergusEnvironment) -> Option<ObjectKey> {
+    ObjectKey::new(&format!("envs/{}/withdrawn", environment.as_str()))
+}
+
+/// The manifest that the marker at `key` withdraws, `<folder>/<manifest_id>.json` (MG-REQ-0256);
+/// `None` for an object that is not a marker.
+pub(super) fn marked(folder: &ObjectKey, key: &ObjectKey) -> Option<ManifestId> {
+    let name = key.as_str().strip_prefix(folder.as_str())?;
+    ManifestId::new(name.strip_prefix('/')?.strip_suffix(".json")?)
+}
+
 /// `manifests/<manifest_id>.json`.
 pub(super) fn manifest(id: &ManifestId) -> Option<ObjectKey> {
     ObjectKey::new(&format!("manifests/{}.json", id.as_str()))
@@ -100,6 +113,24 @@ mod tests {
             "a%2Eb%2Fc/state/%C3%B1.json"
         );
         assert_eq!(document(DocumentKind::State, "", "42"), None);
+    }
+
+    #[test]
+    fn ses_6_8_a_marker_names_the_manifest_it_withdraws() {
+        let folder = withdrawn(&MergusEnvironment::new("prod").unwrap()).unwrap();
+        assert_eq!(folder.as_str(), "envs/prod/withdrawn");
+        let id = "4bf92f3577b34da6a3ce929d0e0e4736";
+        let named = |key: String| marked(&folder, &ObjectKey::new(&key).unwrap());
+        let found = named(format!("envs/prod/withdrawn/{id}.json")).unwrap();
+        assert_eq!(found.as_str(), id);
+        for other in [
+            format!("envs/prod/withdrawn/{id}"),
+            format!("envs/prod/withdrawn/more/{id}.json"),
+            format!("envs/test/withdrawn/{id}.json"),
+            "envs/prod/withdrawn/readme.json".to_owned(),
+        ] {
+            assert_eq!(named(other.clone()), None, "{other}");
+        }
     }
 
     #[test]

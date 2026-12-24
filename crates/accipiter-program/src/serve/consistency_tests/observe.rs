@@ -10,8 +10,8 @@ use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_contracts::documents::session::OpenSessionBody;
 use accipiter_contracts::stage_one::{RequestSizeLimit, check_request};
-use accipiter_core::interfaces::{SessionOperation, SessionReply};
-use accipiter_core::{QueryPath, ResultItem};
+use accipiter_core::interfaces::{CacheUsage, PurgeRange, SessionOperation, SessionReply};
+use accipiter_core::{AdminReceived, CachePurge, QueryPath, ResultItem};
 use accipiter_ports::{Identity, IssuerId, Lane, Scope, Subject, UserType, UtcTimestamp};
 use arrow::array::{Array, StringArray};
 use arrow::compute::cast;
@@ -94,10 +94,7 @@ pub(super) async fn open_session(path: &QueryPath) -> SessionTicket {
 
 /// Asks the question of the cases on `path`, with `ticket` when there is one.
 pub(super) async fn ask(path: &QueryPath, ticket: Option<&SessionTicket>) -> Answer {
-    let session = ticket.map_or_else(String::new, |ticket| {
-        format!(r#", "session": "{}""#, ticket.as_str())
-    });
-    let body = QUESTION.replace("SESSION", &session);
+    let body = question(ticket);
     let request = check_request(body.as_bytes(), RequestSizeLimit::DEFAULT).unwrap();
     let received = path.receive(Door::Api, Purpose::Query).unwrap();
     let mut stream = path.query(&received, &analyst(), &request).await.unwrap();
@@ -117,9 +114,40 @@ pub(super) async fn ask(path: &QueryPath, ticket: Option<&SessionTicket>) -> Ans
     }
 }
 
-/// The code that refuses the question of the cases on `path`, without a ticket.
-pub(super) async fn refused(path: &QueryPath) -> String {
-    let body = QUESTION.replace("SESSION", "");
+/// A request of the administrator to `action`.
+fn administration(path: &QueryPath, action: &'static str) -> AdminReceived {
+    AdminReceived {
+        request_id: path.receive(Door::Api, Purpose::Query).unwrap().request_id,
+        action,
+        target: None,
+    }
+}
+
+/// The usage of the cache of `path` (CCH-10.1).
+pub(super) async fn cache_usage(path: &QueryPath) -> Option<CacheUsage> {
+    let received = administration(path, "adminCache");
+    let state = path.cache_usage(&received, &analyst()).await.unwrap();
+    state.map(|state| state.usage)
+}
+
+/// Purges `range` of the cache of `path` (CCH-10.2).
+pub(super) async fn purge(path: &QueryPath, range: PurgeRange) -> CachePurge {
+    let received = administration(path, "adminPurgeCache");
+    let purged = path.purge_cache(&received, &analyst(), range).await;
+    purged.unwrap()
+}
+
+/// The question of the cases, under `ticket` if there is one.
+fn question(ticket: Option<&SessionTicket>) -> String {
+    let session = ticket.map_or_else(String::new, |ticket| {
+        format!(r#", "session": "{}""#, ticket.as_str())
+    });
+    QUESTION.replace("SESSION", &session)
+}
+
+/// The code that refuses the question of the cases on `path`.
+pub(super) async fn refused(path: &QueryPath, ticket: Option<&SessionTicket>) -> String {
+    let body = question(ticket);
     let request = check_request(body.as_bytes(), RequestSizeLimit::DEFAULT).unwrap();
     let received = path.receive(Door::Api, Purpose::Query).unwrap();
     match path.query(&received, &analyst(), &request).await {

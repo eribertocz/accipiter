@@ -100,6 +100,16 @@ impl Installation {
             max_entry: ByteSize::new(replica.max_entry),
             max_memory: ByteSize::new(replica.max_memory),
         };
+        let (settings, parts) = self.tier_of(replica, Arc::clone(&self.clock));
+        ReplicaCache::with_shared(sizes, settings, parts)
+    }
+
+    /// The shared tier of a replica of the configuration `replica`, by `clock`.
+    pub fn tier_of(
+        &self,
+        replica: Replica,
+        clock: Arc<TestClock>,
+    ) -> (SharedSettings, SharedParts) {
         let settings = SharedSettings {
             max_bytes: ByteSize::new(replica.max_bytes),
             max_entries: replica.max_entries,
@@ -115,12 +125,12 @@ impl Installation {
         let parts = SharedParts {
             store: Arc::clone(&self.store) as _,
             key: CacheKey::new(&[replica.encryption; 32]).unwrap(),
-            clock: Arc::clone(&self.clock) as _,
+            clock,
             randomness,
             monitor: Arc::clone(&self.corrupt) as _,
             engine_versions: vec![key("k").partition.engine_version],
         };
-        ReplicaCache::with_shared(sizes, settings, parts)
+        (settings, parts)
     }
 
     /// Stores `rows` under `name` from a new replica, and waits until it is in the shared tier.
@@ -168,9 +178,14 @@ pub async fn settle() {
 /// keeps a `never` for the threads of the other tests too.
 pub fn run<T>(test: impl Future<Output = T>) -> T {
     let _listening = tracing::subscriber::set_default(Events::default());
+    paused().block_on(test)
+}
+
+/// A runtime where time passes only when nothing else can be done.
+pub fn paused() -> tokio::runtime::Runtime {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_time()
         .start_paused(true)
         .build();
-    runtime.unwrap().block_on(test)
+    runtime.unwrap()
 }

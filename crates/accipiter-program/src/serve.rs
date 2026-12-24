@@ -26,7 +26,9 @@ mod forward;
 pub mod installation;
 mod issuers;
 pub mod keys;
+mod pool;
 pub mod publication;
+mod readings;
 mod secrets;
 pub mod sessions;
 pub mod stop;
@@ -180,9 +182,12 @@ async fn start_adopting(
     let mergus = &configuration.mergus;
     let adoption = match &mergus.catalog {
         Some(declared) => Some(publication::AdoptionSource {
-            catalog: publication::open_catalog(declared, &secrets, Arc::new(SystemClock::new()))?,
+            catalog: Box::leak(Box::new(publication::open_catalog(
+                declared,
+                &secrets,
+                Arc::new(SystemClock::new()),
+            )?)),
             environment: mergus.environment.clone(),
-            interval: mergus.poll_interval,
         }),
         None => None,
     };
@@ -283,6 +288,7 @@ async fn start_serving_at(
         secrets: &secrets,
         publications,
         adoption,
+        poll_interval: mergus.poll_interval,
         worker,
         sessions,
         issuers,

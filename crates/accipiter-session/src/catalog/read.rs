@@ -167,11 +167,7 @@ fn manifest_contents(
     bytes: &[u8],
     named: &ManifestId,
 ) -> Result<ManifestContents, AdoptionFailure> {
-    let manifest: Value =
-        serde_json::from_slice(bytes).map_err(|_| AdoptionFailure::ManifestInvalid)?;
-    if !matches(&manifest, &MANIFEST) || text(&manifest, &["manifest_id"]) != Some(named.as_str()) {
-        return Err(AdoptionFailure::ManifestInvalid);
-    }
+    let manifest = checked_manifest(bytes, named).ok_or(AdoptionFailure::ManifestInvalid)?;
     let schema = document_key(&manifest, "schema_document_id", DocumentKind::Schema);
     let state = document_key(&manifest, "state_document_id", DocumentKind::State);
     let invalid = || AdoptionFailure::ManifestInvalid;
@@ -185,6 +181,13 @@ fn manifest_contents(
         tables: tables(&manifest).ok_or_else(invalid)?,
         personal_columns: personal_columns(&manifest).ok_or_else(invalid)?,
     })
+}
+
+/// The manifest `bytes`, once it validates against schema v1 and is the manifest `named`.
+pub(super) fn checked_manifest(bytes: &[u8], named: &ManifestId) -> Option<Value> {
+    let manifest: Value = serde_json::from_slice(bytes).ok()?;
+    let is_named = text(&manifest, &["manifest_id"]) == Some(named.as_str());
+    (is_named && matches(&manifest, &MANIFEST)).then_some(manifest)
 }
 
 /// The key of the document whose `document_id` is the member `member` of `manifest`.

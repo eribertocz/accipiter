@@ -6,6 +6,9 @@
 //! memory of the cache: the entries, what is being gathered while a result is delivered, and what
 //! a delivery still holds. It never exceeds the cap of the configuration.
 //!
+//! A replica that uses it is told of the purges and of the withdrawn publications by a
+//! [`CacheKeeper`], and uses no entry while it does not know them (CCH-6, CCH-7).
+//!
 //! The same component gathers the result of an execution for the identical requests that wait for
 //! it (REC-9.1b), also when the cache is off (CCH-1.7):
 //!
@@ -24,24 +27,37 @@
 #![forbid(unsafe_code)]
 
 mod budget;
+mod entries;
 mod gathering;
+mod groups;
+mod keeper;
 mod kept;
+mod mark_reader;
+mod marks;
 mod memory;
 mod metrics;
+mod rules;
 mod shared;
+mod source;
+mod together;
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use accipiter_ports::{
-    AdoptedPublication, ByteSize, CachedResult, Clock, DataVersions, PortFuture, ResultCache,
-    ResultGathering, ResultKey,
+    AdoptedPublication, ByteSize, CacheMark, CachedResult, Clock, DataVersions, PortFuture,
+    ReadVersions, ResultCache, ResultGathering, ResultKey,
 };
 
 use gathering::{Gathering, Purpose, Storing};
+use mark_reader::MarksAgain;
 use memory::Memory;
 use metrics::Tier;
+use rules::Rules;
 
-pub use shared::{CacheKey, SharedParts, SharedSettings, SharedTier, TierCount};
+pub use keeper::{CacheKeeper, NoPublications};
+pub use marks::mark_form;
+pub use shared::{CacheKey, SharedParts, SharedSettings, SharedTier};
 
 /// The maximum per entry, and per shared result without a cache, 64 MiB **[Default]** (CCH-2.3,
 /// REC-9.1b).
@@ -63,21 +79,29 @@ pub struct CacheSizes {
 /// The cache of one replica.
 pub struct ReplicaCache {
     memory: Arc<Memory>,
-    shared: Option<Arc<SharedTier>>,
+    shared: OnceLock<Arc<SharedTier>>,
     max_entry: ByteSize,
     on: bool,
 }
 
 impl ReplicaCache {
-    /// A cache of the sizes `sizes`, empty, whose kept publications expire by `clock`.
+    /// A cache of the sizes `sizes`, empty, whose kept publications expire by `clock`. Nobody
+    /// tells it of purges and withdrawals: a replica uses [`Self::told_every`].
     #[must_use]
     pub fn new(sizes: CacheSizes, clock: Arc<dyn Clock>) -> Self {
-        Self {
-            memory: Arc::new(Memory::new(sizes.max_memory, clock)),
-            shared: None,
-            max_entry: sizes.max_entry,
-            on: true,
-        }
+        Self::with_rules(Some(sizes), Rules::default(), clock)
+    }
+
+    /// The cache of a replica that reads the pointer every `interval`, of the sizes `sizes`, or
+    /// none, as [`Self::off`]. It uses no entry until a [`CacheKeeper`] told it of the purges and
+    /// the withdrawals, nor when it was last told more than two intervals ago (CCH-6.3a, CCH-7.3).
+    #[must_use]
+    pub fn told_every(
+        interval: Duration,
+        sizes: Option<CacheSizes>,
+        clock: Arc<dyn Clock>,
+    ) -> Self {
+        Self::with_rules(sizes, Rules::told_every(interval), clock)
     }
 
     /// As [`Self::new`], with the shared tier of `settings` over `parts` (CCH-3.2). It is read and
@@ -85,28 +109,58 @@ impl ReplicaCache {
     /// [`SharedTier::keep_size`] runs.
     #[must_use]
     pub fn with_shared(sizes: CacheSizes, settings: SharedSettings, parts: SharedParts) -> Self {
-        let mut cache = Self::new(sizes, Arc::clone(&parts.clock));
-        let memory = Arc::clone(&cache.memory);
-        let shared = SharedTier::new(memory, sizes.max_entry, settings, parts);
-        cache.shared = Some(Arc::new(shared));
+        let cache = Self::new(sizes, Arc::clone(&parts.clock));
+        cache.share(settings, parts, None);
         cache
+    }
+
+    /// Gives this cache the shared tier of `settings` over `parts`, unless it has one already; the
+    /// one it has. `marks` reads the marks of the purges again when an entry asks for it.
+    pub(crate) fn share(
+        &self,
+        settings: SharedSettings,
+        parts: SharedParts,
+        marks: Option<Arc<dyn MarksAgain>>,
+    ) -> &Arc<SharedTier> {
+        self.shared.get_or_init(|| {
+            let memory = Arc::clone(&self.memory);
+            Arc::new(SharedTier::new(
+                memory,
+                self.max_entry,
+                settings,
+                parts,
+                marks,
+            ))
+        })
     }
 
     /// The shared tier, if there is one.
     #[must_use]
-    pub const fn shared(&self) -> Option<&Arc<SharedTier>> {
-        self.shared.as_ref()
+    pub fn shared(&self) -> Option<&Arc<SharedTier>> {
+        self.shared.get()
     }
 
     /// No cache: nothing is looked up nor stored, and results are gathered only for the requests
     /// that share an execution (CCH-1.7, REC-9.1b).
     #[must_use]
     pub fn off(clock: Arc<dyn Clock>) -> Self {
-        Self {
-            memory: Arc::new(Memory::new(SHARING_MEMORY, clock)),
-            shared: None,
+        Self::with_rules(None, Rules::default(), clock)
+    }
+
+    fn with_rules(sizes: Option<CacheSizes>, rules: Rules, clock: Arc<dyn Clock>) -> Self {
+        let sharing = CacheSizes {
             max_entry: DEFAULT_MAX_ENTRY,
-            on: false,
+            max_memory: SHARING_MEMORY,
+        };
+        let CacheSizes {
+            max_entry,
+            max_memory,
+        } = sizes.unwrap_or(sharing);
+        Self {
+            memory: Arc::new(Memory::new(max_memory, clock, rules)),
+            shared: OnceLock::new(),
+            max_entry,
+            on: sizes.is_some(),
         }
     }
 
@@ -144,8 +198,8 @@ impl ResultCache for ReplicaCache {
         if self.on {
             metrics::lookup(Tier::Memory, found.is_some());
         }
-        match &self.shared {
-            Some(shared) if found.is_none() => Box::pin(shared.find(key, self.mark())),
+        match self.shared() {
+            Some(shared) if found.is_none() => Box::pin(shared.find(key)),
             _ => Box::pin(std::future::ready(found)),
         }
     }
@@ -158,8 +212,8 @@ impl ResultCache for ReplicaCache {
         let purpose = match versions.filter(|_| self.on) {
             Some(versions) => Purpose::Store(Storing {
                 versions,
-                mark: self.mark(),
-                shared: self.shared.clone(),
+                mark: self.memory.mark().number,
+                shared: self.shared().cloned(),
             }),
             None => Purpose::Share,
         };
@@ -169,5 +223,13 @@ impl ResultCache for ReplicaCache {
             purpose,
             self.max_entry,
         ))
+    }
+
+    fn mark(&self) -> CacheMark {
+        self.memory.mark()
+    }
+
+    fn may_share(&self, reads: &ReadVersions, began: CacheMark) -> bool {
+        self.memory.may_share(reads, began)
     }
 }

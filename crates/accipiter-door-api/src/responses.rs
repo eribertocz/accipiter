@@ -41,6 +41,14 @@ pub(crate) fn with_body(status: StatusCode, media_type: &'static str, body: Vec<
     response
 }
 
+/// The response `status` with the JSON body `content`.
+pub(crate) fn json_response(status: StatusCode, content: &Value) -> Response {
+    match serde_json::to_vec(content) {
+        Ok(bytes) => with_body(status, "application/json", bytes),
+        Err(_) => internal(),
+    }
+}
+
 /// The problem response of `code` for `request_id`, with the `additional` members of the
 /// error document (ERR-3.1).
 pub(crate) fn problem_of(

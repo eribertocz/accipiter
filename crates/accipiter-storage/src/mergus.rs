@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use accipiter_ports::{Clock, ObjectKey, ReadOnlyStore, StoreError};
 
-use crate::places::{BucketName, S3Endpoint, read_from_directory};
+use crate::places::{BucketName, S3Endpoint, list_of_directory, read_from_directory};
 use crate::s3::{BucketAddress, S3Bucket};
 use crate::secrets::S3Credentials;
 
@@ -56,6 +56,15 @@ impl CatalogLocation {
             Some(prefix) => format!("{prefix}/{key}"),
             None => key.as_str().to_owned(),
         }
+    }
+
+    /// The catalog key of the key `object` of the bucket: the inverse of [`Self::object`].
+    fn key(&self, object: &str) -> Option<ObjectKey> {
+        let relative = match &self.prefix {
+            Some(prefix) => object.strip_prefix(prefix.as_str())?.strip_prefix('/')?,
+            None => object,
+        };
+        ObjectKey::new(relative)
     }
 }
 
@@ -109,6 +118,18 @@ impl ReadOnlyStore for MergusCatalog {
             .map(|object| object.map(|object| object.bytes))
             .map_err(|_| StoreError::Unavailable)
     }
+
+    async fn list(&self, prefix: &ObjectKey) -> Result<Vec<ObjectKey>, StoreError> {
+        let listed = self
+            .bucket
+            .list(&format!("{}/", self.location.object(prefix)))
+            .await
+            .map_err(|_| StoreError::Unavailable)?;
+        let names = listed.iter().map(|object| object.key.as_str());
+        let mut keys: Vec<ObjectKey> = names.filter_map(|key| self.location.key(key)).collect();
+        keys.sort_unstable();
+        Ok(keys)
+    }
 }
 
 /// The Mergus catalog in a local directory, its root (ADM-10.13): the object of a key is the file
@@ -133,6 +154,15 @@ impl ReadOnlyStore for MergusDirectory {
     ) -> impl Future<Output = Result<Option<Vec<u8>>, StoreError>> + Send {
         ready(read_from_directory(&self.0, key).map_err(|_| StoreError::Unavailable))
     }
+
+    /// The keys of the files under the directory of `prefix`. As in [`Self::read`], a root that is
+    /// missing is a catalog that does not answer.
+    fn list(
+        &self,
+        prefix: &ObjectKey,
+    ) -> impl Future<Output = Result<Vec<ObjectKey>, StoreError>> + Send {
+        ready(list_of_directory(&self.0, prefix).map_err(|_| StoreError::Unavailable))
+    }
 }
 
 #[cfg(test)]
@@ -151,10 +181,10 @@ mod tests {
         for url in ["s3://lake/gold/catalog", "s3://lake/gold/catalog/"] {
             let nested = CatalogLocation::from_url(url).unwrap();
             assert_eq!(nested.bucket().as_str(), "lake");
-            assert_eq!(
-                nested.object(&key("envs/prod/latest")),
-                "gold/catalog/envs/prod/latest"
-            );
+            let object = "gold/catalog/envs/prod/latest";
+            assert_eq!(nested.object(&key("envs/prod/latest")), object);
+            assert_eq!(nested.key(object), Some(key("envs/prod/latest")));
+            assert_eq!(nested.key("gold/catalogue/envs"), None);
         }
         assert_eq!(
             CatalogLocation::from_url("s3://lake/").unwrap(),
@@ -187,7 +217,19 @@ mod tests {
         assert_eq!(read("envs/prod/latest"), Ok(None));
         std::fs::write(root.join("envs/prod/latest"), b"{}").unwrap();
         assert_eq!(read("envs/prod/latest"), Ok(Some(b"{}".to_vec())));
+        let list = |prefix: &str| runtime.block_on(catalog.list(&key(prefix)));
+        assert_eq!(list("envs/prod/withdrawn"), Ok(Vec::new()));
+        std::fs::create_dir_all(root.join("envs/prod/withdrawn")).unwrap();
+        for name in ["b.json", "a.json", ".staging"] {
+            std::fs::write(root.join("envs/prod/withdrawn").join(name), b"{}").unwrap();
+        }
+        let markers = [
+            key("envs/prod/withdrawn/a.json"),
+            key("envs/prod/withdrawn/b.json"),
+        ];
+        assert_eq!(list("envs/prod/withdrawn"), Ok(markers.to_vec()));
         std::fs::remove_dir_all(&root).unwrap();
         assert_eq!(read("envs/prod/latest"), Err(StoreError::Unavailable));
+        assert_eq!(list("envs/prod/withdrawn"), Err(StoreError::Unavailable));
     }
 }

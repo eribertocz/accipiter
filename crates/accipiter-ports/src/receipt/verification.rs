@@ -6,7 +6,7 @@ use std::num::NonZeroU64;
 
 use accipiter_contracts::codes::ErrorCode;
 
-use crate::{AuditReadError, StoreError};
+use crate::{AuditReadError, ManifestId, StoreError};
 
 /// Why a receipt is not valid, in the order the checks run: the first that applies is the reason
 /// (RCP-6.2a).
@@ -62,10 +62,12 @@ pub struct AuditLink {
     pub hash: String,
 }
 
-/// A notice of a valid receipt about what backs it (RCP-6.2a). `publication_withdrawn` and
-/// `model_withdrawn` are never given before 0.8.0 and 0.12.0 (RCP-6.2b, RCP-6.2c).
+/// A notice of a valid receipt about what backs it, in the order in which they are given
+/// (RCP-6.2a). `model_withdrawn` is never given before 0.12.0 (RCP-6.2c).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum VerifyNotice {
+    /// `publication_withdrawn`: the publication of the receipt is withdrawn (RCP-6.2b).
+    PublicationWithdrawn,
     /// `repeat_unavailable`: `repeatable_until` is null or before the current instant.
     RepeatUnavailable,
 }
@@ -75,6 +77,7 @@ impl VerifyNotice {
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
+            Self::PublicationWithdrawn => "publication_withdrawn",
             Self::RepeatUnavailable => "repeat_unavailable",
         }
     }
@@ -91,7 +94,10 @@ pub struct ValidReceipt {
     pub standing: KeyStanding,
     /// The `audit_link` of the payload.
     pub audit_link: AuditLink,
-    /// The notices that apply, in the order of RCP-6.2a.
+    /// The `manifest_id` of the payload; `None` for a text that names no publication of Mergus,
+    /// which can have no marker.
+    pub manifest_id: Option<ManifestId>,
+    /// The notices that the receipt alone gives, in the order of RCP-6.2a.
     pub notices: Vec<VerifyNotice>,
 }
 
@@ -160,6 +166,10 @@ mod tests {
                 "bad_signature",
                 "malformed_payload"
             ]
+        );
+        assert_eq!(
+            VerifyNotice::PublicationWithdrawn.name(),
+            "publication_withdrawn"
         );
         assert_eq!(VerifyNotice::RepeatUnavailable.name(), "repeat_unavailable");
         assert_eq!(VerifyFailure::Malformed.code().text(), "ACC_RCP_MALFORMED");

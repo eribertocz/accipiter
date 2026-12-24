@@ -19,9 +19,12 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use accipiter_ports::{ByteSize, CacheMonitor, Clock, Randomness, ResultKey, SharedStore};
+use accipiter_ports::{
+    ByteSize, CacheMonitor, Clock, Randomness, ResultKey, SharedStore, SharedUsage, TierCount,
+};
 use tokio::sync::Semaphore;
 
+use crate::mark_reader::MarksAgain;
 use crate::memory::Memory;
 use breaker::Breaker;
 use name::Names;
@@ -31,7 +34,6 @@ use unremoved::Unremoved;
 
 pub(crate) use writing::Finished;
 
-pub use pass::TierCount;
 pub use sealing::CacheKey;
 
 /// The most writes pending in a replica **[Default]** (CCH-3.4a).
@@ -82,23 +84,28 @@ pub struct SharedTier {
     breaker: Arc<Breaker>,
     /// The reads in progress, one for each key (CCH-3.5).
     flights: Mutex<HashMap<ResultKey, Flight>>,
-    /// The entries that did not verify and could not be removed (CCH-4.3).
+    /// The entries that nobody may use and could not be removed (CCH-4.3, CCH-7.4).
     unremoved: Unremoved,
     /// The one opening that ends although nobody waits for it any more.
     lingering: Arc<Semaphore>,
     /// The writes that may still be pending.
     writes: Arc<Semaphore>,
     passes: Passes,
+    /// Who reads the marks again; `None` for a cache that nobody tells of purges.
+    marks: Option<Arc<dyn MarksAgain>>,
+    /// The one reading of the marks again at a time, whatever the entries that ask for it.
+    rereading: Semaphore,
 }
 
 impl SharedTier {
     /// The tier of `settings` over `parts`, of entries of at most `max_entry`, that copies what
-    /// it finds to `memory`.
+    /// it finds to `memory`. `marks` reads the marks again (CCH-7.4).
     pub(crate) fn new(
         memory: Arc<Memory>,
         max_entry: ByteSize,
         settings: SharedSettings,
         parts: SharedParts,
+        marks: Option<Arc<dyn MarksAgain>>,
     ) -> Self {
         Self {
             memory,
@@ -117,6 +124,8 @@ impl SharedTier {
             lingering: Arc::new(Semaphore::new(1)),
             writes: Arc::new(Semaphore::new(PENDING_WRITES)),
             passes: Passes::default(),
+            marks,
+            rereading: Semaphore::new(1),
         }
     }
 
@@ -130,5 +139,14 @@ impl SharedTier {
     #[must_use]
     pub fn count(&self) -> Option<TierCount> {
         self.passes.count()
+    }
+
+    /// What is known of the tier (CCH-10.1).
+    pub(crate) fn usage(&self) -> SharedUsage {
+        SharedUsage {
+            counted: self.count(),
+            max_bytes: self.settings.max_bytes.bytes(),
+            available: self.is_available(),
+        }
     }
 }

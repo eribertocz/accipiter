@@ -2,61 +2,27 @@
 //! counter of what they take. It lives only in the memory of the process and is never written to
 //! disk (CCH-4.5).
 //!
+//! It also knows the rules that make an entry unusable (CCH-6, CCH-7), under the same lock as the
+//! entries: a request sees a purge or a withdrawal whole, or not at all.
+//!
 //! The lock is held only to look at or change the entries: never while a result is copied,
 //! delivered or awaited.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use accipiter_ports::{AdoptedPublication, ByteSize, CachedResult, Clock, DataVersions, ResultKey};
+use accipiter_ports::{
+    AdoptedPublication, ByteSize, CacheMark, CachedResult, Clock, DataVersion, DataVersions,
+    ManifestId, MonotonicInstant, ReadVersions, ResultKey, Withdrawal,
+};
 
 use crate::budget::{Budget, Reservation};
-use crate::kept::KeptVersions;
+use crate::entries::{Entry, State};
 use crate::metrics::{self, Evicted, Tier};
+use crate::rules::{Covered, Knowledge, Rules, Verdict, any_of};
 
-/// A stored result, and the versions it was computed from (CCH-2.4).
-#[derive(Debug)]
-pub(crate) struct Entry {
-    /// The result.
-    pub(crate) result: Arc<CachedResult>,
-    /// Its list of versions (CCH-2.4c).
-    pub(crate) versions: DataVersions,
-    /// The memory of what surrounds its batches, held only to be given back with the entry.
-    pub(crate) _surroundings: Reservation,
-}
-
-impl Entry {
-    /// Whether a delivery still holds the result or one of its batches, such as that of the
-    /// request that computed it. Its memory would not be given back if it left (CCH-5.3).
-    fn is_delivered(&self) -> bool {
-        let batches = &self.result.batches;
-        Arc::strong_count(&self.result) > 1 || batches.iter().any(|batch| batch.hold.is_shared())
-    }
-}
-
-/// The place of an entry in the order of eviction: the least leaves first (CCH-5.2).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct Place {
-    /// Whether kept publications have all its versions.
-    kept: bool,
-    /// When it was last used, as the number of the use.
-    used: u64,
-}
-
-#[derive(Debug)]
-struct Slot {
-    entry: Entry,
-    place: Place,
-}
-
-/// The entries and their order: each key of `entries` is once in `order`.
-#[derive(Debug, Default)]
-struct State {
-    entries: HashMap<Arc<ResultKey>, Slot>,
-    order: BTreeMap<Place, Arc<ResultKey>>,
-    uses: u64,
-    kept: KeptVersions,
-}
+/// The entries whose memory is given back at most while the lock is held once.
+const TIDIED_AT_ONCE: usize = 256;
 
 /// The memory tier.
 pub(crate) struct Memory {
@@ -66,18 +32,24 @@ pub(crate) struct Memory {
 }
 
 impl Memory {
-    /// An empty tier of at most `maximum` bytes, whose kept publications expire by `clock`.
-    pub(crate) fn new(maximum: ByteSize, clock: Arc<dyn Clock>) -> Self {
+    /// An empty tier of at most `maximum` bytes under `rules`, whose kept publications expire by
+    /// `clock`.
+    pub(crate) fn new(maximum: ByteSize, clock: Arc<dyn Clock>, rules: Rules) -> Self {
         Self {
             budget: Arc::new(Budget::new(maximum)),
-            state: Mutex::default(),
+            state: Mutex::new(State::new(rules)),
             clock,
         }
     }
 
     /// The entries.
     pub(crate) fn entries(&self) -> usize {
-        self.state().entries.len()
+        self.state().groups.entries()
+    }
+
+    /// The cap in bytes.
+    pub(crate) fn maximum(&self) -> u64 {
+        self.budget.maximum()
     }
 
     /// The bytes in use.
@@ -95,30 +67,155 @@ impl Memory {
         }
     }
 
-    /// The result under `key`, which is now the last used.
+    /// The result under `key`, which is now the last used; none while what is known of purges and
+    /// withdrawals is too old (CCH-6.3a, CCH-7.3).
     pub(crate) fn find(&self, key: &ResultKey) -> Option<Arc<CachedResult>> {
-        self.state().find(key)
+        let (found, removed) = {
+            let mut state = self.state();
+            match state.knowledge(self.clock.now_monotonic()) {
+                Ok(()) => (state.find(key), 0),
+                Err(removed) => (None, removed),
+            }
+        };
+        self.observe_removed(Evicted::Purge, removed);
+        found
     }
 
-    /// Stores `entry` under `key`; an entry that is already there stays.
-    pub(crate) fn insert(&self, key: ResultKey, entry: Entry) {
-        let entries = {
+    /// Stores `entry` under `key` if it can be used, which it says; an entry that is already there
+    /// stays.
+    pub(crate) fn insert(&self, key: ResultKey, entry: Entry) -> Verdict {
+        let (verdict, entries, removed) = {
             let mut state = self.state();
-            state.insert(Arc::new(key), entry);
-            state.entries.len()
+            let known = state.knowledge(self.clock.now_monotonic());
+            let verdict = match known {
+                Ok(()) => state.rules.verdict(&entry.versions, entry.mark),
+                Err(_) => Verdict::Unknown,
+            };
+            if verdict == Verdict::Usable {
+                state.insert(Arc::new(key), entry);
+            }
+            (verdict, state.groups.entries(), known.err().unwrap_or(0))
         };
+        metrics::evicted(Tier::Memory, Evicted::Purge, removed);
         self.observe(entries);
+        verdict
     }
 
-    /// Removes every entry.
+    /// Whether a result of `versions`, whose execution began when the last mark known was `mark`,
+    /// can be used now.
+    pub(crate) fn verdict(&self, versions: &DataVersions, mark: u64) -> Verdict {
+        let state = self.state();
+        match state.rules.knowledge(self.clock.now_monotonic()) {
+            Knowledge::Enough => state.rules.verdict(versions, mark),
+            Knowledge::NoWithdrawals | Knowledge::NoMarks => Verdict::Unknown,
+        }
+    }
+
+    /// Whether what is known of purges and withdrawals lets the cache be used now.
+    pub(crate) fn is_told(&self) -> bool {
+        let known = self.state().rules.knowledge(self.clock.now_monotonic());
+        known == Knowledge::Enough
+    }
+
+    /// Removes every entry, whose memory is given back at once.
     pub(crate) fn clear(&self) {
-        let removed = {
-            let mut state = self.state();
-            state.order.clear();
-            std::mem::take(&mut state.entries)
-        };
+        let removed = self.state().clear();
         drop(removed);
         self.observe(0);
+    }
+
+    /// Gives back the memory of some of the entries that were removed; whether some are left.
+    pub(crate) fn tidy(&self) -> bool {
+        let mut removed = Vec::with_capacity(TIDIED_AT_ONCE);
+        let left = {
+            let mut state = self.state();
+            (0..TIDIED_AT_ONCE).all(|_| state.tidy_one(|slot| removed.push(slot)))
+        };
+        drop(removed);
+        left
+    }
+
+    /// When an execution that begins now begins (CCH-7.4).
+    pub(crate) fn mark(&self) -> CacheMark {
+        CacheMark {
+            number: self.state().rules.last_mark(),
+            began: Some(self.clock.now_monotonic()),
+        }
+    }
+
+    /// Whether a request that arrives now may share an execution of `reads` that began at `began`
+    /// (REC-9.1a).
+    pub(crate) fn may_share(&self, reads: &ReadVersions, began: CacheMark) -> bool {
+        let now = self.clock.now_monotonic();
+        self.state().rules.may_share(reads, began, now)
+    }
+
+    /// Applies the mark `number`, of what `covered` says, once; the entries it removed.
+    pub(crate) fn purge(&self, number: u64, covered: Covered) -> u64 {
+        let removed = {
+            let mut state = self.state();
+            if let Some(removed) = state.rules.applied(number) {
+                return removed;
+            }
+            let removed = state.groups.detach(|versions| covered.has(versions));
+            state.rules.mark(number, covered, removed);
+            removed
+        };
+        self.observe_removed(Evicted::Purge, removed);
+        removed
+    }
+
+    /// Removes every entry without a mark (CCH-7.3, CCH-10.3).
+    pub(crate) fn empty(&self) {
+        let removed = self.state().groups.detach(|_| true);
+        self.observe_removed(Evicted::Purge, removed);
+    }
+
+    /// Takes note that every mark written before `began` is known.
+    pub(crate) fn marks_read(&self, began: MonotonicInstant) {
+        self.state().rules.marks_read(began);
+    }
+
+    /// The marks known: the number of the last, if they were read, and how many count (CCH-7.4a).
+    pub(crate) fn marks(&self) -> (Option<u64>, u64) {
+        let state = self.state();
+        (state.rules.known_mark(), state.rules.counted_marks())
+    }
+
+    /// Removes the entries if the marks are no longer known (CCH-7.3).
+    pub(crate) fn check_age(&self) {
+        let known = self.state().knowledge(self.clock.now_monotonic());
+        self.observe_removed(Evicted::Purge, known.err().unwrap_or(0));
+    }
+
+    /// Those of `named` whose withdrawal is not known yet.
+    pub(crate) fn unknown(&self, named: &[ManifestId]) -> Vec<ManifestId> {
+        self.state().rules.unknown(named)
+    }
+
+    /// Withdraws `manifest_id`, which introduced `introduced` (CCH-6.3).
+    pub(crate) fn withdraw(
+        &self,
+        manifest_id: ManifestId,
+        introduced: Vec<DataVersion>,
+    ) -> Withdrawal {
+        let introduced: HashSet<DataVersion> = introduced.into_iter().collect();
+        let removed = {
+            let mut state = self.state();
+            let removed = state.groups.detach(|own| any_of(own, &introduced));
+            state.rules.withdraw(manifest_id.clone(), introduced);
+            removed
+        };
+        self.observe_removed(Evicted::Withdrawn, removed);
+        Withdrawal {
+            manifest_id,
+            removed,
+        }
+    }
+
+    /// Takes note that the publications withdrawn before `began` are known, and are `named`.
+    pub(crate) fn withdrawals_read(&self, began: MonotonicInstant, named: &[ManifestId]) {
+        self.state().rules.withdrawals_read(began, named);
     }
 
     /// Takes `bytes`, evicting entries while they do not fit; `None` when they do not fit after
@@ -140,13 +237,16 @@ impl Memory {
                 if let Some(reservation) = self.budget.reserve(bytes) {
                     break Some(reservation);
                 }
+                if state.tidy_one(drop) {
+                    continue;
+                }
                 match state.evict() {
-                    Some(Evicted::Space) => space += 1,
-                    Some(Evicted::Version) => version += 1,
+                    Some(true) => version += 1,
+                    Some(false) => space += 1,
                     None => break None,
                 }
             };
-            (reservation, state.entries.len())
+            (reservation, state.groups.entries())
         };
         if space + version > 0 {
             metrics::evicted(Tier::Memory, Evicted::Space, space);
@@ -154,6 +254,14 @@ impl Memory {
             self.observe(entries);
         }
         reservation
+    }
+
+    /// Counts the `removed` entries that left for `reason`, if any.
+    fn observe_removed(&self, reason: Evicted, removed: u64) {
+        if removed > 0 {
+            metrics::evicted(Tier::Memory, reason, removed);
+            self.observe(self.entries());
+        }
     }
 
     fn observe(&self, entries: usize) {
@@ -166,62 +274,6 @@ impl Memory {
     }
 }
 
-impl State {
-    fn next_use(&mut self) -> u64 {
-        self.uses += 1;
-        self.uses
-    }
-
-    fn find(&mut self, key: &ResultKey) -> Option<Arc<CachedResult>> {
-        let used = self.next_use();
-        let slot = self.entries.get_mut(key)?;
-        let place = Place { used, ..slot.place };
-        if let Some(key) = self.order.remove(&slot.place) {
-            self.order.insert(place, key);
-        }
-        slot.place = place;
-        Some(Arc::clone(&slot.entry.result))
-    }
-
-    fn insert(&mut self, key: Arc<ResultKey>, entry: Entry) {
-        if self.entries.contains_key(&key) {
-            return;
-        }
-        let place = Place {
-            kept: self.kept.have(&entry.versions),
-            used: self.next_use(),
-        };
-        self.order.insert(place, Arc::clone(&key));
-        self.entries.insert(key, Slot { entry, place });
-    }
-
-    /// Removes the first entry of the order that no delivery holds (CCH-5.3); why it left, or
-    /// `None` when there is none.
-    fn evict(&mut self) -> Option<Evicted> {
-        let (place, key) = self.order.iter().find(|(_, key)| {
-            let slot = self.entries.get(*key);
-            slot.is_none_or(|slot| !slot.entry.is_delivered())
-        })?;
-        let (place, key) = (*place, Arc::clone(key));
-        self.order.remove(&place);
-        self.entries.remove(&key);
-        Some(if place.kept {
-            Evicted::Space
-        } else {
-            Evicted::Version
-        })
-    }
-
-    /// Places every entry again, once the versions of the kept publications changed.
-    fn place_again(&mut self) {
-        self.order.clear();
-        for (key, slot) in &mut self.entries {
-            slot.place.kept = self.kept.have(&slot.entry.versions);
-            self.order.insert(slot.place, Arc::clone(key));
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use accipiter_contracts::Timestamp;
@@ -231,6 +283,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::entries::Slot;
 
     /// A publication adopted `hour` hours after the epoch and readable for two.
     fn publication(hour: i128) -> AdoptedPublication {
@@ -248,7 +301,11 @@ mod tests {
     #[test]
     fn cch_3_1_the_publications_past_their_window_are_forgotten_with_room_to_spare() {
         let clock = Arc::new(TestClock::new(UtcTimestamp::from_unix_nanoseconds(0)));
-        let memory = Memory::new(ByteSize::new(100), Arc::clone(&clock) as _);
+        let memory = Memory::new(
+            ByteSize::new(100),
+            Arc::clone(&clock) as _,
+            Rules::default(),
+        );
         for hour in 0..50 {
             memory.pinned(&publication(hour));
             assert!(memory.state().kept.publications() <= 2, "hour {hour}");
@@ -256,21 +313,35 @@ mod tests {
         }
     }
 
+    /// The entry of the table `sales`, whose rows have nothing.
+    fn entry(memory: &Memory) -> Entry {
+        let facts = ResultFacts {
+            rows: 1,
+            bytes: 8,
+            fingerprint: "fp".to_owned(),
+            computed_at: UtcTimestamp::from_unix_nanoseconds(1),
+            plan_hash: "plan".to_owned(),
+        };
+        let version = DataVersion {
+            table: "sales".to_owned(),
+            token: "7".to_owned(),
+        };
+        Entry {
+            result: Arc::new(CachedResult {
+                facts,
+                batches: Vec::new(),
+            }),
+            versions: [version].into_iter().collect(),
+            mark: 0,
+            _surroundings: memory.reserve(1).unwrap(),
+        }
+    }
+
     // Covers: behavior/cache.md#11
     #[test]
     fn cch_2_5_an_entry_has_nothing_of_who_computed_it() {
         let clock = Arc::new(TestClock::new(UtcTimestamp::from_unix_nanoseconds(0)));
-        let memory = Memory::new(ByteSize::new(100), clock);
-        let result = CachedResult {
-            facts: ResultFacts {
-                rows: 1,
-                bytes: 8,
-                fingerprint: "fp".to_owned(),
-                computed_at: UtcTimestamp::from_unix_nanoseconds(1),
-                plan_hash: "plan".to_owned(),
-            },
-            batches: Vec::new(),
-        };
+        let memory = Memory::new(ByteSize::new(100), clock, Rules::default());
         let key = ResultKey {
             partition: CachePartition {
                 dialect: "test".to_owned(),
@@ -278,25 +349,24 @@ mod tests {
             },
             key: "k".to_owned(),
         };
-        let version = DataVersion {
-            table: "sales".to_owned(),
-            token: "7".to_owned(),
-        };
-        let entry = Entry {
-            result: Arc::new(result),
-            versions: [version].into_iter().collect(),
-            _surroundings: memory.reserve(1).unwrap(),
-        };
-        memory.insert(key.clone(), entry);
+        memory.insert(key.clone(), entry(&memory));
         let mut state = memory.state();
-        let Slot { entry, place: _ } = state.entries.remove(&key).unwrap();
+        let Slot {
+            entry,
+            place: _,
+            group: _,
+        } = state.entries.remove(&key).unwrap();
         // Every member of an entry is named here: a new one does not compile until it is looked
         // at.
         let Entry {
             result,
             versions,
+            mark: 0,
             _surroundings: _,
-        } = entry;
+        } = entry
+        else {
+            panic!("the mark given");
+        };
         let CachedResult { facts, batches } = Arc::unwrap_or_clone(result);
         let ResultFacts {
             rows,
