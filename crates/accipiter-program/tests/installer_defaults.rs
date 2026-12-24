@@ -127,3 +127,25 @@ fn adm_10_13_the_catalog_is_a_local_directory_without_credentials() {
         assert!(report.contains(&line), "{report}");
     }
 }
+
+// Covers: behavior/admin/delivery.md#23
+#[test]
+fn adm_10_14_the_place_of_mergus_is_given_in_place_of_its_catalog() {
+    let mut installation = Installation::minimal("mergus-location");
+    let gold = format!("{}/gold", text_of(installation.root()));
+    let location = format!("location = \"{gold}\"\n");
+    let section = format!("[mergus]\n{location}");
+    installation.configuration.push_str(&section);
+    installation.configure();
+    assert_eq!(check(&installation), "ok\n");
+    ready_then_stopped(&installation);
+
+    let both = format!("{location}catalog_url = \"{gold}/catalog\"\n");
+    installation.change(&location, &both);
+    let expected = problem("mergus.location", "value not allowed", "ADM-2.3");
+    assert_eq!(check(&installation), expected);
+    installation.change(&both, "environment = \"prod\"\n");
+    let report = check(&installation);
+    let line = "accipiter.toml: mergus.catalog_url: required (ADM-2.9)\n";
+    assert!(report.contains(line), "{report}");
+}

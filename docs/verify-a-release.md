@@ -2,7 +2,7 @@
 
 Every release of Accipiter is built by the release workflow (`.github/workflows/release.yml`)
 from the tag the maintainer created on `main`. From 0.6.0 a release is a delivery under the
-contract C6 1.0 of [`ornis`](https://github.com/eribertocz/ornis) (CIN-4.8): one archive per
+contract C6 1.1 of [`ornis`](https://github.com/eribertocz/ornis) (CIN-4.8): one archive per
 platform, a container image, a bill of materials per archive, a release sheet and a checksums
 file, each with a signature of its own. Check a file before you install it, in one of these ways
 (CIN-4.5):
@@ -18,7 +18,7 @@ The examples use version `0.7.0` on Linux x86-64. Replace the version and the pl
 ## 1. With `ornis-delivery`
 
 `ornis-delivery` is a program of the [releases of `ornis`](https://github.com/eribertocz/ornis/releases),
-0.1.1 or later. It needs every file of the release, in one directory:
+0.2.2 or later. It needs every file of the release, in one directory:
 
 ```sh
 gh release download v0.7.0 --repo eribertocz/accipiter --dir accipiter-0.7.0
