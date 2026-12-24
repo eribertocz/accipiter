@@ -218,10 +218,21 @@ fn parts() -> (
     )
 }
 
-/// The test implementations that hold several interfaces each, and the probes of readiness.
-fn groups() -> (Regenerated, Arc<TestDiscover>, Vec<Arc<TestProbe>>) {
+/// The test implementations that hold several interfaces each, the probes of readiness and the
+/// result cache.
+fn groups() -> (
+    Regenerated,
+    Arc<TestDiscover>,
+    Vec<Arc<TestProbe>>,
+    Arc<TestCache>,
+) {
     let probes = (0..4).map(|_| Arc::new(TestProbe::default())).collect();
-    (Regenerated::default(), Arc::default(), probes)
+    (
+        Regenerated::default(),
+        Arc::default(),
+        probes,
+        Arc::default(),
+    )
 }
 
 impl Harness {
@@ -261,10 +272,9 @@ impl Harness {
 
     fn wired(publication: Arc<TestPublication>, statuses: Arc<TestStatuses>) -> Self {
         let (clock, audit, limits, usage) = observers();
-        let cache = Arc::<TestCache>::default();
         let (models, registry, executor, reader) = doubles(&audit);
         let (compiler, receipts, kept, sessions) = parts();
-        let (regeneration, discover, probes) = groups();
+        let (regeneration, discover, probes, cache) = groups();
         let components = DataComponents {
             clock: clock.clone(),
             limits: limits.clone(),
