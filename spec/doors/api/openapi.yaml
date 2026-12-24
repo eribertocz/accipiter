@@ -1600,7 +1600,21 @@ paths:
           description: Usage
           content:
             application/json:
-              schema: *id002
+              schema:
+                type: object
+                required: [enabled, partition, memory, shared, last_mark]
+                properties:
+                  enabled: {type: boolean}
+                  partition: {type: [object, 'null']}
+                  memory: {type: [object, 'null']}
+                  shared: {type: [object, 'null']}
+                  last_mark: {type: [integer, 'null'], minimum: 0}
+              example:
+                enabled: true
+                partition: {dialect: DUCKDB, engine_version: 1.4.2}
+                memory: {entries: 1200, bytes: 734003200, max_bytes: 2147483648}
+                shared: null
+                last_mark: 3
         default: *id001
   /v1/admin/cache/purge:
     post:
@@ -1614,13 +1628,30 @@ paths:
         required: true
         content:
           application/json:
-            schema: *id002
+            schema:
+              type: object
+              required: [range]
+              properties:
+                range: {enum: [all, table, publication]}
+                table: {type: string, minLength: 1}
+                manifest_id: {type: string, minLength: 1}
+              additionalProperties: false
+            example: {range: table, table: gold.sales.orders}
       responses:
         '200':
           description: Entries removed
           content:
             application/json:
-              schema: *id002
+              schema:
+                type: object
+                required: [mark, range, table_in_publication, removed_here, effective_everywhere_in_seconds]
+                properties:
+                  mark: {type: integer, minimum: 1}
+                  range: {enum: [all, table, publication]}
+                  table_in_publication: {type: [boolean, 'null']}
+                  removed_here: {type: integer, minimum: 0}
+                  effective_everywhere_in_seconds: {type: integer, minimum: 0}
+              example: {mark: 4, range: table, table_in_publication: true, removed_here: 12, effective_everywhere_in_seconds: 60}
         default: *id001
   /v1/admin/warm-plan:
     get:

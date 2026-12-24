@@ -26,7 +26,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | [`behavior/audit/personal-data.md`](behavior/audit/personal-data.md) | AUD-4 Personal data in filters | When the value of a filter may be written in clear text in the audit log, and how Accipiter decides that a field or a metric holds personal data. |
 | [`behavior/audit/reading-and-expiry.md`](behavior/audit/reading-and-expiry.md) | AUD-8 Reading and verification, AUD-9 Expiry | Who may read the audit log and what they receive, how its integrity is verified, and how records expire without breaking the chain. |
 | [`behavior/audit/records.md`](behavior/audit/records.md) | AUD-1 Principles, AUD-2 What is recorded, AUD-3 Content of a request record | What the audit log is for, what is recorded in it and what an audit record of a request holds. |
-| [`behavior/cache.md`](behavior/cache.md) | CCH-1 Principles, CCH-2 What is stored and what is not, CCH-3 Two tiers, CCH-4 Encryption and seal, CCH-5 Eviction, CCH-6 Withdrawn publication, CCH-7 Purge, CCH-8 The other caches, CCH-9 Measurement | How Accipiter stores results to answer faster without ever changing an answer: what is stored, under which key, in which tiers, how entries are encrypted, evicted, withdrawn and purged. |
+| [`behavior/cache.md`](behavior/cache.md) | CCH-1 Principles, CCH-2 What is stored and what is not, CCH-3 Two tiers, CCH-4 Encryption and seal, CCH-5 Eviction, CCH-6 Withdrawn publication, CCH-7 Purge, CCH-8 The other caches, CCH-9 Measurement, CCH-10 The two functions of the administrator, CCH-11 The configuration | How Accipiter stores results to answer faster without ever changing an answer: what is stored, under which key, in which tiers, how entries are encrypted, evicted, withdrawn and purged. |
 | [`behavior/discover/catalog.md`](behavior/discover/catalog.md) | DIS-1 Principles, DIS-2 The catalog, DIS-3 Seeing an element and what can be combined, DIS-10 Governance data and languages | How a client learns what it may ask: the catalog of each user, how it is versioned and paged, what an element shows, what can be combined, and the governance data and languages of the model. |
 | [`behavior/discover/search.md`](behavior/discover/search.md) | DIS-4 Search, DIS-9 Search by value | How a user finds a metric or a field by text, and how a user finds which field holds a given value, without either ever revealing something the user cannot see. |
 | [`behavior/discover/values-and-freshness.md`](behavior/discover/values-and-freshness.md) | DIS-5 Values of a field, DIS-6 Freshness, DIS-7 Capabilities, DIS-8 Explain and news | The discover functions that are not the catalog or the search: the values of a field, how fresh the data is, what this Accipiter can do, the explanation of a request, and what changed in the model. |
@@ -70,7 +70,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | [`doors/api/query.md`](doors/api/query.md) | API-3 Query, API-4 Receipt, API-6 Status and cancellation | How a query is requested and delivered over HTTP, how its receipt is obtained, and how a request is followed and cancelled. |
 | [`doors/api/transport.md`](doors/api/transport.md) | API-1 Principles, API-2 Transport and security, API-9 Health | The rules every HTTP request to Accipiter meets before it becomes a request of the core: versioning, encryption, headers, browsers, and the two health checks. |
 | [`doors/mcp-tools.md`](doors/mcp-tools.md) | MCP-3 Tools | The fixed list of tools the MCP door offers, the scope each requires, and the rules their names, descriptions and schemas follow. |
-| [`doors/mcp.md`](doors/mcp.md) | MCP-1 Principles, MCP-2 Transport, MCP-4 Results, MCP-5 Protection against hidden instructions in data, MCP-6 Errors, MCP-7 Long queries and cancellation | The read-only door for AI agents (Nucifraga and others), over the Model Context Protocol 2026-07-28: transport, results, protection against hidden instructions in data, errors, and long queries. |
+| [`doors/mcp.md`](doors/mcp.md) | MCP-1 Principles, MCP-2 Transport, MCP-4 Results, MCP-5 Protection against hidden instructions in data, MCP-6 Errors, MCP-7 Long queries and cancellation | The read-only door for AI agents of other makers (Nucifraga uses the API door), over the Model Context Protocol 2026-07-28: transport, results, protection against hidden instructions in data, errors, and long queries. |
 | [`doors/sql.md`](doors/sql.md) | SQL-1 Principles, SQL-2 Transport and identity, SQL-3 Query, SQL-4 Receipt, SQL-5 The model as a catalog, SQL-6 Cancellation and long queries, SQL-7 Errors | The door for analysts who work from Python, R or notebooks, over Arrow Flight SQL and ADBC drivers. |
 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-1 What a case is, CFS-2 Layout, CFS-3 Case format, CFS-4 Coverage, CFS-5 Expected documents, CFS-6 Running the suite | The suite is the executable form of this specification: a rule is implemented when its cases pass. |
 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-1 On every pull request and every push to `main`, CIN-2 Scheduled, CIN-3 Rules of CI, CIN-4 Releasing a version, CIN-5 Compatibility matrix | Every check CI runs, what it enforces and whether it blocks; and how a version is released. |
@@ -101,7 +101,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | ADM-9 | [`behavior/admin/operations.md`](behavior/admin/operations.md) | ADM-9.1, ADM-9.2, ADM-9.3 |
 | ADM-10 | [`behavior/admin/delivery.md`](behavior/admin/delivery.md) | ADM-10.1, ADM-10.2, ADM-10.3, ADM-10.4, ADM-10.5, ADM-10.6, ADM-10.7, ADM-10.8, ADM-10.9, ADM-10.10, ADM-10.11, ADM-10.12, ADM-10.13, ADM-10.14 |
 | API-1 | [`doors/api/transport.md`](doors/api/transport.md) | API-1.1, API-1.2, API-1.3, API-1.4 |
-| API-2 | [`doors/api/transport.md`](doors/api/transport.md) | API-2.1, API-2.2, API-2.3, API-2.3a, API-2.4, API-2.5, API-2.6, API-2.7, API-2.8, API-2.9, API-2.10, API-2.11, API-2.12 |
+| API-2 | [`doors/api/transport.md`](doors/api/transport.md) | API-2.1, API-2.2, API-2.2a, API-2.3, API-2.3a, API-2.4, API-2.5, API-2.6, API-2.7, API-2.8, API-2.9, API-2.10, API-2.11, API-2.12 |
 | API-3 | [`doors/api/query.md`](doors/api/query.md) | API-3.1, API-3.2, API-3.3, API-3.4, API-3.5, API-3.6, API-3.7, API-3.8, API-3.9 |
 | API-4 | [`doors/api/query.md`](doors/api/query.md) | API-4.1, API-4.2, API-4.3, API-4.4 |
 | API-5 | [`doors/api/batch.md`](doors/api/batch.md) | API-5.1, API-5.2, API-5.3, API-5.4 |
@@ -118,15 +118,17 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | AUD-7 | [`behavior/audit/chain-and-seals.md`](behavior/audit/chain-and-seals.md) | AUD-7.1, AUD-7.1a, AUD-7.2, AUD-7.3, AUD-7.4, AUD-7.5, AUD-7.6, AUD-7.7, AUD-7.8 |
 | AUD-8 | [`behavior/audit/reading-and-expiry.md`](behavior/audit/reading-and-expiry.md) | AUD-8.1, AUD-8.1a, AUD-8.2, AUD-8.2a, AUD-8.3, AUD-8.3a, AUD-8.3b, AUD-8.4, AUD-8.4a, AUD-8.5, AUD-8.5a, AUD-8.6, AUD-8.7, AUD-8.8, AUD-8.9 |
 | AUD-9 | [`behavior/audit/reading-and-expiry.md`](behavior/audit/reading-and-expiry.md) | AUD-9.1, AUD-9.2, AUD-9.3, AUD-9.4, AUD-9.5, AUD-9.6, AUD-9.7, AUD-9.8, AUD-9.9, AUD-9.10 |
-| CCH-1 | [`behavior/cache.md`](behavior/cache.md) | CCH-1.1, CCH-1.2, CCH-1.3, CCH-1.3a, CCH-1.4, CCH-1.5, CCH-1.6 |
-| CCH-2 | [`behavior/cache.md`](behavior/cache.md) | CCH-2.1, CCH-2.2, CCH-2.3, CCH-2.4, CCH-2.5, CCH-2.6 |
-| CCH-3 | [`behavior/cache.md`](behavior/cache.md) | CCH-3.1, CCH-3.2, CCH-3.3, CCH-3.4, CCH-3.5 |
-| CCH-4 | [`behavior/cache.md`](behavior/cache.md) | CCH-4.1, CCH-4.2, CCH-4.3, CCH-4.4, CCH-4.5 |
-| CCH-5 | [`behavior/cache.md`](behavior/cache.md) | CCH-5.1, CCH-5.2, CCH-5.3 |
-| CCH-6 | [`behavior/cache.md`](behavior/cache.md) | CCH-6.1, CCH-6.2, CCH-6.3, CCH-6.4 |
-| CCH-7 | [`behavior/cache.md`](behavior/cache.md) | CCH-7.1, CCH-7.2, CCH-7.3 |
+| CCH-1 | [`behavior/cache.md`](behavior/cache.md) | CCH-1.1, CCH-1.2, CCH-1.3, CCH-1.3a, CCH-1.4, CCH-1.5, CCH-1.6, CCH-1.7, CCH-1.8 |
+| CCH-2 | [`behavior/cache.md`](behavior/cache.md) | CCH-2.1, CCH-2.1a, CCH-2.1b, CCH-2.2, CCH-2.3, CCH-2.4, CCH-2.4a, CCH-2.4b, CCH-2.4c, CCH-2.5, CCH-2.6 |
+| CCH-3 | [`behavior/cache.md`](behavior/cache.md) | CCH-3.1, CCH-3.2, CCH-3.3, CCH-3.4, CCH-3.4a, CCH-3.5, CCH-3.5a |
+| CCH-4 | [`behavior/cache.md`](behavior/cache.md) | CCH-4.1, CCH-4.2, CCH-4.2a, CCH-4.3, CCH-4.4, CCH-4.5 |
+| CCH-5 | [`behavior/cache.md`](behavior/cache.md) | CCH-5.1, CCH-5.2, CCH-5.3, CCH-5.4, CCH-5.4a, CCH-5.4b, CCH-5.5 |
+| CCH-6 | [`behavior/cache.md`](behavior/cache.md) | CCH-6.1, CCH-6.2, CCH-6.3, CCH-6.3a, CCH-6.4 |
+| CCH-7 | [`behavior/cache.md`](behavior/cache.md) | CCH-7.1, CCH-7.2, CCH-7.3, CCH-7.4, CCH-7.4a, CCH-7.4b |
 | CCH-8 | [`behavior/cache.md`](behavior/cache.md) | CCH-8.1, CCH-8.2 |
-| CCH-9 | [`behavior/cache.md`](behavior/cache.md) | CCH-9.1, CCH-9.2 |
+| CCH-9 | [`behavior/cache.md`](behavior/cache.md) | CCH-9.1, CCH-9.2, CCH-9.3 |
+| CCH-10 | [`behavior/cache.md`](behavior/cache.md) | CCH-10.1, CCH-10.2, CCH-10.3 |
+| CCH-11 | [`behavior/cache.md`](behavior/cache.md) | CCH-11.1 |
 | CFS-1 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-1.1, CFS-1.2, CFS-1.3, CFS-1.4, CFS-1.5 |
 | CFS-2 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-2.1, CFS-2.2 |
 | CFS-3 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-3.1, CFS-3.2, CFS-3.3, CFS-3.4, CFS-3.5, CFS-3.6, CFS-3.7, CFS-3.8, CFS-3.9, CFS-3.10, CFS-3.11, CFS-3.12 |
@@ -191,11 +193,11 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | FLU-13 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-13.1, FLU-13.2, FLU-13.3, FLU-13.4, FLU-13.5, FLU-13.6, FLU-13.7, FLU-13.8 |
 | FLU-14 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-14.1, FLU-14.2, FLU-14.3, FLU-14.4, FLU-14.5, FLU-14.6 |
 | IDN-1 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-1.1, IDN-1.2, IDN-1.3, IDN-1.4, IDN-1.5, IDN-1.6, IDN-1.7, IDN-1.8 |
-| IDN-2 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-2.1, IDN-2.2, IDN-2.3, IDN-2.4, IDN-2.4a, IDN-2.4b, IDN-2.5, IDN-2.6, IDN-2.7 |
+| IDN-2 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-2.1, IDN-2.2, IDN-2.3, IDN-2.4, IDN-2.4a, IDN-2.4b, IDN-2.4c, IDN-2.5, IDN-2.6, IDN-2.7 |
 | IDN-3 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-3.1, IDN-3.2, IDN-3.3, IDN-3.4, IDN-3.5, IDN-3.6, IDN-3.7, IDN-3.8, IDN-3.9, IDN-3.10, IDN-3.11, IDN-3.12 |
 | IDN-4 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-4.1, IDN-4.2, IDN-4.3, IDN-4.4, IDN-4.5, IDN-4.6 |
 | IDN-5 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-5.1, IDN-5.2, IDN-5.3 |
-| IDN-6 | [`behavior/identity/scopes-and-claims.md`](behavior/identity/scopes-and-claims.md) | IDN-6.1, IDN-6.2, IDN-6.3, IDN-6.4, IDN-6.5, IDN-6.6, IDN-6.7 |
+| IDN-6 | [`behavior/identity/scopes-and-claims.md`](behavior/identity/scopes-and-claims.md) | IDN-6.1, IDN-6.2, IDN-6.2a, IDN-6.3, IDN-6.4, IDN-6.5, IDN-6.6, IDN-6.7 |
 | IDN-7 | [`behavior/identity/scopes-and-claims.md`](behavior/identity/scopes-and-claims.md) | IDN-7.1, IDN-7.2, IDN-7.3, IDN-7.4, IDN-7.5, IDN-7.6, IDN-7.7, IDN-7.8 |
 | IDN-8 | [`behavior/identity/scopes-and-claims.md`](behavior/identity/scopes-and-claims.md) | IDN-8.1, IDN-8.2, IDN-8.3, IDN-8.4, IDN-8.5 |
 | IDN-9 | [`behavior/identity/optional.md`](behavior/identity/optional.md) | IDN-9.1, IDN-9.2, IDN-9.3, IDN-9.4, IDN-9.5 |
@@ -274,7 +276,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | REC-6 | [`behavior/request-path.md`](behavior/request-path.md) | REC-6.1, REC-6.2, REC-6.3, REC-6.4, REC-6.5, REC-6.6, REC-6.7 |
 | REC-7 | [`behavior/request-path.md`](behavior/request-path.md) | REC-7.1, REC-7.2, REC-7.3, REC-7.4 |
 | REC-8 | [`behavior/request-path.md`](behavior/request-path.md) | REC-8.1, REC-8.2, REC-8.3, REC-8.4, REC-8.5, REC-8.6, REC-8.7 |
-| REC-9 | [`behavior/request-path.md`](behavior/request-path.md) | REC-9.1, REC-9.2, REC-9.3, REC-9.4, REC-9.5 |
+| REC-9 | [`behavior/request-path.md`](behavior/request-path.md) | REC-9.1, REC-9.1a, REC-9.1b, REC-9.2, REC-9.3, REC-9.4, REC-9.5 |
 | REC-10 | [`behavior/request-path.md`](behavior/request-path.md) | REC-10.1, REC-10.2, REC-10.3, REC-10.4, REC-10.5, REC-10.6 |
 | REC-11 | [`behavior/request-path.md`](behavior/request-path.md) | REC-11.1, REC-11.2, REC-11.3, REC-11.4, REC-11.5, REC-11.6, REC-11.7 |
 | REC-12 | [`behavior/request-path.md`](behavior/request-path.md) | REC-12.1, REC-12.2, REC-12.3 |

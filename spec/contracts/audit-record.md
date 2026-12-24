@@ -20,9 +20,9 @@ One record of the audit log: its clear-text part and the envelope of its encrypt
 | `identity` | `issuer_id`, `subject`, `user_type`, `actor`, `token_id` |
 | `scopes`, `roles`, `attribute_names` | — |
 | `session_id`, `pinned` | `model`, `manifest_id`, `reference_time`, `time_zone` |
-| `asked` | `metrics`, `dimensions`, `filters` (entries `{fields, operator, values, inlined}`, AUD-4.11), `form` (`query` or `sql`); in other kinds, `action` and the members its rule names (for example `changes`, AUD-3.6); `origin` in a grouped rejection (AUD-2.3) and a `security` record; `scopes_dropped` in a `scope_above_ceiling` record (AUD-2.1) |
+| `asked` | `metrics`, `dimensions`, `filters` (entries `{fields, operator, values, inlined}`, AUD-4.11), `form` (`query` or `sql`); in other kinds, `action` and the members its rule names (for example `changes`, AUD-3.6); `origin` in a grouped rejection (AUD-2.3) and a `security` record; `scopes_dropped` in a `scope_above_ceiling` record (AUD-2.1); `range`, `table` and `manifest_id` in the records of the cache (CCH-6.4, CCH-7.2) |
 | `plan` | `plan_hash`, `cache_key`, `producer`, `dialect`, `data_source` |
-| `outcome` | `status`, `code`, `rows`, `bytes`, `cache`, `result_fingerprint`, `receipt_id`, `shared_execution`; `count` in a grouped rejection (AUD-2.3) |
+| `outcome` | `status`, `code`, `rows`, `bytes`, `cache`, `result_fingerprint`, `receipt_id`, `shared_execution`; `count` in a grouped rejection (AUD-2.3); `mark` and `entries_removed` in the records of the cache (CCH-6.4, CCH-7.2) |
 | `timings_ms` | Per stage |
 | `warnings` | Codes of the Menura warnings |
 | `sealed` | Encrypted sealed part: `period`, `nonce`, `ciphertext` |

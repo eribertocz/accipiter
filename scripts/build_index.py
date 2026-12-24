@@ -19,6 +19,9 @@ RULE = re.compile(r"\*\*([A-Z]{3}-\d+(?:\.\d+[a-z]?)?)[.*]")
 RULE_ROW = re.compile(r"^\| \*{0,2}([A-Z]{3}-\d+(?:\.\d+[a-z]?)?)\*{0,2} \|", re.M)
 SECTION = re.compile(r"^## ([A-Z]{3}-\d+) (.+)$", re.M)
 RULE_LIST = re.compile(r"[A-Z]{3}-\d+(?:\.\d+[a-z]?)?(?:,? (?:and )?[A-Z]{3}-\d+(?:\.\d+[a-z]?)?)*")
+# The class of a code whose table has none: only events (ERR-1.10). The second part is the one
+# published since 0.1.0, and a published class may be extended but not changed (ERR-1.4).
+NO_CLASS = "None: it is an event, and no client receives it; Event (no error to the client)"
 CODE = re.compile(r"`(ACC_[A-Z_]+)`")
 RULE_ID = re.compile(r"\b[A-Z]{3}-\d+(?:\.\d+[a-z]?)?\b")
 COVERAGE = ROOT / "coverage"
@@ -85,7 +88,7 @@ def build_error_codes(files):
                 continue  # A table of messages (ERR-1.10), not a table of codes.
             entry = codes.setdefault(found[0], {"rules": [], "classes": [], "files": []})
             entry["rules"].append(cells[1])
-            entry["classes"].append(cells[2] if len(cells) > 2 else "Event (no error to the client)")
+            entry["classes"].append(cells[2] if len(cells) > 2 else NO_CLASS)
             entry["files"].append(str(relative))
     out = [GENERATED_NOTE, "# Error codes", "",
            "The single registry of Accipiter codes (ERR-1.2). The class decides the HTTP and gRPC",

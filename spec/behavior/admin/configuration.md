@@ -14,7 +14,7 @@ validated, reloaded and checked at start-up.
 - **ADM-1.1.** Administering requires `accipiter:admin`; seeing the status and cancelling requests of others, `accipiter:operate`; repeating, `accipiter:audit`. None of these functions exists in the MCP door or in the SQL door (IDN-6.7).
 - **ADM-1.2.** Every administration action is recorded in the audit log as `admin`, with who did it, before it is applied, and with its outcome afterwards.
 - **ADM-1.3.** Administration functions use the emergency lane (LIM-2.7).
-- **ADM-1.4.** Accipiter is administered through the API door (`/v1/admin/…`) and through the command line `accipiter`. The command line, when it acts on a running Accipiter, uses the API with an access token: there is no local access that bypasses identity **[Default]**. **In 0.3.0** its syntax is `accipiter admin --server <address> --token-file <file> models <list | register <file> [--label <text>] | propose <version> | approve <version> | activate <version>>`. `<address>` is an `https://` address, or `http://` only to a loopback address; the token is read from the file (one final line break removed) and never taken from an argument or an environment variable, nor printed. A 2xx answer prints its body as canonical JSON (RFC 8785) and one line break on standard output and exits 0. An error answer prints `<code>: <message>` from its problem document and exits 1. An unreachable server prints `ACC_INTERNAL: cannot reach the server` and exits 1. Usage follows ADM-2.13 (exit 2).
+- **ADM-1.4.** Accipiter is administered through the API door (`/v1/admin/…`) and through the command line `accipiter`. The command line, when it acts on a running Accipiter, uses the API with an access token: there is no local access that bypasses identity **[Default]**. **In 0.3.0** its syntax is `accipiter admin --server <address> --token-file <file> models <list | register <file> [--label <text>] | propose <version> | approve <version> | activate <version>>`. `<address>` is an `https://` address, or `http://` only to a loopback address or to `localhost`, which is then reached only at a loopback address (API-2.2a); the token is read from the file (one final line break removed) and never taken from an argument or an environment variable, nor printed. A 2xx answer prints its body as canonical JSON (RFC 8785) and one line break on standard output and exits 0. An error answer prints `<code>: <message>` from its problem document and exits 1. An unreachable server prints `ACC_INTERNAL: cannot reach the server` and exits 1. Usage follows ADM-2.13 (exit 2).
 - **ADM-1.5.** Commands that do not touch a running Accipiter require no token: `check`, `identity explain`, `audit verify` and `receipt verify`. They only read local files.
 - **ADM-1.6.** Accipiter has no screens: no route of any door answers `text/html`, and every answer of the API door has a media type that `doors/api/openapi.yaml` declares for its route and status (API-8).
 
@@ -73,8 +73,10 @@ Messages of a configuration report (ADM-2.11):
 | `row maximum not below 2^32` | RCP-3.3a |
 | `required` | ADM-2.9 |
 | `value not allowed` | ADM-2.3 |
-| `HTTPS required`, also for `identity.resource` and, outside development mode, for an issuer's `issuer` and `jwks_uri` | IDN-2.4, IDN-11.2 |
+| `HTTPS required`, also for `identity.resource` that is not the address of API-2.2a and, outside development mode, for an issuer's `issuer`, `jwks_uri` and `introspection.endpoint` that IDN-2.4c does not accept | IDN-2.4, IDN-2.4c, IDN-11.2, API-2.2a |
 | `development mode listens only on the local interface`, on `doors.api.listen` | IDN-12.4 |
+| `plain HTTP listens only on the local interface`, on the address of each door that listens elsewhere | API-2.2a |
+| `value not allowed`, on `doors.api.tls`, with plain HTTP on one computer | API-2.2a |
 
 ## Test cases
 

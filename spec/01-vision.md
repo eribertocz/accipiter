@@ -9,8 +9,8 @@ model, which data and which moment it came from.
 
 ## Who it serves
 
-Three kinds of client, through three doors: applications such as Ceyx (API), AI agents such as
-Nucifraga (MCP), and analysts using Python or R (Arrow Flight SQL).
+Three kinds of client, through three doors: applications such as Ceyx and Nucifraga (API), AI
+agents of other makers (MCP), and analysts using Python or R (Arrow Flight SQL).
 
 ## What it promises
 

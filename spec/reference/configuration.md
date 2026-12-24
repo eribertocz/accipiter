@@ -100,7 +100,9 @@ max_bytes = 2147483648                # mandatory
 
 [cache.shared]                        # optional
 max_bytes = 53687091200               # mandatory if the section exists
+max_entries = 100000
 lookup_timeout_ms = 50
+read_timeout_ms = 2000
 encryption_key = "secret:accipiter_cache_key"
 ```
 
@@ -140,6 +142,7 @@ clock_tolerance_seconds = 60
 max_token_lifetime_seconds = 3600
 require_at_jwt = false
 scope_claim = "scope"
+scopes_in_both_claims = false            # true: only what is in `scope` and in `scope_claim` (IDN-6.2a)
 roles_claim = "realm_access.roles"
 roles_allow = ["zone_analyst", "management", "auditor"]
 machine_clients = ["weekly-report"]

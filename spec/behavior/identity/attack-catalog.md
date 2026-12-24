@@ -61,3 +61,10 @@ security gate of every version runs all of them.
 | 43 | An authority of the bundle constrained to `*.office.example` certifies `login.other.example` | The connection fails; its tokens are rejected | IDN-2.4a |
 | 44 | A bundle that holds a certificate that is not of an authority, or a private key | Accipiter does not start: `ACC_IDN_TRUST_BUNDLE_INVALID` | IDN-2.4a |
 | 45 | An issuer whose address changes, with the same `id`, and a restart | Users keep their identity; tokens of the old address are rejected | IDN-2.4b |
+| 46 | Plain HTTP on one computer and an issuer at `http://login.company.example` | Accipiter does not start: `HTTPS required` | IDN-2.4c |
+| 47 | Plain HTTP on one computer and a discovery document whose `jwks_uri` is `http://192.0.2.1/keys` | Its keys are not fetched; its tokens are rejected | IDN-2.4c |
+| 48 | Plain HTTP on one computer, where `localhost` resolves to an address that is not loopback | No connection; its tokens are rejected | IDN-2.4c |
+| 49 | An issuer at `http://localhost:8445` and an HTTPS `identity.resource`, outside development mode | Accipiter does not start: `HTTPS required` | IDN-2.4, IDN-2.4c |
+| 50 | `scopes_in_both_claims = true`, `scope` with `accipiter:discover` and the claim with four scopes | Only `accipiter:discover` | IDN-6.2a |
+| 51 | The same, with `accipiter:admin` only in `scope`, and `accipiter:query` only in the claim | Neither is granted; no event | IDN-6.2a |
+| 52 | The same, and a token without `scope` | No scope: every function answers 403 | IDN-6.2a, IDN-6.5 |
