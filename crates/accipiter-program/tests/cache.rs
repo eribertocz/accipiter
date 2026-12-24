@@ -240,8 +240,9 @@ fn lim_9_5_a_stored_result_is_delivered_while_its_source_is_down() {
     let reader = replica.token_with_roles("reader-1", &READER, &["analyst"], "NORTH");
     let first = ask(&replica, &reader, TOTAL, "json");
     let expected = delivered(&replica, &reader, &first);
-    let lake = replica.root.join("lake");
-    fs::rename(&lake, replica.root.join("lake-down")).unwrap();
+    // The worker process keeps the catalog of the lake open, which Windows then refuses to move,
+    // and closes each data file at the end of its query.
+    fs::remove_dir_all(replica.root.join("lake/files")).unwrap();
     let other = r#"{"dimensions": ["orders.order_id"]}"#;
     let refused = ask(&replica, &reader, other, "json");
     assert_ne!(
@@ -253,6 +254,9 @@ fn lim_9_5_a_stored_result_is_delivered_while_its_source_is_down() {
     let second = ask(&replica, &reader, TOTAL, "json");
     assert_eq!(delivered(&replica, &reader, &second), expected);
     assert_eq!(receipt(&replica, &reader, &second)["cache"], true);
+    replica.cache.clear();
+    let executed = ask(&replica, &reader, TOTAL, "json");
+    assert_ne!(executed.status, 200, "only the cache answered it");
 }
 
 /// The files under `directory`, but those of the lake, that hold `bytes`.

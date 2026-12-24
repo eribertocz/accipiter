@@ -8,6 +8,7 @@
 
 mod gathering;
 mod key;
+mod monitor;
 mod result;
 
 use std::sync::Arc;
@@ -16,6 +17,7 @@ use crate::{AdoptedPublication, PortFuture};
 
 pub use gathering::ResultGathering;
 pub use key::{CachePartition, DataVersion, DataVersions, ResultKey};
+pub use monitor::CacheMonitor;
 pub use result::{CachedResult, GatheredBatch, MemoryHold, ResultFacts};
 
 /// The mark an execution begins at. A cache whose entries can be purged gives a greater one after

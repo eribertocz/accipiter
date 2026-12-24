@@ -2,45 +2,176 @@
 
 use std::sync::Arc;
 
-use accipiter_cache::ReplicaCache;
-use accipiter_core::Clock;
-use accipiter_core::interfaces::ResultCache;
+use accipiter_cache::{CacheKey, ReplicaCache, SharedParts};
+use accipiter_core::interfaces::{AuditTrail, ResultCache};
+use accipiter_core::{Clock, DataComponents};
+use accipiter_ports::{
+    AlarmChange, AlarmEvent, AuditEvent, CacheMonitor, PortFuture, SecurityRecord, SystemRandomness,
+};
+use accipiter_storage::places::WorkPlace;
 use accipiter_storage::secrets::SecretReader;
 
 use super::ServeFailure;
 use super::keys::{CACHE_ENCRYPTION_KEY, ReadKeys};
 use super::secrets::failure;
 use crate::configuration::CacheConfiguration;
+use crate::telemetry::metrics::cache_entry_corrupt;
 
-/// The cache of `configuration`. Without one, the same component still gathers the results that
-/// identical requests share, and stores nothing (REC-9, CCH-1.7).
-pub(super) fn replica_cache(
-    configuration: &CacheConfiguration,
-    clock: &Arc<dyn Clock>,
-) -> Arc<dyn ResultCache> {
-    let clock = Arc::clone(clock);
-    Arc::new(match configuration.memory {
-        Some(sizes) => ReplicaCache::new(sizes, clock),
-        None => ReplicaCache::off(clock),
-    })
+/// The type of the alarm of an entry that does not verify (ADM-6.3).
+const ENTRY_CORRUPT: &str = "cache_entry_corrupt";
+
+/// What the cache of a replica is built over.
+pub(super) struct CacheParts {
+    /// The key of the shared tier, if there is one.
+    key: Option<CacheKey>,
+    /// The place of the shared tier.
+    work: &'static WorkPlace,
+    /// The clock of the replica.
+    clock: Arc<dyn Clock>,
+    /// The versions of the engines that compute the results.
+    engine_versions: Vec<String>,
+    /// The audit log of the replica.
+    audit: Arc<dyn AuditTrail>,
 }
 
-/// Checks that the key of the shared tier, if there is one, is an encryption key unlike every
-/// other read before (OPS-4.3a).
+/// Records and tells each entry that does not verify (CCH-4.3).
+struct CorruptEntries {
+    audit: Arc<dyn AuditTrail>,
+}
+
+impl CacheMonitor for CorruptEntries {
+    /// The metric and the technical log do not wait for the audit log. A record that is not
+    /// confirmed stops nothing: the request goes on to its execution, which needs records of its
+    /// own (AUD-1.2).
+    fn entry_corrupt(&self) -> PortFuture<'_, ()> {
+        Box::pin(async {
+            cache_entry_corrupt(ENTRY_CORRUPT);
+            let record = AuditEvent::Security(SecurityRecord::CacheEntryCorrupt);
+            let alarm = AuditEvent::Alarm(AlarmEvent {
+                alarm_type: ENTRY_CORRUPT,
+                change: AlarmChange::Opened,
+            });
+            for event in [record, alarm] {
+                let _recorded = self.audit.record(&event).await;
+            }
+        })
+    }
+}
+
+impl CacheParts {
+    /// The parts of the cache in front of `components`, with its shared tier in `work` under
+    /// `key`.
+    pub(super) fn new(
+        components: &DataComponents,
+        work: &'static WorkPlace,
+        key: Option<CacheKey>,
+    ) -> Self {
+        let engines = components.executors.iter();
+        Self {
+            key,
+            work,
+            clock: Arc::clone(&components.clock),
+            engine_versions: engines
+                .map(|engine| engine.engine_version().to_owned())
+                .collect(),
+            audit: Arc::clone(&components.audit),
+        }
+    }
+}
+
+/// The cache of `configuration` over `parts`, whose shared tier keeps its size in the background
+/// of the current runtime (CCH-5.4). Without one, the same component still gathers the results
+/// that identical requests share, and stores nothing (REC-9, CCH-1.7).
+pub(super) fn replica_cache(
+    configuration: &CacheConfiguration,
+    parts: CacheParts,
+) -> Arc<dyn ResultCache> {
+    let clock = parts.clock;
+    let Some(sizes) = configuration.memory else {
+        return Arc::new(ReplicaCache::off(clock));
+    };
+    let (Some(shared), Some(key)) = (&configuration.shared, parts.key) else {
+        return Arc::new(ReplicaCache::new(sizes, clock));
+    };
+    let parts = SharedParts {
+        store: Arc::new(parts.work),
+        key,
+        clock,
+        randomness: Arc::new(SystemRandomness::new()),
+        monitor: Arc::new(CorruptEntries { audit: parts.audit }),
+        engine_versions: parts.engine_versions,
+    };
+    let cache = ReplicaCache::with_shared(sizes, shared.settings, parts);
+    if let Some(tier) = cache.shared() {
+        tokio::spawn(Arc::clone(tier).keep_size());
+    }
+    Arc::new(cache)
+}
+
+/// The key of the shared tier, if there is one, once it is an encryption key unlike every other
+/// read before (OPS-4.3a).
 ///
 /// # Errors
 ///
 /// [`ServeFailure`] when the key cannot be read or is a key read before.
-pub(super) fn check_shared_key(
+pub(super) fn shared_key(
     configuration: &CacheConfiguration,
     secrets: &SecretReader,
     keys: &mut ReadKeys,
-) -> Result<(), ServeFailure> {
-    let Some(name) = &configuration.shared_key else {
-        return Ok(());
+) -> Result<Option<CacheKey>, ServeFailure> {
+    let Some(shared) = &configuration.shared else {
+        return Ok(None);
     };
     let key = secrets
-        .encryption_key(name)
+        .encryption_key(&shared.key)
         .map_err(|error| failure(&error))?;
-    keys.encryption(CACHE_ENCRYPTION_KEY, key.fingerprint())
+    keys.encryption(CACHE_ENCRYPTION_KEY, key.fingerprint())?;
+    let key = CacheKey::new(key.as_bytes()).ok_or(ServeFailure::SecretInvalid)?;
+    Ok(Some(key))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use accipiter_ports::{AuditError, RecordPosition};
+
+    use super::*;
+
+    /// An audit log that confirms nothing and keeps what it was asked to record.
+    #[derive(Default)]
+    struct Down(Mutex<Vec<AuditEvent>>);
+
+    impl AuditTrail for Down {
+        fn record<'a>(
+            &'a self,
+            event: &'a AuditEvent,
+        ) -> PortFuture<'a, Result<RecordPosition, AuditError>> {
+            self.0.lock().unwrap().push(event.clone());
+            Box::pin(std::future::ready(Err(AuditError::Unavailable)))
+        }
+    }
+
+    #[test]
+    fn cch_4_3_a_corrupt_entry_is_a_security_record_and_an_alarm() {
+        let audit = Arc::new(Down::default());
+        let monitor = CorruptEntries {
+            audit: Arc::clone(&audit) as _,
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread().build();
+        runtime.unwrap().block_on(monitor.entry_corrupt());
+        let records = audit.0.lock().unwrap();
+        assert_eq!(records.len(), 2);
+        assert!(matches!(
+            records[0],
+            AuditEvent::Security(SecurityRecord::CacheEntryCorrupt)
+        ));
+        assert!(matches!(
+            records[1],
+            AuditEvent::Alarm(AlarmEvent {
+                alarm_type: "cache_entry_corrupt",
+                change: AlarmChange::Opened,
+            })
+        ));
+    }
 }

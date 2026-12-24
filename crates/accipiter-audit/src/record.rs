@@ -358,6 +358,7 @@ fn security(event: &SecurityRecord) -> Result<Map<String, Value>, AuditError> {
             let names: Vec<&str> = scopes_dropped.iter().copied().map(scope_name).collect();
             json!({ "action": "scope_above_ceiling", "scopes_dropped": names })
         }
+        SecurityRecord::CacheEntryCorrupt => json!({ "action": "cache_entry_corrupt" }),
     };
     body.insert("asked".to_owned(), asked);
     Ok(body)

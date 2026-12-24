@@ -38,7 +38,9 @@ mod probe;
 mod protection;
 mod replicas;
 mod separation;
+mod shared;
 mod store;
+mod walk;
 mod work;
 
 pub use accipiter_ports::{ConditionalWrite, ObjectEntry, ObjectKey, StoredObject, Version};
