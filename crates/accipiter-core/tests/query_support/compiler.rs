@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use accipiter_contracts::documents::request::RequestForm;
 use accipiter_ports::{
     AskedFilter, ColumnMeaning, CompileFailure, CompileRequest, CompiledPlan, Compiler, PlanDetail,
-    PlanDocument, PlanFacts, PlanLimits, PlanParameter, PortFuture, ResultColumn,
+    PlanDocument, PlanFacts, PlanLimits, PlanParameter, PlanVersions, PortFuture, ResultColumn,
 };
 
 use super::{PLAN_DOCUMENT, Pace};
@@ -75,6 +75,12 @@ pub struct TestCompiler {
     pub parameter_value: Mutex<Option<serde_json::Value>>,
     /// The members of `asked.filters` given for every plan, or a failure to read them.
     pub asked_filters: Mutex<Result<Vec<AskedFilter>, CompileFailure>>,
+    /// The `key` of the cache key of every plan, in place of 64 `b`.
+    pub cache_key: Mutex<Option<String>>,
+    /// The relations every plan reads, in place of `sales.orders`.
+    pub tables_read: Mutex<Option<BTreeSet<String>>>,
+    /// What every plan states of the versions of its data; none by default.
+    pub versions: Mutex<PlanVersions>,
     /// How many requests were prepared and not yet compiled.
     pub prepared: AtomicUsize,
     pub pace: Pace,
@@ -94,6 +100,9 @@ impl Default for TestCompiler {
             producer: Mutex::default(),
             parameter_value: Mutex::default(),
             asked_filters: Mutex::new(Ok(Vec::new())),
+            cache_key: Mutex::default(),
+            tables_read: Mutex::default(),
+            versions: Mutex::new(PlanVersions::Unknown),
             prepared: AtomicUsize::new(0),
             pace: Pace::default(),
         }
@@ -138,10 +147,15 @@ impl Compiler for TestCompiler {
                 }],
                 limits: *self.plan_limits.lock().unwrap(),
                 plan_hash: or(&self.plan_hash, &"a".repeat(64)),
-                cache_key: "b".repeat(64),
+                cache_key: or(&self.cache_key, &"b".repeat(64)),
                 producer: or(&self.producer, PRODUCER),
                 warnings: vec!["WQRY-01".to_owned()],
-                tables_read: BTreeSet::from(["sales.orders".to_owned()]),
+                tables_read: self
+                    .tables_read
+                    .lock()
+                    .unwrap()
+                    .clone()
+                    .unwrap_or_else(|| BTreeSet::from(["sales.orders".to_owned()])),
                 columns: vec![ColumnMeaning {
                     name: "n".to_owned(),
                     label: "Orders".to_owned(),
@@ -172,6 +186,15 @@ impl Compiler for TestCompiler {
         Box::pin(async {
             self.prepared.fetch_add(1, Ordering::SeqCst);
         })
+    }
+
+    fn versions<'a>(
+        &'a self,
+        _request: &'a CompileRequest<'a>,
+        _plan: &'a CompiledPlan,
+    ) -> PortFuture<'a, PlanVersions> {
+        let versions = self.versions.lock().unwrap().clone();
+        Box::pin(std::future::ready(versions))
     }
 
     fn asked_filters(

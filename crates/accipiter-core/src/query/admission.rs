@@ -6,17 +6,15 @@
 
 use std::sync::Arc;
 
-use accipiter_contracts::RequestId;
-use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::common::ResultFormat;
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_contracts::documents::request::Request;
 use accipiter_ports::{
-    AdoptedPublication, AskedFilter, CompileFailure, CompileRequest, CompiledPlan, ConcurrencySlot,
-    ExecutionLimits, Executor, Identity, LimitedUser, PlanFacts, RecordPosition, RequestContext,
-    RequestOutcome, ResultFingerprinter,
+    AdoptedPublication, CompiledPlan, ConcurrencySlot, ExecutionLimits, Executor, Identity,
+    LimitedUser, PlanVersions, RecordPosition, RequestContext, RequestOutcome, ResultFingerprinter,
 };
 
+use super::compiling::{compile, executor_of};
 use super::pinning::Pin;
 use super::progress::Progress;
 use super::question::Question;
@@ -45,6 +43,8 @@ pub(super) struct Admitted {
     pub(super) pinned: PinnedFacts,
     pub(super) publication: AdoptedPublication,
     pub(super) plan: CompiledPlan,
+    /// What the plan states of the versions of its data (CCH-2.4c).
+    pub(super) versions: PlanVersions,
     pub(super) executor: Arc<dyn Executor>,
     pub(super) limits: ExecutionLimits,
     pub(super) start_record: RecordPosition,
@@ -150,6 +150,7 @@ impl QueryPath {
         {
             Ok(started) => Ok(delivery::start(
                 Arc::clone(&self.components),
+                Arc::clone(&self.sharing),
                 started,
                 progress,
                 self.deliveries.begin(),
@@ -270,8 +271,8 @@ impl Asker<'_> {
         let request = &question
             .request(components, identity, &pinned, request_id)
             .await?;
-        let (plan, filters) = compile(components, received, identity, request, &pinned).await?;
-        let facts = &plan.facts;
+        let compiled = compile(components, received, identity, request, &pinned).await?;
+        let facts = &compiled.plan.facts;
         let executor = executor_of(components, facts, request_id)?;
         let fingerprinter = components
             .receipts
@@ -285,8 +286,8 @@ impl Asker<'_> {
             identity,
             request,
             pinned: &pinned.facts,
-            plan: &plan,
-            filters: &filters,
+            plan: &compiled.plan,
+            filters: &compiled.filters,
         };
         let start_record = record_start(components, &start).await?;
         let retriable = attempt.is_retriable(question, &pinned.facts);
@@ -297,7 +298,8 @@ impl Asker<'_> {
             context: context.clone(),
             pinned: pinned.facts,
             publication: pinned.publication,
-            plan,
+            plan: compiled.plan,
+            versions: compiled.versions,
             executor,
             limits,
             start_record,
@@ -305,64 +307,5 @@ impl Asker<'_> {
             retriable,
         };
         Ok((admitted, fingerprinter))
-    }
-}
-
-/// The executor of the dialect and the data source of the plan.
-fn executor_of(
-    components: &DataComponents,
-    facts: &PlanFacts,
-    request_id: RequestId,
-) -> Result<Arc<dyn Executor>, Refusal> {
-    components
-        .executors
-        .iter()
-        .find(|executor| executor.serves(&facts.dialect, &facts.data_source))
-        .cloned()
-        .ok_or_else(|| failures::code(ErrorCode::RecNoExecutor, request_id).into())
-}
-
-/// Stage 5: the question goes to the compiler unchanged, with what stage 4 pinned (REC-6.1);
-/// the compiler also gives the members of `asked.filters` of the plan (AUD-4.11).
-async fn compile(
-    components: &DataComponents,
-    received: &Received,
-    identity: &Identity,
-    request: &Request,
-    pinned: &Pin,
-) -> Result<(CompiledPlan, Vec<AskedFilter>), Refusal> {
-    let request_id = received.request_id;
-    let stage = received.timings.start(Stage::Compile, &components.clock);
-    let compile_request = CompileRequest {
-        model: &pinned.model,
-        publication: &pinned.publication,
-        question: &request.form,
-        time_zone: &pinned.facts.time_zone,
-        reference_time: &pinned.facts.reference_time,
-        identity,
-    };
-    components.compiler.prepare(&compile_request).await;
-    let compiled = components
-        .compiler
-        .compile(&compile_request)
-        .and_then(|plan| {
-            let filters = components.compiler.asked_filters(&compile_request, &plan)?;
-            Ok((plan, filters))
-        });
-    drop(stage);
-    match compiled {
-        Ok(compiled) => Ok(compiled),
-        Err(CompileFailure::Rejected {
-            diagnostics,
-            warnings,
-        }) => Err(Refusal {
-            document: Box::new(failures::compilation(&diagnostics, request_id)),
-            exact: None,
-            warnings,
-            model: None,
-        }),
-        Err(CompileFailure::Internal) => {
-            Err(failures::code(ErrorCode::Internal, request_id).into())
-        }
     }
 }

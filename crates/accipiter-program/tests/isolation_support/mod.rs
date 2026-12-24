@@ -23,6 +23,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use accipiter_audit::{AuditLog, MasterKey, Sealing};
+use accipiter_cache::{CacheSizes, ReplicaCache};
 use accipiter_catalog::SearchSettings;
 use accipiter_core::interfaces::CurrentPublication;
 use accipiter_core::{Components, DataComponents, QueryPath, RequestPath};
@@ -36,7 +37,7 @@ use accipiter_ports::{
     Administrator, DeclaredFields, DiscoverSettings, IssuerId, ModelRegistry, ModelVersions,
     Subject,
 };
-use accipiter_ports::{Clock, SystemClock, SystemRandomness};
+use accipiter_ports::{ByteSize, Clock, SystemClock, SystemRandomness};
 use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner};
 use accipiter_semantic::{DurableModelRegistry, SecondApprover};
 use accipiter_session::{
@@ -356,6 +357,21 @@ pub struct Replica {
     pub places: &'static Places,
     pub address: SocketAddr,
     pub profiles: Vec<Profile>,
+    /// Its result cache, which stores nothing unless the test turns it on (CCH-1.7).
+    pub cache: Arc<ReplicaCache>,
+}
+
+/// A cache of 64 MiB, or none, as `on` says.
+fn result_cache(on: bool) -> Arc<ReplicaCache> {
+    let clock = Arc::new(SystemClock::new());
+    if !on {
+        return Arc::new(ReplicaCache::off(clock));
+    }
+    let sizes = CacheSizes {
+        max_entry: ByteSize::new(1 << 20),
+        max_memory: ByteSize::new(64 << 20),
+    };
+    Arc::new(ReplicaCache::new(sizes, clock))
 }
 
 impl Replica {
@@ -364,8 +380,17 @@ impl Replica {
         Self::start_with(test, &ISOLATION)
     }
 
-    /// The replica of the test `test` over `fixture`.
+    /// The replica of the test `test` over `fixture`, without a cache.
     pub fn start_with(test: &str, fixture: &Fixture) -> Option<Self> {
+        Self::start_over(test, fixture, false)
+    }
+
+    /// As [`Self::start_with`], with the cache on.
+    pub fn start_cached(test: &str, fixture: &Fixture) -> Option<Self> {
+        Self::start_over(test, fixture, true)
+    }
+
+    fn start_over(test: &str, fixture: &Fixture, cached: bool) -> Option<Self> {
         let (Some(example), Some(program)) = (example(), worker_program()) else {
             return None;
         };
@@ -373,13 +398,15 @@ impl Replica {
         let _ = fs::remove_dir_all(&root);
         let places = places(&root);
         let path = query_path(&root, places, fixture, &fs::read(example).unwrap(), program);
-        let address = serve(path);
+        let cache = result_cache(cached);
+        let address = serve(path.with_cache(Arc::clone(&cache) as _));
         let profiles = PROFILES.iter().map(|name| profile(address, name)).collect();
         Some(Self {
             root,
             places,
             address,
             profiles,
+            cache,
         })
     }
 

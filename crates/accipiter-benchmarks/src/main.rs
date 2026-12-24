@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use accipiter_benchmarks::catalog::{FirstPage, Found};
 use accipiter_benchmarks::compilation::{SIMULTANEOUS, Workload};
+use accipiter_benchmarks::results::StoredResults;
 use accipiter_benchmarks::search::{Searched, TYPICAL, elements, most_expensive};
 use accipiter_benchmarks::shape::Shape;
 use accipiter_ports::{CompileFailure, SystemClock};
@@ -21,6 +22,8 @@ const REQUESTS: usize = 30;
 const PAGES: usize = 200;
 /// The searches measured one after the other, of each text.
 const SEARCHES: usize = 200;
+/// The lookups measured one after the other, each way.
+const LOOKUPS: usize = 200;
 
 fn main() -> ExitCode {
     // Each table is written once it is measured: the compilations take minutes.
@@ -28,6 +31,7 @@ fn main() -> ExitCode {
         let workload = Workload::of(&Shape::TARGET)?;
         written(search_report(&workload))?;
         written(first_page(&workload))?;
+        written(results())?;
         written(report(&workload).ok())
     };
     if measured().is_some() {
@@ -118,6 +122,33 @@ fn summary(times: &[Duration]) -> Option<String> {
     let at = |hundredths: usize| times.get(times.len() * hundredths / 100).copied();
     let (median, slow) = (milliseconds(at(50)?), milliseconds(at(99)?));
     Some(format!("median {median}, p99 {slow}"))
+}
+
+/// The table of what the result cache adds to a request, in milliseconds.
+fn results() -> Option<String> {
+    let clock = SystemClock::new();
+    let mut text = "result cache, by the rows of the result (ms)\n".to_owned();
+    for batches in [1, 10, 100] {
+        let results = StoredResults::of(batches);
+        let median = |mut times: Vec<Duration>| {
+            times.sort_unstable();
+            times.get(times.len() / 2).copied().map(precise)
+        };
+        // Writing to a string never fails.
+        let _ = writeln!(
+            text,
+            "{} rows: median of a miss, gathered and stored {}, of a plain copy {}, of a hit {}",
+            results.rows(),
+            median(results.misses(&clock, LOOKUPS)?)?,
+            median(results.copies(&clock, LOOKUPS))?,
+            median(results.hits(&clock, LOOKUPS)?)?
+        );
+    }
+    Some(text)
+}
+
+fn precise(time: Duration) -> String {
+    format!("{:.3}", time.as_secs_f64() * 1_000.0)
 }
 
 fn milliseconds(time: Duration) -> String {

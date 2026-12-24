@@ -3,7 +3,8 @@
 //!
 //! A stage is timed from its start to its end by the monotonic clock of the core (ENG-4.2), in
 //! whole milliseconds, truncated. A stage that started and failed is timed too; a stage that did
-//! not start has no entry. Stage 6, the cache, is absent before 0.7.0, so it never starts.
+//! not start has no entry: stage 6 without a cache or with a plan that is not looked up (REC-7.2),
+//! and stage 7 of a result of the cache.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -24,7 +25,9 @@ pub(crate) enum Stage {
     Pin,
     /// Stage 5: the question is compiled.
     Compile,
-    /// Stage 7: the plan is executed.
+    /// Stage 6: the cache is looked up.
+    Cache,
+    /// Stage 7: the plan is executed, by this request or by the one whose execution it shares.
     Execute,
     /// Stage 8: the receipt is signed.
     Receipt,
@@ -39,6 +42,7 @@ impl Stage {
             Self::Limit => "limit",
             Self::Pin => "pin",
             Self::Compile => "compile",
+            Self::Cache => "cache",
             Self::Execute => "execute",
             Self::Receipt => "receipt",
         }

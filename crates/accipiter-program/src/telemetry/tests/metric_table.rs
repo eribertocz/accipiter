@@ -17,13 +17,15 @@ const fn type_name(metric_type: MetricType) -> &'static str {
     }
 }
 
+/// One observation of a metric, with a value for each label.
+macro_rules! observe {
+    ($name:literal, $value:expr $(, $label:tt = $label_value:literal)*) => {
+        tracing::info!(target: METRIC_TARGET, metric = $name, $($label = $label_value,)* value = $value)
+    };
+}
+
 /// One observation of each metric of the table, with a value for each label.
 fn observe_every_metric() {
-    macro_rules! observe {
-        ($name:literal, $value:expr $(, $label:tt = $label_value:literal)*) => {
-            tracing::info!(target: METRIC_TARGET, metric = $name, $($label = $label_value,)* value = $value)
-        };
-    }
     observe!(
         "accipiter_requests_total",
         1_u64,
@@ -33,6 +35,7 @@ fn observe_every_metric() {
     );
     observe!("accipiter_stage_duration_seconds", 0.25_f64, stage = "3");
     observe!("accipiter_cache_hits_total", 1_u64, tier = "memory");
+    observe_the_other_cache_metrics();
     observe!("accipiter_rows_delivered_total", 10_u64, door = "api");
     observe!("accipiter_bytes_delivered_total", 512_u64, door = "api");
     observe!("accipiter_lane_occupancy", 2_u64, lane = "screen");
@@ -69,6 +72,26 @@ fn observe_every_metric() {
         lane = "screen",
         outcome = "ok"
     );
+}
+
+/// One observation of each metric of the cache but the hits.
+fn observe_the_other_cache_metrics() {
+    observe!("accipiter_cache_misses_total", 1_u64, tier = "memory");
+    observe!("accipiter_cache_entries", 3_u64, tier = "memory");
+    observe!("accipiter_cache_bytes", 4096_u64, tier = "memory");
+    observe!(
+        "accipiter_cache_evictions_total",
+        1_u64,
+        tier = "memory",
+        reason = "space"
+    );
+    observe!(
+        "accipiter_cache_discarded_total",
+        1_u64,
+        tier = "memory",
+        reason = "too_large"
+    );
+    observe!("accipiter_cache_shared_failures_total", 1_u64);
 }
 
 #[test]

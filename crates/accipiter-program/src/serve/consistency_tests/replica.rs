@@ -19,7 +19,7 @@ use accipiter_core::interfaces::{
     ActiveModels, AuditReader, AuditTrail, CurrentPublication, ReadinessProbe,
 };
 use accipiter_core::{Clock, DataComponents, QueryPath, Regeneration, RequestPath, SystemClock};
-use accipiter_identity::ComparedIssuers;
+use accipiter_identity::{ComparedIssuers, IdentitySettings};
 use accipiter_limits::Limits;
 use accipiter_ports::{ModelVersions, ObjectStore, TestClock};
 use accipiter_semantic::DurableModelRegistry;
@@ -30,6 +30,7 @@ use accipiter_storage::requests::DurableRequestStatuses;
 use accipiter_storage::secrets::SecretReader;
 use serde_json::Value;
 
+use super::super::cache::replica_cache;
 use super::super::clock::ReplicaClock;
 use super::super::components;
 use super::super::data::{
@@ -41,7 +42,7 @@ use super::super::publication::{Adopter, AdoptionServices, Catalog, open_catalog
 use super::super::secrets::owner_digest_key;
 use super::super::sessions::{SessionInputs, SessionSources, session_service};
 use super::super::usage::start_usage;
-use crate::configuration::{Configuration, MergusSettings, StartupSettings};
+use crate::configuration::{CacheConfiguration, Configuration, MergusSettings, StartupSettings};
 
 /// The adopter of a replica, over the durable place and the Mergus catalog.
 pub(super) type ReplicaAdopter = Adopter<&'static Place, &'static Catalog>;
@@ -198,6 +199,18 @@ impl Adoption {
     }
 }
 
+/// The request path over `data` for the users of `identity`, with the cache of the configuration.
+fn path_of(
+    identity: IdentitySettings,
+    secrets: &SecretReader,
+    data: DataComponents,
+    cache: &CacheConfiguration,
+) -> QueryPath {
+    let cache = replica_cache(cache, &data.clock);
+    let first_stages = components(identity, secrets, &ReplicaClock::system()).unwrap();
+    QueryPath::new(Arc::new(RequestPath::new(first_stages)), data).with_cache(cache)
+}
+
 impl Replica {
     /// Starts the replica of `configuration`, with the worker binary `worker`: its first
     /// adoption runs before it serves, as at the start of `serve` (SES-6.2).
@@ -213,10 +226,10 @@ impl Replica {
             sessions,
             mergus,
             discover,
+            cache,
             ..
         } = configuration;
-        let directory = secrets_directory.unwrap();
-        let secrets = SecretReader::open(&directory).unwrap();
+        let secrets = SecretReader::open(secrets_directory.unwrap()).unwrap();
         let places = open_places(&startup.storage, &secrets).await;
         let catalog = catalog(&mergus, &secrets);
         let adoption = Adoption::first(places, catalog, &mergus, &startup, &injected).await;
@@ -239,14 +252,14 @@ impl Replica {
             },
             issuers,
             discover: DiscoverInputs::new(discover, vec![Door::Api]),
+            cache: cache.clone(),
         };
         let data = adoption.data(inputs, catalog, &injected).await;
-        let first_stages = components(identity, &secrets, &ReplicaClock::system()).unwrap();
         Self {
             clock,
             interval: mergus.poll_interval,
             adopter: adoption.adopter,
-            path: QueryPath::new(Arc::new(RequestPath::new(first_stages)), data),
+            path: path_of(identity, &secrets, data, &cache),
             places,
             audit: adoption.audit,
         }

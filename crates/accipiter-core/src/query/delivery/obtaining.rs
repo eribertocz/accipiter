@@ -1,0 +1,231 @@
+//! Stages 6 and 7 of a started request: its result comes from the cache, from the execution of an
+//! identical request, or from its own (REC-7, REC-8, REC-9), and passes to its client.
+
+use std::sync::Arc;
+
+use accipiter_contracts::codes::{ErrorCode, ExecutionCode};
+use accipiter_ports::{CachedResult, ExecutionFailure, ResultFacts, ResultFingerprinter};
+
+use super::super::admission::Admitted;
+use super::super::progress::Progress;
+use super::super::sharing::{
+    self, Computed, Failure, Joined, LookedUp, Order, Participation, Passed, PassedBatch,
+    Shareable, Turn, Waited, Waiting,
+};
+use super::super::timings::Stage;
+use super::Run;
+use super::ending::timed;
+use super::passage::Passage;
+
+/// A complete result that passed to its client.
+pub(super) struct Obtained {
+    /// Its facts, computed with it.
+    pub(super) facts: ResultFacts,
+    /// Whether it came from the cache (REC-7.3).
+    pub(super) cache: bool,
+    /// Whether another request executed it (REC-9.2).
+    pub(super) shared: bool,
+}
+
+/// Why a request obtained no complete result.
+pub(super) enum Stopped {
+    /// It failed.
+    Failed(Failure),
+    /// Its client went away while a batch was handed to it (REC-12.1).
+    ClientGone,
+    /// It withdrew (REC-12.1, API-6.2).
+    Withdrawn,
+}
+
+impl From<Failure> for Stopped {
+    fn from(failure: Failure) -> Self {
+        match failure {
+            Failure::Execution(ExecutionFailure::Cancelled) => Self::Withdrawn,
+            failure => Self::Failed(failure),
+        }
+    }
+}
+
+/// One request obtaining its result.
+pub(super) struct Obtaining<'a, 'b> {
+    pub(super) run: &'a Run<'a>,
+    pub(super) started: &'a Admitted,
+    pub(super) passage: &'a mut Passage<'b>,
+    pub(super) progress: &'a mut Progress,
+}
+
+impl Obtaining<'_, '_> {
+    /// Looks the result up, waits for the execution that computes it, or executes it, and passes
+    /// it to the client.
+    ///
+    /// # Errors
+    ///
+    /// The failure of the execution, a limit of who asks, or the withdrawal of the request.
+    pub(super) async fn result(
+        mut self,
+        fingerprinter: Box<dyn ResultFingerprinter>,
+    ) -> Result<Obtained, Stopped> {
+        let (run, started) = (self.run, self.started);
+        let LookedUp { shareable, stored } =
+            sharing::look_up(run.components, run.sharing, started).await;
+        if let Some(stored) = stored {
+            return self.stored(&stored).await;
+        }
+        let (participation, waiting) = match run.sharing.join(shareable.as_ref(), &started.limits) {
+            Joined::Stored(stored) => return self.stored(&stored).await,
+            Joined::Waiting(participation, waiting) => (participation, Some(waiting)),
+            Joined::First(participation) => (participation, None),
+        };
+        let stage = timed(run.components, started, Stage::Execute);
+        let Some(waiting) = waiting else {
+            let order = self.order(fingerprinter, shareable, None);
+            return self.execute(participation, order).await;
+        };
+        match self.wait(participation, waiting).await? {
+            Waited::Complete(result) => {
+                drop(stage);
+                self.pass_whole(&result).await?;
+                Ok(Obtained {
+                    facts: result.facts.clone(),
+                    cache: false,
+                    shared: true,
+                })
+            }
+            Waited::Failed(failure) => Err(failure.into()),
+            Waited::Alone(turn) => {
+                let order = self.order(fingerprinter, None, Some(turn));
+                self.execute(run.sharing.alone(), order).await
+            }
+        }
+    }
+
+    /// Passes `result`, of the cache (REC-7.3).
+    async fn stored(&mut self, result: &Arc<CachedResult>) -> Result<Obtained, Stopped> {
+        self.pass_whole(result).await?;
+        Ok(Obtained {
+            facts: result.facts.clone(),
+            cache: true,
+            shared: false,
+        })
+    }
+
+    /// Whether the publication of the request can still be read, as its execution would find
+    /// (CCH-1.1, EXD-4.7).
+    fn is_readable(&self) -> bool {
+        let now = self.run.components.clock.now_utc();
+        let manifest = self.started.publication.manifest();
+        manifest.is_none_or(|manifest| now <= manifest.readable_until)
+    }
+
+    /// Passes the complete `result`, once the publication of the request can still be read
+    /// (CCH-1.1) and the limits of who asks admit it (CCH-2.4a).
+    async fn pass_whole(&mut self, result: &Arc<CachedResult>) -> Result<(), Stopped> {
+        if !self.is_readable() {
+            return Err(Failure::code(ErrorCode::ExdVersionExpired).into());
+        }
+        self.passage.admit_stored(result, &self.started.limits)?;
+        for batch in &result.batches {
+            let hold = batch.hold.clone();
+            self.send(PassedBatch::held(batch.batch.clone(), batch.bytes, hold))
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// Waits for the execution another request began, at most the timeout of this one, which runs
+    /// while it waits (REC-9.1a). It leaves the execution when it stops waiting (REC-9.3).
+    async fn wait(
+        &self,
+        participation: Participation,
+        waiting: Waiting,
+    ) -> Result<Waited, Stopped> {
+        let stopped = tokio::select! {
+            biased;
+            () = self.run.withdrawal.withdrawn() => Stopped::Withdrawn,
+            waited = waiting.ended() => return Ok(waited),
+            () = tokio::time::sleep(self.started.limits.timeout()) => {
+                let failure = ExecutionFailure::Execution(ExecutionCode::TimeLimitExceeded);
+                Failure::Execution(failure).into()
+            }
+        };
+        participation.withdraw().await;
+        Err(stopped)
+    }
+
+    /// Executes `order` as the request that begins it, and passes its batches as they come.
+    async fn execute(
+        &mut self,
+        participation: Participation,
+        order: Order,
+    ) -> Result<Obtained, Stopped> {
+        let computed = sharing::begin(self.run.sharing, &participation, order);
+        match self.pass(computed).await {
+            Ok(facts) => {
+                drop(participation);
+                for batch in self.passage.held() {
+                    self.send(batch).await?;
+                }
+                Ok(Obtained {
+                    facts,
+                    cache: false,
+                    shared: false,
+                })
+            }
+            Err(stopped) => {
+                participation.withdraw().await;
+                Err(stopped)
+            }
+        }
+    }
+
+    /// Passes the batches of `computed` until its end.
+    async fn pass(&mut self, mut computed: Computed) -> Result<ResultFacts, Stopped> {
+        loop {
+            let passed = tokio::select! {
+                biased;
+                () = self.run.withdrawal.withdrawn() => return Err(Stopped::Withdrawn),
+                passed = computed.recv() => passed,
+            };
+            match passed {
+                Some(Passed::Batch(batch)) => {
+                    self.passage.take(batch).await?;
+                    self.delivered().await;
+                }
+                Some(Passed::End(ended)) => return Ok(ended?),
+                None => return Err(Failure::Unexpected.into()),
+            }
+        }
+    }
+
+    async fn send(&mut self, batch: PassedBatch) -> Result<(), Stopped> {
+        self.passage.send(batch).await?;
+        self.delivered().await;
+        Ok(())
+    }
+
+    /// Keeps in the status what was handed to the client (API-6.1).
+    async fn delivered(&mut self) {
+        let (rows, bytes) = (self.passage.sent_rows(), self.passage.sent_bytes());
+        self.progress.delivered(rows, bytes).await;
+    }
+
+    /// The execution of this request.
+    fn order(
+        &self,
+        fingerprinter: Box<dyn ResultFingerprinter>,
+        shareable: Option<Shareable>,
+        turn: Option<Turn>,
+    ) -> Order {
+        let started = self.started;
+        Order {
+            clock: Arc::clone(&self.run.components.clock),
+            executor: Arc::clone(&started.executor),
+            plan: started.plan.clone(),
+            publication: started.publication.clone(),
+            limits: started.limits,
+            fingerprinter,
+            shareable,
+            turn,
+        }
+    }
+}
