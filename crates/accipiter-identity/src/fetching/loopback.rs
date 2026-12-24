@@ -32,8 +32,10 @@ pub(crate) fn system(host: &str, port: u16) -> Vec<SocketAddr> {
 }
 
 /// Where a request to the `http://` address `address` may connect, in the order to try: the
-/// loopback addresses its host resolves to, none when it has none. It waits for the resolution on
-/// a blocking thread of the current runtime.
+/// loopback addresses its host resolves to, IPv4 first, none when it has none. Windows gives `::1`
+/// first for `localhost` and takes about two seconds to refuse a connection where nothing listens,
+/// which every request to a server of `127.0.0.1` would wait. The name is resolved on a blocking
+/// thread of the current runtime.
 pub async fn loopback_targets(address: &str) -> Vec<LoopbackTarget> {
     resolved_targets(address, system).await
 }
@@ -50,10 +52,11 @@ pub(crate) async fn resolved_targets(address: &str, resolve: Resolve) -> Vec<Loo
         .trim_end_matches(']')
         .to_owned();
     let addresses = tokio::task::spawn_blocking(move || resolve(&name, port)).await;
+    let mut addresses = addresses.unwrap_or_default();
+    addresses.retain(|resolved| resolved.ip().is_loopback());
+    addresses.sort_by_key(SocketAddr::is_ipv6);
     addresses
-        .unwrap_or_default()
         .into_iter()
-        .filter(|resolved| resolved.ip().is_loopback())
         .filter_map(|resolved| {
             Some(LoopbackTarget {
                 uri: directed(&uri, resolved)?,
@@ -99,7 +102,7 @@ mod tests {
     }
 
     #[test]
-    fn idn_2_4c_only_the_loopback_addresses_of_a_host_are_kept() {
+    fn idn_2_4c_only_the_loopback_addresses_of_a_host_are_kept_ipv4_first() {
         let mixed: Resolve = |_, port| {
             let numbers = ["192.0.2.1", "::1", "0.0.0.0", "127.0.0.1"];
             numbers
@@ -110,8 +113,8 @@ mod tests {
         assert_eq!(
             targets("http://localhost:8445/keys?a=1", mixed),
             [
-                ("http://[::1]:8445/keys?a=1".to_owned(), host.clone()),
-                ("http://127.0.0.1:8445/keys?a=1".to_owned(), host),
+                ("http://127.0.0.1:8445/keys?a=1".to_owned(), host.clone()),
+                ("http://[::1]:8445/keys?a=1".to_owned(), host),
             ]
         );
     }

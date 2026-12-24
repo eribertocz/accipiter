@@ -23,12 +23,14 @@ fn not_loopback(_: &str, port: u16) -> Vec<SocketAddr> {
     vec![SocketAddr::from((Ipv4Addr::UNSPECIFIED, port))]
 }
 
-/// An address that is not loopback, one where nothing listens, and then the right one.
+/// An address that is not loopback, one where nothing listens, and then the right one. The second
+/// differs in its port: not every system has a second loopback address.
 fn several(_: &str, port: u16) -> Vec<SocketAddr> {
-    let numbers = ["0.0.0.0", "::1", "127.0.0.1"];
-    numbers
-        .map(|ip| SocketAddr::new(ip.parse().unwrap(), port))
-        .to_vec()
+    vec![
+        SocketAddr::from((Ipv4Addr::UNSPECIFIED, port)),
+        SocketAddr::from((Ipv4Addr::LOCALHOST, 9)),
+        SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
+    ]
 }
 
 /// Serves plain HTTP at `ip`, answering `{}`; returns its port and the requests received.
