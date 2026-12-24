@@ -1,8 +1,8 @@
 //! What the elements of a model read, from Menura's `dependencies`: the relations that back each
-//! dataset (DIS-6.5) and the physical inputs of each field and metric (AUD-4.5). It depends only
-//! on the model and the catalog schema, and it takes seconds for a model whose datasets relate to
-//! many others, so it is computed once for each loaded model and never on a thread that serves
-//! other requests.
+//! dataset (DIS-6.5), the physical inputs of each field and metric (AUD-4.5) and the elements each
+//! metric reads (RCP-2.6a). It depends only on the model and the catalog schema, and it takes
+//! seconds for a model whose datasets relate to many others, so it is computed once for each
+//! loaded model, and the path of a request computes it on no thread that serves other requests.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -31,12 +31,19 @@ pub(crate) struct ModelInputs {
     pub(crate) datasets: Arc<[DatasetSources]>,
     pub(crate) fields: Vec<Element>,
     pub(crate) metrics: Vec<Element>,
+    /// The `object` of each metric, with the elements of the model it reads.
+    pub(crate) metric_elements: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl ModelInputs {
     /// The inputs of the model of `handle`; `None` if Menura does not give them.
     pub(crate) fn of(handle: &Handle) -> Option<Self> {
         let document = dependencies(handle).ok()?;
+        let metric_elements = document.metrics.iter().map(|entry| {
+            let elements = entry.model_inputs.iter().cloned().collect();
+            (entry.object.clone(), elements)
+        });
+        let metric_elements = metric_elements.collect();
         let datasets = document.datasets.into_iter().filter_map(|entry| {
             Some(DatasetSources {
                 dataset: entry.object.strip_prefix(DATASET)?.to_owned(),
@@ -61,6 +68,7 @@ impl ModelInputs {
             datasets: datasets.collect(),
             fields: fields.collect(),
             metrics: metrics.collect(),
+            metric_elements,
         })
     }
 }

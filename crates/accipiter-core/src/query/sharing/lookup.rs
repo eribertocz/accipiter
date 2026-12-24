@@ -75,7 +75,7 @@ fn versions(
     let relations: BTreeSet<String> = read.union(also).cloned().collect();
     let mut known = BTreeSet::new();
     let versions = manifest.tables_read(&relations).map(|table| {
-        known.insert(table.physical.as_str());
+        known.insert(table.name.as_str());
         Some(DataVersion {
             table: table.name.clone(),
             token: table.version()?.to_owned(),

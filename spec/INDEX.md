@@ -70,7 +70,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | [`doors/api/query.md`](doors/api/query.md) | API-3 Query, API-4 Receipt, API-6 Status and cancellation | How a query is requested and delivered over HTTP, how its receipt is obtained, and how a request is followed and cancelled. |
 | [`doors/api/transport.md`](doors/api/transport.md) | API-1 Principles, API-2 Transport and security, API-9 Health | The rules every HTTP request to Accipiter meets before it becomes a request of the core: versioning, encryption, headers, browsers, and the two health checks. |
 | [`doors/mcp-tools.md`](doors/mcp-tools.md) | MCP-3 Tools | The fixed list of tools the MCP door offers, the scope each requires, and the rules their names, descriptions and schemas follow. |
-| [`doors/mcp.md`](doors/mcp.md) | MCP-1 Principles, MCP-2 Transport, MCP-4 Results, MCP-5 Protection against hidden instructions in data, MCP-6 Errors, MCP-7 Long queries and cancellation | The read-only door for AI agents (Nucifraga and others), over the Model Context Protocol 2026-07-28: transport, results, protection against hidden instructions in data, errors, and long queries. |
+| [`doors/mcp.md`](doors/mcp.md) | MCP-1 Principles, MCP-2 Transport, MCP-4 Results, MCP-5 Protection against hidden instructions in data, MCP-6 Errors, MCP-7 Long queries and cancellation | The read-only door for AI agents of other makers (Nucifraga uses the API door), over the Model Context Protocol 2026-07-28: transport, results, protection against hidden instructions in data, errors, and long queries. |
 | [`doors/sql.md`](doors/sql.md) | SQL-1 Principles, SQL-2 Transport and identity, SQL-3 Query, SQL-4 Receipt, SQL-5 The model as a catalog, SQL-6 Cancellation and long queries, SQL-7 Errors | The door for analysts who work from Python, R or notebooks, over Arrow Flight SQL and ADBC drivers. |
 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-1 What a case is, CFS-2 Layout, CFS-3 Case format, CFS-4 Coverage, CFS-5 Expected documents, CFS-6 Running the suite | The suite is the executable form of this specification: a rule is implemented when its cases pass. |
 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-1 On every pull request and every push to `main`, CIN-2 Scheduled, CIN-3 Rules of CI, CIN-4 Releasing a version, CIN-5 Compatibility matrix | Every check CI runs, what it enforces and whether it blocks; and how a version is released. |
@@ -99,9 +99,9 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | ADM-7 | [`behavior/admin/operations.md`](behavior/admin/operations.md) | ADM-7.1, ADM-7.2, ADM-7.3, ADM-7.4 |
 | ADM-8 | [`behavior/admin/operations.md`](behavior/admin/operations.md) | ADM-8.1, ADM-8.2, ADM-8.3, ADM-8.4 |
 | ADM-9 | [`behavior/admin/operations.md`](behavior/admin/operations.md) | ADM-9.1, ADM-9.2, ADM-9.3 |
-| ADM-10 | [`behavior/admin/delivery.md`](behavior/admin/delivery.md) | ADM-10.1, ADM-10.2, ADM-10.3, ADM-10.4, ADM-10.5, ADM-10.6, ADM-10.7, ADM-10.8, ADM-10.9, ADM-10.10, ADM-10.11, ADM-10.12, ADM-10.13 |
+| ADM-10 | [`behavior/admin/delivery.md`](behavior/admin/delivery.md) | ADM-10.1, ADM-10.2, ADM-10.3, ADM-10.4, ADM-10.5, ADM-10.6, ADM-10.7, ADM-10.8, ADM-10.9, ADM-10.10, ADM-10.11, ADM-10.12, ADM-10.13, ADM-10.14 |
 | API-1 | [`doors/api/transport.md`](doors/api/transport.md) | API-1.1, API-1.2, API-1.3, API-1.4 |
-| API-2 | [`doors/api/transport.md`](doors/api/transport.md) | API-2.1, API-2.2, API-2.3, API-2.3a, API-2.4, API-2.5, API-2.6, API-2.7, API-2.8, API-2.9, API-2.10, API-2.11, API-2.12 |
+| API-2 | [`doors/api/transport.md`](doors/api/transport.md) | API-2.1, API-2.2, API-2.2a, API-2.3, API-2.3a, API-2.4, API-2.5, API-2.6, API-2.7, API-2.8, API-2.9, API-2.10, API-2.11, API-2.12 |
 | API-3 | [`doors/api/query.md`](doors/api/query.md) | API-3.1, API-3.2, API-3.3, API-3.4, API-3.5, API-3.6, API-3.7, API-3.8, API-3.9 |
 | API-4 | [`doors/api/query.md`](doors/api/query.md) | API-4.1, API-4.2, API-4.3, API-4.4 |
 | API-5 | [`doors/api/batch.md`](doors/api/batch.md) | API-5.1, API-5.2, API-5.3, API-5.4 |
@@ -174,7 +174,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | EXD-1 | [`executors/duckdb-workers.md`](executors/duckdb-workers.md) | EXD-1.1, EXD-1.2, EXD-1.3, EXD-1.4, EXD-1.5, EXD-1.6, EXD-1.7 |
 | EXD-2 | [`executors/duckdb.md`](executors/duckdb.md) | EXD-2.1, EXD-2.2, EXD-2.3, EXD-2.4, EXD-2.4a, EXD-2.4b, EXD-2.5 |
 | EXD-3 | [`executors/duckdb.md`](executors/duckdb.md) | EXD-3.1, EXD-3.2, EXD-3.2a, EXD-3.3, EXD-3.4, EXD-3.5, EXD-3.5a, EXD-3.6 |
-| EXD-4 | [`executors/duckdb.md`](executors/duckdb.md) | EXD-4.1, EXD-4.2, EXD-4.3, EXD-4.4, EXD-4.5, EXD-4.6, EXD-4.7, EXD-4.8, EXD-4.9, EXD-4.10, EXD-4.11, EXD-4.12, EXD-4.13 |
+| EXD-4 | [`executors/duckdb.md`](executors/duckdb.md) | EXD-4.1, EXD-4.1a, EXD-4.1b, EXD-4.2, EXD-4.3, EXD-4.4, EXD-4.5, EXD-4.6, EXD-4.7, EXD-4.8, EXD-4.9, EXD-4.10, EXD-4.11, EXD-4.12, EXD-4.13 |
 | EXD-5 | [`executors/duckdb.md`](executors/duckdb.md) | EXD-5.1, EXD-5.2, EXD-5.3, EXD-5.4, EXD-5.5, EXD-5.6, EXD-5.7 |
 | EXD-6 | [`executors/duckdb.md`](executors/duckdb.md) | EXD-6.1, EXD-6.2, EXD-6.3, EXD-6.4, EXD-6.5, EXD-6.6, EXD-6.7 |
 | EXD-7 | [`executors/duckdb.md`](executors/duckdb.md) | EXD-7.1, EXD-7.2 |
@@ -189,15 +189,15 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | FLU-9 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-9.1, FLU-9.2 |
 | FLU-10 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-10.1, FLU-10.2 |
 | FLU-11 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-11.1, FLU-11.2, FLU-11.3, FLU-11.4 |
-| FLU-12 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-12.1, FLU-12.2, FLU-12.3, FLU-12.4, FLU-12.5, FLU-12.6, FLU-12.7, FLU-12.8, FLU-12.9, FLU-12.10, FLU-12.11, FLU-12.12 |
+| FLU-12 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-12.1, FLU-12.2, FLU-12.3, FLU-12.4, FLU-12.5, FLU-12.6, FLU-12.7, FLU-12.8, FLU-12.9, FLU-12.10, FLU-12.11, FLU-12.12, FLU-12.13 |
 | FLU-13 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-13.1, FLU-13.2, FLU-13.3, FLU-13.4, FLU-13.5, FLU-13.6, FLU-13.7, FLU-13.8 |
 | FLU-14 | [`engineering/development-workflow.md`](engineering/development-workflow.md) | FLU-14.1, FLU-14.2, FLU-14.3, FLU-14.4, FLU-14.5, FLU-14.6 |
 | IDN-1 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-1.1, IDN-1.2, IDN-1.3, IDN-1.4, IDN-1.5, IDN-1.6, IDN-1.7, IDN-1.8 |
-| IDN-2 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-2.1, IDN-2.2, IDN-2.3, IDN-2.4, IDN-2.4a, IDN-2.4b, IDN-2.5, IDN-2.6, IDN-2.7 |
+| IDN-2 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-2.1, IDN-2.2, IDN-2.3, IDN-2.4, IDN-2.4a, IDN-2.4b, IDN-2.4c, IDN-2.5, IDN-2.6, IDN-2.7 |
 | IDN-3 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-3.1, IDN-3.2, IDN-3.3, IDN-3.4, IDN-3.5, IDN-3.6, IDN-3.7, IDN-3.8, IDN-3.9, IDN-3.10, IDN-3.11, IDN-3.12 |
 | IDN-4 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-4.1, IDN-4.2, IDN-4.3, IDN-4.4, IDN-4.5, IDN-4.6 |
 | IDN-5 | [`behavior/identity/token-validation.md`](behavior/identity/token-validation.md) | IDN-5.1, IDN-5.2, IDN-5.3 |
-| IDN-6 | [`behavior/identity/scopes-and-claims.md`](behavior/identity/scopes-and-claims.md) | IDN-6.1, IDN-6.2, IDN-6.3, IDN-6.4, IDN-6.5, IDN-6.6, IDN-6.7 |
+| IDN-6 | [`behavior/identity/scopes-and-claims.md`](behavior/identity/scopes-and-claims.md) | IDN-6.1, IDN-6.2, IDN-6.2a, IDN-6.3, IDN-6.4, IDN-6.5, IDN-6.6, IDN-6.7 |
 | IDN-7 | [`behavior/identity/scopes-and-claims.md`](behavior/identity/scopes-and-claims.md) | IDN-7.1, IDN-7.2, IDN-7.3, IDN-7.4, IDN-7.5, IDN-7.6, IDN-7.7, IDN-7.8 |
 | IDN-8 | [`behavior/identity/scopes-and-claims.md`](behavior/identity/scopes-and-claims.md) | IDN-8.1, IDN-8.2, IDN-8.3, IDN-8.4, IDN-8.5 |
 | IDN-9 | [`behavior/identity/optional.md`](behavior/identity/optional.md) | IDN-9.1, IDN-9.2, IDN-9.3, IDN-9.4, IDN-9.5 |
@@ -305,4 +305,4 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | THR-2 | [`architecture/threat-model.md`](architecture/threat-model.md) | THR-2.1, THR-2.2 |
 | TST-1 | [`engineering/testing.md`](engineering/testing.md) | TST-1.1, TST-1.2, TST-1.3, TST-1.4, TST-1.5, TST-1.6 |
 | TST-2 | [`engineering/testing.md`](engineering/testing.md) | TST-2.1, TST-2.2, TST-2.3, TST-2.4, TST-2.4a, TST-2.5, TST-2.6, TST-2.7, TST-2.8, TST-2.8a, TST-2.9, TST-2.10, TST-2.11, TST-2.12, TST-2.13, TST-2.14 |
-| TST-3 | [`engineering/testing.md`](engineering/testing.md) | TST-3.1, TST-3.2, TST-3.3, TST-3.4, TST-3.5, TST-3.6 |
+| TST-3 | [`engineering/testing.md`](engineering/testing.md) | TST-3.1, TST-3.2, TST-3.3, TST-3.4, TST-3.5, TST-3.5a, TST-3.6 |

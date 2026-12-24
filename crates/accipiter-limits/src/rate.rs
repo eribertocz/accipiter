@@ -2,13 +2,16 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::num::NonZeroU64;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use accipiter_ports::{LimitRejection, LimitedUser, MonotonicInstant};
 
 /// The sliding window of the requests per minute (LIM-4.2).
 pub const RATE_WINDOW: Duration = Duration::from_secs(60);
+
+/// The instants of the requests of each user in the window, the oldest first.
+type Counted = BTreeMap<LimitedUser, VecDeque<MonotonicInstant>>;
 
 /// The requests per minute of each user in a lane, over a window that slides over the last 60
 /// seconds (LIM-4.2).
@@ -18,7 +21,7 @@ pub const RATE_WINDOW: Duration = Duration::from_secs(60);
 #[derive(Debug)]
 pub struct RequestRate {
     maximum: NonZeroU64,
-    counted: Mutex<BTreeMap<LimitedUser, VecDeque<MonotonicInstant>>>,
+    counted: Mutex<Counted>,
 }
 
 impl RequestRate {
@@ -39,11 +42,7 @@ impl RequestRate {
     /// seconds, rounded up, until the oldest counted request leaves it. The request is not
     /// counted.
     pub fn admit(&self, user: &LimitedUser, now: MonotonicInstant) -> Result<(), LimitRejection> {
-        let mut counted = self.counted.lock().unwrap_or_else(PoisonError::into_inner);
-        counted.retain(|_, instants| {
-            forget_left(instants, now);
-            !instants.is_empty()
-        });
+        let mut counted = self.counted_at(now);
         let instants = counted.entry(user.clone()).or_default();
         let full = u64::try_from(instants.len()).map_or(true, |len| len >= self.maximum.get());
         match instants.front() {
@@ -57,6 +56,46 @@ impl RequestRate {
                 Ok(())
             }
         }
+    }
+
+    /// Counts `more` requests of `user` at `now`, beside the last one admitted, in one step.
+    ///
+    /// # Errors
+    ///
+    /// [`LimitRejection::Rate`] when they do not all fit in the window, with the whole seconds,
+    /// rounded up, until they and the last one admitted do. None of them is counted, nor that
+    /// last one.
+    pub fn admit_more(
+        &self,
+        user: &LimitedUser,
+        more: usize,
+        now: MonotonicInstant,
+    ) -> Result<(), LimitRejection> {
+        let maximum = usize::try_from(self.maximum.get()).unwrap_or(usize::MAX);
+        let mut counted = self.counted_at(now);
+        let instants = counted.entry(user.clone()).or_default();
+        let over = instants.len().saturating_add(more).saturating_sub(maximum);
+        let Some(last_to_leave) = over.checked_sub(1) else {
+            instants.extend(std::iter::repeat_n(now, more));
+            return Ok(());
+        };
+        instants.pop_back();
+        let left = instants.get(last_to_leave).unwrap_or(&now);
+        Err(LimitRejection::Rate {
+            retry_after_seconds: seconds_rounded_up(
+                RATE_WINDOW.saturating_sub(now.duration_since(*left)),
+            ),
+        })
+    }
+
+    /// The requests in the window at `now`, locked.
+    fn counted_at(&self, now: MonotonicInstant) -> MutexGuard<'_, Counted> {
+        let mut counted = self.counted.lock().unwrap_or_else(PoisonError::into_inner);
+        counted.retain(|_, instants| {
+            forget_left(instants, now);
+            !instants.is_empty()
+        });
+        counted
     }
 }
 
@@ -164,6 +203,54 @@ mod tests {
                 retry_after_seconds: 30
             })
         );
+    }
+
+    // Covers: behavior/discover/search.md#15
+    #[test]
+    fn dis_9_1a_the_lists_are_taken_in_one_step_or_not_at_all() {
+        let clock = clock();
+        let rate = rate(6);
+        let alice = user("alice", "screen");
+        rate.admit(&alice, clock.now_monotonic()).unwrap();
+        clock.advance(Duration::from_secs(10));
+        for _ in 0..3 {
+            rate.admit(&alice, clock.now_monotonic()).unwrap();
+            let refused = rate.admit_more(&alice, 5, clock.now_monotonic());
+            let retry_after_seconds = 50;
+            assert_eq!(
+                refused,
+                Err(LimitRejection::Rate {
+                    retry_after_seconds
+                })
+            );
+        }
+        clock.advance(Duration::from_secs(50));
+        rate.admit(&alice, clock.now_monotonic()).unwrap();
+        assert_eq!(rate.admit_more(&alice, 5, clock.now_monotonic()), Ok(()));
+        assert!(rate.admit(&alice, clock.now_monotonic()).is_err());
+    }
+
+    #[test]
+    fn dis_9_1a_retry_after_waits_until_every_list_fits() {
+        let clock = clock();
+        let rate = rate(5);
+        let alice = user("alice", "screen");
+        for _ in 0..4 {
+            rate.admit(&alice, clock.now_monotonic()).unwrap();
+            clock.advance(Duration::from_secs(10));
+        }
+        rate.admit(&alice, clock.now_monotonic()).unwrap();
+        let refused = rate.admit_more(&alice, 2, clock.now_monotonic());
+        let retry_after_seconds = 30;
+        assert_eq!(
+            refused,
+            Err(LimitRejection::Rate {
+                retry_after_seconds
+            })
+        );
+        clock.advance(Duration::from_secs(30));
+        rate.admit(&alice, clock.now_monotonic()).unwrap();
+        assert_eq!(rate.admit_more(&alice, 2, clock.now_monotonic()), Ok(()));
     }
 
     #[test]

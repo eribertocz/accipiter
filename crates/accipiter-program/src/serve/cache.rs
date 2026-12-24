@@ -5,7 +5,9 @@ use std::sync::Arc;
 use accipiter_cache::{CacheKey, ReplicaCache, SharedParts};
 use accipiter_core::interfaces::{AuditTrail, ResultCache};
 use accipiter_core::{Clock, DataComponents};
-use accipiter_ports::{AuditEvent, CacheMonitor, PortFuture, SecurityRecord, SystemRandomness};
+use accipiter_ports::{
+    AlarmChange, AlarmEvent, AuditEvent, CacheMonitor, PortFuture, SecurityRecord, SystemRandomness,
+};
 use accipiter_storage::places::WorkPlace;
 use accipiter_storage::secrets::SecretReader;
 
@@ -45,9 +47,10 @@ impl CacheMonitor for CorruptEntries {
         Box::pin(async {
             cache_entry_corrupt(ENTRY_CORRUPT);
             let record = AuditEvent::Security(SecurityRecord::CacheEntryCorrupt);
-            let alarm = AuditEvent::Alarm {
+            let alarm = AuditEvent::Alarm(AlarmEvent {
                 alarm_type: ENTRY_CORRUPT,
-            };
+                change: AlarmChange::Opened,
+            });
             for event in [record, alarm] {
                 let _recorded = self.audit.record(&event).await;
             }
@@ -165,9 +168,10 @@ mod tests {
         ));
         assert!(matches!(
             records[1],
-            AuditEvent::Alarm {
-                alarm_type: "cache_entry_corrupt"
-            }
+            AuditEvent::Alarm(AlarmEvent {
+                alarm_type: "cache_entry_corrupt",
+                change: AlarmChange::Opened,
+            })
         ));
     }
 }

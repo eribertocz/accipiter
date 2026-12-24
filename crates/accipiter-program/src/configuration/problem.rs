@@ -42,6 +42,9 @@ pub enum Problem {
     /// The file of a secret does not hold what its use needs, or another user may read it: the
     /// code `serve` would stop with (ADM-10.5, OPS-4.1, OPS-4.1a).
     Secret(StartupCode),
+    /// `discover.value_search_fields` holds a text that is no reference of a field in any model,
+    /// or one written twice (DIS-9.2a).
+    ValueSearchFieldInvalid,
     /// A `[[receipts.revoked]]` entry names the key of `receipts.signing_key` (RCP-4.6b).
     RevokesSigningKey,
     /// A constraint of the identity settings (IDN-2, IDN-12).
@@ -72,6 +75,9 @@ impl Problem {
                 "HTTPS required".to_owned()
             }
             Self::Secret(code) => code.text().to_owned(),
+            Self::ValueSearchFieldInvalid => {
+                StartupCode::DisValueSearchFieldInvalid.text().to_owned()
+            }
             Self::RevokesSigningKey => "revokes the signing key".to_owned(),
             Self::Identity(problem) => problem.message().to_owned(),
             Self::Door(problem) => problem.message().to_owned(),
@@ -91,6 +97,7 @@ impl Problem {
             Self::AuditForwardHttpsRequired => "AUD-8.7",
             Self::Secret(StartupCode::OpsSecretsPermissions) => "OPS-4.1",
             Self::Secret(_) => "OPS-4.1a",
+            Self::ValueSearchFieldInvalid => "DIS-9.2a",
             Self::RevokesSigningKey => "RCP-4.6b",
             Self::Identity(problem) => problem.rule(),
             Self::Door(problem) => problem.rule(),

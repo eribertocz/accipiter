@@ -23,7 +23,28 @@ It grows and is never rewritten whole. One rule per entry.
   change: pair it with the implementation and say so in both pull requests.
 - `gh api` commands containing the word `merge` are denied (even `merged`); read `.state` instead.
 
+- Before saying "ready to tag", the rehearsal must be green on that commit, its `verify` job
+  included. `v0.6.0` published nothing because no rehearsal ran the check of the tag (#502).
+- A pull request that adds a crate goes stale when the version changes: `Cargo.lock` merges
+  without a conflict and every `--locked` build then fails. Try the merged tree before giving it.
+- `spec/reference/` is generated: edit the rule file or `scripts/build_index.py`, never the output.
+- A published class or message of an error code is never replaced (ERR-1.4): only extended.
+
+- Before a pull request opens, check the trailer of every commit since `main`, merge commits
+  included. If one lacks it, open it from a new branch: `git switch -c <new> origin/main`,
+  `git merge --squash <old>`, one commit, empty diff with the old branch.
+- In "Files" of an issue, one path per line at the start of its bullet: `scope` reads only the first.
+- A pull request does not run the Windows and macOS tests; `main` does. Read the `platforms` jobs of
+  each merge at once: 0.7.0 found on its last day a test that had failed since the merge before.
+- A test that reads the files of a running replica uses `stored_files` of `tests/common`: Windows
+  refuses to read a locked file.
+- Read #348 whole before the last pull request of a version, not only before its tag.
+- A new specification gets one independent review by a reader who receives only the rules and the
+  code. For the lanes it found fourteen real gaps in three minutes.
+
 ## Implementation sessions and the maintainer
+
+- A command denied in a session is lifted only by the maintainer, typing in that session.
 
 - An implementation session's auto-mode check may refuse reading a pull request; give it what it
   needs on main, or in the issue.

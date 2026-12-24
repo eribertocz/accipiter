@@ -287,7 +287,7 @@ fn rec_6_1_an_explanation_is_the_document_menura_gives_and_a_rejection_that_of_c
 }
 
 #[test]
-fn rec_6_1_compile_explain_describe_and_the_marks_share_one_loaded_model() {
+fn dis_2_5a_compile_explain_describe_and_the_marks_share_one_loaded_model() {
     let (Some(content), Some(catalog)) = (common::model(QUERY_MODEL), catalog(QUERY_MODEL)) else {
         return;
     };
@@ -451,5 +451,34 @@ fn dis_6_5_64_freshness_requests_and_a_query_compute_the_inputs_of_a_model_once(
             compiler.asked_filters(&request, &plan).unwrap();
         });
     });
+    assert_eq!((loaded.loads(), loaded.dependency_computations()), (1, 1));
+}
+
+/// The shared computation is the only one that is counted, so a question that computed the inputs
+/// for itself leaves the count at 0 while the model has none, and this test fails.
+#[test]
+fn rec_6_1_questions_in_sql_compute_the_inputs_of_a_model_once_and_then_never() {
+    let (Some(content), Some(catalog)) = (common::model(QUERY_MODEL), catalog(QUERY_MODEL)) else {
+        return;
+    };
+    let loaded = Arc::new(LoadedModels::new());
+    let compiler = SemanticCompiler::sharing(Arc::clone(&loaded));
+    let (auditor, publication) = (identity("auditor"), publication(catalog));
+    let model = active('a', content);
+    let text = "SELECT region, AGG(sale_count) AS sales FROM slice.sales GROUP BY ALL";
+    let question = RequestForm::Sql(text.to_owned().try_into().unwrap());
+    let request = request(&model, &publication, &question, &auditor);
+    let together = Barrier::new(16);
+    std::thread::scope(|scope| {
+        for _ in 0..16 {
+            scope.spawn(|| {
+                together.wait();
+                let plan = compiler.compile(&request).unwrap();
+                assert_eq!(plan.facts.metrics, ["SALE_COUNT"]);
+            });
+        }
+    });
+    assert_eq!((loaded.loads(), loaded.dependency_computations()), (1, 1));
+    compiler.compile(&request).unwrap();
     assert_eq!((loaded.loads(), loaded.dependency_computations()), (1, 1));
 }

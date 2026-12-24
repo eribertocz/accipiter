@@ -16,7 +16,7 @@ use accipiter_session::{AdoptionList, MergusEnvironment, Publications, read_mani
 use accipiter_storage::places::Place;
 use serde_json::{Value, json};
 
-use crate::session_pin_support::block_on;
+use crate::session_pin_support::{block_on, physical, store_as_mergus};
 
 /// The data source of the plans of the model: the origin of its catalog documents, the database
 /// the `DuckLake` catalog is attached as (EXD-4.1).
@@ -35,6 +35,8 @@ pub struct Fixture {
     pub name: &'static str,
     /// The relations of the model.
     pub relations: &'static [Relation],
+    /// The fields searched by value, and the most distinct values of each.
+    pub searched: (&'static [&'static str], u32),
     /// The requests one user can make a minute and at the same time.
     pub requests: (u64, u64),
 }
@@ -42,10 +44,8 @@ pub struct Fixture {
 /// A relation of the model and what the publication says of its table.
 #[derive(Clone, Copy)]
 pub struct Relation {
-    /// The logical name of the table, one of the Mergus example in the isolation fixture.
+    /// The logical name of the table, as the model writes it (EXD-4.1).
     pub name: &'static str,
-    /// The relation: its schema and its table.
-    pub source: &'static str,
     /// Each column with its name and its physical type, followed by ` NULL` when it can be null.
     pub columns: &'static [(&'static str, &'static str)],
     /// How the table is published.
@@ -65,14 +65,12 @@ pub enum Published {
     Absent,
 }
 
-/// The fixture of the isolation tests. Its tables keep the names of the first two of the Mergus
-/// example.
+/// The fixture of the isolation tests.
 pub const ISOLATION: Fixture = Fixture {
     name: "isolation",
     relations: &[
         Relation {
-            name: "orders",
-            source: "gold.orders",
+            name: "gold.orders",
             columns: &[
                 ("order_id", "INTEGER"),
                 ("region", "VARCHAR"),
@@ -81,12 +79,12 @@ pub const ISOLATION: Fixture = Fixture {
             published: Published::Pinned,
         },
         Relation {
-            name: "stock",
-            source: "public.stock",
+            name: "public.stock",
             columns: &[("item_id", "INTEGER"), ("quantity", "INTEGER")],
             published: Published::Pinned,
         },
     ],
+    searched: (&[], 100),
     requests: (60, 2),
 };
 
@@ -176,7 +174,7 @@ pub fn catalog_schema(fixture: &Fixture) -> Vec<u8> {
                            "physical_type": physical, "nullable": nullable})
                 })
                 .collect();
-            json!({"source": relation.source, "columns": columns})
+            json!({"source": relation.name, "columns": columns})
         })
         .collect();
     serde_json::to_vec(&json!({
@@ -195,7 +193,7 @@ pub fn catalog_state(fixture: &Fixture, snapshot: u64) -> Vec<u8> {
         .relations
         .iter()
         .map(|relation| {
-            json!({"source": relation.source, "row_count_estimate": 3,
+            json!({"source": relation.name, "row_count_estimate": 3,
                    "version": {"origin": DATA_SOURCE, "snapshot": snapshot.to_string()}})
         })
         .collect();
@@ -226,7 +224,7 @@ fn table(relation: &Relation, location: &str, snapshot: &str) -> Option<Value> {
         Published::Absent => return None,
     };
     let mut table = json!({
-        "name": relation.name, "physical": relation.source, "level": "A",
+        "name": relation.name, "physical": physical(relation.name), "level": "A",
         "engine": "ducklake", "location": location, "encrypted": false,
         "live": live, "freshness": freshness,
         "quality": {"status": "passed", "passed": 0, "warned": 0, "failed": 0},
@@ -277,7 +275,9 @@ pub fn publish_and_adopt(
         data: lake_directory.join("files"),
         extensions: crate::session_pin_support::new_directory(root, "fixture-extensions"),
     };
-    let snapshot = lake.commit(&format!("USE lake;\n{data}\nUSE memory;"));
+    let names: Vec<&str> = fixture.relations.iter().map(|table| table.name).collect();
+    let stored = store_as_mergus(&names);
+    let snapshot = lake.commit(&format!("USE lake;\n{data}\n{stored}USE memory;"));
     let catalog = MemoryCatalog::default();
     catalog.put("ducklake%3Aprod/schema/42.json", catalog_schema(fixture));
     catalog.put(

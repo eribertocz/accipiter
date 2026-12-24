@@ -1,6 +1,6 @@
 //! The functions over the catalog of a user, once their caller is identified with the scope
-//! `discover`: `GET /v1/catalog`, `POST /v1/catalog/element`, `POST /v1/catalog/combinable` and
-//! `GET /v1/catalog/changes` (DIS-2, DIS-3, DIS-8.2).
+//! `discover`: `GET /v1/catalog`, `POST /v1/catalog/element`, `POST /v1/catalog/search`,
+//! `POST /v1/catalog/combinable` and `GET /v1/catalog/changes` (DIS-2, DIS-3, DIS-4, DIS-8.2).
 //!
 //! The door reads the form of the request and the core answers and records. What the door finds
 //! wrong goes to the core too, which answers it in its place among the checks (DIS-3.1c). The
@@ -9,11 +9,11 @@
 
 mod parameters;
 
-use accipiter_contracts::discover::{DiscoverBody, DiscoverRejection};
+use accipiter_contracts::discover::{DiscoverBody, DiscoverRejection, SearchBody};
 use accipiter_contracts::{CatalogVersion, NonEmptyText};
 use accipiter_core::{
-    CatalogAsked, CatalogOperation, CatalogPage, CatalogReply, DiscoverReceived, Identity,
-    KnownVersions, QueryPath,
+    CatalogAsked, CatalogOperation, CatalogPage, CatalogReply, DiscoverChecked, DiscoverReceived,
+    Identity, KnownVersions, QueryPath,
 };
 use axum::http::header::{ACCEPT_LANGUAGE, CONTENT_LANGUAGE, ETAG, IF_NONE_MATCH, VARY};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
@@ -50,6 +50,9 @@ pub(crate) struct CatalogCall<'a> {
 /// The answer to `call`: what the function answers, 304 for a catalog the client already has,
 /// or the problem of the first check that fails.
 pub(crate) async fn answer(call: &CatalogCall<'_>) -> Response {
+    if call.function == ServedFunction::SearchCatalog {
+        return search(call).await;
+    }
     let asked = asked(call);
     match call
         .path
@@ -57,6 +60,31 @@ pub(crate) async fn answer(call: &CatalogCall<'_>) -> Response {
         .await
     {
         Ok(reply) => respond(&reply),
+        Err(document) => document_response(&document),
+    }
+}
+
+/// The answer to a search (DIS-4.5a), likewise.
+async fn search(call: &CatalogCall<'_>) -> Response {
+    let read = read_body::<SearchBody>(call.body);
+    let members = read.as_ref().ok().map(|(_, _, members)| members);
+    let languages = languages(call.headers);
+    let answer = call.path.search_catalog(
+        call.received,
+        call.identity,
+        members,
+        languages,
+        |catalogs| {
+            let (body, in_body, _) = read.as_ref().map_err(Clone::clone)?;
+            let request = catalogs.check_search(body)?;
+            Ok(DiscoverChecked {
+                ticket: only_ticket(call.headers, in_body.clone())?,
+                request,
+            })
+        },
+    );
+    match answer.await {
+        Ok(answer) => in_language(ok(&answer), &answer.language),
         Err(document) => document_response(&document),
     }
 }
@@ -80,25 +108,24 @@ fn asked(call: &CatalogCall<'_>) -> Result<CatalogAsked, DiscoverRejection> {
                 ..asked
             })
         }
-        ServedFunction::CatalogElement => with_ticket(call, asked, CatalogOperation::Element),
-        ServedFunction::Combinable => with_ticket(call, asked, CatalogOperation::Combinable),
+        ServedFunction::CatalogElement => with_ticket(call, CatalogOperation::Element),
+        ServedFunction::Combinable => with_ticket(call, CatalogOperation::Combinable),
         _ => Ok(asked),
     }
 }
 
-/// `asked` with the function `operation` of the body of `call`, and with the ticket of the body
+/// What the body of `call` asks, made an `operation`, with the ticket of the body
 /// or of `Accipiter-Session`, never of both (API-2.3a).
 fn with_ticket<B: DiscoverBody>(
     call: &CatalogCall<'_>,
-    asked: CatalogAsked,
     operation: fn(B) -> CatalogOperation,
 ) -> Result<CatalogAsked, DiscoverRejection> {
     let (body, in_body, members) = read_body::<B>(call.body)?;
     Ok(CatalogAsked {
         operation: operation(body),
         ticket: only_ticket(call.headers, in_body)?,
+        languages: languages(call.headers),
         body: Some(members),
-        ..asked
     })
 }
 

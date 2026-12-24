@@ -19,8 +19,7 @@ use serde_json::{Value, json};
 const VALUES: Fixture = Fixture {
     name: "values",
     relations: &[Relation {
-        name: "samples",
-        source: "gold.samples",
+        name: "gold.samples",
         columns: &[
             ("sample_id", "INTEGER"),
             ("flag", "BOOLEAN NULL"),
@@ -41,6 +40,7 @@ const VALUES: Fixture = Fixture {
         ],
         published: Published::Pinned,
     }],
+    searched: (&[], 100),
     requests: (10_000, 100),
 };
 

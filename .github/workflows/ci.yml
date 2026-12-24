@@ -541,12 +541,12 @@ jobs:
             --endpoint-url http://127.0.0.1:7070)
           "${admin[@]}" create-user --access "${seals_access_key}" --secret "${seals_secret_key}" --role user
           "${admin[@]}" create-bucket --owner "${seals_access_key}" --bucket accipiter-seals
-      # The release binaries of 0.3.1 for the coexistence test, checked against the release's
-      # SHA256SUMS (TST-2.14, CIN-4.3); the test finds them through the variable.
+      # The release binaries of 0.6.1 for the coexistence test, whose archive must have its pinned
+      # SHA-256 (TST-2.14, CIN-4.3); the test finds them through the variable.
       - name: Fetch the binaries of the previous release
         run: |
           python3 scripts/ci/fetch_previous_release.py
-          echo "ACCIPITER_TEST_PREVIOUS_RELEASE=${PWD}/target/previous-release/0.3.1/bin" >> "$GITHUB_ENV"
+          echo "ACCIPITER_TEST_PREVIOUS_RELEASE=${PWD}/target/previous-release/0.6.1/bin" >> "$GITHUB_ENV"
       - name: Run the check
         run: just object-storage
       - name: Show the logs of the server
@@ -555,7 +555,8 @@ jobs:
 
   # The results the release builds its compatibility matrix from (CIN-5.1). It runs after every
   # other job even when some failed, so that the builder reports CIN-5.4 itself; it reads the
-  # conclusions of the jobs of this run through the REST API.
+  # conclusions of the jobs of this run through the REST API. A push to `main` ends it as skipped:
+  # a job that only the release runs is named in `RELEASE_ONLY_JOBS` of `check_release_tag.py`.
   compatibility-results:
     name: compatibility-results
     needs: [quick, checks, coverage, platforms, identity-providers, object-storage]

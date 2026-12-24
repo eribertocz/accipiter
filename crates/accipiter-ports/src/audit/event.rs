@@ -13,7 +13,9 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
 
-use super::{AskedFilter, DiscoverEnd, IssuerChange, ReadAction, SealedContent, SecurityRecord};
+use super::{
+    AlarmEvent, AskedFilter, DiscoverEnd, IssuerChange, ReadAction, SealedContent, SecurityRecord,
+};
 use crate::{Identity, UserType};
 use accipiter_contracts::common::{Door, Lane};
 use accipiter_contracts::documents::audit_record::Purpose;
@@ -59,13 +61,10 @@ pub enum AuditEvent {
     Security(SecurityRecord),
     /// A read of the audit log, recorded before it is delivered (AUD-2.4).
     AuditRead(AuditRead),
-    /// The `system` record of an alarm that opens and has no closing condition (OPS-5.7):
-    /// `asked.action = "alarm"`, `asked.target` the type of the closed list of ADM-6.3, and
-    /// `outcome = {"status": "ok", "alarm": "open"}`, with no detail.
-    Alarm {
-        /// The alarm type, for example `regeneration_mismatch` (RCP-5.2).
-        alarm_type: &'static str,
-    },
+    /// The `system` record of an alarm that opens or closes (OPS-5.7): `asked.action = "alarm"`,
+    /// `asked.target` the type of the closed list of ADM-6.3, and
+    /// `outcome = {"status": "ok", "alarm": "open"}` or `"closed"`, with no detail.
+    Alarm(AlarmEvent),
     /// The `system` record of an expiry (AUD-9.5, AUD-9.9): `asked.action = "audit_expired"`.
     AuditExpired {
         /// `asked.periods`: the UTC days removed, `YYYY-MM-DD`, ascending.

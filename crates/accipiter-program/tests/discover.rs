@@ -12,11 +12,10 @@ mod isolation_support;
 mod session_pin_support;
 
 use std::collections::BTreeSet;
-use std::fs;
 use std::path::Path;
 
 use accipiter_contracts::base64;
-use common::{Scratch, run_in};
+use common::{Scratch, run_in, stored_files};
 use discover_fixture::DISCOVER;
 use isolation_support::Replica;
 use isolation_support::exchanges::{Answer, Call};
@@ -68,38 +67,24 @@ fn assert_nothing_hidden(answer: &Answer, what: &str) {
 
 /// Every file under `directory` that holds `text`.
 fn files_with(directory: &Path, text: &str) -> Vec<String> {
-    let mut found = Vec::new();
-    for entry in fs::read_dir(directory).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            found.extend(files_with(&path, text));
-        } else {
-            let bytes = fs::read(&path).unwrap();
-            if String::from_utf8_lossy(&bytes).contains(text) {
-                found.push(path.to_string_lossy().into_owned());
-            }
-        }
-    }
-    found
+    stored_files(directory)
+        .into_iter()
+        .filter(|(_, bytes)| String::from_utf8_lossy(bytes).contains(text))
+        .map(|(path, _)| path.to_string_lossy().into_owned())
+        .collect()
 }
 
 /// Every audit record of the replica, a group read as its records.
 fn records(directory: &Path) -> Vec<Value> {
-    let mut records = Vec::new();
-    for entry in fs::read_dir(directory).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            records.extend(self::records(&path));
-        } else if let Ok(document) = serde_json::from_slice::<Value>(&fs::read(&path).unwrap()) {
-            let group = match document {
-                Value::Array(group) => group,
-                one => vec![one],
-            };
-            let of_the_log = |record: &Value| record["contract"] == "accipiter.audit_record";
-            records.extend(group.into_iter().filter(of_the_log));
-        }
-    }
+    let documents = stored_files(directory).into_iter();
+    let documents = documents.filter_map(|(_, bytes)| serde_json::from_slice::<Value>(&bytes).ok());
+    let records = documents.flat_map(|document| match document {
+        Value::Array(group) => group,
+        one => vec![one],
+    });
     records
+        .filter(|record| record["contract"] == "accipiter.audit_record")
+        .collect()
 }
 
 /// The records of the request `answer` answered.
@@ -199,10 +184,6 @@ fn dis_5_3_a_field_of_5000_values_gives_1000_and_its_receipt_verifies() {
         return;
     };
     let token = replica.token("reader-1", &READER, "NORTH");
-    // The record of a new key has the instant of its first signature, later than the delivery of
-    // that one receipt: the receipt verified here is the second.
-    let first = json!({"field": "PLACES.ZONE"});
-    assert_eq!(values(&replica, &token, &first).status, 200);
     let answer = values(&replica, &token, &json!({"field": "READINGS.CODE"}));
     let codes = listed(&answer);
     assert_eq!(codes.len(), 1000);
@@ -362,7 +343,7 @@ fn dis_6_3_dis_6_4_dis_6_5_the_freshness_names_the_datasets_of_the_reader_and_no
 
 // Covers: behavior/discover/values-and-freshness.md#5, behavior/discover/values-and-freshness.md#9
 #[test]
-fn dis_7_2_dis_7_3_the_capabilities_hold_nothing_of_the_model_nor_of_the_installation() {
+fn dis_7_3_dis_7_2_the_capabilities_hold_nothing_of_the_model_nor_of_the_installation() {
     let Some(replica) = replica("discover-capabilities") else {
         return;
     };
@@ -374,6 +355,9 @@ fn dis_7_2_dis_7_3_the_capabilities_hold_nothing_of_the_model_nor_of_the_install
         assert!(answer.json().get("jobs").is_none(), "{scopes:?}");
         let text = answer.text().to_lowercase();
         for name in ["places", "readings", "segment", "place_count", "n-1"] {
+            assert!(!text.contains(name), "{name}: {text}");
+        }
+        for name in ["http", "127.0.0.1", "issuer", "duckdb", "ducklake"] {
             assert!(!text.contains(name), "{name}: {text}");
         }
     }
@@ -427,11 +411,15 @@ fn steady(answer: &Answer) -> (u16, Value) {
     for dataset in body["datasets"].as_array_mut().into_iter().flatten() {
         dataset["age_seconds"] = Value::Null;
     }
+    for found in body["matches"].as_array_mut().into_iter().flatten() {
+        found.as_object_mut().unwrap().remove("request_id");
+    }
     (answer.status, body)
 }
 
 #[test]
-fn dis_5_1_dis_6_1_dis_7_1_dis_8_1a_64_simultaneous_requests_answer_as_one_at_a_time() {
+fn dis_4_1_dis_5_1_dis_6_1_dis_7_1_dis_8_1a_dis_9_4_64_simultaneous_requests_answer_as_one_at_a_time()
+ {
     let Some(replica) = replica("discover-simultaneous") else {
         return;
     };
@@ -439,6 +427,8 @@ fn dis_5_1_dis_6_1_dis_7_1_dis_8_1a_64_simultaneous_requests_answer_as_one_at_a_
     let token = replica.token("reader-1", &scopes, "NORTH");
     let question = isolation_support::question("place_count", "json", "");
     let zones = json!({"field": "PLACES.ZONE"}).to_string();
+    let by_text = json!({"text": "zone"}).to_string();
+    let by_value = json!({"text": "n-1"}).to_string();
     let calls = || {
         let call = |method, path| Call::new(method, path, Some(token.as_str()));
         [
@@ -446,6 +436,8 @@ fn dis_5_1_dis_6_1_dis_7_1_dis_8_1a_64_simultaneous_requests_answer_as_one_at_a_
             call("GET", "/v1/freshness"),
             call("GET", "/v1/capabilities"),
             call("POST", "/v1/explain").with_body(&question),
+            call("POST", "/v1/catalog/search").with_body(&by_text),
+            call("POST", "/v1/values/search").with_body(&by_value),
         ]
     };
     let alone = calls().map(|call| steady(&replica.send(&call)));
@@ -455,19 +447,21 @@ fn dis_5_1_dis_6_1_dis_7_1_dis_8_1a_64_simultaneous_requests_answer_as_one_at_a_
             .map(|index| {
                 let (replica, calls) = (&replica, &calls);
                 scope.spawn(move || {
-                    let [values, freshness, capabilities, explain] = calls();
-                    let call = match index % 4 {
+                    let [values, freshness, capabilities, explain, by_text, by_value] = calls();
+                    let call = match index % 6 {
                         0 => values,
                         1 => freshness,
                         2 => capabilities,
-                        _ => explain,
+                        3 => explain,
+                        4 => by_text,
+                        _ => by_value,
                     };
                     steady(&replica.send(&call))
                 })
             })
             .collect();
         for (index, answer) in running.into_iter().enumerate() {
-            assert_eq!(answer.join().unwrap(), alone[index % 4], "request {index}");
+            assert_eq!(answer.join().unwrap(), alone[index % 6], "request {index}");
         }
     });
 }

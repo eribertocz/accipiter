@@ -140,6 +140,20 @@ fn ops_2_14a_an_owner_digest_key_that_is_not_32_bytes_stops_the_start() {
     assert_eq!(started(configuration), Err(ServeFailure::SecretInvalid));
 }
 
+#[test]
+fn rcp_4_3_a_start_refused_for_its_receipt_key_leaves_the_key_out_of_the_history() {
+    for (name, key) in [("history-seal", SEAL_KEY), ("history-session", SESSION_KEY)] {
+        let configuration = configuration(name, UPSTREAM);
+        let secrets = configuration.secrets_directory.clone().unwrap();
+        let root = secrets.parent().unwrap().to_path_buf();
+        let history = || std::fs::read_dir(root.join("durable/receipt-keys")).map(Iterator::count);
+        std::fs::write(secrets.join("accipiter_receipt_key"), key).unwrap();
+        let failure = started(configuration).unwrap_err();
+        assert!(matches!(failure, ServeFailure::KeyReused { .. }), "{name}");
+        assert!(history().is_err(), "{name}: nothing was recorded");
+    }
+}
+
 /// `[cache]` with a shared tier whose key is `accipiter_cache_key`.
 const SHARED_CACHE: &str = r#"
 [cache.memory]

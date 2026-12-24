@@ -10,8 +10,8 @@ use crate::language::is_original;
 
 /// The members of `business.translations.<tag>` that give the texts of an element (BIZ-2 of
 /// Menura).
-const DISPLAY_NAME: &str = "display_name";
-const DESCRIPTION: &str = "description";
+pub(crate) const DISPLAY_NAME: &str = "display_name";
+pub(crate) const DESCRIPTION: &str = "description";
 
 /// The language of the texts of an answer.
 #[derive(Debug, Clone, Copy)]
@@ -100,18 +100,31 @@ impl Presentation<'_> {
     /// The reference, the `id` and the label of `element`. The list has no description, so only
     /// the label can bring the mark.
     fn listed(&self, element: &Described) -> Described {
-        let mut listed = Described {
-            reference: element.reference.clone(),
-            id: element.id.clone(),
-            label: element.label.clone(),
-            description: None,
-            language: None,
-            ai_context: None,
-            business: None,
-        };
+        let mut listed = names(element);
         self.translate(element, &mut listed);
         listed.description = None;
         listed
+    }
+
+    /// The reference, the `id`, the label and the description of `element`.
+    pub(crate) fn named(&self, element: &Described) -> Described {
+        let mut named = names(element);
+        named.description.clone_from(&element.description);
+        self.translate(element, &mut named);
+        named
+    }
+}
+
+/// The reference, the `id` and the label of `element`, in the original language.
+fn names(element: &Described) -> Described {
+    Described {
+        reference: element.reference.clone(),
+        id: element.id.clone(),
+        label: element.label.clone(),
+        description: None,
+        language: None,
+        ai_context: None,
+        business: None,
     }
 }
 

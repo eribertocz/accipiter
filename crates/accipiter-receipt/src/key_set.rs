@@ -1,8 +1,8 @@
 //! The history of the receipt keys and the JWKS document that publishes them (RCP-4.3, RCP-4.4).
 //!
-//! Each key that has signed has one object in the durable place, `receipt-keys/<kid>.json`,
-//! holding `kid`, `x` and `accipiter_signs_from`. It is written only if absent, the first time
-//! the key signs, and never rewritten or removed: `accipiter_signs_until` of a key is derived
+//! Each key a replica has read has one object in the durable place, `receipt-keys/<kid>.json`,
+//! holding `kid`, `x` and `accipiter_signs_from`. It is written only if absent, at the start-up of
+//! the replica, and never rewritten or removed: `accipiter_signs_until` of a key is derived
 //! from the next newer key when the document is built (decision 0073). `accipiter_revoked_from`
 //! comes from the revocations of the durable place, read again for every document (RCP-4.6a).
 
@@ -19,7 +19,7 @@ use crate::time::is_utc_microseconds;
 /// The folder of the history in the durable place.
 pub(crate) const HISTORY_FOLDER: &str = "receipt-keys";
 
-/// One key of the history: its `kid`, its `x` and the first instant it signed.
+/// One key of the history: its `kid`, its `x` and the instant from which it could sign.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct KeyRecord {
     pub(crate) kid: String,

@@ -10,9 +10,10 @@ use serde_json::{Map, Value, json};
 
 use accipiter_contracts::documents::audit_record::{AuditKind, Phase};
 use accipiter_ports::{
-    AdminAction, Asked, AskedFilter, AuditError, AuditEvent, AuditRead, CancelledBy, DroppedScope,
-    FilterValue, Form, Pinned, Plan, RecordedIdentity, RequestContext, RequestEnd, RequestStart,
-    ResultSummary, SealedContent, SecurityRecord, Status, SystemAction, SystemEvent, UserType,
+    AdminAction, AlarmChange, Asked, AskedFilter, AuditError, AuditEvent, AuditRead, CancelledBy,
+    DroppedScope, FilterValue, Form, Pinned, Plan, RecordedIdentity, RequestContext, RequestEnd,
+    RequestStart, ResultSummary, SealedContent, SecurityRecord, Status, SystemAction, SystemEvent,
+    UserType,
 };
 
 mod function;
@@ -82,7 +83,7 @@ pub(crate) fn body(event: &AuditEvent) -> Result<Map<String, Value>, AuditError>
         }
         AuditEvent::System(event) => system(event),
         AuditEvent::AuditRead(read) => audit_read(read),
-        AuditEvent::Alarm { alarm_type } => alarm(alarm_type, true),
+        AuditEvent::Alarm(event) => alarm(event.alarm_type, event.change == AlarmChange::Opened),
         AuditEvent::AuditExpired { periods } => {
             let mut body = Map::new();
             insert(&mut body, "kind", &AuditKind::System)?;

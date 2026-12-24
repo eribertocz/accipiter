@@ -27,12 +27,12 @@ the gates a version must pass, what it needs from Menura and Mergus, and what 1.
 | 0.4.0 | **Session and real Mergus data:** tickets, adoption of publications, reads pinned by catalog (DuckLake catalogs of the Mergus manifest contract 1.3.0), `readable_until`, live tables; upgrade without stopping between consecutive versions; start-up key checks; direct TLS and bounded connections of the API door; issuer exchanges that hold only the requests that need them; the installation guide | `behavior/session/`, `executors/duckdb.md` (part), `doors/api/transport.md` (part), `behavior/identity/token-validation.md` (part), `behavior/admin/operations.md` (part), `architecture/` (part) | Read real Mergus data, all from the same moment |
 | 0.5.0 | **Full audit log:** chain, seals, encrypted sealed part, personal-data marks, reading, verification and expiry; storage places on a local directory for a single replica (decision 0111). **What a one-computer installation needs** (requests of `ornis`, #348): trusting an issuer certified by an authority of the operator; a copy of the seals outside the computer, with RFC 3161 time stamps; a record of every change of issuers and scope ceilings; verifying a backup through the audit chain | `behavior/audit/`, `architecture/storage.md` (part) | Audit everything that happened |
 | 0.6.0 | **Full receipt:** auditor and operator levels, verify, compare, session summary, key rotation and revocation. **Delivery under the contract C6 1.0 of `ornis`** (#348): archives, release sheet, signatures and container image, and what an installer relies on (decision 0120) | `behavior/receipt/`, `behavior/admin/delivery.md` | Show where every number comes from |
-| 0.7.0 | **Discover:** catalog, search, what can be combined, values, search by value, freshness, news, capabilities, explain | `behavior/discover/` | Know what can be asked |
-| 0.8.0 | **Cache:** two tiers, encryption, partition by engine, withdrawn publication, purge | `behavior/cache.md` | Answer at once what was already computed |
-| 0.9.0 | **Lanes and fairness:** six lanes, process groups, fair queuing, quotas, circuit breaker, slow clients | `behavior/limits/` | Serve many without one delaying another |
-| 0.10.0 | **MCP door** | `doors/mcp.md`, `doors/mcp-tools.md` | An AI agent can query |
+| 0.7.0 | **Discover:** catalog, search, what can be combined, values, search by value, freshness, news, capabilities, explain. The release sheet of C6 1.1, with the place of Mergus given as `ornis` gives it (ADM-10.14, #348) | `behavior/discover/`, `behavior/admin/delivery.md` (part) | Know what can be asked |
+| 0.8.0 | **Cache:** two tiers, encryption, partition by engine, withdrawn publication, purge. **Plain HTTP on one computer** (request of `ornis`, #348, decision 0127) declared in the release sheet as `loopback_http` of C6 1.1, and the scopes that are in both claims of a token (IDN-6.2a) | `behavior/cache.md`, `doors/api/transport.md` (part) | Answer at once what was already computed |
+| 0.9.0 | **Lanes and fairness:** six lanes, process groups, fair queuing, quotas, circuit breaker, slow clients; the clients of an issuer that go to the lane `agents` (#505, REQ-3.8) | `behavior/limits/` | Serve many without one delaying another |
+| 0.10.0 | **MCP door.** The catalog says which fields are personal and, when Menura gives them, whether a metric adds and whether higher is better (request of Nucifraga, #501) | `doors/mcp.md`, `doors/mcp-tools.md`, `behavior/discover/` (part) | An AI agent can query |
 | 0.11.0 | **Jobs:** background, export, pages, batch, check and estimate, warm | `behavior/jobs/`, `doors/api/` (rest) | Heavy reports and instant dashboards |
-| 0.12.0 | **Administer and repeat:** rehearsal, rollback and withdrawal of models, repeat, status, alarms, configuration reload, key rotation, maintenance and backup; moving storage places from a local directory to object storage (decision 0111); receiving the aliases of persons after a change of identity provider (request of `ornis`, #348) | `behavior/admin/` | Operate safely and audit in depth |
+| 0.12.0 | **Administer and repeat:** rehearsal, rollback and withdrawal of models, repeat, status, alarms, configuration reload, key rotation, maintenance and backup; moving storage places from a local directory to object storage (decision 0111); receiving the aliases of persons after a change of identity provider (request of `ornis`, #348). **Requests of Nucifraga** (#505): the figures of a draft of the model (REQ-3.5), what changed between two publications (REQ-3.14), administration that is safe to repeat (REQ-3.10), usage by month and table (REQ-3.15), a name for each thing (REQ-3.12), and the proof of a person in the greatest acts when its format is published (REQ-3.6) | `behavior/admin/` | Operate safely and audit in depth |
 | 0.13.0 | **ClickHouse:** executor, option C for the version, live tables | `executors/clickhouse.md` | Use the second data store |
 | 0.14.0 | **SQL door:** Flight SQL and ADBC | `doors/sql.md` | An analyst can query from Python |
 | 0.15.0 | **Hardening:** measured performance targets, continuous garbage requests, injected failures, coexistence of versions, full parity tests | `engineering/performance.md`, `engineering/testing.md` | Trust it under load and failures |
@@ -101,7 +101,8 @@ published yet is not kept here: it is on the dependency board (`eribertocz/ornis
 | 0.4.0 | 1.5.0 (DuckDB 2.0.1) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 (`catalogs[].data_path`) |
 | 0.5.0 | 1.6.2, tag `v1.6.2`, commit `04a91693`, compiled-plan contract 1.5.0 (`filter_terms`, PLN-9) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 (`tables[].pii`, since contract 1.1.0) |
 | 0.6.0 | 1.6.2, tag `v1.6.2`, commit `04a91693` | Release v0.8.0, commit `9989f394`, manifest contract 1.4.0; also reads the manifests of v0.7.0, contract 1.3.0 (decision 0123) |
-| 0.7.0 and later | Set when the version is planned | Set when the version is planned |
+| 0.7.0 | As 0.6.0 | As 0.6.0 |
+| 0.8.0 and later | Set when the version is planned | Set when the version is planned |
 
 What each version needs from them:
 
@@ -118,6 +119,8 @@ What each version needs from them:
 | 0.8.0 | Cache separation by engine, declared | Menura 1.2.0 |
 | 0.7.0 | Metrics per dataset in `describe`; `sources` in `dependencies` | Menura 1.2.0 |
 | 0.7.0, later | Stable identifier `id`; `business` extension | Menura 1.5.0 |
+| 0.12.0, if published | The format of the proof of a person (FMT-6) with its test kit; Accipiter keeps its own list of accepted keys in the configuration (#505, REQ-3.6) | Nucifraga 0.5 |
+| 0.10.0, if published | Whether a metric adds and whether higher is better (menura#1008) | Menura |
 | 0.13.0 | ClickHouse dialect | Menura 1.1.0 |
 | After the MVP | Versioned tables in ClickHouse | Mergus phase 1.5 (MG-REQ-0244) |
 | After the MVP | Parameters in the SQL form | Menura 1.6.0 |
@@ -157,6 +160,7 @@ What each version needs from them:
 | 1.x | Signing keys in a hardware security module or a key service (OPS-4.4) | — |
 | 1.x | Shared state server, if per-replica limits are not enough (OPS-3.4) | The maintainer's decision |
 | 1.x | mTLS | — |
+| 1.x, first | Break down a change by dimensions, and what is usual for a metric (#505, REQ-3.13 and REQ-3.16) | Menura: the compiled form of both |
 | No version yet | The Apache Ossie REST API over the registered models, off by default: first reading and validating, later writing (decision 0122) | Ossie: an official release that includes the API; for writing, also a client that needs it |
 | No version yet | Ontology questions: a question over a model's map of concepts and relationships, which Menura lowers to an ordinary query; Accipiter executes it under every existing rule and offers it through the doors (decision 0110) | The three conditions of decision 0110; the maintainer's decision |
 
@@ -186,7 +190,7 @@ it may ship.
 |---|---|
 | 0.4.0 | 2027-01-08 (freeze from 2027-01-01) |
 | 0.5.0 | 2026-12-23 (freeze on 2026-12-23; moved from 2027-02-12 on 2026-12-20, RDM-8.12); released as `v0.5.1` on 2026-12-21 |
-| 0.6.0 | 2026-12-26 (plan approved by the maintainer on 2026-12-22; freeze on 2026-12-26, RDM-8.12) |
+| 0.6.0 | 2026-12-26 (plan approved by the maintainer on 2026-12-22; freeze on 2026-12-26, RDM-8.12); released as `v0.6.1` on 2026-12-23 |
 | 0.7.0 | 2026-12-31 (estimate, RDM-8.12) |
 | 0.8.0 | 2027-01-05 (estimate, RDM-8.12) |
 | 0.9.0 | 2027-01-10 (estimate, RDM-8.12) |

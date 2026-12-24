@@ -10,19 +10,22 @@
 //! opened, then a later snapshot is published and adopted: the ticket still reads the first one,
 //! and a request without a ticket reads the later one. Each manifest is derived from the example
 //! Mergus publishes, with the `DuckLake` tables of the test; the catalog state of each
-//! publication is the model's, with one version per relation, the `data_token` of its table, so
-//! that the version guarantee of the plan holds (EXD-4.6). Without the upstream data or the
+//! publication is the model's, whose orders are partitioned by month: each period has the snapshot
+//! in which it last changed, and the customers their `data_token`, so that the version guarantee
+//! of the plan holds (EXD-4.6). Without the upstream data or the
 //! worker binary, the test prints one skip line, or fails when `CI` is set.
 
 #![cfg(test)]
-
 mod discover_support;
 mod session_pin_support;
 
+#[path = "session_pin_support/lake.rs"]
+mod lake;
 #[path = "session_pin_support/publishing.rs"]
 mod publishing;
 #[path = "session_pin_support/summary.rs"]
 mod summary;
+mod unwatched_support;
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -44,8 +47,8 @@ use accipiter_executor_duckdb::{
     LaneResources, PoolDeclaration, PoolExecutor, Recycling, WorkerPool,
 };
 use accipiter_ports::{
-    Administrator, ByteSize, Clock, IssuerId, ManifestId, ModelRegistry, ModelVersions, Subject,
-    SystemClock, SystemRandomness,
+    Administrator, ByteSize, Clock, DiscoverSettings, IssuerId, ManifestId, ModelRegistry,
+    ModelVersions, Subject, SystemClock, SystemRandomness,
 };
 use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner};
 use accipiter_semantic::{DurableModelRegistry, SecondApprover};
@@ -57,11 +60,12 @@ use accipiter_storage::OwnerDigestKey;
 use accipiter_storage::places::{Place, Places, WorkPlace};
 use accipiter_storage::receipts::DurableReceipts;
 use accipiter_storage::requests::DurableRequestStatuses;
-use publishing::{Inputs, Lake, MemoryCatalog, publish};
+use lake::{Lake, Snapshots};
+use publishing::{Inputs, MemoryCatalog, publish};
 use serde_json::{Value, json};
 use session_pin_support::{
     Compatible, Directories, Ignored, NoKeys, NoTokens, Zones, analyst, block_on, limits,
-    new_directory, places, regeneration, total,
+    new_directory, physical, places, regeneration, store_as_mergus, total,
 };
 
 /// The Menura commit of TEC-3.
@@ -75,6 +79,9 @@ const MODEL: &str = "cat-state-valid-001";
 const DATA_SOURCE: &str = "conformance:catalog";
 /// The Mergus environment of the test.
 const ENVIRONMENT: &str = "prod";
+/// The tables of the model, by their `name`.
+const ORDERS: &str = "shop.orders";
+const CUSTOMERS: &str = "shop.customers";
 /// The first publication and the later one.
 const FIRST: &str = "1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a";
 const LATER: &str = "2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b";
@@ -315,11 +322,8 @@ fn query_path(
     )
     .unwrap();
     block_on(audit.start()).unwrap();
-    let signer = ReceiptSigner::new(
-        ReceiptKey::from_pkcs8(&RECEIPT_KEY).unwrap(),
-        places.durable(),
-        SystemClock::new(),
-    );
+    let key = ReceiptKey::from_pkcs8(&RECEIPT_KEY).unwrap();
+    let signer = ReceiptSigner::new(key, places.durable(), SystemClock::new());
     let identity_stage = RequestPath::new(Components {
         clock: Arc::new(SystemClock::new()),
         randomness: Arc::new(SystemRandomness::new()),
@@ -328,7 +332,8 @@ fn query_path(
         development: None,
     });
     let owner = OwnerDigestKey::new(&[0x4f; 32]);
-    let (compiler, discover) = discover_support::over_models(Arc::clone(&registry) as _);
+    let (compiler, discover) =
+        unwatched_support::over_models(Arc::clone(&registry) as _, DiscoverSettings::default());
     QueryPath::new(
         Arc::new(identity_stage),
         DataComponents {
@@ -350,6 +355,7 @@ fn query_path(
             business_time_zone: "UTC".to_owned(),
             audit_retention_days: NonZeroU32::new(1825).unwrap(),
             readiness: Vec::new(),
+            usage: Arc::new(session_pin_support::NoUsage),
         },
     )
 }
@@ -359,6 +365,8 @@ struct Replica {
     root: PathBuf,
     inputs: Inputs,
     lake: Lake,
+    /// The first snapshot published.
+    first: u64,
     catalog: MemoryCatalog,
     adoptions: Arc<Adoptions>,
     publications: Arc<Publications>,
@@ -377,7 +385,8 @@ impl Replica {
             extensions: new_directory(&root, "fixture-extensions"),
         };
         let data = fs::read_to_string(inputs.model.join("data.sql")).unwrap();
-        let first = lake.commit(&format!("USE lake;\n{data}\nUSE memory;"));
+        let stored = store_as_mergus(&[ORDERS, CUSTOMERS]);
+        let first = lake.commit(&format!("USE lake;\n{data}\n{stored}USE memory;"));
         let catalog = MemoryCatalog::default();
         let environment = MergusEnvironment::new(ENVIRONMENT).unwrap();
         let adoptions = Arc::new(AdoptionList::new(
@@ -386,7 +395,8 @@ impl Replica {
             environment,
         ));
         let publications = Arc::new(Publications::new());
-        publish(&catalog, &inputs, FIRST, &lake, first);
+        let snapshots = Snapshots { first, own: first };
+        publish(&catalog, &inputs, FIRST, &lake, snapshots);
         adopt(&adoptions, &publications, &catalog, FIRST);
         let registry = registry(places, &inputs.model, &publications);
         let sessions = sessions(places, &publications, Arc::clone(&adoptions), &registry);
@@ -397,6 +407,7 @@ impl Replica {
             root,
             inputs,
             lake,
+            first,
             catalog,
             adoptions,
             publications,
@@ -405,16 +416,29 @@ impl Replica {
         (replica, first)
     }
 
-    /// Commits `script` to the lake, publishes its snapshot as `id` and adopts it.
-    fn publish_later(&self, script: &str, id: &str) -> u64 {
-        let snapshot = self.lake.commit(script);
-        self.publish_at(snapshot, id);
-        snapshot
+    /// Commits the order `order`, of 2026-10, to the lake, publishes its snapshot as `id` and
+    /// adopts it.
+    fn publish_later(&self, order: &str, id: &str) -> u64 {
+        let own = self.commit(order);
+        self.publish_at(own, id);
+        own
     }
 
-    /// Publishes `snapshot` as `id` and adopts it.
-    fn publish_at(&self, snapshot: u64, id: &str) {
-        publish(&self.catalog, &self.inputs, id, &self.lake, snapshot);
+    /// Commits the order `order`, of 2026-10, to the lake.
+    fn commit(&self, order: &str) -> u64 {
+        self.lake.commit(&format!(
+            "INSERT INTO lake.main.\"{}\" VALUES {order};",
+            physical(ORDERS)
+        ))
+    }
+
+    /// Publishes the snapshot `own` as `id` and adopts it.
+    fn publish_at(&self, own: u64, id: &str) {
+        let snapshots = Snapshots {
+            first: self.first,
+            own,
+        };
+        publish(&self.catalog, &self.inputs, id, &self.lake, snapshots);
         adopt(&self.adoptions, &self.publications, &self.catalog, id);
     }
 }
@@ -434,8 +458,8 @@ fn rec_5_1_ses_1_3_a_ticket_keeps_reading_its_ducklake_publication_after_a_later
     let path = &replica.path;
 
     let ticket = open_session(path);
-    let insert = "INSERT INTO lake.shop.orders VALUES (4, DATE '2026-10-01', 'OPEN', 100);";
-    assert!(replica.publish_later(insert, LATER) > first);
+    let order = "(4, DATE '2026-10-01', 'OPEN', 100)";
+    assert!(replica.publish_later(order, LATER) > first);
 
     let (pinned, receipt_of_ticket) = ask(path, Some(&ticket));
     assert_eq!(pinned, 22, "the ticket reads the snapshot it pinned");
@@ -489,8 +513,7 @@ fn cch_1_2_a_stored_result_is_served_until_a_publication_changes_its_table() {
     replica.path = replica.path.with_cache(cache);
 
     // Committed before any worker process holds the lake, and published at the end.
-    let insert = "INSERT INTO lake.shop.orders VALUES (6, DATE '2026-10-03', 'OPEN', 100);";
-    let changed = replica.lake.commit(insert);
+    let changed = replica.commit("(6, DATE '2026-10-03', 'OPEN', 100)");
 
     let (total, executed) = ask(&replica.path, None);
     assert_eq!((total, &executed["cache"]), (22, &json!(false)));
@@ -521,10 +544,7 @@ fn rcp_5_2_test_case_20_a_pinned_request_is_regenerated_with_its_publication_of_
     let (replica, _) = Replica::start(root, inputs, program);
     let path = &replica.path;
     let ticket = open_session(path);
-    replica.publish_later(
-        "INSERT INTO lake.shop.orders VALUES (5, DATE '2026-10-02', 'OPEN', 1);",
-        LATER,
-    );
+    replica.publish_later("(5, DATE '2026-10-02', 'OPEN', 1)", LATER);
     let request_id = ask_and_keep(path, &ticket);
     let auditor = accipiter_core::Identity {
         subject: Subject::new("auditor-1".to_owned()).unwrap(),

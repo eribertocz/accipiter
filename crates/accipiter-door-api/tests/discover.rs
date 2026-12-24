@@ -168,6 +168,56 @@ fn api_2_3a_a_ticket_in_two_places_or_twice_is_malformed() {
     assert_eq!(reply.problem()["location"], "/limit");
 }
 
+/// Each body has its ticket in two places too; its text or its limit answers first.
+#[test]
+fn dis_3_1c_both_searches_check_the_text_and_the_limit_before_the_ticket() {
+    let door = Harness::start(Mode::Direct);
+    let long = "a".repeat(201);
+    let (by_text, by_value) = ("/v1/catalog/search", "/v1/values/search");
+    let invalid = "ACC_DIS_REQUEST_INVALID";
+    for (path, body, code, location) in [
+        (
+            by_text,
+            json!({"text": long}),
+            "ACC_DIS_SEARCH_TOO_LONG",
+            json!(null),
+        ),
+        (by_text, json!({"text": "-"}), invalid, json!("/text")),
+        (
+            by_text,
+            json!({"text": "energy", "limit": 0}),
+            invalid,
+            json!("/limit"),
+        ),
+        (
+            by_text,
+            json!({"text": "energy"}),
+            "ACC_REC_REQUEST_MALFORMED",
+            json!("/session"),
+        ),
+        (
+            by_value,
+            json!({"text": long}),
+            "ACC_DIS_SEARCH_TOO_LONG",
+            json!(null),
+        ),
+        (by_value, json!({"text": "-"}), invalid, json!("/text")),
+        (
+            by_value,
+            json!({"text": "energy"}),
+            "ACC_REC_REQUEST_MALFORMED",
+            json!("/session"),
+        ),
+    ] {
+        let mut body = body;
+        body["session"] = json!("ticket");
+        let ticket = [("accipiter-session", "ticket")];
+        let reply = post(&door, path, BOTH, &body.to_string(), &ticket);
+        assert_eq!(reply.code(), code, "{path} {body}");
+        assert_eq!(reply.problem()["location"], location, "{path} {body}");
+    }
+}
+
 #[test]
 fn dis_5_3a_a_field_out_of_the_catalog_is_not_found() {
     let door = Harness::start(Mode::Direct);
@@ -335,4 +385,29 @@ fn dis_1_7a_a_check_before_the_scopes_is_recorded_once_with_the_function() {
     let anonymous = door.get("/v1/freshness", &[]);
     assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
     assert_eq!(actions(&door), ["freshness"; 2]);
+}
+
+#[test]
+fn dis_9_5_the_search_by_value_answers_its_three_members_and_reads_only_its_body() {
+    let door = Harness::start(Mode::Direct);
+    let search = |body: &str| post(&door, "/v1/values/search", BOTH, body, &[]);
+    let found = search(r#"{"text": "potosi"}"#);
+    assert_eq!(found.status, StatusCode::OK);
+    let expected = json!({"matches": [], "may_have_more": false, "excluded_fields": []});
+    assert_eq!(document(&found), expected);
+    for (body, location) in [
+        (r#"{"text": "-"}"#, "/text"),
+        (r#"{"text": "potosi", "limit": 5}"#, "/limit"),
+        ("{}", "/text"),
+    ] {
+        let refused = document(&search(body));
+        assert_eq!(refused["code"], "ACC_DIS_REQUEST_INVALID", "{body}");
+        assert_eq!(refused["location"], location, "{body}");
+    }
+    assert_eq!(actions(&door), ["searchValues"; 4]);
+    for scope in BOTH {
+        let body = r#"{"text": "potosi"}"#;
+        let refused = post(&door, "/v1/values/search", &[*scope], body, &[]);
+        assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    }
 }

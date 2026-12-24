@@ -19,8 +19,8 @@ use accipiter_audit::{
     AuditLog, DeclaredService, ExchangeFailed, PinnedCertificate, TimestampAuthority,
     TimestampExchange,
 };
+use accipiter_core::SystemRandomness;
 use accipiter_core::interfaces::PortFuture;
-use accipiter_core::{SystemClock, SystemRandomness};
 use accipiter_storage::places::{Place, Places};
 use accipiter_storage::secrets::SecretReader;
 use hyper::body::Incoming;
@@ -33,6 +33,7 @@ use hyper_util::rt::TokioExecutor;
 use opentelemetry_http::Bytes;
 
 use super::ServeFailure;
+use super::clock::ReplicaClock;
 use super::data::ReplicaSealer;
 use super::secrets::failure;
 use crate::configuration::TimestampServiceSettings;
@@ -106,7 +107,7 @@ pub fn authorities(
 ///
 /// [`ServeFailure::AuditUnavailable`] outside a runtime.
 pub(super) fn start_follower(
-    audit: &AuditLog<&'static Place, SystemClock>,
+    audit: &AuditLog<&'static Place, ReplicaClock>,
     places: &'static Places,
     sealer: &ReplicaSealer,
     authorities: Vec<TimestampAuthority>,

@@ -11,17 +11,18 @@ use accipiter_audit::{
     publish_seal_key,
 };
 use accipiter_core::interfaces::{AuditReader, AuditTrail, ModelVersions, RequestHistory};
-use accipiter_core::{Regeneration, SystemClock};
+use accipiter_core::{Clock, Regeneration};
 use accipiter_semantic::DurableModelRegistry;
 use accipiter_session::AdoptionList;
 use accipiter_storage::places::{Place, Places};
 
+use super::clock::ReplicaClock;
 use super::data::DataInputs;
 use super::publication::Catalog;
 use crate::telemetry::metrics::AuditMetrics;
 
 /// The reader of the audit log over the durable and seals places, which compares each seal with
-/// its copy by the system clock and `interval` (OPS-2.12), reports the time stamps of `services`
+/// its copy by `clock` and `interval` (OPS-2.12), reports the time stamps of `services`
 /// (AUD-7.8) and raises the alarm of a broken verification (AUD-8.3a); the same reader also
 /// gives the records of a kept request and decrypts their sealed part with the master key of
 /// `sealing`, for the detailed levels of a receipt and the comparison only (AUD-5.3).
@@ -30,16 +31,12 @@ pub(super) fn reader(
     interval: Duration,
     services: Vec<DeclaredService>,
     sealing: Sealing,
+    clock: Arc<dyn Clock>,
 ) -> (Arc<dyn AuditReader>, Arc<dyn RequestHistory>) {
     let reading = AuditReading::new(places.durable(), places.seals(), Arc::new(AuditMetrics));
     let reading = Arc::new(
         reading
-            .with_sources(
-                places.seals_copy(),
-                Arc::new(SystemClock::new()),
-                interval,
-                services,
-            )
+            .with_sources(places.seals_copy(), clock, interval, services)
             .with_sealing(sealing),
     );
     (Arc::clone(&reading) as _, reading)
@@ -76,6 +73,7 @@ pub(super) fn start_expiry(
     trail: Arc<dyn AuditTrail>,
     chain_id: String,
     retention_days: NonZeroU32,
+    clock: ReplicaClock,
 ) {
     let monitor: Arc<dyn AuditMonitor> = Arc::new(AuditMetrics);
     let found = places.durable_expiry();
@@ -83,14 +81,7 @@ pub(super) fn start_expiry(
     else {
         return;
     };
-    let expiry = Expiry::new(
-        store,
-        SystemClock::new(),
-        trail,
-        chain_id,
-        retention_days,
-        monitor,
-    );
+    let expiry = Expiry::new(store, clock, trail, chain_id, retention_days, monitor);
     std::thread::spawn(move || {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
