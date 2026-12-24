@@ -1,4 +1,4 @@
-//! The error codes that 0.1.0 to 0.6.0 emit (ERR-1.1, `spec/reference/error-codes.md`).
+//! The error codes that 0.1.0 to 0.7.0 emit (ERR-1.1, `spec/reference/error-codes.md`).
 //!
 //! Six types keep the codes apart (ENG-3.8):
 //!
@@ -194,6 +194,14 @@ client_codes! {
         "The active model is not compatible with the requested data publication.";
     SesPinnedStateGone => "ACC_SES_PINNED_STATE_GONE", Gone,
         "What the session pinned is no longer available. Open a new session.";
+    DisNotFound => "ACC_DIS_NOT_FOUND", NotFound,
+        "The element does not exist.";
+    DisCursorInvalid => "ACC_DIS_CURSOR_INVALID", InvalidRequest,
+        "The cursor is not valid. Start again from the first page.";
+    DisRequestInvalid => "ACC_DIS_REQUEST_INVALID", InvalidRequest,
+        "The discover request is invalid.";
+    DisSearchTooLong => "ACC_DIS_SEARCH_TOO_LONG", InvalidRequest,
+        "The search text is too long.";
 }
 
 impl ErrorCode {
@@ -357,6 +365,8 @@ startup_codes! {
         "Two uses of keys share the same key.";
     ExdEngineVersion => "ACC_EXD_ENGINE_VERSION",
         "The version of the data store engine is not supported.";
+    DisValueSearchFieldInvalid => "ACC_DIS_VALUE_SEARCH_FIELD_INVALID",
+        "A field listed for the search by value cannot be searched.";
     IdnTrustBundleInvalid => "ACC_IDN_TRUST_BUNDLE_INVALID",
         "The file of trusted authorities is not valid.";
 }

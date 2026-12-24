@@ -223,11 +223,38 @@ impl PublishedTable {
         self.pin.version.data_token()
     }
 
+    /// The target of its `fresh` in seconds, as [`fresh_seconds`] reads it.
+    #[must_use]
+    pub fn target_seconds(&self) -> Option<u64> {
+        u64::try_from(fresh_seconds(self.fresh.as_deref()?)?).ok()
+    }
+
     /// Whether it is a live table: one without a version (RCP-2.3, SES-5.1).
     #[must_use]
     pub fn is_live_table(&self) -> bool {
         self.version().is_none()
     }
+}
+
+/// The seconds of `fresh` in the grammar of Mergus (MG-REQ-0366.5): a positive integer in ASCII
+/// decimal digits, without sign or leading zero, then exactly one unit, `m`, `h` or `d`; `None`
+/// outside the grammar or above 2^63 − 1 seconds.
+#[must_use]
+pub fn fresh_seconds(fresh: &str) -> Option<i64> {
+    let (digits, unit) = fresh.split_at_checked(fresh.len().checked_sub(1)?)?;
+    let unit: i64 = match unit {
+        "m" => 60,
+        "h" => 3_600,
+        "d" => 86_400,
+        _ => return None,
+    };
+    let well_formed = !digits.is_empty()
+        && !digits.starts_with('0')
+        && digits.bytes().all(|byte| byte.is_ascii_digit());
+    if !well_formed {
+        return None;
+    }
+    digits.parse::<i64>().ok()?.checked_mul(unit)
 }
 
 /// What a manifest states about its publication (MG-REQ-0253, MG-REQ-0255).
@@ -299,6 +326,39 @@ mod tests {
         assert_eq!(table("a", "p.a", true, Some("7")).version(), None);
         assert_eq!(table("a", "p.a", false, None).version(), None);
         assert!(table("a", "p.a", false, None).is_live_table());
+    }
+
+    #[test]
+    fn dis_6_1a_a_target_is_read_in_the_grammar_of_mergus() {
+        let target = |fresh: Option<&str>| {
+            let mut table = table("a", "p.a", false, Some("7"));
+            table.fresh = fresh.map(str::to_owned);
+            table.target_seconds()
+        };
+        assert_eq!(target(Some("90m")), Some(5_400));
+        assert_eq!(target(Some("6h")), Some(21_600));
+        assert_eq!(target(Some("1d")), Some(86_400));
+        assert_eq!(target(None), None);
+        let refused = [
+            "",
+            "h",
+            "0h",
+            "06h",
+            "+6h",
+            "-6h",
+            "6",
+            "6s",
+            "6 h",
+            "6H",
+            "1h30m",
+            "6é",
+            "٦h",
+            "106751991167301d",
+            "99999999999999999999m",
+        ];
+        for fresh in refused {
+            assert_eq!(target(Some(fresh)), None, "{fresh}");
+        }
     }
 
     #[test]

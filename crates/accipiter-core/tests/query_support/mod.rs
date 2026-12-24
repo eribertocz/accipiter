@@ -7,14 +7,19 @@
     reason = "each test file uses a part of the helpers"
 )]
 
+mod catalog;
 mod compiler;
+mod discover;
 mod doubles;
 mod history;
 mod kept;
+mod limits;
 mod pacing;
 mod reading;
 mod registry;
 mod sessions;
+mod usage;
+pub mod value_search;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, Ipv4Addr};
@@ -40,18 +45,22 @@ use arrow::datatypes::{DataType, Field, Schema};
 use std::sync::Mutex;
 use tokio::runtime::Runtime;
 
+pub use catalog::description;
+pub use discover::{EXPLANATION, MATCHES_MAX, TestDiscover, VALUES_MAX};
 pub use doubles::{
-    Behavior, KEY_SET, PLAN_DOCUMENT, TestAudit, TestCompiler, TestExecutor, TestKept, TestLimits,
-    TestModels, TestReceipts, TestStatuses, TestValidator,
+    Behavior, KEY_SET, PLAN_DOCUMENT, TestAudit, TestCompiler, TestExecutor, TestKept, TestModels,
+    TestReceipts, TestStatuses, TestValidator,
 };
 pub use history::{Regenerated, TestAdoptions, TestHistory, TestVersions};
 pub use kept::{CHAIN, Kept, listed_pinned, pinned_model};
+pub use limits::TestLimits;
 pub use pacing::{Pace, TestProbe};
 pub use reading::{Asked, TestReader};
 pub use registry::{RegistryCall, TestRegistry, entry, registered_version};
 pub use sessions::{
     PINNED_REFERENCE_TIME, PINNED_TIME_ZONE, PRESENTED_ID, PinCall, SESSION_ID, TestSessions,
 };
+pub use usage::TestUsage;
 
 /// 2027-01-15T08:00:00Z.
 pub const RECEIVED_AT: i128 = 1_800_000_000_000_000_000;
@@ -104,6 +113,7 @@ pub struct Harness {
     pub models: Arc<TestModels>,
     pub registry: Arc<TestRegistry>,
     pub compiler: Arc<TestCompiler>,
+    pub discover: Arc<TestDiscover>,
     pub executor: Arc<TestExecutor>,
     pub receipts: Arc<TestReceipts>,
     pub audit: Arc<TestAudit>,
@@ -114,6 +124,7 @@ pub struct Harness {
     pub publication: Arc<TestPublication>,
     pub regeneration: Regenerated,
     pub probes: Vec<Arc<TestProbe>>,
+    pub usage: Arc<TestUsage>,
     pub runtime: Runtime,
 }
 
@@ -172,6 +183,21 @@ fn doubles(
     )
 }
 
+/// The test clock, and the test implementations that only keep what they are told.
+fn observers() -> (
+    Arc<TestClock>,
+    Arc<TestAudit>,
+    Arc<TestLimits>,
+    Arc<TestUsage>,
+) {
+    (
+        Arc::new(TestClock::new(received_at())),
+        Arc::new(TestAudit::default()),
+        Arc::new(TestLimits::default()),
+        Arc::new(TestUsage::default()),
+    )
+}
+
 /// The test implementations that hold no reference to the others.
 fn parts() -> (
     Arc<TestCompiler>,
@@ -187,51 +213,55 @@ fn parts() -> (
     )
 }
 
+/// The test implementations that hold several interfaces each, and the probes of readiness.
+fn groups() -> (Regenerated, Arc<TestDiscover>, Vec<Arc<TestProbe>>) {
+    let probes = (0..4).map(|_| Arc::new(TestProbe::default())).collect();
+    (Regenerated::default(), Arc::default(), probes)
+}
+
 impl Harness {
     pub fn new() -> Self {
         Self::with_publication(PublicationState::Adopted(publication()))
     }
 
     pub fn with_publication(publication: PublicationState) -> Self {
+        let publication = Arc::new(TestPublication::new(publication));
         Self::wired(publication, Arc::new(TestStatuses::default()))
     }
 
     /// A replica whose statuses are `statuses`, which other replicas may share (OPS-1.3).
     pub fn with_statuses(statuses: Arc<TestStatuses>) -> Self {
-        Self::wired(PublicationState::Adopted(publication()), statuses)
+        let publication = PublicationState::Adopted(publication());
+        Self::wired(Arc::new(TestPublication::new(publication)), statuses)
     }
 
-    fn wired(publication: PublicationState, statuses: Arc<TestStatuses>) -> Self {
-        let clock = Arc::new(TestClock::new(received_at()));
-        let audit = Arc::new(TestAudit::default());
-        let limits = Arc::new(TestLimits::default());
+    fn wired(publication: Arc<TestPublication>, statuses: Arc<TestStatuses>) -> Self {
+        let (clock, audit, limits, usage) = observers();
         let (models, registry, executor, reader) = doubles(&audit);
         let (compiler, receipts, kept, sessions) = parts();
-        let publication = Arc::new(TestPublication::new(publication));
-        let regeneration = Regenerated::default();
-        let probes: Vec<Arc<TestProbe>> = (0..4).map(|_| Arc::new(TestProbe::default())).collect();
-        let path = QueryPath::new(
-            Arc::new(first_stages(clock.clone())),
-            DataComponents {
-                clock: clock.clone(),
-                limits: limits.clone(),
-                models: models.clone(),
-                registry: registry.clone(),
-                publication: publication.clone(),
-                compiler: compiler.clone(),
-                executors: vec![executor.clone()],
-                receipts: receipts.clone(),
-                audit: audit.clone(),
-                audit_reader: reader.clone(),
-                kept_receipts: kept.clone(),
-                regeneration: regeneration.components(),
-                statuses: statuses.clone(),
-                sessions: sessions.clone(),
-                business_time_zone: BUSINESS_TIME_ZONE.to_owned(),
-                audit_retention_days: std::num::NonZeroU32::new(1825).unwrap(),
-                readiness: probes.iter().map(|probe| probe.clone() as _).collect(),
-            },
-        );
+        let (regeneration, discover, probes) = groups();
+        let components = DataComponents {
+            clock: clock.clone(),
+            limits: limits.clone(),
+            models: models.clone(),
+            registry: registry.clone(),
+            publication: publication.clone(),
+            compiler: compiler.clone(),
+            executors: vec![executor.clone()],
+            receipts: receipts.clone(),
+            audit: audit.clone(),
+            audit_reader: reader.clone(),
+            kept_receipts: kept.clone(),
+            regeneration: regeneration.components(),
+            statuses: statuses.clone(),
+            sessions: sessions.clone(),
+            business_time_zone: BUSINESS_TIME_ZONE.to_owned(),
+            audit_retention_days: std::num::NonZeroU32::new(1825).unwrap(),
+            discover: discover.components(),
+            readiness: probes.iter().map(|probe| probe.clone() as _).collect(),
+            usage: usage.clone(),
+        };
+        let path = QueryPath::new(Arc::new(first_stages(clock.clone())), components);
         Self {
             path,
             clock,
@@ -239,6 +269,7 @@ impl Harness {
             models,
             registry,
             compiler,
+            discover,
             executor,
             receipts,
             audit,
@@ -249,6 +280,7 @@ impl Harness {
             publication,
             regeneration,
             probes,
+            usage,
             runtime: runtime(),
         }
         .paced()

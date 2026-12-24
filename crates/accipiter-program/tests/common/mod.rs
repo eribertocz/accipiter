@@ -315,6 +315,13 @@ pub fn reference_blocks() -> Vec<String> {
     blocks
 }
 
+/// No count of the use: these tests search nothing.
+pub struct NoUsage;
+
+impl accipiter_ports::UsageCounter for NoUsage {
+    fn count(&self, _metrics: &[String], _dimensions: &[String]) {}
+}
+
 /// No session function: the data request path of these tests opens no session.
 pub struct NoSessions;
 

@@ -4,7 +4,7 @@ This guide installs one replica of Accipiter, checks it, upgrades it from the pr
 version and removes it. It is kept true for the version on `main` and checked against it before
 each tag (CIN-4.6). Each step names the rule it relies on; the rules are in [`spec/`](../spec/README.md).
 
-The examples use version `0.6.1` on Linux x86-64, and invented names and addresses. Replace them
+The examples use version `0.7.0` on Linux x86-64, and invented names and addresses. Replace them
 with yours. A release brings the same programs in two forms: an archive for each platform, which
 this guide follows, and a [container image](#the-container-image) for Linux x86-64.
 
@@ -22,7 +22,7 @@ exits 1.
 
 ```sh
 mkdir -p /opt/accipiter
-tar -xzf accipiter-0.6.1-linux-x86-64.tar.gz -C /opt/accipiter
+tar -xzf accipiter-0.7.0-linux-x86-64.tar.gz -C /opt/accipiter
 ```
 
 What the programs need from the system (CIN-4.8):
@@ -34,7 +34,7 @@ What the programs need from the system (CIN-4.8):
 - **macOS:** macOS 14 or later.
 - **Windows:** no library that Windows does not bring.
 
-`/opt/accipiter/accipiter --version` prints `accipiter 0.6.1` and needs no configuration (ADM-10.1).
+`/opt/accipiter/accipiter --version` prints `accipiter 0.7.0` and needs no configuration (ADM-10.1).
 
 ## 2. Write the configuration
 
@@ -146,6 +146,19 @@ What it declares:
   holds the identity in clear (OPS-2.14, OPS-2.14a). A configuration without it is invalid.
 - **Mergus.** Where the catalog of published data is read, and from which environment (ADM-2.9).
 
+The discover functions work without any key. From 0.7.0 the optional section `[discover]` changes
+their limits (DIS-1.9); these are the defaults, and a value out of its range stops the start:
+
+```toml
+[discover]
+search_max_chars = 200                # 1 to 1000: characters of a search
+search_page_size = 50                 # 1 to 500: results of a page
+values_max = 1000                     # 1 to 10000: values of a field in one answer
+value_search_max_distinct = 10000     # 1 to 100000: different values of a field searched by value
+value_search_max_matches = 20         # 1 to 100: values found that one search delivers
+value_search_fields = []              # the fields searched by value, as the catalog writes them
+```
+
 ### Protecting the seals: a copy and time stamps
 
 Two optional sections make the seals of the audit log harder to rewrite unseen.
@@ -205,6 +218,47 @@ private_key = "secret:accipiter_tls_key"
 a secret and stays outside the secrets directory. `private_key` names the secret of the private
 key that matches it (API-2.2, OPS-4.1a). Accipiter then offers TLS 1.3 only, with HTTP/2 and
 HTTP/1.1, and refuses earlier versions (API-2.1).
+
+### Fields searchable by value
+
+From 0.7.0 a user can search a value, such as `Potosí`, and learn which field holds it. Case and
+accents are ignored: `potosi` finds it too (DIS-9.4b). No field is searchable by value until you
+declare it (DIS-9.1):
+
+```toml
+[discover]
+value_search_fields = ["GEOGRAPHY.DEPARTMENT", "GEOGRAPHY.ZONE"]
+```
+
+Write each reference exactly as the catalog writes it. How to choose them:
+
+- **Few.** At most 20, and fewer than the requests per minute that one replica admits in the most
+  limited lane. A search costs one request and one more for each declared field that the user
+  sees, and each of those runs a query over the data (DIS-9.1a, DIS-9.4).
+- **Text with a short list of values:** a department, a zone, a product line. A field of another
+  type is left out (DIS-9.2a), and so is one with more than `discover.value_search_max_distinct`
+  different values, 10 000 by default (DIS-9.3). A code, a comment or an invoice number is not a
+  good choice.
+- **Never a field about people.** Accipiter does not read it (DIS-9.2).
+
+A declared field is **left out** while one of these holds, and returns by itself when it no longer
+does. The server starts and serves all the same (DIS-9.2a):
+
+| Cause | Alarm |
+|---|---|
+| The active model does not have it | `value_search_field_excluded` |
+| Its type is not text | `value_search_field_excluded` |
+| It is personal: Mergus labels one of the columns it reads (AUD-4.5) | `value_search_field_excluded` |
+| The row rule of its dataset reads a personal column. That leaves out **every** field of the dataset, also those that hold no personal data (AUD-4.8) | `value_search_field_excluded` |
+| It has too many different values | `value_search_field_too_large` |
+
+The technical log names the field with each alarm. If a whole dataset is left out by its row rule,
+declare the same information from another dataset, such as the dimension that lists the zones. Do
+not remove the label in Mergus to make a field searchable: the label also masks its values in the
+audit log.
+
+A reference that is not `<dataset>.<field>`, or that is written twice, stops the start with
+`ACC_DIS_VALUE_SEARCH_FIELD_INVALID` (DIS-9.2a).
 
 ### The secrets
 
@@ -337,8 +391,8 @@ docker run --detach --name accipiter --read-only --cap-drop=ALL \
 without access to `ghcr.io`. Copy it to a registry of your own, which keeps its digest:
 
 ```sh
-skopeo copy --preserve-digests oci-archive:accipiter-0.6.1-linux-x86-64.oci.tar \
-  docker://registry.company.example/accipiter:0.6.1
+skopeo copy --preserve-digests oci-archive:accipiter-0.7.0-linux-x86-64.oci.tar \
+  docker://registry.company.example/accipiter:0.7.0
 ```
 
 `docker load` reads this file only when Docker uses the containerd image store; with the classic
@@ -378,18 +432,22 @@ Two consecutive versions coexist: a replica of the new version reads what the pr
 and what it writes stays readable by the previous one while the upgrade lasts (ADM-8.3). Upgrade
 one replica at a time, with both versions running at once:
 
-1. Download and verify the archive of 0.6.1 (section 1). Releases before 0.6.0 brought each program
-   as a file of its own; 0.6.0 brings both in one archive (CIN-4.8).
-2. Add the new required key `storage.owner_digest_key` and its secret `accipiter_owner_digest_key`
-   (section 2), the same on every replica, to the configuration (OPS-2.14a). Version 0.5.1 accepts
-   the key and does not read it, so every replica reads the same configuration.
+1. Download and verify the archive of 0.7.0 (section 1).
+2. No key is required, renamed or removed. If you want the optional section `[discover]`
+   (section 2), add it now, the same on every replica: version 0.6.1 accepts it and does not read
+   it, so every replica reads the same configuration.
 3. Check that configuration with `accipiter check` of the new version (ADM-2.4).
 4. For each replica in turn: take it out of the load balancer, stop it (section 3), replace both
    programs, start it with the same configuration, and put it back once `/readyz` answers 200
    (section 4). Then go on with the next replica.
 
-While both versions run, a replica of 0.5 answers `ACC_NOT_YET_AVAILABLE` to a function that 0.6.0
+While both versions run, a replica of 0.6 answers `ACC_NOT_YET_AVAILABLE` to a function that 0.7.0
 adds: that is expected, and is not a failure of the upgrade (ADM-8.3).
+
+You can go back to 0.6 in the same way: it reads what 0.7.0 wrote. **Do not run 0.5 or earlier over
+the same places once 0.7.0 has run.** The receipts that 0.7.0 keeps name their owner in a form that
+only 0.6.0 and later read (OPS-2.14b), so an earlier version answers that they do not exist. From
+0.5, upgrade to 0.6.1 first, with the guide of that version.
 
 ## 6. Uninstall
 

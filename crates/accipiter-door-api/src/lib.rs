@@ -37,6 +37,11 @@
 //! `GET /v1/receipts/{id}/full`, `GET /v1/receipts/{id}/technical` and
 //! `POST /v1/receipts/compare` (RCP-6.4a, RCP-6.5a, RCP-6.7a).
 //!
+//! From 0.7.0 it also serves four discover functions: the values of a field, `POST /v1/values`
+//! (DIS-5), the freshness of the datasets, `GET /v1/freshness` (DIS-6), what the caller can do,
+//! `GET /v1/capabilities` (DIS-7), and the explanation of a question, `POST /v1/explain`
+//! (DIS-8.1).
+//!
 //! **An Arrow stream without its end-of-stream marker MUST be treated as invalid (API-3.8).** A
 //! result that fails after data was sent is cut without the marker and its connection aborted
 //! (API-3.7); a result whose receipt `GET /v1/receipts/{id}` does not give is invalid too
@@ -64,11 +69,14 @@ mod arrow_stream;
 mod audit_reading;
 mod body;
 mod calendar;
+mod caller;
+mod catalog;
 mod connections;
 mod cors;
 mod delivery;
 pub mod description;
 mod development_token;
+mod discover;
 mod form;
 mod handler;
 mod identity_responses;

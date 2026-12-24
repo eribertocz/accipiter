@@ -33,6 +33,9 @@ pub(crate) struct Delivered {
     pub(crate) identity: Identity,
     /// The format of the result.
     pub(crate) format: ResultFormat,
+    /// The limit of a request for the values of a field, whose `json` document states whether
+    /// there may be more (DIS-5.3a).
+    pub(crate) values_limit: Option<u32>,
 }
 
 /// The response that delivers `stream`.
@@ -54,7 +57,9 @@ async fn json(delivered: Delivered, mut stream: ResultStream) -> Response {
         match stream.next().await {
             Some(ResultItem::Batch(batch)) => batches.push(batch),
             Some(ResultItem::Receipt(receipt)) => {
-                let document = result_document(request_id, &stream.columns(), &batches, &receipt);
+                let columns = stream.columns();
+                let limit = delivered.values_limit;
+                let document = result_document(request_id, &columns, &batches, &receipt, limit);
                 let Ok(body) = document else {
                     return problem_of(ErrorCode::Internal, request_id, Map::new());
                 };

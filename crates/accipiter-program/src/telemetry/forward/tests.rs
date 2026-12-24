@@ -89,6 +89,7 @@ fn rejection(number: u16) -> AuditEvent {
             lane: None,
             identity: None,
             session_id: None,
+            action: None,
         },
         code: "ACC_IDN_TOKEN_EXPIRED",
     }

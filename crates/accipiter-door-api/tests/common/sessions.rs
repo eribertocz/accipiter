@@ -89,6 +89,9 @@ impl Sessions for TestSessions {
                 Self::record(false),
             )),
             (_, None) => Err(invalid("ACC_SES_TICKET_MISSING")),
+            (_, Some(text)) if text == SessionTicket::unreadable().as_str() => {
+                Err(invalid("ACC_SES_TICKET_MALFORMED"))
+            }
             (_, Some(CLOSED_TICKET)) => Err(invalid("ACC_SES_TICKET_CLOSED")),
             (SessionOperation::Describe, _) => Ok((
                 SessionReply::Session(Self::session(false, false)),
@@ -120,11 +123,16 @@ impl Sessions for TestSessions {
         ticket: &'a SessionTicket,
         _requested: RequestedPin<'a>,
     ) -> PortFuture<'a, Result<SessionPin, PinRefusal>> {
-        let pinned = if ticket.as_str() == CLOSED_TICKET {
+        let refused = |exact| {
             Err(PinRefusal::from(SessionRefusal {
                 code: ErrorCode::SesTicketInvalid,
-                exact: "ACC_SES_TICKET_CLOSED",
+                exact,
             }))
+        };
+        let pinned = if *ticket == SessionTicket::unreadable() {
+            refused("ACC_SES_TICKET_MALFORMED")
+        } else if ticket.as_str() == CLOSED_TICKET {
+            refused("ACC_SES_TICKET_CLOSED")
         } else {
             Ok(SessionPin {
                 session_id: Uuid::try_from(SESSION_ID.to_owned()).unwrap(),

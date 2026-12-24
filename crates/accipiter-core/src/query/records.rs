@@ -18,12 +18,16 @@ pub(super) fn context(received: &Received, identity: Option<&Identity>) -> Reque
         request_id: received.request_id,
         purpose: received.purpose,
         door: received.door,
-        lane: identity.and_then(|identity| {
-            serde_json::from_value::<Lane>(identity.lane.as_str().into()).ok()
-        }),
+        lane: identity.and_then(lane),
         identity: identity.map(RecordedIdentity::from),
         session_id: None,
+        action: received.action,
     }
+}
+
+/// The lane of `identity`, that of its issuer (IDN-2).
+pub(super) fn lane(identity: &Identity) -> Option<Lane> {
+    serde_json::from_value(identity.lane.as_str().into()).ok()
 }
 
 /// The status of an error document: its exact code (REC-11.3).

@@ -3,6 +3,7 @@
 //!
 //! `accipiter-audit` writes them; every other crate only builds them.
 
+mod alarm;
 mod discover;
 mod error;
 mod event;
@@ -10,22 +11,25 @@ mod filters;
 mod grouped;
 mod history;
 mod issuers;
+mod read_action;
 mod reading;
 mod sealed;
 mod trail;
 mod wait;
 
+pub use alarm::{AlarmChange, AlarmEvent};
 pub use discover::DiscoverEnd;
 pub use error::AuditError;
 pub use event::{
-    AdminAction, Asked, AuditEvent, AuditRead, CancelledBy, Form, Pinned, Plan, ReadAction,
-    RecordedIdentity, RequestContext, RequestEnd, RequestStart, ResultSummary, SessionEnd, Status,
-    SystemAction, SystemEvent,
+    AdminAction, Asked, AuditEvent, AuditRead, CancelledBy, Form, Pinned, Plan, RecordedIdentity,
+    RequestContext, RequestEnd, RequestStart, ResultSummary, SessionEnd, Status, SystemAction,
+    SystemEvent,
 };
 pub use filters::{AskedFilter, FilterValue};
 pub use grouped::{GroupedRejection, RejectionOrigin, SecurityRecord};
 pub use history::{KeptRequest, RequestHistory};
 pub use issuers::{IssuerChange, IssuerChangeKind, ScopeChanges};
+pub use read_action::ReadAction;
 pub use reading::{
     AuditRange, AuditReadError, AuditReader, Discrepancy, DiscrepancyKind, MinePage, MineRequest,
     OutcomeStatus, PAGE_LIMIT_DEFAULT, PAGE_LIMIT_MAX, PageLimit, PageRequest, RecordedUser,

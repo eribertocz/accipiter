@@ -32,6 +32,13 @@ use arrow::array::Int64Array;
 use arrow::compute::cast;
 use arrow::datatypes::DataType;
 
+/// No count of the use: these tests search nothing.
+pub struct NoUsage;
+
+impl accipiter_ports::UsageCounter for NoUsage {
+    fn count(&self, _metrics: &[String], _dimensions: &[String]) {}
+}
+
 pub fn block_on<F: std::future::Future>(future: F) -> F::Output {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -169,13 +176,13 @@ pub fn analyst() -> Identity {
     }
 }
 
-pub fn limits() -> Limits {
+pub fn limits((requests_per_minute, concurrent_requests): (u64, u64)) -> Limits {
     let lane = LaneLimits {
         timeout: Duration::from_secs(30),
         max_rows: 1_000,
         max_result_bytes: ByteSize::new(1 << 20),
-        requests_per_minute: NonZeroU64::new(60).unwrap(),
-        concurrent_requests: NonZeroU64::new(2).unwrap(),
+        requests_per_minute: NonZeroU64::new(requests_per_minute).unwrap(),
+        concurrent_requests: NonZeroU64::new(concurrent_requests).unwrap(),
         worker_memory: ByteSize::new(256 << 20),
         worker_temp: ByteSize::new(64 << 20),
     };

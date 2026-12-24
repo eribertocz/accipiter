@@ -14,14 +14,16 @@ use std::sync::Arc;
 pub(crate) use documents::security_context;
 
 use accipiter_ports::{
-    AskedFilter, CompileDiagnostic, CompileFailure, CompileRequest, CompiledPlan, Compiler,
-    CompilerDocument, Explainer, PlanDetail, PlanDocument,
+    ActiveModel, AdoptedPublication, AskedFilter, CompileDiagnostic, CompileFailure,
+    CompileRequest, CompiledPlan, Compiler, CompilerDocument, Explainer, FieldPrivacy, PlanDetail,
+    PlanDocument, PortFuture,
 };
 use menura_core::{
     CompileErrorDocument, CompileOptions, CompileResult, CompiledPlanDocument, Diagnostic, Handle,
     build_producer, compile, explain, plan_json, with_state,
 };
 
+use crate::inputs::LoadedModel;
 use crate::{LoadedModels, MarkTable};
 
 /// The compiler of the request path, with Menura's default options: the `duckdb` dialect and
@@ -59,16 +61,31 @@ impl SemanticCompiler {
             .active(request.model, catalog)
             .ok_or(CompileFailure::Internal)?;
         Ok(Inputs {
-            handle: with_state(&model, catalog.state()),
+            handle: with_state(&model.handle, catalog.state()),
+            model,
             query: documents::query(request)?,
             context: documents::security_context(request.identity)?,
         })
     }
 }
 
+/// Over the same table of marks.
+impl FieldPrivacy for SemanticCompiler {
+    fn known_not_personal<'a>(
+        &'a self,
+        model: &'a ActiveModel,
+        publication: &'a AdoptedPublication,
+        references: &'a [String],
+    ) -> PortFuture<'a, Vec<bool>> {
+        self.marks
+            .known_not_personal(model, publication, references)
+    }
+}
+
 impl Compiler for SemanticCompiler {
     fn compile(&self, request: &CompileRequest<'_>) -> Result<CompiledPlan, CompileFailure> {
         let Inputs {
+            model,
             handle,
             query,
             context,
@@ -77,7 +94,7 @@ impl Compiler for SemanticCompiler {
             CompileResult::Plan(plan) => {
                 let document = plan_json(&plan).map_err(|_| CompileFailure::Internal)?;
                 Ok(CompiledPlan {
-                    facts: facts::plan_facts(&plan, request.question, &handle, &context)?,
+                    facts: facts::plan_facts(&plan, request.question, &model, &handle, &context)?,
                     document: PlanDocument::new(document.into_bytes()),
                 })
             }
@@ -92,6 +109,15 @@ impl Compiler for SemanticCompiler {
     ) -> Result<PlanDetail, CompileFailure> {
         let marks = self.marks.marks(request.model, request.publication);
         detail::detail(&document(plan)?, &marks)
+    }
+
+    fn prepare<'a>(&'a self, request: &'a CompileRequest<'a>) -> PortFuture<'a, ()> {
+        Box::pin(async move {
+            let catalog = request.publication.catalog();
+            if let Some(model) = self.loaded.active_awaited(request.model, catalog).await {
+                model.inputs_awaited().await;
+            }
+        })
     }
 
     fn producer(&self) -> Option<String> {
@@ -109,7 +135,22 @@ impl Compiler for SemanticCompiler {
 }
 
 impl Explainer for SemanticCompiler {
-    fn explain(&self, request: &CompileRequest<'_>) -> Result<CompilerDocument, CompileFailure> {
+    fn explain<'a>(
+        &'a self,
+        request: &'a CompileRequest<'a>,
+    ) -> PortFuture<'a, Result<CompilerDocument, CompileFailure>> {
+        Box::pin(async move {
+            let catalog = request.publication.catalog();
+            // It stays loaded, so what follows only reads it.
+            self.loaded.active_awaited(request.model, catalog).await;
+            self.explained(request)
+        })
+    }
+}
+
+impl SemanticCompiler {
+    /// The explanation of `request`, whose model is loaded.
+    fn explained(&self, request: &CompileRequest<'_>) -> Result<CompilerDocument, CompileFailure> {
         let inputs = self.inputs(request)?;
         let options = options(request);
         match explain(&inputs.handle, &inputs.query, &inputs.context, &options) {
@@ -121,8 +162,16 @@ impl Explainer for SemanticCompiler {
     }
 }
 
+/// The version of Menura (DIS-7.1); `None` only when it is not `MAJOR.MINOR.PATCH`.
+#[must_use]
+pub fn menura_version() -> Option<String> {
+    build_producer().map(|producer| producer.compiler_version.to_string())
+}
+
 /// What Menura reads of a compile request.
 struct Inputs {
+    /// The pinned model, loaded without catalog state.
+    model: LoadedModel,
     /// The pinned model, loaded with the catalog of the pinned publication.
     handle: Handle,
     /// The `menura.query` document.

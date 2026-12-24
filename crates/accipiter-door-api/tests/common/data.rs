@@ -69,6 +69,17 @@ pub struct TestExecutor {
     pub executions: AtomicUsize,
 }
 
+impl TestExecutor {
+    /// An executor that delivers three rows in two batches.
+    fn new() -> Self {
+        Self {
+            behavior: Mutex::new(Behavior::Rows(vec![vec![1, 2], vec![3]])),
+            cancelled: AtomicBool::new(false),
+            executions: AtomicUsize::new(0),
+        }
+    }
+}
+
 impl Executor for TestExecutor {
     fn serves(&self, dialect: &str, _data_source: &str) -> bool {
         dialect == "test"
@@ -131,6 +142,10 @@ struct OpenLimits;
 
 impl RequestLimits for OpenLimits {
     fn admit_rate(&self, _user: &LimitedUser) -> Result<(), LimitRejection> {
+        Ok(())
+    }
+
+    fn admit_lists(&self, _user: &LimitedUser, _lists: usize) -> Result<(), LimitRejection> {
         Ok(())
     }
 
@@ -468,6 +483,12 @@ impl RequestStatuses for MemoryStatuses {
     }
 }
 
+fn active_model() -> ActiveModel {
+    let version = ModelVersion::new(&"a".repeat(64)).unwrap();
+    let since = UtcTimestamp::from_unix_nanoseconds(0);
+    ActiveModel::new(version, since, b"m".to_vec())
+}
+
 /// The handles a test keeps on the components of the data request path.
 pub struct Data {
     pub executor: Arc<TestExecutor>,
@@ -482,6 +503,7 @@ pub struct Data {
     pub sessions: Arc<TestSessions>,
     pub reads: Arc<Reads>,
     pub history: Arc<super::history::TestHistory>,
+    pub discover: Arc<super::TestDiscover>,
 }
 
 /// The one dependency of readiness of the test door; a test can make it unavailable (API-9.2).
@@ -497,20 +519,11 @@ impl ReadinessProbe for TestDependency {
 impl Data {
     /// The components, with an active model and an adopted publication, and their handles.
     pub fn new(clock: Arc<dyn Clock>) -> (DataComponents, Self) {
-        let version = ModelVersion::new(&"a".repeat(64)).unwrap();
-        let model = ActiveModel::new(
-            version,
-            UtcTimestamp::from_unix_nanoseconds(0),
-            b"m".to_vec(),
-        );
+        let model = active_model();
         let reads = Arc::new(Reads::default());
         let audit = Arc::new(TestAudit::default());
         let data = Self {
-            executor: Arc::new(TestExecutor {
-                behavior: Mutex::new(Behavior::Rows(vec![vec![1, 2], vec![3]])),
-                cancelled: AtomicBool::new(false),
-                executions: AtomicUsize::new(0),
-            }),
+            executor: Arc::new(TestExecutor::new()),
             models: Arc::new(TestModels(
                 Mutex::new(ActiveModelState::Active(model)),
                 reads.clone(),
@@ -525,10 +538,12 @@ impl Data {
             sessions: Arc::new(TestSessions::default()),
             reads: reads.clone(),
             history: Arc::new(super::history::TestHistory::default()),
+            discover: Arc::new(super::TestDiscover::default()),
         };
         let publication = PublicationState::Adopted(publication());
         let components = DataComponents {
             clock,
+            discover: data.discover.components(),
             limits: Arc::new(OpenLimits),
             models: data.models.clone(),
             registry: data.registry.clone(),
@@ -545,6 +560,7 @@ impl Data {
             business_time_zone: "UTC".to_owned(),
             audit_retention_days: std::num::NonZeroU32::new(1825).unwrap(),
             readiness: vec![data.dependency.clone()],
+            usage: Arc::new(NoUsage),
         };
         (components, data)
     }
@@ -553,4 +569,11 @@ impl Data {
     pub fn set(&self, behavior: Behavior) {
         *self.executor.behavior.lock().unwrap() = behavior;
     }
+}
+
+/// No count of the use: these tests search nothing.
+struct NoUsage;
+
+impl accipiter_core::interfaces::UsageCounter for NoUsage {
+    fn count(&self, _metrics: &[String], _dimensions: &[String]) {}
 }

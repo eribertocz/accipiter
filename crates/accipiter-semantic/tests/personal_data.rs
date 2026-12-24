@@ -9,8 +9,8 @@ mod common;
 use std::path::PathBuf;
 
 use accipiter_ports::{
-    ActiveModel, AdoptedPublication, CatalogDocuments, ManifestId, ModelVersion, PersonalColumns,
-    UtcTimestamp,
+    ActiveModel, AdoptedPublication, CatalogDocuments, FieldPrivacy, ManifestId, ModelVersion,
+    PersonalColumns, UtcTimestamp,
 };
 use accipiter_semantic::{MarkTable, PersonalDataMarks};
 use serde_json::{Value, json};
@@ -315,5 +315,46 @@ fn aud_4_1_a_value_is_masked_when_its_field_is_marked_or_undetermined() {
     assert!(
         !marks.is_personal_field("ORDERS.AMOUNT"),
         "written in clear"
+    );
+}
+
+#[test]
+fn aud_4_10_a_session_pinned_to_another_publication_does_not_compute_the_marks_again() {
+    let table = MarkTable::new();
+    let active = model(&"4f2a".repeat(16), MODEL);
+    let publications = [
+        "4bf92f3577b34da6a3ce929d0e0e4736",
+        "00f067aa0ba902b7a3ce929d0e0e4736",
+    ]
+    .map(|manifest_id| publication(manifest_id, columns(&["email"])));
+    let marks = |index: usize| table.marks(&active, &publications[index]);
+    let first = [marks(0), marks(1)];
+    for (index, computed) in first.iter().enumerate() {
+        assert!(std::sync::Arc::ptr_eq(computed, &marks(index)));
+    }
+}
+
+#[test]
+fn dis_9_2_only_a_field_known_not_to_be_personal_may_be_searched_by_value() {
+    let table = MarkTable::new();
+    let active = model(&"4f2a".repeat(16), MODEL);
+    let adopted = publication("4bf92f3577b34da6a3ce929d0e0e4736", columns(&["tax_id"]));
+    let fields = [
+        "ORDERS.EMAIL",
+        "ORDERS.TAX_ID",
+        "ORDERS.UNKNOWN",
+        "orders.email",
+    ];
+    let known = &fields.map(str::to_owned);
+    let known = common::block_on(table.known_not_personal(&active, &adopted, known));
+    assert_eq!(known, [true, false, false, false]);
+    let ruled = model(&"5b3c".repeat(16), RULED_MODEL);
+    let adopted = publication("4bf92f3577b34da6a3ce929d0e0e4736", columns(&["email"]));
+    let known = &["ACCOUNTS.AMOUNT".to_owned()];
+    let known = common::block_on(table.known_not_personal(&ruled, &adopted, known));
+    assert_eq!(
+        known,
+        [false],
+        "its row rule reads a personal column (AUD-4.8)"
     );
 }

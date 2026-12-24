@@ -1,24 +1,20 @@
-//! The compatibility gate of 0.4.0 (ADM-8.3, TST-2.14, RDM-3.1): a replica of 0.3.1, the
-//! release binary of `v0.3.1`, and a replica of 0.4.0, the binary built from the branch, run at
-//! once against the same real stores of TST-3.6, and each reads what the other writes.
+//! The coexistence of two consecutive versions (ADM-8.3, TST-2.14, RDM-3.1): a replica of 0.6.1,
+//! the release binary of `v0.6.1`, and a replica of the binary built from the branch run at once
+//! against the same real stores of TST-3.6, and each reads what the other writes.
 //!
-//! What 0.3.1 writes and 0.4.0 reads, and back: the receipts kept for `GET /v1/receipts/{id}`
-//! (API-4.2), the receipt key history `receipt-keys/` (RCP-4.3), the model registry (ADM-3) and
-//! the audit log. For the audit log the test checks what the two versions share: both chains
-//! stay intact side by side in the durable place, every record of both follows the
-//! `accipiter.audit_record` contract, and each query has its start and end records; and, from
-//! 0.5.0, the verification of the whole log with the public seal keys of `seal-keys/` finds no
-//! discrepancy across the upgrade (AUD-8.3a, AUD-6.5). The earlier version writes one record per object and this one a group per
-//! object; both are read record by record, a single record as a group of one (AUD-6.5). The 0.3.1 replica answers `ACC_NOT_YET_AVAILABLE` to the session routes and
-//! to a query with a ticket in `session`, which is expected (ADM-8.3).
+//! What each reads of the other: the receipts kept for `GET /v1/receipts/{id}` (API-4.2), whose
+//! owner 0.6.1 writes in the unkeyed form and the branch in the keyed one (OPS-2.14b, OPS-2.14c);
+//! the receipt key history `receipt-keys/` (RCP-4.3); the model registry (ADM-3); the sessions,
+//! by their tickets; and the audit log. For the audit log the test checks that both chains stay
+//! intact side by side in the durable place, that every record of both follows the
+//! `accipiter.audit_record` contract, that each query has its start and end records, that 0.6.1
+//! finds the records of the discover functions, and that the whole log verifies with each version
+//! and with the public seal keys of `seal-keys/` (AUD-8.3a, AUD-6.5). The 0.6.1 replica answers
+//! `ACC_NOT_YET_AVAILABLE` to a discover function, which is expected (ADM-8.3).
 //!
-//! The previous version is 0.3.1, the release that shipped the 0.3 line: the release of
-//! `v0.3.0` has no assets. What ADM-8.3 says of 0.3.0 holds for 0.3.1, of the same line.
-//!
-//! The binaries of 0.3.1 come from `scripts/ci/fetch_previous_release.py`, which the
-//! `object-storage` job of CI runs: it downloads them from this repository's release, checks
-//! them against the release's `SHA256SUMS` and names their directory in
-//! `ACCIPITER_TEST_PREVIOUS_RELEASE`. Nothing of 0.3.1 is built from source or committed.
+//! The binaries of 0.6.1 are the ones of its release, checked against the sums that the release
+//! publishes. `ACCIPITER_TEST_PREVIOUS_RELEASE` names their directory. Nothing of 0.6.1 is built
+//! from source or committed.
 //! The test needs the server running, so it is ignored by `cargo test` and run by
 //! `just object-storage`. Each run has its own catalog, environment and model versions, so runs
 //! share nothing they read. The publication is built by hand from the Mergus example, with
@@ -44,8 +40,9 @@ use serde_json::{Value, json};
 use compatibility::http::{QUESTION, path_segment, send, token};
 use compatibility::inputs::Inputs;
 use compatibility::replica::{
-    CURRENT_RECEIPT_KEY, PREVIOUS_RECEIPT_KEY, Replica, Shared, write_secrets,
+    CURRENT, CURRENT_RECEIPT_KEY, PREVIOUS, PREVIOUS_RECEIPT_KEY, Replica, Shared, write_secrets,
 };
+use compatibility::shared_state;
 use compatibility::stores::{self, Chain, DURABLE_BUCKET};
 
 /// The session settings under which Menura fills the data of a case (Menura CS-4.2).
@@ -132,13 +129,13 @@ impl Run {
         }
     }
 
-    /// The 0.3.1 replica, from the binaries of the release.
+    /// The replica of the previous version, from the binaries of its release.
     fn start_previous(&self, inputs: &Inputs) -> Replica {
         let directory = self.root.join("previous");
         std::fs::create_dir_all(&directory).unwrap();
         let program = inputs.previous_program();
         Replica::start(
-            compatibility::replica::PREVIOUS,
+            PREVIOUS,
             &program,
             directory,
             &self.shared(),
@@ -146,7 +143,7 @@ impl Run {
         )
     }
 
-    /// The 0.4.0 replica, from the binaries of the branch, installed side by side (OPS-1.1).
+    /// The current replica, from the binaries of the branch, installed side by side (OPS-1.1).
     fn start_current(&self, inputs: &Inputs) -> Replica {
         let directory = self.root.join("current");
         let bin = directory.join("bin");
@@ -159,7 +156,7 @@ impl Run {
             &bin.join(format!("accipiter-worker{suffix}")),
         );
         Replica::start(
-            "0.4.0",
+            CURRENT,
             &program,
             directory,
             &self.shared(),
@@ -350,51 +347,6 @@ fn assert_receipt_read(reader: &Replica, writer: &Replica, answered: &Answered) 
     assert_eq!(of(reader)["x"], published["x"], "{}", reader.name);
 }
 
-/// Asserts that the 0.3.1 replica answers `ACC_NOT_YET_AVAILABLE` to opening a session and to a
-/// query with the ticket of a session that the 0.4.0 replica opened (ADM-8.3, RDM-4.1, REC-2.3).
-fn assert_sessions_not_yet_available(previous: &Replica, current: &Replica) {
-    let code = |answer: &compatibility::http::Answer| answer.json()["code"].clone();
-    let opened = send(
-        current.address,
-        "POST",
-        "/v1/sessions",
-        Some(&token(current.address, &["accipiter:query"])),
-        None,
-    );
-    assert_eq!(
-        opened.status,
-        200,
-        "0.4.0 opens a session: {}",
-        opened.text()
-    );
-    let ticket = opened.json()["ticket"].as_str().unwrap().to_owned();
-    let scopes = ["accipiter:query", "accipiter:discover"];
-    let query = token(previous.address, &scopes);
-    let open = send(previous.address, "POST", "/v1/sessions", Some(&query), None);
-    assert_eq!(
-        code(&open),
-        "ACC_NOT_YET_AVAILABLE",
-        "opening on 0.3.1 answers {}",
-        open.status
-    );
-    let mut question: Value = serde_json::from_str(QUESTION).unwrap();
-    question["session"] = json!(ticket);
-    let body = question.to_string();
-    let asked = send(
-        previous.address,
-        "POST",
-        "/v1/query",
-        Some(&query),
-        Some(&body),
-    );
-    assert_eq!(
-        code(&asked),
-        "ACC_NOT_YET_AVAILABLE",
-        "the query answers {}",
-        asked.status
-    );
-}
-
 /// The chains of the replicas that answered `previous` and `current`, in that order.
 fn chains(
     durable: &accipiter_storage::s3::S3Bucket,
@@ -505,8 +457,8 @@ fn tst_1_1_a_freshly_copied_binary_runs_at_once_while_other_threads_start_proces
 }
 
 #[test]
-#[ignore = "needs the S3-compatible server of `just object-storage` and the v0.3.1 binaries"]
-fn adm_8_3_tst_2_14_replicas_of_0_3_1_and_0_4_0_read_what_the_other_writes() {
+#[ignore = "needs the S3-compatible server of `just object-storage` and the v0.6.1 binaries"]
+fn adm_8_3_tst_2_14_a_replica_of_0_6_1_and_one_of_the_branch_read_what_the_other_writes() {
     let Some(inputs) = Inputs::find() else {
         return;
     };
@@ -528,7 +480,8 @@ fn adm_8_3_tst_2_14_replicas_of_0_3_1_and_0_4_0_read_what_the_other_writes() {
     let by_current = query_kept(&current, &second);
     assert_receipt_read(&previous, &current, &by_current);
     let read_by_previous = query_with_model(&previous, &second);
-    assert_sessions_not_yet_available(&previous, &current);
+    shared_state::assert_sessions_shared(&previous, &current);
+    shared_state::assert_discover_records_read(&previous, &current);
 
     let later = chains(&durable, [&by_previous, &by_current]);
     let queries = [

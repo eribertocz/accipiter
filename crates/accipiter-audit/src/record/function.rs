@@ -21,6 +21,7 @@ struct FunctionEnd<'a> {
     pinned: Option<Value>,
     status: &'a Status,
     timings_ms: &'a BTreeMap<String, u64>,
+    warnings: &'a [String],
 }
 
 /// The record of a session route: `asked.target` is the presented session of a renewal, and
@@ -33,6 +34,7 @@ pub(super) fn session_end(end: &SessionEnd) -> Result<Map<String, Value>, AuditE
         pinned: end.pinned.as_ref().map(pinned_value),
         status: &end.status,
         timings_ms: &end.timings_ms,
+        warnings: &[],
     })
 }
 
@@ -47,6 +49,7 @@ pub(super) fn discover_end(end: &DiscoverEnd) -> Result<Map<String, Value>, Audi
         pinned: model.map(|model| json!({ "model": model.as_str() })),
         status: &end.status,
         timings_ms: &end.timings_ms,
+        warnings: &end.warnings,
     })
 }
 
@@ -64,6 +67,9 @@ fn function_end(end: FunctionEnd<'_>) -> Result<Map<String, Value>, AuditError> 
     body.insert("outcome".to_owned(), outcome(end.status, None));
     if !end.timings_ms.is_empty() {
         body.insert("timings_ms".to_owned(), json!(end.timings_ms));
+    }
+    if !end.warnings.is_empty() {
+        body.insert("warnings".to_owned(), json!(end.warnings));
     }
     Ok(body)
 }

@@ -119,7 +119,10 @@ pub trait Explainer: Send + Sync {
     ///
     /// The same [`CompileFailure`] as [`Compiler::compile`](crate::Compiler::compile) for the
     /// same request.
-    fn explain(&self, request: &CompileRequest<'_>) -> Result<CompilerDocument, CompileFailure>;
+    fn explain<'a>(
+        &'a self,
+        request: &'a CompileRequest<'a>,
+    ) -> PortFuture<'a, Result<CompilerDocument, CompileFailure>>;
 }
 
 #[cfg(test)]

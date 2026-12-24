@@ -249,6 +249,37 @@ fn api_2_3a_a_repeated_session_header_is_malformed_at_the_root() {
 }
 
 #[test]
+fn api_2_3a_a_header_that_is_not_a_ticket_is_never_read_as_no_ticket() {
+    let door = Harness::start(Mode::Upstream(None));
+    let authorization = bearer(ALL_TOKEN);
+    let query = json!({
+        "contract": "accipiter.request",
+        "contract_version": "1.0.0",
+        "query": {"metrics": ["n"]}
+    })
+    .to_string();
+    let element = r#"{"kind": "metric", "reference": "ENERGY"}"#;
+    for (method, path, body) in [
+        ("POST", "/v1/query", query.as_str()),
+        ("GET", "/v1/catalog", ""),
+        ("POST", "/v1/catalog/element", element),
+        ("GET", "/v1/sessions/current", ""),
+        ("DELETE", "/v1/sessions/current", ""),
+    ] {
+        for value in ["", "\u{e9}"] {
+            let headers = [
+                ("authorization", authorization.as_str()),
+                ("content-type", "application/json"),
+                ("accipiter-session", value),
+            ];
+            let reply = door.send(request(method, path, &headers, body));
+            assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{path} {value}");
+            assert_eq!(reply.code(), "ACC_SES_TICKET_INVALID", "{path} {value}");
+        }
+    }
+}
+
+#[test]
 fn api_2_3a_a_ticket_in_the_header_and_the_body_of_a_query_is_malformed_on_session() {
     let door = Harness::start(Mode::Upstream(None));
     let authorization = bearer(QUERY_TOKEN);

@@ -22,4 +22,6 @@ pub struct DiscoverEnd {
     pub status: Status,
     /// The time of each stage, in milliseconds, by stage name (AUD-3.5).
     pub timings_ms: BTreeMap<String, u64>,
+    /// The codes of the Menura warnings of a rejected question (REC-6.6).
+    pub warnings: Vec<String>,
 }

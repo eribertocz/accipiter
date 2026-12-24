@@ -15,7 +15,9 @@
 //! executors, the receipt component and the audit log; and the kept receipts
 //! (RCP-5.1, API-4.2), and the statuses of the requests with their cancellation marks (API-6), and
 //! the dependencies whose availability `/readyz` reports (API-9.2); and what the compiler says of
-//! a model or of a question without executing anything (DIS-1.1, DIS-8.1a).
+//! a model or of a question without executing anything (DIS-1.1, DIS-8.1a). It also holds the
+//! limits of the discover functions (DIS-1.9), what the component of the catalog computes for
+//! them (DIS-2 to DIS-6, DIS-8.2) and the count of what the queries ask for (DIS-4.4a).
 //!
 //! A request identifier comes from the injected clock and randomness, so the same clock and the
 //! same randomness give the same identifier (REC-3.1, ENG-4.1):
@@ -33,10 +35,13 @@
 
 mod audit;
 mod cancellation;
+mod catalog;
 mod clock;
 mod compilation;
 mod description;
+mod discover;
 mod execution;
+mod field_privacy;
 mod identity;
 mod kept_receipts;
 mod limits;
@@ -52,20 +57,26 @@ mod request_id;
 mod request_status;
 mod session;
 mod storage;
+mod usage;
+mod value_search;
 
 pub use audit::{
-    AdminAction, Asked, AskedFilter, AuditError, AuditEvent, AuditRange, AuditRead, AuditReadError,
-    AuditReader, AuditTrail, AuditWait, CancelledBy, DiscoverEnd, Discrepancy, DiscrepancyKind,
-    FilterValue, Form, GroupedRejection, IssuerChange, IssuerChangeKind, KeptRequest, MinePage,
-    MineRequest, OutcomeStatus, PAGE_LIMIT_DEFAULT, PAGE_LIMIT_MAX, PageLimit, PageRequest, Pinned,
-    Plan, ReadAction, RecordPosition, RecordedIdentity, RecordedUser, RejectionOrigin,
-    RequestContext, RequestEnd, RequestHistory, RequestStart, ResultSummary, ScopeChanges,
-    SealedContent, SearchFilter, SearchPage, SearchRequest, SecurityContext, SecurityRecord,
-    SessionEnd, SessionRequests, Status, SystemAction, SystemEvent, SystemWait, TimestampEntry,
-    TimestampReport, USAGE_DAYS_MAX, UsageCounts, UsageDays, UsageEntry, UtcDay, Verification,
-    parse_instant,
+    AdminAction, AlarmChange, AlarmEvent, Asked, AskedFilter, AuditError, AuditEvent, AuditRange,
+    AuditRead, AuditReadError, AuditReader, AuditTrail, AuditWait, CancelledBy, DiscoverEnd,
+    Discrepancy, DiscrepancyKind, FilterValue, Form, GroupedRejection, IssuerChange,
+    IssuerChangeKind, KeptRequest, MinePage, MineRequest, OutcomeStatus, PAGE_LIMIT_DEFAULT,
+    PAGE_LIMIT_MAX, PageLimit, PageRequest, Pinned, Plan, ReadAction, RecordPosition,
+    RecordedIdentity, RecordedUser, RejectionOrigin, RequestContext, RequestEnd, RequestHistory,
+    RequestStart, ResultSummary, ScopeChanges, SealedContent, SearchFilter, SearchPage,
+    SearchRequest, SecurityContext, SecurityRecord, SessionEnd, SessionRequests, Status,
+    SystemAction, SystemEvent, SystemWait, TimestampEntry, TimestampReport, USAGE_DAYS_MAX,
+    UsageCounts, UsageDays, UsageEntry, UtcDay, Verification, parse_instant,
 };
 pub use cancellation::Cancellation;
+pub use catalog::{
+    CatalogKey, CatalogOutcome, CatalogPage, CatalogPageRequest, CatalogRefusal, CatalogSearch,
+    CatalogView, Catalogs, KnownVersions, UserCatalog,
+};
 pub use clock::{Clock, MonotonicInstant, SystemClock, TestClock, UtcTimestamp};
 pub use compilation::{
     ColumnMeaning, CompileDiagnostic, CompileFailure, CompileRequest, CompiledPlan, Compiler,
@@ -75,7 +86,13 @@ pub use description::{
     CompilerDocument, DescribeAnswer, DescribeFailure, DescribeRequest, DescribedModel, Explainer,
     ModelDescriber, ModelDescription,
 };
+pub use discover::{
+    DatasetFreshness, DatasetFreshnesses, DatasetSources, DeclaredFields, DiscoverSettings,
+    FreshnessStatus, Installation, InvalidFields, ModelSources, ValuesAsked, ValuesQuestions,
+    ValuesRefusal,
+};
 pub use execution::{EngineDetail, Execution, ExecutionFailure, Executor};
+pub use field_privacy::FieldPrivacy;
 pub use identity::{
     AccessToken, DevelopmentIssueFailed, DevelopmentRequestInvalid, DevelopmentToken,
     DevelopmentTokenIssuer, DevelopmentTokenRequest, DroppedScope, EventSink, Identity,
@@ -99,7 +116,7 @@ pub use private_directory::{DirectoryNotPrivate, PrivateDirectoryCheck};
 pub use publication::{
     AdoptedPublication, AdoptedPublications, AdoptionEntry, AdoptionLookupError, CatalogDocuments,
     ListedPublication, ManifestId, PersonalColumns, PinKind, PublicationManifest, PublicationState,
-    PublishedCatalog, PublishedTable, TableHealth, TablePin, TableVersion,
+    PublishedCatalog, PublishedTable, TableHealth, TablePin, TableVersion, fresh_seconds,
 };
 pub use randomness::{Randomness, RandomnessError, SeededRandomness, SystemRandomness};
 pub use readiness::ReadinessProbe;
@@ -121,4 +138,8 @@ pub use session::{
 pub use storage::{
     ConditionalWrite, DurableExpiryStore, ObjectEntry, ObjectForm, ObjectKey, ObjectStore,
     ReadOnlyStore, StoreError, StoredObject, Version, WorkStore,
+};
+pub use usage::UsageCounter;
+pub use value_search::{
+    FieldValueList, SearchedField, SearchedFields, SearchedValue, ValueSearchScope, ValueSearches,
 };
