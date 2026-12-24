@@ -10,7 +10,8 @@ use crate::{ActiveModel, AdoptedPublication, AskedFilter, Identity, PortFuture};
 
 pub use failure::{CompileDiagnostic, CompileFailure};
 pub use plan::{
-    ColumnMeaning, CompiledPlan, PlanDetail, PlanDocument, PlanFacts, PlanParameter, ResultColumn,
+    ColumnMeaning, CompiledPlan, PlanDetail, PlanDocument, PlanFacts, PlanParameter, PlanVersions,
+    ResultColumn,
 };
 
 /// What one compilation receives (REC-6.1, REC-6.2).
@@ -48,6 +49,18 @@ pub trait Compiler: Send + Sync {
     /// [`CompileFailure::Rejected`] with every diagnostic of the compiler, in its order
     /// (REC-6.4, ERR-2.3); [`CompileFailure::Internal`] for any other failure (ERR-1.9).
     fn compile(&self, request: &CompileRequest<'_>) -> Result<CompiledPlan, CompileFailure>;
+
+    /// What `plan`, compiled for `request`, states of the versions of its data, without holding a
+    /// thread that serves other requests (CCH-2.1, CCH-2.4c). A compiler that states none, such as
+    /// a test double, keeps this default, and its results are neither stored nor shared.
+    fn versions<'a>(
+        &'a self,
+        request: &'a CompileRequest<'a>,
+        plan: &'a CompiledPlan,
+    ) -> PortFuture<'a, PlanVersions> {
+        let _ = (request, plan);
+        Box::pin(std::future::ready(PlanVersions::Unknown))
+    }
 
     /// What the auditor and operator levels of a receipt show of `plan`, compiled for
     /// `request`: its SQL, its parameters, each with its value only when the comparisons the

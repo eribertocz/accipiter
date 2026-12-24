@@ -4,8 +4,8 @@
 //!
 //! Two encryption keys with the same 32 bytes stop the start the same way. The configuration of
 //! this version reads the signing keys `receipts.signing_key`, `sessions.signing_key` and
-//! `audit.seal_signing_key`, and the encryption keys `audit.sealed_key` and
-//! `storage.owner_digest_key` (OPS-2.14a).
+//! `audit.seal_signing_key`, and the encryption keys `audit.sealed_key`,
+//! `storage.owner_digest_key` (OPS-2.14a) and `cache.shared.encryption_key` (CCH-11.1).
 
 #[cfg(doc)]
 use accipiter_storage::secrets::EncryptionKey;
@@ -23,6 +23,9 @@ pub(super) const AUDIT_SEALED_KEY: &str = "audit.sealed_key";
 
 /// The configuration key of the owner digest key (OPS-2.14a).
 pub(super) const OWNER_DIGEST_KEY: &str = "storage.owner_digest_key";
+
+/// The configuration key of the encryption key of the shared tier of the cache (CCH-11.1).
+pub(super) const CACHE_ENCRYPTION_KEY: &str = "cache.shared.encryption_key";
 
 /// The public keys of the signing keys read so far, and the fingerprints of the encryption keys
 /// read so far ([`EncryptionKey::fingerprint`]), each with its configuration key. A private key never leaves the value that reads it

@@ -21,6 +21,7 @@ accipiter-catalog.workspace = true
 accipiter-limits.workspace = true
 accipiter-receipt.workspace = true
 accipiter-audit.workspace = true
+accipiter-cache.workspace = true
 accipiter-storage.workspace = true
 accipiter-executor-duckdb.workspace = true
 accipiter-core.workspace = true

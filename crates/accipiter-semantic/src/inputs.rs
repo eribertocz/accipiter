@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use accipiter_ports::DatasetSources;
-use menura_core::{Handle, dependencies};
+use menura_core::{CompileOptions, Handle, dependencies, integrity_checks};
 
 use crate::shared::Shared;
 
@@ -19,6 +19,8 @@ const DATASET: &str = "dataset:";
 const FIELD: &str = "field:";
 /// The prefix of the `object` of a metric in Menura's `dependencies` (DEP-2).
 const METRIC: &str = "metric:";
+/// The prefix of the `check_id` of a check of kind `summary` (CHK-2).
+const SUMMARY_CHECK: &str = "summary:";
 
 /// A field or a metric, with the `{source, column}` it reads.
 pub(crate) type Element = (String, Vec<(String, String)>);
@@ -71,11 +73,34 @@ impl ModelInputs {
     }
 }
 
+/// The base relations of each summary of a model, by the relation of the summary (CCH-2.4c).
+pub(crate) type SummaryBases = BTreeMap<String, BTreeSet<String>>;
+
+/// The bases of the summaries of the model of `handle`, from the checks of kind `summary` of
+/// Menura's `integrity_checks` (CHK-3); `None` if Menura does not state one of them.
+fn summary_bases(handle: &Handle) -> Option<SummaryBases> {
+    let document = integrity_checks(handle, CompileOptions::default().dialect).ok()?;
+    let mut bases = SummaryBases::new();
+    for check in document.checks {
+        if !check.check_id.starts_with(SUMMARY_CHECK) {
+            continue;
+        }
+        let base = check.base?;
+        for summary in check.sources {
+            if summary != base {
+                bases.entry(summary).or_default().insert(base.clone());
+            }
+        }
+    }
+    Some(bases)
+}
+
 /// A model that Menura loaded, with what its elements read once something asked for it.
 #[derive(Clone)]
 pub struct LoadedModel {
     pub(crate) handle: Handle,
     inputs: Arc<Shared<Arc<ModelInputs>>>,
+    summary_bases: Arc<Shared<Arc<SummaryBases>>>,
     computations: Arc<AtomicUsize>,
 }
 
@@ -85,6 +110,7 @@ impl LoadedModel {
         Self {
             handle,
             inputs: Arc::default(),
+            summary_bases: Arc::default(),
             computations,
         }
     }
@@ -97,6 +123,14 @@ impl LoadedModel {
     /// As [`Self::inputs`], without holding a thread that serves other requests.
     pub(crate) async fn inputs_awaited(&self) -> Option<Arc<ModelInputs>> {
         self.inputs.awaited(self.computation()).await
+    }
+
+    /// The bases of its summaries, computed once and without holding a thread that serves other
+    /// requests.
+    pub(crate) async fn summary_bases_awaited(&self) -> Option<Arc<SummaryBases>> {
+        let handle = self.handle.clone();
+        let computed = move || summary_bases(&handle).map(Arc::new);
+        self.summary_bases.awaited(computed).await
     }
 
     fn computation(&self) -> impl FnOnce() -> Option<Arc<ModelInputs>> + Send + 'static {

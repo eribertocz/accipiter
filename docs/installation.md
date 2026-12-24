@@ -163,6 +163,35 @@ value_search_max_matches = 20         # 1 to 100: values found that one search d
 value_search_fields = []              # the fields searched by value, as the catalog writes them
 ```
 
+From 0.8.0 the optional section `[cache]` keeps results in the memory of each replica, so that a
+question asked again with the same permissions over the same data is not executed again. Without
+the section, or with `enabled = false`, nothing is stored (CCH-1.7); a configuration of 0.7.0
+stays valid as it is. A value out of its range stops the start (CCH-11.1):
+
+```toml
+[cache]
+enabled = true
+max_entry_bytes = 67108864            # 1 MiB to 1 GiB, at most memory.max_bytes: one result
+
+[cache.memory]
+max_bytes = 2147483648                # mandatory, from 64 MiB: all the results of a replica
+```
+
+`cache.memory.max_bytes` is memory of the main process, added to what it takes without a cache
+and to that of the worker processes: size the machine for the sum. Entries leave only for space,
+those of data no longer published first (CCH-5). The memory is not encrypted and is never written
+to disk (CCH-4.5).
+
+With or without the section, identical requests that arrive at once on one replica share one
+execution (REC-9). To share it, a replica holds the result of each execution, of at most 64 MiB,
+while it runs and is delivered. **A query that nobody shares takes that memory too.** Without the
+section it is at most 256 MiB for all of them together, more than 0.7.0 took: count it when you
+size the machine. With the section it is part of `cache.memory.max_bytes`.
+
+The metrics `accipiter_cache_hits_total` and `accipiter_cache_misses_total` tell whether it is
+worth its memory, and `accipiter_cache_evictions_total` with the reason `space` whether it is too
+small (CCH-9).
+
 ### Protecting the seals: a copy and time stamps
 
 Two optional sections make the seals of the audit log harder to rewrite unseen.

@@ -43,6 +43,7 @@ use accipiter_storage::requests::DurableRequestStatuses;
 use accipiter_storage::secrets::SecretReader;
 use accipiter_storage::{OwnerDigestKey, PlatformDirectoryCheck, StoreReadiness};
 
+use super::cache::{check_shared_key, replica_cache};
 use super::clock::ReplicaClock;
 use super::discover::DiscoverSources;
 use super::installation::{DiscoverInputs, discovered};
@@ -55,7 +56,7 @@ use super::stop::Serving;
 use super::time_zones::ReadOnceTimeZones;
 use super::usage::{ReplicaUsage, start_usage};
 use super::{ServeFailure, tls};
-use crate::configuration::StartupSettings;
+use crate::configuration::{CacheConfiguration, StartupSettings};
 use crate::process_log::{LineLevel, ProcessLog};
 use crate::telemetry::metrics::SealingMetrics;
 pub use opening::open_places;
@@ -106,6 +107,8 @@ pub struct DataInputs<'a> {
     pub issuers: ComparedIssuers,
     /// What the discover functions take from the configuration (DIS-1.9, DIS-7.1).
     pub discover: DiscoverInputs,
+    /// The result cache (CCH-11.1).
+    pub cache: CacheConfiguration,
 }
 
 /// The components of the data request path over `inputs`, with the sealer of the audit log,
@@ -211,6 +214,7 @@ pub(super) async fn start_door(
     inputs: DataInputs<'_>,
 ) -> Result<Serving, ServeFailure> {
     let log = ProcessLog::new(inputs.clock.shared());
+    let cache = inputs.cache.clone();
     let DataPath {
         components,
         workers,
@@ -218,7 +222,8 @@ pub(super) async fn start_door(
         usage,
         receipts,
     } = data_components(inputs).await?;
-    let path = Arc::new(QueryPath::new(first_stages, components));
+    let cache = replica_cache(&cache, &components.clock);
+    let path = Arc::new(QueryPath::new(first_stages, components).with_cache(cache));
     receipt_key::record(&receipts, |line| log.error_stream(LineLevel::Warn, line)).await;
     let door = start(door, Arc::clone(&path))
         .await
@@ -308,6 +313,7 @@ async fn signers(
         .map_err(|_| ServeFailure::AuditUnavailable)?;
     super::timestamps::start_follower(audit, inputs.places, &sealer, authorities)?;
     let owner_key = owner_digest_key(inputs.secrets, inputs.startup, &mut keys)?;
+    check_shared_key(&inputs.cache, inputs.secrets, &mut keys)?;
     Ok((receipts, keys, sealer, owner_key))
 }
 

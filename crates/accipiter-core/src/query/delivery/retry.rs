@@ -6,59 +6,46 @@
 use std::sync::Arc;
 
 use accipiter_contracts::codes::ErrorCode;
-use accipiter_ports::{ExecutionFailure, PublicationState, RequestOutcome, ResultFingerprinter};
+use accipiter_ports::{PublicationState, RequestOutcome, ResultFingerprinter};
 use tokio::sync::mpsc;
 
 use super::super::admission::{self, Admitted, Attempt};
+use super::super::sharing::Failure;
 use super::super::stream::ResultItem;
 use super::super::timings::StageTimings;
 use super::super::{DataComponents, Received, records};
-use super::passage::Passage;
 
-/// What follows the execution of an attempt.
+/// What follows a failed execution of an attempt.
 pub(super) enum Expiry {
     /// The attempt ends with `ACC_EXD_VERSION_EXPIRED` and the request is retried (SES-7.5).
     Retry,
-    /// The attempt ends with this outcome of its execution.
-    Keep(Result<(), ExecutionFailure>),
+    /// The attempt ends with this failure.
+    Keep(Failure),
 }
 
-/// What follows `outcome`, the execution of `started`, whose batches passed through `passage`.
+/// What follows `failure`, of the execution `started` obtained its result from; `sent` says
+/// whether data has left toward the client.
 pub(super) fn after_expiry(
     components: &DataComponents,
     started: &Admitted,
-    passage: &Passage,
-    outcome: Result<(), ExecutionFailure>,
+    sent: bool,
+    failure: Failure,
 ) -> Expiry {
-    if !is_version_expired(&outcome) {
-        return Expiry::Keep(outcome);
+    if !failure.is_version_expired() {
+        return Expiry::Keep(failure);
     }
     if started.pinned.session_id.is_some() {
-        return Expiry::Keep(Err(ExecutionFailure::Accipiter(
-            ErrorCode::SesPinnedStateGone,
-        )));
+        return Expiry::Keep(Failure::code(ErrorCode::SesPinnedStateGone));
     }
     let replaced = match components.publication.current() {
         PublicationState::Adopted(current) => current.manifest_id() != &started.pinned.manifest_id,
         PublicationState::None => false,
     };
-    if started.retriable && passage.nothing_left() && replaced {
+    if started.retriable && !sent && replaced {
         Expiry::Retry
     } else {
-        Expiry::Keep(outcome)
+        Expiry::Keep(failure)
     }
-}
-
-/// Whether the executor reported that a pinned version no longer exists (EXD-4.7).
-fn is_version_expired(outcome: &Result<(), ExecutionFailure>) -> bool {
-    matches!(
-        outcome,
-        Err(ExecutionFailure::Accipiter(ErrorCode::ExdVersionExpired)
-            | ExecutionFailure::Engine {
-                code: ErrorCode::ExdVersionExpired,
-                ..
-            })
-    )
 }
 
 /// The retry of `previous` (SES-7.5): stages 4 to 6 and a start record again, with the same

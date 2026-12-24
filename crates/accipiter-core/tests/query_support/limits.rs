@@ -22,6 +22,8 @@ pub struct TestLimits {
     pub lists: Mutex<Vec<usize>>,
     pub released: Arc<AtomicU32>,
     pub max_result_bytes: Mutex<Option<u64>>,
+    /// The maximum of rows of the lane, in place of 100.
+    pub max_rows: Mutex<Option<u64>>,
     pub pace: Pace,
 }
 
@@ -46,11 +48,12 @@ impl RequestLimits for TestLimits {
 
     fn execution_limits(&self, _user: &LimitedUser, plan: PlanLimits) -> ExecutionLimits {
         let lane_timeout = Duration::from_secs(10);
+        let lane_rows = self.max_rows.lock().unwrap().unwrap_or(100);
         let bytes = self.max_result_bytes.lock().unwrap().unwrap_or(1 << 30);
         ExecutionLimits::new(
             plan.timeout
                 .map_or(lane_timeout, |timeout| timeout.min(lane_timeout)),
-            plan.max_rows.map_or(100, |rows| rows.min(100)),
+            plan.max_rows.map_or(lane_rows, |rows| rows.min(lane_rows)),
             ByteSize::new(bytes),
             ByteSize::new(1 << 30),
             ByteSize::new(1 << 30),

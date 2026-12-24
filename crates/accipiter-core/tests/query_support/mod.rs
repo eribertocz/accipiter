@@ -7,10 +7,12 @@
     reason = "each test file uses a part of the helpers"
 )]
 
+mod cache;
 mod catalog;
 mod compiler;
 mod discover;
 mod doubles;
+mod executor;
 mod history;
 mod kept;
 mod limits;
@@ -36,7 +38,7 @@ use accipiter_core::{
 };
 use accipiter_ports::{
     ActiveModel, ActiveModelState, AdoptedPublication, AuditEvent, CatalogDocuments,
-    CurrentPublication, Identity, IssuerId, Lane, ManifestId, ModelVersion, PinKind,
+    CurrentPublication, Identity, IssuerId, Lane, ManifestId, ModelVersion, PinKind, PlanVersions,
     PublicationManifest, PublicationState, PublishedTable, Scope, Subject, TablePin, TableVersion,
     UserType, UtcTimestamp,
 };
@@ -45,12 +47,14 @@ use arrow::datatypes::{DataType, Field, Schema};
 use std::sync::Mutex;
 use tokio::runtime::Runtime;
 
+pub use cache::TestCache;
 pub use catalog::description;
 pub use discover::{EXPLANATION, MATCHES_MAX, TestDiscover, VALUES_MAX};
 pub use doubles::{
-    Behavior, KEY_SET, PLAN_DOCUMENT, TestAudit, TestCompiler, TestExecutor, TestKept, TestModels,
-    TestReceipts, TestStatuses, TestValidator,
+    KEY_SET, PLAN_DOCUMENT, TestAudit, TestCompiler, TestKept, TestModels, TestReceipts,
+    TestStatuses, TestValidator,
 };
+pub use executor::{Behavior, TestExecutor};
 pub use history::{Regenerated, TestAdoptions, TestHistory, TestVersions};
 pub use kept::{CHAIN, Kept, listed_pinned, pinned_model};
 pub use limits::TestLimits;
@@ -112,6 +116,7 @@ pub struct Harness {
     pub limits: Arc<TestLimits>,
     pub models: Arc<TestModels>,
     pub registry: Arc<TestRegistry>,
+    pub cache: Arc<TestCache>,
     pub compiler: Arc<TestCompiler>,
     pub discover: Arc<TestDiscover>,
     pub executor: Arc<TestExecutor>,
@@ -213,10 +218,21 @@ fn parts() -> (
     )
 }
 
-/// The test implementations that hold several interfaces each, and the probes of readiness.
-fn groups() -> (Regenerated, Arc<TestDiscover>, Vec<Arc<TestProbe>>) {
+/// The test implementations that hold several interfaces each, the probes of readiness and the
+/// result cache.
+fn groups() -> (
+    Regenerated,
+    Arc<TestDiscover>,
+    Vec<Arc<TestProbe>>,
+    Arc<TestCache>,
+) {
     let probes = (0..4).map(|_| Arc::new(TestProbe::default())).collect();
-    (Regenerated::default(), Arc::default(), probes)
+    (
+        Regenerated::default(),
+        Arc::default(),
+        probes,
+        Arc::default(),
+    )
 }
 
 impl Harness {
@@ -229,6 +245,25 @@ impl Harness {
         Self::wired(publication, Arc::new(TestStatuses::default()))
     }
 
+    /// A replica whose plans state the versions of their data, over a publication whose one table
+    /// read has the version `t-1`: its results can be stored and shared.
+    pub fn versioned() -> Self {
+        let publication = publication_of(MANIFEST, vec![table("sales.orders", Some("t-1"))]);
+        let harness = Self::with_publication(PublicationState::Adopted(publication));
+        *harness.compiler.versions.lock().unwrap() = PlanVersions::Known {
+            relations: Some(BTreeSet::new()),
+        };
+        harness
+    }
+
+    /// Starts `body` as [`identity`] and gives its stream, not read yet.
+    pub fn start(&self, body: &str) -> ResultStream {
+        let (received, body) = (self.receive(), request(body));
+        let caller = identity();
+        let started = self.path.query(&received, &caller, &body);
+        self.runtime.block_on(started).unwrap()
+    }
+
     /// A replica whose statuses are `statuses`, which other replicas may share (OPS-1.3).
     pub fn with_statuses(statuses: Arc<TestStatuses>) -> Self {
         let publication = PublicationState::Adopted(publication());
@@ -239,7 +274,7 @@ impl Harness {
         let (clock, audit, limits, usage) = observers();
         let (models, registry, executor, reader) = doubles(&audit);
         let (compiler, receipts, kept, sessions) = parts();
-        let (regeneration, discover, probes) = groups();
+        let (regeneration, discover, probes, cache) = groups();
         let components = DataComponents {
             clock: clock.clone(),
             limits: limits.clone(),
@@ -261,13 +296,15 @@ impl Harness {
             readiness: probes.iter().map(|probe| probe.clone() as _).collect(),
             usage: usage.clone(),
         };
-        let path = QueryPath::new(Arc::new(first_stages(clock.clone())), components);
+        let first_stages = Arc::new(first_stages(clock.clone()));
+        let path = QueryPath::new(first_stages, components).with_cache(cache.clone());
         Self {
             path,
             clock,
             limits,
             models,
             registry,
+            cache,
             compiler,
             discover,
             executor,
@@ -292,6 +329,7 @@ impl Harness {
         let paces = [
             &self.limits.pace,
             &self.models.1,
+            &self.cache.pace,
             &self.compiler.pace,
             &self.executor.pace,
             &self.receipts.pace,
@@ -328,6 +366,19 @@ impl Harness {
         });
         self.settle();
         (received, outcome)
+    }
+
+    /// Waits until `holds`, at most two seconds.
+    pub fn until(&self, holds: impl Fn() -> bool) {
+        self.runtime.block_on(async {
+            for _ in 0..2_000 {
+                if holds() {
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            }
+            assert!(holds(), "it did not happen in time");
+        });
     }
 
     /// Waits until the delivery of every started request recorded its end.
@@ -404,6 +455,11 @@ pub fn publication() -> AdoptedPublication {
 
 /// The publication of the manifest `id`, with the tables `tables`.
 pub fn publication_of(id: &str, tables: Vec<PublishedTable>) -> AdoptedPublication {
+    readable_until(id, tables, READABLE_UNTIL)
+}
+
+/// As [`publication_of`], readable until the instant `until` in nanoseconds.
+pub fn readable_until(id: &str, tables: Vec<PublishedTable>, until: i128) -> AdoptedPublication {
     AdoptedPublication::new(
         ManifestId::new(id).unwrap(),
         UtcTimestamp::from_unix_nanoseconds(0),
@@ -411,7 +467,7 @@ pub fn publication_of(id: &str, tables: Vec<PublishedTable>) -> AdoptedPublicati
     )
     .with_manifest(PublicationManifest {
         published_at: Timestamp::try_from("2027-01-15T06:00:00Z".to_owned()).unwrap(),
-        readable_until: UtcTimestamp::from_unix_nanoseconds(READABLE_UNTIL),
+        readable_until: UtcTimestamp::from_unix_nanoseconds(until),
         tables,
     })
 }

@@ -1,13 +1,15 @@
 //! The watch over the cancellation mark of a running request: the replica that runs it reads
-//! the mark at least every second, wherever the mark was written, and cancels the execution
+//! the mark at least every second, wherever the mark was written, and withdraws the request
 //! (API-6.2).
 
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use accipiter_contracts::RequestId;
-use accipiter_ports::{Cancellation, CancelledBy, RequestStatuses};
+use accipiter_ports::{CancelledBy, RequestStatuses};
 use tokio::task::JoinHandle;
+
+use super::super::withdrawal::Withdrawal;
 
 /// How often the mark is read: every second **[Default]** (API-6.2).
 const MARK_INTERVAL: Duration = Duration::from_secs(1);
@@ -19,12 +21,12 @@ pub(super) struct MarkWatch {
 }
 
 impl MarkWatch {
-    /// Watches the mark of `request_id` in `statuses`; once it is there, `cancellation` is
-    /// cancelled.
+    /// Watches the mark of `request_id` in `statuses`; once it is there, the
+    /// request withdraws.
     pub(super) fn start(
         statuses: Arc<dyn RequestStatuses>,
         request_id: RequestId,
-        cancellation: Cancellation,
+        withdrawal: Withdrawal,
     ) -> Self {
         let by = Arc::new(OnceLock::new());
         let seen = Arc::clone(&by);
@@ -33,7 +35,7 @@ impl MarkWatch {
                 tokio::time::sleep(MARK_INTERVAL).await;
                 if let Ok(Some(marked_by)) = statuses.cancellation_mark(request_id).await {
                     let _ = seen.set(marked_by);
-                    cancellation.cancel();
+                    withdrawal.withdraw();
                     return;
                 }
             }

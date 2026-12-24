@@ -46,7 +46,7 @@ pub struct Fixture {
 pub struct Relation {
     /// The logical name of the table, as the model writes it (EXD-4.1).
     pub name: &'static str,
-    /// Each column with its name and its physical type.
+    /// Each column with its name and its physical type, followed by ` NULL` when it can be null.
     pub columns: &'static [(&'static str, &'static str)],
     /// How the table is published.
     pub published: Published,
@@ -129,12 +129,30 @@ impl Lake {
     }
 }
 
-/// The logical type of the physical type `physical`.
+/// The logical type of the `DuckDB` type `physical`.
 fn logical_type(physical: &str) -> Value {
-    if physical == "VARCHAR" {
-        json!({"kind": "text"})
-    } else {
-        json!({"kind": "integer", "bits": 32, "signed": true})
+    let integer =
+        |bits: u8, signed: bool| json!({"kind": "integer", "bits": bits, "signed": signed});
+    let timestamp =
+        |zoned: bool| json!({"kind": "timestamp", "precision": "us", "with_time_zone": zoned});
+    match physical {
+        "VARCHAR" => json!({"kind": "text"}),
+        "BOOLEAN" => json!({"kind": "boolean"}),
+        "TINYINT" => integer(8, true),
+        "INTEGER" => integer(32, true),
+        "BIGINT" => integer(64, true),
+        "HUGEINT" => integer(128, true),
+        "UBIGINT" => integer(64, false),
+        "DECIMAL(18,3)" => json!({"kind": "decimal", "precision": 18, "scale": 3}),
+        "FLOAT" => json!({"kind": "float", "bits": 32}),
+        "DOUBLE" => json!({"kind": "float", "bits": 64}),
+        "BLOB" => json!({"kind": "binary"}),
+        "UUID" => json!({"kind": "uuid"}),
+        "DATE" => json!({"kind": "date"}),
+        "TIME" => json!({"kind": "time"}),
+        "TIMESTAMP" => timestamp(false),
+        "TIMESTAMP WITH TIME ZONE" => timestamp(true),
+        other => panic!("no logical type for {other}"),
     }
 }
 
@@ -148,8 +166,12 @@ pub fn catalog_schema(fixture: &Fixture) -> Vec<u8> {
                 .columns
                 .iter()
                 .map(|(name, physical)| {
+                    let (physical, nullable) = match physical.strip_suffix(" NULL") {
+                        Some(physical) => (physical, true),
+                        None => (*physical, false),
+                    };
                     json!({"name": name, "logical_type": logical_type(physical),
-                           "physical_type": physical, "nullable": false})
+                           "physical_type": physical, "nullable": nullable})
                 })
                 .collect();
             json!({"source": relation.name, "columns": columns})
