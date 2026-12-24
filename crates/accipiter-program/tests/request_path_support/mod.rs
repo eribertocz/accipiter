@@ -37,6 +37,8 @@ use arrow::array::{Array, Int64Array};
 use arrow::compute::cast;
 use arrow::datatypes::DataType;
 
+pub use crate::common::stored_files;
+
 /// The Menura commit of TEC-3.
 pub const MENURA_COMMIT: &str = "04a916933bbbce2856a49359893b8e0d786353f8";
 /// The conformance model of the test.
@@ -373,24 +375,6 @@ pub fn query_path_with(
             usage: Arc::new(crate::common::NoUsage),
         },
     )
-}
-
-/// Every file under `directory`, with its content, but the lock of OPS-2.9, which is no object.
-pub fn stored_files(directory: &Path) -> Vec<(PathBuf, Vec<u8>)> {
-    let mut found = Vec::new();
-    let mut pending = vec![directory.to_path_buf()];
-    while let Some(next) = pending.pop() {
-        for entry in fs::read_dir(&next).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                pending.push(path);
-            } else if !path.ends_with("_accipiter/lock") {
-                let content = fs::read(&path).unwrap();
-                found.push((path, content));
-            }
-        }
-    }
-    found
 }
 
 /// The `request` end records of the audit log of the replica under `root`. Each object is a

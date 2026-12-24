@@ -12,11 +12,10 @@ mod isolation_support;
 mod session_pin_support;
 
 use std::collections::BTreeSet;
-use std::fs;
 use std::path::Path;
 
 use accipiter_contracts::base64;
-use common::{Scratch, run_in};
+use common::{Scratch, run_in, stored_files};
 use discover_fixture::DISCOVER;
 use isolation_support::Replica;
 use isolation_support::exchanges::{Answer, Call};
@@ -68,38 +67,24 @@ fn assert_nothing_hidden(answer: &Answer, what: &str) {
 
 /// Every file under `directory` that holds `text`.
 fn files_with(directory: &Path, text: &str) -> Vec<String> {
-    let mut found = Vec::new();
-    for entry in fs::read_dir(directory).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            found.extend(files_with(&path, text));
-        } else {
-            let bytes = fs::read(&path).unwrap();
-            if String::from_utf8_lossy(&bytes).contains(text) {
-                found.push(path.to_string_lossy().into_owned());
-            }
-        }
-    }
-    found
+    stored_files(directory)
+        .into_iter()
+        .filter(|(_, bytes)| String::from_utf8_lossy(bytes).contains(text))
+        .map(|(path, _)| path.to_string_lossy().into_owned())
+        .collect()
 }
 
 /// Every audit record of the replica, a group read as its records.
 fn records(directory: &Path) -> Vec<Value> {
-    let mut records = Vec::new();
-    for entry in fs::read_dir(directory).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            records.extend(self::records(&path));
-        } else if let Ok(document) = serde_json::from_slice::<Value>(&fs::read(&path).unwrap()) {
-            let group = match document {
-                Value::Array(group) => group,
-                one => vec![one],
-            };
-            let of_the_log = |record: &Value| record["contract"] == "accipiter.audit_record";
-            records.extend(group.into_iter().filter(of_the_log));
-        }
-    }
+    let documents = stored_files(directory).into_iter();
+    let documents = documents.filter_map(|(_, bytes)| serde_json::from_slice::<Value>(&bytes).ok());
+    let records = documents.flat_map(|document| match document {
+        Value::Array(group) => group,
+        one => vec![one],
+    });
     records
+        .filter(|record| record["contract"] == "accipiter.audit_record")
+        .collect()
 }
 
 /// The records of the request `answer` answered.

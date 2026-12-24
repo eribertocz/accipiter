@@ -4,15 +4,17 @@
 
 #![cfg(test)]
 
+mod common;
 #[path = "discover_support/fixture.rs"]
 mod discover_fixture;
 mod discover_support;
 mod isolation_support;
 mod session_pin_support;
 
+use std::collections::BTreeSet;
 use std::fs;
-use std::path::Path;
 
+use common::{Scratch, stored_files};
 use discover_fixture::DISCOVER;
 use isolation_support::Replica;
 use isolation_support::exchanges::{Answer, Call};
@@ -51,24 +53,10 @@ fn city(value: &str) -> [String; 3] {
     ["PLACES.CITY", "PLACES", value].map(str::to_owned)
 }
 
-/// Every file under `directory`, with its content.
-fn files(directory: &Path) -> Vec<Vec<u8>> {
-    let mut found = Vec::new();
-    for entry in fs::read_dir(directory).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            found.extend(files(&path));
-        } else {
-            found.push(fs::read(&path).unwrap());
-        }
-    }
-    found
-}
-
 /// Every audit record of the replica, a group read as its records.
 fn records(replica: &Replica) -> Vec<Value> {
-    let documents = files(&replica.root).into_iter();
-    let documents = documents.filter_map(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+    let documents = stored_files(&replica.root).into_iter();
+    let documents = documents.filter_map(|(_, bytes)| serde_json::from_slice::<Value>(&bytes).ok());
     let records = documents.flat_map(|document| match document {
         Value::Array(group) => group,
         one => vec![one],
@@ -76,6 +64,31 @@ fn records(replica: &Replica) -> Vec<Value> {
     records
         .filter(|record| record["contract"] == "accipiter.audit_record")
         .collect()
+}
+
+#[test]
+fn dis_9_the_files_of_a_replica_are_read_but_its_lock() {
+    let scratch = Scratch::new("value-search-files");
+    let files = [
+        "durable/_accipiter/lock",
+        "durable/_accipiter/lock.json",
+        "durable/_accipiter/readiness",
+        "durable/audit/chain/1.json",
+        "lock",
+    ];
+    for file in files {
+        let path = scratch.path().join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, file).unwrap();
+    }
+    let read = stored_files(scratch.path()).into_iter();
+    let read: BTreeSet<_> = read
+        .map(|(_, bytes)| String::from_utf8(bytes).unwrap())
+        .collect();
+    assert_eq!(
+        read,
+        files[1..].iter().map(|&file| file.to_owned()).collect()
+    );
 }
 
 // Covers: behavior/discover/search.md#4, behavior/discover/search.md#5, behavior/discover/search.md#7
@@ -158,11 +171,11 @@ fn dis_1_7a_the_text_is_sealed_and_each_list_has_its_records_and_its_receipt() {
     for record in searches {
         assert!(record.to_string().contains("sealed"), "{record}");
     }
-    for bytes in files(&replica.root) {
+    for (path, bytes) in stored_files(&replica.root) {
         let holds = bytes
             .windows(TEXT.len())
             .any(|part| part == TEXT.as_bytes());
-        assert!(!holds, "the text of the user is in the clear");
+        assert!(!holds, "the text of the user is in {}", path.display());
     }
 }
 

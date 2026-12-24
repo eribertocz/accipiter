@@ -145,6 +145,10 @@ What it declares:
   durable place records the owner of a kept receipt and of a request status, so that it never
   holds the identity in clear (OPS-2.14, OPS-2.14a). A configuration without it is invalid.
 - **Mergus.** Where the catalog of published data is read, and from which environment (ADM-2.9).
+  From 0.7.0, in place of `catalog_url`, `location` takes the same value as the `location` of
+  `[gold]` in Mergus: the catalog is then read from `catalog/` under it. Give one of the two
+  (ADM-10.14). Version 0.6.1 does not know `location` and does not start with it: in an upgrade,
+  add it only once every replica runs 0.7.0 (section 5).
 
 The discover functions work without any key. From 0.7.0 the optional section `[discover]` changes
 their limits (DIS-1.9); these are the defaults, and a value out of its range stops the start:
@@ -435,11 +439,15 @@ one replica at a time, with both versions running at once:
 1. Download and verify the archive of 0.7.0 (section 1).
 2. No key is required, renamed or removed. If you want the optional section `[discover]`
    (section 2), add it now, the same on every replica: version 0.6.1 accepts it and does not read
-   it, so every replica reads the same configuration.
+   it, so every replica reads the same configuration. Do not add `mergus.location` yet: version
+   0.6.1 does not know it (ADM-2.3).
 3. Check that configuration with `accipiter check` of the new version (ADM-2.4).
 4. For each replica in turn: take it out of the load balancer, stop it (section 3), replace both
    programs, start it with the same configuration, and put it back once `/readyz` answers 200
    (section 4). Then go on with the next replica.
+5. Once every replica runs 0.7.0, you can replace `mergus.catalog_url` with `mergus.location`
+   (section 2, ADM-10.14), the same on every replica. To go back to 0.6 later, put
+   `mergus.catalog_url` back first.
 
 While both versions run, a replica of 0.6 answers `ACC_NOT_YET_AVAILABLE` to a function that 0.7.0
 adds: that is expected, and is not a failure of the upgrade (ADM-8.3).
