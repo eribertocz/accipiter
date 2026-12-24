@@ -13,7 +13,7 @@ use accipiter_core::{Clock, SystemRandomness};
 use accipiter_ports::{
     ModelCompatibility, ModelVersions, ObjectKey, ReadOnlyStore, StoreError, TimeZoneNames,
 };
-use accipiter_semantic::validate_model;
+use accipiter_semantic::{DurableModelRegistry, validate_model};
 use accipiter_session::{
     AdoptionList, MergusEnvironment, Publications, SessionService, SessionServices,
     SessionSettings, SessionTickets, TicketKey, TicketSettings,
@@ -22,6 +22,7 @@ use accipiter_storage::places::{Place, Places, StorageCode, WorkPlace};
 use accipiter_storage::secrets::SecretReader;
 
 use super::ServeFailure;
+use super::data::{DataInputs, time_zones};
 use super::keys::{ReadKeys, SESSION_SIGNING_KEY};
 use super::publication::Catalog;
 use super::secrets::failure;
@@ -64,6 +65,29 @@ pub struct SessionSources<'a> {
     pub time_zones: Arc<dyn TimeZoneNames>,
     /// The clock.
     pub clock: Arc<dyn Clock>,
+}
+
+impl<'a> SessionSources<'a> {
+    /// The sources of `inputs`, with the keys read before the ticket-signing one.
+    pub async fn of(
+        inputs: &DataInputs<'a>,
+        keys: ReadKeys,
+        catalog: &'static Catalog,
+        registry: &Arc<DurableModelRegistry<&'static Place>>,
+        clock: &Arc<dyn Clock>,
+    ) -> Self {
+        Self {
+            places: inputs.places,
+            secrets: inputs.secrets,
+            keys,
+            publications: Arc::clone(&inputs.publications),
+            catalog,
+            models: Arc::clone(registry) as Arc<dyn ActiveModels>,
+            versions: Arc::clone(registry) as Arc<dyn ModelVersions>,
+            time_zones: time_zones(inputs, clock).await,
+            clock: Arc::clone(clock),
+        }
+    }
 }
 
 /// The session functions of `inputs` over `sources`; the list of closed sessions is then read

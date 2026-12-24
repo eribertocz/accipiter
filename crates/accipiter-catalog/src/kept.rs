@@ -3,10 +3,10 @@
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
-use accipiter_contracts::discover::CatalogChange;
+use accipiter_contracts::discover::{CatalogChange, DiscoverRejection, SearchBody};
 use accipiter_ports::{
-    CatalogKey, CatalogOutcome, Catalogs, DescribeAnswer, DescribeFailure, ModelDescription,
-    ModelVersion, PortFuture, UserCatalog,
+    CatalogKey, CatalogOutcome, CatalogSearch, Catalogs, DescribeAnswer, DescribeFailure,
+    ModelDescription, ModelVersion, PortFuture, UserCatalog,
 };
 use serde_json::json;
 use tokio::sync::OnceCell;
@@ -14,6 +14,7 @@ use tokio::sync::OnceCell;
 use crate::description::Description;
 use crate::digest::{self, Digest};
 use crate::news;
+use crate::search::SearchSettings;
 use crate::user_catalog::MadeCatalog;
 
 /// How many catalogs are kept.
@@ -31,6 +32,7 @@ pub struct KeptCatalogs {
     held: Mutex<Vec<Entry>>,
     /// The catalogs being made, by their keys: each stays while a request holds it.
     making: Mutex<Vec<(Digest, Weak<Making>)>>,
+    search: Arc<SearchSettings>,
 }
 
 /// What the making of a catalog gave; `None` as in [`CatalogOutcome`].
@@ -56,10 +58,19 @@ impl Entry {
 }
 
 impl KeptCatalogs {
-    /// No catalog kept.
+    /// No catalog kept, whose searches have no usage and the default limits.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// No catalog kept, whose searches are as `search` says.
+    #[must_use]
+    pub fn searched(search: SearchSettings) -> Self {
+        Self {
+            search: Arc::new(search),
+            ..Self::default()
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, Vec<Entry>> {
@@ -128,7 +139,7 @@ impl KeptCatalogs {
         digests: &Digests,
         description: &ModelDescription,
     ) -> Option<Arc<MadeCatalog>> {
-        let catalog = Arc::new(MadeCatalog::new(version, description)?);
+        let catalog = Arc::new(MadeCatalog::new(version, description, &self.search)?);
         Some(self.put(Entry {
             key: digests.key,
             model: digests.model,
@@ -196,6 +207,10 @@ impl Catalogs for KeptCatalogs {
         let previous = Description::read(previous.document.bytes())?;
         let current = Description::read(current.document.bytes())?;
         Some(news::changes(&previous, &current))
+    }
+
+    fn check_search(&self, body: &SearchBody) -> Result<CatalogSearch, DiscoverRejection> {
+        self.search.check(body)
     }
 }
 

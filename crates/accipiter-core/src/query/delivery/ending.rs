@@ -82,7 +82,10 @@ pub(super) async fn complete(
         .record(&end(started, Status::Ok, Some(summary)))
         .await
     {
-        Ok(_) => (ResultItem::Receipt(receipt), RequestOutcome::Succeeded),
+        Ok(_) => {
+            components.count_usage(&started.received, &started.plan.facts);
+            (ResultItem::Receipt(receipt), RequestOutcome::Succeeded)
+        }
         Err(error) => {
             let document = failures::code(error.code(), request_id);
             let outcome = RequestOutcome::Failed(Box::new(document.clone()));

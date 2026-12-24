@@ -280,6 +280,27 @@ impl Scratch {
     }
 }
 
+/// Every file under `directory`, at any depth, with its content, but the lock that a running
+/// replica keeps on each local place, `_accipiter/lock` (OPS-2.9), which Windows refuses to read
+/// and which is no object. Any other file that cannot be read fails the test.
+pub fn stored_files(directory: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut found = Vec::new();
+    let mut pending = vec![directory.to_path_buf()];
+    while let Some(next) = pending.pop() {
+        for entry in std::fs::read_dir(&next).expect("the directory is listed") {
+            let path = entry.expect("the entry is read").path();
+            if path.is_dir() {
+                pending.push(path);
+            } else if !path.ends_with("_accipiter/lock") {
+                let content = std::fs::read(&path)
+                    .unwrap_or_else(|error| panic!("{} is read: {error}", path.display()));
+                found.push((path, content));
+            }
+        }
+    }
+    found
+}
+
 #[cfg(unix)]
 pub fn restrict(path: &Path, mode: u32) {
     use std::os::unix::fs::PermissionsExt;
@@ -313,6 +334,13 @@ pub fn reference_blocks() -> Vec<String> {
         }
     }
     blocks
+}
+
+/// No count of the use: these tests search nothing.
+pub struct NoUsage;
+
+impl accipiter_ports::UsageCounter for NoUsage {
+    fn count(&self, _metrics: &[String], _dimensions: &[String]) {}
 }
 
 /// No session function: the data request path of these tests opens no session.
@@ -355,14 +383,11 @@ impl accipiter_ports::Sessions for NoSessions {
 
 /// The live `duckdb` table `shop.<name>` of the file `file`, healthy, as a manifest states it.
 pub fn live_table(name: &str, file: &std::path::Path) -> accipiter_ports::PublishedTable {
-    accipiter_ports::PublishedTable {
-        name: name.to_owned(),
-        ..accipiter_ports::PublishedTable::live(
-            format!("shop.{name}"),
-            "duckdb".to_owned(),
-            file.to_string_lossy().into_owned(),
-        )
-    }
+    accipiter_ports::PublishedTable::live(
+        format!("shop.{name}"),
+        "duckdb".to_owned(),
+        file.to_string_lossy().into_owned(),
+    )
 }
 
 /// No alarm of the audit log is kept: these tests read no audit log.

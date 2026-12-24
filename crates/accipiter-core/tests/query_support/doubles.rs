@@ -4,19 +4,19 @@ use std::collections::BTreeSet;
 use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use accipiter_contracts::documents::request::RequestForm;
 use accipiter_contracts::{RequestId, SignedReceipt, SignedSessionSummary};
 use accipiter_core::{AccessToken, ProofContext, TokenValidator, ValidatedIdentity};
 use accipiter_ports::{
-    ActiveModelState, ActiveModels, AuditError, AuditEvent, AuditTrail, ByteSize, ColumnMeaning,
-    CompileFailure, CompileRequest, CompiledPlan, Compiler, ConcurrencySlot, Execution,
-    ExecutionFailure, ExecutionLimits, Executor, FingerprintFailure, IdentityRejection,
-    KeptReceipts, KeySetFailure, LimitRejection, LimitedUser, ModelRegistryError, PlanDocument,
-    PlanFacts, PlanLimits, PortFuture, ReceiptFacts, ReceiptFailure, ReceiptIssuer, ReceiptOwner,
-    RecordPosition, RequestLimits, ResultColumn, ResultFingerprinter, StoreError, UtcTimestamp,
+    ActiveModelState, ActiveModels, AuditError, AuditEvent, AuditTrail, ColumnMeaning,
+    CompileFailure, CompileRequest, CompiledPlan, Compiler, Execution, ExecutionFailure,
+    ExecutionLimits, Executor, FingerprintFailure, IdentityRejection, KeptReceipts, KeySetFailure,
+    ModelRegistryError, PlanDocument, PlanFacts, PortFuture, ReceiptFacts, ReceiptFailure,
+    ReceiptIssuer, ReceiptOwner, RecordPosition, ResultColumn, ResultFingerprinter, StoreError,
+    UtcTimestamp,
 };
 use accipiter_ports::{
     CancelledBy, FoundStatus, Ownership, RequestOwner, RequestStatus, RequestStatuses,
@@ -64,47 +64,6 @@ impl TokenValidator for TestValidator {
         } else {
             Err(IdentityRejection::SignatureInvalid)
         }
-    }
-}
-
-/// Limits of a lane of 10 seconds and 100 rows; a rejection can be set.
-#[derive(Default)]
-pub struct TestLimits {
-    pub refusal: Mutex<Option<LimitRejection>>,
-    pub admitted: AtomicU32,
-    pub released: Arc<AtomicU32>,
-    pub max_result_bytes: Mutex<Option<u64>>,
-    /// The maximum of rows of the lane, in place of 100.
-    pub max_rows: Mutex<Option<u64>>,
-    pub pace: Pace,
-}
-
-impl RequestLimits for TestLimits {
-    fn admit_rate(&self, _user: &LimitedUser) -> Result<(), LimitRejection> {
-        self.pace.pass();
-        self.admitted.fetch_add(1, Ordering::SeqCst);
-        self.refusal.lock().unwrap().map_or(Ok(()), Err)
-    }
-
-    fn admit_concurrent(&self, _user: &LimitedUser) -> Result<ConcurrencySlot, LimitRejection> {
-        let released = Arc::clone(&self.released);
-        Ok(ConcurrencySlot::new(Box::new(move || {
-            released.fetch_add(1, Ordering::SeqCst);
-        })))
-    }
-
-    fn execution_limits(&self, _user: &LimitedUser, plan: PlanLimits) -> ExecutionLimits {
-        let lane_timeout = Duration::from_secs(10);
-        let lane_rows = self.max_rows.lock().unwrap().unwrap_or(100);
-        let bytes = self.max_result_bytes.lock().unwrap().unwrap_or(1 << 30);
-        ExecutionLimits::new(
-            plan.timeout
-                .map_or(lane_timeout, |timeout| timeout.min(lane_timeout)),
-            plan.max_rows.map_or(lane_rows, |rows| rows.min(lane_rows)),
-            ByteSize::new(bytes),
-            ByteSize::new(1 << 30),
-            ByteSize::new(1 << 30),
-        )
     }
 }
 
@@ -209,6 +168,10 @@ struct SumFingerprint {
 impl ResultFingerprinter for SumFingerprint {
     fn add(&mut self, batch: &RecordBatch) -> Result<(), FingerprintFailure> {
         let schema = batch.schema();
+        if schema.field(0).data_type() == &DataType::Utf8 {
+            self.rows += u64::try_from(batch.num_rows()).unwrap();
+            return Ok(());
+        }
         if schema.fields().len() != 1
             || schema.field(0).name() != "n"
             || schema.field(0).data_type() != &DataType::Int64

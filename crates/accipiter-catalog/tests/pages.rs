@@ -76,7 +76,7 @@ fn dis_2_4a_the_pages_together_are_the_catalog() {
 
 // Covers: behavior/discover/catalog.md#9
 #[test]
-fn dis_2_4a_a_thousand_metrics_come_in_pages_of_a_hundred_by_default() {
+fn dis_2_4_a_thousand_metrics_come_in_pages_of_a_hundred_by_default() {
     let metrics: Vec<Value> = (0..1000)
         .map(|n| metric(&format!("METRIC_{n:04}"), &[]))
         .collect();
@@ -177,6 +177,22 @@ fn dis_1_5_dis_10_1_every_member_of_the_description_passes_without_change() {
     assert_eq!(written["metrics"], json!([delivered(&metrics[0])]));
     assert!(!written.to_string().contains("source"));
     assert!(!written.to_string().contains("sql_metrics"));
+}
+
+#[test]
+fn dis_10_1_the_business_metadata_passes_uninterpreted_and_none_is_invented() {
+    let business = json!({
+        "unit": {"physical": "no such unit"},
+        "certification": {"status": "deprecated", "date": "1900-01-01", "authority": "x"},
+    });
+    let metrics = [
+        with(metric("ENERGY", &[]), json!({"business": business.clone()})),
+        metric("LOAD", &[]),
+    ];
+    let catalog = made(&description(&[], &metrics, &[]));
+    let written = serde_json::to_value(whole(&*catalog, "")).unwrap();
+    assert_eq!(written["metrics"][0]["business"], business);
+    assert_eq!(written["metrics"][1].get("business"), None);
 }
 
 #[test]

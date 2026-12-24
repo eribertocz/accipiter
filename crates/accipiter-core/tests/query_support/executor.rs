@@ -8,7 +8,8 @@ use accipiter_ports::{
     ConcurrencySlot, Execution, ExecutionFailure, ExecutionLimits, Executor, PlanDocument,
     PortFuture,
 };
-use arrow::array::RecordBatch;
+use arrow::array::{RecordBatch, StringArray};
+use arrow::datatypes::{DataType, Field, Schema};
 
 use super::{Pace, TestAudit, batch};
 
@@ -17,6 +18,8 @@ use super::{Pace, TestAudit, batch};
 pub enum Behavior {
     /// Delivers these batches, then succeeds.
     Rows(Vec<Vec<i64>>),
+    /// Delivers one batch of texts, then succeeds.
+    Texts(Vec<Option<&'static str>>),
     /// Delivers these batches, then fails.
     Fail(Vec<Vec<i64>>, ExecutionFailure),
     /// Delivers one batch, then waits until it is cancelled.
@@ -26,6 +29,13 @@ pub enum Behavior {
     Gated(Vec<Vec<i64>>, Vec<Vec<i64>>, Option<ExecutionFailure>),
     /// Panics: an unexpected failure (ERR-1.9).
     Panic,
+}
+
+/// A batch of `texts`, the column `n` of a list of values.
+fn texts_batch(texts: &[Option<&str>]) -> RecordBatch {
+    let schema = Schema::new(vec![Field::new("n", DataType::Utf8, true)]);
+    let column = Arc::new(StringArray::from(texts.to_vec()));
+    RecordBatch::try_new(Arc::new(schema), vec![column]).unwrap()
 }
 
 /// An executor of the dialect `test` over `warehouse`.
@@ -120,6 +130,10 @@ impl Executor for TestExecutor {
                 for values in &rows {
                     deliver(batch(values));
                 }
+                Ok(())
+            }
+            Behavior::Texts(texts) => {
+                deliver(texts_batch(&texts));
                 Ok(())
             }
             Behavior::Fail(rows, failure) => {

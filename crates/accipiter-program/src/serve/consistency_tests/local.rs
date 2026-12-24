@@ -1,5 +1,5 @@
 //! A replica whose places, Mergus catalog and data are all on local disk, with no object store
-//! (ADM-10.12, ADM-10.13): test cases 19 to 21 of `spec/behavior/admin/delivery.md`.
+//! (ADM-10.12 to ADM-10.14): test cases 19 to 22 of `spec/behavior/admin/delivery.md`.
 
 use super::observe::refused;
 use super::run::{Kind, Run};
@@ -26,6 +26,19 @@ fn adm_10_13_cases_19_and_21_a_local_catalog_is_adopted_read_again_and_queried()
     run.ask(&replica, None)
         .assert_only(P2, "after the next read");
     assert_eq!(run.events.alarms(), Vec::<String>::new());
+}
+
+#[test]
+fn adm_10_14_case_22_the_place_of_mergus_is_adopted_as_its_catalog_is() {
+    // One run for each form: a single replica holds a place on local disk (OPS-2.8).
+    for (name, end) in [("location", ""), ("location-bar", "/")] {
+        let Some(run) = run_on_p1(name) else {
+            return;
+        };
+        let replica = run.replica_of_the_place_of_mergus("replica", end);
+        run.ask(&replica, None).assert_only(P1, name);
+        assert_eq!(run.events.alarms(), Vec::<String>::new());
+    }
 }
 
 #[test]

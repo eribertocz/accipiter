@@ -48,10 +48,10 @@ pub(crate) struct DoesNotLoad;
 /// marks share one, and simultaneous requests for a model that is missing load it once: the
 /// others wait for it.
 ///
-/// A model is kept with what its elements read, once computed, and without catalog state, because a state may change while the schema does not:
-/// each request adds that of its publication. Of a model that does not load only that is
-/// remembered, for the last few of them: the version is the hash of the content, so the same
-/// model never loads later.
+/// A model is kept with what its elements read, once computed, and without catalog state, because
+/// a state may change while the schema does not: each request adds that of its publication. Of a
+/// model that does not load only that is remembered, for the last few of them: the version is the
+/// hash of the content, so the same model never loads later.
 pub struct LoadedModels<M = LoadedModel> {
     models: Arc<Mutex<Models<M>>>,
     loads: Arc<AtomicUsize>,
@@ -292,7 +292,7 @@ mod tests {
 
     // Covers: behavior/discover/catalog.md#29
     #[test]
-    fn rec_6_1_64_simultaneous_requests_load_a_missing_model_once() {
+    fn dis_2_5a_64_simultaneous_requests_load_a_missing_model_once() {
         let models = LoadedModels::default();
         let together = Barrier::new(64);
         std::thread::scope(|scope| {
@@ -341,7 +341,7 @@ mod tests {
     }
 
     #[test]
-    fn rec_6_1_a_model_is_loaded_again_for_another_version_or_another_catalog_schema() {
+    fn dis_2_5a_a_model_is_loaded_again_for_another_version_or_another_catalog_schema() {
         let models = LoadedModels::default();
         for key in [key('a', b"{}"), key('b', b"{}"), key('a', b"{ }")] {
             assert_eq!(loads(&models, &key), 1);
@@ -383,7 +383,7 @@ mod tests {
     }
 
     #[test]
-    fn rec_6_1_at_most_four_models_are_kept_and_the_least_recently_used_leaves() {
+    fn dis_2_5a_at_most_four_models_are_kept_and_the_least_recently_used_leaves() {
         let models = LoadedModels::default();
         for digit in ['a', 'b', 'c', 'd'] {
             assert_eq!(loads(&models, &key(digit, b"{}")), 1);

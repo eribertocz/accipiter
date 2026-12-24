@@ -23,7 +23,8 @@ use accipiter_ports::{
 use serde_json::{Map, Value};
 
 use super::description::{describe, description_failure};
-use super::discover::{DiscoverChecked, DiscoverPin, DiscoverReceived};
+use super::discover::{DiscoverChecked, DiscoverReceived};
+use super::discover_pin::DiscoverPin;
 use super::refusal::Refusal;
 use super::{QueryPath, failures};
 
@@ -79,7 +80,7 @@ pub enum CatalogReply {
 }
 
 /// What a step of the work gives: its refusal may carry the warnings of the compiler.
-type Answered<T> = Result<T, Refusal>;
+pub(super) type Answered<T> = Result<T, Refusal>;
 
 impl QueryPath {
     /// Answers `received` of `identity` with the function over the catalog that `asked` names.
@@ -104,10 +105,7 @@ impl QueryPath {
                 ticket: asked.ticket_read().cloned(),
                 request: asked,
             }),
-            Err(rejection) => {
-                let error = rejection.error(request_id);
-                Err(Box::new(failures::document(error, request_id)))
-            }
+            Err(rejection) => Err(rejected(rejection, request_id)),
         };
         self.discover_or_refuse(received, identity, body, check, async |pin, asked| {
             self.catalog_reply(&pin, identity, asked, request_id).await
@@ -146,7 +144,7 @@ impl QueryPath {
     }
 
     /// The catalog of `identity` in what `pin` holds, kept or described now (DIS-2.5).
-    async fn user_catalog(
+    pub(super) async fn user_catalog(
         &self,
         pin: &DiscoverPin,
         identity: &Identity,
@@ -235,11 +233,16 @@ impl QueryPath {
     }
 }
 
-fn internal(request_id: RequestId) -> Refusal {
+/// The document of a request whose form was rejected.
+pub(super) fn rejected(rejection: &DiscoverRejection, request_id: RequestId) -> Box<ErrorDocument> {
+    Box::new(failures::document(rejection.error(request_id), request_id))
+}
+
+pub(super) fn internal(request_id: RequestId) -> Refusal {
     failures::code(ErrorCode::Internal, request_id).into()
 }
 
-fn refused(refusal: CatalogRefusal, request_id: RequestId) -> Refusal {
+pub(super) fn refused(refusal: CatalogRefusal, request_id: RequestId) -> Refusal {
     let error = match refusal {
         CatalogRefusal::CursorInvalid => {
             AccipiterError::new(ErrorCode::DisCursorInvalid, request_id)

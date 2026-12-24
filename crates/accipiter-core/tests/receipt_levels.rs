@@ -125,7 +125,7 @@ fn rcp_6_4a_tables_are_the_tables_read_with_their_versions() {
     let answer = full(&harness, FIRST).unwrap();
     assert_eq!(
         answer["tables"],
-        json!([{"table": "orders", "version": "t-5"}])
+        json!([{"table": "sales.orders", "version": "t-5"}])
     );
 }
 
@@ -237,7 +237,7 @@ fn rcp_5_2_a_plan_that_does_not_match_with_the_same_compiler_fails_with_an_alarm
         .events()
         .iter()
         .filter_map(|event| match event {
-            AuditEvent::Alarm { alarm_type } => Some(*alarm_type),
+            AuditEvent::Alarm(alarm) => Some(alarm.alarm_type),
             _ => None,
         })
         .collect();
@@ -256,7 +256,7 @@ fn rcp_5_2_another_compiler_version_is_delivered_with_its_notice_and_no_alarm() 
         .audit
         .events()
         .iter()
-        .filter(|event| matches!(event, AuditEvent::Alarm { .. }))
+        .filter(|event| matches!(event, AuditEvent::Alarm(_)))
         .count();
     assert_eq!(alarms, 0);
 }
@@ -353,7 +353,7 @@ fn alarms(harness: &Harness) -> Vec<&'static str> {
         .events()
         .iter()
         .filter_map(|event| match event {
-            AuditEvent::Alarm { alarm_type } => Some(*alarm_type),
+            AuditEvent::Alarm(alarm) => Some(alarm.alarm_type),
             _ => None,
         })
         .collect()

@@ -19,7 +19,7 @@ use accipiter_core::interfaces::{
     ActiveModels, AuditReader, AuditTrail, CurrentPublication, ReadinessProbe,
 };
 use accipiter_core::{Clock, DataComponents, QueryPath, Regeneration, RequestPath, SystemClock};
-use accipiter_identity::ComparedIssuers;
+use accipiter_identity::{ComparedIssuers, IdentitySettings};
 use accipiter_limits::Limits;
 use accipiter_ports::{ModelVersions, ObjectStore, TestClock};
 use accipiter_semantic::DurableModelRegistry;
@@ -31,21 +31,24 @@ use accipiter_storage::secrets::SecretReader;
 use serde_json::Value;
 
 use super::super::cache::replica_cache;
+use super::super::clock::ReplicaClock;
 use super::super::components;
 use super::super::data::{
     DataInputs, executors, readiness, receipts, second_approver, started_audit, time_zones,
 };
+use super::super::discover::DiscoverSources;
 use super::super::installation::{DiscoverInputs, discovered};
 use super::super::publication::{Adopter, AdoptionServices, Catalog, open_catalog};
 use super::super::secrets::owner_digest_key;
 use super::super::sessions::{SessionInputs, SessionSources, session_service};
+use super::super::usage::start_usage;
 use crate::configuration::{CacheConfiguration, Configuration, MergusSettings, StartupSettings};
 
 /// The adopter of a replica, over the durable place and the Mergus catalog.
 pub(super) type ReplicaAdopter = Adopter<&'static Place, &'static Catalog>;
 
 /// The audit log of a replica.
-type ReplicaAudit = AuditLog<&'static Place, SystemClock>;
+type ReplicaAudit = AuditLog<&'static Place, ReplicaClock>;
 
 /// A running replica of a case.
 pub(super) struct Replica {
@@ -127,8 +130,13 @@ impl Adoption {
             Arc::new(accipiter_core::SystemRandomness::new()),
         );
         let interval = accipiter_audit::SealSettings::default().interval();
-        let (reader, history) =
-            crate::serve::audit::reader(inputs.places, interval, Vec::new(), sealing);
+        let (reader, history) = crate::serve::audit::reader(
+            inputs.places,
+            interval,
+            Vec::new(),
+            sealing,
+            inputs.clock.shared(),
+        );
         let regeneration =
             crate::serve::audit::regeneration(inputs, catalog, &self.registry, history);
         (reader, regeneration)
@@ -148,11 +156,8 @@ impl Adoption {
         let time_zones = time_zones(&inputs, clock).await;
         let (executor, workers) = executors(&inputs, clock).unwrap();
         let audit = Arc::clone(&self.audit);
-        let readiness = readiness(
-            Arc::clone(&audit) as Arc<dyn ReadinessProbe>,
-            durable,
-            workers,
-        );
+        let probe = Arc::clone(&audit) as Arc<dyn ReadinessProbe>;
+        let readiness = readiness(probe, durable, workers);
         let sources = SessionSources {
             places: inputs.places,
             secrets: inputs.secrets,
@@ -166,7 +171,9 @@ impl Adoption {
         };
         let (lane, startup) = (inputs.limits, inputs.startup);
         let (audit_reader, regeneration) = self.reading(&inputs, catalog);
-        let (compiler, discover) = discovered(&inputs, &self.registry);
+        let usage = start_usage(inputs.places, clock, &self.audit);
+        let discover = DiscoverSources::of(&inputs, &self.registry, &self.audit, usage.clone());
+        let (compiler, discover) = discovered(&inputs, discover);
         let sessions = session_service(inputs.sessions, sources).await.unwrap();
         DataComponents {
             clock: Arc::clone(clock),
@@ -187,18 +194,21 @@ impl Adoption {
             business_time_zone: startup.business_time_zone.clone(),
             audit_retention_days: startup.audit_retention_days,
             readiness,
+            usage,
         }
     }
 }
 
-/// The request path over `data`, with the cache of the configuration.
+/// The request path over `data` for the users of `identity`, with the cache of the configuration.
 fn path_of(
-    stages: Arc<RequestPath>,
+    identity: IdentitySettings,
+    secrets: &SecretReader,
     data: DataComponents,
     cache: &CacheConfiguration,
 ) -> QueryPath {
     let cache = replica_cache(cache, &data.clock);
-    QueryPath::new(stages, data).with_cache(cache)
+    let first_stages = components(identity, secrets, &ReplicaClock::system()).unwrap();
+    QueryPath::new(Arc::new(RequestPath::new(first_stages)), data).with_cache(cache)
 }
 
 impl Replica {
@@ -225,6 +235,7 @@ impl Replica {
         let adoption = Adoption::first(places, catalog, &mergus, &startup, &injected).await;
         let issuers = ComparedIssuers::of(&identity).unwrap();
         let inputs = DataInputs {
+            clock: ReplicaClock::system(),
             startup: &startup,
             limits,
             executor,
@@ -244,12 +255,11 @@ impl Replica {
             cache: cache.clone(),
         };
         let data = adoption.data(inputs, catalog, &injected).await;
-        let first_stages = Arc::new(RequestPath::new(components(identity, &secrets).unwrap()));
         Self {
             clock,
             interval: mergus.poll_interval,
             adopter: adoption.adopter,
-            path: path_of(first_stages, data, &cache),
+            path: path_of(identity, &secrets, data, &cache),
             places,
             audit: adoption.audit,
         }

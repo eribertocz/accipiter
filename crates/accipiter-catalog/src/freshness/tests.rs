@@ -11,7 +11,8 @@ fn now() -> UtcTimestamp {
     parse_instant("2026-11-29T12:00:00Z").unwrap()
 }
 
-/// The versioned table `lake.<name>`, whose relation has another name, with `data_as_of` and `fresh`.
+/// The versioned table `lake.<name>`, whose relation has another name, with `data_as_of` and
+/// `fresh`.
 fn table(name: &str, data_as_of: Option<&str>, fresh: Option<&str>) -> PublishedTable {
     PublishedTable {
         name: format!("lake.{name}"),

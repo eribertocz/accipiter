@@ -4,6 +4,7 @@
 pub mod http;
 pub mod inputs;
 pub mod replica;
+pub mod shared_state;
 pub mod stores;
 
 use std::future::Future;

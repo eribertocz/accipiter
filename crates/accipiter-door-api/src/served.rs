@@ -3,8 +3,8 @@
 //! its receipt, the API description, the session routes, the administration of the model
 //! registry, from 0.5.0, the reads of the audit log and, from 0.6.0, the verification of a
 //! receipt, its auditor and operator levels, the comparison of two requests and the session
-//! summary; from 0.7.0, the functions over the catalog of a user, the values of a field, the
-//! freshness, the capabilities and the explanation of a question.
+//! summary; from 0.7.0, the functions over the catalog of a user, the values of a field and
+//! the search over them, the freshness, the capabilities and the explanation of a question.
 
 use accipiter_core::{Identity, Scope};
 
@@ -65,12 +65,16 @@ pub(crate) enum ServedFunction {
     Catalog,
     /// `POST /v1/catalog/element` (DIS-3.1a).
     CatalogElement,
+    /// `POST /v1/catalog/search` (DIS-4.5a).
+    SearchCatalog,
     /// `POST /v1/catalog/combinable` (DIS-3.2a).
     Combinable,
     /// `GET /v1/catalog/changes` (DIS-8.3a).
     CatalogChanges,
     /// `POST /v1/values` (DIS-5.3a).
     FieldValues,
+    /// `POST /v1/values/search` (DIS-9.4a).
+    SearchValues,
     /// `GET /v1/freshness` (DIS-6.1a).
     Freshness,
     /// `GET /v1/capabilities` (DIS-7.1a).
@@ -109,9 +113,11 @@ impl ServedFunction {
             (Method::Post, "/v1/receipts/compare") => Some(Self::CompareReceipts),
             (Method::Get, "/v1/catalog") => Some(Self::Catalog),
             (Method::Post, "/v1/catalog/element") => Some(Self::CatalogElement),
+            (Method::Post, "/v1/catalog/search") => Some(Self::SearchCatalog),
             (Method::Post, "/v1/catalog/combinable") => Some(Self::Combinable),
             (Method::Get, "/v1/catalog/changes") => Some(Self::CatalogChanges),
             (Method::Post, "/v1/values") => Some(Self::FieldValues),
+            (Method::Post, "/v1/values/search") => Some(Self::SearchValues),
             (Method::Get, "/v1/freshness") => Some(Self::Freshness),
             (Method::Get, "/v1/capabilities") => Some(Self::Capabilities),
             (Method::Post, "/v1/explain") => Some(Self::Explain),
@@ -136,7 +142,11 @@ impl ServedFunction {
     pub(crate) const fn is_catalog(self) -> bool {
         matches!(
             self,
-            Self::Catalog | Self::CatalogElement | Self::Combinable | Self::CatalogChanges
+            Self::Catalog
+                | Self::CatalogElement
+                | Self::SearchCatalog
+                | Self::Combinable
+                | Self::CatalogChanges
         )
     }
 
@@ -163,7 +173,11 @@ impl ServedFunction {
         self.is_catalog()
             || matches!(
                 self,
-                Self::FieldValues | Self::Freshness | Self::Capabilities | Self::Explain
+                Self::FieldValues
+                    | Self::SearchValues
+                    | Self::Freshness
+                    | Self::Capabilities
+                    | Self::Explain
             )
     }
 

@@ -4,8 +4,10 @@
 
 mod detail;
 mod documents;
+mod elements;
 mod facts;
 mod filters;
+mod names;
 mod versions;
 
 use std::sync::Arc;
@@ -13,14 +15,16 @@ use std::sync::Arc;
 pub(crate) use documents::security_context;
 
 use accipiter_ports::{
-    AskedFilter, CompileDiagnostic, CompileFailure, CompileRequest, CompiledPlan, Compiler,
-    CompilerDocument, Explainer, PlanDetail, PlanDocument, PlanVersions, PortFuture,
+    ActiveModel, AdoptedPublication, AskedFilter, CompileDiagnostic, CompileFailure,
+    CompileRequest, CompiledPlan, Compiler, CompilerDocument, Explainer, FieldPrivacy, PlanDetail,
+    PlanDocument, PlanVersions, PortFuture,
 };
 use menura_core::{
     CompileErrorDocument, CompileOptions, CompileResult, CompiledPlanDocument, Diagnostic, Handle,
     build_producer, compile, explain, plan_json, with_state,
 };
 
+use crate::inputs::LoadedModel;
 use crate::{LoadedModels, MarkTable};
 
 /// The compiler of the request path, with Menura's default options: the `duckdb` dialect and
@@ -59,15 +63,30 @@ impl SemanticCompiler {
             .ok_or(CompileFailure::Internal)?;
         Ok(Inputs {
             handle: with_state(&model.handle, catalog.state()),
+            model,
             query: documents::query(request)?,
             context: documents::security_context(request.identity)?,
         })
     }
 }
 
+/// Over the same table of marks.
+impl FieldPrivacy for SemanticCompiler {
+    fn known_not_personal<'a>(
+        &'a self,
+        model: &'a ActiveModel,
+        publication: &'a AdoptedPublication,
+        references: &'a [String],
+    ) -> PortFuture<'a, Vec<bool>> {
+        self.marks
+            .known_not_personal(model, publication, references)
+    }
+}
+
 impl Compiler for SemanticCompiler {
     fn compile(&self, request: &CompileRequest<'_>) -> Result<CompiledPlan, CompileFailure> {
         let Inputs {
+            model,
             handle,
             query,
             context,
@@ -76,7 +95,7 @@ impl Compiler for SemanticCompiler {
             CompileResult::Plan(plan) => {
                 let document = plan_json(&plan).map_err(|_| CompileFailure::Internal)?;
                 Ok(CompiledPlan {
-                    facts: facts::plan_facts(&plan, &handle, &context)?,
+                    facts: facts::plan_facts(&plan, request.question, &model, &handle, &context)?,
                     document: PlanDocument::new(document.into_bytes()),
                 })
             }
@@ -164,6 +183,8 @@ pub fn menura_version() -> Option<String> {
 
 /// What Menura reads of a compile request.
 struct Inputs {
+    /// The pinned model, loaded without catalog state.
+    model: LoadedModel,
     /// The pinned model, loaded with the catalog of the pinned publication.
     handle: Handle,
     /// The `menura.query` document.

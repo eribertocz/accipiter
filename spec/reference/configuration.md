@@ -142,6 +142,7 @@ clock_tolerance_seconds = 60
 max_token_lifetime_seconds = 3600
 require_at_jwt = false
 scope_claim = "scope"
+scopes_in_both_claims = false            # true: only what is in `scope` and in `scope_claim` (IDN-6.2a)
 roles_claim = "realm_access.roles"
 roles_allow = ["zone_analyst", "management", "auditor"]
 machine_clients = ["weekly-report"]
@@ -291,6 +292,7 @@ from = "2026-12-24T09:00:00Z"
 ```toml
 [mergus]
 catalog_url = "s3://mergus-catalog"   # the place where Mergus publishes (SES-6.1); from 0.6.0 also a local directory (ADM-10.13)
+# location = "/var/lib/mergus/gold"   # in place of catalog_url, from 0.7.0: the `[gold]` location of Mergus (ADM-10.14)
 credentials = "secret:mergus_catalog_read"   # read only
 environment = "prod"                  # reads catalog/envs/<environment>/latest
 ```

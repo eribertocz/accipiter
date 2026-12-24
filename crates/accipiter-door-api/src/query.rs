@@ -89,9 +89,9 @@ pub(crate) async fn answer(call: &QueryCall<'_>) -> Response {
     }
 }
 
-/// Stage 1 of a request with `headers` and `body`: a repeated `Accipiter-Session` (API-2.3a), then the body (REC-2.3), and a
-/// ticket in the header and in the body (API-2.3a). A ticket in the header alone is the
-/// `session` of the request (API-2.3).
+/// Stage 1 of a request with `headers` and `body`: a repeated `Accipiter-Session` (API-2.3a), then
+/// the body (REC-2.3), and a ticket in the header and in the body (API-2.3a). A ticket in the
+/// header alone is the `session` of the request (API-2.3).
 pub(crate) fn read_request(
     headers: &HeaderMap,
     body: RequestBody<'_>,

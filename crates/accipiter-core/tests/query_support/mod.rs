@@ -15,10 +15,13 @@ mod doubles;
 mod executor;
 mod history;
 mod kept;
+mod limits;
 mod pacing;
 mod reading;
 mod registry;
 mod sessions;
+mod usage;
+pub mod value_search;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, Ipv4Addr};
@@ -46,20 +49,22 @@ use tokio::runtime::Runtime;
 
 pub use cache::TestCache;
 pub use catalog::description;
-pub use discover::{EXPLANATION, TestDiscover, VALUES_MAX};
+pub use discover::{EXPLANATION, MATCHES_MAX, TestDiscover, VALUES_MAX};
 pub use doubles::{
-    KEY_SET, PLAN_DOCUMENT, TestAudit, TestCompiler, TestKept, TestLimits, TestModels,
-    TestReceipts, TestStatuses, TestValidator,
+    KEY_SET, PLAN_DOCUMENT, TestAudit, TestCompiler, TestKept, TestModels, TestReceipts,
+    TestStatuses, TestValidator,
 };
 pub use executor::{Behavior, TestExecutor};
 pub use history::{Regenerated, TestAdoptions, TestHistory, TestVersions};
 pub use kept::{CHAIN, Kept, listed_pinned, pinned_model};
+pub use limits::TestLimits;
 pub use pacing::{Pace, TestProbe};
 pub use reading::{Asked, TestReader};
 pub use registry::{RegistryCall, TestRegistry, entry, registered_version};
 pub use sessions::{
     PINNED_REFERENCE_TIME, PINNED_TIME_ZONE, PRESENTED_ID, PinCall, SESSION_ID, TestSessions,
 };
+pub use usage::TestUsage;
 
 /// 2027-01-15T08:00:00Z.
 pub const RECEIVED_AT: i128 = 1_800_000_000_000_000_000;
@@ -124,6 +129,7 @@ pub struct Harness {
     pub publication: Arc<TestPublication>,
     pub regeneration: Regenerated,
     pub probes: Vec<Arc<TestProbe>>,
+    pub usage: Arc<TestUsage>,
     pub runtime: Runtime,
 }
 
@@ -182,6 +188,21 @@ fn doubles(
     )
 }
 
+/// The test clock, and the test implementations that only keep what they are told.
+fn observers() -> (
+    Arc<TestClock>,
+    Arc<TestAudit>,
+    Arc<TestLimits>,
+    Arc<TestUsage>,
+) {
+    (
+        Arc::new(TestClock::new(received_at())),
+        Arc::new(TestAudit::default()),
+        Arc::new(TestLimits::default()),
+        Arc::new(TestUsage::default()),
+    )
+}
+
 /// The test implementations that hold no reference to the others.
 fn parts() -> (
     Arc<TestCompiler>,
@@ -197,6 +218,12 @@ fn parts() -> (
     )
 }
 
+/// The test implementations that hold several interfaces each, and the probes of readiness.
+fn groups() -> (Regenerated, Arc<TestDiscover>, Vec<Arc<TestProbe>>) {
+    let probes = (0..4).map(|_| Arc::new(TestProbe::default())).collect();
+    (Regenerated::default(), Arc::default(), probes)
+}
+
 impl Harness {
     pub fn new() -> Self {
         Self::with_publication(PublicationState::Adopted(publication()))
@@ -210,8 +237,7 @@ impl Harness {
     /// A replica whose plans state the versions of their data, over a publication whose one table
     /// read has the version `t-1`: its results can be stored and shared.
     pub fn versioned() -> Self {
-        let publication =
-            publication_of(MANIFEST, vec![table("orders", "sales.orders", Some("t-1"))]);
+        let publication = publication_of(MANIFEST, vec![table("sales.orders", Some("t-1"))]);
         let harness = Self::with_publication(PublicationState::Adopted(publication));
         *harness.compiler.versions.lock().unwrap() = PlanVersions::Known {
             relations: Some(BTreeSet::new()),
@@ -234,12 +260,11 @@ impl Harness {
     }
 
     fn wired(publication: Arc<TestPublication>, statuses: Arc<TestStatuses>) -> Self {
-        let clock = Arc::new(TestClock::new(received_at()));
-        let (audit, limits, cache) = <(Arc<TestAudit>, Arc<TestLimits>, Arc<TestCache>)>::default();
+        let (clock, audit, limits, usage) = observers();
+        let cache = Arc::<TestCache>::default();
         let (models, registry, executor, reader) = doubles(&audit);
         let (compiler, receipts, kept, sessions) = parts();
-        let (regeneration, discover) = <(Regenerated, Arc<TestDiscover>)>::default();
-        let probes: Vec<Arc<TestProbe>> = (0..4).map(|_| Arc::new(TestProbe::default())).collect();
+        let (regeneration, discover, probes) = groups();
         let components = DataComponents {
             clock: clock.clone(),
             limits: limits.clone(),
@@ -259,6 +284,7 @@ impl Harness {
             audit_retention_days: std::num::NonZeroU32::new(1825).unwrap(),
             discover: discover.components(),
             readiness: probes.iter().map(|probe| probe.clone() as _).collect(),
+            usage: usage.clone(),
         };
         let first_stages = Arc::new(first_stages(clock.clone()));
         let path = QueryPath::new(first_stages, components).with_cache(cache.clone());
@@ -281,6 +307,7 @@ impl Harness {
             publication,
             regeneration,
             probes,
+            usage,
             runtime: runtime(),
         }
         .paced()
@@ -413,7 +440,7 @@ pub fn model(digit: char) -> ActiveModel {
 /// The publication offered by default, [`MANIFEST`], whose one table read, `sales.orders`, is a
 /// live table.
 pub fn publication() -> AdoptedPublication {
-    publication_of(MANIFEST, vec![table("orders", "sales.orders", None)])
+    publication_of(MANIFEST, vec![table("sales.orders", None)])
 }
 
 /// The publication of the manifest `id`, with the tables `tables`.
@@ -439,31 +466,28 @@ pub fn readable_until(id: &str, tables: Vec<PublishedTable>, until: i128) -> Ado
 /// `t-5`, and a live table it does not read.
 pub fn pinned_tables() -> Vec<PublishedTable> {
     vec![
-        table("orders", "sales.orders", Some("t-5")),
-        table("visits", "web.visits", None),
+        table("sales.orders", Some("t-5")),
+        table("web.visits", None),
     ]
 }
 
-/// A healthy table of the logical name `name` and the relation `physical`, with the version
-/// `version`, or live without one.
-pub fn table(name: &str, physical: &str, version: Option<&str>) -> PublishedTable {
+/// A healthy table of the logical name `name`, with the version `version` and the `physical`
+/// Mergus gives such a table, or live without one.
+pub fn table(name: &str, version: Option<&str>) -> PublishedTable {
     let kind = if version.is_some() {
         PinKind::DucklakeSnapshot
     } else {
         PinKind::Live
     };
+    let live = PublishedTable::live(name.to_owned(), "test".to_owned(), "/data/test".to_owned());
     PublishedTable {
-        name: name.to_owned(),
+        physical: version.map_or_else(|| name.to_owned(), |_| format!("{name}__4f6c20f8")),
         pin: TablePin {
             kind,
             snapshot_id: None,
             version: TableVersion::from_manifest(version.is_none(), version.map(str::to_owned)),
         },
-        ..PublishedTable::live(
-            physical.to_owned(),
-            "test".to_owned(),
-            "/data/test".to_owned(),
-        )
+        ..live
     }
 }
 

@@ -141,3 +141,5 @@ new decision supersedes it.
 | 0123 | [0.6.0 reads the manifest contract of Mergus v0.8.0](0123-mergus-0-8-0-manifest.md) | Maintainer, 2026-12-22 | ADM-2.8, TST-3.5, RDM-5 |
 | 0124 | [How the discover functions of 0.7.0 are asked and answered](0124-discover-0-7-0.md) | Specification author, 2026-12-22 | DIS-2 to DIS-10, API-7.1 |
 | 0125 | [How the cache of 0.8.0 stores, evicts and forgets](0125-cache-0-8-0.md) | Specification author, 2026-12-23 | CCH-1 to CCH-11, REC-9.1a, REC-9.1b, OPS-2.5, OPS-5.4 |
+| 0126 | [Which table of Mergus a query reads](0126-mergus-table-names.md) | Specification author, 2026-12-23 | EXD-3.6, EXD-4.1, EXD-4.1a, EXD-4.1b, EXD-4.6, AUD-4.5, RCP-2.3, TST-3.5, TST-3.5a |
+| 0127 | [Plain HTTP on one computer](0127-plain-http-on-one-computer.md) | Specification author, 2026-12-23 | API-2.1, API-2.2a, IDN-2.4, IDN-2.4c, IDN-11.2 |

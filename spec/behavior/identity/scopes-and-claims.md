@@ -24,6 +24,7 @@ Menura as its security context, and who acts for the user.
 | `accipiter:admin` | Activating a model, rollback, rehearsal, warm plan, cache purge, maintenance |
 
 - **IDN-6.2.** Scopes are read from the `scope` claim (a space-separated string, RFC 9068). An issuer MAY declare another source claim (`scope_claim`).
+- **IDN-6.2a.** **Only what is in both claims.** With `scopes_in_both_claims = true` in an issuer (`false` by default), the scopes of a token are those that are both in `scope` and in the claim `scope_claim` names: what was asked for the token, and what its person may have. The ceiling of IDN-6.3 applies to them. A token without one of the two claims has no scope. A scope that is in only one of them is not granted and records nothing. The setting needs a `scope_claim` other than `scope`: without it, the configuration problem is `required` on `scope_claim`.
 - **IDN-6.3.** The effective scopes are the **intersection** of those of the token and the `max_scopes` of the issuer. If the token carries a scope above that ceiling, it is dropped and a security event `ACC_IDN_SCOPE_ABOVE_CEILING` is recorded, one per distinct dropped scope, without the text of the scope (IDN-1.7); a scope that is not a scope of the service (such as `openid`) is above every ceiling; the request continues with the effective scopes.
 - **IDN-6.4.** There is no hierarchy among scopes: none implies another. `accipiter:admin` does not include `accipiter:query`.
 - **IDN-6.5.** Without effective scopes, every function answers insufficient scope. There is no default permission.

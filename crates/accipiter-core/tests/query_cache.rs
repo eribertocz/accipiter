@@ -52,7 +52,7 @@ fn rec_7_1_the_key_is_the_one_of_the_plan_in_the_partition_of_its_engine() {
     assert_eq!(key.key, "Key-As-Given");
     assert_eq!(key.partition.dialect, "test");
     assert_eq!(key.partition.engine_version, "1.0.0");
-    assert_eq!(versions, &["orders=t-1"]);
+    assert_eq!(versions, &["sales.orders=t-1"]);
 }
 
 #[test]
@@ -79,7 +79,7 @@ fn cch_2_4b_the_receipt_of_a_hit_takes_its_instant_from_the_entry_and_the_rest_f
     let harness = Harness::versioned();
     ask(&harness);
     harness.clock.advance(Duration::from_secs(60));
-    let orders = || table("orders", "sales.orders", Some("t-1"));
+    let orders = || table("sales.orders", Some("t-1"));
     let newer = publication_of(NEWER_MANIFEST, vec![orders()]);
     harness.publication.adopt(newer);
     ask(&harness);
@@ -182,9 +182,9 @@ fn cch_2_2_an_error_or_a_cancelled_result_is_not_stored() {
 fn cch_2_4c_the_base_table_of_a_summary_is_in_the_list_of_versions() {
     let harness = Harness::versioned();
     let tables = vec![
-        table("daily", "sales.daily", Some("t-9")),
-        table("orders", "sales.orders", Some("t-1")),
-        table("other", "sales.other", Some("t-3")),
+        table("sales.daily", Some("t-9")),
+        table("sales.orders", Some("t-1")),
+        table("sales.other", Some("t-3")),
     ];
     harness
         .publication
@@ -195,7 +195,10 @@ fn cch_2_4c_the_base_table_of_a_summary_is_in_the_list_of_versions() {
         relations: Some(relation("sales.orders")),
     };
     ask(&harness);
-    assert_eq!(harness.cache.stored()[0].1, ["daily=t-9", "orders=t-1"]);
+    assert_eq!(
+        harness.cache.stored()[0].1,
+        ["sales.daily=t-9", "sales.orders=t-1"]
+    );
 }
 
 // Covers: behavior/cache.md#8
@@ -215,8 +218,8 @@ fn cch_2_4c_a_result_whose_versions_cannot_be_known_is_not_stored() {
     ] {
         let harness = Harness::versioned();
         let tables = vec![
-            table("orders", "sales.orders", Some("t-1")),
-            table("visits", "web.visits", None),
+            table("sales.orders", Some("t-1")),
+            table("web.visits", None),
         ];
         harness
             .publication
@@ -380,7 +383,7 @@ fn cch_1_1_a_hit_past_the_window_is_retried_once_over_the_publication_that_repla
     ask(&harness);
     harness.clock.advance(PAST_THE_WINDOW);
     let later = harness.clock.now_utc().unix_nanoseconds() + 1;
-    let orders = table("orders", "sales.orders", Some("t-1"));
+    let orders = table("sales.orders", Some("t-1"));
     let newer = query_support::readable_until(NEWER_MANIFEST, vec![orders], later);
     harness.publication.adopt_after_next_read(newer);
     let items = ask(&harness);

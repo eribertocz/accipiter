@@ -357,7 +357,7 @@ fn rec_9_2_requests_that_differ_only_in_what_they_pinned_share_and_state_their_o
     let harness = Harness::versioned();
     harness.executor.set(gated());
     let mut streams = started(&harness, 1);
-    let orders = table("orders", "sales.orders", Some("t-1"));
+    let orders = table("sales.orders", Some("t-1"));
     harness
         .publication
         .adopt(publication_of(NEWER_MANIFEST, vec![orders]));
@@ -379,7 +379,7 @@ fn ses_7_5_each_request_that_shared_an_expired_execution_is_retried_once() {
     harness.executor.sequence.lock().unwrap().push_back(first);
     let streams = started(&harness, 3);
     executing(&harness, 1);
-    let orders = table("orders", "sales.orders", Some("t-2"));
+    let orders = table("sales.orders", Some("t-2"));
     harness
         .publication
         .adopt(publication_of(NEWER_MANIFEST, vec![orders]));
@@ -416,7 +416,7 @@ fn rec_9_4_the_expiry_of_one_publication_does_not_reach_who_reads_another() {
         let old = started(&harness, 2);
         executing(&harness, 1);
         if extra.is_empty() {
-            let orders = table("orders", "sales.orders", Some("t-1"));
+            let orders = table("sales.orders", Some("t-1"));
             harness
                 .publication
                 .adopt(publication_of(NEWER_MANIFEST, vec![orders]));
