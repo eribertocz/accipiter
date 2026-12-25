@@ -18,6 +18,10 @@ pub struct Memory {
     pub down: AtomicBool,
     /// Whether a write is done and its answer lost.
     pub loses_answers: AtomicBool,
+    /// Whether another write always comes first, so that every write is rejected.
+    pub loses_races: AtomicBool,
+    /// The key that is listed and cannot be read.
+    pub unreadable: Mutex<Option<String>>,
 }
 
 impl Memory {
@@ -29,6 +33,11 @@ impl Memory {
         let objects = self.objects.lock().unwrap();
         let (_, bytes) = objects.get(key)?;
         Some(String::from_utf8(bytes.clone()).unwrap())
+    }
+
+    /// Removes what is at `key`.
+    pub fn remove(&self, key: &str) {
+        self.objects.lock().unwrap().remove(key);
     }
 
     pub fn writes(&self) -> u64 {
@@ -51,6 +60,9 @@ impl Memory {
     }
 
     fn write(&self, key: &ObjectKey, bytes: Vec<u8>) -> Result<ConditionalWrite, StoreError> {
+        if self.loses_races.load(Ordering::SeqCst) {
+            return Ok(ConditionalWrite::Rejected);
+        }
         let version = self.put(key.as_str(), bytes);
         if self.loses_answers.load(Ordering::SeqCst) {
             return Err(StoreError::Unavailable);
@@ -103,6 +115,9 @@ impl ObjectStore for Shared {
 
     async fn read(&self, key: &ObjectKey) -> Result<Option<StoredObject>, StoreError> {
         self.0.called().await?;
+        if self.0.unreadable.lock().unwrap().as_deref() == Some(key.as_str()) {
+            return Err(StoreError::Unavailable);
+        }
         let objects = self.0.objects.lock().unwrap();
         let found = objects.get(key.as_str());
         Ok(found.map(|(version, bytes)| StoredObject {

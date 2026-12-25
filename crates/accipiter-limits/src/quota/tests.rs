@@ -1,6 +1,7 @@
 //! The daily quota of several replicas over one work place, day after day (LIM-4.4a, LIM-4.5).
 
 mod doubles;
+mod failures;
 
 use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
@@ -163,6 +164,11 @@ async fn lim_4_4a_the_wait_in_the_queue_does_not_count() {
         panic!("the only process is busy");
     };
     assert_eq!(queued.position(), Some(1));
+    assert!(queued.longest_wait() > Duration::ZERO, "that of its lane");
+    let timed_out = queued.timed_out();
+    assert!(matches!(timed_out, LimitRejection::QueueTimeout { .. }));
+    let shown = format!("{queued:?}");
+    assert!(!shown.contains("ana"), "it names no user: {shown}");
     replica.clock.advance(Duration::from_secs(30));
     drop(running);
     let mut turn = queued.turn().await.unwrap();
@@ -283,42 +289,6 @@ async fn lim_4_4a_a_replica_writes_only_what_is_new_and_only_its_own_object() {
     let text = work.0.text(TODAY).unwrap();
     assert!(text.contains(":2000"), "{text}");
     assert!(!text.contains("ana") && !text.contains("company"), "{text}");
-}
-
-#[tokio::test]
-async fn lim_4_4a_a_write_whose_answer_is_lost_loses_no_count() {
-    let work = Shared::default();
-    let replica = Replica::start(&work, &noon(), "a");
-    let ana = user("ana", "screen");
-    for seconds in [2, 3] {
-        replica.run(&ana, seconds);
-        work.0.loses_answers.store(true, Ordering::SeqCst);
-        replica.sharing.advance().await;
-        work.0.loses_answers.store(false, Ordering::SeqCst);
-        replica.run(&ana, 1);
-        replica.sharing.advance().await;
-    }
-    let text = work.0.text(TODAY).unwrap();
-    assert!(text.contains(":7000"), "{text}");
-}
-
-#[tokio::test]
-async fn lim_4_4a_a_malformed_object_is_left_out_and_the_others_count() {
-    let (work, clock) = (Shared::default(), noon());
-    let [one, other] = ["a", "b"].map(|name| Replica::start(&work, &clock, name));
-    let ana = user("ana", "screen");
-    work.0.put("limits/quota/2026-12-25/0.json", b"{".to_vec());
-    one.run(&ana, 5);
-    one.sharing.advance().await;
-    other.sharing.advance().await;
-    assert_eq!(other.used(&ana), Some(5));
-    work.0.put(TODAY, b"[]".to_vec());
-    other.sharing.advance().await;
-    assert_eq!(other.used(&ana), Some(5), "what was read of it before");
-    let told = other.told.lock().unwrap().clone();
-    let left_out = |key: &str| format!("a count of the daily quota is left out: malformed: {key}");
-    let keys = ["limits/quota/2026-12-25/0.json", TODAY];
-    assert_eq!(told, keys.map(left_out), "each object is told once");
 }
 
 #[tokio::test]

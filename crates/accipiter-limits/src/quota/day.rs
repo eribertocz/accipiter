@@ -110,6 +110,12 @@ mod tests {
     }
 
     #[test]
+    fn lim_4_4a_an_instant_past_the_calendar_has_its_day_of_utc() {
+        let last = at("America/La_Paz", "9999-12-31T12:00:00Z");
+        assert_eq!(last, day("9999-12-31", 12 * 3_600));
+    }
+
+    #[test]
     fn lim_4_4a_an_unknown_time_zone_has_the_days_of_utc() {
         let instant = "2026-12-25T23:00:00Z";
         assert_eq!(at("Nowhere/Land", instant), day("2026-12-25", 3_600));
