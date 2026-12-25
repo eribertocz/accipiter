@@ -3,6 +3,7 @@
 
 mod audit_forward;
 mod cache;
+mod clients;
 mod defaults;
 mod discover;
 mod door;

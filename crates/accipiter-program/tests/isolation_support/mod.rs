@@ -9,6 +9,8 @@
 
 #![allow(dead_code, reason = "each test uses a part of the helpers")]
 
+mod cached;
+mod clients;
 pub mod exchanges;
 pub mod identity;
 pub mod lake;
@@ -23,7 +25,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use accipiter_audit::{AuditLog, MasterKey, Sealing};
-use accipiter_cache::{CacheKey, CacheSizes, ReplicaCache, SharedParts, SharedSettings};
+use accipiter_cache::ReplicaCache;
 use accipiter_catalog::SearchSettings;
 use accipiter_core::interfaces::CurrentPublication;
 use accipiter_core::{Components, DataComponents, QueryPath, RequestPath};
@@ -38,9 +40,7 @@ use accipiter_ports::{
     Administrator, DeclaredFields, DiscoverSettings, IssuerId, ModelRegistry, ModelVersions,
     Subject,
 };
-use accipiter_ports::{
-    ByteSize, CacheMonitor, Clock, Executor, PortFuture, SystemClock, SystemRandomness,
-};
+use accipiter_ports::{Clock, Executor, SystemClock, SystemRandomness};
 use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner};
 use accipiter_semantic::{DurableModelRegistry, SecondApprover};
 use accipiter_session::{
@@ -57,6 +57,8 @@ use crate::discover_support::{self, DiscoverSources};
 use crate::session_pin_support::{
     Compatible, Directories, Ignored, NoKeys, Zones, block_on, limits, places,
 };
+use cached::{Cached, result_cache};
+pub use clients::Clients;
 use exchanges::{Answer, Call, send};
 use lake::{Adoptions, DATA_SOURCE, ENVIRONMENT, Fixture, ISOLATION};
 
@@ -384,56 +386,6 @@ pub struct Replica {
     pub cache: Arc<ReplicaCache>,
 }
 
-/// The cache of a replica.
-#[derive(Clone, Copy)]
-enum Cached {
-    /// None.
-    Off,
-    /// In its memory, of 64 MiB.
-    Memory,
-    /// As [`Cached::Memory`], and in the shared tier of this work place.
-    Shared(&'static WorkPlace),
-}
-
-/// Nobody records an entry that does not verify.
-struct Unheard;
-
-impl CacheMonitor for Unheard {
-    fn entry_corrupt(&self) -> PortFuture<'_, ()> {
-        Box::pin(std::future::ready(()))
-    }
-}
-
-/// The cache `cached`.
-fn result_cache(cached: Cached) -> Arc<ReplicaCache> {
-    let clock = Arc::new(SystemClock::new());
-    let sizes = CacheSizes {
-        max_entry: ByteSize::new(1 << 20),
-        max_memory: ByteSize::new(64 << 20),
-    };
-    let work = match cached {
-        Cached::Off => return Arc::new(ReplicaCache::off(clock)),
-        Cached::Memory => return Arc::new(ReplicaCache::new(sizes, clock)),
-        Cached::Shared(work) => work,
-    };
-    // The limits are wide: a loaded machine is not a store that fails.
-    let settings = SharedSettings {
-        max_bytes: ByteSize::new(64 << 20),
-        max_entries: 1_000,
-        lookup_timeout: Duration::from_secs(10),
-        read_timeout: Duration::from_secs(10),
-    };
-    let parts = SharedParts {
-        store: Arc::new(work),
-        key: CacheKey::new(&[0x43; 32]).unwrap(),
-        clock,
-        randomness: Arc::new(SystemRandomness::new()),
-        monitor: Arc::new(Unheard),
-        engine_versions: Vec::new(),
-    };
-    Arc::new(ReplicaCache::with_shared(sizes, settings, parts))
-}
-
 /// The lane `screen` alone, with the requests of `fixture` and one worker process.
 fn one_lane(fixture: &Fixture) -> impl Fn(PathBuf, &Path) -> Lanes {
     let requests = fixture.requests;
@@ -451,28 +403,57 @@ impl Replica {
 
     /// The replica of the test `test` over `fixture`, without a cache.
     pub fn start_with(test: &str, fixture: &Fixture) -> Option<Self> {
-        Self::start_over(test, fixture, Cached::Off, &one_lane(fixture))
+        Self::start_over(
+            test,
+            fixture,
+            Cached::Off,
+            Clients::default(),
+            &one_lane(fixture),
+        )
     }
 
     /// As [`Self::start_with`], with the cache on.
     pub fn start_cached(test: &str, fixture: &Fixture) -> Option<Self> {
-        Self::start_over(test, fixture, Cached::Memory, &one_lane(fixture))
+        Self::start_over(
+            test,
+            fixture,
+            Cached::Memory,
+            Clients::default(),
+            &one_lane(fixture),
+        )
     }
 
     /// As [`Self::start_cached`], with the limits and the executors of `lanes`.
     pub fn start_lanes(test: &str, fixture: &Fixture, lanes: LanesOf<'_>) -> Option<Self> {
-        Self::start_over(test, fixture, Cached::Memory, lanes)
+        Self::start_over(test, fixture, Cached::Memory, Clients::default(), lanes)
+    }
+
+    /// As [`Self::start_lanes`], whose clients take at most `clients`.
+    pub fn start_clients(
+        test: &str,
+        fixture: &Fixture,
+        clients: Clients,
+        lanes: LanesOf<'_>,
+    ) -> Option<Self> {
+        Self::start_over(test, fixture, Cached::Memory, clients, lanes)
     }
 
     /// As [`Self::start_cached`], with the shared tier in `work`.
     pub fn start_shared(test: &str, fixture: &Fixture, work: &'static WorkPlace) -> Option<Self> {
-        Self::start_over(test, fixture, Cached::Shared(work), &one_lane(fixture))
+        Self::start_over(
+            test,
+            fixture,
+            Cached::Shared(work),
+            Clients::default(),
+            &one_lane(fixture),
+        )
     }
 
     fn start_over(
         test: &str,
         fixture: &Fixture,
         cached: Cached,
+        clients: Clients,
         lanes: LanesOf<'_>,
     ) -> Option<Self> {
         let (Some(example), Some(program)) = (example(), worker_program()) else {
@@ -484,6 +465,7 @@ impl Replica {
         let example = fs::read(example).unwrap();
         let lanes = || lanes(program, &root);
         let path = query_path(&root, places, fixture, &example, lanes);
+        let path = clients.limit(path, &root);
         let cache = result_cache(cached);
         let address = serve(path.with_cache(Arc::clone(&cache) as _));
         let profiles = PROFILES.iter().map(|name| profile(address, name)).collect();
@@ -520,6 +502,11 @@ impl Replica {
         let identity = json!({"subject": subject, "scopes": scopes, "roles": roles,
                               "attributes": {"region": region}});
         development_token(self.address, &identity)
+    }
+
+    /// The files of its spools.
+    pub fn spools(&self) -> Vec<PathBuf> {
+        clients::spools(&self.root)
     }
 
     /// Sends `call`.

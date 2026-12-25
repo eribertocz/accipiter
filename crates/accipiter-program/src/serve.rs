@@ -284,6 +284,7 @@ async fn start_serving_at(
         door,
         secrets_directory,
         limits,
+        clients,
         executor,
         startup,
         sessions,
@@ -325,7 +326,7 @@ async fn start_serving_at(
         discover,
         cache,
     };
-    door::start_door(door, first_stages, inputs).await
+    door::start_door(door, first_stages, inputs, clients).await
 }
 
 /// The clock `clock`, the real randomness, the key source and the introspection with their
