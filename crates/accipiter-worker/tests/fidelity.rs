@@ -25,7 +25,7 @@ use accipiter_executor_duckdb::{ExecutablePlan, PublishedTable, RecordBatch, Wor
 use common::{
     Context, data_directory, declaration, limits, live_table, pool_of, publication, run_in,
 };
-use fidelity_support::{actual_rows, csv, expected_cell, same, sorted};
+use fidelity_support::{actual_rows, csv, expected_cell, identifiers, same, sorted};
 
 /// The Menura commit Accipiter pins (TEC-3).
 const MENURA_COMMIT: &str = "1f5b3a1a2206236c17aa5cbde71cf989d674043c";
@@ -73,10 +73,10 @@ fn model_tables(model: &Path, directory: &Path) -> Vec<PublishedTable> {
     let default = directory.join(format!("{name}.duckdb"));
     let mut catalogs = BTreeMap::new();
     for source in &sources {
-        let parts: Vec<&str> = source.split('.').collect();
+        let parts = identifiers(source);
         if parts.len() == 3 {
             let file = directory.join(format!("{name}.{}.duckdb", parts[0]));
-            catalogs.insert(parts[0].to_owned(), file);
+            catalogs.insert(parts[0].clone(), file);
         }
     }
     let attached: Vec<(&str, &Path)> = catalogs
@@ -91,9 +91,9 @@ fn model_tables(model: &Path, directory: &Path) -> Vec<PublishedTable> {
     sources
         .iter()
         .map(|source| {
-            let catalog = source.split('.').next().unwrap();
-            let file = match source.split('.').count() {
-                3 => &catalogs[catalog],
+            let parts = identifiers(source);
+            let file = match parts.len() {
+                3 => &catalogs[&parts[0]],
                 _ => &default,
             };
             live_table(source, file)

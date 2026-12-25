@@ -121,6 +121,61 @@ fn exd_4_1_two_part_sources_share_the_default_database_and_three_part_ones_their
     assert_eq!(sources.publication, publication.id);
 }
 
+/// The database, the schema and the table that `source` names, or the failure of a request that
+/// needs it.
+fn named(source: &str) -> Result<[String; 3], ExecutionError> {
+    let publication = publication(vec![ducklake_table(source, "ducklake:/lake/gold.ducklake")]);
+    let mut sources = resolve_listed(&publication, &[source])?;
+    let relation = sources.catalogs.remove(0).relations.remove(0);
+    Ok([relation.database, relation.schema, relation.name])
+}
+
+#[test]
+fn exd_4_1_a_dot_between_quotes_separates_nothing_and_the_quotes_are_not_of_the_name() {
+    for (source, parts) in [
+        (r#""main"."a.b""#, ["conformance:sample", "main", "a.b"]),
+        (r#""a"."b"."c""#, ["a", "b", "c"]),
+        (r#"gold."it""s.""x"""."c""#, ["gold", r#"it"s."x""#, "c"]),
+        (r#"go"ld.sales.orders"#, [r#"go"ld"#, "sales", "orders"]),
+    ] {
+        assert_eq!(named(source), Ok(parts.map(str::to_owned)), "{source}");
+    }
+}
+
+#[test]
+fn exd_4_1_a_source_that_is_no_name_of_two_or_three_parts_is_unavailable() {
+    for source in [
+        "orders",
+        r#""main.orders""#,
+        "a.b.c.d",
+        "main.",
+        r#"main."""#,
+        r#"main."orders"#,
+        r#"main."orders"x"#,
+    ] {
+        assert_eq!(
+            named(source),
+            Err(ExecutionError::SourceUnavailable),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn exd_4_1_a_live_file_has_the_name_without_its_quotes() {
+    let publication = publication(vec![
+        table(r#""a"."b"."c""#, "/data/a.duckdb"),
+        table(r#""main"."a.b""#, "/data/default.duckdb"),
+    ]);
+    let sources = resolve(&publication, &[r#""a"."b"."c""#, r#""main"."a.b""#]).unwrap();
+    let names: Vec<&str> = sources
+        .databases
+        .iter()
+        .map(|database| database.name.as_str())
+        .collect();
+    assert_eq!(names, ["a", "conformance:sample"]);
+}
+
 #[test]
 fn exd_4_1_one_name_with_two_locations_is_not_supported() {
     let publication = publication(vec![

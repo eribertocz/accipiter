@@ -273,3 +273,18 @@ pub fn sorted(mut rows: Vec<Vec<Cell>>) -> Vec<Vec<Cell>> {
     rows.sort_by(|left, right| format!("{left:?}").cmp(&format!("{right:?}")));
     rows
 }
+
+/// The parts of the name `source` of a table. A dot between quotes separates nothing, and the
+/// quotes are not part of the name; no model of Menura has a quote inside one (EXD-4.1).
+pub fn identifiers(source: &str) -> Vec<String> {
+    let mut parts = vec![String::new()];
+    let mut is_quoted = false;
+    for character in source.chars() {
+        match character {
+            '"' => is_quoted = !is_quoted,
+            '.' if !is_quoted => parts.push(String::new()),
+            _ => parts.last_mut().unwrap().push(character),
+        }
+    }
+    parts
+}

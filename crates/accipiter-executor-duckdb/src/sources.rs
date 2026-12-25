@@ -20,7 +20,7 @@ use crate::failure::ExecutionError;
 use crate::messages::QueryFailure;
 use accipiter_ports::{PinKind, PublishedTable};
 
-use crate::publication::{AttachedCatalog, AttachedDatabase, Publication};
+use crate::publication::{AttachedCatalog, AttachedDatabase, Publication, TableName};
 
 /// Where a `DuckDB` database file has its magic bytes.
 const MAGIC_OFFSET: usize = 8;
@@ -86,15 +86,22 @@ pub fn check_source(publication: &Publication, name: &str) -> Result<(), Executi
     let is_first_part = publication
         .tables
         .iter()
-        .any(|table| first_of_three_parts(&table.name) == Some(name));
+        .filter_map(|table| TableName::read(&table.name))
+        .any(|table| table.database.as_deref() == Some(name));
     let files: BTreeSet<(&str, MetadataFormat)> = publication
         .tables
         .iter()
         .filter_map(|table| Some((table, file_to_check(table)?)))
-        .filter(|(table, _)| match first_of_three_parts(&table.name) {
-            Some(first) if is_first_part => first == name,
-            Some(_) => table.pin.kind == PinKind::DucklakeSnapshot,
-            None => table.name.split('.').count() == 2,
+        .filter(|(table, _)| match TableName::read(&table.name) {
+            Some(TableName {
+                database: Some(first),
+                ..
+            }) if is_first_part => first == name,
+            Some(TableName {
+                database: Some(_), ..
+            }) => table.pin.kind == PinKind::DucklakeSnapshot,
+            Some(TableName { database: None, .. }) => true,
+            None => false,
         })
         .map(|(_, file)| file)
         .collect();
@@ -105,14 +112,6 @@ pub fn check_source(publication: &Publication, name: &str) -> Result<(), Executi
         .into_iter()
         .try_for_each(|(location, format)| check_engine(location, format))
         .map_err(|_| ExecutionError::SourceUnavailable)
-}
-
-/// The first part of `name` when it has three.
-fn first_of_three_parts(name: &str) -> Option<&str> {
-    match name.split('.').collect::<Vec<_>>().as_slice() {
-        [first, _, _] => Some(first),
-        _ => None,
-    }
 }
 
 /// The file `table` is read from, with its format, or `None` when this version cannot read the
@@ -240,6 +239,32 @@ mod tests {
         let before = std::fs::read(&database).unwrap();
         assert_eq!(before, b"01234567DUCK");
         let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn exd_4_1_a_data_source_is_checked_by_the_parts_of_a_quoted_name() {
+        let absent = "/absent/file.duckdb";
+        let database =
+            std::env::temp_dir().join(format!("accipiter-check-quoted-{}", std::process::id()));
+        std::fs::write(&database, b"01234567DUCK").unwrap();
+        let location = database.to_string_lossy();
+        let publication = Publication {
+            id: "m".to_owned(),
+            readable_until: accipiter_ports::UtcTimestamp::from_unix_nanoseconds(0),
+            tables: vec![
+                table(r#""go.ld"."sales"."orders""#, &location),
+                table(r#""silver"."sales"."orders""#, absent),
+            ],
+        };
+        assert_eq!(check_source(&publication, "go.ld"), Ok(()));
+        // The table of the default database is of every source, and this one cannot be read.
+        let mut with_default = publication;
+        with_default.tables.push(table(r#""main"."a.b""#, absent));
+        assert_eq!(
+            check_source(&with_default, "go.ld"),
+            Err(ExecutionError::SourceUnavailable)
+        );
+        let _ = std::fs::remove_file(&database);
     }
 
     #[test]
