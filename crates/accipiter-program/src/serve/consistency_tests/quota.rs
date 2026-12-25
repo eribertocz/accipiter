@@ -35,7 +35,7 @@ async fn count_and_stop_by_force(run: &Run) {
     let (work, limits) = shared(run).await;
     let today = UtcDay::of(SystemClock::new().now_utc());
     let clock = Arc::new(TestClock::new(today.start()));
-    clock.advance(Duration::from_secs(12 * 3_600));
+    clock.advance(Duration::from_hours(12));
     let start = |replica: &str| Counting::new(&limits, work, &clock, &format!("{name}-{replica}"));
     let (first, second) = (start("first"), start("second"));
     // Each run has a user of its own: the work place may hold the objects of others.

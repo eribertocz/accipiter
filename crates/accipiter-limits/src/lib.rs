@@ -49,6 +49,6 @@ mod testing;
 pub use component::{Limits, share};
 pub use concurrency::ConcurrentRequests;
 pub use lane::LaneLimits;
-pub use quota::{DailyQuota, QuotaSharing};
+pub use quota::{DailyQuota, QuotaSharing, TechnicalLog};
 pub use rate::{RATE_WINDOW, RequestRate};
 pub use settings::{CircuitSettings, LaneSettings, LimitOverride, LimitsSettings, declared_memory};

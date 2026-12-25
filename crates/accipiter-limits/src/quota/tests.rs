@@ -28,11 +28,19 @@ impl OwnerDigests for Digests {
     }
 }
 
+/// A technical log that keeps its warnings in `told`.
+fn log(told: &Arc<Mutex<Vec<String>>>) -> TechnicalLog {
+    let told = Arc::clone(told);
+    Arc::new(move |warning: &str| told.lock().unwrap().push(warning.to_owned()))
+}
+
 /// One replica, its clock and the work place it shares.
 struct Replica {
     limits: Limits,
     sharing: QuotaSharing<Shared>,
     clock: Arc<TestClock>,
+    /// The warnings of the technical log.
+    told: Arc<Mutex<Vec<String>>>,
 }
 
 impl Replica {
@@ -43,13 +51,15 @@ impl Replica {
     fn with(settings: &LimitsSettings, work: &Shared, clock: &Arc<TestClock>, name: &str) -> Self {
         let injected = Arc::clone(clock) as Arc<dyn Clock>;
         let digests = Arc::new(Digests);
-        let quota = DailyQuota::new("America/La_Paz", digests, Arc::clone(&injected));
+        let told = Arc::default();
+        let quota = DailyQuota::new("America/La_Paz", digests, Arc::clone(&injected), log(&told));
         let quota = Arc::new(quota);
         let limits = Limits::new(settings, injected, Arc::new(Reports::default()));
         Self {
             limits: limits.with_quota(Arc::clone(&quota)),
             sharing: QuotaSharing::new(work.clone(), quota, name.to_owned()),
             clock: Arc::clone(clock),
+            told,
         }
     }
 
@@ -103,7 +113,7 @@ fn lim_4_4_an_exhausted_quota_answers_acc_lim_quota_with_the_time_until_the_rese
     assert_eq!(refused.code().text(), "ACC_LIM_QUOTA");
     assert_eq!(refused.retry_after_seconds(), Some(12 * 3_600 - 60));
     assert_eq!(replica.ask(&user("luisa", "screen")), Ok(()));
-    replica.clock.advance(Duration::from_secs(12 * 3_600 - 60));
+    replica.clock.advance(Duration::from_mins(12 * 60 - 1));
     assert_eq!(replica.ask(&ana), Ok(()), "midnight in La Paz");
     assert_eq!(replica.used(&ana), Some(0));
 }
@@ -234,7 +244,12 @@ async fn lim_4_4a_a_replica_that_starts_again_knows_what_was_consumed() {
 fn lim_4_4a_on_a_day_of_23_hours_the_quota_resets_at_the_next_midnight() {
     let start = parse_instant("2026-03-28T23:00:00Z").unwrap();
     let clock: Arc<TestClock> = Arc::new(TestClock::new(start));
-    let quota = DailyQuota::new("Europe/Madrid", Arc::new(Digests), clock.clone());
+    let quota = DailyQuota::new(
+        "Europe/Madrid",
+        Arc::new(Digests),
+        clock.clone(),
+        log(&Arc::default()),
+    );
     let ana = user("ana", "screen");
     let hours = |hours: u64| Duration::from_secs(hours * 3_600);
     quota.add(&ana, hours(1));
@@ -242,7 +257,7 @@ fn lim_4_4a_on_a_day_of_23_hours_the_quota_resets_at_the_next_midnight() {
         retry_after_seconds: 23 * 3_600,
     };
     assert_eq!(quota.admit(&ana, count(60)), Err(refused));
-    clock.advance(hours(23) - Duration::from_millis(1));
+    clock.advance(Duration::from_millis(23 * 3_600_000 - 1));
     assert!(quota.admit(&ana, count(60)).is_err());
     clock.advance(Duration::from_millis(1));
     assert_eq!(quota.admit(&ana, count(60)), Ok(()));
@@ -300,12 +315,16 @@ async fn lim_4_4a_a_malformed_object_is_left_out_and_the_others_count() {
     work.0.put(TODAY, b"[]".to_vec());
     other.sharing.advance().await;
     assert_eq!(other.used(&ana), Some(5), "what was read of it before");
+    let told = other.told.lock().unwrap().clone();
+    let left_out = |key: &str| format!("a count of the daily quota is left out: malformed: {key}");
+    let keys = ["limits/quota/2026-12-25/0.json", TODAY];
+    assert_eq!(told, keys.map(left_out), "each object is told once");
 }
 
 #[tokio::test]
 async fn lim_4_4a_a_day_is_written_after_midnight_and_deleted_two_days_later() {
     let (work, clock) = (Shared::default(), noon());
-    let day = Duration::from_secs(86_400);
+    let day = Duration::from_hours(24);
     let replica = Replica::start(&work, &clock, "a");
     let ana = user("ana", "screen");
     replica.run(&ana, 5);

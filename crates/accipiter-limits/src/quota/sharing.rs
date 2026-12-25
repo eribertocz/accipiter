@@ -62,7 +62,7 @@ impl<W: WorkStore> QuotaSharing<W> {
             };
             match self.write_day(day, &key).await {
                 Ok(()) => self.works(&key),
-                Err(_) => self.fails(&key, "not_written"),
+                Err(_) => self.fails(&key, "not written"),
             }
         }
     }
@@ -100,7 +100,7 @@ impl<W: WorkStore> QuotaSharing<W> {
             return;
         };
         let Ok(entries) = self.work.list(Some(&folder)).await else {
-            return self.fails(&folder, "not_read");
+            return self.fails(&folder, "not read");
         };
         self.works(&folder);
         for key in entries.into_iter().map(|entry| entry.key) {
@@ -122,7 +122,7 @@ impl<W: WorkStore> QuotaSharing<W> {
         let object = match self.work.read(key).await {
             Ok(Some(object)) => object,
             Ok(None) => return,
-            Err(_) => return self.fails(key, "not_read"),
+            Err(_) => return self.fails(key, "not read"),
         };
         let Some(counts) = objects::read(&object.bytes) else {
             return self.fails(key, "malformed");
@@ -135,11 +135,10 @@ impl<W: WorkStore> QuotaSharing<W> {
     /// a replica, never a user.
     fn fails(&self, key: &ObjectKey, reason: &'static str) {
         if held(&self.told).insert(key.clone()) {
-            tracing::warn!(
-                object = key.as_str(),
-                reason,
-                "a count of the daily quota is left out"
-            );
+            self.quota.tell(&format!(
+                "a count of the daily quota is left out: {reason}: {}",
+                key.as_str()
+            ));
         }
     }
 

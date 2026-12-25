@@ -46,7 +46,7 @@ use super::discover::DiscoverSources;
 use super::installation::{DiscoverInputs, discovered};
 use super::issuers::{ClaimTime, record_issuer_changes};
 use super::keys::ReadKeys;
-use super::limits::{CircuitRecords, SharedLimits, limits};
+use super::limits::{CircuitRecords, limits};
 use super::pool::executors;
 use super::publication::{AdoptionSource, adopted_with_cache};
 use super::quota::{ReplicaQuota, start_quota};
@@ -138,12 +138,8 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
     let usage = start_usage(inputs.places, &clock, &audit);
     let discover = DiscoverSources::of(&inputs, &registry, &audit, usage.clone());
     let (compiler, discover) = discovered(&inputs, discover);
-    let time_zone = inputs.startup.business_time_zone.as_str();
-    let (daily, quota) = start_quota(inputs.places, &clock, &audit, &owner_key, time_zone).await;
-    let shared = SharedLimits {
-        replicas: inputs.startup.expected_replicas,
-        quota: daily,
-    };
+    let startup = inputs.startup;
+    let (shared, quota) = start_quota(inputs.places, &clock, &audit, &owner_key, startup).await;
     let (limits, circuits) = limits(&inputs.limits, shared, &clock, Arc::clone(&audit) as _);
     let components = DataComponents {
         regeneration: super::audit::regeneration(&inputs, catalog, &registry, history),

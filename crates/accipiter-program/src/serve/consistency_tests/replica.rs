@@ -15,9 +15,7 @@ use std::time::Duration;
 
 use accipiter_audit::{AuditLog, MasterKey, Sealing};
 use accipiter_contracts::common::Door;
-use accipiter_core::interfaces::{
-    ActiveModels, AuditReader, AuditTrail, CurrentPublication, ReadinessProbe,
-};
+use accipiter_core::interfaces::{ActiveModels, AuditReader, AuditTrail, CurrentPublication};
 use accipiter_core::{Clock, DataComponents, QueryPath, Regeneration, RequestPath, SystemClock};
 use accipiter_identity::{ComparedIssuers, IdentitySettings};
 use accipiter_ports::{ModelVersions, ObjectStore, TestClock};
@@ -37,7 +35,7 @@ use super::super::data::{
 };
 use super::super::discover::DiscoverSources;
 use super::super::installation::{DiscoverInputs, discovered};
-use super::super::limits::{SharedLimits, limits};
+use super::super::limits::limits;
 use super::super::pool::{executors, time_zones};
 use super::super::publication::{Adopter, AdoptionServices, AdoptionSource, Catalog, open_catalog};
 use super::super::quota::start_quota;
@@ -177,8 +175,7 @@ impl Adoption {
         let time_zones = time_zones(&inputs, clock).await;
         let executors = executors(&inputs, clock).unwrap();
         let audit = Arc::clone(&self.audit);
-        let probe = Arc::clone(&audit) as Arc<dyn ReadinessProbe>;
-        let readiness = readiness(probe, durable, executors.ready);
+        let readiness = readiness(Arc::clone(&audit) as _, durable, executors.ready);
         let sources = SessionSources {
             places: inputs.places,
             secrets: inputs.secrets,
@@ -195,12 +192,7 @@ impl Adoption {
         let usage = start_usage(inputs.places, clock, &self.audit);
         let discover = DiscoverSources::of(&inputs, &self.registry, &self.audit, usage.clone());
         let (compiler, discover) = discovered(&inputs, discover);
-        let zone = &startup.business_time_zone;
-        let (quota, _) = start_quota(inputs.places, clock, &self.audit, &owner_key, zone).await;
-        let shared = SharedLimits {
-            replicas: startup.expected_replicas,
-            quota,
-        };
+        let (shared, _) = start_quota(inputs.places, clock, &self.audit, &owner_key, startup).await;
         let components = DataComponents {
             clock: Arc::clone(clock),
             limits: limits(&settings, shared, clock, Arc::clone(&self.audit) as _).0,

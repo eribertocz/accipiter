@@ -21,6 +21,9 @@ use day::BusinessDays;
 use ledger::Ledger;
 pub use sharing::QuotaSharing;
 
+/// Where a warning goes that whoever operates has to read (OPS-5.3). It never names a user.
+pub type TechnicalLog = Arc<dyn Fn(&str) + Send + Sync>;
+
 /// The seconds of execution of each user and lane today, in every replica: those of this one at
 /// once, and those of the others as last read (LIM-4.4a).
 pub struct DailyQuota {
@@ -28,18 +31,25 @@ pub struct DailyQuota {
     clock: Arc<dyn Clock>,
     digests: Arc<dyn OwnerDigests>,
     ledger: Mutex<Ledger>,
+    log: TechnicalLog,
 }
 
 impl DailyQuota {
     /// The quotas of the days of `time_zone`, the business time zone, told by `clock` (ENG-4.2).
-    /// `digests` stands for each user.
+    /// `digests` stands for each user, and `log` takes the warnings.
     #[must_use]
-    pub fn new(time_zone: &str, digests: Arc<dyn OwnerDigests>, clock: Arc<dyn Clock>) -> Self {
+    pub fn new(
+        time_zone: &str,
+        digests: Arc<dyn OwnerDigests>,
+        clock: Arc<dyn Clock>,
+        log: TechnicalLog,
+    ) -> Self {
         Self {
-            days: BusinessDays::of(time_zone),
+            days: BusinessDays::of(time_zone, &log),
             clock,
             digests,
             ledger: Mutex::default(),
+            log,
         }
     }
 
@@ -74,6 +84,11 @@ impl DailyQuota {
         let today = self.today();
         self.ledger()
             .add(today, user.lane().as_str(), digest, spent);
+    }
+
+    /// Tells the technical log `warning`.
+    pub(crate) fn tell(&self, warning: &str) {
+        (self.log)(warning);
     }
 
     fn digest(&self, user: &LimitedUser) -> String {

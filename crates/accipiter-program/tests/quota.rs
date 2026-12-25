@@ -15,10 +15,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use accipiter_core::interfaces::{IssuerId, Subject};
 use accipiter_executor_duckdb::{ExtensionRoot, PoolExecutor, WorkerPool};
 use accipiter_limits::{DailyQuota, Limits, QuotaSharing};
-use accipiter_ports::{Clock as _, Lane, SystemClock, UtcDay, UtcTimestamp};
+use accipiter_ports::{Clock as _, IssuerId, Lane, Subject, SystemClock, UtcDay, UtcTimestamp};
 use accipiter_storage::OwnerDigestKey;
 use accipiter_storage::places::WorkPlace;
 use common::installation::Installation;
@@ -83,7 +82,12 @@ fn written_by(replica: &str, work: &Path) -> Vec<String> {
 fn replica(test: &str, seconds: u64) -> Option<(Replica, QuotaSharing<&'static WorkPlace>)> {
     let clock = Arc::new(SystemClock::new());
     let digests = Arc::new(OwnerDigestKey::new(&OWNER_KEY));
-    let quota = DailyQuota::new("America/La_Paz", digests, clock.clone());
+    let quota = DailyQuota::new(
+        "America/La_Paz",
+        digests,
+        clock.clone(),
+        Arc::new(|_: &str| {}),
+    );
     let quota = Arc::new(quota);
     let mut settings = settings(&["screen"], Duration::from_secs(60));
     settings.lanes[0].1.daily_quota_seconds = NonZeroU64::new(seconds);

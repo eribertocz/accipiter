@@ -90,6 +90,38 @@ fn lim_3_1_a_request_a_limit_refused_was_neither_compiled_nor_executed() {
 }
 
 #[test]
+fn lim_4_4a_the_time_of_a_worker_process_begins_once_for_each_execution_and_never_for_a_hit() {
+    let harness = queueing();
+    let begun = || harness.limits.turns.begun.load(Ordering::SeqCst);
+    let stream = waiting(&harness, 0);
+    assert_eq!(
+        begun(),
+        0,
+        "the wait in the queue is not the time of a worker"
+    );
+    harness.limits.turns.give();
+    assert_eq!(ends_with(&harness, stream), None);
+    assert_eq!(begun(), 1);
+    harness.run(&query_body("")).1.unwrap();
+    assert_eq!((harness.executor.executions(), begun()), (1, 1));
+}
+
+#[test]
+fn lim_4_4_a_user_over_the_daily_quota_is_refused_before_anything_is_compiled() {
+    let harness = Harness::versioned();
+    let refusal = LimitRejection::Quota {
+        retry_after_seconds: 3_600,
+    };
+    *harness.limits.quota_refusal.lock().unwrap() = Some(refusal);
+    let error = harness.run(&query_body("")).1.unwrap_err();
+    assert_eq!(error.code.as_str(), "ACC_LIM_QUOTA");
+    assert_eq!(error.retry_after_seconds, Some(3_600));
+    assert_eq!(harness.compiler.seen.lock().unwrap().len(), 0);
+    let released = harness.limits.released.load(Ordering::SeqCst);
+    assert_eq!(released, 1, "its slot is free again");
+}
+
+#[test]
 fn lim_5_1_and_9_2_a_refused_turn_ends_the_request_with_its_code_and_when_to_retry() {
     let refusals = [
         LimitRejection::QueueFull {

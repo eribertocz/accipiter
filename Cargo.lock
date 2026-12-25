@@ -152,7 +152,6 @@ dependencies = [
  "jiff",
  "serde_json",
  "tokio",
- "tracing",
 ]
 
 [[package]]

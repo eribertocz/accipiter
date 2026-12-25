@@ -6,6 +6,8 @@ use jiff::civil::{Date, Time};
 use jiff::tz::{Offset, TimeZone, TimeZoneDatabase};
 use jiff::{Error, Timestamp};
 
+use super::TechnicalLog;
+
 const NANOSECONDS_PER_SECOND: i128 = 1_000_000_000;
 
 /// The calendar of a time zone, from the time zones this program carries and never those of the
@@ -14,14 +16,11 @@ pub struct BusinessDays(TimeZone);
 
 impl BusinessDays {
     /// The days of `time_zone`, an IANA name. A name that the program does not know has the days
-    /// of UTC, and the technical log says so.
-    pub fn of(time_zone: &str) -> Self {
+    /// of UTC, and `log` is told so.
+    pub fn of(time_zone: &str, log: &TechnicalLog) -> Self {
         let zone = TimeZoneDatabase::bundled().get(time_zone);
         Self(zone.unwrap_or_else(|_| {
-            tracing::warn!(
-                reason = "unknown_time_zone",
-                "the daily quota counts the days of UTC"
-            );
+            log("the daily quota counts the days of UTC: unknown time zone");
             TimeZone::UTC
         }))
     }
@@ -73,7 +72,8 @@ mod tests {
     use super::*;
 
     fn at(zone: &str, instant: &str) -> (String, u64) {
-        let days = BusinessDays::of(zone);
+        let log: TechnicalLog = std::sync::Arc::new(|_: &str| {});
+        let days = BusinessDays::of(zone, &log);
         let now = parse_instant(instant).unwrap();
         (days.day_of(now).text(), days.seconds_left(now))
     }

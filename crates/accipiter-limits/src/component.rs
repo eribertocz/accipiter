@@ -173,13 +173,13 @@ impl RequestLimits for Limits {
     fn standing(&self, user: &LimitedUser) -> UserStanding {
         let lane = self.lane(user);
         let requests = lane.rate.count(user, self.clock.now_monotonic());
-        let used = |(quota, _): (&Arc<DailyQuota>, _)| quota.used(user).as_secs();
+        let seconds = |(quota, _): (&Arc<DailyQuota>, _)| quota.used(user).as_secs();
         UserStanding {
             limits: self.user_limits(user),
             consumption: Consumption {
                 requests_last_minute: requests.saturating_sub(1),
                 concurrent_requests: lane.concurrent.count(user).saturating_sub(1),
-                quota_seconds_used: self.quota_of(user).map(used),
+                quota_seconds_used: self.quota_of(user).map(seconds),
             },
         }
     }

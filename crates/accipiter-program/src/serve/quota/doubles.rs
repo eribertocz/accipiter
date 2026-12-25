@@ -46,7 +46,12 @@ impl Counting {
             lane.daily_quota_seconds = NonZeroU64::new(3_600);
         }
         let digests = Arc::new(OwnerDigestKey::new(&[0x4f; 32]));
-        let quota = Arc::new(DailyQuota::new("UTC", digests, Arc::clone(clock) as _));
+        let quota = Arc::new(DailyQuota::new(
+            "UTC",
+            digests,
+            Arc::clone(clock) as _,
+            Arc::new(|_: &str| {}),
+        ));
         let limits = Limits::new(&settings, Arc::clone(clock) as _, Arc::new(LimitsMetrics));
         Self {
             limits: limits.with_quota(Arc::clone(&quota)),
