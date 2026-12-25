@@ -190,6 +190,15 @@ fn lim_5_2_and_8_2_a_store_of_statuses_that_does_not_answer_holds_back_no_wait()
 }
 
 #[test]
+fn lim_9_1a_a_plan_without_versions_also_asks_for_its_own_source() {
+    let harness = Harness::new();
+    *harness.compiler.tables_read.lock().unwrap() = Some(BTreeSet::new());
+    harness.run(&query_body("")).1.unwrap();
+    let asked = harness.limits.turns.asked.lock().unwrap().clone();
+    assert_eq!(asked, [BTreeSet::from(["warehouse".to_owned()])]);
+}
+
+#[test]
 fn lim_9_2_a_circuit_breaker_that_opens_ends_a_request_that_waits() {
     let harness = queueing();
     let stream = waiting(&harness, 0);

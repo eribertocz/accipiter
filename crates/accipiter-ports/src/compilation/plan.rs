@@ -89,12 +89,16 @@ pub struct PlanFacts {
 
 impl PlanFacts {
     /// The data sources the plan reads, each named as its limits and its circuit breaker name it
-    /// (LIM-9.1a).
+    /// (LIM-9.1a). A plan of unknown `versions` lists no relation it scans without columns
+    /// (EXD-4.1a), so its own data source is always one of them.
     #[must_use]
-    pub fn data_sources(&self) -> BTreeSet<String> {
+    pub fn data_sources(&self, versions: &PlanVersions) -> BTreeSet<String> {
+        let own = matches!(versions, PlanVersions::Unknown).then_some(self.data_source.as_str());
         self.tables_read
             .iter()
-            .map(|relation| PublishedTable::data_source_of(relation, &self.data_source).to_owned())
+            .map(|relation| PublishedTable::data_source_of(relation, &self.data_source))
+            .chain(own)
+            .map(str::to_owned)
             .collect()
     }
 }

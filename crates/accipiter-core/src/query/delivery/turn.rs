@@ -35,7 +35,7 @@ impl Obtaining<'_, '_> {
         // The wait in the queue belongs to stage 7 (LIM-3.2).
         let _stage = timed(self.run.components, started, Stage::Execute);
         let user = LimitedUser::of(&started.identity);
-        let sources = started.plan.facts.data_sources();
+        let sources = started.plan.facts.data_sources(&started.versions);
         let asked = self.run.components.limits.ask_turn(&user, &sources);
         drop(alone);
         match asked.map_err(Failure::Limit)? {
