@@ -66,6 +66,12 @@ class OpenFindingsTests(unittest.TestCase):
         self.check_schedule("load", "23 4 * * 6")
         self.assertIn("\n  workflow_dispatch:\n", (WORKFLOWS / "load.yml").read_text("utf-8"))
 
+    def tst_2_10a_the_report_is_kept_also_when_the_load_test_fails(self):
+        text = (WORKFLOWS / "load.yml").read_text("utf-8")
+        step = text.split("- name: Upload the report\n", 1)[1].split("- name:", 1)[0]
+        self.assertIn("if: always()\n", step)
+        self.assertIn("path: target/load/report.json\n", step)
+
     def cin_2_3_the_injected_failures_run_every_night(self):
         self.check_schedule("chaos", "7 6 * * *")
 

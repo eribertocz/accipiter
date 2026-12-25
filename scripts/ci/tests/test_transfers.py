@@ -76,7 +76,7 @@ class ArtifactTests(unittest.TestCase):
         """Both waits and the three tries, with the same action and the same inputs."""
         found = list(transfers())
         self.assertEqual({name.split()[0] for name, _ in found},
-                         {"ci.yml", "delivery.yml", "release.yml"})
+                         {"ci.yml", "delivery.yml", "load.yml", "release.yml"})
         for name, tries in found:
             self.assertEqual([bool(WAIT.match(step.get("run", ""))) for step in tries],
                              [False, True, False, True, False], name)

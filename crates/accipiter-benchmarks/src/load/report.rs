@@ -89,7 +89,7 @@ impl Report {
         }
     }
 
-    /// The report as JSON, for the log of the run and for its issues.
+    /// The report as JSON, for the artifact of the run, its log and its issues.
     #[must_use]
     pub fn json(&self) -> Value {
         let times = self.times.iter().map(|times| {
