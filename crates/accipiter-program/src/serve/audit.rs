@@ -67,8 +67,9 @@ pub(super) async fn publish_key(places: &'static Places, key: &SealKey) {
 
 /// Starts the expiry of the audit log of the replica whose chain is `chain_id` and whose log is
 /// `trail`, keeping records `retention_days` (AUD-9.7), which verifies them against the seals place
-/// before it deletes them (AUD-9.9a) and signs its summaries with `key` (AUD-9.3a). Without `[storage.durable_expiry]` on
-/// object storage no expiry runs and the alarm `audit_expiry_failed` is raised (AUD-9.9).
+/// before it deletes them (AUD-9.9a) and signs its summaries with `key` (AUD-9.3a). Without
+/// `[storage.durable_expiry]` on object storage no expiry runs and the alarm `audit_expiry_failed`
+/// is raised (AUD-9.9).
 pub(super) fn start_expiry(
     places: &'static Places,
     key: SealKey,

@@ -595,17 +595,18 @@ scope of the claim that `scope_claim` names, also those that were not asked for 
 start with 0.7. The rest of `[cache]` can stay: 0.7 does not read it. Keep the objects
 under `cache-marks/` of the durable place: 0.8.0 needs them when you come back to it.
 
-**From 0.8.0 to 0.9.0, an audit log that expired in part answers `summary_signature`.** 0.9.0 signs the
-summary that takes the place of the records it removes (AUD-9.3a); the summaries of earlier versions have
-no signature, and what they say cannot be proved afterwards. If `audit-summaries/` of the durable place
-holds any object when you upgrade, `accipiter audit verify`, `accipiter backup verify` and the
-verification through the API answer `ACC_AUD_INTEGRITY_BROKEN: summary_signature <chain_id> <last_seq>`
-from then on, and find nothing after it. 0.9.0 does not remove more records of such a chain either:
-at each check it raises the alarm `audit_integrity_broken`, the day keeps its period key, and after 24
-hours the alarm `audit_expiry_failed` is raised (AUD-9.9a). So, before you upgrade, run
-`accipiter audit verify` of 0.8.0 over the whole log and keep its answer. A replica of 0.8 that is still
-running also writes summaries without a signature when a day expires, which happens after 00:00 UTC:
-upgrade every replica within the same UTC day. Where nothing has expired yet, nothing changes.
+**From 0.8.0 to 0.9.0, an audit log that expired in part answers `summary_signature`.** 0.9.0 signs
+the summary that takes the place of the records it removes (AUD-9.3a); the summaries of earlier
+versions have no signature, and what they say cannot be proved afterwards. If `audit-summaries/` of
+the durable place holds any object when you upgrade, `accipiter audit verify`,
+`accipiter backup verify` and the verification through the API answer
+`ACC_AUD_INTEGRITY_BROKEN: summary_signature <chain_id> <last_seq>` from then on, and find nothing
+after it. 0.9.0 does not remove more records of such a chain either: at each check it raises the
+alarm `audit_integrity_broken`, the day keeps its period key, and after 24 hours the alarm
+`audit_expiry_failed` is raised (AUD-9.9a). So, before you upgrade, run `accipiter audit verify` of
+0.8.0 over the whole log and keep its answer. A replica of 0.8 that is still running also writes
+summaries without a signature when a day expires, which happens after 00:00 UTC: upgrade every
+replica within the same UTC day. Where nothing has expired yet, nothing changes.
 
 Go one minor version at a time, in both directions: from 0.6, upgrade to 0.7.0 first, with the guide
 of that version. **Do not run 0.5 or earlier over the same places once 0.7.0 or later has run.** The

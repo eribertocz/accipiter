@@ -1,5 +1,6 @@
-//! The key that signs seals and the summaries of the expiry, used for nothing else (AUD-7.2): an Ed25519 key, read from the
-//! secret `audit.seal_signing_key` as the receipt key is read (OPS-4.1a).
+//! The key that signs seals and the summaries of the expiry, used for nothing else (AUD-7.2): an
+//! Ed25519 key, read from the secret `audit.seal_signing_key` as the receipt key is read
+//! (OPS-4.1a).
 
 use std::fmt;
 use std::sync::Arc;

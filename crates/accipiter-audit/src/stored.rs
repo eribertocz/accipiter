@@ -1,5 +1,5 @@
-//! The chains the durable place holds, read whole, group by group (AUD-6.5). Nothing is checked here: an object
-//! that does not read as records is kept as such, for verification to report.
+//! The chains the durable place holds, read whole, group by group (AUD-6.5). Nothing is checked
+//! here: an object that does not read as records is kept as such, for verification to report.
 
 use std::collections::BTreeMap;
 
