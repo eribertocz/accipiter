@@ -106,6 +106,7 @@ mod server;
 mod sessions;
 mod settings;
 mod tls;
+mod watched;
 
 #[cfg(test)]
 #[path = "../build/yaml.rs"]

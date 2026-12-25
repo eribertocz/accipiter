@@ -19,13 +19,14 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
 
-use crate::activity::{Activity, First, HANDSHAKE_LIMIT, Watched, first_of};
+use crate::activity::{Activity, First, HANDSHAKE_LIMIT, first_of};
 use crate::connections::{Listener, MAXIMUM_CONNECTIONS, Phase, Phases, serve_connections};
 use crate::handler::{Connection, Shared, handle};
 use crate::linger::Lingering;
 use crate::route::Version;
 use crate::settings::{ApiDoorSettings, DoorSwitch, Transport};
 use crate::tls::{TlsError, acceptor};
+use crate::watched::Watched;
 
 /// The door cannot start.
 #[derive(Debug)]
