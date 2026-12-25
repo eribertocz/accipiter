@@ -123,7 +123,7 @@ fn only_request(replica: &Replica) -> String {
 
 // Covers: behavior/limits/lanes-and-fairness.md#5
 #[test]
-fn lim_2_7_with_every_lane_full_the_operator_sees_the_status_and_cancels() {
+fn adm_1_3_lim_2_7_with_every_lane_full_the_operator_sees_the_status_and_cancels() {
     let settings = settings(&["screen"], LONG_WAIT);
     let Some((replica, watch)) = replica("status-cancel", &settings) else {
         return;

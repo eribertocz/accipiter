@@ -96,7 +96,7 @@ fn api_6_1_the_status_is_written_at_each_stage_and_at_most_every_second() {
 
 // Covers: behavior/limits/lanes-and-fairness.md#14
 #[test]
-fn api_6_1_someone_else_and_an_unknown_request_answer_the_same_not_found() {
+fn lim_11_3_api_6_1_someone_else_and_an_unknown_request_answer_the_same_not_found() {
     let harness = Harness::new();
     let (received, _) = harness.run(&query_body(""));
     let reading = harness.receive().request_id;
@@ -170,7 +170,7 @@ fn api_6_2_two_replicas_read_and_cancel_from_the_one_that_does_not_run_it() {
 }
 
 #[test]
-fn api_6_2_an_operator_cancels_any_request_and_is_recorded() {
+fn lim_8_1_api_6_2_an_operator_cancels_any_request_and_is_recorded() {
     let harness = Harness::new();
     harness.executor.set(Behavior::UntilCancelled);
     let received = harness.receive();
