@@ -28,7 +28,7 @@ import workspace
 
 # The version the coexistence test runs beside the branch, and its tag: the last release before the
 # version in progress (ADM-8.3). A new minor version changes it, together with the pinned sums.
-PREVIOUS_VERSION = "0.7.0"
+PREVIOUS_VERSION = "0.8.0"
 PREVIOUS_TAG = f"v{PREVIOUS_VERSION}"
 # This repository's releases; the release assets are public.
 RELEASES = "https://github.com/eribertocz/accipiter/releases/download"
@@ -36,16 +36,16 @@ TIMEOUT_SECONDS = 120
 # The programs of an archive, without the suffix they have on Windows.
 PROGRAMS = ("accipiter", "accipiter-worker")
 # The archive of each platform of TEC-1.5: the suffix of its name and its SHA-256, as
-# `accipiter-0.7.0-sha256sums.txt` of the release lists it.
+# `accipiter-0.8.0-sha256sums.txt` of the release lists it.
 ARCHIVES = {
     "linux-x86-64": (
-        ".tar.gz", "e094cf476703f88912cf73498bf91e415212f139fcaf044aa21ff2b917b54783"),
+        ".tar.gz", "9dce8e13b2fc25add7eb64c86a5d41dc1f8d047293aea52653d6fabb6401911d"),
     "macos-x86-64": (
-        ".tar.gz", "99de725c8905c7ef13f456aebded4381023fe8a7e24645382f4e790c100bce4c"),
+        ".tar.gz", "c5c93b09ec6393a834364b1c323a5fb6abcf7ac88003c51b4512427d293dc8b2"),
     "macos-arm64": (
-        ".tar.gz", "c8544e765781f4152166d8ba64582994e1e16701af603923117aa9518b2f4131"),
+        ".tar.gz", "8c527be43ec23a85c4769c7dbeb7feebc9640364612a2102c30a0b671b3cec5e"),
     "windows-x86-64": (
-        ".zip", "29ba4cf91e67df65712440dd290478e7275874f3e01ac3bcc46462f79d98901b"),
+        ".zip", "fb4be066d73eada3e538dc2068361d4043ad6d98847a2fd7b413a9aaf25ea537"),
 }
 HOSTS = {
     ("Linux", "x86_64"): "linux-x86-64",

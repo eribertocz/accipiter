@@ -13,7 +13,7 @@ const PREVIOUS_RELEASE: &str = "ACCIPITER_TEST_PREVIOUS_RELEASE";
 const MERGUS_COMMIT: &str = "9989f3944adb52786f3e6400269cd0a18324c770";
 
 /// The Menura commit of TEC-3.
-const MENURA_COMMIT: &str = "04a916933bbbce2856a49359893b8e0d786353f8";
+const MENURA_COMMIT: &str = "1f5b3a1a2206236c17aa5cbde71cf989d674043c";
 
 /// The Menura conformance model whose catalog documents, model and data the test uses.
 const MODEL: &str = "cat-state-valid-001";
@@ -73,7 +73,7 @@ impl Inputs {
 fn previous_release() -> Option<PathBuf> {
     let Some(directory) = std::env::var_os(PREVIOUS_RELEASE) else {
         return absent(&format!(
-            "{PREVIOUS_RELEASE} is not set: scripts/ci/fetch_previous_release.py fetches v0.7.0"
+            "{PREVIOUS_RELEASE} is not set: scripts/ci/fetch_previous_release.py fetches v0.8.0"
         ));
     };
     let directory = PathBuf::from(directory);

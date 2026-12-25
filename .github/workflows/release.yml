@@ -19,6 +19,10 @@
 #    anything published: it attaches every file to the release and pushes the image. If any job
 #    fails, no release is created and nothing is attached or pushed (CIN-4.4).
 #
+# A cut of the network does not stop a release: every upload and download of an artifact is tried up
+# to three times, with a pause, and the third failure stops the job (CIN-4.3a). `continue-on-error`
+# is only for the first two tries of such a transfer, never for a step that checks (CIN-3.3).
+#
 # `delivery.yml` makes and checks the same files with the same scripts on a pull request.
 #
 # Actions are pinned by full commit hash (CIN-1.3). The workflow has no permission by default and
@@ -174,11 +178,30 @@ jobs:
       - name: Build
         run: python scripts/release/build.py "${{ matrix.platform }}" "release-build/${{ matrix.platform }}"
       - name: Upload the programs
+        id: upload-programs
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
+        with: &upload-programs
           name: build-${{ matrix.platform }}
           path: release-build/
           if-no-files-found: error
+          overwrite: true
+      - name: Wait before the second try
+        if: steps.upload-programs.outcome == 'failure'
+        run: sleep 10
+      - name: Upload the programs, second try
+        id: upload-programs-again
+        if: steps.upload-programs.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: *upload-programs
+      - name: Wait before the third try
+        if: steps.upload-programs-again.outcome == 'failure'
+        run: sleep 30
+      - name: Upload the programs, third try
+        if: steps.upload-programs-again.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: *upload-programs
 
   traceability:
     name: traceability
@@ -197,11 +220,30 @@ jobs:
       - name: Write the traceability table
         run: just traceability
       - name: Upload the traceability table
+        id: upload-traceability-table
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
+        with: &upload-traceability-table
           name: traceability
           path: target/traceability.md
           if-no-files-found: error
+          overwrite: true
+      - name: Wait before the second try
+        if: steps.upload-traceability-table.outcome == 'failure'
+        run: sleep 10
+      - name: Upload the traceability table, second try
+        id: upload-traceability-table-again
+        if: steps.upload-traceability-table.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: *upload-traceability-table
+      - name: Wait before the third try
+        if: steps.upload-traceability-table-again.outcome == 'failure'
+        run: sleep 30
+      - name: Upload the traceability table, third try
+        if: steps.upload-traceability-table-again.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: *upload-traceability-table
 
   # The compatibility matrix exists from 0.3.0 (CIN-5.1). Before 0.3.0 this job only checks out
   # and succeeds, and no matrix is attached. From 0.3.0 it builds the matrix from the artifact
@@ -221,23 +263,60 @@ jobs:
         with:
           persist-credentials: false
       - name: Download the CI results
+        id: download-ci-results
         if: needs.verify.outputs.matrix == 'true'
+        continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
+        with: &download-ci-results
           name: compatibility-results
           path: target
+      - name: Wait before the second try
+        if: steps.download-ci-results.outcome == 'failure'
+        run: sleep 10
+      - name: Download the CI results, second try
+        id: download-ci-results-again
+        if: steps.download-ci-results.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: *download-ci-results
+      - name: Wait before the third try
+        if: steps.download-ci-results-again.outcome == 'failure'
+        run: sleep 30
+      - name: Download the CI results, third try
+        if: steps.download-ci-results-again.outcome == 'failure'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: *download-ci-results
       - name: Build the compatibility matrix
         if: needs.verify.outputs.matrix == 'true'
         run: >-
           python3 scripts/ci/build_compatibility_matrix.py
           --results target/compatibility-results.json --output target/compatibility-matrix
       - name: Upload the compatibility matrix
+        id: upload-compatibility-matrix
         if: needs.verify.outputs.matrix == 'true'
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
+        with: &upload-compatibility-matrix
           name: compatibility-matrix
           path: target/compatibility-matrix/
           if-no-files-found: error
+          overwrite: true
+      - name: Wait before the second try
+        if: steps.upload-compatibility-matrix.outcome == 'failure'
+        run: sleep 10
+      - name: Upload the compatibility matrix, second try
+        id: upload-compatibility-matrix-again
+        if: steps.upload-compatibility-matrix.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: *upload-compatibility-matrix
+      - name: Wait before the third try
+        if: steps.upload-compatibility-matrix-again.outcome == 'failure'
+        run: sleep 30
+      - name: Upload the compatibility matrix, third try
+        if: steps.upload-compatibility-matrix-again.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: *upload-compatibility-matrix
 
   assemble:
     name: assemble
@@ -262,22 +341,76 @@ jobs:
       - name: Install cargo-cyclonedx and just
         run: cargo install --locked "cargo-cyclonedx@${CARGO_CYCLONEDX_VERSION}" "just@${JUST_VERSION}"
       - name: Download the programs
+        id: download-programs
+        continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
+        with: &download-programs
           pattern: build-*
           path: target/builds
           merge-multiple: true
-      - name: Download the traceability table
+      - name: Wait before the second try
+        if: steps.download-programs.outcome == 'failure'
+        run: sleep 10
+      - name: Download the programs, second try
+        id: download-programs-again
+        if: steps.download-programs.outcome == 'failure'
+        continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
+        with: *download-programs
+      - name: Wait before the third try
+        if: steps.download-programs-again.outcome == 'failure'
+        run: sleep 30
+      - name: Download the programs, third try
+        if: steps.download-programs-again.outcome == 'failure'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: *download-programs
+      - name: Download the traceability table
+        id: download-traceability-table
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: &download-traceability-table
           name: traceability
           path: target/attached
-      - name: Download the compatibility matrix
-        if: needs.verify.outputs.matrix == 'true'
+      - name: Wait before the second try
+        if: steps.download-traceability-table.outcome == 'failure'
+        run: sleep 10
+      - name: Download the traceability table, second try
+        id: download-traceability-table-again
+        if: steps.download-traceability-table.outcome == 'failure'
+        continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
+        with: *download-traceability-table
+      - name: Wait before the third try
+        if: steps.download-traceability-table-again.outcome == 'failure'
+        run: sleep 30
+      - name: Download the traceability table, third try
+        if: steps.download-traceability-table-again.outcome == 'failure'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: *download-traceability-table
+      - name: Download the compatibility matrix
+        id: download-compatibility-matrix
+        if: needs.verify.outputs.matrix == 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: &download-compatibility-matrix
           name: compatibility-matrix
           path: target/attached
+      - name: Wait before the second try
+        if: steps.download-compatibility-matrix.outcome == 'failure'
+        run: sleep 10
+      - name: Download the compatibility matrix, second try
+        id: download-compatibility-matrix-again
+        if: steps.download-compatibility-matrix.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: *download-compatibility-matrix
+      - name: Wait before the third try
+        if: steps.download-compatibility-matrix-again.outcome == 'failure'
+        run: sleep 30
+      - name: Download the compatibility matrix, third try
+        if: steps.download-compatibility-matrix-again.outcome == 'failure'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: *download-compatibility-matrix
       - name: Assemble the files
         run: >-
           python scripts/release/assemble.py --builds target/builds --attached target/attached
@@ -285,11 +418,30 @@ jobs:
       - name: Start the Linux programs and the image
         run: python scripts/release/start_check.py --files target/release-files
       - name: Upload the files
+        id: upload-files
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
+        with: &upload-files
           name: release-files
           path: target/release-files/
           if-no-files-found: error
+          overwrite: true
+      - name: Wait before the second try
+        if: steps.upload-files.outcome == 'failure'
+        run: sleep 10
+      - name: Upload the files, second try
+        id: upload-files-again
+        if: steps.upload-files.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: *upload-files
+      - name: Wait before the third try
+        if: steps.upload-files-again.outcome == 'failure'
+        run: sleep 30
+      - name: Upload the files, third try
+        if: steps.upload-files-again.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: *upload-files
 
   sign:
     name: sign (${{ matrix.file }})
@@ -305,10 +457,28 @@ jobs:
         file: ${{ fromJSON(needs.verify.outputs.signed) }}
     steps:
       - name: Download the files
+        id: download-files
+        continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
+        with: &download-files
           name: release-files
           path: release-files
+      - name: Wait before the second try
+        if: steps.download-files.outcome == 'failure'
+        run: sleep 10
+      - name: Download the files, second try
+        id: download-files-again
+        if: steps.download-files.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: *download-files
+      - name: Wait before the third try
+        if: steps.download-files-again.outcome == 'failure'
+        run: sleep 30
+      - name: Download the files, third try
+        if: steps.download-files-again.outcome == 'failure'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: *download-files
       - name: Attest the provenance of the file
         id: attest
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -322,11 +492,30 @@ jobs:
           mkdir bundle
           cp "$BUNDLE" "bundle/${FILE}.sigstore.json"
       - name: Upload the bundle
+        id: upload-bundle
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
+        with: &upload-bundle
           name: bundle-${{ matrix.file }}
           path: bundle/
           if-no-files-found: error
+          overwrite: true
+      - name: Wait before the second try
+        if: steps.upload-bundle.outcome == 'failure'
+        run: sleep 10
+      - name: Upload the bundle, second try
+        id: upload-bundle-again
+        if: steps.upload-bundle.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: *upload-bundle
+      - name: Wait before the third try
+        if: steps.upload-bundle-again.outcome == 'failure'
+        run: sleep 30
+      - name: Upload the bundle, third try
+        if: steps.upload-bundle-again.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: *upload-bundle
 
   check:
     name: check
@@ -341,16 +530,52 @@ jobs:
         with:
           persist-credentials: false
       - name: Download the files
+        id: download-files-2
+        continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
+        with: &download-files-2
           name: release-files
           path: release-files
-      - name: Download the bundles
+      - name: Wait before the second try
+        if: steps.download-files-2.outcome == 'failure'
+        run: sleep 10
+      - name: Download the files, second try
+        id: download-files-2-again
+        if: steps.download-files-2.outcome == 'failure'
+        continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
+        with: *download-files-2
+      - name: Wait before the third try
+        if: steps.download-files-2-again.outcome == 'failure'
+        run: sleep 30
+      - name: Download the files, third try
+        if: steps.download-files-2-again.outcome == 'failure'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: *download-files-2
+      - name: Download the bundles
+        id: download-bundles
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: &download-bundles
           pattern: bundle-*
           path: release-files
           merge-multiple: true
+      - name: Wait before the second try
+        if: steps.download-bundles.outcome == 'failure'
+        run: sleep 10
+      - name: Download the bundles, second try
+        id: download-bundles-again
+        if: steps.download-bundles.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: *download-bundles
+      - name: Wait before the third try
+        if: steps.download-bundles-again.outcome == 'failure'
+        run: sleep 30
+      - name: Download the bundles, third try
+        if: steps.download-bundles-again.outcome == 'failure'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: *download-bundles
       - name: Run ornis-delivery on the signed files
         run: >-
           python3 scripts/release/delivery_check.py --files release-files
@@ -380,16 +605,52 @@ jobs:
         with:
           persist-credentials: false
       - name: Download the files
+        id: download-files-3
+        continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
+        with: &download-files-3
           name: release-files
           path: release-files
-      - name: Download the bundles
+      - name: Wait before the second try
+        if: steps.download-files-3.outcome == 'failure'
+        run: sleep 10
+      - name: Download the files, second try
+        id: download-files-3-again
+        if: steps.download-files-3.outcome == 'failure'
+        continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
+        with: *download-files-3
+      - name: Wait before the third try
+        if: steps.download-files-3-again.outcome == 'failure'
+        run: sleep 30
+      - name: Download the files, third try
+        if: steps.download-files-3-again.outcome == 'failure'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: *download-files-3
+      - name: Download the bundles
+        id: download-bundles-2
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: &download-bundles-2
           pattern: bundle-*
           path: release-files
           merge-multiple: true
+      - name: Wait before the second try
+        if: steps.download-bundles-2.outcome == 'failure'
+        run: sleep 10
+      - name: Download the bundles, second try
+        id: download-bundles-2-again
+        if: steps.download-bundles-2.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: *download-bundles-2
+      - name: Wait before the third try
+        if: steps.download-bundles-2-again.outcome == 'failure'
+        run: sleep 30
+      - name: Download the bundles, third try
+        if: steps.download-bundles-2-again.outcome == 'failure'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: *download-bundles-2
       - name: Sign in to the registry
         env:
           TOKEN: ${{ github.token }}
