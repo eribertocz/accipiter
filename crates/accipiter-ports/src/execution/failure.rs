@@ -34,6 +34,13 @@ impl fmt::Debug for EngineDetail {
 pub enum ExecutionFailure {
     /// A failure with a code of Accipiter, such as `ACC_EXD_SOURCE_UNAVAILABLE`.
     Accipiter(ErrorCode),
+    /// `ACC_EXD_SOURCE_UNAVAILABLE` of the source `source`, for its circuit breaker alone: no
+    /// answer names it (LIM-9.1a).
+    SourceUnavailable {
+        /// The name [`PublishedTable::data_source_of`](crate::PublishedTable::data_source_of)
+        /// gives it.
+        source: String,
+    },
     /// A failure with the original message of the data store: `code`, with `detail` only for
     /// the technical log (ERR-1.6).
     Engine {

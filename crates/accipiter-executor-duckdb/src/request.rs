@@ -7,11 +7,11 @@ use arrow::array::RecordBatch;
 use arrow::datatypes::SchemaRef;
 
 use crate::ducklake::check_versions;
-use crate::failure::ExecutionError;
+use crate::failure::{ExecutionError, SourcedFailure};
 use crate::messages::{EffectiveLimits, WorkerQuery};
 use crate::meter::Cancellation;
 use crate::plan::ExecutablePlan;
-use crate::publication::{NeededTables, Publication, SourceKeys, sources_for};
+use crate::publication::{NeededTables, Publication, SourceKeys, sources_for, unreadable_source};
 use crate::results::{conform, result_schema};
 
 /// One execution of a plan.
@@ -34,13 +34,13 @@ pub struct ExecutionRequest<'a> {
 ///
 /// # Errors
 ///
-/// The errors of [`sources_for`], then [`ExecutionError::VersionMismatch`] when the version
+/// The errors of [`sources_for`], a source that cannot be read by its name; then [`ExecutionError::VersionMismatch`] when the version
 /// guarantee does not hold (EXD-4.6), and [`ExecutionError::ResultSchemaMismatch`] for a result
 /// column with no Arrow type.
 pub fn prepare(
     request: &ExecutionRequest<'_>,
     clock: &dyn Clock,
-) -> Result<(WorkerQuery, SchemaRef), ExecutionError> {
+) -> Result<(WorkerQuery, SchemaRef), SourcedFailure> {
     let plan = request.plan;
     let sources = plan.needed_sources();
     let needed = NeededTables {
@@ -48,7 +48,13 @@ pub fn prepare(
         all_listed: plan.cache_key.data_versions.is_some(),
         data_source: &plan.data_source,
     };
-    let publication = sources_for(request.publication, &needed, clock.now_utc(), request.keys)?;
+    let publication = sources_for(request.publication, &needed, clock.now_utc(), request.keys)
+        .map_err(|error| SourcedFailure {
+            source: (error == ExecutionError::SourceUnavailable)
+                .then(|| unreadable_source(request.publication, &needed, request.keys))
+                .flatten(),
+            error,
+        })?;
     check_versions(
         request.publication,
         &sources,

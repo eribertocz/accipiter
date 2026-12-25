@@ -11,6 +11,7 @@
 use std::fs::{self, File, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use accipiter_ports::PrivateDirectoryCheck;
 
@@ -37,6 +38,32 @@ pub fn hold(path: &Path) -> io::Result<File> {
     let file = File::open(path)?;
     file.lock_shared()?;
     Ok(file)
+}
+
+/// The directory that holds the extension directories of every lane of a replica, prepared once:
+/// lanes whose processes start at the same time never sweep what another is writing.
+#[derive(Debug, Default)]
+pub struct ExtensionRoot(Mutex<Option<PathBuf>>);
+
+impl ExtensionRoot {
+    /// The directory, prepared under `temporary_root` the first time (see [`prepare_root`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`prepare_root`].
+    pub fn prepared(
+        &self,
+        temporary_root: &Path,
+        directories: &dyn PrivateDirectoryCheck,
+    ) -> Result<PathBuf, ExecutorStartFailure> {
+        let mut prepared = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(root) = prepared.as_ref() {
+            return Ok(root.clone());
+        }
+        let root = prepare_root(temporary_root, directories)?;
+        *prepared = Some(root.clone());
+        Ok(root)
+    }
 }
 
 /// Creates the private directory that holds the extension directories,

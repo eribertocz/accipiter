@@ -167,7 +167,7 @@ impl From<QueryFailure> for ExecutionError {
         match failure {
             QueryFailure::ParameterType => Self::ParameterType,
             QueryFailure::NotAQuery => Self::NotAQuery,
-            QueryFailure::SourceUnavailable => Self::SourceUnavailable,
+            QueryFailure::SourceUnavailable(_) => Self::SourceUnavailable,
             QueryFailure::SourceEngineMismatch => Self::SourceEngineMismatch,
             QueryFailure::VersionExpired => Self::VersionExpired,
             QueryFailure::ResourcesExceeded { .. } => Self::ResourcesExceeded,
@@ -175,6 +175,38 @@ impl From<QueryFailure> for ExecutionError {
             QueryFailure::Runtime(code) => RuntimeCode::of_raised_message(&format!("{code}: "))
                 .map_or_else(|| Self::Engine(EngineMessage(code)), Self::Runtime),
             QueryFailure::Engine(message) => Self::Engine(EngineMessage(message)),
+        }
+    }
+}
+
+/// A failure, with the source that cannot be read when it is known, for its circuit breaker
+/// alone (LIM-9.1a).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourcedFailure {
+    /// The failure.
+    pub error: ExecutionError,
+    /// The name of that source.
+    pub source: Option<String>,
+}
+
+impl From<ExecutionError> for SourcedFailure {
+    fn from(error: ExecutionError) -> Self {
+        Self {
+            error,
+            source: None,
+        }
+    }
+}
+
+impl From<QueryFailure> for SourcedFailure {
+    fn from(failure: QueryFailure) -> Self {
+        let source = match &failure {
+            QueryFailure::SourceUnavailable(source) => source.clone(),
+            _ => None,
+        };
+        Self {
+            error: ExecutionError::from(failure),
+            source,
         }
     }
 }

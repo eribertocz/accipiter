@@ -4,11 +4,55 @@
 
 use accipiter_contracts::documents::error::ErrorClass;
 use accipiter_contracts::telemetry::METRIC_TARGET;
+use accipiter_core::{Identity, Lane};
 use axum::response::Response;
 
-/// The `lane` of a request that runs in no lane. In this version no request of the door runs
-/// in a lane (LIM-11).
+/// The `lane` of a request that ended before its identity was known (OPS-5.4).
 const NO_LANE: &str = "none";
+
+/// The lane of the operation and administration functions (LIM-2.7).
+const EMERGENCY: &str = "emergency";
+
+/// The prefix of the paths of the administration functions (LIM-2.7).
+const ADMINISTRATION: &str = "/v1/admin/";
+
+/// The lane a request is counted in, kept in its response.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CountedLane(Lane);
+
+impl CountedLane {
+    /// The lane `emergency`.
+    pub(crate) fn emergency() -> Self {
+        Self(Lane::new(EMERGENCY.to_owned()))
+    }
+
+    /// The lane of a request of `identity` to `path` that passed its checks: `emergency` for an
+    /// administration function, whose scope it holds, and the lane of its identity otherwise
+    /// (LIM-2.2, LIM-2.7).
+    pub(crate) fn of(identity: &Identity, path: &str) -> Self {
+        if path.starts_with(ADMINISTRATION) {
+            Self::emergency()
+        } else {
+            Self::of_identity(identity)
+        }
+    }
+
+    /// The lane of `identity`.
+    pub(crate) fn of_identity(identity: &Identity) -> Self {
+        Self(identity.lane.clone())
+    }
+
+    /// Keeps this lane in `response`, unless it has one.
+    pub(crate) fn mark(self, response: &mut Response) {
+        response.extensions_mut().get_or_insert(self);
+    }
+}
+
+/// The lane `response` is counted in.
+fn lane(response: &Response) -> &str {
+    let lane = response.extensions().get::<CountedLane>();
+    lane.map_or(NO_LANE, |CountedLane(lane)| lane.as_str())
+}
 
 /// The outcome of `response`: `ok`, or the class of its error (OPS-5.4).
 pub(crate) fn outcome(response: &Response) -> String {
@@ -26,7 +70,7 @@ pub(crate) fn count(response: &Response) {
         target: METRIC_TARGET,
         metric = "accipiter_requests_total",
         door = "api",
-        lane = NO_LANE,
+        lane = lane(response),
         outcome = outcome(response).as_str(),
         value = 1_u64
     );
@@ -37,6 +81,15 @@ mod tests {
     use super::*;
     use crate::responses::{bare, bare_error, internal};
     use axum::http::StatusCode;
+
+    #[test]
+    fn ops_5_4_the_lane_is_that_of_the_request_and_none_before_its_identity_is_known() {
+        let mut response = bare(StatusCode::OK);
+        assert_eq!(lane(&response), "none");
+        CountedLane::emergency().mark(&mut response);
+        CountedLane(Lane::new("screen".to_owned())).mark(&mut response);
+        assert_eq!(lane(&response), "emergency", "the first one is kept");
+    }
 
     #[test]
     fn ops_5_4_the_outcome_is_ok_or_the_class_of_the_error() {

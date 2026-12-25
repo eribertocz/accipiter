@@ -20,6 +20,7 @@ use accipiter_core::interfaces::{
     ReceiptFailure, ReceiptIssuer, RecordPosition, RequestLimits, ResultColumn,
     ResultFingerprinter, SessionSummaryFacts, StoreError,
 };
+use accipiter_core::interfaces::{AskedTurn, ExecutionTurn};
 use accipiter_core::interfaces::{
     AuditLink, InvalidReceipt, KeyStanding, ReceiptCheck, ValidReceipt, VerifyFailure, VerifyNotice,
 };
@@ -165,6 +166,14 @@ impl RequestLimits for OpenLimits {
             ByteSize::new(1 << 30),
             ByteSize::new(1 << 30),
         )
+    }
+
+    fn ask_turn(
+        &self,
+        _user: &LimitedUser,
+        _sources: &BTreeSet<String>,
+    ) -> Result<AskedTurn, LimitRejection> {
+        Ok(AskedTurn::Now(ExecutionTurn::new(Box::new(|_answer| {}))))
     }
 }
 

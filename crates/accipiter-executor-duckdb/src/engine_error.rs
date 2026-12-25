@@ -49,7 +49,7 @@ pub fn classify_catalog_error(message: &str) -> QueryFailure {
     if message.starts_with(NO_SNAPSHOT) {
         QueryFailure::VersionExpired
     } else {
-        QueryFailure::SourceUnavailable
+        QueryFailure::SourceUnavailable(None)
     }
 }
 
@@ -61,7 +61,7 @@ pub fn classify_catalog_error(message: &str) -> QueryFailure {
 pub fn classify_pinned_read_error(message: &str) -> Option<QueryFailure> {
     let (path, _) = message.strip_prefix(CANNOT_OPEN_FILE)?.split_once('"')?;
     Some(if Path::new(path).exists() {
-        QueryFailure::SourceUnavailable
+        QueryFailure::SourceUnavailable(None)
     } else {
         QueryFailure::VersionExpired
     })
@@ -118,7 +118,7 @@ mod tests {
         );
         assert_eq!(
             classify_catalog_error("IO Error: Cannot open database"),
-            QueryFailure::SourceUnavailable
+            QueryFailure::SourceUnavailable(None)
         );
     }
 
@@ -137,7 +137,7 @@ mod tests {
         );
         assert_eq!(
             classify_pinned_read_error(&message(&existing)),
-            Some(QueryFailure::SourceUnavailable)
+            Some(QueryFailure::SourceUnavailable(None))
         );
         assert_eq!(
             classify_pinned_read_error("Catalog Error: Table with name x does not exist!"),

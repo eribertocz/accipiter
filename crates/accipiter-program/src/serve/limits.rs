@@ -1,0 +1,131 @@
+//! The limits component of the replica, and what it tells: the metrics of the lanes, the queues and
+//! the circuit breakers (OPS-5.4), and the records and the alarm of a circuit breaker that opens
+//! or closes (LIM-9.6).
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use accipiter_core::Clock;
+use accipiter_limits::{Limits, LimitsSettings};
+use accipiter_ports::{AlarmEvent, AuditEvent, AuditTrail, CircuitChange, Lane, LimitsMonitor};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+
+use crate::telemetry::metrics::{LimitsMetrics, SOURCE_CIRCUIT_OPEN};
+
+/// The limits component of `settings`, which records in `audit` each circuit breaker that opens
+/// or closes. A task of its own writes the records, in order, until the runtime stops.
+pub(super) fn limits(
+    settings: &LimitsSettings,
+    clock: &Arc<dyn Clock>,
+    audit: Arc<dyn AuditTrail>,
+) -> Arc<Limits> {
+    let (changes, received) = unbounded_channel();
+    drop(tokio::spawn(record_changes(received, audit)));
+    let monitor = Arc::new(ReplicaLimits { changes });
+    Arc::new(Limits::new(settings, Arc::clone(clock), monitor))
+}
+
+/// Tells the metrics at once, and leaves each change of a circuit breaker to the task that records
+/// it: no request waits for the audit log (LIM-9.6).
+struct ReplicaLimits {
+    changes: UnboundedSender<CircuitChange>,
+}
+
+impl LimitsMonitor for ReplicaLimits {
+    fn occupancy(&self, lane: &Lane, busy: u64, queued: u64) {
+        LimitsMetrics.occupancy(lane, busy, queued);
+    }
+
+    fn waited(&self, lane: &Lane, wait: Duration) {
+        LimitsMetrics.waited(lane, wait);
+    }
+
+    fn circuit(&self, change: &CircuitChange) {
+        LimitsMetrics.circuit(change);
+        // The task that receives lasts as long as the runtime: without it nothing is recorded.
+        let _ = self.changes.send(change.clone());
+    }
+
+    fn declared(&self, source: &str) {
+        LimitsMetrics.declared(source);
+    }
+}
+
+/// Records each change of `received` in `audit`, then what happens to its alarm. A record that is
+/// not confirmed stops nothing: the circuit breaker is already open or closed.
+async fn record_changes(
+    mut received: UnboundedReceiver<CircuitChange>,
+    audit: Arc<dyn AuditTrail>,
+) {
+    while let Some(change) = received.recv().await {
+        let alarm = change.alarm.map(|change| {
+            AuditEvent::Alarm(AlarmEvent {
+                alarm_type: SOURCE_CIRCUIT_OPEN,
+                change,
+            })
+        });
+        let circuit = AuditEvent::SourceCircuit {
+            source: change.source,
+            opened: change.opened,
+        };
+        for event in std::iter::once(circuit).chain(alarm) {
+            let _recorded = audit.record(&event).await;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use accipiter_ports::{AlarmChange, AuditError, PortFuture, RecordPosition};
+
+    use super::*;
+
+    /// An audit log that confirms nothing and keeps what it was asked to record.
+    #[derive(Default)]
+    struct Down(Mutex<Vec<String>>);
+
+    impl AuditTrail for Down {
+        fn record<'a>(
+            &'a self,
+            event: &'a AuditEvent,
+        ) -> PortFuture<'a, Result<RecordPosition, AuditError>> {
+            let told = match event {
+                AuditEvent::SourceCircuit { source, opened } => format!("{source} {opened}"),
+                AuditEvent::Alarm(alarm) => format!("{} {:?}", alarm.alarm_type, alarm.change),
+                _ => "another".to_owned(),
+            };
+            self.0.lock().unwrap().push(told);
+            Box::pin(std::future::ready(Err(AuditError::Unavailable)))
+        }
+    }
+
+    // Covers: behavior/limits/circuit-breaker.md#8
+    #[test]
+    fn lim_9_6_a_circuit_breaker_that_opens_and_closes_is_recorded_with_its_alarm() {
+        let audit = Arc::new(Down::default());
+        let (changes, received) = unbounded_channel();
+        let monitor = ReplicaLimits { changes };
+        let change = |opened, alarm| CircuitChange {
+            source: "gold".to_owned(),
+            opened,
+            alarm: Some(alarm),
+        };
+        monitor.circuit(&change(true, AlarmChange::Opened));
+        monitor.circuit(&change(false, AlarmChange::Closed));
+        drop(monitor);
+        let runtime = tokio::runtime::Builder::new_current_thread().build();
+        let recording = record_changes(received, Arc::clone(&audit) as _);
+        runtime.unwrap().block_on(recording);
+        assert_eq!(
+            *audit.0.lock().unwrap(),
+            [
+                "gold true",
+                "source_circuit_open Opened",
+                "gold false",
+                "source_circuit_open Closed",
+            ]
+        );
+    }
+}

@@ -43,6 +43,13 @@ impl ConcurrentRequests {
             release(&taken, &user);
         })))
     }
+
+    /// The requests of every user, queued or executing.
+    #[must_use]
+    pub fn total(&self) -> u64 {
+        let taken = self.taken.lock().unwrap_or_else(PoisonError::into_inner);
+        taken.values().sum()
+    }
 }
 
 /// Frees one slot of `user`, and forgets the user when it holds none.

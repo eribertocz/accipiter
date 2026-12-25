@@ -51,6 +51,9 @@ pub enum Problem {
     ValueSearchFieldInvalid,
     /// A `[[receipts.revoked]]` entry names the key of `receipts.signing_key` (RCP-4.6b).
     RevokesSigningKey,
+    /// The memory the replica declares exceeds `limits.total_memory_budget`: the code `serve`
+    /// stops with (LIM-2.6).
+    MemoryBudget,
     /// A constraint of the identity settings (IDN-2, IDN-12).
     Identity(ConfigurationProblem),
     /// A constraint of the settings of the API door (API-2, IDN-11.2).
@@ -86,6 +89,7 @@ impl Problem {
                 StartupCode::DisValueSearchFieldInvalid.text().to_owned()
             }
             Self::RevokesSigningKey => "revokes the signing key".to_owned(),
+            Self::MemoryBudget => StartupCode::LimMemoryBudget.text().to_owned(),
             Self::Identity(problem) => problem.message().to_owned(),
             Self::Door(problem) => problem.message().to_owned(),
         }
@@ -107,6 +111,7 @@ impl Problem {
             Self::Secret(_) => "OPS-4.1a",
             Self::ValueSearchFieldInvalid => "DIS-9.2a",
             Self::RevokesSigningKey => "RCP-4.6b",
+            Self::MemoryBudget => "LIM-2.6",
             Self::Identity(problem) => problem.rule(),
             Self::Door(problem) => problem.rule(),
             Self::WrongType(_) | Self::Required => "ADM-2.9",

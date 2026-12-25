@@ -17,6 +17,7 @@ use accipiter_ports::{
 };
 
 mod cache;
+mod circuit;
 mod function;
 mod issuers;
 
@@ -88,6 +89,7 @@ pub(crate) fn body(event: &AuditEvent) -> Result<Map<String, Value>, AuditError>
         AuditEvent::PublicationWithdrawn(withdrawal) => cache::withdrawn(withdrawal),
         AuditEvent::AuditRead(read) => audit_read(read),
         AuditEvent::Alarm(event) => alarm(event.alarm_type, event.change == AlarmChange::Opened),
+        AuditEvent::SourceCircuit { source, opened } => circuit::changed(source, *opened),
         AuditEvent::AuditExpired { periods } => {
             let mut body = Map::new();
             insert(&mut body, "kind", &AuditKind::System)?;

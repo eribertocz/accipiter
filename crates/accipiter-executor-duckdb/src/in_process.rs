@@ -92,7 +92,8 @@ impl InProcessEngine {
         request: &ExecutionRequest<'_>,
         deliver: &mut dyn FnMut(RecordBatch),
     ) -> Result<(), ExecutionError> {
-        let (query, schema) = prepare(request, self.clock.as_ref())?;
+        let (query, schema) =
+            prepare(request, self.clock.as_ref()).map_err(|failure| failure.error)?;
         let mut engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
         let interrupt = engine.interrupt_handle();
         let mut meter = Meter::start(self.clock.as_ref(), request.limits, request.cancellation);

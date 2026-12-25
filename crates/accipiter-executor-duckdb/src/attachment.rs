@@ -99,13 +99,16 @@ impl Attachment {
                     Ok(()) => {
                         self.files.insert(database.name.clone());
                     }
-                    Err(failure) if database.required => return Err(failure),
+                    Err(failure) if database.required => {
+                        return Err(failure.of_source(Some(&database.name)));
+                    }
                     Err(_) => {}
                 }
             }
             for (position, catalog) in sources.catalogs.iter().enumerate() {
                 let name = catalog_name(position);
-                attach_catalog(connection, catalog, &name)?;
+                attach_catalog(connection, catalog, &name)
+                    .map_err(|failure| failure.of_source(catalog.needed_by()))?;
                 self.files.insert(name);
             }
         }
@@ -142,11 +145,11 @@ impl Attachment {
                 self.relations.insert(key);
                 Ok(())
             }
-            Err(QueryFailure::SourceUnavailable) if !relation.required => {
+            Err(QueryFailure::SourceUnavailable(_)) if !relation.required => {
                 self.omitted.insert(relation.clone());
                 Ok(())
             }
-            Err(failure) => Err(failure),
+            Err(failure) => Err(failure.of_source(Some(&relation.database))),
         }
     }
 
@@ -182,7 +185,7 @@ impl Attachment {
         for name in self.names.iter().chain(&self.files) {
             connection
                 .execute_batch(&format!("DETACH DATABASE IF EXISTS {}", identifier(name)))
-                .map_err(|_| QueryFailure::SourceUnavailable)?;
+                .map_err(|_| QueryFailure::SourceUnavailable(None))?;
         }
         *self = Self::default();
         Ok(())
@@ -225,7 +228,7 @@ fn catalog_name(position: usize) -> String {
 fn make_default(connection: &Connection, database: &str) -> Result<(), QueryFailure> {
     connection
         .execute_batch(&format!("USE {}", identifier(database)))
-        .map_err(|_| QueryFailure::SourceUnavailable)
+        .map_err(|_| QueryFailure::SourceUnavailable(None))
 }
 
 /// The failure of a statement that names a relation, whose message is `message`: an interrupted

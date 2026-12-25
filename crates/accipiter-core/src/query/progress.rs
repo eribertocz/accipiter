@@ -63,10 +63,22 @@ impl Progress {
         }
     }
 
-    /// Writes that the request runs.
+    /// Writes that the request runs, unless it is what was last written.
     pub(super) async fn running(&mut self) {
-        self.status.state = RequestState::Running;
-        self.write().await;
+        self.stage(RequestState::Running).await;
+    }
+
+    /// Writes that the request waits for its turn at `position` (LIM-11.2), unless it is what was
+    /// last written.
+    pub(super) async fn queued(&mut self, position: u64) {
+        self.stage(RequestState::Queued { position }).await;
+    }
+
+    async fn stage(&mut self, state: RequestState) {
+        if self.written_at.is_none() || self.status.state != state {
+            self.status.state = state;
+            self.write().await;
+        }
     }
 
     /// Takes the `rows` and the `bytes` delivered so far, and writes them if the last write is

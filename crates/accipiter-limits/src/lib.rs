@@ -1,9 +1,12 @@
 //! Lanes, queues, quotas and circuit breakers.
 //!
-//! 0.3.0 has one lane, which serves every request with the general limits (LIM-1.1): the limits
-//! of an execution ([`LaneLimits`]), the requests per minute ([`RequestRate`]) and the
-//! simultaneous requests ([`ConcurrentRequests`]) of each user in the lane, put together behind
-//! the interface of [`accipiter_ports::RequestLimits`] by [`Limits`].
+//! Each lane has its limits ([`LaneLimits`]): the requests per minute ([`RequestRate`]) and the
+//! simultaneous requests ([`ConcurrentRequests`]) of each user, checked at stage 3 (LIM-3.1), and
+//! the limits of an execution. At stage 7 a query asks for its turn in the worker processes of
+//! its lane (LIM-3.2): at once, or after a wait in the queue of the lane, where turns alternate
+//! among users (LIM-5.3) and a source at its maximum, or whose circuit breaker is open, holds back
+//! only the queries that read it (LIM-9). [`Limits`] puts them together behind the interface of
+//! [`accipiter_ports::RequestLimits`].
 //!
 //! No decision here depends on roles, attributes or scopes: limits are not access control
 //! (LIM-1.4).
@@ -32,9 +35,14 @@
 mod component;
 mod concurrency;
 mod lane;
+mod queue;
 mod rate;
+mod settings;
+#[cfg(test)]
+mod testing;
 
 pub use component::Limits;
 pub use concurrency::ConcurrentRequests;
 pub use lane::LaneLimits;
 pub use rate::{RATE_WINDOW, RequestRate};
+pub use settings::{CircuitSettings, LaneSettings, LimitOverride, LimitsSettings, declared_memory};

@@ -2,18 +2,19 @@
 //! [`WorkerPool`] of one lane (REC-8.1, REC-8.7).
 
 use std::collections::BTreeSet;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_ports::{
-    Clock, EngineDetail, Execution, ExecutionFailure, Executor, PrivateDirectoryCheck,
+    Clock, EngineDetail, Execution, ExecutionFailure, Executor, Lane, PrivateDirectoryCheck,
 };
 use arrow::array::RecordBatch;
 
 use crate::engine::EXPECTED_ENGINE_VERSION;
-use crate::failure::{ExecutionError, FailureCode};
+use crate::extension_directory::ExtensionRoot;
+use crate::failure::{ExecutionError, FailureCode, SourcedFailure};
 use crate::plan::ExecutablePlan;
-use crate::pool::{PoolDeclaration, WorkerPool};
+use crate::pool::{DeferredPool, PoolDeclaration, WorkerPool};
 use crate::publication::{Publication, SourceKeys};
 use crate::request::ExecutionRequest;
 
@@ -24,36 +25,30 @@ const DIALECT: &str = "duckdb";
 /// publication its request pinned, whichever adopted publication it is (EXD-4.8, PRI-8).
 #[derive(Debug)]
 pub struct PoolExecutor {
-    pool: Lane,
+    pool: Processes,
+    /// The lane whose queries it runs; those of every lane without one.
+    lane: Option<Lane>,
     data_sources: BTreeSet<String>,
     keys: Arc<dyn SourceKeys>,
 }
 
 /// The worker processes of the lane: started, or started at the first execution.
-enum Lane {
+enum Processes {
     Started(Arc<WorkerPool>),
     /// Boxed: a lane is as small as its other variant on every platform.
     Deferred(Box<DeferredPool>),
 }
 
-/// What starts the worker processes of a lane at its first execution, and whether it did.
-struct DeferredPool {
-    declaration: PoolDeclaration,
-    directories: Arc<dyn PrivateDirectoryCheck>,
-    clock: Arc<dyn Clock>,
-    state: Mutex<Deferred>,
-}
-
-impl std::fmt::Debug for Lane {
+impl std::fmt::Debug for Processes {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
-            Self::Started(_) => "Lane::Started",
-            Self::Deferred(_) => "Lane::Deferred",
+            Self::Started(_) => "Processes::Started",
+            Self::Deferred(_) => "Processes::Deferred",
         })
     }
 }
 
-impl Lane {
+impl Processes {
     /// The pool, started now if it was deferred and is not started yet.
     ///
     /// # Errors
@@ -62,7 +57,10 @@ impl Lane {
     fn pool(&self) -> Result<Arc<WorkerPool>, ExecutionFailure> {
         match self {
             Self::Started(pool) => Ok(Arc::clone(pool)),
-            Self::Deferred(deferred) => deferred.pool(),
+            Self::Deferred(deferred) => {
+                let lost = ExecutionFailure::Accipiter(ErrorCode::ExdWorkerLost);
+                deferred.pool().ok_or(lost)
+            }
         }
     }
 
@@ -70,54 +68,9 @@ impl Lane {
     fn stopped(&self) -> Option<Arc<WorkerPool>> {
         match self {
             Self::Started(pool) => Some(Arc::clone(pool)),
-            Self::Deferred(deferred) => {
-                let mut state = deferred
-                    .state
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner);
-                match std::mem::replace(&mut *state, Deferred::Stopped) {
-                    Deferred::Started(pool) => Some(pool),
-                    Deferred::NotStarted | Deferred::Stopped => None,
-                }
-            }
+            Self::Deferred(deferred) => deferred.stopped(),
         }
     }
-}
-
-impl DeferredPool {
-    /// The pool, started now if it is not started yet.
-    ///
-    /// # Errors
-    ///
-    /// `ACC_EXD_WORKER_LOST` when the processes do not start, or the program stopped them.
-    fn pool(&self) -> Result<Arc<WorkerPool>, ExecutionFailure> {
-        let lost = ExecutionFailure::Accipiter(ErrorCode::ExdWorkerLost);
-        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        match &*state {
-            Deferred::Started(pool) => return Ok(Arc::clone(pool)),
-            Deferred::Stopped => return Err(lost),
-            Deferred::NotStarted => {}
-        }
-        let pool = WorkerPool::start(
-            self.declaration.clone(),
-            self.directories.as_ref(),
-            Arc::clone(&self.clock),
-        )
-        .map(Arc::new)
-        .map_err(|_| lost)?;
-        *state = Deferred::Started(Arc::clone(&pool));
-        Ok(pool)
-    }
-}
-
-/// The state of the deferred worker processes of a lane.
-enum Deferred {
-    /// No execution started them yet.
-    NotStarted,
-    /// They serve.
-    Started(Arc<WorkerPool>),
-    /// The program stopped them, or stopped before they started (ADM-10.3).
-    Stopped,
 }
 
 impl PoolExecutor {
@@ -130,32 +83,42 @@ impl PoolExecutor {
         keys: Arc<dyn SourceKeys>,
     ) -> Self {
         Self {
-            pool: Lane::Started(pool),
+            pool: Processes::Started(pool),
+            lane: None,
             data_sources,
             keys,
         }
     }
 
-    /// The executor whose worker processes, of `declaration`, start at its first execution,
-    /// with their private directories created by `directories`: a replica that adopted no
+    /// The executor of `lane` whose worker processes, of `declaration`, start at its first
+    /// execution, with their private directories created by `directories` and the `extensions`
+    /// that the lanes of the replica share: a replica that adopted no
     /// publication at start-up serves the publications it adopts later (EXD-4.8).
     #[must_use]
     pub fn deferred(
+        lane: Lane,
         declaration: PoolDeclaration,
         directories: Arc<dyn PrivateDirectoryCheck>,
+        extensions: Arc<ExtensionRoot>,
         clock: Arc<dyn Clock>,
         data_sources: BTreeSet<String>,
         keys: Arc<dyn SourceKeys>,
     ) -> Self {
+        let deferred = DeferredPool::new(lane.clone(), declaration, directories, extensions, clock);
         Self {
-            pool: Lane::Deferred(Box::new(DeferredPool {
-                declaration,
-                directories,
-                clock,
-                state: Mutex::new(Deferred::NotStarted),
-            })),
+            pool: Processes::Deferred(Box::new(deferred)),
+            lane: Some(lane),
             data_sources,
             keys,
+        }
+    }
+
+    /// The executor, for the queries of `lane` alone (LIM-2.5).
+    #[must_use]
+    pub fn of_lane(self, lane: Lane) -> Self {
+        Self {
+            lane: Some(lane),
+            ..self
         }
     }
 
@@ -171,6 +134,10 @@ impl PoolExecutor {
 impl Executor for PoolExecutor {
     fn serves(&self, dialect: &str, data_source: &str) -> bool {
         dialect == self.dialect() && self.data_sources.contains(data_source)
+    }
+
+    fn runs_in(&self, lane: &Lane) -> bool {
+        self.lane.as_ref().is_none_or(|own| own == lane)
     }
 
     fn dialect(&self) -> &str {
@@ -202,8 +169,11 @@ impl Executor for PoolExecutor {
         };
         self.pool
             .pool()?
-            .execute(&request, deliver)
-            .map_err(|error| failure(&error))
+            .execute_sourced(&request, deliver)
+            .map_err(|SourcedFailure { error, source }| match source {
+                Some(source) => ExecutionFailure::SourceUnavailable { source },
+                None => failure(&error),
+            })
     }
 }
 

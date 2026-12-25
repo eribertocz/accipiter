@@ -34,7 +34,7 @@ pub use limits::GENERAL_LIMITS;
 pub use mergus::CatalogDeclaration;
 #[cfg(test)]
 pub use mergus::{MERGUS_CATALOG, MergusSettings};
-pub use report::{check, load, load_without_secrets};
+pub use report::{check, load, load_within_memory, load_without_secrets};
 pub use schema::reference as reference_schema;
 pub use seal_services::TimestampServiceSettings;
 pub use secret_files::{problems as secret_file_problems, secret_reference};

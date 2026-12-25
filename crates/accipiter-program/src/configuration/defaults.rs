@@ -7,7 +7,6 @@
 use toml::{Table, Value};
 
 use super::form::table_at;
-use super::startup::declares_local_place;
 
 /// `mergus.environment` when it is absent.
 pub const MERGUS_ENVIRONMENT: &str = "prod";
@@ -74,9 +73,7 @@ pub fn apply(table: &mut Table) -> Vec<String> {
     }
     issuers(table);
     door(table);
-    if declares_local_place(table) {
-        set(table, &["deployment"], "expected_replicas", Value::from(1));
-    }
+    set(table, &["deployment"], "expected_replicas", Value::from(1));
     if table.contains_key("mergus") {
         let environment = Value::from(MERGUS_ENVIRONMENT);
         set(table, &["mergus"], "environment", environment);
@@ -211,7 +208,11 @@ mod tests {
             "only the pair turns the door on"
         );
         assert!(api["tls"].get("mode").is_none(), "the key is absent");
-        assert!(!table.contains_key("deployment"), "no place is local");
+        assert_eq!(
+            table["deployment"]["expected_replicas"].as_integer(),
+            Some(1),
+            "whatever the places are (ADM-2.9e)"
+        );
         assert!(!table.contains_key("mergus"), "the section stays absent");
     }
 }

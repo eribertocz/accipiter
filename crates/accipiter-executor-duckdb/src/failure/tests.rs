@@ -50,7 +50,7 @@ fn exd_6_codes_of_the_failures_of_the_engine() {
         (QueryFailure::ParameterType, "ACC_EXD_PARAMETER_TYPE"),
         (QueryFailure::NotAQuery, "ACC_EXD_NOT_A_QUERY"),
         (
-            QueryFailure::SourceUnavailable,
+            QueryFailure::SourceUnavailable(None),
             "ACC_EXD_SOURCE_UNAVAILABLE",
         ),
         (

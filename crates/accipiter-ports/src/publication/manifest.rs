@@ -217,6 +217,17 @@ impl PublishedTable {
             .collect()
     }
 
+    /// The data source the relation `relation` of a plan is read from: the first part of a name of
+    /// three parts, or `data_source`, that of the plan, for any other (EXD-4.1, EXD-4.11). It is
+    /// the name of its limits and of its circuit breaker (LIM-9.1a).
+    #[must_use]
+    pub fn data_source_of<'a>(relation: &'a str, data_source: &'a str) -> &'a str {
+        match relation.split('.').collect::<Vec<_>>().as_slice() {
+            [first, _, _] => first,
+            _ => data_source,
+        }
+    }
+
     /// Its version: its `data_token` when it has one and `live = false`, and none for a live
     /// table (RCP-2.3).
     #[must_use]
@@ -434,6 +445,13 @@ mod tests {
         };
         let physical = BTreeSet::from(["gold.sales__4f6c20f8".to_owned()]);
         assert_eq!(manifest.tables_read(&physical).count(), 0);
+    }
+
+    #[test]
+    fn lim_9_1a_a_relation_is_read_from_its_first_part_or_from_the_source_of_the_plan() {
+        let read = |relation| PublishedTable::data_source_of(relation, "warehouse");
+        assert_eq!(read("gold.sales.orders"), "gold");
+        assert_eq!(read("sales.orders"), "warehouse");
     }
 
     #[test]

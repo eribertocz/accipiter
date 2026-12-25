@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::ducklake::metadata_file;
 use crate::secret::SecretText;
 
-pub use resolution::{NeededTables, sources_for};
+pub use resolution::{NeededTables, sources_for, unreadable_source};
 
 /// The paths the engine reads for `table`, without the prefix of an attach string: its location
 /// for a `live` table; the metadata file of its catalog and, when the manifest gives one, its data
@@ -96,6 +96,15 @@ pub struct AttachedCatalog {
     pub pinned: PinnedSnapshot,
     /// The names of its tables, those the request needs first.
     pub relations: Vec<NamedRelation>,
+}
+
+impl AttachedCatalog {
+    /// The database name of the first of its tables that the request needs.
+    #[must_use]
+    pub fn needed_by(&self) -> Option<&str> {
+        let needed = self.relations.iter().find(|relation| relation.required);
+        needed.map(|relation| relation.database.as_str())
+    }
 }
 
 impl std::fmt::Debug for AttachedCatalog {

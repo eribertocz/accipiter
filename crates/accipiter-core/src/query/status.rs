@@ -19,7 +19,7 @@ pub const STATUS_RETENTION: Duration = Duration::from_mins(15);
 /// The answer to a cancellation (API-6.2).
 #[derive(Debug, Clone, PartialEq)]
 pub enum CancelAnswer {
-    /// The request was running: its cancellation mark is written, and this is its status.
+    /// The request was queued or running: its cancellation mark is written, and this is its status.
     Requested(RequestStatus),
     /// The request had already ended: this is its final status, unchanged.
     AlreadyEnded(RequestStatus),
@@ -49,7 +49,7 @@ impl QueryPath {
 
     /// Cancels the request `requested` of `identity`, or of anyone when `identity` holds
     /// `accipiter:operate`: its cancellation mark is written for the replica that runs it
-    /// (API-6.2), which records who cancelled it (REC-12.2).
+    /// (API-6.2), which records who cancelled it (REC-12.2). The answer comes with who cancels it.
     ///
     /// # Errors
     ///
@@ -60,7 +60,7 @@ impl QueryPath {
         reading: RequestId,
         identity: &Identity,
         requested: &str,
-    ) -> Result<CancelAnswer, Box<ErrorDocument>> {
+    ) -> Result<(CancelledBy, CancelAnswer), Box<ErrorDocument>> {
         let found = self.find_status(reading, identity, requested).await?;
         let by = match found.ownership {
             Ownership::Owner => CancelledBy::Client,
@@ -68,14 +68,14 @@ impl QueryPath {
             Ownership::Other => return Err(not_found(reading)),
         };
         if found.status.state.ended_at().is_some() {
-            return Ok(CancelAnswer::AlreadyEnded(found.status));
+            return Ok((by, CancelAnswer::AlreadyEnded(found.status)));
         }
         self.components
             .statuses
             .mark_cancelled(found.status.request_id, by)
             .await
             .map_err(|error| Box::new(failures::code(error.code(), reading)))?;
-        Ok(CancelAnswer::Requested(found.status))
+        Ok((by, CancelAnswer::Requested(found.status)))
     }
 
     /// The status of `requested` within its retention, read by `identity`.

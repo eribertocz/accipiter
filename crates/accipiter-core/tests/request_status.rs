@@ -78,6 +78,7 @@ fn api_6_1_the_status_is_written_at_each_stage_and_at_most_every_second() {
     assert_eq!(last.rows_sent, 6);
 }
 
+// Covers: behavior/limits/lanes-and-fairness.md#14
 #[test]
 fn api_6_1_someone_else_and_an_unknown_request_answer_the_same_not_found() {
     let harness = Harness::new();
@@ -133,7 +134,7 @@ fn api_6_2_two_replicas_read_and_cancel_from_the_one_that_does_not_run_it() {
     running.settle();
     assert_eq!(seen.state, RequestState::Running);
     assert!(
-        matches!(answer, CancelAnswer::Requested(status) if status.state == RequestState::Running)
+        matches!(answer, (CancelledBy::Client, CancelAnswer::Requested(status)) if status.state == RequestState::Running)
     );
     assert_eq!(error_code(&rest).as_deref(), Some("ACC_REC_CANCELLED"));
     assert!(running.executor.cancelled.load(Ordering::SeqCst));
@@ -209,7 +210,8 @@ fn api_6_2_a_request_that_already_ended_answers_its_final_status_unchanged() {
                 .cancel_request(reading, &identity(), &requested),
         )
         .unwrap();
-    assert_eq!(answer, CancelAnswer::AlreadyEnded(before.clone()));
+    let ended = CancelAnswer::AlreadyEnded(before.clone());
+    assert_eq!(answer, (CancelledBy::Client, ended));
     assert!(harness.statuses.marks.lock().unwrap().is_empty());
     assert_eq!(
         status_of(&harness, &identity(), &requested).unwrap(),

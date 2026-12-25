@@ -273,7 +273,7 @@ impl Asker<'_> {
             .await?;
         let compiled = compile(components, received, identity, request, &pinned).await?;
         let facts = &compiled.plan.facts;
-        let executor = executor_of(components, facts, request_id)?;
+        let executor = executor_of(components, facts, identity, request_id)?;
         let fingerprinter = components
             .receipts
             .fingerprinter(&facts.result_schema)

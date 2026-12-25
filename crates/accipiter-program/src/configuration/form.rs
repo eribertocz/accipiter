@@ -28,8 +28,9 @@ const ISSUER_KEYS: [&str; 3] = ["id", "issuer", "max_scopes"];
 const ISSUER_PAIRS: [(&str, &str); 1] = [("machine_claim", "machine_claim_prefix")];
 
 /// The enumerated keys of an issuer and the values they take.
-const ISSUER_ENUMERATIONS: [(&str, &[&str]); 2] = [
+const ISSUER_ENUMERATIONS: [(&str, &[&str]); 3] = [
     ("user_type", &["internal", "external", "machine"]),
+    ("lane", &limits::LANES),
     ("sender_constraint", &["none", "dpop", "mtls"]),
 ];
 
@@ -251,6 +252,10 @@ mod tests {
                 ("environment".to_owned(), Problem::ValueNotAllowed),
                 (
                     "identity.issuers[0].user_type".to_owned(),
+                    Problem::ValueNotAllowed
+                ),
+                (
+                    "identity.issuers[0].lane".to_owned(),
                     Problem::ValueNotAllowed
                 ),
                 (

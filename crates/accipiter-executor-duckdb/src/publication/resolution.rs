@@ -64,6 +64,24 @@ pub fn sources_for(
     Ok(resolution.into_sources(&publication.id, needed.data_source))
 }
 
+/// The data source (LIM-9.1a) of the first relation of `needed` that has no table in
+/// `publication`, or whose table lacks its key: the one for which [`sources_for`] gives
+/// `ACC_EXD_SOURCE_UNAVAILABLE`.
+pub fn unreadable_source(
+    publication: &Publication,
+    needed: &NeededTables<'_>,
+    keys: &dyn SourceKeys,
+) -> Option<String> {
+    let is_unreadable = |source: &&String| {
+        PublishedTable::of_source(&publication.tables, source).is_none_or(|table| {
+            let placement = Placement::of(table, needed.data_source, keys);
+            matches!(placement, Err(ExecutionError::SourceUnavailable))
+        })
+    };
+    let source = needed.sources.iter().find(is_unreadable)?;
+    Some(PublishedTable::data_source_of(source, needed.data_source).to_owned())
+}
+
 /// Where one table is read from and the name the SQL reads it by.
 #[derive(Debug, Clone)]
 struct Placement<'a> {

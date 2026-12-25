@@ -73,6 +73,7 @@ pub struct IssuerSettings {
     pub(crate) roles_map: BTreeMap<String, String>,
     pub(crate) attributes: AttributeMapping,
     pub(crate) machine_clients: BTreeSet<String>,
+    pub(crate) agent_clients: BTreeSet<String>,
     pub(crate) allow_external_machines: bool,
     pub(crate) machine_marker: Option<MachineMarker>,
     pub(crate) jwks_uri: Option<String>,
@@ -80,6 +81,12 @@ pub struct IssuerSettings {
     pub(crate) sender_constraint: SenderConstraint,
     pub(crate) introspection: Option<IntrospectionSettings>,
 }
+
+/// The lane of the requests of an external issuer (LIM-2.1).
+const EXTERNAL: &str = "external";
+
+/// The lane of the machines and the assistants of a person (LIM-2.1).
+const AGENTS: &str = "agents";
 
 fn invalid(prefix: &str, key: &str, problem: ConfigurationProblem) -> ConfigurationError {
     ConfigurationError::new(format!("{prefix}.{key}"), problem)
@@ -167,6 +174,10 @@ fn checks(prefix: &str, raw: &RawIssuer, mode: InstallationTransport) -> Vec<Con
         problems.push(invalid(prefix, "clock_tolerance_seconds", problem));
     }
     problems.extend(machine_clients(prefix, raw).err());
+    if raw.user_type == RawUserType::External && raw.agent_clients.is_some() {
+        let problem = ConfigurationProblem::AgentClientsNotAllowed;
+        problems.push(invalid(prefix, "agent_clients", problem));
+    }
     problems.extend(machine_marker(prefix, raw).err());
     problems.extend(sender_constraint(prefix, raw.sender_constraint).err());
     problems
@@ -251,6 +262,11 @@ fn declared_introspection(
         .ok()
 }
 
+/// The clients of a list of the configuration, none when it is not declared.
+fn clients(declared: Option<Vec<String>>) -> BTreeSet<String> {
+    declared.into_iter().flatten().collect()
+}
+
 impl IssuerSettings {
     /// Checks one `[[identity.issuers]]` table; `prefix` names it in errors.
     pub(crate) fn from_raw(
@@ -281,7 +297,6 @@ impl IssuerSettings {
         else {
             return Err(problems);
         };
-        let machine_clients = raw.machine_clients.iter().flatten().cloned().collect();
         let machine_marker = machine_marker(prefix, &raw).ok().flatten();
         let sender_constraint =
             sender_constraint(prefix, raw.sender_constraint).unwrap_or(SenderConstraint::None);
@@ -292,7 +307,8 @@ impl IssuerSettings {
             algorithms,
             max_scopes,
             roles_claim: raw.roles_claim.as_deref().map(ClaimPath::new),
-            machine_clients,
+            machine_clients: clients(raw.machine_clients),
+            agent_clients: clients(raw.agent_clients),
             allow_external_machines: raw.allow_external_machines,
             machine_marker,
             attributes: attributes(raw.attributes),
@@ -321,6 +337,36 @@ impl IssuerSettings {
     #[must_use]
     pub fn issuer(&self) -> &str {
         &self.issuer
+    }
+
+    /// The lane of a request of this issuer (LIM-2.2): `external` for any request of an external
+    /// issuer; else `agents` for a machine and for a client of `agent_clients`; else the one the
+    /// issuer declares. `client` is the `client_id` of the token.
+    pub(crate) fn lane_of(&self, user_type: UserType, client: Option<&str>) -> Lane {
+        if self.user_type == UserType::External {
+            return Lane::new(EXTERNAL.to_owned());
+        }
+        let assistant = client.is_some_and(|client| self.agent_clients.contains(client));
+        if user_type == UserType::Machine || assistant {
+            return Lane::new(AGENTS.to_owned());
+        }
+        self.lane.clone()
+    }
+
+    /// Whether some request of this issuer goes to `lane` (LIM-2.2, LIM-2.5a).
+    #[must_use]
+    pub fn uses_lane(&self, lane: &Lane) -> bool {
+        let clients = self.machine_clients.iter().chain(&self.agent_clients);
+        let mut of_clients = clients.map(|client| {
+            let machine = self.machine_clients.contains(client);
+            let user_type = if machine {
+                UserType::Machine
+            } else {
+                self.user_type
+            };
+            self.lane_of(user_type, Some(client))
+        });
+        self.lane_of(self.user_type, None) == *lane || of_clients.any(|used| used == *lane)
     }
 
     /// Whether the issuer is listed in `authorization_servers`.

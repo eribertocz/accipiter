@@ -113,6 +113,10 @@ pub struct RawIssuer {
     /// `machine_clients`.
     #[serde(default)]
     pub machine_clients: Option<Vec<String>>,
+    /// `agent_clients`: the assistants of a person, whose requests go to the lane `agents`
+    /// (LIM-2.2a).
+    #[serde(default)]
+    pub agent_clients: Option<Vec<String>>,
     /// `machine_claim`: the claim path that marks a machine token, with `machine_claim_prefix`
     /// (IDN-8.3).
     #[serde(default)]

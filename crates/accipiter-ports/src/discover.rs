@@ -56,7 +56,8 @@ pub struct Installation {
     pub doors: Vec<Door>,
     /// The version of Menura.
     pub menura_version: String,
-    /// The limits of the one lane, with the names of `[limits.defaults]`.
+    /// The limits of each lane by the name of the lane, each an object with the names of
+    /// `[limits.defaults]`: a caller reads those of its own (DIS-7.1a).
     pub limits: Map<String, Value>,
     /// Whether a client may choose its time zone (SES-3.3).
     pub client_time_zone_allowed: bool,

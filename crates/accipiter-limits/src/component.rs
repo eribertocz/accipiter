@@ -1,51 +1,124 @@
-//! The limits component: the interface of [`RequestLimits`] over the one lane of 0.3.0.
+//! The limits component: the interface of [`RequestLimits`] over the lanes of a replica.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use accipiter_ports::{
-    Clock, ConcurrencySlot, ExecutionLimits, LimitRejection, LimitedUser, PlanLimits, RequestLimits,
+    AskedTurn, Clock, ConcurrencySlot, ExecutionLimits, Lane, LaneStatus, LimitRejection,
+    LimitedUser, LimitsMonitor, LimitsReading, LimitsStatus, MemoryBudget, PlanLimits,
+    RequestLimits,
 };
 
-use crate::{ConcurrentRequests, LaneLimits, RequestRate};
+use crate::queue::Turns;
+use crate::{ConcurrentRequests, LaneLimits, LimitsSettings, RequestRate};
 
-/// The limits of every request: in 0.3.0 one lane serves every request with the general limits
-/// (LIM-1.1).
+/// The limits of every request: those of its lane at stage 3 (LIM-3.1), and its turn in the worker
+/// processes of the lane at stage 7 (LIM-3.2).
 pub struct Limits {
-    lane: LaneLimits,
-    rate: RequestRate,
-    concurrent: ConcurrentRequests,
+    lanes: BTreeMap<Lane, Admission>,
+    /// The admission in a lane without worker processes, with the general limits (LIM-2.7).
+    others: Admission,
+    /// The lanes with worker processes, in the order of LIM-2.1.
+    order: Vec<Lane>,
+    turns: Turns,
+    memory: MemoryBudget,
     clock: Arc<dyn Clock>,
 }
 
-impl Limits {
-    /// The limits of `lane`, timed by `clock` (ENG-4.2).
-    #[must_use]
-    pub fn new(lane: LaneLimits, clock: Arc<dyn Clock>) -> Self {
+/// What a lane admits of each user.
+struct Admission {
+    limits: LaneLimits,
+    rate: RequestRate,
+    concurrent: ConcurrentRequests,
+}
+
+impl Admission {
+    fn of(limits: LaneLimits) -> Self {
         Self {
-            rate: RequestRate::new(lane.requests_per_minute),
-            concurrent: ConcurrentRequests::new(lane.concurrent_requests),
-            lane,
+            rate: RequestRate::new(limits.requests_per_minute),
+            concurrent: ConcurrentRequests::new(limits.concurrent_requests),
+            limits,
+        }
+    }
+}
+
+impl Limits {
+    /// The limits of `settings`, timed by `clock` (ENG-4.2), which report what happens in the
+    /// lanes to `monitor`.
+    #[must_use]
+    pub fn new(
+        settings: &LimitsSettings,
+        clock: Arc<dyn Clock>,
+        monitor: Arc<dyn LimitsMonitor>,
+    ) -> Self {
+        let lanes = settings.lanes.iter();
+        let admission = |(lane, settings): &(Lane, crate::LaneSettings)| {
+            (lane.clone(), Admission::of(settings.limits))
+        };
+        Self {
+            lanes: lanes.clone().map(admission).collect(),
+            others: Admission::of(settings.defaults),
+            order: lanes.map(|(lane, _)| lane.clone()).collect(),
+            turns: Turns::new(settings, Arc::clone(&clock), monitor),
+            memory: settings.memory,
             clock,
         }
+    }
+
+    fn lane(&self, user: &LimitedUser) -> &Admission {
+        self.lanes.get(user.lane()).unwrap_or(&self.others)
     }
 }
 
 impl RequestLimits for Limits {
     fn admit_rate(&self, user: &LimitedUser) -> Result<(), LimitRejection> {
-        self.rate.admit(user, self.clock.now_monotonic())
+        self.lane(user).rate.admit(user, self.clock.now_monotonic())
     }
 
     fn admit_lists(&self, user: &LimitedUser, lists: usize) -> Result<(), LimitRejection> {
-        self.rate
+        self.lane(user)
+            .rate
             .admit_more(user, lists, self.clock.now_monotonic())
     }
 
     fn admit_concurrent(&self, user: &LimitedUser) -> Result<ConcurrencySlot, LimitRejection> {
-        self.concurrent.admit(user)
+        let lane = self.lane(user);
+        lane.concurrent
+            .admit(user)
+            .inspect_err(|_| lane.rate.take_back(user))
     }
 
-    fn execution_limits(&self, _user: &LimitedUser, plan: PlanLimits) -> ExecutionLimits {
-        self.lane.execution_limits(plan)
+    fn execution_limits(&self, user: &LimitedUser, plan: PlanLimits) -> ExecutionLimits {
+        self.lane(user).limits.execution_limits(plan)
+    }
+
+    fn ask_turn(
+        &self,
+        user: &LimitedUser,
+        sources: &BTreeSet<String>,
+    ) -> Result<AskedTurn, LimitRejection> {
+        self.turns.ask(user, sources)
+    }
+}
+
+impl LimitsReading for Limits {
+    fn status(&self) -> LimitsStatus {
+        let status = |lane: &Lane| {
+            let (settings, occupancy) = self.turns.occupancy(lane)?;
+            Some(LaneStatus {
+                lane: lane.clone(),
+                workers: settings.workers.get(),
+                busy: occupancy.busy,
+                queued: occupancy.queued,
+                queue_length: settings.queue_length.get(),
+                in_progress: self.lanes.get(lane)?.concurrent.total(),
+            })
+        };
+        LimitsStatus {
+            lanes: self.order.iter().filter_map(status).collect(),
+            memory: self.memory,
+            circuit_breakers: self.turns.circuits(),
+        }
     }
 }
 
@@ -60,6 +133,13 @@ mod tests {
     };
 
     use super::*;
+    use crate::testing::{Reports, settings};
+
+    /// The lane `agents`: one more request per minute than [`LANE`].
+    const AGENTS: LaneLimits = LaneLimits {
+        requests_per_minute: NonZeroU64::MIN.saturating_add(2),
+        ..LANE
+    };
 
     const LANE: LaneLimits = LaneLimits {
         timeout: Duration::from_secs(30),
@@ -88,7 +168,12 @@ mod tests {
 
     fn limits() -> (Limits, Arc<TestClock>) {
         let clock = Arc::new(TestClock::new(UtcTimestamp::from_unix_nanoseconds(0)));
-        (Limits::new(LANE, clock.clone()), clock)
+        (limits_at(&clock), clock)
+    }
+
+    fn limits_at(clock: &Arc<TestClock>) -> Limits {
+        let settings = settings(&[("screen", LANE), ("agents", AGENTS)], 1);
+        Limits::new(&settings, clock.clone(), Arc::new(Reports::default()))
     }
 
     #[test]
@@ -164,17 +249,19 @@ mod tests {
         assert_eq!(execution.timeout(), Duration::from_secs(30));
         assert_eq!(execution.max_rows(), 1_000);
     }
+
     #[test]
     fn ops_3_1_each_replica_counts_its_own_per_minute_and_concurrency_limits() {
         let clock = Arc::new(TestClock::new(UtcTimestamp::from_unix_nanoseconds(0)));
-        let first = Limits::new(LANE, clock.clone());
-        let second = Limits::new(LANE, clock);
+        let first = limits_at(&clock);
+        let second = limits_at(&clock);
         let alice = LimitedUser::of(&identity(&[], &[], "north"));
         first.admit_rate(&alice).unwrap();
+        let _held = first.admit_concurrent(&alice).unwrap();
+        first.admit_rate(&alice).unwrap();
+        assert!(first.admit_concurrent(&alice).is_err());
         first.admit_rate(&alice).unwrap();
         assert!(first.admit_rate(&alice).is_err());
-        let _held = first.admit_concurrent(&alice).unwrap();
-        assert!(first.admit_concurrent(&alice).is_err());
         assert_eq!(
             second.admit_rate(&alice),
             Ok(()),
@@ -184,5 +271,63 @@ mod tests {
         assert!(second.admit_rate(&alice).is_err());
         let _other = second.admit_concurrent(&alice).unwrap();
         assert!(first.admit_rate(&alice).is_err(), "nothing was shared");
+    }
+
+    #[test]
+    fn lim_2_2_each_lane_counts_its_own_requests_with_its_own_limits() {
+        let (limits, _clock) = limits();
+        let person = identity(&[], &[], "north");
+        let assistant = Identity {
+            lane: Lane::new("agents".to_owned()),
+            ..person.clone()
+        };
+        let (person, assistant) = (LimitedUser::of(&person), LimitedUser::of(&assistant));
+        let admitted = |user| (0..5).filter(|_| limits.admit_rate(user).is_ok()).count();
+        assert_eq!((admitted(&person), admitted(&assistant)), (2, 3));
+        let _held = limits.admit_concurrent(&person).unwrap();
+        assert!(limits.admit_concurrent(&assistant).is_ok());
+    }
+
+    // Covers: behavior/limits/lanes-and-fairness.md#1
+    #[test]
+    fn lim_3_1_a_request_refused_for_its_concurrency_does_not_count_in_the_rate() {
+        let (limits, _clock) = limits();
+        let alice = LimitedUser::of(&identity(&[], &[], "north"));
+        limits.admit_rate(&alice).unwrap();
+        let held = limits.admit_concurrent(&alice).unwrap();
+        for _ in 0..3 {
+            limits.admit_rate(&alice).unwrap();
+            assert!(limits.admit_concurrent(&alice).is_err());
+        }
+        drop(held);
+        limits.admit_rate(&alice).unwrap();
+        assert!(limits.admit_rate(&alice).is_err(), "two in all");
+    }
+
+    #[test]
+    fn lim_11_4a_the_status_holds_the_lanes_the_memory_and_the_circuit_breakers() {
+        let (limits, _clock) = limits();
+        let alice = LimitedUser::of(&identity(&[], &[], "north"));
+        let sources = BTreeSet::from(["gold".to_owned()]);
+        let _slot = limits.admit_concurrent(&alice).unwrap();
+        let _running = limits.ask_turn(&alice, &sources).unwrap();
+        let _waiting = [(); 2].map(|()| limits.ask_turn(&alice, &sources).unwrap());
+        let status = limits.status();
+        let lane = |name: &str, busy, queued, in_progress| LaneStatus {
+            lane: Lane::new(name.to_owned()),
+            workers: 1,
+            busy,
+            queued,
+            queue_length: 60,
+            in_progress,
+        };
+        assert_eq!(
+            status.lanes,
+            [lane("screen", 1, 2, 1), lane("agents", 0, 0, 0)]
+        );
+        assert_eq!(status.memory.budget_bytes, None);
+        assert_eq!(status.circuit_breakers.len(), 1);
+        assert_eq!(status.circuit_breakers[0].source, "gold");
+        assert!(!status.circuit_breakers[0].is_open());
     }
 }

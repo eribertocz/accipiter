@@ -21,6 +21,7 @@ use crate::matching::Target;
 use crate::media::is_acceptable;
 use crate::network_origin::network_origin;
 use crate::presented::{BoundRequest, presented_token};
+use crate::request_count::CountedLane;
 use crate::responses::problem_of;
 use crate::route::{Method, Route, Version};
 use crate::served::ServedFunction;
@@ -93,28 +94,53 @@ pub(crate) async fn answer(door: &Door<'_>, request: &ProtectedRequest<'_>) -> R
             return authentication_failure(failure, request.request_id, scopes, address);
         }
     };
+    let (mut response, lane) = checked(door, request, &caller, &identity).await;
+    lane.mark(&mut response);
+    response
+}
+
+/// The answer to a request of `identity`, after its token, and the lane it is counted in
+/// (OPS-5.4).
+async fn checked(
+    door: &Door<'_>,
+    request: &ProtectedRequest<'_>,
+    caller: &Caller<'_>,
+    identity: &Identity,
+) -> (Response, CountedLane) {
+    let own = || CountedLane::of_identity(identity);
     let route = match request.target {
         Target::Unknown | Target::DevelopmentToken => {
-            return problem_of(ErrorCode::ApiNotFound, request.request_id, Map::new());
+            let response = problem_of(ErrorCode::ApiNotFound, request.request_id, Map::new());
+            return (response, own());
         }
-        Target::WrongMethod(methods) => return method_not_allowed(methods, request.request_id),
+        Target::WrongMethod(methods) => {
+            return (method_not_allowed(methods, request.request_id), own());
+        }
         Target::Route(route) => *route,
     };
-    if !is_acceptable(request.headers, body) {
-        let code = ErrorCode::ApiUnsupportedMediaType;
-        return caller.refuse(&identity, code, request.request_id).await;
-    }
-    if has_unknown_field(request.query, route.query_parameters()) {
-        let code = ErrorCode::ApiUnknownParameter;
-        return caller.refuse(&identity, code, request.request_id).await;
+    let refusal = if !is_acceptable(request.headers, request.body.bytes()) {
+        Some(ErrorCode::ApiUnsupportedMediaType)
+    } else if has_unknown_field(request.query, route.query_parameters()) {
+        Some(ErrorCode::ApiUnknownParameter)
+    } else {
+        None
+    };
+    if let Some(code) = refusal {
+        return (
+            caller.refuse(identity, code, request.request_id).await,
+            own(),
+        );
     }
     if !caller
-        .require_scopes(request.request_id, &identity, route)
+        .require_scopes(request.request_id, identity, route)
         .await
     {
-        return scope_insufficient(request.request_id, route.scopes(), address);
+        let address = door.metadata.address();
+        let response = scope_insufficient(request.request_id, route.scopes(), address);
+        return (response, own());
     }
-    serve(door, request, &caller, &identity, route).await
+    let response = serve(door, request, caller, identity, route).await;
+    (response, CountedLane::of(identity, request.path))
 }
 
 /// The answer of the function of `route`, once every check passed: the function this version

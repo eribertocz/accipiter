@@ -36,6 +36,16 @@ fn run(harness: &Harness, lane: &str) -> Result<Capabilities, Box<ErrorDocument>
 }
 
 #[test]
+fn dis_7_1a_the_lane_and_the_limits_are_those_of_the_lane_of_the_request() {
+    let harness = Harness::new();
+    for (lane, rows) in [("screen", 1_000), ("external", 500)] {
+        let document = serde_json::to_value(run(&harness, lane).unwrap()).unwrap();
+        assert_eq!(document["lane"], lane);
+        assert_eq!(document["limits"], json!({ "max_rows": rows }));
+    }
+}
+
+#[test]
 fn dis_7_1_the_capabilities_state_the_configuration_in_force_and_the_functions_sorted() {
     let harness = Harness::new();
     let document = serde_json::to_value(run(&harness, "external").unwrap()).unwrap();
@@ -51,7 +61,7 @@ fn dis_7_1_the_capabilities_state_the_configuration_in_force_and_the_functions_s
         "doors": ["api"],
         "functions": ["capabilities", "query"],
         "lane": "external",
-        "limits": {"max_rows": 1_000},
+        "limits": {"max_rows": 500},
         "result_formats": ["arrow", "json"],
         "business_time_zone": BUSINESS_TIME_ZONE,
         "client_time_zone_allowed": true,

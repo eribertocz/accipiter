@@ -3,7 +3,7 @@
 //!
 //! For each issuer: `id`, `issuer`, `user_type`, `lane`, the address of its keys (`jwks_uri`,
 //! absent when its keys are found by discovery from `issuer`, IDN-2.4), `max_scopes`,
-//! `machine_clients`, `allow_external_machines`, and the SHA-256 of the file of
+//! `machine_clients`, `agent_clients`, `allow_external_machines`, and the SHA-256 of the file of
 //! `identity.tls_trust_bundle` (IDN-2.4a), never its content. None of them is a secret.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -32,6 +32,10 @@ pub struct ComparedIssuer {
     pub max_scopes: BTreeSet<String>,
     /// `machine_clients`.
     pub machine_clients: BTreeSet<String>,
+    /// `agent_clients`. An issuer that declares none is written as before 0.9.0, so that an
+    /// upgrade changes neither its hash nor its fields.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub agent_clients: BTreeSet<String>,
     /// `allow_external_machines`.
     pub allow_external_machines: bool,
     /// The SHA-256 of the file of `identity.tls_trust_bundle`, `sha256:` and 64 lower-case
@@ -76,6 +80,7 @@ impl ComparedIssuers {
                     .map(|scope| scope.name().to_owned())
                     .collect(),
                 machine_clients: issuer.machine_clients.clone(),
+                agent_clients: issuer.agent_clients.clone(),
                 allow_external_machines: issuer.allow_external_machines,
                 tls_trust_bundle: bundle.clone(),
             })
@@ -156,6 +161,7 @@ fn changed(old: &ComparedIssuer, new: &ComparedIssuer) -> Option<IssuerChange> {
             "machine_clients",
             old.machine_clients != new.machine_clients,
         ),
+        ("agent_clients", old.agent_clients != new.agent_clients),
         (
             "allow_external_machines",
             old.allow_external_machines != new.allow_external_machines,

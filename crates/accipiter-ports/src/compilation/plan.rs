@@ -8,7 +8,7 @@ use std::fmt;
 
 use serde_json::Value;
 
-use crate::PlanLimits;
+use crate::{PlanLimits, PublishedTable};
 
 /// The plan document exactly as the compiler produced it. Its `Debug` form shows nothing of it:
 /// it holds the SQL (AUD-1.4, ENG-3.10).
@@ -85,6 +85,18 @@ pub struct PlanFacts {
     pub metrics: Vec<String>,
     /// The names of the dimensions asked for (AUD-3.1).
     pub dimensions: Vec<String>,
+}
+
+impl PlanFacts {
+    /// The data sources the plan reads, each named as its limits and its circuit breaker name it
+    /// (LIM-9.1a).
+    #[must_use]
+    pub fn data_sources(&self) -> BTreeSet<String> {
+        self.tables_read
+            .iter()
+            .map(|relation| PublishedTable::data_source_of(relation, &self.data_source).to_owned())
+            .collect()
+    }
 }
 
 /// The versions of the data a plan reads, as far as the plan states them (CCH-2.1, CCH-2.4c).

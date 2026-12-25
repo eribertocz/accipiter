@@ -1,24 +1,34 @@
-//! The interface of the limits component: per user, per lane and per query (LIM-1, LIM-4,
-//! LIM-6).
+//! The interface of the limits component: per user, per lane, per query and per source (LIM-1,
+//! LIM-4, LIM-5, LIM-6, LIM-9).
 //!
 //! Limits protect the service; they are not access control (LIM-1.4). Nothing here takes the
 //! roles, the attributes or the scopes of an identity: a user is only the pair (`issuer_id`,
 //! `subject`), counted per lane (LIM-4.1).
 
 mod execution;
+mod monitor;
 mod rejection;
 mod slot;
+mod turn;
 mod user;
 
+use std::collections::BTreeSet;
+
 pub use execution::{ByteSize, ExecutionLimits, PlanLimits, ResultByteCount};
+pub use monitor::{
+    CircuitChange, CircuitStatus, LaneStatus, LimitsMonitor, LimitsReading, LimitsStatus,
+    MemoryBudget,
+};
 pub use rejection::{CONCURRENCY_RETRY_AFTER_SECONDS, LimitRejection};
 pub use slot::ConcurrencySlot;
+pub use turn::{AskedTurn, ExecutionTurn, QueuedTurn, SourceAnswer};
 pub use user::LimitedUser;
 
 /// The limits of the requests of every user.
 ///
 /// Each method decides at once (LIM-1.3); none waits. The order in which the request path asks
-/// them is the request path's.
+/// them is the request path's: at stage 3 the requests per minute, then the simultaneous requests
+/// (LIM-3.1); at stage 7 the turn of the query (LIM-3.2).
 pub trait RequestLimits: Send + Sync {
     /// Admits one more request of `user` within the requests per minute of its lane, and counts
     /// it (LIM-4.2). A rejected request is not counted.
@@ -43,10 +53,25 @@ pub trait RequestLimits: Send + Sync {
     ///
     /// # Errors
     ///
-    /// [`LimitRejection::Concurrency`] when every slot of the user is taken.
+    /// [`LimitRejection::Concurrency`] when every slot of the user is taken. The request, which
+    /// [`Self::admit_rate`] just counted, then counts no more (LIM-3.1).
     fn admit_concurrent(&self, user: &LimitedUser) -> Result<ConcurrencySlot, LimitRejection>;
 
     /// The limits of one execution in `user`'s lane of a plan that declares `plan` (LIM-1.1,
     /// LIM-1.2, LIM-6.1, LIM-6.3). No request can raise them.
     fn execution_limits(&self, user: &LimitedUser, plan: PlanLimits) -> ExecutionLimits;
+
+    /// Asks for the turn of a query of `user`, whose plan reads `sources`, in the worker processes
+    /// of its lane (LIM-3.2, LIM-5, LIM-9.1a).
+    ///
+    /// # Errors
+    ///
+    /// [`LimitRejection::SourceCircuitOpen`] when the circuit breaker of one of `sources` is open
+    /// and lets no request in now (LIM-9.2, LIM-9.3); otherwise [`LimitRejection::QueueFull`] when
+    /// the query cannot run at once and the queue of the lane is full (LIM-5.1).
+    fn ask_turn(
+        &self,
+        user: &LimitedUser,
+        sources: &BTreeSet<String>,
+    ) -> Result<AskedTurn, LimitRejection>;
 }

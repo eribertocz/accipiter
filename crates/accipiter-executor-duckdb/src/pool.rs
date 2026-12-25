@@ -8,6 +8,7 @@
 //! same locations, which detaches and attaches again; otherwise a free process, replaced by one
 //! prepared for the locations of the publication.
 
+mod deferred;
 mod start;
 mod stop;
 
@@ -18,18 +19,19 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 use accipiter_contracts::telemetry::METRIC_TARGET;
-use accipiter_ports::{Clock, PortFuture, ReadinessProbe};
+use accipiter_ports::{Clock, Lane, PortFuture, ReadinessProbe};
 use std::time::Duration;
 
 use arrow::array::RecordBatch;
 
-use crate::failure::ExecutionError;
+use crate::failure::{ExecutionError, SourcedFailure};
 use crate::messages::{QueryFailure, StartOrder};
 use crate::meter::Meter;
 use crate::preparation::{LaneResources, Preparation};
 use crate::process::{Grace, RunFailure, WorkerProcess};
 use crate::request::{ExecutionRequest, conformed, prepare};
 use crate::settings::Recycling;
+pub(crate) use deferred::DeferredPool;
 
 /// The alarm type of a lost worker process (EXD-1.5, OPS-5.7).
 const WORKER_LOST_ALARM: &str = "worker_lost";
@@ -74,6 +76,7 @@ struct Taken {
 
 /// The worker processes of one lane.
 pub struct WorkerPool {
+    lane: Lane,
     program: PathBuf,
     expected_engine_version: String,
     recycling: Recycling,
@@ -88,6 +91,7 @@ impl std::fmt::Debug for WorkerPool {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("WorkerPool")
+            .field("lane", &self.lane)
             .field("program", &self.program)
             .finish_non_exhaustive()
     }
@@ -116,6 +120,16 @@ impl WorkerPool {
         request: &ExecutionRequest<'_>,
         deliver: &mut dyn FnMut(RecordBatch),
     ) -> Result<(), ExecutionError> {
+        self.execute_sourced(request, deliver)
+            .map_err(|failure| failure.error)
+    }
+
+    /// [`WorkerPool::execute`], whose failure names the source that cannot be read (LIM-9.1a).
+    pub(crate) fn execute_sourced(
+        &self,
+        request: &ExecutionRequest<'_>,
+        deliver: &mut dyn FnMut(RecordBatch),
+    ) -> Result<(), SourcedFailure> {
         let (query, schema) = prepare(request, self.clock.as_ref())?;
         let publication = &request.publication.id;
         let Taken {
@@ -133,7 +147,7 @@ impl WorkerPool {
         // A slot whose replacement did not start gets a new process before its next query.
         let Some(mut process) = process.or_else(|| self.launch(index)) else {
             self.give_back(index, None, None);
-            return Err(ExecutionError::WorkerLost);
+            return Err(ExecutionError::WorkerLost.into());
         };
         let mut meter = Meter::start(self.clock.as_ref(), request.limits, request.cancellation);
         let mut typed = |batch: RecordBatch| conformed(&batch, &schema).map(&mut *deliver);
@@ -145,9 +159,9 @@ impl WorkerPool {
         let kept = self.after(index, process, &outcome);
         self.give_back(index, kept, Some(publication));
         outcome.map_err(|failure| match failure {
-            RunFailure::Lost => ExecutionError::WorkerLost,
-            RunFailure::Query(failure) => ExecutionError::from(failure),
-            RunFailure::Stopped(stop) | RunFailure::Unconfirmed(stop) => stop,
+            RunFailure::Lost => ExecutionError::WorkerLost.into(),
+            RunFailure::Query(failure) => SourcedFailure::from(failure),
+            RunFailure::Stopped(stop) | RunFailure::Unconfirmed(stop) => stop.into(),
         })
     }
 

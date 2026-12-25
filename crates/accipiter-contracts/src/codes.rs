@@ -1,4 +1,4 @@
-//! The error codes that 0.1.0 to 0.7.0 emit (ERR-1.1, `spec/reference/error-codes.md`).
+//! The error codes that 0.1.0 to 0.9.0 emit (ERR-1.1, `spec/reference/error-codes.md`).
 //!
 //! Six types keep the codes apart (ENG-3.8):
 //!
@@ -130,6 +130,16 @@ client_codes! {
         "Too many requests at the same time. Try again later.";
     LimResultBytes => "ACC_LIM_RESULT_BYTES", ResultLimit,
         "The result exceeds the maximum size.";
+    LimQueueFull => "ACC_LIM_QUEUE_FULL", RateLimited,
+        "Too many requests are waiting. Try again later.";
+    LimQueueTimeout => "ACC_LIM_QUEUE_TIMEOUT", RateLimited,
+        "The request waited too long for its turn. Try again later.";
+    LimSlowClient => "ACC_LIM_SLOW_CLIENT", Cancelled,
+        "The client did not read the response in time.";
+    LimOverloaded => "ACC_LIM_OVERLOADED", Unavailable,
+        "The service is busy. Try again later.";
+    LimSourceCircuitOpen => "ACC_LIM_SOURCE_CIRCUIT_OPEN", Unavailable,
+        "The data is temporarily unavailable. Try again later.";
     OpsStorageFull => "ACC_OPS_STORAGE_FULL", Unavailable,
         "Storage is full. Try again later.";
     OpsStorageUnavailable => "ACC_OPS_STORAGE_UNAVAILABLE", Unavailable,
@@ -369,6 +379,8 @@ startup_codes! {
         "A local storage directory is already used by another replica.";
     OpsKeyReused => "ACC_OPS_KEY_REUSED",
         "Two uses of keys share the same key.";
+    LimMemoryBudget => "ACC_LIM_MEMORY_BUDGET",
+        "The declared memory exceeds the budget.";
     ExdEngineVersion => "ACC_EXD_ENGINE_VERSION",
         "The version of the data store engine is not supported.";
     DisValueSearchFieldInvalid => "ACC_DIS_VALUE_SEARCH_FIELD_INVALID",

@@ -52,8 +52,8 @@ impl Waiting {
     }
 }
 
-/// The turn of a request to execute by itself. Once it is dropped, because the request began or
-/// went away, the next one in the order of arrival has it.
+/// The turn of a request to go on by itself. Once it is dropped, because the request asked for a
+/// worker process or went away, the next one in the order of arrival has it.
 pub(in crate::query) struct Turn(Arc<Running>);
 
 impl Drop for Turn {

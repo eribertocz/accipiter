@@ -14,6 +14,7 @@ use std::time::Duration;
 use accipiter_audit::{AuditMonitor, SealingMonitor};
 use accipiter_contracts::codes::AlarmCode;
 use accipiter_contracts::telemetry::METRIC_TARGET;
+use accipiter_ports::{AlarmChange, CircuitChange, Lane, LimitsMonitor};
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::{Counter, Gauge, Histogram, Meter};
 
@@ -54,7 +55,7 @@ const fn row(
 }
 
 /// The table of OPS-5.4, with `accipiter_alarms_total` of OPS-5.7.
-pub const METRIC_TABLE: [MetricDefinition; 20] = [
+pub const METRIC_TABLE: [MetricDefinition; 21] = [
     row(
         "accipiter_requests_total",
         MetricType::Counter,
@@ -100,6 +101,11 @@ pub const METRIC_TABLE: [MetricDefinition; 20] = [
     ),
     row("accipiter_lane_occupancy", MetricType::Gauge, &["lane"]),
     row("accipiter_queue_length", MetricType::Gauge, &["lane"]),
+    row(
+        "accipiter_queue_wait_seconds",
+        MetricType::Histogram,
+        &["lane"],
+    ),
     row("accipiter_workers_alive", MetricType::Gauge, &["lane"]),
     row(
         "accipiter_workers_replaced_total",
@@ -187,6 +193,58 @@ impl AuditMonitor for AuditMetrics {
     }
 
     fn expiry_recovered(&self) {}
+}
+
+/// The type of the alarm of a circuit breaker that opened, from the closed list of ADM-6.3
+/// (LIM-9.6): it has no code of its own.
+pub const SOURCE_CIRCUIT_OPEN: &str = "source_circuit_open";
+
+/// The lanes, their queues and the circuit breakers as metrics (OPS-5.4), with the alarm
+/// `source_circuit_open` on `accipiter_alarms_total`, counted when it opens (OPS-5.7, LIM-9.6).
+pub struct LimitsMetrics;
+
+/// Emits the value of the metric `metric` of `lane`.
+macro_rules! lane_metric {
+    ($metric:literal, $lane:expr, $value:expr) => {
+        tracing::info!(
+            target: METRIC_TARGET,
+            metric = $metric,
+            lane = $lane.as_str(),
+            value = $value
+        )
+    };
+}
+
+/// Whether the circuit breaker of `source` is open, as a gauge of 0 or 1.
+fn circuit_breaker_open(source: &str, open: bool) {
+    tracing::info!(
+        target: METRIC_TARGET,
+        metric = "accipiter_circuit_breaker_open",
+        source,
+        value = u64::from(open)
+    );
+}
+
+impl LimitsMonitor for LimitsMetrics {
+    fn occupancy(&self, lane: &Lane, busy: u64, queued: u64) {
+        lane_metric!("accipiter_lane_occupancy", lane, busy);
+        lane_metric!("accipiter_queue_length", lane, queued);
+    }
+
+    fn waited(&self, lane: &Lane, wait: Duration) {
+        lane_metric!("accipiter_queue_wait_seconds", lane, wait.as_secs_f64());
+    }
+
+    fn circuit(&self, change: &CircuitChange) {
+        circuit_breaker_open(&change.source, change.opened);
+        if change.alarm == Some(AlarmChange::Opened) {
+            AuditMetrics::alarm(SOURCE_CIRCUIT_OPEN);
+        }
+    }
+
+    fn declared(&self, source: &str) {
+        circuit_breaker_open(source, false);
+    }
 }
 
 /// One instrument of the table.

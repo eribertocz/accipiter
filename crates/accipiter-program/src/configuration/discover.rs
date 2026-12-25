@@ -59,7 +59,7 @@ pub fn discover(
 
 /// `discover.value_search_fields`: none when absent. Each could be the reference of a field in some
 /// model, and none is written twice (DIS-9.2a); and they are at most [`VALUE_SEARCH_FIELDS_MAX`]
-/// and fewer than `admitted`, the requests per minute of a user, or no search would fit in it
+/// and fewer than `admitted`, the requests per minute of a user of the most limited lane, or no search would fit in it
 /// (DIS-9.1a).
 fn value_search_fields(
     section: &Table,

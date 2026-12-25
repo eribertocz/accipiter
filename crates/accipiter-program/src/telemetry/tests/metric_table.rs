@@ -40,6 +40,7 @@ fn observe_every_metric() {
     observe!("accipiter_bytes_delivered_total", 512_u64, door = "api");
     observe!("accipiter_lane_occupancy", 2_u64, lane = "screen");
     observe!("accipiter_queue_length", 0_u64, lane = "screen");
+    observe!("accipiter_queue_wait_seconds", 0.5_f64, lane = "screen");
     observe!("accipiter_workers_alive", 4_u64, lane = "screen");
     observe!(
         "accipiter_workers_replaced_total",

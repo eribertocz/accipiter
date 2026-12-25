@@ -74,6 +74,10 @@ pub(super) fn compilation(
 pub(super) fn execution(failure: &ExecutionFailure, request_id: RequestId) -> ErrorDocument {
     match failure {
         ExecutionFailure::Accipiter(error_code) => code(*error_code, request_id),
+        // The source is for its circuit breaker alone (LIM-9.1a).
+        ExecutionFailure::SourceUnavailable { .. } => {
+            code(ErrorCode::ExdSourceUnavailable, request_id)
+        }
         ExecutionFailure::Engine {
             code: error_code,
             detail,

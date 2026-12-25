@@ -9,8 +9,8 @@ use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_ports::{
     AdoptedPublication, Clock, CompiledPlan, Execution, ExecutionFailure, ExecutionLimits,
-    Executor, FingerprintFailure, LimitRejection, ManifestId, MemoryHold, ResultByteCount,
-    ResultFacts, ResultFingerprinter, ResultGathering,
+    ExecutionTurn, Executor, FingerprintFailure, LimitRejection, ManifestId, MemoryHold,
+    ResultByteCount, ResultFacts, ResultFingerprinter, ResultGathering, SourceAnswer,
 };
 use arrow::array::RecordBatch;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
@@ -18,7 +18,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
 use super::super::delivery::CHANNEL_CAPACITY;
 use super::super::failures;
 use super::bytes::buffer_bytes;
-use super::running::{Participation, Running, Turn, Waited};
+use super::running::{Participation, Running, Waited};
 use super::{ExecutionKey, Shareable, Sharing};
 
 /// What is executed.
@@ -31,8 +31,9 @@ pub(in crate::query) struct Order {
     pub(in crate::query) fingerprinter: Box<dyn ResultFingerprinter>,
     /// What can be shared of its result.
     pub(in crate::query) shareable: Option<Shareable>,
-    /// The turn of a request that goes on by itself, given to the next one as it begins.
-    pub(in crate::query) turn: Option<Turn>,
+    /// Its worker process and its places in the sources it reads (LIM-5, LIM-9), taken until the
+    /// executor ends.
+    pub(in crate::query) turn: ExecutionTurn,
 }
 
 /// Why an execution gave no result, for every request that takes part in it (REC-9.4).
@@ -237,7 +238,7 @@ struct Executing {
     plan: CompiledPlan,
     publication: AdoptedPublication,
     limits: ExecutionLimits,
-    turn: Option<Turn>,
+    turn: ExecutionTurn,
 }
 
 /// The passage of the batches of an execution.
@@ -281,8 +282,8 @@ impl Passing {
         self.conclude(ended);
     }
 
-    /// Runs the executor on a blocking thread; its batches come through `batches`. Its turn passes
-    /// to the next request as it begins.
+    /// Runs the executor on a blocking thread; its batches come through `batches`. Its turn ends
+    /// with it, and tells whether the sources answered (LIM-9.2, LIM-9.3).
     fn execute(
         &self,
         executing: Executing,
@@ -296,12 +297,15 @@ impl Passing {
                 limits: &executing.limits,
                 cancellation: &cancellation,
             };
-            drop(executing.turn);
-            executing.executor.execute(&execution, &mut |batch| {
+            let mut gave_data = false;
+            let outcome = executing.executor.execute(&execution, &mut |batch| {
+                gave_data = true;
                 if batches.blocking_send(batch).is_err() {
                     cancellation.cancel();
                 }
-            })
+            });
+            executing.turn.end(SourceAnswer::of(&outcome, gave_data));
+            outcome
         })
     }
 

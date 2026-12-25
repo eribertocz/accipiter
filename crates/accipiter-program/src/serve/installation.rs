@@ -9,7 +9,7 @@ use accipiter_catalog::UsageTables;
 use accipiter_contracts::common::Door;
 use accipiter_core::DiscoverComponents;
 use accipiter_door_api::DoorSwitch;
-use accipiter_limits::LaneLimits;
+use accipiter_limits::{LaneLimits, LimitsSettings};
 use accipiter_ports::{AuditTrail, DiscoverSettings, Installation};
 use accipiter_semantic::{DurableModelRegistry, SemanticCompiler, menura_version};
 use accipiter_storage::places::Place;
@@ -49,17 +49,28 @@ pub fn doors_on(api: &DoorSwitch) -> Vec<Door> {
 /// What the capabilities state of the configuration in force (DIS-7.1).
 fn installation(
     doors: Vec<Door>,
-    limits: &LaneLimits,
+    limits: &LimitsSettings,
     sessions: &SessionConfiguration,
 ) -> Installation {
     let longest = NonZeroU64::new(sessions.max_duration_seconds.into());
     Installation {
         doors,
         menura_version: menura_version().unwrap_or_default(),
-        limits: stated_limits(limits),
+        limits: limits_by_lane(limits),
         client_time_zone_allowed: sessions.allow_client_time_zone,
         max_session_seconds: longest.unwrap_or(NonZeroU64::MIN),
     }
+}
+
+/// The limits of each lane with worker processes, by its name (DIS-7.1a).
+fn limits_by_lane(limits: &LimitsSettings) -> Map<String, Value> {
+    let lanes = limits.lanes.iter();
+    lanes
+        .map(|(lane, settings)| {
+            let stated = Value::Object(stated_limits(&settings.limits));
+            (lane.as_str().to_owned(), stated)
+        })
+        .collect()
 }
 
 /// The limits a request or its user can reach, with the names of `[limits.defaults]` and sizes

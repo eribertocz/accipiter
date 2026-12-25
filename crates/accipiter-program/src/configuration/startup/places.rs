@@ -8,7 +8,6 @@ use accipiter_storage::places::{
 };
 use toml::{Table, Value};
 
-use super::super::form::table_at;
 use super::super::limits::byte_size;
 use super::super::merged::Found;
 use super::super::problem::Problem;
@@ -47,18 +46,6 @@ pub fn place_findings(place: &str, section: Option<&Table>, found: &mut Vec<Foun
         }
         _ => {}
     }
-}
-
-/// Whether the durable, the seals or the work place is a local directory (OPS-2.8).
-pub fn declares_local_place(table: &Table) -> bool {
-    let storage = table_at(table, "storage");
-    PLACES.iter().any(|place| {
-        storage
-            .and_then(|storage| table_at(storage, place))
-            .and_then(|section| section.get("url"))
-            .and_then(Value::as_str)
-            .is_some_and(|url| local_place(place, url).is_some())
-    })
 }
 
 /// The directory of the local place `place` at `url`: `file:///<absolute path>` (OPS-2.8) or, for

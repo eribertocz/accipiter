@@ -1,8 +1,8 @@
 //! The content of the status object and of the cancellation mark of a request, as JSON.
 //!
-//! The status is `{"owner", "status", "error", "rows_sent", "bytes_sent", "ended_at"}`: the
-//! digest of the owner, the `status` of API-6.1, its error document or `null`, the counts, and
-//! the instant it ended as a decimal number of nanoseconds since the Unix epoch, or `null`. The
+//! The status is `{"owner", "status", "queue_position", "error", "rows_sent", "bytes_sent",
+//! "ended_at"}`: the digest of the owner, the `status` of API-6.1, its position when it is
+//! `queued` or `null`, its error document or `null`, the counts, and the instant it ended as a decimal number of nanoseconds since the Unix epoch, or `null`. The
 //! mark is `{"by"}`, with `client`, `operator` or `limit`.
 
 use accipiter_contracts::RequestId;
@@ -24,6 +24,7 @@ pub(super) fn status_bytes(owner: &str, status: &RequestStatus) -> Result<Vec<u8
     let content = json!({
         "owner": owner,
         "status": status.state.name(),
+        "queue_position": status.state.queue_position(),
         "error": error,
         "rows_sent": status.rows_sent,
         "bytes_sent": status.bytes_sent,
@@ -75,6 +76,10 @@ pub(super) fn parse_mark(bytes: &[u8]) -> Result<CancelledBy, StoreError> {
 /// The stage of the request in `content`.
 fn state(content: &Map<String, Value>) -> Result<RequestState, StoreError> {
     let name = text(content, "status")?;
+    if name == "queued" {
+        let position = count(content, "queue_position")?;
+        return Ok(RequestState::Queued { position });
+    }
     if name == "running" {
         return Ok(RequestState::Running);
     }

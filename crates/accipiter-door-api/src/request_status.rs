@@ -1,11 +1,13 @@
 //! `GET /v1/requests/{id}` and `DELETE /v1/requests/{id}`: the status of a request and its
 //! cancellation, as JSON (API-6.1, API-6.2, ERR-1.7).
 
+use accipiter_core::interfaces::CancelledBy;
 use accipiter_core::{CancelAnswer, Identity, QueryPath, RequestId, RequestStatus};
 use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::{Value, json};
 
+use crate::request_count::CountedLane;
 use crate::responses::{document_response, internal, with_body};
 
 /// The media type of the status body.
@@ -32,7 +34,7 @@ pub(crate) async fn status(
 
 /// The cancellation of the request the path `request_path` names: 202 with its status once the
 /// cancellation mark is written, or 200 with the final status of a request that already ended
-/// (API-6.2).
+/// (API-6.2). Cancelling a request of another user is an operation function (LIM-2.7).
 pub(crate) async fn cancel(
     path: &QueryPath,
     identity: &Identity,
@@ -41,8 +43,16 @@ pub(crate) async fn cancel(
 ) -> Response {
     let requested = request_path.strip_prefix(PREFIX).unwrap_or_default();
     match path.cancel_request(request_id, identity, requested).await {
-        Ok(CancelAnswer::Requested(status)) => respond(StatusCode::ACCEPTED, &status),
-        Ok(CancelAnswer::AlreadyEnded(status)) => respond(StatusCode::OK, &status),
+        Ok((by, answer)) => {
+            let mut response = match answer {
+                CancelAnswer::Requested(status) => respond(StatusCode::ACCEPTED, &status),
+                CancelAnswer::AlreadyEnded(status) => respond(StatusCode::OK, &status),
+            };
+            if by == CancelledBy::Operator {
+                CountedLane::emergency().mark(&mut response);
+            }
+            response
+        }
         Err(document) => document_response(&document),
     }
 }
@@ -55,8 +65,8 @@ fn respond(code: StatusCode, status: &RequestStatus) -> Response {
     }
 }
 
-/// `{request_id, status, queue_position, rows_sent, bytes_sent, error}` (API-6.1). No request
-/// waits in a queue in 0.3.0, so `queue_position` is `null`.
+/// `{request_id, status, queue_position, rows_sent, bytes_sent, error}` (API-6.1), where
+/// `queue_position` is `null` unless the request is `queued` (LIM-11.2).
 fn body(status: &RequestStatus) -> Option<Vec<u8>> {
     let error = match status.state.error() {
         Some(document) => serde_json::to_value(document).ok()?,
@@ -65,7 +75,7 @@ fn body(status: &RequestStatus) -> Option<Vec<u8>> {
     let content = json!({
         "request_id": status.request_id.to_string(),
         "status": status.state.name(),
-        "queue_position": Value::Null,
+        "queue_position": status.state.queue_position(),
         "rows_sent": status.rows_sent,
         "bytes_sent": status.bytes_sent,
         "error": error,

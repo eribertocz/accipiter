@@ -6,7 +6,7 @@
 //! (IDN-12), the storage interface the components write through (ENG-2.7, OPS-2.3), and the
 //! check that a directory is private (TEC-1.7, EXD-3.5). The interface of each other component
 //! is added by the issue that implements that component: so far, the limits (LIM-1, LIM-4,
-//! LIM-6). It also holds the adopted data publication the request path reads (SES-6.2, REC-5.3)
+//! LIM-5, LIM-6, LIM-9). It also holds the adopted data publication the request path reads (SES-6.2, REC-5.3)
 //! and the read-only store of the Mergus catalog and the list of adopted publications (SES-6.6),
 //! and the model registry with the content of every registered version (SES-6.7), with the
 //! active model the request path and the door read (ADM-3). It also holds the events the audit
@@ -110,8 +110,10 @@ pub use identity::{
 };
 pub use kept_receipts::{KeptReceipts, ReceiptOwner};
 pub use limits::{
-    ByteSize, CONCURRENCY_RETRY_AFTER_SECONDS, ConcurrencySlot, ExecutionLimits, LimitRejection,
-    LimitedUser, PlanLimits, RequestLimits, ResultByteCount,
+    AskedTurn, ByteSize, CONCURRENCY_RETRY_AFTER_SECONDS, CircuitChange, CircuitStatus,
+    ConcurrencySlot, ExecutionLimits, ExecutionTurn, LaneStatus, LimitRejection, LimitedUser,
+    LimitsMonitor, LimitsReading, LimitsStatus, MemoryBudget, PlanLimits, QueuedTurn,
+    RequestLimits, ResultByteCount, SourceAnswer,
 };
 pub use model_registry::{
     Activation, ActiveModel, ActiveModelState, Administrator, ModelAdministration, ModelDiagnostic,

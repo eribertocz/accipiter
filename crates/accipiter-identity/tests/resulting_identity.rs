@@ -508,3 +508,48 @@ fn idn_5_2_an_identity_is_not_reused_without_validating_again() {
         Err(IdentityRejection::TokenExpired)
     );
 }
+
+/// The identity of `claims` when `company-assistant` is one of the `agent_clients`.
+fn with_assistant(claims: &serde_json::Value) -> accipiter_ports::Identity {
+    let machines = "machine_clients = [\"weekly-report\"]";
+    let text = CONFIGURATION.replace(
+        machines,
+        &format!("{machines}\nagent_clients = [\"company-assistant\"]"),
+    );
+    let token = AccessToken::new(company_token(&claims_with(claims)));
+    let validated = JwtValidator::new(settings_of(&text), keys()).validate(&token, None, at(NOW));
+    validated.unwrap().identity
+}
+
+// Covers: behavior/limits/lanes-and-fairness.md#10
+#[test]
+fn lim_2_2_the_lane_of_an_external_issuer_is_external() {
+    let external = CONFIGURATION.replace("lane = \"external\"", "lane = \"screen\"");
+    let token = AccessToken::new(partner_token(&json!({"client_id": "weekly-report"})));
+    let validated = JwtValidator::new(settings_of(&external), keys())
+        .validate(&token, None, at(NOW))
+        .unwrap();
+    assert_eq!(validated.identity.lane.as_str(), "external");
+}
+
+// Covers: behavior/limits/lanes-and-fairness.md#19
+#[test]
+fn lim_2_2a_an_assistant_changes_the_lane_and_nothing_else() {
+    let assistant = with_assistant(&json!({"client_id": "company-assistant"}));
+    let person = with_assistant(&json!({"client_id": "portal"}));
+    let without_client = with_assistant(&json!({}));
+    assert_eq!(assistant.lane.as_str(), "agents");
+    assert_eq!(person.lane.as_str(), "screen");
+    assert_eq!(without_client.lane.as_str(), "screen");
+    let mut expected = person.clone();
+    expected.lane = assistant.lane.clone();
+    expected.actor = assistant.actor.clone();
+    assert_eq!(assistant, expected);
+}
+
+#[test]
+fn lim_2_2_a_machine_goes_to_the_lane_of_the_agents() {
+    let machine = with_assistant(&json!({"client_id": "weekly-report"}));
+    assert_eq!(machine.user_type, UserType::Machine);
+    assert_eq!(machine.lane.as_str(), "agents");
+}

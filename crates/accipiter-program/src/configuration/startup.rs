@@ -1,7 +1,7 @@
 //! The keys the real components of the request path take at start-up: the storage places, the
 //! receipt signing key, the business time zone, the retention of the audit log, the data sources
-//! of the `DuckDB` executor, the second approver of models and the worker processes of the one
-//! lane (OPS-2.1, RCP-4.2, REC-2.6, RCP-2.8, EXD-4.1, ADM-3.4, LIM-1.1).
+//! of the `DuckDB` executor and the second approver of models (OPS-2.1, RCP-4.2, REC-2.6, RCP-2.8,
+//! EXD-4.1, ADM-3.4).
 //!
 //! The time zone, the retention and the size caps have a default from 0.6.0 (ADM-10.12), which
 //! is in the table before it is read here.
@@ -24,14 +24,14 @@
 //! `url = "file:///<absolute path>"` with no `credentials` (OPS-2.8): a relative path, or
 //! `credentials` on a local place, is `value not allowed`. From 0.6.0 the `url` of these three
 //! may also be the absolute path itself (ADM-10.8). `deployment.expected_replicas` is read
-//! for OPS-2.9: a local place starts only when it is 1, which it is when absent (ADM-10.12).
+//! for OPS-2.9: a local place starts only when it is 1, which it is when absent (ADM-2.9e).
 //! From 0.6.0 `storage.owner_digest_key`, the secret of the owner digest key, is required: it is
 //! one of the keys an installer generates (OPS-2.14a, ADM-10.12).
 
 mod places;
 
 use std::collections::BTreeSet;
-use std::num::{NonZeroU32, NonZeroUsize};
+use std::num::NonZeroU32;
 use std::ops::RangeInclusive;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -53,7 +53,7 @@ use super::merged::Found;
 use super::problem::Problem;
 use super::seal_services::{self, TimestampServiceSettings};
 use super::secret_files::secret_reference as secret;
-pub(super) use places::{declares_local_place, local_directory, place_declaration, place_findings};
+pub(super) use places::{local_directory, place_declaration, place_findings};
 use places::{max_bytes, place_value_valid};
 
 /// The places that are `s3://` buckets or local directories (OPS-2.1, OPS-2.8, ADM-2.9).
@@ -99,10 +99,6 @@ pub struct StartupSettings {
     pub sources: BTreeSet<String>,
     /// `models.require_second_approver` (ADM-3.4).
     pub require_second_approver: bool,
-    /// `limits.defaults.workers`: the worker processes of the one lane (LIM-1.1).
-    pub workers: NonZeroUsize,
-    /// `limits.defaults.worker_threads`.
-    pub worker_threads: NonZeroU32,
 }
 
 /// The dotted key of the owner digest key, required from 0.6.0 (OPS-2.14a).
@@ -289,8 +285,6 @@ pub fn startup(table: &Table, s3: Option<&S3Endpoint>) -> Option<StartupSettings
         |section: &Table, key: &str| section.get(key).and_then(Value::as_str).map(str::to_owned);
     let place = |name: &str| place_declaration(name, table_at(storage, name)?);
     let local = table_at(storage, "local_temp")?;
-    let defaults = table_at(table, "limits").and_then(|limits| table_at(limits, "defaults"))?;
-    let count = |key: &str| defaults.get(key).and_then(Value::as_integer);
     Some(StartupSettings {
         storage: StorageDeclaration {
             s3: s3.cloned(),
@@ -321,13 +315,11 @@ pub fn startup(table: &Table, s3: Option<&S3Endpoint>) -> Option<StartupSettings
             .and_then(|models| models.get("require_second_approver"))
             .and_then(Value::as_bool)
             .unwrap_or(false),
-        workers: NonZeroUsize::new(usize::try_from(count("workers")?).ok()?)?,
-        worker_threads: NonZeroU32::new(u32::try_from(count("worker_threads")?).ok()?)?,
     })
 }
 
-/// `deployment.expected_replicas` as OPS-2.9 reads it: [`ExpectedReplicas::One`] only for 1. With
-/// a local place, an absent key took its default, 1, before (ADM-10.12).
+/// `deployment.expected_replicas` as OPS-2.9 reads it: [`ExpectedReplicas::One`] only for 1. An
+/// absent key took its default, 1, before (ADM-2.9e).
 fn expected_replicas(table: &Table) -> ExpectedReplicas {
     let declared = table_at(table, "deployment")
         .and_then(|deployment| deployment.get("expected_replicas"))
