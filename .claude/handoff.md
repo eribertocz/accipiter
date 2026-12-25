@@ -48,4 +48,5 @@ v0.8.0; `ornis-delivery` 0.2.2. Board: `eribertocz/ornis#28`.
 
 ## Maintainer's decisions since the last hand-over
 
+- `jiff` is approved as a direct dependency, for the day of the quota (TEC-3, #515).
 - 0.8.0 goes out with Menura 1.6.2, and 1.7.0 enters in 0.9.0 (decision 0089).
