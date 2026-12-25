@@ -3,7 +3,7 @@
 use accipiter_ports::{ModelRegistryError, ModelVersion};
 
 use crate::validation::diagnostics;
-use menura_core::{LoadOptions, load, validate};
+use menura_core::{LoadOptions, dependencies, load, validate};
 
 /// Validates `model` against the catalog schema `catalog_schema` with Menura's `validate` and
 /// `load`, and gives its version: the `model_hash` of the loaded model (ADM-3.1, ADM-3.2,
@@ -25,5 +25,8 @@ pub(crate) fn model_version(
     }
     let handle = load(model, catalog_schema, None, &options)
         .map_err(|document| ModelRegistryError::Invalid(diagnostics(document.errors)))?;
-    ModelVersion::new(handle.model().hash().as_str()).ok_or(ModelRegistryError::Corrupt)
+    // The supported surface of Menura gives the hash only in its documents (CON-6.6 of Menura).
+    let document = dependencies(&handle)
+        .map_err(|document| ModelRegistryError::Invalid(diagnostics(document.errors)))?;
+    ModelVersion::new(document.model_hash.as_str()).ok_or(ModelRegistryError::Corrupt)
 }

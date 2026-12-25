@@ -125,11 +125,30 @@ jobs:
       - name: Build
         run: python scripts/release/build.py "${{ matrix.platform }}" "release-build/${{ matrix.platform }}"
       - name: Upload the programs
+        id: upload-programs
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
+        with: &upload-programs
           name: build-${{ matrix.platform }}
           path: release-build/
           if-no-files-found: error
+          overwrite: true
+      - name: Wait before the second try
+        if: steps.upload-programs.outcome == 'failure'
+        run: sleep 10
+      - name: Upload the programs, second try
+        id: upload-programs-again
+        if: steps.upload-programs.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: *upload-programs
+      - name: Wait before the third try
+        if: steps.upload-programs-again.outcome == 'failure'
+        run: sleep 30
+      - name: Upload the programs, third try
+        if: steps.upload-programs-again.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: *upload-programs
 
   check:
     name: delivery
@@ -155,19 +174,56 @@ jobs:
       - name: Install cargo-cyclonedx and just
         run: cargo install --locked "cargo-cyclonedx@${CARGO_CYCLONEDX_VERSION}" "just@${JUST_VERSION}"
       - name: Download the programs
+        id: download-programs
+        continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
+        with: &download-programs
           pattern: build-*
           path: target/builds
           merge-multiple: true
+      - name: Wait before the second try
+        if: steps.download-programs.outcome == 'failure'
+        run: sleep 10
+      - name: Download the programs, second try
+        id: download-programs-again
+        if: steps.download-programs.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: *download-programs
+      - name: Wait before the third try
+        if: steps.download-programs-again.outcome == 'failure'
+        run: sleep 30
+      - name: Download the programs, third try
+        if: steps.download-programs-again.outcome == 'failure'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: *download-programs
       - name: Assemble the files, check them and start them
         run: just release-dry-run
       - name: Upload the report and the files that are not programs
+        id: upload-report-and-files-that-are-not-programs
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
+        with: &upload-report-and-files-that-are-not-programs
           name: delivery-report
           path: |
             target/delivery-report.json
             target/release-files/*.json
             target/release-files/*.txt
           if-no-files-found: error
+          overwrite: true
+      - name: Wait before the second try
+        if: steps.upload-report-and-files-that-are-not-programs.outcome == 'failure'
+        run: sleep 10
+      - name: Upload the report and the files that are not programs, second try
+        id: upload-report-and-files-that-are-not-programs-again
+        if: steps.upload-report-and-files-that-are-not-programs.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: *upload-report-and-files-that-are-not-programs
+      - name: Wait before the third try
+        if: steps.upload-report-and-files-that-are-not-programs-again.outcome == 'failure'
+        run: sleep 30
+      - name: Upload the report and the files that are not programs, third try
+        if: steps.upload-report-and-files-that-are-not-programs-again.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: *upload-report-and-files-that-are-not-programs

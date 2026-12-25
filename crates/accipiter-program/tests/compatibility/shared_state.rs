@@ -1,6 +1,6 @@
 //! What a replica of the previous version and one of the branch share besides the receipts, the
-//! models and the chains (ADM-8.3): the sessions, and the audit log with the
-//! records of the discover functions and of the cache, which the previous version does not have.
+//! models and the chains (ADM-8.3): the sessions, and the audit log with the records of the
+//! discover functions and of the cache.
 
 use serde_json::{Value, json};
 

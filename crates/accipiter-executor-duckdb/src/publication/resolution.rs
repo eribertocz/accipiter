@@ -7,7 +7,7 @@ use accipiter_ports::{PinKind, PublishedTable, UtcTimestamp};
 
 use super::{
     AttachedCatalog, AttachedDatabase, NamedRelation, PinnedSnapshot, Publication,
-    PublicationSources, SourceKeys,
+    PublicationSources, SourceKeys, TableName,
 };
 use crate::ducklake::pinned_snapshot;
 use crate::failure::ExecutionError;
@@ -31,8 +31,8 @@ pub struct NeededTables<'a> {
 /// # Errors
 ///
 /// `ACC_EXD_VERSION_EXPIRED` once `readable_until` has passed (EXD-4.7);
-/// `ACC_EXD_SOURCE_UNAVAILABLE` for a source with no table (EXD-4.1) or an encrypted table
-/// without its key (EXD-4.13); `ACC_EXD_PIN_KIND_UNSUPPORTED` for a table that is neither a
+/// `ACC_EXD_SOURCE_UNAVAILABLE` for a source with no table or that is no name of two or three
+/// parts (EXD-4.1), or an encrypted table without its key (EXD-4.13); `ACC_EXD_PIN_KIND_UNSUPPORTED` for a table that is neither a
 /// `live` `duckdb` table whose `physical` is its `name` nor a `DuckLake` table of a catalog this
 /// version reads (EXD-2.4, EXD-4.1a, EXD-4.5, EXD-4.12), or one database name with several
 /// locations (EXD-4.1).
@@ -64,31 +64,13 @@ pub fn sources_for(
     Ok(resolution.into_sources(&publication.id, needed.data_source))
 }
 
-/// The data source (LIM-9.1a) of the first relation of `needed` that has no table in
-/// `publication`, or whose table lacks its key: the one for which [`sources_for`] gives
-/// `ACC_EXD_SOURCE_UNAVAILABLE`.
-pub fn unreadable_source(
-    publication: &Publication,
-    needed: &NeededTables<'_>,
-    keys: &dyn SourceKeys,
-) -> Option<String> {
-    let is_unreadable = |source: &&String| {
-        PublishedTable::of_source(&publication.tables, source).is_none_or(|table| {
-            let placement = Placement::of(table, needed.data_source, keys);
-            matches!(placement, Err(ExecutionError::SourceUnavailable))
-        })
-    };
-    let source = needed.sources.iter().find(is_unreadable)?;
-    Some(PublishedTable::data_source_of(source, needed.data_source).to_owned())
-}
-
 /// Where one table is read from and the name the SQL reads it by.
 #[derive(Debug, Clone)]
 struct Placement<'a> {
     /// The database name of EXD-4.1.
-    database: &'a str,
-    schema: &'a str,
-    name: &'a str,
+    database: String,
+    schema: String,
+    name: String,
     table: &'a PublishedTable,
     /// The snapshot of its catalog, `None` for a `live` table.
     pinned: Option<PinnedSnapshot>,
@@ -117,16 +99,11 @@ impl<'a> Placement<'a> {
         } else {
             None
         };
-        let parts: Vec<&str> = table.name.split('.').collect();
-        let (database, schema, name) = match parts.as_slice() {
-            [catalog, schema, name] => (*catalog, *schema, *name),
-            [schema, name] => (data_source, *schema, *name),
-            _ => return Err(ExecutionError::SourceUnavailable),
-        };
+        let name = TableName::read(&table.name).ok_or(ExecutionError::SourceUnavailable)?;
         Ok(Self {
-            database,
-            schema,
-            name,
+            database: name.database.unwrap_or_else(|| data_source.to_owned()),
+            schema: name.schema,
+            name: name.table,
             table,
             pinned,
             key,
@@ -136,7 +113,7 @@ impl<'a> Placement<'a> {
     /// The file of this `live` table, to attach.
     fn live_file(&self, required: bool) -> AttachedDatabase {
         AttachedDatabase {
-            name: self.database.to_owned(),
+            name: self.database.clone(),
             location: self.table.location.clone(),
             required,
             encryption_key: self.key.clone(),
@@ -146,9 +123,9 @@ impl<'a> Placement<'a> {
     /// The name of this `DuckLake` table, to create.
     fn relation(&self, required: bool) -> NamedRelation {
         NamedRelation {
-            database: self.database.to_owned(),
-            schema: self.schema.to_owned(),
-            name: self.name.to_owned(),
+            database: self.database.clone(),
+            schema: self.schema.clone(),
+            name: self.name.clone(),
             physical: self.table.physical.clone(),
             required,
         }
@@ -170,7 +147,7 @@ impl Resolution {
         let read_from = (placement.table.pin.kind, placement.table.location.clone());
         let shared = self
             .locations
-            .entry(placement.database.to_owned())
+            .entry(placement.database.clone())
             .or_insert_with(|| read_from.clone());
         if *shared != read_from {
             return Err(ExecutionError::PinKindUnsupported);
@@ -199,7 +176,7 @@ impl Resolution {
     /// the name of a `live` file.
     fn add_other_ducklake_tables(&mut self, others: &[Placement<'_>]) {
         for other in others.iter().filter(|other| other.pinned.is_some()) {
-            if self.databases.contains_key(other.database) {
+            if self.databases.contains_key(&other.database) {
                 continue;
             }
             if let Some(catalog) = self.catalogs.get_mut(&other.table.location) {
@@ -213,12 +190,12 @@ impl Resolution {
     fn add_other_live_tables(&mut self, others: &[Placement<'_>]) {
         let mut files: BTreeMap<&str, Option<AttachedDatabase>> = BTreeMap::new();
         for other in others {
-            if self.has_name(other.database) {
+            if self.has_name(&other.database) {
                 continue;
             }
             let file = other.live_file(false);
             let known = files
-                .entry(other.database)
+                .entry(&other.database)
                 .or_insert_with(|| Some(file.clone()));
             let shared = known
                 .as_ref()

@@ -35,7 +35,7 @@ mod receipt_key;
 mod replicas;
 
 /// The Menura commit of TEC-3.
-const MENURA_COMMIT: &str = "04a916933bbbce2856a49359893b8e0d786353f8";
+const MENURA_COMMIT: &str = "1f5b3a1a2206236c17aa5cbde71cf989d674043c";
 /// The conformance model.
 const MODEL: &str = "cat-state-valid-001";
 /// The session settings under which Menura fills the data of a case (Menura CS-4.2).

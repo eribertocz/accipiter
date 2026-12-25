@@ -40,7 +40,7 @@ def zip_of(files):
 
 def unreachable(name):
     """A fetch of a release that cannot be reached."""
-    raise fetch_previous_release.Unreachable(f"v0.7.0 {name} failed: URLError")
+    raise fetch_previous_release.Unreachable(f"v0.8.0 {name} failed: URLError")
 
 
 class FetchPreviousReleaseTest(unittest.TestCase):
@@ -74,7 +74,7 @@ class FetchPreviousReleaseTest(unittest.TestCase):
         asked = []
         status, output = self.run_main(lambda name: asked.append(name) or archive, {}, archive)
         self.assertEqual((status, output), (0, ""))
-        self.assertEqual(asked, ["accipiter-0.7.0-linux-x86-64.tar.gz"])
+        self.assertEqual(asked, ["accipiter-0.8.0-linux-x86-64.tar.gz"])
         directory = fetch_previous_release.destination(self.root)
         self.assertEqual({path.name: path.read_bytes() for path in directory.iterdir()}, PROGRAMS)
         self.assertTrue(os.access(directory / "accipiter", os.X_OK))
@@ -93,7 +93,7 @@ class FetchPreviousReleaseTest(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertEqual(
             output,
-            "FAIL previous-release\nTST-2.14: the SHA-256 of accipiter-0.7.0-linux-x86-64.tar.gz "
+            "FAIL previous-release\nTST-2.14: the SHA-256 of accipiter-0.8.0-linux-x86-64.tar.gz "
             "is not the pinned one\n",
         )
         read_member.assert_not_called()
@@ -113,7 +113,7 @@ class FetchPreviousReleaseTest(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertEqual(
             output,
-            "skip previous-release (v0.7.0 accipiter-0.7.0-linux-x86-64.tar.gz failed: URLError)\n",
+            "skip previous-release (v0.8.0 accipiter-0.8.0-linux-x86-64.tar.gz failed: URLError)\n",
         )
         status, output = self.run_main(unreachable, {"CI": "true"})
         self.assertEqual(status, 1)

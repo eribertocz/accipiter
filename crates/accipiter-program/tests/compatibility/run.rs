@@ -27,8 +27,6 @@ pub struct Run {
     catalog_prefix: String,
     environment: String,
     cache_key: String,
-    /// The keys of `[cache.shared]` that the replicas started from now on have besides.
-    pub more_cache_keys: &'static str,
     /// The lake and its publications.
     pub lake: Lake,
 }
@@ -46,7 +44,6 @@ impl Run {
             lake: Lake::create(&root, &inputs.model),
             // 32 bytes in base64url.
             cache_key: format!("{digits:A<43.42}\n"),
-            more_cache_keys: "",
             catalog_prefix: format!("runs/{id}/catalog"),
             environment: format!("run-{id}"),
             root,
@@ -78,8 +75,7 @@ impl Run {
     /// Waits until the shared tier holds `count` results of the run: they are written after the
     /// answer (CCH-3.4).
     pub fn wait_for_shared(&self, count: usize) {
-        let work = stores::bucket(&self.client_secrets(), WORK_BUCKET);
-        let held = || stores::shared_results(&work, &self.cache_key);
+        let held = || self.shared_results();
         for _ in 0..WRITE_ATTEMPTS {
             if held() == count {
                 return;
@@ -87,6 +83,12 @@ impl Run {
             std::thread::sleep(Duration::from_secs(1));
         }
         panic!("the shared tier holds {}, not {count}", held());
+    }
+
+    /// How many results of the run the shared tier holds.
+    pub fn shared_results(&self) -> usize {
+        let work = stores::bucket(&self.client_secrets(), WORK_BUCKET);
+        stores::shared_results(&work, &self.cache_key)
     }
 
     /// The secrets directory of the test's own clients of the buckets.
@@ -107,7 +109,6 @@ impl Run {
             catalog_prefix: &self.catalog_prefix,
             environment: &self.environment,
             cache_key: &self.cache_key,
-            more_cache_keys: self.more_cache_keys,
         }
     }
 

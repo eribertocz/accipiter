@@ -1,8 +1,7 @@
 """Tests of the CI side of the compatibility matrix (CIN-5, CIN-4.4).
 
 `count_tests.py` counts a platform's test run, `write_compatibility_results.py` writes the results
-file of a `ci` run, `find_compatibility_results.py` finds it for a release, and the builder turns
-it into the matrix or fails.
+file of a `ci` run, and the builder turns it into the matrix or fails.
 """
 import contextlib
 import io
@@ -14,7 +13,6 @@ import unittest
 
 import build_compatibility_matrix
 import count_tests
-import find_compatibility_results
 import run
 import write_compatibility_results as results
 
@@ -33,7 +31,7 @@ WORKSPACE_FILES = {
     "Cargo.toml": '[workspace.package]\nversion = "0.3.1"\n',
     "Cargo.lock": (
         'version = 4\n\n[[package]]\nname = "duckdb"\nversion = "1.20001.0"\n\n'
-        '[[package]]\nname = "menura-core"\nversion = "1.6.2"\n'
+        '[[package]]\nname = "menura-core"\nversion = "1.7.0"\n'
     ),
     "crates/accipiter-session/src/catalog/schema.rs": (
         '    required("contract", Node::OneOf(&["mergus_manifest"])),\n'
@@ -161,7 +159,7 @@ class TestCompatibilityResults(unittest.TestCase):
             {
                 "platform": "linux-x86-64",
                 "checks": ["test", "fidelity"],
-                "menura_version": "1.6.2",
+                "menura_version": "1.7.0",
                 "engine": "duckdb",
                 "engine_version": "2.0.1",
                 "manifest_contract_version": "1",
@@ -261,65 +259,6 @@ class TestReleaseMatrixFromResults(unittest.TestCase):
             code, lines = build_matrix(directory, document)
         self.assertEqual(code, 1)
         self.assertIn("CIN-5.4: check 'fidelity' of row linux-x86-64/duckdb did not run", lines)
-
-    def cin_5_4_tag_commit_without_ci_run_fails(self):
-        """No `ci` push run on the tag commit: nothing to build the matrix from."""
-        def fetch(path):
-            return {"total_count": 0, "workflow_runs": []}
-        code, lines = find(fetch)
-        self.assertEqual(code, 1)
-        self.assertEqual(
-            lines, ["FAIL compatibility-results", f"CIN-5.4: no ci push run on commit {COMMIT}"]
-        )
-
-    def cin_5_4_missing_artifact_fails(self):
-        """The `ci` run of the tag commit has no `compatibility-results` artifact: the job fails."""
-        code, lines = find(release_api(artifacts=[{"name": "compatibility-results",
-                                                    "expired": True}]))
-        self.assertEqual(code, 1)
-        self.assertEqual(
-            lines,
-            [
-                "FAIL compatibility-results",
-                f"CIN-5.4: ci run 12 of commit {COMMIT} has no artifact compatibility-results",
-            ],
-        )
-
-    def cin_4_4_latest_run_with_its_artifact_is_found(self):
-        """The latest `ci` push run of the commit is chosen and written as a step output."""
-        artifacts = [{"name": "compatibility-results", "expired": False}]
-        with tempfile.TemporaryDirectory() as directory:
-            output = pathlib.Path(directory) / "github-output"
-            code, lines = find(release_api(artifacts), output)
-            written = output.read_text()
-        self.assertEqual((code, lines), (0, ["ok compatibility-results"]))
-        self.assertEqual(written, "run=12\n")
-
-
-def release_api(artifacts):
-    """A fake REST API with two `ci` push runs of the commit; the later one has `artifacts`."""
-    documents = {
-        f"actions/workflows/ci.yml/runs?event=push&head_sha={COMMIT}&per_page=100": {
-            "total_count": 2,
-            "workflow_runs": [{"id": 5, "head_sha": COMMIT}, {"id": 12, "head_sha": COMMIT}],
-        },
-        "actions/runs/12/artifacts?name=compatibility-results&per_page=100": {
-            "total_count": len(artifacts),
-            "artifacts": artifacts,
-        },
-    }
-    return documents.__getitem__
-
-
-def find(fetch, output=None):
-    """Run the finder; return its exit code and its output lines."""
-    arguments = ["--commit", COMMIT]
-    if output is not None:
-        arguments += ["--github-output", str(output)]
-    lines = io.StringIO()
-    with contextlib.redirect_stdout(lines):
-        code = find_compatibility_results.main(arguments, fetch)
-    return code, lines.getvalue().splitlines()
 
 
 if __name__ == "__main__":

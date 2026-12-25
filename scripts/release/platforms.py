@@ -1,10 +1,10 @@
 """The platforms of a release (TEC-1.5) and how each one names its files (CIN-4.8).
 
-The names are those of the delivery contract C6 1.0 of `ornis` (`DLV-2.2`, `DLV-3.2`).
+The names are those of the delivery contract C6 1.1 of `ornis` (`DLV-2.2`, `DLV-3.2`).
 """
 import dataclasses
 
-# The oldest systems of C6 1.0 (`DLV-2.2`, `DLV-2.3`): macOS 14 and the GNU C library 2.34.
+# The oldest systems of C6 1.1 (`DLV-2.2`, `DLV-2.3`): macOS 14 and the GNU C library 2.34.
 MACOS_MINIMUM = (14, 0)
 GLIBC_NEWEST = (2, 34)
 

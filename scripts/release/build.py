@@ -3,8 +3,8 @@
 Usage: build.py <platform> <output directory>
 
 It runs on a machine of that platform, with the pinned toolchain and the signed extensions
-already fetched (`just ducklake`). The dependencies are fetched first, from `Cargo.lock`; then
-nothing is downloaded. The paths of the checkout and of the cargo home are remapped, so the
+already fetched (`just ducklake`). The dependencies are fetched first, from `Cargo.lock`, tried
+again when the network fails (CIN-4.3a); then nothing is downloaded. The paths of the checkout and of the cargo home are remapped, so the
 programs do not depend on where the machine keeps them.
 
 - Linux: the build runs in a container without network whose system has the GNU C library 2.28,
@@ -26,6 +26,9 @@ from commands import ROOT
 from components import PROGRAM_CRATES
 from containers import fetch_image
 from documents import PROGRAMS
+
+sys.path.append(str(ROOT / "scripts" / "ci"))
+import attempts
 
 # `manylinux_2_28` of the Python Packaging Authority: AlmaLinux 8, GNU C library 2.28, GCC 14. Not
 # the one of 2.34: that is AlmaLinux 9, whose GNU C library 2.34 also has `_dl_find_object`, a symbol
@@ -86,12 +89,19 @@ def in_container(command, variables, directories, path):
             "bash", "-c", f'PATH="{path}:$PATH" exec "$@"', "build", *command]
 
 
+def fetch_dependencies(run=subprocess.run):
+    """Download the dependencies of `Cargo.lock`, at most three times (CIN-4.3a). Cargo checks
+    each one against the lock file."""
+    attempts.attempt(lambda: run(["cargo", "fetch", "--locked"], cwd=ROOT, check=True),
+                     lambda error: isinstance(error, subprocess.CalledProcessError))
+
+
 def build(platform, output, run=subprocess.run):
     """Build the programs of the platform and copy them into the output directory."""
     cargo_home, rustup_home = home("CARGO_HOME", ".cargo"), home("RUSTUP_HOME", ".rustup")
     target = ROOT / (os.environ.get("CARGO_TARGET_DIR") or "target")
     variables = environment(platform, ROOT, cargo_home) | {"CARGO_TARGET_DIR": str(target)}
-    run(["cargo", "fetch", "--locked"], cwd=ROOT, check=True)
+    fetch_dependencies(run)
     command = build_command(platform)
     if platform.system == "linux":
         variables |= {"CARGO_HOME": str(cargo_home), "RUSTUP_HOME": str(rustup_home),
