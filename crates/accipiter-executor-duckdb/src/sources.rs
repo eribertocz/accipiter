@@ -18,9 +18,9 @@ use crate::engine::literal;
 use crate::engine_error::classify_catalog_error;
 use crate::failure::ExecutionError;
 use crate::messages::QueryFailure;
-use accipiter_ports::{PinKind, PublishedTable};
+use accipiter_ports::{PinKind, PublishedTable, TableName};
 
-use crate::publication::{AttachedCatalog, AttachedDatabase, Publication, TableName};
+use crate::publication::{AttachedCatalog, AttachedDatabase, Publication};
 
 /// Where a `DuckDB` database file has its magic bytes.
 const MAGIC_OFFSET: usize = 8;

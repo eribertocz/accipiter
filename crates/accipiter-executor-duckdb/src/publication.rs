@@ -3,7 +3,6 @@
 
 mod resolution;
 mod stated;
-mod table_name;
 
 use accipiter_ports::{PinKind, PublishedTable, UtcTimestamp};
 use serde::{Deserialize, Serialize};
@@ -12,7 +11,6 @@ use crate::ducklake::metadata_file;
 use crate::secret::SecretText;
 
 pub use resolution::{NeededTables, sources_for};
-pub use table_name::TableName;
 
 /// The paths the engine reads for `table`, without the prefix of an attach string: its location
 /// for a `live` table; the metadata file of its catalog and, when the manifest gives one, its data

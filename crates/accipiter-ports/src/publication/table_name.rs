@@ -3,7 +3,8 @@
 use std::iter::Peekable;
 use std::str::Chars;
 
-/// The name of a table the executor can read, without the quotes that delimit its parts.
+/// The name of a table, as a plan and a manifest write it, without the quotes that delimit its
+/// parts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TableName {
     /// The first of three parts; `None` for a table of the default database.
@@ -16,6 +17,7 @@ pub struct TableName {
 
 impl TableName {
     /// Reads `text`; `None` when it is not a qualified name of two or three parts.
+    #[must_use]
     pub fn read(text: &str) -> Option<Self> {
         let mut parts = qualified_name(text)?.into_iter();
         let (first, second, third) = (parts.next()?, parts.next()?, parts.next());

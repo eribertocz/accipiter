@@ -10,6 +10,7 @@ mod listed;
 mod manifest;
 mod manifest_id;
 mod personal;
+mod table_name;
 
 use std::sync::Arc;
 
@@ -25,6 +26,7 @@ pub use manifest::{
 };
 pub use manifest_id::ManifestId;
 pub use personal::PersonalColumns;
+pub use table_name::TableName;
 
 /// A publication of Mergus that Accipiter adopted (SES-6.2).
 #[derive(Debug, Clone, PartialEq, Eq)]
