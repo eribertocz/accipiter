@@ -259,6 +259,79 @@ A replica that cannot read the withdrawals or the purges for two intervals execu
 until it can: the cache never answers with what it cannot confirm (CCH-6.3a, CCH-7.4b). It warns
 in its log when that begins and says when it ends.
 
+### Lanes, daily quotas and memory
+
+From 0.9.0 the requests are split into **lanes**, each with worker processes and limits of its own,
+so that an assistant that asks a lot never leaves people waiting (LIM-2). Nothing has to be
+declared: without a table of its own, a lane takes its limits from `[limits.defaults]` (LIM-2.4a).
+
+| Lane | Who uses it | Its worker processes |
+|---|---|---|
+| `screen` | People of the company | `workers` of `[limits.defaults]` |
+| `external` | People of other companies: an issuer with `user_type = "external"` or `lane = "external"` | 1, only if an issuer uses it |
+| `agents` | Assistants and programs: the clients of `agent_clients` and `machine_clients`, and an issuer with `user_type = "machine"` or `lane = "agents"` | 1, only if an issuer uses it |
+
+**To give a lane to an assistant**, name its client in the issuer that signs its tokens. The client
+is the one the identity provider gives the assistant, not a person: whoever asks through it keeps
+their own permissions, and only the lane changes (LIM-2.2a).
+
+```toml
+[[identity.issuers]]
+id = "company"
+# … the keys of section 2 …
+agent_clients = ["company-assistant"]
+
+[limits.lanes.agents]
+workers = 2
+worker_memory = "2GB"
+daily_quota_seconds = 1800
+```
+
+**`daily_quota_seconds`** is how many seconds of work each user of the lane may take from the worker
+processes in a day, in all the replicas together (LIM-4.4). Without the key there is no quota.
+Only the time of a query counts, not its wait nor an answer that comes from the cache. The day
+starts at midnight in `business_time_zone`. Once the quota is spent, every request of that user in
+that lane answers `ACC_LIM_QUOTA` with the seconds left until midnight. The replicas tell one
+another what was spent through the work place, every 30 seconds; if it does not answer, each one
+goes on with what it knows (LIM-4.5).
+
+**One user or one issuer can have other limits**, higher or lower (LIM-4.6). An entry with `subject`
+is for one user; without it, for every user of the issuer:
+
+```toml
+[[limits.overrides]]
+issuer = "company"
+subject = "7c1f"          # the claim `sub` of the user; optional
+lane = "agents"           # optional: without it, every lane
+requests_per_minute = 300
+daily_quota_seconds = 3600
+```
+
+**With several replicas**, set `deployment.expected_replicas` to how many there are. Each one admits
+its part of `requests_per_minute` and of `concurrent_requests`: with 2 replicas and 120 requests per
+minute, each admits 60 (LIM-4.5). The quota is not split. Each user reads their own limits and what
+they have used in `GET /v1/capabilities` (LIM-11.1).
+
+**To choose the memory**, add up what one replica can take, and compare it with the memory of its
+machine (LIM-2.6):
+
+1. For each lane in use, `workers` × `worker_memory`.
+2. `limits.main_process_reserve`, 1 GB by default: what the main process takes.
+3. `cache.memory.max_bytes`, if the cache is on.
+
+With 4 processes of 4 GB in `screen`, 2 of 2 GB in `agents`, the reserve and a cache of 2 GB, the sum
+is 23 GB: a machine of 32 GB leaves room for the system. If the sum is too high, lower `workers`
+first: fewer queries run at once and the others wait their turn. Lower `worker_memory` only if your
+queries are small, because a query that does not fit in it fails. To have Accipiter check the sum,
+write the memory it may take in `total_memory_budget`; over it, the replica does not start and says
+`ACC_LIM_MEMORY_BUDGET`. Without the key, the sum is in the line `memory of the worker processes…`
+at the start.
+
+```toml
+[limits]
+total_memory_budget = "28GB"
+```
+
 ### Protecting the seals: a copy and time stamps
 
 Two optional sections make the seals of the audit log harder to rewrite unseen.
@@ -595,6 +668,24 @@ scope of the claim that `scope_claim` names, also those that were not asked for 
 start with 0.7. The rest of `[cache]` can stay: 0.7 does not read it. Keep the objects
 under `cache-marks/` of the durable place: 0.8.0 needs them when you come back to it.
 
+### From 0.8.0 to 0.9.0
+
+**There is nothing to change:** the configuration of 0.8.0 starts in 0.9.0 as it is (LIM-2.4a).
+Upgrade one replica at a time, as in step 4. Before you start, read these four points:
+
+1. **Accipiter goes first, Mergus after.** Take every replica of Accipiter to 0.9.0 before you take
+   Mergus to 0.9.1: Accipiter 0.8.0 does not adopt what Mergus 0.9 publishes.
+2. **Add the new keys only when every replica runs 0.9.0**, the same on every replica (ADM-2.3):
+   `agent_clients` of an issuer, the tables `[limits.lanes.…]`, `[[limits.overrides]]` and
+   `total_memory_budget` ([Lanes, daily quotas and memory](#lanes-daily-quotas-and-memory)).
+3. **Count the memory again.** An issuer of people of other companies or of machines now has a lane of
+   its own, which starts one more worker process with the `worker_memory` of `[limits.defaults]`.
+4. **If `deployment.expected_replicas` is more than 1**, each replica now admits its part of
+   `requests_per_minute` and of `concurrent_requests` (LIM-4.5); before, each admitted the whole. If
+   your users had room only because of that, raise the two limits.
+
+To go back to 0.8.0, first take the keys of point 2 out of the configuration, on every replica.
+
 **From 0.8.0 to 0.9.0, an audit log that expired in part answers `summary_signature`.** 0.9.0 signs
 the summary that takes the place of the records it removes (AUD-9.3a); the summaries of earlier
 versions have no signature, and what they say cannot be proved afterwards. If `audit-summaries/` of
@@ -633,7 +724,8 @@ there is yours to keep or remove (OPS-2):
 - **Copy of the seals** (`storage.seals_copy.url`, when declared): the same objects as the seals
   place (OPS-2.12), kept as long as the seals.
 - **Work place** (`storage.work.url`): disposable objects (the list of closed session tickets,
-  and the shared cache, jobs, results and exports that OPS-2 places there), each with an expiry
+  the counts of the daily quotas under `limits/quota/`, which name no user (LIM-4.4a), and the
+  shared cache, jobs, results and exports that OPS-2 places there), each with an expiry
   that the store's own expiry rule also applies (OPS-2.5).
 - **Secrets directory** (`secrets.directory`): the private keys and credentials you wrote there
   (OPS-2, OPS-4.1). Accipiter only reads them.

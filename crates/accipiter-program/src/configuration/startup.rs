@@ -31,7 +31,7 @@
 mod places;
 
 use std::collections::BTreeSet;
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::ops::RangeInclusive;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -40,9 +40,7 @@ use accipiter_audit::{
     CONFIRM_TIMEOUT_MS, GROUP_COMMIT_MS, GROUP_MAX_RECORDS, GroupCommit, SealSettings,
 };
 use accipiter_receipt::Revocation;
-use accipiter_storage::places::{
-    ExpectedReplicas, LocalDeclaration, S3Endpoint, StorageDeclaration,
-};
+use accipiter_storage::places::{LocalDeclaration, S3Endpoint, StorageDeclaration};
 use accipiter_storage::secrets::SecretReference;
 use toml::{Table, Value};
 
@@ -69,8 +67,9 @@ pub struct StartupSettings {
     pub storage: StorageDeclaration,
     /// `storage.owner_digest_key`: the secret of the owner digest key (OPS-2.14a, OPS-4.1a).
     pub owner_digest_key: SecretReference,
-    /// `deployment.expected_replicas`, as OPS-2.9 reads it.
-    pub expected_replicas: ExpectedReplicas,
+    /// `deployment.expected_replicas`; `None` when no number of replicas is declared (OPS-2.9,
+    /// LIM-4.5).
+    pub expected_replicas: Option<NonZeroU64>,
     /// `receipts.signing_key`: the secret of the receipt signing key (RCP-4.2, OPS-4.1a).
     pub receipt_key: SecretReference,
     /// `[[receipts.revoked]]`: the receipt keys revoked in the configuration (RCP-4.6a).
@@ -318,17 +317,10 @@ pub fn startup(table: &Table, s3: Option<&S3Endpoint>) -> Option<StartupSettings
     })
 }
 
-/// `deployment.expected_replicas` as OPS-2.9 reads it: [`ExpectedReplicas::One`] only for 1. An
-/// absent key took its default, 1, before (ADM-2.9e).
-fn expected_replicas(table: &Table) -> ExpectedReplicas {
-    let declared = table_at(table, "deployment")
-        .and_then(|deployment| deployment.get("expected_replicas"))
-        .and_then(Value::as_integer);
-    if declared == Some(1) {
-        ExpectedReplicas::One
-    } else {
-        ExpectedReplicas::NotOne
-    }
+/// `deployment.expected_replicas`, a number of 1 or more. An absent key took its default, 1,
+/// before (ADM-2.9e).
+pub(super) fn expected_replicas(table: &Table) -> Option<NonZeroU64> {
+    count(table_at(table, "deployment")?.get("expected_replicas")?)
 }
 
 /// The root key of the start-up of the reference, for the tests of whole configurations: it goes

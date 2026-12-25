@@ -1,16 +1,19 @@
 //! The limits component: the interface of [`RequestLimits`] over the lanes of a replica.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroU64;
 use std::sync::Arc;
 
 use accipiter_ports::{
-    AskedTurn, Clock, ConcurrencySlot, ExecutionLimits, Lane, LaneStatus, LimitRejection,
-    LimitedUser, LimitsMonitor, LimitsReading, LimitsStatus, MemoryBudget, PlanLimits,
-    RequestLimits,
+    AskedTurn, Clock, ConcurrencySlot, Consumption, ExecutionLimits, Lane, LaneStatus,
+    LimitRejection, LimitedUser, LimitsMonitor, LimitsReading, LimitsStatus, MemoryBudget,
+    PlanLimits, RequestLimits, UserLimits, UserStanding,
 };
 
+use crate::metered::Meter;
+use crate::overrides::Overrides;
 use crate::queue::Turns;
-use crate::{ConcurrentRequests, LaneLimits, LimitsSettings, RequestRate};
+use crate::{ConcurrentRequests, DailyQuota, LaneLimits, LimitsSettings, RequestRate};
 
 /// The limits of every request: those of its lane at stage 3 (LIM-3.1), and its turn in the worker
 /// processes of the lane at stage 7 (LIM-3.2).
@@ -23,28 +26,46 @@ pub struct Limits {
     turns: Turns,
     memory: MemoryBudget,
     clock: Arc<dyn Clock>,
+    /// The limits of some users and issuers (LIM-4.6).
+    overrides: Overrides,
+    /// The replicas that share the requests per minute and the simultaneous ones (LIM-4.5).
+    replicas: NonZeroU64,
+    quota: Option<Arc<DailyQuota>>,
 }
 
 /// What a lane admits of each user.
 struct Admission {
     limits: LaneLimits,
+    /// The daily quota of the lane (LIM-4.4).
+    daily_quota_seconds: Option<NonZeroU64>,
     rate: RequestRate,
     concurrent: ConcurrentRequests,
 }
 
 impl Admission {
-    fn of(limits: LaneLimits) -> Self {
+    fn of(limits: LaneLimits, daily_quota_seconds: Option<NonZeroU64>) -> Self {
         Self {
-            rate: RequestRate::new(limits.requests_per_minute),
-            concurrent: ConcurrentRequests::new(limits.concurrent_requests),
             limits,
+            daily_quota_seconds,
+            rate: RequestRate::default(),
+            concurrent: ConcurrentRequests::default(),
+        }
+    }
+
+    /// The limits of a user for whom the administrator declares no other.
+    const fn user_limits(&self) -> UserLimits {
+        UserLimits {
+            requests_per_minute: self.limits.requests_per_minute,
+            concurrent_requests: self.limits.concurrent_requests,
+            daily_quota_seconds: self.daily_quota_seconds,
         }
     }
 }
 
 impl Limits {
     /// The limits of `settings`, timed by `clock` (ENG-4.2), which report what happens in the
-    /// lanes to `monitor`.
+    /// lanes to `monitor`, for an installation of one replica and without a daily quota:
+    /// [`Self::with_replicas`] and [`Self::with_quota`] give them.
     #[must_use]
     pub fn new(
         settings: &LimitsSettings,
@@ -53,39 +74,114 @@ impl Limits {
     ) -> Self {
         let lanes = settings.lanes.iter();
         let admission = |(lane, settings): &(Lane, crate::LaneSettings)| {
-            (lane.clone(), Admission::of(settings.limits))
+            (
+                lane.clone(),
+                Admission::of(settings.limits, settings.daily_quota_seconds),
+            )
         };
         Self {
             lanes: lanes.clone().map(admission).collect(),
-            others: Admission::of(settings.defaults),
+            others: Admission::of(settings.defaults, None),
             order: lanes.map(|(lane, _)| lane.clone()).collect(),
             turns: Turns::new(settings, Arc::clone(&clock), monitor),
             memory: settings.memory,
             clock,
+            overrides: Overrides::of(&settings.overrides),
+            replicas: NonZeroU64::MIN,
+            quota: None,
         }
+    }
+
+    /// The same limits, of which this replica applies its share among `replicas` (LIM-4.5).
+    #[must_use]
+    pub const fn with_replicas(mut self, replicas: NonZeroU64) -> Self {
+        self.replicas = replicas;
+        self
+    }
+
+    /// The same limits, with the daily quotas counted by `quota` (LIM-4.4a).
+    #[must_use]
+    pub fn with_quota(mut self, quota: Arc<DailyQuota>) -> Self {
+        self.quota = Some(quota);
+        self
     }
 
     fn lane(&self, user: &LimitedUser) -> &Admission {
         self.lanes.get(user.lane()).unwrap_or(&self.others)
     }
+
+    /// The limits of `user` in its lane: those declared for it, else those of the lane, and of
+    /// them the share of this replica (LIM-4.5, LIM-4.6). A lane without worker processes has the
+    /// general limits for everyone (LIM-2.7).
+    fn user_limits(&self, user: &LimitedUser) -> UserLimits {
+        let limits = match self.lanes.get(user.lane()) {
+            Some(lane) => self.overrides.apply(user, lane.user_limits()),
+            None => self.others.user_limits(),
+        };
+        UserLimits {
+            requests_per_minute: share(limits.requests_per_minute, self.replicas),
+            concurrent_requests: share(limits.concurrent_requests, self.replicas),
+            daily_quota_seconds: limits.daily_quota_seconds,
+        }
+    }
+
+    /// The daily quota of `user`, with the component that counts it.
+    fn quota_of(&self, user: &LimitedUser) -> Option<(&Arc<DailyQuota>, NonZeroU64)> {
+        let seconds = self.user_limits(user).daily_quota_seconds?;
+        Some((self.quota.as_ref()?, seconds))
+    }
+}
+
+/// The part of `limit` that one of `replicas` applies: rounded up, so never below 1 (LIM-4.5).
+#[must_use]
+pub const fn share(limit: NonZeroU64, replicas: NonZeroU64) -> NonZeroU64 {
+    match NonZeroU64::new(limit.get().div_ceil(replicas.get())) {
+        Some(share) => share,
+        None => NonZeroU64::MIN,
+    }
 }
 
 impl RequestLimits for Limits {
     fn admit_rate(&self, user: &LimitedUser) -> Result<(), LimitRejection> {
-        self.lane(user).rate.admit(user, self.clock.now_monotonic())
+        let maximum = self.user_limits(user).requests_per_minute;
+        let now = self.clock.now_monotonic();
+        self.lane(user).rate.admit(user, maximum, now)
     }
 
     fn admit_lists(&self, user: &LimitedUser, lists: usize) -> Result<(), LimitRejection> {
-        self.lane(user)
-            .rate
-            .admit_more(user, lists, self.clock.now_monotonic())
+        let maximum = self.user_limits(user).requests_per_minute;
+        let now = self.clock.now_monotonic();
+        self.lane(user).rate.admit_more(user, maximum, lists, now)
     }
 
     fn admit_concurrent(&self, user: &LimitedUser) -> Result<ConcurrencySlot, LimitRejection> {
         let lane = self.lane(user);
         lane.concurrent
-            .admit(user)
+            .admit(user, self.user_limits(user).concurrent_requests)
             .inspect_err(|_| lane.rate.take_back(user))
+    }
+
+    fn admit_quota(&self, user: &LimitedUser) -> Result<(), LimitRejection> {
+        let Some((quota, seconds)) = self.quota_of(user) else {
+            return Ok(());
+        };
+        quota
+            .admit(user, seconds)
+            .inspect_err(|_| self.lane(user).rate.take_back(user))
+    }
+
+    fn standing(&self, user: &LimitedUser) -> UserStanding {
+        let lane = self.lane(user);
+        let requests = lane.rate.count(user, self.clock.now_monotonic());
+        let seconds = |(quota, _): (&Arc<DailyQuota>, _)| quota.used(user).as_secs();
+        UserStanding {
+            limits: self.user_limits(user),
+            consumption: Consumption {
+                requests_last_minute: requests.saturating_sub(1),
+                concurrent_requests: lane.concurrent.count(user).saturating_sub(1),
+                quota_seconds_used: self.quota_of(user).map(seconds),
+            },
+        }
     }
 
     fn execution_limits(&self, user: &LimitedUser, plan: PlanLimits) -> ExecutionLimits {
@@ -97,7 +193,11 @@ impl RequestLimits for Limits {
         user: &LimitedUser,
         sources: &BTreeSet<String>,
     ) -> Result<AskedTurn, LimitRejection> {
-        self.turns.ask(user, sources)
+        let asked = self.turns.ask(user, sources)?;
+        Ok(match self.quota_of(user) {
+            Some((quota, _)) => Meter::new(quota, user, &self.clock).asked(asked),
+            None => asked,
+        })
     }
 }
 
@@ -133,7 +233,8 @@ mod tests {
     };
 
     use super::*;
-    use crate::testing::{Reports, settings};
+    use crate::LimitOverride;
+    use crate::testing::{Reports, count, settings, user};
 
     /// The lane `agents`: one more request per minute than [`LANE`].
     const AGENTS: LaneLimits = LaneLimits {
@@ -262,11 +363,7 @@ mod tests {
         assert!(first.admit_concurrent(&alice).is_err());
         first.admit_rate(&alice).unwrap();
         assert!(first.admit_rate(&alice).is_err());
-        assert_eq!(
-            second.admit_rate(&alice),
-            Ok(()),
-            "the whole limit, not a share"
-        );
+        assert_eq!(second.admit_rate(&alice), Ok(()), "the counts are apart");
         assert_eq!(second.admit_rate(&alice), Ok(()));
         assert!(second.admit_rate(&alice).is_err());
         let _other = second.admit_concurrent(&alice).unwrap();
@@ -309,6 +406,71 @@ mod tests {
         assert_eq!(limits.admit_lists(&person, 2), Err(refused));
         clock.advance(Duration::from_secs(60));
         assert_eq!(limits.admit_rate(&assistant), Ok(()));
+    }
+
+    // Covers: behavior/limits/basic.md#7
+    #[test]
+    fn lim_4_5_each_replica_applies_its_share_rounded_up_and_never_below_one() {
+        let clock = Arc::new(TestClock::new(UtcTimestamp::from_unix_nanoseconds(0)));
+        let admitted = |rate: u64, replicas| {
+            let lane = LaneLimits {
+                requests_per_minute: count(rate),
+                ..LANE
+            };
+            let settings = settings(&[("screen", lane)], 1);
+            let limits = Limits::new(&settings, clock.clone(), Arc::new(Reports::default()))
+                .with_replicas(count(replicas));
+            let alice = user("alice", "screen");
+            let requests = 0..2 * rate;
+            let admitted = requests.filter(|_| limits.admit_rate(&alice).is_ok());
+            let admitted = u64::try_from(admitted.count()).unwrap();
+            let stated = limits.standing(&alice).limits;
+            assert_eq!(stated.requests_per_minute.get(), admitted);
+            assert_eq!(stated.concurrent_requests.get(), 1);
+            admitted
+        };
+        assert_eq!(admitted(120, 2), 60);
+        assert_eq!(admitted(5, 2), 3);
+        assert_eq!(admitted(1, 3), 1);
+    }
+
+    #[test]
+    fn lim_2_7_a_lane_without_processes_has_the_general_limits_for_everyone() {
+        let mut settings = settings(&[("screen", LANE)], 1);
+        settings.defaults = AGENTS;
+        settings.overrides = vec![LimitOverride {
+            issuer: IssuerId::new("company".to_owned()).unwrap(),
+            subject: None,
+            lane: None,
+            requests_per_minute: Some(count(50)),
+            concurrent_requests: None,
+            daily_quota_seconds: Some(count(60)),
+        }];
+        let clock = Arc::new(TestClock::new(UtcTimestamp::from_unix_nanoseconds(0)));
+        let limits = Limits::new(&settings, clock, Arc::new(Reports::default()));
+        let stated = |lane| limits.standing(&user("alice", lane)).limits;
+        assert_eq!(stated("screen").requests_per_minute, count(50));
+        assert_eq!(stated("screen").daily_quota_seconds, Some(count(60)));
+        assert_eq!(stated("emergency").requests_per_minute, count(3));
+        assert_eq!(stated("emergency").daily_quota_seconds, None);
+    }
+
+    #[test]
+    fn lim_11_1_the_consumption_of_a_user_leaves_out_the_request_that_asks() {
+        let (limits, _clock) = limits();
+        let (alice, bob) = (user("alice", "agents"), user("bob", "agents"));
+        limits.admit_rate(&bob).unwrap();
+        let _other = limits.admit_concurrent(&bob).unwrap();
+        for _ in 0..3 {
+            limits.admit_rate(&alice).unwrap();
+        }
+        let _asking = limits.admit_concurrent(&alice).unwrap();
+        let expected = Consumption {
+            requests_last_minute: 2,
+            concurrent_requests: 0,
+            quota_seconds_used: None,
+        };
+        assert_eq!(limits.standing(&alice).consumption, expected);
     }
 
     // Covers: behavior/limits/lanes-and-fairness.md#1

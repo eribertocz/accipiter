@@ -1,8 +1,8 @@
 //! The orderly stop of `serve` (ADM-10.3): the signals that ask for it, and its steps. The door
 //! refuses new connections and answers the requests in progress for at most [`GRACE`]; the rest
 //! is cancelled and records its end; the worker processes end; then the audit log writes the
-//! final record of its chain and the last seal (AUD-6.4), and the usage counted today is written
-//! (DIS-4.4a). Each step has its own limit, so that
+//! final record of its chain and the last seal (AUD-6.4), and the usage and the quotas counted
+//! today are written (DIS-4.4a, LIM-4.4a). Each step has its own limit, so that
 //! one that does not end leaves time for the seal and the whole stop takes at most 30 seconds.
 
 use std::future::{Future, poll_fn};
@@ -19,6 +19,7 @@ use tokio::time::timeout;
 use super::ServeFailure;
 use super::data::ReplicaSealer;
 use super::limits::CircuitRecords;
+use super::quota::ReplicaQuota;
 use super::usage::ReplicaUsage;
 
 /// The time the requests in progress have to be answered (ADM-10.3).
@@ -111,6 +112,8 @@ pub struct Serving {
     pub sealer: Arc<ReplicaSealer>,
     /// The usage of the metrics and fields (DIS-4.4a).
     pub usage: Arc<ReplicaUsage>,
+    /// The daily quota (LIM-4.4a).
+    pub quota: Arc<ReplicaQuota>,
 }
 
 impl Serving {
@@ -124,6 +127,7 @@ impl Serving {
             circuits,
             sealer,
             usage,
+            quota,
         } = self;
         match door {
             Some(door) => door.serve_until(stop, GRACE).await,
@@ -145,10 +149,12 @@ impl Serving {
                 let _ = timeout(ENDED, path.deliveries_ended()).await;
             }
             circuits.stop().await;
-            // At the same time as the last seal, which it never delays.
+            // At the same time as the last seal, which they never delay.
             let counted = tokio::spawn(async move { usage.stop().await });
+            let consumed = tokio::spawn(async move { quota.write().await });
             let _ = sealer.shutdown().await;
             let _ = counted.await;
+            let _ = consumed.await;
         };
         let _ = timeout(CLOSING, closed).await;
     }

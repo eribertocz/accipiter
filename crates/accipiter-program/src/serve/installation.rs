@@ -73,16 +73,14 @@ fn limits_by_lane(limits: &LimitsSettings) -> Map<String, Value> {
         .collect()
 }
 
-/// The limits a request or its user can reach, with the names of `[limits.defaults]` and sizes
-/// in bytes (DIS-7.1a). The number and the resources of the worker processes are not limits of
-/// an identity.
+/// The limits a request can reach, with the names of `[limits.defaults]` and sizes in bytes
+/// (DIS-7.1a). Those of each user come from the limits component (LIM-4.6, LIM-11.1). The number
+/// and the resources of the worker processes are not limits of an identity.
 fn stated_limits(limits: &LaneLimits) -> Map<String, Value> {
     let stated = [
         ("timeout_seconds", limits.timeout.as_secs()),
         ("max_rows", limits.max_rows),
         ("max_result_bytes", limits.max_result_bytes.bytes()),
-        ("requests_per_minute", limits.requests_per_minute.get()),
-        ("concurrent_requests", limits.concurrent_requests.get()),
     ];
     let member = |(name, limit): (&str, u64)| (name.to_owned(), Value::from(limit));
     stated.into_iter().map(member).collect()
@@ -150,8 +148,6 @@ mod tests {
             "timeout_seconds": 30,
             "max_rows": 1_000_000,
             "max_result_bytes": 536_870_912,
-            "requests_per_minute": 120,
-            "concurrent_requests": 8,
         });
         assert_eq!(Value::Object(stated_limits(&limits)), expected);
     }

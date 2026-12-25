@@ -1,4 +1,4 @@
-//! The error codes that 0.1.0 to 0.9.0 emit (ERR-1.1, `spec/reference/error-codes.md`).
+//! The error codes that the code emits (ERR-1.1, `spec/reference/error-codes.md`).
 //!
 //! Six types keep the codes apart (ENG-3.8):
 //!
@@ -130,6 +130,8 @@ client_codes! {
         "Too many requests at the same time. Try again later.";
     LimResultBytes => "ACC_LIM_RESULT_BYTES", ResultLimit,
         "The result exceeds the maximum size.";
+    LimQuota => "ACC_LIM_QUOTA", RateLimited,
+        "The daily quota is exhausted. Try again after it resets.";
     LimQueueFull => "ACC_LIM_QUEUE_FULL", RateLimited,
         "Too many requests are waiting. Try again later.";
     LimQueueTimeout => "ACC_LIM_QUEUE_TIMEOUT", RateLimited,

@@ -2,11 +2,12 @@
 //! the circuit breakers (OPS-5.4), and the records and the alarm of a circuit breaker that opens
 //! or closes (LIM-9.6).
 
+use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::time::Duration;
 
 use accipiter_core::Clock;
-use accipiter_limits::{Limits, LimitsSettings};
+use accipiter_limits::{DailyQuota, Limits, LimitsSettings};
 use accipiter_ports::{AlarmEvent, AuditEvent, AuditTrail, CircuitChange, Lane, LimitsMonitor};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::task::JoinHandle;
@@ -40,10 +41,19 @@ enum Told {
     Stop,
 }
 
-/// The limits component of `settings`, and the task that records in `audit` each circuit breaker
+/// How the replicas share the limits of a user (LIM-4.4a, LIM-4.5).
+pub(super) struct SharedLimits {
+    /// The replicas expected, each with its share; one when none is declared.
+    pub replicas: Option<NonZeroU64>,
+    /// The daily quota, counted by all of them.
+    pub quota: Arc<DailyQuota>,
+}
+
+/// The limits component of `settings`, shared as `shared` says, and the task that records in `audit` each circuit breaker
 /// that opens or closes, in order, until it is stopped.
 pub(super) fn limits(
     settings: &LimitsSettings,
+    shared: SharedLimits,
     clock: &Arc<dyn Clock>,
     audit: Arc<dyn AuditTrail>,
 ) -> (Arc<Limits>, CircuitRecords) {
@@ -53,7 +63,9 @@ pub(super) fn limits(
         recording: tokio::spawn(record_changes(received, audit)),
     };
     let monitor = Arc::new(ReplicaLimits { changes });
-    let limits = Limits::new(settings, Arc::clone(clock), monitor);
+    let limits = Limits::new(settings, Arc::clone(clock), monitor)
+        .with_replicas(shared.replicas.unwrap_or(NonZeroU64::MIN))
+        .with_quota(shared.quota);
     (Arc::new(limits), records)
 }
 

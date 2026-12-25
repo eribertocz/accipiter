@@ -10,7 +10,7 @@
 use std::fmt;
 use std::fmt::Write as _;
 
-use accipiter_ports::{IssuerId, Subject};
+use accipiter_ports::{IssuerId, OwnerDigests, Subject};
 use aws_lc_rs::constant_time::verify_slices_are_equal;
 use aws_lc_rs::digest::{SHA256, digest};
 use aws_lc_rs::hmac;
@@ -48,6 +48,12 @@ impl OwnerDigestKey {
             None => unkeyed(issuer_id, subject),
         };
         verify_slices_are_equal(stored.as_bytes(), expected.as_bytes()).is_ok()
+    }
+}
+
+impl OwnerDigests for OwnerDigestKey {
+    fn owner_digest(&self, issuer_id: &IssuerId, subject: &Subject) -> String {
+        self.keyed(issuer_id, subject)
     }
 }
 

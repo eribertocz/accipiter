@@ -57,6 +57,7 @@ const fn is_of_the_query(failure: &ExecutionFailure) -> bool {
 /// The turn of one query: a worker process of its lane, and a place in each source it reads
 /// (LIM-9.1a). They are free again once it ends or is dropped.
 pub struct ExecutionTurn {
+    begin: Option<Box<dyn FnOnce() + Send>>,
     end: Option<Box<dyn FnOnce(SourceAnswer) + Send>>,
 }
 
@@ -64,7 +65,25 @@ impl ExecutionTurn {
     /// A turn that runs `end` once, with what its query told of its sources.
     #[must_use]
     pub fn new(end: Box<dyn FnOnce(SourceAnswer) + Send>) -> Self {
-        Self { end: Some(end) }
+        Self {
+            begin: None,
+            end: Some(end),
+        }
+    }
+
+    /// The same turn, which runs `begin` when a worker process takes its query (LIM-4.4a).
+    #[must_use]
+    pub fn beginning(mut self, begin: Box<dyn FnOnce() + Send>) -> Self {
+        self.begin = Some(begin);
+        self
+    }
+
+    /// Tells that a worker process takes the query now. A turn that ends without it executed
+    /// nothing: the request found its result in the cache, or an execution to share (LIM-3.4a).
+    pub fn begin(&mut self) {
+        if let Some(begin) = self.begin.take() {
+            begin();
+        }
     }
 
     /// Ends the turn with what its query told of its sources. A turn that is only dropped tells
@@ -182,6 +201,22 @@ mod tests {
     fn lim_9_4_a_source_refused_without_asking_it_tells_nothing_of_it() {
         let refused = ExecutionFailure::Accipiter(ErrorCode::ExdSourceUnavailable);
         assert_eq!(told(&Err(refused), false), SourceAnswer::Untold);
+    }
+
+    #[test]
+    fn lim_4_4a_a_turn_tells_once_that_its_query_began() {
+        let begun = Arc::new(Mutex::new(0));
+        let turn = || {
+            let begun = Arc::clone(&begun);
+            ExecutionTurn::new(Box::new(|_| ()))
+                .beginning(Box::new(move || *begun.lock().unwrap() += 1))
+        };
+        drop(turn());
+        assert_eq!(*begun.lock().unwrap(), 0, "it never ran");
+        let mut turn = turn();
+        turn.begin();
+        turn.begin();
+        assert_eq!(*begun.lock().unwrap(), 1);
     }
 
     #[test]

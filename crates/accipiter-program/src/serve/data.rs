@@ -49,6 +49,7 @@ use super::keys::ReadKeys;
 use super::limits::{CircuitRecords, limits};
 use super::pool::executors;
 use super::publication::{AdoptionSource, adopted_with_cache};
+use super::quota::{ReplicaQuota, start_quota};
 use super::secrets::{failure, owner_digest_key, seal_key};
 use super::sessions::{SessionInputs, SessionSources, session_service};
 use super::usage::{ReplicaUsage, start_usage};
@@ -77,6 +78,8 @@ pub struct DataPath {
     pub cache_key: Option<CacheKey>,
     /// The usage of the metrics and fields, whose last day a stop writes (DIS-4.4a).
     pub usage: Arc<ReplicaUsage>,
+    /// The daily quota, whose counts a stop writes (LIM-4.4a).
+    pub quota: Arc<ReplicaQuota>,
     /// The receipt component, whose key is recorded before the door listens (RCP-4.3).
     pub receipts: Arc<ReplicaReceipts>,
 }
@@ -135,7 +138,9 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
     let usage = start_usage(inputs.places, &clock, &audit);
     let discover = DiscoverSources::of(&inputs, &registry, &audit, usage.clone());
     let (compiler, discover) = discovered(&inputs, discover);
-    let (limits, circuits) = limits(&inputs.limits, &clock, Arc::clone(&audit) as _);
+    let startup = inputs.startup;
+    let (shared, quota) = start_quota(inputs.places, &clock, &audit, &owner_key, startup).await;
+    let (limits, circuits) = limits(&inputs.limits, shared, &clock, Arc::clone(&audit) as _);
     let components = DataComponents {
         regeneration: super::audit::regeneration(&inputs, catalog, &registry, history),
         clock: Arc::clone(&clock),
@@ -165,6 +170,7 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
         sealer,
         cache_key,
         usage,
+        quota,
         receipts,
     })
 }

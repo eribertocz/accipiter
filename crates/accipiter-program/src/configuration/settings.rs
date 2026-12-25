@@ -12,7 +12,7 @@ use accipiter_executor_duckdb::ExecutorSettings;
 use accipiter_identity::{
     Environment, IdentitySettings, InstallationTransport, RawIdentitySection,
 };
-use accipiter_limits::LimitsSettings;
+use accipiter_limits::{LimitsSettings, share};
 use accipiter_ports::DiscoverSettings;
 use accipiter_storage::places::S3Endpoint;
 use toml::{Table, Value};
@@ -87,7 +87,7 @@ pub fn build(table: &Table) -> Result<Configuration, Vec<Found>> {
     let limits = limits(table, identity.as_ref(), in_memory, &mut found);
     let executor: Option<ExecutorSettings> = super::executor::executor(table, &mut found);
     let sessions = sessions(table, &mut found);
-    let admitted = limits.as_ref().and_then(most_limited);
+    let admitted = limits.as_ref().and_then(|it| most_limited(table, it));
     let discover = discover(table, admitted, &mut found);
     if mergus.is_none() {
         // A missing key the form check reports, when the settings are built without it.
@@ -127,10 +127,15 @@ pub fn build(table: &Table) -> Result<Configuration, Vec<Found>> {
     }
 }
 
-/// The requests per minute of a user in the most limited lane (DIS-9.1a).
-fn most_limited(limits: &LimitsSettings) -> Option<NonZeroU64> {
+/// The requests per minute of a user that one replica admits in the most limited lane of
+/// `limits` (DIS-9.1a, LIM-4.5).
+fn most_limited(table: &Table, limits: &LimitsSettings) -> Option<NonZeroU64> {
+    let replicas = super::startup::expected_replicas(table).unwrap_or(NonZeroU64::MIN);
     let lanes = limits.lanes.iter();
-    lanes.map(|(_, lane)| lane.limits.requests_per_minute).min()
+    let least = lanes
+        .map(|(_, lane)| lane.limits.requests_per_minute)
+        .min()?;
+    Some(share(least, replicas))
 }
 
 /// The start-up settings, with what the form check reports when they cannot be built.
@@ -373,5 +378,20 @@ mod tests {
         let text = format!("{VALID}[telemetry]\notlp_endpoint = \"https://o.test.example\"\n");
         let configuration = build(&table(&text)).unwrap();
         assert!(configuration.telemetry.is_some());
+    }
+
+    #[test]
+    fn dis_9_1a_the_fields_searched_fit_in_what_one_replica_admits() {
+        let fields: Vec<String> = (0..10).map(|field| format!("\"SALES.F{field}\"")).collect();
+        let fields = fields.join(", ");
+        let with = |replicas: u64| {
+            format!(
+                "{VALID}[discover]\nvalue_search_fields = [{fields}]\n\
+                 [deployment]\nexpected_replicas = {replicas}\n"
+            )
+        };
+        assert!(build(&table(&with(1))).is_ok());
+        // Each of 12 replicas admits 10 of the 120 requests per minute (LIM-4.5).
+        assert_eq!(problems(&with(12)).len(), 1);
     }
 }

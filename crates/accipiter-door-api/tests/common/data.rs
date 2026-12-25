@@ -20,7 +20,7 @@ use accipiter_core::interfaces::{
     ReceiptFailure, ReceiptIssuer, RecordPosition, RequestLimits, ResultColumn,
     ResultFingerprinter, SessionSummaryFacts, StoreError,
 };
-use accipiter_core::interfaces::{AskedTurn, ExecutionTurn};
+use accipiter_core::interfaces::{AskedTurn, Consumption, ExecutionTurn, UserLimits, UserStanding};
 use accipiter_core::interfaces::{
     AuditLink, InvalidReceipt, KeyStanding, ReceiptCheck, ValidReceipt, VerifyFailure, VerifyNotice,
 };
@@ -166,6 +166,25 @@ impl RequestLimits for OpenLimits {
 
     fn admit_concurrent(&self, _user: &LimitedUser) -> Result<ConcurrencySlot, LimitRejection> {
         Ok(ConcurrencySlot::new(Box::new(|| {})))
+    }
+
+    fn admit_quota(&self, _user: &LimitedUser) -> Result<(), LimitRejection> {
+        Ok(())
+    }
+
+    fn standing(&self, _user: &LimitedUser) -> UserStanding {
+        UserStanding {
+            limits: UserLimits {
+                requests_per_minute: NonZeroU64::MAX,
+                concurrent_requests: NonZeroU64::MAX,
+                daily_quota_seconds: None,
+            },
+            consumption: Consumption {
+                requests_last_minute: 0,
+                concurrent_requests: 0,
+                quota_seconds_used: None,
+            },
+        }
     }
 
     fn execution_limits(&self, _user: &LimitedUser, _plan: PlanLimits) -> ExecutionLimits {

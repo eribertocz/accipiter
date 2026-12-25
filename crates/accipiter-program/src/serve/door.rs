@@ -33,6 +33,7 @@ pub(super) async fn start_door(
         sealer,
         cache_key,
         usage,
+        quota,
         receipts,
     } = data_components(inputs).await?;
     let spools = spools(local)?;
@@ -55,6 +56,7 @@ pub(super) async fn start_door(
         circuits,
         sealer,
         usage,
+        quota,
     })
 }
 

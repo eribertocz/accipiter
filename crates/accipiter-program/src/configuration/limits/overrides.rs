@@ -110,6 +110,7 @@ mod tests {
         assert_eq!(everyone.daily_quota_seconds, std::num::NonZeroU64::new(5));
     }
 
+    // Covers: behavior/limits/basic.md#14
     #[test]
     fn lim_4_6_a_repeated_an_empty_and_an_undeclared_entry_are_not_allowed() {
         let entry = |lines: &str| format!("[[limits.overrides]]\n{lines}\n");

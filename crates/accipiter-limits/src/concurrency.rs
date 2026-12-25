@@ -6,33 +6,28 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use accipiter_ports::{ConcurrencySlot, LimitRejection, LimitedUser};
 
-/// The requests of each user in a lane that are queued or executing (LIM-4.3).
-#[derive(Debug)]
+/// The requests of each user in a lane that are queued, executing or being delivered (LIM-4.3).
+/// The maximum comes with each request, because it may be of its user alone (LIM-4.6).
+#[derive(Debug, Default)]
 pub struct ConcurrentRequests {
-    maximum: NonZeroU64,
     taken: Arc<Mutex<BTreeMap<LimitedUser, u64>>>,
 }
 
 impl ConcurrentRequests {
-    /// Allows at most `maximum` requests per user and lane at once.
-    #[must_use]
-    pub fn new(maximum: NonZeroU64) -> Self {
-        Self {
-            maximum,
-            taken: Arc::new(Mutex::new(BTreeMap::new())),
-        }
-    }
-
-    /// Takes a slot of `user`, held until the slot is dropped.
+    /// Takes a slot of `user`, who may hold `maximum` at once, until the slot is dropped.
     ///
     /// # Errors
     ///
     /// [`LimitRejection::Concurrency`] when the user already holds the maximum.
-    pub fn admit(&self, user: &LimitedUser) -> Result<ConcurrencySlot, LimitRejection> {
+    pub fn admit(
+        &self,
+        user: &LimitedUser,
+        maximum: NonZeroU64,
+    ) -> Result<ConcurrencySlot, LimitRejection> {
         {
             let mut taken = self.taken.lock().unwrap_or_else(PoisonError::into_inner);
             let count = taken.entry(user.clone()).or_insert(0);
-            if *count >= self.maximum.get() {
+            if *count >= maximum.get() {
                 return Err(LimitRejection::Concurrency);
             }
             *count += 1;
@@ -42,6 +37,13 @@ impl ConcurrentRequests {
         Ok(ConcurrencySlot::new(Box::new(move || {
             release(&taken, &user);
         })))
+    }
+
+    /// The slots that `user` holds now (LIM-11.1).
+    #[must_use]
+    pub fn count(&self, user: &LimitedUser) -> u64 {
+        let taken = self.taken.lock().unwrap_or_else(PoisonError::into_inner);
+        taken.get(user).copied().unwrap_or(0)
     }
 
     /// The requests of every user, queued or executing.
@@ -77,8 +79,23 @@ mod tests {
         )
     }
 
-    fn concurrent(maximum: u64) -> ConcurrentRequests {
-        ConcurrentRequests::new(NonZeroU64::new(maximum).unwrap())
+    /// The requests of users who may all hold `maximum` at once.
+    struct Limited {
+        requests: ConcurrentRequests,
+        maximum: NonZeroU64,
+    }
+
+    impl Limited {
+        fn admit(&self, user: &LimitedUser) -> Result<ConcurrencySlot, LimitRejection> {
+            self.requests.admit(user, self.maximum)
+        }
+    }
+
+    fn concurrent(maximum: u64) -> Limited {
+        Limited {
+            requests: ConcurrentRequests::default(),
+            maximum: NonZeroU64::new(maximum).unwrap(),
+        }
     }
 
     #[test]
@@ -87,6 +104,7 @@ mod tests {
         let alice = user("alice", "screen");
         let first = limit.admit(&alice).unwrap();
         let _second = limit.admit(&alice).unwrap();
+        assert_eq!(limit.requests.count(&alice), 2);
         let refused = limit.admit(&alice).unwrap_err();
         assert_eq!(refused.code().text(), "ACC_LIM_CONCURRENCY");
         assert_eq!(refused.retry_after_seconds(), Some(1));

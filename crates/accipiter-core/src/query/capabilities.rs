@@ -6,11 +6,11 @@ use accipiter_contracts::ValueError;
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::common::ResultFormat;
 use accipiter_contracts::documents::capabilities::{
-    Capabilities, CapabilitiesContract, contract_versions,
+    Capabilities, CapabilitiesContract, Usage, contract_versions,
 };
 use accipiter_contracts::documents::error::ErrorDocument;
-use accipiter_ports::Identity;
-use serde_json::Map;
+use accipiter_ports::{Consumption, Identity, LimitedUser, UserLimits};
+use serde_json::{Map, Value};
 
 use super::{DiscoverChecked, DiscoverReceived, QueryPath, failures, records};
 
@@ -39,7 +39,8 @@ impl QueryPath {
         .await
     }
 
-    /// The document of `identity`, with its `functions` sorted (DIS-7.1a).
+    /// The document of `identity`, with its `functions` sorted (DIS-7.1a), its limits and its own
+    /// consumption, never that of another (LIM-11.1, LIM-11.3).
     fn capabilities_of(
         &self,
         identity: &Identity,
@@ -49,7 +50,11 @@ impl QueryPath {
         functions.sort_unstable();
         let lane = records::lane(identity).ok_or(ValueError::new("a lane"))?;
         let limits = installation.limits.get(identity.lane.as_str());
-        let limits = limits.and_then(|limits| limits.as_object().cloned());
+        let mut limits = limits
+            .and_then(|limits| limits.as_object().cloned())
+            .unwrap_or_default();
+        let standing = self.components.limits.standing(&LimitedUser::of(identity));
+        limits.extend(stated(&standing.limits));
         Ok(Capabilities {
             contract: CapabilitiesContract,
             contract_version: Capabilities::written_version(),
@@ -62,12 +67,33 @@ impl QueryPath {
                 .map(|function| function.to_owned().try_into())
                 .collect::<Result<_, _>>()?,
             lane,
-            limits: limits.unwrap_or_default(),
+            limits,
+            usage: Some(usage(&standing.consumption)),
             result_formats: vec![ResultFormat::Arrow, ResultFormat::Json],
             business_time_zone: self.components.business_time_zone.clone().try_into()?,
             client_time_zone_allowed: installation.client_time_zone_allowed,
             max_session_seconds: installation.max_session_seconds,
             additional: Map::new(),
         })
+    }
+}
+
+/// The limits of a user, with the names of the configuration (DIS-7.1a, LIM-11.1).
+fn stated(limits: &UserLimits) -> [(String, Value); 3] {
+    [
+        ("requests_per_minute", Some(limits.requests_per_minute)),
+        ("concurrent_requests", Some(limits.concurrent_requests)),
+        ("daily_quota_seconds", limits.daily_quota_seconds),
+    ]
+    .map(|(name, limit)| (name.to_owned(), Value::from(limit.map(u64::from))))
+}
+
+/// The member `usage` of `consumption`.
+fn usage(consumption: &Consumption) -> Usage {
+    Usage {
+        requests_last_minute: consumption.requests_last_minute,
+        concurrent_requests: consumption.concurrent_requests,
+        quota_seconds_used: consumption.quota_seconds_used,
+        additional: Map::new(),
     }
 }

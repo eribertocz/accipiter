@@ -191,9 +191,9 @@ impl QueryPath {
         })
     }
 
-    /// Stage 3 of `received`: the requests per minute and the simultaneous requests of
-    /// `identity`, before anything is pinned or compiled (REC-4.3, LIM-3.1). The slot is held
-    /// until the request ends (LIM-4.3).
+    /// Stage 3 of `received`: the requests per minute, the simultaneous requests and the daily
+    /// quota of `identity`, before anything is pinned or compiled (REC-4.3, LIM-3.1). The slot is
+    /// held until the request ends (LIM-4.3).
     ///
     /// # Errors
     ///
@@ -208,7 +208,9 @@ impl QueryPath {
         let refused = |rejection| Box::new(failures::limit(rejection, received.request_id));
         let _stage = self.time(received, Stage::Limit);
         limits.admit_rate(&user).map_err(refused)?;
-        limits.admit_concurrent(&user).map_err(refused)
+        let slot = limits.admit_concurrent(&user).map_err(refused)?;
+        limits.admit_quota(&user).map_err(refused)?;
+        Ok(slot)
     }
 }
 

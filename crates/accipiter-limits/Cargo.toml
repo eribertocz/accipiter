@@ -10,9 +10,11 @@ publish.workspace = true
 [dependencies]
 accipiter-contracts.workspace = true
 accipiter-ports.workspace = true
+jiff.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
 workspace = true

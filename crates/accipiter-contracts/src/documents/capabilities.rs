@@ -45,6 +45,9 @@ pub struct Capabilities {
     pub lane: Lane,
     /// `limits` (LIM-11.1).
     pub limits: Map<String, Value>,
+    /// `usage`: the current consumption of this identity, from the version 1.1.0 of the contract.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<Usage>,
     /// `result_formats`.
     pub result_formats: Vec<ResultFormat>,
     /// `business_time_zone`.
@@ -53,6 +56,21 @@ pub struct Capabilities {
     pub client_time_zone_allowed: bool,
     /// `max_session_seconds` (SES-3.6): 1 or more.
     pub max_session_seconds: NonZeroU64,
+    /// Properties the schema does not name.
+    #[serde(flatten)]
+    pub additional: Map<String, Value>,
+}
+
+/// The member `usage` of the capabilities: what one identity consumes now (LIM-11.1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Usage {
+    /// `requests_last_minute`, on the replica that answers.
+    pub requests_last_minute: u64,
+    /// `concurrent_requests`, on the replica that answers.
+    pub concurrent_requests: u64,
+    /// `quota_seconds_used`: the whole seconds of execution of today; `None`, written `null`,
+    /// without a quota.
+    pub quota_seconds_used: Option<u64>,
     /// Properties the schema does not name.
     #[serde(flatten)]
     pub additional: Map<String, Value>,
@@ -122,7 +140,7 @@ const fn since<C: Contract>(first: Release) -> (Release, &'static str, &'static 
 
 impl Contract for Capabilities {
     const NAME: &'static str = CapabilitiesContract::TEXT;
-    const VERSION: &'static str = "1.0.0";
+    const VERSION: &'static str = "1.1.0";
     const MAJOR_VERSION: u64 = 1;
 }
 

@@ -57,7 +57,8 @@ pub struct Installation {
     /// The version of Menura.
     pub menura_version: String,
     /// The limits of each lane by the name of the lane, each an object with the names of
-    /// `[limits.defaults]`: a caller reads those of its own (DIS-7.1a).
+    /// `[limits.defaults]`: a caller reads those of its own (DIS-7.1a). Those per user come from
+    /// [`crate::RequestLimits::standing`], because they may differ in one lane (LIM-4.6).
     pub limits: Map<String, Value>,
     /// Whether a client may choose its time zone (SES-3.3).
     pub client_time_zone_allowed: bool,

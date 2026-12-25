@@ -17,34 +17,31 @@ type Counted = BTreeMap<LimitedUser, VecDeque<MonotonicInstant>>;
 /// seconds (LIM-4.2).
 ///
 /// Every admitted request counts and a rejected one does not. Users with no request in the
-/// window are forgotten.
-#[derive(Debug)]
+/// window are forgotten. The maximum comes with each request, because it may be of its user alone
+/// (LIM-4.6).
+#[derive(Debug, Default)]
 pub struct RequestRate {
-    maximum: NonZeroU64,
     counted: Mutex<Counted>,
 }
 
 impl RequestRate {
-    /// Counts at most `maximum` requests per user and lane in the window.
-    #[must_use]
-    pub const fn new(maximum: NonZeroU64) -> Self {
-        Self {
-            maximum,
-            counted: Mutex::new(BTreeMap::new()),
-        }
-    }
-
-    /// Admits and counts a request of `user` at `now`, an instant of the injected clock.
+    /// Admits and counts a request of `user`, who may make `maximum` in the window, at `now`, an
+    /// instant of the injected clock.
     ///
     /// # Errors
     ///
     /// [`LimitRejection::Rate`] when the window already holds the maximum, with the whole
     /// seconds, rounded up, until the oldest counted request leaves it. The request is not
     /// counted.
-    pub fn admit(&self, user: &LimitedUser, now: MonotonicInstant) -> Result<(), LimitRejection> {
+    pub fn admit(
+        &self,
+        user: &LimitedUser,
+        maximum: NonZeroU64,
+        now: MonotonicInstant,
+    ) -> Result<(), LimitRejection> {
         let mut counted = self.counted_at(now);
         let instants = counted.entry(user.clone()).or_default();
-        let full = u64::try_from(instants.len()).map_or(true, |len| len >= self.maximum.get());
+        let full = u64::try_from(instants.len()).map_or(true, |len| len >= maximum.get());
         match instants.front() {
             Some(&oldest) if full => Err(LimitRejection::Rate {
                 retry_after_seconds: seconds_rounded_up(
@@ -58,7 +55,8 @@ impl RequestRate {
         }
     }
 
-    /// Counts `more` requests of `user` at `now`, beside the last one admitted, in one step.
+    /// Counts `more` requests of `user`, who may make `maximum` in the window, at `now`, beside
+    /// the last one admitted, in one step.
     ///
     /// # Errors
     ///
@@ -68,10 +66,11 @@ impl RequestRate {
     pub fn admit_more(
         &self,
         user: &LimitedUser,
+        maximum: NonZeroU64,
         more: usize,
         now: MonotonicInstant,
     ) -> Result<(), LimitRejection> {
-        let maximum = usize::try_from(self.maximum.get()).unwrap_or(usize::MAX);
+        let maximum = usize::try_from(maximum.get()).unwrap_or(usize::MAX);
         let mut counted = self.counted_at(now);
         let instants = counted.entry(user.clone()).or_default();
         let over = instants.len().saturating_add(more).saturating_sub(maximum);
@@ -94,6 +93,14 @@ impl RequestRate {
         if let Some(instants) = counted.get_mut(user) {
             instants.pop_back();
         }
+    }
+
+    /// The requests of `user` in the window at `now` (LIM-11.1).
+    #[must_use]
+    pub fn count(&self, user: &LimitedUser, now: MonotonicInstant) -> u64 {
+        let counted = self.counted_at(now);
+        let instants = counted.get(user).map_or(0, VecDeque::len);
+        u64::try_from(instants).unwrap_or(u64::MAX)
     }
 
     /// The requests in the window at `now`, locked.
@@ -138,8 +145,32 @@ mod tests {
         )
     }
 
-    fn rate(maximum: u64) -> RequestRate {
-        RequestRate::new(NonZeroU64::new(maximum).unwrap())
+    /// The requests of users who may all make `maximum` a minute.
+    struct Limited {
+        rate: RequestRate,
+        maximum: NonZeroU64,
+    }
+
+    impl Limited {
+        fn admit(&self, user: &LimitedUser, now: MonotonicInstant) -> Result<(), LimitRejection> {
+            self.rate.admit(user, self.maximum, now)
+        }
+
+        fn admit_more(
+            &self,
+            user: &LimitedUser,
+            more: usize,
+            now: MonotonicInstant,
+        ) -> Result<(), LimitRejection> {
+            self.rate.admit_more(user, self.maximum, more, now)
+        }
+    }
+
+    fn rate(maximum: u64) -> Limited {
+        Limited {
+            rate: RequestRate::default(),
+            maximum: NonZeroU64::new(maximum).unwrap(),
+        }
     }
 
     fn clock() -> TestClock {
@@ -148,6 +179,7 @@ mod tests {
         ))
     }
 
+    // Covers: behavior/limits/basic.md#3
     #[test]
     fn lim_4_2_the_request_over_the_maximum_receives_acc_lim_rate() {
         let clock = clock();
@@ -259,6 +291,24 @@ mod tests {
         clock.advance(Duration::from_secs(30));
         rate.admit(&alice, clock.now_monotonic()).unwrap();
         assert_eq!(rate.admit_more(&alice, 2, clock.now_monotonic()), Ok(()));
+    }
+
+    #[test]
+    fn lim_11_1_the_requests_of_a_user_are_those_still_in_the_window() {
+        let clock = clock();
+        let rate = rate(2);
+        let alice = user("alice", "screen");
+        rate.admit(&alice, clock.now_monotonic()).unwrap();
+        clock.advance(Duration::from_secs(30));
+        rate.admit(&alice, clock.now_monotonic()).unwrap();
+        assert!(rate.admit(&alice, clock.now_monotonic()).is_err());
+        let count = |subject| {
+            let user = user(subject, "screen");
+            rate.rate.count(&user, clock.now_monotonic())
+        };
+        assert_eq!((count("alice"), count("bob")), (2, 0));
+        clock.advance(Duration::from_secs(30));
+        assert_eq!(count("alice"), 1);
     }
 
     #[test]

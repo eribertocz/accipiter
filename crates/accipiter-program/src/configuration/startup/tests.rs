@@ -1,7 +1,7 @@
 use std::num::NonZeroU64;
 
 use accipiter_audit::{GroupCommit, SealSettings};
-use accipiter_storage::places::{ExpectedReplicas, Transport};
+use accipiter_storage::places::Transport;
 
 use accipiter_storage::places::{BucketName, PlaceLocation};
 
@@ -215,7 +215,7 @@ fn ops_2_8_a_local_place_is_a_file_url_without_credentials() {
         settings.storage.work.location,
         PlaceLocation::S3 { .. }
     ));
-    assert_eq!(settings.expected_replicas, ExpectedReplicas::One);
+    assert_eq!(settings.expected_replicas, NonZeroU64::new(1));
 }
 
 #[test]
@@ -276,22 +276,13 @@ fn ops_2_8_a_relative_path_or_credentials_on_a_local_place_are_not_allowed() {
 }
 
 #[test]
-fn ops_2_9_only_one_expected_replica_is_one() {
+fn ops_2_9_the_expected_replicas_are_a_number_of_one_or_more() {
     let keys = format!("{BUSINESS_TIME_ZONE}{STARTUP_KEYS}\n{GENERAL_LIMITS}");
     for (deployment, expected) in [
-        ("", ExpectedReplicas::NotOne),
-        (
-            "[deployment]\nexpected_replicas = 1\n",
-            ExpectedReplicas::One,
-        ),
-        (
-            "[deployment]\nexpected_replicas = 2\n",
-            ExpectedReplicas::NotOne,
-        ),
-        (
-            "[deployment]\nexpected_replicas = 0\n",
-            ExpectedReplicas::NotOne,
-        ),
+        ("", None),
+        ("[deployment]\nexpected_replicas = 1\n", NonZeroU64::new(1)),
+        ("[deployment]\nexpected_replicas = 2\n", NonZeroU64::new(2)),
+        ("[deployment]\nexpected_replicas = 0\n", None),
     ] {
         let text = format!("{keys}\n{deployment}");
         let settings = startup(&text.parse().unwrap(), Some(&endpoint())).unwrap();

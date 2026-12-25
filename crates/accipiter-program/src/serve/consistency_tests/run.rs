@@ -59,7 +59,8 @@ pub(super) struct Run {
     inputs: Inputs,
     worker: PathBuf,
     stores: Stores,
-    environment: String,
+    /// The Mergus environment of the run, which no other has.
+    pub(super) environment: String,
     snapshots: BTreeMap<String, u64>,
     cached: bool,
 }
@@ -309,7 +310,7 @@ impl Run {
 
     /// The configuration of the replica `name`: the shared buckets, the catalog of the run, a
     /// secrets directory and a local place of its own (ADM-2.9).
-    fn configuration(&self, name: &str) -> Configuration {
+    pub(super) fn configuration(&self, name: &str) -> Configuration {
         let directory = private_directory(&self.root, name);
         let local_temp = private_directory(&directory, "local_temp");
         self.stores.write_secrets(&directory);
