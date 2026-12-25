@@ -20,11 +20,28 @@ pub(super) struct ChainWork<'a> {
     /// The records that were verified: every group after the latest summary up to the last one
     /// with a record on or before the day, whose receipts are deleted (RCP-5.1a).
     pub(super) checked: Kept<'a>,
+    /// Every group after the latest summary: those of `checked`, then the rest of the chain.
+    uncovered: &'a [StoredGroup],
     /// The groups to delete, the first of those of `checked`.
     expired: &'a [StoredGroup],
 }
 
 impl ChainWork<'_> {
+    /// Whether the chain agrees with a seal that names its record `seq` with the hash `hash`. When
+    /// the record is after those of `checked`, every record up to it must verify too (AUD-9.9a): a
+    /// chain that no longer holds it does not agree.
+    pub(super) fn agrees(&self, seq: u64, hash: &str) -> bool {
+        if self.checked.last_seq().is_some_and(|last| seq <= last) {
+            return self.checked.holds(seq, hash);
+        }
+        let before = |group: &&StoredGroup| group.first_seq.is_none_or(|first| first <= seq);
+        let (sealed, _) = self
+            .uncovered
+            .split_at(self.uncovered.iter().take_while(before).count());
+        let sealed = Kept::new(&self.chain.chain_id, sealed, self.latest);
+        sealed.discrepancy().is_none() && sealed.holds(seq, hash)
+    }
+
     /// The summary to write for `day`, of the groups to delete (AUD-9.3); `None` when there are
     /// none, or when the chain already has a summary of that day or of a later one: the groups it
     /// does not cover then go with a later day.
@@ -122,11 +139,13 @@ fn work_of<'a>(
 ) -> Option<ChainWork<'a>> {
     let goes = |group: &StoredGroup| group_day(group).is_some_and(|last| last <= day);
     let left = |group: &&StoredGroup| latest.is_some_and(|latest| covers(latest, group));
-    let (_, rest) = chain
+    let (_, uncovered) = chain
         .groups
         .split_at(chain.groups.iter().take_while(left).count());
-    let looked_at = rest.iter().rposition(|group| has_record_by(group, day));
-    let (groups, after) = rest.split_at(looked_at.map_or(0, |last| last + 1));
+    let looked_at = uncovered
+        .iter()
+        .rposition(|group| has_record_by(group, day));
+    let (groups, after) = uncovered.split_at(looked_at.map_or(0, |last| last + 1));
     let checked = Kept::new(&chain.chain_id, groups, latest);
     let dated = groups.iter().all(|group| group_day(group).is_some());
     if !dated || checked.discrepancy().is_some() || !is_continued(groups, after) {
@@ -137,6 +156,7 @@ fn work_of<'a>(
         chain,
         latest,
         checked,
+        uncovered,
         expired,
     })
 }

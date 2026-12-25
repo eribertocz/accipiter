@@ -288,6 +288,63 @@ fn aud_9_9a_each_seal_of_a_record_to_delete_is_checked_with_its_signature() {
 }
 
 #[test]
+fn aud_9_9a_test_case_23_the_chain_must_hold_the_record_of_its_next_seal() {
+    // The only seal names the last record, which is kept.
+    let next_seal = [("2026-11-27T10:01:00.000000Z", 0, 6)];
+    left_whole("a sealed record that is not there", |places, chain| {
+        write_seals(places, 9, &[chain], &next_seal);
+        let key = ObjectKey::new(&group(6)).unwrap();
+        places.durable.objects.lock().unwrap().remove(&key);
+    });
+    left_whole("a sealed record with another hash", |places, chain| {
+        write_seals(places, 9, &[chain], &next_seal);
+        altered_group(places, chain, 6, "door", json!("mcp"));
+    });
+    left_whole("a kept record before the sealed one", |places, chain| {
+        write_seals(places, 9, &[chain], &next_seal);
+        altered_group(places, chain, 5, "door", json!("mcp"));
+    });
+    left_whole("a next seal of an unknown key", |places, chain| {
+        write_seals(places, 3, &[chain], &next_seal);
+    });
+    let places = Places::new();
+    let chain = chain_of_three_days(&places, CHAIN);
+    write_seals(&places, 9, &[&chain], &next_seal);
+    block_on(publish_key(&places));
+    let replica = block_on(places.replica(7));
+    let (removed, alarms) = check(&places, &replica);
+    assert_eq!(removed, DAYS[..2]);
+    assert_eq!(alarms, Vec::<&str>::new());
+}
+
+#[test]
+fn aud_9_9a_test_case_23_the_seals_of_the_group_that_loses_receipts_are_checked() {
+    let chain_of = |kind: &str| {
+        let mut chain = RawChain::new(CHAIN);
+        for day in [DAYS[0], DAYS[0], DAYS[2]] {
+            chain.push(&format!("{day}T10:00:00.000000Z"), json!({ "kind": kind }));
+        }
+        chain
+    };
+    for (sealed, removed) in [("system", 2), ("other", 0)] {
+        let places = Places::new();
+        for day in &DAYS[..2] {
+            put(&places, &format!("audit-keys/{day}.json"), b"{}");
+        }
+        chain_of("system").write_groups(&places.durable, &[1, 2]);
+        let seal = [("2026-11-27T10:01:00.000000Z", 0, 3)];
+        write_seals(&places, 9, &[&chain_of(sealed)], &seal);
+        block_on(publish_key(&places));
+        let replica = block_on(places.replica(7));
+        let (days, alarms) = check(&places, &replica);
+        assert_eq!(days.len(), removed, "{sealed}");
+        assert_eq!(alarms.contains(&"audit_integrity_broken"), removed == 0);
+        let groups = keys(&places, &format!("audit/{CHAIN}/")).len();
+        assert_eq!(groups, if removed == 0 { 2 } else { 1 }, "{sealed}");
+    }
+}
+
+#[test]
 fn aud_9_9a_a_summary_that_is_not_valid_keeps_the_day_with_or_without_records() {
     let old = json!({
         "chain_id": CHAIN, "period": "2026-11-25", "first_seq": 1, "last_seq": 2,

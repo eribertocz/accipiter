@@ -9,8 +9,9 @@ use std::collections::BTreeSet;
 
 use accipiter_ports::{DurableExpiryStore, ObjectKey, ObjectStore, StoreError, UtcDay};
 
+use super::ExpirySeals;
 use super::check::{self, ChainWork};
-use super::{ExpirySeals, seals};
+use super::seals::{self, Listed};
 use crate::fields;
 use crate::seal::SealKeySet;
 use crate::stored::{self, StoredChain, StoredGroup};
@@ -62,10 +63,12 @@ pub(super) enum DayWork {
 }
 
 /// Steps 1 to 4 of AUD-9.9 for `day`, over the chains of `store`: they are verified with `seals`
-/// and the public keys of `keys` before anything is written or deleted (AUD-9.9a).
+/// before anything is written or deleted (AUD-9.9a).
 ///
-/// The chains are read before the summaries: a group that another replica deleted meanwhile is
-/// then always covered by a summary read here.
+/// The seals are listed first, then their public keys and the chains are read, so that a record
+/// sealed meanwhile is not taken for a missing one, nor its key for an unknown one. The chains are
+/// read before the summaries: a group that another replica deleted meanwhile is then always covered
+/// by a summary read here.
 ///
 /// # Errors
 ///
@@ -73,17 +76,18 @@ pub(super) enum DayWork {
 pub(super) async fn remove_day<E: DurableExpiryStore, S: ObjectStore>(
     store: &E,
     seals: &ExpirySeals<S>,
-    keys: &SealKeySet,
     day: UtcDay,
 ) -> Result<DayWork, StoreError> {
+    let listed = Listed::of(&seals.place).await?;
+    let keys = seals.trusted().await?;
     let chains = stored::chains(store).await?;
-    let summaries = check::summaries(store, &chains, keys, day).await?;
+    let summaries = check::summaries(store, &chains, &keys, day).await?;
     let passed = check::passed(&chains, &summaries, day);
-    let broken = seals::broken(&seals.place, keys, &passed).await?;
+    let broken = seals::broken(&listed, &keys, &passed).await?;
     let mut ended = passed.len() == chains.len() && summaries.discrepancy.is_none();
     for work in &passed {
         ended &= !broken.contains(work.chain.chain_id.as_str())
-            && remove_groups(store, seals, keys, work, day).await?;
+            && remove_groups(store, seals, &keys, work, day).await?;
     }
     if !ended {
         return Ok(DayWork::Broken);

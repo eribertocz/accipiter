@@ -164,12 +164,11 @@ impl<E: DurableExpiryStore, S: ObjectStore, C: Clock> Expiry<E, S, C> {
         if days.is_empty() {
             return Ok(ExpiryRound { removed: vec![] });
         }
-        let keys = self.seals.trusted().await?;
         let mut broken = false;
         for day in days {
             match claim::claim(&self.store, day, &self.chain_id, now).await? {
                 Claim::Held(version) => {
-                    match work::remove_day(&self.store, &self.seals, &keys, day).await? {
+                    match work::remove_day(&self.store, &self.seals, day).await? {
                         DayWork::Ended => held.push((day, version)),
                         DayWork::Broken => {
                             if !std::mem::replace(&mut broken, true) {

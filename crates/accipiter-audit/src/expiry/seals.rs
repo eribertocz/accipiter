@@ -1,9 +1,12 @@
 //! The seals that the expiry checks before it deletes the records of a day (AUD-9.9a): each seal
-//! that names a position among them must be signed with a trusted key and match the record.
+//! that names a position among them must be signed with a trusted key and match the record, and so
+//! must the first one that names the last of them or a later record, up to which the chain must
+//! verify.
 //!
 //! Only the seals of those days are read. The numbers and the instants of the seals grow together,
-//! so the first one is found by halves; and a chain needs no seal after the one that names its last
-//! record to delete, or a later one, since a seal names only chains with new records (AUD-7.1).
+//! so the first one is found by halves; and a chain needs no seal after the first one that names
+//! its last record to check, or a later one, since a seal names only chains with new records
+//! (AUD-7.1).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -13,7 +16,7 @@ use accipiter_ports::{ObjectStore, StoreError, UtcTimestamp};
 use super::check::ChainWork;
 use crate::fields;
 use crate::seal::{SealKeySet, number_of, seal_key, seals_prefix};
-use crate::verify::{Kept, StoredSeal};
+use crate::verify::StoredSeal;
 
 /// How far apart the clocks of two replicas may be, in nanoseconds: one hour. The seals are read
 /// from this long before the first record, because another replica may have written them.
@@ -21,22 +24,23 @@ const CLOCK_MARGIN: i128 = 3_600_000_000_000;
 /// How many nanoseconds a millisecond has.
 const NANOSECONDS_PER_MILLISECOND: i128 = 1_000_000;
 
-/// A chain that waits for the seal of its last record to delete.
+/// A chain that waits for the seal of its last record to check, or of a later one.
 struct Waiting<'a> {
-    checked: &'a Kept<'a>,
-    /// The instant before which no record of `checked` was written.
+    work: &'a ChainWork<'a>,
+    /// The instant before which no record that `work` verified was written.
     since: Option<UtcTimestamp>,
     last_seq: u64,
 }
 
-/// The chains of `passed` that a seal of the place `seals` contradicts, checked with `keys`. A
-/// seal that does not read may have named any chain that still waits for one: they all are.
+/// The chains of `passed` that a seal of `listed` contradicts, checked with `keys`. The seals were
+/// listed before the chains were read, so every record they name was already stored then. A seal
+/// that does not read may have named any chain that still waits for one: they all are.
 ///
 /// # Errors
 ///
 /// [`StoreError::Unavailable`] when the place cannot be listed or read.
 pub(super) async fn broken<'a, S: ObjectStore>(
-    seals: &S,
+    listed: &Listed<'_, S>,
     keys: &SealKeySet,
     passed: &'a [ChainWork<'a>],
 ) -> Result<BTreeSet<&'a str>, StoreError> {
@@ -44,20 +48,18 @@ pub(super) async fn broken<'a, S: ObjectStore>(
     let mut waiting: BTreeMap<&str, Waiting<'_>> = passed
         .iter()
         .filter_map(|work| {
-            let checked = &work.checked;
-            let last_seq = checked.last_seq()?;
+            let last_seq = work.checked.last_seq()?;
             let waiting = Waiting {
-                checked,
+                work,
                 since: since(work),
                 last_seq,
             };
-            Some((checked.chain_id, waiting))
+            Some((work.checked.chain_id, waiting))
         })
         .collect();
     let Some(first) = waiting.values().filter_map(|chain| chain.since).min() else {
         return Ok(broken);
     };
-    let listed = Listed::of(seals).await?;
     for index in listed.first_since(keys, first).await?..listed.numbers.len() {
         if waiting.is_empty() {
             break;
@@ -73,12 +75,12 @@ pub(super) async fn broken<'a, S: ObjectStore>(
                 continue;
             };
             let (name, last_seq) = (*name, chain.last_seq);
-            let among = seq <= last_seq && !chain.checked.deleted(seq);
-            let matches = !among || (signed && chain.checked.holds(seq, &hash));
+            let matches =
+                chain.work.checked.deleted(seq) || (signed && chain.work.agrees(seq, &hash));
             if !matches {
                 broken.insert(name);
             }
-            if !matches || (signed && seq >= last_seq) {
+            if !matches || seq >= last_seq {
                 waiting.remove(name);
             }
         }
@@ -102,13 +104,18 @@ fn since(work: &ChainWork<'_>) -> Option<UtcTimestamp> {
 }
 
 /// The seals of a place, by the numbers it lists, each read when it is needed.
-struct Listed<'a, S> {
+pub(super) struct Listed<'a, S> {
     seals: &'a S,
     numbers: Vec<std::num::NonZeroU64>,
 }
 
 impl<'a, S: ObjectStore> Listed<'a, S> {
-    async fn of(seals: &'a S) -> Result<Self, StoreError> {
+    /// The seals that the place `seals` has now.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Unavailable`] when the place cannot be listed.
+    pub(super) async fn of(seals: &'a S) -> Result<Self, StoreError> {
         let prefix = seals_prefix().map_err(|_| StoreError::Unavailable)?;
         let entries = seals.list(Some(&prefix)).await?;
         let mut numbers: Vec<_> = entries

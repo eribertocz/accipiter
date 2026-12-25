@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use accipiter_audit::ExpirySeals;
+use accipiter_audit::{ExpirySeals, SealKey, publish_seal_key};
 use accipiter_ports::{
     AuditError, AuditEvent, AuditTrail, ConditionalWrite, DurableExpiryStore, ObjectEntry,
     ObjectKey, ObjectStore, PortFuture, RecordPosition, StoreError, StoredObject, Version,
@@ -20,7 +20,7 @@ use common::expiring::{
 };
 use common::raw::RawChain;
 use common::reading::{expiry_seals, publish_key};
-use common::seals::{Places, Replica, action};
+use common::seals::{Places, Replica, action, pkcs8};
 use common::{Shared, block_on};
 use serde_json::json;
 
@@ -277,4 +277,90 @@ fn aud_9_9a_the_expiry_reads_only_the_seals_of_the_days_it_removes() {
     }
     block_on(expiry.check()).unwrap();
     assert_eq!(read.lock().unwrap().len(), 0, "no day to remove, no seal");
+}
+
+/// A durable place whose chain [`CHAIN`] goes on: right after its groups are listed for the second
+/// time, which is when the first day is verified, another replica adds a record and seals it with
+/// a new key.
+struct GoesOn {
+    places: Arc<Places>,
+    chain: Mutex<RawChain>,
+    listed: AtomicUsize,
+}
+
+impl GoesOn {
+    async fn add_a_sealed_record(&self) {
+        {
+            let mut chain = self.chain.lock().unwrap();
+            chain.push("2026-11-28T09:00:00.000000Z", json!({ "kind": "other" }));
+            chain.write_singles(&self.places.durable, 6..7);
+            let seal = [("2026-11-28T09:01:00.000000Z", 0, 7)];
+            write_seals(&self.places, 3, &[&chain], &seal);
+        }
+        let key = SealKey::from_pkcs8(&pkcs8(3)).unwrap();
+        let place = self.places.seals_store();
+        publish_seal_key(&place, &key).await.unwrap();
+    }
+}
+
+impl ObjectStore for GoesOn {
+    async fn create(
+        &self,
+        key: &ObjectKey,
+        bytes: Vec<u8>,
+    ) -> Result<ConditionalWrite, StoreError> {
+        self.places.durable_store().create(key, bytes).await
+    }
+
+    async fn update(
+        &self,
+        key: &ObjectKey,
+        bytes: Vec<u8>,
+        expected: &Version,
+    ) -> Result<ConditionalWrite, StoreError> {
+        let place = self.places.durable_store();
+        place.update(key, bytes, expected).await
+    }
+
+    async fn read(&self, key: &ObjectKey) -> Result<Option<StoredObject>, StoreError> {
+        self.places.durable_store().read(key).await
+    }
+
+    async fn list(&self, prefix: Option<&ObjectKey>) -> Result<Vec<ObjectEntry>, StoreError> {
+        let listed = self.places.durable_store().list(prefix).await;
+        let groups = prefix.is_some_and(|prefix| prefix.as_str() == "audit");
+        if groups && self.listed.fetch_add(1, Ordering::SeqCst) == 1 {
+            self.add_a_sealed_record().await;
+        }
+        listed
+    }
+}
+
+impl DurableExpiryStore for GoesOn {
+    async fn delete(&self, key: &ObjectKey) -> Result<(), StoreError> {
+        self.places.durable_store().delete(key).await
+    }
+}
+
+#[test]
+fn aud_9_9a_a_record_sealed_while_the_chains_are_read_is_not_a_missing_one() {
+    let places = Arc::new(Places::new());
+    let chain = chain_of_three_days(&places, CHAIN);
+    let replica = block_on(places.replica(7));
+    let place = GoesOn {
+        places: Arc::clone(&places),
+        chain: Mutex::new(chain),
+        listed: AtomicUsize::new(0),
+    };
+    let (expiry, alarms) = expiry_over(
+        &places,
+        place,
+        expiry_seals(&places),
+        Arc::clone(&replica.log) as _,
+        replica.chain_id(),
+    );
+    assert_eq!(block_on(expiry.check()).unwrap().removed.len(), 2);
+    assert_eq!(alarms.reported(), Vec::<&str>::new());
+    let left = keys(&places, &format!("audit/{CHAIN}/")).len();
+    assert_eq!(left, 3, "those of the last day and the one added meanwhile");
 }
