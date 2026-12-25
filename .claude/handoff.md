@@ -21,8 +21,8 @@ session of its own:
 | After #514 | #515 | The limits of each user |
 | After #515 | #516 | The status, the load test, the injected failures and version 0.9.0 |
 
-Once #522 is on `main`, and before #515 starts, a small specification pull request takes the schema
-and the example of `accipiter.capabilities` to 1.1.0, with `usage` (LIM-11.1).
+The schema and the example of `accipiter.capabilities` are at 1.1.0, with `usage` (LIM-11.1); the
+code follows in #515.
 
 Before creating a session, check again that its Files exist and are not those of another at work. The
 prompt is only "Implement issue #N of eribertocz/accipiter. Follow AGENTS.md."

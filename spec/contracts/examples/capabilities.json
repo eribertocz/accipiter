@@ -1,11 +1,11 @@
 {
   "contract": "accipiter.capabilities",
-  "contract_version": "1.0.0",
-  "accipiter_version": "0.7.0",
+  "contract_version": "1.1.0",
+  "accipiter_version": "0.9.0",
   "contracts": {
     "accipiter.request": "1.0.0"
   },
-  "menura_version": "1.6.2",
+  "menura_version": "1.7.0",
   "doors": [
     "api"
   ],
@@ -42,7 +42,15 @@
   "limits": {
     "timeout_seconds": 30,
     "max_rows": 1000000,
-    "requests_per_minute": 120
+    "max_result_bytes": 1073741824,
+    "requests_per_minute": 120,
+    "concurrent_requests": 8,
+    "daily_quota_seconds": 600
+  },
+  "usage": {
+    "requests_last_minute": 5,
+    "concurrent_requests": 1,
+    "quota_seconds_used": 42
   },
   "result_formats": [
     "arrow",
