@@ -129,3 +129,35 @@ fn rcp_5_1a_a_receipt_already_gone_is_not_an_error_and_an_interrupted_expiry_fin
     assert_eq!(block_on(expiry.check()).unwrap().removed.len(), 2);
     assert_eq!(receipts(&places), [format!("receipts/{ON_27}")]);
 }
+
+#[test]
+fn rcp_5_1a_aud_9_9a_a_chain_that_does_not_verify_keeps_its_receipts() {
+    let places = Places::new();
+    let mut chain = RawChain::new(CHAIN);
+    chain.push("2026-11-25T10:00:00.000000Z", start(ON_25));
+    chain.push("2026-11-27T10:00:00.000000Z", start(ON_26));
+    chain.push("2026-11-27T10:00:01.000000Z", start(ON_27));
+    chain.records[1].insert("time".to_owned(), json!("2026-11-25T10:00:01.000000Z"));
+    chain.write_groups(&places.durable, &[1, 2]);
+    let kept = [ON_25, ON_26, ON_27].map(|request| format!("receipts/{request}"));
+    for key in &kept {
+        let key = ObjectKey::new(key).unwrap();
+        let mut objects = places.durable.objects.lock().unwrap();
+        objects.insert(key, b"{}".to_vec());
+    }
+    let replica = block_on(places.replica(7));
+    let alarms = Arc::new(Alarms::default());
+    let expiry = Expiry::new(
+        places.durable_store(),
+        expiry_seals(&places),
+        Time(Arc::clone(&places.time)),
+        Arc::clone(&replica.log) as _,
+        replica.chain_id(),
+        NonZeroU32::new(1).unwrap(),
+        Arc::clone(&alarms) as _,
+    );
+    assert_eq!(block_on(expiry.check()).unwrap().removed, []);
+    assert!(alarms.reported().contains(&"audit_integrity_broken"));
+    assert_eq!(receipts(&places), kept);
+    assert_eq!(places.chain(CHAIN), chain.records);
+}

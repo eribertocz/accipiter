@@ -18,7 +18,7 @@ pub(super) struct ChainWork<'a> {
     /// Its latest summary.
     pub(super) latest: Option<&'a Summary>,
     /// The records that were verified: every group after the latest summary up to the last one
-    /// whose last record is on or before the day.
+    /// with a record on or before the day, whose receipts are deleted (RCP-5.1a).
     pub(super) checked: Kept<'a>,
     /// The groups to delete, the first of those of `checked`.
     expired: &'a [StoredGroup],
@@ -54,15 +54,22 @@ pub(super) fn covers(summary: &Summary, group: &StoredGroup) -> bool {
             .all(|record| covered(fields::seq(record)))
 }
 
-/// Whether the work of `day` looks at the records of `chain`: a group goes with it, or the day of
-/// the first group cannot be read.
+/// Whether `group` has a record on or before `day`: the group goes with it, or with a later day but
+/// the receipts of those records go with `day` (RCP-5.1a).
+fn has_record_by(group: &StoredGroup, day: UtcDay) -> bool {
+    group
+        .records
+        .iter()
+        .flatten()
+        .any(|record| fields::day(record).is_some_and(|of| of <= day))
+}
+
+/// Whether the work of `day` looks at the records of `chain`: a group has a record on or before
+/// it, or the day of the first group cannot be read.
 fn is_concerned(chain: &StoredChain, day: UtcDay) -> bool {
     let undated = |group: &StoredGroup| group_day(group).is_none();
     chain.groups.first().is_some_and(undated)
-        || chain
-            .groups
-            .iter()
-            .any(|group| group_day(group).is_some_and(|last| last <= day))
+        || chain.groups.iter().any(|group| has_record_by(group, day))
 }
 
 /// The summaries of `store` that the work of `day` depends on, checked with `keys`: every one of
@@ -105,8 +112,9 @@ pub(super) fn passed<'a>(
 /// The work of `day` on `chain`, whose latest summary is `latest`; `None` when its records do not
 /// verify.
 ///
-/// The group after the verified ones must be readable up to the day of its last record. When it is
-/// not, nobody can tell whether it goes with `day`, and its period key might be the one deleted.
+/// Those groups and the one after them must be readable up to the day of their last record. When
+/// one is not, nobody can tell whether it goes with `day`, and its period key might be the one
+/// deleted.
 fn work_of<'a>(
     chain: &'a StoredChain,
     latest: Option<&'a Summary>,
@@ -117,9 +125,11 @@ fn work_of<'a>(
     let (_, rest) = chain
         .groups
         .split_at(chain.groups.iter().take_while(left).count());
-    let (groups, after) = rest.split_at(rest.iter().rposition(goes).map_or(0, |last| last + 1));
+    let looked_at = rest.iter().rposition(|group| has_record_by(group, day));
+    let (groups, after) = rest.split_at(looked_at.map_or(0, |last| last + 1));
     let checked = Kept::new(&chain.chain_id, groups, latest);
-    if checked.discrepancy().is_some() || !is_continued(groups, after) {
+    let dated = groups.iter().all(|group| group_day(group).is_some());
+    if !dated || checked.discrepancy().is_some() || !is_continued(groups, after) {
         return None;
     }
     let (expired, _) = groups.split_at(groups.iter().take_while(|group| goes(group)).count());
