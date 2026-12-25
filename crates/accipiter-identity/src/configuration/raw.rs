@@ -59,13 +59,20 @@ const fn default_lifetime() -> u64 {
     3600
 }
 
+/// The claim of the scopes of a token (RFC 9068, IDN-6.2).
+pub(crate) const SCOPE: &str = "scope";
+
 fn default_scope_claim() -> String {
-    "scope".to_owned()
+    SCOPE.to_owned()
 }
 
 /// One `[[identity.issuers]]` table. An unknown key fails deserialization, naming the key.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each one is an independent true or false key of the file"
+)]
 pub struct RawIssuer {
     /// `id`.
     pub id: String,
@@ -94,6 +101,9 @@ pub struct RawIssuer {
     /// `scope_claim`, `scope` by default.
     #[serde(default = "default_scope_claim")]
     pub scope_claim: String,
+    /// `scopes_in_both_claims`, `false` by default (IDN-6.2a).
+    #[serde(default)]
+    pub scopes_in_both_claims: bool,
     /// `roles_claim`.
     #[serde(default)]
     pub roles_claim: Option<String>,

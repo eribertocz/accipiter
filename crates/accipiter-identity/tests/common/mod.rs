@@ -11,8 +11,8 @@ use std::sync::{Arc, OnceLock};
 
 use accipiter_contracts::base64;
 use accipiter_identity::{
-    IdentitySettings, JwtValidator, KeySet, KeySource, KeysUnavailable, RawIdentitySection,
-    StaticKeySource,
+    ConfigurationError, Environment, IdentitySettings, InstallationTransport, JwtValidator, KeySet,
+    KeySource, KeysUnavailable, RawIdentitySection, StaticKeySource,
 };
 use accipiter_ports::{
     AccessToken, IdentityRejection, IssuerId, TokenValidator, UtcTimestamp, ValidatedIdentity,
@@ -27,9 +27,39 @@ use serde_json::{Value, json};
 
 /// The instant of the tests, in Unix seconds.
 pub const NOW: i64 = 1_800_000_000;
-pub const RESOURCE: &str = "https://accipiter.test.example";
-pub const COMPANY: &str = "https://login.test.example/realms/internal";
-pub const PARTNERS: &str = "https://login.test.example/realms/partners";
+
+/// Whether the tests run in the binary `plain_http_on_one_computer`, where the installation and
+/// its issuers use plain HTTP on one computer (API-2.2a, IDN-2.4c). Every other binary uses HTTPS.
+const ONE_COMPUTER: bool = matches!(
+    env!("CARGO_CRATE_NAME").as_bytes(),
+    b"plain_http_on_one_computer"
+);
+
+/// The port of the API door in the address of an installation on one computer.
+const DOOR_PORT: u16 = 8443;
+
+/// The address these tests run with: `one_computer` with plain HTTP on one computer, and `https`
+/// otherwise.
+pub const fn address(https: &'static str, one_computer: &'static str) -> &'static str {
+    if ONE_COMPUTER { one_computer } else { https }
+}
+
+/// The transport of the installation of the tests.
+pub const TRANSPORT: InstallationTransport = if ONE_COMPUTER {
+    InstallationTransport::OneComputer
+} else {
+    InstallationTransport::Https
+};
+
+pub const RESOURCE: &str = address("https://accipiter.test.example", "http://localhost:8443");
+pub const COMPANY: &str = address(
+    "https://login.test.example/realms/internal",
+    "http://localhost:8445/realms/internal",
+);
+pub const PARTNERS: &str = address(
+    "https://login.test.example/realms/partners",
+    "http://localhost:8445/realms/partners",
+);
 pub const PARTNERS_AUDIENCE: &str = "https://accipiter.partners.test.example";
 
 pub const CONFIGURATION: &str = r#"
@@ -70,13 +100,34 @@ struct Document {
     identity: RawIdentitySection,
 }
 
-/// Reads the `[identity]` section of a configuration text.
+/// Reads the `[identity]` section of a configuration text, with the addresses of the
+/// installation and of its provider that these tests run with.
 pub fn raw(text: &str) -> RawIdentitySection {
-    toml::from_str::<Document>(text).unwrap().identity
+    let text = text
+        .replace("https://accipiter.test.example", RESOURCE)
+        .replace(
+            "https://login.test.example",
+            address("https://login.test.example", "http://localhost:8445"),
+        );
+    toml::from_str::<Document>(&text).unwrap().identity
+}
+
+/// Checks `raw` for `environment` with the transport it asks for.
+pub fn checked(
+    raw: RawIdentitySection,
+    environment: Environment,
+) -> Result<IdentitySettings, Vec<ConfigurationError>> {
+    let transport = InstallationTransport::read(&raw.resource, raw.dev_issuer, Some(DOOR_PORT));
+    IdentitySettings::check_with(raw, environment, transport)
+}
+
+/// The settings of the configuration text `text`, in production.
+pub fn settings_of(text: &str) -> IdentitySettings {
+    checked(raw(text), Environment::Production).unwrap()
 }
 
 pub fn settings() -> IdentitySettings {
-    IdentitySettings::from_raw(raw(CONFIGURATION)).unwrap()
+    settings_of(CONFIGURATION)
 }
 
 /// A signing key of the tests.

@@ -6,9 +6,11 @@ use std::sync::{Arc, PoisonError, RwLock};
 
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_contracts::{RequestId, SignedReceipt};
-use accipiter_ports::{Cancellation, ResultColumn};
+use accipiter_ports::ResultColumn;
 use arrow::array::RecordBatch;
 use tokio::sync::mpsc;
+
+use super::withdrawal::Withdrawal;
 
 /// One item of a result stream.
 ///
@@ -41,13 +43,13 @@ impl fmt::Debug for ResultItem {
 }
 
 /// The result of one request, as it passes. Dropping it cancels the execution in the data
-/// store, and the request is recorded as cancelled by the client (REC-12.1, REC-12.2).
+/// store, unless other requests share it (REC-9.3), and the request is recorded as cancelled by the client (REC-12.1, REC-12.2).
 #[derive(Debug)]
 pub struct ResultStream {
     request_id: RequestId,
     columns: ResultColumns,
     items: mpsc::Receiver<ResultItem>,
-    cancellation: Cancellation,
+    withdrawal: Withdrawal,
 }
 
 /// The columns of a result, which the retry of SES-7.5 replaces by those of its own plan before
@@ -80,13 +82,13 @@ impl ResultStream {
         request_id: RequestId,
         columns: ResultColumns,
         items: mpsc::Receiver<ResultItem>,
-        cancellation: Cancellation,
+        withdrawal: Withdrawal,
     ) -> Self {
         Self {
             request_id,
             columns,
             items,
-            cancellation,
+            withdrawal,
         }
     }
 
@@ -113,6 +115,6 @@ impl ResultStream {
 
 impl Drop for ResultStream {
     fn drop(&mut self) {
-        self.cancellation.cancel();
+        self.withdrawal.withdraw();
     }
 }

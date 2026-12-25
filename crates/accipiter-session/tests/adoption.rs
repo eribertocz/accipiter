@@ -89,6 +89,13 @@ impl ReadOnlyStore for MemoryCatalog {
         };
         std::future::ready(read)
     }
+
+    fn list(
+        &self,
+        _: &ObjectKey,
+    ) -> impl Future<Output = Result<Vec<ObjectKey>, StoreError>> + Send {
+        std::future::ready(Err(StoreError::Unavailable))
+    }
 }
 
 fn manifest_id(manifest: &[u8]) -> String {

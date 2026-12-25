@@ -10,8 +10,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use accipiter_identity::{
-    DevelopmentMode, Environment, FetchLimits, FetchedKeySource, FormPost, HttpsResponse,
-    HttpsTransport, JwtValidator, TransportFailure,
+    Environment, FetchLimits, FetchedKeySource, FormPost, HttpsResponse, HttpsTransport,
+    InstallationTransport, JwtValidator, TransportFailure,
 };
 use accipiter_ports::{
     AccessToken, Clock, IdentityRejection, MonotonicInstant, TestClock, TokenValidator,
@@ -20,12 +20,19 @@ use accipiter_ports::{
 use common::*;
 use serde_json::{Value, json};
 
-const ISSUER: &str = "https://login.test.example/realms/internal";
-const DISCOVERY: &str =
-    "https://login.test.example/realms/internal/.well-known/openid-configuration";
-const AUTHORIZATION_SERVER: &str =
-    "https://login.test.example/realms/internal/.well-known/oauth-authorization-server";
-const CERTS: &str = "https://login.test.example/realms/internal/certs";
+const ISSUER: &str = COMPANY;
+const DISCOVERY: &str = address(
+    "https://login.test.example/realms/internal/.well-known/openid-configuration",
+    "http://localhost:8445/realms/internal/.well-known/openid-configuration",
+);
+const AUTHORIZATION_SERVER: &str = address(
+    "https://login.test.example/realms/internal/.well-known/oauth-authorization-server",
+    "http://localhost:8445/realms/internal/.well-known/oauth-authorization-server",
+);
+const CERTS: &str = address(
+    "https://login.test.example/realms/internal/certs",
+    "http://localhost:8445/realms/internal/certs",
+);
 const DECLARED_CERTS: &str = "https://keys.test.example/partners/certs";
 
 const MINUTE: Duration = Duration::from_secs(60);
@@ -170,7 +177,7 @@ struct World {
 }
 
 impl World {
-    fn new(partner_keys: &str, mode: DevelopmentMode) -> Self {
+    fn new(partner_keys: &str, mode: InstallationTransport) -> Self {
         let clock = Arc::new(TestClock::new(at(NOW)));
         let issuer = FakeIssuer::new(&clock);
         // An HTTP address is refused by the configuration outside development mode (IDN-2.4);
@@ -179,8 +186,7 @@ impl World {
         if partner_keys.starts_with("http://") {
             text = text.replacen("[identity]\n", "[identity]\ndev_issuer = true\n", 1);
         }
-        let settings =
-            accipiter_identity::IdentitySettings::check(raw(&text), Environment::Test).unwrap();
+        let settings = checked(raw(&text), Environment::Test).unwrap();
         let source = FetchedKeySource::new(
             &settings,
             Transport(Arc::clone(&issuer)),
@@ -195,7 +201,7 @@ impl World {
     }
 
     fn production() -> Self {
-        Self::new(DECLARED_CERTS, DevelopmentMode::Disabled)
+        Self::new(DECLARED_CERTS, TRANSPORT)
     }
 
     fn validate(&self, token: &str) -> Result<(), IdentityRejection> {
@@ -268,7 +274,7 @@ fn idn_2_4_an_http_address_is_refused_outside_development_mode() {
     let keys = json!({"keys": [partner_signer().jwk("partner-1")]});
     let token = partner_token(&partner_signer(), "partner-1");
 
-    let production = World::new(insecure, DevelopmentMode::Disabled);
+    let production = World::new(insecure, TRANSPORT);
     production.issuer.answer(insecure, ok(None, &keys));
     assert_eq!(
         production.validate(&token),
@@ -276,7 +282,7 @@ fn idn_2_4_an_http_address_is_refused_outside_development_mode() {
     );
     assert_eq!(production.issuer.requests(), Vec::<String>::new());
 
-    let development = World::new(insecure, DevelopmentMode::Enabled);
+    let development = World::new(insecure, InstallationTransport::Development);
     development.issuer.answer(insecure, ok(None, &keys));
     assert_eq!(development.validate(&token), Ok(()));
 }

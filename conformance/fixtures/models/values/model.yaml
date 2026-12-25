@@ -1,0 +1,50 @@
+version: "0.1.1"
+semantic_model:
+  - name: values_model
+    description: 'The model of the tests that need a result with each kind of value'
+    custom_extensions:
+      - vendor_name: COMMON
+        data: '{"namespace": "menura", "version": 1, "security_context": {"roles": ["analyst"], "attributes": [{"name": "region", "type": "text"}]}}'
+    datasets:
+      - name: samples
+        source: gold.samples
+        primary_key: [sample_id]
+        fields:
+          - name: sample_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'sample_id'}]}
+          - name: flag
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'flag'}]}
+          - name: tiny
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'tiny'}]}
+          - name: big
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'big'}]}
+          - name: huge
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'huge'}]}
+          - name: unsigned_big
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'unsigned_big'}]}
+          - name: amount
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'amount'}]}
+          - name: single
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'single'}]}
+          - name: ratio
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'ratio'}]}
+          - name: label
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'label'}]}
+          - name: raw
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'raw'}]}
+          - name: code
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'code'}]}
+          - name: day
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'day'}]}
+          - name: hour
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'hour'}]}
+          - name: moment
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'moment'}]}
+          - name: instant
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'instant'}]}
+        custom_extensions:
+          - vendor_name: COMMON
+            data: '{"namespace": "menura", "version": 1, "access": {"mode": "roles", "roles": ["analyst"]}, "id": "ds-samples"}'
+    metrics:
+      - name: sample_count
+        expression: {dialects: [{dialect: ANSI_SQL, expression: 'COUNT(samples.sample_id)'}]}

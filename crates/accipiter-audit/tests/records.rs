@@ -404,6 +404,7 @@ fn aud_3_5a_an_admin_record_carries_the_action_its_target_and_the_outcome() {
         identity: Some(RecordedIdentity::from(&identity())),
         action: "adminActivateModel".to_owned(),
         target: Some("energy-3".to_owned()),
+        purge: None,
     };
     block_on(log.record(&AuditEvent::AdminStart(action.clone()))).unwrap();
     block_on(log.record(&AuditEvent::AdminEnd {
@@ -440,6 +441,7 @@ fn aud_3_5a_an_admin_route_without_a_path_parameter_has_no_target() {
         identity: None,
         action: "adminListModels".to_owned(),
         target: None,
+        purge: None,
     };
     block_on(log.record(&AuditEvent::AdminEnd {
         action,

@@ -1,7 +1,8 @@
 //! Verify (RCP-6.2, RCP-6.2a): the receipt component checks the receipt against the published
 //! keys, and a key revoked after the receipt's delivery is in force for it only when the audit
 //! log keeps the start record its `audit_link` names. A receipt that is not trustworthy is an
-//! answer, never an error (RCP-4.6).
+//! answer, never an error (RCP-4.6). A receipt of a withdrawn publication has its notice
+//! (RCP-6.2b).
 
 use accipiter_ports::{
     InvalidReceipt, KeyStanding, ReceiptCheck, ValidReceipt, VerifyFailure, VerifyNotice,
@@ -49,11 +50,15 @@ impl QueryPath {
             ReceiptCheck::Invalid(reason) => Ok(ReceiptVerdict::Invalid(reason)),
             ReceiptCheck::Valid(valid) => {
                 let in_force = self.in_force(&valid).await?;
+                let publication = &self.components.publication;
+                let withdrawn = (valid.manifest_id)
+                    .filter(|manifest_id| publication.is_withdrawn(manifest_id))
+                    .map(|_| VerifyNotice::PublicationWithdrawn);
                 Ok(ReceiptVerdict::Valid {
                     receipt_id: valid.receipt_id,
                     kid: valid.kid,
                     in_force,
-                    notices: valid.notices,
+                    notices: withdrawn.into_iter().chain(valid.notices).collect(),
                 })
             }
         }

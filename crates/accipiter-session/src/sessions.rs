@@ -19,9 +19,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use accipiter_contracts::SessionTicket;
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_ports::{
-    ActiveModels, AdoptedPublications, Clock, Identity, ModelCompatibility, ModelVersions,
-    ObjectStore, PinRefusal, PortFuture, RequestedPin, SessionAnswer, SessionOperation, SessionPin,
-    SessionRefusal, Sessions, TimeZoneNames, WorkStore,
+    ActiveModels, AdoptedPublications, Clock, CurrentPublication, Identity, ManifestId,
+    ModelCompatibility, ModelVersions, ObjectStore, PinRefusal, PortFuture, RequestedPin,
+    SessionAnswer, SessionOperation, SessionPin, SessionRefusal, Sessions, TimeZoneNames,
+    WorkStore,
 };
 
 use crate::publications::Publications;
@@ -113,6 +114,19 @@ impl<D: ObjectStore, W: WorkStore> SessionService<D, W> {
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = Some(names.clone());
         Ok(names)
+    }
+
+    /// Refuses what pins the publication `manifest_id` when it is withdrawn (SES-6.8).
+    ///
+    /// # Errors
+    ///
+    /// `ACC_SES_PUBLICATION_WITHDRAWN`.
+    fn refuse_withdrawn(&self, manifest_id: Option<&ManifestId>) -> Result<(), SessionRefusal> {
+        let publications = &self.services.publications;
+        if manifest_id.is_some_and(|id| publications.is_withdrawn(id)) {
+            return Err(SessionRefusal::of(ErrorCode::SesPublicationWithdrawn));
+        }
+        Ok(())
     }
 
     async fn dispatch(

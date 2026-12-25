@@ -11,8 +11,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use accipiter_identity::{
-    ClientSecret, DevelopmentMode, FetchLimits, FormPost, HttpsResponse, HttpsTransport,
-    IdentitySettings, Introspector, JwtValidator, StaticKeySource, TransportFailure,
+    ClientSecret, FetchLimits, FormPost, HttpsResponse, HttpsTransport, IdentitySettings,
+    Introspector, JwtValidator, StaticKeySource, TransportFailure,
 };
 use accipiter_ports::{
     AccessToken, Clock, IdentityRejection, IssuerId, MonotonicInstant, TestClock, TokenValidator,
@@ -20,9 +20,12 @@ use accipiter_ports::{
 };
 use serde_json::json;
 
-use crate::common::{CONFIGURATION, NOW, at, issuer_id, keys, raw};
+use super::common::{CONFIGURATION, NOW, TRANSPORT, address, at, issuer_id, keys, settings_of};
 
-pub const ENDPOINT: &str = "https://login.test.example/realms/internal/introspect";
+pub const ENDPOINT: &str = address(
+    "https://login.test.example/realms/internal/introspect",
+    "http://localhost:8445/realms/internal/introspect",
+);
 
 /// `Basic` and the base64 of `accipiter:s3cret`.
 pub const AUTHORIZATION: &str = "Basic YWNjaXBpdGVyOnMzY3JldA==";
@@ -119,7 +122,7 @@ pub fn introspected_settings(cache_seconds: u64) -> IdentitySettings {
         ),
         1,
     );
-    IdentitySettings::from_raw(raw(&text)).unwrap()
+    settings_of(&text)
 }
 
 pub type Validator = JwtValidator<StaticKeySource, Introspector<Transport, SharedClock>>;
@@ -141,7 +144,7 @@ pub fn introspecting(
         secrets,
         Transport(Arc::clone(&endpoint)),
         SharedClock(clock),
-        DevelopmentMode::Disabled,
+        TRANSPORT,
     );
     let validator = JwtValidator::new(settings, keys()).with_introspection(introspector);
     (validator, endpoint)

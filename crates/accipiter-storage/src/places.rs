@@ -38,7 +38,9 @@ mod probe;
 mod protection;
 mod replicas;
 mod separation;
+mod shared;
 mod store;
+mod walk;
 mod work;
 
 pub use accipiter_ports::{ConditionalWrite, ObjectEntry, ObjectKey, StoredObject, Version};
@@ -51,7 +53,7 @@ pub use declaration::{
 pub use error::{Shared, StorageCode, StorageError};
 pub use expiry::ExpiryPlace;
 pub use interface::ObjectPlace;
-pub(crate) use local::read_from_directory;
+pub(crate) use local::{list_of_directory, read_from_directory};
 pub use open::{Places, open_place};
 pub use place::Place;
 pub use probe::{PROBE_PREFIX, probe_conditional_writes};

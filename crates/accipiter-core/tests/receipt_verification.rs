@@ -9,7 +9,7 @@ mod query_support;
 use std::num::NonZeroU64;
 
 use accipiter_core::{InvalidReceipt, ReceiptVerdict, VerifyFailure, VerifyNotice};
-use accipiter_ports::{AuditLink, KeyStanding, ReceiptCheck, ValidReceipt};
+use accipiter_ports::{AuditLink, KeyStanding, ManifestId, ReceiptCheck, ValidReceipt};
 use query_support::Harness;
 
 const RECEIPT_ID: &str = "0193a1b2-7c3d-7e4f-8a5b-6c7d8e9f0a1b";
@@ -28,8 +28,14 @@ fn checked(standing: KeyStanding) -> ReceiptCheck {
         kid: "kid-1".to_owned(),
         standing,
         audit_link: link(),
+        manifest_id: Some(publication_id()),
         notices: vec![VerifyNotice::RepeatUnavailable],
     })
+}
+
+/// The publication of the receipt.
+fn publication_id() -> ManifestId {
+    ManifestId::new(&"d".repeat(32)).unwrap()
 }
 
 fn verdict(harness: &Harness, check: ReceiptCheck) -> ReceiptVerdict {
@@ -112,4 +118,26 @@ fn rcp_6_2a_an_invalid_receipt_is_an_answer_and_a_malformed_one_an_error() {
         .block_on(harness.path.verify_receipt("malformed"));
     assert_eq!(malformed, Err(VerifyFailure::Malformed));
     assert_eq!(VerifyFailure::Malformed.code().text(), "ACC_RCP_MALFORMED");
+}
+
+// Covers: behavior/receipt/levels-and-functions.md#5
+#[test]
+fn rcp_6_2b_a_receipt_of_a_withdrawn_publication_is_trustworthy_with_its_notice() {
+    let harness = Harness::new();
+    let other = ManifestId::new(&"e".repeat(32)).unwrap();
+    harness.publication.withdraw(other);
+    let notices = |verdict: &ReceiptVerdict| match verdict {
+        ReceiptVerdict::Valid { notices, .. } => notices.clone(),
+        ReceiptVerdict::Invalid(_) => panic!("not valid"),
+    };
+    let before = verdict(&harness, checked(KeyStanding::InForce));
+    assert_eq!(notices(&before), [VerifyNotice::RepeatUnavailable]);
+    harness.publication.withdraw(publication_id());
+    let after = verdict(&harness, checked(KeyStanding::InForce));
+    assert!(after.is_trustworthy());
+    let both = [
+        VerifyNotice::PublicationWithdrawn,
+        VerifyNotice::RepeatUnavailable,
+    ];
+    assert_eq!(notices(&after), both);
 }

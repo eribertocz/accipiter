@@ -46,7 +46,8 @@ enum Target<'declaration> {
 impl Places {
     /// Opens every place of `declaration`, reading the credentials of each `s3://` place from
     /// `secrets` (OPS-4.1a). Requests to a bucket are signed at the time of `clock` (ENG-4.2).
-    /// Nothing is written.
+    /// Nothing is written; the staging files that a killed process left in a local work place are
+    /// deleted (OPS-2.6).
     ///
     /// # Errors
     ///
@@ -86,6 +87,10 @@ impl Places {
         let mut opened = Vec::with_capacity(places.len());
         for ((kind, place), target) in places.iter().zip(targets) {
             let store = store(*kind, target, declaration.s3.as_ref(), &clock, Lock::Take)?;
+            if let (PlaceKind::Work, Store::Local(directory)) = (kind, &store) {
+                let deleted = directory.delete_staging();
+                deleted.map_err(|_| StorageError::Unavailable { place: *kind })?;
+            }
             opened.push(Place::open(*kind, store, place.max_bytes).await?);
         }
         let [durable, seals, work, local_temporary] =
@@ -377,13 +382,13 @@ fn store(
         )),
         (Target::Local { directory }, _) => match (lock, kind) {
             (Lock::Leave, _) | (_, PlaceKind::LocalTemporary) => LocalDirectory::open(&directory)
-                .map(Store::Local)
+                .map(|directory| Store::Local(Arc::new(directory)))
                 .map_err(|_| unavailable),
             (
                 Lock::Take,
                 PlaceKind::Durable | PlaceKind::Seals | PlaceKind::Work | PlaceKind::SealsCopy,
             ) => LocalDirectory::open_locked(&directory)
-                .map(Store::Local)
+                .map(|directory| Store::Local(Arc::new(directory)))
                 .map_err(|failure| match failure {
                     LockFailure::Held => StorageError::LocalPlaceShared { place: kind },
                     LockFailure::Unavailable => unavailable,

@@ -4,7 +4,7 @@ use std::path::Path;
 
 use super::raw::RawIntrospection;
 use super::{ConfigurationError, ConfigurationProblem};
-use crate::fetching::DevelopmentMode;
+use crate::installation_transport::InstallationTransport;
 
 /// The prefix of a secret reference (ADM-2.2).
 const SECRET_PREFIX: &str = "secret:";
@@ -12,7 +12,7 @@ const SECRET_PREFIX: &str = "secret:";
 /// How an issuer is asked whether a token is still active (RFC 7662, IDN-9).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct IntrospectionSettings {
-    /// `endpoint`: HTTPS, or HTTP in development mode.
+    /// `endpoint`: an address the transport of the installation permits.
     pub(crate) endpoint: String,
     /// `client_id`.
     pub(crate) client_id: String,
@@ -38,12 +38,12 @@ fn required(
 }
 
 /// Checks `[identity.issuers.introspection]` of the issuer at `prefix`, in the order of its keys:
-/// each of `client_id`, `endpoint` and `client_secret` is required, the endpoint uses HTTPS
-/// outside development mode, and the secret is a reference (IDN-9.5, ADM-2.2, ADM-10.5).
+/// each of `client_id`, `endpoint` and `client_secret` is required, the endpoint is one the
+/// transport of the installation permits, and the secret is a reference (IDN-9.5, ADM-2.2, ADM-10.5).
 pub(crate) fn introspection(
     prefix: &str,
     raw: RawIntrospection,
-    mode: DevelopmentMode,
+    mode: InstallationTransport,
 ) -> Result<IntrospectionSettings, Vec<ConfigurationError>> {
     let mut problems = Vec::new();
     let client_id = required(prefix, "client_id", raw.client_id, &mut problems);

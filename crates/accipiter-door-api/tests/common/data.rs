@@ -15,8 +15,8 @@ use accipiter_core::interfaces::{
     ActiveModel, ActiveModelState, ActiveModels, AuditError, AuditEvent, AuditTrail, ByteSize,
     ColumnMeaning, CompileFailure, CompileRequest, CompiledPlan, Compiler, ConcurrencySlot,
     CurrentPublication, Execution, ExecutionFailure, ExecutionLimits, Executor, FingerprintFailure,
-    KeySetFailure, LimitRejection, LimitedUser, ModelRegistryError, ModelVersion, PlanDetail,
-    PlanDocument, PlanFacts, PlanLimits, PortFuture, PublicationState, ReceiptFacts,
+    KeySetFailure, LimitRejection, LimitedUser, ManifestId, ModelRegistryError, ModelVersion,
+    PlanDetail, PlanDocument, PlanFacts, PlanLimits, PortFuture, PublicationState, ReceiptFacts,
     ReceiptFailure, ReceiptIssuer, RecordPosition, RequestLimits, ResultColumn,
     ResultFingerprinter, SessionSummaryFacts, StoreError,
 };
@@ -82,7 +82,11 @@ impl TestExecutor {
 
 impl Executor for TestExecutor {
     fn serves(&self, dialect: &str, _data_source: &str) -> bool {
-        dialect == "test"
+        dialect == self.dialect()
+    }
+
+    fn dialect(&self) -> &'static str {
+        "test"
     }
 
     fn engine_version(&self) -> &'static str {
@@ -198,6 +202,10 @@ impl CurrentPublication for CountedPublication {
     fn current(&self) -> PublicationState {
         self.1.publications.fetch_add(1, Ordering::SeqCst);
         self.0.clone()
+    }
+
+    fn is_withdrawn(&self, _manifest_id: &ManifestId) -> bool {
+        false
     }
 }
 
@@ -374,6 +382,7 @@ impl ReceiptIssuer for TestReceipts {
                 kid: TEST_KID.to_owned(),
                 standing,
                 audit_link: test_audit_link(),
+                manifest_id: ManifestId::new(&"d".repeat(32)),
                 notices: vec![VerifyNotice::RepeatUnavailable],
             })
         };
@@ -504,6 +513,7 @@ pub struct Data {
     pub reads: Arc<Reads>,
     pub history: Arc<super::history::TestHistory>,
     pub discover: Arc<super::TestDiscover>,
+    pub cache: Arc<super::cache::TestCache>,
 }
 
 /// The one dependency of readiness of the test door; a test can make it unavailable (API-9.2).
@@ -539,6 +549,7 @@ impl Data {
             reads: reads.clone(),
             history: Arc::new(super::history::TestHistory::default()),
             discover: Arc::new(super::TestDiscover::default()),
+            cache: Arc::default(),
         };
         let publication = PublicationState::Adopted(publication());
         let components = DataComponents {

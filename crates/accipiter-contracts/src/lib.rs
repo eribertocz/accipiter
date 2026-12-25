@@ -28,6 +28,7 @@
 #![forbid(unsafe_code)]
 
 pub mod base64;
+pub mod cache_purge;
 pub mod calendar;
 pub mod canonical;
 pub mod codes;

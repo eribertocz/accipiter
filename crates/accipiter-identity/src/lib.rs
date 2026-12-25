@@ -47,6 +47,7 @@ mod configuration;
 mod development;
 mod explanation;
 mod fetching;
+mod installation_transport;
 mod introspection;
 mod keys;
 mod reachability;
@@ -64,9 +65,10 @@ pub use configuration::{
 pub use development::{DevelopmentIssuer, DevelopmentKeySource};
 pub use explanation::Check;
 pub use fetching::{
-    DevelopmentMode, FetchLimits, FormPost, HttpsResponse, HttpsTransport, HyperTransport,
-    HyperTransportError, TransportFailure,
+    FetchLimits, FormPost, HttpsResponse, HttpsTransport, HyperTransport, HyperTransportError,
+    LoopbackTarget, TransportFailure, loopback_targets,
 };
+pub use installation_transport::InstallationTransport;
 pub use introspection::{ClientSecret, Introspection, Introspector, NoIntrospection};
 pub use keys::{
     FetchedKeySource, KeySet, KeySetError, KeySource, KeysUnavailable, StaticKeySource,

@@ -74,7 +74,7 @@ fn inputs(facts: &ReceiptFacts) -> Result<ReceiptInputs, ReceiptFailure> {
         }),
         computed_at: facts.computed_at,
         delivered_at: facts.delivered_at,
-        cache: false,
+        cache: facts.cache,
         model: text(facts.model.as_str())?,
         publication: Publication {
             manifest_id: text(facts.manifest_id.as_str())?,

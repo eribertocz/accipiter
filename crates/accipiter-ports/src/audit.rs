@@ -22,8 +22,8 @@ pub use discover::DiscoverEnd;
 pub use error::AuditError;
 pub use event::{
     AdminAction, Asked, AuditEvent, AuditRead, CancelledBy, Form, Pinned, Plan, RecordedIdentity,
-    RequestContext, RequestEnd, RequestStart, ResultSummary, SessionEnd, Status, SystemAction,
-    SystemEvent,
+    RecordedPurge, RequestContext, RequestEnd, RequestStart, ResultSummary, SessionEnd, Status,
+    SystemAction, SystemEvent,
 };
 pub use filters::{AskedFilter, FilterValue};
 pub use grouped::{GroupedRejection, RejectionOrigin, SecurityRecord};

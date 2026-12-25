@@ -5,26 +5,27 @@
 //! The token is never an argument: only the path of the file that holds it is (ADM-1.4).
 
 use std::ffi::OsString;
-use std::net::{IpAddr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::PathBuf;
 
 use super::{Command, UsageError};
 
 /// The server `accipiter admin` calls: an `https://` address, or an `http://` one to a loopback
-/// address (ADM-1.4).
+/// address or to `localhost`, the address of plain HTTP on one computer (ADM-1.4, API-2.2a). The
+/// client connects to `localhost` only at a loopback address.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ServerAddress(String);
 
 impl ServerAddress {
     /// The address `text`, or `None` when it is neither an `https://` address nor an `http://`
-    /// address whose host is a loopback IP address.
+    /// address whose host is a loopback IP address or `localhost`.
     pub fn new(text: &str) -> Option<Self> {
         if let Some(rest) = text.strip_prefix("https://") {
             return (!authority(rest).is_empty()).then(|| Self(text.to_owned()));
         }
         let rest = text.strip_prefix("http://")?;
-        host_address(authority(rest))
-            .is_some_and(|address| address.is_loopback())
+        let host = host(authority(rest))?;
+        (host == LOCALHOST || host_address(host).is_some_and(|address| address.is_loopback()))
             .then(|| Self(text.to_owned()))
     }
 
@@ -34,29 +35,38 @@ impl ServerAddress {
     }
 }
 
+/// The host name of plain HTTP on one computer (API-2.2a).
+const LOCALHOST: &str = "localhost";
+
 /// The authority of an address after its scheme: up to the first `/`, `?` or `#`.
 fn authority(rest: &str) -> &str {
     rest.split(['/', '?', '#']).next().unwrap_or_default()
 }
 
-/// The IP address an authority names, `[v6]:port`, `v4:port` or without a port; `None` for a
-/// name or user information.
-fn host_address(authority: &str) -> Option<IpAddr> {
+/// The host of an authority, `[v6]:port`, `host:port` or without a port; `None` with user
+/// information or with a port that is not one.
+fn host(authority: &str) -> Option<&str> {
     if authority.contains('@') {
         return None;
     }
-    if let Some(bracketed) = authority.strip_prefix('[') {
-        let (host, after) = bracketed.split_once(']')?;
-        let port_ok = after.is_empty() || after.strip_prefix(':').is_some_and(is_port);
-        return port_ok.then(|| host.parse::<Ipv6Addr>().ok().map(IpAddr::V6))?;
+    let end = match authority.find(']') {
+        Some(bracket) => bracket + 1,
+        None => authority.find(':').unwrap_or(authority.len()),
+    };
+    let (host, after) = authority.split_at(end);
+    (after.is_empty() || after.strip_prefix(':').is_some_and(is_port)).then_some(host)
+}
+
+/// The IP address `host` is: an IPv6 one in brackets or an IPv4 one; `None` for a name.
+fn host_address(host: &str) -> Option<IpAddr> {
+    match host.strip_prefix('[') {
+        Some(rest) => rest
+            .strip_suffix(']')?
+            .parse::<Ipv6Addr>()
+            .ok()
+            .map(IpAddr::V6),
+        None => host.parse::<Ipv4Addr>().ok().map(IpAddr::V4),
     }
-    let (host, port) = authority
-        .split_once(':')
-        .map_or((authority, None), |(host, port)| (host, Some(port)));
-    if port.is_some_and(|port| !is_port(port)) {
-        return None;
-    }
-    host.parse::<std::net::Ipv4Addr>().ok().map(IpAddr::V4)
 }
 
 fn is_port(text: &str) -> bool {
@@ -240,16 +250,24 @@ mod tests {
             "http://127.0.0.1:8080",
             "http://127.0.0.1",
             "http://[::1]:8080",
+            "http://localhost:8080",
+            "http://localhost",
         ] {
             assert!(ServerAddress::new(accepted).is_some(), "{accepted}");
         }
         for refused in [
             "http://a.test.example",
-            "http://localhost:8080",
             "http://192.0.2.1:8080",
             "http://127.0.0.1.test.example",
             "http://user@127.0.0.1",
             "http://127.0.0.1:port",
+            "http://localhost:port",
+            "http://localhost.test.example",
+            "http://user@localhost",
+            "http://[::1",
+            "http://[::1]8080",
+            "http://[192.0.2.1]:8080",
+            "http://a]localhost",
             "ftp://127.0.0.1",
             "https://",
             "127.0.0.1:8080",

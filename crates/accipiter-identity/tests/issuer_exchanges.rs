@@ -14,8 +14,8 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use accipiter_identity::{
-    DevelopmentMode, Environment, FetchLimits, FetchedKeySource, FormPost, HttpsResponse,
-    HttpsTransport, IdentitySettings, Introspector, JwtValidator, TransportFailure,
+    Environment, FetchLimits, FetchedKeySource, FormPost, HttpsResponse, HttpsTransport,
+    IdentitySettings, Introspector, JwtValidator, TransportFailure,
 };
 use accipiter_ports::{AccessToken, IdentityRejection, TestClock, TokenValidator};
 use common::*;
@@ -169,7 +169,7 @@ fn settings_with_declared_keys() -> IdentitySettings {
             "jwks_uri = \"https://keys.test.example/partners\"\nexpected_audience",
             1,
         );
-    IdentitySettings::check(raw(&text), Environment::Test).unwrap()
+    checked(raw(&text), Environment::Test).unwrap()
 }
 
 /// Switches the issuers to holding every exchange.
@@ -205,12 +205,7 @@ fn validator_with_held_issuer(
     let clock = Arc::new(TestClock::new(at(NOW)));
     let advanced = Arc::clone(&clock);
     let settings = settings_with_declared_keys();
-    let source = FetchedKeySource::new(
-        &settings,
-        transport,
-        SharedClock(clock),
-        DevelopmentMode::Disabled,
-    );
+    let source = FetchedKeySource::new(&settings, transport, SharedClock(clock), TRANSPORT);
     let validator = Arc::new(JwtValidator::new(settings, source));
     (
         validator,
@@ -319,7 +314,7 @@ fn introspecting_validator() -> (
         &secrets(),
         Held(Arc::clone(&issuer)),
         SharedClock(Arc::new(TestClock::new(at(NOW)))),
-        DevelopmentMode::Disabled,
+        TRANSPORT,
     );
     let validator = JwtValidator::new(settings, keys()).with_introspection(introspector);
     (Arc::new(validator), issuer, started)

@@ -2,6 +2,7 @@
 //! `accipiter check` (ADM-2).
 
 mod audit_forward;
+mod cache;
 mod defaults;
 mod discover;
 mod door;
@@ -12,6 +13,8 @@ mod limits;
 mod listen;
 mod merged;
 mod mergus;
+#[cfg(test)]
+mod one_computer_tests;
 mod problem;
 mod report;
 mod revocations;
@@ -24,6 +27,7 @@ mod startup;
 mod validation;
 
 pub use audit_forward::AuditForwardSettings;
+pub use cache::CacheConfiguration;
 pub use door::{DeclaredDoor, DoorDeclaration, TlsDeclaration};
 #[cfg(test)]
 pub use limits::GENERAL_LIMITS;

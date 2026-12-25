@@ -99,10 +99,7 @@ fn idn_2_3_an_issuer_equal_except_for_a_trailing_slash_or_case_is_rejected() {
     for iss in [
         format!("{COMPANY}/"),
         COMPANY.to_uppercase(),
-        COMPANY.replace(
-            "https://login.test.example",
-            "https://login.test.example:443",
-        ),
+        COMPANY.replace("/realms", ":443/realms"),
         COMPANY.replace("internal", "intern%61l"),
     ] {
         let token = company_token(&claims_with(&json!({ "iss": iss })));
@@ -381,7 +378,7 @@ fn idn_3_11_typ_must_be_at_jwt_when_the_issuer_requires_it() {
         "advertise = true\nrequire_at_jwt = true",
         1,
     );
-    let settings = accipiter_identity::IdentitySettings::from_raw(raw(&text)).unwrap();
+    let settings = settings_of(&text);
     let validator = JwtValidator::new(settings, keys());
     let check = |typ: Option<&str>| {
         let mut header = header("EdDSA", "ed-1");
@@ -540,7 +537,7 @@ fn idn_3_2_a_typ_of_another_json_type_is_malformed_when_it_is_read() {
         "advertise = true\nrequire_at_jwt = true",
         1,
     );
-    let settings = accipiter_identity::IdentitySettings::from_raw(raw(&text)).unwrap();
+    let settings = settings_of(&text);
     let validator = JwtValidator::new(settings, keys());
     for typ in [json!(1), json!(["at+jwt"])] {
         let header = json!({"alg": "EdDSA", "kid": "ed-1", "typ": typ});

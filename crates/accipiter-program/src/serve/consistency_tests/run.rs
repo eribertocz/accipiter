@@ -18,7 +18,7 @@ use accipiter_semantic::{DurableModelRegistry, SecondApprover};
 use accipiter_session::{Publications, read_manifest};
 use accipiter_storage::places::Places;
 use accipiter_storage::secrets::SecretReader;
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 
 use super::documents::DATA_SOURCE;
@@ -61,6 +61,7 @@ pub(super) struct Run {
     stores: Stores,
     environment: String,
     snapshots: BTreeMap<String, u64>,
+    cached: bool,
 }
 
 impl Run {
@@ -109,7 +110,37 @@ impl Run {
             stores,
             environment: format!("run-{id}"),
             snapshots,
+            cached: false,
         })
+    }
+
+    /// The same run, whose replicas have the result cache on, with its shared tier, or off
+    /// (CCH-1.7). The tier has a key of the run: no run finds the results of another.
+    pub(super) const fn cached(mut self, cached: bool) -> Self {
+        self.cached = cached;
+        self
+    }
+
+    /// Withdraws `id` as Mergus would: its marker first, and then the pointer moves to `to`
+    /// (MG-REQ-0256).
+    pub(super) fn withdraw(&self, id: &str, to: &str) {
+        self.mark_withdrawn(id);
+        self.publish(to, Kind::Valid);
+    }
+
+    /// Writes the marker of the withdrawal of `id` (MG-REQ-0256).
+    pub(super) fn mark_withdrawn(&self, id: &str) {
+        let marker = format!("envs/{}/withdrawn/{id}.json", self.environment);
+        self.runtime.block_on(self.put(&marker, b"{}".to_vec()));
+    }
+
+    /// Publishes `id`, whose data and versions are those of `previous`, the publication that it
+    /// names before it, with its manifest changed by `change`.
+    pub(super) fn publish_after(&self, id: &str, previous: &str, change: impl FnOnce(&mut Value)) {
+        let mut manifest = self.inputs.manifest(id, self.snapshots[previous]);
+        manifest["previous_manifest_id"] = json!(previous);
+        change(&mut manifest);
+        self.runtime.block_on(self.point_to(id, &manifest));
     }
 
     /// Publishes `id` as Mergus would, over its snapshot of the lake, then moves the pointer
@@ -150,9 +181,14 @@ impl Run {
             )
             .await;
         }
+        self.point_to(id, &manifest).await;
+    }
+
+    /// Writes `manifest`, then moves the pointer to it.
+    async fn point_to(&self, id: &str, manifest: &Value) {
         self.put(
             &format!("manifests/{id}.json"),
-            serde_json::to_vec(&manifest).unwrap(),
+            serde_json::to_vec(manifest).unwrap(),
         )
         .await;
         let pointer = json!({"manifest_id": id, "moved_at": "2026-12-13T12:00:00.000Z"});
@@ -291,6 +327,7 @@ impl Run {
                     "T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT08\n",
                 ),
                 ("conformance_read", "invented-key\ninvented-secret\n"),
+                ("accipiter_cache_key", &self.cache_key()),
             ],
         );
         let path = directory.join("accipiter.toml");
@@ -300,8 +337,25 @@ impl Run {
         configuration
     }
 
+    /// The key of the shared tier: 32 bytes in base64url that only this run has.
+    fn cache_key(&self) -> String {
+        let id: String = self
+            .environment
+            .chars()
+            .filter(char::is_ascii_hexdigit)
+            .collect();
+        format!("{id:A<43.42}\n")
+    }
+
     fn configuration_text(&self, local_temp: &Path) -> String {
         let stores = self.stores.configuration(&self.environment);
+        let cache = if self.cached {
+            "[cache]\nenabled = true\n\n[cache.memory]\nmax_bytes = 134217728\n\n\
+             [cache.shared]\nmax_bytes = 134217728\nlookup_timeout_ms = 1000\n\
+             encryption_key = \"secret:accipiter_cache_key\"\n\n"
+        } else {
+            ""
+        };
         let local_temp = local_temp.to_string_lossy().replace('\\', "/");
         format!(
             "business_time_zone = \"UTC\"\nenvironment = \"development\"\n\n\
@@ -311,7 +365,7 @@ impl Run {
              max_result_bytes = \"512MB\"\nrequests_per_minute = 100000\n\
              concurrent_requests = 8\nworkers = 1\nworker_memory = \"1GB\"\n\
              worker_threads = 1\nworker_temp = \"1GB\"\n\n\
-             {stores}\n\
+             {cache}{stores}\n\
              [secrets]\ndirectory = \"secrets\"\n\n\
              [storage.local_temp]\npath = \"{local_temp}\"\nmax_bytes = \"1GB\"\n\n\
              [storage]\nowner_digest_key = \"secret:accipiter_owner_digest_key\"\n\n\
@@ -338,5 +392,6 @@ impl Drop for Run {
 /// read at start-up, counts as stale (SES-7.3).
 pub(super) async fn read_pointer(replica: &Replica) {
     replica.clock.advance(replica.interval);
+    replica.purges.read_when_due().await;
     replica.adopter.read_when_due().await;
 }

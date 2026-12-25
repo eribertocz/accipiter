@@ -16,15 +16,19 @@
 
 mod audit;
 pub mod backup;
+mod cache;
 mod clock;
 pub mod data;
 pub mod discover;
+mod door;
 mod failure;
 mod forward;
 pub mod installation;
 mod issuers;
 pub mod keys;
+mod pool;
 pub mod publication;
+mod readings;
 mod secrets;
 pub mod sessions;
 pub mod stop;
@@ -44,8 +48,8 @@ use accipiter_core::{
     TokenValidator,
 };
 use accipiter_identity::{
-    ComparedIssuers, DevelopmentIssuer, DevelopmentMode, FetchedKeySource, HyperTransport,
-    IdentitySettings, Introspector, JwtValidator,
+    ComparedIssuers, DevelopmentIssuer, FetchedKeySource, HyperTransport, IdentitySettings,
+    InstallationTransport, Introspector, JwtValidator,
 };
 
 use accipiter_ports::MonotonicInstant;
@@ -63,6 +67,20 @@ use stop::{Serving, StopSignals};
 
 /// The warning written to standard error at every start in development mode (IDN-12.4).
 const DEVELOPMENT_WARNING: &str = "WARNING: development mode: the test issuer accepts tokens from POST /dev/token; never use it in production";
+
+/// The warning written to standard error at every start with plain HTTP on one computer
+/// (API-2.2a).
+const ONE_COMPUTER_WARNING: &str =
+    "plain HTTP on this computer only: no other computer can connect";
+
+/// The warning of every start in an installation whose transport is `transport`, if it has one.
+const fn transport_warning(transport: InstallationTransport) -> Option<&'static str> {
+    match transport {
+        InstallationTransport::Https => None,
+        InstallationTransport::OneComputer => Some(ONE_COMPUTER_WARNING),
+        InstallationTransport::Development => Some(DEVELOPMENT_WARNING),
+    }
+}
 
 /// The start of the line that names the choices of the company that took their default
 /// (ADM-10.12).
@@ -178,9 +196,12 @@ async fn start_adopting(
     let mergus = &configuration.mergus;
     let adoption = match &mergus.catalog {
         Some(declared) => Some(publication::AdoptionSource {
-            catalog: publication::open_catalog(declared, &secrets, Arc::new(SystemClock::new()))?,
+            catalog: Box::leak(Box::new(publication::open_catalog(
+                declared,
+                &secrets,
+                Arc::new(SystemClock::new()),
+            )?)),
             environment: mergus.environment.clone(),
-            interval: mergus.poll_interval,
         }),
         None => None,
     };
@@ -252,10 +273,11 @@ async fn start_serving_at(
         sessions,
         mergus,
         discover,
+        cache,
         ..
     } = configuration;
-    if identity.development_mode() == DevelopmentMode::Enabled {
-        ProcessLog::new(clock.shared()).error_stream(LineLevel::Warn, DEVELOPMENT_WARNING);
+    if let Some(warning) = transport_warning(identity.installation_transport()) {
+        ProcessLog::new(clock.shared()).error_stream(LineLevel::Warn, warning);
     }
     let secrets = SecretReader::declared(secrets_directory.as_deref())
         .map_err(|error| secrets::failure(&error))?;
@@ -280,12 +302,14 @@ async fn start_serving_at(
         secrets: &secrets,
         publications,
         adoption,
+        poll_interval: mergus.poll_interval,
         worker,
         sessions,
         issuers,
         discover,
+        cache,
     };
-    data::start_door(door, first_stages, inputs).await
+    door::start_door(door, first_stages, inputs).await
 }
 
 /// The clock `clock`, the real randomness, the key source and the introspection with their
@@ -297,7 +321,7 @@ fn components(
     clock: &ReplicaClock,
 ) -> Result<Components, ServeFailure> {
     let randomness = Arc::new(SystemRandomness::new());
-    let mode = identity.development_mode();
+    let mode = identity.installation_transport();
     let secrets = secrets::introspection_secrets(&identity, secrets)?;
     let transport = HyperTransport::new(mode, identity.tls_trust_bundle())?;
     let introspector =

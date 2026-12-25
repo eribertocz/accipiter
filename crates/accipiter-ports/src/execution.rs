@@ -27,6 +27,9 @@ pub trait Executor: Send + Sync {
     /// Whether it runs plans of `dialect` over `data_source` (REC-8.1).
     fn serves(&self, dialect: &str, data_source: &str) -> bool;
 
+    /// The dialect of the plans it runs.
+    fn dialect(&self) -> &str;
+
     /// The version of its engine, which the receipt states.
     fn engine_version(&self) -> &str;
 

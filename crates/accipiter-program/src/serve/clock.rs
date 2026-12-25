@@ -67,7 +67,7 @@ const CLOCK_SKEW: &str = "clock_skew";
 /// valid, and [`ServeFailure::CertificateAuthorities`] when the authorities of the platform
 /// cannot be read.
 pub async fn check(identity: &IdentitySettings, clock: ReplicaClock) -> Result<(), ServeFailure> {
-    let mode = identity.development_mode();
+    let mode = identity.installation_transport();
     let transport = HyperTransport::new(mode, identity.tls_trust_bundle())?;
     let settings = identity.clone();
     let skews = tokio::task::spawn_blocking(move || clock_skews(&settings, &transport, &clock))

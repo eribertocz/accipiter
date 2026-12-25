@@ -5,6 +5,7 @@
 //! TOML type the reference shows.
 
 use accipiter_door_api::ForwardedForHeader;
+use accipiter_identity::InstallationTransport;
 use toml::{Table, Value};
 
 use super::limits;
@@ -44,19 +45,41 @@ pub fn table_at<'a>(table: &'a Table, key: &str) -> Option<&'a Table> {
     table.get(key).and_then(Value::as_table)
 }
 
-/// Whether development mode is asked for: `identity.dev_issuer = true` (IDN-12.2).
-pub fn development_mode(table: &Table) -> bool {
+/// `[doors.api]`, if any.
+pub fn api_door(table: &Table) -> Option<&Table> {
+    table_at(table_at(table, "doors")?, "api")
+}
+
+/// `identity.resource`, or nothing when it is absent.
+pub fn resource(table: &Table) -> &str {
     table_at(table, "identity")
+        .and_then(|identity| identity.get("resource"))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+}
+
+/// The transport of the installation, read from its address, the port of its door and
+/// `identity.dev_issuer` (API-2.2a, IDN-12.2).
+pub fn installation_transport(table: &Table) -> InstallationTransport {
+    let dev_issuer = table_at(table, "identity")
         .and_then(|identity| identity.get("dev_issuer"))
         .and_then(Value::as_bool)
-        .unwrap_or(false)
+        .unwrap_or(false);
+    let port = api_door(table)
+        .and_then(listen::listen)
+        .map(|(address, _)| address.port());
+    InstallationTransport::read(resource(table), dev_issuer, port)
+}
+
+/// Whether development mode is asked for: `identity.dev_issuer = true` (IDN-12.2).
+pub fn development_mode(table: &Table) -> bool {
+    installation_transport(table) == InstallationTransport::Development
 }
 
 /// Whether the API door is turned on: `doors.api.enabled = true`; without it the door does not
 /// listen (API-1.4, PRI-3).
 pub fn door_enabled(table: &Table) -> bool {
-    table_at(table, "doors")
-        .and_then(|doors| table_at(doors, "api"))
+    api_door(table)
         .and_then(|api| api.get("enabled"))
         .and_then(Value::as_bool)
         .unwrap_or(false)
@@ -79,6 +102,7 @@ pub fn form_findings(table: &Table) -> Vec<Found> {
     startup::form_findings(table, &mut found);
     secret_files::directory_findings(table, &mut found);
     super::revocations::form_findings(table, &mut found);
+    super::cache::form_findings(table, &mut found);
     found
 }
 
@@ -123,16 +147,23 @@ fn identity(table: &Table, found: &mut Vec<Found>) {
 }
 
 fn door(table: &Table, found: &mut Vec<Found>) {
-    let Some(api) = table_at(table, "doors").and_then(|doors| table_at(doors, "api")) else {
+    let Some(api) = api_door(table) else {
         return;
     };
     let tls = table_at(api, "tls");
     listen::findings(api, door_enabled(table), found);
-    if door_enabled(table) {
-        let has_mode = tls.is_some_and(|tls| tls.contains_key("mode"));
-        if !has_mode && !development_mode(table) {
-            found.push(("doors.api.tls.mode".to_owned(), Problem::Required));
-        }
+    let transport = installation_transport(table);
+    if transport == InstallationTransport::OneComputer {
+        // The settings of the door refuse the whole section (API-2.2a).
+        return;
+    }
+    // An `http://` address asks for a door without TLS, so its own problem is the one to report
+    // (API-2.2a).
+    let encrypted =
+        transport == InstallationTransport::Https && !resource(table).starts_with("http://");
+    let has_mode = tls.is_some_and(|tls| tls.contains_key("mode"));
+    if door_enabled(table) && encrypted && !has_mode {
+        found.push(("doors.api.tls.mode".to_owned(), Problem::Required));
     }
     let Some(tls) = tls else {
         return;

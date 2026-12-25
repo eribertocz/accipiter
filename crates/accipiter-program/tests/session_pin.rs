@@ -21,18 +21,21 @@ mod session_pin_support;
 
 #[path = "session_pin_support/lake.rs"]
 mod lake;
+#[path = "session_pin_support/publishing.rs"]
+mod publishing;
 #[path = "session_pin_support/summary.rs"]
 mod summary;
 mod unwatched_support;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fs;
 use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use accipiter_audit::{AuditLog, MasterKey, Sealing};
+use accipiter_cache::{CacheSizes, ReplicaCache};
 use accipiter_contracts::SessionTicket;
 use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::audit_record::Purpose;
@@ -44,8 +47,8 @@ use accipiter_executor_duckdb::{
     LaneResources, PoolDeclaration, PoolExecutor, Recycling, WorkerPool,
 };
 use accipiter_ports::{
-    Administrator, Clock, DiscoverSettings, IssuerId, ManifestId, ModelRegistry, ModelVersions,
-    ObjectKey, ReadOnlyStore, StoreError, Subject, SystemClock, SystemRandomness,
+    Administrator, ByteSize, Clock, DiscoverSettings, IssuerId, ManifestId, ModelRegistry,
+    ModelVersions, Subject, SystemClock, SystemRandomness,
 };
 use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner};
 use accipiter_semantic::{DurableModelRegistry, SecondApprover};
@@ -57,7 +60,8 @@ use accipiter_storage::OwnerDigestKey;
 use accipiter_storage::places::{Place, Places, WorkPlace};
 use accipiter_storage::receipts::DurableReceipts;
 use accipiter_storage::requests::DurableRequestStatuses;
-use lake::{Lake, Snapshots, catalog_state, manifest};
+use lake::{Lake, Snapshots};
+use publishing::{Inputs, MemoryCatalog, publish};
 use serde_json::{Value, json};
 use session_pin_support::{
     Compatible, Directories, Ignored, NoKeys, NoTokens, Zones, analyst, block_on, limits,
@@ -81,6 +85,8 @@ const CUSTOMERS: &str = "shop.customers";
 /// The first publication and the later one.
 const FIRST: &str = "1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a";
 const LATER: &str = "2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b";
+/// A publication after [`FIRST`] that changes no table.
+const UNCHANGED: &str = "5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d";
 /// The Ed25519 private key of RFC 8410, section 10.3, in PKCS#8 DER: the receipt key.
 const RECEIPT_KEY: [u8; 48] = [
     0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20,
@@ -137,47 +143,6 @@ fn worker_program() -> Option<PathBuf> {
         .find(|candidate| candidate.is_file())
         .unwrap_or_else(|| PathBuf::from(&name));
     present(binary, "the accipiter-worker binary (build the workspace)")
-}
-
-/// The Mergus catalog of the test, in memory: what Mergus publishes, read only by Accipiter.
-#[derive(Clone, Default)]
-struct MemoryCatalog(Arc<Mutex<BTreeMap<String, Vec<u8>>>>);
-
-impl MemoryCatalog {
-    fn put(&self, key: &str, bytes: Vec<u8>) {
-        self.0.lock().unwrap().insert(key.to_owned(), bytes);
-    }
-}
-
-impl ReadOnlyStore for MemoryCatalog {
-    fn read(
-        &self,
-        key: &ObjectKey,
-    ) -> impl std::future::Future<Output = Result<Option<Vec<u8>>, StoreError>> + Send {
-        std::future::ready(Ok(self.0.lock().unwrap().get(key.as_str()).cloned()))
-    }
-}
-
-/// Publishes, as Mergus would, the manifest `id` over `lake` at `snapshots`, with the catalog
-/// documents it names.
-fn publish(catalog: &MemoryCatalog, inputs: &Inputs, id: &str, lake: &Lake, snapshots: Snapshots) {
-    let manifest = manifest(&inputs.example, id, lake, snapshots);
-    let schema = fs::read(inputs.model.join("catalog-schema.json")).unwrap();
-    catalog.put("ducklake%3Aprod/schema/42.json", schema);
-    catalog.put(
-        &format!("ducklake%3Aprod/state/state-{}.json", snapshots.own),
-        catalog_state(&inputs.model, snapshots),
-    );
-    catalog.put(
-        &format!("manifests/{id}.json"),
-        serde_json::to_vec(&manifest).unwrap(),
-    );
-}
-
-/// The upstream inputs of the test.
-struct Inputs {
-    model: PathBuf,
-    example: Vec<u8>,
 }
 
 /// The list of adoptions of the test, over its durable place and its catalog.
@@ -454,17 +419,27 @@ impl Replica {
     /// Commits the order `order`, of 2026-10, to the lake, publishes its snapshot as `id` and
     /// adopts it.
     fn publish_later(&self, order: &str, id: &str) -> u64 {
-        let own = self.lake.commit(&format!(
+        let own = self.commit(order);
+        self.publish_at(own, id);
+        own
+    }
+
+    /// Commits the order `order`, of 2026-10, to the lake.
+    fn commit(&self, order: &str) -> u64 {
+        self.lake.commit(&format!(
             "INSERT INTO lake.main.\"{}\" VALUES {order};",
             physical(ORDERS)
-        ));
+        ))
+    }
+
+    /// Publishes the snapshot `own` as `id` and adopts it.
+    fn publish_at(&self, own: u64, id: &str) {
         let snapshots = Snapshots {
             first: self.first,
             own,
         };
         publish(&self.catalog, &self.inputs, id, &self.lake, snapshots);
         adopt(&self.adoptions, &self.publications, &self.catalog, id);
-        own
     }
 }
 
@@ -514,6 +489,44 @@ fn rec_5_1_ses_1_3_a_ticket_keeps_reading_its_ducklake_publication_after_a_later
         &receipt_of_ticket,
         &repeated,
     );
+    let _ = fs::remove_dir_all(&replica.root);
+}
+
+// Covers: behavior/cache.md#6, behavior/cache.md#7, behavior/cache.md#27
+#[test]
+fn cch_1_2_a_stored_result_is_served_until_a_publication_changes_its_table() {
+    let (Some((model, example)), Some(program)) = (upstream(), worker_program()) else {
+        return;
+    };
+    let inputs = Inputs {
+        example: fs::read(&example).unwrap(),
+        model,
+    };
+    let root = std::env::temp_dir().join(format!("accipiter-cache-pin-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let (mut replica, first) = Replica::start(root, inputs, program);
+    let sizes = CacheSizes {
+        max_entry: ByteSize::new(1 << 20),
+        max_memory: ByteSize::new(4 << 20),
+    };
+    let cache = Arc::new(ReplicaCache::new(sizes, Arc::new(SystemClock::new())));
+    replica.path = replica.path.with_cache(cache);
+
+    // Committed before any worker process holds the lake, and published at the end.
+    let changed = replica.commit("(6, DATE '2026-10-03', 'OPEN', 100)");
+
+    let (total, executed) = ask(&replica.path, None);
+    assert_eq!((total, &executed["cache"]), (22, &json!(false)));
+    replica.publish_at(first, UNCHANGED);
+    let (total, hit) = ask(&replica.path, None);
+    assert_eq!((total, &hit["cache"]), (22, &json!(true)));
+    assert_eq!(hit["manifest_id"], UNCHANGED);
+    assert_eq!(hit["computed_at"], executed["computed_at"]);
+    assert_eq!(hit["result"], executed["result"]);
+
+    replica.publish_at(changed, LATER);
+    let (total, receipt) = ask(&replica.path, None);
+    assert_eq!((total, &receipt["cache"]), (122, &json!(false)));
     let _ = fs::remove_dir_all(&replica.root);
 }
 

@@ -98,6 +98,10 @@ impl CurrentPublication for World {
     fn current(&self) -> PublicationState {
         self.publication.lock().unwrap().clone()
     }
+
+    fn is_withdrawn(&self, _manifest_id: &ManifestId) -> bool {
+        false
+    }
 }
 
 impl FieldPrivacy for World {

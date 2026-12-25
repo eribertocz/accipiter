@@ -70,6 +70,10 @@ pub enum SecurityRecord {
         /// The dropped scopes, in the order of the token.
         scopes_dropped: Vec<DroppedScope>,
     },
+    /// An entry of the shared cache did not verify (CCH-4.3):
+    /// `asked.action = "cache_entry_corrupt"` and no other member, so that it says nothing of the
+    /// data.
+    CacheEntryCorrupt,
 }
 
 #[cfg(test)]
