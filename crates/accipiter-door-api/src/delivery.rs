@@ -12,6 +12,7 @@ use std::sync::Arc;
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::common::ResultFormat;
 use accipiter_core::{Identity, QueryPath, ResultItem, ResultStream};
+use axum::body::Bytes;
 use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::Map;
@@ -85,15 +86,17 @@ async fn json(delivered: Delivered, mut stream: ResultStream) -> Response {
 async fn arrow(delivered: Delivered, mut stream: ResultStream) -> Response {
     let request_id = stream.request_id();
     let mut encoder = ArrowEncoder::new();
-    let mut held = Vec::new();
+    let mut held: Vec<Bytes> = Vec::new();
+    let mut held_bytes = 0_usize;
     loop {
         match stream.next().await {
             Some(ResultItem::Batch(batch)) => {
                 let Ok(bytes) = encoder.batch(&batch) else {
                     return problem_of(ErrorCode::Internal, request_id, Map::new());
                 };
-                held.extend_from_slice(&bytes);
-                if held.len() > HELD_MARGIN {
+                held_bytes = held_bytes.saturating_add(bytes.len());
+                held.push(Bytes::from(bytes));
+                if held_bytes > HELD_MARGIN {
                     return streamed::respond(delivered, stream, encoder, held);
                 }
             }
@@ -108,8 +111,9 @@ async fn arrow(delivered: Delivered, mut stream: ResultStream) -> Response {
                 let Ok(end) = encoder.finish(&stream.columns()) else {
                     return problem_of(ErrorCode::Internal, request_id, Map::new());
                 };
-                held.extend_from_slice(&end);
-                return with_body(StatusCode::OK, media_type(ResultFormat::Arrow), held);
+                held.push(Bytes::from(end));
+                let body = held.concat();
+                return with_body(StatusCode::OK, media_type(ResultFormat::Arrow), body);
             }
             Some(ResultItem::Error(document)) => return document_response(&document),
             None => return problem_of(ErrorCode::Internal, request_id, Map::new()),

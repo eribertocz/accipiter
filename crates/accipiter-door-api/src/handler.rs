@@ -5,7 +5,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use accipiter_contracts::codes::ErrorCode;
-use accipiter_core::{QueryPath, RequestPath};
+use accipiter_core::{QueryPath, RequestKind, RequestPath, RequestPlace};
 use axum::extract::{Request, State};
 use axum::http::request::Parts;
 use axum::response::Response;
@@ -19,7 +19,8 @@ use crate::development_token::DevelopmentRequest;
 use crate::matching::{Target, find_with};
 use crate::open_functions::{OpenFunction, OpenRequest};
 use crate::protected::{Door, ProtectedRequest, RequestBody};
-use crate::responses::{finish, internal, problem_of};
+use crate::request_count::is_administration;
+use crate::responses::{document_response, finish, internal, problem_of};
 use crate::route::Version;
 use crate::served::ServedFunction;
 use crate::settings::{AllowedOrigins, ForwardedForHeader, METADATA_PATH, ResourceMetadata};
@@ -43,7 +44,13 @@ pub(crate) struct Connection {
     pub(crate) activity: Arc<Activity>,
 }
 
-/// Answers one request, and counts it (OPS-5.4).
+/// The place of a request among those in progress, kept in its response until the connection takes
+/// it for as long as the answer lasts (LIM-10.1).
+#[derive(Clone)]
+pub(crate) struct HeldPlace(pub(crate) Arc<RequestPlace>);
+
+/// Answers one request, and counts it (OPS-5.4). Over the maximum of requests in progress, the
+/// answer comes before any other work: neither the body nor the token is read (LIM-10.1).
 ///
 /// Every response carries the `request_id`, `Cache-Control: no-store` and
 /// `X-Content-Type-Options: nosniff`, and never sets a cookie. When the request identifier
@@ -63,20 +70,52 @@ pub(crate) async fn handle(State(connection): State<Connection>, request: Reques
         parts.method.as_str(),
         shared.path.offers_development_tokens(),
     );
-    let mut response = if is_preflight(&parts.method, &parts.headers) {
-        match origin {
-            WebOrigin::Allowed(_) => preflight(&target.path_methods()),
-            WebOrigin::Absent | WebOrigin::NotAllowed => {
-                problem_of(ErrorCode::ApiOriginNotAllowed, request_id, Map::new())
-            }
+    let mut response = match shared.query.enter(kind_of(&target)) {
+        Some(place) => {
+            let mut response = if is_preflight(&parts.method, &parts.headers) {
+                match origin {
+                    WebOrigin::Allowed(_) => preflight(&target.path_methods()),
+                    WebOrigin::Absent | WebOrigin::NotAllowed => {
+                        problem_of(ErrorCode::ApiOriginNotAllowed, request_id, Map::new())
+                    }
+                }
+            } else {
+                let entered = Entered {
+                    request_id,
+                    place: &place,
+                };
+                with_body(&connection, &parts, &target, body, entered).await
+            };
+            let held = HeldPlace(Arc::new(place));
+            response.extensions_mut().insert(held);
+            response
         }
-    } else {
-        with_body(&connection, &parts, &target, body, request_id).await
+        None => document_response(&QueryPath::overloaded(request_id)),
     };
     decorate(&mut response, &origin);
     finish(&mut response, Some(request_id));
     crate::request_count::count(&response);
     response
+}
+
+/// What a request to `target` asks, before its token is read (LIM-10.2, LIM-2.7).
+fn kind_of(target: &Target) -> RequestKind {
+    let Target::Route(route) = target else {
+        return RequestKind::Other;
+    };
+    match (OpenFunction::of(*route), ServedFunction::of(*route)) {
+        (Some(OpenFunction::Liveness | OpenFunction::Readiness), _) => RequestKind::Health,
+        (_, Some(ServedFunction::CancelRequest)) => RequestKind::Operation,
+        _ if is_administration(route.path().as_str()) => RequestKind::Operation,
+        _ => RequestKind::Other,
+    }
+}
+
+/// A request that has its place among those in progress.
+#[derive(Clone, Copy)]
+struct Entered<'a> {
+    request_id: accipiter_core::RequestId,
+    place: &'a RequestPlace,
 }
 
 /// The answer to a request that is not a preflight, once its body is read; a query or a
@@ -88,7 +127,7 @@ async fn with_body(
     parts: &Parts,
     target: &Target,
     body: axum::body::Body,
-    request_id: accipiter_core::RequestId,
+    entered: Entered<'_>,
 ) -> Response {
     let registers = matches!(target, Target::Route(route)
         if ServedFunction::of(*route) == Some(ServedFunction::RegisterModel));
@@ -107,7 +146,7 @@ async fn with_body(
                 parts,
                 target,
                 RequestBody::Read(&bytes),
-                request_id,
+                entered,
             )
             .await;
         }
@@ -132,10 +171,10 @@ async fn with_body(
             RequestBody::TooLarge
         }
         (ReadBody::TooLarge | ReadBody::Failed, _) => {
-            return problem_of(ErrorCode::Internal, request_id, Map::new());
+            return problem_of(ErrorCode::Internal, entered.request_id, Map::new());
         }
     };
-    respond(connection, parts, target, request_body, request_id).await
+    respond(connection, parts, target, request_body, entered).await
 }
 
 /// The path of the route table that `path` names: the path of the metadata address names the
@@ -155,8 +194,9 @@ async fn respond(
     parts: &Parts,
     target: &Target,
     request_body: RequestBody<'_>,
-    request_id: accipiter_core::RequestId,
+    entered: Entered<'_>,
 ) -> Response {
+    let Entered { request_id, place } = entered;
     let shared = connection.shared.as_ref();
     let query = parts.uri.query();
     let body = request_body.bytes();
@@ -199,6 +239,7 @@ async fn respond(
         body: request_body,
         peer: connection.peer,
         request_id,
+        place,
     };
     crate::protected::answer(&door, &request).await
 }

@@ -72,6 +72,7 @@ mod body;
 mod calendar;
 mod caller;
 mod catalog;
+mod client_stream;
 mod connections;
 mod cors;
 mod delivery;

@@ -16,6 +16,11 @@ const EMERGENCY: &str = "emergency";
 /// The prefix of the paths of the administration functions (LIM-2.7).
 const ADMINISTRATION: &str = "/v1/admin/";
 
+/// Whether `path` is that of an administration function (LIM-2.7).
+pub(crate) fn is_administration(path: &str) -> bool {
+    path.starts_with(ADMINISTRATION)
+}
+
 /// The lane a request is counted in, kept in its response.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CountedLane(Lane);
@@ -30,7 +35,7 @@ impl CountedLane {
     /// administration function, whose scope it holds, and the lane of its identity otherwise
     /// (LIM-2.2, LIM-2.7).
     pub(crate) fn of(identity: &Identity, path: &str) -> Self {
-        if path.starts_with(ADMINISTRATION) {
+        if is_administration(path) {
             Self::emergency()
         } else {
             Self::of_identity(identity)

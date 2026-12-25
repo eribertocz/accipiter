@@ -1,6 +1,6 @@
 //! Listening: the socket of the door, TLS when it terminates it, and HTTP/2 and HTTP/1.1 on
-//! each connection (API-1.4, API-2.1, API-2.2), within the limits of a connection (API-2.12), until
-//! the program stops (ADM-10.3).
+//! each connection (API-1.4, API-2.1, API-2.2), within the limits of a connection (API-2.12) and of
+//! a client that takes no data (LIM-7.3), until the program stops (ADM-10.3).
 
 use std::fmt;
 use std::future::{Future, pending};
@@ -152,11 +152,12 @@ async fn serve_all<L: Listener + Sync>(
     grace: Duration,
 ) {
     let _readiness = shared.query.watch_readiness();
+    let slow_client_idle = shared.query.client_limits().slow_client_idle;
     let serve = |stream, peer, phases| {
         let connection = Connection {
             shared: Arc::clone(&shared),
             peer,
-            activity: Arc::new(Activity::default()),
+            activity: Arc::new(Activity::new(shared.query.clock(), slow_client_idle)),
         };
         serve_connection(stream, tls.clone(), connection, phases)
     };
