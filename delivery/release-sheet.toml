@@ -1,7 +1,7 @@
 # What the release sheet says of the version it names, `describes` (CIN-4.8, delivery contract
 # C6 1.1 of `ornis`). `scripts/release/sheet.py` adds the version, its commit, its files and its
 # contracts. Each version reviews this file: the sheet holds only what is true of the version.
-describes = "0.8.0"
+describes = "0.9.0"
 # The whole stop, in seconds (ADM-10.3).
 stop_seconds = 30
 fixes_advisories = []
@@ -84,7 +84,7 @@ places = ["directory"]
 method = "stopped_copy"
 
 [upgrade]
-reads_state_from = ">=0.5.0, <=0.8.0"
+reads_state_from = ">=0.5.0, <=0.9.0"
 migration = "none"
 downgrade = "supported"
 configuration_changes = []

@@ -4,7 +4,7 @@ This guide installs one replica of Accipiter, checks it, upgrades it from the pr
 version and removes it. It is kept true for the version on `main` and checked against it before
 each tag (CIN-4.6). Each step names the rule it relies on; the rules are in [`spec/`](../spec/README.md).
 
-The examples use version `0.8.0` on Linux x86-64, and invented names and addresses. Replace them
+The examples use version `0.9.0` on Linux x86-64, and invented names and addresses. Replace them
 with yours. A release brings the same programs in two forms: an archive for each platform, which
 this guide follows, and a [container image](#the-container-image) for Linux x86-64.
 
@@ -22,7 +22,7 @@ exits 1.
 
 ```sh
 mkdir -p /opt/accipiter
-tar -xzf accipiter-0.8.0-linux-x86-64.tar.gz -C /opt/accipiter
+tar -xzf accipiter-0.9.0-linux-x86-64.tar.gz -C /opt/accipiter
 ```
 
 What the programs need from the system (CIN-4.8):
@@ -34,7 +34,7 @@ What the programs need from the system (CIN-4.8):
 - **macOS:** macOS 14 or later.
 - **Windows:** no library that Windows does not bring.
 
-`/opt/accipiter/accipiter --version` prints `accipiter 0.8.0` and needs no configuration (ADM-10.1).
+`/opt/accipiter/accipiter --version` prints `accipiter 0.9.0` and needs no configuration (ADM-10.1).
 
 ## 2. Write the configuration
 
@@ -598,8 +598,8 @@ docker run --detach --name accipiter --read-only --cap-drop=ALL \
 without access to `ghcr.io`. Copy it to a registry of your own, which keeps its digest:
 
 ```sh
-skopeo copy --preserve-digests oci-archive:accipiter-0.8.0-linux-x86-64.oci.tar \
-  docker://registry.company.example/accipiter:0.8.0
+skopeo copy --preserve-digests oci-archive:accipiter-0.9.0-linux-x86-64.oci.tar \
+  docker://registry.company.example/accipiter:0.9.0
 ```
 
 `docker load` reads this file only when Docker uses the containerd image store; with the classic
@@ -670,7 +670,8 @@ under `cache-marks/` of the durable place: 0.8.0 needs them when you come back t
 
 ### From 0.8.0 to 0.9.0
 
-**There is nothing to change:** the configuration of 0.8.0 starts in 0.9.0 as it is (LIM-2.4a).
+**There is nothing to change**, except for the last case of point 4: the configuration of 0.8.0
+starts in 0.9.0 as it is (LIM-2.4a).
 Upgrade one replica at a time, as in step 4. Before you start, read these four points:
 
 1. **Accipiter goes first, Mergus after.** Take every replica of Accipiter to 0.9.0 before you take
@@ -682,7 +683,9 @@ Upgrade one replica at a time, as in step 4. Before you start, read these four p
    its own, which starts one more worker process with the `worker_memory` of `[limits.defaults]`.
 4. **If `deployment.expected_replicas` is more than 1**, each replica now admits its part of
    `requests_per_minute` and of `concurrent_requests` (LIM-4.5); before, each admitted the whole. If
-   your users had room only because of that, raise the two limits.
+   your users had room only because of that, raise the two limits. With several replicas,
+   `discover.value_search_fields` must hold fewer fields than the requests per minute that one
+   replica admits (DIS-9.1a), or the configuration is refused.
 
 To go back to 0.8.0, first take the keys of point 2 out of the configuration, on every replica.
 
