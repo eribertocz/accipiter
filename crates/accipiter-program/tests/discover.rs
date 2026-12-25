@@ -400,10 +400,11 @@ fn dis_8_1_a_personal_value_to_explain_is_only_in_the_sealed_part_of_its_record(
 }
 
 /// The status, and the body apart from what differs between two requests: the request, the
-/// receipt with its instants, and the ages, which follow the clock.
+/// receipt with its instants, the ages, which follow the clock, and the consumption of the user,
+/// which counts the other requests (LIM-11.1).
 fn steady(answer: &Answer) -> (u16, Value) {
     let mut body = answer.json();
-    for member in ["request_id", "receipt", "timings"] {
+    for member in ["request_id", "receipt", "timings", "usage"] {
         if let Some(members) = body.as_object_mut() {
             members.remove(member);
         }
