@@ -151,6 +151,45 @@ fn lim_5_2_a_wait_over_the_maximum_ends_the_request_and_leaves_the_queue() {
 }
 
 #[test]
+fn lim_5_2_and_8_2_a_store_of_statuses_that_does_not_answer_holds_back_no_wait() {
+    let stuck = || {
+        let harness = queueing();
+        harness.statuses.stuck.store(true, Ordering::SeqCst);
+        harness
+    };
+    let position = |harness: &Harness| {
+        let first = RequestState::Queued { position: 1 };
+        harness.until(|| stages(harness).contains(&first));
+    };
+
+    let given = stuck();
+    let stream = waiting(&given, 0);
+    position(&given);
+    given.limits.turns.give();
+    given.until(|| given.executor.executions() == 1);
+    given.statuses.stuck.store(false, Ordering::SeqCst);
+    assert_eq!(ends_with(&given, stream), None);
+    let names: Vec<_> = stages(&given).iter().map(RequestState::name).collect();
+    assert_eq!(names, ["running", "queued", "running", "succeeded"]);
+
+    let late = stuck();
+    *late.limits.turns.longest_wait.lock().unwrap() = Some(Duration::from_millis(50));
+    let stream = waiting(&late, 0);
+    late.until(|| late.limits.turns.waiting() == 0);
+    late.statuses.stuck.store(false, Ordering::SeqCst);
+    let code = ends_with(&late, stream);
+    assert_eq!(code.as_deref(), Some("ACC_LIM_QUEUE_TIMEOUT"));
+
+    let withdrawn = stuck();
+    let stream = waiting(&withdrawn, 0);
+    position(&withdrawn);
+    drop(stream);
+    withdrawn.until(|| withdrawn.limits.turns.waiting() == 0);
+    withdrawn.statuses.stuck.store(false, Ordering::SeqCst);
+    withdrawn.settle();
+}
+
+#[test]
 fn lim_9_2_a_circuit_breaker_that_opens_ends_a_request_that_waits() {
     let harness = queueing();
     let stream = waiting(&harness, 0);

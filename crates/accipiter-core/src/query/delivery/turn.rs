@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use accipiter_ports::{AskedTurn, ExecutionTurn, LimitedUser, QueuedTurn};
+use tokio::time::MissedTickBehavior;
 
 use super::super::sharing::{Failure, Turn};
 use super::super::timings::Stage;
@@ -50,19 +51,26 @@ impl Obtaining<'_, '_> {
     }
 
     /// Waits in the queue, at most the maximum of its lane. A request that stops waiting leaves
-    /// the queue (LIM-5.2, LIM-8.2).
+    /// the queue (LIM-5.2, LIM-8.2). Its status is written meanwhile, and a store that does not
+    /// answer holds back none of this.
     async fn queued(&mut self, mut queued: Box<dyn QueuedTurn>) -> Result<ExecutionTurn, Stopped> {
         let mut late = std::pin::pin!(tokio::time::sleep(queued.longest_wait()));
+        let mut looks = tokio::time::interval(POSITION_INTERVAL);
+        looks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut writing = false;
         loop {
-            if let Some(position) = queued.position() {
-                self.progress.queued(position).await;
-            }
             tokio::select! {
                 biased;
                 () = self.run.withdrawal.withdrawn() => return Err(Stopped::Withdrawn),
                 given = queued.turn() => return Ok(given.map_err(Failure::Limit)?),
                 () = &mut late => return Err(Failure::Limit(queued.timed_out()).into()),
-                () = tokio::time::sleep(POSITION_INTERVAL) => {}
+                () = self.progress.written(), if writing => writing = false,
+                _ = looks.tick() => {
+                    if let Some(position) = queued.position() {
+                        self.progress.queued(position);
+                        writing = true;
+                    }
+                }
             }
         }
     }

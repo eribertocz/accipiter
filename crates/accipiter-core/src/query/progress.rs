@@ -12,6 +12,7 @@ use accipiter_ports::{
     Clock, Identity, MonotonicInstant, RequestOutcome, RequestOwner, RequestState, RequestStatus,
     RequestStatuses,
 };
+use tokio::task::JoinHandle;
 
 use super::DataComponents;
 
@@ -26,6 +27,9 @@ pub(super) struct Progress {
     owner: RequestOwner,
     status: RequestStatus,
     written_at: Option<MonotonicInstant>,
+    /// The write in progress of a request that waits for its turn. It is never abandoned half
+    /// done: the next write waits for its end, so that the statuses keep their order.
+    pending: Option<JoinHandle<()>>,
 }
 
 impl Progress {
@@ -60,6 +64,7 @@ impl Progress {
                 bytes_sent: 0,
             },
             written_at: None,
+            pending: None,
         }
     }
 
@@ -68,10 +73,30 @@ impl Progress {
         self.stage(RequestState::Running).await;
     }
 
-    /// Writes that the request waits for its turn at `position` (LIM-11.2), unless it is what was
-    /// last written.
-    pub(super) async fn queued(&mut self, position: u64) {
-        self.stage(RequestState::Queued { position }).await;
+    /// Begins to write that the request waits for its turn at `position` (LIM-11.2), unless it is
+    /// what was last written or a write is still in progress. [`Progress::written`] goes on with
+    /// it.
+    pub(super) fn queued(&mut self, position: u64) {
+        let state = RequestState::Queued { position };
+        if self.pending.is_some() || self.status.state == state {
+            return;
+        }
+        self.status.state = state;
+        let statuses = Arc::clone(&self.statuses);
+        let (owner, status) = (self.owner.clone(), self.status.clone());
+        self.pending = Some(tokio::spawn(async move {
+            let _ = statuses.write(&owner, &status).await;
+        }));
+    }
+
+    /// Goes on with the write that [`Progress::queued`] began, until its end. It can be dropped
+    /// before, and called again.
+    pub(super) async fn written(&mut self) {
+        if let Some(pending) = &mut self.pending {
+            let _ = pending.await;
+            self.pending = None;
+            self.written_at = Some(self.clock.now_monotonic());
+        }
     }
 
     async fn stage(&mut self, state: RequestState) {
@@ -108,6 +133,7 @@ impl Progress {
     }
 
     async fn write(&mut self) {
+        self.written().await;
         let _ = self.statuses.write(&self.owner, &self.status).await;
         self.written_at = Some(self.clock.now_monotonic());
     }
