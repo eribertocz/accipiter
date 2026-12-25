@@ -18,8 +18,11 @@ issues, each in a session of its own, created once that pull request is on `main
 | At once | #513 | The lanes, their turns and the sources |
 | At once | #514 | Slow clients and overload |
 | At once | #522 | Menura 1.7.0, and a release that survives a cut of the network |
-| After #513 | #515 | The limits of each user |
+| After #513 and #522 | #515 | The limits of each user |
 | After #513, #514 and #522 | #516 | The status, the load test, the injected failures and version 0.9.0 |
+
+Once #522 is on `main`, and before #515 starts, a small specification pull request takes the schema
+and the example of `accipiter.capabilities` to 1.1.0, with `usage` (LIM-11.1).
 
 Before creating a session, check again that its Files exist and are not those of another at work. The
 prompt is only "Implement issue #N of eribertocz/accipiter. Follow AGENTS.md."

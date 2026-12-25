@@ -20,7 +20,7 @@ What this Accipiter can do for the identity that asks.
 | `functions` | Yes | array of string | Functions available to this identity, by its scopes |
 | `lane` | Yes | string | Lane of this identity |
 | `limits` | Yes | object | Limits of that lane; from 0.9.0 also `daily_quota_seconds` (LIM-11.1) |
-| `usage` | No | object | From 0.9.0 (contract 1.1.0): the current consumption of this identity, `requests_last_minute`, `concurrent_requests` and `quota_seconds_used`, integers, the last one `null` without a quota (LIM-11.1) |
+| `usage` | No | object | From 0.9.0 (contract 1.1.0): the current consumption of this identity, `requests_last_minute`, `concurrent_requests` and `quota_seconds_used`, integers, the last one `null` without a quota (LIM-11.1). The schema and the example gain it just before the code does; until then they describe the contract as published |
 | `result_formats` | Yes | array of string | `arrow`, `json` |
 | `business_time_zone` | Yes | string | IANA name |
 | `client_time_zone_allowed` | Yes | boolean | SES-3.3 |

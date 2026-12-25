@@ -66,3 +66,5 @@ It grows and is never rewritten whole. One rule per entry.
   `scripts/ci/fetch_previous_release.py`, `ci.yml` and `justfile` go under its Files.
 - `check_rule_coverage.py --release` proves something only once the version of the workspace is the
   new one.
+- The schema of a served contract may run ahead of its code only when the contract is in
+  `contracts-ahead.json`, which is code: list it in an implementation issue first.
