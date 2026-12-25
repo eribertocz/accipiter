@@ -1,4 +1,4 @@
-//! The Mergus manifest contract, schema v1 at `VERSION` 1.4.0
+//! The Mergus manifest contract, schema v1 at `VERSION` 1.5.0
 //! (`schemas/mergus_manifest/v1/schema.json` of Mergus, MG-REQ-0253, ADM-2.8), and the check of a
 //! document against it.
 //!
@@ -7,7 +7,8 @@
 //! to a constant or a list of values. The tables below are that schema, node for node; a manifest
 //! that does not match them is not adopted (SES-6.2). The optional members that a version adds are
 //! listed, so a manifest of an earlier version matches too; `base_manifest_id` and
-//! `source_commit`, of 1.4.0, are accepted and never read.
+//! `source_commit`, of 1.4.0, and the `fingerprint` of a table, of 1.5.0, are accepted and never
+//! read.
 
 use serde_json::{Map, Value};
 
@@ -114,6 +115,7 @@ const TABLE: Node = Node::Object(&[
     required("name", Node::Text),
     required("physical", Node::Text),
     optional("definition", Node::Text),
+    optional("fingerprint", Node::Text),
     required("level", Node::OneOf(&["A", "A-ext", "B", "C", "C+", "F"])),
     required("engine", Node::Text),
     required("location", Node::Text),

@@ -62,6 +62,8 @@ semantic_model:
           - name: city
             expression: {dialects: [{dialect: ANSI_SQL, expression: city}]}
             dimension: {is_time: false}
+          - name: visits
+            expression: {dialects: [{dialect: ANSI_SQL, expression: visits}]}
         custom_extensions:
           - vendor_name: COMMON
             data: '{"namespace": "menura", "version": 1, "access": {"mode": "roles", "roles": ["analyst"]}}'
@@ -91,3 +93,7 @@ semantic_model:
         expression: {dialects: [{dialect: ANSI_SQL, expression: COUNT(products.product_id)}]}
       - name: store_count
         expression: {dialects: [{dialect: ANSI_SQL, expression: COUNT(stores.store_id)}]}
+      - name: total_visits
+        expression: {dialects: [{dialect: ANSI_SQL, expression: SUM(stores.visits)}]}
+      - name: most_visits
+        expression: {dialects: [{dialect: ANSI_SQL, expression: MAX(stores.visits)}]}

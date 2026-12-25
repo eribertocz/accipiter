@@ -21,7 +21,7 @@ use tracing::{Event, Metadata, Subscriber};
 
 use super::{POINTER_KEY, SCHEMA_KEY, START, STATE_KEY};
 
-const MERGUS_COMMIT: &str = "9989f3944adb52786f3e6400269cd0a18324c770";
+const MERGUS_COMMIT: &str = "18500eee8b6f0ca7aefe2bed6f863f5e76606696";
 const MENURA_COMMIT: &str = "1f5b3a1a2206236c17aa5cbde71cf989d674043c";
 
 /// The file `path` of the upstream `project`, or `None` when it is absent outside CI.

@@ -1,6 +1,6 @@
 //! A publication written by the `mergus` program itself, adopted by `serve` and queried through
-//! the API (TST-3.5a): every table, a count of rows that reads no column, a join, the receipt and
-//! the masking of the personal column. Mergus 0.8.0 cannot write a summary nor periods with
+//! the API (TST-3.5a): every table, a count of rows that reads no column, a join, a sum of integers
+//! in gold, the receipt and the masking of the personal column. Mergus 0.9.1 cannot write a summary nor periods with
 //! different versions, as that text explains; `accipiter-worker` tests both with its own data.
 //!
 //! The project is in `tests/mergus_publication`, whose `README.md` states how it was published.
@@ -77,6 +77,23 @@ fn committed_manifest() -> Value {
         .find(|file| slashes(file).ends_with(&format!("manifests/{}.json", id.as_str())))
         .unwrap();
     serde_json::from_slice(&fs::read(file).unwrap()).unwrap()
+}
+
+/// The committed catalog document `kind`, `schema` or `state`, that `id` names in a manifest.
+fn committed_document(kind: &str, id: &Value) -> Value {
+    let ending = format!("/{kind}/{}.json", id["snapshot"].as_str().unwrap());
+    let file = files(&project().join("gold/catalog"))
+        .into_iter()
+        .find(|file| slashes(file).ends_with(&ending))
+        .unwrap();
+    serde_json::from_slice(&fs::read(file).unwrap()).unwrap()
+}
+
+/// The relation of `source` in a catalog document.
+fn relation<'a>(document: &'a Value, source: &str) -> &'a Value {
+    let relations = document["relations"].as_array().unwrap();
+    let found = relations.iter().find(|entry| entry["source"] == source);
+    found.unwrap()
 }
 
 /// The output of `future`.
@@ -407,19 +424,44 @@ fn tst_3_5a_the_project_is_what_mergus_left_and_holds_what_the_rule_asks_for() {
         let physical = table["physical"].as_str().unwrap();
         let hash = physical.strip_prefix(&format!("{name}__")).unwrap();
         assert_eq!(hash.len(), 8, "{physical}");
+        let fingerprint = table["fingerprint"].as_str().unwrap();
+        assert_eq!(fingerprint.len(), 64, "{name}: contract 1.5.0 (ADM-2.8)");
     }
     let labels = &table(&manifest, "gold.sales.customers")["pii"];
     assert_eq!(*labels, json!([{"column": "email", "labels": ["pii"]}]));
-    let state = files(&project().join("gold/catalog"))
-        .into_iter()
-        .find(|file| slashes(file).ends_with("/state/2.json"))
-        .unwrap();
-    let state: Value = serde_json::from_slice(&fs::read(state).unwrap()).unwrap();
-    let orders = &state["relations"][0];
-    assert_eq!(orders["source"], "gold.sales.orders");
-    assert_eq!(orders["partitions"]["grain"], "day");
+    let state = committed_document("state", &manifest["state_document_id"]);
+    let partitions = &relation(&state, "gold.sales.orders")["partitions"];
+    assert_eq!(partitions["grain"], "day");
     let token = &table(&manifest, "gold.sales.orders")["data_token"];
-    assert_eq!(token, "2", "written by the second publication");
+    assert_eq!(token, "3", "written by every publication");
+    let schema = committed_document("schema", &manifest["schema_document_id"]);
+    let visits = &relation(&schema, "gold.sales.stores")["columns"][2];
+    assert_eq!(visits["name"], "visits");
+    assert_eq!(visits["physical_type"], "DECIMAL(38,0)");
+}
+
+#[test]
+fn rec_1_4_a_sum_of_integers_in_gold_reaches_the_client_whole() {
+    let Some(shop) = Shop::open("real-integers") else {
+        return;
+    };
+    let visits = shop.ask(&question(&["most_visits"], &["stores.city"], None));
+    let whole = [
+        ["LIMA", "9223372036854775809"],
+        ["QUITO", "9007199254740993"],
+    ];
+    assert_eq!(
+        sorted(visits.rows.clone()),
+        whole,
+        "beyond 64 bits and beyond the integers a double holds"
+    );
+    shop.assert_direct(
+        "SELECT city || '|' || visits FROM {stores}",
+        &sorted(visits.rows),
+    );
+    let total = shop.ask(&question(&["total_visits"], &[], None));
+    assert_eq!(total.rows, [["9232379236109516802"]]);
+    shop.close();
 }
 
 #[test]
