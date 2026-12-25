@@ -5,8 +5,6 @@
 //! The parts are interrupted from outside the program, in ways that hold for any user, also for
 //! one that reads every file whatever its permissions.
 
-#![allow(dead_code, reason = "the part of a platform may be unused on another")]
-
 pub mod interrupted;
 pub mod load;
 pub mod metrics;
