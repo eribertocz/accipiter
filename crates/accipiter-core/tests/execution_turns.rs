@@ -29,10 +29,12 @@ fn waiting(harness: &Harness, others: usize) -> ResultStream {
     stream
 }
 
-/// The code of the error `stream` ends with, if any, once it ended.
+/// The code of the error `stream` ends with, if any, once its end is recorded, whatever the other
+/// requests do.
 fn ends_with(harness: &Harness, stream: ResultStream) -> Option<String> {
+    let request_id = stream.request_id();
     let items = harness.runtime.block_on(query_support::drain(stream));
-    harness.settle();
+    harness.until(|| harness.audit.has_ended(request_id));
     error_code(&items)
 }
 

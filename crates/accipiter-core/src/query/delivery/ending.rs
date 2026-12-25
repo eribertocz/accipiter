@@ -8,10 +8,9 @@ use accipiter_ports::{
     AuditEvent, CancelledBy, ReceiptFacts, ReceiptFailure, RequestEnd, RequestOutcome,
     ResultSummary, Status, UtcTimestamp,
 };
-use tokio::sync::mpsc;
 
 use super::super::admission::Admitted;
-use super::super::stream::ResultItem;
+use super::super::outlet::Outlet;
 use super::super::timings::{Stage, StageTimer};
 use super::super::{DataComponents, failures, records};
 use super::obtaining::Obtained;
@@ -22,26 +21,31 @@ pub(super) async fn failed(
     components: &DataComponents,
     started: &Admitted,
     document: ErrorDocument,
-    items: &mpsc::Sender<ResultItem>,
+    outlet: &Outlet,
 ) -> RequestOutcome {
     let status = records::error_status(&document);
-    let _ = items.send(ResultItem::Error(document.clone())).await;
+    outlet.fail(document.clone());
     let _ = components.audit.record(&end(started, status, None)).await;
     RequestOutcome::Failed(Box::new(document))
 }
 
-/// The end of a cancelled request: `ACC_REC_CANCELLED` to a client still there, and the end
-/// record with who cancelled it (REC-12.2).
+/// The end of a request cancelled by `by`: `ACC_LIM_SLOW_CLIENT` when a limit did it (LIM-7.3)
+/// and `ACC_REC_CANCELLED` otherwise, to a client still there, and the end record with who
+/// cancelled it (REC-12.2).
 pub(super) async fn cancelled(
     components: &DataComponents,
     started: &Admitted,
     by: CancelledBy,
-    items: &mpsc::Sender<ResultItem>,
+    outlet: &Outlet,
 ) -> RequestOutcome {
-    let document = failures::code(ErrorCode::RecCancelled, started.received.request_id);
-    let _ = items.send(ResultItem::Error(document.clone())).await;
+    let code = match by {
+        CancelledBy::Limit => ErrorCode::LimSlowClient,
+        CancelledBy::Client | CancelledBy::Operator => ErrorCode::RecCancelled,
+    };
+    let document = failures::code(code, started.received.request_id);
+    outlet.fail(document.clone());
     let status = Status::Cancelled {
-        code: ErrorCode::RecCancelled.text().into(),
+        code: code.text().into(),
         by,
     };
     let _ = components.audit.record(&end(started, status, None)).await;
@@ -55,18 +59,18 @@ pub(super) async fn complete(
     components: &DataComponents,
     started: &Admitted,
     obtained: &Obtained,
-    items: &mpsc::Sender<ResultItem>,
+    outlet: &Outlet,
 ) -> RequestOutcome {
     let request_id = started.received.request_id;
     let Some(receipt_facts) = receipt_facts(components, started, obtained) else {
         let document = failures::code(ErrorCode::Internal, request_id);
-        return failed(components, started, document, items).await;
+        return failed(components, started, document, outlet).await;
     };
     let receipt = match sign(components, started, &receipt_facts).await {
         Ok(receipt) => receipt,
         Err(failure) => {
             let document = failures::code(failure.code(), request_id);
-            return failed(components, started, document, items).await;
+            return failed(components, started, document, outlet).await;
         }
     };
     let summary = ResultSummary {
@@ -77,23 +81,22 @@ pub(super) async fn complete(
         receipt_id: request_id.to_string(),
         shared_execution: obtained.shared,
     };
-    let (item, outcome) = match components
+    match components
         .audit
         .record(&end(started, Status::Ok, Some(summary)))
         .await
     {
         Ok(_) => {
             components.count_usage(&started.received, &started.plan.facts);
-            (ResultItem::Receipt(receipt), RequestOutcome::Succeeded)
+            outlet.complete(receipt).await;
+            RequestOutcome::Succeeded
         }
         Err(error) => {
             let document = failures::code(error.code(), request_id);
-            let outcome = RequestOutcome::Failed(Box::new(document.clone()));
-            (ResultItem::Error(document), outcome)
+            outlet.fail(document.clone());
+            RequestOutcome::Failed(Box::new(document))
         }
-    };
-    let _ = items.send(item).await;
-    outcome
+    }
 }
 
 /// What the receipt of the complete result of `started` states (RCP-2.1): what was pinned, with

@@ -7,17 +7,23 @@
 //! on HTTP/1.1 and HTTP/2 alike. The body of a request is read at most [`BODY_LIMIT`] after its
 //! headers. Past a limit, [`Activity::expired`] ends, and
 //! the server drops the connection: it is closed without a response.
+//!
+//! It also knows what waits for its client (LIM-7.3): the bytes that the transport does not take,
+//! and over HTTP/2 the frame of an answer whose stream has no room. The time of a client that
+//! takes no data runs only meanwhile, by the injected clock. Past it, each answer the client does
+//! not take is told so, and its request is cancelled; the connection is closed once every open
+//! answer is one of them.
 
+use std::collections::BTreeMap;
 use std::future::{Future, pending, poll_fn};
-use std::pin::{Pin, pin};
+use std::io;
+use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::task::{Context, Poll};
+use std::task::Poll;
 use std::time::Duration;
 
-use axum::body::{Body, Bytes, HttpBody};
-use axum::http::{Request, Response, Version};
-use hyper::body::{Frame, Incoming, SizeHint};
-use tokio::sync::Notify;
+use accipiter_core::{Clock, MonotonicInstant, RequestPlace};
+use tokio::sync::{Notify, watch};
 
 /// The time the TLS handshake of a connection may take (API-2.12) **[Default]**.
 pub(crate) const HANDSHAKE_LIMIT: Duration = Duration::from_secs(10);
@@ -34,31 +40,114 @@ pub(crate) const BODY_LIMIT: Duration = Duration::from_secs(30);
 /// answers no other request (API-2.12) **[Default]**.
 pub(crate) const IDLE_LIMIT: Duration = Duration::from_secs(60);
 
+/// How often a connection looks at how long its client has taken no data.
+const SLOW_CLIENT_CHECK: Duration = Duration::from_secs(1);
+
 /// The requests of one connection, and whether it must be closed.
-#[derive(Default)]
 pub(crate) struct Activity {
     state: Mutex<State>,
     changed: Notify,
+    clock: Arc<dyn Clock>,
+    /// How long a client may take no data while there is some for it (LIM-7.3).
+    slow_client_idle: Duration,
 }
 
 /// What [`Activity`] knows of its connection.
 #[derive(Default)]
 struct State {
-    /// The requests received and not yet answered to their end.
-    open_requests: usize,
-    /// Whether a request was answered.
-    answered: bool,
+    /// The requests received and not yet answered to their end, by their order.
+    open: BTreeMap<u64, Answer>,
+    /// The order of the next request.
+    next: u64,
+    /// The request that the connection waits for, without open ones.
+    awaited: Awaited,
     /// Whether a limit was passed.
     closing: bool,
     /// Whether the last HTTP/1.1 request was answered, or given up, before its whole body was
     /// read.
     body_left_unread: bool,
+    /// Since when the transport takes nothing of what there is to send.
+    blocked_since: Option<MonotonicInstant>,
+    /// Whether the connection already looks at how long its client has taken no data.
+    checking: bool,
+}
+
+/// A request that did not arrive yet.
+#[derive(Clone, Copy, Default)]
+enum Awaited {
+    /// The first one of its connection.
+    #[default]
+    First,
+    /// One after a response.
+    Next,
+}
+
+impl Awaited {
+    /// How long its headers may take.
+    const fn limit(self) -> Duration {
+        match self {
+            Self::First => HEADERS_LIMIT,
+            Self::Next => IDLE_LIMIT,
+        }
+    }
+}
+
+impl State {
+    /// Whether its client takes none of the open answers.
+    fn is_given_up(&self) -> bool {
+        !self.open.is_empty() && self.open.values().all(|answer| answer.slow)
+    }
+}
+
+/// The answer to one request, from its headers.
+#[derive(Default)]
+struct Answer {
+    /// Whether it was handed over whole, and its last bytes are still to be written.
+    unwritten: bool,
+    /// Since when its last frame waits for the client, over HTTP/2.
+    waiting_since: Option<MonotonicInstant>,
+    /// Whether its client took nothing of it for too long.
+    slow: bool,
+    /// Who is told so.
+    told: Option<SlowClient>,
+    /// Its place among the requests in progress, given back with it (LIM-10.1).
+    place: Option<Arc<RequestPlace>>,
+}
+
+impl Answer {
+    /// Tells that the client takes nothing.
+    fn tell(&mut self) {
+        self.slow = true;
+        if let Some(told) = &self.told {
+            told.0.send_replace(true);
+        }
+    }
+}
+
+/// What tells the delivery of an answer that its client takes no data (LIM-7.3); kept in the
+/// response until the connection takes it.
+#[derive(Clone, Default)]
+pub(crate) struct SlowClient(Arc<watch::Sender<bool>>);
+
+impl SlowClient {
+    /// Whether it was told.
+    pub(crate) fn is_told(&self) -> bool {
+        *self.0.borrow()
+    }
+
+    /// Ends once it is told.
+    pub(crate) async fn told(&self) {
+        // The sender lives as long as `self`.
+        let _ = self.0.subscribe().wait_for(|told| *told).await;
+    }
 }
 
 /// What the connection waits for, given its [`State`].
 enum Waiting {
     /// Nothing: a limit was passed.
     Closed,
+    /// Its client, which has data to take.
+    Client,
     /// The end of its open requests, without a limit.
     Responses,
     /// A request, at most this long.
@@ -66,19 +155,71 @@ enum Waiting {
 }
 
 impl Activity {
+    /// The activity of a new connection, whose client may take no data for `slow_client_idle` by
+    /// `clock`.
+    pub(crate) fn new(clock: Arc<dyn Clock>, slow_client_idle: Duration) -> Self {
+        Self {
+            state: Mutex::default(),
+            changed: Notify::new(),
+            clock,
+            slow_client_idle,
+        }
+    }
+
     /// The state, even after a panic of another thread that held it.
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Notes that a request was received, until the returned guard is dropped: at
-    /// the end of its response, or when it is given up.
-    fn begin(self: &Arc<Self>) -> OpenRequest {
+    /// the end of its response, or when it is given up. `multiplexed` tells whether others share
+    /// its connection at once, as over HTTP/2.
+    pub(crate) fn begin(self: &Arc<Self>, multiplexed: bool) -> OpenRequest {
         let mut state = self.state();
-        state.open_requests = state.open_requests.saturating_add(1);
+        let order = state.next;
+        state.next = order.saturating_add(1);
+        state.open.insert(order, Answer::default());
         drop(state);
         self.changed.notify_one();
-        OpenRequest(Arc::clone(self))
+        OpenRequest {
+            activity: Arc::clone(self),
+            order,
+            multiplexed,
+        }
+    }
+
+    /// Notes what the transport answered to a write: that it takes nothing, or that the client
+    /// took something.
+    pub(crate) fn wrote(&self, written: &Poll<io::Result<usize>>) {
+        let mut state = self.state();
+        if written.is_ready() {
+            state.blocked_since = None;
+        } else if state.blocked_since.is_none() {
+            state.blocked_since = Some(self.clock.now_monotonic());
+            self.check_from_now(state);
+        }
+    }
+
+    /// Notes that everything handed over was written: the HTTP/1.1 answers handed over whole
+    /// ended.
+    pub(crate) fn flushed(&self) {
+        let mut state = self.state();
+        let before = state.open.len();
+        state.open.retain(|_, answer| !answer.unwritten);
+        if state.open.len() < before {
+            state.awaited = Awaited::Next;
+            drop(state);
+            self.changed.notify_one();
+        }
+    }
+
+    /// Wakes the connection, unless it already looks at its client.
+    fn check_from_now(&self, state: MutexGuard<'_, State>) {
+        let checking = state.checking;
+        drop(state);
+        if !checking {
+            self.changed.notify_one();
+        }
     }
 
     /// Notes that the connection must be closed without a response, and never returns: the
@@ -89,6 +230,11 @@ impl Activity {
         pending().await
     }
 
+    /// Notes whether the body of the last HTTP/1.1 request was left unread when it was dropped.
+    pub(crate) fn note_body_left_unread(&self, unread: bool) {
+        self.state().body_left_unread = unread;
+    }
+
     /// Whether the body of the last HTTP/1.1 request was not read whole, so that its client may
     /// still be sending it.
     pub(crate) fn body_left_unread(&self) -> bool {
@@ -97,24 +243,50 @@ impl Activity {
 
     /// What the connection waits for now.
     fn waiting(&self) -> Waiting {
-        let state = self.state();
-        if state.closing {
+        let mut state = self.state();
+        let waits = |answer: &Answer| answer.waiting_since.is_some() && !answer.slow;
+        state.checking = state.blocked_since.is_some() || state.open.values().any(waits);
+        if state.closing || state.is_given_up() {
             Waiting::Closed
-        } else if state.open_requests > 0 {
+        } else if state.checking {
+            Waiting::Client
+        } else if !state.open.is_empty() {
             Waiting::Responses
-        } else if state.answered {
-            Waiting::Request(IDLE_LIMIT)
         } else {
-            Waiting::Request(HEADERS_LIMIT)
+            Waiting::Request(state.awaited.limit())
         }
     }
 
-    /// Ends when the connection passes a limit of API-2.12.
+    /// Tells the answers whose client took nothing for too long, and whether the connection must
+    /// be closed: it takes nothing at all, or none of its answers (LIM-7.3).
+    fn is_slow(&self) -> bool {
+        let now = self.clock.now_monotonic();
+        let slow = |since: Option<MonotonicInstant>| {
+            since.is_some_and(|since| now.duration_since(since) >= self.slow_client_idle)
+        };
+        let mut state = self.state();
+        let blocked = slow(state.blocked_since);
+        for answer in state.open.values_mut() {
+            if blocked || (slow(answer.waiting_since) && !answer.slow) {
+                answer.tell();
+            }
+        }
+        blocked || state.is_given_up()
+    }
+
+    /// Ends when the connection passes a limit of API-2.12, or its client takes no data
+    /// (LIM-7.3).
     pub(crate) async fn expired(&self) {
         loop {
             let changed = self.changed.notified();
             match self.waiting() {
                 Waiting::Closed => return,
+                Waiting::Client => {
+                    first_of(tokio::time::sleep(SLOW_CLIENT_CHECK), changed).await;
+                    if self.is_slow() {
+                        return;
+                    }
+                }
                 Waiting::Responses => changed.await,
                 Waiting::Request(limit) => {
                     if first_of(tokio::time::sleep(limit), changed).await == First::Left {
@@ -127,121 +299,54 @@ impl Activity {
 }
 
 /// A request received on a connection and not yet answered to its end.
-struct OpenRequest(Arc<Activity>);
-
-impl Drop for OpenRequest {
-    fn drop(&mut self) {
-        let mut state = self.0.state();
-        state.open_requests = state.open_requests.saturating_sub(1);
-        state.answered = true;
-        drop(state);
-        self.0.changed.notify_one();
-    }
-}
-
-/// The service of a connection, `inner`, that notes in `activity` each request until the end of
-/// its response.
-pub(crate) struct Watched<S> {
-    pub(crate) inner: S,
-    pub(crate) activity: Arc<Activity>,
-}
-
-impl<S> hyper::service::Service<Request<Incoming>> for Watched<S>
-where
-    S: hyper::service::Service<Request<Body>, Response = Response<Body>>,
-    S::Future: Send + 'static,
-{
-    type Response = Response<Body>;
-    type Error = S::Error;
-    type Future = Pin<Box<dyn Future<Output = Result<Response<Body>, S::Error>> + Send>>;
-
-    fn call(&self, request: Request<Incoming>) -> Self::Future {
-        let open = self.activity.begin();
-        // Over HTTP/2 only the stream of the request ends, and the connection goes on.
-        let request = if request.version() == Version::HTTP_2 {
-            request.map(Body::new)
-        } else {
-            let activity = Arc::clone(&self.activity);
-            request.map(|body| Body::new(Received::new(body, activity)))
-        };
-        let response = self.inner.call(request);
-        Box::pin(async move {
-            let response = response.await?;
-            Ok(response.map(|body| Body::new(Tracked { body, _open: open })))
-        })
-    }
-}
-
-/// The body of an HTTP/1.1 request, which notes in `activity` whether it was read whole when it
-/// is dropped.
-struct Received {
-    body: Incoming,
-    ended: bool,
+pub(crate) struct OpenRequest {
     activity: Arc<Activity>,
+    order: u64,
+    /// Whether other requests share the connection at once.
+    multiplexed: bool,
 }
 
-impl Received {
-    const fn new(body: Incoming, activity: Arc<Activity>) -> Self {
-        Self {
-            body,
-            ended: false,
-            activity,
+impl OpenRequest {
+    /// Whether other requests share the connection at once.
+    pub(crate) const fn is_multiplexed(&self) -> bool {
+        self.multiplexed
+    }
+
+    /// Notes that the answer begins: who is told that its client takes nothing, and its place
+    /// among the requests in progress.
+    pub(crate) fn answers(&self, told: Option<SlowClient>, place: Option<Arc<RequestPlace>>) {
+        if let Some(answer) = self.activity.state().open.get_mut(&self.order) {
+            answer.told = told;
+            answer.place = place;
+        }
+    }
+
+    /// Notes that the client took every frame before, and whether one more was handed over and
+    /// waits for it.
+    pub(crate) fn handed(&self, one_more: bool) {
+        let now = one_more.then(|| self.activity.clock.now_monotonic());
+        let mut state = self.activity.state();
+        if let Some(answer) = state.open.get_mut(&self.order) {
+            answer.waiting_since = now;
+        }
+        if one_more {
+            self.activity.check_from_now(state);
         }
     }
 }
 
-impl HttpBody for Received {
-    type Data = Bytes;
-    type Error = hyper::Error;
-
-    fn poll_frame(
-        mut self: Pin<&mut Self>,
-        context: &mut Context<'_>,
-    ) -> Poll<Option<Result<Frame<Bytes>, hyper::Error>>> {
-        let frame = Pin::new(&mut self.body).poll_frame(context);
-        self.ended = matches!(frame, Poll::Ready(None));
-        frame
-    }
-
-    fn is_end_stream(&self) -> bool {
-        self.body.is_end_stream()
-    }
-
-    fn size_hint(&self) -> SizeHint {
-        self.body.size_hint()
-    }
-}
-
-impl Drop for Received {
+impl Drop for OpenRequest {
     fn drop(&mut self) {
-        let unread = !self.ended && !self.body.is_end_stream();
-        self.activity.state().body_left_unread = unread;
-    }
-}
-
-/// The body of a response, which ends its request when it is dropped.
-struct Tracked {
-    body: Body,
-    _open: OpenRequest,
-}
-
-impl HttpBody for Tracked {
-    type Data = Bytes;
-    type Error = axum::Error;
-
-    fn poll_frame(
-        mut self: Pin<&mut Self>,
-        context: &mut Context<'_>,
-    ) -> Poll<Option<Result<Frame<Bytes>, axum::Error>>> {
-        Pin::new(&mut self.body).poll_frame(context)
-    }
-
-    fn is_end_stream(&self) -> bool {
-        self.body.is_end_stream()
-    }
-
-    fn size_hint(&self) -> SizeHint {
-        self.body.size_hint()
+        let mut state = self.activity.state();
+        if self.multiplexed {
+            state.open.remove(&self.order);
+            state.awaited = Awaited::Next;
+        } else if let Some(answer) = state.open.get_mut(&self.order) {
+            // Its last bytes are written by the same task, which then flushes the transport.
+            answer.unwritten = true;
+        }
+        drop(state);
+        self.activity.changed.notify_one();
     }
 }
 

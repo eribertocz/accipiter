@@ -1,7 +1,7 @@
 //! EXD-6.3 and SES-3.3 on frames given by the test, in the place of those of a process.
 
 use std::sync::atomic::AtomicU64;
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{Sender, channel};
 
 use accipiter_ports::UtcTimestamp;
 use arrow::datatypes::Schema;

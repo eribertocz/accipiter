@@ -9,10 +9,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::TcpListener;
 use tokio::sync::{Semaphore, watch};
 
 use crate::activity::first_of;
+use crate::client_stream::ClientStream;
 
 /// The largest number of connections the door holds open at once (API-2.12) **[Default]**.
 pub(crate) const MAXIMUM_CONNECTIONS: u32 = 4096;
@@ -36,10 +37,11 @@ pub trait Listener {
 }
 
 impl Listener for TcpListener {
-    type Stream = TcpStream;
+    type Stream = ClientStream;
 
-    fn accept(&self) -> impl Future<Output = io::Result<(TcpStream, SocketAddr)>> + Send {
-        TcpListener::accept(self)
+    async fn accept(&self) -> io::Result<(ClientStream, SocketAddr)> {
+        let (stream, peer) = TcpListener::accept(self).await?;
+        Ok((ClientStream::new(stream), peer))
     }
 }
 

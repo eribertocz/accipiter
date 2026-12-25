@@ -10,7 +10,7 @@ use accipiter_ports::{
     CancelledBy, FoundStatus, Identity, Ownership, RequestOwner, RequestStatus, Scope, UtcTimestamp,
 };
 
-use super::{QueryPath, failures};
+use super::{AdminReceived, QueryPath, RequestPlace, failures};
 
 /// How long the status of a request is answered after it ends: 15 minutes **[Default]**
 /// (API-6.4).
@@ -47,24 +47,31 @@ impl QueryPath {
         }
     }
 
-    /// Cancels the request `requested` of `identity`, or of anyone when `identity` holds
-    /// `accipiter:operate`: its cancellation mark is written for the replica that runs it
-    /// (API-6.2), which records who cancelled it (REC-12.2). The answer comes with who cancels it.
+    /// Cancels the request that the target of `received` names, of `identity`, or of anyone when
+    /// `identity` holds `accipiter:operate`: its cancellation mark is written for the replica that
+    /// runs it (API-6.2), which records who cancelled it (REC-12.2). The answer comes with who
+    /// cancels it. Cancelling a request of another user is a function of the lane `emergency`,
+    /// which changes the `place` of `received`; one's own takes nothing more (LIM-2.7).
     ///
     /// # Errors
     ///
-    /// As [`QueryPath::request_status`], and the error of the store when the mark is not
-    /// written.
+    /// As [`QueryPath::request_status`] and [`QueryPath::admit_emergency`], and the error of the
+    /// store when the mark is not written.
     pub async fn cancel_request(
         &self,
-        reading: RequestId,
+        received: &AdminReceived,
         identity: &Identity,
-        requested: &str,
+        place: &RequestPlace,
     ) -> Result<(CancelledBy, CancelAnswer), Box<ErrorDocument>> {
+        let reading = received.request_id;
+        let requested = received.target.as_deref().unwrap_or_default();
         let found = self.find_status(reading, identity, requested).await?;
         let by = match found.ownership {
             Ownership::Owner => CancelledBy::Client,
-            Ownership::Other if identity.scopes.contains(&Scope::Operate) => CancelledBy::Operator,
+            Ownership::Other if identity.scopes.contains(&Scope::Operate) => {
+                self.admit_emergency(received, identity, place).await?;
+                CancelledBy::Operator
+            }
             Ownership::Other => return Err(not_found(reading)),
         };
         if found.status.state.ended_at().is_some() {

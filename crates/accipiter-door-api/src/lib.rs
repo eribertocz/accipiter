@@ -72,6 +72,7 @@ mod body;
 mod calendar;
 mod caller;
 mod catalog;
+mod client_stream;
 mod connections;
 mod cors;
 mod delivery;
@@ -106,6 +107,7 @@ mod server;
 mod sessions;
 mod settings;
 mod tls;
+mod watched;
 
 #[cfg(test)]
 #[path = "../build/yaml.rs"]

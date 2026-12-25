@@ -7,11 +7,10 @@ use std::sync::Arc;
 
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_ports::{PublicationState, RequestOutcome, ResultFingerprinter};
-use tokio::sync::mpsc;
 
 use super::super::admission::{self, Admitted, Attempt};
+use super::super::outlet::Outlet;
 use super::super::sharing::Failure;
-use super::super::stream::ResultItem;
 use super::super::timings::StageTimings;
 use super::super::{DataComponents, Received, records};
 
@@ -52,7 +51,7 @@ pub(super) fn after_expiry(
 /// `request_id`, identity and turn of stage 3, pinning the active model and the publication
 /// offered now. The retry times its own stages afresh, so that its end record holds only the
 /// stages it ran again, from `pin` (AUD-3.5b). A retry that fails ends the request with its own
-/// code, sent through `items` and recorded; there is no second retry.
+/// code, sent through `outlet` and recorded; there is no second retry.
 ///
 /// # Errors
 ///
@@ -61,7 +60,7 @@ pub(super) fn after_expiry(
 pub(super) async fn readmit(
     components: &Arc<DataComponents>,
     previous: &Admitted,
-    items: &mpsc::Sender<ResultItem>,
+    outlet: &Outlet,
 ) -> Result<(Admitted, Box<dyn ResultFingerprinter>), RequestOutcome> {
     let received = &Received {
         timings: StageTimings::default(),
@@ -86,6 +85,6 @@ pub(super) async fn readmit(
         .record(&refusal.record(received, context))
         .await;
     let document = *refusal.document;
-    let _ = items.send(ResultItem::Error(document.clone())).await;
+    outlet.fail(document.clone());
     Err(RequestOutcome::Failed(Box::new(document)))
 }

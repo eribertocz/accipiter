@@ -6,6 +6,7 @@
 use std::num::NonZeroU64;
 use std::path::PathBuf;
 
+use accipiter_core::ClientLimits;
 use accipiter_door_api::ResourceMetadata;
 use accipiter_executor_duckdb::ExecutorSettings;
 use accipiter_identity::{
@@ -18,6 +19,7 @@ use toml::{Table, Value};
 
 use super::audit_forward;
 use super::cache::{CacheConfiguration, cache};
+use super::clients::client_limits;
 use super::discover::discover;
 use super::door::{DoorDeclaration, door, door_error};
 use super::form::{development_mode, installation_transport, resource, table_at};
@@ -52,6 +54,8 @@ pub struct Configuration {
     pub mergus: MergusSettings,
     /// `[limits]`: the lanes with worker processes and their limits (LIM-1.1, LIM-2).
     pub limits: LimitsSettings,
+    /// What the clients of the replica may take of it (LIM-7.3, LIM-10).
+    pub clients: ClientLimits,
     /// The settings of the `DuckDB` executor (EXD-1.6, EXD-1.7).
     pub executor: ExecutorSettings,
     /// What the real components of the request path take at start-up.
@@ -112,6 +116,7 @@ pub fn build(table: &Table) -> Result<Configuration, Vec<Found>> {
             default_choices: Vec::new(),
             mergus,
             limits,
+            clients: client_limits(table),
             executor,
             startup,
             sessions,

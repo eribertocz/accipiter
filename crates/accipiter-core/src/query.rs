@@ -50,7 +50,9 @@ mod explain;
 mod failures;
 mod freshness;
 mod identification;
+mod in_progress;
 mod kept;
+mod outlet;
 mod pinning;
 mod progress;
 mod question;
@@ -82,7 +84,7 @@ use accipiter_ports::{
     Clock, Compiler, CurrentPublication, DatasetFreshnesses, DiscoverSettings, Executor, Explainer,
     Installation, KeptReceipts, KeySetFailure, ModelAdministration, ModelDescriber, ModelSources,
     ModelVersions, ReadinessProbe, ReceiptIssuer, RequestHistory, RequestIdError, RequestLimits,
-    RequestStatuses, ResultCache, Sessions, UsageCounter, UtcTimestamp, ValueSearches,
+    RequestStatuses, ResultCache, Sessions, Spools, UsageCounter, UtcTimestamp, ValueSearches,
     ValuesQuestions,
 };
 
@@ -97,6 +99,7 @@ pub use catalog::{CatalogAsked, CatalogOperation, CatalogReply};
 pub use discover::{DiscoverChecked, DiscoverFunction, DiscoverReceived};
 pub use discover_pin::DiscoverPin;
 pub use freshness::Freshness;
+pub use in_progress::{ClientLimits, RequestKind, RequestPlace};
 pub use readiness::{READINESS_INTERVAL, ReadinessWatch};
 pub use receipt_comparison::Comparison;
 pub use receipt_verification::ReceiptVerdict;
@@ -212,6 +215,8 @@ pub struct QueryPath {
     components: Arc<DataComponents>,
     sharing: Arc<Sharing>,
     cache: Option<Arc<dyn CacheAdministration>>,
+    spools: Option<Arc<dyn Spools>>,
+    places: in_progress::Places,
     readiness: readiness::Readiness,
     deliveries: deliveries::Deliveries,
 }
@@ -226,6 +231,8 @@ impl QueryPath {
             components: Arc::new(components),
             sharing: Arc::default(),
             cache: None,
+            spools: None,
+            places: in_progress::Places::new(ClientLimits::default()),
             readiness: readiness::Readiness::default(),
             deliveries: deliveries::Deliveries::default(),
         }
@@ -245,6 +252,28 @@ impl QueryPath {
     pub fn with_cache_administration(mut self, cache: Arc<dyn CacheAdministration>) -> Self {
         self.cache = Some(cache);
         self
+    }
+
+    /// The same path, where the batches a client does not take in time wait in a spool of `spools`
+    /// (LIM-7.1). In a path without one, they wait in memory and hold the execution.
+    #[must_use]
+    pub fn with_spools(mut self, spools: Arc<dyn Spools>) -> Self {
+        self.spools = Some(spools);
+        self
+    }
+
+    /// The same path, whose clients have the limits `limits` in place of those of
+    /// [`ClientLimits::default`] (LIM-7.3, LIM-10.1).
+    #[must_use]
+    pub fn with_client_limits(mut self, limits: ClientLimits) -> Self {
+        self.places = in_progress::Places::new(limits);
+        self
+    }
+
+    /// The clock of the replica, for the time a door measures (ENG-4.2).
+    #[must_use]
+    pub fn clock(&self) -> Arc<dyn Clock> {
+        Arc::clone(&self.components.clock)
     }
 
     /// Receives a request at `door` for a route of `purpose`: its identifier and the instant it

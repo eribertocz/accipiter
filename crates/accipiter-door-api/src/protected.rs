@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_core::{
-    DiscoverReceived, Identity, QueryPath, RequestId, RequestPath, SessionReceived,
+    DiscoverReceived, Identity, QueryPath, RequestId, RequestPath, RequestPlace, SessionReceived,
 };
 use axum::http::header::ALLOW;
 use axum::http::{HeaderMap, HeaderValue};
@@ -21,8 +21,8 @@ use crate::matching::Target;
 use crate::media::is_acceptable;
 use crate::network_origin::network_origin;
 use crate::presented::{BoundRequest, presented_token};
-use crate::request_count::CountedLane;
-use crate::responses::problem_of;
+use crate::request_count::{CountedLane, is_administration};
+use crate::responses::{document_response, problem_of};
 use crate::route::{Method, Route, Version};
 use crate::served::ServedFunction;
 use crate::settings::{ForwardedForHeader, ResourceMetadata};
@@ -46,6 +46,8 @@ pub(crate) struct ProtectedRequest<'a> {
     pub(crate) body: RequestBody<'a>,
     pub(crate) peer: SocketAddr,
     pub(crate) request_id: RequestId,
+    /// Its place among the requests in progress (LIM-10.1).
+    pub(crate) place: &'a RequestPlace,
 }
 
 /// The body of a request requiring a token.
@@ -71,7 +73,8 @@ impl<'a> RequestBody<'a> {
 ///
 /// The checks run in this order, and the first one that fails answers: the brake, the location
 /// of the token, the token (in the core); then an unknown path (404) or method (405); then, for a
-/// function of the table, the media type of the body, the query parameters and the scopes; then a
+/// function of the table, the media type of the body, the query parameters and the scopes; then,
+/// for a function of the lane `emergency`, its places and the limits of its user (LIM-2.7); then a
 /// function this version serves answers, and any other one 501 (API-2.11).
 pub(crate) async fn answer(door: &Door<'_>, request: &ProtectedRequest<'_>) -> Response {
     let origin = network_origin(request.headers, door.forwarded_for, request.peer);
@@ -139,6 +142,15 @@ async fn checked(
         let response = scope_insufficient(request.request_id, route.scopes(), address);
         return (response, own());
     }
+    if is_administration(request.path) {
+        let received = crate::admin_models::received(route, request.path, request.request_id);
+        let admitted = door
+            .query
+            .admit_emergency(&received, identity, request.place);
+        if let Err(document) = admitted.await {
+            return (document_response(&document), CountedLane::emergency());
+        }
+    }
     let response = serve(door, request, caller, identity, route).await;
     (response, CountedLane::of(identity, request.path))
 }
@@ -168,7 +180,8 @@ async fn serve(
             crate::request_status::status(door.query, identity, path, request_id).await
         }
         (Some(ServedFunction::CancelRequest), _) => {
-            crate::request_status::cancel(door.query, identity, path, request_id).await
+            let received = crate::admin_models::received(route, path, request_id);
+            crate::request_status::cancel(door.query, identity, &received, request.place).await
         }
         (Some(ServedFunction::Receipt), _) => {
             crate::receipt::answer(door.query, identity, path, request_id).await

@@ -1,0 +1,39 @@
+version: "0.1.1"
+semantic_model:
+  - name: pages
+    description: 'The model of the tests of slow clients: a result as large as the test asks, from little data (LIM-7)'
+    custom_extensions:
+      - vendor_name: COMMON
+        data: '{"namespace": "menura", "version": 1, "security_context": {"roles": ["analyst"], "attributes": []}}'
+    datasets:
+      - name: pages
+        source: public.pages
+        primary_key: [page_id]
+        fields:
+          - name: page_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'page_id'}]}
+          - name: document_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'document_id'}]}
+        custom_extensions:
+          - vendor_name: COMMON
+            data: '{"namespace": "menura", "version": 1, "access": {"mode": "roles", "roles": ["analyst"]}}'
+      - name: documents
+        source: public.documents
+        primary_key: [document_id]
+        fields:
+          - name: document_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'document_id'}]}
+          - name: body
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'body'}]}
+        custom_extensions:
+          - vendor_name: COMMON
+            data: '{"namespace": "menura", "version": 1, "access": {"mode": "roles", "roles": ["analyst"]}}'
+    relationships:
+      - name: pages_documents
+        from: pages
+        to: documents
+        from_columns: [document_id]
+        to_columns: [document_id]
+    metrics:
+      - name: page_count
+        expression: {dialects: [{dialect: ANSI_SQL, expression: 'COUNT(pages.page_id)'}]}

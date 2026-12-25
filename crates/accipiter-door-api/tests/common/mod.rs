@@ -17,6 +17,7 @@ pub mod memory;
 mod reading;
 mod registry;
 mod sessions;
+mod statuses;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;

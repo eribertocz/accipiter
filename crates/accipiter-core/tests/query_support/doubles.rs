@@ -107,6 +107,21 @@ impl TestAudit {
             .count()
     }
 
+    /// Whether every attempt of the request `request_id` recorded its end.
+    pub fn has_ended(&self, request_id: RequestId) -> bool {
+        let (mut starts, mut ends) = (0, 0);
+        for event in self.events() {
+            match event {
+                AuditEvent::RequestStart(start) if start.context.request_id == request_id => {
+                    starts += 1;
+                }
+                AuditEvent::RequestEnd(end) if end.context.request_id == request_id => ends += 1,
+                _ => {}
+            }
+        }
+        ends > 0 && ends >= starts
+    }
+
     /// The end records of started requests.
     pub fn ends_after_start(&self) -> usize {
         let events = self.events();

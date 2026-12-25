@@ -1,25 +1,27 @@
 //! The replica of the tests of the lanes: that of `isolation_support`, with the worker processes of
 //! several lanes behind a gate the test closes, so that a query lasts as long as the test needs.
 
+#![allow(dead_code, reason = "each test uses a part of the helpers")]
+
 use std::collections::BTreeMap;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use accipiter_executor_duckdb::{ExtensionRoot, PoolExecutor, WorkerPool};
+use accipiter_executor_duckdb::{ExtensionRoot, LaneResources, PoolExecutor, WorkerPool};
 use accipiter_limits::{
     CircuitSettings, LaneLimits, LaneSettings, Limits, LimitsSettings, declared_memory,
 };
 use accipiter_ports::{
-    ByteSize, CircuitChange, Execution, ExecutionFailure, Executor, Lane, LimitsMonitor,
-    SystemClock,
+    ByteSize, CircuitChange, Execution, ExecutionFailure, ExecutionLimits, Executor, Lane,
+    LimitsMonitor, SystemClock,
 };
 
 use arrow::array::RecordBatch;
 
 use crate::isolation_support::lake::{DATA_SOURCE, Fixture, ISOLATION};
-use crate::isolation_support::{Lanes, Replica, data_sources, declaration};
+use crate::isolation_support::{Clients, Lanes, Replica, data_sources, declaration};
 use crate::session_pin_support::{Directories, NoKeys};
 
 /// The settings of the lanes `names`, each with one worker process, a queue of one request that
@@ -144,6 +146,9 @@ impl LimitsMonitor for Watch {
 /// The worker processes of one lane behind the gate of the test.
 struct Gated {
     lane: String,
+    /// The time limit of the lane, also of the plans, to which Menura gives 30 seconds: a debug
+    /// build takes more for the largest result of the tests.
+    timeout: Duration,
     workers: PoolExecutor,
     watch: Arc<Watch>,
 }
@@ -174,7 +179,19 @@ impl Executor for Gated {
             .change(|watched| watched.reached.push(self.lane.clone()));
         self.watch
             .until(|watched| watched.closed.as_ref() != Some(&self.lane));
-        self.workers.execute(execution, deliver)
+        let limits = execution.limits;
+        let limits = ExecutionLimits::new(
+            self.timeout,
+            limits.max_rows(),
+            limits.max_result_bytes(),
+            limits.worker_memory(),
+            limits.worker_temp(),
+        );
+        let execution = Execution {
+            limits: &limits,
+            ..*execution
+        };
+        self.workers.execute(&execution, deliver)
     }
 }
 
@@ -190,18 +207,34 @@ pub fn replica_over(
     settings: &LimitsSettings,
     fixture: &Fixture,
 ) -> Option<(Replica, Arc<Watch>)> {
+    replica_for(test, settings, fixture, Clients::default())
+}
+
+/// As [`replica_over`], whose clients take at most `clients`.
+pub fn replica_for(
+    test: &str,
+    settings: &LimitsSettings,
+    fixture: &Fixture,
+    clients: Clients,
+) -> Option<(Replica, Arc<Watch>)> {
     let watch = Arc::new(Watch::default());
     let lanes = |program: PathBuf, root: &Path| {
         let extensions = ExtensionRoot::default();
-        let gated = |(lane, _): &(Lane, LaneSettings)| {
+        let gated = |(lane, settings): &(Lane, LaneSettings)| {
             let clock = Arc::new(SystemClock::new());
-            let declaration = declaration(program.clone(), root);
+            let mut declaration = declaration(program.clone(), root);
+            declaration.resources = LaneResources::new(
+                settings.limits.worker_memory.bytes(),
+                settings.worker_threads,
+                settings.limits.worker_temp.bytes(),
+            );
             let pool =
                 WorkerPool::start_in(lane.clone(), declaration, &Directories, &extensions, clock);
             let pool = Arc::new(pool.unwrap());
             let workers = PoolExecutor::new(pool, data_sources(), Arc::new(NoKeys));
             Arc::new(Gated {
                 lane: lane.as_str().to_owned(),
+                timeout: settings.limits.timeout,
                 workers: workers.of_lane(lane.clone()),
                 watch: Arc::clone(&watch),
             }) as Arc<dyn Executor>
@@ -215,6 +248,6 @@ pub fn replica_over(
             executors: settings.lanes.iter().map(gated).collect(),
         }
     };
-    let replica = Replica::start_lanes(test, fixture, &lanes)?;
+    let replica = Replica::start_clients(test, fixture, clients, &lanes)?;
     Some((replica, watch))
 }

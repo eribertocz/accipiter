@@ -18,7 +18,7 @@
 //! a model or of a question without executing anything (DIS-1.1, DIS-8.1a). It also holds the
 //! limits of the discover functions (DIS-1.9), what the component of the catalog computes for
 //! them (DIS-2 to DIS-6, DIS-8.2), the count of what the queries ask for (DIS-4.4a) and the
-//! result cache of a replica (CCH, REC-7).
+//! result cache of a replica (CCH, REC-7), and the spool of a streamed delivery (LIM-7).
 //!
 //! A request identifier comes from the injected clock and randomness, so the same clock and the
 //! same randomness give the same identifier (REC-3.1, ENG-4.1):
@@ -58,6 +58,7 @@ mod receipt;
 mod request_id;
 mod request_status;
 mod session;
+mod spool;
 mod storage;
 mod usage;
 mod value_search;
@@ -146,6 +147,7 @@ pub use session::{
     SessionPin, SessionRecord, SessionRefusal, SessionReply, Sessions, TimeZoneNames,
     TimeZonesUnavailable,
 };
+pub use spool::{Spool, Spools};
 pub use storage::{
     ConditionalWrite, DatedEntry, DurableExpiryStore, ObjectContent, ObjectEntry, ObjectForm,
     ObjectKey, ObjectStore, OpenedObject, ReadOnlyStore, SharedStore, StoreError, StoreRoom,

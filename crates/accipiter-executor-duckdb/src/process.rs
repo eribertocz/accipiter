@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
 use std::time::Duration;
 
 use accipiter_ports::{Clock, MonotonicInstant};
@@ -65,6 +65,9 @@ impl Grace<'_> {
         self.stopping.load(Ordering::Acquire)
     }
 }
+
+/// The frames read from a process that wait for the main process.
+const FRAMES_AHEAD: usize = 1;
 
 /// One frame read by the reader thread of a process.
 type ReadFrame = Result<Option<Frame<Report>>, ChannelError>;
@@ -301,9 +304,10 @@ fn confirmation(
     }
 }
 
-/// Reads the frames of `output` on a thread of its own until the channel closes or breaks.
+/// Reads the frames of `output` on a thread of its own until the channel closes or breaks, at
+/// most [`FRAMES_AHEAD`] ahead: the main process never holds more of a result (LIM-7.1).
 fn read_frames(output: ChildStdout) -> Receiver<ReadFrame> {
-    let (sender, receiver) = channel();
+    let (sender, receiver) = sync_channel(FRAMES_AHEAD);
     std::thread::spawn(move || {
         let mut output = BufReader::new(output);
         loop {

@@ -3,14 +3,14 @@
 //! batches a test sets, a receipt component, an audit log, the kept receipts and the statuses of
 //! the requests, in memory.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use accipiter_contracts::{RequestId, SignedReceipt, SignedSessionSummary};
-use accipiter_core::RequestStatus;
+use accipiter_contracts::{SignedReceipt, SignedSessionSummary};
+use accipiter_core::interfaces::ReadinessProbe;
 use accipiter_core::interfaces::{
     ActiveModel, ActiveModelState, ActiveModels, AuditError, AuditEvent, AuditTrail, ByteSize,
     ColumnMeaning, CompileFailure, CompileRequest, CompiledPlan, Compiler, ConcurrencySlot,
@@ -24,15 +24,13 @@ use accipiter_core::interfaces::{AskedTurn, ExecutionTurn};
 use accipiter_core::interfaces::{
     AuditLink, InvalidReceipt, KeyStanding, ReceiptCheck, ValidReceipt, VerifyFailure, VerifyNotice,
 };
-use accipiter_core::interfaces::{
-    CancelledBy, FoundStatus, Ownership, ReadinessProbe, RequestOwner, RequestStatuses,
-};
 use accipiter_core::{Clock, DataComponents, UtcTimestamp};
 use arrow::array::{Array, Int64Array, RecordBatch};
 use arrow::datatypes::{DataType, Field, Schema};
 
 use super::kept::MemoryReceipts;
 use super::sessions::{TestSessions, publication};
+use super::statuses::MemoryStatuses;
 
 /// A batch of the column `n`.
 pub fn batch(values: &[i64]) -> RecordBatch {
@@ -61,6 +59,8 @@ pub enum Behavior {
     },
     /// One batch, then it waits until it is cancelled.
     UntilCancelled,
+    /// `count` batches of `rows` rows each, then it waits until it is cancelled.
+    ManyUntilCancelled { count: usize, rows: usize },
 }
 
 /// The executor of the dialect `test`.
@@ -78,6 +78,16 @@ impl TestExecutor {
             cancelled: AtomicBool::new(false),
             executions: AtomicUsize::new(0),
         }
+    }
+}
+
+impl TestExecutor {
+    fn wait_until_cancelled(&self, execution: &Execution<'_>) -> Result<(), ExecutionFailure> {
+        while !execution.cancellation.is_cancelled() {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        self.cancelled.store(true, Ordering::SeqCst);
+        Err(ExecutionFailure::Cancelled)
     }
 }
 
@@ -132,11 +142,11 @@ impl Executor for TestExecutor {
             } => many(count, rows, deliver).and(Err(failure)),
             Behavior::UntilCancelled => {
                 deliver(batch(&[1]));
-                while !execution.cancellation.is_cancelled() {
-                    std::thread::sleep(Duration::from_millis(1));
-                }
-                self.cancelled.store(true, Ordering::SeqCst);
-                Err(ExecutionFailure::Cancelled)
+                self.wait_until_cancelled(execution)
+            }
+            Behavior::ManyUntilCancelled { count, rows } => {
+                many(count, rows, deliver)?;
+                self.wait_until_cancelled(execution)
             }
         }
     }
@@ -426,78 +436,6 @@ pub fn test_audit_link() -> AuditLink {
         chain_id: "0193a1b0-1111-7222-8333-444455556666".to_owned(),
         seq: std::num::NonZeroU64::MIN,
         hash: format!("sha256:{}", "ab".repeat(32)),
-    }
-}
-
-/// The statuses of the requests and their cancellation marks, in memory.
-#[derive(Default)]
-pub struct MemoryStatuses {
-    pub statuses: Mutex<BTreeMap<RequestId, (RequestOwner, RequestStatus)>>,
-    pub marks: Mutex<BTreeMap<RequestId, CancelledBy>>,
-}
-
-impl MemoryStatuses {
-    /// The identifier of a request that runs, if any.
-    pub fn running(&self) -> Option<RequestId> {
-        self.statuses
-            .lock()
-            .unwrap()
-            .values()
-            .find(|(_, status)| status.state.name() == "running")
-            .map(|(_, status)| status.request_id)
-    }
-}
-
-impl RequestStatuses for MemoryStatuses {
-    fn write<'a>(
-        &'a self,
-        owner: &'a RequestOwner,
-        status: &'a RequestStatus,
-    ) -> PortFuture<'a, Result<(), StoreError>> {
-        let entry = (owner.clone(), status.clone());
-        self.statuses
-            .lock()
-            .unwrap()
-            .insert(status.request_id, entry);
-        Box::pin(async { Ok(()) })
-    }
-
-    fn read<'a>(
-        &'a self,
-        request_id: RequestId,
-        reader: &'a RequestOwner,
-    ) -> PortFuture<'a, Result<Option<FoundStatus>, StoreError>> {
-        let found = self
-            .statuses
-            .lock()
-            .unwrap()
-            .get(&request_id)
-            .map(|(owner, status)| FoundStatus {
-                status: status.clone(),
-                ownership: if owner == reader {
-                    Ownership::Owner
-                } else {
-                    Ownership::Other
-                },
-            });
-        Box::pin(async move { Ok(found) })
-    }
-
-    fn mark_cancelled(
-        &self,
-        request_id: RequestId,
-        by: CancelledBy,
-    ) -> PortFuture<'_, Result<(), StoreError>> {
-        self.marks.lock().unwrap().entry(request_id).or_insert(by);
-        Box::pin(async { Ok(()) })
-    }
-
-    fn cancellation_mark(
-        &self,
-        request_id: RequestId,
-    ) -> PortFuture<'_, Result<Option<CancelledBy>, StoreError>> {
-        let mark = self.marks.lock().unwrap().get(&request_id).copied();
-        Box::pin(async move { Ok(mark) })
     }
 }
 

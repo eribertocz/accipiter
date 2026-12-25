@@ -6,7 +6,7 @@ use std::io;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use accipiter_core::QueryPath;
+use accipiter_core::{ClientLimits, QueryPath, TestClock};
 use accipiter_door_api::{DoorSwitch, Listener, start};
 use tokio::io::{DuplexStream, duplex};
 use tokio::sync::{Mutex, mpsc};
@@ -41,14 +41,22 @@ impl Listener for Connections {
 pub struct Door {
     connections: mpsc::UnboundedSender<DuplexStream>,
     pub events: Arc<Recorded>,
+    pub clock: Arc<TestClock>,
+    pub data: Data,
 }
 
 impl Door {
     /// Starts a door in `mode`.
     pub async fn open(mode: Mode) -> Self {
+        Self::open_within(mode, ClientLimits::default()).await
+    }
+
+    /// Starts a door in `mode` whose clients take at most `limits`.
+    pub async fn open_within(mode: Mode, limits: ClientLimits) -> Self {
         let (path, clock, events) = request_path_with(None);
-        let (components, _) = Data::new(clock);
-        let path = Arc::new(QueryPath::new(path, components));
+        let (components, data) = Data::new(clock.clone());
+        let path = QueryPath::new(path, components).with_client_limits(limits);
+        let path = Arc::new(path.with_cache_administration(data.cache.clone()));
         let switch = DoorSwitch::On(settings(mode, "127.0.0.1:0".parse().unwrap()));
         let door = start(switch, path).await.unwrap().unwrap();
         let (connections, accepted) = mpsc::unbounded_channel();
@@ -56,6 +64,18 @@ impl Door {
         Self {
             connections,
             events,
+            clock,
+            data,
+        }
+    }
+
+    /// Lets `duration` pass, a second at a time, for the clock of the replica and that of the
+    /// runtime.
+    pub async fn pass(&self, duration: std::time::Duration) {
+        let second = std::time::Duration::from_secs(1);
+        for _ in 0..duration.as_secs() {
+            self.clock.advance(second);
+            tokio::time::sleep(second).await;
         }
     }
 

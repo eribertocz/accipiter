@@ -2,7 +2,8 @@
 //! (OPS-4.1), the check that a directory is private (TEC-1.7, EXD-3.5) and the read-only Mergus
 //! catalog (SES-6.6), the receipts kept in the durable place (API-4.2), and the statuses of the
 //! requests with their cancellation marks (API-6), each with the digest of its owner (OPS-2.14),
-//! and the durable place as a dependency of `/readyz` (API-9.2).
+//! the durable place as a dependency of `/readyz` (API-9.2), and the encrypted spools of the
+//! streamed deliveries on the local disk (LIM-7.2a).
 //!
 //! The owner of a kept receipt or of a request status is kept only as its owner digest, which an
 //! owner matches in either form (OPS-2.14, OPS-2.14b):
@@ -32,6 +33,7 @@ pub mod receipts;
 pub mod requests;
 pub mod s3;
 pub mod secrets;
+pub mod spool;
 
 pub use owner_digest::OwnerDigestKey;
 pub use private_directory::PlatformDirectoryCheck;

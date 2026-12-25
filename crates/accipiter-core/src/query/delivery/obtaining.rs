@@ -33,9 +33,8 @@ pub(super) struct Obtained {
 pub(super) enum Stopped {
     /// It failed.
     Failed(Failure),
-    /// Its client went away while a batch was handed to it (REC-12.1).
-    ClientGone,
-    /// It withdrew (REC-12.1, API-6.2).
+    /// It withdrew: its client went away or takes nothing, or it was cancelled (REC-12.1, API-6.2,
+    /// LIM-7.3).
     Withdrawn,
 }
 
@@ -180,7 +179,7 @@ impl Obtaining<'_, '_> {
             self.send(PassedBatch::held(batch.batch.clone(), batch.bytes, hold))
                 .await?;
         }
-        Ok(())
+        self.passage.all_taken().await
     }
 
     /// Waits for the execution another request began, at most the timeout of this one, which runs
@@ -209,15 +208,20 @@ impl Obtaining<'_, '_> {
         participation: Participation,
         order: Order,
     ) -> Result<Obtained, Stopped> {
-        let _stage = timed(self.run.components, self.started, Stage::Execute);
+        let stage = timed(self.run.components, self.started, Stage::Execute);
         let computed = sharing::begin(self.run.sharing, &participation, order);
         self.progress.running().await;
         match self.pass(computed).await {
             Ok(facts) => {
-                drop(participation);
+                drop((stage, participation));
+                while self.passage.is_behind() {
+                    self.passage.forward_when_room().await?;
+                    self.delivered().await;
+                }
                 for batch in self.passage.held() {
                     self.send(batch).await?;
                 }
+                self.passage.all_taken().await?;
                 Ok(Obtained {
                     facts,
                     cache: false,
@@ -231,13 +235,19 @@ impl Obtaining<'_, '_> {
         }
     }
 
-    /// Passes the batches of `computed` until its end.
+    /// Passes the batches of `computed` until its end, and meanwhile those that wait in the spool
+    /// as the client takes them (LIM-7.1).
     async fn pass(&mut self, mut computed: Computed) -> Result<ResultFacts, Stopped> {
         loop {
             let passed = tokio::select! {
                 biased;
                 () = self.run.withdrawal.withdrawn() => return Err(Stopped::Withdrawn),
                 passed = computed.recv() => passed,
+                room = self.passage.room(), if self.passage.is_behind() => {
+                    self.passage.forward(room?).await?;
+                    self.delivered().await;
+                    continue;
+                }
             };
             match passed {
                 Some(Passed::Batch(batch)) => {

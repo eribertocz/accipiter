@@ -1,8 +1,11 @@
 //! `GET /v1/requests/{id}` and `DELETE /v1/requests/{id}`: the status of a request and its
 //! cancellation, as JSON (API-6.1, API-6.2, ERR-1.7).
 
+use accipiter_contracts::codes::ErrorCode;
 use accipiter_core::interfaces::CancelledBy;
-use accipiter_core::{CancelAnswer, Identity, QueryPath, RequestId, RequestStatus};
+use accipiter_core::{
+    AdminReceived, CancelAnswer, Identity, QueryPath, RequestId, RequestPlace, RequestStatus,
+};
 use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::{Value, json};
@@ -15,6 +18,13 @@ const JSON: &str = "application/json";
 
 /// The prefix of the path before the identifier.
 const PREFIX: &str = "/v1/requests/";
+
+/// The codes of the limits of the lane `emergency` (LIM-2.7).
+const EMERGENCY_LIMITS: [ErrorCode; 3] = [
+    ErrorCode::LimOverloaded,
+    ErrorCode::LimRate,
+    ErrorCode::LimConcurrency,
+];
 
 /// The status of the request the path `request_path` names, for `identity`, answering the
 /// request `request_id`: 200 with its body, or the same 404 `ACC_REC_REQUEST_NOT_FOUND` for a
@@ -32,17 +42,17 @@ pub(crate) async fn status(
     }
 }
 
-/// The cancellation of the request the path `request_path` names: 202 with its status once the
-/// cancellation mark is written, or 200 with the final status of a request that already ended
-/// (API-6.2). Cancelling a request of another user is an operation function (LIM-2.7).
+/// The cancellation of the request that the target of `received` names: 202 with its status once
+/// the cancellation mark is written, or 200 with the final status of a request that already ended
+/// (API-6.2). Cancelling a request of another user is an operation function, which changes the
+/// `place` of this one for one of the lane `emergency` (LIM-2.7).
 pub(crate) async fn cancel(
     path: &QueryPath,
     identity: &Identity,
-    request_path: &str,
-    request_id: RequestId,
+    received: &AdminReceived,
+    place: &RequestPlace,
 ) -> Response {
-    let requested = request_path.strip_prefix(PREFIX).unwrap_or_default();
-    match path.cancel_request(request_id, identity, requested).await {
+    match path.cancel_request(received, identity, place).await {
         Ok((by, answer)) => {
             let mut response = match answer {
                 CancelAnswer::Requested(status) => respond(StatusCode::ACCEPTED, &status),
@@ -53,7 +63,15 @@ pub(crate) async fn cancel(
             }
             response
         }
-        Err(document) => document_response(&document),
+        Err(document) => {
+            let mut response = document_response(&document);
+            // Only the lane `emergency` limits a cancellation.
+            let code = document.code.as_str();
+            if EMERGENCY_LIMITS.iter().any(|limit| limit.text() == code) {
+                CountedLane::emergency().mark(&mut response);
+            }
+            response
+        }
     }
 }
 

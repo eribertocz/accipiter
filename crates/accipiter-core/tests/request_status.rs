@@ -10,9 +10,11 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use accipiter_contracts::RequestId;
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_core::{
-    CancelAnswer, RequestOutcome, RequestState, RequestStatus, ResultItem, STATUS_RETENTION,
+    AdminReceived, CancelAnswer, RequestKind, RequestOutcome, RequestPlace, RequestState,
+    RequestStatus, ResultItem, STATUS_RETENTION,
 };
 use accipiter_ports::{CancelledBy, Identity, LimitRejection, Scope, Status, Subject};
 use query_support::{
@@ -36,6 +38,20 @@ fn status_of(
     harness
         .runtime
         .block_on(harness.path.request_status(reading, reader, requested))
+}
+
+/// The request `reading`, which asks to cancel `requested`.
+fn cancelling(reading: RequestId, requested: &str) -> AdminReceived {
+    AdminReceived {
+        request_id: reading,
+        action: "cancelRequest",
+        target: Some(requested.to_owned()),
+    }
+}
+
+/// The place of one more request in progress of `harness`.
+fn place(harness: &Harness) -> RequestPlace {
+    harness.path.enter(RequestKind::Operation).unwrap()
 }
 
 #[test]
@@ -124,11 +140,10 @@ fn api_6_2_two_replicas_read_and_cancel_from_the_one_that_does_not_run_it() {
             .request_status(reading, &identity(), &requested)
             .await
             .unwrap();
-        let answer = other
-            .path
-            .cancel_request(reading, &identity(), &requested)
-            .await
-            .unwrap();
+        let cancelling = cancelling(reading, &requested);
+        let (owner, place) = (identity(), place(&other));
+        let answer = other.path.cancel_request(&cancelling, &owner, &place);
+        let answer = answer.await.unwrap();
         (seen, answer, query_support::drain(stream).await)
     });
     running.settle();
@@ -172,12 +187,20 @@ fn api_6_2_an_operator_cancels_any_request_and_is_recorded() {
         stream.next().await;
         let refused = harness
             .path
-            .cancel_request(reading, &stranger, &requested)
+            .cancel_request(
+                &cancelling(reading, &requested),
+                &stranger,
+                &place(&harness),
+            )
             .await
             .unwrap_err();
         harness
             .path
-            .cancel_request(reading, &operator, &requested)
+            .cancel_request(
+                &cancelling(reading, &requested),
+                &operator,
+                &place(&harness),
+            )
             .await
             .unwrap();
         (refused, query_support::drain(stream).await)
@@ -204,11 +227,11 @@ fn api_6_2_a_request_that_already_ended_answers_its_final_status_unchanged() {
     let before = status_of(&harness, &identity(), &requested).unwrap();
     let answer = harness
         .runtime
-        .block_on(
-            harness
-                .path
-                .cancel_request(reading, &identity(), &requested),
-        )
+        .block_on(harness.path.cancel_request(
+            &cancelling(reading, &requested),
+            &identity(),
+            &place(&harness),
+        ))
         .unwrap();
     let ended = CancelAnswer::AlreadyEnded(before.clone());
     assert_eq!(answer, (CancelledBy::Client, ended));
