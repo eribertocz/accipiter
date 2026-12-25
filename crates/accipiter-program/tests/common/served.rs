@@ -105,6 +105,11 @@ impl Served {
         Self::start_in(installation, installation.root())
     }
 
+    /// The identifier of its process.
+    pub fn id(&self) -> u32 {
+        self.child.id()
+    }
+
     fn wait_until_started(&mut self) {
         let since = Stopwatch::start();
         while !self.stream("stdout").contains("\"started\"") {
