@@ -1,0 +1,86 @@
+# The load test (TST-2.10a, CIN-2.7): the release binary under the generated load of many users.
+# It runs every week and on demand, never on a pull request.
+# The job calls the `just` recipe of its own name; this file holds no check logic. Actions are
+# pinned by full commit hash and the check reads the repository only (CIN-1.3). No secret is used
+# (CIN-3.4) and nothing is retried (CIN-3.3).
+name: load
+
+on:
+  schedule:
+    - cron: "23 4 * * 6"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  # Exact version of the tool the check runs (TEC-5.1). The Rust toolchain comes from
+  # `rust-toolchain.toml`.
+  JUST_VERSION: 1.59.0
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  load:
+    name: load
+    runs-on: ubuntu-24.04
+    timeout-minutes: 130
+    outputs:
+      findings: ${{ steps.found.outputs.findings }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: cargo --version
+      - name: Cache just
+        id: tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/just
+          key: tools-${{ runner.os }}-${{ runner.arch }}-just-${{ env.JUST_VERSION }}-${{ hashFiles('rust-toolchain.toml') }}
+      - name: Install just
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: cargo install --locked "just@${JUST_VERSION}"
+      # The compiled third-party dependencies and the cargo registry, never the crates of the
+      # workspace (CIN-1.8).
+      - name: Cache the compiled dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: load
+          cache-bin: "false"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # Its limit is below that of the job, so that a check that hangs is reported too.
+      - name: Run the check
+        timeout-minutes: 120
+        run: just load
+      - name: Read what the check found
+        id: found
+        if: failure()
+        run: python3 scripts/ci/open_findings.py read target/load/report.json >> "$GITHUB_OUTPUT"
+
+  # One issue for each finding, never a second one while the first is open (CIN-2). Only this job
+  # writes issues, and it runs no code of the check.
+  report:
+    name: report
+    needs: load
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Open the issues
+        env:
+          FINDINGS: ${{ needs.load.outputs.findings }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/open_findings.py open load
