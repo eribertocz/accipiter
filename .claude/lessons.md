@@ -58,3 +58,13 @@ It grows and is never rewritten whole. One rule per entry.
 
 - Short messages; for a wake-up with no change, one line plus the two lists.
 - Print only what is needed: one line per pull request from the status script.
+
+- When a version is planned, and again before its last pull request, read the last release of each
+  neighbor and apply RDM-5.3: Menura 1.7.0 came out the day 0.8.0 was being finished, and it was
+  noticed only when it was ready to tag.
+- The last pull request of a version also moves the coexistence test to the previous release:
+  `scripts/ci/fetch_previous_release.py`, `ci.yml` and `justfile` go under its Files.
+- `check_rule_coverage.py --release` proves something only once the version of the workspace is the
+  new one.
+- The schema of a served contract may run ahead of its code only when the contract is in
+  `contracts-ahead.json`, which is code: list it in an implementation issue first.

@@ -69,6 +69,7 @@ The start times are staggered with the other modules of the platform, so that no
 - **CIN-2.4.** **`upgrade`**, before each release, from 0.4.0. The coexistence test of TST-2.14 (ADM-8.3).
 - **CIN-2.5.** **`upstream-watch`**, daily at 07:47 UTC, from 0.5.0. It reads the tags of the neighbors of RDM-5.4 (Menura, Mergus and `ornis`) and opens an issue labelled `spec` and `cross-module` when one publishes a tag that no issue names yet, so that the specification author reads it (RDM-5.5).
 - **CIN-2.6.** **`mutants`**, weekly on Sundays at 04:41 UTC, from 0.10.0. It runs `cargo-mutants` over the crates with a floor of at least 75 in CIN-1.11 and publishes the mutation score of each as an artifact of the run. It reports and does not block; a surviving mutant in a function a rule names opens an issue as the other scheduled checks do.
+- **CIN-2.7.** **`load`**, weekly on Saturdays at 04:23 UTC, from 0.9.0, and on demand. The load test of TST-2.10a.
 
 ## CIN-3 Rules of CI
 
@@ -89,6 +90,7 @@ The start times are staggered with the other modules of the platform, so that no
   3. it assembles and signs the delivery files of CIN-4.8, each with its own provenance;
   4. it runs `ornis-delivery check` on them (CIN-4.9);
   5. it attaches to the release: the delivery files and their signatures, every contract schema, `openapi.yaml`, the traceability table (TST-1.4) and the compatibility matrix (CIN-5).
+- **CIN-4.3a.** **A cut of the network (from 0.9.0).** Moving a file between jobs and downloading the locked dependencies are tried up to three times, with a pause; after the third failure the job stops. A step that checks something is never tried again (CIN-3.3).
 - **CIN-4.4.** If any step fails, nothing partial is attached: the release stays without artifacts and is corrected with a new patch version. A published tag is never moved or reused.
 - **CIN-4.5.** **Verification by whoever installs.** The documentation of each release explains how to check a file with `ornis-delivery check`, with its Sigstore bundle, and with its SHA-256 sum.
 - **CIN-4.6.** **Installation guide.** From 0.4.0, the repository holds `docs/installation.md`, kept true for the version on `main` and checked against it before each tag (CIN-4.2). It explains, in order: downloading a release and verifying it (pointing to `docs/verify-a-release.md`, CIN-4.5); the smallest configuration that starts a replica (ADM-2.1, ADM-2.2), with every secret named and none written in it; starting the server; checking it with `GET /healthz` and `GET /readyz` (API-9.1, API-9.2); upgrading from the previous minor version, replica by replica, with both versions running at once (ADM-8.3); and uninstalling, naming what stays behind in the places the operator owns (OPS-2). For clients, it states the base address `https://<host>:<port>/v1/` (API-1.2), that `/v1` never breaks an existing client, and that before 1.0.0 the contracts may change between minor versions, each change listed in the release notes (CON-1.5): a client declares the minor versions it was tested with. The guide invents no behavior: each step cites the rule it relies on.

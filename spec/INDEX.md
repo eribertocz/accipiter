@@ -91,7 +91,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | Prefix and section | File | Rules |
 |---|---|---|
 | ADM-1 | [`behavior/admin/configuration.md`](behavior/admin/configuration.md) | ADM-1.1, ADM-1.2, ADM-1.3, ADM-1.4, ADM-1.5, ADM-1.6 |
-| ADM-2 | [`behavior/admin/configuration.md`](behavior/admin/configuration.md) | ADM-2.1, ADM-2.2, ADM-2.3, ADM-2.4, ADM-2.4a, ADM-2.5, ADM-2.6, ADM-2.7, ADM-2.8, ADM-2.9, ADM-2.9a, ADM-2.9b, ADM-2.9c, ADM-2.9d, ADM-2.10, ADM-2.11, ADM-2.12, ADM-2.13 |
+| ADM-2 | [`behavior/admin/configuration.md`](behavior/admin/configuration.md) | ADM-2.1, ADM-2.2, ADM-2.3, ADM-2.4, ADM-2.4a, ADM-2.5, ADM-2.6, ADM-2.7, ADM-2.8, ADM-2.9, ADM-2.9a, ADM-2.9b, ADM-2.9c, ADM-2.9d, ADM-2.9e, ADM-2.10, ADM-2.11, ADM-2.12, ADM-2.13 |
 | ADM-3 | [`behavior/admin/models.md`](behavior/admin/models.md) | ADM-3.1, ADM-3.1a, ADM-3.2, ADM-3.3, ADM-3.4, ADM-3.5, ADM-3.6, ADM-3.7, ADM-3.8, ADM-3.9, ADM-3.10 |
 | ADM-4 | [`behavior/admin/models.md`](behavior/admin/models.md) | ADM-4.1, ADM-4.2, ADM-4.3, ADM-4.4, ADM-4.5, ADM-4.6 |
 | ADM-5 | [`behavior/admin/repeat.md`](behavior/admin/repeat.md) | ADM-5.1, ADM-5.2, ADM-5.3, ADM-5.4, ADM-5.5, ADM-5.5a, ADM-5.6, ADM-5.7, ADM-5.8 |
@@ -136,9 +136,9 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | CFS-5 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-5.1, CFS-5.2 |
 | CFS-6 | [`engineering/conformance-suite.md`](engineering/conformance-suite.md) | CFS-6.1, CFS-6.2, CFS-6.3 |
 | CIN-1 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-1.1, CIN-1.2, CIN-1.3, CIN-1.4, CIN-1.5, CIN-1.6, CIN-1.7, CIN-1.8, CIN-1.9, CIN-1.10, CIN-1.11, CIN-1.12, CIN-1.13 |
-| CIN-2 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-2.1, CIN-2.2, CIN-2.3, CIN-2.4, CIN-2.5, CIN-2.6 |
+| CIN-2 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-2.1, CIN-2.2, CIN-2.3, CIN-2.4, CIN-2.5, CIN-2.6, CIN-2.7 |
 | CIN-3 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-3.1, CIN-3.2, CIN-3.3, CIN-3.4, CIN-3.5, CIN-3.6 |
-| CIN-4 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-4.1, CIN-4.2, CIN-4.3, CIN-4.4, CIN-4.5, CIN-4.6, CIN-4.7, CIN-4.8, CIN-4.9, CIN-4.10 |
+| CIN-4 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-4.1, CIN-4.2, CIN-4.3, CIN-4.3a, CIN-4.4, CIN-4.5, CIN-4.6, CIN-4.7, CIN-4.8, CIN-4.9, CIN-4.10 |
 | CIN-5 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-5.1, CIN-5.2, CIN-5.3, CIN-5.4 |
 | CNV-1 | [`README.md`](README.md) | CNV-1.1, CNV-1.2 |
 | CNV-2 | [`README.md`](README.md) | CNV-2.1, CNV-2.2, CNV-2.3, CNV-2.4, CNV-2.5 |
@@ -214,16 +214,16 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | JOB-7 | [`behavior/jobs/check-and-estimate.md`](behavior/jobs/check-and-estimate.md) | JOB-7.1, JOB-7.2, JOB-7.3, JOB-7.4, JOB-7.5 |
 | JOB-8 | [`behavior/jobs/warm.md`](behavior/jobs/warm.md) | JOB-8.1, JOB-8.2, JOB-8.3, JOB-8.4, JOB-8.5, JOB-8.6, JOB-8.7, JOB-8.8 |
 | LIM-1 | [`behavior/limits/basic.md`](behavior/limits/basic.md) | LIM-1.1, LIM-1.2, LIM-1.3, LIM-1.4 |
-| LIM-2 | [`behavior/limits/lanes-and-fairness.md`](behavior/limits/lanes-and-fairness.md) | LIM-2.1, LIM-2.2, LIM-2.3, LIM-2.4, LIM-2.5, LIM-2.6, LIM-2.7 |
-| LIM-3 | [`behavior/limits/lanes-and-fairness.md`](behavior/limits/lanes-and-fairness.md) | LIM-3.1, LIM-3.2, LIM-3.3, LIM-3.4 |
-| LIM-4 | [`behavior/limits/basic.md`](behavior/limits/basic.md) | LIM-4.1, LIM-4.2, LIM-4.3, LIM-4.4, LIM-4.5, LIM-4.6 |
+| LIM-2 | [`behavior/limits/lanes-and-fairness.md`](behavior/limits/lanes-and-fairness.md) | LIM-2.1, LIM-2.2, LIM-2.2a, LIM-2.2b, LIM-2.3, LIM-2.4, LIM-2.4a, LIM-2.4b, LIM-2.5, LIM-2.5a, LIM-2.6, LIM-2.7 |
+| LIM-3 | [`behavior/limits/lanes-and-fairness.md`](behavior/limits/lanes-and-fairness.md) | LIM-3.1, LIM-3.2, LIM-3.3, LIM-3.4, LIM-3.4a |
+| LIM-4 | [`behavior/limits/basic.md`](behavior/limits/basic.md) | LIM-4.1, LIM-4.2, LIM-4.3, LIM-4.4, LIM-4.4a, LIM-4.5, LIM-4.6 |
 | LIM-5 | [`behavior/limits/lanes-and-fairness.md`](behavior/limits/lanes-and-fairness.md) | LIM-5.1, LIM-5.2, LIM-5.3, LIM-5.4, LIM-5.5, LIM-5.6 |
 | LIM-6 | [`behavior/limits/basic.md`](behavior/limits/basic.md) | LIM-6.1, LIM-6.2, LIM-6.3, LIM-6.4 |
-| LIM-7 | [`behavior/limits/lanes-and-fairness.md`](behavior/limits/lanes-and-fairness.md) | LIM-7.1, LIM-7.2, LIM-7.3 |
+| LIM-7 | [`behavior/limits/lanes-and-fairness.md`](behavior/limits/lanes-and-fairness.md) | LIM-7.1, LIM-7.2, LIM-7.2a, LIM-7.3 |
 | LIM-8 | [`behavior/limits/lanes-and-fairness.md`](behavior/limits/lanes-and-fairness.md) | LIM-8.1, LIM-8.2, LIM-8.3 |
-| LIM-9 | [`behavior/limits/circuit-breaker.md`](behavior/limits/circuit-breaker.md) | LIM-9.1, LIM-9.2, LIM-9.3, LIM-9.4, LIM-9.5, LIM-9.6 |
+| LIM-9 | [`behavior/limits/circuit-breaker.md`](behavior/limits/circuit-breaker.md) | LIM-9.1, LIM-9.1a, LIM-9.2, LIM-9.3, LIM-9.4, LIM-9.5, LIM-9.6 |
 | LIM-10 | [`behavior/limits/lanes-and-fairness.md`](behavior/limits/lanes-and-fairness.md) | LIM-10.1, LIM-10.2 |
-| LIM-11 | [`behavior/limits/lanes-and-fairness.md`](behavior/limits/lanes-and-fairness.md) | LIM-11.1, LIM-11.2, LIM-11.3, LIM-11.4 |
+| LIM-11 | [`behavior/limits/lanes-and-fairness.md`](behavior/limits/lanes-and-fairness.md) | LIM-11.1, LIM-11.2, LIM-11.3, LIM-11.4, LIM-11.4a |
 | MCP-1 | [`doors/mcp.md`](doors/mcp.md) | MCP-1.1, MCP-1.2, MCP-1.3, MCP-1.4, MCP-1.5 |
 | MCP-2 | [`doors/mcp.md`](doors/mcp.md) | MCP-2.1, MCP-2.2, MCP-2.3, MCP-2.4, MCP-2.5, MCP-2.6, MCP-2.7 |
 | MCP-3 | [`doors/mcp-tools.md`](doors/mcp-tools.md) | MCP-3.1, MCP-3.2, MCP-3.3, MCP-3.4, MCP-3.5, MCP-3.6, MCP-3.7 |
@@ -304,5 +304,5 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | THR-1 | [`architecture/threat-model.md`](architecture/threat-model.md) | THR-1.1, THR-1.2, THR-1.3, THR-1.4 |
 | THR-2 | [`architecture/threat-model.md`](architecture/threat-model.md) | THR-2.1, THR-2.2 |
 | TST-1 | [`engineering/testing.md`](engineering/testing.md) | TST-1.1, TST-1.2, TST-1.3, TST-1.4, TST-1.5, TST-1.6 |
-| TST-2 | [`engineering/testing.md`](engineering/testing.md) | TST-2.1, TST-2.2, TST-2.3, TST-2.4, TST-2.4a, TST-2.5, TST-2.6, TST-2.7, TST-2.8, TST-2.8a, TST-2.9, TST-2.10, TST-2.11, TST-2.12, TST-2.13, TST-2.14 |
+| TST-2 | [`engineering/testing.md`](engineering/testing.md) | TST-2.1, TST-2.2, TST-2.3, TST-2.4, TST-2.4a, TST-2.5, TST-2.6, TST-2.7, TST-2.8, TST-2.8a, TST-2.9, TST-2.10, TST-2.10a, TST-2.11, TST-2.12, TST-2.13, TST-2.14 |
 | TST-3 | [`engineering/testing.md`](engineering/testing.md) | TST-3.1, TST-3.2, TST-3.3, TST-3.4, TST-3.5, TST-3.5a, TST-3.6 |

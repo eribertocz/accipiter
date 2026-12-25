@@ -130,6 +130,7 @@ scopes_in_both_claims = false            # true: only what is in `scope` and in 
 roles_claim = "realm_access.roles"
 roles_allow = ["zone_analyst", "management", "auditor"]
 machine_clients = ["weekly-report"]
+agent_clients = ["company-assistant"]       # their requests go to the lane agents (LIM-2.2a)
 machine_claim = "preferred_username"        # IDN-8.3, with machine_claim_prefix
 machine_claim_prefix = "service-account-"
 sender_constraint = "none"            # none | dpop | mtls

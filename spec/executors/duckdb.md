@@ -104,6 +104,7 @@ worker_max_lifetime_seconds = 86400
 
 [executors.duckdb.sources.gold]       # first part of a three-part source, or data_source for the default database (EXD-4.1)
 credentials = "secret:gold_readonly"  # engine and location come from the manifest (EXD-4.11)
+max_concurrent_queries = 6            # optional (LIM-9.1)
 ```
 
 Memory, threads and temporary disk per process are declared per lane (`behavior/limits/`).
