@@ -9,26 +9,58 @@ use accipiter_core::Clock;
 use accipiter_limits::{Limits, LimitsSettings};
 use accipiter_ports::{AlarmEvent, AuditEvent, AuditTrail, CircuitChange, Lane, LimitsMonitor};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::task::JoinHandle;
+use tokio::time::timeout;
 
 use crate::telemetry::metrics::{LimitsMetrics, SOURCE_CIRCUIT_OPEN};
 
-/// The limits component of `settings`, which records in `audit` each circuit breaker that opens
-/// or closes. A task of its own writes the records, in order, until the runtime stops.
+/// The time the changes told before the stop have to be recorded.
+const RECORDED: Duration = Duration::from_millis(500);
+
+/// The task that records the changes of the circuit breakers.
+pub struct CircuitRecords {
+    changes: UnboundedSender<Told>,
+    recording: JoinHandle<()>,
+}
+
+impl CircuitRecords {
+    /// Records the changes told so far, for at most half a second, and no other.
+    pub async fn stop(self) {
+        if self.changes.send(Told::Stop).is_ok() {
+            let _ = timeout(RECORDED, self.recording).await;
+        }
+    }
+}
+
+/// What the monitor tells the task that records.
+enum Told {
+    /// A circuit breaker opened or closed.
+    Changed(CircuitChange),
+    /// The replica stops: nothing comes after.
+    Stop,
+}
+
+/// The limits component of `settings`, and the task that records in `audit` each circuit breaker
+/// that opens or closes, in order, until it is stopped.
 pub(super) fn limits(
     settings: &LimitsSettings,
     clock: &Arc<dyn Clock>,
     audit: Arc<dyn AuditTrail>,
-) -> Arc<Limits> {
+) -> (Arc<Limits>, CircuitRecords) {
     let (changes, received) = unbounded_channel();
-    drop(tokio::spawn(record_changes(received, audit)));
+    let records = CircuitRecords {
+        changes: changes.clone(),
+        recording: tokio::spawn(record_changes(received, audit)),
+    };
     let monitor = Arc::new(ReplicaLimits { changes });
-    Arc::new(Limits::new(settings, Arc::clone(clock), monitor))
+    let limits = Limits::new(settings, Arc::clone(clock), monitor);
+    (Arc::new(limits), records)
 }
 
 /// Tells the metrics at once, and leaves each change of a circuit breaker to the task that records
 /// it: no request waits for the audit log (LIM-9.6).
 struct ReplicaLimits {
-    changes: UnboundedSender<CircuitChange>,
+    changes: UnboundedSender<Told>,
 }
 
 impl LimitsMonitor for ReplicaLimits {
@@ -42,8 +74,8 @@ impl LimitsMonitor for ReplicaLimits {
 
     fn circuit(&self, change: &CircuitChange) {
         LimitsMetrics.circuit(change);
-        // The task that receives lasts as long as the runtime: without it nothing is recorded.
-        let _ = self.changes.send(change.clone());
+        // The task that receives lasts until the replica stops, after its requests.
+        let _ = self.changes.send(Told::Changed(change.clone()));
     }
 
     fn declared(&self, source: &str) {
@@ -53,11 +85,8 @@ impl LimitsMonitor for ReplicaLimits {
 
 /// Records each change of `received` in `audit`, then what happens to its alarm. A record that is
 /// not confirmed stops nothing: the circuit breaker is already open or closed.
-async fn record_changes(
-    mut received: UnboundedReceiver<CircuitChange>,
-    audit: Arc<dyn AuditTrail>,
-) {
-    while let Some(change) = received.recv().await {
+async fn record_changes(mut received: UnboundedReceiver<Told>, audit: Arc<dyn AuditTrail>) {
+    while let Some(Told::Changed(change)) = received.recv().await {
         let alarm = change.alarm.map(|change| {
             AuditEvent::Alarm(AlarmEvent {
                 alarm_type: SOURCE_CIRCUIT_OPEN,
@@ -105,19 +134,26 @@ mod tests {
     #[test]
     fn lim_9_6_a_circuit_breaker_that_opens_and_closes_is_recorded_with_its_alarm() {
         let audit = Arc::new(Down::default());
-        let (changes, received) = unbounded_channel();
-        let monitor = ReplicaLimits { changes };
-        let change = |opened, alarm| CircuitChange {
-            source: "gold".to_owned(),
-            opened,
-            alarm: Some(alarm),
-        };
-        monitor.circuit(&change(true, AlarmChange::Opened));
-        monitor.circuit(&change(false, AlarmChange::Closed));
-        drop(monitor);
-        let runtime = tokio::runtime::Builder::new_current_thread().build();
-        let recording = record_changes(received, Arc::clone(&audit) as _);
-        runtime.unwrap().block_on(recording);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let (changes, received) = unbounded_channel();
+            let monitor = ReplicaLimits {
+                changes: changes.clone(),
+            };
+            let recording = tokio::spawn(record_changes(received, Arc::clone(&audit) as _));
+            let change = |opened, alarm| CircuitChange {
+                source: "gold".to_owned(),
+                opened,
+                alarm: Some(alarm),
+            };
+            monitor.circuit(&change(true, AlarmChange::Opened));
+            monitor.circuit(&change(false, AlarmChange::Closed));
+            // The stop waits for what was told, while the monitor still lives.
+            CircuitRecords { changes, recording }.stop().await;
+        });
         assert_eq!(
             *audit.0.lock().unwrap(),
             [

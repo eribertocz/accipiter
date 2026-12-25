@@ -196,7 +196,7 @@ impl Adoption {
         let (compiler, discover) = discovered(&inputs, discover);
         let components = DataComponents {
             clock: Arc::clone(clock),
-            limits: limits(&settings, clock, Arc::clone(&self.audit) as _),
+            limits: limits(&settings, clock, Arc::clone(&self.audit) as _).0,
             models: Arc::clone(&self.registry) as Arc<dyn ActiveModels>,
             registry: Arc::clone(&self.registry) as _,
             publication: Arc::clone(&self.publications) as Arc<dyn CurrentPublication>,

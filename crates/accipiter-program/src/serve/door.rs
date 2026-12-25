@@ -23,6 +23,7 @@ pub(super) async fn start_door(
         components,
         cache,
         workers,
+        circuits,
         sealer,
         cache_key,
         usage,
@@ -41,6 +42,7 @@ pub(super) async fn start_door(
         door,
         path,
         workers,
+        circuits,
         sealer,
         usage,
     })

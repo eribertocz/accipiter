@@ -46,7 +46,7 @@ use super::discover::DiscoverSources;
 use super::installation::{DiscoverInputs, discovered};
 use super::issuers::{ClaimTime, record_issuer_changes};
 use super::keys::ReadKeys;
-use super::limits::limits;
+use super::limits::{CircuitRecords, limits};
 use super::pool::executors;
 use super::publication::{AdoptionSource, adopted_with_cache};
 use super::secrets::{failure, owner_digest_key, seal_key};
@@ -69,6 +69,8 @@ pub struct DataPath {
     pub(super) cache: KeptCache,
     /// The executors over the worker processes, one for each lane.
     pub workers: Vec<Arc<PoolExecutor>>,
+    /// The records of the circuit breakers, which a stop waits for (LIM-9.6).
+    pub circuits: CircuitRecords,
     /// The sealer of the audit log.
     pub sealer: Arc<ReplicaSealer>,
     /// The key of the shared tier of the cache (CCH-4.1).
@@ -133,10 +135,11 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
     let usage = start_usage(inputs.places, &clock, &audit);
     let discover = DiscoverSources::of(&inputs, &registry, &audit, usage.clone());
     let (compiler, discover) = discovered(&inputs, discover);
+    let (limits, circuits) = limits(&inputs.limits, &clock, Arc::clone(&audit) as _);
     let components = DataComponents {
         regeneration: super::audit::regeneration(&inputs, catalog, &registry, history),
         clock: Arc::clone(&clock),
-        limits: limits(&inputs.limits, &clock, Arc::clone(&audit) as _),
+        limits,
         models: Arc::clone(&registry) as Arc<dyn ActiveModels>,
         registry,
         publication: Arc::clone(&inputs.publications) as Arc<dyn CurrentPublication>,
@@ -158,6 +161,7 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
         components,
         cache,
         workers: executors.lanes,
+        circuits,
         sealer,
         cache_key,
         usage,
