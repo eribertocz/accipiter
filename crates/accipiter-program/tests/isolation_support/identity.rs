@@ -1,6 +1,8 @@
 //! The identity of the isolation tests: the test issuer of development mode, which issues the
 //! five profiles of one issuer, and a second declared issuer, `partners`, whose key the test
-//! holds and whose tokens the real validator checks (TST-2.4a, decision on #383).
+//! holds and whose tokens the real validator checks (TST-2.4a, decision on #383). A third one,
+//! `suppliers`, is of external users, and `partners` declares a client of agents: only the tests
+//! of the lanes use them (LIM-2.2, LIM-2.2a).
 
 use std::sync::Arc;
 
@@ -20,14 +22,20 @@ pub const RESOURCE: &str = "https://a.test.example";
 /// The `iss` of the second issuer.
 const PARTNERS: &str = "https://login.partners.test.example";
 
+/// The `iss` of the issuer of external users.
+const SUPPLIERS: &str = "https://login.suppliers.test.example";
+
+/// The client of `partners` whose requests are those of agents (LIM-2.2a).
+pub const AGENT_CLIENT: &str = "assistant";
+
 /// The `kid` of the key of the second issuer.
 const PARTNER_KID: &str = "partner-1";
 
 /// The seed of the invented key of the second issuer.
 const PARTNER_SEED: [u8; 32] = [0x5a; 32];
 
-/// The `[identity]` section of the replica: development mode, and the second issuer. Its roles
-/// come from `roles` and its attribute `region` from the claim of the same name.
+/// The `[identity]` section of the replica: development mode, and the declared issuers. Their roles
+/// come from `roles` and their attribute `region` from the claim of the same name.
 fn section() -> String {
     format!(
         r#"resource = "{RESOURCE}"
@@ -38,6 +46,20 @@ id = "partners"
 issuer = "{PARTNERS}"
 user_type = "internal"
 lane = "screen"
+advertise = false
+algorithms = ["EdDSA"]
+max_scopes = ["accipiter:query"]
+roles_claim = "roles"
+agent_clients = ["{AGENT_CLIENT}"]
+
+[issuers.attributes]
+region = "region"
+
+[[issuers]]
+id = "suppliers"
+issuer = "{SUPPLIERS}"
+user_type = "external"
+lane = "external"
 advertise = false
 algorithms = ["EdDSA"]
 max_scopes = ["accipiter:query"]
@@ -79,7 +101,11 @@ pub fn identity(
         .unwrap()
         .unwrap();
     let partners = IssuerId::new("partners".to_owned()).unwrap();
-    let keys = issuer.key_source(StaticKeySource::new().with(partners, partner_keys()));
+    let suppliers = IssuerId::new("suppliers".to_owned()).unwrap();
+    let keys = StaticKeySource::new()
+        .with(partners, partner_keys())
+        .with(suppliers, partner_keys());
+    let keys = issuer.key_source(keys);
     (Arc::new(issuer), JwtValidator::new(settings, keys))
 }
 
@@ -89,6 +115,21 @@ fn encode(value: &Value) -> String {
 
 /// A token of the second issuer for the identity `fixture`, valid for ten minutes.
 pub fn partner_token(fixture: &Value) -> String {
+    token(PARTNERS, fixture, None)
+}
+
+/// As [`partner_token`], given to the client `client`.
+pub fn partner_token_of(fixture: &Value, client: &str) -> String {
+    token(PARTNERS, fixture, Some(client))
+}
+
+/// A token of the issuer of external users for the identity `fixture`.
+pub fn supplier_token(fixture: &Value) -> String {
+    token(SUPPLIERS, fixture, None)
+}
+
+/// A token of `issuer` for the identity `fixture`, given to `client`.
+fn token(issuer: &str, fixture: &Value, client: Option<&str>) -> String {
     let now = SystemClock::new()
         .now_utc()
         .unix_nanoseconds()
@@ -99,11 +140,14 @@ pub fn partner_token(fixture: &Value) -> String {
         .iter()
         .map(|scope| scope.as_str().unwrap())
         .collect();
-    let claims = json!({
-        "iss": PARTNERS, "sub": fixture["subject"], "aud": RESOURCE,
+    let mut claims = json!({
+        "iss": issuer, "sub": fixture["subject"], "aud": RESOURCE,
         "iat": now - 5, "exp": now + 600, "scope": scopes.join(" "),
         "roles": fixture["roles"], "region": fixture["attributes"]["region"],
     });
+    if let Some(client) = client {
+        claims["client_id"] = json!(client);
+    }
     let header = json!({"alg": "EdDSA", "kid": PARTNER_KID});
     let input = format!("{}.{}", encode(&header), encode(&claims));
     let signature = partner_key().sign(input.as_bytes());

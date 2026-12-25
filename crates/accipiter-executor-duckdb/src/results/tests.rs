@@ -3,8 +3,10 @@
 use std::sync::Arc;
 
 use arrow::array::{
-    Decimal128Array, Float64Array, Int32Array, Int32Builder, ListBuilder, TimestampMicrosecondArray,
+    Decimal128Array, Decimal256Array, Float64Array, Int32Array, Int32Builder, ListBuilder,
+    TimestampMicrosecondArray,
 };
+use arrow::datatypes::i256;
 use serde_json::json;
 
 use super::*;
@@ -130,6 +132,28 @@ fn exd_5_5_the_representations_of_the_engine_are_converted_without_loss() {
         .downcast_ref::<TimestampMicrosecondArray>()
         .unwrap();
     assert_eq!(instants.value(0), 1_700_000_000_000_000);
+}
+
+#[test]
+fn exd_5_5_the_ends_of_a_128_bit_integer_keep_their_39_digits() {
+    let columns = &typed_columns()[..1];
+    let ends = [i128::MIN, i128::MAX, 10_i128.pow(38), 0];
+    let field = Field::new("b", DataType::Decimal128(38, 0), true);
+    let delivered = batch(
+        vec![field],
+        vec![Arc::new(
+            Decimal128Array::from(ends.to_vec())
+                .with_precision_and_scale(38, 0)
+                .unwrap(),
+        )],
+    );
+    let schema = result_schema(columns).unwrap();
+    let conformed = conform(&delivered, &schema).unwrap();
+    let values = conformed.column(0).as_any();
+    let values = values.downcast_ref::<Decimal256Array>().unwrap();
+    for (row, end) in ends.into_iter().enumerate() {
+        assert_eq!(values.value(row), i256::from_i128(end));
+    }
 }
 
 #[test]
