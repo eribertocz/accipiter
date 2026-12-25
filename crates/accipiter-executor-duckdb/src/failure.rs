@@ -179,34 +179,36 @@ impl From<QueryFailure> for ExecutionError {
     }
 }
 
-/// A failure, with the source that cannot be read when it is known, for its circuit breaker
-/// alone (LIM-9.1a).
+/// A failure of a pool, which tells a source that was asked and cannot be read from any other
+/// failure: only the first counts for its circuit breaker (LIM-9.1a, LIM-9.4).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SourcedFailure {
-    /// The failure.
-    pub error: ExecutionError,
-    /// The name of that source.
-    pub source: Option<String>,
+pub enum SourcedFailure {
+    /// `ACC_EXD_SOURCE_UNAVAILABLE` of a source that was asked, with its name when it is known.
+    Asked(Option<String>),
+    /// Any other failure, that of a source refused before it was asked included.
+    Other(ExecutionError),
 }
 
 impl From<ExecutionError> for SourcedFailure {
     fn from(error: ExecutionError) -> Self {
-        Self {
-            error,
-            source: None,
-        }
+        Self::Other(error)
     }
 }
 
 impl From<QueryFailure> for SourcedFailure {
     fn from(failure: QueryFailure) -> Self {
-        let source = match &failure {
-            QueryFailure::SourceUnavailable(source) => source.clone(),
-            _ => None,
-        };
-        Self {
-            error: ExecutionError::from(failure),
-            source,
+        match failure {
+            QueryFailure::SourceUnavailable(source) => Self::Asked(source),
+            failure => Self::Other(ExecutionError::from(failure)),
+        }
+    }
+}
+
+impl From<SourcedFailure> for ExecutionError {
+    fn from(failure: SourcedFailure) -> Self {
+        match failure {
+            SourcedFailure::Asked(_) => Self::SourceUnavailable,
+            SourcedFailure::Other(error) => error,
         }
     }
 }

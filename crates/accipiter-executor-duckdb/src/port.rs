@@ -170,9 +170,9 @@ impl Executor for PoolExecutor {
         self.pool
             .pool()?
             .execute_sourced(&request, deliver)
-            .map_err(|SourcedFailure { error, source }| match source {
-                Some(source) => ExecutionFailure::SourceUnavailable { source },
-                None => failure(&error),
+            .map_err(|failed| match failed {
+                SourcedFailure::Asked(source) => ExecutionFailure::SourceUnavailable { source },
+                SourcedFailure::Other(error) => failure(&error),
             })
     }
 }

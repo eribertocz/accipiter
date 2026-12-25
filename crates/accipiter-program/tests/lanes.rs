@@ -15,8 +15,9 @@ use std::time::Duration;
 use cache_support::receipt;
 use isolation_support::exchanges::{Answer, Call};
 use isolation_support::identity::{AGENT_CLIENT, partner_token_of, supplier_token};
+use isolation_support::lake::{Fixture, ISOLATION, Published, Relation};
 use isolation_support::{Replica, question};
-use lanes_support::{replica, settings};
+use lanes_support::{replica, replica_over, settings};
 
 const LONG_WAIT: Duration = Duration::from_secs(60);
 
@@ -172,7 +173,6 @@ fn lim_2_3_a_request_that_names_a_lane_is_refused() {
 }
 
 // Covers: behavior/limits/circuit-breaker.md#1
-// Covers: behavior/limits/circuit-breaker.md#2
 // Covers: behavior/limits/circuit-breaker.md#3
 #[test]
 fn lim_9_2_a_source_that_is_down_is_not_asked_until_a_probe_finds_it_back() {
@@ -200,4 +200,34 @@ fn lim_9_2_a_source_that_is_down_is_not_asked_until_a_probe_finds_it_back() {
     assert_eq!(watch.circuits(), [(source.clone(), true), (source, false)]);
     assert_eq!(ask(&replica, reader, 4).status, 200);
     assert_eq!(watch.reached().len(), 3);
+}
+
+#[test]
+fn lim_9_4_a_relation_the_publication_has_no_table_for_never_opens_the_circuit_breaker() {
+    const RELATIONS: [Relation; 2] = [
+        ISOLATION.relations[0],
+        Relation {
+            published: Published::Absent,
+            ..ISOLATION.relations[1]
+        },
+    ];
+    let fixture = Fixture {
+        relations: &RELATIONS,
+        ..ISOLATION
+    };
+    let settings = settings(&["screen"], LONG_WAIT);
+    let Some((replica, watch)) = replica_over("lanes-absent", &settings, &fixture) else {
+        return;
+    };
+    let scopes = ["accipiter:query"];
+    let roles = ["analyst", "stock_keeper"];
+    let keeper = replica.token_with_roles("keeper-1", &scopes, &roles, "NORTH");
+    let body = question("total_quantity", "json", "");
+    for _ in 0..10 {
+        let answer = replica.send(&Call::new("POST", "/v1/query", Some(&keeper)).with_body(&body));
+        assert_eq!(code(&answer), "ACC_EXD_SOURCE_UNAVAILABLE");
+    }
+    assert_eq!(watch.reached().len(), 10);
+    assert_eq!(ask(&replica, &keeper, 1).status, 200);
+    assert_eq!(watch.circuits(), []);
 }

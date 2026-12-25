@@ -27,10 +27,7 @@ impl SourceAnswer {
     pub fn of(outcome: &Result<(), ExecutionFailure>, gave_data: bool) -> Self {
         match outcome {
             Err(ExecutionFailure::SourceUnavailable { source }) => {
-                Self::Unavailable(Some(source.clone()))
-            }
-            Err(ExecutionFailure::Accipiter(ErrorCode::ExdSourceUnavailable)) => {
-                Self::Unavailable(None)
+                Self::Unavailable(source.clone())
             }
             Ok(()) => Self::Answered,
             Err(failure) if gave_data || is_of_the_query(failure) => Self::Answered,
@@ -171,14 +168,20 @@ mod tests {
     #[test]
     fn lim_9_1a_the_source_that_failed_is_the_one_the_executor_names() {
         let named = ExecutionFailure::SourceUnavailable {
-            source: "gold".to_owned(),
+            source: Some("gold".to_owned()),
         };
         assert_eq!(
             told(&Err(named), true),
             SourceAnswer::Unavailable(Some("gold".to_owned()))
         );
-        let unnamed = ExecutionFailure::Accipiter(ErrorCode::ExdSourceUnavailable);
+        let unnamed = ExecutionFailure::SourceUnavailable { source: None };
         assert_eq!(told(&Err(unnamed), false), SourceAnswer::Unavailable(None));
+    }
+
+    #[test]
+    fn lim_9_4_a_source_refused_without_asking_it_tells_nothing_of_it() {
+        let refused = ExecutionFailure::Accipiter(ErrorCode::ExdSourceUnavailable);
+        assert_eq!(told(&Err(refused), false), SourceAnswer::Untold);
     }
 
     #[test]

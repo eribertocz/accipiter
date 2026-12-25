@@ -18,7 +18,7 @@ use accipiter_ports::{
 
 use arrow::array::RecordBatch;
 
-use crate::isolation_support::lake::{DATA_SOURCE, ISOLATION};
+use crate::isolation_support::lake::{DATA_SOURCE, Fixture, ISOLATION};
 use crate::isolation_support::{Lanes, Replica, data_sources, declaration};
 use crate::session_pin_support::{Directories, NoKeys};
 
@@ -181,6 +181,15 @@ impl Executor for Gated {
 /// The replica of the test `test` with the lanes of `settings`, and its watch; `None` when an
 /// upstream input is absent outside CI.
 pub fn replica(test: &str, settings: &LimitsSettings) -> Option<(Replica, Arc<Watch>)> {
+    replica_over(test, settings, &ISOLATION)
+}
+
+/// As [`replica`], over `fixture`.
+pub fn replica_over(
+    test: &str,
+    settings: &LimitsSettings,
+    fixture: &Fixture,
+) -> Option<(Replica, Arc<Watch>)> {
     let watch = Arc::new(Watch::default());
     let lanes = |program: PathBuf, root: &Path| {
         let extensions = ExtensionRoot::default();
@@ -206,6 +215,6 @@ pub fn replica(test: &str, settings: &LimitsSettings) -> Option<(Replica, Arc<Wa
             executors: settings.lanes.iter().map(gated).collect(),
         }
     };
-    let replica = Replica::start_lanes(test, &ISOLATION, &lanes)?;
+    let replica = Replica::start_lanes(test, fixture, &lanes)?;
     Some((replica, watch))
 }

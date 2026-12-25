@@ -295,7 +295,7 @@ fn lim_3_4_a_request_joins_an_execution_in_progress_without_a_turn() {
 fn lim_9_1a_the_turn_tells_which_source_failed_and_the_client_reads_no_name() {
     let harness = Harness::versioned();
     let failure = ExecutionFailure::SourceUnavailable {
-        source: "gold".to_owned(),
+        source: Some("gold".to_owned()),
     };
     harness.executor.set(Behavior::Fail(Vec::new(), failure));
     let items = harness.run(&query_body("")).1.unwrap();

@@ -121,7 +121,7 @@ impl WorkerPool {
         deliver: &mut dyn FnMut(RecordBatch),
     ) -> Result<(), ExecutionError> {
         self.execute_sourced(request, deliver)
-            .map_err(|failure| failure.error)
+            .map_err(ExecutionError::from)
     }
 
     /// [`WorkerPool::execute`], whose failure names the source that cannot be read (LIM-9.1a).
