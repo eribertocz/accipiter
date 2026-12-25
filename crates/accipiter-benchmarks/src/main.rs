@@ -1,16 +1,23 @@
 //! The measurements, by the clock of this machine: `cargo run --release -p accipiter-benchmarks`.
 //! The figures depend on the machine and its load: they compare two ways on one machine, and
 //! gate nothing.
+//!
+//! With `load <program> <example> <directory>` it runs the load test instead (TST-2.10a): the
+//! release program `accipiter`, with `accipiter-worker` beside it, over a publication derived from
+//! the Mergus manifest `example`, in `directory`, which must not exist. It writes
+//! `<directory>/report.json` and ends with failure when it finds something that the rules forbid.
 
 #![forbid(unsafe_code)]
 
 use std::fmt::Write as _;
 use std::io::Write as _;
+use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
 
 use accipiter_benchmarks::catalog::{FirstPage, Found};
 use accipiter_benchmarks::compilation::{SIMULTANEOUS, Workload};
+use accipiter_benchmarks::load::{self, LoadError};
 use accipiter_benchmarks::results::StoredResults;
 use accipiter_benchmarks::search::{Searched, TYPICAL, elements, most_expensive};
 use accipiter_benchmarks::shape::Shape;
@@ -26,19 +33,53 @@ const SEARCHES: usize = 200;
 const LOOKUPS: usize = 200;
 
 fn main() -> ExitCode {
-    // Each table is written once it is measured: the compilations take minutes.
-    let measured = || {
-        let workload = Workload::of(&Shape::TARGET)?;
-        written(search_report(&workload))?;
-        written(first_page(&workload))?;
-        written(results())?;
-        written(report(&workload).ok())
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    let passed = match arguments[..] {
+        [] => measure().is_some(),
+        ["load", program, example, directory] => {
+            loaded(Path::new(program), Path::new(example), Path::new(directory))
+        }
+        _ => written(Some(
+            "usage: accipiter-benchmarks [load <program> <example> <directory>]\n".to_owned(),
+        ))
+        .is_none(),
     };
-    if measured().is_some() {
+    if passed {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
     }
+}
+
+/// Runs the load test and writes its report; whether it found nothing.
+fn loaded(program: &Path, example: &Path, directory: &Path) -> bool {
+    let run = || {
+        std::fs::create_dir_all(directory.parent().unwrap_or(directory))
+            .and_then(|()| std::fs::create_dir(directory))
+            .and_then(|()| directory.canonicalize())
+            .map_err(|error| LoadError::new("create the directory", error))
+            .and_then(|directory| {
+                let report = load::run(program, example, &directory)?;
+                std::fs::write(directory.join("report.json"), report.json().to_string())
+                    .map_err(|error| LoadError::new("write the report", error))?;
+                Ok(report)
+            })
+    };
+    match run() {
+        Ok(report) => written(Some(report.text())).is_some() && report.findings.is_empty(),
+        Err(error) => written(Some(format!("FAIL {error}\n"))).is_none(),
+    }
+}
+
+/// The measurements; `None` when one of them fails.
+fn measure() -> Option<()> {
+    // Each table is written once it is measured: the compilations take minutes.
+    let workload = Workload::of(&Shape::TARGET)?;
+    written(search_report(&workload))?;
+    written(first_page(&workload))?;
+    written(results())?;
+    written(report(&workload).ok())
 }
 
 /// Writes `report` to the standard output; `None` without a report or if it cannot be written.

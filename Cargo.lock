@@ -25,9 +25,11 @@ dependencies = [
  "accipiter-cache",
  "accipiter-catalog",
  "accipiter-contracts",
+ "accipiter-executor-duckdb",
  "accipiter-ports",
  "accipiter-semantic",
  "arrow",
+ "aws-lc-rs",
  "serde_json",
 ]
 

@@ -17,7 +17,9 @@ accipiter-contracts.workspace = true
 accipiter-ports.workspace = true
 accipiter-catalog.workspace = true
 accipiter-semantic.workspace = true
+accipiter-executor-duckdb = { workspace = true, features = ["fixtures"] }
 arrow.workspace = true
+aws-lc-rs.workspace = true
 serde_json.workspace = true
 
 [lints]
