@@ -11,6 +11,7 @@ use duckdb::InterruptHandle;
 use crate::channel::{ChannelError, Frame, read_frame, write_batch, write_message};
 use crate::engine::{Engine, ExecutionStop, OpenFailure};
 use crate::messages::{Order, QueryFailure, Report, StartRefusal, Started, WorkerQuery};
+use crate::portions::in_portions;
 use crate::temporary::empty_directory;
 
 /// One piece of work of the loop: a query, or the fixed request of the time-zone names.
@@ -156,7 +157,7 @@ pub fn answer(
     query: &WorkerQuery,
     output: &mut impl Write,
 ) -> Result<(), ChannelError> {
-    let mut deliver = |batch| write_batch(output, &batch);
+    let mut deliver = |batch| in_portions(&batch, &mut |portion| write_batch(output, portion));
     match engine.execute(query, &mut deliver) {
         Ok(()) => write_message(output, &Report::Finished),
         Err(ExecutionStop::Failed(failure)) => write_message(output, &Report::Failed(failure)),
