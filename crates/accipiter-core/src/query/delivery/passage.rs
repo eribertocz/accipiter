@@ -78,7 +78,7 @@ impl<'a> Passage<'a> {
             sent_rows: 0,
             sent_bytes: 0,
             sent: 0,
-            patience: Patience::default(),
+            patience: Patience::new(run.grace),
             overflow: None,
             in_use: InUse::default(),
         }
@@ -148,7 +148,7 @@ impl<'a> Passage<'a> {
         Ok(())
     }
 
-    /// Room for one more batch, if the client makes it in time.
+    /// Room for one more batch, if the client makes it in time, by the bytes handed to it.
     async fn room_in_time(&mut self) -> Result<Option<Permit<'a, ResultItem>>, Stopped> {
         if let Ok(room) = self.run.outlet.items().try_reserve() {
             return Ok(Some(room));

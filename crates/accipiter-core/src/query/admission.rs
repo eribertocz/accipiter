@@ -153,6 +153,7 @@ impl QueryPath {
                     components: Arc::clone(&self.components),
                     sharing: Arc::clone(&self.sharing),
                     spools: self.spools.clone(),
+                    grace: self.client_limits().grace,
                 },
                 started,
                 progress,

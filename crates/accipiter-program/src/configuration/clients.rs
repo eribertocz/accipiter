@@ -25,6 +25,7 @@ pub fn client_limits(table: &Table) -> ClientLimits {
             .map_or(default.slow_client_idle, |seconds| {
                 Duration::from_secs(u64::from(seconds))
             }),
+        grace: default.grace,
     }
 }
 
@@ -41,6 +42,7 @@ mod tests {
         let limits = |max_in_flight_requests, seconds| ClientLimits {
             max_in_flight_requests,
             slow_client_idle: Duration::from_secs(seconds),
+            ..ClientLimits::default()
         };
         assert_eq!(read(""), limits(2000, 60));
         assert_eq!(

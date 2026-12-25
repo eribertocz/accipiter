@@ -3,30 +3,39 @@
 
 use std::time::Duration;
 
-/// How long an execution waits for a client that took nothing yet: more than a pause of a client
-/// that keeps up, and little for a worker process.
-const GRACE: Duration = Duration::from_millis(250);
-
-/// The bytes a client takes for each millisecond more that an execution waits for it: 32 MiB in
+/// The bytes handed to a client, taken or on their way, for each millisecond more that an execution waits for it: 32 MiB in
 /// about a second.
 const BYTES_PER_MILLISECOND: u64 = 32 << 10;
 
-/// The time one execution waited for its client.
-#[derive(Debug, Default)]
-pub(super) struct Patience(Duration);
+/// The time one execution waits for its client.
+#[derive(Debug)]
+pub(super) struct Patience {
+    /// How long it waits for a client to which nothing was handed yet.
+    grace: Duration,
+    waited: Duration,
+}
 
 impl Patience {
-    /// How long the execution may still wait for a client that took `bytes` bytes. In all, a
-    /// client holds it a quarter of a second, and what it needs for its result at
-    /// [`BYTES_PER_MILLISECOND`].
+    /// The patience of an execution that waited nothing yet.
+    pub(super) const fn new(grace: Duration) -> Self {
+        Self {
+            grace,
+            waited: Duration::ZERO,
+        }
+    }
+
+    /// How long the execution may still wait for a client to which `bytes` bytes were handed. In
+    /// all, a client holds it the grace, and what those bytes need at [`BYTES_PER_MILLISECOND`].
     pub(super) fn left(&self, bytes: u64) -> Duration {
         let earned = Duration::from_millis(bytes / BYTES_PER_MILLISECOND);
-        GRACE.saturating_add(earned).saturating_sub(self.0)
+        self.grace
+            .saturating_add(earned)
+            .saturating_sub(self.waited)
     }
 
     /// The execution waited `time` more.
     pub(super) const fn waited(&mut self, time: Duration) {
-        self.0 = self.0.saturating_add(time);
+        self.waited = self.waited.saturating_add(time);
     }
 }
 
@@ -36,8 +45,9 @@ mod tests {
 
     #[test]
     fn lim_7_1_the_time_an_execution_waits_for_its_client_is_bounded_in_all() {
-        let mut patience = Patience::default();
-        assert_eq!(patience.left(0), GRACE);
+        let grace = Duration::from_millis(250);
+        let mut patience = Patience::new(grace);
+        assert_eq!(patience.left(0), grace);
         patience.waited(Duration::from_millis(200));
         assert_eq!(patience.left(0), Duration::from_millis(50));
         assert_eq!(

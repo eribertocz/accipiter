@@ -12,6 +12,7 @@ mod turn;
 mod watch;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_ports::{RequestOutcome, ResultFingerprinter, Spools};
@@ -37,6 +38,8 @@ pub(super) struct Shared {
     /// Where the batches a client does not take in time wait (LIM-7.1). Without it, they wait for
     /// the client in memory, and so does the execution.
     pub(super) spools: Option<Arc<dyn Spools>>,
+    /// The grace of [`super::ClientLimits`].
+    pub(super) grace: Duration,
 }
 
 /// Starts the delivery of `started`, whose status is `progress`, and returns its stream. The
@@ -97,6 +100,7 @@ async fn deliver(
         components: &shared.components,
         sharing: &shared.sharing,
         spools: shared.spools.as_ref(),
+        grace: shared.grace,
         outlet: &output.outlet,
         withdrawal: &output.withdrawal,
     };
@@ -137,6 +141,7 @@ struct Run<'a> {
     components: &'a Arc<DataComponents>,
     sharing: &'a Arc<Sharing>,
     spools: Option<&'a Arc<dyn Spools>>,
+    grace: Duration,
     outlet: &'a Outlet,
     withdrawal: &'a Withdrawal,
 }

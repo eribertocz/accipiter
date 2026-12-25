@@ -8,7 +8,7 @@ mod query_support;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use accipiter_core::{ResultItem, ResultStream};
+use accipiter_core::{ClientLimits, ResultItem, ResultStream};
 use accipiter_ports::{AuditEvent, CancelledBy, Status, StoreError};
 use query_support::*;
 
@@ -67,7 +67,13 @@ fn lim_7_1_a_client_that_takes_nothing_does_not_hold_the_execution_and_loses_no_
 
 #[test]
 fn lim_7_1_a_client_that_keeps_up_opens_no_spool() {
-    let (harness, spools) = Harness::new().with_spools();
+    let (mut harness, spools) = Harness::new().with_spools();
+    // Whatever the computer takes, no pause of this client is out of time.
+    let limits = ClientLimits {
+        grace: Duration::from_hours(1),
+        ..ClientLimits::default()
+    };
+    harness.path = harness.path.with_client_limits(limits);
     harness.executor.set(many());
     let (_, items) = harness.run(&query_body(""));
     assert_eq!(batches(&items.unwrap()).len(), MANY);

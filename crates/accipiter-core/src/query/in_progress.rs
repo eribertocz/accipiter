@@ -35,14 +35,20 @@ pub struct ClientLimits {
     /// How long a client may take no data while there is some for it,
     /// `slow_client_idle_seconds`.
     pub slow_client_idle: Duration,
+    /// How long, in all, an execution waits for a client before its batches go to the spool, over
+    /// what the bytes handed to it earn (LIM-7.1). No configuration changes it.
+    pub grace: Duration,
 }
 
 impl Default for ClientLimits {
-    /// The values without a configuration: 2000 requests and 60 seconds **[Default]**.
+    /// The values without a configuration: 2000 requests and 60 seconds **[Default]**, and a
+    /// quarter of a second of grace: more than a pause of a client that keeps up, and little for
+    /// a worker process.
     fn default() -> Self {
         Self {
             max_in_flight_requests: 2000,
             slow_client_idle: Duration::from_mins(1),
+            grace: Duration::from_millis(250),
         }
     }
 }

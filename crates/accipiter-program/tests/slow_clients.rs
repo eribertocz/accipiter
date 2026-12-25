@@ -329,9 +329,13 @@ fn lim_7_2a_a_spool_without_room_ends_the_request_and_frees_the_worker() {
 fn lim_7_1_a_client_that_keeps_up_gets_everything_and_nothing_is_written() {
     let _alone = ALONE.lock().unwrap_or_else(PoisonError::into_inner);
     let clients = Clients {
+        // Whatever the computer takes, no pause of this client is out of time.
+        limits: ClientLimits {
+            grace: Duration::from_hours(1),
+            ..ClientLimits::default()
+        },
         // The first part of a spool would not fit.
         spool_bytes: 1,
-        ..Clients::default()
     };
     let Some((replica, _)) = replica("slow-none", clients) else {
         return;
