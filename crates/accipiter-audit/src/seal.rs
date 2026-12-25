@@ -19,6 +19,7 @@ mod monitor;
 mod public_key;
 mod sealer;
 mod settings;
+mod signed;
 mod state;
 mod watch;
 
@@ -31,4 +32,5 @@ pub use public_key::{KeySetRejected, SealKeySet, publish_seal_key};
 pub(crate) use public_key::{PREFIX as PUBLIC_KEYS, is_public_key};
 pub use sealer::{SealRound, Sealer};
 pub use settings::SealSettings;
+pub(crate) use signed::{is_signed, signed};
 pub(crate) use watch::SealWatch;

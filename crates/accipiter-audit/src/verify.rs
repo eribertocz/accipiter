@@ -142,8 +142,9 @@ pub async fn verify_installation<
     let kept: BTreeMap<&str, Kept<'_>> = chains
         .iter()
         .map(|chain| {
-            let summary = summaries.get(&chain.chain_id);
-            (chain.chain_id.as_str(), Kept { chain, summary })
+            let name = chain.chain_id.as_str();
+            let summary = summaries.get(name);
+            (name, Kept::new(name, &chain.groups, summary))
         })
         .collect();
     let read = ReadSeals {
@@ -196,7 +197,7 @@ fn verify(
     let open_chains = chains
         .iter()
         .filter(|chain| chain.is_open())
-        .map(|chain| chain.chain.chain_id.clone())
+        .map(|chain| chain.chain_id.to_owned())
         .collect();
     let verification = Verification {
         discrepancy,
@@ -215,8 +216,8 @@ fn select<'k, 's>(
 ) -> (Vec<&'s StoredSeal>, BTreeSet<&'k str>) {
     let in_range: BTreeSet<&str> = kept
         .values()
-        .filter(|chain| has_record_in(chain.chain, range))
-        .map(|chain| chain.chain.chain_id.as_str())
+        .filter(|chain| has_record_in(chain, range))
+        .map(|chain| chain.chain_id)
         .collect();
     let selected: Vec<&StoredSeal> = all_seals
         .values()
@@ -240,8 +241,8 @@ fn select<'k, 's>(
 }
 
 /// Whether `chain` has a record whose instant is in `range`.
-fn has_record_in(chain: &StoredChain, range: &AuditRange) -> bool {
+fn has_record_in(chain: &Kept<'_>, range: &AuditRange) -> bool {
     chain
-        .records()
+        .stored()
         .any(|record| fields::time(record).is_some_and(|time| range.contains(time)))
 }
