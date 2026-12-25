@@ -41,7 +41,7 @@ const DURABLE_BUCKET: &str = "accipiter-durable";
 const WORK_BUCKET: &str = "accipiter-work";
 
 const MERGUS_COMMIT: &str = "9989f3944adb52786f3e6400269cd0a18324c770";
-const MENURA_COMMIT: &str = "04a916933bbbce2856a49359893b8e0d786353f8";
+const MENURA_COMMIT: &str = "1f5b3a1a2206236c17aa5cbde71cf989d674043c";
 
 fn block_on<F: Future>(future: F) -> F::Output {
     tokio::runtime::Builder::new_current_thread()

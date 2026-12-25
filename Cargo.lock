@@ -1516,8 +1516,8 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "menura-contracts"
-version = "1.6.2"
-source = "git+https://github.com/eribertocz/menura?rev=04a916933bbbce2856a49359893b8e0d786353f8#04a916933bbbce2856a49359893b8e0d786353f8"
+version = "1.7.0"
+source = "git+https://github.com/eribertocz/menura?rev=1f5b3a1a2206236c17aa5cbde71cf989d674043c#1f5b3a1a2206236c17aa5cbde71cf989d674043c"
 dependencies = [
  "serde",
  "serde_json",
@@ -1526,8 +1526,8 @@ dependencies = [
 
 [[package]]
 name = "menura-core"
-version = "1.6.2"
-source = "git+https://github.com/eribertocz/menura?rev=04a916933bbbce2856a49359893b8e0d786353f8#04a916933bbbce2856a49359893b8e0d786353f8"
+version = "1.7.0"
+source = "git+https://github.com/eribertocz/menura?rev=1f5b3a1a2206236c17aa5cbde71cf989d674043c#1f5b3a1a2206236c17aa5cbde71cf989d674043c"
 dependencies = [
  "menura-contracts",
  "menura-e0-load",
@@ -1546,8 +1546,8 @@ dependencies = [
 
 [[package]]
 name = "menura-e0-load"
-version = "1.6.2"
-source = "git+https://github.com/eribertocz/menura?rev=04a916933bbbce2856a49359893b8e0d786353f8#04a916933bbbce2856a49359893b8e0d786353f8"
+version = "1.7.0"
+source = "git+https://github.com/eribertocz/menura?rev=1f5b3a1a2206236c17aa5cbde71cf989d674043c#1f5b3a1a2206236c17aa5cbde71cf989d674043c"
 dependencies = [
  "granit-parser",
  "menura-contracts",
@@ -1560,8 +1560,8 @@ dependencies = [
 
 [[package]]
 name = "menura-e1-parse"
-version = "1.6.2"
-source = "git+https://github.com/eribertocz/menura?rev=04a916933bbbce2856a49359893b8e0d786353f8#04a916933bbbce2856a49359893b8e0d786353f8"
+version = "1.7.0"
+source = "git+https://github.com/eribertocz/menura?rev=1f5b3a1a2206236c17aa5cbde71cf989d674043c#1f5b3a1a2206236c17aa5cbde71cf989d674043c"
 dependencies = [
  "jiff",
  "jiff-tzdb",
@@ -1574,8 +1574,8 @@ dependencies = [
 
 [[package]]
 name = "menura-e2-bind"
-version = "1.6.2"
-source = "git+https://github.com/eribertocz/menura?rev=04a916933bbbce2856a49359893b8e0d786353f8#04a916933bbbce2856a49359893b8e0d786353f8"
+version = "1.7.0"
+source = "git+https://github.com/eribertocz/menura?rev=1f5b3a1a2206236c17aa5cbde71cf989d674043c#1f5b3a1a2206236c17aa5cbde71cf989d674043c"
 dependencies = [
  "menura-contracts",
  "menura-expressions",
@@ -1586,8 +1586,8 @@ dependencies = [
 
 [[package]]
 name = "menura-e3-paths"
-version = "1.6.2"
-source = "git+https://github.com/eribertocz/menura?rev=04a916933bbbce2856a49359893b8e0d786353f8#04a916933bbbce2856a49359893b8e0d786353f8"
+version = "1.7.0"
+source = "git+https://github.com/eribertocz/menura?rev=1f5b3a1a2206236c17aa5cbde71cf989d674043c#1f5b3a1a2206236c17aa5cbde71cf989d674043c"
 dependencies = [
  "menura-contracts",
  "menura-model",
@@ -1596,8 +1596,8 @@ dependencies = [
 
 [[package]]
 name = "menura-e4-plan"
-version = "1.6.2"
-source = "git+https://github.com/eribertocz/menura?rev=04a916933bbbce2856a49359893b8e0d786353f8#04a916933bbbce2856a49359893b8e0d786353f8"
+version = "1.7.0"
+source = "git+https://github.com/eribertocz/menura?rev=1f5b3a1a2206236c17aa5cbde71cf989d674043c#1f5b3a1a2206236c17aa5cbde71cf989d674043c"
 dependencies = [
  "menura-contracts",
  "menura-expressions",
@@ -1608,8 +1608,8 @@ dependencies = [
 
 [[package]]
 name = "menura-e5-optimize"
-version = "1.6.2"
-source = "git+https://github.com/eribertocz/menura?rev=04a916933bbbce2856a49359893b8e0d786353f8#04a916933bbbce2856a49359893b8e0d786353f8"
+version = "1.7.0"
+source = "git+https://github.com/eribertocz/menura?rev=1f5b3a1a2206236c17aa5cbde71cf989d674043c#1f5b3a1a2206236c17aa5cbde71cf989d674043c"
 dependencies = [
  "menura-contracts",
  "menura-expressions",
@@ -1619,8 +1619,8 @@ dependencies = [
 
 [[package]]
 name = "menura-expressions"
-version = "1.6.2"
-source = "git+https://github.com/eribertocz/menura?rev=04a916933bbbce2856a49359893b8e0d786353f8#04a916933bbbce2856a49359893b8e0d786353f8"
+version = "1.7.0"
+source = "git+https://github.com/eribertocz/menura?rev=1f5b3a1a2206236c17aa5cbde71cf989d674043c#1f5b3a1a2206236c17aa5cbde71cf989d674043c"
 dependencies = [
  "menura-contracts",
  "menura-model",
@@ -1628,8 +1628,8 @@ dependencies = [
 
 [[package]]
 name = "menura-generator-clickhouse"
-version = "1.6.2"
-source = "git+https://github.com/eribertocz/menura?rev=04a916933bbbce2856a49359893b8e0d786353f8#04a916933bbbce2856a49359893b8e0d786353f8"
+version = "1.7.0"
+source = "git+https://github.com/eribertocz/menura?rev=1f5b3a1a2206236c17aa5cbde71cf989d674043c#1f5b3a1a2206236c17aa5cbde71cf989d674043c"
 dependencies = [
  "menura-contracts",
  "menura-expressions",
@@ -1641,8 +1641,8 @@ dependencies = [
 
 [[package]]
 name = "menura-generator-duckdb"
-version = "1.6.2"
-source = "git+https://github.com/eribertocz/menura?rev=04a916933bbbce2856a49359893b8e0d786353f8#04a916933bbbce2856a49359893b8e0d786353f8"
+version = "1.7.0"
+source = "git+https://github.com/eribertocz/menura?rev=1f5b3a1a2206236c17aa5cbde71cf989d674043c#1f5b3a1a2206236c17aa5cbde71cf989d674043c"
 dependencies = [
  "menura-contracts",
  "menura-expressions",
@@ -1654,16 +1654,16 @@ dependencies = [
 
 [[package]]
 name = "menura-model"
-version = "1.6.2"
-source = "git+https://github.com/eribertocz/menura?rev=04a916933bbbce2856a49359893b8e0d786353f8#04a916933bbbce2856a49359893b8e0d786353f8"
+version = "1.7.0"
+source = "git+https://github.com/eribertocz/menura?rev=1f5b3a1a2206236c17aa5cbde71cf989d674043c#1f5b3a1a2206236c17aa5cbde71cf989d674043c"
 dependencies = [
  "menura-contracts",
 ]
 
 [[package]]
 name = "menura-representations"
-version = "1.6.2"
-source = "git+https://github.com/eribertocz/menura?rev=04a916933bbbce2856a49359893b8e0d786353f8#04a916933bbbce2856a49359893b8e0d786353f8"
+version = "1.7.0"
+source = "git+https://github.com/eribertocz/menura?rev=1f5b3a1a2206236c17aa5cbde71cf989d674043c#1f5b3a1a2206236c17aa5cbde71cf989d674043c"
 dependencies = [
  "menura-contracts",
  "menura-model",
@@ -1671,8 +1671,8 @@ dependencies = [
 
 [[package]]
 name = "menura-security"
-version = "1.6.2"
-source = "git+https://github.com/eribertocz/menura?rev=04a916933bbbce2856a49359893b8e0d786353f8#04a916933bbbce2856a49359893b8e0d786353f8"
+version = "1.7.0"
+source = "git+https://github.com/eribertocz/menura?rev=1f5b3a1a2206236c17aa5cbde71cf989d674043c#1f5b3a1a2206236c17aa5cbde71cf989d674043c"
 dependencies = [
  "menura-contracts",
  "menura-model",

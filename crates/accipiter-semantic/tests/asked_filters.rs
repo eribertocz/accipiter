@@ -1,6 +1,7 @@
 //! The members of `asked.filters` through the real compiler (AUD-4.11, AUD-4.12): copied from
 //! the filter terms of the plan, with the values masked per term from the personal-data marks.
-//! The model, its catalog and its personal columns are invented.
+//! The model, its catalog and its personal columns are invented. The list `filters` of Menura 1.7.0
+//! gives what the deprecated `filter` gives (RDM-5.3).
 
 #![cfg(test)]
 
@@ -8,9 +9,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use accipiter_contracts::documents::request::RequestForm;
 use accipiter_ports::{
-    ActiveModel, AdoptedPublication, AskedFilter, CatalogDocuments, CompileRequest, CompiledPlan,
-    Compiler, FilterValue, Identity, IssuerId, Lane, ManifestId, ModelVersion, PersonalColumns,
-    Scope, Subject, UserType, UtcTimestamp,
+    ActiveModel, AdoptedPublication, AskedFilter, CatalogDocuments, CompileFailure, CompileRequest,
+    CompiledPlan, Compiler, FilterValue, Identity, IssuerId, Lane, ManifestId, ModelVersion,
+    PersonalColumns, PlanDetail, Scope, Subject, UserType, UtcTimestamp,
 };
 use accipiter_semantic::SemanticCompiler;
 use serde_json::{Value, json};
@@ -112,13 +113,14 @@ fn asked_filters(question: &RequestForm) -> Vec<AskedFilter> {
 
 /// The values of the parameters of the detail of `question`, by position (RCP-6.5a).
 fn detail_values(question: &RequestForm) -> Vec<Option<Value>> {
+    let parameters = detail(question).parameters.into_iter();
+    parameters.map(|parameter| parameter.value).collect()
+}
+
+/// The detail of the plan of `question` (RCP-6.4a, RCP-6.5a).
+fn detail(question: &RequestForm) -> PlanDetail {
     compiled(question, |compiler, request, plan| {
-        let detail = compiler.detail(request, plan).unwrap();
-        detail
-            .parameters
-            .into_iter()
-            .map(|parameter| parameter.value)
-            .collect()
+        compiler.detail(request, plan).unwrap()
     })
 }
 
@@ -126,6 +128,16 @@ fn detail_values(question: &RequestForm) -> Vec<Option<Value>> {
 fn compiled<T>(
     question: &RequestForm,
     read: impl FnOnce(&SemanticCompiler, &CompileRequest<'_>, &CompiledPlan) -> T,
+) -> T {
+    compile(question, |compiler, request, plan| {
+        read(compiler, request, &plan.unwrap())
+    })
+}
+
+/// What `read` reads of the plan of `question` or of its refusal.
+fn compile<T>(
+    question: &RequestForm,
+    read: impl FnOnce(&SemanticCompiler, &CompileRequest<'_>, Result<CompiledPlan, CompileFailure>) -> T,
 ) -> T {
     let model = ActiveModel::new(
         ModelVersion::new(&"c".repeat(64)).unwrap(),
@@ -143,8 +155,8 @@ fn compiled<T>(
         identity: &identity,
     };
     let compiler = SemanticCompiler::new();
-    let plan = compiler.compile(&request).unwrap();
-    read(&compiler, &request, &plan)
+    let plan = compiler.compile(&request);
+    read(&compiler, &request, plan)
 }
 
 fn query(filter: Option<&str>) -> RequestForm {
@@ -155,6 +167,19 @@ fn query(filter: Option<&str>) -> RequestForm {
     }
     RequestForm::Query(question.as_object().unwrap().clone())
 }
+
+/// As [`query`], with the list `filters`.
+fn listed(filters: &[&str]) -> RequestForm {
+    let RequestForm::Query(mut question) = query(None) else {
+        unreachable!("`query` gives the wide-table form")
+    };
+    question.insert("filters".to_owned(), json!(filters));
+    RequestForm::Query(question)
+}
+
+/// The question whose filter has an entry of a field that is not personal and one of a field that
+/// is.
+const MIXED: &str = "customers.zone = 'North' AND customers.email LIKE '%@example.org'";
 
 fn sql(text: &str) -> RequestForm {
     RequestForm::Sql(text.to_owned().try_into().unwrap())
@@ -288,4 +313,61 @@ fn rcp_6_5a_a_value_tied_to_a_personal_field_is_masked() {
     assert_eq!(values, vec![Some(json!("North")), None]);
     let values = detail_values(&query(Some("customers.email = 'ana@example.org'")));
     assert_eq!(values, vec![None]);
+}
+
+#[test]
+fn rdm_5_3_filters_of_one_entry_ask_and_mask_what_filter_does() {
+    let (deprecated, list) = (query(Some(MIXED)), listed(&[MIXED]));
+    let asked = asked_filters(&list);
+    assert_eq!(asked, asked_filters(&deprecated));
+    assert_eq!(
+        asked[0].values,
+        vec![FilterValue::Bound(json!("North"))],
+        "the first entry is not masked"
+    );
+    assert_eq!(asked[1].values, vec![FilterValue::Masked]);
+    assert_eq!(detail_values(&list), vec![Some(json!("North")), None]);
+    let key = |question: &RequestForm| {
+        compiled(question, |_, _, plan| {
+            (plan.facts.cache_key.clone(), plan.facts.plan_hash.clone())
+        })
+    };
+    assert_eq!(key(&list), key(&deprecated), "they share a result");
+    assert_eq!(asked_filters(&listed(&[])), Vec::new());
+}
+
+#[test]
+fn rdm_5_3_two_filters_are_the_error_of_the_compiler() {
+    let two = listed(&["customers.zone = 'North'", "customers.score > 3"]);
+    let refused = compile(&two, |_, _, plan| plan.unwrap_err());
+    let CompileFailure::Rejected { diagnostics, .. } = refused else {
+        panic!("{refused:?} is not of the compiler");
+    };
+    let found: Vec<_> = diagnostics
+        .iter()
+        .map(|found| (found.code.as_str(), found.location.as_deref()))
+        .collect();
+    assert_eq!(
+        found,
+        [("E_DEFERRED_MULTIPLE_FILTERS", Some("/query/filters/1"))]
+    );
+}
+
+#[test]
+fn rdm_5_3_the_warning_of_filter_arrives_and_its_removal_breaks_nothing() {
+    let warnings =
+        |question: &RequestForm| compiled(question, |_, _, plan| plan.facts.warnings.clone());
+    assert_eq!(warnings(&query(Some(MIXED))), ["WQRY-02"]);
+    assert_eq!(warnings(&listed(&[MIXED])), [""; 0]);
+    // The detail reads the plan again from its document, whose warning has the new member.
+    let detail = detail(&query(Some(MIXED)));
+    assert_eq!(detail.warnings[0]["code"], "WQRY-02");
+    assert_eq!(detail.warnings[0]["removal"], "2.0.0");
+    // So has the warning of a question that does not compile.
+    let absent = query(Some("customers.absent = 1"));
+    let refused = compile(&absent, |_, _, plan| plan.unwrap_err());
+    let CompileFailure::Rejected { warnings, .. } = refused else {
+        panic!("{refused:?} is not of the compiler");
+    };
+    assert_eq!(warnings, ["WQRY-02"]);
 }

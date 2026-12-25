@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// The Menura commit of TEC-3.
-const MENURA_COMMIT: &str = "04a916933bbbce2856a49359893b8e0d786353f8";
+const MENURA_COMMIT: &str = "1f5b3a1a2206236c17aa5cbde71cf989d674043c";
 /// The Mergus commit of TST-3.5.
 const MERGUS_COMMIT: &str = "9989f3944adb52786f3e6400269cd0a18324c770";
 /// The variable that names the server; its absence means the server is not there.
