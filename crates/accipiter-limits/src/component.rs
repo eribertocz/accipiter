@@ -288,6 +288,29 @@ mod tests {
         assert!(limits.admit_concurrent(&assistant).is_ok());
     }
 
+    #[test]
+    fn dis_9_1a_the_lists_of_a_search_count_in_the_rate_of_the_lane_of_the_user() {
+        let (limits, clock) = limits();
+        let person = identity(&[], &[], "north");
+        let assistant = LimitedUser::of(&Identity {
+            lane: Lane::new("agents".to_owned()),
+            ..person.clone()
+        });
+        let person = LimitedUser::of(&person);
+        for user in [&person, &assistant] {
+            limits.admit_rate(user).unwrap();
+        }
+        // Two more fit in the three a minute of `agents` and not in the two of `screen`.
+        assert_eq!(limits.admit_lists(&assistant, 2), Ok(()));
+        assert!(limits.admit_rate(&assistant).is_err());
+        let refused = LimitRejection::Rate {
+            retry_after_seconds: 60,
+        };
+        assert_eq!(limits.admit_lists(&person, 2), Err(refused));
+        clock.advance(Duration::from_secs(60));
+        assert_eq!(limits.admit_rate(&assistant), Ok(()));
+    }
+
     // Covers: behavior/limits/lanes-and-fairness.md#1
     #[test]
     fn lim_3_1_a_request_refused_for_its_concurrency_does_not_count_in_the_rate() {

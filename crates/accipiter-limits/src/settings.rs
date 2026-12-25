@@ -145,6 +145,19 @@ mod tests {
     }
 
     #[test]
+    fn lim_2_3_a_lane_is_found_by_its_whole_name_and_has_its_own_limits() {
+        let narrow = LaneLimits {
+            max_rows: 7,
+            ..WIDE
+        };
+        let settings = settings(&[("screen", WIDE), ("agents", narrow)], 1);
+        let rows = |lane| settings.lane(lane).map(|lane| lane.limits.max_rows);
+        assert_eq!(rows("screen"), Some(WIDE.max_rows));
+        assert_eq!(rows("agents"), Some(7));
+        assert_eq!((rows("agent"), rows("Screen")), (None, None));
+    }
+
+    #[test]
     fn lim_4_6_an_override_never_shows_its_subject() {
         let declared = LimitOverride {
             issuer: IssuerId::new("partners".to_owned()).unwrap(),

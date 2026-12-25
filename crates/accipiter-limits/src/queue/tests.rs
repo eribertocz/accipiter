@@ -108,6 +108,29 @@ fn lim_5_1_a_full_queue_refuses_at_once_and_says_when_to_retry() {
     );
 }
 
+#[test]
+fn lim_2_3_a_lane_without_worker_processes_serves_nobody_and_takes_no_process_of_another() {
+    let world = world(&["screen"], 1, &[]);
+    assert_eq!(
+        world.ask("a", "unknown", &["gold"]).unwrap_err(),
+        LimitRejection::QueueFull {
+            retry_after_seconds: 1
+        }
+    );
+    let unknown = Lane::new("unknown".to_owned());
+    assert!(world.turns.occupancy(&unknown).is_none());
+    assert_eq!(world.reports.occupancy_of("unknown"), None);
+    drop(world.runs("a", &["gold"]));
+}
+
+#[test]
+fn eng_3_10_a_query_that_waits_shows_neither_its_user_nor_its_sources() {
+    let world = world(&["screen"], 1, &[]);
+    let _running = world.runs("a", &["gold"]);
+    let waiting = world.waits("alice", "screen", &["gold"]);
+    assert_eq!(format!("{waiting:?}"), "Queued");
+}
+
 // Covers: behavior/limits/lanes-and-fairness.md#9
 #[test]
 fn lim_5_2_a_query_that_waited_too_long_leaves_the_queue_with_its_rejection() {
@@ -282,6 +305,22 @@ fn lim_9_3_a_probe_that_fails_begins_another_interval_and_one_untold_leaves_its_
         open_for(10)
     );
     world.clock.advance(Duration::from_secs(10));
+    drop(world.runs("a", &["gold"]));
+}
+
+#[test]
+fn lim_9_3_a_failure_of_a_query_from_before_the_opening_begins_no_other_interval() {
+    let world = world(&["screen"], 2, &[("gold", None)]);
+    let earlier = world.runs("a", &["gold"]);
+    world.open("gold");
+    world.clock.advance(Duration::from_secs(4));
+    earlier.end(down("gold"));
+    assert_eq!(
+        world.ask("a", "screen", &["gold"]).unwrap_err(),
+        open_for(6)
+    );
+    assert_eq!(world.reports.circuits().len(), 1);
+    world.clock.advance(Duration::from_secs(6));
     drop(world.runs("a", &["gold"]));
 }
 
