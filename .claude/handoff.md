@@ -10,16 +10,16 @@ anything is missing, that comes before 0.9.0.
 
 ## 0.9.0, the lanes: specified, never started again
 
-Specification: branch `spec/lanes-0-9`, decision 0128, reviewed; its pull request goes first. Five
-issues, each in a session of its own, created once that pull request is on `main`:
+Specification on `main` (decision 0128), reviewed again against the code. Five issues, each in a
+session of its own:
 
 | When | Issue | Area |
 |---|---|---|
 | At once | #513 | The lanes, their turns and the sources |
-| At once | #514 | Slow clients and overload |
 | At once | #522 | Menura 1.7.0, and a release that survives a cut of the network |
-| After #513 and #522 | #515 | The limits of each user |
-| After #513, #514 and #522 | #516 | The status, the load test, the injected failures and version 0.9.0 |
+| After #513 and #522 | #514 | Slow clients and overload |
+| After #514 | #515 | The limits of each user |
+| After #515 | #516 | The status, the load test, the injected failures and version 0.9.0 |
 
 Once #522 is on `main`, and before #515 starts, a small specification pull request takes the schema
 and the example of `accipiter.capabilities` to 1.1.0, with `usage` (LIM-11.1).
