@@ -168,14 +168,12 @@ fn con_1_2_a_contract_leaves_the_lists_when_its_version_arrives() {
 }
 
 /// A served contract in a list could change without a new version, so what both lists hold is
-/// fixed here too: adding to them takes a change of this test. The version 1.1.0 of the
-/// capabilities is published before the code that serves it (#515).
+/// fixed here too: adding to them takes a change of this test.
 #[test]
-fn con_1_2_only_the_capabilities_may_run_ahead_until_0_9_0() {
+fn con_1_2_no_contract_runs_ahead_of_the_code() {
     let ahead = Ahead::read();
     assert_eq!(ahead.not_served, BTreeMap::new());
-    let capabilities = BTreeMap::from([("accipiter.capabilities".to_owned(), (0, 9, 0))]);
-    assert_eq!(ahead.one_minor_ahead, capabilities);
+    assert_eq!(ahead.one_minor_ahead, BTreeMap::new());
 }
 
 #[test]

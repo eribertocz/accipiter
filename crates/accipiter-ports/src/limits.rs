@@ -9,6 +9,7 @@ mod execution;
 mod monitor;
 mod rejection;
 mod slot;
+mod standing;
 mod turn;
 mod user;
 
@@ -21,14 +22,15 @@ pub use monitor::{
 };
 pub use rejection::{CONCURRENCY_RETRY_AFTER_SECONDS, LimitRejection};
 pub use slot::ConcurrencySlot;
+pub use standing::{Consumption, UserLimits, UserStanding};
 pub use turn::{AskedTurn, ExecutionTurn, QueuedTurn, SourceAnswer};
 pub use user::LimitedUser;
 
 /// The limits of the requests of every user.
 ///
 /// Each method decides at once (LIM-1.3); none waits. The order in which the request path asks
-/// them is the request path's: at stage 3 the requests per minute, then the simultaneous requests
-/// (LIM-3.1); at stage 7 the turn of the query (LIM-3.2).
+/// them is the request path's: at stage 3 the requests per minute, then the simultaneous requests,
+/// then the daily quota (LIM-3.1); at stage 7 the turn of the query (LIM-3.2).
 pub trait RequestLimits: Send + Sync {
     /// Admits one more request of `user` within the requests per minute of its lane, and counts
     /// it (LIM-4.2). A rejected request is not counted.
@@ -56,6 +58,19 @@ pub trait RequestLimits: Send + Sync {
     /// [`LimitRejection::Concurrency`] when every slot of the user is taken. The request, which
     /// [`Self::admit_rate`] just counted, then counts no more (LIM-3.1).
     fn admit_concurrent(&self, user: &LimitedUser) -> Result<ConcurrencySlot, LimitRejection>;
+
+    /// Lets a request of `user` go on while what ended today is below the daily quota, if the user
+    /// has one in the lane (LIM-4.4, LIM-4.4a).
+    ///
+    /// # Errors
+    ///
+    /// [`LimitRejection::Quota`] with the seconds until the quota resets. The request, which
+    /// [`Self::admit_rate`] just counted, then counts no more (LIM-3.1).
+    fn admit_quota(&self, user: &LimitedUser) -> Result<(), LimitRejection>;
+
+    /// The limits of `user` in its lane and what the user consumes of them, for a request that
+    /// this replica just admitted and that is not counted (LIM-11.1).
+    fn standing(&self, user: &LimitedUser) -> UserStanding;
 
     /// The limits of one execution in `user`'s lane of a plan that declares `plan` (LIM-1.1,
     /// LIM-1.2, LIM-6.1, LIM-6.3). No request can raise them.

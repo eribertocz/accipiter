@@ -19,6 +19,7 @@ mod cached;
 mod documents;
 mod local;
 mod observe;
+mod quota;
 mod replica;
 mod run;
 mod stores;

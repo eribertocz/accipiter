@@ -4,7 +4,7 @@
 use std::sync::Mutex;
 
 use accipiter_contracts::codes::StartupCode;
-use accipiter_storage::places::{AuditProtection, ExpectedReplicas, StorageCode};
+use accipiter_storage::places::{AuditProtection, StorageCode};
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};
 use tracing::{Event, Metadata, Subscriber};
@@ -30,7 +30,7 @@ fn started(configuration: Configuration) -> Result<(), ServeFailure> {
 #[test]
 fn ops_2_9_serve_with_local_places_and_two_replicas_does_not_start() {
     let mut configuration = configuration("local-two-replicas", UPSTREAM);
-    configuration.startup.expected_replicas = ExpectedReplicas::NotOne;
+    configuration.startup.expected_replicas = std::num::NonZeroU64::new(2);
     let failure = started(configuration).unwrap_err();
     assert_eq!(
         failure,

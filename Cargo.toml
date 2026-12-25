@@ -34,6 +34,7 @@ duckdb = { version = "=1.20001.0", git = "https://github.com/duckdb/duckdb-rs", 
 hyper = { version = "=1.13.0", default-features = false, features = ["client", "http1"] }
 hyper-rustls = { version = "=0.27.10", default-features = false, features = ["aws-lc-rs", "http1", "native-tokio", "tls12"] }
 hyper-util = { version = "=0.1.21", default-features = false, features = ["client-legacy", "http1", "tokio"] }
+jiff = { version = "=1.1.0", default-features = false, features = ["alloc", "tzdb-bundle-always"] }
 menura-core = { git = "https://github.com/eribertocz/menura", rev = "1f5b3a1a2206236c17aa5cbde71cf989d674043c", version = "=1.7.0" }
 opentelemetry = { version = "=0.32.0", default-features = false, features = ["trace", "metrics", "logs"] }
 opentelemetry-http = { version = "=0.32.0", default-features = false }

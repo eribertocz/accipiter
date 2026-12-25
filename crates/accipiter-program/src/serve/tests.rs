@@ -8,8 +8,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
-use accipiter_storage::places::ExpectedReplicas;
-
 use super::*;
 
 mod administration;
@@ -21,6 +19,7 @@ mod issuers;
 mod key_reuse;
 mod local_places;
 mod mergus_publication;
+mod quota;
 mod revocations;
 mod shutdown;
 mod storage;
@@ -90,7 +89,7 @@ pub(super) fn configuration(name: &str, text: &str) -> Configuration {
     .unwrap();
     let mut loaded = load(&[path], &reference_schema().schema).unwrap();
     loaded.startup.storage = local_storage(&directory);
-    loaded.startup.expected_replicas = ExpectedReplicas::One;
+    loaded.startup.expected_replicas = std::num::NonZeroU64::new(1);
     let secrets = private_directory(&directory, "secrets");
     let keys = [
         ("accipiter_receipt_key", RECEIPT_KEY),

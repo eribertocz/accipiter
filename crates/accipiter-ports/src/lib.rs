@@ -48,6 +48,7 @@ mod identity;
 mod kept_receipts;
 mod limits;
 mod model_registry;
+mod owner_digest;
 mod pinning;
 mod port_future;
 mod private_directory;
@@ -112,15 +113,16 @@ pub use identity::{
 pub use kept_receipts::{KeptReceipts, ReceiptOwner};
 pub use limits::{
     AskedTurn, ByteSize, CONCURRENCY_RETRY_AFTER_SECONDS, CircuitChange, CircuitStatus,
-    ConcurrencySlot, ExecutionLimits, ExecutionTurn, LaneStatus, LimitRejection, LimitedUser,
-    LimitsMonitor, LimitsReading, LimitsStatus, MemoryBudget, PlanLimits, QueuedTurn,
-    RequestLimits, ResultByteCount, SourceAnswer,
+    ConcurrencySlot, Consumption, ExecutionLimits, ExecutionTurn, LaneStatus, LimitRejection,
+    LimitedUser, LimitsMonitor, LimitsReading, LimitsStatus, MemoryBudget, PlanLimits, QueuedTurn,
+    RequestLimits, ResultByteCount, SourceAnswer, UserLimits, UserStanding,
 };
 pub use model_registry::{
     Activation, ActiveModel, ActiveModelState, Administrator, ModelAdministration, ModelDiagnostic,
     ModelEntry, ModelRegistry, ModelRegistryError, ModelStatus, ModelVersion, ModelVersions,
     Registration,
 };
+pub use owner_digest::OwnerDigests;
 pub use pinning::{ActiveModels, CurrentPublication};
 pub use port_future::PortFuture;
 pub use private_directory::{DirectoryNotPrivate, PrivateDirectoryCheck};

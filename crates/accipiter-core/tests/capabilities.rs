@@ -5,11 +5,15 @@
 
 mod query_support;
 
+use std::sync::atomic::Ordering;
+
 use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::capabilities::Capabilities;
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_core::{DiscoverChecked, DiscoverFunction};
-use accipiter_ports::{ActiveModelState, AuditEvent, Lane, PublicationState, Status};
+use accipiter_ports::{
+    ActiveModelState, AuditEvent, Lane, LimitRejection, PublicationState, Status,
+};
 use query_support::{BUSINESS_TIME_ZONE, Harness, identity};
 use serde_json::json;
 
@@ -38,10 +42,16 @@ fn run(harness: &Harness, lane: &str) -> Result<Capabilities, Box<ErrorDocument>
 #[test]
 fn dis_7_1a_the_lane_and_the_limits_are_those_of_the_lane_of_the_request() {
     let harness = Harness::new();
-    for (lane, rows) in [("screen", 1_000), ("external", 500)] {
+    for (lane, rows, quota) in [("screen", 1_000, None), ("external", 500, Some(1_800))] {
         let document = serde_json::to_value(run(&harness, lane).unwrap()).unwrap();
         assert_eq!(document["lane"], lane);
-        assert_eq!(document["limits"], json!({ "max_rows": rows }));
+        let limits = json!({
+            "max_rows": rows,
+            "requests_per_minute": 60,
+            "concurrent_requests": 4,
+            "daily_quota_seconds": quota,
+        });
+        assert_eq!(document["limits"], limits);
     }
 }
 
@@ -50,18 +60,28 @@ fn dis_7_1_the_capabilities_state_the_configuration_in_force_and_the_functions_s
     let harness = Harness::new();
     let document = serde_json::to_value(run(&harness, "external").unwrap()).unwrap();
     let contracts = document["contracts"].as_object().unwrap();
-    assert_eq!(contracts["accipiter.capabilities"], "1.0.0");
+    assert_eq!(contracts["accipiter.capabilities"], "1.1.0");
     assert!(!contracts.contains_key("accipiter.job"));
     let expected = json!({
         "contract": "accipiter.capabilities",
-        "contract_version": "1.0.0",
+        "contract_version": "1.1.0",
         "accipiter_version": env!("CARGO_PKG_VERSION"),
         "contracts": contracts,
         "menura_version": "1.6.2",
         "doors": ["api"],
         "functions": ["capabilities", "query"],
         "lane": "external",
-        "limits": {"max_rows": 500},
+        "limits": {
+            "max_rows": 500,
+            "requests_per_minute": 60,
+            "concurrent_requests": 4,
+            "daily_quota_seconds": 1_800,
+        },
+        "usage": {
+            "requests_last_minute": 3,
+            "concurrent_requests": 1,
+            "quota_seconds_used": 900,
+        },
         "result_formats": ["arrow", "json"],
         "business_time_zone": BUSINESS_TIME_ZONE,
         "client_time_zone_allowed": true,
@@ -73,6 +93,30 @@ fn dis_7_1_the_capabilities_state_the_configuration_in_force_and_the_functions_s
         panic!("one end record, not {events:?}");
     };
     assert_eq!((end.action, &end.status), ("capabilities", &Status::Ok));
+}
+
+// Covers: behavior/limits/lanes-and-fairness.md#31
+#[test]
+fn lim_11_1_without_a_quota_the_capabilities_state_it_as_null() {
+    let document = serde_json::to_value(run(&Harness::new(), "screen").unwrap()).unwrap();
+    let usage = json!({
+        "requests_last_minute": 3,
+        "concurrent_requests": 1,
+        "quota_seconds_used": null,
+    });
+    assert_eq!(document["usage"], usage);
+}
+
+#[test]
+fn lim_3_1_an_exhausted_quota_refuses_the_capabilities_too_and_frees_its_slot() {
+    let harness = Harness::new();
+    *harness.limits.quota_refusal.lock().unwrap() = Some(LimitRejection::Quota {
+        retry_after_seconds: 7,
+    });
+    let refused = run(&harness, "screen").unwrap_err();
+    assert_eq!(refused.code.as_str(), "ACC_LIM_QUOTA");
+    assert_eq!(refused.retry_after_seconds, Some(7));
+    assert_eq!(harness.limits.released.load(Ordering::SeqCst), 1);
 }
 
 #[test]

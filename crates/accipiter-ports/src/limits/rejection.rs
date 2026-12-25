@@ -16,6 +16,11 @@ pub enum LimitRejection {
     },
     /// `ACC_LIM_CONCURRENCY`: the simultaneous requests of the user in the lane (LIM-4.3).
     Concurrency,
+    /// `ACC_LIM_QUOTA`: the daily quota of the user in the lane (LIM-4.4).
+    Quota {
+        /// Whole seconds, rounded up, until the quota resets.
+        retry_after_seconds: u64,
+    },
     /// `ACC_LIM_RESULT_BYTES`: the result bytes of the lane; the execution is cancelled
     /// (LIM-6.2).
     ResultBytes,
@@ -43,6 +48,7 @@ impl LimitRejection {
         match self {
             Self::Rate { .. } => ErrorCode::LimRate,
             Self::Concurrency => ErrorCode::LimConcurrency,
+            Self::Quota { .. } => ErrorCode::LimQuota,
             Self::ResultBytes => ErrorCode::LimResultBytes,
             Self::QueueFull { .. } => ErrorCode::LimQueueFull,
             Self::QueueTimeout { .. } => ErrorCode::LimQueueTimeout,
@@ -56,6 +62,9 @@ impl LimitRejection {
     pub const fn retry_after_seconds(self) -> Option<u64> {
         match self {
             Self::Rate {
+                retry_after_seconds,
+            }
+            | Self::Quota {
                 retry_after_seconds,
             }
             | Self::QueueFull {
@@ -99,6 +108,9 @@ mod tests {
                 retry_after_seconds: 1,
             },
             LimitRejection::Concurrency,
+            LimitRejection::Quota {
+                retry_after_seconds: 3_600,
+            },
             LimitRejection::ResultBytes,
             LimitRejection::QueueFull {
                 retry_after_seconds: 10,

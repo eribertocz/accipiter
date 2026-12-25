@@ -1,8 +1,10 @@
 //! Opening the declared places at start-up (OPS-2.1 to OPS-2.13).
 
+use std::num::NonZeroU64;
+
 use accipiter_core::SystemRandomness;
 use accipiter_storage::places::{
-    AuditProtection, Places, check_single_replica, probe_conditional_writes,
+    AuditProtection, ExpectedReplicas, Places, check_single_replica, probe_conditional_writes,
 };
 use accipiter_storage::secrets::SecretReader;
 
@@ -23,7 +25,11 @@ pub async fn open_places(
     secrets: &SecretReader,
     clock: &ReplicaClock,
 ) -> Result<&'static Places, ServeFailure> {
-    check_single_replica(&startup.storage, startup.expected_replicas)?;
+    let replicas = match startup.expected_replicas {
+        Some(NonZeroU64::MIN) => ExpectedReplicas::One,
+        _ => ExpectedReplicas::NotOne,
+    };
+    check_single_replica(&startup.storage, replicas)?;
     let places = Places::open(&startup.storage, secrets, clock.shared()).await?;
     probe_conditional_writes(places.durable(), clock, &SystemRandomness::new()).await?;
     log_audit_protection(AuditProtection::of(&startup.storage));

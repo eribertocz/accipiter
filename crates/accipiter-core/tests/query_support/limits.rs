@@ -2,13 +2,15 @@
 
 use std::collections::BTreeSet;
 use std::fmt;
+use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use accipiter_ports::{
-    AskedTurn, ByteSize, ConcurrencySlot, ExecutionLimits, ExecutionTurn, LimitRejection,
-    LimitedUser, PlanLimits, PortFuture, QueuedTurn, RequestLimits, SourceAnswer,
+    AskedTurn, ByteSize, ConcurrencySlot, Consumption, ExecutionLimits, ExecutionTurn,
+    LimitRejection, LimitedUser, PlanLimits, PortFuture, QueuedTurn, RequestLimits, SourceAnswer,
+    UserLimits, UserStanding,
 };
 
 use super::Pace;
@@ -18,6 +20,8 @@ use super::Pace;
 pub struct TestLimits {
     pub refusal: Mutex<Option<LimitRejection>>,
     pub admitted: AtomicU32,
+    /// Refuses for the daily quota.
+    pub quota_refusal: Mutex<Option<LimitRejection>>,
     /// Refuses the lists of a search by value.
     pub lists_refusal: Mutex<Option<LimitRejection>>,
     /// How many lists each search by value took.
@@ -36,6 +40,8 @@ pub struct TestTurns {
     pub refusal: Mutex<Option<LimitRejection>>,
     /// The sources each query that asked for its turn reads.
     pub asked: Mutex<Vec<BTreeSet<String>>>,
+    /// How many queries a worker process took.
+    pub begun: AtomicU32,
     /// What each query told of its sources as its turn ended.
     pub ended: Mutex<Vec<SourceAnswer>>,
     /// Whether a query that asks from now on waits.
@@ -72,9 +78,12 @@ impl TestTurns {
     }
 
     fn turn(self: &Arc<Self>) -> ExecutionTurn {
-        let turns = Arc::clone(self);
+        let (turns, begun) = (Arc::clone(self), Arc::clone(self));
         ExecutionTurn::new(Box::new(move |answer| {
             turns.ended.lock().unwrap().push(answer);
+        }))
+        .beginning(Box::new(move || {
+            begun.begun.fetch_add(1, Ordering::SeqCst);
         }))
     }
 }
@@ -144,6 +153,26 @@ impl RequestLimits for TestLimits {
         Ok(ConcurrencySlot::new(Box::new(move || {
             released.fetch_add(1, Ordering::SeqCst);
         })))
+    }
+
+    fn admit_quota(&self, _user: &LimitedUser) -> Result<(), LimitRejection> {
+        self.quota_refusal.lock().unwrap().map_or(Ok(()), Err)
+    }
+
+    fn standing(&self, user: &LimitedUser) -> UserStanding {
+        let quota = (user.lane().as_str() == "external").then_some(1_800);
+        UserStanding {
+            limits: UserLimits {
+                requests_per_minute: NonZeroU64::new(60).unwrap(),
+                concurrent_requests: NonZeroU64::new(4).unwrap(),
+                daily_quota_seconds: quota.and_then(NonZeroU64::new),
+            },
+            consumption: Consumption {
+                requests_last_minute: 3,
+                concurrent_requests: 1,
+                quota_seconds_used: quota.map(|quota| quota / 2),
+            },
+        }
     }
 
     fn execution_limits(&self, _user: &LimitedUser, plan: PlanLimits) -> ExecutionLimits {

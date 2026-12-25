@@ -282,11 +282,11 @@ impl Passing {
         self.conclude(ended);
     }
 
-    /// Runs the executor on a blocking thread; its batches come through `batches`. Its turn ends
-    /// with it, and tells whether the sources answered (LIM-9.2, LIM-9.3).
+    /// Runs the executor on a blocking thread; its batches come through `batches`. Its turn begins
+    /// and ends with it (LIM-4.4a), and tells whether the sources answered (LIM-9.2, LIM-9.3).
     fn execute(
         &self,
-        executing: Executing,
+        mut executing: Executing,
         batches: mpsc::Sender<RecordBatch>,
     ) -> tokio::task::JoinHandle<Result<(), ExecutionFailure>> {
         let cancellation = self.end.running.cancellation.clone();
@@ -297,6 +297,7 @@ impl Passing {
                 limits: &executing.limits,
                 cancellation: &cancellation,
             };
+            executing.turn.begin();
             let mut gave_data = false;
             let outcome = executing.executor.execute(&execution, &mut |batch| {
                 gave_data = true;
