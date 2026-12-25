@@ -28,8 +28,9 @@ fn started(harness: &Harness, count: usize) -> Vec<ResultStream> {
     streams.collect()
 }
 
-/// Every item of each of `streams`.
+/// Every item of each of `streams`, once their ends are recorded, whatever the other requests do.
 fn drained(harness: &Harness, streams: Vec<ResultStream>) -> Vec<Vec<ResultItem>> {
+    let requests: Vec<_> = streams.iter().map(ResultStream::request_id).collect();
     let results = harness.runtime.block_on(async {
         let mut results = Vec::new();
         for stream in streams {
@@ -37,7 +38,9 @@ fn drained(harness: &Harness, streams: Vec<ResultStream>) -> Vec<Vec<ResultItem>
         }
         results
     });
-    harness.settle();
+    for request_id in requests {
+        harness.until(|| harness.audit.has_ended(request_id));
+    }
     results
 }
 

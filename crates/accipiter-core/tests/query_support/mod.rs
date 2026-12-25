@@ -419,16 +419,10 @@ impl Harness {
         });
     }
 
-    /// Waits until the delivery of every started request recorded its end.
+    /// Waits until the delivery of every started request recorded its end: a request that goes on,
+    /// such as one that waits for its turn, makes the test fail.
     pub fn settle(&self) {
-        self.runtime.block_on(async {
-            for _ in 0..2_000 {
-                if self.audit.starts() == self.audit.ends_after_start() {
-                    return;
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
-            }
-        });
+        self.until(|| self.audit.starts() <= self.audit.ends_after_start());
     }
 }
 

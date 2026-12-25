@@ -384,6 +384,7 @@ fn ses_7_5_a_retry_refused_before_it_executes_answers_its_own_code() {
         .extend(compilations);
     let (_, outcome) = harness.run(&query_body(""));
     let items = outcome.unwrap();
+    harness.until(|| end_codes(&harness).len() == 2);
     assert_eq!(error_code(&items).as_deref(), Some("ACC_INTERNAL"));
     assert_eq!(harness.executor.executions(), 1);
     assert_eq!(starts(&harness).len(), 1);
