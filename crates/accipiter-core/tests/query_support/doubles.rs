@@ -19,8 +19,8 @@ use accipiter_ports::{
     UtcTimestamp,
 };
 use accipiter_ports::{
-    CancelledBy, FoundStatus, Ownership, RequestOwner, RequestStatus, RequestStatuses,
-    SessionSummaryFacts,
+    CancelledBy, FoundStatus, Ownership, RequestOwner, RequestState, RequestStatus,
+    RequestStatuses, SessionSummaryFacts,
 };
 use accipiter_ports::{DroppedScope, GroupedRejection, Scope, SecurityEvent};
 use accipiter_ports::{InvalidReceipt, ReceiptCheck, VerifyFailure};
@@ -365,6 +365,8 @@ pub struct TestStatuses {
     pub statuses: Mutex<Vec<(RequestOwner, RequestStatus)>>,
     pub writes: Mutex<Vec<RequestStatus>>,
     pub marks: Mutex<Vec<(RequestId, CancelledBy)>>,
+    /// Whether the write of a status that waits in the queue does not end while it is set.
+    pub stuck: Arc<AtomicBool>,
 }
 
 impl TestStatuses {
@@ -389,7 +391,13 @@ impl RequestStatuses for TestStatuses {
         statuses.retain(|(_, kept)| kept.request_id != status.request_id);
         statuses.push((owner.clone(), status.clone()));
         self.writes.lock().unwrap().push(status.clone());
-        Box::pin(async { Ok(()) })
+        let waits = matches!(status.state, RequestState::Queued { .. });
+        Box::pin(async move {
+            while waits && self.stuck.load(Ordering::SeqCst) {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+            Ok(())
+        })
     }
 
     fn read<'a>(

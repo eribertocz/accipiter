@@ -52,17 +52,35 @@ struct ExecutionKey {
     max_bytes: ByteSize,
 }
 
+impl ExecutionKey {
+    /// That of a request of `shareable` with `limits`.
+    fn of(shareable: &Shareable, limits: &ExecutionLimits) -> Self {
+        Self {
+            result: shareable.key.clone(),
+            timeout: limits.timeout(),
+            max_rows: limits.max_rows(),
+            max_bytes: limits.max_result_bytes(),
+        }
+    }
+}
+
 /// The executions in progress that a request may join.
 #[derive(Default)]
 struct Executions(Mutex<HashMap<ExecutionKey, Arc<Running>>>);
 
-/// How a request obtains its result.
-pub(super) enum Joined {
+/// What another request computed, or computes, for one that asks for the same.
+pub(super) enum Shared {
     /// The execution of another ended after the lookup and its result is in the memory of the
     /// cache.
     Stored(Arc<CachedResult>),
     /// It waits for the execution another request began.
     Waiting(Participation, Waiting),
+}
+
+/// How a request that has its turn obtains its result.
+pub(super) enum Joined {
+    /// From another request.
+    Shared(Shared),
     /// It begins an execution.
     First(Participation),
 }
@@ -81,8 +99,21 @@ impl Sharing {
         self.cache.as_ref()
     }
 
-    /// How a request of `shareable` and `limits` obtains its result. The cache is asked and the
-    /// execution is registered in one step, so that no request begins one that just ended.
+    /// What a request of `shareable` and `limits` shares now, before it asks for its turn: an
+    /// execution can be shared since a worker process took it (LIM-3.4, LIM-3.4a).
+    pub(super) fn find(
+        self: &Arc<Self>,
+        shareable: Option<&Shareable>,
+        limits: &ExecutionLimits,
+    ) -> Option<Shared> {
+        let (cache, shareable) = (self.cache.as_ref()?, shareable?);
+        let key = ExecutionKey::of(shareable, limits);
+        self.find_in(&self.executions(), cache, shareable, &key)
+    }
+
+    /// How a request of `shareable` and `limits`, which has its turn, obtains its result. The
+    /// cache is asked and the execution is registered in one step, so that no request begins one
+    /// that just ended.
     pub(super) fn join(
         self: &Arc<Self>,
         shareable: Option<&Shareable>,
@@ -91,26 +122,33 @@ impl Sharing {
         let (Some(cache), Some(shareable)) = (&self.cache, shareable) else {
             return Joined::First(self.alone());
         };
-        let key = ExecutionKey {
-            result: shareable.key.clone(),
-            timeout: limits.timeout(),
-            max_rows: limits.max_rows(),
-            max_bytes: limits.max_result_bytes(),
-        };
+        let key = ExecutionKey::of(shareable, limits);
         let mut executions = self.executions();
-        if let Some(running) = executions.get(&key)
-            && cache.may_share(&shareable.versions, running.began)
-        {
-            let waiting = running.wait(shareable.publication.clone());
-            let participation = Participation::new(self, Some(key), Arc::clone(running));
-            return Joined::Waiting(participation, waiting);
-        }
-        if let Some(stored) = cache.is_on().then(|| cache.held(&shareable.key)).flatten() {
-            return Joined::Stored(stored);
+        if let Some(shared) = self.find_in(&executions, cache, shareable, &key) {
+            return Joined::Shared(shared);
         }
         let running = Arc::new(Running::began_at(cache.mark()));
         executions.insert(key.clone(), Arc::clone(&running));
         Joined::First(Participation::new(self, Some(key), running))
+    }
+
+    /// The execution of `key` among `executions`, or its result in the memory of `cache`.
+    fn find_in(
+        self: &Arc<Self>,
+        executions: &HashMap<ExecutionKey, Arc<Running>>,
+        cache: &Arc<dyn ResultCache>,
+        shareable: &Shareable,
+        key: &ExecutionKey,
+    ) -> Option<Shared> {
+        if let Some(running) = executions.get(key)
+            && cache.may_share(&shareable.versions, running.began)
+        {
+            let waiting = running.wait(shareable.publication.clone());
+            let participation = Participation::new(self, Some(key.clone()), Arc::clone(running));
+            return Some(Shared::Waiting(participation, waiting));
+        }
+        let stored = cache.is_on().then(|| cache.held(&shareable.key)).flatten();
+        stored.map(Shared::Stored)
     }
 
     /// An execution of one request, which no other joins.

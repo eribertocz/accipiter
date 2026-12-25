@@ -20,7 +20,6 @@ use accipiter_core::interfaces::{
 };
 use accipiter_core::{Clock, DataComponents, QueryPath, Regeneration, RequestPath, SystemClock};
 use accipiter_identity::{ComparedIssuers, IdentitySettings};
-use accipiter_limits::Limits;
 use accipiter_ports::{ModelVersions, ObjectStore, TestClock};
 use accipiter_semantic::DurableModelRegistry;
 use accipiter_session::{AdoptionList, Publications};
@@ -33,9 +32,12 @@ use serde_json::Value;
 use super::super::cache::{CacheParts, KeptCache, PurgeReadings, shared_key};
 use super::super::clock::ReplicaClock;
 use super::super::components;
-use super::super::data::{DataInputs, readiness, receipts, second_approver, started_audit};
+use super::super::data::{
+    DataInputs, offered, readiness, receipts, second_approver, started_audit,
+};
 use super::super::discover::DiscoverSources;
 use super::super::installation::{DiscoverInputs, discovered};
+use super::super::limits::limits;
 use super::super::pool::{executors, time_zones};
 use super::super::publication::{Adopter, AdoptionServices, AdoptionSource, Catalog, open_catalog};
 use super::super::secrets::owner_digest_key;
@@ -172,10 +174,10 @@ impl Adoption {
         let owner_key = owner_digest_key(inputs.secrets, inputs.startup, &mut keys).unwrap();
         let cache_key = shared_key(&inputs.cache, inputs.secrets, &mut keys).unwrap();
         let time_zones = time_zones(&inputs, clock).await;
-        let (executor, workers) = executors(&inputs, clock).unwrap();
+        let executors = executors(&inputs, clock).unwrap();
         let audit = Arc::clone(&self.audit);
         let probe = Arc::clone(&audit) as Arc<dyn ReadinessProbe>;
-        let readiness = readiness(probe, durable, workers);
+        let readiness = readiness(probe, durable, executors.ready);
         let sources = SessionSources {
             places: inputs.places,
             secrets: inputs.secrets,
@@ -187,20 +189,20 @@ impl Adoption {
             time_zones,
             clock: Arc::clone(clock),
         };
-        let (lane, startup) = (inputs.limits, inputs.startup);
+        let (settings, startup) = (inputs.limits.clone(), inputs.startup);
         let (audit_reader, regeneration) = self.reading(&inputs, catalog);
         let usage = start_usage(inputs.places, clock, &self.audit);
         let discover = DiscoverSources::of(&inputs, &self.registry, &self.audit, usage.clone());
         let (compiler, discover) = discovered(&inputs, discover);
         let components = DataComponents {
             clock: Arc::clone(clock),
-            limits: Arc::new(Limits::new(lane, Arc::clone(clock))),
+            limits: limits(&settings, clock, Arc::clone(&self.audit) as _).0,
             models: Arc::clone(&self.registry) as Arc<dyn ActiveModels>,
             registry: Arc::clone(&self.registry) as _,
             publication: Arc::clone(&self.publications) as Arc<dyn CurrentPublication>,
             compiler,
             discover,
-            executors: executor.into_iter().map(|executor| executor as _).collect(),
+            executors: offered(&executors.lanes),
             receipts,
             audit,
             audit_reader,

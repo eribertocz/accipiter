@@ -40,6 +40,8 @@ pub enum ServeFailure {
     },
     /// The `accipiter-worker` binary is not next to the main one (OPS-1.1).
     WorkerMissing,
+    /// The memory the replica declares exceeds `limits.total_memory_budget` (LIM-2.6).
+    MemoryBudget,
     /// The worker processes cannot start (EXD-1.3).
     WorkersUnavailable,
     /// The audit log cannot start (AUD-1.1).
@@ -85,6 +87,9 @@ impl ServeFailure {
                 "ACC_OPS_SECRET_INVALID: A secret does not have the form its use requires.\n"
             }
             Self::WorkerMissing => "ACC_INTERNAL: the accipiter-worker binary is missing\n",
+            Self::MemoryBudget => {
+                "ACC_LIM_MEMORY_BUDGET: The declared memory exceeds the budget.\n"
+            }
             Self::WorkersUnavailable => "ACC_INTERNAL: cannot start the worker processes\n",
             Self::AuditUnavailable => {
                 "ACC_AUD_UNAVAILABLE: The audit log is unavailable. Try again later.\n"

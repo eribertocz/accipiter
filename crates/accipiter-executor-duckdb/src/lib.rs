@@ -73,6 +73,7 @@ pub use accipiter_ports::{
 };
 pub use arrow::array::RecordBatch;
 pub use engine::EXPECTED_ENGINE_VERSION;
+pub use extension_directory::ExtensionRoot;
 pub use failure::{EngineMessage, ExecutionError, ExecutorStartFailure, FailureCode, RuntimeCode};
 pub use in_process::InProcessEngine;
 pub use logical_type::{LogicalType, TimestampPrecision};

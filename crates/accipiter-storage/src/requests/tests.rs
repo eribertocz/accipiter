@@ -156,6 +156,17 @@ fn api_6_1_each_status_is_appended_and_the_last_is_read_back() {
 }
 
 #[test]
+fn lim_11_2_a_queued_status_keeps_its_position() {
+    let queued = RequestStatus {
+        state: RequestState::Queued { position: 3 },
+        ..running()
+    };
+    let bytes = format::status_bytes("k2:00", &queued).unwrap();
+    let (_, read) = format::parse_status(&bytes, request_id()).unwrap();
+    assert_eq!(read, queued);
+}
+
+#[test]
 fn api_6_1_another_reader_is_told_apart_and_the_owner_is_not_in_clear() {
     let store = Memory::default();
     let statuses = DurableRequestStatuses::new(&store, key());

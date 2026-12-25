@@ -20,6 +20,9 @@ use super::validation::validate;
 /// The final line of the report of an invalid configuration.
 const INVALID: &str = "ACC_ADM_CONFIG_INVALID";
 
+/// The key a budget that is exceeded is reported on (LIM-2.6).
+const MEMORY_BUDGET: &str = "limits.total_memory_budget";
+
 /// One line of a report: `<file>: <key>: <message> (<rule>)`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Line {
@@ -73,7 +76,7 @@ impl Report {
 /// Read the files in the order given, validate them, then read the file of every secret named by
 /// its path and check its content for its use (ADM-10.5): the report of `accipiter check`.
 pub fn check(paths: &[PathBuf], schema: &Schema) -> Report {
-    let configuration = match load(paths, schema) {
+    let configuration = match load_within_memory(paths, schema) {
         Ok(configuration) => configuration,
         Err(report) => return report,
     };
@@ -99,6 +102,24 @@ fn names(paths: &[PathBuf]) -> Vec<String> {
         .collect()
 }
 
+/// Reads the configuration as [`load`] does, then checks that the memory it declares is within its
+/// budget: `accipiter check` tells what `serve` would stop with (LIM-2.6).
+///
+/// # Errors
+///
+/// As [`load`], and the [`Report`] of a budget that is exceeded.
+pub fn load_within_memory(paths: &[PathBuf], schema: &Schema) -> Result<Configuration, Report> {
+    let (configuration, merged) = load_merged(paths, schema)?;
+    if !configuration.limits.memory.is_exceeded() {
+        return Ok(configuration);
+    }
+    let found = vec![(MEMORY_BUDGET.to_owned(), Problem::MemoryBudget)];
+    Err(Report {
+        files: names(paths),
+        lines: merged.lines(found),
+    })
+}
+
 /// Reads the configuration as [`load_without_secrets`] does, then checks whether a revocation names
 /// the receipt signing key, which is read only when there is one (RCP-4.6b).
 ///
@@ -106,10 +127,15 @@ fn names(paths: &[PathBuf]) -> Vec<String> {
 ///
 /// The [`Report`] of every problem found at the first stage that finds one.
 pub fn load(paths: &[PathBuf], schema: &Schema) -> Result<Configuration, Report> {
+    load_merged(paths, schema).map(|(configuration, _)| configuration)
+}
+
+/// What [`load`] reads, with the merged files, which name the file of each key.
+fn load_merged(paths: &[PathBuf], schema: &Schema) -> Result<(Configuration, Merged), Report> {
     let (configuration, merged) = build_all(paths, schema)?;
     let found = revoked_signing_key(&configuration);
     if found.is_empty() {
-        return Ok(configuration);
+        return Ok((configuration, merged));
     }
     Err(Report {
         files: names(paths),

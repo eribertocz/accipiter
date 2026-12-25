@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use accipiter_ports::{ByteSize, ExecutionLimits, PlanLimits};
 
-/// The limits of a lane. In 0.3.0 the one lane has the general limits, `[limits.defaults]`,
-/// which declare every one of them (LIM-1.1).
+/// The limits of a lane: those it declares, and the general limits, `[limits.defaults]`, for the
+/// rest (LIM-1.1, LIM-2.4a).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LaneLimits {
     /// The time limit of an execution.

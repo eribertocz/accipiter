@@ -11,6 +11,8 @@ use super::*;
 use crate::embedded::{DUCKLAKE, SQLITE};
 use crate::preparation::{EXTENSIONS, LaneResources};
 
+mod wide_integers;
+
 /// The settings that the steps of EXD-3.2 and EXD-3.3 set after opening.
 const STEP_SETTINGS: [&str; 3] = [
     "allowed_directories",

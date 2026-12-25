@@ -167,7 +167,7 @@ impl From<QueryFailure> for ExecutionError {
         match failure {
             QueryFailure::ParameterType => Self::ParameterType,
             QueryFailure::NotAQuery => Self::NotAQuery,
-            QueryFailure::SourceUnavailable => Self::SourceUnavailable,
+            QueryFailure::SourceUnavailable(_) => Self::SourceUnavailable,
             QueryFailure::SourceEngineMismatch => Self::SourceEngineMismatch,
             QueryFailure::VersionExpired => Self::VersionExpired,
             QueryFailure::ResourcesExceeded { .. } => Self::ResourcesExceeded,
@@ -175,6 +175,40 @@ impl From<QueryFailure> for ExecutionError {
             QueryFailure::Runtime(code) => RuntimeCode::of_raised_message(&format!("{code}: "))
                 .map_or_else(|| Self::Engine(EngineMessage(code)), Self::Runtime),
             QueryFailure::Engine(message) => Self::Engine(EngineMessage(message)),
+        }
+    }
+}
+
+/// A failure of a pool, which tells a source that was asked and cannot be read from any other
+/// failure: only the first counts for its circuit breaker (LIM-9.1a, LIM-9.4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SourcedFailure {
+    /// `ACC_EXD_SOURCE_UNAVAILABLE` of a source that was asked, with its name when it is known.
+    Asked(Option<String>),
+    /// Any other failure, that of a source refused before it was asked included.
+    Other(ExecutionError),
+}
+
+impl From<ExecutionError> for SourcedFailure {
+    fn from(error: ExecutionError) -> Self {
+        Self::Other(error)
+    }
+}
+
+impl From<QueryFailure> for SourcedFailure {
+    fn from(failure: QueryFailure) -> Self {
+        match failure {
+            QueryFailure::SourceUnavailable(source) => Self::Asked(source),
+            failure => Self::Other(ExecutionError::from(failure)),
+        }
+    }
+}
+
+impl From<SourcedFailure> for ExecutionError {
+    fn from(failure: SourcedFailure) -> Self {
+        match failure {
+            SourcedFailure::Asked(_) => Self::SourceUnavailable,
+            SourcedFailure::Other(error) => error,
         }
     }
 }

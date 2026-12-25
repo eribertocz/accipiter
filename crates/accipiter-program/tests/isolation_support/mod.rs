@@ -33,11 +33,14 @@ use accipiter_door_api::{
 use accipiter_executor_duckdb::{
     LaneResources, PoolDeclaration, PoolExecutor, Recycling, WorkerPool,
 };
+use accipiter_limits::Limits;
 use accipiter_ports::{
     Administrator, DeclaredFields, DiscoverSettings, IssuerId, ModelRegistry, ModelVersions,
     Subject,
 };
-use accipiter_ports::{ByteSize, CacheMonitor, Clock, PortFuture, SystemClock, SystemRandomness};
+use accipiter_ports::{
+    ByteSize, CacheMonitor, Clock, Executor, PortFuture, SystemClock, SystemRandomness,
+};
 use accipiter_receipt::{ReceiptComponent, ReceiptKey, ReceiptSigner};
 use accipiter_semantic::{DurableModelRegistry, SecondApprover};
 use accipiter_session::{
@@ -210,7 +213,19 @@ fn sessions(
 
 /// The executor of one worker process, prepared at start for the locations of `lake`.
 fn executor(program: PathBuf, root: &Path) -> PoolExecutor {
-    let declaration = PoolDeclaration {
+    let declaration = declaration(program, root);
+    let pool = WorkerPool::start(declaration, &Directories, Arc::new(SystemClock::new())).unwrap();
+    PoolExecutor::new(Arc::new(pool), data_sources(), Arc::new(NoKeys))
+}
+
+/// The data sources of the replica.
+pub fn data_sources() -> BTreeSet<String> {
+    BTreeSet::from([DATA_SOURCE.to_owned()])
+}
+
+/// One worker process, prepared at start for the locations of `lake`.
+pub fn declaration(program: PathBuf, root: &Path) -> PoolDeclaration {
+    PoolDeclaration {
         program,
         workers: NonZeroUsize::MIN,
         resources: LaneResources::new(256 << 20, NonZeroU32::MIN, 64 << 20),
@@ -218,11 +233,18 @@ fn executor(program: PathBuf, root: &Path) -> PoolExecutor {
         source_locations: vec![root.join("lake").to_string_lossy().into_owned()],
         recycling: Recycling::new(NonZeroU64::MAX, Duration::from_secs(3600)),
         cancel_grace: Duration::from_secs(5),
-    };
-    let pool = WorkerPool::start(declaration, &Directories, Arc::new(SystemClock::new())).unwrap();
-    let data_sources = BTreeSet::from([DATA_SOURCE.to_owned()]);
-    PoolExecutor::new(Arc::new(pool), data_sources, Arc::new(NoKeys))
+    }
 }
+
+/// The limits and the executors of a replica.
+pub struct Lanes {
+    pub limits: Limits,
+    pub executors: Vec<Arc<dyn Executor>>,
+}
+
+/// What builds them from the program of the worker processes and the directory of the replica,
+/// once its lake is published.
+type LanesOf<'a> = &'a dyn Fn(PathBuf, &Path) -> Lanes;
 
 /// The first stages, with the real validator, the test issuer and the second issuer.
 fn first_stages() -> RequestPath {
@@ -264,7 +286,7 @@ fn query_path(
     places: &'static Places,
     fixture: &Fixture,
     example: &[u8],
-    program: PathBuf,
+    lanes: impl FnOnce() -> Lanes,
 ) -> QueryPath {
     let data = format!("data/{}/data.sql", fixture.name);
     let data = fs::read_to_string(fixtures().join(data)).unwrap();
@@ -289,17 +311,18 @@ fn query_path(
         usage: SearchSettings::default().usage,
     };
     let (compiler, discover, _) = discover_support::over(sources, searched(fixture));
+    let lanes = lanes();
     QueryPath::new(
         Arc::new(first_stages()),
         DataComponents {
             clock: Arc::new(SystemClock::new()),
-            limits: Arc::new(limits(fixture.requests)),
+            limits: Arc::new(lanes.limits),
             models: Arc::clone(&registry) as _,
             registry,
             publication: publications as Arc<dyn CurrentPublication>,
             compiler,
             discover,
-            executors: vec![Arc::new(executor(program, root))],
+            executors: lanes.executors,
             receipts: Arc::new(ReceiptComponent::new(signer)),
             audit,
             audit_reader: crate::session_pin_support::audit_reader(places),
@@ -411,6 +434,15 @@ fn result_cache(cached: Cached) -> Arc<ReplicaCache> {
     Arc::new(ReplicaCache::with_shared(sizes, settings, parts))
 }
 
+/// The lane `screen` alone, with the requests of `fixture` and one worker process.
+fn one_lane(fixture: &Fixture) -> impl Fn(PathBuf, &Path) -> Lanes {
+    let requests = fixture.requests;
+    move |program, root| Lanes {
+        limits: limits(requests),
+        executors: vec![Arc::new(executor(program, root))],
+    }
+}
+
 impl Replica {
     /// The replica of the test `test`; `None` when an upstream input is absent outside CI.
     pub fn start(test: &str) -> Option<Self> {
@@ -419,27 +451,39 @@ impl Replica {
 
     /// The replica of the test `test` over `fixture`, without a cache.
     pub fn start_with(test: &str, fixture: &Fixture) -> Option<Self> {
-        Self::start_over(test, fixture, Cached::Off)
+        Self::start_over(test, fixture, Cached::Off, &one_lane(fixture))
     }
 
     /// As [`Self::start_with`], with the cache on.
     pub fn start_cached(test: &str, fixture: &Fixture) -> Option<Self> {
-        Self::start_over(test, fixture, Cached::Memory)
+        Self::start_over(test, fixture, Cached::Memory, &one_lane(fixture))
+    }
+
+    /// As [`Self::start_cached`], with the limits and the executors of `lanes`.
+    pub fn start_lanes(test: &str, fixture: &Fixture, lanes: LanesOf<'_>) -> Option<Self> {
+        Self::start_over(test, fixture, Cached::Memory, lanes)
     }
 
     /// As [`Self::start_cached`], with the shared tier in `work`.
     pub fn start_shared(test: &str, fixture: &Fixture, work: &'static WorkPlace) -> Option<Self> {
-        Self::start_over(test, fixture, Cached::Shared(work))
+        Self::start_over(test, fixture, Cached::Shared(work), &one_lane(fixture))
     }
 
-    fn start_over(test: &str, fixture: &Fixture, cached: Cached) -> Option<Self> {
+    fn start_over(
+        test: &str,
+        fixture: &Fixture,
+        cached: Cached,
+        lanes: LanesOf<'_>,
+    ) -> Option<Self> {
         let (Some(example), Some(program)) = (example(), worker_program()) else {
             return None;
         };
         let root = std::env::temp_dir().join(format!("accipiter-{test}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let places = places(&root);
-        let path = query_path(&root, places, fixture, &fs::read(example).unwrap(), program);
+        let example = fs::read(example).unwrap();
+        let lanes = || lanes(program, &root);
+        let path = query_path(&root, places, fixture, &example, lanes);
         let cache = result_cache(cached);
         let address = serve(path.with_cache(Arc::clone(&cache) as _));
         let profiles = PROFILES.iter().map(|name| profile(address, name)).collect();

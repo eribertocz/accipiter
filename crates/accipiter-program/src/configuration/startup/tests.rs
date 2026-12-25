@@ -119,8 +119,6 @@ fn ops_1_1_the_start_up_settings_are_built_from_the_reference_keys() {
     assert_eq!(settings.receipt_key.as_str(), "accipiter_receipt_key");
     assert_eq!(settings.sources, BTreeSet::from(["gold".to_owned()]));
     assert!(settings.require_second_approver);
-    assert_eq!(settings.workers.get(), 4);
-    assert_eq!(settings.worker_threads.get(), 4);
     assert_eq!(settings.storage.s3, Some(endpoint()));
     assert_eq!(
         settings.storage.durable.location,

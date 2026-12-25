@@ -65,6 +65,14 @@ pub enum AuditEvent {
     /// `asked.target` the type of the closed list of ADM-6.3, and
     /// `outcome = {"status": "ok", "alarm": "open"}` or `"closed"`, with no detail.
     Alarm(AlarmEvent),
+    /// The `system` record of a circuit breaker that opens or closes (LIM-9.6): `asked.action =
+    /// "source_circuit_opened"` or `"source_circuit_closed"`, and `asked.target` the source.
+    SourceCircuit {
+        /// The name of the source, as in the configuration.
+        source: String,
+        /// Whether it opened; it closed otherwise.
+        opened: bool,
+    },
     /// The `system` record of an expiry (AUD-9.5, AUD-9.9): `asked.action = "audit_expired"`.
     AuditExpired {
         /// `asked.periods`: the UTC days removed, `YYYY-MM-DD`, ascending.

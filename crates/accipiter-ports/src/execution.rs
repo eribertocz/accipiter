@@ -5,7 +5,7 @@ mod failure;
 
 use arrow::array::RecordBatch;
 
-use crate::{AdoptedPublication, Cancellation, CompiledPlan, ExecutionLimits};
+use crate::{AdoptedPublication, Cancellation, CompiledPlan, ExecutionLimits, Lane};
 
 pub use failure::{EngineDetail, ExecutionFailure};
 
@@ -26,6 +26,13 @@ pub struct Execution<'a> {
 pub trait Executor: Send + Sync {
     /// Whether it runs plans of `dialect` over `data_source` (REC-8.1).
     fn serves(&self, dialect: &str, data_source: &str) -> bool;
+
+    /// Whether it runs the queries of `lane`: the worker processes of a lane are its own
+    /// (LIM-2.5). An executor without lanes runs those of all.
+    fn runs_in(&self, lane: &Lane) -> bool {
+        let _ = lane;
+        true
+    }
 
     /// The dialect of the plans it runs.
     fn dialect(&self) -> &str;

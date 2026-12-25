@@ -88,6 +88,14 @@ impl RequestRate {
         })
     }
 
+    /// Counts the last request admitted of `user` no more: another limit refused it (LIM-3.1).
+    pub fn take_back(&self, user: &LimitedUser) {
+        let mut counted = self.counted.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(instants) = counted.get_mut(user) {
+            instants.pop_back();
+        }
+    }
+
     /// The requests in the window at `now`, locked.
     fn counted_at(&self, now: MonotonicInstant) -> MutexGuard<'_, Counted> {
         let mut counted = self.counted.lock().unwrap_or_else(PoisonError::into_inner);

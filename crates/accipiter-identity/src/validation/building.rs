@@ -152,21 +152,18 @@ fn marked_as_machine(
 /// In an `internal` or `external` issuer, a token of a machine is rejected unless its client is
 /// in `machine_clients`: one whose `sub` equals its `client_id` (RFC 9068, section 2.2), or one
 /// marked by the issuer's `machine_claim` and `machine_claim_prefix`. A token without
-/// `client_id` has no client in `machine_clients`.
+/// `client_id`, whose `client` is `None`, has no client in `machine_clients`.
 fn user_type(
     issuer: &IssuerSettings,
     claims: &Claims,
     subject: &Subject,
+    client: Option<&str>,
 ) -> Result<UserType, IdentityRejection> {
     let marked = marked_as_machine(issuer.machine_marker.as_ref(), claims)?;
-    let client = optional_text(claims, "client_id")?;
-    if client
-        .as_ref()
-        .is_some_and(|client| issuer.machine_clients.contains(client))
-    {
+    if client.is_some_and(|client| issuer.machine_clients.contains(client)) {
         return Ok(UserType::Machine);
     }
-    let machine = marked || client.as_deref() == Some(subject.as_str());
+    let machine = marked || client == Some(subject.as_str());
     if issuer.user_type != UserType::Machine && machine {
         return Err(IdentityRejection::MachineNotAllowed);
     }
@@ -181,12 +178,13 @@ pub(crate) fn identity(
     expires_at: UtcTimestamp,
 ) -> Result<ValidatedIdentity, IdentityRejection> {
     let (scopes, events) = scopes(issuer, claims)?;
-    let user_type = user_type(issuer, claims, &subject)?;
+    let client = optional_text(claims, "client_id")?;
+    let user_type = user_type(issuer, claims, &subject, client.as_deref())?;
     let identity = Identity {
         issuer_id: issuer.id.clone(),
         subject,
         user_type,
-        lane: issuer.lane.clone(),
+        lane: issuer.lane_of(user_type, client.as_deref()),
         scopes,
         roles: roles(issuer, claims)?,
         attributes: attributes(issuer, claims),

@@ -27,6 +27,7 @@ fn issuer(id: &str, scopes: &[&str]) -> ComparedIssuer {
         jwks_uri: None,
         max_scopes: scopes.iter().map(|&scope| scope.to_owned()).collect(),
         machine_clients: BTreeSet::new(),
+        agent_clients: BTreeSet::new(),
         allow_external_machines: false,
         tls_trust_bundle: None,
     }

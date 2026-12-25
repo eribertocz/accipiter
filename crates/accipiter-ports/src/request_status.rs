@@ -38,10 +38,14 @@ pub enum RequestOutcome {
     Cancelled(Box<ErrorDocument>),
 }
 
-/// The stage of a request (API-6.1). In 0.3.0 no request waits in a queue: a request over its
-/// concurrency is refused (LIM-4.3), so none is ever `queued`.
+/// The stage of a request (API-6.1).
 #[derive(Debug, Clone, PartialEq)]
 pub enum RequestState {
+    /// `queued`: it waits for its turn in the queue of its lane (LIM-5).
+    Queued {
+        /// Its approximate position, from 1 (LIM-11.2).
+        position: u64,
+    },
     /// `running`.
     Running,
     /// Ended at `at`, by the injected clock, with `outcome`.
@@ -54,10 +58,11 @@ pub enum RequestState {
 }
 
 impl RequestState {
-    /// The `status` of API-6.1: `running`, `succeeded`, `failed` or `cancelled`.
+    /// The `status` of API-6.1: `queued`, `running`, `succeeded`, `failed` or `cancelled`.
     #[must_use]
     pub const fn name(&self) -> &'static str {
         match self {
+            Self::Queued { .. } => "queued",
             Self::Running => "running",
             Self::Ended { outcome, .. } => match outcome {
                 RequestOutcome::Succeeded => "succeeded",
@@ -75,7 +80,8 @@ impl RequestState {
                 outcome: RequestOutcome::Failed(document) | RequestOutcome::Cancelled(document),
                 ..
             } => Some(document),
-            Self::Running
+            Self::Queued { .. }
+            | Self::Running
             | Self::Ended {
                 outcome: RequestOutcome::Succeeded,
                 ..
@@ -83,11 +89,20 @@ impl RequestState {
         }
     }
 
-    /// When the request ended; `None` while it runs.
+    /// The `queue_position` of API-6.1: that of a request that waits, and `None` otherwise.
+    #[must_use]
+    pub const fn queue_position(&self) -> Option<u64> {
+        match self {
+            Self::Queued { position } => Some(*position),
+            Self::Running | Self::Ended { .. } => None,
+        }
+    }
+
+    /// When the request ended; `None` while it waits or runs.
     #[must_use]
     pub const fn ended_at(&self) -> Option<UtcTimestamp> {
         match self {
-            Self::Running => None,
+            Self::Queued { .. } | Self::Running => None,
             Self::Ended { at, .. } => Some(*at),
         }
     }

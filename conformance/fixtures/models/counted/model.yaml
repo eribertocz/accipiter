@@ -1,0 +1,22 @@
+version: "0.1.1"
+semantic_model:
+  - name: counted
+    description: 'The model of the test that counts the rows of a live table: its one metric reads a constant, and so no column (LIM-9.1a)'
+    custom_extensions:
+      - vendor_name: COMMON
+        data: '{"namespace": "menura", "version": 1, "security_context": {"roles": ["analyst"], "attributes": []}}'
+    datasets:
+      - name: visits
+        source: public.visits
+        primary_key: [visit_id]
+        fields:
+          - name: visit_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'visit_id'}]}
+          - name: one
+            expression: {dialects: [{dialect: ANSI_SQL, expression: '1'}]}
+        custom_extensions:
+          - vendor_name: COMMON
+            data: '{"namespace": "menura", "version": 1, "access": {"mode": "roles", "roles": ["analyst"]}}'
+    metrics:
+      - name: visit_count
+        expression: {dialects: [{dialect: ANSI_SQL, expression: 'COUNT(visits.one)'}]}

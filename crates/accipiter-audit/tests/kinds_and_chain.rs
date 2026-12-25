@@ -74,6 +74,24 @@ fn ops_5_7_an_alarm_that_opens_and_closes_leaves_two_system_records_without_deta
     assert_eq!(records.len(), 3);
 }
 
+// Covers: behavior/limits/circuit-breaker.md#8
+#[test]
+fn lim_9_6_a_circuit_breaker_that_opens_and_closes_leaves_two_system_records() {
+    let (store, log) = new_log();
+    for opened in [true, false] {
+        let source = "gold".to_owned();
+        block_on(log.record(&AuditEvent::SourceCircuit { source, opened })).unwrap();
+    }
+    let records = check_chain(&store, &log);
+    let actions = ["source_circuit_opened", "source_circuit_closed"];
+    for (record, action) in records[1..].iter().zip(actions) {
+        assert_eq!(record["kind"], "system");
+        assert_eq!(record["asked"], json!({"action": action, "target": "gold"}));
+        assert_eq!(record["outcome"], json!({"status": "ok"}));
+    }
+    assert_eq!(records.len(), 3);
+}
+
 #[test]
 fn aud_2_1a_every_request_record_carries_its_purpose() {
     let (store, log) = new_log();

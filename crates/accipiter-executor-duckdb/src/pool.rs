@@ -8,6 +8,8 @@
 //! same locations, which detaches and attaches again; otherwise a free process, replaced by one
 //! prepared for the locations of the publication.
 
+mod deferred;
+mod start;
 mod stop;
 
 use std::collections::BTreeSet;
@@ -17,20 +19,19 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 use accipiter_contracts::telemetry::METRIC_TARGET;
-use accipiter_ports::{Clock, PortFuture, PrivateDirectoryCheck, ReadinessProbe};
+use accipiter_ports::{Clock, Lane, PortFuture, ReadinessProbe};
 use std::time::Duration;
 
 use arrow::array::RecordBatch;
 
-use crate::engine::EXPECTED_ENGINE_VERSION;
-use crate::extension_directory;
-use crate::failure::{ExecutionError, ExecutorStartFailure};
+use crate::failure::{ExecutionError, SourcedFailure};
 use crate::messages::{QueryFailure, StartOrder};
 use crate::meter::Meter;
 use crate::preparation::{LaneResources, Preparation};
-use crate::process::{Grace, RunFailure, StartFailure, WorkerProcess};
+use crate::process::{Grace, RunFailure, WorkerProcess};
 use crate::request::{ExecutionRequest, conformed, prepare};
 use crate::settings::Recycling;
+pub(crate) use deferred::DeferredPool;
 
 /// The alarm type of a lost worker process (EXD-1.5, OPS-5.7).
 const WORKER_LOST_ALARM: &str = "worker_lost";
@@ -75,6 +76,7 @@ struct Taken {
 
 /// The worker processes of one lane.
 pub struct WorkerPool {
+    lane: Lane,
     program: PathBuf,
     expected_engine_version: String,
     recycling: Recycling,
@@ -89,85 +91,13 @@ impl std::fmt::Debug for WorkerPool {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("WorkerPool")
+            .field("lane", &self.lane)
             .field("program", &self.program)
             .finish_non_exhaustive()
     }
 }
 
 impl WorkerPool {
-    /// Creates the private temporary directory of each process with `directories` (EXD-3.5)
-    /// and starts every process; returns once each engine is prepared and of the expected
-    /// version (EXD-2.2).
-    ///
-    /// # Errors
-    ///
-    /// [`ExecutorStartFailure`] when a directory is not private or a process does not start.
-    pub fn start(
-        declaration: PoolDeclaration,
-        directories: &dyn PrivateDirectoryCheck,
-        clock: Arc<dyn Clock>,
-    ) -> Result<Self, ExecutorStartFailure> {
-        Self::start_expecting(declaration, directories, clock, EXPECTED_ENGINE_VERSION)
-    }
-
-    /// [`WorkerPool::start`], expecting the engine version `expected_engine_version`.
-    ///
-    /// # Errors
-    ///
-    /// As [`WorkerPool::start`].
-    pub fn start_expecting(
-        declaration: PoolDeclaration,
-        directories: &dyn PrivateDirectoryCheck,
-        clock: Arc<dyn Clock>,
-        expected_engine_version: &str,
-    ) -> Result<Self, ExecutorStartFailure> {
-        let extension_root =
-            extension_directory::prepare_root(&declaration.temporary_root, directories)?;
-        let mut slots = Vec::with_capacity(declaration.workers.get());
-        for number in 0..declaration.workers.get() {
-            let directory = declaration.temporary_root.join(format!("worker-{number}"));
-            directories
-                .create(&directory)
-                .map_err(|_| ExecutorStartFailure::TemporaryDirectoryNotPrivate)?;
-            slots.push(Slot {
-                preparation: Preparation::new(
-                    declaration.resources,
-                    directory,
-                    extension_root.clone(),
-                    declaration.source_locations.clone(),
-                ),
-                process: None,
-                busy: false,
-                publication: None,
-            });
-        }
-        let pool = Self {
-            program: declaration.program,
-            expected_engine_version: expected_engine_version.to_owned(),
-            recycling: declaration.recycling,
-            cancel_grace: declaration.cancel_grace,
-            clock,
-            slots: Mutex::new(Vec::new()),
-            freed: Condvar::new(),
-            stopping: AtomicBool::new(false),
-        };
-        for slot in &mut slots {
-            let order = StartOrder {
-                expected_engine_version: pool.expected_engine_version.clone(),
-                preparation: slot.preparation.clone(),
-            };
-            match WorkerProcess::start(&pool.program, order, &pool.clock) {
-                Ok(process) => slot.process = Some(process),
-                Err(failure) => {
-                    stop_all(slots);
-                    return Err(ExecutorStartFailure::from(failure));
-                }
-            }
-        }
-        *pool.lock() = slots;
-        Ok(pool)
-    }
-
     fn lock(&self) -> MutexGuard<'_, Vec<Slot>> {
         self.slots.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -190,6 +120,16 @@ impl WorkerPool {
         request: &ExecutionRequest<'_>,
         deliver: &mut dyn FnMut(RecordBatch),
     ) -> Result<(), ExecutionError> {
+        self.execute_sourced(request, deliver)
+            .map_err(ExecutionError::from)
+    }
+
+    /// [`WorkerPool::execute`], whose failure names the source that cannot be read (LIM-9.1a).
+    pub(crate) fn execute_sourced(
+        &self,
+        request: &ExecutionRequest<'_>,
+        deliver: &mut dyn FnMut(RecordBatch),
+    ) -> Result<(), SourcedFailure> {
         let (query, schema) = prepare(request, self.clock.as_ref())?;
         let publication = &request.publication.id;
         let Taken {
@@ -207,7 +147,7 @@ impl WorkerPool {
         // A slot whose replacement did not start gets a new process before its next query.
         let Some(mut process) = process.or_else(|| self.launch(index)) else {
             self.give_back(index, None, None);
-            return Err(ExecutionError::WorkerLost);
+            return Err(ExecutionError::WorkerLost.into());
         };
         let mut meter = Meter::start(self.clock.as_ref(), request.limits, request.cancellation);
         let mut typed = |batch: RecordBatch| conformed(&batch, &schema).map(&mut *deliver);
@@ -219,9 +159,9 @@ impl WorkerPool {
         let kept = self.after(index, process, &outcome);
         self.give_back(index, kept, Some(publication));
         outcome.map_err(|failure| match failure {
-            RunFailure::Lost => ExecutionError::WorkerLost,
-            RunFailure::Query(failure) => ExecutionError::from(failure),
-            RunFailure::Stopped(stop) | RunFailure::Unconfirmed(stop) => stop,
+            RunFailure::Lost => ExecutionError::WorkerLost.into(),
+            RunFailure::Query(failure) => SourcedFailure::from(failure),
+            RunFailure::Stopped(stop) | RunFailure::Unconfirmed(stop) => stop.into(),
         })
     }
 
@@ -381,18 +321,6 @@ fn record_alarm() {
         "type" = WORKER_LOST_ALARM,
         value = 1_u64
     );
-}
-
-impl From<StartFailure> for ExecutorStartFailure {
-    fn from(failure: StartFailure) -> Self {
-        match failure {
-            StartFailure::Refused(crate::messages::StartRefusal::EngineVersion) => {
-                Self::EngineVersion
-            }
-            StartFailure::Refused(crate::messages::StartRefusal::Preparation) => Self::Preparation,
-            StartFailure::Launch => Self::Launch,
-        }
-    }
 }
 
 #[cfg(test)]

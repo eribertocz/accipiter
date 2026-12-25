@@ -27,9 +27,9 @@ use accipiter_core::interfaces::{
     ReadinessProbe, ReceiptIssuer, RequestHistory,
 };
 use accipiter_core::{Clock, DataComponents, SystemRandomness};
-use accipiter_executor_duckdb::{ExecutorSettings, PoolExecutor, WorkerPool};
+use accipiter_executor_duckdb::{ExecutorSettings, PoolExecutor};
 use accipiter_identity::ComparedIssuers;
-use accipiter_limits::{LaneLimits, Limits};
+use accipiter_limits::LimitsSettings;
 use accipiter_receipt::record_revocations;
 use accipiter_semantic::{DurableModelRegistry, SecondApprover};
 use accipiter_session::Publications;
@@ -46,6 +46,7 @@ use super::discover::DiscoverSources;
 use super::installation::{DiscoverInputs, discovered};
 use super::issuers::{ClaimTime, record_issuer_changes};
 use super::keys::ReadKeys;
+use super::limits::{CircuitRecords, limits};
 use super::pool::executors;
 use super::publication::{AdoptionSource, adopted_with_cache};
 use super::secrets::{failure, owner_digest_key, seal_key};
@@ -60,14 +61,16 @@ pub(super) use receipt_key::{ReplicaReceipts, receipts};
 pub type ReplicaSealer = Sealer<&'static Place, ReplicaClock, SystemWait, &'static Place>;
 
 /// The components of the data request path, and what a stop closes after its requests: the
-/// executor over the worker processes, if any, and the sealer of the audit log (ADM-10.3).
+/// executors over the worker processes and the sealer of the audit log (ADM-10.3).
 pub struct DataPath {
     /// The components the core calls.
     pub components: DataComponents,
     /// The result cache.
     pub(super) cache: KeptCache,
-    /// The executor over the worker processes.
-    pub workers: Option<Arc<PoolExecutor>>,
+    /// The executors over the worker processes, one for each lane.
+    pub workers: Vec<Arc<PoolExecutor>>,
+    /// The records of the circuit breakers, which a stop waits for (LIM-9.6).
+    pub circuits: CircuitRecords,
     /// The sealer of the audit log.
     pub sealer: Arc<ReplicaSealer>,
     /// The key of the shared tier of the cache (CCH-4.1).
@@ -84,8 +87,8 @@ pub struct DataInputs<'a> {
     pub clock: ReplicaClock,
     /// The start-up settings of the configuration.
     pub startup: &'a StartupSettings,
-    /// The limits of the one lane.
-    pub limits: LaneLimits,
+    /// The limits of the lanes.
+    pub limits: LimitsSettings,
     /// The settings of the `DuckDB` executor.
     pub executor: ExecutorSettings,
     /// The opened places, kept for as long as the program serves.
@@ -127,28 +130,29 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
     let (cache, catalog) = adopted_with_cache(&mut inputs, &registry, &audit, &clock).await;
     let ((receipts, keys, sealer, owner_key, cache_key), (audit_reader, history)) =
         audit_tasks(&inputs, &audit).await?;
-    let (executor, pool) = executors(&inputs, &clock)?;
+    let executors = executors(&inputs, &clock)?;
     let sources = SessionSources::of(&inputs, keys, catalog, &registry, &clock).await;
     let usage = start_usage(inputs.places, &clock, &audit);
     let discover = DiscoverSources::of(&inputs, &registry, &audit, usage.clone());
     let (compiler, discover) = discovered(&inputs, discover);
+    let (limits, circuits) = limits(&inputs.limits, &clock, Arc::clone(&audit) as _);
     let components = DataComponents {
         regeneration: super::audit::regeneration(&inputs, catalog, &registry, history),
         clock: Arc::clone(&clock),
-        limits: Arc::new(Limits::new(inputs.limits, Arc::clone(&clock))),
+        limits,
         models: Arc::clone(&registry) as Arc<dyn ActiveModels>,
         registry,
         publication: Arc::clone(&inputs.publications) as Arc<dyn CurrentPublication>,
         compiler,
         discover,
-        executors: offered(executor.as_ref()),
+        executors: offered(&executors.lanes),
         receipts: Arc::clone(&receipts) as Arc<dyn ReceiptIssuer>,
         kept_receipts: Arc::new(DurableReceipts::new(durable, owner_key.clone())),
         statuses: Arc::new(DurableRequestStatuses::new(durable, owner_key)),
         sessions: session_service(inputs.sessions, sources).await?,
         business_time_zone: inputs.startup.business_time_zone.clone(),
         audit_retention_days: inputs.startup.audit_retention_days,
-        readiness: readiness(Arc::clone(&audit) as _, durable, pool),
+        readiness: readiness(Arc::clone(&audit) as _, durable, executors.ready),
         audit_reader,
         usage: usage.clone(),
         audit,
@@ -156,7 +160,8 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
     Ok(DataPath {
         components,
         cache,
-        workers: executor,
+        workers: executors.lanes,
+        circuits,
         sealer,
         cache_key,
         usage,
@@ -164,10 +169,10 @@ pub async fn data_components(mut inputs: DataInputs<'_>) -> Result<DataPath, Ser
     })
 }
 
-/// `executor` as the core calls it: one executor, or none.
-fn offered(executor: Option<&Arc<PoolExecutor>>) -> Vec<Arc<dyn Executor>> {
-    let offered = executor.map(|executor| Arc::clone(executor) as _);
-    offered.into_iter().collect()
+/// The executors of `lanes` as the core calls them.
+pub(super) fn offered(lanes: &[Arc<PoolExecutor>]) -> Vec<Arc<dyn Executor>> {
+    let offered = lanes.iter().map(|executor| Arc::clone(executor) as _);
+    offered.collect()
 }
 
 /// The reader of the audit log of `inputs`, with the copy of the seals and the time-stamp
@@ -362,14 +367,14 @@ async fn started_audit_with(
 pub(super) fn readiness(
     audit: Arc<dyn ReadinessProbe>,
     durable: &'static Place,
-    workers: Option<Arc<WorkerPool>>,
+    workers: Option<Arc<dyn ReadinessProbe>>,
 ) -> Vec<Arc<dyn ReadinessProbe>> {
     let mut readiness: Vec<Arc<dyn ReadinessProbe>> = vec![
         audit,
         Arc::new(SigningKeyHeld),
         Arc::new(StoreReadiness::new(durable)),
     ];
-    readiness.extend(workers.map(|pool| pool as Arc<dyn ReadinessProbe>));
+    readiness.extend(workers);
     readiness
 }
 

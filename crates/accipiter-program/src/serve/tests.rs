@@ -323,10 +323,15 @@ fn ops_5_4_the_door_counts_each_request_with_its_outcome() {
     let exported = exported_metrics(&receiver.on(METRICS_PATH)[0].body);
     let names: Vec<&str> = exported.iter().map(|metric| metric.name.as_str()).collect();
     let sealing = "accipiter_sealing_delay_seconds";
-    assert_eq!(names, ["accipiter_requests_total", sealing]);
-    assert_eq!(exported[0].labels.len(), 2);
-    assert_eq!(exported[1].metric_type, "gauge");
-    assert_eq!(exported[1].labels, [Vec::<String>::new()]);
+    let lanes = ["accipiter_lane_occupancy", "accipiter_queue_length"];
+    let expected = [lanes[0], lanes[1], "accipiter_requests_total", sealing];
+    assert_eq!(names, expected);
+    for lane in &exported[..2] {
+        assert_eq!((lane.metric_type, lane.labels.len()), ("gauge", 1));
+    }
+    assert_eq!(exported[2].labels.len(), 2);
+    assert_eq!(exported[3].metric_type, "gauge");
+    assert_eq!(exported[3].labels, [Vec::<String>::new()]);
     let body = &receiver.on(METRICS_PATH)[0].body;
     for value in ["api", "none", "ok", "invalid_request"] {
         assert!(

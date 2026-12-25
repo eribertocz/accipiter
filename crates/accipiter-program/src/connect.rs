@@ -23,7 +23,7 @@ use accipiter_storage::secrets::{SecretError, SecretReader};
 
 use crate::Outcome;
 use crate::configuration::{
-    CatalogDeclaration, Configuration, load, reference_schema, secret_file_problems,
+    CatalogDeclaration, Configuration, load_within_memory, reference_schema, secret_file_problems,
     secret_reference,
 };
 use crate::serve::publication::open_catalog;
@@ -52,7 +52,7 @@ impl Line {
 /// Runs `accipiter check --connect` with the configuration `files`. An invalid configuration
 /// prints its report and checks nothing (ADM-2.11).
 pub fn run(files: &[PathBuf]) -> Outcome {
-    let configuration = match load(files, &reference_schema().schema) {
+    let configuration = match load_within_memory(files, &reference_schema().schema) {
         Ok(configuration) => configuration,
         Err(report) => return Outcome::new(report.text(), 1),
     };

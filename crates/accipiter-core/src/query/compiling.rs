@@ -15,15 +15,18 @@ use super::refusal::Refusal;
 use super::timings::Stage;
 use super::{DataComponents, Received, failures};
 
-/// The executor of the dialect and the data source of the plan.
+/// The executor of the dialect and the data source of the plan, among those of the lane of
+/// `identity` (LIM-2.5).
 pub(super) fn executor_of(
     components: &DataComponents,
     facts: &PlanFacts,
+    identity: &Identity,
     request_id: RequestId,
 ) -> Result<Arc<dyn Executor>, Refusal> {
     components
         .executors
         .iter()
+        .filter(|executor| executor.runs_in(&identity.lane))
         .find(|executor| executor.serves(&facts.dialect, &facts.data_source))
         .cloned()
         .ok_or_else(|| failures::code(ErrorCode::RecNoExecutor, request_id).into())

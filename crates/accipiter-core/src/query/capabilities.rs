@@ -48,6 +48,8 @@ impl QueryPath {
         let installation = &self.components.discover.installation;
         functions.sort_unstable();
         let lane = records::lane(identity).ok_or(ValueError::new("a lane"))?;
+        let limits = installation.limits.get(identity.lane.as_str());
+        let limits = limits.and_then(|limits| limits.as_object().cloned());
         Ok(Capabilities {
             contract: CapabilitiesContract,
             contract_version: Capabilities::written_version(),
@@ -60,7 +62,7 @@ impl QueryPath {
                 .map(|function| function.to_owned().try_into())
                 .collect::<Result<_, _>>()?,
             lane,
-            limits: installation.limits.clone(),
+            limits: limits.unwrap_or_default(),
             result_formats: vec![ResultFormat::Arrow, ResultFormat::Json],
             business_time_zone: self.components.business_time_zone.clone().try_into()?,
             client_time_zone_allowed: installation.client_time_zone_allowed,

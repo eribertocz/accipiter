@@ -3,11 +3,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use accipiter_ports::{PinKind, PublishedTable, UtcTimestamp};
+use accipiter_ports::{PinKind, PublishedTable, TableName, UtcTimestamp};
 
 use super::{
     AttachedCatalog, AttachedDatabase, NamedRelation, PinnedSnapshot, Publication,
-    PublicationSources, SourceKeys, TableName,
+    PublicationSources, SourceKeys,
 };
 use crate::ducklake::pinned_snapshot;
 use crate::failure::ExecutionError;

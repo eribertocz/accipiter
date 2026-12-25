@@ -19,6 +19,21 @@ pub enum LimitRejection {
     /// `ACC_LIM_RESULT_BYTES`: the result bytes of the lane; the execution is cancelled
     /// (LIM-6.2).
     ResultBytes,
+    /// `ACC_LIM_QUEUE_FULL`: the length of the queue of the lane (LIM-5.1).
+    QueueFull {
+        /// The maximum wait in the queue, never above 60 seconds (LIM-5.2).
+        retry_after_seconds: u64,
+    },
+    /// `ACC_LIM_QUEUE_TIMEOUT`: the maximum wait in the queue of the lane (LIM-5.2).
+    QueueTimeout {
+        /// That maximum, never above 60 seconds.
+        retry_after_seconds: u64,
+    },
+    /// `ACC_LIM_SOURCE_CIRCUIT_OPEN`: the circuit breaker of a source of the query (LIM-9.2).
+    SourceCircuitOpen {
+        /// The seconds until its next probe, rounded up and never below 1.
+        retry_after_seconds: u64,
+    },
 }
 
 impl LimitRejection {
@@ -29,15 +44,27 @@ impl LimitRejection {
             Self::Rate { .. } => ErrorCode::LimRate,
             Self::Concurrency => ErrorCode::LimConcurrency,
             Self::ResultBytes => ErrorCode::LimResultBytes,
+            Self::QueueFull { .. } => ErrorCode::LimQueueFull,
+            Self::QueueTimeout { .. } => ErrorCode::LimQueueTimeout,
+            Self::SourceCircuitOpen { .. } => ErrorCode::LimSourceCircuitOpen,
         }
     }
 
-    /// When to retry, in whole seconds (LIM-1.3, ERR-2.4): present for the codes of class
-    /// `rate_limited`, absent for the result bytes, whose class is `result_limit`.
+    /// When to retry, in whole seconds (LIM-1.3, ERR-2.4): present for the codes of the classes
+    /// `rate_limited` and `unavailable`, absent for the result bytes, whose class is `result_limit`.
     #[must_use]
     pub const fn retry_after_seconds(self) -> Option<u64> {
         match self {
             Self::Rate {
+                retry_after_seconds,
+            }
+            | Self::QueueFull {
+                retry_after_seconds,
+            }
+            | Self::QueueTimeout {
+                retry_after_seconds,
+            }
+            | Self::SourceCircuitOpen {
                 retry_after_seconds,
             } => Some(retry_after_seconds),
             Self::Concurrency => Some(CONCURRENCY_RETRY_AFTER_SECONDS),
@@ -73,6 +100,15 @@ mod tests {
             },
             LimitRejection::Concurrency,
             LimitRejection::ResultBytes,
+            LimitRejection::QueueFull {
+                retry_after_seconds: 10,
+            },
+            LimitRejection::QueueTimeout {
+                retry_after_seconds: 10,
+            },
+            LimitRejection::SourceCircuitOpen {
+                retry_after_seconds: 1,
+            },
         ];
         for rejection in all {
             assert_eq!(

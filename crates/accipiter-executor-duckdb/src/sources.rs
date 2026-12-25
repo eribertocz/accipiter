@@ -18,9 +18,9 @@ use crate::engine::literal;
 use crate::engine_error::classify_catalog_error;
 use crate::failure::ExecutionError;
 use crate::messages::QueryFailure;
-use accipiter_ports::{PinKind, PublishedTable};
+use accipiter_ports::{PinKind, PublishedTable, TableName};
 
-use crate::publication::{AttachedCatalog, AttachedDatabase, Publication, TableName};
+use crate::publication::{AttachedCatalog, AttachedDatabase, Publication};
 
 /// Where a `DuckDB` database file has its magic bytes.
 const MAGIC_OFFSET: usize = 8;
@@ -42,7 +42,7 @@ pub fn attach_file(
     check_engine(&database.location, MetadataFormat::DuckDb)?;
     connection
         .execute_batch(&file_statement(database))
-        .map_err(|_| QueryFailure::SourceUnavailable)
+        .map_err(|_| QueryFailure::SourceUnavailable(None))
 }
 
 /// Attaches `catalog` read-only under `name`, at its pinned snapshot (EXD-4.4, EXD-4.5).
@@ -58,7 +58,8 @@ pub fn attach_catalog(
     catalog: &AttachedCatalog,
     name: &str,
 ) -> Result<(), QueryFailure> {
-    let (file, format) = metadata_file(&catalog.location).ok_or(QueryFailure::SourceUnavailable)?;
+    let (file, format) =
+        metadata_file(&catalog.location).ok_or(QueryFailure::SourceUnavailable(None))?;
     check_engine(file, format)?;
     connection
         .execute_batch(&catalog_statement(catalog, name))
@@ -139,10 +140,10 @@ fn check_engine(location: &str, format: MetadataFormat) -> Result<(), QueryFailu
     };
     let read = header
         .get_mut(..length)
-        .ok_or(QueryFailure::SourceUnavailable)?;
+        .ok_or(QueryFailure::SourceUnavailable(None))?;
     File::open(location)
         .and_then(|mut file| file.read_exact(read))
-        .map_err(|_| QueryFailure::SourceUnavailable)?;
+        .map_err(|_| QueryFailure::SourceUnavailable(None))?;
     let matches = match format {
         MetadataFormat::DuckDb => header.get(MAGIC_OFFSET..length) == Some(MAGIC.as_slice()),
         MetadataFormat::Sqlite => &header == SQLITE_HEADER,

@@ -18,6 +18,7 @@ use tokio::time::timeout;
 
 use super::ServeFailure;
 use super::data::ReplicaSealer;
+use super::limits::CircuitRecords;
 use super::usage::ReplicaUsage;
 
 /// The time the requests in progress have to be answered (ADM-10.3).
@@ -102,8 +103,10 @@ pub struct Serving {
     pub door: Option<ApiDoor>,
     /// The data request path, whose requests in progress record their end.
     pub path: Arc<QueryPath>,
-    /// The executor over the worker processes, if any.
-    pub workers: Option<Arc<PoolExecutor>>,
+    /// The executors over the worker processes, one for each lane.
+    pub workers: Vec<Arc<PoolExecutor>>,
+    /// The records of the circuit breakers, written before the audit log closes (LIM-9.6).
+    pub circuits: CircuitRecords,
     /// The sealer of the audit log.
     pub sealer: Arc<ReplicaSealer>,
     /// The usage of the metrics and fields (DIS-4.4a).
@@ -118,6 +121,7 @@ impl Serving {
             door,
             path,
             workers,
+            circuits,
             sealer,
             usage,
         } = self;
@@ -127,11 +131,20 @@ impl Serving {
         }
         let closed = async {
             let _ = timeout(CANCELLED, path.deliveries_ended()).await;
-            if let Some(workers) = workers {
-                let stopped = tokio::task::spawn_blocking(move || workers.stop());
+            if !workers.is_empty() {
+                // Every lane at the same time, within the same limit.
+                let stop =
+                    |lane: Arc<PoolExecutor>| tokio::task::spawn_blocking(move || lane.stop());
+                let stopping: Vec<_> = workers.into_iter().map(stop).collect();
+                let stopped = async {
+                    for lane in stopping {
+                        let _ = lane.await;
+                    }
+                };
                 let _ = timeout(WORKERS, stopped).await;
                 let _ = timeout(ENDED, path.deliveries_ended()).await;
             }
+            circuits.stop().await;
             // At the same time as the last seal, which it never delays.
             let counted = tokio::spawn(async move { usage.stop().await });
             let _ = sealer.shutdown().await;

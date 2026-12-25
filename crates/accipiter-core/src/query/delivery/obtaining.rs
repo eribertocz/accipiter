@@ -4,13 +4,15 @@
 use std::sync::Arc;
 
 use accipiter_contracts::codes::{ErrorCode, ExecutionCode};
-use accipiter_ports::{CachedResult, ExecutionFailure, ResultFacts, ResultFingerprinter};
+use accipiter_ports::{
+    CachedResult, ExecutionFailure, ExecutionTurn, ResultFacts, ResultFingerprinter,
+};
 
 use super::super::admission::Admitted;
 use super::super::progress::Progress;
 use super::super::sharing::{
     self, Computed, Failure, Joined, LookedUp, Order, Participation, Passed, PassedBatch,
-    Shareable, Turn, Waited, Waiting,
+    Shareable, Shared, Turn, Waited, Waiting,
 };
 use super::super::timings::Stage;
 use super::Run;
@@ -46,6 +48,14 @@ impl From<Failure> for Stopped {
     }
 }
 
+/// What a request obtained from another.
+enum FromAnother {
+    /// The complete result.
+    Obtained(Obtained),
+    /// Nothing: it goes on by itself (REC-9.1b).
+    Alone(Turn),
+}
+
 /// One request obtaining its result.
 pub(super) struct Obtaining<'a, 'b> {
     pub(super) run: &'a Run<'a>,
@@ -55,8 +65,8 @@ pub(super) struct Obtaining<'a, 'b> {
 }
 
 impl Obtaining<'_, '_> {
-    /// Looks the result up, waits for the execution that computes it, or executes it, and passes
-    /// it to the client.
+    /// Looks the result up, waits for the execution that computes it, or executes it in its turn,
+    /// and passes it to the client.
     ///
     /// # Errors
     ///
@@ -71,32 +81,73 @@ impl Obtaining<'_, '_> {
         if let Some(stored) = stored {
             return self.stored(&stored).await;
         }
-        let (participation, waiting) = match run.sharing.join(shareable.as_ref(), &started.limits) {
-            Joined::Stored(stored) => return self.stored(&stored).await,
-            Joined::Waiting(participation, waiting) => (participation, Some(waiting)),
-            Joined::First(participation) => (participation, None),
+        if let Some(shared) = run.sharing.find(shareable.as_ref(), &started.limits) {
+            return match self.shared(shared).await? {
+                FromAnother::Obtained(obtained) => Ok(obtained),
+                FromAnother::Alone(alone) => self.alone(fingerprinter, alone).await,
+            };
+        }
+        let granted = self.turn(None).await?;
+        // A request that waited looks again: another may have computed the same meanwhile, and
+        // then its turn goes to the next one (LIM-3.4a).
+        if granted.waited
+            && let Some(stored) = sharing::look_up(run.components, run.sharing, started)
+                .await
+                .stored
+        {
+            drop(granted);
+            return self.stored(&stored).await;
+        }
+        match run.sharing.join(shareable.as_ref(), &started.limits) {
+            Joined::First(participation) => {
+                let order = self.order(fingerprinter, shareable, granted.turn);
+                self.execute(participation, order).await
+            }
+            Joined::Shared(shared) => {
+                drop(granted);
+                match self.shared(shared).await? {
+                    FromAnother::Obtained(obtained) => Ok(obtained),
+                    FromAnother::Alone(alone) => self.alone(fingerprinter, alone).await,
+                }
+            }
+        }
+    }
+
+    /// Obtains what another request computed or computes.
+    async fn shared(&mut self, shared: Shared) -> Result<FromAnother, Stopped> {
+        let (participation, waiting) = match shared {
+            Shared::Stored(stored) => {
+                return Ok(FromAnother::Obtained(self.stored(&stored).await?));
+            }
+            Shared::Waiting(participation, waiting) => (participation, waiting),
         };
-        let stage = timed(run.components, started, Stage::Execute);
-        let Some(waiting) = waiting else {
-            let order = self.order(fingerprinter, shareable, None);
-            return self.execute(participation, order).await;
-        };
+        let stage = timed(self.run.components, self.started, Stage::Execute);
+        self.progress.running().await;
         match self.wait(participation, waiting).await? {
             Waited::Complete(result) => {
                 drop(stage);
                 self.pass_whole(&result).await?;
-                Ok(Obtained {
+                Ok(FromAnother::Obtained(Obtained {
                     facts: result.facts.clone(),
                     cache: false,
                     shared: true,
-                })
+                }))
             }
             Waited::Failed(failure) => Err(failure.into()),
-            Waited::Alone(turn) => {
-                let order = self.order(fingerprinter, None, Some(turn));
-                self.execute(run.sharing.alone(), order).await
-            }
+            Waited::Alone(alone) => Ok(FromAnother::Alone(alone)),
         }
+    }
+
+    /// Executes a request whose result cannot be shared, with a normal turn that it asks for in
+    /// the order in which those that waited came: `alone` (REC-9.1b).
+    async fn alone(
+        &mut self,
+        fingerprinter: Box<dyn ResultFingerprinter>,
+        alone: Turn,
+    ) -> Result<Obtained, Stopped> {
+        let granted = self.turn(Some(alone)).await?;
+        let order = self.order(fingerprinter, None, granted.turn);
+        self.execute(self.run.sharing.alone(), order).await
     }
 
     /// Passes `result`, of the cache (REC-7.3).
@@ -158,7 +209,9 @@ impl Obtaining<'_, '_> {
         participation: Participation,
         order: Order,
     ) -> Result<Obtained, Stopped> {
+        let _stage = timed(self.run.components, self.started, Stage::Execute);
         let computed = sharing::begin(self.run.sharing, &participation, order);
+        self.progress.running().await;
         match self.pass(computed).await {
             Ok(facts) => {
                 drop(participation);
@@ -214,7 +267,7 @@ impl Obtaining<'_, '_> {
         &self,
         fingerprinter: Box<dyn ResultFingerprinter>,
         shareable: Option<Shareable>,
-        turn: Option<Turn>,
+        turn: ExecutionTurn,
     ) -> Order {
         let started = self.started;
         Order {

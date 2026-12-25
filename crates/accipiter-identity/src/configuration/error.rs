@@ -24,6 +24,9 @@ pub enum ConfigurationProblem {
     ClockToleranceTooLarge,
     /// `machine_clients` in an external issuer without `allow_external_machines` (IDN-8.3).
     MachineClientsNotAllowed,
+    /// `agent_clients` in an external issuer, whose requests have a lane of their own
+    /// (LIM-2.2a).
+    AgentClientsNotAllowed,
     /// A function this version does not provide yet.
     NotAvailableInThisVersion,
     /// An issuer address without HTTPS that the installation does not permit (IDN-2.4).
@@ -55,6 +58,7 @@ impl ConfigurationProblem {
             Self::ForbiddenAlgorithm | Self::UnknownAlgorithm => "algorithm not allowed",
             Self::ClockToleranceTooLarge => "clock tolerance above 300 seconds",
             Self::MachineClientsNotAllowed => "machine clients not allowed for an external issuer",
+            Self::AgentClientsNotAllowed => "value not allowed",
             Self::NotAvailableInThisVersion => "not yet available",
             Self::HttpsRequired | Self::IntrospectionHttpsRequired => "HTTPS required",
             Self::SecretReferenceRequired => "secret reference required",
@@ -74,6 +78,7 @@ impl ConfigurationProblem {
             Self::ForbiddenAlgorithm | Self::UnknownAlgorithm => "IDN-3.4",
             Self::ClockToleranceTooLarge => "IDN-3.8",
             Self::MachineClientsNotAllowed => "IDN-8.3",
+            Self::AgentClientsNotAllowed => "ADM-2.3",
             Self::NotAvailableInThisVersion => "ADM-2.12",
             Self::HttpsRequired => "IDN-2.4",
             Self::IntrospectionHttpsRequired => "IDN-9.5",

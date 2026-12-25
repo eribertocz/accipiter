@@ -5,7 +5,7 @@
 mod common;
 
 use accipiter_identity::{Algorithm, ConfigurationProblem, Environment, IdentitySettings, KeySet};
-use accipiter_ports::{Scope, UserType};
+use accipiter_ports::{Lane, Scope, UserType};
 use common::*;
 
 fn problem(text: &str) -> (String, ConfigurationProblem) {
@@ -398,4 +398,39 @@ fn idn_2_7_configuration_problems_carry_the_messages_of_the_report() {
         error.to_string(),
         "identity.issuers[1].id: issuer identifier declared twice"
     );
+}
+
+// Covers: behavior/limits/lanes-and-fairness.md#20
+#[test]
+fn lim_2_2a_agent_clients_in_an_external_issuer_are_not_allowed() {
+    let refused = with_partner_line("agent_clients = [\"partner-assistant\"]");
+    let (key, found) = problem(&refused);
+    assert_eq!(key, "identity.issuers[1].agent_clients");
+    assert_eq!(found, ConfigurationProblem::AgentClientsNotAllowed);
+    assert_eq!(found.message(), "value not allowed");
+    assert_eq!(found.rule(), "ADM-2.3");
+}
+
+#[test]
+fn lim_2_5a_an_issuer_uses_the_lanes_its_requests_can_go_to() {
+    let lanes = ["screen", "external", "agents"];
+    let used = |text: &str| -> Vec<Vec<&str>> {
+        let settings = settings_of(text);
+        let uses = |issuer: &accipiter_identity::IssuerSettings| {
+            let own = |lane: &&str| issuer.uses_lane(&Lane::new((*lane).to_owned()));
+            lanes.into_iter().filter(own).collect()
+        };
+        settings.issuers().iter().map(uses).collect()
+    };
+    let machines = "machine_clients = [\"weekly-report\"]";
+    assert_eq!(
+        used(CONFIGURATION),
+        [vec!["screen", "agents"], vec!["external"]]
+    );
+    let assistants = CONFIGURATION.replace(machines, "agent_clients = [\"assistant\"]");
+    assert_eq!(used(&assistants)[0], ["screen", "agents"]);
+    let people = CONFIGURATION.replace(machines, "agent_clients = []");
+    assert_eq!(used(&people)[0], ["screen"]);
+    let machine = people.replace("user_type = \"internal\"", "user_type = \"machine\"");
+    assert_eq!(used(&machine)[0], ["agents"]);
 }

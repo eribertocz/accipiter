@@ -149,3 +149,65 @@ fn adm_10_14_the_place_of_mergus_is_given_in_place_of_its_catalog() {
     let line = "accipiter.toml: mergus.catalog_url: required (ADM-2.9)\n";
     assert!(report.contains(line), "{report}");
 }
+
+// Covers: behavior/limits/lanes-and-fairness.md#6
+#[test]
+fn lim_2_6_a_replica_whose_memory_exceeds_its_budget_does_not_start() {
+    let mut installation = Installation::minimal("memory-budget");
+    let budget = "[limits]\ntotal_memory_budget = \"1GB\"\n";
+    installation.configuration.push_str(budget);
+    installation.configure();
+    let refused = "ACC_LIM_MEMORY_BUDGET: The declared memory exceeds the budget.\n";
+    let report = check(&installation);
+    assert!(report.contains("limits.total_memory_budget"), "{report}");
+    assert!(report.contains("ACC_LIM_MEMORY_BUDGET"), "{report}");
+    let started = installation.run(&["serve", "--config", "accipiter.toml"]);
+    assert_eq!(started.status, 1, "{}", started.stderr);
+    let told = messages_of(&started.stdout);
+    assert!(told.ends_with(refused), "{told}");
+    assert!(!told.contains("started"), "{told}");
+
+    installation.change("\"1GB\"", "\"64GB\"");
+    assert_eq!(check(&installation), "ok\n");
+    let ended = ready_then_stopped(&installation);
+    assert!(!ended.stderr.contains("memory"), "{}", ended.stderr);
+    installation.change(&budget.replace("1GB", "64GB"), "");
+    let ended = ready_then_stopped(&installation);
+    // What the defaults declare: the processes of `screen` and the reserve of the main process.
+    let sum = "memory of the worker processes, the main process and the cache: ";
+    let told = messages_of(&ended.stderr);
+    let told = told.lines().find_map(|line| line.strip_prefix(sum));
+    let bytes = told.and_then(|told| told.strip_suffix(" bytes"));
+    let bytes: u64 = bytes
+        .unwrap_or_else(|| panic!("{}", ended.stderr))
+        .parse()
+        .unwrap();
+    assert_eq!(bytes, 3 << 30);
+}
+
+// Covers: behavior/limits/lanes-and-fairness.md#20
+// Covers: behavior/limits/lanes-and-fairness.md#23
+#[test]
+fn lim_2_2b_and_2_4b_check_names_the_lanes_that_are_not_available() {
+    let mut installation = Installation::minimal("lanes-not-available");
+    let roles = "roles_claim = \"roles\"\n";
+    let warm = format!("{roles}lane = \"warm\"\n");
+    installation.change(roles, &warm);
+    let report = check(&installation);
+    assert!(report.contains("lane: value not allowed"), "{report}");
+    installation.change(&warm, roles);
+    let warm = "[limits.lanes.warm]\nworkers = 1\n";
+    installation.configuration.push_str(warm);
+    installation.configure();
+    let report = check(&installation);
+    assert!(
+        report.contains("limits.lanes.warm: not yet available"),
+        "{report}"
+    );
+    installation.change("[limits.lanes.warm]", "[limits.lanes.emergency]");
+    let report = check(&installation);
+    assert!(
+        report.contains("limits.lanes.emergency: unknown key"),
+        "{report}"
+    );
+}

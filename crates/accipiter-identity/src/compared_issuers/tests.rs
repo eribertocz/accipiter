@@ -10,6 +10,7 @@ fn issuer(id: &str, scopes: &[&str]) -> ComparedIssuer {
         jwks_uri: None,
         max_scopes: scopes.iter().map(|&scope| scope.to_owned()).collect(),
         machine_clients: BTreeSet::new(),
+        agent_clients: BTreeSet::new(),
         allow_external_machines: false,
         tls_trust_bundle: None,
     }
@@ -110,4 +111,20 @@ fn aud_3_6_the_trust_bundle_is_compared_by_its_hash_only() {
     assert!(!text.contains("BEGIN CERTIFICATE"));
     std::fs::remove_file(&bundle).unwrap();
     assert_eq!(ComparedIssuers::of(&settings), Err(TrustBundleUnreadable));
+}
+
+#[test]
+fn aud_3_6_agent_clients_is_compared_and_its_absence_reads_as_before() {
+    let before = ComparedIssuers::from_issuers(vec![issuer("corp", &[])]);
+    let written = serde_json::to_string(&before).unwrap();
+    assert!(!written.contains("agent_clients"));
+    assert_eq!(
+        serde_json::from_str::<ComparedIssuers>(&written).unwrap(),
+        before
+    );
+    let mut with_assistant = issuer("corp", &[]);
+    with_assistant.agent_clients = BTreeSet::from(["company-assistant".to_owned()]);
+    let after = ComparedIssuers::from_issuers(vec![with_assistant]);
+    assert_eq!(after.changes(&before)[0].fields, ["agent_clients"]);
+    assert_ne!(after.hash(), before.hash());
 }

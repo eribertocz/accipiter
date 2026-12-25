@@ -26,6 +26,7 @@ mod forward;
 pub mod installation;
 mod issuers;
 pub mod keys;
+mod limits;
 mod pool;
 pub mod publication;
 mod readings;
@@ -86,6 +87,10 @@ const fn transport_warning(transport: InstallationTransport) -> Option<&'static 
 /// (ADM-10.12).
 const DEFAULT_CHOICES: &str = "default values: ";
 
+/// The start of the line that tells the memory of the replica when no budget compares it
+/// (LIM-2.6).
+const DECLARED_MEMORY: &str = "memory of the worker processes, the main process and the cache: ";
+
 /// Runs `accipiter serve` with the configuration `files` until a stop signal (ADM-10.3).
 ///
 /// Everything it writes is JSON lines (ADM-10.4): `started`, `stopping` and `stopped` on standard
@@ -115,6 +120,9 @@ fn serve_files(files: &[PathBuf], log: &ProcessLog, clock: &Arc<dyn Clock>) -> R
     if !configuration.default_choices.is_empty() {
         let choices = configuration.default_choices.join(", ");
         log.life(&format!("{DEFAULT_CHOICES}{choices}"));
+    }
+    if configuration.limits.memory.is_exceeded() {
+        return Err(ServeFailure::MemoryBudget.line());
     }
     let telemetry = telemetry(configuration.telemetry.as_ref()).map_err(ServeFailure::line)?;
     let served = tracing::dispatcher::with_default(telemetry.dispatch(), || {
@@ -163,6 +171,7 @@ fn serve_until_signal(
     let dispatch = tracing::dispatcher::get_default(Clone::clone);
     let runtime = runtime(&dispatch)?;
     let signaled_at = Cell::new(clock.now_monotonic());
+    let memory = configuration.limits.memory;
     let served = runtime.block_on(async {
         let mut signals = StopSignals::listen()?;
         let stopping = async {
@@ -171,7 +180,14 @@ fn serve_until_signal(
             log.life(STOPPING);
         };
         let starting = Box::pin(start_adopting(configuration, worker));
-        let served = stop::run_replica(starting, stopping, || log.life(STARTED)).await;
+        let started = || {
+            if memory.budget_bytes.is_none() {
+                let line = format!("{DECLARED_MEMORY}{} bytes", memory.declared_bytes);
+                log.error_stream(LineLevel::Info, &line);
+            }
+            log.life(STARTED);
+        };
+        let served = stop::run_replica(starting, stopping, started).await;
         // The signals are listened for until here, so that a second one changes nothing.
         drop(signals);
         served

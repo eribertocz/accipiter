@@ -34,7 +34,7 @@ pub struct ExecutionRequest<'a> {
 ///
 /// # Errors
 ///
-/// The errors of [`sources_for`], then [`ExecutionError::VersionMismatch`] when the version
+/// The errors of [`sources_for`]; then [`ExecutionError::VersionMismatch`] when the version
 /// guarantee does not hold (EXD-4.6), and [`ExecutionError::ResultSchemaMismatch`] for a result
 /// column with no Arrow type.
 pub fn prepare(

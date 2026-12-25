@@ -54,7 +54,13 @@ impl TestDiscover {
             installation: Installation {
                 doors: vec![Door::Api],
                 menura_version: "1.6.2".to_owned(),
-                limits: json!({"max_rows": 1_000}).as_object().unwrap().clone(),
+                limits: json!({
+                    "screen": {"max_rows": 1_000},
+                    "external": {"max_rows": 500},
+                })
+                .as_object()
+                .unwrap()
+                .clone(),
                 client_time_zone_allowed: true,
                 max_session_seconds: NonZeroU64::new(3_600).unwrap(),
             },

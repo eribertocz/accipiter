@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::num::NonZeroU64;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -18,10 +18,12 @@ use accipiter_core::{
 use accipiter_executor_duckdb::{
     DirectoryNotPrivate, PrivateDirectoryCheck, SecretText, SourceKeys,
 };
-use accipiter_limits::{LaneLimits, Limits};
+use accipiter_limits::{
+    CircuitSettings, LaneLimits, LaneSettings, Limits, LimitsSettings, declared_memory,
+};
 use accipiter_ports::{
-    ByteSize, CatalogDocuments, Clock, Identity, IdentityRejection, IssuerId, Lane,
-    ModelCompatibility, PortFuture, Scope, Subject, SystemClock, TimeZoneNames,
+    ByteSize, CatalogDocuments, CircuitChange, Clock, Identity, IdentityRejection, IssuerId, Lane,
+    LimitsMonitor, ModelCompatibility, PortFuture, Scope, Subject, SystemClock, TimeZoneNames,
     TimeZonesUnavailable, UserType, UtcTimestamp,
 };
 use accipiter_storage::places::{
@@ -186,7 +188,43 @@ pub fn limits((requests_per_minute, concurrent_requests): (u64, u64)) -> Limits 
         worker_memory: ByteSize::new(256 << 20),
         worker_temp: ByteSize::new(64 << 20),
     };
-    Limits::new(lane, Arc::new(SystemClock::new()))
+    one_lane(lane)
+}
+
+/// Nobody is told what happens in the lanes.
+struct Unwatched;
+
+impl LimitsMonitor for Unwatched {
+    fn occupancy(&self, _lane: &Lane, _busy: u64, _queued: u64) {}
+    fn waited(&self, _lane: &Lane, _wait: Duration) {}
+    fn circuit(&self, _change: &CircuitChange) {}
+    fn declared(&self, _source: &str) {}
+}
+
+/// The limits component of the one lane `screen`, with one worker process and the limits
+/// `general`.
+fn one_lane(general: LaneLimits) -> Limits {
+    let screen = LaneSettings {
+        limits: general,
+        workers: NonZeroU64::MIN,
+        worker_threads: NonZeroU32::MIN,
+        queue_length: NonZeroU64::new(60).unwrap(),
+        queue_wait: Duration::from_secs(10),
+        daily_quota_seconds: None,
+    };
+    let lanes = vec![(Lane::new("screen".to_owned()), screen)];
+    let settings = LimitsSettings {
+        defaults: general,
+        memory: declared_memory(&lanes, 0, 0, None),
+        lanes,
+        overrides: Vec::new(),
+        sources: BTreeMap::new(),
+        circuit: CircuitSettings {
+            failures_to_open: NonZeroU64::new(5).unwrap(),
+            probe_interval: Duration::from_secs(10),
+        },
+    };
+    Limits::new(&settings, Arc::new(SystemClock::new()), Arc::new(Unwatched))
 }
 
 /// The sum of the one column of the result, whatever integer width the engine gives it.

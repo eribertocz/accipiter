@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use accipiter_contracts::Timestamp;
 
+use super::table_name::TableName;
 use crate::cache::DataVersion;
 use crate::clock::UtcTimestamp;
 
@@ -215,6 +216,17 @@ impl PublishedTable {
             .chain(versions.into_iter().flatten())
             .map(str::to_owned)
             .collect()
+    }
+
+    /// The data source the relation `relation` of a plan is read from: the first part of a name of
+    /// three parts, without its quotes, or `data_source`, that of the plan, for any other
+    /// (EXD-4.1, EXD-4.11). It is
+    /// the name of its limits and of its circuit breaker (LIM-9.1a).
+    #[must_use]
+    pub fn data_source_of(relation: &str, data_source: &str) -> String {
+        TableName::read(relation)
+            .and_then(|name| name.database)
+            .unwrap_or_else(|| data_source.to_owned())
     }
 
     /// Its version: its `data_token` when it has one and `live = false`, and none for a live
@@ -434,6 +446,18 @@ mod tests {
         };
         let physical = BTreeSet::from(["gold.sales__4f6c20f8".to_owned()]);
         assert_eq!(manifest.tables_read(&physical).count(), 0);
+    }
+
+    #[test]
+    fn lim_9_1a_a_relation_is_read_from_its_first_part_or_from_the_source_of_the_plan() {
+        let read = |relation| PublishedTable::data_source_of(relation, "warehouse");
+        assert_eq!(read("gold.sales.orders"), "gold");
+        assert_eq!(read("sales.orders"), "warehouse");
+        // A dot inside quotes separates nothing, and the quotes are not part of the name.
+        assert_eq!(read(r#""gold"."sales"."orders""#), "gold");
+        assert_eq!(read(r#""my.lake".sales.orders"#), "my.lake");
+        assert_eq!(read(r#""a.b"."c""#), "warehouse");
+        assert_eq!(read(r#""a""b".sales.orders"#), r#"a"b"#);
     }
 
     #[test]

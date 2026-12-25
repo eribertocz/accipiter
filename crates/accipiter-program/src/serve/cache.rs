@@ -1,5 +1,6 @@
 //! The result cache of the replica, as `[cache]` declares it (CCH-1.7, CCH-11.1).
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -169,14 +170,16 @@ impl CacheParts {
         work: &'static WorkPlace,
         key: Option<CacheKey>,
     ) -> Self {
+        // The lanes run the same engine, whose version counts once.
         let engines = components.executors.iter();
+        let versions: BTreeSet<String> = engines
+            .map(|engine| engine.engine_version().to_owned())
+            .collect();
         Self {
             key,
             work,
             clock: Arc::clone(&components.clock),
-            engine_versions: engines
-                .map(|engine| engine.engine_version().to_owned())
-                .collect(),
+            engine_versions: versions.into_iter().collect(),
             audit: Arc::clone(&components.audit),
         }
     }

@@ -123,8 +123,9 @@ pub enum QueryFailure {
     ParameterType,
     /// The SQL is not a single read query (EXD-5.7).
     NotAQuery,
-    /// A source cannot be read (EXD-6.7, EXD-4.13).
-    SourceUnavailable,
+    /// A source cannot be read (EXD-6.7, EXD-4.13): the one of this database name, when it is
+    /// known (LIM-9.1a).
+    SourceUnavailable(Option<String>),
     /// A source is not of the type the manifest declares (EXD-4.10).
     SourceEngineMismatch,
     /// The store answered that the pinned catalog version, or one of its files, does not
@@ -143,6 +144,17 @@ pub enum QueryFailure {
     /// Any other error of the engine, with its original message, which goes only to the
     /// restricted technical log (EXD-6.5, EXD-6.6).
     Engine(String),
+}
+
+impl QueryFailure {
+    /// The failure, naming `database` as the source that cannot be read, if that is the reason.
+    #[must_use]
+    pub fn of_source(self, database: Option<&str>) -> Self {
+        match self {
+            Self::SourceUnavailable(None) => Self::SourceUnavailable(database.map(str::to_owned)),
+            other => other,
+        }
+    }
 }
 
 #[cfg(test)]
