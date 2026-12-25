@@ -7,6 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use accipiter_contracts::RequestId;
 use accipiter_ports::{ObjectStore, StoreError, UtcTimestamp};
 
 use super::check::ChainWork;
@@ -17,10 +18,14 @@ use crate::verify::{Kept, StoredSeal};
 /// How far apart the clocks of two replicas may be, in nanoseconds: one hour. The seals are read
 /// from this long before the first record, because another replica may have written them.
 const CLOCK_MARGIN: i128 = 3_600_000_000_000;
+/// How many nanoseconds a millisecond has.
+const NANOSECONDS_PER_MILLISECOND: i128 = 1_000_000;
 
 /// A chain that waits for the seal of its last record to delete.
 struct Waiting<'a> {
     checked: &'a Kept<'a>,
+    /// The instant before which no record of `checked` was written.
+    since: Option<UtcTimestamp>,
     last_seq: u64,
 }
 
@@ -41,10 +46,15 @@ pub(super) async fn broken<'a, S: ObjectStore>(
         .filter_map(|work| {
             let checked = &work.checked;
             let last_seq = checked.last_seq()?;
-            Some((checked.chain_id, Waiting { checked, last_seq }))
+            let waiting = Waiting {
+                checked,
+                since: since(work),
+                last_seq,
+            };
+            Some((checked.chain_id, waiting))
         })
         .collect();
-    let Some(first) = waiting.values().filter_map(first_instant).min() else {
+    let Some(first) = waiting.values().filter_map(|chain| chain.since).min() else {
         return Ok(broken);
     };
     let listed = Listed::of(seals).await?;
@@ -76,9 +86,19 @@ pub(super) async fn broken<'a, S: ObjectStore>(
     Ok(broken)
 }
 
-/// The instant of the earliest record of `chain`.
-fn first_instant(chain: &Waiting<'_>) -> Option<UtcTimestamp> {
-    chain.checked.stored().filter_map(fields::time).min()
+/// The instant before which no record that `work` verified was written: the start of the day of
+/// the latest summary, or, without one, the instant in the identifier of the chain, drawn when
+/// its replica started (AUD-3.5); or that of a record, when it is earlier.
+fn since(work: &ChainWork<'_>) -> Option<UtcTimestamp> {
+    let start = match work.latest {
+        Some(latest) => Some(latest.period.start()),
+        None => RequestId::parse(work.checked.chain_id)
+            .ok()
+            .map(|chain_id| i128::from(chain_id.unix_milliseconds()) * NANOSECONDS_PER_MILLISECOND)
+            .map(UtcTimestamp::from_unix_nanoseconds),
+    };
+    let records = work.checked.stored().filter_map(fields::time);
+    records.chain(start).min()
 }
 
 /// The seals of a place, by the numbers it lists, each read when it is needed.

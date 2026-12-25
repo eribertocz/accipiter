@@ -233,7 +233,8 @@ impl ObjectStore for Noted {
 #[test]
 fn aud_9_9a_the_expiry_reads_only_the_seals_of_the_days_it_removes() {
     let places = Places::new();
-    let chain = chain_of_three_days(&places, CHAIN);
+    // Its identifier holds the instant of its first record, as that of a replica does.
+    let chain = chain_of_three_days(&places, "01a21225-d900-7e4f-8a5b-6c7d8e9f0a01");
     let mut long = RawChain::new(OTHER);
     let time = |index: u64| {
         let (day, hour) = (1 + index / 24, index % 24);

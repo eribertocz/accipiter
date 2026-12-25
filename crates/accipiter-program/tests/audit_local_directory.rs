@@ -379,3 +379,100 @@ fn aud_9_9a_test_case_23_a_changed_chain_is_kept_whole_and_the_command_names_it(
     assert_eq!(verify(&root, &trusted).status, 0);
     let _ = fs::remove_dir_all(root);
 }
+
+/// The one chain of the durable place under `root`, and the files of its groups with their
+/// records.
+fn stored_chain(root: &Path) -> (String, Vec<(PathBuf, Vec<serde_json::Value>)>) {
+    let chain = fs::read_dir(root.join("durable/audit")).unwrap().next();
+    let chain = chain.unwrap().unwrap().path();
+    let mut groups: Vec<_> = fs::read_dir(&chain)
+        .unwrap()
+        .map(|entry| {
+            let path = entry.unwrap().path();
+            let records = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            (path, records)
+        })
+        .collect();
+    groups.sort_by(|(one, _), (other, _)| one.cmp(other));
+    let name = chain.file_name().unwrap().to_string_lossy().into_owned();
+    (name, groups)
+}
+
+/// Writes `records` as the group in `file`, or removes it when there are none.
+fn rewrite_group(file: &Path, records: &[serde_json::Value]) {
+    if records.is_empty() {
+        fs::remove_file(file).unwrap();
+    } else {
+        fs::write(file, serde_json::to_vec(records).unwrap()).unwrap();
+    }
+}
+
+#[test]
+fn aud_9_3a_test_case_22_the_command_answers_the_same_whatever_the_chain_holds() {
+    for case in ["first", "altered", "erased"] {
+        let root = root(&format!("unsigned-{case}"));
+        let places = open(&root);
+        write_sealed_chain(places);
+        let trusted = key_set(places, 9);
+        let (chain_id, groups) = stored_chain(&root);
+        let records: Vec<_> = groups.iter().flat_map(|(_, records)| records).collect();
+        let last = if case == "erased" { records.len() } else { 1 };
+        let summary = serde_json::json!({
+            "chain_id": chain_id, "period": "2026-11-25", "first_seq": 1,
+            "last_seq": last, "last_hash": records[last - 1]["hash"],
+        });
+        for (file, records) in &groups {
+            let mut records = records.clone();
+            match case {
+                "first" => records.retain(|record| record["seq"] != 1),
+                "altered" => records
+                    .iter_mut()
+                    .filter(|record| record["seq"] == 1)
+                    .for_each(|record| record["door"] = "mcp".into()),
+                _ => records.clear(),
+            }
+            rewrite_group(file, &records);
+        }
+        let file = durable_file(
+            &root,
+            &format!("audit-summaries/{chain_id}/2026-11-25.json"),
+        );
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, summary.to_string()).unwrap();
+        let run = verify(&root, &trusted);
+        let line = format!("ACC_AUD_INTEGRITY_BROKEN: summary_signature {chain_id} {last}\n");
+        assert_eq!((run.stdout, run.status), (line, 1), "{case}");
+        let _ = fs::remove_dir_all(root);
+    }
+}
+
+#[test]
+fn aud_9_9a_test_case_23_records_whose_hash_is_not_their_own_are_kept_and_named() {
+    let root = root("own-hash");
+    let places = open(&root);
+    write_sealed_chain(places);
+    let trusted = key_set(places, 9);
+    let (chain_id, groups) = stored_chain(&root);
+    for (file, records) in &groups {
+        let mut records = records.clone();
+        for record in &mut records {
+            record["time"] = "2026-11-20T10:00:00.000000Z".into();
+        }
+        rewrite_group(file, &records);
+    }
+    let changed = stored_chain(&root);
+    let now = "2026-11-28T10:00:00Z";
+    let log = log_at(places, parse_instant(now).unwrap(), 5);
+    assert_eq!(expire(places, &log, now), (0, 1));
+    for (file, records) in &changed.1 {
+        let kept: Vec<serde_json::Value> =
+            serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+        assert_eq!(&kept, records);
+    }
+    assert!(!durable_file(&root, "audit-summaries").exists());
+    let run = verify(&root, &trusted);
+    let line = format!("ACC_AUD_INTEGRITY_BROKEN: record_hash {chain_id} 1\n");
+    assert!(run.stdout.ends_with(&line), "{}", run.stdout);
+    assert_eq!(run.status, 1);
+    let _ = fs::remove_dir_all(root);
+}

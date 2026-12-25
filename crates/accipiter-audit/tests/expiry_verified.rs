@@ -19,8 +19,8 @@ use common::expiring::{
 use common::raw::RawChain;
 use common::reading::{Alarms, expiry_seals, publish_key, range, reader, rewrite};
 use common::seals::{Places, Replica, action, pkcs8, sha256};
-use common::{Time, block_on};
-use serde_json::{Value, json};
+use common::{Time, block_on, start};
+use serde_json::{Map, Value, json};
 
 fn broken_summary(chain_id: &str, seq: u64) -> Discrepancy {
     Discrepancy::Record {
@@ -267,6 +267,19 @@ fn aud_9_9a_each_seal_of_a_record_to_delete_is_checked_with_its_signature() {
             &[("2026-11-25T10:01:00.000000Z", 0, 2)],
         );
     });
+    left_whole("a seal older than the records", |places, chain| {
+        let mut other = RawChain::new(CHAIN);
+        for _ in 0..2 {
+            other.push("2026-11-24T10:00:00.000000Z", json!({ "kind": "other" }));
+        }
+        assert_eq!(other.chain_id, chain.chain_id);
+        write_seals(
+            places,
+            9,
+            &[&other],
+            &[("2026-11-24T10:01:00.000000Z", 0, 2)],
+        );
+    });
     left_whole("a seal that does not read", |places, _| {
         let object = ObjectKey::new("seals/00000000000000000001.json").unwrap();
         let mut seals = places.seals.objects.lock().unwrap();
@@ -342,4 +355,66 @@ fn aud_7_2_aud_9_3a_test_case_24_the_summaries_of_both_keys_are_valid() {
         .collect();
     assert_eq!(kids, [expiry_seals(&places).key.kid().to_owned(), new_kid]);
     assert_eq!(verify(&places).discrepancy, None);
+}
+
+/// A replica with five sealed records of 2026-11-28, closed.
+fn sealed_replica(places: &Places) -> Replica {
+    block_on(async {
+        publish_key(places).await;
+        let replica = places.replica(7).await;
+        for number in 1..=4 {
+            replica.log.record(&start(number)).await.unwrap();
+        }
+        replica.sealer.shutdown().await.unwrap();
+        replica
+    })
+}
+
+#[test]
+fn aud_9_3a_test_case_22_a_summary_without_a_signature_is_a_discrepancy_whatever_the_chain_holds() {
+    type Change = fn(&mut Vec<Map<String, Value>>);
+    let changes: [Change; 3] = [
+        |records| records.retain(|record| record["seq"].as_u64() > Some(3)),
+        |records| {
+            for record in records.iter_mut().filter(|record| record["seq"] == 2) {
+                record.insert("door".to_owned(), json!("mcp"));
+            }
+        },
+        Vec::clear,
+    ];
+    for (change, last_seq) in changes.into_iter().zip([3, 3, 6]) {
+        let places = Places::new();
+        let chain_id = sealed_replica(&places).chain_id();
+        let records = places.chain(&chain_id);
+        assert_eq!(records.len(), 6);
+        assert_eq!(verify(&places).discrepancy, None);
+        let summary = json!({
+            "chain_id": chain_id, "period": "2026-11-27", "first_seq": 1,
+            "last_seq": last_seq, "last_hash": records[last_seq - 1]["hash"],
+        });
+        let key = summary_key(&chain_id, "2026-11-27");
+        put(&places, key.as_str(), summary.to_string().as_bytes());
+        rewrite(&places.durable, &chain_id, change);
+        let expected = Some(broken_summary(&chain_id, last_seq as u64));
+        assert_eq!(verify(&places).discrepancy, expected);
+    }
+}
+
+#[test]
+fn aud_9_9a_test_case_23_records_whose_hash_is_not_their_own_are_kept() {
+    let places = Places::new();
+    let changed = sealed_replica(&places).chain_id();
+    rewrite(&places.durable, &changed, |records| {
+        for record in records {
+            record.insert("time".to_owned(), json!("2026-11-20T10:00:00.000000Z"));
+        }
+    });
+    let before = places.chain(&changed);
+    let replica = block_on(places.replica(8));
+    let (removed, alarms) = check(&places, &replica);
+    assert_eq!(removed, Vec::<String>::new());
+    assert!(alarms.contains(&"audit_integrity_broken"));
+    assert_eq!(places.chain(&changed), before);
+    assert_eq!(keys(&places, "audit-summaries/"), Vec::<String>::new());
+    assert!(verify(&places).discrepancy.is_some());
 }
