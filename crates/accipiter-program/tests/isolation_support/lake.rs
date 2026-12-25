@@ -286,14 +286,8 @@ fn manifest(example: &[u8], fixture: &Fixture, lake: &Lake, snapshot: u64) -> Va
 }
 
 /// The lake of the test under `root`, holding `data`, published as [`MANIFEST`] from the Mergus
-/// example `example` and adopted: the catalog, the list of adoptions and the publications.
-pub fn publish_and_adopt(
-    root: &Path,
-    durable: &'static Place,
-    fixture: &Fixture,
-    data: &str,
-    example: &[u8],
-) -> (Arc<Adoptions>, Arc<Publications>) {
+/// example `example`: what Mergus writes for it in its catalog, by name.
+fn published(root: &Path, fixture: &Fixture, data: &str, example: &[u8]) -> [(String, Vec<u8>); 3] {
     let lake_directory = crate::session_pin_support::new_directory(root, "lake");
     let lake = Lake {
         metadata: lake_directory.join("conformance.ducklake"),
@@ -307,17 +301,53 @@ pub fn publish_and_adopt(
     let names: Vec<&str> = fixture.relations.iter().map(|table| table.name).collect();
     let stored = store_as_mergus(&names);
     let snapshot = lake.commit(&format!("USE lake;\n{data}\n{stored}USE memory;"));
-    let catalog = MemoryCatalog::default();
-    catalog.put("ducklake%3Aprod/schema/42.json", catalog_schema(fixture));
-    catalog.put(
-        &format!("ducklake%3Aprod/state/state-{snapshot}.json"),
-        catalog_state(fixture, snapshot),
-    );
     let manifest = manifest(example, fixture, &lake, snapshot);
-    catalog.put(
-        &format!("manifests/{MANIFEST}.json"),
-        serde_json::to_vec(&manifest).unwrap(),
+    [
+        (
+            "ducklake%3Aprod/schema/42.json".to_owned(),
+            catalog_schema(fixture),
+        ),
+        (
+            format!("ducklake%3Aprod/state/state-{snapshot}.json"),
+            catalog_state(fixture, snapshot),
+        ),
+        (
+            format!("manifests/{MANIFEST}.json"),
+            serde_json::to_vec(&manifest).unwrap(),
+        ),
+    ]
+}
+
+/// The lake of the test under `root`, holding `data`, published as [`MANIFEST`] from the Mergus
+/// example `example` in the directory `catalog`, whose pointer names it.
+pub fn publish_in(root: &Path, catalog: &Path, fixture: &Fixture, data: &str, example: &[u8]) {
+    let moved_at = SystemClock::new().now_utc().rfc3339_microseconds();
+    let pointer = json!({"manifest_id": MANIFEST, "moved_at": moved_at});
+    let pointer = (
+        format!("envs/{ENVIRONMENT}/latest"),
+        serde_json::to_vec(&pointer).unwrap(),
     );
+    let documents = published(root, fixture, data, example);
+    for (name, bytes) in documents.into_iter().chain([pointer]) {
+        let file = catalog.join(name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, bytes).unwrap();
+    }
+}
+
+/// The lake of the test under `root`, holding `data`, published as [`MANIFEST`] from the Mergus
+/// example `example` and adopted: the catalog, the list of adoptions and the publications.
+pub fn publish_and_adopt(
+    root: &Path,
+    durable: &'static Place,
+    fixture: &Fixture,
+    data: &str,
+    example: &[u8],
+) -> (Arc<Adoptions>, Arc<Publications>) {
+    let catalog = MemoryCatalog::default();
+    for (name, bytes) in published(root, fixture, data, example) {
+        catalog.put(&name, bytes);
+    }
     let environment = MergusEnvironment::new(ENVIRONMENT).unwrap();
     let adoptions = Arc::new(AdoptionList::new(durable, catalog.clone(), environment));
     let publications = Arc::new(Publications::new());

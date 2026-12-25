@@ -94,7 +94,7 @@ pub const PROFILES: [&str; 6] = [
 ];
 
 /// The directory of the conformance fixtures.
-fn fixtures() -> PathBuf {
+pub fn fixtures() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../conformance/fixtures")
 }
 
@@ -109,7 +109,7 @@ fn present(path: PathBuf, what: &str) -> Option<PathBuf> {
 }
 
 /// The Mergus example manifest the publication is derived from.
-fn example() -> Option<PathBuf> {
+pub fn example() -> Option<PathBuf> {
     present(
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../target/upstream/mergus")
@@ -120,7 +120,7 @@ fn example() -> Option<PathBuf> {
 }
 
 /// The worker binary, built with the workspace in the profile directory that holds this test.
-fn worker_program() -> Option<PathBuf> {
+pub fn worker_program() -> Option<PathBuf> {
     let name = format!("accipiter-worker{}", std::env::consts::EXE_SUFFIX);
     let test = std::env::current_exe().ok()?;
     let binary = test
