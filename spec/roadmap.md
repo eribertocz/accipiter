@@ -102,7 +102,9 @@ published yet is not kept here: it is on the dependency board (`eribertocz/ornis
 | 0.5.0 | 1.6.2, tag `v1.6.2`, commit `04a91693`, compiled-plan contract 1.5.0 (`filter_terms`, PLN-9) | Release v0.7.0, commit `c0279481`, manifest contract 1.3.0 (`tables[].pii`, since contract 1.1.0) |
 | 0.6.0 | 1.6.2, tag `v1.6.2`, commit `04a91693` | Release v0.8.0, commit `9989f394`, manifest contract 1.4.0; also reads the manifests of v0.7.0, contract 1.3.0 (decision 0123) |
 | 0.7.0 | As 0.6.0 | As 0.6.0 |
-| 0.8.0 and later | Set when the version is planned | Set when the version is planned |
+| 0.8.0 | As 0.6.0. Menura 1.7.0 was published on 2026-12-24, with 0.8.0 already built and proved with 1.6.2: the maintainer left it for 0.9.0 (decision 0089, note of 2026-12-25) | As 0.6.0 |
+| 0.9.0 | 1.7.0, tag `v1.7.0`, commit `1f5b3a1a`, compiled-plan contract 1.6.0 and query contract 1.4.0 (`filters`) | As 0.6.0 |
+| 0.10.0 and later | Set when the version is planned | Set when the version is planned |
 
 What each version needs from them:
 
