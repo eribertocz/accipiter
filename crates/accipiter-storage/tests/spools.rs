@@ -11,7 +11,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use accipiter_ports::{
     DirectoryNotPrivate, PrivateDirectoryCheck, SeededRandomness, Spool, Spools, StoreError,
 };
-use accipiter_storage::PlatformDirectoryCheck;
 use accipiter_storage::spool::LocalSpools;
 
 /// A process identifier no other test uses.
@@ -224,6 +223,8 @@ fn lim_7_2a_two_processes_with_one_identifier_share_the_directory_and_never_a_fi
 #[test]
 fn lim_7_2a_the_directory_and_its_files_belong_only_to_accipiter() {
     use std::os::unix::fs::PermissionsExt;
+
+    use accipiter_storage::PlatformDirectoryCheck;
 
     let temporary = Temporary::new();
     let randomness = Arc::new(SeededRandomness::new(1));
