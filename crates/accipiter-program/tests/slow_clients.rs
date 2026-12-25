@@ -46,9 +46,6 @@ const PAGES: Fixture = Fixture {
     ..ISOLATION
 };
 
-/// Every page: 1 GiB of text.
-const EVERY_PAGE: u32 = 1 << 18;
-
 /// The letters of the text of a page.
 const LETTERS: u32 = 4096;
 
@@ -227,6 +224,8 @@ fn lim_7_1_a_client_at_1_kb_a_second_holds_neither_the_worker_nor_the_memory() {
     /// The margin of the door, the batches in flight and what the allocator keeps, far from the
     /// 1 GiB of the result.
     const CONSTANT: u64 = 64 << 20;
+    /// 1 GiB of text.
+    const EVERY_PAGE: u32 = 1 << 18;
 
     let _alone = ALONE.lock().unwrap_or_else(PoisonError::into_inner);
     let clients = Clients {
