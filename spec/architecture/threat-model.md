@@ -32,7 +32,7 @@ instead of repeating its rows.
 | 3 | A filter value written to inject SQL | Travels as a bound parameter; the SQL of the plan is unchanged | REC-1.3, EXD-5.1 |
 | 4 | An altered, replayed or foreign session ticket | Rejected with its exact cause | SES-2.6 |
 | 5 | A request whose start record cannot be written | No data leaves | REC-11.2, AUD-1.1 |
-| 6 | One record of the audit log altered, removed or reordered in the store | Verification reports the first discrepancy | AUD-6.2, AUD-8.3 |
+| 6 | One record of the audit log altered, removed or reordered in the store | Verification reports the first discrepancy | AUD-6.2, AUD-8.3, AUD-9.3a, AUD-9.9a |
 | 7 | The whole chain rewritten consistently from one point | Detected through the seals | AUD-7.3, AUD-8.3 |
 | 8 | Seals and audit log configured in the same place or with the same credentials | Accipiter does not start | OPS-2.1 |
 | 9 | A stored object with business data read directly from the store | Unreadable | OPS-2.4 |

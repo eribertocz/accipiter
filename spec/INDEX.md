@@ -117,7 +117,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | AUD-6 | [`behavior/audit/chain-and-seals.md`](behavior/audit/chain-and-seals.md) | AUD-6.1, AUD-6.2, AUD-6.3, AUD-6.4, AUD-6.5, AUD-6.6 |
 | AUD-7 | [`behavior/audit/chain-and-seals.md`](behavior/audit/chain-and-seals.md) | AUD-7.1, AUD-7.1a, AUD-7.2, AUD-7.3, AUD-7.4, AUD-7.5, AUD-7.6, AUD-7.7, AUD-7.8 |
 | AUD-8 | [`behavior/audit/reading-and-expiry.md`](behavior/audit/reading-and-expiry.md) | AUD-8.1, AUD-8.1a, AUD-8.2, AUD-8.2a, AUD-8.3, AUD-8.3a, AUD-8.3b, AUD-8.4, AUD-8.4a, AUD-8.5, AUD-8.5a, AUD-8.6, AUD-8.7, AUD-8.8, AUD-8.9 |
-| AUD-9 | [`behavior/audit/reading-and-expiry.md`](behavior/audit/reading-and-expiry.md) | AUD-9.1, AUD-9.2, AUD-9.3, AUD-9.4, AUD-9.5, AUD-9.6, AUD-9.7, AUD-9.8, AUD-9.9, AUD-9.10 |
+| AUD-9 | [`behavior/audit/reading-and-expiry.md`](behavior/audit/reading-and-expiry.md) | AUD-9.1, AUD-9.2, AUD-9.3, AUD-9.3a, AUD-9.4, AUD-9.5, AUD-9.6, AUD-9.7, AUD-9.8, AUD-9.9, AUD-9.9a, AUD-9.10 |
 | CCH-1 | [`behavior/cache.md`](behavior/cache.md) | CCH-1.1, CCH-1.2, CCH-1.3, CCH-1.3a, CCH-1.4, CCH-1.5, CCH-1.6, CCH-1.7, CCH-1.8 |
 | CCH-2 | [`behavior/cache.md`](behavior/cache.md) | CCH-2.1, CCH-2.1a, CCH-2.1b, CCH-2.2, CCH-2.3, CCH-2.4, CCH-2.4a, CCH-2.4b, CCH-2.4c, CCH-2.5, CCH-2.6 |
 | CCH-3 | [`behavior/cache.md`](behavior/cache.md) | CCH-3.1, CCH-3.2, CCH-3.3, CCH-3.4, CCH-3.4a, CCH-3.5, CCH-3.5a |
