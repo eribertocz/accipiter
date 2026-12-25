@@ -93,12 +93,11 @@ impl PlanFacts {
     /// (EXD-4.1a), so its own data source is always one of them.
     #[must_use]
     pub fn data_sources(&self, versions: &PlanVersions) -> BTreeSet<String> {
-        let own = matches!(versions, PlanVersions::Unknown).then_some(self.data_source.as_str());
+        let own = matches!(versions, PlanVersions::Unknown).then(|| self.data_source.clone());
         self.tables_read
             .iter()
             .map(|relation| PublishedTable::data_source_of(relation, &self.data_source))
             .chain(own)
-            .map(str::to_owned)
             .collect()
     }
 }
