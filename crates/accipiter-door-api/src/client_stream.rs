@@ -57,7 +57,7 @@ impl ClientStream {
             self.retry = None;
             let socket = match &mut self.socket {
                 Some(socket) => socket,
-                empty => empty.insert(same_socket(&self.stream)?),
+                empty => empty.insert(never_waiting(&self.stream)?),
             };
             match write(socket) {
                 Err(error) if is_not_now(&error) => {}
@@ -75,7 +75,15 @@ fn is_not_now(error: &io::Error) -> bool {
     )
 }
 
-/// One more handle of the socket of `stream`, which never waits either.
+/// One more handle of the socket of `stream`, which never waits. It is told so, in case a system
+/// does not copy that from the first handle.
+fn never_waiting(stream: &TcpStream) -> io::Result<std::net::TcpStream> {
+    let socket = same_socket(stream)?;
+    socket.set_nonblocking(true)?;
+    Ok(socket)
+}
+
+/// One more handle of the socket of `stream`.
 #[cfg(unix)]
 fn same_socket(stream: &TcpStream) -> io::Result<std::net::TcpStream> {
     use std::os::fd::AsFd;
@@ -83,7 +91,7 @@ fn same_socket(stream: &TcpStream) -> io::Result<std::net::TcpStream> {
     stream.as_fd().try_clone_to_owned().map(Into::into)
 }
 
-/// One more handle of the socket of `stream`, which never waits either.
+/// One more handle of the socket of `stream`.
 #[cfg(windows)]
 fn same_socket(stream: &TcpStream) -> io::Result<std::net::TcpStream> {
     use std::os::windows::io::AsSocket;
@@ -135,40 +143,94 @@ impl AsyncWrite for ClientStream {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Read;
+    use std::cell::Cell;
+    use std::future::poll_fn;
 
-    use tokio::io::AsyncWriteExt;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpListener, TcpSocket};
+    use tokio::runtime::{Builder, Runtime};
 
     use super::*;
 
-    /// The most a test waits for what must happen.
-    const LONG: Duration = Duration::from_secs(30);
+    /// The bytes of each write.
+    const CHUNK: usize = 16 * 1024;
+
+    /// The bytes the client reads at a time, every [`PAUSE`].
+    const LITTLE: usize = 1024;
+
+    const PAUSE: Duration = Duration::from_millis(50);
+
+    fn runtime() -> Runtime {
+        Builder::new_current_thread().enable_all().build().unwrap()
+    }
+
+    /// A connection and its client, whose system keeps little of what it does not read, as that of
+    /// a client far away.
+    async fn connected() -> (ClientStream, TcpStream) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = TcpSocket::new_v4().unwrap();
+        client.set_recv_buffer_size(4096).unwrap();
+        let connecting = client.connect(listener.local_addr().unwrap());
+        let (client, accepted) = tokio::join!(connecting, listener.accept());
+        (ClientStream::new(accepted.unwrap().0), client.unwrap())
+    }
+
+    #[test]
+    fn lim_7_3_a_write_that_waits_is_tried_again_though_the_system_never_says_to() {
+        runtime().block_on(async {
+            tokio::time::pause();
+            let (mut stream, _client) = connected().await;
+            let tries = Cell::new(0);
+            let written = poll_fn(|context| {
+                // The system says, every time, that the socket takes nothing.
+                stream.go_on(context, Poll::Pending, |_| {
+                    tries.set(tries.get() + 1);
+                    match tries.get() {
+                        1 => Err(io::ErrorKind::WouldBlock.into()),
+                        2 => Err(io::ErrorKind::Interrupted.into()),
+                        _ => Ok(7),
+                    }
+                })
+            });
+            let written = tokio::time::timeout(4 * RETRY, written).await;
+            assert_eq!(written.expect("it is tried again").unwrap(), 7);
+            assert_eq!(tries.get(), 3);
+        });
+    }
 
     #[test]
     fn lim_7_3_a_client_that_reads_little_by_little_is_seen_to_read() {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-        runtime.block_on(async {
-            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-            // A small window, as that of a client far away, makes it tell soon what it read.
-            let client = TcpSocket::new_v4().unwrap();
-            client.set_recv_buffer_size(4096).unwrap();
-            let connecting = client.connect(listener.local_addr().unwrap());
-            let (client, accepted) = tokio::join!(connecting, listener.accept());
-            let mut stream = ClientStream::new(accepted.unwrap().0);
-            let chunk = vec![7_u8; 1 << 20];
-            let full = async { while stream.write(&chunk).await.is_ok() {} };
+        runtime().block_on(async {
+            let (mut stream, mut client) = connected().await;
+            let chunk = vec![7_u8; CHUNK];
+            let mut held = 0;
+            let full = async {
+                while let Ok(written) = stream.write(&chunk).await {
+                    held += written;
+                }
+            };
             assert!(tokio::time::timeout(RETRY / 2, full).await.is_err());
-            // Much less than what makes the system tell that the socket takes data again.
-            let mut client = client.unwrap().into_std().unwrap();
-            let mut read = vec![0_u8; 16 * 1024];
-            client.set_nonblocking(false).unwrap();
-            client.read_exact(&mut read).unwrap();
-            let written = tokio::time::timeout(LONG, stream.write(&chunk)).await;
-            assert!(matches!(written, Ok(Ok(1..))), "{written:?}");
+
+            // The client goes on reading, little by little, until the write goes on. How much it
+            // must read for its system to tell, and for this one to make room, is theirs.
+            let mut read = 0;
+            let reading = async {
+                let mut little = [0_u8; LITTLE];
+                while read < held {
+                    read += client.read(&mut little).await.unwrap();
+                    tokio::time::sleep(PAUSE).await;
+                }
+            };
+            tokio::select! {
+                biased;
+                written = stream.write(&chunk) => assert!(matches!(written, Ok(1..)), "{written:?}"),
+                () = reading => panic!("it took all of the {held} bytes and is not seen to read"),
+            }
+            // Linux says that the socket takes data once a third of its buffer is free. The others
+            // say it as soon as there is room, and there is nothing to be ahead of.
+            if cfg!(target_os = "linux") {
+                assert!(read < held / 8, "{read} of {held}");
+            }
         });
     }
 }
