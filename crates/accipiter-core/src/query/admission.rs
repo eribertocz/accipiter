@@ -149,8 +149,11 @@ impl QueryPath {
             .await
         {
             Ok(started) => Ok(delivery::start(
-                Arc::clone(&self.components),
-                Arc::clone(&self.sharing),
+                delivery::Shared {
+                    components: Arc::clone(&self.components),
+                    sharing: Arc::clone(&self.sharing),
+                    spools: self.spools.clone(),
+                },
                 started,
                 progress,
                 self.deliveries.begin(),

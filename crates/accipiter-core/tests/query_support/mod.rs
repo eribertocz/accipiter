@@ -20,6 +20,7 @@ mod pacing;
 mod reading;
 mod registry;
 mod sessions;
+mod spools;
 mod usage;
 pub mod value_search;
 
@@ -64,6 +65,7 @@ pub use registry::{RegistryCall, TestRegistry, entry, registered_version};
 pub use sessions::{
     PINNED_REFERENCE_TIME, PINNED_TIME_ZONE, PRESENTED_ID, PinCall, SESSION_ID, TestSessions,
 };
+pub use spools::{SharedSpools, TestSpools};
 pub use usage::TestUsage;
 
 /// 2027-01-15T08:00:00Z.
@@ -348,6 +350,15 @@ impl Harness {
             runtime: runtime(),
         }
         .paced()
+    }
+
+    /// The harness, whose deliveries use the returned spools (LIM-7.1).
+    pub fn with_spools(mut self) -> (Self, Arc<TestSpools>) {
+        let spools = Arc::new(TestSpools::default());
+        self.path = self
+            .path
+            .with_spools(Arc::new(SharedSpools(spools.clone())));
+        (self, spools)
     }
 
     /// The harness, whose test implementations move the test clock as they take their time

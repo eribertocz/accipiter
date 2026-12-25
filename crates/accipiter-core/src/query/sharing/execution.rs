@@ -15,8 +15,8 @@ use accipiter_ports::{
 use arrow::array::RecordBatch;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
 
-use super::super::delivery::CHANNEL_CAPACITY;
 use super::super::failures;
+use super::super::outlet::CHANNEL_CAPACITY;
 use super::bytes::buffer_bytes;
 use super::running::{Participation, Running, Waited};
 use super::{ExecutionKey, Shareable, Sharing};

@@ -101,9 +101,9 @@ pub use authentication::{
 };
 pub use query::{
     AdminAnswer, AdminReceived, AuditCaller, AuditReadAnswer, AuditReadRequest, CachePurge,
-    CacheState, CancelAnswer, CatalogAsked, CatalogOperation, CatalogReply, Comparison,
-    DataComponents, DiscoverChecked, DiscoverComponents, DiscoverFunction, DiscoverPin,
+    CacheState, CancelAnswer, CatalogAsked, CatalogOperation, CatalogReply, ClientLimits,
+    Comparison, DataComponents, DiscoverChecked, DiscoverComponents, DiscoverFunction, DiscoverPin,
     DiscoverReceived, Freshness, ModelOperation, QueryPath, READINESS_INTERVAL, ReadinessWatch,
-    ReceiptVerdict, Received, Regeneration, ResultItem, ResultStream, STATUS_RETENTION,
-    SessionReceived,
+    ReceiptVerdict, Received, Regeneration, RequestKind, RequestPlace, ResultItem, ResultStream,
+    STATUS_RETENTION, SessionReceived,
 };

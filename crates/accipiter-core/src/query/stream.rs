@@ -6,10 +6,10 @@ use std::sync::{Arc, PoisonError, RwLock};
 
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_contracts::{RequestId, SignedReceipt};
-use accipiter_ports::ResultColumn;
+use accipiter_ports::{CancelledBy, ResultColumn};
 use arrow::array::RecordBatch;
-use tokio::sync::mpsc;
 
+use super::outlet::Inlet;
 use super::withdrawal::Withdrawal;
 
 /// One item of a result stream.
@@ -48,7 +48,7 @@ impl fmt::Debug for ResultItem {
 pub struct ResultStream {
     request_id: RequestId,
     columns: ResultColumns,
-    items: mpsc::Receiver<ResultItem>,
+    items: Inlet,
     withdrawal: Withdrawal,
 }
 
@@ -81,7 +81,7 @@ impl ResultStream {
     pub(super) const fn new(
         request_id: RequestId,
         columns: ResultColumns,
-        items: mpsc::Receiver<ResultItem>,
+        items: Inlet,
         withdrawal: Withdrawal,
     ) -> Self {
         Self {
@@ -107,14 +107,40 @@ impl ResultStream {
         self.columns.get()
     }
 
-    /// The next item, or `None` after the receipt or the error.
+    /// The next item, or `None` after the receipt or the error, once the client took every item
+    /// before it.
     pub async fn next(&mut self) -> Option<ResultItem> {
-        self.items.recv().await
+        self.all_taken();
+        self.next_ahead().await
+    }
+
+    /// The next item, or `None` after the receipt or the error, asked while the client still
+    /// takes the ones before it. The receipt comes only once the door tells that the client took
+    /// every batch ([`ResultStream::all_taken`]).
+    pub async fn next_ahead(&mut self) -> Option<ResultItem> {
+        self.items.next().await
+    }
+
+    /// Tells that the client took every batch received so far.
+    pub fn all_taken(&self) {
+        self.items.all_taken();
+    }
+
+    /// Waits until the result ended with an error, whatever still waits to be received: for a
+    /// door whose client takes nothing.
+    pub async fn failed(&self) {
+        self.items.failed().await;
+    }
+
+    /// Cancels the request because its client takes no data: it ends with `ACC_LIM_SLOW_CLIENT`,
+    /// cancelled by `limit` (LIM-7.3).
+    pub fn cancel_slow_client(&self) {
+        self.withdrawal.withdraw(CancelledBy::Limit);
     }
 }
 
 impl Drop for ResultStream {
     fn drop(&mut self) {
-        self.withdrawal.withdraw();
+        self.withdrawal.withdraw(CancelledBy::Client);
     }
 }
