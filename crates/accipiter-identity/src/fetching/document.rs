@@ -2,7 +2,8 @@
 
 use accipiter_ports::{Clock, MonotonicInstant};
 
-use super::{DevelopmentMode, FetchLimits, HttpsResponse, HttpsTransport, TransportFailure};
+use super::{FetchLimits, HttpsResponse, HttpsTransport, TransportFailure};
+use crate::installation_transport::InstallationTransport;
 
 /// The only status code whose body is read.
 const OK: u16 = 200;
@@ -18,7 +19,7 @@ pub(crate) struct FetchedDocument {
 /// (`ACC_IDN_KEYS_UNAVAILABLE`, IDN-4.2) unless stored keys are still within their maximum.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FetchFailure {
-    /// The address does not use HTTPS outside development mode (IDN-2.4).
+    /// The transport of the installation does not permit the address (IDN-2.4, IDN-2.4c).
     InsecureAddress,
     /// The transport obtained no response.
     Transport(TransportFailure),
@@ -41,7 +42,7 @@ pub(crate) enum FetchFailure {
 pub(crate) fn fetch_document<T: HttpsTransport, C: Clock>(
     transport: &T,
     clock: &C,
-    mode: DevelopmentMode,
+    mode: InstallationTransport,
     address: &str,
 ) -> Result<FetchedDocument, FetchFailure> {
     if !mode.permits(address) {

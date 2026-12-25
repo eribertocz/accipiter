@@ -114,9 +114,8 @@ fn rdm_4_1_no_function_of_the_running_version_answers_that_it_is_not_available_y
     }
 }
 
-/// The version of RDM-2 that brings each function after 0.7.0.
-const LATER: [(&str, &[&str]); 3] = [
-    ("0.8.0", &["adminCache", "adminPurgeCache"]),
+/// The version of RDM-2 that brings each function after 0.8.0.
+const LATER: [(&str, &[&str]); 2] = [
     (
         "0.11.0",
         &[
@@ -170,7 +169,7 @@ fn rdm_4_1_each_later_function_names_the_version_of_the_roadmap_that_brings_it()
         .collect();
     let stated: BTreeMap<&str, String> = ROUTES
         .iter()
-        .filter(|route| route.since() > Version::new(0, 7, 0))
+        .filter(|route| route.since() > Version::new(0, 8, 0))
         .map(|route| (route.operation(), route.since().to_string()))
         .collect();
     assert_eq!(stated, expected);

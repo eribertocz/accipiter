@@ -21,6 +21,10 @@ const MODEL_DESCRIPTION: &str =
 const ORDERS: &str = "shop.orders";
 const CUSTOMERS: &str = "shop.customers";
 
+/// The physical name of a table with the orders whose status is not of the type that the model
+/// gives it, which no publication of a case names unless it says so.
+pub(super) const ORDERS_OF_ANOTHER_TYPE: &str = "shop.orders__9e107d9d";
+
 /// The `physical` Mergus gives the table `name`: `<name>__<8 hexadecimal digits>`, stored as one
 /// identifier with its dots (MG-REQ-1201.2, TST-3.5).
 fn physical(name: &str) -> String {
@@ -46,6 +50,8 @@ impl Inputs {
             format!(
                 "{data}\nCREATE TABLE main.\"{orders}\" AS FROM {ORDERS};\n\
                  CREATE TABLE main.\"{customers}\" AS FROM {CUSTOMERS};\n\
+                 CREATE TABLE main.\"{ORDERS_OF_ANOTHER_TYPE}\" AS\n\
+                 SELECT * REPLACE (order_id AS status) FROM {ORDERS};\n\
                  DROP TABLE {ORDERS};\nDROP TABLE {CUSTOMERS};"
             )
         };

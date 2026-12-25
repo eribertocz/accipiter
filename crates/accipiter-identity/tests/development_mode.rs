@@ -7,7 +7,7 @@ mod common;
 
 use accipiter_contracts::base64;
 use accipiter_identity::{
-    ConfigurationProblem, DevelopmentIssuer, DevelopmentMode, Environment, IdentitySettings,
+    ConfigurationProblem, DevelopmentIssuer, Environment, IdentitySettings, InstallationTransport,
     JwtValidator, StaticKeySource,
 };
 use accipiter_ports::{
@@ -67,12 +67,15 @@ fn idn_12_1_development_mode_offers_an_internal_test_issuer() {
 #[test]
 fn idn_12_2_development_mode_is_on_only_with_dev_issuer() {
     let off = IdentitySettings::check(raw(CONFIGURATION), Environment::Test).unwrap();
-    assert_eq!(off.development_mode(), DevelopmentMode::Disabled);
+    assert_eq!(off.installation_transport(), InstallationTransport::Https);
     assert!(off.issuer_for("accipiter-dev").is_none());
     let none = DevelopmentIssuer::generate(&off, &SeededRandomness::new(1)).unwrap();
     assert!(none.is_none());
     let on = IdentitySettings::check(raw(&development()), Environment::Development).unwrap();
-    assert_eq!(on.development_mode(), DevelopmentMode::Enabled);
+    assert_eq!(
+        on.installation_transport(),
+        InstallationTransport::Development
+    );
 }
 
 #[test]

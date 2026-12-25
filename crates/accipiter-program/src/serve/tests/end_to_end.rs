@@ -30,6 +30,7 @@ use serde_json::Value;
 use super::super::*;
 use super::{awaited, configuration};
 
+mod one_computer;
 mod receipt_key;
 mod replicas;
 

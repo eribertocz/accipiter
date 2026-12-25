@@ -19,9 +19,9 @@ use std::sync::{Arc, OnceLock};
 
 use accipiter_contracts::base64;
 use accipiter_identity::{
-    ClientSecret, DevelopmentMode, Environment, FetchLimits, FetchedKeySource, FormPost,
-    HttpsResponse, HttpsTransport, HyperTransport, IdentitySettings, Introspector, JwtValidator,
-    RawIdentitySection, TransportFailure,
+    ClientSecret, Environment, FetchLimits, FetchedKeySource, FormPost, HttpsResponse,
+    HttpsTransport, HyperTransport, IdentitySettings, InstallationTransport, Introspector,
+    JwtValidator, RawIdentitySection, TransportFailure,
 };
 use accipiter_ports::{
     AccessToken, Clock, IdentityRejection, IssuerId, MonotonicInstant, ProofContext, TestClock,
@@ -205,7 +205,7 @@ impl Harness {
     pub fn new(tables: &[String]) -> Self {
         let settings = settings(tables);
         let transport = Blockable {
-            inner: HyperTransport::new(DevelopmentMode::Enabled, None).unwrap(),
+            inner: HyperTransport::new(InstallationTransport::Development, None).unwrap(),
             blocked: Arc::new(AtomicBool::new(false)),
             refused: Arc::new(AtomicUsize::new(0)),
         };
@@ -216,7 +216,7 @@ impl Harness {
             &settings,
             transport.clone(),
             clock.clone(),
-            DevelopmentMode::Enabled,
+            InstallationTransport::Development,
         );
         Self {
             validator: JwtValidator::new(settings, keys),
@@ -238,7 +238,7 @@ impl Harness {
             secrets,
             harness.transport,
             harness.clock,
-            DevelopmentMode::Enabled,
+            InstallationTransport::Development,
         );
         harness.validator.with_introspection(introspector)
     }

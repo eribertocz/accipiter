@@ -18,7 +18,8 @@ use accipiter_contracts::telemetry::METRIC_TARGET;
 use accipiter_ports::{Clock, IdentityRejection, IssuerId, PortFuture, UtcTimestamp};
 
 use crate::configuration::{IdentitySettings, IssuerSettings};
-use crate::fetching::{DevelopmentMode, FormPost, HttpsTransport, on_blocking_thread, post_form};
+use crate::fetching::{FormPost, HttpsTransport, on_blocking_thread, post_form};
+use crate::installation_transport::InstallationTransport;
 use cache::{AnswerCache, token_key};
 use request::{BasicAuthorization, form};
 
@@ -103,7 +104,7 @@ pub struct Introspector<T, C> {
 struct Exchange<T, C> {
     transport: T,
     clock: C,
-    mode: DevelopmentMode,
+    mode: InstallationTransport,
 }
 
 impl<T: HttpsTransport, C: Clock> Exchange<T, C> {
@@ -158,7 +159,7 @@ impl<T: HttpsTransport, C: Clock> Introspector<T, C> {
         secrets: &BTreeMap<IssuerId, ClientSecret>,
         transport: T,
         clock: C,
-        mode: DevelopmentMode,
+        mode: InstallationTransport,
     ) -> Self {
         let endpoints = settings
             .issuers()

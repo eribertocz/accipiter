@@ -15,13 +15,14 @@ pub use claim_path::ClaimPath;
 pub(crate) use development_issuer::{ID as DEVELOPMENT_ID, ISSUER as DEVELOPMENT_ISSUER};
 pub use error::{ConfigurationError, ConfigurationProblem};
 pub use issuer::IssuerSettings;
-pub(crate) use issuer::{AttributeMapping, MachineMarker, SenderConstraint};
+pub(crate) use issuer::{AttributeMapping, MachineMarker, ScopeSource, SenderConstraint};
+pub(crate) use raw::SCOPE;
 pub use raw::{RawIdentitySection, RawIntrospection, RawIssuer, RawSenderConstraint, RawUserType};
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use crate::fetching::DevelopmentMode;
+use crate::installation_transport::InstallationTransport;
 
 /// `environment`: where this Accipiter runs. A configuration without it runs in production
 /// (ADM-2.9, PRI-3).
@@ -43,7 +44,7 @@ pub struct IdentitySettings {
     resource: String,
     resource_name: Option<String>,
     issuers: Vec<IssuerSettings>,
-    mode: DevelopmentMode,
+    mode: InstallationTransport,
     tls_trust_bundle: Option<PathBuf>,
 }
 
@@ -76,8 +77,8 @@ impl IdentitySettings {
         Self::check(raw, Environment::Production).map_err(|mut problems| problems.remove(0))
     }
 
-    /// Checks the `[identity]` section for `environment`, and builds the typed issuers. With
-    /// `dev_issuer = true` the test issuer of IDN-12.8 comes first among the issuers.
+    /// Checks the `[identity]` section for `environment` without the door it is served behind, so
+    /// never as plain HTTP on one computer: [`Self::check_with`] takes the transport.
     ///
     /// # Errors
     ///
@@ -86,20 +87,32 @@ impl IdentitySettings {
         raw: RawIdentitySection,
         environment: Environment,
     ) -> Result<Self, Vec<ConfigurationError>> {
+        let mode = InstallationTransport::read(&raw.resource, raw.dev_issuer, None);
+        Self::check_with(raw, environment, mode)
+    }
+
+    /// Checks the `[identity]` section for `environment` in an installation whose transport is
+    /// `mode`, and builds the typed issuers. In development mode the test issuer of IDN-12.8
+    /// comes first among the issuers.
+    ///
+    /// # Errors
+    ///
+    /// Every invalid key, in the order of the file; never an empty list.
+    pub fn check_with(
+        raw: RawIdentitySection,
+        environment: Environment,
+        mode: InstallationTransport,
+    ) -> Result<Self, Vec<ConfigurationError>> {
         let mut problems = Vec::new();
-        let mode = if raw.dev_issuer {
-            if environment == Environment::Production {
-                let problem = ConfigurationProblem::DevelopmentIssuerInProduction;
-                problems.push(ConfigurationError::new("identity.dev_issuer", problem));
-            }
-            DevelopmentMode::Enabled
-        } else {
-            DevelopmentMode::Disabled
-        };
+        let development = mode == InstallationTransport::Development;
+        if development && environment == Environment::Production {
+            let problem = ConfigurationProblem::DevelopmentIssuerInProduction;
+            problems.push(ConfigurationError::new("identity.dev_issuer", problem));
+        }
         let mut addresses = BTreeSet::new();
         let mut identifiers = BTreeSet::new();
         let mut issuers = Vec::with_capacity(raw.issuers.len() + 1);
-        if mode == DevelopmentMode::Enabled {
+        if development {
             addresses.insert(development_issuer::ISSUER.to_owned());
             identifiers.insert(development_issuer::ID.to_owned());
             issuers.extend(development_issuer::settings(&raw.resource));
@@ -139,10 +152,10 @@ impl IdentitySettings {
         self.tls_trust_bundle.as_deref()
     }
 
-    /// Whether development mode is on (IDN-12.2): issuer addresses may then use HTTP
-    /// (IDN-2.4).
+    /// The transport of the installation, which says the issuer addresses that may be requested
+    /// (IDN-2.4, IDN-12.2).
     #[must_use]
-    pub const fn development_mode(&self) -> DevelopmentMode {
+    pub const fn installation_transport(&self) -> InstallationTransport {
         self.mode
     }
 

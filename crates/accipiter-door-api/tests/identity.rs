@@ -11,8 +11,10 @@ use axum::http::StatusCode;
 use common::*;
 use serde_json::json;
 
-const INVALID_CHALLENGE: &str = "Bearer error=\"invalid_token\", \
-    resource_metadata=\"https://accipiter.test.example/.well-known/oauth-protected-resource\"";
+/// The `WWW-Authenticate` of a request with an invalid token.
+fn invalid_challenge() -> String {
+    format!("Bearer error=\"invalid_token\", resource_metadata=\"{METADATA_ADDRESS}\"")
+}
 
 #[test]
 fn idn_1_1_a_request_with_no_token_answers_401_with_resource_metadata() {
@@ -22,8 +24,8 @@ fn idn_1_1_a_request_with_no_token_answers_401_with_resource_metadata() {
     assert_eq!(
         reply.header("www-authenticate"),
         Some(
-            "Bearer resource_metadata=\"https://accipiter.test.example/.well-known/\
-             oauth-protected-resource\", scope=\"accipiter:query\""
+            format!("Bearer resource_metadata=\"{METADATA_ADDRESS}\", scope=\"accipiter:query\"")
+                .as_str()
         )
     );
     let problem = reply.problem();
@@ -54,7 +56,10 @@ fn idn_1_5_a_token_in_the_query_string_is_rejected() {
     let reply = door.get(&path, &[("authorization", &token)]);
     assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
     assert_eq!(reply.code(), "ACC_IDN_TOKEN_INVALID");
-    assert_eq!(reply.header("www-authenticate"), Some(INVALID_CHALLENGE));
+    assert_eq!(
+        reply.header("www-authenticate"),
+        Some(invalid_challenge().as_str())
+    );
     assert_eq!(door.events.codes(), ["ACC_IDN_TOKEN_LOCATION"]);
 }
 
@@ -128,7 +133,10 @@ fn idn_11_4_a_token_invalid_by_signature_and_one_invalid_by_audience_answer_alik
         .collect();
     for reply in &replies {
         assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
-        assert_eq!(reply.header("www-authenticate"), Some(INVALID_CHALLENGE));
+        assert_eq!(
+            reply.header("www-authenticate"),
+            Some(invalid_challenge().as_str())
+        );
     }
     let mut problems: Vec<_> = replies.iter().map(Reply::problem).collect();
     for problem in &mut problems {
@@ -192,7 +200,7 @@ fn err_3_4_unauthenticated_and_forbidden_responses_follow_idn_11() {
     assert_eq!(unauthenticated.problem()["class"], "unauthenticated");
     assert_eq!(
         unauthenticated.header("www-authenticate"),
-        Some(INVALID_CHALLENGE)
+        Some(invalid_challenge().as_str())
     );
 }
 
@@ -303,9 +311,9 @@ fn idn_11_2_resource_name_defaults_to_accipiter() {
 
 #[test]
 fn idn_11_3_a_resource_with_a_path_serves_and_names_the_rfc_9728_address() {
-    let resource = "https://accipiter.test.example/data";
-    let door = Harness::start_for(Mode::Direct, resource, None);
-    let address = "https://accipiter.test.example/.well-known/oauth-protected-resource/data";
+    let resource = format!("{RESOURCE}/data");
+    let door = Harness::start_for(Mode::Direct, &resource, None);
+    let address = format!("{METADATA_ADDRESS}/data");
     let reply = door.get("/v1/catalog", &[]);
     assert_eq!(
         reply.header("www-authenticate"),
@@ -321,7 +329,7 @@ fn idn_11_3_a_resource_with_a_path_serves_and_names_the_rfc_9728_address() {
         let reply = door.get(path, &[]);
         assert_eq!(reply.status, StatusCode::OK, "{path}");
         let document: serde_json::Value = serde_json::from_slice(&reply.body).unwrap();
-        assert_eq!(document["resource"], resource);
+        assert_eq!(document["resource"], resource.as_str());
     }
     let reply = door.get("/.well-known/oauth-protected-resource/other", &[]);
     assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
@@ -405,7 +413,10 @@ fn idn_10_1_an_invalid_proof_answers_as_an_invalid_token() {
     let reply = door.send(request("POST", "/v1/query", &headers, "{}"));
     assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
     assert_eq!(reply.code(), "ACC_IDN_TOKEN_INVALID");
-    assert_eq!(reply.header("www-authenticate"), Some(INVALID_CHALLENGE));
+    assert_eq!(
+        reply.header("www-authenticate"),
+        Some(invalid_challenge().as_str())
+    );
     assert_eq!(door.events.codes(), ["ACC_IDN_SENDER_PROOF_INVALID"]);
     let reply = door.send(request("GET", "/v1/requests/abc", &headers, ""));
     assert_eq!(reply.status, StatusCode::UNAUTHORIZED);

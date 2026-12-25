@@ -23,6 +23,24 @@ pub struct ResourceMetadata {
     document: Vec<u8>,
 }
 
+/// The scheme of the address of an installation.
+#[derive(Clone, Copy, Debug)]
+enum Scheme {
+    Https,
+    /// Plain HTTP on one computer (API-2.2a).
+    Http,
+}
+
+impl Scheme {
+    /// The start of an address of this scheme.
+    const fn prefix(self) -> &'static str {
+        match self {
+            Self::Https => "https://",
+            Self::Http => "http://",
+        }
+    }
+}
+
 impl ResourceMetadata {
     /// The document of the resource `resource` (`identity.resource`, an HTTPS address),
     /// served by the issuers `authorization_servers` (the `issuer` of each issuer with
@@ -42,6 +60,36 @@ impl ResourceMetadata {
         authorization_servers: &[String],
         resource_name: Option<&str>,
     ) -> Result<Self, SettingsError> {
+        Self::with_scheme(
+            Scheme::Https,
+            resource,
+            authorization_servers,
+            resource_name,
+        )
+    }
+
+    /// [`Self::new`] for an installation with plain HTTP on one computer, whose `resource` is an
+    /// `http://` address (API-2.2a, IDN-11.2). The caller has checked that the installation is
+    /// one.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::new`], when `resource` is not an `http://` address.
+    pub fn on_one_computer(
+        resource: &str,
+        authorization_servers: &[String],
+        resource_name: Option<&str>,
+    ) -> Result<Self, SettingsError> {
+        Self::with_scheme(Scheme::Http, resource, authorization_servers, resource_name)
+    }
+
+    /// The document of `resource`, whose address has the scheme `scheme`.
+    fn with_scheme(
+        scheme: Scheme,
+        resource: &str,
+        authorization_servers: &[String],
+        resource_name: Option<&str>,
+    ) -> Result<Self, SettingsError> {
         let resource_name = resource_name.unwrap_or(DEFAULT_RESOURCE_NAME);
         let invalid = || {
             SettingsError::new(
@@ -55,7 +103,7 @@ impl ResourceMetadata {
         if !printable {
             return Err(invalid());
         }
-        let rest = resource.strip_prefix("https://").ok_or_else(invalid)?;
+        let rest = resource.strip_prefix(scheme.prefix()).ok_or_else(invalid)?;
         let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
         if host.is_empty() {
             return Err(invalid());
@@ -71,9 +119,10 @@ impl ResourceMetadata {
             .map_err(|_| invalid())?
             .into_bytes();
         let served_path = format!("{METADATA_PATH}{path}");
+        let origin = format!("{}{host}", scheme.prefix());
         Ok(Self {
-            origin: format!("https://{host}"),
-            address: format!("https://{host}{served_path}"),
+            address: format!("{origin}{served_path}"),
+            origin,
             served_path,
             document,
         })
@@ -85,7 +134,7 @@ impl ResourceMetadata {
         &self.address
     }
 
-    /// The origin of the resource, `https://` and its host, to which the door adds the path of a
+    /// The origin of the resource, its scheme and its host with its port, to which the door adds the path of a
     /// request to form the URI a `DPoP` proof is bound to (IDN-10.3).
     pub(crate) fn origin(&self) -> &str {
         &self.origin
@@ -158,6 +207,22 @@ mod tests {
         let metadata = ResourceMetadata::new("https://company.example", &[], None).unwrap();
         let document: Value = serde_json::from_slice(metadata.document()).unwrap();
         assert_eq!(document["resource_name"], "Accipiter");
+    }
+
+    #[test]
+    fn api_2_2a_the_addresses_of_one_computer_use_plain_http() {
+        let resource = "http://localhost:8443/data";
+        let metadata = ResourceMetadata::on_one_computer(resource, &[], None).unwrap();
+        let document: Value = serde_json::from_slice(metadata.document()).unwrap();
+        assert_eq!(document["resource"], resource);
+        assert_eq!(
+            metadata.address(),
+            "http://localhost:8443/.well-known/oauth-protected-resource/data"
+        );
+        assert_eq!(metadata.origin(), "http://localhost:8443");
+        for refused in ["https://localhost:8443", "localhost:8443", "http://"] {
+            assert!(ResourceMetadata::on_one_computer(refused, &[], None).is_err());
+        }
     }
 
     #[test]

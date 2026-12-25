@@ -9,8 +9,10 @@ use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 use super::http::try_send;
-use super::stores::{CATALOG_BUCKET, DURABLE_BUCKET, REGION, endpoint};
+use super::lake::DATA_SOURCE;
+use super::stores::{CATALOG_BUCKET, DURABLE_BUCKET, REGION, WORK_BUCKET, endpoint};
 use crate::common::installation::free_address;
+use crate::common::served::send_stop;
 
 /// The receipt signing key of the previous replica: an invented Ed25519 key (RCP-4.2).
 pub const PREVIOUS_RECEIPT_KEY: &str = "-----BEGIN PRIVATE KEY-----\n\
@@ -34,9 +36,6 @@ const SEAL_KEY: &str = "-----BEGIN PRIVATE KEY-----\n\
 MC4CAQAwBQYDK2VwBCIEIERERERERERERERERERERERERERERERERERERERERERE\n\
 -----END PRIVATE KEY-----\n";
 
-/// The data source of the plans of the conformance model (EXD-4.1).
-const DATA_SOURCE: &str = "conformance:catalog";
-
 /// The pause between two asks of `/readyz`.
 const READY_PAUSE: Duration = Duration::from_millis(250);
 
@@ -46,10 +45,14 @@ const READY_ATTEMPTS: u32 = 720;
 
 /// The version of the previous replica: the last release before the version of the branch
 /// (ADM-8.3, TST-2.14).
-pub const PREVIOUS: &str = "0.6.1";
+pub const PREVIOUS: &str = "0.7.0";
 
 /// The name of the replica of the branch, whose version may still be the previous one.
 pub const CURRENT: &str = "the branch";
+
+/// The keys of `[cache.shared]` that the previous version does not know (CCH-11.1): they are
+/// added once every replica runs the version of the branch.
+pub const LATER_CACHE_KEYS: &str = "max_entries = 1000\nread_timeout_ms = 5000\n";
 
 /// Where the replicas of one run find their shared stores.
 pub struct Shared<'a> {
@@ -57,11 +60,16 @@ pub struct Shared<'a> {
     pub catalog_prefix: &'a str,
     /// The Mergus environment of the run.
     pub environment: &'a str,
+    /// The encryption key of the shared tier: that of the run, so no run finds the results of
+    /// another (CCH-3.2).
+    pub cache_key: &'a str,
+    /// More keys of `[cache.shared]`.
+    pub more_cache_keys: &'a str,
 }
 
 /// The configuration of a replica that listens on `address` with its local place at
-/// `local_temp`: the same text for both versions otherwise (ADM-2.9). 0.6.1 accepts
-/// `[discover]` and does not read it.
+/// `local_temp`: the same text for both versions otherwise (ADM-2.9). 0.7.0 accepts
+/// `[cache]` and does not read it, nor the secret it names.
 pub fn configuration(shared: &Shared<'_>, address: SocketAddr, local_temp: &Path) -> String {
     let catalog = format!("s3://{CATALOG_BUCKET}/{}/", shared.catalog_prefix);
     let local_temp = local_temp.to_string_lossy().replace('\\', "/");
@@ -81,16 +89,21 @@ pub fn configuration(shared: &Shared<'_>, address: SocketAddr, local_temp: &Path
          credentials = \"secret:storage_durable\"\nmax_bytes = \"1GB\"\n\n\
          [storage.seals]\nurl = \"s3://accipiter-seals\"\ncredentials = \"secret:storage_seals\"\n\
          max_bytes = \"1GB\"\n\n\
-         [storage.work]\nurl = \"s3://accipiter-work\"\ncredentials = \"secret:storage_work\"\n\
+         [storage.work]\nurl = \"s3://{WORK_BUCKET}\"\ncredentials = \"secret:storage_work\"\n\
          max_bytes = \"1GB\"\n\n\
          [storage.local_temp]\npath = \"{local_temp}\"\nmax_bytes = \"1GB\"\n\n\
          [receipts]\nsigning_key = \"secret:accipiter_receipt_key\"\n\n\
          [audit]\nretention_days = 1825\nsealed_key = \"secret:accipiter_audit_master_key\"\n\
          seal_signing_key = \"secret:accipiter_audit_seal_key\"\n\n\
-         [sessions]\nsigning_key = \"secret:accipiter_session_key\"\n\n\
+         [sessions]\nsigning_key = \"secret:accipiter_session_key\"\n\
+         publication_poll_seconds = 10\n\n\
+         [cache]\nenabled = true\n\n[cache.memory]\nmax_bytes = 134217728\n\n\
+         [cache.shared]\nmax_bytes = 134217728\nlookup_timeout_ms = 1000\n{more_cache_keys}\
+         encryption_key = \"secret:accipiter_cache_key\"\n\n\
          [executors.duckdb.sources.\"{DATA_SOURCE}\"]\ncredentials = \"secret:conformance_read\"\n\n\
          [discover]\nvalue_search_fields = [\"ORDERS.STATUS\"]\n",
         environment = shared.environment,
+        more_cache_keys = shared.more_cache_keys,
         endpoint = endpoint(),
     )
 }
@@ -171,6 +184,7 @@ impl Replica {
                     "accipiter_owner_digest_key",
                     "T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT08\n",
                 ),
+                ("accipiter_cache_key", shared.cache_key),
                 ("conformance_read", "invented-key\ninvented-secret\n"),
             ],
         );
@@ -214,6 +228,19 @@ impl Replica {
             std::thread::sleep(READY_PAUSE);
         }
         panic!("the {} replica is not ready: {}", self.name, self.log());
+    }
+
+    /// Stops the replica as an operator does, with SIGTERM, and waits for its end (ADM-10.3).
+    pub fn stop(mut self) {
+        send_stop(self.child.id());
+        for _ in 0..READY_ATTEMPTS {
+            if let Some(status) = self.child.try_wait().unwrap() {
+                assert!(status.success(), "{}: {status}", self.name);
+                return;
+            }
+            std::thread::sleep(READY_PAUSE);
+        }
+        panic!("the {} replica does not stop: {}", self.name, self.log());
     }
 
     /// What the replica wrote on its standard output and error.

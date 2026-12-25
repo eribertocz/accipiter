@@ -12,7 +12,8 @@ use accipiter_ports::{
 };
 use serde_json::{Map, Value};
 
-use crate::configuration::{AttributeMapping, IssuerSettings, MachineMarker};
+use super::claims::text_member;
+use crate::configuration::{AttributeMapping, IssuerSettings, MachineMarker, SCOPE, ScopeSource};
 
 type Claims = Map<String, Value>;
 
@@ -25,17 +26,39 @@ fn optional_text(claims: &Claims, name: &str) -> Result<Option<String>, Identity
     }
 }
 
+/// The names of the scopes in the claim `claim`, separated by spaces; none without the claim.
+fn scope_names<'a>(claims: &'a Claims, claim: &str) -> Result<Vec<&'a str>, IdentityRejection> {
+    let text = text_member(claims, claim)?.unwrap_or_default();
+    Ok(text.split(' ').filter(|name| !name.is_empty()).collect())
+}
+
+/// The names of the scopes of the token, in its order: those of its one claim (IDN-6.2), or those
+/// of `scope` that the other claim also holds (IDN-6.2a).
+fn token_scopes<'a>(
+    source: &ScopeSource,
+    claims: &'a Claims,
+) -> Result<Vec<&'a str>, IdentityRejection> {
+    match source {
+        ScopeSource::Claim(claim) => scope_names(claims, claim),
+        ScopeSource::AlsoIn(other) => {
+            let mut asked = scope_names(claims, SCOPE)?;
+            let allowed: BTreeSet<&str> = scope_names(claims, other)?.into_iter().collect();
+            asked.retain(|name| allowed.contains(name));
+            Ok(asked)
+        }
+    }
+}
+
 /// The intersection of the scopes of the token with the ceiling, and one event per distinct
-/// scope dropped, in the order of the token (IDN-6.2, IDN-6.3).
+/// scope dropped, in the order of the token (IDN-6.3).
 fn scopes(
     issuer: &IssuerSettings,
     claims: &Claims,
 ) -> Result<(BTreeSet<Scope>, Vec<SecurityEvent>), IdentityRejection> {
-    let text = optional_text(claims, &issuer.scope_claim)?.unwrap_or_default();
     let mut effective = BTreeSet::new();
     let mut dropped = Vec::new();
     let mut seen = BTreeSet::new();
-    for name in text.split(' ').filter(|name| !name.is_empty()) {
+    for name in token_scopes(&issuer.scopes, claims)? {
         if !seen.insert(name) {
             continue;
         }

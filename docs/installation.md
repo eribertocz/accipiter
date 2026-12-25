@@ -4,7 +4,7 @@ This guide installs one replica of Accipiter, checks it, upgrades it from the pr
 version and removes it. It is kept true for the version on `main` and checked against it before
 each tag (CIN-4.6). Each step names the rule it relies on; the rules are in [`spec/`](../spec/README.md).
 
-The examples use version `0.7.0` on Linux x86-64, and invented names and addresses. Replace them
+The examples use version `0.8.0` on Linux x86-64, and invented names and addresses. Replace them
 with yours. A release brings the same programs in two forms: an archive for each platform, which
 this guide follows, and a [container image](#the-container-image) for Linux x86-64.
 
@@ -22,7 +22,7 @@ exits 1.
 
 ```sh
 mkdir -p /opt/accipiter
-tar -xzf accipiter-0.7.0-linux-x86-64.tar.gz -C /opt/accipiter
+tar -xzf accipiter-0.8.0-linux-x86-64.tar.gz -C /opt/accipiter
 ```
 
 What the programs need from the system (CIN-4.8):
@@ -34,7 +34,7 @@ What the programs need from the system (CIN-4.8):
 - **macOS:** macOS 14 or later.
 - **Windows:** no library that Windows does not bring.
 
-`/opt/accipiter/accipiter --version` prints `accipiter 0.7.0` and needs no configuration (ADM-10.1).
+`/opt/accipiter/accipiter --version` prints `accipiter 0.8.0` and needs no configuration (ADM-10.1).
 
 ## 2. Write the configuration
 
@@ -128,12 +128,18 @@ worker_temp = "8GB"
 What it declares:
 
 - **Identity.** `identity.resource` is the address clients see. Each issuer names the identity
-  provider whose access tokens are accepted (IDN-2).
+  provider whose access tokens are accepted (IDN-2). Turn on `scopes_in_both_claims`, with a
+  `scope_claim` other than `scope`, when the provider lists in that claim what the person may have
+  and in `scope` what was asked for the token: only the scopes in both are granted (IDN-6.2a).
+  Version 0.7.0 does not know this key and does not start with it: in an upgrade, add it only once
+  every replica runs 0.8.0 (section 5).
 - **The API door.** `doors.api.enabled` is `false` unless configured (API-1.4). With
   `doors.api.tls.mode = "upstream"`, equipment in front of Accipiter terminates TLS, and
-  Accipiter listens only on the interface of `doors.api.listen` (API-2.2). There is no
-  unencrypted mode without that declaration (API-2.2). To let Accipiter encrypt the connections
-  itself, see [Direct TLS instead of `upstream`](#direct-tls-instead-of-upstream).
+  Accipiter listens only on the interface of `doors.api.listen` (API-2.2). To let Accipiter
+  encrypt the connections itself, see
+  [Direct TLS instead of `upstream`](#direct-tls-instead-of-upstream). Without either declaration
+  there is no unencrypted mode, except for
+  [a trial on one computer](#a-trial-on-one-computer) (API-2.2, API-2.2a).
 - **Storage.** Each place is declared on its own, with its own credentials, and reached through
   `[storage.s3]` (OPS-2.1). The seals place uses another bucket and other credentials than every
   other place (OPS-2.1). Each place has a size cap, `max_bytes` (OPS-2.6). The local temporary
@@ -148,7 +154,7 @@ What it declares:
   From 0.7.0, in place of `catalog_url`, `location` takes the same value as the `location` of
   `[gold]` in Mergus: the catalog is then read from `catalog/` under it. Give one of the two
   (ADM-10.14). Version 0.6.1 does not know `location` and does not start with it: in an upgrade,
-  add it only once every replica runs 0.7.0 (section 5).
+  add it only once every replica runs 0.7.0 or later.
 
 The discover functions work without any key. From 0.7.0 the optional section `[discover]` changes
 their limits (DIS-1.9); these are the defaults, and a value out of its range stops the start:
@@ -312,6 +318,38 @@ private_key = "secret:accipiter_tls_key"
 a secret and stays outside the secrets directory. `private_key` names the secret of the private
 key that matches it (API-2.2, OPS-4.1a). Accipiter then offers TLS 1.3 only, with HTTP/2 and
 HTTP/1.1, and refuses earlier versions (API-2.1).
+
+### A trial on one computer
+
+From 0.8.0, to try Accipiter without certificates, with its clients and its identity provider on the same
+computer, give it the address `http://localhost:<port>`, where `<port>` is the port of its door,
+and write no `[doors.api.tls]` (API-2.2a):
+
+```toml
+[identity]
+resource = "http://localhost:8443"
+
+[[identity.issuers]]
+id = "company"
+issuer = "http://localhost:8445"
+max_scopes = ["accipiter:query"]
+
+[doors.api]
+enabled = true
+listen = "127.0.0.1:8443"
+```
+
+- The door must listen on a loopback address, and no other `http://` address is accepted (API-2.2a).
+- The addresses of an issuer may use `http://` only with the host `localhost`, `127.0.0.1` or
+  `[::1]`; any other host needs HTTPS (IDN-2.4c).
+- Every token is checked as in any other installation. Each start writes one line of level `warn`:
+  `plain HTTP on this computer only: no other computer can connect`.
+
+**Other people need an installation with HTTPS.** On one computer nothing travels over a network.
+From another computer, tokens and data would cross the network without encryption, and anyone on the
+way could read them and use the tokens as their owner. That is why no other computer can connect.
+To serve other people, change `identity.resource` to an `https://` address, use HTTPS for the
+issuers, and declare `[doors.api.tls]` with `mode = "upstream"` or `"direct"`.
 
 ### Fields searchable by value
 
@@ -487,8 +525,8 @@ docker run --detach --name accipiter --read-only --cap-drop=ALL \
 without access to `ghcr.io`. Copy it to a registry of your own, which keeps its digest:
 
 ```sh
-skopeo copy --preserve-digests oci-archive:accipiter-0.7.0-linux-x86-64.oci.tar \
-  docker://registry.company.example/accipiter:0.7.0
+skopeo copy --preserve-digests oci-archive:accipiter-0.8.0-linux-x86-64.oci.tar \
+  docker://registry.company.example/accipiter:0.8.0
 ```
 
 `docker load` reads this file only when Docker uses the containerd image store; with the classic
@@ -528,26 +566,39 @@ Two consecutive versions coexist: a replica of the new version reads what the pr
 and what it writes stays readable by the previous one while the upgrade lasts (ADM-8.3). Upgrade
 one replica at a time, with both versions running at once:
 
-1. Download and verify the archive of 0.7.0 (section 1).
-2. No key is required, renamed or removed. If you want the optional section `[discover]`
-   (section 2), add it now, the same on every replica: version 0.6.1 accepts it and does not read
-   it, so every replica reads the same configuration. Do not add `mergus.location` yet: version
-   0.6.1 does not know it (ADM-2.3).
+1. Download and verify the archive of 0.8.0 (section 1), and count its memory: a replica without a
+   cache can take up to 256 MiB more than 0.7.0 did, for the results it holds while they run and
+   are delivered (section 2, REC-9.1b).
+2. No key is required, renamed or removed: the configuration of 0.7.0 is valid as it is, and nothing
+   is cached until you ask for it (CCH-1.7). Look for a section `[cache]` in it: 0.7.0 accepted the
+   section and did not read it, so if it is there it takes effect now. If you want the cache, you can
+   add it now, the same on every replica, except the two keys of step 5. With `[cache.shared]`, first
+   write the secret `accipiter_cache_key` in the secrets directory of every replica (section 2).
 3. Check that configuration with `accipiter check` of the new version (ADM-2.4).
 4. For each replica in turn: take it out of the load balancer, stop it (section 3), replace both
    programs, start it with the same configuration, and put it back once `/readyz` answers 200
    (section 4). Then go on with the next replica.
-5. Once every replica runs 0.7.0, you can replace `mergus.catalog_url` with `mergus.location`
-   (section 2, ADM-10.14), the same on every replica. To go back to 0.6 later, put
-   `mergus.catalog_url` back first.
+5. Once every replica runs 0.8.0, you can add what 0.7.0 refuses to start with, the same on every
+   replica (ADM-2.3): `scopes_in_both_claims` of an issuer (IDN-6.2a), and `max_entries` and
+   `read_timeout_ms` of `[cache.shared]` (CCH-11.1).
 
-While both versions run, a replica of 0.6 answers `ACC_NOT_YET_AVAILABLE` to a function that 0.7.0
-adds: that is expected, and is not a failure of the upgrade (ADM-8.3).
+While both versions run, a replica of 0.7 answers `ACC_NOT_YET_AVAILABLE` to the two functions of
+the cache that 0.8.0 adds: that is expected, and is not a failure of the upgrade (ADM-8.3). It keeps
+no results, so a purge has nothing to do there: ask a replica of 0.8 for it. Nor does it know
+that Mergus withdrew a publication: a session pinned to it goes on in a replica of 0.7, and ends in
+one of 0.8 with `ACC_SES_PUBLICATION_WITHDRAWN` (SES-6.8).
 
-You can go back to 0.6 in the same way: it reads what 0.7.0 wrote. **Do not run 0.5 or earlier over
-the same places once 0.7.0 has run.** The receipts that 0.7.0 keeps name their owner in a form that
-only 0.6.0 and later read (OPS-2.14b), so an earlier version answers that they do not exist. From
-0.5, upgrade to 0.6.1 first, with the guide of that version.
+You can go back to 0.7 in the same way: it reads what 0.8.0 wrote. First take the keys of step 5 out
+of the configuration, on every replica. **Without `scopes_in_both_claims`, a token has again every
+scope of the claim that `scope_claim` names, also those that were not asked for it:** lower
+`max_scopes` first if that is too much. A [trial on one computer](#a-trial-on-one-computer) does not
+start with 0.7. The rest of `[cache]` can stay: 0.7 does not read it. Keep the objects
+under `cache-marks/` of the durable place: 0.8.0 needs them when you come back to it.
+
+Go one minor version at a time, in both directions: from 0.6, upgrade to 0.7.0 first, with the guide
+of that version. **Do not run 0.5 or earlier over the same places once 0.7.0 or later has run.** The
+receipts they keep name their owner in a form that only 0.6.0 and later read (OPS-2.14b), so an
+earlier version answers that they do not exist.
 
 ## 6. Uninstall
 
@@ -557,7 +608,8 @@ there is yours to keep or remove (OPS-2):
 
 - **Durable place** (`storage.durable.url`): the audit log, the receipts, the registered models,
   the active model and its history, the list of adopted publications, the public history of the
-  receipt and ticket signing keys (OPS-2), and one probe object `_accipiter/probes/<UUIDv7>` per
+  receipt and ticket signing keys (OPS-2), the marks of the purges of the cache under
+  `cache-marks/` (CCH-7.4), and one probe object `_accipiter/probes/<UUIDv7>` per
   start-up (OPS-2.3). Accipiter's store offers no deletion there (OPS-2.2). The audit log is the
   record of who saw what: keep it for its retention (`audit.retention_days`) before you delete it.
 - **Seals place** (`storage.seals.url`): the seals of the audit log and their time stamps

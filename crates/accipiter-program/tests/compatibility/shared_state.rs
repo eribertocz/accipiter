@@ -1,6 +1,6 @@
 //! What a replica of the previous version and one of the branch share besides the receipts, the
 //! models and the chains (ADM-8.3): the sessions, and the audit log with the
-//! records of the discover functions, which the previous version does not have.
+//! records of the discover functions and of the cache, which the previous version does not have.
 
 use serde_json::{Value, json};
 
@@ -47,11 +47,10 @@ fn every_record() -> Value {
     json!({ "from": "2000-01-01T00:00:00Z", "to": "2100-01-01T00:00:00Z" })
 }
 
-/// Every record of a request that `reader` finds, page by page
-/// (AUD-8.1a).
-fn records_found(reader: &Replica) -> Vec<Value> {
+/// Every record of `kind` that `reader` finds, page by page (AUD-8.1a).
+fn records_found(reader: &Replica, kind: &str) -> Vec<Value> {
     let mut search = every_record();
-    search["kind"] = json!("request");
+    search["kind"] = json!(kind);
     search["limit"] = json!(500);
     let mut found = Vec::new();
     loop {
@@ -77,9 +76,8 @@ fn assert_found(reader: &Replica, records: &[Value], request_id: &str, phases: &
     }
 }
 
-/// Asserts that the previous version, which does not serve the discover functions, finds the
-/// records that the replica of the branch writes for them, and that both versions verify the
-/// whole audit log.
+/// Asserts that each version finds the records that the other writes for the discover functions,
+/// and that both verify the whole audit log.
 pub fn assert_discover_records_read(previous: &Replica, current: &Replica) {
     let values = json!({ "field": "ORDERS.STATUS" }).to_string();
     let text = json!({ "text": "open" }).to_string();
@@ -96,24 +94,49 @@ pub fn assert_discover_records_read(previous: &Replica, current: &Replica) {
         ("POST", "/v1/catalog/search", Some(text.as_str()), &["end"]),
         ("POST", "/v1/values/search", Some(text.as_str()), &["end"]),
     ];
-    let mut asked = Vec::new();
-    for (method, path, body, phases) in functions {
-        let ask = |replica: &Replica| {
-            let user = token(replica.address, &USER);
-            send(replica.address, method, path, Some(&user), body)
-        };
-        let refused = ask(previous);
-        assert_eq!(refused.json()["code"], "ACC_NOT_YET_AVAILABLE", "{path}");
-        let answer = ask(current);
-        assert_eq!(answer.status, 200, "{path}: {}", answer.text());
-        let request_id = answer.header("accipiter-request-id").unwrap().to_owned();
-        asked.push((request_id, phases));
+    for (writer, reader) in [(previous, current), (current, previous)] {
+        let mut asked = Vec::new();
+        for (method, path, body, phases) in functions {
+            let user = token(writer.address, &USER);
+            let answer = send(writer.address, method, path, Some(&user), body);
+            let name = writer.name;
+            assert_eq!(answer.status, 200, "{name} {path}: {}", answer.text());
+            let request_id = answer.header("accipiter-request-id").unwrap().to_owned();
+            asked.push((request_id, phases));
+        }
+        let records = records_found(reader, "request");
+        for (request_id, phases) in &asked {
+            assert_found(reader, &records, request_id, phases);
+        }
     }
-    let records = records_found(previous);
-    for (request_id, phases) in &asked {
-        assert_found(previous, &records, request_id, phases);
-    }
-    for replica in [previous, current] {
+    assert_audit_log_intact(&[previous, current]);
+}
+
+/// Asserts that `reader` finds the records of the purge `mark` and of the withdrawal of the
+/// publication `withdrawn` (CCH-6.4, CCH-7.2).
+pub fn assert_cache_records_found(reader: &Replica, mark: u64, withdrawn: &str) {
+    let purges = records_found(reader, "admin");
+    assert!(
+        purges
+            .iter()
+            .any(|record| record["outcome"]["mark"] == mark),
+        "{} finds the purge {mark}",
+        reader.name
+    );
+    let withdrawals = records_found(reader, "system");
+    assert!(
+        withdrawals.iter().any(|record| {
+            let asked = &record["asked"];
+            asked["action"] == "cache_publication_withdrawn" && asked["manifest_id"] == withdrawn
+        }),
+        "{} finds the withdrawal",
+        reader.name
+    );
+}
+
+/// Asserts that each of `replicas` finds the whole audit log intact (AUD-8.3).
+pub fn assert_audit_log_intact(replicas: &[&Replica]) {
+    for replica in replicas {
         let verified = accepted(replica, "/v1/audit/verify", &AUDITOR, &every_record());
         let status = verified.json()["status"].clone();
         assert_eq!(status, "intact", "{}: {}", replica.name, verified.text());

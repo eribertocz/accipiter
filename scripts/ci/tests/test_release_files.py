@@ -228,13 +228,14 @@ class SheetTests(unittest.TestCase):
         self.assertIn("accipiter.receipt", [entry["name"] for entry in document["provides"]])
 
     def cin_4_8_sheet_declares_the_optional_bindings_of_c6_1_1(self):
-        """The claim of the scopes and the place of Mergus."""
+        """The claim of the scopes, the place of Mergus and plain HTTP on one computer."""
         document = sheet.sheet(self.directory, VERSION, COMMIT, "sha256:" + "a" * 64)
         self.assertEqual(document["delivery_contract"], "1.1")
         bindings = document["configuration"]["bindings"]
         self.assertEqual(bindings["issuer_keys"]["scope_claim"], "scope_claim")
         self.assertEqual(bindings["peer_places"],
                          [{"module": "mergus", "place": "gold", "key": "mergus.location"}])
+        self.assertIs(bindings["loopback_http"], True)
 
     def cin_4_8_sheet_of_another_version_fails(self):
         """The facts of one version are never published for the next one unreviewed."""
