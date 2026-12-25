@@ -45,14 +45,10 @@ const READY_ATTEMPTS: u32 = 720;
 
 /// The version of the previous replica: the last release before the version of the branch
 /// (ADM-8.3, TST-2.14).
-pub const PREVIOUS: &str = "0.7.0";
+pub const PREVIOUS: &str = "0.8.0";
 
 /// The name of the replica of the branch, whose version may still be the previous one.
 pub const CURRENT: &str = "the branch";
-
-/// The keys of `[cache.shared]` that the previous version does not know (CCH-11.1): they are
-/// added once every replica runs the version of the branch.
-pub const LATER_CACHE_KEYS: &str = "max_entries = 1000\nread_timeout_ms = 5000\n";
 
 /// Where the replicas of one run find their shared stores.
 pub struct Shared<'a> {
@@ -63,13 +59,10 @@ pub struct Shared<'a> {
     /// The encryption key of the shared tier: that of the run, so no run finds the results of
     /// another (CCH-3.2).
     pub cache_key: &'a str,
-    /// More keys of `[cache.shared]`.
-    pub more_cache_keys: &'a str,
 }
 
 /// The configuration of a replica that listens on `address` with its local place at
-/// `local_temp`: the same text for both versions otherwise (ADM-2.9). 0.7.0 accepts
-/// `[cache]` and does not read it, nor the secret it names.
+/// `local_temp`: the same text for both versions otherwise (ADM-2.9).
 pub fn configuration(shared: &Shared<'_>, address: SocketAddr, local_temp: &Path) -> String {
     let catalog = format!("s3://{CATALOG_BUCKET}/{}/", shared.catalog_prefix);
     let local_temp = local_temp.to_string_lossy().replace('\\', "/");
@@ -98,12 +91,12 @@ pub fn configuration(shared: &Shared<'_>, address: SocketAddr, local_temp: &Path
          [sessions]\nsigning_key = \"secret:accipiter_session_key\"\n\
          publication_poll_seconds = 10\n\n\
          [cache]\nenabled = true\n\n[cache.memory]\nmax_bytes = 134217728\n\n\
-         [cache.shared]\nmax_bytes = 134217728\nlookup_timeout_ms = 1000\n{more_cache_keys}\
+         [cache.shared]\nmax_bytes = 134217728\nlookup_timeout_ms = 1000\n\
+         max_entries = 1000\nread_timeout_ms = 5000\n\
          encryption_key = \"secret:accipiter_cache_key\"\n\n\
          [executors.duckdb.sources.\"{DATA_SOURCE}\"]\ncredentials = \"secret:conformance_read\"\n\n\
          [discover]\nvalue_search_fields = [\"ORDERS.STATUS\"]\n",
         environment = shared.environment,
-        more_cache_keys = shared.more_cache_keys,
         endpoint = endpoint(),
     )
 }

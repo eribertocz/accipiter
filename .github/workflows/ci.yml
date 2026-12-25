@@ -579,12 +579,12 @@ jobs:
             --endpoint-url http://127.0.0.1:7070)
           "${admin[@]}" create-user --access "${seals_access_key}" --secret "${seals_secret_key}" --role user
           "${admin[@]}" create-bucket --owner "${seals_access_key}" --bucket accipiter-seals
-      # The release binaries of 0.7.0 for the coexistence test, whose archive must have its pinned
+      # The release binaries of 0.8.0 for the coexistence test, whose archive must have its pinned
       # SHA-256 (TST-2.14, CIN-4.3); the test finds them through the variable.
       - name: Fetch the binaries of the previous release
         run: |
           python3 scripts/ci/fetch_previous_release.py
-          echo "ACCIPITER_TEST_PREVIOUS_RELEASE=${PWD}/target/previous-release/0.7.0/bin" >> "$GITHUB_ENV"
+          echo "ACCIPITER_TEST_PREVIOUS_RELEASE=${PWD}/target/previous-release/0.8.0/bin" >> "$GITHUB_ENV"
       - name: Run the check
         run: just object-storage
       - name: Show the logs of the server

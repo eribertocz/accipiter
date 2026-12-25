@@ -1,5 +1,5 @@
-//! The coexistence of two consecutive versions (ADM-8.3, TST-2.14, RDM-3.1): a replica of 0.7.0,
-//! the release binary of `v0.7.0`, and a replica of the binary built from the branch run at once
+//! The coexistence of two consecutive versions (ADM-8.3, TST-2.14, RDM-3.1): a replica of 0.8.0,
+//! the release binary of `v0.8.0`, and a replica of the binary built from the branch run at once
 //! against the same real stores of TST-3.6, and each reads what the other writes.
 //!
 //! What each reads of the other: the receipts kept for `GET /v1/receipts/{id}` (API-4.2), whose
@@ -11,15 +11,15 @@
 //! and that the whole log verifies with each version and with the public seal keys of
 //! `seal-keys/` (AUD-8.3a, AUD-6.5).
 //!
-//! Both have the same configuration, with the result cache and its shared tier on: 0.7.0 accepts
-//! it and does not read it. A test of its own follows an upgrade with what 0.8.0 adds to the shared
-//! places, which 0.7.0 does not know: the results of the shared tier, the marks of `cache-marks/`
-//! and the withdrawals (CCH-3.2, CCH-6, CCH-7.4). 0.7.0 goes on answering beside them, starts over
-//! them, takes the place of the branch when an operator goes back, and leaves them as they were.
-//! It answers `ACC_NOT_YET_AVAILABLE` to the functions of the cache, which is expected (ADM-8.3).
+//! Both have the same configuration, with the result cache and its shared tier on. A test of its own
+//! follows an upgrade over that tier (CCH-1.2, CCH-3.2): 0.8.0 compiles with Menura 1.6.2 and the
+//! branch with 1.7.0, so each finds the results of the other only when both write one plan. Each
+//! obeys the marks of `cache-marks/` and the withdrawals (CCH-6, CCH-7.4) that the other writes.
+//! 0.8.0 starts over what the branch wrote, takes its place when an operator goes back, and leaves
+//! it as it was.
 //!
-//! The binaries of 0.7.0 are the ones of its release, checked against the sums that the release
-//! publishes. `ACCIPITER_TEST_PREVIOUS_RELEASE` names their directory. Nothing of 0.7.0 is built
+//! The binaries of 0.8.0 are the ones of its release, checked against the sums that the release
+//! publishes. `ACCIPITER_TEST_PREVIOUS_RELEASE` names their directory. Nothing of 0.8.0 is built
 //! from source or committed.
 //! The test needs the server running, so it is ignored by `cargo test` and run by
 //! `just object-storage`. Each run has its own catalog, environment and model versions, so runs
@@ -48,7 +48,7 @@ use compatibility::cached;
 use compatibility::http::{QUESTION, path_segment, send, token};
 use compatibility::inputs::Inputs;
 use compatibility::lake::ORDERS;
-use compatibility::replica::{LATER_CACHE_KEYS, Replica};
+use compatibility::replica::Replica;
 use compatibility::run::Run;
 use compatibility::shared_state;
 use compatibility::stores::{self, Chain, DURABLE_BUCKET};
@@ -106,6 +106,11 @@ struct Answered {
 fn jws_part(receipt: &str, position: usize) -> Value {
     let part = receipt.split('.').nth(position).unwrap();
     serde_json::from_slice(&accipiter_contracts::base64::decode_url(part).unwrap()).unwrap()
+}
+
+/// Whether the receipt of `answered` says that the result came from the cache.
+fn is_from_cache(answered: &Answered) -> bool {
+    jws_part(&answered.receipt, 1)["cache"] == true
 }
 
 /// Whether `answer` is the `ACC_REC_NO_ACTIVE_MODEL` of a replica that read the registry before
@@ -339,8 +344,8 @@ fn tst_1_1_a_freshly_copied_binary_runs_at_once_while_other_threads_start_proces
 }
 
 #[test]
-#[ignore = "needs the S3-compatible server of `just object-storage` and the v0.7.0 binaries"]
-fn adm_8_3_tst_2_14_a_replica_of_0_7_0_and_one_of_the_branch_read_what_the_other_writes() {
+#[ignore = "needs the S3-compatible server of `just object-storage` and the v0.8.0 binaries"]
+fn adm_8_3_tst_2_14_a_replica_of_0_8_0_and_one_of_the_branch_read_what_the_other_writes() {
     let _turn = turn();
     let Some(inputs) = Inputs::find() else {
         return;
@@ -384,65 +389,67 @@ fn adm_8_3_tst_2_14_a_replica_of_0_7_0_and_one_of_the_branch_read_what_the_other
 }
 
 #[test]
-#[ignore = "needs the S3-compatible server of `just object-storage` and the v0.7.0 binaries"]
-fn adm_8_3_tst_2_14_0_7_0_works_beside_the_cache_of_the_branch_and_after_it() {
+#[ignore = "needs the S3-compatible server of `just object-storage` and the v0.8.0 binaries"]
+fn adm_8_3_tst_2_14_0_8_0_and_the_branch_share_the_cache_and_each_gives_its_own_answers() {
     let _turn = turn();
     let Some(inputs) = Inputs::find() else {
         return;
     };
-    let mut run = Run::prepare(&inputs);
+    let run = Run::prepare(&inputs);
     let [first, second, third] = &run.lake.publications;
     let previous = run.start_previous(&inputs);
     let current = run.start_current(&inputs);
     let model = register_and_activate(&previous, &run.model(&inputs, "cached"));
+
+    // The two compilers write one plan for the question: the branch finds the result of 0.8.0.
+    assert!(!is_from_cache(&query_with_model(&previous, &model)));
+    run.wait_for_shared(1);
+    assert!(is_from_cache(&query_with_model(&current, &model)));
+    // They write two for the other: each executes its own, and then finds only its own.
+    let (rows, cached) = cached::ask_other_plan(&previous);
+    assert!(!rows.is_empty() && !cached);
+    run.wait_for_shared(2);
+    assert_eq!(cached::ask_other_plan(&current), (rows.clone(), false));
+    run.wait_for_shared(3);
     for replica in [&previous, &current] {
-        query_with_model(replica, &model);
+        assert_eq!(cached::ask_other_plan(replica), (rows.clone(), true));
     }
     let kept = query_kept(&current, &model);
-    cached::assert_no_cache_yet(&previous);
 
-    // The shared tier: only the branch uses it, and it finds it again after a restart.
-    run.wait_for_shared(1);
-    current.stop();
-    let current = run.start_current(&inputs);
-    assert_eq!(cached::ask(&current), (first.total, true));
-    assert_eq!(cached::ask(&previous), (first.total, false));
-
-    // A purge, and then a publication that is withdrawn.
+    // A purge by the branch, which 0.8.0 obeys; then a publication that the branch reads first.
     let mark = cached::purge(&current, ORDERS);
     assert_eq!(cached::ask(&current), (first.total, false));
+    cached::wait_for_mark(&previous, mark);
+    assert_eq!(cached::ask(&previous).0, first.total);
+    let before = run.shared_results();
     run.publish(&inputs, second);
-    for replica in [&previous, &current] {
-        cached::ask_until(replica, second.total);
-    }
+    cached::ask_until(&current, second.total);
+    run.wait_for_shared(before + 1);
+    assert!(cached::ask_until(&previous, second.total));
+    // That publication is withdrawn.
     run.withdraw(&inputs, second, third);
     for replica in [&previous, &current] {
         cached::ask_until(replica, third.total);
     }
 
-    // The previous version starts again over all of it, and reads what the branch wrote.
+    // 0.8.0 starts again over all of it, and reads what the branch wrote.
     previous.stop();
     let previous = run.start_previous(&inputs);
-    assert_eq!(cached::ask(&previous), (third.total, false));
+    assert_eq!(cached::ask(&previous), (third.total, true));
     assert_receipt_read(&previous, &current, &kept);
     shared_state::assert_cache_records_found(&previous, mark, second.id);
     shared_state::assert_audit_log_intact(&[&previous, &current]);
 
-    // Going back: the previous version in the place of the branch.
+    // Going back: 0.8.0 in the place of the branch.
     current.stop();
     let back = run.go_back(&inputs);
-    assert_eq!(cached::ask(&back), (third.total, false));
+    assert_eq!(cached::ask(&back), (third.total, true));
     shared_state::assert_audit_log_intact(&[&back]);
     back.stop();
     previous.stop();
 
-    // The upgrade again, now with the keys that only the branch knows: what the cache wrote is
-    // still there.
-    run.more_cache_keys = LATER_CACHE_KEYS;
+    // The upgrade again: what the cache wrote is still there.
     let current = run.start_current(&inputs);
     assert_eq!(cached::last_mark(&current), mark);
-    assert_eq!(
-        cached::ask(&current),
-        (run.lake.publications[2].total, true)
-    );
+    assert_eq!(cached::ask(&current), (third.total, true));
 }
