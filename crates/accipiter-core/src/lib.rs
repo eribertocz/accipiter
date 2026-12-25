@@ -104,6 +104,6 @@ pub use query::{
     CacheState, CancelAnswer, CatalogAsked, CatalogOperation, CatalogReply, ClientLimits,
     Comparison, DataComponents, DiscoverChecked, DiscoverComponents, DiscoverFunction, DiscoverPin,
     DiscoverReceived, Freshness, ModelOperation, QueryPath, READINESS_INTERVAL, ReadinessWatch,
-    ReceiptVerdict, Received, Regeneration, RequestKind, RequestPlace, ResultItem, ResultStream,
-    STATUS_RETENTION, SessionReceived,
+    ReceiptVerdict, Received, Regeneration, ReplicaStatus, RequestKind, RequestPlace, ResultItem,
+    ResultStream, STATUS_RETENTION, SessionReceived,
 };

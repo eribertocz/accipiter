@@ -30,8 +30,9 @@ pub use user::LimitedUser;
 ///
 /// Each method decides at once (LIM-1.3); none waits. The order in which the request path asks
 /// them is the request path's: at stage 3 the requests per minute, then the simultaneous requests,
-/// then the daily quota (LIM-3.1); at stage 7 the turn of the query (LIM-3.2).
-pub trait RequestLimits: Send + Sync {
+/// then the daily quota (LIM-3.1); at stage 7 the turn of the query (LIM-3.2). An operator reads
+/// their state ([`LimitsReading`], LIM-11.4).
+pub trait RequestLimits: LimitsReading {
     /// Admits one more request of `user` within the requests per minute of its lane, and counts
     /// it (LIM-4.2). A rejected request is not counted.
     ///

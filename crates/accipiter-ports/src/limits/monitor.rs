@@ -35,7 +35,7 @@ pub trait LimitsMonitor: Send + Sync {
 
 /// The state of the lanes, the memory and the circuit breakers of a replica (LIM-11.4a). It names
 /// no user.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LimitsStatus {
     /// Each lane that has processes, in the order of LIM-2.1.
     pub lanes: Vec<LaneStatus>,
@@ -63,7 +63,7 @@ pub struct LaneStatus {
 }
 
 /// The memory a replica declares (LIM-2.6).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct MemoryBudget {
     /// The worker processes, the reserve of the main process and the memory of the cache.
     pub declared_bytes: u64,

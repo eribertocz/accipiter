@@ -5,7 +5,7 @@
 //! receipt, its auditor and operator levels, the comparison of two requests and the session
 //! summary; from 0.7.0, the functions over the catalog of a user, the values of a field and
 //! the search over them, the freshness, the capabilities and the explanation of a question; from
-//! 0.8.0, the usage and the purge of the result cache.
+//! 0.8.0, the usage and the purge of the result cache; from 0.9.0, the status of the replica.
 
 use accipiter_core::{Identity, Scope};
 
@@ -50,6 +50,8 @@ pub(crate) enum ServedFunction {
     CacheUsage,
     /// `POST /v1/admin/cache/purge` (CCH-10.2).
     PurgeCache,
+    /// `GET /v1/admin/status` (LIM-11.4a).
+    ReplicaStatus,
     /// `POST /v1/audit/search` (AUD-8.1a).
     SearchAudit,
     /// `GET /v1/audit/mine` (AUD-8.2a).
@@ -110,6 +112,7 @@ impl ServedFunction {
             (Method::Post, "/v1/admin/models/{version}/activate") => Some(Self::ActivateModel),
             (Method::Get, "/v1/admin/cache") => Some(Self::CacheUsage),
             (Method::Post, "/v1/admin/cache/purge") => Some(Self::PurgeCache),
+            (Method::Get, "/v1/admin/status") => Some(Self::ReplicaStatus),
             (Method::Post, "/v1/audit/search") => Some(Self::SearchAudit),
             (Method::Get, "/v1/audit/mine") => Some(Self::MyQueries),
             (Method::Post, "/v1/audit/verify") => Some(Self::VerifyAudit),
@@ -218,6 +221,7 @@ impl ServedFunction {
                 | Self::ProposeModel
                 | Self::ApproveModel
                 | Self::ActivateModel
+                | Self::ReplicaStatus
         ) || self.is_cache()
     }
 

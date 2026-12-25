@@ -24,7 +24,10 @@ use accipiter_core::interfaces::{AskedTurn, Consumption, ExecutionTurn, UserLimi
 use accipiter_core::interfaces::{
     AuditLink, InvalidReceipt, KeyStanding, ReceiptCheck, ValidReceipt, VerifyFailure, VerifyNotice,
 };
-use accipiter_core::{Clock, DataComponents, UtcTimestamp};
+use accipiter_core::interfaces::{
+    CircuitStatus, LaneStatus, LimitsReading, LimitsStatus, MemoryBudget,
+};
+use accipiter_core::{Clock, DataComponents, Lane, UtcTimestamp};
 use arrow::array::{Array, Int64Array, RecordBatch};
 use arrow::datatypes::{DataType, Field, Schema};
 
@@ -154,6 +157,31 @@ impl Executor for TestExecutor {
 
 /// Limits that admit everything, with generous execution limits.
 struct OpenLimits;
+
+/// One lane that is full, a budget, and two sources, one with its circuit breaker open.
+impl LimitsReading for OpenLimits {
+    fn status(&self) -> LimitsStatus {
+        let circuit = |source: &str, retry_after_seconds| CircuitStatus {
+            source: source.to_owned(),
+            retry_after_seconds,
+        };
+        LimitsStatus {
+            lanes: vec![LaneStatus {
+                lane: Lane::new("screen".to_owned()),
+                workers: 6,
+                busy: 6,
+                queued: 2,
+                queue_length: 60,
+                in_progress: 8,
+            }],
+            memory: MemoryBudget {
+                declared_bytes: 32_212_254_720,
+                budget_bytes: Some(51_539_607_552),
+            },
+            circuit_breakers: vec![circuit("gold", None), circuit("silver", Some(7))],
+        }
+    }
+}
 
 impl RequestLimits for OpenLimits {
     fn admit_rate(&self, _user: &LimitedUser) -> Result<(), LimitRejection> {

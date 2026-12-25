@@ -64,6 +64,8 @@ pub(super) struct Places {
     unidentified: Arc<Semaphore>,
     /// Those of the functions of the lane `emergency` that run.
     emergency: Arc<Semaphore>,
+    /// Shared by the place of each request counted, so that its owners are those requests.
+    counted: Arc<()>,
 }
 
 impl Places {
@@ -76,7 +78,14 @@ impl Places {
             any: Arc::new(Semaphore::new(any)),
             unidentified: Arc::new(Semaphore::new(UNIDENTIFIED_PLACES)),
             emergency: Arc::new(Semaphore::new(EMERGENCY_PLACES)),
+            counted: Arc::default(),
         }
+    }
+
+    /// The requests in progress now, but the health checks (LIM-10.2).
+    pub(super) fn in_progress(&self) -> u64 {
+        let owners = Arc::strong_count(&self.counted);
+        u64::try_from(owners.saturating_sub(1)).unwrap_or(u64::MAX)
     }
 }
 
@@ -96,6 +105,8 @@ pub enum RequestKind {
 #[derive(Debug)]
 pub struct RequestPlace {
     emergency: Arc<Semaphore>,
+    /// Counts the request as long as the place; `None` for a health check.
+    _counted: Option<Arc<()>>,
     held: Mutex<Held>,
 }
 
@@ -152,6 +163,7 @@ impl QueryPath {
         };
         Some(RequestPlace {
             emergency: Arc::clone(&places.emergency),
+            _counted: (kind != RequestKind::Health).then(|| Arc::clone(&places.counted)),
             held: Mutex::new(Held {
                 _place: place,
                 slot: None,

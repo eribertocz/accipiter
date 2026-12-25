@@ -277,7 +277,7 @@ fn idn_12_6_a_token_of_post_dev_token_passes_through_idn_3() {
     assert_eq!(document["expires_in"], 300);
     let token = document["access_token"].as_str().unwrap();
     let admitted = get(address, "/v1/admin/status", Some(token));
-    assert!(admitted.starts_with("HTTP/1.1 501"), "{admitted}");
+    assert!(admitted.starts_with("HTTP/1.1 200"), "{admitted}");
     let forged = format!("{token}x");
     let refused = get(address, "/v1/admin/status", Some(&forged));
     assert!(refused.starts_with("HTTP/1.1 401"), "{refused}");

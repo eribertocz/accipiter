@@ -15,7 +15,8 @@
 //! The administration routes of the model registry go through the core as well
 //! ([`QueryPath::administer`]), so that every action is recorded before it is applied
 //! (ADM-1.2), and so do the usage and the purge of the cache ([`QueryPath::cache_usage`],
-//! [`QueryPath::purge_cache`], CCH-10). So do the session routes ([`QueryPath::session`]), each with its one end record
+//! [`QueryPath::purge_cache`], CCH-10), and the status of the lanes for an operator
+//! ([`QueryPath::replica_status`], LIM-11.4a). So do the session routes ([`QueryPath::session`]), each with its one end record
 //! (AUD-2.5); and the discover functions that execute no query ([`QueryPath::discover`]), each
 //! with its one end record too (DIS-1.7a), and the functions over the catalog of a user among
 //! them ([`QueryPath::catalog`]). So does the document of the receipt keys
@@ -62,6 +63,7 @@ mod receipt_levels;
 mod receipt_verification;
 mod records;
 mod refusal;
+mod replica_status;
 mod session_summary;
 mod sessions;
 mod sharing;
@@ -103,6 +105,7 @@ pub use in_progress::{ClientLimits, RequestKind, RequestPlace};
 pub use readiness::{READINESS_INTERVAL, ReadinessWatch};
 pub use receipt_comparison::Comparison;
 pub use receipt_verification::ReceiptVerdict;
+pub use replica_status::ReplicaStatus;
 pub use sessions::SessionReceived;
 pub use status::{CancelAnswer, STATUS_RETENTION};
 pub use stream::{ResultItem, ResultStream};
