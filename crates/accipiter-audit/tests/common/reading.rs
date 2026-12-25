@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use accipiter_audit::{AuditMonitor, AuditReading, SealKey, publish_seal_key};
+use accipiter_audit::{AuditMonitor, AuditReading, ExpirySeals, SealKey, publish_seal_key};
 use accipiter_contracts::canonical::canonical_json;
 use accipiter_ports::{AuditRange, ObjectKey, parse_instant};
 use serde_json::{Map, Value};
@@ -51,6 +51,14 @@ pub fn reader(places: &Places) -> (AuditReading<Shared, Shared>, Arc<Alarms>) {
     let durable = Shared(Arc::clone(&places.durable), Time(Arc::clone(&places.time)));
     let reading = AuditReading::new(durable, places.seals_store(), Arc::clone(&alarms) as _);
     (reading, alarms)
+}
+
+/// What an expiry over `places` verifies and signs with: the seal key of the test replicas.
+pub fn expiry_seals(places: &Places) -> ExpirySeals<Shared> {
+    ExpirySeals {
+        place: places.seals_store(),
+        key: SealKey::from_pkcs8(&pkcs8(9)).unwrap(),
+    }
 }
 
 /// Writes the public key of the seal key of the test replicas to the seals place (AUD-8.3b).

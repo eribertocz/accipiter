@@ -1,18 +1,21 @@
 //! The work of one expired day `D`, steps 1 to 4 of AUD-9.9: the groups of each chain whose last
-//! record is on or before `D`, one summary per chain "only if absent", the groups deleted in
-//! ascending order, then the period key. Before any group of a chain is deleted, the kept
-//! receipt of each `request` start record of `D` or before is deleted (RCP-5.1a). Every step can
-//! run again without harm: deleting a receipt that is not there succeeds.
+//! record is on or before `D`, verified first (AUD-9.9a), one signed summary per chain "only if
+//! absent", the groups deleted in ascending order, then the period key. Before any group of a
+//! chain is deleted, the kept receipt of each `request` start record of `D` or before is deleted
+//! (RCP-5.1a). Every step can run again without harm: deleting a receipt that is not there
+//! succeeds.
 
 use std::collections::BTreeSet;
 
-use serde_json::json;
+use accipiter_ports::{DurableExpiryStore, ObjectKey, ObjectStore, StoreError, UtcDay};
 
-use accipiter_contracts::canonical::canonical_json;
-use accipiter_ports::{DurableExpiryStore, ObjectKey, StoreError, UtcDay};
-
+use super::ExpirySeals;
+use super::check::{self, ChainWork};
+use super::seals::{self, Listed};
 use crate::fields;
+use crate::seal::SealKeySet;
 use crate::stored::{self, StoredChain, StoredGroup};
+use crate::summary;
 
 /// The first segment of the keys of the period keys (AUD-5.2a).
 pub(super) const PERIOD_KEYS: &str = "audit-keys";
@@ -50,34 +53,80 @@ pub(super) async fn key_days<E: DurableExpiryStore>(
         .collect())
 }
 
-/// Steps 1 to 4 of AUD-9.9 for `day` over `chains`, read from `store`.
+/// How the work of a day ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum DayWork {
+    /// Every chain passed: its expired groups and the period key are gone.
+    Ended,
+    /// A chain does not verify: it is left whole, and the day keeps its period key (AUD-9.9a).
+    Broken,
+}
+
+/// Steps 1 to 4 of AUD-9.9 for `day`, over the chains of `store`: they are verified with `seals`
+/// before anything is written or deleted (AUD-9.9a).
+///
+/// The seals are listed first, then their public keys and the chains are read, so that a record
+/// sealed meanwhile is not taken for a missing one, nor its key for an unknown one. The chains are
+/// read before the summaries: a group that another replica deleted meanwhile is then always covered
+/// by a summary read here.
 ///
 /// # Errors
 ///
 /// [`StoreError::Unavailable`] at the first step that fails: the work stops there.
-pub(super) async fn remove_day<E: DurableExpiryStore>(
+pub(super) async fn remove_day<E: DurableExpiryStore, S: ObjectStore>(
     store: &E,
-    chains: &[StoredChain],
+    seals: &ExpirySeals<S>,
     day: UtcDay,
-) -> Result<(), StoreError> {
-    for chain in chains {
-        delete_receipts(store, chain, day).await?;
-        let expired: Vec<&StoredGroup> = chain
-            .groups
-            .iter()
-            .take_while(|group| group_day(group).is_some_and(|last| last <= day))
-            .collect();
-        if expired.is_empty() {
-            continue;
-        }
-        write_summary(store, &chain.chain_id, day, &expired).await?;
-        for group in expired {
-            store.delete(&group.key).await?;
-        }
+) -> Result<DayWork, StoreError> {
+    let listed = Listed::of(&seals.place).await?;
+    let keys = seals.trusted().await?;
+    let chains = stored::chains(store).await?;
+    let summaries = check::summaries(store, &chains, &keys, day).await?;
+    let passed = check::passed(&chains, &summaries, day);
+    let broken = seals::broken(&listed, &keys, &passed).await?;
+    let mut ended = passed.len() == chains.len() && summaries.discrepancy.is_none();
+    for work in &passed {
+        ended &= !broken.contains(work.chain.chain_id.as_str())
+            && remove_groups(store, seals, &keys, work, day).await?;
+    }
+    if !ended {
+        return Ok(DayWork::Broken);
     }
     let period_key = ObjectKey::new(&format!("{PERIOD_KEYS}/{}.json", day.text()))
         .ok_or(StoreError::Unavailable)?;
-    store.delete(&period_key).await
+    store.delete(&period_key).await?;
+    Ok(DayWork::Ended)
+}
+
+/// Steps 2 and 3 of AUD-9.9 for one chain that passed: its summary for `day`, the receipts, then
+/// the groups that a valid summary covers, in ascending order. `false`, with nothing deleted,
+/// when another object that is not a valid summary was written there meanwhile.
+async fn remove_groups<E: DurableExpiryStore, S: ObjectStore>(
+    store: &E,
+    seals: &ExpirySeals<S>,
+    keys: &SealKeySet,
+    work: &ChainWork<'_>,
+    day: UtcDay,
+) -> Result<bool, StoreError> {
+    let chain_id = work.chain.chain_id.as_str();
+    let written = match work.summary(day) {
+        Some(summary) => match summary::write(store, chain_id, summary, &seals.key, keys).await? {
+            Some(summary) => Some(summary),
+            None => return Ok(false),
+        },
+        None => None,
+    };
+    delete_receipts(store, work.chain, day).await?;
+    let covered = |group: &&StoredGroup| {
+        [work.latest, written.as_ref()]
+            .into_iter()
+            .flatten()
+            .any(|summary| check::covers(summary, group))
+    };
+    for group in work.chain.groups.iter().take_while(covered) {
+        store.delete(&group.key).await?;
+    }
+    Ok(true)
 }
 
 /// Deletes the kept receipt of each `request` start record of `chain` whose day is `day` or
@@ -114,30 +163,4 @@ async fn delete_receipts<E: DurableExpiryStore>(
         store.delete(&key).await?;
     }
     Ok(())
-}
-
-/// Step 2: the summary of the records of `groups` of `chain_id` for `day`, written "only if
-/// absent" (AUD-9.3, AUD-9.9).
-async fn write_summary<E: DurableExpiryStore>(
-    store: &E,
-    chain_id: &str,
-    day: UtcDay,
-    groups: &[&StoredGroup],
-) -> Result<(), StoreError> {
-    let mut records = groups
-        .iter()
-        .filter_map(|group| group.records.as_ref())
-        .flatten();
-    let first = records.next().ok_or(StoreError::Unavailable)?;
-    let last = records.last().unwrap_or(first);
-    let summary = json!({
-        "chain_id": chain_id,
-        "period": day.text(),
-        "first_seq": fields::seq(first).ok_or(StoreError::Unavailable)?,
-        "last_seq": fields::seq(last).ok_or(StoreError::Unavailable)?,
-        "last_hash": fields::hash(last).ok_or(StoreError::Unavailable)?,
-    });
-    let canonical = canonical_json(&summary).map_err(|_| StoreError::Unavailable)?;
-    let key = stored::summary_key(chain_id, &day.text()).ok_or(StoreError::Unavailable)?;
-    store.create(&key, canonical.into_bytes()).await.map(|_| ())
 }

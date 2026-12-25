@@ -5,13 +5,12 @@ use std::num::NonZeroU64;
 
 use serde_json::{Map, Value, json};
 
-use accipiter_contracts::base64::{self, Encoding};
-use accipiter_contracts::canonical::canonical_json;
 use accipiter_contracts::documents::audit_seal::AuditSeal;
 use accipiter_contracts::read_value;
 use accipiter_ports::{AuditError, ObjectKey, UtcTimestamp};
 
 use super::key::SealKey;
+use super::signed;
 use crate::time::record_time;
 
 /// The `contract` of every seal.
@@ -113,15 +112,7 @@ pub(crate) fn write(seal: &NewSeal<'_>, key: &SealKey) -> Result<Vec<u8>, AuditE
     document.insert("prev_seal_hash".to_owned(), json!(seal.prev_seal_hash));
     document.insert("time".to_owned(), json!(record_time(seal.time)));
     document.insert("chains".to_owned(), Value::Array(chains));
-    document.insert("kid".to_owned(), json!(key.kid()));
-    let unsigned = canonical(&document)?;
-    let signature = base64::encode(&key.sign(unsigned.as_bytes()), Encoding::StandardPadded);
-    document.insert("signature".to_owned(), json!(signature));
-    Ok(canonical(&document)?.into_bytes())
-}
-
-fn canonical(document: &Map<String, Value>) -> Result<String, AuditError> {
-    canonical_json(&Value::Object(document.clone())).map_err(|_| AuditError::Internal)
+    signed::signed(document, key)
 }
 
 /// The last sequence number of each chain the seal in `bytes` covers, when it is an
@@ -139,6 +130,8 @@ pub(crate) fn read(bytes: &[u8], number: NonZeroU64) -> Option<Vec<(String, u64)
 
 #[cfg(test)]
 mod tests {
+    use accipiter_contracts::base64::{self, Encoding};
+
     use super::*;
 
     #[test]

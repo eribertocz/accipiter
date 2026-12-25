@@ -212,6 +212,7 @@ async fn audit_tasks(
     let reader = audit_reader(inputs)?;
     super::audit::start_expiry(
         inputs.places,
+        signers.2.key().clone(),
         Arc::clone(audit) as Arc<dyn AuditTrail>,
         audit.chain_id().to_string(),
         inputs.startup.audit_retention_days,

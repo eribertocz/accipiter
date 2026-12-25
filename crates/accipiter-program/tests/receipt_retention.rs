@@ -12,7 +12,7 @@ use std::num::NonZeroU32;
 use std::path::Path;
 use std::sync::Arc;
 
-use accipiter_audit::{AuditLog, AuditMonitor, Expiry, MasterKey, Sealing};
+use accipiter_audit::{AuditLog, AuditMonitor, Expiry, ExpirySeals, MasterKey, SealKey, Sealing};
 use accipiter_contracts::RequestId;
 use accipiter_ports::{KeptReceipts, SystemRandomness, TestClock, UtcTimestamp, parse_instant};
 use accipiter_storage::OwnerDigestKey;
@@ -63,6 +63,16 @@ fn start_records(root: &Path, request_id: RequestId) -> Vec<Value> {
     found
 }
 
+/// The seal signing key of the replica, an invented Ed25519 key in PKCS#8 v1 DER (RFC 8410).
+fn seal_key() -> SealKey {
+    let mut document = vec![
+        0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04,
+        0x20,
+    ];
+    document.extend([9; 32]);
+    SealKey::from_pkcs8(&document).unwrap()
+}
+
 /// The days that one check of the expiry of the audit log removes at `now` (AUD-9.7).
 fn expire_at(places: &'static Places, now: i128) -> usize {
     let clock = || TestClock::new(UtcTimestamp::from_unix_nanoseconds(now));
@@ -74,6 +84,10 @@ fn expire_at(places: &'static Places, now: i128) -> usize {
     block_on(audit.start()).unwrap();
     let expiry = Expiry::new(
         places.durable_expiry().unwrap(),
+        ExpirySeals {
+            place: places.seals(),
+            key: seal_key(),
+        },
         clock(),
         Arc::clone(&audit) as _,
         audit.chain_id().to_string(),

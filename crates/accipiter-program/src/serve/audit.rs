@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use accipiter_audit::{
-    AuditMonitor, AuditReading, DeclaredService, Expiry, SealKey, Sealing, SystemWait,
+    AuditMonitor, AuditReading, DeclaredService, Expiry, ExpirySeals, SealKey, Sealing, SystemWait,
     publish_seal_key,
 };
 use accipiter_core::interfaces::{AuditReader, AuditTrail, ModelVersions, RequestHistory};
@@ -66,10 +66,13 @@ pub(super) async fn publish_key(places: &'static Places, key: &SealKey) {
 }
 
 /// Starts the expiry of the audit log of the replica whose chain is `chain_id` and whose log is
-/// `trail`, keeping records `retention_days` (AUD-9.7). Without `[storage.durable_expiry]` on
-/// object storage no expiry runs and the alarm `audit_expiry_failed` is raised (AUD-9.9).
+/// `trail`, keeping records `retention_days` (AUD-9.7), which verifies them against the seals place
+/// before it deletes them (AUD-9.9a) and signs its summaries with `key` (AUD-9.3a). Without
+/// `[storage.durable_expiry]` on object storage no expiry runs and the alarm `audit_expiry_failed`
+/// is raised (AUD-9.9).
 pub(super) fn start_expiry(
     places: &'static Places,
+    key: SealKey,
     trail: Arc<dyn AuditTrail>,
     chain_id: String,
     retention_days: NonZeroU32,
@@ -81,7 +84,19 @@ pub(super) fn start_expiry(
     else {
         return;
     };
-    let expiry = Expiry::new(store, clock, trail, chain_id, retention_days, monitor);
+    let seals = ExpirySeals {
+        place: places.seals(),
+        key,
+    };
+    let expiry = Expiry::new(
+        store,
+        seals,
+        clock,
+        trail,
+        chain_id,
+        retention_days,
+        monitor,
+    );
     std::thread::spawn(move || {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()

@@ -42,7 +42,9 @@
 //! receipt and the comparison of two requests only (RCP-5.2a, RCP-6.7a, AUD-5.3); [`verify_places`] verifies with only the
 //! stores and a set of public keys, as `accipiter audit verify` does (AUD-8.4a). Each replica
 //! writes its public seal key with [`publish_seal_key`] (AUD-8.3b). [`Expiry`] removes expired
-//! days, one at a time, through the durable place opened for the expiry (AUD-9).
+//! days, one at a time, through the durable place opened for the expiry (AUD-9): it verifies the
+//! records of a day before it deletes them (AUD-9.9a) and leaves a summary signed with the seal
+//! signing key in their place (AUD-9.3a, module `summary`).
 //! [`durable_form`] and [`seals_form`] check the form of a stored object alone (ADM-10.9).
 //!
 //! The settings of group commit take only values within their ranges, and default to 5 ms, 256
@@ -81,6 +83,7 @@ mod sealing;
 mod search;
 mod settings;
 mod stored;
+mod summary;
 mod time;
 mod timestamp;
 mod verify;
@@ -93,7 +96,7 @@ pub use accipiter_ports::{
     SessionEnd, Status, SystemAction, SystemEvent, SystemWait,
 };
 pub use confirmed::{ConfirmedRecord, chains, records_after, search_json};
-pub use expiry::{EXPIRY_INTERVAL, Expiry, ExpiryRound};
+pub use expiry::{EXPIRY_INTERVAL, Expiry, ExpiryRound, ExpirySeals};
 pub use follow::{
     FollowRound, SEAL_COPY_FAILED_ALARM, SEAL_TIMESTAMP_FAILED_ALARM, SealFollower, SealNotice,
 };

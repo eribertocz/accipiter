@@ -5,13 +5,11 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
 
-use accipiter_contracts::base64::{self, Encoding};
-use accipiter_contracts::canonical::canonical_json;
 use accipiter_ports::{Discrepancy, DiscrepancyKind, UtcTimestamp, parse_instant};
 
 use super::records::Kept;
 use crate::chain::sha256_reference;
-use crate::seal::SealKeySet;
+use crate::seal::{SealKeySet, is_signed};
 
 /// One stored seal: its number and its bytes.
 #[derive(Debug, Clone)]
@@ -22,7 +20,7 @@ pub(crate) struct StoredSeal {
 
 impl StoredSeal {
     /// The seal as a JSON object, `None` when it does not read as one.
-    pub(super) fn document(&self) -> Option<Map<String, Value>> {
+    pub(crate) fn document(&self) -> Option<Map<String, Value>> {
         match serde_json::from_slice(&self.bytes).ok()? {
             Value::Object(document) => Some(document),
             _ => None,
@@ -30,12 +28,12 @@ impl StoredSeal {
     }
 
     /// Its `time`.
-    pub(super) fn time(&self) -> Option<UtcTimestamp> {
+    pub(crate) fn time(&self) -> Option<UtcTimestamp> {
         parse_instant(self.document()?.get("time")?.as_str()?)
     }
 
     /// The `chain_id`, `seq` and `hash` of each chain it names.
-    pub(super) fn chains(&self) -> Vec<(String, u64, String)> {
+    pub(crate) fn chains(&self) -> Vec<(String, u64, String)> {
         let document = self.document();
         let listed = document
             .as_ref()
@@ -63,25 +61,10 @@ impl StoredSeal {
 
     /// `seal_signature`: the seal does not read, its `kid` has no key in `keys`, or its
     /// signature does not verify over the canonical form without it (AUD-7.1a, AUD-8.3b).
-    pub(super) fn signature(&self, keys: &SealKeySet) -> Option<Discrepancy> {
-        let verified = self.document().is_some_and(|mut document| {
-            let signature = document.remove("signature").and_then(|signature| {
-                signature
-                    .as_str()
-                    .and_then(|text| base64::decode(text, Encoding::StandardPadded))
-            });
-            let kid = document
-                .get("kid")
-                .and_then(Value::as_str)
-                .map(str::to_owned);
-            let unsigned = canonical_json(&Value::Object(document)).ok();
-            match (signature, kid, unsigned) {
-                (Some(signature), Some(kid), Some(unsigned)) => {
-                    keys.verifies(&kid, unsigned.as_bytes(), &signature)
-                }
-                _ => false,
-            }
-        });
+    pub(crate) fn signature(&self, keys: &SealKeySet) -> Option<Discrepancy> {
+        let verified = self
+            .document()
+            .is_some_and(|document| is_signed(document, keys));
         (!verified).then(|| self.discrepancy(DiscrepancyKind::SealSignature))
     }
 
@@ -107,7 +90,7 @@ impl StoredSeal {
         let matches = self.chains().iter().all(|(chain_id, seq, hash)| {
             chains
                 .get(chain_id.as_str())
-                .is_some_and(|kept| kept.deleted(*seq) || kept.hash_at(*seq) == Some(hash.as_str()))
+                .is_some_and(|kept| kept.holds(*seq, hash))
         });
         (!matches).then(|| self.discrepancy(DiscrepancyKind::SealMismatch))
     }

@@ -3,10 +3,13 @@
 //!
 //! Day `D` expires when `D` plus `audit.retention_days` is before the current UTC day of the
 //! injected clock. At start and then every hour, [`Expiry`] works on every expired day that
-//! still has a period key or a group: it claims the day (AUD-9.8), writes one summary per chain,
-//! deletes its groups and its period key (steps 1 to 4 of AUD-9.9), and once the days are done
+//! still has a period key or a group: it claims the day (AUD-9.8), verifies the records it is about
+//! to delete (AUD-9.9a), writes one signed summary per chain (AUD-9.3a), deletes its groups and its
+//! period key (steps 1 to 4 of AUD-9.9), and once the days are done
 //! writes one `system` record `audit_expired` naming them (step 5) and finishes their claims. A
 //! failure stops the work; the next check resumes it, and every step can run again without harm.
+//! A chain that does not verify is left whole and raises `audit_integrity_broken`; the other
+//! chains of its day go on, and the day stays unfinished until that chain verifies.
 //! Before the groups of a day are deleted, the kept receipts of its `request` start records are
 //! (RCP-5.1a). Seals and every other object of the durable place, active models included
 //! (AUD-9.4, AUD-9.6), are never deleted: only groups under `audit/`, period keys and kept
@@ -15,7 +18,9 @@
 //! Deletes go only through the [`DurableExpiryStore`], the durable place opened with the
 //! credential of `[storage.durable_expiry]` (OPS-2.2).
 
+mod check;
 mod claim;
+mod seals;
 mod work;
 
 use std::collections::BTreeSet;
@@ -25,14 +30,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use accipiter_ports::{
-    AuditError, AuditEvent, AuditTrail, AuditWait, Clock, DurableExpiryStore, StoreError, UtcDay,
-    UtcTimestamp, Version,
+    AuditError, AuditEvent, AuditTrail, AuditWait, Clock, DurableExpiryStore, ObjectStore,
+    StoreError, UtcDay, UtcTimestamp, Version,
 };
 
 use crate::monitor::AuditMonitor;
+use crate::seal::{SealKey, SealKeySet, publish_seal_key};
 use crate::stored;
 use claim::Claim;
 pub(crate) use claim::{PREFIX as CLAIMS, is_claim};
+use work::DayWork;
 
 /// How often the expired days are checked (AUD-9.7).
 pub const EXPIRY_INTERVAL: Duration = Duration::from_hours(1);
@@ -47,9 +54,34 @@ pub struct ExpiryRound {
     pub removed: Vec<UtcDay>,
 }
 
+/// What the expiry verifies and signs with.
+#[derive(Debug)]
+pub struct ExpirySeals<S> {
+    /// The seals place: the seals of the records to delete, and the public seal keys the expiry
+    /// trusts (AUD-8.3b, AUD-9.9a).
+    pub place: S,
+    /// The seal signing key of the replica, which signs its summaries (AUD-9.3a).
+    pub key: SealKey,
+}
+
+impl<S: ObjectStore> ExpirySeals<S> {
+    /// The public seal keys of the place. The key of this replica is written there first when it
+    /// is missing, because its start could not write it (AUD-8.3b): a summary signed with a key
+    /// that is not there would not be valid.
+    async fn trusted(&self) -> Result<SealKeySet, StoreError> {
+        let keys = SealKeySet::from_place(&self.place).await?;
+        if keys.contains(self.key.kid()) {
+            return Ok(keys);
+        }
+        publish_seal_key(&self.place, &self.key).await?;
+        SealKeySet::from_place(&self.place).await
+    }
+}
+
 /// The expiry task of one replica.
-pub struct Expiry<E, C> {
+pub struct Expiry<E, S, C> {
     store: E,
+    seals: ExpirySeals<S>,
     clock: C,
     trail: Arc<dyn AuditTrail>,
     chain_id: String,
@@ -58,12 +90,13 @@ pub struct Expiry<E, C> {
     alarmed: AtomicBool,
 }
 
-impl<E: DurableExpiryStore, C: Clock> Expiry<E, C> {
+impl<E: DurableExpiryStore, S: ObjectStore, C: Clock> Expiry<E, S, C> {
     /// The expiry of the replica whose chain is `chain_id` and whose audit log is `trail`,
-    /// deleting through `store`, keeping records `retention_days` (AUD-9.1), on the instants of
-    /// `clock`, reporting its alarm to `monitor`.
+    /// deleting through `store` what it verifies and signs with `seals`, keeping records
+    /// `retention_days` (AUD-9.1), on the instants of `clock`, reporting its alarms to `monitor`.
     pub fn new(
         store: E,
+        seals: ExpirySeals<S>,
         clock: C,
         trail: Arc<dyn AuditTrail>,
         chain_id: String,
@@ -72,6 +105,7 @@ impl<E: DurableExpiryStore, C: Clock> Expiry<E, C> {
     ) -> Self {
         Self {
             store,
+            seals,
             clock,
             trail,
             chain_id,
@@ -90,8 +124,9 @@ impl<E: DurableExpiryStore, C: Clock> Expiry<E, C> {
         }
     }
 
-    /// One check: removes every expired day it can, in ascending order (AUD-9.7 to AUD-9.9),
-    /// then raises or closes the alarm `audit_expiry_failed`.
+    /// One check: removes every expired day it can, in ascending order (AUD-9.7 to AUD-9.9a),
+    /// raising `audit_integrity_broken` once when a chain of one does not verify, then raises or
+    /// closes the alarm `audit_expiry_failed`.
     ///
     /// # Errors
     ///
@@ -125,12 +160,22 @@ impl<E: DurableExpiryStore, C: Clock> Expiry<E, C> {
 
     async fn remove_expired(&self, now: UtcTimestamp) -> Result<ExpiryRound, StoreError> {
         let mut held: Vec<(UtcDay, Version)> = Vec::new();
-        for day in self.expired_days(now).await? {
+        let days = self.expired_days(now).await?;
+        if days.is_empty() {
+            return Ok(ExpiryRound { removed: vec![] });
+        }
+        let mut broken = false;
+        for day in days {
             match claim::claim(&self.store, day, &self.chain_id, now).await? {
                 Claim::Held(version) => {
-                    let chains = stored::chains(&self.store).await?;
-                    work::remove_day(&self.store, &chains, day).await?;
-                    held.push((day, version));
+                    match work::remove_day(&self.store, &self.seals, day).await? {
+                        DayWork::Ended => held.push((day, version)),
+                        DayWork::Broken => {
+                            if !std::mem::replace(&mut broken, true) {
+                                self.monitor.integrity_broken();
+                            }
+                        }
+                    }
                 }
                 Claim::Done => {}
                 Claim::Busy => break,
@@ -177,7 +222,7 @@ impl<E: DurableExpiryStore, C: Clock> Expiry<E, C> {
     }
 }
 
-impl<E, C> std::fmt::Debug for Expiry<E, C> {
+impl<E, S, C> std::fmt::Debug for Expiry<E, S, C> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("Expiry")

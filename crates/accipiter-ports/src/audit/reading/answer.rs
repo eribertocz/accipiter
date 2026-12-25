@@ -54,6 +54,9 @@ pub struct UsageCounts {
 /// The kind of the first discrepancy, in the order the checks run (AUD-8.3a).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DiscrepancyKind {
+    /// `summary_signature`: an object of the place of the summaries is not a valid summary
+    /// (AUD-9.3a).
+    SummarySignature,
     /// `record_hash`: a record's `hash` is not its own.
     RecordHash,
     /// `chaining`: a record's `prev_hash` is not the hash of the record before it.
@@ -78,6 +81,7 @@ impl DiscrepancyKind {
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
+            Self::SummarySignature => "summary_signature",
             Self::RecordHash => "record_hash",
             Self::Chaining => "chaining",
             Self::SequenceGap => "sequence_gap",
@@ -89,7 +93,7 @@ impl DiscrepancyKind {
         }
     }
 
-    /// Whether it is found on a seal rather than on a record.
+    /// Whether it is found on a seal rather than on a record or a summary.
     #[must_use]
     pub const fn is_seal(self) -> bool {
         matches!(
@@ -103,17 +107,18 @@ impl DiscrepancyKind {
     }
 }
 
-/// Where the first discrepancy is: a record, by `chain_id` and `seq`, or a seal, by `seal_seq`
-/// (AUD-8.3a).
+/// Where the first discrepancy is: a record, by `chain_id` and `seq`, a summary, by its
+/// `chain_id` and `last_seq` (AUD-9.3a), or a seal, by `seal_seq` (AUD-8.3a).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Discrepancy {
-    /// On a record.
+    /// On a record, or on the summary that stands for deleted ones.
     Record {
         /// The kind.
         kind: DiscrepancyKind,
         /// The chain.
         chain_id: String,
-        /// The sequence number of the record.
+        /// The sequence number of the record; of a summary its `last_seq`, 0 when it cannot be
+        /// read.
         seq: u64,
     },
     /// On a seal.
@@ -208,6 +213,7 @@ mod tests {
     #[test]
     fn aud_8_3a_the_kinds_keep_the_order_of_the_checks() {
         let kinds = [
+            DiscrepancyKind::SummarySignature,
             DiscrepancyKind::RecordHash,
             DiscrepancyKind::Chaining,
             DiscrepancyKind::SequenceGap,
@@ -225,6 +231,10 @@ mod tests {
                 .filter(|seal| **seal)
                 .count(),
             5
+        );
+        assert_eq!(
+            DiscrepancyKind::SummarySignature.name(),
+            "summary_signature"
         );
         assert_eq!(DiscrepancyKind::SealCopyMissing.name(), "seal_copy_missing");
         assert_eq!(DiscrepancyKind::SealMismatch.name(), "seal_mismatch");

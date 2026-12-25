@@ -15,7 +15,7 @@ use accipiter_audit::{
 };
 use accipiter_ports::{ObjectForm, ObjectKey, PortFuture};
 use common::raw::RawChain;
-use common::reading::Alarms;
+use common::reading::{Alarms, expiry_seals};
 use common::seals::{Places, pkcs8};
 use common::{MemoryStore, Time, block_on, sealed_start, settle};
 use serde_json::json;
@@ -66,6 +66,7 @@ fn places_in_use() -> Places {
         forwarding.abort();
         let expiry = Expiry::new(
             places.durable_store(),
+            expiry_seals(&places),
             Time(Arc::clone(&places.time)),
             Arc::clone(&replica.log) as _,
             replica.chain_id(),
