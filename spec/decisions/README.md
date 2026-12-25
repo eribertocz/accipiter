@@ -145,3 +145,4 @@ new decision supersedes it.
 | 0127 | [Plain HTTP on one computer](0127-plain-http-on-one-computer.md) | Specification author, 2026-12-23 | API-2.1, API-2.2a, IDN-2.4, IDN-2.4c, IDN-11.2 |
 | 0128 | [How the lanes of 0.9.0 are configured, shared and shown](0128-lanes-0-9-0.md) | Specification author, 2026-12-24 | LIM-2 to LIM-11, TST-2.10a |
 | 0129 | [0.9.0 reads the manifest contract of Mergus v0.9.1](0129-mergus-0-9-1-manifest.md) | Maintainer, 2026-12-25 | ADM-2.8, TST-3.5, RDM-5 |
+| 0130 | [Access by group, a joint change of model and data, and unpublished data](0130-groups-joint-change-and-drafts.md) | Maintainer, 2026-12-25 | RDM-2, RDM-5, RDM-7 |
