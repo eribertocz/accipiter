@@ -9,6 +9,7 @@
 //! prepared for the locations of the publication.
 
 mod deferred;
+mod metrics;
 mod start;
 mod stop;
 
@@ -18,7 +19,6 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
-use accipiter_contracts::telemetry::METRIC_TARGET;
 use accipiter_ports::{Clock, Lane, PortFuture, ReadinessProbe};
 use std::time::Duration;
 
@@ -32,9 +32,7 @@ use crate::process::{Grace, RunFailure, WorkerProcess};
 use crate::request::{ExecutionRequest, conformed, prepare};
 use crate::settings::Recycling;
 pub(crate) use deferred::DeferredPool;
-
-/// The alarm type of a lost worker process (EXD-1.5, OPS-5.7).
-const WORKER_LOST_ALARM: &str = "worker_lost";
+use metrics::{Replaced, record_alarm};
 
 /// What a pool of worker processes is made of.
 #[derive(Debug, Clone)]
@@ -85,6 +83,8 @@ pub struct WorkerPool {
     slots: Mutex<Vec<Slot>>,
     freed: Condvar,
     stopping: AtomicBool,
+    /// The processes alive that the metrics were last told.
+    alive: Mutex<Option<usize>>,
 }
 
 impl std::fmt::Debug for WorkerPool {
@@ -139,6 +139,7 @@ impl WorkerPool {
         } = self.take(publication, &request.publication.readable_locations());
         let process = match process {
             Some(stale) if prepare => {
+                self.count_replaced(Replaced::Publication);
                 stale.stop();
                 None
             }
@@ -176,13 +177,17 @@ impl WorkerPool {
             Err(RunFailure::Lost) => {
                 process.kill();
                 record_alarm();
+                self.count_replaced(Replaced::Lost);
                 self.launch(index)
             }
-            Err(
-                RunFailure::Unconfirmed(_)
-                | RunFailure::Query(QueryFailure::ResourcesExceeded { healthy: false }),
-            ) => {
+            Err(RunFailure::Unconfirmed(_)) => {
                 process.kill();
+                self.count_replaced(Replaced::Unresponsive);
+                self.launch(index)
+            }
+            Err(RunFailure::Query(QueryFailure::ResourcesExceeded { healthy: false })) => {
+                process.kill();
+                self.count_replaced(Replaced::Unhealthy);
                 self.launch(index)
             }
             _ if self
@@ -190,6 +195,7 @@ impl WorkerPool {
                 .is_due(process.queries(), process.lifetime(&self.clock)) =>
             {
                 process.stop();
+                self.count_replaced(Replaced::Recycled);
                 self.launch(index)
             }
             _ => Some(process),
@@ -238,6 +244,7 @@ impl WorkerPool {
             slot.busy = false;
             slot.publication = publication.map(str::to_owned);
         }
+        self.count_alive(&mut slots);
         drop(slots);
         self.freed.notify_all();
     }
@@ -260,9 +267,7 @@ impl WorkerPool {
     /// has not exited (API-9.2).
     #[must_use]
     pub fn has_ready_worker(&self) -> bool {
-        self.lock()
-            .iter_mut()
-            .any(|slot| slot.busy || slot.process.as_mut().is_some_and(WorkerProcess::is_running))
+        self.count_alive(&mut self.lock()) > 0
     }
 
     /// The identifiers of the processes that are free now, for the tests of EXD-1.
@@ -311,16 +316,6 @@ fn stop_all(slots: Vec<Slot>) {
     for process in slots.into_iter().filter_map(|slot| slot.process) {
         process.stop();
     }
-}
-
-/// Records the alarm of a lost process as the metric `accipiter_alarms_total` (OPS-5.7).
-fn record_alarm() {
-    tracing::info!(
-        target: METRIC_TARGET,
-        metric = "accipiter_alarms_total",
-        "type" = WORKER_LOST_ALARM,
-        value = 1_u64
-    );
 }
 
 #[cfg(test)]

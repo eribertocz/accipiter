@@ -104,29 +104,66 @@ fn exd_1_5_a_lost_process_fails_the_request_and_is_replaced() {
     assert_eq!(rows(&run(&pool, &one()).unwrap()), 1);
 }
 
-#[test]
-fn exd_1_5_the_lost_process_raises_the_worker_lost_alarm() {
+/// The metrics that `act` tells, each event as its fields.
+fn told<T>(act: impl FnOnce() -> T) -> (T, Vec<String>) {
     let captured = Arc::new(Mutex::new(Vec::new()));
     let subscriber = Recorder(Arc::clone(&captured));
+    // With a single registered dispatcher, `tracing` caches the interest of a callsite from the
+    // default of whichever thread reaches it first; another test of this binary reaches the
+    // metrics in a thread without a subscriber, and would cache "never" for them. A second
+    // registered dispatcher makes the interest come from every registered dispatcher instead.
+    let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
+    let done = tracing::subscriber::with_default(subscriber, act);
+    let events = captured.lock().unwrap();
+    (done, events.iter().map(|fields| fields.join(" ")).collect())
+}
+
+/// The event of the gauge of the processes alive.
+fn alive(count: u64) -> String {
+    format!("metric=\"accipiter_workers_alive\" lane=\"screen\" value={count}")
+}
+
+/// The event of one process replaced for `reason`.
+fn replaced(reason: &str) -> String {
+    format!(
+        "metric=\"accipiter_workers_replaced_total\" lane=\"screen\" reason=\"{reason}\" value=1"
+    )
+}
+
+#[test]
+fn exd_1_5_the_lost_process_raises_the_worker_lost_alarm() {
     let (pool, _) = pool("alarm", 1, 100);
     let lost = pool.process_ids()[0];
     kill(lost);
     std::thread::sleep(Duration::from_millis(200));
-    // With a single registered dispatcher, `tracing` caches the interest of a callsite from the
-    // default of whichever thread reaches it first; another test of this binary reaches the
-    // alarm in a thread without a subscriber, and would cache "never" for it. A second
-    // registered dispatcher makes the interest come from every registered dispatcher instead.
-    let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
-    let outcome = tracing::subscriber::with_default(subscriber, || run(&pool, &one()));
+    let (outcome, events) = told(|| run(&pool, &one()));
     assert_eq!(outcome.unwrap_err(), ExecutionError::WorkerLost);
-    assert_eq!(
-        *captured.lock().unwrap(),
-        vec![vec![
-            "metric=\"accipiter_alarms_total\"".to_owned(),
-            "type=\"worker_lost\"".to_owned(),
-            "value=1".to_owned(),
-        ]]
-    );
+    let alarm = "metric=\"accipiter_alarms_total\" type=\"worker_lost\" value=1";
+    assert_eq!(events, [alarm.to_owned(), replaced("lost")]);
+}
+
+#[test]
+fn ops_5_4_the_processes_alive_are_told_as_they_start_die_and_stop() {
+    let (pool, events) = told(|| pool("alive", 2, 100).0);
+    assert_eq!(events, [alive(2)]);
+    let (_, events) = told(|| run(&pool, &one()).unwrap());
+    assert_eq!(events, [] as [String; 0], "nothing changed");
+    pool.process_ids().into_iter().for_each(kill);
+    std::thread::sleep(Duration::from_millis(200));
+    let (ready, events) = told(|| pool.has_ready_worker());
+    assert_eq!((ready, events), (false, vec![alive(0)]));
+    let (outcome, events) = told(|| run(&pool, &one()));
+    assert_eq!(outcome.unwrap_err(), ExecutionError::WorkerLost);
+    assert_eq!(events.last(), Some(&alive(1)));
+    let ((), events) = told(|| pool.stop());
+    assert_eq!(events, [alive(0)]);
+}
+
+#[test]
+fn ops_5_4_a_process_past_its_queries_is_told_as_recycled() {
+    let (pool, _) = pool("recycled", 1, 1);
+    let (_, events) = told(|| run(&pool, &one()).unwrap());
+    assert_eq!(events, [replaced("recycled")]);
 }
 
 #[test]

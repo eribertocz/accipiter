@@ -26,6 +26,7 @@ impl WorkerPool {
             drop(slots);
             // The wait ended with no free process, so no slot is busy either.
             if free.is_empty() {
+                self.count_alive(&mut self.lock());
                 return;
             }
             free.into_iter().for_each(WorkerProcess::stop);

@@ -82,6 +82,7 @@ impl WorkerPool {
             slots: Mutex::new(Vec::new()),
             freed: Condvar::new(),
             stopping: AtomicBool::new(false),
+            alive: Mutex::default(),
         };
         for slot in &mut slots {
             let order = StartOrder {
@@ -96,6 +97,7 @@ impl WorkerPool {
                 }
             }
         }
+        pool.count_alive(&mut slots);
         *pool.lock() = slots;
         Ok(pool)
     }
