@@ -8,6 +8,7 @@
 //! same locations, which detaches and attaches again; otherwise a free process, replaced by one
 //! prepared for the locations of the publication.
 
+mod start;
 mod stop;
 
 use std::collections::BTreeSet;
@@ -17,18 +18,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 use accipiter_contracts::telemetry::METRIC_TARGET;
-use accipiter_ports::{Clock, PortFuture, PrivateDirectoryCheck, ReadinessProbe};
+use accipiter_ports::{Clock, PortFuture, ReadinessProbe};
 use std::time::Duration;
 
 use arrow::array::RecordBatch;
 
-use crate::engine::EXPECTED_ENGINE_VERSION;
-use crate::extension_directory;
-use crate::failure::{ExecutionError, ExecutorStartFailure};
+use crate::failure::ExecutionError;
 use crate::messages::{QueryFailure, StartOrder};
 use crate::meter::Meter;
 use crate::preparation::{LaneResources, Preparation};
-use crate::process::{Grace, RunFailure, StartFailure, WorkerProcess};
+use crate::process::{Grace, RunFailure, WorkerProcess};
 use crate::request::{ExecutionRequest, conformed, prepare};
 use crate::settings::Recycling;
 
@@ -95,79 +94,6 @@ impl std::fmt::Debug for WorkerPool {
 }
 
 impl WorkerPool {
-    /// Creates the private temporary directory of each process with `directories` (EXD-3.5)
-    /// and starts every process; returns once each engine is prepared and of the expected
-    /// version (EXD-2.2).
-    ///
-    /// # Errors
-    ///
-    /// [`ExecutorStartFailure`] when a directory is not private or a process does not start.
-    pub fn start(
-        declaration: PoolDeclaration,
-        directories: &dyn PrivateDirectoryCheck,
-        clock: Arc<dyn Clock>,
-    ) -> Result<Self, ExecutorStartFailure> {
-        Self::start_expecting(declaration, directories, clock, EXPECTED_ENGINE_VERSION)
-    }
-
-    /// [`WorkerPool::start`], expecting the engine version `expected_engine_version`.
-    ///
-    /// # Errors
-    ///
-    /// As [`WorkerPool::start`].
-    pub fn start_expecting(
-        declaration: PoolDeclaration,
-        directories: &dyn PrivateDirectoryCheck,
-        clock: Arc<dyn Clock>,
-        expected_engine_version: &str,
-    ) -> Result<Self, ExecutorStartFailure> {
-        let extension_root =
-            extension_directory::prepare_root(&declaration.temporary_root, directories)?;
-        let mut slots = Vec::with_capacity(declaration.workers.get());
-        for number in 0..declaration.workers.get() {
-            let directory = declaration.temporary_root.join(format!("worker-{number}"));
-            directories
-                .create(&directory)
-                .map_err(|_| ExecutorStartFailure::TemporaryDirectoryNotPrivate)?;
-            slots.push(Slot {
-                preparation: Preparation::new(
-                    declaration.resources,
-                    directory,
-                    extension_root.clone(),
-                    declaration.source_locations.clone(),
-                ),
-                process: None,
-                busy: false,
-                publication: None,
-            });
-        }
-        let pool = Self {
-            program: declaration.program,
-            expected_engine_version: expected_engine_version.to_owned(),
-            recycling: declaration.recycling,
-            cancel_grace: declaration.cancel_grace,
-            clock,
-            slots: Mutex::new(Vec::new()),
-            freed: Condvar::new(),
-            stopping: AtomicBool::new(false),
-        };
-        for slot in &mut slots {
-            let order = StartOrder {
-                expected_engine_version: pool.expected_engine_version.clone(),
-                preparation: slot.preparation.clone(),
-            };
-            match WorkerProcess::start(&pool.program, order, &pool.clock) {
-                Ok(process) => slot.process = Some(process),
-                Err(failure) => {
-                    stop_all(slots);
-                    return Err(ExecutorStartFailure::from(failure));
-                }
-            }
-        }
-        *pool.lock() = slots;
-        Ok(pool)
-    }
-
     fn lock(&self) -> MutexGuard<'_, Vec<Slot>> {
         self.slots.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -381,18 +307,6 @@ fn record_alarm() {
         "type" = WORKER_LOST_ALARM,
         value = 1_u64
     );
-}
-
-impl From<StartFailure> for ExecutorStartFailure {
-    fn from(failure: StartFailure) -> Self {
-        match failure {
-            StartFailure::Refused(crate::messages::StartRefusal::EngineVersion) => {
-                Self::EngineVersion
-            }
-            StartFailure::Refused(crate::messages::StartRefusal::Preparation) => Self::Preparation,
-            StartFailure::Launch => Self::Launch,
-        }
-    }
 }
 
 #[cfg(test)]
