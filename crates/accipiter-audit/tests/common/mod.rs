@@ -2,6 +2,7 @@
 
 #![allow(dead_code, reason = "each test file uses a part of the helpers")]
 
+pub mod expiring;
 pub mod raw;
 pub mod reading;
 pub mod seals;

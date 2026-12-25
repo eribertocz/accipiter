@@ -12,7 +12,7 @@ use std::time::Duration;
 use accipiter_audit::Expiry;
 use accipiter_ports::ObjectKey;
 use common::raw::RawChain;
-use common::reading::Alarms;
+use common::reading::{Alarms, expiry_seals};
 use common::seals::Places;
 use common::{Time, block_on};
 use serde_json::json;
@@ -61,9 +61,10 @@ fn expiry(
     places: &Places,
     chain_id: &str,
     log: Arc<dyn accipiter_ports::AuditTrail>,
-) -> Expiry<common::Shared, Time> {
+) -> Expiry<common::Shared, common::Shared, Time> {
     Expiry::new(
         places.durable_store(),
+        expiry_seals(places),
         Time(Arc::clone(&places.time)),
         log,
         chain_id.to_owned(),

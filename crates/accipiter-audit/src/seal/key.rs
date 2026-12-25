@@ -1,7 +1,8 @@
-//! The key that signs seals, used for nothing else (AUD-7.2): an Ed25519 key, read from the
+//! The key that signs seals and the summaries of the expiry, used for nothing else (AUD-7.2): an Ed25519 key, read from the
 //! secret `audit.seal_signing_key` as the receipt key is read (OPS-4.1a).
 
 use std::fmt;
+use std::sync::Arc;
 
 use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 
@@ -20,9 +21,11 @@ impl fmt::Display for SealKeyRejected {
 
 impl std::error::Error for SealKeyRejected {}
 
-/// The Ed25519 key that signs seals, with its `kid` (AUD-7.1a).
+/// The Ed25519 key that signs seals and summaries, with its `kid` (AUD-7.1a, AUD-9.3a). A clone
+/// shares the same key.
+#[derive(Clone)]
 pub struct SealKey {
-    pair: Ed25519KeyPair,
+    pair: Arc<Ed25519KeyPair>,
     kid: String,
 }
 
@@ -36,7 +39,10 @@ impl SealKey {
     pub fn from_pkcs8(pkcs8: &[u8]) -> Result<Self, SealKeyRejected> {
         let pair = Ed25519KeyPair::from_pkcs8(pkcs8).map_err(|_| SealKeyRejected)?;
         let kid = sha256_reference(pair.public_key().as_ref());
-        Ok(Self { pair, kid })
+        Ok(Self {
+            pair: Arc::new(pair),
+            kid,
+        })
     }
 
     /// The `kid` of the key: `sha256:` and the 64 lower-case hexadecimal digits of the SHA-256

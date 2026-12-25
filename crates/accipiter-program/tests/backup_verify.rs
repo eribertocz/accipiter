@@ -136,6 +136,26 @@ fn adm_10_9_a_changed_block_and_a_missing_sealed_block_are_broken() {
 }
 
 #[test]
+fn adm_10_9_aud_9_3a_a_summary_that_is_not_valid_is_broken() {
+    let installation = stopped("backup-summary");
+    let chain_id = "0193a1b2-7c3d-7e4f-8a5b-6c7d8e9f0a01";
+    let folder = installation
+        .root()
+        .join("copy/durable/audit-summaries")
+        .join(chain_id);
+    std::fs::create_dir_all(&folder).expect("the directory is created");
+    let unsigned = format!(
+        "{{\"chain_id\":\"{chain_id}\",\"first_seq\":1,\"last_hash\":\"sha256:0\",\
+         \"last_seq\":4,\"period\":\"2026-11-25\"}}"
+    );
+    std::fs::write(folder.join("2026-11-25.json"), unsigned).expect("the summary is written");
+    let (text, status) = verified(&installation, &[]);
+    let line = format!("ACC_AUD_INTEGRITY_BROKEN: summary_signature {chain_id} 4\n");
+    assert!(text.ends_with(&line), "{text}");
+    assert_eq!(status, 1);
+}
+
+#[test]
 fn adm_10_9_only_the_configured_key_and_those_of_keys_are_trusted() {
     let installation = stopped("backup-keys");
     let own = copied(&installation, "seals/seal-keys");

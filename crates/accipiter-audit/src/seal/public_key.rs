@@ -92,6 +92,11 @@ impl SealKeySet {
         Ok(set)
     }
 
+    /// Whether the set has the public key `kid`.
+    pub(crate) fn contains(&self, kid: &str) -> bool {
+        self.keys.contains_key(kid)
+    }
+
     /// Whether `signature` over `message` verifies with the key `kid`; `false` when the set has
     /// no such key.
     pub(crate) fn verifies(&self, kid: &str, message: &[u8], signature: &[u8]) -> bool {

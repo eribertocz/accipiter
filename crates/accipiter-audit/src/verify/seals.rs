@@ -20,7 +20,7 @@ pub(crate) struct StoredSeal {
 
 impl StoredSeal {
     /// The seal as a JSON object, `None` when it does not read as one.
-    pub(super) fn document(&self) -> Option<Map<String, Value>> {
+    pub(crate) fn document(&self) -> Option<Map<String, Value>> {
         match serde_json::from_slice(&self.bytes).ok()? {
             Value::Object(document) => Some(document),
             _ => None,
@@ -28,12 +28,12 @@ impl StoredSeal {
     }
 
     /// Its `time`.
-    pub(super) fn time(&self) -> Option<UtcTimestamp> {
+    pub(crate) fn time(&self) -> Option<UtcTimestamp> {
         parse_instant(self.document()?.get("time")?.as_str()?)
     }
 
     /// The `chain_id`, `seq` and `hash` of each chain it names.
-    pub(super) fn chains(&self) -> Vec<(String, u64, String)> {
+    pub(crate) fn chains(&self) -> Vec<(String, u64, String)> {
         let document = self.document();
         let listed = document
             .as_ref()
@@ -61,7 +61,7 @@ impl StoredSeal {
 
     /// `seal_signature`: the seal does not read, its `kid` has no key in `keys`, or its
     /// signature does not verify over the canonical form without it (AUD-7.1a, AUD-8.3b).
-    pub(super) fn signature(&self, keys: &SealKeySet) -> Option<Discrepancy> {
+    pub(crate) fn signature(&self, keys: &SealKeySet) -> Option<Discrepancy> {
         let verified = self
             .document()
             .is_some_and(|document| is_signed(document, keys));

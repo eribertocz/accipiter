@@ -1,6 +1,7 @@
 //! The audit log of an installation on local directories (OPS-2.8): `accipiter audit verify`
-//! run as a binary over it (AUD-8.4a, test cases 4d and 4e of `reading-and-expiry.md`), and an
-//! expiry that deletes in the local durable place as the process writes (AUD-9.9).
+//! run as a binary over it (AUD-8.4a, test cases 4d, 4e and 22 of `reading-and-expiry.md`), and an
+//! expiry that deletes in the local durable place as the process writes (AUD-9.9), once it
+//! verified what it deletes (AUD-9.9a, test case 23).
 
 #![cfg(test)]
 
@@ -10,19 +11,20 @@ use std::fs;
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use accipiter_audit::{
-    AuditLog, AuditMonitor, Expiry, MasterKey, SealKey, SealSettings, Sealer, Sealing,
+    AuditLog, AuditMonitor, Expiry, ExpirySeals, MasterKey, SealKey, SealSettings, Sealer, Sealing,
     SealingMonitor, publish_seal_key,
 };
 use accipiter_core::interfaces::AuditTrail;
 use accipiter_ports::{
-    AuditRange, ObjectKey, ObjectStore, SeededRandomness, SystemClock, SystemRandomness, TestClock,
+    ObjectKey, ObjectStore, SeededRandomness, SystemClock, SystemRandomness, TestClock,
     UtcTimestamp, parse_instant,
 };
 use accipiter_storage::places::{
-    LocalDeclaration, MaxBytes, PlaceDeclaration, PlaceLocation, Places, StorageDeclaration,
+    LocalDeclaration, MaxBytes, Place, PlaceDeclaration, PlaceLocation, Places, StorageDeclaration,
 };
 use accipiter_storage::secrets::SecretReader;
 use common::run_with;
@@ -112,12 +114,6 @@ struct Quiet;
 impl SealingMonitor for Quiet {
     fn sealing_delay(&self, _delay: Duration) {}
     fn seal_delayed(&self) {}
-}
-
-impl AuditMonitor for Quiet {
-    fn integrity_broken(&self) {}
-    fn expiry_failed(&self) {}
-    fn expiry_recovered(&self) {}
 }
 
 /// The configuration of the installation under `root`, from the valid fixture with every place
@@ -246,55 +242,140 @@ fn aud_8_4a_test_cases_4e_and_4d_the_command_over_a_local_installation() {
     let _ = fs::remove_dir_all(root);
 }
 
+/// A monitor that counts the alarms `audit_integrity_broken`.
+#[derive(Default)]
+struct Counted(AtomicUsize);
+
+impl AuditMonitor for Counted {
+    fn integrity_broken(&self) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+    fn expiry_failed(&self) {}
+    fn expiry_recovered(&self) {}
+}
+
+/// The log of a replica whose clock stays at `now`, once it wrote its start-up record; its chain
+/// is drawn from `seed`.
+fn log_at(
+    places: &'static Places,
+    now: UtcTimestamp,
+    seed: u64,
+) -> Arc<AuditLog<&'static Place, TestClock>> {
+    let sealing = sealing(Arc::new(SeededRandomness::new(seed)));
+    let log = Arc::new(AuditLog::new(places.durable(), TestClock::new(now), sealing).unwrap());
+    block_on(log.start()).unwrap();
+    log
+}
+
+/// One check of the expiry of the replica of `log` at `now`, keeping one day: the days it removed
+/// and how many times it found a chain broken.
+fn expire(
+    places: &'static Places,
+    log: &Arc<AuditLog<&'static Place, TestClock>>,
+    now: &str,
+) -> (usize, usize) {
+    let monitor = Arc::new(Counted::default());
+    let expiry = Expiry::new(
+        places.durable_expiry().unwrap(),
+        ExpirySeals {
+            place: places.seals(),
+            key: SealKey::from_pkcs8(&pkcs8(9)).unwrap(),
+        },
+        TestClock::new(parse_instant(now).unwrap()),
+        Arc::clone(log) as Arc<dyn AuditTrail>,
+        log.chain_id().to_string(),
+        NonZeroU32::new(1).unwrap(),
+        Arc::clone(&monitor) as Arc<dyn AuditMonitor>,
+    );
+    let removed = block_on(expiry.check()).unwrap().removed.len();
+    (removed, monitor.0.load(Ordering::SeqCst))
+}
+
+/// The file of the object `key` of the durable place under `root`.
+fn durable_file(root: &Path, key: &str) -> PathBuf {
+    root.join("durable").join(key)
+}
+
+/// The key of the first group of the chain `chain_id`.
+fn first_group(chain_id: &str) -> String {
+    format!("audit/{chain_id}/00000000000000000001.json")
+}
+
 #[test]
 fn aud_9_9_an_expiry_deletes_in_a_local_durable_place() {
     let root = root("expiry");
     let places = open(&root);
+    let log = log_at(places, parse_instant("2026-11-25T10:00:00Z").unwrap(), 4);
+    assert_eq!(expire(places, &log, "2026-11-28T10:00:00Z"), (1, 0));
+    let chain_id = log.chain_id().to_string();
+    assert!(!durable_file(&root, &first_group(&chain_id)).exists());
+    let summary = format!("audit-summaries/{chain_id}/2026-11-25.json");
+    assert!(durable_file(&root, &summary).exists());
+    let trusted = key_set(places, 9);
+    let intact = verify(&root, &trusted);
+    assert_eq!(intact.stdout, format!("open {chain_id}\nintact\n"));
+    assert_eq!(intact.status, 0);
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn aud_9_3a_test_case_22_the_command_finds_a_summary_that_is_not_valid() {
+    let root = root("summary");
+    let places = open(&root);
+    let log = log_at(places, parse_instant("2026-11-25T10:00:00Z").unwrap(), 4);
+    assert_eq!(expire(places, &log, "2026-11-28T10:00:00Z"), (1, 0));
+    let trusted = key_set(places, 9);
+    let foreign = key_set(places, 3);
+    let chain_id = log.chain_id().to_string();
+    let broken = |keys: &str, seq: u64| {
+        let run = verify(&root, keys);
+        let line = format!("ACC_AUD_INTEGRITY_BROKEN: summary_signature {chain_id} {seq}\n");
+        assert_eq!(run.stdout, format!("open {chain_id}\n{line}"));
+        assert_eq!(run.status, 1);
+    };
+    broken(&foreign, 1);
+    let file = durable_file(
+        &root,
+        &format!("audit-summaries/{chain_id}/2026-11-25.json"),
+    );
+    let valid = fs::read_to_string(&file).unwrap();
+    fs::write(&file, valid.replace("\"last_seq\":1", "\"last_seq\":2")).unwrap();
+    broken(&trusted, 2);
+    let mut unsigned: serde_json::Value = serde_json::from_str(&valid).unwrap();
+    unsigned.as_object_mut().unwrap().remove("signature");
+    fs::write(&file, unsigned.to_string()).unwrap();
+    broken(&trusted, 1);
+    fs::write(&file, "").unwrap();
+    broken(&trusted, 0);
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn aud_9_9a_test_case_23_a_changed_chain_is_kept_whole_and_the_command_names_it() {
+    let root = root("kept");
+    let places = open(&root);
     let written_at = parse_instant("2026-11-25T10:00:00Z").unwrap();
-    let log = Arc::new(
-        AuditLog::new(
-            places.durable(),
-            TestClock::new(written_at),
-            sealing(Arc::new(SeededRandomness::new(4))),
-        )
-        .unwrap(),
-    );
-    block_on(log.start()).unwrap();
-    let expiry = Expiry::new(
-        places.durable_expiry().unwrap(),
-        TestClock::new(UtcTimestamp::from_unix_nanoseconds(
-            written_at.unix_nanoseconds() + 3 * 86_400_000_000_000,
-        )),
-        Arc::clone(&log) as Arc<dyn AuditTrail>,
-        log.chain_id().to_string(),
-        NonZeroU32::new(1).unwrap(),
-        Arc::new(Quiet),
-    );
-    let round = block_on(expiry.check()).unwrap();
-    assert_eq!(round.removed.len(), 1);
-    let chain = format!("audit/{}/00000000000000000001.json", log.chain_id());
-    let first = ObjectKey::new(&chain).unwrap();
-    assert_eq!(
-        block_on(ObjectStore::read(places.durable(), &first)).unwrap(),
-        None
-    );
-    let summary = format!("audit-summaries/{}/2026-11-25.json", log.chain_id());
-    let summary = ObjectKey::new(&summary).unwrap();
-    assert!(
-        block_on(ObjectStore::read(places.durable(), &summary))
-            .unwrap()
-            .is_some()
-    );
-    let range =
-        AuditRange::new(written_at, parse_instant("2026-11-30T00:00:00Z").unwrap()).unwrap();
-    let keys = accipiter_audit::SealKeySet::default();
-    let verification = block_on(accipiter_audit::verify_places(
-        places.durable(),
-        places.seals(),
-        &keys,
-        &range,
-    ))
-    .unwrap();
-    assert_eq!(verification.discrepancy, None);
+    let changed = log_at(places, written_at, 4).chain_id().to_string();
+    let log = log_at(places, written_at, 5);
+    let own = log.chain_id().to_string();
+    let file = durable_file(&root, &first_group(&changed));
+    let text = fs::read_to_string(&file).unwrap();
+    fs::write(&file, text.replacen("\"seq\":1", "\"seq\":1,\"x\":1", 1)).unwrap();
+    let key = durable_file(&root, "audit-keys/2026-11-25.json");
+    fs::create_dir_all(key.parent().unwrap()).unwrap();
+    fs::write(&key, "{}").unwrap();
+    assert_eq!(expire(places, &log, "2026-11-28T10:00:00Z"), (0, 1));
+    assert!(file.exists() && key.exists());
+    assert!(!durable_file(&root, &format!("audit-summaries/{changed}")).exists());
+    assert!(!durable_file(&root, &first_group(&own)).exists());
+    let trusted = key_set(places, 9);
+    let run = verify(&root, &trusted);
+    let line = format!("ACC_AUD_INTEGRITY_BROKEN: record_hash {changed} 1\n");
+    assert!(run.stdout.ends_with(&line), "{}", run.stdout);
+    assert_eq!(run.status, 1);
+    fs::write(&file, text).unwrap();
+    assert_eq!(expire(places, &log, "2026-11-28T10:00:00Z"), (1, 0));
+    assert!(!file.exists() && !key.exists());
+    assert_eq!(verify(&root, &trusted).status, 0);
     let _ = fs::remove_dir_all(root);
 }

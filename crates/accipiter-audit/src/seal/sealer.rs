@@ -117,6 +117,13 @@ where
         self.key.kid()
     }
 
+    /// The key that signs the seals, which also signs the summaries of the expiry (AUD-7.2,
+    /// AUD-9.3a).
+    #[must_use]
+    pub const fn key(&self) -> &SealKey {
+        &self.key
+    }
+
     /// The signal given after each seal this sealer stores, for its follower (OPS-2.12,
     /// AUD-7.5).
     #[must_use]

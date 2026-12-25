@@ -1,6 +1,7 @@
 //! The checks of the records of one chain, in the order of AUD-8.3a: the hash of each record,
 //! its `prev_hash`, then consecutive sequence numbers. A chain starts at its latest summary when
-//! a period of it was deleted (AUD-9.10).
+//! a period of it was deleted (AUD-9.10). The expiry runs the same checks over the records it is
+//! about to delete (AUD-9.9a).
 
 use std::collections::BTreeMap;
 
@@ -10,12 +11,13 @@ use accipiter_ports::{Discrepancy, DiscrepancyKind};
 
 use crate::chain::hash_of;
 use crate::fields;
-use crate::stored::{StoredGroup, Summary};
+use crate::stored::StoredGroup;
+use crate::summary::Summary;
 
 /// A chain, or a run of its groups, as verification sees it: its records after its latest
 /// summary, in order.
-pub(super) struct Kept<'a> {
-    pub(super) chain_id: &'a str,
+pub(crate) struct Kept<'a> {
+    pub(crate) chain_id: &'a str,
     groups: &'a [StoredGroup],
     summary: Option<&'a Summary>,
     /// The stored hash of each record after the summary, by its sequence number.
@@ -24,7 +26,7 @@ pub(super) struct Kept<'a> {
 
 impl<'a> Kept<'a> {
     /// The `groups` of the chain `chain_id` that follow `summary`, or start the chain.
-    pub(super) fn new(
+    pub(crate) fn new(
         chain_id: &'a str,
         groups: &'a [StoredGroup],
         summary: Option<&'a Summary>,
@@ -43,12 +45,12 @@ impl<'a> Kept<'a> {
     }
 
     /// Whether `seq` lies inside a deleted period.
-    fn deleted(&self, seq: u64) -> bool {
+    pub(crate) fn deleted(&self, seq: u64) -> bool {
         self.summary.is_some_and(|summary| seq <= summary.last_seq)
     }
 
     /// Every record that reads, those a summary covers included.
-    pub(super) fn stored(&self) -> impl Iterator<Item = &'a Map<String, Value>> {
+    pub(crate) fn stored(&self) -> impl Iterator<Item = &'a Map<String, Value>> {
         self.groups
             .iter()
             .filter_map(|group| group.records.as_ref())
@@ -62,10 +64,22 @@ impl<'a> Kept<'a> {
             .filter(|(seq, _)| !self.deleted(*seq))
     }
 
+    /// The last sequence number of its records.
+    pub(crate) fn last_seq(&self) -> Option<u64> {
+        self.hashes.keys().next_back().copied()
+    }
+
     /// Whether the chain has the record `seq` with the hash `hash`, as a seal states. A position
     /// inside a deleted period is not checked against records (AUD-9.10).
-    pub(super) fn holds(&self, seq: u64, hash: &str) -> bool {
+    pub(crate) fn holds(&self, seq: u64, hash: &str) -> bool {
         self.deleted(seq) || self.hashes.get(&seq) == Some(&Some(hash))
+    }
+
+    /// The first discrepancy of its records, in the order of AUD-8.3a.
+    pub(crate) fn discrepancy(&self) -> Option<Discrepancy> {
+        self.record_hash()
+            .or_else(|| self.chaining())
+            .or_else(|| self.sequence_gap())
     }
 
     fn found(&self, kind: DiscrepancyKind, seq: u64) -> Discrepancy {
@@ -154,7 +168,11 @@ impl<'a> Kept<'a> {
 
 /// Whether `record` is the one after the record `last_seq`, whose hash is `last_hash`: it carries
 /// `last_seq + 1` and that hash as `prev_hash` (AUD-6.2, AUD-9.10).
-fn continues(record: &Map<String, Value>, last_seq: u64, last_hash: Option<&str>) -> bool {
+pub(crate) fn continues(
+    record: &Map<String, Value>,
+    last_seq: u64,
+    last_hash: Option<&str>,
+) -> bool {
     let prev_hash = match record.get("prev_hash") {
         Some(Value::Null) => Some(None),
         Some(Value::String(hash)) => Some(Some(hash.as_str())),

@@ -2,8 +2,10 @@
 //! and runs the checks in their order; the first failure is the answer. It needs only the stores
 //! and a set of public keys: no secret.
 //!
-//! It covers every chain with a record whose instant is in the range, whole, and every seal
-//! whose `time` is in the range or that names one of those chains, with the chains it names.
+//! Every summary of the expiry is checked first, whatever the range: an object of their place that
+//! is not a valid one is the discrepancy `summary_signature` (AUD-9.3a). Then it covers every chain
+//! with a record whose instant is in the range, whole, and every seal whose `time` is in the range
+//! or that names one of those chains, with the chains it names.
 //! A chain whose last record is not its final record is open (AUD-6.4): reported, not a
 //! discrepancy. With `[storage.seals_copy]`, each seal is compared with its copy (OPS-2.12);
 //! the time stamps of the declared services are reported apart (AUD-7.8).
@@ -23,9 +25,10 @@ use accipiter_ports::{
 use crate::fields;
 use crate::seal::{SealKeySet, number_of, seals_prefix};
 use crate::stored::{self, StoredChain};
+use crate::summary::{self, Summaries};
 use crate::timestamp::DeclaredService;
 use copies::CopiedSeals;
-use records::Kept;
+pub(crate) use records::{Kept, continues};
 pub(crate) use seals::StoredSeal;
 
 /// The copy of the seals as verification reads it (OPS-2.12): the place, the reader's clock and
@@ -116,8 +119,8 @@ pub async fn verify_installation<
     range: &AuditRange,
 ) -> Result<Verification, StoreError> {
     let mut chains = stored::chains(durable).await?;
-    let summaries = stored::latest_summaries(durable).await?;
-    for chain_id in summaries.keys() {
+    let summaries = summary::read_all(durable, &summary::listed(durable).await?, keys).await?;
+    for chain_id in summaries.latest.keys() {
         if !chains.iter().any(|chain| chain.chain_id == *chain_id) {
             chains.push(StoredChain {
                 chain_id: chain_id.clone(),
@@ -139,21 +142,30 @@ pub async fn verify_installation<
     } else {
         stamps::stored_stamps(seals).await?
     };
-    let kept: BTreeMap<&str, Kept<'_>> = chains
-        .iter()
-        .map(|chain| {
-            let name = chain.chain_id.as_str();
-            let summary = summaries.get(name);
-            (name, Kept::new(name, &chain.groups, summary))
-        })
-        .collect();
+    let kept = kept_chains(&chains, &summaries);
     let read = ReadSeals {
         stored: &in_place,
         copied: copied.as_ref(),
     };
     let (mut verification, selected) = verify(&kept, &read, keys, range);
+    verification.discrepancy = summaries.discrepancy.or(verification.discrepancy);
     verification.timestamps = stamps::report(&selected, sources.services, &stamps);
     Ok(verification)
+}
+
+/// Each chain of `chains` after its latest summary (AUD-9.10), by `chain_id`.
+fn kept_chains<'a>(
+    chains: &'a [StoredChain],
+    summaries: &'a Summaries,
+) -> BTreeMap<&'a str, Kept<'a>> {
+    chains
+        .iter()
+        .map(|chain| {
+            let name = chain.chain_id.as_str();
+            let summary = summaries.latest.get(name);
+            (name, Kept::new(name, &chain.groups, summary))
+        })
+        .collect()
 }
 
 /// The seals of the seals place, and of its copy when declared.

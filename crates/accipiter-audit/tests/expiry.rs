@@ -12,7 +12,7 @@ use std::time::Duration;
 use accipiter_audit::{AuditReading, Expiry};
 use accipiter_ports::{AuditReader, AuditTrail, ObjectKey, ObjectStore, UtcDay};
 use common::raw::RawChain;
-use common::reading::{Alarms, range};
+use common::reading::{Alarms, expiry_seals, publish_key, range};
 use common::seals::{Places, Replica, action};
 use common::{Shared, Time, block_on};
 use serde_json::{Value, json};
@@ -49,10 +49,11 @@ fn expiry(
     places: &Places,
     trail: Arc<dyn AuditTrail>,
     chain_id: &str,
-) -> (Expiry<Shared, Time>, Arc<Alarms>) {
+) -> (Expiry<Shared, Shared, Time>, Arc<Alarms>) {
     let alarms = Arc::new(Alarms::default());
     let expiry = Expiry::new(
         places.durable_store(),
+        expiry_seals(places),
         Time(Arc::clone(&places.time)),
         trail,
         chain_id.to_owned(),
@@ -62,7 +63,7 @@ fn expiry(
     (expiry, alarms)
 }
 
-fn of_replica(places: &Places, replica: &Replica) -> (Expiry<Shared, Time>, Arc<Alarms>) {
+fn of_replica(places: &Places, replica: &Replica) -> (Expiry<Shared, Shared, Time>, Arc<Alarms>) {
     expiry(places, Arc::clone(&replica.log) as _, &replica.chain_id())
 }
 
@@ -219,11 +220,14 @@ fn aud_9_10_test_case_18_verification_after_expiry_continues_the_summary() {
     assert_eq!(
         summary,
         json!({
+            "contract": "accipiter.audit_summary",
             "chain_id": CHAIN,
             "period": "2026-11-26",
             "first_seq": 3,
             "last_seq": 4,
             "last_hash": summary["last_hash"],
+            "kid": expiry_seals(&places).key.kid(),
+            "signature": summary["signature"],
         })
     );
     let alarms = Arc::new(Alarms::default());
@@ -295,6 +299,7 @@ fn aud_9_4_seals_are_never_deleted() {
     let places = Places::new();
     three_days(&places);
     let replica = block_on(async {
+        publish_key(&places).await;
         let replica = places.replica(7).await;
         replica.sealer.tick().await.unwrap();
         replica

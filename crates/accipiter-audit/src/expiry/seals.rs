@@ -1,0 +1,136 @@
+//! The seals that the expiry checks before it deletes the records of a day (AUD-9.9a): each seal
+//! that names a position among them must be signed with a trusted key and match the record.
+//!
+//! Only the seals of those days are read. The numbers and the instants of the seals grow together,
+//! so the first one is found by halves; and a chain needs no seal after the one that names its last
+//! record to delete, or a later one, since a seal names only chains with new records (AUD-7.1).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use accipiter_ports::{ObjectStore, StoreError, UtcTimestamp};
+
+use super::check::ChainWork;
+use crate::fields;
+use crate::seal::{SealKeySet, number_of, seal_key, seals_prefix};
+use crate::verify::{Kept, StoredSeal};
+
+/// How far apart the clocks of two replicas may be, in nanoseconds: one hour. The seals are read
+/// from this long before the first record, because another replica may have written them.
+const CLOCK_MARGIN: i128 = 3_600_000_000_000;
+
+/// A chain that waits for the seal of its last record to delete.
+struct Waiting<'a> {
+    checked: &'a Kept<'a>,
+    last_seq: u64,
+}
+
+/// The chains of `passed` that a seal of the place `seals` contradicts, checked with `keys`. A
+/// seal that does not read may have named any chain that still waits for one: they all are.
+///
+/// # Errors
+///
+/// [`StoreError::Unavailable`] when the place cannot be listed or read.
+pub(super) async fn broken<'a, S: ObjectStore>(
+    seals: &S,
+    keys: &SealKeySet,
+    passed: &'a [ChainWork<'a>],
+) -> Result<BTreeSet<&'a str>, StoreError> {
+    let mut broken = BTreeSet::new();
+    let mut waiting: BTreeMap<&str, Waiting<'_>> = passed
+        .iter()
+        .filter_map(|work| {
+            let checked = &work.checked;
+            let last_seq = checked.last_seq()?;
+            Some((checked.chain_id, Waiting { checked, last_seq }))
+        })
+        .collect();
+    let Some(first) = waiting.values().filter_map(first_instant).min() else {
+        return Ok(broken);
+    };
+    let listed = Listed::of(seals).await?;
+    for index in listed.first_since(keys, first).await?..listed.numbers.len() {
+        if waiting.is_empty() {
+            break;
+        }
+        let seal = listed.read(index).await?;
+        if seal.document().is_none() {
+            broken.extend(waiting.into_keys());
+            break;
+        }
+        let signed = seal.signature(keys).is_none();
+        for (chain_id, seq, hash) in seal.chains() {
+            let Some((name, chain)) = waiting.get_key_value(chain_id.as_str()) else {
+                continue;
+            };
+            let (name, last_seq) = (*name, chain.last_seq);
+            let among = seq <= last_seq && !chain.checked.deleted(seq);
+            let matches = !among || (signed && chain.checked.holds(seq, &hash));
+            if !matches {
+                broken.insert(name);
+            }
+            if !matches || (signed && seq >= last_seq) {
+                waiting.remove(name);
+            }
+        }
+    }
+    Ok(broken)
+}
+
+/// The instant of the earliest record of `chain`.
+fn first_instant(chain: &Waiting<'_>) -> Option<UtcTimestamp> {
+    chain.checked.stored().filter_map(fields::time).min()
+}
+
+/// The seals of a place, by the numbers it lists, each read when it is needed.
+struct Listed<'a, S> {
+    seals: &'a S,
+    numbers: Vec<std::num::NonZeroU64>,
+}
+
+impl<'a, S: ObjectStore> Listed<'a, S> {
+    async fn of(seals: &'a S) -> Result<Self, StoreError> {
+        let prefix = seals_prefix().map_err(|_| StoreError::Unavailable)?;
+        let entries = seals.list(Some(&prefix)).await?;
+        let mut numbers: Vec<_> = entries
+            .iter()
+            .filter_map(|entry| number_of(&entry.key))
+            .collect();
+        numbers.sort_unstable();
+        Ok(Self { seals, numbers })
+    }
+
+    async fn read(&self, index: usize) -> Result<StoredSeal, StoreError> {
+        let number = *self.numbers.get(index).ok_or(StoreError::Unavailable)?;
+        let key = seal_key(number).map_err(|_| StoreError::Unavailable)?;
+        let stored = self.seals.read(&key).await?;
+        Ok(StoredSeal {
+            number: number.get(),
+            bytes: stored.ok_or(StoreError::Unavailable)?.bytes,
+        })
+    }
+
+    /// The index of the first seal to read for a record of the instant `first`. A seal whose
+    /// signature does not verify proves no instant: the search goes on before it, so it never
+    /// passes over a seal it needs.
+    async fn first_since(
+        &self,
+        keys: &SealKeySet,
+        first: UtcTimestamp,
+    ) -> Result<usize, StoreError> {
+        let since = first.unix_nanoseconds().saturating_sub(CLOCK_MARGIN);
+        let (mut low, mut high) = (0, self.numbers.len());
+        while low < high {
+            let middle = low.midpoint(high);
+            let seal = self.read(middle).await?;
+            let earlier = seal
+                .time()
+                .is_some_and(|time| time.unix_nanoseconds() < since);
+            if earlier && seal.signature(keys).is_none() {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        Ok(low)
+    }
+}
