@@ -164,12 +164,31 @@ jobs:
           python3 scripts/ci/count_tests.py --log "${RUNNER_TEMP}/check-logs/test.log"
           --platform linux-x86-64 --output test-counts
       - name: Upload the test counts
+        id: upload-test-counts
         if: needs.changes.outputs[matrix.check] == 'true' && (matrix.check == 'test' && startsWith(github.ref, 'refs/tags/'))
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
+        with: &upload-test-counts
           name: test-counts-linux-x86-64
           path: test-counts/
           if-no-files-found: error
+          overwrite: true
+      - name: Wait before the second try
+        if: needs.changes.outputs[matrix.check] == 'true' && steps.upload-test-counts.outcome == 'failure'
+        run: sleep 10
+      - name: Upload the test counts, second try
+        id: upload-test-counts-again
+        if: needs.changes.outputs[matrix.check] == 'true' && steps.upload-test-counts.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: *upload-test-counts
+      - name: Wait before the third try
+        if: needs.changes.outputs[matrix.check] == 'true' && steps.upload-test-counts-again.outcome == 'failure'
+        run: sleep 30
+      - name: Upload the test counts, third try
+        if: needs.changes.outputs[matrix.check] == 'true' && steps.upload-test-counts-again.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: *upload-test-counts
 
   # The other code checks of this workflow, which nothing waits for.
   checks:
@@ -382,12 +401,31 @@ jobs:
           "$(command -v python3 || command -v python)" scripts/ci/count_tests.py
           --log test-logs/test.log --platform "${{ matrix.platform }}" --output test-counts
       - name: Upload the test counts
+        id: upload-test-counts-2
         if: needs.changes.outputs.platforms == 'true' && startsWith(github.ref, 'refs/tags/')
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
+        with: &upload-test-counts-2
           name: test-counts-${{ matrix.platform }}
           path: test-counts/
           if-no-files-found: error
+          overwrite: true
+      - name: Wait before the second try
+        if: needs.changes.outputs.platforms == 'true' && steps.upload-test-counts-2.outcome == 'failure'
+        run: sleep 10
+      - name: Upload the test counts, second try
+        id: upload-test-counts-2-again
+        if: needs.changes.outputs.platforms == 'true' && steps.upload-test-counts-2.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: *upload-test-counts-2
+      - name: Wait before the third try
+        if: needs.changes.outputs.platforms == 'true' && steps.upload-test-counts-2-again.outcome == 'failure'
+        run: sleep 30
+      - name: Upload the test counts, third try
+        if: needs.changes.outputs.platforms == 'true' && steps.upload-test-counts-2-again.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: *upload-test-counts-2
 
   # Keycloak and Ory Hydra, each pinned by image digest, on loopback (TST-3.2). Both images need
   # a command, which `services:` cannot pass, so `docker run` starts them. The Keycloak admin and
@@ -572,11 +610,29 @@ jobs:
         with:
           persist-credentials: false
       - name: Download the test counts
+        id: download-test-counts
+        continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
+        with: &download-test-counts
           pattern: test-counts-*
           path: test-counts
           merge-multiple: true
+      - name: Wait before the second try
+        if: steps.download-test-counts.outcome == 'failure'
+        run: sleep 10
+      - name: Download the test counts, second try
+        id: download-test-counts-again
+        if: steps.download-test-counts.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: *download-test-counts
+      - name: Wait before the third try
+        if: steps.download-test-counts-again.outcome == 'failure'
+        run: sleep 30
+      - name: Download the test counts, third try
+        if: steps.download-test-counts-again.outcome == 'failure'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: *download-test-counts
       - name: Write the results
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -584,8 +640,27 @@ jobs:
           python3 scripts/ci/write_compatibility_results.py --run "$GITHUB_RUN_ID"
           --commit "$GITHUB_SHA" --counts test-counts --output compatibility-results.json
       - name: Upload the results
+        id: upload-results
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
+        with: &upload-results
           name: compatibility-results
           path: compatibility-results.json
           if-no-files-found: error
+          overwrite: true
+      - name: Wait before the second try
+        if: steps.upload-results.outcome == 'failure'
+        run: sleep 10
+      - name: Upload the results, second try
+        id: upload-results-again
+        if: steps.upload-results.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: *upload-results
+      - name: Wait before the third try
+        if: steps.upload-results-again.outcome == 'failure'
+        run: sleep 30
+      - name: Upload the results, third try
+        if: steps.upload-results-again.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: *upload-results
