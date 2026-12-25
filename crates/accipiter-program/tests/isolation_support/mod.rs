@@ -63,7 +63,7 @@ use exchanges::{Answer, Call, send};
 use lake::{Adoptions, DATA_SOURCE, ENVIRONMENT, Fixture, ISOLATION};
 
 /// The Mergus commit of TST-3.5.
-const MERGUS_COMMIT: &str = "9989f3944adb52786f3e6400269cd0a18324c770";
+const MERGUS_COMMIT: &str = "18500eee8b6f0ca7aefe2bed6f863f5e76606696";
 
 /// The Ed25519 private key of RFC 8410, section 10.3, in PKCS#8 DER: the receipt key.
 const RECEIPT_KEY: [u8; 48] = [

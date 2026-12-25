@@ -18,7 +18,7 @@ import workspace
 
 # The pinned commits: Mergus as TST-3.5 states it, Menura as TEC-3 states it.
 PROJECTS = {
-    "mergus": ("https://github.com/eribertocz/mergus", "9989f3944adb52786f3e6400269cd0a18324c770"),
+    "mergus": ("https://github.com/eribertocz/mergus", "18500eee8b6f0ca7aefe2bed6f863f5e76606696"),
     "menura": ("https://github.com/eribertocz/menura", "1f5b3a1a2206236c17aa5cbde71cf989d674043c"),
 }
 
