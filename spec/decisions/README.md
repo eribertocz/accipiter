@@ -144,3 +144,4 @@ new decision supersedes it.
 | 0126 | [Which table of Mergus a query reads](0126-mergus-table-names.md) | Specification author, 2026-12-23 | EXD-3.6, EXD-4.1, EXD-4.1a, EXD-4.1b, EXD-4.6, AUD-4.5, RCP-2.3, TST-3.5, TST-3.5a |
 | 0127 | [Plain HTTP on one computer](0127-plain-http-on-one-computer.md) | Specification author, 2026-12-23 | API-2.1, API-2.2a, IDN-2.4, IDN-2.4c, IDN-11.2 |
 | 0128 | [How the lanes of 0.9.0 are configured, shared and shown](0128-lanes-0-9-0.md) | Specification author, 2026-12-24 | LIM-2 to LIM-11, TST-2.10a |
+| 0129 | [0.9.0 reads the manifest contract of Mergus v0.9.1](0129-mergus-0-9-1-manifest.md) | Maintainer, 2026-12-25 | ADM-2.8, TST-3.5, RDM-5 |
