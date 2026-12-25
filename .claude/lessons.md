@@ -68,3 +68,5 @@ It grows and is never rewritten whole. One rule per entry.
   new one.
 - The schema of a served contract may run ahead of its code only when the contract is in
   `contracts-ahead.json`, which is code: list it in an implementation issue first.
+- Before calling two issues parallel, follow each trait and each shared struct to its test doubles and
+  its wiring in `serve/`: #513 and #514 "shared no file" on paper and needed five of the same.
