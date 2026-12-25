@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use accipiter_executor_duckdb::fixtures::write_ducklake;
+use accipiter_executor_duckdb::fixtures::{create_database, write_ducklake};
 use accipiter_ports::{
     Clock, ManifestId, ObjectKey, ReadOnlyStore, StoreError, SystemClock, UtcTimestamp,
 };
@@ -61,6 +61,9 @@ pub enum Published {
     Fresh(i64, &'static str),
     /// Live: without a version.
     Live,
+    /// Live, in a `DuckDB` file beside the lake that holds the same data (EXD-4.1a), and not in
+    /// the catalog state, which states versions.
+    LiveFile,
     /// Not in the manifest.
     Absent,
 }
@@ -202,6 +205,7 @@ pub fn catalog_state(fixture: &Fixture, snapshot: u64) -> Vec<u8> {
     let relations: Vec<Value> = fixture
         .relations
         .iter()
+        .filter(|relation| !matches!(relation.published, Published::LiveFile))
         .map(|relation| {
             json!({"source": relation.name, "row_count_estimate": 3,
                    "version": {"origin": DATA_SOURCE, "snapshot": snapshot.to_string()}})
@@ -214,6 +218,12 @@ pub fn catalog_state(fixture: &Fixture, snapshot: u64) -> Vec<u8> {
         "relations": relations,
     }))
     .unwrap()
+}
+
+/// The file of the [`Published::LiveFile`] tables beside the lake at `location`.
+fn live_file(location: &str) -> String {
+    let metadata = location.strip_prefix("ducklake:").unwrap();
+    format!("{metadata}.live.duckdb")
 }
 
 /// The table of the manifest for `relation`, whose file is that of `location` at `snapshot`;
@@ -230,7 +240,7 @@ fn table(relation: &Relation, location: &str, snapshot: &str) -> Option<Value> {
                 json!({"data_as_of": data_as_of.rfc3339_microseconds(), "fresh": fresh}),
             )
         }
-        Published::Live => (true, json!({})),
+        Published::Live | Published::LiveFile => (true, json!({})),
         Published::Absent => return None,
     };
     let mut table = json!({
@@ -240,6 +250,11 @@ fn table(relation: &Relation, location: &str, snapshot: &str) -> Option<Value> {
         "quality": {"status": "passed", "passed": 0, "warned": 0, "failed": 0},
         "health": {"status": "healthy"}
     });
+    if matches!(relation.published, Published::LiveFile) {
+        table["engine"] = json!("duckdb");
+        table["physical"] = json!(relation.name);
+        table["location"] = json!(live_file(location));
+    }
     if live {
         table["pin"] = json!({"kind": "live"});
     } else {
@@ -285,6 +300,10 @@ pub fn publish_and_adopt(
         data: lake_directory.join("files"),
         extensions: crate::session_pin_support::new_directory(root, "fixture-extensions"),
     };
+    let is_live_file = |table: &Relation| matches!(table.published, Published::LiveFile);
+    if fixture.relations.iter().any(is_live_file) {
+        create_database(Path::new(&live_file(&lake.location())), &[], data).unwrap();
+    }
     let names: Vec<&str> = fixture.relations.iter().map(|table| table.name).collect();
     let stored = store_as_mergus(&names);
     let snapshot = lake.commit(&format!("USE lake;\n{data}\n{stored}USE memory;"));

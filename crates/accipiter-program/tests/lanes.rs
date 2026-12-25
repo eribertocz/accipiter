@@ -9,6 +9,7 @@ mod isolation_support;
 mod lanes_support;
 mod session_pin_support;
 
+use std::num::NonZeroU64;
 use std::thread;
 use std::time::Duration;
 
@@ -202,6 +203,50 @@ fn lim_9_2_a_source_that_is_down_is_not_asked_until_a_probe_finds_it_back() {
     assert_eq!(watch.reached().len(), 3);
 }
 
+/// A live table of a `DuckDB` file, whose one metric counts its rows.
+const COUNTED: Fixture = Fixture {
+    name: "counted",
+    relations: &[Relation {
+        name: "public.visits",
+        columns: &[("visit_id", "INTEGER")],
+        published: Published::LiveFile,
+    }],
+    ..ISOLATION
+};
+
+// Covers: behavior/limits/circuit-breaker.md#9
+#[test]
+fn lim_9_1a_a_query_that_only_counts_the_rows_of_a_live_table_takes_a_place_of_its_source() {
+    let mut settings = settings(&["screen", "agents"], LONG_WAIT);
+    let source = isolation_support::lake::DATA_SOURCE.to_owned();
+    settings.sources.insert(source, NonZeroU64::new(1));
+    let Some((replica, watch)) = replica_over("lanes-counted", &settings, &COUNTED) else {
+        return;
+    };
+    let reader = &replica.profile("second-issuer-reader").fixture;
+    let screen = partner_token_of(reader, "browser");
+    let agent = partner_token_of(reader, AGENT_CLIENT);
+    let body = question("visit_count", "json", "");
+    let count = |token: &str| {
+        let answer = replica.send(&Call::new("POST", "/v1/query", Some(token)).with_body(&body));
+        assert_eq!(answer.status, 200, "{}", answer.text());
+    };
+    watch.close(Some("screen"));
+    thread::scope(|scope| {
+        let first = scope.spawn(|| count(&screen));
+        watch.until_reached(1);
+        // Its own lane has a free process: only the source holds it back.
+        let second = scope.spawn(|| count(&agent));
+        watch.until_queued("agents", 1);
+        assert_eq!(watch.reached(), ["screen"]);
+        watch.close(None);
+        first.join().unwrap();
+        second.join().unwrap();
+    });
+    assert_eq!(watch.reached(), ["screen", "agents"]);
+}
+
+// Covers: behavior/limits/circuit-breaker.md#10
 #[test]
 fn lim_9_4_a_relation_the_publication_has_no_table_for_never_opens_the_circuit_breaker() {
     const RELATIONS: [Relation; 2] = [
