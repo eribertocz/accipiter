@@ -21,8 +21,8 @@ session of its own:
 | After #514 | #515 | The limits of each user |
 | After #515 | #516 | The status, the load test, the injected failures and version 0.9.0 |
 
-Once #522 is on `main`, and before #515 starts, a small specification pull request takes the schema
-and the example of `accipiter.capabilities` to 1.1.0, with `usage` (LIM-11.1).
+The schema and the example of `accipiter.capabilities` are at 1.1.0, with `usage` (LIM-11.1); the
+code follows in #515.
 
 Before creating a session, check again that its Files exist and are not those of another at work. The
 prompt is only "Implement issue #N of eribertocz/accipiter. Follow AGENTS.md."
@@ -48,4 +48,5 @@ v0.8.0; `ornis-delivery` 0.2.2. Board: `eribertocz/ornis#28`.
 
 ## Maintainer's decisions since the last hand-over
 
+- `jiff` is approved as a direct dependency, for the day of the quota (TEC-3, #515).
 - 0.8.0 goes out with Menura 1.6.2, and 1.7.0 enters in 0.9.0 (decision 0089).
