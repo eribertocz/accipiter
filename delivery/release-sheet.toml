@@ -103,10 +103,11 @@ contracts = [{ name = "mergus_manifest", versions = ">=1.3.0, <=1.5.0" }]
 #   result until it is delivered (REC-9.1b): two of 64 MB, the queries and the bytes that the
 #   configuration admits, 122 MiB. In all, 707 MiB.
 #   Disk: the archive unpacked 320 MiB, the extensions that a worker writes 105 MiB and 489 MiB of
-#   the query: 914 MiB. The rest is for the state.
+#   the query: 914 MiB. The results that clients read slowly go to the disk too (LIM-7.2): the same
+#   two of 64 MB, 122 MiB. In all, 1036 MiB. The rest is for the state.
 [resources]
 memory_mib = 768
-disk_mib = 1024
+disk_mib = 1152
 
 [identity]
 several_issuers = true
