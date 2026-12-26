@@ -30,6 +30,10 @@ and `business`.
 Metric: `reference`, `id`, `label`, `description`, `type` (as in a field), `ai_context`, `kind` (`base`, `derived` or `context`, as Menura's
 model description delivers it), `reachable_datasets` and `business`.
 
+A field and a metric also carry `personal`, a boolean, from 0.10.0 (contract 1.1.0, DIS-1.5a). When a version of
+Menura gives them, a metric carries whether it adds and whether higher is better, with the names and
+values of Menura, and lacks them when Menura does (#501).
+
 `business`: the object of Menura without change (BIZ-2): `unit`, `owner`, `certification` and `translations`.
 
 A dataset, field or metric carries `language` only when its text is not in the language of the
@@ -38,5 +42,5 @@ document (DIS-10.2a). Members without a value are absent, never `null`.
 Two members of `describe` are not delivered: `ai_context.source` (DIS-10.1a), and `sql_metrics`, which
 means something only in the SQL form that the SQL door brings (0.14.0).
 
-Accipiter adds no field to what Menura declares (DIS-1.5). An element the user is not authorized
+Accipiter adds nothing else to what Menura declares (DIS-1.5). An element the user is not authorized
 to see is absent (DIS-1.2).
