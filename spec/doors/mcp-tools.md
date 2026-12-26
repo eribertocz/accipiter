@@ -17,7 +17,7 @@ descriptions and schemas follow.
 - **MCP-3.4.** `tools/list` declares `cacheScope = "private"` (because it depends on the token) and a `ttlMs` of 1 hour **[Default]**. It has no pages: a `cursor` answers `-32602`.
 - **MCP-3.5.** Each tool declares `inputSchema` with `additionalProperties: false` and `outputSchema`. An unknown argument is rejected.
 - **MCP-3.6.** Each tool declares `annotations` with `readOnlyHint: true` and `openWorldHint: false`. They are only hints for the client: the real read-only guarantee is MCP-1.2. **[Verified: MCP schema 2026-07-28, `ToolAnnotations`, 2026-11-28]**
-- **MCP-3.7.** The session ticket travels as the argument `session`, optional except where the table says otherwise. The description of `open_session` states how long it lasts.
+- **MCP-3.7.** The session ticket travels as the argument `session`, only in the tools whose function reads a ticket, and optional except where the table "Differences" says otherwise. The description of `open_session` states how long it lasts.
 - **MCP-3.8.** **Same function, same documents.** The arguments of a tool are the members that its function of the API door takes in the body and in the query string, with the same names, types and rules, and `structuredContent` is the document that the function answers with status 200. What the table "Differences" says is all that changes. The language is that of the header `Accept-Language` (DIS-10.2).
 
 ## Fields, configuration and codes
@@ -53,10 +53,13 @@ Their order in `tools/list` is that of the table (MCP-3.2). Differences (MCP-3.8
 
 | Tool | What changes |
 |---|---|
-| `query` | It has no `result_format`; the answer is the one below |
-| `describe_session`, `renew_session` | `session` is mandatory. `describe_session` answers `{"session", "news"}`, the documents of its two functions |
+| `capabilities` | `functions` holds the names of the tools that `tools/list` gives to that token, `result_formats` is `["json"]`, and `lane`, `limits` and `usage` are those of a request of this door |
+| `query` | It has no `contract`, `contract_version`, `result_format`, `idempotency_key` nor `allow_background`; the door writes the ones the core needs. The answer is the one below |
+| `describe_session`, `renew_session` | `session` is mandatory. `describe_session` answers `{"session", "news"}`, the documents of its two functions. It is one request with one record, whose action is `describeSession`; if either part fails, the tool answers that error |
+| `list_catalog`, `model_changes` | What the API door reads from the query string as text is an integer here where it is a number, such as `limit` |
 | `list_catalog` | `view` is `list` when absent, so that an agent does not receive a whole catalog without asking for it. In place of `If-None-Match` it takes `known_version`; when it is the current one, it answers `{"unchanged": true, "catalog_version"}` |
 | `get_receipt` | It takes `request_id` and answers `{"receipt"}` |
+| `compare_receipts` | It answers as to a caller without `accipiter:audit`, whatever the token carries (MCP-1.2) |
 
 Not present in this door: explain, the full receipt, the technical receipt, the audit log,
 statistics, cancelling requests of others, batch, pages, and every administration function.
@@ -88,3 +91,4 @@ With `inline = false`: `rows` is null, and `result_ref` carries the identifier f
 | 5 | Each tool, and its function of the API door, with the same input | The same document, except for the table "Differences" and what names the request | MCP-3.8 |
 | 6 | `start_export` in 0.10.0, with every scope | Not in the list; JSON-RPC error `-32602` | MCP-3.1 |
 | 7 | `list_catalog` with the current `known_version` | `unchanged`, without datasets | MCP-3.8 |
+| 8 | `compare_receipts` over a request of another user, with `accipiter:audit` | As a request that does not exist | MCP-3.8, MCP-1.2 |

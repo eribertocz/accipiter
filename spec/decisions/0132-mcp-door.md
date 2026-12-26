@@ -17,8 +17,8 @@ suite `@modelcontextprotocol/conformance` 0.2.0.
 - **The tools are the functions of the API door** (MCP-3.8): same arguments and same documents, so there is
   one contract to keep, and the parity of the doors can be tested.
 - **No SDK** (TEC-3.3): three methods without state, written over `serde_json`.
-- **`accipiter-http`** (ENG-1.6): a door does not depend on another, and TLS, the limits of the connections,
-  the brake and the answers of identity must not exist twice.
+- **`accipiter-http` and `accipiter-functions`** (ENG-1.6): a door does not depend on another, and neither the
+  serving of HTTP nor the documents of each function must exist twice.
 - **The official suite, in what applies to a server with tools alone** (TST-3.3). The whole suite cannot
   pass: it asks for resources, prompts and invented tools.
 - **`result_ref` moves to 0.11.0.** It needs a stored result, with its key, its quota, its expiry and the

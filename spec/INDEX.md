@@ -225,7 +225,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | LIM-10 | [`behavior/limits/lanes-and-fairness.md`](behavior/limits/lanes-and-fairness.md) | LIM-10.1, LIM-10.2 |
 | LIM-11 | [`behavior/limits/lanes-and-fairness.md`](behavior/limits/lanes-and-fairness.md) | LIM-11.1, LIM-11.2, LIM-11.3, LIM-11.4, LIM-11.4a |
 | MCP-1 | [`doors/mcp.md`](doors/mcp.md) | MCP-1.1, MCP-1.2, MCP-1.3, MCP-1.4, MCP-1.5 |
-| MCP-2 | [`doors/mcp.md`](doors/mcp.md) | MCP-2.1, MCP-2.1a, MCP-2.2, MCP-2.2a, MCP-2.3, MCP-2.4, MCP-2.4a, MCP-2.4b, MCP-2.5, MCP-2.6, MCP-2.7 |
+| MCP-2 | [`doors/mcp.md`](doors/mcp.md) | MCP-2.1, MCP-2.1a, MCP-2.2, MCP-2.2a, MCP-2.2b, MCP-2.3, MCP-2.4, MCP-2.4a, MCP-2.4b, MCP-2.5, MCP-2.6, MCP-2.7 |
 | MCP-3 | [`doors/mcp-tools.md`](doors/mcp-tools.md) | MCP-3.1, MCP-3.2, MCP-3.3, MCP-3.4, MCP-3.5, MCP-3.6, MCP-3.7, MCP-3.8 |
 | MCP-4 | [`doors/mcp.md`](doors/mcp.md) | MCP-4.1, MCP-4.2, MCP-4.3, MCP-4.4, MCP-4.5, MCP-4.6 |
 | MCP-5 | [`doors/mcp.md`](doors/mcp.md) | MCP-5.1, MCP-5.1a, MCP-5.2, MCP-5.3, MCP-5.4, MCP-5.5 |
