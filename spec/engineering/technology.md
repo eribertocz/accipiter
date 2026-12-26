@@ -48,7 +48,6 @@ lock file of the repository is the source of truth.
 | gRPC (SQL door) | `tonic` | 0.14 | Hyperium project | Yes, with a note (TEC-3.2) |
 | Arrow | `arrow` | 60, the version the pinned `duckdb` uses | Apache Arrow | Yes, with a note (TEC-3.5) |
 | SQL door | `arrow-flight` (`flight-sql`) | The version of `arrow` | Apache Arrow | Yes |
-| MCP door | `rmcp` | 3.x | MCP project (official SDK) | Yes, with a risk (TEC-3.3) |
 | DuckDB | `duckdb` (without default features; `bundled`, `icu`, `parquet`), from the `duckdb/duckdb-rs` repository (TEC-2.4, decision 0076); from 0.4.0 also the `ducklake` extension binary that the DuckDB project signs for that DuckDB version, pinned by SHA-256 per platform (EXD-2.4, decision 0096) | The one Menura pins (1.20001.0, DuckDB 2.0.1, for Menura 1.5.0), at the commit of that release | DuckDB project | Yes |
 | ClickHouse | `clickhouse` | 0.15 | ClickHouse | Yes |
 | Semantic compiler | `menura-core` | 1.7.0 (git tag `v1.7.0`, commit `1f5b3a1a2206236c17aa5cbde71cf989d674043c`) | Own project; not on crates.io (TEC-2.4) | — |
@@ -67,7 +66,7 @@ lock file of the repository is the source of truth.
 
 - **TEC-3.1.** All cryptography goes through `aws-lc-rs`, TLS included. Two cryptographic libraries are never mixed.
 - **TEC-3.2.** **`tonic`.** Its project accepts no new features in its core while it prepares an official gRPC implementation for Rust, and keeps fixing security defects. Accipiter uses it because `arrow-flight` depends on it, and follows `arrow-flight` when that changes.
-- **TEC-3.3.** **`rmcp`.** The MCP project classifies it at conformance tier 3. Accipiter MUST pass the official MCP server conformance suite in its CI (TST-3.3).
+- **TEC-3.3.** **MCP without a library.** The official Rust SDK, `rmcp`, is not used. What this door needs of the protocol is three methods without state (MCP-2.2a), and the SDK brings its own HTTP server, sessions, older versions of the protocol and generated schemas, beside the ones that Accipiter already has or must not have. The messages are written with `serde_json` inside `accipiter-door-mcp`, and the official suite proves them (TST-3.3). It is evaluated again if the door offers tasks or subscriptions (MCP-7.4). **[Verified: `rmcp` 3.17.0, 2026-12-26]**
 - **TEC-3.4.** **OpenTelemetry.** Its Rust crates are still 0.x and may break compatibility between minor versions. Traces are beta; metrics and logs are stable. Accipiter isolates their use in one component.
 - **TEC-3.5.** **`chrono`.** RustSec declared it unmaintained (RUSTSEC-2026-0543); its successor is `jiff`. `arrow` 60 still requires it and is moving to `jiff` (apache/arrow-rs#9183). Accipiter's own code MUST NOT use `chrono`; it is accepted only as a dependency of `arrow` and `duckdb`, with the advisory ignored in `deny.toml` for that reason, until a release of `arrow` without it, which Accipiter then adopts and the ignore is removed.
 

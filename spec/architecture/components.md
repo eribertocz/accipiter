@@ -16,7 +16,7 @@ they may depend on each other.
 - **ENG-1.3.** Data types live apart from the logic that transforms them.
 - **ENG-1.4.** **Sensitive things live in one place.** Only `accipiter-identity` reads access tokens. Only `accipiter-receipt` uses the receipt signing key. Only `accipiter-session` uses the session ticket key. Only `accipiter-audit` uses the audit log and seal keys. Only the executor crates talk to data stores. Only `accipiter-semantic` calls Menura.
 - **ENG-1.5.** Engine-specific code (DuckDB, ClickHouse) exists only in that engine's executor crate. No other crate names an engine, with one exception: a type of `accipiter-contracts` MAY name an engine when the name is a value that a contract defines, such as the `engine.dialect` of a receipt. It holds no engine-specific code. Each file with such a type is listed, one by one, in the allowed places of the `boundaries` check.
-- **ENG-1.6.** Protocol-specific code (HTTP, MCP, Arrow Flight SQL) exists only in that protocol's door crate. One exception: `accipiter-identity` MAY use an outbound HTTPS client, and only to read the documents and keys of issuers (IDN-2.4, IDN-4) and to call introspection (IDN-9). It serves no protocol. A second exception: `accipiter-program` MAY use the same outbound HTTPS client libraries, only for the command `accipiter admin`, which calls the API door of a running Accipiter (ADM-1.4), and for the OTLP export of telemetry (OPS-5.1). A third exception: `accipiter-storage` MAY use the same libraries, only for its S3 client (TEC-4.3, OPS-2).
+- **ENG-1.6.** Protocol-specific code (HTTP, MCP, Arrow Flight SQL) exists only in that protocol's door crate. What the API door and the MCP door do alike with HTTP is in `accipiter-http`, from 0.10.0: listening, TLS, connections and their limits, headers of a response, the place of the token, the brake, the answers of identity and its metadata, the form of an error and the cut of a slow client. It knows no route and no tool. One exception: `accipiter-identity` MAY use an outbound HTTPS client, and only to read the documents and keys of issuers (IDN-2.4, IDN-4) and to call introspection (IDN-9). It serves no protocol. A second exception: `accipiter-program` MAY use the same outbound HTTPS client libraries, only for the command `accipiter admin`, which calls the API door of a running Accipiter (ADM-1.4), and for the OTLP export of telemetry (OPS-5.1). A third exception: `accipiter-storage` MAY use the same libraries, only for its S3 client (TEC-4.3, OPS-2).
 
 ## ENG-2 Crates and dependency direction
 
@@ -24,6 +24,7 @@ they may depend on each other.
 contracts ← ports ← { identity, session, semantic, limits, cache, receipt, audit,
                       catalog, jobs, storage, executor-duckdb, executor-clickhouse }
 contracts ← ports ← core
+core ← http ← { door-api, door-mcp }
 core ← { door-api, door-mcp, door-sql }
 { all } ← program
 executor-duckdb ← worker  (binary of the worker processes)
@@ -50,6 +51,7 @@ windows-acl ← storage  (Windows targets only)
 | `accipiter-executor-duckdb` | DuckDB executor and its worker processes |
 | `accipiter-executor-clickhouse` | ClickHouse executor |
 | `accipiter-core` | The request path, using only the interfaces of `ports` |
+| `accipiter-http` | Serve HTTP for the doors that use it (ENG-1.6) |
 | `accipiter-door-api`, `accipiter-door-mcp`, `accipiter-door-sql` | One door each |
 | `accipiter-program` | Configuration, start-up, command line and the OTLP export of telemetry (binary `accipiter`) |
 | `accipiter-worker` | Binary of one worker process |
@@ -60,7 +62,7 @@ it does not exist, not even empty.
 
 - **ENG-2.1.** Dependencies point in one direction only, as in the diagram. Cycles are forbidden. A test of the workspace dependency graph checks it.
 - **ENG-2.2.** `accipiter-core` depends only on `contracts` and `ports`. It knows no concrete component: the program wires the components into it at start-up.
-- **ENG-2.3.** A door depends only on `core` and `contracts`. No door calls a data store, the cache or the audit log.
+- **ENG-2.3.** A door depends only on `core` and `contracts`, and the API and MCP doors also on `http`, which itself depends only on `core` and `contracts`. No door depends on another. No door calls a data store, the cache or the audit log.
 - **ENG-2.4.** Components do not depend on each other: each depends only on `contracts` and `ports`. What one needs from another, the core requests. `accipiter-windows-acl` is not a component: it depends on no crate of the workspace, and only `accipiter-storage` depends on it, on Windows.
 - **ENG-2.5.** Only `accipiter-semantic` depends on `menura-core`, and only on its public functions. A change of Menura version touches one crate.
 - **ENG-2.6.** The internals of each crate are private (`pub(crate)`); a crate exports only what its interface needs. The `lint` check denies the lint `unreachable_pub`, so that an item marked public but not reachable from outside its crate fails the build.

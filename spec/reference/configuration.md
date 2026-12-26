@@ -344,13 +344,19 @@ private_key = "secret:accipiter_tls_key"
 ## [`doors/mcp.md`](../doors/mcp.md)
 
 ```toml
-[doors.mcp]
-enabled = true
-listen = "0.0.0.0:8444"
+[doors.mcp]                           # from 0.10.0
+enabled = true                        # false by default
+resource = "https://accipiter.company.example:8444/mcp"   # mandatory (MCP-2.4a)
+listen = "0.0.0.0:8444"               # or listen_address and listen_port (ADM-10.7)
 allowed_origins = []
 inline_max_rows = 500
 inline_max_bytes = "256KB"
 tools_ttl_seconds = 3600
+
+[doors.mcp.tls]                       # optional: without it, that of the API door
+mode = "direct"
+certificate = "/etc/accipiter/tls/mcp.pem"
+private_key = "secret:accipiter_mcp_tls_key"
 ```
 
 ## [`doors/sql.md`](../doors/sql.md)

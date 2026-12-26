@@ -99,7 +99,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | ADM-7 | [`behavior/admin/operations.md`](behavior/admin/operations.md) | ADM-7.1, ADM-7.2, ADM-7.3, ADM-7.4 |
 | ADM-8 | [`behavior/admin/operations.md`](behavior/admin/operations.md) | ADM-8.1, ADM-8.2, ADM-8.3, ADM-8.4 |
 | ADM-9 | [`behavior/admin/operations.md`](behavior/admin/operations.md) | ADM-9.1, ADM-9.2, ADM-9.3 |
-| ADM-10 | [`behavior/admin/delivery.md`](behavior/admin/delivery.md) | ADM-10.1, ADM-10.2, ADM-10.3, ADM-10.4, ADM-10.5, ADM-10.6, ADM-10.7, ADM-10.8, ADM-10.9, ADM-10.10, ADM-10.11, ADM-10.12, ADM-10.13, ADM-10.14 |
+| ADM-10 | [`behavior/admin/delivery.md`](behavior/admin/delivery.md) | ADM-10.1, ADM-10.2, ADM-10.3, ADM-10.4, ADM-10.5, ADM-10.6, ADM-10.7, ADM-10.8, ADM-10.9, ADM-10.10, ADM-10.11, ADM-10.12, ADM-10.13, ADM-10.14, ADM-10.15 |
 | API-1 | [`doors/api/transport.md`](doors/api/transport.md) | API-1.1, API-1.2, API-1.3, API-1.4 |
 | API-2 | [`doors/api/transport.md`](doors/api/transport.md) | API-2.1, API-2.2, API-2.2a, API-2.3, API-2.3a, API-2.4, API-2.5, API-2.6, API-2.7, API-2.8, API-2.9, API-2.10, API-2.11, API-2.12 |
 | API-3 | [`doors/api/query.md`](doors/api/query.md) | API-3.1, API-3.2, API-3.3, API-3.4, API-3.5, API-3.6, API-3.7, API-3.8, API-3.9 |
@@ -143,8 +143,8 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | CNV-1 | [`README.md`](README.md) | CNV-1.1, CNV-1.2 |
 | CNV-2 | [`README.md`](README.md) | CNV-2.1, CNV-2.2, CNV-2.3, CNV-2.4, CNV-2.5 |
 | CNV-3 | [`README.md`](README.md) | CNV-3.1, CNV-3.2 |
-| CON-1 | [`contracts/README.md`](contracts/README.md) | CON-1.1, CON-1.2, CON-1.3, CON-1.4, CON-1.5 |
-| DIS-1 | [`behavior/discover/catalog.md`](behavior/discover/catalog.md) | DIS-1.1, DIS-1.2, DIS-1.3, DIS-1.3a, DIS-1.4, DIS-1.5, DIS-1.6, DIS-1.7, DIS-1.7a, DIS-1.8, DIS-1.9 |
+| CON-1 | [`contracts/README.md`](contracts/README.md) | CON-1.1, CON-1.2, CON-1.3, CON-1.4, CON-1.5, CON-1.6 |
+| DIS-1 | [`behavior/discover/catalog.md`](behavior/discover/catalog.md) | DIS-1.1, DIS-1.2, DIS-1.3, DIS-1.3a, DIS-1.4, DIS-1.5, DIS-1.5a, DIS-1.6, DIS-1.7, DIS-1.7a, DIS-1.8, DIS-1.9 |
 | DIS-2 | [`behavior/discover/catalog.md`](behavior/discover/catalog.md) | DIS-2.1, DIS-2.2, DIS-2.2a, DIS-2.3, DIS-2.4, DIS-2.4a, DIS-2.4b, DIS-2.5, DIS-2.5a, DIS-2.6, DIS-2.7 |
 | DIS-3 | [`behavior/discover/catalog.md`](behavior/discover/catalog.md) | DIS-3.1, DIS-3.1a, DIS-3.1b, DIS-3.1c, DIS-3.2, DIS-3.2a, DIS-3.3, DIS-3.4 |
 | DIS-4 | [`behavior/discover/search.md`](behavior/discover/search.md) | DIS-4.1, DIS-4.2, DIS-4.2a, DIS-4.2b, DIS-4.3, DIS-4.4, DIS-4.4a, DIS-4.4b, DIS-4.5, DIS-4.5a, DIS-4.6 |
@@ -225,8 +225,8 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | LIM-10 | [`behavior/limits/lanes-and-fairness.md`](behavior/limits/lanes-and-fairness.md) | LIM-10.1, LIM-10.2 |
 | LIM-11 | [`behavior/limits/lanes-and-fairness.md`](behavior/limits/lanes-and-fairness.md) | LIM-11.1, LIM-11.2, LIM-11.3, LIM-11.4, LIM-11.4a |
 | MCP-1 | [`doors/mcp.md`](doors/mcp.md) | MCP-1.1, MCP-1.2, MCP-1.3, MCP-1.4, MCP-1.5 |
-| MCP-2 | [`doors/mcp.md`](doors/mcp.md) | MCP-2.1, MCP-2.2, MCP-2.3, MCP-2.4, MCP-2.5, MCP-2.6, MCP-2.7 |
-| MCP-3 | [`doors/mcp-tools.md`](doors/mcp-tools.md) | MCP-3.1, MCP-3.2, MCP-3.3, MCP-3.4, MCP-3.5, MCP-3.6, MCP-3.7 |
+| MCP-2 | [`doors/mcp.md`](doors/mcp.md) | MCP-2.1, MCP-2.1a, MCP-2.2, MCP-2.2a, MCP-2.3, MCP-2.4, MCP-2.4a, MCP-2.4b, MCP-2.5, MCP-2.6, MCP-2.7 |
+| MCP-3 | [`doors/mcp-tools.md`](doors/mcp-tools.md) | MCP-3.1, MCP-3.2, MCP-3.3, MCP-3.4, MCP-3.5, MCP-3.6, MCP-3.7, MCP-3.8 |
 | MCP-4 | [`doors/mcp.md`](doors/mcp.md) | MCP-4.1, MCP-4.2, MCP-4.3, MCP-4.4, MCP-4.5, MCP-4.6 |
 | MCP-5 | [`doors/mcp.md`](doors/mcp.md) | MCP-5.1, MCP-5.1a, MCP-5.2, MCP-5.3, MCP-5.4, MCP-5.5 |
 | MCP-6 | [`doors/mcp.md`](doors/mcp.md) | MCP-6.1, MCP-6.2, MCP-6.3, MCP-6.4 |

@@ -24,6 +24,8 @@ queries. The list of tools is in `mcp-tools.md`.
 | With `outputSchema`, the server MUST deliver conforming `structuredContent`, and SHOULD repeat it as JSON text | MCP-4.2 |
 | The server MUST validate inputs, control access, limit rate and sanitize outputs | `behavior/identity/`, `behavior/request-path.md`, `behavior/limits/`, and MCP-5 |
 | HTTP requests require the headers `Mcp-Method` and `Mcp-Name` | MCP-2.2 |
+| A client compares the `resource` of the metadata with the address it uses, and refuses another **[Verified: scenario `auth/resource-mismatch` of the official suite 0.2.0, 2026-12-26]** | MCP-2.4a |
+| `_meta` of a request MUST carry the version and `clientCapabilities`; `clientInfo` is only recommended | MCP-2.2a |
 | Long tasks are an official extension (`io.modelcontextprotocol/tasks`) with `tasks/get`, `tasks/update` and `tasks/cancel` | MCP-7 |
 | Removed or discouraged: sessions, `ping`, logging through the protocol, roots and sampling | Accipiter uses none |
 
@@ -32,26 +34,47 @@ queries. The list of tools is in `mcp-tools.md`.
 - **MCP-1.1.** The MCP door only translates (REC-1.2). Each tool corresponds to one function of the core and passes through the same request path.
 - **MCP-1.2.** **Read-only.** No tool modifies the model, the data, the configuration or the cache. No tool requires `accipiter:audit`, `accipiter:operate` or `accipiter:admin`, and those functions MUST NOT exist in this door even if the token carries those scopes (IDN-6.7).
 - **MCP-1.3.** Accipiter contains no artificial intelligence. It does not ask the client to generate text (sampling) or to ask the user: it MUST never return an `input_required` result.
-- **MCP-1.4.** Every request through this door goes to the lane `agents`, or to `external` if the issuer is external (LIM-2.2).
-- **MCP-1.5.** The door can be turned off by configuration.
+- **MCP-1.4.** Every request through this door goes to the lane `agents`, or to `external` if LIM-2.2 sends its issuer there.
+- **MCP-1.5.** The door is off unless `doors.mcp.enabled = true`. Off, its port does not listen. It may be the only door that is on.
 
 ## MCP-2 Transport
 
-- **MCP-2.1.** Transport: Streamable HTTP only, at the path `/mcp`, with the same encryption rules as the API door (API-2.1, API-2.2). The standard input and output transport is not offered.
-- **MCP-2.2.** Accipiter accepts only the protocol version `2026-07-28`. Another version receives 400 with the protocol error `UnsupportedProtocolVersion`, which lists the supported versions. The headers `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` are mandatory and MUST match the body; if they are missing or do not match, 400 with the error `HeaderMismatch` (`-32020`). A method that is not implemented answers 404 with `-32601`. `GET` and `DELETE` requests to `/mcp` answer 405; a header `Mcp-Session-Id` is ignored.
-- **MCP-2.3.** Accipiter implements `server/discover`, which advertises: version `2026-07-28`, the capability `tools` with `listChanged = false`, and its identity (name and version). It advertises no resources, prompts or subscriptions **[Default: tools only in the MVP]**.
+- **MCP-2.1.** Transport: Streamable HTTP only, at the path `/mcp` of a port of its own, with the rules of the API door for encryption, connections and headers of a response (API-1.3, API-2.1, API-2.2, API-2.2a, API-2.7, API-2.10, API-2.12). `[doors.mcp.tls]` has the keys of `[doors.api.tls]`; when it is absent, this door uses those of the API door. The standard input and output transport is not offered. The only other path is the metadata of MCP-2.4a.
+- **MCP-2.1a.** **One message, one answer.** The body of a `POST` is one JSON-RPC request in UTF-8, with the maximum of REC-2.5. A batch is not a request. A JSON-RPC notification with a valid token answers 202 without a body and does nothing. A request answers `application/json` with one JSON-RPC response, except in the case of MCP-7.2. The door keeps nothing between two requests.
+- **MCP-2.2.** Accipiter accepts only the protocol version `2026-07-28`. The headers `MCP-Protocol-Version` and `Mcp-Method`, and `Mcp-Name` in `tools/call`, are mandatory and MUST match the body, `Mcp-Name` once decoded as the protocol states. `GET` and `DELETE` to `/mcp` answer 405; a header `Mcp-Session-Id` is ignored.
+- **MCP-2.2a.** **Order of the checks.** The first check that fails answers:
+
+  | # | Check | Answer |
+  |---|---|---|
+  | 1 | Origin (MCP-2.5) | 403 `ACC_MCP_ORIGIN_NOT_ALLOWED` |
+  | 2 | Brake, place of the token and token (IDN-11.7, IDN-1.5, IDN-3) | As in the API door |
+  | 3 | Path, then method | 404, 405 |
+  | 4 | Media type; size | 415; `ACC_REC_REQUEST_TOO_LARGE` |
+  | 5 | JSON; a JSON-RPC 2.0 request | 400 `-32700`; 400 `-32600` |
+  | 6 | `params._meta` with the version, a string, and `clientCapabilities`, an object. `clientInfo` is optional | 400 `-32602` |
+  | 7 | The headers of MCP-2.2 | 400 `-32020` |
+  | 8 | The protocol version | 400 `-32022`, with `supported` and `requested` in `data` |
+  | 9 | The method: `server/discover`, `tools/list` or `tools/call` | 404 `-32601` |
+  | 10 | The tool exists in this version (MCP-3.1) | 400 `-32602` |
+  | 11 | The scopes of the tool (MCP-6.3) | 403 |
+  | 12 | The arguments (MCP-3.5) | 400 `-32602` |
+
+  Checks 1 to 4 and 11 answer the document of ERR-3.1; the others, a JSON-RPC error with the `id` of the request, or `null` when it could not be read. `requested` is the only text of the client that any of them repeats, and only when it has at most 64 visible ASCII characters; otherwise it is an empty string. A rejection after check 2 is recorded as the API door records a request it cannot read.
+- **MCP-2.3.** Accipiter implements `server/discover`, which any valid token may call. It answers `supportedVersions = ["2026-07-28"]`, the capability `tools` with `listChanged = false`, `ttlMs` as in MCP-3.4 and `cacheScope = "public"`. It has no `instructions`, and advertises no resources, prompts, subscriptions nor extensions **[Default: tools only in the MVP]**.
 - **MCP-2.4.** Authorization follows `behavior/identity/` in full: token on every request, audience validation, 401 with `WWW-Authenticate` and `resource_metadata`, 403 for insufficient scope.
+- **MCP-2.4a.** **An identifier of its own.** An MCP client refuses a server whose metadata names another address, so this door has its own resource identifier, `doors.mcp.resource`: the address its clients use, `https://<host>[:<port>]/mcp`, or `http://localhost:<port>/mcp` in the case of API-2.2a. It is mandatory when the door is on, and different from `identity.resource`. The door serves the document of IDN-11.2 with that `resource`, without a token, at `/.well-known/oauth-protected-resource/mcp` and at `/.well-known/oauth-protected-resource`, and `resource_metadata` names the first.
+- **MCP-2.4b.** **Audience.** At this door the audience of IDN-3.7 is `doors.mcp.resource`, and `identity.resource` at the others: a token for one door is not valid at the other. An issuer with `expected_audience` (IDN-2.2) keeps it at every door. In development mode, `POST /dev/token` accepts one more optional member, `resource`, equal to either identifier, which is the `aud` of the token; `identity.resource` when absent.
 - **MCP-2.5.** Every request is validated against the list of allowed origins of this door. If it carries the header `Origin` and it is not in the list, the answer is 403. With the list empty (the default), every request with `Origin` is rejected: server-side agents do not send it. The MCP specification requires validating `Origin` against DNS rebinding attacks and answering 403.
-- **MCP-2.6.** Accipiter accepts `traceparent` in `_meta` for its traces (REC-3.3) and identifies itself in `_meta` of each result.
+- **MCP-2.6.** Accipiter accepts `traceparent` in `_meta` for its traces (REC-3.3), before the header of the same name, and every result carries `_meta` with `io.modelcontextprotocol/serverInfo`: the name `accipiter` and its version.
 - **MCP-2.7.** No tool parameter is copied to HTTP headers: Accipiter does not use `x-mcp-header`.
 
 ## MCP-4 Results
 
 - **MCP-4.1.** Every result carries `resultType = "complete"`.
-- **MCP-4.2.** The result goes in `structuredContent`, conforming to the `outputSchema` of the tool, and is repeated as a single text block with the same JSON.
+- **MCP-4.2.** The result goes in `structuredContent`, conforming to the `outputSchema` of the tool, and is repeated in `content` as a single text block with the same JSON, in the canonical form of RFC 8785.
 - **MCP-4.3.** **Inline result.** The tool `query` returns the rows in `structuredContent` only if the complete result exceeds neither 500 rows nor 256 KiB **[Default]**. The columns and the receipt go with the rows.
-- **MCP-4.4.** **Large result.** If it exceeds that size, NO row is delivered (REC-1.4: never a truncated result). What is returned: the number of rows, the columns, the receipt and a reference (`result_ref`) to obtain the complete result through the API door. The response states `inline = false`, so that the agent can narrow its question or summarize it with another query.
-- **MCP-4.5.** The reference of MCP-4.4 is an identifier, not an address with secrets: collecting the result through the API requires the token of the same user.
+- **MCP-4.4.** **Large result.** If it exceeds that size, NO row is delivered (REC-1.4: never a truncated result). The query is read to its end without keeping it, within the limits of its lane, and what is returned is `inline = false`, the number of rows, the columns, the receipt of the whole result, and `result_ref`. The agent can then narrow its question or summarize it with another query. In 0.10.0 `result_ref` is `null`; from 0.11.0, with the stored results of the jobs (JOB-3), it is the reference that collects the complete result through the API door.
+- **MCP-4.5.** (0.11.0) The reference of MCP-4.4 is an identifier, not an address with secrets: collecting the result through the API requires a token of the same user, and passes through JOB-3.
 - **MCP-4.6.** Values follow the table of the `json` format (`contracts/result.md`): decimals and large integers as strings.
 
 ## MCP-5 Protection against hidden instructions in data
@@ -60,35 +83,46 @@ queries. The list of tools is in `mcp-tools.md`.
 - **MCP-5.1a.** `ai_context` is delivered as in the catalog: its `value` with the mark `trust: "untrusted_model_content"` of Menura, without its `source` and without interpreting it (DIS-10.1a).
 - **MCP-5.2.** Accipiter writes no prose in its results. The text block is the JSON of MCP-4.2, with no added sentences.
 - **MCP-5.3.** Each `outputSchema` marks the fields of external origin with the property `x-accipiter-origin`, with the value `model` or `data`, so that the client can treat them as untrusted content.
-- **MCP-5.4.** Error messages are fixed texts per code (ERR-1.5). They repeat neither the text the agent sent nor data values.
+- **MCP-5.4.** Error messages are fixed texts per code (ERR-1.5), those of JSON-RPC errors included. They repeat neither the text the agent sent nor data values; `requested` of MCP-2.2a is the one exception. An error of the arguments carries in `data` only `location`, a JSON Pointer that stops at the last member the schema declares.
 - **MCP-5.5.** Control characters in texts of the model or of the data are delivered escaped according to JSON; Accipiter interprets no format inside them.
 
 ## MCP-6 Errors
 
 - **MCP-6.1.** A failure of the request path (invalid question, limit, timeout, data store unavailable) is returned as a result with `isError: true` and the `accipiter.error` document in `structuredContent`. The agent can therefore read the code and correct.
-- **MCP-6.2.** A malformed request, an unknown tool or an argument that does not meet the schema is returned as a JSON-RPC error (`-32602`), according to the protocol.
-- **MCP-6.3.** Identity and scope failures are returned in HTTP (401, 403), before the message is processed (MCP-2.4).
+- **MCP-6.2.** A malformed request, an unknown tool or an argument that does not meet the schema is returned as a JSON-RPC error, according to the protocol and to MCP-2.2a. An argument that meets the schema and that the function does not accept is a failure of MCP-6.1.
+- **MCP-6.3.** Identity and scope failures are returned in HTTP (401, 403), before any tool runs. The 401 has no `scope` parameter, because it answers before the body is read; the 403 names every scope of the tool (IDN-11.5). A tool that exists and is not in the list of that token (MCP-3.2) answers this 403.
 - **MCP-6.4.** The codes of Accipiter do not use the range of JSON-RPC codes reserved to the MCP specification (`-32020` to `-32099`).
 
 ## MCP-7 Long queries and cancellation
 
 - **MCP-7.1.** The guaranteed way is explicit tools: `start_query` creates a background job (it requires `accipiter:background`) and returns its identifier; `get_status` reports the status and the progress; `get_result` delivers the result as in MCP-4.3 and MCP-4.4; `cancel` cancels it.
-- **MCP-7.2.** During a call to `query`, Accipiter MAY send progress notifications through the stream of the response, if the client asked for them.
-- **MCP-7.3.** Closing the response stream of a request is equivalent to cancelling it: Accipiter cancels the query (REC-12.1) and MUST NOT send anything more for that request. Streams are not resumed.
-- **MCP-7.4.** The official tasks extension (`io.modelcontextprotocol/tasks`: `tasks/get`, `tasks/update`, `tasks/cancel`) is not offered in the MVP **[Default]**. Its adoption is voluntary for client and server, its cancellation is cooperative, and the tools of MCP-7.1 cover the same with a behavior Accipiter controls. It is re-evaluated when the Rust SDK supports it.
+- **MCP-7.2.** **Progress.** A `tools/call` of `query`, `field_values` or `search_values` that carries `progressToken` in `_meta`, from a client whose `Accept` admits `text/event-stream`, answers with a stream of events: every 5 seconds **[Default]** one `notifications/progress` with that token and `progress`, the whole seconds since the request arrived, without `total` or `message`, and at the end the JSON-RPC response, which closes the stream. The stream begins with the first notification: a request that ends before answers as MCP-2.1a. It carries `X-Accel-Buffering: no`.
+- **MCP-7.3.** Closing the connection or the response stream of a request is equivalent to cancelling it: Accipiter cancels the query (REC-12.1) and MUST NOT send anything more for that request. Streams are not resumed.
+- **MCP-7.4.** The official tasks extension (`io.modelcontextprotocol/tasks`: `tasks/get`, `tasks/update`, `tasks/cancel`) is not offered in the MVP **[Default]**. Its adoption is voluntary for client and server, its cancellation is cooperative, and the tools of MCP-7.1 cover the same with a behavior Accipiter controls. It is re-evaluated when the common clients use it.
 - **MCP-7.5.** Export: the tool `start_export` creates the job (it requires `accipiter:export`) and returns an identifier. The file is downloaded through the API door, with a token.
 
 ## Fields, configuration and codes
 
 ```toml
-[doors.mcp]
-enabled = true
-listen = "0.0.0.0:8444"
+[doors.mcp]                           # from 0.10.0
+enabled = true                        # false by default
+resource = "https://accipiter.company.example:8444/mcp"   # mandatory (MCP-2.4a)
+listen = "0.0.0.0:8444"               # or listen_address and listen_port (ADM-10.7)
 allowed_origins = []
 inline_max_rows = 500
 inline_max_bytes = "256KB"
 tools_ttl_seconds = 3600
+
+[doors.mcp.tls]                       # optional: without it, that of the API door
+mode = "direct"
+certificate = "/etc/accipiter/tls/mcp.pem"
+private_key = "secret:accipiter_mcp_tls_key"
 ```
+
+Ranges, out of which a value is `value not allowed`: `inline_max_rows` 1 to 10 000; `inline_max_bytes`
+1 KiB to 8 MiB; `tools_ttl_seconds` 0 to 86 400. `allowed_origins` has the form of
+`doors.api.allowed_origins`. With `enabled = true`, `resource` and the address to listen are `required`; two
+doors with the same address and port are `value not allowed`.
 
 Other failures use the codes of the other files or the errors of the protocol itself.
 
@@ -112,21 +146,30 @@ Other failures use the codes of the other files or the errors of the protocol it
 | 9 | `server/discover` | Only the capability `tools` | MCP-2.3 |
 | 10 | A data value with instruction text | Only as the value of a field marked `data` | MCP-5.1 |
 | 11 | A result of 100 rows | Inline, with receipt | MCP-4.3 |
-| 12 | A result of 10 000 rows | `inline = false`, no row, with `result_ref` and receipt | MCP-4.4 |
-| 13 | A `result_ref` collected by another user in the API | 404 | MCP-4.5 |
+| 12 | A result of 10 000 rows | `inline = false`, `rows` null, `row_count` 10 000 and the receipt of the whole result | MCP-4.4 |
+| 13 | From 0.11.0: a `result_ref` collected by another user in the API | 404 | MCP-4.5 |
 | 14 | A question Menura rejects | `isError: true` with the Menura code | MCP-6.1 |
 | 15 | Any result | `resultType = "complete"`; never `input_required` | MCP-1.3, MCP-4.1 |
 | 16 | The `structuredContent` of each tool | Meets its `outputSchema` | MCP-4.2 |
 | 17 | An internal employee through MCP | Lane `agents` | MCP-1.4 |
 | 18 | An agent in a loop | Braked by the limits of its lane and its quota | LIM-4 |
 | 19 | The response is cut during `query` | The query is cancelled in the data store | MCP-7.3 |
-| 20 | `start_query` without `accipiter:background` | 403 | MCP-7.1 |
+| 20 | From 0.11.0: `start_query` without `accipiter:background` | 403 | MCP-7.1 |
 | 21 | An error message for an argument with malicious text | Does not repeat that text | MCP-5.4 |
 | 22 | The door turned off | The port does not listen | MCP-1.5 |
 | 23 | A request with `Origin: https://attacker.example` | 403 | MCP-2.5 |
 | 24 | `GET /mcp` | 405 | MCP-2.2 |
 | 25 | `Mcp-Method` is missing | 400, `-32020` | MCP-2.2 |
+| 26 | A token for `identity.resource` at this door, and one for `doors.mcp.resource` at the API door | 401 in both; the audit log says `ACC_IDN_AUDIENCE_MISMATCH` | MCP-2.4b |
+| 27 | The two metadata addresses, without a token | The same document, with `resource` equal to `doors.mcp.resource` | MCP-2.4a |
+| 28 | `_meta` without `clientInfo`; without `clientCapabilities` | Served; 400 `-32602` | MCP-2.2a |
+| 29 | An unknown version in the header and in the body; only in the body | 400 `-32022` with both members of `data`; 400 `-32020` | MCP-2.2a |
+| 30 | `initialize`, `ping`, `resources/list` | 404, `-32601` | MCP-2.2a |
+| 31 | A notification; a batch of two requests | 202 without a body; 400 `-32600` | MCP-2.1a |
+| 32 | `query` without `accipiter:query` | 403, whose `scope` is `accipiter:query` | MCP-6.3 |
+| 33 | A `query` of 12 seconds with `progressToken` | Two notifications, then the response | MCP-7.2 |
+| 34 | The door turned on without `resource`; with that of `identity.resource` | `required`; `value not allowed` | MCP-2.4a |
 
 ## Open verification
 
-- TEC-3.3: the conformance tier of the Rust SDK (`rmcp`) and how the official conformance suite is run.
+- MCP-2.4a: that the common MCP clients read the metadata from the address of `WWW-Authenticate`.

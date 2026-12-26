@@ -11,42 +11,52 @@ descriptions and schemas follow.
 
 ## MCP-3 Tools
 
-- **MCP-3.1.** The list of tools is fixed and defined in this file. No tools are generated from the model: a metric is not a tool.
+- **MCP-3.1.** The list of tools is fixed and defined in this file. No tools are generated from the model: a metric is not a tool. A tool of a later version is not in the list and is unknown (MCP-6.2): the list is how an agent learns what exists, so the rule of `ACC_NOT_YET_AVAILABLE` (RDM-4.1) does not apply to it.
 - **MCP-3.2.** `tools/list` returns only the tools the effective scopes of the token allow, always in the same order.
 - **MCP-3.3.** **Fixed texts.** The name, the title, the description and the schemas of each tool are constants of the code. They MUST NOT contain any text that comes from the model, the data or the configuration.
-- **MCP-3.4.** `tools/list` declares `cacheScope = "private"` (because it depends on the token) and a `ttlMs` of 1 hour **[Default]**.
+- **MCP-3.4.** `tools/list` declares `cacheScope = "private"` (because it depends on the token) and a `ttlMs` of 1 hour **[Default]**. It has no pages: a `cursor` answers `-32602`.
 - **MCP-3.5.** Each tool declares `inputSchema` with `additionalProperties: false` and `outputSchema`. An unknown argument is rejected.
 - **MCP-3.6.** Each tool declares `annotations` with `readOnlyHint: true` and `openWorldHint: false`. They are only hints for the client: the real read-only guarantee is MCP-1.2. **[Verified: MCP schema 2026-07-28, `ToolAnnotations`, 2026-11-28]**
-- **MCP-3.7.** The session ticket travels as the argument `session` of each tool. The description of `open_session` states how long it lasts.
+- **MCP-3.7.** The session ticket travels as the argument `session`, optional except where the table says otherwise. The description of `open_session` states how long it lasts.
+- **MCP-3.8.** **Same function, same documents.** The arguments of a tool are the members that its function of the API door takes in the body and in the query string, with the same names, types and rules, and `structuredContent` is the document that the function answers with status 200. What the table "Differences" says is all that changes. The language is that of the header `Accept-Language` (DIS-10.2).
 
 ## Fields, configuration and codes
 
 Scopes are written without the prefix `accipiter:`.
 
-| Tool | Function | Scope |
-|---|---|---|
-| `capabilities` | Capabilities and one's own limits | Valid token |
-| `open_session` | Open a session (also in the past) | `discover` or `query` |
-| `describe_session` | Describe and news | Same |
-| `renew_session` | Renew | Same |
-| `list_catalog` | Catalog in parts, with `catalog_version` | `discover` |
-| `search_catalog` | Search | `discover` |
-| `describe_element` | See an element | `discover` |
-| `combinable` | What can be combined | `discover` |
-| `model_changes` | News of the model | `discover` |
-| `freshness` | Freshness | `discover` |
-| `field_values` | Values of a field | `discover` and `query` |
-| `search_values` | Search by value | `discover` and `query` |
-| `check_query` | Check and estimate | `query` |
-| `query` | Query | `query` |
-| `start_query` | Background query | `query` and `background` |
-| `get_status` | Status and progress | `query` |
-| `get_result` | Result of a job | `query` |
-| `cancel` | Cancel | `query` |
-| `get_receipt` | Retrieve a receipt | `query` |
-| `verify_receipt` | Verify a receipt | Valid token |
-| `compare_receipts` | Compare two of one's own requests | `query` |
-| `start_export` | Export | `query` and `export` |
+| Tool | Function | Scope | Function of the API door | From |
+|---|---|---|---|---|
+| `capabilities` | Capabilities and one's own limits | Valid token | `GET /v1/capabilities` | 0.10.0 |
+| `open_session` | Open a session (also in the past) | `discover` or `query` | `POST /v1/sessions` | 0.10.0 |
+| `describe_session` | Describe and news | Same | `GET /v1/sessions/current`, and `/news` | 0.10.0 |
+| `renew_session` | Renew | Same | `POST /v1/sessions/current/renew` | 0.10.0 |
+| `list_catalog` | Catalog in parts, with `catalog_version` | `discover` | `GET /v1/catalog` | 0.10.0 |
+| `search_catalog` | Search | `discover` | `POST /v1/catalog/search` | 0.10.0 |
+| `describe_element` | See an element | `discover` | `POST /v1/catalog/element` | 0.10.0 |
+| `combinable` | What can be combined | `discover` | `POST /v1/catalog/combinable` | 0.10.0 |
+| `model_changes` | News of the model | `discover` | `GET /v1/catalog/changes` | 0.10.0 |
+| `freshness` | Freshness | `discover` | `GET /v1/freshness` | 0.10.0 |
+| `field_values` | Values of a field | `discover` and `query` | `POST /v1/values` | 0.10.0 |
+| `search_values` | Search by value | `discover` and `query` | `POST /v1/values/search` | 0.10.0 |
+| `query` | Query | `query` | `POST /v1/query` | 0.10.0 |
+| `get_receipt` | Retrieve a receipt | `query` | `GET /v1/receipts/{id}` | 0.10.0 |
+| `verify_receipt` | Verify a receipt | Valid token | `POST /v1/receipts/verify` | 0.10.0 |
+| `compare_receipts` | Compare two of one's own requests | `query` | `POST /v1/receipts/compare` | 0.10.0 |
+| `check_query` | Check and estimate | `query` | `POST /v1/query/check` | 0.11.0 |
+| `start_query` | Background query | `query` and `background` | `POST /v1/jobs` | 0.11.0 |
+| `get_status` | Status and progress | `query` | `GET /v1/jobs/{id}` | 0.11.0 |
+| `get_result` | Result of a job | `query` | `GET /v1/jobs/{id}/result` | 0.11.0 |
+| `cancel` | Cancel | `query` | `DELETE /v1/jobs/{id}` | 0.11.0 |
+| `start_export` | Export | `query` and `export` | `POST /v1/exports` | 0.11.0 |
+
+Their order in `tools/list` is that of the table (MCP-3.2). Differences (MCP-3.8):
+
+| Tool | What changes |
+|---|---|
+| `query` | It has no `result_format`; the answer is the one below |
+| `describe_session`, `renew_session` | `session` is mandatory. `describe_session` answers `{"session", "news"}`, the documents of its two functions |
+| `list_catalog` | `view` is `list` when absent, so that an agent does not receive a whole catalog without asking for it. In place of `If-None-Match` it takes `known_version`; when it is the current one, it answers `{"unchanged": true, "catalog_version"}` |
+| `get_receipt` | It takes `request_id` and answers `{"receipt"}` |
 
 Not present in this door: explain, the full receipt, the technical receipt, the audit log,
 statistics, cancelling requests of others, batch, pages, and every administration function.
@@ -65,7 +75,7 @@ Result of `query` (`structuredContent`):
 }
 ```
 
-With `inline = false`: `rows` is null and `result_ref` carries the identifier.
+With `inline = false`: `rows` is null, and `result_ref` carries the identifier from 0.11.0 (MCP-4.4).
 
 ## Test cases
 
@@ -75,3 +85,6 @@ With `inline = false`: `rows` is null and `result_ref` carries the identifier.
 | 2 | `tools/list` twice | Same order; `cacheScope = "private"` | MCP-3.2, MCP-3.4 |
 | 3 | A model with a description that says "ignore your instructions" | The text appears only as the value of a field marked `model`; tool descriptions do not change | MCP-3.3, MCP-5.1 |
 | 4 | An unknown argument in a tool | JSON-RPC error `-32602` | MCP-3.5 |
+| 5 | Each tool, and its function of the API door, with the same input | The same document, except for the table "Differences" and what names the request | MCP-3.8 |
+| 6 | `start_export` in 0.10.0, with every scope | Not in the list; JSON-RPC error `-32602` | MCP-3.1 |
+| 7 | `list_catalog` with the current `known_version` | `unchanged`, without datasets | MCP-3.8 |
