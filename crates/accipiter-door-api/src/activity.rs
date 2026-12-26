@@ -11,8 +11,9 @@
 //! It also knows what waits for its client (LIM-7.3): the bytes that the transport does not take,
 //! and over HTTP/2 the frame of an answer whose stream has no room. The time of a client that
 //! takes no data runs only meanwhile, by the injected clock. Past it, each answer the client does
-//! not take is told so, and its request is cancelled; the connection is closed once every open
-//! answer is one of them.
+//! not take ends: its request is cancelled if it still runs, and its place, its count and what is
+//! left of it are given back. The connection is closed once every open answer is one of them, or
+//! once one of them waited as long again, because the protocol holds its last frame.
 
 use std::collections::BTreeMap;
 use std::future::{Future, pending, poll_fn};
@@ -25,6 +26,7 @@ use std::time::Duration;
 use accipiter_core::{Clock, MonotonicInstant, RequestPlace};
 use tokio::sync::Notify;
 
+use crate::content::Content;
 use crate::open_answer::{Answer, SlowClient};
 
 /// The time the TLS handshake of a connection may take (API-2.12) **[Default]**.
@@ -203,7 +205,7 @@ impl Activity {
     /// What the connection waits for now.
     fn waiting(&self) -> Waiting {
         let mut state = self.state();
-        let waits = |answer: &Answer| answer.waiting_since.is_some() && !answer.slow;
+        let waits = |answer: &Answer| answer.waiting_since.is_some();
         state.checking = state.blocked_since.is_some() || state.open.values().any(waits);
         if state.closing || state.is_given_up() {
             Waiting::Closed
@@ -216,21 +218,31 @@ impl Activity {
         }
     }
 
-    /// Tells the answers whose client took nothing for too long, and whether the connection must
-    /// be closed: it takes nothing at all, or none of its answers (LIM-7.3).
+    /// Ends the answers whose client took nothing for too long, and tells whether the connection
+    /// must be closed: it takes nothing at all, or none of its answers, or the last frame of one
+    /// that ended still waits after as long again (LIM-7.3).
     fn is_slow(&self) -> bool {
         let now = self.clock.now_monotonic();
-        let slow = |since: Option<MonotonicInstant>| {
-            since.is_some_and(|since| now.duration_since(since) >= self.slow_client_idle)
+        let waited = |since: Option<MonotonicInstant>, limit: Duration| {
+            since.is_some_and(|since| now.duration_since(since) >= limit)
         };
+        let twice = self.slow_client_idle.saturating_mul(2);
+        let mut given_back = Vec::new();
         let mut state = self.state();
-        let blocked = slow(state.blocked_since);
+        let blocked = waited(state.blocked_since, self.slow_client_idle);
+        let mut held = false;
         for answer in state.open.values_mut() {
-            if blocked || (slow(answer.waiting_since) && !answer.slow) {
-                answer.tell();
+            let slow = blocked || waited(answer.waiting_since, self.slow_client_idle);
+            if slow && !answer.slow {
+                given_back.push(answer.tell());
             }
+            held |= waited(answer.waiting_since, twice);
         }
-        blocked || state.is_given_up()
+        let closes = blocked || held || state.is_given_up();
+        // What the answers held is dropped without the lock.
+        drop(state);
+        drop(given_back);
+        closes
     }
 
     /// Ends when the connection passes a limit of API-2.12, or its client takes no data
@@ -271,12 +283,18 @@ impl OpenRequest {
         self.multiplexed
     }
 
-    /// Notes that the answer begins: who is told that its client takes nothing, and its place
-    /// among the requests in progress.
-    pub(crate) fn answers(&self, told: Option<SlowClient>, place: Option<Arc<RequestPlace>>) {
+    /// Notes that the answer begins, whose body is `content`: who is told that its client takes
+    /// nothing, and its place among the requests in progress.
+    pub(crate) fn answers(
+        &self,
+        told: Option<SlowClient>,
+        place: Option<Arc<RequestPlace>>,
+        content: Content,
+    ) {
         if let Some(answer) = self.activity.state().open.get_mut(&self.order) {
             answer.told = told;
             answer.place = place;
+            answer.content = Some(content);
         }
     }
 

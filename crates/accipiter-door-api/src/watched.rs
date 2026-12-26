@@ -12,12 +12,9 @@ use axum::http::{Request, Response, Version};
 use hyper::body::{Frame, Incoming, SizeHint};
 
 use crate::activity::{Activity, OpenRequest};
+use crate::content::Content;
 use crate::handler::HeldPlace;
 use crate::open_answer::SlowClient;
-
-/// The most bytes of one frame handed over at once over HTTP/2, so that what the client takes is
-/// seen as it takes it.
-const FRAME: usize = 16 * 1024;
 
 /// The service of a connection, `inner`, that notes in `activity` each request until the end of
 /// its response.
@@ -50,13 +47,12 @@ where
             let mut response = response.await?;
             let kept = response.extensions_mut();
             let place = kept.remove::<HeldPlace>().map(|HeldPlace(place)| place);
-            open.answers(kept.remove::<SlowClient>(), place);
-            let tracked = |body| Tracked {
-                body,
-                rest: Bytes::new(),
-                open,
-            };
-            Ok(response.map(|body| Body::new(tracked(body))))
+            let told = kept.remove::<SlowClient>();
+            Ok(response.map(|body| {
+                let content = Content::new(body);
+                open.answers(told, place, content.clone());
+                Body::new(Tracked { content, open })
+            }))
         })
     }
 }
@@ -110,30 +106,8 @@ impl Drop for Received {
 
 /// The body of a response, which ends its request when it is dropped.
 struct Tracked {
-    body: Body,
-    /// What is left of the last chunk of `body`, over HTTP/2.
-    rest: Bytes,
+    content: Content,
     open: OpenRequest,
-}
-
-impl Tracked {
-    /// The next frame of `body`, of at most [`FRAME`] bytes when it is data.
-    fn poll_part(
-        &mut self,
-        context: &mut Context<'_>,
-    ) -> Poll<Option<Result<Frame<Bytes>, axum::Error>>> {
-        if self.rest.is_empty() {
-            match Pin::new(&mut self.body).poll_frame(context) {
-                Poll::Ready(Some(Ok(frame))) => match frame.into_data() {
-                    Ok(data) => self.rest = data,
-                    Err(other) => return Poll::Ready(Some(Ok(other))),
-                },
-                ended => return ended,
-            }
-        }
-        let part = self.rest.split_to(self.rest.len().min(FRAME));
-        Poll::Ready(Some(Ok(Frame::data(part))))
-    }
 }
 
 impl HttpBody for Tracked {
@@ -141,29 +115,22 @@ impl HttpBody for Tracked {
     type Error = axum::Error;
 
     fn poll_frame(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         context: &mut Context<'_>,
     ) -> Poll<Option<Result<Frame<Bytes>, axum::Error>>> {
-        if !self.open.is_multiplexed() {
-            return Pin::new(&mut self.body).poll_frame(context);
+        let multiplexed = self.open.is_multiplexed();
+        let part = self.content.poll_frame(context, multiplexed);
+        if multiplexed {
+            self.open.handed(matches!(part, Poll::Ready(Some(Ok(_)))));
         }
-        let part = self.poll_part(context);
-        self.open.handed(matches!(part, Poll::Ready(Some(Ok(_)))));
         part
     }
 
     fn is_end_stream(&self) -> bool {
-        self.rest.is_empty() && self.body.is_end_stream()
+        self.content.is_end_stream()
     }
 
     fn size_hint(&self) -> SizeHint {
-        let rest = u64::try_from(self.rest.len()).unwrap_or(u64::MAX);
-        let body = self.body.size_hint();
-        let mut whole = SizeHint::new();
-        if let Some(upper) = body.upper() {
-            whole.set_upper(upper.saturating_add(rest));
-        }
-        whole.set_lower(body.lower().saturating_add(rest));
-        whole
+        self.content.size_hint()
     }
 }

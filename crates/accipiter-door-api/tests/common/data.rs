@@ -425,6 +425,7 @@ pub struct Data {
     pub history: Arc<super::history::TestHistory>,
     pub discover: Arc<super::TestDiscover>,
     pub cache: Arc<super::cache::TestCache>,
+    pub limits: Arc<OpenLimits>,
 }
 
 /// The one dependency of readiness of the test door; a test can make it unavailable (API-9.2).
@@ -461,12 +462,13 @@ impl Data {
             history: Arc::new(super::history::TestHistory::default()),
             discover: Arc::new(super::TestDiscover::default()),
             cache: Arc::default(),
+            limits: Arc::default(),
         };
         let publication = PublicationState::Adopted(publication());
         let components = DataComponents {
             clock,
             discover: data.discover.components(),
-            limits: Arc::new(OpenLimits),
+            limits: data.limits.clone(),
             models: data.models.clone(),
             registry: data.registry.clone(),
             publication: Arc::new(CountedPublication(publication, reads.clone())),

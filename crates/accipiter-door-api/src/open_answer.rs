@@ -1,9 +1,12 @@
-//! What a connection knows of each answer it did not end yet (LIM-7.3).
+//! What a connection knows of each answer it did not end yet, and what is given back when its
+//! client takes nothing of it (LIM-7.3).
 
 use std::sync::Arc;
 
 use accipiter_core::{MonotonicInstant, RequestPlace};
 use tokio::sync::watch;
+
+use crate::content::{Content, Left};
 
 /// The answer to one request, from its headers.
 #[derive(Default)]
@@ -16,18 +19,34 @@ pub(crate) struct Answer {
     pub(crate) slow: bool,
     /// Who is told so.
     pub(crate) told: Option<SlowClient>,
-    /// Its place among the requests in progress, given back with it (LIM-10.1).
+    /// Its place among the requests in progress and the simultaneous ones of its user, given back
+    /// with it (LIM-10.1, LIM-4.3).
     pub(crate) place: Option<Arc<RequestPlace>>,
+    /// What is left of it.
+    pub(crate) content: Option<Content>,
 }
 
 impl Answer {
-    /// Tells that the client takes nothing.
-    pub(crate) fn tell(&mut self) {
+    /// Tells that the client takes nothing, and gives what the answer held, for the caller to drop
+    /// it. The delivery of a request that still runs is told first, so that it is not taken for
+    /// one whose client went away.
+    pub(crate) fn tell(&mut self) -> GivenBack {
         self.slow = true;
         if let Some(told) = &self.told {
             told.0.send_replace(true);
         }
+        let left = self.content.take().and_then(|content| content.give_up());
+        GivenBack {
+            _place: self.place.take(),
+            _left: left,
+        }
     }
+}
+
+/// What an answer that its client does not take held.
+pub(crate) struct GivenBack {
+    _place: Option<Arc<RequestPlace>>,
+    _left: Option<Left>,
 }
 
 /// What tells the delivery of an answer that its client takes no data (LIM-7.3); kept in the

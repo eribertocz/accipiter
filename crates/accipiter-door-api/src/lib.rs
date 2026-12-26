@@ -75,6 +75,7 @@ mod caller;
 mod catalog;
 mod client_stream;
 mod connections;
+mod content;
 mod cors;
 mod delivery;
 pub mod description;

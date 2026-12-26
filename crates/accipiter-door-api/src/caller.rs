@@ -10,7 +10,7 @@ use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_contracts::failure::AccipiterError;
 use accipiter_core::{
     AdminReceived, AuthenticationFailure, DiscoverReceived, Identity, PresentedToken, QueryPath,
-    Received, RequestId, RequestPath, SessionReceived,
+    Received, RequestId, RequestPath, RequestPlace, SessionReceived,
 };
 use axum::response::Response;
 use serde_json::Map;
@@ -34,19 +34,23 @@ pub(crate) enum Caller<'a> {
 }
 
 impl<'a> Caller<'a> {
-    /// The caller of a request at `path` to the route `route`, if the path names one.
+    /// The caller of a request at `path` to the route `route`, if the path names one. A query and
+    /// a discover function are counted among the simultaneous requests of their user as long as
+    /// `place` is held (LIM-4.3).
     pub(crate) fn of(
         door: &Door<'a>,
         route: Option<Route>,
         path: &str,
         request_id: RequestId,
+        place: &RequestPlace,
     ) -> Self {
         let served = route.and_then(ServedFunction::of);
         match (served, route) {
             (Some(ServedFunction::Query), _) => {
                 let received = door
                     .query
-                    .received(request_id, DoorName::Api, Purpose::Query);
+                    .received(request_id, DoorName::Api, Purpose::Query)
+                    .answered_in(place);
                 Self::Query(door.query, received)
             }
             (Some(function), Some(route)) if function.is_session() => Self::Session(
@@ -62,7 +66,8 @@ impl<'a> Caller<'a> {
                 let called = crate::discover::core_function(function, route);
                 let received = door
                     .query
-                    .received_discover(request_id, DoorName::Api, called);
+                    .received_discover(request_id, DoorName::Api, called)
+                    .answered_in(place);
                 Self::Discover(door.query, received)
             }
             _ => Self::Other(door.path),

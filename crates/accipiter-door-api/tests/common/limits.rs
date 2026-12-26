@@ -2,6 +2,8 @@
 
 use std::collections::BTreeSet;
 use std::num::NonZeroU64;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use accipiter_core::Lane;
@@ -11,8 +13,30 @@ use accipiter_core::interfaces::{
     MemoryBudget, PlanLimits, RequestLimits, UserLimits, UserStanding,
 };
 
-/// Limits that admit everything, with generous execution limits.
-pub struct OpenLimits;
+/// Limits that admit everything but more simultaneous requests than a test sets, with generous
+/// execution limits.
+pub struct OpenLimits {
+    /// The most simultaneous requests, all of one user.
+    pub simultaneous: AtomicUsize,
+    /// Those counted now, and one more.
+    counted: Arc<()>,
+}
+
+impl Default for OpenLimits {
+    fn default() -> Self {
+        Self {
+            simultaneous: AtomicUsize::new(usize::MAX),
+            counted: Arc::default(),
+        }
+    }
+}
+
+impl OpenLimits {
+    /// The simultaneous requests counted now.
+    pub fn counted(&self) -> usize {
+        Arc::strong_count(&self.counted) - 1
+    }
+}
 
 /// One lane that is full, a budget, and two sources, one with its circuit breaker open.
 impl LimitsReading for OpenLimits {
@@ -49,7 +73,11 @@ impl RequestLimits for OpenLimits {
     }
 
     fn admit_concurrent(&self, _user: &LimitedUser) -> Result<ConcurrencySlot, LimitRejection> {
-        Ok(ConcurrencySlot::new(Box::new(|| {})))
+        if self.counted() >= self.simultaneous.load(Ordering::SeqCst) {
+            return Err(LimitRejection::Concurrency);
+        }
+        let counted = Arc::clone(&self.counted);
+        Ok(ConcurrencySlot::new(Box::new(move || drop(counted))))
     }
 
     fn admit_quota(&self, _user: &LimitedUser) -> Result<(), LimitRejection> {
