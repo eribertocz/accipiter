@@ -201,18 +201,23 @@ impl Drop for Replica {
     }
 }
 
-/// Leaves `path` to its owner alone, as the program requires (OPS-4.1).
-#[cfg(unix)]
+/// Leaves `path` to its owner alone, as the program requires (OPS-4.1), with the mode `mode` where
+/// the system has modes.
 fn restrict(path: &Path, mode: u32) -> std::io::Result<()> {
-    use std::os::unix::fs::PermissionsExt as _;
-    fs::set_permissions(path, fs::Permissions::from_mode(mode))
+    let mut permissions = fs::metadata(path)?.permissions();
+    set_mode(&mut permissions, mode);
+    fs::set_permissions(path, permissions)
 }
 
-/// Leaves `path` as it is: the permissions of Unix do not exist.
-#[cfg(not(unix))]
-fn restrict(_path: &Path, _mode: u32) -> std::io::Result<()> {
-    Ok(())
+/// Gives `permissions` the mode `mode`.
+#[cfg(unix)]
+fn set_mode(permissions: &mut fs::Permissions, mode: u32) {
+    std::os::unix::fs::PermissionsExt::set_mode(permissions, mode);
 }
+
+/// Leaves `permissions` as they are: the modes of Unix do not exist.
+#[cfg(not(unix))]
+fn set_mode(_permissions: &mut fs::Permissions, _mode: u32) {}
 
 /// The configuration of the replica: the lanes `screen` and `agents` with [`PROCESSES`] worker
 /// processes each and queues that hold every request of the test, and no result cache, so that
