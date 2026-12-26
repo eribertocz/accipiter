@@ -39,3 +39,4 @@ queries to one that keeps failing.
 | 8 | A circuit breaker that opens and closes | Two `system` records with the name of the source; the alarm opens and closes | LIM-9.6 |
 | 9 | A source with `max_concurrent_queries = 1`; two queries that only count the rows of one of its `live` tables, at once | The second waits for the first | LIM-9.1a |
 | 10 | Ten queries in a row that need a relation the publication has no table for | Each ends with `ACC_EXD_SOURCE_UNAVAILABLE`; the circuit breaker does not open | LIM-9.4 |
+| 11 | Two sources with a maximum, 1 and 10; a lane whose request needs both and that goes on using the second; another lane that always waits for the first | Both lanes get their turn at the first | LIM-9.1 |
