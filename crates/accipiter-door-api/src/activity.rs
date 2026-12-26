@@ -23,7 +23,9 @@ use std::task::Poll;
 use std::time::Duration;
 
 use accipiter_core::{Clock, MonotonicInstant, RequestPlace};
-use tokio::sync::{Notify, watch};
+use tokio::sync::Notify;
+
+use crate::open_answer::{Answer, SlowClient};
 
 /// The time the TLS handshake of a connection may take (API-2.12) **[Default]**.
 pub(crate) const HANDSHAKE_LIMIT: Duration = Duration::from_secs(10);
@@ -96,49 +98,6 @@ impl State {
     /// Whether its client takes none of the open answers.
     fn is_given_up(&self) -> bool {
         !self.open.is_empty() && self.open.values().all(|answer| answer.slow)
-    }
-}
-
-/// The answer to one request, from its headers.
-#[derive(Default)]
-struct Answer {
-    /// Whether it was handed over whole, and its last bytes are still to be written.
-    unwritten: bool,
-    /// Since when its last frame waits for the client, over HTTP/2.
-    waiting_since: Option<MonotonicInstant>,
-    /// Whether its client took nothing of it for too long.
-    slow: bool,
-    /// Who is told so.
-    told: Option<SlowClient>,
-    /// Its place among the requests in progress, given back with it (LIM-10.1).
-    place: Option<Arc<RequestPlace>>,
-}
-
-impl Answer {
-    /// Tells that the client takes nothing.
-    fn tell(&mut self) {
-        self.slow = true;
-        if let Some(told) = &self.told {
-            told.0.send_replace(true);
-        }
-    }
-}
-
-/// What tells the delivery of an answer that its client takes no data (LIM-7.3); kept in the
-/// response until the connection takes it.
-#[derive(Clone, Default)]
-pub(crate) struct SlowClient(Arc<watch::Sender<bool>>);
-
-impl SlowClient {
-    /// Whether it was told.
-    pub(crate) fn is_told(&self) -> bool {
-        *self.0.borrow()
-    }
-
-    /// Ends once it is told.
-    pub(crate) async fn told(&self) {
-        // The sender lives as long as `self`.
-        let _ = self.0.subscribe().wait_for(|told| *told).await;
     }
 }
 

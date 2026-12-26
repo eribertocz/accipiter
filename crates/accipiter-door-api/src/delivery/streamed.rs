@@ -24,8 +24,8 @@ use axum::response::Response;
 
 use super::Delivered;
 use crate::accept::media_type;
-use crate::activity::SlowClient;
 use crate::arrow_stream::ArrowEncoder;
+use crate::open_answer::SlowClient;
 use queue::{Queue, QueueBody};
 
 /// The encoded bytes waiting for the client below which the next batch is asked for: half the

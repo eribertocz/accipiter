@@ -11,8 +11,9 @@ use axum::body::{Body, Bytes, HttpBody};
 use axum::http::{Request, Response, Version};
 use hyper::body::{Frame, Incoming, SizeHint};
 
-use crate::activity::{Activity, OpenRequest, SlowClient};
+use crate::activity::{Activity, OpenRequest};
 use crate::handler::HeldPlace;
+use crate::open_answer::SlowClient;
 
 /// The most bytes of one frame handed over at once over HTTP/2, so that what the client takes is
 /// seen as it takes it.
