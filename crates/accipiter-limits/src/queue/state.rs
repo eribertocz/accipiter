@@ -315,8 +315,8 @@ impl State {
     }
 
     /// Gives every turn that can be given, each to the next request of its lane (LIM-5.3,
-    /// LIM-5.4). Among lanes whose next requests need the same source, the one that took a place
-    /// in it longest ago is first (LIM-9.1).
+    /// LIM-5.4). Among lanes whose next requests need the same places of a source, the one that
+    /// took a place in it longest ago is first (LIM-9.1).
     pub(super) fn serve_waiting(&mut self) -> Vec<(Waiter, Taken)> {
         let mut served = Vec::new();
         while let Some((lane, place)) = self.next() {
@@ -334,20 +334,51 @@ impl State {
     fn next(&self) -> Option<(usize, Place)> {
         let lanes = self.lanes.iter().enumerate();
         let ready = lanes.filter(|(_, queue)| queue.has_free_process());
-        ready
+        let mut ready: Vec<_> = ready
             .filter_map(|(lane, queue)| {
                 let place = queue.ring.next(|sources| self.have_places(sources))?;
                 Some((lane, place))
             })
-            .min_by_key(|(lane, place)| self.last_turn(*lane, place.sources()))
+            .collect();
+        let contended = self.contended(&ready);
+        let turns = ready
+            .iter()
+            .map(|(lane, place)| Self::oldest_turn(*lane, place.sources(), &contended));
+        let first = turns.enumerate().min_by_key(|(_, turn)| *turn)?.0;
+        Some(ready.swap_remove(first))
     }
 
-    /// The last turn `lane` took of those among `sources` that have a maximum.
-    fn last_turn(&self, lane: usize, sources: &BTreeSet<String>) -> Option<u64> {
-        self.read(sources)
-            .filter(|source| source.maximum.is_some())
-            .filter_map(|source| source.served.get(&lane).copied())
-            .max()
+    /// The sources that do not have a place left for each of the requests of `ready` that needs
+    /// one: only their places are given in turn.
+    fn contended(&self, ready: &[(usize, Place)]) -> BTreeMap<&String, &Source> {
+        let has_places = |name: &String, source: &Source| {
+            let needing = ready
+                .iter()
+                .filter(|(_, place)| place.sources().contains(name));
+            let needed = u64::try_from(needing.count()).unwrap_or(u64::MAX);
+            source
+                .maximum
+                .is_none_or(|maximum| needed <= maximum.saturating_sub(source.running))
+        };
+        let sources = self.sources.iter();
+        sources
+            .filter(|(name, source)| !has_places(name, source))
+            .collect()
+    }
+
+    /// The oldest of the last turns that `lane` took of each source of `sources` that is
+    /// `contended`; `None`, the oldest of all, when it never took one of them, or needs none. The
+    /// oldest, so that what the lane took of the others never delays its turn at one.
+    fn oldest_turn(
+        lane: usize,
+        sources: &BTreeSet<String>,
+        contended: &BTreeMap<&String, &Source>,
+    ) -> Option<u64> {
+        let needed = sources.iter().filter_map(|name| contended.get(name));
+        needed
+            .map(|source| source.served.get(&lane).copied())
+            .min()
+            .flatten()
     }
 
     const fn number(&mut self) -> u64 {
