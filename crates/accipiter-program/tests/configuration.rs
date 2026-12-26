@@ -145,7 +145,7 @@ fn adm_2_10_split_files_without_repeated_keys_are_valid() {
     assert_eq!(result.status, 0);
 }
 
-// Covers: behavior/administration/configuration.md#17
+// Covers: behavior/admin/configuration.md#17
 #[test]
 fn adm_2_12_a_door_of_a_later_version_is_not_yet_available_only_when_it_is_turned_on() {
     let scratch = Scratch::new("later-doors");
