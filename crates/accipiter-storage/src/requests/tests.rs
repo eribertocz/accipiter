@@ -167,6 +167,44 @@ fn lim_11_2_a_queued_status_keeps_its_position() {
 }
 
 #[test]
+fn adm_8_3_a_queued_status_is_stored_as_running_with_its_position() {
+    let queued = RequestStatus {
+        state: RequestState::Queued { position: 3 },
+        ..running()
+    };
+    let bytes = format::status_bytes("k2:00", &queued).unwrap();
+    let stored: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(stored["status"], "running");
+    assert_eq!(stored["queue_position"], 3);
+    let bytes = format::status_bytes("k2:00", &running()).unwrap();
+    let stored: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(stored["status"], "running");
+    assert!(stored["queue_position"].is_null());
+}
+
+#[test]
+fn adm_8_3_a_status_stored_as_queued_is_still_read() {
+    let read = |status: &str, position: serde_json::Value| {
+        let content = serde_json::json!({
+            "owner": "k2:00", "status": status, "queue_position": position,
+            "error": null, "rows_sent": 0, "bytes_sent": 0, "ended_at": null,
+        });
+        let bytes = content.to_string().into_bytes();
+        format::parse_status(&bytes, request_id()).map(|(_, status)| status.state)
+    };
+    let queued = Ok(RequestState::Queued { position: 3 });
+    assert_eq!(read("queued", 3.into()), queued);
+    assert_eq!(read("running", 3.into()), queued);
+    assert_eq!(
+        read("running", serde_json::Value::Null),
+        Ok(RequestState::Running)
+    );
+    for status in ["queued", "running"] {
+        assert_eq!(read(status, "3".into()), Err(StoreError::Unavailable));
+    }
+}
+
+#[test]
 fn api_6_1_another_reader_is_told_apart_and_the_owner_is_not_in_clear() {
     let store = Memory::default();
     let statuses = DurableRequestStatuses::new(&store, key());

@@ -210,6 +210,9 @@ pub struct Received {
     /// The network address the door gave at stage 2, by which the rejections of the per-minute
     /// limits are grouped (AUD-2.3).
     origin: std::sync::OnceLock<std::net::IpAddr>,
+    /// Where its answer keeps its slot among the simultaneous requests of its user (LIM-4.3), when
+    /// it holds a [`RequestPlace`].
+    answer_slot: Option<in_progress::AnswerSlot>,
 }
 
 /// The data request path of the core.
@@ -301,6 +304,7 @@ impl QueryPath {
             action: None,
             timings: StageTimings::default(),
             origin: std::sync::OnceLock::new(),
+            answer_slot: None,
         }
     }
 

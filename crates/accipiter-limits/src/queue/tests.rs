@@ -1,3 +1,5 @@
+mod rotation;
+
 use std::task::{Context, Poll, Waker};
 
 use accipiter_ports::{AlarmChange, CircuitChange, TestClock, UtcTimestamp};

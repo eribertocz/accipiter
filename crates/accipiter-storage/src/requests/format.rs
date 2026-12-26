@@ -1,9 +1,13 @@
 //! The content of the status object and of the cancellation mark of a request, as JSON.
 //!
 //! The status is `{"owner", "status", "queue_position", "error", "rows_sent", "bytes_sent",
-//! "ended_at"}`: the digest of the owner, the `status` of API-6.1, its position when it is
-//! `queued` or `null`, its error document or `null`, the counts, and the instant it ended as a decimal number of nanoseconds since the Unix epoch, or `null`. The
-//! mark is `{"by"}`, with `client`, `operator` or `limit`.
+//! "ended_at"}`: the digest of the owner, the `status` of API-6.1, its position in the queue or
+//! `null`, its error document or `null`, the counts, and the instant it ended as a decimal number
+//! of nanoseconds since the Unix epoch, or `null`. The mark is `{"by"}`, with `client`, `operator`
+//! or `limit`.
+//!
+//! A request that waits in a queue is stored as `running` with its `queue_position`, which 0.8.0
+//! reads as `running` (ADM-8.3), and read as `queued`. A status stored as `queued` is read too.
 
 use accipiter_contracts::RequestId;
 use accipiter_contracts::documents::error::ErrorDocument;
@@ -23,7 +27,7 @@ pub(super) fn status_bytes(owner: &str, status: &RequestStatus) -> Result<Vec<u8
     });
     let content = json!({
         "owner": owner,
-        "status": status.state.name(),
+        "status": stored_name(&status.state),
         "queue_position": status.state.queue_position(),
         "error": error,
         "rows_sent": status.rows_sent,
@@ -31,6 +35,14 @@ pub(super) fn status_bytes(owner: &str, status: &RequestStatus) -> Result<Vec<u8
         "ended_at": ended_at,
     });
     serde_json::to_vec(&content).map_err(|_| StoreError::Unavailable)
+}
+
+/// The `status` that `state` is stored with: one that 0.8.0 reads (ADM-8.3).
+fn stored_name(state: &RequestState) -> &'static str {
+    match state {
+        RequestState::Queued { .. } => RequestState::Running.name(),
+        other => other.name(),
+    }
 }
 
 /// The digest of the owner and the status of the request `request_id`, from `bytes`.
@@ -76,7 +88,10 @@ pub(super) fn parse_mark(bytes: &[u8]) -> Result<CancelledBy, StoreError> {
 /// The stage of the request in `content`.
 fn state(content: &Map<String, Value>) -> Result<RequestState, StoreError> {
     let name = text(content, "status")?;
-    if name == "queued" {
+    let has_position = content
+        .get("queue_position")
+        .is_some_and(|position| !position.is_null());
+    if name == "queued" || (name == "running" && has_position) {
         let position = count(content, "queue_position")?;
         return Ok(RequestState::Queued { position });
     }

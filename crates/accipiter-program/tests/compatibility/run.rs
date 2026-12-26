@@ -109,6 +109,7 @@ impl Run {
             catalog_prefix: &self.catalog_prefix,
             environment: &self.environment,
             cache_key: &self.cache_key,
+            more: "",
         }
     }
 
@@ -128,6 +129,11 @@ impl Run {
 
     /// The current replica, from the binaries of the branch, installed side by side (OPS-1.1).
     pub fn start_current(&self, inputs: &Inputs) -> Replica {
+        self.start_current_with(inputs, "")
+    }
+
+    /// As [`Self::start_current`], with `more` after its configuration.
+    pub fn start_current_with(&self, inputs: &Inputs, more: &str) -> Replica {
         let directory = self.root.join("current");
         let bin = directory.join("bin");
         std::fs::create_dir_all(&bin).unwrap();
@@ -142,7 +148,10 @@ impl Run {
             CURRENT,
             &program,
             directory,
-            &self.shared(),
+            &Shared {
+                more,
+                ..self.shared()
+            },
             CURRENT_RECEIPT_KEY,
         )
     }

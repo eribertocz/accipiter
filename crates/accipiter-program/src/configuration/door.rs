@@ -78,12 +78,30 @@ fn strings(table: &Table, key: &str) -> Vec<String> {
         .collect()
 }
 
-/// The door declaration; turned on, its settings (API-1.4, API-2.2, API-2.6, IDN-12.4).
+/// The doors that this version does not offer yet.
+const LATER_DOORS: [&str; 2] = ["mcp", "sql"];
+
+/// Reports each door of [`LATER_DOORS`] that is turned on as `not yet available`; the other keys
+/// of one that is not are only checked in form (ADM-2.12).
+fn later_doors(table: &Table, found: &mut Vec<Found>) {
+    let doors = table_at(table, "doors");
+    for name in LATER_DOORS {
+        let door = doors.and_then(|doors| table_at(doors, name));
+        let enabled = door.and_then(|door| door.get("enabled"));
+        if enabled.and_then(Value::as_bool) == Some(true) {
+            found.push((format!("doors.{name}.enabled"), Problem::NotYetAvailable));
+        }
+    }
+}
+
+/// The declaration of the door `api`; turned on, its settings (API-1.4, API-2.2, API-2.6,
+/// IDN-12.4). A door of a later version must not be turned on (ADM-2.12).
 pub(super) fn door(
     table: &Table,
     metadata: Option<ResourceMetadata>,
     found: &mut Vec<Found>,
 ) -> Option<DoorDeclaration> {
+    later_doors(table, found);
     let api = api_door(table);
     let transport = installation_transport(table);
     let mut section = api.and_then(|api| table_at(api, "tls"));

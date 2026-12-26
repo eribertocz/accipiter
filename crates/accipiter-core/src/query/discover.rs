@@ -31,22 +31,25 @@ use super::{QueryPath, Received, Stage, failures, pinning, records};
 use crate::{AuthenticationFailure, PresentedToken};
 
 /// A discover function that executes no query: its `operationId`, whether it answers without an
-/// active model, and the record of its answers.
+/// active model or with the quota of its user spent, and the record of its answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DiscoverFunction {
     action: &'static str,
     needs_model: bool,
+    needs_quota: bool,
     read: Option<ReadAction>,
 }
 
 impl DiscoverFunction {
     /// The function whose `operationId` is `action`. Without an active model it answers
-    /// `ACC_REC_NO_ACTIVE_MODEL` (DIS-1.8), and its record is an end record (DIS-1.7a).
+    /// `ACC_REC_NO_ACTIVE_MODEL` (DIS-1.8), with the quota of its user spent `ACC_LIM_QUOTA`
+    /// (LIM-4.4), and its record is an end record (DIS-1.7a).
     #[must_use]
     pub const fn new(action: &'static str) -> Self {
         Self {
             action,
             needs_model: true,
+            needs_quota: true,
             read: None,
         }
     }
@@ -67,6 +70,16 @@ impl DiscoverFunction {
     pub const fn without_model(self) -> Self {
         Self {
             needs_model: false,
+            ..self
+        }
+    }
+
+    /// The same function, which answers with the quota of its user spent too, as the
+    /// capabilities do: they state it (LIM-4.4).
+    #[must_use]
+    pub const fn without_quota(self) -> Self {
+        Self {
+            needs_quota: false,
             ..self
         }
     }
@@ -238,7 +251,8 @@ impl QueryPath {
         // Held until the record is written: the request is in progress until then (LIM-4.3).
         let mut slot = None;
         let ended = async {
-            slot = Some(self.limit(&received.received, identity)?);
+            let quota = received.function.needs_quota;
+            slot = Some(self.limit(&received.received, identity, quota)?);
             let checked = self.read_request(&received.received, check)?;
             let ticket = checked.ticket.as_ref();
             let pinned = self.pin_discover(received, identity, ticket).await;

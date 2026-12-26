@@ -53,11 +53,14 @@ pub(crate) struct DiscoverCall<'a> {
     pub(crate) body: RequestBody<'a>,
 }
 
-/// How the core records and pins `function`, the one of `route` (DIS-1.7a, DIS-1.8, DIS-8.1).
+/// How the core limits, records and pins `function`, the one of `route` (DIS-1.7a, DIS-1.8,
+/// DIS-8.1, LIM-4.4).
 pub(crate) const fn core_function(function: ServedFunction, route: Route) -> DiscoverFunction {
     match function {
         ServedFunction::Explain => DiscoverFunction::read(ReadAction::Explain),
-        ServedFunction::Capabilities => DiscoverFunction::new(route.operation()).without_model(),
+        ServedFunction::Capabilities => DiscoverFunction::new(route.operation())
+            .without_model()
+            .without_quota(),
         _ => DiscoverFunction::new(route.operation()),
     }
 }

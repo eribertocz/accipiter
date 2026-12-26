@@ -5,6 +5,8 @@ pub mod cached;
 pub mod http;
 pub mod inputs;
 pub mod lake;
+#[cfg(unix)]
+pub mod queued;
 pub mod replica;
 pub mod run;
 pub mod shared_state;

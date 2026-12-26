@@ -11,7 +11,7 @@ use std::sync::atomic::Ordering;
 use accipiter_contracts::codes::ExecutionCode;
 use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::error::{ErrorClass, ErrorSource};
-use accipiter_core::ResultItem;
+use accipiter_core::{RequestKind, ResultItem};
 use accipiter_ports::{AuditEvent, CancelledBy, EngineDetail, ExecutionFailure, Status};
 use query_support::{
     Behavior, Harness, batches, end_outcome, error_code, identity, query_body, receipt, request,
@@ -459,6 +459,26 @@ fn rec_12_2_a_cancelled_request_is_recorded_with_who_cancelled_it() {
         }
     );
     assert_eq!(harness.limits.released.load(Ordering::SeqCst), 1);
+}
+
+// Covers: behavior/limits/basic.md#15
+#[test]
+fn lim_4_3_a_complete_answer_is_counted_until_its_place_is_given_back() {
+    let harness = Harness::new();
+    let released = || harness.limits.released.load(Ordering::SeqCst);
+    let place = harness.path.enter(RequestKind::Other).unwrap();
+    let received = harness.receive().answered_in(&place);
+    harness.runtime.block_on(async {
+        let request = request(&query_body(""));
+        let identity = identity();
+        let started = harness.path.query(&received, &identity, &request);
+        let mut stream = started.await.unwrap();
+        while stream.next().await.is_some() {}
+        harness.path.deliveries_ended().await;
+    });
+    assert_eq!(released(), 0, "its last byte was not written");
+    drop(place);
+    assert_eq!(released(), 1);
 }
 
 #[test]

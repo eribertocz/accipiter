@@ -291,7 +291,8 @@ daily_quota_seconds = 1800
 processes in a day, in all the replicas together (LIM-4.4). Without the key there is no quota.
 Only the time of a query counts, not its wait nor an answer that comes from the cache. The day
 starts at midnight in `business_time_zone`. Once the quota is spent, every request of that user in
-that lane answers `ACC_LIM_QUOTA` with the seconds left until midnight. The replicas tell one
+that lane answers `ACC_LIM_QUOTA` with the seconds left until midnight, except
+`GET /v1/capabilities`, which still says what they have used. The replicas tell one
 another what was spent through the work place, every 30 seconds; if it does not answer, each one
 goes on with what it knows (LIM-4.5).
 
@@ -639,60 +640,88 @@ Two consecutive versions coexist: a replica of the new version reads what the pr
 and what it writes stays readable by the previous one while the upgrade lasts (ADM-8.3). Upgrade
 one replica at a time, with both versions running at once:
 
-1. Download and verify the archive of 0.8.0 (section 1), and count its memory: a replica without a
-   cache can take up to 256 MiB more than 0.7.0 did, for the results it holds while they run and
-   are delivered (section 2, REC-9.1b).
-2. No key is required, renamed or removed: the configuration of 0.7.0 is valid as it is, and nothing
-   is cached until you ask for it (CCH-1.7). Look for a section `[cache]` in it: 0.7.0 accepted the
-   section and did not read it, so if it is there it takes effect now. If you want the cache, you can
-   add it now, the same on every replica, except the two keys of step 5. With `[cache.shared]`, first
-   write the secret `accipiter_cache_key` in the secrets directory of every replica (section 2).
-3. Check that configuration with `accipiter check` of the new version (ADM-2.4).
-4. For each replica in turn: take it out of the load balancer, stop it (section 3), replace both
-   programs, start it with the same configuration, and put it back once `/readyz` answers 200
-   (section 4). Then go on with the next replica.
-5. Once every replica runs 0.8.0, you can add what 0.7.0 refuses to start with, the same on every
-   replica (ADM-2.3): `scopes_in_both_claims` of an issuer (IDN-6.2a), and `max_entries` and
-   `read_timeout_ms` of `[cache.shared]` (CCH-11.1).
-
-While both versions run, a replica of 0.7 answers `ACC_NOT_YET_AVAILABLE` to the two functions of
-the cache that 0.8.0 adds: that is expected, and is not a failure of the upgrade (ADM-8.3). It keeps
-no results, so a purge has nothing to do there: ask a replica of 0.8 for it. Nor does it know
-that Mergus withdrew a publication: a session pinned to it goes on in a replica of 0.7, and ends in
-one of 0.8 with `ACC_SES_PUBLICATION_WITHDRAWN` (SES-6.8).
-
-You can go back to 0.7 in the same way: it reads what 0.8.0 wrote. First take the keys of step 5 out
-of the configuration, on every replica. **Without `scopes_in_both_claims`, a token has again every
-scope of the claim that `scope_claim` names, also those that were not asked for it:** lower
-`max_scopes` first if that is too much. A [trial on one computer](#a-trial-on-one-computer) does not
-start with 0.7. The rest of `[cache]` can stay: 0.7 does not read it. Keep the objects
-under `cache-marks/` of the durable place: 0.8.0 needs them when you come back to it.
-
 ### From 0.8.0 to 0.9.0
 
-**There is nothing to change**, except for the last case of point 4: the configuration of 0.8.0
-starts in 0.9.0 as it is (LIM-2.4a).
-Upgrade one replica at a time, as in step 4. Before you start, read these four points:
+**Accipiter goes first, Mergus after.** Take every replica of Accipiter to 0.9.0 before you take
+Mergus to 0.9.1: Accipiter 0.8.0 does not adopt what Mergus 0.9 publishes.
 
-1. **Accipiter goes first, Mergus after.** Take every replica of Accipiter to 0.9.0 before you take
-   Mergus to 0.9.1: Accipiter 0.8.0 does not adopt what Mergus 0.9 publishes.
-2. **Add the new keys only when every replica runs 0.9.0**, the same on every replica (ADM-2.3):
-   `agent_clients` of an issuer, the tables `[limits.lanes.…]`, `[[limits.overrides]]` and
-   `total_memory_budget` ([Lanes, daily quotas and memory](#lanes-daily-quotas-and-memory)).
-3. **Count the memory again.** An issuer of people of other companies or of machines now has a lane of
-   its own, which starts one more worker process with the `worker_memory` of `[limits.defaults]`.
-4. **If `deployment.expected_replicas` is more than 1**, each replica now admits its part of
-   `requests_per_minute` and of `concurrent_requests` (LIM-4.5); before, each admitted the whole. If
-   your users had room only because of that, raise the two limits. With several replicas,
+1. Download and verify the archive of 0.9.0 (section 1), and read below what it says of an audit log
+   that expired in part.
+2. Count the memory and the disk again. Each lane that an issuer uses has worker processes of its
+   own ([Lanes, daily quotas and memory](#lanes-daily-quotas-and-memory)). With the configuration of
+   0.8.0, `screen` keeps the `workers` of `[limits.defaults]`, and 0.9.0 starts besides:
+   - one more process for `external`, if an issuer has `user_type = "external"` or
+     `lane = "external"`;
+   - one more process for `agents`, if an issuer has `machine_clients`, `user_type = "machine"` or
+     `lane = "agents"`, and later, when you add it, `agent_clients`.
+
+   Each one can take the `worker_memory` of `[limits.defaults]` in memory and its `worker_temp` in
+   the disk of `storage.local_temp.path`. An installation where every issuer is external has only
+   the lane `external`, with one process, whatever `workers` says, until you give it more in step 6.
+   That disk now also keeps the results that clients read slowly, each up to `max_result_bytes` and
+   all of them up to `storage.local_temp.max_bytes`.
+3. Look in the configuration for the keys that 0.8.0 accepted without reading them. 0.9.0 reads
+   them, so they take effect now, and a value outside its form stops the start (LIM-2.4a):
+
+   | Key | In 0.9.0 |
+   |---|---|
+   | `limits.total_memory_budget` | A size. If the lanes, the reserve and the cache add up to more, the replica does not start: `ACC_LIM_MEMORY_BUDGET` |
+   | `limits.main_process_reserve` | A size, 1 GB by default: it counts in that sum |
+   | `limits.max_in_flight_requests` | 16 to 100000, 2000 by default |
+   | `limits.slow_client_idle_seconds` | 5 to 600, 60 by default |
+   | `deployment.expected_replicas` | With more than 1, each replica admits its part of `requests_per_minute` and of `concurrent_requests`; before, each admitted the whole (LIM-4.5) |
+   | `lane` of an issuer | `screen`, `external` or `agents`: the lane of its requests |
+   | `doors.mcp.enabled = true`, `doors.sql.enabled = true` | Stop the start with `not yet available`: this version has neither door. Take them out, or write `false` (ADM-2.12) |
+
+   Any other configuration of 0.8.0 starts as it is. If your users had room only because each
+   replica admitted the whole, raise the two limits. With several replicas,
    `discover.value_search_fields` must hold fewer fields than the requests per minute that one
    replica admits (DIS-9.1a), or the configuration is refused.
+4. Check that configuration with `accipiter check` of 0.9.0 (ADM-2.4). Do not add the keys of step 6
+   yet.
+5. For each replica in turn: take it out of the load balancer, stop it (section 3), replace both
+   programs, start it with the same configuration, and put it back once `/readyz` answers 200
+   (section 4). Then go on with the next replica.
+6. Once every replica runs 0.9.0, you can add what 0.8.0 refuses to start with, the same on every
+   replica (ADM-2.3): `agent_clients` of an issuer, the tables `[limits.lanes.…]`,
+   `[[limits.overrides]]` and `[limits.circuit_breaker]`, and `max_concurrent_queries` of a source.
+   Check it again with `accipiter check`, and restart one replica at a time.
 
-To go back to 0.8.0, first take the keys of point 2 out of the configuration, on every replica.
+While both versions run, a replica of 0.8 says `running` of a request that waits in a queue of
+0.9.0, which says `queued` (ADM-8.3). It can cancel it all the same.
 
-**From 0.8.0 to 0.9.0, an audit log that expired in part answers `summary_signature`.** 0.9.0 signs
-the summary that takes the place of the records it removes (AUD-9.3a); the summaries of earlier
-versions have no signature, and what they say cannot be proved afterwards. If `audit-summaries/` of
-the durable place holds any object when you upgrade, `accipiter audit verify`,
+**What changes without touching the configuration.** An answer that 0.8.0 did not give can now reach
+your clients. Every number is a default:
+
+| When | What happens | Keys |
+|---|---|---|
+| Every process of the lane is busy | The request waits in a queue, in turns among the users. Past the wait it answers `ACC_LIM_QUEUE_TIMEOUT`, and with the queue full, `ACC_LIM_QUEUE_FULL` | `queue_wait_seconds` and `queue_length` of `[limits.lanes.<lane>]`: 10 and 60 in `screen`, 5 and 20 in `external`, 10 and 40 in `agents` |
+| A client takes nothing of its answer for 60 seconds | The answer ends with `ACC_LIM_SLOW_CLIENT`; one that was already complete is only cut | `slow_client_idle_seconds` of `[limits]` |
+| A replica has 2000 requests in progress | One more answers `ACC_LIM_OVERLOADED`, a 503 to try again after a second. `/healthz` and `/readyz` keep answering | `max_in_flight_requests` of `[limits]` |
+| A data source fails 5 times in a row | Its **circuit breaker** opens: what needs the source answers `ACC_LIM_SOURCE_CIRCUIT_OPEN` at once, with the alarm `source_circuit_open`, and one request every 10 seconds tries it again. What the cache holds is still served | `failures_to_open`, 1 to 1000, and `probe_interval_seconds`, 1 to 3600, of `[limits.circuit_breaker]` |
+| The disk of the slow answers is full or fails | That answer ends with `ACC_OPS_STORAGE_FULL` or `ACC_OPS_STORAGE_UNAVAILABLE` | `max_bytes` of `[storage.local_temp]` |
+
+A source has no maximum of simultaneous queries until you write `max_concurrent_queries`, of 1 or
+more, in its table `[executors.duckdb.sources."<name>"]`; each replica counts its own (LIM-9.1).
+
+**To see how full a replica is**, ask it for `GET /v1/admin/status` with the scope
+`accipiter:operate`: the processes, the busy ones and the queue of each lane, the requests in
+progress, the memory of the sum of step 2 and the circuit breaker of each source (LIM-11.4a). It
+answers of itself alone, so ask each one.
+
+**To go back to 0.8.0**, first take the keys of step 6 out of the configuration, on every replica,
+and then change one replica at a time as in step 5. The keys of step 3 can stay: 0.8.0 does not read
+them. Two things do not go back:
+
+- What Mergus 0.9 has published is not adopted by 0.8.0. It goes on with the last publication it can
+  read, until it is no longer readable.
+- A day of the audit log that expires while 0.8.0 runs leaves a summary without a signature, with
+  the consequences that follow.
+
+**An audit log that expired in part answers `summary_signature`.** 0.9.0 signs the summary
+that takes the place of the records it removes (AUD-9.3a); the summaries of earlier versions
+have no signature, and what they say cannot be proved afterwards. If `audit-summaries/` of the
+durable place holds any object when you upgrade, `accipiter audit verify`,
 `accipiter backup verify` and the verification through the API answer
 `ACC_AUD_INTEGRITY_BROKEN: summary_signature <chain_id> <last_seq>` from then on, and find nothing
 after it. 0.9.0 does not remove more records of such a chain either: at each check it raises the
@@ -702,9 +731,13 @@ alarm `audit_integrity_broken`, the day keeps its period key, and after 24 hours
 summaries without a signature when a day expires, which happens after 00:00 UTC: upgrade every
 replica within the same UTC day. Where nothing has expired yet, nothing changes.
 
-Go one minor version at a time, in both directions: from 0.6, upgrade to 0.7.0 first, with the guide
-of that version. **Do not run 0.5 or earlier over the same places once 0.7.0 or later has run.** The
-receipts they keep name their owner in a form that only 0.6.0 and later read (OPS-2.14b), so an
+### From 0.7.0 to 0.8.0
+
+Follow the section 5 of the
+[guide of 0.8.0](https://github.com/eribertocz/accipiter/blob/v0.8.0/docs/installation.md), and only
+then the steps above. Go one minor version at a time, in both directions, each with the guide of the
+version you go to. **Do not run 0.5 or earlier over the same places once 0.7.0 or later has run.**
+The receipts they keep name their owner in a form that only 0.6.0 and later read (OPS-2.14b), so an
 earlier version answers that they do not exist.
 
 ## 6. Uninstall

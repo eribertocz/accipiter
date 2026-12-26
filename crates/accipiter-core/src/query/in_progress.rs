@@ -11,7 +11,7 @@ use accipiter_contracts::failure::AccipiterError;
 use accipiter_ports::{ConcurrencySlot, Identity, Lane, LimitedUser};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
-use super::{AdminReceived, QueryPath, failures};
+use super::{AdminReceived, DiscoverReceived, QueryPath, Received, failures};
 
 /// The lane of the operation and administration functions, which has no worker process (LIM-2.7).
 const EMERGENCY: &str = "emergency";
@@ -107,15 +107,41 @@ pub struct RequestPlace {
     emergency: Arc<Semaphore>,
     /// Counts the request as long as the place; `None` for a health check.
     _counted: Option<Arc<()>>,
-    held: Mutex<Held>,
+    /// Its permit: `None` for a health check.
+    permit: Mutex<Option<OwnedSemaphorePermit>>,
+    /// Its slot among the simultaneous requests of its user.
+    slot: AnswerSlot,
 }
 
-/// What a request in progress holds.
-#[derive(Debug)]
-struct Held {
-    _place: Option<OwnedSemaphorePermit>,
-    /// Its place among the simultaneous requests of its user in the lane `emergency`.
-    slot: Option<ConcurrencySlot>,
+/// Where a request leaves its slot among the simultaneous requests of its user, for its answer to
+/// hold until its last byte (LIM-4.3). It belongs to the [`RequestPlace`] of the request: once
+/// that is given back it keeps nothing, whoever still has a copy.
+#[derive(Debug, Clone, Default)]
+pub(super) struct AnswerSlot(Arc<Mutex<Kept>>);
+
+#[derive(Debug, Default)]
+enum Kept {
+    /// The request has no slot yet.
+    #[default]
+    Nothing,
+    /// The slot of the request.
+    Slot { _held: Arc<ConcurrencySlot> },
+    /// The place of the request was given back.
+    GivenBack,
+}
+
+impl AnswerSlot {
+    /// Keeps `slot` until the place is given back.
+    pub(super) fn keep(&self, slot: Arc<ConcurrencySlot>) {
+        let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if !matches!(*kept, Kept::GivenBack) {
+            *kept = Kept::Slot { _held: slot };
+        }
+    }
+
+    fn give_back(&self) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Kept::GivenBack;
+    }
 }
 
 impl RequestPlace {
@@ -124,21 +150,34 @@ impl RequestPlace {
         let Ok(place) = Arc::clone(&self.emergency).try_acquire_owned() else {
             return false;
         };
-        self.hold(Held {
-            _place: Some(place),
-            slot: None,
-        });
+        *self.permit.lock().unwrap_or_else(PoisonError::into_inner) = Some(place);
         true
     }
+}
 
-    /// Keeps `slot` as long as the place.
-    fn keep(&self, slot: ConcurrencySlot) {
-        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
-        held.slot = Some(slot);
+impl Drop for RequestPlace {
+    fn drop(&mut self) {
+        self.slot.give_back();
     }
+}
 
-    fn hold(&self, next: Held) {
-        *self.held.lock().unwrap_or_else(PoisonError::into_inner) = next;
+impl Received {
+    /// The same request, whose answer holds `place`: its slot among the simultaneous requests of
+    /// its user is counted until the place is given back, and at least until the request ends
+    /// (LIM-4.3). Without a place, it is counted until the request ends.
+    #[must_use]
+    pub fn answered_in(mut self, place: &RequestPlace) -> Self {
+        self.answer_slot = Some(place.slot.clone());
+        self
+    }
+}
+
+impl DiscoverReceived {
+    /// As [`Received::answered_in`].
+    #[must_use]
+    pub fn answered_in(mut self, place: &RequestPlace) -> Self {
+        self.received = self.received.answered_in(place);
+        self
     }
 }
 
@@ -164,10 +203,8 @@ impl QueryPath {
         Some(RequestPlace {
             emergency: Arc::clone(&places.emergency),
             _counted: (kind != RequestKind::Health).then(|| Arc::clone(&places.counted)),
-            held: Mutex::new(Held {
-                _place: place,
-                slot: None,
-            }),
+            permit: Mutex::new(place),
+            slot: AnswerSlot::default(),
         })
     }
 
@@ -205,7 +242,7 @@ impl QueryPath {
                 .and_then(|()| limits.admit_concurrent(&user));
             match admitted {
                 Ok(slot) => {
-                    place.keep(slot);
+                    place.slot.keep(Arc::new(slot));
                     return Ok(());
                 }
                 Err(rejection) => {

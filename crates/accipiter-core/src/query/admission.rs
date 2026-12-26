@@ -30,8 +30,8 @@ pub(super) struct Started {
     pub(super) admitted: Admitted,
     /// The fingerprint of its result (REC-11.4).
     pub(super) fingerprinter: Box<dyn ResultFingerprinter>,
-    /// Held until the request ends (LIM-4.3).
-    pub(super) slot: ConcurrencySlot,
+    /// Held until the request ends, and by its answer until its last byte (LIM-4.3).
+    pub(super) slot: Arc<ConcurrencySlot>,
 }
 
 /// What the delivery of a started request reads.
@@ -125,7 +125,7 @@ impl QueryPath {
         identity: &Identity,
         question: impl FnOnce() -> Result<Question, Refusal>,
     ) -> Result<ResultStream, Box<Refused>> {
-        let admission = || Ok((self.limit(received, identity)?, question()?));
+        let admission = || Ok((self.limit(received, identity, true)?, question()?));
         self.run_admitted(received, identity, admission).await
     }
 
@@ -139,7 +139,7 @@ impl QueryPath {
         &self,
         received: &Received,
         identity: &Identity,
-        admission: impl FnOnce() -> Result<(ConcurrencySlot, Question), Refusal>,
+        admission: impl FnOnce() -> Result<(Arc<ConcurrencySlot>, Question), Refusal>,
     ) -> Result<ResultStream, Box<Refused>> {
         let mut context = records::context(received, Some(identity));
         let mut progress = Progress::new(&self.components, received.request_id, identity);
@@ -171,7 +171,7 @@ impl QueryPath {
         &self,
         received: &Received,
         identity: &Identity,
-        admission: impl FnOnce() -> Result<(ConcurrencySlot, Question), Refusal>,
+        admission: impl FnOnce() -> Result<(Arc<ConcurrencySlot>, Question), Refusal>,
         context: &mut RequestContext,
     ) -> Result<Started, Refusal> {
         let (slot, question) = admission()?;
@@ -191,9 +191,10 @@ impl QueryPath {
         })
     }
 
-    /// Stage 3 of `received`: the requests per minute, the simultaneous requests and the daily
-    /// quota of `identity`, before anything is pinned or compiled (REC-4.3, LIM-3.1). The slot is
-    /// held until the request ends (LIM-4.3).
+    /// Stage 3 of `received`: the requests per minute, the simultaneous requests and, when it
+    /// `needs_quota` (LIM-4.4), the daily quota of `identity`, before anything is pinned or
+    /// compiled (REC-4.3, LIM-3.1). The slot is held until the request ends, and by its answer
+    /// until its last byte (LIM-4.3).
     ///
     /// # Errors
     ///
@@ -202,14 +203,20 @@ impl QueryPath {
         &self,
         received: &Received,
         identity: &Identity,
-    ) -> Result<ConcurrencySlot, Box<ErrorDocument>> {
+        needs_quota: bool,
+    ) -> Result<Arc<ConcurrencySlot>, Box<ErrorDocument>> {
         let user = LimitedUser::of(identity);
         let limits = &self.components.limits;
         let refused = |rejection| Box::new(failures::limit(rejection, received.request_id));
         let _stage = self.time(received, Stage::Limit);
         limits.admit_rate(&user).map_err(refused)?;
-        let slot = limits.admit_concurrent(&user).map_err(refused)?;
-        limits.admit_quota(&user).map_err(refused)?;
+        let slot = Arc::new(limits.admit_concurrent(&user).map_err(refused)?);
+        if needs_quota {
+            limits.admit_quota(&user).map_err(refused)?;
+        }
+        if let Some(answer) = &received.answer_slot {
+            answer.keep(Arc::clone(&slot));
+        }
         Ok(slot)
     }
 }

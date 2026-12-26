@@ -48,6 +48,8 @@ use compatibility::cached;
 use compatibility::http::{QUESTION, path_segment, send, token};
 use compatibility::inputs::Inputs;
 use compatibility::lake::ORDERS;
+#[cfg(unix)]
+use compatibility::queued;
 use compatibility::replica::Replica;
 use compatibility::run::Run;
 use compatibility::shared_state;
@@ -452,4 +454,50 @@ fn adm_8_3_tst_2_14_0_8_0_and_the_branch_share_the_cache_and_each_gives_its_own_
     let current = run.start_current(&inputs);
     assert_eq!(cached::last_mark(&current), mark);
     assert_eq!(cached::ask(&current), (third.total, true));
+}
+
+// Covers: behavior/admin/operations.md#6
+#[cfg(unix)]
+#[test]
+#[ignore = "needs the S3-compatible server of `just object-storage` and the v0.8.0 binaries"]
+fn adm_8_3_0_8_0_reads_and_cancels_a_request_that_waits_in_a_queue_of_the_branch() {
+    let _turn = turn();
+    let Some(inputs) = Inputs::find() else {
+        return;
+    };
+    let run = Run::prepare(&inputs);
+    let durable = stores::bucket(&run.client_secrets(), DURABLE_BUCKET);
+    let previous = run.start_previous(&inputs);
+    let current = run.start_current_with(&inputs, queued::PATIENT_LANE);
+    let model = register_and_activate(&current, &run.model(&inputs, "queued"));
+    query_with_model(&current, &model);
+    let earlier = queued::requests(&durable);
+    let stored = |waits| queued::stored_one(&durable, &earlier, waits);
+
+    let workers = queued::StoppedWorkers::of(&current);
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| queued::ask(&current, "holds_the_process"));
+        queued::until("a request runs", || stored(false));
+        let second = scope.spawn(|| queued::ask(&current, "waits"));
+        let id = queued::until("a request is stored as one that waits", || stored(true));
+
+        assert_eq!(queued::status_of(&previous, &id), "running");
+        assert_eq!(queued::status_of(&current, &id), "queued");
+        queued::cancel(&previous, &id);
+        let answer = second.join().unwrap().text();
+        assert!(answer.contains("ACC_REC_CANCELLED"), "{answer}");
+        for replica in [&previous, &current] {
+            // The end is stored after the answer.
+            queued::until("the request is cancelled", || {
+                (queued::status_of(replica, &id) == "cancelled").then_some(())
+            });
+        }
+        drop(workers);
+        assert_eq!(first.join().unwrap().status, 200);
+    });
+
+    current.stop();
+    previous.stop();
+    let verified = queued::previous_backup_verify(&run, &inputs);
+    assert!(verified.ends_with("intact\n"), "{verified}");
 }

@@ -13,6 +13,7 @@ mod data;
 mod discover;
 mod history;
 mod kept;
+mod limits;
 pub mod memory;
 mod reading;
 mod registry;
