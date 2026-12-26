@@ -1,18 +1,19 @@
-//! One of the simultaneous requests of a user, held until the request ends (LIM-4.3).
+//! One of the simultaneous requests of a user, held until the last byte of its answer (LIM-4.3).
 
 use std::fmt;
 
 /// A slot among the simultaneous requests of a user in a lane, queued or executing (LIM-4.3).
 ///
-/// The slot is freed when it is dropped, however the request ends.
+/// The slot is freed when it is dropped, however the request ends. It is shared by the work of the
+/// request and by its answer, and freed once both ended.
 pub struct ConcurrencySlot {
-    release: Option<Box<dyn FnOnce() + Send>>,
+    release: Option<Box<dyn FnOnce() + Send + Sync>>,
 }
 
 impl ConcurrencySlot {
     /// A slot that runs `release` once, when it is dropped.
     #[must_use]
-    pub fn new(release: Box<dyn FnOnce() + Send>) -> Self {
+    pub fn new(release: Box<dyn FnOnce() + Send + Sync>) -> Self {
         Self {
             release: Some(release),
         }

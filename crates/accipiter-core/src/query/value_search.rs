@@ -198,7 +198,7 @@ impl ValueSearch<'_> {
         let door = of_search.received.door;
         let received = path.received_discover(request_id, door, of_search.function);
         let list = ValueList::new(question.clone(), self.pin.clone());
-        let turn = ConcurrencySlot::new(Box::new(|| ()));
+        let turn = Arc::new(ConcurrencySlot::new(Box::new(|| ())));
         let admission = || Ok((turn, Question::List(Arc::new(list))));
         let started = path.run_admitted(&received.received, self.identity, admission);
         match started.await {

@@ -89,12 +89,13 @@ pub(crate) async fn answer(door: &Door<'_>, request: &ProtectedRequest<'_>) -> R
         Target::WrongMethod(_) | Target::Unknown | Target::DevelopmentToken => None,
     };
     let scopes = route.map_or(&[][..], Route::scopes);
-    let caller = Caller::of(door, route, request.path, request.request_id);
+    let (path, request_id) = (request.path, request.request_id);
+    let caller = Caller::of(door, route, path, request_id, request.place);
     let address = door.metadata.address();
-    let identity = match caller.identify(request.request_id, origin, presented).await {
+    let identity = match caller.identify(request_id, origin, presented).await {
         Ok(identity) => identity,
         Err(failure) => {
-            return authentication_failure(failure, request.request_id, scopes, address);
+            return authentication_failure(failure, request_id, scopes, address);
         }
     };
     let (mut response, lane) = checked(door, request, &caller, &identity).await;

@@ -12,26 +12,22 @@ use std::time::Duration;
 use accipiter_contracts::{SignedReceipt, SignedSessionSummary};
 use accipiter_core::interfaces::ReadinessProbe;
 use accipiter_core::interfaces::{
-    ActiveModel, ActiveModelState, ActiveModels, AuditError, AuditEvent, AuditTrail, ByteSize,
-    ColumnMeaning, CompileFailure, CompileRequest, CompiledPlan, Compiler, ConcurrencySlot,
-    CurrentPublication, Execution, ExecutionFailure, ExecutionLimits, Executor, FingerprintFailure,
-    KeySetFailure, LimitRejection, LimitedUser, ManifestId, ModelRegistryError, ModelVersion,
-    PlanDetail, PlanDocument, PlanFacts, PlanLimits, PortFuture, PublicationState, ReceiptFacts,
-    ReceiptFailure, ReceiptIssuer, RecordPosition, RequestLimits, ResultColumn,
-    ResultFingerprinter, SessionSummaryFacts, StoreError,
+    ActiveModel, ActiveModelState, ActiveModels, AuditError, AuditEvent, AuditTrail, ColumnMeaning,
+    CompileFailure, CompileRequest, CompiledPlan, Compiler, CurrentPublication, Execution,
+    ExecutionFailure, Executor, FingerprintFailure, KeySetFailure, ManifestId, ModelRegistryError,
+    ModelVersion, PlanDetail, PlanDocument, PlanFacts, PlanLimits, PortFuture, PublicationState,
+    ReceiptFacts, ReceiptFailure, ReceiptIssuer, RecordPosition, ResultColumn, ResultFingerprinter,
+    SessionSummaryFacts, StoreError,
 };
-use accipiter_core::interfaces::{AskedTurn, Consumption, ExecutionTurn, UserLimits, UserStanding};
 use accipiter_core::interfaces::{
     AuditLink, InvalidReceipt, KeyStanding, ReceiptCheck, ValidReceipt, VerifyFailure, VerifyNotice,
 };
-use accipiter_core::interfaces::{
-    CircuitStatus, LaneStatus, LimitsReading, LimitsStatus, MemoryBudget,
-};
-use accipiter_core::{Clock, DataComponents, Lane, UtcTimestamp};
-use arrow::array::{Array, Int64Array, RecordBatch};
+use accipiter_core::{Clock, DataComponents, UtcTimestamp};
+use arrow::array::{Int64Array, RecordBatch};
 use arrow::datatypes::{DataType, Field, Schema};
 
 use super::kept::MemoryReceipts;
+use super::limits::OpenLimits;
 use super::sessions::{TestSessions, publication};
 use super::statuses::MemoryStatuses;
 
@@ -152,85 +148,6 @@ impl Executor for TestExecutor {
                 self.wait_until_cancelled(execution)
             }
         }
-    }
-}
-
-/// Limits that admit everything, with generous execution limits.
-struct OpenLimits;
-
-/// One lane that is full, a budget, and two sources, one with its circuit breaker open.
-impl LimitsReading for OpenLimits {
-    fn status(&self) -> LimitsStatus {
-        let circuit = |source: &str, retry_after_seconds| CircuitStatus {
-            source: source.to_owned(),
-            retry_after_seconds,
-        };
-        LimitsStatus {
-            lanes: vec![LaneStatus {
-                lane: Lane::new("screen".to_owned()),
-                workers: 6,
-                busy: 6,
-                queued: 2,
-                queue_length: 60,
-                in_progress: 8,
-            }],
-            memory: MemoryBudget {
-                declared_bytes: 32_212_254_720,
-                budget_bytes: Some(51_539_607_552),
-            },
-            circuit_breakers: vec![circuit("gold", None), circuit("silver", Some(7))],
-        }
-    }
-}
-
-impl RequestLimits for OpenLimits {
-    fn admit_rate(&self, _user: &LimitedUser) -> Result<(), LimitRejection> {
-        Ok(())
-    }
-
-    fn admit_lists(&self, _user: &LimitedUser, _lists: usize) -> Result<(), LimitRejection> {
-        Ok(())
-    }
-
-    fn admit_concurrent(&self, _user: &LimitedUser) -> Result<ConcurrencySlot, LimitRejection> {
-        Ok(ConcurrencySlot::new(Box::new(|| {})))
-    }
-
-    fn admit_quota(&self, _user: &LimitedUser) -> Result<(), LimitRejection> {
-        Ok(())
-    }
-
-    fn standing(&self, _user: &LimitedUser) -> UserStanding {
-        UserStanding {
-            limits: UserLimits {
-                requests_per_minute: NonZeroU64::MAX,
-                concurrent_requests: NonZeroU64::MAX,
-                daily_quota_seconds: None,
-            },
-            consumption: Consumption {
-                requests_last_minute: 0,
-                concurrent_requests: 0,
-                quota_seconds_used: None,
-            },
-        }
-    }
-
-    fn execution_limits(&self, _user: &LimitedUser, _plan: PlanLimits) -> ExecutionLimits {
-        ExecutionLimits::new(
-            Duration::from_secs(60),
-            u64::MAX,
-            ByteSize::new(1 << 40),
-            ByteSize::new(1 << 30),
-            ByteSize::new(1 << 30),
-        )
-    }
-
-    fn ask_turn(
-        &self,
-        _user: &LimitedUser,
-        _sources: &BTreeSet<String>,
-    ) -> Result<AskedTurn, LimitRejection> {
-        Ok(AskedTurn::Now(ExecutionTurn::new(Box::new(|_answer| {}))))
     }
 }
 
@@ -508,6 +425,7 @@ pub struct Data {
     pub history: Arc<super::history::TestHistory>,
     pub discover: Arc<super::TestDiscover>,
     pub cache: Arc<super::cache::TestCache>,
+    pub limits: Arc<OpenLimits>,
 }
 
 /// The one dependency of readiness of the test door; a test can make it unavailable (API-9.2).
@@ -544,12 +462,13 @@ impl Data {
             history: Arc::new(super::history::TestHistory::default()),
             discover: Arc::new(super::TestDiscover::default()),
             cache: Arc::default(),
+            limits: Arc::default(),
         };
         let publication = PublicationState::Adopted(publication());
         let components = DataComponents {
             clock,
             discover: data.discover.components(),
-            limits: Arc::new(OpenLimits),
+            limits: data.limits.clone(),
             models: data.models.clone(),
             registry: data.registry.clone(),
             publication: Arc::new(CountedPublication(publication, reads.clone())),

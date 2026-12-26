@@ -14,7 +14,9 @@ use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_contracts::documents::error::ErrorDocument;
-use accipiter_core::{DiscoverChecked, DiscoverFunction, DiscoverPin, DiscoverReceived, QueryPath};
+use accipiter_core::{
+    DiscoverChecked, DiscoverFunction, DiscoverPin, DiscoverReceived, QueryPath, RequestKind,
+};
 use accipiter_ports::{
     ActiveModel, ActiveModelState, AuditEvent, CancelledBy, DiscoverEnd, LimitRejection,
     PublicationState, ReadAction, Scope, Status,
@@ -139,6 +141,69 @@ fn aud_2_1a_an_answer_has_one_end_record_with_its_purpose_function_and_model() {
     assert!(end.context.session_id.is_none());
     let stages: Vec<&String> = end.timings_ms.keys().collect();
     assert_eq!(stages, ["limit", "pin", "receive"]);
+    assert_eq!(harness.limits.released.load(Ordering::SeqCst), 1);
+}
+
+// Covers: behavior/limits/basic.md#15
+#[test]
+fn lim_4_3_an_answer_is_counted_until_its_place_is_given_back() {
+    let harness = Harness::new();
+    let released = || harness.limits.released.load(Ordering::SeqCst);
+    let place = harness.path.enter(RequestKind::Other).unwrap();
+    let received = received(&harness.path).answered_in(&place);
+    let answer = harness.runtime.block_on(harness.path.discover(
+        &received,
+        &identity(),
+        None,
+        valid(None),
+        async |_, ()| Ok(()),
+    ));
+    assert_eq!(answer, Ok(()));
+    assert_eq!(released(), 0, "its last byte was not written");
+    drop(place);
+    assert_eq!(released(), 1, "whoever still has the request");
+    drop(received);
+    assert_eq!(released(), 1);
+}
+
+#[test]
+fn lim_4_3_a_place_given_back_before_the_end_does_not_free_a_request_that_runs() {
+    let harness = Harness::new();
+    let released = || harness.limits.released.load(Ordering::SeqCst);
+    let place = harness.path.enter(RequestKind::Other).unwrap();
+    let received = received(&harness.path).answered_in(&place);
+    let answer = harness.runtime.block_on(harness.path.discover(
+        &received,
+        &identity(),
+        None,
+        valid(None),
+        async |_, ()| {
+            drop(place);
+            Ok(released())
+        },
+    ));
+    assert_eq!(answer, Ok(0));
+    assert_eq!(released(), 1);
+}
+
+#[test]
+fn lim_4_4_an_exhausted_quota_refuses_a_discover_function_and_keeps_no_slot() {
+    let harness = Harness::new();
+    *harness.limits.quota_refusal.lock().unwrap() = Some(LimitRejection::Quota {
+        retry_after_seconds: 7,
+    });
+    let place = harness.path.enter(RequestKind::Other).unwrap();
+    let received = received(&harness.path).answered_in(&place);
+    let answer = harness.runtime.block_on(harness.path.discover(
+        &received,
+        &identity(),
+        None,
+        valid(None),
+        async |_, ()| Ok(()),
+    ));
+    let refused = answer.unwrap_err();
+    assert_eq!(refused.code.as_str(), "ACC_LIM_QUOTA");
+    assert_eq!(refused.retry_after_seconds, Some(7));
     assert_eq!(harness.limits.released.load(Ordering::SeqCst), 1);
 }
 

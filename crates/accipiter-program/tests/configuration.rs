@@ -145,6 +145,34 @@ fn adm_2_10_split_files_without_repeated_keys_are_valid() {
     assert_eq!(result.status, 0);
 }
 
+// Covers: behavior/admin/configuration.md#17
+#[test]
+fn adm_2_12_a_door_of_a_later_version_is_not_yet_available_only_when_it_is_turned_on() {
+    let scratch = Scratch::new("later-doors");
+    let checked = |name: &str, text: &str| {
+        let path = scratch.write(name, text);
+        run(&[
+            "check",
+            "--config",
+            "valid.toml",
+            "--config",
+            path.to_str().unwrap(),
+        ])
+    };
+    for door in ["mcp", "sql"] {
+        let on = checked("on.toml", &format!("[doors.{door}]\nenabled = true\n"));
+        let line = format!("doors.{door}.enabled: not yet available (ADM-2.12)\n{INVALID}");
+        assert!(on.stdout.ends_with(&line), "{}", on.stdout);
+        assert_eq!(on.stdout.lines().count(), 2, "{}", on.stdout);
+        assert_eq!(on.status, 1);
+        for enabled in ["enabled = false\n", ""] {
+            let text = format!("[doors.{door}]\n{enabled}listen = \"0.0.0.0:8445\"\n");
+            let off = checked("off.toml", &text);
+            assert_eq!((off.stdout.as_str(), off.status), ("ok\n", 0));
+        }
+    }
+}
+
 #[test]
 fn adm_2_10_unreadable_path_cannot_be_read() {
     let result = run(&["check", "--config", "missing.toml", "--config", "."]);

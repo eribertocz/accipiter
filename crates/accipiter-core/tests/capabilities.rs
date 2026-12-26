@@ -19,7 +19,9 @@ use serde_json::json;
 
 fn run(harness: &Harness, lane: &str) -> Result<Capabilities, Box<ErrorDocument>> {
     let request_id = harness.path.first_stages().start().unwrap();
-    let function = DiscoverFunction::new("capabilities").without_model();
+    let function = DiscoverFunction::new("capabilities")
+        .without_model()
+        .without_quota();
     let received = harness
         .path
         .received_discover(request_id, Door::Api, function);
@@ -107,16 +109,26 @@ fn lim_11_1_without_a_quota_the_capabilities_state_it_as_null() {
     assert_eq!(document["usage"], usage);
 }
 
+// Covers: behavior/limits/basic.md#16
 #[test]
-fn lim_3_1_an_exhausted_quota_refuses_the_capabilities_too_and_frees_its_slot() {
+fn lim_4_4_the_capabilities_answer_with_the_quota_spent_and_free_their_slot() {
     let harness = Harness::new();
     *harness.limits.quota_refusal.lock().unwrap() = Some(LimitRejection::Quota {
         retry_after_seconds: 7,
     });
-    let refused = run(&harness, "screen").unwrap_err();
-    assert_eq!(refused.code.as_str(), "ACC_LIM_QUOTA");
-    assert_eq!(refused.retry_after_seconds, Some(7));
+    let answered = serde_json::to_value(run(&harness, "external").unwrap()).unwrap();
+    assert_eq!(answered["usage"]["quota_seconds_used"], 900);
     assert_eq!(harness.limits.released.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn lim_4_4_the_other_limits_still_refuse_the_capabilities() {
+    let harness = Harness::new();
+    *harness.limits.refusal.lock().unwrap() = Some(LimitRejection::Rate {
+        retry_after_seconds: 7,
+    });
+    let refused = run(&harness, "screen").unwrap_err();
+    assert_eq!(refused.code.as_str(), "ACC_LIM_RATE");
 }
 
 #[test]

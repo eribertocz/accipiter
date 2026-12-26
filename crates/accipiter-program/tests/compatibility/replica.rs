@@ -59,6 +59,8 @@ pub struct Shared<'a> {
     /// The encryption key of the shared tier: that of the run, so no run finds the results of
     /// another (CCH-3.2).
     pub cache_key: &'a str,
+    /// What follows the common configuration, for a replica that knows keys the other refuses.
+    pub more: &'a str,
 }
 
 /// The configuration of a replica that listens on `address` with its local place at
@@ -153,7 +155,7 @@ impl Replica {
     ) -> Self {
         let address = free_address();
         let local_temp = private_directory(&directory, "local_temp");
-        let text = configuration(shared, address, &local_temp);
+        let text = configuration(shared, address, &local_temp) + shared.more;
         fs::write(directory.join("accipiter.toml"), text).unwrap();
         let (store, seals) = (
             super::stores::store_credentials(),
@@ -234,6 +236,12 @@ impl Replica {
             std::thread::sleep(READY_PAUSE);
         }
         panic!("the {} replica does not stop: {}", self.name, self.log());
+    }
+
+    /// The identifier of its main process.
+    #[cfg(unix)]
+    pub fn process(&self) -> u32 {
+        self.child.id()
     }
 
     /// What the replica wrote on its standard output and error.

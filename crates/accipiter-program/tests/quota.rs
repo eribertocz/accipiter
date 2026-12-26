@@ -174,6 +174,7 @@ fn lim_4_4a_the_time_of_a_process_is_counted_stated_and_written_without_an_ident
 }
 
 // Covers: behavior/limits/basic.md#5
+// Covers: behavior/limits/basic.md#16
 #[test]
 fn lim_4_4_what_another_replica_counted_exhausts_the_quota_of_its_user_alone() {
     let Some((replica, sharing)) = replica("quota-exhausted", 60) else {
@@ -186,20 +187,22 @@ fn lim_4_4_what_another_replica_counted_exhausts_the_quota_of_its_user_alone() {
     let user = digest("dev", &subject(&replica, "reader-north"));
     write_other(&work, &json!({"screen": {user: 60_000}}).to_string());
     block_on(sharing.advance());
-    for refused in [ask(&replica, north), capabilities(&replica, north)] {
-        assert_eq!(refused.status, 429, "{}", refused.text());
-        let error = refused.json();
-        assert_eq!(error["code"], "ACC_LIM_QUOTA");
-        let seconds = error["retry_after_seconds"].as_u64().unwrap();
-        assert!((1..=86_400).contains(&seconds), "{seconds}");
-        let header = refused.header("retry-after").map(str::to_owned);
-        assert_eq!(header, Some(seconds.to_string()));
-    }
+    let refused = ask(&replica, north);
+    assert_eq!(refused.status, 429, "{}", refused.text());
+    let error = refused.json();
+    assert_eq!(error["code"], "ACC_LIM_QUOTA");
+    let seconds = error["retry_after_seconds"].as_u64().unwrap();
+    assert!((1..=86_400).contains(&seconds), "{seconds}");
+    let header = refused.header("retry-after").map(str::to_owned);
+    assert_eq!(header, Some(seconds.to_string()));
+    let stated = capabilities(&replica, north);
+    assert_eq!(stated.status, 200, "{}", stated.text());
+    assert_eq!(stated.json()["usage"]["quota_seconds_used"], 60);
     assert_eq!(ask(&replica, south).status, 200);
 }
 
 /// The answer of `served` to the capabilities asked by `subject`, with a development token.
-fn capabilities_of(served: &Served, subject: &str) -> (String, Value) {
+fn capabilities_of(served: &Served, subject: &str) -> Value {
     let body = json!({ "subject": subject }).to_string();
     let answer = served.exchange(&format!(
         "POST /dev/token HTTP/1.1\r\nHost: a\r\nContent-Type: application/json\r\n\
@@ -214,7 +217,7 @@ fn capabilities_of(served: &Served, subject: &str) -> (String, Value) {
         "GET /v1/capabilities HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer {token}\r\n\
          Connection: close\r\n\r\n"
     ));
-    (answer.clone(), body_of(&answer))
+    body_of(&answer)
 }
 
 fn body_of(answer: &str) -> Value {
@@ -232,10 +235,9 @@ fn lim_4_4a_a_replica_knows_the_consumption_of_today_before_it_is_ready() {
     let work = installation.root().join("work");
     write_other(&work, &used.to_string());
     let served = Served::start(&installation);
-    let (refused, error) = capabilities_of(&served, "alice");
-    assert!(refused.starts_with("HTTP/1.1 429"), "{refused}");
-    assert_eq!(error["code"], "ACC_LIM_QUOTA");
-    let (_, stated) = capabilities_of(&served, "bob");
+    let stated = capabilities_of(&served, "alice");
+    assert_eq!(stated["usage"]["quota_seconds_used"], 60);
+    let stated = capabilities_of(&served, "bob");
     assert_eq!(stated["usage"]["quota_seconds_used"], 1);
     assert_eq!(stated["limits"]["daily_quota_seconds"], 60);
     let ended = served.stop();
@@ -250,7 +252,7 @@ fn lim_4_4a_a_malformed_object_is_told_in_the_technical_log_and_stops_nothing() 
     installation.change("[storage]\n", quota);
     write_other(&installation.root().join("work"), "{\"screen\":");
     let served = Served::start(&installation);
-    let (_, stated) = capabilities_of(&served, "alice");
+    let stated = capabilities_of(&served, "alice");
     assert_eq!(stated["usage"]["quota_seconds_used"], 0);
     let ended = served.stop();
     assert_eq!(ended.status, Some(0));

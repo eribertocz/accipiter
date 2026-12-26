@@ -33,7 +33,7 @@ impl QueryPath {
         // Held until the record is written: the request is in progress until then (LIM-4.3).
         let mut slot = None;
         let ended = async {
-            slot = Some(self.limit(&received.received, identity)?);
+            slot = Some(self.limit(&received.received, identity, true)?);
             let request = self.read_request(&received.received, check)?;
             let stage = self.time(&received.received, Stage::Pin);
             let components = &self.components;
