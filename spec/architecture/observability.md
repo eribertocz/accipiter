@@ -35,7 +35,7 @@ What Accipiter emits for monitoring, and what it must never emit.
 | `accipiter_queue_length` | gauge | `lane` |
 | `accipiter_queue_wait_seconds` | histogram | `lane` |
 | `accipiter_workers_alive` | gauge | `lane` |
-| `accipiter_workers_replaced_total` | counter | `lane`, `reason` |
+| `accipiter_workers_replaced_total` | counter | `lane`, `reason` (`lost`, `unresponsive`, `unhealthy`, `recycled` or `publication`) |
 | `accipiter_circuit_breaker_open` | gauge | `source` (the logical data source name) |
 | `accipiter_sealing_delay_seconds` | gauge | none |
 | `accipiter_publication_age_seconds` | gauge | none |
