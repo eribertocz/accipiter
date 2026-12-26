@@ -146,3 +146,4 @@ new decision supersedes it.
 | 0128 | [How the lanes of 0.9.0 are configured, shared and shown](0128-lanes-0-9-0.md) | Specification author, 2026-12-24 | LIM-2 to LIM-11, TST-2.10a |
 | 0129 | [0.9.0 reads the manifest contract of Mergus v0.9.1](0129-mergus-0-9-1-manifest.md) | Maintainer, 2026-12-25 | ADM-2.8, TST-3.5, RDM-5 |
 | 0130 | [Access by group, a joint change of model and data, and unpublished data](0130-groups-joint-change-and-drafts.md) | Maintainer, 2026-12-25 | RDM-2, RDM-5, RDM-7 |
+| 0131 | [The permissions document of Menura 1.9.0](0131-permissions-document.md) | Maintainer, 2026-12-26 | RDM-5, RDM-7 |
