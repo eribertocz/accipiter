@@ -30,6 +30,8 @@ JOB_IF = re.compile(r"^    if:(?P<value>.*)$")
 DEEPER = re.compile(r"^ {5,}\S")
 KEY = re.compile(r"^(?P<indent> *)(?P<key>[A-Za-z0-9_-]+):\s*(?P<value>.*)$")
 ITEM = re.compile(r"^ *- +(?P<value>.+)$")
+# A job-level condition that holds only after a failure: `failure()`, or a result compared with it.
+AFTER_FAILURE = re.compile(r"(?<!!)\bfailure\(\)|== *'failure'")
 
 
 def scalar_list(value):
@@ -118,6 +120,17 @@ def check_names(block):
     else:
         found = re.findall(rf"^          - {variable.group(1)}: (.+)$", text, re.MULTILINE)
     return [name.replace(variable.group(0), value) for value in found]
+
+
+def check_names_by_condition(directory):
+    """Return the check names of the jobs of every workflow: those that run only after a failure,
+    and all the others."""
+    after_failure, others = set(), set()
+    for path in sorted(directory.glob("*.yml")):
+        for block in job_texts(path).values():
+            found = after_failure if AFTER_FAILURE.search(condition(block)) else others
+            found.update(check_names(block))
+    return after_failure, others
 
 
 def released_jobs(failing=()):
@@ -245,6 +258,26 @@ class RehearsalTests(unittest.TestCase):
         found = [name for block in job_texts(CI).values() if "inputs.part" in condition(block)
                  for name in check_names(block)]
         self.assertEqual(sorted(found), sorted(check_release_tag.RELEASE_ONLY_JOBS))
+
+    def cin_4_3_failure_only_jobs_are_those_of_the_workflows(self):
+        """The list holds every job that a workflow runs only after a failure, and no other; no
+        other job shares its name, or it could be skipped unseen."""
+        after_failure, others = check_names_by_condition(WORKFLOW.parent)
+        self.assertEqual(sorted(after_failure), sorted(check_release_tag.FAILURE_ONLY_JOBS))
+        self.assertEqual(after_failure & others, set())
+
+    def cin_4_3_new_failure_only_job_is_found(self):
+        """An invented workflow: each form of the condition is seen, and no other condition."""
+        conditions = {"a": "failure()", "b": "always() && needs.x.result == 'failure'",
+                      "c": "${{ failure() }}", "d": "always()", "e": "!failure()"}
+        text = "jobs:\n" + "".join(
+            f"  {name}:\n    name: {name}\n    if: {value}\n    runs-on: ubuntu-24.04\n"
+            for name, value in conditions.items()
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            pathlib.Path(directory, "new.yml").write_text(text, encoding="utf-8")
+            found = check_names_by_condition(pathlib.Path(directory))
+        self.assertEqual(found, ({"a", "b", "c"}, {"d", "e"}))
 
     def cin_4_9_rehearsal_checks_the_tag_as_the_release_does(self):
         """Only outside pull requests, with the permissions of the release; only it waits."""
