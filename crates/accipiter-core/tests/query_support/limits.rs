@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use accipiter_ports::{
     AskedTurn, ByteSize, ConcurrencySlot, Consumption, ExecutionLimits, ExecutionTurn,
-    LimitRejection, LimitedUser, PlanLimits, PortFuture, QueuedTurn, RequestLimits, SourceAnswer,
-    UserLimits, UserStanding,
+    LimitRejection, LimitedUser, LimitsReading, LimitsStatus, PlanLimits, PortFuture, QueuedTurn,
+    RequestLimits, SourceAnswer, UserLimits, UserStanding,
 };
 
 use super::Pace;
@@ -30,6 +30,8 @@ pub struct TestLimits {
     pub max_result_bytes: Mutex<Option<u64>>,
     /// The maximum of rows of the lane, in place of 100.
     pub max_rows: Mutex<Option<u64>>,
+    /// The state an operator reads.
+    pub status: Mutex<LimitsStatus>,
     pub pace: Pace,
     pub turns: Arc<TestTurns>,
 }
@@ -133,6 +135,12 @@ impl Drop for TestQueued {
     fn drop(&mut self) {
         let mut waiting = self.turns.waiting.lock().unwrap();
         waiting.retain(|wait| !Arc::ptr_eq(wait, &self.wait));
+    }
+}
+
+impl LimitsReading for TestLimits {
+    fn status(&self) -> LimitsStatus {
+        self.status.lock().unwrap().clone()
     }
 }
 

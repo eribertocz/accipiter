@@ -27,6 +27,7 @@ const V0_6: Version = Version::new(0, 6, 0);
 const V0_7: Version = Version::new(0, 7, 0);
 const V0_8: Version = Version::new(0, 8, 0);
 const V0_11: Version = Version::new(0, 11, 0);
+const V0_9: Version = Version::new(0, 9, 0);
 const V0_12: Version = Version::new(0, 12, 0);
 
 /// Every route of the API, with its operation, its scopes and the first version that offers it.
@@ -177,7 +178,7 @@ pub const ROUTES: &[Route] = &[
     ),
     route(Post, "/v1/pages", "createPages", &[QUERY], V0_11),
     route(Get, "/v1/pages/{id}/{n}", "getPage", &[QUERY], V0_11),
-    route(Get, "/v1/admin/status", "adminStatus", &[OPERATE], V0_12),
+    route(Get, "/v1/admin/status", "adminStatus", &[OPERATE], V0_9),
     route(
         Get,
         "/v1/admin/requests",

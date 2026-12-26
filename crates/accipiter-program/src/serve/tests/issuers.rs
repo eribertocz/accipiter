@@ -121,7 +121,7 @@ fn idn_4_6_an_issuer_that_does_not_answer_holds_neither_other_tokens_nor_healthz
     );
     let admitted = get_on_thread(address, "/v1/admin/status", Some(development));
     let admitted = awaited(&admitted, "the answer to the development token");
-    assert!(admitted.starts_with("HTTP/1.1 501"), "{admitted}");
+    assert!(admitted.starts_with("HTTP/1.1 200"), "{admitted}");
     for waiting in &held {
         assert_eq!(
             waiting.try_recv(),
@@ -224,7 +224,7 @@ fn idn_4_6_a_thousand_requests_waiting_for_a_silent_issuer_hold_neither_other_to
     );
     let admitted = get_on_thread(address, "/v1/admin/status", Some(development));
     let admitted = awaited(&admitted, "the answer to the development token");
-    assert!(admitted.starts_with("HTTP/1.1 501"), "{admitted}");
+    assert!(admitted.starts_with("HTTP/1.1 200"), "{admitted}");
     assert_eq!(
         statuses.try_recv(),
         Err(mpsc::TryRecvError::Empty),

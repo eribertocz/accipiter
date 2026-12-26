@@ -222,9 +222,23 @@ fn lim_2_4_and_2_4a_a_lane_declares_over_the_general_limits() {
     );
 }
 
+#[test]
+fn lim_2_1_there_are_six_lanes_with_the_emergency_one() {
+    let issuers =
+        issuer("partners", "external", "external", "") + &issuer("tools", "internal", "agents", "");
+    let settings = valid(&issuers, "");
+    let working: Vec<&str> = settings
+        .lanes
+        .iter()
+        .map(|(lane, _)| lane.as_str())
+        .collect();
+    assert_eq!(working, ["screen", "external", "agents"]);
+    assert_eq!(LATER_LANES, ["background", "warm"]);
+}
+
 // Covers: behavior/limits/lanes-and-fairness.md#23
 #[test]
-fn lim_2_1_and_2_4b_the_lanes_of_later_versions_are_not_yet_available() {
+fn lim_2_4b_the_lanes_of_later_versions_are_not_yet_available() {
     let text = "[limits.lanes.warm]\nworkers = 1\n[limits.lanes.background]\nworkers = 1\n";
     let later = |lane: &str| (format!("limits.lanes.{lane}"), Problem::NotYetAvailable);
     assert_eq!(read("", text).1, [later("background"), later("warm")]);

@@ -16,7 +16,7 @@ use accipiter_contracts::documents::error::{Diagnostic, ErrorDocument};
 use accipiter_contracts::{NonEmptyText, RequestId};
 use accipiter_ports::{
     AdminAction, Administrator, AuditEvent, Identity, ModelEntry, ModelRegistryError, ModelVersion,
-    RecordedIdentity, Registration, Scope, ScopeInsufficient, Status,
+    RecordPosition, RecordedIdentity, Registration, Scope, ScopeInsufficient, Status,
 };
 use serde_json::Map;
 
@@ -154,7 +154,8 @@ impl QueryPath {
         outcome.map_err(|error| Box::new(registry_document(&error, received.request_id)))
     }
 
-    /// Records that `action` of `received` starts, before it is applied (ADM-1.2).
+    /// Records that `action` of `received` starts, before it is applied (ADM-1.2), and answers where
+    /// the record is in the chain of this replica.
     ///
     /// # Errors
     ///
@@ -164,10 +165,11 @@ impl QueryPath {
         &self,
         received: &AdminReceived,
         action: &AdminAction,
-    ) -> Result<(), Box<ErrorDocument>> {
+    ) -> Result<RecordPosition, Box<ErrorDocument>> {
         let start = AuditEvent::AdminStart(action.clone());
-        let Err(error) = self.components.audit.record(&start).await else {
-            return Ok(());
+        let error = match self.components.audit.record(&start).await {
+            Ok(position) => return Ok(position),
+            Err(error) => error,
         };
         let status = error_status(error.code());
         self.end_action(action.clone(), status).await;

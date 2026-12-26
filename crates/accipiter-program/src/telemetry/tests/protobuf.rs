@@ -70,6 +70,26 @@ pub fn messages(bytes: &[u8], number: u64) -> Vec<Vec<u8>> {
         .collect()
 }
 
+/// The boundaries of the buckets (7) of each data point of the histograms of the
+/// `ExportMetricsServiceRequest` `request`, as [`exported_metrics`] walks it.
+pub fn exported_boundaries(request: &[u8]) -> Vec<Vec<f64>> {
+    let nested = |outer: Vec<Vec<u8>>, number| -> Vec<Vec<u8>> {
+        let inner = outer.iter().flat_map(|message| messages(message, number));
+        inner.collect()
+    };
+    let histograms = [2, 2, 9, 1].into_iter().fold(messages(request, 1), nested);
+    let boundaries = |point: &Vec<u8>| {
+        let packed = messages(point, 7).concat();
+        let (doubles, rest) = packed.as_chunks::<8>();
+        assert!(rest.is_empty(), "a boundary has 8 bytes");
+        doubles
+            .iter()
+            .map(|eight| f64::from_le_bytes(*eight))
+            .collect()
+    };
+    histograms.iter().map(boundaries).collect()
+}
+
 /// One metric of an export: its name, its type and the label keys of its data points.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ExportedMetric {

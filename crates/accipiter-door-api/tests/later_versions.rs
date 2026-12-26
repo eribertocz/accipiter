@@ -2,7 +2,8 @@
 //! (API-2.11, RDM-4.1, RDM-4.3, RDM-4.4). The functions the door serves (query, request status,
 //! receipt, description, the session routes and the session summary, the administration of the
 //! model registry and of the result cache, the reads of the audit log, the verification of a
-//! receipt, its detailed levels and the comparison, and the discover functions) answer whatever
+//! receipt, its detailed levels and the comparison, the discover functions, and the status of the
+//! replica) answer whatever
 //! the version of the workspace says.
 
 #![cfg(test)]
@@ -17,7 +18,7 @@ use axum::http::StatusCode;
 use common::*;
 
 /// The operations the door serves.
-const SERVED: [&str; 36] = [
+const SERVED: [&str; 37] = [
     "searchValues",
     "query",
     "openSession",
@@ -37,6 +38,7 @@ const SERVED: [&str; 36] = [
     "adminActivateModel",
     "adminCache",
     "adminPurgeCache",
+    "adminStatus",
     "searchAudit",
     "myQueries",
     "verifyAudit",
@@ -60,16 +62,16 @@ const SERVED: [&str; 36] = [
 fn api_2_11_scopes_are_checked_first_then_501_names_the_operation() {
     let door = Harness::start(Mode::Direct);
     let none = bearer(NO_SCOPE_TOKEN);
-    let refused = door.get("/v1/admin/status", &[("authorization", &none)]);
+    let refused = door.get("/v1/admin/requests", &[("authorization", &none)]);
     assert_eq!(refused.status, StatusCode::FORBIDDEN);
     assert_eq!(refused.code(), "ACC_IDN_SCOPE_INSUFFICIENT");
     let all = bearer(ALL_TOKEN);
-    let reply = door.get("/v1/admin/status", &[("authorization", &all)]);
+    let reply = door.get("/v1/admin/requests", &[("authorization", &all)]);
     assert_eq!(reply.status, StatusCode::NOT_IMPLEMENTED);
     let problem = reply.problem();
     assert_eq!(problem["code"], "ACC_NOT_YET_AVAILABLE");
     assert_eq!(problem["class"], "not_implemented");
-    assert_eq!(problem["operation"], "adminStatus");
+    assert_eq!(problem["operation"], "adminRequests");
     assert_eq!(problem["available_in"], "0.12.0");
 }
 
@@ -114,7 +116,7 @@ fn rdm_4_1_no_function_of_the_running_version_answers_that_it_is_not_available_y
     }
 }
 
-/// The version of RDM-2 that brings each function after 0.8.0.
+/// The version of RDM-2 that brings each function after 0.9.0.
 const LATER: [(&str, &[&str]); 2] = [
     (
         "0.11.0",
@@ -137,7 +139,6 @@ const LATER: [(&str, &[&str]); 2] = [
     (
         "0.12.0",
         &[
-            "adminStatus",
             "adminRequests",
             "adminCancelRequest",
             "adminAlarms",
@@ -169,7 +170,7 @@ fn rdm_4_1_each_later_function_names_the_version_of_the_roadmap_that_brings_it()
         .collect();
     let stated: BTreeMap<&str, String> = ROUTES
         .iter()
-        .filter(|route| route.since() > Version::new(0, 8, 0))
+        .filter(|route| route.since() > Version::new(0, 9, 0))
         .map(|route| (route.operation(), route.since().to_string()))
         .collect();
     assert_eq!(stated, expected);

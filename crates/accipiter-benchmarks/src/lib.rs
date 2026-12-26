@@ -8,6 +8,7 @@
 //! - [`catalog`]: the time of the first page of the catalog, made for the request or in memory.
 //! - [`results`]: what the result cache adds to a request: a hit, and a miss with its gathering.
 //! - [`search`]: the time of a search over the catalog of the model.
+//! - [`load`]: the load test of the release binary (TST-2.10a), which passes or fails.
 //!
 //! ```
 //! use accipiter_benchmarks::documents;
@@ -23,6 +24,7 @@
 pub mod catalog;
 pub mod compilation;
 pub mod documents;
+pub mod load;
 pub mod results;
 pub mod search;
 pub mod shape;

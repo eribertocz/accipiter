@@ -15,7 +15,7 @@ use serde_json::{Map, Value};
 use super::{DiscoverChecked, DiscoverReceived, QueryPath, failures, records};
 
 /// The version of Accipiter, that of the workspace.
-const ACCIPITER_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub(super) const ACCIPITER_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 impl QueryPath {
     /// The capabilities of `identity`, which may call `functions`, for `received`, whose ticket

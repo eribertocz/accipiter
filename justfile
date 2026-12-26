@@ -237,6 +237,28 @@ object-storage: ducklake upstream
     packages="-p accipiter-storage -p accipiter-program -p accipiter-worker"
     {{run}} object-storage "cargo build --locked $packages" "cargo test --locked $packages --test object_storage --test audit_object_storage --test mergus_object_storage --test model_registry_object_storage --test closed_sessions_object_storage --test compatibility_object_storage -- --ignored" "cargo test --locked $packages --bin accipiter consistency_tests -- --ignored"
 
+# The load test (TST-2.10a): the release programs answer generated users and requests, first in the
+# lane `screen` alone and then with the lane `agents` full. It fails on what the rules forbid, never
+# on a time, and leaves its report in `target/load/report.json`. The programs are built by
+# themselves, as a release builds them, before the crate that writes the generated data.
+load: ducklake upstream
+    #!/usr/bin/env bash
+    set -uo pipefail
+    rm -rf target/load
+    example="$(ls -t "$PWD"/target/upstream/mergus/*/schemas/mergus_manifest/v1/valid/with_pii.json | head -n 1)"
+    {{run}} load "cargo build --release --locked -p accipiter-program -p accipiter-worker" "cargo run --release --locked -p accipiter-benchmarks -- load $PWD/target/release/accipiter $example target/load"
+    status=$?
+    if [ "$status" = 0 ]; then
+        python3 -m json.tool target/load/report.json
+    fi
+    exit "$status"
+
+# The injected failures (TST-2.11): one part of a loaded replica stops at a time, and it reacts as
+# the rule of that part states. Each failure takes from seconds to a minute, so CI runs them every
+# night (CIN-1.2, CIN-2.3) and not with `test`.
+chaos: ducklake upstream
+    @{{run}} chaos "cargo build --locked --all-targets" "cargo test --locked --test chaos -- --ignored --test-threads=1"
+
 # The traceability table of the version in progress, in `target/traceability.md`, never
 # committed (TST-1.4, CFS-6.3).
 traceability:

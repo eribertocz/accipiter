@@ -4,7 +4,7 @@ use accipiter_contracts::telemetry::METRIC_TARGET;
 
 use super::super::endpoint::METRICS_PATH;
 use super::super::metrics::{METRIC_TABLE, MetricType};
-use super::protobuf::{ExportedMetric, exported_metrics};
+use super::protobuf::{ExportedMetric, exported_boundaries, exported_metrics};
 use super::receiver::{Behavior, Receiver};
 use super::{EXCHANGE_TIME, emit_a_request, started};
 
@@ -122,6 +122,20 @@ fn ops_5_4_the_emitted_metrics_are_those_of_the_table() {
         }
     }
     assert_eq!(exported, expected);
+    telemetry.shutdown();
+}
+
+#[test]
+fn ops_5_4_every_histogram_has_the_boundaries_in_seconds() {
+    let receiver = Receiver::start(Behavior::Answering);
+    let (telemetry, _) = started(Some(&receiver.endpoint), EXCHANGE_TIME);
+    tracing::dispatcher::with_default(telemetry.dispatch(), observe_every_metric);
+    telemetry.flush();
+    let boundaries = exported_boundaries(&receiver.on(METRICS_PATH)[0].body);
+    let expected = vec![
+        0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0,
+    ];
+    assert_eq!(boundaries, [expected.clone(), expected]);
     telemetry.shutdown();
 }
 
