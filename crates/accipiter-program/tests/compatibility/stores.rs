@@ -57,9 +57,19 @@ pub fn endpoint() -> String {
 
 /// The client of `bucket`, with the credentials of the secret `storage` of `secrets`.
 pub fn bucket(secrets: &Path, bucket: &str) -> S3Bucket {
+    client(secrets, "storage", bucket)
+}
+
+/// The client of the seals bucket `bucket`, with the credentials of the secret `storage_seals`.
+#[cfg(unix)]
+pub fn seals_bucket(secrets: &Path, bucket: &str) -> S3Bucket {
+    client(secrets, "storage_seals", bucket)
+}
+
+fn client(secrets: &Path, secret: &str, bucket: &str) -> S3Bucket {
     let secrets = SecretReader::open(secrets).unwrap();
     let credentials = secrets
-        .s3_credentials(&SecretReference::named("storage").unwrap())
+        .s3_credentials(&SecretReference::named(secret).unwrap())
         .unwrap();
     let endpoint = endpoint();
     let address = BucketAddress {
