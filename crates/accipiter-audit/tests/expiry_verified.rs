@@ -372,6 +372,43 @@ fn aud_9_9a_a_summary_that_is_not_valid_keeps_the_day_with_or_without_records() 
 }
 
 #[test]
+fn aud_9_3a_nothing_is_deleted_when_the_key_of_the_summary_cannot_be_read_back() {
+    let places = Places::new();
+    chain_of_three_days(&places, CHAIN);
+    let replica = block_on(places.replica(7));
+    // Another key of the place, so that its seals verify, and an object that is not a key where
+    // the one that signs the summaries belongs: its publication changes nothing.
+    let rotated = SealKey::from_pkcs8(&pkcs8(3)).unwrap();
+    let digits = rotated.kid().trim_start_matches("sha256:").to_owned();
+    let place = ObjectKey::new(&format!("seal-keys/{digits}.json")).unwrap();
+    places
+        .seals
+        .objects
+        .lock()
+        .unwrap()
+        .insert(place, b"{}".to_vec());
+    let seals = ExpirySeals {
+        place: places.seals_store(),
+        key: rotated,
+    };
+    let (expiry, alarms) = expiry_over(
+        &places,
+        places.durable_store(),
+        seals,
+        Arc::clone(&replica.log) as _,
+        replica.chain_id(),
+    );
+    let before = places.durable.objects.lock().unwrap().clone();
+    assert!(block_on(expiry.check()).is_err());
+    // Only the claim of the day is written (AUD-9.8): every object is there, as it was.
+    let mut after = places.durable.objects.lock().unwrap().clone();
+    after.retain(|key, _| !key.as_str().starts_with("audit-expiry/"));
+    assert!(after == before, "an object was written, changed or deleted");
+    assert_whole(&places, CHAIN);
+    assert!(!alarms.reported().contains(&"audit_integrity_broken"));
+}
+
+#[test]
 fn aud_7_2_aud_9_3a_test_case_24_the_summaries_of_both_keys_are_valid() {
     let places = Places::new();
     chain_of_three_days(&places, CHAIN);

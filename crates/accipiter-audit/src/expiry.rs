@@ -68,13 +68,22 @@ impl<S: ObjectStore> ExpirySeals<S> {
     /// The public seal keys of the place. The key of this replica is written there first when it
     /// is missing, because its start could not write it (AUD-8.3b): a summary signed with a key
     /// that is not there would not be valid.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Unavailable`] when the place fails, or when the key cannot be read back from
+    /// it: nothing may be deleted under a summary that nobody can verify (AUD-9.3a).
     async fn trusted(&self) -> Result<SealKeySet, StoreError> {
         let keys = SealKeySet::from_place(&self.place).await?;
         if keys.contains(self.key.kid()) {
             return Ok(keys);
         }
         publish_seal_key(&self.place, &self.key).await?;
-        SealKeySet::from_place(&self.place).await
+        let keys = SealKeySet::from_place(&self.place).await?;
+        if !keys.contains(self.key.kid()) {
+            return Err(StoreError::Unavailable);
+        }
+        Ok(keys)
     }
 }
 
