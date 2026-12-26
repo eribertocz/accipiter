@@ -7,7 +7,9 @@ The release fails, and nothing is published, unless:
 - the tagged commit is on `main` (continuous-integration.md case 4);
 - every check run on that commit concluded `success`, except the check runs of the release
   workflow run itself, which are still running. A job that `ci.yml` runs only in the release
-  (`RELEASE_ONLY_JOBS`) may also be skipped: a push to `main` skips it by design;
+  (`RELEASE_ONLY_JOBS`) may also be skipped: a push to `main` skips it by design. So may a job
+  that a workflow runs only after a failure (`FAILURE_ONLY_JOBS`): a green run skips it, and the
+  check run that failed stops the release by itself;
 - the tag equals `v` plus the workspace version of `Cargo.toml` (case 5);
 - `check_rule_coverage.py --release` passes (CFS-4.5).
 
@@ -33,6 +35,10 @@ PER_PAGE = 100
 # The jobs that `ci.yml` runs only in the release, by the name of their check run: their `if:`
 # depends on `inputs.part`, so a push to `main` ends them as skipped.
 RELEASE_ONLY_JOBS = ("compatibility-results",)
+# The jobs that a workflow runs only after a failure, by the name of their check run: `load.yml` and
+# `chaos.yml` report what they found, so a green run ends them as skipped.
+FAILURE_ONLY_JOBS = ("report",)
+SKIPPED_BY_DESIGN = RELEASE_ONLY_JOBS + FAILURE_ONLY_JOBS
 WAIT_OPTION = "--wait"
 WAIT_SECONDS = 120 * 60
 POLL_SECONDS = 60
@@ -68,10 +74,10 @@ def conclusion_of(run):
 
 
 def passed(run):
-    """Return whether a check run is green, or skipped by design on a push to `main`."""
+    """Return whether a check run is green, or skipped by design."""
     conclusion = conclusion_of(run)
     return conclusion == "success" or (
-        conclusion == "skipped" and run.get("name") in RELEASE_ONLY_JOBS
+        conclusion == "skipped" and run.get("name") in SKIPPED_BY_DESIGN
     )
 
 

@@ -99,6 +99,33 @@ class ReleaseTagTests(unittest.TestCase):
                 [f"CIN-4.3: check run '{name}' on {COMMIT} is {conclusion}"],
             )
 
+    def cin_4_3_green_load_and_chaos_with_skipped_reports_pass(self):
+        """Their `report` runs only after a failure, so a green run leaves it skipped."""
+        runs = [check_run("load", "success", 2), check_run("report", "skipped", 2),
+                check_run("chaos", "success", 3), check_run("report", "skipped", 3)]
+        self.assertEqual(problems(check_runs=runs), [])
+
+    def cin_4_3_red_load_or_chaos_fails_whatever_its_report_did(self):
+        """The report of a failure never hides it."""
+        for name in ("load", "chaos"):
+            for conclusion in ("failure", "cancelled", "timed_out", "skipped"):
+                for report in ("success", "skipped"):
+                    with self.subTest(name=name, conclusion=conclusion, report=report):
+                        runs = [check_run(name, conclusion), check_run("report", report)]
+                        self.assertEqual(
+                            problems(check_runs=runs),
+                            [f"CIN-4.3: check run '{name}' on {COMMIT} is {conclusion}"],
+                        )
+
+    def cin_4_3_red_failure_only_job_fails(self):
+        """A job that runs only after a failure may be skipped or green, nothing else."""
+        for name in check_release_tag.FAILURE_ONLY_JOBS:
+            for conclusion in ("failure", "cancelled"):
+                self.assertEqual(
+                    problems(check_runs=[check_run(name, conclusion)]),
+                    [f"CIN-4.3: check run '{name}' on {COMMIT} is {conclusion}"],
+                )
+
     def cin_4_3_own_release_runs_are_not_counted(self):
         """The running jobs of the release workflow itself do not block it."""
         runs = [check_run("format", "success"), check_run("verify", None, OWN_SUITE, "in_progress")]
@@ -228,6 +255,27 @@ class RehearsalWaitTests(unittest.TestCase):
         commit = FakeCommit(([check_run("lint", "failure"), self.RUNNING], ["ci"]))
         self.assertIn(f"CIN-4.3: check run 'lint' on {COMMIT} is failure", commit.wait())
         self.assertEqual(commit.sleeps, 0)
+
+    def cin_4_9_rehearsal_waits_for_load_and_chaos_beside_a_skipped_report(self):
+        """The skipped `report` of one does not end the wait for the other."""
+        for ended, running in (("load", "chaos"), ("chaos", "load")):
+            with self.subTest(running=running):
+                first = [check_run(ended, "success", 2), check_run("report", "skipped", 2)]
+                commit = FakeCommit(
+                    ([*first, check_run(running, None, 3, "in_progress")], [running]),
+                    ([*first, check_run(running, "success", 3)], [running]),
+                    ([*first, check_run(running, "success", 3),
+                      check_run("report", "skipped", 3)], []),
+                )
+                self.assertEqual((commit.wait(), commit.sleeps), ([], 2))
+
+    def cin_4_9_rehearsal_stops_at_once_when_load_or_chaos_failed(self):
+        """A skipped `report` beside it changes nothing."""
+        for name in ("load", "chaos"):
+            commit = FakeCommit(([check_run(name, "failure"), check_run("report", "skipped"),
+                                  self.RUNNING], ["ci"]))
+            self.assertIn(f"CIN-4.3: check run '{name}' on {COMMIT} is failure", commit.wait())
+            self.assertEqual(commit.sleeps, 0)
 
     def cin_4_9_rehearsal_stops_waiting_at_its_limit(self):
         """After 120 minutes, what has not finished fails."""
