@@ -1,5 +1,5 @@
-//! Where the API door listens: `doors.api.listen`, or `doors.api.listen_address` with
-//! `doors.api.listen_port` (API-2.2, ADM-10.7).
+//! Where a door listens: `listen`, or `listen_address` with `listen_port`, in its section, such as
+//! `doors.api` (API-2.2, ADM-10.7).
 
 use std::net::{IpAddr, SocketAddr};
 
@@ -17,11 +17,11 @@ const ADDRESS: &str = "listen_address";
 /// The port of the pair, from 1 to 65535.
 const PORT: &str = "listen_port";
 
-/// Every problem of the presence of the three keys of `api` and, when the door is `enabled`, of
-/// their values.
-pub fn findings(api: &Table, enabled: bool, found: &mut Vec<Found>) {
-    let mut report = |key: &str, problem| found.push((format!("doors.api.{key}"), problem));
-    let [listen, address, port] = [LISTEN, ADDRESS, PORT].map(|key| api.get(key));
+/// Every problem of the presence of the three keys of `section`, whose dotted key is `door`, and,
+/// when the door is `enabled`, of their values.
+pub fn findings(section: &Table, door: &str, enabled: bool, found: &mut Vec<Found>) {
+    let mut report = |key: &str, problem| found.push((format!("{door}.{key}"), problem));
+    let [listen, address, port] = [LISTEN, ADDRESS, PORT].map(|key| section.get(key));
     if listen.is_some() && (address.is_some() || port.is_some()) {
         report(LISTEN, Problem::ValueNotAllowed);
         return;
@@ -48,15 +48,15 @@ pub fn findings(api: &Table, enabled: bool, found: &mut Vec<Found>) {
     }
 }
 
-/// Where the door of `api` listens, with the dotted key that holds its IP address; `None` when
-/// the keys have a problem of [`findings`].
-pub fn listen(api: &Table) -> Option<(SocketAddr, &'static str)> {
-    if let Some(listen) = api.get(LISTEN) {
-        return Some((socket_address(listen)?, "doors.api.listen"));
+/// Where the door of `section` listens, with the key that holds its IP address; `None` when the
+/// keys have a problem of [`findings`].
+pub fn listen(section: &Table) -> Option<(SocketAddr, &'static str)> {
+    if let Some(listen) = section.get(LISTEN) {
+        return Some((socket_address(listen)?, LISTEN));
     }
-    let address = ip_address(api.get(ADDRESS)?)?;
-    let port = port_number(api.get(PORT)?)?;
-    Some((SocketAddr::new(address, port), "doors.api.listen_address"))
+    let address = ip_address(section.get(ADDRESS)?)?;
+    let port = port_number(section.get(PORT)?)?;
+    Some((SocketAddr::new(address, port), ADDRESS))
 }
 
 fn socket_address(value: &Value) -> Option<SocketAddr> {
@@ -80,7 +80,7 @@ mod tests {
     fn read(text: &str, enabled: bool) -> (Vec<Found>, Option<(SocketAddr, &'static str)>) {
         let api: Table = text.parse().unwrap();
         let mut found = Vec::new();
-        findings(&api, enabled, &mut found);
+        findings(&api, "doors.api", enabled, &mut found);
         (found, listen(&api))
     }
 
@@ -94,7 +94,7 @@ mod tests {
             let text = format!("listen_address = \"{address}\"\nlisten_port = 8443\n");
             let (found, listen) = read(&text, true);
             assert_eq!(found, Vec::new());
-            let expected = (expected.parse().unwrap(), "doors.api.listen_address");
+            let expected = (expected.parse().unwrap(), "listen_address");
             assert_eq!(listen, Some(expected));
         }
     }
