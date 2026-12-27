@@ -30,7 +30,8 @@ and `business`.
 Metric: `reference`, `id`, `label`, `description`, `type` (as in a field), `ai_context`, `kind` (`base`, `derived` or `context`, as Menura's
 model description delivers it), `reachable_datasets` and `business`.
 
-A field and a metric also carry `personal`, a boolean, from 0.10.0 (contract 1.1.0, DIS-1.5a). When a version of
+A field and a metric also carry `personal`, a boolean, from 0.10.0 (contract 1.1.0, DIS-1.5a). The schema does not require it, so a document of 1.0.0 stays valid; a reader that does
+not find it treats the element as personal. When a version of
 Menura gives them, a metric carries whether it adds and whether higher is better, with the names and
 values of Menura, and lacks them when Menura does (#501).
 
