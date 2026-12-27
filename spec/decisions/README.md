@@ -148,3 +148,4 @@ new decision supersedes it.
 | 0130 | [Access by group, a joint change of model and data, and unpublished data](0130-groups-joint-change-and-drafts.md) | Maintainer, 2026-12-25 | RDM-2, RDM-5, RDM-7 |
 | 0131 | [The permissions document of Menura 1.9.0](0131-permissions-document.md) | Maintainer, 2026-12-26 | RDM-5, RDM-7 |
 | 0132 | [The MCP door of 0.10.0](0132-mcp-door.md) | Specification author (technical decision, FLU-11.1), 2026-12-26 | MCP-2, MCP-3, MCP-4, ENG-1.6, TEC-3.3, TST-3.3, DIS-1.5a, CON-1.6 |
+| 0133 | [The summary of an expired day is signed, and its records are verified first](0133-signed-expiry-summaries.md) | Specification author, 2026-12-25 | AUD-9.3a, AUD-9.9a, AUD-9.10 |

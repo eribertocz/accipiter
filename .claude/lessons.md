@@ -70,3 +70,17 @@ It grows and is never rewritten whole. One rule per entry.
   `contracts-ahead.json`, which is code: list it in an implementation issue first.
 - Before calling two issues parallel, follow each trait and each shared struct to its test doubles and
   its wiring in `serve/`: #513 and #514 "shared no file" on paper and needed five of the same.
+- Before the tag, three independent read-only reviews go over everything since the last release: the
+  code, what is stored and read by the previous version, and the guide with the notes. For 0.9.0 they
+  found what no pull request review had seen.
+- Never merge the specification of the next version before the tag of the current one (RDM-8.4).
+- A finding of a review that needs code is not closed by a specification pull request: it needs its
+  issue, and both are merged before the tag.
+- `load` and `chaos` start hours after their scheduled time, and block a release while they run on its
+  commit: the maintainer starts them by hand before the tag, and tags before the next schedule.
+- Run `cargo clippy --all-targets` for Windows in the session: no pull request compiles for Windows.
+- Rebuild `accipiter-worker` before running the tests of the program: an old one fails for no reason.
+- A lane test that fails with `ACC_AUD_UNAVAILABLE` on a CI machine is a slow disk (#554, point 9).
+- Give the maintainer one link to the new release with the tag, the commit, the title, the notes and
+  "pre-release" already filled in.
+- A finding of security is written in public only after the release that corrects it.

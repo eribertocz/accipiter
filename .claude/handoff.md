@@ -1,52 +1,46 @@
 # Hand-over (FLU-14.2)
 
-Rewritten whole at every release; at most one page. Written 2026-12-25, for the release of 0.8.0.
+Rewritten whole at every release; at most one page. Written 2026-12-27, for the release of 0.9.0.
 
 ## Released
 
-0.8.0, the cache and plain HTTP on one computer: #492, #493, #494 and #504, on commit `8d086032`.
-Check first that the release `v0.8.0` has its 36 files, its image and a green `release` run; if
-anything is missing, that comes before 0.9.0.
+0.9.0, lanes and fairness, on commit `0088e4e9`. Checked after the release: 36 files, the list of
+sums, the 11 signatures and the digest of the image. `ornis` knows (#348).
 
-## 0.9.0, the lanes: specified, never started again
+## 0.10.0, the MCP door: specified, in work
 
-Specification on `main` (decision 0128), reviewed again against the code. Five issues, each in a
-session of its own:
+Specification on `main` (decision 0132). Each issue in a session of its own, in this order:
 
 | When | Issue | Area |
 |---|---|---|
-| At once | #513 | The lanes, their turns and the sources |
-| At once | #522 | Menura 1.7.0, and a release that survives a cut of the network |
-| After #513 and #522 | #514 | Slow clients and overload |
-| After #514 | #515 | The limits of each user |
-| After #515 | #516 | The status, the load test, the injected failures and version 0.9.0 |
+| Started 2026-12-27 | #550 | The code that the API door and the MCP door share |
+| After #550, both at once | #551, #552 | Personal data in the catalog; the MCP door up to the tools |
+| After #552 | #555 | The scheduled checks |
+| After #551, #552 and #555 | #553 | The tools of the MCP door |
+| After #553 | #561 | Menura 1.8.0, or 1.9.0 if it is published by then |
+| Last | #554 | The checks, the delivery and version 0.10.0 |
 
-The schema and the example of `accipiter.capabilities` are at 1.1.0, with `usage` (LIM-11.1); the
-code follows in #515.
-
-Before creating a session, check again that its Files exist and are not those of another at work. The
-prompt is only "Implement issue #N of eribertocz/accipiter. Follow AGENTS.md."
+- **Before #551:** publish the schema 1.1.0 of `accipiter.catalog` in a specification pull request,
+  once #550 has listed it in `contracts-ahead.json`.
+- **Before #561:** read the last release of Menura, update the issue, RDM-5 and the pin of TEC-2.
+- Before creating a session, check again that its Files exist and are not those of another at work.
+  The prompt is only "Implement issue #N of eribertocz/accipiter. Follow AGENTS.md."
 
 ## Promises to other modules
 
-- `ornis` (#348): 0.9.0 C6 1.2 with `machine_clients`, `agent_clients` and `outside_place`, only
-  once a release of `ornis-delivery` knows it; 0.12.0 `apply_aliases` and `undo_aliases`.
-- Nucifraga (#501, #505): each request is in the roadmap with its version. When planning 0.12.0,
-  say to the maintainer whether to split it.
+- `ornis` (#348): 0.10.0 C6 1.2 with `machine_clients`, `agent_clients` and `outside_place`, only once
+  a release of `ornis-delivery` knows it, and `storage.seals_copy.url` as an absolute path; 0.12.0
+  `apply_aliases` and `undo_aliases`.
+- Nucifraga (#501, #505): each request is in the roadmap with its version. Whether a metric adds
+  waits for Menura 1.9.0 (menura#1008). When planning 0.12.0, say to the maintainer whether to split it.
 
-## Neighbors, read 2026-12-25
+## Neighbors, read 2026-12-27
 
-Menura v1.7.0 (0.8.0 uses 1.6.2; its 1.8.0 is in work and brings what #501 asks for 0.10.0); Mergus
-v0.8.0; `ornis-delivery` 0.2.2. Board: `eribertocz/ornis#28`.
-
-## Open items
-
-- For the next issue that has the file: a HUGEINT of 39 digits ends in `ACC_EXD_ENGINE_ERROR`
-  (executor, #513); the first comment of `crates/accipiter-contracts/src/codes.rs` names 0.7.0 (#515).
-- Asked to Menura: the element that each output column references; a bound for `ambiguous_paths`; a
-  visited set in `dependencies`.
+Menura v1.8.0 (0.9.0 uses 1.7.0; 1.9.0 is planned for 2026-12-31); Mergus v0.9.1; `ornis-delivery`
+0.2.2. Board: `eribertocz/ornis#28`.
 
 ## Maintainer's decisions since the last hand-over
 
-- `jiff` is approved as a direct dependency, for the day of the quota (TEC-3, #515).
-- 0.8.0 goes out with Menura 1.6.2, and 1.7.0 enters in 0.9.0 (decision 0089).
+- 0.9.0 reads Mergus 0.9.1 (0129); access by group and the permissions document of Menura come after
+  the MVP (0130, 0131); the signed summaries of the audit log entered 0.9.0 (0133).
+- A pinned sum comes from a signed list, or carries a written exception (CIN-1.14, #554).
