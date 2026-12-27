@@ -23,7 +23,7 @@ pub(crate) const MAXIMUM_CONNECTIONS: u32 = 4096;
 pub(crate) const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
 
 /// Something that accepts connections: the socket of the door, or an in-memory transport whose
-/// time a test controls (see [`ApiDoor::serve_from`](crate::ApiDoor::serve_from)).
+/// time a test controls (see [`Socket::serve_from`](crate::Socket::serve_from)).
 pub trait Listener {
     /// One accepted connection.
     type Stream: AsyncRead + AsyncWrite + Send + Unpin + 'static;

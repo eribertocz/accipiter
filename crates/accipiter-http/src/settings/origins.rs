@@ -23,7 +23,7 @@ impl AllowedOrigins {
 
     /// Whether `origin` is in the list, compared exactly.
     #[must_use]
-    pub fn allows(&self, origin: &str) -> bool {
+    pub(crate) fn allows(&self, origin: &str) -> bool {
         self.0.iter().any(|allowed| allowed == origin)
     }
 }

@@ -162,6 +162,22 @@ class ProtocolTests(BoundariesTestCase):
             [],
         )
 
+    def eng_1_6_the_crate_of_http_names_its_libraries(self):
+        """What the doors share of HTTP names the same libraries as the API door."""
+        text = "use axum::Router;\nuse hyper_util::rt::TokioIo;\nfn f() -> http::StatusCode { todo() }\n"
+        dependencies = ["axum", "hyper", "hyper-util", "http", "tower-http"]
+        self.assertEqual(self.source("accipiter-http", text, dependencies=dependencies), [])
+
+    def eng_1_6_the_crate_of_functions_knows_no_http(self):
+        """What the doors share of a function names no HTTP library."""
+        self.assertEqual(
+            self.source("accipiter-functions", "use axum::http::HeaderMap;\n", dependencies=["hyper"]),
+            [
+                "ENG-1.6: crates/accipiter-functions/Cargo.toml depends on the protocol library hyper",
+                "ENG-1.6: crates/accipiter-functions/src/lib.rs:1 names the protocol library axum",
+            ],
+        )
+
     def eng_1_6_identity_outbound_https_client_passes(self):
         """The ENG-1.6 exception: identity names hyper, hyper-util and hyper-rustls."""
         text = (
@@ -242,21 +258,21 @@ class ProtocolTests(BoundariesTestCase):
             ],
         )
 
-    def eng_1_6_mcp_and_sql_libraries_fail_without_their_doors(self):
-        """No crate names the libraries of the MCP and SQL doors until their versions (F-31)."""
+    def eng_1_6_sql_libraries_fail_without_their_door(self):
+        """No crate names the libraries of the SQL door until its version (F-31)."""
         self.assertEqual(
-            self.source("accipiter-door-mcp", "use rmcp::Service;\n", dependencies=["tonic"]),
+            self.source("accipiter-door-sql", "use arrow_flight::Ticket;\n", dependencies=["tonic"]),
             [
-                "ENG-1.6: crates/accipiter-door-mcp/Cargo.toml depends on the protocol library tonic",
-                "ENG-1.6: crates/accipiter-door-mcp/src/lib.rs:1 names the protocol library rmcp",
+                "ENG-1.6: crates/accipiter-door-sql/Cargo.toml depends on the protocol library tonic",
+                "ENG-1.6: crates/accipiter-door-sql/src/lib.rs:1 names the protocol library arrow_flight",
             ],
         )
 
     def eng_1_6_dependency_outside_door_fails(self):
-        """A crate other than the MCP door that depends on `rmcp` fails."""
+        """A crate that is not the door of a protocol and depends on its library fails."""
         self.assertEqual(
-            self.source("accipiter-program", "", relative="src/main.rs", dependencies=["rmcp"]),
-            ["ENG-1.6: crates/accipiter-program/Cargo.toml depends on the protocol library rmcp"],
+            self.source("accipiter-program", "", relative="src/main.rs", dependencies=["tonic"]),
+            ["ENG-1.6: crates/accipiter-program/Cargo.toml depends on the protocol library tonic"],
         )
 
     def eng_1_6_plain_identifier_passes(self):

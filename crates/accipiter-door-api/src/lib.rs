@@ -2,8 +2,8 @@
 //!
 //! The door only translates (API-1.1): it reads each HTTP request, asks the core to
 //! authenticate it, and writes the response. It holds the [route table](routes::ROUTES) that
-//! the `openapi` check compares with `spec/doors/api/openapi.yaml` (API-8.2, TEC-5.2), and the
-//! [RFC 9457 form](problem::problem) of an error document (ERR-3.1).
+//! the `openapi` check compares with `spec/doors/api/openapi.yaml` (API-8.2, TEC-5.2). What it does
+//! as the MCP door does is in `accipiter-http` and `accipiter-functions` (ENG-1.6).
 //!
 //! In 0.2.0 it [starts](start) an HTTPS server, TLS 1.3 only, with HTTP/2 and HTTP/1.1
 //! (API-2.1), or an unencrypted one behind equipment that terminates TLS (API-2.2), and serves:
@@ -63,38 +63,22 @@
 #![forbid(unsafe_code)]
 
 mod accept;
-mod activity;
 mod admin_cache;
 mod admin_models;
 mod admin_status;
 mod arrow_stream;
 mod audit_reading;
-mod body;
-mod calendar;
 mod caller;
 mod catalog;
-mod client_stream;
-mod connections;
-mod content;
-mod cors;
 mod delivery;
 pub mod description;
 mod development_token;
 mod discover;
-mod form;
 mod handler;
-mod identity_responses;
-mod json_result;
-mod json_values;
 mod later;
-mod linger;
 mod matching;
 mod media;
-mod network_origin;
-mod open_answer;
 mod open_functions;
-mod presented;
-pub mod problem;
 mod protected;
 mod query;
 mod receipt;
@@ -102,15 +86,12 @@ mod receipt_levels;
 mod receipt_verification;
 mod request_count;
 mod request_status;
-mod responses;
 pub mod route;
 pub mod routes;
 mod served;
 mod server;
 mod sessions;
 mod settings;
-mod tls;
-mod watched;
 
 #[cfg(test)]
 #[path = "../build/yaml.rs"]
@@ -118,10 +99,5 @@ mod yaml_subset;
 #[cfg(test)]
 mod yaml_subset_tests;
 
-pub use connections::Listener;
 pub use server::{ApiDoor, DoorError, start};
-pub use settings::{
-    AllowedOrigins, ApiDoorSettings, DoorSwitch, ForwardedForHeader, ResourceMetadata,
-    SettingsError, SettingsProblem, TlsIdentity, Transport,
-};
-pub use tls::TlsError;
+pub use settings::{ApiDoorSettings, DoorSwitch};

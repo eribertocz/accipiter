@@ -1,8 +1,9 @@
 """Check `boundaries`: engines, protocols, the clock and randomness stay in their crates.
 
 - ENG-1.5: only the executor of an engine, and the worker for DuckDB, names that engine.
-- ENG-1.6: only the door of a protocol names its protocol libraries, except the outbound HTTPS
-  clients of `accipiter-identity`, `accipiter-program` and `accipiter-storage`.
+- ENG-1.6: only the door of a protocol names its protocol libraries, and `accipiter-http` those of
+  HTTP, which the API and MCP doors share; except the outbound HTTPS clients of
+  `accipiter-identity`, `accipiter-program` and `accipiter-storage`.
 - TEC-3.4: only `accipiter-program` names the OpenTelemetry crates.
 - ENG-4.2: only the real clock reads the system time; only the real randomness generates
   randomness.
@@ -31,16 +32,19 @@ ALLOWED_PLACES = {
     # No ClickHouse executor is a crate of the workspace yet (audit of 2026-12-14, F-31): the
     # version that adds `accipiter-executor-clickhouse` adds it back here.
     "clickhouse": (("accipiter-contracts", "src/documents/receipt.rs"),),
-    "door-api": (("accipiter-door-api", None),),
+    # ENG-1.6: what the API and MCP doors do alike with HTTP is in `accipiter-http`.
+    # `accipiter-functions`, which they share too, knows no HTTP and is not here.
+    "http": (("accipiter-door-api", None), ("accipiter-http", None)),
     # ENG-1.6 exception: `accipiter-identity` MAY use an outbound HTTPS client, only to read the
     # documents and keys of issuers (IDN-2.4, IDN-4) and to call introspection (IDN-9). It uses
-    # exactly the HTTP libraries of `OUTBOUND_HTTPS_LIBRARIES`, and no other one of the API door.
+    # exactly the libraries of `OUTBOUND_HTTPS_LIBRARIES`, and no other one of HTTP.
     # ENG-1.6 second exception: `accipiter-program` MAY use the same libraries, only for the
     # command `accipiter admin` (ADM-1.4) and for the OTLP export of telemetry (OPS-5.1).
     # ENG-1.6 third exception: `accipiter-storage` MAY use the same libraries, only for its S3
     # client (TEC-4.3, decision 0065).
-    "door-api-outbound-https": (
+    "outbound-https": (
         ("accipiter-door-api", None),
+        ("accipiter-http", None),
         ("accipiter-identity", None),
         ("accipiter-program", None),
         ("accipiter-storage", None),
@@ -48,10 +52,9 @@ ALLOWED_PLACES = {
     # TEC-3.4: the OpenTelemetry crates are used in one crate only, where the OTLP export lives
     # (decision 0056). Every other crate emits through the `tracing` facade.
     "opentelemetry": (("accipiter-program", None),),
-    # The MCP and SQL doors are not crates of the workspace yet (audit of 2026-12-14, F-31): no
-    # crate names their protocol libraries. The version that adds `accipiter-door-mcp` or
-    # `accipiter-door-sql` adds it back here.
-    "door-mcp": (),
+    # The SQL door is not a crate of the workspace yet (audit of 2026-12-14, F-31): no crate names
+    # its protocol libraries. The version that adds `accipiter-door-sql` adds it back here. The MCP
+    # door has no library of its own (TEC-3.3).
     "door-sql": (),
     "system-time": (("accipiter-ports", "src/clock/system.rs"),),
     "randomness": (("accipiter-ports", "src/randomness/system.rs"),),
@@ -63,14 +66,13 @@ WORKSPACE_IDENTIFIER_PREFIX = "accipiter_"
 WORKSPACE_DEPENDENCY_PREFIX = "accipiter-"
 
 ENGINES = (("duckdb", "DuckDB"), ("clickhouse", "ClickHouse"))
-# The HTTP libraries of the API door that the outbound HTTPS client of identity also uses.
+# The HTTP libraries that the outbound HTTPS clients also use.
 OUTBOUND_HTTPS_LIBRARIES = ("hyper", "hyper-util", "hyper-rustls")
 PROTOCOL_LIBRARIES = {
-    "axum": "door-api",
-    **{library: "door-api-outbound-https" for library in OUTBOUND_HTTPS_LIBRARIES},
-    "http": "door-api",
-    "tower-http": "door-api",
-    "rmcp": "door-mcp",
+    "axum": "http",
+    **{library: "outbound-https" for library in OUTBOUND_HTTPS_LIBRARIES},
+    "http": "http",
+    "tower-http": "http",
     "tonic": "door-sql",
     "arrow-flight": "door-sql",
 }

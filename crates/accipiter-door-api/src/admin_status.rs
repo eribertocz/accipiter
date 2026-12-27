@@ -3,11 +3,10 @@
 
 use accipiter_core::interfaces::{CircuitStatus, LaneStatus};
 use accipiter_core::{AdminReceived, Identity, QueryPath, ReplicaStatus};
+use accipiter_http::responses::{document_response, json_response};
 use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::{Value, json};
-
-use crate::responses::{document_response, json_response};
 
 /// The status, for `identity`, who holds `accipiter:operate`.
 pub(crate) async fn answer(

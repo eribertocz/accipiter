@@ -22,7 +22,7 @@ use crate::json_values::{ValueError, column_values};
 ///
 /// [`ValueError`] when a column has a type the contract does not write, or the document has no
 /// canonical form.
-pub(crate) fn result_document(
+pub fn result_document(
     request_id: RequestId,
     columns: &[ResultColumn],
     batches: &[RecordBatch],

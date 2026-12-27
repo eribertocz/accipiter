@@ -16,11 +16,11 @@ const MISPLACED_NAME: &str = "access_token";
 const DPOP: HeaderName = HeaderName::from_static("dpop");
 
 /// The request a `DPoP` proof is bound to: its method and its absolute URI (RFC 9449, section 4.3).
-pub(crate) struct BoundRequest<'a> {
+pub struct BoundRequest<'a> {
     /// The method, such as `POST`.
-    pub(crate) method: &'a str,
+    pub method: &'a str,
     /// The absolute URI: the origin of `identity.resource` and the path of the request.
-    pub(crate) uri: String,
+    pub uri: String,
 }
 
 /// The token a request presents, from its headers, its query string and its body.
@@ -31,7 +31,7 @@ pub(crate) struct BoundRequest<'a> {
 ///
 /// The token comes with its scheme, the values of the `DPoP` headers and `bound`, for the
 /// verification of a `DPoP` proof (IDN-10.3).
-pub(crate) fn presented_token(
+pub fn presented_token(
     headers: &HeaderMap,
     query: Option<&str>,
     body: &[u8],

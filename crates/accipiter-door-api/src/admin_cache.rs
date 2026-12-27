@@ -9,12 +9,12 @@ use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::failure::AccipiterError;
 use accipiter_core::interfaces::{ManifestId, PurgeRange, SharedUsage};
 use accipiter_core::{AdminReceived, CachePurge, CacheState, Identity, QueryPath, RequestId};
+use accipiter_functions::RequestBody;
+use accipiter_http::responses::{document_response, json_response, rendered};
 use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::{Map, Value, json};
 
-use crate::protected::RequestBody;
-use crate::responses::{document_response, json_response, rendered};
 use crate::served::ServedFunction;
 
 /// The answer of the cache function `function`, for `identity`, who holds `accipiter:admin`.

@@ -14,10 +14,11 @@ use serde_json::{Map, Value};
 use crate::problem::problem;
 
 /// The header that carries the `request_id` (API-1.3).
-pub(crate) const REQUEST_ID: HeaderName = HeaderName::from_static("accipiter-request-id");
+const REQUEST_ID: HeaderName = HeaderName::from_static("accipiter-request-id");
 
 /// A response with `status` and no body.
-pub(crate) fn bare(status: StatusCode) -> Response {
+#[must_use]
+pub fn bare(status: StatusCode) -> Response {
     let mut response = Response::default();
     *response.status_mut() = status;
     response
@@ -25,14 +26,15 @@ pub(crate) fn bare(status: StatusCode) -> Response {
 
 /// A response with the error status `status` and no body, marked with the class of its error,
 /// which the request count reads (OPS-5.4).
-pub(crate) fn bare_error(status: StatusCode, class: ErrorClass) -> Response {
+#[must_use]
+pub fn bare_error(status: StatusCode, class: ErrorClass) -> Response {
     let mut response = bare(status);
     response.extensions_mut().insert(class);
     response
 }
 
 /// A response with `status`, the media type `media_type` and `body`.
-pub(crate) fn with_body(status: StatusCode, media_type: &'static str, body: Vec<u8>) -> Response {
+pub fn with_body(status: StatusCode, media_type: &'static str, body: Vec<u8>) -> Response {
     let mut response = Response::new(Body::from(body));
     *response.status_mut() = status;
     response
@@ -42,7 +44,8 @@ pub(crate) fn with_body(status: StatusCode, media_type: &'static str, body: Vec<
 }
 
 /// The response `status` with the JSON body `content`.
-pub(crate) fn json_response(status: StatusCode, content: &Value) -> Response {
+#[must_use]
+pub fn json_response(status: StatusCode, content: &Value) -> Response {
     match serde_json::to_vec(content) {
         Ok(bytes) => with_body(status, "application/json", bytes),
         Err(_) => internal(),
@@ -51,7 +54,8 @@ pub(crate) fn json_response(status: StatusCode, content: &Value) -> Response {
 
 /// The problem response of `code` for `request_id`, with the `additional` members of the
 /// error document (ERR-3.1).
-pub(crate) fn problem_of(
+#[must_use]
+pub fn problem_of(
     code: ErrorCode,
     request_id: RequestId,
     additional: Map<String, Value>,
@@ -62,7 +66,8 @@ pub(crate) fn problem_of(
 /// The problem response of `error`, with the `additional` members of its document, marked with
 /// the class of its error (OPS-5.4). A document that cannot be rendered answers 500 without a
 /// body.
-pub(crate) fn rendered(error: AccipiterError, additional: Map<String, Value>) -> Response {
+#[must_use]
+pub fn rendered(error: AccipiterError, additional: Map<String, Value>) -> Response {
     let Ok(mut document) = error.document() else {
         return internal();
     };
@@ -73,7 +78,7 @@ pub(crate) fn rendered(error: AccipiterError, additional: Map<String, Value>) ->
 /// The problem response of `document`, marked with the class of its error (OPS-5.4), with
 /// `Retry-After` when the document has `retry_after_seconds` (ERR-2.4). A document that cannot
 /// be rendered answers 500 without a body.
-pub(crate) fn document_response(document: &ErrorDocument) -> Response {
+pub fn document_response(document: &ErrorDocument) -> Response {
     match problem(document) {
         Ok(rendered) => {
             let status =
@@ -92,13 +97,14 @@ pub(crate) fn document_response(document: &ErrorDocument) -> Response {
 }
 
 /// The answer 500 without a body.
-pub(crate) fn internal() -> Response {
+#[must_use]
+pub fn internal() -> Response {
     bare_error(StatusCode::INTERNAL_SERVER_ERROR, ErrorClass::Internal)
 }
 
 /// Adds the headers every response carries: `Accipiter-Request-Id` when there is one (API-1.3),
 /// `Cache-Control: no-store` and `X-Content-Type-Options: nosniff` (API-2.7).
-pub(crate) fn finish(response: &mut Response, request_id: Option<RequestId>) {
+pub fn finish(response: &mut Response, request_id: Option<RequestId>) {
     let headers = response.headers_mut();
     if let Some(value) = request_id.and_then(|id| HeaderValue::from_str(&id.to_string()).ok()) {
         headers.insert(REQUEST_ID, value);

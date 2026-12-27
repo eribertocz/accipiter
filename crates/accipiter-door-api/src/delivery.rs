@@ -12,6 +12,8 @@ use std::sync::Arc;
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::common::ResultFormat;
 use accipiter_core::{Identity, QueryPath, ResultItem, ResultStream};
+use accipiter_functions::result_document;
+use accipiter_http::responses::{document_response, problem_of, with_body};
 use axum::body::Bytes;
 use axum::http::StatusCode;
 use axum::response::Response;
@@ -19,8 +21,6 @@ use serde_json::Map;
 
 use crate::accept::media_type;
 use crate::arrow_stream::ArrowEncoder;
-use crate::json_result::result_document;
-use crate::responses::{document_response, problem_of, with_body};
 
 /// The bytes of an `arrow` result held before the first byte is sent: 8 MiB **[Default]**
 /// (API-3.5).

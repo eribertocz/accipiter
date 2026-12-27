@@ -8,34 +8,28 @@
 
 use std::sync::Arc;
 
-use accipiter_contracts::SessionTicket;
 use accipiter_contracts::common::ResultFormat;
-use accipiter_contracts::discover::{
-    DiscoverBody, DiscoverRejection, ReadBody, ValueSearchBody, ValuesBody,
-};
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_contracts::documents::request::Request;
-use accipiter_contracts::failure::{AccipiterError, unexpected_failure};
-use accipiter_contracts::stage_one::{Rejection, RequestSizeLimit};
-use accipiter_core::interfaces::{DatasetFreshness, DiscoverSettings, ReadAction, ValuesAsked};
-use accipiter_core::{
-    DiscoverChecked, DiscoverFunction, DiscoverReceived, Freshness, Identity, QueryPath, RequestId,
-};
+use accipiter_core::interfaces::{DiscoverSettings, ReadAction};
+use accipiter_core::{DiscoverFunction, DiscoverReceived, Identity, QueryPath};
+use accipiter_functions::freshness::freshness_value;
+use accipiter_functions::query::read_request;
+use accipiter_functions::values::{read_value_search, read_values};
+use accipiter_functions::{RequestBody, read_ticket, rejection_document};
+use accipiter_http::responses::{document_response, internal, with_body};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use serde::Serialize;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use crate::accept::JSON;
 use crate::delivery::{Delivered, deliver};
 use crate::open_functions::OpenFunction;
-use crate::protected::RequestBody;
-use crate::query::read_request;
-use crate::responses::{document_response, internal, with_body};
 use crate::route::Route;
 use crate::routes::ROUTES;
 use crate::served::ServedFunction;
-use crate::sessions::{ACCIPITER_SESSION, header_ticket, ticket_in_two_places};
+use crate::sessions::header_ticket;
 
 /// A discover function whose caller is identified and holds its scopes.
 pub(crate) struct DiscoverCall<'a> {
@@ -67,7 +61,7 @@ pub(crate) const fn core_function(function: ServedFunction, route: Route) -> Dis
 
 /// The answer to `call`, or the problem of the first check or stage that fails.
 pub(crate) async fn answer(call: &DiscoverCall<'_>) -> Response {
-    let body = object(call.body);
+    let body = call.body.object();
     match call.function {
         ServedFunction::FieldValues => field_values(call, body.as_ref()).await,
         ServedFunction::SearchValues => search_values(call, body.as_ref()).await,
@@ -78,16 +72,13 @@ pub(crate) async fn answer(call: &DiscoverCall<'_>) -> Response {
     }
 }
 
-/// The JSON object of `body`, if it is one.
-fn object(body: RequestBody<'_>) -> Option<Map<String, Value>> {
-    serde_json::from_slice(body.bytes()).ok()
-}
-
 /// The values of a field, always in `json` (DIS-5.3a).
 async fn field_values(call: &DiscoverCall<'_>, body: Option<&Map<String, Value>>) -> Response {
     let mut values_limit = None;
     let check = |settings: &DiscoverSettings| {
-        let checked = read_values(call, settings)?;
+        let ticket = header_ticket(call.headers);
+        let request_id = call.received.request_id();
+        let checked = read_values(call.body, ticket, settings, request_id)?;
         values_limit = Some(checked.request.limit);
         Ok(checked)
     };
@@ -108,39 +99,12 @@ async fn field_values(call: &DiscoverCall<'_>, body: Option<&Map<String, Value>>
     }
 }
 
-/// The checks of the body and of the ticket before anything is pinned (API-2.3a, DIS-3.1c).
-fn read_values(
-    call: &DiscoverCall<'_>,
-    settings: &DiscoverSettings,
-) -> Result<DiscoverChecked<ValuesAsked>, Box<ErrorDocument>> {
-    let read = || {
-        let (body, in_body, _) = read_body::<ValuesBody>(call.body)?;
-        let limit = body.limit(settings.values_max)?;
-        Ok(DiscoverChecked {
-            ticket: only_ticket(call.headers, in_body)?,
-            request: ValuesAsked {
-                field: body.field,
-                contains: body.contains,
-                filter: body.filter,
-                limit,
-            },
-        })
-    };
-    let request_id = call.received.request_id();
-    read().map_err(|rejection: DiscoverRejection| document(rejection.error(request_id), request_id))
-}
-
 /// The values that contain a text (DIS-9.5).
 async fn search_values(call: &DiscoverCall<'_>, body: Option<&Map<String, Value>>) -> Response {
     let answer = call
         .path
         .search_values(call.received, call.identity, body, |searches| {
-            let (body, in_body, _) = read_body::<ValueSearchBody>(call.body)?;
-            let request = searches.text(&body.text)?;
-            Ok(DiscoverChecked {
-                ticket: only_ticket(call.headers, in_body)?,
-                request,
-            })
+            read_value_search(call.body, header_ticket(call.headers), searches)
         });
     match answer.await {
         Ok(answer) => respond(&answer),
@@ -148,43 +112,10 @@ async fn search_values(call: &DiscoverCall<'_>, body: Option<&Map<String, Value>
     }
 }
 
-/// Reads the body of a discover function: its size, its members and their form (DIS-3.1b).
-pub(crate) fn read_body<B: DiscoverBody>(
-    body: RequestBody<'_>,
-) -> Result<ReadBody<B>, DiscoverRejection> {
-    let RequestBody::Read(bytes) = body else {
-        return Err(DiscoverRejection::Request(Rejection::TooLarge));
-    };
-    B::read(bytes, RequestSizeLimit::DEFAULT)
-}
-
-/// The ticket of the request: `in_body` or the one of the header `Accipiter-Session`, never both
-/// (API-2.3a). It is read after the form of the body (DIS-3.1c).
-pub(crate) fn only_ticket(
-    headers: &HeaderMap,
-    in_body: Option<SessionTicket>,
-) -> Result<Option<SessionTicket>, DiscoverRejection> {
-    let in_header = header_ticket(headers).map_err(DiscoverRejection::Request)?;
-    if in_body.is_some() && headers.contains_key(ACCIPITER_SESSION) {
-        return Err(DiscoverRejection::Request(ticket_in_two_places()));
-    }
-    Ok(in_body.or(in_header))
-}
-
-/// The check of a function without a body: the ticket of the header (API-2.3a).
-fn read_ticket(call: &DiscoverCall<'_>) -> Result<DiscoverChecked<()>, Box<ErrorDocument>> {
-    let request_id = call.received.request_id();
-    let ticket = header_ticket(call.headers)
-        .map_err(|rejection| rejection_document(&rejection, request_id))?;
-    Ok(DiscoverChecked {
-        ticket,
-        request: (),
-    })
-}
-
 /// The freshness of the datasets of the caller (DIS-6.1a).
 async fn freshness(call: &DiscoverCall<'_>) -> Response {
-    let check = || read_ticket(call);
+    let ticket = header_ticket(call.headers);
+    let check = || read_ticket(ticket, call.received.request_id());
     match call
         .path
         .freshness(call.received, call.identity, check)
@@ -195,33 +126,10 @@ async fn freshness(call: &DiscoverCall<'_>) -> Response {
     }
 }
 
-/// The freshness as DIS-6.1a writes it.
-fn freshness_value(freshness: &Freshness) -> Value {
-    let publication = freshness
-        .publication
-        .as_ref()
-        .map(|(manifest_id, published_at)| {
-            json!({"manifest_id": manifest_id.as_str(), "published_at": published_at})
-        });
-    let datasets: Vec<Value> = freshness.datasets.iter().map(dataset_value).collect();
-    json!({"publication": publication, "datasets": datasets})
-}
-
-/// The freshness of one dataset, every member present (DIS-6.1a, DIS-6.4).
-fn dataset_value(dataset: &DatasetFreshness) -> Value {
-    json!({
-        "dataset": dataset.dataset,
-        "data_as_of": dataset.data_as_of,
-        "target_seconds": dataset.target_seconds,
-        "age_seconds": dataset.age_seconds,
-        "meets_target": dataset.meets_target,
-        "status": dataset.status.text(),
-    })
-}
-
 /// The capabilities of the caller (DIS-7).
 async fn capabilities(call: &DiscoverCall<'_>) -> Response {
-    let check = || read_ticket(call);
+    let ticket = header_ticket(call.headers);
+    let check = || read_ticket(ticket, call.received.request_id());
     let functions = functions(call.identity);
     let answer = call
         .path
@@ -262,26 +170,13 @@ async fn explain(call: &DiscoverCall<'_>, body: Option<&Map<String, Value>>) -> 
 /// The request to explain, checked as a query is (REC-2.3); a field of a later version names
 /// this operation (API-2.11).
 fn read_explained(call: &DiscoverCall<'_>) -> Result<Request, Box<ErrorDocument>> {
-    read_request(call.headers, call.body).map_err(|rejection| {
+    read_request(header_ticket(call.headers), call.body).map_err(|rejection| {
         let mut document = rejection_document(&rejection, call.received.request_id());
         if let Some(operation) = document.additional.get_mut("operation") {
             *operation = ReadAction::Explain.operation().into();
         }
         document
     })
-}
-
-/// The document of `rejection`, with its additional members.
-fn rejection_document(rejection: &Rejection, request_id: RequestId) -> Box<ErrorDocument> {
-    let mut document = document(rejection.error(request_id), request_id);
-    document.additional.extend(rejection.additional());
-    document
-}
-
-/// The document of `error`.
-fn document(error: AccipiterError, request_id: RequestId) -> Box<ErrorDocument> {
-    let document = error.document();
-    Box::new(document.unwrap_or_else(|failure| unexpected_failure(&failure, request_id)))
 }
 
 /// The answer 200 with the JSON `content`.

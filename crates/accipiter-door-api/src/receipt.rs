@@ -2,10 +2,9 @@
 //! the request only (API-4.2, ERR-1.7).
 
 use accipiter_core::{Identity, QueryPath, RequestId};
+use accipiter_http::responses::{document_response, with_body};
 use axum::http::StatusCode;
 use axum::response::Response;
-
-use crate::responses::{document_response, with_body};
 
 /// The media type of a compact JWS (RFC 7515, section 9.2.1).
 const JOSE: &str = "application/jose";

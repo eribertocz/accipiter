@@ -1,7 +1,7 @@
 //! The problems a configuration report names, one per message of ADM-2.11.
 
 use accipiter_contracts::codes::StartupCode;
-use accipiter_door_api::SettingsProblem;
+use accipiter_http::SettingsProblem;
 use accipiter_identity::ConfigurationProblem;
 
 use super::schema::ValueKind;

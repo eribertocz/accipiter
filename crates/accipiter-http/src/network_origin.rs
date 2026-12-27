@@ -9,7 +9,8 @@ use crate::settings::ForwardedForHeader;
 /// The network origin: the last address of `forwarded_for` when it is set (only with
 /// `tls.mode = "upstream"`) and that address is an IP address; otherwise the address of the
 /// connection `peer` (API-2.10).
-pub(crate) fn network_origin(
+#[must_use]
+pub fn network_origin(
     headers: &HeaderMap,
     forwarded_for: Option<&ForwardedForHeader>,
     peer: SocketAddr,

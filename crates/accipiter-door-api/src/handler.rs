@@ -6,24 +6,27 @@ use std::sync::Arc;
 
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_core::{QueryPath, RequestKind, RequestPath, RequestPlace};
+use accipiter_functions::RequestBody;
+use accipiter_http::body::{MAXIMUM_BODY, ReadBody, read_body};
+use accipiter_http::cors::{WebOrigin, decorate, is_preflight, preflight, web_origin};
+use accipiter_http::responses::{document_response, finish, internal, problem_of};
+use accipiter_http::{
+    Activity, AllowedOrigins, BODY_LIMIT, ForwardedForHeader, HeldPlace, METADATA_PATH,
+    ResourceMetadata,
+};
 use axum::extract::{Request, State};
 use axum::http::request::Parts;
 use axum::response::Response;
 use serde_json::Map;
 
-use crate::activity::{Activity, BODY_LIMIT};
 use crate::admin_models::MAXIMUM_REGISTRATION_BODY;
-use crate::body::{MAXIMUM_BODY, ReadBody, read_body};
-use crate::cors::{WebOrigin, decorate, is_preflight, preflight, web_origin};
 use crate::development_token::DevelopmentRequest;
 use crate::matching::{Target, find_with};
 use crate::open_functions::{OpenFunction, OpenRequest};
-use crate::protected::{Door, ProtectedRequest, RequestBody};
+use crate::protected::{Door, ProtectedRequest};
 use crate::request_count::is_administration;
-use crate::responses::{document_response, finish, internal, problem_of};
-use crate::route::Version;
+use crate::route::{Method, Version};
 use crate::served::ServedFunction;
-use crate::settings::{AllowedOrigins, ForwardedForHeader, METADATA_PATH, ResourceMetadata};
 
 /// What every connection of the door shares.
 pub(crate) struct Shared {
@@ -43,11 +46,6 @@ pub(crate) struct Connection {
     pub(crate) peer: SocketAddr,
     pub(crate) activity: Arc<Activity>,
 }
-
-/// The place of a request among those in progress, kept in its response until the connection takes
-/// it for as long as the answer lasts (LIM-10.1).
-#[derive(Clone)]
-pub(crate) struct HeldPlace(pub(crate) Arc<RequestPlace>);
 
 /// Answers one request, and counts it (OPS-5.4). Over the maximum of requests in progress, the
 /// answer comes before any other work: neither the body nor the token is read (LIM-10.1).
@@ -74,7 +72,7 @@ pub(crate) async fn handle(State(connection): State<Connection>, request: Reques
         Some(place) => {
             let mut response = if is_preflight(&parts.method, &parts.headers) {
                 match origin {
-                    WebOrigin::Allowed(_) => preflight(&target.path_methods()),
+                    WebOrigin::Allowed(_) => preflight(&http_names(&target.path_methods())),
                     WebOrigin::Absent | WebOrigin::NotAllowed => {
                         problem_of(ErrorCode::ApiOriginNotAllowed, request_id, Map::new())
                     }
@@ -96,6 +94,11 @@ pub(crate) async fn handle(State(connection): State<Connection>, request: Reques
     finish(&mut response, Some(request_id));
     crate::request_count::count(&response);
     response
+}
+
+/// The name of each of `methods` in an HTTP request.
+fn http_names(methods: &[Method]) -> Vec<&'static str> {
+    methods.iter().map(|method| method.http_name()).collect()
 }
 
 /// What a request to `target` asks, before its token is read (LIM-10.2, LIM-2.7).

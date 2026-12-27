@@ -19,6 +19,8 @@
 "accipiter-core" = 97
 "accipiter-door-api" = 91
 "accipiter-executor-duckdb" = 94
+"accipiter-functions" = 95
+"accipiter-http" = 95
 "accipiter-identity" = 94
 "accipiter-limits" = 99
 "accipiter-ports" = 94

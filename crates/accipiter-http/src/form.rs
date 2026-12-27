@@ -10,7 +10,7 @@ pub(crate) fn field_names(text: &str) -> impl Iterator<Item = String> + '_ {
 
 /// The decoded name and value of each field of `text`, in order. Empty fields are skipped; a
 /// field without `=` has an empty value.
-pub(crate) fn fields(text: &str) -> impl Iterator<Item = (String, String)> + '_ {
+pub fn fields(text: &str) -> impl Iterator<Item = (String, String)> + '_ {
     text.split('&')
         .filter(|field| !field.is_empty())
         .map(|field| {
@@ -20,7 +20,8 @@ pub(crate) fn fields(text: &str) -> impl Iterator<Item = (String, String)> + '_ 
 }
 
 /// Whether `query` has a field that `declared` does not name (API-2.5).
-pub(crate) fn has_unknown_field(query: Option<&str>, declared: &[&str]) -> bool {
+#[must_use]
+pub fn has_unknown_field(query: Option<&str>, declared: &[&str]) -> bool {
     query.is_some_and(|query| field_names(query).any(|name| !declared.contains(&name.as_str())))
 }
 

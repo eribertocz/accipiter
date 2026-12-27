@@ -12,11 +12,11 @@ use accipiter_core::{
     AuditCaller, AuditReadAnswer, AuditReadRequest, Discrepancy, Identity, QueryPath, RequestId,
     TimestampEntry, TimestampReport, UsageEntry, Verification,
 };
+use accipiter_http::responses::{internal, problem_of, with_body};
 use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::{Map, Value, json};
 
-use crate::responses::{internal, problem_of, with_body};
 use crate::served::ServedFunction;
 
 /// The media type of every answer.

@@ -7,22 +7,19 @@
 //! answers that depend on the language say so in `Content-Language` and `Vary` (API-7.2,
 //! DIS-10.2a), and the catalog carries its version as `ETag` (API-7.1).
 
-mod parameters;
-
-use accipiter_contracts::discover::{DiscoverBody, DiscoverRejection, SearchBody};
+use accipiter_contracts::discover::DiscoverRejection;
 use accipiter_contracts::{CatalogVersion, NonEmptyText};
 use accipiter_core::{
-    CatalogAsked, CatalogOperation, CatalogPage, CatalogReply, DiscoverChecked, DiscoverReceived,
-    Identity, KnownVersions, QueryPath,
+    CatalogAsked, CatalogPage, CatalogReply, DiscoverReceived, Identity, KnownVersions, QueryPath,
 };
+use accipiter_functions::{RequestBody, catalog};
+use accipiter_http::form::fields;
+use accipiter_http::responses::{bare, document_response, internal, with_body};
 use axum::http::header::{ACCEPT_LANGUAGE, CONTENT_LANGUAGE, ETAG, IF_NONE_MATCH, VARY};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::Response;
 use serde::Serialize;
 
-use crate::discover::{only_ticket, read_body};
-use crate::protected::RequestBody;
-use crate::responses::{bare, document_response, internal, with_body};
 use crate::served::ServedFunction;
 use crate::sessions::header_ticket;
 
@@ -66,22 +63,14 @@ pub(crate) async fn answer(call: &CatalogCall<'_>) -> Response {
 
 /// The answer to a search (DIS-4.5a), likewise.
 async fn search(call: &CatalogCall<'_>) -> Response {
-    let read = read_body::<SearchBody>(call.body);
-    let members = read.as_ref().ok().map(|(_, _, members)| members);
+    let input = catalog::SearchInput::read(call.body);
     let languages = languages(call.headers);
     let answer = call.path.search_catalog(
         call.received,
         call.identity,
-        members,
+        input.members(),
         languages,
-        |catalogs| {
-            let (body, in_body, _) = read.as_ref().map_err(Clone::clone)?;
-            let request = catalogs.check_search(body)?;
-            Ok(DiscoverChecked {
-                ticket: only_ticket(call.headers, in_body.clone())?,
-                request,
-            })
-        },
+        |catalogs| input.check(catalogs, header_ticket(call.headers)),
     );
     match answer.await {
         Ok(answer) => in_language(ok(&answer), &answer.language),
@@ -89,44 +78,20 @@ async fn search(call: &CatalogCall<'_>) -> Response {
     }
 }
 
-/// What `call` asks: its parameters or its body first, then its session (DIS-3.1c). The news
-/// read no session: they compare the active model (DIS-8.3a).
+/// What `call` asks, or what is wrong with it (DIS-3.1c).
 fn asked(call: &CatalogCall<'_>) -> Result<CatalogAsked, DiscoverRejection> {
-    let asked = CatalogAsked {
-        operation: CatalogOperation::Changes,
-        ticket: None,
-        languages: languages(call.headers),
-        body: None,
-    };
+    let ticket = header_ticket(call.headers);
+    let languages = languages(call.headers);
     match call.function {
         ServedFunction::Catalog => {
+            let given: Vec<_> = call.query.map(fields).into_iter().flatten().collect();
             let known = known_versions(call.headers);
-            let page = parameters::page(call.query, known)?;
-            Ok(CatalogAsked {
-                operation: CatalogOperation::Page(page),
-                ticket: header_ticket(call.headers).map_err(DiscoverRejection::Request)?,
-                ..asked
-            })
+            catalog::read_page(&given, known, ticket, languages)
         }
-        ServedFunction::CatalogElement => with_ticket(call, CatalogOperation::Element),
-        ServedFunction::Combinable => with_ticket(call, CatalogOperation::Combinable),
-        _ => Ok(asked),
+        ServedFunction::CatalogElement => catalog::read_element(call.body, ticket, languages),
+        ServedFunction::Combinable => catalog::read_combinable(call.body, ticket, languages),
+        _ => Ok(catalog::changes(languages)),
     }
-}
-
-/// What the body of `call` asks, made an `operation`, with the ticket of the body
-/// or of `Accipiter-Session`, never of both (API-2.3a).
-fn with_ticket<B: DiscoverBody>(
-    call: &CatalogCall<'_>,
-    operation: fn(B) -> CatalogOperation,
-) -> Result<CatalogAsked, DiscoverRejection> {
-    let (body, in_body, members) = read_body::<B>(call.body)?;
-    Ok(CatalogAsked {
-        operation: operation(body),
-        ticket: only_ticket(call.headers, in_body)?,
-        languages: languages(call.headers),
-        body: Some(members),
-    })
 }
 
 /// The values of every `name` of `headers` as one list (RFC 9110, section 5.3); `None` without

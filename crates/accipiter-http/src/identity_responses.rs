@@ -16,7 +16,7 @@ use crate::responses::{problem_of, rendered};
 /// `scopes` are those of the function the request names, empty for an unknown path; the
 /// address is that of the protected resource metadata. The client never learns which check
 /// failed (IDN-11.4).
-pub(crate) fn authentication_failure(
+pub fn authentication_failure(
     failure: AuthenticationFailure,
     request_id: RequestId,
     scopes: &[Scope],
@@ -49,7 +49,8 @@ pub(crate) fn authentication_failure(
 }
 
 /// The response 403 to a token without every scope of the function (IDN-11.5).
-pub(crate) fn scope_insufficient(
+#[must_use]
+pub fn scope_insufficient(
     request_id: RequestId,
     scopes: &[Scope],
     metadata_address: &str,

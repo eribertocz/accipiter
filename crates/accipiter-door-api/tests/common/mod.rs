@@ -31,9 +31,9 @@ use accipiter_core::{
     SeededRandomness, Subject, TestClock, TokenScheme, TokenValidator, UserType, UtcTimestamp,
     ValidatedIdentity,
 };
-use accipiter_door_api::{
-    AllowedOrigins, ApiDoorSettings, DoorSwitch, ForwardedForHeader, ResourceMetadata, TlsIdentity,
-    Transport, start,
+use accipiter_door_api::{ApiDoorSettings, DoorSwitch, start};
+use accipiter_http::{
+    AllowedOrigins, ForwardedForHeader, ResourceMetadata, TlsIdentity, Transport,
 };
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Request, StatusCode};

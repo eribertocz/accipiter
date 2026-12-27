@@ -7,7 +7,6 @@ use axum::http::header::{
 use axum::http::{HeaderMap, HeaderValue, Method as HttpMethod, StatusCode};
 use axum::response::Response;
 
-use crate::route::Method;
 use crate::settings::AllowedOrigins;
 
 /// The headers a preflight allows (API-2.6).
@@ -21,7 +20,7 @@ const EXPOSED_HEADERS: &str = "Accipiter-Request-Id, Content-Language, ETag";
 
 /// The web origin of a request, against `allowed_origins`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum WebOrigin {
+pub enum WebOrigin {
     /// No `Origin` header: not a cross-origin request.
     Absent,
     /// An origin of `allowed_origins`.
@@ -31,7 +30,7 @@ pub(crate) enum WebOrigin {
 }
 
 /// The web origin of a request with `headers`.
-pub(crate) fn web_origin(headers: &HeaderMap, allowed: &AllowedOrigins) -> WebOrigin {
+pub fn web_origin(headers: &HeaderMap, allowed: &AllowedOrigins) -> WebOrigin {
     let mut values = headers.get_all(ORIGIN).iter();
     match (values.next(), values.next()) {
         (None, _) => WebOrigin::Absent,
@@ -44,23 +43,22 @@ pub(crate) fn web_origin(headers: &HeaderMap, allowed: &AllowedOrigins) -> WebOr
 
 /// Whether a request is a preflight: `OPTIONS` with `Origin` and
 /// `Access-Control-Request-Method`.
-pub(crate) fn is_preflight(method: &HttpMethod, headers: &HeaderMap) -> bool {
+pub fn is_preflight(method: &HttpMethod, headers: &HeaderMap) -> bool {
     method == HttpMethod::OPTIONS
         && headers.contains_key(ORIGIN)
         && headers.contains_key(ACCESS_CONTROL_REQUEST_METHOD)
 }
 
-/// The answer 204 to a preflight of an allowed origin, for a path answering `methods`. A path
-/// outside the route table answers no `Access-Control-Allow-Methods`.
-pub(crate) fn preflight(methods: &[Method]) -> Response {
+/// The answer 204 to a preflight of an allowed origin, for a path answering `methods`, by
+/// their HTTP names. Without any, it has no `Access-Control-Allow-Methods`.
+pub fn preflight(methods: &[&str]) -> Response {
     let mut response = Response::default();
     *response.status_mut() = StatusCode::NO_CONTENT;
     let headers = response.headers_mut();
-    if !methods.is_empty() {
-        let names: Vec<&str> = methods.iter().map(|method| method.http_name()).collect();
-        if let Ok(value) = HeaderValue::from_str(&names.join(", ")) {
-            headers.insert(ACCESS_CONTROL_ALLOW_METHODS, value);
-        }
+    if !methods.is_empty()
+        && let Ok(value) = HeaderValue::from_str(&methods.join(", "))
+    {
+        headers.insert(ACCESS_CONTROL_ALLOW_METHODS, value);
     }
     headers.insert(
         ACCESS_CONTROL_ALLOW_HEADERS,
@@ -72,7 +70,7 @@ pub(crate) fn preflight(methods: &[Method]) -> Response {
 
 /// Adds the headers of an allowed origin to `response`; any other origin receives none.
 /// `Access-Control-Allow-Credentials` is never sent (API-2.6, IDN-1.6).
-pub(crate) fn decorate(response: &mut Response, origin: &WebOrigin) {
+pub fn decorate(response: &mut Response, origin: &WebOrigin) {
     let headers = response.headers_mut();
     if let WebOrigin::Allowed(value) = origin {
         headers.insert(ACCESS_CONTROL_ALLOW_ORIGIN, value.clone());

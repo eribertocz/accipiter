@@ -7,8 +7,8 @@ use std::num::NonZeroU64;
 use std::path::PathBuf;
 
 use accipiter_core::ClientLimits;
-use accipiter_door_api::ResourceMetadata;
 use accipiter_executor_duckdb::ExecutorSettings;
+use accipiter_http::ResourceMetadata;
 use accipiter_identity::{
     Environment, IdentitySettings, InstallationTransport, RawIdentitySection,
 };
@@ -234,7 +234,7 @@ fn metadata(
 mod tests {
     use super::*;
     use crate::configuration::{DeclaredDoor, TlsDeclaration};
-    use accipiter_door_api::SettingsProblem;
+    use accipiter_http::SettingsProblem;
     use accipiter_identity::ConfigurationProblem;
 
     const VALID: &str = "environment = \"test\"\n[identity]\nresource = \"https://a.test.example\"\n\

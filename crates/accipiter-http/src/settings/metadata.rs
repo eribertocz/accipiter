@@ -6,7 +6,7 @@ use serde_json::json;
 use super::{SettingsError, SettingsProblem};
 
 /// The path where the door publishes the document (IDN-11.1).
-pub(crate) const METADATA_PATH: &str = "/.well-known/oauth-protected-resource";
+pub const METADATA_PATH: &str = "/.well-known/oauth-protected-resource";
 
 /// The `resource_name` when `identity.resource_name` is not configured (IDN-11.2).
 const DEFAULT_RESOURCE_NAME: &str = "Accipiter";
@@ -136,12 +136,14 @@ impl ResourceMetadata {
 
     /// The origin of the resource, its scheme and its host with its port, to which the door adds the path of a
     /// request to form the URI a `DPoP` proof is bound to (IDN-10.3).
-    pub(crate) fn origin(&self) -> &str {
+    #[must_use]
+    pub fn origin(&self) -> &str {
         &self.origin
     }
 
     /// The path of [`ResourceMetadata::address`], where the door serves the document.
-    pub(crate) fn served_path(&self) -> &str {
+    #[must_use]
+    pub fn served_path(&self) -> &str {
         &self.served_path
     }
 

@@ -52,17 +52,23 @@ pub(crate) struct GivenBack {
 /// What tells the delivery of an answer that its client takes no data (LIM-7.3); kept in the
 /// response until the connection takes it.
 #[derive(Clone, Default)]
-pub(crate) struct SlowClient(Arc<watch::Sender<bool>>);
+pub struct SlowClient(Arc<watch::Sender<bool>>);
 
 impl SlowClient {
     /// Whether it was told.
-    pub(crate) fn is_told(&self) -> bool {
+    #[must_use]
+    pub fn is_told(&self) -> bool {
         *self.0.borrow()
     }
 
     /// Ends once it is told.
-    pub(crate) async fn told(&self) {
+    pub async fn told(&self) {
         // The sender lives as long as `self`.
         let _ = self.0.subscribe().wait_for(|told| *told).await;
     }
 }
+
+/// The place of a request among those in progress, kept in its response until the connection takes
+/// it for as long as the answer lasts (LIM-10.1).
+#[derive(Clone)]
+pub struct HeldPlace(pub Arc<RequestPlace>);
