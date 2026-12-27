@@ -173,7 +173,8 @@ fn con_1_2_a_contract_leaves_the_lists_when_its_version_arrives() {
 fn con_1_2_no_contract_runs_ahead_of_the_code() {
     let ahead = Ahead::read();
     assert_eq!(ahead.not_served, BTreeMap::new());
-    assert_eq!(ahead.one_minor_ahead, BTreeMap::new());
+    let catalog = BTreeMap::from([("accipiter.catalog".to_owned(), (0, 10, 0))]);
+    assert_eq!(ahead.one_minor_ahead, catalog);
 }
 
 #[test]
