@@ -26,6 +26,8 @@ pub use resulting::{Identity, UserType, ValidatedIdentity};
 pub use scope::Scope;
 pub use sink::{EventSink, IdentityRecord};
 
+use accipiter_contracts::common::Door;
+
 use crate::{PortFuture, UtcTimestamp};
 
 /// Validates access tokens.
@@ -67,5 +69,27 @@ pub trait TokenValidator: Send + Sync {
         now: UtcTimestamp,
     ) -> PortFuture<'a, Result<ValidatedIdentity, IdentityRejection>> {
         Box::pin(std::future::ready(self.validate(token, proof, now)))
+    }
+
+    /// [`TokenValidator::validate_awaiting`] at `door`, whose audience is its own: that of the
+    /// MCP door is `doors.mcp.resource`, and that of any other `identity.resource` (MCP-2.4b).
+    ///
+    /// By default the MCP door accepts no token, which suits a validator that does not know its
+    /// audience: a token for one door never opens the other.
+    ///
+    /// # Errors
+    ///
+    /// As [`TokenValidator::validate`].
+    fn validate_at<'a>(
+        &'a self,
+        door: Door,
+        token: &'a AccessToken,
+        proof: Option<&'a ProofContext>,
+        now: UtcTimestamp,
+    ) -> PortFuture<'a, Result<ValidatedIdentity, IdentityRejection>> {
+        match door {
+            Door::Mcp => Box::pin(std::future::ready(Err(IdentityRejection::AudienceMismatch))),
+            Door::Api | Door::Sql => self.validate_awaiting(token, proof, now),
+        }
     }
 }

@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use accipiter_contracts::common::Door;
 use accipiter_ports::{
     DroppedScope, Identity, IdentityRejection, REGISTERED_CLAIMS, Scope, SecurityEvent, Subject,
     UserType, UtcTimestamp, ValidatedIdentity,
@@ -170,8 +171,10 @@ fn user_type(
     Ok(issuer.user_type)
 }
 
-/// Builds the identity of a token that passed every check of IDN-3.
+/// Builds the identity of a token that passed every check of IDN-3 at `door`, which decides its
+/// lane (MCP-1.4).
 pub(crate) fn identity(
+    door: Door,
     issuer: &IssuerSettings,
     claims: &Claims,
     subject: Subject,
@@ -184,7 +187,7 @@ pub(crate) fn identity(
         issuer_id: issuer.id.clone(),
         subject,
         user_type,
-        lane: issuer.lane_of(user_type, client.as_deref()),
+        lane: issuer.lane_at(door, user_type, client.as_deref()),
         scopes,
         roles: roles(issuer, claims)?,
         attributes: attributes(issuer, claims),

@@ -25,6 +25,8 @@ const KEY_ID: &str = "dev";
 pub struct DevelopmentIssuer {
     id: IssuerId,
     audience: String,
+    /// The resource identifier of the MCP door, when it is turned on (MCP-2.4b).
+    mcp_resource: Option<String>,
     key_pair: Ed25519KeyPair,
     keys: Arc<KeySet>,
 }
@@ -70,6 +72,7 @@ impl DevelopmentIssuer {
         Ok(Some(Self {
             id: IssuerId::new(DEVELOPMENT_ID.to_owned()).map_err(|_| DevelopmentIssueFailed)?,
             audience: issuer.audience().to_owned(),
+            mcp_resource: settings.mcp_resource().map(str::to_owned),
             key_pair,
             keys: Arc::new(keys),
         }))
@@ -87,12 +90,13 @@ impl DevelopmentIssuer {
 
     /// The claims of a token for `request`, issued at `now` with the identifier `jti`.
     fn claims(&self, request: &DevelopmentTokenRequest, now: UtcTimestamp, jti: &str) -> Value {
+        let audience = request.resource.as_ref().unwrap_or(&self.audience);
         let issued_at = now.unix_nanoseconds().div_euclid(1_000_000_000);
         let mut claims = request.attributes.clone();
         let registered: Map<String, Value> = [
             ("iss", json!(DEVELOPMENT_ISSUER)),
             ("sub", json!(request.subject)),
-            ("aud", json!(self.audience)),
+            ("aud", json!(audience)),
             ("iat", json!(issued_at)),
             (
                 "exp",
@@ -133,12 +137,21 @@ impl DevelopmentTokenIssuer for DevelopmentIssuer {
         &self.id
     }
 
+    fn knows_resource(&self, resource: &str) -> bool {
+        resource == self.audience || self.mcp_resource.as_deref() == Some(resource)
+    }
+
     fn issue(
         &self,
         request: &DevelopmentTokenRequest,
         now: UtcTimestamp,
         randomness: &dyn Randomness,
     ) -> Result<DevelopmentToken, DevelopmentIssueFailed> {
+        if let Some(resource) = &request.resource
+            && !self.knows_resource(resource)
+        {
+            return Err(DevelopmentIssueFailed);
+        }
         let header = json!({"alg": "EdDSA", "kid": KEY_ID, "typ": "at+jwt"});
         let claims = self.claims(request, now, &uuid_v4(randomness)?);
         let encode = |value: &Value| {

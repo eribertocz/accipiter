@@ -74,7 +74,7 @@ pub use keys::{
     FetchedKeySource, KeySet, KeySetError, KeySource, KeysUnavailable, StaticKeySource,
 };
 pub use reachability::issuer_reachability;
-pub use validation::JwtValidator;
+pub use validation::{Explained, JwtValidator};
 
 /// Accipiter loads every model with `grant_authenticated_to_all = false`. It is not
 /// configurable (IDN-7.7).

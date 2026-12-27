@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use accipiter_ports::{IssuerId, Lane, Scope, UserType};
 
+use super::issuer::Audience;
 use super::{AttributeMapping, ClaimPath, IssuerSettings, ScopeSource, SenderConstraint};
 use crate::algorithm::Algorithm;
 
@@ -45,7 +46,7 @@ pub(crate) fn settings(resource: &str) -> Option<IssuerSettings> {
         allow_external_machines: false,
         machine_marker: None,
         jwks_uri: None,
-        audience: resource.to_owned(),
+        audience: Audience::new(None, resource),
         sender_constraint: SenderConstraint::None,
         introspection: None,
     })

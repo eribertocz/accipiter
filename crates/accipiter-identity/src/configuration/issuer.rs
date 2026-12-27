@@ -1,6 +1,9 @@
 //! One trusted issuer, checked (IDN-2.2).
 
+mod doors;
 mod lanes;
+
+pub(crate) use doors::Audience;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -79,7 +82,8 @@ pub struct IssuerSettings {
     pub(crate) allow_external_machines: bool,
     pub(crate) machine_marker: Option<MachineMarker>,
     pub(crate) jwks_uri: Option<String>,
-    pub(crate) audience: String,
+    /// `expected_audience`, or the resource identifier of each door.
+    pub(crate) audience: Audience,
     pub(crate) sender_constraint: SenderConstraint,
     pub(crate) introspection: Option<IntrospectionSettings>,
 }
@@ -308,7 +312,7 @@ impl IssuerSettings {
             allow_external_machines: raw.allow_external_machines,
             machine_marker,
             attributes: attributes(raw.attributes),
-            audience: raw.expected_audience.unwrap_or_else(|| resource.to_owned()),
+            audience: Audience::new(raw.expected_audience, resource),
             issuer: raw.issuer,
             advertise: raw.advertise,
             clock_tolerance_seconds: raw.clock_tolerance_seconds,
@@ -345,12 +349,6 @@ impl IssuerSettings {
     #[must_use]
     pub fn jwks_uri(&self) -> Option<&str> {
         self.jwks_uri.as_deref()
-    }
-
-    /// The audience a token of this issuer must carry (IDN-3.7).
-    #[must_use]
-    pub fn audience(&self) -> &str {
-        &self.audience
     }
 
     /// `introspection.client_secret`, when the issuer declares introspection (IDN-9.5):

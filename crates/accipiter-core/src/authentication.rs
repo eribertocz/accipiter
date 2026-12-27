@@ -6,11 +6,12 @@ use std::sync::Arc;
 
 use accipiter_contracts::RequestId;
 use accipiter_contracts::codes::{ErrorCode, IdentityCause};
+use accipiter_contracts::common::Door;
 use accipiter_ports::{
-    AccessToken, Clock, DevelopmentToken, DevelopmentTokenIssuer, DevelopmentTokenRequest,
-    DroppedScope, EventSink, Identity, IdentityRecord, IdentityRejection, IssuerId, ProofContext,
-    Randomness, RequestIdError, Scope, ScopeInsufficient, SecurityEvent, TokenValidator,
-    generate_request_id,
+    AccessToken, Clock, DevelopmentRequestInvalid, DevelopmentToken, DevelopmentTokenIssuer,
+    DevelopmentTokenRequest, DroppedScope, EventSink, Identity, IdentityRecord, IdentityRejection,
+    IssuerId, ProofContext, Randomness, RequestIdError, Scope, ScopeInsufficient, SecurityEvent,
+    TokenValidator, generate_request_id,
 };
 
 use crate::brake::FailureBrake;
@@ -133,7 +134,7 @@ impl RequestPath {
         )
     }
 
-    /// Authenticates the request `request_id` from the network origin `origin`.
+    /// Authenticates the request `request_id` of the API door from the network origin `origin`.
     ///
     /// The checks run in this order, and the first one that fails answers: the brake
     /// (IDN-11.7), the location of the token (IDN-1.5), then the token (IDN-3). Every rejection
@@ -149,17 +150,19 @@ impl RequestPath {
         origin: IpAddr,
         presented: PresentedToken,
     ) -> Result<Identity, AuthenticationFailure> {
-        self.authenticate_exactly(request_id, origin, presented)
+        self.authenticate_exactly(Door::Api, request_id, origin, presented)
             .await
             .map(|authenticated| authenticated.identity)
             .map_err(|refused| refused.failure)
     }
 
-    /// [`RequestPath::authenticate`], with the exact code of a rejection and whether the origin
+    /// [`RequestPath::authenticate`] at `door`, which decides the audience of the token (MCP-2.4b)
+    /// while every door counts in the same brake (MCP-2.2b), with the exact code of a rejection and whether the origin
     /// became braked by it, and the scopes dropped by the ceiling, for the audit log (IDN-11.8,
     /// AUD-2.1).
     pub(crate) async fn authenticate_exactly(
         &self,
+        door: Door,
         request_id: &RequestId,
         origin: IpAddr,
         presented: PresentedToken,
@@ -189,7 +192,7 @@ impl RequestPath {
         let validated = self
             .components
             .validator
-            .validate_awaiting(&token, proof.as_ref(), instant)
+            .validate_at(door, &token, proof.as_ref(), instant)
             .await;
         match validated {
             Ok(validated) => {
@@ -271,10 +274,20 @@ impl RequestPath {
             .development
             .as_ref()
             .ok_or(DevelopmentTokenFailure::Internal)?;
-        let request = DevelopmentTokenRequest::from_json(body).map_err(|invalid| {
-            self.record(invalid.code(), Some(issuer.issuer_id()), request_id);
-            DevelopmentTokenFailure::Invalid
-        })?;
+        let known = |request: &DevelopmentTokenRequest| {
+            let resource = request.resource.as_deref();
+            resource.is_none_or(|resource| issuer.knows_resource(resource))
+        };
+        let request = DevelopmentTokenRequest::from_json(body)
+            .and_then(|request| {
+                known(&request)
+                    .then_some(request)
+                    .ok_or(DevelopmentRequestInvalid)
+            })
+            .map_err(|invalid| {
+                self.record(invalid.code(), Some(issuer.issuer_id()), request_id);
+                DevelopmentTokenFailure::Invalid
+            })?;
         let now = self.components.clock.now_utc();
         issuer
             .issue(&request, now, self.components.randomness.as_ref())
