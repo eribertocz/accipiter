@@ -3,7 +3,8 @@
 The allowed edges are those of the ENG-2 diagram of `spec/architecture/components.md`:
 
     contracts <- ports <- { components }        contracts <- ports <- core
-    core <- { doors }                           { all } <- program
+    core <- { doors }                           core <- { http, functions } <- door-api
+    { all } <- program
     worker <- executor-duckdb (the worker binary uses the executor)
     contracts, ports <- conformance (ENG-2.8: the suite runner)
     { any shipped library } <- benchmarks (ENG-2.8: the measurements)
@@ -37,6 +38,8 @@ COMPONENTS = frozenset(
     )
 )
 DOORS = frozenset({"accipiter-door-api"})
+# What the API and MCP doors share (ENG-1.6), and the SQL door may not depend on (ENG-2.3).
+SHARED_BY_DOORS = frozenset({"accipiter-http", "accipiter-functions"})
 PROGRAM = "accipiter-program"
 WORKER = "accipiter-worker"
 CONFORMANCE = "accipiter-conformance"
@@ -44,7 +47,7 @@ BENCHMARKS = "accipiter-benchmarks"
 STORAGE = "accipiter-storage"
 WINDOWS_ACL = "accipiter-windows-acl"
 WINDOWS_TARGETS = frozenset({"cfg(windows)", 'cfg(target_os = "windows")'})
-SHIPPED_LIBRARIES = frozenset({CONTRACTS, PORTS, CORE}) | COMPONENTS | DOORS
+SHIPPED_LIBRARIES = frozenset({CONTRACTS, PORTS, CORE}) | COMPONENTS | SHARED_BY_DOORS | DOORS
 ALLOWED = {
     CONTRACTS: frozenset(),
     PORTS: frozenset({CONTRACTS}),
@@ -52,7 +55,8 @@ ALLOWED = {
     PROGRAM: SHIPPED_LIBRARIES,
     WORKER: frozenset({"accipiter-executor-duckdb"}),
     **{component: frozenset({CONTRACTS, PORTS}) for component in COMPONENTS},
-    **{door: frozenset({CORE, CONTRACTS}) for door in DOORS},
+    **{shared: frozenset({CORE, CONTRACTS}) for shared in SHARED_BY_DOORS},
+    **{door: frozenset({CORE, CONTRACTS}) | SHARED_BY_DOORS for door in DOORS},
     CONFORMANCE: frozenset({CONTRACTS, PORTS}),
     BENCHMARKS: SHIPPED_LIBRARIES,
     WINDOWS_ACL: frozenset(),
@@ -71,7 +75,10 @@ def edge_violation(source, target):
     if source == WINDOWS_ACL:
         return f"ENG-2.4: {WINDOWS_ACL} depends on {target}; it depends on no crate of the workspace"
     if source in DOORS:
-        return f"ENG-2.3: {source} depends on {target}; a door depends only on core and contracts"
+        return (f"ENG-2.3: {source} depends on {target}; a door depends only on core and contracts, "
+                "and the API and MCP doors also on http and functions")
+    if source in SHARED_BY_DOORS:
+        return f"ENG-2.3: {source} depends on {target}; it depends only on core and contracts"
     if source == CORE:
         return f"ENG-2.2: {source} depends on {target}; core depends only on contracts and ports"
     if source in COMPONENTS and target in COMPONENTS:

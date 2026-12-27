@@ -104,15 +104,47 @@ class DependencyGraphTests(unittest.TestCase):
         self.assertEqual(
             messages("door-on-component"),
             ["ENG-2.3: accipiter-door-api depends on accipiter-limits; "
-             "a door depends only on core and contracts"],
+             "a door depends only on core and contracts, "
+             "and the API and MCP doors also on http and functions"],
         )
         cache = ["[dependencies]", dependency("accipiter-ports")]
         door = ["[dependencies]", dependency("accipiter-cache")]
         self.assertEqual(
             graph_messages({**BASE, "accipiter-cache": cache, "accipiter-door-api": door}),
             ["ENG-2.3: accipiter-door-api depends on accipiter-cache; "
-             "a door depends only on core and contracts"],
+             "a door depends only on core and contracts, "
+             "and the API and MCP doors also on http and functions"],
         )
+
+    def eng_2_3_the_api_door_on_what_the_doors_share_passes(self):
+        """`core <- { http, functions } <- door-api` is drawn by the diagram."""
+        core = ["[dependencies]", dependency("accipiter-ports")]
+        shared = ["[dependencies]", dependency("accipiter-contracts"), dependency("accipiter-core")]
+        door = [*shared, dependency("accipiter-functions"), dependency("accipiter-http")]
+        crates = {
+            **BASE, "accipiter-core": core, "accipiter-functions": shared,
+            "accipiter-http": shared, "accipiter-door-api": door,
+        }
+        self.assertEqual(graph_messages(crates), [])
+
+    def eng_2_3_what_the_doors_share_depends_only_on_core_and_contracts(self):
+        """Neither shared crate depends on the other, on a component, on `ports` or on a door."""
+        for source, target in (
+            ("accipiter-http", "accipiter-functions"),
+            ("accipiter-functions", "accipiter-http"),
+            ("accipiter-http", "accipiter-cache"),
+            ("accipiter-functions", "accipiter-ports"),
+            ("accipiter-functions", "accipiter-door-api"),
+        ):
+            with self.subTest(source=source, target=target):
+                crates = {**BASE, target: [], source: ["[dependencies]", dependency(target)]}
+                if target in BASE:
+                    crates[target] = BASE[target]
+                self.assertEqual(
+                    graph_messages(crates),
+                    [f"ENG-2.3: {source} depends on {target}; "
+                     "it depends only on core and contracts"],
+                )
 
     def eng_2_4_cache_on_ports_passes_and_on_another_component_fails(self):
         """The cache is a component: it depends on contracts and ports only, and never on the
