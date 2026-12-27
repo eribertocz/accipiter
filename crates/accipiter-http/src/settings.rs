@@ -151,7 +151,9 @@ pub struct SettingsError {
 }
 
 impl SettingsError {
-    pub(crate) const fn new(key: String, problem: SettingsProblem) -> Self {
+    /// The problem `problem` of the value of the configuration key `key`.
+    #[must_use]
+    pub const fn new(key: String, problem: SettingsProblem) -> Self {
         Self { key, problem }
     }
 

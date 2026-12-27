@@ -82,6 +82,8 @@ client_codes! {
         "The request body must be application/json in UTF-8.";
     ApiOriginNotAllowed => "ACC_API_ORIGIN_NOT_ALLOWED", Forbidden,
         "The origin of the request is not allowed.";
+    McpOriginNotAllowed => "ACC_MCP_ORIGIN_NOT_ALLOWED", Forbidden,
+        "The origin of the request is not allowed.";
     ApiNotFound => "ACC_API_NOT_FOUND", NotFound,
         "The path does not exist.";
     ApiMethodNotAllowed => "ACC_API_METHOD_NOT_ALLOWED", InvalidRequest,

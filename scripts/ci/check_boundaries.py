@@ -34,7 +34,11 @@ ALLOWED_PLACES = {
     "clickhouse": (("accipiter-contracts", "src/documents/receipt.rs"),),
     # ENG-1.6: what the API and MCP doors do alike with HTTP is in `accipiter-http`.
     # `accipiter-functions`, which they share too, knows no HTTP and is not here.
-    "http": (("accipiter-door-api", None), ("accipiter-http", None)),
+    "http": (
+        ("accipiter-door-api", None),
+        ("accipiter-door-mcp", None),
+        ("accipiter-http", None),
+    ),
     # ENG-1.6 exception: `accipiter-identity` MAY use an outbound HTTPS client, only to read the
     # documents and keys of issuers (IDN-2.4, IDN-4) and to call introspection (IDN-9). It uses
     # exactly the libraries of `OUTBOUND_HTTPS_LIBRARIES`, and no other one of HTTP.
@@ -44,6 +48,7 @@ ALLOWED_PLACES = {
     # client (TEC-4.3, decision 0065).
     "outbound-https": (
         ("accipiter-door-api", None),
+        ("accipiter-door-mcp", None),
         ("accipiter-http", None),
         ("accipiter-identity", None),
         ("accipiter-program", None),

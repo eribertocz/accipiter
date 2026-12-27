@@ -3,7 +3,7 @@
 The allowed edges are those of the ENG-2 diagram of `spec/architecture/components.md`:
 
     contracts <- ports <- { components }        contracts <- ports <- core
-    core <- { doors }                           core <- { http, functions } <- door-api
+    core <- { doors }                           core <- { http, functions } <- { door-api, door-mcp }
     { all } <- program
     worker <- executor-duckdb (the worker binary uses the executor)
     contracts, ports <- conformance (ENG-2.8: the suite runner)
@@ -14,7 +14,7 @@ The allowed edges are those of the ENG-2 diagram of `spec/architecture/component
 and only `accipiter-storage` depends on it, in a dependency table of the Windows targets only.
 
 The table lists the crates of the workspace only. A crate of the diagram that has no code yet,
-such as the jobs, the ClickHouse executor or the MCP and SQL doors, is not a crate of
+such as the jobs, the ClickHouse executor or the SQL door, is not a crate of
 the workspace (audit of 2026-12-14, F-31): the version that adds it adds it back here, in
 `COMPONENTS`, `DOORS` or its own entry, with its edges.
 
@@ -37,7 +37,7 @@ COMPONENTS = frozenset(
         "storage", "executor-duckdb",
     )
 )
-DOORS = frozenset({"accipiter-door-api"})
+DOORS = frozenset({"accipiter-door-api", "accipiter-door-mcp"})
 # What the API and MCP doors share (ENG-1.6), and the SQL door may not depend on (ENG-2.3).
 SHARED_BY_DOORS = frozenset({"accipiter-http", "accipiter-functions"})
 PROGRAM = "accipiter-program"

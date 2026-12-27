@@ -16,6 +16,7 @@ accipiter-catalog = { path = "crates/accipiter-catalog", version = "=0.9.0" }
 accipiter-contracts = { path = "crates/accipiter-contracts", version = "=0.9.0" }
 accipiter-core = { path = "crates/accipiter-core", version = "=0.9.0" }
 accipiter-door-api = { path = "crates/accipiter-door-api", version = "=0.9.0" }
+accipiter-door-mcp = { path = "crates/accipiter-door-mcp", version = "=0.9.0" }
 accipiter-executor-duckdb = { path = "crates/accipiter-executor-duckdb", version = "=0.9.0" }
 accipiter-functions = { path = "crates/accipiter-functions", version = "=0.9.0" }
 accipiter-http = { path = "crates/accipiter-http", version = "=0.9.0" }
