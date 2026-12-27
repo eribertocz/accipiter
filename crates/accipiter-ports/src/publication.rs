@@ -35,7 +35,6 @@ pub struct AdoptedPublication {
     adopted_at: UtcTimestamp,
     catalog: CatalogDocuments,
     manifest: Option<Arc<PublicationManifest>>,
-    personal_columns: Option<Arc<PersonalColumns>>,
 }
 
 impl AdoptedPublication {
@@ -52,7 +51,6 @@ impl AdoptedPublication {
             adopted_at,
             catalog,
             manifest: None,
-            personal_columns: None,
         }
     }
 
@@ -69,7 +67,7 @@ impl AdoptedPublication {
     /// AUD-4.5).
     #[must_use]
     pub fn with_personal_columns(mut self, columns: PersonalColumns) -> Self {
-        self.personal_columns = Some(Arc::new(columns));
+        self.catalog = self.catalog.with_personal_columns(columns);
         self
     }
 
@@ -77,7 +75,7 @@ impl AdoptedPublication {
     /// column can be determined not to be personal (AUD-4.9).
     #[must_use]
     pub fn personal_columns(&self) -> Option<&PersonalColumns> {
-        self.personal_columns.as_deref()
+        self.catalog.personal_columns()
     }
 
     /// What its manifest states, when it was given.
@@ -98,7 +96,8 @@ impl AdoptedPublication {
         self.adopted_at
     }
 
-    /// The catalog schema and state documents its manifest names, for Menura.
+    /// The catalog schema and state documents its manifest names, for Menura, with its personal
+    /// columns.
     #[must_use]
     pub const fn catalog(&self) -> &CatalogDocuments {
         &self.catalog

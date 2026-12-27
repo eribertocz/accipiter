@@ -4,7 +4,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use accipiter_ports::{
     AlarmChange, AuditError, AuditEvent, CatalogDocuments, CompilerDocument, ManifestId,
-    ModelDescription, ModelRegistryError, ModelVersion, PortFuture, RecordPosition, UtcTimestamp,
+    ModelDescription, ModelRegistryError, ModelVersion, PersonalMarks, PortFuture, RecordPosition,
+    UtcTimestamp,
 };
 
 use serde_json::json;
@@ -143,6 +144,19 @@ impl AuditTrail for World {
     }
 }
 
+/// Marks that these tests do not read: a search by value asks [`FieldPrivacy`].
+struct NonePersonal;
+
+impl PersonalMarks for NonePersonal {
+    fn is_personal_field(&self, _reference: &str) -> bool {
+        false
+    }
+
+    fn is_personal_metric(&self, _reference: &str) -> bool {
+        false
+    }
+}
+
 /// The catalog of a user with the permissions `permissions`, who sees the fields `fields`, each a
 /// reference and a type.
 pub(super) fn catalog(permissions: &str, fields: &[(&str, &str)]) -> MadeCatalog {
@@ -163,7 +177,7 @@ pub(super) fn catalog(permissions: &str, fields: &[(&str, &str)]) -> MadeCatalog
         document: CompilerDocument::new(fixtures::description(&json!(datasets))),
     };
     let settings = Arc::new(SearchSettings::default());
-    MadeCatalog::new(model('a').version(), &description, &settings).unwrap()
+    MadeCatalog::new(model('a').version(), &description, &NonePersonal, &settings).unwrap()
 }
 
 /// The catalog of a user who sees both [`FIELDS`], of type `text`.

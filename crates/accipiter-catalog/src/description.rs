@@ -11,6 +11,7 @@ use accipiter_contracts::discover::AmbiguousPath;
 use accipiter_contracts::documents::catalog::{
     AiContext, Dataset, DatasetField, Described, LogicalType, Metric, MetricKind,
 };
+use accipiter_ports::PersonalMarks;
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::{Map, Value};
@@ -38,6 +39,36 @@ impl Description {
             metrics: document.metrics.into_iter().map(Metric::from).collect(),
             ambiguous_paths: document.ambiguous_paths,
         })
+    }
+
+    /// Marks each field and each metric as `marks` says (DIS-1.5a).
+    pub(crate) fn mark(&mut self, marks: &dyn PersonalMarks) {
+        for dataset in &mut self.datasets {
+            for field in dataset.fields.iter_mut().flatten() {
+                let personal = marks.is_personal_field(field.described.reference.as_str());
+                field.personal = Some(personal);
+            }
+        }
+        for metric in &mut self.metrics {
+            let personal = marks.is_personal_metric(metric.described.reference.as_str());
+            metric.personal = Some(personal);
+        }
+    }
+
+    /// The references of the elements marked personal, in the order of the catalog: the fields of
+    /// each dataset, then the metrics.
+    pub(crate) fn personal(&self) -> Vec<&str> {
+        let fields = self.datasets.iter().flat_map(|dataset| &dataset.fields);
+        let fields = fields
+            .flatten()
+            .map(|field| (field.personal, &field.described));
+        let metrics = self.metrics.iter();
+        let metrics = metrics.map(|metric| (metric.personal, &metric.described));
+        fields
+            .chain(metrics)
+            .filter(|(personal, _)| *personal == Some(true))
+            .map(|(_, described)| described.reference.as_str())
+            .collect()
     }
 }
 
@@ -157,6 +188,7 @@ impl From<DescribedField> for DatasetField {
                 business: field.business,
             },
             logical_type: field.logical_type,
+            personal: None,
             is_time: Some(field.is_time),
             grains: Some(field.time_grains),
             additional: Map::new(),
@@ -177,6 +209,7 @@ impl From<DescribedMetric> for Metric {
                 business: metric.business,
             },
             logical_type: Some(metric.logical_type),
+            personal: None,
             kind: Some(metric.kind),
             reachable_datasets: Some(metric.reachable_datasets),
             additional: Map::new(),

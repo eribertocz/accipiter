@@ -17,7 +17,7 @@ use accipiter_ports::{
     CatalogRefusal, CatalogSearch, Catalogs, ModelDescription, TestClock, UsageCounter,
     UserCatalog, UtcTimestamp,
 };
-use common::{ai_context, body, dataset, description, field, kept_in, metric, with};
+use common::{ByColumns, ai_context, body, dataset, description, field, kept_in, metric, with};
 use doubles::Shared;
 use serde_json::{Value, json};
 
@@ -37,7 +37,7 @@ impl Replica {
     }
 
     fn with(search: SearchSettings, description: &ModelDescription) -> Self {
-        let catalogs = KeptCatalogs::searched(search);
+        let catalogs = KeptCatalogs::searched(search, Arc::new(ByColumns));
         let catalog = kept_in(&catalogs, description).unwrap();
         Self { catalogs, catalog }
     }

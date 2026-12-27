@@ -53,7 +53,7 @@ pub fn model_readers(
     let value_fields = Arc::new(ValueFields::new(&settings, services));
     let discover = DiscoverComponents {
         describer: Arc::clone(&describer) as _,
-        catalogs: Arc::new(KeptCatalogs::searched(search)),
+        catalogs: Arc::new(KeptCatalogs::searched(search, Arc::clone(&describer) as _)),
         sources: describer,
         value_searches: Arc::clone(&value_fields) as _,
         values: Arc::new(FieldQuestions),

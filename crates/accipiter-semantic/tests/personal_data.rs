@@ -9,10 +9,11 @@ mod common;
 use std::path::PathBuf;
 
 use accipiter_ports::{
-    ActiveModel, AdoptedPublication, CatalogDocuments, FieldPrivacy, ManifestId, ModelVersion,
-    PersonalColumns, UtcTimestamp,
+    ActiveModel, AdoptedPublication, CatalogDocuments, FieldPrivacy, ManifestId, ModelPrivacy,
+    ModelRegistryError, ModelVersion, ModelVersions, PersonalColumns, PersonalMarks, PortFuture,
+    StoreError, UtcTimestamp,
 };
-use accipiter_semantic::{MarkTable, PersonalDataMarks};
+use accipiter_semantic::{LoadedModels, MarkTable, PersonalDataMarks, SemanticDescriber};
 use serde_json::{Value, json};
 
 /// The Mergus commit of TEC-3.
@@ -356,5 +357,98 @@ fn dis_9_2_only_a_field_known_not_to_be_personal_may_be_searched_by_value() {
         known,
         [false],
         "its row rule reads a personal column (AUD-4.8)"
+    );
+}
+
+/// [`MODEL`] with a metric that reads a personal column in its filter, one that reads it through
+/// another metric, and one that reads another metric with none.
+fn model_of_metrics() -> String {
+    let metrics = [
+        (
+            "reachable",
+            "SUM(orders.amount) FILTER (WHERE orders.email IS NOT NULL)",
+        ),
+        ("per_buyer", "AGG(revenue) / AGG(buyers)"),
+        ("per_event", "AGG(revenue) / AGG(event_count)"),
+    ];
+    let mut model = MODEL.to_owned();
+    for (name, expression) in metrics {
+        let metric = format!(
+            "      - name: {name}\n        expression: {{dialects: [{{dialect: ANSI_SQL, expression: '{expression}'}}]}}\n"
+        );
+        model.push_str(&metric);
+    }
+    model
+}
+
+/// The registry that holds one model, or fails.
+struct Registry(Result<Vec<u8>, ModelRegistryError>);
+
+impl ModelVersions for Registry {
+    fn model_content<'a>(
+        &'a self,
+        _version: &'a ModelVersion,
+    ) -> PortFuture<'a, Result<Vec<u8>, ModelRegistryError>> {
+        Box::pin(async { self.0.clone() })
+    }
+}
+
+/// The marks the catalog shows of the model `content`, over the personal columns `columns`.
+fn marks_of_the_catalog(
+    content: Result<Vec<u8>, ModelRegistryError>,
+    columns: Option<PersonalColumns>,
+) -> Result<std::sync::Arc<dyn PersonalMarks>, ModelRegistryError> {
+    let loaded = std::sync::Arc::new(LoadedModels::new());
+    let describer = SemanticDescriber::new(std::sync::Arc::new(Registry(content)), loaded);
+    let documents = match columns {
+        Some(columns) => catalog().with_personal_columns(columns),
+        None => catalog(),
+    };
+    let version = ModelVersion::new(&"4f2a".repeat(16)).unwrap();
+    common::block_on(describer.marks(&version, &documents))
+}
+
+#[test]
+fn dis_1_5a_a_metric_is_marked_by_what_it_reads_also_in_a_filter_or_another_metric() {
+    let content = model_of_metrics().into_bytes();
+    let marks = marks_of_the_catalog(Ok(content), Some(columns(&["email"]))).unwrap();
+    for (metric, personal) in [
+        ("REVENUE", false),
+        ("BUYERS", true),
+        ("REACHABLE", true),
+        ("PER_BUYER", true),
+        ("PER_EVENT", false),
+        ("UNKNOWN", true),
+    ] {
+        assert_eq!(marks.is_personal_metric(metric), personal, "{metric}");
+    }
+    for (field, personal) in [
+        ("ORDERS.EMAIL", true),
+        ("ORDERS.AMOUNT", false),
+        ("ORDERS.UNKNOWN", true),
+    ] {
+        assert_eq!(marks.is_personal_field(field), personal, "{field}");
+    }
+}
+
+#[test]
+fn dis_1_5a_what_cannot_be_determined_is_marked() {
+    let content = model_of_metrics().into_bytes();
+    let unread = marks_of_the_catalog(Ok(content.clone()), None).unwrap();
+    assert!(unread.is_personal_metric("REVENUE"));
+    // No table of the manifest has the source of `orders`.
+    let mut others = PersonalColumns::new();
+    others.add_table("events", []);
+    let marks = marks_of_the_catalog(Ok(content), Some(others)).unwrap();
+    assert!(marks.is_personal_metric("REVENUE"));
+    assert!(marks.is_personal_field("ORDERS.AMOUNT"));
+    assert!(!marks.is_personal_metric("EVENT_COUNT"));
+    let failure = marks_of_the_catalog(
+        Err(ModelRegistryError::Storage(StoreError::Unavailable)),
+        None,
+    );
+    assert_eq!(
+        failure.err(),
+        Some(ModelRegistryError::Storage(StoreError::Unavailable))
     );
 }

@@ -59,6 +59,12 @@ pub fn field_name(number: usize) -> String {
     format!("FIELD{number:03}Z")
 }
 
+/// Whether Mergus labels the column of the field `name` as personal: every third one.
+pub fn is_labelled(name: &str) -> bool {
+    let last = name.trim_end_matches('Z').bytes().last().unwrap();
+    last % 3 == 2
+}
+
 pub fn metric_name(number: usize) -> String {
     format!("METRIC{number:03}Z")
 }
@@ -205,11 +211,22 @@ impl TestModel {
         CatalogDocuments::new(schema.to_string().into_bytes(), b"{}".to_vec())
     }
 
-    /// The personal columns of its tables: none.
+    /// The personal columns of its tables: those that [`is_labelled`] names.
     pub fn personal_columns(&self) -> PersonalColumns {
+        self.columns(is_labelled)
+    }
+
+    /// The columns of its tables, none of which is personal.
+    pub fn no_personal_columns(&self) -> PersonalColumns {
+        self.columns(|_| false)
+    }
+
+    fn columns(&self, is_personal: impl Fn(&str) -> bool) -> PersonalColumns {
         let mut columns = PersonalColumns::new();
         for dataset in &self.datasets {
-            columns.add_table(&format!("main.{}", dataset_name(dataset.number)), []);
+            let fields = dataset.fields.iter().map(|(number, _)| field_name(*number));
+            let labelled = fields.filter(|field| is_personal(field));
+            columns.add_table(&format!("main.{}", dataset_name(dataset.number)), labelled);
         }
         columns
     }

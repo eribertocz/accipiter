@@ -144,6 +144,14 @@ pub struct DatasetField {
     /// `type`.
     #[serde(rename = "type")]
     pub logical_type: LogicalType,
+    /// `personal`: whether it holds personal data (DIS-1.5a); absent in a document
+    /// before 1.1.0, whose reader treats the field as personal.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub personal: Option<bool>,
     /// `is_time`.
     #[serde(
         default,
@@ -177,6 +185,14 @@ pub struct Metric {
         skip_serializing_if = "Option::is_none"
     )]
     pub logical_type: Option<LogicalType>,
+    /// `personal`: whether it holds personal data (DIS-1.5a); absent in the list
+    /// (DIS-2.4a) and in a document before 1.1.0, whose reader treats the metric as personal.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub personal: Option<bool>,
     /// `kind`.
     #[serde(
         default,
@@ -210,7 +226,7 @@ pub enum MetricKind {
 
 impl Contract for Catalog {
     const NAME: &'static str = CatalogContract::TEXT;
-    const VERSION: &'static str = "1.0.0";
+    const VERSION: &'static str = "1.1.0";
     const MAJOR_VERSION: u64 = 1;
 }
 

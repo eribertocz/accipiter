@@ -1,5 +1,5 @@
 //! The personal columns a manifest declares (MG-REQ-1037), as the audit log reads them to mask
-//! the values of filters (AUD-4.5, AUD-4.9).
+//! the values of filters and the catalog to mark its elements (AUD-4.5, AUD-4.9, DIS-1.5a).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -26,6 +26,12 @@ impl PersonalColumns {
             .entry(name.to_owned())
             .or_default()
             .extend(columns);
+    }
+
+    /// The personal columns of each table, by its `name`.
+    #[must_use]
+    pub const fn tables(&self) -> &BTreeMap<String, BTreeSet<String>> {
+        &self.tables
     }
 
     /// The personal columns of the table that `source` names, as the manifest writes them;

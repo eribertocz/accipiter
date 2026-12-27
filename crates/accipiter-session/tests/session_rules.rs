@@ -135,7 +135,8 @@ async fn ses_1_4_every_table_of_a_session_is_read_from_one_publication() {
         .adopt(second, seconds(SECOND_ADOPTED + 60));
     let pinned = pin(&world, &presented).await;
     assert_eq!(pinned.publication.manifest_id(), &first.manifest_id);
-    assert_eq!(pinned.publication.catalog(), &first.catalog);
+    let expected = first.adopted(pinned.publication.adopted_at());
+    assert_eq!(pinned.publication.catalog(), expected.catalog());
     let manifest = pinned.publication.manifest().unwrap();
     assert_eq!(manifest.tables, first.tables);
     assert_ne!(manifest.tables.len(), 0);

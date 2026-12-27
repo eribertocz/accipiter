@@ -11,8 +11,8 @@ use accipiter_ports::{
     CatalogPage, CatalogRefusal, CatalogView, KnownVersions, ModelDescription, UserCatalog,
 };
 use common::{
-    ai_context, dataset, described, description, field, made, metric, page, request, translated,
-    try_made, whole, with,
+    ai_context, dataset, described, description, field, made, made_with, metric, page, request,
+    translated, try_made, whole, with,
 };
 use proptest::prelude::*;
 use serde_json::{Value, json};
@@ -127,6 +127,10 @@ fn delivered(element: &Value) -> Value {
     let mut element = element.clone();
     let members = element.as_object_mut().unwrap();
     members.remove("sql_metrics");
+    if members.contains_key("logical_type") {
+        // A field or a metric, whose mark these catalogs calculate as `false` (DIS-1.5a).
+        members.insert("personal".to_owned(), json!(false));
+    }
     for (menura, accipiter) in [
         ("name", "reference"),
         ("logical_type", "type"),
@@ -337,25 +341,26 @@ fn dis_2_2a_each_language_has_its_version_and_the_rest_never_changes() {
 /// apart, by another program.
 #[test]
 fn eng_4_1_a_catalog_its_version_and_its_cursor_are_always_the_same_bytes() {
+    let personal = [("ORDERS", "DAY"), ("METRICS", "LOAD")];
     let one = page(
-        &*made(&two_datasets_and_three_metrics()),
+        &*made_with(&two_datasets_and_three_metrics(), &personal),
         "",
         &request(CatalogView::List, 2, None),
     );
     let written = to_canonical_json(&one).unwrap();
     let again = page(
-        &*made(&two_datasets_and_three_metrics()),
+        &*made_with(&two_datasets_and_three_metrics(), &personal),
         "",
         &request(CatalogView::List, 2, None),
     );
     assert_eq!(written, to_canonical_json(&again).unwrap());
     assert_eq!(
         one.catalog_version.as_str(),
-        "acc-cat1:acf72f5d5f523b3c226623fc47bf52793ed44c3ec7c99035a66eefcb54b3f6bb"
+        "acc-cat1:442c0aa59212e55996fc5f5245d8265c60907bf213ce688b6b0c10596e1b1f5f"
     );
     assert_eq!(
         one.next_cursor.unwrap().as_str(),
-        "AAAAAAAAAAJ4Aob8Tv59YizVp5Kt12hT"
+        "AAAAAAAAAALeWf-uvDgc_0wet-JXeMCX"
     );
 }
 

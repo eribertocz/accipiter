@@ -18,12 +18,14 @@ use crate::{
 };
 
 /// What a catalog depends on before it is described: the loaded model, which is a version and a
-/// catalog schema, and every role and attribute of the admitted security context (DIS-2.5).
+/// catalog schema, every role and attribute of the admitted security context, and the personal
+/// columns of the publication (DIS-2.5).
 #[derive(Debug, Clone, Copy)]
 pub struct CatalogKey<'a> {
     /// The version of the model.
     pub version: &'a ModelVersion,
-    /// The catalog documents it is read against. Only their schema counts.
+    /// The catalog documents it is read against. Only their schema and their
+    /// personal columns count.
     pub catalog: &'a CatalogDocuments,
     /// The identity, for its roles and attributes.
     pub identity: &'a Identity,

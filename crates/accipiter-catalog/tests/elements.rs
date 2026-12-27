@@ -7,8 +7,8 @@ mod common;
 use accipiter_contracts::discover::Element;
 use accipiter_ports::{CatalogRefusal, CatalogView};
 use common::{
-    ai_context, combinable_body, dataset, description, element_body, field, made, metric, page,
-    request, translated, whole, with,
+    ai_context, combinable_body, dataset, description, element_body, field, made, made_with,
+    metric, page, request, translated, whole, with,
 };
 use serde_json::{Value, json};
 
@@ -244,4 +244,57 @@ fn dis_3_2a_at_most_a_hundred_ambiguous_paths_and_whether_there_are_more() {
             paths[99]
         );
     }
+}
+
+#[test]
+fn dis_1_5a_every_function_that_describes_an_element_gives_its_mark() {
+    let datasets = [
+        dataset("ORDERS", &[field("ORDERS.ID"), field("ORDERS.EMAIL")]),
+        dataset("ZONES", &[field("ZONES.NAME")]),
+    ];
+    let metrics = [metric("BUYERS", &["ORDERS"]), metric("ENERGY", &["ORDERS"])];
+    let personal = [("ORDERS", "EMAIL"), ("METRICS", "BUYERS")];
+    let catalog = made_with(&description(&datasets, &metrics, &[]), &personal);
+    let written = serde_json::to_value(whole(&*catalog, "")).unwrap();
+    let marks = |elements: &Value| -> Vec<Value> {
+        let elements = elements.as_array().unwrap().iter();
+        elements
+            .map(|element| element["personal"].clone())
+            .collect()
+    };
+    assert_eq!(marks(&written["datasets"][0]["fields"]), [false, true]);
+    assert_eq!(marks(&written["datasets"][1]["fields"]), [false]);
+    assert_eq!(marks(&written["metrics"]), [true, false]);
+    assert_eq!(written["datasets"][0].get("personal"), None);
+    for (kind, reference, personal) in [
+        ("field", "ORDERS.ID", false),
+        ("field", "ORDERS.EMAIL", true),
+        ("metric", "BUYERS", true),
+        ("metric", "ENERGY", false),
+    ] {
+        let answer = catalog.element(None, &element_body(kind, reference));
+        let element = serde_json::to_value(answer.unwrap().element).unwrap();
+        assert_eq!(element["personal"], personal, "{reference}");
+    }
+    let combinable = catalog.combinable(None, &combinable_body(&["ENERGY"]));
+    let combinable = serde_json::to_value(combinable.unwrap()).unwrap();
+    assert_eq!(combinable["datasets"][0], written["datasets"][0]);
+}
+
+/// The mark hides nothing: apart from it and from the version, the catalog is the same.
+#[test]
+fn dis_1_5a_the_mark_hides_no_element() {
+    let datasets = [dataset("ZONES", &[field("ZONES.NAME")])];
+    let described = description(&datasets, &[metric("ENERGY", &["ZONES"])], &[]);
+    let unmarked = |personal: &[(&str, &str)]| {
+        let mut catalog = whole(&*made_with(&described, personal), "");
+        catalog.catalog_version = whole(&*made(&described), "").catalog_version;
+        for field in catalog.datasets[0].fields.iter_mut().flatten() {
+            assert!(field.personal.take().is_some());
+        }
+        assert!(catalog.metrics[0].personal.take().is_some());
+        catalog
+    };
+    let all = [("ZONES", "NAME"), ("METRICS", "ENERGY")];
+    assert_eq!(unmarked(&all), unmarked(&[]));
 }
