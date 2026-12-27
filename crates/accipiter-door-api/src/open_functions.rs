@@ -11,8 +11,8 @@ use axum::response::Response;
 use serde_json::Map;
 
 use crate::later::not_yet_available;
-use crate::media::is_acceptable;
 use crate::route::{Method, Route, Version};
+use accipiter_http::media::is_acceptable;
 
 /// A function of IDN-1.1, which requires no token.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

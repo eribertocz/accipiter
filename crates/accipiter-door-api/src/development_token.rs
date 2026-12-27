@@ -10,7 +10,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use serde_json::{Map, json};
 
-use crate::media::is_acceptable;
+use accipiter_http::media::is_acceptable;
 
 /// What one request to the token endpoint carries.
 pub(crate) struct DevelopmentRequest<'a> {

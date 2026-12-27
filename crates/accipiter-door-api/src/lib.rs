@@ -77,7 +77,6 @@ mod discover;
 mod handler;
 mod later;
 mod matching;
-mod media;
 mod open_functions;
 mod protected;
 mod query;

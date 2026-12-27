@@ -5,10 +5,12 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use accipiter_contracts::codes::ErrorCode;
+use accipiter_contracts::common::Door as DoorName;
 use accipiter_core::{QueryPath, RequestKind, RequestPath, RequestPlace};
 use accipiter_functions::RequestBody;
 use accipiter_http::body::{MAXIMUM_BODY, ReadBody, read_body};
 use accipiter_http::cors::{WebOrigin, decorate, is_preflight, preflight, web_origin};
+use accipiter_http::request_count::count;
 use accipiter_http::responses::{document_response, finish, internal, problem_of};
 use accipiter_http::{
     Activity, AllowedOrigins, BODY_LIMIT, ForwardedForHeader, HeldPlace, METADATA_PATH,
@@ -58,7 +60,7 @@ pub(crate) async fn handle(State(connection): State<Connection>, request: Reques
     let Ok(request_id) = shared.path.start() else {
         let mut response = internal();
         finish(&mut response, None);
-        crate::request_count::count(&response);
+        count(DoorName::Api, &response);
         return response;
     };
     let (parts, body) = request.into_parts();
@@ -92,7 +94,7 @@ pub(crate) async fn handle(State(connection): State<Connection>, request: Reques
     };
     decorate(&mut response, &origin);
     finish(&mut response, Some(request_id));
-    crate::request_count::count(&response);
+    count(DoorName::Api, &response);
     response
 }
 
