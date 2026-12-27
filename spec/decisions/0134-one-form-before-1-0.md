@@ -12,11 +12,14 @@ versions coexist, each reading what the other writes.
 
 ## Decision
 
-- **Up to 1.0.0, itself included, one form, with no exception** (RDM-9.1): 1.0.0 keeps nothing of 0.x, and what is replaced is deleted in the same version, with
-  everything that existed for it. The old form is an ordinary error that says the file, the line and
-  what to write (ADM-2.11a).
+- **Up to 1.0.0, itself included, one form, with no exception** (RDM-9.1): 1.0.0
+  keeps nothing of 0.x, and what is replaced is deleted in the same version, with everything that
+  existed for it. The old form is an ordinary error that says the file, the line and what to write
+  (ADM-2.11a).
 - **After 1.0.0, compatibility within the major version** (RDM-9.2), with a warning, and a removal only
   in a major version, announced at least one minor version before.
+- **Each major version starts again** (RDM-9.2, RDM-9.4): 2.0.0 deletes all that was old, accepts one
+  version of each contract, and deletes the compatibility tests of 1.x.
 - **Always** (RDM-9.3, RDM-9.4): the user's data passes to the new version, and what another project
   reads has a version of its own and never breaks without telling that project before.
 - **No exception for stored data.** The readers of the audit records of 0.4.0 and earlier, and of the
