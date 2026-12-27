@@ -60,7 +60,7 @@ Nobody reads your chat. What counts is the issue, the pull request and the code.
 - Never print or store an access token, a session ticket, a credential or a result value in logs, traces or errors (IDN-1.7, ENG-3.10).
 - Never name an engine outside the executors or a protocol outside its door (ENG-1).
 - Never add a dependency that is not approved in `deny.toml` (TEC-2.1).
-- Never keep an old form before 1.0.0: what an issue replaces is deleted in the same pull request, with its reader, its warnings and any converter. The user's stored data stays readable (RDM-9).
+- Never keep an old form before 1.0.0: what an issue replaces is deleted in the same pull request, with its reader, its warnings and any converter. A change of the form in which the user's data is stored needs a decision first (RDM-9).
 - Never commit secrets, generated artifacts or commented-out code.
 - Never touch a file the issue does not list under "Files".
 

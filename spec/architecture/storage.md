@@ -56,10 +56,10 @@ and work places instead (decision 0111, OPS-2.8 to OPS-2.13).
 
 ### Owner of a kept object (from 0.6.0)
 
-- **OPS-2.14.** **Owner digest.** The durable place keeps the owner of a kept receipt (API-4.2) and of a request status (API-6.1) only as an owner digest, never the identity in clear. The input of a digest is the issuer identifier and the subject (IDN-2.5), each as the 8-byte big-endian count of its UTF-8 bytes followed by those bytes. The **keyed form** is `k1:` followed by the lowercase hexadecimal HMAC-SHA-256 of that input under the owner digest key. The **unkeyed form**, written before 0.7.0, is the lowercase hexadecimal SHA-256 of the same input, with no prefix: 64 characters.
+- **OPS-2.14.** **Owner digest.** The durable place keeps the owner of a kept receipt (API-4.2) and of a request status (API-6.1) only as an owner digest, never the identity in clear. The input of a digest is the issuer identifier and the subject (IDN-2.5), each as the 8-byte big-endian count of its UTF-8 bytes followed by those bytes. The digest is `k1:` followed by the lowercase hexadecimal HMAC-SHA-256 of that input under the owner digest key.
 - **OPS-2.14a.** **Owner digest key.** The key is `storage.owner_digest_key`, a secret in the form of an encryption key (OPS-4.1a), required from 0.6.0: a configuration without it is invalid, `required` (ADM-2.9a). It is a key of its own (OPS-4.3): at start-up it is compared with the encryption keys as OPS-4.3a states, and a key equal to one of them stops the start with `ACC_OPS_KEY_REUSED`. The durable place never holds it.
-- **OPS-2.14b.** **Reading both forms.** From 0.6.0 an owner matches a stored digest in the keyed form when the HMAC of its input equals it, and in the unkeyed form when the SHA-256 of its input equals it; any other stored value matches no owner, and the object answers as a nonexistent one (ERR-1.7). An object is never rewritten to change its form: an unkeyed digest stays until its object is deleted with the audit period it belongs to (AUD-9.7).
-- **OPS-2.14c.** **Writing the keyed form.** Every new digest is written in the keyed form. 0.6.0 and earlier wrote the unkeyed one, and what they wrote is the user's data: it stays readable (OPS-2.14b, RDM-9.3).
+- **OPS-2.14b.** **Reading it.** An owner matches a stored digest when the digest of its input equals it. Any other stored value matches no owner, and the object answers as a nonexistent one (ERR-1.7); so does, from 0.10.0, the digest without a key that 0.6.0 and earlier wrote (RDM-9.1). An object is never rewritten to change its form.
+- **OPS-2.14c.** **One form.** Every digest is written in the form of OPS-2.14, and no other one is written or read.
 
 ## OPS-3 Consequences of having no shared state server
 
@@ -152,12 +152,12 @@ otlp_endpoint = "https://otel.example.com:4318"
 | 18 | Local seals place without a copy | Status says `local_only`, and the start-up log says what that protects | OPS-2.13 |
 | 19 | A local durable place and no `deployment.expected_replicas` | Before 0.6.0, `ACC_OPS_LOCAL_PLACE_SHARED`; from 0.6.0 it counts as 1 and Accipiter starts | OPS-2.9, ADM-10.12 |
 | 20 | Durable at `file:///data/a`, work at `file:///data/a/work` | Accipiter does not start, `ACC_ADM_CONFIG_INVALID` | OPS-2.8 |
-| 21 | A receipt kept by 0.5.0 (unkeyed digest), read by its owner on 0.6.0 | Delivered; the object is not rewritten | OPS-2.14b |
-| 22 | A receipt whose digest is in the keyed form, read by its owner and by another identity | Delivered to the owner; the other gets `ACC_RCP_NOT_FOUND` | OPS-2.14, OPS-2.14b |
+| 21 | A receipt whose owner line is 64 lowercase hexadecimal characters without `k1:`, read by the identity it was made from | `ACC_RCP_NOT_FOUND`; the object is not changed | OPS-2.14b |
+| 22 | A receipt read by its owner and by another identity | Delivered to the owner; the other gets `ACC_RCP_NOT_FOUND` | OPS-2.14, OPS-2.14b |
 | 23 | A configuration without `storage.owner_digest_key` | Invalid: `storage.owner_digest_key: required` | OPS-2.14a |
 | 24 | `storage.owner_digest_key` with the same 32 bytes as `audit.sealed_key` | Accipiter does not start, `ACC_OPS_KEY_REUSED` | OPS-2.14a |
-| 25 | A receipt written by 0.6.0 | Its owner line is 64 lowercase hexadecimal characters (unkeyed form) | OPS-2.14c |
-| 26 | A receipt whose owner line is in the keyed form, read on 0.6.0 by its owner | Delivered | OPS-2.14b, OPS-2.14c |
+| 25 | A receipt that is kept | Its owner line is `k1:` and 64 lowercase hexadecimal characters | OPS-2.14c |
+| 26 | `accipiter backup verify` over a receipt whose owner line has no `k1:` | `ACC_AUD_UNAVAILABLE`, exit status 1 | OPS-2.14c, ADM-10.9 |
 | 27 | The durable place after receipts were kept | No object holds an issuer identifier or a subject in clear, nor the owner digest key | OPS-2.14, OPS-2.14a |
 
 ## Open verification
