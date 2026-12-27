@@ -8,7 +8,7 @@
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
-use accipiter_door_api::{AllowedOrigins, ForwardedForHeader, ResourceMetadata, SettingsError};
+use accipiter_http::{AllowedOrigins, ForwardedForHeader, ResourceMetadata, SettingsError};
 use accipiter_identity::InstallationTransport;
 use accipiter_storage::secrets::SecretReference;
 use toml::{Table, Value};

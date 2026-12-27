@@ -6,7 +6,8 @@
 //! it, is `ACC_INTERNAL: cannot use the TLS certificate of doors.api.tls`; a key that is not
 //! one PEM private key is `ACC_OPS_SECRET_INVALID`.
 
-use accipiter_door_api::{ApiDoorSettings, DoorSwitch, TlsError, TlsIdentity, Transport};
+use accipiter_door_api::{ApiDoorSettings, DoorSwitch};
+use accipiter_http::{TlsError, TlsIdentity, Transport};
 use accipiter_storage::secrets::SecretReader;
 
 use super::{ServeFailure, secrets};

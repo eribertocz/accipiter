@@ -22,7 +22,7 @@ const LARGEST_EXACT: i128 = (1 << 53) - 1;
 
 /// A column whose Arrow type no logical type of the contract has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct ValueError;
+pub struct ValueError;
 
 /// The values of `array`, one per row; `null` where it is null.
 pub(crate) fn column_values(array: &dyn Array) -> Result<Vec<Value>, ValueError> {

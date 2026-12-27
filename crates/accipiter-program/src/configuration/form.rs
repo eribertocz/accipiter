@@ -4,7 +4,7 @@
 //! These checks run on the merged table, once the schema found no problem: every value has the
 //! TOML type the reference shows.
 
-use accipiter_door_api::ForwardedForHeader;
+use accipiter_http::ForwardedForHeader;
 use accipiter_identity::InstallationTransport;
 use toml::{Table, Value};
 

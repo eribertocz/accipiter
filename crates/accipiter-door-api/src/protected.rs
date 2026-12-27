@@ -8,24 +8,25 @@ use accipiter_contracts::codes::ErrorCode;
 use accipiter_core::{
     DiscoverReceived, Identity, QueryPath, RequestId, RequestPath, RequestPlace, SessionReceived,
 };
+use accipiter_functions::RequestBody;
+use accipiter_http::form::has_unknown_field;
+use accipiter_http::identity_responses::{authentication_failure, scope_insufficient};
+use accipiter_http::network_origin;
+use accipiter_http::presented::{BoundRequest, presented_token};
+use accipiter_http::responses::{document_response, problem_of};
+use accipiter_http::{ForwardedForHeader, ResourceMetadata};
 use axum::http::header::ALLOW;
 use axum::http::{HeaderMap, HeaderValue};
 use axum::response::Response;
 use serde_json::Map;
 
 use crate::caller::Caller;
-use crate::form::has_unknown_field;
-use crate::identity_responses::{authentication_failure, scope_insufficient};
 use crate::later::not_yet_available;
 use crate::matching::Target;
 use crate::media::is_acceptable;
-use crate::network_origin::network_origin;
-use crate::presented::{BoundRequest, presented_token};
 use crate::request_count::{CountedLane, is_administration};
-use crate::responses::{document_response, problem_of};
 use crate::route::{Method, Route, Version};
 use crate::served::ServedFunction;
-use crate::settings::{ForwardedForHeader, ResourceMetadata};
 
 /// What the door knows that a request requiring a token needs.
 pub(crate) struct Door<'a> {
@@ -48,25 +49,6 @@ pub(crate) struct ProtectedRequest<'a> {
     pub(crate) request_id: RequestId,
     /// Its place among the requests in progress (LIM-10.1).
     pub(crate) place: &'a RequestPlace,
-}
-
-/// The body of a request requiring a token.
-#[derive(Clone, Copy)]
-pub(crate) enum RequestBody<'a> {
-    /// The whole body.
-    Read(&'a [u8]),
-    /// The body of a query passed the size limit and was not read (REC-2.5).
-    TooLarge,
-}
-
-impl<'a> RequestBody<'a> {
-    /// The bytes read: none for a body over the size limit.
-    pub(crate) const fn bytes(self) -> &'a [u8] {
-        match self {
-            Self::Read(bytes) => bytes,
-            Self::TooLarge => &[],
-        }
-    }
 }
 
 /// The answer to a request that requires a token.

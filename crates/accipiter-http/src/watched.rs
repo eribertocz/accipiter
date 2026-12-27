@@ -13,8 +13,7 @@ use hyper::body::{Frame, Incoming, SizeHint};
 
 use crate::activity::{Activity, OpenRequest};
 use crate::content::Content;
-use crate::handler::HeldPlace;
-use crate::open_answer::SlowClient;
+use crate::open_answer::{HeldPlace, SlowClient};
 
 /// The service of a connection, `inner`, that notes in `activity` each request until the end of
 /// its response.

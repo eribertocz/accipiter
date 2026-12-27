@@ -1,13 +1,9 @@
-//! ERR-3.1 and ERR-3.5: the RFC 9457 form of an error document in the API door.
-
-#![cfg(test)]
+//! ERR-3.1 and ERR-3.5: the RFC 9457 form of an error document of a response.
 
 use accipiter_contracts::RequestId;
-use accipiter_contracts::codes::ErrorCode;
-use accipiter_contracts::documents::error::{ErrorClass, ErrorDocument};
 use accipiter_contracts::failure::{AccipiterError, unexpected_failure};
-use accipiter_door_api::problem::{PROBLEM_MEDIA_TYPE, code_status, problem, status_of};
-use serde_json::Value;
+
+use super::*;
 
 const REQUEST_ID: &str = "0193a1b2-7c3d-7e4f-8a5b-6c7d8e9f0a1b";
 

@@ -26,6 +26,7 @@ accipiter-storage.workspace = true
 accipiter-executor-duckdb.workspace = true
 accipiter-core.workspace = true
 accipiter-door-api.workspace = true
+accipiter-http.workspace = true
 hyper.workspace = true
 hyper-rustls.workspace = true
 hyper-util.workspace = true

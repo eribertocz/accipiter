@@ -1,5 +1,5 @@
-//! The settings of the API door: the `[doors.api]` keys, checked (API-1.4, API-2.2, API-2.6,
-//! API-2.10, IDN-11.2).
+//! The settings of what a door does with HTTP, checked: its TLS, the header of the equipment in
+//! front, its origins and its metadata (API-2.1, API-2.2, API-2.6, API-2.10, IDN-11.2).
 //!
 //! The program reads the configuration file and builds these settings; an invalid value is a
 //! [`SettingsError`], and Accipiter does not start.
@@ -7,40 +7,15 @@
 mod metadata;
 mod origins;
 
-pub(crate) use metadata::METADATA_PATH;
-pub use metadata::ResourceMetadata;
+pub use metadata::{METADATA_PATH, ResourceMetadata};
 pub use origins::AllowedOrigins;
 
 use std::fmt;
-use std::net::SocketAddr;
 
 use accipiter_contracts::codes::ErrorCode;
 use axum::http::HeaderName;
 
 use crate::tls::TlsError;
-
-/// Whether the door listens (API-1.4).
-#[derive(Debug)]
-pub enum DoorSwitch {
-    /// `enabled = false`: the door does not listen on its port (API-1.4, RDM-4.2).
-    Off,
-    /// `enabled = true`, with the settings of the door.
-    On(ApiDoorSettings),
-}
-
-/// The settings of a door that listens.
-#[derive(Debug)]
-pub struct ApiDoorSettings {
-    /// `listen`: the address and port. With `tls.mode = "upstream"`, the only interface the
-    /// door listens on (API-2.2).
-    pub listen: SocketAddr,
-    /// `allowed_origins` (API-2.6).
-    pub allowed_origins: AllowedOrigins,
-    /// `tls` (API-2.1, API-2.2).
-    pub transport: Transport,
-    /// The protected resource metadata (IDN-11.2).
-    pub metadata: ResourceMetadata,
-}
 
 /// `tls.mode`: who encrypts the connection (API-2.1, API-2.2).
 #[derive(Debug)]

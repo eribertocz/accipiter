@@ -17,6 +17,7 @@ use std::sync::Arc;
 
 use accipiter_contracts::common::ResultFormat;
 use accipiter_core::{ResultItem, ResultStream};
+use accipiter_http::SlowClient;
 use axum::body::{Body, Bytes};
 use axum::http::header::CONTENT_TYPE;
 use axum::http::{HeaderValue, StatusCode};
@@ -25,7 +26,6 @@ use axum::response::Response;
 use super::Delivered;
 use crate::accept::media_type;
 use crate::arrow_stream::ArrowEncoder;
-use crate::open_answer::SlowClient;
 use queue::{Queue, QueueBody};
 
 /// The encoded bytes waiting for the client below which the next batch is asked for: half the

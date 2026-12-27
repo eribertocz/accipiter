@@ -29,12 +29,11 @@ use accipiter_cache::ReplicaCache;
 use accipiter_catalog::SearchSettings;
 use accipiter_core::interfaces::CurrentPublication;
 use accipiter_core::{Components, DataComponents, QueryPath, RequestPath};
-use accipiter_door_api::{
-    AllowedOrigins, ApiDoorSettings, DoorSwitch, ResourceMetadata, Transport, start,
-};
+use accipiter_door_api::{ApiDoorSettings, DoorSwitch, start};
 use accipiter_executor_duckdb::{
     LaneResources, PoolDeclaration, PoolExecutor, Recycling, WorkerPool,
 };
+use accipiter_http::{AllowedOrigins, ResourceMetadata, Transport};
 use accipiter_limits::Limits;
 use accipiter_ports::{
     Administrator, DeclaredFields, DiscoverSettings, IssuerId, ModelRegistry, ModelVersions,

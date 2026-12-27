@@ -8,7 +8,7 @@
 use std::path::Path;
 
 use accipiter_contracts::codes::StartupCode;
-use accipiter_door_api::{TlsError, TlsIdentity};
+use accipiter_http::{TlsError, TlsIdentity};
 use accipiter_storage::secrets::{SecretError, SecretReader, SecretReference};
 use toml::{Table, Value};
 

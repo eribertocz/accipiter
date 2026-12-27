@@ -84,7 +84,7 @@ pub(crate) fn count(response: &Response) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::responses::{bare, bare_error, internal};
+    use accipiter_http::responses::{bare, bare_error, internal};
     use axum::http::StatusCode;
 
     #[test]

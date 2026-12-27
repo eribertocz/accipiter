@@ -12,9 +12,8 @@ use accipiter_core::{
     AuditRange, OutcomeStatus, PageLimit, PageRequest, RecordedUser, SearchFilter, SearchRequest,
     UsageDays, UtcDay, parse_instant,
 };
+use accipiter_http::form::fields;
 use serde_json::{Map, Value};
-
-use crate::form::fields;
 
 /// The members of a search (AUD-8.1a).
 const SEARCH_MEMBERS: [&str; 11] = [

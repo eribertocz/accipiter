@@ -12,11 +12,11 @@ use accipiter_core::{
     AdminReceived, AuthenticationFailure, DiscoverReceived, Identity, PresentedToken, QueryPath,
     Received, RequestId, RequestPath, RequestPlace, SessionReceived,
 };
+use accipiter_http::responses::problem_of;
 use axum::response::Response;
 use serde_json::Map;
 
 use crate::protected::Door;
-use crate::responses::problem_of;
 use crate::route::Route;
 use crate::served::ServedFunction;
 

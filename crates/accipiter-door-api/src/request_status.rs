@@ -6,12 +6,12 @@ use accipiter_core::interfaces::CancelledBy;
 use accipiter_core::{
     AdminReceived, CancelAnswer, Identity, QueryPath, RequestId, RequestPlace, RequestStatus,
 };
+use accipiter_http::responses::{document_response, internal, with_body};
 use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::{Value, json};
 
 use crate::request_count::CountedLane;
-use crate::responses::{document_response, internal, with_body};
 
 /// The media type of the status body.
 const JSON: &str = "application/json";

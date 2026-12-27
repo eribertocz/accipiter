@@ -1,4 +1,4 @@
-//! The RFC 9457 form of an error document in the API door (ERR-3.1).
+//! The RFC 9457 form of an error document (ERR-3.1).
 //!
 //! The body is an `application/problem+json` object: `type` is `urn:accipiter:error:<code>`,
 //! `title` the message of the document, `status` the HTTP status that the table of its code gives,
@@ -15,25 +15,24 @@ use accipiter_contracts::documents::error::{ErrorClass, ErrorDocument, ErrorSour
 use serde_json::Value;
 
 /// The media type of an error body (RFC 9457).
-pub const PROBLEM_MEDIA_TYPE: &str = "application/problem+json";
+pub(crate) const PROBLEM_MEDIA_TYPE: &str = "application/problem+json";
 
 /// The prefix of `type`: a stable address per code.
 const TYPE_PREFIX: &str = "urn:accipiter:error:";
 
-/// An error document rendered for the API door.
+/// An error document rendered for a response.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Problem {
+pub(crate) struct Problem {
     /// The HTTP status of the code, or else of its class.
-    pub status: u16,
+    pub(crate) status: u16,
     /// Always [`PROBLEM_MEDIA_TYPE`].
-    pub media_type: &'static str,
+    pub(crate) media_type: &'static str,
     /// The problem object, in canonical JSON.
-    pub body: Vec<u8>,
+    pub(crate) body: Vec<u8>,
 }
 
 /// The HTTP status of `class` (ERR-3 table).
-#[must_use]
-pub const fn status_of(class: ErrorClass) -> u16 {
+pub(crate) const fn status_of(class: ErrorClass) -> u16 {
     match class {
         ErrorClass::InvalidRequest => 400,
         ErrorClass::Unauthenticated => 401,
@@ -54,8 +53,7 @@ pub const fn status_of(class: ErrorClass) -> u16 {
 /// The HTTP status that the table of `code` gives, if it gives one (ERR-3.1). The codes whose
 /// table gives 401, 403 or 429 take the class of that status instead (ERR-3.5), so their status
 /// is that of their class.
-#[must_use]
-pub const fn code_status(code: ErrorCode) -> Option<u16> {
+pub(crate) const fn code_status(code: ErrorCode) -> Option<u16> {
     match code {
         ErrorCode::ApiUnsupportedMediaType => Some(415),
         ErrorCode::ApiMethodNotAllowed => Some(405),
@@ -83,7 +81,7 @@ fn status_of_document(document: &ErrorDocument) -> u16 {
 /// # Errors
 ///
 /// [`CanonicalError`] when the document has no canonical JSON form.
-pub fn problem(document: &ErrorDocument) -> Result<Problem, CanonicalError> {
+pub(crate) fn problem(document: &ErrorDocument) -> Result<Problem, CanonicalError> {
     let status = status_of_document(document);
     let Ok(Value::Object(mut members)) = serde_json::to_value(document) else {
         return Err(CanonicalError::NotJson);
@@ -104,3 +102,6 @@ pub fn problem(document: &ErrorDocument) -> Result<Problem, CanonicalError> {
         body,
     })
 }
+
+#[cfg(test)]
+mod tests;

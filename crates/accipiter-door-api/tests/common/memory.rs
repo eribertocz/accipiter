@@ -7,7 +7,8 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use accipiter_core::{ClientLimits, QueryPath, TestClock};
-use accipiter_door_api::{DoorSwitch, Listener, start};
+use accipiter_door_api::{DoorSwitch, start};
+use accipiter_http::Listener;
 use tokio::io::{DuplexStream, duplex};
 use tokio::sync::{Mutex, mpsc};
 

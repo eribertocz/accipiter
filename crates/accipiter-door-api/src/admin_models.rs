@@ -10,12 +10,12 @@ use accipiter_core::interfaces::{Activation, Administrator, ModelEntry};
 use accipiter_core::{
     AdminAnswer, AdminReceived, Identity, ModelOperation, QueryPath, UtcTimestamp,
 };
+use accipiter_functions::RequestBody;
+use accipiter_http::responses::{document_response, json_response, problem_of};
 use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::{Map, Value, json};
 
-use crate::protected::RequestBody;
-use crate::responses::{document_response, json_response, problem_of};
 use crate::route::Route;
 use crate::served::ServedFunction;
 
@@ -157,6 +157,11 @@ fn activation_value(activation: &Activation) -> Value {
 
 #[cfg(test)]
 mod tests {
+    use std::pin::Pin;
+
+    use accipiter_http::body::{ReadBody, read_body};
+    use axum::body::{Body, HttpBody};
+
     use super::*;
 
     #[test]
@@ -233,5 +238,44 @@ mod tests {
             registration(RequestBody::Read(&body)),
             Ok(ModelOperation::Register { .. })
         ));
+    }
+    /// A body of `remaining` chunks of one mebibyte that counts the chunks read from it.
+    struct Chunks {
+        remaining: usize,
+        read: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl HttpBody for Chunks {
+        type Data = axum::body::Bytes;
+        type Error = std::convert::Infallible;
+
+        fn poll_frame(
+            mut self: Pin<&mut Self>,
+            _context: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<Option<Result<hyper::body::Frame<Self::Data>, Self::Error>>> {
+            if self.remaining == 0 {
+                return std::task::Poll::Ready(None);
+            }
+            self.remaining -= 1;
+            self.read.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let chunk = axum::body::Bytes::from(vec![b'm'; 1024 * 1024]);
+            std::task::Poll::Ready(Some(Ok(hyper::body::Frame::data(chunk))))
+        }
+    }
+
+    #[test]
+    fn adm_3_1a_row_16_a_registration_body_is_not_read_past_twenty_one_mebibytes() {
+        let read = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let body = Body::new(Chunks {
+            remaining: 22 * 4,
+            read: std::sync::Arc::clone(&read),
+        });
+        let limit = MAXIMUM_REGISTRATION_BODY;
+        let outcome = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(read_body(body, limit));
+        assert!(matches!(outcome, ReadBody::TooLarge));
+        assert_eq!(read.load(std::sync::atomic::Ordering::SeqCst), 22);
     }
 }

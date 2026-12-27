@@ -6,12 +6,13 @@
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::error::ErrorDocument;
-use accipiter_core::{AuditCaller, Comparison, Identity, QueryPath, RequestId};
+use accipiter_core::{AuditCaller, Identity, QueryPath, RequestId};
+use accipiter_functions::receipts::read_comparison;
+use accipiter_http::responses::{document_response, internal, problem_of, with_body};
 use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::{Map, Value};
 
-use crate::responses::{document_response, internal, problem_of, with_body};
 use crate::served::ServedFunction;
 
 /// The media type of every answer.
@@ -47,7 +48,7 @@ pub(crate) async fn answer(call: &LevelCall<'_>) -> Response {
             call.path.technical_receipt(caller, requested).await
         }
         _ => {
-            let Some(comparison) = comparison(call.body) else {
+            let Some(comparison) = read_comparison(call.body) else {
                 return problem_of(ErrorCode::RcpMalformed, call.request_id, Map::new());
             };
             call.path.compare_receipts(caller, &comparison).await
@@ -64,24 +65,6 @@ fn identifier<'a>(request_path: &'a str, suffix: &str) -> &'a str {
         .unwrap_or_default()
 }
 
-/// The comparison of a body that is exactly `{"first": <string>, "second": <string>}`; `None`
-/// for any other body, which answers `ACC_RCP_MALFORMED` (RCP-6.7a).
-fn comparison(body: &[u8]) -> Option<Comparison> {
-    let Value::Object(mut members) = serde_json::from_slice(body).ok()? else {
-        return None;
-    };
-    match (
-        members.len(),
-        members.remove("first"),
-        members.remove("second"),
-    ) {
-        (2, Some(Value::String(first)), Some(Value::String(second))) => {
-            Some(Comparison { first, second })
-        }
-        _ => None,
-    }
-}
-
 /// The answer `200` with `answer` as JSON, or the error document of the failure.
 fn respond(answer: Result<Map<String, Value>, Box<ErrorDocument>>) -> Response {
     match answer {
@@ -96,28 +79,6 @@ fn respond(answer: Result<Map<String, Value>, Box<ErrorDocument>>) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn rcp_6_7a_only_the_object_of_two_strings_is_read() {
-        assert_eq!(
-            comparison(br#"{"first":"a","second":"b"}"#),
-            Some(Comparison {
-                first: "a".to_owned(),
-                second: "b".to_owned(),
-            })
-        );
-        for body in [
-            &b""[..],
-            b"{}",
-            b"[]",
-            br#"{"first":"a"}"#,
-            br#"{"first":"a","second":1}"#,
-            br#"{"first":"a","second":"b","third":"c"}"#,
-            br#"{"first":"a","other":"b"}"#,
-        ] {
-            assert_eq!(comparison(body), None);
-        }
-    }
 
     #[test]
     fn rcp_6_4a_the_identifier_is_read_between_the_prefix_and_the_level() {

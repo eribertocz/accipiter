@@ -9,20 +9,20 @@
 //! recorded with its exact code (AUD-2.2, AUD-2.5).
 
 use accipiter_contracts::SessionTicket;
-use accipiter_contracts::documents::session::{OpenSessionBody, RenewSessionBody};
-use accipiter_contracts::stage_one::{Rejection, RequestSizeLimit};
-use accipiter_core::interfaces::{SessionNews, SessionOperation, SessionReply};
+use accipiter_contracts::stage_one::Rejection;
+use accipiter_core::interfaces::{SessionOperation, SessionReply};
 use accipiter_core::{Identity, QueryPath, SessionReceived};
+use accipiter_functions::sessions::{news_value, read_opening, read_renewal};
+use accipiter_functions::{OutsideTicket, RequestBody};
+use accipiter_http::responses::{bare, document_response, internal, with_body};
 use axum::http::{HeaderMap, HeaderName, StatusCode};
 use axum::response::Response;
-use serde_json::{Value, json};
+use serde_json::Value;
 
-use crate::protected::RequestBody;
-use crate::responses::{bare, document_response, internal, with_body};
 use crate::served::ServedFunction;
 
 /// The header of the session ticket (API-2.3).
-pub(crate) const ACCIPITER_SESSION: HeaderName = HeaderName::from_static("accipiter-session");
+const ACCIPITER_SESSION: HeaderName = HeaderName::from_static("accipiter-session");
 
 /// The media type of every answer with a body but the summary.
 const JSON: &str = "application/json";
@@ -33,7 +33,7 @@ const JOSE: &str = "application/jose";
 /// The ticket of `Accipiter-Session`: none without the header, the ticket of one header, and a
 /// malformed request for a repeated header (API-2.3a). A header that is there and is empty or is
 /// not text is a ticket that is not valid, never no ticket.
-pub(crate) fn header_ticket(headers: &HeaderMap) -> Result<Option<SessionTicket>, Rejection> {
+pub(crate) fn header_ticket(headers: &HeaderMap) -> OutsideTicket {
     let mut values = headers.get_all(ACCIPITER_SESSION).iter();
     let Some(first) = values.next() else {
         return Ok(None);
@@ -46,14 +46,6 @@ pub(crate) fn header_ticket(headers: &HeaderMap) -> Result<Option<SessionTicket>
     let text = first.to_str().unwrap_or_default().to_owned();
     let ticket = SessionTicket::try_from(text).unwrap_or_else(|_| SessionTicket::unreadable());
     Ok(Some(ticket))
-}
-
-/// The rejection of a request with a ticket in `Accipiter-Session` and in its body, equal or not
-/// (API-2.3a).
-pub(crate) fn ticket_in_two_places() -> Rejection {
-    Rejection::Malformed {
-        location: "/session".to_owned(),
-    }
 }
 
 /// A session route whose caller is identified and holds its scope.
@@ -115,28 +107,13 @@ fn operation(
     function: ServedFunction,
     body: RequestBody<'_>,
 ) -> Result<SessionOperation, Rejection> {
-    let RequestBody::Read(bytes) = body else {
-        return Err(Rejection::TooLarge);
-    };
-    let limit = RequestSizeLimit::DEFAULT;
     Ok(match function {
-        ServedFunction::OpenSession => SessionOperation::Open(OpenSessionBody::read(bytes, limit)?),
-        ServedFunction::RenewSession => {
-            SessionOperation::Renew(RenewSessionBody::read(bytes, limit)?)
-        }
+        ServedFunction::OpenSession => read_opening(body)?,
+        ServedFunction::RenewSession => read_renewal(body)?,
         ServedFunction::SessionNews => SessionOperation::News,
         ServedFunction::CloseSession => SessionOperation::Close,
         ServedFunction::SessionSummary => SessionOperation::Summary,
         _ => SessionOperation::Describe,
-    })
-}
-
-/// The news as SES-5.2 writes them.
-fn news_value(news: &SessionNews) -> Value {
-    json!({
-        "session_id": news.session_id.as_str(),
-        "changed": news.changed,
-        "usable": news.usable,
     })
 }
 

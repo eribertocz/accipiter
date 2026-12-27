@@ -10,7 +10,8 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use accipiter_door_api::{AllowedOrigins, DoorSwitch, start};
+use accipiter_door_api::{DoorSwitch, start};
+use accipiter_http::AllowedOrigins;
 use axum::http::StatusCode;
 use common::*;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};

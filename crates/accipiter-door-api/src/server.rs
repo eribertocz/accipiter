@@ -1,32 +1,20 @@
-//! Listening: the socket of the door, TLS when it terminates it, and HTTP/2 and HTTP/1.1 on
-//! each connection (API-1.4, API-2.1, API-2.2), within the limits of a connection (API-2.12) and of
-//! a client that takes no data (LIM-7.3), until the program stops (ADM-10.3).
+//! The start of the door and its service: the socket of its settings, answered by its handler
+//! until the program stops (API-1.4, API-2.2, ADM-10.3).
 
 use std::fmt;
 use std::future::{Future, pending};
 use std::io;
 use std::net::SocketAddr;
-use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
 
 use accipiter_core::QueryPath;
+use accipiter_http::{Activity, Answering, Listener, OpenError, Socket, TlsError, Transport};
 use axum::Router;
-use hyper_util::rt::{TokioExecutor, TokioIo};
-use hyper_util::server::conn::auto::Builder;
-use hyper_util::service::TowerToHyperService;
-use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::net::TcpListener;
-use tokio_rustls::TlsAcceptor;
 
-use crate::activity::{Activity, First, HANDSHAKE_LIMIT, first_of};
-use crate::connections::{Listener, MAXIMUM_CONNECTIONS, Phase, Phases, serve_connections};
 use crate::handler::{Connection, Shared, handle};
-use crate::linger::Lingering;
 use crate::route::Version;
-use crate::settings::{ApiDoorSettings, DoorSwitch, Transport};
-use crate::tls::{TlsError, acceptor};
-use crate::watched::Watched;
+use crate::settings::{ApiDoorSettings, DoorSwitch};
 
 /// The door cannot start.
 #[derive(Debug)]
@@ -48,10 +36,18 @@ impl fmt::Display for DoorError {
 
 impl std::error::Error for DoorError {}
 
+impl From<OpenError> for DoorError {
+    fn from(error: OpenError) -> Self {
+        match error {
+            OpenError::Tls(error) => Self::Tls(error),
+            OpenError::Listen(error) => Self::Listen(error),
+        }
+    }
+}
+
 /// A door that listens on its port.
 pub struct ApiDoor {
-    listener: TcpListener,
-    tls: Option<TlsAcceptor>,
+    socket: Socket,
     shared: Arc<Shared>,
 }
 
@@ -77,13 +73,13 @@ pub async fn start(switch: DoorSwitch, path: Arc<QueryPath>) -> Result<Option<Ap
         transport,
         metadata,
     } = settings;
-    let (tls, forwarded_for) = match transport {
-        Transport::Direct(identity) => (Some(acceptor(&identity).map_err(DoorError::Tls)?), None),
+    let (identity, forwarded_for) = match transport {
+        Transport::Direct(identity) => (Some(identity), None),
         Transport::Upstream {
             forwarded_for_header,
         } => (None, forwarded_for_header),
     };
-    let listener = TcpListener::bind(listen).await.map_err(DoorError::Listen)?;
+    let socket = Socket::open(listen, identity).await?;
     path.check_readiness().await;
     let shared = Arc::new(Shared {
         path: path.first_stages(),
@@ -93,11 +89,7 @@ pub async fn start(switch: DoorSwitch, path: Arc<QueryPath>) -> Result<Option<Ap
         metadata,
         running: Version::running(),
     });
-    Ok(Some(ApiDoor {
-        listener,
-        tls,
-        shared,
-    }))
+    Ok(Some(ApiDoor { socket, shared }))
 }
 
 impl ApiDoor {
@@ -107,7 +99,7 @@ impl ApiDoor {
     ///
     /// The [`io::Error`] of the socket.
     pub fn local_address(&self) -> io::Result<SocketAddr> {
-        self.listener.local_addr()
+        self.socket.local_address()
     }
 
     /// Accepts and serves connections until the future is dropped, while the core checks its
@@ -125,109 +117,39 @@ impl ApiDoor {
     /// answered, closing each connection after its last answer, and closes the connections left
     /// (ADM-10.3). It returns when no connection is open.
     pub async fn serve_until(self, stop: impl Future<Output = ()>, grace: Duration) {
-        let Self {
-            listener,
-            tls,
-            shared,
-        } = self;
-        serve_all(listener, tls, shared, stop, grace).await;
+        let Self { socket, shared } = self;
+        let _readiness = shared.query.watch_readiness();
+        socket.serve(answering(&shared), stop, grace).await;
     }
 
     /// Serves, as [`serve`](Self::serve) does, the connections of `listener` instead of those of
     /// its socket, which it closes: an in-memory transport lets a test run the time limits of
     /// API-2.12 on a paused clock, with no byte in flight outside the runtime.
     pub async fn serve_from<L: Listener + Sync>(self, listener: L) {
-        let Self { tls, shared, .. } = self;
-        serve_all(listener, tls, shared, pending(), Duration::ZERO).await;
+        let Self { socket, shared } = self;
+        let _readiness = shared.query.watch_readiness();
+        let answering = answering(&shared);
+        socket
+            .serve_from(listener, answering, pending(), Duration::ZERO)
+            .await;
     }
 }
 
-/// Accepts and serves the connections of `listener` until `stop` ends and the open ones ended,
-/// at most `grace` later, while the core checks its readiness.
-async fn serve_all<L: Listener + Sync>(
-    listener: L,
-    tls: Option<TlsAcceptor>,
-    shared: Arc<Shared>,
-    stop: impl Future<Output = ()>,
-    grace: Duration,
-) {
-    let _readiness = shared.query.watch_readiness();
-    let slow_client_idle = shared.query.client_limits().slow_client_idle;
-    let serve = |stream, peer, phases| {
-        let connection = Connection {
-            shared: Arc::clone(&shared),
-            peer,
-            activity: Arc::new(Activity::new(shared.query.clock(), slow_client_idle)),
-        };
-        serve_connection(stream, tls.clone(), connection, phases)
-    };
-    serve_connections(listener, MAXIMUM_CONNECTIONS, serve, stop, grace).await;
-}
-
-/// Serves one connection until it ends, passes a time limit of API-2.12 or the door closes it
-/// (ADM-10.3); in the last two cases it is dropped, and so closed without a response.
-async fn serve_connection<S>(
-    stream: S,
-    tls: Option<TlsAcceptor>,
-    connection: Connection,
-    phases: Phases,
-) where
-    S: AsyncRead + AsyncWrite + Send + Unpin + 'static,
-{
-    let activity = Arc::clone(&connection.activity);
-    let stream = Lingering::new(stream, Arc::clone(&activity), phases.clone());
-    let answered = answer_connection(stream, tls, connection, &phases);
-    let served = async {
-        first_of(activity.expired(), answered).await;
-    };
-    first_of(phases.reached(Phase::Closing), served).await;
-}
-
-/// Serves one connection, after its TLS handshake when the door terminates TLS. A handshake not
-/// finished within [`HANDSHAKE_LIMIT`], or before the door stops, closes the connection.
-async fn answer_connection<S>(
-    stream: S,
-    tls: Option<TlsAcceptor>,
-    connection: Connection,
-    phases: &Phases,
-) where
-    S: AsyncRead + AsyncWrite + Send + Unpin + 'static,
-{
-    match tls {
-        Some(acceptor) => {
-            let mut accepted = None;
-            let handshake = async {
-                let accepting = tokio::time::timeout(HANDSHAKE_LIMIT, acceptor.accept(stream));
-                accepted = accepting.await.ok().and_then(Result::ok);
+/// How the door answers each connection: with its one handler, which knows what `shared` holds.
+fn answering(
+    shared: &Arc<Shared>,
+) -> Answering<impl Fn(SocketAddr, Arc<Activity>) -> Router + Send + Sync + use<>> {
+    let shared = Arc::clone(shared);
+    Answering {
+        clock: shared.query.clock(),
+        slow_client_idle: shared.query.client_limits().slow_client_idle,
+        router: move |peer, activity| {
+            let connection = Connection {
+                shared: Arc::clone(&shared),
+                peer,
+                activity,
             };
-            first_of(phases.reached(Phase::Finishing), handshake).await;
-            if let Some(stream) = accepted {
-                serve_http(stream, connection, phases).await;
-            }
-        }
-        None => serve_http(stream, connection, phases).await,
-    }
-}
-
-/// Serves HTTP/2 or HTTP/1.1 on `stream`, as the client chooses. Once the door stops, it reads no
-/// new request and ends after the answers of those in progress (ADM-10.3).
-async fn serve_http<S>(stream: S, connection: Connection, phases: &Phases)
-where
-    S: AsyncRead + AsyncWrite + Send + Unpin + 'static,
-{
-    let activity = Arc::clone(&connection.activity);
-    let router = Router::new().fallback(handle).with_state(connection);
-    let service = Watched {
-        inner: TowerToHyperService::new(router),
-        activity,
-    };
-    let builder = Builder::new(TokioExecutor::new());
-    let mut serving = pin!(builder.serve_connection(TokioIo::new(stream), service));
-    let served = async {
-        let _closed = serving.as_mut().await;
-    };
-    if first_of(phases.reached(Phase::Finishing), served).await == First::Left {
-        serving.as_mut().graceful_shutdown();
-        let _closed = serving.await;
+            Router::new().fallback(handle).with_state(connection)
+        },
     }
 }
