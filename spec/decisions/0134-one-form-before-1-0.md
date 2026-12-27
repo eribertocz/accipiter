@@ -12,10 +12,10 @@ versions coexist, each reading what the other writes.
 
 ## Decision
 
-- **Before 1.0.0, one form** (RDM-9.1): what is replaced is deleted in the same version, with
+- **Up to 1.0.0, itself included, one form, with no exception** (RDM-9.1): 1.0.0 keeps nothing of 0.x, and what is replaced is deleted in the same version, with
   everything that existed for it. The old form is an ordinary error that says the file, the line and
   what to write (ADM-2.11a).
-- **From 1.0.0, compatibility within the major version** (RDM-9.2), with a warning, and a removal only
+- **After 1.0.0, compatibility within the major version** (RDM-9.2), with a warning, and a removal only
   in a major version, announced at least one minor version before.
 - **Always** (RDM-9.3, RDM-9.4): the user's data passes to the new version, and what another project
   reads has a version of its own and never breaks without telling that project before.
