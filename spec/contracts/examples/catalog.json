@@ -1,6 +1,6 @@
 {
   "contract": "accipiter.catalog",
-  "contract_version": "1.0.0",
+  "contract_version": "1.1.0",
   "catalog_version": "acc-cat1:4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a4f2a",
   "model": "mh-4f2a",
   "language": "und",
@@ -17,6 +17,7 @@
           "type": {
             "kind": "text"
           },
+          "personal": false,
           "is_time": false,
           "grains": []
         }
@@ -32,6 +33,7 @@
         "precision": 18,
         "scale": 2
       },
+      "personal": false,
       "kind": "base",
       "reachable_datasets": [
         "ZONES"

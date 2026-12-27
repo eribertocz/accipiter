@@ -60,7 +60,7 @@ queries. The list of tools is in `mcp-tools.md`.
   | 12 | The arguments (MCP-3.5) | 400 `-32602` |
 
   Checks 1 to 4 and 11 answer the document of ERR-3.1; the others, a JSON-RPC error with the `id` of the request, or `null` when it could not be read. `requested` is the only text of the client that any of them repeats, and only when it has at most 64 visible ASCII characters; otherwise it is an empty string. The body is read within its limit before check 2, and until check 5 it is interpreted only to find a token out of place (IDN-1.5). `Accept` decides nothing but MCP-7.2.
-- **MCP-2.2b.** **What is recorded.** The brake counts the failures of all the doors together. A rejection by checks 2 to 10 leaves the record of AUD-2.2 with `purpose = "discover"` and without `asked.action`, because the function is not known yet; from check 11, the record has the purpose and the `operationId` of the function of the tool (MCP-3.8). The 403 of check 1, a preflight, a notification, and a `server/discover` or `tools/list` that is answered leave no record: they come before the function or give nothing of the company (exception of REC-11.1).
+- **MCP-2.2b.** **What is recorded.** The brake counts the failures of all the doors together. A rejection by checks 2 to 10 leaves the record of AUD-2.2 with `purpose = "discover"` and without `asked.action`, because the function is not known yet; from check 11, the record has the purpose and the `operationId` of the function of the tool (MCP-3.8). The 403 of check 1, a preflight, a notification, and a `server/discover` or `tools/list` that is answered leave no record: they come before the function or give nothing of the company (exception of REC-11.1). The code of a rejection answered as a JSON-RPC error is that code as text, such as `"-32601"`: what the client received. In the metrics, its class is `not_found` for `-32601` and `invalid_request` for the others.
 - **MCP-2.3.** Accipiter implements `server/discover`, which any valid token may call. It answers `supportedVersions = ["2026-07-28"]`, the capability `tools` with `listChanged = false`, `ttlMs` as in MCP-3.4 and `cacheScope = "public"`. It has no `instructions`, and advertises no resources, prompts, subscriptions nor extensions **[Default: tools only in the MVP]**.
 - **MCP-2.4.** Authorization follows `behavior/identity/` in full: token on every request, audience validation, 401 with `WWW-Authenticate` and `resource_metadata`, 403 for insufficient scope.
 - **MCP-2.4a.** **An identifier of its own.** An MCP client refuses a server whose metadata names another address, so this door has its own resource identifier, `doors.mcp.resource`: the address its clients use, `https://<host>[:<port>]/mcp`, or `http://localhost:<port>/mcp`, with the port of this door, in the case of API-2.2a and in development mode, where this door also listens without encryption on the local interface only (IDN-12.4). It is mandatory when the door is on, and different from `identity.resource`. The door serves the document of IDN-11.2 with that `resource`, without a token, at `/.well-known/oauth-protected-resource/mcp` and at `/.well-known/oauth-protected-resource`, and `resource_metadata` names the first.
@@ -84,7 +84,17 @@ queries. The list of tools is in `mcp-tools.md`.
 - **MCP-5.1a.** `ai_context` is delivered as in the catalog: its `value` with the mark `trust: "untrusted_model_content"` of Menura, without its `source` and without interpreting it (DIS-10.1a).
 - **MCP-5.2.** Accipiter writes no prose in its results. The text block is the JSON of MCP-4.2, with no added sentences.
 - **MCP-5.3.** Each `outputSchema` marks the fields of external origin with the property `x-accipiter-origin`, with the value `model` or `data`, so that the client can treat them as untrusted content.
-- **MCP-5.4.** Error messages are fixed texts per code (ERR-1.5), those of JSON-RPC errors included. They repeat neither the text the agent sent nor data values; The exceptions are `requested` of MCP-2.2a and what Menura writes: the message and the diagnostics of an error of Menura go unchanged (REC-6.4), only inside `structuredContent` and its text block, in fields marked with the origin `model` (MCP-5.3). An error of the arguments carries in `data` only `location`, a JSON Pointer that stops at the last member the schema declares.
+- **MCP-5.4.** Error messages are fixed texts per code (ERR-1.5), those of JSON-RPC errors included, whose texts are in the table below. They repeat neither the text the agent sent nor data values. The exceptions are `requested` of MCP-2.2a and what Menura writes: the message and the diagnostics of an error of Menura go unchanged (REC-6.4), only inside `structuredContent` and its text block, in fields marked with the origin `model` (MCP-5.3). An error of the arguments carries in `data` only `location`, a JSON Pointer that stops at the last member the schema declares.
+
+  | Code | `message` |
+  |---|---|
+  | `-32700` | `Parse error` |
+  | `-32600` | `Invalid Request` |
+  | `-32601` | `Method not found` |
+  | `-32602` | `Invalid params` |
+  | `-32020` | `Header mismatch` |
+  | `-32022` | `Unsupported protocol version` |
+
 - **MCP-5.5.** Control characters in texts of the model or of the data are delivered escaped according to JSON; Accipiter interprets no format inside them.
 
 ## MCP-6 Errors

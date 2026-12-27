@@ -501,6 +501,7 @@ paths:
                   - reference: ZONES.NAME
                     type:
                       kind: text
+                    personal: false
                     is_time: false
                     grains: []
         default: *id001
@@ -706,6 +707,7 @@ paths:
                   - reference: ZONES.NAME
                     type:
                       kind: text
+                    personal: false
                     is_time: false
                     grains: []
                 ambiguous_paths: []

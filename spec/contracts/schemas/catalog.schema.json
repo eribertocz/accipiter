@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://accipiter.example/contracts/catalog/1.0.0",
+  "$id": "https://accipiter.example/contracts/catalog/1.1.0",
   "title": "Catalog (DIS-2)",
   "type": "object",
   "required": [
@@ -68,6 +68,10 @@
                       "minLength": 1
                     }
                   }
+                },
+                "personal": {
+                  "description": "Whether it holds personal data (DIS-1.5a); from 1.1.0",
+                  "type": "boolean"
                 },
                 "ai_context": {
                   "type": "object",
@@ -150,6 +154,10 @@
               "derived",
               "context"
             ]
+          },
+          "personal": {
+            "description": "Whether it holds personal data (DIS-1.5a); from 1.1.0",
+            "type": "boolean"
           },
           "ai_context": {
             "type": "object",
