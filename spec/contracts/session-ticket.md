@@ -53,9 +53,10 @@ the right form but with another value fails its own check of SES-2.4: `typ`, `al
 `iss`, `env`, `exp`, then `issuer_id` and `sub` for the owner. Header members and claims that the
 tables do not name are ignored when read and never issued.
 
-**Compatibility.** A later version MAY issue an additional claim only if a version that ignores it
-gives the same answer to every request with that ticket (ADM-8.3). Any other change of this
-format, including a new required member, requires a major version.
+**Compatibility.** Before 1.0.0 this format MAY change in a minor version, and a ticket of an earlier
+one is then not valid (ADM-8.3). From 1.0.0, a later version MAY issue an additional claim only if a
+version that ignores it gives the same answer to every request with that ticket. Any other change of
+this format, including a new required member, requires a major version.
 
 Schema of the decoded header and payload:
 

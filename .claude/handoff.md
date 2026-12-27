@@ -15,8 +15,8 @@ Specification on `main` (decision 0132). Each issue in a session of its own, in 
 |---|---|---|
 | Started 2026-12-27 | #550 | The code that the API door and the MCP door share |
 | After #550, both at once | #551, #552 | Personal data in the catalog; the MCP door up to the tools |
-| After #552 | #555 | The scheduled checks |
-| After #551, #552 and #555 | #553 | The tools of the MCP door |
+| After #552, both at once | #555, #568 | The scheduled checks; one form before 1.0.0 (decision 0134) |
+| After #551, #552, #555 and #568 | #553 | The tools of the MCP door |
 | After #553 | #561 | Menura 1.8.0, or 1.9.0 if it is published by then |
 | Last | #554 | The checks, the delivery and version 0.10.0 |
 

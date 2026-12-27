@@ -55,7 +55,7 @@ the gates a version must pass, what it needs from Menura and Mergus, and what 1.
 | **Reproduction** | A repeat gives the same fingerprint; a receipt verifies with third-party tools; an altered audit log is detected (TST-2.9) | 0.6.0 |
 | **Parity** | Same values, fingerprint and rejection through every door that exists in the version (TST-2.6) | 0.10.0 |
 | **Injected failures** | TST-2.11 for what the version delivers | 0.9.0 |
-| **Compatibility** | Every contract example validates against its schema; version N+1 reads what version N writes, and N keeps working on what N+1 writes, tested with the release binary of N (ADM-8.3, TST-2.14) | 0.4.0 |
+| **Compatibility** | Every contract example validates against its schema; version N+1 reads the data that version N left, written by the release binary of N; from 1.0.0, N also keeps working on what N+1 writes (ADM-8.3, TST-2.14) | 0.4.0 |
 | **Platforms** | Build and tests on the four platforms of TEC-1.5, with the same fingerprints (TEC-1.6) | 0.1.0 |
 | **Performance** | The targets of OPS-7 measured and met | 0.15.0 |
 | **Engineering review** | An independent review of the architecture and the engineering practices, with every finding closed (RDM-3.3) | 0.5.0 |
@@ -187,10 +187,10 @@ it may ship.
 - **RDM-8.4.** **Accumulate on `main`.** Between releases, finished work stays on `main` unreleased. Unfinished items are never shipped half-done (RDM-1.3). No pull request of the next version is merged before the current version is tagged: its work waits, reviewed and green, and merges after the tag (FLU-14.1).
 - **RDM-8.5.** **Freeze.** On the last day of a version, the day of its target date (RDM-8.12), only fixes are merged: no new feature, contract field or rule.
 - **RDM-8.6.** **Patches are for fixes only.** A patch version (X.Y.Z) corrects a bug, a security issue, or an engine or dependency pin that another project needs. It never adds a feature, a contract field or a rule. It is tagged from `main` when `main` holds no unreleased feature; otherwise the fix ships in the next minor version.
-- **RDM-8.7.** **No maintenance branches.** Only the latest version is supported. A fix that cannot wait for the target date is shipped by tagging the next minor version early from `main`, which only ever holds complete items (RDM-8.3, RDM-8.4). The compatibility gate (ADM-8.3) still applies between consecutive versions.
-- **RDM-8.8.** **Major versions break contracts.** A major version (X.0.0) is the only place for breaking changes, announced in this roadmap at least one minor version ahead, with the replaced behavior deprecated in the meantime. Before 1.0.0, RDM-1.1 and CON-1.5 apply: a minor version MAY change a contract, and the change is announced in this roadmap and in its release notes.
+- **RDM-8.7.** **No maintenance branches.** Only the latest version is supported. A fix that cannot wait for the target date is shipped by tagging the next minor version early from `main`, which only ever holds complete items (RDM-8.3, RDM-8.4). The compatibility gate (ADM-8.3) still applies: the data of the previous version passes to the new one.
+- **RDM-8.8.** **Major versions break contracts.** A major version (X.0.0) is the only place for breaking changes, announced in this roadmap at least one minor version ahead, with the replaced behavior deprecated in the meantime. Before 1.0.0, nothing is deprecated: what is replaced is deleted in the same version (RDM-9.1), and a contract changes as RDM-9.4 states.
 - **RDM-8.9.** **Cross-project needs.** A request from another project goes into the next planned release of its kind (patch or minor), not into a release of its own, unless it blocks that project's production use.
-- **RDM-8.10.** **Release notes.** Every release publishes notes written for its users: what was added, changed, fixed and deprecated, with the contract versions it produces and accepts.
+- **RDM-8.10.** **Release notes.** Every release publishes notes written for its users: what was added, changed, fixed, removed and, from 1.0.0, deprecated, with the contract versions it produces and accepts. For each form that was replaced they say what changed and how it is written now (RDM-9.1).
 - **RDM-8.11.** **Plan, then tag.** Before tagging, the RDM-2 row of the version and its coverage scope (RDM-3.2) list exactly what shipped; anything moved out is listed in a later row, never dropped.
 - **RDM-8.12.** **Length of a version.** A minor version lasts at most five days in total, counted from the day its plan is approved: four days of implementation, then one day of freeze (RDM-8.5); its target date is the end of the freeze. Work goes on every day, weekends included. It MAY ship earlier when every gate passes (RDM-8.2). A theme that does not fit is split across versions when it is planned (RDM-8.1), never shipped half-done (RDM-8.3). This is the common rule of the platform (decision 48 of `ornis`, asked on #348); it is mandatory from 0.6.0, and 0.5.0 ends on the date of the table below. Every later version has an estimated target date in the table below, one every five days and at least one day after the release of each neighbor version it needs (RDM-5); when one date moves, the later ones move with it, the same day, and the change is said on #348 (FLU-12.10).
 
@@ -210,6 +210,16 @@ it may ship.
 | 0.15.0 | 2027-02-09 (estimate, RDM-8.12) |
 | 0.16.0 | 2027-02-14 (estimate, RDM-8.12) |
 | 1.0.0 | 2027-02-19 (estimate, RDM-8.12) |
+
+## RDM-9 One form, and the user's data
+
+The common rule of the maintainer for every project of the platform (decision 0134). It is mandatory,
+and it wins over any other rule of this specification about earlier forms.
+
+- **RDM-9.1.** **Before 1.0.0 there is no backward compatibility.** What is replaced is removed in the same version, and one form remains. Everything that existed for the old form is deleted with it: the code that reads it, its warnings and any converter. No command converts it. Using the old form is an ordinary error, that of any wrong input, which says the file, the line and what to write (ADM-2.11a); no message and no code knows the old form. The user corrects their files by hand, with the release notes, which say what changed and how it is written now (RDM-8.10).
+- **RDM-9.2.** **From 1.0.0 there is.** What is replaced goes on working until the next major version, with a warning that names the new form: what 1.4 replaces works in every 1.x and is deleted in 2.0. Only a major version (X.0.0) removes something, and the removal is announced at least one minor version before it. When that major version arrives, all the old code is deleted (RDM-9.1).
+- **RDM-9.3.** **The user's data is never lost, before and after 1.0.0.** An upgrade passes it to the new version by itself (ADM-8.3). It is what Accipiter keeps for its user in the durable place and in the seals place: the audit log, the receipts, the history of their keys, the models and the rest that ADM-8.3 names. A record that is signed, sealed or chained cannot be rewritten without losing its proof, so it passes as it is, and the code that reads its form stays while such a record may exist. That code reads data and is not compatibility code. A session ticket, a cache entry and the status of a request are not the user's data.
+- **RDM-9.4.** **What another project reads has a version of its own.** A contract, a schema or the API (CON-1.1, API-1.2) never breaks without a new version of that contract, and never without telling, before the release, the projects that read it, on the request issue of each one or on the board of the platform (FLU-12.10). Before 1.0.0, Accipiter then produces and accepts the new version only.
 
 ## Fields, configuration and codes
 

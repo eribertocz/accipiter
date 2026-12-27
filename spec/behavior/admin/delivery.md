@@ -37,7 +37,7 @@ The values of ADM-10.12, all **[Default]**.
 | Choices of the company | `business_time_zone` | `"UTC"` |
 | Choices of the company | `audit.retention_days` | `1825` (five years) |
 | Issuer | `user_type`, `lane`, `advertise` | `"internal"`, `"screen"`, `true` |
-| API door | `doors.api.enabled` | `true` when `listen_address` and `listen_port` are declared (ADM-10.7); `false` otherwise, with `listen` too, as before 0.6.0 |
+| API door | `doors.api.enabled` | `true` when `listen_address` and `listen_port` are declared (ADM-10.7); `false` otherwise, with `listen` too: whoever writes it opens the door with `enabled` (PRI-3) |
 | API door | `doors.api.tls.mode` | `"direct"` when `certificate` and `private_key` are present; otherwise it stays required |
 | Installation | `deployment.expected_replicas`; before 0.9.0, only with a local place | `1` |
 | Mergus | `mergus.environment` | `"prod"` |
