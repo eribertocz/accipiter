@@ -126,6 +126,7 @@ of each error class to the protocol of each door.
 | `ACC_DIS_VALUE_SEARCH_FIELD_INVALID` | A field listed for the search by value cannot be searched. |
 | `ACC_DIS_VALUE_SEARCH_FIELD_EXCLUDED` | A field listed for the search by value is excluded from it. |
 | `ACC_DIS_VALUE_SEARCH_FIELD_TOO_LARGE` | A field listed for the search by value has too many values. |
+| `ACC_MCP_ORIGIN_NOT_ALLOWED` | The origin of the request is not allowed. |
 
 ## ERR-2 The error document
 

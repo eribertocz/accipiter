@@ -84,7 +84,17 @@ queries. The list of tools is in `mcp-tools.md`.
 - **MCP-5.1a.** `ai_context` is delivered as in the catalog: its `value` with the mark `trust: "untrusted_model_content"` of Menura, without its `source` and without interpreting it (DIS-10.1a).
 - **MCP-5.2.** Accipiter writes no prose in its results. The text block is the JSON of MCP-4.2, with no added sentences.
 - **MCP-5.3.** Each `outputSchema` marks the fields of external origin with the property `x-accipiter-origin`, with the value `model` or `data`, so that the client can treat them as untrusted content.
-- **MCP-5.4.** Error messages are fixed texts per code (ERR-1.5), those of JSON-RPC errors included. They repeat neither the text the agent sent nor data values; The exceptions are `requested` of MCP-2.2a and what Menura writes: the message and the diagnostics of an error of Menura go unchanged (REC-6.4), only inside `structuredContent` and its text block, in fields marked with the origin `model` (MCP-5.3). An error of the arguments carries in `data` only `location`, a JSON Pointer that stops at the last member the schema declares.
+- **MCP-5.4.** Error messages are fixed texts per code (ERR-1.5), those of JSON-RPC errors included, whose texts are in the table below. They repeat neither the text the agent sent nor data values. The exceptions are `requested` of MCP-2.2a and what Menura writes: the message and the diagnostics of an error of Menura go unchanged (REC-6.4), only inside `structuredContent` and its text block, in fields marked with the origin `model` (MCP-5.3). An error of the arguments carries in `data` only `location`, a JSON Pointer that stops at the last member the schema declares.
+
+  | Code | `message` |
+  |---|---|
+  | `-32700` | `Parse error` |
+  | `-32600` | `Invalid Request` |
+  | `-32601` | `Method not found` |
+  | `-32602` | `Invalid params` |
+  | `-32020` | `Header mismatch` |
+  | `-32022` | `Unsupported protocol version` |
+
 - **MCP-5.5.** Control characters in texts of the model or of the data are delivered escaped according to JSON; Accipiter interprets no format inside them.
 
 ## MCP-6 Errors
