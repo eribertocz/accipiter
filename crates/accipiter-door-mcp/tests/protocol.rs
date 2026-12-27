@@ -73,7 +73,7 @@ fn mcp_3_4_the_list_of_tools_has_no_pages() {
 
 // Covers: doors/mcp.md#3
 #[test]
-fn mcp_6_2_an_administration_tool_is_an_unknown_tool() {
+fn idn_6_7_mcp_1_2_mcp_6_2_an_administration_tool_is_unknown_to_a_token_of_every_scope() {
     with_door(async |door| {
         for name in ["purge_cache", "query"] {
             let call = Ask::new("tools/call", json!({"name": name, "arguments": {}}));
@@ -84,6 +84,39 @@ fn mcp_6_2_an_administration_tool_is_an_unknown_tool() {
             assert_eq!(reply.json(), expected);
         }
     });
+}
+
+/// The answers to the methods that have one, as text.
+fn answered() -> Vec<String> {
+    with_door(async |door| {
+        let mut answers = Vec::new();
+        for method in ["server/discover", "tools/list"] {
+            let reply = door.ask(&Ask::new(method, json!({}))).await;
+            answers.push(reply.json()["result"].to_string());
+        }
+        answers
+    })
+}
+
+// Covers: doors/mcp.md#4
+#[test]
+fn mcp_1_1_two_replicas_answer_alike() {
+    assert_eq!(answered(), answered());
+}
+
+#[test]
+fn mcp_1_3_no_result_asks_the_client_for_anything() {
+    for result in answered() {
+        assert!(result.contains(r#""resultType":"complete""#), "{result}");
+        assert!(!result.contains("input_required"), "{result}");
+    }
+}
+
+#[test]
+fn mcp_2_7_no_parameter_is_asked_for_in_a_header() {
+    for result in answered() {
+        assert!(!result.contains("x-mcp-header"), "{result}");
+    }
 }
 
 // Covers: doors/mcp.md#5, doors/mcp.md#29

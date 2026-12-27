@@ -51,6 +51,23 @@ fn mcp_2_4b_a_token_for_the_api_door_is_not_valid() {
     });
 }
 
+#[test]
+fn idn_11_6_no_answer_says_why_a_token_is_not_valid() {
+    with_door(async |door| {
+        let mut answers = Vec::new();
+        for token in [API_TOKEN, "not.a.token"] {
+            let ask = discover().with_header("authorization", &format!("Bearer {token}"));
+            let reply = door.ask(&ask).await;
+            let challenge = reply.header("www-authenticate").map(str::to_owned);
+            let mut document = reply.json();
+            document["request_id"].take();
+            answers.push((reply.status, challenge, document));
+        }
+        assert_eq!(answers[0], answers[1]);
+        assert_eq!(answers[0].0, 401);
+    });
+}
+
 // Covers: doors/mcp.md#27
 #[test]
 fn mcp_2_4a_the_two_addresses_of_the_metadata_need_no_token() {
