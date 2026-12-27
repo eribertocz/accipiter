@@ -225,7 +225,8 @@ pub fn limits(
 }
 
 /// Whether `lane` starts its processes: `screen` always, another when some request of `issuers`
-/// goes to it (LIM-2.5a). The MCP door, which also uses `agents`, arrives in 0.10.0.
+/// goes to it (LIM-2.5a), at a door that is turned on: those of the MCP door go to `agents`
+/// (MCP-1.4).
 fn is_used(lane: &Lane, issuers: &[IssuerSettings]) -> bool {
     lane.as_str() == SCREEN || issuers.iter().any(|issuer| issuer.uses_lane(lane))
 }

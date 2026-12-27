@@ -15,6 +15,7 @@ use toml::{Table, Value};
 
 use super::form::{API, api_door, door_enabled, installation_transport, table_at};
 use super::listen;
+use super::mcp_door::{DeclaredMcpDoor, mcp_door};
 use super::merged::Found;
 use super::problem::Problem;
 use super::secret_files::secret_reference;
@@ -41,10 +42,21 @@ pub struct DeclaredDoor {
     pub metadata: ResourceMetadata,
     /// `tls.mode`, with what it needs.
     pub tls: TlsDeclaration,
+    /// The MCP door, when it is turned on too: it needs this one (MCP-1.5).
+    pub mcp: Option<DeclaredMcpDoor>,
+}
+
+/// The protected resource metadata of each door, when it could be built.
+#[derive(Debug)]
+pub(super) struct DoorsMetadata {
+    /// Of the API door (IDN-11.2).
+    pub(super) api: Option<ResourceMetadata>,
+    /// Of the MCP door, when it is turned on (MCP-2.4a).
+    pub(super) mcp: Option<ResourceMetadata>,
 }
 
 /// `tls.mode`: who encrypts the connection (API-2.1, API-2.2).
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum TlsDeclaration {
     /// `direct`: Accipiter offers TLS 1.3 with this certificate chain and private key.
     Direct {
@@ -79,7 +91,7 @@ pub(super) fn strings(table: &Table, key: &str) -> Vec<String> {
 }
 
 /// The doors that this version does not offer yet.
-const LATER_DOORS: [&str; 2] = ["mcp", "sql"];
+const LATER_DOORS: [&str; 1] = ["sql"];
 
 /// Reports each door of [`LATER_DOORS`] that is turned on as `not yet available`; the other keys
 /// of one that is not are only checked in form (ADM-2.12).
@@ -94,11 +106,11 @@ fn later_doors(table: &Table, found: &mut Vec<Found>) {
     }
 }
 
-/// The declaration of the door `api`; turned on, its settings (API-1.4, API-2.2, API-2.6,
-/// IDN-12.4). A door of a later version must not be turned on (ADM-2.12).
+/// The declaration of the door `api`; turned on, its settings, with those of the MCP door that
+/// needs it (API-1.4, API-2.2, API-2.6, IDN-12.4, MCP-1.5). A door of a later version must not be turned on (ADM-2.12).
 pub(super) fn door(
     table: &Table,
-    metadata: Option<ResourceMetadata>,
+    metadata: DoorsMetadata,
     found: &mut Vec<Found>,
 ) -> Option<DoorDeclaration> {
     later_doors(table, found);
@@ -125,11 +137,13 @@ pub(super) fn door(
         .map_err(|error| found.push(door_error(&error)))
         .ok();
     let tls = tls(section, API, found);
+    let mcp = mcp_door(table, metadata.mcp, (listen, tls.as_ref()), found);
     Some(DoorDeclaration::On(Box::new(DeclaredDoor {
         listen,
         allowed_origins: origins?,
-        metadata: metadata?,
+        metadata: metadata.api?,
         tls: tls?,
+        mcp,
     })))
 }
 

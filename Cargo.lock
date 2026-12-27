@@ -221,6 +221,7 @@ dependencies = [
  "accipiter-contracts",
  "accipiter-core",
  "accipiter-door-api",
+ "accipiter-door-mcp",
  "accipiter-executor-duckdb",
  "accipiter-http",
  "accipiter-identity",

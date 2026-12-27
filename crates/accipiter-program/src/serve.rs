@@ -1,5 +1,5 @@
 //! `accipiter serve`: the observability, the adoption of the publications, the real components,
-//! the API door, and the wait for the stop signal (ADM-2.12, API-1.4, API-2.2, IDN-9, IDN-12.4,
+//! the doors, and the wait for the stop signal (ADM-2.12, API-1.4, API-2.2, IDN-9, IDN-12.4,
 //! OPS-1, OPS-5, SES-6.1, SES-6.2).
 //!
 //! The start-up runs in this order: the worker binary (OPS-1.1), the Mergus catalog, then
@@ -299,7 +299,7 @@ async fn start_serving_at(
     }
     let secrets = SecretReader::declared(secrets_directory.as_deref())
         .map_err(|error| secrets::failure(&error))?;
-    let door = tls::door_switch(door, &secrets)?;
+    let doors = tls::doors(door, &secrets)?;
     let places = data::open_places(&startup, &secrets, &clock).await?;
     clock::check(&identity, clock.clone()).await?;
     let sessions = sessions::SessionInputs {
@@ -310,7 +310,7 @@ async fn start_serving_at(
     };
     let issuers = ComparedIssuers::of(&identity).map_err(|_| ServeFailure::TrustBundleInvalid)?;
     let first_stages = Arc::new(RequestPath::new(components(identity, &secrets, &clock)?));
-    let discover = installation::DiscoverInputs::new(discover, installation::doors_on(&door));
+    let discover = installation::DiscoverInputs::new(discover, doors.turned_on());
     let inputs = data::DataInputs {
         clock,
         startup: &startup,
@@ -327,7 +327,7 @@ async fn start_serving_at(
         discover,
         cache,
     };
-    door::start_door(door, first_stages, inputs, clients).await
+    door::start_door(doors, first_stages, inputs, clients).await
 }
 
 /// The clock `clock`, the real randomness, the key source and the introspection with their

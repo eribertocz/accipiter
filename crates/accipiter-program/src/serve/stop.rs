@@ -1,5 +1,5 @@
-//! The orderly stop of `serve` (ADM-10.3): the signals that ask for it, and its steps. The door
-//! refuses new connections and answers the requests in progress for at most [`GRACE`]; the rest
+//! The orderly stop of `serve` (ADM-10.3): the signals that ask for it, and its steps. The doors
+//! refuse new connections and answer the requests in progress for at most [`GRACE`]; the rest
 //! is cancelled and records its end; the worker processes end; then the audit log writes the
 //! final record of its chain and the last seal (AUD-6.4), and the usage and the quotas counted
 //! today are written (DIS-4.4a, LIM-4.4a). Each step has its own limit, so that
@@ -13,7 +13,9 @@ use std::time::Duration;
 
 use accipiter_core::QueryPath;
 use accipiter_door_api::ApiDoor;
+use accipiter_door_mcp::McpDoor;
 use accipiter_executor_duckdb::PoolExecutor;
+use tokio::sync::oneshot;
 use tokio::time::timeout;
 
 use super::ServeFailure;
@@ -98,10 +100,12 @@ impl StopSignals {
     }
 }
 
-/// A started replica: its door, `None` when turned off (API-1.4), and what its stop closes.
+/// A started replica: its doors, `None` when turned off (API-1.4), and what its stop closes.
 pub struct Serving {
-    /// The door.
+    /// The API door.
     pub door: Option<ApiDoor>,
+    /// The MCP door, when it is turned on (MCP-1.5).
+    pub mcp: Option<McpDoor>,
     /// The data request path, whose requests in progress record their end.
     pub path: Arc<QueryPath>,
     /// The executors over the worker processes, one for each lane.
@@ -122,6 +126,7 @@ impl Serving {
     pub async fn until(self, stop: impl Future<Output = ()>) {
         let Self {
             door,
+            mcp,
             path,
             workers,
             circuits,
@@ -129,10 +134,7 @@ impl Serving {
             usage,
             quota,
         } = self;
-        match door {
-            Some(door) => door.serve_until(stop, GRACE).await,
-            None => stop.await,
-        }
+        serve_doors(door, mcp, stop).await;
         let closed = async {
             let _ = timeout(CANCELLED, path.deliveries_ended()).await;
             if !workers.is_empty() {
@@ -157,6 +159,29 @@ impl Serving {
             let _ = consumed.await;
         };
         let _ = timeout(CLOSING, closed).await;
+    }
+}
+
+/// Serves the doors `api` and `mcp` until `stop` ends, then closes both at the same time, each
+/// within [`GRACE`] (ADM-10.3).
+async fn serve_doors(api: Option<ApiDoor>, mcp: Option<McpDoor>, stop: impl Future<Output = ()>) {
+    let (asked, asks) = oneshot::channel::<()>();
+    let mcp = mcp.map(|mcp| {
+        let asked = async {
+            let _ = asks.await;
+        };
+        tokio::spawn(mcp.serve_until(asked, GRACE))
+    });
+    let stop = async {
+        stop.await;
+        drop(asked);
+    };
+    match api {
+        Some(api) => api.serve_until(stop, GRACE).await,
+        None => stop.await,
+    }
+    if let Some(mcp) = mcp {
+        let _ = mcp.await;
     }
 }
 
