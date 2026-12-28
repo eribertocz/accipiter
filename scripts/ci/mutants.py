@@ -11,9 +11,9 @@ mutation score of each crate, which is the share of the changes that some test n
 that compile, and each change that none did.
 
 Nothing here blocks a pull request. A finding, in the form that `open_findings.py` reads, is a
-function that a rule names and where a change went unnoticed: the documentation of the function
-cites the identifier of the rule. The changes of one function are one finding. A crate that was not
-measured is a finding too.
+crate where a change of a function that a rule names went unnoticed: the documentation of the
+function cites the identifier of the rule. A crate has one finding, however many functions it is
+about, always in the same words. A crate that was not measured is a finding too.
 """
 import json
 import re
@@ -41,6 +41,8 @@ FEATURES = {"accipiter-audit": ("--features", "tokio/macros")}
 # `cargo-mutants` ends with 2 when a change went unnoticed and with 3 when one hung the tests.
 MEASURED = (0, 2, 3)
 NOTICED, HUNG, UNNOTICED = "CaughtMutant", "Timeout", "MissedMutant"
+# How many functions a finding lists: the findings travel in one environment variable.
+MOST_LISTED = 20
 RULE = re.compile(r"\b[A-Z]{3}-\d+\.\d+")
 ABOVE_A_FUNCTION = ("//", "#[", ")]")
 
@@ -111,25 +113,39 @@ def run_crate(crate, run=subprocess.run, output=OUTPUT):
     return 0
 
 
+def unnoticed_of(summary):
+    """Return one text for each function that a rule names and where a change went unnoticed."""
+    lines = {}
+    for survivor in summary["survivors"]:
+        if survivor["named_by_a_rule"]:
+            place = (survivor["file"], survivor["function"])
+            lines.setdefault(place, set()).add(survivor["line"])
+    return [f"`{function}` in `{file}`, line {', '.join(map(str, sorted(found)))}"
+            for (file, function), found in sorted(lines.items())]
+
+
+def detail_of(functions):
+    """Return the detail of a finding: the first functions, and how many more there are."""
+    detail = "The functions, with the lines of the changes: " + "; ".join(functions[:MOST_LISTED])
+    remaining = len(functions) - MOST_LISTED
+    more = f"; and {remaining} more" if remaining > 0 else ""
+    return f"{detail}{more}. The artifact `mutation-scores` of the run holds every change."
+
+
 def findings_of(summaries):
-    """Return the findings of the crates of `{crate: summary}`."""
-    findings, survivors = [], {}
+    """Return the findings of `{crate: summary}`, at most one for each crate."""
+    findings = []
     for crate in CRATES:
         if crate not in summaries:
             findings.append({"finding": f"`{crate}` was not measured",
                              "detail": "The log of its job says why."})
             continue
-        for survivor in summaries[crate]["survivors"]:
-            if survivor["named_by_a_rule"]:
-                place = (survivor["file"], survivor["function"])
-                survivors.setdefault(place, []).append(survivor["line"])
-    for (file, function), lines in survivors.items():
-        places = ", ".join(str(line) for line in sorted(set(lines)))
-        findings.append({
-            "finding": f"no test notices a change of `{function}` in `{file}`",
-            "detail": f"Changes unnoticed: {len(lines)}, at line {places}. The report of the run "
-                      "holds each one.",
-        })
+        functions = unnoticed_of(summaries[crate])
+        if functions:
+            findings.append({
+                "finding": f"no test of `{crate}` notices a change of a function that a rule names",
+                "detail": detail_of(functions),
+            })
     return findings
 
 

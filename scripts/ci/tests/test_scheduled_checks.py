@@ -358,7 +358,7 @@ class MutantTests(ScheduledCheck):
         self.assertEqual((summary["changes"], summary["noticed"], summary["score"]), (3, 2, 66.7))
         self.assertIsNone(self.summary()["score"])
 
-    def cin_2_6_a_survivor_in_a_function_that_a_rule_names_opens_one_issue(self):
+    def cin_2_6_the_survivors_in_functions_that_a_rule_names_open_one_issue_of_the_crate(self):
         survivors = [outcome("MissedMutant", "named", 3), outcome("MissedMutant", "named", 3),
                      outcome("MissedMutant", "unnamed", 8)]
         summaries = [self.summary(*(survivors if crate == mutants.CRATES[0] else ()), crate=crate)
@@ -367,8 +367,25 @@ class MutantTests(ScheduledCheck):
             self.assertEqual(self.write(summaries), 1)
             opened = self.open_issues("mutants", self.report)
             self.assertEqual(len(opened), expected)
-        self.assertIn("no test notices a change of `named` in `src/a.rs`", self.issues[0][0])
+        title, body = self.issues[0][:2]
+        self.assertIn("no test of `accipiter-core` notices a change of a function", title)
+        self.assertIn("`named` in `src/a.rs`, line 4.", body)
+        self.assertNotIn("`unnamed`", body)
         self.assertEqual(len(json.loads(self.report.read_text("utf-8"))["crates"]), 8)
+
+    def cin_2_6_a_long_list_of_functions_is_cut_and_the_title_stays(self):
+        def finding(count):
+            survivors = [{"file": "src/a.rs", "line": line, "function": f"f{line:02}",
+                          "named_by_a_rule": True} for line in range(1, count + 1)]
+            summaries = {crate: {"survivors": []} for crate in mutants.CRATES}
+            found, = mutants.findings_of({**summaries, "accipiter-core": {"survivors": survivors}})
+            return found
+
+        few, many = finding(mutants.MOST_LISTED), finding(mutants.MOST_LISTED + 3)
+        self.assertEqual(few["finding"], many["finding"])
+        self.assertNotIn(" more", few["detail"])
+        self.assertIn("`f20` in `src/a.rs`, line 20; and 3 more. The artifact", many["detail"])
+        self.assertNotIn("`f21`", many["detail"])
 
     def cin_2_6_a_crate_that_was_not_measured_is_a_finding(self):
         self.assertEqual(self.write([self.summary(crate=name) for name in mutants.CRATES[1:]]), 1)
