@@ -11,8 +11,6 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::{Value, json};
 
-use crate::request_count::CountedLane;
-
 /// The media type of the status body.
 const JSON: &str = "application/json";
 
@@ -59,7 +57,7 @@ pub(crate) async fn cancel(
                 CancelAnswer::AlreadyEnded(status) => respond(StatusCode::OK, &status),
             };
             if by == CancelledBy::Operator {
-                CountedLane::emergency().mark(&mut response);
+                crate::request_count::emergency().mark(&mut response);
             }
             response
         }
@@ -68,7 +66,7 @@ pub(crate) async fn cancel(
             // Only the lane `emergency` limits a cancellation.
             let code = document.code.as_str();
             if EMERGENCY_LIMITS.iter().any(|limit| limit.text() == code) {
-                CountedLane::emergency().mark(&mut response);
+                crate::request_count::emergency().mark(&mut response);
             }
             response
         }

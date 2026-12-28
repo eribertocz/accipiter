@@ -9,9 +9,11 @@ mod lines;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use accipiter_core::{AccessToken, Clock, SystemClock, TokenValidator, UtcTimestamp};
+use accipiter_contracts::common::Door;
+use accipiter_core::{AccessToken, Clock, SystemClock, UtcTimestamp};
 use accipiter_identity::{
-    Check, FetchedKeySource, HyperTransport, HyperTransportError, JwtValidator, KeySource,
+    Check, Explained, FetchedKeySource, HyperTransport, HyperTransportError, JwtValidator,
+    KeySource,
 };
 
 use crate::Outcome;
@@ -65,17 +67,19 @@ pub fn read_token(path: &Path) -> Option<AccessToken> {
 }
 
 /// The output of the simulator for `token` at `now`, with exit status 0 for a valid token and 1
-/// otherwise (IDN-13.4). It validates as a door without `DPoP` (IDN-10.4).
+/// otherwise (IDN-13.4). It validates as a door without `DPoP` (IDN-10.4), and accepts the
+/// identifier of either door (MCP-2.4b).
 pub fn explain<S: KeySource>(
     validator: &JwtValidator<S>,
     token: &AccessToken,
     now: UtcTimestamp,
 ) -> Outcome {
     let mut text = String::new();
-    match validator.validate(token, None, now) {
+    let Explained { result, door } = validator.explain(token, now);
+    match result {
         Ok(validated) => {
             for check in Check::ALL {
-                let _ = writeln!(text, "ok {}", check.name());
+                text.push_str(&passed(check, door));
             }
             text.push_str(&lines::identity_lines(&validated));
             Outcome::new(text, 0)
@@ -83,12 +87,23 @@ pub fn explain<S: KeySource>(
         Err(rejection) => {
             let failed = Check::of(rejection);
             for check in Check::ALL.into_iter().take_while(|check| *check < failed) {
-                let _ = writeln!(text, "ok {}", check.name());
+                text.push_str(&passed(check, door));
             }
             let _ = writeln!(text, "FAIL {} {}", failed.name(), rejection.code());
             Outcome::new(text, 1)
         }
     }
+}
+
+/// The line of `check`, which passed: that of the audience names `door`, the door the token is for
+/// when the doors have different identifiers for its issuer (MCP-2.4b).
+fn passed(check: Check, door: Option<Door>) -> String {
+    let door = match door {
+        Some(Door::Api) if check == Check::Audience => " api",
+        Some(Door::Mcp) if check == Check::Audience => " mcp",
+        _ => "",
+    };
+    format!("ok {}{door}\n", check.name())
 }
 
 #[cfg(test)]

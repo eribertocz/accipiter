@@ -117,6 +117,32 @@ fn idn_13_4_the_lines_stop_at_the_first_failing_check() {
 }
 
 #[test]
+fn mcp_2_4b_the_audience_line_names_the_door_when_the_doors_differ() {
+    const MCP: &str = "https://a.test.example:8444/mcp";
+    let settings = settings("https://a.test.example").with_mcp_resource(MCP.to_owned());
+    let randomness = SeededRandomness::new(1);
+    let issuer = DevelopmentIssuer::generate(&settings, &randomness)
+        .unwrap()
+        .unwrap();
+    let validator = JwtValidator::new(settings, issuer.key_source(StaticKeySource::new()));
+    for (resource, door) in [("https://a.test.example", "api"), (MCP, "mcp")] {
+        let body = format!("{{\"subject\":\"alice\",\"resource\":\"{resource}\"}}");
+        let request = DevelopmentTokenRequest::from_json(body.as_bytes()).unwrap();
+        let token = issuer.issue(&request, at(NOW), &randomness).unwrap();
+        let accepted = explain(&validator, &token.access_token, at(NOW));
+        assert_eq!(accepted.status, 0);
+        let audience = accepted.text.lines().find(|line| line.contains("audience"));
+        assert_eq!(audience, Some(format!("ok audience {door}").as_str()));
+        let expired = explain(&validator, &token.access_token, at(NOW + 7200));
+        let named = checks_until("validity").replace("audience", &format!("audience {door}"));
+        assert_eq!(
+            expired.text,
+            named + "FAIL validity ACC_IDN_TOKEN_EXPIRED\n"
+        );
+    }
+}
+
+#[test]
 fn idn_13_4_a_dpop_bound_token_fails_the_sender_check() {
     let settings = settings("https://a.test.example");
     let issuer = DevelopmentIssuer::generate(&settings, &SeededRandomness::new(1))
@@ -130,6 +156,7 @@ fn idn_13_4_a_dpop_bound_token_fails_the_sender_check() {
         roles: Vec::new(),
         attributes,
         lifetime_seconds: 600,
+        resource: None,
     };
     let bound = issuer
         .issue(&request, at(NOW), &SeededRandomness::new(5))

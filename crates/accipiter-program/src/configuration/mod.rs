@@ -12,6 +12,7 @@ mod form;
 mod key_path;
 mod limits;
 mod listen;
+mod mcp_door;
 mod merged;
 mod mergus;
 #[cfg(test)]

@@ -1,9 +1,10 @@
-//! The door of `serve`, over the data request path and the result cache of the replica.
+//! The doors of `serve`, over the data request path and the result cache of the replica.
 
 use std::sync::Arc;
 
 use accipiter_core::{ClientLimits, QueryPath, RequestPath, SystemRandomness};
-use accipiter_door_api::{DoorError, DoorSwitch, start};
+use accipiter_door_api::{DoorError, start};
+use accipiter_door_mcp::{McpDoor, McpDoorSettings};
 use accipiter_storage::PlatformDirectoryCheck;
 use accipiter_storage::places::{LocalDeclaration, PlaceKind, StorageError};
 use accipiter_storage::spool::LocalSpools;
@@ -11,13 +12,14 @@ use accipiter_storage::spool::LocalSpools;
 use super::cache::CacheParts;
 use super::data::{DataInputs, DataPath, data_components, receipt_key};
 use super::stop::Serving;
+use super::tls::Doors;
 use super::{ServeFailure, tls};
 use crate::process_log::{LineLevel, ProcessLog};
 
-/// The door over `first_stages` and the data components of `inputs`, whose clients take at most
+/// The doors over `first_stages` and the data components of `inputs`, whose clients take at most
 /// `clients`, with what its stop closes.
 pub(super) async fn start_door(
-    door: DoorSwitch,
+    doors: Doors,
     first_stages: Arc<RequestPath>,
     inputs: DataInputs<'_>,
     clients: ClientLimits,
@@ -43,14 +45,19 @@ pub(super) async fn start_door(
         .with_client_limits(clients);
     let path = Arc::new(cache.serve(path, parts));
     receipt_key::record(&receipts, |line| log.error_stream(LineLevel::Warn, line)).await;
-    let door = start(door, Arc::clone(&path))
+    let door = start(doors.api, Arc::clone(&path))
         .await
         .map_err(|error| match error {
-            DoorError::Tls(error) => tls::failure(error),
+            DoorError::Tls(error) => tls::failure(error, ServeFailure::TlsCertificate),
             DoorError::Listen(_) => ServeFailure::Listen,
         })?;
+    let mcp = match doors.mcp {
+        Some(mcp) => Some(start_mcp(*mcp, doors.mcp_certificate, Arc::clone(&path)).await?),
+        None => None,
+    };
     Ok(Serving {
         door,
+        mcp,
         path,
         workers,
         circuits,
@@ -58,6 +65,21 @@ pub(super) async fn start_door(
         usage,
         quota,
     })
+}
+
+/// The MCP door of `settings` over `path`; `certificate` is the failure of a certificate that it
+/// cannot use.
+async fn start_mcp(
+    settings: McpDoorSettings,
+    certificate: ServeFailure,
+    path: Arc<QueryPath>,
+) -> Result<McpDoor, ServeFailure> {
+    accipiter_door_mcp::start(settings, path)
+        .await
+        .map_err(|error| match error {
+            accipiter_door_mcp::DoorError::Tls(error) => tls::failure(error, certificate),
+            accipiter_door_mcp::DoorError::Listen(_) => ServeFailure::McpListen,
+        })
 }
 
 /// The spools of this process in `local`, once those that ended processes left are deleted

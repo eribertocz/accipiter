@@ -159,17 +159,15 @@ fn adm_2_12_a_door_of_a_later_version_is_not_yet_available_only_when_it_is_turne
             path.to_str().unwrap(),
         ])
     };
-    for door in ["mcp", "sql"] {
-        let on = checked("on.toml", &format!("[doors.{door}]\nenabled = true\n"));
-        let line = format!("doors.{door}.enabled: not yet available (ADM-2.12)\n{INVALID}");
-        assert!(on.stdout.ends_with(&line), "{}", on.stdout);
-        assert_eq!(on.stdout.lines().count(), 2, "{}", on.stdout);
-        assert_eq!(on.status, 1);
-        for enabled in ["enabled = false\n", ""] {
-            let text = format!("[doors.{door}]\n{enabled}listen = \"0.0.0.0:8445\"\n");
-            let off = checked("off.toml", &text);
-            assert_eq!((off.stdout.as_str(), off.status), ("ok\n", 0));
-        }
+    let on = checked("on.toml", "[doors.sql]\nenabled = true\n");
+    let line = format!("doors.sql.enabled: not yet available (ADM-2.12)\n{INVALID}");
+    assert!(on.stdout.ends_with(&line), "{}", on.stdout);
+    assert_eq!(on.stdout.lines().count(), 2, "{}", on.stdout);
+    assert_eq!(on.status, 1);
+    for enabled in ["enabled = false\n", ""] {
+        let text = format!("[doors.sql]\n{enabled}listen = \"0.0.0.0:8445\"\n");
+        let off = checked("off.toml", &text);
+        assert_eq!((off.stdout.as_str(), off.status), ("ok\n", 0));
     }
 }
 

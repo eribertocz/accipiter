@@ -6,7 +6,7 @@ use accipiter_contracts::documents::error::{ErrorClass, ErrorDocument};
 use accipiter_contracts::failure::AccipiterError;
 use accipiter_core::RequestId;
 use axum::body::Body;
-use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, RETRY_AFTER, X_CONTENT_TYPE_OPTIONS};
+use axum::http::header::{ALLOW, CACHE_CONTROL, CONTENT_TYPE, RETRY_AFTER, X_CONTENT_TYPE_OPTIONS};
 use axum::http::{HeaderName, HeaderValue, StatusCode};
 use axum::response::Response;
 use serde_json::{Map, Value};
@@ -94,6 +94,17 @@ pub fn document_response(document: &ErrorDocument) -> Response {
         }
         Err(_) => internal(),
     }
+}
+
+/// The answer 405, with the names of the methods of the path in `Allow` (RFC 9110, section
+/// 15.5.6).
+#[must_use]
+pub fn method_not_allowed(methods: &[&str], request_id: RequestId) -> Response {
+    let mut response = problem_of(ErrorCode::ApiMethodNotAllowed, request_id, Map::new());
+    if let Ok(value) = HeaderValue::from_str(&methods.join(", ")) {
+        response.headers_mut().insert(ALLOW, value);
+    }
+    response
 }
 
 /// The answer 500 without a body.

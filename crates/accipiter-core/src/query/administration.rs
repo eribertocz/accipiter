@@ -12,6 +12,7 @@ use std::borrow::Cow;
 use std::net::IpAddr;
 
 use accipiter_contracts::codes::ErrorCode;
+use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::error::{Diagnostic, ErrorDocument};
 use accipiter_contracts::{NonEmptyText, RequestId};
 use accipiter_ports::{
@@ -82,7 +83,7 @@ impl QueryPath {
     ) -> Result<Identity, AuthenticationFailure> {
         match self
             .identity
-            .authenticate_exactly(&received.request_id, origin, presented)
+            .authenticate_exactly(Door::Api, &received.request_id, origin, presented)
             .await
         {
             Ok(authenticated) => Ok(self.accepted(authenticated).await),

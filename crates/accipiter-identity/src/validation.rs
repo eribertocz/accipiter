@@ -3,9 +3,11 @@
 mod building;
 mod claims;
 pub(crate) mod compact;
+mod explaining;
 pub(crate) mod numeric_date;
 pub(crate) mod signature;
 
+use accipiter_contracts::common::Door;
 use accipiter_ports::{
     AccessToken, IdentityRejection, PortFuture, ProofContext, Subject, TokenValidator,
     UtcTimestamp, ValidatedIdentity,
@@ -17,6 +19,8 @@ use crate::configuration::{IdentitySettings, IssuerSettings};
 use crate::introspection::{Introspection, NoIntrospection};
 use crate::keys::{KeySet, KeySource};
 use crate::sender::{self, ReplayList};
+
+pub use explaining::Explained;
 
 /// Validates access tokens against the trusted issuers, with the keys of a [`KeySource`], and
 /// checks with an [`Introspection`] that a token is still active (IDN-9).
@@ -85,9 +89,10 @@ fn algorithm(issuer: &IssuerSettings, name: &str) -> Result<Algorithm, IdentityR
         .ok_or(IdentityRejection::AlgorithmNotAllowed)
 }
 
-/// A token whose checks before the keys passed: its parts, its issuer, its algorithm and the
-/// `kid` it names.
+/// A token whose checks before the keys passed: the door it is presented at, its parts, its
+/// issuer, its algorithm and the `kid` it names.
 struct Prepared<'a> {
+    door: Door,
     parsed: compact::ParsedToken<'a>,
     issuer: &'a IssuerSettings,
     algorithm: Algorithm,
@@ -98,6 +103,7 @@ impl<S: KeySource, I: Introspection> JwtValidator<S, I> {
     /// The checks before the keys, in their order (IDN-3.2 to IDN-3.4), and the `kid`.
     fn prepare<'a>(
         &'a self,
+        door: Door,
         token: &'a AccessToken,
         proof: Option<&ProofContext>,
     ) -> Result<Prepared<'a>, IdentityRejection> {
@@ -107,6 +113,7 @@ impl<S: KeySource, I: Introspection> JwtValidator<S, I> {
         let algorithm = algorithm(issuer, &parsed.algorithm)?;
         let key_id = claims::text_member(&parsed.header, "kid")?.map(str::to_owned);
         Ok(Prepared {
+            door,
             parsed,
             issuer,
             algorithm,
@@ -125,6 +132,7 @@ impl<S: KeySource, I: Introspection> JwtValidator<S, I> {
         now: UtcTimestamp,
     ) -> Result<(UtcTimestamp, Subject), IdentityRejection> {
         let Prepared {
+            door,
             parsed,
             issuer,
             algorithm,
@@ -135,7 +143,10 @@ impl<S: KeySource, I: Introspection> JwtValidator<S, I> {
             .and_then(|key_id| keys.find(key_id))
             .ok_or(IdentityRejection::KeyUnknown)?;
         signature::verify(*algorithm, key, parsed.signing_input, &parsed.signature)?;
-        claims::check_audience(&parsed.claims, issuer.audience())?;
+        let audience = issuer
+            .audience_at(*door)
+            .ok_or(IdentityRejection::AudienceMismatch)?;
+        claims::check_audience(&parsed.claims, audience)?;
         let expires_at = claims::check_validity(&parsed.claims, issuer, now)?;
         let subject = claims::check_subject(&parsed.claims)?;
         claims::check_type(&parsed.header, issuer)?;
@@ -156,16 +167,16 @@ impl<S: KeySource, I: Introspection> JwtValidator<S, I> {
             .as_deref()
             .is_some_and(|key_id| keys.find(key_id).is_none())
     }
-}
 
-impl<S: KeySource, I: Introspection> TokenValidator for JwtValidator<S, I> {
-    fn validate(
+    /// Validates `token` at `door`, on the calling thread (IDN-3, MCP-2.4b).
+    fn validate_blocking(
         &self,
+        door: Door,
         token: &AccessToken,
         proof: Option<&ProofContext>,
         now: UtcTimestamp,
     ) -> Result<ValidatedIdentity, IdentityRejection> {
-        let prepared = self.prepare(token, proof)?;
+        let prepared = self.prepare(door, token, proof)?;
         let id = &prepared.issuer.id;
         let unavailable = |_| IdentityRejection::KeysUnavailable;
         let mut keys = self.keys.keys(id).map_err(unavailable)?;
@@ -175,12 +186,35 @@ impl<S: KeySource, I: Introspection> TokenValidator for JwtValidator<S, I> {
         let (expires_at, subject) = self.check_with_keys(&prepared, &keys, token, proof, now)?;
         self.introspection
             .check(prepared.issuer, token.expose(), expires_at, now)?;
+        prepared.identity(subject, expires_at)
+    }
+}
+
+impl Prepared<'_> {
+    /// The identity of `subject`, once every check passed.
+    fn identity(
+        &self,
+        subject: Subject,
+        expires_at: UtcTimestamp,
+    ) -> Result<ValidatedIdentity, IdentityRejection> {
         building::identity(
-            prepared.issuer,
-            &prepared.parsed.claims,
+            self.door,
+            self.issuer,
+            &self.parsed.claims,
             subject,
             expires_at,
         )
+    }
+}
+
+impl<S: KeySource, I: Introspection> TokenValidator for JwtValidator<S, I> {
+    fn validate(
+        &self,
+        token: &AccessToken,
+        proof: Option<&ProofContext>,
+        now: UtcTimestamp,
+    ) -> Result<ValidatedIdentity, IdentityRejection> {
+        self.validate_blocking(Door::Api, token, proof, now)
     }
 
     fn validate_awaiting<'a>(
@@ -189,8 +223,18 @@ impl<S: KeySource, I: Introspection> TokenValidator for JwtValidator<S, I> {
         proof: Option<&'a ProofContext>,
         now: UtcTimestamp,
     ) -> PortFuture<'a, Result<ValidatedIdentity, IdentityRejection>> {
+        self.validate_at(Door::Api, token, proof, now)
+    }
+
+    fn validate_at<'a>(
+        &'a self,
+        door: Door,
+        token: &'a AccessToken,
+        proof: Option<&'a ProofContext>,
+        now: UtcTimestamp,
+    ) -> PortFuture<'a, Result<ValidatedIdentity, IdentityRejection>> {
         Box::pin(async move {
-            let prepared = self.prepare(token, proof)?;
+            let prepared = self.prepare(door, token, proof)?;
             let id = &prepared.issuer.id;
             let unavailable = |_| IdentityRejection::KeysUnavailable;
             let mut keys = self.keys.keys_awaiting(id).await.map_err(unavailable)?;
@@ -206,12 +250,7 @@ impl<S: KeySource, I: Introspection> TokenValidator for JwtValidator<S, I> {
             self.introspection
                 .check_awaiting(prepared.issuer, token.expose(), expires_at, now)
                 .await?;
-            building::identity(
-                prepared.issuer,
-                &prepared.parsed.claims,
-                subject,
-                expires_at,
-            )
+            prepared.identity(subject, expires_at)
         })
     }
 }

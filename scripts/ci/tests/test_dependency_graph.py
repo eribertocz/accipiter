@@ -116,16 +116,31 @@ class DependencyGraphTests(unittest.TestCase):
              "and the API and MCP doors also on http and functions"],
         )
 
-    def eng_2_3_the_api_door_on_what_the_doors_share_passes(self):
-        """`core <- { http, functions } <- door-api` is drawn by the diagram."""
+    def eng_2_3_the_doors_on_what_they_share_pass(self):
+        """`core <- { http, functions } <- { door-api, door-mcp }` is drawn by the diagram."""
         core = ["[dependencies]", dependency("accipiter-ports")]
         shared = ["[dependencies]", dependency("accipiter-contracts"), dependency("accipiter-core")]
         door = [*shared, dependency("accipiter-functions"), dependency("accipiter-http")]
         crates = {
             **BASE, "accipiter-core": core, "accipiter-functions": shared,
-            "accipiter-http": shared, "accipiter-door-api": door,
+            "accipiter-http": shared, "accipiter-door-api": door, "accipiter-door-mcp": door,
         }
         self.assertEqual(graph_messages(crates), [])
+
+    def eng_2_3_one_door_on_the_other_fails(self):
+        """The doors do not depend on each other."""
+        for source, target in (
+            ("accipiter-door-mcp", "accipiter-door-api"),
+            ("accipiter-door-api", "accipiter-door-mcp"),
+        ):
+            with self.subTest(source=source):
+                crates = {**BASE, target: [], source: ["[dependencies]", dependency(target)]}
+                self.assertEqual(
+                    graph_messages(crates),
+                    [f"ENG-2.3: {source} depends on {target}; "
+                     "a door depends only on core and contracts, "
+                     "and the API and MCP doors also on http and functions"],
+                )
 
     def eng_2_3_what_the_doors_share_depends_only_on_core_and_contracts(self):
         """Neither shared crate depends on the other, on a component, on `ports` or on a door."""

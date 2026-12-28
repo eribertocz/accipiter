@@ -10,6 +10,7 @@ use toml::{Table, Value};
 
 use super::limits;
 use super::listen;
+use super::mcp_door;
 use super::merged::Found;
 use super::mergus;
 use super::problem::Problem;
@@ -34,10 +35,13 @@ const ISSUER_ENUMERATIONS: [(&str, &[&str]); 3] = [
     ("sender_constraint", &["none", "dpop", "mtls"]),
 ];
 
-/// The values `doors.api.tls.mode` takes.
+/// The dotted key of the API door.
+pub const API: &str = "doors.api";
+
+/// The values `tls.mode` of a door takes.
 const TLS_MODES: [&str; 2] = ["direct", "upstream"];
 
-/// The keys `doors.api.tls.mode = "direct"` requires; with `"upstream"` they are not read
+/// The keys `tls.mode = "direct"` requires; with `"upstream"` they are not read
 /// (ADM-2.9, API-2.2).
 const DIRECT_KEYS: [&str; 2] = ["certificate", "private_key"];
 
@@ -86,6 +90,14 @@ pub fn door_enabled(table: &Table) -> bool {
         .unwrap_or(false)
 }
 
+/// Whether the doors of the installation are encrypted, by themselves or by the equipment in front.
+/// An `http://` address asks for a door without TLS, so its own problem is the one to report
+/// (API-2.2a).
+pub fn encrypts(table: &Table) -> bool {
+    installation_transport(table) == InstallationTransport::Https
+        && !resource(table).starts_with("http://")
+}
+
 /// Every missing required key and every value outside its enumeration or its form.
 pub fn form_findings(table: &Table) -> Vec<Found> {
     let mut found = Vec::new();
@@ -98,6 +110,7 @@ pub fn form_findings(table: &Table) -> Vec<Found> {
     );
     identity(table, &mut found);
     door(table, &mut found);
+    mcp_door::form_findings(table, &mut found);
     limits::form_findings(table, &mut found);
     mergus::form_findings(table, &mut found);
     startup::form_findings(table, &mut found);
@@ -152,35 +165,37 @@ fn door(table: &Table, found: &mut Vec<Found>) {
         return;
     };
     let tls = table_at(api, "tls");
-    listen::findings(api, door_enabled(table), found);
+    listen::findings(api, API, door_enabled(table), found);
     let transport = installation_transport(table);
     if transport == InstallationTransport::OneComputer {
         // The settings of the door refuse the whole section (API-2.2a).
         return;
     }
-    // An `http://` address asks for a door without TLS, so its own problem is the one to report
-    // (API-2.2a).
-    let encrypted =
-        transport == InstallationTransport::Https && !resource(table).starts_with("http://");
     let has_mode = tls.is_some_and(|tls| tls.contains_key("mode"));
-    if door_enabled(table) && encrypted && !has_mode {
+    if door_enabled(table) && encrypts(table) && !has_mode {
         found.push(("doors.api.tls.mode".to_owned(), Problem::Required));
     }
     let Some(tls) = tls else {
         return;
     };
-    enumerated(tls, "mode", "doors.api.tls.mode", &TLS_MODES, found);
+    tls_findings(tls, API, found);
+}
+
+/// Every problem of the keys of `tls`, the section `tls` of the door whose dotted key is `door`,
+/// besides a mode that is absent.
+pub fn tls_findings(tls: &Table, door: &str, found: &mut Vec<Found>) {
+    enumerated(tls, "mode", &format!("{door}.tls.mode"), &TLS_MODES, found);
     if tls.get("mode").and_then(Value::as_str) == Some("direct") {
         for key in DIRECT_KEYS {
             if !tls.contains_key(key) {
-                found.push((format!("doors.api.tls.{key}"), Problem::Required));
+                found.push((format!("{door}.tls.{key}"), Problem::Required));
             }
         }
     }
     if let Some(header) = tls.get("forwarded_for_header").and_then(Value::as_str)
         && ForwardedForHeader::new(header).is_err()
     {
-        let key = "doors.api.tls.forwarded_for_header".to_owned();
+        let key = format!("{door}.tls.forwarded_for_header");
         found.push((key, Problem::ValueNotAllowed));
     }
 }

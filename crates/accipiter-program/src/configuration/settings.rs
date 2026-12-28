@@ -1,4 +1,4 @@
-//! The constraints of identity, of the API door, of the telemetry endpoint, of the limits, of
+//! The constraints of identity, of the doors, of the telemetry endpoint, of the limits, of
 //! the executor, of the Mergus catalog and of forwarding the audit log, and the settings they
 //! build (IDN-2, IDN-9.5, IDN-11.2, IDN-12.3, IDN-12.4, API-1.4, API-2.2, API-2.6, ADM-2.12,
 //! LIM-1.1, LIM-2, OPS-4.1, OPS-5.1, EXD-1.6, SES-6.2, AUD-8.7, DIS-1.9, CCH-11.1).
@@ -21,9 +21,10 @@ use super::audit_forward;
 use super::cache::{CacheConfiguration, cache};
 use super::clients::client_limits;
 use super::discover::discover;
-use super::door::{DoorDeclaration, door, door_error};
+use super::door::{DoorDeclaration, DoorsMetadata, door, door_error};
 use super::form::{development_mode, installation_transport, resource, table_at};
 use super::limits::limits;
+use super::mcp_door::{mcp_metadata, mcp_resource};
 use super::merged::Found;
 use super::mergus::{MergusSettings, endpoint, form_findings, mergus};
 use super::problem::Problem;
@@ -192,7 +193,11 @@ fn identity(table: &Table, found: &mut Vec<Found>) -> Option<IdentitySettings> {
         return None;
     };
     match IdentitySettings::check_with(raw, environment(table), installation_transport(table)) {
-        Ok(settings) => Some(settings),
+        // The lanes that the limits prepare depend on the doors that are on (MCP-1.4, LIM-2.5a).
+        Ok(settings) => Some(match mcp_resource(table) {
+            Some(resource) => settings.with_mcp_resource(resource.to_owned()),
+            None => settings,
+        }),
         Err(problems) => {
             found.extend(
                 problems
@@ -204,14 +209,14 @@ fn identity(table: &Table, found: &mut Vec<Found>) -> Option<IdentitySettings> {
     }
 }
 
-/// The protected resource metadata, served by the advertised issuers (IDN-11.2). The resource
-/// is an HTTPS address except with plain HTTP on one computer (API-2.2a), and is checked even when
+/// The protected resource metadata of the doors, served by the advertised issuers (IDN-11.2,
+/// MCP-2.4a). The resource of the API door is an HTTPS address except with plain HTTP on one computer (API-2.2a), and is checked even when
 /// the identity settings are not valid.
 fn metadata(
     table: &Table,
     identity: Option<&IdentitySettings>,
     found: &mut Vec<Found>,
-) -> Option<ResourceMetadata> {
+) -> DoorsMetadata {
     let name = table_at(table, "identity")
         .and_then(|section| section.get("resource_name"))
         .and_then(Value::as_str);
@@ -225,9 +230,11 @@ fn metadata(
         InstallationTransport::OneComputer => ResourceMetadata::on_one_computer,
         InstallationTransport::Https | InstallationTransport::Development => ResourceMetadata::new,
     };
-    document(resource(table), &servers, name)
+    let api = document(resource(table), &servers, name)
         .map_err(|error| found.push(door_error(&error)))
-        .ok()
+        .ok();
+    let mcp = mcp_metadata(table, &servers, name, found);
+    DoorsMetadata { api, mcp }
 }
 
 #[cfg(test)]

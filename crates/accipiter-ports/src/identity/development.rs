@@ -68,6 +68,10 @@ pub struct DevelopmentTokenRequest {
     pub attributes: Map<String, Value>,
     /// `lifetime_seconds`: 1 to 3600, 300 by default.
     pub lifetime_seconds: u64,
+    /// `resource`: the identifier of the door the token is for, its `aud`; without it, that of
+    /// the API door (MCP-2.4b). The issuer says which it knows
+    /// ([`DevelopmentTokenIssuer::knows_resource`]).
+    pub resource: Option<String>,
 }
 
 /// A list of strings, or nothing when the member is absent.
@@ -95,6 +99,17 @@ fn subject(value: Option<&Value>) -> Result<String, DevelopmentRequestInvalid> {
         return Err(DevelopmentRequestInvalid);
     }
     Ok(text.to_owned())
+}
+
+fn resource(value: Option<&Value>) -> Result<Option<String>, DevelopmentRequestInvalid> {
+    value
+        .map(|value| {
+            value
+                .as_str()
+                .map(str::to_owned)
+                .ok_or(DevelopmentRequestInvalid)
+        })
+        .transpose()
 }
 
 fn attributes(value: Option<&Value>) -> Result<Map<String, Value>, DevelopmentRequestInvalid> {
@@ -139,6 +154,7 @@ impl DevelopmentTokenRequest {
             "roles",
             "attributes",
             "lifetime_seconds",
+            "resource",
         ];
         if members.keys().any(|name| !known.contains(&name.as_str())) {
             return Err(DevelopmentRequestInvalid);
@@ -149,6 +165,7 @@ impl DevelopmentTokenRequest {
             roles: strings(members.get("roles"))?,
             attributes: attributes(members.get("attributes"))?,
             lifetime_seconds: lifetime(members.get("lifetime_seconds"))?,
+            resource: resource(members.get("resource"))?,
         })
     }
 }
@@ -180,6 +197,12 @@ pub trait DevelopmentTokenIssuer: Send + Sync {
     /// The internal identifier of the test issuer, `dev` (IDN-12.8).
     fn issuer_id(&self) -> &IssuerId;
 
+    /// Whether `resource` is exactly the identifier of a door that is turned on, which a request
+    /// may name (MCP-2.4b). By default none is: the request is then invalid.
+    fn knows_resource(&self, _resource: &str) -> bool {
+        false
+    }
+
     /// Issues a token for `request` at the instant `now`, its `jti` drawn from `randomness`.
     ///
     /// # Errors
@@ -207,6 +230,7 @@ mod tests {
         assert_eq!(request.subject, "alice");
         assert!(request.scopes.is_empty() && request.roles.is_empty());
         assert_eq!(request.lifetime_seconds, 300);
+        assert_eq!(request.resource, None);
         let request = read(
             r#"{"subject":"alice","scopes":["accipiter:query","other"],"roles":["r"],"attributes":{"zone":[1]},"lifetime_seconds":3600}"#,
         )
@@ -214,6 +238,15 @@ mod tests {
         assert_eq!(request.scopes, ["accipiter:query", "other"]);
         assert_eq!(request.attributes["zone"], serde_json::json!([1]));
         assert_eq!(request.lifetime_seconds, 3600);
+    }
+
+    #[test]
+    fn mcp_2_4b_the_resource_is_an_optional_member() {
+        let request = read(r#"{"subject":"a","resource":"https://m.test.example/mcp"}"#).unwrap();
+        assert_eq!(
+            request.resource.as_deref(),
+            Some("https://m.test.example/mcp")
+        );
     }
 
     #[test]
@@ -235,6 +268,8 @@ mod tests {
             r#"{"subject":"a","lifetime_seconds":0}"#.to_owned(),
             r#"{"subject":"a","lifetime_seconds":-1}"#.to_owned(),
             r#"{"subject":"a","lifetime_seconds":300.5}"#.to_owned(),
+            r#"{"subject":"a","resource":1}"#.to_owned(),
+            r#"{"subject":"a","resource":null}"#.to_owned(),
         ];
         for body in bodies {
             assert_eq!(read(&body), Err(DevelopmentRequestInvalid), "{body}");

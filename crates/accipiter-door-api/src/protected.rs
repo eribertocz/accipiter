@@ -11,21 +11,21 @@ use accipiter_core::{
 use accipiter_functions::RequestBody;
 use accipiter_http::form::has_unknown_field;
 use accipiter_http::identity_responses::{authentication_failure, scope_insufficient};
+use accipiter_http::media::is_acceptable;
 use accipiter_http::network_origin;
 use accipiter_http::presented::{BoundRequest, presented_token};
-use accipiter_http::responses::{document_response, problem_of};
+use accipiter_http::request_count::CountedLane;
+use accipiter_http::responses::{document_response, method_not_allowed, problem_of};
 use accipiter_http::{ForwardedForHeader, ResourceMetadata};
-use axum::http::header::ALLOW;
-use axum::http::{HeaderMap, HeaderValue};
+use axum::http::HeaderMap;
 use axum::response::Response;
 use serde_json::Map;
 
 use crate::caller::Caller;
 use crate::later::not_yet_available;
 use crate::matching::Target;
-use crate::media::is_acceptable;
-use crate::request_count::{CountedLane, is_administration};
-use crate::route::{Method, Route, Version};
+use crate::request_count::{counted_lane, emergency, is_administration};
+use crate::route::{Route, Version};
 use crate::served::ServedFunction;
 
 /// What the door knows that a request requiring a token needs.
@@ -100,7 +100,8 @@ async fn checked(
             return (response, own());
         }
         Target::WrongMethod(methods) => {
-            return (method_not_allowed(methods, request.request_id), own());
+            let names: Vec<&str> = methods.iter().map(|method| method.http_name()).collect();
+            return (method_not_allowed(&names, request.request_id), own());
         }
         Target::Route(route) => *route,
     };
@@ -131,11 +132,11 @@ async fn checked(
             .query
             .admit_emergency(&received, identity, request.place);
         if let Err(document) = admitted.await {
-            return (document_response(&document), CountedLane::emergency());
+            return (document_response(&document), emergency());
         }
     }
     let response = serve(door, request, caller, identity, route).await;
-    (response, CountedLane::of(identity, request.path))
+    (response, counted_lane(identity, request.path))
 }
 
 /// The answer of the function of `route`, once every check passed: the function this version
@@ -285,14 +286,4 @@ async fn receipt_level(
         request_id: request.request_id,
     };
     crate::receipt_levels::answer(&call).await
-}
-
-/// The answer 405, with the methods of the path in `Allow` (RFC 9110, section 15.5.6).
-fn method_not_allowed(methods: &[Method], request_id: RequestId) -> Response {
-    let mut response = problem_of(ErrorCode::ApiMethodNotAllowed, request_id, Map::new());
-    let names: Vec<&str> = methods.iter().map(|method| method.http_name()).collect();
-    if let Ok(value) = HeaderValue::from_str(&names.join(", ")) {
-        response.headers_mut().insert(ALLOW, value);
-    }
-    response
 }

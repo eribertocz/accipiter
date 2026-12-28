@@ -22,8 +22,9 @@ use super::schema::{SECRET_PREFIX, Shape, TableShape};
 /// The one member of the table that names the file of a secret (ADM-10.5).
 pub const FILE: &str = "file";
 
-/// The key of the private key of the door, not read when TLS ends before it (API-2.2).
-const DOOR_PRIVATE_KEY: &str = "doors.api.tls.private_key";
+/// The keys of the private key of each door, not read when TLS ends before it (API-2.2, MCP-2.1).
+const API_PRIVATE_KEY: &str = "doors.api.tls.private_key";
+const MCP_PRIVATE_KEY: &str = "doors.mcp.tls.private_key";
 
 /// A secret named by the path of its file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -177,19 +178,29 @@ fn problem(
     secrets: &SecretReader,
     door: &DoorDeclaration,
 ) -> Option<StartupCode> {
-    let certificate = match door {
-        DoorDeclaration::On(door) => match &door.tls {
-            TlsDeclaration::Direct { certificate, .. } => Some(certificate.as_path()),
-            TlsDeclaration::Upstream { .. } => None,
-        },
-        DoorDeclaration::Off => None,
-    };
-    if file.key == DOOR_PRIVATE_KEY {
-        return door_key_problem(&file.reference, secrets, certificate?);
+    if [API_PRIVATE_KEY, MCP_PRIVATE_KEY].contains(&file.key.as_str()) {
+        let certificate = certificate(door, &file.key)?;
+        return door_key_problem(&file.reference, secrets, certificate);
     }
     match Content::of(&file.key)?.read(secrets, &file.reference) {
         Ok(()) => None,
         Err(error) => Some(error.code()),
+    }
+}
+
+/// The certificate of the door whose private key is at `key`, when the door encrypts.
+fn certificate<'a>(door: &'a DoorDeclaration, key: &str) -> Option<&'a Path> {
+    let DoorDeclaration::On(api) = door else {
+        return None;
+    };
+    let tls = match &api.mcp {
+        Some(mcp) if key == MCP_PRIVATE_KEY => &mcp.tls,
+        _ if key == API_PRIVATE_KEY => &api.tls,
+        _ => return None,
+    };
+    match tls {
+        TlsDeclaration::Direct { certificate, .. } => Some(certificate.as_path()),
+        TlsDeclaration::Upstream { .. } => None,
     }
 }
 

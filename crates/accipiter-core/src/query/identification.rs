@@ -55,7 +55,7 @@ impl QueryPath {
         let stage = self.time(received, Stage::Identify);
         let authenticated = self
             .identity
-            .authenticate_exactly(&received.request_id, origin, presented)
+            .authenticate_exactly(received.door, &received.request_id, origin, presented)
             .await;
         drop(stage);
         match authenticated {
@@ -200,6 +200,21 @@ impl QueryPath {
             records::error_status(document),
             Vec::new(),
         );
+        self.record_quietly(&event).await;
+    }
+
+    /// Records the rejection of `received` with the code `code`, for a check whose answer has no
+    /// error document of its own, such as an error of the protocol of the door (AUD-2.2,
+    /// MCP-2.2b).
+    pub async fn record_refused(
+        &self,
+        received: &Received,
+        identity: &Identity,
+        code: &'static str,
+    ) {
+        let context = records::context(received, Some(identity));
+        let code = Cow::Borrowed(code);
+        let event = records::rejection(received, context, Status::Error { code }, Vec::new());
         self.record_quietly(&event).await;
     }
 

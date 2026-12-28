@@ -42,6 +42,7 @@ pub enum Environment {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IdentitySettings {
     resource: String,
+    mcp_resource: Option<String>,
     resource_name: Option<String>,
     issuers: Vec<IssuerSettings>,
     mode: InstallationTransport,
@@ -138,11 +139,30 @@ impl IdentitySettings {
         }
         Ok(Self {
             resource: raw.resource,
+            mcp_resource: None,
             resource_name: raw.resource_name,
             issuers,
             mode,
             tls_trust_bundle: raw.tls_trust_bundle,
         })
+    }
+
+    /// The same settings with the MCP door turned on, whose resource identifier is `resource`
+    /// (`doors.mcp.resource`): the audience of the tokens at that door, except those of an issuer
+    /// with `expected_audience` (MCP-2.4a, MCP-2.4b). Without it, no token is valid there.
+    #[must_use]
+    pub fn with_mcp_resource(mut self, resource: String) -> Self {
+        for issuer in &mut self.issuers {
+            issuer.admit_at_mcp(&resource);
+        }
+        self.mcp_resource = Some(resource);
+        self
+    }
+
+    /// The resource identifier of the MCP door, when it is turned on (MCP-2.4a).
+    #[must_use]
+    pub fn mcp_resource(&self) -> Option<&str> {
+        self.mcp_resource.as_deref()
     }
 
     /// `identity.tls_trust_bundle`: the file of the operator's certificate authorities, if

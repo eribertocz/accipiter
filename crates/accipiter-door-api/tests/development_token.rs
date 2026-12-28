@@ -22,6 +22,10 @@ impl DevelopmentTokenIssuer for TestIssuer {
         &self.0
     }
 
+    fn knows_resource(&self, resource: &str) -> bool {
+        resource == "https://m.test.example/mcp"
+    }
+
     fn issue(
         &self,
         request: &DevelopmentTokenRequest,
@@ -61,6 +65,12 @@ fn idn_12_7_a_valid_request_answers_a_token_without_requiring_one() {
 }
 
 #[test]
+fn mcp_2_4b_the_resource_of_a_door_is_an_optional_member() {
+    let body = r#"{"subject":"alice","resource":"https://m.test.example/mcp"}"#;
+    assert_eq!(post(&development_door(), body).status, StatusCode::OK);
+}
+
+#[test]
 fn idn_12_7_each_invalid_body_answers_400() {
     let door = development_door();
     for body in [
@@ -70,13 +80,14 @@ fn idn_12_7_each_invalid_body_answers_400() {
         r#"{"subject":"a","roles":"r"}"#,
         r#"{"subject":"a","attributes":1}"#,
         r#"{"subject":"a","unknown":1}"#,
+        r#"{"subject":"a","resource":"https://other.test.example"}"#,
     ] {
         let reply = post(&door, body);
         assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{body}");
         assert_eq!(reply.code(), "ACC_IDN_DEV_REQUEST_INVALID", "{body}");
     }
     let records = door.events.records();
-    assert_eq!(records.len(), 6);
+    assert_eq!(records.len(), 7);
     assert!(records.iter().all(|record| {
         record.code == "ACC_IDN_DEV_REQUEST_INVALID"
             && record.issuer_id.as_ref().map(IssuerId::as_str) == Some("dev")

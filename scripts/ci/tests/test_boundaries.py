@@ -237,7 +237,7 @@ class ProtocolTests(BoundariesTestCase):
 
     def eng_1_6_outbound_https_libraries_outside_identity_fail(self):
         """Any other non-door crate naming an HTTP library still fails."""
-        for crate in ("accipiter-session", "accipiter-core", "accipiter-door-mcp"):
+        for crate in ("accipiter-session", "accipiter-core", "accipiter-door-sql"):
             with self.subTest(crate=crate):
                 self.assertEqual(
                     self.source(crate, "use hyper_util::rt;\nuse hyper_rustls::HttpsConnector;\n", dependencies=["hyper"]),

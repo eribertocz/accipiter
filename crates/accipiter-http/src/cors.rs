@@ -51,7 +51,22 @@ pub fn is_preflight(method: &HttpMethod, headers: &HeaderMap) -> bool {
 
 /// The answer 204 to a preflight of an allowed origin, for a path answering `methods`, by
 /// their HTTP names. Without any, it has no `Access-Control-Allow-Methods`.
+#[must_use]
 pub fn preflight(methods: &[&str]) -> Response {
+    preflight_allowing(methods, HeaderValue::from_static(ALLOWED_HEADERS))
+}
+
+/// [`preflight`] for a door whose requests carry `headers` too, by their names (MCP-2.5).
+#[must_use]
+pub fn preflight_with(methods: &[&str], headers: &[&str]) -> Response {
+    let named = format!("{ALLOWED_HEADERS}, {}", headers.join(", "));
+    let allowed = HeaderValue::from_str(&named);
+    let allowed = allowed.unwrap_or(HeaderValue::from_static(ALLOWED_HEADERS));
+    preflight_allowing(methods, allowed)
+}
+
+/// The answer 204 to a preflight, which allows `methods` and the headers `allowed`.
+fn preflight_allowing(methods: &[&str], allowed: HeaderValue) -> Response {
     let mut response = Response::default();
     *response.status_mut() = StatusCode::NO_CONTENT;
     let headers = response.headers_mut();
@@ -60,10 +75,7 @@ pub fn preflight(methods: &[&str]) -> Response {
     {
         headers.insert(ACCESS_CONTROL_ALLOW_METHODS, value);
     }
-    headers.insert(
-        ACCESS_CONTROL_ALLOW_HEADERS,
-        HeaderValue::from_static(ALLOWED_HEADERS),
-    );
+    headers.insert(ACCESS_CONTROL_ALLOW_HEADERS, allowed);
     headers.insert(ACCESS_CONTROL_MAX_AGE, HeaderValue::from_static(MAX_AGE));
     response
 }

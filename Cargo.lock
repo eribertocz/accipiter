@@ -113,6 +113,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "accipiter-door-mcp"
+version = "0.9.0"
+dependencies = [
+ "accipiter-contracts",
+ "accipiter-core",
+ "accipiter-http",
+ "arrow",
+ "axum",
+ "hyper",
+ "hyper-util",
+ "rustls",
+ "serde_json",
+ "tokio",
+ "tokio-rustls",
+]
+
+[[package]]
 name = "accipiter-executor-duckdb"
 version = "0.9.0"
 dependencies = [
@@ -149,6 +166,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-rustls",
+ "tracing",
 ]
 
 [[package]]
@@ -203,6 +221,7 @@ dependencies = [
  "accipiter-contracts",
  "accipiter-core",
  "accipiter-door-api",
+ "accipiter-door-mcp",
  "accipiter-executor-duckdb",
  "accipiter-http",
  "accipiter-identity",

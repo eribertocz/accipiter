@@ -13,8 +13,9 @@ use accipiter_identity::InstallationTransport;
 use accipiter_storage::secrets::SecretReference;
 use toml::{Table, Value};
 
-use super::form::{api_door, door_enabled, installation_transport, table_at};
+use super::form::{API, api_door, door_enabled, installation_transport, table_at};
 use super::listen;
+use super::mcp_door::{DeclaredMcpDoor, mcp_door};
 use super::merged::Found;
 use super::problem::Problem;
 use super::secret_files::secret_reference;
@@ -41,10 +42,21 @@ pub struct DeclaredDoor {
     pub metadata: ResourceMetadata,
     /// `tls.mode`, with what it needs.
     pub tls: TlsDeclaration,
+    /// The MCP door, when it is turned on too: it needs this one (MCP-1.5).
+    pub mcp: Option<DeclaredMcpDoor>,
+}
+
+/// The protected resource metadata of each door, when it could be built.
+#[derive(Debug)]
+pub(super) struct DoorsMetadata {
+    /// Of the API door (IDN-11.2).
+    pub(super) api: Option<ResourceMetadata>,
+    /// Of the MCP door, when it is turned on (MCP-2.4a).
+    pub(super) mcp: Option<ResourceMetadata>,
 }
 
 /// `tls.mode`: who encrypts the connection (API-2.1, API-2.2).
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum TlsDeclaration {
     /// `direct`: Accipiter offers TLS 1.3 with this certificate chain and private key.
     Direct {
@@ -67,7 +79,7 @@ pub(super) fn door_error(error: &SettingsError) -> Found {
 }
 
 /// The strings of the list at `key` of `table`.
-fn strings(table: &Table, key: &str) -> Vec<String> {
+pub(super) fn strings(table: &Table, key: &str) -> Vec<String> {
     table
         .get(key)
         .and_then(Value::as_array)
@@ -79,7 +91,7 @@ fn strings(table: &Table, key: &str) -> Vec<String> {
 }
 
 /// The doors that this version does not offer yet.
-const LATER_DOORS: [&str; 2] = ["mcp", "sql"];
+const LATER_DOORS: [&str; 1] = ["sql"];
 
 /// Reports each door of [`LATER_DOORS`] that is turned on as `not yet available`; the other keys
 /// of one that is not are only checked in form (ADM-2.12).
@@ -94,11 +106,11 @@ fn later_doors(table: &Table, found: &mut Vec<Found>) {
     }
 }
 
-/// The declaration of the door `api`; turned on, its settings (API-1.4, API-2.2, API-2.6,
-/// IDN-12.4). A door of a later version must not be turned on (ADM-2.12).
+/// The declaration of the door `api`; turned on, its settings, with those of the MCP door that
+/// needs it (API-1.4, API-2.2, API-2.6, IDN-12.4, MCP-1.5). A door of a later version must not be turned on (ADM-2.12).
 pub(super) fn door(
     table: &Table,
-    metadata: Option<ResourceMetadata>,
+    metadata: DoorsMetadata,
     found: &mut Vec<Found>,
 ) -> Option<DoorDeclaration> {
     later_doors(table, found);
@@ -118,31 +130,44 @@ pub(super) fn door(
         found.push(("doors.api.listen".to_owned(), Problem::Required));
         return None;
     };
-    let elsewhere = match transport {
-        InstallationTransport::Https => None,
-        InstallationTransport::OneComputer => Some(Problem::PlainHttpLoopbackRequired),
-        InstallationTransport::Development => Some(Problem::LoopbackRequired),
-    };
-    if let Some(problem) = elsewhere.filter(|_| !listen.ip().is_loopback()) {
-        found.push((listen_key.to_owned(), problem));
+    if let Some(problem) = elsewhere(transport, listen) {
+        found.push((format!("{API}.{listen_key}"), problem));
     }
     let origins = AllowedOrigins::new(strings(api, "allowed_origins"))
         .map_err(|error| found.push(door_error(&error)))
         .ok();
-    let tls = tls(section, found);
+    let tls = tls(section, API, found);
+    let mcp = mcp_door(table, metadata.mcp, (listen, tls.as_ref()), found);
     Some(DoorDeclaration::On(Box::new(DeclaredDoor {
         listen,
         allowed_origins: origins?,
-        metadata: metadata?,
+        metadata: metadata.api?,
         tls: tls?,
+        mcp,
     })))
 }
 
-/// `[doors.api.tls]`. With `mode = "direct"`, its certificate file and its key secret: a
+/// The problem of a door that listens on `listen` in an installation of `transport` that serves
+/// this computer only (API-2.2a, IDN-12.4).
+pub(super) fn elsewhere(transport: InstallationTransport, listen: SocketAddr) -> Option<Problem> {
+    let problem = match transport {
+        InstallationTransport::Https => return None,
+        InstallationTransport::OneComputer => Problem::PlainHttpLoopbackRequired,
+        InstallationTransport::Development => Problem::LoopbackRequired,
+    };
+    (!listen.ip().is_loopback()).then_some(problem)
+}
+
+/// The section `tls` of the door whose dotted key is `door`. With `mode = "direct"`, its certificate file and its key secret: a
 /// missing one is `required` (ADM-2.9), a reference that names no file is `value not allowed`.
 /// Otherwise upstream, which is also development mode without a mode (IDN-12.4) and plain HTTP on
 /// one computer, which has no section (API-2.2a).
-fn tls(tls: Option<&Table>, found: &mut Vec<Found>) -> Option<TlsDeclaration> {
+pub(super) fn tls(
+    tls: Option<&Table>,
+    door: &str,
+    found: &mut Vec<Found>,
+) -> Option<TlsDeclaration> {
+    let report = |key: &str, problem| (format!("{door}.tls.{key}"), problem);
     let get = |key: &str| tls.and_then(|tls| tls.get(key)).and_then(Value::as_str);
     if get("mode") != Some("direct") {
         let forwarded_for_header =
@@ -153,20 +178,17 @@ fn tls(tls: Option<&Table>, found: &mut Vec<Found>) -> Option<TlsDeclaration> {
     }
     let certificate = get("certificate").map(PathBuf::from);
     if certificate.is_none() {
-        found.push(("doors.api.tls.certificate".to_owned(), Problem::Required));
+        found.push(report("certificate", Problem::Required));
     }
     let private_key = get("private_key").map(|reference| {
         let name = secret_reference(reference);
         if name.is_none() {
-            found.push((
-                "doors.api.tls.private_key".to_owned(),
-                Problem::ValueNotAllowed,
-            ));
+            found.push(report("private_key", Problem::ValueNotAllowed));
         }
         name
     });
     if private_key.is_none() {
-        found.push(("doors.api.tls.private_key".to_owned(), Problem::Required));
+        found.push(report("private_key", Problem::Required));
     }
     Some(TlsDeclaration::Direct {
         certificate: certificate?,

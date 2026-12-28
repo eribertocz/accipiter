@@ -38,12 +38,11 @@ impl DiscoverInputs {
     }
 }
 
-/// The doors that are turned on, of those this version serves: the API door.
-pub fn doors_on(api: &DoorSwitch) -> Vec<Door> {
-    match api {
-        DoorSwitch::On(_) => vec![Door::Api],
-        DoorSwitch::Off => Vec::new(),
-    }
+/// The doors that are turned on, of those this version serves: the API door and, when `mcp`, the
+/// MCP door.
+pub fn doors_on(api: &DoorSwitch, mcp: bool) -> Vec<Door> {
+    let api = matches!(api, DoorSwitch::On(_)).then_some(Door::Api);
+    api.into_iter().chain(mcp.then_some(Door::Mcp)).collect()
 }
 
 /// What the capabilities state of the configuration in force (DIS-7.1).
@@ -154,6 +153,7 @@ mod tests {
 
     #[test]
     fn dis_7_1a_only_the_doors_turned_on_are_listed() {
-        assert_eq!(doors_on(&DoorSwitch::Off), Vec::new());
+        assert_eq!(doors_on(&DoorSwitch::Off, false), Vec::new());
+        assert_eq!(doors_on(&DoorSwitch::Off, true), [Door::Mcp]);
     }
 }

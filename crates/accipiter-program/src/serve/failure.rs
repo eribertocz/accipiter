@@ -7,11 +7,15 @@ use accipiter_storage::places::{StorageCode, StorageError};
 /// Why `serve` stopped before it served. Each line is fixed: no address, no system message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ServeFailure {
-    /// The door cannot listen on its address (API-2.2).
+    /// The API door cannot listen on its address (API-2.2).
     Listen,
+    /// The MCP door cannot listen on its address (MCP-2.1).
+    McpListen,
     /// The certificate chain of the door in direct mode cannot be read, holds no PEM
     /// certificate, or does not match the private key (API-2.2).
     TlsCertificate,
+    /// The same for the certificate chain that the MCP door has of its own (MCP-2.1).
+    McpTlsCertificate,
     /// The certificate authorities of the platform cannot be read, so issuer keys cannot be
     /// fetched (IDN-2.4).
     CertificateAuthorities,
@@ -67,6 +71,10 @@ impl ServeFailure {
     const fn fixed_line(self) -> &'static str {
         match self {
             Self::Listen => "ACC_INTERNAL: cannot listen on doors.api.listen\n",
+            Self::McpListen => "ACC_INTERNAL: cannot listen on doors.mcp.listen\n",
+            Self::McpTlsCertificate => {
+                "ACC_INTERNAL: cannot use the TLS certificate of doors.mcp.tls\n"
+            }
             Self::TlsCertificate => {
                 "ACC_INTERNAL: cannot use the TLS certificate of doors.api.tls\n"
             }
