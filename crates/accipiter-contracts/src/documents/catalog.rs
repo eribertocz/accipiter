@@ -144,8 +144,8 @@ pub struct DatasetField {
     /// `type`.
     #[serde(rename = "type")]
     pub logical_type: LogicalType,
-    /// `personal`: whether it holds personal data (DIS-1.5a); absent in a document
-    /// before 1.1.0, whose reader treats the field as personal.
+    /// `personal`: whether it holds personal data (DIS-1.5a). The contract does
+    /// not require it, and a reader treats a field without it as personal.
     #[serde(
         default,
         deserialize_with = "present",
@@ -186,7 +186,7 @@ pub struct Metric {
     )]
     pub logical_type: Option<LogicalType>,
     /// `personal`: whether it holds personal data (DIS-1.5a); absent in the list
-    /// (DIS-2.4a) and in a document before 1.1.0, whose reader treats the metric as personal.
+    /// (DIS-2.4a). A reader treats a described metric without it as personal.
     #[serde(
         default,
         deserialize_with = "present",
