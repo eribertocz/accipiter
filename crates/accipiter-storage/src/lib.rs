@@ -15,7 +15,7 @@
 //! let key = OwnerDigestKey::new(&[7; 32]);
 //! let issuer = IssuerId::new("company".to_owned()).unwrap();
 //! let subject = Subject::new("analyst-1".to_owned()).unwrap();
-//! let stored = key.keyed(&issuer, &subject);
+//! let stored = key.digest(&issuer, &subject);
 //! assert!(stored.starts_with("k1:"));
 //! assert!(key.matches(&stored, &issuer, &subject));
 //! let other = Subject::new("analyst-2".to_owned()).unwrap();

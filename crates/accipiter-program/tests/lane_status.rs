@@ -83,7 +83,7 @@ fn lim_11_4a_the_status_shows_a_full_lane_and_its_queue_and_names_no_user() {
 
     watch.close(Some("screen"));
     thread::scope(|scope| {
-        let ask = |least| ask(&replica, &reader.token, least).status;
+        let ask = |least| watch.expected(ask(&replica, &reader.token, least)).status;
         let running = scope.spawn(move || ask(1));
         watch.until_reached(1);
         let waiting = [2, 3].map(|least| scope.spawn(move || ask(least)));
@@ -133,10 +133,10 @@ fn adm_1_3_lim_2_7_with_every_lane_full_the_operator_sees_the_status_and_cancels
     let operator = replica.token("operator-1", &scopes, "NORTH");
     watch.close(Some("screen"));
     thread::scope(|scope| {
-        let running = scope.spawn(|| ask(&replica, reader, 1));
+        let running = scope.spawn(|| watch.expected(ask(&replica, reader, 1)));
         watch.until_reached(1);
         let path = format!("/v1/requests/{}", only_request(&replica));
-        let waiting = scope.spawn(|| ask(&replica, reader, 2));
+        let waiting = scope.spawn(|| watch.expected(ask(&replica, reader, 2)));
         watch.until_queued("screen", 1);
         assert_eq!(ask(&replica, reader, 3).status, 429, "the lane is full");
         lanes_become(&replica, &json!([lane("screen", 1, 1, 1)]));

@@ -171,7 +171,10 @@ fn mcp_2_1_the_tls_is_that_of_the_api_door_unless_the_door_declares_its_own() {
     assert_eq!(tls(""), refused("tls.mode", "required"));
     assert_eq!(
         tls("mode = \"none\"\n"),
-        refused("tls.mode", "value not allowed")
+        refused(
+            "tls.mode",
+            "value not allowed, expected one of: direct, upstream"
+        )
     );
     assert_eq!(
         tls("mode = \"direct\"\nprivate_key = \"secret:k\"\n"),

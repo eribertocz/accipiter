@@ -52,7 +52,7 @@ impl Validation {
         for (key, value) in table {
             let key_path = path.key(key);
             let Some(key_shape) = shape.get(key) else {
-                self.report(&key_path, Problem::UnknownKey);
+                self.report(&key_path, Problem::UnknownKey(shape.accepted()));
                 continue;
             };
             if top_level && is_defined_here(value, key_shape) {
@@ -110,7 +110,8 @@ impl Validation {
     /// The table `{ file = "<absolute path>" }` of a secret, with that one member (ADM-10.5).
     fn check_secret_file(&mut self, table: &Table, path: &KeyPath) {
         for key in table.keys().filter(|key| *key != FILE) {
-            self.report(&path.key(key), Problem::UnknownKey);
+            let accepted = vec![FILE.to_owned()];
+            self.report(&path.key(key), Problem::UnknownKey(accepted));
         }
         let problem = match table.get(FILE) {
             None => Problem::Required,
@@ -149,8 +150,8 @@ mod tests {
         assert_eq!(
             found,
             vec![
-                ("a.y".to_owned(), Problem::UnknownKey),
-                ("b".to_owned(), Problem::UnknownKey)
+                ("a.y".to_owned(), Problem::UnknownKey(vec!["x".to_owned()])),
+                ("b".to_owned(), Problem::UnknownKey(vec!["a".to_owned()]))
             ]
         );
     }
@@ -207,7 +208,10 @@ mod tests {
         );
         assert_eq!(
             of(&format!("{{ file = \"{path}\", other = 1 }}")),
-            [("key.other".to_owned(), Problem::UnknownKey)]
+            [(
+                "key.other".to_owned(),
+                Problem::UnknownKey(vec!["file".to_owned()])
+            )]
         );
         assert_eq!(of("{}"), [("key.file".to_owned(), Problem::Required)]);
         assert_eq!(

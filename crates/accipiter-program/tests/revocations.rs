@@ -11,7 +11,7 @@ use std::path::Path;
 use accipiter_receipt::ReceiptKey;
 use common::{
     BUSINESS_TIME_ZONE, GENERAL_LIMITS, MERGUS_CATALOG, SECRETS_DIRECTORY, STARTUP_TABLES, Scratch,
-    messages_of, run_in,
+    messages_of, run_in, without_lines,
 };
 
 const INVALID: &str = "ACC_ADM_CONFIG_INVALID\n";
@@ -67,7 +67,7 @@ fn report(command: &str, name: &str, revoked: &str) -> (String, i32) {
         ),
     );
     let result = run_in(scratch.path(), &[command, "--config", "accipiter.toml"]);
-    (result.stdout, result.status)
+    (without_lines(&result.stdout), result.status)
 }
 
 fn entry(kid: &str, from: &str) -> String {

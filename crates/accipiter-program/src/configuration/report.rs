@@ -3,13 +3,12 @@
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
-
-use toml::Table;
+use std::path::PathBuf;
 
 use super::form::form_findings;
 use super::key_path::KeyPath;
 use super::merged::Merged;
+use super::positions::{ReadFile, read};
 use super::problem::Problem;
 use super::revocations::revoked_signing_key;
 use super::schema::Schema;
@@ -23,11 +22,14 @@ const INVALID: &str = "ACC_ADM_CONFIG_INVALID";
 /// The key a budget that is exceeded is reported on (LIM-2.6).
 const MEMORY_BUDGET: &str = "limits.total_memory_budget";
 
-/// One line of a report: `<file>: <key>: <message> (<rule>)`.
+/// One line of a report: `<file>:<line>: <key>: <message> (<rule>)`, without `:<line>` when the
+/// problem is not written on a line (ADM-2.11, ADM-2.11a).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Line {
     /// The position of the file in the order given; `None` when there is no file.
     pub file: Option<usize>,
+    /// The line of the file where the key is written, from 1; `None` when it is absent.
+    pub at: Option<usize>,
     /// The dotted path of the key; `None` when there is no key.
     pub key: Option<String>,
     /// The problem.
@@ -59,10 +61,11 @@ impl Report {
                 .file
                 .and_then(|index| self.files.get(index))
                 .map_or("-", String::as_str);
+            let written = line.at.map_or_default(|number| format!(":{number}"));
             let key = line.key.as_deref().unwrap_or("-");
             let _ = writeln!(
                 text,
-                "{file}: {key}: {} ({})",
+                "{file}{written}: {key}: {} ({})",
                 line.problem.message(),
                 line.problem.rule()
             );
@@ -84,6 +87,7 @@ pub fn check(paths: &[PathBuf], schema: &Schema) -> Report {
         .into_iter()
         .map(|(secret, code)| Line {
             file: Some(secret.file),
+            at: secret.line,
             key: Some(secret.key.clone()),
             problem: Problem::Secret(code),
         })
@@ -161,13 +165,13 @@ fn build_all(paths: &[PathBuf], schema: &Schema) -> Result<(Configuration, Merge
         files: names(paths),
         lines: ordered(lines),
     };
-    let mut tables = read_all(paths, schema).map_err(invalid)?;
-    let secret_files: Vec<SecretFile> = tables
+    let mut files = read_all(paths, schema).map_err(invalid)?;
+    let secret_files: Vec<SecretFile> = files
         .iter_mut()
         .enumerate()
-        .flat_map(|(file, table)| take_files(table, schema.root(), file))
+        .flat_map(|(index, file)| take_files(file, schema.root(), index))
         .collect();
-    let mut merged = Merged::new(tables);
+    let mut merged = Merged::new(files);
     let default_choices = merged.take_defaults();
     let found = form_findings(merged.table());
     if !found.is_empty() {
@@ -180,32 +184,34 @@ fn build_all(paths: &[PathBuf], schema: &Schema) -> Result<(Configuration, Merge
 }
 
 /// The parsed files, or the problems of the schema (ADM-2.9, ADM-2.10).
-fn read_all(paths: &[PathBuf], schema: &Schema) -> Result<Vec<Table>, Vec<Line>> {
+fn read_all(paths: &[PathBuf], schema: &Schema) -> Result<Vec<ReadFile>, Vec<Line>> {
     let mut lines = Vec::new();
     if paths.is_empty() {
         lines.push(Line {
             file: None,
+            at: None,
             key: None,
             problem: Problem::NoConfigurationFile,
         });
     }
-    let mut tables = Vec::new();
+    let mut files = Vec::new();
     let mut defined_before = BTreeSet::new();
     for (index, path) in paths.iter().enumerate() {
         match read(path) {
-            Ok(table) => {
-                lines.extend(file_lines(index, &table, schema, &mut defined_before));
-                tables.push(table);
+            Ok(file) => {
+                lines.extend(file_lines(index, &file, schema, &mut defined_before));
+                files.push(file);
             }
-            Err(problem) => lines.push(Line {
+            Err(unreadable) => lines.push(Line {
                 file: Some(index),
+                at: unreadable.line,
                 key: None,
-                problem,
+                problem: unreadable.problem,
             }),
         }
     }
     if lines.is_empty() {
-        Ok(tables)
+        Ok(files)
     } else {
         Err(lines)
     }
@@ -229,13 +235,14 @@ fn ordered(mut lines: Vec<Line>) -> Vec<Line> {
 /// receives those of this file (ADM-2.10).
 fn file_lines(
     index: usize,
-    table: &Table,
+    file: &ReadFile,
     schema: &Schema,
     defined_before: &mut BTreeSet<String>,
 ) -> Vec<Line> {
-    let validation = validate(table, schema);
+    let validation = validate(&file.table, schema);
     let line = |key: String, problem| Line {
         file: Some(index),
+        at: file.positions.line(&key),
         key: Some(key),
         problem,
     };
@@ -250,11 +257,4 @@ fn file_lines(
     }
     defined_before.extend(defined);
     lines
-}
-
-/// Read and parse one file. Neither the content nor the parser's message is kept (ERR-1.5).
-fn read(path: &Path) -> Result<Table, Problem> {
-    let bytes = std::fs::read(path).map_err(|_| Problem::CannotBeRead)?;
-    let text = String::from_utf8(bytes).map_err(|_| Problem::NotValidToml)?;
-    text.parse::<Table>().map_err(|_| Problem::NotValidToml)
 }

@@ -45,7 +45,7 @@ fn refused(installation: &Installation) -> String {
     let serve = installation.run(&["serve", "--config", "accipiter.toml"]);
     assert_eq!(serve.status, 1);
     assert_eq!(common::messages_of(&serve.stdout), check.stdout);
-    check.stdout
+    common::without_lines(&check.stdout)
 }
 
 /// The report of the one problem `message` on `key`, which breaks `rule`.

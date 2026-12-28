@@ -77,12 +77,10 @@ fn files_with(directory: &Path, text: &str) -> Vec<String> {
 /// Every audit record of the replica, a group read as its records.
 fn records(directory: &Path) -> Vec<Value> {
     let documents = stored_files(directory).into_iter();
-    let documents = documents.filter_map(|(_, bytes)| serde_json::from_slice::<Value>(&bytes).ok());
-    let records = documents.flat_map(|document| match document {
-        Value::Array(group) => group,
-        one => vec![one],
-    });
-    records
+    let documents =
+        documents.filter_map(|(_, bytes)| serde_json::from_slice::<Vec<Value>>(&bytes).ok());
+    documents
+        .flatten()
         .filter(|record| record["contract"] == "accipiter.audit_record")
         .collect()
 }

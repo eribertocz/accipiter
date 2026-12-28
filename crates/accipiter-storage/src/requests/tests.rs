@@ -10,7 +10,6 @@ use accipiter_ports::{
 };
 
 use super::*;
-use crate::owner_digest::unkeyed;
 
 /// A durable place in memory, whose versions count the writes of each object.
 #[derive(Default)]
@@ -155,27 +154,19 @@ fn api_6_1_each_status_is_appended_and_the_last_is_read_back() {
     assert_eq!(store.0.lock().unwrap().len(), 2, "nothing is replaced");
 }
 
+// Covers: behavior/admin/operations.md#6
 #[test]
-fn lim_11_2_a_queued_status_keeps_its_position() {
-    let queued = RequestStatus {
-        state: RequestState::Queued { position: 3 },
-        ..running()
-    };
-    let bytes = format::status_bytes("k2:00", &queued).unwrap();
-    let (_, read) = format::parse_status(&bytes, request_id()).unwrap();
-    assert_eq!(read, queued);
-}
-
-#[test]
-fn adm_8_3_a_queued_status_is_stored_as_running_with_its_position() {
+fn adm_8_3_api_6_1_a_request_that_waits_is_stored_as_queued_with_its_position() {
     let queued = RequestStatus {
         state: RequestState::Queued { position: 3 },
         ..running()
     };
     let bytes = format::status_bytes("k2:00", &queued).unwrap();
     let stored: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(stored["status"], "running");
+    assert_eq!(stored["status"], "queued");
     assert_eq!(stored["queue_position"], 3);
+    let (_, read) = format::parse_status(&bytes, request_id()).unwrap();
+    assert_eq!(read, queued);
     let bytes = format::status_bytes("k2:00", &running()).unwrap();
     let stored: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(stored["status"], "running");
@@ -183,24 +174,15 @@ fn adm_8_3_a_queued_status_is_stored_as_running_with_its_position() {
 }
 
 #[test]
-fn adm_8_3_a_status_stored_as_queued_is_still_read() {
-    let read = |status: &str, position: serde_json::Value| {
+fn api_6_1_a_queued_status_without_a_number_as_its_position_is_not_read() {
+    for position in [serde_json::Value::Null, "3".into()] {
         let content = serde_json::json!({
-            "owner": "k2:00", "status": status, "queue_position": position,
+            "owner": "k2:00", "status": "queued", "queue_position": position,
             "error": null, "rows_sent": 0, "bytes_sent": 0, "ended_at": null,
         });
         let bytes = content.to_string().into_bytes();
-        format::parse_status(&bytes, request_id()).map(|(_, status)| status.state)
-    };
-    let queued = Ok(RequestState::Queued { position: 3 });
-    assert_eq!(read("queued", 3.into()), queued);
-    assert_eq!(read("running", 3.into()), queued);
-    assert_eq!(
-        read("running", serde_json::Value::Null),
-        Ok(RequestState::Running)
-    );
-    for status in ["queued", "running"] {
-        assert_eq!(read(status, "3".into()), Err(StoreError::Unavailable));
+        let read = format::parse_status(&bytes, request_id());
+        assert_eq!(read, Err(StoreError::Unavailable));
     }
 }
 
@@ -237,11 +219,11 @@ fn api_6_2_the_first_cancellation_mark_is_kept() {
 }
 
 #[test]
-fn ops_2_14b_a_status_with_a_keyed_owner_is_read_by_its_owner_only() {
+fn ops_2_14b_a_status_is_read_by_its_owner_only() {
     let store = Memory::default();
     let analyst = owner("analyst-1");
-    let keyed = key().keyed(&analyst.issuer_id, &analyst.subject);
-    let bytes = format::status_bytes(&keyed, &running()).unwrap();
+    let digest = key().digest(&analyst.issuer_id, &analyst.subject);
+    let bytes = format::status_bytes(&digest, &running()).unwrap();
     let status_key = key_of(request_id(), "status/00000000000000000000");
     store.0.lock().unwrap().insert(status_key, (bytes, 1));
     let statuses = DurableRequestStatuses::new(&store, key());
@@ -252,7 +234,7 @@ fn ops_2_14b_a_status_with_a_keyed_owner_is_read_by_its_owner_only() {
 }
 
 #[test]
-fn ops_2_14c_a_status_written_by_0_7_0_has_a_keyed_owner() {
+fn ops_2_14c_a_status_is_written_with_the_digest_of_its_owner() {
     let store = Memory::default();
     let statuses = DurableRequestStatuses::new(&store, key());
     let analyst = owner("analyst-1");
@@ -260,21 +242,19 @@ fn ops_2_14c_a_status_written_by_0_7_0_has_a_keyed_owner() {
     let objects = store.0.lock().unwrap();
     let (content, _) = objects.values().next().unwrap();
     let (stored, _) = format::parse_status(content, request_id()).unwrap();
-    assert_eq!(stored, key().keyed(&analyst.issuer_id, &analyst.subject));
+    assert_eq!(stored, key().digest(&analyst.issuer_id, &analyst.subject));
 }
 
 #[test]
-fn ops_2_14c_a_status_of_0_6_0_with_an_unkeyed_owner_is_still_read() {
+fn ops_2_14b_a_status_whose_owner_has_no_prefix_belongs_to_nobody() {
     let store = Memory::default();
     let analyst = owner("analyst-1");
-    let digest = unkeyed(&analyst.issuer_id, &analyst.subject);
-    let bytes = format::status_bytes(&digest, &running()).unwrap();
+    let digest = key().digest(&analyst.issuer_id, &analyst.subject);
+    let bytes = format::status_bytes(digest.strip_prefix("k1:").unwrap(), &running()).unwrap();
     let status_key = key_of(request_id(), "status/00000000000000000000");
     store.0.lock().unwrap().insert(status_key, (bytes, 1));
     let statuses = DurableRequestStatuses::new(&store, key());
     let found = block_on(statuses.read(request_id(), &analyst)).unwrap();
-    assert_eq!(found.unwrap().ownership, Ownership::Owner);
-    let found = block_on(statuses.read(request_id(), &owner("analyst-2"))).unwrap();
     assert_eq!(found.unwrap().ownership, Ownership::Other);
 }
 
@@ -304,20 +284,16 @@ fn adm_10_9_the_statuses_and_the_mark_have_their_form_and_changed_ones_have_not(
 }
 
 #[test]
-fn adm_10_9_ops_2_14b_a_status_has_its_form_with_either_owner_digest() {
+fn adm_10_9_ops_2_14c_a_status_has_its_form_only_with_an_owner_digest() {
     let analyst = owner("analyst-1");
     let status_key = key_of(request_id(), "status/00000000000000000000");
-    for digest in [
-        unkeyed(&analyst.issuer_id, &analyst.subject),
-        key().keyed(&analyst.issuer_id, &analyst.subject),
-    ] {
-        let bytes = format::status_bytes(&digest, &running()).unwrap();
-        assert_eq!(
-            request_form(&status_key, &bytes),
-            ObjectForm::Valid,
-            "{digest}"
-        );
+    let form = |owner: &str| {
+        let bytes = format::status_bytes(owner, &running()).unwrap();
+        request_form(&status_key, &bytes)
+    };
+    let digest = key().digest(&analyst.issuer_id, &analyst.subject);
+    assert_eq!(form(&digest), ObjectForm::Valid);
+    for other in [digest.strip_prefix("k1:").unwrap(), "k2:00"] {
+        assert_eq!(form(other), ObjectForm::Invalid, "{other}");
     }
-    let bytes = format::status_bytes("k2:00", &running()).unwrap();
-    assert_eq!(request_form(&status_key, &bytes), ObjectForm::Invalid);
 }

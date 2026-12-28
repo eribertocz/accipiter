@@ -1,4 +1,4 @@
-//! What the coexistence test needs before it starts: the binaries of the previous release, which
+//! What the upgrade test needs before it starts: the binaries of the previous release, which
 //! `scripts/ci/fetch_previous_release.py` downloads and checks against their
 //! pinned SHA-256 (TST-2.14, CIN-4.3), the worker binary built from the branch, and the upstream
 //! test data of TST-3.5. Without one of them the test prints one line that starts with `skip`,

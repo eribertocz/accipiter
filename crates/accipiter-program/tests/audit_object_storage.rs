@@ -4,7 +4,7 @@
 //! AUD-6.5), and a seal written to the seals place and read back (AUD-7.1a, AUD-7.3). As a replica
 //! does at start, the test first writes the public key of its seal key to `seal-keys/`
 //! (AUD-8.3b): the buckets are shared by every test of the job, and the verification of the
-//! compatibility gate reads this seal with that key.
+//! upgrade test reads this seal with that key.
 //!
 //! The test needs the server running, so it is ignored by `cargo test` and run by
 //! `just object-storage`, which the `object-storage` job of CI calls after it starts the server
@@ -17,14 +17,16 @@
 
 #![cfg(test)]
 
+mod patient_audit;
+
 use std::fs;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use accipiter_audit::{
-    AuditEvent, AuditLog, GroupCommit, MasterKey, SealKey, SealRound, SealSettings, Sealer,
-    Sealing, SealingMonitor, Status, SystemAction, SystemEvent, SystemWait,
+    AuditEvent, AuditLog, CONFIRM_TIMEOUT_MS, GroupCommit, MasterKey, SealKey, SealRound,
+    SealSettings, Sealer, Sealing, SealingMonitor, Status, SystemAction, SystemEvent, SystemWait,
 };
 use accipiter_contracts::canonical::canonical_json;
 use accipiter_contracts::documents::audit_record::AuditRecord;
@@ -34,6 +36,7 @@ use accipiter_storage::places::{
     StorageDeclaration, Transport,
 };
 use accipiter_storage::secrets::{SecretReader, SecretReference};
+use patient_audit::patient_audit;
 use serde_json::Value;
 
 /// The bucket the `object-storage` job creates for the durable place.
@@ -187,7 +190,7 @@ fn aud_1_6_records_are_written_to_the_durable_place_and_read_back_in_order() {
     let places: &'static Places = Box::leak(Box::new(open_replica(&root)));
     let durable = places.durable();
     let sealing = Sealing::new(MasterKey::new([0x5a; 32]), Arc::new(randomness));
-    let log = AuditLog::new(durable, clock, sealing).unwrap();
+    let log = patient_audit(durable, clock, sealing);
     let actions = [
         SystemAction::PublicationAdopted,
         SystemAction::ModelActivated,
@@ -256,7 +259,7 @@ fn aud_7_1a_a_seal_is_written_to_the_seals_place_and_read_back() {
             clock,
             SystemWait::new(),
             Sealing::new(MasterKey::new([0x5a; 32]), Arc::new(randomness)),
-            GroupCommit::default(),
+            GroupCommit::new(5, 256, *CONFIRM_TIMEOUT_MS.end()).unwrap(),
         )
         .unwrap(),
     );

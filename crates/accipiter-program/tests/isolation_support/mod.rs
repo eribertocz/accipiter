@@ -14,6 +14,8 @@ mod clients;
 pub mod exchanges;
 pub mod identity;
 pub mod lake;
+#[path = "../patient_audit/mod.rs"]
+pub mod patient_audit;
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -52,6 +54,7 @@ use accipiter_storage::receipts::DurableReceipts;
 use accipiter_storage::requests::DurableRequestStatuses;
 use serde_json::{Value, json};
 
+use self::patient_audit::patient_audit;
 use crate::discover_support::{self, DiscoverSources};
 use crate::session_pin_support::{
     Compatible, Directories, Ignored, NoKeys, Zones, block_on, limits, places,
@@ -265,7 +268,7 @@ fn audit_log(places: &'static Places) -> Arc<AuditLog<&'static Place, SystemCloc
         MasterKey::new([0x5a; 32]),
         Arc::new(SystemRandomness::new()),
     );
-    let audit = AuditLog::new(places.durable(), SystemClock::new(), sealing).unwrap();
+    let audit = patient_audit(places.durable(), SystemClock::new(), sealing);
     block_on(audit.start()).unwrap();
     Arc::new(audit)
 }

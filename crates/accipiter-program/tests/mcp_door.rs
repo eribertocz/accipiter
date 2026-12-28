@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use common::installation::{Installation, text_of};
 use common::served::{Served, answer};
-use common::{fixtures, messages_of, stored_files};
+use common::{fixtures, messages_of, stored_files, without_lines};
 use mcp_door_support::*;
 use serde_json::{Value, json};
 
@@ -36,9 +36,8 @@ fn rejections(installation: &Installation) -> Vec<(String, String)> {
 
 /// What `accipiter check` writes of `installation`.
 fn checked(installation: &Installation) -> String {
-    installation
-        .run(&["check", "--config", "accipiter.toml"])
-        .stdout
+    let run = installation.run(&["check", "--config", "accipiter.toml"]);
+    without_lines(&run.stdout)
 }
 
 // Covers: doors/mcp.md#22

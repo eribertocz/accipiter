@@ -114,7 +114,7 @@ fn aud_3_6_the_trust_bundle_is_compared_by_its_hash_only() {
 }
 
 #[test]
-fn aud_3_6_agent_clients_is_compared_and_its_absence_reads_as_before() {
+fn aud_3_6_agent_clients_is_compared_and_its_absence_reads_as_none() {
     let before = ComparedIssuers::from_issuers(vec![issuer("corp", &[])]);
     let written = serde_json::to_string(&before).unwrap();
     assert!(!written.contains("agent_clients"));

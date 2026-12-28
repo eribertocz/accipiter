@@ -25,8 +25,7 @@ pub const CURRENT_RECEIPT_KEY: &str = "-----BEGIN PRIVATE KEY-----\n\
 MC4CAQAwBQYDK2VwBCIEICIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIi\n\
 -----END PRIVATE KEY-----\n";
 
-/// The ticket-signing key, another key than both receipt keys (SES-2.3): both
-/// replicas have it, so each accepts the tickets of the other.
+/// The ticket-signing key, another key than both receipt keys (SES-2.3).
 const SESSION_KEY: &str = "-----BEGIN PRIVATE KEY-----\n\
 MC4CAQAwBQYDK2VwBCIEIDMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMz\n\
 -----END PRIVATE KEY-----\n";
@@ -50,17 +49,12 @@ pub const PREVIOUS: &str = "0.8.0";
 /// The name of the replica of the branch, whose version may still be the previous one.
 pub const CURRENT: &str = "the branch";
 
-/// Where the replicas of one run find their shared stores.
+/// Where the replicas of one run find their stores.
 pub struct Shared<'a> {
     /// The prefix of the run's catalog in the catalog bucket.
     pub catalog_prefix: &'a str,
     /// The Mergus environment of the run.
     pub environment: &'a str,
-    /// The encryption key of the shared tier: that of the run, so no run finds the results of
-    /// another (CCH-3.2).
-    pub cache_key: &'a str,
-    /// What follows the common configuration, for a replica that knows keys the other refuses.
-    pub more: &'a str,
 }
 
 /// The configuration of a replica that listens on `address` with its local place at
@@ -88,16 +82,12 @@ pub fn configuration(shared: &Shared<'_>, address: SocketAddr, local_temp: &Path
          max_bytes = \"1GB\"\n\n\
          [storage.local_temp]\npath = \"{local_temp}\"\nmax_bytes = \"1GB\"\n\n\
          [receipts]\nsigning_key = \"secret:accipiter_receipt_key\"\n\n\
-         [audit]\nretention_days = 1825\nsealed_key = \"secret:accipiter_audit_master_key\"\n\
+         [audit]\nretention_days = 1825\nconfirm_timeout_ms = 30000\n\
+         sealed_key = \"secret:accipiter_audit_master_key\"\n\
          seal_signing_key = \"secret:accipiter_audit_seal_key\"\n\n\
          [sessions]\nsigning_key = \"secret:accipiter_session_key\"\n\
          publication_poll_seconds = 10\n\n\
-         [cache]\nenabled = true\n\n[cache.memory]\nmax_bytes = 134217728\n\n\
-         [cache.shared]\nmax_bytes = 134217728\nlookup_timeout_ms = 1000\n\
-         max_entries = 1000\nread_timeout_ms = 5000\n\
-         encryption_key = \"secret:accipiter_cache_key\"\n\n\
-         [executors.duckdb.sources.\"{DATA_SOURCE}\"]\ncredentials = \"secret:conformance_read\"\n\n\
-         [discover]\nvalue_search_fields = [\"ORDERS.STATUS\"]\n",
+         [executors.duckdb.sources.\"{DATA_SOURCE}\"]\ncredentials = \"secret:conformance_read\"\n",
         environment = shared.environment,
         endpoint = endpoint(),
     )
@@ -155,7 +145,7 @@ impl Replica {
     ) -> Self {
         let address = free_address();
         let local_temp = private_directory(&directory, "local_temp");
-        let text = configuration(shared, address, &local_temp) + shared.more;
+        let text = configuration(shared, address, &local_temp);
         fs::write(directory.join("accipiter.toml"), text).unwrap();
         let (store, seals) = (
             super::stores::store_credentials(),
@@ -179,7 +169,6 @@ impl Replica {
                     "accipiter_owner_digest_key",
                     "T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT08\n",
                 ),
-                ("accipiter_cache_key", shared.cache_key),
                 ("conformance_read", "invented-key\ninvented-secret\n"),
             ],
         );
@@ -238,14 +227,8 @@ impl Replica {
         panic!("the {} replica does not stop: {}", self.name, self.log());
     }
 
-    /// The identifier of its main process.
-    #[cfg(unix)]
-    pub fn process(&self) -> u32 {
-        self.child.id()
-    }
-
     /// What the replica wrote on its standard output and error.
-    pub fn log(&self) -> String {
+    fn log(&self) -> String {
         fs::read_to_string(self.directory.join("serve.log")).unwrap_or_default()
     }
 }

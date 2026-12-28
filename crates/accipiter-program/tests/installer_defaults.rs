@@ -8,15 +8,15 @@ mod common;
 use std::net::TcpStream;
 
 use common::installation::{Installation, text_of};
-use common::messages_of;
 use common::served::{Ended, Served};
+use common::{messages_of, without_lines};
 
 const CHECK: [&str; 3] = ["check", "--config", "accipiter.toml"];
 
 /// What `check` prints for `installation`.
 #[cfg(test)]
 fn check(installation: &Installation) -> String {
-    installation.run(&CHECK).stdout
+    without_lines(&installation.run(&CHECK).stdout)
 }
 
 /// The report of the one problem `message` of `rule` on `key`.
@@ -194,7 +194,12 @@ fn lim_2_2b_and_2_4b_check_names_the_lanes_that_are_not_available() {
     let warm = format!("{roles}lane = \"warm\"\n");
     installation.change(roles, &warm);
     let report = check(&installation);
-    assert!(report.contains("lane: value not allowed"), "{report}");
+    assert!(
+        report.contains(
+            "lane: value not allowed, expected one of: agents, external, screen (ADM-2.3)"
+        ),
+        "{report}"
+    );
     installation.change(&warm, roles);
     let warm = "[limits.lanes.warm]\nworkers = 1\n";
     installation.configuration.push_str(warm);
@@ -207,7 +212,9 @@ fn lim_2_2b_and_2_4b_check_names_the_lanes_that_are_not_available() {
     installation.change("[limits.lanes.warm]", "[limits.lanes.emergency]");
     let report = check(&installation);
     assert!(
-        report.contains("limits.lanes.emergency: unknown key"),
+        report.contains(
+            "limits.lanes.emergency: unknown key, expected one of: agents, external, screen (ADM-2.3)"
+        ),
         "{report}"
     );
 }

@@ -6,12 +6,11 @@
 //!
 //! - `requests/<request_id>/status/<n>`: the `n`-th status of the request, `n` in 20 decimal
 //!   digits from 0, so that the last in key order is the current one. Each holds the digest of
-//!   the owner, never the identity in clear, written in the keyed form and read in both forms
-//!   (OPS-2.14 to OPS-2.14c). Only the replica that runs the request writes them.
+//!   the owner, never the identity in clear (OPS-2.14 to OPS-2.14c). Only the replica that runs the request writes them.
 //! - `requests/<request_id>/cancel`: its cancellation mark; the first mark is kept.
 //!
-//! Nothing here deletes: in 0.3.0 the statuses are not deleted, and the core stops answering for
-//! one once its retention passed (API-6.4).
+//! Nothing here deletes: the core stops answering for a status once its retention passed
+//! (API-6.4).
 
 mod format;
 
@@ -48,7 +47,7 @@ impl<S: ObjectStore> DurableRequestStatuses<S> {
         let written = self.statuses(status.request_id).await?;
         let next = u64::try_from(written.len()).map_err(|_| StoreError::Unavailable)?;
         let key = key(status.request_id, &format!("status/{next:020}"))?;
-        let digest = self.owner_key.keyed(&owner.issuer_id, &owner.subject);
+        let digest = self.owner_key.digest(&owner.issuer_id, &owner.subject);
         let bytes = format::status_bytes(&digest, status)?;
         match self.store.create(&key, bytes).await? {
             ConditionalWrite::Written(_) => Ok(()),

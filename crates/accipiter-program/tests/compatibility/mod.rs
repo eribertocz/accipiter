@@ -1,15 +1,12 @@
-//! Helpers of the coexistence test of ADM-8.3 and TST-2.14: its inputs, the real stores, the
+//! Helpers of the upgrade test of ADM-8.3 and TST-2.14: its inputs, the real stores, the
 //! replicas it runs and the HTTP exchanges it makes with them.
 
-pub mod cached;
+pub mod audit;
 pub mod http;
 pub mod inputs;
 pub mod lake;
-#[cfg(unix)]
-pub mod queued;
 pub mod replica;
 pub mod run;
-pub mod shared_state;
 pub mod stores;
 
 use std::future::Future;

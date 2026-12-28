@@ -4,7 +4,7 @@
 //! lane, whichever lane shows it.
 
 use super::{SecretUse, Shape, TableShape};
-use crate::configuration::limits::LANES;
+use crate::configuration::limits::{LANES, LATER_LANES};
 
 /// Adds the keys of this module to those the reference shows.
 pub(super) fn apply(root: &mut TableShape) {
@@ -18,8 +18,8 @@ pub(super) fn apply(root: &mut TableShape) {
     apply_to_the_lanes(root);
 }
 
-/// Lets each lane of 0.9.0 take the keys that another of them or `[limits.defaults]` shows
-/// (LIM-2.4a).
+/// Lets each lane take the keys that another of them or `[limits.defaults]` shows (LIM-2.4a), and
+/// marks the lanes that this version does not offer yet (LIM-2.4b).
 fn apply_to_the_lanes(root: &mut TableShape) {
     let Some(Shape::Table(limits)) = root.keys.get_mut("limits") else {
         return;
@@ -31,6 +31,7 @@ fn apply_to_the_lanes(root: &mut TableShape) {
     let Some(Shape::Table(lanes)) = limits.keys.get_mut("lanes") else {
         return;
     };
+    lanes.later = &LATER_LANES;
     for name in LANES {
         if let Some(Shape::Table(lane)) = lanes.keys.get(name) {
             keys.extend(lane.keys.clone());

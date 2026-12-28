@@ -20,6 +20,7 @@ use accipiter_ports::{
 
 use arrow::array::RecordBatch;
 
+use crate::isolation_support::exchanges::Answer;
 use crate::isolation_support::lake::{DATA_SOURCE, Fixture, ISOLATION};
 use crate::isolation_support::{Clients, Lanes, Replica, data_sources, declaration};
 use crate::session_pin_support::{Directories, NoKeys};
@@ -80,6 +81,8 @@ struct Watched {
     queued: BTreeMap<String, u64>,
     /// Each circuit breaker that opened, `true`, or closed.
     circuits: Vec<(String, bool)>,
+    /// The first answer without a result of a request given to [`Watch::expected`].
+    failed: Option<String>,
 }
 
 impl Watch {
@@ -99,14 +102,35 @@ impl Watch {
         self.state.lock().unwrap().circuits.clone()
     }
 
+    /// `answer`, that of a request which the test needs in progress: when it has no result, what
+    /// waits for the request to get somewhere fails at once with this answer.
+    pub fn expected(&self, answer: Answer) -> Answer {
+        if answer.status != 200 {
+            self.change(|watched| {
+                watched.failed.get_or_insert_with(|| answer.text());
+            });
+        }
+        answer
+    }
+
     /// Waits until `count` queries reached the worker processes.
     pub fn until_reached(&self, count: usize) {
-        self.until(|watched| watched.reached.len() >= count);
+        self.until_requests(|watched| watched.reached.len() >= count);
     }
 
     /// Waits until the queue of `lane` holds `count` requests.
     pub fn until_queued(&self, lane: &str, count: u64) {
-        self.until(|watched| watched.queued.get(lane) == Some(&count));
+        self.until_requests(|watched| watched.queued.get(lane) == Some(&count));
+    }
+
+    /// Waits until `condition`, or fails as soon as a request it needs has failed.
+    fn until_requests(&self, condition: impl Fn(&Watched) -> bool) {
+        self.until(|watched| watched.failed.is_some() || condition(watched));
+        let state = self.state.lock().unwrap();
+        let failed = state.failed.clone();
+        let happened = condition(&state);
+        drop(state);
+        assert!(happened, "a request in progress ended: {failed:?}");
     }
 
     fn until(&self, condition: impl Fn(&Watched) -> bool) {

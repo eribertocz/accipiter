@@ -105,8 +105,8 @@ fn issuers(table: &mut Table) {
 }
 
 /// Turns the door on when it declares `listen_address` and `listen_port`; `listen` alone leaves it
-/// off, as before 0.6.0, so that an upgrade never opens a door by itself. Gives it `direct` TLS when it has both
-/// the certificate and its key; otherwise the mode stays required.
+/// off, since a door is opened on purpose (PRI-3). Gives it `direct` TLS when it has both the
+/// certificate and its key; otherwise the mode stays required.
 fn door(table: &mut Table) {
     let Some(api) = table_at(table, "doors").and_then(|doors| table_at(doors, "api")) else {
         return;

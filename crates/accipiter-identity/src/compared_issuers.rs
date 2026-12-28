@@ -32,8 +32,8 @@ pub struct ComparedIssuer {
     pub max_scopes: BTreeSet<String>,
     /// `machine_clients`.
     pub machine_clients: BTreeSet<String>,
-    /// `agent_clients`. An issuer that declares none is written as before 0.9.0, so that an
-    /// upgrade changes neither its hash nor its fields.
+    /// `agent_clients`. An issuer that declares none is written without it, as its configuration
+    /// is, so its absence is read as none (AUD-3.6).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub agent_clients: BTreeSet<String>,
     /// `allow_external_machines`.
