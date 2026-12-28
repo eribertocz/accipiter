@@ -38,6 +38,9 @@ exceptions = [
     # TEC-6.2, decision 0078: `tiny-keccak` comes with `arrow` 60 (through `ahash` and
     # `const-random`), at build time only.
     { crate = "tiny-keccak", allow = ["CC0-1.0"] },
+    # TEC-6.2: every target of `cargo-fuzz` links `libfuzzer-sys` (TST-2.13); only in `fuzz/`, never
+    # shipped.
+    { crate = "libfuzzer-sys", allow = ["NCSA"] },
 ]
 
 [bans]
@@ -85,7 +88,7 @@ allow-git = ["https://github.com/duckdb/duckdb-rs", "https://github.com/eriberto
 # - hyper-rustls: TEC-3, ENG-1.6: the TLS connector of the outbound HTTPS clients of accipiter-identity (IDN-2.4, IDN-4.4) and of accipiter-program (OPS-5.1)
 # - hyper-util: TEC-3, ENG-1.6: the client and the tokio glue of the outbound HTTPS clients of accipiter-identity (IDN-2.4, IDN-4.4) and of accipiter-program (OPS-5.1); the connections of the server of the API door (API-2.1)
 # - jiff: TEC-3, TEC-3.5: the civil days of the business time zone that the daily quota counts (LIM-4.4a), without default features, with alloc and tzdb-bundle-always: the time zones it carries, never those of the system; only in accipiter-limits; approved by the maintainer for 0.9.0 on 2026-12-25 (#515)
-# - libfuzzer-sys: TEC-5, TST-2.13, CIN-2.2: the runtime that every target of cargo-fuzz links, only in fuzz/, which has its own lock file and is never shipped
+# - libfuzzer-sys: TEC-5, TST-2.13, CIN-2.2: the runtime that every target of cargo-fuzz links, only in fuzz/, which has its own lock file and is never shipped; approved by the maintainer on 2026-12-28 (#555)
 # - menura-core: TEC-3, TEC-2.4, ENG-2.5: the semantic compiler, taken by git at the commit of TEC-3, only in accipiter-semantic
 # - opentelemetry: TEC-3, TEC-3.4: the OpenTelemetry API of traces, metrics and logs, without default features, only in accipiter-program (OPS-5.1)
 # - opentelemetry-http: TEC-3, TEC-3.4: only its HttpClient trait, which the OTLP exporters call on the HTTPS client of accipiter-program, without default features, only in accipiter-program (OPS-5.1, decision 0068)
