@@ -1,0 +1,7 @@
+POST /v1/audit/search HTTP/1.1
+host: accipiter.test.example
+authorization: Bearer test-token-all
+content-type: application/json
+content-length: 62
+
+{"from": "2026-12-01T00:00:00Z", "to": "2026-12-02T00:00:00Z"}

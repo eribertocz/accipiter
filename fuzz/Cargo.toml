@@ -1,0 +1,70 @@
+# The targets of garbage requests (TST-2.13), run by `just fuzz`. A workspace of its own, with its
+# own lock file: it needs the nightly compiler (TEC-5.3), and no other check builds it.
+[package]
+name = "accipiter-fuzz"
+description = "Test tooling: the targets of garbage requests; never shipped"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+accipiter-contracts = { path = "../crates/accipiter-contracts" }
+accipiter-core = { path = "../crates/accipiter-core" }
+accipiter-door-api = { path = "../crates/accipiter-door-api" }
+accipiter-http = { path = "../crates/accipiter-http" }
+accipiter-identity = { path = "../crates/accipiter-identity" }
+accipiter-ports = { path = "../crates/accipiter-ports" }
+accipiter-session = { path = "../crates/accipiter-session" }
+arrow = { version = "=60.2.0", default-features = false, features = ["ipc"] }
+aws-lc-rs = { version = "=1.19.0", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
+axum = { version = "=0.8.9", default-features = false }
+hyper = { version = "=1.13.0", default-features = false, features = ["client", "http1", "http2"] }
+hyper-util = { version = "=0.1.21", default-features = false, features = ["client-legacy", "http1", "tokio"] }
+libfuzzer-sys = "=0.4.13"
+rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = { version = "=1.0.157", features = ["float_roundtrip"] }
+tokio = { version = "=1.54.1", default-features = false, features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "test-util", "time"] }
+tokio-rustls = { version = "=0.26.6", default-features = false, features = ["aws_lc_rs"] }
+toml = { version = "=1.2.3", default-features = false, features = ["std", "parse", "serde"] }
+
+[[bin]]
+name = "api_request"
+path = "fuzz_targets/api_request.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "access_token"
+path = "fuzz_targets/access_token.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "session_ticket"
+path = "fuzz_targets/session_ticket.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mergus_manifest"
+path = "fuzz_targets/mergus_manifest.rs"
+test = false
+doc = false
+bench = false
+
+[lints.rust]
+unsafe_code = "deny"
+
+[profile.release]
+debug = "line-tables-only"
+overflow-checks = true

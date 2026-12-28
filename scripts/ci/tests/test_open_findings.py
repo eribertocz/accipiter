@@ -27,6 +27,11 @@ test result: FAILED. 1 passed; 2 failed
 class OpenFindingsTests(unittest.TestCase):
     """Each finding has one open issue, and no more."""
 
+    def setUp(self):
+        pause = mock.patch("open_findings.time.sleep")
+        pause.start()
+        self.addCleanup(pause.stop)
+
     def run_program(self, content, already=()):
         """Read a file of `content` and open its issues; return the exit code and the issues."""
         with tempfile.TemporaryDirectory() as directory:

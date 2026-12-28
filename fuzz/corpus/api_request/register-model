@@ -1,0 +1,7 @@
+POST /v1/admin/models HTTP/1.1
+host: accipiter.test.example
+authorization: Bearer test-token-all
+content-type: application/json
+content-length: 21
+
+{"model": "invented"}

@@ -1,0 +1,7 @@
+POST /v1/catalog/combinable HTTP/1.1
+host: accipiter.test.example
+authorization: Bearer test-token-all
+content-type: application/json
+content-length: 24
+
+{"metrics": ["sales.n"]}

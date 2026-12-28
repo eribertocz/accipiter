@@ -1,0 +1,4 @@
+GET /.well-known/oauth-protected-resource HTTP/1.1
+host: accipiter.test.example
+authorization: Bearer test-token-all
+

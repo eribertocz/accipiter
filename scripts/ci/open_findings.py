@@ -10,29 +10,38 @@ it takes them from the environment variable `FINDINGS`. The file is what the che
 - the report of `load`, a JSON object whose `findings` hold a `finding`, always in the same words,
   and the `detail` of the run (TST-2.10a);
 - the log of `chaos`, the output of `cargo test`, where each test that failed is a finding
-  (TST-2.11).
+  (TST-2.11);
+- the report of `advisories`, `fuzz`, `mutants` or `upstream-watch`, an object like that of `load`,
+  which `advisories.py`, `fuzz.py`, `mutants.py` or `upstream_watch.py` writes.
 
 A check that failed without saying what it found, or left no file, did not reach its end: that is
 the finding. Each issue is labelled `spec` and `spec-defect` for the specification author
-(FLU-4.1). No second issue is opened for a finding that has an open one: they are told apart by
-their title. An issue holds no output of the check, only the finding, its detail and the address
-of the run.
+(FLU-4.1), and that of a new tag of a neighbor `spec` and `cross-module` (CIN-2.5). No second issue
+is opened for a finding that has an open one: they are told apart by their title. An issue holds no
+output of the check, only the finding, its detail and the address of the run.
 """
 import json
 import os
 import pathlib
 import re
 import sys
+import time
 
 import github_api
 
 LABELS = ("spec", "spec-defect")
+UPSTREAM_WATCH = "upstream-watch"
+UPSTREAM_LABELS = ("spec", "cross-module")
+# GitHub asks for a second between two writes, and refuses a program that sends many at once.
+SECONDS_BETWEEN_ISSUES = 1
 FAILED_TEST = re.compile(r"^test (?P<name>\S+)(?: - should panic)? \.\.\. FAILED$", re.MULTILINE)
 UNFINISHED = {
     "finding": "it did not reach its end",
     "detail": "The check failed without a finding: the log of the run says why.",
 }
 ISSUES_OF_A_PAGE = 100
+# The longest title that GitHub takes.
+LONGEST_TITLE = 256
 
 
 def findings_of(text):
@@ -50,13 +59,28 @@ def told_findings(text):
     return json.loads(text) if text else [UNFINISHED]
 
 
+def labels_of(check, finding):
+    """Return the labels of the issue: a new tag is no defect, but a watch that fails is one."""
+    is_tag = check == UPSTREAM_WATCH and finding["finding"] != UNFINISHED["finding"]
+    return UPSTREAM_LABELS if is_tag else LABELS
+
+
 def title_of(check, finding):
     """Return the title that tells the finding of the check from any other."""
-    return f"spec-defect: the scheduled check `{check}` found: {finding['finding']}"
+    if labels_of(check, finding) == UPSTREAM_LABELS:
+        return f"[cross-module] {finding['finding']} is published"
+    title = f"spec-defect: the scheduled check `{check}` found: {finding['finding']}"
+    return title[:LONGEST_TITLE]
 
 
 def body_of(check, finding, run):
     """Return the text of the issue."""
+    if labels_of(check, finding) == UPSTREAM_LABELS:
+        return (
+            f"{finding['finding']} is published, and no issue named it: {finding['detail']}\n\n"
+            "Its release notes and its roadmap are to be read (RDM-5.5).\n\n"
+            f"**Run of `{check}` (CIN-2.5):** {run}\n"
+        )
     return (
         f"The scheduled check `{check}` (CIN-2) found something that a rule forbids.\n\n"
         f"**Finding:** {finding['finding']}\n\n**Detail:** {finding['detail']}\n\n"
@@ -64,12 +88,12 @@ def body_of(check, finding, run):
     )
 
 
-def open_titles(fetch_json=github_api.fetch_json):
-    """Return the titles of the open issues with both labels."""
+def open_titles(fetch_json=github_api.fetch_json, labels=LABELS):
+    """Return the titles of the open issues with all of `labels`."""
     titles, page = set(), 1
     while True:
         issues = fetch_json(
-            f"issues?state=open&labels={','.join(LABELS)}"
+            f"issues?state=open&labels={','.join(labels)}"
             f"&per_page={ISSUES_OF_A_PAGE}&page={page}"
         )
         titles.update(issue["title"] for issue in issues)
@@ -87,14 +111,18 @@ def run_address():
 
 def open_issues(check, findings, fetch_json, create_issue):
     """Open an issue for each finding that has none open."""
-    already = open_titles(fetch_json)
+    already = set()
+    for labels in sorted({labels_of(check, finding) for finding in findings}):
+        already |= open_titles(fetch_json, labels)
     for finding in findings:
         title = title_of(check, finding)
         if title in already:
             print(f"already open: {title}")
             continue
-        create_issue(title, body_of(check, finding, run_address()), LABELS)
+        create_issue(title, body_of(check, finding, run_address()),
+                     labels_of(check, finding))
         already.add(title)
+        time.sleep(SECONDS_BETWEEN_ISSUES)
         print(f"opened: {title}")
 
 

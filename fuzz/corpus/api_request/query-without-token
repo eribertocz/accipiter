@@ -1,0 +1,6 @@
+POST /v1/query HTTP/1.1
+host: accipiter.test.example
+content-type: application/json
+content-length: 122
+
+{"contract": "accipiter.request", "contract_version": "1.0.0", "query": {"metrics": ["sales.n"]}, "result_format": "json"}

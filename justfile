@@ -259,6 +259,28 @@ load: ducklake upstream
 chaos: ducklake upstream
     @{{run}} chaos "cargo build --locked --all-targets" "cargo test --locked --test chaos -- --ignored --test-threads=1"
 
+# The advisories of the RustSec database that affect a dependency of `Cargo.lock` (CIN-2.1). It
+# fetches the database, and leaves what it finds in `target/advisories/report.json`.
+advisories:
+    @{{run}} advisories "python3 scripts/ci/advisories.py target/advisories/report.json"
+
+# The tags of the neighbors that no issue names yet (CIN-2.5), in `target/upstream-watch/report.json`.
+# It reads the issues with the token of `GITHUB_TOKEN`, from the repository of `GITHUB_REPOSITORY`.
+upstream-watch:
+    @{{run}} upstream-watch "python3 scripts/ci/upstream_watch.py target/upstream-watch/report.json"
+
+# The garbage requests (TST-2.13): every target for ten minutes, or those named in `arguments`, such
+# as `just fuzz --seconds 60 access_token`. It needs `cargo-fuzz` 0.13.2, as `fuzz.yml` pins it, and
+# Linux x86-64; `fuzz/rust-toolchain.toml` pins the nightly compiler (TEC-5.3).
+fuzz *arguments: upstream
+    @python3 scripts/ci/fuzz.py {{arguments}}
+
+# The mutation score of one core crate (CIN-2.6), in `target/mutants/<crate>.json`, or, without a
+# crate, the report that joins the scores measured before. It needs `cargo-mutants` 27.1.0, as
+# `mutants.yml` pins it, takes hours, and changes the files of `crates/` while it runs.
+mutants crate="": ducklake upstream
+    @python3 scripts/ci/mutants.py {{ if crate == "" { "report" } else { "run " + crate } }}
+
 # The traceability table of the version in progress, in `target/traceability.md`, never
 # committed (TST-1.4, CFS-6.3).
 traceability:

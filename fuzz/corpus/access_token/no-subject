@@ -1,0 +1,2 @@
+!{"alg": "EdDSA", "kid": "ed-1"}
+{"iss": "https://login.test.example/realms/internal", "aud": "https://accipiter.test.example", "exp": 1800000600, "iat": 1799999940, "scope": "accipiter:query"}

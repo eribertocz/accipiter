@@ -1,0 +1,2 @@
+!{"alg": "EdDSA", "kid": "UDDReOZl1ipXAfp9wYsm13sDBMK5og--QWdBjzuf6o4", "typ": "accipiter-session+jwt"}
+{"iss":"a","iss":"b"}
