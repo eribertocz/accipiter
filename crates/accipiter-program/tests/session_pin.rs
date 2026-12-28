@@ -17,6 +17,7 @@
 
 #![cfg(test)]
 mod discover_support;
+mod patient_audit;
 mod session_pin_support;
 
 #[path = "session_pin_support/lake.rs"]
@@ -34,7 +35,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use accipiter_audit::{AuditLog, MasterKey, Sealing};
+use accipiter_audit::{MasterKey, Sealing};
 use accipiter_cache::{CacheSizes, ReplicaCache};
 use accipiter_contracts::SessionTicket;
 use accipiter_contracts::common::Door;
@@ -61,6 +62,7 @@ use accipiter_storage::places::{Place, Places, WorkPlace};
 use accipiter_storage::receipts::DurableReceipts;
 use accipiter_storage::requests::DurableRequestStatuses;
 use lake::{Lake, Snapshots};
+use patient_audit::patient_audit;
 use publishing::{Inputs, MemoryCatalog, publish};
 use serde_json::{Value, json};
 use session_pin_support::{
@@ -312,15 +314,14 @@ fn query_path(
     executor: PoolExecutor,
     adoptions: Arc<Adoptions>,
 ) -> QueryPath {
-    let audit = AuditLog::new(
+    let audit = patient_audit(
         places.durable(),
         SystemClock::new(),
         Sealing::new(
             MasterKey::new([0x5a; 32]),
             Arc::new(SystemRandomness::new()),
         ),
-    )
-    .unwrap();
+    );
     block_on(audit.start()).unwrap();
     let key = ReceiptKey::from_pkcs8(&RECEIPT_KEY).unwrap();
     let signer = ReceiptSigner::new(key, places.durable(), SystemClock::new());

@@ -98,9 +98,9 @@ fn lim_2_5_a_full_lane_refuses_its_own_requests_and_no_other() {
     let screen = partner_token_of(reader, "browser");
     watch.close(Some("agents"));
     thread::scope(|scope| {
-        let running = scope.spawn(|| ask(&replica, &assistant, 1));
+        let running = scope.spawn(|| watch.expected(ask(&replica, &assistant, 1)));
         watch.until_reached(1);
-        let waiting = scope.spawn(|| ask(&replica, &assistant, 2));
+        let waiting = scope.spawn(|| watch.expected(ask(&replica, &assistant, 2)));
         watch.until_queued("agents", 1);
         let refused = ask(&replica, &assistant, 3);
         assert_eq!(refused.status, 429, "{}", refused.text());
@@ -126,7 +126,7 @@ fn lim_5_2_a_request_that_waits_too_long_leaves_the_queue() {
     let reader = &replica.profile("reader-north").token;
     watch.close(Some("screen"));
     thread::scope(|scope| {
-        let running = scope.spawn(|| ask(&replica, reader, 1));
+        let running = scope.spawn(|| watch.expected(ask(&replica, reader, 1)));
         watch.until_reached(1);
         assert_eq!(code(&ask(&replica, reader, 2)), "ACC_LIM_QUEUE_TIMEOUT");
         watch.until_queued("screen", 0);
@@ -148,9 +148,9 @@ fn lim_5_6_the_time_in_the_queue_is_not_time_of_execution() {
     let reader = &replica.profile("reader-north").token;
     watch.close(Some("screen"));
     thread::scope(|scope| {
-        let running = scope.spawn(|| ask(&replica, reader, 1));
+        let running = scope.spawn(|| watch.expected(ask(&replica, reader, 1)));
         watch.until_reached(1);
-        let waiting = scope.spawn(|| ask(&replica, reader, 2));
+        let waiting = scope.spawn(|| watch.expected(ask(&replica, reader, 2)));
         watch.until_queued("screen", 1);
         thread::sleep(timeout + Duration::from_secs(1));
         watch.close(None);
@@ -229,6 +229,7 @@ fn lim_9_1a_a_query_that_only_counts_the_rows_of_a_live_table_takes_a_place_of_i
     let body = question("visit_count", "json", "");
     let count = |token: &str| {
         let answer = replica.send(&Call::new("POST", "/v1/query", Some(token)).with_body(&body));
+        let answer = watch.expected(answer);
         assert_eq!(answer.status, 200, "{}", answer.text());
     };
     watch.close(Some("screen"));

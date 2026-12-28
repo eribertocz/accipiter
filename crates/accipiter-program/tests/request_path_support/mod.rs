@@ -3,6 +3,9 @@
 
 #![allow(dead_code, reason = "each test uses only part of the helpers")]
 
+#[path = "../patient_audit/mod.rs"]
+pub mod patient_audit;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
@@ -10,7 +13,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use accipiter_audit::AuditLog;
 use accipiter_core::{
     AccessToken, Components, DataComponents, EventSink, IdentityRecord, ProofContext, QueryPath,
     RequestPath, ResultItem, TokenValidator, ValidatedIdentity,
@@ -38,6 +40,8 @@ use accipiter_storage::secrets::SecretReader;
 use arrow::array::{Array, Int64Array};
 use arrow::compute::cast;
 use arrow::datatypes::DataType;
+
+use self::patient_audit::patient_audit;
 
 pub use crate::common::stored_files;
 
@@ -373,12 +377,11 @@ pub fn query_path_with(
     let places = places(root);
     let publication = adopted_publication(model, tables(model, &new_directory(root, "data")));
     let registry = Arc::new(registry(places, model, &publication));
-    let audit = AuditLog::new(
+    let audit = patient_audit(
         places.durable(),
         SystemClock::new(),
         crate::common::sealing(),
-    )
-    .unwrap();
+    );
     block_on(audit.start()).unwrap();
     let identity_stage = RequestPath::new(Components {
         clock: Arc::new(SystemClock::new()),

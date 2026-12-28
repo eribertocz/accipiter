@@ -17,7 +17,6 @@ mod unwatched_support;
 use std::fs;
 use std::time::Duration;
 
-use accipiter_audit::AuditLog;
 use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_contracts::stage_one::{RequestSizeLimit, check_request};
@@ -25,6 +24,7 @@ use accipiter_core::{QueryPath, ResultItem};
 use accipiter_ports::{ReadinessProbe, SystemClock};
 use accipiter_storage::StoreReadiness;
 
+use request_path_support::patient_audit::patient_audit;
 use request_path_support::*;
 
 #[test]
@@ -184,7 +184,7 @@ fn api_9_2_the_real_dependencies_answer_the_background_check() {
     };
     let root = fresh_root("readiness");
     let places = places(&root);
-    let audit = AuditLog::new(places.durable(), SystemClock::new(), common::sealing()).unwrap();
+    let audit = patient_audit(places.durable(), SystemClock::new(), common::sealing());
     let pool = worker_pool(program, &root);
     let durable = StoreReadiness::new(places.durable());
     assert!(

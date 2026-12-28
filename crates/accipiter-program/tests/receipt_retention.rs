@@ -12,13 +12,14 @@ use std::num::NonZeroU32;
 use std::path::Path;
 use std::sync::Arc;
 
-use accipiter_audit::{AuditLog, AuditMonitor, Expiry, ExpirySeals, MasterKey, SealKey, Sealing};
+use accipiter_audit::{AuditMonitor, Expiry, ExpirySeals, MasterKey, SealKey, Sealing};
 use accipiter_contracts::RequestId;
 use accipiter_ports::{KeptReceipts, SystemRandomness, TestClock, UtcTimestamp, parse_instant};
 use accipiter_storage::OwnerDigestKey;
 use accipiter_storage::places::{PlaceKind, Places, open_place_copy};
 use accipiter_storage::receipts::DurableReceipts;
 use isolation_support::exchanges::Call;
+use isolation_support::patient_audit::patient_audit;
 use isolation_support::{Replica, question};
 use serde_json::Value;
 use session_pin_support::block_on;
@@ -80,7 +81,7 @@ fn expire_at(places: &'static Places, now: i128) -> usize {
         MasterKey::new([0x5a; 32]),
         Arc::new(SystemRandomness::new()),
     );
-    let audit = Arc::new(AuditLog::new(places.durable(), clock(), sealing).unwrap());
+    let audit = Arc::new(patient_audit(places.durable(), clock(), sealing));
     block_on(audit.start()).unwrap();
     let expiry = Expiry::new(
         places.durable_expiry().unwrap(),

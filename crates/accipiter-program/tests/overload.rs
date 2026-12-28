@@ -113,10 +113,10 @@ fn lim_2_7_with_every_lane_full_an_operator_cancels_and_another_user_does_not() 
     let body = question("total_amount", "arrow", "");
     let queried = Call::new("POST", "/v1/query", Some(reader)).with_body(&body);
     thread::scope(|scope| {
-        let running = scope.spawn(|| replica.send(&queried));
+        let running = scope.spawn(|| watch.expected(replica.send(&queried)));
         watch.until_reached(1);
         let path = format!("/v1/requests/{}", only_request(&replica));
-        let waiting = scope.spawn(|| ask(&replica, other));
+        let waiting = scope.spawn(|| watch.expected(ask(&replica, other)));
         watch.until_queued("screen", 1);
         assert_eq!(code(&ask(&replica, other)), "ACC_LIM_QUEUE_FULL");
 

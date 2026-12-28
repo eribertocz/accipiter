@@ -226,7 +226,8 @@ fn configuration(root: &Path, address: SocketAddr) -> String {
         format!("[storage]\nowner_digest_key = {}\n", file("owner")),
         format!("[receipts]\nsigning_key = {}\n", file("receipt")),
         format!(
-            "[audit]\nretention_days = 1825\nsealed_key = {}\nseal_signing_key = {}\n",
+            "[audit]\nretention_days = 1825\nconfirm_timeout_ms = 30000\nsealed_key = {}\n\
+             seal_signing_key = {}\n",
             file("master"),
             file("seal")
         ),

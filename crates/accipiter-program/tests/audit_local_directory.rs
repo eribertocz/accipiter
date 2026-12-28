@@ -6,6 +6,7 @@
 #![cfg(test)]
 
 mod common;
+mod patient_audit;
 
 use std::fs;
 use std::num::NonZeroU32;
@@ -28,6 +29,7 @@ use accipiter_storage::places::{
 };
 use accipiter_storage::secrets::SecretReader;
 use common::run_with;
+use patient_audit::patient_audit;
 
 fn block_on<F: std::future::Future>(future: F) -> F::Output {
     tokio::runtime::Builder::new_current_thread()
@@ -157,14 +159,11 @@ fn configuration(root: &Path) -> PathBuf {
 /// Writes a chain closed by an orderly shutdown, its seals and the public seal key, then closes
 /// the places.
 fn write_sealed_chain(places: &'static Places) {
-    let log = Arc::new(
-        AuditLog::new(
-            places.durable(),
-            SystemClock::new(),
-            sealing(Arc::new(SystemRandomness::new())),
-        )
-        .unwrap(),
-    );
+    let log = Arc::new(patient_audit(
+        places.durable(),
+        SystemClock::new(),
+        sealing(Arc::new(SystemRandomness::new())),
+    ));
     let key = SealKey::from_pkcs8(&pkcs8(9)).unwrap();
     block_on(async {
         publish_seal_key(places.seals(), &key).await.unwrap();
@@ -262,7 +261,11 @@ fn log_at(
     seed: u64,
 ) -> Arc<AuditLog<&'static Place, TestClock>> {
     let sealing = sealing(Arc::new(SeededRandomness::new(seed)));
-    let log = Arc::new(AuditLog::new(places.durable(), TestClock::new(now), sealing).unwrap());
+    let log = Arc::new(patient_audit(
+        places.durable(),
+        TestClock::new(now),
+        sealing,
+    ));
     block_on(log.start()).unwrap();
     log
 }
