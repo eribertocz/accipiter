@@ -12,26 +12,23 @@ pub mod served;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-/// The general limits every configuration of 0.3.0 declares (LIM-1.1, ADM-2.9), as the
-/// reference shows them.
+/// The general limits every configuration declares (LIM-1.1, ADM-2.9), as the reference shows them.
 pub const GENERAL_LIMITS: &str = "\n[limits.defaults]\ntimeout_seconds = 30\nmax_rows = 1000000\n\
                                   max_result_bytes = \"512MB\"\nrequests_per_minute = 120\n\
                                   concurrent_requests = 8\nworkers = 4\nworker_memory = \"4GB\"\n\
                                   worker_threads = 4\nworker_temp = \"8GB\"\n";
 
-/// The keys of the Mergus catalog every configuration of 0.3.0 declares (ADM-2.9, SES-6.2). The
+/// The keys of the Mergus catalog every configuration declares (ADM-2.9, SES-6.2). The
 /// endpoint refuses connections, so `serve` starts without a publication.
 pub const MERGUS_CATALOG: &str = "\n[mergus]\ncatalog_url = \"s3://mergus-catalog\"\n\
                                   credentials = \"secret:mergus_catalog_read\"\n\
                                   environment = \"prod\"\n\n[storage.s3]\n\
                                   endpoint = \"https://127.0.0.1:9\"\nregion = \"us-east-1\"\n";
 
-/// The root key of the start-up that 0.3.0 requires (ADM-2.9, REC-2.6): it goes before every
-/// table.
+/// The root key of the start-up (ADM-2.9, REC-2.6): it goes before every table.
 pub const BUSINESS_TIME_ZONE: &str = "business_time_zone = \"America/La_Paz\"\n";
 
-/// The tables of the start-up that 0.4.0 requires (ADM-2.9, OPS-2.1, RCP-4.2, SES-2.9), as the
-/// reference shows them.
+/// The tables of the start-up (ADM-2.9, OPS-2.1, RCP-4.2, SES-2.9), as the reference shows them.
 pub const STARTUP_TABLES: &str = "\n[storage.durable]\nurl = \"s3://accipiter-durable\"\n\
      credentials = \"secret:storage_durable\"\nmax_bytes = \"200GB\"\n\n[storage.seals]\n\
      url = \"s3://accipiter-seals\"\ncredentials = \"secret:storage_seals\"\nmax_bytes = \"20GB\"\n\n\
@@ -43,7 +40,7 @@ pub const STARTUP_TABLES: &str = "\n[storage.durable]\nurl = \"s3://accipiter-du
      seal_signing_key = \"secret:accipiter_audit_seal_key\"\n\n\
      [sessions]\nsigning_key = \"secret:accipiter_session_key\"\n";
 
-/// `secrets.directory`, which 0.3.0 requires (ADM-2.9): `secrets` in the directory of the run,
+/// `secrets.directory`, which is required (ADM-2.9): `secrets` in the directory of the run,
 /// which [`Scratch::write_secrets`] fills.
 pub const SECRETS_DIRECTORY: &str = "\n[secrets]\ndirectory = \"secrets\"\n";
 
@@ -204,6 +201,20 @@ pub fn messages_of(stream: &str) -> String {
         messages.push('\n');
     }
     messages
+}
+
+/// The report `report` of `accipiter check` without the line of each problem (ADM-2.11a), for the
+/// tests of which problems a configuration has, wherever its text puts them.
+pub fn without_lines(report: &str) -> String {
+    let without = |line: &str| {
+        let written = line.split_once(".toml:").and_then(|(file, rest)| {
+            let (number, problem) = rest.split_once(": ")?;
+            number.parse::<usize>().ok()?;
+            Some(format!("{file}.toml: {problem}\n"))
+        });
+        written.unwrap_or_else(|| format!("{line}\n"))
+    };
+    report.lines().map(without).collect()
 }
 
 /// A fresh, empty directory that is removed when dropped.

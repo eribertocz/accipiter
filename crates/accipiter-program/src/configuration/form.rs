@@ -1,5 +1,5 @@
-//! The keys 0.2.0, the general limits and the start-up of 0.3.0 and the direct TLS of the door
-//! require, and the values outside their enumeration or their form (ADM-2.3, ADM-2.9).
+//! The keys the environment, the identity, the general limits, the start-up and the direct TLS
+//! of the door require, and the values outside their enumeration or their form (ADM-2.3, ADM-2.9).
 //!
 //! These checks run on the merged table, once the schema found no problem: every value has the
 //! TOML type the reference shows.
@@ -32,8 +32,12 @@ const ISSUER_PAIRS: [(&str, &str); 1] = [("machine_claim", "machine_claim_prefix
 const ISSUER_ENUMERATIONS: [(&str, &[&str]); 3] = [
     ("user_type", &["internal", "external", "machine"]),
     ("lane", &limits::LANES),
-    ("sender_constraint", &["none", "dpop", "mtls"]),
+    ("sender_constraint", &["none", "dpop", LATER_VALUE]),
 ];
+
+/// The value of `sender_constraint` that this version does not offer yet: it has its own problem
+/// (ADM-2.12), and no report proposes it.
+const LATER_VALUE: &str = "mtls";
 
 /// The dotted key of the API door.
 pub const API: &str = "doors.api";
@@ -120,12 +124,23 @@ pub fn form_findings(table: &Table) -> Vec<Found> {
     found
 }
 
-/// Reports `value not allowed` for the string at `key` of `table` when it is not in `allowed`.
-fn enumerated(table: &Table, key: &str, path: &str, allowed: &[&str], found: &mut Vec<Found>) {
+/// Reports `value not allowed` for the string at `key` of `table` when it is not in `allowed`,
+/// with those values (ADM-2.11a).
+pub fn enumerated(
+    table: &Table,
+    key: &str,
+    path: &str,
+    allowed: &[&'static str],
+    found: &mut Vec<Found>,
+) {
     if let Some(text) = table.get(key).and_then(Value::as_str)
         && !allowed.contains(&text)
     {
-        found.push((path.to_owned(), Problem::ValueNotAllowed));
+        let offered = allowed
+            .iter()
+            .copied()
+            .filter(|value| *value != LATER_VALUE);
+        found.push((path.to_owned(), Problem::ValueNotIn(offered.collect())));
     }
 }
 
@@ -264,21 +279,27 @@ mod tests {
         assert_eq!(
             findings(text),
             vec![
-                ("environment".to_owned(), Problem::ValueNotAllowed),
+                (
+                    "environment".to_owned(),
+                    Problem::ValueNotIn(ENVIRONMENTS.to_vec())
+                ),
                 (
                     "identity.issuers[0].user_type".to_owned(),
-                    Problem::ValueNotAllowed
+                    Problem::ValueNotIn(vec!["internal", "external", "machine"])
                 ),
                 (
                     "identity.issuers[0].lane".to_owned(),
-                    Problem::ValueNotAllowed
+                    Problem::ValueNotIn(limits::LANES.to_vec())
                 ),
                 (
                     "identity.issuers[0].sender_constraint".to_owned(),
-                    Problem::ValueNotAllowed
+                    Problem::ValueNotIn(vec!["none", "dpop"])
                 ),
                 ("doors.api.listen".to_owned(), Problem::ValueNotAllowed),
-                ("doors.api.tls.mode".to_owned(), Problem::ValueNotAllowed),
+                (
+                    "doors.api.tls.mode".to_owned(),
+                    Problem::ValueNotIn(TLS_MODES.to_vec())
+                ),
                 (
                     "doors.api.tls.forwarded_for_header".to_owned(),
                     Problem::ValueNotAllowed

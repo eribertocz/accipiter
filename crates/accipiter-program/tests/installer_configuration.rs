@@ -30,7 +30,7 @@ fn check(installation: &Installation) -> String {
     assert!(!result.stdout.contains("invented"), "{}", result.stdout);
     let expected = i32::from(result.stdout != "ok\n");
     assert_eq!(result.status, expected, "{}", result.stdout);
-    result.stdout
+    common::without_lines(&result.stdout)
 }
 
 #[test]

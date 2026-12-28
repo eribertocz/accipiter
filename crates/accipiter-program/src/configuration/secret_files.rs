@@ -16,6 +16,7 @@ use super::door::{DoorDeclaration, TlsDeclaration};
 use super::form::table_at;
 use super::key_path::KeyPath;
 use super::merged::Found;
+use super::positions::{Positions, ReadFile};
 use super::problem::Problem;
 use super::schema::{SECRET_PREFIX, Shape, TableShape};
 
@@ -33,6 +34,8 @@ pub struct SecretFile {
     pub file: usize,
     /// The dotted key of the secret.
     pub key: String,
+    /// The line of the file where the key is written.
+    pub line: Option<usize>,
     reference: SecretReference,
 }
 
@@ -84,24 +87,26 @@ pub fn secret_reference(text: &str) -> Option<SecretReference> {
     }
 }
 
-/// Replaces every `{ file = "<path>" }` of `table`, the valid configuration file at the position
-/// `file`, by its path, and answers every secret named by the path of its file.
-pub fn take_files(table: &mut Table, root: &TableShape, file: usize) -> Vec<SecretFile> {
+/// Replaces every `{ file = "<path>" }` of `file`, the valid configuration file at the position
+/// `index`, by its path, and answers every secret named by the path of its file.
+pub fn take_files(file: &mut ReadFile, root: &TableShape, index: usize) -> Vec<SecretFile> {
     let mut taken = Taken {
-        file,
+        file: index,
+        positions: &file.positions,
         found: Vec::new(),
     };
-    taken.table(table, root, &KeyPath::default());
+    taken.table(&mut file.table, root, &KeyPath::default());
     taken.found
 }
 
 /// The secrets found while the paths of their files are taken.
-struct Taken {
+struct Taken<'a> {
     file: usize,
+    positions: &'a Positions,
     found: Vec<SecretFile>,
 }
 
-impl Taken {
+impl Taken<'_> {
     fn table(&mut self, table: &mut Table, shape: &TableShape, path: &KeyPath) {
         for (key, value) in table.iter_mut() {
             if let Some(shape) = shape.get(key) {
@@ -117,9 +122,11 @@ impl Taken {
                     *value = Value::String(file.to_owned());
                 }
                 if let Some(reference) = value.as_str().and_then(SecretReference::file) {
+                    let key = path.text();
                     self.found.push(SecretFile {
                         file: self.file,
-                        key: path.text(),
+                        line: self.positions.line(&key),
+                        key,
                         reference,
                     });
                 }
@@ -225,6 +232,7 @@ fn door_key_problem(
 
 #[cfg(test)]
 mod tests {
+    use super::super::positions::parse;
     use super::*;
     use crate::configuration::schema::{derive, reference};
 
@@ -267,13 +275,14 @@ mod tests {
         let text = format!(
             "[a]\nkey = {{ file = \"{path}\" }}\n[[l]]\nkey = \"secret:n\"\n[[l]]\nkey = {{ file = \"{path}\" }}\n"
         );
-        let mut table: Table = text.parse().unwrap();
-        let found = take_files(&mut table, schema.schema.root(), 3);
-        let keys: Vec<(usize, &str)> = found
+        let mut file = parse(text.as_bytes()).unwrap();
+        let found = take_files(&mut file, schema.schema.root(), 3);
+        let table = file.table;
+        let keys: Vec<(usize, &str, Option<usize>)> = found
             .iter()
-            .map(|file| (file.file, file.key.as_str()))
+            .map(|file| (file.file, file.key.as_str(), file.line))
             .collect();
-        assert_eq!(keys, [(3, "a.key"), (3, "l[1].key")]);
+        assert_eq!(keys, [(3, "a.key", Some(2)), (3, "l[1].key", Some(6))]);
         assert_eq!(table["a"]["key"].as_str(), Some(path));
         assert_eq!(table["l"][0]["key"].as_str(), Some("secret:n"));
         assert_eq!(table["l"][1]["key"].as_str(), Some(path));

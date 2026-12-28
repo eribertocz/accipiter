@@ -9,6 +9,7 @@ use accipiter_ports::{IssuerId, Lane};
 use toml::{Table, Value};
 
 use super::{DAILY_QUOTA, LANES, count, range_findings};
+use crate::configuration::form::enumerated;
 use crate::configuration::merged::Found;
 use crate::configuration::problem::Problem;
 
@@ -31,10 +32,7 @@ fn entries(limits: &Table) -> impl Iterator<Item = (String, &Table)> {
 /// Every value of an entry outside its enumeration or its range (ADM-2.9e).
 pub(super) fn form_findings(limits: &Table, found: &mut Vec<Found>) {
     for (path, entry) in entries(limits) {
-        let lane = entry.get("lane").and_then(Value::as_str);
-        if lane.is_some_and(|lane| !LANES.contains(&lane)) {
-            found.push((format!("{path}.lane"), Problem::ValueNotAllowed));
-        }
+        enumerated(entry, "lane", &format!("{path}.lane"), &LANES, found);
         let [requests, concurrent, _] = VALUES;
         let ranges = [
             (requests, 1..=u64::MAX),
@@ -136,9 +134,13 @@ mod tests {
 
     #[test]
     fn adm_2_9e_the_values_of_an_entry_are_in_their_ranges() {
+        for value in ["warm", "emergency"] {
+            let expected = Problem::ValueNotIn(LANES.to_vec());
+            let text = format!("[[limits.overrides]]\nlane = \"{value}\"\n");
+            let expected = ("limits.overrides[0].lane".to_owned(), expected);
+            assert_eq!(findings(&text), vec![expected], "{value}");
+        }
         for (key, value) in [
-            ("lane", "\"warm\""),
-            ("lane", "\"emergency\""),
             ("requests_per_minute", "0"),
             ("concurrent_requests", "-1"),
             ("daily_quota_seconds", "86400001"),

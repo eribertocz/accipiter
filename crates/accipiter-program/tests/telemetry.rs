@@ -6,7 +6,7 @@ mod common;
 
 use common::{
     BUSINESS_TIME_ZONE, GENERAL_LIMITS, MERGUS_CATALOG, SECRETS_DIRECTORY, STARTUP_TABLES, Scratch,
-    messages_of, run_in,
+    messages_of, run_in, without_lines,
 };
 
 const BASE: &str = "environment = \"test\"\n[identity]\nresource = \"https://a.test.example\"\n\
@@ -51,7 +51,7 @@ fn ops_5_1_an_http_endpoint_outside_development_mode_is_a_configuration_problem(
             "serve" => messages_of(&result.stdout),
             _ => result.stdout,
         };
-        assert_eq!(report, expected, "{command}");
+        assert_eq!(without_lines(&report), expected, "{command}");
         assert_eq!(result.stderr, "", "{command}");
         assert_eq!(result.status, 1, "{command}");
     }

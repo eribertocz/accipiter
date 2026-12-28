@@ -20,6 +20,7 @@ use accipiter_ports::{ByteSize, Lane};
 use toml::{Table, Value};
 
 use super::form::table_at;
+use super::key_path::KeyPath;
 use super::merged::Found;
 use super::problem::Problem;
 
@@ -30,7 +31,7 @@ pub(super) const LANES: [&str; 3] = [SCREEN, "external", "agents"];
 const SCREEN: &str = "screen";
 
 /// The lanes whose work arrives in 0.11.0 (LIM-2.4b).
-const LATER_LANES: [&str; 2] = ["background", "warm"];
+pub(super) const LATER_LANES: [&str; 2] = ["background", "warm"];
 
 /// The keys of `[limits]` that hold a byte size.
 const MEMORY_KEYS: [&str; 2] = ["total_memory_budget", "main_process_reserve"];
@@ -131,8 +132,10 @@ pub fn form_findings(table: &Table, found: &mut Vec<Found>) {
     if let Some(deployment) = table_at(table, "deployment") {
         range_findings(deployment, "deployment", &one, found);
     }
+    let engine = KeyPath::default().key("executors").key("duckdb");
+    let sources_path = engine.key("sources");
     for (name, source) in sources(table) {
-        let path = format!("executors.duckdb.sources.{name}");
+        let path = sources_path.key(name).text();
         let most = [("max_concurrent_queries", 1..=u64::MAX)];
         range_findings(source, &path, &most, found);
     }

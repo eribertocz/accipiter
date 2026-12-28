@@ -9,7 +9,7 @@ use super::schema::ValueKind;
 /// One problem of a configuration, with its fixed message and the rule it breaks (ADM-2.11).
 ///
 /// A problem holds no value of the configuration (ERR-1.5).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Problem {
     /// No `--config` was given (ADM-2.10).
     NoConfigurationFile,
@@ -17,8 +17,9 @@ pub enum Problem {
     CannotBeRead,
     /// The file is not valid TOML (ADM-2.3).
     NotValidToml,
-    /// The key is not one the reference shows (ADM-2.3).
-    UnknownKey,
+    /// The key is not one the reference shows (ADM-2.3), with those its table accepts, if any
+    /// (ADM-2.11a).
+    UnknownKey(Vec<String>),
     /// The value does not have the TOML type the reference shows (ADM-2.9).
     WrongType(ValueKind),
     /// The reference shows a secret reference and the value is not one (ADM-2.2).
@@ -27,10 +28,12 @@ pub enum Problem {
     SecretReferenceNotAllowed,
     /// The key is defined in an earlier file too (ADM-2.10).
     DefinedInMoreThanOneFile,
-    /// A key that 0.2.0 requires is missing (ADM-2.9).
+    /// A required key is missing (ADM-2.9).
     Required,
     /// A value outside its enumeration or its form (ADM-2.3, ADM-2.9).
     ValueNotAllowed,
+    /// A value outside the closed list its key accepts, which goes with it (ADM-2.3, ADM-2.11a).
+    ValueNotIn(Vec<&'static str>),
     /// A key whose function this build does not offer yet (ADM-2.12).
     NotYetAvailable,
     /// `doors.api.listen` is not a loopback address in development mode (IDN-12.4).
@@ -62,18 +65,19 @@ pub enum Problem {
 
 impl Problem {
     /// The fixed message of the problem.
-    pub fn message(self) -> String {
+    pub fn message(&self) -> String {
         match self {
             Self::NoConfigurationFile => "no configuration file".to_owned(),
             Self::CannotBeRead => "cannot be read".to_owned(),
             Self::NotValidToml => "not valid TOML".to_owned(),
-            Self::UnknownKey => "unknown key".to_owned(),
+            Self::UnknownKey(keys) => expected("unknown key", keys),
             Self::WrongType(kind) => format!("wrong type, expected {}", kind.name()),
             Self::SecretReferenceRequired => "secret reference required".to_owned(),
             Self::SecretReferenceNotAllowed => "secret reference not allowed".to_owned(),
             Self::DefinedInMoreThanOneFile => "defined in more than one file".to_owned(),
             Self::Required => "required".to_owned(),
             Self::ValueNotAllowed | Self::TlsWithPlainHttp => "value not allowed".to_owned(),
+            Self::ValueNotIn(values) => expected("value not allowed", values),
             Self::NotYetAvailable => "not yet available".to_owned(),
             Self::LoopbackRequired => {
                 "development mode listens only on the local interface".to_owned()
@@ -96,12 +100,15 @@ impl Problem {
     }
 
     /// The identifier of the rule the problem breaks.
-    pub fn rule(self) -> &'static str {
+    pub fn rule(&self) -> &'static str {
         match self {
             Self::NoConfigurationFile | Self::CannotBeRead | Self::DefinedInMoreThanOneFile => {
                 "ADM-2.10"
             }
-            Self::NotValidToml | Self::UnknownKey | Self::ValueNotAllowed => "ADM-2.3",
+            Self::NotValidToml
+            | Self::UnknownKey(_)
+            | Self::ValueNotAllowed
+            | Self::ValueNotIn(_) => "ADM-2.3",
             Self::NotYetAvailable => "ADM-2.12",
             Self::LoopbackRequired => "IDN-12.4",
             Self::PlainHttpLoopbackRequired | Self::TlsWithPlainHttp => "API-2.2a",
@@ -120,6 +127,16 @@ impl Problem {
     }
 }
 
+/// `message` and what to write instead: `accepted`, in alphabetical order (ADM-2.11a).
+fn expected<T: AsRef<str>>(message: &str, accepted: &[T]) -> String {
+    let mut accepted: Vec<&str> = accepted.iter().map(AsRef::as_ref).collect();
+    if accepted.is_empty() {
+        return message.to_owned();
+    }
+    accepted.sort_unstable();
+    format!("{message}, expected one of: {}", accepted.join(", "))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -134,7 +151,7 @@ mod tests {
             ),
             (Problem::CannotBeRead, "cannot be read", "ADM-2.10"),
             (Problem::NotValidToml, "not valid TOML", "ADM-2.3"),
-            (Problem::UnknownKey, "unknown key", "ADM-2.3"),
+            (Problem::ValueNotAllowed, "value not allowed", "ADM-2.3"),
             (
                 Problem::WrongType(ValueKind::Float),
                 "wrong type, expected float",
@@ -172,5 +189,23 @@ mod tests {
             assert_eq!(problem.message(), message);
             assert_eq!(problem.rule(), rule);
         }
+    }
+
+    #[test]
+    fn adm_2_11a_the_accepted_ones_are_said_in_alphabetical_order_when_there_are() {
+        let unknown =
+            |keys: &[&str]| Problem::UnknownKey(keys.iter().map(|key| (*key).to_owned()).collect());
+        assert_eq!(unknown(&[]).message(), "unknown key");
+        assert_eq!(
+            unknown(&["b", "a"]).message(),
+            "unknown key, expected one of: a, b"
+        );
+        let environment = Problem::ValueNotIn(vec!["production", "development", "test"]);
+        assert_eq!(
+            environment.message(),
+            "value not allowed, expected one of: development, production, test"
+        );
+        assert_eq!(unknown(&["a"]).rule(), "ADM-2.3");
+        assert_eq!(environment.rule(), "ADM-2.3");
     }
 }

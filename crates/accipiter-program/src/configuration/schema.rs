@@ -106,12 +106,21 @@ impl Shape {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TableShape {
     keys: BTreeMap<String, Shape>,
+    /// The keys whose function this version does not offer yet, whatever their value (ADM-2.12).
+    later: &'static [&'static str],
 }
 
 impl TableShape {
     /// The shape of `key`, or `None` when the key is unknown.
     pub fn get(&self, key: &str) -> Option<&Shape> {
         self.keys.get(key)
+    }
+
+    /// The keys that the table accepts in this version, in alphabetical order (ADM-2.11a).
+    pub fn accepted(&self) -> Vec<String> {
+        let keys = self.keys.keys();
+        let offered = keys.filter(|key| !self.later.contains(&key.as_str()));
+        offered.cloned().collect()
     }
 
     /// Every key with its shape.

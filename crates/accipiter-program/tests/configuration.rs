@@ -10,12 +10,28 @@ use common::{
 
 const INVALID: &str = "ACC_ADM_CONFIG_INVALID\n";
 
+/// What an unknown key of `[doors.api]` is answered with (ADM-2.11a).
+const UNKNOWN_IN_THE_DOOR: &str = "unknown key, expected one of: \
+    allowed_origins, batch_max_requests, batch_result_ttl_seconds, buffer_before_first_byte, \
+    enabled, listen, listen_address, listen_port, request_status_ttl_seconds, tls";
+
+/// What an unknown key of `[[identity.issuers]]` is answered with (ADM-2.11a).
+const UNKNOWN_IN_AN_ISSUER: &str = "unknown key, expected one of: \
+    advertise, agent_clients, algorithms, allow_external_machines, attributes, \
+    clock_tolerance_seconds, expected_audience, id, introspection, issuer, jwks_uri, lane, \
+    machine_claim, machine_claim_prefix, machine_clients, max_scopes, \
+    max_token_lifetime_seconds, require_at_jwt, roles_allow, roles_claim, roles_map, scope_claim, \
+    scopes_in_both_claims, sender_constraint, user_type";
+
+// Covers: behavior/admin/configuration.md#18
 #[test]
 fn adm_2_3_misspelled_key_is_unknown_and_names_file_and_key() {
     let result = run(&["check", "--config", "misspelled_key.toml"]);
     assert_eq!(
         result.stdout,
-        format!("misspelled_key.toml: doors.api.enabeld: unknown key (ADM-2.3)\n{INVALID}")
+        format!(
+            "misspelled_key.toml:2: doors.api.enabeld: {UNKNOWN_IN_THE_DOOR} (ADM-2.3)\n{INVALID}"
+        )
     );
     assert_eq!(result.status, 1);
 }
@@ -25,7 +41,7 @@ fn adm_2_3_file_that_is_not_toml_is_reported() {
     let result = run(&["check", "--config", "not_toml.toml"]);
     assert_eq!(
         result.stdout,
-        format!("not_toml.toml: -: not valid TOML (ADM-2.3)\n{INVALID}")
+        format!("not_toml.toml:1: -: not valid TOML (ADM-2.3)\n{INVALID}")
     );
     assert_eq!(result.status, 1);
 }
@@ -36,7 +52,7 @@ fn adm_2_2_plain_value_where_reference_shows_secret_is_invalid() {
     assert_eq!(
         result.stdout,
         format!(
-            "plain_secret.toml: sessions.signing_key: secret reference required (ADM-2.2)\n{INVALID}"
+            "plain_secret.toml:2: sessions.signing_key: secret reference required (ADM-2.2)\n{INVALID}"
         )
     );
     assert_eq!(result.status, 1);
@@ -48,7 +64,7 @@ fn adm_2_2_secret_reference_in_another_key_is_not_allowed() {
     assert_eq!(
         result.stdout,
         format!(
-            "secret_not_allowed.toml: doors.api.listen: secret reference not allowed (ADM-2.2)\n{INVALID}"
+            "secret_not_allowed.toml:2: doors.api.listen: secret reference not allowed (ADM-2.2)\n{INVALID}"
         )
     );
     assert_eq!(result.status, 1);
@@ -60,7 +76,7 @@ fn adm_2_9_number_where_string_is_shown_has_wrong_type() {
     assert_eq!(
         result.stdout,
         format!(
-            "number_for_string.toml: doors.api.listen: wrong type, expected string (ADM-2.9)\n{INVALID}"
+            "number_for_string.toml:2: doors.api.listen: wrong type, expected string (ADM-2.9)\n{INVALID}"
         )
     );
 }
@@ -71,7 +87,7 @@ fn adm_2_9_list_element_of_wrong_type_is_reported_with_its_index() {
     assert_eq!(
         result.stdout,
         format!(
-            "wrong_list_element.toml: doors.api.allowed_origins[1]: wrong type, expected string (ADM-2.9)\n{INVALID}"
+            "wrong_list_element.toml:2: doors.api.allowed_origins[1]: wrong type, expected string (ADM-2.9)\n{INVALID}"
         )
     );
 }
@@ -82,8 +98,8 @@ fn adm_2_9_entries_of_an_array_of_tables_follow_the_keys_shown() {
     assert_eq!(
         result.stdout,
         format!(
-            "issuers.toml: identity.issuers[0].audience: unknown key (ADM-2.3)\n\
-             issuers.toml: identity.issuers[1].max_scopes: wrong type, expected list (ADM-2.9)\n{INVALID}"
+            "issuers.toml:3: identity.issuers[0].audience: {UNKNOWN_IN_AN_ISSUER} (ADM-2.3)\n\
+             issuers.toml:7: identity.issuers[1].max_scopes: wrong type, expected list (ADM-2.9)\n{INVALID}"
         )
     );
 }
@@ -132,7 +148,7 @@ fn adm_2_10_same_key_in_two_files_is_reported_on_the_second() {
     assert_eq!(
         result.stdout,
         format!(
-            "second.toml: doors.sql.enabled: defined in more than one file (ADM-2.10)\n{INVALID}"
+            "second.toml:2: doors.sql.enabled: defined in more than one file (ADM-2.10)\n{INVALID}"
         )
     );
     assert_eq!(result.status, 1);
@@ -195,15 +211,123 @@ fn adm_2_11_lines_are_ordered_by_file_then_by_key() {
     assert_eq!(
         result.stdout,
         format!(
-            "several_problems.toml: audit.sealed_key: secret reference required (ADM-2.2)\n\
-             several_problems.toml: doors.api.listen: wrong type, expected string (ADM-2.9)\n\
-             several_problems.toml: doors.api.zeta: unknown key (ADM-2.3)\n\
-             several_problems.toml: environment: wrong type, expected string (ADM-2.9)\n\
-             misspelled_key.toml: doors.api.enabeld: unknown key (ADM-2.3)\n{INVALID}"
+            "several_problems.toml:8: audit.sealed_key: secret reference required (ADM-2.2)\n\
+             several_problems.toml:5: doors.api.listen: wrong type, expected string (ADM-2.9)\n\
+             several_problems.toml:4: doors.api.zeta: {UNKNOWN_IN_THE_DOOR} (ADM-2.3)\n\
+             several_problems.toml:1: environment: wrong type, expected string (ADM-2.9)\n\
+             misspelled_key.toml:2: doors.api.enabeld: {UNKNOWN_IN_THE_DOOR} (ADM-2.3)\n{INVALID}"
         )
     );
     assert_eq!(result.stderr, "");
     assert_eq!(result.status, 1);
+}
+
+/// The report of `accipiter check` over `texts`, one file each, `first.toml` and `second.toml`,
+/// which must not hold `never`, a value of them.
+#[cfg(test)]
+fn report_of(name: &str, texts: [&str; 2], never: &[&str]) -> String {
+    let scratch = Scratch::new(name);
+    let files = ["first.toml", "second.toml"];
+    for (file, text) in files.iter().zip(texts) {
+        scratch.write(file, text);
+    }
+    let arguments = ["check", "--config", files[0], "--config", files[1]];
+    let result = run_in(scratch.path(), &arguments);
+    assert_eq!((result.status, result.stderr.as_str()), (1, ""));
+    for value in never {
+        assert!(!result.stdout.contains(value), "{}", result.stdout);
+    }
+    result.stdout
+}
+
+// Covers: behavior/admin/configuration.md#18
+#[test]
+fn adm_2_11a_each_problem_says_its_line_and_what_to_write() {
+    let first = "\n[identity]\nresource = \"r\"\n\n[limits.lanes.agents]\nworkers = \"many\"\n\n\
+                 [limits.lanes.warn]\nworkers = 1\n\n[limits.lanes.external.nested]\ndeep = 1\n";
+    let second = "[audit]\nretention_day = 30\n\n[receipts]\n\
+                  signing_key = { file = \"/invented\", path = \"/invented\" }\n\n\
+                  [cache.memory]\nenabled = true\n\n[limits.lanes.agents]\nworkers = 2\n";
+    let report = report_of("lines-schema", [first, second], &["invented", "many"]);
+    let expected = format!(
+        "first.toml:6: limits.lanes.agents.workers: wrong type, expected integer (ADM-2.9)\n\
+         first.toml:11: limits.lanes.external.nested: unknown key, expected one of: \
+         concurrent_requests, daily_quota_seconds, max_result_bytes, max_rows, queue_length, \
+         queue_wait_seconds, requests_per_minute, timeout_seconds, worker_memory, worker_temp, \
+         worker_threads, workers (ADM-2.3)\n\
+         first.toml:8: limits.lanes.warn: unknown key, expected one of: agents, external, screen \
+         (ADM-2.3)\n\
+         second.toml:2: audit.retention_day: unknown key, expected one of: confirm_timeout_ms, \
+         forward, group_commit_ms, group_max_records, retention_days, seal_interval_seconds, \
+         seal_max_delay_seconds, seal_signing_key, seal_store, sealed_key, store, timestamps \
+         (ADM-2.3)\n\
+         second.toml:8: cache.memory.enabled: unknown key, expected one of: max_bytes (ADM-2.3)\n\
+         second.toml:11: limits.lanes.agents.workers: defined in more than one file (ADM-2.10)\n\
+         second.toml:5: receipts.signing_key.path: unknown key, expected one of: file (ADM-2.3)\n\
+         {INVALID}"
+    );
+    assert_eq!(report, expected);
+}
+
+/// Once every key is known and has its type, the values and the absent keys are reported.
+// Covers: behavior/admin/configuration.md#19
+#[test]
+fn adm_2_11a_a_value_of_a_closed_list_says_the_list_and_an_absent_key_has_no_line() {
+    let first = "environment = \"invented\"\n[identity]\nresource = \"https://a.test.example\"\n\n\
+                 [[identity.issuers]]\nid = \"company\"\nissuer = \"https://b.test.example\"\n\
+                 max_scopes = []\n\n[[identity.issuers]]\nid = \"partners\"\nmax_scopes = []\n\
+                 user_type = \"invented\"\nlane = \"warm\"\nsender_constraint = \"invented\"\n";
+    let second = "[receipts]\nsigning_key = \"secret:r\"\n\n[doors.api]\nenabled = true\n\
+                  listen = \"127.0.0.1:8443\"\n\n[doors.api.tls]\nmode = \"invented\"\n\n\
+                  [[limits.overrides]]\nissuer = \"company\"\nlane = \"invented\"\n\
+                  requests_per_minute = 0\n";
+    let report = report_of("lines-values", [first, second], &["invented", "warm"]);
+    let expected = format!(
+        "first.toml: audit.seal_signing_key: required (ADM-2.9)\n\
+         first.toml: audit.sealed_key: required (ADM-2.9)\n\
+         first.toml:1: environment: value not allowed, expected one of: development, production, \
+         test (ADM-2.3)\n\
+         first.toml: identity.issuers[1].issuer: required (ADM-2.9)\n\
+         first.toml:14: identity.issuers[1].lane: value not allowed, expected one of: agents, \
+         external, screen (ADM-2.3)\n\
+         first.toml:15: identity.issuers[1].sender_constraint: value not allowed, expected one \
+         of: dpop, none (ADM-2.3)\n\
+         first.toml:13: identity.issuers[1].user_type: value not allowed, expected one of: \
+         external, internal, machine (ADM-2.3)\n\
+         first.toml: secrets.directory: required (ADM-2.9)\n\
+         first.toml: storage.durable.credentials: required (ADM-2.9)\n\
+         first.toml: storage.durable.url: required (ADM-2.9)\n\
+         first.toml: storage.local_temp.path: required (ADM-2.9)\n\
+         first.toml: storage.owner_digest_key: required (ADM-2.9)\n\
+         first.toml: storage.seals.credentials: required (ADM-2.9)\n\
+         first.toml: storage.seals.url: required (ADM-2.9)\n\
+         first.toml: storage.work.credentials: required (ADM-2.9)\n\
+         first.toml: storage.work.url: required (ADM-2.9)\n\
+         second.toml:9: doors.api.tls.mode: value not allowed, expected one of: direct, upstream \
+         (ADM-2.3)\n\
+         second.toml:13: limits.overrides[0].lane: value not allowed, expected one of: agents, \
+         external, screen (ADM-2.3)\n\
+         second.toml:14: limits.overrides[0].requests_per_minute: value not allowed (ADM-2.3)\n\
+         {INVALID}"
+    );
+    assert_eq!(report, expected);
+}
+
+#[test]
+fn adm_2_11a_what_is_not_toml_says_the_line_where_reading_stopped() {
+    let broken = "[audit]\nretention_days = 30\nsealed_key = \"invented\n";
+    let report = report_of(
+        "lines-toml",
+        ["\n\nenvironment = = 1\n", broken],
+        &["invented"],
+    );
+    assert_eq!(
+        report,
+        format!(
+            "first.toml:3: -: not valid TOML (ADM-2.3)\n\
+             second.toml:3: -: not valid TOML (ADM-2.3)\n{INVALID}"
+        )
+    );
 }
 
 #[test]
@@ -315,12 +439,12 @@ fn adm_2_9_entries_of_tables_whose_keys_the_deployment_names_are_checked() {
     assert_eq!(
         result.stdout,
         format!(
-            "named_keys_invalid.toml: audit.store.url: unknown key (ADM-2.3)\n\
-             named_keys_invalid.toml: executors.duckdb.sources.bronze.credentials: secret reference required (ADM-2.2)\n\
-             named_keys_invalid.toml: executors.duckdb.sources.bronze.location: unknown key (ADM-2.3)\n\
-             named_keys_invalid.toml: identity.issuers[0].attributes.region: secret reference not allowed (ADM-2.2)\n\
-             named_keys_invalid.toml: identity.issuers[0].roles_map.other: wrong type, expected string (ADM-2.9)\n\
-             named_keys_invalid.toml: limits.lanes.other: unknown key (ADM-2.3)\n{INVALID}"
+            "named_keys_invalid.toml:19: audit.store.url: unknown key (ADM-2.3)\n\
+             named_keys_invalid.toml:12: executors.duckdb.sources.bronze.credentials: secret reference required (ADM-2.2)\n\
+             named_keys_invalid.toml:13: executors.duckdb.sources.bronze.location: unknown key, expected one of: credentials, max_concurrent_queries (ADM-2.3)\n\
+             named_keys_invalid.toml:9: identity.issuers[0].attributes.region: secret reference not allowed (ADM-2.2)\n\
+             named_keys_invalid.toml:6: identity.issuers[0].roles_map.other: wrong type, expected string (ADM-2.9)\n\
+             named_keys_invalid.toml:15: limits.lanes.other: unknown key, expected one of: agents, external, screen (ADM-2.3)\n{INVALID}"
         )
     );
     assert!(!result.stdout.contains("plain-"));
@@ -339,7 +463,7 @@ fn adm_2_10_a_source_defined_in_two_files_is_reported() {
     assert_eq!(
         result.stdout,
         format!(
-            "named_keys_repeated.toml: executors.duckdb.sources.silver.credentials: defined in more than one file (ADM-2.10)\n{INVALID}"
+            "named_keys_repeated.toml:2: executors.duckdb.sources.silver.credentials: defined in more than one file (ADM-2.10)\n{INVALID}"
         )
     );
 }

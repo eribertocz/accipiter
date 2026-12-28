@@ -6,7 +6,7 @@ mod common;
 
 use common::{
     BUSINESS_TIME_ZONE, GENERAL_LIMITS, MERGUS_CATALOG, SECRETS_DIRECTORY, STARTUP_TABLES, Scratch,
-    messages_of, run_in,
+    messages_of, run_in, without_lines,
 };
 
 const INVALID: &str = "ACC_ADM_CONFIG_INVALID\n";
@@ -58,7 +58,7 @@ fn report(command: &str, name: &str, text: &str) -> (String, i32) {
         ),
     );
     let result = run_in(scratch.path(), &[command, "--config", "accipiter.toml"]);
-    (result.stdout, result.status)
+    (without_lines(&result.stdout), result.status)
 }
 
 fn check(name: &str, text: &str) -> String {
@@ -214,7 +214,7 @@ const DOOR_CASES: [Case; 8] = [
         "mode = \"upstream\"",
         "mode = \"plain\"",
         "doors.api.tls.mode",
-        "value not allowed",
+        "value not allowed, expected one of: direct, upstream",
         "ADM-2.3",
     ),
     (
@@ -228,7 +228,7 @@ const DOOR_CASES: [Case; 8] = [
         "environment = \"test\"",
         "environment = \"staging\"",
         "environment",
-        "value not allowed",
+        "value not allowed, expected one of: development, production, test",
         "ADM-2.3",
     ),
 ];
@@ -437,7 +437,11 @@ fn adm_2_12_serve_with_an_invalid_configuration_prints_the_report_and_listens_on
     let (output, status) = report("serve", "serve-invalid", &text);
     assert_eq!(
         messages_of(&output),
-        line("doors.api.tls.mode", "value not allowed", "ADM-2.3")
+        line(
+            "doors.api.tls.mode",
+            "value not allowed, expected one of: direct, upstream",
+            "ADM-2.3"
+        )
     );
     assert_eq!(status, 1);
 }

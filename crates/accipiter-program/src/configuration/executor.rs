@@ -13,6 +13,8 @@ use super::form::table_at;
 use super::merged::Found;
 use super::problem::Problem;
 
+/// The key of the mode.
+const MODE: &str = "executors.duckdb.mode";
 /// `worker_max_queries` when the key is absent: the value of the reference.
 const DEFAULT_MAX_QUERIES: u64 = 10_000;
 /// `worker_max_lifetime_seconds` when the key is absent: the value of the reference.
@@ -40,12 +42,17 @@ pub fn executor(table: &Table, found: &mut Vec<Found>) -> Option<ExecutorSetting
         DEFAULT_MAX_LIFETIME_SECONDS,
     );
     let cancel_grace = positive(value("cancel_grace_seconds"), DEFAULT_CANCEL_GRACE_SECONDS);
+    let deployment = deployment(table);
+    let mode_problem = (
+        MODE.to_owned(),
+        Problem::ValueNotIn(modes(deployment, allow)),
+    );
+    if mode.is_none() {
+        found.push(mode_problem.clone());
+    }
     let mut problem = |key: &str| {
         found.push((format!("executors.duckdb.{key}"), Problem::ValueNotAllowed));
     };
-    if mode.is_none() {
-        problem("mode");
-    }
     if max_queries.is_none() {
         problem("worker_max_queries");
     }
@@ -57,9 +64,19 @@ pub fn executor(table: &Table, found: &mut Vec<Found>) -> Option<ExecutorSetting
     }
     let recycling = Recycling::new(max_queries?, Duration::from_secs(max_lifetime?.get()));
     let cancel_grace = Duration::from_secs(cancel_grace?.get());
-    ExecutorSettings::new(mode?, deployment(table), allow, recycling, cancel_grace)
-        .map_err(|InProcessNotAllowed| problem("mode"))
+    ExecutorSettings::new(mode?, deployment, allow, recycling, cancel_grace)
+        .map_err(|InProcessNotAllowed| found.push(mode_problem))
         .ok()
+}
+
+/// The values that `executors.duckdb.mode` accepts in `deployment`: `in_process` in production
+/// only when the configuration allows it (EXD-1.6).
+fn modes(deployment: Deployment, allow_in_process: bool) -> Vec<&'static str> {
+    let mut modes = vec!["workers"];
+    if allow_in_process || deployment == Deployment::NotProduction {
+        modes.push("in_process");
+    }
+    modes
 }
 
 /// A count of at least one; `default` when absent.
@@ -94,7 +111,7 @@ mod tests {
     }
 
     fn mode_not_allowed() -> Vec<Found> {
-        vec![("executors.duckdb.mode".to_owned(), Problem::ValueNotAllowed)]
+        vec![(MODE.to_owned(), Problem::ValueNotIn(vec!["workers"]))]
     }
 
     #[test]
@@ -129,6 +146,18 @@ mod tests {
     }
 
     #[test]
+    fn exd_1_6_an_unknown_mode_is_answered_with_those_the_deployment_accepts() {
+        for others in [
+            "environment = \"test\"\n[executors.duckdb]\n",
+            "[executors.duckdb]\nallow_in_process_in_production = true\n",
+        ] {
+            let accepted = Problem::ValueNotIn(vec!["workers", "in_process"]);
+            let found = settings(&format!("{others}mode = \"threads\"\n")).unwrap_err();
+            assert_eq!(found, vec![(MODE.to_owned(), accepted)]);
+        }
+    }
+
+    #[test]
     fn exd_1_7_the_counts_of_recycling_are_positive() {
         let text = "[executors.duckdb]\nworker_max_queries = 0\nworker_max_lifetime_seconds = -1\n\
                     mode = \"threads\"\n";
@@ -137,7 +166,7 @@ mod tests {
         assert_eq!(
             found,
             vec![
-                ("executors.duckdb.mode".to_owned(), Problem::ValueNotAllowed),
+                (MODE.to_owned(), Problem::ValueNotIn(vec!["workers"])),
                 (
                     "executors.duckdb.worker_max_lifetime_seconds".to_owned(),
                     Problem::ValueNotAllowed
