@@ -2,9 +2,8 @@
 //! that made the request only (API-4.2, ERR-1.7, OPS-2).
 //!
 //! Each receipt is one object, `receipts/<request_id>`, written "only if absent" (OPS-2.3). Its
-//! content is two lines: the owner digest, written in the keyed form and read in both forms
-//! (OPS-2.14 to OPS-2.14c), and the compact JWS of the receipt. The owner is kept only as that
-//! digest, so the durable place never holds the identity in clear. An auditor reads a receipt
+//! content is two lines: the owner digest (OPS-2.14 to OPS-2.14c) and the compact JWS of the
+//! receipt. The owner is kept only as that digest, so the durable place never holds the identity in clear. An auditor reads a receipt
 //! whoever made it (RCP-6.4a, RCP-6.7a). Nothing here deletes: the expiry of the audit log
 //! deletes a kept receipt with the start record of its request (RCP-5.1a), and a receipt deleted
 //! so reads as one that never existed (RCP-6.1).
@@ -43,7 +42,7 @@ impl<S: ObjectStore> DurableReceipts<S> {
         let key = key(request_id)?;
         let content = format!(
             "{}\n{}\n",
-            self.owner_key.keyed(&owner.issuer_id, &owner.subject),
+            self.owner_key.digest(&owner.issuer_id, &owner.subject),
             receipt.as_str()
         );
         match self.store.create(&key, content.into_bytes()).await? {

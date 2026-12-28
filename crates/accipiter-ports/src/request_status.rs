@@ -140,8 +140,8 @@ pub struct FoundStatus {
 }
 
 /// Where the statuses of the requests and their cancellation marks are kept: the durable store
-/// (API-6.1, API-6.2). Nothing kept here is deleted in 0.3.0; a status older than its retention
-/// is no longer answered (API-6.4).
+/// (API-6.1, API-6.2). Nothing kept here is deleted; a status older than its retention is no
+/// longer answered (API-6.4).
 pub trait RequestStatuses: Send + Sync {
     /// Writes `status`, the status of a request of `owner`, over the one written before, and
     /// answers once the store confirms it.

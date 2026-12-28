@@ -5,7 +5,6 @@ use std::sync::Mutex;
 use accipiter_ports::{IssuerId, ObjectEntry, StoredObject, Subject, Version};
 
 use super::*;
-use crate::owner_digest::unkeyed;
 
 /// A durable place in memory.
 #[derive(Default)]
@@ -126,9 +125,8 @@ fn api_4_2_a_receipt_is_kept_once_and_its_owner_is_not_in_clear() {
     assert!(content.ends_with("header.payload.signature\n"));
 }
 
-/// The object of the receipt of `request_id()` with the owner line `owner`, as another version
-/// wrote it.
-fn written_by_another_version(store: &Memory, owner: &str) {
+/// The object of the receipt of `request_id()` with the owner line `owner`.
+fn written_with_owner(store: &Memory, owner: &str) {
     let key = ObjectKey::new(&format!("receipts/{}", request_id())).unwrap();
     let content = format!("{owner}\nheader.payload.signature\n");
     store.0.lock().unwrap().insert(key, content.into_bytes());
@@ -141,23 +139,33 @@ fn owner_line(store: &Memory) -> String {
     content.lines().next().unwrap().to_owned()
 }
 
+/// The digest of `owner` without its prefix `k1:`: 64 hexadecimal characters.
+fn without_prefix(owner: &ReceiptOwner) -> String {
+    let digest = key().digest(&owner.issuer_id, &owner.subject);
+    digest.strip_prefix("k1:").unwrap().to_owned()
+}
+
+// Covers: architecture/storage.md#21
 #[test]
-fn ops_2_14b_row_21_an_unkeyed_receipt_of_0_5_0_is_delivered_and_not_rewritten() {
+fn ops_2_14b_row_21_an_owner_line_without_its_prefix_matches_nobody_and_is_not_changed() {
     let store = Memory::default();
     let analyst = owner("company", "analyst-1");
-    let digest = unkeyed(&analyst.issuer_id, &analyst.subject);
-    written_by_another_version(&store, &digest);
-    let receipts = DurableReceipts::new(&store, key());
-    let found = block_on(receipts.find(request_id(), &analyst)).unwrap();
-    assert_eq!(found, Some(receipt()));
-    assert_eq!(owner_line(&store), digest);
+    let line = without_prefix(&analyst);
+    let sha_256 = "0f".repeat(32);
+    for line in [line, sha_256] {
+        assert_eq!(line.len(), 64);
+        written_with_owner(&store, &line);
+        let receipts = DurableReceipts::new(&store, key());
+        assert_eq!(block_on(receipts.find(request_id(), &analyst)), Ok(None));
+        assert_eq!(owner_line(&store), line);
+    }
 }
 
 #[test]
-fn ops_2_14_ops_2_14b_row_22_a_keyed_receipt_is_delivered_to_its_owner_only() {
+fn ops_2_14_ops_2_14b_row_22_a_receipt_is_delivered_to_its_owner_only() {
     let store = Memory::default();
     let analyst = owner("company", "analyst-1");
-    written_by_another_version(&store, &key().keyed(&analyst.issuer_id, &analyst.subject));
+    written_with_owner(&store, &key().digest(&analyst.issuer_id, &analyst.subject));
     let receipts = DurableReceipts::new(&store, key());
     assert_eq!(
         block_on(receipts.find(request_id(), &analyst)),
@@ -168,51 +176,23 @@ fn ops_2_14_ops_2_14b_row_22_a_keyed_receipt_is_delivered_to_its_owner_only() {
 }
 
 #[test]
-fn ops_2_14b_a_stored_value_in_neither_form_matches_no_owner() {
+fn ops_2_14b_a_stored_value_of_another_form_matches_no_owner() {
     let store = Memory::default();
-    written_by_another_version(&store, "k2:not-a-digest");
+    written_with_owner(&store, "k2:not-a-digest");
     let receipts = DurableReceipts::new(&store, key());
     let analyst = owner("company", "analyst-1");
     assert_eq!(block_on(receipts.find(request_id(), &analyst)), Ok(None));
 }
 
 #[test]
-fn ops_2_14c_a_receipt_written_by_0_7_0_has_a_keyed_owner_line() {
+fn ops_2_14c_row_25_a_receipt_is_kept_with_the_digest_of_its_owner() {
     let store = Memory::default();
     let receipts = DurableReceipts::new(&store, key());
     let analyst = owner("company", "analyst-1");
     block_on(receipts.keep(request_id(), &analyst, &receipt())).unwrap();
     let line = owner_line(&store);
-    assert_eq!(line, key().keyed(&analyst.issuer_id, &analyst.subject));
-    assert_eq!(
-        block_on(receipts.find(request_id(), &analyst)),
-        Ok(Some(receipt()))
-    );
-}
-
-#[test]
-fn ops_2_14c_row_25_an_unkeyed_receipt_of_0_6_0_is_still_delivered_to_its_owner_only() {
-    let store = Memory::default();
-    let analyst = owner("company", "analyst-1");
-    written_by_another_version(&store, &unkeyed(&analyst.issuer_id, &analyst.subject));
-    assert_eq!(owner_line(&store).len(), 64);
-    let receipts = DurableReceipts::new(&store, key());
-    assert_eq!(
-        block_on(receipts.find(request_id(), &analyst)),
-        Ok(Some(receipt()))
-    );
-    let other = owner("company", "analyst-2");
-    assert_eq!(block_on(receipts.find(request_id(), &other)), Ok(None));
-}
-
-#[test]
-fn ops_2_14b_ops_2_14c_row_26_a_keyed_owner_line_is_read_by_0_6_0() {
-    let store = Memory::default();
-    let analyst = owner("company", "analyst-1");
-    let keyed = key().keyed(&analyst.issuer_id, &analyst.subject);
-    assert!(keyed.starts_with("k1:"));
-    written_by_another_version(&store, &keyed);
-    let receipts = DurableReceipts::new(&store, key());
+    assert_eq!(line, key().digest(&analyst.issuer_id, &analyst.subject));
+    assert_eq!(line.strip_prefix("k1:").map(str::len), Some(64));
     assert_eq!(
         block_on(receipts.find(request_id(), &analyst)),
         Ok(Some(receipt()))
@@ -263,26 +243,16 @@ fn rcp_6_4a_an_auditor_finds_a_receipt_whoever_made_it() {
 }
 
 #[test]
-fn adm_10_9_ops_2_14b_a_kept_receipt_has_its_form_with_either_owner_digest() {
+fn adm_10_9_ops_2_14c_row_26_a_kept_receipt_has_its_form_only_with_an_owner_digest() {
     let analyst = owner("company", "analyst-1");
     let receipt_key = ObjectKey::new(&format!("receipts/{}", request_id())).unwrap();
-    for digest in [
-        unkeyed(&analyst.issuer_id, &analyst.subject),
-        key().keyed(&analyst.issuer_id, &analyst.subject),
-    ] {
-        let content = format!("{digest}\nheader.payload.signature\n");
-        assert_eq!(
-            kept_receipt_form(&receipt_key, content.as_bytes()),
-            ObjectForm::Valid,
-            "{digest}"
-        );
-    }
-    for digest in ["k2:00", "k1:", "K1:00"] {
-        let content = format!("{digest}\nheader.payload.signature\n");
-        assert_eq!(
-            kept_receipt_form(&receipt_key, content.as_bytes()),
-            ObjectForm::Invalid,
-            "{digest}"
-        );
+    let form = |owner: &str| {
+        let content = format!("{owner}\nheader.payload.signature\n");
+        kept_receipt_form(&receipt_key, content.as_bytes())
+    };
+    let digest = key().digest(&analyst.issuer_id, &analyst.subject);
+    assert_eq!(form(&digest), ObjectForm::Valid);
+    for other in [&without_prefix(&analyst), "k2:00", "k1:", "K1:00"] {
+        assert_eq!(form(other), ObjectForm::Invalid, "{other}");
     }
 }
