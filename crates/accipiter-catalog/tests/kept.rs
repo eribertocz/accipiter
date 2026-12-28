@@ -13,14 +13,13 @@ use std::time::Duration;
 use accipiter_catalog::{KeptCatalogs, MAX_KEPT_CATALOGS};
 use accipiter_ports::{
     CatalogDocuments, CatalogKey, CatalogOutcome, Catalogs, DescribeAnswer, DescribeFailure,
-    Identity, ModelRegistryError, ModelVersion, PortFuture,
+    Identity, ModelPrivacy, ModelRegistryError, ModelVersion, PersonalMarks, PortFuture,
+    StoreError,
 };
-use common::{dataset, description, field, identity, version, whole};
+use common::{
+    Columns, dataset, description, documents, field, identity, metric, no_catalogs, version, whole,
+};
 use serde_json::json;
-
-fn documents(schema: &str) -> CatalogDocuments {
-    CatalogDocuments::new(schema.as_bytes().to_vec(), b"{}".to_vec())
-}
 
 struct Kept {
     catalogs: KeptCatalogs,
@@ -31,8 +30,8 @@ struct Kept {
 impl Kept {
     fn new() -> Self {
         Self {
-            catalogs: KeptCatalogs::new(),
-            documents: documents("{}"),
+            catalogs: no_catalogs(),
+            documents: documents("{}", &[]),
             version: version(),
         }
     }
@@ -52,7 +51,11 @@ impl Kept {
         description.security_fingerprint = format!("sha256:{name}");
         assert!(
             self.catalogs
-                .keep(&self.key(identity), &description)
+                .keep(
+                    &self.key(identity),
+                    &description,
+                    &Columns::of(&self.documents)
+                )
                 .is_some()
         );
     }
@@ -101,10 +104,10 @@ fn cch_8_2_users_of_the_same_permissions_share_one_catalog() {
     assert!(Arc::ptr_eq(&of_ana, &held(&kept, &luis)));
     assert!(!Arc::ptr_eq(&of_ana, &held(&kept, &eva)));
     // Never the catalog of another loaded model, even if Menura gives it the same version.
-    kept.documents = documents("{ }");
+    kept.documents = documents("{ }", &[]);
     kept.keep(&luis, "ZONES.NAME");
     assert!(!Arc::ptr_eq(&of_ana, &held(&kept, &luis)));
-    kept.documents = documents("{}");
+    kept.documents = documents("{}", &[]);
     kept.version = ModelVersion::new(&"b2".repeat(32)).unwrap();
     kept.keep(&luis, "ZONES.NAME");
     assert!(!Arc::ptr_eq(&of_ana, &held(&kept, &luis)));
@@ -115,9 +118,10 @@ fn dis_2_5_a_catalog_is_of_one_model_loaded_with_one_schema() {
     let mut kept = Kept::new();
     let user = identity("ana", &[], json!({}));
     kept.keep(&user, "ZONES.NAME");
-    kept.documents = documents("{ }");
+    kept.documents = documents("{ }", &[]);
     assert_eq!(kept.field(&user), None);
-    kept.documents = CatalogDocuments::new(b"{}".to_vec(), b"another state".to_vec());
+    kept.documents = CatalogDocuments::new(b"{}".to_vec(), b"another state".to_vec())
+        .with_personal_columns(accipiter_ports::PersonalColumns::new());
     assert!(kept.field(&user).is_some());
     kept.version = ModelVersion::new(&"b2".repeat(32)).unwrap();
     assert_eq!(kept.field(&user), None);
@@ -211,4 +215,79 @@ fn dis_2_5_a_model_that_was_not_described_is_asked_for_again() {
     assert!(ask(Ok(DescribeAnswer::Unreadable)).unwrap().is_none());
     assert!(ask(Ok(zones())).unwrap().is_some());
     assert!(ask(Ok(DescribeAnswer::Unreadable)).unwrap().is_some());
+}
+
+/// Which of its elements the catalog of `documents` marks, and its version: the catalog of the
+/// field `ZONES.NAME` and the metric `ENERGY`, described again only when it is not kept.
+fn marked(kept: &Kept, documents: &CatalogDocuments) -> ([Option<bool>; 2], String) {
+    let user = identity("ana", &["reader"], json!({}));
+    let key = CatalogKey {
+        catalog: documents,
+        ..kept.key(&user)
+    };
+    let zones = dataset("ZONES", &[field("ZONES.NAME")]);
+    let described = description(&[zones], &[metric("ENERGY", &[])], &[]);
+    let describe = Box::pin(async { Ok(DescribeAnswer::Described(described)) });
+    let catalog = block_on(kept.catalogs.catalog(key, describe)).unwrap();
+    let page = whole(&*catalog.unwrap(), "");
+    let field = page.datasets[0].fields.as_ref().unwrap()[0].personal;
+    let version = page.catalog_version.as_str().to_owned();
+    ([field, page.metrics[0].personal], version)
+}
+
+#[test]
+fn dis_2_5_labels_that_change_alone_change_the_marks_and_the_version_of_a_kept_catalog() {
+    let kept = Kept::new();
+    let publications = [
+        (documents("{}", &[]), [false, false]),
+        (documents("{}", &[("ZONES", "NAME")]), [true, false]),
+        (documents("{}", &[("METRICS", "ENERGY")]), [false, true]),
+        (
+            CatalogDocuments::new(b"{}".to_vec(), b"{}".to_vec()),
+            [true, true],
+        ),
+    ];
+    let mut versions = Vec::new();
+    for (documents, expected) in &publications {
+        let (marks, version) = marked(&kept, documents);
+        assert_eq!(marks, expected.map(Some));
+        assert!(!versions.contains(&version));
+        versions.push(version);
+    }
+    // Each is kept: the labels that come back find their own catalog, on any replica.
+    for ((documents, _), version) in publications.iter().zip(&versions) {
+        assert_eq!(marked(&kept, documents).1, *version);
+        assert_eq!(marked(&Kept::new(), documents).1, *version);
+    }
+    assert_eq!(format!("{:?}", kept.catalogs), "KeptCatalogs { held: 4 }");
+    // A label of a table that no element reads gives the same version.
+    let other = documents("{}", &[("OTHER", "NAME")]);
+    assert_eq!(marked(&kept, &other).1, versions[0]);
+}
+
+/// A registry that cannot be read again.
+struct Unavailable;
+
+impl ModelPrivacy for Unavailable {
+    fn marks<'a>(
+        &'a self,
+        _version: &'a ModelVersion,
+        _catalog: &'a CatalogDocuments,
+    ) -> PortFuture<'a, Result<Arc<dyn PersonalMarks>, ModelRegistryError>> {
+        Box::pin(async { Err(ModelRegistryError::Storage(StoreError::Unavailable)) })
+    }
+}
+
+#[test]
+fn dis_1_5a_a_catalog_whose_marks_cannot_be_read_is_an_error_and_is_not_kept() {
+    let kept = Kept {
+        catalogs: KeptCatalogs::new(Arc::new(Unavailable)),
+        ..Kept::new()
+    };
+    let user = identity("ana", &["reader"], json!({}));
+    let describe = Box::pin(async { Ok(zones()) });
+    let outcome = block_on(kept.catalogs.catalog(kept.key(&user), describe));
+    let failure = DescribeFailure::Registry(ModelRegistryError::Storage(StoreError::Unavailable));
+    assert_eq!(outcome.err(), Some(failure));
+    assert!(kept.catalogs.kept(&kept.key(&user)).is_none());
 }

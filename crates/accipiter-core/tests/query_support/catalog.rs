@@ -97,6 +97,7 @@ fn energy() -> Metric {
             business: None,
         },
         logical_type: None,
+        personal: None,
         kind: None,
         reachable_datasets: None,
         additional: Map::new(),

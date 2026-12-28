@@ -1,5 +1,6 @@
 //! The table of personal-data marks: which fields and metrics of the model read personal data,
-//! so that the audit log masks the values of the filters over them (AUD-4.1, AUD-4.5 to AUD-4.9).
+//! so that the audit log masks the values of the filters over them (AUD-4.1, AUD-4.5 to AUD-4.9)
+//! and the catalog marks them (DIS-1.5a).
 //!
 //! The model and Menura's catalog have no personal-data mark: the labels belong to Mergus, per
 //! column, in the member `pii` of each manifest table (MG-REQ-1037). A field or a metric is
@@ -14,7 +15,7 @@ mod table;
 
 use std::collections::BTreeMap;
 
-use accipiter_ports::{CatalogDocuments, PersonalColumns};
+use accipiter_ports::{CatalogDocuments, PersonalColumns, PersonalMarks};
 use menura_core::{LoadOptions, load};
 
 use crate::inputs::{Element, ModelInputs};
@@ -81,6 +82,16 @@ impl PersonalDataMarks {
     #[must_use]
     pub fn is_personal_metric(&self, reference: &str) -> bool {
         self.metrics.get(reference).copied().unwrap_or(true)
+    }
+}
+
+impl PersonalMarks for PersonalDataMarks {
+    fn is_personal_field(&self, reference: &str) -> bool {
+        self.is_personal_field(reference)
+    }
+
+    fn is_personal_metric(&self, reference: &str) -> bool {
+        self.is_personal_metric(reference)
     }
 }
 

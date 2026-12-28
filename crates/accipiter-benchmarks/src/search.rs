@@ -7,7 +7,8 @@ use std::time::Duration;
 use accipiter_catalog::KeptCatalogs;
 use accipiter_contracts::discover::SearchBody;
 use accipiter_ports::{
-    CatalogKey, Catalogs, Clock, CompilerDocument, ModelDescription, UserCatalog,
+    CatalogDocuments, CatalogKey, Catalogs, Clock, CompilerDocument, ModelDescription,
+    ModelPrivacy, ModelRegistryError, ModelVersion, PersonalMarks, PortFuture, UserCatalog,
 };
 use serde_json::{Value, json};
 
@@ -27,6 +28,29 @@ const DESCRIPTION_WORDS: usize = 14;
 /// The last word of every description: its accent makes the whole text be normalized (DIS-4.2a).
 const ACCENTED: &str = "período";
 
+/// Marks no element as personal: a search does not read the marks.
+struct NonePersonal;
+
+impl PersonalMarks for NonePersonal {
+    fn is_personal_field(&self, _reference: &str) -> bool {
+        false
+    }
+
+    fn is_personal_metric(&self, _reference: &str) -> bool {
+        false
+    }
+}
+
+impl ModelPrivacy for NonePersonal {
+    fn marks<'a>(
+        &'a self,
+        _version: &'a ModelVersion,
+        _catalog: &'a CatalogDocuments,
+    ) -> PortFuture<'a, Result<Arc<dyn PersonalMarks>, ModelRegistryError>> {
+        Box::pin(async { Ok(Arc::new(Self) as _) })
+    }
+}
+
 /// The catalog searched, as a user who sees the whole model has it.
 pub struct Searched {
     catalogs: KeptCatalogs,
@@ -43,8 +67,8 @@ impl Searched {
             catalog: workload.publication.catalog(),
             identity: &workload.identity,
         };
-        let catalogs = KeptCatalogs::new();
-        let catalog = catalogs.keep(&key, &description(shape))?;
+        let catalogs = KeptCatalogs::new(Arc::new(NonePersonal));
+        let catalog = catalogs.keep(&key, &description(shape), &NonePersonal)?;
         Some(Self { catalogs, catalog })
     }
 

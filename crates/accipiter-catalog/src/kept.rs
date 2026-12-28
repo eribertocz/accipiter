@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use accipiter_contracts::discover::{CatalogChange, DiscoverRejection, SearchBody};
 use accipiter_ports::{
     CatalogKey, CatalogOutcome, CatalogSearch, Catalogs, DescribeAnswer, DescribeFailure,
-    ModelDescription, ModelVersion, PortFuture, UserCatalog,
+    ModelDescription, ModelPrivacy, ModelVersion, PersonalColumns, PersonalMarks, PortFuture,
+    UserCatalog,
 };
 use serde_json::json;
 use tokio::sync::OnceCell;
@@ -26,13 +27,14 @@ pub const MAX_KEPT_CATALOGS: usize = 64;
 /// Each is kept as the model description writes it, in every language at once: the language
 /// changes only how it is presented. Users of the same permissions share one: what a catalog
 /// takes grows with the different catalogs and not with the users (CCH-8.2).
-#[derive(Default)]
 pub struct KeptCatalogs {
     /// The most recently used first.
     held: Mutex<Vec<Entry>>,
     /// The catalogs being made, by their keys: each stays while a request holds it.
     making: Mutex<Vec<(Digest, Weak<Making>)>>,
     search: Arc<SearchSettings>,
+    /// Which elements hold personal data (DIS-1.5a).
+    privacy: Arc<dyn ModelPrivacy>,
 }
 
 /// What the making of a catalog gave; `None` as in [`CatalogOutcome`].
@@ -51,25 +53,28 @@ struct Entry {
 
 impl Entry {
     /// Whether `other` holds the same catalog: of the same loaded model, and of the same version,
-    /// which counts what the permissions of its user give (DIS-2.2a).
+    /// which counts what the permissions of its user give and its marks (DIS-2.2a).
     fn is_same_catalog(&self, other: &Self) -> bool {
         self.model == other.model && self.catalog.version() == other.catalog.version()
     }
 }
 
 impl KeptCatalogs {
-    /// No catalog kept, whose searches have no usage and the default limits.
+    /// No catalog kept, whose elements are marked as `privacy` says and whose searches have no
+    /// usage and the default limits.
     #[must_use]
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new(privacy: Arc<dyn ModelPrivacy>) -> Self {
+        Self::searched(SearchSettings::default(), privacy)
     }
 
-    /// No catalog kept, whose searches are as `search` says.
+    /// As [`Self::new`], whose searches are as `search` says.
     #[must_use]
-    pub fn searched(search: SearchSettings) -> Self {
+    pub fn searched(search: SearchSettings, privacy: Arc<dyn ModelPrivacy>) -> Self {
         Self {
+            held: Mutex::default(),
+            making: Mutex::default(),
             search: Arc::new(search),
-            ..Self::default()
+            privacy,
         }
     }
 
@@ -112,14 +117,15 @@ impl KeptCatalogs {
         Some(catalog)
     }
 
-    /// The catalog that `description`, given for `key`, says; it is kept from now on. `None`
-    /// when the description does not have its form.
+    /// The catalog that `description`, given for `key`, says, marked as `marks` says; it is kept
+    /// from now on. `None` when the description does not have its form.
     pub fn keep(
         &self,
         key: &CatalogKey<'_>,
         description: &ModelDescription,
+        marks: &dyn PersonalMarks,
     ) -> Option<Arc<dyn UserCatalog>> {
-        let catalog = self.make(key.version, &Digests::of(key)?, description)?;
+        let catalog = self.make(key.version, &Digests::of(key)?, description, marks)?;
         Some(catalog)
     }
 
@@ -138,8 +144,10 @@ impl KeptCatalogs {
         version: &ModelVersion,
         digests: &Digests,
         description: &ModelDescription,
+        marks: &dyn PersonalMarks,
     ) -> Option<Arc<MadeCatalog>> {
-        let catalog = Arc::new(MadeCatalog::new(version, description, &self.search)?);
+        let catalog = MadeCatalog::new(version, description, marks, &self.search)?;
+        let catalog = Arc::new(catalog);
         Some(self.put(Entry {
             key: digests.key,
             model: digests.model,
@@ -162,20 +170,22 @@ impl KeptCatalogs {
         making
     }
 
-    /// The catalog of what `describe` gives, unless it was made meanwhile.
+    /// The catalog for `key` of what `describe` gives, unless it was made meanwhile.
     async fn described(
         &self,
-        version: &ModelVersion,
+        key: &CatalogKey<'_>,
         digests: &Digests,
         describe: PortFuture<'_, Result<DescribeAnswer, DescribeFailure>>,
     ) -> Made {
         if let Some(kept) = self.held(digests) {
             return Ok(Some(kept));
         }
-        Ok(match describe.await? {
-            DescribeAnswer::Described(description) => self.make(version, digests, &description),
-            DescribeAnswer::Unreadable => None,
-        })
+        let DescribeAnswer::Described(description) = describe.await? else {
+            return Ok(None);
+        };
+        let marks = self.privacy.marks(key.version, key.catalog).await;
+        let marks = marks.map_err(DescribeFailure::Registry)?;
+        Ok(self.make(key.version, digests, &description, &*marks))
     }
 }
 
@@ -193,7 +203,7 @@ impl Catalogs for KeptCatalogs {
                 return Ok(Some(kept as _));
             }
             let making = self.making(digests.key);
-            let made = making.get_or_init(|| self.described(key.version, &digests, describe));
+            let made = making.get_or_init(|| self.described(&key, &digests, describe));
             let made = made.await.clone()?;
             Ok(made.map(|made| made as _))
         })
@@ -218,7 +228,8 @@ impl Catalogs for KeptCatalogs {
 struct Digests {
     /// Of the loaded model: its version and the schema it is loaded with.
     model: Digest,
-    /// Of the loaded model, and of every role and attribute.
+    /// Of the loaded model, of every role and attribute, and of the personal columns, on which
+    /// the marks depend.
     key: Digest,
 }
 
@@ -230,7 +241,8 @@ impl Digests {
         let key = digest::of_json(&json!([
             digest::hexadecimal(&model),
             key.identity.roles,
-            key.identity.attributes
+            key.identity.attributes,
+            key.catalog.personal_columns().map(PersonalColumns::tables)
         ]))?;
         Some(Self { model, key })
     }

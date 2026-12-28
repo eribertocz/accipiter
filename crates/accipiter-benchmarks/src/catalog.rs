@@ -11,7 +11,7 @@ use std::time::Duration;
 use accipiter_catalog::KeptCatalogs;
 use accipiter_ports::{
     CatalogKey, CatalogPage, CatalogPageRequest, CatalogView, Clock, DescribeAnswer,
-    DescribeRequest, DescribedModel, KnownVersions, ModelDescriber, ModelDescription,
+    DescribeRequest, DescribedModel, KnownVersions, ModelDescriber, ModelDescription, ModelPrivacy,
     ModelRegistryError, ModelVersion, ModelVersions, PageLimit, PortFuture,
 };
 use accipiter_semantic::{LoadedModels, SemanticDescriber};
@@ -44,7 +44,7 @@ impl ModelVersions for NoVersions {
 /// The first page of the catalog for the identity and the model of a [`Workload`].
 pub struct FirstPage<'a> {
     workload: &'a Workload,
-    describer: SemanticDescriber,
+    describer: Arc<SemanticDescriber>,
 }
 
 impl<'a> FirstPage<'a> {
@@ -54,7 +54,7 @@ impl<'a> FirstPage<'a> {
         let loaded = Arc::new(LoadedModels::new());
         Self {
             workload,
-            describer: SemanticDescriber::new(Arc::new(NoVersions), loaded),
+            describer: Arc::new(SemanticDescriber::new(Arc::new(NoVersions), loaded)),
         }
     }
 
@@ -67,9 +67,12 @@ impl<'a> FirstPage<'a> {
             catalog: self.workload.publication.catalog(),
             identity: &self.workload.identity,
         };
-        let catalog = match catalogs.kept(&key) {
-            Some(kept) => kept,
-            None => catalogs.keep(&key, &self.description()?)?,
+        let catalog = if let Some(kept) = catalogs.kept(&key) {
+            kept
+        } else {
+            let description = self.description()?;
+            let marks = ready(self.describer.marks(key.version, key.catalog))?;
+            catalogs.keep(&key, &description, &*marks.ok()?)?
         };
         let request = CatalogPageRequest {
             view: CatalogView::Full,
@@ -81,6 +84,11 @@ impl<'a> FirstPage<'a> {
             CatalogPage::Page(page) => serde_json::to_vec(&page).ok(),
             CatalogPage::NotModified { .. } => Some(Vec::new()),
         }
+    }
+
+    /// No catalog in memory, over the models of this page.
+    fn no_catalogs(&self) -> KeptCatalogs {
+        KeptCatalogs::new(Arc::clone(&self.describer) as _)
     }
 
     /// What the identity may ask of the model; `None` when it is not described.
@@ -104,12 +112,12 @@ impl<'a> FirstPage<'a> {
             Found::Known => KnownVersions::Any,
             Found::ModelOnly | Found::InMemory => KnownVersions::These(Vec::new()),
         };
-        let shared = KeptCatalogs::new();
+        let shared = self.no_catalogs();
         // The model is loaded before any measured request.
         self.body(&shared, &known)?;
         (0..count)
             .map(|_| {
-                let own = KeptCatalogs::new();
+                let own = self.no_catalogs();
                 let catalogs = if found == Found::ModelOnly {
                     &own
                 } else {
@@ -148,11 +156,12 @@ mod tests {
             metrics: 60,
         };
         let workload = Workload::of(&shape).unwrap();
-        let (page, catalogs) = (FirstPage::of(&workload), KeptCatalogs::new());
+        let page = FirstPage::of(&workload);
+        let catalogs = page.no_catalogs();
         let nothing = KnownVersions::These(Vec::new());
         let first = page.body(&catalogs, &nothing).unwrap();
         assert_eq!(page.body(&catalogs, &nothing).unwrap(), first);
-        assert_eq!(page.body(&KeptCatalogs::new(), &nothing).unwrap(), first);
+        assert_eq!(page.body(&page.no_catalogs(), &nothing).unwrap(), first);
         assert_eq!(page.body(&catalogs, &KnownVersions::Any), Some(Vec::new()));
         let document: Value = serde_json::from_slice(&first).unwrap();
         assert_eq!(document["datasets"].as_array().unwrap().len(), 6);

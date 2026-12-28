@@ -52,6 +52,7 @@ impl Presentation<'_> {
         DatasetField {
             described: self.described(&field.described),
             logical_type: field.logical_type.clone(),
+            personal: field.personal,
             is_time: field.is_time,
             grains: field.grains.clone(),
             additional: Map::new(),
@@ -71,6 +72,7 @@ impl Presentation<'_> {
         Metric {
             described: self.described(&metric.described),
             logical_type: metric.logical_type.clone(),
+            personal: metric.personal,
             kind: metric.kind,
             reachable_datasets: metric.reachable_datasets.clone(),
             additional: Map::new(),
@@ -91,6 +93,7 @@ impl Presentation<'_> {
         Metric {
             described: self.listed(&metric.described),
             logical_type: None,
+            personal: None,
             kind: metric.kind,
             reachable_datasets: None,
             additional: Map::new(),

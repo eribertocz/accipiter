@@ -11,10 +11,68 @@ use accipiter_contracts::documents::catalog::Catalog;
 use accipiter_contracts::stage_one::RequestSizeLimit;
 use accipiter_ports::{
     CatalogDocuments, CatalogKey, CatalogPage, CatalogPageRequest, CatalogView, CompilerDocument,
-    Identity, IssuerId, KnownVersions, Lane, ModelDescription, ModelVersion, PageLimit, Subject,
-    UserCatalog, UserType, UtcTimestamp,
+    Identity, IssuerId, KnownVersions, Lane, ModelDescription, ModelPrivacy, ModelRegistryError,
+    ModelVersion, PageLimit, PersonalColumns, PersonalMarks, PortFuture, Subject, UserCatalog,
+    UserType, UtcTimestamp,
 };
 use serde_json::{Map, Value, json};
+
+/// The marks of a test, from the personal columns it gives: the field `ZONES.NAME` is personal if
+/// the table `ZONES` lists `NAME`, and a metric if the table `METRICS` lists it. Without columns
+/// everything is personal, as nothing can be determined.
+pub struct Columns(Option<PersonalColumns>);
+
+impl Columns {
+    pub fn of(documents: &CatalogDocuments) -> Self {
+        Self(documents.personal_columns().cloned())
+    }
+
+    fn list(&self, table: &str, column: &str) -> bool {
+        let Some(columns) = &self.0 else {
+            return true;
+        };
+        let listed = columns.of_table(table);
+        listed.is_some_and(|listed| listed.contains(column))
+    }
+}
+
+impl PersonalMarks for Columns {
+    fn is_personal_field(&self, reference: &str) -> bool {
+        let (table, column) = reference.split_once('.').unwrap();
+        self.list(table, column)
+    }
+
+    fn is_personal_metric(&self, reference: &str) -> bool {
+        self.list("METRICS", reference)
+    }
+}
+
+/// Gives the [`Columns`] of the documents of each request.
+pub struct ByColumns;
+
+impl ModelPrivacy for ByColumns {
+    fn marks<'a>(
+        &'a self,
+        _version: &'a ModelVersion,
+        catalog: &'a CatalogDocuments,
+    ) -> PortFuture<'a, Result<Arc<dyn PersonalMarks>, ModelRegistryError>> {
+        Box::pin(async { Ok(Arc::new(Columns::of(catalog)) as _) })
+    }
+}
+
+/// No catalog kept, with the marks of [`ByColumns`].
+pub fn no_catalogs() -> KeptCatalogs {
+    KeptCatalogs::new(Arc::new(ByColumns))
+}
+
+/// Catalog documents with the personal columns `tables`, each a table and one of its columns.
+pub fn documents(schema: &str, tables: &[(&str, &str)]) -> CatalogDocuments {
+    let mut columns = PersonalColumns::new();
+    for (table, column) in tables {
+        columns.add_table(table, [(*column).to_owned()]);
+    }
+    CatalogDocuments::new(schema.as_bytes().to_vec(), b"{}".to_vec()).with_personal_columns(columns)
+}
 
 /// The version of the models of these tests.
 pub fn version() -> ModelVersion {
@@ -122,7 +180,12 @@ pub fn made(description: &ModelDescription) -> Arc<dyn UserCatalog> {
 }
 
 pub fn try_made(description: &ModelDescription) -> Option<Arc<dyn UserCatalog>> {
-    kept_in(&KeptCatalogs::new(), description)
+    kept_in(&no_catalogs(), description)
+}
+
+/// The catalog of `description` whose personal columns are `tables`, as [`documents`] has them.
+pub fn made_with(description: &ModelDescription, tables: &[(&str, &str)]) -> Arc<dyn UserCatalog> {
+    kept_with(&no_catalogs(), description, &documents("{}", tables)).unwrap()
 }
 
 /// The catalog that `catalogs` makes of `description` and keeps.
@@ -130,14 +193,21 @@ pub fn kept_in(
     catalogs: &KeptCatalogs,
     description: &ModelDescription,
 ) -> Option<Arc<dyn UserCatalog>> {
-    let documents = CatalogDocuments::new(b"{}".to_vec(), b"{}".to_vec());
+    kept_with(catalogs, description, &documents("{}", &[]))
+}
+
+fn kept_with(
+    catalogs: &KeptCatalogs,
+    description: &ModelDescription,
+    documents: &CatalogDocuments,
+) -> Option<Arc<dyn UserCatalog>> {
     let identity = identity("ana", &[], json!({}));
     let key = CatalogKey {
         version: &version(),
-        catalog: &documents,
+        catalog: documents,
         identity: &identity,
     };
-    catalogs.keep(&key, description)
+    catalogs.keep(&key, description, &Columns::of(documents))
 }
 
 pub fn request(view: CatalogView, limit: u64, cursor: Option<String>) -> CatalogPageRequest {

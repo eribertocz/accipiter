@@ -464,7 +464,7 @@ async fn ses_4_1_a_publication_is_looked_up_by_manifest_id_and_by_instant() {
     assert_eq!(found.entry().adopted_at(), kept(10));
     assert_eq!(found.publication().manifest_id(), &first.manifest_id);
     assert_eq!(found.publication().adopted_at(), kept(10));
-    assert_eq!(found.publication().catalog(), &first.catalog);
+    assert_eq!(found.publication(), &first.adopted(kept(10)));
     assert_eq!(found.readable_until(), first.readable_until);
     let unknown = ManifestId::new("0123456789abcdef0123456789abcdef").unwrap();
     assert_eq!(restarted.by_manifest_id(&unknown).await, Ok(None));

@@ -11,7 +11,7 @@ use accipiter_contracts::documents::catalog::{Dataset, DatasetField, Described, 
 use accipiter_contracts::{CatalogVersion, NonEmptyText};
 use accipiter_ports::{
     CatalogPage, CatalogPageRequest, CatalogRefusal, CatalogSearch, FieldValueList,
-    ModelDescription, ModelVersion, UserCatalog,
+    ModelDescription, ModelVersion, PersonalMarks, UserCatalog,
 };
 
 use crate::combinable::PathTable;
@@ -50,19 +50,24 @@ pub(crate) struct Spoken {
 }
 
 impl MadeCatalog {
-    /// The catalog that `description` of `model` says; `None` when it does not have its form.
+    /// The catalog that `description` of `model` says, marked as `marks` says; `None` when it does
+    /// not have its form.
     pub(crate) fn new(
         model: &ModelVersion,
         description: &ModelDescription,
+        marks: &dyn PersonalMarks,
         search: &Arc<SearchSettings>,
     ) -> Option<Self> {
-        let read = Description::read(description.document.bytes())?;
+        let mut read = Description::read(description.document.bytes())?;
+        read.mark(marks);
+        let personal = read.personal();
         let spoken = |language: &str| {
             let version = catalog_version(
                 &description.model_hash,
                 &description.security_fingerprint,
                 language,
                 &read.compiler_version,
+                &personal,
             )?;
             let language = NonEmptyText::try_from(language.to_owned()).ok()?;
             Some(Spoken { language, version })

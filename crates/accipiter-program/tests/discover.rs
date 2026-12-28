@@ -466,3 +466,28 @@ fn dis_4_1_dis_5_1_dis_6_1_dis_7_1_dis_8_1a_dis_9_4_64_simultaneous_requests_ans
         }
     });
 }
+
+#[test]
+fn dis_1_5a_the_catalog_of_a_replica_marks_every_field_and_metric() {
+    let Some(replica) = replica("discover-marks") else {
+        return;
+    };
+    let token = replica.token("reader-1", &["accipiter:discover"], "NORTH");
+    let answer = replica.send(&Call::new("GET", "/v1/catalog", Some(&token)));
+    assert_eq!(answer.status, 200, "{}", answer.text());
+    let document = answer.json();
+    assert_eq!(document["contract_version"], "1.1.0");
+    let metrics = document["metrics"].as_array().unwrap();
+    assert!(metrics.iter().all(|metric| metric["personal"].is_boolean()));
+    let datasets = document["datasets"].as_array().unwrap();
+    let marks = |name: &str| -> Vec<bool> {
+        let dataset = datasets.iter().find(|entry| entry["reference"] == name);
+        let fields = dataset.unwrap()["fields"].as_array().unwrap().iter();
+        fields
+            .map(|field| field["personal"].as_bool().unwrap())
+            .collect()
+    };
+    assert!(marks("READINGS").iter().all(|personal| !personal));
+    // The manifest does not have its table, so its columns cannot be determined (AUD-4.9).
+    assert!(marks("ORPHANS").iter().all(|personal| *personal));
+}

@@ -4,14 +4,13 @@
 
 mod common;
 
-use accipiter_catalog::KeptCatalogs;
 use accipiter_ports::{Catalogs, ModelDescription};
-use common::{ai_context, dataset, description, field, metric, with};
+use common::{ai_context, dataset, description, field, metric, no_catalogs, with};
 use serde_json::{Value, json};
 
 /// The news from `previous` to `current`, each as `kind change reference < previous_reference`.
 fn news(previous: &ModelDescription, current: &ModelDescription) -> Vec<String> {
-    let changes = KeptCatalogs::new().changes(previous, current).unwrap();
+    let changes = no_catalogs().changes(previous, current).unwrap();
     let text = |change: &Value, name: &str| change[name].as_str().map(str::to_owned);
     changes
         .iter()
@@ -167,7 +166,7 @@ fn dis_8_3_a_description_of_another_form_has_no_news() {
     let good = metrics(&[]);
     let mut bad = good.clone();
     bad.document = accipiter_ports::CompilerDocument::new(b"{}".to_vec());
-    let catalogs = KeptCatalogs::new();
+    let catalogs = no_catalogs();
     assert_eq!(catalogs.changes(&good, &bad), None);
     assert_eq!(catalogs.changes(&bad, &good), None);
     assert_eq!(catalogs.changes(&good, &good), Some(Vec::new()));

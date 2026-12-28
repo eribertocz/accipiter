@@ -19,11 +19,15 @@ use accipiter_core::DiscoverComponents;
 use accipiter_ports::{
     ActiveModel, AdoptedPublication, CatalogKey, CatalogPage, CatalogPageRequest, CatalogRefusal,
     CatalogView, Catalogs, DeclaredFields, DescribeAnswer, DescribeRequest, DescribedModel,
-    DiscoverSettings, Identity, IssuerId, KnownVersions, Lane, ManifestId, ModelDescription,
-    ModelRegistryError, ModelVersion, ModelVersions, PageLimit, PortFuture, SearchedField,
-    SearchedFields, Subject, UserCatalog, UserType, UtcTimestamp, ValueSearchScope,
+    DiscoverSettings, FieldPrivacy, Identity, IssuerId, KnownVersions, Lane, ManifestId,
+    ModelDescription, ModelRegistryError, ModelVersion, ModelVersions, PageLimit, PersonalColumns,
+    PortFuture, SearchedField, SearchedFields, Subject, UserCatalog, UserType, UtcTimestamp,
+    ValueSearchScope,
 };
-use catalog_leaks_support::{Readers, TestDataset, TestModel, dataset_name, models, own_tag};
+use accipiter_semantic::MarkTable;
+use catalog_leaks_support::{
+    Readers, TestDataset, TestModel, dataset_name, is_labelled, models, own_tag,
+};
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
@@ -117,16 +121,32 @@ fn given_to(
     digit: char,
     identity: &Identity,
 ) -> Given {
+    given_over(components, model, digit, identity, model.personal_columns())
+}
+
+/// What `identity` is given for `model` over a publication whose personal columns are `columns`.
+fn given_over(
+    components: &DiscoverComponents,
+    model: &TestModel,
+    digit: char,
+    identity: &Identity,
+    columns: PersonalColumns,
+) -> Given {
     let version = ModelVersion::new(&digit.to_string().repeat(64)).unwrap();
     let read = ActiveModel::new(
         version.clone(),
         UtcTimestamp::from_unix_nanoseconds(0),
         model.document(),
     );
-    let catalog_documents = model.catalog();
+    let publication = AdoptedPublication::new(
+        ManifestId::new(&digit.to_string().repeat(32)).unwrap(),
+        UtcTimestamp::from_unix_nanoseconds(0),
+        model.catalog(),
+    )
+    .with_personal_columns(columns);
     let answer = components.describer.describe(DescribeRequest {
         model: DescribedModel::Read(&read),
-        catalog: &catalog_documents,
+        catalog: publication.catalog(),
         identity,
     });
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -137,7 +157,7 @@ fn given_to(
     };
     let key = CatalogKey {
         version: &version,
-        catalog: &catalog_documents,
+        catalog: publication.catalog(),
         identity,
     };
     let answer = DescribeAnswer::Described(description.clone());
@@ -147,12 +167,7 @@ fn given_to(
     let catalog = runtime.block_on(catalog).unwrap().unwrap();
     Given {
         description,
-        publication: AdoptedPublication::new(
-            ManifestId::new(&digit.to_string().repeat(32)).unwrap(),
-            UtcTimestamp::from_unix_nanoseconds(0),
-            catalog_documents,
-        )
-        .with_personal_columns(model.personal_columns()),
+        publication,
         model: read,
         catalogs: Arc::clone(&components.catalogs),
         catalog,
@@ -321,6 +336,37 @@ fn dis_2_2_two_users_with_the_same_permissions_have_the_same_catalog() {
     );
 }
 
+#[test]
+fn dis_2_5_a_publication_that_changes_only_the_labels_changes_the_marks_at_the_next_request() {
+    let (_, components) =
+        unwatched_support::over_models(Arc::new(NoVersions), DiscoverSettings::default());
+    let model = two_metrics(Readers::Everyone);
+    // `METRIC000Z` counts `FIELD001Z`, and `METRIC001Z` counts `FIELD000Z`.
+    let page = |labelled: &[&str]| {
+        let mut columns = PersonalColumns::new();
+        let labelled = labelled.iter().map(|column| (*column).to_owned());
+        columns.add_table("main.DATASET000Z", labelled);
+        let alice = identity("alice", "analyst");
+        let given = given_over(&components, &model, 'a', &alice, columns);
+        pages(given.catalog.as_ref(), "", 50).remove(0)
+    };
+    let marks = |page: &Value| {
+        let elements = [
+            &page["datasets"][0]["fields"][0],
+            &page["datasets"][0]["fields"][1],
+            &page["metrics"][0],
+            &page["metrics"][1],
+        ];
+        elements.map(|element| element["personal"].as_bool().unwrap())
+    };
+    let (before, after) = (page(&[]), page(&["field001z"]));
+    assert_eq!(marks(&before), [false; 4]);
+    assert_eq!(marks(&after), [false, true, true, false]);
+    assert_ne!(before["catalog_version"], after["catalog_version"]);
+    assert_eq!(page(&[]), before);
+    assert_eq!(page(&["field001z"]), after);
+}
+
 // Covers: behavior/discover/values-and-freshness.md#7
 #[test]
 fn dis_8_4_a_metric_the_user_lost_and_one_that_is_gone_are_the_same_news() {
@@ -427,6 +473,38 @@ proptest! {
     }
 
     #[test]
+    fn dis_1_5a_the_mark_of_every_element_is_the_one_that_masks_the_audit_log(
+        model in models(),
+        keeper in any::<bool>(),
+    ) {
+        let role = if keeper { "keeper" } else { "analyst" };
+        let (compiler, components) = unwatched_support::over_models(Arc::new(NoVersions), DiscoverSettings::default());
+        let given = given(&components, &model, 'a', role);
+        // The table of marks with which the compiler masks the filters of the audit log.
+        let masks = MarkTable::new().marks(&given.model, &given.publication);
+        let page = pages(given.catalog.as_ref(), "", 500).remove(0);
+        let (mut fields, mut shown) = (Vec::new(), Vec::new());
+        for dataset in page["datasets"].as_array().unwrap() {
+            for field in dataset["fields"].as_array().unwrap() {
+                let reference = field["reference"].as_str().unwrap();
+                let personal = masks.is_personal_field(reference);
+                prop_assert_eq!(&field["personal"], &json!(personal), "{}", reference);
+                prop_assert!(personal || !is_labelled(reference), "{}", reference);
+                fields.push(reference.to_owned());
+                shown.push(!personal);
+            }
+        }
+        for metric in page["metrics"].as_array().unwrap() {
+            let reference = metric["reference"].as_str().unwrap();
+            let personal = masks.is_personal_metric(reference);
+            prop_assert_eq!(&metric["personal"], &json!(personal), "{}", reference);
+        }
+        let known = compiler.known_not_personal(&given.model, &given.publication, &fields);
+        let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        prop_assert_eq!(runtime.block_on(known), shown);
+    }
+
+    #[test]
     fn dis_9_4_a_search_by_value_reads_only_what_the_user_sees_and_nothing_hidden_changes_it(
         model in models(),
         keeper in any::<bool>(),
@@ -436,8 +514,11 @@ proptest! {
         let more = model.with_hidden(role, place);
         // Every field is declared, the hidden ones among them.
         let components = searching_by_value(&more);
-        let before = given(&components, &model, 'a', role);
-        let after = given(&components, &more, 'b', role);
+        // No field is personal, so each visible one is read.
+        let alice = identity("alice", role);
+        let columns = |model: &TestModel| model.no_personal_columns();
+        let before = given_over(&components, &model, 'a', &alice, columns(&model));
+        let after = given_over(&components, &more, 'b', &alice, columns(&more));
         let catalog = pages(before.catalog.as_ref(), "", 50).remove(0).to_string();
         let covered = before.covered(&components);
         let visible = model.elements().into_iter().filter(|(kind, _, name)| {

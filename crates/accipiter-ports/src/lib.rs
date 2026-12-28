@@ -102,7 +102,7 @@ pub use discover::{
     ValuesRefusal,
 };
 pub use execution::{EngineDetail, Execution, ExecutionFailure, Executor};
-pub use field_privacy::FieldPrivacy;
+pub use field_privacy::{FieldPrivacy, ModelPrivacy, PersonalMarks};
 pub use identity::{
     AccessToken, DevelopmentIssueFailed, DevelopmentRequestInvalid, DevelopmentToken,
     DevelopmentTokenIssuer, DevelopmentTokenRequest, DroppedScope, EventSink, Identity,

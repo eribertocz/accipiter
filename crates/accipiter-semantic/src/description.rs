@@ -1,19 +1,20 @@
-//! What one identity may ask of a model: Menura's public `describe` (DIS-1.1).
+//! What one identity may ask of a model: Menura's public `describe` (DIS-1.1), and which elements
+//! of the model hold personal data (DIS-1.5a).
 
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use accipiter_ports::{
     CatalogDocuments, CompileFailure, CompilerDocument, DescribeAnswer, DescribeFailure,
-    DescribeRequest, DescribedModel, ModelDescriber, ModelDescription, ModelRegistryError,
-    ModelVersion, ModelVersions, PortFuture,
+    DescribeRequest, DescribedModel, ModelDescriber, ModelDescription, ModelPrivacy,
+    ModelRegistryError, ModelVersion, ModelVersions, PersonalMarks, PortFuture,
 };
 use menura_core::{DescribeResult, Handle, ModelDescriptionDocument, describe, description_json};
 use tokio::sync::OnceCell;
 
-use crate::LoadedModels;
 use crate::compiler::{rejected, security_context};
 use crate::inputs::LoadedModel;
 use crate::loaded::Key;
+use crate::{LoadedModels, PersonalDataMarks};
 
 /// What the registry and Menura made of one stored version: the model, loaded, or `None` for one
 /// that the registry does not hold whole or that Menura does not load.
@@ -45,21 +46,21 @@ impl SemanticDescriber {
         &self.loaded
     }
 
-    /// The model of `request`, loaded. A description reads no catalog state (Menura DSC-3.5), so
-    /// the handle has none.
-    async fn model(&self, request: &DescribeRequest<'_>) -> Read {
-        let version = match request.model {
+    /// The model `model`, loaded against `catalog`. A description reads no catalog state (Menura
+    /// DSC-3.5), so the handle has none.
+    async fn model(&self, model: DescribedModel<'_>, catalog: &CatalogDocuments) -> Read {
+        let version = match model {
             DescribedModel::Read(model) => {
-                return Ok(self.loaded.active_awaited(model, request.catalog).await);
+                return Ok(self.loaded.active_awaited(model, catalog).await);
             }
             DescribedModel::Stored(version) => version,
         };
-        let key = Key::new(version, request.catalog);
+        let key = Key::new(version, catalog);
         if let Some(known) = self.loaded.known(&key) {
             return Ok(known.ok());
         }
         let reading = self.reading(&key);
-        let read = reading.get_or_init(|| self.read(version, &key, request.catalog));
+        let read = reading.get_or_init(|| self.read(version, &key, catalog));
         read.await.clone()
     }
 
@@ -94,7 +95,7 @@ impl SemanticDescriber {
         request: DescribeRequest<'_>,
     ) -> Result<DescribeAnswer, DescribeFailure> {
         let context = security_context(request.identity).map_err(DescribeFailure::Compiler)?;
-        let model = self.model(&request).await;
+        let model = self.model(request.model, request.catalog).await;
         match model.map_err(DescribeFailure::Registry)? {
             Some(model) => described(&model.handle, &context)
                 .map(DescribeAnswer::Described)
@@ -110,6 +111,26 @@ impl ModelDescriber for SemanticDescriber {
         request: DescribeRequest<'a>,
     ) -> PortFuture<'a, Result<DescribeAnswer, DescribeFailure>> {
         Box::pin(self.answer(request))
+    }
+}
+
+/// With the calculation of the masks of the audit log ([`PersonalDataMarks`]), over the same loaded
+/// models: a model described just before is not read again.
+impl ModelPrivacy for SemanticDescriber {
+    fn marks<'a>(
+        &'a self,
+        version: &'a ModelVersion,
+        catalog: &'a CatalogDocuments,
+    ) -> PortFuture<'a, Result<Arc<dyn PersonalMarks>, ModelRegistryError>> {
+        Box::pin(async move {
+            let model = self.model(DescribedModel::Stored(version), catalog).await?;
+            let inputs = match model {
+                Some(model) => model.inputs_awaited().await,
+                None => None,
+            };
+            let marks = PersonalDataMarks::of(inputs.as_deref(), catalog.personal_columns());
+            Ok(Arc::new(marks) as _)
+        })
     }
 }
 
