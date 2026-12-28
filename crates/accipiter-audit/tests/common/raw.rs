@@ -1,5 +1,5 @@
 //! Chains written by hand: records of invented content at chosen instants, chained as AUD-6.2
-//! states, stored as groups or as single-record objects of 0.4.0 (AUD-6.5).
+//! states, stored as groups (AUD-6.5).
 
 use accipiter_contracts::canonical::canonical_json;
 use accipiter_ports::ObjectKey;
@@ -54,22 +54,22 @@ impl RawChain {
             ends.push(self.records.len());
         }
         for end in ends {
-            let group: Vec<Value> = self.records[start..end]
-                .iter()
-                .cloned()
-                .map(Value::Object)
-                .collect();
-            self.store_at(store, start as u64 + 1, &Value::Array(group));
+            self.write_group(store, start..end);
             start = end;
         }
     }
 
-    /// Stores each record of `range` (by index) as a single-record object, as 0.4.0 wrote them.
-    pub fn write_singles(&self, store: &MemoryStore, range: std::ops::Range<usize>) {
-        for index in range {
-            let record = Value::Object(self.records[index].clone());
-            self.store_at(store, index as u64 + 1, &record);
-        }
+    /// Stores the records of `range` (by index) as one group.
+    pub fn write_group(&self, store: &MemoryStore, range: std::ops::Range<usize>) {
+        let seq = range.start as u64 + 1;
+        let records = self.records[range].iter().cloned().map(Value::Object);
+        self.store_at(store, seq, &Value::Array(records.collect()));
+    }
+
+    /// Stores the record at `index` as an object that is not an array (AUD-6.5).
+    pub fn write_outside_an_array(&self, store: &MemoryStore, index: usize) {
+        let record = Value::Object(self.records[index].clone());
+        self.store_at(store, index as u64 + 1, &record);
     }
 
     fn store_at(&self, store: &MemoryStore, seq: u64, content: &Value) {

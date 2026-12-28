@@ -38,7 +38,7 @@ const OTHER: &str = "another-replica";
 
 /// The owner digest of `subject` of `issuer`.
 fn digest(issuer: &str, subject: &str) -> String {
-    OwnerDigestKey::new(&OWNER_KEY).keyed(
+    OwnerDigestKey::new(&OWNER_KEY).digest(
         &IssuerId::new(issuer.to_owned()).unwrap(),
         &Subject::new(subject.to_owned()).unwrap(),
     )

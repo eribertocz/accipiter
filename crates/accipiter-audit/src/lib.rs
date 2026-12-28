@@ -9,8 +9,7 @@
 //! records and written only if absent (AUD-6.5, AUD-1.3). A call returns only once the store
 //! confirms the group of its record (AUD-1.1), and at most `audit.confirm_timeout_ms` after the
 //! record joined it (AUD-6.6); while the store fails, every call answers `ACC_AUD_UNAVAILABLE`
-//! and the component is not ready (AUD-1.2). [`read_chain`] reads a chain back, the single-record
-//! objects of 0.3.0 and 0.4.0 as groups of one.
+//! and the component is not ready (AUD-1.2). [`read_chain`] reads a chain back.
 //!
 //! Only this component reads the audit log (AUD-1.5). [`records_after`] gives the confirmed
 //! records of a chain after a sequence number, each with the JSON that Search returns for it

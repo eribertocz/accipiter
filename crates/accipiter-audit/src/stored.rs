@@ -17,7 +17,7 @@ pub(crate) struct StoredGroup {
     pub(crate) key: ObjectKey,
     /// The sequence number its key names.
     pub(crate) first_seq: Option<u64>,
-    /// Its records, `None` when it does not read as a group or a single record (AUD-6.5).
+    /// Its records, `None` when it does not read as a group (AUD-6.5).
     pub(crate) records: Option<Vec<Map<String, Value>>>,
 }
 

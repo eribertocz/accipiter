@@ -10,9 +10,7 @@ use std::time::Duration;
 
 use accipiter_audit::{SealKey, SealKeySet, publish_seal_key, verify_places};
 use accipiter_contracts::canonical::canonical_json;
-use accipiter_ports::{
-    AuditReader, Discrepancy, DiscrepancyKind, ObjectKey, ObjectStore, Verification,
-};
+use accipiter_ports::{AuditReader, Discrepancy, DiscrepancyKind, ObjectKey, Verification};
 use common::raw::RawChain;
 use common::reading::{publish_key, reader, rewrite, test_day};
 use common::seals::{Places, Replica, pkcs8, sha256};
@@ -259,43 +257,25 @@ fn aud_8_4_test_cases_4_and_4d_without_a_running_accipiter_only_the_trusted_keys
 }
 
 #[test]
-fn aud_6_5_chain_and_seals_case_11_a_chain_of_0_4_0_continued_by_groups_is_intact() {
+fn aud_6_5_chain_and_seals_case_11_an_object_that_is_not_an_array_breaks_the_chain() {
     let places = Places::new();
     let mut chain = RawChain::new("0193a1b2-7c3d-7e4f-8a5b-6c7d8e9f0a01");
-    for second in 0..6 {
+    for second in 0..3 {
         chain.push(
             &format!("2026-11-28T10:00:{second:02}.000000Z"),
             json!({ "kind": "system", "asked": { "action": "startup" } }),
         );
     }
-    chain.push(
-        "2026-11-28T10:00:07.000000Z",
-        json!({ "kind": "system", "asked": { "action": "shutdown" } }),
-    );
-    chain.write_singles(&places.durable, 0..3);
-    let mut continued = RawChain {
-        chain_id: chain.chain_id.clone(),
-        records: chain.records.clone(),
-    };
-    continued.records.drain(..3);
-    let key = ObjectKey::new(&format!("audit/{}/{:020}.json", chain.chain_id, 4)).unwrap();
-    let group = Value::Array(continued.records.into_iter().map(Value::Object).collect());
-    places
-        .durable
-        .objects
-        .lock()
-        .unwrap()
-        .insert(key, canonical_json(&group).unwrap().into_bytes());
+    chain.write_group(&places.durable, 0..2);
+    chain.write_outside_an_array(&places.durable, 2);
+    let before = places.durable.stored();
     assert_eq!(
-        verify(&places),
-        Verification {
-            discrepancy: None,
-            open_chains: Vec::new(),
-            timestamps: accipiter_ports::TimestampReport::default(),
-        }
+        verify(&places).discrepancy,
+        Some(Discrepancy::Record {
+            kind: DiscrepancyKind::RecordHash,
+            chain_id: chain.chain_id.clone(),
+            seq: 3,
+        })
     );
-    assert_eq!(
-        block_on(places.durable_store().list(None)).unwrap().len(),
-        4
-    );
+    assert_eq!(places.durable.stored(), before, "no object is changed");
 }

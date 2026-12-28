@@ -56,12 +56,10 @@ fn city(value: &str) -> [String; 3] {
 /// Every audit record of the replica, a group read as its records.
 fn records(replica: &Replica) -> Vec<Value> {
     let documents = stored_files(&replica.root).into_iter();
-    let documents = documents.filter_map(|(_, bytes)| serde_json::from_slice::<Value>(&bytes).ok());
-    let records = documents.flat_map(|document| match document {
-        Value::Array(group) => group,
-        one => vec![one],
-    });
-    records
+    let documents =
+        documents.filter_map(|(_, bytes)| serde_json::from_slice::<Vec<Value>>(&bytes).ok());
+    documents
+        .flatten()
         .filter(|record| record["contract"] == "accipiter.audit_record")
         .collect()
 }

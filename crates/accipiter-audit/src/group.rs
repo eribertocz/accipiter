@@ -1,5 +1,5 @@
 //! The object of a group (AUD-6.5): the canonical array of its records, keyed by its first
-//! sequence number. An object of 0.3.0 or 0.4.0, a single record, is read as a group of one.
+//! sequence number.
 
 use serde_json::{Map, Value};
 
@@ -81,11 +81,10 @@ pub(crate) fn seal(
     })
 }
 
-/// The records of an object: the records of an array, or a single record as a group of one.
-/// `None` when it is neither, or an empty array.
+/// The records of the object of a group. `None` when its content is not an array of records, or
+/// is an empty one: such an object does not read as a group (AUD-6.5).
 pub(crate) fn records_of(bytes: &[u8]) -> Option<Vec<Map<String, Value>>> {
     match serde_json::from_slice::<Value>(bytes).ok()? {
-        Value::Object(record) => Some(vec![record]),
         Value::Array(values) if !values.is_empty() => values
             .into_iter()
             .map(|value| match value {
@@ -162,14 +161,14 @@ mod tests {
     }
 
     #[test]
-    fn aud_6_5_a_single_record_is_read_as_a_group_of_one() {
+    fn aud_6_5_a_record_outside_an_array_does_not_read_as_a_group() {
         let group = sealed(1);
         let records = records_of(&group.bytes).unwrap();
         let single = canonical_json(&Value::Object(records[0].clone())).unwrap();
-        assert_eq!(records_of(single.as_bytes()).unwrap(), records);
+        assert_eq!(records_of(single.as_bytes()), None);
         assert_eq!(
             earlier_attempt(single.as_bytes(), &chain_id(), &Position::first()),
-            Some(group.next)
+            None
         );
     }
 

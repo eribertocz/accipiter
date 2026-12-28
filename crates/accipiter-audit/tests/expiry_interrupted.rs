@@ -293,7 +293,7 @@ impl GoesOn {
         {
             let mut chain = self.chain.lock().unwrap();
             chain.push("2026-11-28T09:00:00.000000Z", json!({ "kind": "other" }));
-            chain.write_singles(&self.places.durable, 6..7);
+            chain.write_group(&self.places.durable, 6..7);
             let seal = [("2026-11-28T09:01:00.000000Z", 0, 7)];
             write_seals(&self.places, 3, &[&chain], &seal);
         }

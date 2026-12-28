@@ -66,7 +66,7 @@ fn five_requests(places: &Places) {
             "2026-11-28T10:00:02.000000Z",
             request_end(3, "bo", "mcp", "error"),
         );
-    second.write_singles(&places.durable, 0..2);
+    second.write_groups(&places.durable, &[1]);
 }
 
 fn positions(records: &[Map<String, Value>]) -> Vec<(String, u64)> {

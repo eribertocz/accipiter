@@ -299,8 +299,8 @@ impl Replica {
     }
 
     /// The `asked.action` of every `system` record of the replica's audit chain after its
-    /// start-up record, in chain order (AUD-3.5). Each object is a group, or a single record
-    /// read as a group of one (AUD-6.5).
+    /// start-up record, in chain order (AUD-3.5). Each object is a group
+    /// (AUD-6.5).
     pub(super) async fn system_actions(&self) -> Vec<String> {
         let durable = self.places.durable();
         let prefix = self.audit.chain_prefix().unwrap();
@@ -312,10 +312,7 @@ impl Replica {
                 .await
                 .unwrap()
                 .unwrap();
-            let records = match serde_json::from_slice(&stored.bytes).unwrap() {
-                Value::Array(group) => group,
-                record => vec![record],
-            };
+            let records: Vec<Value> = serde_json::from_slice(&stored.bytes).unwrap();
             for record in records {
                 let action = record["asked"]["action"].as_str().unwrap_or_default();
                 if record["kind"] == "system" && action != "startup" {

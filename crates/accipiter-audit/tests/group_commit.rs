@@ -11,13 +11,11 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use accipiter_audit::{AuditError, ChainReadFailure, GroupCommit, read_chain};
-use accipiter_contracts::canonical::canonical_json;
 use accipiter_ports::{ObjectKey, ObjectStore, RecordPosition};
 use common::{
-    Bench, Shared, TestTime, Time, bench, block_on, check_chain, group_records, group_sizes,
-    request_id, settle, start,
+    Bench, Shared, TestTime, Time, bench, block_on, check_chain, group_sizes, request_id, settle,
+    start,
 };
-use serde_json::Value;
 use tokio::task::JoinHandle;
 
 /// What a request got, and how long after it joined its group.
@@ -212,59 +210,6 @@ fn aud_6_5_after_a_lost_confirmation_the_chain_continues_after_the_earlier_group
     assert_eq!(group_sizes(&bench.store), [1, 3, 1]);
     let records = check_chain(&bench.store, &bench.log);
     assert_eq!(records[4]["request_id"], request_id(4).to_string());
-}
-
-/// Rewrites every stored group of `bench` as one object per record, as 0.4.0 wrote them
-/// (AUD-3.5).
-fn as_single_records(bench: &Bench) {
-    let mut objects = bench.store.objects.lock().unwrap();
-    let groups = std::mem::take(&mut *objects);
-    for bytes in groups.into_values() {
-        for record in group_records(&bytes) {
-            let seq = record["seq"].as_u64().unwrap();
-            let key =
-                ObjectKey::new(&format!("audit/{}/{seq:020}.json", bench.log.chain_id())).unwrap();
-            let single = canonical_json(&Value::Object(record)).unwrap();
-            objects.insert(key, single.into_bytes());
-        }
-    }
-}
-
-#[test]
-fn aud_6_5_a_chain_of_single_records_continued_by_groups_reads_back_intact() {
-    let earlier = bench(GroupCommit::default());
-    block_on(async {
-        for number in 1..=3 {
-            let task = spawn_record(&earlier, number);
-            settle().await;
-            advance(&earlier.time, Duration::from_millis(5)).await;
-            task.await.unwrap().0.unwrap();
-        }
-    });
-    as_single_records(&earlier);
-    assert_eq!(earlier.store.stored().len(), 4, "one object per record");
-    let later = bench(GroupCommit::default());
-    assert_eq!(later.log.chain_id(), earlier.log.chain_id());
-    *later.store.objects.lock().unwrap() = earlier.store.objects.lock().unwrap().clone();
-    let records = block_on(async {
-        let tasks = (4..=8).map(|number| spawn_record(&later, number)).collect();
-        settle().await;
-        advance(&later.time, Duration::from_millis(5)).await;
-        for (answer, _) in answers(tasks).await {
-            answer.unwrap();
-        }
-        let store = Shared(Arc::clone(&later.store), Time(Arc::clone(&later.time)));
-        read_chain(&store, later.log.chain_id()).await
-    })
-    .unwrap();
-    assert_eq!(records.len(), 9);
-    for (index, record) in records.iter().enumerate() {
-        assert_eq!(record["seq"], index as u64 + 1);
-    }
-    assert_eq!(records[8]["request_id"], request_id(8).to_string());
-    let objects = later.store.stored();
-    assert_eq!(objects.len(), 5, "four single records and one group");
-    assert_eq!(group_records(&objects[4].1).len(), 5);
 }
 
 #[test]

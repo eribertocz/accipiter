@@ -23,11 +23,10 @@ pub enum ChainReadFailure {
 }
 
 /// Every record of the chain `chain_id` in `store`, in order of sequence numbers. Each object is
-/// a group, or a single record of 0.3.0 or 0.4.0 read as a group of one (AUD-6.5); each must
-/// sit at the key of its first record and continue the chain without a gap (AUD-6.2). The hashes
-/// are checked on the records as stored, which cover the ciphertext of their sealed part
-/// (AUD-5.4); the records are returned without their member `sealed`, which only the repeat
-/// function decrypts (AUD-5.3).
+/// a group (AUD-6.5), and must sit at the key of its first record and continue the chain without
+/// a gap (AUD-6.2). The hashes are checked on the records as stored, which cover the ciphertext
+/// of their sealed part (AUD-5.4); the records are returned without their member `sealed`, which
+/// only the repeat function decrypts (AUD-5.3).
 ///
 /// # Errors
 ///
