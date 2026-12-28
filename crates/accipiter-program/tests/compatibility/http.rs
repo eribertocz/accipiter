@@ -1,6 +1,6 @@
 //! The HTTP/1.1 exchanges of the test with a replica: tokens of the test issuer (IDN-12.7),
 //! queries, kept receipts (API-4.2), receipt keys (RCP-4.3), the model registry (ADM-3) and the
-//! session routes.
+//! audit log.
 
 use std::io::{Read as _, Write as _};
 use std::net::{SocketAddr, TcpStream};
@@ -108,11 +108,19 @@ pub fn send(
         .unwrap_or_else(|| panic!("{method} {path} on {address} is answered"))
 }
 
-/// A token of the test issuer of the replica at `address`, for the subject of the test, with
-/// `scopes` and the role `analyst` of the model (IDN-12.7). Each replica in development mode
-/// has its own issuer key (IDN-12.5): the same user takes a token of each.
+/// The user of the test, who asks the questions and owns their receipts.
+pub const USER: &str = "analyst-1";
+
+/// As [`token_of`], for [`USER`].
 pub fn token(address: SocketAddr, scopes: &[&str]) -> String {
-    let body = serde_json::json!({"subject": "analyst-1", "scopes": scopes, "roles": ["analyst"]});
+    token_of(address, USER, scopes)
+}
+
+/// A token of the test issuer of the replica at `address`, for `subject`, with
+/// `scopes` and the role `analyst` of the model (IDN-12.7). Each replica in development mode has
+/// its own issuer key (IDN-12.5): the same user takes a token of each.
+pub fn token_of(address: SocketAddr, subject: &str, scopes: &[&str]) -> String {
+    let body = serde_json::json!({"subject": subject, "scopes": scopes, "roles": ["analyst"]});
     let answer = send(address, "POST", "/dev/token", None, Some(&body.to_string()));
     assert_eq!(answer.status, 200, "{}", answer.text());
     answer.json()["access_token"].as_str().unwrap().to_owned()
