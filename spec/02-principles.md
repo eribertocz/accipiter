@@ -21,6 +21,7 @@ summarizes rules written elsewhere, named in the last column.
 | **PRI-14** | The cache only accelerates | Deleting any cache never changes a result and never produces an error. | CCH-1.1 |
 | **PRI-15** | What is undefined is not invented | A behavior this specification does not define is a specification defect: it is reported and decided. It is never settled in code. | ENG-6.2, FLU-7.2 |
 | **PRI-16** | Standards at the edges | Inputs and outputs use open standards: OAuth 2.1, JWS, Apache Arrow, Arrow Flight SQL, MCP, OpenAPI, OpenTelemetry, RFC 9457. | TEC-3 |
+| **PRI-17** | One form | Before 1.0.0, what is replaced is deleted in the same version, with all the code that existed for it. The user's data always passes to the new version. | RDM-9 |
 
 - **PRI-0.** If a rule in another file seems to contradict a principle, that is a specification
   defect: the implementer stops and reports it (FLU-7.2).
