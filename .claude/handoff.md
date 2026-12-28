@@ -34,10 +34,10 @@ Specification on `main` (decision 0132). Each issue in a session of its own, in 
 - Nucifraga (#501, #505): each request is in the roadmap with its version. Whether a metric adds
   waits for Menura 1.9.0 (menura#1008). When planning 0.12.0, say to the maintainer whether to split it.
 
-## Neighbors, read 2026-12-27
+## Neighbors, read 2026-12-28
 
 Menura v1.8.0 (0.9.0 uses 1.7.0; 1.9.0 is planned for 2026-12-31); Mergus v0.9.1; `ornis-delivery`
-0.2.2. Board: `eribertocz/ornis#28`.
+0.2.3, which only adds Nucifraga: the pin stays at 0.2.2. Board: `eribertocz/ornis#28`.
 
 ## Maintainer's decisions since the last hand-over
 
