@@ -100,6 +100,7 @@ impl Compiler for SemanticCompiler {
                 })
             }
             CompileResult::Error(error) => Err(rejected(error)),
+            _ => Err(CompileFailure::Internal),
         }
     }
 
@@ -171,6 +172,7 @@ impl SemanticCompiler {
                 .map(|text| CompilerDocument::new(text.into_bytes()))
                 .map_err(|_| CompileFailure::Internal),
             CompileResult::Error(error) => Err(rejected(error)),
+            _ => Err(CompileFailure::Internal),
         }
     }
 }
@@ -213,18 +215,31 @@ fn document(plan: &CompiledPlan) -> Result<CompiledPlanDocument, CompileFailure>
 /// The compile options of `request`: Menura's defaults, with the actor of its identity, which
 /// Menura writes in its audit record only (IDN-8.2, Menura PLN-6.8).
 fn options(request: &CompileRequest<'_>) -> CompileOptions {
-    CompileOptions {
-        actor: request.identity.actor.clone(),
-        ..CompileOptions::default()
-    }
+    let mut options = CompileOptions::default();
+    options.actor.clone_from(&request.identity.actor);
+    options
 }
 
+/// The code of an element that the model marks unusable, whose message can name elements that are
+/// not in the question (REC-6.4a).
+const UNUSABLE_ELEMENT: &str = "E0H-01";
+
+/// What is said of it instead (REC-6.4a).
+const UNUSABLE_ELEMENT_MESSAGE: &str = "The model marks a requested element unusable; Menura \
+    states the cause in its load warnings when it loads the model";
+
 /// A diagnostic of Menura, unchanged: its code, its message and the JSON Pointer of its
-/// location (REC-6.4, ERR-2.2).
+/// location (REC-6.4, ERR-2.2). Only the message of an unusable element is another, and its own
+/// goes no further than here (REC-6.4a).
 fn diagnostic(diagnostic: Diagnostic) -> CompileDiagnostic {
+    let message = if diagnostic.code == UNUSABLE_ELEMENT {
+        UNUSABLE_ELEMENT_MESSAGE.to_owned()
+    } else {
+        diagnostic.message
+    };
     CompileDiagnostic {
         code: diagnostic.code,
-        message: diagnostic.message,
+        message,
         location: diagnostic.location.map(|location| location.pointer),
     }
 }
@@ -238,11 +253,16 @@ mod tests {
         ActiveModel, AdoptedPublication, CatalogDocuments, Identity, IssuerId, Lane, ManifestId,
         ModelVersion, Subject, UserType, UtcTimestamp,
     };
+    use serde_json::{Value, json};
 
     use super::*;
 
-    #[test]
-    fn idn_8_2_the_actor_is_the_compile_option_actor_and_nothing_else() {
+    /// Gives `check` the request of `question` by a user whose request `actor` makes.
+    fn with_request(
+        question: &RequestForm,
+        actor: Option<&str>,
+        check: impl FnOnce(&CompileRequest<'_>),
+    ) {
         let model = ActiveModel::new(
             ModelVersion::new(&"a".repeat(64)).unwrap(),
             UtcTimestamp::from_unix_nanoseconds(0),
@@ -253,35 +273,56 @@ mod tests {
             UtcTimestamp::from_unix_nanoseconds(0),
             CatalogDocuments::new(Vec::new(), Vec::new()),
         );
+        let identity = Identity {
+            issuer_id: IssuerId::new("company".to_owned()).unwrap(),
+            subject: Subject::new("analyst-1".to_owned()).unwrap(),
+            user_type: UserType::Internal,
+            lane: Lane::new("screen".to_owned()),
+            scopes: BTreeSet::new(),
+            roles: BTreeSet::new(),
+            attributes: BTreeMap::new(),
+            actor: actor.map(str::to_owned),
+            token_id: None,
+            expires_at: UtcTimestamp::from_unix_nanoseconds(0),
+        };
+        check(&CompileRequest {
+            model: &model,
+            publication: &publication,
+            question,
+            time_zone: "UTC",
+            reference_time: "2026-11-15T12:00:00Z",
+            identity: &identity,
+        });
+    }
+
+    #[test]
+    fn idn_8_2_the_actor_is_the_compile_option_actor_and_nothing_else() {
         let question = RequestForm::Query(serde_json::Map::new());
         for actor in [None, Some("agent-1")] {
-            let identity = Identity {
-                issuer_id: IssuerId::new("company".to_owned()).unwrap(),
-                subject: Subject::new("analyst-1".to_owned()).unwrap(),
-                user_type: UserType::Internal,
-                lane: Lane::new("screen".to_owned()),
-                scopes: BTreeSet::new(),
-                roles: BTreeSet::new(),
-                attributes: BTreeMap::new(),
-                actor: actor.map(str::to_owned),
-                token_id: None,
-                expires_at: UtcTimestamp::from_unix_nanoseconds(0),
-            };
-            let request = CompileRequest {
-                model: &model,
-                publication: &publication,
-                question: &question,
-                time_zone: "UTC",
-                reference_time: "2026-11-15T12:00:00Z",
-                identity: &identity,
-            };
-            let options = options(&request);
-            assert_eq!(options.actor.as_deref(), actor);
-            let defaults = CompileOptions {
-                actor: options.actor.clone(),
-                ..CompileOptions::default()
-            };
-            assert_eq!(format!("{options:?}"), format!("{defaults:?}"));
+            with_request(&question, actor, |request| {
+                let options = options(request);
+                assert_eq!(options.actor.as_deref(), actor);
+                let mut defaults = CompileOptions::default();
+                defaults.actor.clone_from(&options.actor);
+                assert_eq!(format!("{options:?}"), format!("{defaults:?}"));
+            });
         }
+    }
+
+    #[test]
+    fn rec_6_1_the_query_document_admits_the_subtotals_and_holds_the_question_unchanged() {
+        let sets = json!({"sets": [["zone"], []], "output": "level"});
+        let question = json!({"dimensions": ["customers.zone"], "nonportable_extensions": [{
+            "vendor_name": "MENURA",
+            "data": {"namespace": "menura", "version": 1, "grouping_sets": sets},
+        }]});
+        let form = RequestForm::Query(question.as_object().unwrap().clone());
+        with_request(&form, None, |request| {
+            let written: Value =
+                serde_json::from_slice(&documents::query(request).unwrap()).unwrap();
+            // The version of `menura.query` that admits `grouping_sets` (Menura QRY-4.7).
+            assert_eq!(written["contract_version"], "1.5.0");
+            assert_eq!(written["query"], question);
+        });
     }
 }

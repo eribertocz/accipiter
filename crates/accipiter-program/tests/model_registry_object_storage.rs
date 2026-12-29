@@ -39,7 +39,7 @@ use accipiter_storage::secrets::{SecretReader, SecretReference};
 const DURABLE_BUCKET: &str = "accipiter-durable";
 
 /// The Menura commit of TEC-3.
-const MENURA_COMMIT: &str = "1f5b3a1a2206236c17aa5cbde71cf989d674043c";
+const MENURA_COMMIT: &str = "bf1ac61a6a938d38ea292de037e377f6299d32de";
 
 fn block_on<F: Future>(future: F) -> F::Output {
     tokio::runtime::Builder::new_current_thread()

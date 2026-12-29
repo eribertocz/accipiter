@@ -139,6 +139,7 @@ fn described(handle: &Handle, context: &[u8]) -> Result<ModelDescription, Compil
     match describe(handle, context) {
         DescribeResult::Description(document) => description(&document),
         DescribeResult::Error(error) => Err(rejected(error)),
+        _ => Err(CompileFailure::Internal),
     }
 }
 
