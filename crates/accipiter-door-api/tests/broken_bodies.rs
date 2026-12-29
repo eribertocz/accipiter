@@ -15,7 +15,7 @@ use accipiter_http::body::MAXIMUM_BODY;
 use common::memory::{Door, paused};
 use common::*;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
-use tokio::time::{Instant, timeout};
+use tokio::time::timeout;
 
 /// The headers of a request of `method` to `path`, with `token` if there is one, and those of
 /// `framing`, which say how its body ends.
@@ -45,7 +45,6 @@ fn api_2_12_a_body_that_cannot_be_read_closes_the_connection_without_a_response(
             for token in [None, Some(ALL_TOKEN)] {
                 for (framing, sent) in broken {
                     let mut client = door.connect();
-                    let started = Instant::now();
                     let head = head("POST", path, token, framing);
                     client.write_all(head.as_bytes()).await.unwrap();
                     client.write_all(sent.as_bytes()).await.unwrap();
@@ -54,9 +53,10 @@ fn api_2_12_a_body_that_cannot_be_read_closes_the_connection_without_a_response(
                     }
                     let mut received = Vec::new();
                     // The door may drop the connection before it reads all that was sent.
-                    let _ = client.read_to_end(&mut received).await;
+                    let closed = client.read_to_end(&mut received);
+                    let closed = timeout(Duration::from_secs(1), closed).await;
+                    assert!(closed.is_ok(), "{path}: late");
                     assert_eq!(String::from_utf8_lossy(&received), "", "{path} {framing}");
-                    assert!(started.elapsed() < Duration::from_secs(1), "{path}: late");
                 }
             }
         }

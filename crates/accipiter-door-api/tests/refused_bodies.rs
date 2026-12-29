@@ -14,7 +14,7 @@ use std::sync::{Arc, mpsc};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use accipiter_core::QueryPath;
+use accipiter_core::{Clock as _, QueryPath, SystemClock};
 use accipiter_door_api::{DoorSwitch, start};
 use axum::body::{Body, Bytes, HttpBody};
 use axum::http::{Request, StatusCode};
@@ -162,12 +162,13 @@ fn adm_3_1a_discarding_refused_bodies_does_not_delay_another_connection() {
     for _ in 0..clients.len() {
         ready.recv().unwrap();
     }
-    let started = std::time::Instant::now();
+    let clock = SystemClock::new();
+    let started = clock.now_monotonic();
     for _ in 0..REPETITIONS {
         let answer = door.get("/healthz", &[]);
         assert_eq!(answer.status, StatusCode::OK);
     }
-    let taken = started.elapsed();
+    let taken = clock.now_monotonic().duration_since(started);
     sending.send(false).unwrap();
     for client in clients {
         assert!(client.join().unwrap() > 0, "nothing was discarded");
