@@ -245,10 +245,18 @@ fn report_of(name: &str, texts: [&str; 2], never: &[&str]) -> String {
 fn adm_2_11a_each_problem_says_its_line_and_what_to_write() {
     let first = "\n[identity]\nresource = \"r\"\n\n[limits.lanes.agents]\nworkers = \"many\"\n\n\
                  [limits.lanes.warn]\nworkers = 1\n\n[limits.lanes.external.nested]\ndeep = 1\n";
-    let second = "[audit]\nretention_day = 30\n\n[receipts]\n\
-                  signing_key = { file = \"/invented\", path = \"/invented\" }\n\n\
-                  [cache.memory]\nenabled = true\n\n[limits.lanes.agents]\nworkers = 2\n";
-    let report = report_of("lines-schema", [first, second], &["invented", "many"]);
+    // A path without a drive is not absolute on Windows.
+    let key = if cfg!(windows) {
+        "C:/invented"
+    } else {
+        "/invented"
+    };
+    let second = format!(
+        "[audit]\nretention_day = 30\n\n[receipts]\n\
+         signing_key = {{ file = \"{key}\", path = \"{key}\" }}\n\n\
+         [cache.memory]\nenabled = true\n\n[limits.lanes.agents]\nworkers = 2\n"
+    );
+    let report = report_of("lines-schema", [first, &second], &["invented", "many"]);
     let expected = format!(
         "first.toml:6: limits.lanes.agents.workers: wrong type, expected integer (ADM-2.9)\n\
          first.toml:11: limits.lanes.external.nested: unknown key, expected one of: \
