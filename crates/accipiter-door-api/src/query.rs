@@ -19,12 +19,13 @@ use accipiter_contracts::stage_one::LaterField;
 use accipiter_core::{Identity, QueryPath, Received};
 use accipiter_functions::RequestBody;
 use accipiter_functions::query::read_request;
+use accipiter_http::accept::accepts;
 use accipiter_http::responses::{document_response, internal};
 use axum::http::{HeaderMap, HeaderName};
 use axum::response::Response;
 use serde_json::{Map, Value};
 
-use crate::accept::accepts;
+use crate::accept::media_type;
 use crate::delivery::{Delivered, deliver};
 use crate::sessions::header_ticket;
 
@@ -67,7 +68,7 @@ pub(crate) async fn answer(call: &QueryCall<'_>) -> Response {
         return refuse(call, error, members).await;
     }
     let format = request.result_format.unwrap_or(ResultFormat::Arrow);
-    if !accepts(call.headers, format) {
+    if !accepts(call.headers, media_type(format)) {
         let error = AccipiterError::new(ErrorCode::ApiNotAcceptable, request_id);
         return refuse(call, error, Map::new()).await;
     }

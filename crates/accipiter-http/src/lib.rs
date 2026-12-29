@@ -1,7 +1,7 @@
 //! What the doors that serve HTTP do alike (ENG-1.6): listening and TLS, connections and their
 //! limits, the cut of a client that takes no data, the headers of a response, origins, the place
 //! of the token, the network origin for the brake, the answers of identity and its metadata, the
-//! problem document, and the reading of a body within its limit.
+//! problem document, what a client accepts, and the reading of a body within its limit.
 //!
 //! It knows no route and no tool: a door gives it the [router](axum::Router) of each connection
 //! ([`Answering`]) and builds its answers from the functions here.
@@ -23,6 +23,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod accept;
 mod activity;
 pub mod body;
 mod client_stream;
