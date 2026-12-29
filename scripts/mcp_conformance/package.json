@@ -1,0 +1,10 @@
+{
+  "name": "accipiter-mcp-checks",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@modelcontextprotocol/client": "2.6.0",
+    "@modelcontextprotocol/conformance": "0.2.0"
+  }
+}
