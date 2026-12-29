@@ -38,7 +38,7 @@ pub(crate) const HEADERS_LIMIT: Duration = Duration::from_secs(10);
 
 /// The time the body of a request may take, from the end of its headers (API-2.12)
 /// **[Default]**.
-pub const BODY_LIMIT: Duration = Duration::from_secs(30);
+pub(crate) const BODY_LIMIT: Duration = Duration::from_secs(30);
 
 /// The time the headers of a new request may take after a response, while the connection
 /// answers no other request (API-2.12) **[Default]**.
@@ -185,7 +185,7 @@ impl Activity {
 
     /// Notes that the connection must be closed without a response, and never returns: the
     /// server drops the request with its connection (API-2.12).
-    pub async fn abandon<T>(&self) -> T {
+    pub(crate) async fn abandon<T>(&self) -> T {
         self.state().closing = true;
         self.changed.notify_one();
         pending().await

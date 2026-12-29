@@ -274,7 +274,8 @@ mod tests {
         let outcome = tokio::runtime::Builder::new_current_thread()
             .build()
             .unwrap()
-            .block_on(read_body(body, limit));
+            .block_on(read_body(body, limit))
+            .unwrap();
         assert!(matches!(outcome, ReadBody::TooLarge));
         assert_eq!(read.load(std::sync::atomic::Ordering::SeqCst), 22);
     }

@@ -8,16 +8,14 @@ use std::time::Duration;
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::common::Door;
 use accipiter_core::{QueryPath, RequestId, RequestKind, RequestPath};
-use accipiter_http::body::{MAXIMUM_BODY, ReadBody, read_body};
+use accipiter_http::body::{MAXIMUM_BODY, ReadBody, receive_body};
 use accipiter_http::cors::{WebOrigin, decorate, is_preflight, preflight_with, web_origin};
 use accipiter_http::media::is_acceptable;
 use accipiter_http::request_count::count;
 use accipiter_http::responses::{document_response, finish, internal, problem_of, with_body};
 use accipiter_http::{
-    Activity, AllowedOrigins, BODY_LIMIT, ForwardedForHeader, HeldPlace, METADATA_PATH,
-    ResourceMetadata,
+    Activity, AllowedOrigins, ForwardedForHeader, HeldPlace, METADATA_PATH, ResourceMetadata,
 };
-use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::request::Parts;
 use axum::http::{Method as HttpMethod, StatusCode};
@@ -109,8 +107,7 @@ impl Path {
 }
 
 /// The answer to a request that has its place: the check of its origin, a preflight, and the
-/// rest once its body is read. A body not complete within [`BODY_LIMIT`] gives the request up
-/// with its connection (API-2.12).
+/// rest once its body is read. A body that is late or cannot be read has no answer (API-2.12).
 async fn answer(
     connection: &Connection,
     request: Request,
@@ -126,8 +123,10 @@ async fn answer(
     if is_preflight(&parts.method, &parts.headers) {
         return preflight_with(path.methods(), &PROTOCOL_HEADERS);
     }
-    let Some(read) = read_in_time(connection, body).await else {
-        return problem_of(ErrorCode::Internal, request_id, Map::new());
+    let activity = connection.activity.as_ref();
+    let read = match receive_body(activity, parts.version, body, MAXIMUM_BODY).await {
+        ReadBody::Complete(bytes) => LimitedBody::Read(bytes),
+        ReadBody::TooLarge => LimitedBody::TooLarge,
     };
     if path == Path::Metadata && parts.method == HttpMethod::GET {
         return metadata(shared, &parts, &read, request_id);
@@ -157,16 +156,6 @@ impl LimitedBody {
             Self::Read(bytes) => bytes,
             Self::TooLarge => &[],
         }
-    }
-}
-
-/// Reads `body` within its limits; `None` when it cannot be read.
-async fn read_in_time(connection: &Connection, body: Body) -> Option<LimitedBody> {
-    match tokio::time::timeout(BODY_LIMIT, read_body(body, MAXIMUM_BODY)).await {
-        Ok(ReadBody::Complete(bytes)) => Some(LimitedBody::Read(bytes)),
-        Ok(ReadBody::TooLarge) => Some(LimitedBody::TooLarge),
-        Ok(ReadBody::Failed) => None,
-        Err(_) => connection.activity.abandon().await,
     }
 }
 

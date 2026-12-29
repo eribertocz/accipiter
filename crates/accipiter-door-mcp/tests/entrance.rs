@@ -8,6 +8,8 @@ mod common;
 use axum::http::Request;
 use common::*;
 use serde_json::json;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
 
 #[cfg(test)]
 fn discover() -> Ask {
@@ -149,6 +151,34 @@ fn mcp_2_5_a_preflight_allows_the_headers_of_the_protocol() {
             .await;
         assert_eq!(refused.answered().1, "ACC_MCP_ORIGIN_NOT_ALLOWED");
         assert_eq!(refused.header("access-control-allow-headers"), None);
+        assert_eq!(door.records(), []);
+    });
+}
+
+// Covers: doors/api/transport.md#25
+#[test]
+fn api_2_12_a_body_that_cannot_be_read_closes_the_connection_without_a_response() {
+    let token = format!("authorization: Bearer {MCP_TOKEN}\r\n");
+    let broken = [
+        ("content-length: 9", "{"),
+        ("transfer-encoding: chunked", "z\r\n{}\r\n0\r\n\r\n"),
+    ];
+    with_door(async |door| {
+        for token in ["", token.as_str()] {
+            for (framing, sent) in broken {
+                let mut client = TcpStream::connect(door.address).await.unwrap();
+                let request = format!(
+                    "POST /mcp HTTP/1.1\r\nhost: accipiter.test.example\r\n\
+                     content-type: application/json\r\n{token}{framing}\r\n\r\n{sent}"
+                );
+                client.write_all(request.as_bytes()).await.unwrap();
+                client.shutdown().await.unwrap();
+                let mut received = Vec::new();
+                // Closing with bytes not read resets the connection.
+                let _ = client.read_to_end(&mut received).await;
+                assert_eq!(String::from_utf8_lossy(&received), "", "{framing}");
+            }
+        }
         assert_eq!(door.records(), []);
     });
 }

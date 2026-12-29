@@ -44,7 +44,7 @@ mod settings;
 mod tls;
 mod watched;
 
-pub use activity::{Activity, BODY_LIMIT};
+pub use activity::Activity;
 pub use client_stream::ClientStream;
 pub use connections::Listener;
 pub use network_origin::network_origin;

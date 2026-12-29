@@ -2,6 +2,7 @@
 //! response, and whether its body was read whole (API-2.12); and what its client takes of each
 //! answer over HTTP/2 (LIM-7.3).
 
+use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -36,7 +37,7 @@ where
         let multiplexed = request.version() == Version::HTTP_2;
         let open = self.activity.begin(multiplexed);
         let request = if multiplexed {
-            request.map(Body::new)
+            request.map(|body| Body::new(StreamBody(body)))
         } else {
             let activity = Arc::clone(&self.activity);
             request.map(|body| Body::new(Received::new(body, activity)))
@@ -53,6 +54,46 @@ where
                 Body::new(Tracked { content, open })
             }))
         })
+    }
+}
+
+/// The body of an HTTP/2 request. A client may cancel its stream saying that nothing failed, which
+/// `hyper` gives as the end of the body: here it is a body that broke off (API-2.12).
+struct StreamBody(Incoming);
+
+/// The client cancelled the stream of a request before the end of its body.
+#[derive(Debug)]
+struct BrokenOff;
+
+impl fmt::Display for BrokenOff {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("the client cancelled the stream before the end of the body")
+    }
+}
+
+impl std::error::Error for BrokenOff {}
+
+impl HttpBody for StreamBody {
+    type Data = Bytes;
+    type Error = axum::Error;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, axum::Error>>> {
+        let frame = Pin::new(&mut self.0).poll_frame(context);
+        if matches!(frame, Poll::Ready(None)) && !self.0.is_end_stream() {
+            return Poll::Ready(Some(Err(axum::Error::new(BrokenOff))));
+        }
+        frame.map_err(axum::Error::new)
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.0.is_end_stream()
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        self.0.size_hint()
     }
 }
 
