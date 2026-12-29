@@ -4,7 +4,7 @@ This guide installs one replica of Accipiter, checks it, upgrades it from the pr
 version and removes it. It is kept true for the version on `main` and checked against it before
 each tag (CIN-4.6). Each step names the rule it relies on; the rules are in [`spec/`](../spec/README.md).
 
-The examples use version `0.9.0` on Linux x86-64, and invented names and addresses. Replace them
+The examples use version `0.10.0` on Linux x86-64, and invented names and addresses. Replace them
 with yours. A release brings the same programs in two forms: an archive for each platform, which
 this guide follows, and a [container image](#the-container-image) for Linux x86-64.
 
@@ -22,7 +22,7 @@ exits 1.
 
 ```sh
 mkdir -p /opt/accipiter
-tar -xzf accipiter-0.9.0-linux-x86-64.tar.gz -C /opt/accipiter
+tar -xzf accipiter-0.10.0-linux-x86-64.tar.gz -C /opt/accipiter
 ```
 
 What the programs need from the system (CIN-4.8):
@@ -34,7 +34,7 @@ What the programs need from the system (CIN-4.8):
 - **macOS:** macOS 14 or later.
 - **Windows:** no library that Windows does not bring.
 
-`/opt/accipiter/accipiter --version` prints `accipiter 0.9.0` and needs no configuration (ADM-10.1).
+`/opt/accipiter/accipiter --version` prints `accipiter 0.10.0` and needs no configuration (ADM-10.1).
 
 ## 2. Write the configuration
 
@@ -255,6 +255,77 @@ A replica that cannot read the withdrawals or the purges for two intervals execu
 until it can: the cache never answers with what it cannot confirm (CCH-6.3a, CCH-7.4b). It warns
 in its log when that begins and says when it ends.
 
+### The MCP door, for assistants
+
+From 0.10.0 an assistant (an AI agent, such as those of an editor or a chat application) can ask
+Accipiter by itself, over the Model Context Protocol `2026-07-28`. This door is off until you turn it
+on, and has a port and an address of its own (MCP-1.5, MCP-2.4a). It needs the API door on:
+
+```toml
+[doors.mcp]
+enabled = true
+resource = "https://accipiter.company.example:8444/mcp"   # the address the assistants use
+listen = "10.0.0.5:8444"
+```
+
+- **`resource`** is the address that you give to the assistants, `https://<host>[:<port>]/mcp`. It is
+  mandatory and other than `identity.resource`. An assistant refuses a server that names another
+  address than the one it uses, so write the public one, that of the equipment in front if there is
+  any.
+- **TLS** is that of the API door. To give this door another certificate, or another mode, add
+  `[doors.mcp.tls]` with the keys of
+  [`[doors.api.tls]`](#direct-tls-instead-of-upstream) (MCP-2.1).
+- **`allowed_origins`** is empty by default, and then a request from a web page is refused. Add the
+  origin of a web application only if it calls this door from the browser (MCP-2.5).
+- In [a trial on one computer](#a-trial-on-one-computer), `resource` is
+  `http://localhost:<port>/mcp` with the port of this door.
+
+These keys are optional; the values are the defaults:
+
+```toml
+[doors.mcp]
+inline_max_rows = 500                 # 1 to 10000: rows that `query` delivers
+inline_max_bytes = "256KB"            # 1 KiB to 8 MiB
+tools_ttl_seconds = 3600              # 0 to 86400: how long an assistant may keep the list of tools
+```
+
+**The audience of its tokens.** Each request carries an access token of the person who asks, from the
+same issuers as the API door. The audience (`aud`) of the token has to be the `resource` of this door:
+a token for the API door is not valid here, nor one of this door there (MCP-2.4b). How to have the
+identity provider write it:
+
+| Provider | What to do |
+|---|---|
+| Keycloak | In the client of the assistant, or in a client scope that it has by default, add a mapper of the type *Audience*, with the `resource` of this door as *Included Custom Audience*, and turn on *Add to access token* |
+| Ory Hydra | Add the `resource` of this door to the list `audience` of the client of the assistant. The assistant asks for its token with the parameter `audience` and that same value |
+| Another that lets you choose the audience of an access token | Use the `resource` of this door, character by character |
+| One that writes an identifier of its own in `aud` | Write that identifier in `expected_audience` of its issuer (IDN-2.2). It is then the audience at every door, so a token of that issuer is valid at both |
+
+The token also needs the scopes of what the assistant may do: `accipiter:discover` to find the
+metrics, the fields and their values, and `accipiter:query` to ask. Both have to be in `max_scopes`
+of the issuer. `accipiter identity explain` says whether a token is valid and at which door.
+
+**What an assistant can do**, always with the permissions of the person whose token it carries, never
+more: see what the catalog offers to that person, search it, see which values a field has, ask a
+question with the metrics or in SQL, open a session to keep its questions on the same data, and
+retrieve, verify and compare its receipts. The rows, the filters and the masks are those of the same
+question at the API door, and each one is recorded in the audit log.
+
+**What it cannot do**, whatever its token says (MCP-1.2):
+
+- change the model, the data, the configuration or the cache, read the audit log, or see how a query
+  runs. This door has no tool for any of them;
+- receive a result over `inline_max_rows` or `inline_max_bytes`. It gets the number of rows, the
+  columns and the receipt, and no row, so that it never takes a part for the whole (MCP-4.4). It can
+  narrow its question or summarize; the complete result is at the API door;
+- leave the people of the company waiting: its requests go to the lane `agents`, or to `external` for
+  an issuer of that lane, each with worker processes of its own (MCP-1.4). The next part says how to
+  size it.
+
+The texts of the model and of the data reach the assistant marked as data and not as instructions
+(MCP-5). Accipiter cannot make an assistant respect that mark: choose assistants that ask before
+they act with other tools on what they have read.
+
 ### Lanes, daily quotas and memory
 
 From 0.9.0 the requests are split into **lanes**, each with worker processes and limits of its own,
@@ -265,9 +336,9 @@ declared: without a table of its own, a lane takes its limits from `[limits.defa
 |---|---|---|
 | `screen` | People of the company | `workers` of `[limits.defaults]` |
 | `external` | People of other companies: an issuer with `user_type = "external"` or `lane = "external"` | 1, only if an issuer uses it |
-| `agents` | Assistants and programs: the clients of `agent_clients` and `machine_clients`, and an issuer with `user_type = "machine"` or `lane = "agents"` | 1, only if an issuer uses it |
+| `agents` | Assistants and programs: whoever uses the MCP door, the clients of `agent_clients` and `machine_clients`, and an issuer with `user_type = "machine"` or `lane = "agents"` | 1, only if the MCP door is on or an issuer uses it |
 
-**To give a lane to an assistant**, name its client in the issuer that signs its tokens. The client
+**To give a lane to an assistant** that uses the API door, name its client in the issuer that signs its tokens. The client
 is the one the identity provider gives the assistant, not a person: whoever asks through it keeps
 their own permissions, and only the lane changes (LIM-2.2a).
 
@@ -335,7 +406,7 @@ Two optional sections make the seals of the audit log harder to rewrite unseen.
 
 ```toml
 [storage.seals_copy]                  # recommended with a local seals place (OPS-2.12)
-url = "file:///mnt/backup/accipiter-seals"
+url = "/mnt/backup/accipiter-seals"
 max_bytes = "20GB"
 
 [[audit.timestamps]]                  # at most two, best run by two organizations (AUD-7.5)
@@ -344,8 +415,8 @@ url = "https://tsa-a.example/tsr"
 certificate = "secret:tsa_a_certificate"
 ```
 
-- **The copy** (`[storage.seals_copy]`) is a second place: a `file://` directory on another
-  disk, or an `s3://` bucket with its own `credentials`, never those, nor the bucket or the
+- **The copy** (`[storage.seals_copy]`) is a second place: a directory on another
+  disk, by its absolute path from 0.10.0 or its `file://` address (ADM-10.15), or an `s3://` bucket with its own `credentials`, never those, nor the bucket or the
   directory, of another place; otherwise Accipiter does not start, `ACC_OPS_SEALS_NOT_SEPARATE`
   (OPS-2.12). After each seal, Accipiter writes the same bytes under the same name to the copy,
   and the next seal copies whatever is missing. A copy that fails raises the alarm
@@ -605,8 +676,8 @@ docker run --detach --name accipiter --read-only --cap-drop=ALL \
 without access to `ghcr.io`. Copy it to a registry of your own, which keeps its digest:
 
 ```sh
-skopeo copy --preserve-digests oci-archive:accipiter-0.9.0-linux-x86-64.oci.tar \
-  docker://registry.company.example/accipiter:0.9.0
+skopeo copy --preserve-digests oci-archive:accipiter-0.10.0-linux-x86-64.oci.tar \
+  docker://registry.company.example/accipiter:0.10.0
 ```
 
 `docker load` reads this file only when Docker uses the containerd image store; with the classic
@@ -663,9 +734,15 @@ Go one minor version at a time, each with the guide of the version you go to.
    configuration files. Keep it, and the secrets directory, until you are sure that you will not go
    back.
 4. Replace both programs, `accipiter` and `accipiter-worker`, on every machine, or the image.
-5. Check the configuration with `accipiter check` of 0.10.0 (section 2). It says the file, the line
-   and what to write for each thing to correct; the release notes say what changed.
+5. Delete from the configuration the tables `[jobs]` and `[executors.clickhouse]`, with everything
+   under them, if it has them. They are of later versions: 0.9.0 accepted them and did nothing with
+   them, and 0.10.0 does not start with them, `not yet available` (ADM-2.12). Then check the
+   configuration with `accipiter check` of 0.10.0 (section 2), which says the file, the line and what
+   to write for each thing to correct.
 6. Start every replica. Put each one back once its `/readyz` answers 200 (section 4).
+
+Nothing else in the configuration has to change. The MCP door stays off until you
+[turn it on](#the-mcp-door-for-assistants).
 
 A session that a client had open, a result of the cache and the status of a request may stop being
 valid: the client opens another session, and the result is calculated again.
