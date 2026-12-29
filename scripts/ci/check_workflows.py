@@ -1,5 +1,5 @@
 """Check the GitHub workflows: pins (CIN-1.3), superseded runs (CIN-1.4), caches and time limits
-(CIN-1.8).
+(CIN-1.8), and the packages they install (CIN-1.14).
 
 Every `uses:` in a workflow file of `.github/workflows/` MUST name its action as
 `<owner>/<repository>[/<path>]@<40 hexadecimal characters>`. A tag, a branch, an abbreviated hash,
@@ -30,6 +30,10 @@ the workflow and the pull request and cancels the run in progress (CIN-1.4, case
 same workflow also runs on `push`, the group falls back to the branch and only pull requests
 cancel, so a started run on `main` goes on and only the newest push waits (case 20). A workflow
 that no pull request triggers, such as the release on a tag or a schedule, is not grouped.
+
+A workflow installs a Python package only with `pip install --require-hashes`, which refuses one
+without its SHA-256, and an npm package only with `npm ci`, which refuses one that differs from the
+integrity of its lock file; `npm install` and `npx` take what the registry gives (CIN-1.14).
 
 The workflows are read as text: the standard library has no YAML parser, and the checks need only
 the top-level keys, the job keys and the keys of one step.
@@ -63,6 +67,8 @@ PULL_REQUEST_TRIGGER = "pull_request"
 PUSH_TRIGGER = "push"
 PULL_REQUEST_GROUP = ("github.workflow", "github.event.pull_request.number")
 BRANCH_GROUP = "github.ref"
+PIP_INSTALL = re.compile(r"\b(?:pip[0-9.]*[\"']?|uv)\s+(?:\S+\s+)*?install\b|\buv\s+add\b|\bpipx\b")
+NPM_INSTALL = re.compile(r"\bnpm\s+(?:install|i|add|exec)\b|\bnpx\b")
 CANCEL_PULL_REQUESTS_ONLY = "${{ github.event_name == 'pull_request' }}"
 
 
@@ -324,6 +330,26 @@ def superseded_runs(directory):
     return messages
 
 
+def unverified_packages(directory):
+    """Return one message per command that installs a package without the hash it must have."""
+    messages = []
+    for path in workflow_files(directory):
+        text = path.read_text(encoding="utf-8")
+        # A command that goes on in the next line is one command; its first line gives the number.
+        joined = re.sub(r"\\\n", lambda _: "\\\v", text)
+        number = 1
+        for line in joined.split("\n"):
+            command = "" if line.lstrip().startswith("#") else line
+            if PIP_INSTALL.search(command) and "--require-hashes" not in command:
+                messages.append(f"CIN-1.14: {path.name}:{number} installs Python packages without "
+                                "--require-hashes")
+            if NPM_INSTALL.search(command):
+                messages.append(f"CIN-1.14: {path.name}:{number} installs npm packages without "
+                                "their lock file")
+            number += 1 + line.count("\v")
+    return messages
+
+
 def violations(directory):
     """Return the messages of every check, for every workflow of one directory."""
     return (
@@ -333,6 +359,7 @@ def violations(directory):
         + unversioned_cache_keys(directory)
         + dependency_cache_writes(directory)
         + missing_time_limits(directory)
+        + unverified_packages(directory)
     )
 
 

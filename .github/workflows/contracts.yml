@@ -25,7 +25,6 @@ env:
   # Exact versions of the tools the check runs (TEC-5.1). The Rust toolchain comes from
   # `rust-toolchain.toml`.
   JUST_VERSION: 1.59.0
-  JSONSCHEMA_VERSION: 4.26.0
 
 defaults:
   run:
@@ -54,10 +53,10 @@ jobs:
       - name: Install just
         if: steps.tools.outputs.cache-hit != 'true'
         run: cargo install --locked "just@${JUST_VERSION}"
-      - name: Install jsonschema
+      - name: Install the pinned Python packages
         run: |
           python3 -m venv "${RUNNER_TEMP}/venv"
-          "${RUNNER_TEMP}/venv/bin/pip" install --quiet "jsonschema==${JSONSCHEMA_VERSION}"
+          "${RUNNER_TEMP}/venv/bin/pip" install --quiet --require-hashes --no-deps -r scripts/ci/requirements.txt
           echo "${RUNNER_TEMP}/venv/bin" >> "${GITHUB_PATH}"
       # The compiled third-party dependencies and the cargo registry, never the crates of the
       # workspace, keyed by the job, the platform, `rust-toolchain.toml` and `Cargo.lock`. Only

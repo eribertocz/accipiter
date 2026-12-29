@@ -1,6 +1,7 @@
-# Python packages of the `openapi` check (TEC-5.4), PyYAML and jsonschema, and of the `fidelity`
-# check (EXD-8.1), PyYAML, with every package they depend on, pinned exactly and by hash. CI
-# installs them with `pip install --require-hashes`. The hashes cover the wheels for CPython 3.12
+# Python packages of the `openapi` check (TEC-5.4), PyYAML and jsonschema, of the `fidelity` check
+# (EXD-8.1), PyYAML, and of the checks `contracts` and `spec-structure`, jsonschema, with every
+# package they depend on, pinned exactly and by hash. CI installs them, and no other Python
+# package, with `pip install --require-hashes` (CIN-1.14). The hashes cover the wheels for CPython 3.12
 # and 3.13 on Linux x86-64.
 pyyaml==6.0.3 \
     --hash=sha256:ba1cc08a7ccde2d2ec775841541641e4548226580ab850948cbfda66a1befcdc \

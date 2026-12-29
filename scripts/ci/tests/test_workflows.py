@@ -238,5 +238,47 @@ class PlatformTestStepTests(unittest.TestCase):
         self.assertNotIn("continue-on-error", step)
 
 
+class PackageTests(unittest.TestCase):
+    """No workflow installs a package without the hash it must have (CIN-1.14)."""
+
+    def found(self, command):
+        """Return what the check says of a workflow whose step runs `command`."""
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory) / "build.yml"
+            path.write_text(f"jobs:\n  a:\n    steps:\n      - run: |\n          {command}\n",
+                            encoding="utf-8")
+            return check_workflows.unverified_packages(path.parent)
+
+    def cin_1_14_a_python_package_without_its_hash_fails(self):
+        for command in (
+            'python3 -m pip install "jsonschema==4.26.0"',
+            '"${RUNNER_TEMP}/venv/bin/pip" install --quiet jsonschema',
+            "pip3 --quiet install -r scripts/ci/requirements.txt",
+            "pip install --no-deps \\\n            jsonschema",
+            "pipx install jsonschema",
+            "uv pip install jsonschema",
+        ):
+            self.assertEqual(self.found(command), [
+                "CIN-1.14: build.yml:5 installs Python packages without --require-hashes"], command)
+
+    def cin_1_14_an_npm_package_outside_a_lock_file_fails(self):
+        for command in ("npm install", "npm i -g a", "npx a", "npm exec a"):
+            self.assertEqual(self.found(command), [
+                "CIN-1.14: build.yml:5 installs npm packages without their lock file"], command)
+
+    def cin_1_14_a_package_with_its_hash_passes(self):
+        for command in (
+            "pip install --require-hashes --no-deps -r scripts/ci/requirements.txt",
+            "pip install --no-deps \\\n            --require-hashes -r a.txt",
+            "npm ci --ignore-scripts",
+            "# pip install jsonschema",
+            "cargo install --locked just",
+        ):
+            self.assertEqual(self.found(command), [], command)
+
+    def cin_1_14_no_workflow_of_the_repository_installs_one_without_it(self):
+        self.assertEqual(check_workflows.unverified_packages(WORKFLOWS), [])
+
+
 if __name__ == "__main__":
     unittest.main()
