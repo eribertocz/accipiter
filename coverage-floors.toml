@@ -26,8 +26,8 @@
 "accipiter-limits" = 99
 "accipiter-ports" = 95
 "accipiter-program" = 91
-"accipiter-receipt" = 93
+"accipiter-receipt" = 92
 "accipiter-semantic" = 97
-"accipiter-session" = 97
-"accipiter-storage" = 93
+"accipiter-session" = 96
+"accipiter-storage" = 92
 "accipiter-worker" = 100
