@@ -257,7 +257,7 @@ fn menura_explanation(model: &[u8], catalog: &CatalogDocuments, identity: &Ident
     let options = CompileOptions::default();
     match explain(&handle, query.as_bytes(), context.as_bytes(), &options) {
         CompileResult::Plan(plan) => plan_json(&plan).unwrap(),
-        CompileResult::Error(error) => panic!("{error:?}"),
+        other => panic!("{other:?}"),
     }
 }
 

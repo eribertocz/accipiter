@@ -28,7 +28,7 @@ use common::{
 use fidelity_support::{actual_rows, csv, expected_cell, identifiers, same, sorted};
 
 /// The Menura commit Accipiter pins (TEC-3).
-const MENURA_COMMIT: &str = "1f5b3a1a2206236c17aa5cbde71cf989d674043c";
+const MENURA_COMMIT: &str = "bf1ac61a6a938d38ea292de037e377f6299d32de";
 /// The session settings under which Menura fills the data of a case (Menura CS-4.2).
 const MENURA_SESSION: &str =
     "LOAD icu; SET TimeZone = 'America/La_Paz'; SET integer_division = true;";

@@ -31,7 +31,7 @@ WORKSPACE_FILES = {
     "Cargo.toml": '[workspace.package]\nversion = "0.3.1"\n',
     "Cargo.lock": (
         'version = 4\n\n[[package]]\nname = "duckdb"\nversion = "1.20001.0"\n\n'
-        '[[package]]\nname = "menura-core"\nversion = "1.7.0"\n'
+        '[[package]]\nname = "menura-core"\nversion = "1.8.0"\n'
     ),
     "crates/accipiter-session/src/catalog/schema.rs": (
         '    required("contract", Node::OneOf(&["mergus_manifest"])),\n'
@@ -159,7 +159,7 @@ class TestCompatibilityResults(unittest.TestCase):
             {
                 "platform": "linux-x86-64",
                 "checks": ["test", "fidelity"],
-                "menura_version": "1.7.0",
+                "menura_version": "1.8.0",
                 "engine": "duckdb",
                 "engine_version": "2.0.1",
                 "manifest_contract_version": "1",
