@@ -1,9 +1,11 @@
 """Unit tests of the `coverage` check (CIN-1.11)."""
 import pathlib
+import re
 import tempfile
 import unittest
 
 import check_coverage
+import workspace
 
 CRATES = ("accipiter-core", "accipiter-cache", "accipiter-windows-acl", "accipiter-benchmarks")
 FLOORS = '[floors]\n"accipiter-core" = 75\n"accipiter-cache" = 100\n'
@@ -89,6 +91,18 @@ class CoverageTests(unittest.TestCase):
             violations(75, '[floors]\n"accipiter-core" = 75.5\n"accipiter-cache" = 100\n'),
             ["CIN-1.11: the floor of accipiter-core is not a whole percentage"],
         )
+
+
+class ProfileTests(unittest.TestCase):
+    """The profiles of the programs that a test runs."""
+
+    def cin_1_11_a_killed_program_leaves_a_whole_profile_and_no_failure_is_hidden(self):
+        """The recipe keeps each profile whole while its program runs, and merges with the default
+        of `cargo-llvm-cov`, which fails at the first unreadable profile."""
+        justfile = (workspace.REPOSITORY_ROOT / "justfile").read_text(encoding="utf-8")
+        (command,) = re.findall(r"cargo llvm-cov [^\"]*", justfile)
+        self.assertIn(" --continuous-mode ", command)
+        self.assertNotIn("--failure-mode", command)
 
 
 if __name__ == "__main__":

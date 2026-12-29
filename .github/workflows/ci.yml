@@ -79,6 +79,8 @@ jobs:
       dependencies: ${{ steps.decide.outputs.dependencies }}
       dependency-graph: ${{ steps.decide.outputs.dependency-graph }}
       fidelity: ${{ steps.decide.outputs.fidelity }}
+      parity: ${{ steps.decide.outputs.parity }}
+      mcp-conformance: ${{ steps.decide.outputs.mcp-conformance }}
       platforms: ${{ steps.decide.outputs.platforms }}
       identity-providers: ${{ steps.decide.outputs.identity-providers }}
       object-storage: ${{ steps.decide.outputs.object-storage }}
@@ -203,6 +205,7 @@ jobs:
           - dependencies
           - dependency-graph
           - fidelity
+          - parity
     steps:
       - name: Check out
         if: needs.changes.outputs[matrix.check] == 'true'
@@ -225,7 +228,7 @@ jobs:
         if: needs.changes.outputs[matrix.check] == 'true' && (steps.tools.outputs.cache-hit != 'true')
         run: cargo install --locked "just@${JUST_VERSION}" "cargo-deny@${CARGO_DENY_VERSION}"
       - name: Cache the cargo registry
-        if: needs.changes.outputs[matrix.check] == 'true' && (matrix.check != 'fidelity')
+        if: needs.changes.outputs[matrix.check] == 'true' && (matrix.check != 'fidelity' && matrix.check != 'parity')
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -237,7 +240,7 @@ jobs:
       # workspace, keyed by the job, the platform, `rust-toolchain.toml` and `Cargo.lock`. Only
       # `main` writes the cache; a pull request only reads it (CIN-1.8). The tools are cached apart.
       - name: Cache the compiled dependencies
-        if: needs.changes.outputs[matrix.check] == 'true' && (matrix.check == 'fidelity')
+        if: needs.changes.outputs[matrix.check] == 'true' && (matrix.check == 'fidelity' || matrix.check == 'parity')
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.check }}
@@ -296,6 +299,43 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Run the check
         run: just coverage
+
+  # The MCP door against the official conformance suite and a client built with an official SDK
+  # (TST-3.3), through a real replica. Their packages come from npm with the integrity of each one
+  # in `scripts/mcp_conformance/package-lock.json`, and run nothing at their installation. Node is
+  # that of the runner; the recipe fails when it is older than the packages need.
+  mcp-conformance:
+    name: mcp-conformance
+    needs: changes
+    if: needs.changes.outputs.mcp-conformance == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: cargo --version
+      - name: Cache just
+        id: tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/just
+          key: tools-${{ runner.os }}-${{ runner.arch }}-just-${{ env.JUST_VERSION }}-${{ hashFiles('rust-toolchain.toml') }}
+      - name: Install just
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: cargo install --locked "just@${JUST_VERSION}"
+      # The compiled third-party dependencies and the cargo registry, never the crates of the
+      # workspace, keyed by the job, the platform, `rust-toolchain.toml` and `Cargo.lock`. Only
+      # `main` writes the cache; a pull request only reads it (CIN-1.8). The tools are cached apart.
+      - name: Cache the compiled dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-bin: "false"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Run the check
+        run: just mcp-conformance
 
   platforms:
     name: platforms (${{ matrix.platform }})
@@ -564,7 +604,7 @@ jobs:
               --user "${ACCIPITER_TEST_S3_ACCESS_KEY_ID}:${ACCIPITER_TEST_S3_SECRET_ACCESS_KEY}" \
               "http://127.0.0.1:7070/${bucket}"
           done
-      # The seals place shares no credentials with the other places (OPS-2.1): the coexistence
+      # The seals place shares no credentials with the other places (OPS-2.1): the upgrade
       # test of ADM-8.3 runs `serve`, so its seals bucket has an owner of its own.
       - name: Create the seals bucket with credentials of its own
         run: |
@@ -579,12 +619,12 @@ jobs:
             --endpoint-url http://127.0.0.1:7070)
           "${admin[@]}" create-user --access "${seals_access_key}" --secret "${seals_secret_key}" --role user
           "${admin[@]}" create-bucket --owner "${seals_access_key}" --bucket accipiter-seals
-      # The release binaries of 0.8.0 for the coexistence test, whose archive must have its pinned
+      # The release binaries of 0.9.0 for the upgrade test, whose archive must have its pinned
       # SHA-256 (TST-2.14, CIN-4.3); the test finds them through the variable.
       - name: Fetch the binaries of the previous release
         run: |
           python3 scripts/ci/fetch_previous_release.py
-          echo "ACCIPITER_TEST_PREVIOUS_RELEASE=${PWD}/target/previous-release/0.8.0/bin" >> "$GITHUB_ENV"
+          echo "ACCIPITER_TEST_PREVIOUS_RELEASE=${PWD}/target/previous-release/0.9.0/bin" >> "$GITHUB_ENV"
       - name: Run the check
         run: just object-storage
       - name: Show the logs of the server
@@ -597,7 +637,7 @@ jobs:
   # a job that only the release runs is named in `RELEASE_ONLY_JOBS` of `check_release_tag.py`.
   compatibility-results:
     name: compatibility-results
-    needs: [quick, checks, coverage, platforms, identity-providers, object-storage]
+    needs: [quick, checks, coverage, mcp-conformance, platforms, identity-providers, object-storage]
     if: always() && inputs.part == 'platforms'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
