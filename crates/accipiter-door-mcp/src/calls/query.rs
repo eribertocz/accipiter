@@ -1,5 +1,5 @@
 //! The tool `query`: the request the door writes for the core, and its result with its rows, or
-//! without any when it passes a limit of this door (MCP-3.6, MCP-4.3, MCP-4.4).
+//! without any when it passes a limit of this door (MCP-3.8, MCP-4.3, MCP-4.4).
 
 use accipiter_contracts::canonical::canonical_json;
 use accipiter_contracts::documents::error::ErrorDocument;
