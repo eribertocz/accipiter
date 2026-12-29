@@ -220,12 +220,26 @@ fn options(request: &CompileRequest<'_>) -> CompileOptions {
     options
 }
 
+/// The code of an element that the model marks unusable, whose message can name elements that are
+/// not in the question (REC-6.4a).
+const UNUSABLE_ELEMENT: &str = "E0H-01";
+
+/// What is said of it instead (REC-6.4a).
+const UNUSABLE_ELEMENT_MESSAGE: &str = "The model marks a requested element unusable; Menura \
+    states the cause in its load warnings when it loads the model";
+
 /// A diagnostic of Menura, unchanged: its code, its message and the JSON Pointer of its
-/// location (REC-6.4, ERR-2.2).
+/// location (REC-6.4, ERR-2.2). Only the message of an unusable element is another, and its own
+/// goes no further than here (REC-6.4a).
 fn diagnostic(diagnostic: Diagnostic) -> CompileDiagnostic {
+    let message = if diagnostic.code == UNUSABLE_ELEMENT {
+        UNUSABLE_ELEMENT_MESSAGE.to_owned()
+    } else {
+        diagnostic.message
+    };
     CompileDiagnostic {
         code: diagnostic.code,
-        message: diagnostic.message,
+        message,
         location: diagnostic.location.map(|location| location.pointer),
     }
 }

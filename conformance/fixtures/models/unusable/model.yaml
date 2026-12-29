@@ -1,0 +1,41 @@
+version: "0.1.1"
+semantic_model:
+  - name: unusable
+    description: 'The model of the unusable elements (REC-6.4a): the row policy of clients, which the readers do not see, reads a field whose column does not exist, and visits reaches clients'
+    custom_extensions:
+      - vendor_name: COMMON
+        data: '{"namespace": "menura", "version": 1, "security_context": {"roles": ["analyst", "keeper"], "attributes": [{"name": "region", "type": "text"}]}}'
+    datasets:
+      - name: clients
+        source: gold.clients
+        primary_key: [client_id]
+        fields:
+          - name: client_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'client_id'}]}
+          - name: district
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'distrit'}]}
+        custom_extensions:
+          - vendor_name: COMMON
+            data: '{"namespace": "menura", "version": 1, "access": {"mode": "roles", "roles": ["keeper"]}, "row_access": [{"name": "own_district", "condition": "district = USER_ATTRIBUTE(''region'')"}]}'
+      - name: visits
+        source: gold.visits
+        primary_key: [visit_id]
+        fields:
+          - name: visit_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'visit_id'}]}
+          - name: client_ref
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'client_ref'}]}
+          - name: reason
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'reason'}]}
+        custom_extensions:
+          - vendor_name: COMMON
+            data: '{"namespace": "menura", "version": 1, "access": {"mode": "roles", "roles": ["analyst"]}}'
+    relationships:
+      - name: visits_clients
+        from: visits
+        to: clients
+        from_columns: [client_ref]
+        to_columns: [client_id]
+    metrics:
+      - name: visit_count
+        expression: {dialects: [{dialect: ANSI_SQL, expression: 'COUNT(visits.visit_id)'}]}

@@ -20,6 +20,10 @@ use serde_json::{Value, json};
 
 const MODEL: &str = "e0-row-policy-unusable-field";
 
+/// The message of REC-6.4a.
+const MESSAGE: &str = "The model marks a requested element unusable; Menura states the cause in \
+    its load warnings when it loads the model";
+
 /// A catalog state without any version, which Menura admits beside the schema of the model.
 fn catalog() -> Option<CatalogDocuments> {
     let schema = file(MODEL, "catalog-schema.json")?;
@@ -96,7 +100,7 @@ fn diagnostic(answer: Result<CompiledPlan, CompileFailure>) -> CompileDiagnostic
 }
 
 #[test]
-fn rec_6_4_what_reaches_a_dataset_with_an_unusable_policy_cannot_be_used() {
+fn rec_6_4a_what_reaches_a_dataset_with_an_unusable_policy_cannot_be_used() {
     let questions = [
         wide(&json!({"dimensions": ["customers.tier"]})),
         // Its dataset has no policy, and reaches the one that has it.
@@ -110,10 +114,8 @@ fn rec_6_4_what_reaches_a_dataset_with_an_unusable_policy_cannot_be_used() {
         };
         let diagnostic = diagnostic(answer);
         assert_eq!(diagnostic.code, "E0H-01");
-        // Neither a value of the policy nor the attribute of the user it compares.
-        for hidden in ["gold", "NORTH", "regon"] {
-            assert!(!diagnostic.message.contains(hidden), "{hidden}");
-        }
+        assert_eq!(diagnostic.message, MESSAGE);
+        assert!(diagnostic.location.is_some());
     }
     let other = compile(&wide(&json!({"metrics": ["store_count"]})), "analyst").unwrap();
     assert!(other.is_ok(), "what does not reach it is still used");
@@ -130,4 +132,30 @@ fn rec_6_4_an_unusable_dataset_that_the_user_does_not_see_does_not_exist() {
     assert_eq!(unusable.code, "E_NAME_NOT_FOUND");
     let as_absent = |text: &str| text.replace("tier", "absent");
     assert_eq!(as_absent(&unusable.message), absent.message);
+}
+
+#[test]
+fn rec_6_4_every_other_diagnostic_goes_with_the_message_of_menura() {
+    let ask = |question: &Value| compile(&wide(question), "analyst");
+    let Some(unusable_field) = ask(&json!({"dimensions": ["customers.region"]})) else {
+        return;
+    };
+    let absent = ask(&json!({"dimensions": ["stores.absent"]})).unwrap();
+    for (answer, code, message) in [
+        (
+            unusable_field,
+            "E0D-03",
+            "`customers.region` cannot be used: the model marks it unusable (E0D-03); see the \
+             load warnings of the model",
+        ),
+        (
+            absent,
+            "E_NAME_NOT_FOUND",
+            "`stores.absent` does not name a field or metric of the model; check the name and \
+             how it is written",
+        ),
+    ] {
+        let diagnostic = diagnostic(answer);
+        assert_eq!((&*diagnostic.code, &*diagnostic.message), (code, message));
+    }
 }
