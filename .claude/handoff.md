@@ -17,12 +17,12 @@ Specification on `main` (decision 0132). Each issue in a session of its own, in 
 | After #550, both at once | #551, #552 | Personal data in the catalog; the MCP door up to the tools |
 | After #552, both at once | #555, #568 | The scheduled checks; one form before 1.0.0 (decision 0134) |
 | After #551, #552, #555 and #568 | #553 | The tools of the MCP door |
-| After #553 | #561 | Menura 1.8.0, or 1.9.0 if it is published by then |
+| Started 2026-12-29 | #561 | Menura 1.8.0 |
 | Last | #554 | The checks, the delivery and version 0.10.0 |
 
 - **Before #551:** publish the schema 1.1.0 of `accipiter.catalog` in a specification pull request,
   once #550 has listed it in `contracts-ahead.json`.
-- **Before #561:** read the last release of Menura, update the issue, RDM-5 and the pin of TEC-2.
+- If Menura 1.9.0 is published before 0.10.0 closes, decide then whether it enters (RDM-5.3).
 - Before creating a session, check again that its Files exist and are not those of another at work.
   The prompt is only "Implement issue #N of eribertocz/accipiter. Follow AGENTS.md."
 

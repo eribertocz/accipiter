@@ -104,7 +104,7 @@ published yet is not kept here: it is on the dependency board (`eribertocz/ornis
 | 0.7.0 | As 0.6.0 | As 0.6.0 |
 | 0.8.0 | As 0.6.0. Menura 1.7.0 was published on 2026-12-24, with 0.8.0 already built and proved with 1.6.2: the maintainer left it for 0.9.0 (decision 0089, note of 2026-12-25) | As 0.6.0 |
 | 0.9.0 | 1.7.0, tag `v1.7.0`, commit `1f5b3a1a`, compiled-plan contract 1.6.0 and query contract 1.4.0 (`filters`) | Release v0.9.1, commit `18500eee`, manifest contract 1.5.0; also reads the manifests of v0.7.0 and v0.8.0 (decision 0129) |
-| 0.10.0 | 1.8.0, tag `v1.8.0`, commit `bf1ac61a`, compiled-plan contract 1.6.0 and query contract 1.5.0 (`grouping_sets`); 1.9.0 instead if it is published before the work on #561 starts | As 0.9.0 |
+| 0.10.0 | 1.8.0, tag `v1.8.0`, commit `bf1ac61a`, compiled-plan contract 1.6.0 and query contract 1.5.0 (`grouping_sets`), the last one published when the work on #561 started | As 0.9.0 |
 | 0.11.0 and later | Set when the version is planned | Set when the version is planned |
 
 What each version needs from them:
