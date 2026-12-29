@@ -152,3 +152,4 @@ new decision supersedes it.
 | 0134 | [One form before 1.0.0, and the user's data always passes](0134-one-form-before-1-0.md) | Maintainer, 2026-12-27 | RDM-9, PRI-17, RDM-8.7, RDM-8.8, RDM-8.10, CON-1.5, CON-1.6, ADM-8.3, ADM-2.11a, AUD-6.5, OPS-2.14b, TST-2.14 |
 | 0135 | [A body that cannot be read closes the connection](0135-body-that-cannot-be-read.md) | Specification author (technical decision, FLU-11.1), 2026-12-28 | API-2.8, API-2.12, TST-2.13 |
 | 0136 | [DuckLake catalogs in PostgreSQL and data in object storage, after 1.0.0](0136-postgres-catalog-after-1-0.md) | Maintainer, 2026-12-28 | RDM-6, RDM-7 |
+| 0137 | [A fixed message for an element the model marks unusable](0137-fixed-message-for-an-unusable-element.md) | Specification author (technical decision, FLU-11.1), 2026-12-29 | REC-6.4, REC-6.4a, MCP-5.4 |

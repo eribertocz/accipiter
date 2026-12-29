@@ -275,7 +275,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | REC-3 | [`behavior/request-path.md`](behavior/request-path.md) | REC-3.1, REC-3.2, REC-3.3 |
 | REC-4 | [`behavior/request-path.md`](behavior/request-path.md) | REC-4.1, REC-4.2, REC-4.3 |
 | REC-5 | [`behavior/request-path.md`](behavior/request-path.md) | REC-5.1, REC-5.2, REC-5.3, REC-5.4 |
-| REC-6 | [`behavior/request-path.md`](behavior/request-path.md) | REC-6.1, REC-6.2, REC-6.3, REC-6.4, REC-6.5, REC-6.6, REC-6.7 |
+| REC-6 | [`behavior/request-path.md`](behavior/request-path.md) | REC-6.1, REC-6.2, REC-6.3, REC-6.4, REC-6.4a, REC-6.5, REC-6.6, REC-6.7 |
 | REC-7 | [`behavior/request-path.md`](behavior/request-path.md) | REC-7.1, REC-7.2, REC-7.3, REC-7.4 |
 | REC-8 | [`behavior/request-path.md`](behavior/request-path.md) | REC-8.1, REC-8.2, REC-8.3, REC-8.4, REC-8.5, REC-8.6, REC-8.7 |
 | REC-9 | [`behavior/request-path.md`](behavior/request-path.md) | REC-9.1, REC-9.1a, REC-9.1b, REC-9.2, REC-9.3, REC-9.4, REC-9.5 |
