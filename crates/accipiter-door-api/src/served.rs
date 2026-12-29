@@ -225,6 +225,25 @@ impl ServedFunction {
         ) || self.is_cache()
     }
 
+    /// Whether it reads its body and refuses itself one over the size limit, in its place among its
+    /// checks (REC-2.5, ADM-3.1).
+    pub(crate) const fn refuses_the_size(self) -> bool {
+        matches!(
+            self,
+            Self::Query
+                | Self::RegisterModel
+                | Self::PurgeCache
+                | Self::OpenSession
+                | Self::RenewSession
+                | Self::FieldValues
+                | Self::SearchValues
+                | Self::Explain
+                | Self::CatalogElement
+                | Self::SearchCatalog
+                | Self::Combinable
+        )
+    }
+
     /// Whether it is an administration function of the result cache (CCH-10).
     pub(crate) const fn is_cache(self) -> bool {
         matches!(self, Self::CacheUsage | Self::PurgeCache)

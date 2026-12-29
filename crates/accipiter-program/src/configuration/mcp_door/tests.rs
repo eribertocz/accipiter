@@ -127,6 +127,17 @@ fn mcp_2_3_the_list_of_tools_is_kept_for_an_hour_unless_declared() {
 }
 
 #[test]
+fn mcp_4_3_a_result_has_500_rows_and_256_kib_at_most_unless_declared() {
+    let inline = |keys: &str| {
+        let inline = mcp(declared(&https(keys))).unwrap().inline;
+        (inline.max_rows, inline.max_bytes)
+    };
+    assert_eq!(inline(MCP_KEYS), (500, 256 * 1024));
+    let keys = format!("{MCP_KEYS}inline_max_rows = 7\ninline_max_bytes = \"2KB\"\n");
+    assert_eq!(inline(&keys), (7, 2048));
+}
+
+#[test]
 fn mcp_2_1_the_address_is_another_one_than_that_of_the_api_door() {
     let same = MCP_KEYS.replace(":8444", ":8443");
     assert_eq!(

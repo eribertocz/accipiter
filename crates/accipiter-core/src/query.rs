@@ -64,6 +64,7 @@ mod receipt_verification;
 mod records;
 mod refusal;
 mod replica_status;
+mod session_news;
 mod session_summary;
 mod sessions;
 mod sharing;
@@ -97,6 +98,7 @@ use timings::{Stage, StageTimings};
 pub use administration::{AdminAnswer, AdminReceived, ModelOperation};
 pub use audit_reading::{AuditCaller, AuditReadAnswer, AuditReadRequest};
 pub use cache::{CachePurge, CacheState};
+pub use capabilities::OfferedFunctions;
 pub use catalog::{CatalogAsked, CatalogOperation, CatalogReply};
 pub use discover::{DiscoverChecked, DiscoverFunction, DiscoverReceived};
 pub use discover_pin::DiscoverPin;
@@ -213,6 +215,39 @@ pub struct Received {
     /// Where its answer keeps its slot among the simultaneous requests of its user (LIM-4.3), when
     /// it holds a [`RequestPlace`].
     answer_slot: Option<in_progress::AnswerSlot>,
+}
+
+impl Received {
+    /// The same request, of the same instant, origin and stages, once its function is known, for
+    /// a door that learns it after the caller is identified (MCP-2.2b): a function of `purpose`,
+    /// whose records name the `operationId` `action`, if one is given.
+    #[must_use]
+    pub fn to_function(&self, purpose: Purpose, action: Option<&'static str>) -> Self {
+        Self {
+            purpose,
+            action,
+            ..self.clone()
+        }
+    }
+
+    /// As [`Received::to_function`], a request to the discover function `function` (DIS-1.7a).
+    #[must_use]
+    pub fn to_discover(&self, function: DiscoverFunction) -> DiscoverReceived {
+        DiscoverReceived {
+            received: self.to_function(Purpose::Discover, Some(function.action())),
+            function,
+        }
+    }
+
+    /// As [`Received::to_function`], a request to the session function whose `operationId` is
+    /// `action` (AUD-2.5).
+    #[must_use]
+    pub fn to_session(&self, action: &'static str) -> SessionReceived {
+        SessionReceived {
+            received: self.to_function(Purpose::Query, None),
+            action,
+        }
+    }
 }
 
 /// The data request path of the core.

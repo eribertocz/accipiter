@@ -97,6 +97,13 @@ impl ProtocolRequest {
     pub(crate) fn tool_name(&self) -> Option<&str> {
         self.params.get("name").and_then(Value::as_str)
     }
+
+    /// The token with which the client asks for the progress of the request, a string or a number
+    /// (MCP-7.2).
+    pub(crate) fn progress_token(&self) -> Option<&Value> {
+        let token = self.params.get("_meta")?.get("progressToken")?;
+        is_identifier(token).then_some(token)
+    }
 }
 
 #[cfg(test)]

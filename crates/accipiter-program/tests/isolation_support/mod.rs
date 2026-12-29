@@ -11,6 +11,7 @@
 
 mod cached;
 mod clients;
+mod doors;
 pub mod exchanges;
 pub mod identity;
 pub mod lake;
@@ -23,7 +24,6 @@ use std::net::SocketAddr;
 use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::mpsc;
 use std::time::Duration;
 
 use accipiter_audit::{AuditLog, MasterKey, Sealing};
@@ -31,11 +31,9 @@ use accipiter_cache::ReplicaCache;
 use accipiter_catalog::SearchSettings;
 use accipiter_core::interfaces::CurrentPublication;
 use accipiter_core::{Components, DataComponents, QueryPath, RequestPath};
-use accipiter_door_api::{ApiDoorSettings, DoorSwitch, start};
 use accipiter_executor_duckdb::{
     LaneResources, PoolDeclaration, PoolExecutor, Recycling, WorkerPool,
 };
-use accipiter_http::{AllowedOrigins, ResourceMetadata, Transport};
 use accipiter_limits::Limits;
 use accipiter_ports::{
     Administrator, DeclaredFields, DiscoverSettings, IssuerId, ModelRegistry, ModelVersions,
@@ -61,6 +59,7 @@ use crate::session_pin_support::{
 };
 use cached::{Cached, result_cache};
 pub use clients::Clients;
+use doors::serve;
 use exchanges::{Answer, Call, send};
 use lake::{Adoptions, DATA_SOURCE, ENVIRONMENT, Fixture, ISOLATION};
 
@@ -342,35 +341,6 @@ fn query_path(
     )
 }
 
-/// Starts the API door of `path` on a free port of the loopback interface, unencrypted, in a
-/// thread of its own.
-fn serve(path: QueryPath) -> SocketAddr {
-    let settings = ApiDoorSettings {
-        listen: "127.0.0.1:0".parse().unwrap(),
-        allowed_origins: AllowedOrigins::new(Vec::new()).unwrap(),
-        transport: Transport::Upstream {
-            forwarded_for_header: None,
-        },
-        metadata: ResourceMetadata::new(identity::RESOURCE, &[], None).unwrap(),
-    };
-    let (sender, receiver) = mpsc::channel();
-    std::thread::spawn(move || {
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-        runtime.block_on(async move {
-            let door = start(DoorSwitch::On(settings), Arc::new(path))
-                .await
-                .unwrap()
-                .unwrap();
-            sender.send(door.local_address().unwrap()).unwrap();
-            door.serve().await;
-        });
-    });
-    receiver.recv_timeout(Duration::from_secs(30)).unwrap()
-}
-
 /// One profile of TST-2.4a: its name, its identity fixture and its access token.
 pub struct Profile {
     pub name: &'static str,
@@ -383,6 +353,8 @@ pub struct Replica {
     pub root: PathBuf,
     pub places: &'static Places,
     pub address: SocketAddr,
+    /// The address of its MCP door.
+    pub mcp: SocketAddr,
     pub profiles: Vec<Profile>,
     /// Its result cache, which stores nothing unless the test turns it on (CCH-1.7).
     pub cache: Arc<ReplicaCache>,
@@ -469,12 +441,13 @@ impl Replica {
         let path = query_path(&root, places, fixture, &example, lanes);
         let path = clients.limit(path, &root);
         let cache = result_cache(cached);
-        let address = serve(path.with_cache(Arc::clone(&cache) as _));
+        let (address, mcp) = serve(path.with_cache(Arc::clone(&cache) as _));
         let profiles = PROFILES.iter().map(|name| profile(address, name)).collect();
         Some(Self {
             root,
             places,
             address,
+            mcp,
             profiles,
             cache,
         })
@@ -506,6 +479,13 @@ impl Replica {
         development_token(self.address, &identity)
     }
 
+    /// A token of `identity`, an identity fixture, for the MCP door.
+    pub fn mcp_token(&self, identity: &Value) -> String {
+        let mut identity = identity.clone();
+        identity["resource"] = json!(identity::MCP_RESOURCE);
+        development_token(self.address, &identity)
+    }
+
     /// The files of its spools.
     pub fn spools(&self) -> Vec<PathBuf> {
         clients::spools(&self.root)
@@ -526,8 +506,11 @@ impl Drop for Replica {
 /// An access token of the test issuer of the replica at `address`, through `POST /dev/token`
 /// (IDN-12.7).
 fn development_token(address: SocketAddr, identity: &Value) -> String {
-    let body = json!({"subject": identity["subject"], "scopes": identity["scopes"],
-                      "roles": identity["roles"], "attributes": identity["attributes"]});
+    let mut body = json!({"subject": identity["subject"], "scopes": identity["scopes"],
+                          "roles": identity["roles"], "attributes": identity["attributes"]});
+    if let Some(resource) = identity.get("resource") {
+        body["resource"] = resource.clone();
+    }
     let body = body.to_string();
     let answer = send(
         address,

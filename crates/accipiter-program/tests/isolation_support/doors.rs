@@ -1,0 +1,66 @@
+//! The API door and the MCP door of the replica.
+
+use std::net::SocketAddr;
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
+
+use accipiter_core::QueryPath;
+use accipiter_door_api::{ApiDoorSettings, DoorSwitch, start};
+use accipiter_door_mcp::{InlineLimits, McpDoorSettings};
+use accipiter_http::{AllowedOrigins, ResourceMetadata, Transport};
+
+use super::identity;
+
+/// The transport of a door that listens unencrypted.
+const fn unencrypted() -> Transport {
+    Transport::Upstream {
+        forwarded_for_header: None,
+    }
+}
+
+/// The settings of the MCP door of the replica.
+fn mcp_settings() -> McpDoorSettings {
+    McpDoorSettings {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        allowed_origins: AllowedOrigins::new(Vec::new()).unwrap(),
+        transport: unencrypted(),
+        metadata: ResourceMetadata::new(identity::MCP_RESOURCE, &[], None).unwrap(),
+        tools_ttl: Duration::from_secs(3_600),
+        inline: InlineLimits {
+            max_rows: 500,
+            max_bytes: 256 * 1024,
+        },
+    }
+}
+
+/// Starts the API door and the MCP door of `path` on free ports of the loopback interface,
+/// unencrypted, in a thread of their own, and gives their addresses in this order.
+pub fn serve(path: QueryPath) -> (SocketAddr, SocketAddr) {
+    let settings = ApiDoorSettings {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        allowed_origins: AllowedOrigins::new(Vec::new()).unwrap(),
+        transport: unencrypted(),
+        metadata: ResourceMetadata::new(identity::RESOURCE, &[], None).unwrap(),
+    };
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async move {
+            let path = Arc::new(path);
+            let mcp = accipiter_door_mcp::start(mcp_settings(), Arc::clone(&path));
+            let mcp = mcp.await.unwrap();
+            let door = start(DoorSwitch::On(settings), path)
+                .await
+                .unwrap()
+                .unwrap();
+            let addresses = (door.local_address().unwrap(), mcp.local_address().unwrap());
+            sender.send(addresses).unwrap();
+            tokio::spawn(mcp.serve());
+            door.serve().await;
+        });
+    });
+    receiver.recv_timeout(Duration::from_secs(30)).unwrap()
+}

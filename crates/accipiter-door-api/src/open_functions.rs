@@ -3,6 +3,7 @@
 
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_core::{QueryPath, RequestId};
+use accipiter_functions::RequestBody;
 use accipiter_http::ResourceMetadata;
 use accipiter_http::form::has_unknown_field;
 use accipiter_http::responses::{bare, bare_error, internal, problem_of, with_body};
@@ -48,7 +49,7 @@ pub(crate) struct OpenRequest<'a> {
     pub(crate) route: Route,
     pub(crate) headers: &'a HeaderMap,
     pub(crate) query: Option<&'a str>,
-    pub(crate) body: &'a [u8],
+    pub(crate) body: RequestBody<'a>,
     pub(crate) request_id: RequestId,
     /// The core, which knows whether the replica can serve requests (API-9.2) and builds the
     /// document of the receipt keys (RCP-4.3).
@@ -58,7 +59,8 @@ pub(crate) struct OpenRequest<'a> {
 /// The answer of `function`, without reading any token.
 ///
 /// The health checks answer only a status code (API-9.3): 400 for an unknown query parameter
-/// (API-2.5), 415 for a body that is not JSON (API-2.8), and otherwise 200; except `/readyz`,
+/// (API-2.5), 415 for a body that is not JSON and 413 for one over the size limit (API-2.8), and
+/// otherwise 200; except `/readyz`,
 /// which answers 503 when the last background check found a dependency unavailable (API-9.2).
 /// The other functions answer their document, or the problem document of the failure.
 pub(crate) async fn answer(
@@ -67,37 +69,21 @@ pub(crate) async fn answer(
     metadata: &ResourceMetadata,
     running: Version,
 ) -> Response {
-    let media_ok = is_acceptable(request.headers, request.body);
-    let query_ok = !has_unknown_field(request.query, request.route.query_parameters());
-    if matches!(function, OpenFunction::Liveness | OpenFunction::Readiness) {
-        return match (media_ok, query_ok) {
-            (false, _) => bare_error(
-                StatusCode::UNSUPPORTED_MEDIA_TYPE,
-                ErrorCode::ApiUnsupportedMediaType.class(),
-            ),
-            (true, false) => bare_error(
-                StatusCode::BAD_REQUEST,
-                ErrorCode::ApiUnknownParameter.class(),
-            ),
-            (true, true) if function == OpenFunction::Readiness && !request.core.is_ready() => {
-                bare(StatusCode::SERVICE_UNAVAILABLE)
-            }
-            (true, true) => bare(StatusCode::OK),
+    let is_health = matches!(function, OpenFunction::Liveness | OpenFunction::Readiness);
+    if let Some(code) = refusal(request) {
+        return if is_health {
+            bare_error(refused_status(code), code.class())
+        } else {
+            problem_of(code, request.request_id, Map::new())
         };
     }
-    if !media_ok {
-        return problem_of(
-            ErrorCode::ApiUnsupportedMediaType,
-            request.request_id,
-            Map::new(),
-        );
-    }
-    if !query_ok {
-        return problem_of(
-            ErrorCode::ApiUnknownParameter,
-            request.request_id,
-            Map::new(),
-        );
+    if is_health {
+        let ready = function == OpenFunction::Liveness || request.core.is_ready();
+        return bare(if ready {
+            StatusCode::OK
+        } else {
+            StatusCode::SERVICE_UNAVAILABLE
+        });
     }
     if crate::later::is_later(request.route, running) {
         return not_yet_available(request.route, running, request.request_id);
@@ -110,6 +96,29 @@ pub(crate) async fn answer(
         ),
         OpenFunction::ReceiptKeys => receipt_keys(request).await,
         OpenFunction::Liveness | OpenFunction::Readiness => internal(),
+    }
+}
+
+/// The code of the first check of `request` that fails: the media type of its body and its size
+/// (API-2.8), then its query parameters (API-2.5).
+fn refusal(request: &OpenRequest<'_>) -> Option<ErrorCode> {
+    if !is_acceptable(request.headers, request.body.bytes()) {
+        Some(ErrorCode::ApiUnsupportedMediaType)
+    } else if matches!(request.body, RequestBody::TooLarge) {
+        Some(ErrorCode::RecRequestTooLarge)
+    } else if has_unknown_field(request.query, request.route.query_parameters()) {
+        Some(ErrorCode::ApiUnknownParameter)
+    } else {
+        None
+    }
+}
+
+/// The status with which a health check, which has no body, answers `code` of [`refusal`].
+const fn refused_status(code: ErrorCode) -> StatusCode {
+    match code {
+        ErrorCode::ApiUnsupportedMediaType => StatusCode::UNSUPPORTED_MEDIA_TYPE,
+        ErrorCode::RecRequestTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+        _ => StatusCode::BAD_REQUEST,
     }
 }
 

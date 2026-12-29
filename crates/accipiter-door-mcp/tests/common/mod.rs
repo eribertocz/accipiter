@@ -12,6 +12,7 @@
 mod cache;
 #[path = "../../../accipiter-door-api/tests/common/catalog.rs"]
 mod catalog;
+pub mod conforms;
 #[path = "../../../accipiter-door-api/tests/common/data.rs"]
 mod data;
 #[path = "../../../accipiter-door-api/tests/common/discover.rs"]
@@ -44,7 +45,7 @@ use accipiter_core::{
     IssuerId, Lane, ProofContext, QueryPath, RequestPath, Scope, SeededRandomness, Subject,
     TestClock, TokenValidator, UserType, UtcTimestamp, ValidatedIdentity,
 };
-use accipiter_door_mcp::{McpDoorSettings, start};
+use accipiter_door_mcp::{InlineLimits, McpDoorSettings, start};
 use accipiter_http::{AllowedOrigins, ResourceMetadata, Transport};
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Request, StatusCode};
@@ -53,7 +54,7 @@ use serde_json::{Value, json};
 use tokio::net::TcpStream;
 
 pub use catalog::TestCatalogs;
-pub use data::Data;
+pub use data::{Behavior, Data};
 pub use discover::TestDiscover;
 pub use registry::TestRegistry;
 pub use rows::{Answered, Ask, Row};
@@ -108,9 +109,28 @@ fn validated(door: Door, token: &AccessToken) -> Result<ValidatedIdentity, Ident
             identity: identity(),
             events: Vec::new(),
         }),
+        (Door::Mcp, limited) if limited.starts_with(MCP_TOKEN) => Ok(ValidatedIdentity {
+            identity: Identity {
+                scopes: scopes_of(limited),
+                ..identity()
+            },
+            events: Vec::new(),
+        }),
         (_, MCP_TOKEN | API_TOKEN) => Err(IdentityRejection::AudienceMismatch),
         _ => Err(IdentityRejection::SignatureInvalid),
     }
+}
+
+/// A token for the MCP door with only these scopes.
+pub fn token_with(scopes: &[Scope]) -> String {
+    let names: Vec<&str> = scopes.iter().map(|scope| scope.name()).collect();
+    format!("{MCP_TOKEN} only {}", names.join(" "))
+}
+
+/// The scopes of a token of [`token_with`].
+fn scopes_of(token: &str) -> BTreeSet<Scope> {
+    let named = |scope: &Scope| token.split(' ').any(|name| name == scope.name());
+    Scope::ALL.into_iter().filter(named).collect()
 }
 
 fn identity() -> Identity {
@@ -152,6 +172,10 @@ pub fn settings() -> McpDoorSettings {
         },
         metadata: ResourceMetadata::new(RESOURCE, &servers, Some("Accipiter test")).unwrap(),
         tools_ttl: Duration::from_secs(90),
+        inline: InlineLimits {
+            max_rows: 500,
+            max_bytes: 256 * 1024,
+        },
     }
 }
 
@@ -216,6 +240,20 @@ impl Running {
     /// The answer to `ask`.
     pub async fn ask(&self, ask: &Ask) -> Reply {
         self.send(ask.request()).await
+    }
+
+    /// The answer of the tool `name` to `arguments`, which it has.
+    pub async fn call(&self, name: &str, arguments: Value) -> Value {
+        let reply = self.ask(&Ask::call(name, arguments)).await;
+        assert_eq!(reply.status, 200, "{name}: {:?}", reply.json());
+        reply.json()["result"].clone()
+    }
+
+    /// The declaration of the tool `name`.
+    pub async fn tool(&self, name: &str) -> Value {
+        let listed = self.ask(&Ask::new("tools/list", json!({}))).await.json();
+        let tools = listed["result"]["tools"].as_array().unwrap().clone();
+        tools.into_iter().find(|tool| tool["name"] == name).unwrap()
     }
 
     /// The code, the purpose and the action of each end record, and what else was recorded.

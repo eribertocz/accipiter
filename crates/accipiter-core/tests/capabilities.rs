@@ -7,10 +7,10 @@ mod query_support;
 
 use std::sync::atomic::Ordering;
 
-use accipiter_contracts::common::Door;
+use accipiter_contracts::common::{Door, ResultFormat};
 use accipiter_contracts::documents::capabilities::Capabilities;
 use accipiter_contracts::documents::error::ErrorDocument;
-use accipiter_core::{DiscoverChecked, DiscoverFunction};
+use accipiter_core::{DiscoverChecked, DiscoverFunction, OfferedFunctions};
 use accipiter_ports::{
     ActiveModelState, AuditEvent, Lane, LimitRejection, PublicationState, Status,
 };
@@ -34,10 +34,13 @@ fn run(harness: &Harness, lane: &str) -> Result<Capabilities, Box<ErrorDocument>
             request: (),
         })
     };
-    let functions = vec!["query", "capabilities"];
+    let offered = OfferedFunctions {
+        functions: vec!["query", "capabilities"],
+        result_formats: vec![ResultFormat::Arrow, ResultFormat::Json],
+    };
     let answer = harness
         .path
-        .capabilities(&received, &caller, functions, check);
+        .capabilities(&received, &caller, offered, check);
     harness.runtime.block_on(answer)
 }
 

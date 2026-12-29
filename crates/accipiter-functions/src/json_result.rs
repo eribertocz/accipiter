@@ -13,15 +13,11 @@ use serde_json::{Map, Value};
 
 use crate::json_values::{ValueError, column_values};
 
-/// The bytes of the `accipiter.result` document of the request `request_id`, with the columns
-/// `columns`, the rows of `batches` in order and the signed `receipt`.
-/// `values_limit` is the limit of a request for the values of a field: only then the document
-/// states whether there may be more, which is whether the rows reach it (DIS-5.3a).
+/// The bytes of [`result_value`], in canonical JSON.
 ///
 /// # Errors
 ///
-/// [`ValueError`] when a column has a type the contract does not write, or the document has no
-/// canonical form.
+/// Those of [`result_value`], and [`ValueError`] when the document has no canonical form.
 pub fn result_document(
     request_id: RequestId,
     columns: &[ResultColumn],
@@ -29,6 +25,27 @@ pub fn result_document(
     receipt: &SignedReceipt,
     values_limit: Option<u32>,
 ) -> Result<Vec<u8>, ValueError> {
+    let document = result_value(request_id, columns, batches, receipt, values_limit)?;
+    canonical_json(&document)
+        .map(String::into_bytes)
+        .map_err(|_| ValueError)
+}
+
+/// The `accipiter.result` document of the request `request_id`, with the columns
+/// `columns`, the rows of `batches` in order and the signed `receipt`.
+/// `values_limit` is the limit of a request for the values of a field: only then the document
+/// states whether there may be more, which is whether the rows reach it (DIS-5.3a).
+///
+/// # Errors
+///
+/// [`ValueError`] when a column has a type the contract does not write.
+pub fn result_value(
+    request_id: RequestId,
+    columns: &[ResultColumn],
+    batches: &[RecordBatch],
+    receipt: &SignedReceipt,
+    values_limit: Option<u32>,
+) -> Result<Value, ValueError> {
     let mut rows = Vec::new();
     for batch in batches {
         rows.extend(batch_rows(batch)?);
@@ -44,17 +61,28 @@ pub fn result_document(
         Value::from(QueryResult::VERSION),
     );
     document.insert("request_id".to_owned(), Value::from(request_id.to_string()));
-    let columns = columns.iter().map(column).collect::<Result<_, _>>()?;
-    document.insert("columns".to_owned(), Value::Array(columns));
+    document.insert("columns".to_owned(), columns_value(columns)?);
     document.insert("rows".to_owned(), Value::Array(rows));
     document.insert("receipt".to_owned(), Value::from(receipt.as_str()));
-    canonical_json(&Value::Object(document))
-        .map(String::into_bytes)
-        .map_err(|_| ValueError)
+    Ok(Value::Object(document))
+}
+
+/// The member `columns` of a result with the columns `columns`.
+///
+/// # Errors
+///
+/// [`ValueError`] when a column has no logical type.
+pub fn columns_value(columns: &[ResultColumn]) -> Result<Value, ValueError> {
+    let columns = columns.iter().map(column).collect::<Result<_, _>>()?;
+    Ok(Value::Array(columns))
 }
 
 /// The rows of `batch`, each an array of its values in column order.
-fn batch_rows(batch: &RecordBatch) -> Result<Vec<Value>, ValueError> {
+///
+/// # Errors
+///
+/// [`ValueError`] when a column has a type the contract does not write.
+pub fn batch_rows(batch: &RecordBatch) -> Result<Vec<Value>, ValueError> {
     let mut columns = batch
         .columns()
         .iter()

@@ -9,7 +9,7 @@ use accipiter_core::interfaces::{DiscoverSettings, SearchedValue, ValueSearches,
 use accipiter_core::{DiscoverChecked, RequestId};
 
 use crate::body::RequestBody;
-use crate::rejection::document;
+use crate::rejection::error_document;
 use crate::ticket::{OutsideTicket, only_ticket};
 
 /// The checks of a request for the values of a field, before anything is pinned: its body, the
@@ -37,7 +37,9 @@ pub fn read_values(
             },
         })
     };
-    read().map_err(|rejection: DiscoverRejection| document(rejection.error(request_id), request_id))
+    read().map_err(|rejection: DiscoverRejection| {
+        error_document(rejection.error(request_id), request_id)
+    })
 }
 
 /// The checks of a search by value: its body, its text by `searches` and then its ticket (DIS-9.5,

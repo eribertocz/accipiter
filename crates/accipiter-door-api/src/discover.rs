@@ -12,7 +12,7 @@ use accipiter_contracts::common::ResultFormat;
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_contracts::documents::request::Request;
 use accipiter_core::interfaces::{DiscoverSettings, ReadAction};
-use accipiter_core::{DiscoverFunction, DiscoverReceived, Identity, QueryPath};
+use accipiter_core::{DiscoverFunction, DiscoverReceived, Identity, OfferedFunctions, QueryPath};
 use accipiter_functions::freshness::freshness_value;
 use accipiter_functions::query::read_request;
 use accipiter_functions::values::{read_value_search, read_values};
@@ -130,10 +130,13 @@ async fn freshness(call: &DiscoverCall<'_>) -> Response {
 async fn capabilities(call: &DiscoverCall<'_>) -> Response {
     let ticket = header_ticket(call.headers);
     let check = || read_ticket(ticket, call.received.request_id());
-    let functions = functions(call.identity);
+    let offered = OfferedFunctions {
+        functions: functions(call.identity),
+        result_formats: vec![ResultFormat::Arrow, ResultFormat::Json],
+    };
     let answer = call
         .path
-        .capabilities(call.received, call.identity, functions, check);
+        .capabilities(call.received, call.identity, offered, check);
     match answer.await {
         Ok(capabilities) => match serde_json::to_value(&capabilities) {
             Ok(value) => respond(&value),

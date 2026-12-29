@@ -6,12 +6,11 @@ use std::time::Duration;
 use accipiter_http::responses::json_response;
 use axum::http::StatusCode;
 use axum::response::Response;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use crate::protocol_error::PROTOCOL_VERSION;
-
-/// The member of the `_meta` of every result that names this server (MCP-2.6).
-const SERVER_MEMBER: &str = "io.modelcontextprotocol/serverInfo";
+use crate::results::message;
+use crate::tool::Tool;
 
 /// A method of the protocol that the door knows (check 9 of MCP-2.2a).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,12 +49,17 @@ pub(crate) fn discovered(id: &Value, keep: Duration) -> Response {
     )
 }
 
-/// The answer to the `tools/list` of identifier `id`: the door has no tool yet. The list depends
-/// on the token, so only its client may keep it, for `keep` (MCP-3.4).
-pub(crate) fn listed_tools(id: &Value, keep: Duration) -> Response {
+/// The answer to the `tools/list` of identifier `id`, with `tools` in their order. The list depends
+/// on the token, so only its client may keep it, for `keep` (MCP-3.2, MCP-3.4).
+pub(crate) fn listed_tools(
+    id: &Value,
+    tools: impl Iterator<Item = Tool>,
+    keep: Duration,
+) -> Response {
+    let tools: Vec<Value> = tools.map(Tool::declaration).collect();
     result(
         id,
-        json!({"cacheScope": "private", "tools": [], "ttlMs": milliseconds(keep)}),
+        json!({"cacheScope": "private", "tools": tools, "ttlMs": milliseconds(keep)}),
     )
 }
 
@@ -64,16 +68,7 @@ fn milliseconds(keep: Duration) -> u64 {
     u64::try_from(keep.as_millis()).unwrap_or(u64::MAX)
 }
 
-/// The answer to the request `id` with `members`, a JSON object, and what every result carries
-/// (MCP-2.6, MCP-4.1).
+/// The answer to the request `id` with `members`, a JSON object.
 fn result(id: &Value, members: Value) -> Response {
-    let mut result = match members {
-        Value::Object(members) => members,
-        _ => Map::new(),
-    };
-    let server = json!({"name": "accipiter", "version": env!("CARGO_PKG_VERSION")});
-    result.insert("_meta".to_owned(), json!({ SERVER_MEMBER: server }));
-    result.insert("resultType".to_owned(), json!("complete"));
-    let body = json!({"id": id, "jsonrpc": "2.0", "result": result});
-    json_response(StatusCode::OK, &body)
+    json_response(StatusCode::OK, &message(id, members))
 }

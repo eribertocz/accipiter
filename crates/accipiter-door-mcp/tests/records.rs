@@ -12,15 +12,19 @@ use serde_json::json;
 
 // Covers: doors/mcp.md#36
 #[test]
-fn mcp_2_2b_a_rejection_is_one_record_without_an_action() {
+fn mcp_2_2b_a_rejection_is_one_record_with_the_function_once_it_is_known() {
     with_door(async |door| {
-        let call = || Ask::new("tools/call", json!({"name": "query"}));
+        let call = || Ask::call("query", json!({}));
         let mut expected = Vec::new();
         for row in Row::ALL {
             door.ask(&row.spoil(call())).await;
             // The rejection by the origin comes before the function and leaves no record.
+            let (purpose, action) = match row {
+                Row::Scope | Row::Arguments => ("Query", Some("query")),
+                _ => ("Discover", None),
+            };
             if row != Row::Origin {
-                expected.push((row.answer().1, "Discover".to_owned(), None));
+                expected.push((row.answer().1, purpose.to_owned(), action));
             }
             assert_eq!(door.records(), expected, "{row:?}");
         }

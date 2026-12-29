@@ -3,7 +3,8 @@
 use axum::http::Request;
 use serde_json::{Map, Value, json};
 
-use super::{CAPABILITIES_MEMBER, MCP_TOKEN, VERSION, VERSION_MEMBER};
+use super::{CAPABILITIES_MEMBER, MCP_TOKEN, VERSION, VERSION_MEMBER, token_with};
+use accipiter_core::Scope;
 
 /// The status and the code of an answer.
 pub type Answered = (u16, String);
@@ -51,6 +52,19 @@ impl Ask {
             body: None,
             padding: 0,
         }
+    }
+
+    /// A valid call of the tool `name` with `arguments`.
+    pub fn call(name: &str, arguments: Value) -> Self {
+        let mut params = json!({"name": name});
+        params["arguments"] = arguments;
+        Self::new("tools/call", params)
+    }
+
+    /// The same request with the token `token`.
+    #[must_use]
+    pub fn with_token(self, token: &str) -> Self {
+        self.with_header("authorization", &format!("Bearer {token}"))
     }
 
     /// The same request with the header `name`, in place of any other one of that name.
@@ -122,11 +136,13 @@ pub enum Row {
     Version,
     Method,
     Tool,
+    Scope,
+    Arguments,
 }
 
 impl Row {
     /// Every row, in its order.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 16] = [
         Self::Origin,
         Self::Token,
         Self::Path,
@@ -141,9 +157,11 @@ impl Row {
         Self::Version,
         Self::Method,
         Self::Tool,
+        Self::Scope,
+        Self::Arguments,
     ];
 
-    /// Makes `ask`, a `tools/call`, fail this check too.
+    /// Makes `ask`, a call of `query`, fail this check too.
     pub fn spoil(self, ask: Ask) -> Ask {
         let mut ask = ask;
         match self {
@@ -171,6 +189,11 @@ impl Row {
                 ask.params.insert("name".to_owned(), json!("no_such_tool"));
                 return ask.with_header("mcp-name", "no_such_tool");
             }
+            Self::Scope => return ask.with_token(&token_with(&[Scope::Discover])),
+            Self::Arguments => {
+                ask.params
+                    .insert("arguments".to_owned(), json!({"other": 1}));
+            }
         }
         ask
     }
@@ -187,7 +210,8 @@ impl Row {
             Self::Size => (413, "ACC_REC_REQUEST_TOO_LARGE"),
             Self::Json => (400, "-32700"),
             Self::Request => (400, "-32600"),
-            Self::Meta | Self::Tool => (400, "-32602"),
+            Self::Meta | Self::Tool | Self::Arguments => (400, "-32602"),
+            Self::Scope => (403, "ACC_IDN_SCOPE_INSUFFICIENT"),
             Self::Headers => (400, "-32020"),
             Self::Version => (400, "-32022"),
             Self::Method => (404, "-32601"),
@@ -196,7 +220,8 @@ impl Row {
     }
 
     /// Whether the order of this check and the later one `next` can be seen: both cannot be
-    /// wrong in one body that is not JSON and not a request, and `Meta` and `Tool` answer alike.
+    /// wrong in one body that is not JSON and not a request, and two that answer alike cannot be told apart. The token of
+    /// `Scope` replaces the one that `Token` removes.
     pub fn is_seen_before(self, next: Self) -> bool {
         self < next && self.answer() != next.answer() && (self, next) != (Self::Json, Self::Request)
     }

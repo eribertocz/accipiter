@@ -139,9 +139,25 @@ async fn checked(
     (response, counted_lane(identity, request.path))
 }
 
-/// The answer of the function of `route`, once every check passed: the function this version
-/// serves, or 501 (API-2.11).
+/// The answer to a request that passed every check. A body over the size limit is refused by the
+/// function that reads it, in its place among its checks, and here for any other one (API-2.8).
 async fn serve(
+    door: &Door<'_>,
+    request: &ProtectedRequest<'_>,
+    caller: &Caller<'_>,
+    identity: &Identity,
+    route: Route,
+) -> Response {
+    let refuses_the_size = ServedFunction::of(route).is_some_and(ServedFunction::refuses_the_size);
+    if matches!(request.body, RequestBody::TooLarge) && !refuses_the_size {
+        let code = ErrorCode::RecRequestTooLarge;
+        return caller.refuse(identity, code, request.request_id).await;
+    }
+    answer_of(door, request, caller, identity, route).await
+}
+
+/// The answer of the function of `route`: the one this version serves, or 501 (API-2.11).
+async fn answer_of(
     door: &Door<'_>,
     request: &ProtectedRequest<'_>,
     caller: &Caller<'_>,

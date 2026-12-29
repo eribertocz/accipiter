@@ -14,7 +14,7 @@ use std::sync::{Arc, mpsc};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use accipiter_core::QueryPath;
+use accipiter_core::{Clock as _, QueryPath, SystemClock};
 use accipiter_door_api::{DoorSwitch, start};
 use axum::body::{Body, Bytes, HttpBody};
 use axum::http::{Request, StatusCode};
@@ -114,6 +114,66 @@ fn adm_3_1a_a_client_that_writes_the_whole_body_first_receives_the_refusal_over_
         });
         assert_too_large(&answer);
     }
+}
+
+/// The size of the part of a refused body that its client sends first: past the 21 MiB of the limit
+/// of a registration, so that the door answers and starts to discard.
+const REFUSED_PART: usize = 22 * MIB;
+
+/// While the door discards what the clients of several refused bodies still send, it accepts and
+/// answers every other connection, over TLS too.
+#[test]
+fn adm_3_1a_discarding_refused_bodies_does_not_delay_another_connection() {
+    let door = Harness::start(Mode::Direct);
+    let (sending, still_sending) = tokio::sync::watch::channel(true);
+    let address = door.address;
+    let (refused, ready) = mpsc::channel();
+    let clients: Vec<_> = (0..4)
+        .map(|_| {
+            let (refused, still_sending) = (refused.clone(), still_sending.clone());
+            std::thread::spawn(move || {
+                runtime().block_on(async {
+                    let stream = TcpStream::connect(address).await.unwrap();
+                    let protocols: &[&[u8]] = &[b"http/1.1"];
+                    let versions = [&rustls::version::TLS13];
+                    let stream = connect_tls(stream, &versions, protocols).await.unwrap();
+                    let (mut reading, mut writing) = tokio::io::split(stream);
+                    let headers = registration_headers(1024 * MIB);
+                    writing.write_all(headers.as_bytes()).await.unwrap();
+                    writing.write_all(&vec![b'm'; REFUSED_PART]).await.unwrap();
+                    let mut answer = [0; 13];
+                    reading.read_exact(&mut answer).await.unwrap();
+                    assert_eq!(&answer, b"HTTP/1.1 413 ");
+                    refused.send(()).unwrap();
+                    let mut discarded = 0;
+                    // A write fails once the door reaches the limit of time.
+                    while *still_sending.borrow()
+                        && writing.write_all(b"m").await.is_ok()
+                        && writing.flush().await.is_ok()
+                    {
+                        discarded += 1;
+                        sleep(Duration::from_millis(2)).await;
+                    }
+                    discarded
+                })
+            })
+        })
+        .collect();
+    for _ in 0..clients.len() {
+        ready.recv().unwrap();
+    }
+    let clock = SystemClock::new();
+    let started = clock.now_monotonic();
+    for _ in 0..REPETITIONS {
+        let answer = door.get("/healthz", &[]);
+        assert_eq!(answer.status, StatusCode::OK);
+    }
+    let taken = clock.now_monotonic().duration_since(started);
+    sending.send(false).unwrap();
+    for client in clients {
+        assert!(client.join().unwrap() > 0, "nothing was discarded");
+    }
+    assert!(taken < LINGER_LIMIT, "{taken:?}");
 }
 
 /// A body of `remaining` chunks of 64 KiB.

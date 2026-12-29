@@ -10,10 +10,10 @@ use serde_json::json;
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
 
-/// A valid call but for its tool, which does not exist in this version.
+/// A valid call.
 #[cfg(test)]
 fn call() -> Ask {
-    Ask::new("tools/call", json!({"name": "query", "arguments": {}}))
+    Ask::call("query", json!({}))
 }
 
 #[test]
@@ -40,7 +40,7 @@ fn mcp_2_2a_of_two_failed_checks_the_first_one_answers() {
                 }
             }
         }
-        assert_eq!(seen, 89);
+        assert_eq!(seen, 116);
     });
 }
 

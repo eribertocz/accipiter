@@ -64,6 +64,11 @@ impl DiscoverFunction {
         }
     }
 
+    /// Its `operationId`.
+    pub(super) const fn action(self) -> &'static str {
+        self.action
+    }
+
     /// The same function, which answers without an active model too, as the capabilities do
     /// (DIS-1.8).
     #[must_use]

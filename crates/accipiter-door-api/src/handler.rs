@@ -8,13 +8,12 @@ use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::common::Door as DoorName;
 use accipiter_core::{QueryPath, RequestKind, RequestPath, RequestPlace};
 use accipiter_functions::RequestBody;
-use accipiter_http::body::{MAXIMUM_BODY, ReadBody, read_body};
+use accipiter_http::body::{MAXIMUM_BODY, ReadBody, receive_body};
 use accipiter_http::cors::{WebOrigin, decorate, is_preflight, preflight, web_origin};
 use accipiter_http::request_count::count;
 use accipiter_http::responses::{document_response, finish, internal, problem_of};
 use accipiter_http::{
-    Activity, AllowedOrigins, BODY_LIMIT, ForwardedForHeader, HeldPlace, METADATA_PATH,
-    ResourceMetadata,
+    Activity, AllowedOrigins, ForwardedForHeader, HeldPlace, METADATA_PATH, ResourceMetadata,
 };
 use axum::extract::{Request, State};
 use axum::http::request::Parts;
@@ -123,10 +122,9 @@ struct Entered<'a> {
     place: &'a RequestPlace,
 }
 
-/// The answer to a request that is not a preflight, once its body is read; a query or a
-/// registration whose body passes its size limit is answered after its token (REC-2.5, REC-4.1,
-/// ADM-3.1). A body not complete within [`BODY_LIMIT`] of the call, made at the end of the
-/// headers, gives the request up with its connection: it is not processed (API-2.12).
+/// The answer to a request that is not a preflight, once its body is read; a body over its size
+/// limit is answered after the token (API-2.8, REC-2.5, REC-4.1, ADM-3.1). A body that is late or
+/// cannot be read has no answer: the request is not processed (API-2.12).
 async fn with_body(
     connection: &Connection,
     parts: &Parts,
@@ -141,43 +139,10 @@ async fn with_body(
     } else {
         MAXIMUM_BODY
     };
-    let Ok(read) = tokio::time::timeout(BODY_LIMIT, read_body(body, limit)).await else {
-        return connection.activity.abandon().await;
-    };
-    let request_body = match (read, target) {
-        (ReadBody::Complete(bytes), _) => {
-            return respond(
-                connection,
-                parts,
-                target,
-                RequestBody::Read(&bytes),
-                entered,
-            )
-            .await;
-        }
-        (ReadBody::TooLarge, Target::Route(route))
-            if matches!(
-                ServedFunction::of(*route),
-                Some(
-                    ServedFunction::Query
-                        | ServedFunction::RegisterModel
-                        | ServedFunction::PurgeCache
-                        | ServedFunction::OpenSession
-                        | ServedFunction::RenewSession
-                        | ServedFunction::FieldValues
-                        | ServedFunction::SearchValues
-                        | ServedFunction::Explain
-                        | ServedFunction::CatalogElement
-                        | ServedFunction::SearchCatalog
-                        | ServedFunction::Combinable
-                )
-            ) =>
-        {
-            RequestBody::TooLarge
-        }
-        (ReadBody::TooLarge | ReadBody::Failed, _) => {
-            return problem_of(ErrorCode::Internal, entered.request_id, Map::new());
-        }
+    let read = receive_body(&connection.activity, parts.version, body, limit).await;
+    let request_body = match &read {
+        ReadBody::Complete(bytes) => RequestBody::Read(bytes),
+        ReadBody::TooLarge => RequestBody::TooLarge,
     };
     respond(connection, parts, target, request_body, entered).await
 }
@@ -192,8 +157,8 @@ fn requested_path<'a>(path: &'a str, metadata: &ResourceMetadata) -> &'a str {
     }
 }
 
-/// The answer to a request that is not a preflight, with its whole body, or knowing that the
-/// body of a query is over the size limit.
+/// The answer to a request that is not a preflight, with its whole body, or knowing that it is over
+/// the size limit.
 async fn respond(
     connection: &Connection,
     parts: &Parts,
@@ -204,12 +169,11 @@ async fn respond(
     let Entered { request_id, place } = entered;
     let shared = connection.shared.as_ref();
     let query = parts.uri.query();
-    let body = request_body.bytes();
     if *target == Target::DevelopmentToken {
         let request = DevelopmentRequest {
             headers: &parts.headers,
             query,
-            body,
+            body: request_body,
             request_id,
         };
         return crate::development_token::answer(&shared.path, &request);
@@ -221,7 +185,7 @@ async fn respond(
             route: *route,
             headers: &parts.headers,
             query,
-            body,
+            body: request_body,
             request_id,
             core: &shared.query,
         };

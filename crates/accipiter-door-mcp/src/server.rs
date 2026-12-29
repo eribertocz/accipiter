@@ -69,6 +69,7 @@ pub async fn start(settings: McpDoorSettings, path: Arc<QueryPath>) -> Result<Mc
         transport,
         metadata,
         tools_ttl,
+        inline,
     } = settings;
     let (identity, forwarded_for) = match transport {
         Transport::Direct(identity) => (Some(identity), None),
@@ -84,6 +85,7 @@ pub async fn start(settings: McpDoorSettings, path: Arc<QueryPath>) -> Result<Mc
         forwarded_for,
         metadata,
         tools_ttl,
+        inline,
     });
     Ok(McpDoor { socket, shared })
 }

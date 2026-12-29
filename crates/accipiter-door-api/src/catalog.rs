@@ -13,9 +13,10 @@ use accipiter_core::{
     CatalogAsked, CatalogPage, CatalogReply, DiscoverReceived, Identity, KnownVersions, QueryPath,
 };
 use accipiter_functions::{RequestBody, catalog};
+use accipiter_http::accept::{languages, list};
 use accipiter_http::form::fields;
 use accipiter_http::responses::{bare, document_response, internal, with_body};
-use axum::http::header::{ACCEPT_LANGUAGE, CONTENT_LANGUAGE, ETAG, IF_NONE_MATCH, VARY};
+use axum::http::header::{CONTENT_LANGUAGE, ETAG, IF_NONE_MATCH, VARY};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::Response;
 use serde::Serialize;
@@ -92,19 +93,6 @@ fn asked(call: &CatalogCall<'_>) -> Result<CatalogAsked, DiscoverRejection> {
         ServedFunction::Combinable => catalog::read_combinable(call.body, ticket, languages),
         _ => Ok(catalog::changes(languages)),
     }
-}
-
-/// The values of every `name` of `headers` as one list (RFC 9110, section 5.3); `None` without
-/// the header, or when one is not text.
-fn list(headers: &HeaderMap, name: &HeaderName) -> Option<String> {
-    let values = headers.get_all(name).iter().map(HeaderValue::to_str);
-    let values: Vec<&str> = values.collect::<Result<_, _>>().ok()?;
-    (!values.is_empty()).then(|| values.join(", "))
-}
-
-/// The languages of the user (DIS-10.2).
-fn languages(headers: &HeaderMap) -> Option<String> {
-    list(headers, &ACCEPT_LANGUAGE)
 }
 
 /// The versions of `If-None-Match`, which the weak comparison reads without their mark
