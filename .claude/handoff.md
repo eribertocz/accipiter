@@ -17,8 +17,8 @@ Specification on `main` (decision 0132). Each issue in a session of its own, in 
 | After #550, both at once | #551, #552 | Personal data in the catalog; the MCP door up to the tools |
 | After #552, both at once | #555, #568 | The scheduled checks; one form before 1.0.0 (decision 0134) |
 | After #551, #552, #555 and #568 | #553 | The tools of the MCP door |
-| Started 2026-12-29 | #561 | Menura 1.8.0 |
-| Last | #554 | The checks, the delivery and version 0.10.0 |
+| Merged 2026-12-29 | #561 | Menura 1.8.0 |
+| Last, started 2026-12-29 | #554 | The checks, the delivery and version 0.10.0 |
 
 - **Before #551:** publish the schema 1.1.0 of `accipiter.catalog` in a specification pull request,
   once #550 has listed it in `contracts-ahead.json`.
