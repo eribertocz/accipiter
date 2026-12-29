@@ -86,4 +86,6 @@ server.closeAllConnections();
 for (const { name, passed, text } of outcomes) {
   console.log(passed ? `ok ${name}` : `FAIL ${name}\n${text}`);
 }
-process.exit(outcomes.every(({ passed }) => passed) ? 0 : 1);
+const status = outcomes.every(({ passed }) => passed) ? 0 : 1;
+// Only once all is written: to exit before cuts what is still going to a pipe.
+process.stdout.write("", () => process.exit(status));
