@@ -1,8 +1,8 @@
-//! What the API door may answer to garbage: a success, or an error with a code (TST-2.13).
+//! What a door may answer to garbage: a success, or an error with a code (TST-2.13).
 
 use serde_json::Value;
 
-use crate::{check_code, forbid};
+use crate::{INTERNAL, check_code, forbid};
 
 const START: &[u8] = b"HTTP/1.1 ";
 const END_OF_HEAD: &[u8] = b"\r\n\r\n";
@@ -10,8 +10,22 @@ const END_OF_HEAD: &[u8] = b"\r\n\r\n";
 /// The status that `/readyz` answers alone, without a body (API-9.2).
 const NOT_READY: u16 = 503;
 
-/// The media type of an error of the door.
+/// The media type of an error of a door.
 const PROBLEM: &str = "application/problem+json";
+
+/// The media type of a message of the MCP door (MCP-2.1a).
+const MESSAGE: &str = "application/json";
+
+/// How the MCP door writes an internal error in the result of a tool, in an answer of one message or
+/// of a stream (MCP-6.1). In a text, which a client may have sent, the quotes are escaped.
+const INTERNAL_RESULT: &[u8] = b"\"code\":\"ACC_INTERNAL\"";
+
+/// The door that answers.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Api,
+    Mcp,
+}
 
 /// The header of every answer of the door (API-1.3).
 const REQUEST_ID: &str = "accipiter-request-id";
@@ -63,19 +77,23 @@ fn read(bytes: &[u8]) -> Option<Answer<'_>> {
 
 /// Checks every answer of a connection, in order. After a body whose length no header states, a
 /// stream, nothing more is read; nor is an answer that is not HTTP/1.1.
-pub(crate) fn check_answers(mut bytes: &[u8]) {
+pub(crate) fn check_answers(kind: Kind, mut bytes: &[u8]) {
+    let internal = |window: &[u8]| window == INTERNAL_RESULT;
+    if kind == Kind::Mcp && bytes.windows(INTERNAL_RESULT.len()).any(internal) {
+        check_code(INTERNAL);
+    }
     while let Some(answer) = read(bytes) {
         let Some(length) = answer.body_length() else {
-            return check(&answer, &[]);
+            return check(kind, &answer, &[]);
         };
         let (body, next) = answer.rest.split_at(length);
-        check(&answer, body);
+        check(kind, &answer, body);
         bytes = next;
     }
 }
 
 /// Stops the target when `answer` is neither a success nor an error with a code.
-fn check(answer: &Answer<'_>, body: &[u8]) {
+fn check(kind: Kind, answer: &Answer<'_>, body: &[u8]) {
     if answer.status < 400 {
         return;
     }
@@ -88,6 +106,13 @@ fn check(answer: &Answer<'_>, body: &[u8]) {
         match code {
             Some(code) if code.starts_with("ACC_") => check_code(code),
             _ => forbid("an error has no code"),
+        }
+    } else if kind == Kind::Mcp && of_the_door && answer.header("content-type") == Some(MESSAGE) {
+        // An error of the protocol (MCP-6.2); the answer to `HEAD` has no body to read.
+        let message = serde_json::from_slice::<Value>(body).ok();
+        let code = message.and_then(|message| message["error"]["code"].as_i64());
+        if code.is_none() && !body.is_empty() {
+            forbid("an error has no code");
         }
     } else if of_the_door && !body.is_empty() {
         forbid("an error is not a problem document");
@@ -106,8 +131,18 @@ mod tests {
 
     /// What a target says of `answers`, when it stops.
     fn said(answers: &str) -> Option<String> {
-        let stopped = std::panic::catch_unwind(|| check_answers(answers.as_bytes())).err()?;
+        said_of(Kind::Api, answers)
+    }
+
+    /// [`said`], of the answers of the door `kind`.
+    fn said_of(kind: Kind, answers: &str) -> Option<String> {
+        let stopped = std::panic::catch_unwind(|| check_answers(kind, answers.as_bytes())).err()?;
         stopped.downcast_ref::<String>().cloned()
+    }
+
+    /// An answer of the MCP door with one message.
+    fn message(status: u16, body: &str) -> String {
+        problem(status, body).replace(PROBLEM, MESSAGE)
     }
 
     fn problem(status: u16, body: &str) -> String {
@@ -143,6 +178,40 @@ mod tests {
             (outside, "an error does not come from the door"),
         ] {
             assert_eq!(said(answers), Some(format!("TST-2.13 forbids: {finding}")));
+        }
+    }
+    #[test]
+    fn tst_2_13_an_error_of_the_protocol_is_an_answer_of_the_mcp_door_alone() {
+        let error = message(
+            400,
+            r#"{"error":{"code":-32602,"message":"Invalid params"}}"#,
+        );
+        let echoed = message(
+            400,
+            r#"{"error":{"code":-32022,"data":"\"code\":\"ACC_INTERNAL\""}}"#,
+        );
+        assert_eq!(said_of(Kind::Mcp, &error), None);
+        assert_eq!(said_of(Kind::Mcp, &echoed), None);
+        let finding = "TST-2.13 forbids: an error is not a problem document";
+        assert_eq!(said(&error).as_deref(), Some(finding));
+    }
+
+    #[test]
+    fn tst_2_13_an_internal_error_in_a_result_of_a_tool_is_not() {
+        let result = r#"{"result":{"isError":true,"structuredContent":{"code":"ACC_INTERNAL"}}}"#;
+        let stream = format!("HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\ndata: {result}");
+        for (answers, finding) in [
+            (message(200, result), "the answer is ACC_INTERNAL"),
+            (stream, "the answer is ACC_INTERNAL"),
+            (message(400, r#"{"error":{}}"#), "an error has no code"),
+            (message(400, "not JSON"), "an error has no code"),
+        ] {
+            let said = said_of(Kind::Mcp, &answers);
+            assert_eq!(
+                said,
+                Some(format!("TST-2.13 forbids: {finding}")),
+                "{answers}"
+            );
         }
     }
 }

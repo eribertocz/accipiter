@@ -9,12 +9,14 @@
 mod access_token;
 mod answers;
 mod api_request;
+mod mcp_request;
 mod mergus_manifest;
 mod session_ticket;
 mod signing;
 
 pub use access_token::access_token;
 pub use api_request::api_request;
+pub use mcp_request::mcp_request;
 pub use mergus_manifest::mergus_manifest;
 pub use session_ticket::session_ticket;
 

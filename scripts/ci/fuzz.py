@@ -42,6 +42,7 @@ PROGRAMS = BUILD / "x86_64-unknown-linux-gnu" / "release"
 # it comes from the storage of the company, written by its own Mergus.
 TARGETS = {
     "api_request": True,
+    "mcp_request": True,
     "access_token": True,
     "session_ticket": True,
     "mergus_manifest": False,

@@ -1,0 +1,3 @@
+GET /.well-known/oauth-protected-resource/mcp HTTP/1.1
+host: accipiter.test.example
+

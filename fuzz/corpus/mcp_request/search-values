@@ -1,0 +1,10 @@
+POST /mcp HTTP/1.1
+host: accipiter.test.example
+authorization: Bearer test-token-mcp
+content-type: application/json
+mcp-protocol-version: 2026-07-28
+mcp-method: tools/call
+mcp-name: search_values
+content-length: 238
+
+{"id": 1, "jsonrpc": "2.0", "method": "tools/call", "params": {"name": "search_values", "arguments": {"text": "north"}, "_meta": {"io.modelcontextprotocol/clientCapabilities": {}, "io.modelcontextprotocol/protocolVersion": "2026-07-28"}}}

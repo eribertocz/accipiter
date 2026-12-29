@@ -23,6 +23,7 @@ mod history;
 mod kept;
 #[path = "../../../accipiter-door-api/tests/common/limits.rs"]
 mod limits;
+pub mod memory;
 #[path = "../../../accipiter-door-api/tests/common/reading.rs"]
 mod reading;
 #[path = "../../../accipiter-door-api/tests/common/registry.rs"]

@@ -1,0 +1,4 @@
+//! The target `mcp_request` of TST-2.13.
+#![no_main]
+
+libfuzzer_sys::fuzz_target!(|input: &[u8]| accipiter_fuzz::mcp_request(input));
