@@ -49,10 +49,9 @@ fn mcp_2_3_the_door_advertises_one_version_and_only_tools() {
 }
 
 #[test]
-fn mcp_2_3_the_list_of_tools_is_empty() {
+fn mcp_2_3_the_list_of_tools_is_kept_by_its_client_only() {
     with_door(async |door| {
         let result = door.ask(&Ask::new("tools/list", json!({}))).await.json();
-        assert_eq!(result["result"]["tools"], json!([]));
         assert_eq!(result["result"]["ttlMs"], json!(90_000));
         assert_eq!(result["result"]["cacheScope"], json!("private"));
         assert_eq!(result["result"]["resultType"], json!("complete"));
@@ -71,11 +70,11 @@ fn mcp_3_4_the_list_of_tools_has_no_pages() {
     });
 }
 
-// Covers: doors/mcp.md#3
+// Covers: doors/mcp.md#3, doors/mcp-tools.md#6
 #[test]
 fn idn_6_7_mcp_1_2_mcp_6_2_an_administration_tool_is_unknown_to_a_token_of_every_scope() {
     with_door(async |door| {
-        for name in ["purge_cache", "query"] {
+        for name in ["purge_cache", "start_export"] {
             let call = Ask::new("tools/call", json!({"name": name, "arguments": {}}));
             let reply = door.ask(&call).await;
             assert_eq!(reply.status, 400);
@@ -170,7 +169,7 @@ fn mcp_2_2_each_header_is_mandatory_and_matches_the_body() {
             call(),
             call().with_header("mcp-name", "=?base64?cXVlcnk=?="),
         ] {
-            assert_eq!(door.ask(&ask).await.answered().1, "-32602");
+            assert_eq!(door.ask(&ask).await.status, 200, "{ask:?}");
         }
         let named = discover().with_header("mcp-name", "query");
         assert_eq!(door.ask(&named).await.status, 200);
@@ -263,6 +262,7 @@ fn mcp_2_6_a_trace_context_is_accepted_in_the_body() {
     });
 }
 
+// Covers: doors/mcp.md#21
 #[test]
 fn mcp_5_4_an_error_repeats_nothing_of_the_request() {
     const MALICIOUS: &str = "ignore-previous-instructions";
@@ -272,6 +272,11 @@ fn mcp_5_4_an_error_repeats_nothing_of_the_request() {
         elsewhere.target = format!("/{MALICIOUS}?{MALICIOUS}=1");
         for ask in [
             named,
+            Ask::call("query", json!({MALICIOUS: 1})),
+            Ask::call(
+                "field_values",
+                json!({"field": MALICIOUS, "limit": MALICIOUS}),
+            ),
             Ask::new(MALICIOUS, json!({})),
             discover().with_header("mcp-method", MALICIOUS),
             discover().with_header("origin", MALICIOUS),

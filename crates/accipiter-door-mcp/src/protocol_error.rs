@@ -22,6 +22,11 @@ pub(crate) enum ProtocolError {
     InvalidRequest,
     /// `_meta` lacks what the protocol requires, or the tool does not exist (checks 6 and 10).
     InvalidParams,
+    /// The arguments do not meet the schema of the tool (check 12).
+    InvalidArguments {
+        /// The JSON Pointer of what does not, which stops at a member that the schema declares.
+        location: String,
+    },
     /// A header is missing or does not match the body (check 7).
     HeaderMismatch,
     /// The version of the protocol is another one (check 8).
@@ -40,7 +45,7 @@ impl ProtocolError {
             Self::ParseError => -32700,
             Self::InvalidRequest => -32600,
             Self::MethodNotFound => -32601,
-            Self::InvalidParams => -32602,
+            Self::InvalidParams | Self::InvalidArguments { .. } => -32602,
             Self::HeaderMismatch => -32020,
             Self::UnsupportedVersion { .. } => -32022,
         }
@@ -52,7 +57,7 @@ impl ProtocolError {
             Self::ParseError => "-32700",
             Self::InvalidRequest => "-32600",
             Self::MethodNotFound => "-32601",
-            Self::InvalidParams => "-32602",
+            Self::InvalidParams | Self::InvalidArguments { .. } => "-32602",
             Self::HeaderMismatch => "-32020",
             Self::UnsupportedVersion { .. } => "-32022",
         }
@@ -64,7 +69,7 @@ impl ProtocolError {
             Self::ParseError => "Parse error",
             Self::InvalidRequest => "Invalid Request",
             Self::MethodNotFound => "Method not found",
-            Self::InvalidParams => "Invalid params",
+            Self::InvalidParams | Self::InvalidArguments { .. } => "Invalid params",
             Self::HeaderMismatch => "Header mismatch",
             Self::UnsupportedVersion { .. } => "Unsupported protocol version",
         }
@@ -86,13 +91,23 @@ impl ProtocolError {
         }
     }
 
+    /// What the error says besides its text.
+    fn data(&self) -> Option<Value> {
+        match self {
+            Self::UnsupportedVersion { requested } => {
+                Some(json!({"requested": repeated(requested), "supported": [PROTOCOL_VERSION]}))
+            }
+            Self::InvalidArguments { location } => Some(json!({"location": location})),
+            _ => None,
+        }
+    }
+
     /// The answer to the request `id`, `null` when its identifier could not be read.
     pub(crate) fn response(&self, id: &Value) -> Response {
         let mut error = Map::new();
         error.insert("code".to_owned(), json!(self.code()));
         error.insert("message".to_owned(), json!(self.message()));
-        if let Self::UnsupportedVersion { requested } = self {
-            let data = json!({"requested": repeated(requested), "supported": [PROTOCOL_VERSION]});
+        if let Some(data) = self.data() {
             error.insert("data".to_owned(), data);
         }
         let body = json!({"error": error, "id": id, "jsonrpc": "2.0"});
@@ -136,6 +151,9 @@ mod tests {
             ProtocolError::ParseError,
             ProtocolError::InvalidRequest,
             ProtocolError::InvalidParams,
+            ProtocolError::InvalidArguments {
+                location: String::new(),
+            },
             ProtocolError::HeaderMismatch,
             ProtocolError::UnsupportedVersion { requested },
             ProtocolError::MethodNotFound,

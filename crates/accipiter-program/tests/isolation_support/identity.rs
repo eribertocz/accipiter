@@ -19,6 +19,9 @@ use serde_json::{Value, json};
 /// The resource of the replica: the audience of every token and of every ticket.
 pub const RESOURCE: &str = "https://a.test.example";
 
+/// The resource of its MCP door: the audience of the tokens for that door (MCP-2.4b).
+pub const MCP_RESOURCE: &str = "https://a.test.example/mcp";
+
 /// The `iss` of the second issuer.
 const PARTNERS: &str = "https://login.partners.test.example";
 
@@ -74,7 +77,8 @@ region = "region"
 /// The checked identity settings of the replica.
 fn settings() -> IdentitySettings {
     let raw: RawIdentitySection = toml::from_str(&section()).unwrap();
-    IdentitySettings::check(raw, Environment::Development).unwrap()
+    let settings = IdentitySettings::check(raw, Environment::Development).unwrap();
+    settings.with_mcp_resource(MCP_RESOURCE.to_owned())
 }
 
 fn partner_key() -> Ed25519KeyPair {

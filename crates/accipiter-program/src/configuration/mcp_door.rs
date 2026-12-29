@@ -7,7 +7,7 @@ use std::net::SocketAddr;
 use std::ops::RangeInclusive;
 use std::time::Duration;
 
-use accipiter_door_mcp::DoorAddress;
+use accipiter_door_mcp::{DoorAddress, InlineLimits};
 use accipiter_http::{AllowedOrigins, ResourceMetadata, SettingsError, SettingsProblem};
 use accipiter_identity::InstallationTransport;
 use toml::{Table, Value};
@@ -24,9 +24,15 @@ use super::problem::Problem;
 /// The dotted key of the door.
 const MCP: &str = "doors.mcp";
 
-/// The rows a tool returns at most, and their bytes, from 1 KiB to 8 MiB (MCP-4.3).
+/// The rows that `query` delivers at most, and their bytes, from 1 KiB to 8 MiB, with their defaults
+/// (MCP-4.3).
 const INLINE_ROWS: (&str, RangeInclusive<i64>) = ("inline_max_rows", 1..=10_000);
 const INLINE_BYTES: (&str, RangeInclusive<u64>) = ("inline_max_bytes", 1024..=8 * 1024 * 1024);
+
+const DEFAULT_INLINE: InlineLimits = InlineLimits {
+    max_rows: 500,
+    max_bytes: 256 * 1024,
+};
 
 /// How long a client may keep the list of tools, in seconds: its range and its default (MCP-2.3).
 const TOOLS_TTL: (&str, RangeInclusive<i64>) = ("tools_ttl_seconds", 0..=86_400);
@@ -47,6 +53,8 @@ pub struct DeclaredMcpDoor {
     pub owns_tls: bool,
     /// `tools_ttl_seconds` (MCP-2.3).
     pub tools_ttl: Duration,
+    /// `inline_max_rows` and `inline_max_bytes` (MCP-4.3).
+    pub inline: InlineLimits,
 }
 
 /// `[doors.mcp]` with `enabled = true`, if it is so (MCP-1.5).
@@ -173,7 +181,22 @@ pub fn mcp_door(
         tls: tls?,
         owns_tls: own_tls.is_some(),
         tools_ttl: tools_ttl.map_or(DEFAULT_TOOLS_TTL, Duration::from_secs),
+        inline: inline(section),
     })
+}
+
+/// The most that a result of `query` has to be delivered with its rows (MCP-4.3).
+fn inline(section: &Table) -> InlineLimits {
+    let rows = section.get(INLINE_ROWS.0).and_then(Value::as_integer);
+    let bytes = section.get(INLINE_BYTES.0).and_then(Value::as_str);
+    InlineLimits {
+        max_rows: rows
+            .and_then(|rows| u64::try_from(rows).ok())
+            .unwrap_or(DEFAULT_INLINE.max_rows),
+        max_bytes: bytes
+            .and_then(byte_size)
+            .unwrap_or(DEFAULT_INLINE.max_bytes),
+    }
 }
 
 #[cfg(test)]

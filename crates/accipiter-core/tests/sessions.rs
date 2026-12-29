@@ -168,3 +168,41 @@ fn ses_3_1_a_session_route_accepts_query_or_discover() {
         }
     );
 }
+
+/// The answer to a request for the session of the ticket and its news.
+fn described(harness: &Harness, received: &SessionReceived) -> String {
+    let (caller, ticket) = (identity(), ticket());
+    let answer = harness.path.session_with_news(received, &caller, &ticket);
+    let refused = harness.runtime.block_on(answer).unwrap_err();
+    refused.code.as_str().to_owned()
+}
+
+#[test]
+fn mcp_3_8_a_session_with_its_news_that_is_refused_has_one_end_record() {
+    let harness = Harness::new();
+    let refused = ErrorCode::SesTicketInvalid;
+    harness.sessions.refuse(refused, "ACC_SES_TICKET_CLOSED");
+    let request_id = harness.path.first_stages().start().unwrap();
+    let identified = harness
+        .path
+        .received(request_id, Door::Mcp, Purpose::Discover);
+    let received = identified.to_session("describeSession");
+    assert_eq!(described(&harness, &received), refused.text());
+    assert_eq!(harness.sessions.calls.lock().unwrap().len(), 1);
+    let ends = ends(&harness);
+    assert_eq!(ends.len(), 1);
+    assert_eq!(ends[0].action, "describeSession");
+    assert_eq!(ends[0].context.purpose, Purpose::Query);
+    assert_eq!(ends[0].context.door, Door::Mcp);
+    let code = "ACC_SES_TICKET_CLOSED".into();
+    assert_eq!(ends[0].status, Status::Error { code });
+}
+
+#[test]
+fn mcp_3_8_a_session_component_that_answers_something_else_is_an_internal_failure() {
+    // The component of the test answers news to both functions.
+    let harness = Harness::new();
+    let received = receive(&harness);
+    assert_eq!(described(&harness, &received), "ACC_INTERNAL");
+    assert_eq!(ends(&harness).len(), 1);
+}

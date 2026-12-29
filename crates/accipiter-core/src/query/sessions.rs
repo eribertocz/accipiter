@@ -177,7 +177,7 @@ impl QueryPath {
 }
 
 /// The end record of `received`, about the session of `record` if there is one (AUD-2.5).
-fn session_end(
+pub(super) fn session_end(
     received: &SessionReceived,
     identity: Option<&Identity>,
     record: Option<&SessionRecord>,

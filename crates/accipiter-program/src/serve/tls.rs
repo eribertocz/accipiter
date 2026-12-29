@@ -78,6 +78,7 @@ pub(super) fn doors(
             transport: transport(mcp.tls, secrets, mcp_certificate)?,
             metadata: mcp.metadata,
             tools_ttl: mcp.tools_ttl,
+            inline: mcp.inline,
         }))
     });
     Ok(Doors {

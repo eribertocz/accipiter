@@ -43,6 +43,8 @@ pub struct Call<'a> {
     pub ticket: Option<&'a str>,
     pub languages: Option<&'a str>,
     pub body: Option<&'a str>,
+    /// Other headers.
+    pub others: &'a [(&'a str, &'a str)],
 }
 
 impl<'a> Call<'a> {
@@ -55,6 +57,7 @@ impl<'a> Call<'a> {
             ticket: None,
             languages: None,
             body: None,
+            others: &[],
         }
     }
 
@@ -95,6 +98,9 @@ impl<'a> Call<'a> {
         }
         if let Some(languages) = self.languages {
             let _ = write!(head, "Accept-Language: {languages}\r\n");
+        }
+        for (name, value) in self.others {
+            let _ = write!(head, "{name}: {value}\r\n");
         }
         let body = self.body.unwrap_or("");
         if self.body.is_some() {

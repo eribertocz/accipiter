@@ -17,8 +17,17 @@ use super::{DiscoverChecked, DiscoverReceived, QueryPath, failures, records};
 /// The version of Accipiter, that of the workspace.
 pub(super) const ACCIPITER_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// What the door that asks offers the caller (DIS-7.1a, MCP-3.8).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OfferedFunctions {
+    /// The names of the functions the caller may call.
+    pub functions: Vec<&'static str>,
+    /// The formats in which a result is delivered.
+    pub result_formats: Vec<ResultFormat>,
+}
+
 impl QueryPath {
-    /// The capabilities of `identity`, which may call `functions`, for `received`, whose ticket
+    /// The capabilities of `identity`, to whom the door offers `offered`, for `received`, whose ticket
     /// `check` reads. They need neither an active model nor a publication (DIS-1.8).
     ///
     /// # Errors
@@ -28,24 +37,28 @@ impl QueryPath {
         &self,
         received: &DiscoverReceived,
         identity: &Identity,
-        functions: Vec<&'static str>,
+        offered: OfferedFunctions,
         check: impl FnOnce() -> Result<DiscoverChecked<()>, Box<ErrorDocument>>,
     ) -> Result<Capabilities, Box<ErrorDocument>> {
         let request_id = received.request_id();
         self.discover(received, identity, None, check, async |_, ()| {
-            self.capabilities_of(identity, functions)
+            self.capabilities_of(identity, offered)
                 .map_err(|_| Box::new(failures::code(ErrorCode::Internal, request_id)))
         })
         .await
     }
 
-    /// The document of `identity`, with its `functions` sorted (DIS-7.1a), its limits and its own
+    /// The document of `identity`, with its functions sorted (DIS-7.1a), its limits and its own
     /// consumption, never that of another (LIM-11.1, LIM-11.3).
     fn capabilities_of(
         &self,
         identity: &Identity,
-        mut functions: Vec<&'static str>,
+        offered: OfferedFunctions,
     ) -> Result<Capabilities, ValueError> {
+        let OfferedFunctions {
+            mut functions,
+            result_formats,
+        } = offered;
         let installation = &self.components.discover.installation;
         functions.sort_unstable();
         let lane = records::lane(identity).ok_or(ValueError::new("a lane"))?;
@@ -69,7 +82,7 @@ impl QueryPath {
             lane,
             limits,
             usage: Some(usage(&standing.consumption)),
-            result_formats: vec![ResultFormat::Arrow, ResultFormat::Json],
+            result_formats,
             business_time_zone: self.components.business_time_zone.clone().try_into()?,
             client_time_zone_allowed: installation.client_time_zone_allowed,
             max_session_seconds: installation.max_session_seconds,
