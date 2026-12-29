@@ -12,7 +12,7 @@ use menura_core::{CompiledPlanDocument, DescribeResult, Handle, describe};
 use serde::Serialize;
 use serde_json::Value;
 
-use super::elements::{Element, elements};
+use super::elements::{Element, ElementKind, elements};
 use crate::inputs::LoadedModel;
 
 /// The facts of `plan`, compiled from `question` on `handle`, which is `model` with its catalog
@@ -33,14 +33,19 @@ pub(super) fn plan_facts(
     let mut result_schema = Vec::new();
     let mut columns = Vec::new();
     for (column, element) in plan.result_schema.iter().zip(elements) {
-        let asked = element
-            .as_ref()
-            .map_or(&column.name, |element| &element.reference);
-        match text(&column.role)?.as_str() {
-            "metric" => metrics.push(asked.clone()),
-            "dimension" => dimensions.push(asked.clone()),
-            // A rank is no element of the model: it is in neither list (AUD-3.1b).
-            _ => {}
+        match (&element, question) {
+            (Some(element), _) => match element.kind {
+                ElementKind::Metric => metrics.push(element.reference.clone()),
+                ElementKind::Field => dimensions.push(element.reference.clone()),
+            },
+            // The wide-table form writes what the request names, and it names neither a rank nor
+            // the column of `grouping_sets`, whose role is that of a metric (AUD-3.1b).
+            (None, RequestForm::Query(_)) => {}
+            (None, RequestForm::Sql(_)) => match text(&column.role)?.as_str() {
+                "metric" => metrics.push(column.name.clone()),
+                "dimension" => dimensions.push(column.name.clone()),
+                _ => {}
+            },
         }
         columns.push(meaning(&column.name, element));
         result_schema.push(ResultColumn {

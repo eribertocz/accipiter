@@ -16,9 +16,22 @@ const FIELD: &str = "field:";
 /// The prefix of a metric in `model_inputs` and in the `object` of `dependencies` (PLN-4.4).
 const METRIC: &str = "metric:";
 
+/// What an element of the model is, which decides the list of `asked` that names it, whatever the
+/// role of its column: Menura gives the role of a dimension to a metric read through a nested
+/// query (AUD-3.1b).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ElementKind {
+    /// A field.
+    Field,
+    /// A metric.
+    Metric,
+}
+
 /// The element a column shows: its reference as `describe` writes it, and its meaning.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Element {
+    /// Whether it is a field or a metric.
+    pub(super) kind: ElementKind,
     /// The reference.
     pub(super) reference: String,
     /// The declared label; empty when there is none or it is not known to be the column's.
@@ -28,21 +41,28 @@ pub(super) struct Element {
 }
 
 impl Element {
-    fn new(reference: &str, label: Option<&String>, description: Option<&String>) -> Self {
+    fn new(
+        kind: ElementKind,
+        reference: &str,
+        label: Option<&String>,
+        description: Option<&String>,
+    ) -> Self {
         Self {
+            kind,
             reference: reference.to_owned(),
             label: label.cloned().unwrap_or_default(),
             description: description.cloned().unwrap_or_default(),
         }
     }
 
-    fn without_meaning(reference: &str) -> Self {
-        Self::new(reference, None, None)
+    fn without_meaning(kind: ElementKind, reference: &str) -> Self {
+        Self::new(kind, reference, None, None)
     }
 }
 
 /// The element of each column of `plan`, in the order of the result; `None` for a column with
-/// no element, a rank included. `described` is what the user can see of the model.
+/// no element, a rank and the column of `grouping_sets` included. `described` is what the user can
+/// see of the model.
 pub(super) fn elements(
     plan: &CompiledPlanDocument,
     question: &RequestForm,
@@ -64,7 +84,7 @@ pub(super) fn elements(
                     let object = covering_object(&entry.model_inputs, &model)?;
                     // A column of the SQL form may be an expression over the element, so the
                     // meaning of the element is not said of it (RCP-2.6a).
-                    described_reference(object, described).map(Element::without_meaning)
+                    described_element(object, described)
                 })
                 .collect())
         }
@@ -72,7 +92,8 @@ pub(super) fn elements(
 }
 
 /// The elements that `query` names: its dimensions, then its metrics, which are the first
-/// columns of the result, in that order (Menura E1-5); the ranks follow them.
+/// columns of the result, in that order (Menura E1-5); the column of `grouping_sets` and the ranks
+/// follow them (Menura SQG-9.3).
 fn named_elements(
     query: &Map<String, Value>,
     described: &ModelDescriptionDocument,
@@ -100,45 +121,47 @@ fn references<'a>(
 }
 
 /// The one object among `inputs` that accounts for all of them. A column that reads metrics is
-/// the metric that itself reads all the others; one that reads none is the only field it reads,
-/// since a field never reads another field (Menura E0D-3). The relationships of a join
-/// (SQJ-6.2) are not read by the column, so they never decide.
+/// the metric that itself reads all the other metrics and every field: an ordinary aggregate, a
+/// nested query or `HAVING` can put beside a metric a field that it does not read (Menura
+/// SQN-4.2, SQN-7.5). One that reads no metric is the only field it reads, since a field never
+/// reads another field (Menura E0D-3). The relationships of a join (SQJ-6.2) are not read by the
+/// column, so they never decide.
 fn covering_object<'a>(inputs: &'a [String], model: &ModelInputs) -> Option<&'a str> {
-    let of_kind = |prefix: &'static str| {
-        inputs
-            .iter()
-            .map(String::as_str)
-            .filter(move |input| input.starts_with(prefix))
+    let elements = || {
+        let inputs = inputs.iter().map(String::as_str);
+        inputs.filter(|input| input.starts_with(FIELD) || input.starts_with(METRIC))
     };
-    if of_kind(METRIC).next().is_none() {
-        let mut fields = of_kind(FIELD);
+    let mut metrics = elements().filter(|input| input.starts_with(METRIC));
+    if metrics.clone().next().is_none() {
+        let mut fields = elements();
         return fields.next().filter(|_| fields.next().is_none());
     }
-    of_kind(METRIC).find(|candidate| {
+    metrics.find(|candidate| {
         let read = model.metric_elements.get(*candidate);
-        read.is_some_and(|read| {
-            of_kind(METRIC).all(|other| other == *candidate || read.contains(other))
-        })
+        read.is_some_and(|read| elements().all(|other| other == *candidate || read.contains(other)))
     })
 }
 
-/// The reference in `described` of `object`, a `field:` or a `metric:` of the plan; `None` when
-/// the user cannot see such an element.
-fn described_reference<'a>(
-    object: &str,
-    described: &'a ModelDescriptionDocument,
-) -> Option<&'a str> {
+/// The element in `described` of `object`, a `field:` or a `metric:` of the plan, without its
+/// meaning; `None` when the user cannot see such an element.
+fn described_element(object: &str, described: &ModelDescriptionDocument) -> Option<Element> {
     let (mut fields, mut metrics) = (
         described.datasets.iter().flat_map(|listed| &listed.fields),
         described.metrics.iter(),
     );
     if let Some(name) = object.strip_prefix(METRIC) {
         let metric = metrics.find(|metric| metric.reference == name)?;
-        return Some(&metric.reference);
+        return Some(Element::without_meaning(
+            ElementKind::Metric,
+            &metric.reference,
+        ));
     }
     let name = object.strip_prefix(FIELD)?;
     let field = fields.find(|field| field.reference == name)?;
-    Some(&field.reference)
+    Some(Element::without_meaning(
+        ElementKind::Field,
+        &field.reference,
+    ))
 }
 
 /// The field whose dataset and name are `parts`, with its meaning in `described`; without one
@@ -152,9 +175,10 @@ fn field_element(parts: &[String], described: &ModelDescriptionDocument) -> Elem
         .flat_map(|dataset| &dataset.fields)
         .find(|field| field.reference == reference)
         .map_or_else(
-            || Element::without_meaning(&reference),
+            || Element::without_meaning(ElementKind::Field, &reference),
             |field| {
                 Element::new(
+                    ElementKind::Field,
                     &field.reference,
                     field.label.as_ref(),
                     field.description.as_ref(),
@@ -171,9 +195,10 @@ fn metric_element(parts: &[String], described: &ModelDescriptionDocument) -> Ele
         .iter()
         .find(|metric| metric.reference == reference)
         .map_or_else(
-            || Element::without_meaning(&reference),
+            || Element::without_meaning(ElementKind::Metric, &reference),
             |metric| {
                 Element::new(
+                    ElementKind::Metric,
                     &metric.reference,
                     metric.label.as_ref(),
                     metric.description.as_ref(),

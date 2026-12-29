@@ -1,0 +1,56 @@
+version: "0.1.1"
+semantic_model:
+  - name: crm
+    description: Customers with a personal e-mail address, a secret that only an administrator sees and a row policy over their zone, and the stores they buy in
+    custom_extensions:
+      - vendor_name: COMMON
+        data: '{"namespace": "menura", "version": 1, "security_context": {"roles": ["admin", "analyst"], "attributes": [{"name": "zone", "type": "text"}]}}'
+    datasets:
+      - name: customers
+        source: crm.customers
+        primary_key: [customer_id]
+        fields:
+          - name: customer_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: customer_id}]}
+          - name: store_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: store_id}]}
+          - name: zone
+            label: Zone
+            description: The zone of the customer
+            expression: {dialects: [{dialect: ANSI_SQL, expression: zone}]}
+          - name: email
+            expression: {dialects: [{dialect: ANSI_SQL, expression: email}]}
+          - name: score
+            expression: {dialects: [{dialect: ANSI_SQL, expression: score}]}
+          - name: secret
+            expression: {dialects: [{dialect: ANSI_SQL, expression: secret}]}
+        custom_extensions:
+          - vendor_name: COMMON
+            data: '{"namespace": "menura", "version": 1, "access": {"mode": "roles", "roles": ["admin", "analyst"], "fields": [{"names": ["secret"], "roles": ["admin"]}]}, "row_access": [{"name": "own_zone", "condition": "zone = USER_ATTRIBUTE(''zone'')", "roles": ["analyst"]}]}'
+      - name: stores
+        source: crm.stores
+        primary_key: [store_id]
+        fields:
+          - name: store_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: store_id}]}
+          - name: city
+            expression: {dialects: [{dialect: ANSI_SQL, expression: city}]}
+        custom_extensions:
+          - vendor_name: COMMON
+            data: '{"namespace": "menura", "version": 1, "access": {"mode": "roles", "roles": ["admin", "analyst"]}}'
+    relationships:
+      - name: customer_store
+        from: customers
+        to: stores
+        from_columns: [store_id]
+        to_columns: [store_id]
+    metrics:
+      - name: total_score
+        description: The sum of the scores
+        expression: {dialects: [{dialect: ANSI_SQL, expression: SUM(customers.score)}]}
+      - name: address_count
+        description: The number of e-mail addresses
+        expression: {dialects: [{dialect: ANSI_SQL, expression: COUNT(DISTINCT customers.email)}]}
+      - name: secret_total
+        description: Secret total
+        expression: {dialects: [{dialect: ANSI_SQL, expression: SUM(customers.secret)}]}
