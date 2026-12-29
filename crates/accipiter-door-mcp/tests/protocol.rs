@@ -85,6 +85,34 @@ fn idn_6_7_mcp_1_2_mcp_6_2_an_administration_tool_is_unknown_to_a_token_of_every
     });
 }
 
+#[test]
+fn mcp_6_2_what_the_schema_refuses_is_an_error_of_the_protocol_and_the_rest_of_the_tool() {
+    with_door(async |door| {
+        let malformed = discover().with_body("{");
+        let batch = discover().with_body("[]");
+        let unknown = Ask::call("get_result", json!({}));
+        let against = Ask::call("list_catalog", json!({"limit": 0}));
+        for (ask, code) in [
+            (malformed, -32700),
+            (batch, -32600),
+            (unknown, -32602),
+            (against, -32602),
+        ] {
+            let reply = door.ask(&ask).await;
+            assert_eq!(reply.status, 400, "{ask:?}");
+            assert_eq!(reply.json()["error"]["code"], code, "{ask:?}");
+            assert_eq!(reply.json().get("result"), None, "{ask:?}");
+        }
+        // The schema admits 501 elements a page, and the function does not.
+        let result = door.call("list_catalog", json!({"limit": 501})).await;
+        assert_eq!(result["isError"], true);
+        assert_eq!(
+            result["structuredContent"]["code"],
+            "ACC_DIS_REQUEST_INVALID"
+        );
+    });
+}
+
 /// The answers to the methods that have one, as text.
 fn answered() -> Vec<String> {
     with_door(async |door| {

@@ -18,11 +18,13 @@ const fn unencrypted() -> Transport {
     }
 }
 
-/// The settings of the MCP door of the replica.
-fn mcp_settings() -> McpDoorSettings {
+/// The settings of the MCP door of the replica, which admits the origin of the page of this machine
+/// at the port `web_page`.
+fn mcp_settings(web_page: Option<u16>) -> McpDoorSettings {
+    let origins = web_page.map(|port| format!("http://localhost:{port}"));
     McpDoorSettings {
         listen: "127.0.0.1:0".parse().unwrap(),
-        allowed_origins: AllowedOrigins::new(Vec::new()).unwrap(),
+        allowed_origins: AllowedOrigins::new(origins.into_iter().collect()).unwrap(),
         transport: unencrypted(),
         metadata: ResourceMetadata::new(identity::MCP_RESOURCE, &[], None).unwrap(),
         tools_ttl: Duration::from_secs(3_600),
@@ -34,8 +36,9 @@ fn mcp_settings() -> McpDoorSettings {
 }
 
 /// Starts the API door and the MCP door of `path` on free ports of the loopback interface,
-/// unencrypted, in a thread of their own, and gives their addresses in this order.
-pub fn serve(path: QueryPath) -> (SocketAddr, SocketAddr) {
+/// unencrypted, in a thread of their own, and gives their addresses in this order. `web_page` is that
+/// of [`mcp_settings`].
+pub fn serve(path: QueryPath, web_page: Option<u16>) -> (SocketAddr, SocketAddr) {
     let settings = ApiDoorSettings {
         listen: "127.0.0.1:0".parse().unwrap(),
         allowed_origins: AllowedOrigins::new(Vec::new()).unwrap(),
@@ -50,7 +53,7 @@ pub fn serve(path: QueryPath) -> (SocketAddr, SocketAddr) {
             .unwrap();
         runtime.block_on(async move {
             let path = Arc::new(path);
-            let mcp = accipiter_door_mcp::start(mcp_settings(), Arc::clone(&path));
+            let mcp = accipiter_door_mcp::start(mcp_settings(web_page), Arc::clone(&path));
             let mcp = mcp.await.unwrap();
             let door = start(DoorSwitch::On(settings), path)
                 .await

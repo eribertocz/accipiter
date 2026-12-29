@@ -441,7 +441,7 @@ impl Replica {
         let path = query_path(&root, places, fixture, &example, lanes);
         let path = clients.limit(path, &root);
         let cache = result_cache(cached);
-        let (address, mcp) = serve(path.with_cache(Arc::clone(&cache) as _));
+        let (address, mcp) = serve(path.with_cache(Arc::clone(&cache) as _), clients.web_page);
         let profiles = PROFILES.iter().map(|name| profile(address, name)).collect();
         Some(Self {
             root,

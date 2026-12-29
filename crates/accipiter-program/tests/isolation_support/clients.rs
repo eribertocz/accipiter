@@ -19,6 +19,8 @@ pub struct Clients {
     pub limits: ClientLimits,
     /// The most the spools take together, `storage.local_temp.max_bytes`.
     pub spool_bytes: u64,
+    /// The port of a web page of this machine, whose origin the MCP door admits (MCP-2.5).
+    pub web_page: Option<u16>,
 }
 
 impl Default for Clients {
@@ -26,6 +28,7 @@ impl Default for Clients {
         Self {
             limits: ClientLimits::default(),
             spool_bytes: 1 << 30,
+            web_page: None,
         }
     }
 }
