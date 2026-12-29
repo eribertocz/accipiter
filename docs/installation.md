@@ -338,9 +338,9 @@ declared: without a table of its own, a lane takes its limits from `[limits.defa
 | `external` | People of other companies: an issuer with `user_type = "external"` or `lane = "external"` | 1, only if an issuer uses it |
 | `agents` | Assistants and programs: whoever uses the MCP door, the clients of `agent_clients` and `machine_clients`, and an issuer with `user_type = "machine"` or `lane = "agents"` | 1, only if the MCP door is on or an issuer uses it |
 
-**To give a lane to an assistant** that uses the API door, name its client in the issuer that signs its tokens. The client
-is the one the identity provider gives the assistant, not a person: whoever asks through it keeps
-their own permissions, and only the lane changes (LIM-2.2a).
+**To give a lane to an assistant** that uses the API door, name its client in the issuer that signs
+its tokens. The client is the one the identity provider gives the assistant, not a person: whoever
+asks through it keeps their own permissions, and only the lane changes (LIM-2.2a).
 
 ```toml
 [[identity.issuers]]
@@ -416,8 +416,9 @@ certificate = "secret:tsa_a_certificate"
 ```
 
 - **The copy** (`[storage.seals_copy]`) is a second place: a directory on another
-  disk, by its absolute path from 0.10.0 or its `file://` address (ADM-10.15), or an `s3://` bucket with its own `credentials`, never those, nor the bucket or the
-  directory, of another place; otherwise Accipiter does not start, `ACC_OPS_SEALS_NOT_SEPARATE`
+  disk, by its absolute path from 0.10.0 or its `file://` address (ADM-10.15), or an `s3://` bucket
+  with its own `credentials`, never those, nor the bucket or the directory, of another place;
+  otherwise Accipiter does not start, `ACC_OPS_SEALS_NOT_SEPARATE`
   (OPS-2.12). After each seal, Accipiter writes the same bytes under the same name to the copy,
   and the next seal copies whatever is missing. A copy that fails raises the alarm
   `seal_copy_failed`; it never stops serving nor delays a seal. Verification compares each seal
@@ -741,7 +742,7 @@ Go one minor version at a time, each with the guide of the version you go to.
    to write for each thing to correct.
 6. Start every replica. Put each one back once its `/readyz` answers 200 (section 4).
 
-Nothing else in the configuration has to change. The MCP door stays off until you
+No other key of the configuration was removed. The MCP door stays off until you
 [turn it on](#the-mcp-door-for-assistants).
 
 A session that a client had open, a result of the cache and the status of a request may stop being
