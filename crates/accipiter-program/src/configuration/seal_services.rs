@@ -3,7 +3,7 @@
 //!
 //! `[storage.seals_copy]` is optional; when present it is a place like the others: `url` and
 //! `max_bytes` are required, `credentials` is required for an `s3://` copy and refused for a
-//! `file://` one (OPS-2.8). `[[audit.timestamps]]` holds at most two entries, each with a
+//! local directory, given as its `file://` address or as its absolute path (OPS-2.8, ADM-10.15). `[[audit.timestamps]]` holds at most two entries, each with a
 //! `name` of 1 to 64 characters among `a`-`z`, `0`-`9`, `_` and `-` that no other entry has, an
 //! `https://` `url` (`http://` only in development mode) and the secret of its `certificate`.
 //! Anything else is `value not allowed` on the key at fault (AUD-7.5, ADM-2.11).
@@ -49,7 +49,7 @@ pub fn findings(table: &Table, found: &mut Vec<Found>) {
 
 /// `[storage.seals_copy]`, when declared and valid.
 pub fn seals_copy(storage: &Table) -> Option<PlaceDeclaration> {
-    super::startup::place_declaration("seals_copy", table_at(storage, "seals_copy")?)
+    super::startup::place_declaration(table_at(storage, "seals_copy")?)
 }
 
 /// The entries of `[[audit.timestamps]]`, none when absent; `None` when one is a problem,

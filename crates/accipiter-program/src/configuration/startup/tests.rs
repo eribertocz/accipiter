@@ -219,14 +219,14 @@ fn ops_2_8_a_local_place_is_a_file_url_without_credentials() {
 }
 
 #[test]
-fn adm_10_8_the_three_places_take_an_absolute_path_as_its_file_address() {
+fn adm_10_8_adm_10_15_every_place_takes_an_absolute_path_as_its_file_address() {
     let root = if cfg!(windows) { "C:/data" } else { "/data" };
     let address = if cfg!(windows) {
         "file:///C:/data"
     } else {
         "file:///data"
     };
-    for place in ["durable", "seals", "work"] {
+    for place in ["durable", "seals", "work", "seals_copy"] {
         let section = |url: &str| -> Table {
             format!("url = \"{url}/{place}\"\nmax_bytes = \"1GB\"\n")
                 .parse()
@@ -236,19 +236,15 @@ fn adm_10_8_the_three_places_take_an_absolute_path_as_its_file_address() {
         let mut found = Vec::new();
         place_findings(place, Some(&path), &mut found);
         assert_eq!(found, Vec::new());
-        let declared = place_declaration(place, &path);
+        let declared = place_declaration(&path);
         assert!(declared.is_some());
-        assert_eq!(declared, place_declaration(place, &section(address)));
+        assert_eq!(declared, place_declaration(&section(address)));
         let mut with_credentials = path;
         with_credentials.insert("credentials".to_owned(), Value::from("secret:s"));
         place_findings(place, Some(&with_credentials), &mut found);
         let key = format!("storage.{place}.credentials");
         assert_eq!(found, [(key, Problem::ValueNotAllowed)]);
     }
-    let copy: Table = format!("url = \"{root}/copy\"\nmax_bytes = \"1GB\"\n")
-        .parse()
-        .unwrap();
-    assert_eq!(place_declaration("seals_copy", &copy), None);
 }
 
 #[test]

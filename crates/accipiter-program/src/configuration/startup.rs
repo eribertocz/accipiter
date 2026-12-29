@@ -282,7 +282,7 @@ pub fn startup(table: &Table, s3: Option<&S3Endpoint>) -> Option<StartupSettings
     let storage = table_at(table, "storage")?;
     let text =
         |section: &Table, key: &str| section.get(key).and_then(Value::as_str).map(str::to_owned);
-    let place = |name: &str| place_declaration(name, table_at(storage, name)?);
+    let place = |name: &str| place_declaration(table_at(storage, name)?);
     let local = table_at(storage, "local_temp")?;
     Some(StartupSettings {
         storage: StorageDeclaration {
