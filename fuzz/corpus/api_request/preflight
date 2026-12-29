@@ -1,0 +1,5 @@
+OPTIONS /v1/query HTTP/1.1
+host: accipiter.test.example
+origin: https://ceyx.company.example
+access-control-request-method: POST
+

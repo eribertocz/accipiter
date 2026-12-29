@@ -1,0 +1,2 @@
+!{"alg": "EdDSA", "kid": "UDDReOZl1ipXAfp9wYsm13sDBMK5og--QWdBjzuf6o4", "typ": "JWT"}
+{"env": "prod", "exp": 1795896000, "iat": 1795867200, "iss": "https://accipiter.company.example", "issuer_id": "corporate", "jti": "0193a1b0-1111-7222-8333-444455556666", "kind": "current", "manifest": "m-2026-11-28-01", "model": "mh-4f2a", "ref": "2026-11-28T08:00:00.000000-04:00", "short": false, "sub": "u-1842", "tz": "America/La_Paz"}

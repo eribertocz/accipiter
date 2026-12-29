@@ -1,0 +1,4 @@
+GET /v1/audit/mine?limit=2 HTTP/1.1
+host: accipiter.test.example
+authorization: Bearer test-token-all
+

@@ -1,0 +1,7 @@
+POST /v1/sessions/current/renew HTTP/1.1
+host: accipiter.test.example
+authorization: Bearer test-token-all
+content-type: application/json
+content-length: 25
+
+{"duration_seconds": 600}

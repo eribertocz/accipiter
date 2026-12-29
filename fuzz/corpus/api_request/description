@@ -1,0 +1,4 @@
+GET /v1/openapi.json HTTP/1.1
+host: accipiter.test.example
+authorization: Bearer test-token-all
+

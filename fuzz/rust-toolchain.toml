@@ -1,0 +1,5 @@
+# The nightly compiler of the fuzz targets, pinned to an exact date. Nothing else uses it: building,
+# testing and releasing Accipiter use the stable compiler of the root (TEC-5.3).
+[toolchain]
+channel = "nightly-2026-11-20"
+profile = "minimal"

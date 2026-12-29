@@ -1,0 +1,4 @@
+POST /v1/batch HTTP/1.1
+host: accipiter.test.example
+authorization: Bearer test-token-all
+

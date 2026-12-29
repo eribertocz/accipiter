@@ -1,0 +1,5 @@
+GET /v1/sessions/current/news HTTP/1.1
+host: accipiter.test.example
+authorization: Bearer test-token-all
+accipiter-session: closed-ticket
+

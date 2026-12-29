@@ -1,0 +1,7 @@
+POST /v1/sessions HTTP/1.1
+host: accipiter.test.example
+authorization: Bearer test-token-all
+content-type: application/json
+content-length: 31
+
+{"time_zone": "America/La_Paz"}

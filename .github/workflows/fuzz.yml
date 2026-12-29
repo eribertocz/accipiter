@@ -1,0 +1,91 @@
+# The garbage requests (TST-2.13, CIN-2.2): every target for ten minutes, every night. The job calls
+# the `just` recipe of its own name; this file holds no check logic. An input that shows a weakness
+# of security appears neither in the log nor in an artifact, which anyone can read: the job uploads
+# nothing, and `scripts/ci/fuzz.py` decides what its findings say.
+# Actions are pinned by full commit hash and the check reads the repository only (CIN-1.3). No
+# secret is used (CIN-3.4) and nothing is retried (CIN-3.3).
+name: fuzz
+
+on:
+  schedule:
+    - cron: "13 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  # Exact versions of the tools the check runs (TEC-5.1). The nightly compiler of the
+  # targets comes from `fuzz/rust-toolchain.toml` (TEC-5.3).
+  JUST_VERSION: 1.59.0
+  CARGO_FUZZ_VERSION: 0.13.2
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  fuzz:
+    name: fuzz
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs:
+      findings: ${{ steps.found.outputs.findings }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: cargo --version
+      - name: Cache the tools
+        id: tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/just
+            ~/.cargo/bin/cargo-fuzz
+          key: tools-${{ runner.os }}-${{ runner.arch }}-just-${{ env.JUST_VERSION }}-fuzz-${{ env.CARGO_FUZZ_VERSION }}-${{ hashFiles('rust-toolchain.toml') }}
+      - name: Install just and cargo-fuzz
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: cargo install --locked "just@${JUST_VERSION}" "cargo-fuzz@${CARGO_FUZZ_VERSION}"
+      # The compiled third-party dependencies and the cargo registry, never the crates of the
+      # workspace (CIN-1.8).
+      - name: Cache the compiled dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: fuzz
+          workspaces: fuzz -> ../target/fuzz/build
+          cache-bin: "false"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # Its limit is below that of the job, so that a check that hangs is reported too.
+      - name: Run the check
+        timeout-minutes: 70
+        run: just fuzz
+      - name: Read what the check found
+        id: found
+        if: failure()
+        run: python3 scripts/ci/open_findings.py read target/fuzz/findings.json >> "$GITHUB_OUTPUT"
+
+  # One issue for each finding, never a second one while the first is open (CIN-2). Only this job
+  # writes issues, and it runs no code of the check.
+  report:
+    name: report
+    needs: fuzz
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Open the issues
+        env:
+          FINDINGS: ${{ needs.fuzz.outputs.findings }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/open_findings.py open fuzz

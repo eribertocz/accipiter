@@ -1,0 +1,7 @@
+POST /v1/receipts/compare HTTP/1.1
+host: accipiter.test.example
+authorization: Bearer test-token-all
+content-type: application/json
+content-length: 94
+
+{"requests": ["0193a1b0-1111-7222-8333-444455556666", "0193a1b0-1111-7222-8333-444455556667"]}

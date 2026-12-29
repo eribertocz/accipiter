@@ -1,0 +1,7 @@
+POST /v1/explain HTTP/1.1
+host: accipiter.test.example
+authorization: Bearer test-token-all
+content-type: application/json
+content-length: 35
+
+{"query": {"metrics": ["sales.n"]}}

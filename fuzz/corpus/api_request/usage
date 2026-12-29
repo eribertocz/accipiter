@@ -1,0 +1,4 @@
+GET /v1/usage?from=2026-12-01&to=2026-12-02 HTTP/1.1
+host: accipiter.test.example
+authorization: Bearer test-token-all
+

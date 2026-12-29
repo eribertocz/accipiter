@@ -1,0 +1,4 @@
+GET /v1/catalog?view=brief&limit=5 HTTP/1.1
+host: accipiter.test.example
+authorization: Bearer test-token-all
+

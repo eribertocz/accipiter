@@ -1,0 +1,2 @@
+# The seeds are bytes that a target reads as they are, line ends included.
+corpus/** -text
