@@ -31,5 +31,5 @@ pub mod values;
 pub use body::RequestBody;
 pub use json_result::{batch_rows, columns_value, result_document, result_value};
 pub use json_values::ValueError;
-pub use rejection::rejection_document;
+pub use rejection::{error_document, rejection_document};
 pub use ticket::{OutsideTicket, read_ticket};
