@@ -149,7 +149,7 @@ What each version needs from them:
 | Signed receipt in three levels; exact repeat inside the Mergus window | Repeating outside the window or over live tables |
 | Chained and sealed audit log | — |
 | Cache with no time expiry for versioned data | Cache of live tables |
-| DuckDB over DuckLake with pinned reads; ClickHouse with live tables | Iceberg, Delta and loose Parquet files (`ACC_EXD_PIN_KIND_UNSUPPORTED`); remote DuckDB server (Quack) |
+| DuckDB over DuckLake with pinned reads; ClickHouse with live tables | Iceberg, Delta and loose Parquet files, DuckLake catalogs in PostgreSQL and data in object storage (`ACC_EXD_PIN_KIND_UNSUPPORTED`); remote DuckDB server (Quack) |
 | Six lanes with fair queuing and quotas | — |
 | Jobs, export to Parquet and Arrow, pages, batch, warm | CSV and spreadsheets; notifications to external addresses |
 | Contracts frozen in major version 1 | — |
@@ -162,7 +162,8 @@ What each version needs from them:
 | 1.2.0 | Pins `iceberg_snapshot`, `delta_version`, `parquet_files` and `connect` | — |
 | 1.3.0 | Parameters in prepared statements of the SQL door | Menura 1.6.0 |
 | 1.x | MCP tasks extension; `PollFlightInfo` in the SQL door | Support in the common clients |
-| 1.x | Remote DuckDB executor (Quack) | Maturity of Quack |
+| 1.x, the first after Mergus publishes this way | DuckLake catalogs in PostgreSQL with their data in object storage, the Mergus profile `cloud`, read with a role that can only read (decision 0136) | Mergus: publishing to a `cloud` gold |
+| 1.x | Remote DuckDB executor (Quack) | Quack declared stable by DuckDB; after the `cloud` profile |
 | 1.x | Signing keys in a hardware security module or a key service (OPS-4.4) | — |
 | 1.x | Shared state server, if per-replica limits are not enough (OPS-3.4) | The maintainer's decision |
 | 1.x | mTLS | — |
