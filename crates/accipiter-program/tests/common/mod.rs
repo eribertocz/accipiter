@@ -142,7 +142,7 @@ pub fn copy_executable(source: &Path, destination: &Path) {
 /// The variable by which `cargo-llvm-cov` tells an instrumented binary where to write its
 /// profile, an absolute path (CIN-1.11). It is the one variable a run keeps beside those of its
 /// environment, so that a measured run writes nothing in its working directory.
-const PROFILE_FILE: &str = "LLVM_PROFILE_FILE";
+pub const PROFILE_FILE: &str = "LLVM_PROFILE_FILE";
 
 /// Run `program` with `arguments`, in `directory`, with only the variables of `environment`
 /// and, when the coverage check measures the run, [`PROFILE_FILE`].

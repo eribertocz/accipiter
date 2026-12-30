@@ -39,6 +39,10 @@ const ISSUER_ENUMERATIONS: [(&str, &[&str]); 3] = [
 /// (ADM-2.12), and no report proposes it.
 const LATER_VALUE: &str = "mtls";
 
+/// The tables that this version does not read, by their dotted path: the jobs and the `ClickHouse`
+/// executor of later versions (ADM-2.12).
+const LATER_TABLES: [&[&str]; 2] = [&["jobs"], &["executors", "clickhouse"]];
+
 /// The dotted key of the API door.
 pub const API: &str = "doors.api";
 
@@ -112,6 +116,7 @@ pub fn form_findings(table: &Table) -> Vec<Found> {
         &ENVIRONMENTS,
         &mut found,
     );
+    later_tables(table, &mut found);
     identity(table, &mut found);
     door(table, &mut found);
     mcp_door::form_findings(table, &mut found);
@@ -122,6 +127,18 @@ pub fn form_findings(table: &Table) -> Vec<Found> {
     super::revocations::form_findings(table, &mut found);
     super::cache::form_findings(table, &mut found);
     found
+}
+
+/// Reports each table of [`LATER_TABLES`] that is present, whatever it holds, as `not yet
+/// available` (ADM-2.12).
+fn later_tables(table: &Table, found: &mut Vec<Found>) {
+    for path in LATER_TABLES {
+        let mut keys = path.iter();
+        let first = keys.next().and_then(|key| table.get(*key));
+        if keys.fold(first, |value, key| value?.get(*key)).is_some() {
+            found.push((path.join("."), Problem::NotYetAvailable));
+        }
+    }
 }
 
 /// Reports `value not allowed` for the string at `key` of `table` when it is not in `allowed`,
@@ -249,6 +266,24 @@ mod tests {
                            [doors.api]\nenabled = true\nlisten = \"127.0.0.1:8443\"\n";
         assert_eq!(findings(development), vec![]);
         assert_eq!(findings("[identity]\nresource = \"r\"\n"), vec![]);
+    }
+
+    #[test]
+    fn adm_2_12_the_tables_of_later_versions_are_not_yet_available() {
+        let identity = "[identity]\nresource = \"r\"\n";
+        let later = |key: &str| (key.to_owned(), Problem::NotYetAvailable);
+        for (tables, key) in [
+            ("[jobs]\n", "jobs"),
+            ("[jobs.pages]\nmax_page_rows = 5\n", "jobs"),
+            ("[executors.clickhouse]\n", "executors.clickhouse"),
+            (
+                "[executors.clickhouse.sources.events]\nuser = \"u\"\n",
+                "executors.clickhouse",
+            ),
+        ] {
+            let text = format!("{identity}{tables}");
+            assert_eq!(findings(&text), vec![later(key)], "{tables}");
+        }
     }
 
     #[test]

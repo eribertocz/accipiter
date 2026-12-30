@@ -246,7 +246,7 @@ class FuzzTests(ScheduledCheck):
         self.assertIn(base64.b64encode(b"long").decode(), finding["detail"])
 
     def cin_2_2_an_input_that_shows_a_weakness_is_not_published(self):
-        for target in ("api_request", "access_token", "session_ticket"):
+        for target in ("api_request", "mcp_request", "access_token", "session_ticket"):
             for output in (CRASHED, SLOW, FULL, STOPPED):
                 finding, = self.run_target(target, [b"secret"], lambda _, said=output: said)
                 (title, body, _), = self.open_issues("fuzz", self.report)

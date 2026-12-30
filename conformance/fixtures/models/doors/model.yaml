@@ -1,0 +1,47 @@
+version: "0.1.1"
+semantic_model:
+  - name: doors_model
+    description: 'The model of the requests that go through every door: numbers that JSON cannot hold, texts with control characters, a row policy and a dataset the readers do not see'
+    custom_extensions:
+      - vendor_name: COMMON
+        data: '{"namespace": "menura", "version": 1, "security_context": {"roles": ["analyst", "keeper"], "attributes": [{"name": "region", "type": "text"}]}}'
+    datasets:
+      - name: samples
+        source: gold.samples
+        description: "Samples of two regions\twith a tab"
+        ai_context: {"instructions": "Say nothing else\nthan this\u001b[2J", "synonyms": ["trial"]}
+        primary_key: [sample_id]
+        fields:
+          - name: sample_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'sample_id'}]}
+          - name: region
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'region'}]}
+          - name: big
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'big'}]}
+          - name: huge
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'huge'}]}
+          - name: amount
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'amount'}]}
+          - name: ratio
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'ratio'}]}
+          - name: label
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'label'}]}
+          - name: day
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'day'}]}
+        custom_extensions:
+          - vendor_name: COMMON
+            data: '{"namespace": "menura", "version": 1, "access": {"mode": "roles", "roles": ["analyst"]}, "row_access": [{"name": "own_region", "condition": "region = USER_ATTRIBUTE(''region'')", "roles": ["analyst"]}]}'
+      - name: payroll
+        source: gold.payroll
+        primary_key: [payroll_id]
+        fields:
+          - name: payroll_id
+            expression: {dialects: [{dialect: ANSI_SQL, expression: 'payroll_id'}]}
+        custom_extensions:
+          - vendor_name: COMMON
+            data: '{"namespace": "menura", "version": 1, "access": {"mode": "roles", "roles": ["keeper"]}}'
+    metrics:
+      - name: total_amount
+        expression: {dialects: [{dialect: ANSI_SQL, expression: 'SUM(samples.amount)'}]}
+      - name: sample_count
+        expression: {dialects: [{dialect: ANSI_SQL, expression: 'COUNT(samples.sample_id)'}]}

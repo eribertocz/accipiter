@@ -144,10 +144,9 @@ mod tests {
         }
     }
 
-    #[test]
-    fn mcp_2_2b_the_recorded_code_is_the_code_as_text() {
-        let requested = String::new();
-        for error in [
+    /// One error of each kind.
+    fn every() -> [ProtocolError; 7] {
+        [
             ProtocolError::ParseError,
             ProtocolError::InvalidRequest,
             ProtocolError::InvalidParams,
@@ -155,10 +154,33 @@ mod tests {
                 location: String::new(),
             },
             ProtocolError::HeaderMismatch,
-            ProtocolError::UnsupportedVersion { requested },
+            ProtocolError::UnsupportedVersion {
+                requested: String::new(),
+            },
             ProtocolError::MethodNotFound,
-        ] {
+        ]
+    }
+
+    #[test]
+    fn mcp_2_2b_the_recorded_code_is_the_code_as_text() {
+        for error in every() {
             assert_eq!(error.recorded_code(), error.code().to_string());
+        }
+    }
+
+    #[test]
+    fn mcp_6_4_no_code_of_accipiter_is_in_the_range_of_the_protocol() {
+        let reserved = -32099..=-32020;
+        // The two of the range are those the protocol defines; the door invents none.
+        let codes = every().map(|error| error.code());
+        let of_protocol: Vec<_> = codes
+            .iter()
+            .filter(|code| reserved.contains(*code))
+            .collect();
+        assert_eq!(of_protocol, [&-32020, &-32022]);
+        for code in accipiter_contracts::codes::ErrorCode::ALL {
+            assert!(code.text().starts_with("ACC_"), "{}", code.text());
+            assert!(code.text().parse::<i64>().is_err(), "{}", code.text());
         }
     }
 }

@@ -86,6 +86,17 @@ pin-extension file platform:
     fi
     echo "{{file}} {{platform}} $found $address"
 
+# The SHA-256 of the files of the release `version` of `name` (`accipiter` or `ornis`), to take a pin
+# (CIN-1.14): it prints the list of sums only once its Sigstore bundle is verified against the
+# repository of the publisher, its release workflow and the tag. Needs `gh`. It writes nothing.
+pin-release name version:
+    @python3 scripts/ci/release_sums.py "{{name}}" "{{version}}"
+
+# Where each pinned SHA-256 comes from (CIN-1.14): the signed list of its release, or a note with
+# its source and its day for the closed list of exceptions. Needs `gh` and the network.
+pins:
+    @{{run}} pins "python3 scripts/ci/check_pins.py"
+
 # Code format (ENG-3.3).
 format:
     @{{run}} format "cargo fmt --all --check"
@@ -110,9 +121,13 @@ test: ducklake upstream
 
 # The line coverage of each crate against its floor in `coverage-floors.toml` (CIN-1.11), measured
 # by `cargo-llvm-cov` over the tests of `test`. Needs `cargo-llvm-cov` and the `llvm-tools`
-# component of the toolchain.
+# component of the toolchain. The main process kills a worker that refused to start or was lost, and
+# a test kills a replica, while that program may be exiting: a profile written at the exit is then cut
+# short, and one unreadable profile fails the merge. In the continuous mode a program keeps its
+# profile whole from its start, so killing it breaks nothing and its lines count. A profile that
+# cannot be read for another reason still fails.
 coverage: ducklake upstream
-    @{{run}} coverage "cargo llvm-cov --locked --workspace --all-targets --json --summary-only --output-path target/coverage.json" "python3 scripts/ci/check_coverage.py target/coverage.json"
+    @{{run}} coverage "cargo llvm-cov --continuous-mode --locked --workspace --all-targets --json --summary-only --output-path target/coverage.json" "python3 scripts/ci/check_coverage.py target/coverage.json"
 
 # The upstream test data at the pinned commits, in `target/upstream/<project>/<commit>/`
 # (TST-3.5): the example manifests of Mergus and the conformance models of Menura. Without
@@ -128,6 +143,18 @@ upstream:
 fidelity: ducklake upstream
     @python3 scripts/ci/fidelity_plans.py
     @{{run}} fidelity "cargo test --locked -p accipiter-worker --test fidelity -- --ignored --nocapture"
+
+# The parity requests (TST-2.6): each one through the API door and the MCP door of one replica gives
+# the same values, the same fingerprint and the same rejection. `test` runs them too. The first
+# command builds the worker, which the replica starts.
+parity: ducklake upstream
+    @{{run}} parity "cargo build --locked -p accipiter-program -p accipiter-worker" "cargo test --locked -p accipiter-program -p accipiter-worker --test parity"
+
+# The MCP door against the official conformance suite and a client built with an official SDK
+# (TST-3.3), through a real replica. Needs Node 22 and the network, for the packages of
+# `scripts/mcp_conformance/package-lock.json`.
+mcp-conformance: ducklake upstream
+    @{{run}} mcp-conformance "python3 scripts/ci/install_mcp_tools.py" "cargo build --locked -p accipiter-program -p accipiter-worker" "cargo test --locked -p accipiter-program -p accipiter-worker --test mcp_conformance -- --ignored"
 
 # Dependency policy and the approved list (TEC-2, TEC-6, OPS-6).
 dependencies:
@@ -208,14 +235,14 @@ identity-providers: ducklake
 # The conditional writes of OPS-2.3, the deletion in the work place (OPS-2.5), the records of
 # the audit log (AUD-1.6, decision 0071), the reading of a publication from the Mergus catalog
 # (SES-6.2), a session closed on one replica and used on another (SES-7.2, OPS-3.3) and the
-# coexistence of a replica of 0.8.0 and one of the branch (ADM-8.3, TST-2.14) against a real
+# upgrade from 0.9.0 to the branch (ADM-8.3, TST-2.14) against a real
 # S3-compatible server (TST-3.6). It runs when the container `accipiter-object-storage` is running, with the
 # buckets `accipiter-durable`, `accipiter-work` and `mergus-catalog`, and `accipiter-seals`
 # owned by credentials of its own, as the `object-storage` job of CI starts it, and reads the
 # address and the credentials of the server from `ACCIPITER_TEST_S3_ENDPOINT`,
 # `ACCIPITER_TEST_S3_ACCESS_KEY_ID`, `ACCIPITER_TEST_S3_SECRET_ACCESS_KEY`,
 # `ACCIPITER_TEST_S3_SEALS_ACCESS_KEY_ID` and `ACCIPITER_TEST_S3_SEALS_SECRET_ACCESS_KEY`. The
-# coexistence test runs the binaries of 0.8.0 in `ACCIPITER_TEST_PREVIOUS_RELEASE`, which
+# upgrade test runs the binaries of 0.9.0 in `ACCIPITER_TEST_PREVIOUS_RELEASE`, which
 # `scripts/ci/fetch_previous_release.py` fetches in CI; without them it skips, or fails when
 # `CI` is set. Without the container the recipe prints one skip line, or fails when `CI` is
 # set, since in CI the container is always started. Every command names the same three packages, so

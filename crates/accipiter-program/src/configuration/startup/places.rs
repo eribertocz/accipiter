@@ -27,7 +27,7 @@ pub fn place_findings(place: &str, section: Option<&Table>, found: &mut Vec<Foun
             None if key == "url" || !PLACES.contains(&place) => {
                 found.push((path(key), Problem::Required));
             }
-            Some(value) if !is_place_value(place, key, value) => {
+            Some(value) if !is_place_value(key, value) => {
                 found.push((path(key), Problem::ValueNotAllowed));
             }
             _ => {}
@@ -36,8 +36,7 @@ pub fn place_findings(place: &str, section: Option<&Table>, found: &mut Vec<Foun
     let url = section
         .and_then(|section| section.get("url"))
         .and_then(Value::as_str);
-    let local =
-        url.is_some_and(|url| url.starts_with("file:") || local_place(place, url).is_some());
+    let local = url.is_some_and(|url| url.starts_with("file:") || local_directory(url).is_some());
     match section.and_then(|section| section.get("credentials")) {
         None if !local => found.push((path("credentials"), Problem::Required)),
         Some(_) if local => found.push((path("credentials"), Problem::ValueNotAllowed)),
@@ -48,28 +47,17 @@ pub fn place_findings(place: &str, section: Option<&Table>, found: &mut Vec<Foun
     }
 }
 
-/// The directory of the local place `place` at `url`: `file:///<absolute path>` (OPS-2.8) or, for
-/// the durable, seals and work places, the absolute path itself (ADM-10.8). `None` for any other
-/// text.
-fn local_place(place: &str, url: &str) -> Option<PathBuf> {
-    if PLACES.contains(&place) {
-        local_directory(url)
-    } else {
-        local_path_from_url(url)
-    }
-}
-
-/// The local directory at `url`: `file:///<absolute path>`, or the absolute path itself
-/// (ADM-10.8, ADM-10.13).
+/// The local directory at `url`: `file:///<absolute path>` (OPS-2.8), or the absolute path itself
+/// (ADM-10.8, ADM-10.13, ADM-10.15). `None` for any other text.
 pub fn local_directory(url: &str) -> Option<PathBuf> {
     local_path_from_url(url).or_else(|| Path::new(url).is_absolute().then(|| url.into()))
 }
 
-/// Whether `value` has the form of the key `key` of the place `place`.
-fn is_place_value(place: &str, key: &str, value: &Value) -> bool {
+/// Whether `value` has the form of the key `key` of a place.
+fn is_place_value(key: &str, value: &Value) -> bool {
     match value.as_str() {
         Some(url) if key == "url" => {
-            BucketName::from_url(url).is_some() || local_place(place, url).is_some()
+            BucketName::from_url(url).is_some() || local_directory(url).is_some()
         }
         _ => place_value_valid(key, value),
     }
@@ -91,12 +79,12 @@ pub fn max_bytes(text: &str) -> Option<MaxBytes> {
     byte_size(text).and_then(MaxBytes::new)
 }
 
-/// The place `place` of `section`: a local directory (OPS-2.8, ADM-10.8), else an `s3://` bucket
+/// The place of `section`: a local directory (OPS-2.8, ADM-10.8, ADM-10.15), else an `s3://` bucket
 /// with its credentials (OPS-2.1).
-pub fn place_declaration(place: &str, section: &Table) -> Option<PlaceDeclaration> {
+pub fn place_declaration(section: &Table) -> Option<PlaceDeclaration> {
     let text = |key: &str| section.get(key).and_then(Value::as_str);
     let url = text("url")?;
-    let location = match local_place(place, url) {
+    let location = match local_directory(url) {
         Some(path) => PlaceLocation::Local { path },
         None => PlaceLocation::S3 {
             bucket: BucketName::from_url(url)?,

@@ -114,12 +114,16 @@ fn adm_10_7_the_address_and_the_port_replace_listen() {
 }
 
 #[test]
-fn adm_10_8_a_place_is_its_path_or_its_file_address() {
+fn adm_10_8_adm_10_15_a_place_is_its_path_or_its_file_address() {
     let mut installation = Installation::new("path-places");
-    assert_eq!(check(&installation), "ok\n");
     let root = text_of(installation.root());
+    let copy =
+        format!("\n[storage.seals_copy]\nurl = \"{root}/seals_copy\"\nmax_bytes = \"20GB\"\n");
+    installation.configuration.push_str(&copy);
+    installation.configure();
+    assert_eq!(check(&installation), "ok\n");
     let address = format!("file:///{}", root.trim_start_matches('/'));
-    for place in ["durable", "seals", "work"] {
+    for place in ["durable", "seals", "work", "seals_copy"] {
         let url = |root: &str| format!("url = \"{root}/{place}\"");
         installation.change(&url(&root), &url(&address));
     }

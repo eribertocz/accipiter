@@ -17,6 +17,7 @@ cargo-fuzz = true
 accipiter-contracts = { path = "../crates/accipiter-contracts" }
 accipiter-core = { path = "../crates/accipiter-core" }
 accipiter-door-api = { path = "../crates/accipiter-door-api" }
+accipiter-door-mcp = { path = "../crates/accipiter-door-mcp" }
 accipiter-http = { path = "../crates/accipiter-http" }
 accipiter-identity = { path = "../crates/accipiter-identity" }
 accipiter-ports = { path = "../crates/accipiter-ports" }
@@ -37,6 +38,13 @@ toml = { version = "=1.2.3", default-features = false, features = ["std", "parse
 [[bin]]
 name = "api_request"
 path = "fuzz_targets/api_request.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mcp_request"
+path = "fuzz_targets/mcp_request.rs"
 test = false
 doc = false
 bench = false

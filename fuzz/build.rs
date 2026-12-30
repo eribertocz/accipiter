@@ -6,9 +6,11 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// The module of the library that holds the helpers, and the crate they come from.
-const HELPERS: [(&str, &str); 3] = [
+/// The module of the library that holds the helpers, and the crate they come from. Each crate keeps
+/// its place beside the others, since the helpers of a door take some of those of another.
+const HELPERS: [(&str, &str); 4] = [
     ("door", "accipiter-door-api"),
+    ("mcp", "accipiter-door-mcp"),
     ("identity", "accipiter-identity"),
     ("session", "accipiter-session"),
 ];
@@ -25,11 +27,11 @@ fn main() -> io::Result<()> {
             let source = tests.join(folder);
             println!("cargo::rerun-if-changed={}", source.display());
             if source.is_dir() {
-                copy(&source, &output.join(module).join(folder))?;
+                copy(&source, &output.join(name).join("tests").join(folder))?;
             }
         }
         modules.push_str(&format!(
-            "/// The test helpers of `{name}`.\n#[path = \"{module}/common/mod.rs\"]\npub mod {module};\n"
+            "/// The test helpers of `{name}`.\n#[path = \"{name}/tests/common/mod.rs\"]\npub mod {module};\n"
         ));
     }
     fs::write(output.join("helpers.rs"), modules)

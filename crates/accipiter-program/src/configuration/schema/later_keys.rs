@@ -6,8 +6,13 @@
 use super::{SecretUse, Shape, TableShape};
 use crate::configuration::limits::{LANES, LATER_LANES};
 
-/// Adds the keys of this module to those the reference shows.
+/// Adds the keys of this module to those the reference shows, and marks those that this version
+/// does not offer yet, which no report proposes (ADM-2.11a, ADM-2.12).
 pub(super) fn apply(root: &mut TableShape) {
+    root.later = &["jobs"];
+    if let Some(Shape::Table(executors)) = root.keys.get_mut("executors") {
+        executors.later = &["clickhouse"];
+    }
     if let Some(Shape::Table(mergus)) = root.keys.get_mut("mergus") {
         mergus
             .keys

@@ -12,22 +12,22 @@
 # approval, as a size exception is (ENG-3.5).
 
 [floors]
-"accipiter-audit" = 92
+"accipiter-audit" = 94
 "accipiter-cache" = 98
 "accipiter-catalog" = 99
-"accipiter-contracts" = 96
-"accipiter-core" = 97
-"accipiter-door-api" = 91
+"accipiter-contracts" = 97
+"accipiter-core" = 98
+"accipiter-door-api" = 94
 "accipiter-door-mcp" = 97
 "accipiter-executor-duckdb" = 94
 "accipiter-functions" = 95
 "accipiter-http" = 95
-"accipiter-identity" = 94
+"accipiter-identity" = 95
 "accipiter-limits" = 99
-"accipiter-ports" = 94
-"accipiter-program" = 79
-"accipiter-receipt" = 89
+"accipiter-ports" = 95
+"accipiter-program" = 91
+"accipiter-receipt" = 92
 "accipiter-semantic" = 97
 "accipiter-session" = 96
-"accipiter-storage" = 90
+"accipiter-storage" = 92
 "accipiter-worker" = 100

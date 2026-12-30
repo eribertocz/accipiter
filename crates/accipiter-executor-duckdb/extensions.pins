@@ -3,8 +3,13 @@
 # 0103). One line per extension and platform of TEC-1.5: the file name of the extension, the
 # platform, the SHA-256 of the decompressed extension file, and the address of the compressed
 # file for DuckDB v2.0.1, the version of the pinned `duckdb` crate. `just ducklake` fetches
-# and checks each file before compilation, and `just pin-extension` takes a pin; the build script and the worker check the same
-# SHA-256 again.
+# and checks each file before compilation, and `just pin-extension` takes a pin; the build script
+# and the worker check the same SHA-256 again.
+#
+# The DuckDB project publishes no list of sums, signed or not, so these pins are an exception of
+# CIN-1.14, which `scripts/ci/check_pins.py` names. They were
+# taken from https://extensions.duckdb.org/v2.0.1/ on 2026-12-17 with `just pin-extension` (#324).
+# The engine also checks the signature of the DuckDB project when it loads them (EXD-2.4b).
 ducklake linux_amd64 7a406c72e7783a1b862f7536b5553df978453bd5e2215274e0044ffcc2ca988d https://extensions.duckdb.org/v2.0.1/linux_amd64/ducklake.duckdb_extension.gz
 ducklake osx_amd64 f974847b48156f048fea090edf26be54fcd374759510d2334c58d4e16560c5c7 https://extensions.duckdb.org/v2.0.1/osx_amd64/ducklake.duckdb_extension.gz
 ducklake osx_arm64 9048b52b2422d281479912153a6e05eaa247d9a9b91738c4a2204ca586361496 https://extensions.duckdb.org/v2.0.1/osx_arm64/ducklake.duckdb_extension.gz

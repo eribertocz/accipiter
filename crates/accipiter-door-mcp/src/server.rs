@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use accipiter_core::QueryPath;
-use accipiter_http::{Activity, Answering, OpenError, Socket, TlsError, Transport};
+use accipiter_http::{Activity, Answering, Listener, OpenError, Socket, TlsError, Transport};
 use axum::Router;
 
 use crate::handler::{Connection, Shared, handle};
@@ -111,18 +111,36 @@ impl McpDoor {
     /// (ADM-10.3). It returns when no connection is open.
     pub async fn serve_until(self, stop: impl Future<Output = ()>, grace: Duration) {
         let Self { socket, shared } = self;
-        let answering = Answering {
-            clock: shared.path.clock(),
-            slow_client_idle: shared.path.client_limits().slow_client_idle,
-            router: move |peer: SocketAddr, activity: Arc<Activity>| {
-                let connection = Connection {
-                    shared: Arc::clone(&shared),
-                    peer,
-                    activity,
-                };
-                Router::new().fallback(handle).with_state(connection)
-            },
-        };
-        socket.serve(answering, stop, grace).await;
+        socket.serve(answering(&shared), stop, grace).await;
+    }
+
+    /// Serves, as [`serve`](Self::serve) does, the connections of `listener` instead of those of
+    /// its socket, which it closes: with an in-memory transport no byte leaves the process
+    /// (TST-2.13).
+    pub async fn serve_from<L: Listener + Sync>(self, listener: L) {
+        let Self { socket, shared } = self;
+        let answering = answering(&shared);
+        socket
+            .serve_from(listener, answering, pending(), Duration::ZERO)
+            .await;
+    }
+}
+
+/// How the door answers each connection: with its one handler, which knows what `shared` holds.
+fn answering(
+    shared: &Arc<Shared>,
+) -> Answering<impl Fn(SocketAddr, Arc<Activity>) -> Router + Send + Sync + use<>> {
+    let shared = Arc::clone(shared);
+    Answering {
+        clock: shared.path.clock(),
+        slow_client_idle: shared.path.client_limits().slow_client_idle,
+        router: move |peer, activity| {
+            let connection = Connection {
+                shared: Arc::clone(&shared),
+                peer,
+                activity,
+            };
+            Router::new().fallback(handle).with_state(connection)
+        },
     }
 }

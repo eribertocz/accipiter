@@ -234,6 +234,7 @@ fn lim_7_1_a_client_at_1_kb_a_second_holds_neither_the_worker_nor_the_memory() {
             ..ClientLimits::default()
         },
         spool_bytes: 4 << 30,
+        ..Clients::default()
     };
     let Some((replica, _)) = replica("slow-memory", clients) else {
         return;
@@ -335,6 +336,7 @@ fn lim_7_1_a_client_that_keeps_up_gets_everything_and_nothing_is_written() {
         },
         // The first part of a spool would not fit.
         spool_bytes: 1,
+        ..Clients::default()
     };
     let Some((replica, _)) = replica("slow-none", clients) else {
         return;

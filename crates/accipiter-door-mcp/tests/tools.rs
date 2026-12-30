@@ -102,7 +102,7 @@ fn mcp_3_3_mcp_3_4_the_list_is_the_same_bytes_in_every_replica() {
 }
 
 #[test]
-fn mcp_3_5_each_tool_declares_what_it_takes_and_that_it_only_reads() {
+fn mcp_3_5_each_tool_declares_what_it_takes_and_what_it_answers() {
     with_door(async |door| {
         for tool in listed(&door, MCP_TOKEN).await {
             let members: Vec<_> = tool.as_object().unwrap().keys().cloned().collect();
@@ -117,13 +117,66 @@ fn mcp_3_5_each_tool_declares_what_it_takes_and_that_it_only_reads() {
                     "title"
                 ]
             );
-            let hints = json!({"openWorldHint": false, "readOnlyHint": true});
-            assert_eq!(tool["annotations"], hints);
             for schema in ["inputSchema", "outputSchema"] {
                 assert_eq!(tool[schema]["type"], "object", "{}", tool["name"]);
             }
             assert_eq!(tool["inputSchema"]["additionalProperties"], false);
         }
+    });
+}
+
+#[test]
+fn mcp_3_6_each_tool_says_that_it_only_reads() {
+    with_door(async |door| {
+        let tools = listed(&door, MCP_TOKEN).await;
+        assert_eq!(names(&tools), TOOLS);
+        for tool in tools {
+            let hints = json!({"openWorldHint": false, "readOnlyHint": true});
+            assert_eq!(tool["annotations"], hints, "{}", tool["name"]);
+        }
+    });
+}
+
+#[test]
+fn mcp_1_2_no_tool_administers_or_asks_for_a_scope_of_administration() {
+    /// Functions of the API door that need one of these scopes, by their name there and as a tool.
+    const OF_ADMINISTRATION: [&str; 10] = [
+        "adminActivateModel",
+        "activate_model",
+        "adminPurgeCache",
+        "purge_cache",
+        "adminReloadConfig",
+        "reload_config",
+        "searchAudit",
+        "search_audit",
+        "getFullReceipt",
+        "explain",
+    ];
+    let of_administration = [Scope::Audit, Scope::Operate, Scope::Admin];
+    with_door(async |door| {
+        // Not even with the scope: the tool does not exist.
+        for token in [MCP_TOKEN.to_owned(), token_with(&of_administration)] {
+            for name in OF_ADMINISTRATION {
+                let ask = Ask::call(name, json!({})).with_token(&token);
+                let answered = door.ask(&ask).await.answered();
+                assert_eq!(answered, (400, "-32602".to_owned()), "{name}");
+            }
+        }
+        // Each tool that needs a scope says which: none of these.
+        let mut refused = 0;
+        for name in TOOLS {
+            let ask = Ask::call(name, json!({})).with_token(&token_with(&of_administration));
+            let reply = door.ask(&ask).await;
+            if reply.status != 403 {
+                continue;
+            }
+            refused += 1;
+            let needed = reply.header("www-authenticate").unwrap();
+            for scope in of_administration {
+                assert!(!needed.contains(scope.name()), "{name}: {needed}");
+            }
+        }
+        assert_eq!(refused, TOOLS.len() - 2, "all but the two of any token");
     });
 }
 

@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use accipiter_core::{Clock as _, MonotonicInstant, SystemClock};
 
+use super::PROFILE_FILE;
 use super::installation::{Installation, platform};
 
 /// The longest wait for a step that takes a moment.
@@ -69,7 +70,8 @@ impl Served {
         Self::start_with(installation, directory, &[])
     }
 
-    /// [`Self::start_in`], with the environment variables `variables`.
+    /// [`Self::start_in`], with the environment variables `variables` and, when the coverage check
+    /// measures the run, [`PROFILE_FILE`].
     pub fn start_with(
         installation: &Installation,
         directory: &Path,
@@ -89,6 +91,9 @@ impl Served {
             .stdin(Stdio::null())
             .stdout(stream("stdout"))
             .stderr(stream("stderr"));
+        if let Some(profile) = std::env::var_os(PROFILE_FILE) {
+            command.env(PROFILE_FILE, profile);
+        }
         in_own_group(&mut command);
         let _turn = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
         let mut served = Self {

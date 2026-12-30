@@ -42,18 +42,52 @@ fn catalog_version() -> String {
     format!("acc-cat1:{}", "ab".repeat(32))
 }
 
-// Covers: doors/mcp.md#15, doors/mcp.md#16
+// Covers: doors/mcp.md#16
 #[test]
-fn mcp_4_1_mcp_4_2_each_result_is_complete_and_meets_its_schema() {
+fn mcp_4_2_each_document_meets_its_schema_and_is_repeated_as_one_text() {
     with_door(async |door| {
         for (name, arguments) in calls() {
             let result = door.call(name, arguments).await;
-            assert_eq!(result["resultType"], "complete", "{name}");
             assert_eq!(result.get("isError"), None, "{name}: {result}");
             let document = &result["structuredContent"];
             let schema = door.tool(name).await["outputSchema"].clone();
             conforms::check(&schema, document, name);
             assert_same_text(&result);
+        }
+    });
+}
+
+// Covers: doors/mcp.md#15
+#[test]
+fn mcp_4_1_each_result_is_complete() {
+    with_door(async |door| {
+        let failing = failing().into_iter();
+        let failing = failing.map(|(name, arguments, _)| (name, arguments));
+        for (name, arguments) in calls().into_iter().chain(failing) {
+            let result = door.call(name, arguments).await;
+            assert_eq!(result["resultType"], "complete", "{name}");
+        }
+        for method in ["server/discover", "tools/list"] {
+            let answer = door.ask(&Ask::new(method, json!({}))).await.json();
+            assert_eq!(answer["result"]["resultType"], "complete", "{method}");
+        }
+    });
+}
+
+#[test]
+fn mcp_5_2_a_result_holds_its_document_and_no_sentence() {
+    with_door(async |door| {
+        let failing = failing().into_iter();
+        let failing = failing.map(|(name, arguments, _)| (name, arguments));
+        for (name, arguments) in calls().into_iter().chain(failing) {
+            let result = door.call(name, arguments).await;
+            assert_same_text(&result);
+            let mut members: Vec<_> = result.as_object().unwrap().keys().cloned().collect();
+            members.retain(|member| member != "isError");
+            let expected = ["_meta", "content", "resultType", "structuredContent"];
+            assert_eq!(members, expected, "{name}");
+            let block = result["content"][0].as_object().unwrap();
+            assert_eq!(block.keys().collect::<Vec<_>>(), ["text", "type"], "{name}");
         }
     });
 }
@@ -184,7 +218,7 @@ fn failing() -> Vec<(&'static str, Value, &'static str)> {
 }
 
 #[test]
-fn mcp_6_1_an_error_of_the_function_is_the_result_of_the_tool() {
+fn err_3_2_mcp_6_1_an_error_of_the_function_is_the_result_of_the_tool() {
     with_door(async |door| {
         for (name, arguments, code) in failing() {
             let result = door.call(name, arguments).await;

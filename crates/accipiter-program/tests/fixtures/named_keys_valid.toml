@@ -21,13 +21,6 @@ region = "region"
 [executors.duckdb.sources.silver]
 credentials = "secret:silver_readonly"
 
-[executors.clickhouse.sources.metrics]
-url = "https://clickhouse.example:8443"
-password = "secret:clickhouse_metrics"
-
-[executors.clickhouse.sources.metrics.lanes]
-screen = 2
-
 [limits.defaults]
 timeout_seconds = 30
 max_rows = 1000000

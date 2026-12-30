@@ -107,6 +107,9 @@ def sheet(directory, version, commit, image_digest):
     issuer_keys = dict.fromkeys(facts["configuration"].pop("absent_issuer_keys"))
     bindings |= facts["configuration"].pop("bindings")
     bindings["issuer_keys"] = issuer_keys | bindings["issuer_keys"]
+    # TOML has no null: a key removed without another in its place says no `replacement`.
+    for change in facts["upgrade"]["configuration_changes"]:
+        change.setdefault("replacement", None)
     configuration = {"format": "toml", "schema": None,
                      "reference": f"{REPOSITORY}/blob/v{version}/{REFERENCE}",
                      "bindings": bindings}

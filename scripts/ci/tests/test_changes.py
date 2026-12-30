@@ -24,8 +24,9 @@ QUICK_CHECKS = ["format", "lint", "unsafe", "size", "test"]
 CODE_CHECK_JOBS = {
     "ci.yml": {
         "quick": QUICK_CHECKS,
-        "checks": ["dependencies", "dependency-graph", "fidelity"],
+        "checks": ["dependencies", "dependency-graph", "fidelity", "parity"],
         "coverage": ["coverage"],
+        "mcp-conformance": ["mcp-conformance"],
         "platforms": ["platforms"],
         "identity-providers": ["identity-providers"],
         "object-storage": ["object-storage"],

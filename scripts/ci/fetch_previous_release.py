@@ -1,12 +1,12 @@
-"""Fetch the release binaries of the previous version for the coexistence test (TST-2.14).
+"""Fetch the release binaries of the previous version for the upgrade test (TST-2.14).
 
-The test of ADM-8.3 runs a replica of the previous version beside one built from the branch. This
-script downloads the archive of that version for this platform from this repository's GitHub
-release. It checks the SHA-256 of the archive against the one pinned here, which is the one the
-release publishes, before it opens the archive or anything can run. Then it writes the two
-programs (`accipiter` and `accipiter-worker`), executable, side by side into the ignored directory
-`target/previous-release/<version>/bin/`, as an installer unpacks them (OPS-1.1). Nothing is built
-from source and nothing is committed.
+The test of ADM-8.3 writes data with the previous version, stops it, and reads them with a replica
+built from the branch. This script downloads the archive of that version for this platform from
+this repository's GitHub release. It checks the SHA-256 of the archive against the one pinned here,
+which `just pin-release` takes from the signed list of the release (CIN-1.14), before it opens the
+archive or anything can run. Then it writes the two programs (`accipiter` and `accipiter-worker`),
+executable, side by side into the ignored directory `target/previous-release/<version>/bin/`, as an
+installer unpacks them (OPS-1.1). Nothing is built from source and nothing is committed.
 
 An archive with another SHA-256 fails, and so does one that lacks a program. An unreachable release
 prints one `skip` line and exits 0, or fails when `CI` is set.
@@ -26,9 +26,9 @@ import zipfile
 import attempts
 import workspace
 
-# The version the coexistence test runs beside the branch, and its tag: the last release before the
-# version in progress (ADM-8.3). A new minor version changes it, together with the pinned sums.
-PREVIOUS_VERSION = "0.8.0"
+# The version whose data the upgrade test reads with the branch, and its tag: the last release before
+# the version in progress (ADM-8.3). A new minor version changes it, together with the pinned sums.
+PREVIOUS_VERSION = "0.9.0"
 PREVIOUS_TAG = f"v{PREVIOUS_VERSION}"
 # This repository's releases; the release assets are public.
 RELEASES = "https://github.com/eribertocz/accipiter/releases/download"
@@ -36,16 +36,16 @@ TIMEOUT_SECONDS = 120
 # The programs of an archive, without the suffix they have on Windows.
 PROGRAMS = ("accipiter", "accipiter-worker")
 # The archive of each platform of TEC-1.5: the suffix of its name and its SHA-256, as
-# `accipiter-0.8.0-sha256sums.txt` of the release lists it.
+# `accipiter-0.9.0-sha256sums.txt` of the release lists it.
 ARCHIVES = {
     "linux-x86-64": (
-        ".tar.gz", "9dce8e13b2fc25add7eb64c86a5d41dc1f8d047293aea52653d6fabb6401911d"),
+        ".tar.gz", "4f5e92caf3bb9f13ac1607a4c4845e7840c0c497d0367cc71baaf18ffd3e0535"),
     "macos-x86-64": (
-        ".tar.gz", "c5c93b09ec6393a834364b1c323a5fb6abcf7ac88003c51b4512427d293dc8b2"),
+        ".tar.gz", "0fa84458e756089e35b93b15403196fa8996676651e665d7943cda2627fa8331"),
     "macos-arm64": (
-        ".tar.gz", "8c527be43ec23a85c4769c7dbeb7feebc9640364612a2102c30a0b671b3cec5e"),
+        ".tar.gz", "44d4888762f15e45dbc44880f8f3dafe9d7cdefe259ee0c0b6721df886188f8f"),
     "windows-x86-64": (
-        ".zip", "fb4be066d73eada3e538dc2068361d4043ad6d98847a2fd7b413a9aaf25ea537"),
+        ".zip", "25146f581c0c9caecce4b146dc249d2a1cb1672171db400afb0051411a388b3b"),
 }
 HOSTS = {
     ("Linux", "x86_64"): "linux-x86-64",

@@ -1,0 +1,23 @@
+# The checks of the official conformance suite that this door cannot pass, each with its reason
+# (TST-3.3). An entry names one check, as `<scenario>:<check>`, never a whole scenario: any other
+# check of the same scenario that fails still fails `mcp-conformance`. The suite also fails when a
+# check of this file passes, and then its entry is removed.
+server:
+  # It calls `test_missing_capability`, a tool of demonstration that needs a capability of the
+  # client. The door offers only its own tools, and none asks the client for anything (MCP-1.3).
+  - server-stateless:sep-2575-server-rejects-undeclared-capability
+  # The HTTP status of the same call.
+  - server-stateless:sep-2575-missing-capability-http-400
+  # It calls `test_streaming_elicitation`, a tool of demonstration that asks the person something
+  # in the middle of its answer. No tool of the door does (MCP-1.3).
+  - server-stateless:sep-2575-http-server-no-independent-requests-on-stream
+  # It calls `test_logging_tool`, a tool of demonstration that writes log messages. The door never
+  # writes logs through the protocol (MCP-2.3).
+  - server-stateless:sep-2575-server-no-log-without-loglevel
+  # It asks for `prompts/list` although `server/discover` does not advertise prompts. The door has
+  # none, and answers that the method is unknown (MCP-2.2a, MCP-2.3).
+  - caching:sep-2549-prompts-list-caching-hints
+  # The same with `resources/list`.
+  - caching:sep-2549-resources-list-caching-hints
+  # The same with `resources/templates/list`.
+  - caching:sep-2549-resources-templates-list-caching-hints
