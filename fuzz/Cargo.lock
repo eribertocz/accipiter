@@ -90,6 +90,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "toml",
+ "tracing",
 ]
 
 [[package]]
