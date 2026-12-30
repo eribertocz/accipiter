@@ -807,8 +807,9 @@ If it prints nothing, there is nothing to do. If they stay in the durable place,
   whatever its range (AUD-8.3);
 - forwarding sends nothing of those chains and goes on with the others, with the alarm
   `audit_forward_failed` open for as long as they are there (AUD-8.8);
-- no day of the audit log that has records of those chains ends when it expires: its period key stays,
-  and each check raises the alarm `audit_integrity_broken` (AUD-9.9a).
+- no expired day of the audit log ends, also one that has no records of those chains: the records of
+  the other chains are deleted, but the period key of the day stays, and `audit_integrity_broken` is
+  raised, and `audit_expiry_failed` once a day has waited 24 hours (AUD-9.9a).
 
 So move them apart before step 4, with every replica stopped:
 
