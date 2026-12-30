@@ -57,6 +57,11 @@ impl<'a> Kept<'a> {
             .flatten()
     }
 
+    /// Whether one of its objects does not read as a group (AUD-6.5).
+    pub(super) fn is_unreadable(&self) -> bool {
+        self.groups.iter().any(|group| group.records.is_none())
+    }
+
     /// The records after the summary, each with its sequence number.
     fn records(&self) -> impl Iterator<Item = (u64, &'a Map<String, Value>)> {
         self.stored()

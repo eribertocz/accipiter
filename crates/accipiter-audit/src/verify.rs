@@ -4,7 +4,8 @@
 //!
 //! Every summary of the expiry is checked first, whatever the range: an object of their place that
 //! is not a valid one is the discrepancy `summary_signature` (AUD-9.3a). Then it covers every chain
-//! with a record whose instant is in the range, whole, and every seal whose `time` is in the range
+//! with a record whose instant is in the range, whole, every chain with an object that does not
+//! read as a group, and every seal whose `time` is in the range
 //! or that names one of those chains, with the chains it names.
 //! A chain whose last record is not its final record is open (AUD-6.4): reported, not a
 //! discrepancy. With `[storage.seals_copy]`, each seal is compared with its copy (OPS-2.12);
@@ -219,8 +220,10 @@ fn verify(
     (verification, selected.into_iter().cloned().collect())
 }
 
-/// The seals to verify: those whose `time` is in `range` or that name a chain with a record in
-/// it; and the chains to verify: those chains and every chain those seals name.
+/// The seals to verify: those whose `time` is in `range` or that name a chain it covers; and the
+/// chains to verify: the covered ones and every chain those seals name. The range covers each chain
+/// with a record in it and, whatever it is, each chain with an object that does not read as a
+/// group, because nobody can tell its instants (AUD-8.3).
 fn select<'k, 's>(
     kept: &'k BTreeMap<&str, Kept<'_>>,
     all_seals: &'s BTreeMap<u64, StoredSeal>,
@@ -228,7 +231,7 @@ fn select<'k, 's>(
 ) -> (Vec<&'s StoredSeal>, BTreeSet<&'k str>) {
     let in_range: BTreeSet<&str> = kept
         .values()
-        .filter(|chain| has_record_in(chain, range))
+        .filter(|chain| chain.is_unreadable() || has_record_in(chain, range))
         .map(|chain| chain.chain_id)
         .collect();
     let selected: Vec<&StoredSeal> = all_seals

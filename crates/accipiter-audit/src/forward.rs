@@ -17,20 +17,26 @@
 //! other chain found in the durable place at the first round, which is forwarded up to its last
 //! record: the chains of earlier starts, whose records may still wait (AUD-8.8). The forwarder
 //! wakes each time the store confirms a group of this replica.
+//!
+//! A chain whose next object cannot be read waits for the next retry, and the others go on
+//! meanwhile. The alarm does not close while it waits.
 
 mod alarm;
 mod cursor;
 mod settings;
 
 use std::sync::Arc;
+use std::task::Poll;
 use std::time::Duration;
 
 use accipiter_contracts::RequestId;
 use accipiter_ports::{AuditWait, Clock, ObjectStore, PortFuture};
+use tokio::sync::Notify;
 
 use crate::confirmed::{ConfirmedRecord, chains, records_after};
 use crate::group::Body;
 use crate::log::confirmed;
+use crate::reading::ChainReadFailure;
 use crate::record;
 use crate::writer::{Joining, Writer};
 use cursor::Cursor;
@@ -60,6 +66,23 @@ pub trait AuditDestination: Send + Sync {
 /// A round that did not reach the end of every chain.
 struct RoundFailed;
 
+/// Why a chain was not sent up to its last record.
+enum ChainFailed {
+    /// Its next object cannot be read, which does not stop the others (AUD-8.8).
+    Unreadable,
+    /// The store or the receiver failed, for every chain.
+    Everything,
+}
+
+/// What a round sends.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Round {
+    /// What waits in every chain.
+    Whole,
+    /// What waits in the chains that read in the last whole round.
+    Readable,
+}
+
 /// Forwards the audit log of a replica to an [`AuditDestination`].
 pub struct Forwarder<S, C, W, D> {
     writer: Arc<Writer<S, C, W>>,
@@ -67,6 +90,10 @@ pub struct Forwarder<S, C, W, D> {
     settings: ForwardSettings,
     /// The chains still to forward; `None` until the durable place is listed.
     chains: Option<Vec<Cursor>>,
+    /// Those of them whose next object could not be read the last time.
+    unreadable: Vec<RequestId>,
+    /// Whether the last round failed only because of chains that cannot be read.
+    only_unreadable: bool,
     retry: Duration,
     alarm: ForwardAlarm,
     /// The changes of the alarm not yet recorded, `true` for an opening, in order.
@@ -96,6 +123,8 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static, D: Au
             destination,
             settings,
             chains: None,
+            unreadable: Vec::new(),
+            only_unreadable: false,
             retry: FIRST_RETRY,
             alarm: ForwardAlarm::default(),
             unrecorded: Vec::new(),
@@ -119,7 +148,7 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static, D: Au
     /// a round that reached the end of every chain, or the delay of AUD-8.9 after one that did
     /// not.
     pub async fn step(&mut self) {
-        let outcome = self.round().await;
+        let outcome = self.round(Round::Whole).await;
         if outcome.is_err() && self.alarm.failed(self.writer.clock.now_monotonic()) {
             self.unrecorded.push(true);
         }
@@ -128,8 +157,20 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static, D: Au
             self.retry = FIRST_RETRY;
             self.writer.confirmed.notified().await;
         } else {
-            self.writer.wait.wait(self.retry).await;
+            self.until_retry().await;
             self.retry = next_retry(self.retry);
+        }
+    }
+
+    /// Waits the delay of AUD-8.9. When the round failed only because of chains that cannot be
+    /// read, what this replica confirms meanwhile is sent at once; if that fails too, it waits as
+    /// the rest does.
+    async fn until_retry(&mut self) {
+        let writer = Arc::clone(&self.writer);
+        let mut delay = writer.wait.wait(self.retry);
+        let mut goes_on = self.only_unreadable;
+        while confirmed_before(&mut delay, goes_on.then_some(&writer.confirmed)).await {
+            goes_on = self.round(Round::Readable).await.is_ok();
         }
     }
 
@@ -149,27 +190,34 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static, D: Au
         }
     }
 
-    /// Sends what waits in every chain, the chain of this replica last.
-    async fn round(&mut self) -> Result<(), RoundFailed> {
-        let mut cursors = match self.chains.take() {
+    /// Sends what waits in the chains of `round`, the chain of this replica last. A chain that
+    /// cannot be read does not stop the others, but the round fails.
+    async fn round(&mut self, round: Round) -> Result<(), RoundFailed> {
+        let cursors = match self.chains.take() {
             Some(cursors) => cursors,
             None => self.discover().await?,
         };
-        let mut outcome = Ok(());
+        let mut failed = false;
         let mut kept = Vec::with_capacity(cursors.len());
-        for mut cursor in cursors.drain(..) {
-            let own = cursor.chain_id == self.writer.chain_id;
-            if outcome.is_ok() {
+        for mut cursor in cursors {
+            let skipped = round == Round::Readable && self.unreadable.contains(&cursor.chain_id);
+            if !failed && !skipped {
                 match self.forward_chain(&mut cursor).await {
-                    Ok(()) if !own => continue,
-                    Ok(()) => {}
-                    Err(failed) => outcome = Err(failed),
+                    Ok(()) if cursor.chain_id != self.writer.chain_id => continue,
+                    Ok(()) | Err(ChainFailed::Unreadable) => {}
+                    Err(ChainFailed::Everything) => failed = true,
                 }
             }
             kept.push(cursor);
         }
         self.chains = Some(kept);
-        outcome
+        let waits = round == Round::Whole && !self.unreadable.is_empty();
+        self.only_unreadable = waits && !failed;
+        if failed || waits {
+            Err(RoundFailed)
+        } else {
+            Ok(())
+        }
     }
 
     /// The cursor of every chain in the durable place, and of the chain of this replica, which
@@ -192,12 +240,19 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static, D: Au
     }
 
     /// Sends the records of one chain after its cursor, batch after batch, until none waits.
-    async fn forward_chain(&mut self, cursor: &mut Cursor) -> Result<(), RoundFailed> {
+    async fn forward_chain(&mut self, cursor: &mut Cursor) -> Result<(), ChainFailed> {
         let limit = self.settings.batch_max_records();
         loop {
-            let batch = records_after(&self.writer.store, &cursor.chain_id, cursor.accepted, limit)
-                .await
-                .map_err(|_| RoundFailed)?;
+            let store = &self.writer.store;
+            let read = records_after(store, &cursor.chain_id, cursor.accepted, limit).await;
+            if let Err(ChainReadFailure::Unavailable) = read {
+                return Err(ChainFailed::Everything);
+            }
+            self.unreadable.retain(|chain| *chain != cursor.chain_id);
+            let Ok(batch) = read else {
+                self.unreadable.push(cursor.chain_id);
+                return Err(ChainFailed::Unreadable);
+            };
             let Some(last) = batch.last() else {
                 return Ok(());
             };
@@ -205,15 +260,32 @@ impl<S: ObjectStore + 'static, C: Clock + 'static, W: AuditWait + 'static, D: Au
             self.destination
                 .send(&batch)
                 .await
-                .map_err(|BatchRefused| RoundFailed)?;
-            if self.alarm.accepted() {
+                .map_err(|BatchRefused| ChainFailed::Everything)?;
+            if self.alarm.accepted(!self.unreadable.is_empty()) {
                 self.unrecorded.push(false);
             }
             cursor.accepted = last;
             cursor
                 .store(&self.writer.store)
                 .await
-                .map_err(|_| RoundFailed)?;
+                .map_err(|_| ChainFailed::Everything)?;
         }
     }
+}
+
+/// Whether `confirmed` is notified before `delay` ends; without it, never.
+async fn confirmed_before(delay: &mut PortFuture<'_, ()>, confirmed: Option<&Notify>) -> bool {
+    let mut notified = std::pin::pin!(async {
+        match confirmed {
+            Some(confirmed) => confirmed.notified().await,
+            None => std::future::pending().await,
+        }
+    });
+    std::future::poll_fn(|context| {
+        if delay.as_mut().poll(context).is_ready() {
+            return Poll::Ready(false);
+        }
+        notified.as_mut().poll(context).map(|()| true)
+    })
+    .await
 }

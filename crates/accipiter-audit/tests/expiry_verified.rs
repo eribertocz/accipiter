@@ -159,6 +159,27 @@ fn aud_9_9a_test_case_23_a_chain_that_does_not_verify_is_left_whole_and_the_othe
 }
 
 #[test]
+fn aud_9_9a_a_chain_with_only_objects_of_0_4_0_is_left_whole_and_the_others_expire() {
+    let places = Places::new();
+    let old = chain_of_three_days(&places, CHAIN);
+    for index in 0..old.records.len() {
+        old.write_outside_an_array(&places.durable, index);
+    }
+    chain_of_three_days(&places, OTHER);
+    let replica = block_on(places.replica(7));
+    let (removed, alarms) = check(&places, &replica);
+    assert_eq!(removed, Vec::<String>::new());
+    assert!(alarms.contains(&"audit_integrity_broken"));
+    assert_whole(&places, CHAIN);
+    assert_eq!(keys(&places, &format!("audit/{OTHER}/")).len(), 2);
+    assert_eq!(keys(&places, "audit-keys/").len(), 3);
+    let claim = ObjectKey::new("audit-expiry/2026-11-25.json").unwrap();
+    let claim = places.durable.objects.lock().unwrap()[&claim].clone();
+    let claim: Value = serde_json::from_slice(&claim).unwrap();
+    assert_eq!(claim.get("done"), None);
+}
+
+#[test]
 fn aud_9_9a_the_day_ends_once_its_chain_verifies_again() {
     let places = Places::new();
     let chain = chain_of_three_days(&places, CHAIN);
