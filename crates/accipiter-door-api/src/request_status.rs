@@ -3,13 +3,14 @@
 
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_core::interfaces::CancelledBy;
-use accipiter_core::{
-    AdminReceived, CancelAnswer, Identity, QueryPath, RequestId, RequestPlace, RequestStatus,
-};
+use accipiter_core::{AdminReceived, CancelAnswer, Identity, QueryPath, RequestId, RequestStatus};
 use accipiter_http::responses::{document_response, internal, with_body};
 use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::{Value, json};
+
+use crate::protected::ProtectedRequest;
+use crate::request_count::emergency;
 
 /// The media type of the status body.
 const JSON: &str = "application/json";
@@ -43,32 +44,30 @@ pub(crate) async fn status(
 /// The cancellation of the request that the target of `received` names: 202 with its status once
 /// the cancellation mark is written, or 200 with the final status of a request that already ended
 /// (API-6.2). Cancelling a request of another user is an operation function, which changes the
-/// `place` of this one for one of the lane `emergency` (LIM-2.7).
+/// place of `request` for one of the lane `emergency`, and counts it there (LIM-2.7).
 pub(crate) async fn cancel(
+    request: &ProtectedRequest<'_>,
     path: &QueryPath,
     identity: &Identity,
     received: &AdminReceived,
-    place: &RequestPlace,
 ) -> Response {
-    match path.cancel_request(received, identity, place).await {
+    match path.cancel_request(received, identity, request.place).await {
         Ok((by, answer)) => {
-            let mut response = match answer {
+            if by == CancelledBy::Operator {
+                request.count.in_lane(emergency());
+            }
+            match answer {
                 CancelAnswer::Requested(status) => respond(StatusCode::ACCEPTED, &status),
                 CancelAnswer::AlreadyEnded(status) => respond(StatusCode::OK, &status),
-            };
-            if by == CancelledBy::Operator {
-                crate::request_count::emergency().mark(&mut response);
             }
-            response
         }
         Err(document) => {
-            let mut response = document_response(&document);
             // Only the lane `emergency` limits a cancellation.
             let code = document.code.as_str();
             if EMERGENCY_LIMITS.iter().any(|limit| limit.text() == code) {
-                crate::request_count::emergency().mark(&mut response);
+                request.count.in_lane(emergency());
             }
-            response
+            document_response(&document)
         }
     }
 }

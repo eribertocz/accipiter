@@ -5,10 +5,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use accipiter_contracts::Uuid;
-use accipiter_contracts::codes::ErrorCode;
 use accipiter_ports::{
-    AuditEvent, AuditRead, CancelledBy, DiscoverEnd, Identity, ModelVersion, ReadAction,
-    RecordedIdentity, Status,
+    AuditEvent, AuditRead, DiscoverEnd, Identity, ModelVersion, ReadAction, RecordedIdentity,
+    Status,
 };
 use serde_json::Map;
 use tokio::runtime::Handle;
@@ -16,12 +15,14 @@ use tokio::runtime::Handle;
 use super::deliveries::DeliveryInProgress;
 use super::refusal::Refusal;
 use super::timings::StageTimings;
+use super::withdrawal::{DroppedRequest, cancellation_code};
 use super::{DataComponents, DiscoverPin, Received, records};
 
 /// What the record of a request holds, as it is known so far.
 pub(super) struct Record {
     pub(super) end: Box<DiscoverEnd>,
     timings: StageTimings,
+    dropped: DroppedRequest,
 }
 
 impl Record {
@@ -44,6 +45,7 @@ impl Record {
         Self {
             end: Box::new(end),
             timings: received.timings.clone(),
+            dropped: received.dropped.clone(),
         }
     }
 
@@ -76,9 +78,9 @@ impl Record {
 }
 
 /// The record of a request in progress, which is written exactly once, whatever happens to the
-/// request: when it is dropped before its end, because the client went away, the request is
-/// recorded as cancelled (REC-11.1, REC-12.1). Each is written by a task of its own, which an
-/// orderly stop waits for (ADM-10.3).
+/// request: when it is dropped before its end, because the client went away or takes no data, the
+/// request is recorded as cancelled (REC-11.1, REC-12.1, LIM-7.3). Each is written by a task of its
+/// own, which an orderly stop waits for (ADM-10.3).
 pub(super) struct OpenRecord {
     components: Arc<DataComponents>,
     open: Option<(Record, DeliveryInProgress)>,
@@ -146,9 +148,10 @@ impl Drop for OpenRecord {
         else {
             return;
         };
+        let by = record.dropped.by();
         let event = record.event(Status::Cancelled {
-            code: ErrorCode::RecCancelled.text().into(),
-            by: CancelledBy::Client,
+            code: cancellation_code(by).text().into(),
+            by,
         });
         runtime.spawn(write(Arc::clone(&self.components), event, in_progress));
     }

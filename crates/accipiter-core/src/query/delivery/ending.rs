@@ -12,6 +12,7 @@ use accipiter_ports::{
 use super::super::admission::Admitted;
 use super::super::outlet::Outlet;
 use super::super::timings::{Stage, StageTimer};
+use super::super::withdrawal::cancellation_code;
 use super::super::{DataComponents, failures, records};
 use super::obtaining::Obtained;
 
@@ -38,10 +39,7 @@ pub(super) async fn cancelled(
     by: CancelledBy,
     outlet: &Outlet,
 ) -> RequestOutcome {
-    let code = match by {
-        CancelledBy::Limit => ErrorCode::LimSlowClient,
-        CancelledBy::Client | CancelledBy::Operator => ErrorCode::RecCancelled,
-    };
+    let code = cancellation_code(by);
     let document = failures::code(code, started.received.request_id);
     outlet.fail(document.clone());
     let status = Status::Cancelled {

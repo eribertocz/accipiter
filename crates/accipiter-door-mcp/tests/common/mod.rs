@@ -13,6 +13,8 @@ mod cache;
 #[path = "../../../accipiter-door-api/tests/common/catalog.rs"]
 mod catalog;
 pub mod conforms;
+#[path = "../../../accipiter-door-api/tests/common/counts.rs"]
+pub mod counts;
 #[path = "../../../accipiter-door-api/tests/common/data.rs"]
 mod data;
 #[path = "../../../accipiter-door-api/tests/common/discover.rs"]
@@ -24,6 +26,8 @@ mod kept;
 #[path = "../../../accipiter-door-api/tests/common/limits.rs"]
 mod limits;
 pub mod memory;
+#[path = "../../../accipiter-door-api/tests/common/parents.rs"]
+pub mod parents;
 #[path = "../../../accipiter-door-api/tests/common/reading.rs"]
 mod reading;
 #[path = "../../../accipiter-door-api/tests/common/registry.rs"]
@@ -181,7 +185,7 @@ pub fn settings() -> McpDoorSettings {
 }
 
 /// A request path with the test components, whose clients have the limits `limits`.
-pub fn path(limits: ClientLimits) -> (Arc<QueryPath>, Data) {
+pub fn path(limits: ClientLimits) -> (Arc<QueryPath>, Data, Arc<TestClock>) {
     let now = UtcTimestamp::from_unix_nanoseconds(1_800_000_000_000_000_000);
     let clock = Arc::new(TestClock::new(now));
     let first = RequestPath::new(Components {
@@ -191,9 +195,9 @@ pub fn path(limits: ClientLimits) -> (Arc<QueryPath>, Data) {
         events: Arc::new(NoEvents),
         development: None,
     });
-    let (components, data) = Data::new(clock);
+    let (components, data) = Data::new(clock.clone());
     let path = QueryPath::new(Arc::new(first), components).with_client_limits(limits);
-    (Arc::new(path), data)
+    (Arc::new(path), data, clock)
 }
 
 /// Runs `test` with a door of its own.
@@ -208,7 +212,7 @@ pub fn with_limits<T>(limits: ClientLimits, test: impl AsyncFnOnce(Running) -> T
         .build()
         .unwrap();
     runtime.block_on(async {
-        let (path, data) = path(limits);
+        let (path, data, _) = path(limits);
         let door = start(settings(), Arc::clone(&path)).await.unwrap();
         let address = door.local_address().unwrap();
         tokio::spawn(door.serve());

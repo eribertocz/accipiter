@@ -101,11 +101,12 @@ pub(crate) async fn answer(asked: Asked<'_>) -> Response {
         languages: languages(asked.headers),
     };
     let id = asked.message.id;
+    let dropped = call.received.dropped();
     let work = async move {
         let request_id = call.received.request_id;
         tool_message(&id, call.run().await, request_id)
     };
-    delivered(Box::pin(work), progress).await
+    delivered(Box::pin(work), progress, dropped).await
 }
 
 /// Check 11: whether the caller has the scopes of the tool. The core records that it does not.

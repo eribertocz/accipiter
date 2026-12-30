@@ -12,7 +12,6 @@ use accipiter_http::identity_responses::authentication_failure;
 use accipiter_http::media::{BodyKind, body_kind, is_acceptable};
 use accipiter_http::network_origin;
 use accipiter_http::presented::{BoundRequest, presented_token};
-use accipiter_http::request_count::CountedLane;
 use accipiter_http::responses::{bare, method_not_allowed, problem_of};
 use axum::http::StatusCode;
 use axum::http::request::Parts;
@@ -58,7 +57,9 @@ pub(crate) async fn answer(shared: &Arc<Shared>, request: &Presented<'_>) -> Res
     let Arrival {
         request_id,
         place,
+        count,
         arrived,
+        ..
     } = request.arrival;
     let received = shared
         .path
@@ -71,7 +72,8 @@ pub(crate) async fn answer(shared: &Arc<Shared>, request: &Presented<'_>) -> Res
             return authentication_failure(failure, request_id, &[], address);
         }
     };
-    let mut response = match passed(shared, request, &identity) {
+    count.in_lane(identity.lane.clone());
+    match passed(shared, request, &identity) {
         Ok(Passed::Answered(response)) => response,
         Ok(Passed::Call(tool, message)) => {
             let asked = Asked {
@@ -91,9 +93,7 @@ pub(crate) async fn answer(shared: &Arc<Shared>, request: &Presented<'_>) -> Res
             shared.path.record_refused(&received, &identity, code).await;
             rejection.response(request)
         }
-    };
-    CountedLane::of_identity(&identity).mark(&mut response);
-    response
+    }
 }
 
 /// Check 2: the brake, the place of the token and the token, as in the API door (MCP-2.4).
@@ -125,6 +125,9 @@ fn passed(
     match message {
         Message::Notification => Ok(Passed::Answered(bare(StatusCode::ACCEPTED))),
         Message::Request(asked) => {
+            if let Some(traceparent) = asked.traceparent() {
+                request.arrival.span.has_parent(traceparent);
+            }
             let id = asked.id.clone();
             run(shared, request.parts, identity, asked)
                 .map_err(|error| Rejection::Protocol(id, error))

@@ -58,6 +58,8 @@ pub enum Behavior {
     },
     /// One batch, then it waits until it is cancelled.
     UntilCancelled,
+    /// It waits until `released` is set, then this failure, unless it is cancelled before.
+    FailOnceReleased(ExecutionFailure),
     /// `count` batches of `rows` rows each, then it waits until it is cancelled.
     ManyUntilCancelled { count: usize, rows: usize },
 }
@@ -66,6 +68,8 @@ pub enum Behavior {
 pub struct TestExecutor {
     pub behavior: Mutex<Behavior>,
     pub cancelled: AtomicBool,
+    /// Whether what [`Behavior::FailOnceReleased`] waits for came.
+    pub released: AtomicBool,
     pub executions: AtomicUsize,
 }
 
@@ -75,6 +79,7 @@ impl TestExecutor {
         Self {
             behavior: Mutex::new(Behavior::Rows(vec![vec![1, 2], vec![3]])),
             cancelled: AtomicBool::new(false),
+            released: AtomicBool::new(false),
             executions: AtomicUsize::new(0),
         }
     }
@@ -142,6 +147,15 @@ impl Executor for TestExecutor {
             Behavior::UntilCancelled => {
                 deliver(batch(&[1]));
                 self.wait_until_cancelled(execution)
+            }
+            Behavior::FailOnceReleased(failure) => {
+                while !self.released.load(Ordering::SeqCst) {
+                    if execution.cancellation.is_cancelled() {
+                        return self.wait_until_cancelled(execution);
+                    }
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                Err(failure)
             }
             Behavior::ManyUntilCancelled { count, rows } => {
                 many(count, rows, deliver)?;

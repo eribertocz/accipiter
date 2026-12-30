@@ -6,14 +6,15 @@ use std::sync::Arc;
 
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::common::Door as DoorName;
-use accipiter_core::{QueryPath, RequestKind, RequestPath, RequestPlace};
+use accipiter_core::{QueryPath, RequestId, RequestKind, RequestPath, RequestPlace};
 use accipiter_functions::RequestBody;
 use accipiter_http::body::{MAXIMUM_BODY, ReadBody, receive_body};
 use accipiter_http::cors::{WebOrigin, decorate, is_preflight, preflight, web_origin};
-use accipiter_http::request_count::count;
+use accipiter_http::request_count::RequestCount;
 use accipiter_http::responses::{document_response, finish, internal, problem_of};
 use accipiter_http::{
-    Activity, AllowedOrigins, ForwardedForHeader, HeldPlace, METADATA_PATH, ResourceMetadata,
+    Activity, AllowedOrigins, ForwardedForHeader, HeldPlace, METADATA_PATH, RequestSpan,
+    ResourceMetadata,
 };
 use axum::extract::{Request, State};
 use axum::http::request::Parts;
@@ -56,12 +57,28 @@ pub(crate) struct Connection {
 /// cannot be generated, the answer is 500 without a body and without `Accipiter-Request-Id`.
 pub(crate) async fn handle(State(connection): State<Connection>, request: Request) -> Response {
     let shared = connection.shared.as_ref();
+    let count = RequestCount::new(DoorName::Api);
     let Ok(request_id) = shared.path.start() else {
         let mut response = internal();
         finish(&mut response, None);
-        count(DoorName::Api, &response);
+        count.answered(&mut response);
         return response;
     };
+    let span = RequestSpan::new(DoorName::Api, request_id, request.headers());
+    let answered = answer(&connection, request, request_id, &count);
+    let mut response = span.around(answered).await;
+    count.answered(&mut response);
+    response
+}
+
+/// The answer to `request`, whose identifier is `request_id`, with the headers that every one has.
+async fn answer(
+    connection: &Connection,
+    request: Request,
+    request_id: RequestId,
+    count: &RequestCount,
+) -> Response {
+    let shared = connection.shared.as_ref();
     let (parts, body) = request.into_parts();
     let origin = web_origin(&parts.headers, &shared.allowed_origins);
     let target = find_with(
@@ -82,8 +99,9 @@ pub(crate) async fn handle(State(connection): State<Connection>, request: Reques
                 let entered = Entered {
                     request_id,
                     place: &place,
+                    count,
                 };
-                with_body(&connection, &parts, &target, body, entered).await
+                with_body(connection, &parts, &target, body, entered).await
             };
             let held = HeldPlace(Arc::new(place));
             response.extensions_mut().insert(held);
@@ -93,7 +111,6 @@ pub(crate) async fn handle(State(connection): State<Connection>, request: Reques
     };
     decorate(&mut response, &origin);
     finish(&mut response, Some(request_id));
-    count(DoorName::Api, &response);
     response
 }
 
@@ -118,8 +135,9 @@ fn kind_of(target: &Target) -> RequestKind {
 /// A request that has its place among those in progress.
 #[derive(Clone, Copy)]
 struct Entered<'a> {
-    request_id: accipiter_core::RequestId,
+    request_id: RequestId,
     place: &'a RequestPlace,
+    count: &'a RequestCount,
 }
 
 /// The answer to a request that is not a preflight, once its body is read; a body over its size
@@ -140,6 +158,7 @@ async fn with_body(
         MAXIMUM_BODY
     };
     let read = receive_body(&connection.activity, parts.version, body, limit).await;
+    entered.count.processed();
     let request_body = match &read {
         ReadBody::Complete(bytes) => RequestBody::Read(bytes),
         ReadBody::TooLarge => RequestBody::TooLarge,
@@ -166,7 +185,7 @@ async fn respond(
     request_body: RequestBody<'_>,
     entered: Entered<'_>,
 ) -> Response {
-    let Entered { request_id, place } = entered;
+    let request_id = entered.request_id;
     let shared = connection.shared.as_ref();
     let query = parts.uri.query();
     if *target == Target::DevelopmentToken {
@@ -208,7 +227,8 @@ async fn respond(
         body: request_body,
         peer: connection.peer,
         request_id,
-        place,
+        place: entered.place,
+        count: entered.count,
     };
     crate::protected::answer(&door, &request).await
 }

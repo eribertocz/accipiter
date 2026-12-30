@@ -1,4 +1,4 @@
-//! The encoded batches of a streamed result that wait for its client.
+//! The chunks of a streamed answer that wait for its client.
 
 use std::collections::VecDeque;
 use std::pin::Pin;
@@ -13,7 +13,7 @@ use super::Cut;
 
 /// The chunks that one task pushes and the body of a response takes.
 #[derive(Default)]
-pub struct Queue {
+pub(super) struct Queue {
     state: Mutex<State>,
     /// Told whenever the body takes a chunk, asks for one that is not there, or is dropped.
     taken: Notify,
@@ -47,7 +47,7 @@ impl Queue {
     }
 
     /// Adds `chunk` after the others.
-    pub fn push(&self, chunk: Bytes) {
+    pub(super) fn push(&self, chunk: Bytes) {
         let mut state = self.state();
         state.bytes = state.bytes.saturating_add(chunk.len());
         state.chunks.push_back(chunk);
@@ -56,7 +56,7 @@ impl Queue {
     }
 
     /// Ends the body: with its last chunk, or cut at once, whatever still waits (API-3.7).
-    pub fn end(&self, last: Result<Bytes, Cut>) {
+    pub(super) fn end(&self, last: Result<Bytes, Cut>) {
         match last {
             Ok(chunk) => {
                 self.push(chunk);
@@ -72,36 +72,32 @@ impl Queue {
     }
 
     /// The bytes that wait.
-    #[must_use]
-    pub fn bytes(&self) -> usize {
+    pub(super) fn bytes(&self) -> usize {
         self.state().bytes
     }
 
     /// Whether the client took every chunk.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
+    pub(super) fn is_empty(&self) -> bool {
         self.state().is_empty
     }
 
     /// Whether the client went away.
-    #[must_use]
-    pub fn is_abandoned(&self) -> bool {
+    pub(super) fn is_abandoned(&self) -> bool {
         self.state().abandoned
     }
 
     /// Ends once the client took something, or went away, since the last call.
-    pub async fn taken(&self) {
+    pub(super) async fn taken(&self) {
         self.taken.notified().await;
     }
 }
 
-/// The body of a streamed result: each chunk as it comes, and an error for the cut.
-pub struct QueueBody(Arc<Queue>);
+/// The body of a streamed answer: each chunk as it comes, and an error for the cut.
+pub(super) struct QueueBody(Arc<Queue>);
 
 impl QueueBody {
     /// The body that takes the chunks of `queue`.
-    #[must_use]
-    pub const fn new(queue: Arc<Queue>) -> Self {
+    pub(super) const fn new(queue: Arc<Queue>) -> Self {
         Self(queue)
     }
 }

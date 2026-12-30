@@ -58,6 +58,7 @@ pub(super) fn start(
         columns.clone(),
         inlet,
         withdrawal.clone(),
+        started.admitted.received.dropped.clone(),
     );
     let output = Output {
         outlet,
