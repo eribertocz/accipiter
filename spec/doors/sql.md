@@ -107,7 +107,7 @@ Mapping of the catalog (SQL-5.2):
 | Column marked as a metric | Each metric the SQL form allows in that dataset; requested with `AGG()` |
 
 ```toml
-[doors.sql]
+[doors.sql]                           # from 0.14.0 (ADM-2.12)
 enabled = true
 listen = "0.0.0.0:8445"
 ticket_ttl_seconds = 60

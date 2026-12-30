@@ -61,10 +61,10 @@ listen = "0.0.0.0:8443"
 listen_address = "0.0.0.0"            # with listen_port, instead of listen (ADM-10.7)
 listen_port = 8443
 allowed_origins = ["https://ceyx.company.example"]
-buffer_before_first_byte = "8MB"
-batch_max_requests = 50
-batch_result_ttl_seconds = 300
-request_status_ttl_seconds = 900
+buffer_before_first_byte = "8MB"      # from 0.11.0 (ADM-2.12)
+batch_max_requests = 50               # from 0.11.0
+batch_result_ttl_seconds = 300        # from 0.11.0
+request_status_ttl_seconds = 900      # from 0.11.0
 
 [doors.api.tls]
 mode = "direct"                       # direct | upstream

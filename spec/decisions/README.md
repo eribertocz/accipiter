@@ -154,3 +154,4 @@ new decision supersedes it.
 | 0136 | [DuckLake catalogs in PostgreSQL and data in object storage, after 1.0.0](0136-postgres-catalog-after-1-0.md) | Maintainer, 2026-12-28 | RDM-6, RDM-7 |
 | 0137 | [A fixed message for an element the model marks unusable](0137-fixed-message-for-an-unusable-element.md) | Specification author (technical decision, FLU-11.1), 2026-12-29 | REC-6.4, REC-6.4a, MCP-5.4 |
 | 0138 | [The case runner enters in 0.11.0](0138-case-runner.md) | Specification author (technical decision, FLU-11.1), 2026-12-29 | CFS-4.8, RDM-2 |
+| 0139 | [What the last reviews of 0.10.0 change](0139-last-reviews-of-0-10-0.md) | Specification author (technical decision, FLU-11.1), 2026-12-30 | ADM-2.12, AUD-8.3, AUD-8.8, OPS-5.4, REC-3.3, TST-3.3, RDM-2 |
