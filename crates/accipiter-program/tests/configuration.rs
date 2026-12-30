@@ -12,8 +12,7 @@ const INVALID: &str = "ACC_ADM_CONFIG_INVALID\n";
 
 /// What an unknown key of `[doors.api]` is answered with (ADM-2.11a).
 const UNKNOWN_IN_THE_DOOR: &str = "unknown key, expected one of: \
-    allowed_origins, batch_max_requests, batch_result_ttl_seconds, buffer_before_first_byte, \
-    enabled, listen, listen_address, listen_port, request_status_ttl_seconds, tls";
+    allowed_origins, enabled, listen, listen_address, listen_port, tls";
 
 /// What an unknown key of `[[identity.issuers]]` is answered with (ADM-2.11a).
 const UNKNOWN_IN_AN_ISSUER: &str = "unknown key, expected one of: \
@@ -184,6 +183,30 @@ fn adm_2_12_a_door_of_a_later_version_is_not_yet_available_only_when_it_is_turne
         let text = format!("[doors.sql]\n{enabled}listen = \"0.0.0.0:8445\"\n");
         let off = checked("off.toml", &text);
         assert_eq!((off.stdout.as_str(), off.status), ("ok\n", 0));
+    }
+}
+
+#[test]
+fn adm_2_12_the_keys_of_the_api_door_that_no_version_read_are_not_yet_available() {
+    let scratch = Scratch::new("later-api-keys");
+    let given = [
+        "batch_max_requests = 50",
+        "batch_result_ttl_seconds = 300",
+        "buffer_before_first_byte = \"8MB\"",
+        "request_status_ttl_seconds = 900",
+    ];
+    let valid = std::fs::read_to_string(fixtures().join("valid.toml")).unwrap();
+    for (key, enabled) in given.iter().flat_map(|key| [(key, true), (key, false)]) {
+        let door = format!("[doors.api]\n{key}");
+        let text = valid.replace("[doors.api]", &door);
+        let text = text.replace("enabled = true", &format!("enabled = {enabled}"));
+        let path = scratch.write("later.toml", &text);
+        let result = run(&["check", "--config", path.to_str().unwrap()]);
+        let name = key.split(' ').next().unwrap();
+        let line = format!("doors.api.{name}: not yet available (ADM-2.12)\n{INVALID}");
+        assert!(result.stdout.ends_with(&line), "{}", result.stdout);
+        assert_eq!(result.stdout.lines().count(), 2, "{}", result.stdout);
+        assert_eq!(result.status, 1);
     }
 }
 

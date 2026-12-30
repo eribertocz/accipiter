@@ -4,6 +4,7 @@
 //! lane, whichever lane shows it.
 
 use super::{SecretUse, Shape, TableShape};
+use crate::configuration::form::LATER_API_KEYS;
 use crate::configuration::limits::{LANES, LATER_LANES};
 
 /// Adds the keys of this module to those the reference shows, and marks those that this version
@@ -51,11 +52,14 @@ fn apply_to_the_lanes(root: &mut TableShape) {
 
 /// Adds `listen_address` and `listen_port` to each door that HTTP serves, unless the reference
 /// shows them, and lets its `tls.private_key` take the path of its file as a string (ADM-10.7,
-/// MCP-2.1).
+/// MCP-2.1). Marks the keys of the API door that this version does not read (ADM-2.12).
 fn apply_to_the_doors(root: &mut TableShape) {
     let Some(Shape::Table(doors)) = root.keys.get_mut("doors") else {
         return;
     };
+    if let Some(Shape::Table(api)) = doors.keys.get_mut("api") {
+        api.later = &LATER_API_KEYS;
+    }
     for name in ["api", "mcp"] {
         if let Some(Shape::Table(door)) = doors.keys.get_mut(name) {
             apply_to_the_door(door);
