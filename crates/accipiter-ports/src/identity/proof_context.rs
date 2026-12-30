@@ -11,8 +11,8 @@ pub enum TokenScheme {
     Dpop,
 }
 
-/// The request a `DPoP` proof is bound to, as a door that supports `DPoP` read it (IDN-10.3,
-/// IDN-10.4).
+/// The request a `DPoP` proof is bound to, as a door read it (IDN-10.3). At a door that does not
+/// support `DPoP`, its scheme alone counts (IDN-1.5, IDN-10.4).
 ///
 /// Its [`fmt::Debug`] shows the scheme, the method and how many proofs there are, never a proof
 /// (IDN-1.7). It has no [`fmt::Display`].

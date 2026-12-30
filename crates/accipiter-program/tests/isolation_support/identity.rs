@@ -13,6 +13,7 @@ use accipiter_identity::{
     RawIdentitySection, StaticKeySource,
 };
 use accipiter_ports::{Clock, IssuerId, SystemClock};
+use aws_lc_rs::digest::{SHA256, digest};
 use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 use serde_json::{Value, json};
 
@@ -27,6 +28,9 @@ const PARTNERS: &str = "https://login.partners.test.example";
 
 /// The `iss` of the issuer of external users.
 const SUPPLIERS: &str = "https://login.suppliers.test.example";
+
+/// The `iss` of the issuer that requires `DPoP`.
+const BOUND: &str = "https://login.bound.test.example";
 
 /// The client of `partners` whose requests are those of agents (LIM-2.2a).
 pub const AGENT_CLIENT: &str = "assistant";
@@ -70,6 +74,16 @@ roles_claim = "roles"
 
 [issuers.attributes]
 region = "region"
+
+[[issuers]]
+id = "bound"
+issuer = "{BOUND}"
+user_type = "internal"
+lane = "screen"
+advertise = false
+algorithms = ["EdDSA"]
+max_scopes = ["accipiter:query"]
+sender_constraint = "dpop"
 "#
     )
 }
@@ -106,9 +120,11 @@ pub fn identity(
         .unwrap();
     let partners = IssuerId::new("partners".to_owned()).unwrap();
     let suppliers = IssuerId::new("suppliers".to_owned()).unwrap();
+    let bound = IssuerId::new("bound".to_owned()).unwrap();
     let keys = StaticKeySource::new()
         .with(partners, partner_keys())
-        .with(suppliers, partner_keys());
+        .with(suppliers, partner_keys())
+        .with(bound, partner_keys());
     let keys = issuer.key_source(keys);
     (Arc::new(issuer), JwtValidator::new(settings, keys))
 }
@@ -134,10 +150,7 @@ pub fn supplier_token(fixture: &Value) -> String {
 
 /// A token of `issuer` for the identity `fixture`, given to `client`.
 fn token(issuer: &str, fixture: &Value, client: Option<&str>) -> String {
-    let now = SystemClock::new()
-        .now_utc()
-        .unix_nanoseconds()
-        .div_euclid(1_000_000_000);
+    let now = now();
     let scopes: Vec<&str> = fixture["scopes"]
         .as_array()
         .unwrap()
@@ -152,8 +165,62 @@ fn token(issuer: &str, fixture: &Value, client: Option<&str>) -> String {
     if let Some(client) = client {
         claims["client_id"] = json!(client);
     }
-    let header = json!({"alg": "EdDSA", "kid": PARTNER_KID});
-    let input = format!("{}.{}", encode(&header), encode(&claims));
+    signed(&claims)
+}
+
+/// The seconds of the present instant.
+fn now() -> i64 {
+    let now = SystemClock::new().now_utc().unix_nanoseconds();
+    i64::try_from(now.div_euclid(1_000_000_000)).unwrap()
+}
+
+/// The compact JWS of `header` and `claims`, signed with the key of the second issuer.
+fn compact(header: &Value, claims: &Value) -> String {
+    let input = format!("{}.{}", encode(header), encode(claims));
     let signature = partner_key().sign(input.as_bytes());
     format!("{input}.{}", base64::encode_url(signature.as_ref()))
+}
+
+/// The token of `claims`, signed with the key of the second issuer.
+fn signed(claims: &Value) -> String {
+    compact(&json!({"alg": "EdDSA", "kid": PARTNER_KID}), claims)
+}
+
+/// The digest of `text`, as `DPoP` writes it.
+fn digest_of(text: &str) -> String {
+    base64::encode_url(digest(&SHA256, text.as_bytes()).as_ref())
+}
+
+/// The key of the client that holds the `DPoP`-bound tokens, as a proof embeds it.
+fn client_key() -> Value {
+    json!({"crv": "Ed25519", "kty": "OKP",
+           "x": base64::encode_url(partner_key().public_key().as_ref())})
+}
+
+/// A token for the MCP door bound to the key of the client, of the issuer that requires `DPoP` or,
+/// if not `required`, of the second issuer (IDN-10.4).
+pub fn bound_token(required: bool) -> String {
+    let now = now();
+    signed(&json!({
+        "iss": if required { BOUND } else { PARTNERS }, "sub": "bound-1", "aud": MCP_RESOURCE,
+        "iat": now - 5, "exp": now + 600, "scope": "accipiter:query",
+        "cnf": {"jkt": digest_of(&client_key().to_string())},
+    }))
+}
+
+/// A token of the second issuer for the MCP door, bound to no key.
+pub fn unbound_token() -> String {
+    let now = now();
+    signed(&json!({
+        "iss": PARTNERS, "sub": "unbound-1", "aud": MCP_RESOURCE,
+        "iat": now - 5, "exp": now + 600, "scope": "accipiter:query",
+    }))
+}
+
+/// A valid proof of the client for a `POST` to the MCP door with `token` (RFC 9449).
+pub fn proof(token: &str) -> String {
+    let header = json!({"typ": "dpop+jwt", "alg": "EdDSA", "jwk": client_key()});
+    let claims = json!({"jti": digest_of(token), "htm": "POST", "htu": MCP_RESOURCE,
+                        "iat": now(), "ath": digest_of(token)});
+    compact(&header, &claims)
 }

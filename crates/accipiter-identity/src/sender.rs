@@ -1,8 +1,9 @@
 //! Sender-constrained tokens: the `DPoP` proof of possession of an issuer that requires it
 //! (IDN-10, RFC 9449).
 //!
-//! Only the API door gives a [`ProofContext`]; at any other door a DPoP-bound token is rejected
-//! (IDN-10.4). Every failure of these checks is `ACC_IDN_SENDER_PROOF_INVALID` (IDN-10.1).
+//! Only the API door supports `DPoP`: at any other one its [`ProofContext`] tells the scheme of the
+//! token and nothing else, and a DPoP-bound token is rejected (IDN-10.4). Every failure of these
+//! checks is `ACC_IDN_SENDER_PROOF_INVALID` (IDN-10.1).
 
 mod proof;
 mod replay;
@@ -10,6 +11,7 @@ mod thumbprint;
 
 pub(crate) use replay::ReplayList;
 
+use accipiter_contracts::common::Door;
 use accipiter_ports::{IdentityRejection, ProofContext, TokenScheme, UtcTimestamp};
 use aws_lc_rs::digest::{SHA256, digest};
 use serde_json::{Map, Value};
@@ -28,6 +30,14 @@ pub(crate) struct BoundRequest<'a> {
     pub(crate) proof: Option<&'a ProofContext>,
     /// The instant of the request (IDN-3.12).
     pub(crate) now: UtcTimestamp,
+}
+
+/// Whether `door` supports `DPoP` (IDN-10.4).
+pub(crate) const fn supported_at(door: Door) -> bool {
+    match door {
+        Door::Api => true,
+        Door::Mcp | Door::Sql => false,
+    }
 }
 
 /// For an issuer without `DPoP`, the `DPoP` scheme carries no token, like any other scheme that
