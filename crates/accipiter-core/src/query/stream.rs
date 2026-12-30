@@ -10,7 +10,7 @@ use accipiter_ports::{CancelledBy, ResultColumn};
 use arrow::array::RecordBatch;
 
 use super::outlet::Inlet;
-use super::withdrawal::Withdrawal;
+use super::withdrawal::{DroppedRequest, Withdrawal};
 
 /// One item of a result stream.
 ///
@@ -43,13 +43,15 @@ impl fmt::Debug for ResultItem {
 }
 
 /// The result of one request, as it passes. Dropping it cancels the execution in the data
-/// store, unless other requests share it (REC-9.3), and the request is recorded as cancelled by the client (REC-12.1, REC-12.2).
+/// store, unless other requests share it (REC-9.3), and the request is recorded as cancelled by the
+/// client (REC-12.1, REC-12.2), or by `limit` when its [`DroppedRequest`] says so (LIM-7.3).
 #[derive(Debug)]
 pub struct ResultStream {
     request_id: RequestId,
     columns: ResultColumns,
     items: Inlet,
     withdrawal: Withdrawal,
+    dropped: DroppedRequest,
 }
 
 /// The columns of a result, which the retry of SES-7.5 replaces by those of its own plan before
@@ -83,12 +85,14 @@ impl ResultStream {
         columns: ResultColumns,
         items: Inlet,
         withdrawal: Withdrawal,
+        dropped: DroppedRequest,
     ) -> Self {
         Self {
             request_id,
             columns,
             items,
             withdrawal,
+            dropped,
         }
     }
 
@@ -126,10 +130,10 @@ impl ResultStream {
         self.items.all_taken();
     }
 
-    /// Waits until the result ended with an error, whatever still waits to be received: for a
-    /// door whose client takes nothing.
-    pub async fn failed(&self) {
-        self.items.failed().await;
+    /// Waits until the result ended with an error, whatever still waits to be received, and gives
+    /// it: for a door whose client takes nothing.
+    pub async fn failed(&self) -> ErrorDocument {
+        self.items.failed().await
     }
 
     /// Cancels the request because its client takes no data: it ends with `ACC_LIM_SLOW_CLIENT`,
@@ -141,6 +145,6 @@ impl ResultStream {
 
 impl Drop for ResultStream {
     fn drop(&mut self) {
-        self.withdrawal.withdraw(CancelledBy::Client);
+        self.withdrawal.withdraw(self.dropped.by());
     }
 }

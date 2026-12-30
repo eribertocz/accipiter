@@ -14,6 +14,9 @@
 //!   [`fields::ALLOWED_KEYS`], read only when `tracing` hands them over as a string, an integer, a
 //!   float or a boolean; every other field, the message included, is dropped (OPS-5.2). It is
 //!   exported only with a valid `request_id`, its own or that of an enclosing span (OPS-5.1).
+//! - A span whose field `traceparent` has the W3C form has the context it names as its remote
+//!   parent (REC-3.3). The door may declare the field and give its value later, before the first
+//!   child or log record of the span. It is never exported.
 //! - A metric observation is an event of the target
 //!   [`METRIC_TARGET`](accipiter_contracts::telemetry::METRIC_TARGET) with the fields
 //!   `metric` (a name of [`metrics::METRIC_TABLE`]), `value` (an unsigned increment for a
@@ -34,6 +37,7 @@ pub mod restricted;
 pub mod spans;
 pub mod subscriber;
 pub mod time;
+pub mod trace_context;
 
 use std::io::Write;
 use std::sync::Arc;
@@ -67,7 +71,8 @@ impl Telemetry {
     /// Builds the subscriber. With `endpoint`, the general stream is exported there, each
     /// export bounded by `exchange_time`, with trace and span identifiers drawn from
     /// `randomness`; without it, nothing is exported. The restricted technical log is written to
-    /// `restricted`, with the time of `clock`.
+    /// `restricted`, with the time of `clock`,
+    /// which is that of the spans too.
     ///
     /// # Errors
     ///
@@ -87,8 +92,8 @@ impl Telemetry {
             logger: providers.logger.logger(SCOPE),
             instruments: Instruments::new(providers.meter.meter(SCOPE)),
         });
-        let restricted = RestrictedLog::new(clock, restricted);
-        let subscriber = TelemetrySubscriber::new(destinations, restricted);
+        let restricted = RestrictedLog::new(Arc::clone(&clock), restricted);
+        let subscriber = TelemetrySubscriber::new(destinations, restricted, clock);
         Ok(Self {
             dispatch: tracing::Dispatch::new(subscriber),
             providers,

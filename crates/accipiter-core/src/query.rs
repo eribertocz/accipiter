@@ -111,6 +111,7 @@ pub use replica_status::ReplicaStatus;
 pub use sessions::SessionReceived;
 pub use status::{CancelAnswer, STATUS_RETENTION};
 pub use stream::{ResultItem, ResultStream};
+pub use withdrawal::DroppedRequest;
 
 /// The components of the data request path, which the program injects (ENG-2.2).
 pub struct DataComponents {
@@ -215,9 +216,17 @@ pub struct Received {
     /// Where its answer keeps its slot among the simultaneous requests of its user (LIM-4.3), when
     /// it holds a [`RequestPlace`].
     answer_slot: Option<in_progress::AnswerSlot>,
+    /// Why it is dropped, if it is before its end.
+    dropped: DroppedRequest,
 }
 
 impl Received {
+    /// Where a door that drops this request before its end says why (LIM-7.3).
+    #[must_use]
+    pub fn dropped(&self) -> DroppedRequest {
+        self.dropped.clone()
+    }
+
     /// The same request, of the same instant, origin and stages, once its function is known, for
     /// a door that learns it after the caller is identified (MCP-2.2b): a function of `purpose`,
     /// whose records name the `operationId` `action`, if one is given.
@@ -340,6 +349,7 @@ impl QueryPath {
             timings: StageTimings::default(),
             origin: std::sync::OnceLock::new(),
             answer_slot: None,
+            dropped: DroppedRequest::default(),
         }
     }
 

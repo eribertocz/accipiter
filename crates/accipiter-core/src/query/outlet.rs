@@ -111,9 +111,9 @@ impl Inlet {
         item
     }
 
-    /// Waits until the delivery failed, whatever still waits to be received.
-    pub(super) async fn failed(&self) {
-        failed(&self.aside).await;
+    /// Waits until the delivery failed, whatever still waits to be received, and gives its error.
+    pub(super) async fn failed(&self) -> ErrorDocument {
+        failed(&self.aside).await
     }
 
     /// The client took every batch received so far.

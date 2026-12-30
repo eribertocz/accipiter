@@ -1,6 +1,7 @@
 //! The alarm `audit_forward_failed` (AUD-8.9, OPS-5.7): it opens after forwarding has gone
 //! [`ALARM_AFTER`] without an accepted batch, counted from the first failure after the last
-//! accepted batch, and closes when a batch is accepted again. The forwarder records each change
+//! accepted batch, and closes when a batch is accepted again while no chain waits for an object
+//! that does not read (AUD-8.8). The forwarder records each change
 //! in the audit log (OPS-5.7).
 
 use std::sync::Arc;
@@ -28,7 +29,7 @@ impl ForwardStatus {
     }
 }
 
-/// The alarm and the instant since which no batch was accepted.
+/// The alarm and the instant since which no batch was accepted, or a chain waits.
 #[derive(Debug, Default)]
 pub(crate) struct ForwardAlarm {
     status: ForwardStatus,
@@ -41,14 +42,18 @@ impl ForwardAlarm {
         self.status.clone()
     }
 
-    /// A batch was accepted: the failure ends, and an open alarm closes. Whether it closed now.
-    pub(crate) fn accepted(&mut self) -> bool {
+    /// A batch was accepted: the failure ends, and an open alarm closes, unless `waits`, some
+    /// chain sends nothing because it cannot be read. Whether it closed now.
+    pub(crate) fn accepted(&mut self, waits: bool) -> bool {
+        if waits {
+            return false;
+        }
         self.failing_since = None;
         self.status.open.swap(false, Ordering::AcqRel)
     }
 
-    /// A round failed at `now`. The alarm opens, once, when no batch was accepted for
-    /// [`ALARM_AFTER`] since the first failure; it is counted on `accipiter_alarms_total`
+    /// A round failed at `now`. The alarm opens, once, [`ALARM_AFTER`] after the first failure
+    /// that no accepted batch ended; it is counted on `accipiter_alarms_total`
     /// (OPS-5.7). Whether it opened now.
     pub(crate) fn failed(&mut self, now: MonotonicInstant) -> bool {
         let since = *self.failing_since.get_or_insert(now);

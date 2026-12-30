@@ -14,7 +14,7 @@ use accipiter_http::identity_responses::{authentication_failure, scope_insuffici
 use accipiter_http::media::is_acceptable;
 use accipiter_http::network_origin;
 use accipiter_http::presented::{BoundRequest, presented_token};
-use accipiter_http::request_count::CountedLane;
+use accipiter_http::request_count::RequestCount;
 use accipiter_http::responses::{document_response, method_not_allowed, problem_of};
 use accipiter_http::{ForwardedForHeader, ResourceMetadata};
 use axum::http::HeaderMap;
@@ -24,7 +24,7 @@ use serde_json::Map;
 use crate::caller::Caller;
 use crate::later::not_yet_available;
 use crate::matching::Target;
-use crate::request_count::{counted_lane, emergency, is_administration};
+use crate::request_count::{emergency, is_administration};
 use crate::route::{Route, Version};
 use crate::served::ServedFunction;
 
@@ -49,6 +49,8 @@ pub(crate) struct ProtectedRequest<'a> {
     pub(crate) request_id: RequestId,
     /// Its place among the requests in progress (LIM-10.1).
     pub(crate) place: &'a RequestPlace,
+    /// Its count (OPS-5.4).
+    pub(crate) count: &'a RequestCount,
 }
 
 /// The answer to a request that requires a token.
@@ -80,28 +82,25 @@ pub(crate) async fn answer(door: &Door<'_>, request: &ProtectedRequest<'_>) -> R
             return authentication_failure(failure, request_id, scopes, address);
         }
     };
-    let (mut response, lane) = checked(door, request, &caller, &identity).await;
-    lane.mark(&mut response);
-    response
+    request.count.in_lane(identity.lane.clone());
+    checked(door, request, &caller, &identity).await
 }
 
-/// The answer to a request of `identity`, after its token, and the lane it is counted in
-/// (OPS-5.4).
+/// The answer to a request of `identity`, after its token. An administration function that passed
+/// its scopes is counted in the lane `emergency` (LIM-2.7, OPS-5.4).
 async fn checked(
     door: &Door<'_>,
     request: &ProtectedRequest<'_>,
     caller: &Caller<'_>,
     identity: &Identity,
-) -> (Response, CountedLane) {
-    let own = || CountedLane::of_identity(identity);
+) -> Response {
     let route = match request.target {
         Target::Unknown | Target::DevelopmentToken => {
-            let response = problem_of(ErrorCode::ApiNotFound, request.request_id, Map::new());
-            return (response, own());
+            return problem_of(ErrorCode::ApiNotFound, request.request_id, Map::new());
         }
         Target::WrongMethod(methods) => {
             let names: Vec<&str> = methods.iter().map(|method| method.http_name()).collect();
-            return (method_not_allowed(&names, request.request_id), own());
+            return method_not_allowed(&names, request.request_id);
         }
         Target::Route(route) => *route,
     };
@@ -113,30 +112,26 @@ async fn checked(
         None
     };
     if let Some(code) = refusal {
-        return (
-            caller.refuse(identity, code, request.request_id).await,
-            own(),
-        );
+        return caller.refuse(identity, code, request.request_id).await;
     }
     if !caller
         .require_scopes(request.request_id, identity, route)
         .await
     {
         let address = door.metadata.address();
-        let response = scope_insufficient(request.request_id, route.scopes(), address);
-        return (response, own());
+        return scope_insufficient(request.request_id, route.scopes(), address);
     }
     if is_administration(request.path) {
+        request.count.in_lane(emergency());
         let received = crate::admin_models::received(route, request.path, request.request_id);
         let admitted = door
             .query
             .admit_emergency(&received, identity, request.place);
         if let Err(document) = admitted.await {
-            return (document_response(&document), emergency());
+            return document_response(&document);
         }
     }
-    let response = serve(door, request, caller, identity, route).await;
-    (response, counted_lane(identity, request.path))
+    serve(door, request, caller, identity, route).await
 }
 
 /// The answer to a request that passed every check. A body over the size limit is refused by the
@@ -181,7 +176,7 @@ async fn answer_of(
         }
         (Some(ServedFunction::CancelRequest), _) => {
             let received = crate::admin_models::received(route, path, request_id);
-            crate::request_status::cancel(door.query, identity, &received, request.place).await
+            crate::request_status::cancel(request, door.query, identity, &received).await
         }
         (Some(ServedFunction::Receipt), _) => {
             crate::receipt::answer(door.query, identity, path, request_id).await

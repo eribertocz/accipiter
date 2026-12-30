@@ -153,7 +153,7 @@ impl<S: KeySource, I: Introspection> JwtValidator<S, I> {
         let bound = sender::BoundRequest {
             token: token.expose(),
             claims: &parsed.claims,
-            proof,
+            proof: proof.filter(|_| sender::supported_at(*door)),
             now,
         };
         sender::check(issuer, &bound, &self.replays)?;

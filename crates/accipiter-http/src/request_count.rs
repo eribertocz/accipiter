@@ -1,58 +1,110 @@
-//! The request count of a door: one observation of `accipiter_requests_total` per answered
-//! request, through the `tracing` facade (OPS-5.4). The program turns it into the metric; this
-//! crate never names OpenTelemetry (TEC-3.4).
+//! The request count of a door: one observation of `accipiter_requests_total` per request, when
+//! its answer ends, through the `tracing` facade (OPS-5.4). The program turns it into the metric;
+//! this crate never names OpenTelemetry (TEC-3.4).
+
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::error::ErrorClass;
 use accipiter_contracts::telemetry::METRIC_TARGET;
-use accipiter_core::{Identity, Lane};
+use accipiter_core::Lane;
 use axum::response::Response;
+
+use crate::answer_stream::StreamEnd;
 
 /// The `lane` of a request that ended before its identity was known (OPS-5.4).
 const NO_LANE: &str = "none";
 
-/// The lane a request is counted in, kept in its response.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CountedLane(Lane);
+/// The `outcome` of an answer without an error (OPS-5.4).
+const OK: &str = "ok";
 
-impl CountedLane {
-    /// The lane `lane`.
+/// The count of one request, made once, when this is dropped: with the outcome of its answer, or
+/// `cancelled` when none was told, because the client went away before its end. A request whose
+/// body never arrived is not processed (API-2.12), and is not counted.
+#[derive(Debug)]
+pub struct RequestCount {
+    door: Door,
+    known: Mutex<Known>,
+}
+
+/// What is known of a request so far.
+#[derive(Debug, Default)]
+struct Known {
+    processed: bool,
+    lane: Option<Lane>,
+    outcome: Option<String>,
+}
+
+impl RequestCount {
+    /// The count of a request that `door` receives.
     #[must_use]
-    pub const fn new(lane: Lane) -> Self {
-        Self(lane)
+    pub fn new(door: Door) -> Self {
+        Self {
+            door,
+            known: Mutex::default(),
+        }
     }
 
-    /// The lane of `identity`.
-    #[must_use]
-    pub fn of_identity(identity: &Identity) -> Self {
-        Self(identity.lane.clone())
+    fn known(&self) -> MutexGuard<'_, Known> {
+        self.known.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Keeps this lane in `response`, unless it has one.
-    pub fn mark(self, response: &mut Response) {
-        response.extensions_mut().get_or_insert(self);
+    /// The request arrived whole: it is counted from here on, whatever becomes of it.
+    pub fn processed(&self) {
+        self.known().processed = true;
+    }
+
+    /// Counts the request in `lane`.
+    pub fn in_lane(&self, lane: Lane) {
+        self.known().lane = Some(lane);
+    }
+
+    /// Counts the request with the outcome of `response`, when it ends: now, or at the end of
+    /// its stream if it streams.
+    pub fn answered(self, response: &mut Response) {
+        match response.extensions_mut().remove::<StreamEnd>() {
+            Some(end) => end.count(self),
+            None => self.ended(response.extensions().get::<ErrorClass>().copied()),
+        }
+    }
+
+    /// The answer ended: well, or with an error of `class`. The first end told counts.
+    pub(crate) fn ended(&self, class: Option<ErrorClass>) {
+        let mut known = self.known();
+        known.outcome.get_or_insert_with(|| outcome(class));
     }
 }
 
-/// The lane `response` is counted in.
-fn lane(response: &Response) -> &str {
-    let lane = response.extensions().get::<CountedLane>();
-    lane.map_or(NO_LANE, |CountedLane(lane)| lane.as_str())
+impl Drop for RequestCount {
+    fn drop(&mut self) {
+        let door = door_name(self.door);
+        let known = self.known.get_mut().unwrap_or_else(PoisonError::into_inner);
+        let outcome = match known.outcome.take() {
+            Some(outcome) => outcome,
+            None if known.processed => outcome(Some(ErrorClass::Cancelled)),
+            None => return,
+        };
+        tracing::info!(
+            target: METRIC_TARGET,
+            metric = "accipiter_requests_total",
+            door = door,
+            lane = known.lane.as_ref().map_or(NO_LANE, Lane::as_str),
+            outcome = outcome.as_str(),
+            value = 1_u64
+        );
+    }
 }
 
-/// The outcome of `response`: `ok`, or the class of its error (OPS-5.4).
-#[must_use]
-pub fn outcome(response: &Response) -> String {
-    response
-        .extensions()
-        .get::<ErrorClass>()
+/// The outcome of an answer: `ok`, or the class of its error (OPS-5.4).
+fn outcome(class: Option<ErrorClass>) -> String {
+    class
         .and_then(|class| serde_json::to_value(class).ok())
         .and_then(|value| value.as_str().map(str::to_owned))
-        .unwrap_or_else(|| "ok".to_owned())
+        .unwrap_or_else(|| OK.to_owned())
 }
 
 /// The name of `door` in the metrics.
-const fn door_name(door: Door) -> &'static str {
+pub(crate) const fn door_name(door: Door) -> &'static str {
     match door {
         Door::Api => "api",
         Door::Mcp => "mcp",
@@ -60,43 +112,5 @@ const fn door_name(door: Door) -> &'static str {
     }
 }
 
-/// Counts the request that `door` answered with `response`.
-pub fn count(door: Door, response: &Response) {
-    tracing::info!(
-        target: METRIC_TARGET,
-        metric = "accipiter_requests_total",
-        door = door_name(door),
-        lane = lane(response),
-        outcome = outcome(response).as_str(),
-        value = 1_u64
-    );
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::responses::{bare, bare_error, internal};
-    use axum::http::StatusCode;
-
-    #[test]
-    fn ops_5_4_the_lane_is_that_of_the_request_and_none_before_its_identity_is_known() {
-        let mut response = bare(StatusCode::OK);
-        assert_eq!(lane(&response), "none");
-        CountedLane(Lane::new("emergency".to_owned())).mark(&mut response);
-        CountedLane(Lane::new("screen".to_owned())).mark(&mut response);
-        assert_eq!(lane(&response), "emergency", "the first one is kept");
-    }
-
-    #[test]
-    fn ops_5_4_the_outcome_is_ok_or_the_class_of_the_error() {
-        assert_eq!(outcome(&bare(StatusCode::OK)), "ok");
-        assert_eq!(outcome(&internal()), "internal");
-        assert_eq!(
-            outcome(&bare_error(
-                StatusCode::BAD_REQUEST,
-                ErrorClass::InvalidRequest
-            )),
-            "invalid_request"
-        );
-    }
-}
+mod tests;

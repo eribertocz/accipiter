@@ -272,6 +272,9 @@ listen = "10.0.0.5:8444"
   mandatory and other than `identity.resource`. An assistant refuses a server that names another
   address than the one it uses, so write the public one, that of the equipment in front if there is
   any.
+- **The equipment in front**, if there is any, forwards three paths of that address to this door:
+  `/mcp`, and the two where an assistant learns which provider gives its token,
+  `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-protected-resource` (MCP-2.4a).
 - **TLS** is that of the API door. To give this door another certificate, or another mode, add
   `[doors.mcp.tls]` with the keys of
   [`[doors.api.tls]`](#direct-tls-instead-of-upstream) (MCP-2.1).
@@ -279,6 +282,12 @@ listen = "10.0.0.5:8444"
   origin of a web application only if it calls this door from the browser (MCP-2.5).
 - In [a trial on one computer](#a-trial-on-one-computer), `resource` is
   `http://localhost:<port>/mcp` with the port of this door.
+
+**The version of the protocol.** This door speaks `2026-07-28` and no other (MCP-2.2). An assistant
+that only knows an earlier one cannot use it: its first request, `initialize`, is answered with the
+status 400 and the error `-32602`, `Invalid params`, and one that names another version as this one
+asks for it, with the error `-32022`, `Unsupported protocol version`, whose `data.supported` says
+`2026-07-28`. Before you choose an assistant, check that it speaks that version.
 
 These keys are optional; the values are the defaults:
 
@@ -300,6 +309,10 @@ identity provider write it:
 | Ory Hydra | Add the `resource` of this door to the list `audience` of the client of the assistant. The assistant asks for its token with the parameter `audience` and that same value |
 | Another that lets you choose the audience of an access token | Use the `resource` of this door, character by character |
 | One that writes an identifier of its own in `aud` | Write that identifier in `expected_audience` of its issuer (IDN-2.2). It is then the audience at every door, so a token of that issuer is valid at both |
+
+A token bound to a key with DPoP is not valid at this door, whatever its issuer (IDN-10.4). If the
+issuer of the assistant has `sender_constraint = "dpop"`, no token of it opens this door: the
+assistant needs another issuer, without that key.
 
 The token also needs the scopes of what the assistant may do: `accipiter:discover` to find the
 metrics, the fields and their values, and `accipiter:query` to ask. Both have to be in `max_scopes`
@@ -660,6 +673,8 @@ docker run --detach --name accipiter --read-only --cap-drop=ALL \
 
 - The configuration is that of section 2, with `doors.api.listen = "0.0.0.0:8443"`: the interface it
   names is one inside the container.
+- For [the MCP door](#the-mcp-door-for-assistants), write `doors.mcp.listen = "0.0.0.0:8444"` and add
+  `--publish 8444:8444`.
 - The secrets directory and its files belong to the user `65532`, with the permissions of section 2
   (OPS-4.1).
 - `/var/lib/accipiter/tmp` is the place of `storage.local_temp.path`. It must allow the execution of
@@ -735,11 +750,14 @@ Go one minor version at a time, each with the guide of the version you go to.
    configuration files. Keep it, and the secrets directory, until you are sure that you will not go
    back.
 4. Replace both programs, `accipiter` and `accipiter-worker`, on every machine, or the image.
-5. Delete from the configuration the tables `[jobs]` and `[executors.clickhouse]`, with everything
-   under them, if it has them. They are of later versions: 0.9.0 accepted them and did nothing with
-   them, and 0.10.0 does not start with them, `not yet available` (ADM-2.12). Then check the
-   configuration with `accipiter check` of 0.10.0 (section 2), which says the file, the line and what
-   to write for each thing to correct.
+5. Delete from the configuration, if it has them:
+   - the tables `[jobs]` and `[executors.clickhouse]`, with everything under them;
+   - the keys `buffer_before_first_byte`, `batch_max_requests`, `batch_result_ttl_seconds` and
+     `request_status_ttl_seconds` of `[doors.api]`.
+
+   They are of later versions: 0.9.0 accepted them and did nothing with them, and 0.10.0 does not
+   start with them, `not yet available` (ADM-2.12). Then check the configuration with `accipiter check`
+   of 0.10.0 (section 2), which says the file, the line and what to write for each thing to correct.
 6. Start every replica. Put each one back once its `/readyz` answers 200 (section 4).
 
 No other key of the configuration was removed. The MCP door stays off until you
@@ -748,22 +766,80 @@ No other key of the configuration was removed. The MCP door stays off until you
 A session that a client had open, a result of the cache and the status of a request may stop being
 valid: the client opens another session, and the result is calculated again.
 
+**What changes for your clients and your scripts:**
+
+- The lines of `accipiter check` name the line of the file, `<file>:<line>: <key>: <message> (<rule>)`,
+  and two messages go on with `, expected one of:` and a list (ADM-2.11a). A script that reads them has
+  to admit both.
+- The catalog has the version `1.1.0` of its contract, `accipiter.catalog`. Its `catalog_version`
+  changes once with the upgrade, also when the model does not: a client that keeps the catalog
+  receives it again.
+- A request whose body breaks off, because the client ends its side before the length it announced or
+  breaks the form of the transfer, has no answer: the connection closes (API-2.12).
+- A body over the limit answers 413, `ACC_REC_REQUEST_TOO_LARGE`, on every path, also where the
+  function takes no body (API-2.8).
+- The error `E0H-01`, of an element that the model marks unusable, has always the same message: `The
+  model marks a requested element unusable; Menura states the cause in its load warnings when it loads
+  the model` (REC-6.4a). A client that read a name in it finds the element in the location of the
+  error.
+
 **To go back to 0.9.0**, stop every replica of 0.10.0, restore the copy of step 3 over the durable
 place and the seals place, put back the configuration and the programs of 0.9.0, and start them. What
 0.10.0 wrote since the upgrade is not in that copy: keep it apart first if you need its audit log.
 
 ### Data written by 0.6.0 or earlier
 
-0.10.0 reads one form of each thing it keeps. Two forms of old versions are not among them:
+0.10.0 reads one form of each thing it keeps. Two forms of old versions are not among them. Look for
+them in the copy of step 3, before you go on to step 4. Here the copy is the directory `copy`, with the
+files of the durable place in `copy/durable` and those of the seals place in `copy/seals`.
 
-| What | Written by | In 0.10.0 |
-|---|---|---|
-| Records of the audit log, one in each object | 0.4.0 or earlier | The verification answers `ACC_AUD_INTEGRITY_BROKEN` (AUD-6.5) |
-| Kept receipts whose owner was recorded without the owner digest key | 0.6.0 or earlier | They are served to nobody, and `accipiter backup verify` answers `ACC_AUD_UNAVAILABLE` (OPS-2.14b, ADM-10.9) |
+**Audit records of 0.4.0 or earlier.** Those versions wrote each record in an object of its own; since
+0.5.0, an object is a list of records, which begins with `[`. This prints the objects of the old form,
+`audit/<chain_id>/<number>.json`:
 
-Accipiter neither deletes nor changes them because of their form: they stay as they are in your
-places. If yours have them and you need them, verify and read them with 0.9.0: before the upgrade, or
-afterwards with 0.9.0 over a copy of the places.
+```sh
+grep -rL '^\[' copy/durable/audit
+```
+
+If it prints nothing, there is nothing to do. If they stay in the durable place, in 0.10.0:
+
+- every verification, of the API or with `accipiter audit verify`, answers `ACC_AUD_INTEGRITY_BROKEN`,
+  whatever its range (AUD-8.3);
+- forwarding sends nothing of those chains and goes on with the others, with the alarm
+  `audit_forward_failed` open for as long as they are there (AUD-8.8);
+- no expired day of the audit log ends, also one that has no records of those chains: the records of
+  the other chains are deleted, but the period key of the day stays, and `audit_integrity_broken` is
+  raised, and `audit_expiry_failed` once a day has waited 24 hours (AUD-9.9a).
+
+So move them apart before step 4, with every replica stopped:
+
+1. Take from the durable place the whole folder `audit/<chain_id>/` of each chain that the command
+   names, and keep it in another place, with the same names. The copy of step 3 has it too, with the
+   seals and the period keys (`audit-keys/`) that go with it: keep that copy for as long as you need
+   those records.
+2. To verify and read them, use 0.9.0 over that copy: `accipiter backup verify --config <file>
+   --source copy` of 0.9.0 reads both forms.
+3. In 0.10.0, a seal that names one of those chains no longer matches: a verification whose range
+   reaches that seal answers `seal_mismatch`. Verify those days with 0.9.0 over the copy.
+4. From then on Accipiter does not know those records. To keep them for as long as your retention
+   says, and to delete them afterwards, is up to you.
+
+**Receipts and statuses of requests of 0.6.0 or earlier.** They hold their owner without the owner
+digest key. 0.10.0 serves them to nobody (OPS-2.14b), and `accipiter backup verify` answers
+`ACC_AUD_UNAVAILABLE` for a copy that has one of them (ADM-10.9). The owner that 0.10.0 reads begins
+with `k1:`. This prints the objects without it, kept receipts, `receipts/<request_id>`, and statuses,
+`requests/<request_id>/status/<number>`:
+
+```sh
+grep -rL --exclude=cancel 'k1:' copy/durable/receipts copy/durable/requests
+```
+
+They do no harm to a replica. If you need the receipts, read them with 0.9.0 over the copy. To have
+`accipiter backup verify` of 0.10.0 pass over your copies, move them apart in the same way, with every
+replica stopped.
+
+Accipiter neither deletes nor changes any of these objects because of their form, except that a kept
+receipt leaves with the day of its audit records.
 
 ### From 0.8.0 to 0.9.0
 

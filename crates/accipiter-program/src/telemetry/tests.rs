@@ -3,6 +3,7 @@
 mod metric_table;
 pub mod protobuf;
 pub mod receiver;
+mod remote_parent;
 
 use std::io::Write;
 use std::sync::mpsc;

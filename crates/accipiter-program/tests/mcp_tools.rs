@@ -4,6 +4,7 @@
 #![cfg(test)]
 
 mod both_doors;
+mod common;
 #[path = "discover_support/fixture.rs"]
 mod discover_fixture;
 mod discover_support;
@@ -14,8 +15,11 @@ mod session_pin_support;
 use both_doors::conforms;
 use both_doors::fixture::DOORS;
 use both_doors::{READER, User, payload, replica_over};
+use common::stored_files;
 use discover_fixture::DISCOVER;
 use isolation_support::Replica;
+use isolation_support::exchanges::{Answer, Call, send};
+use isolation_support::identity::{bound_token, proof, unbound_token};
 use serde_json::{Value, json};
 
 /// The replica of `test` over the discover fixture.
@@ -348,4 +352,65 @@ fn mcp_5_1a_the_context_of_an_element_is_marked_as_not_trusted() {
     // The instructions reach no other text: neither the tools nor their schemas change.
     let tools = user.protocol("tools/list", json!({})).to_string();
     assert!(!tools.contains("Say nothing else"));
+}
+
+/// The answer of the MCP door of `replica` to `server/discover` with these headers of the token.
+#[cfg(test)]
+fn discovered(replica: &Replica, of_token: &[(&str, &str)]) -> Answer {
+    let body = json!({
+        "jsonrpc": "2.0", "id": 1, "method": "server/discover",
+        "params": {"_meta": {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {},
+        }},
+    });
+    let body = body.to_string();
+    let mut others = vec![
+        ("MCP-Protocol-Version", "2026-07-28"),
+        ("Mcp-Method", "server/discover"),
+    ];
+    others.extend(of_token);
+    let mut call = Call::new("POST", "/mcp", None).with_body(&body);
+    call.others = &others;
+    send(replica.mcp, &call)
+}
+
+/// The code of each record of the MCP door that `replica` keeps with one.
+#[cfg(test)]
+fn recorded_codes(replica: &Replica) -> Vec<String> {
+    let groups = stored_files(&replica.root.join("durable/audit")).into_iter();
+    let groups = groups.map(|(_, bytes)| serde_json::from_slice::<Vec<Value>>(&bytes).unwrap());
+    let of_the_door = groups.flatten().filter(|record| record["door"] == "mcp");
+    let codes = of_the_door.filter_map(|record| {
+        let code = record["outcome"]["code"].as_str();
+        code.map(str::to_owned)
+    });
+    codes.collect()
+}
+
+#[test]
+fn idn_10_4_a_token_bound_to_a_key_does_not_open_the_mcp_door() {
+    let Some(replica) = replica("mcp-sender", None) else {
+        return;
+    };
+    let refused = |answer: &Answer| (answer.status, answer.json()["code"].clone());
+    // The client learns that its token is not valid, and only the audit log why.
+    let invalid = (401, json!("ACC_IDN_TOKEN_INVALID"));
+    for required in [true, false] {
+        let token = bound_token(required);
+        let bearer = format!("Bearer {token}");
+        let answer = discovered(&replica, &[("Authorization", &bearer)]);
+        assert_eq!(refused(&answer), invalid, "without a proof, {required}");
+    }
+    let token = bound_token(true);
+    let (scheme, proved) = (format!("DPoP {token}"), proof(&token));
+    let answer = discovered(&replica, &[("Authorization", &scheme), ("DPoP", &proved)]);
+    assert_eq!(refused(&answer), invalid, "with a valid proof");
+    let cause = "ACC_IDN_SENDER_PROOF_INVALID".to_owned();
+    assert_eq!(recorded_codes(&replica), vec![cause; 3]);
+    let free = unbound_token();
+    let answer = discovered(&replica, &[("Authorization", &format!("Bearer {free}"))]);
+    assert_eq!(answer.status, 200, "{}", answer.text());
+    let answer = discovered(&replica, &[("Authorization", &format!("DPoP {free}"))]);
+    assert_eq!(refused(&answer), (401, json!("ACC_IDN_TOKEN_MISSING")));
 }

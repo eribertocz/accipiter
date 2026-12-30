@@ -86,12 +86,13 @@ pub async fn chains<S: ObjectStore + ?Sized>(
 
 /// At most `limit` confirmed records of the chain `chain_id` in `store` whose sequence number is
 /// above `after`, in order of sequence numbers (AUD-8.8). Only the groups from the one that holds
-/// the record after `after` are read; each record must continue the one before it (AUD-6.2).
+/// the record after `after` are read; each record must continue the one before it (AUD-6.2). The
+/// answer ends before an object that does not, unless nothing comes before it.
 ///
 /// # Errors
 ///
-/// [`ChainReadFailure::Unavailable`] when the store fails; [`ChainReadFailure::Broken`] at the
-/// first object that does not continue the chain, or a record without its instant or category.
+/// [`ChainReadFailure::Unavailable`] when the store fails; [`ChainReadFailure::Broken`] when the
+/// next object does not continue the chain, or a record of it has no instant or category.
 pub async fn records_after<S: ObjectStore + ?Sized>(
     store: &S,
     chain_id: &RequestId,
@@ -108,8 +109,25 @@ pub async fn records_after<S: ObjectStore + ?Sized>(
     let start = groups
         .partition_point(|(first, _)| first.get() <= next)
         .saturating_sub(1);
-    let mut position: Option<Position> = None;
     let mut found = Vec::new();
+    match read_on(store, chain_id, &groups, start, (after, limit), &mut found).await {
+        Err(ChainReadFailure::Broken { .. }) if !found.is_empty() => Ok(found),
+        Err(failure) => Err(failure),
+        Ok(()) => Ok(found),
+    }
+}
+
+/// Adds to `found` the records of `groups`, from the one at `start`, that follow the sequence
+/// number of `span`, until there are as many as its limit.
+async fn read_on<S: ObjectStore + ?Sized>(
+    store: &S,
+    chain_id: &RequestId,
+    groups: &[(NonZeroU64, ObjectEntry)],
+    start: usize,
+    (after, limit): (u64, NonZeroUsize),
+    found: &mut Vec<ConfirmedRecord>,
+) -> Result<(), ChainReadFailure> {
+    let mut position: Option<Position> = None;
     for (first, entry) in groups.iter().skip(start) {
         let broken = || broken_at(entry);
         let stored = store
@@ -127,14 +145,14 @@ pub async fn records_after<S: ObjectStore + ?Sized>(
             if current.seq.get() > after {
                 found.push(confirmed(&record, chain_id, current.seq).ok_or_else(broken)?);
                 if found.len() >= limit.get() {
-                    return Ok(found);
+                    return Ok(());
                 }
             }
             current = following;
         }
         position = Some(current);
     }
-    Ok(found)
+    Ok(())
 }
 
 /// The groups of `chain_id` among `listed`, each with its first sequence number, in order.

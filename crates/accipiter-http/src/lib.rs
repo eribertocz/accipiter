@@ -25,6 +25,7 @@
 
 pub mod accept;
 mod activity;
+mod answer_stream;
 pub mod body;
 mod client_stream;
 mod connections;
@@ -39,6 +40,7 @@ mod open_answer;
 pub mod presented;
 mod problem;
 pub mod request_count;
+mod request_span;
 pub mod responses;
 mod server;
 mod settings;
@@ -46,10 +48,12 @@ mod tls;
 mod watched;
 
 pub use activity::Activity;
+pub use answer_stream::AnswerStream;
 pub use client_stream::ClientStream;
 pub use connections::Listener;
 pub use network_origin::network_origin;
 pub use open_answer::{HeldPlace, SlowClient};
+pub use request_span::{RequestSpan, spawn_in_request};
 pub use server::{Answering, OpenError, Socket};
 pub use settings::{
     AllowedOrigins, ForwardedForHeader, METADATA_PATH, ResourceMetadata, SettingsError,

@@ -9,12 +9,14 @@
 
 pub mod cache;
 mod catalog;
+pub mod counts;
 mod data;
 mod discover;
 mod history;
 mod kept;
 mod limits;
 pub mod memory;
+pub mod parents;
 mod reading;
 mod registry;
 mod sessions;

@@ -101,11 +101,12 @@ pub(crate) async fn answer(asked: Asked<'_>) -> Response {
         languages: languages(asked.headers),
     };
     let id = asked.message.id;
+    let dropped = call.received.dropped();
     let work = async move {
         let request_id = call.received.request_id;
         tool_message(&id, call.run().await, request_id)
     };
-    delivered(Box::pin(work), progress).await
+    delivered(Box::pin(work), progress, dropped).await
 }
 
 /// Check 11: whether the caller has the scopes of the tool. The core records that it does not.
@@ -131,9 +132,12 @@ fn arguments(tool: Tool, params: &Map<String, Value>) -> Result<Map<String, Valu
     let none = Value::Object(Map::new());
     let given = params.get("arguments").unwrap_or(&none);
     let refused = |location| ProtocolError::InvalidArguments { location };
-    schema::check(&schema::arguments::of(tool), given, "").map_err(refused)?;
+    let schema = schema::arguments::of(tool);
+    schema::check(&schema, given, "").map_err(refused)?;
+    let mut given = given.clone();
+    schema::write_integers(&schema, &mut given);
     match given {
-        Value::Object(arguments) => Ok(arguments.clone()),
+        Value::Object(arguments) => Ok(arguments),
         _ => Err(refused(String::new())),
     }
 }

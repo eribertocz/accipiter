@@ -103,7 +103,7 @@ pub use query::{
     AdminAnswer, AdminReceived, AuditCaller, AuditReadAnswer, AuditReadRequest, CachePurge,
     CacheState, CancelAnswer, CatalogAsked, CatalogOperation, CatalogReply, ClientLimits,
     Comparison, DataComponents, DiscoverChecked, DiscoverComponents, DiscoverFunction, DiscoverPin,
-    DiscoverReceived, Freshness, ModelOperation, OfferedFunctions, QueryPath, READINESS_INTERVAL,
-    ReadinessWatch, ReceiptVerdict, Received, Regeneration, ReplicaStatus, RequestKind,
-    RequestPlace, ResultItem, ResultStream, STATUS_RETENTION, SessionReceived,
+    DiscoverReceived, DroppedRequest, Freshness, ModelOperation, OfferedFunctions, QueryPath,
+    READINESS_INTERVAL, ReadinessWatch, ReceiptVerdict, Received, Regeneration, ReplicaStatus,
+    RequestKind, RequestPlace, ResultItem, ResultStream, STATUS_RETENTION, SessionReceived,
 };

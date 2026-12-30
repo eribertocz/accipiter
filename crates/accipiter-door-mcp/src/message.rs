@@ -98,6 +98,11 @@ impl ProtocolRequest {
         self.params.get("name").and_then(Value::as_str)
     }
 
+    /// The context that the client names in `_meta` for the traces (MCP-2.6).
+    pub(crate) fn traceparent(&self) -> Option<&str> {
+        self.params.get("_meta")?.get("traceparent")?.as_str()
+    }
+
     /// The token with which the client asks for the progress of the request, a string or a number
     /// (MCP-7.2).
     pub(crate) fn progress_token(&self) -> Option<&Value> {

@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use axum::body::to_bytes;
+use axum::http::header::CONTENT_TYPE;
 use serde_json::json;
 
 use super::*;
@@ -55,7 +56,7 @@ fn answered(seconds: u64, before: u64, told: bool) -> (String, String) {
                 class: None,
             }
         });
-        let response = delivered(work, progress).await;
+        let response = delivered(work, progress, DroppedRequest::default()).await;
         let media_type = response.headers()[CONTENT_TYPE]
             .to_str()
             .unwrap()

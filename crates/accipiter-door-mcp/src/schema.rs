@@ -12,6 +12,9 @@ pub(crate) use parts::with;
 
 use serde_json::{Map, Value};
 
+/// The largest integer that a number with a fraction states exactly, as every one below it.
+const MOST_EXACT: u64 = (1 << 53) - 1;
+
 /// Checks `value`, at the JSON Pointer `location`, against `schema`.
 ///
 /// The error is the JSON Pointer of what does not meet it, which stops at the last member the
@@ -34,6 +37,38 @@ pub(crate) fn check(schema: &Value, value: &Value, location: &str) -> Result<(),
             Ok(())
         }
         _ => Ok(()),
+    }
+}
+
+/// Writes each integer of `value`, which meets `schema`, without a fraction: `100.0` is the integer
+/// that the schema admits, and the functions read `100` (MCP-6.2). One too large to be exact stays as
+/// it is, for the function to refuse.
+pub(crate) fn write_integers(schema: &Value, value: &mut Value) {
+    match value {
+        Value::Object(members) => {
+            for (name, member) in members {
+                let declared = schema.get("properties").and_then(|all| all.get(name));
+                if let Some(schema) = declared {
+                    write_integers(schema, member);
+                }
+            }
+        }
+        Value::Array(items) => {
+            if let Some(schema) = schema.get("items") {
+                for item in items {
+                    write_integers(schema, item);
+                }
+            }
+        }
+        Value::Number(number) if number.is_f64() && schema["type"] == "integer" => {
+            if let Ok(integer) =
+                format!("{:.0}", number.as_f64().unwrap_or(f64::NAN)).parse::<i64>()
+                && integer.unsigned_abs() <= MOST_EXACT
+            {
+                *value = integer.into();
+            }
+        }
+        _ => {}
     }
 }
 

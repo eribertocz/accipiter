@@ -4,14 +4,15 @@
 use std::io;
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
-use accipiter_core::ClientLimits;
+use accipiter_core::{ClientLimits, TestClock};
 use accipiter_door_mcp::start;
 use accipiter_http::Listener;
 use tokio::io::{DuplexStream, duplex};
 use tokio::sync::{Mutex, mpsc};
 
-use super::{path, settings};
+use super::{Data, path, settings};
 
 /// A current-thread runtime with I/O and a paused clock.
 pub fn paused() -> tokio::runtime::Runtime {
@@ -36,13 +37,52 @@ impl Listener for Connections {
     }
 }
 
+/// A door that serves in-memory connections, in the current runtime.
+pub struct Door {
+    connections: mpsc::UnboundedSender<DuplexStream>,
+    pub clock: Arc<TestClock>,
+    pub data: Data,
+}
+
+impl Door {
+    /// Starts a door whose clients take at most `limits`.
+    pub async fn open(limits: ClientLimits) -> Self {
+        let (path, data, clock) = path(limits);
+        let door = start(settings(), Arc::clone(&path)).await.unwrap();
+        let (connections, accepted) = mpsc::unbounded_channel();
+        tokio::spawn(door.serve_from(Connections(Mutex::new(accepted))));
+        Self {
+            connections,
+            clock,
+            data,
+        }
+    }
+
+    /// Lets `seconds` pass, one at a time, for the clock of the replica and that of the runtime.
+    /// The paused clock does not advance by itself while a thread runs a query, so it is moved here,
+    /// and every task then runs until it waits again.
+    pub async fn pass(&self, seconds: u64) {
+        for _ in 0..seconds {
+            self.clock.advance(Duration::from_secs(1));
+            tokio::time::advance(Duration::from_secs(1)).await;
+            for _ in 0..10 {
+                std::thread::sleep(Duration::from_micros(200));
+                for _ in 0..10 {
+                    tokio::task::yield_now().await;
+                }
+            }
+        }
+    }
+
+    /// The client side of a new connection.
+    pub fn connect(&self) -> DuplexStream {
+        let (client, server) = duplex(64 * 1024);
+        self.connections.send(server).unwrap();
+        client
+    }
+}
+
 /// The client side of a new connection to a new door, which serves in the current runtime.
 pub async fn connect() -> DuplexStream {
-    let (path, _) = path(ClientLimits::default());
-    let door = start(settings(), Arc::clone(&path)).await.unwrap();
-    let (connections, accepted) = mpsc::unbounded_channel();
-    tokio::spawn(door.serve_from(Connections(Mutex::new(accepted))));
-    let (client, server) = duplex(64 * 1024);
-    connections.send(server).unwrap();
-    client
+    Door::open(ClientLimits::default()).await.connect()
 }

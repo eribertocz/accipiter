@@ -1,4 +1,4 @@
-//! The encoded batches of a streamed result that wait for its client.
+//! The chunks of a streamed answer that wait for its client.
 
 use std::collections::VecDeque;
 use std::pin::Pin;
@@ -92,7 +92,7 @@ impl Queue {
     }
 }
 
-/// The body of a streamed result: each chunk as it comes, and an error for the cut.
+/// The body of a streamed answer: each chunk as it comes, and an error for the cut.
 pub(super) struct QueueBody(Arc<Queue>);
 
 impl QueueBody {

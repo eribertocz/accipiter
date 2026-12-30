@@ -13,10 +13,11 @@ use accipiter_core::{
 use accipiter_http::body::{MAXIMUM_BODY, ReadBody, receive_body};
 use accipiter_http::cors::{WebOrigin, decorate, is_preflight, preflight_with, web_origin};
 use accipiter_http::media::is_acceptable;
-use accipiter_http::request_count::count;
+use accipiter_http::request_count::RequestCount;
 use accipiter_http::responses::{document_response, finish, internal, problem_of, with_body};
 use accipiter_http::{
-    Activity, AllowedOrigins, ForwardedForHeader, HeldPlace, METADATA_PATH, ResourceMetadata,
+    Activity, AllowedOrigins, ForwardedForHeader, HeldPlace, METADATA_PATH, RequestSpan,
+    ResourceMetadata,
 };
 use axum::extract::{Request, State};
 use axum::http::request::Parts;
@@ -55,21 +56,40 @@ pub(crate) struct Connection {
 /// Every response carries the headers of the API door (MCP-2.1, API-1.3, API-2.7).
 pub(crate) async fn handle(State(connection): State<Connection>, request: Request) -> Response {
     let shared = connection.shared.as_ref();
+    let count = RequestCount::new(Door::Mcp);
     let Ok(request_id) = shared.identity.start() else {
         let mut response = internal();
         finish(&mut response, None);
-        count(Door::Mcp, &response);
+        count.answered(&mut response);
         return response;
     };
+    let span = RequestSpan::new(Door::Mcp, request_id, request.headers());
+    let answered = entered(&connection, request, request_id, &count, &span);
+    let mut response = span.around(answered).await;
+    count.answered(&mut response);
+    response
+}
+
+/// The answer to `request`, whose identifier is `request_id`, with the headers that every one has.
+async fn entered(
+    connection: &Connection,
+    request: Request,
+    request_id: RequestId,
+    count: &RequestCount,
+    span: &RequestSpan,
+) -> Response {
+    let shared = connection.shared.as_ref();
     let origin = web_origin(request.headers(), &shared.allowed_origins);
     let mut response = match shared.path.enter(RequestKind::Other) {
         Some(place) => {
             let arrival = Arrival {
                 request_id,
                 place: &place,
+                count,
+                span,
                 arrived: shared.path.clock().now_monotonic(),
             };
-            let mut response = answer(&connection, request, &origin, arrival).await;
+            let mut response = answer(connection, request, &origin, arrival).await;
             let held = HeldPlace(Arc::new(place));
             response.extensions_mut().insert(held);
             response
@@ -78,7 +98,6 @@ pub(crate) async fn handle(State(connection): State<Connection>, request: Reques
     };
     decorate(&mut response, &origin);
     finish(&mut response, Some(request_id));
-    count(Door::Mcp, &response);
     response
 }
 
@@ -87,6 +106,10 @@ pub(crate) async fn handle(State(connection): State<Connection>, request: Reques
 pub(crate) struct Arrival<'a> {
     pub(crate) request_id: RequestId,
     pub(crate) place: &'a RequestPlace,
+    /// Its count (OPS-5.4).
+    pub(crate) count: &'a RequestCount,
+    /// Its span (REC-3.3).
+    pub(crate) span: &'a RequestSpan,
     /// The reading of the monotonic clock when it arrived.
     pub(crate) arrived: MonotonicInstant,
 }
@@ -147,6 +170,7 @@ async fn answer(
         ReadBody::Complete(bytes) => LimitedBody::Read(bytes),
         ReadBody::TooLarge => LimitedBody::TooLarge,
     };
+    arrival.count.processed();
     if path == Path::Metadata && parts.method == HttpMethod::GET {
         return metadata(shared, &parts, &read, request_id);
     }

@@ -3,13 +3,14 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread::ThreadId;
+use std::time::SystemTime;
 
 use opentelemetry::trace::SpanContext;
 use opentelemetry_sdk::trace::Span as ExportedSpan;
 
 use super::fields::Fields;
 
-/// One span: its fields, its parent, how many handles refer to it, and the span exported for
+/// One span: its fields, how many handles refer to it, and the span exported for
 /// it, if any.
 #[derive(Debug)]
 pub struct SpanRecord {
@@ -18,9 +19,29 @@ pub struct SpanRecord {
     /// How many handles refer to it; it closes at zero.
     pub references: usize,
     /// The exported span, when it is exported.
-    pub exported: Option<ExportedSpan>,
-    /// The context of the exported span, for its children and its log records.
-    pub context: Option<SpanContext>,
+    pub exported: Option<Exported>,
+}
+
+/// The exported span of a span.
+#[derive(Debug)]
+pub enum Exported {
+    /// It does not exist yet, because a parent may still be named for it: it begins to exist with
+    /// its first child or log record, or at its end.
+    Waiting {
+        /// Its name.
+        name: &'static str,
+        /// When it started.
+        started: Option<SystemTime>,
+        /// The parent named so far.
+        parent: Option<SpanContext>,
+    },
+    /// It exists.
+    Open {
+        /// The span.
+        span: Box<ExportedSpan>,
+        /// Its context, for its children and its log records.
+        context: SpanContext,
+    },
 }
 
 /// The spans by identifier, and the stack of entered spans of each thread.

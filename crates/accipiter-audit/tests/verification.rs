@@ -279,3 +279,27 @@ fn aud_6_5_chain_and_seals_case_11_an_object_that_is_not_an_array_breaks_the_cha
     );
     assert_eq!(places.durable.stored(), before, "no object is changed");
 }
+
+#[test]
+fn aud_8_3_a_chain_with_an_object_that_is_not_a_group_is_in_every_range() {
+    let places = Places::new();
+    let mut chain = RawChain::new("0193a1b2-7c3d-7e4f-8a5b-6c7d8e9f0001");
+    for number in 1..=2 {
+        let body = common::raw::request_end(number, "someone", "api", "ok");
+        chain.push("2026-11-01T10:00:00.000000Z", body);
+    }
+    let later = common::reading::range("2026-11-20T00:00:00Z", "2026-11-21T00:00:00Z");
+    let verified = || {
+        block_on(reader(&places).0.verify(&later))
+            .unwrap()
+            .discrepancy
+    };
+    chain.write_groups(&places.durable, &[1; 2]);
+    assert_eq!(verified(), None);
+    chain.write_outside_an_array(&places.durable, 1);
+    let broken = record(DiscrepancyKind::RecordHash, &chain.chain_id, 2);
+    assert_eq!(verified(), Some(broken));
+    chain.write_outside_an_array(&places.durable, 0);
+    let broken = record(DiscrepancyKind::RecordHash, &chain.chain_id, 1);
+    assert_eq!(verified(), Some(broken));
+}

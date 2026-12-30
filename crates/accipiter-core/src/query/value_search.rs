@@ -196,7 +196,9 @@ impl ValueSearch<'_> {
         };
         let of_search = self.received;
         let door = of_search.received.door;
-        let received = path.received_discover(request_id, door, of_search.function);
+        let mut received = path.received_discover(request_id, door, of_search.function);
+        // Its lists are dropped with the search, for the same reason.
+        received.received.dropped = of_search.received.dropped.clone();
         let list = ValueList::new(question.clone(), self.pin.clone());
         let turn = Arc::new(ConcurrencySlot::new(Box::new(|| ())));
         let admission = || Ok((turn, Question::List(Arc::new(list))));

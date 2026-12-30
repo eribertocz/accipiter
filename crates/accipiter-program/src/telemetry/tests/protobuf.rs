@@ -146,3 +146,48 @@ pub fn exported_metrics(request: &[u8]) -> Vec<ExportedMetric> {
     }
     found
 }
+
+/// A span of an `ExportTraceServiceRequest`.
+#[derive(Debug)]
+pub struct ReceivedSpan {
+    /// Its trace, in hexadecimal.
+    pub trace: String,
+    /// Its identifier, in hexadecimal.
+    pub id: String,
+    /// The identifier of its parent, empty without one.
+    pub parent: String,
+    /// The name.
+    pub name: String,
+    /// When it started and ended, in nanoseconds since the Unix epoch.
+    pub times: (u64, u64),
+}
+
+fn hexadecimal(bytes: &[u8]) -> String {
+    let digits = bytes.iter().map(|byte| format!("{byte:02x}"));
+    digits.collect::<Vec<_>>().concat()
+}
+
+/// The spans of an `ExportTraceServiceRequest`: resource spans (1), scope spans (2), spans (2);
+/// a span has its trace (1), its identifier (2), its parent (4), its name (5), its start (7) and
+/// its end (8).
+pub fn exported_spans(request: &[u8]) -> Vec<ReceivedSpan> {
+    let scopes = messages(request, 1).into_iter();
+    let scopes = scopes.flat_map(|resource| messages(&resource, 2));
+    let spans = scopes.flat_map(|scope| messages(&scope, 2));
+    let received = spans.map(|span| {
+        let bytes = |number| messages(&span, number).pop().unwrap_or_default();
+        let time = |number| {
+            let fields = fields(&span);
+            let field = fields.iter().find(|field| field.number == number);
+            field.unwrap().fixed64
+        };
+        ReceivedSpan {
+            trace: hexadecimal(&bytes(1)),
+            id: hexadecimal(&bytes(2)),
+            parent: hexadecimal(&bytes(4)),
+            name: String::from_utf8(bytes(5)).unwrap(),
+            times: (time(7), time(8)),
+        }
+    });
+    received.collect()
+}

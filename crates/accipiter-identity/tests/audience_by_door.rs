@@ -16,7 +16,8 @@ use accipiter_identity::{
 };
 use accipiter_ports::{
     AccessToken, DevelopmentTokenIssuer, DevelopmentTokenRequest, IdentityRejection, Lane,
-    SeededRandomness, TestClock, TokenValidator, ValidatedIdentity,
+    PortFuture, ProofContext, SeededRandomness, TestClock, TokenScheme, TokenValidator,
+    ValidatedIdentity,
 };
 use common::*;
 use introspection_endpoint::{SharedClock, Transport, introspected_settings, with_endpoint};
@@ -41,7 +42,14 @@ fn at_door(
     token: &str,
 ) -> Result<ValidatedIdentity, IdentityRejection> {
     let token = AccessToken::new(token.to_owned());
-    let mut validated = validator.validate_at(door, &token, None, at(NOW));
+    waited(validator.validate_at(door, &token, None, at(NOW)))
+}
+
+/// What `validated` gives, awaited on this thread.
+#[cfg(test)]
+fn waited(
+    mut validated: PortFuture<'_, Result<ValidatedIdentity, IdentityRejection>>,
+) -> Result<ValidatedIdentity, IdentityRejection> {
     let waker = Waker::from(Arc::new(Unpark(thread::current())));
     loop {
         match validated.as_mut().poll(&mut Context::from_waker(&waker)) {
@@ -234,4 +242,25 @@ fn mcp_2_4b_the_simulator_accepts_either_identifier_and_names_the_door() {
     let api = explained(&off, token_for(&json!(RESOURCE)));
     assert_eq!(api, (Ok(()), None));
     assert_eq!(explained(&off, token_for(&json!(MCP))).0, Err(MISMATCH));
+}
+
+#[test]
+fn idn_10_4_a_door_without_dpop_reads_only_the_scheme_of_the_token() {
+    let validator = with_mcp();
+    let context = |scheme| ProofContext::new(scheme, Vec::new(), "POST".to_owned(), MCP.to_owned());
+    let presented = |door, claims: &serde_json::Value, scheme| {
+        let token = AccessToken::new(company_token(&claims_with(claims)));
+        let context = context(scheme);
+        waited(validator.validate_at(door, &token, Some(&context), at(NOW))).map(|_| ())
+    };
+    let bound = json!({"aud": [MCP, RESOURCE], "cnf": {"jkt": "x"}});
+    let free = json!({"aud": [MCP, RESOURCE]});
+    let invalid = Err(IdentityRejection::SenderProofInvalid);
+    assert_eq!(presented(Door::Api, &bound, TokenScheme::Bearer), Ok(()));
+    for door in [Door::Mcp, Door::Sql] {
+        assert_eq!(presented(door, &bound, TokenScheme::Bearer), invalid);
+        assert_eq!(presented(door, &free, TokenScheme::Bearer), Ok(()));
+        let missing = Err(IdentityRejection::TokenMissing);
+        assert_eq!(presented(door, &free, TokenScheme::Dpop), missing);
+    }
 }
