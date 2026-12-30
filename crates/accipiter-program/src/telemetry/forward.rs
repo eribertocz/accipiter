@@ -20,7 +20,7 @@ use std::time::{Duration, SystemTime};
 
 use accipiter_audit::{AuditDestination, BatchRefused, ConfirmedRecord};
 use accipiter_core::Clock;
-use accipiter_ports::{PortFuture, UtcTimestamp};
+use accipiter_ports::PortFuture;
 use opentelemetry::logs::{AnyValue, LogRecord as _, Logger as _, LoggerProvider as _, Severity};
 use opentelemetry::{InstrumentationScope, KeyValue};
 use opentelemetry_otlp::{LogExporter, Protocol, WithExportConfig, WithHttpConfig};
@@ -32,15 +32,13 @@ use opentelemetry_sdk::logs::{
 use super::client::{ExchangeFailure, TelemetryClient};
 use super::endpoint::{LOGS_PATH, OtlpEndpoint};
 use super::export::ExportFailure;
+use super::time::system_time;
 
 /// The `event_name` of every forwarded record (AUD-8.7).
 pub const EVENT_NAME: &str = "accipiter.audit.record";
 
 /// The name of the service, and of the instrumentation scope.
 const SERVICE_NAME: &str = "accipiter";
-
-/// The nanoseconds of one second.
-const NANOSECONDS_PER_SECOND: i128 = 1_000_000_000;
 
 /// The version of the service.
 const SERVICE_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -139,21 +137,6 @@ fn resource(instance: &str) -> Resource {
             KeyValue::new("service.instance.id", instance.to_owned()),
         ])
         .build()
-}
-
-/// `instant` as the time of the OpenTelemetry crates. The value is built from its seconds and
-/// nanoseconds since the Unix epoch by the `serde` form of [`SystemTime`], so that no clock is
-/// read or named here (ENG-4.2). `None` for an instant before 1970, which no record of Accipiter
-/// holds.
-fn system_time(instant: UtcTimestamp) -> Option<SystemTime> {
-    let nanoseconds = instant.unix_nanoseconds();
-    let seconds = u64::try_from(nanoseconds.div_euclid(NANOSECONDS_PER_SECOND)).ok()?;
-    let fraction = u32::try_from(nanoseconds.rem_euclid(NANOSECONDS_PER_SECOND)).ok()?;
-    serde_json::from_value(serde_json::json!({
-        "secs_since_epoch": seconds,
-        "nanos_since_epoch": fraction,
-    }))
-    .ok()
 }
 
 /// Sends `records` through `exporter` on the calling thread, which must not be a thread of the
