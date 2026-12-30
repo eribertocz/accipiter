@@ -13,7 +13,7 @@ use super::Cut;
 
 /// The chunks that one task pushes and the body of a response takes.
 #[derive(Default)]
-pub(super) struct Queue {
+pub struct Queue {
     state: Mutex<State>,
     /// Told whenever the body takes a chunk, asks for one that is not there, or is dropped.
     taken: Notify,
@@ -47,7 +47,7 @@ impl Queue {
     }
 
     /// Adds `chunk` after the others.
-    pub(super) fn push(&self, chunk: Bytes) {
+    pub fn push(&self, chunk: Bytes) {
         let mut state = self.state();
         state.bytes = state.bytes.saturating_add(chunk.len());
         state.chunks.push_back(chunk);
@@ -56,7 +56,7 @@ impl Queue {
     }
 
     /// Ends the body: with its last chunk, or cut at once, whatever still waits (API-3.7).
-    pub(super) fn end(&self, last: Result<Bytes, Cut>) {
+    pub fn end(&self, last: Result<Bytes, Cut>) {
         match last {
             Ok(chunk) => {
                 self.push(chunk);
@@ -72,32 +72,36 @@ impl Queue {
     }
 
     /// The bytes that wait.
-    pub(super) fn bytes(&self) -> usize {
+    #[must_use]
+    pub fn bytes(&self) -> usize {
         self.state().bytes
     }
 
     /// Whether the client took every chunk.
-    pub(super) fn is_empty(&self) -> bool {
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
         self.state().is_empty
     }
 
     /// Whether the client went away.
-    pub(super) fn is_abandoned(&self) -> bool {
+    #[must_use]
+    pub fn is_abandoned(&self) -> bool {
         self.state().abandoned
     }
 
     /// Ends once the client took something, or went away, since the last call.
-    pub(super) async fn taken(&self) {
+    pub async fn taken(&self) {
         self.taken.notified().await;
     }
 }
 
 /// The body of a streamed result: each chunk as it comes, and an error for the cut.
-pub(super) struct QueueBody(Arc<Queue>);
+pub struct QueueBody(Arc<Queue>);
 
 impl QueueBody {
     /// The body that takes the chunks of `queue`.
-    pub(super) const fn new(queue: Arc<Queue>) -> Self {
+    #[must_use]
+    pub const fn new(queue: Arc<Queue>) -> Self {
         Self(queue)
     }
 }

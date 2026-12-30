@@ -10,14 +10,12 @@
 //! request (REC-12.1). When it takes nothing for too long, the connection tells so, and the
 //! request is cancelled for it (LIM-7.3).
 
-mod queue;
-
-use std::fmt;
 use std::sync::Arc;
 
 use accipiter_contracts::common::ResultFormat;
 use accipiter_core::{ResultItem, ResultStream};
 use accipiter_http::SlowClient;
+use accipiter_http::answer_stream::{Cut, Queue, QueueBody};
 use axum::body::{Body, Bytes};
 use axum::http::header::CONTENT_TYPE;
 use axum::http::{HeaderValue, StatusCode};
@@ -26,24 +24,11 @@ use axum::response::Response;
 use super::Delivered;
 use crate::accept::media_type;
 use crate::arrow_stream::ArrowEncoder;
-use queue::{Queue, QueueBody};
 
 /// The encoded bytes waiting for the client below which the next batch is asked for: half the
 /// held margin, so that the memory of the main process stays bounded while a large result
 /// streams (API-3.6).
 const PENDING_BYTES: usize = super::HELD_MARGIN / 2;
-
-/// The stream was cut after data left (API-3.7).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Cut;
-
-impl fmt::Display for Cut {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("the result failed after data was sent")
-    }
-}
-
-impl std::error::Error for Cut {}
 
 /// The status 200 and a body that starts with `held` and continues with the rest of `stream`.
 pub(super) fn respond(
