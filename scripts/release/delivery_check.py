@@ -19,8 +19,8 @@ import sheet
 from commands import ReleaseError, workspace_version
 from image import digest_of, fetch
 
-VERSION = "0.2.2"
-SHA256 = "963c9d3e81cac762aca97eafd38d303710856b3c89ccbbde7aa56f742ccf51d6"
+VERSION = "0.2.3"
+SHA256 = "c88abfc8e3a840f33ad82f74b5ce56a2ce8a0dfb991f4c09590fe58c69a4bf6c"
 ADDRESS = (f"https://github.com/eribertocz/ornis/releases/download/v{VERSION}/"
            f"ornis-{VERSION}-linux-x86-64.tar.gz")
 MISSING_SIGNATURE = "ORN_DLV_SIGNATURE_MISSING"
