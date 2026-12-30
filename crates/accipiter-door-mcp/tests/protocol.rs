@@ -113,6 +113,34 @@ fn mcp_6_2_what_the_schema_refuses_is_an_error_of_the_protocol_and_the_rest_of_t
     });
 }
 
+#[test]
+fn mcp_6_2_an_integer_written_with_a_zero_fraction_is_that_integer() {
+    with_door(async |door| {
+        for (tool, name, others) in [
+            ("list_catalog", "limit", json!({})),
+            ("search_catalog", "limit", json!({"text": "sales"})),
+            ("field_values", "limit", json!({"field": "sales.region"})),
+            ("open_session", "duration_seconds", json!({})),
+        ] {
+            let mut answers = Vec::new();
+            for value in ["100", "100.0", "1e2"] {
+                let mut arguments = others.clone();
+                arguments[name] = serde_json::from_str(value).unwrap();
+                let result = door.call(tool, arguments).await;
+                let code = result["structuredContent"]["code"].clone();
+                assert_ne!(code, "ACC_DIS_REQUEST_INVALID", "{tool} {value}");
+                answers.push((result["isError"].clone(), code));
+            }
+            assert_eq!(answers[0], answers[1], "{tool}");
+            assert_eq!(answers[0], answers[2], "{tool}");
+        }
+        // One that no integer states exactly is refused by the function.
+        let result = door.call("list_catalog", json!({"limit": 1e300})).await;
+        let code = &result["structuredContent"]["code"];
+        assert_eq!(code, "ACC_DIS_REQUEST_INVALID");
+    });
+}
+
 /// The answers to the methods that have one, as text.
 fn answered() -> Vec<String> {
     with_door(async |door| {
@@ -228,6 +256,29 @@ fn mcp_2_2a_methods_of_other_versions_and_capabilities_are_unknown() {
             assert_eq!(reply.answered(), (404, "-32601".to_owned()), "{method}");
             assert_eq!(reply.json()["id"], json!(7));
         }
+    });
+}
+
+#[test]
+fn mcp_2_2_an_assistant_that_only_knows_an_earlier_version_is_refused_with_its_first_request() {
+    with_door(async |door| {
+        let opening = json!({
+            "id": 0,
+            "jsonrpc": "2.0",
+            "method": "initialize",
+            "params": {
+                "capabilities": {},
+                "clientInfo": {"name": "assistant", "version": "1"},
+                "protocolVersion": "2025-11-25",
+            },
+        });
+        let ask = Ask::new("initialize", json!({})).with_body(&opening.to_string());
+        let ask = ask.without_header("mcp-protocol-version");
+        let ask = ask.without_header("mcp-method");
+        let reply = door.ask(&ask).await;
+        assert_eq!(reply.status, 400);
+        let error = json!({"code": -32602, "message": "Invalid params"});
+        assert_eq!(reply.json()["error"], error);
     });
 }
 
