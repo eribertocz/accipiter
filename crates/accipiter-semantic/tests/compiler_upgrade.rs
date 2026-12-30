@@ -62,16 +62,26 @@ fn handle(call: &Value) -> Handle {
     }
 }
 
-/// The plan that the version of TEC-3 gives to `call`, or `None` when it refuses it.
-fn plan_now(call: &Value) -> Option<Value> {
+/// Whether the recorded version answered `call` with a plan.
+fn was_compiled(call: &Value) -> bool {
+    call["output"]["is_error"] == false
+}
+
+/// The plan that the version of TEC-3 gives to `call`, or `None` when both versions refuse it. The
+/// error names the case of a question that only this one refuses: it would stop working with the
+/// upgrade.
+fn plan_now(call: &Value) -> Result<Option<Value>, String> {
     let options = parse_compile_options(&argument(call, "compile_options").unwrap()).unwrap();
     let query = argument(call, "query").unwrap();
     let context = argument(call, "security_context").unwrap();
     match compile(&handle(call), &query, &context, &options).result {
         CompileResult::Plan(plan) => {
-            Some(serde_json::from_slice(plan_json(&plan).unwrap().as_ref()).unwrap())
+            Ok(serde_json::from_slice(plan_json(&plan).unwrap().as_ref()).unwrap())
         }
-        _ => None,
+        refused if was_compiled(call) => {
+            Err(format!("{} stops compiling: {refused:?}", call["case"]))
+        }
+        _ => Ok(None),
     }
 }
 
@@ -101,10 +111,7 @@ fn cch_1_1_an_equal_key_of_two_versions_of_the_compiler_is_an_equal_plan() {
     };
     let mut tier = BTreeMap::new();
     let (mut stored, mut found) = (0, 0);
-    for call in calls
-        .iter()
-        .filter(|call| call["output"]["is_error"] == false)
-    {
+    for call in calls.iter().filter(|call| was_compiled(call)) {
         let plan: Value = serde_json::from_slice(&document(&call["output"]["document"])).unwrap();
         assert_eq!(plan["producer"]["compiler_version"], "1.7.0");
         let entry = decided(&plan);
@@ -114,7 +121,7 @@ fn cch_1_1_an_equal_key_of_two_versions_of_the_compiler_is_an_equal_plan() {
     }
     // The other replica compiles every question, also those that the earlier version refused.
     for call in &calls {
-        let Some(plan) = plan_now(call) else {
+        let Some(plan) = plan_now(call).unwrap() else {
             continue;
         };
         assert_ne!(plan["producer"]["compiler_version"], "1.7.0");
@@ -130,4 +137,20 @@ fn cch_1_1_an_equal_key_of_two_versions_of_the_compiler_is_an_equal_plan() {
     }
     assert!(stored > 400, "{stored}");
     assert!(found > 0, "no key is shared: the test compares nothing");
+}
+
+#[test]
+fn cch_1_1_a_question_that_stops_compiling_with_the_upgrade_is_named_by_its_case() {
+    let Some(calls) = recorded_calls() else {
+        return;
+    };
+    let refused = |call: &&Value| !was_compiled(call) && plan_now(call) == Ok(None);
+    let mut call = calls.iter().find(refused).unwrap().clone();
+    call["case"] = "a question".into();
+    call["output"]["is_error"] = false.into();
+    let stopped = plan_now(&call).unwrap_err();
+    assert!(
+        stopped.contains("\"a question\" stops compiling"),
+        "{stopped}"
+    );
 }
