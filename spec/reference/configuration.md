@@ -27,7 +27,7 @@ region = "us-east-1"
 path_style = true
 
 [storage.seals_copy]                  # optional, recommended with a local seals place (OPS-2.12)
-url = "s3://accipiter-seals-copy"     # or file:///<absolute path>, then without credentials (OPS-2.8)
+url = "s3://accipiter-seals-copy"     # or an absolute path (from 0.10.0, ADM-10.15) or file:///<absolute path>, then without credentials (OPS-2.8)
 credentials = "secret:storage_seals_copy"   # s3:// only; never those of another place
 max_bytes = "20GB"
 
@@ -179,7 +179,7 @@ allow_external_machines = false       # IDN-8.3
 ## [`behavior/jobs/background.md`](../behavior/jobs/background.md)
 
 ```toml
-[jobs]
+[jobs]                                # from 0.11.0 (ADM-2.12)
 result_ttl_seconds = 86400
 max_concurrent_per_user = 4
 max_stored_bytes_per_user = "20GB"
@@ -329,10 +329,10 @@ listen = "0.0.0.0:8443"
 listen_address = "0.0.0.0"            # with listen_port, instead of listen (ADM-10.7)
 listen_port = 8443
 allowed_origins = ["https://ceyx.company.example"]
-buffer_before_first_byte = "8MB"
-batch_max_requests = 50
-batch_result_ttl_seconds = 300
-request_status_ttl_seconds = 900
+buffer_before_first_byte = "8MB"      # from 0.11.0 (ADM-2.12)
+batch_max_requests = 50               # from 0.11.0
+batch_result_ttl_seconds = 300        # from 0.11.0
+request_status_ttl_seconds = 900      # from 0.11.0
 
 [doors.api.tls]
 mode = "direct"                       # direct | upstream
@@ -362,7 +362,7 @@ private_key = "secret:accipiter_mcp_tls_key"
 ## [`doors/sql.md`](../doors/sql.md)
 
 ```toml
-[doors.sql]
+[doors.sql]                           # from 0.14.0 (ADM-2.12)
 enabled = true
 listen = "0.0.0.0:8445"
 ticket_ttl_seconds = 60
@@ -372,7 +372,7 @@ prepared_statement_ttl_seconds = 900
 ## [`executors/clickhouse.md`](../executors/clickhouse.md)
 
 ```toml
-[executors.clickhouse.sources.events]    # logical name = data_source of the plan
+[executors.clickhouse.sources.events]    # from 0.13.0 (ADM-2.12); logical name = data_source of the plan
 url = "https://clickhouse.company.example:8443"
 user = "accipiter_ro"
 password = "secret:clickhouse_accipiter_ro"

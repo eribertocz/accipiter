@@ -83,7 +83,7 @@ Accipiter sends.
 ## Fields, configuration and codes
 
 ```toml
-[executors.clickhouse.sources.events]    # logical name = data_source of the plan
+[executors.clickhouse.sources.events]    # from 0.13.0 (ADM-2.12); logical name = data_source of the plan
 url = "https://clickhouse.company.example:8443"
 user = "accipiter_ro"
 password = "secret:clickhouse_accipiter_ro"

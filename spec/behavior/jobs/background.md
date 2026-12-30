@@ -64,7 +64,7 @@ Scopes are written without the prefix `accipiter:`.
 | `POST /v1/query/check` | Check and estimate | `query` |
 
 ```toml
-[jobs]
+[jobs]                                # from 0.11.0 (ADM-2.12)
 result_ttl_seconds = 86400
 max_concurrent_per_user = 4
 max_stored_bytes_per_user = "20GB"

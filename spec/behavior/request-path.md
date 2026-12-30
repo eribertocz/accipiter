@@ -53,7 +53,7 @@ Standards and contracts this file relies on:
 
 - **REC-3.1.** In stage 1, Accipiter assigns each request a `request_id`: a UUID version 7 (RFC 9562), generated with the injected clock and randomness.
 - **REC-3.2.** The `request_id` MUST appear in every response, every error, the receipt and every audit record of that request.
-- **REC-3.3.** The client cannot choose the `request_id`. If it sends `traceparent` (W3C Trace Context), Accipiter keeps it for its traces, but does not use it as an identifier or to decide anything.
+- **REC-3.3.** The client cannot choose the `request_id`. If it sends `traceparent` (W3C Trace Context), Accipiter keeps it for its traces, but does not use it as an identifier or to decide anything. From 0.10.0, at every door that has it, the span of the request has the context it names as its remote parent; its flag `sampled` does not decide what is exported, a value that the W3C form does not allow is ignored, and the request goes on as without it.
 
 ## REC-4 The ten stages
 
