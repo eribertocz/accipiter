@@ -12,6 +12,7 @@ mod patient_audit;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -266,24 +267,31 @@ fn adm_10_15_ops_2_12_a_missing_copy_is_a_failure_after_one_interval() {
     }
 }
 
-/// The file of the seal number 2 in the place `name`, once it may be changed: the replica makes
-/// it immutable where the system allows it (OPS-2.11).
-#[cfg(unix)]
+/// The file of the seal number 2 in the place `name`, once the owner of the computer lifted what
+/// the replica protects it with, which differs in each system (OPS-2.11): on Windows, the entry
+/// that denies everyone (`S-1-1-0`) writing and deleting it.
 fn second_seal(bench: &Bench, name: &str) -> PathBuf {
-    let file = bench.installation.root().join(name);
-    let file = file.join("seals/00000000000000000002.json");
-    let (program, flag) = if cfg!(target_os = "macos") {
-        ("chflags", "nouchg")
+    let file = bench.installation.root().join(name).join("seals");
+    let file = file.join("00000000000000000002.json");
+    let path = file.to_str().unwrap();
+    let (program, arguments) = if cfg!(windows) {
+        ("icacls", vec![path, "/remove:d", "*S-1-1-0"])
+    } else if cfg!(target_os = "macos") {
+        ("chflags", vec!["nouchg", path])
     } else {
-        ("chattr", "-i")
+        ("chattr", vec!["-i", path])
     };
-    let mut command = std::process::Command::new(program);
-    let _ = command.arg(flag).arg(&file).output();
-    common::restrict(&file, 0o600);
+    let _ = Command::new(program).args(arguments).output();
+    let mut permissions = fs::metadata(&file).unwrap().permissions();
+    #[allow(
+        clippy::permissions_set_readonly_false,
+        reason = "the test changes the invented file as its owner"
+    )]
+    permissions.set_readonly(false);
+    fs::set_permissions(&file, permissions).unwrap();
     file
 }
 
-#[cfg(unix)]
 #[test]
 fn adm_10_15_ops_2_12_a_deleted_seal_is_reported_and_read_from_the_directory() {
     let start = parse_instant("2026-11-25T10:00:00Z").unwrap();
@@ -295,7 +303,6 @@ fn adm_10_15_ops_2_12_a_deleted_seal_is_reported_and_read_from_the_directory() {
     assert_eq!(bench.verify(), broken("seal_copy_missing"));
 }
 
-#[cfg(unix)]
 #[test]
 fn adm_10_15_ops_2_12_a_byte_changed_in_the_directory() {
     let start = parse_instant("2026-11-25T10:00:00Z").unwrap();
