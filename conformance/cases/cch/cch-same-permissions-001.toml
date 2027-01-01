@@ -1,0 +1,28 @@
+# Two users with the same permissions share a stored result, each with its own receipt, whose
+# fingerprint is the same.
+id = "cch-same-permissions-001"
+rules = ["CCH-1.2", "REC-7.3", "RCP-2.2", "RCP-3.5"]
+rows = [
+  "behavior/cache.md#3",
+  "behavior/receipt/user-receipt.md#1",
+]
+since = "0.8.0"
+config = "default"
+model = "shop"
+data = "shop"
+clock = "2026-12-26T12:00:00Z"
+doors = ["api"]
+
+[[steps]]
+id = "computed"
+as = "analyst-north"
+call = "query"
+with = { query = { metrics = ["TOTAL_AMOUNT"] } }
+expect = { status = "ok", document = "cch-same-permissions-001-computed.json", save = { fingerprint = "$.receipt.result.fingerprint" } }
+
+[[steps]]
+id = "stored"
+as = "analyst-north-colleague"
+call = "query"
+with = { query = { metrics = ["TOTAL_AMOUNT"] } }
+expect = { status = "ok", fingerprint = "${fingerprint}", document = "cch-same-permissions-001-stored.json" }

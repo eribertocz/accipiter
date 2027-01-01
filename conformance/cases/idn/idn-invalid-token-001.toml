@@ -1,0 +1,30 @@
+# A valid token for another service and one whose signature is altered are refused with the same
+# answer, which says nothing of the reason, and the audit log keeps the exact one.
+id = "idn-invalid-token-001"
+rules = ["IDN-3.7", "IDN-11.4", "IDN-1.7", "AUD-2.2"]
+rows = [
+  "behavior/identity/attack-catalog.md#14",
+  "behavior/identity/attack-catalog.md#35",
+  "behavior/identity/attack-catalog.md#36",
+  "behavior/audit/records.md#3",
+]
+since = "0.10.0"
+config = "default"
+model = "shop"
+data = "shop"
+clock = "2026-12-26T12:00:00Z"
+doors = "all"
+
+[[steps]]
+id = "another-service"
+as = "analyst-of-another-service"
+call = "query"
+with = { query = { metrics = ["TOTAL_AMOUNT"] } }
+expect = { status = "ACC_IDN_TOKEN_INVALID", audit = { records = 1, outcome = "ACC_IDN_AUDIENCE_MISMATCH" } }
+
+[[steps]]
+id = "altered-signature"
+as = "analyst-with-altered-signature"
+call = "query"
+with = { query = { metrics = ["TOTAL_AMOUNT"] } }
+expect = { status = "ACC_IDN_TOKEN_INVALID", identical_to = "another-service", audit = { records = 1, outcome = "ACC_IDN_SIGNATURE_INVALID" } }

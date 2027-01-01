@@ -1,0 +1,38 @@
+{
+  "next_cursor": null,
+  "queries": [
+    {
+      "cache": false,
+      "dimensions": [],
+      "metrics": [
+        "TOTAL_AMOUNT"
+      ],
+      "receipt_id": "@any",
+      "rows": 1,
+      "status": "ok",
+      "time": "2026-12-26T12:00:00.000000Z"
+    },
+    {
+      "cache": false,
+      "dimensions": [],
+      "metrics": [
+        "ORDER_COUNT"
+      ],
+      "receipt_id": "@any",
+      "rows": 1,
+      "status": "ok",
+      "time": "2026-12-26T12:00:00.000000Z"
+    },
+    {
+      "cache": false,
+      "dimensions": [],
+      "metrics": [
+        "ORDER_ROWS"
+      ],
+      "receipt_id": "@any",
+      "rows": 1,
+      "status": "ok",
+      "time": "2026-12-26T12:00:00.000000Z"
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+# A field that the user may not see and one that does not exist have the same answer.
+id = "rec-hidden-field-001"
+rules = ["REC-6.4"]
+rows = [
+  "behavior/request-path.md#10",
+]
+since = "0.10.0"
+config = "default"
+model = "shop"
+data = "shop"
+clock = "2026-12-26T12:00:00Z"
+doors = "all"
+
+[[steps]]
+id = "hidden"
+as = "analyst-north"
+call = "query"
+with = { query = { dimensions = ["STORES.CITY"] } }
+expect = { status = "E_NAME_NOT_FOUND" }
+
+[[steps]]
+id = "nonexistent"
+as = "analyst-north"
+call = "query"
+with = { query = { dimensions = ["ROUTES.CITY"] } }
+expect = { status = "E_NAME_NOT_FOUND" }

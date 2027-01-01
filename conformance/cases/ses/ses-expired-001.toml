@@ -1,0 +1,43 @@
+# A session ends at its instant, and not before.
+id = "ses-expired-001"
+rules = ["SES-7.1"]
+rows = [
+  "behavior/session/tickets.md#10",
+]
+since = "0.10.0"
+config = "default"
+model = "shop"
+data = "shop"
+clock = "2026-12-26T12:00:00Z"
+doors = "all"
+
+[[steps]]
+id = "open"
+as = "analyst-north"
+call = "open_session"
+with = { duration_seconds = 600 }
+expect = { status = "ok", save = { ticket = "$.ticket" } }
+
+[[steps]]
+id = "ten-seconds-before"
+do = "advance_clock"
+with = { seconds = 590 }
+
+[[steps]]
+id = "open-still"
+as = "analyst-north"
+call = "query"
+with = { session = "${ticket}", query = { metrics = ["TOTAL_AMOUNT"] } }
+expect = { status = "ok" }
+
+[[steps]]
+id = "one-second-after"
+do = "advance_clock"
+with = { seconds = 11 }
+
+[[steps]]
+id = "expired"
+as = "analyst-north"
+call = "query"
+with = { session = "${ticket}", query = { metrics = ["TOTAL_AMOUNT"] } }
+expect = { status = "ACC_SES_EXPIRED" }

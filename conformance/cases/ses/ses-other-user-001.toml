@@ -1,0 +1,32 @@
+# The ticket of another user is as invalid as any other.
+id = "ses-other-user-001"
+rules = ["SES-2.5", "SES-2.6"]
+rows = [
+  "behavior/session/tickets.md#5",
+]
+since = "0.10.0"
+config = "default"
+model = "shop"
+data = "shop"
+clock = "2026-12-26T12:00:00Z"
+doors = "all"
+
+[[steps]]
+id = "open"
+as = "analyst-north"
+call = "open_session"
+expect = { status = "ok", save = { ticket = "$.ticket" } }
+
+[[steps]]
+id = "of-another-user"
+as = "analyst-north-colleague"
+call = "describe_session"
+with = { session = "${ticket}" }
+expect = { status = "ACC_SES_TICKET_INVALID", absent = ["${ticket}"] }
+
+[[steps]]
+id = "altered"
+as = "analyst-north-colleague"
+call = "describe_session"
+with = { session = "${ticket}x" }
+expect = { status = "ACC_SES_TICKET_INVALID", identical_to = "of-another-user" }

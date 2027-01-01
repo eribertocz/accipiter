@@ -1,0 +1,19 @@
+# An element of a kind that does not exist is refused by its member.
+id = "dis-element-kind-001"
+rules = ["DIS-3.1b"]
+rows = [
+  "behavior/discover/catalog.md#15",
+]
+since = "0.7.0"
+config = "default"
+model = "shop"
+data = "shop"
+clock = "2026-12-26T12:00:00Z"
+doors = ["api"]
+
+[[steps]]
+id = "table"
+as = "browser-north"
+call = "describe_element"
+with = { kind = "table", reference = "ORDERS" }
+expect = { status = "ACC_DIS_REQUEST_INVALID", document = "dis-element-kind-001.json" }

@@ -1,0 +1,47 @@
+# The third publication changed the orders and not the customers: the stored count of customers is
+# served again, and the orders are read again.
+id = "cch-publication-001"
+rules = ["CCH-1.2"]
+rows = [
+  "behavior/cache.md#6",
+  "behavior/cache.md#7",
+]
+since = "0.8.0"
+config = "default"
+model = "shop"
+data = "shop"
+clock = "2026-12-26T12:00:00Z"
+doors = ["api"]
+
+[[steps]]
+id = "orders"
+as = "analyst-north"
+call = "query"
+with = { query = { metrics = ["TOTAL_AMOUNT"] } }
+expect = { status = "ok", document = "cch-publication-001-orders.json" }
+
+[[steps]]
+id = "customers"
+as = "analyst-north"
+call = "query"
+with = { query = { metrics = ["CUSTOMER_COUNT"] } }
+expect = { status = "ok", document = "cch-publication-001-customers.json", save = { customers = "$.receipt.result.fingerprint" } }
+
+[[steps]]
+id = "publish"
+do = "publish_manifest"
+with = { manifest = "46d88acdc6e0aa73ac38bf911f934ab0" }
+
+[[steps]]
+id = "customers-again"
+as = "analyst-north"
+call = "query"
+with = { query = { metrics = ["CUSTOMER_COUNT"] } }
+expect = { status = "ok", fingerprint = "${customers}", document = "cch-publication-001-customers-again.json" }
+
+[[steps]]
+id = "orders-again"
+as = "analyst-north"
+call = "query"
+with = { query = { metrics = ["TOTAL_AMOUNT"] } }
+expect = { status = "ok", document = "cch-publication-001-orders-again.json" }
