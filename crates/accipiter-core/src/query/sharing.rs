@@ -20,6 +20,7 @@ use accipiter_ports::{
     ResultKey,
 };
 
+pub(super) use bytes::buffer_bytes;
 pub(super) use execution::{Computed, Failure, Order, Passed, PassedBatch, begin};
 pub(super) use lookup::{LookedUp, look_up};
 use running::Running;

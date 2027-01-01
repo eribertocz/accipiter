@@ -1,5 +1,5 @@
 //! The interface that keeps the status of each request and its cancellation mark in the
-//! durable store, so that any replica answers for any request and cancels it (API-6.1, API-6.2,
+//! work place, so that any replica answers for any request and cancels it (API-6.1, API-6.2,
 //! OPS-1.3).
 
 use accipiter_contracts::RequestId;
@@ -139,7 +139,7 @@ pub struct FoundStatus {
     pub ownership: Ownership,
 }
 
-/// Where the statuses of the requests and their cancellation marks are kept: the durable store
+/// Where the statuses of the requests and their cancellation marks are kept: the work place
 /// (API-6.1, API-6.2). Nothing kept here is deleted; a status older than its retention is no
 /// longer answered (API-6.4).
 pub trait RequestStatuses: Send + Sync {

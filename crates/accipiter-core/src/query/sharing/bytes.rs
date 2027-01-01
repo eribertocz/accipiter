@@ -3,7 +3,7 @@
 use arrow::array::{ArrayData, RecordBatch};
 
 /// The bytes of `batch` as LIM-6.2 counts them: the sum of the lengths of its buffers.
-pub(super) fn buffer_bytes(batch: &RecordBatch) -> u64 {
+pub(in crate::query) fn buffer_bytes(batch: &RecordBatch) -> u64 {
     batch
         .columns()
         .iter()

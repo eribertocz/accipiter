@@ -18,7 +18,8 @@
 //! a model or of a question without executing anything (DIS-1.1, DIS-8.1a). It also holds the
 //! limits of the discover functions (DIS-1.9), what the component of the catalog computes for
 //! them (DIS-2 to DIS-6, DIS-8.2), the count of what the queries ask for (DIS-4.4a) and the
-//! result cache of a replica (CCH, REC-7), and the spool of a streamed delivery (LIM-7).
+//! result cache of a replica (CCH, REC-7), the spool of a streamed delivery (LIM-7), the store of
+//! the jobs and of their results (JOB-1.4a) and the idempotency keys (REC-10).
 //!
 //! A request identifier comes from the injected clock and randomness, so the same clock and the
 //! same randomness give the same identifier (REC-3.1, ENG-4.1):
@@ -44,7 +45,9 @@ mod description;
 mod discover;
 mod execution;
 mod field_privacy;
+mod idempotency;
 mod identity;
+mod jobs;
 mod kept_receipts;
 mod limits;
 mod model_registry;
@@ -103,6 +106,7 @@ pub use discover::{
 };
 pub use execution::{EngineDetail, Execution, ExecutionFailure, Executor};
 pub use field_privacy::{FieldPrivacy, ModelPrivacy, PersonalMarks};
+pub use idempotency::{Claimed, IdempotencyKeys, KeptKey, KeyClaim, KeyOwner, KeyStage};
 pub use identity::{
     AccessToken, DevelopmentIssueFailed, DevelopmentRequestInvalid, DevelopmentToken,
     DevelopmentTokenIssuer, DevelopmentTokenRequest, DroppedScope, EventSink, Identity,
@@ -110,6 +114,7 @@ pub use identity::{
     Scope, ScopeInsufficient, SecurityEvent, Subject, TokenScheme, TokenValidator, UserType,
     ValidatedIdentity,
 };
+pub use jobs::{FoundJob, JobPhase, JobPin, JobRecord, JobRequest, JobRun, JobStore, StoredResult};
 pub use kept_receipts::{KeptReceipts, ReceiptOwner};
 pub use limits::{
     AskedTurn, ByteSize, CONCURRENCY_RETRY_AFTER_SECONDS, CircuitChange, CircuitStatus,
@@ -151,9 +156,9 @@ pub use session::{
 };
 pub use spool::{Spool, Spools};
 pub use storage::{
-    ConditionalWrite, DatedEntry, DurableExpiryStore, ObjectContent, ObjectEntry, ObjectForm,
-    ObjectKey, ObjectStore, OpenedObject, ReadOnlyStore, SharedStore, StoreError, StoreRoom,
-    StoredObject, Version, WorkStore,
+    ConditionalWrite, DatedEntry, DatedWorkStore, DurableExpiryStore, ObjectContent, ObjectEntry,
+    ObjectForm, ObjectKey, ObjectStore, OpenedObject, ReadOnlyStore, SharedStore, StoreError,
+    StoreRoom, StoredObject, Version, WorkStore,
 };
 pub use usage::UsageCounter;
 pub use value_search::{

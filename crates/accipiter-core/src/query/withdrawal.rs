@@ -40,9 +40,18 @@ pub(super) const fn cancellation_code(by: CancelledBy) -> ErrorCode {
     }
 }
 
+/// Why one request ends before its result does.
+#[derive(Debug, Clone, Copy)]
+enum Cause {
+    /// Somebody cancelled it.
+    Cancelled(CancelledBy),
+    /// Its result, that of a job, cannot be kept: it fails with this code.
+    Failed(ErrorCode),
+}
+
 /// Who withdrew one request, shared by those who can withdraw it and by its delivery.
 #[derive(Debug, Clone)]
-pub(super) struct Withdrawal(Arc<watch::Sender<Option<CancelledBy>>>);
+pub(super) struct Withdrawal(Arc<watch::Sender<Option<Cause>>>);
 
 impl Default for Withdrawal {
     fn default() -> Self {
@@ -53,9 +62,18 @@ impl Default for Withdrawal {
 impl Withdrawal {
     /// Withdraws the request in the name of `by`, unless it withdrew already.
     pub(super) fn withdraw(&self, by: CancelledBy) {
-        self.0.send_if_modified(|withdrawn| {
-            let first = withdrawn.is_none();
-            withdrawn.get_or_insert(by);
+        self.settle(Cause::Cancelled(by));
+    }
+
+    /// Ends the request as failed with `code`, unless it withdrew already.
+    pub(super) fn fail(&self, code: ErrorCode) {
+        self.settle(Cause::Failed(code));
+    }
+
+    fn settle(&self, cause: Cause) {
+        self.0.send_if_modified(|settled| {
+            let first = settled.is_none();
+            settled.get_or_insert(cause);
             first
         });
     }
@@ -68,6 +86,17 @@ impl Withdrawal {
 
     /// Who withdrew the request: its client, unless another did it first.
     pub(super) fn by(&self) -> CancelledBy {
-        self.0.borrow().unwrap_or(CancelledBy::Client)
+        match *self.0.borrow() {
+            Some(Cause::Cancelled(by)) => by,
+            Some(Cause::Failed(_)) | None => CancelledBy::Client,
+        }
+    }
+
+    /// The code the request fails with, when nobody cancelled it.
+    pub(super) fn failure(&self) -> Option<ErrorCode> {
+        match *self.0.borrow() {
+            Some(Cause::Failed(code)) => Some(code),
+            Some(Cause::Cancelled(_)) | None => None,
+        }
     }
 }

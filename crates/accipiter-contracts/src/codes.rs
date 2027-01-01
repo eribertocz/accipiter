@@ -226,6 +226,28 @@ client_codes! {
         "The discover request is invalid.";
     DisSearchTooLong => "ACC_DIS_SEARCH_TOO_LONG", InvalidRequest,
         "The search text is too long.";
+    ApiIdempotencyMismatch => "ACC_API_IDEMPOTENCY_MISMATCH", InvalidRequest,
+        "The idempotency key was used with a different request.";
+    RecIdempotencyConflict => "ACC_REC_IDEMPOTENCY_CONFLICT", Conflict,
+        "The idempotency key was used with another request.";
+    JobNotEnabled => "ACC_JOB_NOT_ENABLED", NotImplemented,
+        "This installation does not offer jobs.";
+    JobNotFound => "ACC_JOB_NOT_FOUND", NotFound,
+        "The job does not exist.";
+    JobNotReady => "ACC_JOB_NOT_READY", Conflict,
+        "The result is not ready yet.";
+    JobExpired => "ACC_JOB_EXPIRED", Gone,
+        "The result has expired.";
+    JobInterrupted => "ACC_JOB_INTERRUPTED", Internal,
+        "The job was interrupted. Create it again.";
+    JobPermissionsChanged => "ACC_JOB_PERMISSIONS_CHANGED", Gone,
+        "Your permissions changed. Create the job again.";
+    JobResultCorrupt => "ACC_JOB_RESULT_CORRUPT", Internal,
+        "The stored result cannot be used. Create the job again.";
+    JobUserQuota => "ACC_JOB_USER_QUOTA", RateLimited,
+        "Your stored results reach your quota. Wait until some expire.";
+    JobStorageFull => "ACC_JOB_STORAGE_FULL", Unavailable,
+        "There is no room for more stored results. Try again later.";
 }
 
 impl ErrorCode {

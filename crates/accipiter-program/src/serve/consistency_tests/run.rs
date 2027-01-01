@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use accipiter_contracts::SessionTicket;
@@ -21,9 +21,10 @@ use accipiter_storage::secrets::SecretReader;
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 
-use super::documents::DATA_SOURCE;
+use super::super::jobs::Kept;
 use super::observe::{Answer, Events, ask, open_session};
 use super::replica::Replica;
+use super::settings;
 use super::stores::Stores;
 use super::upstream::{Inputs, private_directory, write_secrets};
 use crate::configuration::{Configuration, load, reference_schema};
@@ -63,6 +64,7 @@ pub(super) struct Run {
     pub(super) environment: String,
     snapshots: BTreeMap<String, u64>,
     cached: bool,
+    jobs: bool,
 }
 
 impl Run {
@@ -112,6 +114,7 @@ impl Run {
             environment: format!("run-{id}"),
             snapshots,
             cached: false,
+            jobs: false,
         })
     }
 
@@ -119,6 +122,12 @@ impl Run {
     /// (CCH-1.7). The tier has a key of the run: no run finds the results of another.
     pub(super) const fn cached(mut self, cached: bool) -> Self {
         self.cached = cached;
+        self
+    }
+
+    /// The same run, whose replicas offer jobs (JOB-1.6).
+    pub(super) const fn with_jobs(mut self) -> Self {
+        self.jobs = true;
         self
     }
 
@@ -279,6 +288,13 @@ impl Run {
         self.start(configuration)
     }
 
+    /// Starts the replica `name` once `change` changed what it keeps of its requests.
+    pub(super) fn replica_with(&self, name: &str, change: impl FnOnce(&mut Kept)) -> Replica {
+        let (configuration, worker) = (self.configuration(name), self.worker.clone());
+        let started = Replica::start_with(configuration, worker, change);
+        self.events.watch(|| self.runtime.block_on(started))
+    }
+
     fn start(&self, configuration: Configuration) -> Replica {
         let worker = self.worker.clone();
         self.events
@@ -329,10 +345,20 @@ impl Run {
                 ),
                 ("conformance_read", "invented-key\ninvented-secret\n"),
                 ("accipiter_cache_key", &self.cache_key()),
+                (
+                    "accipiter_jobs_key",
+                    "TU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU0\n",
+                ),
             ],
         );
         let path = directory.join("accipiter.toml");
-        fs::write(&path, self.configuration_text(&local_temp)).unwrap();
+        let text = settings::text(
+            &self.stores.configuration(&self.environment),
+            &local_temp,
+            self.cached,
+            self.jobs,
+        );
+        fs::write(&path, text).unwrap();
         let mut configuration = load(&[path], &reference_schema().schema).unwrap();
         configuration.secrets_directory = Some(directory.join("secrets"));
         configuration
@@ -346,39 +372,6 @@ impl Run {
             .filter(char::is_ascii_hexdigit)
             .collect();
         format!("{id:A<43.42}\n")
-    }
-
-    fn configuration_text(&self, local_temp: &Path) -> String {
-        let stores = self.stores.configuration(&self.environment);
-        let cache = if self.cached {
-            "[cache]\nenabled = true\n\n[cache.memory]\nmax_bytes = 134217728\n\n\
-             [cache.shared]\nmax_bytes = 134217728\nlookup_timeout_ms = 1000\n\
-             encryption_key = \"secret:accipiter_cache_key\"\n\n"
-        } else {
-            ""
-        };
-        let local_temp = local_temp.to_string_lossy().replace('\\', "/");
-        format!(
-            "business_time_zone = \"UTC\"\nenvironment = \"development\"\n\n\
-             [identity]\nresource = \"https://a.test.example\"\ndev_issuer = true\n\n\
-             [doors.api]\nenabled = false\n\n\
-             [limits.defaults]\ntimeout_seconds = 30\nmax_rows = 1000000\n\
-             max_result_bytes = \"512MB\"\nrequests_per_minute = 100000\n\
-             concurrent_requests = 8\nworkers = 1\nworker_memory = \"1GB\"\n\
-             worker_threads = 1\nworker_temp = \"1GB\"\n\n\
-             {cache}{stores}\n\
-             [secrets]\ndirectory = \"secrets\"\n\n\
-             [storage.local_temp]\npath = \"{local_temp}\"\nmax_bytes = \"1GB\"\n\n\
-             [storage]\nowner_digest_key = \"secret:accipiter_owner_digest_key\"\n\n\
-             [receipts]\nsigning_key = \"secret:accipiter_receipt_key\"\n\n\
-             [audit]\nretention_days = 1825\nconfirm_timeout_ms = 30000\n\
-             sealed_key = \"secret:accipiter_audit_master_key\"\n\
-             seal_signing_key = \"secret:accipiter_audit_seal_key\"\n\n\
-             [sessions]\nsigning_key = \"secret:accipiter_session_key\"\n\
-             publication_poll_seconds = 10\n\n\
-             [executors.duckdb.sources.\"{DATA_SOURCE}\"]\n\
-             credentials = \"secret:conformance_read\"\n"
-        )
     }
 }
 

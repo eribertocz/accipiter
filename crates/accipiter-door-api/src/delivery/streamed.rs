@@ -22,11 +22,6 @@ use super::Delivered;
 use crate::accept::media_type;
 use crate::arrow_stream::ArrowEncoder;
 
-/// The encoded bytes waiting for the client below which the next batch is asked for: half the
-/// held margin, so that the memory of the main process stays bounded while a large result
-/// streams (API-3.6).
-const PENDING_BYTES: usize = super::HELD_MARGIN / 2;
-
 /// The status 200 and a body that starts with `held` and continues with the rest of `stream`.
 pub(super) fn respond(
     delivered: Delivered,
@@ -83,7 +78,8 @@ impl Feed {
                     break self.last_bytes(&receipt).await;
                 }
                 Next::Item(Some(ResultItem::Error(document))) => break Err(document.class),
-                Next::Item(None) => break Err(ErrorClass::Internal),
+                // A query whose first byte left never becomes a job (JOB-4.3a).
+                Next::Item(None | Some(ResultItem::Moved(_))) => break Err(ErrorClass::Internal),
                 Next::Taken if !self.answer.is_abandoned() => {}
                 Next::Taken => break Err(ErrorClass::Cancelled),
                 Next::Stopped(class) => break Err(class),
@@ -98,9 +94,11 @@ impl Feed {
         }
     }
 
-    /// What comes next: an item only while the queue has room for it.
+    /// What comes next: an item only while the queue has room for it, while less than half the
+    /// held margin waits for the client, so that the memory of the main process stays bounded while
+    /// a large result streams (API-3.6).
     async fn next(&mut self) -> Next {
-        let has_room = self.answer.waiting() < PENDING_BYTES;
+        let has_room = self.answer.waiting() < self.delivered.held_bytes / 2;
         if has_room {
             tokio::select! {
                 biased;

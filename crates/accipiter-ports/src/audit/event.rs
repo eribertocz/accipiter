@@ -211,6 +211,9 @@ pub struct Asked {
     pub filters: Vec<AskedFilter>,
     /// The form of the question.
     pub form: Form,
+    /// The identifier of the job whose stored result is collected (JOB-3.3); `None` for any other
+    /// request.
+    pub target: Option<String>,
 }
 
 /// The plan, by its hash: never the SQL or its parameters (AUD-3.3).

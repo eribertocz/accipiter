@@ -13,13 +13,12 @@ use query_support::*;
 
 /// A replica that admits `maximum` requests in progress.
 fn replica(maximum: u32) -> Harness {
-    let mut harness = Harness::new();
+    let harness = Harness::new();
     let limits = ClientLimits {
         max_in_flight_requests: maximum,
         ..ClientLimits::default()
     };
-    harness.path = harness.path.with_client_limits(limits);
-    harness
+    harness.rewired(|path| path.with_client_limits(limits))
 }
 
 fn listing(harness: &Harness) -> AdminReceived {

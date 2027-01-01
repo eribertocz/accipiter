@@ -7,8 +7,8 @@
 use std::future::Future;
 
 use accipiter_ports::{
-    ConditionalWrite, ObjectEntry, ObjectKey, ObjectStore, StoreError, StoredObject, Version,
-    WorkStore,
+    ConditionalWrite, DatedEntry, DatedWorkStore, ObjectEntry, ObjectKey, ObjectStore, StoreError,
+    StoredObject, Version, WorkStore,
 };
 
 use super::cap::Fill;
@@ -132,5 +132,25 @@ impl WorkStore for WorkPlace {
             .delete_object(key)
             .await
             .map_err(|error| store_error(&error))
+    }
+}
+
+impl DatedWorkStore for WorkPlace {
+    async fn list_dated(&self, prefix: &ObjectKey) -> Result<Vec<DatedEntry>, StoreError> {
+        let mut entries = Vec::new();
+        let listed = self.0.each_object(Some(prefix), |object| {
+            let key = ObjectKey::new(&object.key).filter(|key| key.is_under(prefix));
+            // An object without its instant is left for the next listing.
+            entries.extend(
+                key.zip(object.written_at)
+                    .map(|(key, written_at)| DatedEntry {
+                        key,
+                        size: object.size,
+                        written_at,
+                    }),
+            );
+        });
+        listed.await.map_err(|error| store_error(&error))?;
+        Ok(entries)
     }
 }

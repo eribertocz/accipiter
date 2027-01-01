@@ -233,15 +233,55 @@ fn lim_2_1_there_are_six_lanes_with_the_emergency_one() {
         .map(|(lane, _)| lane.as_str())
         .collect();
     assert_eq!(working, ["screen", "external", "agents"]);
-    assert_eq!(LATER_LANES, ["background", "warm"]);
+    assert_eq!(WORK_LANES, ["background", "warm"]);
 }
 
 // Covers: behavior/limits/lanes-and-fairness.md#23
 #[test]
-fn lim_2_4b_the_lanes_of_later_versions_are_not_yet_available() {
-    let text = "[limits.lanes.warm]\nworkers = 1\n[limits.lanes.background]\nworkers = 1\n";
-    let later = |lane: &str| (format!("limits.lanes.{lane}"), Problem::NotYetAvailable);
-    assert_eq!(read("", text).1, [later("background"), later("warm")]);
+fn lim_2_4b_the_lanes_of_a_kind_of_work_have_no_limit_of_a_user() {
+    for lane in WORK_LANES {
+        for key in USER_KEYS {
+            let text = format!("[limits.lanes.{lane}]\n{key} = 1\n");
+            let refused = vec![(
+                format!("limits.lanes.{lane}.{key}"),
+                Problem::ValueNotAllowed,
+            )];
+            assert_eq!(read("", &text).1, refused);
+        }
+    }
+}
+
+#[test]
+fn lim_2_5a_the_lanes_of_a_kind_of_work_start_their_processes_when_there_is_work() {
+    let lanes = "[limits.lanes.background]\nworkers = 3\n[limits.lanes.warm]\nworkers = 2\n";
+    assert_eq!(processes(&valid("", lanes)), [("screen", 2)]);
+    let started = |cache_bytes, text: &str| {
+        let mut table: Table = text.parse().unwrap();
+        crate::configuration::defaults::apply(&mut table);
+        let settings = limits(&table, None, cache_bytes, &mut Vec::new()).unwrap();
+        let count = |(lane, workers): (&str, u64)| (lane.to_owned(), workers);
+        processes(&settings)
+            .into_iter()
+            .map(count)
+            .collect::<Vec<_>>()
+    };
+    let lane = |name: &str, workers| (name.to_owned(), workers);
+    let jobs = format!("[jobs]\n{lanes}");
+    assert_eq!(
+        started(0, &jobs),
+        [lane("screen", 2), lane("background", 3)]
+    );
+    assert_eq!(started(1, lanes), [lane("screen", 2), lane("warm", 2)]);
+    assert_eq!(
+        started(1, "[jobs]\n"),
+        [lane("screen", 2), lane("background", 1)]
+    );
+}
+
+#[test]
+fn lim_5_the_queues_of_the_lanes_of_a_kind_of_work_have_their_defaults() {
+    assert_eq!(queue_defaults(BACKGROUND), (200, 3_600));
+    assert_eq!(queue_defaults(WARM), (1_000, 7_200));
 }
 
 #[test]

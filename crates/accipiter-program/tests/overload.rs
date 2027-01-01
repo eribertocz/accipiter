@@ -85,7 +85,7 @@ fn lim_10_1_a_replica_without_places_refuses_at_once_and_still_says_it_lives() {
 
 /// The identifier of the one request whose status `replica` keeps, once it keeps it (API-6).
 fn only_request(replica: &Replica) -> String {
-    let statuses = replica.root.join("durable/requests");
+    let statuses = replica.root.join("work/requests");
     for _ in 0..600 {
         let first = std::fs::read_dir(&statuses).ok();
         if let Some(Ok(request)) = first.and_then(|mut requests| requests.next()) {

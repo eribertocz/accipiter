@@ -75,6 +75,9 @@ impl Obtaining<'_, '_> {
         fingerprinter: Box<dyn ResultFingerprinter>,
     ) -> Result<Obtained, Stopped> {
         let (run, started) = (self.run, self.started);
+        if let Some(collected) = started.question.collected() {
+            return self.collected(collected).await;
+        }
         let LookedUp { shareable, stored } =
             sharing::look_up(run.components, run.sharing, started).await;
         if let Some(stored) = stored {
@@ -260,7 +263,7 @@ impl Obtaining<'_, '_> {
         }
     }
 
-    async fn send(&mut self, batch: PassedBatch) -> Result<(), Stopped> {
+    pub(super) async fn send(&mut self, batch: PassedBatch) -> Result<(), Stopped> {
         self.passage.send(batch).await?;
         self.delivered().await;
         Ok(())

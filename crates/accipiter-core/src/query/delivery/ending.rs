@@ -10,9 +10,9 @@ use accipiter_ports::{
 };
 
 use super::super::admission::Admitted;
-use super::super::outlet::Outlet;
+use super::super::outlet::{Completed, Outlet};
 use super::super::timings::{Stage, StageTimer};
-use super::super::withdrawal::cancellation_code;
+use super::super::withdrawal::{Withdrawal, cancellation_code};
 use super::super::{DataComponents, failures, records};
 use super::obtaining::Obtained;
 
@@ -30,10 +30,27 @@ pub(super) async fn failed(
     RequestOutcome::Failed(Box::new(document))
 }
 
+/// The end of a request that `withdrawal` ended before its result: cancelled, or failed when the
+/// result of a job could not be kept (JOB-1.4, JOB-2.3a).
+pub(super) async fn withdrawn(
+    components: &DataComponents,
+    started: &Admitted,
+    withdrawal: &Withdrawal,
+    outlet: &Outlet,
+) -> RequestOutcome {
+    match withdrawal.failure() {
+        Some(code) => {
+            let document = failures::job_stopped(code, started.received.request_id);
+            failed(components, started, document, outlet).await
+        }
+        None => cancelled(components, started, withdrawal.by(), outlet).await,
+    }
+}
+
 /// The end of a request cancelled by `by`: `ACC_LIM_SLOW_CLIENT` when a limit did it (LIM-7.3)
 /// and `ACC_REC_CANCELLED` otherwise, to a client still there, and the end record with who
 /// cancelled it (REC-12.2).
-pub(super) async fn cancelled(
+async fn cancelled(
     components: &DataComponents,
     started: &Admitted,
     by: CancelledBy,
@@ -85,8 +102,13 @@ pub(super) async fn complete(
         .await
     {
         Ok(_) => {
-            components.count_usage(&started.received, &started.plan.facts);
-            outlet.complete(receipt).await;
+            components.count_usage(started);
+            let completed = Completed {
+                facts: obtained.facts.clone(),
+                cache_key: started.plan.facts.cache_key.clone(),
+                engine_version: receipt_facts.engine_version,
+            };
+            outlet.complete(receipt, completed).await;
             RequestOutcome::Succeeded
         }
         Err(error) => {
@@ -124,7 +146,10 @@ fn receipt_facts(
         rows: obtained.facts.rows,
         fingerprint: obtained.facts.fingerprint.clone(),
         dialect: facts.dialect.clone(),
-        engine_version: started.executor.engine_version().to_owned(),
+        engine_version: match started.question.collected() {
+            Some(collected) => collected.result.engine_version.clone(),
+            None => started.executor.engine_version().to_owned(),
+        },
         cache: obtained.cache,
         start_record: started.start_record.clone(),
     })

@@ -25,6 +25,7 @@ mod failure;
 mod forward;
 pub mod installation;
 mod issuers;
+mod jobs;
 pub mod keys;
 mod limits;
 mod pool;
@@ -264,7 +265,14 @@ pub async fn start_serving(
     worker: PathBuf,
 ) -> Result<Serving, ServeFailure> {
     let clock = ReplicaClock::system();
-    start_serving_at(clock, configuration, publications, adoption, worker).await
+    Box::pin(start_serving_at(
+        clock,
+        configuration,
+        publications,
+        adoption,
+        worker,
+    ))
+    .await
 }
 
 /// [`start_serving`] with the clock `clock` for every component of the replica (ENG-4.2). The
@@ -292,11 +300,10 @@ async fn start_serving_at(
         mergus,
         discover,
         cache,
+        kept,
         ..
     } = configuration;
-    if let Some(warning) = transport_warning(identity.installation_transport()) {
-        ProcessLog::new(clock.shared()).error_stream(LineLevel::Warn, warning);
-    }
+    warn_of_transport(&identity, &clock);
     let secrets = SecretReader::declared(secrets_directory.as_deref())
         .map_err(|error| secrets::failure(&error))?;
     let doors = tls::doors(door, &secrets)?;
@@ -326,8 +333,16 @@ async fn start_serving_at(
         issuers,
         discover,
         cache,
+        kept,
     };
     door::start_door(doors, first_stages, inputs, clients).await
+}
+
+/// Says at the time of `clock` when the installation does without encrypted transport.
+fn warn_of_transport(identity: &IdentitySettings, clock: &ReplicaClock) {
+    if let Some(warning) = transport_warning(identity.installation_transport()) {
+        ProcessLog::new(clock.shared()).error_stream(LineLevel::Warn, warning);
+    }
 }
 
 /// The clock `clock`, the real randomness, the key source and the introspection with their

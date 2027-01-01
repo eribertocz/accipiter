@@ -26,6 +26,20 @@ pub(super) fn code(code: ErrorCode, request_id: RequestId) -> ErrorDocument {
     document(AccipiterError::new(code, request_id), request_id)
 }
 
+/// The `retry_after_seconds` of a job that ended because its user stores too much: the next result
+/// to expire is not known when it ends.
+const QUOTA_RETRY_SECONDS: u64 = 60;
+
+/// The document of a job whose run ends because of `code` (JOB-1.4, JOB-2.3a).
+pub(super) fn job_stopped(code: ErrorCode, request_id: RequestId) -> ErrorDocument {
+    let error = AccipiterError::new(code, request_id);
+    let error = match code {
+        ErrorCode::JobUserQuota => error.with_retry_after_seconds(QUOTA_RETRY_SECONDS),
+        _ => error,
+    };
+    document(error, request_id)
+}
+
 /// The document of a limit that refused, with when to retry (LIM-1.3, ERR-2.4).
 pub(super) fn limit(rejection: LimitRejection, request_id: RequestId) -> ErrorDocument {
     let error = AccipiterError::new(rejection.code(), request_id);

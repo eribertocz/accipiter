@@ -17,9 +17,11 @@ use accipiter_ports::{
 use arrow::array::{Array, RecordBatch, StringArray};
 use serde_json::{Map, Value};
 
+use super::admission::Admission;
 use super::catalog::{Answered, internal, rejected};
 use super::discover::{DiscoverChecked, DiscoverReceived};
 use super::discover_pin::DiscoverPin;
+use super::idempotency::Hold;
 use super::pinning::{Pin, pin_for_queries};
 use super::question::{Question, ValueList};
 use super::refusal::RefusedAt;
@@ -201,7 +203,8 @@ impl ValueSearch<'_> {
         received.received.dropped = of_search.received.dropped.clone();
         let list = ValueList::new(question.clone(), self.pin.clone());
         let turn = Arc::new(ConcurrencySlot::new(Box::new(|| ())));
-        let admission = || Ok((turn, Question::List(Arc::new(list))));
+        let question = Question::List(Arc::new(list));
+        let admission = async { Ok(Admission::Runs(turn, question, Hold::default())) };
         let started = path.run_admitted(&received.received, self.identity, admission);
         match started.await {
             Ok(stream) => self.rows(request_id, stream).await,
@@ -225,6 +228,7 @@ impl ValueSearch<'_> {
                     return Ok(List::TooManyRows);
                 }
                 ResultItem::Error(document) => return Err(document.into()),
+                ResultItem::Moved(_) => break,
             }
         }
         Err(internal(request_id))

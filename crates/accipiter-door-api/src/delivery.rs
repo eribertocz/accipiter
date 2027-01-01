@@ -21,10 +21,7 @@ use serde_json::Map;
 
 use crate::accept::media_type;
 use crate::arrow_stream::ArrowEncoder;
-
-/// The bytes of an `arrow` result held before the first byte is sent: 8 MiB **[Default]**
-/// (API-3.5).
-pub(crate) const HELD_MARGIN: usize = 8 * 1024 * 1024;
+use crate::jobs::accepted;
 
 /// What the delivery of one result needs besides its stream.
 pub(crate) struct Delivered {
@@ -37,6 +34,8 @@ pub(crate) struct Delivered {
     /// The limit of a request for the values of a field, whose `json` document states whether
     /// there may be more (DIS-5.3a).
     pub(crate) values_limit: Option<u32>,
+    /// The bytes of an `arrow` result held before the first one is sent (API-3.5).
+    pub(crate) held_bytes: usize,
 }
 
 /// The response that delivers `stream`.
@@ -74,15 +73,17 @@ async fn json(delivered: Delivered, mut stream: ResultStream) -> Response {
                 };
             }
             Some(ResultItem::Error(document)) => return document_response(&document),
+            Some(ResultItem::Moved(job)) => return accepted(&job),
             None => return problem_of(ErrorCode::Internal, request_id, Map::new()),
         }
     }
 }
 
-/// The Arrow IPC stream. Up to [`HELD_MARGIN`] bytes it is held: a result that ends within the
+/// The Arrow IPC stream. Up to the margin `held_bytes` it is held: a result that ends within the
 /// margin is one complete response, and one that fails within it a clean problem with its status
 /// (API-3.5). Past the margin, the rest streams with status 200 (API-3.6). The end-of-stream
-/// marker is written only once the receipt is kept (API-4.2, API-4.4).
+/// marker is written only once the receipt is kept (API-4.2, API-4.4). A query that becomes a job
+/// before its first byte leaves answers that job (JOB-4.3a).
 async fn arrow(delivered: Delivered, mut stream: ResultStream) -> Response {
     let request_id = stream.request_id();
     let mut encoder = ArrowEncoder::new();
@@ -96,7 +97,7 @@ async fn arrow(delivered: Delivered, mut stream: ResultStream) -> Response {
                 };
                 held_bytes = held_bytes.saturating_add(bytes.len());
                 held.push(Bytes::from(bytes));
-                if held_bytes > HELD_MARGIN {
+                if held_bytes > delivered.held_bytes && stream.leave() {
                     return streamed::respond(delivered, stream, encoder, held);
                 }
             }
@@ -116,6 +117,7 @@ async fn arrow(delivered: Delivered, mut stream: ResultStream) -> Response {
                 return with_body(StatusCode::OK, media_type(ResultFormat::Arrow), body);
             }
             Some(ResultItem::Error(document)) => return document_response(&document),
+            Some(ResultItem::Moved(job)) => return accepted(&job),
             None => return problem_of(ErrorCode::Internal, request_id, Map::new()),
         }
     }

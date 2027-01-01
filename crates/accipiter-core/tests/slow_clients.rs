@@ -73,7 +73,7 @@ fn lim_7_1_a_client_that_keeps_up_opens_no_spool() {
         grace: Duration::from_hours(1),
         ..ClientLimits::default()
     };
-    harness.path = harness.path.with_client_limits(limits);
+    harness = harness.rewired(|path| path.with_client_limits(limits));
     harness.executor.set(many());
     let (_, items) = harness.run(&query_body(""));
     assert_eq!(batches(&items.unwrap()).len(), MANY);

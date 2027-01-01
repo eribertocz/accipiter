@@ -62,7 +62,7 @@ impl Answer {
 }
 
 /// The analyst of the cases, whose identity is handed to the core directly.
-fn analyst() -> Identity {
+pub(super) fn analyst() -> Identity {
     Identity {
         issuer_id: IssuerId::new("company".to_owned()).unwrap(),
         subject: Subject::new("analyst-1".to_owned()).unwrap(),
@@ -138,7 +138,7 @@ pub(super) async fn purge(path: &QueryPath, range: PurgeRange) -> CachePurge {
 }
 
 /// The question of the cases, under `ticket` if there is one.
-fn question(ticket: Option<&SessionTicket>) -> String {
+pub(super) fn question(ticket: Option<&SessionTicket>) -> String {
     let session = ticket.map_or_else(String::new, |ticket| {
         format!(r#", "session": "{}""#, ticket.as_str())
     });
@@ -155,7 +155,9 @@ pub(super) async fn refused(path: &QueryPath, ticket: Option<&SessionTicket>) ->
             match stream.next().await {
                 Some(ResultItem::Error(document)) => break document,
                 Some(ResultItem::Batch(_)) => {}
-                Some(ResultItem::Receipt(_)) | None => panic!("the question is refused"),
+                Some(ResultItem::Receipt(_) | ResultItem::Moved(_)) | None => {
+                    panic!("the question is refused")
+                }
             }
         },
         Err(document) => *document,
@@ -167,7 +169,7 @@ pub(super) async fn refused(path: &QueryPath, ticket: Option<&SessionTicket>) ->
 }
 
 /// The status of every row of the result: the one text column of its batches.
-fn statuses(items: &[ResultItem]) -> Vec<String> {
+pub(super) fn statuses(items: &[ResultItem]) -> Vec<String> {
     let mut rows = Vec::new();
     for item in items {
         let ResultItem::Batch(batch) = item else {

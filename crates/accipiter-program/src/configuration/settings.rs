@@ -5,6 +5,7 @@
 
 use std::num::NonZeroU64;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use accipiter_core::ClientLimits;
 use accipiter_executor_duckdb::ExecutorSettings;
@@ -17,13 +18,15 @@ use accipiter_ports::DiscoverSettings;
 use accipiter_storage::places::S3Endpoint;
 use toml::{Table, Value};
 
+use super::api_answers::{ApiAnswers, api_answers};
 use super::audit_forward;
 use super::cache::{CacheConfiguration, cache};
 use super::clients::client_limits;
 use super::discover::discover;
 use super::door::{DoorDeclaration, DoorsMetadata, door, door_error};
 use super::form::{development_mode, installation_transport, resource, table_at};
-use super::limits::limits;
+use super::jobs::{JobsConfiguration, jobs};
+use super::limits::{LANES, limits};
 use super::mcp_door::{mcp_metadata, mcp_resource};
 use super::merged::Found;
 use super::mergus::{MergusSettings, endpoint, form_findings, mergus};
@@ -67,6 +70,28 @@ pub struct Configuration {
     pub discover: DiscoverSettings,
     /// The result cache (CCH-11.1).
     pub cache: CacheConfiguration,
+    /// What is kept of the requests in the work place.
+    pub kept: KeptConfiguration,
+}
+
+/// What a replica keeps of its requests in the work place.
+#[derive(Clone, Debug)]
+pub struct KeptConfiguration {
+    /// The jobs; `None` without them (JOB-1.6).
+    pub jobs: Option<JobsConfiguration>,
+    /// `doors.api.request_status_ttl_seconds`: how long the status of a request is kept
+    /// (API-6.4).
+    pub status_retention: Duration,
+}
+
+impl KeptConfiguration {
+    /// `jobs`, with the retention that `answers` declare.
+    const fn new(jobs: Option<JobsConfiguration>, answers: &ApiAnswers) -> Self {
+        Self {
+            jobs,
+            status_retention: answers.status_retention,
+        }
+    }
 }
 
 /// Builds the settings of a merged configuration whose form is valid.
@@ -78,22 +103,19 @@ pub fn build(table: &Table) -> Result<Configuration, Vec<Found>> {
     let mut found = Vec::new();
     let identity = identity(table, &mut found);
     let metadata = metadata(table, identity.as_ref(), &mut found);
-    let door = door(table, metadata, &mut found);
+    let answers = api_answers(table, &mut found);
+    let door = door(table, metadata, answers.held_bytes, &mut found);
     let telemetry = telemetry(table, &mut found);
     audit_forward::findings(table, &mut found);
     let endpoint = endpoint(table, &mut found);
-    let mergus = mergus(table, endpoint.as_ref(), &mut found);
+    let mergus = catalog(table, endpoint.as_ref(), &mut found);
     let cache = cache(table, &mut found);
-    let in_memory = cache.memory.map_or(0, |memory| memory.max_memory.bytes());
-    let limits = limits(table, identity.as_ref(), in_memory, &mut found);
-    let executor: Option<ExecutorSettings> = super::executor::executor(table, &mut found);
+    let limits = limits(table, identity.as_ref(), cache.in_memory(), &mut found);
+    let jobs = jobs(table, limits.as_ref(), &cache, &mut found);
+    let kept = KeptConfiguration::new(jobs, &answers);
+    let executor = super::executor::executor(table, &mut found);
     let sessions = sessions(table, &mut found);
-    let admitted = limits.as_ref().and_then(|it| most_limited(table, it));
-    let discover = discover(table, admitted, &mut found);
-    if mergus.is_none() {
-        // A missing key the form check reports, when the settings are built without it.
-        form_findings(table, &mut found);
-    }
+    let discover = discover(table, most_limited(table, limits.as_ref()), &mut found);
     let startup = reported_startup(table, endpoint.as_ref(), &mut found);
     match (
         identity,
@@ -123,20 +145,36 @@ pub fn build(table: &Table) -> Result<Configuration, Vec<Found>> {
             sessions,
             discover,
             cache,
+            kept,
         }),
         _ => Err(found),
     }
 }
 
 /// The requests per minute of a user that one replica admits in the most limited lane of
-/// `limits` (DIS-9.1a, LIM-4.5).
-fn most_limited(table: &Table, limits: &LimitsSettings) -> Option<NonZeroU64> {
+/// `limits` that has users (DIS-9.1a, LIM-4.5, LIM-2.4b).
+fn most_limited(table: &Table, limits: Option<&LimitsSettings>) -> Option<NonZeroU64> {
     let replicas = super::startup::expected_replicas(table).unwrap_or(NonZeroU64::MIN);
-    let lanes = limits.lanes.iter();
+    let lanes = limits?.lanes.iter();
     let least = lanes
+        .filter(|(lane, _)| LANES.contains(&lane.as_str()))
         .map(|(_, lane)| lane.limits.requests_per_minute)
         .min()?;
     Some(share(least, replicas))
+}
+
+/// The Mergus catalog, with what the form check reports when it cannot be built.
+fn catalog(
+    table: &Table,
+    endpoint: Option<&S3Endpoint>,
+    found: &mut Vec<Found>,
+) -> Option<MergusSettings> {
+    let mergus = mergus(table, endpoint, found);
+    if mergus.is_none() {
+        // A missing key the form check reports, when the settings are built without it.
+        form_findings(table, found);
+    }
+    mergus
 }
 
 /// The start-up settings, with what the form check reports when they cannot be built.

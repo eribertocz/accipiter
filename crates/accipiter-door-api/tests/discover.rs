@@ -9,6 +9,7 @@ use std::sync::atomic::Ordering;
 
 use accipiter_core::Scope;
 use accipiter_core::interfaces::{ActiveModelState, AuditEvent};
+use accipiter_door_api::DEFAULT_HELD_BYTES;
 use accipiter_door_api::routes::ROUTES;
 use axum::http::StatusCode;
 use common::*;
@@ -268,9 +269,9 @@ fn dis_7_2_the_capabilities_need_no_scope_and_no_model() {
 }
 
 /// The operations of the table that answer something else than a missing scope or a function
-/// not served yet to an identity with exactly `scopes`, sorted.
-fn callable(scopes: &[Scope]) -> Vec<&'static str> {
-    let door = Harness::start(Mode::Direct);
+/// not served yet to an identity with exactly `scopes`, sorted; without those of the jobs when the
+/// door has none (JOB-1.6).
+fn callable((door, has_jobs): (&Harness, bool), scopes: &[Scope]) -> Vec<&'static str> {
     let mut callable: Vec<&str> = ROUTES
         .iter()
         .filter(|route| {
@@ -283,7 +284,8 @@ fn callable(scopes: &[Scope]) -> Vec<&'static str> {
                 ("content-type", "application/json"),
             ];
             let reply = door.send(request(method, &path, &headers, ""));
-            reply.status != StatusCode::FORBIDDEN && reply.status != StatusCode::NOT_IMPLEMENTED
+            let is_refused = matches!(reply.status.as_u16(), 403 | 501);
+            !is_refused && (has_jobs || !path.starts_with("/v1/jobs"))
         })
         .map(|route| route.operation())
         .collect();
@@ -293,13 +295,17 @@ fn callable(scopes: &[Scope]) -> Vec<&'static str> {
 
 #[test]
 fn dis_7_1a_the_functions_are_exactly_those_the_scopes_can_call() {
-    let door = Harness::start(Mode::Direct);
     let one_each = Scope::ALL.map(|scope| vec![scope]);
     let sets = [vec![], BOTH.to_vec(), Scope::ALL.to_vec()];
-    for scopes in sets.into_iter().chain(one_each) {
-        let reply = get(&door, "/v1/capabilities", &scopes);
-        let listed = document(&reply)["functions"].clone();
-        assert_eq!(listed, json!(callable(&scopes)), "{scopes:?}");
+    let sets: Vec<_> = sets.into_iter().chain(one_each).collect();
+    let (with_jobs, _, _) = Harness::start_with_jobs(JOBS, DEFAULT_HELD_BYTES);
+    for (door, has_jobs) in [(Harness::start(Mode::Direct), false), (with_jobs, true)] {
+        for scopes in &sets {
+            let reply = get(&door, "/v1/capabilities", scopes);
+            let listed = document(&reply)["functions"].clone();
+            let callable = callable((&door, has_jobs), scopes);
+            assert_eq!(listed, json!(callable), "{scopes:?}");
+        }
     }
 }
 
@@ -359,22 +365,17 @@ fn dis_8_1a_a_request_to_explain_is_checked_as_a_query_is() {
             "/unknown",
         ),
         (with("sql", json!("SELECT 1")), "ACC_REC_QUERY_OR_SQL", ""),
-        (
-            with("allow_background", json!(true)),
-            "ACC_NOT_YET_AVAILABLE",
-            "/allow_background",
-        ),
     ];
     for (body, code, location) in &cases {
         let reply = post(&door, "/v1/explain", &[Scope::Audit], body, &[]);
         assert_eq!(reply.code(), *code, "{body}");
         assert_eq!(reply.problem()["location"], *location, "{body}");
-        if *code == "ACC_NOT_YET_AVAILABLE" {
-            assert_eq!(reply.problem()["operation"], "explain");
-        }
     }
     assert_eq!(actions(&door), vec!["explain"; cases.len()]);
     assert!(door.data.discover.explained.lock().unwrap().is_empty());
+    let background = with("allow_background", json!(true));
+    let reply = post(&door, "/v1/explain", &[Scope::Audit], &background, &[]);
+    assert_eq!(reply.status, StatusCode::OK);
 }
 
 #[test]

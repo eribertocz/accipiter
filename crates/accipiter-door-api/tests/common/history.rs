@@ -91,7 +91,7 @@ impl AdoptedPublications for TestAdoptions {
             ListedPublication::new(
                 entry,
                 publication,
-                UtcTimestamp::from_unix_nanoseconds(0),
+                UtcTimestamp::from_unix_nanoseconds(i128::from(i64::MAX)),
                 true,
             )
         });

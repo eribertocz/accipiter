@@ -13,8 +13,8 @@ use std::time::Duration;
 use accipiter_contracts::RequestId;
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_core::{
-    AdminReceived, CancelAnswer, RequestKind, RequestOutcome, RequestPlace, RequestState,
-    RequestStatus, ResultItem, STATUS_RETENTION,
+    AdminReceived, CancelAnswer, DEFAULT_STATUS_RETENTION, RequestKind, RequestOutcome,
+    RequestPlace, RequestState, RequestStatus, ResultItem,
 };
 use accipiter_ports::{CancelledBy, Identity, LimitRejection, Scope, Status, Subject};
 use query_support::{
@@ -275,7 +275,7 @@ fn api_6_4_the_status_is_kept_15_minutes_after_the_request_ends() {
     let (received, _) = harness.run(&query_body(""));
     let requested = received.request_id.to_string();
     harness.clock.advance(
-        STATUS_RETENTION
+        DEFAULT_STATUS_RETENTION
             .checked_sub(Duration::from_nanos(1))
             .unwrap(),
     );

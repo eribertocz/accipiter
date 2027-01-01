@@ -35,6 +35,13 @@ impl OwnerDigestKey {
         format!("{PREFIX}{}", hexadecimal(tag.as_ref()))
     }
 
+    /// The digest of `parts` under the same key, for the use `label`, which no owner digest and no
+    /// other use shares (REC-10.3b).
+    pub(crate) fn labelled(&self, label: &str, parts: &[&str]) -> String {
+        let input = [counted(&[label]), counted(parts)].concat();
+        hexadecimal(hmac::sign(&self.0, &[&[0xff], input.as_slice()].concat()).as_ref())
+    }
+
     /// Whether the stored digest `stored` is the digest of the owner `issuer_id` and
     /// `subject`; any other stored value matches no owner (OPS-2.14b).
     #[must_use]
@@ -69,8 +76,13 @@ pub(crate) fn is_owner_digest(text: &str) -> bool {
 /// The input of a digest: each part as the 8-byte big-endian count of its UTF-8 bytes followed
 /// by those bytes, so that no two owners share an input.
 fn input(issuer_id: &IssuerId, subject: &Subject) -> Vec<u8> {
+    counted(&[issuer_id.as_str(), subject.as_str()])
+}
+
+/// Each of `parts` after its count of bytes.
+fn counted(parts: &[&str]) -> Vec<u8> {
     let mut input = Vec::new();
-    for part in [issuer_id.as_str(), subject.as_str()] {
+    for part in parts {
         let length = u64::try_from(part.len()).unwrap_or(u64::MAX);
         input.extend_from_slice(&length.to_be_bytes());
         input.extend_from_slice(part.as_bytes());

@@ -5,11 +5,13 @@ use std::fmt;
 use std::sync::{Arc, PoisonError, RwLock};
 
 use accipiter_contracts::documents::error::ErrorDocument;
+use accipiter_contracts::documents::job::Job;
 use accipiter_contracts::{RequestId, SignedReceipt};
 use accipiter_ports::{CancelledBy, ResultColumn};
 use arrow::array::RecordBatch;
 
-use super::outlet::Inlet;
+use super::jobs::Departure;
+use super::outlet::{self, Completed, Inlet, Next};
 use super::withdrawal::{DroppedRequest, Withdrawal};
 
 /// One item of a result stream.
@@ -25,6 +27,9 @@ pub enum ResultItem {
     /// The explicit error that ends an incomplete result, without a receipt (REC-11.5,
     /// REC-11.6, RCP-1.2).
     Error(ErrorDocument),
+    /// The request became this job, or its key is that of this one: the last item, and the only
+    /// one of its answer (REC-8.4, REC-10.3a).
+    Moved(Box<Job>),
 }
 
 impl fmt::Debug for ResultItem {
@@ -38,6 +43,7 @@ impl fmt::Debug for ResultItem {
             ),
             Self::Receipt(receipt) => formatter.debug_tuple("Receipt").field(receipt).finish(),
             Self::Error(error) => formatter.debug_tuple("Error").field(error).finish(),
+            Self::Moved(job) => formatter.debug_tuple("Moved").field(job).finish(),
         }
     }
 }
@@ -52,6 +58,7 @@ pub struct ResultStream {
     items: Inlet,
     withdrawal: Withdrawal,
     dropped: DroppedRequest,
+    departure: Departure,
 }
 
 /// The columns of a result, which the retry of SES-7.5 replaces by those of its own plan before
@@ -86,6 +93,7 @@ impl ResultStream {
         items: Inlet,
         withdrawal: Withdrawal,
         dropped: DroppedRequest,
+        departure: Departure,
     ) -> Self {
         Self {
             request_id,
@@ -93,7 +101,22 @@ impl ResultStream {
             items,
             withdrawal,
             dropped,
+            departure,
         }
+    }
+
+    /// The stream of the request `request_id`, whose answer is `job`.
+    pub(super) async fn of_job(request_id: RequestId, job: Box<Job>) -> Self {
+        let (delivery, items) = outlet::outlet();
+        delivery.moved(job).await;
+        Self::new(
+            request_id,
+            ResultColumns::new(Vec::new()),
+            items,
+            Withdrawal::default(),
+            DroppedRequest::default(),
+            Departure::default(),
+        )
     }
 
     /// The identifier of the request (REC-3.2).
@@ -128,6 +151,28 @@ impl ResultStream {
     /// Tells that the client took every batch received so far.
     pub fn all_taken(&self) {
         self.items.all_taken();
+    }
+
+    /// Tells that the door is about to send the first byte of the result, and answers whether it
+    /// may: a request that becomes a job sends none, and its next item says so (API-3.5, JOB-4.3a).
+    #[must_use]
+    pub fn leave(&self) -> bool {
+        self.departure.leave()
+    }
+
+    /// As [`ResultStream::next_ahead`], or that every batch was received (JOB-1.4a).
+    pub(super) async fn next_or_all_given(&mut self) -> Next {
+        self.items.next_or_all_given().await
+    }
+
+    /// What the result is, once its receipt was received.
+    pub(super) fn completed(&self) -> Option<Completed> {
+        self.items.completed()
+    }
+
+    /// What ends the request before its result does.
+    pub(super) fn stopper(&self) -> Withdrawal {
+        self.withdrawal.clone()
     }
 
     /// Waits until the result ended with an error, whatever still waits to be received, and gives

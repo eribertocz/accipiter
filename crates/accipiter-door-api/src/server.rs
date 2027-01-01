@@ -72,7 +72,8 @@ pub async fn start(switch: DoorSwitch, path: Arc<QueryPath>) -> Result<Option<Ap
         allowed_origins,
         transport,
         metadata,
-    } = settings;
+        held_bytes,
+    } = *settings;
     let (identity, forwarded_for) = match transport {
         Transport::Direct(identity) => (Some(identity), None),
         Transport::Upstream {
@@ -87,6 +88,7 @@ pub async fn start(switch: DoorSwitch, path: Arc<QueryPath>) -> Result<Option<Ap
         allowed_origins,
         forwarded_for,
         metadata,
+        held_bytes,
         running: Version::running(),
     });
     Ok(Some(ApiDoor { socket, shared }))

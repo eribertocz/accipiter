@@ -110,7 +110,7 @@ fn lim_11_4a_the_status_shows_a_full_lane_and_its_queue_and_names_no_user() {
 
 /// The identifier of the one request whose status `replica` keeps, once it keeps it (API-6).
 fn only_request(replica: &Replica) -> String {
-    let statuses = replica.root.join("durable/requests");
+    let statuses = replica.root.join("work/requests");
     for _ in 0..600 {
         let first = std::fs::read_dir(&statuses).ok();
         if let Some(Ok(request)) = first.and_then(|mut requests| requests.next()) {

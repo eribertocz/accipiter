@@ -188,7 +188,7 @@ fn lim_2_6_a_replica_whose_memory_exceeds_its_budget_does_not_start() {
 // Covers: behavior/limits/lanes-and-fairness.md#20
 // Covers: behavior/limits/lanes-and-fairness.md#23
 #[test]
-fn lim_2_2b_and_2_4b_check_names_the_lanes_that_are_not_available() {
+fn lim_2_2b_and_2_4b_check_names_the_lanes_that_a_table_or_a_caller_may_have() {
     let mut installation = Installation::minimal("lanes-not-available");
     let roles = "roles_claim = \"roles\"\n";
     let warm = format!("{roles}lane = \"warm\"\n");
@@ -201,19 +201,13 @@ fn lim_2_2b_and_2_4b_check_names_the_lanes_that_are_not_available() {
         "{report}"
     );
     installation.change(&warm, roles);
-    let warm = "[limits.lanes.warm]\nworkers = 1\n";
-    installation.configuration.push_str(warm);
+    let emergency = "[limits.lanes.emergency]\nworkers = 1\n";
+    installation.configuration.push_str(emergency);
     installation.configure();
     let report = check(&installation);
     assert!(
-        report.contains("limits.lanes.warm: not yet available"),
-        "{report}"
-    );
-    installation.change("[limits.lanes.warm]", "[limits.lanes.emergency]");
-    let report = check(&installation);
-    assert!(
         report.contains(
-            "limits.lanes.emergency: unknown key, expected one of: agents, external, screen (ADM-2.3)"
+            "limits.lanes.emergency: unknown key, expected one of: agents, background, external, screen, warm (ADM-2.3)"
         ),
         "{report}"
     );

@@ -92,6 +92,8 @@ async fn field_values(call: &DiscoverCall<'_>, body: Option<&Map<String, Value>>
                 identity: call.identity.clone(),
                 format: ResultFormat::Json,
                 values_limit,
+                // A `json` result is whole before it leaves.
+                held_bytes: 0,
             };
             deliver(delivered, stream).await
         }
@@ -131,7 +133,7 @@ async fn capabilities(call: &DiscoverCall<'_>) -> Response {
     let ticket = header_ticket(call.headers);
     let check = || read_ticket(ticket, call.received.request_id());
     let offered = OfferedFunctions {
-        functions: functions(call.identity),
+        functions: functions(call.identity, call.path.offers_jobs()),
         result_formats: vec![ResultFormat::Arrow, ResultFormat::Json],
     };
     let answer = call
@@ -147,10 +149,11 @@ async fn capabilities(call: &DiscoverCall<'_>) -> Response {
 }
 
 /// The `operationId` of every route of the table that this version serves and the scopes of
-/// `identity` allow, those that need no scope or no token included (DIS-7.1a).
-fn functions(identity: &Identity) -> Vec<&'static str> {
+/// `identity` allow, those that need no scope or no token included (DIS-7.1a), and those of the jobs
+/// only with `jobs` (JOB-1.6).
+fn functions(identity: &Identity, jobs: bool) -> Vec<&'static str> {
     let callable = |route: &&Route| match ServedFunction::of(**route) {
-        Some(function) => function.permits(**route, identity),
+        Some(function) => (jobs || !function.is_job()) && function.permits(**route, identity),
         None => OpenFunction::of(**route).is_some(),
     };
     ROUTES

@@ -8,7 +8,7 @@
 //! that ends with the signed receipt or with an explicit error (REC-11). Every rejection is
 //! recorded with its exact code (REC-11.1). Stage 6, the cache, is absent before 0.7.0.
 //!
-//! The status of each request is kept in the durable store as it runs, and any replica answers
+//! The status of each request is kept in the work place as it runs, and any replica answers
 //! for it ([`QueryPath::request_status`]) and cancels it ([`QueryPath::cancel_request`]); the
 //! replica that runs the request reads its cancellation mark (API-6).
 //!
@@ -50,8 +50,10 @@ mod discover_record;
 mod explain;
 mod failures;
 mod freshness;
+mod idempotency;
 mod identification;
 mod in_progress;
+mod jobs;
 mod kept;
 mod outlet;
 mod pinning;
@@ -78,6 +80,7 @@ mod values;
 mod withdrawal;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use accipiter_contracts::RequestId;
 use accipiter_contracts::common::Door;
@@ -104,12 +107,13 @@ pub use discover::{DiscoverChecked, DiscoverFunction, DiscoverReceived};
 pub use discover_pin::DiscoverPin;
 pub use freshness::Freshness;
 pub use in_progress::{ClientLimits, RequestKind, RequestPlace};
+pub use jobs::{JobCancellation, JobSettings, JobTimes};
 pub use readiness::{READINESS_INTERVAL, ReadinessWatch};
 pub use receipt_comparison::Comparison;
 pub use receipt_verification::ReceiptVerdict;
 pub use replica_status::ReplicaStatus;
 pub use sessions::SessionReceived;
-pub use status::{CancelAnswer, STATUS_RETENTION};
+pub use status::{CancelAnswer, DEFAULT_STATUS_RETENTION};
 pub use stream::{ResultItem, ResultStream};
 pub use withdrawal::DroppedRequest;
 
@@ -218,6 +222,8 @@ pub struct Received {
     answer_slot: Option<in_progress::AnswerSlot>,
     /// Why it is dropped, if it is before its end.
     dropped: DroppedRequest,
+    /// Whether its door can answer it with a job (REC-8.4).
+    takes_jobs: bool,
 }
 
 impl Received {
@@ -269,6 +275,9 @@ pub struct QueryPath {
     places: in_progress::Places,
     readiness: readiness::Readiness,
     deliveries: deliveries::Deliveries,
+    jobs: Option<Arc<jobs::Jobs>>,
+    idempotency: Option<Arc<idempotency::Idempotency>>,
+    status_retention: Duration,
 }
 
 impl QueryPath {
@@ -285,6 +294,9 @@ impl QueryPath {
             places: in_progress::Places::new(ClientLimits::default()),
             readiness: readiness::Readiness::default(),
             deliveries: deliveries::Deliveries::default(),
+            jobs: None,
+            idempotency: None,
+            status_retention: DEFAULT_STATUS_RETENTION,
         }
     }
 
@@ -350,6 +362,7 @@ impl QueryPath {
             origin: std::sync::OnceLock::new(),
             answer_slot: None,
             dropped: DroppedRequest::default(),
+            takes_jobs: false,
         }
     }
 

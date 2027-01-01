@@ -71,7 +71,7 @@ pub(super) async fn readmit(
         components,
         received,
         &previous.identity,
-        &previous.question,
+        &previous.question.again(),
         &mut context,
         Attempt::Retry,
     )

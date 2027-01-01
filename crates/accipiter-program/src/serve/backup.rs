@@ -20,7 +20,6 @@ use accipiter_semantic::model_form;
 use accipiter_session::session_form;
 use accipiter_storage::places::{PlaceKind, open_place_copy};
 use accipiter_storage::receipts::kept_receipt_form;
-use accipiter_storage::requests::request_form;
 use accipiter_storage::secrets::SecretReader;
 
 use super::issuers::issuers_form;
@@ -98,7 +97,6 @@ async fn check_forms(
 fn durable_object_form(key: &ObjectKey, bytes: &[u8]) -> ObjectForm {
     durable_form(key, bytes)
         .or_else(|| kept_receipt_form(key, bytes))
-        .or_else(|| request_form(key, bytes))
         .or_else(|| receipt_key_form(key, bytes))
         .or_else(|| session_form(key, bytes))
         .or_else(|| model_form(key, bytes))

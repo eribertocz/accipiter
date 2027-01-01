@@ -5,12 +5,10 @@ use accipiter_contracts::failure::{AccipiterError, unexpected_failure};
 use accipiter_contracts::stage_one::Rejection;
 use accipiter_core::RequestId;
 
-/// The document of `rejection` of the request `request_id`, with its additional members.
+/// The document of `rejection` of the request `request_id`.
 #[must_use]
 pub fn rejection_document(rejection: &Rejection, request_id: RequestId) -> Box<ErrorDocument> {
-    let mut document = error_document(rejection.error(request_id), request_id);
-    document.additional.extend(rejection.additional());
-    document
+    error_document(rejection.error(request_id), request_id)
 }
 
 /// The document of `error` of the request `request_id`.

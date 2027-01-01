@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use accipiter_audit::{AuditLog, MasterKey, Sealing};
+use accipiter_contracts::RequestId;
 use accipiter_contracts::common::Door;
 use accipiter_core::interfaces::{ActiveModels, AuditReader, AuditTrail, CurrentPublication};
 use accipiter_core::{Clock, DataComponents, QueryPath, Regeneration, RequestPath, SystemClock};
@@ -23,7 +24,6 @@ use accipiter_semantic::DurableModelRegistry;
 use accipiter_session::{AdoptionList, Publications};
 use accipiter_storage::places::{Place, Places};
 use accipiter_storage::receipts::DurableReceipts;
-use accipiter_storage::requests::DurableRequestStatuses;
 use accipiter_storage::secrets::SecretReader;
 use serde_json::Value;
 
@@ -35,6 +35,7 @@ use super::super::data::{
 };
 use super::super::discover::DiscoverSources;
 use super::super::installation::{DiscoverInputs, discovered};
+use super::super::jobs::Kept;
 use super::super::limits::limits;
 use super::super::pool::{executors, time_zones};
 use super::super::publication::{Adopter, AdoptionServices, AdoptionSource, Catalog, open_catalog};
@@ -63,8 +64,8 @@ pub(super) struct Replica {
     /// The adoption of the publications, driven by the test.
     pub(super) adopter: Arc<ReplicaAdopter>,
     /// The request path.
-    pub(super) path: QueryPath,
-    places: &'static Places,
+    pub(super) path: Arc<QueryPath>,
+    pub(super) places: &'static Places,
     audit: Arc<ReplicaAudit>,
 }
 
@@ -164,18 +165,17 @@ impl Adoption {
     /// `data_components` after the first adoption, and what the cache in front of them works with.
     async fn data(
         &self,
-        inputs: DataInputs<'_>,
-        catalog: &'static Catalog,
+        (inputs, catalog): (DataInputs<'_>, &'static Catalog),
         clock: &Arc<dyn Clock>,
-    ) -> (DataComponents, CacheParts) {
+    ) -> (DataComponents, CacheParts, Kept) {
         let durable = inputs.places.durable();
         let (receipts, mut keys) = receipts(&inputs).unwrap();
         let owner_key = owner_digest_key(inputs.secrets, inputs.startup, &mut keys).unwrap();
         let cache_key = shared_key(&inputs.cache, inputs.secrets, &mut keys).unwrap();
+        let kept = Kept::start(&inputs, &owner_key, &mut keys, clock).unwrap();
         let time_zones = time_zones(&inputs, clock).await;
         let executors = executors(&inputs, clock).unwrap();
-        let audit = Arc::clone(&self.audit);
-        let readiness = readiness(Arc::clone(&audit) as _, durable, executors.ready);
+        let readiness = readiness(Arc::clone(&self.audit) as _, durable, executors.ready);
         let sources = SessionSources {
             places: inputs.places,
             secrets: inputs.secrets,
@@ -203,11 +203,11 @@ impl Adoption {
             discover,
             executors: offered(&executors.lanes),
             receipts,
-            audit,
+            audit: Arc::clone(&self.audit) as _,
             audit_reader,
             regeneration,
-            kept_receipts: Arc::new(DurableReceipts::new(durable, owner_key.clone())),
-            statuses: Arc::new(DurableRequestStatuses::new(durable, owner_key)),
+            kept_receipts: Arc::new(DurableReceipts::new(durable, owner_key)),
+            statuses: kept.statuses(),
             sessions: session_service(inputs.sessions, sources).await.unwrap(),
             business_time_zone: startup.business_time_zone.clone(),
             audit_retention_days: startup.audit_retention_days,
@@ -215,7 +215,7 @@ impl Adoption {
             usage,
         };
         let parts = CacheParts::new(&components, inputs.places.work(), cache_key);
-        (components, parts)
+        (components, parts, kept)
     }
 }
 
@@ -251,6 +251,15 @@ impl Replica {
     /// Starts the replica of `configuration`, with the worker binary `worker`: its first
     /// adoption runs before it serves, as at the start of `serve` (SES-6.2).
     pub(super) async fn start(configuration: Configuration, worker: PathBuf) -> Self {
+        Self::start_with(configuration, worker, |_| {}).await
+    }
+
+    /// The same, once `change` changed what it keeps of its requests, such as its jobs.
+    pub(super) async fn start_with(
+        configuration: Configuration,
+        worker: PathBuf,
+        change: impl FnOnce(&mut Kept),
+    ) -> Self {
         let (clock, injected) = clocks();
         let Configuration {
             identity,
@@ -262,6 +271,7 @@ impl Replica {
             mergus,
             discover,
             cache,
+            kept,
             ..
         } = configuration;
         let secrets = SecretReader::open(secrets_directory.unwrap()).unwrap();
@@ -269,7 +279,6 @@ impl Replica {
         let catalog = catalog(&mergus, &secrets);
         let adoption =
             Adoption::first(places, catalog, &mergus, (&startup, &cache), &injected).await;
-        let sessions = session_inputs(sessions, &identity, &mergus, &startup);
         let inputs = DataInputs {
             clock: ReplicaClock::system(),
             startup: &startup,
@@ -281,46 +290,65 @@ impl Replica {
             adoption: None,
             poll_interval: mergus.poll_interval,
             worker,
-            sessions,
+            sessions: session_inputs(sessions, &identity, &mergus, &startup),
             issuers: ComparedIssuers::of(&identity).unwrap(),
             discover: DiscoverInputs::new(discover, vec![Door::Api]),
             cache,
+            kept,
         };
-        let (data, parts) = adoption.data(inputs, catalog, &injected).await;
+        let (data, parts, mut kept) = adoption.data((inputs, catalog), &injected).await;
+        change(&mut kept);
+        let path = (adoption.cache).serve(path_of(identity, &secrets, data), parts);
         Self {
             clock,
             interval: mergus.poll_interval,
             purges: adoption.purges,
             adopter: adoption.adopter,
-            path: (adoption.cache).serve(path_of(identity, &secrets, data), parts),
+            path: Arc::new(kept.serve(path)),
             places,
             audit: adoption.audit,
         }
     }
 
     /// The `asked.action` of every `system` record of the replica's audit chain after its
-    /// start-up record, in chain order (AUD-3.5). Each object is a group
-    /// (AUD-6.5).
+    /// start-up record, in chain order (AUD-3.5).
     pub(super) async fn system_actions(&self) -> Vec<String> {
+        let mut actions = Vec::new();
+        for record in self.records().await {
+            let action = record["asked"]["action"].as_str().unwrap_or_default();
+            if record["kind"] == "system" && action != "startup" {
+                actions.push(action.to_owned());
+            }
+        }
+        actions
+    }
+
+    /// How many executions of the request `request_id` the replica started (REC-1.5).
+    pub(super) async fn starts(&self, request_id: RequestId) -> usize {
+        let records = self.records().await;
+        let request_id = request_id.to_string();
+        let is_start = |record: &&Value| {
+            record["request_id"] == request_id.as_str() && record["phase"] == "start"
+        };
+        records.iter().filter(is_start).count()
+    }
+
+    /// Every record of the replica's audit chain, in chain order. Each object is a group
+    /// (AUD-6.5).
+    async fn records(&self) -> Vec<Value> {
         let durable = self.places.durable();
         let prefix = self.audit.chain_prefix().unwrap();
         let mut entries = ObjectStore::list(durable, Some(&prefix)).await.unwrap();
         entries.sort_by_key(|entry| sequence(entry.key.as_str()));
-        let mut actions = Vec::new();
+        let mut records = Vec::new();
         for entry in entries {
             let stored = ObjectStore::read(durable, &entry.key)
                 .await
                 .unwrap()
                 .unwrap();
-            let records: Vec<Value> = serde_json::from_slice(&stored.bytes).unwrap();
-            for record in records {
-                let action = record["asked"]["action"].as_str().unwrap_or_default();
-                if record["kind"] == "system" && action != "startup" {
-                    actions.push(action.to_owned());
-                }
-            }
+            records.extend(serde_json::from_slice::<Vec<Value>>(&stored.bytes).unwrap());
         }
-        actions
+        records
     }
 }
 

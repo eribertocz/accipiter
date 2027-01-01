@@ -1,5 +1,6 @@
 //! The orderly stop of `serve` (ADM-10.3): the signals that ask for it, and its steps. The doors
-//! refuse new connections and answer the requests in progress for at most [`GRACE`]; the rest
+//! refuse new connections and answer the requests in progress for at most [`GRACE`], while the jobs
+//! that run return to the queue (JOB-2.3a); the rest
 //! is cancelled and records its end; the worker processes end; then the audit log writes the
 //! final record of its chain and the last seal (AUD-6.4), and the usage and the quotas counted
 //! today are written (DIS-4.4a, LIM-4.4a). Each step has its own limit, so that
@@ -134,9 +135,23 @@ impl Serving {
             usage,
             quota,
         } = self;
+        let (stopped, stops) = oneshot::channel::<()>();
+        let jobs = Arc::clone(&path);
+        let returned = tokio::spawn(async move {
+            let _ = stops.await;
+            jobs.stop_jobs().await;
+        });
+        let stop = async {
+            stop.await;
+            drop(stopped);
+        };
         serve_doors(door, mcp, stop).await;
         let closed = async {
-            let _ = timeout(CANCELLED, path.deliveries_ended()).await;
+            let ended = async {
+                let _ = returned.await;
+                path.deliveries_ended().await;
+            };
+            let _ = timeout(CANCELLED, ended).await;
             if !workers.is_empty() {
                 // Every lane at the same time, within the same limit.
                 let stop =

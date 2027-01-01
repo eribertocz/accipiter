@@ -61,7 +61,7 @@ fn rec_1_1_a_request_runs_the_real_chain_to_a_signed_receipt() {
     assert_eq!(
         status.state.name(),
         "succeeded",
-        "API-6.1 over the durable place"
+        "API-6.1 over the work place"
     );
 }
 
@@ -115,7 +115,7 @@ fn ops_2_4_no_object_of_any_place_holds_a_result_value_or_the_sealed_request() {
 }
 
 #[test]
-fn ops_2_5_nothing_is_written_to_the_work_place() {
+fn ops_2_5_and_api_6_4_the_work_place_holds_only_the_status_of_the_request() {
     let (Some(model), Some(program)) = (conformance_model(), worker_program()) else {
         return;
     };
@@ -126,7 +126,15 @@ fn ops_2_5_nothing_is_written_to_the_work_place() {
         matches!(items.last(), Some(ResultItem::Receipt(_))),
         "{items:?}"
     );
-    assert_eq!(stored_files(&root.join("work")), Vec::new());
+    let (work, durable) = (root.join("work"), root.join("durable"));
+    let written = stored_files(&work);
+    assert_eq!(written.len(), 1, "{written:?}");
+    assert!(written[0].0.starts_with(work.join("requests")));
+    let kept = stored_files(&durable);
+    assert!(
+        kept.iter()
+            .all(|(file, _)| !file.starts_with(durable.join("requests")))
+    );
 }
 
 #[test]

@@ -1,40 +1,42 @@
-//! The statuses of the requests and their cancellation marks, kept in the durable place so that
-//! any replica answers for any request and cancels it (API-6.1, API-6.2, OPS-2).
+//! The statuses of the requests and their cancellation marks, kept in the work place so that any
+//! replica answers for any request and cancels it (API-6.1, API-6.2, API-6.4):
 //!
-//! The durable place is only appended to (OPS-2.2), so each write is a new object, created
-//! "only if absent" (OPS-2.3):
-//!
-//! - `requests/<request_id>/status/<n>`: the `n`-th status of the request, `n` in 20 decimal
-//!   digits from 0, so that the last in key order is the current one. Each holds the digest of
-//!   the owner, never the identity in clear (OPS-2.14 to OPS-2.14c). Only the replica that runs the request writes them.
+//! - `requests/<request_id>/status`: the current status of the request, with the digest of its
+//!   owner, never the identity in clear (OPS-2.14 to OPS-2.14c). Only the replica that runs the
+//!   request writes it.
 //! - `requests/<request_id>/cancel`: its cancellation mark; the first mark is kept.
 //!
-//! Nothing here deletes: the core stops answering for a status once its retention passed
-//! (API-6.4).
+//! A pass removes both once the status is past its time (OPS-2.5).
 
 mod format;
 
+use std::time::Duration;
+
 use accipiter_contracts::RequestId;
 use accipiter_ports::{
-    CancelledBy, ConditionalWrite, FoundStatus, ObjectEntry, ObjectForm, ObjectKey, ObjectStore,
-    Ownership, PortFuture, RequestOwner, RequestStatus, RequestStatuses, StoreError,
+    CancelledBy, ConditionalWrite, DatedEntry, DatedWorkStore, FoundStatus, ObjectKey, ObjectStore,
+    Ownership, PortFuture, RequestOwner, RequestStatus, RequestStatuses, StoreError, UtcTimestamp,
 };
 
-use crate::owner_digest::{OwnerDigestKey, is_owner_digest};
+use crate::owner_digest::OwnerDigestKey;
 
 /// The prefix of the keys of every request.
 const PREFIX: &str = "requests";
 
-/// The statuses kept in a durable place.
+/// How much longer than a status that ended one that its replica left in progress is kept: no
+/// request lasts so long without writing its status.
+const LEFT_IN_PROGRESS: Duration = Duration::from_hours(24);
+
+/// The statuses kept in a work place.
 #[derive(Debug)]
-pub struct DurableRequestStatuses<S> {
+pub struct WorkRequestStatuses<S> {
     store: S,
     owner_key: OwnerDigestKey,
 }
 
-impl<S: ObjectStore> DurableRequestStatuses<S> {
-    /// The statuses kept in `store`, the durable place (OPS-2), whose owners are written and
-    /// read with the owner digest key `owner_key` (OPS-2.14b, OPS-2.14c).
+impl<S: ObjectStore> WorkRequestStatuses<S> {
+    /// The statuses kept in `store`, the work place (OPS-2), whose owners are written and read
+    /// with the owner digest key `owner_key` (OPS-2.14b, OPS-2.14c).
     pub const fn new(store: S, owner_key: OwnerDigestKey) -> Self {
         Self { store, owner_key }
     }
@@ -44,12 +46,14 @@ impl<S: ObjectStore> DurableRequestStatuses<S> {
         owner: &RequestOwner,
         status: &RequestStatus,
     ) -> Result<(), StoreError> {
-        let written = self.statuses(status.request_id).await?;
-        let next = u64::try_from(written.len()).map_err(|_| StoreError::Unavailable)?;
-        let key = key(status.request_id, &format!("status/{next:020}"))?;
+        let key = key(status.request_id, "status")?;
         let digest = self.owner_key.digest(&owner.issuer_id, &owner.subject);
         let bytes = format::status_bytes(&digest, status)?;
-        match self.store.create(&key, bytes).await? {
+        let written = match self.store.read(&key).await? {
+            Some(object) => self.store.update(&key, bytes, &object.version).await?,
+            None => self.store.create(&key, bytes).await?,
+        };
+        match written {
             ConditionalWrite::Written(_) => Ok(()),
             ConditionalWrite::Rejected => Err(StoreError::Unavailable),
         }
@@ -60,11 +64,8 @@ impl<S: ObjectStore> DurableRequestStatuses<S> {
         request_id: RequestId,
         reader: &RequestOwner,
     ) -> Result<Option<FoundStatus>, StoreError> {
-        let Some(last) = self.statuses(request_id).await?.pop() else {
+        let Some(object) = self.store.read(&key(request_id, "status")?).await? else {
             return Ok(None);
-        };
-        let Some(object) = self.store.read(&last.key).await? else {
-            return Err(StoreError::Unavailable);
         };
         let (digest, status) = format::parse_status(&object.bytes, request_id)?;
         let ownership = if self
@@ -76,11 +77,6 @@ impl<S: ObjectStore> DurableRequestStatuses<S> {
             Ownership::Other
         };
         Ok(Some(FoundStatus { status, ownership }))
-    }
-
-    /// The status objects of `request_id`, in the order they were written.
-    async fn statuses(&self, request_id: RequestId) -> Result<Vec<ObjectEntry>, StoreError> {
-        self.store.list(Some(&key(request_id, "status")?)).await
     }
 
     async fn write_mark(&self, request_id: RequestId, by: CancelledBy) -> Result<(), StoreError> {
@@ -99,7 +95,63 @@ impl<S: ObjectStore> DurableRequestStatuses<S> {
     }
 }
 
-impl<S: ObjectStore> RequestStatuses for DurableRequestStatuses<S> {
+impl<S: DatedWorkStore> WorkRequestStatuses<S> {
+    /// Removes the status and the mark of each request that ended `retention` or more before
+    /// `now`, and what a replica that stopped left behind (API-6.4, OPS-2.5).
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when the place does not answer; what it removed stays removed.
+    pub async fn remove_expired(
+        &self,
+        now: UtcTimestamp,
+        retention: Duration,
+    ) -> Result<(), StoreError> {
+        let prefix = ObjectKey::new(PREFIX).ok_or(StoreError::Unavailable)?;
+        for entry in self.store.list_dated(&prefix).await? {
+            if older(entry.written_at, now, retention)
+                && self.is_past(&entry, now, retention).await?
+            {
+                self.store.delete(&entry.key).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether `entry`, written `retention` ago or more, is past its time.
+    async fn is_past(
+        &self,
+        entry: &DatedEntry,
+        now: UtcTimestamp,
+        retention: Duration,
+    ) -> Result<bool, StoreError> {
+        if older(entry.written_at, now, retention + LEFT_IN_PROGRESS) {
+            return Ok(true);
+        }
+        let mut segments = entry.key.as_str().split('/').skip(1);
+        let request = segments.next().and_then(|id| RequestId::parse(id).ok());
+        let Some(request_id) = request else {
+            return Ok(true);
+        };
+        let Some(status) = self.store.read(&key(request_id, "status")?).await? else {
+            return Ok(true);
+        };
+        // A status of another form tells nothing, as if it were not there.
+        let Ok((_, status)) = format::parse_status(&status.bytes, request_id) else {
+            return Ok(true);
+        };
+        let ended = status.state.ended_at();
+        Ok(ended.is_some_and(|ended| older(ended, now, retention)))
+    }
+}
+
+/// Whether `at` lies `time` or more before `now`.
+pub(crate) fn older(at: UtcTimestamp, now: UtcTimestamp, time: Duration) -> bool {
+    let time = i128::try_from(time.as_nanos()).unwrap_or(i128::MAX);
+    now.unix_nanoseconds().saturating_sub(at.unix_nanoseconds()) >= time
+}
+
+impl<S: ObjectStore> RequestStatuses for WorkRequestStatuses<S> {
     fn write<'a>(
         &'a self,
         owner: &'a RequestOwner,
@@ -130,35 +182,6 @@ impl<S: ObjectStore> RequestStatuses for DurableRequestStatuses<S> {
     ) -> PortFuture<'_, Result<Option<CancelledBy>, StoreError>> {
         Box::pin(self.read_mark(request_id))
     }
-}
-
-/// The form of the object of the durable place at `key` with the content `bytes`: whether it is a
-/// status or a cancellation mark of a request (ADM-10.9).
-#[must_use]
-pub fn request_form(key: &ObjectKey, bytes: &[u8]) -> ObjectForm {
-    let Some((PREFIX, name)) = key.as_str().split_once('/') else {
-        return ObjectForm::Undefined;
-    };
-    let named = name
-        .split_once('/')
-        .and_then(|(request_id, object)| Some((RequestId::parse(request_id).ok()?, object)));
-    let valid = match named {
-        Some((_, "cancel")) => format::parse_mark(bytes).is_ok(),
-        Some((request_id, object)) => {
-            is_status_name(object)
-                && format::parse_status(bytes, request_id)
-                    .is_ok_and(|(owner, _)| is_owner_digest(&owner))
-        }
-        None => false,
-    };
-    ObjectForm::of(valid)
-}
-
-/// Whether `object` is `status/<n>`, with `n` in 20 decimal digits.
-fn is_status_name(object: &str) -> bool {
-    object.strip_prefix("status/").is_some_and(|number| {
-        number.len() == 20 && number.bytes().all(|byte| byte.is_ascii_digit())
-    })
 }
 
 /// The key of the object `name` of the request `request_id`.

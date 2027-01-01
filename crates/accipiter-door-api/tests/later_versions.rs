@@ -2,8 +2,8 @@
 //! (API-2.11, RDM-4.1, RDM-4.3, RDM-4.4). The functions the door serves (query, request status,
 //! receipt, description, the session routes and the session summary, the administration of the
 //! model registry and of the result cache, the reads of the audit log, the verification of a
-//! receipt, its detailed levels and the comparison, the discover functions, and the status of the
-//! replica) answer whatever
+//! receipt, its detailed levels and the comparison, the discover functions, the status of the
+//! replica, and the jobs) answer whatever
 //! the version of the workspace says.
 
 #![cfg(test)]
@@ -18,7 +18,7 @@ use axum::http::StatusCode;
 use common::*;
 
 /// The operations the door serves.
-const SERVED: [&str; 37] = [
+const SERVED: [&str; 42] = [
     "searchValues",
     "query",
     "openSession",
@@ -56,6 +56,11 @@ const SERVED: [&str; 37] = [
     "freshness",
     "capabilities",
     "explain",
+    "createJob",
+    "listJobs",
+    "getJob",
+    "cancelJob",
+    "getJobResult",
 ];
 
 #[test]
@@ -77,7 +82,7 @@ fn api_2_11_scopes_are_checked_first_then_501_names_the_operation() {
 
 #[test]
 fn api_2_11_every_later_route_answers_501_with_every_scope() {
-    let door = Harness::start(Mode::Direct);
+    let (door, _, _) = Harness::start_with_jobs(JOBS, accipiter_door_api::DEFAULT_HELD_BYTES);
     let all = bearer(ALL_TOKEN);
     let running = Version::running();
     let later = ROUTES

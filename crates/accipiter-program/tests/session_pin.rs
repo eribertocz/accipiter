@@ -60,7 +60,7 @@ use accipiter_session::{
 use accipiter_storage::OwnerDigestKey;
 use accipiter_storage::places::{Place, Places, WorkPlace};
 use accipiter_storage::receipts::DurableReceipts;
-use accipiter_storage::requests::DurableRequestStatuses;
+use accipiter_storage::requests::WorkRequestStatuses;
 use lake::{Lake, Snapshots};
 use patient_audit::patient_audit;
 use publishing::{Inputs, MemoryCatalog, publish};
@@ -351,7 +351,7 @@ fn query_path(
             audit: Arc::new(audit),
             audit_reader: session_pin_support::audit_reader(places),
             kept_receipts: Arc::new(DurableReceipts::new(places.durable(), owner.clone())),
-            statuses: Arc::new(DurableRequestStatuses::new(places.durable(), owner)),
+            statuses: Arc::new(WorkRequestStatuses::new(places.work(), owner)),
             sessions,
             business_time_zone: "UTC".to_owned(),
             audit_retention_days: NonZeroU32::new(1825).unwrap(),

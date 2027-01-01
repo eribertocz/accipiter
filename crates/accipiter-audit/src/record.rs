@@ -209,8 +209,9 @@ fn pinned_value(pinned: &Pinned) -> Value {
     })
 }
 
-/// `asked` of a start record: the question and, for a query that a discover function runs, the
-/// `operationId` `action` of that function (DIS-1.7a).
+/// `asked` of a start record: the question; for a query that a discover function runs, the
+/// `operationId` `action` of that function (DIS-1.7a); and for the collection of a stored result,
+/// the identifier of its job (JOB-3.3).
 fn asked_value(asked: &Asked, action: Option<&'static str>) -> Value {
     let form = match asked.form {
         Form::Query => "query",
@@ -224,6 +225,9 @@ fn asked_value(asked: &Asked, action: Option<&'static str>) -> Value {
     });
     if let (Some(action), Value::Object(members)) = (action, &mut value) {
         members.insert("action".to_owned(), json!(action));
+    }
+    if let (Some(job), Value::Object(members)) = (&asked.target, &mut value) {
+        members.insert("target".to_owned(), json!(job));
     }
     value
 }

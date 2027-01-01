@@ -39,18 +39,9 @@ const ISSUER_ENUMERATIONS: [(&str, &[&str]); 3] = [
 /// (ADM-2.12), and no report proposes it.
 const LATER_VALUE: &str = "mtls";
 
-/// The tables that this version does not read, by their dotted path: the jobs and the `ClickHouse`
-/// executor of later versions (ADM-2.12).
-const LATER_TABLES: [&[&str]; 2] = [&["jobs"], &["executors", "clickhouse"]];
-
-/// The keys of the API door that this version does not read: those of the batches, and two whose
-/// values are fixed until a later one (ADM-2.12).
-pub const LATER_API_KEYS: [&str; 4] = [
-    "batch_max_requests",
-    "batch_result_ttl_seconds",
-    "buffer_before_first_byte",
-    "request_status_ttl_seconds",
-];
+/// The tables that this version does not read, by their dotted path: the `ClickHouse` executor of
+/// a later version (ADM-2.12).
+const LATER_TABLES: [&[&str]; 1] = [&["executors", "clickhouse"]];
 
 /// The dotted key of the API door.
 pub const API: &str = "doors.api";
@@ -125,7 +116,7 @@ pub fn form_findings(table: &Table) -> Vec<Found> {
         &ENVIRONMENTS,
         &mut found,
     );
-    later_keys(table, &mut found);
+    later_tables(table, &mut found);
     identity(table, &mut found);
     door(table, &mut found);
     mcp_door::form_findings(table, &mut found);
@@ -135,12 +126,13 @@ pub fn form_findings(table: &Table) -> Vec<Found> {
     secret_files::directory_findings(table, &mut found);
     super::revocations::form_findings(table, &mut found);
     super::cache::form_findings(table, &mut found);
+    super::jobs::form_findings(table, &mut found);
     found
 }
 
-/// Reports each table of [`LATER_TABLES`] and each key of [`LATER_API_KEYS`] that is present,
-/// whatever it holds, as `not yet available` (ADM-2.12).
-fn later_keys(table: &Table, found: &mut Vec<Found>) {
+/// Reports each table of [`LATER_TABLES`] that is present, whatever it holds, as `not yet
+/// available` (ADM-2.12).
+fn later_tables(table: &Table, found: &mut Vec<Found>) {
     for path in LATER_TABLES {
         let mut keys = path.iter();
         let first = keys.next().and_then(|key| table.get(*key));
@@ -148,10 +140,21 @@ fn later_keys(table: &Table, found: &mut Vec<Found>) {
             found.push((path.join("."), Problem::NotYetAvailable));
         }
     }
-    for key in LATER_API_KEYS {
-        if api_door(table).is_some_and(|api| api.contains_key(key)) {
-            found.push((format!("{API}.{key}"), Problem::NotYetAvailable));
-        }
+}
+
+/// [`enumerated`] for each string of the list at `key` of `table`, whose dotted path is `path`.
+pub fn enumerated_list(
+    table: &Table,
+    key: &str,
+    path: &str,
+    allowed: &[&'static str],
+    found: &mut Vec<Found>,
+) {
+    let given = table.get(key).and_then(Value::as_array);
+    let mut given = given.into_iter().flatten().filter_map(Value::as_str);
+    if given.any(|text| !allowed.contains(&text)) {
+        let problem = Problem::ValueNotIn(allowed.to_vec());
+        found.push((format!("{path}.{key}"), problem));
     }
 }
 
@@ -287,8 +290,6 @@ mod tests {
         let identity = "[identity]\nresource = \"r\"\n";
         let later = |key: &str| (key.to_owned(), Problem::NotYetAvailable);
         for (tables, key) in [
-            ("[jobs]\n", "jobs"),
-            ("[jobs.pages]\nmax_page_rows = 5\n", "jobs"),
             ("[executors.clickhouse]\n", "executors.clickhouse"),
             (
                 "[executors.clickhouse.sources.events]\nuser = \"u\"\n",

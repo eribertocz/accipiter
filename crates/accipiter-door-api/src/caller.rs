@@ -16,11 +16,13 @@ use accipiter_http::responses::problem_of;
 use axum::response::Response;
 use serde_json::Map;
 
+use crate::later::needs_jobs;
 use crate::protected::Door;
 use crate::route::Route;
 use crate::served::ServedFunction;
 
-/// How a request is authenticated: a query through the data request path, which records every
+/// How a request is authenticated: a query, the creation of a job or the collection of its result
+/// through the data request path, which records every
 /// rejection in the audit log (REC-11.1, AUD-2.2); a session function and an administration
 /// function through the core as well, which records it as `request` (AUD-2.5) or `admin`
 /// (AUD-2.2); a discover function through the core too, recorded as `request` (DIS-1.7a); any other
@@ -46,13 +48,11 @@ impl<'a> Caller<'a> {
     ) -> Self {
         let served = route.and_then(ServedFunction::of);
         match (served, route) {
-            (Some(ServedFunction::Query), _) => {
-                let received = door
-                    .query
-                    .received(request_id, DoorName::Api, Purpose::Query)
-                    .answered_in(place);
-                Self::Query(door.query, received)
-            }
+            (
+                Some(ServedFunction::Query | ServedFunction::CreateJob | ServedFunction::JobResult),
+                _,
+            ) => Self::query(door, request_id, place),
+            (None, Some(route)) if needs_jobs(route) => Self::query(door, request_id, place),
             (Some(function), Some(route)) if function.is_session() => Self::Session(
                 door.query,
                 door.query
@@ -72,6 +72,17 @@ impl<'a> Caller<'a> {
             }
             _ => Self::Other(door.path),
         }
+    }
+
+    /// The caller of a request that the data request path receives. The door can answer the job
+    /// that a query becomes (JOB-4.3a).
+    fn query(door: &Door<'a>, request_id: RequestId, place: &RequestPlace) -> Self {
+        let received = door
+            .query
+            .received(request_id, DoorName::Api, Purpose::Query)
+            .answered_in(place)
+            .taking_jobs();
+        Self::Query(door.query, received)
     }
 
     /// The identity of the caller, or why it is not authenticated.

@@ -1,6 +1,7 @@
 //! The configuration: its schema, the validation of its files and the report of
 //! `accipiter check` (ADM-2).
 
+mod api_answers;
 mod audit_forward;
 mod cache;
 mod clients;
@@ -9,6 +10,7 @@ mod discover;
 mod door;
 mod executor;
 mod form;
+mod jobs;
 mod key_path;
 mod limits;
 mod listen;
@@ -32,6 +34,7 @@ mod validation;
 pub use audit_forward::AuditForwardSettings;
 pub use cache::CacheConfiguration;
 pub use door::{DeclaredDoor, DoorDeclaration, TlsDeclaration};
+pub use jobs::JobsConfiguration;
 #[cfg(test)]
 pub use limits::GENERAL_LIMITS;
 pub use mergus::CatalogDeclaration;
@@ -44,7 +47,7 @@ pub use secret_files::{problems as secret_file_problems, secret_reference};
 #[cfg(test)]
 pub use sessions::SESSION_KEYS;
 pub use sessions::SessionConfiguration;
-pub use settings::Configuration;
+pub use settings::{Configuration, KeptConfiguration};
 pub use startup::StartupSettings;
 #[cfg(test)]
 pub use startup::{BUSINESS_TIME_ZONE, STARTUP_KEYS};

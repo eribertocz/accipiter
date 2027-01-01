@@ -2,6 +2,7 @@
 //! (OPS-4.1), the check that a directory is private (TEC-1.7, EXD-3.5) and the read-only Mergus
 //! catalog (SES-6.6), the receipts kept in the durable place (API-4.2), and the statuses of the
 //! requests with their cancellation marks (API-6), each with the digest of its owner (OPS-2.14),
+//! the jobs and their sealed results (JOB-1.4a) and the idempotency keys (REC-10.3b),
 //! the durable place as a dependency of `/readyz` (API-9.2), and the encrypted spools of the
 //! streamed deliveries on the local disk (LIM-7.2a).
 //!
@@ -24,6 +25,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod idempotency;
+pub mod jobs;
 pub mod mergus;
 mod owner_digest;
 pub mod places;
@@ -34,6 +37,8 @@ pub mod requests;
 pub mod s3;
 pub mod secrets;
 pub mod spool;
+#[cfg(test)]
+mod test_store;
 
 pub use owner_digest::OwnerDigestKey;
 pub use private_directory::PlatformDirectoryCheck;

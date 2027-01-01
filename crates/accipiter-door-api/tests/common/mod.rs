@@ -13,6 +13,7 @@ pub mod counts;
 mod data;
 mod discover;
 mod history;
+mod job_stores;
 mod kept;
 mod limits;
 pub mod memory;
@@ -29,7 +30,7 @@ use std::time::Duration;
 
 use accipiter_core::{
     AccessToken, Components, DevelopmentTokenIssuer, EventSink, Identity, IdentityRecord,
-    IdentityRejection, IssuerId, Lane, ProofContext, QueryPath, RequestPath, Scope,
+    IdentityRejection, IssuerId, JobSettings, Lane, ProofContext, QueryPath, RequestPath, Scope,
     SeededRandomness, Subject, TestClock, TokenScheme, TokenValidator, UserType, UtcTimestamp,
     ValidatedIdentity,
 };
@@ -61,6 +62,11 @@ pub use data::{Behavior, Data, TEST_KID, TEST_RECEIPT_ID, batch, test_audit_link
     reason = "each test file uses only part of the shared helpers"
 )]
 pub use discover::{DESCRIBED_FIELD, EXPLANATION, TestDiscover, VALUES_MAX};
+#[allow(
+    unused_imports,
+    reason = "each test file uses only part of the shared helpers"
+)]
+pub use job_stores::{JOBS, MemoryJobs, MemoryKeys};
 #[allow(
     unused_imports,
     reason = "each test file uses only part of the shared helpers"
@@ -288,6 +294,7 @@ pub fn settings_for(
             resource_name,
         )
         .unwrap(),
+        held_bytes: accipiter_door_api::DEFAULT_HELD_BYTES,
     }
 }
 
@@ -333,31 +340,59 @@ impl Harness {
 
     /// Starts a door in `mode` for `resource` named `resource_name`.
     pub fn start_for(mode: Mode, resource: &str, resource_name: Option<&str>) -> Self {
-        Self::launch(mode, resource, resource_name, None)
+        let settings = settings_for(
+            mode,
+            "127.0.0.1:0".parse().unwrap(),
+            resource,
+            resource_name,
+        );
+        Self::launch(settings, None, |path| path)
     }
 
     /// Starts an unencrypted door in development mode, with the test issuer `development`.
     pub fn start_development(development: Arc<dyn DevelopmentTokenIssuer>) -> Self {
-        Self::launch(Mode::Upstream(None), RESOURCE, None, Some(development))
+        let listen = "127.0.0.1:0".parse().unwrap();
+        let settings = settings_for(Mode::Upstream(None), listen, RESOURCE, None);
+        Self::launch(settings, Some(development), |path| path)
+    }
+
+    /// Starts a door that offers jobs and idempotency keys, in the stores it gives; its jobs have
+    /// `settings`, and it holds `held_bytes` of an `arrow` result (JOB-1.6, API-3.5).
+    pub fn start_with_jobs(
+        settings: JobSettings,
+        held_bytes: usize,
+    ) -> (Self, Arc<MemoryJobs>, Arc<MemoryKeys>) {
+        let (jobs, keys) = (
+            Arc::new(MemoryJobs::default()),
+            Arc::new(MemoryKeys::default()),
+        );
+        let (store, kept) = (Arc::clone(&jobs), Arc::clone(&keys));
+        let door = ApiDoorSettings {
+            held_bytes,
+            ..self::settings(Mode::Direct, "127.0.0.1:0".parse().unwrap())
+        };
+        let door = Self::launch(door, None, |path| {
+            path.with_jobs(store, settings).with_idempotency(kept)
+        });
+        (door, jobs, keys)
     }
 
     fn launch(
-        mode: Mode,
-        resource: &str,
-        resource_name: Option<&str>,
+        settings: ApiDoorSettings,
         development: Option<Arc<dyn DevelopmentTokenIssuer>>,
+        prepare: impl FnOnce(QueryPath) -> QueryPath,
     ) -> Self {
-        let tls = matches!(mode, Mode::Direct) && !ONE_COMPUTER;
+        let tls = matches!(settings.transport, Transport::Direct(_));
         let (path, clock, events) = request_path_with(development);
         let (components, data) = Data::new(clock.clone());
         let cache = data.cache.clone();
         let path = QueryPath::new(path, components).with_cache_administration(cache);
-        let path = Arc::new(path);
-        let listen = "127.0.0.1:0".parse().unwrap();
-        let switch = DoorSwitch::On(settings_for(mode, listen, resource, resource_name));
+        let path = Arc::new(prepare(path));
+        let switch = DoorSwitch::On(Box::new(settings));
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             runtime().block_on(async move {
+                path.start_jobs();
                 let door = start(switch, path).await.unwrap().unwrap();
                 sender.send(door.local_address().unwrap()).unwrap();
                 door.serve().await;

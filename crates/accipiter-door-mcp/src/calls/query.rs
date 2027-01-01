@@ -78,7 +78,8 @@ impl Call {
                 Some(ResultItem::Batch(batch)) => rows.add(&batch).map_err(|_| self.internal())?,
                 Some(ResultItem::Receipt(receipt)) => return Ok((rows, receipt)),
                 Some(ResultItem::Error(document)) => return Err(Box::new(document)),
-                None => return Err(self.internal()),
+                // No tool takes a job: the door never says that it can answer one.
+                None | Some(ResultItem::Moved(_)) => return Err(self.internal()),
             }
         }
     }

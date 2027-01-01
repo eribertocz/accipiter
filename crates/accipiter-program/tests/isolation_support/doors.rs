@@ -44,6 +44,7 @@ pub fn serve(path: QueryPath, web_page: Option<u16>) -> (SocketAddr, SocketAddr)
         allowed_origins: AllowedOrigins::new(Vec::new()).unwrap(),
         transport: unencrypted(),
         metadata: ResourceMetadata::new(identity::RESOURCE, &[], None).unwrap(),
+        held_bytes: accipiter_door_api::DEFAULT_HELD_BYTES,
     };
     let (sender, receiver) = mpsc::channel();
     std::thread::spawn(move || {
@@ -55,7 +56,7 @@ pub fn serve(path: QueryPath, web_page: Option<u16>) -> (SocketAddr, SocketAddr)
             let path = Arc::new(path);
             let mcp = accipiter_door_mcp::start(mcp_settings(web_page), Arc::clone(&path));
             let mcp = mcp.await.unwrap();
-            let door = start(DoorSwitch::On(settings), path)
+            let door = start(DoorSwitch::On(Box::new(settings)), path)
                 .await
                 .unwrap()
                 .unwrap();

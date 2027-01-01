@@ -4,13 +4,11 @@
 //! lane, whichever lane shows it.
 
 use super::{SecretUse, Shape, TableShape};
-use crate::configuration::form::LATER_API_KEYS;
-use crate::configuration::limits::{LANES, LATER_LANES};
+use crate::configuration::limits::{LANES, WORK_LANES};
 
 /// Adds the keys of this module to those the reference shows, and marks those that this version
 /// does not offer yet, which no report proposes (ADM-2.11a, ADM-2.12).
 pub(super) fn apply(root: &mut TableShape) {
-    root.later = &["jobs"];
     if let Some(Shape::Table(executors)) = root.keys.get_mut("executors") {
         executors.later = &["clickhouse"];
     }
@@ -24,8 +22,9 @@ pub(super) fn apply(root: &mut TableShape) {
     apply_to_the_lanes(root);
 }
 
-/// Lets each lane take the keys that another of them or `[limits.defaults]` shows (LIM-2.4a), and
-/// marks the lanes that this version does not offer yet (LIM-2.4b).
+/// Lets each lane take the keys that another of them or `[limits.defaults]` shows (LIM-2.4a). The
+/// two that a lane of a kind of work must not have are known, so that their problem is their value
+/// (LIM-2.4b).
 fn apply_to_the_lanes(root: &mut TableShape) {
     let Some(Shape::Table(limits)) = root.keys.get_mut("limits") else {
         return;
@@ -37,13 +36,13 @@ fn apply_to_the_lanes(root: &mut TableShape) {
     let Some(Shape::Table(lanes)) = limits.keys.get_mut("lanes") else {
         return;
     };
-    lanes.later = &LATER_LANES;
-    for name in LANES {
+    let names = || LANES.into_iter().chain(WORK_LANES);
+    for name in names() {
         if let Some(Shape::Table(lane)) = lanes.keys.get(name) {
             keys.extend(lane.keys.clone());
         }
     }
-    for name in LANES {
+    for name in names() {
         if let Some(Shape::Table(lane)) = lanes.keys.get_mut(name) {
             lane.keys.clone_from(&keys);
         }
@@ -52,14 +51,11 @@ fn apply_to_the_lanes(root: &mut TableShape) {
 
 /// Adds `listen_address` and `listen_port` to each door that HTTP serves, unless the reference
 /// shows them, and lets its `tls.private_key` take the path of its file as a string (ADM-10.7,
-/// MCP-2.1). Marks the keys of the API door that this version does not read (ADM-2.12).
+/// MCP-2.1).
 fn apply_to_the_doors(root: &mut TableShape) {
     let Some(Shape::Table(doors)) = root.keys.get_mut("doors") else {
         return;
     };
-    if let Some(Shape::Table(api)) = doors.keys.get_mut("api") {
-        api.later = &LATER_API_KEYS;
-    }
     for name in ["api", "mcp"] {
         if let Some(Shape::Table(door)) = doors.keys.get_mut(name) {
             apply_to_the_door(door);

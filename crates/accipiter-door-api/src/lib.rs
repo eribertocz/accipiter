@@ -75,9 +75,12 @@ pub mod description;
 mod development_token;
 mod discover;
 mod handler;
+mod idempotency;
+mod jobs;
 mod later;
 mod matching;
 mod open_functions;
+mod prefer;
 mod protected;
 mod query;
 mod receipt;
@@ -99,4 +102,4 @@ mod yaml_subset;
 mod yaml_subset_tests;
 
 pub use server::{ApiDoor, DoorError, start};
-pub use settings::{ApiDoorSettings, DoorSwitch};
+pub use settings::{ApiDoorSettings, DEFAULT_HELD_BYTES, DoorSwitch};

@@ -42,6 +42,14 @@ pub struct CacheConfiguration {
     pub shared: Option<SharedConfiguration>,
 }
 
+impl CacheConfiguration {
+    /// The bytes that the memory tier takes at most; none without a cache.
+    pub fn in_memory(&self) -> u64 {
+        let memory = self.memory.as_ref();
+        memory.map_or(0, |memory| memory.max_memory.bytes())
+    }
+}
+
 /// What `[cache.shared]` configures.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SharedConfiguration {

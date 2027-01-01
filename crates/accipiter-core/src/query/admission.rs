@@ -8,13 +8,16 @@ use std::sync::Arc;
 
 use accipiter_contracts::common::ResultFormat;
 use accipiter_contracts::documents::error::ErrorDocument;
+use accipiter_contracts::documents::job::Job;
 use accipiter_contracts::documents::request::Request;
 use accipiter_ports::{
     AdoptedPublication, CompiledPlan, ConcurrencySlot, ExecutionLimits, Executor, Identity,
-    LimitedUser, PlanVersions, RecordPosition, RequestContext, RequestOutcome, ResultFingerprinter,
+    LimitedUser, PlanFacts, PlanVersions, RecordPosition, RequestContext, RequestOutcome,
+    ResultFingerprinter,
 };
 
 use super::compiling::{compile, executor_of};
+use super::idempotency::{Claiming, Hold};
 use super::pinning::Pin;
 use super::progress::Progress;
 use super::question::Question;
@@ -32,6 +35,16 @@ pub(super) struct Started {
     pub(super) fingerprinter: Box<dyn ResultFingerprinter>,
     /// Held until the request ends, and by its answer until its last byte (LIM-4.3).
     pub(super) slot: Arc<ConcurrencySlot>,
+    /// The idempotency key it is the first with, if it has one (REC-10).
+    pub(super) hold: Hold,
+}
+
+/// What a request passed stage 3 with.
+pub(super) enum Admission {
+    /// Its question, which it runs with the slot and the key it holds.
+    Runs(Arc<ConcurrencySlot>, Question, Hold),
+    /// The job of its idempotency key, which is its answer (REC-10.3a).
+    Job(Box<Job>),
 }
 
 /// What the delivery of a started request reads.
@@ -86,11 +99,32 @@ impl QueryPath {
         identity: &Identity,
         request: &Request,
     ) -> Result<ResultStream, Box<ErrorDocument>> {
-        let question = || Ok(Question::Client(Arc::new(request.clone())));
-        match self.run(received, identity, question).await {
+        let admission = self.admission(received, identity, request);
+        match self.run_admitted(received, identity, admission).await {
             Ok(stream) => Ok(stream),
             Err(refused) => Err(self.refuse(received, *refused).await),
         }
+    }
+
+    /// Stage 3 of `request`, and then its idempotency key, if it has one (REC-10).
+    async fn admission(
+        &self,
+        received: &Received,
+        identity: &Identity,
+        request: &Request,
+    ) -> Result<Admission, Refusal> {
+        let slot = self.limit(received, identity, true)?;
+        let asked = Arc::new(request.clone());
+        let (question, hold) = match self.claim_key(received, identity, request).await? {
+            Claiming::Alone => (Question::Client(asked), Hold::default()),
+            Claiming::First(hold) => match hold.entry() {
+                Some(entry) => (Question::First(asked, entry), hold),
+                None => (Question::Client(asked), hold),
+            },
+            Claiming::Joined(joined) => (Question::Joined(asked, joined), Hold::default()),
+            Claiming::Job(job) => return Ok(Admission::Job(job)),
+        };
+        Ok(Admission::Runs(slot, question, hold))
     }
 
     /// Records that `received` was `refused`, and gives its error document.
@@ -125,7 +159,10 @@ impl QueryPath {
         identity: &Identity,
         question: impl FnOnce() -> Result<Question, Refusal>,
     ) -> Result<ResultStream, Box<Refused>> {
-        let admission = || Ok((self.limit(received, identity, true)?, question()?));
+        let admission = async {
+            let slot = self.limit(received, identity, true)?;
+            Ok(Admission::Runs(slot, question()?, Hold::default()))
+        };
         self.run_admitted(received, identity, admission).await
     }
 
@@ -139,22 +176,26 @@ impl QueryPath {
         &self,
         received: &Received,
         identity: &Identity,
-        admission: impl FnOnce() -> Result<(Arc<ConcurrencySlot>, Question), Refusal>,
+        admission: impl Future<Output = Result<Admission, Refusal>>,
     ) -> Result<ResultStream, Box<Refused>> {
         let mut context = records::context(received, Some(identity));
         let mut progress = Progress::new(&self.components, received.request_id, identity);
         progress.running().await;
-        match self
-            .admit(received, identity, admission, &mut context)
-            .await
-        {
+        let started = match admission.await {
+            Ok(Admission::Job(job)) => {
+                progress.end(RequestOutcome::Succeeded).await;
+                return Ok(ResultStream::of_job(received.request_id, job).await);
+            }
+            Ok(Admission::Runs(slot, question, hold)) => {
+                let holds = (slot, hold);
+                self.admit(received, identity, (question, holds), &mut context)
+                    .await
+            }
+            Err(refusal) => Err(refusal),
+        };
+        match started {
             Ok(started) => Ok(delivery::start(
-                delivery::Shared {
-                    components: Arc::clone(&self.components),
-                    sharing: Arc::clone(&self.sharing),
-                    spools: self.spools.clone(),
-                    grace: self.client_limits().grace,
-                },
+                self.shared(),
                 started,
                 progress,
                 self.deliveries.begin(),
@@ -167,14 +208,24 @@ impl QueryPath {
         }
     }
 
+    /// What every delivery of this replica uses.
+    pub(super) fn shared(&self) -> delivery::Shared {
+        delivery::Shared {
+            components: Arc::clone(&self.components),
+            sharing: Arc::clone(&self.sharing),
+            jobs: self.jobs.clone(),
+            spools: self.spools.clone(),
+            grace: self.client_limits().grace,
+        }
+    }
+
     async fn admit(
         &self,
         received: &Received,
         identity: &Identity,
-        admission: impl FnOnce() -> Result<(Arc<ConcurrencySlot>, Question), Refusal>,
+        (question, (slot, hold)): (Question, (Arc<ConcurrencySlot>, Hold)),
         context: &mut RequestContext,
     ) -> Result<Started, Refusal> {
-        let (slot, question) = admission()?;
         let (admitted, fingerprinter) = prepare(
             &self.components,
             received,
@@ -188,6 +239,7 @@ impl QueryPath {
             admitted,
             fingerprinter,
             slot,
+            hold,
         })
     }
 
@@ -284,16 +336,15 @@ impl Asker<'_> {
         let request = &question
             .request(components, identity, &pinned, request_id)
             .await?;
-        let compiled = compile(components, received, identity, request, &pinned).await?;
+        let compiled = compile(components, received, identity, request, &pinned).await;
+        let compiled = question.checked(compiled, request_id)?;
         let facts = &compiled.plan.facts;
         let executor = executor_of(components, facts, identity, request_id)?;
         let fingerprinter = components
             .receipts
             .fingerprinter(&facts.result_schema)
             .map_err(|_| failures::schema_mismatch(request_id))?;
-        let limits = components
-            .limits
-            .execution_limits(&LimitedUser::of(identity), facts.limits);
+        let limits = limits_of(components, identity, facts);
         let start = Start {
             context,
             identity,
@@ -301,6 +352,7 @@ impl Asker<'_> {
             pinned: &pinned.facts,
             plan: &compiled.plan,
             filters: &compiled.filters,
+            collected: question.collected().map(|collected| collected.job_id),
         };
         let start_record = record_start(components, &start).await?;
         let retriable = attempt.is_retriable(question, &pinned.facts);
@@ -321,4 +373,14 @@ impl Asker<'_> {
         };
         Ok((admitted, fingerprinter))
     }
+}
+
+/// The limits of the execution of a plan of `facts` for `identity` (LIM-6.1).
+fn limits_of(
+    components: &DataComponents,
+    identity: &Identity,
+    facts: &PlanFacts,
+) -> ExecutionLimits {
+    let user = LimitedUser::of(identity);
+    components.limits.execution_limits(&user, facts.limits)
 }

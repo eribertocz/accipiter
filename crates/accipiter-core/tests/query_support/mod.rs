@@ -14,6 +14,9 @@ mod discover;
 mod doubles;
 mod executor;
 mod history;
+#[path = "../../../accipiter-door-api/tests/common/job_stores.rs"]
+mod job_stores;
+mod jobs;
 mod kept;
 mod limits;
 mod pacing;
@@ -57,6 +60,12 @@ pub use doubles::{
 };
 pub use executor::{Behavior, TestExecutor};
 pub use history::{Regenerated, TestAdoptions, TestHistory, TestVersions};
+pub use job_stores::{JOBS, MemoryJobs, MemoryKeys, WITHIN};
+#[allow(
+    unused_imports,
+    reason = "each test file uses only part of the shared helpers"
+)]
+pub use jobs::{cancel, ends, idle, replica, someone, status, waited};
 pub use kept::{CHAIN, Kept, listed_pinned, pinned_model};
 pub use limits::TestLimits;
 pub use pacing::{Pace, TestProbe};
@@ -99,7 +108,7 @@ fn first_stages(clock: Arc<TestClock>) -> RequestPath {
 }
 
 /// [`RECEIVED_AT`] as an instant.
-fn received_at() -> UtcTimestamp {
+pub fn received_at() -> UtcTimestamp {
     UtcTimestamp::from_unix_nanoseconds(RECEIVED_AT)
 }
 
@@ -113,7 +122,7 @@ fn runtime() -> Runtime {
 
 /// A query path wired with test implementations.
 pub struct Harness {
-    pub path: QueryPath,
+    pub path: Arc<QueryPath>,
     pub clock: Arc<TestClock>,
     pub limits: Arc<TestLimits>,
     pub models: Arc<TestModels>,
@@ -327,7 +336,7 @@ impl Harness {
         };
         let (path, administration) = path(&clock, components, &cache, &audit);
         Self {
-            path,
+            path: Arc::new(path),
             clock,
             limits,
             models,
@@ -355,10 +364,18 @@ impl Harness {
     /// The harness, whose deliveries use the returned spools (LIM-7.1).
     pub fn with_spools(mut self) -> (Self, Arc<TestSpools>) {
         let spools = Arc::new(TestSpools::default());
-        self.path = self
-            .path
-            .with_spools(Arc::new(SharedSpools(spools.clone())));
+        let shared = Arc::new(SharedSpools(spools.clone()));
+        self = self.rewired(|path| path.with_spools(shared));
         (self, spools)
+    }
+
+    /// The harness, whose path is what `wire` makes of it.
+    pub fn rewired(self, wire: impl FnOnce(QueryPath) -> QueryPath) -> Self {
+        let path = Arc::into_inner(self.path).unwrap();
+        Self {
+            path: Arc::new(wire(path)),
+            ..self
+        }
     }
 
     /// The harness, whose test implementations move the test clock as they take their time

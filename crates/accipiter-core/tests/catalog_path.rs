@@ -480,7 +480,7 @@ fn dis_2_5_64_requests_at_once_get_the_answers_of_one_at_a_time() {
         .map(|asked| ask(&with_previous(), asked).unwrap())
         .collect();
     let harness = with_previous();
-    let (path, functions) = (Arc::new(harness.path), Arc::new(functions));
+    let (path, functions) = (harness.path, Arc::new(functions));
     let runtime = tokio::runtime::Builder::new_multi_thread().build().unwrap();
     runtime.block_on(async {
         let requests: Vec<_> = (0..64_usize)
