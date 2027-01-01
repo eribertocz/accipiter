@@ -97,3 +97,4 @@ It grows and is never rewritten whole. One rule per entry.
 - A published code never leaves the registry (ERR-1.4): a test of `accipiter-contracts` fails.
 - Before a specification pull request, also run the tests of `accipiter-contracts`, `accipiter-http`,
   `accipiter-conformance` and `accipiter-door-api`: they read the registry, the messages and the API description.
+- The check `co-author` reads merge commits too: merge `main` with `-m` twice, the second one the trailer.
