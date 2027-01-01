@@ -179,11 +179,12 @@ allow_external_machines = false       # IDN-8.3
 ## [`behavior/jobs/background.md`](../behavior/jobs/background.md)
 
 ```toml
-[jobs]                                # from 0.11.0 (ADM-2.12)
+[jobs]                                # optional: without it, no jobs (JOB-1.6)
+encryption_key = "secret:accipiter_jobs_key"   # required with the section (JOB-1.4a)
 result_ttl_seconds = 86400
 max_concurrent_per_user = 4
-max_stored_bytes_per_user = "20GB"
-max_stored_bytes_total = "500GB"
+max_stored_bytes_per_user = "20GB"     # required with the section
+max_stored_bytes_total = "400GB"       # required with the section
 requeue_on_interruption = 1
 status_wait_max_seconds = 30
 
@@ -329,7 +330,7 @@ listen = "0.0.0.0:8443"
 listen_address = "0.0.0.0"            # with listen_port, instead of listen (ADM-10.7)
 listen_port = 8443
 allowed_origins = ["https://ceyx.company.example"]
-buffer_before_first_byte = "8MB"      # from 0.11.0 (ADM-2.12)
+buffer_before_first_byte = "8MB"      # from 0.11.0 (API-3.5)
 batch_max_requests = 50               # from 0.11.0
 batch_result_ttl_seconds = 300        # from 0.11.0
 request_status_ttl_seconds = 900      # from 0.11.0

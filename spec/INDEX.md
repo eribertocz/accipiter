@@ -105,7 +105,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | API-2 | [`doors/api/transport.md`](doors/api/transport.md) | API-2.1, API-2.2, API-2.2a, API-2.3, API-2.3a, API-2.4, API-2.5, API-2.6, API-2.7, API-2.8, API-2.9, API-2.10, API-2.11, API-2.12 |
 | API-3 | [`doors/api/query.md`](doors/api/query.md) | API-3.1, API-3.2, API-3.3, API-3.4, API-3.5, API-3.6, API-3.7, API-3.8, API-3.9 |
 | API-4 | [`doors/api/query.md`](doors/api/query.md) | API-4.1, API-4.2, API-4.3, API-4.4 |
-| API-5 | [`doors/api/batch.md`](doors/api/batch.md) | API-5.1, API-5.2, API-5.3, API-5.4 |
+| API-5 | [`doors/api/batch.md`](doors/api/batch.md) | API-5.1, API-5.1a, API-5.2, API-5.3, API-5.4 |
 | API-6 | [`doors/api/query.md`](doors/api/query.md) | API-6.1, API-6.2, API-6.3, API-6.4 |
 | API-7 | [`doors/api/endpoints.md`](doors/api/endpoints.md) | API-7.1, API-7.2 |
 | API-8 | [`doors/api/endpoints.md`](doors/api/endpoints.md) | API-8.1, API-8.2, API-8.3 |
@@ -139,7 +139,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | CIN-1 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-1.1, CIN-1.2, CIN-1.3, CIN-1.4, CIN-1.5, CIN-1.6, CIN-1.7, CIN-1.8, CIN-1.9, CIN-1.10, CIN-1.11, CIN-1.12, CIN-1.13, CIN-1.14 |
 | CIN-2 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-2.1, CIN-2.2, CIN-2.3, CIN-2.4, CIN-2.5, CIN-2.6, CIN-2.7 |
 | CIN-3 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-3.1, CIN-3.2, CIN-3.3, CIN-3.4, CIN-3.5, CIN-3.6 |
-| CIN-4 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-4.1, CIN-4.2, CIN-4.3, CIN-4.3a, CIN-4.4, CIN-4.5, CIN-4.6, CIN-4.7, CIN-4.8, CIN-4.9, CIN-4.10 |
+| CIN-4 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-4.1, CIN-4.2, CIN-4.3, CIN-4.3a, CIN-4.3b, CIN-4.4, CIN-4.5, CIN-4.6, CIN-4.7, CIN-4.8, CIN-4.9, CIN-4.10 |
 | CIN-5 | [`engineering/continuous-integration.md`](engineering/continuous-integration.md) | CIN-5.1, CIN-5.2, CIN-5.3, CIN-5.4 |
 | CNV-1 | [`README.md`](README.md) | CNV-1.1, CNV-1.2 |
 | CNV-2 | [`README.md`](README.md) | CNV-2.1, CNV-2.2, CNV-2.3, CNV-2.4, CNV-2.5 |
@@ -206,14 +206,14 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | IDN-11 | [`behavior/identity/responses.md`](behavior/identity/responses.md) | IDN-11.1, IDN-11.2, IDN-11.3, IDN-11.4, IDN-11.5, IDN-11.6, IDN-11.7, IDN-11.8, IDN-11.9 |
 | IDN-12 | [`behavior/identity/dev-and-simulator.md`](behavior/identity/dev-and-simulator.md) | IDN-12.1, IDN-12.2, IDN-12.3, IDN-12.4, IDN-12.5, IDN-12.6, IDN-12.7, IDN-12.8 |
 | IDN-13 | [`behavior/identity/dev-and-simulator.md`](behavior/identity/dev-and-simulator.md) | IDN-13.1, IDN-13.2, IDN-13.3, IDN-13.4 |
-| JOB-1 | [`behavior/jobs/background.md`](behavior/jobs/background.md) | JOB-1.1, JOB-1.2, JOB-1.3, JOB-1.4, JOB-1.5 |
-| JOB-2 | [`behavior/jobs/background.md`](behavior/jobs/background.md) | JOB-2.1, JOB-2.2, JOB-2.3, JOB-2.4, JOB-2.5, JOB-2.6, JOB-2.7, JOB-2.8 |
-| JOB-3 | [`behavior/jobs/background.md`](behavior/jobs/background.md) | JOB-3.1, JOB-3.2, JOB-3.3, JOB-3.4, JOB-3.5, JOB-3.6 |
-| JOB-4 | [`behavior/jobs/background.md`](behavior/jobs/background.md) | JOB-4.1, JOB-4.2, JOB-4.3, JOB-4.4 |
-| JOB-5 | [`behavior/jobs/export.md`](behavior/jobs/export.md) | JOB-5.1, JOB-5.2, JOB-5.3, JOB-5.4, JOB-5.5, JOB-5.6 |
-| JOB-6 | [`behavior/jobs/pages.md`](behavior/jobs/pages.md) | JOB-6.1, JOB-6.2, JOB-6.3, JOB-6.4, JOB-6.5, JOB-6.6, JOB-6.7 |
-| JOB-7 | [`behavior/jobs/check-and-estimate.md`](behavior/jobs/check-and-estimate.md) | JOB-7.1, JOB-7.2, JOB-7.3, JOB-7.4, JOB-7.5 |
-| JOB-8 | [`behavior/jobs/warm.md`](behavior/jobs/warm.md) | JOB-8.1, JOB-8.2, JOB-8.3, JOB-8.4, JOB-8.5, JOB-8.6, JOB-8.7, JOB-8.8 |
+| JOB-1 | [`behavior/jobs/background.md`](behavior/jobs/background.md) | JOB-1.1, JOB-1.2, JOB-1.2a, JOB-1.3, JOB-1.4, JOB-1.4a, JOB-1.5, JOB-1.6 |
+| JOB-2 | [`behavior/jobs/background.md`](behavior/jobs/background.md) | JOB-2.1, JOB-2.2, JOB-2.2a, JOB-2.2b, JOB-2.3, JOB-2.3a, JOB-2.4, JOB-2.5, JOB-2.6, JOB-2.7, JOB-2.8 |
+| JOB-3 | [`behavior/jobs/background.md`](behavior/jobs/background.md) | JOB-3.1, JOB-3.2, JOB-3.3, JOB-3.3a, JOB-3.4, JOB-3.5, JOB-3.6 |
+| JOB-4 | [`behavior/jobs/background.md`](behavior/jobs/background.md) | JOB-4.1, JOB-4.2, JOB-4.3, JOB-4.3a, JOB-4.4 |
+| JOB-5 | [`behavior/jobs/export.md`](behavior/jobs/export.md) | JOB-5.1, JOB-5.2, JOB-5.2a, JOB-5.3, JOB-5.4, JOB-5.5, JOB-5.6 |
+| JOB-6 | [`behavior/jobs/pages.md`](behavior/jobs/pages.md) | JOB-6.1, JOB-6.2, JOB-6.2a, JOB-6.3, JOB-6.4, JOB-6.5, JOB-6.6, JOB-6.7 |
+| JOB-7 | [`behavior/jobs/check-and-estimate.md`](behavior/jobs/check-and-estimate.md) | JOB-7.1, JOB-7.2, JOB-7.2a, JOB-7.2b, JOB-7.3, JOB-7.4, JOB-7.5 |
+| JOB-8 | [`behavior/jobs/warm.md`](behavior/jobs/warm.md) | JOB-8.1, JOB-8.1a, JOB-8.1b, JOB-8.2, JOB-8.3, JOB-8.4, JOB-8.5, JOB-8.6, JOB-8.7, JOB-8.8 |
 | LIM-1 | [`behavior/limits/basic.md`](behavior/limits/basic.md) | LIM-1.1, LIM-1.2, LIM-1.3, LIM-1.4 |
 | LIM-2 | [`behavior/limits/lanes-and-fairness.md`](behavior/limits/lanes-and-fairness.md) | LIM-2.1, LIM-2.2, LIM-2.2a, LIM-2.2b, LIM-2.3, LIM-2.4, LIM-2.4a, LIM-2.4b, LIM-2.5, LIM-2.5a, LIM-2.6, LIM-2.7 |
 | LIM-3 | [`behavior/limits/lanes-and-fairness.md`](behavior/limits/lanes-and-fairness.md) | LIM-3.1, LIM-3.2, LIM-3.3, LIM-3.4, LIM-3.4a |
@@ -259,11 +259,11 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | PRI-17 | [`02-principles.md`](02-principles.md) | PRI-17 |
 | RCP-1 | [`behavior/receipt/user-receipt.md`](behavior/receipt/user-receipt.md) | RCP-1.1, RCP-1.2, RCP-1.3, RCP-1.4, RCP-1.5, RCP-1.6 |
 | RCP-2 | [`behavior/receipt/user-receipt.md`](behavior/receipt/user-receipt.md) | RCP-2.1, RCP-2.2, RCP-2.3, RCP-2.4, RCP-2.5, RCP-2.5a, RCP-2.6, RCP-2.6a, RCP-2.7, RCP-2.8, RCP-2.9, RCP-2.10 |
-| RCP-3 | [`behavior/receipt/result-fingerprint.md`](behavior/receipt/result-fingerprint.md) | RCP-3.1, RCP-3.2, RCP-3.3, RCP-3.3a, RCP-3.3b, RCP-3.4, RCP-3.5, RCP-3.6, RCP-3.7 |
+| RCP-3 | [`behavior/receipt/result-fingerprint.md`](behavior/receipt/result-fingerprint.md) | RCP-3.1, RCP-3.2, RCP-3.3, RCP-3.3a, RCP-3.3b, RCP-3.4, RCP-3.4a, RCP-3.5, RCP-3.6, RCP-3.7 |
 | RCP-4 | [`behavior/receipt/user-receipt.md`](behavior/receipt/user-receipt.md) | RCP-4.1, RCP-4.2, RCP-4.3, RCP-4.4, RCP-4.5, RCP-4.5a, RCP-4.6, RCP-4.6a, RCP-4.6b, RCP-4.7 |
 | RCP-5 | [`behavior/receipt/levels-and-functions.md`](behavior/receipt/levels-and-functions.md) | RCP-5.1, RCP-5.1a, RCP-5.2, RCP-5.2a |
 | RCP-6 | [`behavior/receipt/levels-and-functions.md`](behavior/receipt/levels-and-functions.md) | RCP-6.1, RCP-6.2, RCP-6.2a, RCP-6.2b, RCP-6.2c, RCP-6.3, RCP-6.3a, RCP-6.4, RCP-6.4a, RCP-6.5, RCP-6.5a, RCP-6.6, RCP-6.7, RCP-6.7a, RCP-6.8, RCP-6.8a |
-| RCP-7 | [`behavior/receipt/levels-and-functions.md`](behavior/receipt/levels-and-functions.md) | RCP-7.1, RCP-7.2, RCP-7.3 |
+| RCP-7 | [`behavior/receipt/levels-and-functions.md`](behavior/receipt/levels-and-functions.md) | RCP-7.1, RCP-7.2, RCP-7.3, RCP-7.4 |
 | RDM-1 | [`roadmap.md`](roadmap.md) | RDM-1.1, RDM-1.2, RDM-1.3, RDM-1.4, RDM-1.5 |
 | RDM-2 | [`roadmap.md`](roadmap.md) | RDM-2.1 |
 | RDM-3 | [`roadmap.md`](roadmap.md) | RDM-3.1, RDM-3.2, RDM-3.3, RDM-3.4 |
@@ -280,7 +280,7 @@ Where every rule lives. Open this file only to locate a rule you were not given.
 | REC-7 | [`behavior/request-path.md`](behavior/request-path.md) | REC-7.1, REC-7.2, REC-7.3, REC-7.4 |
 | REC-8 | [`behavior/request-path.md`](behavior/request-path.md) | REC-8.1, REC-8.2, REC-8.3, REC-8.4, REC-8.5, REC-8.6, REC-8.7 |
 | REC-9 | [`behavior/request-path.md`](behavior/request-path.md) | REC-9.1, REC-9.1a, REC-9.1b, REC-9.2, REC-9.3, REC-9.4, REC-9.5 |
-| REC-10 | [`behavior/request-path.md`](behavior/request-path.md) | REC-10.1, REC-10.2, REC-10.3, REC-10.4, REC-10.5, REC-10.6 |
+| REC-10 | [`behavior/request-path.md`](behavior/request-path.md) | REC-10.1, REC-10.2, REC-10.3, REC-10.3a, REC-10.3b, REC-10.4, REC-10.5, REC-10.6 |
 | REC-11 | [`behavior/request-path.md`](behavior/request-path.md) | REC-11.1, REC-11.2, REC-11.3, REC-11.4, REC-11.5, REC-11.6, REC-11.7 |
 | REC-12 | [`behavior/request-path.md`](behavior/request-path.md) | REC-12.1, REC-12.2, REC-12.3 |
 | SES-1 | [`behavior/session/tickets.md`](behavior/session/tickets.md) | SES-1.1, SES-1.2, SES-1.3, SES-1.4, SES-1.5, SES-1.6 |

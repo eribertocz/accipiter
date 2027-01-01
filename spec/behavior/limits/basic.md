@@ -35,7 +35,7 @@ processes of its own**, with its memory and its threads.
 - **LIM-6.1.** Time and rows: the lower of that of the plan and that of the lane (REC-8.2). Exceeding them produces `REXE-02` and `REXE-01`.
 - **LIM-6.2.** **Result bytes.** Over the maximum of the lane, the execution is cancelled with `ACC_LIM_RESULT_BYTES`. The bytes counted are those of the Arrow record batches the worker process delivers to the main process (the sum of their buffer lengths), before any encoding for the client, so the count is the same whatever format the client asked for.
 - **LIM-6.3.** **Memory and temporary disk.** Those of the worker process of its lane (EXD-3.1, EXD-6.4).
-- **LIM-6.4.** **Heavy queries.** If the prior estimate (EXD-7.2) classifies the query as heavy and the request carries `allow_background = true` with the required scope, it goes directly to a job. If it does not, it runs in its lane with the limits of that lane **[Default: a request is not rejected because of an estimate, which can be wrong]**.
+- **LIM-6.4.** **Heavy queries.** If the prior estimate (EXD-7.2) classifies the query as heavy and the request carries `allow_background = true` with the required scope, it goes directly to a job. If it does not, it runs in its lane with the limits of that lane **[Default: a request is not rejected because of an estimate, which can be wrong]**. "Goes directly to a job" is answered as JOB-4.3a, with no attempt cancelled. The estimate is asked for only for a request with `allow_background = true`, the scope and `[jobs]`.
 
 ## Fields, configuration and codes
 
