@@ -1,0 +1,45 @@
+{
+  "receipt": {
+    "audit_link": {
+      "chain_id": "@any",
+      "hash": "@any",
+      "seq": "@any"
+    },
+    "cache": false,
+    "columns": [
+      {
+        "description": "",
+        "label": "",
+        "name": "TOTAL_AMOUNT"
+      }
+    ],
+    "computed_at": "2026-12-26T12:00:00.000000Z",
+    "confidence": "verifiable",
+    "contract": "accipiter.receipt",
+    "contract_version": "1.0.0",
+    "data_versions_hash": "sha256:7d632aabb0fd37b04c0570da55ab644f81e3077eb46677aec2a6cdd8e5d1b833",
+    "delivered_at": "2026-12-26T12:00:00.000000Z",
+    "engine": {
+      "dialect": "duckdb",
+      "version": "@any"
+    },
+    "freshness": {
+      "data_as_of": "2026-12-25T18:08:01.188Z",
+      "published_at": "2026-12-25T18:08:04.785Z"
+    },
+    "manifest_id": "6197b955e821b91b09efa62a94a99dc3",
+    "model": "@any",
+    "notices": [],
+    "permissions_notice": "This result reflects your access permissions.",
+    "receipt_id": "@any",
+    "reference_time": "2026-12-26T12:00:00.000000Z",
+    "repeatable_until": "2027-01-01T18:08:04.785000Z",
+    "result": {
+      "fingerprint": "acc-fp1:96b9c173af73388231d7839d4f7215920d6bf01841a96881b715369349e83e40",
+      "page_fingerprint": null,
+      "rows": 1
+    },
+    "session_id": null,
+    "time_zone": "America/La_Paz"
+  }
+}

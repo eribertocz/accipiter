@@ -1,0 +1,34 @@
+# An element that the user may not see and one that does not exist have the same answer.
+id = "dis-hidden-element-001"
+rules = ["DIS-1.2", "DIS-1.3"]
+rows = [
+  "behavior/discover/catalog.md#1",
+  "behavior/discover/catalog.md#4",
+]
+since = "0.10.0"
+config = "default"
+model = "shop"
+data = "shop"
+clock = "2026-12-26T12:00:00Z"
+doors = "all"
+
+[[steps]]
+id = "catalog"
+as = "browser-north"
+call = "list_catalog"
+with = { view = "full" }
+expect = { status = "ok", absent = ["STORES"] }
+
+[[steps]]
+id = "nonexistent"
+as = "browser-north"
+call = "describe_element"
+with = { kind = "dataset", reference = "ROUTES" }
+expect = { status = "ACC_DIS_NOT_FOUND" }
+
+[[steps]]
+id = "hidden"
+as = "browser-north"
+call = "describe_element"
+with = { kind = "dataset", reference = "STORES" }
+expect = { status = "ACC_DIS_NOT_FOUND", identical_to = "nonexistent" }

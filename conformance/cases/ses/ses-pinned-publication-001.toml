@@ -1,0 +1,38 @@
+# The pointer of Mergus moves to a publication with fewer orders: who holds a ticket keeps the
+# figures of the one it pinned, and who asks without one gets those of the new one.
+id = "ses-pinned-publication-001"
+rules = ["SES-1.3"]
+rows = [
+  "behavior/session/tickets.md#1",
+]
+since = "0.10.0"
+config = "default"
+model = "shop"
+data = "shop"
+clock = "2026-12-26T12:00:00Z"
+doors = "all"
+
+[[steps]]
+id = "open"
+as = "analyst-north"
+call = "open_session"
+expect = { status = "ok", save = { ticket = "$.ticket" } }
+
+[[steps]]
+id = "publish"
+do = "publish_manifest"
+with = { manifest = "0dafccfdf887ecf5cb44fcc17f5523f6" }
+
+[[steps]]
+id = "with-the-ticket"
+as = "analyst-north"
+call = "query"
+with = { session = "${ticket}", query = { dimensions = ["PRODUCTS.CATEGORY"], metrics = ["TOTAL_AMOUNT", "ORDER_COUNT"] } }
+expect = { status = "ok", rows = "ses-pinned-publication-001-before.csv", absent = ["${ticket}"] }
+
+[[steps]]
+id = "without-it"
+as = "analyst-north"
+call = "query"
+with = { query = { dimensions = ["PRODUCTS.CATEGORY"], metrics = ["TOTAL_AMOUNT", "ORDER_COUNT"] } }
+expect = { status = "ok", rows = "ses-pinned-publication-001-after.csv" }

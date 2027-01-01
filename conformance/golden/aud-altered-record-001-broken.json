@@ -1,0 +1,16 @@
+{
+  "code": "ACC_AUD_INTEGRITY_BROKEN",
+  "discrepancy": {
+    "chain_id": "@any",
+    "kind": "record_hash",
+    "seq": "@any"
+  },
+  "open_chains": [
+    "@any"
+  ],
+  "status": "broken",
+  "timestamps": {
+    "invalid": [],
+    "missing": []
+  }
+}

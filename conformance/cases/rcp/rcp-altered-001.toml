@@ -1,0 +1,40 @@
+# A receipt altered by one character is not valid, and a body without one is refused.
+id = "rcp-altered-001"
+rules = ["RCP-6.2", "RCP-6.2a"]
+rows = [
+  "behavior/receipt/levels-and-functions.md#1",
+  "behavior/receipt/levels-and-functions.md#13",
+]
+since = "0.6.0"
+config = "default"
+model = "shop"
+data = "shop"
+clock = "2026-12-26T12:00:00Z"
+doors = ["api"]
+
+[[steps]]
+id = "ask"
+as = "analyst-north"
+call = "query"
+with = { query = { metrics = ["TOTAL_AMOUNT"] } }
+expect = { status = "ok", save = { receipt = "$.receipt" } }
+
+[[steps]]
+id = "whole"
+as = "analyst-north"
+call = "verify_receipt"
+with = { receipt = "${receipt}" }
+expect = { status = "ok", document = "rcp-altered-001-whole.json" }
+
+[[steps]]
+id = "altered"
+as = "analyst-north"
+call = "verify_receipt"
+with = { receipt = "${receipt}A" }
+expect = { status = "ok", document = "rcp-altered-001-altered.json" }
+
+[[steps]]
+id = "without-receipt"
+as = "analyst-north"
+call = "verify_receipt"
+expect = { status = "ACC_RCP_MALFORMED" }

@@ -1,0 +1,17 @@
+{
+  "class": "invalid_query",
+  "code": "E_NAME_NOT_FOUND",
+  "contract": "accipiter.error",
+  "contract_version": "1.0.0",
+  "diagnostics": [
+    {
+      "code": "E_NAME_NOT_FOUND",
+      "location": "/query/dimensions/0",
+      "message": "`ORDERS.NONE` does not name a field or metric of the model; check the name and how it is written"
+    }
+  ],
+  "location": "/query/dimensions/0",
+  "message": "`ORDERS.NONE` does not name a field or metric of the model; check the name and how it is written",
+  "request_id": "@any",
+  "source": "menura"
+}

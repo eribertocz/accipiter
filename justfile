@@ -195,9 +195,14 @@ error-registry:
 
 # The conformance suite (CFS-6): every case, or the one whose `id` is given (CFS-6.2). The test
 # manifests are checked for provenance first (CFS-2.2). One line per case and a count line; only
-# failures print detail.
+# failures print detail. The cases run against a program of this commit with the clock of each case
+# (CFS-3.11). Without an `id`, the tests that need that program run first: an expectation put wrong
+# on purpose fails, and the released program has no such clock. `just conformance --reversed` runs
+# the cases in the opposite order, with the same result (CFS-3.10).
 conformance *id: ducklake
     @{{run}} manifest-provenance "python3 scripts/ci/check_manifest_provenance.py"
+    @{{run}} conformance-program "python3 scripts/ci/conformance_program.py"
+    @{{ if id == "" { run + ' conformance-runner "cargo test --locked -p accipiter-conformance -- --ignored"' } else { "true" } }}
     @cargo run --quiet --locked -p accipiter-conformance -- {{id}}
 
 # The attack-catalog rows and token introspection (IDN-9) against the real Keycloak and Ory

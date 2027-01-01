@@ -2,17 +2,18 @@
 //! `spec/INDEX.md`, the codes of `spec/reference/error-codes.md` and the workspace version of
 //! `Cargo.toml` (CFS-3.1, CFS-3.3, CFS-4.4).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use crate::case::Registered;
 use crate::version::Version;
 
 /// The rules, the error codes and the version a run checks cases against.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Specification {
     rules: BTreeSet<String>,
-    codes: BTreeSet<String>,
+    codes: BTreeMap<String, Option<Registered>>,
     version: Version,
 }
 
@@ -85,10 +86,11 @@ impl Specification {
         self.rules.contains(rule)
     }
 
-    /// Whether `code` is a code of the registry.
+    /// What the registry states of `code`, or `None` when it is not a code that a client can
+    /// receive.
     #[must_use]
-    pub fn has_code(&self, code: &str) -> bool {
-        self.codes.contains(code)
+    pub fn registered(&self, code: &str) -> Option<&Registered> {
+        self.codes.get(code)?.as_ref()
     }
 
     /// The version in progress: that of the workspace.
@@ -129,15 +131,45 @@ fn index_rules(index: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// The codes of the registry: the first column of each row, between backticks.
-fn registry_codes(registry: &str) -> BTreeSet<String> {
+/// The codes of the registry: the first column of each row, between backticks, with what the
+/// second states of its class.
+fn registry_codes(registry: &str) -> BTreeMap<String, Option<Registered>> {
     registry
         .lines()
         .filter_map(|line| line.strip_prefix("| `"))
-        .filter_map(|rest| rest.split('`').next())
-        .filter(|code| code.starts_with("ACC_"))
-        .map(str::to_owned)
+        .filter_map(|rest| rest.split_once('`'))
+        .filter(|(code, _)| code.starts_with("ACC_"))
+        .map(|(code, rest)| {
+            let class = rest.split('|').nth(1).unwrap_or_default();
+            (code.to_owned(), registered(class.trim()))
+        })
         .collect()
+}
+
+/// What the cell `class` states: a class between backticks, with an HTTP status between
+/// parentheses when it is another than that of the class, or the HTTP status of its class
+/// (ERR-3.1, ERR-3.5). `None` for a code that no client receives.
+fn registered(class: &str) -> Option<Registered> {
+    let of = |class: &str, http_status| {
+        Some(Registered {
+            class: class.to_owned(),
+            http_status,
+        })
+    };
+    if let Some((name, rest)) = class
+        .strip_prefix('`')
+        .and_then(|rest| rest.split_once('`'))
+    {
+        let status = rest.trim().strip_prefix('(');
+        let status = status.and_then(|rest| rest.split(')').next()?.parse().ok());
+        return of(name, status);
+    }
+    match class.get(..3) {
+        Some("401") => of("unauthenticated", None),
+        Some("403") => of("forbidden", None),
+        Some("429") => of("rate_limited", None),
+        _ => None,
+    }
 }
 
 /// Whether `text` is written as a rule identifier: `ABC-1.2`, with an optional letter suffix.
@@ -160,7 +192,7 @@ fn is_rule_identifier(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{index_rules, registry_codes, workspace_version};
+    use super::{index_rules, registered, registry_codes, workspace_version};
     use crate::version::Version;
 
     #[test]
@@ -175,8 +207,21 @@ mod tests {
     #[test]
     fn cfs_3_3_codes_are_read_from_the_first_column() {
         let registry = "| Code | Class |\n|---|---|\n| `ACC_INTERNAL` | `internal` |\n";
-        assert!(registry_codes(registry).contains("ACC_INTERNAL"));
+        assert!(registry_codes(registry).contains_key("ACC_INTERNAL"));
         assert_eq!(registry_codes(registry).len(), 1);
+    }
+
+    #[test]
+    fn cfs_3_3_the_class_and_the_status_of_a_code_are_read_from_the_registry() {
+        let of = |class: &str| registered(class).map(|found| (found.class, found.http_status));
+        assert_eq!(of("`gone`"), Some(("gone".to_owned(), None)));
+        let not_allowed = ("invalid_request".to_owned(), Some(405));
+        assert_eq!(of("`invalid_request` (405)"), Some(not_allowed));
+        let unauthenticated = Some(("unauthenticated".to_owned(), None));
+        assert_eq!(of("401, without `error`"), unauthenticated);
+        assert_eq!(of("401 `invalid_token`"), unauthenticated);
+        assert_eq!(of("None: it is an event"), None);
+        assert_eq!(of("Does not start"), None);
     }
 
     #[test]

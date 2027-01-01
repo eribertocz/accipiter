@@ -1,0 +1,20 @@
+# A member that the request does not have is refused before anything is compiled. The MCP door
+# refuses it by the schema of the tool, as an error of its protocol.
+id = "rec-unknown-member-001"
+rules = ["REC-2.3"]
+rows = [
+  "behavior/request-path.md#3",
+]
+since = "0.3.0"
+config = "default"
+model = "shop"
+data = "shop"
+clock = "2026-12-26T12:00:00Z"
+doors = ["api"]
+
+[[steps]]
+id = "ask"
+as = "analyst-north"
+call = "query"
+with = { query = { metrics = ["TOTAL_AMOUNT"] }, colour = "red" }
+expect = { status = "ACC_REC_REQUEST_MALFORMED" }

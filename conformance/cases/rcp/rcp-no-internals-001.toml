@@ -1,0 +1,26 @@
+# The receipt of a user holds no identity, no SQL and no physical name.
+id = "rcp-no-internals-001"
+rules = ["RCP-1.4"]
+rows = [
+  "behavior/receipt/user-receipt.md#2",
+]
+since = "0.10.0"
+config = "default"
+model = "shop"
+data = "shop"
+clock = "2026-12-26T12:00:00Z"
+doors = "all"
+
+[[steps]]
+id = "ask"
+as = "analyst-north"
+call = "query"
+with = { query = { metrics = ["TOTAL_AMOUNT"] } }
+expect = { status = "ok", save = { request = "$.request_id" }, absent = ["analyst-1", "SELECT ", "gold.sales"] }
+
+[[steps]]
+id = "get"
+as = "analyst-north"
+call = "get_receipt"
+with = { request_id = "${request}" }
+expect = { status = "ok", document = "rcp-no-internals-001.json", absent = ["analyst-1", "SELECT ", "gold.sales"] }

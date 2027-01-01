@@ -10,6 +10,7 @@ doors = ["api"]
 [[steps]]
 id = "publish"
 do = "publish_manifest"
+with = { manifest = "second" }
 
 [[steps]]
 id = "open"

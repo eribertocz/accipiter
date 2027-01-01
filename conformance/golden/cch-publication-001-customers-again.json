@@ -1,0 +1,62 @@
+{
+  "columns": [
+    {
+      "bits": 64,
+      "name": "CUSTOMER_COUNT",
+      "nullable": false,
+      "signed": true,
+      "type": "integer"
+    }
+  ],
+  "contract": "accipiter.result",
+  "contract_version": "1.1.0",
+  "receipt": {
+    "audit_link": {
+      "chain_id": "@any",
+      "hash": "@any",
+      "seq": "@any"
+    },
+    "cache": true,
+    "columns": [
+      {
+        "description": "",
+        "label": "",
+        "name": "CUSTOMER_COUNT"
+      }
+    ],
+    "computed_at": "2026-12-26T12:00:00.000000Z",
+    "confidence": "verifiable",
+    "contract": "accipiter.receipt",
+    "contract_version": "1.0.0",
+    "data_versions_hash": "sha256:90fd5a5b8381696048c49198fe128d5300ba90cf77e5fd3e65d7d3205aa65ae2",
+    "delivered_at": "2026-12-26T12:00:00.000000Z",
+    "engine": {
+      "dialect": "duckdb",
+      "version": "@any"
+    },
+    "freshness": {
+      "data_as_of": "2026-12-25T18:08:01.188Z",
+      "published_at": "2026-12-25T18:08:10.225Z"
+    },
+    "manifest_id": "46d88acdc6e0aa73ac38bf911f934ab0",
+    "model": "@any",
+    "notices": [],
+    "permissions_notice": "This result reflects your access permissions.",
+    "receipt_id": "@any",
+    "reference_time": "2026-12-26T12:00:00.000000Z",
+    "repeatable_until": "2027-01-01T18:08:10.225000Z",
+    "result": {
+      "fingerprint": "acc-fp1:0946f4108cd22b5b4fb7d86400095440190d38cc358257226f3ff48b006918cc",
+      "page_fingerprint": null,
+      "rows": 1
+    },
+    "session_id": null,
+    "time_zone": "America/La_Paz"
+  },
+  "request_id": "@any",
+  "rows": [
+    [
+      2
+    ]
+  ]
+}

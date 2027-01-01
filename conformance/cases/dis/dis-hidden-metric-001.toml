@@ -1,0 +1,19 @@
+# The exact name of a metric that the user may not see finds nothing, and suggests nothing.
+id = "dis-hidden-metric-001"
+rules = ["DIS-1.2"]
+rows = [
+  "behavior/discover/catalog.md#2",
+]
+since = "0.10.0"
+config = "default"
+model = "shop"
+data = "shop"
+clock = "2026-12-26T12:00:00Z"
+doors = "all"
+
+[[steps]]
+id = "search"
+as = "browser-north"
+call = "search_catalog"
+with = { text = "STORE_COUNT" }
+expect = { status = "ok", document = "dis-hidden-metric-001.json" }
