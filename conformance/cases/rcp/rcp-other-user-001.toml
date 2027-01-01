@@ -1,0 +1,55 @@
+# The receipt of another user is as one that does not exist, to get it and to compare it.
+id = "rcp-other-user-001"
+rules = ["RCP-6.1", "RCP-6.7a"]
+rows = [
+  "behavior/receipt/levels-and-functions.md#4",
+  "behavior/receipt/levels-and-functions.md#21",
+]
+since = "0.10.0"
+config = "default"
+model = "shop"
+data = "shop"
+clock = "2026-12-26T12:00:00Z"
+doors = "all"
+
+[[steps]]
+id = "theirs"
+as = "analyst-south"
+call = "query"
+with = { query = { metrics = ["TOTAL_AMOUNT"] } }
+expect = { status = "ok", save = { theirs = "$.request_id" } }
+
+[[steps]]
+id = "mine"
+as = "analyst-north"
+call = "query"
+with = { query = { metrics = ["TOTAL_AMOUNT"] } }
+expect = { status = "ok", save = { mine = "$.request_id" } }
+
+[[steps]]
+id = "get-nonexistent"
+as = "analyst-north"
+call = "get_receipt"
+with = { request_id = "0193a1b2-7c3d-7e4f-8a5b-6c7d8e9f0a1b" }
+expect = { status = "ACC_RCP_NOT_FOUND" }
+
+[[steps]]
+id = "get-theirs"
+as = "analyst-north"
+call = "get_receipt"
+with = { request_id = "${theirs}" }
+expect = { status = "ACC_RCP_NOT_FOUND", identical_to = "get-nonexistent" }
+
+[[steps]]
+id = "compare-nonexistent"
+as = "analyst-north"
+call = "compare_receipts"
+with = { first = "${mine}", second = "0193a1b2-7c3d-7e4f-8a5b-6c7d8e9f0a1b" }
+expect = { status = "ACC_RCP_NOT_FOUND" }
+
+[[steps]]
+id = "compare-theirs"
+as = "analyst-north"
+call = "compare_receipts"
+with = { first = "${mine}", second = "${theirs}" }
+expect = { status = "ACC_RCP_NOT_FOUND", identical_to = "compare-nonexistent" }

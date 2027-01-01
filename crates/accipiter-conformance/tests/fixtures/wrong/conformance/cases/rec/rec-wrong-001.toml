@@ -1,0 +1,78 @@
+# One expectation of each kind put wrong on purpose, and one step that is right.
+id = "rec-wrong-001"
+rules = ["REC-1.1"]
+since = "0.1.0"
+config = "default"
+model = "shop"
+data = "shop"
+clock = "2026-12-26T12:00:00Z"
+doors = ["api"]
+
+[[steps]]
+id = "right"
+as = "analyst-north"
+call = "query"
+with = { query = { dimensions = ["PRODUCTS.CATEGORY"], metrics = ["TOTAL_AMOUNT"] } }
+expect = { status = "ok", rows = "right.csv", save = { fingerprint = "$.receipt.result.fingerprint" } }
+
+[[steps]]
+id = "wrong-status"
+as = "analyst-north"
+call = "query"
+with = { query = { dimensions = ["PRODUCTS.CATEGORY"], metrics = ["TOTAL_AMOUNT"] } }
+expect = { status = "ACC_REC_REQUEST_MALFORMED" }
+
+[[steps]]
+id = "wrong-code"
+as = "analyst-north"
+call = "query"
+with = { query = { dimensions = ["STORES.CITY"] } }
+expect = { status = "ACC_REC_REQUEST_MALFORMED" }
+
+[[steps]]
+id = "wrong-rows"
+as = "analyst-north"
+call = "query"
+with = { query = { dimensions = ["PRODUCTS.CATEGORY"], metrics = ["TOTAL_AMOUNT"] } }
+expect = { rows = "wrong.csv" }
+
+[[steps]]
+id = "wrong-order"
+as = "analyst-north"
+call = "query"
+with = { sql = "SELECT product_id, category FROM shop.products ORDER BY product_id" }
+expect = { rows = "reversed.csv", order = "exact" }
+
+[[steps]]
+id = "wrong-fingerprint"
+as = "analyst-north"
+call = "query"
+with = { query = { dimensions = ["PRODUCTS.CATEGORY"], metrics = ["TOTAL_AMOUNT"] } }
+expect = { fingerprint = "${fingerprint}0" }
+
+[[steps]]
+id = "wrong-document"
+as = "analyst-north"
+call = "open_session"
+expect = { document = "empty.json" }
+
+[[steps]]
+id = "wrong-audit"
+as = "analyst-north"
+call = "query"
+with = { query = { dimensions = ["PRODUCTS.CATEGORY"], metrics = ["TOTAL_AMOUNT"] } }
+expect = { audit = { records = 1, purpose = "discover", outcome = "error" } }
+
+[[steps]]
+id = "wrong-absent"
+as = "analyst-north"
+call = "query"
+with = { query = { dimensions = ["PRODUCTS.CATEGORY"], metrics = ["TOTAL_AMOUNT"] } }
+expect = { absent = ["BOOKS"] }
+
+[[steps]]
+id = "wrong-identical"
+as = "analyst-north"
+call = "query"
+with = { query = { dimensions = ["PRODUCTS.CATEGORY"], metrics = ["TOTAL_AMOUNT"] } }
+expect = { identical_to = "wrong-rows" }

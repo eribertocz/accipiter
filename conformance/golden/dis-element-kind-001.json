@@ -1,0 +1,10 @@
+{
+  "class": "invalid_request",
+  "code": "ACC_DIS_REQUEST_INVALID",
+  "contract": "accipiter.error",
+  "contract_version": "1.0.0",
+  "location": "/kind",
+  "message": "The discover request is invalid.",
+  "request_id": "@any",
+  "source": "accipiter"
+}

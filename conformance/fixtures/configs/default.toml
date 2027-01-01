@@ -1,0 +1,112 @@
+# The configuration of a replica of the conformance suite, for one computer: both doors without
+# encryption on this machine, its places and its secrets in the directory of the run, and the
+# catalog of Mergus beside them. The runner replaces its variables (`src/live/configuration.rs` of
+# `accipiter-conformance`).
+business_time_zone = "America/La_Paz"
+environment = "development"
+
+[deployment]
+expected_replicas = 1
+closed_sessions_poll_seconds = 1
+
+[telemetry]
+otlp_endpoint = "http://127.0.0.1:${telemetry_port}"
+
+[identity]
+resource = "https://localhost:${api_port}"
+# Development mode, in which the traces may go to the receiver of the runner without encryption
+# (OPS-5.1). Its own issuer, `dev`, is not the one of the identities of the suite.
+dev_issuer = true
+
+[[identity.issuers]]
+id = "company"
+issuer = "${issuer_company}"
+algorithms = ["EdDSA"]
+clock_tolerance_seconds = 60
+roles_claim = "roles"
+roles_allow = ["analyst", "stock_keeper"]
+max_scopes = ["accipiter:discover", "accipiter:query", "accipiter:audit", "accipiter:operate",
+              "accipiter:admin"]
+
+[identity.issuers.attributes]
+region = "region"
+
+[[identity.issuers]]
+id = "partners"
+issuer = "${issuer_partners}"
+algorithms = ["EdDSA"]
+roles_claim = "roles"
+roles_allow = ["analyst", "stock_keeper"]
+max_scopes = ["accipiter:discover", "accipiter:query"]
+
+[identity.issuers.attributes]
+region = "region"
+
+[doors.api]
+enabled = true
+listen = "127.0.0.1:${api_port}"
+
+[doors.mcp]
+enabled = true
+resource = "http://localhost:${mcp_port}/mcp"
+listen = "127.0.0.1:${mcp_port}"
+
+[limits.defaults]
+timeout_seconds = 60
+max_rows = 1000
+max_result_bytes = "16MB"
+requests_per_minute = 10000
+concurrent_requests = 20
+workers = 1
+worker_memory = "512MB"
+worker_threads = 1
+worker_temp = "512MB"
+
+[limits.lanes.screen]
+workers = 1
+
+[limits.lanes.agents]
+workers = 1
+
+[cache]
+enabled = true
+
+[cache.memory]
+max_bytes = 67108864
+
+[mergus]
+catalog_url = "${root}/gold/catalog"
+environment = "prod"
+
+[executors.duckdb.sources."ducklake:prod"]
+
+[storage.durable]
+url = "${root}/durable"
+max_bytes = "1GB"
+
+[storage.seals]
+url = "${root}/seals"
+max_bytes = "1GB"
+
+[storage.work]
+url = "${root}/work"
+max_bytes = "1GB"
+
+[storage.local_temp]
+path = "${root}/local"
+max_bytes = "2GB"
+
+[storage]
+owner_digest_key = { file = "${root}/secrets/owner" }
+
+[receipts]
+signing_key = { file = "${root}/secrets/receipt" }
+
+[sessions]
+signing_key = { file = "${root}/secrets/session" }
+publication_poll_seconds = 1
+
+[audit]
+retention_days = 30
+sealed_key = { file = "${root}/secrets/master" }
+seal_signing_key = { file = "${root}/secrets/seal" }

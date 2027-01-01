@@ -1,0 +1,47 @@
+# A token without scopes opens no function.
+id = "idn-no-scopes-001"
+rules = ["IDN-6.5"]
+rows = [
+  "behavior/identity/attack-catalog.md#25",
+]
+since = "0.10.0"
+config = "default"
+model = "shop"
+data = "shop"
+clock = "2026-12-26T12:00:00Z"
+doors = "all"
+
+[[steps]]
+id = "query"
+as = "nobody-without-scopes"
+call = "query"
+with = { query = { metrics = ["TOTAL_AMOUNT"] } }
+expect = { status = "ACC_IDN_SCOPE_INSUFFICIENT" }
+
+[[steps]]
+id = "open_session"
+as = "nobody-without-scopes"
+call = "open_session"
+with = {}
+expect = { status = "ACC_IDN_SCOPE_INSUFFICIENT" }
+
+[[steps]]
+id = "list_catalog"
+as = "nobody-without-scopes"
+call = "list_catalog"
+with = {}
+expect = { status = "ACC_IDN_SCOPE_INSUFFICIENT" }
+
+[[steps]]
+id = "freshness"
+as = "nobody-without-scopes"
+call = "freshness"
+with = {}
+expect = { status = "ACC_IDN_SCOPE_INSUFFICIENT" }
+
+[[steps]]
+id = "get_receipt"
+as = "nobody-without-scopes"
+call = "get_receipt"
+with = { request_id = "none" }
+expect = { status = "ACC_IDN_SCOPE_INSUFFICIENT" }

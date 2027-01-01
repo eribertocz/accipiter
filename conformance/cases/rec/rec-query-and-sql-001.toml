@@ -1,0 +1,19 @@
+# A request asks with a query or with SQL, never with both.
+id = "rec-query-and-sql-001"
+rules = ["REC-2.2"]
+rows = [
+  "behavior/request-path.md#5",
+]
+since = "0.10.0"
+config = "default"
+model = "shop"
+data = "shop"
+clock = "2026-12-26T12:00:00Z"
+doors = "all"
+
+[[steps]]
+id = "ask"
+as = "analyst-north"
+call = "query"
+with = { query = { metrics = ["TOTAL_AMOUNT"] }, sql = "SELECT 1" }
+expect = { status = "ACC_REC_QUERY_OR_SQL" }

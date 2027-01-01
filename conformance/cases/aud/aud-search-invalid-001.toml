@@ -1,0 +1,33 @@
+# A search by an issuer without a subject is refused, and so is a cursor of other filters.
+id = "aud-search-invalid-001"
+rules = ["AUD-8.1a"]
+rows = [
+  "behavior/audit/reading-and-expiry.md#3b",
+]
+since = "0.5.0"
+config = "default"
+model = "shop"
+data = "shop"
+clock = "2026-12-26T12:00:00Z"
+doors = ["api"]
+
+[[steps]]
+id = "issuer-alone"
+as = "auditor-north"
+call = "search_audit"
+with = { from = "2026-12-26T00:00:00Z", to = "2026-12-27T00:00:00Z", limit = 1, issuer_id = "company" }
+expect = { status = "ACC_AUD_SEARCH_INVALID" }
+
+[[steps]]
+id = "first-page"
+as = "auditor-north"
+call = "search_audit"
+with = { from = "2026-12-26T00:00:00Z", to = "2026-12-27T00:00:00Z", limit = 1 }
+expect = { status = "ok", save = { cursor = "$.next_cursor" } }
+
+[[steps]]
+id = "cursor-of-other-filters"
+as = "auditor-north"
+call = "search_audit"
+with = { from = "2026-12-26T00:00:00Z", to = "2026-12-27T00:00:00Z", limit = 1, subject = "analyst-1", issuer_id = "company", cursor = "${cursor}" }
+expect = { status = "ACC_AUD_SEARCH_INVALID" }

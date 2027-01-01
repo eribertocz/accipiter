@@ -1,0 +1,26 @@
+# Two users with different attributes never receive the result of each other.
+id = "cch-row-rule-001"
+rules = ["CCH-1.2"]
+rows = [
+  "behavior/cache.md#2",
+]
+since = "0.10.0"
+config = "default"
+model = "shop"
+data = "shop"
+clock = "2026-12-26T12:00:00Z"
+doors = "all"
+
+[[steps]]
+id = "north"
+as = "analyst-north"
+call = "query"
+with = { query = { dimensions = ["CUSTOMERS.REGION"], metrics = ["CUSTOMER_COUNT"] } }
+expect = { status = "ok", rows = "cch-row-rule-001-north.csv" }
+
+[[steps]]
+id = "south"
+as = "analyst-south"
+call = "query"
+with = { query = { dimensions = ["CUSTOMERS.REGION"], metrics = ["CUSTOMER_COUNT"] } }
+expect = { status = "ok", rows = "cch-row-rule-001-south.csv", absent = ["NORTH"] }

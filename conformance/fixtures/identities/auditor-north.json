@@ -1,0 +1,1 @@
+{"issuer": "company", "subject": "auditor-2", "scopes": ["accipiter:audit", "accipiter:query"], "roles": ["analyst"], "attributes": {"region": "NORTH"}}

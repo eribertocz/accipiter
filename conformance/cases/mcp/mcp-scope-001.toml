@@ -1,0 +1,42 @@
+# A tool whose scope the token does not have is refused as the door of the protocol does, and a
+# request of another user does not exist for an auditor.
+id = "mcp-scope-001"
+rules = ["MCP-6.3", "MCP-3.8", "MCP-1.2"]
+rows = [
+  "doors/mcp.md#32",
+  "doors/mcp-tools.md#8",
+]
+since = "0.10.0"
+config = "default"
+model = "shop"
+data = "shop"
+clock = "2026-12-26T12:00:00Z"
+doors = ["mcp"]
+
+[[steps]]
+id = "without-the-scope"
+as = "browser-north"
+call = "query"
+with = { query = { metrics = ["TOTAL_AMOUNT"] } }
+expect = { status = "ACC_IDN_SCOPE_INSUFFICIENT" }
+
+[[steps]]
+id = "ask"
+as = "analyst-north"
+call = "query"
+with = { query = { metrics = ["TOTAL_AMOUNT"] } }
+expect = { status = "ok", save = { theirs = "$.request_id" } }
+
+[[steps]]
+id = "nonexistent"
+as = "auditor-north"
+call = "compare_receipts"
+with = { first = "none", second = "none" }
+expect = { status = "ACC_RCP_NOT_FOUND" }
+
+[[steps]]
+id = "of-another-user"
+as = "auditor-north"
+call = "compare_receipts"
+with = { first = "${theirs}", second = "${theirs}" }
+expect = { status = "ACC_RCP_NOT_FOUND", identical_to = "nonexistent" }

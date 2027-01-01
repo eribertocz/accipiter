@@ -1,0 +1,27 @@
+# The tolerance of the issuer is 60 seconds.
+id = "idn-expired-token-001"
+rules = ["IDN-3.8"]
+rows = [
+  "behavior/identity/attack-catalog.md#16",
+  "behavior/identity/attack-catalog.md#17",
+]
+since = "0.10.0"
+config = "default"
+model = "shop"
+data = "shop"
+clock = "2026-12-26T12:00:00Z"
+doors = "all"
+
+[[steps]]
+id = "after-the-tolerance"
+as = "analyst-expired-61-seconds-ago"
+call = "query"
+with = { query = { metrics = ["TOTAL_AMOUNT"] } }
+expect = { status = "ACC_IDN_TOKEN_INVALID", audit = { records = 1, outcome = "ACC_IDN_TOKEN_EXPIRED" } }
+
+[[steps]]
+id = "within-the-tolerance"
+as = "analyst-expired-59-seconds-ago"
+call = "query"
+with = { query = { metrics = ["TOTAL_AMOUNT"] } }
+expect = { status = "ok" }
