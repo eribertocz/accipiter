@@ -468,8 +468,19 @@ Until the first byte of a result leaves, a query that fails answers with its err
 reaches its time limit can become a job. A larger `buffer_before_first_byte` leaves more time for both,
 and takes that memory for each answer that is being sent.
 
-A request with the header `Idempotency-Key`, or the field `idempotency_key`, runs once however many
-times the client sends it within 24 hours (REC-10). This needs no section.
+The header `Idempotency-Key`, or the field `idempotency_key`, lets a client send a request again
+without starting it twice (REC-10). This needs no section. What the second one gets depends on the
+first (REC-10.3a):
+
+- **It still runs:** the second shares its execution. On another replica it waits until the first
+  ends, at most the time limit of its lane, and then goes on as a new request.
+- **It became a job:** the second gets that job.
+- **It was a query that ended:** the second runs as a new request, with its own receipt. The cache
+  normally answers it.
+- **It failed or was cancelled:** its key is free, and the second runs as a new request.
+
+The same key with another request answers `ACC_REC_IDEMPOTENCY_CONFLICT` (REC-10.4). A key is kept for
+24 hours.
 
 ### Protecting the seals: a copy and time stamps
 
@@ -817,7 +828,9 @@ delete that folder. Never delete another one of the durable place.
 
 - The jobs, `/v1/jobs`, answer as [this guide says](#jobs-queries-in-the-background). Without
   `[jobs]`, creating one answers `ACC_JOB_NOT_ENABLED`.
-- A request with an idempotency key runs once, and the same key with another request answers
+- A request sent again with its idempotency key shares the first while it runs, or gets the job it
+  became. Once a query ended, it runs again as a new request, with another receipt, which the cache
+  normally answers (REC-10.3a). The same key with another request answers
   `ACC_REC_IDEMPOTENCY_CONFLICT` (REC-10.4).
 - Browsers of an allowed origin may send `Idempotency-Key` and `Prefer` (API-2.6).
 
