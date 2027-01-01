@@ -14,7 +14,7 @@ use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_contracts::documents::request::RequestForm;
 use accipiter_core::{AuditCaller, Identity};
-use accipiter_ports::{AuditEvent, CompileFailure, ReadAction, Scope};
+use accipiter_ports::{AuditEvent, CompileFailure, ReadAction, Scope, UserType};
 use query_support::{
     Harness, Kept, PINNED_MANIFEST, PINNED_REFERENCE_TIME, PINNED_TIME_ZONE, TestCompiler,
     identity, pinned_model,
@@ -368,4 +368,28 @@ fn rcp_6_5a_a_value_the_compiler_ties_to_no_personal_field_is_shown() {
         answer["parameters"],
         json!([{"position": 1, "logical_type": {"kind": "string"}, "value": "North"}])
     );
+}
+
+#[test]
+fn rcp_5_2a_a_request_is_compiled_again_for_every_type_of_user() {
+    for user_type in [UserType::External, UserType::Machine] {
+        let harness = Harness::new();
+        let mut kept = Kept::new(FIRST, 7);
+        kept.identity.user_type = user_type;
+        harness.keep(&kept);
+        full(&harness, FIRST).unwrap();
+        let seen = harness.compiler.seen.lock().unwrap().clone();
+        assert_eq!(seen.len(), 1);
+    }
+}
+
+#[test]
+fn rcp_6_4_a_store_that_does_not_answer_gives_no_level() {
+    let harness = kept();
+    harness.kept.unavailable.store(true, Ordering::SeqCst);
+    assert_eq!(code(full(&harness, FIRST)), "ACC_OPS_STORAGE_UNAVAILABLE");
+    let harness = kept();
+    let history = &harness.regeneration.history;
+    history.unavailable.store(true, Ordering::SeqCst);
+    assert_eq!(code(full(&harness, FIRST)), "ACC_AUD_UNAVAILABLE");
 }

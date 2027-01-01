@@ -16,6 +16,8 @@ use super::{Pace, TestAudit, batch};
 /// What the test executor does.
 #[derive(Debug, Clone)]
 pub enum Behavior {
+    /// Gives a batch whose column is not of the type of the plan.
+    OtherType,
     /// Delivers these batches, then succeeds.
     Rows(Vec<Vec<i64>>),
     /// Delivers one batch of texts, then succeeds.
@@ -134,6 +136,12 @@ impl Executor for TestExecutor {
                 for values in &rows {
                     deliver(batch(values));
                 }
+                Ok(())
+            }
+            Behavior::OtherType => {
+                let column = arrow::array::Float64Array::from(vec![1.5]);
+                let column: arrow::array::ArrayRef = Arc::new(column);
+                deliver(RecordBatch::try_from_iter([("n", column)]).unwrap());
                 Ok(())
             }
             Behavior::Texts(texts) => {

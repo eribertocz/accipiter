@@ -7,7 +7,7 @@ use std::num::NonZeroU64;
 use accipiter_contracts::{RequestId, SignedReceipt, Timestamp};
 use accipiter_ports::{
     AdoptionEntry, AuditLink, Identity, KeptRequest, ListedPublication, ManifestId, ReceiptOwner,
-    SealedContent, SecurityContext, UtcTimestamp,
+    SealedContent, SecurityContext, UserType, UtcTimestamp,
 };
 use serde_json::{Map, Value, json};
 
@@ -87,35 +87,39 @@ impl Kept {
     fn start(&self) -> Map<String, Value> {
         let identity = &self.identity;
         object(json!({
-            "kind": "request",
-            "phase": "start",
-            "request_id": self.request_id.to_string(),
-            "lane": identity.lane.as_str(),
-            "identity": {
-                "issuer_id": identity.issuer_id.as_str(),
-                "subject": identity.subject.as_str(),
-                "user_type": "internal",
-                "actor": identity.actor,
-                "token_id": identity.token_id,
-            },
-            "scopes": identity.scopes.iter().map(|scope| scope.name()).collect::<Vec<_>>(),
-            "roles": identity.roles,
-            "attribute_names": identity.attributes.keys().collect::<Vec<_>>(),
-            "pinned": {
-                "model": pinned_model(),
-                "manifest_id": PINNED_MANIFEST,
-                "reference_time": PINNED_REFERENCE_TIME,
-                "time_zone": PINNED_TIME_ZONE,
-            },
-            "plan": {
-                "plan_hash": self.plan_hash,
-                "cache_key": "b".repeat(64),
-                "producer": self.producer,
-                "dialect": "test",
-                "data_source": "warehouse",
-            },
-            "sealed": {"period": "2027-01-15", "nonce": "bm9uY2U=", "ciphertext": "c2VhbGVk"},
-        }))
+                   "kind": "request",
+                   "phase": "start",
+                   "request_id": self.request_id.to_string(),
+                   "lane": identity.lane.as_str(),
+                   "identity": {
+                       "issuer_id": identity.issuer_id.as_str(),
+                       "subject": identity.subject.as_str(),
+                       "user_type": match identity.user_type {
+        UserType::Internal => "internal",
+        UserType::External => "external",
+        UserType::Machine => "machine",
+        },
+                       "actor": identity.actor,
+                       "token_id": identity.token_id,
+                   },
+                   "scopes": identity.scopes.iter().map(|scope| scope.name()).collect::<Vec<_>>(),
+                   "roles": identity.roles,
+                   "attribute_names": identity.attributes.keys().collect::<Vec<_>>(),
+                   "pinned": {
+                       "model": pinned_model(),
+                       "manifest_id": PINNED_MANIFEST,
+                       "reference_time": PINNED_REFERENCE_TIME,
+                       "time_zone": PINNED_TIME_ZONE,
+                   },
+                   "plan": {
+                       "plan_hash": self.plan_hash,
+                       "cache_key": "b".repeat(64),
+                       "producer": self.producer,
+                       "dialect": "test",
+                       "data_source": "warehouse",
+                   },
+                   "sealed": {"period": "2027-01-15", "nonce": "bm9uY2U=", "ciphertext": "c2VhbGVk"},
+               }))
     }
 
     fn end(&self) -> Option<Map<String, Value>> {

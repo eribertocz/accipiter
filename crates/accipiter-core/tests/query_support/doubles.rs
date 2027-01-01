@@ -328,11 +328,29 @@ impl KeptReceipts for TestKept {
         let outcome = if self.unavailable.load(Ordering::SeqCst) {
             Err(StoreError::Unavailable)
         } else {
-            let entry = (request_id, owner.clone(), receipt.clone());
-            self.kept.lock().unwrap().push(entry);
-            Ok(())
+            let mut kept = self.kept.lock().unwrap();
+            if kept.iter().any(|(id, _, _)| *id == request_id) {
+                // As the durable place, which writes a receipt only if absent.
+                Err(StoreError::Unavailable)
+            } else {
+                kept.push((request_id, owner.clone(), receipt.clone()));
+                Ok(())
+            }
         };
         Box::pin(async move { outcome })
+    }
+
+    fn keep_again<'a>(
+        &'a self,
+        request_id: RequestId,
+        owner: &'a ReceiptOwner,
+        receipt: &'a SignedReceipt,
+    ) -> PortFuture<'a, Result<(), StoreError>> {
+        if !self.unavailable.load(Ordering::SeqCst) {
+            let is_other = |kept: &(RequestId, ReceiptOwner, SignedReceipt)| kept.0 != request_id;
+            self.kept.lock().unwrap().retain(is_other);
+        }
+        self.keep(request_id, owner, receipt)
     }
 
     fn find<'a>(
@@ -380,6 +398,10 @@ pub struct TestStatuses {
     pub statuses: Mutex<Vec<(RequestOwner, RequestStatus)>>,
     pub writes: Mutex<Vec<RequestStatus>>,
     pub marks: Mutex<Vec<(RequestId, CancelledBy)>>,
+    /// Whether no status can be read.
+    pub unreadable: AtomicBool,
+    /// Whether no cancellation mark can be written.
+    pub unmarkable: AtomicBool,
     /// Whether the write of a status that waits in the queue does not end while it is set.
     pub stuck: Arc<AtomicBool>,
 }
@@ -420,6 +442,9 @@ impl RequestStatuses for TestStatuses {
         request_id: RequestId,
         reader: &'a RequestOwner,
     ) -> PortFuture<'a, Result<Option<FoundStatus>, StoreError>> {
+        if self.unreadable.load(Ordering::SeqCst) {
+            return Box::pin(async { Err(StoreError::Unavailable) });
+        }
         let found = self
             .statuses
             .lock()
@@ -442,6 +467,9 @@ impl RequestStatuses for TestStatuses {
         request_id: RequestId,
         by: CancelledBy,
     ) -> PortFuture<'_, Result<(), StoreError>> {
+        if self.unmarkable.load(Ordering::SeqCst) {
+            return Box::pin(async { Err(StoreError::Unavailable) });
+        }
         let mut marks = self.marks.lock().unwrap();
         if !marks.iter().any(|(id, _)| *id == request_id) {
             marks.push((request_id, by));

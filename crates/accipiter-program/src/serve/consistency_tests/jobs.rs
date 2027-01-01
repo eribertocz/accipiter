@@ -9,16 +9,14 @@ use std::time::Duration;
 use accipiter_contracts::RequestId;
 use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::audit_record::Purpose;
+use accipiter_contracts::documents::job::Job;
 use accipiter_contracts::stage_one::{RequestSizeLimit, check_request};
-use accipiter_core::interfaces::{
-    FoundJob, JobRecord, JobRequest, JobStore, PortFuture, StoreError, Version,
-};
 use accipiter_core::{JobTimes, ResultItem};
-use accipiter_ports::{Identity, ObjectStore, Scope, UtcTimestamp};
+use accipiter_ports::{Identity, ObjectStore, Scope};
 use accipiter_storage::places::ObjectKey;
-use tokio::sync::watch;
 
 use super::super::jobs::Kept;
+use super::freezing::Freezing;
 use super::observe::{analyst, question, statuses};
 use super::replica::Replica;
 use super::run::{Kind, Run};
@@ -36,103 +34,6 @@ fn creator() -> Identity {
     Identity {
         scopes,
         ..analyst()
-    }
-}
-
-/// The store of the jobs of a replica that a case freezes: from its first part until it thaws,
-/// nothing that the replica writes reaches the work place.
-struct Freezing {
-    store: Arc<dyn JobStore>,
-    frozen: watch::Sender<Option<bool>>,
-}
-
-impl Freezing {
-    /// Waits while the replica is frozen.
-    async fn thawed(&self) {
-        let mut frozen = self.frozen.subscribe();
-        let _ = frozen.wait_for(|frozen| *frozen != Some(true)).await;
-    }
-
-    /// Waits until the replica froze.
-    async fn froze(&self) {
-        let mut frozen = self.frozen.subscribe();
-        let _ = frozen.wait_for(Option::is_some).await;
-    }
-}
-
-impl JobStore for Freezing {
-    fn create<'a>(
-        &'a self,
-        record: &'a JobRecord,
-        request: &'a JobRequest,
-    ) -> PortFuture<'a, Result<Version, StoreError>> {
-        self.store.create(record, request)
-    }
-
-    fn list(&self) -> PortFuture<'_, Result<Vec<RequestId>, StoreError>> {
-        self.store.list()
-    }
-
-    fn find(&self, job_id: RequestId) -> PortFuture<'_, Result<Option<FoundJob>, StoreError>> {
-        self.store.find(job_id)
-    }
-
-    fn request(&self, job_id: RequestId) -> PortFuture<'_, Result<Option<JobRequest>, StoreError>> {
-        self.store.request(job_id)
-    }
-
-    fn update<'a>(
-        &'a self,
-        record: &'a JobRecord,
-        expected: &'a Version,
-    ) -> PortFuture<'a, Result<Option<Version>, StoreError>> {
-        Box::pin(async {
-            self.thawed().await;
-            self.store.update(record, expected).await
-        })
-    }
-
-    fn write_part(
-        &self,
-        job_id: RequestId,
-        run: u32,
-        number: u64,
-        part: Vec<u8>,
-    ) -> PortFuture<'_, Result<(), StoreError>> {
-        Box::pin(async move {
-            self.frozen.send_if_modified(|frozen| {
-                let is_first = frozen.is_none();
-                *frozen = frozen.or(Some(true));
-                is_first
-            });
-            self.thawed().await;
-            self.store.write_part(job_id, run, number, part).await
-        })
-    }
-
-    fn read_part(
-        &self,
-        job_id: RequestId,
-        run: u32,
-        number: u64,
-    ) -> PortFuture<'_, Result<Option<Vec<u8>>, StoreError>> {
-        self.store.read_part(job_id, run, number)
-    }
-
-    fn remove_result(&self, job_id: RequestId, run: u32) -> PortFuture<'_, Result<(), StoreError>> {
-        self.store.remove_result(job_id, run)
-    }
-
-    fn remove(&self, job_id: RequestId) -> PortFuture<'_, Result<(), StoreError>> {
-        self.store.remove(job_id)
-    }
-
-    fn remove_strays<'a>(
-        &'a self,
-        known: &'a BTreeSet<RequestId>,
-        before: UtcTimestamp,
-    ) -> PortFuture<'a, Result<(), StoreError>> {
-        self.store.remove_strays(known, before)
     }
 }
 
@@ -158,15 +59,20 @@ async fn create(replica: &Replica) -> RequestId {
     RequestId::parse(job.job_id.as_str()).unwrap()
 }
 
-/// The name of the state of `job_id` that `replica` answers.
-async fn state(replica: &Replica, job_id: RequestId) -> String {
+/// The document of `job_id` that `replica` answers.
+async fn document(replica: &Replica, job_id: RequestId) -> Job {
     let received = replica.path.receive(Door::Api, Purpose::Query).unwrap();
     let requested = job_id.to_string();
     let caller = creator();
     let status = replica
         .path
         .job_status(&received, &caller, &requested, None);
-    let state = serde_json::to_value(status.await.unwrap().state).unwrap();
+    status.await.unwrap()
+}
+
+/// The name of the state of `job_id` that `replica` answers.
+async fn state(replica: &Replica, job_id: RequestId) -> String {
+    let state = serde_json::to_value(document(replica, job_id).await.state).unwrap();
     state.as_str().unwrap().to_owned()
 }
 
@@ -178,7 +84,10 @@ async fn until(replica: &Replica, job_id: RequestId, expected: &str) {
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    panic!("the job is {}", state(replica, job_id).await);
+    panic!(
+        "it is not {expected}: {:?}",
+        document(replica, job_id).await
+    );
 }
 
 /// The publications that the rows of the result of `job_id` name, as `replica` collects it.
@@ -230,9 +139,14 @@ fn on_disk(name: &str) -> Option<Run> {
     run_with_jobs(Run::on_disk(name, &[P1]))
 }
 
-/// Jobs created on one replica run once each, in either, and each replica gives every result.
-fn no_job_runs_twice(run: &Run) {
-    let replicas = ["first", "second"].map(|name| run.replica_with(name, hurry));
+/// Jobs created on the first replica of `names` run once each, in any, and each replica gives
+/// every result.
+fn no_job_runs_twice(run: &Run, names: &[&str]) {
+    let replicas: Vec<_> = names
+        .iter()
+        .map(|name| run.replica_with(name, hurry))
+        .collect();
+    let last = replicas.last().unwrap();
     run.runtime.block_on(async {
         let mut created = Vec::new();
         for _ in 0..JOBS {
@@ -243,7 +157,7 @@ fn no_job_runs_twice(run: &Run) {
         }
         let mut runs = Vec::new();
         for job_id in created {
-            until(&replicas[1], job_id, "succeeded").await;
+            until(last, job_id, "succeeded").await;
             for replica in &replicas {
                 let rows = collected(replica, job_id).await;
                 assert!(!rows.is_empty() && rows.iter().all(|row| row == P1));
@@ -258,21 +172,43 @@ fn no_job_runs_twice(run: &Run) {
     });
 }
 
-/// A replica freezes while it stores its result; the other takes its job back once and ends it.
-/// With `thaws`, the first goes on then, and stores nothing.
-fn a_frozen_replica_loses_its_job(run: &Run, thaws: bool) {
+/// The replica `name`, which freezes while it stores its first result, and its store.
+fn freezing(run: &Run, name: &str) -> (Replica, Arc<Freezing>) {
     let mut store = None;
-    let first = run.replica_with("first", |kept| {
+    let replica = run.replica_with(name, |kept| {
         hurry(kept);
         let jobs = kept.jobs.as_mut().unwrap();
-        let freezing = Arc::new(Freezing {
-            store: Arc::clone(&jobs.store),
-            frozen: watch::Sender::new(None),
-        });
+        let freezing = Arc::new(Freezing::new(Arc::clone(&jobs.store)));
         jobs.store = Arc::clone(&freezing) as _;
         store = Some(freezing);
     });
-    let store = store.unwrap();
+    (replica, store.unwrap())
+}
+
+/// A replica freezes alone for longer than it may go without renewing: when it goes on it leaves
+/// its run, of which nothing stays, and the job runs once more.
+fn a_replica_that_froze_alone_runs_its_job_again(run: &Run) {
+    let (replica, store) = freezing(run, "alone");
+    run.runtime.block_on(async {
+        let job_id = create(&replica).await;
+        replica.path.start_jobs();
+        store.froze().await;
+        replica.clock.advance(Duration::from_secs(80));
+        store.thaw();
+        until(&replica, job_id, "succeeded").await;
+        assert_eq!(replica.starts(job_id).await, 2);
+        let rows = collected(&replica, job_id).await;
+        assert!(!rows.is_empty() && rows.iter().all(|row| row == P1));
+        let first_run = format!("jobs/result/{job_id}/1/");
+        let stored = objects(&replica, job_id).await;
+        assert!(stored.iter().all(|(key, _)| !key.starts_with(&first_run)));
+    });
+}
+
+/// A replica freezes while it stores its result; the other takes its job back once and ends it.
+/// With `thaws`, the first goes on then, and stores nothing.
+fn a_frozen_replica_loses_its_job(run: &Run, thaws: bool) {
+    let (first, store) = freezing(run, "first");
     let second = run.replica_with("second", hurry);
     run.runtime.block_on(async {
         let job_id = create(&first).await;
@@ -290,7 +226,7 @@ fn a_frozen_replica_loses_its_job(run: &Run, thaws: bool) {
         let stored = objects(&second, job_id).await;
         if thaws {
             first.clock.advance(Duration::from_secs(80));
-            store.frozen.send_replace(Some(false));
+            store.thaw();
             tokio::time::sleep(Duration::from_millis(500)).await;
             assert_eq!(objects(&second, job_id).await, stored);
         }
@@ -336,7 +272,7 @@ fn nothing_is_readable(run: &Run) {
 fn job_2_2_two_replicas_on_the_object_store_run_no_job_twice() {
     let _turn = one_at_a_time();
     if let Some(run) = on_the_server("jobs-once") {
-        no_job_runs_twice(&run);
+        no_job_runs_twice(&run, &["first", "second"]);
     }
 }
 
@@ -374,5 +310,19 @@ fn job_1_4a_the_object_store_tells_nothing_of_a_job() {
 fn job_1_4a_the_local_disk_tells_nothing_of_a_job() {
     if let Some(run) = on_disk("jobs-sealed-disk") {
         nothing_is_readable(&run);
+    }
+}
+
+#[test]
+fn job_2_2_a_replica_on_local_disk_runs_each_job_once() {
+    if let Some(run) = on_disk("jobs-once-disk") {
+        no_job_runs_twice(&run, &["only"]);
+    }
+}
+
+#[test]
+fn job_2_3a_a_replica_that_froze_alone_runs_its_job_again() {
+    if let Some(run) = on_disk("jobs-frozen-disk") {
+        a_replica_that_froze_alone_runs_its_job_again(&run);
     }
 }

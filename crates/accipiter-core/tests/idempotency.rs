@@ -8,12 +8,14 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use accipiter_contracts::codes::ErrorCode;
-use accipiter_core::{ResultItem, ResultStream};
-use accipiter_ports::{ExecutionFailure, Identity, KeyStage, Subject};
+use accipiter_contracts::codes::{ErrorCode, ExecutionCode};
+use accipiter_core::{JobSettings, ResultItem, ResultStream};
+use accipiter_ports::{
+    CompileDiagnostic, CompileFailure, ExecutionFailure, Identity, KeyStage, Subject,
+};
 use query_support::{
-    Behavior, Harness, MemoryKeys, batches, drain, error_code, identity, query_body, receipt,
-    request,
+    Behavior, Harness, JOBS, MemoryJobs, MemoryKeys, batches, cancel, drain, error_code, identity,
+    idle, query_body, receipt, request,
 };
 
 const KEY: &str = r#", "idempotency_key": "report-7""#;
@@ -209,4 +211,201 @@ fn rec_10_3b_without_its_store_a_request_with_a_key_does_not_run() {
     assert_eq!(code, "ACC_OPS_STORAGE_UNAVAILABLE");
     let (_, without) = harness.run(&query_body(""));
     assert!(receipt(&without.unwrap()).is_some());
+}
+
+#[test]
+fn rec_10_3a_another_replica_goes_on_when_the_first_fails() {
+    let keys = Arc::new(MemoryKeys::default());
+    let (one, two) = (replica(&keys), replica(&keys));
+    let failure = ExecutionFailure::Accipiter(ErrorCode::ExdSourceUnavailable);
+    one.executor
+        .set(Behavior::Gated(vec![], vec![], Some(failure)));
+    let first = one.start(&query_body(KEY));
+    let (received, caller, body) = (two.receive(), identity(), request(&query_body(KEY)));
+    let kept = Arc::clone(&keys);
+    let second = two.runtime.block_on(async {
+        let started = two.path.query(&received, &caller, &body);
+        let freed = async {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            // As the end of the first one does on its replica.
+            kept.kept.lock().unwrap().clear();
+        };
+        tokio::join!(started, freed).0
+    });
+    assert_eq!(drained(&two, vec![second.unwrap()]).len(), 1);
+    assert_eq!(two.executor.executions(), 1);
+    one.executor.open_gate();
+    drained(&one, vec![first]);
+}
+
+#[test]
+fn rec_10_3a_a_request_that_is_refused_after_it_took_its_key_frees_it() {
+    let keys = Arc::new(MemoryKeys::default());
+    let harness = replica(&keys);
+    *harness.compiler.failure.lock().unwrap() = Some(CompileFailure::Rejected {
+        diagnostics: vec![CompileDiagnostic {
+            code: "EQRY-07".to_owned(),
+            message: "Unknown metric".to_owned(),
+            location: None,
+        }],
+        warnings: Vec::new(),
+    });
+    let code = refused(&harness, &identity(), &query_body(KEY));
+    assert_eq!(code, "EQRY-07");
+    harness.until(|| keys.holder().is_none());
+}
+
+/// A replica with jobs and keys, which runs none yet.
+fn with_jobs(keys: &Arc<MemoryKeys>) -> (Harness, Arc<MemoryJobs>) {
+    let (harness, store) = idle(JOBS);
+    (harness.with_keys(keys), store)
+}
+
+#[test]
+fn rec_10_3_two_creations_at_once_give_one_job() {
+    let (harness, store) = with_jobs(&Arc::default());
+    let (first, second) = (harness.receive(), harness.receive());
+    let (caller, body) = (Harness::background(), request(&query_body(KEY)));
+    let created = harness.runtime.block_on(async {
+        tokio::join!(
+            harness.path.create_job(&first, &caller, &body),
+            harness.path.create_job(&second, &caller, &body),
+        )
+    });
+    assert_eq!(created.0.unwrap().job_id, created.1.unwrap().job_id);
+    assert_eq!(store.jobs.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn rec_10_3a_a_cancelled_job_frees_its_key() {
+    let (harness, store) = with_jobs(&Arc::default());
+    let first = harness.create(&query_body(KEY));
+    cancel(&harness, first);
+    let second = harness.create(&query_body(KEY));
+    assert_ne!(first, second);
+    assert_eq!(store.state(second), "queued");
+}
+
+#[test]
+fn rec_10_3_a_retry_that_joined_a_query_gets_the_job_it_becomes() {
+    let (harness, store) = with_jobs(&Arc::default());
+    let timeout = ExecutionFailure::Execution(ExecutionCode::TimeLimitExceeded);
+    harness
+        .executor
+        .set(Behavior::Gated(vec![], vec![], Some(timeout)));
+    let body = query_body(r#", "allow_background": true, "idempotency_key": "k""#);
+    let (caller, body) = (Harness::background(), request(&body));
+    let mut streams = Vec::new();
+    for _ in 0..2 {
+        let received = harness.receive().taking_jobs();
+        let started = harness.path.query(&received, &caller, &body);
+        streams.push(harness.runtime.block_on(started).unwrap());
+    }
+    harness.executor.open_gate();
+    for items in drained(&harness, streams) {
+        let [ResultItem::Moved(job)] = items.as_slice() else {
+            panic!("{items:?}");
+        };
+        let job_id = accipiter_contracts::RequestId::parse(job.job_id.as_str()).unwrap();
+        assert!(store.jobs.lock().unwrap().contains_key(&job_id));
+    }
+    assert_eq!(store.jobs.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn rec_10_3a_who_waited_for_another_replica_sees_who_has_the_key_now() {
+    for (is_there, code) in [
+        (true, "ACC_REC_IDEMPOTENCY_CONFLICT"),
+        (false, "ACC_OPS_STORAGE_UNAVAILABLE"),
+    ] {
+        let keys = Arc::new(MemoryKeys::default());
+        let (one, two) = (replica(&keys), replica(&keys));
+        one.executor.set(gated());
+        let first = one.start(&query_body(KEY));
+        let (received, caller, body) = (two.receive(), identity(), request(&query_body(KEY)));
+        let refused = two.runtime.block_on(async {
+            let changed = async {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                // The key of another question, or no answer.
+                keys.kept.lock().unwrap()[0].1 = "other".to_owned();
+                keys.unavailable.store(!is_there, Ordering::SeqCst);
+            };
+            tokio::join!(two.path.query(&received, &caller, &body), changed).0
+        });
+        assert_eq!(refused.unwrap_err().code.as_str(), code);
+        assert_eq!(two.executor.executions(), 0);
+        one.executor.open_gate();
+        drained(&one, vec![first]);
+    }
+}
+
+#[test]
+fn rec_10_3a_who_waited_for_another_replica_goes_on_once_it_ends() {
+    let keys = Arc::new(MemoryKeys::default());
+    let (one, two) = (replica(&keys), replica(&keys));
+    one.executor.set(gated());
+    let first = one.start(&query_body(KEY));
+    let (received, caller, body) = (two.receive(), identity(), request(&query_body(KEY)));
+    let second = two.runtime.block_on(async {
+        let ended = async {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            keys.kept.lock().unwrap()[0].2.stage = KeyStage::Ended;
+        };
+        tokio::join!(two.path.query(&received, &caller, &body), ended).0
+    });
+    drained(&two, vec![second.unwrap()]);
+    assert_eq!(two.executor.executions(), 1);
+    one.executor.open_gate();
+    drained(&one, vec![first]);
+}
+
+#[test]
+fn rec_10_3a_who_joined_a_creation_that_is_refused_is_refused_too() {
+    let keys = Arc::new(MemoryKeys::default());
+    let store = Arc::new(MemoryJobs::default());
+    let settings = JobSettings {
+        queue_length: 0,
+        ..JOBS
+    };
+    let harness = Harness::new().with_jobs(&store, settings).with_keys(&keys);
+    let (first, second) = (harness.receive(), harness.receive());
+    let (caller, body) = (Harness::background(), request(&query_body(KEY)));
+    let refused = harness.runtime.block_on(async {
+        tokio::join!(
+            harness.path.create_job(&first, &caller, &body),
+            harness.path.create_job(&second, &caller, &body),
+        )
+    });
+    for refused in [refused.0, refused.1] {
+        assert_eq!(refused.unwrap_err().code.as_str(), "ACC_LIM_QUEUE_FULL");
+    }
+    harness.until(|| keys.holder().is_none());
+}
+
+#[test]
+fn rec_10_3a_who_joined_a_query_that_cannot_move_gets_its_timeout() {
+    let store = Arc::new(MemoryJobs::default());
+    let settings = JobSettings {
+        queue_length: 0,
+        ..JOBS
+    };
+    let harness = Harness::new().with_jobs(&store, settings);
+    let harness = harness.with_keys(&Arc::default());
+    let timeout = ExecutionCode::TimeLimitExceeded;
+    let failure = ExecutionFailure::Execution(timeout);
+    harness
+        .executor
+        .set(Behavior::Gated(vec![], vec![], Some(failure)));
+    let body = query_body(r#", "allow_background": true, "idempotency_key": "k""#);
+    let (caller, body) = (Harness::background(), request(&body));
+    let mut streams = Vec::new();
+    for _ in 0..2 {
+        let received = harness.receive().taking_jobs();
+        let started = harness.path.query(&received, &caller, &body);
+        streams.push(harness.runtime.block_on(started).unwrap());
+    }
+    harness.executor.open_gate();
+    for items in drained(&harness, streams) {
+        assert_eq!(error_code(&items).unwrap(), timeout.text());
+    }
 }

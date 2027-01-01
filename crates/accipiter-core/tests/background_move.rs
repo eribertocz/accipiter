@@ -69,6 +69,7 @@ fn job_4_3_a_query_that_reaches_its_timeout_goes_on_as_the_job_of_its_identifier
         panic!("{items:?}");
     };
     assert_eq!(job.job_id.as_str(), received.request_id.to_string());
+    assert!(format!("{items:?}").contains(job.job_id.as_str()));
     harness.start_jobs();
     harness.until(|| store.state(received.request_id) == "succeeded");
     let timeout = Status::Error {

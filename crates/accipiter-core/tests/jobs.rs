@@ -196,9 +196,9 @@ fn job_1_4_room_is_asked_before_a_job_is_created() {
 #[test]
 fn job_1_4_a_work_place_without_room_ends_the_job() {
     let store = Arc::new(MemoryJobs::default());
-    store.full.store(true, Ordering::SeqCst);
     let harness = replica(&store, JOBS);
     let job_id = harness.create(&query_body(""));
+    store.full.store(true, Ordering::SeqCst);
     harness.until(|| store.phase(job_id).is_final());
     let job = status(&harness, &Harness::background(), job_id).unwrap();
     assert_eq!(job.state, JobState::Failed);

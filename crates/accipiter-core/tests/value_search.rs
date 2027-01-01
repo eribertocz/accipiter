@@ -403,3 +403,11 @@ fn rec_12_1_a_search_its_client_leaves_stops_its_list_and_both_are_recorded() {
     assert_eq!(ended.collect::<Vec<_>>(), [&cancelled, &cancelled]);
     assert_eq!(harness.limits.released.load(Ordering::SeqCst), 1);
 }
+
+#[test]
+fn dis_9_5_a_list_that_is_not_of_texts_ends_the_search() {
+    let harness = harness(&[("sales.region", &[])]);
+    let numbers = Behavior::Rows(vec![vec![1]]);
+    *harness.executor.sequence.lock().unwrap() = [numbers].into();
+    assert_eq!(code(&search(&harness)), "ACC_INTERNAL");
+}

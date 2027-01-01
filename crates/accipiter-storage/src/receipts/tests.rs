@@ -28,11 +28,12 @@ impl ObjectStore for Memory {
 
     fn update(
         &self,
-        _key: &ObjectKey,
-        _bytes: Vec<u8>,
+        key: &ObjectKey,
+        bytes: Vec<u8>,
         _expected: &Version,
     ) -> impl Future<Output = Result<ConditionalWrite, StoreError>> + Send {
-        ready(Err(StoreError::Unavailable))
+        self.0.lock().unwrap().insert(key.clone(), bytes);
+        ready(Ok(ConditionalWrite::Written(Version::new(None, None))))
     }
 
     fn read(
@@ -123,6 +124,26 @@ fn api_4_2_a_receipt_is_kept_once_and_its_owner_is_not_in_clear() {
     let content = String::from_utf8(content.clone()).unwrap();
     assert!(!content.contains("analyst-1"), "{content}");
     assert!(content.ends_with("header.payload.signature\n"));
+}
+
+#[test]
+fn job_2_3_the_receipt_of_the_last_run_takes_the_place_of_the_one_before() {
+    let store = Memory::default();
+    let receipts = DurableReceipts::new(&store, key());
+    let analyst = owner("company", "analyst-1");
+    let second = SignedReceipt::try_from("header.second.signature".to_owned()).unwrap();
+    for receipt in [&receipt(), &second] {
+        block_on(receipts.keep_again(request_id(), &analyst, receipt)).unwrap();
+        let found = block_on(receipts.find(request_id(), &analyst)).unwrap();
+        assert_eq!(found.as_ref(), Some(receipt));
+    }
+    let other = owner("company", "analyst-2");
+    let refused = block_on(receipts.keep_again(request_id(), &other, &receipt()));
+    assert_eq!(refused, Err(StoreError::Unavailable));
+    assert_eq!(
+        block_on(receipts.find(request_id(), &analyst)),
+        Ok(Some(second))
+    );
 }
 
 /// The object of the receipt of `request_id()` with the owner line `owner`.

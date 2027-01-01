@@ -192,9 +192,13 @@ impl Running {
             Ok(stored) => stored,
             Err(document) => return Ended::Stopped(document),
         };
+        if !self.claim.holds().await {
+            // Another replica runs it, and keeps the receipt of its own run.
+            return Ended::Stopped(self.failed(ErrorCode::JobInterrupted));
+        }
         let kept = self
             .path
-            .keep_receipt(self.job_id, identity, &receipt)
+            .keep_job_receipt(self.job_id, identity, &receipt)
             .await;
         if let Err(document) = kept {
             return Ended::Stopped(document);

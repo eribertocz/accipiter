@@ -17,6 +17,7 @@
 
 mod cached;
 mod documents;
+mod freezing;
 mod jobs;
 mod local;
 mod observe;

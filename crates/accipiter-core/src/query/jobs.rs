@@ -188,13 +188,22 @@ impl Jobs {
             .map(|written| written.is_some())
     }
 
-    /// Writes `record` over the state at `expected` and tells who waits for it.
+    /// Writes `record` over the state at `expected` and tells who waits for it. A write whose
+    /// answer did not come counts as written when the store has its record, so that what follows
+    /// the change is not left undone.
     async fn write(
         &self,
         record: accipiter_ports::JobRecord,
         expected: &accipiter_ports::Version,
     ) -> Result<Option<accipiter_ports::Version>, accipiter_ports::StoreError> {
-        let version = self.store.update(&record, expected).await?;
+        let version = match self.store.update(&record, expected).await {
+            Ok(version) => version,
+            Err(error) => {
+                let found = self.store.find(record.job_id).await?;
+                let found = found.filter(|found| found.record == record);
+                Some(found.ok_or(error)?.version)
+            }
+        };
         if let Some(version) = &version {
             self.saw(accipiter_ports::FoundJob {
                 record,

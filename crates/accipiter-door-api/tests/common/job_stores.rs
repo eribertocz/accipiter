@@ -50,6 +50,18 @@ pub struct MemoryJobs {
     pub unavailable: AtomicBool,
     /// Whether the store has no room for a part.
     pub full: AtomicBool,
+    /// Whether the next state is written and its answer is lost.
+    pub answer_lost: AtomicBool,
+    /// Whether the next state is written and its answer takes too long.
+    pub answer_late: AtomicBool,
+    /// Whether somebody else always changes a state first.
+    pub contended: AtomicBool,
+    /// Whether the parts cannot be read.
+    pub parts_unavailable: AtomicBool,
+    /// Whether the requests of the jobs are no longer there.
+    pub without_requests: AtomicBool,
+    /// The jobs that another key sealed, which this replica cannot read.
+    pub unreadable: Mutex<BTreeSet<RequestId>>,
 }
 
 fn version(number: u64) -> Version {
@@ -66,6 +78,30 @@ impl MemoryJobs {
 
     fn next(&self) -> u64 {
         self.versions.fetch_add(1, Ordering::SeqCst)
+    }
+
+    /// Writes `record` as the version `next` over the state at `expected`.
+    fn replace(
+        &self,
+        record: &JobRecord,
+        expected: &Version,
+        next: u64,
+    ) -> Result<Option<Version>, StoreError> {
+        let mut jobs = self.jobs.lock().unwrap();
+        let Some(job) = jobs.get_mut(&record.job_id) else {
+            return Ok(None);
+        };
+        if self.contended.load(Ordering::SeqCst) {
+            return Ok(None);
+        }
+        if version(job.2) != *expected {
+            return Ok(None);
+        }
+        (job.0, job.2) = (record.clone(), next);
+        if self.answer_lost.swap(false, Ordering::SeqCst) {
+            return Err(StoreError::Unavailable);
+        }
+        Ok(Some(version(next)))
     }
 
     /// The state of the job `job_id`.
@@ -97,6 +133,9 @@ impl JobStore for MemoryJobs {
     ) -> PortFuture<'a, Result<Version, StoreError>> {
         Box::pin(async {
             self.answers()?;
+            if self.full.load(Ordering::SeqCst) {
+                return Err(StoreError::Full);
+            }
             let next = self.next();
             let job = (record.clone(), request.clone(), next);
             self.jobs.lock().unwrap().insert(record.job_id, job);
@@ -114,6 +153,9 @@ impl JobStore for MemoryJobs {
     fn find(&self, job_id: RequestId) -> PortFuture<'_, Result<Option<FoundJob>, StoreError>> {
         Box::pin(async move {
             self.answers()?;
+            if self.unreadable.lock().unwrap().contains(&job_id) {
+                return Ok(None);
+            }
             let jobs = self.jobs.lock().unwrap();
             Ok(jobs.get(&job_id).map(|(record, _, number)| FoundJob {
                 record: record.clone(),
@@ -125,6 +167,9 @@ impl JobStore for MemoryJobs {
     fn request(&self, job_id: RequestId) -> PortFuture<'_, Result<Option<JobRequest>, StoreError>> {
         Box::pin(async move {
             self.answers()?;
+            if self.without_requests.load(Ordering::SeqCst) {
+                return Ok(None);
+            }
             let jobs = self.jobs.lock().unwrap();
             Ok(jobs.get(&job_id).map(|(_, request, _)| request.clone()))
         })
@@ -138,15 +183,12 @@ impl JobStore for MemoryJobs {
         Box::pin(async move {
             self.answers()?;
             let next = self.next();
-            let mut jobs = self.jobs.lock().unwrap();
-            let Some(job) = jobs.get_mut(&record.job_id) else {
-                return Ok(None);
-            };
-            if version(job.2) != *expected {
-                return Ok(None);
+            let is_late = self.answer_late.load(Ordering::SeqCst);
+            let written = self.replace(record, expected, next)?;
+            if is_late && written.is_some() && self.answer_late.swap(false, Ordering::SeqCst) {
+                tokio::time::sleep(Duration::from_secs(1)).await;
             }
-            (job.0, job.2) = (record.clone(), next);
-            Ok(Some(version(next)))
+            Ok(written)
         })
     }
 
@@ -176,6 +218,9 @@ impl JobStore for MemoryJobs {
     ) -> PortFuture<'_, Result<Option<Vec<u8>>, StoreError>> {
         Box::pin(async move {
             self.answers()?;
+            if self.parts_unavailable.load(Ordering::SeqCst) {
+                return Err(StoreError::Unavailable);
+            }
             let parts = self.parts.lock().unwrap();
             Ok(parts.get(&(job_id, run, number)).cloned())
         })
@@ -231,6 +276,8 @@ impl MemoryKeys {
 impl IdempotencyKeys for MemoryKeys {
     fn claim<'a>(&'a self, claim: &'a KeyClaim<'a>) -> PortFuture<'a, Result<Claimed, StoreError>> {
         Box::pin(async {
+            // The other requests of the replica go on meanwhile, as with a true store.
+            tokio::task::yield_now().await;
             self.answers()?;
             let mut kept = self.kept.lock().unwrap();
             if let Some((_, content, holder, _)) = kept.iter().find(|kept| kept.0 == *claim.key) {

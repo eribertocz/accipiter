@@ -22,6 +22,8 @@ pub struct TestLimits {
     pub admitted: AtomicU32,
     /// Refuses for the daily quota.
     pub quota_refusal: Mutex<Option<LimitRejection>>,
+    /// Refuses for the simultaneous requests.
+    pub concurrency_refusal: Mutex<Option<LimitRejection>>,
     /// Refuses the lists of a search by value.
     pub lists_refusal: Mutex<Option<LimitRejection>>,
     /// How many lists each search by value took.
@@ -157,6 +159,9 @@ impl RequestLimits for TestLimits {
     }
 
     fn admit_concurrent(&self, _user: &LimitedUser) -> Result<ConcurrencySlot, LimitRejection> {
+        if let Some(refusal) = *self.concurrency_refusal.lock().unwrap() {
+            return Err(refusal);
+        }
         let released = Arc::clone(&self.released);
         Ok(ConcurrencySlot::new(Box::new(move || {
             released.fetch_add(1, Ordering::SeqCst);

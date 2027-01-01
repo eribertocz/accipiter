@@ -104,15 +104,13 @@ impl Claim {
     /// The code the job ends with.
     pub(super) async fn reserve(&self, bytes: u64) -> Result<(), ErrorCode> {
         self.admit(bytes).await?;
-        loop {
-            match self.write(|phase| self.renewed(phase, bytes)).await {
-                Ok(()) => return Ok(()),
-                Err(NotWritten::Lost) => return Err(ErrorCode::JobInterrupted),
-                Err(NotWritten::Unavailable) => {
-                    tokio::time::sleep(self.jobs.settings.times.look).await;
-                }
-            }
-        }
+        let is_written = self.persist(|phase| self.renewed(phase, bytes)).await;
+        is_written.then_some(()).ok_or(ErrorCode::JobInterrupted)
+    }
+
+    /// Whether the job is still of this replica, which its store confirms.
+    pub(super) async fn holds(&self) -> bool {
+        self.persist(|phase| self.renewed(phase, 0)).await
     }
 
     async fn admit(&self, bytes: u64) -> Result<(), ErrorCode> {
@@ -144,11 +142,16 @@ impl Claim {
         })
     }
 
-    /// Ends the run with `phase`, trying again while the store does not answer and the job is
-    /// still of this replica. Whether it was written.
+    /// Ends the run with `phase`. Whether it was written.
     pub(super) async fn finish(&self, phase: &JobPhase) -> bool {
+        self.persist(|_| phase.clone()).await
+    }
+
+    /// Writes what `next` gives for the phase now, trying again while the store does not answer
+    /// and the job is still of this replica. Whether it was written.
+    async fn persist(&self, next: impl Fn(&JobPhase) -> JobPhase) -> bool {
         loop {
-            match self.write(|_| phase.clone()).await {
+            match self.write(&next).await {
                 Ok(()) => return true,
                 Err(NotWritten::Lost) => return false,
                 Err(NotWritten::Unavailable) => {
