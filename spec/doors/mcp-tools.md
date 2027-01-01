@@ -59,6 +59,10 @@ Their order in `tools/list` is that of the table (MCP-3.2). Differences (MCP-3.8
 | `list_catalog`, `model_changes` | What the API door reads from the query string as text is an integer here where it is a number, such as `limit` |
 | `list_catalog` | `view` is `list` when absent, so that an agent does not receive a whole catalog without asking for it. In place of `If-None-Match` it takes `known_version`; when it is the current one, it answers `{"unchanged": true, "catalog_version"}` |
 | `get_receipt` | It takes `request_id` and answers `{"receipt"}` |
+| `check_query`, `start_query` | As `query`: they have none of the members that the door writes. `start_query` takes `idempotency_key` |
+| `start_export` | It takes the arguments of `start_query` and `format` |
+| `get_status` | `wait_seconds` in place of `Prefer` (MCP-7.1) |
+| `get_result` | It answers as `query`, and not in the format of the API door |
 | `compare_receipts` | It answers as to a caller without `accipiter:audit`, whatever the token carries (MCP-1.2) |
 
 Not present in this door: explain, the full receipt, the technical receipt, the audit log,

@@ -127,6 +127,21 @@ of each error class to the protocol of each door.
 | `ACC_DIS_VALUE_SEARCH_FIELD_EXCLUDED` | A field listed for the search by value is excluded from it. |
 | `ACC_DIS_VALUE_SEARCH_FIELD_TOO_LARGE` | A field listed for the search by value has too many values. |
 | `ACC_MCP_ORIGIN_NOT_ALLOWED` | The origin of the request is not allowed. |
+| `ACC_ADM_WARM_PLAN_INVALID` | The warm plan is invalid. |
+| `ACC_API_BATCH_SESSION_REQUIRED` | A batch needs a session ticket. |
+| `ACC_API_BATCH_TOO_LARGE` | The batch has too many requests. |
+| `ACC_JOB_EXPIRED` | The result has expired. |
+| `ACC_JOB_EXPORT_FORMAT` | The export format is not offered. |
+| `ACC_JOB_INTERRUPTED` | The job was interrupted. Create it again. |
+| `ACC_JOB_NOT_ENABLED` | This installation does not offer jobs. |
+| `ACC_JOB_NOT_FOUND` | The job does not exist. |
+| `ACC_JOB_NOT_READY` | The result is not ready yet. |
+| `ACC_JOB_PAGE_OUT_OF_RANGE` | The page does not exist. |
+| `ACC_JOB_PERMISSIONS_CHANGED` | Your permissions changed. Create the job again. |
+| `ACC_JOB_RESULT_CORRUPT` | The stored result cannot be used. Create the job again. |
+| `ACC_JOB_STORAGE_FULL` | There is no room for more stored results. Try again later. |
+| `ACC_JOB_USER_QUOTA` | Your stored results reach your quota. Wait until some expire. |
+| `ACC_REC_IDEMPOTENCY_CONFLICT` | The idempotency key was used with another request. |
 
 ## ERR-2 The error document
 
@@ -152,7 +167,7 @@ of each error class to the protocol of each door.
 | `cancelled` | Cancelled by the client or an operator | 409 | `CANCELLED` |
 | `timeout` | Exceeded the timeout | 504 | `DEADLINE_EXCEEDED` |
 | `unavailable` | Something needed to serve is missing: data store, model, publication, audit log | 503 | `UNAVAILABLE` |
-| `not_implemented` | The function does not exist yet in this version (RDM-4.1) | 501 | `UNIMPLEMENTED` |
+| `not_implemented` | The function does not exist yet in this version (RDM-4.1), or this installation does not offer it (JOB-1.6) | 501 | `UNIMPLEMENTED` |
 | `internal` | Unexpected failure | 500 | `INTERNAL` |
 
 - **ERR-3.1.** In the API door, the error body uses RFC 9457 (`application/problem+json`): `type` is a stable address per code, `urn:accipiter:error:<code>`, `title` is the fixed message, `status` is the HTTP status that the code's table gives, if it gives one (405, 406, 415), and otherwise that of the class in the table, and the fields of `accipiter.error` go as extension members.

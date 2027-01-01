@@ -48,6 +48,7 @@ lock file of the repository is the source of truth.
 | gRPC (SQL door) | `tonic` | 0.14 | Hyperium project | Yes, with a note (TEC-3.2) |
 | Arrow | `arrow` | 60, the version the pinned `duckdb` uses | Apache Arrow | Yes, with a note (TEC-3.5) |
 | SQL door | `arrow-flight` (`flight-sql`) | The version of `arrow` | Apache Arrow | Yes |
+| Parquet | `parquet` (without default features; `arrow`, `snap`), from 0.11.0, only to write and read exported files (JOB-5.2a, RCP-7.4) | 60, as `arrow`: the same project and release | Apache Arrow | Yes, with a note (TEC-3.5) |
 | DuckDB | `duckdb` (without default features; `bundled`, `icu`, `parquet`), from the `duckdb/duckdb-rs` repository (TEC-2.4, decision 0076); from 0.4.0 also the `ducklake` extension binary that the DuckDB project signs for that DuckDB version, pinned by SHA-256 per platform (EXD-2.4, decision 0096) | The one Menura pins (1.20001.0, DuckDB 2.0.1, for Menura 1.5.0), at the commit of that release | DuckDB project | Yes |
 | ClickHouse | `clickhouse` | 0.15 | ClickHouse | Yes |
 | Semantic compiler | `menura-core` | 1.8.0 (git tag `v1.8.0`, commit `bf1ac61a6a938d38ea292de037e377f6299d32de`) | Own project; not on crates.io (TEC-2.4) | — |
@@ -81,7 +82,7 @@ lock file of the repository is the source of truth.
 | S3 client (object storage, OPS-2) | `object_store` brings two unmaintained crates, `chrono` and `humantime` (decision 0063) | The Signature Version 4 examples of the AWS documentation; a real S3-compatible server (TST-3.6) |
 
 - **TEC-4.1.** **Token validation.** A thin layer splits the three parts of the token, decodes them and verifies the signature with `aws-lc-rs`. The checks of IDN-3 are written one by one, and the attack catalog tests them. The same layer signs session tickets and receipts.
-- **TEC-4.2.** The element hash of LtHash32 is HKDF-SHA-512 from `aws-lc-rs`, as RCP-3.3b states. BLAKE2xb, the expansion of the reference implementation, is not offered by `aws-lc-rs`, and TEC-2.2 forbids implementing it, so `acc-fp1` does not reproduce the vectors of the reference implementation and publishes its own.
+- **TEC-4.2.** The element hash of LtHash32 is SHA-384 and AES-256 in counter mode, both from `aws-lc-rs`, as RCP-3.3b states. BLAKE2xb, the expansion of the reference implementation, is not offered by `aws-lc-rs`, and TEC-2.2 forbids implementing it, so `acc-fp2` does not reproduce the vectors of the reference implementation and publishes its own.
 - **TEC-4.3.** **S3 client.** Only the operations OPS-2 needs: put, conditional put (`If-None-Match: *` and `If-Match`), get, head and list. Requests go through `hyper` and `hyper-rustls`, as the client of the identity issuers does; Signature Version 4 is a format around HMAC-SHA-256 and SHA-256 of `aws-lc-rs`. The work place and the local temporary disk are plain files.
 
 ## TEC-5 Tools

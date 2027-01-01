@@ -1,46 +1,49 @@
 # Hand-over (FLU-14.2)
 
-Rewritten whole at every release; at most one page. Written 2026-12-27, for the release of 0.9.0.
+Rewritten whole at every release; at most one page. Written 2027-01-01, for the release of 0.10.0.
 
 ## Released
 
-0.9.0, lanes and fairness, on commit `0088e4e9`. Checked after the release: 36 files, the list of
-sums, the 11 signatures and the digest of the image. `ornis` knows (#348).
+0.10.0, the MCP door, tag `v0.10.0` on commit `bdb15028`, 2027-01-01. The specification author checks the
+files, the signed list and the image after the release run 53137028101, and says it to `ornis` (#348).
 
-## 0.10.0, the MCP door: specified, in work
+## 0.11.0, the jobs: specified
 
-Specification on `main` (decision 0132). Each issue in a session of its own, in this order:
+Needs Menura 1.8.0, released; needs Mergus 0.9.1, released. Decisions 0140 and 0141. In this order, each
+issue in a session of its own:
 
 | When | Issue | Area |
 |---|---|---|
-| Started 2026-12-27 | #550 | The code that the API door and the MCP door share |
-| After #550, both at once | #551, #552 | Personal data in the catalog; the MCP door up to the tools |
-| After #552, both at once | #555, #568 | The scheduled checks; one form before 1.0.0 (decision 0134) |
-| After #551, #552, #555 and #568 | #553 | The tools of the MCP door |
-| Merged 2026-12-29 | #561 | Menura 1.8.0 |
-| Last, started 2026-12-29 | #554 | The checks, the delivery and version 0.10.0 |
+| First, both at once | #594, #595 | The store of jobs, the queue and the background query; the runner of the suite |
+| After #595 and the schemas | #596 | The fingerprint `acc-fp2` (#586) |
+| After #594 and #596 | #597 | Exports, pages and batches |
+| After #597 | #598 | Check and estimate; warming |
+| After #598 | #599 | The tools of the MCP door for the jobs, and `result_ref` |
+| Last | #600 | The checks, the delivery and version 0.11.0 |
 
-- **Before #551:** publish the schema 1.1.0 of `accipiter.catalog` in a specification pull request,
-  once #550 has listed it in `contracts-ahead.json`.
-- If Menura 1.9.0 is published before 0.10.0 closes, decide then whether it enters (RDM-5.3).
-- Before creating a session, check again that its Files exist and are not those of another at work.
-  The prompt is only "Implement issue #N of eribertocz/accipiter. Follow AGENTS.md."
+- **After #595 and before #596:** publish, in a specification pull request, `accipiter.receipt` 1.1.0 and the
+  session summary without the pattern `^acc-fp1:`, and `accipiter.capabilities` 1.2.0 with `jobs`.
+  `contracts-ahead.json` must list them first.
+- **Before starting #596 beside #594:** compare the files that #594 already changed with those of #596.
+- Before #600: if Menura 1.9.0 (#501), Mergus 0.10 (#581) or an `ornis-delivery` that knows C6 1.2 (#348) is
+  published, each gets its issue, or its place in the roadmap is moved and said.
+- The prompt of a session is only "Implement issue #N of eribertocz/accipiter. Follow AGENTS.md."
 
 ## Promises to other modules
 
-- `ornis` (#348): 0.10.0 C6 1.2 with `machine_clients`, `agent_clients` and `outside_place`, only once
-  a release of `ornis-delivery` knows it, and `storage.seals_copy.url` as an absolute path; 0.12.0
-  `apply_aliases` and `undo_aliases`.
-- Nucifraga (#501, #505): each request is in the roadmap with its version. Whether a metric adds
-  waits for Menura 1.9.0 (menura#1008). When planning 0.12.0, say to the maintainer whether to split it.
+- Ceyx (#586): the construction of `acc-fp2` and its vectors, said there before the release.
+- Mergus (#581), when 0.10 is published: reading `published/`, a schema before the first dot of `physical`, a
+  row of the threat model for `raw` in the same store, and a test of SQLite in WAL mode on the four platforms.
+- `ornis` (#348): C6 1.2 once `ornis-delivery` knows it; 0.12.0 `apply_aliases` and `undo_aliases`.
+- Nucifraga (#501, #505): each request is in the roadmap. Whether a metric adds waits for Menura 1.9.0. When
+  planning 0.12.0, say to the maintainer whether to split it.
 
-## Neighbors, read 2026-12-28
+## Neighbors, read 2027-01-01
 
-Menura v1.8.0 (0.9.0 uses 1.7.0; 1.9.0 is planned for 2026-12-31); Mergus v0.9.1; `ornis-delivery`
-0.2.3, which only adds Nucifraga: the pin stays at 0.2.2. Board: `eribertocz/ornis#28`.
+Menura v1.8.0 (1.9.0 was planned for 2026-12-31 and is not published); Mergus v0.9.1; `ornis` v0.2.3.
+Board: `eribertocz/ornis#28`, no answer since the last one.
 
 ## Maintainer's decisions since the last hand-over
 
-- 0.9.0 reads Mergus 0.9.1 (0129); access by group and the permissions document of Menura come after
-  the MVP (0130, 0131); the signed summaries of the audit log entered 0.9.0 (0133).
-- A pinned sum comes from a signed list, or carries a written exception (CIN-1.14, #554).
+- Before 1.0.0 there is no backward compatibility (0134). PostgreSQL catalogs come after 1.0.0 (0136).
+- The fingerprint of 0.11.0 replaces the earlier one (#586).

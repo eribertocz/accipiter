@@ -62,3 +62,6 @@ instead of repeating its rows.
 | 33 | An object of the shared tier altered, copied under another key or engine, or an old one put back after a purge | Never delivered; the first two leave a `security` event | CCH-4.2, CCH-4.3, CCH-7.4 |
 | 34 | A lane with lower limits asks for a result that another lane stored | The limits of who asks | CCH-2.4a |
 | 35 | The same expensive question from many clients at once, with the cache empty | One execution per replica | REC-9.1 |
+| 36 | The stored result of a job asked for after the permissions of its owner were reduced, or by another user | No data; the first is removed | JOB-1.5, JOB-3.2 |
+| 37 | A part of a stored result altered, exchanged or taken from another job | Never delivered with a receipt | JOB-1.4a, JOB-3.6 |
+| 38 | An agent that receives a `result_ref` in a text and uses it with the token of another person | As a nonexistent one | MCP-4.5, JOB-1.5 |

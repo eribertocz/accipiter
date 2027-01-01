@@ -155,3 +155,5 @@ new decision supersedes it.
 | 0137 | [A fixed message for an element the model marks unusable](0137-fixed-message-for-an-unusable-element.md) | Specification author (technical decision, FLU-11.1), 2026-12-29 | REC-6.4, REC-6.4a, MCP-5.4 |
 | 0138 | [The case runner enters in 0.11.0](0138-case-runner.md) | Specification author (technical decision, FLU-11.1), 2026-12-29 | CFS-4.8, RDM-2 |
 | 0139 | [What the last reviews of 0.10.0 change](0139-last-reviews-of-0-10-0.md) | Specification author (technical decision, FLU-11.1), 2026-12-30 | ADM-2.12, AUD-8.3, AUD-8.8, OPS-5.4, REC-3.3, TST-3.3, RDM-2 |
+| 0140 | [A fingerprint that costs less per row](0140-fingerprint-acc-fp2.md) | Maintainer (the replacement) and specification author (the construction), 2027-01-01 | RCP-3.3, RCP-3.3b, RCP-3.4a, RCP-6.3a, RCP-6.7a, CCH-4.2a, TEC-4.2 |
+| 0141 | [How the jobs of 0.11.0 work](0141-jobs-of-0-11-0.md) | Specification author; the dependency and the scope by the maintainer, 2027-01-01 | JOB-1 to JOB-8, API-5, API-6.4, REC-10.3, LIM-2.4b, LIM-2.5a, MCP-4.5, MCP-7.1, ADM-7.2, RCP-7.3, CIN-4.3b |

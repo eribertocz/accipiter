@@ -20,7 +20,7 @@ commands and the alarm types.
 ## ADM-7 Cache, warm plan and keys
 
 - **ADM-7.1.** Seeing the usage of the cache and purging: CCH-7 and CCH-9.
-- **ADM-7.2.** **Warm plan.** It is read and replaced whole. Each entry is validated by compiling it; one invalid entry rejects the whole plan. The current plan and its earlier versions are kept.
+- **ADM-7.2.** **Warm plan.** From 0.11.0. It is read and replaced whole (JOB-8.1a). Each entry is validated by compiling it, with its profile, over the active model and the adopted publication; one invalid entry rejects the whole plan with `ACC_ADM_WARM_PLAN_INVALID`, whose `location` is that of the entry, with the Menura diagnostics if there are any. Without an active model or an adopted publication a plan with entries is rejected with the code a query would receive. The current plan and its earlier versions are kept.
 - **ADM-7.3.** **Rotating a key.** For each use (receipts, tickets, seals, cache, audit log) there is a rotation action: the new key is added to the secrets store and Accipiter is told to use it. The rules of each key are in its file (RCP-4.5, SES-2.9, CCH-4.4, AUD-5.2).
 - **ADM-7.4.** **Revoking a receipt key:** RCP-4.6.
 

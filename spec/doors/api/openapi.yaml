@@ -35,6 +35,12 @@ paths:
             application/json:
               schema:
                 $ref: ../../contracts/schemas/result.schema.json
+        '202':
+          description: From 0.11.0, the query moved to background; the job (JOB-4.3a)
+          content:
+            application/json:
+              schema:
+                $ref: ../../contracts/schemas/job.schema.json
         default: &id001
           description: Error, as RFC 9457 problem details with the fields of accipiter.error (ERR-3.1)
           content:
@@ -60,8 +66,23 @@ paths:
           description: Validity and cost class
           content:
             application/json:
-              schema: &id002
+              schema:
                 type: object
+                required: [valid, error, cost_class, cached, approximate]
+                properties:
+                  valid: {type: boolean}
+                  error:
+                    oneOf:
+                    - type: 'null'
+                    - $ref: ../../contracts/schemas/error.schema.json
+                  cost_class: {enum: [light, medium, heavy, unknown, null]}
+                  cached: {type: [boolean, 'null']}
+                  approximate:
+                    type: [object, 'null']
+                    required: [rows, bytes]
+                    properties:
+                      rows: {type: integer, minimum: 0}
+                      bytes: {type: integer, minimum: 0}
         default: *id001
   /v1/batch:
     post:
@@ -75,13 +96,33 @@ paths:
         required: true
         content:
           application/json:
-            schema: *id002
+            schema:
+              type: object
+              required: [requests]
+              additionalProperties: false
+              properties:
+                session: {type: string}
+                requests:
+                  type: array
+                  minItems: 1
+                  items:
+                    $ref: ../../contracts/schemas/request.schema.json
       responses:
-        '200':
+        '202':
           description: One request_id per request
           content:
             application/json:
-              schema: *id002
+              schema:
+              type: object
+              required: [requests]
+              additionalProperties: false
+              properties:
+                session: {type: string}
+                requests:
+                  type: array
+                  minItems: 1
+                  items:
+                    $ref: ../../contracts/schemas/request.schema.json
         default: *id001
   /v1/requests/{id}:
     get:
@@ -324,7 +365,8 @@ paths:
         required: true
         content:
           application/json:
-            schema: *id002
+            schema: &id002
+              type: object
       responses:
         '200':
           description: Verdict
@@ -1151,8 +1193,8 @@ paths:
             schema:
               $ref: ../../contracts/schemas/request.schema.json
       responses:
-        '200':
-          description: Job
+        '202':
+          description: The job, queued
           content:
             application/json:
               schema:
@@ -1170,7 +1212,15 @@ paths:
           description: Jobs
           content:
             application/json:
-              schema: *id002
+              schema:
+                type: object
+                required: [jobs]
+                properties:
+                  jobs:
+                    type: array
+                    maxItems: 1000
+                    items:
+                      $ref: ../../contracts/schemas/job.schema.json
         default: *id001
   /v1/jobs/{id}:
     get:
@@ -1198,8 +1248,18 @@ paths:
       x-accipiter-stated-in: behavior/jobs/background.md
       parameters: *id003
       responses:
+        '202':
+          description: Cancellation requested
+          content:
+            application/json:
+              schema:
+                $ref: ../../contracts/schemas/job.schema.json
         '200':
-          description: Cancelled
+          description: The job had already ended; unchanged
+          content:
+            application/json:
+              schema:
+                $ref: ../../contracts/schemas/job.schema.json
         default: *id001
   /v1/jobs/{id}/result:
     get:
@@ -1232,10 +1292,17 @@ paths:
         required: true
         content:
           application/json:
-            schema: *id002
+            schema:
+              type: object
+              required: [request, format]
+              additionalProperties: false
+              properties:
+                request:
+                  $ref: ../../contracts/schemas/request.schema.json
+                format: {enum: [parquet, arrow]}
       responses:
-        '200':
-          description: Job
+        '202':
+          description: The job, queued
           content:
             application/json:
               schema:
@@ -1288,13 +1355,37 @@ paths:
         required: true
         content:
           application/json:
-            schema: *id002
+            schema:
+              type: object
+              required: [request]
+              additionalProperties: false
+              properties:
+                request:
+                  $ref: ../../contracts/schemas/request.schema.json
+                page_rows: {type: integer, minimum: 1}
       responses:
         '200':
           description: Set of pages, with the first page if ready
           content:
             application/json:
-              schema: *id002
+              schema: &pageSet
+                type: object
+                required: [job, page_rows, rows, pages, first_page]
+                properties:
+                  job:
+                    $ref: ../../contracts/schemas/job.schema.json
+                  page_rows: {type: integer, minimum: 1}
+                  rows: {type: [integer, 'null'], minimum: 0}
+                  pages: {type: [integer, 'null'], minimum: 1}
+                  first_page:
+                    oneOf:
+                    - type: 'null'
+                    - $ref: ../../contracts/schemas/result.schema.json
+        '202':
+          description: The set goes on as a job
+          content:
+            application/json:
+              schema: *pageSet
         default: *id001
   /v1/pages/{id}/{n}:
     get:
@@ -1709,27 +1800,55 @@ paths:
       summary: Read the warm plan
       x-accipiter-scopes:
       - accipiter:admin
-      x-accipiter-since: 0.12.0
+      x-accipiter-since: 0.11.0
       x-accipiter-stated-in: behavior/admin/operations.md
       responses:
         '200':
           description: Warm plan
           content:
             application/json:
-              schema: *id002
+              schema:
+                type: object
+                required: [version, replaced_at, entries]
+                properties:
+                  version: {type: integer, minimum: 0}
+                  replaced_at: {type: [string, 'null'], format: date-time}
+                  entries:
+                    type: array
+                    items: {type: object}
         default: *id001
     put:
       operationId: adminPutWarmPlan
       summary: Replace the warm plan
       x-accipiter-scopes:
       - accipiter:admin
-      x-accipiter-since: 0.12.0
+      x-accipiter-since: 0.11.0
       x-accipiter-stated-in: behavior/admin/operations.md
       requestBody:
         required: true
         content:
           application/json:
-            schema: *id002
+            schema:
+              type: object
+              required: [entries]
+              additionalProperties: false
+              properties:
+                entries:
+                  type: array
+                  maxItems: 500
+                  items:
+                    type: object
+                    required: [name, roles, attributes, time_zone]
+                    additionalProperties: false
+                    properties:
+                      name: {type: string, minLength: 1, maxLength: 64}
+                      query: {type: object}
+                      sql: {type: string}
+                      roles:
+                        type: array
+                        items: {type: string}
+                      attributes: {type: object}
+                      time_zone: {type: string, minLength: 1}
       responses:
         '200':
           description: Replaced

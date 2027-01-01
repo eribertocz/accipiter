@@ -84,7 +84,7 @@ practice, per query.
 
 ## EXD-7 Progress and estimate
 
-- **EXD-7.1.** While a query runs, the executor reports at least: elapsed time and rows delivered. DuckDB exposes a progress percentage in its C interface (`duckdb_query_progress`), which the worker process MAY read and report, marked as approximate. **[Verified: DuckDB C interface, 2026-11-28]** **[To verify]**
+- **EXD-7.1.** While a query runs, the executor reports at least: elapsed time and rows delivered. The worker process also reads the progress percentage of DuckDB through the safe interface of the pinned crate (`set_query_progress_tracking` and `ProgressHandle`), and reports it, marked as approximate, every second **[Default]**. A percentage that the engine does not know is reported as absent, and it never goes back in one execution. **[Verified: `duckdb` 1.20001.0, `progress.rs`, 2027-01-01]**
 - **EXD-7.2.** For "check and estimate", the executor asks the engine for its plan without executing (`EXPLAIN`), which carries the estimated cardinality of each operator, computed from table statistics and heuristic rules. From it the executor derives the cost class and the approximate rows of the result. The plan of the engine is never delivered to the client. **[Verified: DuckDB documentation, "Profiling", 2026-11-28]** Its reliability over DuckLake is measured in 0.11.0; if it is poor, the class is `unknown`.
 
 ## EXD-8 Fidelity
@@ -171,4 +171,3 @@ Memory, threads and temporary disk per process are declared per lane (`behavior/
 ## Open verification
 
 - EXD-3.5: encryption of temporary files by DuckDB itself (volume encryption is asked of the deployment meanwhile).
-- EXD-7.1: whether the Rust client exposes query progress without unsafe code; if not, only time and rows are reported.

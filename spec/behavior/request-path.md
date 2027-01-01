@@ -41,7 +41,7 @@ Standards and contracts this file relies on:
   4. unknown fields: `ACC_REC_REQUEST_MALFORMED` on the first unknown member in the lexicographic order of member names;
   5. the type and form of each known field, in the order of `contracts/request.md`: `ACC_REC_REQUEST_MALFORMED` on that field;
   6. exactly one of `query` and `sql` (REC-2.2): `ACC_REC_QUERY_OR_SQL`, `location` `""`;
-  7. fields of later versions: `session` (0.4.0), `idempotency_key` (0.11.0) and `allow_background = true` (0.11.0) answer `ACC_NOT_YET_AVAILABLE` on that field, with `operation` `query` and `available_in` (API-2.11). `allow_background = false` is the default and is accepted.
+  7. fields of later versions: `session` (0.4.0), `idempotency_key` (0.11.0) and `allow_background = true` (0.11.0), before the version of each, answer `ACC_NOT_YET_AVAILABLE` on that field, with `operation` `query` and `available_in` (API-2.11). `allow_background = false` is the default and is accepted.
 - **REC-2.4.** The request MUST NOT be able to set: roles, attributes, subject, actor, dialect, data source, model version, table versions, or limits above those of its lane. Those values come from the identity, the session and the configuration.
 - **REC-2.5.** The request has a maximum size of 1 MiB **[Default]**. It is checked before parsing.
 - **REC-2.6.** `time_zone`, if missing, takes the business time zone (`business_time_zone`, mandatory in the configuration before 0.6.0; from then its default is `UTC`, ADM-10.12). If present, it MUST be an IANA name; Menura validates it (`EQRY-02`).
@@ -93,7 +93,7 @@ The stages run in this order. If one fails, the following do not run, except 9 (
 - **REC-6.4a.** The message of `E0H-01` (an element that the model marks unusable) can name elements that are not in the question. Accipiter MUST deliver that diagnostic with its code and its location, and with this fixed message: `The model marks a requested element unusable; Menura states the cause in its load warnings when it loads the model`. Neither the original message nor any name in it reaches the client, the audit log, a trace or a metric (decision 0137).
 - **REC-6.5.** Accipiter MUST NOT deliver any field of the compiled plan to the client: not `sql`, `parameters`, `lineage`, `explanation`, `cache_key` or `data_source`. Those fields appear only in the receipt levels and the technical detail that allow them (`receipt/levels-and-functions.md`, `admin/operations.md`), and in explain, for its scopes (DIS-8.1).
 - **REC-6.6.** The warnings of the plan (`warnings`) are written to the audit log, by code only. They MUST NOT be delivered to the client: they are part of the plan and may name datasets the user is not authorized to see. **[Verified: Menura specification author, SCY-4a.1 and PLN-1, 2026-11-28]**
-- **REC-6.7.** The function "check and estimate" ends after this stage, executing nothing.
+- **REC-6.7.** The function "check and estimate" ends after this stage, executing nothing. Its answer is JOB-7.2a. Since 0.11.0 the estimate takes a turn and a worker process, and executes no query.
 
 ## REC-7 Stage 6: look up the cache
 
@@ -107,7 +107,7 @@ The stages run in this order. If one fails, the following do not run, except 9 (
 - **REC-8.1.** The executor is chosen by `dialect` and `data_source` of the plan. If no executor is configured for that pair, the request fails with `ACC_REC_NO_EXECUTOR`.
 - **REC-8.2.** The effective timeout is the lower of `limits.timeout_ms` of the plan and that of the lane. The effective maximum of rows is the lower of `limits.max_rows` of the plan and that of the lane. A null value in the plan imposes no limit of its own.
 - **REC-8.3.** When the maximum of rows is exceeded, the execution is cancelled and the request fails with the Menura code `REXE-01`. When the timeout is exceeded, with `REXE-02`, unless REC-8.4 applies.
-- **REC-8.4.** **Move to background.** If the request carries `allow_background = true`, the identity has `accipiter:background` and the query reaches the waiting time of the interactive lane without finishing, the request becomes a job and the client receives its identifier. The job starts again in the background lane, with the limits of that lane (JOB-4.3).
+- **REC-8.4.** **Move to background.** If the request carries `allow_background = true`, the identity has `accipiter:background` and the query reaches the waiting time of the interactive lane without finishing, the request becomes a job and the client receives its identifier. The job starts again in the background lane, with the limits of that lane (JOB-4.3). The answer and the records are those of JOB-4.3a.
 - **REC-8.5.** The columns of the result MUST match `result_schema` of the plan in number, order, name and type. If they do not, the request fails with `ACC_REC_RESULT_SCHEMA_MISMATCH`, nothing is delivered or stored, and an alarm is recorded.
 - **REC-8.6.** A result is stored in the cache only when it was obtained complete, passed REC-8.5 and meets the version guarantee of the executor contract (`REXE-04`).
 - **REC-8.7.** The remaining obligations of the executor are in `executors/`.
@@ -127,6 +127,8 @@ The stages run in this order. If one fails, the following do not run, except 9 (
 - **REC-10.1.** The request MAY carry `idempotency_key`: 1 to 128 printable ASCII characters.
 - **REC-10.2.** The key belongs to the identity: its scope is (`issuer_id`, `subject`, `idempotency_key`). Two users with the same key do not affect each other.
 - **REC-10.3.** A second request with the same key and the same content MUST join the first if it is still in progress, or return the same job if it moved to background. No other execution is started.
+- **REC-10.3a.** **How it joins.** On the replica that runs the first, the second shares its execution as REC-9 does, also when `data_versions` is null. On another replica it waits until the first ends, at most the timeout of its lane, and then goes on as a new request, which the cache normally answers; a job is returned by any replica at once. A query that ended leaves no result behind its key: its retry runs again, as a new request with its own receipt. A first request that failed or was cancelled frees its key.
+- **REC-10.3b.** **How a key is kept.** In the work place, as an object whose name is the HMAC-SHA-256 of the identity and the key under the owner digest key (OPS-2.14a), written only if absent. It holds the `request_id`, the same HMAC of the canonical form, and the state; neither the key nor the request can be read from it. If the work place does not answer, a request with a key fails with `ACC_OPS_STORAGE_UNAVAILABLE`, because going on could execute it twice; one without a key goes on.
 - **REC-10.4.** A second request with the same key and different content MUST be rejected with `ACC_REC_IDEMPOTENCY_CONFLICT`.
 - **REC-10.5.** "Same content" means equality of the canonical form of the request (`contracts/request.md`), not counting `idempotency_key`.
 - **REC-10.6.** Keys are kept for 24 hours **[Default]**. After that, the same key is treated as new.

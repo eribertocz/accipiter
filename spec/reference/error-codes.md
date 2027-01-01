@@ -94,6 +94,7 @@ status (ERR-3). Menura codes are delivered unchanged and are not listed here (ER
 | `ACC_JOB_EXPIRED` | `gone` | JOB-3.4 | [`behavior/jobs/background.md`](../behavior/jobs/background.md) |
 | `ACC_JOB_EXPORT_FORMAT` | `invalid_request` | JOB-5.2 | [`behavior/jobs/export.md`](../behavior/jobs/export.md) |
 | `ACC_JOB_INTERRUPTED` | `internal` | JOB-2.3 | [`behavior/jobs/background.md`](../behavior/jobs/background.md) |
+| `ACC_JOB_NOT_ENABLED` | `not_implemented` | JOB-1.6 | [`behavior/jobs/background.md`](../behavior/jobs/background.md) |
 | `ACC_JOB_NOT_FOUND` | `not_found` | JOB-1.5 | [`behavior/jobs/background.md`](../behavior/jobs/background.md) |
 | `ACC_JOB_NOT_READY` | `conflict` | JOB-3 | [`behavior/jobs/background.md`](../behavior/jobs/background.md) |
 | `ACC_JOB_PAGE_OUT_OF_RANGE` | `invalid_request` | JOB-6.4 | [`behavior/jobs/pages.md`](../behavior/jobs/pages.md) |

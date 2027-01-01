@@ -84,3 +84,16 @@ It grows and is never rewritten whole. One rule per entry.
 - Give the maintainer one link to the new release with the tag, the commit, the title, the notes and
   "pre-release" already filled in.
 - A finding of security is written in public only after the release that corrects it.
+- After each merge, read the jobs `platforms` of `main` before offering the next pull request: Windows and
+  macOS run only there. An unused import on Windows stayed red for hours because nobody looked.
+- No check of a pull request builds `fuzz/`: the nightly run was the first to say that it did not compile
+  (until #600).
+- The check of the tag fails if anything is unfinished on that commit, a scheduled run too (until #600).
+  Observed hours, UTC: `fuzz` 12:45 to 13:55, `chaos` 14:00 to 14:50, `advisories` and `upstream-watch`
+  15:30 to 15:50. Ask for `load`, `chaos` and the rehearsal of the delivery in one visit, and give the link
+  of the release only when all three ended.
+- A job of `main` that failed because a download did not answer, before any test ran, is run again once; any
+  other failure is a defect.
+- A published code never leaves the registry (ERR-1.4): a test of `accipiter-contracts` fails.
+- Before a specification pull request, also run the tests of `accipiter-contracts`, `accipiter-http`,
+  `accipiter-conformance` and `accipiter-door-api`: they read the registry, the messages and the API description.
