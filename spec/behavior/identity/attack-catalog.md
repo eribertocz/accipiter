@@ -37,7 +37,7 @@ security gate of every version runs all of them.
 | 22 | The same `sub` in two issuers | Two different identities | IDN-2.5 |
 | 23 | An external issuer whose token carries `accipiter:admin` | The scope is dropped; event recorded | IDN-6.3 |
 | 24 | A configuration with `accipiter:admin` in an external issuer | Accipiter does not start | IDN-2.6 |
-| 25 | A token with no scopes | Every function answers 403 | IDN-6.5 |
+| 25 | A token with no scopes | Every function that asks for a scope answers 403 | IDN-6.5 |
 | 26 | `accipiter:admin` without `accipiter:query`, requesting a query | 403 | IDN-6.4 |
 | 27 | The attribute `zone` sent in the body of the request | Ignored; the one of the token holds | IDN-7.2 |
 | 28 | A role outside `roles_allow` | Dropped | IDN-7.3 |

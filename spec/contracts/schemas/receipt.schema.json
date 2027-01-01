@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://accipiter.example/contracts/receipt/1.0.0",
+  "$id": "https://accipiter.example/contracts/receipt/1.1.0",
   "title": "User-level receipt (RCP-2)",
   "type": "object",
   "required": [
@@ -164,7 +164,7 @@
         },
         "fingerprint": {
           "type": "string",
-          "pattern": "^acc-fp1:"
+          "description": "The name of its algorithm, a colon and its value (RCP-3)"
         },
         "page_fingerprint": {
           "type": [
