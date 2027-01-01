@@ -1,0 +1,107 @@
+# Every action of the test environment, with a call after each that shows what it did.
+id = "rec-actions-001"
+rules = ["REC-1.1"]
+since = "0.1.0"
+config = "default"
+model = "shop"
+data = "shop"
+clock = "2026-12-26T12:00:00Z"
+doors = ["api"]
+
+[[steps]]
+id = "open"
+as = "analyst-north"
+call = "open_session"
+expect = { save = { ticket = "$.ticket", second = "$.manifest_id" } }
+
+[[steps]]
+id = "kill"
+do = "kill_worker"
+
+[[steps]]
+id = "of-the-killed-worker"
+as = "analyst-north"
+call = "query"
+with = { query = { metrics = ["TOTAL_AMOUNT"] } }
+expect = { status = "ACC_EXD_WORKER_LOST" }
+
+[[steps]]
+id = "of-the-next-worker"
+as = "analyst-north"
+call = "query"
+with = { query = { metrics = ["TOTAL_AMOUNT"] } }
+expect = { rows = "second.csv" }
+
+[[steps]]
+id = "stop-issuer"
+do = "stop_service"
+with = { service = "identity_provider" }
+
+[[steps]]
+id = "with-the-kept-keys"
+as = "analyst-north"
+call = "capabilities"
+expect = { status = "ok" }
+
+[[steps]]
+id = "start-issuer"
+do = "start_service"
+with = { service = "identity_provider" }
+
+[[steps]]
+id = "activate"
+do = "activate_model"
+with = { model = "shop" }
+
+[[steps]]
+id = "publish"
+do = "publish_manifest"
+with = { manifest = "0dafccfdf887ecf5cb44fcc17f5523f6" }
+
+[[steps]]
+id = "the-first-publication"
+as = "analyst-north"
+call = "query"
+with = { query = { metrics = ["TOTAL_AMOUNT"] } }
+expect = { rows = "first.csv" }
+
+[[steps]]
+id = "withdraw"
+do = "withdraw_manifest"
+with = { manifest = "${second}" }
+
+[[steps]]
+id = "of-the-withdrawn"
+as = "analyst-north"
+call = "query"
+with = { session = "${ticket}", query = { metrics = ["TOTAL_AMOUNT"] } }
+expect = { status = "ACC_SES_PUBLICATION_WITHDRAWN" }
+
+[[steps]]
+id = "open-again"
+as = "analyst-north"
+call = "open_session"
+expect = { save = { later = "$.ticket" } }
+
+[[steps]]
+id = "advance"
+do = "advance_clock"
+with = { seconds = 86400 }
+
+[[steps]]
+id = "of-the-day-before"
+as = "analyst-north"
+call = "query"
+with = { session = "${later}", query = { metrics = ["TOTAL_AMOUNT"] } }
+expect = { status = "ACC_SES_EXPIRED" }
+
+[[steps]]
+id = "alter"
+do = "alter_object"
+with = { place = "durable", under = "audit/", from = "\"analyst-1\"", to = "\"analyst-9\"" }
+
+[[steps]]
+id = "last"
+as = "analyst-north"
+call = "capabilities"
+expect = { status = "ACC_REC_REQUEST_MALFORMED" }

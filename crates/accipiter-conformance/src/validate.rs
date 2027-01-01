@@ -1,16 +1,31 @@
-//! The checks of the case format (CFS-2.1, CFS-3). Each problem names the field it is in; the
-//! report adds the file (FLU-13.5).
+//! The checks of the case format (CFS-2.1, CFS-3): every key is known and holds what the format
+//! states. Each problem names the field it is in; the report adds the file (FLU-13.5).
+
+mod action;
+mod expect;
+mod keys;
+mod step;
 
 use std::fmt;
 use std::path::Path;
 
-use accipiter_contracts::Timestamp;
 use toml::{Table, Value};
 
-use crate::case::{Action, Case, Door, Doors, Step};
+use crate::case::{Case, Door, Doors};
+use crate::clock::instant;
 use crate::discover::{CaseFile, Location};
 use crate::specification::Specification;
 use crate::version::Version;
+use keys::{fixture, known, problem, text};
+use step::steps;
+
+/// The keys of a case (CFS-3).
+const KEYS: [&str; 10] = [
+    "id", "rules", "rows", "since", "config", "model", "data", "clock", "doors", "steps",
+];
+
+/// The configuration of a case that names none.
+const DEFAULT_CONFIG: &str = "default";
 
 /// One way in which a case does not meet the format.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,6 +60,8 @@ pub struct Context<'a> {
     pub specification: &'a Specification,
     /// The directory `conformance/fixtures`.
     pub fixtures: &'a Path,
+    /// The directory `conformance/golden`, which holds the expected documents.
+    pub golden: &'a Path,
 }
 
 /// Check the text of one case file and return the case it describes.
@@ -59,44 +76,36 @@ pub fn validate(file: &CaseFile, text: &str, context: Context<'_>) -> Result<Cas
         problems: vec![problem("file", format!("not TOML: {}", error.message()))],
     })?;
     let mut problems = Vec::new();
+    known(&table, "", &KEYS, &mut problems);
     let id = id(&table, file, &mut problems);
     let rules = rules(&table, file, context.specification, &mut problems);
+    rows_covered(&table, &mut problems);
     let since = since(&table, &mut problems);
-    clock(&table, &mut problems);
-    check_fixtures(&table, context.fixtures, &mut problems);
+    let clock = clock(&table, &mut problems);
+    let fixtures = context.fixtures;
+    let config = fixture(&table, "config", "configs", fixtures, &mut problems);
+    let model = fixture(&table, "model", "models", fixtures, &mut problems);
+    let data = fixture(&table, "data", "data", fixtures, &mut problems);
     let doors = doors(&table, &mut problems);
-    let steps = steps(&table, context.specification, &mut problems);
-    match (id, since, doors) {
-        (Some(id), Some(since), Some(doors)) if problems.is_empty() => Ok(Case {
+    let steps = steps(&table, file, doors.as_ref(), context, &mut problems);
+    match (id, since, clock, doors) {
+        (Some(id), Some(since), Some(clock), Some(doors)) if problems.is_empty() => Ok(Case {
             id,
             rules,
             since,
+            config: config.unwrap_or_else(|| DEFAULT_CONFIG.to_owned()),
+            model,
+            data,
+            clock,
             doors,
             steps,
         }),
-        (id, _, _) => Err(Invalid {
+        (id, _, _, _) => Err(Invalid {
             id,
             rules,
             problems,
         }),
     }
-}
-
-fn problem(field: impl Into<String>, message: impl Into<String>) -> Problem {
-    Problem {
-        field: field.into(),
-        message: message.into(),
-    }
-}
-
-/// The string at `field`, or a problem if it is missing or not a string.
-fn text<'a>(table: &'a Table, field: &str, problems: &mut Vec<Problem>) -> Option<&'a str> {
-    match table.get(field) {
-        None => problems.push(problem(field, "missing")),
-        Some(Value::String(value)) => return Some(value),
-        Some(_) => problems.push(problem(field, "not a string")),
-    }
-    None
 }
 
 fn id(table: &Table, file: &CaseFile, problems: &mut Vec<Problem>) -> Option<String> {
@@ -172,48 +181,31 @@ fn since(table: &Table, problems: &mut Vec<Problem>) -> Option<Version> {
     version
 }
 
-/// The clock is an RFC 3339 instant in UTC (CFS-3.11).
-fn clock(table: &Table, problems: &mut Vec<Problem>) {
-    let Some(clock) = text(table, "clock", problems) else {
+/// `rows`, if present, lists identifiers (CFS-3.12); that each one exists is checked by
+/// `rule-coverage` (CFS-4.6).
+fn rows_covered(table: &Table, problems: &mut Vec<Problem>) {
+    let Some(rows) = table.get("rows") else {
         return;
     };
-    let utc = clock.ends_with('Z') || clock.ends_with('z');
-    if !utc || Timestamp::try_from(clock.to_owned()).is_err() {
+    let is_list = rows
+        .as_array()
+        .is_some_and(|rows| !rows.is_empty() && rows.iter().all(Value::is_str));
+    if !is_list {
+        problems.push(problem("rows", "not a list of row identifiers"));
+    }
+}
+
+/// The clock is an RFC 3339 instant in UTC (CFS-3.11).
+fn clock(table: &Table, problems: &mut Vec<Problem>) -> Option<i128> {
+    let clock = text(table, "clock", problems)?;
+    let found = instant(clock);
+    if found.is_none() {
         problems.push(problem(
             "clock",
             format!("`{clock}` is not an RFC 3339 UTC instant"),
         ));
     }
-}
-
-/// `config`, `model` and `data` are optional; each names a fixture that exists.
-fn check_fixtures(table: &Table, fixtures: &Path, problems: &mut Vec<Problem>) {
-    let kinds = [
-        ("config", "configs", ".toml"),
-        ("model", "models", ""),
-        ("data", "data", ""),
-    ];
-    for (field, directory, extension) in kinds {
-        if table.get(field).is_none() {
-            continue;
-        }
-        let Some(name) = text(table, field, problems) else {
-            continue;
-        };
-        let plain = !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\']);
-        let path = fixtures.join(directory).join(format!("{name}{extension}"));
-        let exists = if extension.is_empty() {
-            path.is_dir()
-        } else {
-            path.is_file()
-        };
-        if !plain || !exists {
-            problems.push(problem(
-                field,
-                format!("no fixture conformance/fixtures/{directory}/{name}{extension}"),
-            ));
-        }
-    }
+    found
 }
 
 fn doors(table: &Table, problems: &mut Vec<Problem>) -> Option<Doors> {
@@ -234,66 +226,4 @@ fn doors(table: &Table, problems: &mut Vec<Problem>) -> Option<Doors> {
         Some(_) => problems.push(invalid()),
     }
     None
-}
-
-fn steps(table: &Table, specification: &Specification, problems: &mut Vec<Problem>) -> Vec<Step> {
-    let Some(Value::Array(values)) = table.get("steps") else {
-        problems.push(problem("steps", "missing or not a list of tables"));
-        return Vec::new();
-    };
-    if values.is_empty() {
-        problems.push(problem("steps", "lists no step"));
-    }
-    let mut steps = Vec::new();
-    for (index, value) in values.iter().enumerate() {
-        let field = format!("steps[{index}]");
-        match value {
-            Value::Table(step_table) => {
-                steps.extend(step(step_table, &field, problems));
-                expect(step_table, &field, specification, problems);
-            }
-            _ => problems.push(problem(field, "not a table")),
-        }
-    }
-    steps
-}
-
-/// A step is a `call` or a `do` from the closed list, never both (CFS-3.2).
-fn step(table: &Table, field: &str, problems: &mut Vec<Problem>) -> Option<Step> {
-    match (table.get("call"), table.get("do")) {
-        (Some(_), Some(_)) => problems.push(problem(field, "has both call and do")),
-        (None, None) => problems.push(problem(field, "has neither call nor do")),
-        (Some(Value::String(call)), None) => return Some(Step::Call(call.clone())),
-        (None, Some(Value::String(action))) => match Action::from_name(action) {
-            Some(action) => return Some(Step::Action(action)),
-            None => problems.push(problem(
-                format!("{field}.do"),
-                format!("`{action}` is not an environment action of CFS-3.2"),
-            )),
-        },
-        (Some(_), None) => problems.push(problem(format!("{field}.call"), "not a string")),
-        (None, Some(_)) => problems.push(problem(format!("{field}.do"), "not a string")),
-    }
-    None
-}
-
-/// `expect.status` is `ok` or a code of the registry (CFS-3.3).
-fn expect(table: &Table, field: &str, specification: &Specification, problems: &mut Vec<Problem>) {
-    let Some(expect) = table.get("expect") else {
-        return;
-    };
-    let Some(expect) = expect.as_table() else {
-        problems.push(problem(format!("{field}.expect"), "not a table"));
-        return;
-    };
-    let field = format!("{field}.expect.status");
-    match expect.get("status") {
-        None => {}
-        Some(Value::String(status)) if status == "ok" || specification.has_code(status) => {}
-        Some(Value::String(status)) => problems.push(problem(
-            field,
-            format!("`{status}` is neither ok nor a code of the registry"),
-        )),
-        Some(_) => problems.push(problem(field, "not a string")),
-    }
 }

@@ -1,0 +1,1 @@
+{"issuer": "company", "subject": "analyst-1", "scopes": ["accipiter:discover", "accipiter:query"], "roles": ["analyst"], "attributes": {"region": "NORTH"}, "token": {"expires_in_seconds": -59}}
