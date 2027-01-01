@@ -1,0 +1,13 @@
+# The clock of the case is far from any instant at which the test runs.
+id = "rec-clock-001"
+rules = ["REC-1.1"]
+since = "0.1.0"
+config = "default"
+clock = "2001-02-03T04:05:06Z"
+doors = ["api"]
+
+[[steps]]
+id = "ask"
+as = "analyst-north"
+call = "capabilities"
+expect = { status = "ok" }

@@ -47,6 +47,13 @@ pub fn case_files(root: &Path) -> Result<Vec<CaseFile>, SetupError> {
     Ok(files)
 }
 
+/// The files of `files` that the case `id` can be in: its name without `.toml` is the `id`
+/// (CFS-6.2).
+#[must_use]
+pub fn files_of(id: &str, files: Vec<CaseFile>) -> Vec<CaseFile> {
+    files.into_iter().filter(|file| file.stem == id).collect()
+}
+
 /// The names of the directories in `directory`, sorted; none if it does not exist.
 fn directories(directory: &Path) -> Result<Vec<String>, SetupError> {
     Ok(entries(directory)?

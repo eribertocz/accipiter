@@ -1,0 +1,20 @@
+# The same question through every door has the same values and the same fingerprint.
+id = "rec-same-answer-001"
+rules = ["REC-1.1", "MCP-1.1"]
+rows = [
+  "behavior/request-path.md#1",
+  "doors/mcp.md#1",
+]
+since = "0.10.0"
+config = "default"
+model = "shop"
+data = "shop"
+clock = "2026-12-26T12:00:00Z"
+doors = "all"
+
+[[steps]]
+id = "ask"
+as = "analyst-north"
+call = "query"
+with = { query = { dimensions = ["PRODUCTS.CATEGORY"], metrics = ["TOTAL_AMOUNT", "ORDER_COUNT"] } }
+expect = { status = "ok", rows = "rec-same-answer-001.csv", audit = { records = 2, purpose = "query", outcome = "ok" } }

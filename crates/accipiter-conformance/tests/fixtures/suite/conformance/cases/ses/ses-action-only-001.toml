@@ -6,3 +6,4 @@ doors = ["api", "mcp", "sql"]
 
 [[steps]]
 do = "advance_clock"
+with = { seconds = 60 }

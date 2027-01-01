@@ -1,0 +1,38 @@
+# A record altered in its store breaks the chain.
+id = "aud-altered-record-001"
+rules = ["AUD-8.3a"]
+rows = [
+  "behavior/audit/reading-and-expiry.md#4a",
+]
+since = "0.5.0"
+config = "default"
+model = "shop"
+data = "shop"
+clock = "2026-12-26T12:00:00Z"
+doors = ["api"]
+
+[[steps]]
+id = "one-record"
+as = "analyst-expired-61-seconds-ago"
+call = "query"
+with = { query = { metrics = ["TOTAL_AMOUNT"] } }
+expect = { status = "ACC_IDN_TOKEN_INVALID", audit = { records = 1, outcome = "ACC_IDN_TOKEN_EXPIRED" } }
+
+[[steps]]
+id = "whole"
+as = "auditor-north"
+call = "verify_audit"
+with = { from = "2026-12-26T00:00:00Z", to = "2026-12-27T00:00:00Z" }
+expect = { status = "ok", document = "aud-altered-record-001-whole.json" }
+
+[[steps]]
+id = "alter"
+do = "alter_object"
+with = { place = "durable", under = "audit/", from = "ACC_IDN_TOKEN_EXPIRED", to = "ACC_IDN_TOKEN_MISSING" }
+
+[[steps]]
+id = "broken"
+as = "auditor-north"
+call = "verify_audit"
+with = { from = "2026-12-26T00:00:00Z", to = "2026-12-27T00:00:00Z" }
+expect = { status = "ok", document = "aud-altered-record-001-broken.json", audit = { records = 1 } }

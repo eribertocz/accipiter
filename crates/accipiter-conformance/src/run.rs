@@ -7,11 +7,17 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use crate::case::{Case, Step};
+use crate::case::Case;
 use crate::discover::CaseFile;
-use crate::services::Services;
 use crate::validate::{Context, validate};
 use crate::version::Version;
+
+/// What runs a due case against a real Accipiter.
+pub trait Executor {
+    /// Runs `case` from empty stores and returns one line for each thing that is not as the case
+    /// expects, each naming its step; none when the case passes.
+    fn run(&self, case: &Case) -> Vec<String>;
+}
 
 /// The outcome of one case.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,18 +63,6 @@ impl Report {
         &self.results
     }
 
-    /// The report restricted to the case `id`, or `None` if no case has it (CFS-6.2).
-    #[must_use]
-    pub fn only(&self, id: &str) -> Option<Self> {
-        let results: Vec<CaseResult> = self
-            .results
-            .iter()
-            .filter(|result| result.label == id)
-            .cloned()
-            .collect();
-        (!results.is_empty()).then(|| Self::new(results))
-    }
-
     /// Whether any case failed.
     #[must_use]
     pub fn failed(&self) -> bool {
@@ -112,60 +106,45 @@ impl Report {
     }
 }
 
-/// Run every case file and return the report.
+/// Run every case file, the due ones with `executor`, and return the report.
 #[must_use]
-pub fn run_suite(files: &[CaseFile], context: Context<'_>) -> Report {
+pub fn run_suite(files: &[CaseFile], context: Context<'_>, executor: &dyn Executor) -> Report {
     let version = context.specification.version();
-    let mut cases = Vec::new();
     let mut results = Vec::new();
     for file in files {
-        match std::fs::read_to_string(&file.path) {
-            Err(_) => results.push(failure(
-                file,
-                None,
-                Vec::new(),
-                vec!["cannot be read".to_owned()],
-            )),
-            Ok(text) => match validate(file, &text, context) {
-                Ok(case) => cases.push((file, case)),
-                Err(invalid) => {
-                    let details = invalid.problems.iter().map(ToString::to_string).collect();
-                    results.push(failure(file, invalid.id, invalid.rules, details));
-                }
+        let Ok(text) = std::fs::read_to_string(&file.path) else {
+            let details = vec!["cannot be read".to_owned()];
+            results.push(failure(file, None, Vec::new(), details));
+            continue;
+        };
+        results.push(match validate(file, &text, context) {
+            Ok(case) => CaseResult {
+                label: case.id.clone(),
+                file: file.name.clone(),
+                outcome: run_case(&case, version, executor),
+                rules: case.rules,
             },
-        }
-    }
-    let due: Vec<&Case> = cases
-        .iter()
-        .map(|(_, case)| case)
-        .filter(|case| case.since <= version)
-        .collect();
-    let services = Services::start(&due);
-    for (file, case) in &cases {
-        results.push(CaseResult {
-            label: case.id.clone(),
-            file: file.name.clone(),
-            rules: case.rules.clone(),
-            outcome: run_case(case, version),
+            Err(invalid) => {
+                let details = invalid.problems.iter().map(ToString::to_string).collect();
+                failure(file, invalid.id, invalid.rules, details)
+            }
         });
     }
-    services.stop();
     mark_duplicates(&mut results);
     Report::new(results)
 }
 
-/// The outcome of a valid case in the version in progress. No function of the core and no
-/// environment action exists in 0.1.0, so a due case fails.
-#[must_use]
-pub fn run_case(case: &Case, version: Version) -> Outcome {
+/// The outcome of a valid case in the version in progress (CFS-4.4).
+fn run_case(case: &Case, version: Version, executor: &dyn Executor) -> Outcome {
     if case.since > version {
         return Outcome::Pending;
     }
-    let reason = match case.steps.iter().find(|step| matches!(step, Step::Call(_))) {
-        Some(Step::Call(call)) => format!("call not available in this version: `{call}`"),
-        _ => "environment action not available in this version".to_owned(),
-    };
-    Outcome::Fail(vec![reason])
+    let failures = executor.run(case);
+    if failures.is_empty() {
+        Outcome::Pass
+    } else {
+        Outcome::Fail(failures)
+    }
 }
 
 fn failure(

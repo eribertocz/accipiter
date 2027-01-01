@@ -88,11 +88,14 @@ jobs:
       - name: Run the check
         run: just rule-coverage
 
+  # The `conformance` check builds the whole program twice, with the clock of the cases and without
+  # it (CFS-3.11). The time limit leaves room for the compilation of DuckDB, which only a run
+  # without the cache of the compiled dependencies needs.
   checks:
     name: ${{ matrix.check }}
     needs: changes
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:

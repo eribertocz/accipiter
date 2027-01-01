@@ -1,0 +1,19 @@
+# A question that Menura rejects is an answer of the tool, with the code of Menura.
+id = "mcp-rejected-question-001"
+rules = ["MCP-6.1"]
+rows = [
+  "doors/mcp.md#14",
+]
+since = "0.10.0"
+config = "default"
+model = "shop"
+data = "shop"
+clock = "2026-12-26T12:00:00Z"
+doors = ["mcp"]
+
+[[steps]]
+id = "ask"
+as = "analyst-north"
+call = "query"
+with = { query = { dimensions = ["ORDERS.NONE"] } }
+expect = { status = "E_NAME_NOT_FOUND", document = "mcp-rejected-question-001.json" }

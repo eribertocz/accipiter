@@ -1,0 +1,31 @@
+id = "ses-bad-values-001"
+rules = ["SES-1.3"]
+since = "0.1.0"
+clock = "2026-03-01T12:00:00Z"
+doors = "all"
+
+[[steps]]
+id = "first"
+as = "nobody"
+call = "reboot"
+expect = { rows = "absent.csv", order = "some", tolerance = -1.0, document = "../INDEX.json", audit = { purpose = "query" }, absent = [""], save = { ticket = "ticket" } }
+
+[[steps]]
+call = "close_session"
+expect = { identical_to = "later" }
+
+[[steps]]
+do = "stop_service"
+with = { service = "lights" }
+
+[[steps]]
+do = "alter_object"
+with = { place = "local", under = "", from = "a", to = "b" }
+
+[[steps]]
+id = "twice"
+do = "kill_worker"
+
+[[steps]]
+id = "twice"
+do = "kill_worker"

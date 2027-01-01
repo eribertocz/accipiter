@@ -1,0 +1,48 @@
+# A user who made three queries sees the three, and none of the one that another user made.
+id = "aud-my-queries-001"
+rules = ["AUD-8.2", "AUD-8.2a"]
+rows = [
+  "behavior/audit/reading-and-expiry.md#3c",
+  "behavior/audit/reading-and-expiry.md#5",
+]
+since = "0.5.0"
+config = "default"
+model = "shop"
+data = "shop"
+clock = "2026-12-26T12:00:00Z"
+doors = ["api"]
+
+[[steps]]
+id = "first"
+as = "analyst-north"
+call = "query"
+with = { query = { metrics = ["TOTAL_AMOUNT"] } }
+expect = { status = "ok" }
+
+[[steps]]
+id = "of-another-user"
+as = "analyst-south"
+call = "query"
+with = { query = { metrics = ["LARGEST_AMOUNT"] } }
+expect = { status = "ok" }
+
+[[steps]]
+id = "second"
+as = "analyst-north"
+call = "query"
+with = { query = { metrics = ["ORDER_COUNT"] } }
+expect = { status = "ok" }
+
+[[steps]]
+id = "third"
+as = "analyst-north"
+call = "query"
+with = { query = { metrics = ["ORDER_ROWS"] } }
+expect = { status = "ok" }
+
+[[steps]]
+id = "mine"
+as = "analyst-north"
+call = "my_queries"
+with = { from = "2026-12-26T00:00:00Z", to = "2026-12-27T00:00:00Z" }
+expect = { status = "ok", document = "aud-my-queries-001.json" }
