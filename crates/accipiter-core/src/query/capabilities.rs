@@ -42,8 +42,13 @@ impl QueryPath {
     ) -> Result<Capabilities, Box<ErrorDocument>> {
         let request_id = received.request_id();
         self.discover(received, identity, None, check, async |_, ()| {
-            self.capabilities_of(identity, offered)
-                .map_err(|_| Box::new(failures::code(ErrorCode::Internal, request_id)))
+            let jobs = self.job_limits(identity).await;
+            let jobs = jobs.map_err(|error| failures::code(error.code(), request_id))?;
+            let mut document = self
+                .capabilities_of(identity, offered)
+                .map_err(|_| failures::code(ErrorCode::Internal, request_id))?;
+            document.jobs = jobs;
+            Ok(document)
         })
         .await
     }
@@ -86,6 +91,7 @@ impl QueryPath {
             business_time_zone: self.components.business_time_zone.clone().try_into()?,
             client_time_zone_allowed: installation.client_time_zone_allowed,
             max_session_seconds: installation.max_session_seconds,
+            jobs: None,
             additional: Map::new(),
         })
     }

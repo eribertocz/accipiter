@@ -1,20 +1,23 @@
 //! The jobs of a user: one, which a client may wait for, all, and the end of one (JOB-2.4 to
 //! JOB-2.7). None delivers data.
 
+use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::time::Duration;
 
 use accipiter_contracts::RequestId;
 use accipiter_contracts::codes::ErrorCode;
+use accipiter_contracts::documents::capabilities::JobLimits;
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_contracts::documents::job::Job;
 use accipiter_ports::{
     CancelledBy, FoundJob, Identity, JobPhase, JobRecord, LimitedUser, MonotonicInstant,
-    RequestOwner, StoreError, UtcTimestamp,
+    RequestOwner, Scope, StoreError, UtcTimestamp,
 };
+use serde_json::Map;
 
 use super::super::{QueryPath, Received, failures};
-use super::board::Again;
+use super::board::{self, Again};
 use super::upkeep::EXPIRED_KEPT;
 use super::{ATTEMPTS, Jobs, after, document};
 
@@ -99,6 +102,38 @@ impl QueryPath {
         own.iter()
             .map(|record| jobs.document(record, reading))
             .collect()
+    }
+
+    /// The limits of the jobs of `identity` and what it uses of them (DIS-7.1, JOB-1.4); `None`
+    /// without the scope of the jobs, and where there are none (JOB-1.6).
+    ///
+    /// # Errors
+    ///
+    /// The error of the store.
+    pub(in crate::query) async fn job_limits(
+        &self,
+        identity: &Identity,
+    ) -> Result<Option<JobLimits>, StoreError> {
+        let Some(jobs) = &self.jobs else {
+            return Ok(None);
+        };
+        if !identity.scopes.contains(&Scope::Background) {
+            return Ok(None);
+        }
+        let owner = RequestOwner::of(identity);
+        jobs.refresh(Again::Of(&owner)).await?;
+        let held = board::held(&jobs.board.records(), Some(&owner));
+        let settings = &jobs.settings;
+        let limit = |value| NonZeroU64::new(value).unwrap_or(NonZeroU64::MIN);
+        Ok(Some(JobLimits {
+            max_concurrent: limit(settings.max_concurrent_per_user),
+            running: held.running,
+            max_stored_bytes: limit(settings.max_stored_bytes_per_user),
+            stored_bytes: held.stored_bytes,
+            result_ttl_seconds: limit(settings.result_ttl.as_secs()),
+            max_stored_bytes_total: limit(settings.max_stored_bytes_total),
+            additional: Map::new(),
+        }))
     }
 
     /// Cancels the job `requested` of `identity` (JOB-2.7): one that waits ends now, and one that

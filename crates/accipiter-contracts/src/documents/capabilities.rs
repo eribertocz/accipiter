@@ -56,6 +56,30 @@ pub struct Capabilities {
     pub client_time_zone_allowed: bool,
     /// `max_session_seconds` (SES-3.6): 1 or more.
     pub max_session_seconds: NonZeroU64,
+    /// `jobs`: the limits of the jobs of this identity and what it uses of them, from the version
+    /// 1.2.0 of the contract; `None` for who cannot create any (DIS-7.1, JOB-1.6).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jobs: Option<JobLimits>,
+    /// Properties the schema does not name.
+    #[serde(flatten)]
+    pub additional: Map<String, Value>,
+}
+
+/// The member `jobs` of the capabilities (JOB-1.4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JobLimits {
+    /// `max_concurrent`: the jobs of this identity that run at once.
+    pub max_concurrent: NonZeroU64,
+    /// `running`: its jobs that run now.
+    pub running: u64,
+    /// `max_stored_bytes`: the bytes its results may take.
+    pub max_stored_bytes: NonZeroU64,
+    /// `stored_bytes`: those they take now.
+    pub stored_bytes: u64,
+    /// `result_ttl_seconds`: how long a result is kept.
+    pub result_ttl_seconds: NonZeroU64,
+    /// `max_stored_bytes_total`: the bytes the results of everybody may take.
+    pub max_stored_bytes_total: NonZeroU64,
     /// Properties the schema does not name.
     #[serde(flatten)]
     pub additional: Map<String, Value>,
@@ -140,7 +164,7 @@ const fn since<C: Contract>(first: Release) -> (Release, &'static str, &'static 
 
 impl Contract for Capabilities {
     const NAME: &'static str = CapabilitiesContract::TEXT;
-    const VERSION: &'static str = "1.1.0";
+    const VERSION: &'static str = "1.2.0";
     const MAJOR_VERSION: u64 = 1;
 }
 

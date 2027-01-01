@@ -427,7 +427,7 @@ encryption_key = "secret:accipiter_jobs_key"  # mandatory, unlike every other ke
 max_stored_bytes_per_user = "1GB"     # mandatory: the results that one user keeps
 max_stored_bytes_total = "20GB"       # mandatory, at most 80 % of storage.work.max_bytes, less cache.shared.max_bytes
 result_ttl_seconds = 86400            # 60 to 604800: how long a result is kept
-max_concurrent_per_user = 4           # 1 to 100: jobs of a user that wait or run at once
+max_concurrent_per_user = 4           # 1 to 100: jobs of a user that run at once; the others wait
 requeue_on_interruption = 1           # 0 to 5: how many times a job goes back to the queue
 status_wait_max_seconds = 30          # 1 to 60: the longest wait of `Prefer: wait`
 
@@ -453,7 +453,8 @@ state with `GET /v1/jobs/<job_id>`; with the header `Prefer: wait=30` the answer
 state changes. `GET /v1/jobs/<job_id>/result` gives the result, as many times as asked until it
 expires, and `DELETE /v1/jobs/<job_id>` cancels it. A query with `"allow_background": true` that
 reaches the time limit of its lane answers 202 with the job it goes on as, instead of an error
-(REC-8.4).
+(REC-8.4). `GET /v1/capabilities` tells who has the scope `accipiter:background` the limits of its
+jobs and what it uses of them (DIS-7.1).
 
 These keys of `[doors.api]` are optional:
 

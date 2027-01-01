@@ -100,6 +100,7 @@ fn capabilities() -> Value {
         "contracts": {"additionalProperties": text(), "type": "object"},
         "doors": array(&json!({"enum": ["api", "mcp", "sql"]})),
         "functions": array(&text()),
+        "jobs": job_limits(),
         "lane": {"enum": ["emergency", "screen", "external", "agents", "background", "warm"]},
         "limits": {"type": "object"},
         "max_session_seconds": {"minimum": 1, "type": "integer"},
@@ -113,6 +114,29 @@ fn capabilities() -> Value {
     object(
         &required,
         &of_contract("accipiter.capabilities", properties),
+    )
+}
+
+/// The limits of the jobs of the caller and what it uses of them (DIS-7.1).
+fn job_limits() -> Value {
+    let limit = json!({"minimum": 1, "type": "integer"});
+    object(
+        &[
+            "max_concurrent",
+            "running",
+            "max_stored_bytes",
+            "stored_bytes",
+            "result_ttl_seconds",
+            "max_stored_bytes_total",
+        ],
+        &json!({
+            "max_concurrent": limit,
+            "max_stored_bytes": limit,
+            "max_stored_bytes_total": limit,
+            "result_ttl_seconds": limit,
+            "running": count(),
+            "stored_bytes": count(),
+        }),
     )
 }
 
