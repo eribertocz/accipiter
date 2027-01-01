@@ -56,7 +56,7 @@ pub struct MemoryJobs {
     pub answer_late: AtomicBool,
     /// Whether somebody else always changes a state first.
     pub contended: AtomicBool,
-    /// Whether the parts cannot be read.
+    /// Whether the parts cannot be read nor written.
     pub parts_unavailable: AtomicBool,
     /// Whether the requests of the jobs are no longer there.
     pub without_requests: AtomicBool,
@@ -203,6 +203,9 @@ impl JobStore for MemoryJobs {
             self.answers()?;
             if self.full.load(Ordering::SeqCst) {
                 return Err(StoreError::Full);
+            }
+            if self.parts_unavailable.load(Ordering::SeqCst) {
+                return Err(StoreError::Unavailable);
             }
             let mut parts = self.parts.lock().unwrap();
             parts.insert((job_id, run, number), part);

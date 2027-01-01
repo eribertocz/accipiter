@@ -12,7 +12,10 @@ use accipiter_contracts::codes::ExecutionCode;
 use accipiter_contracts::common::Door;
 use accipiter_contracts::documents::error::{ErrorClass, ErrorSource};
 use accipiter_core::{RequestKind, ResultItem};
-use accipiter_ports::{AuditEvent, CancelledBy, EngineDetail, ExecutionFailure, Status};
+use accipiter_ports::{
+    AuditEvent, CancelledBy, CompileDiagnostic, CompileFailure, EngineDetail, ExecutionFailure,
+    Status,
+};
 use query_support::{
     Behavior, Harness, batches, end_outcome, error_code, identity, query_body, receipt, request,
 };
@@ -569,4 +572,28 @@ fn err_1_9_an_unexpected_failure_is_internal_with_its_request_and_the_next_reque
     assert!(receipt(&items).is_none());
     let (_, next) = harness.run(&json_body());
     assert!(receipt(&next.unwrap()).is_some(), "the process goes on");
+}
+
+#[test]
+fn err_1_3_a_menura_answer_without_a_code_is_an_internal_error() {
+    let unnamed = CompileDiagnostic {
+        code: String::new(),
+        message: "Unknown metric".to_owned(),
+        location: None,
+    };
+    for diagnostics in [vec![], vec![unnamed]] {
+        let harness = Harness::new();
+        *harness.compiler.failure.lock().unwrap() = Some(CompileFailure::Rejected {
+            diagnostics,
+            warnings: Vec::new(),
+        });
+        let (_, outcome) = harness.run(&query_body(""));
+        assert_eq!(outcome.unwrap_err().code.as_str(), "ACC_INTERNAL");
+    }
+    let harness = Harness::new();
+    let failure = ExecutionFailure::Runtime(String::new());
+    harness.executor.set(Behavior::Fail(Vec::new(), failure));
+    let (_, outcome) = harness.run(&query_body(""));
+    let code = error_code(&outcome.unwrap());
+    assert_eq!(code.as_deref(), Some("ACC_INTERNAL"));
 }

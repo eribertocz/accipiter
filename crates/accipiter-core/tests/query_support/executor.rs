@@ -103,6 +103,19 @@ impl TestExecutor {
     }
 }
 
+/// A batch whose column `n` is not of the type of the plan.
+fn batch_of_another_type() -> RecordBatch {
+    let column: arrow::array::ArrayRef = Arc::new(arrow::array::Float64Array::from(vec![1.5]));
+    RecordBatch::try_from_iter([("n", column)]).unwrap()
+}
+
+/// Delivers a batch of each of `rows`.
+fn give(rows: &[Vec<i64>], deliver: &mut dyn FnMut(RecordBatch)) {
+    for values in rows {
+        deliver(batch(values));
+    }
+}
+
 impl Executor for TestExecutor {
     fn serves(&self, dialect: &str, data_source: &str) -> bool {
         dialect == self.dialect() && data_source == "warehouse"
@@ -133,15 +146,11 @@ impl Executor for TestExecutor {
         let behavior = next.unwrap_or_else(|| self.behavior.lock().unwrap().clone());
         match behavior {
             Behavior::Rows(rows) => {
-                for values in &rows {
-                    deliver(batch(values));
-                }
+                give(&rows, deliver);
                 Ok(())
             }
             Behavior::OtherType => {
-                let column = arrow::array::Float64Array::from(vec![1.5]);
-                let column: arrow::array::ArrayRef = Arc::new(column);
-                deliver(RecordBatch::try_from_iter([("n", column)]).unwrap());
+                deliver(batch_of_another_type());
                 Ok(())
             }
             Behavior::Texts(texts) => {
@@ -149,9 +158,7 @@ impl Executor for TestExecutor {
                 Ok(())
             }
             Behavior::Fail(rows, failure) => {
-                for values in &rows {
-                    deliver(batch(values));
-                }
+                give(&rows, deliver);
                 Err(failure)
             }
             Behavior::UntilCancelled => {
@@ -163,15 +170,11 @@ impl Executor for TestExecutor {
                 Err(ExecutionFailure::Cancelled)
             }
             Behavior::Gated(before, after, failure) => {
-                for values in &before {
-                    deliver(batch(values));
-                }
+                give(&before, deliver);
                 if !self.pass_gate(execution) {
                     return Err(ExecutionFailure::Cancelled);
                 }
-                for values in &after {
-                    deliver(batch(values));
-                }
+                give(&after, deliver);
                 failure.map_or(Ok(()), Err)
             }
             Behavior::Panic => panic!("disk /var/lib/accipiter/x.db is corrupt"),

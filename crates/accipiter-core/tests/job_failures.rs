@@ -468,3 +468,11 @@ fn job_2_3a_a_state_whose_answer_came_too_late_is_still_of_its_replica() {
     assert_eq!(store.state(job_id), "succeeded");
     assert_eq!(store.jobs.lock().unwrap()[&job_id].0.runs, 1);
 }
+
+#[test]
+fn job_1_4a_a_part_that_cannot_be_written_fails_the_job() {
+    let store = Arc::new(MemoryJobs::default());
+    store.parts_unavailable.store(true, Ordering::SeqCst);
+    let harness = replica(&store, JOBS);
+    assert_eq!(failed(&harness, &store), UNAVAILABLE);
+}
