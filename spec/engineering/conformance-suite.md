@@ -86,7 +86,7 @@ expect = { status = "ok", fingerprint = "${fp}" }
 | CFS-3.8 | A case with `doors: all` runs through every door that exists in the version and MUST give the same values, fingerprint and code through all of them (TST-2.6) |
 | CFS-3.9 | A silence case declares two steps, one on something that belongs to another user and one on something nonexistent, and `expect.identical_to` requires their responses to be byte-identical except for the `request_id` (TST-2.5) |
 | CFS-3.10 | Cases are independent: each starts with empty stores and its own configuration. The execution order changes no result |
-| CFS-3.11 | The clock of a case is the injected one: no case depends on real time or sleeps. Time advances with the action `advance_clock` |
+| CFS-3.11 | The clock of a case is the injected one: no case depends on real time or sleeps. Time advances with the action `advance_clock`. The suite runs a build of the same commit whose only difference is that clock, and a test shows that the program that is released has no way to change its own |
 | CFS-3.12 | `rows` lists the identifiers of the rows the case covers (CFS-1.5). A case MAY cover rows of several files |
 
 ## CFS-4 Coverage
@@ -102,7 +102,7 @@ expect = { status = "ok", fingerprint = "${fp}" }
 
 ## CFS-5 Expected documents
 
-- **CFS-5.1.** An expected document is written by the pull request that adds the case. Changing an existing one requires a pull request that touches only expected documents and explains, one by one, why each changes.
+- **CFS-5.1.** An expected document is written by the pull request that adds the case. Changing an existing one requires a pull request that touches only expected documents and explains, one by one, why each changes. When what changes it is a rule that an issue implements, as with the algorithm of the fingerprint, it changes in the pull request of that issue, which explains it in the same way: apart, one of the two would fail its checks.
 - **CFS-5.2.** CI never regenerates expected documents.
 
 ## CFS-6 Running the suite
@@ -122,5 +122,5 @@ expect = { status = "ok", fingerprint = "${fp}" }
 | 2c | A required row of the version in progress with no coverage, in a pull request | Reported as pending; CI passes | CFS-4.7 |
 | 2d | A test named `aud_6_3_…` without a `Covers:` line | Covers AUD-6.3; covers none of its rows | CFS-1.2 |
 | 3 | Two runs of the suite in different order | Same results | CFS-3.10 |
-| 4 | A pull request that changes an expected document together with code | The review blocks it | CFS-5.1 |
+| 4 | A pull request that changes an expected document together with code | The review blocks it, unless a rule of its issue changes that document | CFS-5.1 |
 | 5 | A test manifest written by hand in this repository | The provenance check fails | CFS-2.2 |

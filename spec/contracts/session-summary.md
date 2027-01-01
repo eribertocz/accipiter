@@ -78,7 +78,7 @@ Schema of the decoded header and payload:
             "properties": {
               "receipt_id": { "type": "string", "minLength": 1 },
               "delivered_at": { "type": "string", "format": "date-time" },
-              "fingerprint": { "type": "string", "pattern": "^acc-fp1:" }
+              "fingerprint": { "type": "string" }
             }
           }
         }
@@ -108,7 +108,7 @@ Example, decoded (the key and the fingerprints are invented):
     "receipts": [
       {
         "delivered_at": "2026-11-28T12:07:41.002000Z",
-        "fingerprint": "acc-fp1:3b1c",
+        "fingerprint": "acc-fp2:3b1c",
         "receipt_id": "0193a1b2-7c3d-7e4f-8a5b-6c7d8e9f0a1b"
       }
     ],
