@@ -15,15 +15,14 @@ issue in a session of its own:
 | When | Issue | Area |
 |---|---|---|
 | First, both at once | #594, #595 | The store of jobs, the queue and the background query; the runner of the suite |
-| After #595 and the schemas | #596 | The fingerprint `acc-fp2` (#586) |
+| After #595 and its schemas, which are on `main` with this text | #596 | The fingerprint `acc-fp2` (#586) |
 | After #594 and #596 | #597 | Exports, pages and batches |
 | After #597 | #598 | Check and estimate; warming |
 | After #598 | #599 | The tools of the MCP door for the jobs, and `result_ref` |
 | Last | #600 | The checks, the delivery and version 0.11.0 |
 
-- **After #595 and before #596:** publish, in a specification pull request, `accipiter.receipt` 1.1.0 and the
-  session summary without the pattern `^acc-fp1:`, and `accipiter.capabilities` 1.2.0 with `jobs`.
-  `contracts-ahead.json` must list them first.
+- **After #596:** the example of `accipiter.receipt` takes a fingerprint `acc-fp2`, in a specification pull
+  request: the code of before does not read one. Then the vectors are announced on #586.
 - **Before starting #596 beside #594:** compare the files that #594 already changed with those of #596.
 - Before #600: if Menura 1.9.0 (#501), Mergus 0.10 (#581) or an `ornis-delivery` that knows C6 1.2 (#348) is
   published, each gets its issue, or its place in the roadmap is moved and said.
