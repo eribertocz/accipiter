@@ -138,7 +138,8 @@ fn scopes_of(token: &str) -> BTreeSet<Scope> {
     Scope::ALL.into_iter().filter(named).collect()
 }
 
-fn identity() -> Identity {
+/// The user of the door under test.
+pub fn identity() -> Identity {
     Identity {
         issuer_id: IssuerId::new("company".to_owned()).unwrap(),
         subject: Subject::new("alice".to_owned()).unwrap(),
