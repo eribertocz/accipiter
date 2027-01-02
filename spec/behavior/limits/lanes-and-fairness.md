@@ -210,7 +210,7 @@ probe_interval_seconds = 10
 | 20 | `agent_clients` in an `external` issuer; `lane = "warm"` in an issuer | `value not allowed` in both | LIM-2.2a, LIM-2.2b |
 | 21 | A configuration of 0.8.0, with one `internal` issuer and `workers = 2` | Starts; two worker processes, both of `screen` | LIM-2.4a, LIM-2.5a |
 | 22 | The same with an `external` issuer that declares no table of its lane | Three worker processes, one of `external` | LIM-2.4a, LIM-2.5a |
-| 23 | `[limits.lanes.warm]`; `[limits.lanes.emergency]` | `not yet available`; unknown key | LIM-2.4b |
+| 23 | `[limits.lanes.warm]`; `[limits.lanes.emergency]` | Read, from 0.11.0; unknown key | LIM-2.4b |
 | 24 | Users A with 3 requests and B with 2, all queued in that order, and one process | A, B, A, B, A | LIM-5.3, LIM-5.4 |
 | 25 | A user who queues one request each time the one before ends, against another with 50 queued | The first waits at most one turn of the other for each request | LIM-5.3 |
 | 26 | A replica stopped by force while it holds a spool, then started | The file was not readable without its key, and is gone | LIM-7.2a |
