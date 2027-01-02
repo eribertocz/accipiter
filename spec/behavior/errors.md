@@ -131,7 +131,7 @@ of each error class to the protocol of each door.
 | `ACC_API_BATCH_SESSION_REQUIRED` | A batch needs a session ticket. |
 | `ACC_API_BATCH_TOO_LARGE` | The batch has too many requests. |
 | `ACC_JOB_EXPIRED` | The result has expired. |
-| `ACC_JOB_EXPORT_FORMAT` | The export format is not offered. |
+| `ACC_JOB_EXPORT_FORMAT` | The export format is not offered, or cannot hold a column of this result. |
 | `ACC_JOB_INTERRUPTED` | The job was interrupted. Create it again. |
 | `ACC_JOB_NOT_ENABLED` | This installation does not offer jobs. |
 | `ACC_JOB_NOT_FOUND` | The job does not exist. |
