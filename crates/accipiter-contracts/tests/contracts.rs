@@ -170,12 +170,10 @@ fn con_1_2_a_contract_leaves_the_lists_when_its_version_arrives() {
 /// A served contract in a list could change without a new version, so what both lists hold is
 /// fixed here too: adding to them takes a change of this test.
 #[test]
-fn con_1_2_only_the_contracts_of_0_11_0_run_ahead_of_the_code() {
+fn con_1_2_no_contract_runs_ahead_of_the_code() {
     let ahead = Ahead::read();
     assert_eq!(ahead.not_served, BTreeMap::new());
-    let listed = ["accipiter.receipt"];
-    let listed = listed.map(|contract| (contract.to_owned(), (0, 11, 0)));
-    assert_eq!(ahead.one_minor_ahead, BTreeMap::from(listed));
+    assert_eq!(ahead.one_minor_ahead, BTreeMap::new());
 }
 
 #[test]

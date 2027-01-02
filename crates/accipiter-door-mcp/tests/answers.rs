@@ -57,6 +57,24 @@ fn mcp_4_2_each_document_meets_its_schema_and_is_repeated_as_one_text() {
     });
 }
 
+/// `null` when the fingerprints are of different algorithms.
+#[test]
+fn rcp_3_4a_the_schema_of_the_comparison_admits_each_value_of_same_result() {
+    with_door(async |door| {
+        let schema = door.tool("compare_receipts").await["outputSchema"].clone();
+        for same_result in [Value::Null, json!(true), json!(false)] {
+            let answer = json!({
+                "first": SESSION_ID,
+                "second": SESSION_ID,
+                "same_result": same_result,
+                "differences": [],
+                "permissions_detail": null,
+            });
+            conforms::check(&schema, &answer, "compare_receipts");
+        }
+    });
+}
+
 // Covers: doors/mcp.md#15
 #[test]
 fn mcp_4_1_each_result_is_complete() {

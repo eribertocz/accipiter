@@ -27,7 +27,7 @@
     "computed_at": "2026-12-26T12:00:00.000000Z",
     "confidence": "verifiable",
     "contract": "accipiter.receipt",
-    "contract_version": "1.0.0",
+    "contract_version": "1.1.0",
     "data_versions_hash": "sha256:90fd5a5b8381696048c49198fe128d5300ba90cf77e5fd3e65d7d3205aa65ae2",
     "delivered_at": "2026-12-26T12:00:00.000000Z",
     "engine": {
@@ -46,7 +46,7 @@
     "reference_time": "2026-12-26T12:00:00.000000Z",
     "repeatable_until": "2027-01-01T18:08:10.225000Z",
     "result": {
-      "fingerprint": "acc-fp1:0946f4108cd22b5b4fb7d86400095440190d38cc358257226f3ff48b006918cc",
+      "fingerprint": "acc-fp2:7bc31108fc6dfd59d57f85bf6533ad47d5e94468c11e2cfff11a832c4c83782b",
       "page_fingerprint": null,
       "rows": 1
     },
