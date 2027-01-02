@@ -60,11 +60,12 @@ pub enum Command {
 /// The local files `receipt verify` reads (RCP-6.3a).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReceiptFiles {
-    /// `--receipt`: the compact JWS of a receipt.
-    pub receipt: PathBuf,
+    /// `--receipt`: the compact JWS of a receipt; absent when it is the one inside the file of
+    /// the result (RCP-7.4).
+    pub receipt: Option<PathBuf>,
     /// `--keys`: a JWKS document of the receipt keys.
     pub keys: PathBuf,
-    /// `--result`: the result as an Arrow IPC stream, if given.
+    /// `--result`: the result, as the API door delivered it, if given.
     pub result: Option<PathBuf>,
 }
 
@@ -152,16 +153,19 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, U
     }
 }
 
-/// Reads the options of `receipt verify`: `--receipt` and `--keys`, required, and `--result`,
-/// optional, each at most once (RCP-6.3a).
+/// Reads the options of `receipt verify`: `--keys`, required, and `--receipt` and `--result`, at
+/// least one of them, each at most once (RCP-6.3a, RCP-7.4).
 fn parse_receipt_verify(arguments: impl Iterator<Item = OsString>) -> Result<Command, UsageError> {
     let invalid = UsageError::ReceiptVerify;
     let names = ["--receipt", "--keys", "--result"];
-    let [Some(receipt), Some(keys), result] = once_each(arguments, names, invalid)? else {
+    let [receipt, Some(keys), result] = once_each(arguments, names, invalid)? else {
         return Err(invalid);
     };
+    if receipt.is_none() && result.is_none() {
+        return Err(invalid);
+    }
     Ok(Command::ReceiptVerify(ReceiptFiles {
-        receipt: PathBuf::from(receipt),
+        receipt: receipt.map(PathBuf::from),
         keys: PathBuf::from(keys),
         result: result.map(PathBuf::from),
     }))
@@ -381,10 +385,10 @@ mod tests {
     }
 
     #[test]
-    fn rcp_6_3a_receipt_verify_reads_receipt_and_keys_and_an_optional_result() {
-        let files = |result: Option<&str>| {
+    fn rcp_7_4_receipt_verify_reads_the_keys_and_a_receipt_or_a_result() {
+        let files = |receipt: Option<&str>, result: Option<&str>| {
             Ok(Command::ReceiptVerify(ReceiptFiles {
-                receipt: PathBuf::from("r.jws"),
+                receipt: receipt.map(PathBuf::from),
                 keys: PathBuf::from("keys.json"),
                 result: result.map(PathBuf::from),
             }))
@@ -397,12 +401,18 @@ mod tests {
             "--receipt",
             "r.jws",
         ];
-        assert_eq!(parse_text(&short), files(None));
+        assert_eq!(parse_text(&short), files(Some("r.jws"), None));
         let mut long = short.to_vec();
         long.extend(["--result", "result.arrows"]);
-        assert_eq!(parse_text(&long), files(Some("result.arrows")));
+        assert_eq!(
+            parse_text(&long),
+            files(Some("r.jws"), Some("result.arrows"))
+        );
         let invalid = Err(UsageError::ReceiptVerify);
         assert_eq!(parse_text(&short[..4]), invalid);
+        let mut exported = short[..4].to_vec();
+        exported.extend(["--result", "result.parquet"]);
+        assert_eq!(parse_text(&exported), files(None, Some("result.parquet")));
         let mut repeated = long.clone();
         repeated.extend(["--result", "other"]);
         assert_eq!(parse_text(&repeated), invalid);

@@ -33,7 +33,7 @@ fn written(record: &JobRecord, position: Option<u64>, now: UtcTimestamp) -> Opti
         contract: JobContract,
         contract_version: ContractVersion::try_from(Job::VERSION.to_owned()).ok()?,
         job_id: record.job_id.into(),
-        kind: record.kind,
+        kind: record.work.kind(),
         state: record.phase.state(),
         created_at: at(record.created_at)?,
         started_at: started_at.and_then(at),

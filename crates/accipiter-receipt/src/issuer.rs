@@ -15,7 +15,7 @@ use serde_json::{Map, Value};
 
 use crate::arrow_rows::rows;
 use crate::error::ReceiptError;
-use crate::fingerprint::{Column, FingerprintAccumulator};
+use crate::fingerprint::{Column, FingerprintAccumulator, ResultFingerprint};
 use crate::logical_type_document::logical_type;
 use crate::session_summary::summary_payload;
 use crate::signer::ReceiptSigner;
@@ -88,20 +88,14 @@ fn inputs(facts: &ReceiptFacts) -> Result<ReceiptInputs, ReceiptFailure> {
             .collect::<Result<_, _>>()?,
         reference_time: constrained(&facts.reference_time)?,
         time_zone: text(&facts.time_zone)?,
-        columns: facts
-            .columns
-            .iter()
-            .map(|meaning| {
-                Ok(ColumnMeaning {
-                    name: text(&meaning.name)?,
-                    label: meaning.label.clone(),
-                    description: meaning.description.clone(),
-                })
-            })
-            .collect::<Result<_, ReceiptFailure>>()?,
+        columns: column_meanings(facts)?,
         rows: u32::try_from(facts.rows).map_err(|_| ReceiptFailure::Internal)?,
-        fingerprint: crate::fingerprint::ResultFingerprint::parse(&facts.fingerprint)
-            .ok_or(ReceiptFailure::Internal)?,
+        fingerprint: fingerprint(&facts.fingerprint)?,
+        page_fingerprint: facts
+            .page_fingerprint
+            .as_deref()
+            .map(fingerprint)
+            .transpose()?,
         engine: EngineVersion {
             dialect,
             version: text(&facts.engine_version)?,
@@ -113,6 +107,26 @@ fn inputs(facts: &ReceiptFacts) -> Result<ReceiptInputs, ReceiptFailure> {
         },
         retention_ends_at: facts.retention_ends_at,
     })
+}
+
+/// What each column of the result of `facts` means.
+fn column_meanings(facts: &ReceiptFacts) -> Result<Vec<ColumnMeaning>, ReceiptFailure> {
+    facts
+        .columns
+        .iter()
+        .map(|meaning| {
+            Ok(ColumnMeaning {
+                name: text(&meaning.name)?,
+                label: meaning.label.clone(),
+                description: meaning.description.clone(),
+            })
+        })
+        .collect()
+}
+
+/// The fingerprint that `text` writes.
+fn fingerprint(text: &str) -> Result<ResultFingerprint, ReceiptFailure> {
+    ResultFingerprint::parse(text).ok_or(ReceiptFailure::Internal)
 }
 
 /// A table read, as the manifest states it, by its logical name (RCP-2.3).

@@ -12,6 +12,7 @@ accipiter-contracts.workspace = true
 accipiter-ports.workspace = true
 arrow.workspace = true
 aws-lc-rs.workspace = true
+parquet.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]

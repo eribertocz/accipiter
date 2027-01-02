@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use accipiter_contracts::RequestId;
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_ports::{
-    FoundJob, JobPhase, JobRecord, JobRun, MonotonicInstant, StoreError, UtcTimestamp, Version,
+    FoundJob, JobPhase, JobPlace, JobRecord, JobRequest, JobRun, JobWork, MonotonicInstant,
+    StoreError, UtcTimestamp, Version,
 };
 use tokio::sync::Mutex;
 
@@ -22,10 +23,23 @@ pub(super) enum NotWritten {
     Unavailable,
 }
 
+/// The state of a job whose run begins at `started_at` in `place`.
+const fn begun(started_at: UtcTimestamp, place: JobPlace) -> JobPhase {
+    JobPhase::Running(JobRun {
+        place,
+        started_at,
+        renewals: 0,
+        rows: 0,
+        stored_bytes: 0,
+    })
+}
+
 /// The claim of one job.
 pub(super) struct Claim {
     jobs: Arc<Jobs>,
     job_id: RequestId,
+    work: JobWork,
+    created_at: UtcTimestamp,
     /// The run of the job, among those of every replica.
     run: u32,
     started_at: UtcTimestamp,
@@ -43,27 +57,58 @@ struct State {
 }
 
 impl Claim {
-    /// Takes the queued job `found`; `None` when another replica took it first (JOB-2.2a).
+    /// Takes the queued job `found` to run it in `place`; `None` when another replica took it
+    /// first (JOB-2.2a).
     pub(super) async fn take(
         jobs: &Arc<Jobs>,
         found: FoundJob,
+        place: JobPlace,
     ) -> Result<Option<Self>, StoreError> {
         let started_at = jobs.clock.now_utc();
         let record = JobRecord {
             runs: found.record.runs.saturating_add(1),
-            phase: JobPhase::Running(JobRun {
-                started_at,
-                renewals: 0,
-                rows: 0,
-                stored_bytes: 0,
-            }),
+            phase: begun(started_at, place),
             ..found.record
         };
         let written_at = jobs.clock.now_monotonic();
         let written = jobs.write(record.clone(), &found.version).await?;
-        Ok(written.map(|version| Self {
+        Ok(written.map(|version| Self::over(jobs, record, version, (started_at, written_at))))
+    }
+
+    /// Creates the job of `record`, which asks `request`, already running in the lane of its
+    /// caller (JOB-6.2a).
+    pub(super) async fn create(
+        jobs: &Arc<Jobs>,
+        record: JobRecord,
+        request: &JobRequest,
+    ) -> Result<Self, StoreError> {
+        let started_at = jobs.clock.now_utc();
+        let record = JobRecord {
+            runs: 1,
+            phase: begun(started_at, JobPlace::Caller),
+            ..record
+        };
+        let written_at = jobs.clock.now_monotonic();
+        let version = jobs.store.create(&record, Some(request)).await?;
+        jobs.saw(FoundJob {
+            record: record.clone(),
+            version: version.clone(),
+        });
+        Ok(Self::over(jobs, record, version, (started_at, written_at)))
+    }
+
+    /// The claim of the job of `record`, written as `version`.
+    fn over(
+        jobs: &Arc<Jobs>,
+        record: JobRecord,
+        version: Version,
+        (started_at, written_at): (UtcTimestamp, MonotonicInstant),
+    ) -> Self {
+        Self {
             jobs: Arc::clone(jobs),
             job_id: record.job_id,
+            work: record.work,
+            created_at: record.created_at,
             run: record.runs,
             started_at,
             state: Mutex::new(State {
@@ -73,7 +118,27 @@ impl Claim {
                 unanswered: Vec::new(),
             }),
             rows: AtomicU64::new(0),
-        }))
+        }
+    }
+
+    /// The job.
+    pub(super) const fn job_id(&self) -> RequestId {
+        self.job_id
+    }
+
+    /// What its result is for.
+    pub(super) const fn work(&self) -> JobWork {
+        self.work
+    }
+
+    /// When it was created.
+    pub(super) const fn created_at(&self) -> UtcTimestamp {
+        self.created_at
+    }
+
+    /// The job as this replica last wrote it.
+    pub(super) async fn record(&self) -> JobRecord {
+        self.state.lock().await.record.clone()
     }
 
     /// The run of the job.

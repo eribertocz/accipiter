@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use accipiter_contracts::documents::job::Job;
 use accipiter_contracts::{RequestId, Timestamp};
-use accipiter_core::{JobCancellation, JobSettings};
+use accipiter_core::{Collected, Collecting, JobCancellation, JobSettings};
 use accipiter_ports::{
     AdoptedPublication, AdoptionEntry, AuditEvent, Identity, ListedPublication, ManifestId,
     PublicationState, Scope, Status, Subject, UtcTimestamp,
@@ -26,14 +26,14 @@ fn listed(publication: AdoptedPublication) -> ListedPublication {
 }
 
 /// A replica with `settings` over `store`, which takes the jobs of the queue.
-pub fn replica(store: &Arc<MemoryJobs>, settings: JobSettings) -> Harness {
+pub fn replica(store: &Arc<MemoryJobs>, settings: &JobSettings) -> Harness {
     let harness = Harness::new().with_jobs(store, settings);
     harness.start_jobs();
     harness
 }
 
 /// A replica over a store of its own, which takes no job until [`Harness::start_jobs`].
-pub fn idle(settings: JobSettings) -> (Harness, Arc<MemoryJobs>) {
+pub fn idle(settings: &JobSettings) -> (Harness, Arc<MemoryJobs>) {
     let store = Arc::new(MemoryJobs::default());
     (Harness::new().with_jobs(&store, settings), store)
 }
@@ -83,7 +83,7 @@ pub fn ends(harness: &Harness, job_id: RequestId) -> Vec<Status> {
 
 impl Harness {
     /// The harness, which offers jobs kept in `store` with `settings`.
-    pub fn with_jobs(self, store: &Arc<MemoryJobs>, settings: JobSettings) -> Self {
+    pub fn with_jobs(self, store: &Arc<MemoryJobs>, settings: &JobSettings) -> Self {
         let model = ("a".repeat(64), b"model".to_vec());
         let versions = &self.regeneration.versions.0;
         versions.lock().unwrap().insert(model.0, model.1);
@@ -94,7 +94,7 @@ impl Harness {
         };
         adoptions.lock().unwrap().push(listed(publication));
         let store = Arc::clone(store);
-        self.rewired(|path| path.with_jobs(store, settings))
+        self.rewired(|path| path.with_jobs(store, *settings))
     }
 
     /// The harness, which keeps its idempotency keys in `keys`.
@@ -148,15 +148,26 @@ impl Harness {
         caller: &Identity,
         job_id: RequestId,
     ) -> Result<Vec<accipiter_core::ResultItem>, String> {
+        let collected = self.collect_of(caller, job_id, Collecting::Job);
+        collected.map(|(_, items)| items)
+    }
+
+    /// As [`Harness::collect_as`], what `collecting` takes of it, and what that is.
+    pub fn collect_of(
+        &self,
+        caller: &Identity,
+        job_id: RequestId,
+        collecting: Collecting,
+    ) -> Result<(Collected, Vec<accipiter_core::ResultItem>), String> {
         let received = self.receive();
         let job_id = job_id.to_string();
         self.runtime.block_on(async {
             let stream = self
                 .path
-                .collect_job(&received, caller, &job_id, |_| true)
+                .collect(&received, caller, (&job_id, collecting), |_| true)
                 .await;
-            let (_, stream) = stream.map_err(|error| error.code.as_str().to_owned())?;
-            Ok(super::drain(stream).await)
+            let (collected, stream) = stream.map_err(|error| error.code.as_str().to_owned())?;
+            Ok((collected, super::drain(stream).await))
         })
     }
 }

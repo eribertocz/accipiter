@@ -13,7 +13,10 @@ use accipiter_contracts::RequestId;
 
 use crate::{PortFuture, StoreError, UtcTimestamp, Version};
 
-pub use record::{JobPhase, JobPin, JobRecord, JobRequest, JobRun, StoredResult};
+pub use record::{
+    ExportFormat, JobPhase, JobPin, JobPlace, JobRecord, JobRequest, JobRun, JobWork, Segment,
+    StoredResult,
+};
 
 /// A job read from the store, with the version its next write is conditioned on.
 #[derive(Debug, Clone, PartialEq)]
@@ -26,7 +29,8 @@ pub struct FoundJob {
 
 /// Where the jobs are kept. What another key or another form sealed is absent (JOB-1.4a).
 pub trait JobStore: Send + Sync {
-    /// Writes the new job of `record`, which asks `request`, and gives the version of its state.
+    /// Writes the new job of `record`, which asks `request`, and gives the version of its state. A
+    /// request of a batch that was refused before it could run asks nothing.
     ///
     /// # Errors
     ///
@@ -35,7 +39,7 @@ pub trait JobStore: Send + Sync {
     fn create<'a>(
         &'a self,
         record: &'a JobRecord,
-        request: &'a JobRequest,
+        request: Option<&'a JobRequest>,
     ) -> PortFuture<'a, Result<Version, StoreError>>;
 
     /// The identifier of every job.

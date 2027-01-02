@@ -5,7 +5,7 @@
 use std::ops::RangeInclusive;
 use std::time::Duration;
 
-use accipiter_core::DEFAULT_STATUS_RETENTION;
+use accipiter_core::{BatchSettings, DEFAULT_STATUS_RETENTION};
 use accipiter_door_api::DEFAULT_HELD_BYTES;
 use toml::{Table, Value};
 
@@ -20,11 +20,11 @@ const HELD_BYTES: RangeInclusive<u64> = 64 << 10..=64 << 20;
 /// The range of `request_status_ttl_seconds` (API-6.4).
 const STATUS_TTL: RangeInclusive<u64> = 60..=86_400;
 
-/// The keys of a batch, with their ranges (ADM-2.12).
-const BATCH_KEYS: [(&str, RangeInclusive<u64>); 2] = [
-    ("batch_max_requests", 1..=200),
-    ("batch_result_ttl_seconds", 60..=3_600),
-];
+/// The range of `batch_max_requests` (ADM-2.12).
+const BATCH_REQUESTS: RangeInclusive<u64> = 1..=200;
+
+/// The range of `batch_result_ttl_seconds` (ADM-2.12).
+const BATCH_TTL: RangeInclusive<u64> = 60..=3_600;
 
 /// What the door holds and keeps of its answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,6 +33,8 @@ pub struct ApiAnswers {
     pub held_bytes: usize,
     /// `request_status_ttl_seconds`.
     pub status_retention: Duration,
+    /// `batch_max_requests` and `batch_result_ttl_seconds` (API-5.1, API-5.4).
+    pub batches: BatchSettings,
 }
 
 /// The answers of `[doors.api]` of `table`, whether or not the door is turned on. A value out of
@@ -50,14 +52,20 @@ pub fn api_answers(table: &Table, found: &mut Vec<Found>) -> ApiAnswers {
         value.as_str().and_then(byte_size)
     });
     let retention = within("request_status_ttl_seconds", &STATUS_TTL, integer);
-    for (key, range) in BATCH_KEYS {
-        within(key, &range, integer);
-    }
+    let requests = within("batch_max_requests", &BATCH_REQUESTS, integer);
+    let kept = within("batch_result_ttl_seconds", &BATCH_TTL, integer);
+    let batches = BatchSettings::default();
     ApiAnswers {
         held_bytes: held
             .and_then(|held| usize::try_from(held).ok())
             .unwrap_or(DEFAULT_HELD_BYTES),
         status_retention: retention.map_or(DEFAULT_STATUS_RETENTION, Duration::from_secs),
+        batches: BatchSettings {
+            max_requests: requests
+                .and_then(|requests| usize::try_from(requests).ok())
+                .unwrap_or(batches.max_requests),
+            result_ttl: kept.map_or(batches.result_ttl, Duration::from_secs),
+        },
     }
 }
 
@@ -81,11 +89,23 @@ mod tests {
         let answers = |held_bytes, seconds| ApiAnswers {
             held_bytes,
             status_retention: Duration::from_secs(seconds),
+            batches: BatchSettings::default(),
         };
         assert_eq!(read(""), (answers(8 << 20, 900), Vec::new()));
         let text = "[doors.api]\nenabled = false\nbuffer_before_first_byte = \"64KB\"\n\
                     request_status_ttl_seconds = 60\n";
         assert_eq!(read(text), (answers(64 << 10, 60), Vec::new()));
+    }
+
+    #[test]
+    fn api_5_1_and_api_5_4_the_limits_of_a_batch_are_read_with_their_defaults() {
+        let batches = |requests, seconds| BatchSettings {
+            max_requests: requests,
+            result_ttl: Duration::from_secs(seconds),
+        };
+        assert_eq!(read("").0.batches, batches(50, 300));
+        let text = "[doors.api]\nbatch_max_requests = 7\nbatch_result_ttl_seconds = 90\n";
+        assert_eq!(read(text).0.batches, batches(7, 90));
     }
 
     #[test]

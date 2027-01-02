@@ -11,7 +11,7 @@ use accipiter_contracts::documents::capabilities::JobLimits;
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_contracts::documents::job::Job;
 use accipiter_ports::{
-    CancelledBy, FoundJob, Identity, JobPhase, JobRecord, LimitedUser, MonotonicInstant,
+    CancelledBy, FoundJob, Identity, JobPhase, JobRecord, JobWork, LimitedUser, MonotonicInstant,
     RequestOwner, Scope, StoreError, UtcTimestamp,
 };
 use serde_json::Map;
@@ -56,8 +56,37 @@ impl QueryPath {
         requested: &str,
         wait: Option<Duration>,
     ) -> Result<Job, Box<ErrorDocument>> {
+        self.status_of(received, identity, (requested, wait), is_job)
+            .await
+    }
+
+    /// As [`QueryPath::job_status`], of an export.
+    ///
+    /// # Errors
+    ///
+    /// As [`QueryPath::job_status`], and `ACC_JOB_NOT_FOUND` for a job of another kind.
+    pub async fn export_status(
+        &self,
+        received: &Received,
+        identity: &Identity,
+        requested: &str,
+        wait: Option<Duration>,
+    ) -> Result<Job, Box<ErrorDocument>> {
+        let is_export = |work| matches!(work, JobWork::Export(_));
+        self.status_of(received, identity, (requested, wait), is_export)
+            .await
+    }
+
+    async fn status_of(
+        &self,
+        received: &Received,
+        identity: &Identity,
+        (requested, wait): (&str, Option<Duration>),
+        is_one: fn(JobWork) -> bool,
+    ) -> Result<Job, Box<ErrorDocument>> {
         let reading = received.request_id;
-        let (jobs, found) = self.own_job(identity, requested, reading).await?;
+        let unknown = (reading, ErrorCode::JobNotFound);
+        let (jobs, found) = self.find_own(identity, requested, unknown, is_one).await?;
         let first = found.record.phase.state();
         let Some(wait) = wait.filter(|_| !found.record.phase.is_final()) else {
             return jobs.document(&found.record, reading);
@@ -96,7 +125,9 @@ impl QueryPath {
         read.map_err(|error| unavailable(error, reading))?;
         let now = jobs.clock.now_utc();
         let mut own: Vec<JobRecord> = jobs.board.records();
-        own.retain(|record| record.owner == owner && jobs.is_listed(record, now));
+        own.retain(|record| {
+            record.owner == owner && is_job(record.work) && jobs.is_listed(record, now)
+        });
         own.sort_by_key(|record| std::cmp::Reverse((record.created_at, record.job_id)));
         own.truncate(LISTED);
         own.iter()
@@ -180,7 +211,20 @@ impl QueryPath {
         requested: &str,
         reading: RequestId,
     ) -> Result<(&Arc<Jobs>, FoundJob), Box<ErrorDocument>> {
-        let not_found = || Box::new(failures::code(ErrorCode::JobNotFound, reading));
+        let unknown = (reading, ErrorCode::JobNotFound);
+        self.find_own(identity, requested, unknown, is_job).await
+    }
+
+    /// The job `requested` when `identity` created it, it is still listed and `is_one` takes its
+    /// work; otherwise the code `unknown`, answering the request with it.
+    pub(super) async fn find_own(
+        &self,
+        identity: &Identity,
+        requested: &str,
+        (reading, unknown): (RequestId, ErrorCode),
+        is_one: impl Fn(JobWork) -> bool,
+    ) -> Result<(&Arc<Jobs>, FoundJob), Box<ErrorDocument>> {
+        let not_found = || Box::new(failures::code(unknown, reading));
         let jobs = self.jobs.as_ref().ok_or_else(not_found)?;
         let job_id = RequestId::parse(requested).map_err(|_| not_found())?;
         let found = jobs.store.find(job_id).await;
@@ -188,7 +232,8 @@ impl QueryPath {
             .map_err(|error| unavailable(error, reading))?
             .ok_or_else(not_found)?;
         let now = jobs.clock.now_utc();
-        if found.record.owner != RequestOwner::of(identity) || !jobs.is_listed(&found.record, now) {
+        let is_own = found.record.owner == RequestOwner::of(identity);
+        if !is_own || !is_one(found.record.work) || !jobs.is_listed(&found.record, now) {
             return Err(not_found());
         }
         jobs.saw(found.clone());
@@ -200,7 +245,7 @@ impl QueryPath {
 impl Jobs {
     /// Waits for the next look at a job since `since`, at most until `longest` after it; whether
     /// there is one.
-    async fn waits(&self, since: MonotonicInstant, longest: Duration) -> bool {
+    pub(super) async fn waits(&self, since: MonotonicInstant, longest: Duration) -> bool {
         let passed = self.clock.now_monotonic().duration_since(since);
         let left = longest.saturating_sub(passed);
         if left.is_zero() {
@@ -211,6 +256,24 @@ impl Jobs {
             _ = changed.changed() => {}
             () = tokio::time::sleep(left.min(self.settings.times.look)) => {}
         }
+        true
+    }
+
+    /// As [`Jobs::waits`], for one who only awaits the end of the job `job_id`: what this replica
+    /// writes of another wakes nobody.
+    pub(super) async fn waits_for_end(
+        &self,
+        job_id: RequestId,
+        (since, longest): (MonotonicInstant, Duration),
+    ) -> bool {
+        let passed = self.clock.now_monotonic().duration_since(since);
+        let left = longest.saturating_sub(passed);
+        if left.is_zero() {
+            return false;
+        }
+        let mut changed = self.changed.subscribe();
+        let ended = changed.wait_for(|_| self.board.is_final(job_id));
+        let _ = tokio::time::timeout(left.min(self.settings.times.look), ended).await;
         true
     }
 
@@ -227,14 +290,26 @@ impl Jobs {
 
     /// Whether the job of `record` is still shown at `now` (JOB-2.6).
     fn is_listed(&self, record: &JobRecord, now: UtcTimestamp) -> bool {
+        let is_of_a_batch = record.work == JobWork::Batch;
+        let stopped_ttl = self.settings.stopped_ttl(record.work);
         match &as_of(record.clone(), now).phase {
-            JobPhase::Stopped { finished_at, .. } => {
-                after(*finished_at, self.settings.result_ttl) > now
+            JobPhase::Stopped { finished_at, .. } => after(*finished_at, stopped_ttl) > now,
+            // The result of a batch that expired is discarded (API-5.4). One removed before is
+            // still told why.
+            JobPhase::Expired {
+                expired_at, code, ..
+            } if is_of_a_batch => {
+                *code != ErrorCode::JobExpired && after(*expired_at, stopped_ttl) > now
             }
             JobPhase::Expired { expired_at, .. } => after(*expired_at, EXPIRED_KEPT) > now,
             _ => true,
         }
     }
+}
+
+/// Whether `work` is that of a job as its user sees it: a request of a batch is none.
+fn is_job(work: JobWork) -> bool {
+    work != JobWork::Batch
 }
 
 /// `record` at `now`: a result past its time is expired, though no pass removed it yet (OPS-2.5).

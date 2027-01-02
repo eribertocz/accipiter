@@ -76,7 +76,7 @@ impl Obtaining<'_, '_> {
     ) -> Result<Obtained, Stopped> {
         let (run, started) = (self.run, self.started);
         if let Some(collected) = started.question.collected() {
-            return self.collected(collected).await;
+            return self.collected(collected, fingerprinter).await;
         }
         let LookedUp { shareable, stored } =
             sharing::look_up(run.components, run.sharing, started).await;
@@ -270,7 +270,7 @@ impl Obtaining<'_, '_> {
     }
 
     /// Keeps in the status what was handed to the client (API-6.1).
-    async fn delivered(&mut self) {
+    pub(super) async fn delivered(&mut self) {
         let (rows, bytes) = (self.passage.sent_rows(), self.passage.sent_bytes());
         self.progress.delivered(rows, bytes).await;
     }

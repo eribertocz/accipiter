@@ -71,6 +71,9 @@ impl fmt::Display for ReceiptFailure {
 
 impl std::error::Error for ReceiptFailure {}
 
+/// The key of the metadata of an exported file whose value is its receipt, a compact JWS (RCP-7.1).
+pub const EXPORTED_RECEIPT: &str = "accipiter.receipt";
+
 /// Why the document of the receipt keys could not be built (RCP-4.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeySetFailure {
@@ -137,6 +140,8 @@ pub struct ReceiptFacts {
     pub rows: u64,
     /// The fingerprint of the result.
     pub fingerprint: String,
+    /// The fingerprint of the rows delivered, when they are a page of the result (RCP-3.7).
+    pub page_fingerprint: Option<String>,
     /// The dialect of the engine that computed it.
     pub dialect: String,
     /// The version of that engine.

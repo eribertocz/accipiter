@@ -161,6 +161,11 @@ impl RequestLimits for Limits {
             .inspect_err(|_| lane.rate.take_back(user))
     }
 
+    fn free_slot(&self, user: &LimitedUser) -> Option<ConcurrencySlot> {
+        let maximum = self.user_limits(user).concurrent_requests;
+        self.lane(user).concurrent.admit(user, maximum).ok()
+    }
+
     fn admit_quota(&self, user: &LimitedUser) -> Result<(), LimitRejection> {
         let Some((quota, seconds)) = self.quota_of(user) else {
             return Ok(());

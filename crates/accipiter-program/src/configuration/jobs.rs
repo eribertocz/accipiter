@@ -6,7 +6,7 @@
 use std::ops::RangeInclusive;
 use std::time::Duration;
 
-use accipiter_core::{JobSettings, JobTimes};
+use accipiter_core::{BatchSettings, ExportSettings, JobSettings, JobTimes, PageSettings};
 use accipiter_limits::LimitsSettings;
 use accipiter_storage::secrets::SecretReference;
 use toml::{Table, Value};
@@ -40,6 +40,15 @@ const RESULT_TTL: u64 = 86_400;
 /// `jobs.pages.max_ttl_seconds` when it is absent.
 const PAGES_TTL: u64 = 14_400;
 
+/// `jobs.pages.idle_ttl_seconds` when it is absent.
+const IDLE_TTL: u64 = 1_800;
+
+/// `jobs.exports.max_rows` when it is absent, if the lane admits them (JOB-5.5).
+const EXPORT_ROWS: u64 = 100_000_000;
+
+/// `jobs.exports.max_bytes` when it is absent, if the lane admits them (JOB-5.5).
+const EXPORT_BYTES: u64 = 8 << 30;
+
 /// What `[jobs]` configures.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JobsConfiguration {
@@ -62,11 +71,12 @@ pub fn form_findings(table: &Table, found: &mut Vec<Found>) {
 }
 
 /// The jobs of `table`, a configuration whose form is valid, which run in the lane `background`
-/// of `limits`; `None` without the section, or when a value of it was reported.
+/// of `limits`, with the `batches` of the API door; `None` without the section, or when a value of it was reported.
 pub fn jobs(
     table: &Table,
     limits: Option<&LimitsSettings>,
     cache: &CacheConfiguration,
+    batches: BatchSettings,
     found: &mut Vec<Found>,
 ) -> Option<JobsConfiguration> {
     let section = table_at(table, "jobs")?;
@@ -82,13 +92,13 @@ pub fn jobs(
     let total = keys.bytes("max_stored_bytes_total", most_stored(table, cache));
     let per_user = keys.bytes("max_stored_bytes_per_user", total.unwrap_or(u64::MAX));
     let lane = limits?.lane(LANE)?;
-    exports(
+    let exports = exports(
         section,
         lane.limits.max_rows,
         lane.limits.max_result_bytes.bytes(),
         found,
     );
-    pages(section, result_ttl, found);
+    let pages = pages(section, result_ttl, found);
     Some(JobsConfiguration {
         settings: JobSettings {
             result_ttl: Duration::from_secs(result_ttl),
@@ -100,6 +110,9 @@ pub fn jobs(
             workers: lane.workers.get(),
             queue_length: lane.queue_length.get(),
             queue_wait: lane.queue_wait,
+            exports,
+            pages,
+            batches,
             one_replica: false,
             times: JobTimes::default(),
         },
@@ -122,38 +135,59 @@ fn most_stored(table: &Table, cache: &CacheConfiguration) -> u64 {
     })
 }
 
-/// Checks `[jobs.exports]` of `section`, whose maximums are not above those of the lane:
-/// `max_rows` rows and `max_bytes` bytes.
-fn exports(section: &Table, max_rows: u64, max_bytes: u64, found: &mut Vec<Found>) {
-    let Some(section) = table_at(section, "exports") else {
-        return;
-    };
+/// `[jobs.exports]` of `section`, whose maximums are not above those of the lane: `max_rows` rows
+/// and `max_bytes` bytes.
+fn exports(
+    section: &Table,
+    max_rows: u64,
+    max_bytes: u64,
+    found: &mut Vec<Found>,
+) -> ExportSettings {
+    let absent = Table::new();
+    let section = table_at(section, "exports").unwrap_or(&absent);
     let path = "jobs.exports";
     enumerated_list(section, "formats", path, &FORMATS, found);
+    let formats = section.get("formats").and_then(Value::as_array);
+    let offers = |format: &str| {
+        formats.is_none_or(|formats| formats.iter().any(|it| it.as_str() == Some(format)))
+    };
     let mut keys = Keys {
         path,
         section,
         found,
     };
-    keys.integer("max_rows", 1..=max_rows, max_rows);
-    keys.bytes("max_bytes", max_bytes);
-    keys.integer("file_ttl_seconds", 60..=LONGEST_TTL, RESULT_TTL);
+    ExportSettings {
+        parquet: offers("parquet"),
+        arrow: offers("arrow"),
+        max_rows: keys.integer("max_rows", 1..=max_rows, EXPORT_ROWS.min(max_rows)),
+        max_bytes: keys
+            .bytes("max_bytes", max_bytes)
+            .unwrap_or(EXPORT_BYTES.min(max_bytes)),
+        file_ttl: Duration::from_secs(keys.integer(
+            "file_ttl_seconds",
+            60..=LONGEST_TTL,
+            RESULT_TTL,
+        )),
+    }
 }
 
-/// Checks `[jobs.pages]` of `section`, whose sets live no longer than a result, `result_ttl`
-/// seconds.
-fn pages(section: &Table, result_ttl: u64, found: &mut Vec<Found>) {
-    let Some(section) = table_at(section, "pages") else {
-        return;
-    };
+/// `[jobs.pages]` of `section`, whose sets live no longer than a result, `result_ttl` seconds.
+fn pages(section: &Table, result_ttl: u64, found: &mut Vec<Found>) -> PageSettings {
+    let absent = Table::new();
+    let section = table_at(section, "pages").unwrap_or(&absent);
     let mut keys = Keys {
         path: "jobs.pages",
         section,
         found,
     };
-    keys.integer("max_page_rows", 1..=100_000, 10_000);
+    let max_page_rows = keys.integer("max_page_rows", 1..=100_000, 10_000);
     let longest = keys.integer("max_ttl_seconds", 1..=result_ttl, PAGES_TTL.min(result_ttl));
-    keys.integer("idle_ttl_seconds", 60..=longest, longest);
+    let idle = keys.integer("idle_ttl_seconds", 60..=longest, IDLE_TTL.min(longest));
+    PageSettings {
+        max_page_rows,
+        idle_ttl: Duration::from_secs(idle),
+        max_ttl: Duration::from_secs(longest),
+    }
 }
 
 /// The keys of one table, and what was found in them.

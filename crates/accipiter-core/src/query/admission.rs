@@ -12,7 +12,7 @@ use accipiter_contracts::documents::job::Job;
 use accipiter_contracts::documents::request::Request;
 use accipiter_ports::{
     AdoptedPublication, CompiledPlan, ConcurrencySlot, ExecutionLimits, Executor, Identity,
-    LimitedUser, PlanFacts, PlanVersions, RecordPosition, RequestContext, RequestOutcome,
+    JobWork, LimitedUser, PlanFacts, PlanVersions, RecordPosition, RequestContext, RequestOutcome,
     ResultFingerprinter,
 };
 
@@ -115,7 +115,10 @@ impl QueryPath {
     ) -> Result<Admission, Refusal> {
         let slot = self.limit(received, identity, true)?;
         let asked = Arc::new(request.clone());
-        let (question, hold) = match self.claim_key(received, identity, request).await? {
+        let (question, hold) = match self
+            .claim_key(received, identity, (request, JobWork::Query))
+            .await?
+        {
             Claiming::Alone => (Question::Client(asked), Hold::default()),
             Claiming::First(hold) => match hold.entry() {
                 Some(entry) => (Question::First(asked, entry), hold),
@@ -344,7 +347,7 @@ impl Asker<'_> {
             .receipts
             .fingerprinter(&facts.result_schema)
             .map_err(|_| failures::schema_mismatch(request_id))?;
-        let limits = limits_of(components, identity, facts);
+        let limits = question.limited(limits_of(components, identity, facts));
         let start = Start {
             context,
             identity,
@@ -368,7 +371,7 @@ impl Asker<'_> {
             executor,
             limits,
             start_record,
-            format: request.result_format.unwrap_or(ResultFormat::Arrow),
+            format: question.format(request),
             retriable,
         };
         Ok((admitted, fingerprinter))

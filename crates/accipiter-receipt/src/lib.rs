@@ -14,7 +14,8 @@
 //!   of [`record_revocations`] (RCP-4.3, RCP-4.4, RCP-4.6a).
 //! - [`verify_receipt`]: a receipt checked against the published keys ([`PublishedKeys`]), as
 //!   Verify and `accipiter receipt verify` do (RCP-6.2a, RCP-6.3a), and
-//!   [`check_stream_fingerprint`]: the fingerprint of a result saved as an Arrow IPC stream.
+//!   [`SavedResult`]: a result saved as it was delivered, with its fingerprint and the receipt
+//!   inside an exported file (RCP-7.4).
 //! - The session summary (RCP-6.8a): signed by [`ReceiptComponent`] with the receipt key, as a
 //!   JWS of type [`SESSION_SUMMARY_TYPE`].
 //!
@@ -67,7 +68,7 @@ pub use key::{KeyRejected, ReceiptKey};
 pub use key_set::{receipt_key_form, receipt_key_set};
 pub use published::PublishedKeys;
 pub use revocation::{Revocation, is_thumbprint, record_revocations};
-pub use saved_result::{FingerprintCheck, StreamUnreadable, check_stream_fingerprint};
+pub use saved_result::{FingerprintCheck, ResultUnreadable, SavedResult};
 pub use signer::ReceiptSigner;
 pub use user_receipt::{
     ColumnMeaning, EngineVersion, PERMISSIONS_NOTICE, Publication, ReceiptInputs, ReceiptSession,

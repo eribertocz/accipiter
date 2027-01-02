@@ -216,8 +216,8 @@ async fn answer_of(
     }
 }
 
-/// The answer of a query, of the creation of a job or of the collection of its result (API-3,
-/// JOB-1.2a, JOB-3.1).
+/// The answer of a query, of the creation of what computes a stored result or of the collection of
+/// one (API-3, API-5, JOB-1.2a, JOB-3.1, JOB-5, JOB-6).
 async fn over_data(
     door: &Door<'_>,
     request: &ProtectedRequest<'_>,
@@ -235,7 +235,12 @@ async fn over_data(
     };
     match function {
         ServedFunction::CreateJob => crate::jobs::create(&call).await,
-        ServedFunction::JobResult => crate::jobs::collect(&call, request.path).await,
+        ServedFunction::CreateExport => crate::jobs::create_export(&call).await,
+        ServedFunction::CreatePages => crate::pages::create(&call).await,
+        ServedFunction::CreateBatch => crate::pages::create_batch(&call).await,
+        function if function.is_collection() => {
+            crate::jobs::collect(&call, function, request.path).await
+        }
         _ => crate::query::answer(&call).await,
     }
 }

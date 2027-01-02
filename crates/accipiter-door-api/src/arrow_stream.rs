@@ -5,13 +5,10 @@
 //! columns, each logical type with the one Arrow type the executors deliver for it (Menura
 //! EXE-3.1); a timestamp with time zone takes the zone `UTC`.
 
-use std::sync::Arc;
-
+use accipiter_core::arrow_schema;
 use accipiter_core::interfaces::ResultColumn;
 use arrow::array::RecordBatch;
-use arrow::datatypes::{DataType, Field, IntervalUnit, Schema, TimeUnit};
 use arrow::ipc::writer::StreamWriter;
-use serde_json::Value;
 
 /// The stream could not be written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,7 +40,7 @@ impl ArrowEncoder {
     /// as they are when it ends, if no batch came, then the end-of-stream marker.
     pub(crate) fn finish(&mut self, columns: &[ResultColumn]) -> Result<Vec<u8>, EncodeError> {
         if self.writer.is_none() {
-            let schema = schema(columns)?;
+            let schema = arrow_schema(columns).ok_or(EncodeError)?;
             self.writer =
                 Some(StreamWriter::try_new(Vec::new(), &schema).map_err(|_| EncodeError)?);
         }
@@ -51,86 +48,4 @@ impl ArrowEncoder {
         writer.finish().map_err(|_| EncodeError)?;
         Ok(std::mem::take(writer.get_mut()))
     }
-}
-
-/// The Arrow schema of `columns`.
-fn schema(columns: &[ResultColumn]) -> Result<Schema, EncodeError> {
-    let fields = columns
-        .iter()
-        .map(|column| {
-            arrow_type(&column.logical_type)
-                .map(|data_type| Field::new(column.name.clone(), data_type, column.nullable))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(Schema::new(fields))
-}
-
-/// The Arrow type of a logical type, `kind` and its parameters as the plan writes them.
-fn arrow_type(logical: &Value) -> Result<DataType, EncodeError> {
-    let unsigned = |name: &str| logical.get(name).and_then(Value::as_u64).ok_or(EncodeError);
-    let kind = logical
-        .get("kind")
-        .and_then(Value::as_str)
-        .ok_or(EncodeError)?;
-    Ok(match kind {
-        "boolean" => DataType::Boolean,
-        "integer" => {
-            let signed = logical
-                .get("signed")
-                .and_then(Value::as_bool)
-                .ok_or(EncodeError)?;
-            integer_type(unsigned("bits")?, signed)?
-        }
-        "decimal" => DataType::Decimal128(
-            u8::try_from(unsigned("precision")?).map_err(|_| EncodeError)?,
-            i8::try_from(unsigned("scale")?).map_err(|_| EncodeError)?,
-        ),
-        "float" => match unsigned("bits")? {
-            32 => DataType::Float32,
-            64 => DataType::Float64,
-            _ => return Err(EncodeError),
-        },
-        "text" => DataType::Utf8,
-        "binary" => DataType::Binary,
-        "uuid" => DataType::FixedSizeBinary(16),
-        "date" => DataType::Date32,
-        "time" => DataType::Time64(TimeUnit::Microsecond),
-        "interval" => DataType::Interval(IntervalUnit::MonthDayNano),
-        "timestamp" => timestamp_type(logical)?,
-        "list" => {
-            let element = arrow_type(logical.get("element").ok_or(EncodeError)?)?;
-            DataType::List(Arc::new(Field::new("item", element, true)))
-        }
-        _ => return Err(EncodeError),
-    })
-}
-
-fn integer_type(bits: u64, signed: bool) -> Result<DataType, EncodeError> {
-    Ok(match (bits, signed) {
-        (8, true) => DataType::Int8,
-        (16, true) => DataType::Int16,
-        (32, true) => DataType::Int32,
-        (64, true) => DataType::Int64,
-        (8, false) => DataType::UInt8,
-        (16, false) => DataType::UInt16,
-        (32, false) => DataType::UInt32,
-        (64, false) => DataType::UInt64,
-        (128, _) => DataType::Decimal256(39, 0),
-        _ => return Err(EncodeError),
-    })
-}
-
-fn timestamp_type(logical: &Value) -> Result<DataType, EncodeError> {
-    let unit = match logical.get("precision").and_then(Value::as_str) {
-        Some("s") => TimeUnit::Second,
-        Some("ms") => TimeUnit::Millisecond,
-        Some("us") => TimeUnit::Microsecond,
-        Some("ns") => TimeUnit::Nanosecond,
-        _ => return Err(EncodeError),
-    };
-    let zoned = logical
-        .get("with_time_zone")
-        .and_then(Value::as_bool)
-        .ok_or(EncodeError)?;
-    Ok(DataType::Timestamp(unit, zoned.then(|| "UTC".into())))
 }

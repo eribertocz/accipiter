@@ -113,6 +113,8 @@ pub struct ReceiptInputs {
     pub rows: u32,
     /// The fingerprint of the result (RCP-3).
     pub fingerprint: ResultFingerprint,
+    /// The fingerprint of the page that is delivered, when it is one (RCP-3.7).
+    pub page_fingerprint: Option<ResultFingerprint>,
     /// The engine that computed it.
     pub engine: EngineVersion,
     /// The start record of the request (RCP-2.9).
@@ -161,18 +163,35 @@ pub fn user_receipt(inputs: ReceiptInputs) -> Result<Receipt, ReceiptError> {
         repeatable_until,
         columns: inputs.columns.into_iter().map(column).collect(),
         permissions_notice: constrained(PERMISSIONS_NOTICE.to_owned())?,
-        result: ResultSummary {
-            rows: inputs.rows,
-            fingerprint: constrained(inputs.fingerprint.as_str().to_owned())?,
-            page_fingerprint: Some(Nullable::Null),
-            additional: Map::new(),
-        },
+        result: result_summary(
+            inputs.rows,
+            &inputs.fingerprint,
+            inputs.page_fingerprint.as_ref(),
+        )?,
         engine: Engine {
             dialect: inputs.engine.dialect,
             version: inputs.engine.version,
             additional: Map::new(),
         },
         audit_link: audit_link(inputs.start_record),
+        additional: Map::new(),
+    })
+}
+
+/// What the receipt states of the result: `rows` and `fingerprint` are those of the complete one,
+/// and `page` is the fingerprint of the page that is delivered, when it is one (RCP-3.7).
+fn result_summary(
+    rows: u32,
+    fingerprint: &ResultFingerprint,
+    page: Option<&ResultFingerprint>,
+) -> Result<ResultSummary, ReceiptError> {
+    Ok(ResultSummary {
+        rows,
+        fingerprint: constrained(fingerprint.as_str().to_owned())?,
+        page_fingerprint: Some(match page {
+            Some(page) => Nullable::Value(constrained(page.as_str().to_owned())?),
+            None => Nullable::Null,
+        }),
         additional: Map::new(),
     })
 }

@@ -15,7 +15,7 @@ use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::documents::job::JobState;
 use accipiter_core::JobSettings;
 use accipiter_ports::{
-    AuditEvent, JobPhase, JobRun, JobStore as _, LimitRejection, ManifestId, Status,
+    AuditEvent, JobPhase, JobPlace, JobRun, JobStore as _, LimitRejection, ManifestId, Status,
 };
 use query_support::{
     Behavior, Harness, JOBS, MANIFEST, MemoryJobs, MemoryKeys, ends, idle, query_body, replica,
@@ -49,7 +49,7 @@ fn start_lanes(harness: &Harness) -> Vec<String> {
 #[test]
 fn job_1_1_a_job_runs_in_the_lane_background_with_its_records_and_its_receipt() {
     let store = Arc::new(MemoryJobs::default());
-    let harness = replica(&store, JOBS);
+    let harness = replica(&store, &JOBS);
     let job_id = harness.create(&query_body(""));
     harness.until(|| store.state(job_id) == "succeeded");
     assert_eq!(start_lanes(&harness), ["background"]);
@@ -61,7 +61,7 @@ fn job_1_1_a_job_runs_in_the_lane_background_with_its_records_and_its_receipt() 
 
 #[test]
 fn job_1_2_a_job_keeps_what_it_pinned_and_who_created_it() {
-    let (harness, store) = idle(JOBS);
+    let (harness, store) = idle(&JOBS);
     let job_id = harness.create(&query_body(""));
     *harness.models.0.lock().unwrap() =
         accipiter_ports::ActiveModelState::Active(query_support::model('c'));
@@ -81,7 +81,7 @@ fn job_1_2_a_job_keeps_what_it_pinned_and_who_created_it() {
 
 #[test]
 fn job_1_2a_creating_reading_and_listing_record_nothing() {
-    let (harness, _) = idle(JOBS);
+    let (harness, _) = idle(&JOBS);
     let job_id = harness.create(&query_body(""));
     status(&harness, &Harness::background(), job_id).unwrap();
     assert_eq!(harness.audit.events().len(), 0);
@@ -89,7 +89,7 @@ fn job_1_2a_creating_reading_and_listing_record_nothing() {
 
 #[test]
 fn job_1_2a_a_refused_creation_has_its_end_record() {
-    let (harness, _) = idle(JOBS);
+    let (harness, _) = idle(&JOBS);
     *harness.limits.quota_refusal.lock().unwrap() = Some(LimitRejection::Quota {
         retry_after_seconds: 9,
     });
@@ -105,7 +105,7 @@ fn job_1_2a_a_refused_creation_has_its_end_record() {
 // Covers: behavior/jobs/background.md#4
 #[test]
 fn job_1_5_the_job_of_another_user_does_not_exist() {
-    let (harness, _) = idle(JOBS);
+    let (harness, _) = idle(&JOBS);
     let job_id = harness.create(&query_body(""));
     let other = someone("bob");
     assert_eq!(
@@ -144,7 +144,7 @@ fn job_1_4_a_user_that_stores_its_maximum_creates_no_other() {
         max_stored_bytes_per_user: 1,
         ..JOBS
     };
-    let harness = Harness::new().with_jobs(&store, settings);
+    let harness = Harness::new().with_jobs(&store, &settings);
     let first = harness.create(&query_body(""));
     harness.start_jobs();
     harness.until(|| store.phase(first).is_final());
@@ -178,10 +178,11 @@ fn job_1_4_room_is_asked_before_a_job_is_created() {
             "ACC_JOB_STORAGE_FULL",
         ),
     ] {
-        let (harness, store) = idle(settings);
+        let (harness, store) = idle(&settings);
         let job_id = harness.create(&query_body(""));
         let started_at = query_support::received_at();
         let run = JobRun {
+            place: JobPlace::Background,
             started_at,
             renewals: 0,
             rows: 0,
@@ -196,7 +197,7 @@ fn job_1_4_room_is_asked_before_a_job_is_created() {
 #[test]
 fn job_1_4_a_work_place_without_room_ends_the_job() {
     let store = Arc::new(MemoryJobs::default());
-    let harness = replica(&store, JOBS);
+    let harness = replica(&store, &JOBS);
     let job_id = harness.create(&query_body(""));
     store.full.store(true, Ordering::SeqCst);
     harness.until(|| store.phase(job_id).is_final());
@@ -210,7 +211,7 @@ fn job_1_4_a_work_place_without_room_ends_the_job() {
 #[test]
 fn job_2_2a_two_replicas_run_a_job_once() {
     let store = Arc::new(MemoryJobs::default());
-    let (one, two) = (replica(&store, JOBS), replica(&store, JOBS));
+    let (one, two) = (replica(&store, &JOBS), replica(&store, &JOBS));
     let job_id = one.create(&query_body(""));
     for _ in 0..200 {
         one.pause(Duration::from_millis(1));
@@ -222,7 +223,7 @@ fn job_2_2a_two_replicas_run_a_job_once() {
 
 #[test]
 fn job_2_2a_a_replica_runs_no_more_than_its_processes() {
-    let (harness, store) = idle(JobSettings { workers: 1, ..JOBS });
+    let (harness, store) = idle(&JobSettings { workers: 1, ..JOBS });
     harness
         .executor
         .set(Behavior::Gated(vec![vec![1]], vec![], None));
@@ -240,7 +241,7 @@ fn job_2_2a_a_replica_runs_no_more_than_its_processes() {
 
 #[test]
 fn job_2_2b_a_full_queue_refuses() {
-    let (harness, _) = idle(JobSettings {
+    let (harness, _) = idle(&JobSettings {
         queue_length: 1,
         queue_wait: Duration::from_secs(40),
         ..JOBS
@@ -257,7 +258,7 @@ fn job_2_2b_a_full_queue_refuses() {
 #[test]
 fn job_2_2b_a_job_that_waits_too_long_fails_with_only_its_end_record() {
     let store = Arc::new(MemoryJobs::default());
-    let harness = replica(&store, JobSettings { workers: 0, ..JOBS });
+    let harness = replica(&store, &JobSettings { workers: 0, ..JOBS });
     let job_id = harness.create(&query_body(""));
     harness.clock.advance(Duration::from_hours(1));
     harness.until(|| !ends(&harness, job_id).is_empty());
@@ -271,6 +272,7 @@ fn abandoned(harness: &Harness, store: &MemoryJobs, interruptions: u32) -> Reque
     let job_id = harness.create(&query_body(""));
     let started_at = query_support::received_at();
     let run = JobRun {
+        place: JobPlace::Background,
         started_at,
         renewals: 3,
         rows: 0,
@@ -286,7 +288,7 @@ fn abandoned(harness: &Harness, store: &MemoryJobs, interruptions: u32) -> Reque
 // Covers: behavior/jobs/background.md#6
 #[test]
 fn job_2_3_the_job_of_a_replica_that_went_down_returns_to_the_queue_once() {
-    let (harness, store) = idle(JOBS);
+    let (harness, store) = idle(&JOBS);
     let job_id = abandoned(&harness, &store, 0);
     harness.start_jobs();
     harness.pause(Duration::from_millis(50));
@@ -299,7 +301,7 @@ fn job_2_3_the_job_of_a_replica_that_went_down_returns_to_the_queue_once() {
 
 #[test]
 fn job_2_3_a_job_interrupted_too_often_fails() {
-    let (harness, store) = idle(JOBS);
+    let (harness, store) = idle(&JOBS);
     let job_id = abandoned(&harness, &store, 1);
     harness.start_jobs();
     harness.pause(Duration::from_millis(50));
@@ -313,7 +315,7 @@ fn job_2_3_a_job_interrupted_too_often_fails() {
 // Covers: behavior/jobs/background.md#5
 #[test]
 fn job_2_3a_over_a_local_work_place_every_running_job_was_interrupted() {
-    let (harness, store) = idle(JobSettings {
+    let (harness, store) = idle(&JobSettings {
         one_replica: true,
         ..JOBS
     });
@@ -326,7 +328,7 @@ fn job_2_3a_over_a_local_work_place_every_running_job_was_interrupted() {
 #[test]
 fn job_2_3a_a_replica_that_lost_its_job_writes_nothing_of_it() {
     let store = Arc::new(MemoryJobs::default());
-    let harness = replica(&store, JOBS);
+    let harness = replica(&store, &JOBS);
     harness
         .executor
         .set(Behavior::Gated(vec![vec![1]], vec![vec![2]], None));
@@ -338,6 +340,7 @@ fn job_2_3a_a_replica_that_lost_its_job_writes_nothing_of_it() {
     // Another replica took it back, and a third one runs it.
     store.set(job_id, queued);
     let run = JobRun {
+        place: JobPlace::Background,
         started_at: query_support::received_at(),
         renewals: 0,
         rows: 7,
@@ -359,7 +362,7 @@ fn job_2_3a_a_replica_that_lost_its_job_writes_nothing_of_it() {
 #[test]
 fn job_2_3a_a_replica_that_cannot_renew_stops_its_run() {
     let store = Arc::new(MemoryJobs::default());
-    let harness = replica(&store, JOBS);
+    let harness = replica(&store, &JOBS);
     harness
         .executor
         .set(Behavior::Gated(vec![vec![1]], vec![vec![2]], None));
@@ -374,7 +377,7 @@ fn job_2_3a_a_replica_that_cannot_renew_stops_its_run() {
 #[test]
 fn job_2_3a_a_planned_stop_returns_the_job_to_the_queue_without_counting() {
     let store = Arc::new(MemoryJobs::default());
-    let harness = replica(&store, JOBS);
+    let harness = replica(&store, &JOBS);
     harness
         .executor
         .set(Behavior::Gated(vec![vec![1]], vec![vec![2]], None));
@@ -383,7 +386,7 @@ fn job_2_3a_a_planned_stop_returns_the_job_to_the_queue_without_counting() {
     harness.runtime.block_on(harness.path.stop_jobs());
     assert_eq!(store.state(job_id), "queued");
     assert_eq!(store.jobs.lock().unwrap()[&job_id].0.interruptions, 0);
-    let other = replica(&store, JOBS);
+    let other = replica(&store, &JOBS);
     other.until(|| store.state(job_id) == "succeeded");
 }
 
@@ -391,7 +394,7 @@ fn job_2_3a_a_planned_stop_returns_the_job_to_the_queue_without_counting() {
 #[test]
 fn job_2_8_a_creation_with_the_same_key_gives_the_same_job() {
     let (store, keys) = (Arc::new(MemoryJobs::default()), Arc::default());
-    let harness = |keys: &Arc<MemoryKeys>| Harness::new().with_jobs(&store, JOBS).with_keys(keys);
+    let harness = |keys: &Arc<MemoryKeys>| Harness::new().with_jobs(&store, &JOBS).with_keys(keys);
     let (one, two) = (harness(&keys), harness(&keys));
     let body = query_body(r#", "idempotency_key": "report-7""#);
     let first = one.create(&body);
@@ -406,7 +409,7 @@ fn job_2_8_a_creation_with_the_same_key_gives_the_same_job() {
 #[test]
 fn job_3_5_a_queued_job_of_a_withdrawn_publication_fails() {
     let store = Arc::new(MemoryJobs::default());
-    let harness = replica(&store, JobSettings { workers: 0, ..JOBS });
+    let harness = replica(&store, &JobSettings { workers: 0, ..JOBS });
     let job_id = harness.create(&query_body(""));
     let manifest = ManifestId::new(MANIFEST).unwrap();
     harness.publication.withdraw(manifest);
@@ -418,7 +421,7 @@ fn job_3_5_a_queued_job_of_a_withdrawn_publication_fails() {
 // Covers: behavior/jobs/background.md#2
 #[test]
 fn ses_7_6_a_job_goes_on_whatever_happens_to_its_ticket() {
-    let (harness, store) = idle(JOBS);
+    let (harness, store) = idle(&JOBS);
     let ticket = query_body(r#", "session": "eyJhbGciOiJFZERTQSJ9.e30.c2lnbmF0dXJl""#);
     let job_id = harness.create(&ticket);
     let asked = harness.runtime.block_on(store.request(job_id));

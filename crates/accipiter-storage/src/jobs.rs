@@ -86,11 +86,13 @@ impl<S: DatedWorkStore> WorkJobStore<S> {
     async fn write_new(
         &self,
         record: &JobRecord,
-        request: &JobRequest,
+        request: Option<&JobRequest>,
     ) -> Result<Version, StoreError> {
         let job_id = record.job_id;
-        let content = format::request_bytes(request)?;
-        self.put(&content, job_id, JobObject::Request).await?;
+        if let Some(request) = request {
+            let content = format::request_bytes(request)?;
+            self.put(&content, job_id, JobObject::Request).await?;
+        }
         let state = format::record_bytes(record)?;
         let written = self.put(&state, job_id, JobObject::State).await;
         if written.is_err() {
@@ -163,7 +165,7 @@ impl<S: DatedWorkStore> JobStore for WorkJobStore<S> {
     fn create<'a>(
         &'a self,
         record: &'a JobRecord,
-        request: &'a JobRequest,
+        request: Option<&'a JobRequest>,
     ) -> PortFuture<'a, Result<Version, StoreError>> {
         Box::pin(self.write_new(record, request))
     }

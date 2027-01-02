@@ -11,9 +11,9 @@ use std::time::Duration;
 
 use accipiter_contracts::RequestId;
 use accipiter_contracts::codes::ErrorCode;
-use accipiter_core::{JobSettings, ResultItem};
+use accipiter_core::{Collecting, JobSettings, ResultItem};
 use accipiter_ports::{
-    CancelledBy, CompileFailure, JobPhase, JobRun, LimitRejection, ManifestId, Status,
+    CancelledBy, CompileFailure, JobPhase, JobPlace, JobRun, LimitRejection, ManifestId, Status,
 };
 use query_support::{
     Behavior, Harness, JOBS, MANIFEST, MemoryJobs, cancel, ends, idle, query_body, replica,
@@ -35,7 +35,7 @@ fn failed(harness: &Harness, store: &MemoryJobs) -> String {
 }
 
 /// A replica whose first job waits at the gate while it runs, with one batch read.
-fn running(store: &Arc<MemoryJobs>, settings: JobSettings) -> (Harness, RequestId) {
+fn running(store: &Arc<MemoryJobs>, settings: &JobSettings) -> (Harness, RequestId) {
     let harness = replica(store, settings);
     harness
         .executor
@@ -48,6 +48,7 @@ fn running(store: &Arc<MemoryJobs>, settings: JobSettings) -> (Harness, RequestI
 /// The run of a job that no replica renews.
 fn left() -> JobRun {
     JobRun {
+        place: JobPlace::Background,
         started_at: query_support::received_at(),
         renewals: 0,
         rows: 0,
@@ -57,7 +58,7 @@ fn left() -> JobRun {
 
 #[test]
 fn job_1_2a_without_its_store_no_job_is_created_read_nor_cancelled() {
-    let (harness, store) = idle(JOBS);
+    let (harness, store) = idle(&JOBS);
     let job_id = harness.create(&query_body(""));
     store.unavailable.store(true, Ordering::SeqCst);
     let caller = Harness::background();
@@ -80,7 +81,7 @@ fn job_1_2a_without_its_store_no_job_is_created_read_nor_cancelled() {
 #[test]
 fn job_1_4_a_full_quota_says_when_the_first_result_expires() {
     let store = Arc::new(MemoryJobs::default());
-    let (harness, job_id) = running(&store, JOBS);
+    let (harness, job_id) = running(&store, &JOBS);
     harness.executor.open_gate();
     harness.until(|| store.state(job_id) == "succeeded");
     let JobPhase::Succeeded { result, .. } = store.phase(job_id) else {
@@ -88,7 +89,7 @@ fn job_1_4_a_full_quota_says_when_the_first_result_expires() {
     };
     let harness = Harness::new().with_jobs(
         &store,
-        JobSettings {
+        &JobSettings {
             max_stored_bytes_per_user: result.stored_bytes,
             ..JOBS
         },
@@ -110,17 +111,17 @@ fn job_1_4_a_result_over_the_total_is_not_stored() {
         ..JOBS
     };
     assert_eq!(
-        failed(&replica(&store, settings), &store),
+        failed(&replica(&store, &settings), &store),
         "ACC_JOB_STORAGE_FULL"
     );
 }
 
 #[test]
 fn job_1_4a_a_job_that_another_key_sealed_is_absent() {
-    let (harness, store) = idle(JOBS);
+    let (harness, store) = idle(&JOBS);
     let job_id = harness.create(&query_body(""));
     store.unreadable.lock().unwrap().insert(job_id);
-    let other = Harness::new().with_jobs(&store, JOBS);
+    let other = Harness::new().with_jobs(&store, &JOBS);
     other.start_jobs();
     let read = status(&other, &Harness::background(), job_id);
     assert_eq!(read.unwrap_err(), "ACC_JOB_NOT_FOUND");
@@ -131,7 +132,7 @@ fn job_1_4a_a_job_that_another_key_sealed_is_absent() {
 
 #[test]
 fn job_2_3_a_job_cancelled_on_a_replica_that_went_down_ends_cancelled() {
-    let (harness, store) = idle(JOBS);
+    let (harness, store) = idle(&JOBS);
     let job_id = harness.create(&query_body(""));
     store.set(job_id, JobPhase::Running(left()));
     cancel(&harness, job_id);
@@ -150,7 +151,7 @@ fn job_2_3_a_job_cancelled_on_a_replica_that_went_down_ends_cancelled() {
 #[test]
 fn job_2_3a_a_state_whose_answer_was_lost_is_still_of_its_replica() {
     let store = Arc::new(MemoryJobs::default());
-    let (harness, job_id) = running(&store, JOBS);
+    let (harness, job_id) = running(&store, &JOBS);
     store.answer_lost.store(true, Ordering::SeqCst);
     harness.until(|| !store.answer_lost.load(Ordering::SeqCst));
     harness.executor.open_gate();
@@ -161,7 +162,7 @@ fn job_2_3a_a_state_whose_answer_was_lost_is_still_of_its_replica() {
 #[test]
 fn job_2_3a_a_store_that_answers_again_in_time_keeps_the_run() {
     let store = Arc::new(MemoryJobs::default());
-    let (harness, job_id) = running(&store, JOBS);
+    let (harness, job_id) = running(&store, &JOBS);
     store.unavailable.store(true, Ordering::SeqCst);
     harness.pause(Duration::from_millis(50));
     harness.executor.open_gate();
@@ -174,7 +175,7 @@ fn job_2_3a_a_store_that_answers_again_in_time_keeps_the_run() {
 
 #[test]
 fn job_2_5_who_waits_counts_in_the_simultaneous_requests() {
-    let (harness, _) = idle(JOBS);
+    let (harness, _) = idle(&JOBS);
     let job_id = harness.create(&query_body(""));
     *harness.limits.concurrency_refusal.lock().unwrap() = Some(LimitRejection::Concurrency);
     let caller = Harness::background();
@@ -187,7 +188,7 @@ fn job_2_5_who_waits_counts_in_the_simultaneous_requests() {
 #[test]
 fn job_1_2_a_question_that_does_not_compile_when_it_runs_fails_its_job() {
     let store = Arc::new(MemoryJobs::default());
-    let harness = replica(&store, JOBS);
+    let harness = replica(&store, &JOBS);
     *harness.compiler.failure.lock().unwrap() = Some(CompileFailure::Rejected {
         diagnostics: vec![accipiter_ports::CompileDiagnostic {
             code: "EQRY-07".to_owned(),
@@ -203,7 +204,7 @@ fn job_1_2_a_question_that_does_not_compile_when_it_runs_fails_its_job() {
 #[test]
 fn job_1_1_a_result_whose_receipt_cannot_be_kept_fails_its_job() {
     let store = Arc::new(MemoryJobs::default());
-    let harness = replica(&store, JOBS);
+    let harness = replica(&store, &JOBS);
     harness.kept.unavailable.store(true, Ordering::SeqCst);
     assert_eq!(failed(&harness, &store), UNAVAILABLE);
 }
@@ -211,7 +212,7 @@ fn job_1_1_a_result_whose_receipt_cannot_be_kept_fails_its_job() {
 #[test]
 fn job_1_4a_a_result_larger_than_a_part_has_several() {
     let store = Arc::new(MemoryJobs::default());
-    let harness = replica(&store, JOBS);
+    let harness = replica(&store, &JOBS);
     *harness.limits.max_rows.lock().unwrap() = Some(10_000_000);
     *harness.limits.max_result_bytes.lock().unwrap() = Some(1 << 30);
     let rows: Vec<i64> = (0..3_000_000).collect();
@@ -231,7 +232,7 @@ fn job_1_4a_a_result_larger_than_a_part_has_several() {
 #[test]
 fn job_3_2_a_result_stays_when_its_publication_cannot_be_read() {
     let store = Arc::new(MemoryJobs::default());
-    let (harness, job_id) = running(&store, JOBS);
+    let (harness, job_id) = running(&store, &JOBS);
     harness.executor.open_gate();
     harness.until(|| store.state(job_id) == "succeeded");
     harness.regeneration.adoptions.0.lock().unwrap().clear();
@@ -243,7 +244,7 @@ fn job_3_2_a_result_stays_when_its_publication_cannot_be_read() {
 #[test]
 fn job_3_5_the_pass_removes_the_result_of_a_withdrawn_publication() {
     let store = Arc::new(MemoryJobs::default());
-    let (harness, job_id) = running(&store, JOBS);
+    let (harness, job_id) = running(&store, &JOBS);
     harness.executor.open_gate();
     harness.until(|| store.state(job_id) == "succeeded");
     let manifest = ManifestId::new(MANIFEST).unwrap();
@@ -260,14 +261,14 @@ fn job_3_5_the_pass_removes_the_result_of_a_withdrawn_publication() {
 #[test]
 fn job_2_3_a_job_interrupted_after_its_receipt_was_kept_runs_again() {
     let store = Arc::new(MemoryJobs::default());
-    let (one, job_id) = running(&store, JOBS);
+    let (one, job_id) = running(&store, &JOBS);
     one.executor.open_gate();
     one.until(|| store.state(job_id) == "succeeded");
     let first = one.kept.kept.lock().unwrap().clone();
     // The first replica went down with its receipt kept and its end not written.
     store.set(job_id, JobPhase::Running(left()));
     drop(one);
-    let two = replica(&store, JOBS);
+    let two = replica(&store, &JOBS);
     two.kept.kept.lock().unwrap().clone_from(&first);
     two.pause(Duration::from_millis(50));
     two.clock.advance(Duration::from_secs(60));
@@ -284,7 +285,7 @@ fn job_2_3_a_job_interrupted_after_its_receipt_was_kept_runs_again() {
 /// A replica that ran its job, which gave `rows`, and takes no other look at it.
 fn ended(rows: Vec<Vec<i64>>) -> (Harness, Arc<MemoryJobs>, RequestId) {
     let store = Arc::new(MemoryJobs::default());
-    let harness = replica(&store, JOBS);
+    let harness = replica(&store, &JOBS);
     harness.executor.set(Behavior::Rows(rows));
     let job_id = harness.create(&query_body(""));
     harness.until(|| store.state(job_id) == "succeeded");
@@ -336,7 +337,7 @@ fn job_3_4_a_long_collection_says_that_it_goes_on() {
     let requested = job_id.to_string();
     let collected = harness
         .path
-        .collect_job(&received, &caller, &requested, |_| true);
+        .collect(&received, &caller, (&requested, Collecting::Job), |_| true);
     let (_, mut stream) = harness.runtime.block_on(collected).unwrap();
     let read_until = || match store.phase(job_id) {
         JobPhase::Succeeded { read_until, .. } => read_until,
@@ -381,7 +382,7 @@ fn job_3_2_a_result_stays_when_the_adopted_publications_cannot_be_read() {
 fn job_1_4a_a_job_without_its_request_fails() {
     let store = Arc::new(MemoryJobs::default());
     store.without_requests.store(true, Ordering::SeqCst);
-    let harness = replica(&store, JOBS);
+    let harness = replica(&store, &JOBS);
     let job_id = harness.create(&query_body(""));
     harness.until(|| store.state(job_id) == "failed");
     let job = status(&harness, &Harness::background(), job_id).unwrap();
@@ -392,7 +393,7 @@ fn job_1_4a_a_job_without_its_request_fails() {
 #[test]
 fn job_2_3_a_state_whose_answer_was_lost_counts_as_written() {
     for is_running in [false, true] {
-        let (harness, store) = idle(JOBS);
+        let (harness, store) = idle(&JOBS);
         let job_id = harness.create(&query_body(""));
         if is_running {
             store.set(job_id, JobPhase::Running(left()));
@@ -410,7 +411,7 @@ fn job_2_3_a_state_whose_answer_was_lost_counts_as_written() {
 
 #[test]
 fn job_2_7_a_cancellation_whose_answer_was_lost_has_its_record() {
-    let (harness, store) = idle(JOBS);
+    let (harness, store) = idle(&JOBS);
     let job_id = harness.create(&query_body(""));
     store.answer_lost.store(true, Ordering::SeqCst);
     cancel(&harness, job_id);
@@ -420,7 +421,7 @@ fn job_2_7_a_cancellation_whose_answer_was_lost_has_its_record() {
 
 #[test]
 fn job_1_4_a_work_place_without_room_takes_no_job() {
-    let (harness, store) = idle(JOBS);
+    let (harness, store) = idle(&JOBS);
     store.full.store(true, Ordering::SeqCst);
     let refused = harness.try_create(&Harness::background(), &query_body(""));
     assert_eq!(refused.unwrap_err(), "ACC_JOB_STORAGE_FULL");
@@ -430,14 +431,14 @@ fn job_1_4_a_work_place_without_room_takes_no_job() {
 #[test]
 fn rec_8_5_a_result_that_is_not_of_its_plan_fails_the_job() {
     let store = Arc::new(MemoryJobs::default());
-    let harness = replica(&store, JOBS);
+    let harness = replica(&store, &JOBS);
     harness.executor.set(Behavior::OtherType);
     assert_eq!(failed(&harness, &store), "ACC_REC_RESULT_SCHEMA_MISMATCH");
 }
 
 #[test]
 fn job_2_3a_a_state_that_others_always_change_first_is_left_as_it_is() {
-    let (harness, store) = idle(JOBS);
+    let (harness, store) = idle(&JOBS);
     let job_id = harness.create(&query_body(""));
     store.contended.store(true, Ordering::SeqCst);
     let (received, requested) = (harness.receive(), job_id.to_string());
@@ -459,7 +460,7 @@ fn job_2_3a_a_state_that_others_always_change_first_is_left_as_it_is() {
 #[test]
 fn job_2_3a_a_state_whose_answer_came_too_late_is_still_of_its_replica() {
     let store = Arc::new(MemoryJobs::default());
-    let (harness, job_id) = running(&store, JOBS);
+    let (harness, job_id) = running(&store, &JOBS);
     store.answer_late.store(true, Ordering::SeqCst);
     harness.until(|| !store.answer_late.load(Ordering::SeqCst));
     harness.pause(Duration::from_millis(50));
@@ -473,6 +474,6 @@ fn job_2_3a_a_state_whose_answer_came_too_late_is_still_of_its_replica() {
 fn job_1_4a_a_part_that_cannot_be_written_fails_the_job() {
     let store = Arc::new(MemoryJobs::default());
     store.parts_unavailable.store(true, Ordering::SeqCst);
-    let harness = replica(&store, JOBS);
+    let harness = replica(&store, &JOBS);
     assert_eq!(failed(&harness, &store), UNAVAILABLE);
 }

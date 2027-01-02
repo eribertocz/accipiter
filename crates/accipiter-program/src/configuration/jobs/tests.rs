@@ -14,7 +14,13 @@ fn read(text: &str) -> (Option<JobsConfiguration>, Vec<Found>) {
     form_findings(&table, &mut found);
     let cache = cache(&table, &mut found);
     let limits = limits(&table, None, 0, &mut found);
-    let jobs = jobs(&table, limits.as_ref(), &cache, &mut found);
+    let jobs = jobs(
+        &table,
+        limits.as_ref(),
+        &cache,
+        BatchSettings::default(),
+        &mut found,
+    );
     (jobs, found)
 }
 
@@ -55,6 +61,20 @@ fn job_1_6_the_other_keys_have_their_defaults() {
         workers: 1,
         queue_length: 200,
         queue_wait: Duration::from_hours(1),
+        // Those of the lane, which are below the 100 000 000 rows and 8 GB of the section.
+        exports: ExportSettings {
+            parquet: true,
+            arrow: true,
+            max_rows: 1_000_000,
+            max_bytes: 512 << 20,
+            file_ttl: Duration::from_hours(24),
+        },
+        pages: PageSettings {
+            max_page_rows: 10_000,
+            idle_ttl: Duration::from_mins(30),
+            max_ttl: Duration::from_hours(4),
+        },
+        batches: BatchSettings::default(),
         one_replica: false,
         times: JobTimes::default(),
     };
@@ -131,6 +151,28 @@ fn job_5_2_an_export_is_not_above_its_lane() {
         Problem::ValueNotIn(FORMATS.to_vec()),
     )];
     assert_eq!(with("formats = [\"csv\"]"), unknown);
+}
+
+#[test]
+fn job_5_2_the_exports_and_the_pages_are_what_their_sections_say() {
+    let sections = "[jobs.exports]\nformats = [\"arrow\"]\nmax_rows = 9\nmax_bytes = \"1MB\"\n\
+                    file_ttl_seconds = 90\n[jobs.pages]\nmax_page_rows = 7\n\
+                    idle_ttl_seconds = 80\nmax_ttl_seconds = 100\n";
+    let settings = read(&format!("{JOBS}{sections}")).0.unwrap().settings;
+    let exports = ExportSettings {
+        parquet: false,
+        arrow: true,
+        max_rows: 9,
+        max_bytes: 1 << 20,
+        file_ttl: Duration::from_secs(90),
+    };
+    assert_eq!(settings.exports, exports);
+    let pages = PageSettings {
+        max_page_rows: 7,
+        idle_ttl: Duration::from_secs(80),
+        max_ttl: Duration::from_secs(100),
+    };
+    assert_eq!(settings.pages, pages);
 }
 
 #[test]

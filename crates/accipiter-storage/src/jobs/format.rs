@@ -4,12 +4,14 @@
 mod reading;
 
 use std::collections::BTreeSet;
+use std::num::NonZeroU64;
 
 use accipiter_contracts::RequestId;
 use accipiter_contracts::codes::ErrorCode;
 use accipiter_ports::{
-    Identity, IssuerId, JobPhase, JobPin, JobRecord, JobRequest, JobRun, Lane, ManifestId,
-    ModelVersion, RequestOwner, Scope, StoreError, StoredResult, Subject, UserType, UtcTimestamp,
+    ExportFormat, Identity, IssuerId, JobPhase, JobPin, JobPlace, JobRecord, JobRequest, JobRun,
+    JobWork, Lane, ManifestId, ModelVersion, RequestOwner, Scope, Segment, StoreError,
+    StoredResult, Subject, UserType, UtcTimestamp,
 };
 use serde_json::{Map, Value, json};
 
@@ -108,11 +110,11 @@ fn identity(content: &Content) -> Option<Identity> {
 /// The content of `record`.
 pub(super) fn record_bytes(record: &JobRecord) -> Result<Vec<u8>, StoreError> {
     bytes(&json!({
-        "kind": record.kind,
+        "work": work_value(record.work),
         "issuer_id": record.owner.issuer_id.as_str(),
         "subject": record.owner.subject.as_str(),
         "created_at": instant(record.created_at),
-        "manifest_id": record.manifest_id.as_str(),
+        "manifest_id": record.manifest_id.as_ref().map(ManifestId::as_str),
         "runs": record.runs,
         "interruptions": record.interruptions,
         "state": record.phase.state(),
@@ -120,10 +122,36 @@ pub(super) fn record_bytes(record: &JobRecord) -> Result<Vec<u8>, StoreError> {
     }))
 }
 
+fn work_value(work: JobWork) -> Value {
+    match work {
+        JobWork::Query => json!("query"),
+        JobWork::Export(ExportFormat::Parquet) => json!("parquet"),
+        JobWork::Export(ExportFormat::Arrow) => json!("arrow"),
+        JobWork::Pages(rows) => json!({ "page_rows": rows }),
+        JobWork::Batch => json!("batch"),
+    }
+}
+
+/// The work that [`work_value`] wrote.
+fn work(content: &Content) -> Option<JobWork> {
+    let Some(name) = reading::text(content, "work") else {
+        let rows: NonZeroU64 = reading::value(child(content, "work")?, "page_rows")?;
+        return Some(JobWork::Pages(rows));
+    };
+    Some(match name {
+        "query" => JobWork::Query,
+        "parquet" => JobWork::Export(ExportFormat::Parquet),
+        "arrow" => JobWork::Export(ExportFormat::Arrow),
+        "batch" => JobWork::Batch,
+        _ => return None,
+    })
+}
+
 fn phase_value(phase: &JobPhase) -> Value {
     match phase {
         JobPhase::Queued { since } => json!({ "since": instant(*since) }),
         JobPhase::Running(run) => json!({
+            "in_background": run.place == JobPlace::Background,
             "started_at": instant(run.started_at),
             "renewals": run.renewals,
             "rows": run.rows,
@@ -179,6 +207,7 @@ fn result_value(result: &StoredResult) -> Value {
         "cache_key": result.cache_key,
         "engine_version": result.engine_version,
         "expires_at": instant(result.expires_at),
+        "segments": result.segments.iter().map(|it| [it.parts, it.rows]).collect::<Vec<_>>(),
     })
 }
 
@@ -187,13 +216,16 @@ pub(super) fn parse_record(content: &[u8], job_id: RequestId) -> Option<JobRecor
     let content: Content = serde_json::from_slice(content).ok()?;
     Some(JobRecord {
         job_id,
-        kind: reading::value(&content, "kind")?,
+        work: work(&content)?,
         owner: RequestOwner {
             issuer_id: IssuerId::new(reading::value(&content, "issuer_id")?).ok()?,
             subject: Subject::new(reading::value(&content, "subject")?).ok()?,
         },
         created_at: reading::instant(&content, "created_at")?,
-        manifest_id: ManifestId::new(reading::text(&content, "manifest_id")?)?,
+        manifest_id: match reading::value::<Option<String>>(&content, "manifest_id")? {
+            Some(manifest_id) => Some(ManifestId::new(&manifest_id)?),
+            None => None,
+        },
         runs: reading::value(&content, "runs")?,
         interruptions: reading::value(&content, "interruptions")?,
         phase: phase(reading::text(&content, "state")?, child(&content, "phase")?)?,
@@ -207,6 +239,11 @@ fn phase(state: &str, content: &Content) -> Option<JobPhase> {
             since: at("since")?,
         },
         "running" => JobPhase::Running(JobRun {
+            place: if reading::value(content, "in_background")? {
+                JobPlace::Background
+            } else {
+                JobPlace::Caller
+            },
             started_at: at("started_at")?,
             renewals: reading::value(content, "renewals")?,
             rows: reading::value(content, "rows")?,
@@ -248,5 +285,9 @@ fn result(content: &Map<String, Value>) -> Option<StoredResult> {
         cache_key: reading::value(content, "cache_key")?,
         engine_version: reading::value(content, "engine_version")?,
         expires_at: reading::instant(content, "expires_at")?,
+        segments: reading::value::<Vec<[u64; 2]>>(content, "segments")?
+            .into_iter()
+            .map(|[parts, rows]| Segment { parts, rows })
+            .collect(),
     })
 }

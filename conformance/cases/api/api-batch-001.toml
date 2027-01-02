@@ -1,0 +1,82 @@
+# A batch of eight requests, one of them with an error: that one alone fails, and each has its own
+# record of the audit log.
+id = "api-batch-001"
+rules = ["API-5.1", "API-5.2", "API-5.3"]
+rows = [
+  "doors/api/batch.md#1",
+]
+since = "0.11.0"
+config = "default"
+model = "shop"
+data = "shop"
+clock = "2026-12-26T12:00:00Z"
+doors = ["api"]
+
+[[steps]]
+id = "open"
+as = "analyst-north"
+call = "open_session"
+expect = { status = "ok", save = { ticket = "$.ticket" } }
+
+[[steps]]
+id = "create"
+as = "analyst-north"
+call = "create_batch"
+with = { session = "${ticket}", requests = [{ query = { dimensions = ["PRODUCTS.CATEGORY"], metrics = ["TOTAL_AMOUNT", "ORDER_COUNT"] } }, { query = { dimensions = ["PRODUCTS.CATEGORY"], metrics = ["TOTAL_AMOUNT", "ORDER_COUNT"] } }, { query = { dimensions = ["PRODUCTS.CATEGORY"], metrics = ["TOTAL_AMOUNT", "ORDER_COUNT"] } }, { query = { dimensions = ["PRODUCTS.CATEGORY"], metrics = ["TOTAL_AMOUNT", "ORDER_COUNT"] } }, { query = { dimensions = ["PRODUCTS.CATEGORY"], metrics = ["TOTAL_AMOUNT", "ORDER_COUNT"] } }, { query = { dimensions = ["PRODUCTS.CATEGORY"], metrics = ["TOTAL_AMOUNT", "ORDER_COUNT"] } }, { query = { dimensions = ["PRODUCTS.CATEGORY"], metrics = ["TOTAL_AMOUNT", "ORDER_COUNT"] } }, { query = { metrics = ["NO_SUCH_METRIC"] } }] }
+expect = { status = "ok", save = { r0 = "$.request_ids[0]", r1 = "$.request_ids[1]", r2 = "$.request_ids[2]", r3 = "$.request_ids[3]", r4 = "$.request_ids[4]", r5 = "$.request_ids[5]", r6 = "$.request_ids[6]", r7 = "$.request_ids[7]" } }
+
+[[steps]]
+id = "result-0"
+as = "analyst-north"
+call = "get_batch_result"
+with = { id = "${r0}" }
+expect = { status = "ok", rows = "api-batch-001-rows.csv" }
+
+[[steps]]
+id = "result-1"
+as = "analyst-north"
+call = "get_batch_result"
+with = { id = "${r1}" }
+expect = { status = "ok", rows = "api-batch-001-rows.csv" }
+
+[[steps]]
+id = "result-2"
+as = "analyst-north"
+call = "get_batch_result"
+with = { id = "${r2}" }
+expect = { status = "ok", rows = "api-batch-001-rows.csv" }
+
+[[steps]]
+id = "result-3"
+as = "analyst-north"
+call = "get_batch_result"
+with = { id = "${r3}" }
+expect = { status = "ok", rows = "api-batch-001-rows.csv" }
+
+[[steps]]
+id = "result-4"
+as = "analyst-north"
+call = "get_batch_result"
+with = { id = "${r4}" }
+expect = { status = "ok", rows = "api-batch-001-rows.csv" }
+
+[[steps]]
+id = "result-5"
+as = "analyst-north"
+call = "get_batch_result"
+with = { id = "${r5}" }
+expect = { status = "ok", rows = "api-batch-001-rows.csv" }
+
+[[steps]]
+id = "result-6"
+as = "analyst-north"
+call = "get_batch_result"
+with = { id = "${r6}" }
+expect = { status = "ok", rows = "api-batch-001-rows.csv" }
+
+[[steps]]
+id = "the-error"
+as = "analyst-north"
+call = "get_batch_result"
+with = { id = "${r7}" }
+expect = { status = "E_NAME_NOT_FOUND" }

@@ -221,7 +221,8 @@ fn rec_2_2_both_query_and_sql_or_neither_answer_query_or_sql_on_the_root() {
     let neither = with(&json!({ "sql": null }));
     for request in [both, neither] {
         let rejection = check(&request).unwrap_err();
-        assert_eq!(rejection, Rejection::QueryOrSql);
+        let location = String::new();
+        assert_eq!(rejection, Rejection::QueryOrSql { location });
         assert_eq!(rejection.code(), ErrorCode::RecQueryOrSql);
         assert_eq!(rejection.location(), Some(String::new()));
     }
@@ -270,7 +271,9 @@ fn rec_2_3_every_rejection_builds_its_error_document() {
             Some("/zeta"),
         ),
         (
-            Rejection::QueryOrSql,
+            Rejection::QueryOrSql {
+                location: String::new(),
+            },
             "ACC_REC_QUERY_OR_SQL",
             ErrorClass::InvalidRequest,
             Some(""),

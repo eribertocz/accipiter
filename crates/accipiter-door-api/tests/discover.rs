@@ -268,6 +268,22 @@ fn dis_7_2_the_capabilities_need_no_scope_and_no_model() {
     assert_eq!(actions(&door), ["capabilities"; 2]);
 }
 
+/// The operations that no door without jobs offers (JOB-1.6).
+const OF_THE_JOBS: [&str; 12] = [
+    "createJob",
+    "listJobs",
+    "getJob",
+    "cancelJob",
+    "getJobResult",
+    "createExport",
+    "getExport",
+    "downloadExport",
+    "createPages",
+    "getPage",
+    "createBatch",
+    "getBatchResult",
+];
+
 /// The operations of the table that answer something else than a missing scope or a function
 /// not served yet to an identity with exactly `scopes`, sorted; without those of the jobs when the
 /// door has none (JOB-1.6).
@@ -277,6 +293,7 @@ fn callable((door, has_jobs): (&Harness, bool), scopes: &[Scope]) -> Vec<&'stati
         .filter(|route| {
             let path = route.path().as_str();
             let path = path.replace("{id}", "abc").replace("{version}", "3");
+            let path = path.replace("{n}", "1");
             let method = route.method().http_name();
             let token = bearer(&token_with(scopes));
             let headers = [
@@ -285,7 +302,7 @@ fn callable((door, has_jobs): (&Harness, bool), scopes: &[Scope]) -> Vec<&'stati
             ];
             let reply = door.send(request(method, &path, &headers, ""));
             let is_refused = matches!(reply.status.as_u16(), 403 | 501);
-            !is_refused && (has_jobs || !path.starts_with("/v1/jobs"))
+            !is_refused && (has_jobs || !OF_THE_JOBS.contains(&route.operation()))
         })
         .map(|route| route.operation())
         .collect();
@@ -298,7 +315,7 @@ fn dis_7_1a_the_functions_are_exactly_those_the_scopes_can_call() {
     let one_each = Scope::ALL.map(|scope| vec![scope]);
     let sets = [vec![], BOTH.to_vec(), Scope::ALL.to_vec()];
     let sets: Vec<_> = sets.into_iter().chain(one_each).collect();
-    let (with_jobs, _, _) = Harness::start_with_jobs(JOBS, DEFAULT_HELD_BYTES);
+    let (with_jobs, _, _) = Harness::start_with_jobs(&JOBS, DEFAULT_HELD_BYTES);
     for (door, has_jobs) in [(Harness::start(Mode::Direct), false), (with_jobs, true)] {
         for scopes in &sets {
             let reply = get(&door, "/v1/capabilities", scopes);

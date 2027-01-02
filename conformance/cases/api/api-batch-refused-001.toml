@@ -1,0 +1,32 @@
+# A batch takes a session and at most fifty requests.
+id = "api-batch-refused-001"
+rules = ["API-5.1"]
+rows = [
+  "doors/api/batch.md#2",
+]
+since = "0.11.0"
+config = "default"
+model = "shop"
+data = "shop"
+clock = "2026-12-26T12:00:00Z"
+doors = ["api"]
+
+[[steps]]
+id = "without-a-session"
+as = "analyst-north"
+call = "create_batch"
+with = { requests = [{ query = { metrics = ["TOTAL_AMOUNT"] } }] }
+expect = { status = "ACC_API_BATCH_SESSION_REQUIRED" }
+
+[[steps]]
+id = "open"
+as = "analyst-north"
+call = "open_session"
+expect = { status = "ok", save = { ticket = "$.ticket" } }
+
+[[steps]]
+id = "of-fifty-one"
+as = "analyst-north"
+call = "create_batch"
+with = { session = "${ticket}", requests = [{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}] }
+expect = { status = "ACC_API_BATCH_TOO_LARGE" }

@@ -439,7 +439,7 @@ impl Replica {
         let example = fs::read(example).unwrap();
         let lanes = || lanes(program, &root);
         let path = query_path(&root, places, fixture, &example, lanes);
-        let path = clients.limit(path, &root);
+        let path = clients.limit(path, &root, places);
         let cache = result_cache(cached);
         let (address, mcp) = serve(path.with_cache(Arc::clone(&cache) as _), clients.web_page);
         let profiles = PROFILES.iter().map(|name| profile(address, name)).collect();

@@ -21,6 +21,8 @@ use super::withdrawal::{DroppedRequest, Withdrawal};
 pub enum ResultItem {
     /// A batch of the result, with the columns of the plan.
     Batch(RecordBatch),
+    /// The next bytes of an exported file, in place of batches (JOB-5.4).
+    Bytes(Vec<u8>),
     /// The signed receipt: the last item of a complete result (REC-11.4). A result received
     /// without it is not valid.
     Receipt(SignedReceipt),
@@ -41,6 +43,7 @@ impl fmt::Debug for ResultItem {
                 batch.num_rows(),
                 batch.num_columns()
             ),
+            Self::Bytes(bytes) => write!(formatter, "Bytes({})", bytes.len()),
             Self::Receipt(receipt) => formatter.debug_tuple("Receipt").field(receipt).finish(),
             Self::Error(error) => formatter.debug_tuple("Error").field(error).finish(),
             Self::Moved(job) => formatter.debug_tuple("Moved").field(job).finish(),

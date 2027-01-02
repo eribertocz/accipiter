@@ -228,7 +228,7 @@ impl ValueSearch<'_> {
                     return Ok(List::TooManyRows);
                 }
                 ResultItem::Error(document) => return Err(document.into()),
-                ResultItem::Moved(_) => break,
+                ResultItem::Moved(_) | ResultItem::Bytes(_) => break,
             }
         }
         Err(internal(request_id))

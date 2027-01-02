@@ -1,0 +1,52 @@
+# A set lives while it is used, and ends 30 minutes after its last page.
+id = "job-pages-expired-001"
+rules = ["JOB-6.6"]
+since = "0.11.0"
+config = "default"
+model = "shop"
+data = "shop"
+clock = "2026-12-26T12:00:00Z"
+doors = ["api"]
+
+[[steps]]
+id = "create"
+as = "analyst-north"
+call = "create_pages"
+with = { page_rows = 1, request = { query = { dimensions = ["PRODUCTS.CATEGORY"], metrics = ["TOTAL_AMOUNT", "ORDER_COUNT"] } } }
+expect = { status = "ok", save = { set = "$.job.job_id" } }
+
+[[steps]]
+id = "25-minutes"
+do = "advance_clock"
+with = { seconds = 1500 }
+
+[[steps]]
+id = "used"
+as = "analyst-north"
+call = "get_page"
+with = { id = "${set}", n = 2 }
+expect = { status = "ok" }
+
+[[steps]]
+id = "25-more"
+do = "advance_clock"
+with = { seconds = 1500 }
+
+[[steps]]
+id = "used-again"
+as = "analyst-north"
+call = "get_page"
+with = { id = "${set}", n = 1 }
+expect = { status = "ok" }
+
+[[steps]]
+id = "31-more"
+do = "advance_clock"
+with = { seconds = 1860 }
+
+[[steps]]
+id = "expired"
+as = "analyst-north"
+call = "get_page"
+with = { id = "${set}", n = 1 }
+expect = { status = "ACC_JOB_EXPIRED" }

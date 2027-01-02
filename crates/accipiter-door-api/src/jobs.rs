@@ -1,13 +1,12 @@
-//! The jobs: their creation, their status, their list, their cancellation and the collection of
-//! their results (JOB-1 to JOB-4).
-
-use std::sync::Arc;
+//! The jobs: their creation, their status, their list and their cancellation (JOB-1 to JOB-4); the
+//! exports, which are jobs (JOB-5); and the collection of what waits in the work place.
 
 use accipiter_contracts::common::Door as DoorName;
 use accipiter_contracts::documents::audit_record::Purpose;
 use accipiter_contracts::documents::error::ErrorDocument;
 use accipiter_contracts::documents::job::Job;
-use accipiter_core::{Identity, JobCancellation, QueryPath, Received};
+use accipiter_core::{Collecting, Identity, JobCancellation, QueryPath, Received};
+use accipiter_functions::stored::read_export;
 use accipiter_http::accept::accepts;
 use accipiter_http::responses::{document_response, internal, with_body};
 use axum::http::header::LOCATION;
@@ -15,14 +14,14 @@ use axum::http::{HeaderValue, StatusCode};
 use axum::response::Response;
 use serde::Serialize;
 
-use crate::accept::{JSON, media_type};
+use crate::accept::{JSON, collected_media_type};
 use crate::delivery::{Delivered, deliver};
 use crate::prefer;
 use crate::protected::{Door, ProtectedRequest};
 use crate::query::QueryCall;
 use crate::served::ServedFunction;
 
-/// The path of the jobs; that of one is followed by its identifier.
+/// The path of the jobs, which that of one follows with its identifier.
 const JOBS: &str = "/v1/jobs";
 
 /// `GET /v1/jobs`.
@@ -48,29 +47,47 @@ pub(crate) async fn create(call: &QueryCall<'_>) -> Response {
     }
 }
 
-/// The answer to the collection of a job: its result in the format its request asked for
-/// (JOB-3.1).
-pub(crate) async fn collect(call: &QueryCall<'_>, request_path: &str) -> Response {
+/// The answer to the creation of an export: 202 with its job (JOB-5.1), or the problem of the first
+/// check that fails, which is recorded.
+pub(crate) async fn create_export(call: &QueryCall<'_>) -> Response {
+    let offers = |format| call.path.offers_exports_to(format);
+    let read = call.read_with(|ticket, body| read_export(ticket, body, offers));
+    let (request, format) = match read {
+        Ok(read) => read,
+        Err(error) => return call.refuse(error).await,
+    };
+    let created = call
+        .path
+        .create_export(call.received, call.identity, &request, format)
+        .await;
+    match created {
+        Ok(job) => accepted(&job),
+        Err(document) => document_response(&document),
+    }
+}
+
+/// The answer to a request that collects what `function` delivers: the result of a job (JOB-3.1) or
+/// of a request of a batch (API-5.3), a file (JOB-5.4) or a page (JOB-6.7).
+pub(crate) async fn collect(
+    call: &QueryCall<'_>,
+    function: ServedFunction,
+    request_path: &str,
+) -> Response {
+    let collecting = match function {
+        ServedFunction::ExportFile => Collecting::File,
+        ServedFunction::BatchResult => Collecting::Batch,
+        // A number that is not one is of no page.
+        ServedFunction::Page => Collecting::Page(segment(request_path, 4).parse().unwrap_or(0)),
+        _ => Collecting::Job,
+    };
+    let collecting = (requested(request_path), collecting);
+    let accepted = |collected| accepts(call.headers, collected_media_type(collected));
     let collected = call
         .path
-        .collect_job(
-            call.received,
-            call.identity,
-            requested(request_path),
-            |format| accepts(call.headers, media_type(format)),
-        )
+        .collect(call.received, call.identity, collecting, accepted)
         .await;
     match collected {
-        Ok((format, stream)) => {
-            let delivered = Delivered {
-                path: Arc::clone(call.path),
-                identity: call.identity.clone(),
-                format,
-                values_limit: None,
-                held_bytes: call.held_bytes,
-            };
-            deliver(delivered, stream).await
-        }
+        Ok((collected, stream)) => deliver(Delivered::of(call, collected), stream).await,
         Err(document) => document_response(&document),
     }
 }
@@ -99,7 +116,7 @@ pub(crate) async fn answer(
                     JobCancellation::AlreadyEnded(job) => respond(StatusCode::OK, &job),
                 })
         }
-        _ => status(path, &received, identity, request).await,
+        _ => status(path, &received, identity, (request, function)).await,
     };
     answered.unwrap_or_else(|document| document_response(&document))
 }
@@ -109,11 +126,16 @@ async fn status(
     path: &QueryPath,
     received: &Received,
     identity: &Identity,
-    request: &ProtectedRequest<'_>,
+    (request, function): (&ProtectedRequest<'_>, ServedFunction),
 ) -> Result<Response, Box<ErrorDocument>> {
     let wait = prefer::wait(request.headers).map(|asked| path.job_wait(asked));
     let requested = requested(request.path);
-    let job = path.job_status(received, identity, requested, wait).await?;
+    let job = if function == ServedFunction::ExportStatus {
+        path.export_status(received, identity, requested, wait)
+            .await?
+    } else {
+        path.job_status(received, identity, requested, wait).await?
+    };
     let mut response = respond(StatusCode::OK, &job);
     if let Some(waited) = wait {
         prefer::applied(&mut response, waited);
@@ -121,15 +143,24 @@ async fn status(
     Ok(response)
 }
 
-/// The identifier of the job that `request_path` names.
+/// The identifier that `request_path` names, after the kind of what it is.
 fn requested(request_path: &str) -> &str {
-    let rest = request_path.strip_prefix(JOBS).unwrap_or_default();
-    rest.split('/').nth(1).unwrap_or_default()
+    segment(request_path, 3)
+}
+
+/// The segment of `number` of `request_path`, from 1.
+fn segment(request_path: &str, number: usize) -> &str {
+    request_path.split('/').nth(number).unwrap_or_default()
 }
 
 /// The answer 202 with the new job `job`, and where it is (JOB-4.3a).
 pub(crate) fn accepted(job: &Job) -> Response {
-    let mut response = respond(StatusCode::ACCEPTED, job);
+    accepted_as(job, job)
+}
+
+/// The answer 202 with `content`, which the job `job` goes on with, and where that job is.
+pub(crate) fn accepted_as(job: &Job, content: &impl Serialize) -> Response {
+    let mut response = respond(StatusCode::ACCEPTED, content);
     let location = format!("{JOBS}/{}", job.job_id.as_str());
     if let Ok(value) = HeaderValue::from_str(&location) {
         response.headers_mut().insert(LOCATION, value);
@@ -138,7 +169,7 @@ pub(crate) fn accepted(job: &Job) -> Response {
 }
 
 /// The response `status` with the JSON `content`.
-fn respond(status: StatusCode, content: &impl Serialize) -> Response {
+pub(crate) fn respond(status: StatusCode, content: &impl Serialize) -> Response {
     match serde_json::to_vec(content) {
         Ok(bytes) => with_body(status, JSON, bytes),
         Err(_) => internal(),

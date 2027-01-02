@@ -16,9 +16,10 @@ use accipiter_contracts::codes::ErrorCode;
 use accipiter_contracts::common::ResultFormat;
 use accipiter_contracts::documents::request::Request;
 use accipiter_contracts::failure::AccipiterError;
-use accipiter_core::{Identity, QueryPath, Received};
-use accipiter_functions::RequestBody;
+use accipiter_core::{Collected, Identity, QueryPath, Received};
 use accipiter_functions::query::read_request;
+use accipiter_functions::stored::BodyRejection;
+use accipiter_functions::{OutsideTicket, RequestBody};
 use accipiter_http::accept::accepts;
 use accipiter_http::responses::{document_response, internal};
 use axum::http::HeaderMap;
@@ -52,8 +53,23 @@ impl QueryCall<'_> {
         self.path.read_request(self.received, || {
             let read = read_request(header_ticket(self.headers), self.body);
             let mut request = read.map_err(|rejection| rejection.error(request_id))?;
-            take_key(self.headers, &mut request, request_id)?;
+            take_key(self.headers, ("", &mut request), request_id)?;
             Ok(request)
+        })
+    }
+
+    /// Stage 1 of a body that holds a request and something else, read with `read`, and the
+    /// `Idempotency-Key` header of that request (JOB-5.1, JOB-6.2a).
+    pub(crate) fn read_with<T>(
+        &self,
+        read: impl FnOnce(OutsideTicket, RequestBody<'_>) -> Result<(Request, T), BodyRejection>,
+    ) -> Result<(Request, T), AccipiterError> {
+        let request_id = self.received.request_id;
+        self.path.read_request(self.received, || {
+            let read = read(header_ticket(self.headers), self.body);
+            let (mut request, with) = read.map_err(|rejection| rejection.error(request_id))?;
+            take_key(self.headers, ("/request", &mut request), request_id)?;
+            Ok((request, with))
         })
     }
 
@@ -88,13 +104,7 @@ pub(crate) async fn answer(call: &QueryCall<'_>) -> Response {
         .await
     {
         Ok(stream) => {
-            let delivered = Delivered {
-                path: Arc::clone(call.path),
-                identity: call.identity.clone(),
-                format,
-                values_limit: None,
-                held_bytes: call.held_bytes,
-            };
+            let delivered = Delivered::of(call, Collected::Result(format));
             deliver(delivered, stream).await
         }
         Err(document) => document_response(&document),

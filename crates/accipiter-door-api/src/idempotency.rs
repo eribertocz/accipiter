@@ -12,10 +12,8 @@ use axum::http::{HeaderMap, HeaderName};
 /// The header of API-3.2.
 const IDEMPOTENCY_KEY: HeaderName = HeaderName::from_static("idempotency-key");
 
-/// The member of the request that the header stands for.
-const FIELD: &str = "/idempotency_key";
-
-/// Gives `request`, which answers `request_id`, the key of `headers`.
+/// Gives `request`, which answers `request_id` and is at `place` of the body, a JSON Pointer, the
+/// key of `headers`.
 ///
 /// # Errors
 ///
@@ -23,7 +21,7 @@ const FIELD: &str = "/idempotency_key";
 /// `ACC_API_IDEMPOTENCY_MISMATCH` for a key unlike the one of the body.
 pub(crate) fn take_key(
     headers: &HeaderMap,
-    request: &mut Request,
+    (place, request): (&str, &mut Request),
     request_id: RequestId,
 ) -> Result<(), AccipiterError> {
     let mut values = headers.get_all(IDEMPOTENCY_KEY).iter();
@@ -33,7 +31,8 @@ pub(crate) fn take_key(
     let text = first.to_str().ok().filter(|_| values.next().is_none());
     let key = text.and_then(|text| IdempotencyKey::try_from(text.to_owned()).ok());
     let Some(key) = key else {
-        let location = FIELD.to_owned();
+        // The member of the request that the header stands for.
+        let location = format!("{place}/idempotency_key");
         return Err(Rejection::Malformed { location }.error(request_id));
     };
     if request

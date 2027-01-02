@@ -20,7 +20,7 @@ use query_support::{
 
 #[test]
 fn job_2_4_a_status_has_the_fields_of_its_state() {
-    let (harness, store) = idle(JobSettings { workers: 1, ..JOBS });
+    let (harness, store) = idle(&JobSettings { workers: 1, ..JOBS });
     harness
         .executor
         .set(Behavior::Gated(vec![vec![1, 2]], vec![], None));
@@ -57,7 +57,7 @@ fn job_2_4_a_status_has_the_fields_of_its_state() {
 #[test]
 fn job_2_5_a_status_request_waits_for_another_state() {
     let store = Arc::new(MemoryJobs::default());
-    let harness = replica(&store, JOBS);
+    let harness = replica(&store, &JOBS);
     harness
         .executor
         .set(Behavior::Gated(vec![vec![1]], vec![], None));
@@ -76,7 +76,7 @@ fn job_2_5_a_status_request_waits_for_another_state() {
 
 #[test]
 fn job_2_5_the_wait_ends_with_its_time() {
-    let (harness, store) = idle(JobSettings {
+    let (harness, store) = idle(&JobSettings {
         status_wait_max: Duration::from_secs(5),
         ..JOBS
     });
@@ -94,7 +94,7 @@ fn job_2_5_the_wait_ends_with_its_time() {
 
 #[test]
 fn job_2_6_the_list_has_the_jobs_of_the_user_the_newest_first() {
-    let (harness, _) = idle(JOBS);
+    let (harness, _) = idle(&JOBS);
     let first = harness.create(&query_body(""));
     harness.create_as(&someone("bob"), &query_body(""));
     harness.clock.advance(Duration::from_secs(1));
@@ -109,7 +109,7 @@ fn job_2_6_the_list_has_the_jobs_of_the_user_the_newest_first() {
 #[test]
 fn job_2_6_a_failed_job_is_listed_while_a_result_would_be() {
     let store = Arc::new(MemoryJobs::default());
-    let harness = replica(&store, JOBS);
+    let harness = replica(&store, &JOBS);
     let failure = ExecutionFailure::Accipiter(ErrorCode::ExdSourceUnavailable);
     harness.executor.set(Behavior::Fail(vec![], failure));
     let job_id = harness.create(&query_body(""));
@@ -123,7 +123,7 @@ fn job_2_6_a_failed_job_is_listed_while_a_result_would_be() {
 
 #[test]
 fn job_2_7_cancelling_a_queued_job_ends_it_with_only_its_end_record() {
-    let (harness, store) = idle(JOBS);
+    let (harness, store) = idle(&JOBS);
     let job_id = harness.create(&query_body(""));
     let JobCancellation::Requested(job) = cancel(&harness, job_id) else {
         panic!("it had ended");
@@ -142,7 +142,7 @@ fn job_2_7_cancelling_a_queued_job_ends_it_with_only_its_end_record() {
 #[test]
 fn job_2_7_a_replica_cancels_the_job_that_another_runs() {
     let store = Arc::new(MemoryJobs::default());
-    let harness = replica(&store, JOBS);
+    let harness = replica(&store, &JOBS);
     harness.executor.set(Behavior::UntilCancelled);
     let job_id = harness.create(&query_body(""));
     harness.until(|| harness.executor.executions() == 1);
@@ -162,7 +162,7 @@ fn job_2_7_a_replica_cancels_the_job_that_another_runs() {
 #[test]
 fn job_2_7_cancelling_an_ended_job_leaves_its_result() {
     let store = Arc::new(MemoryJobs::default());
-    let harness = replica(&store, JOBS);
+    let harness = replica(&store, &JOBS);
     let job_id = harness.create(&query_body(""));
     harness.until(|| store.state(job_id) == "succeeded");
     let JobCancellation::AlreadyEnded(job) = cancel(&harness, job_id) else {

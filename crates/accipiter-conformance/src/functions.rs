@@ -38,7 +38,7 @@ const fn route(name: &'static str, method: &'static str, path: &'static str) -> 
 }
 
 /// The functions.
-static FUNCTIONS: [Function; 23] = [
+static FUNCTIONS: [Function; 29] = [
     tool("capabilities", "GET", "/v1/capabilities"),
     tool("combinable", "POST", "/v1/catalog/combinable"),
     tool("compare_receipts", "POST", "/v1/receipts/compare"),
@@ -57,7 +57,13 @@ static FUNCTIONS: [Function; 23] = [
     tool("verify_receipt", "POST", "/v1/receipts/verify"),
     route("admin_purge_cache", "POST", "/v1/admin/cache/purge"),
     route("close_session", "DELETE", "/v1/sessions/current"),
+    route("create_batch", "POST", "/v1/batch"),
+    route("create_export", "POST", "/v1/exports"),
+    route("create_pages", "POST", "/v1/pages"),
+    route("download_export", "GET", "/v1/exports/{id}/file"),
     route("explain", "POST", "/v1/explain"),
+    route("get_batch_result", "GET", "/v1/requests/{id}/result"),
+    route("get_page", "GET", "/v1/pages/{id}/{n}"),
     route("get_request", "GET", "/v1/requests/{request_id}"),
     route("my_queries", "GET", "/v1/audit/mine"),
     route("search_audit", "POST", "/v1/audit/search"),

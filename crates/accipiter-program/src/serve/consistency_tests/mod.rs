@@ -25,6 +25,7 @@ mod quota;
 mod replica;
 mod run;
 mod settings;
+mod stored_results;
 mod stores;
 mod upstream;
 

@@ -155,7 +155,8 @@ pub(super) async fn refused(path: &QueryPath, ticket: Option<&SessionTicket>) ->
             match stream.next().await {
                 Some(ResultItem::Error(document)) => break document,
                 Some(ResultItem::Batch(_)) => {}
-                Some(ResultItem::Receipt(_) | ResultItem::Moved(_)) | None => {
+                Some(ResultItem::Receipt(_) | ResultItem::Moved(_) | ResultItem::Bytes(_))
+                | None => {
                     panic!("the question is refused")
                 }
             }

@@ -15,9 +15,10 @@ use accipiter_contracts::documents::job::Job;
 use accipiter_contracts::documents::request::Request;
 use accipiter_contracts::{NonEmptyText, RequestId};
 use accipiter_ports::{
-    Claimed, IdempotencyKeys, Identity, JobPhase, KeptKey, KeyClaim, KeyOwner, KeyStage,
-    LimitedUser, PlanLimits, RequestOwner,
+    Claimed, ExportFormat, IdempotencyKeys, Identity, JobPhase, JobWork, KeptKey, KeyClaim,
+    KeyOwner, KeyStage, LimitedUser, PlanLimits, RequestOwner,
 };
+use serde_json::json;
 use tokio::sync::watch;
 
 use super::pinning::Pin;
@@ -105,7 +106,7 @@ impl QueryPath {
         self
     }
 
-    /// What `received` does with the key of `request`, if it has one. It waits for a request of
+    /// What `received`, whose result is for `work`, does with the key of `request`, if it has one. It waits for a request of
     /// another replica with the same key at most the timeout of the lane of `identity`.
     ///
     /// # Errors
@@ -116,13 +117,13 @@ impl QueryPath {
         &self,
         received: &Received,
         identity: &Identity,
-        request: &Request,
+        (request, work): (&Request, JobWork),
     ) -> Result<Claiming, Refusal> {
         let (Some(idempotency), Some(key)) = (&self.idempotency, &request.idempotency_key) else {
             return Ok(Claiming::Alone);
         };
         let request_id = received.request_id;
-        let content = self.content(request);
+        let content = self.content(request, work);
         let claim = Claim {
             path: self,
             idempotency,
@@ -145,8 +146,9 @@ impl QueryPath {
         }
     }
 
-    /// The canonical form of `request`, with its default values and without its key (REC-10.5).
-    fn content(&self, request: &Request) -> Option<String> {
+    /// The canonical form of `request`, with its default values and without its key (REC-10.5), and
+    /// of what the body of an export or of a set of pages says besides it.
+    fn content(&self, request: &Request, work: JobWork) -> Option<String> {
         let mut request = request.clone();
         request.idempotency_key = None;
         request.result_format.get_or_insert(ResultFormat::Arrow);
@@ -155,7 +157,18 @@ impl QueryPath {
             let zone = self.components.business_time_zone.clone();
             request.time_zone = NonEmptyText::try_from(zone).ok();
         }
-        canonical_json(&serde_json::to_value(request).ok()?).ok()
+        let request = serde_json::to_value(request).ok()?;
+        let content = match work {
+            JobWork::Query | JobWork::Batch => request,
+            JobWork::Export(ExportFormat::Parquet) => {
+                json!({ "request": request, "format": "parquet" })
+            }
+            JobWork::Export(ExportFormat::Arrow) => {
+                json!({ "request": request, "format": "arrow" })
+            }
+            JobWork::Pages(rows) => json!({ "request": request, "page_rows": rows }),
+        };
+        canonical_json(&content).ok()
     }
 }
 

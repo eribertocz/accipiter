@@ -11,7 +11,9 @@ use accipiter_core::interfaces::{
     Claimed, FoundJob, IdempotencyKeys, JobPhase, JobRecord, JobRequest, JobStore, KeptKey,
     KeyClaim, KeyOwner, KeyStage, PortFuture, StoreError, Version,
 };
-use accipiter_core::{JobSettings, JobTimes, UtcTimestamp};
+use accipiter_core::{
+    BatchSettings, ExportSettings, JobSettings, JobTimes, PageSettings, UtcTimestamp,
+};
 
 /// How long a result is kept in the tests.
 pub const WITHIN: Duration = Duration::from_hours(1);
@@ -28,6 +30,22 @@ pub const JOBS: JobSettings = JobSettings {
     workers: 2,
     queue_length: 200,
     queue_wait: Duration::from_hours(1),
+    exports: ExportSettings {
+        parquet: true,
+        arrow: true,
+        max_rows: 1 << 30,
+        max_bytes: 1 << 30,
+        file_ttl: WITHIN,
+    },
+    pages: PageSettings {
+        max_page_rows: 10_000,
+        idle_ttl: Duration::from_mins(30),
+        max_ttl: Duration::from_hours(4),
+    },
+    batches: BatchSettings {
+        max_requests: 50,
+        result_ttl: Duration::from_mins(5),
+    },
     one_replica: false,
     times: JobTimes {
         look: Duration::from_millis(5),
@@ -41,10 +59,13 @@ pub const JOBS: JobSettings = JobSettings {
 /// The parts of a result, by job, run and number.
 type Parts = BTreeMap<(RequestId, u32, u64), Vec<u8>>;
 
+/// A job, the request it keeps and its version.
+type Kept = (JobRecord, Option<JobRequest>, u64);
+
 /// The jobs, in memory.
 #[derive(Default)]
 pub struct MemoryJobs {
-    pub jobs: Mutex<BTreeMap<RequestId, (JobRecord, JobRequest, u64)>>,
+    pub jobs: Mutex<BTreeMap<RequestId, Kept>>,
     pub parts: Mutex<Parts>,
     versions: AtomicU64,
     pub unavailable: AtomicBool,
@@ -129,15 +150,15 @@ impl JobStore for MemoryJobs {
     fn create<'a>(
         &'a self,
         record: &'a JobRecord,
-        request: &'a JobRequest,
+        request: Option<&'a JobRequest>,
     ) -> PortFuture<'a, Result<Version, StoreError>> {
-        Box::pin(async {
+        Box::pin(async move {
             self.answers()?;
             if self.full.load(Ordering::SeqCst) {
                 return Err(StoreError::Full);
             }
             let next = self.next();
-            let job = (record.clone(), request.clone(), next);
+            let job = (record.clone(), request.cloned(), next);
             self.jobs.lock().unwrap().insert(record.job_id, job);
             Ok(version(next))
         })
@@ -171,7 +192,9 @@ impl JobStore for MemoryJobs {
                 return Ok(None);
             }
             let jobs = self.jobs.lock().unwrap();
-            Ok(jobs.get(&job_id).map(|(_, request, _)| request.clone()))
+            Ok(jobs
+                .get(&job_id)
+                .and_then(|(_, request, _)| request.clone()))
         })
     }
 

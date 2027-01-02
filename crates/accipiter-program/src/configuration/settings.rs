@@ -111,7 +111,7 @@ pub fn build(table: &Table) -> Result<Configuration, Vec<Found>> {
     let mergus = catalog(table, endpoint.as_ref(), &mut found);
     let cache = cache(table, &mut found);
     let limits = limits(table, identity.as_ref(), cache.in_memory(), &mut found);
-    let jobs = jobs(table, limits.as_ref(), &cache, &mut found);
+    let jobs = jobs(table, limits.as_ref(), &cache, answers.batches, &mut found);
     let kept = KeptConfiguration::new(jobs, &answers);
     let executor = super::executor::executor(table, &mut found);
     let sessions = sessions(table, &mut found);

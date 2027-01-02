@@ -1,4 +1,4 @@
-//! The streamed part of an `arrow` result, past the held margin (API-3.6, API-3.7).
+//! The streamed part of an `arrow` result or of a file, past the held margin (API-3.6, API-3.7).
 //!
 //! A task reads the rest of the result and hands each encoded batch to the body of the response,
 //! through a stream that never holds more than the margin (LIM-7.1).
@@ -11,25 +11,23 @@
 //! request is cancelled for it (LIM-7.3).
 
 use accipiter_contracts::SignedReceipt;
-use accipiter_contracts::common::ResultFormat;
 use accipiter_contracts::documents::error::ErrorClass;
 use accipiter_core::{ResultItem, ResultStream};
 use accipiter_http::{AnswerStream, spawn_in_request};
 use axum::body::Bytes;
 use axum::response::Response;
 
-use super::Delivered;
-use crate::accept::media_type;
-use crate::arrow_stream::ArrowEncoder;
+use super::{Delivered, Encoder};
+use crate::accept::collected_media_type;
 
 /// The status 200 and a body that starts with `held` and continues with the rest of `stream`.
 pub(super) fn respond(
     delivered: Delivered,
     stream: ResultStream,
-    encoder: ArrowEncoder,
+    encoder: Encoder,
     held: Vec<Bytes>,
 ) -> Response {
-    let (answer, response) = AnswerStream::new(media_type(ResultFormat::Arrow));
+    let (answer, response) = AnswerStream::new(collected_media_type(delivered.delivers));
     for chunk in held {
         answer.push(chunk);
     }
@@ -57,7 +55,7 @@ enum Next {
 struct Feed {
     delivered: Delivered,
     stream: ResultStream,
-    encoder: ArrowEncoder,
+    encoder: Encoder,
     answer: AnswerStream,
 }
 
@@ -74,6 +72,7 @@ impl Feed {
                     Ok(bytes) => self.answer.push(Bytes::from(bytes)),
                     Err(_) => break Err(ErrorClass::Internal),
                 },
+                Next::Item(Some(ResultItem::Bytes(bytes))) => self.answer.push(Bytes::from(bytes)),
                 Next::Item(Some(ResultItem::Receipt(receipt))) => {
                     break self.last_bytes(&receipt).await;
                 }

@@ -23,8 +23,9 @@ pub(super) const CHANNEL_CAPACITY: usize = 4;
 struct Aside {
     /// The error that ended the delivery.
     error: watch::Sender<Option<ErrorDocument>>,
-    /// The batches the client took, of those the door received.
-    taken: watch::Sender<u64>,
+    /// The batches the client took, of those the door received; `None` until the door first tells,
+    /// so that whoever stores a result without rows also ends it before its receipt exists.
+    taken: watch::Sender<Option<u64>>,
     /// How many batches the delivery waits for the client to take, once it sent them all.
     awaited: watch::Sender<Option<u64>>,
     /// What the complete result is, told before its receipt.
@@ -114,7 +115,7 @@ impl Outlet {
         self.aside.awaited.send_replace(Some(batches));
         let mut taken = self.aside.taken.subscribe();
         // The sender lives as long as `self`, so the wait ends only with the batches.
-        let _ = taken.wait_for(|taken| *taken >= batches).await;
+        let _ = taken.wait_for(|taken| *taken >= Some(batches)).await;
     }
 
     /// Waits until the door received every item, or went away.
@@ -136,7 +137,9 @@ impl Inlet {
         };
         let item = item.or_else(|| self.aside.error.borrow().clone().map(ResultItem::Error));
         match &item {
-            Some(ResultItem::Batch(_)) => self.received = self.received.saturating_add(1),
+            Some(ResultItem::Batch(_) | ResultItem::Bytes(_)) => {
+                self.received = self.received.saturating_add(1);
+            }
             Some(ResultItem::Receipt(_)) => {}
             Some(ResultItem::Error(_) | ResultItem::Moved(_)) | None => self.ended = true,
         }
@@ -168,7 +171,7 @@ impl Inlet {
 
     /// The client took every batch received so far.
     pub(super) fn all_taken(&self) {
-        self.aside.taken.send_replace(self.received);
+        self.aside.taken.send_replace(Some(self.received));
     }
 }
 

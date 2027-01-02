@@ -18,7 +18,7 @@ use axum::http::StatusCode;
 use common::*;
 
 /// The operations the door serves.
-const SERVED: [&str; 42] = [
+const SERVED: [&str; 49] = [
     "searchValues",
     "query",
     "openSession",
@@ -61,6 +61,13 @@ const SERVED: [&str; 42] = [
     "getJob",
     "cancelJob",
     "getJobResult",
+    "createExport",
+    "getExport",
+    "downloadExport",
+    "createPages",
+    "getPage",
+    "createBatch",
+    "getBatchResult",
 ];
 
 #[test]
@@ -82,7 +89,7 @@ fn api_2_11_scopes_are_checked_first_then_501_names_the_operation() {
 
 #[test]
 fn api_2_11_every_later_route_answers_501_with_every_scope() {
-    let (door, _, _) = Harness::start_with_jobs(JOBS, accipiter_door_api::DEFAULT_HELD_BYTES);
+    let (door, _, _) = Harness::start_with_jobs(&JOBS, accipiter_door_api::DEFAULT_HELD_BYTES);
     let all = bearer(ALL_TOKEN);
     let running = Version::running();
     let later = ROUTES
